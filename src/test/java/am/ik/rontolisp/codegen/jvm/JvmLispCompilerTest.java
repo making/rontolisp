@@ -3972,6 +3972,11 @@ class JvmLispCompilerTest {
 				+ "(print (fboundp (intern \"FB-FN\"))) (print (fboundp (intern \"car\")))"
 				+ "(print (fboundp (intern \"nothing\")))"))
 			.isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nNIL");
+		// A program that reads names has a row for every function of its own, and none
+		// for the helper its sort calls.
+		assertThat(compileAndRun("(defun fb-sort (l) (sort l #'<)) (print (fb-sort (list 2 1)))"
+				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s))) '(\"fb-sort\" \"%sort-runtime\")))"))
+			.isEqualTo("(1 2)\n(T NIL)");
 	}
 
 	@Test
@@ -8584,7 +8589,7 @@ class JvmLispCompilerTest {
 				             (te-print (lambda () (lcm 4 #c(1 2))))
 				             (te-print (lambda () (logand #c(1 2) 3)))
 				             (te-print (lambda () (ash #c(1 2) 1)))))
-				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type INTEGER\""
+				""")).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE\""
 				+ " \"MOD: The value #C(1 2) is not of type REAL\"" + " \"REM: The value #C(1 2) is not of type REAL\""
 				+ " \"GCD: The value #C(1 2) is not of type INTEGER\""
 				+ " \"LCM: The value #C(1 2) is not of type INTEGER\""
@@ -15118,7 +15123,7 @@ class JvmLispCompilerTest {
 				(defclass box () ((w :initarg :w)))
 				(print (list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				             (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5)))
-				""")).isEqualTo("((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)");
+				""")).isEqualTo("((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)");
 	}
 
 	// A program with BOTH a layout constant and a condition channel shares one <clinit>;

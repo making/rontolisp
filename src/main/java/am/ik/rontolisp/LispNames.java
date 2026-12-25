@@ -184,6 +184,20 @@ public final class LispNames {
 	public static final String EVAL_DEFUN_LAMBDA = "%EVAL-DEFUN-LAMBDA";
 
 	/**
+	 * What an eval'd {@code setf} form evaluates in its place, {@code (form env)}, where
+	 * an argument of its place is evaluated ahead of the value: nil where {@code _eval},
+	 * which evaluates the value first, answers the same.
+	 */
+	public static final String EVAL_ORDERED_STORE = "%EVAL-ORDERED-STORE";
+
+	/**
+	 * The {@code program-error} of an eval'd form with an argument count its operator
+	 * does not take, or of a place that is none: {@code (form)}. A program without it
+	 * reads past the form.
+	 */
+	public static final String EVAL_MALFORMED = "%EVAL-MALFORMED";
+
+	/**
 	 * The value of the lexical binding an eval'd form gives a name that is special in it:
 	 * the lookup of a variable ends there and answers no binding.
 	 */
@@ -1124,9 +1138,8 @@ public final class LispNames {
 
 	/**
 	 * The {@code type-of} standard function, a prelude defun over
-	 * {@link #CLASS_DESIGNATOR_INTERNAL}: the type NAME of a struct/CLOS instance (the
-	 * designator is the instance TAG), else the built-in type name the designator
-	 * reports.
+	 * {@link #CLASS_DESIGNATOR_INTERNAL}: the type NAME of a struct/CLOS instance
+	 * ({@link #OBJ_TYPE}), else the built-in type name the designator reports.
 	 */
 	public static final String TYPE_OF = "TYPE-OF";
 
@@ -2280,6 +2293,22 @@ public final class LispNames {
 	public static final String CHECK_DIMENSION_INTERNAL = "%CHECK-DIMENSION";
 
 	/**
+	 * The {@code %check-count} internal: {@code (%check-count n 'op)} answers {@code n}
+	 * when it is an integer that is not negative and otherwise signals {@code op}'s
+	 * {@code UNSIGNED-BYTE} type-error: the count of {@code last}, {@code butlast} and
+	 * {@code nbutlast}, and the argument of {@code isqrt}. A compile path calls
+	 * {@link #CHECK_COUNT_RUNTIME} for it when the program carries that defun.
+	 */
+	public static final String CHECK_COUNT_INTERNAL = "%CHECK-COUNT";
+
+	/**
+	 * The shared defun a compiled {@code %check-count} site calls:
+	 * {@code (%check-count-runtime n token)}, the token as
+	 * {@link #CHECK_SEQUENCE_RUNTIME}'s.
+	 */
+	public static final String CHECK_COUNT_RUNTIME = "%CHECK-COUNT-RUNTIME";
+
+	/**
 	 * The {@code %check-character} internal: {@code (%check-character x 'op)} answers
 	 * {@code x} when it is a character and otherwise signals {@code op}'s
 	 * {@code CHARACTER} type-error -- unnamed when {@code op} is nil. Compile path only,
@@ -2376,9 +2405,18 @@ public final class LispNames {
 	/**
 	 * The shared defun a compiled {@code %check-stream} site calls:
 	 * {@code (%check-stream-runtime x token designator-p)}, the token as
-	 * {@link #CHECK_SEQUENCE_RUNTIME}'s.
+	 * {@link #CHECK_SEQUENCE_RUNTIME}'s, and where a stream can be a value
+	 * {@code (%check-stream-runtime x token needs)}
+	 * ({@code StreamOperandChecks.helperCall}).
 	 */
 	public static final String CHECK_STREAM_RUNTIME = "%CHECK-STREAM-RUNTIME";
+
+	/**
+	 * The shared defun a compiled check that asks nothing of an open or closed stream
+	 * calls where a stream can be a value, {@code (%check-any-stream-runtime x token)}
+	 * ({@code LispMacroExpander.checkAnyStreamRuntimeWrapper}).
+	 */
+	public static final String CHECK_ANY_STREAM_RUNTIME = "%CHECK-ANY-STREAM-RUNTIME";
 
 	/**
 	 * The shared defun a compiled check of a {@code format} destination calls where the
@@ -3144,6 +3182,22 @@ public final class LispNames {
 	public static final String CONDITION_TYPE_INTERNAL = "%CONDITION";
 
 	/**
+	 * The function a program that signals the raw failures of its wasm-GC module itself
+	 * defines, {@code (defun rontolisp::%raw-failure (datum) ...)}, beside
+	 * {@link #RAW_INDEX_FAILURE_INTERNAL} and {@link #RAW_DIVISION_FAILURE_INTERNAL}: the
+	 * landing of a value of the wrong type calls it and constructs no condition. The
+	 * program is written in one language whose run time reports a failure by an exception
+	 * of its own ({@code .kb/error-handling.md}).
+	 */
+	public static final String RAW_FAILURE_INTERNAL = "%RAW-FAILURE";
+
+	/** {@link #RAW_FAILURE_INTERNAL} of an {@code (index length)} out of range. */
+	public static final String RAW_INDEX_FAILURE_INTERNAL = "%RAW-INDEX-FAILURE";
+
+	/** {@link #RAW_FAILURE_INTERNAL} of a division by zero, of no parameter. */
+	public static final String RAW_DIVISION_FAILURE_INTERNAL = "%RAW-DIVISION-FAILURE";
+
+	/**
 	 * The {@code deftype} macro. Parsed no-op like {@link #DECLAIM}: the type name is NOT
 	 * registered, so it is only useful where the defined type is never used in a runtime
 	 * type test (e.g. inside {@code declaim ftype} declarations, themselves no-ops); a
@@ -3168,6 +3222,14 @@ public final class LispNames {
 	 * {@code get-setf-expansion} single-evaluation protocol).
 	 */
 	public static final String DEFINE_MODIFY_MACRO = "DEFINE-MODIFY-MACRO";
+
+	/**
+	 * What a call of a {@code define-modify-macro} macro expands to:
+	 * {@code (%modify place 'function argument...)}, {@code incf} with the function
+	 * named. The compile path's macro expansion lowers it to a {@code setf} where it
+	 * stands, so no backend meets it.
+	 */
+	public static final String MODIFY_INTERNAL = "%MODIFY";
 
 	/**
 	 * The {@code define-method-combination} macro: an evaluator keeps a function
@@ -3753,9 +3815,9 @@ public final class LispNames {
 	public static final String STANDARD_NAME_P_INTERNAL = "%STANDARD-NAME-P";
 
 	/**
-	 * The keywords of the packages a computed package designator can name that use
-	 * {@code cl} (every designator of each), so a lookup through one asks
-	 * {@link #STANDARD_NAME_P_INTERNAL} ({@code LispMacroExpander.injectBakedAccess}).
+	 * The keywords of the packages a computed package designator can name that reach the
+	 * standard names, so a lookup through one asks {@link #STANDARD_NAME_P_INTERNAL}
+	 * ({@code LispMacroExpander.injectBakedAccess}).
 	 */
 	public static final String CL_USERS_INTERNAL = "%CL-USERS%";
 
@@ -3768,14 +3830,6 @@ public final class LispNames {
 	public static final String PROGRAM_PACKAGE_P_INTERNAL = "%PROGRAM-PACKAGE-P";
 
 	/**
-	 * The {@code (%standard-access-status package name)} helper: the status half of a
-	 * {@code find-symbol} / {@code intern} with a computed package designator when the
-	 * program carries the standard names -- the package's row, then a standard name
-	 * through {@code cl} ({@code :inherited}), then the build's {@code :external}.
-	 */
-	public static final String STANDARD_ACCESS_STATUS_INTERNAL = "%STANDARD-ACCESS-STATUS";
-
-	/**
 	 * The {@code (%symbol-home symbol)} helper: the package keyword a compiled symbol's
 	 * spelling names -- its qualifier, {@code :keyword}, nil for an uninterned symbol,
 	 * {@code :cl-user} for a bare one. {@code symbol-package} refines the bare case
@@ -3786,12 +3840,6 @@ public final class LispNames {
 
 	/** The {@code %baked-access%} rows {@link #BAKED_ACCESS_INTERNAL} reads. */
 	public static final String BAKED_ACCESS_TABLE_INTERNAL = "%BAKED-ACCESS%";
-
-	/**
-	 * The designator index {@link #BAKED_ACCESS_INTERNAL} builds on first use, holding
-	 * each row's lookup table once it is decoded.
-	 */
-	public static final String BAKED_ACCESS_INDEX_INTERNAL = "%BAKED-ACCESS-INDEX%";
 
 	/** The row loader behind {@link #BAKED_ACCESS_INTERNAL}. */
 	public static final String BAKED_ACCESS_FILL_INTERNAL = "%BAKED-ACCESS-FILL";
@@ -3811,9 +3859,16 @@ public final class LispNames {
 	public static final String BAKED_NOTE_INTERNAL = "%BAKED-NOTE";
 
 	/**
+	 * The {@code (%cl-user-intern name)} helper of a program whose {@code cl-user} is
+	 * known whole: the one-argument {@code intern}, which adds a name {@code cl-user} did
+	 * not have to its row's table, so that a later {@code find-symbol} answers it.
+	 */
+	public static final String CL_USER_INTERN_INTERNAL = "%CL-USER-INTERN";
+
+	/**
 	 * The {@code (%baked-access-status package name)} helper: the status half of a
-	 * {@code find-symbol} / {@code intern} with a computed package designator, which
-	 * reads a package value (a keyword) without a second {@code find-package}.
+	 * {@code find-symbol} / {@code intern} with a computed package designator, asked of
+	 * the package {@code find-package} answers as the value half asks it.
 	 */
 	public static final String BAKED_ACCESS_STATUS_INTERNAL = "%BAKED-ACCESS-STATUS";
 
@@ -4716,6 +4771,13 @@ public final class LispNames {
 
 	/** The {@code %seq-to-vector} internal helper; see {@link #SEQ_TO_LIST}. */
 	public static final String SEQ_TO_VECTOR = "%SEQ-TO-VECTOR";
+
+	/**
+	 * The {@code %seq-to-simple-vector} internal helper: {@link #SEQ_TO_VECTOR} for the
+	 * types a string and a packed vector are not of, whose elements it rebuilds as a
+	 * {@code simple-vector}. Injected only for a program holding such a site.
+	 */
+	public static final String SEQ_TO_SIMPLE_VECTOR = "%SEQ-TO-SIMPLE-VECTOR";
 
 	/**
 	 * The {@code %seq-list-to-vector} internal helper: {@link #SEQ_TO_VECTOR} of a value
@@ -11996,6 +12058,14 @@ public final class LispNames {
 	public static final String OBJ_TAG = "%OBJ-TAG";
 
 	/**
+	 * The internal reader of an instance's type name: {@code (%obj-type obj)} yields the
+	 * symbol {@code type-of} answers for an instance -- {@code PATHNAME} and
+	 * {@code READTABLE} for those built-in layouts, whose tag is another name -- and nil
+	 * for a non-instance.
+	 */
+	public static final String OBJ_TYPE = "%OBJ-TYPE";
+
+	/**
 	 * The internal instance predicate: {@code (%obj-p x)} is {@code t} for any instance
 	 * of a struct or class type. Used where a test must accept every instance regardless
 	 * of type (the Gray-stream dispatch, {@code standard-object}).
@@ -12024,11 +12094,11 @@ public final class LispNames {
 
 	/**
 	 * The internal printed frame of an instance: {@code (%obj-print-frame x)} is a FRESH
-	 * list {@code (class-p name slot...)} -- {@code t} for the {@code #<...>} syntax and
-	 * nil for {@code #S(...)}, then the printed type name and each slot name in layout
-	 * order, as strings -- and nil for a value that has no slot syntax: a non-instance, a
-	 * pathname, a stream. With {@link #OBJ_SLOTS} it is what the {@code print-object}
-	 * walk needs to spell an instance itself.
+	 * list {@code (class-p type slot...)} -- {@code t} for the {@code #<...>} syntax and
+	 * nil for {@code #S(...)}, then the type's name, a symbol, and each slot name in
+	 * layout order, as strings -- and nil for a value that has no slot syntax: a
+	 * non-instance, a pathname, a stream. With {@link #OBJ_SLOTS} it is what the
+	 * {@code print-object} walk needs to spell an instance itself.
 	 */
 	public static final String OBJ_PRINT_FRAME = "%OBJ-PRINT-FRAME";
 
@@ -12321,21 +12391,6 @@ public final class LispNames {
 	public static final String PRINT_CASE_FOLD_INTERNAL = "%PRINT-CASE-FOLD";
 
 	/**
-	 * The internal {@code (%unescaped-symbol-text s)} helper: undoes the {@code |...|}
-	 * framing {@code prin1-to-string} adds to a symbol name that is not upcase-invariant,
-	 * so a caller that reads a KNOWN, lowercase-prefixed internal tag spelling back out
-	 * of {@code prin1-to-string}'s text -- {@code type-of} and {@code symbol-package}
-	 * peeling {@code %struct-}/{@code %class-} off a {@code %class-designator} answer --
-	 * keeps matching against the bare prefix rather than a piped one. Strips exactly one
-	 * leading and trailing {@code |} when present; does not undo interior
-	 * backslash-doubling, since neither prelude consumer's inputs (a tag prefix and a
-	 * reader-upcased type name) can contain a literal {@code |} or {@code \} themselves.
-	 * Not a substitute for {@link #PRIN1_TO_STRING_RAW}, which exists to dodge the
-	 * {@code print-object} REWRITE rather than the escaping itself.
-	 */
-	public static final String UNESCAPED_SYMBOL_TEXT_INTERNAL = "%UNESCAPED-SYMBOL-TEXT";
-
-	/**
 	 * The internal {@code (%pc-walk x escape path depth)} helper: the recursive half of
 	 * {@link #PRINT_CASED_INTERNAL}, threading the rendering path and depth of the shared
 	 * cycle guard ({@code RenderCycleGuard}) through itself so a cyclic cons or vector
@@ -12474,16 +12529,16 @@ public final class LispNames {
 	public static final String PRINT_CASED_FOLD_LEAF_INTERNAL = "%PC-FOLD";
 
 	/**
-	 * The internal {@code (%pc-type-name text)} leaf of
-	 * {@link #PRINTED_TYPE_NAME_INTERNAL}: the type name as {@code write} spells that
-	 * symbol under the printer controls in effect, and the text itself where a program
-	 * can have none.
+	 * The internal {@code (%pc-type-name type escape)} leaf of
+	 * {@link #PRINTED_TYPE_NAME_INTERNAL}: the type as {@code prin1} or {@code princ}
+	 * writes it under the printer controls in effect. Lowered by the compile paths
+	 * ({@code LispMacroExpander.expandPrintedTypeName}).
 	 */
 	public static final String PRINT_CASED_TYPE_NAME_INTERNAL = "%PC-TYPE-NAME";
 
 	/**
-	 * The internal {@code (%printed-type-name object)} helper (prelude): the name of the
-	 * object's type as {@code print-unreadable-object} writes it under {@code :type}.
+	 * The internal {@code (%printed-type-name object)} helper (prelude): the object's
+	 * type as {@code print-unreadable-object} writes it under {@code :type}.
 	 */
 	public static final String PRINTED_TYPE_NAME_INTERNAL = "%PRINTED-TYPE-NAME";
 

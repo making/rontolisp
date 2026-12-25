@@ -773,8 +773,7 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   `assoc-utils-features`. Rests on `eval/LispPreludeLibrary` (`loadedPreludeNames`) and the 5-value
   `define-setf-expander` protocol (`LispEvaluator.setfExpanders`; `UserMacroExpander` rewrites user-place
   `setf`/`incf`/`decf` BEFORE the compilers), `LoopExpander.parseForBeingHash`. Lite: `equalp` on
-  arrays/hash-tables/structures falls back to `eql`; `define-modify-macro` place subforms may
-  double-evaluate.
+  arrays/hash-tables/structures falls back to `eql`.
 - **ironclad 0.61 slice** — `IroncladE2eTest` (all four). `ironclad-slice.asd` declares `ironclad/core`,
   every `/digest/X` but sha3/kupyna/skein, `/prngs`, `/mac/hmac`, `/kdf/pkcs5`, `/kdf/hmac`,
   `/kdf/password-hash`, `/kdfs`, `/public-key/rsa`, aggregate `ironclad` (+ sha1 + md5 + prngs for uuid).

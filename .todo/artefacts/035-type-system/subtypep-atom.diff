@@ -1,0 +1,263 @@
+diff --git a/src/main/java/am/ik/rontolisp/macro/LispMacroExpander.java b/src/main/java/am/ik/rontolisp/macro/LispMacroExpander.java
+index 844bfc0b7..f8bd53315 100644
+--- a/src/main/java/am/ik/rontolisp/macro/LispMacroExpander.java
++++ b/src/main/java/am/ik/rontolisp/macro/LispMacroExpander.java
+@@ -35808,7 +35808,7 @@ public final class LispMacroExpander {
+ 	 */
+ 	private static boolean classHasBuiltInType(ClosRegistry.ClassInfo info, String type) {
+ 		return switch (type) {
+-			case "STANDARD-OBJECT" -> true;
++			case "STANDARD-OBJECT", ATOM_TYPE -> true;
+ 			case "STREAM" -> info.ancestors().contains(ClosRegistry.normalize(GRAY_FUNDAMENTAL_STREAM_CLASS));
+ 			case "FUNCTION", "COMPILED-FUNCTION" ->
+ 				info.ancestors().contains(ClosRegistry.normalize(ClosRegistry.FUNCALLABLE_STANDARD_OBJECT_NAME));
+@@ -37447,7 +37447,11 @@ public final class LispMacroExpander {
+ 			List<String> streamNames = runtimeStreamTypeNames(spelledSymbolNames(out));
+ 			java.util.Set<String> quoted = quotedSymbolNames(out);
+ 			List<String> quotedOnlyNames = FIND_CLASS_QUOTED_ONLY_NAMES.stream().filter(quoted::contains).toList();
+-			out.add(runtimeSubtypepDefun(closRegistry, intervals));
++			List<LispVal> expansions = new ArrayList<>();
++			closRegistry.deftypeNames().forEach(name -> expansions.add(closRegistry.findDeftype(name)));
++			quoted.addAll(spelledSymbolNames(expansions));
++			List<String> universe = subtypepUniverse(closRegistry, streamNames, quotedOnlyNames);
++			out.add(runtimeSubtypepDefun(closRegistry, intervals, namedAlone(quoted, universe, closRegistry)));
+ 			if (intervals) {
+ 				out.addAll(standardNamesAlone(
+ 						LispReader.readAllFromString(RUNTIME_SUBTYPEP_INTERVAL_SOURCE, Features.INTERPRETER),
+@@ -37456,7 +37460,7 @@ public final class LispMacroExpander {
+ 			out.addAll(standardNamesAlone(
+ 					LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER), closRegistry));
+ 			out.addAll(0, subtypepDeftypeTableForms(closRegistry));
+-			out.addAll(0, subtypepAncestorTableForms(closRegistry, streamNames, quotedOnlyNames));
++			out.addAll(0, subtypepAncestorTableForms(closRegistry, universe));
+ 		}
+ 		if (runtimeSubtypepValid) {
+ 			// Position-independent like the dispatch they call.
+@@ -59060,7 +59064,7 @@ public final class LispMacroExpander {
+ 	 */
+ 	private static final java.util.Map<String, List<String>> SUBTYPEP_PARENTS = orderedMap(
+ 			java.util.Map.entry("FIXNUM", List.of("INTEGER")), java.util.Map.entry("BIGNUM", List.of("INTEGER")),
+-			java.util.Map.entry("BIT", List.of("FIXNUM", "INTEGER")),
++			java.util.Map.entry("BIT", List.of("FIXNUM", "UNSIGNED-BYTE")),
+ 			java.util.Map.entry("UNSIGNED-BYTE", List.of("INTEGER")),
+ 			java.util.Map.entry("SIGNED-BYTE", List.of("INTEGER")), java.util.Map.entry("INTEGER", List.of("RATIONAL")),
+ 			java.util.Map.entry("RATIO", List.of("RATIONAL")), java.util.Map.entry("RATIONAL", List.of("REAL")),
+@@ -59069,7 +59073,7 @@ public final class LispMacroExpander {
+ 			java.util.Map.entry("REAL", List.of("NUMBER")), java.util.Map.entry("COMPLEX", List.of("NUMBER")),
+ 			java.util.Map.entry("COMPILED-FUNCTION", List.of("FUNCTION")),
+ 			java.util.Map.entry("KEYWORD", List.of("SYMBOL")), java.util.Map.entry("BOOLEAN", List.of("SYMBOL")),
+-			java.util.Map.entry("NULL", List.of("SYMBOL", "LIST")), java.util.Map.entry("CONS", List.of("LIST")),
++			java.util.Map.entry("NULL", List.of("BOOLEAN", "LIST")), java.util.Map.entry("CONS", List.of("LIST")),
+ 			java.util.Map.entry("LIST", List.of("SEQUENCE")), java.util.Map.entry("STRING", List.of("VECTOR")),
+ 			java.util.Map.entry("VECTOR", List.of("ARRAY", "SEQUENCE")),
+ 			java.util.Map.entry("BIT-VECTOR", List.of("VECTOR")),
+@@ -59077,6 +59081,8 @@ public final class LispMacroExpander {
+ 			java.util.Map.entry("SIMPLE-STRING", List.of("SIMPLE-ARRAY", "STRING")),
+ 			java.util.Map.entry("SIMPLE-VECTOR", List.of("SIMPLE-ARRAY", "VECTOR")),
+ 			java.util.Map.entry("SIMPLE-ARRAY", List.of("ARRAY")),
++			java.util.Map.entry("LOGICAL-PATHNAME", List.of("PATHNAME")),
++			java.util.Map.entry("STRUCTURE-CLASS", List.of("CLASS", "STANDARD-OBJECT")),
+ 			java.util.Map.entry("FILE-STREAM", List.of("STREAM")),
+ 			java.util.Map.entry("STRING-STREAM", List.of("STREAM")),
+ 			java.util.Map.entry("SYNONYM-STREAM", List.of("STREAM")),
+@@ -59136,8 +59142,10 @@ public final class LispMacroExpander {
+ 	 * exactly the same set of values as its target: {@code double-float} and
+ 	 * {@code long-float} onto {@code float} (one float format, binary64), {@code
+ 	 * short-float} onto {@code single-float} (the binary32 subset, an edge in
+-	 * {@link #SUBTYPEP_PARENTS} like {@code bfloat16}, the EMPTY one below it), the
+-	 * character names (one character type), and the two {@code base-string} spellings,
++	 * {@link #SUBTYPEP_PARENTS} like {@code bfloat16}, the EMPTY one below it),
++	 * {@code signed-byte} onto {@code integer}, the character names (one character type,
++	 * which leaves {@code extended-char} no value: {@link #namesEmptyType}), and the two
++	 * {@code base-string} spellings,
+ 	 * which are "a string of {@code base-char}" and so name the same type as
+ 	 * {@code string}/{@code simple-string} while every character IS a base-char.
+ 	 *
+@@ -59154,7 +59162,8 @@ public final class LispMacroExpander {
+ 		return switch (plain) {
+ 			case "DOUBLE-FLOAT", "LONG-FLOAT" -> "FLOAT";
+ 			case "SHORT-FLOAT" -> "SINGLE-FLOAT";
+-			case "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR" -> "CHARACTER";
++			case "SIGNED-BYTE" -> "INTEGER";
++			case "BASE-CHAR", "STANDARD-CHAR" -> "CHARACTER";
+ 			case "BASE-STRING" -> "STRING";
+ 			case "SIMPLE-BASE-STRING" -> "SIMPLE-STRING";
+ 			default -> plain;
+@@ -59218,7 +59227,7 @@ public final class LispMacroExpander {
+ 		if (superV instanceof LispTrue) {
+ 			return true;
+ 		}
+-		if (subV instanceof LispNil) {
++		if (subV instanceof LispNil || namesEmptyType(subV)) {
+ 			return true;
+ 		}
+ 		if (subV instanceof LispCons && subV.equals(superV)) {
+@@ -59358,6 +59367,23 @@ public final class LispMacroExpander {
+ 				closRegistry, expanding);
+ 	}
+ 
++	/**
++	 * Whether a specifier is {@code extended-char}, the type of no value here: every
++	 * character is a {@code base-char}. It is below every type and above {@code nil}
++	 * alone.
++	 */
++	private static boolean namesEmptyType(LispVal spec) {
++		return spec instanceof LispSymbol name && EMPTY_TYPE.equals(name.standardTypeName());
++	}
++
++	private static final String EMPTY_TYPE = "EXTENDED-CHAR";
++
++	/** Above every built-in type but {@link #CONS_HOLDING_TYPES}. */
++	private static final String ATOM_TYPE = "ATOM";
++
++	/** The built-in types a cons can be of. */
++	private static final Set<String> CONS_HOLDING_TYPES = Set.of("CONS", "LIST", "SEQUENCE", "T");
++
+ 	/**
+ 	 * The numeric types that are exactly the union of others here: {@code integer} and
+ 	 * {@code ratio} partition {@code rational} (CLHS 12.1.1), and every real is a
+@@ -59440,6 +59466,9 @@ public final class LispMacroExpander {
+ 			if ("STRUCTURE-OBJECT".equals(sup.canonical)) {
+ 				return !FOREIGN_POINTER_STRUCT_TAGS.contains(subStructTag);
+ 			}
++			if (ATOM_TYPE.equals(sup.canonical)) {
++				return true;
++			}
+ 			if (sup.structTag() != null) {
+ 				return sup.descendantStructTags().contains(subStructTag);
+ 			}
+@@ -59473,6 +59502,9 @@ public final class LispMacroExpander {
+ 		if (subStructTag != null) {
+ 			return false;
+ 		}
++		if (ATOM_TYPE.equals(sup.canonical)) {
++			return !CONS_HOLDING_TYPES.contains(sub.canonical) && closRegistry.isTypeName(sub.canonical);
++		}
+ 		return sub.latticeAncestors().contains(sup.canonical);
+ 	}
+ 
+@@ -60284,10 +60316,10 @@ public final class LispMacroExpander {
+ 	 * Builds the shared {@code (defun %subtypep-runtime (a b) ...)} dispatch defun; see
+ 	 * {@link #expandRuntimeSubtypep}.
+ 	 */
+-	private static LispVal runtimeSubtypepDefun(ClosRegistry closRegistry, boolean intervals) {
++	private static LispVal runtimeSubtypepDefun(ClosRegistry closRegistry, boolean intervals, NamedAlone alone) {
+ 		LispSymbol a = new LispSymbol("%st_ra");
+ 		LispSymbol b = new LispSymbol("%st_rb");
+-		LispVal body = expandRuntimeSubtypep(a, b, closRegistry, intervals);
++		LispVal body = expandRuntimeSubtypep(a, b, closRegistry, intervals, alone);
+ 		if (closRegistry.dynamicClasses()) {
+ 			// A class made at run time answers through its precedence list -- its
+ 			// metaobject has no name the tables know (an anonymous one names nil, which
+@@ -63190,8 +63222,32 @@ public final class LispMacroExpander {
+ 				COMPOUND_SUBTYPEP_RECUR, new LispSymbol(recurOperator)));
+ 	}
+ 
++	/**
++	 * The two names an arm of the run-time {@code subtypep} answers where the program
++	 * names them, instead of the ancestor table: {@code atom}, which is above nearly
++	 * every row, and {@code extended-char}, which is below every one.
++	 *
++	 * @param notAtoms the table's names that are not below {@code atom}, or null where
++	 * the program does not name it
++	 * @param empty whether the program names {@code extended-char}
++	 */
++	private record NamedAlone(@Nullable List<String> notAtoms, boolean empty) {
++	}
++
++	private static NamedAlone namedAlone(java.util.Set<String> named, List<String> universe,
++			ClosRegistry closRegistry) {
++		SubtypepName atom = new SubtypepName(new LispSymbol(ATOM_TYPE), closRegistry);
++		return new NamedAlone(
++				!named.contains(ATOM_TYPE) ? null
++						: universe.stream()
++							.filter(name -> !namedSubtypep(new SubtypepName(new LispSymbol(name), closRegistry), atom,
++									closRegistry, java.util.Set.of()))
++							.toList(),
++				named.contains(EMPTY_TYPE));
++	}
++
+ 	private static LispVal expandRuntimeSubtypep(LispVal subExpr, LispVal supExpr, ClosRegistry closRegistry,
+-			boolean intervals) {
++			boolean intervals, NamedAlone alone) {
+ 		String prefix = "__st" + MV_COUNTER.getAndIncrement();
+ 		LispSymbol a = new LispSymbol(prefix + "_a");
+ 		LispSymbol b = new LispSymbol(prefix + "_b");
+@@ -63204,7 +63260,10 @@ public final class LispMacroExpander {
+ 						LispNil.INSTANCE)));
+ 		LispVal memberTest = makeIf(mvCall(LispNames.MEMBER, b, ancestorScan), LispTrue.INSTANCE, LispNil.INSTANCE);
+ 		List<LispVal> clauses = new java.util.ArrayList<>();
+-		clauses.add(listToCons(List.of(mvCall(LispNames.NULL, a), LispTrue.INSTANCE)));
++		LispVal noValue = mvCall(LispNames.NULL, a);
++		clauses.add(listToCons(List.of(
++				alone.empty() ? mvCall(LispNames.OR, noValue, designatorTest(a, List.of(EMPTY_TYPE))) : noValue,
++				LispTrue.INSTANCE)));
+ 		clauses.add(listToCons(List.of(fmtCall(LispNames.EQ_GENERAL, b, LispTrue.INSTANCE), LispTrue.INSTANCE)));
+ 		// Either side may arrive as a COMPOUND specifier, which the ancestor table --
+ 		// keyed
+@@ -63234,6 +63293,12 @@ public final class LispMacroExpander {
+ 				listToCons(
+ 						List.of(new LispSymbol(LispNames.OR), mvCall(LispNames.CONSP, a), mvCall(LispNames.CONSP, b))),
+ 				compound)));
++		List<String> notAtoms = alone.notAtoms();
++		if (notAtoms != null) {
++			clauses.add(listToCons(List.of(designatorTest(b, List.of(ATOM_TYPE)),
++					makeIf(mvCall(LispNames.MEMBER, a, quotedSymbolList(notAtoms)), LispNil.INSTANCE,
++							makeIf(ancestorScan, LispTrue.INSTANCE, LispNil.INSTANCE)))));
++		}
+ 		clauses.add(listToCons(List.of(LispTrue.INSTANCE, memberTest)));
+ 		List<LispVal> condParts = new java.util.ArrayList<>();
+ 		condParts.add(new LispSymbol(LispNames.COND));
+@@ -63264,15 +63329,13 @@ public final class LispMacroExpander {
+ 	 * Builds the {@code %subtypep-ancestor-table%} data-table forms backing
+ 	 * {@link #expandRuntimeSubtypep}: the universe's names grouped by ancestor set so
+ 	 * aliases share one entry. Pure quoted data, emitted through
+-	 * {@link #chunkedTableForms}.
++	 * {@link #chunkedTableForms}. {@code atom} is in no row but its own: an arm of the
++	 * dispatch answers it ({@link NamedAlone}).
+ 	 * @param closRegistry the complete registry
+-	 * @param streamNames the {@link #runtimeStreamTypeNames} of the program
+-	 * @param quotedOnlyNames the {@link #FIND_CLASS_QUOTED_ONLY_NAMES} the program quotes
++	 * @param universe the {@link #subtypepUniverse}
+ 	 * @return the table forms
+ 	 */
+-	private static List<LispVal> subtypepAncestorTableForms(ClosRegistry closRegistry, List<String> streamNames,
+-			List<String> quotedOnlyNames) {
+-		List<String> universe = subtypepUniverse(closRegistry, streamNames, quotedOnlyNames);
++	private static List<LispVal> subtypepAncestorTableForms(ClosRegistry closRegistry, List<String> universe) {
+ 		List<SubtypepName> names = new java.util.ArrayList<>(universe.size());
+ 		for (String name : universe) {
+ 			names.add(new SubtypepName(new LispSymbol(name), closRegistry));
+@@ -63284,7 +63347,8 @@ public final class LispMacroExpander {
+ 				// subtypep's own arms before the name arm decide nothing for two symbols
+ 				// (a symbol is neither a metaobject, nor t/nil, nor a cons), so this is
+ 				// exactly subtypep(name, candidate) -- over names resolved once.
+-				if (namedSubtypep(name, candidate, closRegistry, java.util.Set.of())) {
++				if ((name == candidate || !ATOM_TYPE.equals(candidate.canonical))
++						&& namedSubtypep(name, candidate, closRegistry, java.util.Set.of())) {
+ 					ancestors.add(candidate.symbol.name());
+ 				}
+ 			}
+@@ -63353,8 +63417,10 @@ public final class LispMacroExpander {
+ 		java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+ 		for (java.util.Map.Entry<String, List<String>> entry : SUBTYPEP_PARENTS.entrySet()) {
+ 			// A stream subtype edge joins only where the program can meet the name, so
+-			// a program meeting none keeps the table it had.
+-			if (RUNTIME_TYPEP_STREAM_NAMES.contains(entry.getKey()) && !streamNames.contains(entry.getKey())) {
++			// a program meeting none keeps the table it had; a class of no value, where
++			// it is quoted.
++			if (RUNTIME_TYPEP_STREAM_NAMES.contains(entry.getKey()) && !streamNames.contains(entry.getKey())
++					|| FIND_CLASS_QUOTED_ONLY_NAMES.contains(entry.getKey())) {
+ 				continue;
+ 			}
+ 			names.add(entry.getKey());
+@@ -63363,8 +63429,7 @@ public final class LispMacroExpander {
+ 		// The alias spellings (canonicalSubtypeName) have no lattice edge of their
+ 		// own and reach the universe only here; the three simple- names and
+ 		// single-float come in through SUBTYPEP_PARENTS, which is where they are edges.
+-		names.addAll(List.of("DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT", "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR",
+-				"BASE-STRING", "SIMPLE-BASE-STRING", "CHARACTER", "STANDARD-OBJECT", "CONDITION", "ERROR",
++		names.addAll(List.of("DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT", "BASE-CHAR", "STANDARD-CHAR", "BASE-STRING", "SIMPLE-BASE-STRING", "CHARACTER", "STANDARD-OBJECT", "CONDITION", "ERROR",
+ 				"SIMPLE-ERROR", "SIMPLE-CONDITION", "PATHNAME", "READTABLE", "RANDOM-STATE"));
+ 		// Every atomic name a runtime TYPEP specifier can hold is a runtime SUBTYPEP name
+ 		// too: a leaf of the lattice (hash-table, function, package, stream, atom) has no

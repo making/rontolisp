@@ -301,11 +301,12 @@
                           keys))))
         nil)))
 
-(defun %gf-applicable (entries row args order)
-  ;; The applicable entries of a call (%dynamic-applicable): the compiled methods',
-  ;; ENTRIES, but for those ROW says are out, then those of its run-time methods.
-  ;; ORDER is the generic's argument precedence order as indexes (nil: leftmost
-  ;; first). Over one call, methods of equal keys have the same specializers.
+(defun %gf-entries (entries row args order)
+  ;; (out entry...) of a call: the compiled methods' ENTRIES, nil per inapplicable
+  ;; one, but for those ROW says are out, then those of its run-time methods, and
+  ;; whether one was out. ORDER is the generic's argument precedence order as indexes
+  ;; (nil: leftmost first). Over one call, methods of equal keys have the same
+  ;; specializers.
   (let ((added nil) (out nil))
     (dolist (element (cdr row))
       (let ((entry
@@ -323,14 +324,58 @@
         (if (and entry (or (not (consp element)) (cdr element)))
             (setq added (cons entry added))
             nil)))
-    (or (%dynamic-applicable (append entries (reverse added)))
+    (cons out (append entries (reverse added)))))
+
+(defun %gf-applicable (entries row args order)
+  ;; The applicable entries of a call (%dynamic-applicable) under the standard method
+  ;; combination, nil where the compiled dispatch answers.
+  (let ((found (%gf-entries entries row args order)))
+    (or (%dynamic-applicable (cdr found))
         ;; The compiled dispatch would still call what is out.
-        (if out
+        (if (car found)
             (list
              (list nil
                    (lambda (next &rest call-args)
                      (%gf-no-applicable-method (car row) call-args))))
             nil))))
+
+(defun %gf-combine (name function methods args)
+  ;; The operator of a short-form method combination over the METHODS' values:
+  ;; FUNCTION takes them all, while and, or and progn (NAME, no FUNCTION) take one
+  ;; after the other and answer all the values of the last.
+  (cond (function (apply function
+                   (mapcar (lambda (method) (apply method nil args)) methods)))
+        ((cdr methods)
+         (let ((value (apply (car methods) nil args)))
+           (if (if value (eq name 'or) (eq name 'and))
+               value
+               (%gf-combine name nil (cdr methods) args))))
+        (t (apply (car methods) nil args))))
+
+(defun %gf-short-form-dispatch
+    (entries row args order key name function most-specific-last)
+  ;; A call of the generic KEY, whose method combination is the short form NAME: the
+  ;; operator over every applicable method NAME qualifies, inside the :around methods.
+  (let ((arounds nil) (methods nil))
+    ;; Both collect least specific first.
+    (dolist (entry
+             (stable-sort
+              (remove nil (cdr (%gf-entries entries row args order)))
+              #'%dynamic-more-specific-p))
+      (cond
+       ((eq (car entry) :around)
+        (setq arounds (cons (car (cdr entry)) arounds)))
+       ((eq (car entry) name) (setq methods (cons (car (cdr entry)) methods)))
+       (t (error "~S: a method of the ~S method combination has the qualifier ~S or :AROUND, not ~S."
+                 key name name (car entry)))))
+    (cond (methods
+           (let ((methods (if most-specific-last methods (reverse methods))))
+             (apply (%dynamic-chain (reverse arounds)
+                                    (lambda (&rest call-args)
+                                      (%gf-combine name function methods
+                                                   call-args))) args)))
+          (arounds (error "No applicable primary method: ~S" key))
+          (t (%gf-no-applicable-method key args)))))
 
 (defun %gf-same-specializers-p (a b)
   (let ((same (= (length a) (length b))))
@@ -348,6 +393,15 @@
           (setq hit method)
           nil))
     hit))
+
+(defun %gf-check-combination (key)
+  ;; A combination define-method-combination defined is applied where the dispatcher
+  ;; is generated.
+  (let ((combination (%gf-defined-combination key)))
+    (if combination
+        (error "The methods of ~S cannot be added or removed at run time under its method combination ~S, which define-method-combination defined."
+               key combination)
+        nil)))
 
 (defun %gf-table-set (key elements)
   ;; A new row: a dispatcher may be reading the old one.
@@ -450,6 +504,11 @@
            (error "~S is a method of ~S: it cannot be added to ~S." method owner
                   gf))
           (t
+           (if (and declared
+                    (equal (%gf-key (slot-value method '%static-key)) key))
+               ;; What was OLD in the dispatcher is METHOD now.
+               (if old (setf (slot-value old '%static-key) nil) nil)
+               (%gf-check-combination key))
            (if old (remove-method gf old) nil)
            (setf (slot-value method 'generic-function) gf)
            (setf (slot-value gf 'methods)
@@ -482,6 +541,7 @@
   (if (member method (%gf-methods gf (%gf-static-table gf gf)) :test #'eq)
       (let* ((key (%gf-key (slot-value gf 'name)))
              (row (cdr (%gf-runtime-methods key))))
+        (if (slot-value method '%static-key) (%gf-check-combination key) nil)
         (setf (slot-value gf 'methods)
               (remove method (slot-value gf 'methods) :test #'eq))
         (%gf-table-set key
@@ -517,24 +577,31 @@
 
 (defun %gf-of-function (gf method)
   ;; %gf-designated, the metaobject made where nothing asked for it yet: the table of
-  ;; the compiled methods or a METHOD of the generic has its name.
+  ;; the compiled methods or a METHOD of the generic has its name, and a program
+  ;; without that table the names of the generics it takes the function of.
   (or (%gf-designated gf)
       (let ((name
              (or (car (%gf-static-table gf nil))
                  (slot-value method '%static-key))))
+        (dolist (candidate (%gf-generic-names))
+          (let ((key (%gf-key candidate)))
+            (if (and (fboundp key) (eq (fdefinition key) gf))
+                (setq name candidate)
+                nil)))
         (if name
             (let ((generic (%gf-ensure name)))
               (if (eq (slot-value generic '%static) gf) generic nil))
             nil))))
 
-(defmethod add-method ((gf function) method)
+(defmethod add-method ((gf function) (method standard-method))
   (let ((generic (%gf-of-function gf method)))
     (if generic
         (add-method generic method)
         (error "~S is no generic function add-method knows: ensure-generic-function answers one."
-               gf))))
+               gf)))
+  gf)
 
-(defmethod remove-method ((gf function) method)
+(defmethod remove-method ((gf function) (method standard-method))
   (let ((generic (%gf-of-function gf method)))
     (if generic (remove-method generic method) nil))
   gf)

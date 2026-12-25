@@ -37,6 +37,12 @@ public final class BakedSymbolAccess {
 	/** The served rows of the packages known whole. */
 	private Set<String> whole = Set.of();
 
+	/** Whether a miss in a row known whole answers its table ({@link #answersTables}). */
+	private boolean answersTables;
+
+	/** The spellings the program's sites intern by a literal name ({@link #interned}). */
+	private Set<String> interned = Set.of();
+
 	/** Whether the compile is one of several linked at run time ({@link #linked}). */
 	private boolean linked;
 
@@ -171,17 +177,20 @@ public final class BakedSymbolAccess {
 	/**
 	 * Every package's row where the packages known whole have one that holds everything
 	 * they have
-	 * ({@link PackageResolver#bakedAccessRows(boolean, PackageResolver.WholeRows, Set)}).
+	 * ({@link PackageResolver#bakedAccessRows(boolean, PackageResolver.WholeRows, Set, boolean)}).
 	 * @param standardNames whether the runtime answers the standard names through a use
 	 * of {@code cl}
 	 * @param wholeRows what the row of a package known whole holds
 	 * @param ownSpellings canonical spellings of symbols the program makes without
 	 * reading them
+	 * @param clUserWhole whether {@code cl-user} is taken to be known whole, which a site
+	 * that asks it for a name makes it
 	 * @return the rows by upcased package name
 	 */
 	synchronized Map<String, PackageResolver.AccessRow> rows(boolean standardNames, PackageResolver.WholeRows wholeRows,
-			Set<String> ownSpellings) {
-		return this.resolver == null ? Map.of() : this.resolver.bakedAccessRows(standardNames, wholeRows, ownSpellings);
+			Set<String> ownSpellings, boolean clUserWhole) {
+		return this.resolver == null ? Map.of()
+				: this.resolver.bakedAccessRows(standardNames, wholeRows, ownSpellings, clUserWhole);
 	}
 
 	/**
@@ -222,8 +231,21 @@ public final class BakedSymbolAccess {
 	 * @return whether some served row is the whole of its package
 	 */
 	boolean answersTables() {
-		return !this.whole.isEmpty();
+		return this.answersTables;
 	}
+
+	/**
+	 * Whether the program carries {@code cl-user}'s row as the whole of the package: a
+	 * {@code find-symbol} there answers nil for a name the row does not hold, and a
+	 * one-argument {@code intern} adds the name it interns.
+	 * @return whether {@code cl-user} is known whole
+	 */
+	public boolean clUserWhole() {
+		return this.whole.contains(CL_USER_ROW);
+	}
+
+	/** The name of {@code cl-user}'s row. */
+	static final String CL_USER_ROW = am.ik.rontolisp.LispNames.CL_USER_PKG.toUpperCase(java.util.Locale.ROOT);
 
 	/**
 	 * Whether a literal package designator names a package that reaches the standard
@@ -255,9 +277,32 @@ public final class BakedSymbolAccess {
 		return this.standardNames;
 	}
 
-	void served(Set<String> rowNames, boolean standardNames, Map<String, PackageResolver.AccessRow> rows) {
+	/**
+	 * Notes the spellings the program's sites intern by a literal name.
+	 * @param spellings the {@code PKG::NAME} spellings
+	 */
+	void interned(Set<String> spellings) {
+		this.interned = Set.copyOf(spellings);
+	}
+
+	/**
+	 * Whether a literal name is one a package the registry seeds lacks: what the program
+	 * read reached the resolver, nothing answers there, and no site interns the name.
+	 * @param pkg the literal package designator
+	 * @param name the literal name
+	 * @return whether a {@code find-symbol} answers nil
+	 */
+	boolean seededLacks(String pkg, String name) {
+		String row = rowName(pkg);
+		return row != null && knowsWhatWasRead() && am.ik.rontolisp.PackageRegistry.isBuiltinPackageName(row)
+				&& answer(pkg, name) == null && !this.interned.contains(row + "::" + name);
+	}
+
+	void served(Set<String> rowNames, boolean standardNames, Map<String, PackageResolver.AccessRow> rows,
+			boolean answersTables) {
 		this.served = Set.copyOf(rowNames);
 		this.standardNames = standardNames;
+		this.answersTables = answersTables;
 		this.servedRows = rows;
 		Set<String> known = new java.util.TreeSet<>();
 		for (String name : rowNames) {

@@ -1045,7 +1045,7 @@
         (:struct (let ((leaves (objc::%struct-leaves type raw)))
                    (if (eq (objc::%struct-kind type) :ns-range)
                        (cons (first leaves) (second leaves))
-                       (coerce leaves 'simple-vector))))
+                       (coerce leaves 'vector))))
         (:pointer
          (let ((pointee (second type)))
            (objc::%foreign-pointer-to raw (objc::%fli-type pointee) pointee)))

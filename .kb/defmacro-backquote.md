@@ -240,13 +240,19 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   which compiled to a call of `DEFSETF`.
 - **A `defsetf` / `define-setf-expander` below the top level** (a `defparameter` value, an
   `ignore-errors` body -- ANSI `defsetf.2`-`.4`, `define-setf-expander.1`-`.5`) registers at macro
-  time like a top-level one and the form is replaced by the quoted name it answers
-  (`registerNestedSetfDefinitions`); registration is eager, so a definition in a branch never run
-  still takes effect. Pins: `compileAndRunDefsetf` (JVM), `defineSetfExpanderAndDefsetf` (wasm).
+  time like a top-level one (`registerNestedDefinitions`), and the walk answers its quoted name where
+  it stands as code (`expandAllLocated`), registering one a macro built. Registration is eager, so a
+  definition in a branch never run still takes effect. **Trap: naming it ahead of the walk** handed a
+  macro of the program `(quote a)` for its argument `(defsetf a b)` (ANSI `defsetf.error.1`, `.1`,
+  `define-setf-expander.error.1`). Pins: ci-spec `user-setf-expander-and-defsetf`,
+  `compileAndRunDefsetf` (JVM), `defineSetfExpanderAndDefsetf` (wasm).
 - **A long `defsetf`'s and a `define-setf-expander`'s body run inside `(block ACCESS-FN ...)`**
   (CLHS; `LispEvaluator.blockedBody`, leading declarations outside), on the one macro-time evaluator
   every backend uses. ANSI `defsetf.5a`, `define-setf-expander.5`; ci-spec
   `user-setf-expander-and-defsetf`.
+- **A long `defsetf`'s store variables are bound ahead of its lambda list** (`evalDefsetfLongBody`), so
+  its `&optional`, `&rest` and `&key` read the arguments alone; a keyword argument stands for itself in
+  the expansion, any other is a temporary. ci-spec `user-setf-expander-and-defsetf`.
 - **Both bodies run in the lexical environment of the definition** (CLHS defsetf; ANSI
   `defsetf.6a`): `DefsetfLong` / `SetfExpanderForm` keep the `Environment`. A nested one is replayed
   inside the constant `let`s around it, as a nested `defmacro` is (below); a binding the program

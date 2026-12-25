@@ -1,0 +1,604 @@
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureClassBases.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureClassBases.java
+@@ -458,6 +458,15 @@
+ 	}
+ 
+ 	/**
++	 * Whether a table here holds the class: one whose spelling lowers to its class
++	 * keyword ({@link #isChained}), or a class or an interface over the core kinds'
++	 * values ({@link #LANG}, {@link #OTHERS}).
++	 */
++	static boolean isTabled(String name) {
++		return isChained(name) || LANG.containsKey(name) || OTHERS.containsKey(name);
++	}
++
++	/**
+ 	 * The classes of the instants below the class: what a spelling of
+ 	 * {@code java.util.Date} records beside its own row, so the class keyword of a
+ 	 * Timestamp walks to it, while a spelling of {@code Object} or an interface, which
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureValueClasses.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureValueClasses.java
+@@ -304,6 +304,10 @@
+ 	 * @param keywordName the kind's keyword, without the colon
+ 	 * @return the binary names
+ 	 */
++	static List<Kind> keywordKinds(String keywordName) {
++		return Objects.requireNonNull(KEYWORD_KINDS.get(keywordName));
++	}
++
+ 	static List<String> kindBases(String keywordName) {
+ 		Set<String> bases = new LinkedHashSet<>();
+ 		List<Kind> kinds = Objects.requireNonNull(KEYWORD_KINDS.get(keywordName));
+@@ -323,10 +327,29 @@
+ 	 * @return {@code true} for one
+ 	 */
+ 	static boolean isKindClass(String className) {
+-		return className.equals("clojure.lang.AFunction") || KEYWORD_KINDS.values()
+-			.stream()
+-			.flatMap(List::stream)
+-			.anyMatch(kind -> kind != Kind.MAP_ENTRY && kind.own.contains(className));
++		return kindOfClass(className) != null;
++	}
++
++	/**
++	 * The keyword {@code class} answers in a dispatch function for the values of a class
++	 * ({@code clojure.lisp}, {@code %clojure-class-kinds}), or null for a class no kind
++	 * with a keyword has ({@link #isKindClass}) -- an interface or a superclass of a
++	 * kind's class among them, which other values may have too.
++	 * @param className the class's binary name
++	 * @return the keyword's name, or null
++	 */
++	static @Nullable String kindOfClass(String className) {
++		if (className.equals("clojure.lang.AFunction")) {
++			return "function";
++		}
++		for (Map.Entry<String, List<Kind>> entry : KEYWORD_KINDS.entrySet()) {
++			for (Kind kind : entry.getValue()) {
++				if (kind != Kind.MAP_ENTRY && kind.own.contains(className)) {
++					return entry.getKey();
++				}
++			}
++		}
++		return null;
+ 	}
+ 
+ 	/**
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureDispatchLowering.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureDispatchLowering.java
+@@ -977,9 +977,10 @@
+ 		if (type != null) {
+ 			return ClojureProtocolLowering.typeTagForm(ctx, type);
+ 		}
+-		String fqn = ClojureNamespaceLowering.resolveClass(ctx, name);
+-		String kind = DISPATCH_CLASS_KEYWORDS.get(fqn.substring(fqn.lastIndexOf('.') + 1));
++		String fqn = ClojureProtocolLowering.walkedName(ctx, name);
++		String kind = ClojureValueClasses.kindOfClass(fqn);
+ 		if (kind != null) {
++			ctx.noteSpelledKind(kind);
+ 			return ClojureCollectionLowering.keywordForm(kind);
+ 		}
+ 		return chainedClassKey(ctx, fqn);
+@@ -993,7 +994,7 @@
+ 	 * ({@link ClojureLowering#recordSpelledClass}); null for any other class.
+ 	 */
+ 	static @Nullable LispVal chainedClassKey(ClojureLowering ctx, String fqn) {
+-		if (!ClojureClassBases.isChained(fqn)) {
++		if (!ClojureClassBases.isTabled(fqn)) {
+ 			return null;
+ 		}
+ 		ctx.recordSpelledClass(fqn);
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureHierarchyLowering.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureHierarchyLowering.java
+@@ -10,9 +10,7 @@
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+-import java.util.TreeMap;
+ 
+-import am.ik.rontolisp.LispChar;
+ import am.ik.rontolisp.LispCons;
+ import am.ik.rontolisp.LispNames;
+ import am.ik.rontolisp.LispHashTable;
+@@ -316,24 +314,12 @@
+ 				hfn("IF", hfn("BAD?", hfn("CAR", cs), cands), acc, hfn("CONS", hfn("CAR", cs), acc)))));
+ 		runtime.add(hdefun("C%H-SURVIVORS", List.of(cands, hier, prefers),
+ 				hlabels(List.of(badFn, keepFn), hfn("KEEP", cands, ClojureLowering.NIL_CONST))));
+-		// (defun c%h-kind-row-ok? (dv k) ...): whether a kind keyword's method row K
+-		// answers the dispatch value DV. A record's, deftype's or reify site's class
+-		// reaches every kind its interfaces stand for, and the oracle's class takes the
+-		// interface's row, not the kind's: it takes K only when its own kind answers it
+-		runtime.add(hdefun("C%H-KIND-ROW-OK?", List.of(x, y), hfn("IF",
+-				hfn("AND", hfn("CONSP", y), hfn("EQ", hfn("CAR", y), new LispSymbol(":C%KEYWORD")),
+-						hfn("NOT", hfn("POSITION", new LispChar('.'), hfn("CAR", hfn("CDR", y))))),
+-				hfn("IF", hfn("RONTOLISP::%CLOJURE-TYPE-CLASS-P", x),
+-						hfn("EQUAL", hfn("RONTOLISP::%CLOJURE-KIND-OF-CLASS", x), y), ClojureLowering.TRUE_CONST),
+-				ClojureLowering.TRUE_CONST)));
+ 		// (defun c%h-candidates (methods hier dv) ...): methods the value descends from
+ 		LispVal candWalk = hfnDef("WALK", List.of(p, acc),
+ 				hfn("IF", hfn("NULL", p), acc,
+ 						hfn("WALK", hfn("CDR", hfn("CDR", p)),
+-								hfn("IF",
+-										hfn("AND", hfn("C%H-KIND-ROW-OK?", dv, hfn("CAR", p)),
+-												hfn("C%H-ISA?", hier, dv, hfn("CAR", p))),
+-										hfn("CONS", hfn("CAR", p), acc), acc))));
++								hfn("IF", hfn("C%H-ISA?", hier, dv, hfn("CAR", p)), hfn("CONS", hfn("CAR", p), acc),
++										acc))));
+ 		runtime.add(hdefun("C%H-CANDIDATES", List.of(methods, hier, dv),
+ 				hlet(List.of(ClojureLowerUtil.list(pl, ClojureCollectionLowering.tablePlist(methods))),
+ 						hlabels(List.of(candWalk), hfn("WALK", pl, ClojureLowering.NIL_CONST)))));
+@@ -413,14 +399,6 @@
+ 	 */
+ 	static final String CLASS_SUPERS = "C%H-SUPERS";
+ 
+-	/**
+-	 * The core kinds a class's simple name stands for in a hierarchy position
+-	 * ({@link ClojureDispatchLowering#DISPATCH_CLASS_KEYWORDS}) as
+-	 * {@code ((simple-name . kind) ...)}, which a host class object's walk reads
+-	 * ({@code clojure.lisp}, "Host classes").
+-	 */
+-	static final String CLASS_KINDS = "C%H-KINDS";
+-
+ 	/** {@code clojure.lisp}'s class keywords to host class objects ("Class values"). */
+ 	private static final String HOST_VALUES = "RONTOLISP::%CLOJURE-CLASS-HOST-VALUES";
+ 
+@@ -460,7 +438,7 @@
+ 		LispSymbol parent = new LispSymbol("parent");
+ 		LispSymbol rows = new LispSymbol(CLASS_SUPERS);
+ 		LispVal classArm = host
+-				? hfn("RONTOLISP::%CLOJURE-HOST-CLASS-ISA", h, child, parent, rows, new LispSymbol(CLASS_KINDS))
++				? hfn("RONTOLISP::%CLOJURE-HOST-CLASS-ISA", h, child, parent, rows)
+ 				: hfn("RONTOLISP::%CLOJURE-CLASS-ISA", h, child, parent, rows);
+ 		// a record's or deftype's class isa a protocol interface its body implements:
+ 		// an arm a program making no interface value sheds
+@@ -557,10 +535,8 @@
+ 		LispVal ancestors = hfn("C%H-GET-SET", hfn("GETHASH", hkey("ancestors"), h), child);
+ 		LispVal descendants = hfn("C%H-NOT-EMPTY", hfn("C%H-GET-SET", hfn("GETHASH", hkey("descendants"), h), child));
+ 		if (host) {
+-			LispSymbol kinds = new LispSymbol(CLASS_KINDS);
+-			parents = hfn("C%H-ADD-ALL", parents, hfn("RONTOLISP::%CLOJURE-HOST-CLASS-PARENTS", h, child, rows, kinds));
+-			ancestors = hfn("C%H-ADD-ALL", ancestors,
+-					hfn("RONTOLISP::%CLOJURE-HOST-CLASS-ANCESTORS", h, child, rows, kinds));
++			parents = hfn("C%H-ADD-ALL", parents, hfn("RONTOLISP::%CLOJURE-HOST-CLASS-PARENTS", h, child, rows));
++			ancestors = hfn("C%H-ADD-ALL", ancestors, hfn("RONTOLISP::%CLOJURE-HOST-CLASS-ANCESTORS", h, child, rows));
+ 			if (refuses) {
+ 				descendants = hfn("IF", hfn("RONTOLISP::%CLOJURE-HOST-NAMES-CLASS-P", child, rows),
+ 						hfn("RONTOLISP::%CLOJURE-CLASS-DESCENDANTS-REFUSAL"), descendants);
+@@ -616,13 +592,6 @@
+ 		List<LispVal> runtime = new ArrayList<>();
+ 		runtime.add(isaDefun(true, host, objects && !host));
+ 		runtime.addAll(readerDefuns(true, host, ctx.readsDescendants || ctx.open, objects));
+-		if (host) {
+-			List<LispVal> kinds = new ArrayList<>();
+-			new TreeMap<>(ClojureDispatchLowering.DISPATCH_CLASS_KEYWORDS).forEach(
+-					(simple, kind) -> kinds.add(new LispCons(LispString.literal(simple), LispString.literal(kind))));
+-			runtime.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), new LispSymbol(CLASS_KINDS),
+-					ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), ClojureLowerUtil.list(kinds))));
+-		}
+ 		return runtime;
+ 	}
+ 
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureLowering.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureLowering.java
+@@ -3,6 +3,7 @@
+ import java.util.ArrayDeque;
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.Comparator;
+ import java.util.Deque;
+ import java.util.EnumSet;
+ import java.util.HashMap;
+@@ -1389,7 +1390,11 @@
+ 		recordClass(name);
+ 		this.namedClasses.add(name);
+ 		this.usedClassChains = true;
+-		if (name.equals(ClojureClassBases.OBJECT)) {
++		if (name.equals(ClojureClassBases.OBJECT) || !ClojureClassBases.isChained(name)
++				|| ClojureClassBases.KINDS.stream()
++					.anyMatch(kind -> ClojureValueClasses.keywordKinds(kind)
++						.stream()
++						.anyMatch(one -> one.classes.contains(name)))) {
+ 			this.allClassRows = true;
+ 			return;
+ 		}
+@@ -1410,6 +1415,13 @@
+ 	 */
+ 	private final Set<String> namedClasses = new LinkedHashSet<>();
+ 
++	/** The kinds whose values' own class the program spells ({@link #noteSpelledKind}). */
++	private final Set<String> spelledKinds = new HashSet<>();
++
++	void noteSpelledKind(String kind) {
++		this.spelledKinds.add(kind);
++	}
++
+ 	/** The classes of the exceptions the program constructs, catches or tests for. */
+ 	private final Set<String> ownClasses = new HashSet<>();
+ 
+@@ -1460,6 +1472,91 @@
+ 	}
+ 
+ 	/**
++	 * Spells each asked class the values of one kind alone have as that kind's keyword,
++	 * which {@code class} answers for them in a dispatch function: a
++	 * {@code clojure.lang.IPersistentMap} method of a program defining no record is the
++	 * row a map's tag finds, and no class is walked for it. A class another asked one
++	 * splits the kind with -- neither extends the other, or both are the kind's alone --
++	 * keeps its own keyword, so the search meets the two like the oracle's.
++	 */
++	private void settleSoleKinds() {
++		if (this.askedClasses == null || this.classObjects) {
++			return;
++		}
++		Map<String, Set<String>> supers = new LinkedHashMap<>();
++		for (String kind : ClojureClassBases.KINDS) {
++			Set<String> classes = new HashSet<>();
++			for (String base : ClojureValueClasses.kindBases(kind)) {
++				classes.add(base);
++				classes.addAll(ClojureClassBases.supersOf(base));
++			}
++			supers.put(kind, classes);
++		}
++		Set<String> values = new LinkedHashSet<>(ClojureClassBases.NUMBERS);
++		ClojureClassBases.valueClasses().values().forEach(values::addAll);
++		values.addAll(this.ownClasses);
++		for (TypeDef type : this.types.values()) {
++			Set<String> classes = new HashSet<>();
++			for (String base : ClojureProtocolLowering.typeBases(type)) {
++				classes.add(base);
++				classes.addAll(ClojureClassBases.supersOf(base));
++			}
++			supers.put(type.className(), classes);
++		}
++		for (String value : values) {
++			Set<String> classes = new HashSet<>(ClojureClassBases.supersOf(value));
++			classes.add(value);
++			supers.put(value, classes);
++		}
++		Map<String, Set<String>> below = new LinkedHashMap<>();
++		for (String asked : this.askedClasses) {
++			Set<String> having = new LinkedHashSet<>();
++			supers.forEach((value, classes) -> {
++				if (classes.contains(asked)) {
++					having.add(value);
++				}
++			});
++			below.put(asked, having);
++		}
++		Map<String, String> sole = new LinkedHashMap<>();
++		below.forEach((asked, having) -> {
++			if (having.size() != 1) {
++				return;
++			}
++			String kind = having.iterator().next();
++			if (!ClojureClassBases.KINDS.contains(kind) || this.spelledKinds.contains(kind)) {
++				return;
++			}
++			Set<String> above = ClojureClassBases.supersOf(asked);
++			for (Map.Entry<String, Set<String>> other : below.entrySet()) {
++				if (!other.getKey().equals(asked) && other.getValue().contains(kind)
++						&& !above.contains(other.getKey()) && !other.getKey().equals(ClojureClassBases.OBJECT)) {
++					return;
++				}
++			}
++			sole.put(asked, kind);
++		});
++		if (sole.isEmpty()) {
++			return;
++		}
++		this.askedClasses.removeAll(sole.keySet());
++		this.forms.forEach(form -> spellKinds(form, sole));
++	}
++
++	private static void spellKinds(LispVal form, Map<String, String> sole) {
++		LispVal rest = form;
++		while (rest instanceof LispCons cons) {
++			if (cons.car() == ClojureCollectionLowering.KEYWORD_TAG && cons.cdr() instanceof LispCons spelling
++					&& spelling.car() instanceof LispString name && sole.containsKey(name.value())) {
++				spelling.setCar(LispString.literal(sole.get(name.value())));
++				return;
++			}
++			spellKinds(cons.car(), sole);
++			rest = cons.cdr();
++		}
++	}
++
++	/**
+ 	 * Whether a class that meets a hierarchy verb has a row when any class has an answer
+ 	 * there: the program asks about the classes it names alone and holds no class value,
+ 	 * which reads as its name's keyword off the table itself.
+@@ -1506,9 +1603,11 @@
+ 			if (!this.hostClassWalk) {
+ 				this.namedClasses.forEach(this::recordClass);
+ 			}
+-			if (this.askedClasses == null || this.askedClasses.contains(ClojureClassBases.OBJECT)) {
+-				this.types.values().stream().map(TypeDef::className).sorted().forEach(opaque::add);
+-			}
++			this.types.values().stream().sorted(Comparator.comparing(TypeDef::className)).forEach(type -> {
++				List<String> bases = ClojureProtocolLowering.typeBases(type);
++				this.classBases.putIfAbsent(type.className(), bases);
++				bases.forEach(this::recordClass);
++			});
+ 		}
+ 		Map<String, List<String>> fresh = new LinkedHashMap<>();
+ 		this.classBases.forEach((name, bases) -> {
+@@ -2384,6 +2483,7 @@
+ 		lowering.usedExInfo |= lowering.usedClassChains && lowering.readsDescendants;
+ 		if (lowering.usedHierarchy) {
+ 			lowering.noteAskedClasses();
++			lowering.settleSoleKinds();
+ 			// the hierarchy runtime runs before anything else, like the false value
+ 			lowering.forms.addAll(1, ClojureHierarchyLowering.hierarchyRuntime(lowering));
+ 		}
+--- a/src/main/java/am/ik/rontolisp/clojure/ClojureProtocolLowering.java
++++ b/src/main/java/am/ik/rontolisp/clojure/ClojureProtocolLowering.java
+@@ -2448,11 +2448,16 @@
+ 	 * here, the body's, is one it may answer. The interfaces the program defines follow,
+ 	 * whose bases are none.
+ 	 */
+-	private static LispVal typeBasesNote(ClojureLowering ctx, ClojureLowering.TypeDef def, TypeBody body) {
++	static List<String> typeBases(ClojureLowering.TypeDef def) {
+ 		Set<String> bases = new LinkedHashSet<>();
+ 		bases.add("java.lang.Object");
+-		bases.addAll(body.named());
++		bases.addAll(def.interfaces());
+ 		bases.addAll(def.record() ? RECORD_INTERFACES : List.of("clojure.lang.IType"));
++		return List.copyOf(bases);
++	}
++
++	private static LispVal typeBasesNote(ClojureLowering ctx, ClojureLowering.TypeDef def, TypeBody body) {
++		List<String> bases = typeBases(def);
+ 		List<LispVal> names = new ArrayList<>();
+ 		for (String base : bases) {
+ 			names.add(LispString.literal(base));
+@@ -2491,7 +2496,7 @@
+ 	 * The binary name of a class spelling as {@code instance?} resolves it: an import, a
+ 	 * {@code java.lang} default, else a bare {@code clojure.lang} simple name.
+ 	 */
+-	private static String walkedName(ClojureLowering ctx, String typeName) {
++	static String walkedName(ClojureLowering ctx, String typeName) {
+ 		String resolved = ClojureNamespaceLowering.resolveClass(ctx, typeName);
+ 		String lang = resolved.indexOf('.') < 0 ? ClojureValueClasses.clojureLang(resolved) : null;
+ 		return lang != null ? lang : resolved;
+--- a/src/main/resources/am/ik/rontolisp/eval/clojure.lisp
++++ b/src/main/resources/am/ik/rontolisp/eval/clojure.lisp
+@@ -3176,20 +3176,14 @@
+               (rontolisp::%clojure-designator-supers base (cons base acc)))))
+   acc)
+ 
+-(defun rontolisp::%clojure-host-class-keys (c kinds)
++(defun rontolisp::%clojure-host-class-keys (c)
+   "The keys the class value C (a host class object or a designator) stands under
+    in a hierarchy: C, its class keyword, and the kind keyword class answers for
+-   its values (%clojure-kind-of-class), else the one of the core kind KINDS
+-   gives its simple name."
+-  (let* ((name (rontolisp::%clojure-class-value-name c))
+-         (dot (position #\. name :from-end t))
+-         (simple (if dot (subseq name (+ dot 1)) name))
+-         (kind (rontolisp::%clojure-kind-of-class c)))
+-    (if (not kind)
+-        (dolist (entry kinds)
+-          (if (equal (car entry) simple)
+-              (setq kind (list :c%keyword (cdr entry))))))
+-    (cons c (cons (list :c%keyword name) (if kind (list kind))))))
++   its values (%clojure-kind-of-class)."
++  (let ((kind (rontolisp::%clojure-kind-of-class c)))
++    (cons c
++          (cons (list :c%keyword (rontolisp::%clojure-class-value-name c))
++                (if kind (list kind))))))
+ 
+ (defun rontolisp::%clojure-host-class-supers (c acc)
+   "ACC plus the supers of the host class object C (the oracle's supers: every
+@@ -3203,16 +3197,16 @@
+                 (rontolisp::%clojure-host-class-supers base (cons base acc))))))
+   acc)
+ 
+-(defun rontolisp::%clojure-host-class-derived (table classes kinds)
++(defun rontolisp::%clojure-host-class-derived (table classes)
+   "What the hierarchy TABLE (parents or ancestors) holds under any key of the
+    host class objects CLASSES, as a list."
+   (let ((out nil))
+     (dolist (c classes)
+-      (dolist (k (rontolisp::%clojure-host-class-keys c kinds))
++      (dolist (k (rontolisp::%clojure-host-class-keys c))
+         (setq out (append (c%h-set-list (c%h-get-set table k)) out))))
+     out))
+ 
+-(defun rontolisp::%clojure-host-class-isa (h child parent table kinds)
++(defun rontolisp::%clojure-host-class-isa (h child parent table)
+   "isa? of CHILD on PARENT past the hierarchy H's own walk, in a program that
+    can hold a host class object: a host class CHILD isa java.lang.Object (the
+    oracle's isAssignableFrom: unless primitive) and whatever it or one of its
+@@ -3221,7 +3215,7 @@
+    walks the class table TABLE (%clojure-class-isa)."
+   (cond ((or (rontolisp::%clojure-designator-p child)
+              (rontolisp::%clojure-designator-p parent))
+-         (rontolisp::%clojure-class-designator-isa h child parent table kinds))
++         (rontolisp::%clojure-class-designator-isa h child parent table))
+         ((rontolisp::%clojure-host-class-name child)
+          (if (equal parent '(:c%keyword "java.lang.Object"))
+              (not (java:call child "isPrimitive"))
+@@ -3230,45 +3224,29 @@
+                           (rontolisp::%clojure-host-class-supers child nil)))
+                    (found nil))
+                (dolist (c classes)
+-                 ;; a record's, deftype's or reify site's class stands only under its
+-                 ;; own keys: the kinds its interfaces stand for are the core kinds'
+-                 ;; own (the oracle's class isa a record's class no keyword)
+-                 (dolist (k
+-                          (rontolisp::%clojure-host-class-keys c
+-                           (if (gethash (java:call c "getName")
+-                                        rontolisp::%clojure-type-classes)
+-                               nil
+-                               kinds)))
++                 (dolist (k (rontolisp::%clojure-host-class-keys c))
+                    (if (equal k parent) (setq found t))))
+                (or found
+                    (c%h-mem? parent
+                              (rontolisp::%clojure-host-class-derived
+-                              (gethash '(:c%keyword "ancestors") h) classes
+-                              kinds))))))
++                              (gethash '(:c%keyword "ancestors") h)
++                              classes))))))
+         ((rontolisp::%clojure-host-class-name parent)
+          (let ((found nil))
+-           (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent kinds)))
++           (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent)))
+              (if (and (not found) (c%h-isa? h child k)) (setq found t)))
+            found))
+         (t (rontolisp::%clojure-class-isa h child parent table))))
+ 
+-(defun rontolisp::%clojure-class-name-isa-key-p (h c name kinds)
++(defun rontolisp::%clojure-class-name-isa-key-p (c name)
+   "Whether one of the keys the class value C stands under (its kind's keyword
+-   among them, but for a program type) names the class NAME."
++   among them) names the class NAME."
+   (let ((found nil))
+-    ;; a record's, deftype's or reify site's class stands only under its own keys:
+-    ;; the kinds its interfaces stand for are the core kinds' own (the oracle's
+-    ;; class isa a record's class no keyword)
+-    (dolist (k
+-             (rontolisp::%clojure-host-class-keys c
+-              (if (gethash (rontolisp::%clojure-class-value-name c)
+-                           rontolisp::%clojure-type-classes)
+-                  nil
+-                  kinds)))
++    (dolist (k (rontolisp::%clojure-host-class-keys c))
+       (if (equal (rontolisp::%clojure-class-value-name k) name) (setq found t)))
+     found))
+ 
+-(defun rontolisp::%clojure-class-designator-isa (h child parent table kinds)
++(defun rontolisp::%clojure-class-designator-isa (h child parent table)
+   "isa? where one side is a class designator (a class value the host makes none
+    of: a native image's, and a java: program holds it beside the host's own
+    classes): a designator CHILD isa java.lang.Object (the oracle's
+@@ -3288,23 +3266,22 @@
+                            (found nil))
+                        (dolist (c classes)
+                          (if (and (not found)
+-                                  (rontolisp::%clojure-class-name-isa-key-p h c
+-                                   parent-name kinds))
++                                  (rontolisp::%clojure-class-name-isa-key-p c
++                                   parent-name))
+                              (setq found t)))
+                        (or found
+                            (c%h-mem? parent
+                                      (rontolisp::%clojure-host-class-derived
+                                       (gethash '(:c%keyword "ancestors") h)
+-                                      classes kinds)))))
++                                      classes)))))
+                  (rontolisp::%clojure-class-isa h child parent table))))
+           (t
+            (let ((found nil))
+-             (dolist (k
+-                      (cdr (rontolisp::%clojure-host-class-keys parent kinds)))
++             (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent)))
+                (if (and (not found) (c%h-isa? h child k)) (setq found t)))
+              found)))))
+ 
+-(defun rontolisp::%clojure-host-class-parents (h k table kinds)
++(defun rontolisp::%clojure-host-class-parents (h k table)
+   "What parents adds for K in a program that can hold a host class object: a
+    host class's bases (the oracle's bases) and what any of its keys derives
+    from in the hierarchy H; anything else %clojure-class-parents."
+@@ -3313,17 +3290,17 @@
+            (if bases
+                (append bases
+                        (rontolisp::%clojure-host-class-derived
+-                        (gethash '(:c%keyword "parents") h) (list k) kinds))
++                        (gethash '(:c%keyword "parents") h) (list k)))
+                (rontolisp::%clojure-class-parents k table))))
+         ((rontolisp::%clojure-host-class-name k)
+          (let ((super (java:call k "getSuperclass")))
+            (append (if super (list super))
+                    (coerce (java:call k "getInterfaces") 'list)
+                    (rontolisp::%clojure-host-class-derived
+-                    (gethash '(:c%keyword "parents") h) (list k) kinds))))
++                    (gethash '(:c%keyword "parents") h) (list k)))))
+         (t (rontolisp::%clojure-class-parents k table))))
+ 
+-(defun rontolisp::%clojure-host-class-ancestors (h k table kinds)
++(defun rontolisp::%clojure-host-class-ancestors (h k table)
+   "What ancestors adds for K in a program that can hold a host class object: a
+    host class's supers and what any key of it or of one of them derives from in
+    the hierarchy H; anything else %clojure-class-ancestors."
+@@ -3333,15 +3310,14 @@
+                (let ((supers (rontolisp::%clojure-designator-supers k nil)))
+                  (append supers
+                          (rontolisp::%clojure-host-class-derived
+-                          (gethash '(:c%keyword "ancestors") h) (cons k supers)
+-                          kinds)))
++                          (gethash '(:c%keyword "ancestors") h)
++                          (cons k supers))))
+                (rontolisp::%clojure-class-ancestors h k table))))
+         ((rontolisp::%clojure-host-class-name k)
+          (let ((supers (rontolisp::%clojure-host-class-supers k nil)))
+            (append supers
+                    (rontolisp::%clojure-host-class-derived
+-                    (gethash '(:c%keyword "ancestors") h) (cons k supers)
+-                    kinds))))
++                    (gethash '(:c%keyword "ancestors") h) (cons k supers)))))
+         (t (rontolisp::%clojure-class-ancestors h k table))))
+ 
+ (defun rontolisp::%clojure-host-names-class-p (k table)
+@@ -8717,27 +8693,6 @@
+    the run-time dispatch value DV reaches, or nil. FN is registered."
+   (funcall (nth 4 (gethash fn rontolisp::%clojure-multimethods)) dv))
+ 
+-;; Simple class names to the kind keyword spelling a class spelling stores
+-;; under (clojure/ClojureDispatchLowering, DISPATCH_CLASS_KEYWORDS): a
+-;; run-time class object or class designator reads back as the same keyword,
+-;; so a value arm finds the row the literal spelling stored. java.lang.Object
+-;; is not in the map (the lowering special-cases it to :object) and is tested
+-;; by its full name below.
+-(defvar rontolisp::%clojure-dispatch-class-names
+-  '(("String" . "string") ("CharSequence" . "string") ("Boolean" . "boolean")
+-    ("Keyword" . "keyword") ("Symbol" . "symbol") ("Character" . "char")
+-    ("Char" . "char") ("Map" . "map") ("IPersistentMap" . "map")
+-    ("Vector" . "vector") ("IPersistentVector" . "vector") ("Set" . "set")
+-    ("IPersistentSet" . "set") ("List" . "list") ("Seq" . "list")
+-    ("Sequential" . "list") ("Collection" . "list") ("IPersistentList" . "list")
+-    ("IPersistentCollection" . "list") ("Fn" . "function") ("IFn" . "function")
+-    ("Function" . "function") ("Atom" . "atom") ("PersistentVector" . "vector")
+-    ("PersistentArrayMap" . "map") ("PersistentHashMap" . "map")
+-    ("PersistentTreeMap" . "map") ("PersistentHashSet" . "set")
+-    ("PersistentTreeSet" . "set") ("PersistentList" . "list")
+-    ("LazySeq" . "list") ("AFunction" . "function"))
+-  "Simple class names to the kind keyword spelling dispatch stores.")
+-
+ (defun rontolisp::%clojure-dispatch-name (dv)
+   "The host class name DV names, or nil: a class designator's name, else a
+    host class object's (nil where no host object can exist, so the designator
+@@ -8747,12 +8702,6 @@
+       (car (cdr dv))
+       (rontolisp::%clojure-host-class-name dv)))
+ 
+-(defun rontolisp::%clojure-dispatch-simple-name (name)
+-  "NAME past its last dot: the simple name a host class object or class
+-   designator spells."
+-  (let ((dot (position #\. name :from-end t)))
+-    (if dot (subseq name (+ dot 1)) name)))
+-
+ (defun rontolisp::%clojure-dispatch-value (dv)
+   "The methods-table key a run-time dispatch value DV reads: nil to the
+    (:C%NIL) marker (no table keys on nil, like the dispatcher's own mapping),
+@@ -8770,16 +8719,10 @@
+                 ;; family
+                 (rontolisp::%clojure-protocol-interface-p dv))
+             dv
+-            (let ((kind
+-                   (cdr
+-                    (assoc (rontolisp::%clojure-dispatch-simple-name name)
+-                           rontolisp::%clojure-dispatch-class-names
+-                           :test #'equal))))
+-              (if kind
+-                  (list :c%keyword kind)
+-                  (if (equal name "java.lang.Object")
+-                      (list :c%keyword "object")
+-                      (list :c%keyword name))))))))
++            (or (rontolisp::%clojure-kind-of-class dv)
++                (if (equal name "java.lang.Object")
++                    (list :c%keyword "object")
++                    (list :c%keyword name)))))))
+ 
+ (defun rontolisp::%clojure-dispatch-key (dv table)
+   "The key TABLE holds DV's row under: the run-time dispatch value through

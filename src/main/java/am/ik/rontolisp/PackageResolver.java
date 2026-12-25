@@ -127,6 +127,12 @@ public final class PackageResolver {
 	private boolean resolvingDatum = false;
 
 	/**
+	 * Whether the source being read is one the implementation has in the place of a
+	 * system or of a component of one ({@link #readingSubstitute}).
+	 */
+	private boolean substitute = false;
+
+	/**
 	 * What the quoted nodes resolved so far became, under {@link #datumCopiesPackage}: a
 	 * {@code #n=} label is one object in every quote of its form, and a macro's constant
 	 * in every quote of its program (CLHS 2.4.8.15, 3.2.4.4). It lives while
@@ -1102,6 +1108,22 @@ public final class PackageResolver {
 		finally {
 			this.probing = savedProbing;
 		}
+	}
+
+	/**
+	 * Says whether the forms resolved from now on are a source the implementation has in
+	 * the place of a system, or of a component of one. It spells the packages its names
+	 * belong to and selects none, so what it leaves bare -- its lexicals -- reads into
+	 * {@code cl-user}, where the source it stands for reads nothing: those names are not
+	 * recorded there, neither found by {@code find-symbol} nor in the way of a
+	 * {@code use-package}. What it reads into any other package is recorded as ever.
+	 * @param substitute whether the forms to come are such a source
+	 * @return whether the ones before were
+	 */
+	public synchronized boolean readingSubstitute(boolean substitute) {
+		boolean before = this.substitute;
+		this.substitute = substitute;
+		return before;
 	}
 
 	/**
@@ -4229,14 +4251,18 @@ public final class PackageResolver {
 	 * {@link #resolveUnqualified}) while {@code find-symbol} keeps answering the
 	 * inherited one, as CL does. The exact-case resolution of the runtime {@code intern}
 	 * (which records what it interns itself) and {@code find-symbol}, the printer's probe
-	 * and the implementation's helper forms ({@link #probing}) mint nothing.
+	 * and the implementation's helper forms ({@link #probing}) mint nothing, and a source
+	 * the implementation has in a system's place records nothing in {@code cl-user}
+	 * ({@link #readingSubstitute}).
 	 */
 	private LispSymbol mint(String pkg, String name) {
 		LispSymbol symbol = canonical(pkg, name);
 		if (!this.exactCase && !this.probing) {
 			this.registry.unseal(pkg);
 			if (this.recordsReadSymbols && !(PackageRegistry.isClMemberName(name) && packageUsesCl(pkg))) {
-				recordInterned(symbol.name());
+				if (!this.substitute || !LispNames.CL_USER_PKG.equals(pkg)) {
+					recordInterned(symbol.name());
+				}
 			}
 			else if (this.wholeRead != null && !this.recordsReadSymbols) {
 				noteUnlistedRead(pkg, name);
@@ -4296,9 +4322,9 @@ public final class PackageResolver {
 	 * carries the whole marker of what its macro-time reader read, and this pass minted
 	 * no name in the package that the marker does not list. A compiled lookup then
 	 * answers nil for a name the package's row does not hold, where it otherwise builds
-	 * the symbol ({@link #bakedAccessRows(boolean, WholeRows, Set)}). A package the
-	 * registry seeds is never known whole: the implementation's own source reads into it.
-	 * Read AFTER {@link #resolveProgram}.
+	 * the symbol ({@link #bakedAccessRows(boolean, WholeRows, Set, boolean)}). It does
+	 * not tell of a package the registry seeds: the implementation's own source reads
+	 * into it. Read AFTER {@link #resolveProgram}.
 	 * @param canonical the canonical package name
 	 * @return whether a name absent from the registry is absent from the package
 	 */
@@ -5050,7 +5076,7 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * One package's row of {@link #bakedAccessRows(boolean, WholeRows, Set)}.
+	 * One package's row of {@link #bakedAccessRows(boolean, WholeRows, Set, boolean)}.
 	 *
 	 * @param name the upcased canonical package name (the name of the keyword
 	 * {@code find-package} answers)
@@ -5071,9 +5097,9 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * What a row of {@link #bakedAccessRows(boolean, WholeRows, Set)} holds for a package
-	 * whose every member is known ({@link #knowsEveryMember}), so that a compiled lookup
-	 * answers nil for a name the package does not have.
+	 * What a row of {@link #bakedAccessRows(boolean, WholeRows, Set, boolean)} holds for
+	 * a package whose every member is known ({@link #knowsEveryMember}), so that a
+	 * compiled lookup answers nil for a name the package does not have.
 	 */
 	public enum WholeRows {
 
@@ -5101,13 +5127,14 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * {@link #bakedAccessRows(boolean, WholeRows, Set)} with no package known whole.
+	 * {@link #bakedAccessRows(boolean, WholeRows, Set, boolean)} with no package known
+	 * whole.
 	 * @param standardNames whether the runtime answers a standard name through a use of
 	 * {@code cl} from the table of the standard names
 	 * @return the rows by upcased package name, in name order
 	 */
 	public synchronized Map<String, AccessRow> bakedAccessRows(boolean standardNames) {
-		return bakedAccessRows(standardNames, WholeRows.NONE, Set.of());
+		return bakedAccessRows(standardNames, WholeRows.NONE, Set.of(), false);
 	}
 
 	/**
@@ -5133,16 +5160,23 @@ public final class PackageResolver {
 	 * {@link AccessRow#whole}: nothing is built for a name it does not answer, so the row
 	 * holds every present name -- {@code ownSpellings} among them, the symbols no reader
 	 * read -- or, where the lookup reads the package's accessible symbols, the ones that
-	 * reading answers otherwise.
+	 * reading answers otherwise. No reading tells {@code cl-user} to be known whole --
+	 * the implementation's own source reads into it -- so a program that asks it for a
+	 * name says that it is ({@code clUserWhole}): its row then holds what the program's
+	 * source read there and {@code ownSpellings}, and a name the implementation alone
+	 * reads is not {@code cl-user}'s. The accessible symbols a program carries are the
+	 * whole of a package the registry seeds too, which has such a row under
+	 * {@link WholeRows#COLUMNS}.
 	 * @param standardNames whether the runtime answers a standard name through a use of
 	 * {@code cl} from the table of the standard names
 	 * @param wholeRows what the row of a package known whole holds
 	 * @param ownSpellings canonical spellings of symbols the program makes without
 	 * reading them: a name a definition derives, a literal name it interns
+	 * @param clUserWhole whether {@code cl-user} is taken to be known whole
 	 * @return the rows by upcased package name, in name order
 	 */
 	public synchronized Map<String, AccessRow> bakedAccessRows(boolean standardNames, WholeRows wholeRows,
-			Set<String> ownSpellings) {
+			Set<String> ownSpellings, boolean clUserWhole) {
 		Map<String, ExportRow> exportRows = new HashMap<>();
 		Map<String, AccessRow> rows = new java.util.TreeMap<>();
 		Set<String> exporters = new java.util.TreeSet<>();
@@ -5184,7 +5218,10 @@ public final class PackageResolver {
 					}
 				}
 			}
-			boolean whole = wholeRows != WholeRows.NONE && knowsEveryMember(canonical)
+			boolean known = knowsEveryMember(canonical)
+					|| knowsWhatWasRead() && (LispNames.CL_USER_PKG.equals(canonical) ? clUserWhole
+							: wholeRows == WholeRows.COLUMNS && PackageRegistry.isBuiltinPackageName(canonical));
+			boolean whole = wholeRows != WholeRows.NONE && known
 					&& names.stream().allMatch(name -> packsAsAccessEntry(canonical, name));
 			Map<String, Accessible> column = whole && wholeRows == WholeRows.COLUMNS ? columnAnswers(canonical, upper)
 					: null;
@@ -5280,13 +5317,14 @@ public final class PackageResolver {
 	/**
 	 * What a compiled lookup answers from the accessible symbols of a package known
 	 * whole, as it reads them from the package's {@code %baked-packages%} row: by name,
-	 * each spelling that holds a colon, the first of a name in the row's order --
-	 * external where the row's external symbols hold the name, internal where the
-	 * spelling starts with the package's own name, inherited otherwise. A spelling with
-	 * no colon is {@code cl}'s or {@code cl-user}'s, which the reading leaves to the
-	 * table of the standard names and to the row. The reading itself is
-	 * {@code LispMacroExpander}'s {@code %baked-access-column}; the two must agree, since
-	 * a row holds exactly what this does not answer as {@link #accessible} does.
+	 * each spelling that holds a colon or names an external symbol, the first of a name
+	 * in the row's order -- external where the row's external symbols hold the name,
+	 * internal where the spelling starts with the package's own name, inherited
+	 * otherwise. Any other spelling with no colon is {@code cl}'s or {@code cl-user}'s,
+	 * which the reading leaves to the table of the standard names and to the row. The
+	 * reading itself is {@code LispMacroExpander}'s {@code %baked-access-column}; the two
+	 * must agree, since a row holds exactly what this does not answer as
+	 * {@link #accessible} does.
 	 */
 	private Map<String, Accessible> columnAnswers(String canonical, String upper) {
 		List<Accessible> entries = accessibleEntriesOf(canonical);
@@ -5300,12 +5338,12 @@ public final class PackageResolver {
 		Map<String, Accessible> answers = new HashMap<>();
 		for (Accessible entry : entries) {
 			String spelling = entry.spelling();
-			if (spelling.indexOf(':') < 0) {
-				continue;
-			}
 			String name = LispSymbol.memberName(spelling);
-			answers.putIfAbsent(name, new Accessible(spelling, externals.contains(name) ? LispNames.STATUS_EXTERNAL
-					: spelling.startsWith(own) ? LispNames.STATUS_INTERNAL : LispNames.STATUS_INHERITED));
+			boolean external = externals.contains(name);
+			if (external || spelling.indexOf(':') >= 0) {
+				answers.putIfAbsent(name, new Accessible(spelling, external ? LispNames.STATUS_EXTERNAL
+						: spelling.startsWith(own) ? LispNames.STATUS_INTERNAL : LispNames.STATUS_INHERITED));
+			}
 		}
 		return answers;
 	}
@@ -5714,8 +5752,7 @@ public final class PackageResolver {
 	 * What the symbol spelled bare prints in front of its name in the current package:
 	 * nothing where the package reads the name as this symbol, else the qualifier of its
 	 * home, {@code cl} or {@code cl-user}. SBCL's spellings, the packages' names. An
-	 * instance's tag has no home: {@code print-unreadable-object} peels the type name off
-	 * its printed text, so it stays as it is, like a spelling holding a colon.
+	 * instance's tag has no home, so it stays as it is, like a spelling holding a colon.
 	 * @param bareName the stored symbol name, carrying no qualifier
 	 * @return the prefix, or {@code null} when it prints bare
 	 */

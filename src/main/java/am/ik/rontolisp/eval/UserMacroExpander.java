@@ -164,7 +164,7 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_METHOD_COMBINATION)),
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_SETF_EXPANDER)),
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFSETF)),
-				() -> flat.stream().anyMatch(UserMacroExpander::usesNestedSetfDefinition),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesNestedDefinition),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesNestedMethodCombination),
 				() -> flat.stream().anyMatch(UserMacroExpander::writesMacroFunction),
 				() -> LispMacroExpander.usesRuntimeSetfCompilerMacroFunction(flat),
@@ -341,6 +341,12 @@ public final class UserMacroExpander {
 		// too. The values themselves live in the macro-time evaluator's dynamic bindings,
 		// which restore the enclosing file's for free.
 		private final java.util.Deque<Boolean> openFiles = new java.util.ArrayDeque<>();
+
+		// The open system and file brackets together, innermost last, true for a
+		// system's: a form in a system's bracket and in none of its files is one of a
+		// source the implementation has in their place
+		// (PackageResolver.readingSubstitute).
+		private final java.util.Deque<Boolean> openSources = new java.util.ArrayDeque<>();
 
 		// The macro-time registry's packages when last looked at, and the count of its
 		// modifications then: a package registered anew between two looks was made or
@@ -566,6 +572,17 @@ public final class UserMacroExpander {
 			}
 		}
 
+		/** Opens the bracket of a system, or of a file ({@link #openSources}). */
+		private void openSource(boolean system) {
+			this.openSources.addLast(system);
+			this.macroEval.packageResolver().readingSubstitute(system);
+		}
+
+		private void closeSource() {
+			this.openSources.pollLast();
+			this.macroEval.packageResolver().readingSubstitute(Boolean.TRUE.equals(this.openSources.peekLast()));
+		}
+
 		/**
 		 * Processes one flattened top-level form.
 		 * @param rawForm the form as read
@@ -587,9 +604,11 @@ public final class UserMacroExpander {
 			}
 			if (isProvenanceMarker(rawForm, LispNames.BEGIN_SYSTEM)) {
 				this.systemDepth++;
+				openSource(true);
 			}
 			else if (isProvenanceMarker(rawForm, LispNames.END_SYSTEM)) {
 				this.systemDepth = Math.max(0, this.systemDepth - 1);
+				closeSource();
 			}
 			else if (SplicedComponentGroups.isComponentOpen(rawForm)) {
 				this.openComponents.addLast(this.systemDepth);
@@ -625,8 +644,10 @@ public final class UserMacroExpander {
 					macroEval.pushFeaturesBinding(hookFeatures);
 				}
 				this.openFiles.addLast(!hookFeatures.isEmpty());
+				openSource(false);
 			}
 			else if (isProvenanceMarker(rawForm, LispNames.END_FILE) && !this.openFiles.isEmpty()) {
+				closeSource();
 				if (this.openFiles.removeLast()) {
 					macroEval.popFeaturesBinding();
 				}
@@ -727,11 +748,11 @@ public final class UserMacroExpander {
 				consumedAsRead(form, macroEval);
 				return;
 			}
-			// A defsetf / define-setf-expander inside an expression (a value form, an
-			// ignore-errors body) registers like a top-level one, and the form answers
-			// what the definition does: the name. The rewritten form is no untouched one.
-			LispVal toExpand = usesNestedSetfDefinition(resolved) ? registerNestedSetfDefinitions(resolved, macroEval)
-					: resolved;
+			// A definition inside an expression (a value form, an ignore-errors body)
+			// registers like a top-level one, ahead of the forms around it.
+			if (usesNestedDefinition(resolved)) {
+				registerNestedDefinitions(resolved, macroEval);
+			}
 			// A pax:defsection AUTOEXPORTS its entries (PackageResolver consumes them on
 			// the resolve above), but the expansion below reduces the form to a defvar,
 			// so the COMPILERS' own resolver pass would never see the section again and
@@ -743,7 +764,7 @@ public final class UserMacroExpander {
 			if (defsectionExport != null) {
 				emit(defsectionExport);
 			}
-			LispVal expanded = expand(toExpand);
+			LispVal expanded = expand(resolved);
 			// A macro may expand into the (rontolisp:async (defun ...)) wrapper; rewrite
 			// it here so the definition scanners downstream (WitExportInliner, the
 			// library pruner) see the canonical async-defun/async-lambda forms, exactly
@@ -2790,15 +2811,18 @@ public final class UserMacroExpander {
 	// A definition this pass registers wherever it stands: a defsetf, a
 	// define-setf-expander, a defmacro.
 	private static boolean isNestedDefinition(LispVal form) {
-		return isOperator(form, LispNames.DEFSETF) || isOperator(form, LispNames.DEFINE_SETF_EXPANDER)
-				|| isOperator(form, LispNames.DEFMACRO);
+		return isSetfDefinition(form) || isOperator(form, LispNames.DEFMACRO);
+	}
+
+	private static boolean isSetfDefinition(LispVal form) {
+		return isOperator(form, LispNames.DEFSETF) || isOperator(form, LispNames.DEFINE_SETF_EXPANDER);
 	}
 
 	private static boolean isMethodCombinationDefinition(LispVal form) {
 		return isOperator(form, LispNames.DEFINE_METHOD_COMBINATION);
 	}
 
-	private static boolean usesNestedSetfDefinition(LispVal form) {
+	private static boolean usesNestedDefinition(LispVal form) {
 		return holdsBelowTopLevel(form, UserMacroExpander::isNestedDefinition);
 	}
 
@@ -2820,24 +2844,24 @@ public final class UserMacroExpander {
 		return false;
 	}
 
-	// Registers each nested definition at macro time and replaces it with the quoted
-	// name the definition answers.
-	private static LispVal registerNestedSetfDefinitions(LispVal form, LispEvaluator macroEval) {
-		return registerNestedDefinitions(form, macroEval, List.of(), UserMacroExpander::isNestedDefinition,
-				definition -> {
-				});
+	// Registers each nested definition at macro time; the walk answers its name where it
+	// stands as code (expandAll).
+	private static void registerNestedDefinitions(LispVal form, LispEvaluator macroEval) {
+		registerNestedDefinitions(form, macroEval, List.of(), UserMacroExpander::isNestedDefinition, definition -> {
+		});
 	}
 
 	/**
 	 * Registers each definition below the top level of {@code form} at macro time, as a
-	 * top-level one is, and replaces it with the quoted name it answers. Only a
-	 * {@code defmacro} stays, for the walk to answer its name where it stands as code
-	 * ({@link #expandAll}): a macro of the program may expand around it into a top-level
-	 * {@code let} that closes over it, whose replay registers it again with the binding.
-	 * Each is replayed inside the {@code let}s around it, each binding whose init is a
-	 * constant kept, so its expander sees what a lexical the definition closes over holds
-	 * at the start; a binding the program changes later, or computes, is not replayed. A
-	 * definition the replay refuses stays the compilers'.
+	 * top-level one is. A {@code define-method-combination}, asked for once the form is
+	 * expanded, is replaced with the quoted name it answers. Any other stays, for the
+	 * walk to answer its name where it stands as code ({@link #expandAll}): a macro of
+	 * the program it is an argument of may read it as data, or expand around it into a
+	 * top-level {@code let} that closes over it, whose replay registers it again with the
+	 * binding. Each is replayed inside the {@code let}s around it, each binding whose
+	 * init is a constant kept, so its expander sees what a lexical the definition closes
+	 * over holds at the start; a binding the program changes later, or computes, is not
+	 * replayed. A definition the replay refuses stays the compilers'.
 	 * @param form the form
 	 * @param macroEval the macro-time evaluator
 	 * @param lets the constant bindings of the {@code let}s around {@code form},
@@ -2875,10 +2899,6 @@ public final class UserMacroExpander {
 				}
 				if (isOperator(definition, LispNames.DEFMACRO)) {
 					try {
-						// Registered only: the walk answers the name where the form
-						// stands as code (expandAll), and a macro's expansion that
-						// binds around it -- a top-level let closing over it -- replays
-						// it again with that binding.
 						macroEval.evalResolved(replay);
 						consumed(replay, macroEval);
 					}
@@ -2886,13 +2906,14 @@ public final class UserMacroExpander {
 						// Left to the compilers, as before.
 					}
 				}
-				else {
+				else if (isMethodCombinationDefinition(definition)) {
 					macroEval.evalResolved(replay);
-					if (!isMethodCombinationDefinition(definition)) {
-						consumed(replay, macroEval);
-					}
 					replaced.accept(definition);
 					rewritten = properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car()));
+				}
+				else {
+					macroEval.evalResolved(replay);
+					consumed(replay, macroEval);
 				}
 			}
 			else if (i > 0) {
@@ -3074,6 +3095,15 @@ public final class UserMacroExpander {
 					// the form answers its name.
 					return SourceProvenance.inherit(cons, properList(List.of(new LispSymbol(LispNames.QUOTE), name)));
 				}
+			}
+			if (!topLevel && isSetfDefinition(cons) && cons.cdr() instanceof LispCons nameCell
+					&& nameCell.car() instanceof LispSymbol name) {
+				// So does a setf expander's, which a macro may have built here.
+				if (!macroEval.hasSetfExpander(name.name())) {
+					macroEval.evalResolved(cons);
+					consumed(cons, macroEval);
+				}
+				return SourceProvenance.inherit(cons, properList(List.of(new LispSymbol(LispNames.QUOTE), name)));
 			}
 			if (LispNames.isQuote(sym.name()) || LispNames.DEFMACRO.equals(sym.name())
 					|| LispNames.DECLARE.equals(sym.name()) || LispNames.DECLAIM.equals(sym.name())
@@ -3515,6 +3545,15 @@ public final class UserMacroExpander {
 					// expander to ask); an ordinary place is left for the compiler's own.
 					LispVal userPlace = macroEval.expandModifyUserPlace(cons);
 					return userPlace != null ? expandAll(userPlace, macroEval) : rebuild(cons, parts, 1, macroEval);
+				}
+				case LispNames.MODIFY_INTERNAL: {
+					// The place is expanded first: a macro call in it is no subform to
+					// evaluate once.
+					List<LispVal> placed = new ArrayList<>(parts);
+					placed.set(1, expandAll(parts.get(1), macroEval));
+					LispCons modify = (LispCons) properList(placed);
+					LispVal userPlace = macroEval.expandModifyUserPlace(modify);
+					return expandAll(userPlace != null ? userPlace : LispMacroExpander.expandModify(modify), macroEval);
 				}
 				default:
 					// Every other operator: the head stays, all arguments are walked.

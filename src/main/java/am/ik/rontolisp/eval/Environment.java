@@ -4425,11 +4425,7 @@ public final class Environment implements Scope {
 		// isqrt: exact integer square root (floor of the real square root).
 		env.defineFunction(LispNames.ISQRT, new LispFunction(LispNames.ISQRT, args -> {
 			requireArgCount(LispNames.ISQRT, args, 1);
-			BigInteger n = asBigInteger(args.get(0));
-			if (n.signum() < 0) {
-				throw new LispEvalException("isqrt expects a non-negative integer, got: " + args.get(0).print());
-			}
-			return normalizeBig(n.sqrt());
+			return normalizeBig(unsignedInteger(args.get(0)).sqrt());
 		}));
 		// expt: rational^integer stays exact (a negative exponent yields the
 		// reciprocal, e.g. (expt 2 -1) -> 1/2); otherwise StrictMath.pow (double). A
@@ -5393,7 +5389,7 @@ public final class Environment implements Scope {
 			// (last list n): the last n conses. A lead cursor runs n cells ahead, then
 			// both advance until it falls off the end. n beyond the length answers the
 			// whole list; n of 0 answers the terminating atom.
-			long n = listCount(args.get(1)).min(BigInteger.valueOf(Long.MAX_VALUE)).longValue();
+			long n = unsignedInteger(args.get(1)).min(BigInteger.valueOf(Long.MAX_VALUE)).longValue();
 			LispVal lead = cur;
 			while (n > 0 && lead instanceof LispCons cell) {
 				lead = cell.cdr();
@@ -5418,7 +5414,7 @@ public final class Environment implements Scope {
 				elements.add(cell.car());
 				cur = cell.cdr();
 			}
-			java.math.BigInteger count = args.size() > 1 ? listCount(args.get(1)) : java.math.BigInteger.ONE;
+			java.math.BigInteger count = args.size() > 1 ? unsignedInteger(args.get(1)) : java.math.BigInteger.ONE;
 			java.math.BigInteger keep = java.math.BigInteger.valueOf(elements.size()).subtract(count);
 			LispVal result = LispNil.INSTANCE;
 			int kept = keep.signum() <= 0 ? 0 : keep.min(java.math.BigInteger.valueOf(elements.size())).intValueExact();
@@ -5764,15 +5760,19 @@ public final class Environment implements Scope {
 		// "expects 2 arguments" to every (apply #'set-difference x y :test f).
 	}
 
-	// The optional count of last and butlast, widened to BigInteger: it is allowed to
-	// exceed the fixnum range (most-positive-fixnum + 1 is one of the counts CL has to
-	// answer for), and not to be negative.
-	private static BigInteger listCount(LispVal value) {
-		BigInteger count = asBigInteger(value);
-		if (count.signum() < 0) {
-			throw OperandTypeException.notOfType(value, List.of(OperandTypes.INTEGER_TYPE, 0L));
+	// An integer that is not negative, widened to BigInteger: the count of last and
+	// butlast, which is allowed to exceed the fixnum range (most-positive-fixnum + 1 is
+	// one of the counts CL has to answer for), and isqrt's argument.
+	private static BigInteger unsignedInteger(LispVal value) {
+		if (!isUnsignedInteger(value)) {
+			throw OperandTypeException.notOfType(value, LispNames.UNSIGNED_BYTE);
 		}
-		return count;
+		return asBigInteger(value);
+	}
+
+	private static boolean isUnsignedInteger(LispVal value) {
+		return value instanceof LispInteger n ? n.value() >= 0
+				: value instanceof LispBigInteger big && big.value().signum() >= 0;
 	}
 
 	/**
@@ -10422,6 +10422,16 @@ public final class Environment implements Scope {
 					throw reported == null ? OperandTypeException.of(x, OperandTypes.Kind.SEQUENCE)
 							: OperandTypeException.of(x, OperandTypes.Kind.SEQUENCE, reported);
 				}));
+		// (%check-count n 'op): n when it is an integer that is not negative, else OP's
+		// UNSIGNED-BYTE type-error -- nbutlast's count.
+		env.defineFunction(LispNames.CHECK_COUNT_INTERNAL, new LispFunction(LispNames.CHECK_COUNT_INTERNAL, args -> {
+			requireArgCount(LispNames.CHECK_COUNT_INTERNAL, args, 2);
+			if (!isUnsignedInteger(args.get(0))) {
+				throw OperandTypeException.notOfType(args.get(0), new LispSymbol(LispNames.UNSIGNED_BYTE),
+						((LispSymbol) args.get(1)).name());
+			}
+			return args.get(0);
+		}));
 		// (%check-bounds seq start end): nil when the bounding indices lie inside seq,
 		// else subseq's bounds type-error -- the check a bounded sequence operator's
 		// lowering makes once, before its walk.
@@ -10436,15 +10446,18 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.OPERAND_TYPE_ERROR_INTERNAL,
 				new LispFunction(LispNames.OPERAND_TYPE_ERROR_INTERNAL, args -> {
 					requireArgCount(LispNames.OPERAND_TYPE_ERROR_INTERNAL, args, 3);
-					LispCons compound = args.get(2) instanceof LispCons type ? type
-							: LispMacroExpander.namedOperandType(((LispSymbol) args.get(2)).name());
-					if (compound != null) {
-						throw OperandTypeException.notOfType(args.get(0), compound,
-								args.get(1) instanceof LispSymbol op ? op.name() : null);
+					LispVal type = args.get(2);
+					String operator = args.get(1) instanceof LispSymbol op ? op.name() : null;
+					if (type instanceof LispSymbol name) {
+						LispVal named = LispMacroExpander.namedOperandType(name.name());
+						type = named == null ? type : named;
 					}
-					OperandTypes.Kind kind = OperandTypes.Kind.named(((LispSymbol) args.get(2)).name());
-					String reported = args.get(1) instanceof LispSymbol op ? OperandTypes.reportedOperator(op.name())
-							: null;
+					OperandTypes.Kind kind = type instanceof LispSymbol name
+							? OperandTypes.landingKind(operator, name.name()) : null;
+					if (kind == null) {
+						throw OperandTypeException.notOfType(args.get(0), type, operator);
+					}
+					String reported = operator == null ? null : OperandTypes.reportedOperator(operator);
 					throw reported == null ? OperandTypeException.of(args.get(0), kind)
 							: OperandTypeException.of(args.get(0), kind, reported);
 				}));

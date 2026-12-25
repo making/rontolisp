@@ -18,6 +18,7 @@ import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.InternalCallShapes;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.MacroCallShapes;
 import am.ik.rontolisp.macro.NativeCallShapes;
 import org.jspecify.annotations.Nullable;
 
@@ -106,12 +107,7 @@ public final class BuiltinCallArity {
 				return operator + ClosRegistry.ARITY_VERB + this.min + " or "
 						+ ClosRegistry.arityExpectation(this.max, false) + ClosRegistry.ARITY_MESSAGE_INFIX + count;
 			}
-			if (count < this.min) {
-				return ClosRegistry.arityMessage(operator, this.min, this.max != this.min, count);
-			}
-			return this.max == this.min ? ClosRegistry.arityMessage(operator, this.min, false, count)
-					: operator + ClosRegistry.ARITY_VERB + ClosRegistry.ARITY_AT_MOST
-							+ ClosRegistry.arityExpectation(this.max, false) + ClosRegistry.ARITY_MESSAGE_INFIX + count;
+			return ClosRegistry.arityMessage(operator, this.min, this.max, count);
 		}
 
 	}
@@ -284,7 +280,9 @@ public final class BuiltinCallArity {
 	 * with the text the interpreter's implementation reports; a computed indicator is
 	 * rejected, as every other row's call-form check rejects one -- but in an
 	 * {@code open}, which reads it when it runs. A tail that repeats a keyword is
-	 * replaced by the call it reduces to ({@link LispMacroExpander#leftmostKeywords}).
+	 * replaced by the call it reduces to ({@link LispMacroExpander#leftmostKeywords}). A
+	 * macro or special form with a count {@link MacroCallShapes} rules out evaluates
+	 * nothing before the signal.
 	 * @param call the call, a proper list headed by a symbol
 	 * @return the replacement form, or {@code null} when the count and the tail fit
 	 */
@@ -294,7 +292,8 @@ public final class BuiltinCallArity {
 		}
 		Shape shape = SHAPES.get(head.name());
 		if (shape == null) {
-			return null;
+			String problem = MacroCallShapes.problem(call);
+			return problem == null ? null : LispMacroExpander.programErrorForm(call, problem);
 		}
 		List<LispVal> args = new ArrayList<>();
 		for (LispVal rest = call.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
