@@ -12158,9 +12158,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// called where one stood (.kb/optimize-dead-code-elimination.md, "A run of
 			// instructions, once"): a frame more there, so not at the speed level, and
 			// not in the runtime's functions nor in the ones the passes in front of the
-			// shake made, which every path of a program runs through.
+			// shake made, which every path of a program runs through, but for their cold
+			// code.
 			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(merged.module(),
-					merged.whole()::get);
+					merged.whole()::get, finished(runOnce, finalRemap)::get);
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 			// Then the calls that box a function's last argument pass the i32, the callee
@@ -12285,6 +12286,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		am.ik.wasm.WasmIndexOrder.Reordered last = am.ik.wasm.WasmIndexOrder.reorder(shaken);
 		shaken = last.module();
 		finalRemap = composed(finalRemap, last.funcRemap());
+		if (!prefersSize) {
+			// At the speed levels, over the ordered module, the runs of its cold code,
+			// each a function that is called where one stood
+			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
+			// frame more on the way to a throw or in what runs once, none elsewhere.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineCold(shaken,
+					finished(runOnce, finalRemap)::get);
+			shaken = outlined.module();
+			finalRemap = composed(finalRemap, outlined.funcRemap());
+		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}
@@ -12322,6 +12333,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// module gives them; one the shake dropped is left out.
 	private static int[] finished(int[] functions, int @Nullable [] remap) {
 		return Arrays.stream(functions).map(f -> finished(f, remap)).filter(f -> f >= 0).toArray();
+	}
+
+	private static java.util.BitSet finished(java.util.BitSet functions, int @Nullable [] remap) {
+		java.util.BitSet now = new java.util.BitSet();
+		Arrays.stream(finished(functions.stream().toArray(), remap)).forEach(now::set);
+		return now;
 	}
 
 	// One of them, -1 where the shake dropped it.
