@@ -9559,9 +9559,8 @@ public final class Environment implements Scope {
 			return LispTrue.INSTANCE;
 		}));
 		// (%check-character x 'op [array]): x when it is a character or the array given
-		// is
-		// no string, else OP's CHARACTER type-error (unnamed for a nil op) -- the check a
-		// lowering or a prelude defun makes on its operator's behalf (the
+		// is no string, else OP's CHARACTER type-error (unnamed for a nil op) -- the
+		// check a lowering or a prelude defun makes on its operator's behalf (the
 		// case-insensitive character comparisons).
 		env.defineFunction(LispNames.CHECK_CHARACTER_INTERNAL,
 				new LispFunction(LispNames.CHECK_CHARACTER_INTERNAL, args -> {

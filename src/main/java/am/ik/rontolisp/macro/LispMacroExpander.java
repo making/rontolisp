@@ -56963,9 +56963,8 @@ public final class LispMacroExpander {
 		return computedField(parts, "__ldb" + MV_COUNTER.getAndIncrement(), false);
 	}
 
-	// (ldb bytespec integer) or (mask-field bytespec integer), whose field stays in
-	// place,
-	// with a computed specifier.
+	// (ldb bytespec integer), or mask-field's where the field stays in place, with a
+	// computed specifier.
 	private static LispVal computedField(List<LispVal> parts, String prefix, boolean inPlace) {
 		ComputedByte field = computedByte(parts.get(1), prefix);
 		List<MvBinding> bindings = new java.util.ArrayList<>(field.before());
