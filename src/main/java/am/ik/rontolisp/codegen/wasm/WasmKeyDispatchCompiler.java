@@ -186,7 +186,7 @@ final class WasmKeyDispatchCompiler {
 		boolean searched = form(d, ctx, slot, raw, lo, hi, tail) == Form.SEARCH;
 		ctx.writer.write(Instruction.BLOCK);
 		if (value) {
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 		}
 		else {
 			ctx.writer.write(0x40);
@@ -228,7 +228,7 @@ final class WasmKeyDispatchCompiler {
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(slot);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-				ctx.writer.writeHeapType(Type.I31.code());
+				ctx.writer.writeHeapType(Type.I31);
 				ctx.writer.write(Instruction.I32_EQZ);
 				ctx.writer.write(Instruction.BR_IF);
 				ctx.writer.writeUnsignedLeb128(0);
@@ -297,7 +297,7 @@ final class WasmKeyDispatchCompiler {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(slot);

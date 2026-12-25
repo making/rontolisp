@@ -67,7 +67,7 @@ class WasmDeadGlobalStoresTest {
 			.writeLittleEndian4(1)
 			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] {})
 				.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
-					fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+					fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 					fields.addField(true, w -> w.write(Type.I32));
 				})))
 			.writeFunction(functions -> {
@@ -78,10 +78,10 @@ class WasmDeadGlobalStoresTest {
 			.writeGlobal(globals -> {
 				for (int g = 0; g < 2; g++) {
 					globals.add(w -> {
-						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EQ);
 						w.write(Mutability.VAR.code());
 						w.write(Instruction.REF_NULL);
-						w.writeHeapType(Type.EQ.code());
+						w.writeHeapType(Type.EQ);
 						w.write(Instruction.END);
 					});
 				}
@@ -97,7 +97,7 @@ class WasmDeadGlobalStoresTest {
 
 	private static void refNullEq(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 	private static void structNew(WasmWriter w, int type) {
@@ -312,7 +312,7 @@ class WasmDeadGlobalStoresTest {
 			store(w, 0, 2);
 			w.write(Instruction.END);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EXNREF.code());
+			w.writeHeapType(Type.EXNREF);
 			w.write(Instruction.END);
 			op(w, Instruction.GET_GLOBAL, 0);
 			op(w, Instruction.SET_LOCAL, 0);

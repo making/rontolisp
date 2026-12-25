@@ -157,7 +157,7 @@ final class WasmDotimesCompiler {
 		// The %block boundary dotimes wraps its expansion in: a bare (return v) inside
 		// the body -- or the count form -- exits the whole form carrying v.
 		ctx.writer.write(Instruction.BLOCK);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		ctx.blockMarkers.push(new WasmLispCompiler.BlockMarker(ctx.wasmCtrlDepth, null, true, false, tail));
 		int limitSlot = -1;
@@ -182,7 +182,7 @@ final class WasmDotimesCompiler {
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(countSlot);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.writeHeapType(Type.I31);
 			ctx.writer.write(Instruction.I32_EQZ);
 			ctx.writer.write(Instruction.BR_IF, 0);
 			ctx.writer.write(Instruction.GET_LOCAL);
@@ -259,7 +259,7 @@ final class WasmDotimesCompiler {
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		ctx.locals = savedLocals;
 		outer.restore(ctx);

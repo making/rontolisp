@@ -760,7 +760,7 @@ final class WasmIoRuntimeBuilder {
 		getLocal(w, PLEN);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		// return ref.i31(mem[OPEN_FD_ADDR])
@@ -807,7 +807,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(3);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int OLD = 0, SCR = 1, NLEN = 2, STR = 3;
 		// old = HEAP_PTR ; scr = align8(old) ; HEAP_PTR = align8(scr +
 		// PRESTAT_SCRATCH_BYTES + 1), the memory grown to cover it
@@ -928,7 +928,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(6);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int PATH = 0, OFF = 1, PLEN = 2, FS = 3, ERR = 4, TYPE = 5, LAST = 6, STR = 7;
 
 		// Stage the path bytes into linear scratch exactly as _open does (see there for
@@ -1108,7 +1108,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(1);
 		w.write(Type.I64);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(2);
 		w.writeRefType(true, WasmLispCompiler.TYPE_CONS);
 
@@ -1153,7 +1153,7 @@ final class WasmIoRuntimeBuilder {
 		getLocal(w, PLEN);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		loadMem32(w, WasmLispCompiler.OPEN_FD_ADDR);
@@ -1180,7 +1180,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
 		// acc = nil ; cookie = 0
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		setLocal(w, ACC);
 		w.write(Instruction.I64_CONST);
 		w.writeSignedLeb128(0);
@@ -1324,7 +1324,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(Instruction.I32_ADD);
 		WasmEmitHelper.emitStrFreshCall(w);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		WasmEmitHelper.emitNewCons(w, identityHash);
 		setLocal(w, CELL);
 		getLocal(w, TAIL);
@@ -1540,15 +1540,14 @@ final class WasmIoRuntimeBuilder {
 		// A string stream and a non-handle designator have no file behind them.
 		getLocal(w, STREAM);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		emitNil(w);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, FD);
 		// 0/1/2 are the process standard streams.
 		getLocal(w, FD);
@@ -1666,15 +1665,14 @@ final class WasmIoRuntimeBuilder {
 		// A non-handle designator has no file behind it.
 		getLocal(w, STREAM);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		emitNil(w);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, FD);
 		// 0/1/2 are the process standard streams.
 		getLocal(w, FD);
@@ -1776,15 +1774,14 @@ final class WasmIoRuntimeBuilder {
 		}
 		getLocal(w, STREAM);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		emitNil(w);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, FD);
 		getLocal(w, FD);
 		i32(w, (int) am.ik.rontolisp.compiler.StreamDesignators.FIRST_USER_HANDLE);
@@ -1851,7 +1848,7 @@ final class WasmIoRuntimeBuilder {
 
 	private static void emitNil(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 	private static void emitT(WasmWriter w, WasmLispCompiler.StringTable.StringEntry t) {
@@ -2567,7 +2564,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(4);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int PATH = 0, OFF = 1, PLEN = 2, BUF = 3, USED = 4, STR = 5;
 
 		// Stage the path bytes into linear scratch exactly as _open does.
@@ -2701,7 +2698,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(5);
 		w.write(Type.I64);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		final int PATH = 0, FOLLOW = 1, OFF = 2, PLEN = 3, BUF = 4, TYPE = 5, SIZE = 6, MTIM = 7, ATIM = 8, DEV = 9,
 				INO = 10, ACC = 11;
 
@@ -3274,8 +3271,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(Instruction.IF, 0x40);
 		// fd = i31.get_s(fd_val)
 		getLocal(w, FD_VAL);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, FD);
 		// fd_close only for a real USER fd -- the process standard streams (0/1/2, among
 		// them the *error-output* designator) outlive a close of them, as they do on the
@@ -3328,7 +3324,7 @@ final class WasmIoRuntimeBuilder {
 		w.write(3);
 		w.write(Type.I32);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_OSTREAM);
 		w.write(1);
@@ -3651,8 +3647,7 @@ final class WasmIoRuntimeBuilder {
 		// mem_u8[BYTE_SCRATCH_ADDR] = i31.get_s(byte)
 		i32(w, SCRATCH);
 		getLocal(w, BYTE);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		w.write(Instruction.I32_STORE8, 0x00, 0x00);
 		// iov.ptr = BYTE_SCRATCH_ADDR ; iov.len = 1
 		i32(w, IOV);
@@ -4155,11 +4150,6 @@ final class WasmIoRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(type);
 		w.writeUnsignedLeb128(field);
-	}
-
-	private static void refCast(WasmWriter w, int heapType) {
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(heapType);
 	}
 
 	private static void loadMem32(WasmWriter w, int addr) {

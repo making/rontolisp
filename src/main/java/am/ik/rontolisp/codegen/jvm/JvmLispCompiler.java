@@ -9859,6 +9859,18 @@ public final class JvmLispCompiler implements LispCompiler {
 		Set<String> undefinedGlobals = Set.of();
 
 		/**
+		 * Whether a function the body calls may assign the variable of a name: a special,
+		 * a global, a local a closure captures. A local of the body alone is assigned
+		 * where the body says.
+		 * @param name the name
+		 * @return whether it may
+		 */
+		boolean assignableByCall(String name) {
+			return this.specialVars.contains(name) || this.boxedVars.contains(name) || !(this.locals.containsKey(name)
+					|| this.rawLocals.containsKey(name) || this.rawDoubleLocals.containsKey(name));
+		}
+
+		/**
 		 * {@return whether the global {@code name} is a variable a {@code setq} can give
 		 * a function, which a call of the name and {@code #'name} read} A global nothing
 		 * assigns is not: its call is an undefined function's.

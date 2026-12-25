@@ -30,7 +30,7 @@ class WasmColdLiteralsTest {
 	/** The first of a test's own functions, which the host calls again and again. */
 	private static final int CALLED = 4;
 
-	private static final int LITERALS = 12;
+	private static final int LITERALS = 14;
 
 	/** A global that starts out null, behind the literals'. */
 	private static final int FILLED = LITERALS;
@@ -99,6 +99,15 @@ class WasmColdLiteralsTest {
 		w.write(op, 0x40);
 		body.run();
 		w.write(Instruction.END);
+	}
+
+	/** A block a catch leaves, and the body where it says so, which else returns. */
+	private static void caught(WasmWriter w, Runnable body) {
+		frame(w, Instruction.BLOCK, () -> {
+			w.write(Instruction.TRY_TABLE, 0x40, 1, 0x02, 0);
+			body.run();
+			w.write(Instruction.RETURN, Instruction.END, Instruction.UNREACHABLE);
+		});
 	}
 
 	private static void branchIf(WasmWriter w, int label) {
@@ -179,10 +188,20 @@ class WasmColdLiteralsTest {
 				w.write(Instruction.END);
 				branchIf(w, 0);
 			});
+			// What only a catch comes to runs no more often than something is thrown.
+			frame(w, Instruction.BLOCK, () -> {
+				caught(w, () -> {
+				});
+				read(w, 12);
+			});
+			frame(w, Instruction.BLOCK, () -> {
+				caught(w, () -> branchIf(w, 1));
+				read(w, 13);
+			});
 			// No path comes to a frame behind the end of its arm, whose branches name it.
 			w.write(Instruction.RETURN);
 			frame(w, Instruction.BLOCK, () -> frame(w, Instruction.IF, () -> w.write(Instruction.BR, 1)));
-		}))).containsExactly(1, 3, 7, 9, 10);
+		}))).containsExactly(1, 3, 7, 9, 10, 12);
 	}
 
 	@Test

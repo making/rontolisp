@@ -235,7 +235,7 @@ final class WasmEmitHelper {
 	/** The same cast against a raw writer, for a RUNTIME function body. */
 	static void castI31GetS(WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
@@ -252,7 +252,7 @@ final class WasmEmitHelper {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(local);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, Type.I32);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(local);
@@ -272,7 +272,7 @@ final class WasmEmitHelper {
 	 */
 	static void castI31GetU(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.writeHeapType(Type.I31);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_GET_U);
 	}
 
@@ -436,15 +436,7 @@ final class WasmEmitHelper {
 		}
 		// a fixnum, an i64 box or a limb integer passes: the access bounds a wide one
 		// (_int_val's limb-tier arm would trap on it)
-		for (int type : new int[] { Type.I31.code(), WasmLispCompiler.TYPE_BIGNUM, WasmLispCompiler.TYPE_BIGINT }) {
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			w.writeHeapType(type);
-			if (type != Type.I31.code()) {
-				w.write(Instruction.I32_OR);
-			}
-		}
+		emitIsExactInteger(w, 0);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.write(Instruction.GET_LOCAL);
@@ -494,7 +486,7 @@ final class WasmEmitHelper {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
@@ -555,7 +547,7 @@ final class WasmEmitHelper {
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01); // the operand nullable, the cast not
 		w.writeUnsignedLeb128(0);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
@@ -578,9 +570,9 @@ final class WasmEmitHelper {
 		w.writeUnsignedLeb128(slot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.ELSE);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(slot);
@@ -683,14 +675,14 @@ final class WasmEmitHelper {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(tmpSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.F64);
 		// i31 path: cast to i31, get_s, convert to f64
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(tmpSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.F64_CONVERT_S_I32);
 		w.write(Instruction.ELSE);
@@ -806,7 +798,7 @@ final class WasmEmitHelper {
 		WasmWriter w = new WasmWriter(body);
 		w.write(0); // no locals
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -817,11 +809,11 @@ final class WasmEmitHelper {
 	 */
 	static void emitBoolFromI32(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitTrue(ctx);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.END);
 	}
 
@@ -1178,10 +1170,10 @@ final class WasmEmitHelper {
 		// The two misses that dominate stay inline, so they cost no call: a symbol or
 		// string (compared by interned offset, and never eql to anything else) and an
 		// i31 fixnum (eql only to itself, which ref.eq already refused).
-		emitRefTest(ctx, aSlot, WasmLispCompiler.TYPE_STRING);
+		emitRefTest(ctx.writer, aSlot, WasmLispCompiler.TYPE_STRING);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I32);
-		emitRefTest(ctx, bSlot, WasmLispCompiler.TYPE_STRING);
+		emitRefTest(ctx.writer, bSlot, WasmLispCompiler.TYPE_STRING);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I32);
 		emitStringOffset(ctx, aSlot);
@@ -1192,7 +1184,7 @@ final class WasmEmitHelper {
 		ctx.writer.writeSignedLeb128(0);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.ELSE);
-		emitRefTest(ctx, aSlot, Type.I31.code());
+		emitRefTest(ctx.writer, aSlot, Type.I31);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I32);
 		ctx.writer.write(Instruction.I32_CONST);
@@ -1209,11 +1201,30 @@ final class WasmEmitHelper {
 		ctx.writer.write(Instruction.END); // end ref.eq if
 	}
 
-	private static void emitRefTest(WasmLispCompiler.Ctx ctx, int slot, int heapType) {
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(heapType);
+	/**
+	 * Pushes whether the {@code (ref null eq)} in {@code slot} is an exact integer: an
+	 * i31, a {@code TYPE_BIGNUM} or a {@code TYPE_BIGINT}.
+	 */
+	static void emitIsExactInteger(WasmWriter w, int slot) {
+		emitRefTest(w, slot, Type.I31);
+		emitRefTest(w, slot, WasmLispCompiler.TYPE_BIGNUM);
+		w.write(Instruction.I32_OR);
+		emitRefTest(w, slot, WasmLispCompiler.TYPE_BIGINT);
+		w.write(Instruction.I32_OR);
+	}
+
+	private static void emitRefTest(WasmWriter w, int slot, Type heapType) {
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(heapType);
+	}
+
+	private static void emitRefTest(WasmWriter w, int slot, int typeIndex) {
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void emitStringOffset(WasmLispCompiler.Ctx ctx, int slot) {

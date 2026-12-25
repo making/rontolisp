@@ -63,7 +63,7 @@ final class WasmFloatFdivRuntimeBuilder {
 		w.write(2);
 		w.write(Type.I32);
 		w.write(6);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		// An INFINITE divisor is settled by sign alone, before the general exact-rational
 		// route below (which would decline: infinity is not a rational, and
@@ -164,7 +164,7 @@ final class WasmFloatFdivRuntimeBuilder {
 			WasmRuntimeBuilder.emitDivisionByZero(w, true);
 		}
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		// _big_fdiv reads the sign off both operands, so a negative denominator is
@@ -230,7 +230,7 @@ final class WasmFloatFdivRuntimeBuilder {
 		ifVoid(w);
 		// A NaN or an infinite dividend declines.
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		get(w, D);
@@ -240,7 +240,7 @@ final class WasmFloatFdivRuntimeBuilder {
 		ifVoid(w);
 		// An exact-zero dividend declines.
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		get(w, D);
@@ -255,7 +255,7 @@ final class WasmFloatFdivRuntimeBuilder {
 		ifVoid(w);
 		// A ratio declines.
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		get(w, 0);
@@ -267,7 +267,7 @@ final class WasmFloatFdivRuntimeBuilder {
 		ifVoid(w);
 		// An exact-zero dividend declines.
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		get(w, TMP);
@@ -346,7 +346,7 @@ final class WasmFloatFdivRuntimeBuilder {
 		w.write(Instruction.I32_EQ);
 		ifVoid(w);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		get(w, BITS);
@@ -438,7 +438,7 @@ final class WasmFloatFdivRuntimeBuilder {
 		w.write(Instruction.I32_EQZ);
 		ifVoid(w);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		get(w, slot);
@@ -452,7 +452,7 @@ final class WasmFloatFdivRuntimeBuilder {
 	private static void emitIsExactInt(WasmWriter w, int slot) {
 		get(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		get(w, slot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);

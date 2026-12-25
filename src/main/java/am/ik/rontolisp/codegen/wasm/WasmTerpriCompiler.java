@@ -27,7 +27,7 @@ final class WasmTerpriCompiler {
 			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STREAM_STR);
 			ctx.writer.write(Instruction.DROP);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			return;
 		}
 		ctx.writer.write(Instruction.I32_CONST);
@@ -38,7 +38,7 @@ final class WasmTerpriCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
 		// Return nil
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 	}
 
 	/**

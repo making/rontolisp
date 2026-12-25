@@ -309,14 +309,14 @@ final class WasmEvalRuntimeBuilder {
 		w.writeSignedLeb128(value);
 	}
 
-	private static void refTest(WasmWriter w, int heapType) {
+	private static void refTest(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
-	private static void refCast(WasmWriter w, int heapType) {
+	private static void refCast(WasmWriter w, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(heapType);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void structGet(WasmWriter w, int type, int field) {
@@ -351,7 +351,7 @@ final class WasmEvalRuntimeBuilder {
 
 	private static void emitNull(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 	/** Boxes the i32 on the stack into an i31ref (the integer value representation). */
@@ -361,8 +361,7 @@ final class WasmEvalRuntimeBuilder {
 
 	/** Unboxes the i31ref on the stack into a signed i32. */
 	private static void i31GetS(WasmWriter w) {
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 	}
 
 	/** Emits {@code (car (ref.cast cons (local.get slot)))} onto the stack. */
@@ -553,7 +552,7 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 		getLocal(w, placeSlot);
 		emitNull(w);
 		getLocal(w, placeSlot);
@@ -644,7 +643,7 @@ final class WasmEvalRuntimeBuilder {
 		final int FUNC_ID = 0, BOX = 1;
 		w.write(1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		// if (funcId >=u tableSize) return <a fresh box>;
 		getLocal(w, FUNC_ID);
 		i32(w, tableSize);
@@ -713,7 +712,7 @@ final class WasmEvalRuntimeBuilder {
 		// params: 0 = off (i32), 1 = env (ref); locals: 2 = pair, 3 = name
 		w.write(1);
 		w.write(2);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		final int OFF = 0, ENV = 1, PAIR = 2, NAME = 3;
 
@@ -826,7 +825,7 @@ final class WasmEvalRuntimeBuilder {
 		// ref locals: 2..13, i32 locals: 14..19
 		w.write(2);
 		w.write(12);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(6);
 		w.write(Type.I32);
 
@@ -904,7 +903,7 @@ final class WasmEvalRuntimeBuilder {
 			WasmEmitHelper.emitNewCons(w, identityHash);
 			setLocal(w, REST);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			getLocal(w, VAL);
 			getLocal(w, REST);
 			emitNull(w);
@@ -2075,7 +2074,7 @@ final class WasmEvalRuntimeBuilder {
 		// i32 local: 9 (LEN)
 		w.write(2);
 		w.write(7);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(1);
 		w.write(Type.I32);
 
@@ -2238,7 +2237,7 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, argcurSlot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		emitNull(w);
 		w.write(Instruction.ELSE);
 		if (head) {
@@ -2275,7 +2274,7 @@ final class WasmEvalRuntimeBuilder {
 		// ref locals: 3..5, i32 locals: 6..10
 		w.write(2);
 		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		w.write(5);
 		w.write(Type.I32);
 
@@ -2377,8 +2376,7 @@ final class WasmEvalRuntimeBuilder {
 		// nth: walk n cdrs, set car
 		openSpecial(w, OFF, off.of(LispNames.NTH));
 		emitEvalCar(w, TMP, ENV);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, IDX);
 		emitCdrOf(w, TMP);
 		setLocal(w, TMP);

@@ -47,7 +47,7 @@ final class WasmBignumRuntimeBuilder {
 		w.writeSignedLeb128(I31_MAX - I31_MIN + 1);
 		w.write(Instruction.I64_LT_U);
 		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		getLocal(w, 0);
 		w.write(Instruction.I32_WRAP_I64);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
@@ -80,12 +80,12 @@ final class WasmBignumRuntimeBuilder {
 
 		getLocal(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF);
 		w.write(Type.I64);
 		getLocal(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.I64_EXTEND_S_I32);
 		w.write(Instruction.ELSE);
@@ -135,11 +135,11 @@ final class WasmBignumRuntimeBuilder {
 		w.write(Type.I64);
 		getLocal(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(Type.I31.code());
+		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(1);

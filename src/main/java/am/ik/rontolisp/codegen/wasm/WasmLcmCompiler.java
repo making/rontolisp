@@ -35,7 +35,7 @@ final class WasmLcmCompiler {
 		emitEqZero(ctx, bSlot);
 		ctx.writer.write(Instruction.I32_OR);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitI31Zero(ctx);
 
 		ctx.writer.write(Instruction.ELSE);
@@ -64,7 +64,7 @@ final class WasmLcmCompiler {
 		ctx.writer.writeSignedLeb128(0);
 		ctx.writer.write(Instruction.I32_LT_S);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(prodSlot);
 		WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_BIG_NEG);

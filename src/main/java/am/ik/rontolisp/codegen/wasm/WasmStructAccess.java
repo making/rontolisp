@@ -129,7 +129,7 @@ final class WasmStructAccess {
 		ctx.designatorFlow.callsWithAnything(function, ctx);
 		WasmInstanceCompiler.emitReadOr(ctx, objSlot, (int) ((LispInteger) parts.get(2)).value(), () -> {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(objSlot);
 			ctx.writer.write(Instruction.CALL);

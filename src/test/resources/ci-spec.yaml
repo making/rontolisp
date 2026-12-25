@@ -38146,7 +38146,15 @@ cases:
       (defstruct osn-ss a)
       (print (list (subtypep 'osn-cc 'ci-osn-a::osn-cc) (subtypep 'osn-ss 'ci-osn-a::osn-ss)
                    (subtypep 'osn-cc 'osn-cc) (subtypep 'osn-ss 'osn-ss) (subtypep 'cl:integer 'integer)))
+      ;; cl-user's own types defined after a package's of the same names.
       (in-package :cl-user)
+      (defclass osn-cc () ())
+      (defstruct osn-ss a)
+      (let ((c (make-instance 'osn-cc)))
+        (print (list (typep c (ci-osn-s::osn-dyn 'osn-cc)) (typep (make-instance 'ci-osn-a::osn-cc) (ci-osn-s::osn-dyn 'osn-cc))
+                     (typep (make-osn-ss) (ci-osn-s::osn-dyn 'osn-ss)) (typep (ci-osn-a::make-osn-ss) (ci-osn-s::osn-dyn 'osn-ss))
+                     (eq (class-of c) (find-class (ci-osn-s::osn-dyn 'osn-cc)))
+                     (subtypep (ci-osn-s::osn-dyn 'osn-cc) (ci-osn-s::osn-dyn 'ci-osn-a::osn-cc)))))
     expected: |
       (:STRUCT :STRUCT :CLASS :CLASS :OTHER)
       (T NIL NIL T T NIL NIL T)
@@ -38164,6 +38172,7 @@ cases:
       (:STRUCT :CLASS)
       (NIL NIL T T)
       (NIL NIL T T T)
+      (T NIL T NIL T NIL)
   - name: defclass-default-initargs
     sbcl: 'extension: %obj-ref'
     source: |
@@ -45322,6 +45331,87 @@ standalone:
     stdout: |
       (T NIL T T NIL T NIL NIL T NIL T :THREE)
       (T T NIL T NIL T T NIL)
+  # A type of a package that shadows a cl type's symbol is another type than cl's, to a
+  # computed designator, to a literal one and to every reader of a type's name. Every
+  # answer is SBCL 2.2.9's.
+  - name: a-type-named-as-a-standard-one-in-a-package-that-shadows-it
+    source: |
+      (defpackage :tns (:use :cl)
+        (:shadow #:integer #:stream #:function #:hash-table #:make-hash-table #:hash-table-p
+                 #:type-error #:symbol #:float #:bit #:simple-string #:vector #:real #:string #:unsigned-byte))
+      (in-package :tns)
+      (defclass integer () ())
+      (defclass stream () ())
+      (defclass function () ())
+      (defstruct hash-table a)
+      (define-condition type-error (error) ())
+      (deftype symbol () 'cl:string)
+      (in-package :cl-user)
+      (defun tns-dyn (x) (car (list x)))
+      (defvar *tns-values*
+        (list (cons 'integer 1) (cons 'stream *standard-output*) (cons 'function #'car)
+              (cons 'hash-table (make-hash-table)) (cons 'symbol 'car)
+              (cons 'type-error (make-condition 'type-error :datum 1 :expected-type 'list))
+              (cons 'tns::integer (make-instance 'tns::integer)) (cons 'tns::stream (make-instance 'tns::stream))
+              (cons 'tns::function (make-instance 'tns::function)) (cons 'tns::hash-table (tns::make-hash-table))
+              (cons 'tns::type-error (make-condition 'tns::type-error)) (cons 'tns::symbol "tns")))
+      (defun tns-of (test) (mapcar #'car (remove-if-not (lambda (v) (funcall test (cdr v))) *tns-values*)))
+      (defmacro tns-literal (&rest names)
+        `(list ,@(mapcar (lambda (name) `(tns-of (lambda (v) (typep v ',name)))) names)))
+      (defvar *tns-names* '(integer stream function hash-table symbol type-error))
+      (defvar *tns-own* '(tns::integer tns::stream tns::function tns::hash-table tns::symbol tns::type-error))
+      (print (mapcar (lambda (name) (tns-of (lambda (v) (typep v (tns-dyn name))))) *tns-names*))
+      (print (mapcar (lambda (name) (tns-of (lambda (v) (typep v (tns-dyn name))))) *tns-own*))
+      (print (tns-literal integer stream function hash-table symbol type-error))
+      (print (tns-literal tns::integer tns::stream tns::function tns::hash-table tns::symbol tns::type-error))
+      (defun tns-sub (a b) (multiple-value-list (subtypep a b)))
+      (print (mapcar (lambda (a b) (append (tns-sub a b) (tns-sub b a) (tns-sub a a))) *tns-own* *tns-names*))
+      (print (list (subtypep 'tns::integer 'integer) (subtypep 'integer 'tns::integer) (subtypep 'tns::integer 'tns::integer)
+                   (subtypep 'tns::hash-table 'hash-table) (subtypep 'hash-table 'tns::hash-table)
+                   (subtypep '(integer 0 5) 'tns::integer) (subtypep (tns-dyn '(integer 0 5)) 'tns::integer)
+                   (subtypep 'tns::integer '(integer * *)) (subtypep 'tns::integer (tns-dyn '(integer * *)))))
+      (print (mapcar (lambda (name) (class-name (find-class name))) (append *tns-names* '(tns::stream tns::hash-table))))
+      ;; No table is behind these: a declaration, an element type, a typecase arm of a known
+      ;; subclass, a coerce, the arguments of a deftype, a superclass not defined yet and a
+      ;; constant sequence.
+      (in-package :tns)
+      (defclass float () ())
+      (defclass bit () ())
+      (defclass simple-string () ())
+      (defclass substring (simple-string) ())
+      (deftype vector (n) `(cl:vector t ,n))
+      (defun declared (x) (declare (type float x)) x)
+      (print (type-of (declared (make-instance 'float))))
+      (let ((v (make-array 2 :element-type 'bit :initial-element (make-instance 'bit))))
+        (print (list (array-element-type v) (typep v '(cl:vector bit)) (typep v (cl-user::tns-dyn '(cl:vector bit)))
+                     (subtypep '(cl:vector bit) 'bit-vector) (subtypep (cl-user::tns-dyn '(cl:vector bit)) 'bit-vector))))
+      (print (typecase (make-instance 'substring) (simple-string :own) (t :other)))
+      (print (mapcar #'type-of (list (coerce (make-instance 'simple-string) 'simple-string)
+                                     (coerce (make-instance 'simple-string) (cl-user::tns-dyn 'simple-string)))))
+      (print (list (typep #(1 2) '(vector 2)) (typep #(1 2) (cl-user::tns-dyn '(vector 2))) (typep #(1 2) '(vector 3))
+                   (typep "ab" '(vector 2))))
+      (defclass rational-one (real) ())
+      (defclass real () ())
+      (print (list (typep (make-instance 'rational-one) 'real) (typep (make-instance 'rational-one) 'cl:real)))
+      (deftype string () 'list)
+      (deftype unsigned-byte (n) `(signed-byte ,n))
+      (print (list (concatenate 'string "a" "b") (map 'string #'identity "ab")
+                   (make-array 1 :element-type '(unsigned-byte 8) :initial-element -3)))
+    stdout: |
+      ((INTEGER) (STREAM) (FUNCTION) (HASH-TABLE) (SYMBOL) (TYPE-ERROR))
+      ((TNS::INTEGER) (TNS::STREAM) (TNS::FUNCTION) (TNS::HASH-TABLE) (TNS::SYMBOL) (TNS::TYPE-ERROR))
+      ((INTEGER) (STREAM) (FUNCTION) (HASH-TABLE) (SYMBOL) (TYPE-ERROR))
+      ((TNS::INTEGER) (TNS::STREAM) (TNS::FUNCTION) (TNS::HASH-TABLE) (TNS::SYMBOL) (TNS::TYPE-ERROR))
+      ((NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T))
+      (NIL NIL T NIL NIL NIL NIL NIL NIL)
+      (INTEGER STREAM FUNCTION HASH-TABLE SYMBOL TYPE-ERROR TNS::STREAM TNS::HASH-TABLE)
+      FLOAT
+      (T T T NIL NIL)
+      :OWN
+      (SIMPLE-STRING SIMPLE-STRING)
+      (T T NIL NIL)
+      (T NIL)
+      ((#\a #\b) (#\a #\b) #(-3))
   - name: bfloat16-bits
     source: |
       (print (list (rontolisp:bfloat16-bits 1.0) (rontolisp:bfloat16-bits -2.5)
@@ -46814,31 +46904,175 @@ standalone:
                    (eq (read-from-string "rh-other::car") 'car)))
     stdout: |
       (T "RH-USED" T T T T)
+  # Alone: a class defined twice makes the program record its instances and turns the
+  # narrowing of its dispatchers off.
+  - name: a-class-defined-again
+    source: |
+      ;; CLHS 4.3.6: a class defined again with other slots. The classes below it follow,
+      ;; the instances made before are updated, and until the definition runs the earlier
+      ;; one holds -- its slots, initforms, default initargs, accessors and superclasses.
+      ;; SBCL 2.2.9 agrees.
+      (defmacro try (x) `(handler-case ,x (error () :error)))
+      (defun rd (object slot) (try (slot-value object slot)))
+      (defclass ca () ((a :initform 1 :accessor ca-a) (b :initform 2 :initarg :b :accessor ca-b))
+        (:default-initargs :b 20))
+      (defclass cb (ca) ((d :initform 4 :accessor cb-d)))
+      (defun show (x)
+        (list (type-of x) (try (slot-value x 'a)) (try (slot-value x 'b)) (try (slot-value x 'c))
+              (rd x 'a) (rd x 'c) (try (ca-a x)) (try (ca-b x)) (try (cb-d x))))
+      (defvar *a* (make-instance 'ca))
+      (defvar *b* (make-instance 'cb :b 30))
+      (print (mapcar #'show (list *a* *b* (make-instance 'cb) (apply #'make-instance (list 'cb)))))
+      (setf (cb-d *b*) 40 (ca-a *b*) 10)
+      (defclass ca () ((c :initform 3) (b :initform 5 :initarg :b :accessor ca-b)))
+      (print (mapcar #'show (list *a* *b* (make-instance 'cb) (apply #'make-instance (list 'cb)))))
+      ;; Every index of a class with two superclasses moves, and the third definition of one
+      ;; updates the instances of the first two.
+      (defclass l () ((l1 :initform :l1 :accessor l1)))
+      (defclass r () ((r1 :initform :r1 :accessor r1)))
+      (defclass lr (l r) ((o :initform :o :accessor lr-o)))
+      (defvar *lr* (list (make-instance 'lr)))
+      (defclass l () ((l0 :initform :l0) (l1 :initform :l1b :accessor l1)))
+      (print (list (l1 (car *lr*)) (slot-value (car *lr*) 'l0)))
+      (push (make-instance 'lr) *lr*)
+      (setf (r1 (car *lr*)) :set)
+      (defclass l () ((l2 :initform :l2) (l0 :initform :l0c) (l1 :initform :l1c :accessor l1)))
+      (print (mapcar (lambda (x) (list (l1 x) (r1 x) (lr-o x) (slot-value x 'l0) (slot-value x 'l2)))
+                     (cons (make-instance 'lr) *lr*)))
+      ;; A superclass comes in with the methods on it, and goes again.
+      (defclass m () ((m :initform :m)))
+      (defclass p () ())
+      (defclass q (p) ())
+      (defgeneric who (x) (:method (x) (list (typep x 'm))))
+      (defmethod who ((x m)) (cons (slot-value x 'm) (call-next-method)))
+      (defmethod who ((x q)) (cons :q (call-next-method)))
+      (defvar *q* (make-instance 'q))
+      (print (who *q*))
+      (defclass p (m) ())
+      (print (list (who *q*) (who (make-instance 'q))))
+      (defclass p () ())
+      (print (list (who *q*) (who (make-instance 'q))))
+      ;; update-instance-for-redefined-class gets the discarded slots, a class-allocated slot
+      ;; keeps its value, and change-class goes between the definitions.
+      (defclass u () ((x :initform 1 :initarg :x) (n :initform 0 :allocation :class :accessor u-n) (old :initform nil :initarg :old)))
+      (defclass v () ((x :initform 7) (w :initform 8)))
+      (defmethod update-instance-for-redefined-class :after ((i u) added discarded plist &rest initargs)
+        (print (list added discarded plist initargs)))
+      (defvar *u* (list (make-instance 'u :x 5 :old :kept) (change-class (make-instance 'v) 'u)))
+      (incf (u-n (car *u*)))
+      (defclass u () ((new :initform :new) (n :initform 9 :allocation :class :accessor u-n) (x :initform 2 :initarg :x)))
+      (print (mapcar (lambda (i) (list (u-n i) (slot-value i 'x) (slot-value i 'new) (slot-exists-p i 'old))) *u*))
+      (print (let ((v (change-class (car *u*) 'v))) (list (slot-value v 'x) (slot-value v 'w))))
+      ;; A slot moves between the instances and their class, and back.
+      (defclass w () ((i :initform 1 :accessor w-i) (c :initform 2 :allocation :class :accessor w-c)))
+      (defmethod update-instance-for-redefined-class :after ((i w) added discarded plist &rest initargs)
+        (print (list added discarded plist initargs)))
+      (defvar *w* (make-instance 'w))
+      (setf (w-i *w*) 10 (w-c *w*) 20)
+      (defclass w () ((i :initform 3 :allocation :class :accessor w-i) (c :initform 4 :accessor w-c)))
+      (print (list (w-c *w*) (w-i *w*)))
+      (defclass w () ((i :initform 5 :accessor w-i) (c :initform 6 :allocation :class :accessor w-c)))
+      (print (list (w-i *w*) (w-c *w*) (w-i (make-instance 'w))))
+      ;; A definition in a function holds once the function has run, each time anew.
+      (defclass f () ((fa :initform 1 :accessor f-a) (gone :initform :g :accessor f-gone)))
+      (defclass g (f) ((fc :initform 3 :accessor g-c)))
+      (defvar *g* (make-instance 'g))
+      (defun show-g (x) (list (try (f-a x)) (try (f-gone x)) (rd x 'fn) (g-c x)))
+      (defun redefine-f (n)
+        (defclass f () ((fn :initform n :accessor f-n) (fa :initform 10 :accessor f-a))))
+      (print (list (show-g *g*) (show-g (make-instance 'g))))
+      (setf (f-a *g*) 100)
+      (redefine-f 5)
+      (print (list (show-g *g*) (show-g (make-instance 'g)) (f-n *g*)))
+      (redefine-f 6)
+      (print (list (show-g *g*) (show-g (make-instance 'g)) (f-n (make-instance 'f))))
+      ;; A slot such a definition shares again starts anew, and one it drops is missing.
+      (defclass s () ((sn :initform 1 :allocation :class :accessor s-n)))
+      (defvar *s* (make-instance 's))
+      (setf (s-n *s*) 11)
+      (defclass s () ((sn :initform 2 :accessor s-n)))
+      (defun share-n (v) (defclass s () ((sn :initform v :allocation :class :accessor s-n))))
+      (defun drop-n () (defclass s () ((so :initform :o :accessor s-o))))
+      (defun show-s (x) (list (try (s-n x)) (try (slot-value x 'sn)) (rd x 'sn)))
+      (print (list (show-s *s*) (show-s (make-instance 's))))
+      (share-n 5)
+      (print (list (show-s *s*) (show-s (make-instance 's))))
+      (drop-n)
+      (print (list (show-s *s*) (s-o *s*) (show-s (make-instance 's))))
+      ;; One that never runs stands between two that do.
+      (defclass h () ((ha :initform :a1 :accessor h-a) (hk :initform :k1 :accessor h-k)))
+      (defvar *h* (make-instance 'h))
+      (setf (h-k *h*) :kept)
+      (defun never-called () (defclass h () ((hm :initform :m2) (hk :initform :k2 :accessor h-k))))
+      (defclass h ()
+        ((hn :initform :n3 :accessor h-n) (hk :initform :k3 :accessor h-k) (ha :initform :a3 :accessor h-a)))
+      (print (mapcar (lambda (x) (list (h-n x) (h-k x) (h-a x))) (list *h* (make-instance 'h))))
+      ;; Conditions have the last definition's slots, and accessors for them, from the start.
+      (define-condition ea (error) ((e1 :initform 1 :initarg :e1 :accessor ea-e1)))
+      (define-condition eb (ea) ((e2 :initform 2 :reader eb-e2)))
+      (defun signaled () (handler-case (error 'eb :e1 5) (ea (c) (list (incf (ea-e1 c)) (eb-e2 c)))))
+      (print (signaled))
+      (define-condition ea (error) ((e0 :initform 0 :reader ea-e0) (e1 :initform 1 :initarg :e1 :accessor ea-e1)))
+      (print (list (signaled) (handler-case (error 'eb) (ea (c) (list (ea-e0 c) (ea-e1 c) (eb-e2 c))))))
+    stdout: |
+      ((CA 1 20 :ERROR 1 :ERROR 1 20 :ERROR) (CB 1 30 :ERROR 1 :ERROR 1 30 4) (CB 1 20 :ERROR 1 :ERROR 1 20 4) (CB 1 20 :ERROR 1 :ERROR 1 20 4))
+      ((CA :ERROR 20 3 :ERROR 3 :ERROR 20 :ERROR) (CB :ERROR 30 3 :ERROR 3 :ERROR 30 40) (CB :ERROR 5 3 :ERROR 3 :ERROR 5 4) (CB :ERROR 5 3 :ERROR 3 :ERROR 5 4))
+      (:L1 :L0)
+      ((:L1C :R1 :O :L0C :L2) (:L1B :SET :O :L0 :L2) (:L1 :R1 :O :L0 :L2))
+      (:Q NIL)
+      ((:Q :M T) (:Q :M T))
+      ((:Q NIL) (:Q NIL))
+      ((NEW) (OLD) (OLD :KEPT) NIL)
+      ((NEW) (OLD) (OLD NIL) NIL)
+      ((1 5 :NEW NIL) (1 7 :NEW NIL))
+      (5 8)
+      (NIL (I) (I 10) NIL)
+      (20 3)
+      (NIL (C) (C 20) NIL)
+      (3 6 5)
+      ((1 :G :ERROR 3) (1 :G :ERROR 3))
+      ((100 :ERROR 5 3) (10 :ERROR 5 3) 5)
+      ((100 :ERROR 5 3) (10 :ERROR 6 3) 6)
+      ((11 11 11) (2 2 2))
+      ((5 5 5) (5 5 5))
+      ((:ERROR :ERROR :ERROR) :O (:ERROR :ERROR :ERROR))
+      ((:N3 :KEPT :A1) (:N3 :K3 :A3))
+      (6 2)
+      ((6 2) (0 1 2))
   # Instance updating tracks the instances of a :metaclass class defined more than
   # once, so it runs alone, not in the corpus.
   - name: instance-updating-of-a-redefined-metaclass-class
     source: |
       ;; CLHS 4.3.6: defining a :metaclass class again with a slot added and one
-      ;; dropped updates the instance made before -- the added slot takes its
-      ;; initform through update-instance-for-redefined-class, whose method sees the
-      ;; added and discarded slots. (Not the dropped slot's value: on the compile
-      ;; paths the instance has the last definition's slots from the start.) SBCL
-      ;; 2.2.9 agrees.
+      ;; dropped updates the instances made before, those of a class below it too --
+      ;; the added slot takes its initform through update-instance-for-redefined-class,
+      ;; whose method sees the added and discarded slots. (Not the dropped slot's
+      ;; value: on the compile paths the instance has the last definition's slots from
+      ;; the start.) SBCL 2.2.9 agrees.
       (asdf:load-system "closer-mop")
       (defclass iu-meta (standard-class) ())
       (defmethod closer-mop:validate-superclass ((c iu-meta) (s standard-class)) t)
       (defclass iu-thing () ((a :initarg :a :accessor iu-a) (b :initform :b)) (:metaclass iu-meta))
+      (defclass iu-sub (iu-thing) ((d :initform :d :accessor iu-d)) (:metaclass iu-meta))
       (defvar *iu* (make-instance 'iu-thing :a 1))
+      (defvar *iu-sub* (make-instance 'iu-sub :a 2))
       (defvar *iu-log* nil)
       (defmethod update-instance-for-redefined-class :before
           ((instance iu-thing) added discarded plist &rest initargs)
         (declare (ignore plist initargs))
         (push (list added discarded) *iu-log*))
-      (defclass iu-thing () ((a :initarg :a :accessor iu-a) (c :initform :c :accessor iu-c))
+      (print (list (iu-a *iu-sub*) (iu-d *iu-sub*)))
+      (defclass iu-thing () ((c :initform :c :accessor iu-c) (a :initarg :a :accessor iu-a))
         (:metaclass iu-meta))
-      (print (list (iu-a *iu*) (iu-c *iu*) (slot-exists-p *iu* 'b) *iu-log*))
+      (print (list (iu-a *iu*) (iu-c *iu*) (slot-exists-p *iu* 'b)))
+      (print (mapcar (lambda (i) (list (iu-a i) (iu-c i) (iu-d i) (slot-exists-p i 'b)))
+                     (list *iu-sub* (make-instance 'iu-sub :a 3))))
+      (print *iu-log*)
     stdout: |
-      (1 :C NIL (((C) (B))))
+      (2 :D)
+      (1 :C NIL)
+      ((2 :C :D NIL) (3 :C :D NIL))
+      (((C) (B)) ((C) (B)))
   # Alone, because the corpus's eval keeps every name resolvable and its gates open.
   - name: what-a-kept-function-can-name-and-what-a-fold-may-assume
     source: |

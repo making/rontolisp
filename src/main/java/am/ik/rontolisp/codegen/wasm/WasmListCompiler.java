@@ -70,7 +70,7 @@ final class WasmListCompiler {
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		for (int i = end - 1; i >= 1; i--) {
 			Integer pre = slots.get(i);
