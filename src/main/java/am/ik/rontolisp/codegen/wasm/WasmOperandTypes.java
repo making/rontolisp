@@ -189,6 +189,16 @@ final class WasmOperandTypes {
 		}
 
 		/**
+		 * The table of a program that signals its raw failures itself
+		 * ({@code LispNames.RAW_FAILURE_INTERNAL}): it names no operator, so no site
+		 * writes the register.
+		 * @return the table
+		 */
+		Operators unnamed() {
+			return new Operators(java.util.Map.of(), -1, java.util.Set.of(), this.indexPrefix, this.indexSuffix);
+		}
+
+		/**
 		 * Places the table for the operators this module can name: the ones the program
 		 * spells, directly or through a rewrite, plus the ordering and {@code + - * /}
 		 * family every loop and {@code incf} expansion reaches. An operator missing here
@@ -827,6 +837,37 @@ final class WasmOperandTypes {
 			WasmRuntimeBuilder.emitConditionThrow(w, typeError.instance(), SLOTS_LOCAL, MSG_LOCAL, java.util.Map
 				.of(typeError.datumSlot(), () -> getLocal(w, 0), typeError.expectedTypeSlot(), expectedType));
 		}
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
+	 * Builds {@code _type_err(culprit, kind) -> i32} or {@code _type_err_of(culprit,
+	 * type)} of a program that signals its raw failures itself: the call of its function
+	 * with the culprit, or of its function of an index with the subscript and the bound.
+	 * @param failures the program's functions
+	 * @param indexed whether the second parameter is a kind that can carry a bound
+	 * @return the function body
+	 */
+	static byte[] buildRawFailureLandingBody(WasmRuntimeBuilder.RawFailures failures, boolean indexed) {
+		java.io.ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no extra locals
+		if (indexed) {
+			getLocal(w, KIND_LOCAL);
+			i32Const(w, 0);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.IF, 0x40);
+			WasmRuntimeBuilder.emitRawFailure(w, failures.index(), () -> {
+				// an integer to what follows the types, whatever else the culprit can be
+				getLocal(w, 0);
+				call(w, WasmLispCompiler.FUNC_INT_VAL);
+				call(w, WasmLispCompiler.FUNC_INT_NEW);
+				pushBound(w);
+			});
+			w.write(Instruction.END);
+		}
+		WasmRuntimeBuilder.emitRawFailure(w, failures.type(), () -> getLocal(w, 0));
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}

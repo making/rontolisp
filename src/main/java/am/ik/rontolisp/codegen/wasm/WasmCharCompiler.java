@@ -136,7 +136,7 @@ final class WasmCharCompiler {
 		int slot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
-		LispCons compoundType = form.compoundType();
+		LispVal compoundType = form.compoundType();
 		LispVal typeForm = form.typeForm();
 		if (compoundType != null || typeForm != null) {
 			// A compound type is the report's own, printed and carried as it is: the
@@ -250,44 +250,42 @@ final class WasmCharCompiler {
 	 * inline check when the module carries no such defun.
 	 */
 	static void compileCheckSequence(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		if (!ctx.functions.containsKey(LispNames.CHECK_SEQUENCE_RUNTIME)) {
-			WasmExprCompiler.compileExpr(LispMacroExpander.checkSequenceInline(cons), ctx);
+		compileSharedCheck(cons, LispNames.CHECK_SEQUENCE_RUNTIME, LispMacroExpander::checkSequenceInline, ctx);
+	}
+
+	/**
+	 * Compiles {@code (%check-count n 'op)}: a call to the module's shared
+	 * {@code %check-count-runtime}, as {@link #compileCheckSequence} does.
+	 */
+	static void compileCheckCount(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		compileSharedCheck(cons, LispNames.CHECK_COUNT_RUNTIME, LispMacroExpander::checkCountInline, ctx);
+	}
+
+	private static void compileSharedCheck(LispCons cons, String runtime,
+			java.util.function.Function<LispCons, LispVal> inline, WasmLispCompiler.Ctx ctx) {
+		if (!ctx.functions.containsKey(runtime)) {
+			WasmExprCompiler.compileExpr(inline.apply(cons), ctx);
 			return;
 		}
 		int id = WasmOperandTypes.operatorId(ctx, LispMacroExpander.checkSequenceOperator(cons));
-		LispVal call = new LispCons(new LispSymbol(LispNames.CHECK_SEQUENCE_RUNTIME),
+		LispVal call = new LispCons(new LispSymbol(runtime),
 				new LispCons(cons.toList().get(1), new LispCons(new LispInteger(id), LispNil.INSTANCE)));
 		WasmExprCompiler.compileExpr(call, ctx);
 	}
 
 	/**
 	 * Compiles {@code (%check-stream x 'op designator-p)}: a call to the module's shared
-	 * {@code %check-stream-runtime} with the operator's row, as
-	 * {@link #compileCheckSequence} does -- and, where a stream can be a value, what the
-	 * operator needs of it -- and the value alone in a module without it. Where the
-	 * checks resolve the designator, the stream nil stands for takes the place of
-	 * {@code designator-p}, and a {@code format} destination has a helper of its own.
+	 * helper ({@link StreamOperandChecks#helperCall}) with the operator's row, as
+	 * {@link #compileCheckSequence} does, and the value alone in a module without one.
 	 */
 	static void compileCheckStream(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		List<LispVal> parts = cons.toList();
 		if (!ctx.functions.containsKey(LispNames.CHECK_STREAM_RUNTIME)) {
-			WasmExprCompiler.compileExpr(parts.get(1), ctx);
+			WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 			return;
 		}
-		String operator = LispMacroExpander.checkListOperator(cons);
-		if (ctx.resolvesStreamDesignators && StreamOperandChecks.isFormatDestination(operator, parts.get(3))) {
-			WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.CHECK_FORMAT_DESTINATION_RUNTIME),
-					new LispCons(parts.get(1), LispNil.INSTANCE)), ctx);
-			return;
-		}
-		LispVal designated = ctx.resolvesStreamDesignators
-				? StreamOperandChecks.designated(operator, parts.get(3), ctx.globalIndices::containsKey) : parts.get(3);
-		int id = WasmOperandTypes.streamOperatorId(ctx, operator);
-		LispVal rest = ctx.usesStreamValues
-				? new LispCons(StreamOperandChecks.neededAbilities(operator), LispNil.INSTANCE) : LispNil.INSTANCE;
-		LispVal call = new LispCons(new LispSymbol(LispNames.CHECK_STREAM_RUNTIME),
-				new LispCons(parts.get(1), new LispCons(new LispInteger(id), new LispCons(designated, rest))));
-		WasmExprCompiler.compileExpr(call, ctx);
+		int id = WasmOperandTypes.streamOperatorId(ctx, LispMacroExpander.checkListOperator(cons));
+		WasmExprCompiler.compileExpr(StreamOperandChecks.helperCall(cons, new LispInteger(id), ctx.usesStreamValues,
+				ctx.resolvesStreamDesignators, ctx.globalIndices::containsKey), ctx);
 	}
 
 	/**

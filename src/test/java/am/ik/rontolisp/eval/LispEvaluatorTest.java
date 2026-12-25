@@ -3296,7 +3296,7 @@ class LispEvaluatorTest {
 				      (te-print (lambda () (lcm 4 #c(1 2))))
 				      (te-print (lambda () (logand #c(1 2) 3)))
 				      (te-print (lambda () (ash #c(1 2) 1))))
-				""").print()).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type INTEGER\""
+				""").print()).isEqualTo("(\"ISQRT: The value #C(1 2) is not of type UNSIGNED-BYTE\""
 				+ " \"MOD: The value #C(1 2) is not of type REAL\"" + " \"REM: The value #C(1 2) is not of type REAL\""
 				+ " \"GCD: The value #C(1 2) is not of type INTEGER\""
 				+ " \"LCM: The value #C(1 2) is not of type INTEGER\""
@@ -19215,7 +19215,7 @@ class LispEvaluatorTest {
 				(defclass box () ((w :initarg :w)))
 				(list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				      (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5))
-				""").print()).isEqualTo("((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)");
+				""").print()).isEqualTo("((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)");
 	}
 
 	@Test

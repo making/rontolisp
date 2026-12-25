@@ -255,7 +255,7 @@ condition です。逸脱: コンパイル済みプログラムの `find-package
 プログラムが `make-package` で作ったパッケージのテーブルは生きており、
 読込/compile 時パッケージは凍結されています: 変更系の操作はそこでは何も
 変えずに `t` を返し、列挙はプログラムの実行中に `intern` が加えたシンボルを
-含みません。プログラムが定義したパッケージでは、
+含みません。`cl-user` とプログラムが定義したパッケージでは、
 [`find-symbol`](functions/find-symbol.md) はそのシンボルを返し、パッケージが
 持たない名前には `nil` を返します。`KEYWORD` はテーブルを持たず、あらゆる名前の
 シンボルを持ちます: そこへの export、import、shadow、unintern は何も変えず、

@@ -3,6 +3,7 @@ package am.ik.rontolisp.codegen.wasm;
 import java.util.ArrayList;
 import java.util.List;
 
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
@@ -34,10 +35,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * Only heads that evaluate all arguments left to right qualify: the CL special
- * forms/macros ({@link PackageRegistry#specialOperatorNames()}), the {@code %}-prefixed
- * internal forms and the rontolisp/usocket directive macros are excluded -- their awaits
- * are handled structurally by the async-aware form compilers, or rejected by the
- * spine-position check with a hint to hoist manually.
+ * forms/macros ({@link PackageRegistry#specialOperatorNames()}), the implementation's
+ * internal {@code %} forms ({@link ImplementationNames#isInternal}) and the
+ * rontolisp/usocket directive macros are excluded -- their awaits are handled
+ * structurally by the async-aware form compilers, or rejected by the spine-position check
+ * with a hint to hoist manually.
  */
 final class WasmAwaitNormalizer {
 
@@ -92,26 +94,22 @@ final class WasmAwaitNormalizer {
 	 * once, left to right) that the hoist may rewrite.
 	 */
 	private static boolean isStrictCallHead(String name) {
-		if (name.startsWith("%")) {
-			// internal forms (%block, %error, %mv-*, ...) have non-value positions
-			return false;
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		if (ImplementationNames.isInternal(name)) {
+			// An internal form (%block, %error, %mv-*, ...) has non-value positions. The
+			// socket rewrite substitutes ORDINARY defuns under internal names, though,
+			// and so does the Gray rewrite (gray.lisp's helpers, which stand in for
+			// every stream built-in a Gray instance can reach -- the stream-less print
+			// family included, in a program that binds *standard-output*): they take
+			// their arguments strictly.
+			return qn != null && (WasmSocketsRewrite.strictDispatchMembers().contains(qn.member())
+					|| LispNames.RONTOLISP_PKG.equals(qn.pkg())
+							&& qn.member().startsWith(LispNames.GRAY_HELPER_PREFIX));
 		}
 		if (PackageRegistry.specialOperatorNames().contains(name)) {
 			return false;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
 		if (qn != null) {
-			if (qn.member().startsWith("%")) {
-				// The socket rewrite substitutes ORDINARY defuns under %-prefixed names,
-				// and so does the Gray rewrite (gray.lisp's helpers, which stand in for
-				// every stream built-in a Gray instance can reach -- the stream-less
-				// print family included, in a program that binds *standard-output*), so
-				// the reason the prefix excludes the rest (non-value positions) does not
-				// hold for them: they take their arguments strictly.
-				return WasmSocketsRewrite.strictDispatchMembers().contains(qn.member())
-						|| (LispNames.RONTOLISP_PKG.equals(qn.pkg())
-								&& qn.member().startsWith(LispNames.GRAY_HELPER_PREFIX));
-			}
 			if (LispNames.RONTOLISP_PKG.equals(qn.pkg())) {
 				// The rontolisp package's directive/special members; its ordinary
 				// defuns (fetch, then, tcp-*, ...) are strict calls.

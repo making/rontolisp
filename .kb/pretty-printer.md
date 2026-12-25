@@ -189,15 +189,12 @@ escapes. Abbreviation applies under BOTH
   symbol (2026-12-08: 922 of 1,386 ci-spec and size-report programs, the Spring Worker 5,578,620 ->
   5,578,466 raw, 1,580,529 -> 1,580,460 gzip -9); a program that reads pays +58 to +157 B net for the
   refusals.
-- **Trap:** `type-of`/`%symbol-home` read a `%class-`/`%struct-` tag off
-  `(prin1-to-string designator)` by substring match; an unqualified tag round-trips as
-  `"|%struct-PT|"` and breaks it. Fixed by prelude `%unescaped-symbol-text`
-  (`LispNames.UNESCAPED_SYMBOL_TEXT_INTERNAL`), peeling exactly one leading/trailing `|`;
-  `print-unreadable-object :type` (`%printed-type-name`) tells the barred tag by its second character.
-  **Re-evaluate the trio together** if the escaping rule changes shape. A qualified tag's raw text is
-  `%class-P::NAME`, the name in bars where it needs them, on all four (`LispSymbol.print`; the text a front
-  end reads back differs, `.kb/ir-dump.md`). `%symbol-home` answers `cl-user`
-  for a text a bar opens before peeling: the peel made `|a:b|` the qualified `a:b`.
+- `%symbol-home` (`symbol-package`) reads the package off `%prin1-to-string`'s text, so it follows the
+  escaping rule: a text a bar opens is a bare name's (`|a:b|`), any other's first colon ends the
+  qualifier, before whatever bars. An instance's type is never read off its tag's text
+  (`%obj-type`, `.kb/instance-syntax.md`): the tag's bars are not the name's. A qualified tag's raw
+  text is `%class-P::NAME`, the name in bars where it needs them, on all four (`LispSymbol.print`; the
+  text a front end reads back differs, `.kb/ir-dump.md`).
 - `LispVal.print()` is reused by ~100 tests as an AST-dump convenience.
 
 ## The package qualifier follows `*package*` accessibility
@@ -267,8 +264,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   can print, a standard name the package imports or shadows, and every standard name for a package using
   no `cl` with a non-empty use list.
   - `clUserSymbols` holds what the printer can meet: bare names in QUOTED data and the names of
-    `defstruct`/`defclass`/`define-condition` (an instance's type name reaches it as a string, so these
-    lists are strings compared by `string=`). A walk of every position was not taken: a spliced prelude's
+    `defstruct`/`defclass`/`define-condition`, as strings compared by `string=`. A walk of every position
+    was not taken: a spliced prelude's
     local variables are bare `cl-user` symbols too, and they would all travel.
   - `clPackages` is by majority: a package re-exporting most standard names (`closer-common-lisp`,
     `clim-lisp`) reads as `cl`, and what it misses is `bareExcluded`.
@@ -298,23 +295,19 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   under a `KEYWORD` that only `symbol-package` or a computed string names. The interpreter's answer is
   exact. `'nil` read under a package using no `cl` is `cl`'s `nil` on every backend (the reader folds it
   ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints the package's own `NIL`.
-- **`print-unreadable-object :type t` follows the package** (2026-11-05, all four backends):
-  `%pc-type-name` lowers, where a control can be in effect (`Ctx.printControls`, the interpreter's
-  `printControlsInEffect`), to `%pc-unqualified` over the peeled text under `prin1` and `%pc-fold` under both,
-  so a `cl-user` class prints `#<COMMON-LISP-USER::HF-C>` under another package and a class of the current
-  package `#<D>`, as SBCL prints them. Elsewhere it is the text. The tag itself never takes a prefix
-  (`bareSymbolPrefix`; the peeled text is the raw conversion's): with one the peel found nothing, and
-  the printer wrote `#<COMMON-LISP-USER::|%class-GEOM:SOLID|>`.
+- **`print-unreadable-object :type t` follows the package**: `%pc-type-name` lowers, where a control can
+  be in effect (`Ctx.printControls`, the interpreter's `printControlsInEffect`), to `%print-cased` of the
+  type, so a `cl-user` class prints `#<COMMON-LISP-USER::HF-C>` under another package, a class of the
+  current package `#<D>` and a pathname `#<PATHNAME>` under every one using `cl`, as SBCL prints them.
+  Elsewhere it is the raw conversion. An array's type is a list there: `*print-length*` abbreviates it
+  where SBCL writes it whole, and `*print-base*` reaches its numbers on both.
 - **A printed qualifier reads back:** the compiled run-time readers drop `CL`, `COMMON-LISP`, `CL-USER`
   and `COMMON-LISP-USER` qualifiers at the token (`JvmReadRuntimeBuilder.buildClassify`,
   `WasmReadRuntimeBuilder.emitDropStandardQualifier`), one colon or two. Until then `(read-from-string
   "cl:car")` was a symbol `CL:CAR` that was not `eq` to `car`.
-- `type-of` answers the type's own symbol under any package: the interpreter's one-argument `intern` homed
-  a bare `%struct-`/`%class-` name in the current package, a symbol `eq` to nothing the program spelled.
-  `%home-spelling` qualifies it for that `intern` by `cl-user`, and is the text itself on the compile
-  paths. It wraps the `intern` argument and does not replace the `intern`: the wasm `_intern` runtime
-  gate, `RuntimeNameProducers` and `PACKAGE_ERROR_SITES` all key on that name, and a replacement that
-  answered the first two still left nine programs whose `package-error` layout no scan asked for.
+- `type-of` answers an instance's type under any package as the symbol the type was defined by: the
+  layout's (`%obj-type`), interned by nothing at run time. On wasm it is the literal's `(name, len)` string,
+  so it is `eq` to the name the program spells and to an `intern` of it.
 - Pinned by ci-spec `a-bare-symbol-prints-qualified-where-the-package-reads-another`,
   `PackageResolverTest#{aBareSymbolPrintsTheQualifierOfItsHomeWhereThePackageReadsAnother,symbolPrintTableCarriesTheCorrectionsForTheSymbolsTheProgramSpells}`,
   `CurrentPackageScanTest`.

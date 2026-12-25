@@ -1802,6 +1802,21 @@ class WasmLispCompilerTest {
 		int printingSize = WasmLispCompiler.builder().build().compile(LispReader.readAllFromString(printing)).length;
 		int ignoringSize = WasmLispCompiler.builder().build().compile(LispReader.readAllFromString(ignoring)).length;
 		assertThat(printingSize - ignoringSize).isLessThan(20_000);
+		// A program that signals its raw failures itself carries the text of none, and
+		// prints atoms alone.
+		String failing = """
+				(defun f (x v i) (+ (car x) (aref v i) (truncate i (car x))))
+				(handler-case (princ (f (list 1) (vector 1 2) 3)) (error (e) (princ e)))
+				""";
+		String signalled = """
+				(defun rontolisp::%raw-failure (datum) (%error "type"))
+				(defun rontolisp::%raw-index-failure (index length) (%error "index"))
+				(defun rontolisp::%raw-division-failure () (%error "division"))
+				""" + failing;
+		java.nio.charset.Charset bytes = java.nio.charset.StandardCharsets.ISO_8859_1;
+		assertThat(new String(compileForSize(failing), bytes)).contains(" is not of type ");
+		assertThat(new String(compileForSize(signalled), bytes)).doesNotContain(" is not of type ")
+			.hasSizeLessThan(compileForSize(failing).length / 2);
 	}
 
 	private static byte[] compileForSize(String source) {

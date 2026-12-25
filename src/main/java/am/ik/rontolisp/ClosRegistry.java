@@ -371,6 +371,20 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * The message of a count outside a range: the bound it broke, {@code at least} /
+	 * {@code at most} where the range is more than one number.
+	 * @param operator the operator's name
+	 * @param min the fewest arguments
+	 * @param max the most, or a negative number for any number past {@code min}
+	 * @param got the number of arguments passed
+	 * @return the message
+	 */
+	public static String arityMessage(String operator, int min, int max, int got) {
+		return got < min || max == min ? arityMessage(operator, min, max != min, got)
+				: aritySurplusMessage(operator, max, got);
+	}
+
+	/**
 	 * The part of {@link #arityMessage} that depends on the CALLEE alone. A compiled
 	 * backend bakes this half as a constant beside the callee it describes and joins the
 	 * two halves at the throw site, where the count it was called with is what varies.
@@ -1526,6 +1540,20 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Whether every value of the class of this name is an instance whose type is its
+	 * layout's name: a structure, a condition or a class of a program's or a library's.
+	 * Not so of a standard name with no entry here, nor of rontolisp's own names, the
+	 * Gray stream classes, whose instances the {@link #COMPOSITE_STREAM_CLASS_NAMES} are.
+	 * @param className the name, as spelled
+	 * @return whether the class is known to have no other value
+	 */
+	public static boolean hasInstancesAlone(LispSymbol className) {
+		PackageRegistry.QualifiedName qualified = className.qualifiedName();
+		return !UNREGISTERED_TYPE_NAMES.contains(className.unqualifiedName()) && (qualified == null
+				|| !LispNames.RONTOLISP_PKG.equals(PackageRegistry.canonicalBuiltinName(qualified.pkg())));
+	}
+
+	/**
 	 * The {@link #FIND_CLASS_ONLY_CLASS_NAMES} whose metaobjects are
 	 * {@link #STANDARD_CLASS_NAME} instances: the roots of the instances, as a class's
 	 * and a structure's are, and {@code structure-class}, a metaclass (SBCL 2.2.9's
@@ -1627,6 +1655,27 @@ public final class ClosRegistry {
 		for (int i = 0; i < slots.size(); i++) {
 			registerSlotPosition(slots.get(i).baseName(), i + 1);
 		}
+	}
+
+	private java.util.Set<String> unconstructedTags = java.util.Set.of();
+
+	/**
+	 * Records the tags of registered classes the program can hold no instance of, so that
+	 * a type test of one is false where it is compiled.
+	 * @param tags the {@code %class-} tags
+	 */
+	public void leaveUnconstructed(java.util.Set<String> tags) {
+		this.unconstructedTags = java.util.Set.copyOf(tags);
+	}
+
+	/**
+	 * Whether the program can hold no instance of the tag's class
+	 * ({@link #leaveUnconstructed}).
+	 * @param tag the {@code %class-} tag
+	 * @return whether none can be constructed
+	 */
+	public boolean isUnconstructed(String tag) {
+		return this.unconstructedTags.contains(tag);
 	}
 
 	/**
