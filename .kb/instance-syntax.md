@@ -12,10 +12,12 @@ ordered slot base names, initforms), so the printer needs no registry lookup and
 render it with one fixed loop.
 
 - `defstruct`: `#S(NAME :SLOT value ...)`. `defclass`/`define-condition`: `#<NAME :SLOT value ...>`.
-  Slot-less: `#S(EMPTY)` / `#<EMPTY>`. `NAME` is the type name as spelled, keeping a package
-  qualifier (`GEO::PT`), which `prin1` drops where the name is accessible
-  ([pretty-printer.md](pretty-printer.md), "The package qualifier"). Under `princ` it is the symbol's
-  name alone (`PT`, what follows the last colon, in all three printer loops), as SBCL 2.2.9 prints it.
+  Slot-less: `#S(EMPTY)` / `#<EMPTY>`. **`NAME` is the type's symbol (`%obj-type`), and each of the
+  three printer loops writes it as that symbol**, so its bars, its package and its case are the
+  symbol printer's to decide: `#<GEO::|a b|>` under `prin1`, `#<a b>` under `princ`, as SBCL 2.2.9.
+  Pinned by ci-spec `instance-type-name-follows-the-current-package`,
+  `instances-follow-the-printer-controls-in-a-program-with-no-method` and
+  `a-type-name-prints-as-its-symbol-in-a-program-with-no-printer-control`, one for each loop.
 - A third layout kind `PATHNAME` is the ONE fixed layout of the pathname value (`.kb/pathnames.md`):
   `#P"namestring"` under `prin1`, bare namestring under `princ` — a per-kind arm in all three printer
   loops, never the slot-name syntax. Seeded layout-only (never in `classes()`, never a struct tag,
@@ -119,9 +121,10 @@ knows nothing about `ClosRegistry`, so reading is split in two:
 | `(%obj-is obj '<tag>...)` | t when `obj` is an instance of any of the tags |
 | `(%obj-which obj '(<tag>...)...)` | the 0-based index of the first clause, a quoted list of tags, listing the instance's tag; nil for a non-instance or none: one search over the layouts on the compile paths, where `%obj-is` tests each tag (`.kb/java-frontend.md`, "A class's test and a dispatch over many classes are one search") |
 | `(%obj-tag obj)` | the instance tag symbol, nil for a non-instance |
+| `(%obj-type obj)` | the symbol naming the type, `type-of`'s answer for an instance (the layout's `printName`: `PATHNAME`, where the tag is `%PATHNAME`), nil for a non-instance |
 | `(%obj-p obj)` | t for any instance |
 | `(%obj-slots obj)` | a FRESH list of slot values in layout order, nil for a non-instance |
-| `(%obj-print-frame obj)` | a FRESH list `(class-p name slot...)` of what the printer writes around the slot values, as strings; nil where it writes no slot syntax (a non-instance, a pathname, a stream). What the two walks spell an instance from (`.kb/clos.md`), so neither has to render one to find its name |
+| `(%obj-print-frame obj)` | a FRESH list `(class-p type slot...)` of what the printer writes around the slot values, the type as its symbol and the slot names as strings; nil where it writes no slot syntax (a non-instance, a pathname, a stream). What the two walks spell an instance from (`.kb/clos.md`), so neither has to render one to find its name |
 | `(%obj-slot-index obj name)` | the index of the first slot of `obj`'s own layout that the symbol `name` names, nil for none, for a non-instance and for a non-symbol (`.kb/clos.md`, "A slot name known at run time") |
 
 On the compile path the tag and index must be LITERAL (quoted symbol / integer); every expansion

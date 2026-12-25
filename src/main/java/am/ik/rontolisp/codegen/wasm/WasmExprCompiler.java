@@ -1521,11 +1521,13 @@ final class WasmExprCompiler {
 			// arguments, check the packages they name and yield t. The use-list pair
 			// goes together -- a literal top-level use-package is consumed at compile
 			// time and has no runtime form here, so its inverse must not have one
-			// either.
+			// either. Outside EH mode no symbol is checked, as by %check-symbol.
 			case LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT, LispNames.USE_PACKAGE,
 					LispNames.UNUSE_PACKAGE ->
 				compileExpansion(LispMacroExpander.expandRuntimeExport(cons, ctx.packageTable, ctx.usesRuntimePackages,
-						ctx.functions::containsKey), ctx, tail);
+						name -> ctx.functions.containsKey(name) && (WasmEmitHelper.checksConsFields(ctx)
+								|| !LispNames.REQUIRE_SYMBOLS_INTERNAL.equals(name))),
+						ctx, tail);
 			// The package-registry queries: answered from the use table baked in at
 			// compile time (the compiled runtimes have no registry), plus the
 			// runtime table when the program can create packages.
@@ -1550,18 +1552,19 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandPrintCasedLeaf(cons, ctx.printControlVariables), ctx, tail);
 			case LispNames.PRINT_CASED_OPEN_INTERNAL, LispNames.PRINT_CASED_CLOSE_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintCasedStream(cons, ctx.usesStreamValues), ctx, tail);
-			case LispNames.DECIMAL_PIECE_INTERNAL, LispNames.DECIMAL_PRINC_INTERNAL ->
+			case LispNames.DECIMAL_PIECE_INTERNAL,
+					LispNames.DECIMAL_PRINC_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandDecimalLeaf(cons,
-						ctx.functions.containsKey(LispNames.DECIMAL_TEXT_INTERNAL)), ctx, tail);
+						ctx.functions.containsKey(LispNames.DECIMAL_TEXT_INTERNAL),
+						LispMacroExpander.signalsRawFailures(ctx.functions::containsKey)), ctx, tail);
 			case LispNames.PRINT_CASED_RAW_LEAF_INTERNAL, LispNames.PRINT_CASED_TEXT_LEAF_INTERNAL,
 					LispNames.PRINT_CASED_INSTANCE_CHECK_INTERNAL, LispNames.PRINT_WITHOUT_READABLY_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintReadableLeaf(cons,
 						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL)), ctx, tail);
 			case LispNames.PRINT_CASED_TYPE_NAME_INTERNAL ->
 				compileExpansion(
-						LispMacroExpander.expandPrintedTypeName(cons.toList().get(1),
-								ctx.printControls
-										&& ctx.functions.containsKey(LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL)),
+						LispMacroExpander.expandPrintedTypeName(cons,
+								ctx.printControls && ctx.functions.containsKey(LispNames.PRINT_CASED_INTERNAL)),
 						ctx, tail);
 			case LispNames.PRINT_OBJECT_DEFAULT_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintObjectDefault(cons.toList().get(1),
@@ -2859,6 +2862,7 @@ final class WasmExprCompiler {
 			case LispNames.OBJ_IS -> WasmInstanceCompiler.compileIs(cons, ctx);
 			case LispNames.OBJ_WHICH -> WasmInstanceCompiler.compileWhich(cons, ctx);
 			case LispNames.OBJ_TAG -> WasmInstanceCompiler.compileTag(cons, ctx);
+			case LispNames.OBJ_TYPE -> WasmInstanceCompiler.compileType(cons, ctx);
 			case LispNames.OBJ_P -> WasmInstanceCompiler.compileP(cons, ctx);
 			case LispNames.OBJ_SLOTS -> WasmInstanceCompiler.compileSlots(cons, ctx);
 			case LispNames.OBJ_SLOT_INDEX -> WasmInstanceCompiler.compileSlotIndex(cons, ctx);
@@ -3134,6 +3138,7 @@ final class WasmExprCompiler {
 			case LispNames.CHECK_DIMENSION_INTERNAL -> WasmArrayCompiler.compileCheckDimension(cons, ctx);
 			case LispNames.OPERAND_TYPE_ERROR_INTERNAL -> WasmCharCompiler.compileOperandTypeError(cons, ctx);
 			case LispNames.CHECK_SEQUENCE_INTERNAL -> WasmCharCompiler.compileCheckSequence(cons, ctx);
+			case LispNames.CHECK_COUNT_INTERNAL -> WasmCharCompiler.compileCheckCount(cons, ctx);
 			case LispNames.CHECK_STREAM_INTERNAL -> WasmCharCompiler.compileCheckStream(cons, ctx);
 			case LispNames.CHECK_FILE_STREAM_INTERNAL -> {
 				if (WasmEmitHelper.checksConsFields(ctx)) {

@@ -58,7 +58,10 @@ JDK は `false false true` を表示します。
 **型引数は実行時に検査しません。** 言語仕様では、型引数を通して読んだ値は、使う箇所で検査
 されます。rontolisp は型を信頼します。型引数と異なるクラスの値が入るのは、raw 型を通した
 場合か、コンパイラが unchecked と警告するキャストを通した場合だけです。その値は、言語仕様では
-`ClassCastException` になる箇所でも、そのまま使われます。
+`ClassCastException` になる箇所でも、そのまま使われます。`Integer` に対する `length()` のように、
+その値では行えない操作は `ClassCastException` を投げます。別のプリミティブとして読んだ値や、
+ラムダとして呼び出した値は、代わりに `NullPointerException` になることや、`.wasm` モジュールを
+トラップで止めることがあります。
 [起動処理をコンパイル時に実行したモジュール](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)では、
 そのような値を渡されたメソッドが、代わりにエラーで止まることがあります。型変数へのキャストはその境界を、
 型引数付きの型へのキャストはそのクラスを検査します。呼び出しが名指すメソッドより狭い型を取る
@@ -199,7 +202,8 @@ java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in
 実行時に起きる `NullPointerException` はメッセージを持ちません。JDK のメッセージは `null`
 だった式を名前で説明し、その名前はクラスのコンパイル方法によって変わるためです。
 `ClassCastException` のメッセージは 2 つのクラスを示し、JDK が加えるモジュールとクラス
-ローダーの説明を含みません。スタックオーバーフローは、プログラムが捕捉できる `StackOverflowError` になりません。
+ローダーの説明を含みません。検査されない型引数（上記）を通した値の `ClassCastException` は
+メッセージを持ちません。スタックオーバーフローは、プログラムが捕捉できる `StackOverflowError` になりません。
 
 **捕捉されなかった例外は、スタックトレースなしで報告されます。** 標準エラー出力には、JDK が
 書く内容からフレームの行を除いたものを書きます。`Exception in thread "main"` と例外の

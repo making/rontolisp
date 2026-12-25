@@ -3393,11 +3393,11 @@ final class JvmRuntimeBuilder {
 	 *
 	 * <p>
 	 * The {@code #S}/{@code #&lt;} frame and the colon on each slot key are literal
-	 * syntax, so they are emitted in BOTH escape modes (CLHS 22.1.3.12); only the slot
-	 * VALUES go through {@code elementFormatter}, which is the caller's choice of
-	 * {@code _lispToString} (prin1) or {@code _lispToDisplayString} (princ). One body
-	 * builder, two calls -- the {@code buildConsToDisplayStringBody} idiom -- so the two
-	 * renderings cannot drift.
+	 * syntax, so they are emitted in BOTH escape modes (CLHS 22.1.3.12); the type's name
+	 * and the slot VALUES go through {@code elementFormatter}, which is the caller's
+	 * choice of {@code _lispToString} (prin1) or {@code _lispToDisplayString} (princ).
+	 * One body builder, two calls -- the {@code buildConsToDisplayStringBody} idiom -- so
+	 * the two renderings cannot drift.
 	 * @param objectArrayClass the {@code [Ljava/lang/Object;} class constant
 	 * @param stringArrayClass the {@code [Ljava/lang/String;} class constant
 	 * @param stringBuilderClass the {@code StringBuilder} class constant
@@ -3405,7 +3405,7 @@ final class JvmRuntimeBuilder {
 	 * @param sbAppendStr the {@code StringBuilder.append(String)} method
 	 * @param sbToString the {@code StringBuilder.toString()} method
 	 * @param objectEquals the {@code Object.equals(Object)} method
-	 * @param elementFormatter the per-slot-value renderer
+	 * @param elementFormatter the renderer of the type's symbol and each slot value
 	 * @param structKindStr the {@code "S"} kind marker
 	 * @param openStructStr the {@code "#S("} opener
 	 * @param openClassStr the {@code "#&lt;"} opener
@@ -3420,9 +3420,6 @@ final class JvmRuntimeBuilder {
 	 * {@code %STREAM} value): it prints {@code #<NAME>} with NO slots in either escape
 	 * mode -- its HANDLE slot is backend-local and must never reach the output
 	 * ({@code .kb/emitted-output-determinism.md})
-	 * @param lastIndexOf {@code String.lastIndexOf(int)}
-	 * @param length {@code String.length()}
-	 * @param substring {@code String.substring(int, int)}
 	 * @return the method body
 	 */
 	static MethodCode buildInstToStringBody(ClassEntry objectArrayClass, ClassEntry stringArrayClass,
@@ -3431,7 +3428,7 @@ final class JvmRuntimeBuilder {
 			StringEntry structKindStr, StringEntry openStructStr, StringEntry openClassStr, StringEntry closeStructStr,
 			StringEntry closeClassStr, StringEntry keySepStr, StringEntry spaceStr, StringEntry pathnameKindStr,
 			@org.jspecify.annotations.Nullable StringEntry pathnamePrefixStr, StringEntry opaqueKindStr,
-			RenderGuardRefs guard, MethodRefEntry lastIndexOf, MethodRefEntry length, MethodRefEntry substring) {
+			RenderGuardRefs guard) {
 		MethodCode code = new MethodCode();
 		// layout = (String[]) arr[0]
 		code.aload(0);
@@ -3516,24 +3513,12 @@ final class JvmRuntimeBuilder {
 		code.aload(4);
 		code.invokespecial(sbInitStr);
 		code.astore(1);
-		// sb.append(layout[1]) -- the printed type name, a symbol: princ writes its name
-		// alone (CLHS 22.1.3.3.1), what follows the last colon
+		// sb.append(format(layout[1])) -- the type's name, a symbol
 		code.aload(1);
 		code.aload(2);
 		code.iconst_1();
 		code.aaload();
-		if (pathnamePrefixStr == null) {
-			code.dup();
-			code.loadConstant(':');
-			code.invokevirtual(lastIndexOf);
-			code.iconst_1();
-			code.iadd();
-			code.aload(2);
-			code.iconst_1();
-			code.aaload();
-			code.invokevirtual(length);
-			code.invokevirtual(substring);
-		}
+		code.invokestatic(elementFormatter);
 		code.invokevirtual(sbAppendStr);
 		code.pop();
 		// for (i = 3; i < layout.length; i++) sb.append(" :").append(layout[i])

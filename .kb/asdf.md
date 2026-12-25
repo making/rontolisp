@@ -773,8 +773,7 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   `assoc-utils-features`. Rests on `eval/LispPreludeLibrary` (`loadedPreludeNames`) and the 5-value
   `define-setf-expander` protocol (`LispEvaluator.setfExpanders`; `UserMacroExpander` rewrites user-place
   `setf`/`incf`/`decf` BEFORE the compilers), `LoopExpander.parseForBeingHash`. Lite: `equalp` on
-  arrays/hash-tables/structures falls back to `eql`; `define-modify-macro` place subforms may
-  double-evaluate.
+  arrays/hash-tables/structures falls back to `eql`.
 - **ironclad 0.61 slice** — `IroncladE2eTest` (all four). `ironclad-slice.asd` declares `ironclad/core`,
   every `/digest/X` but sha3/kupyna/skein, `/prngs`, `/mac/hmac`, `/kdf/pkcs5`, `/kdf/hmac`,
   `/kdf/password-hash`, `/kdfs`, `/public-key/rsa`, aggregate `ironclad` (+ sha1 + md5 + prngs for uuid).
@@ -831,13 +830,15 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     nothing to bail on"); the component 1,034,302 -> 1,029,615 B (gzip 237,245 -> 237,123). Merged
     with the passes over the finished module that landed beside them, 88 ms and 885,182 B (gzip
     177,062), and 75 ms and 884,861 B with hmac's pads made by one `array.new` each
-    ([packed-integer-vectors.md](packed-integer-vectors.md), "Unboxed fast paths").
-    Where the round goes now (component, 976 samples of the machine code): `update-sha256-block` 18%,
-    `sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 7%, `(setf ub16ref/be)` 5%,
-    `copy-to-buffer` 4%, the `produce-digest` method's closure 4%, the digest's constructor 2%, the
-    `copy-digest` method 2%; `replace`, the register accessors, hmac's `shared-initialize :after`,
-    `_ub_read`, `_idx_ref` and `_arr_check_rank` are off the list, the dispatchers, the keyword scans
-    and `reinitialize-instance` 1.6% or less each.
+    ([packed-integer-vectors.md](packed-integer-vectors.md), "Unboxed fast paths"). 2026-12-25, on a
+    machine left alone (load 4): 53 -> 47 ms, the rotations one instruction and no mask whose bits
+    nothing reads ([wasm-int-fusion.md](wasm-int-fusion.md), "The low bits a consumer keeps"), the
+    component 665,158 -> 648,221 B (gzip 160,585 -> 159,844).
+    Where the round went before that (component, samples of the machine code): `update-sha256-block`
+    22%, `sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 6%, `copy-to-buffer` 4%,
+    `(setf ub16ref/be)` 4%, `(setf ub32ref/be)` 2%; `replace`, the register accessors, hmac's
+    `shared-initialize :after`, `_ub_read`, `_idx_ref` and `_arr_check_rank` are off the list, the
+    dispatchers, the keyword scans and `reinitialize-instance` 1.6% or less each.
 - **alexandria 1.0.1** — `AlexandriaE2eTest` (all four), vendored UNMODIFIED. **The exercise IS
   `examples/asdf/alexandria-demo.lisp` verbatim — keep the two in sync.** ci-spec `last-with-a-count` /
   `every-some-over-many-sequences` / `coerce-to-a-computed-result-type` /

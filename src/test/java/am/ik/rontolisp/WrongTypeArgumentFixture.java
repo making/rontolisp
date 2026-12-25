@@ -18,8 +18,9 @@ package am.ik.rontolisp;
  * reports the operator the other backends name ({@code ldb} as {@code LOGAND}). A
  * {@code throw} no catch takes is a {@code control-error} signalled after its result form
  * ran, before anything unwinds. An integer of any width is a count {@code nthcdr} walks
- * by. Shared by the backend suites, so every backend is held to one expected text;
- * {@code ci-spec.yaml}'s
+ * by. A function of the program's own whose name starts with {@code %}, and a literal
+ * lambda {@code compile} is handed, check as any other. Shared by the backend suites, so
+ * every backend is held to one expected text; {@code ci-spec.yaml}'s
  * {@code sequence-and-accessor-operators-name-their-wrong-type-argument} pins the same
  * rows on the native binary.
  */
@@ -184,6 +185,12 @@ public final class WrongTypeArgumentFixture {
 			(print (te (lambda () (funcall #'subsetp '(1) *wt-five*))))
 			(print (te (lambda () (apply #'intersection '(1) *wt-five* nil))))
 			(print (te (lambda () (sort (funcall #'union (list 1 2) (list 2 3)) #'<))))
+			(defun %wt-name (x) (symbol-name x))
+			(defun %wt-princ (x) (princ 1 x))
+			(print (te (lambda () (%wt-name *wt-five*))))
+			(print (te (lambda () (%wt-princ *wt-five*))))
+			(print (te (lambda () (funcall (compile nil '(lambda (x) (intern x))) *wt-five*))))
+			(print (te (lambda () (funcall (compile nil '(lambda (x) (princ 1 x))) *wt-five*))))
 			(print (mapcar (lambda (n) (list (te (lambda () (nthcdr n (list 1 2 3)))) (te (lambda () (nth n *wt-dot*)))))
 			               (list (expt 2 30) (expt 2 40) (expt 10 30))))
 			(defvar *wt-trace* nil)
@@ -357,6 +364,10 @@ public final class WrongTypeArgumentFixture {
 			("SUBSETP: The value 5 is not of type LIST" 5 LIST)
 			("INTERSECTION: The value 5 is not of type LIST" 5 LIST)
 			(:VALUE (1 2 3))
+			("SYMBOL-NAME: The value 5 is not of type SYMBOL" 5 SYMBOL)
+			("PRINC: The value 5 is not of type STREAM" 5 STREAM)
+			("INTERN: The value 5 is not of type STRING" 5 STRING)
+			("PRINC: The value 5 is not of type STREAM" 5 STREAM)
 			(((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)) ((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)) ((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)))
 			("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
 			("SET: The value 5 is not of type SYMBOL" 5 SYMBOL)

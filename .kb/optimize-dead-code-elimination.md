@@ -341,7 +341,8 @@ NAME, so the survivor set needs its own soundness argument.
 `WasmInliner.inline` on BOTH wasm backends (`WasmLispCompiler.shakeCore`;
 `NoGcWasmCompiler.compile`), at every `eliminatesDeadCode()` level, on the wasm-GC backend
 once more behind `WasmLocalSink`, and on both over the finished bodies (`finish`, behind
-`WasmCallSites`). Every rewrite is decided by two or three ADJACENT
+`WasmCallSites` and, at the size level, `WasmOperandParams`). Every rewrite is decided by two or
+three ADJACENT
 instructions in one block -- no dataflow, no renumbering -- and all DELETE bytes, so raw and
 gzip move together (`size-measurement.md`).
 
@@ -367,7 +368,11 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   what went), a Lisp Worker some 300 B; none larger.
 - **`finish` alone rewrites a test**: a negated integer comparison is the opposite one, one with
   zero an `i32.eqz`, or nothing in front of a branch, a constant widened an `i64.const` (unsigned too,
-  where it is not negative: a name's id searched for, 144 sites in hello-clack). The passes
+  where it is not negative: a name's id searched for, 144 sites in hello-clack), one narrowed an
+  `i32.const` (372 literal subscripts and stored bytes in the PBKDF2 component) and what is widened
+  only to be narrowed itself (an element copied). In front of `WasmOperandParams.merge` the narrowed
+  constants are operands it takes as i32 parameters: `http/Server.java` at `size` 13 B larger, behind
+  it 12 B smaller. The passes
   in front read the longer forms (`WasmFrameEnds`, `WasmNullBranches`, `WasmUntargetedBlocks`): with
   the rules in the runs above, too, httpbin's Worker is 13 B larger and `http/Server.java`'s 20. The
   rest of what it finds is `WasmCallSites`': a constant every call boxed, moved into the callee that
@@ -3874,6 +3879,13 @@ name-armed set alone (all non-call-only defuns under `--dynamic` / `anyNameResol
 value-only funcId's case lives only while a kept body makes the value. `_funName` / `_fun_name` keep
 the dispatch set.
 
+**A helper the compiler injects is call-only** (`callOnlyRuntimes`: every one injected after the
+wrappers). The interpreter has no such function, and `(funcall (read-from-string "%sort-runtime") ...)`
+called it compiled. In a program that reads names a row kept each alive and, on wasm, its parameters
+boxed. The rows gone, raw / gzip -9, 2026-12-25: hello-clack 400,035 / 189,902 -> 399,490 / 189,072,
+hello-ningle 847,146 / 379,980 -> 846,595 / 379,778, `console/roman.lisp` (rove) 1,330,592 / 342,088 ->
+1,328,549 / 341,834; a program that reads no name is byte-identical.
+
 **The soundness argument**: a symbol reaches `_lookup` only by a path the probes read. A quoted
 symbol or a string a builder interns is a spelled literal; a data evaluator turns the gate off; a
 name built from COMPUTED pieces is the existing carve-out. No operator turns a function object back
@@ -3885,7 +3897,10 @@ also takes as `#'name` signals undefined-function like any forged name (document
 
 Pins: `JvmDeadMethodEliminationTest#aFunctionValueWhoseNameNothingSpellsHasNoRegistryRow` (also
 the gensym prefix), `#theRegistryKeepsTheCaseOfEveryNameItAnswers`, its
-`WasmTreeShakerTest` twin, `PackageWalkDesignatorFixture` on the four backends.
+`WasmTreeShakerTest` twin, `PackageWalkDesignatorFixture` on the four backends; the helpers:
+`JvmLispCompilerTest#compileAndRunFboundp`,
+`WasmLispCompilerIntegrationTest#fboundpChecksFunctionsMacrosAndSpecialForms`, ci-spec
+`symbol-runtime-api`.
 
 ### A table no kept body reads goes with its reader
 The `_funcrefs` fill is straight-line code in the always-kept `<clinit>`, so it would keep the

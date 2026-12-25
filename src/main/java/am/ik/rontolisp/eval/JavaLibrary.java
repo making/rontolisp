@@ -7,13 +7,16 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -110,22 +113,10 @@ public final class JavaLibrary {
 
 		private final Features features;
 
-		@Nullable private volatile List<LispVal> plain;
-
-		@Nullable private volatile List<LispVal> grouped;
-
-		@Nullable private volatile List<LispVal> servedPlain;
-
-		@Nullable private volatile List<LispVal> servedGrouped;
-
 		/**
-		 * The forms of a component of more than one thread whose program may call
-		 * {@code rontolisp:wait-for} through {@code %java-thread-nap}: the one that
-		 * sleeps or starts threads beside a server or a host wait. Read only when asked.
+		 * The forms read so far, by the features they were read with beside the target's.
 		 */
-		@Nullable private volatile List<LispVal> timerPlain;
-
-		@Nullable private volatile List<LispVal> timerGrouped;
+		private final Map<List<String>, List<LispVal>> read = new ConcurrentHashMap<>();
 
 		Variant(Features features) {
 			this.features = features;
@@ -186,57 +177,47 @@ public final class JavaLibrary {
 		 */
 		private static final String WAIT_FEATURE = "rontolisp-java-wait";
 
+		/**
+		 * The feature a WASM module whose program is Java alone reads java.lisp with: it
+		 * signals the raw failures of its code itself
+		 * ({@link LispNames#RAW_FAILURE_INTERNAL}), so the report of an uncaught error
+		 * reads no failure of the host's off its text.
+		 */
+		private static final String ALONE_FEATURE = "rontolisp-java-alone";
+
 		List<LispVal> forms(boolean groups, boolean served) {
-			return forms(groups, served, false);
+			return forms(groups, served, false, false);
 		}
 
-		List<LispVal> forms(boolean groups, boolean served, boolean timer) {
-			boolean withService = served && this == NATIVE;
-			boolean withTimer = timer && this == COMPONENT;
-			List<LispVal> cached = withTimer ? (groups ? this.timerGrouped : this.timerPlain) : withService
-					? (groups ? this.servedGrouped : this.servedPlain) : (groups ? this.grouped : this.plain);
-			if (cached == null) {
-				synchronized (this) {
-					cached = withTimer ? (groups ? this.timerGrouped : this.timerPlain) : withService
-							? (groups ? this.servedGrouped : this.servedPlain) : (groups ? this.grouped : this.plain);
-					if (cached == null) {
-						Features read = groups ? this.features.with(List.of(GROUPS_FEATURE)) : this.features;
-						if (!read.contains("rontolisp-reactor")) {
-							read = read.with(List.of(HASH_CACHE_FEATURE));
-						}
-						if (withService) {
-							read = read.with(List.of(SERVED_FEATURE));
-						}
-						if (withTimer) {
-							read = read.with(List.of(WAIT_FEATURE));
-						}
-						cached = List.copyOf(LispReader.readAllFromString(readSource(), read));
-						if (withTimer) {
-							if (groups) {
-								this.timerGrouped = cached;
-							}
-							else {
-								this.timerPlain = cached;
-							}
-						}
-						else if (withService) {
-							if (groups) {
-								this.servedGrouped = cached;
-							}
-							else {
-								this.servedPlain = cached;
-							}
-						}
-						else if (groups) {
-							this.grouped = cached;
-						}
-						else {
-							this.plain = cached;
-						}
-					}
-				}
+		/**
+		 * The forms of the variant.
+		 * @param groups whether a thread of the program can have a group of its own
+		 * @param served whether the program starts a server
+		 * @param timer whether the program of a component of more than one thread may
+		 * call {@code rontolisp:wait-for} through {@code %java-thread-nap}: one that
+		 * sleeps or starts threads beside a server or a host wait
+		 * @param alone whether the program signals the raw failures of its module itself
+		 * @return the forms, read once
+		 */
+		List<LispVal> forms(boolean groups, boolean served, boolean timer, boolean alone) {
+			List<String> uses = new ArrayList<>();
+			if (groups) {
+				uses.add(GROUPS_FEATURE);
 			}
-			return cached;
+			if (!this.features.contains("rontolisp-reactor")) {
+				uses.add(HASH_CACHE_FEATURE);
+			}
+			if (served && this == NATIVE) {
+				uses.add(SERVED_FEATURE);
+			}
+			if (timer && this == COMPONENT) {
+				uses.add(WAIT_FEATURE);
+			}
+			if (alone) {
+				uses.add(ALONE_FEATURE);
+			}
+			return this.read.computeIfAbsent(List.copyOf(uses),
+					key -> List.copyOf(LispReader.readAllFromString(readSource(), this.features.with(key))));
 		}
 
 	}
@@ -286,8 +267,8 @@ public final class JavaLibrary {
 			all.addAll(variant.forms(true, true));
 		}
 		// The definitions a component of more than one thread reads only with the timer.
-		all.addAll(Variant.COMPONENT.forms(false, false, true));
-		all.addAll(Variant.COMPONENT.forms(true, false, true));
+		all.addAll(Variant.COMPONENT.forms(false, false, true, false));
+		all.addAll(Variant.COMPONENT.forms(true, false, true, false));
 		return all;
 	}
 
@@ -360,7 +341,8 @@ public final class JavaLibrary {
 		boolean timer = Variant.of(target) == Variant.COMPONENT && definesWaitFor(program);
 		for (LispVal form : program) {
 			if (references(form)) {
-				List<LispVal> out = new ArrayList<>(Variant.of(target).forms(groups, served, timer));
+				List<LispVal> out = new ArrayList<>(
+						Variant.of(target).forms(groups, served, timer, LispMacroExpander.signalsRawFailures(program)));
 				out.addAll(program);
 				return out;
 			}

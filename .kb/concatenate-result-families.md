@@ -42,8 +42,9 @@
   -- the expansion runs after the whole-program gates, so a program with no condition class of its
   own failed to compile (`%OBJ-NEW reached the compiler`). SBCL answers a list for
   `(map 'null f '(1))`. A
-  literal `(coerce x 'null)`/`'cons` read as an unresolved deftype and built a VECTOR until
-  2026-12-06. ci-spec `concatenate-result-families`.
+  `coerce` to either checks its result as any other type
+  ([seq-conversion-runtime.md](seq-conversion-runtime.md), "What `coerce` answers"). ci-spec
+  `concatenate-result-families`.
 
 ## Packed `(unsigned-byte 8|16|32)` vector results
 ANSI requires the result to BE the requested type, so these build the PACKED representation

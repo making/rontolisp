@@ -38,3 +38,15 @@ X.cwasm </dev/null`), so that a run's CPU time is the program's and not the engi
   `probes/accessor-reads.lisp.txt`: the three programs behind the fuel budgets of 2026-12-24's
   second round (counters stepped beside the counted one, `replace` between packed vectors, a
   call that is one element read), as `WasmLispCompilerIntegrationTest` runs them.
+- `probes/altq.py ROUNDS A.cwasm B.cwasm ..`: many short alternating runs, the order shuffled in each
+  round: quantiles and the median of the rounds' ratios with a bootstrap interval. Ten derivations a
+  run and 45 rounds tell 2% apart at load 4 and 8% at load 50-100, where nine rounds of forty
+  derivations (`alt.sh`) told nothing below 15%.
+- `probes/handedit.py IN.wat OUT.wat MODE:FUNC ..` (the range checks and bound comparisons of a loop,
+  the rotations), `probes/hand32.py IN.wat OUT.wat FUNC MODES` (nested 32-bit masks, the rest as
+  `i32.wrap_i64; i64.extend_i32_u`, repeated null checks) and `probes/lane32.py IN.wat OUT.wat FUNC`
+  (the whole block in i32): the hand edits that sized the third round's levers.
+- `probes/fuzz.py SEED N OUT.lisp`, `probes/fuzz.sh CLASSPATH SEED N OUTDIR`: random integer trees over
+  masks, signed fields, shifts, rotations and packed stores of every width, five calls each, the
+  interpreter against wasm at the default and the size level. For any change of
+  `WasmIntFusionCompiler`'s wrapped emission: 11,000 lines agreed (2026-12-25).

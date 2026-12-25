@@ -7,7 +7,8 @@ package am.ik.rontolisp;
  * status a multiple-value consumer reads, and {@code symbol-package} of a bare symbol.
  * The answer is the {@code cl} symbol with CL's status, never one homed in the asking
  * package; a shadowing or imported symbol still answers first, and the car/cdr
- * compositions are standard names too. Shared by the backend suites, so every backend is
+ * compositions are standard names too. A name that is none answers what {@code cl-user}
+ * holds, and nil where it holds none. Shared by the backend suites, so every backend is
  * held to one expected text (SBCL's output); the {@code ci-spec.yaml} case
  * {@code find-symbol-of-a-computed-standard-name} pins the same program on the native
  * binary.
@@ -51,6 +52,42 @@ public final class StandardNameLookupFixture {
 			(print (eq (symbol-package 'stn-sh:list) (find-package :stn-sh)))
 			(print (eq (symbol-package :car) (find-package :keyword)))
 			(print (let ((f #'find-symbol)) (multiple-value-list (funcall f (string-upcase "cons") :stn-a))))
+			(defun stn-name (a b) (concatenate 'string a b))
+			(defun stn-find (n p) (multiple-value-list (find-symbol n p)))
+			(defstruct stn-pt x)
+			;; A name cl-user or cl does not have is nil, whatever spells the name and the package.
+			(print (list (multiple-value-list (find-symbol "aBmAchb1c" "COMMON-LISP-USER"))
+			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH")))
+			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :cl-user))
+			             (stn-find (stn-name "STN-NO" "-SUCH") :cl-user)
+			             (stn-find "STN-NO-SUCH" (find-package "COMMON-LISP-USER"))
+			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") "CL"))
+			             (stn-find (stn-name "STN-NO" "-SUCH") :cl)
+			             (stn-find (stn-name "STN-NO" "-SUCH") 'common-lisp)
+			             (multiple-value-list (funcall #'find-symbol (stn-name "STN-NO" "-SUCH")))))
+			;; cl-user has what the source read, what a definition derived and what cl exports.
+			(print (list (multiple-value-list (find-symbol (stn-name "STN-" "NAME")))
+			             (multiple-value-list (find-symbol (stn-name "MAKE-STN" "-PT")))
+			             (stn-find (stn-name "STN-" "OWN") :cl-user)
+			             (stn-find (stn-name "CA" "R") "CL-USER")
+			             (stn-find (stn-name "CA" "R") "COMMON-LISP")))
+			;; ... and what the program interned as it ran: nil before, with a nil status where the
+			;; intern made the symbol, internal after, under a literal name too.
+			(print (list (multiple-value-list (find-symbol "STN-FRESH"))
+			             (multiple-value-list (intern (stn-name "STN-" "FRESH")))
+			             (multiple-value-list (find-symbol (stn-name "STN-" "FRESH")))
+			             (multiple-value-list (find-symbol "STN-FRESH"))
+			             (multiple-value-list (intern (stn-name "STN-" "FRESH")))))
+			(print (list (eq (intern (stn-name "STN-" "FRESH2") :cl-user) (find-symbol "STN-FRESH2"))
+			             (consp (read-from-string "(stn-fresh3)"))
+			             (multiple-value-list (find-symbol "STN-FRESH3" :cl-user))
+			             (let ((g (gentemp "STN-G"))) (eq g (find-symbol (symbol-name g))))))
+			;; The name is evaluated before the package, and cl answers under each of its names.
+			(print (multiple-value-list
+			        (let ((i 0) x y)
+			          (values (find-symbol (progn (setf x (incf i)) (string '#:car))
+			                               (progn (setf y (incf i)) "COMMON-LISP"))
+			                  i x y))))
 			""";
 
 	/** What {@link #PROGRAM} prints on every backend. */
@@ -85,6 +122,11 @@ public final class StandardNameLookupFixture {
 			T
 			T
 			T
-			(CONS :INHERITED)""";
+			(CONS :INHERITED)
+			((NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL) (NIL NIL))
+			((STN-NAME :INTERNAL) (MAKE-STN-PT :INTERNAL) (STN-OWN :INTERNAL) (CAR :INHERITED) (CAR :EXTERNAL))
+			((NIL NIL) (STN-FRESH NIL) (STN-FRESH :INTERNAL) (STN-FRESH :INTERNAL) (STN-FRESH :INTERNAL))
+			(T T (STN-FRESH3 :INTERNAL) T)
+			(CAR 2 1 2)""";
 
 }

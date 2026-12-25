@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
@@ -37,13 +38,14 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * It runs on the surface forms a program and its libraries wrote, the user's macros
  * expanded, before the built-in lowerings: a call a lowering builds over a value it made
- * ({@code format}'s write of its text) is no call to check. A {@code %}-named top-level
- * defun is left alone, as {@link StreamOperandChecks} leaves it: an internal helper's
- * argument was checked where its caller named it. Every argument form runs before the
- * check (CL's left-to-right call, the interpreter's order): where a later argument is a
- * form whose evaluation can be observed, the arguments up to it are bound first and the
- * check reads the binding. wasm-GC applies the pass to a module that can catch or report
- * a condition only, so every other module keeps its bytes.
+ * ({@code format}'s write of its text) is no call to check. A defun of the
+ * implementation's own ({@link ImplementationNames#isInternalDefun}) is left alone, as
+ * {@link StreamOperandChecks} leaves it: an internal helper's argument was checked where
+ * its caller named it. Every argument form runs before the check (CL's left-to-right
+ * call, the interpreter's order): where a later argument is a form whose evaluation can
+ * be observed, the arguments up to it are bound first and the check reads the binding.
+ * wasm-GC applies the pass to a module that can catch or report a condition only, so
+ * every other module keeps its bytes.
  */
 public final class OperandArgumentChecks {
 
@@ -185,7 +187,8 @@ public final class OperandArgumentChecks {
 			collectDefined(form, defined);
 		}
 		Rewriter rewriter = new Rewriter(Set.copyOf(defined));
-		return census.rewrite(program, form -> isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter),
+		return census.rewrite(program,
+				form -> ImplementationNames.isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter),
 				REWRITTEN);
 	}
 
@@ -227,16 +230,6 @@ public final class OperandArgumentChecks {
 			collectDefined(cons.car(), defined);
 			rest = cons.cdr();
 		}
-	}
-
-	private static boolean isInternalDefun(LispVal form) {
-		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons args
-				&& args.car() instanceof LispSymbol name) {
-			PackageRegistry.QualifiedName qualified = name.qualifiedName();
-			return (qualified == null ? name.name() : qualified.member()).startsWith("%");
-		}
-		return false;
 	}
 
 	/**

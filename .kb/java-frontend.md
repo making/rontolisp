@@ -50,8 +50,8 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
 - **A structure's header ends `(:%unnamed-miss)`** ([defstruct.md](defstruct.md), "Accessors
   check their object"; 2026-12-10): a field read or written through null is the table's
   `NullPointerException` whatever the field, so no accessor's failure names it or its class. What
-  is no object and not null (a value an unchecked cast let through, a Lisp caller's) is
-  `RuntimeException: slot: The value X is not of type STRUCTURE-OBJECT`. Measured
+  is no object and not null (a value an unchecked cast let through, a Lisp caller's) is a
+  `ClassCastException` with no message. Measured
   (`--optimize=closed`, raw / gzip -9): the rest-controller Worker 5,384,146 / 1,580,883 ->
   4,870,494 / 1,451,827 (functions 20,214 -> 17,137, globals 14,781 -> 10,272, data 1,824,564 ->
   1,537,650 B), its `WebMvcApplication` 6,375,603 / 1,837,417 -> 5,743,856 / 1,690,612,
@@ -75,7 +75,7 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   difference left**: a receiver that is no object and not null -- what an unchecked cast let
   through, where a JDK's `checkcast` throws `ClassCastException` -- reaching a body called
   directly traps at its first read through `this` on wasm at the speed levels, where the
-  interpreter, the JVM and the size levels throw the `RuntimeException: slot: ..` above (probe:
+  interpreter, the JVM and the size levels throw the `ClassCastException` above (probe:
   the artefacts' `Wrong.java`; the null of a method reference and reflection's null and wrong
   class answer as a JDK on every backend). `JavaResumable.same` reads through the declaration
   (a wait on a field's lock is a wait on the region's own). Measured (raw / gzip -9, at
@@ -7450,7 +7450,10 @@ what a region needs -- the forms it had before.** Provenance:
   has `zzz` patterns -- so the names tables are needed, and the dynamic lookups
   (`ZoneIdEditor.setAsText`'s `ZoneId.of(String)`, `TimeZone.getDefault`,
   `TimeZoneEditor.setAsText`) are statically reached, so `everyRegion` stays (levers 1a
-  and 1c found no cut).
+  and 1c found no cut). **`ZoneId.region` asks the names it computes before the table, which holds
+  none of them**: a closed module whose requests name those alone (`GMT`, in `HttpHeaders` and
+  `ServletWebRequest`) is left with no table ([startup-image.md](startup-image.md), "The maps of a
+  response"). The regions read are a chain, 140-220 B of wasm less than two arrays grown by hand.
 - **The rules in the library** (`ZoneChanges`, under `ZoneRules`, which stays the rules of one
   offset): `java.time` asks them in numbers through natives, so `java.time.zone` has no public
   member a JDK lacks. Read off a JDK, in no documentation: a yearly rule counts only past the
@@ -10691,13 +10694,22 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 - **ONE table from a condition to an exception** (`%java-exception-of`, `java.lisp`): a
   `division-by-zero` is `ArithmeticException: / by zero`, a `type-error` of `(integer 0 (n))`
   `ArrayIndexOutOfBoundsException: Index i out of bounds for length n`, one of datum NIL
-  `NullPointerException`; the run time's text is its class, any other `RuntimeException` of its
-  text (`JavaLoweringTest` checks `JavaLowering.RAISED` against `java.lisp`). **The same three
-  host failures are read a second way, off the report TEXT** (`%java-host-report`), where no
-  condition is held: `Division by zero`, `OP: The value NIL is not of type T`, `OP: The value I
-  is not of type (INTEGER 0 (N))` ([error-handling.md](error-handling.md), "An uncaught
-  condition reports ONE line"); java-spec `common-lisp-and-java-call-each-other` prints both
-  readings on four backends.
+  `NullPointerException`, any other a `ClassCastException` with no message (the value came
+  through an unchecked cast, or from Lisp); the run time's text is its class, any other
+  `RuntimeException` of its text (`JavaLoweringTest` checks `JavaLowering.RAISED` against
+  `java.lisp`). **The same host failures are read a second way, off the report TEXT**
+  (`%java-host-report`), where no condition is held: `Division by zero`, `OP: The value NIL is
+  not of type T`, `OP: The value I is not of type (INTEGER 0 (N))`
+  ([error-handling.md](error-handling.md), "An uncaught condition reports ONE line"); java-spec
+  `common-lisp-and-java-call-each-other` prints both readings on four backends.
+- **A wasm module whose program is Java alone reads neither** (2026-12-25): it defines
+  `%raw-failure`, `%raw-index-failure` and `%raw-division-failure`
+  ([error-handling.md](error-handling.md), "A program that signals its raw failures itself") as
+  calls of `java.lisp`'s raises, so no landing builds a condition, and `java.lisp` is read with
+  `rontolisp-java-alone`, without `%java-host-report`. Alone: a wasm target, no session, no file
+  Common Lisp loads, no `native` method of the program's own (`JavaClasses.callsLisp`: it could
+  print a list or a structure, which such a module's printers cannot). `%java-host-text` stays:
+  the start-up run where a `--no-wasi` module is compiled meets the interpreter's conditions.
 - **Converted at the CATCH, not where raised**: only a clause above one of `RAISED` makes the
   program's object of it (`%lisp-error`), so a field read costs nothing. **Raising them at the
   site was measured and not made** (j82): an index test before every `aref` 9 ns an access on
@@ -10899,8 +10911,23 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     `subseq` went its run time and the character-vector arms of both printers (`FUNC_PRINC_VAL`
     2,955 -> 1,738 B). A program that spells `subseq` itself keeps them: `examples/java/shop`
     286,140 -> 283,178 B. Every output of a program with no route byte-identical; a routed
-    one's printed text too (four backends). The walk leaves a compiled program only once
-    wasm's to-string capture is reentrant (clos.md).
+    one's printed text too (four backends).
+  - **A module that is Java alone carries none of it** (2026-12-25, "ONE table" above): no walk,
+    no `type-error` or `division-by-zero` report, no operator table, both printers ending behind
+    the strings, and digits taken through `%print-in-base`, which reads no printer variable, for
+    `write-to-string :base`. Raw / gzip -9 of wasm:
+
+    | program | before | after |
+    |---|---|---|
+    | `Throws`, `--optimize=closed` | 20,105 / 10,278 | 9,375 / 4,823 |
+    | `Throws`, default level | 23,697 / 11,124 | 10,658 / 5,161 |
+    | `Lazy2T` (k17's `init/size`), closed | 56,513 / 28,874 | 44,745 / 24,151 |
+    | `Fib`, which cannot fail, closed | 2,133 / 1,283 | 2,126 / 1,277 |
+    | hello-mvcfn-spring's Worker | 585,560 / 378,538 | 563,931 / 370,457 |
+    | rest-controller's Worker | 1,360,819 / 803,914 | 1,319,263 / 795,407 |
+
+    What an unchecked cast let through answers as on the interpreter but where wasm casts it:
+    an unboxing and a call of an interface's method trap (`cast failure`), before and after.
 - **The run time's errors are the library's classes at every place a program can see one**
   (probed against a JDK 25 on four backends): a JDK's lines but the two stated messages;
   java-spec `a-lisp-error-reaches-the-catch-of-the-exception-it-is`.

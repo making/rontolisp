@@ -1213,12 +1213,10 @@ final class JvmExprCompiler {
 					LispNames.PRINT_CASED_INSTANCE_CHECK_INTERNAL, LispNames.PRINT_WITHOUT_READABLY_INTERNAL ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandPrintReadableLeaf(cons,
 						ctx.functions.containsKey(LispNames.PRINT_NOT_READABLE_INTERNAL)), ctx, className);
-			case LispNames.PRINT_CASED_TYPE_NAME_INTERNAL ->
-				JvmExprCompiler.compileExpr(
-						LispMacroExpander.expandPrintedTypeName(cons.toList().get(1),
-								ctx.printControls
-										&& ctx.functions.containsKey(LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL)),
-						ctx, className);
+			case LispNames.PRINT_CASED_TYPE_NAME_INTERNAL -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandPrintedTypeName(cons,
+							ctx.printControls && ctx.functions.containsKey(LispNames.PRINT_CASED_INTERNAL)),
+					ctx, className);
 			case LispNames.PRINT_OBJECT_DEFAULT_INTERNAL ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandPrintObjectDefault(cons.toList().get(1),
 						ctx.functions.containsKey(LispMacroExpander.POS_DEFAULT)), ctx, className);
@@ -2398,6 +2396,7 @@ final class JvmExprCompiler {
 			case LispNames.OBJ_IS -> JvmObjCompiler.compileIs(cons, ctx, className);
 			case LispNames.OBJ_WHICH -> JvmObjCompiler.compileWhich(cons, ctx, className);
 			case LispNames.OBJ_TAG -> JvmObjCompiler.compileTag(cons, ctx, className);
+			case LispNames.OBJ_TYPE -> JvmObjCompiler.compileType(cons, ctx, className);
 			case LispNames.OBJ_P -> JvmObjCompiler.compileP(cons, ctx, className);
 			case LispNames.OBJ_SLOTS -> JvmObjCompiler.compileSlots(cons, ctx, className);
 			case LispNames.OBJ_SLOT_INDEX -> JvmObjCompiler.compileSlotIndex(cons, ctx, className);
@@ -2644,6 +2643,7 @@ final class JvmExprCompiler {
 			case LispNames.CHECK_DIMENSION_INTERNAL -> JvmArrayCompiler.compileCheckDimension(cons, ctx, className);
 			case LispNames.OPERAND_TYPE_ERROR_INTERNAL -> JvmCharCompiler.compileOperandTypeError(cons, ctx, className);
 			case LispNames.CHECK_SEQUENCE_INTERNAL -> JvmCharCompiler.compileCheckSequence(cons, ctx, className);
+			case LispNames.CHECK_COUNT_INTERNAL -> JvmCharCompiler.compileCheckCount(cons, ctx, className);
 			case LispNames.CHECK_STREAM_INTERNAL -> JvmCharCompiler.compileCheckStream(cons, ctx, className);
 			case LispNames.CHECK_BOUNDS_INTERNAL -> JvmSubseqCompiler.compileCheckBounds(cons, ctx, className);
 			case LispNames.CHECK_CHARACTER_INTERNAL -> JvmCharCompiler.compileCheckCharacter(cons, ctx, className);
