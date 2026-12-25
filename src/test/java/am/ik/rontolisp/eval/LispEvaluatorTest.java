@@ -19194,7 +19194,7 @@ class LispEvaluatorTest {
 				(defclass box () ((w :initarg :w)))
 				(list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				      (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5))
-				""").print()).isEqualTo("((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)");
+				""").print()).isEqualTo("((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)");
 	}
 
 	@Test

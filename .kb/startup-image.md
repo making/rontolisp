@@ -85,9 +85,8 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   readable half's `%print-readable-raw`; the module's is that defun where the program prints
   readably, else `%prin1-to-string`, the same text with `*print-readably*` nil). Test:
   `StartupImageTest`, the clock's test.
-- **`type-of` is not a start-up's to call**: its `%home-spelling` answers on the interpreter
-  another spelling than a module's (only `intern` of it is the same), and `%class-designator`
-  is the interpreter's own dispatch. The Java library reached it from `Object.toString()` of a
+- **`type-of` is not a start-up's to call**: `%class-designator` is the interpreter's own
+  dispatch. The Java library reached it from `Object.toString()` of a
   class with none (`%java-structure-name`), which ended the run of every start-up printing such
   an object (`@EnableWebMvc`'s); the name is read off the instance's tag now (`%obj-tag`,
   listed), on every backend (java-frontend.md, "The decisions").

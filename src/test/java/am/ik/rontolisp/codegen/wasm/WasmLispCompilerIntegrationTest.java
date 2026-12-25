@@ -22029,7 +22029,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				             (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5)))
 				""";
-		String printed = "((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)";
+		String printed = "((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)";
 		assertThat(compileAndRun(frames)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
 	}

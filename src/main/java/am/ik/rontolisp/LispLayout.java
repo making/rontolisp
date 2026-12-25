@@ -24,8 +24,8 @@ import java.util.List;
  *
  * @param tag the instance tag symbol name, {@code %struct-<name>} or
  * {@code %class-<name>}
- * @param printName the type name as printed, i.e. the tag without its prefix (a
- * package-qualified type keeps its qualifier, e.g. {@code GEO::PT})
+ * @param printName the type's name in its symbol's canonical spelling, i.e. the tag
+ * without its prefix ({@code GEO::PT}); {@link #type()} is the symbol, which prints
  * @param kind whether instances print in {@code #S(...)} or {@code #<...>} syntax
  * @param slotNames the package-stripped slot names, in layout order (for a class:
  * inherited slots first)
@@ -466,6 +466,15 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	public LispLayout asFuncallable() {
 		return new LispLayout(this.tag, this.printName, this.kind, this.slotNames, this.initforms,
 				Math.max(this.capacity, slotCount() - FUNCALLABLE_CELL), true);
+	}
+
+	/**
+	 * The type's name, a symbol: what an instance leads with where it prints, and what
+	 * {@code type-of} answers.
+	 * @return the symbol
+	 */
+	public LispSymbol type() {
+		return new LispSymbol(this.printName);
 	}
 
 	/**
