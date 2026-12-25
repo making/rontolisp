@@ -114,13 +114,13 @@ final class WasmLambdaCompiler {
 		// Build env as cons list of cells for captured variables
 		if (freeVarList.isEmpty()) {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 		}
 		else {
 			// Build cons list right-to-left: (cons cell_0 (cons cell_1 ... null))
 			// First push null (end of list)
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			// Iterate free vars in reverse
 			for (int i = freeVarList.size() - 1; i >= 0; i--) {
 				String varName = freeVarList.get(i);
@@ -224,7 +224,7 @@ final class WasmLambdaCompiler {
 			String restName = paramNames.get(positional);
 			int restSlot = ctx.allocLocal(restName, null);
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(restSlot);
 			for (int k = extraSlots.size() - 1; k >= 0; k--) {

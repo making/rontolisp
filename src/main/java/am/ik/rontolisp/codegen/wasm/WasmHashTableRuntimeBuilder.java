@@ -1867,7 +1867,7 @@ final class WasmHashTableRuntimeBuilder {
 				}
 				w.writeUnsignedLeb128(run);
 				switch (locals[i]) {
-					case EQ -> w.writeRefType(true, Type.EQ.code());
+					case EQ -> w.writeRefType(true, Type.EQ);
 					case ARR -> w.writeRefType(true, T);
 					case I32 -> w.write(Type.I32);
 				}
@@ -1950,7 +1950,7 @@ final class WasmHashTableRuntimeBuilder {
 
 		Asm ifEq() {
 			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
+			this.w.writeRefType(true, Type.EQ);
 			return this;
 		}
 
@@ -1982,7 +1982,7 @@ final class WasmHashTableRuntimeBuilder {
 
 		Asm nul() {
 			this.w.write(Instruction.REF_NULL);
-			this.w.writeHeapType(Type.EQ.code());
+			this.w.writeHeapType(Type.EQ);
 			return this;
 		}
 
@@ -1994,14 +1994,16 @@ final class WasmHashTableRuntimeBuilder {
 			return op(Instruction.REF_EQ);
 		}
 
-		Asm refTest(int heapType) {
+		Asm refTest(int typeIndex) {
 			gc(Instruction.REF_TEST);
-			this.w.writeHeapType(heapType);
+			this.w.writeHeapType(typeIndex);
 			return this;
 		}
 
 		Asm isI31() {
-			return refTest(Type.I31.code());
+			gc(Instruction.REF_TEST);
+			this.w.writeHeapType(Type.I31);
+			return this;
 		}
 
 		// An eqref to a nullable TYPE_HASH_BUCKETS reference.
@@ -2069,7 +2071,7 @@ final class WasmHashTableRuntimeBuilder {
 
 		Asm unI31() {
 			gc(Instruction.REF_CAST);
-			this.w.writeHeapType(Type.I31.code());
+			this.w.writeHeapType(Type.I31);
 			return gc(Instruction.I31_GET_S);
 		}
 

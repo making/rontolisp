@@ -91,7 +91,7 @@ final class WasmP1StreamRuntimeBuilder {
 		// locals: 1x (ref null eq)
 		w.write(1);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		if (check != null) {
 			WasmOperandTypes.emitStreamCheck(w, S, streamType, check.readId(), check);
 		}
@@ -197,7 +197,7 @@ final class WasmP1StreamRuntimeBuilder {
 
 	private static void refNullEq(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 }

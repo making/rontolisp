@@ -44,9 +44,8 @@ class WasmRefTypeFolderTest {
 		.addFunc(new Type[] {}, new Type[] { Type.I32 })
 		.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.F64))))
 		.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ })
-		.addRecGroup(
-				rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.writeRefType(true, Type.EQ.code()))
-					.addField(false, w -> w.writeRefType(true, Type.EQ.code()))))
+		.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.writeRefType(true, Type.EQ))
+			.addField(false, w -> w.writeRefType(true, Type.EQ))))
 		.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 		.addFunc(new Type[] { Type.EQ, Type.I32 }, new Type[] { Type.I32 });
 
@@ -92,9 +91,14 @@ class WasmRefTypeFolderTest {
 		w.writeUnsignedLeb128(index);
 	}
 
-	private static void refTest(WasmWriter w, int heapType) {
+	private static void refTest(WasmWriter w, Type heapType) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(heapType);
+	}
+
+	private static void refTest(WasmWriter w, int typeIndex) {
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(typeIndex);
 	}
 
 	private static void i32(WasmWriter w, int value) {
@@ -165,7 +169,7 @@ class WasmRefTypeFolderTest {
 		// -- the whole guard, the if and the dead arm fold to the constant.
 		byte[] f = body(w -> {
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			local(w, 0);
 			refTest(w, 0);
 			w.write(Instruction.I32_OR);
@@ -192,7 +196,7 @@ class WasmRefTypeFolderTest {
 		// with its `or`.
 		byte[] f = body(w -> {
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			local(w, 0);
 			refTest(w, 0);
 			w.write(Instruction.I32_OR);
@@ -206,7 +210,7 @@ class WasmRefTypeFolderTest {
 			i31(w, 5);
 			call(w, 0);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			call(w, 0);
 			w.write(Instruction.I32_ADD);
 		});
@@ -224,10 +228,10 @@ class WasmRefTypeFolderTest {
 		WasmWriter w = new WasmWriter(out);
 		w.write(1);
 		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 		if (apart) {
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.IF, 0x40);
 		}
 		local(w, 0);
@@ -237,7 +241,7 @@ class WasmRefTypeFolderTest {
 			w.write(Instruction.END);
 		}
 		local(w, 1);
-		refTest(w, Type.I31.code());
+		refTest(w, Type.I31);
 		w.write(Instruction.IF, Type.I32.code());
 		local(w, 0);
 		refTest(w, 0);
@@ -264,7 +268,7 @@ class WasmRefTypeFolderTest {
 		// leaves x not null behind it, so the second null test goes.
 		byte[] f = body(w -> {
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.IF, Type.I32.code());
 			local(w, 0);
 			refTest(w, 0);
@@ -309,7 +313,7 @@ class WasmRefTypeFolderTest {
 			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 			w.write(Instruction.IF, 0x40);
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			call(w, 3);
 			w.write(Instruction.DROP);
 			w.write(Instruction.END);
@@ -334,7 +338,7 @@ class WasmRefTypeFolderTest {
 	// object, made once, at instantiation.
 	private static void singletonGlobal(GlobalDef globals) {
 		globals.add(g -> {
-			g.writeRefType(true, Type.EQ.code());
+			g.writeRefType(true, Type.EQ);
 			g.write(Mutability.CONST.code());
 			struct(g, 0);
 			g.write(Instruction.END);
@@ -355,10 +359,10 @@ class WasmRefTypeFolderTest {
 			w.write(Instruction.REF_IS_NULL);
 		});
 		byte[] module = module(new int[] { 2 }, globals -> globals.add(declared -> {
-			declared.writeRefType(true, Type.EQ.code());
+			declared.writeRefType(true, Type.EQ);
 			declared.write(Mutability.VAR.code());
 			declared.write(Instruction.REF_NULL);
-			declared.writeHeapType(Type.EQ.code());
+			declared.writeHeapType(Type.EQ);
 			declared.write(Instruction.END);
 		}), List.of(g), Map.of("g", 0));
 
@@ -498,7 +502,7 @@ class WasmRefTypeFolderTest {
 		byte[] s = body(w -> {
 			local(w, 0);
 			w.write(Instruction.REF_IS_NULL, Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			local(w, 2);
 			w.write(Instruction.ELSE);
 			local(w, 0);
@@ -506,7 +510,7 @@ class WasmRefTypeFolderTest {
 			w.writeUnsignedLeb128(0);
 			local(w, 1);
 			w.write(Instruction.REF_EQ, Instruction.IF);
-			w.writeRefType(true, Type.EQ.code());
+			w.writeRefType(true, Type.EQ);
 			local(w, 0);
 			cell.accept(w);
 			w.writeUnsignedLeb128(1);
@@ -558,7 +562,7 @@ class WasmRefTypeFolderTest {
 			call(w, 1);
 			i31(w, 5);
 			call(w, 2);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.I32_ADD);
 			call(w, 3);
 			w.write(Instruction.I32_ADD);
@@ -616,10 +620,10 @@ class WasmRefTypeFolderTest {
 			identityTest(w);
 			w.write(Instruction.IF, Type.I32.code());
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.ELSE);
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.END);
 		});
 		byte[] g = body(w -> {
@@ -669,7 +673,7 @@ class WasmRefTypeFolderTest {
 		byte[] g = body(w -> {
 			w.write(Instruction.BLOCK, Type.I32.code());
 			i31(w, 5);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.IF, Type.I32.code());
 			i32(w, 7);
 			w.write(Instruction.BR);
@@ -691,7 +695,7 @@ class WasmRefTypeFolderTest {
 		// block wrapper has to stay so the branch keeps a target.
 		byte[] g = body(w -> {
 			i31(w, 5);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.IF, Type.I32.code());
 			i32(w, 7);
 			w.write(Instruction.BR);
@@ -715,7 +719,7 @@ class WasmRefTypeFolderTest {
 		// does where b can not hold.
 		byte[] thenArm = body(w -> {
 			i31(w, 5);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.IF, Type.I32.code());
 			i32(w, 0);
 			w.write(Instruction.ELSE);
@@ -802,7 +806,7 @@ class WasmRefTypeFolderTest {
 			w.write(Instruction.BLOCK, 0x40);
 			w.write(Instruction.LOOP, 0x40);
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.I32_EQZ);
 			w.write(Instruction.BR_IF);
 			w.writeUnsignedLeb128(1);
@@ -823,7 +827,7 @@ class WasmRefTypeFolderTest {
 		byte[] looped = body(w -> {
 			w.write(Instruction.BLOCK, 0x40);
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.I32_EQZ);
 			w.write(Instruction.BR_IF);
 			w.writeUnsignedLeb128(0);
@@ -921,12 +925,12 @@ class WasmRefTypeFolderTest {
 
 	// br_on_cast_fail DEPTH eqref (ref TYPE): leaves for the label with the operand when
 	// it is not a (ref TYPE), falls through with it cast otherwise.
-	private static void brOnCastFail(WasmWriter w, int depth, int heapType) {
+	private static void brOnCastFail(WasmWriter w, int depth, int typeIndex) {
 		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
 		w.write(0x01); // the operand nullable, the cast not
 		w.writeUnsignedLeb128(depth);
-		w.writeHeapType(Type.EQ.code());
-		w.writeHeapType(heapType);
+		w.writeHeapType(Type.EQ);
+		w.writeHeapType(typeIndex);
 	}
 
 	// `block (result eqref) local.get 0; br_on_cast_fail 0 (ref 0); <fallThrough> end;
@@ -952,7 +956,7 @@ class WasmRefTypeFolderTest {
 
 	private static void nil(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(Type.EQ);
 	}
 
 	private static void struct(WasmWriter w, int value) {
@@ -1042,7 +1046,7 @@ class WasmRefTypeFolderTest {
 		});
 		Consumer<WasmWriter> aNull = w -> {
 			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ.code());
+			w.writeHeapType(Type.EQ);
 			call(w, 0);
 		};
 		Consumer<WasmWriter> aStruct = w -> {
@@ -1077,7 +1081,7 @@ class WasmRefTypeFolderTest {
 		byte[] f = body(w -> {
 			w.write(Instruction.BLOCK, Type.EQ.code());
 			i31(w, 5);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 			w.write(Instruction.IF, Type.I32.code());
 			local(w, 0);
 			brOnCastFail(w, 1, 0);
@@ -1112,7 +1116,7 @@ class WasmRefTypeFolderTest {
 		// through; the licence (a closed module) does not hold, and the pass declines.
 		byte[] f = body(w -> {
 			local(w, 0);
-			refTest(w, Type.I31.code());
+			refTest(w, Type.I31);
 		});
 		byte[] module = module(new int[] { 1 }, List.of(f), Map.of("f", 0));
 

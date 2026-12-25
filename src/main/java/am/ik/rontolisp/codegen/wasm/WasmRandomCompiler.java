@@ -104,7 +104,7 @@ final class WasmRandomCompiler {
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			// Float limit: reject <= 0.0 first under EH mode, then
 			// (rand / 2^31) * limit, a TYPE_FLOAT struct. The fraction spends the
 			// draw's low 32 bits, masked to [0, 2^31).
@@ -129,7 +129,7 @@ final class WasmRandomCompiler {
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_BIGINT);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(limitSlot);
 			WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_RAND_BIG);

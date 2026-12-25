@@ -118,7 +118,7 @@ final class WasmFunctionFormCompiler {
 		ctx.writer.writeUnsignedLeb128(bindTemp);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		// No binding: resolve through the registry and box.
 		emitRegistryBox(ctx, symTemp, OperatorFunctions.askedOperand(parts.get(1), operators));
 		ctx.writer.write(Instruction.ELSE);
@@ -137,7 +137,7 @@ final class WasmFunctionFormCompiler {
 		ctx.writer.writeUnsignedLeb128(bindTemp);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		emitRetiredSignal(ctx, symTemp);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -172,7 +172,7 @@ final class WasmFunctionFormCompiler {
 		ctx.writer.writeSignedLeb128(-1);
 		ctx.writer.write(Instruction.I32_NE);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		// Reload (no i32 temp exists inline) and answer the canonical box for the
 		// resolved funcId: the SAME object every static (function name) site of the
 		// definition shares (WasmLispCompiler._funcref), so (eq (symbol-function s)
@@ -188,7 +188,7 @@ final class WasmFunctionFormCompiler {
 		}
 		else {
 			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
+			ctx.writer.writeHeapType(Type.EQ);
 			WasmEmitHelper.emitNewClosure(ctx);
 		}
 		ctx.writer.write(Instruction.ELSE);
@@ -201,7 +201,7 @@ final class WasmFunctionFormCompiler {
 			ctx.writer.writeUnsignedLeb128(operatorTemp);
 			ctx.writer.write(Instruction.REF_IS_NULL);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			emitUnboundSignal(ctx, symTemp);
 			ctx.writer.write(Instruction.ELSE);
 			ctx.writer.write(Instruction.GET_LOCAL);
@@ -269,9 +269,9 @@ final class WasmFunctionFormCompiler {
 		ctx.writer.writeUnsignedLeb128(valueTemp);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.writer.write(Instruction.REF_NULL);
-		ctx.writer.writeHeapType(Type.EQ.code());
+		ctx.writer.writeHeapType(Type.EQ);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(valueTemp);
@@ -287,7 +287,7 @@ final class WasmFunctionFormCompiler {
 		ctx.writer.writeUnsignedLeb128(valueTemp);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		WasmFunctionCallCompiler.emitUndefinedFunctionSignal(name, ctx);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -353,7 +353,7 @@ final class WasmFunctionFormCompiler {
 			ctx.writer.writeUnsignedLeb128(fi.cellGlobal());
 			ctx.writer.write(Instruction.REF_IS_NULL);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
 			WasmQuoteCompiler.compileSharedFunctionBox(fi.funcId(), ctx);
 			ctx.writer.write(Instruction.ELSE);
@@ -368,7 +368,7 @@ final class WasmFunctionFormCompiler {
 			ctx.writer.writeUnsignedLeb128(valueTemp);
 			ctx.writer.write(Instruction.REF_IS_NULL);
 			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
 			WasmFunctionCallCompiler.emitUndefinedFunctionSignal(name, ctx);
 			ctx.writer.write(Instruction.ELSE);
@@ -443,7 +443,7 @@ final class WasmFunctionFormCompiler {
 		ctx.writer.writeUnsignedLeb128(valueTemp);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeRefType(true, Type.EQ);
 		ctx.wasmCtrlDepth++;
 		WasmFunctionCallCompiler.emitUndefinedFunctionSignal(name, ctx);
 		ctx.writer.write(Instruction.ELSE);

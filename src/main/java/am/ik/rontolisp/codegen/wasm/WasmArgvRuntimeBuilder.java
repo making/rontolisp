@@ -61,7 +61,7 @@ final class WasmArgvRuntimeBuilder {
 		w.writeUnsignedLeb128(4);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ.code());
+		w.writeRefType(true, Type.EQ);
 
 		WasmHostStrings.emitFetch(w, argsSizesGetFunc, argsGetFunc, PTRS, END);
 		WasmHostStrings.emitList(w, PTRS, END, AT, NUL, ACC, identityHash);
