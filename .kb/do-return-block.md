@@ -81,6 +81,19 @@ async `handler-case` on the component) and
   block** as in CL. A sole block form (`LispEvaluator.soleBlockForm`) installs on the CALL's own
   scope. `(loop named foo ...)` wraps in `(block foo ...)` with `%block` still inside.
 
+## A function's own block holds its body, not its default forms
+CLHS `defun`, `flet`, all four backends. The block also hides an outer block of the name from the
+body, a lambda in it included.
+- `LambdaLists` moves the defaults into the body. `evalDefun` and `expandFletLabels` put the block
+  behind them where the lambda list, its macros expanded, spells a `return-from` of the name
+  (`LispMacroExpander.defaultsReturnFrom`), else keep it outermost, where the interpreter installs a
+  one-form body's block on the call's scope.
+- `CrossLambdaExitLowering.addFunctionBody` pushes the block's scope around the body alone, for a
+  `defun` and a local function; the lambda list is walked at the body's depth. Without a local
+  function's scope, `(block f (flet ((f (l) (mapc (lambda (x) (return-from f x)) l))) ...))` left the
+  outer block on the JVM and wasm (2026-12-25).
+- Pin: ci-spec `named-block-return-from` (`nbrf-f`, `nbrf-d`).
+
 ## Named `block`/`return-from` on the COMPILE PATH (JVM + wasm-GC, LEXICAL)
 - **`%fn-block`** (`LispNames.FN_BLOCK_INTERNAL`): `LambdaLists.wrapReturnFrom` wraps a
   `return-from`-containing body; the scan stops at nested `lambda`/`defun`

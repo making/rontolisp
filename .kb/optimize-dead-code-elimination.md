@@ -348,11 +348,12 @@ The rules are listed in `WasmPeephole`. What the source does not say:
 
 - The `if (result T) call F else ref.null end; ref.is_null` -> `i32.eqz` rule needs the caller to
   vouch for `F` as a pure non-null producer (`WasmLispCompiler.peepholePureNonNullCalls(importShift)`,
-  shifted by the host-import count like the case-fold owner claims; `_t_sym`, plus `_str_build` and
-  `_str_lit` for `call F; drop`). The `call` there is the lazily built `t` symbol of a predicate
-  boxed into t/nil (`WasmEmitHelper.emitBoolFromI32`), not an error signal.
-- `i32.eqz; i32.eqz` is removed only in front of an `if` or `br_if` -- an `i32.and` would see the
-  value.
+  shifted by the host-import count like the case-fold owner claims; `_t_sym`, plus `_str_build`,
+  `_str_lit` and the id tests for `call F; drop`). The `call` there is the lazily built `t` symbol of
+  a predicate boxed into t/nil (`WasmEmitHelper.emitBoolFromI32`), not an error signal. The box is
+  as often the other way round, `if ref.null else call F end`: an `if` compiles its test negated.
+- `i32.eqz; i32.eqz` is removed only in front of an `if` or `br_if`, or behind an instruction that
+  answers 0 or 1 -- an `i32.and` would see the value.
 - `call F; drop` of a function whose whole body is one pure value -- a constant, `ref.null`, a
   `local.get` or a `global.get`, as the first pass leaves the body -- goes, and the drops of its
   arguments with it. **Why a second run, behind `WasmLocalSink`**: what the passes between
@@ -364,7 +365,8 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   Boot Worker 3,951,833 -> 3,945,943 (71 functions fewer, 805 calls of `%java-volatile` among
   what went), a Lisp Worker some 300 B; none larger.
 - **`finish` alone rewrites a test**: a negated integer comparison is the opposite one, one with
-  zero an `i32.eqz`, or nothing in front of a branch, a constant widened an `i64.const`. The passes
+  zero an `i32.eqz`, or nothing in front of a branch, a constant widened an `i64.const` (unsigned too,
+  where it is not negative: a name's id searched for, 144 sites in hello-clack). The passes
   in front read the longer forms (`WasmFrameEnds`, `WasmNullBranches`, `WasmUntargetedBlocks`): with
   the rules in the runs above, too, httpbin's Worker is 13 B larger and `http/Server.java`'s 20. The
   rest of what it finds is `WasmCallSites`': a constant every call boxed, moved into the callee that
@@ -406,6 +408,57 @@ at compile time, and `LispMacroExpander.expandCondClauses` folds a `cond`'s `(t 
 `ref.is_null`, and the peephole above takes the predicates this compiler does not name. Pinned by
 `WasmLispCompilerIntegrationTest#compileAndRunTestsCompiledAsTests` (the same program on the JVM
 and the interpreter) and the corpus guard.
+
+**Through a form, and over literal symbols** (wasm-GC). The last form of a `let`, `let*` or `progn`,
+the clauses of a `cond` and a compound `typep` are compiled as tests too; `(if test t nil)` is its test
+and `(if test nil t)` the complement (what a `typep` expands to: without it one costs `http/Server.java`
+83 B). `(member x '(a b ..))` over 1 to 32 literal symbols is the id of `x` against theirs, with no list
+in the module, as `eq` with `t` is ([eq-numbers.md](eq-numbers.md)). That is nearly all of the win: a slot
+accessor's dispatch by name is one such test an arm (523 sites in hello-clack, some 100 in httpbin, ~65 B
+each; hello-clack at a bound of 16 names is 70 B larger, with none 108).
+
+- **At the size levels an id test is a call**: `_sym_is(x, id)`; `_obj_is(x, record)` for one layout
+  record, `_obj_in(x, start, span)` for a run of them. The type-test fold is told what each answers by
+  its argument's type (`WasmBulkRuntimeBuilder.idTestAnswers`; "A classifier" in
+  [wasm-ref-type-fold.md](wasm-ref-type-fold.md)) and the peepholes that it is pure, or a test of a value
+  of known type stays: a dead `when` over a vector was 483 -> 668 B.
+- **The records of a class and of the ones under it mostly stand in a row**, so `%obj-is` compares with a
+  run once, at every level (`WasmInstanceCompiler.runsOf`): `condition`'s 42 tags are one run, `error`'s
+  25 four. A call a tag made a small module with one `handler-case` larger than its tests in line had.
+- An id test moves to its only site in a runtime function as well (`inlineLast`'s `tests`), where its
+  instructions stood in line; else a module with one site pays for the function (11 B).
+- The three's body is a `ref.test` and an `if`, not one `br_on_cast_fail`: a byte less, but three more
+  where a module's only site takes the body in line.
+
+Measured 2026-12-25, raw / `gzip -9`, none larger; 58 of the ci-spec's cases one by one, 795,941 ->
+792,565 at the size level and 1,006,373 -> 998,670 at the default one, none larger either:
+
+| module | before | after |
+| --- | --- | --- |
+| hello-clack's Worker | 461,835 / 199,301 | 420,181 / 193,406 |
+| httpbin-ningle's | 1,015,768 / 426,299 | 935,003 / 415,815 |
+| httpbin's | 111,745 / 52,615 | 106,030 / 51,414 |
+| `http/Server.java`'s | 147,795 / 73,864 | 146,240 / 73,327 |
+| hello-servlet's | 158,941 / 80,455 | 157,502 / 79,534 |
+| hello-mvcfn `-Pspring`'s | 623,420 / 392,392 | 620,004 / 391,375 |
+| rest-controller's | 1,424,611 / 819,011 | 1,419,197 / 818,410 |
+| spring-di at `size` | 1,181,737 / 641,720 | 1,177,095 / 641,735 |
+| zlib at `size` | 55,917 / 26,899 | 55,087 / 26,685 |
+| at the default level: hello-clack | 1,031,511 / 264,328 | 952,410 / 256,295 |
+| httpbin | 205,412 / 65,173 | 194,621 / 63,170 |
+| `http/Server.java` | 283,569 / 93,871 | 281,033 / 93,284 |
+| zlib | 103,362 / 34,383 | 101,632 / 34,151 |
+
+hello world, pi_approx, dom_reactor and hello-java are the same bytes. A loop of nothing but the test, user
+seconds at the default level (wasmtime, before and after in turn, medians): `(eq x t)` 1.21 ->
+0.84, `member` of one name 0.80 -> 0.40 and of five 1.02 -> 0.33, `(typep x 'error)` and a `warning` behind
+it 1.13 -> 0.76, a run-time `slot-value` 2.20 -> 1.84; bench-report's `clos` 0.34 -> 0.33. At the size
+level the call is no slower.
+
+Pins: ci-spec `a-test-over-literal-symbols-and-through-a-let` (four backends),
+`WasmLispCompilerTest#aNameDispatchArmIsAnOffsetCompare` (a site's bytes at the default and size levels,
+none over a vector, forty records as one),
+`WasmLispCompilerIntegrationTest#compileAndRunInstancePrimitives` (runs at both levels).
 
 **Answering a `call` at the call site does NOT pay** (identity / constant callees in
 `WasmCallForwarding`): the matching functions are already UNREFERENCED when the pass runs, so the
@@ -908,7 +961,11 @@ What it leaves is a function nothing names, which `WasmOperandParams.merge` drop
   a construct is at most 256 B), -396,000 at 2,048.
 - **None into the runtime's functions** (`keptWhole`), which every path runs through: one hot start-up
   function of 376 -> 824 B was 5,160 -> 23,836 B of optimized code, `_initialize` 5 ms longer and the
-  process 20-29. The rule costs 0.6-0.85 KB a module.
+  process 20-29. The rule costs 0.6-0.85 KB a module. An id test is the exception ("A test is compiled
+  as a test" above).
+- **An argument pushed right in front of the call is written again although one in front of it is
+  computed**, in this move only: hello-clack 254 B smaller, `http/Server.java` 149; with the first move
+  doing it as well they are 529 and 80 B larger than that (more bodies move than the merges get back).
 - **None into or out of the functions `WasmKeyedCallees` reads** (the dispatchers of function values,
   the readers).
 - In front of `WasmUntargetedBlocks.unwrap`: behind it a module is 1.2-1.4 KB larger.

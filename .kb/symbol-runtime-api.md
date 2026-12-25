@@ -307,7 +307,7 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
 - **A runtime `(export ...)`/`(unexport ...)`** compiles to its arguments for effect, a check that the
   package exists (`.kb/packages.md`, "Runtime tier") and `t` (`expandRuntimeExport`) unless the program can
   mutate packages (`runtimePackagesMutable`); then it is
-  `%runtime-package-op`, which signals `package-error` for a symbol not accessible in the package, a
+  `%runtime-export-op`, which signals `package-error` for a symbol not accessible in the package, a
   user package's own different symbol of that name (`%runtime-export-check`), and, on a baked package,
   a symbol outside its accessible universe or own spelling (`%baked-export-check`; its users are not
   checked). `unintern` of a shadowing symbol uncovering two inherited ones signals too. The checks add
@@ -722,7 +722,9 @@ only "may I `apply` this name". Verified against SBCL 2.2.9.
 clauses and a yes refused `(iter ... (while test))`. **Rule: a name CL does not have must not claim
 a macro function.** Nor does a CL FUNCTION in `CL_MACROS` only because the expander rewrites it
 inline (`typep`, `format`, `error`, ... -- `inlineExpandedClFunctions()`), nor `declare`: iterate
-skipped clauses inside every `typep`. SBCL answers nil for all.
+skipped clauses inside every `typep`. SBCL answers nil for all. `declare` heads no form (CLHS 3.3), so
+`fboundp` answers nil for it too (`PackageRegistry.isFboundOperator`, all three folds and probes): of
+the 978 `cl` symbols it is the only one `fboundp` here and not in SBCL.
 
 **`macroexpand-1` expands exactly what `macro-function` claims** (`macroexpand1` gates on
 `isMacroName`). A natively-run CL macro expands through `LispMacroExpander.expandNativeMacro`: the

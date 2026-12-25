@@ -10,13 +10,15 @@ identity (interned offset on wasm); a number or a character by type and value. `
 **wasm-GC needs no object for a literal operand** (`WasmEmitHelper.tryEmitDirectComparison`,
 value and test position, so `case` and `ecase` too). A keyword or quoted symbol is a `ref.test` of the
 other operand and its id against the name's offset, `%symbol-is`'s test, with the name still
-recorded as spelled so the gates read the same program. An integer in the i31 range is `ref.eq`
+recorded as spelled so the gates read the same program. So is `t`: `ref.eq` with the global that holds
+it would be wrong, `(intern "T")` is another reference of the same id. An integer in the i31 range is `ref.eq`
 alone, since `_int_new` never boxes one; a quoted fixnum (`case` quotes its keys) is the bare one,
 and a `(length x)` answers one, so `eq` of two lengths is three instructions where `=` is a fused
 compare with its generic fallback (`adjust-array`'s rank check).
 A `%obj-which` name dispatch split of two leaves of opposite truth is the `i64.lt_u`/`i64.ge_u`
 alone (`WasmInstanceCompiler.emitRunNode`). `--no-gc` has no `case` and refuses `(quote 3)`. Both are smaller than the general comparison, and the first
-was a `_str_build` per evaluation. Pinned by ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice`.
+was a `_str_build` per evaluation. Pinned by ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice`
+and `a-test-over-literal-symbols-and-through-a-let`.
 
 ## Host objects (interpreter and JVM; wasm has none)
 

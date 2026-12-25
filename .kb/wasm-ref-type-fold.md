@@ -88,15 +88,18 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   `emitIsExactInt`'s `x is i31 | x is bignum | x is bigint` decides as ONE question. Every
   other i32 is opaque.
 - **A classifier** (2026-12-24): `fold(module, assignedAtStart, classifiers)` takes the caller's word
-  for a function of one reference whose i32 depends on its argument's type (`Classifier`: the values it
-  can answer per type, an empty array for any; it has no effect and does not trap). Its call pushes an
+  for a function of one reference, and any i32s behind it, whose i32 depends on the reference's type
+  (`Classifier`: the values it can answer per type, an empty array for any; it has no effect and does not
+  trap). Its call pushes an
   `Answer`, which `i32.and`/`eq`/`ne`/`eqz` with a constant map value by value: one value left over the
   argument's set is a constant, and an undecided one refines its local to the members that can give the
   branch's truth. The call counts as pure, so a decided test takes it along, and where the compares
   right behind it decide (`decidedBehind`) the argument is not joined into the callee's parameter: a
   function no undecided test calls stays unreached. The backend's are `_array_kind` and
   `_simple_array_kind` ([packed-integer-vectors.md](packed-integer-vectors.md), "An array type test is one
-  call"). `WasmRefTypeFolderTest#aClassifierCallDecidesAndRefinesAsTheTypeTestsInItsBodyWould`.
+  call"), and the size levels' id tests ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+  "A test is compiled as a test, not as a value").
+  `WasmRefTypeFolderTest#aClassifierCallDecidesAndRefinesAsTheTypeTestsInItsBodyWould`.
 - **A search** (2026-12-24): `fold(module, assignedAtStart, classifiers, searches)` takes the caller's
   word for a function that walks a list of cells and answers its last argument, or what a cell's field
   holds once another cell's held the key (`Search`: the list's and the key's parameter, the cell's type,

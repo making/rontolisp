@@ -106,7 +106,8 @@ public final class WasmRefTypeFolder {
 	/**
 	 * A function of one reference and one i32 answer that is a type test in a body of its
 	 * own: it has no effect and does not trap, and what it answers depends on its
-	 * argument's heap type first. The caller vouches for both.
+	 * argument's heap type first. It may take i32 parameters behind the reference. The
+	 * caller vouches for both.
 	 *
 	 * @param byType per type index, the values it can answer for a reference to that
 	 * type; an empty array where any
@@ -1979,13 +1980,15 @@ public final class WasmRefTypeFolder {
 					if (answersItsLast(callee)) {
 						return i + 1;
 					}
+					FuncType ft = this.m.funcTypes[callee];
+					int arity = ft.params().size();
 					int @Nullable [][] answers = this.m.classifiers.get(callee);
 					@Nullable Answer answer = null;
 					if (answers != null) {
-						Val v = peekN(1).get(0);
+						Val v = peekN(arity).get(0);
 						if (v.refSet().isEmpty()) {
 							// As a test of a value no source produces (stepTest).
-							pop();
+							popN(arity);
 							if (this.out != null) {
 								this.out.write(0x00);
 							}
@@ -1994,19 +1997,23 @@ public final class WasmRefTypeFolder {
 						answer = new Answer(v.local(), v.getPos(), v.refSet(), answers);
 						@Nullable Const only = answer.only();
 						if (only != null) {
-							foldTo(pop(), i, only.value());
+							popN(arity);
+							for (int k = 1; k < arity && this.out != null && !pureRange(v.spanStart(), i); k++) {
+								this.out.write(0x1A); // drop
+							}
+							foldTo(v, i, only.value());
 							return i + 1;
 						}
 						if (pureRange(v.spanStart(), i) && decidedBehind(answer, i)) {
 							// The compare behind it folds the whole test away: no call to
 							// count.
-							push(Val.i32(answer, pop().spanStart()));
+							popN(arity);
+							push(Val.i32(answer, v.spanStart()));
 							emit(in);
 							return i + 1;
 						}
 					}
-					FuncType ft = this.m.funcTypes[callee];
-					List<Val> args = popN(ft.params().size());
+					List<Val> args = popN(arity);
 					if (callee >= this.m.numImports) {
 						if (!this.m.live[callee]) {
 							this.m.live[callee] = true;
