@@ -2690,7 +2690,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			}
 		}
 		if (userDefinedNames.contains(LispNames.EVAL_SPECIAL_LET)) {
-			inject(LispMacroExpander.compiledSpecialRuntime(specialVars), defuns, injectedForms, specialVars);
+			inject(LispMacroExpander
+				.compiledSpecialRuntime(SpecialVarCollector.withoutLocallyDeclared(specialVars, program)), defuns,
+					injectedForms, specialVars);
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (usesEval) {

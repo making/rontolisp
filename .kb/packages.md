@@ -972,8 +972,8 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   465,812 / 200,145, hello-ningle 1,007,755 / 423,022 -> 965,990 / 393,537. The same bytes: hello-java, the
   servlet Worker, spring-di at the size level.
 - **`cl-user`, `cl` and the seeded packages answering nil** (2026-12-25, raw / `gzip -9`). The Workers at the
-  size level: hello-clack 414,201 / 189,928 -> 413,473 / 189,691, hello-tiny-routes 431,344 / 197,632 ->
-  430,639 / 197,353, hello-ningle 879,416 / 380,042 -> 878,419 / 378,166: the row of `cl-user` costs them
+  size level: hello-clack 382,575 / 187,790 -> 381,930 / 187,577, hello-tiny-routes 398,361 / 195,458 ->
+  397,672 / 195,290, hello-ningle 781,590 / 371,760 -> 780,685 / 371,275: the row of `cl-user` costs them
   less than the nicknames in the rows, `%cl-users%` and `%program-package-p`, a second status defun and an
   index of the decoded rows did. Of the 273 ci-spec cases that name a symbol or a package operator (P1) 193
   are the same bytes, 75 smaller (42,232 B in all) and 4 larger, each with such a lookup: +14,131 / +7,942

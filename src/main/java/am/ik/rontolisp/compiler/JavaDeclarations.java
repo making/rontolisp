@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
@@ -90,7 +91,11 @@ public final class JavaDeclarations {
 	 * @return true when it does
 	 */
 	public static boolean mentionsJava(LispVal form) {
-		return mentions(form, new IdentityHashMap<>());
+		return !LispTrees.plainlyNone(form, JavaDeclarations::isJavaSymbol) && mentions(form, new IdentityHashMap<>());
+	}
+
+	private static boolean isJavaSymbol(LispVal atom) {
+		return atom instanceof LispSymbol sym && sym.name().startsWith(JAVA_PREFIX);
 	}
 
 	private static boolean mentions(LispVal form, IdentityHashMap<LispCons, Boolean> seen) {
@@ -225,7 +230,8 @@ public final class JavaDeclarations {
 				}
 			}
 			SpecialVarCollector.collectDeclared(form, JavaDeclarations.this.specials);
-			if (!(form instanceof LispCons cons) || mentionsJava(cons)) {
+			if (!(form instanceof LispCons cons)
+					|| !LispTrees.plainlyNone(form, JavaDeclarations::isJavaSymbol) && mentionsJava(cons)) {
 				walk(form, Scope.TOP);
 			}
 			else if (cons.car() instanceof LispSymbol head

@@ -235,6 +235,10 @@ public final class StructLiteralFolder {
 	 * one that holds a literal goes on to the graph the fold needs.
 	 */
 	private static boolean holdsLiteral(LispVal form) {
+		if (LispTrees.plainlyNone(form,
+				atom -> atom instanceof LispStructLiteral || atom instanceof LispCircularLiteral)) {
+			return false;
+		}
 		Set<LispVal> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 		Deque<LispVal> pending = new ArrayDeque<>();
 		pending.push(form);

@@ -10265,6 +10265,26 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Registers a {@code defun} that runs when something first looks its function up --
+	 * the Clojure front end's macro-time image ({@code ClojureMacroTime}) holds every
+	 * function of a program and calls few of them. One that fails leaves the name
+	 * undefined, which a call of it reports.
+	 * @param name the defined name, a symbol
+	 * @param defun the unresolved {@code (defun name ...)} form
+	 */
+	public void defineLazyFunction(LispSymbol name, LispVal defun) {
+		String canonical = ((LispSymbol) this.packageResolver.resolve(name)).name();
+		this.globalEnv.defineLazyFunction(canonical, () -> {
+			try {
+				eval(defun);
+			}
+			catch (RuntimeException ex) {
+				// only the run time can make it
+			}
+		});
+	}
+
+	/**
 	 * Runs a form in a top-level position (CLHS 3.2.3.1). The members of a {@code progn},
 	 * {@code locally} or {@code eval-when}, and what a macro call or a {@code macrolet}
 	 * or {@code symbol-macrolet} body becomes ({@link #topLevelForm}), are in one too.
