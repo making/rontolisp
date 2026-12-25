@@ -38075,7 +38075,15 @@ cases:
       (defstruct osn-ss a)
       (print (list (subtypep 'osn-cc 'ci-osn-a::osn-cc) (subtypep 'osn-ss 'ci-osn-a::osn-ss)
                    (subtypep 'osn-cc 'osn-cc) (subtypep 'osn-ss 'osn-ss) (subtypep 'cl:integer 'integer)))
+      ;; cl-user's own types defined after a package's of the same names.
       (in-package :cl-user)
+      (defclass osn-cc () ())
+      (defstruct osn-ss a)
+      (let ((c (make-instance 'osn-cc)))
+        (print (list (typep c (ci-osn-s::osn-dyn 'osn-cc)) (typep (make-instance 'ci-osn-a::osn-cc) (ci-osn-s::osn-dyn 'osn-cc))
+                     (typep (make-osn-ss) (ci-osn-s::osn-dyn 'osn-ss)) (typep (ci-osn-a::make-osn-ss) (ci-osn-s::osn-dyn 'osn-ss))
+                     (eq (class-of c) (find-class (ci-osn-s::osn-dyn 'osn-cc)))
+                     (subtypep (ci-osn-s::osn-dyn 'osn-cc) (ci-osn-s::osn-dyn 'ci-osn-a::osn-cc)))))
     expected: |
       (:STRUCT :STRUCT :CLASS :CLASS :OTHER)
       (T NIL NIL T T NIL NIL T)
@@ -38093,6 +38101,7 @@ cases:
       (:STRUCT :CLASS)
       (NIL NIL T T)
       (NIL NIL T T T)
+      (T NIL T NIL T NIL)
   - name: defclass-default-initargs
     sbcl: 'extension: %obj-ref'
     source: |
@@ -45150,6 +45159,87 @@ standalone:
     stdout: |
       (T NIL T T NIL T NIL NIL T NIL T :THREE)
       (T T NIL T NIL T T NIL)
+  # A type of a package that shadows a cl type's symbol is another type than cl's, to a
+  # computed designator, to a literal one and to every reader of a type's name. Every
+  # answer is SBCL 2.2.9's.
+  - name: a-type-named-as-a-standard-one-in-a-package-that-shadows-it
+    source: |
+      (defpackage :tns (:use :cl)
+        (:shadow #:integer #:stream #:function #:hash-table #:make-hash-table #:hash-table-p
+                 #:type-error #:symbol #:float #:bit #:simple-string #:vector #:real #:string #:unsigned-byte))
+      (in-package :tns)
+      (defclass integer () ())
+      (defclass stream () ())
+      (defclass function () ())
+      (defstruct hash-table a)
+      (define-condition type-error (error) ())
+      (deftype symbol () 'cl:string)
+      (in-package :cl-user)
+      (defun tns-dyn (x) (car (list x)))
+      (defvar *tns-values*
+        (list (cons 'integer 1) (cons 'stream *standard-output*) (cons 'function #'car)
+              (cons 'hash-table (make-hash-table)) (cons 'symbol 'car)
+              (cons 'type-error (make-condition 'type-error :datum 1 :expected-type 'list))
+              (cons 'tns::integer (make-instance 'tns::integer)) (cons 'tns::stream (make-instance 'tns::stream))
+              (cons 'tns::function (make-instance 'tns::function)) (cons 'tns::hash-table (tns::make-hash-table))
+              (cons 'tns::type-error (make-condition 'tns::type-error)) (cons 'tns::symbol "tns")))
+      (defun tns-of (test) (mapcar #'car (remove-if-not (lambda (v) (funcall test (cdr v))) *tns-values*)))
+      (defmacro tns-literal (&rest names)
+        `(list ,@(mapcar (lambda (name) `(tns-of (lambda (v) (typep v ',name)))) names)))
+      (defvar *tns-names* '(integer stream function hash-table symbol type-error))
+      (defvar *tns-own* '(tns::integer tns::stream tns::function tns::hash-table tns::symbol tns::type-error))
+      (print (mapcar (lambda (name) (tns-of (lambda (v) (typep v (tns-dyn name))))) *tns-names*))
+      (print (mapcar (lambda (name) (tns-of (lambda (v) (typep v (tns-dyn name))))) *tns-own*))
+      (print (tns-literal integer stream function hash-table symbol type-error))
+      (print (tns-literal tns::integer tns::stream tns::function tns::hash-table tns::symbol tns::type-error))
+      (defun tns-sub (a b) (multiple-value-list (subtypep a b)))
+      (print (mapcar (lambda (a b) (append (tns-sub a b) (tns-sub b a) (tns-sub a a))) *tns-own* *tns-names*))
+      (print (list (subtypep 'tns::integer 'integer) (subtypep 'integer 'tns::integer) (subtypep 'tns::integer 'tns::integer)
+                   (subtypep 'tns::hash-table 'hash-table) (subtypep 'hash-table 'tns::hash-table)
+                   (subtypep '(integer 0 5) 'tns::integer) (subtypep (tns-dyn '(integer 0 5)) 'tns::integer)
+                   (subtypep 'tns::integer '(integer * *)) (subtypep 'tns::integer (tns-dyn '(integer * *)))))
+      (print (mapcar (lambda (name) (class-name (find-class name))) (append *tns-names* '(tns::stream tns::hash-table))))
+      ;; No table is behind these: a declaration, an element type, a typecase arm of a known
+      ;; subclass, a coerce, the arguments of a deftype, a superclass not defined yet and a
+      ;; constant sequence.
+      (in-package :tns)
+      (defclass float () ())
+      (defclass bit () ())
+      (defclass simple-string () ())
+      (defclass substring (simple-string) ())
+      (deftype vector (n) `(cl:vector t ,n))
+      (defun declared (x) (declare (type float x)) x)
+      (print (type-of (declared (make-instance 'float))))
+      (let ((v (make-array 2 :element-type 'bit :initial-element (make-instance 'bit))))
+        (print (list (array-element-type v) (typep v '(cl:vector bit)) (typep v (cl-user::tns-dyn '(cl:vector bit)))
+                     (subtypep '(cl:vector bit) 'bit-vector) (subtypep (cl-user::tns-dyn '(cl:vector bit)) 'bit-vector))))
+      (print (typecase (make-instance 'substring) (simple-string :own) (t :other)))
+      (print (mapcar #'type-of (list (coerce (make-instance 'simple-string) 'simple-string)
+                                     (coerce (make-instance 'simple-string) (cl-user::tns-dyn 'simple-string)))))
+      (print (list (typep #(1 2) '(vector 2)) (typep #(1 2) (cl-user::tns-dyn '(vector 2))) (typep #(1 2) '(vector 3))
+                   (typep "ab" '(vector 2))))
+      (defclass rational-one (real) ())
+      (defclass real () ())
+      (print (list (typep (make-instance 'rational-one) 'real) (typep (make-instance 'rational-one) 'cl:real)))
+      (deftype string () 'list)
+      (deftype unsigned-byte (n) `(signed-byte ,n))
+      (print (list (concatenate 'string "a" "b") (map 'string #'identity "ab")
+                   (make-array 1 :element-type '(unsigned-byte 8) :initial-element -3)))
+    stdout: |
+      ((INTEGER) (STREAM) (FUNCTION) (HASH-TABLE) (SYMBOL) (TYPE-ERROR))
+      ((TNS::INTEGER) (TNS::STREAM) (TNS::FUNCTION) (TNS::HASH-TABLE) (TNS::SYMBOL) (TNS::TYPE-ERROR))
+      ((INTEGER) (STREAM) (FUNCTION) (HASH-TABLE) (SYMBOL) (TYPE-ERROR))
+      ((TNS::INTEGER) (TNS::STREAM) (TNS::FUNCTION) (TNS::HASH-TABLE) (TNS::SYMBOL) (TNS::TYPE-ERROR))
+      ((NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T))
+      (NIL NIL T NIL NIL NIL NIL NIL NIL)
+      (INTEGER STREAM FUNCTION HASH-TABLE SYMBOL TYPE-ERROR TNS::STREAM TNS::HASH-TABLE)
+      FLOAT
+      (T T T NIL NIL)
+      :OWN
+      (SIMPLE-STRING SIMPLE-STRING)
+      (T T NIL NIL)
+      (T NIL)
+      ((#\a #\b) (#\a #\b) #(-3))
   - name: bfloat16-bits
     source: |
       (print (list (rontolisp:bfloat16-bits 1.0) (rontolisp:bfloat16-bits -2.5)

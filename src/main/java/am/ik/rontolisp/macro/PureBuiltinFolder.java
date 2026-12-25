@@ -986,7 +986,7 @@ public final class PureBuiltinFolder {
 			// Only the STRING result family: a list or vector result is an object with
 			// identity (.kb/concatenate-result-families.md).
 			if (args.size() < 2 || !(args.get(0) instanceof LispSymbol type)
-					|| !LispNames.STRING.equals(type.memberName())) {
+					|| !LispNames.STRING.equals(type.standardTypeName())) {
 				return null;
 			}
 			StringBuilder sb = new StringBuilder();

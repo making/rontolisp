@@ -110,16 +110,16 @@ public sealed interface LispFloatArray extends LispVal
 	 * names no packed float width. The match is against each permit's own
 	 * {@link #elementType()} answer, never against a private set of string constants, so
 	 * the name {@code make-array} accepts is by construction the name
-	 * {@code array-element-type} reports back. A {@code (quote <sym>)} wrapper and any
-	 * package qualifier are stripped, so the compile paths (where the designator is still
-	 * a literal) and the interpreter (where it is the evaluated symbol) resolve the same
-	 * way; a {@code deftype} alias must already have been resolved by the caller.
+	 * {@code array-element-type} reports back. A {@code (quote <sym>)} wrapper is
+	 * stripped, so the compile paths (where the designator is still a literal) and the
+	 * interpreter (where it is the evaluated symbol) resolve the same way; a
+	 * {@code deftype} alias must already have been resolved by the caller.
 	 * <p>
 	 * Switch over the result with the sealed type's patterns and NO {@code default} arm:
 	 * that is what makes the width -&gt; allocation direction a compile error for the
 	 * next permit, the way every {@code instanceof} width test was converted to one.
-	 * @param elementType the {@code :element-type} argument (quoted or bare, qualified or
-	 * not), or null when absent
+	 * @param elementType the {@code :element-type} argument (quoted or bare), or null
+	 * when absent
 	 * @return the zero-length prototype of the named width, or null
 	 */
 	static @org.jspecify.annotations.Nullable LispFloatArray prototypeFor(
@@ -130,11 +130,9 @@ public sealed interface LispFloatArray extends LispVal
 			spec = rest.car();
 		}
 		if (spec instanceof LispSymbol sym) {
-			String name = sym.name();
-			int colon = name.lastIndexOf(':');
-			String local = colon >= 0 ? name.substring(colon + 1) : name;
+			String name = sym.standardTypeName();
 			for (LispFloatArray proto : widths()) {
-				if (proto.elementType().equals(local)) {
+				if (proto.elementType().equals(name)) {
 					return proto;
 				}
 			}

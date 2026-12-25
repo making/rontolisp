@@ -17,7 +17,6 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.AssignedVariables;
 import org.jspecify.annotations.Nullable;
 
@@ -186,7 +185,7 @@ public final class ArgumentShapes {
 		if (typeSpec instanceof LispCons compound && compound.isProperList()
 				&& compound.car() instanceof LispSymbol head) {
 			List<LispVal> parts = compound.toList();
-			switch (plainName(head)) {
+			switch (head.standardTypeName()) {
 				case LispNames.OR: {
 					for (int i = 1; i < parts.size(); i++) {
 						if (maySatisfy(shape, parts.get(i))) {
@@ -210,11 +209,11 @@ public final class ArgumentShapes {
 				default:
 					// (integer 0 10), (simple-array character (*)): the bounds narrow the
 					// type, so ignoring them can only widen the answer.
-					return maySatisfyNamed(shape, plainName(head));
+					return maySatisfyNamed(shape, head.standardTypeName());
 			}
 		}
 		if (typeSpec instanceof LispSymbol sym) {
-			String name = plainName(sym);
+			String name = sym.standardTypeName();
 			return LispNames.OTHERWISE.equals(name) || maySatisfyNamed(shape, name);
 		}
 		// Not a type specifier this class understands.
@@ -223,12 +222,6 @@ public final class ArgumentShapes {
 
 	private static boolean maySatisfyNamed(Shape shape, String name) {
 		return !DECIDED_TYPES.contains(name) || supertypes(shape).contains(name);
-	}
-
-	/** A type-specifier symbol's name with any package qualifier stripped. */
-	private static String plainName(LispSymbol sym) {
-		PackageRegistry.QualifiedName qualified = sym.qualifiedName();
-		return qualified == null ? sym.name() : qualified.member();
 	}
 
 	/**
@@ -374,7 +367,7 @@ public final class ArgumentShapes {
 		if (classForm instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
 				&& LispNames.QUOTE.equals(head.name()) && quoted.cdr() instanceof LispCons datum
 				&& datum.car() instanceof LispSymbol className) {
-			return DECIDED_TYPES.contains(plainName(className)) ? Shape.UNKNOWN : Shape.INSTANCE;
+			return DECIDED_TYPES.contains(className.standardTypeName()) ? Shape.UNKNOWN : Shape.INSTANCE;
 		}
 		return Shape.UNKNOWN;
 	}
@@ -419,9 +412,9 @@ public final class ArgumentShapes {
 			return false;
 		}
 		String name = switch (datum) {
-			case LispSymbol sym -> plainName(sym);
+			case LispSymbol sym -> sym.standardTypeName();
 			case LispTrue ignored -> "T";
-			case LispCons compound when compound.car() instanceof LispSymbol head -> plainName(head);
+			case LispCons compound when compound.car() instanceof LispSymbol head -> head.standardTypeName();
 			default -> null;
 		};
 		return name != null && Set

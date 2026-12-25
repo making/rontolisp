@@ -289,17 +289,27 @@ CPL per CLHS 4.3.5 (`computeCpl`; inconsistent local orders are an `IllegalArgum
 `defclass`/specializer class names are package-resolved; the quoted name in `(make-instance 'dog)`
 is NOT. `ClosRegistry.findClass` falls back from the exact key to a UNIQUE base-name match across
 packages; two packages defining the same class name make the bare spelling unresolvable.
-- **A type of exactly the spelled name beats every tolerance, in both directions**: `lookupClass`
-  answers null for a name a `defstruct` holds exactly, and `structKey` takes the qualified
-  spelling's member only when no class holds the exact spelling (cxml's
-  `sax::standard-attribute` vs `hax:standard-attribute`). `SubtypepName.namesAnotherTypeThan`: two
-  registered types of one member are unrelated. ci-spec
+- **A type of exactly the spelled name -- a class, an alias, a struct, a deftype
+  (`ClosRegistry.isRegisteredType`) -- beats every tolerance**, in each lookup and in `makeTypeTest`
+  ahead of the standard names (cxml's `sax::standard-attribute` vs `hax:standard-attribute`).
+  `SubtypepName.namesAnotherTypeThan`: two registered types of one member are unrelated. ci-spec
   `defclass-and-defstruct-of-one-name-in-two-packages`, `ClosRegistryTest`.
-- **A built-in class's name is cl's**: no tolerance hands a bare or `cl:` built-in class name
-  (`BUILTIN_CLASS_NAMES`, `FIND_CLASS_ONLY_CLASS_NAMES`) another package's class
-  (`ClosRegistry.namesBuiltinClass`); coalton defines `Pathname`, `Vector`, `Symbol` classes. A type
-  test of a qualified name a class holds exactly is that class's (`makeTypeTest`). ci-spec
+- **A bare name that is a type's own designates that type alone** (`ClosRegistry.isTypeName`): a
+  registered type's, or a standard type's the registry holds no entry of
+  (`UNREGISTERED_TYPE_NAMES`). No lookup, table or dispatch hands it another package's type of the
+  member (coalton defines `Pathname`, `Vector`, `Symbol` classes). **A type name added to the lattice
+  joins that set**: `LispMacroExpanderTest#theRuntimeSubtypepTableAnswersEveryPairAsSubtypepDoes`.
+  ci-spec `a-type-named-as-a-standard-one-in-a-package-that-shadows-it`,
   `make-load-form-literal-object`.
+- **A reader of a type's name that has no registry asks `LispSymbol.standardTypeName`**
+  (declarations, element types, result types, the constant folder, `ArgumentShapes`' pruned `typecase`
+  arms, intervals, array shapes), the member of `cl`'s and `rontolisp`'s symbols alone: any package's
+  member made the JVM cast an instance of a class named `float` to `Double`, pruned the arm of a
+  subclass's instance and masked the elements of a redefined `(unsigned-byte 8)`.
+- **The runtime twins read a specifier's symbol by its name** (`%symbol-name`), which a package's
+  type named as a standard one shares: a program with such a type gets those reads guarded
+  (`standardNamesAlone`), any other the twin as written.
+- `cl-user` cannot shadow a type's name: its symbols and `cl`'s are both spelled bare.
 - A miss consults `classMissLoader` and retries once: the interpreter's loads gray.lisp for a Gray
   base-class name (`.kb/gray-streams.md`, "Interpreter dispatch"). A probe asking "is library X
   loaded" must therefore not be a `findClass` of X's class name.
@@ -521,11 +531,10 @@ A generated table or dispatch compares symbols, and `intern` answers a class's o
 of colons (`.kb/symbol-runtime-api.md`, "A symbol has one name"), so it holds the name as its
 definition spells it (`ClassInfo.name`, `ClassAlias.name`, `ClosRegistry.deftypeNames`: never the
 normalized key, which is no symbol of an exported name) and the bare member name where the registry's
-lookups take it, on the interpreter too: `typeDesignators` (`typep`, `subtypep`, a `deftype`),
-`classDesignators` (`make-instance`, `error`: where the member name finds this class), `findClassNames`
-(a class, but for a built-in's name; a struct answers to its own name alone). `make-condition`,
-`change-class` and an element type take the name alone. `designatorTest` spells the test, `(eq x 'NAME)`:
-the least of the forms for one name.
+lookups take it, on the interpreter too: `typeDesignators` (`typep`, `subtypep`, a `deftype`,
+`find-class`: unless it is a type's own name), `classDesignators` (`make-instance`, `error`: where it
+finds this class). A struct's class, `make-condition`, `change-class` and an element type take the name
+alone. `designatorTest` spells the test, `(eq x 'NAME)`: the least of the forms for one name.
 
 **A SEEDED class registers under the symbol a program reads too** (`seedClass`), with one colon where its
 package exports it: `CLOSER-MOP:FUNCALLABLE-STANDARD-CLASS`, `JAVA:JAVA-EXCEPTION`, but
