@@ -21,6 +21,11 @@ public class Vector<E> extends ArrayList<E> {
         super(capacity);
     }
 
+    // the elements a capacity grows by are nothing a program can tell
+    public Vector(int capacity, int growth) {
+        super(capacity);
+    }
+
     public Vector(Collection<? extends E> c) {
         super(c);
     }
@@ -92,7 +97,9 @@ public class Vector<E> extends ArrayList<E> {
         return super.remove(index);
     }
 
+    // a change, whether or not the element is held
     public synchronized boolean remove(Object o) {
+        modCount++;
         return super.remove(o);
     }
 
@@ -128,23 +135,17 @@ public class Vector<E> extends ArrayList<E> {
     }
 
     public synchronized boolean removeAll(Collection<?> c) {
-        return super.removeAll(c);
+        Objects.requireNonNull(c);
+        return super.removeIf(e -> c.contains(e));
     }
 
     public synchronized boolean retainAll(Collection<?> c) {
-        return super.retainAll(c);
+        Objects.requireNonNull(c);
+        return super.removeIf(e -> !c.contains(e));
     }
 
     public synchronized boolean removeIf(Predicate<? super E> filter) {
-        boolean removed = false;
-        Iterator<E> each = iterator();
-        while (each.hasNext()) {
-            if (filter.test(each.next())) {
-                each.remove();
-                removed = true;
-            }
-        }
-        return removed;
+        return super.removeIf(filter);
     }
 
     public synchronized void replaceAll(UnaryOperator<E> operator) {
@@ -266,24 +267,32 @@ public class Vector<E> extends ArrayList<E> {
         clear();
     }
 
+    // by index: a vector changed under it is read as it is
     public synchronized Enumeration<E> elements() {
-        return new Elements<>(iterator());
+        return new Elements<>(this);
     }
 
     static final class Elements<E> implements Enumeration<E> {
 
-        private final Iterator<E> each;
+        private final Vector<E> vector;
 
-        Elements(Iterator<E> each) {
-            this.each = each;
+        private int next;
+
+        Elements(Vector<E> vector) {
+            this.vector = vector;
         }
 
         public boolean hasMoreElements() {
-            return each.hasNext();
+            return next < vector.size();
         }
 
         public E nextElement() {
-            return each.next();
+            synchronized (vector) {
+                if (!hasMoreElements()) {
+                    throw new NoSuchElementException("Vector Enumeration");
+                }
+                return vector.get(next++);
+            }
         }
     }
 }
