@@ -41282,6 +41282,11 @@ public final class LispMacroExpander {
 			return expandObjectSignal(internalName, datum, closRegistry, signalHook, formatArgumentList(parts),
 					signalsHandlerCase, ObjectDatum.KNOWN_STRING);
 		}
+		LispVal held = heldCondition(datum);
+		if (held != null) {
+			return expandObjectSignal(internalName, held, closRegistry, signalHook, null, signalsHandlerCase,
+					ObjectDatum.KNOWN_CONDITION);
+		}
 		if (runtimeTypeDispatch) {
 			// Interpreter only: the datum is a runtime value. A SYMBOL value is a
 			// condition-type designator (jzon's (error type :format-control ...)
@@ -41866,7 +41871,10 @@ public final class LispMacroExpander {
 		CHECKED_RENDERED,
 
 		/** A string: {@code (format nil ...)}, so the string arm is the whole signal. */
-		KNOWN_STRING
+		KNOWN_STRING,
+
+		/** A condition ({@link #heldCondition}): the condition arm is. */
+		KNOWN_CONDITION
 
 	}
 
@@ -41995,8 +42003,9 @@ public final class LispMacroExpander {
 					callOf(LispNames.PRINT_WITHOUT_READABLY_INTERNAL, FormatRenderer.call(condVar, formatArgs)),
 					stringCase);
 		}
-		if (known == ObjectDatum.KNOWN_STRING) {
-			return makeLet(SIGNAL_COND_VAR, datumExpr, muffleWarningRestart(stringCase, internalName, signalHook));
+		if (known == ObjectDatum.KNOWN_STRING || known == ObjectDatum.KNOWN_CONDITION) {
+			return makeLet(SIGNAL_COND_VAR, datumExpr, muffleWarningRestart(
+					known == ObjectDatum.KNOWN_STRING ? stringCase : conditionCase, internalName, signalHook));
 		}
 		LispVal arms = makeIf(callOf(LispNames.STRINGP, condVar), stringCase, conditionCase);
 		if (warn || known != ObjectDatum.UNCHECKED) {
@@ -46606,6 +46615,10 @@ public final class LispMacroExpander {
 					this.tags.add(LispLayout.CLASS_TAG_PREFIX + (info != null ? info.name() : className));
 					checkInitargs(args.subList(datumAt + 1, args.size()));
 				}
+			}
+			else if (heldCondition(datum) != null) {
+				// Its class was constructed where the condition was made.
+				walk(datum, false);
 			}
 			else if (!(datum instanceof LispString)) {
 				// A computed datum can name any condition class.
@@ -59385,9 +59398,10 @@ public final class LispMacroExpander {
 	 * The operators the program hands a computed datum, on which a
 	 * {@code %error-runtime}-shaped defun depends: {@code cerror} and {@code assert}
 	 * count as the {@code error} they lower to. A datum that is a literal control, a
-	 * quoted name, a literal {@code make-condition} or {@link #isKnownStringDatum known
-	 * to be a string} needs no dispatch. Quoted data is no call. A {@code #'} reference
-	 * counts apart, since its wrapper forwards whatever arguments it is called with.
+	 * quoted name, a literal {@code make-condition}, {@link #isKnownStringDatum known to
+	 * be a string} or {@link #heldCondition a condition} needs no dispatch. Quoted data
+	 * is no call. A {@code #'} reference counts apart, since its wrapper forwards
+	 * whatever arguments it is called with.
 	 *
 	 * @param operators the operators with a computed datum, or a {@code #'} reference
 	 * @param withArguments the operators with a computed datum and arguments after it
@@ -59657,7 +59671,8 @@ public final class LispMacroExpander {
 
 	/** Whether a signal datum takes the runtime condition-type dispatch path. */
 	private static boolean isRuntimeDatum(LispVal datum) {
-		if (datum instanceof LispString || quotedSymbol(datum) != null || isKnownStringDatum(datum)) {
+		if (datum instanceof LispString || quotedSymbol(datum) != null || isKnownStringDatum(datum)
+				|| heldCondition(datum) != null) {
 			return false;
 		}
 		return !(datum instanceof LispCons mc && mc.car() instanceof LispSymbol mcOp
@@ -59679,6 +59694,19 @@ public final class LispMacroExpander {
 		return LispNames.FORMAT.equals(member) && args.car() instanceof LispNil
 				|| LispNames.CONCATENATE.equals(member) && quotedSymbol(args.car()) instanceof LispSymbol type
 						&& LispNames.STRING.equals(type.unqualifiedName());
+	}
+
+	/**
+	 * The form of a datum the runtime's own Lisp marks as a condition it holds
+	 * ({@link LispNames#CONDITION_TYPE_INTERNAL}), or null for any other.
+	 */
+	@Nullable private static LispVal heldCondition(LispVal datum) {
+		return datum instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.THE.equals(head.name()) && cons.cdr() instanceof LispCons type
+				&& type.car() instanceof LispSymbol name
+				&& PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.CONDITION_TYPE_INTERNAL)
+					.equals(name.name())
+				&& type.cdr() instanceof LispCons form ? form.car() : null;
 	}
 
 	/**
