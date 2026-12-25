@@ -371,6 +371,20 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * The message of a count outside a range: the bound it broke, {@code at least} /
+	 * {@code at most} where the range is more than one number.
+	 * @param operator the operator's name
+	 * @param min the fewest arguments
+	 * @param max the most, or a negative number for any number past {@code min}
+	 * @param got the number of arguments passed
+	 * @return the message
+	 */
+	public static String arityMessage(String operator, int min, int max, int got) {
+		return got < min || max == min ? arityMessage(operator, min, max != min, got)
+				: aritySurplusMessage(operator, max, got);
+	}
+
+	/**
 	 * The part of {@link #arityMessage} that depends on the CALLEE alone. A compiled
 	 * backend bakes this half as a constant beside the callee it describes and joins the
 	 * two halves at the throw site, where the count it was called with is what varies.

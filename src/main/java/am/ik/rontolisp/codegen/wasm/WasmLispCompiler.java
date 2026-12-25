@@ -5062,6 +5062,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withoutMapDispatch(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
+		if (usesEval) {
+			generated = BuiltinFunctionWrappers.withPathnameChecks(generated);
+		}
 		java.util.function.Predicate<String> wrapperReached = name -> anyWrapperReached
 				|| designatedNames.contains(name);
 		List<LispVal> wrappers = BuiltinFunctionWrappers.withKeywordTailChecks(generated, wrapperReached);
@@ -8062,7 +8065,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_MACRO_PLACE),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LAMBDA),
-					functions.containsKey(LispNames.EVAL_DEFUN_LAMBDA),
+					functions.containsKey(LispNames.EVAL_DEFUN_LAMBDA), functions.containsKey(LispNames.EVAL_MALFORMED),
+					functions.containsKey(LispNames.EVAL_ORDERED_STORE),
 					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
@@ -8105,6 +8109,12 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			if (evalHooks.defunLambda()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_DEFUN_LAMBDA);
+			}
+			if (evalHooks.malformed()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_MALFORMED);
+			}
+			if (evalHooks.orderedStores()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_ORDERED_STORE);
 			}
 			if (evalHooks.localFunctions()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_FUNCTIONS);

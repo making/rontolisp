@@ -876,7 +876,8 @@ the lite expansion, as does an `assert` with no places.
   `(block ... (return-from ...))` so multiple values survive; `settleTail` in restart mode keeps
   the `ccase` form and settles its clause bodies (`settleCase`), and `settleMvTail` /
   `settleFunctionBody` / `injectMvSpillGlobal` carry `restartMode` -- otherwise the
-  multiple-value pass expanded the lite form and lost the restart.
+  multiple-value pass expanded the lite form and lost the restart. A consumer
+  (`lowerMvProducer`) does not know the mode and keeps the form always (ANSI `ccase.31`).
 - `check-type`: the existing `simple-type-error` error call sits inside the restart-case
   primary; the place is re-read each attempt.
 - `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
@@ -2312,6 +2313,9 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
     the message names `Function` (`Function expects 1 argument, got 2`), as its function value's does.
   - A name the program defines itself keeps its own call path (`ctx.userDefunNames`; a `LispLambda`
     global in the interpreter), except a NATIVE built-in's library defun (below).
+  - A built-in macro's or special form's call is judged there too (`macro/MacroCallShapes`, [eval-runtime.md](eval-runtime.md),
+    "Argument counts"), its arguments unevaluated: `(push 1)` was an index error of the compiler. A form an earlier pass
+    walks (`(when)`, `(let)`, `(push 1 2)`) still fails the compile with that pass's text.
 - **A DIRECT call of a program's own function**. **Invariant: `(f args...)` with `f` a compiled defun,
   or `((lambda ...) args...)`, with a count the lambda list rules out evaluates its arguments and then
   signals the interpreter's `program-error` at run time on all four backends** (`Function expects 2

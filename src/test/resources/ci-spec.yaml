@@ -15962,14 +15962,23 @@ cases:
       (print (probe-file (concatenate 'string *abs-name* "-absent.txt")))
       (with-open-file (out *abs-source* :direction :output)
         (write-line "(print \"loaded-by-absolute-path\")" out))
-      (load *abs-source*)
+      ;; A form a file holds loads another file, and refuses what names none.
+      (defvar *abs-outer* (concatenate 'string *abs-name* "-outer.lisp"))
+      (with-open-file (out *abs-outer* :direction :output)
+        (format out "(load ~s)~%" *abs-source*)
+        (write-line "(print (mapcar (lambda (form)
+                                      (handler-case (eval form) (type-error (c) (type-error-datum c))))
+                                    '((load 5) (open 5) (with-open-file (s 5) s) (file-write-date 5))))" out))
+      (load *abs-outer*)
       (delete-file *abs-file*)
       (delete-file *abs-source*)
+      (delete-file *abs-outer*)
     expected: |
       "absolute"
       "absolute"
       NIL
       "loaded-by-absolute-path"
+      (5 5 5 5)
   - name: directory-listing-and-uiop-walkers
     sbcl: 'extension: uiop probe-file* answers the parsed pathname, not SBCL uiop''s absolute one'
     source: |
@@ -17083,6 +17092,11 @@ cases:
           (let ((v (gensym)) (s (gensym)))
             (values (list v) (list place) (list s) `(setf (,op ,v) ,s) `(,op ,v)))))
       (print (let ((x (cons 'a 'b))) (list (setf (ci-ref-let x) 'c) (setf (ci-tail-let x) 'd) x)))
+      ;; A definition is what it reads as to the macro it is handed to, and its name as code.
+      (defmacro ci-read-form (form) `(list (functionp (macro-function ',(car form))) ',form))
+      (defmacro ci-run-form (form) `(list ,form))
+      (print (ci-read-form (defsetf ci-nowhere ci-set-nowhere)))
+      (print (ci-run-form (defsetf ci-ref-early rplaca)))
     expected: |
       (105 2)
       (9)
@@ -17090,6 +17104,8 @@ cases:
       ((5 6 7) (:CM 1))
       (3 4 (3 4))
       (C D (C . D))
+      (T (DEFSETF CI-NOWHERE CI-SET-NOWHERE))
+      (CI-REF-EARLY)
   - name: flet-and-labels-local-functions
     source: |
       (flet ((ci-sq (x) (* x x))
@@ -20810,6 +20826,11 @@ cases:
       ;; a matching clause's multiple values leave the loop
       (print (multiple-value-list (let ((x 1)) (ccase x (1 (values :a :b))))))
       (print (multiple-value-list (let ((x "s")) (ctypecase x (string (values :c :d))))))
+      ;; a consumer of a form that may answer several values keeps the restart
+      (print (multiple-value-list
+               (handler-bind ((type-error (lambda (c) (declare (ignore c)) (store-value 1))))
+                 (let ((x 0))
+                   (if (eql x 0) (ccase x (1 (values :e x))) (apply #'values (list x)))))))
       ;; a non-place keyform and a place-less assert keep the lite expansion
       (print (handler-case (ccase "x" (7 :seven)) (error (c) (princ-to-string c))))
       (print (handler-case (assert nil) (error (c) (princ-to-string c))))
@@ -20826,6 +20847,7 @@ cases:
       "ETYPECASE: no clause matches SYM"
       (:A :B)
       (:C :D)
+      (:E 1)
       "ECASE: no clause matches \"x\""
       "The assertion NIL failed."
       (NIL NIL)
@@ -32324,6 +32346,17 @@ cases:
                    (eval '(<= 1 2 2 3)) (eval '(/= 1 2 1)) (eval '(/= 1 2 3)) (eval '(= 4))
                    (eval '(funcall (lambda (a &optional b) (list a b)) 1))))
       (print (list (funcall #'apply #'+ 1 2 '(3 4)) (mapcar #'apply (list #'+ #'*) '((1 2) (3 4)))))
+      ;; A macro and a special form report theirs with the arguments unevaluated.
+      (defvar *ev-place* (list 1 2))
+      (dolist (form '((push 1) (push 1 *ev-place* 3) (push 1 2) (pop) (pop *ev-place* 2)
+                      (pushnew (pop *ev-place*)) (incf) (incf *ev-place* 1 2) (remf *ev-place*)
+                      (psetq *ev-place*) (shiftf *ev-place*) (setq *ev-place* 5 *ev-place*) (setf *ev-place* 5 *ev-place*)
+                      (the integer) (nth-value 1) (multiple-value-bind (a)) (dolist) (prog1) (let) (lambda) (if)
+                      (if 1) (when) (unless) (while) (quote) (function) (function car cdr) (defun) (defun ev-none)))
+        (print (handler-case (eval form) (program-error (c) (princ-to-string c)))))
+      (print (handler-case (eval (list 'push 1)) (program-error (c) (princ-to-string c))))
+      (print (handler-case (push 1) (program-error (c) (princ-to-string c))))
+      (print *ev-place*)
     expected: |
       "CAR expects 1 argument, got 2"
       "CAR expects 1 argument, got 2"
@@ -32336,6 +32369,39 @@ cases:
       "APPLY: last argument must be a list"
       ((1 . 2) 10 NIL T NIL T T (1 NIL))
       (10 (3 12))
+      "PUSH expects 2 arguments, got 1"
+      "PUSH expects 2 arguments, got 3"
+      "setf expects a symbol or accessor form as place"
+      "POP expects 1 argument, got 0"
+      "POP expects 1 argument, got 2"
+      "PUSHNEW expects at least 2 arguments, got 1"
+      "INCF expects at least 1 argument, got 0"
+      "INCF expects at most 2 arguments, got 3"
+      "REMF expects 2 arguments, got 1"
+      "PSETQ expects an even number of arguments, got 1"
+      "SHIFTF expects at least 2 arguments, got 1"
+      "SETQ expects an even number of arguments, got 3"
+      "SETF expects an even number of arguments, got 3"
+      "THE expects 2 arguments, got 1"
+      "NTH-VALUE expects 2 arguments, got 1"
+      "MULTIPLE-VALUE-BIND expects at least 2 arguments, got 1"
+      "DOLIST expects at least 1 argument, got 0"
+      "PROG1 expects at least 1 argument, got 0"
+      "LET expects at least 1 argument, got 0"
+      "LAMBDA expects at least 1 argument, got 0"
+      "IF expects at least 2 arguments, got 0"
+      "IF expects at least 2 arguments, got 1"
+      "WHEN expects at least 1 argument, got 0"
+      "UNLESS expects at least 1 argument, got 0"
+      "WHILE expects at least 1 argument, got 0"
+      "QUOTE expects at least 1 argument, got 0"
+      "FUNCTION expects 1 argument, got 0"
+      "FUNCTION expects 1 argument, got 2"
+      "DEFUN expects at least 2 arguments, got 0"
+      "DEFUN expects at least 2 arguments, got 1"
+      "PUSH expects 2 arguments, got 1"
+      "PUSH expects 2 arguments, got 1"
+      (1 2)
   - name: eval-checks-the-count-of-the-operators-it-used-to-inline
     sbcl: 'implementation-dependent: argument-count error report text'
     source: |
@@ -41431,6 +41497,14 @@ cases:
                       (list p (pop (getf p :b)) p (pop (gethash :k h)) (gethash :k h)))))
       (print (list (em-values '(let ((l (list 1 2))) (pop l))) (em-values '(let ((l (list 1 2))) (push (values 3 4) l)))
                    (em-report '(let ((x 5)) (pop x)))))
+      ;; setf and psetf evaluate the subforms of a place ahead of its value
+      (print (eval '(let ((c (list 1 2)) (v (vector 0 0 0)) (i 0) (o nil))
+                      (setf (car (progn (push :place o) c)) (progn (push :value o) 5)
+                            (aref v i) (setq i 2)
+                            (the integer (aref v i)) (incf i))
+                      (psetf (car (progn (push :p1 o) c)) (progn (push :v1 o) 6)
+                             (cadr (progn (push :p2 o) c)) (progn (push :v2 o) 7))
+                      (list c v i (reverse o)))))
       (print (eval '(let ((p (list :a 1 :b 2))) (list (remf p :a) (copy-list p) (remf p :z) p))))
       (print (eval '(let ((acc nil)) (dolist (x '(1 2)) (push x acc)) acc)))
       (print (eval '(dolist (x '(1 2) 'done) (if (= x 2) (return x)))))
@@ -41550,6 +41624,7 @@ cases:
       (((2 1)) (:ITEM :PLACE :NEW :AT))
       ((:B NIL :A 1) 2 (:B NIL :A 1) 2 (1))
       ((1) ((3 1 2)) (:ERROR "CAR: The value 5 is not of type LIST"))
+      ((6 7) #(2 0 3) 3 (:PLACE :VALUE :P1 :V1 :P2 :V2))
       (T (:B 2) NIL (:B 2))
       (2 1)
       2

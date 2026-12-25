@@ -240,9 +240,12 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   which compiled to a call of `DEFSETF`.
 - **A `defsetf` / `define-setf-expander` below the top level** (a `defparameter` value, an
   `ignore-errors` body -- ANSI `defsetf.2`-`.4`, `define-setf-expander.1`-`.5`) registers at macro
-  time like a top-level one and the form is replaced by the quoted name it answers
-  (`registerNestedSetfDefinitions`); registration is eager, so a definition in a branch never run
-  still takes effect. Pins: `compileAndRunDefsetf` (JVM), `defineSetfExpanderAndDefsetf` (wasm).
+  time like a top-level one (`registerNestedDefinitions`), and the walk answers its quoted name where
+  it stands as code (`expandAllLocated`), registering one a macro built. Registration is eager, so a
+  definition in a branch never run still takes effect. **Trap: naming it ahead of the walk** handed a
+  macro of the program `(quote a)` for its argument `(defsetf a b)` (ANSI `defsetf.error.1`, `.1`,
+  `define-setf-expander.error.1`). Pins: ci-spec `user-setf-expander-and-defsetf`,
+  `compileAndRunDefsetf` (JVM), `defineSetfExpanderAndDefsetf` (wasm).
 - **A long `defsetf`'s and a `define-setf-expander`'s body run inside `(block ACCESS-FN ...)`**
   (CLHS; `LispEvaluator.blockedBody`, leading declarations outside), on the one macro-time evaluator
   every backend uses. ANSI `defsetf.5a`, `define-setf-expander.5`; ci-spec

@@ -44,6 +44,7 @@ import am.ik.rontolisp.macro.DynamicClasses;
 import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.GenericFunctions;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.MacroCallShapes;
 import am.ik.rontolisp.macro.MethodCombinations;
 import am.ik.rontolisp.macro.MopEvalCapture;
 import am.ik.rontolisp.macro.MopProtocol;
@@ -10446,6 +10447,21 @@ public final class LispEvaluator {
 	 * and anything else stay raw: catching a limitation would let a program run on past
 	 * what this implementation cannot do.
 	 */
+	private static LispEvalException rawEvaluationFailure(String className, LispCons form, RuntimeException raw) {
+		// The arm that indexes past its form reports the form's count.
+		String wrongCount = MacroCallShapes.problem(form);
+		LispEvalException failure = wrongCount == null ? rawEvaluationFailure(className, raw)
+				: LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, wrongCount);
+		if (wrongCount != null) {
+			failure.initCause(raw);
+		}
+		return failure;
+	}
+
+	/**
+	 * The condition of a raw failure of no form of the walk's
+	 * ({@link #rawEvaluationFailure(String, LispCons, RuntimeException)}).
+	 */
 	static LispEvalException rawEvaluationFailure(String className, RuntimeException raw) {
 		String message = raw instanceof ClassCastException ? ClosRegistry.TYPE_ERROR_MESSAGE : raw.getMessage();
 		if (message == null || message.isBlank()) {
@@ -12283,7 +12299,7 @@ public final class LispEvaluator {
 									String name = NIL_BLOCK;
 									if (LispNames.BLOCK.equals(sym.name())) {
 										if (!(body instanceof LispCons nameCell)) {
-											throw new LispEvalException(LispNames.BLOCK + " expects a block name");
+											throw wrongCount(cons);
 										}
 										name = blockName(nameCell.car());
 										body = nameCell.cdr();
@@ -12808,12 +12824,12 @@ public final class LispEvaluator {
 			throw funcallSeam || debuggerHere() ? signalPoint(e, env, null) : e;
 		}
 		catch (IllegalArgumentException | IndexOutOfBoundsException raw) {
-			LispEvalException failure = rawEvaluationFailure(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, raw);
+			LispEvalException failure = rawEvaluationFailure(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, cons, raw);
 			failure.trace().passing(located, locatedIn);
 			throw funcallSeam || debuggerHere() ? signalPoint(failure, env, null) : failure;
 		}
 		catch (ClassCastException | ArithmeticException | NegativeArraySizeException raw) {
-			LispEvalException failure = rawEvaluationFailure(rawFailureConditionClass(raw), raw);
+			LispEvalException failure = rawEvaluationFailure(rawFailureConditionClass(raw), cons, raw);
 			failure.trace().passing(located, locatedIn);
 			throw funcallSeam || debuggerHere() ? signalPoint(failure, env, null) : failure;
 		}
@@ -13689,10 +13705,11 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The form a DIRECT call of a wrapped built-in evaluates in place of the call when
-	 * its argument count is one the operator's shape rules out: the arguments, then the
-	 * {@code program-error} every backend reports ({@link BuiltinCallArity}). A name the
-	 * program defines itself keeps its own call path, as on the compiled backends.
+	 * The form a DIRECT call of a wrapped built-in, or a macro or special form, evaluates
+	 * in place of the call when its argument count is one the operator's shape rules out:
+	 * the {@code program-error} every backend reports, a built-in's behind its arguments
+	 * ({@link BuiltinCallArity}). A name the program defines itself keeps its own call
+	 * path, as on the compiled backends.
 	 * @param cons the call
 	 * @param name the operator's name
 	 * @param properLength the call form's length, operator included
@@ -13700,11 +13717,23 @@ public final class LispEvaluator {
 	 */
 	private @Nullable LispVal wrongCountCall(LispCons cons, String name, int properLength) {
 		BuiltinCallArity.Shape shape = BuiltinCallArity.of(name);
-		if (shape == null || properLength < 1 || shape.accepts(properLength - 1)
+		if (properLength < 1
+				|| (shape != null ? shape.accepts(properLength - 1) : MacroCallShapes.problem(cons) == null)
 				|| this.globalEnv.lookupFunctionOrNull(name) instanceof LispLambda) {
 			return null;
 		}
 		return BuiltinCallArity.wrongCountSignal(cons);
+	}
+
+	/**
+	 * The {@code program-error} of a special form the evaluator found too short, or too
+	 * long, for its operator.
+	 * @param cons the form
+	 * @return the condition's exception
+	 */
+	private static LispEvalException wrongCount(LispCons cons) {
+		return LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+				Objects.requireNonNull(MacroCallShapes.problem(cons)));
 	}
 
 	/**
@@ -17222,7 +17251,7 @@ public final class LispEvaluator {
 	private LispVal evalFunction(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2) {
-			throw new LispEvalException(LispNames.FUNCTION + " expects exactly one argument");
+			throw wrongCount(cons);
 		}
 		LispVal designator = parts.get(1);
 		if (designator instanceof LispCons lambdaForm && lambdaForm.car() instanceof LispSymbol op
@@ -19647,7 +19676,7 @@ public final class LispEvaluator {
 	private LispVal evalReturnFrom(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || parts.size() > 3) {
-			throw new LispEvalException(LispNames.RETURN_FROM + " expects (return-from name [value])");
+			throw wrongCount(cons);
 		}
 		LispVal value = parts.size() == 3 ? eval(parts.get(2), env) : singleValue(LispNil.INSTANCE);
 		throw blockExit(blockName(parts.get(1)), value, env);
@@ -19734,7 +19763,7 @@ public final class LispEvaluator {
 	private LispVal evalCatch(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
-			throw new LispEvalException(LispNames.CATCH + " expects (catch tag body...)");
+			throw wrongCount(cons);
 		}
 		LispVal tag = eval(parts.get(1), env);
 		// a debugger lists the catch in its frame, unless an expansion's own (a
@@ -19796,7 +19825,7 @@ public final class LispEvaluator {
 	private LispVal evalThrow(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || parts.size() > 3) {
-			throw new LispEvalException(LispNames.THROW + " expects (throw tag result)");
+			throw wrongCount(cons);
 		}
 		LispVal tag = eval(parts.get(1), env);
 		LispVal value = parts.size() == 3 ? eval(parts.get(2), env) : singleValue(LispNil.INSTANCE);
@@ -19859,7 +19888,7 @@ public final class LispEvaluator {
 	private LispVal evalHandlerCase(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
-			throw new LispEvalException(LispNames.HANDLER_CASE + " expects an expression");
+			throw wrongCount(cons);
 		}
 		List<LispVal> errorClauses = new ArrayList<>();
 		LispCons noErrorClause = null;
@@ -20364,7 +20393,7 @@ public final class LispEvaluator {
 	private LispVal evalUnwindProtect(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
-			throw new LispEvalException(LispNames.UNWIND_PROTECT + " expects a protected form");
+			throw wrongCount(cons);
 		}
 		LispVal result;
 		try {

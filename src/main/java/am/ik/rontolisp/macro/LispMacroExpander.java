@@ -5208,7 +5208,7 @@ public final class LispMacroExpander {
 				}
 			};
 		}
-		throw new UnsupportedOperationException("setf expects a symbol or accessor form as place");
+		throw new IllegalArgumentException(NO_PLACE_MESSAGE);
 	}
 
 	/**
@@ -5328,7 +5328,7 @@ public final class LispMacroExpander {
 	 * {@code (quote datum)}. The macro-side twin of the compile paths'
 	 * {@code ArgumentOrder.isOrderIndependent}.
 	 */
-	private static boolean isOrderFreeConstant(LispVal form) {
+	static boolean isOrderFreeConstant(LispVal form) {
 		if (form instanceof LispCons cons) {
 			return cons.car() instanceof LispSymbol op && LispNames.isQuote(op.name());
 		}
@@ -5680,6 +5680,9 @@ public final class LispMacroExpander {
 			return expandSetfWithRplacd(target, value);
 		}
 	}
+
+	/** The report of an assignment whose place is neither a symbol nor headed by one. */
+	static final String NO_PLACE_MESSAGE = "setf expects a symbol or accessor form as place";
 
 	/**
 	 * Expands (push item place) into a let/setf/cons expression.
@@ -7225,7 +7228,7 @@ public final class LispMacroExpander {
 	 * Whether evaluating the form stores nothing: a constant, a variable, or a built-in
 	 * that calls no user code over such forms.
 	 */
-	private static boolean storesNothing(LispVal form) {
+	static boolean storesNothing(LispVal form) {
 		if (!(form instanceof LispCons cons) || isOrderFreeConstant(form)) {
 			return true;
 		}
@@ -13675,6 +13678,20 @@ public final class LispMacroExpander {
 	public static LispCons pathnameDesignatorType() {
 		return (LispCons) listToCons(List.of(new LispSymbol(LispNames.OR), new LispSymbol(LispNames.STRING),
 				new LispSymbol(LispNames.PATHNAME), new LispSymbol("SYNONYM-STREAM"), new LispSymbol("FILE-STREAM")));
+	}
+
+	/**
+	 * A body run only where a variable holds a pathname designator; any other value is
+	 * the {@code type-error} {@code namestring} signals, on every backend.
+	 * @param path the variable
+	 * @param body the form that reads it as a path
+	 * @return the guarded form
+	 */
+	public static LispVal requiringPathname(LispSymbol path, LispVal body) {
+		LispVal designates = makeIf(callOf(LispNames.STRINGP, path), LispTrue.INSTANCE,
+				objIs(path, List.of(LispLayout.PATHNAME_TAG, LispLayout.STREAM_TAG)));
+		return makeIf(designates, body, listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), path,
+				LispNil.INSTANCE, quoteOf(LispNames.PATHNAME_DESIGNATOR_TYPE))));
 	}
 
 	/**
@@ -55178,7 +55195,9 @@ public final class LispMacroExpander {
 		// a quote, a call of a single-valued built-in, a let/if/progn whose every tail
 		// is one -- needs no spill round-trip: the extra variables read nil, and the
 		// original form is kept, clears and all being pointless where nothing reads.
-		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, false);
+		// Whether the program uses restarts is not known here: the restart mode keeps a
+		// ccase as it stands, for the backend to expand in the program's own.
+		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, true);
 		if (settled.single()) {
 			LispSymbol tmp = new LispSymbol(prefix + "_0");
 			bindings.add(new MvBinding(tmp, producer));
