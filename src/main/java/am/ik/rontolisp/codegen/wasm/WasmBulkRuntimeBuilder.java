@@ -167,7 +167,14 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int OBJ_IN = OBJ_IS + 1;
 
-	static final int FUNC_COUNT = OBJ_IN + 1;
+	/**
+	 * {@code _slot_index (x, name) -> index}: the index of the first slot of X's layout
+	 * record that the symbol NAME names, nil for none -- {@code %obj-slot-index}
+	 * ({@link WasmInstanceCompiler#compileSlotIndex}).
+	 */
+	static final int SLOT_INDEX = OBJ_IN + 1;
+
+	static final int FUNC_COUNT = SLOT_INDEX + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -223,9 +230,11 @@ final class WasmBulkRuntimeBuilder {
 	 * @param arrayKinds what the module's array type tests ask
 	 * @param simd whether a packed float array's data is a vblock
 	 * @param instanceType the type index of an instance, -1 where the module has none
+	 * @param layoutFormat the shape of the module's layout records
 	 */
 	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
-			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType) {
+			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
+			WasmInstanceLayouts.Format layoutFormat) {
 	}
 
 	/**
@@ -239,7 +248,7 @@ final class WasmBulkRuntimeBuilder {
 			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS, DISP_TARGET, CHARVEC_OF,
 					LIST_TO_VECTOR ->
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
-			case JOIN -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
+			case JOIN, SLOT_INDEX -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
 			case ARRAY_OF -> WasmLispCompiler.TYPE_CALLABLE_BASE + 4;
 			case ARRAY_KIND, SIMPLE_ARRAY_KIND -> WasmLispCompiler.TYPE_RAT_GET;
@@ -311,6 +320,7 @@ final class WasmBulkRuntimeBuilder {
 			case SYMBOL_IS -> buildIdTest(STRING, false);
 			case OBJ_IS -> buildIdTest(flags.instanceType(), false);
 			case OBJ_IN -> buildIdTest(flags.instanceType(), true);
+			case SLOT_INDEX -> buildSlotIndex(flags.instanceType(), flags.layoutFormat());
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
@@ -360,6 +370,63 @@ final class WasmBulkRuntimeBuilder {
 			a.op(Instruction.I32_EQ);
 		}
 		return a.elseArm().i32(0).end().finish();
+	}
+
+	// _slot_index (x, name): the symbol's member against the names of x's layout record,
+	// in the record's order. The member is what is behind its package's marker, the first
+	// colon and one right behind it; the marker of a keyword and of an uninterned symbol
+	// stays, which no slot's name has (LispSymbol.unqualifiedName).
+	private static byte[] buildSlotIndex(int instanceType, WasmInstanceLayouts.Format layoutFormat) {
+		Asm a = new Asm(2);
+		if (instanceType < 0) {
+			return a.refNull().finish();
+		}
+		int name = a.local(Kind.BYTES);
+		int record = a.local(Kind.I32);
+		int member = a.local(Kind.I32);
+		int slot = a.local(Kind.I32);
+		int entry = a.local(Kind.I32);
+		int i = a.local(Kind.I32);
+		a.block("none");
+		a.get(0).refTest(instanceType).get(1).refTest(STRING).op(Instruction.I32_AND).op(Instruction.I32_EQZ);
+		a.brIf("none");
+		a.get(0).refCast(instanceType).structGet(instanceType, 0).set(record);
+		a.get(1);
+		WasmEmitHelper.emitStrBytesArray(a.w);
+		a.set(name);
+		a.block("bare").loop("scan");
+		a.get(i).get(name).arrayLen().op(Instruction.I32_GE_U).brIf("bare");
+		a.get(name).get(i).arrayGetU(BYTES);
+		increment(a, i);
+		a.i32(':').op(Instruction.I32_NE).brIf("scan").end();
+		// i is behind the first colon: at 1 a keyword's, at 2 behind a # an uninterned
+		// symbol's
+		a.get(i).get(name).i32(0).arrayGetU(BYTES).i32('#').op(Instruction.I32_EQ).i32(1).op(Instruction.I32_ADD);
+		a.op(Instruction.I32_LE_U).brIf("bare");
+		a.get(i).tee(member).get(name).arrayLen().op(Instruction.I32_GE_U).brIf("bare");
+		a.get(i).get(name).get(i).arrayGetU(BYTES).i32(':').op(Instruction.I32_EQ).op(Instruction.I32_ADD);
+		a.set(member).end();
+		a.loop("slots");
+		a.get(slot).get(record);
+		layoutFormat.slotCount(a.w);
+		a.op(Instruction.I32_GE_U).brIf("none");
+		a.get(record).get(slot);
+		layoutFormat.slotEntry(a.w);
+		a.tee(entry);
+		layoutFormat.slotNameLength(a.w);
+		a.tee(i).get(name).arrayLen().get(member).op(Instruction.I32_SUB).op(Instruction.I32_EQ).ifVoid();
+		// from the last byte to the first
+		a.loop("bytes");
+		a.get(i).op(Instruction.I32_EQZ).ifVoid().get(slot).i31().ret().end();
+		a.get(i).i32(1).op(Instruction.I32_SUB).tee(i).get(entry);
+		layoutFormat.slotNameOffset(a.w);
+		a.op(Instruction.I32_ADD).load8u();
+		a.get(name).get(member).get(i).op(Instruction.I32_ADD).arrayGetU(BYTES);
+		a.op(Instruction.I32_EQ).brIf("bytes");
+		a.end().end();
+		increment(a, slot);
+		a.br("slots").end().end();
+		return a.refNull().finish();
 	}
 
 	// _grow (top): memory.grow by the pages missing under top, if any is. A refusal goes

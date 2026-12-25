@@ -59,8 +59,7 @@ class JvmLibraryMethodSizeTest {
 	/**
 	 * The same guard over the clack / ningle stack, which is where the invariant actually
 	 * bites: an HTTP request's whole hot path is library code -- {@code fast-http}'s
-	 * parsers, {@code lack}'s request decoding, and the CLOS runtime
-	 * ({@code %slot-value-runtime}, the {@code %sbr-*} slot dispatch, {@code %mmi-*}
+	 * parsers, {@code lack}'s request decoding, and the CLOS runtime (the {@code %mmi-*}
 	 * initialization) that every {@code ningle} controller runs through. A steady-state
 	 * request loop over the compiled {@code examples/net/httpbin-ningle.lisp} took 11.2 s
 	 * per 10,000 requests with those methods over the limit and 6.2 s with them under it:

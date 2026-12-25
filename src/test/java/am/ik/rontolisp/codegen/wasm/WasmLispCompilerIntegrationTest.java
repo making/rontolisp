@@ -10890,13 +10890,19 @@ class WasmLispCompilerIntegrationTest {
 						+ " (slot-makunbound p 'x) (print (slot-boundp p 'x)))"))
 			.isEqualTo("T\nNIL\nNIL");
 		// slot-exists-p: an unbound slot EXISTS, an undeclared one does not, a
-		// non-instance answers nil, and a RUNTIME name rides the shared
-		// %slot-exists-p-runtime dispatch (mito's col-type probe).
-		assertThat(compileAndRun(
-				"(defclass se-box () ((a :initarg :a) (b :initform 7)))" + " (let ((o (make-instance 'se-box)))"
-						+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz)"
-						+ " (slot-exists-p 42 'a) (slot-exists-p o (car (list 'a))))))"))
-			.isEqualTo("(T T NIL NIL T)");
+		// non-instance answers nil, and a RUNTIME name (mito's col-type probe) asks the
+		// instance's own layout: another class's slot is none of its own, to a read and
+		// a write alike, whatever the program's classes hold.
+		assertThat(compileAndRun("(defclass se-box () ((a :initarg :a) (b :initform 7)))"
+				+ " (defclass se-bag () ((c :initform 1) (d :initform 2) (e :initform 3)))"
+				+ " (defun se-look (o n) (list (slot-exists-p o n) (slot-boundp o n)"
+				+ " (handler-case (slot-value o n) (error () :none))"
+				+ " (handler-case (setf (slot-value o n) 9) (error () :none))))"
+				+ " (let ((o (make-instance 'se-box)))"
+				+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz) (slot-exists-p 42 'a)))"
+				+ " (print (mapcar (lambda (n) (se-look o n)) '(a b e))) (print (se-look 42 'a)))"))
+			.isEqualTo(
+					"(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL NIL :NONE :NONE))\n(NIL NIL :NONE :NONE)");
 		// A slot NO class declares is a run-time error, never a compile-time one: the
 		// eagerly expanding compile path must not fail the build over a read that may
 		// never execute (fast-io's open-stream-p reads a typo'd slot name).

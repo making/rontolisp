@@ -26589,8 +26589,8 @@ public final class LispMacroExpander {
 		}
 		if (litSlot != null && ambiguousSlotPosition(litSlot, closRegistry)) {
 			// The name sits at different indexes in unrelated types, so no one
-			// index can be baked: dispatch on the instance TAG, the write-side
-			// twin of the ambiguous READ dispatch. (Routing through the reader
+			// index can be baked: write where the instance's own layout has it, the
+			// twin of the ambiguous READ. (Routing through the reader
 			// generic would only work when the class declares an :accessor.)
 			return expandAmbiguousSlotSet(placeParts.get(1), litSlot, value, closRegistry);
 		}
@@ -26780,8 +26780,8 @@ public final class LispMacroExpander {
 		}
 		LispSymbol slotSym = quotedSymbol(parts.get(2));
 		if (slotSym == null) {
-			// A runtime slot name (jzon's class-slots-driven serialization): dispatch
-			// over every unambiguously positioned slot the registry knows.
+			// A runtime slot name (jzon's class-slots-driven serialization): the
+			// instance's own layout says where it is.
 			return expandRuntimeSlotValue(parts.get(1), parts.get(2), closRegistry);
 		}
 		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
@@ -26797,8 +26797,8 @@ public final class LispMacroExpander {
 		}
 		Integer index = uniqueLayoutSlotIndex(baseName, closRegistry);
 		if (index == null) {
-			// Types disagree on the position: dispatch on the instance TAG and read the
-			// type-correct index -- the read-side twin of expandAmbiguousSlotSet. The old
+			// Types disagree on the position: read where the instance's own layout has it
+			// -- the read-side twin of expandAmbiguousSlotSet. The old
 			// route read through a same-named READER generic instead, which is wrong
 			// whenever that generic belongs to an UNRELATED class: with ironclad and
 			// cl-postgres both loaded, (slot-value <protocol-error> 'message) dispatched
@@ -27086,13 +27086,9 @@ public final class LispMacroExpander {
 
 	/**
 	 * Expands {@code (slot-value obj 'AMBIGUOUS)} -- a literal slot name that unrelated
-	 * types place at different indexes -- into a call of the shared
-	 * {@code %slot-value-runtime} dispatch (the same defun a runtime slot name uses): the
-	 * read-side twin of {@link #expandAmbiguousSlotSet}. Outlined rather than inlined per
-	 * site -- an inline per-layout dispatch is registry-proportional, and the metaclass
-	 * protocol's finalize-inheritance (six such reads in one defun) crossed the JVM's 64
-	 * KB method limit at mito scale. An instance of a type that does not declare the slot
-	 * signals at run time.
+	 * types place at different indexes -- into a call of {@code %slot-value-runtime}, as
+	 * a runtime slot name reads: the read-side twin of {@link #expandAmbiguousSlotSet}.
+	 * An instance of a type that does not declare the slot signals at run time.
 	 */
 	private static LispVal expandAmbiguousSlotRead(LispVal objExpr, String baseName, ClosRegistry closRegistry) {
 		return mvCall(LispNames.SLOT_VALUE_RUNTIME, objExpr, quoteOf(baseName));
@@ -27109,10 +27105,9 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (setf (slot-value obj 'AMBIGUOUS) val)} into a call of the shared
-	 * {@code %slot-value-set-runtime} dispatch (the same defun a runtime slot name uses):
-	 * the write-side twin of the ambiguous read. Outlined rather than inlined per site
-	 * (see {@link #expandAmbiguousSlotRead}).
+	 * Expands {@code (setf (slot-value obj 'AMBIGUOUS) val)} into a call of
+	 * {@code %slot-value-set-runtime}, as a runtime slot name writes: the write-side twin
+	 * of {@link #expandAmbiguousSlotRead}.
 	 */
 	private static LispVal expandAmbiguousSlotSet(LispVal objExpr, LispSymbol slotSym, LispVal value,
 			ClosRegistry closRegistry) {
@@ -27123,11 +27118,7 @@ public final class LispMacroExpander {
 
 	/**
 	 * Expands a {@code slot-value} whose slot name is a runtime value into a call of the
-	 * shared {@code %slot-value-runtime} defun ({@link #runtimeSlotValueDefuns}). The
-	 * dispatch used to be inlined per call site, but its body grows with the whole
-	 * registry, and a call site inside a loop grew the ci-spec corpus's loop body past
-	 * the JVM's signed 16-bit branch encoding the day the metaclass protocol added five
-	 * classes -- the {@code %class-slot-defs} lesson again.
+	 * shared {@code %slot-value-runtime} defun ({@link #runtimeSlotValueDefuns}).
 	 */
 	private static LispVal expandRuntimeSlotValue(LispVal objExpr, LispVal nameExpr, ClosRegistry closRegistry) {
 		return mvCall(LispNames.SLOT_VALUE_RUNTIME, objExpr, nameExpr);
@@ -27175,152 +27166,21 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the shared {@code %slot-value-runtime} defun: a name dispatch over every
-	 * slot name any registered layout declares -- structs included, since the layout
-	 * registry is the one source of slot shapes. Names sitting at the same index in every
-	 * type that declares them share one {@code member} arm (the common case, and the
-	 * whole dispatch when no name is ambiguous); a name at differing indexes gets an
-	 * inner instance-TAG dispatch instead of a hard error, so an ambiguous runtime name
-	 * resolves rather than failing. An unknown name signals at run time. Injected by
+	 * Builds the {@code %slot-value-runtime} defun: the value of the slot a name known at
+	 * run time names, an unknown name signalling. Injected by
 	 * {@link #expandTopLevelDefinitions} AFTER the walk (the registry is complete), and
-	 * only when the program contains a non-literal-name {@code slot-value}; chained
-	 * chunking via {@link #chainedDispatchDefuns}.
+	 * only when the program contains a non-literal-name {@code slot-value} or an
+	 * ambiguous one.
 	 */
 	private static List<LispVal> runtimeSlotValueDefuns(ClosRegistry closRegistry) {
-		LispSymbol v = new LispSymbol("%svr_v");
-		LispSymbol n = new LispSymbol("%svr_n");
-		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR),
-				new LispString(LispNames.SLOT_VALUE + ": unknown runtime slot name")));
-		// slot base name -> access (Integer index, or a shared-cell variable for a
-		// :allocation :class slot) -> the tags taking it, in registration order.
-		java.util.Map<String, java.util.Map<String, String>> cells = sharedCellsByTag(closRegistry);
-		java.util.Map<String, java.util.Map<Object, List<String>>> byName = new java.util.LinkedHashMap<>();
-		for (LispLayout layout : closRegistry.layouts().values()) {
-			for (int i = 0; i < layout.slotCount(); i++) {
-				String slotName = layout.slotNames().get(i);
-				Object access = slotAccessOf(cells, layout.tag(), slotName, i);
-				byName.computeIfAbsent(slotName, k -> new java.util.LinkedHashMap<>())
-					.computeIfAbsent(access, k -> new java.util.ArrayList<>())
-					.add(layout.tag());
-			}
-		}
-		java.util.Map<Object, List<String>> unambiguousByAccess = new java.util.LinkedHashMap<>();
-		java.util.Map<String, java.util.Map<Object, List<String>>> ambiguous = new java.util.LinkedHashMap<>();
-		byName.forEach((name, byAccess) -> {
-			if (byAccess.size() == 1) {
-				unambiguousByAccess
-					.computeIfAbsent(byAccess.keySet().iterator().next(), k -> new java.util.ArrayList<>())
-					.add(name);
-			}
-			else {
-				ambiguous.put(name, byAccess);
-			}
-		});
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		for (java.util.Map.Entry<Object, List<String>> entry : unambiguousByAccess.entrySet()) {
-			clauses.add(listToCons(List.of(mvCall(LispNames.MEMBER, n, quotedSymbolList(entry.getValue())),
-					slotAccessRead(v, entry.getKey()))));
-		}
-		for (java.util.Map.Entry<String, java.util.Map<Object, List<String>>> entry : ambiguous.entrySet()) {
-			List<LispVal> inner = new java.util.ArrayList<>();
-			entry.getValue()
-				.forEach((access, tags) -> inner.add(listToCons(List.of(objIs(v, tags), slotAccessRead(v, access)))));
-			inner.add(listToCons(List.of(LispTrue.INSTANCE, signal)));
-			List<LispVal> innerCond = new java.util.ArrayList<>();
-			innerCond.add(new LispSymbol(LispNames.COND));
-			innerCond.addAll(inner);
-			clauses.add(listToCons(List.of(mvCall(LispNames.MEMBER, n, quotedSymbolList(List.of(entry.getKey()))),
-					listToCons(innerCond))));
-		}
-		return slotNameNormalizedDispatchDefuns(LispNames.SLOT_VALUE_RUNTIME, "%SVR-", List.of(v, n), n, clauses,
-				signal);
+		return runtimeSlotDefuns(LispNames.SLOT_VALUE_RUNTIME, "%SVR-",
+				List.of(new LispSymbol("%svr_v"), new LispSymbol("%svr_n")), place -> place, unknownRuntimeSlotName(),
+				closRegistry);
 	}
 
 	/**
-	 * Instance tag to slot base name to shared cell variable, for every
-	 * {@code :allocation :class} slot any registered class declares (empty for the
-	 * ordinary program, keeping every generated dispatch byte-identical).
-	 */
-	private static java.util.Map<String, java.util.Map<String, String>> sharedCellsByTag(ClosRegistry closRegistry) {
-		java.util.Map<String, java.util.Map<String, String>> out = new java.util.LinkedHashMap<>();
-		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
-			for (ClosRegistry.SlotSpec spec : info.slots()) {
-				if (spec.sharedCellVar() != null) {
-					out.computeIfAbsent(LispLayout.CLASS_TAG_PREFIX + info.name(), k -> new java.util.LinkedHashMap<>())
-						.put(spec.baseName(), spec.sharedCellVar());
-				}
-			}
-		}
-		return out;
-	}
-
-	/** The access of one layout slot: the shared cell variable, or the Integer index. */
-	private static Object slotAccessOf(java.util.Map<String, java.util.Map<String, String>> cells, String tag,
-			String slotName, int index) {
-		String cell = cells.getOrDefault(tag, java.util.Map.of()).get(slotName);
-		return cell != null ? cell : Integer.valueOf(index);
-	}
-
-	/** The read expression of one slot access ({@link #slotAccessOf}). */
-	private static LispVal slotAccessRead(LispSymbol v, Object access) {
-		return access instanceof String cell ? new LispSymbol(cell) : objRef(v, (Integer) access);
-	}
-
-	/** The store expression of one slot access, answering the stored value. */
-	private static LispVal slotAccessStore(LispSymbol v, Object access, LispSymbol nv) {
-		return access instanceof String cell
-				? listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(cell), nv))
-				: objSet(v, (Integer) access, nv);
-	}
-
-	/**
-	 * Like {@link #chainedDispatchDefuns}, with the PUBLIC defun first folding the
-	 * runtime slot name to the bare base-name spelling the {@code member} arms quote: the
-	 * name arrives in the caller's package spelling (sxql's
-	 * {@code (slot-value select-statement type)} reads struct slots through a quoted
-	 * clause-type list resolved under {@code sxql/statement}), and
-	 * {@link #slotNameKeyDefun()} is that fold on every backend. Normalizing inside the
-	 * defun (not at call sites) also puts the {@code intern} spelling into the program
-	 * the WASM {@code usesIntern} emission gate scans, so the {@code _intern} runtime it
-	 * needs is emitted with it.
-	 */
-	private static List<LispVal> slotNameNormalizedDispatchDefuns(String publicName, String helperPrefix,
-			List<LispSymbol> params, LispSymbol nameParam, List<LispVal> clauses, LispVal fallback) {
-		List<LispVal> defuns = new java.util.ArrayList<>(
-				chainedDispatchDefuns(publicName, helperPrefix, params, clauses, fallback));
-		List<LispVal> first = ((LispCons) defuns.get(0)).toList();
-		LispVal normalizedBody = makeLet(nameParam.name(), mvCall(LispNames.SLOT_NAME_KEY, nameParam), first.get(3));
-		defuns.set(0, listToCons(List.of(first.get(0), first.get(1), first.get(2), normalizedBody)));
-		return defuns;
-	}
-
-	/**
-	 * The one definition of the runtime slot-name fold:
-	 * {@code (defun %slot-name-key (n) (intern (%symbol-name n)))}. Every dispatcher
-	 * {@link #slotNameNormalizedDispatchDefuns} builds calls it, and
-	 * {@code expandTopLevelDefinitions} appends it once when any of them is injected.
-	 *
-	 * <p>
-	 * It is a defun of its own so that {@code compiler/RuntimeNameProducers} can exempt
-	 * it by identity: an {@code intern} used to hold the {@code --optimize}
-	 * funcall-dispatch gate open outright, and today its presence widens the gate's
-	 * designator-spelling probes ({@code anySymbolBuilder}) -- both times this one is
-	 * rontolisp's own scaffolding whose product feeds slot dispatch, never a funcall
-	 * designator, so the exemption keeps it from taxing every slot-using program
-	 * ({@code .kb/optimize-dead-code-elimination.md}). It also stays smaller than one
-	 * inlined copy per dispatcher.
-	 * @return the fold's definition
-	 */
-	public static LispVal slotNameKeyDefun() {
-		LispSymbol n = new LispSymbol("%snk_n");
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SLOT_NAME_KEY),
-				listToCons(List.of(n)), mvCall(LispNames.INTERN, mvCall(LispNames.SYMBOL_NAME_RAW, n))));
-	}
-
-	/**
-	 * Builds the shared {@code %slot-value-set-runtime} defun: the write-side twin of
-	 * {@link #runtimeSlotValueDefuns}, same name dispatch, each arm storing through
-	 * {@code %obj-set} and answering the stored value. Injected by
+	 * Builds the {@code %slot-value-set-runtime} defun: the write-side twin of
+	 * {@link #runtimeSlotValueDefuns}, answering the stored value. Injected by
 	 * {@link #expandTopLevelDefinitions} gated on a runtime-name
 	 * {@code (setf (slot-value ...))} so read-only programs stay byte-identical.
 	 */
@@ -27328,50 +27188,57 @@ public final class LispMacroExpander {
 		LispSymbol v = new LispSymbol("%svw_v");
 		LispSymbol n = new LispSymbol("%svw_n");
 		LispSymbol nv = new LispSymbol("%svw_nv");
-		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR),
-				new LispString(LispNames.SLOT_VALUE + ": unknown runtime slot name")));
-		java.util.Map<String, java.util.Map<String, String>> cells = sharedCellsByTag(closRegistry);
-		java.util.Map<String, java.util.Map<Object, List<String>>> byName = new java.util.LinkedHashMap<>();
-		for (LispLayout layout : closRegistry.layouts().values()) {
-			for (int i = 0; i < layout.slotCount(); i++) {
-				String slotName = layout.slotNames().get(i);
-				Object access = slotAccessOf(cells, layout.tag(), slotName, i);
-				byName.computeIfAbsent(slotName, k -> new java.util.LinkedHashMap<>())
-					.computeIfAbsent(access, k -> new java.util.ArrayList<>())
-					.add(layout.tag());
+		return runtimeSlotDefuns(
+				LispNames.SLOT_VALUE_SET_RUNTIME, "%SVW-", List.of(v, n, nv), place -> place instanceof LispSymbol cell
+						? mvCall(LispNames.SETQ, cell, nv) : mvCall(LispNames.OBJ_SET, v, n, nv),
+				unknownRuntimeSlotName(), closRegistry);
+	}
+
+	/** The signal of a slot name known at run time that names no slot of the instance. */
+	private static LispVal unknownRuntimeSlotName() {
+		return mvCall(LispNames.ERROR, new LispString(LispNames.SLOT_VALUE + ": unknown runtime slot name"));
+	}
+
+	/**
+	 * Builds the defuns of one operator over a slot named at run time:
+	 * {@code (defun <publicName> (v n ...) (let ((n (%obj-slot-index v n))) (if n <use>
+	 * <missing>)))}. The instance's own layout answers the index, so the classes of the
+	 * program and their slots cost it nothing. The one place that is not the instance's
+	 * is a {@code :allocation :class} slot's: each shared cell has an arm, by the index
+	 * and the classes that read it, chained into {@code <helperPrefix><n>} defuns past
+	 * the budget ({@link #chainedDispatchDefuns}).
+	 * @param params the instance, the name, and what else the operator takes
+	 * @param use the operator over the slot's place: {@code (%obj-ref v n)}, or a shared
+	 * cell's variable
+	 * @param missing what a name of no slot of the instance answers
+	 */
+	private static List<LispVal> runtimeSlotDefuns(String publicName, String helperPrefix, List<LispSymbol> params,
+			java.util.function.UnaryOperator<LispVal> use, LispVal missing, ClosRegistry closRegistry) {
+		LispSymbol v = params.get(0);
+		LispSymbol n = params.get(1);
+		// shared cell variable -> the slot's index -> the tags reading it there
+		java.util.Map<String, java.util.Map<Integer, List<String>>> cells = new java.util.LinkedHashMap<>();
+		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
+			List<String> names = info.slots().stream().map(ClosRegistry.SlotSpec::baseName).toList();
+			for (ClosRegistry.SlotSpec spec : info.slots()) {
+				if (spec.sharedCellVar() != null) {
+					cells.computeIfAbsent(spec.sharedCellVar(), k -> new java.util.LinkedHashMap<>())
+						.computeIfAbsent(names.indexOf(spec.baseName()), k -> new java.util.ArrayList<>())
+						.add(LispLayout.CLASS_TAG_PREFIX + info.name());
+				}
 			}
 		}
-		java.util.Map<Object, List<String>> unambiguousByAccess = new java.util.LinkedHashMap<>();
-		java.util.Map<String, java.util.Map<Object, List<String>>> ambiguous = new java.util.LinkedHashMap<>();
-		byName.forEach((name, byAccess) -> {
-			if (byAccess.size() == 1) {
-				unambiguousByAccess
-					.computeIfAbsent(byAccess.keySet().iterator().next(), k -> new java.util.ArrayList<>())
-					.add(name);
-			}
-			else {
-				ambiguous.put(name, byAccess);
-			}
-		});
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		for (java.util.Map.Entry<Object, List<String>> entry : unambiguousByAccess.entrySet()) {
-			clauses.add(listToCons(List.of(mvCall(LispNames.MEMBER, n, quotedSymbolList(entry.getValue())),
-					makeProgn(List.of(slotAccessStore(v, entry.getKey(), nv), nv)))));
-		}
-		for (java.util.Map.Entry<String, java.util.Map<Object, List<String>>> entry : ambiguous.entrySet()) {
-			List<LispVal> inner = new java.util.ArrayList<>();
-			entry.getValue()
-				.forEach((access, tags) -> inner
-					.add(listToCons(List.of(objIs(v, tags), makeProgn(List.of(slotAccessStore(v, access, nv), nv))))));
-			inner.add(listToCons(List.of(LispTrue.INSTANCE, signal)));
-			List<LispVal> innerCond = new java.util.ArrayList<>();
-			innerCond.add(new LispSymbol(LispNames.COND));
-			innerCond.addAll(inner);
-			clauses.add(listToCons(List.of(mvCall(LispNames.MEMBER, n, quotedSymbolList(List.of(entry.getKey()))),
-					listToCons(innerCond))));
-		}
-		return slotNameNormalizedDispatchDefuns(LispNames.SLOT_VALUE_SET_RUNTIME, "%SVW-", List.of(v, n, nv), n,
-				clauses, signal);
+		List<LispVal> cellArms = new java.util.ArrayList<>();
+		cells.forEach((cell,
+				tagsByIndex) -> tagsByIndex.forEach((index, tags) -> cellArms.add(listToCons(List.of(
+						makeIf(mvCall(LispNames.EQL, n, new LispInteger(index)), objIs(v, tags), LispNil.INSTANCE),
+						use.apply(new LispSymbol(cell)))))));
+		List<LispVal> defuns = chainedDispatchDefuns(publicName, helperPrefix, params, cellArms,
+				use.apply(mvCall(LispNames.OBJ_REF, v, n)));
+		List<LispVal> found = ((LispCons) defuns.get(0)).toList();
+		defuns.set(0, listToCons(List.of(found.get(0), found.get(1), found.get(2),
+				makeLet(n.name(), mvCall(LispNames.OBJ_SLOT_INDEX, v, n), makeIf(n, found.get(3), missing)))));
+		return defuns;
 	}
 
 	/**
@@ -27579,8 +27446,6 @@ public final class LispMacroExpander {
 		List<LispVal> parts = List.of(head, objExpr, nameExpr);
 		LispSymbol slotSym = quotedSymbol(parts.get(2));
 		if (slotSym == null) {
-			// A runtime slot name: a class-tag dispatch over a per-class slot-name
-			// membership test, each arm reading that type's index to test the marker.
 			return expandRuntimeSlotBoundp(parts.get(1), parts.get(2), closRegistry);
 		}
 		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
@@ -27620,42 +27485,21 @@ public final class LispMacroExpander {
 
 	/**
 	 * Expands a {@code slot-boundp} whose slot name is a runtime value into a call of the
-	 * shared {@code %slot-boundp-runtime} defun -- outlined for the same reason as
-	 * {@link #expandRuntimeSlotValue}.
+	 * shared {@code %slot-boundp-runtime} defun ({@link #runtimeSlotBoundpDefuns}).
 	 */
 	private static LispVal expandRuntimeSlotBoundp(LispVal objExpr, LispVal nameExpr, ClosRegistry closRegistry) {
 		return mvCall(LispNames.SLOT_BOUNDP_RUNTIME, objExpr, nameExpr);
 	}
 
 	/**
-	 * Builds the shared {@code %slot-boundp-runtime} defun: a class-tag dispatch over the
-	 * registered layouts, each arm testing the runtime name against that type's declared
-	 * slot names and, when it matches, the slot against the unbound marker. Injected
-	 * beside {@link #runtimeSlotValueDefuns}, same gate, same chained chunking.
+	 * Builds the {@code %slot-boundp-runtime} defun: whether the slot a name known at run
+	 * time names is bound, nil where the instance has none. Injected beside
+	 * {@link #runtimeSlotValueDefuns}, same gate.
 	 */
 	private static List<LispVal> runtimeSlotBoundpDefuns(ClosRegistry closRegistry) {
-		LispSymbol v = new LispSymbol("%sbr_v");
-		LispSymbol n = new LispSymbol("%sbr_n");
-		java.util.Map<String, java.util.Map<String, String>> cells = sharedCellsByTag(closRegistry);
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		for (LispLayout layout : closRegistry.layouts().values()) {
-			if (layout.slotCount() == 0) {
-				continue;
-			}
-			List<LispVal> inner = new java.util.ArrayList<>();
-			for (int i = 0; i < layout.slotCount(); i++) {
-				String slotName = layout.slotNames().get(i);
-				inner.add(listToCons(List.of(mvCall(LispNames.MEMBER, n, quotedSymbolList(List.of(slotName))),
-						boundValueTest(slotAccessRead(v, slotAccessOf(cells, layout.tag(), slotName, i))))));
-			}
-			inner.add(listToCons(List.of(LispTrue.INSTANCE, LispNil.INSTANCE)));
-			List<LispVal> innerCond = new java.util.ArrayList<>();
-			innerCond.add(new LispSymbol(LispNames.COND));
-			innerCond.addAll(inner);
-			clauses.add(listToCons(List.of(objIs(v, List.of(layout.tag())), listToCons(innerCond))));
-		}
-		return slotNameNormalizedDispatchDefuns(LispNames.SLOT_BOUNDP_RUNTIME, "%SBR-", List.of(v, n), n, clauses,
-				LispNil.INSTANCE);
+		return runtimeSlotDefuns(LispNames.SLOT_BOUNDP_RUNTIME, "%SBR-",
+				List.of(new LispSymbol("%sbr_v"), new LispSymbol("%sbr_n")), LispMacroExpander::boundValueTest,
+				LispNil.INSTANCE, closRegistry);
 	}
 
 	/**
@@ -27663,8 +27507,8 @@ public final class LispMacroExpander {
 	 * {@code %obj-is} membership test over every layout that declares the slot -- true
 	 * regardless of boundness (an unbound slot exists; {@code slot-boundp} is the
 	 * boundness test). A name no class declares keeps the constant-nil shape with the
-	 * object still evaluated ({@code objIs} with no tags). A runtime slot name lowers to
-	 * the shared {@code %slot-exists-p-runtime} defun.
+	 * object still evaluated ({@code objIs} with no tags). A runtime slot name asks the
+	 * instance's own layout ({@code %obj-slot-index}).
 	 * @param cons the slot-exists-p expression
 	 * @param closRegistry the class registry
 	 * @return the expanded expression
@@ -27677,7 +27521,8 @@ public final class LispMacroExpander {
 		}
 		LispSymbol slotSym = quotedSymbol(parts.get(2));
 		if (slotSym == null) {
-			return mvCall(LispNames.SLOT_EXISTS_P_RUNTIME, parts.get(1), parts.get(2));
+			return makeIf(mvCall(LispNames.OBJ_SLOT_INDEX, parts.get(1), parts.get(2)), LispTrue.INSTANCE,
+					LispNil.INSTANCE);
 		}
 		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
 		String asked = qn == null ? slotSym.name() : qn.member();
@@ -27694,72 +27539,15 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the shared {@code %slot-exists-p-runtime} defun: the existence twin of
-	 * {@link #runtimeSlotBoundpDefuns} -- a class-tag dispatch whose arm answers whether
-	 * the (base-spelling-normalized) runtime name is among that layout's declared slot
-	 * names. Injected beside the slot-value/slot-boundp dispatch defuns under its own
-	 * gate, so programs without a runtime-name {@code slot-exists-p} stay byte-identical.
-	 */
-	private static List<LispVal> runtimeSlotExistsPDefuns(ClosRegistry closRegistry) {
-		LispSymbol v = new LispSymbol("%ser_v");
-		LispSymbol n = new LispSymbol("%ser_n");
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		for (LispLayout layout : closRegistry.layouts().values()) {
-			if (layout.slotCount() == 0) {
-				continue;
-			}
-			clauses.add(listToCons(List.of(objIs(v, List.of(layout.tag())),
-					listToCons(List.of(new LispSymbol(LispNames.IF),
-							mvCall(LispNames.MEMBER, n, quotedSymbolList(layout.slotNames())), LispTrue.INSTANCE,
-							LispNil.INSTANCE)))));
-		}
-		return slotNameNormalizedDispatchDefuns(LispNames.SLOT_EXISTS_P_RUNTIME, "%SER-", List.of(v, n), n, clauses,
-				LispNil.INSTANCE);
-	}
-
-	/**
-	 * Whether the program contains a {@code slot-exists-p} whose slot-name argument is
-	 * not a literal quoted symbol -- the gate for {@link #runtimeSlotExistsPDefuns}.
-	 */
-	private static boolean needsRuntimeSlotExistsDispatch(List<LispVal> program) {
-		return program.stream()
-			.anyMatch(f -> containsRuntimeSlotNameCall(f, LispNames.SLOT_EXISTS_P)
-					|| containsFunctionReference(f, LispNames.SLOT_EXISTS_P));
-	}
-
-	private static boolean containsRuntimeSlotNameCall(LispVal form, String opName) {
-		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol op) {
-				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
-					return false;
-				}
-				if (opName.equals(member) && cons.isProperList()) {
-					List<LispVal> parts = cons.toList();
-					if (parts.size() == 3 && quotedSymbol(parts.get(2)) == null) {
-						return true;
-					}
-				}
-			}
-			if (containsRuntimeSlotNameCall(cons.car(), opName)) {
-				return true;
-			}
-			form = cons.cdr();
-		}
-		return false;
-	}
-
-	/**
 	 * Whether the program contains a {@code slot-value} or {@code slot-boundp} whose
 	 * slot-name argument is not a literal quoted symbol -- OR a literal one whose name is
-	 * AMBIGUOUS across the registered layouts, which the read expansion outlines onto the
-	 * same shared dispatch (see {@code expandAmbiguousSlotRead}) -- the condition under
-	 * which {@link #expandTopLevelDefinitions} injects the shared runtime-slot-name
-	 * dispatch defuns (the call sites lower to them during the backend passes). Quoted
-	 * data is skipped.
+	 * AMBIGUOUS across the registered layouts, which reads as one
+	 * ({@link #expandAmbiguousSlotRead}) -- the condition under which
+	 * {@link #expandTopLevelDefinitions} injects the shared runtime-slot-name defuns (the
+	 * call sites lower to them during the backend passes). Quoted data is skipped.
 	 */
 	private static boolean needsRuntimeSlotNameDispatch(List<LispVal> program, ClosRegistry closRegistry) {
-		// The slot-access protocol's system methods read through the dispatch.
+		// The slot-access protocol's system methods read through the defuns.
 		if (closRegistry.slotProtocol()) {
 			return true;
 		}
@@ -27781,7 +27569,7 @@ public final class LispMacroExpander {
 	 * expansion without the defun fails loudly at compile time rather than silently.
 	 */
 	private static boolean needsRuntimeSlotSetDispatch(List<LispVal> program, ClosRegistry closRegistry) {
-		// The slot-access protocol's system methods write through the dispatch.
+		// The slot-access protocol's system methods write through the defun.
 		if (closRegistry.slotProtocol()) {
 			return true;
 		}
@@ -27848,8 +27636,8 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether {@code place} is a {@code (slot-value obj name)} write needing the runtime
-	 * dispatch.
+	 * Whether {@code place} is a {@code (slot-value obj name)} write needing the
+	 * generated defun.
 	 */
 	private static boolean isRuntimeSlotValuePlace(LispVal place, ClosRegistry closRegistry) {
 		if (!(place instanceof LispCons placeCons) || !placeCons.isProperList()) {
@@ -27861,8 +27649,7 @@ public final class LispMacroExpander {
 			return false;
 		}
 		LispSymbol litSlot = quotedSymbol(parts.get(2));
-		// An AMBIGUOUS literal write outlines onto the same shared dispatch as a
-		// runtime name (expandAmbiguousSlotSet).
+		// An AMBIGUOUS literal write is a runtime name's (expandAmbiguousSlotSet).
 		return litSlot == null || ambiguousSlotPosition(litSlot, closRegistry);
 	}
 
@@ -35657,23 +35444,15 @@ public final class LispMacroExpander {
 			out.addAll(classSlotAccess);
 			closRegistry.outlineClassSlotAccess();
 		}
-		boolean slotNameFold = false;
 		if ((closRegistry.slotProtocol()
 				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS))
 				&& needsRuntimeSlotNameDispatch(program, closRegistry)) {
-			// The shared runtime-slot-name dispatch defuns: the slot-value/slot-boundp
-			// call sites lower to them during the backend passes, and the bodies are
-			// built HERE, once the registry is complete -- position-independent defuns,
-			// appended.
+			// The sites of a slot-value/slot-boundp over a name known at run time lower
+			// to calls of these during the backend passes. The registry is complete
+			// here, which their arms of the shared cells need; position-independent
+			// defuns, appended.
 			out.addAll(runtimeSlotValueDefuns(closRegistry));
 			out.addAll(runtimeSlotBoundpDefuns(closRegistry));
-			slotNameFold = true;
-		}
-		if (census.holdsMember(LispNames.SLOT_EXISTS_P) && needsRuntimeSlotExistsDispatch(program)) {
-			// The existence twin, separately gated so programs without a runtime-name
-			// slot-exists-p stay byte-identical.
-			out.addAll(runtimeSlotExistsPDefuns(closRegistry));
-			slotNameFold = true;
 		}
 		if ((closRegistry.slotProtocol()
 				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_MAKUNBOUND, LispNames.WITH_SLOTS))
@@ -35681,12 +35460,6 @@ public final class LispMacroExpander {
 			// The write-side twin, separately gated so read-only programs stay
 			// byte-identical.
 			out.addAll(runtimeSlotValueSetDefuns(closRegistry));
-			slotNameFold = true;
-		}
-		if (slotNameFold) {
-			// The name fold every dispatcher above calls, once: two defuns of one name in
-			// one compiled program are a JVM ClassFormatError.
-			out.add(slotNameKeyDefun());
 		}
 		// The registry is complete and every class constructor is spliced, so this is the
 		// final answer: everything injected below (the runtime-error helpers, the print
@@ -54298,7 +54071,8 @@ public final class LispMacroExpander {
 			LispNames.MAKE_ARRAY, LispNames.ABS, LispNames.MIN, LispNames.MAX, LispNames.LOGAND, LispNames.LOGIOR,
 			LispNames.LOGXOR, LispNames.ASH, LispNames.FLOAT, LispNames.STRING_EQ, LispNames.CHAR_EQ, LispNames.SETQ,
 			LispNames.OBJ_REF, LispNames.OBJ_IS, LispNames.OBJ_WHICH, LispNames.OBJ_P, LispNames.OBJ_NEW,
-			LispNames.STRUCT_TYPE_ERROR_INTERNAL, LispNames.STRUCT_MISS_INTERNAL, LispNames.STR_FRESH);
+			LispNames.OBJ_SLOT_INDEX, LispNames.STRUCT_TYPE_ERROR_INTERNAL, LispNames.STRUCT_MISS_INTERNAL,
+			LispNames.STR_FRESH);
 
 	/** Whether evaluating the form cannot publish through the channel. */
 	private static boolean quiet(LispVal form) {

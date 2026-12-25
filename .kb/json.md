@@ -45,10 +45,13 @@ one-argument dispatcher.
 - **A transport's head is written without the instance arm** (2026-12-08):
   `http-reactor.lisp`'s envelope calls `%json-stringify-head`, the walk elsewhere and on the
   codec `%json-native-head` over `%json-native-plain` (`%json-native-other` but an instance,
-  which is refused as an unsupported value). The arm reads slots by a name computed where it
-  runs, `%slot-boundp-runtime` and `%slot-value-runtime`: a dispatch over every class of the
-  program, 1,467,732 B of hello-mvcfn on Spring's code. Where the program names
-  `json-stringify` itself (`JsonLibrary.stringifies`, a scan of every form) the head shares
+  which is refused as an unsupported value). The arm finds an instance's slots in
+  `%class-slot-defs-table%`, an entry a layout of the program, and reads them by name
+  ([clos.md](clos.md), "A slot name known at run time"). The table quotes the class name `ERROR`,
+  which `conditionNarrowing` takes for `'error` handed about as a function and narrows nothing: every
+  condition's report and `format`'s renderer come with the arm (httpbin's Worker at
+  `--optimize=size` 104,142 / 51,010 B, 80,339 / 37,881 without the table, 2026-12-25). Where the
+  program names `json-stringify` itself (`JsonLibrary.stringifies`, a scan of every form) the head shares
   `%json-native-stringify`: the arm is linked anyway, and one serializer is smaller than two.
   No instance reaches a head: a header value is rendered as `princ` renders it before the
   envelope (a Clack app's `defstruct` header answered `#S(THING :NAME x)` before and after).
@@ -57,10 +60,9 @@ one-argument dispatcher.
   `json-stringify`, so every program that fetched "named `json-stringify` itself"
   (`stringifies` scans the splice too) and linked the instance arm. Measured on the Worker of
   `examples/java/spring-boot-rest-client` (`--no-wasi --host-fetch --optimize=closed`, raw /
-  gzip -9, on c3024a058, before the range-coded pack): 8,165,563 / 2,957,667 with its start-up left to it (523 `%SBR-*` functions of
-  `%slot-boundp-runtime`, 1,857,516 B; `%SVR-*` 171,932 B; `%json-native-other` 31,693 B) and
-  its image declined, the fold 195.6 M joins after the fine walk's 10.0 M, past the 200 M
-  budget; without the arm 5,109,294 / 2,492,200, the image kept (175.8 M joins). A request
+  gzip -9, on c3024a058, before the range-coded pack, a slot then read through a dispatch over
+  every class): 8,165,563 / 2,957,667, its image declined past the fold's 200 M joins; without the
+  arm 5,109,294 / 2,492,200, the image kept (175.8 M joins). A request
   holds a URL, a method, header pairs and a body's text or octets: a header value that is an
   instance was written as a JSON object, and is `json-stringify: unsupported value` now.
   Pinned: `HostFetchLibraryTest#generatedLoweringCarriesTheDerivedEnvelope`.

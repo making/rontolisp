@@ -482,9 +482,32 @@ conditions too. Pin: `StandardGenericFunctionValueFixture`.
 **Cold-branch tolerance**: on the COMPILE paths only, `expandMakeInstance(cons, registry, true)`
 lowers an unknown class to a runtime `error` instead of failing the compile.
 
-## Ambiguous slot writes, runtime `typep`, runtime slot names
-- `(setf (slot-value obj 'NAME) v)` with NAME at DIFFERENT indexes in unrelated types emits an
-  instance-TAG dispatch (`expandAmbiguousSlotSet`).
+## A slot name known at run time, runtime `typep`
+- **A computed slot name, and a literal one unrelated types place differently, is asked of the
+  instance's own layout**: `(%obj-slot-index obj name)`, the index of the first slot of that name or
+  nil, one runtime function a module (wasm `_slot_index`, 212 B, over the layout record; JVM
+  `_slotIndex`; the interpreter's `instanceSlotRef` by the same rule). `%slot-value-runtime`,
+  `%slot-value-set-runtime` and `%slot-boundp-runtime` (`runtimeSlotDefuns`) are it and
+  `%obj-ref`/`%obj-set`; a computed `slot-exists-p` is its nilness at the site. The program's classes
+  cost such an access nothing but an arm a shared cell of a `:allocation :class` slot, whose value no
+  instance holds, and no slot name is a spelling the funcall-dispatch gate sees.
+- **The name is `LispSymbol.unqualifiedName`, compared exactly**: a symbol of any package names the slot
+  (sxql reads `TYPE` through `sxql/statement::type`); a keyword, an uninterned symbol and a name of
+  another case name none, as in SBCL. **A slot only another class has is none of the instance's**: an
+  index looked up by name over the program's classes reads another slot there on the JVM and traps on
+  wasm.
+- Against a dispatch with an arm a name, or a class and slot (2026-12-25; no Worker, size-report program
+  or ci-spec case larger, no Java program changed):
+
+  | module, raw / `gzip -9` | over the classes | the layout |
+  | --- | --- | --- |
+  | hello-ningle's Worker | 886,646 / 381,735 | 862,415 / 375,207 |
+  | hello-clack's | 417,491 / 191,198 | 406,558 / 188,936 |
+  | httpbin's | 105,903 / 51,366 | 104,142 / 51,010 |
+  | one class, one computed read | 6,948 / 3,322 | 3,308 / 1,847 |
+
+  CPU of 9 M such reads and writes of one class of 6 slots: wasm 2.88 -> 0.52 s, the JVM 4.19 -> 1.16;
+  of 7.2 M over 40 classes of 8: 6.76 -> 1.13 and 8.14 -> 0.90.
 - `(typep x COMPUTED-SPEC)`: an unrecognized specifier, COMPOUND included, yields nil rather than
   signalling. **A runtime specifier is matched by SPELLING**; the reverse fallback (a QUALIFIED
   specifier against a plainly-registered class) is deliberately not emitted, since the only
@@ -499,7 +522,6 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   structs, `ClosRegistry.slotDefs`); a struct's types are all `T`, which lets json.lisp's
   `%json-out-instance` treat a struct like an instance. Inline it hit the 65535-byte ceiling;
   chunked by `nodeBudgetedTableForms`.
-- A non-literal slot name falls to `expandRuntimeSlotValue` / `expandRuntimeSlotBoundp`.
 - **The write gate** (`needsRuntimeSlotSetDispatch`) sees a runtime-name or ambiguous slot-value
   place through every modifier macro's place (`setf`, `psetf`, `rotatef`, `shiftf`, `push`,
   `pushnew`, `pop`, `incf`, `decf`, `remf`), `slot-makunbound`, `#'slot-makunbound`, and an
@@ -639,7 +661,7 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   subclass re-declaring with `:allocation :class` mints a new cell, one re-declaring WITHOUT reverts
   to `:instance` (CLHS 7.5.3). The slot KEEPS a layout index — a dead mirror — so index computations,
   `slot-exists-p` and `%class-slot-defs` are untouched; every ACCESS routes to the cell
-  (`checkedCellRead`, `classSlotAccessByTag`, `sharedCellsByTag`, the interpreter's `CellSlotRef`).
+  (`checkedCellRead`, `classSlotAccessByTag`, `runtimeSlotDefuns`, the interpreter's `CellSlotRef`).
   **Residual**: the instance PRINTER shows the mirror; `equalp`/`%obj-slots` walk mirrors.
 - **A literal-name access whose cell or index depends on the type is a call on the compile paths**:
   one `%class-slot-read-<name>`/`%class-slot-write-<name>` pair per such name, emitted after the walk
@@ -1287,7 +1309,7 @@ typecase, short-form method combination, `*FindClass*` / `*CloserMopShim*` / `cl
 `allocateInstance*` / metaobject type specifiers / `defclassMetaclass*` /
 `compileCoercesALambdaExpressionToAFunction` / `compileInterceptsDefinitionTimeMethodConstruction` /
 `defclassMetaclassEnsureClassUsingClassAndInitargMunging` (sharing
-`MopWideningFixture.MITO_SHAPE_SOURCE`) / `slotExistsPAnswersDeclaredSlotsRegardlessOfBoundness`,
+`MopWideningFixture.MITO_SHAPE_SOURCE`),
 `*PrintObjectMethodDefinedBelowItsFirstUse` / `*NestedDefmethodCallBeforeItsFormFallsThrough*`. Plus
 `ShadowedBuiltinsTest`, `FastIoCircularStreamsE2eTest`, `JzonE2eTest`, the PostmodernE2eTest DAO leg,
 `ContextlE2eTest` (the MOP protocols, layered classes, instance updating, precompiled definitions).
