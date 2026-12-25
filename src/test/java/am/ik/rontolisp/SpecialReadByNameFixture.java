@@ -12,7 +12,9 @@ package am.ik.rontolisp;
  * binding and a plain global alike. {@link #SOURCE} uses neither {@code set} nor
  * {@code progv}; {@link #SET_SOURCE} does. The expected texts are SBCL's. Shared by the
  * backend suites; {@code ci-spec.yaml}'s {@code eval-and-symbol-value-read-the-binding}
- * runs both on the native binary.
+ * runs both on the native binary. {@link #BUILT_SOURCE} evaluates pieces of its data,
+ * whose names a compiled output carries only as far as the front end counts them: the
+ * corpus, which reads forms, would not show it.
  */
 public final class SpecialReadByNameFixture {
 
@@ -75,5 +77,18 @@ public final class SpecialReadByNameFixture {
 	/** What {@link #SET_SOURCE} prints, one value per line. */
 	public static final String SET_EXPECTED = String.join("\n", "((3 3) 1 1 1 1)", "((:PV :PV :PV-SET :PV-SET) 1 1)",
 			"(:FREE NIL)");
+
+	/** The program that builds its forms, or takes them out of a list. */
+	public static final String BUILT_SOURCE = """
+			(defvar *srb* :global)
+			(defun srb-read () *srb*)
+			(print (list (eval `(let ((*srb* ,(+ 1 1))) (srb-read))) *srb*))
+			(print (list (eval (append '(let) (list (list (list '*srb* 3))) '((srb-read)))) *srb*))
+			(defvar *srb-forms* '((:add push 4 *srb*) (:drop pop *srb*)))
+			(print (list (let ((*srb* nil)) (eval (cdr (assoc :add *srb-forms*))) (srb-read)) *srb*))
+			""";
+
+	/** What {@link #BUILT_SOURCE} prints, one value per line. */
+	public static final String BUILT_EXPECTED = String.join("\n", "(2 :GLOBAL)", "(3 :GLOBAL)", "((4) :GLOBAL)");
 
 }

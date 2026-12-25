@@ -517,7 +517,7 @@ cases:
       20 21 21 21 3 null false 0.0
       26 26 set
   # new T[n] is filled with the default of T; an initializer lists the elements, nested
-  # for an array of arrays.
+  # for an array of arrays. An assignment to an element is worth what the element then is.
   - name: an-array-is-a-vector-with-the-default-of-its-element-type
     main: ArrayBasics
     source: |
@@ -608,6 +608,10 @@ cases:
               Object[] nest = {shorts, new char[] {'a', 'b'}, strings, grid, null};
               nest[4] = nest;
               System.out.println(Arrays.deepToString(nest) + " " + Arrays.deepToString(new long[][] {{1}, {}}) + " " + Arrays.deepToString(new Object[] {new float[] {0.5f}, new byte[] {-1}, new boolean[] {true}, new double[] {2}, 'c', null}));
+              int down = --ints[2];
+              ints[0] = ints[1] = shorts[0] = -7;
+              long wide = ints[1] = down * 2;
+              System.out.println(down + " " + ints[0] + ints[1] + " " + wide + " " + (bytes[1] = (byte) 200) + " " + (shorts[1] -= 40000) + " " + ((flags[0] = xs == null) ? "yes" : "no") + ((flags[1] |= flags[0]) ? "yes" : "no") + " " + ((ints[0] = down) < 0) + " " + (floats[0] = 0.1f) + (longs[0] = -1) + (int) (chars[0] = (char) down));
               try {
                   ints[3] = 1;
               } catch (ArrayIndexOutOfBoundsException e) {
@@ -628,6 +632,7 @@ cases:
       -55 -1 -5 1.1 0.2 [-2147483648, -1, 2, 3] false[true, false] 4 h😀i 55357 true false 2
       [J--j [S--s [C--c [Ljava.lang.String;+-. [Ljava.lang.Integer;+-. [[I+-. [LArrayBasicsShape;++. [LArrayBasicsItem;++. String[] int[][] y truetruefalse true 3String[] 2 refused refused truetrue
       [[0, -5], [a, b], [null, null], [[1, 2, 3], [14, 5], []], [...]] [[1], []] [[0.5], [-1], [true], [2.0], c, null]
+      -1 -7-2 -2 -56 25531 nono true 0.1-165535
       Index 3 out of bounds for length 3
       java.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 8
   # while, do, for and the enhanced for; break and continue leave a block only a body
@@ -921,6 +926,8 @@ cases:
           static float half() { return 2.5f; }
 
           static double id(double x) { return x; }
+
+          static <T> T same(T x) { return x; }
       }
 
       class Overloads {
@@ -992,6 +999,13 @@ cases:
               double decided = (OverloadsKnown.KNOWN ? exact : OverloadsKnown.half());
               System.out.println(bare + " " + kept + " " + sum + " " + lazy.getAsDouble() + " " + outer + " " + inner + " " + folded + " " + decided);
               System.out.println(OverloadsKnown.id(asked ? exact : OverloadsKnown.half()) + " " + OverloadsKnown.id(OverloadsKnown.KNOWN ? exact : OverloadsKnown.half()));
+              // the call of a generic method is no number to a conditional, whatever type it is
+              // found to answer: each operand is converted to what the conditional is wanted as
+              Integer absent = asked ? OverloadsKnown.same((Integer) null) : 1;
+              Object chosen = asked ? OverloadsKnown.same(5) : 1.5;
+              List<Object> apart = new ArrayList<>(List.of(asked ? OverloadsKnown.same(5) : 1.5, asked ? boxed : 1.5, OverloadsKnown.KNOWN ? OverloadsKnown.same(5) : 1.5, asked ? (Integer) OverloadsKnown.same(5) : 1.5));
+              apart.add(asked ? asked ? OverloadsKnown.same(5) : 6 : 1.5);
+              System.out.println(absent + " " + chosen + " " + apart + " " + (asked ? OverloadsKnown.same(5) : 1.5) + " " + ((asked ? OverloadsKnown.same(5) : 1.5) + 1) + " " + OverloadsKnown.id(asked ? OverloadsKnown.same(5) : 1L));
           }
       }
     expected: |
@@ -1006,6 +1020,7 @@ cases:
       1.6777217E7 2147483647 s97 Integer Integer
       1.6777217E7 1.6777216E7 1.6777217E7 1.6777217E7 1.6777217E7 1.6777216E7 1.6777216E7 1.6777216E7
       1.6777217E7 1.6777217E7
+      null 5 [5, 3.0, 5, 5.0, 5] 5.0 6.0 5.0
   # One implementation under the receiver's static type is a plain call; several are one
   # function testing the structure predicates, deepest class first. super.m() and a
   # private method are direct.
@@ -1474,7 +1489,8 @@ cases:
       ran 14
       ran 14
   # The operands of the place of op= and ++ are evaluated once: one that is more than a
-  # variable is bound first.
+  # variable is bound first. An array and its index are read before the value is
+  # evaluated, whatever the value assigns (JLS 15.26.1).
   - name: a-compound-assignment-evaluates-its-place-once
     main: Places
     source: |
@@ -1524,12 +1540,23 @@ cases:
               int y = (x = 4) + x;
               int z = k = x;
               System.out.println(total + " " + s + " " + x + " " + y + " " + z + k);
+              int[] cells = {0, 1, 2};
+              int at = 0;
+              cells[at] = at = 2;
+              cells[at] = cells[at = 1] = at;
+              int[] held = cells;
+              cells[0] += (cells = new int[] {9, 9}).length;
+              Object[] objects = {"a", "b"};
+              calls = 0;
+              objects[calls] = "n" + index() + calls;
+              System.out.println(Arrays.toString(held) + Arrays.toString(cells) + at + Arrays.toString(objects));
           }
       }
     expected: |
       30 21 29 1 3
       8 -400 18 16 18 11
       10 aab 4 8 44
+      [4, 1, 1][9, 9]1[n01, b]
   # throw signals one condition type holding the object; the catch clauses are one
   # handler-case clause testing its class, each with its own parameter, signalling again
   # when none takes it; finally is unwind-protect.
@@ -2285,6 +2312,9 @@ cases:
               Integer chosen = i > 0 ? i : null;
               int picked = no ? 1 : i;
               System.out.println(o + " " + value + " " + widened + " " + sum + " " + chosen + " " + picked + " " + i.equals(16) + " " + i.equals(17) + " " + i.hashCode() + " " + yes.equals(true) + " " + no.equals(true) + " " + letter.equals('q') + " " + letter.hashCode() + " " + i.toString() + no.toString() + letter.toString());
+              letter++;
+              Object told = Boolean.valueOf(i < 0);
+              System.out.println(letter + " " + ++letter + " " + letter-- + " " + letter + " " + told + " " + show(Boolean.valueOf(i > 0)) + " " + told.equals(false));
               BoxKinds.main(args);
           }
       }
@@ -2401,6 +2431,7 @@ cases:
       true false null false true true 2 q q 114 r true
       <1><2><1.5><true><false><c><s><null><16><false><q>
       42 7 7.0 1099511627792 16 16 true false 16 true false true 113 16falseq
+      r s s r false <true> true
       int 1, long 1, double 2.5, char c, boolean true, string s, null, big int 1000, long 7, int 7
       false true true true true false true false
       5 5 0 1 java.lang.Integer Long 5 5
@@ -2483,7 +2514,10 @@ cases:
   # A switch is a cond over the selector: an int and a char by eql, a string by equal,
   # an enum constant by eq; cases that run into the next are numbered and each runs
   # when the one picked is no later; a switch expression's value is its clause's, a
-  # yield from the middle a block's; a labeled break and continue name their block.
+  # yield from the middle a block's; a labeled break and continue name their block. A
+  # yield's value may begin with a parenthesis; a switch beside an operator, a compound
+  # assignment's too, has the type its own arms share, one given to a parameter gives it
+  # each arm as it is.
   - name: a-switch-is-a-cond-over-its-selector
     main: Switches
     source: |
@@ -2550,12 +2584,12 @@ cases:
                   case 2 -> {
                       int acc = 0;
                       for (int i = 0; i < 5; i++) {
-                          if (i == 3) yield acc * 100;
+                          if (i == 3) yield (acc) * 100;
                           acc += i;
                       }
                       yield -1;
                   }
-                  default -> { if (b.isEmpty()) yield 0; yield b.length(); }
+                  default -> { if (b.isEmpty()) yield (int) 0L; yield (b).length(); }
               };
           }
 
@@ -2589,12 +2623,45 @@ cases:
                   case 'a':
                   case 'e': yield 1;
                   case 'y': System.out.print("y runs into z, ");
-                  case 'z': { int v = c - 'a'; yield v; }
+                  case 'z': { int v = c - 'a'; yield (v); }
                   default: yield 0;
               };
           }
 
+          // A selector its method computes with more often than it tests it: cases
+          // side by side, and cases as far apart as an int goes.
+          static int dense(byte[] code, int at) {
+              int op = code[at] & 0xFF;
+              int mixed = op + (op >> 1) + (op >> 2) + (op >> 3) + (op >> 4) + (op >> 5) + (op >> 6) + (op >> 7) + op * 3 + op % 7;
+              switch (op) {
+                  case 0: case 1: case 2: return mixed + 1000;
+                  case 3: return mixed + 2000;
+                  case 4: return mixed + 3000;
+                  case 5: return mixed + 4000;
+                  case 7: return mixed + 5000;
+                  case 8: return mixed + 6000;
+                  case 200: return mixed + 7000;
+                  default: return -mixed;
+              }
+          }
+
+          static String spread(int n) {
+              int twice = n * 2;
+              int mixed = twice ^ (twice >>> 3) ^ (twice << 1) ^ (twice + 1) ^ (twice - 1) ^ (twice / 3);
+              switch (twice) {
+                  case -2147483648: return "least" + mixed;
+                  case -2000000: return "far below" + mixed;
+                  case 0: return "zero" + mixed;
+                  case 2000000: return "far above" + mixed;
+                  case 2147483646: return "most" + mixed;
+                  default: return (twice < 0 ? "below" : "above") + mixed;
+              }
+          }
+
           public static void main(String[] args) {
+              byte[] code = {0, 2, 3, 6, 7, 8, 9, (byte) 200, (byte) 255, 127, (byte) 128};
+              for (int at = 0; at < code.length; at++) System.out.print(dense(code, at) + (at < code.length - 1 ? " " : "\n"));
+              System.out.println(spread(-1000000) + ", " + spread(0) + ", " + spread(1000000) + ", " + spread(1073741824) + ", " + spread(1073741823) + ", " + spread(5) + ", " + spread(-5));
               for (int i = 0; i < 6; i++) System.out.print(name(i) + " " + fall(i) + (i < 5 ? ", " : "\n"));
               System.out.println(fall(9) + " " + arrow("a") + arrow("c") + arrow("z") + " " + old('e') + old('z') + old('q') + old('y'));
               for (SwitchColor c : SwitchColor.values()) System.out.print(color(c) + covered(c) + " ");
@@ -2606,7 +2673,17 @@ cases:
               String word = "b";
               int k = switch (ch) { case 'x' -> 1; case 'y' -> 2; default -> 0; };
               int score = switch (word) { case "a" -> 1; case "b" -> { int twice = k * 2; yield twice * 10; } default -> 0; };
-              System.out.println(k + " " + score + " " + switch (score) { case 20 -> "twenty"; default -> "?"; } + "!");
+              String said = "s";
+              said += switch (k) { case 1 -> 7; default -> 8; };
+              short small = 3;
+              small += switch (said) { case "s7" -> 70000L; default -> 1; };
+              System.out.println(k + " " + score + " " + switch (score) { case 20 -> "twenty"; default -> "?"; } + "!" + said + small);
+              for (int i = 0; i < 3; i++) {
+                  Object given = List.of(switch (i) { case 0 -> 1; case 1 -> 2.5; default -> 'c'; }).get(0);
+                  Supplier<Object> made = i == 1 ? null : () -> switch (k) { case 1 -> 7L; default -> 0.5; };
+                  System.out.print(given + " " + String.valueOf(switch (i) { case 0 -> 'a'; default -> 5; }) + " " + switch (i) { case 0 -> 2.5; default -> 5; } + switch (i) { case 0 -> boxed; case 1 -> null; default -> 'n'; } + (made == null ? "-" : made.get()) + (char) switch (i) { case 0 -> 'x'; default -> 'y' + i; } + ";");
+              }
+              System.out.println();
               switch (boxed) { case 3 -> System.out.println("three"); default -> System.out.println("no"); }
               String missing = null;
               SwitchColor none = null;
@@ -2632,12 +2709,15 @@ cases:
           }
       }
     expected: |
+      1000 1011 2016 -34 5032 6040 -45 8001 -1270 -629 -641
+      far below-534089512, zero-2, far above2781636, least-1163220312, most-1521134251, above30, below-536870885
       many 999, one 111, few 110, few 100, many 999, many 999
       y runs into z, 1000 abccother 125024
       1r 2g 3b weekend, last weekday, weekday 20 300 0 3
       day 9
       zero5|one7twotwo one7twotwo two d|d|d|
-      1 20 twenty!
+      1 20 twenty!s74467
+      1 97 2.537x;2.5 5 5.0null-z;c 5 5.0n7{;
       three
       a switch over null throws
       so does one over an enum
@@ -3065,14 +3145,22 @@ cases:
               class Doubling extends Counter {
                   int next() { return super.next() * 2 + base; }
               }
-              record Pair(int a, int b) { int sum() { return a + b; } }
-              enum Mode { ON, OFF }
+              record Pair(int a, int b) implements Comparable<Pair> {
+                  int sum() { return a + b; }
+
+                  public int compareTo(Pair other) { return sum() - other.sum(); }
+              }
+              enum Mode implements Supplier<Mode> {
+                  ON, OFF;
+
+                  public Mode get() { return this; }
+              }
               interface Scorer { int score(Pair pair); }
               Counter c = new Counter();
               c.next();
               Counter twice = new Doubling();
               Scorer scorer = pair -> pair.sum() + base;
-              System.out.println(c.next() + " " + c + " " + twice.next() + " " + twice + " " + new Pair(1, 2) + " " + scorer.score(new Pair(3, 4)) + " " + Mode.OFF + Mode.values().length);
+              System.out.println(c.next() + " " + c + " " + twice.next() + " " + twice + " " + new Pair(1, 2) + " " + scorer.score(new Pair(3, 4)) + " " + Mode.OFF + Mode.values().length + " " + new Pair(1, 2).compareTo(new Pair(3, 4)) + Mode.ON.get());
               LocalGreeter g = prefixed("p:");
               System.out.println(g.greet("a") + " " + g.greet("b") + " " + new Locals().fromField.greet("f") + " " + new Locals().walk(3));
               LocalBase b = new LocalBase("anon") {
@@ -3101,7 +3189,7 @@ cases:
           }
       }
     expected: |
-      102 L2 302 L1 Pair[a=1, b=2] 107 OFF2
+      102 L2 302 L1 Pair[a=1, b=2] 107 OFF2 -4ON
       p:a1 p:b2 f5 14
       anon=150 anon Locals$1Counter Locals$2 Locals$3 Locals$1Pair
       run 0L100 0 run 1L100 2 run 2L100 4 done Locals$6 Locals$7
@@ -15011,6 +15099,10 @@ cases:
               System.out.println(sb + " " + sb.length() + " " + sb.indexOf("l") + " " + chars.length() + " " + chars.charAt(1) + " " + chars.subSequence(1, 3) + " " + "abc".subSequence(0, 2) + " " + sb.substring(2) + " " + sb.substring(1, 3) + " " + sb.isEmpty() + " " + chars.isEmpty() + " " + sb.charAt(0));
               sb.setLength(2);
               StringBuilder other = new StringBuilder(sb).append(sb).insert(1, 42).insert(0, 'c');
+              // a variable's value, not the box insert(int, Object) would take
+              char dash = '-';
+              long wide = 5000000000L;
+              other.insert(other.length(), dash).insert(2, wide).insert(0, sb.length() == 9).insert(0, (byte) 200).insert(0, 0.5f).insert(0, sb.charAt(0));
               System.out.println(sb + " " + other + " " + new StringBuilder(8).append("x").append(1L).append((Object) null).append((String) null) + " " + new StringBuffer("buf").reverse());
               rest();
           }
@@ -15178,7 +15270,7 @@ cases:
       |pad|x|x | x|ababab|a+b+c|a--b--c|-a-b-|5|hi|bc|ello|MIXEDmixed|3.5truec7
       [a, b, , c][, a, b][a, b, c][a, b][a, b,c][a, b, , ][][a, b, c][k=v, x=y][a, b, c]
       Jello]1.5true 13 2 13 e el ab llo]1.5true el false false J
-      Je cJ42eJe x1nullnull fub
+      Je J0.5-56falsecJ500000000042eJe- x1nullnull fub
       -1 1 -2 31 0 111 -1 1 -1
       no sequence
       233 128512 56832 55357 128512 55357 97 121

@@ -2344,6 +2344,15 @@ final class JavaIntrinsics {
 		string.declaration().methods
 			.add(new JavaClass.Method(string.declaration(), "<init>", List.of(self), Primitive.VOID, false, false, null,
 					(lowering, call) -> runtimeCall("sb-string", lowering.present(call.argument(0))), false));
+		// a member for each type a primitive may be of: what the one of an Object takes
+		// is
+		// boxed, and its text the box's
+		JavaEmitter inserted = (lowering, call) -> runtimeCall("sb-insert", call.self(), call.argument(0),
+				text(lowering, new Invocation(call.receiver(), call.arguments().subList(1, 2), false, call.pos()), 0));
+		for (JavaType inserting : List.of(string, new ArrayType(Primitive.CHAR), Primitive.BOOLEAN, Primitive.CHAR, i,
+				Primitive.LONG, Primitive.FLOAT, Primitive.DOUBLE)) {
+			builder.method("insert", self, inserted, i, inserting);
+		}
 		return builder.constructor((lowering, call) -> characters())
 			.constructor((lowering, call) -> characters(), i)
 			.constructor((lowering, call) -> runtimeCall("sb-append", characters(), lowering.present(call.argument(0))),
@@ -2356,10 +2365,7 @@ final class JavaIntrinsics {
 							? runtimeCall("sb-append-char", call.self(), call.argument(0))
 							: runtimeCall("sb-append", call.self(), text(lowering, call, 0)))
 			.method("append", self, JavaIntrinsics::appendRange, object, i, i)
-			.method("insert", self,
-					(lowering, call) -> runtimeCall("sb-insert", call.self(), call.argument(0), text(lowering,
-							new Invocation(call.receiver(), call.arguments().subList(1, 2), false, call.pos()), 0)),
-					i, object)
+			.method("insert", self, inserted, i, object)
 			.method("insert", self, (lowering, call) -> lowering.library(SUPPORT, "insertRange",
 					List.of(call.self(), call.argument(0), lowering.stringOf(call.arguments().get(1), call.pos()),
 							call.argument(2), call.argument(3))),
@@ -2772,11 +2778,9 @@ final class JavaIntrinsics {
 											: lowering.library(lowering.propertySet(null) ? SYSTEM_PROPERTIES : SUPPORT,
 													"flag", operands(call)),
 					string)
-			.statik("valueOf", self, (lowering, call) -> call.argument(0), b)
+			.statik("valueOf", self, (lowering, call) -> JavaForms.boxedBoolean(call.argument(0)), b)
 			.statik("valueOf", self,
-					(lowering, call) -> call("if", runtimeCall("parse-boolean", call.argument(0)), JavaForms.T,
-							JavaForms.BOXED_FALSE),
-					string)
+					(lowering, call) -> JavaForms.boxedBoolean(runtimeCall("parse-boolean", call.argument(0))), string)
 			.statik("toString", string,
 					(lowering, call) -> call("if", call.argument(0), JavaForms.string("true"),
 							JavaForms.string("false")),
@@ -3960,8 +3964,11 @@ final class JavaIntrinsics {
 		// of a region are
 		natives.put(ZONE_CHANGES + ".table0()", (lowering, call) -> lowering.regions());
 		// the names in words of the regions a program holds, written and read
-		natives.put("java.time.format.ZoneNames.written0()", (lowering, call) -> lowering.zoneNames(false));
-		natives.put("java.time.format.ZoneNames.read0()", (lowering, call) -> lowering.zoneNames(true));
+		natives.put("java.time.format.ZoneNames.place(String)", library(ZONE_CHANGES, "place"));
+		natives.put("java.time.format.ZoneNames.held()", library(ZONE_CHANGES, "held"));
+		natives.put("java.time.format.ZoneNames.written0()", (lowering, call) -> lowering.zonesWritten());
+		natives.put("java.time.format.ZoneNames.shorts0()", (lowering, call) -> lowering.zonesRead(false));
+		natives.put("java.time.format.ZoneNames.fulls0()", (lowering, call) -> lowering.zonesRead(true));
 		natives.put(ZONE_ID + ".held0(String)", library(ZONE_CHANGES, "find"));
 		natives.put(ZONE_ID + ".names0(java.util.Set)", library(ZONE_CHANGES, "names"));
 		natives.put("java.time.TzRegion.wall0(java.time.zone.ZoneRules,long)", library(ZONE_CHANGES, "wall"));

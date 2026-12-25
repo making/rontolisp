@@ -297,13 +297,13 @@ public final class DeclaredArrayTypes {
 	public static int doubleArrayRank(@Nullable LispVal spec, @Nullable ClosRegistry registry) {
 		LispVal resolved = LispMacroExpander.resolveElementTypeAlias(spec, registry);
 		if (!(resolved instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)
-				|| !"SIMPLE-ARRAY".equals(head.unqualifiedName())) {
+				|| !"SIMPLE-ARRAY".equals(head.standardTypeName())) {
 			return 0;
 		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 3
 				|| !(LispMacroExpander.resolveElementTypeAlias(parts.get(1), registry) instanceof LispSymbol element)
-				|| !"DOUBLE-FLOAT".equals(element.unqualifiedName())) {
+				|| !"DOUBLE-FLOAT".equals(element.standardTypeName())) {
 			return 0;
 		}
 		LispVal dims = parts.get(2);
@@ -336,13 +336,13 @@ public final class DeclaredArrayTypes {
 	@Nullable public static Pin pinOfSpec(@Nullable LispVal spec, @Nullable ClosRegistry registry) {
 		LispVal resolved = LispMacroExpander.resolveElementTypeAlias(spec, registry);
 		if (resolved instanceof LispSymbol sym) {
-			return "SIMPLE-VECTOR".equals(sym.unqualifiedName()) ? new Pin(Kind.GENERAL, false, null, true) : null;
+			return "SIMPLE-VECTOR".equals(sym.standardTypeName()) ? new Pin(Kind.GENERAL, false, null, true) : null;
 		}
 		if (!(resolved instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
 			return null;
 		}
 		List<LispVal> parts = cons.toList();
-		switch (head.unqualifiedName()) {
+		switch (head.standardTypeName()) {
 			case "AND" -> {
 				// every component holds: the one kind they agree on, nil only where none
 				// excludes it, the elements in every interval given
@@ -370,7 +370,7 @@ public final class DeclaredArrayTypes {
 						// the empty type adds nothing
 						continue;
 					}
-					if (branch instanceof LispSymbol n && "NULL".equals(n.unqualifiedName())) {
+					if (branch instanceof LispSymbol n && "NULL".equals(n.standardTypeName())) {
 						orNull = true;
 						continue;
 					}
@@ -394,7 +394,7 @@ public final class DeclaredArrayTypes {
 				return parts.size() >= 2 ? arrayPin(parts.get(1), registry, true, false, -1) : null;
 			}
 			case "ARRAY", "SIMPLE-ARRAY" -> {
-				boolean simple = "SIMPLE-ARRAY".equals(head.unqualifiedName());
+				boolean simple = "SIMPLE-ARRAY".equals(head.standardTypeName());
 				boolean rank1 = parts.size() >= 3 && isRank1Dims(parts.get(2));
 				return parts.size() >= 2
 						? arrayPin(parts.get(1), registry, rank1, simple,
@@ -446,7 +446,7 @@ public final class DeclaredArrayTypes {
 		LispVal resolved = LispMacroExpander.resolveElementTypeAlias(elementSpec, registry);
 		if (resolved instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head) {
 			List<LispVal> parts = cons.toList();
-			if ("UNSIGNED-BYTE".equals(head.unqualifiedName()) && parts.size() == 2
+			if ("UNSIGNED-BYTE".equals(head.standardTypeName()) && parts.size() == 2
 					&& parts.get(1) instanceof LispInteger width) {
 				if (!rank1) {
 					return null;
@@ -468,7 +468,7 @@ public final class DeclaredArrayTypes {
 			return Kind.GENERAL;
 		}
 		if (resolved instanceof LispSymbol sym) {
-			return switch (sym.unqualifiedName()) {
+			return switch (sym.standardTypeName()) {
 				case "DOUBLE-FLOAT", "SINGLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT" -> rank1 ? Kind.FLOAT : null;
 				case "CHARACTER", "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR" -> null;
 				case "*" -> null;

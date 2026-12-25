@@ -167,24 +167,16 @@ public final class WasmWriter {
 	}
 
 	/**
-	 * Write a heap type (abstract or concrete index). The two share one int parameter,
-	 * disambiguated by range: every abstract heap type code lives in {@code 0x60-0x7F}
-	 * ({@code exn}=0x69 through {@code noexn}=0x74), so values there encode as the
-	 * negative single-byte form and anything below is a concrete type index. A module
-	 * whose {@code ref.test}/{@code ref.cast}/{@code ref.null} targets ever reach type
-	 * index 0x60 (96) would collide with the abstract range -- the emitter keeps its
-	 * runtime types well below that.
+	 * Write a heap type (abstract or concrete index). The two share one int parameter: a
+	 * value in the range of the abstract codes, {@code 0x69-0x74}, is one, any other the
+	 * index of a type.
 	 * @param heapType the heap type code or index
 	 * @return this instance for chaining
 	 */
 	public WasmWriter writeHeapType(int heapType) {
-		if (heapType >= 0x60) {
-			// Abstract heap type (e.g. i31=0x6C, eq=0x6D, any=0x6E)
-			// Convert to signed value so LEB128 produces the correct single byte
-			return this.writeSignedLeb128(heapType - 0x80);
-		}
-		// Concrete type index
-		return this.writeSignedLeb128(heapType);
+		// An abstract code (e.g. i31=0x6C, eq=0x6D, any=0x6E) as the signed value whose
+		// LEB128 is that one byte.
+		return this.writeSignedLeb128(isAbstractHeapType(heapType) ? heapType - 0x80 : heapType);
 	}
 
 	/**

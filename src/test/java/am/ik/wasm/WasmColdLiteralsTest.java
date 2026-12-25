@@ -179,6 +179,9 @@ class WasmColdLiteralsTest {
 				w.write(Instruction.END);
 				branchIf(w, 0);
 			});
+			// No path comes to a frame behind the end of its arm, whose branches name it.
+			w.write(Instruction.RETURN);
+			frame(w, Instruction.BLOCK, () -> frame(w, Instruction.IF, () -> w.write(Instruction.BR, 1)));
 		}))).containsExactly(1, 3, 7, 9, 10);
 	}
 

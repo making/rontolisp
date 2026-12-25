@@ -81,7 +81,7 @@ class JavaZoneRulesTest {
 
 	/**
 	 * Changes of {@code count} years in a row that one rule, read from the wall clock,
-	 * gives.
+	 * gives; of every year from this one on where the count is 0.
 	 */
 	record Run(int year, int count, Rule rule) {
 	}
@@ -143,7 +143,7 @@ class JavaZoneRulesTest {
 				List.copyOf(changes.values()), yearly);
 	}
 
-	/** When a rule read from the wall clock changes the offset in a year. */
+	/** When a rule changes the offset in a year. */
 	private static long at(int year, Rule rule) {
 		LocalDate date;
 		if (rule.day() < 0) {
@@ -158,17 +158,20 @@ class JavaZoneRulesTest {
 				date = date.plusDays(1);
 			}
 		}
-		return date.toEpochDay() * DAY + rule.second() - rule.before();
+		return date.toEpochDay() * DAY + rule.second() - switch (rule.definition()) {
+			case 0 -> 0;
+			case 1 -> rule.before();
+			default -> rule.standard();
+		};
 	}
 
 	/**
-	 * A zone's changes as runs of years one rule gives: for each change not yet in a run,
-	 * the rule that goes on for the most years after it -- its day as it is, as the first
-	 * such day of the week on or after one of the seven days before it, or as the last on
-	 * or before one of the seven after it.
+	 * Changes of a zone, from its first on, as runs of years one rule gives: for each not
+	 * yet in a run, the rule that goes on for the most years after it -- its day as it
+	 * is, as the first such day of the week on or after one of the seven days before it,
+	 * or as the last on or before one of the seven after it.
 	 */
-	private static List<Run> runs(Zone zone) {
-		List<Change> changes = zone.changes();
+	private static List<Run> runs(Zone zone, List<Change> changes) {
 		Map<Long, Integer> places = new HashMap<>();
 		for (int i = 0; i < changes.size(); i++) {
 			places.put(changes.get(i).at(), i);
@@ -244,40 +247,61 @@ class JavaZoneRulesTest {
 		while (value != 0);
 	}
 
-	private static void rule(StringBuilder out, Rule rule, List<Integer> offsets) {
+	private static void rule(StringBuilder out, Rule rule, int target) {
 		number(out, rule.month() - 1 + 12 * rule.dayOfWeek());
 		number(out, rule.day() > 0 ? rule.day() : 31 - rule.day());
 		number(out, rule.second() % 900 == 0 ? rule.second() / 900 << 1 : rule.second() << 1 | 1);
-		int count = offsets.size();
-		number(out, offsets.indexOf(rule.before())
-				+ count * (offsets.indexOf(rule.after()) + count * offsets.indexOf(rule.standard())));
+		number(out, target);
+	}
+
+	/** The place of an offset among those named, the last where it is not named yet. */
+	private static int place(List<Integer> offsets, int offset) {
+		if (!offsets.contains(offset)) {
+			offsets.add(offset);
+		}
+		return offsets.indexOf(offset);
 	}
 
 	/**
-	 * A zone's rules as text ({@code java.time.zone.ZoneChanges} of the library reads
-	 * it): its offsets, which two it starts with, the rules of the years after its last
-	 * change, and its changes as runs.
+	 * A zone's rules as text ({@code java.time.zone.ZoneChanges} of the library reads it,
+	 * its comment says how it is written): the offsets named, then its changes as runs,
+	 * the last ones the rules' that go on.
 	 */
 	static String text(Zone zone) {
-		List<Run> runs = runs(zone);
-		List<Integer> offsets = new ArrayList<>();
-		for (int offset : new int[] { zone.wall(), zone.standard() }) {
-			if (!offsets.contains(offset)) {
-				offsets.add(offset);
-			}
+		assertThat(zone.wall()).isEqualTo(zone.standard());
+		List<Change> changes = zone.changes();
+		int good = zone.rules().size();
+		List<Run> runs = new ArrayList<>(runs(zone, changes.subList(0, changes.size() - good)));
+		// the rules that go on made the last changes listed, in their order and in one
+		// year
+		for (int i = 0; i < good; i++) {
+			Rule rule = zone.rules().get(i);
+			Change last = changes.get(changes.size() - 1);
+			int year = LocalDate.ofEpochDay(Math.floorDiv(last.at(), DAY)).getYear();
+			int place = changes.size() - good + i;
+			assertThat(changes.get(place)).isEqualTo(new Change(at(year, rule), rule.after(), rule.standard()));
+			assertThat(changes.get(place - 1).wall()).isEqualTo(rule.before());
+			runs.add(new Run(year, 0, rule));
 		}
-		List<Rule> all = new ArrayList<>(zone.rules());
-		runs.forEach(run -> all.add(run.rule()));
-		for (Rule rule : all) {
-			for (int offset : new int[] { rule.before(), rule.after(), rule.standard() }) {
-				if (!offsets.contains(offset)) {
-					offsets.add(offset);
-				}
-			}
+		// what each change turns to is told by the standard offset it finds
+		Map<Long, Integer> standards = new HashMap<>();
+		int standard = zone.standard();
+		for (Change change : changes) {
+			standards.put(change.at(), standard);
+			standard = change.standard();
 		}
-		// a change is kept with the places of two offsets in three bits each
-		// (ZoneChanges)
-		assertThat(offsets).hasSizeLessThanOrEqualTo(8);
+		List<Integer> offsets = new ArrayList<>(List.of(zone.standard()));
+		List<int[]> targets = new ArrayList<>();
+		for (Run run : runs) {
+			Rule rule = run.rule();
+			boolean stays = true;
+			for (int of = 0; of < Math.max(run.count(), 1); of++) {
+				stays &= Integer.valueOf(rule.standard()).equals(standards.get(at(run.year() + of, rule)));
+			}
+			targets.add(stays && rule.after() == rule.standard() ? new int[] { -2, 0 }
+					: stays && rule.after() == rule.standard() + 3600 ? new int[] { -1, 0 } : new int[] {
+							place(offsets, rule.after()), stays ? 0 : 1 + place(offsets, rule.standard()) });
+		}
 		StringBuilder out = new StringBuilder();
 		number(out, offsets.size());
 		for (int offset : offsets) {
@@ -285,19 +309,20 @@ class JavaZoneRulesTest {
 			int value = quarters ? offset / 900 : offset;
 			number(out, ((value << 1) ^ (value >> 31)) << 1 | (quarters ? 0 : 1));
 		}
-		number(out, offsets.indexOf(zone.wall()) + offsets.size() * offsets.indexOf(zone.standard()));
-		number(out, zone.rules().size());
-		for (Rule rule : zone.rules()) {
-			number(out, rule.definition());
-			rule(out, rule, offsets);
-		}
 		int year = 1800;
-		for (Run run : runs) {
+		for (int i = 0; i < runs.size(); i++) {
+			Run run = runs.get(i);
 			number(out, run.year() - year << 1 | (run.count() == 1 ? 1 : 0));
-			if (run.count() > 1) {
-				number(out, run.count() - 2);
+			if (run.count() != 1) {
+				number(out, Math.max(run.count() - 1, 0));
 			}
-			rule(out, run.rule(), offsets);
+			if (run.count() == 0) {
+				number(out, run.rule().definition());
+			}
+			int target = 2 + targets.get(i)[0] + offsets.size() * targets.get(i)[1];
+			// a change is kept with what it turns to in eight bits (ZoneChanges)
+			assertThat(target).isLessThan(256);
+			rule(out, run.rule(), target);
 			year = run.year();
 		}
 		return out.toString();
@@ -598,7 +623,7 @@ class JavaZoneRulesTest {
 			.startsWith("Asia/, #Calcutta!#Kolkata!")
 			.contains(" #Tokyo!Japan!");
 		String all = zones.table(null);
-		assertThat(all).contains("Japan!").hasSizeLessThan(48_000);
+		assertThat(all).contains("Japan!").hasSizeLessThan(44_000);
 		assertThat(all.chars()).allMatch(c -> c >= ' ' && c <= '~' && c != '"' && c != '\\');
 		// A program that names no region holds none, though it reads a zoned text with an
 		// offset alone; a constant brings its region alone, a name computed where the
@@ -648,23 +673,26 @@ class JavaZoneRulesTest {
 		// region the program does not hold read as the one it holds that writes it.
 		JavaZoneNames names = JavaZoneNames.shipped();
 		assertThat(names.written(List.of("Asia/Tokyo")))
-			.startsWith("GMT+09:00\u0001\u0001GMT+10:00\u0001\u0001GMT+09:00\u0001Tokyo\u0002JST\u0001")
+			.startsWith("GMT+09:00\u0001\u0001GMT+10:00\u0001\u0001GMT+09:00\u0001\u0002JST\u0001")
 			.contains("\u0001Japan Standard Time\u0001")
-			.endsWith("\u0003Asia/Tokyo\u00010\u00011\u00012\u00012\u0001\u0002");
+			.endsWith("\u00030\u00011\u00012\u00012\u0001\u0002");
+		// (a city is written where it is not the last part of the id)
 		assertThat(names.written(List.of("Europe/Berlin", "Europe/Paris")))
-			.endsWith("\u0003Europe/Berlin\u00010\u00011\u00012\u00012\u0001\u0002"
-					+ "Europe/Paris\u00013\u00011\u00012\u00012\u0001\u0002");
-		// (a name read alike in English, British and Canadian is one entry, N its kinds)
-		assertThat(names.read(List.of("Asia/Tokyo"))).contains("\u0001N10Japan Standard Time\u0001");
-		assertThat(names.read(List.of("Africa/Accra"))).startsWith("Africa/Accra\u0001")
-			.contains("\u0001N12Accra Time");
+			.endsWith("\u00030\u00011\u00012\u00012\u0001\u0002" + "0\u00011\u00012\u00012\u0001\u0002");
+		assertThat(names.written(List.of("America/St_Johns"))).contains("\u0001St. John\u2019s\u0002");
+		// (a name read alike in English, British and Canadian is one entry, N its kinds;
+		// the short names are a table of their own)
+		assertThat(names.read(List.of("Asia/Tokyo"), true)).contains("\u0001N0Japan Standard Time\u0001")
+			.endsWith("\u0001\u0002");
+		assertThat(names.read(List.of("Asia/Tokyo"), false)).contains("0JST\u0001").doesNotContain("Japan");
+		assertThat(names.read(List.of("Africa/Accra"), true)).contains("N2Accra Time\u0001");
 		// (a JDK reads Accra's names as Abidjan's, and in British English as London's)
-		assertThat(names.read(List.of("Africa/Accra", "Africa/Abidjan", "Europe/London")))
-			.startsWith("Africa/Abidjan\u0001")
-			.contains("\u0001J12Accra Time")
-			.doesNotContain("Africa/Accra");
-		assertThat(names.written(null)).hasSizeLessThan(54_000);
-		assertThat(names.read(null)).hasSizeLessThan(27_000);
+		assertThat(names.read(List.of("Africa/Accra", "Africa/Abidjan", "Europe/London"), true))
+			.contains("J2Accra Time\u0001")
+			.contains("\u0002\u0002");
+		assertThat(names.written(null)).hasSizeLessThan(38_000);
+		assertThat(names.read(null, true)).hasSizeLessThan(23_000);
+		assertThat(names.read(null, false)).hasSizeLessThan(1_400);
 		// A session goes on holding what a buffer named: the zone lives on in a variable.
 		JavaSession session = new JavaSession(JavaFiles.NONE);
 		session.read("var tokyo = java.time.ZoneId.of(\"Asia/Tokyo\");");

@@ -38188,7 +38188,15 @@ cases:
       (defstruct osn-ss a)
       (print (list (subtypep 'osn-cc 'ci-osn-a::osn-cc) (subtypep 'osn-ss 'ci-osn-a::osn-ss)
                    (subtypep 'osn-cc 'osn-cc) (subtypep 'osn-ss 'osn-ss) (subtypep 'cl:integer 'integer)))
+      ;; cl-user's own types defined after a package's of the same names.
       (in-package :cl-user)
+      (defclass osn-cc () ())
+      (defstruct osn-ss a)
+      (let ((c (make-instance 'osn-cc)))
+        (print (list (typep c (ci-osn-s::osn-dyn 'osn-cc)) (typep (make-instance 'ci-osn-a::osn-cc) (ci-osn-s::osn-dyn 'osn-cc))
+                     (typep (make-osn-ss) (ci-osn-s::osn-dyn 'osn-ss)) (typep (ci-osn-a::make-osn-ss) (ci-osn-s::osn-dyn 'osn-ss))
+                     (eq (class-of c) (find-class (ci-osn-s::osn-dyn 'osn-cc)))
+                     (subtypep (ci-osn-s::osn-dyn 'osn-cc) (ci-osn-s::osn-dyn 'ci-osn-a::osn-cc)))))
     expected: |
       (:STRUCT :STRUCT :CLASS :CLASS :OTHER)
       (T NIL NIL T T NIL NIL T)
@@ -38206,6 +38214,7 @@ cases:
       (:STRUCT :CLASS)
       (NIL NIL T T)
       (NIL NIL T T T)
+      (T NIL T NIL T NIL)
   - name: defclass-default-initargs
     sbcl: 'extension: %obj-ref'
     source: |
@@ -42569,7 +42578,7 @@ cases:
   # gives, its sb-int:closed-stream-error a stream-error and its simple-type-error a type-error
   # over (satisfies output-stream-p) or (satisfies input-stream-p).
   - name: stream-operators-refuse-a-closed-stream
-    sbcl: 'implementation-dependent: #<...> stream printing in the stream-error report'
+    sbcl: 'implementation-dependent: #<...> stream printing in the stream-error report. deviation: read-sequence/write-sequence take a nil stream (reference/functions/streamp.md)'
     source: |
       (defvar *csr-target* nil)
       (defun csr-rows (s)
@@ -42581,10 +42590,29 @@ cases:
               (lambda () (read-line s)) (lambda () (read-byte s)) (lambda () (read-sequence (make-string 1) s))
               (lambda () (peek-char nil s)) (lambda () (unread-char #\a s)) (lambda () (listen s))
               (lambda () (read s)) (lambda () (clear-input s)) (lambda () (funcall #'write-string "x" s))
-              (lambda () (apply #'read-char (list s)))
-              (lambda () (let ((*standard-output* s)) (print 1))) (lambda () (let ((*standard-output* s)) (terpri)))
-              (lambda () (let ((*standard-output* s)) (format t "x")))
-              (lambda () (let ((*standard-input* s)) (read-line))) (lambda () (let ((*standard-input* s)) (read)))))
+              (lambda () (apply #'read-char (list s)))))
+      ;; A closed stream the variable holds: N is a nil and D a t only the run time knows.
+      (defun csr-variable-rows (s n d)
+        (append
+         (mapcar (lambda (f) (lambda () (let ((*standard-output* s)) (funcall f))))
+                 (list (lambda () (print 1)) (lambda () (terpri)) (lambda () (format t "x")) (lambda () (princ 1 nil))
+                       (lambda () (write-string "x" n)) (lambda () (write-line "x" n)) (lambda () (write-char #\x n))
+                       (lambda () (write-sequence "x" n)) (lambda () (princ 1 n)) (lambda () (prin1 1 n))
+                       (lambda () (print 1 n)) (lambda () (terpri n)) (lambda () (fresh-line n))
+                       (lambda () (finish-output n)) (lambda () (write 1 :stream n)) (lambda () (pprint 1 n))
+                       (lambda () (format d "x")) (lambda () (print-unreadable-object (1 nil)))
+                       (lambda () (print-unreadable-object (1 n))) (lambda () (funcall #'write-string "x"))
+                       (lambda () (funcall #'write-char #\x)) (lambda () (mapc #'princ '(1)))
+                       (lambda () (funcall #'print 1 n)) (lambda () (funcall #'terpri))
+                       (lambda () (funcall #'force-output)) (lambda () (funcall #'format d "x"))))
+         (mapcar (lambda (f) (lambda () (let ((*standard-input* s)) (funcall f))))
+                 (list (lambda () (read-line)) (lambda () (read)) (lambda () (read-char nil nil))
+                       (lambda () (read-char n)) (lambda () (read-char-no-hang n)) (lambda () (read-line n))
+                       (lambda () (read-sequence (make-string 1) n)) (lambda () (peek-char nil n))
+                       (lambda () (unread-char #\a n)) (lambda () (listen n)) (lambda () (read n))
+                       (lambda () (read-delimited-list #\) n)) (lambda () (funcall #'read-char))
+                       (lambda () (funcall #'read-line)) (lambda () (funcall #'peek-char))
+                       (lambda () (funcall #'listen))))))
       (defun csr-answers (s)
         (remove-duplicates
          (mapcar (lambda (f)
@@ -42592,7 +42620,7 @@ cases:
                      (stream-error (c) (list :stream-error (typep c 'error) (streamp (stream-error-stream c))
                                              (format nil "~a" c)))
                      (error () :other)))
-                 (csr-rows s))
+                 (append (csr-rows s) (csr-variable-rows s nil t)))
          :test #'equal))
       (with-open-file (o "csr.txt" :direction :output :if-exists :supersede) (write-line "abc" o))
       (let ((kept nil))
@@ -42612,6 +42640,12 @@ cases:
         (let ((b (open "csr.txt")))
           (print (list (close a) (read-line b)))
           (close b)))
+      ;; A format that answers the string asks the variable nothing.
+      (defun csr-strings (n)
+        (list (format nil "a") (format n "b") (funcall #'format nil "c") (funcall #'format n "d")))
+      (print (let ((s (make-string-output-stream)))
+               (close s)
+               (let ((*standard-output* s)) (csr-strings nil))))
     expected: |
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
@@ -42620,6 +42654,7 @@ cases:
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
       (T "abc")
+      ("a" "b" "c" "d")
   - name: stream-operators-refuse-a-stream-of-the-wrong-direction
     sbcl: 'implementation-dependent: report text; reading an output stream, clear-input on a file stream. deviation: read-line''s eof-error-p defaults to nil (functions/read-line.md)'
     source: |
@@ -42628,13 +42663,17 @@ cases:
         (list (lambda () (write-string "x" s)) (lambda () (write-line "x" s)) (lambda () (write-char #\x s))
               (lambda () (write-sequence "x" s)) (lambda () (princ 1 s)) (lambda () (prin1 1 s))
               (lambda () (print 1 s)) (lambda () (terpri s)) (lambda () (fresh-line s)) (lambda () (format s "x"))
-              (lambda () (funcall #'write-string "x" s)) (lambda () (let ((*standard-output* s)) (print 1)))))
+              (lambda () (funcall #'write-string "x" s)) (lambda () (let ((*standard-output* s)) (print 1)))
+              (lambda () (let ((*standard-output* s)) (princ 1 (car nil))))
+              (lambda () (let ((*standard-output* s)) (funcall #'princ 1)))))
       (defun wds-readers (s)
         (list (lambda () (read-char s)) (lambda () (read-char-no-hang s)) (lambda () (read-line s))
               (lambda () (read-sequence (make-string 1) s)) (lambda () (peek-char nil s))
               (lambda () (unread-char #\a s)) (lambda () (listen s)) (lambda () (read s))
               (lambda () (apply #'read-char (list s))) (lambda () (let ((*standard-input* s)) (read-line)))
-              (lambda () (let ((*standard-input* s)) (read)))))
+              (lambda () (let ((*standard-input* s)) (read)))
+              (lambda () (let ((*standard-input* s)) (read-char (car nil))))
+              (lambda () (let ((*standard-input* s)) (funcall #'read-line)))))
       (defun wds-answers (rows)
         (remove-duplicates
          (mapcar (lambda (f)
@@ -43578,6 +43617,35 @@ standalone:
       "snc 1"
       (:OWN 3)
       (:LOCAL 3)
+  - name: a-closed-standard-stream-in-a-program-with-no-gray-stream-and-no-pushback
+    source: |
+      ;; Standalone: no Gray dispatch and no pushback stand between a call and its check, and
+      ;; the corpus has both. N is a nil only the run time knows.
+      (defun css-out (n)
+        (list (lambda () (princ 1 n)) (lambda () (write-string "a" n)) (lambda () (print-unreadable-object (1 n)))
+              (lambda () (format t "b")) (lambda () (funcall #'princ 2)) (lambda () (funcall #'write-char #\c))
+              (lambda () (funcall #'write-string "d" n)) (lambda () (funcall #'format t "e"))))
+      (defun css-in (n)
+        (list (lambda () (read-char n)) (lambda () (read-line n)) (lambda () (listen n))
+              (lambda () (funcall #'read-char)) (lambda () (funcall #'read-line)) (lambda () (funcall #'listen))))
+      (defun css-answer (f)
+        (handler-case (progn (funcall f) :answered)
+          (stream-error (c) (format nil "~a" c))
+          (error () :other)))
+      (defun css-closed (s) (close s) s)
+      (print (remove-duplicates
+              (append (let ((*standard-output* (css-closed (make-string-output-stream))))
+                        (mapcar #'css-answer (css-out nil)))
+                      (let ((*standard-input* (css-closed (make-string-input-stream "ab"))))
+                        (mapcar #'css-answer (css-in nil))))
+              :test #'equal))
+      ;; An open one takes and gives what they write and read.
+      (print (with-output-to-string (*standard-output*) (mapc #'funcall (css-out nil))))
+      (print (with-input-from-string (*standard-input* (format nil "abc~%de~%")) (mapcar #'funcall (css-in nil))))
+    stdout: |
+      ("#<STREAM> is closed")
+      "1a#<>b2cde"
+      (#\a "bc" T #\d "e" NIL)
   - name: format-to-a-string-with-a-fill-pointer
     source: |
       ;; Standalone: no Gray dispatch here, and the corpus has one.
@@ -45263,6 +45331,87 @@ standalone:
     stdout: |
       (T NIL T T NIL T NIL NIL T NIL T :THREE)
       (T T NIL T NIL T T NIL)
+  # A type of a package that shadows a cl type's symbol is another type than cl's, to a
+  # computed designator, to a literal one and to every reader of a type's name. Every
+  # answer is SBCL 2.2.9's.
+  - name: a-type-named-as-a-standard-one-in-a-package-that-shadows-it
+    source: |
+      (defpackage :tns (:use :cl)
+        (:shadow #:integer #:stream #:function #:hash-table #:make-hash-table #:hash-table-p
+                 #:type-error #:symbol #:float #:bit #:simple-string #:vector #:real #:string #:unsigned-byte))
+      (in-package :tns)
+      (defclass integer () ())
+      (defclass stream () ())
+      (defclass function () ())
+      (defstruct hash-table a)
+      (define-condition type-error (error) ())
+      (deftype symbol () 'cl:string)
+      (in-package :cl-user)
+      (defun tns-dyn (x) (car (list x)))
+      (defvar *tns-values*
+        (list (cons 'integer 1) (cons 'stream *standard-output*) (cons 'function #'car)
+              (cons 'hash-table (make-hash-table)) (cons 'symbol 'car)
+              (cons 'type-error (make-condition 'type-error :datum 1 :expected-type 'list))
+              (cons 'tns::integer (make-instance 'tns::integer)) (cons 'tns::stream (make-instance 'tns::stream))
+              (cons 'tns::function (make-instance 'tns::function)) (cons 'tns::hash-table (tns::make-hash-table))
+              (cons 'tns::type-error (make-condition 'tns::type-error)) (cons 'tns::symbol "tns")))
+      (defun tns-of (test) (mapcar #'car (remove-if-not (lambda (v) (funcall test (cdr v))) *tns-values*)))
+      (defmacro tns-literal (&rest names)
+        `(list ,@(mapcar (lambda (name) `(tns-of (lambda (v) (typep v ',name)))) names)))
+      (defvar *tns-names* '(integer stream function hash-table symbol type-error))
+      (defvar *tns-own* '(tns::integer tns::stream tns::function tns::hash-table tns::symbol tns::type-error))
+      (print (mapcar (lambda (name) (tns-of (lambda (v) (typep v (tns-dyn name))))) *tns-names*))
+      (print (mapcar (lambda (name) (tns-of (lambda (v) (typep v (tns-dyn name))))) *tns-own*))
+      (print (tns-literal integer stream function hash-table symbol type-error))
+      (print (tns-literal tns::integer tns::stream tns::function tns::hash-table tns::symbol tns::type-error))
+      (defun tns-sub (a b) (multiple-value-list (subtypep a b)))
+      (print (mapcar (lambda (a b) (append (tns-sub a b) (tns-sub b a) (tns-sub a a))) *tns-own* *tns-names*))
+      (print (list (subtypep 'tns::integer 'integer) (subtypep 'integer 'tns::integer) (subtypep 'tns::integer 'tns::integer)
+                   (subtypep 'tns::hash-table 'hash-table) (subtypep 'hash-table 'tns::hash-table)
+                   (subtypep '(integer 0 5) 'tns::integer) (subtypep (tns-dyn '(integer 0 5)) 'tns::integer)
+                   (subtypep 'tns::integer '(integer * *)) (subtypep 'tns::integer (tns-dyn '(integer * *)))))
+      (print (mapcar (lambda (name) (class-name (find-class name))) (append *tns-names* '(tns::stream tns::hash-table))))
+      ;; No table is behind these: a declaration, an element type, a typecase arm of a known
+      ;; subclass, a coerce, the arguments of a deftype, a superclass not defined yet and a
+      ;; constant sequence.
+      (in-package :tns)
+      (defclass float () ())
+      (defclass bit () ())
+      (defclass simple-string () ())
+      (defclass substring (simple-string) ())
+      (deftype vector (n) `(cl:vector t ,n))
+      (defun declared (x) (declare (type float x)) x)
+      (print (type-of (declared (make-instance 'float))))
+      (let ((v (make-array 2 :element-type 'bit :initial-element (make-instance 'bit))))
+        (print (list (array-element-type v) (typep v '(cl:vector bit)) (typep v (cl-user::tns-dyn '(cl:vector bit)))
+                     (subtypep '(cl:vector bit) 'bit-vector) (subtypep (cl-user::tns-dyn '(cl:vector bit)) 'bit-vector))))
+      (print (typecase (make-instance 'substring) (simple-string :own) (t :other)))
+      (print (mapcar #'type-of (list (coerce (make-instance 'simple-string) 'simple-string)
+                                     (coerce (make-instance 'simple-string) (cl-user::tns-dyn 'simple-string)))))
+      (print (list (typep #(1 2) '(vector 2)) (typep #(1 2) (cl-user::tns-dyn '(vector 2))) (typep #(1 2) '(vector 3))
+                   (typep "ab" '(vector 2))))
+      (defclass rational-one (real) ())
+      (defclass real () ())
+      (print (list (typep (make-instance 'rational-one) 'real) (typep (make-instance 'rational-one) 'cl:real)))
+      (deftype string () 'list)
+      (deftype unsigned-byte (n) `(signed-byte ,n))
+      (print (list (concatenate 'string "a" "b") (map 'string #'identity "ab")
+                   (make-array 1 :element-type '(unsigned-byte 8) :initial-element -3)))
+    stdout: |
+      ((INTEGER) (STREAM) (FUNCTION) (HASH-TABLE) (SYMBOL) (TYPE-ERROR))
+      ((TNS::INTEGER) (TNS::STREAM) (TNS::FUNCTION) (TNS::HASH-TABLE) (TNS::SYMBOL) (TNS::TYPE-ERROR))
+      ((INTEGER) (STREAM) (FUNCTION) (HASH-TABLE) (SYMBOL) (TYPE-ERROR))
+      ((TNS::INTEGER) (TNS::STREAM) (TNS::FUNCTION) (TNS::HASH-TABLE) (TNS::SYMBOL) (TNS::TYPE-ERROR))
+      ((NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T) (NIL T NIL T T T))
+      (NIL NIL T NIL NIL NIL NIL NIL NIL)
+      (INTEGER STREAM FUNCTION HASH-TABLE SYMBOL TYPE-ERROR TNS::STREAM TNS::HASH-TABLE)
+      FLOAT
+      (T T T NIL NIL)
+      :OWN
+      (SIMPLE-STRING SIMPLE-STRING)
+      (T T NIL NIL)
+      (T NIL)
+      ((#\a #\b) (#\a #\b) #(-3))
   - name: bfloat16-bits
     source: |
       (print (list (rontolisp:bfloat16-bits 1.0) (rontolisp:bfloat16-bits -2.5)
@@ -46573,6 +46722,66 @@ standalone:
         (remove-method #'gfp-fn m)
         (print (list (find-method #'gfp-fn nil '(string) nil)
                      (handler-case (gfp-fn "s") (error () :no-method)) (gfp-fn 1))))
+      ;; A generic has one method per qualifiers and specializers, whichever came last: a
+      ;; method added over a defmethod's takes its place, a removed one leaves none, and a
+      ;; defmethod after either is the generic's again.
+      (defvar *gfp-ran* nil)
+      (defun gfp-ran (value) (push value *gfp-ran*) value)
+      (defun gfp-run (name &rest args)
+        (setq *gfp-ran* nil)
+        (list (handler-case (apply name args) (error () :error)) (reverse *gfp-ran*)))
+      (defun gfp-method (value class-name &rest qualifiers)
+        (make-instance 'standard-method :lambda-list '(x) :qualifiers qualifiers
+                       :specializers (list (find-class class-name))
+                       :function (lambda (args next) (declare (ignore args next)) (gfp-ran value))))
+      (defgeneric gfp-over (x))
+      (defmethod gfp-over :before ((x integer)) (gfp-ran :before))
+      (defmethod gfp-over ((x integer)) (gfp-ran :defmethod))
+      (defmethod gfp-over ((x number)) (gfp-ran :number))
+      (defparameter *gfp-over* (ensure-generic-function 'gfp-over))
+      (defparameter *gfp-first* (find-method *gfp-over* nil '(integer)))
+      (defparameter *gfp-added* (gfp-method :added 'integer))
+      (add-method *gfp-over* *gfp-added*)
+      (print (list (gfp-run 'gfp-over 1) (eq (find-method *gfp-over* nil '(integer)) *gfp-added*)))
+      ;; Out of the generic already, so there is nothing to remove.
+      (remove-method *gfp-over* *gfp-first*)
+      (print (gfp-run 'gfp-over 1))
+      (remove-method *gfp-over* *gfp-added*)
+      (add-method *gfp-over* (gfp-method :added-before 'integer :before))
+      (print (list (gfp-run 'gfp-over 1) (find-method *gfp-over* nil '(integer) nil)))
+      (add-method *gfp-over* *gfp-first*)
+      (print (gfp-run 'gfp-over 1))
+      (defmethod gfp-over ((x integer)) (gfp-ran :defmethod-2))
+      (print (list (gfp-run 'gfp-over 1) (eq (find-method *gfp-over* nil '(integer)) *gfp-first*)))
+      (defgeneric gfp-only (x))
+      (defmethod gfp-only :before ((x integer)) (gfp-ran :before))
+      (defmethod gfp-only ((x integer)) (gfp-ran :defmethod))
+      (let ((only (find-method #'gfp-only nil '(integer))))
+        (remove-method #'gfp-only only)
+        (print (list (gfp-run 'gfp-only 1) (gfp-cam-names #'gfp-only 1)
+                     ;; A method is in one generic at a time.
+                     (handler-case (add-method (ensure-generic-function 'gfp-only)
+                                               (find-method *gfp-over* nil '(integer)))
+                       (error () :signaled)))))
+      ;; A struct's class orders like any other; a method below the top level is defined
+      ;; when its form runs.
+      (defstruct gfp-base)
+      (defstruct (gfp-derived (:include gfp-base)))
+      (defgeneric gfp-struct (x))
+      (defmethod gfp-struct ((x gfp-derived)) (gfp-ran :derived))
+      (defun gfp-define () (defmethod gfp-struct ((x gfp-base)) (gfp-ran :base)))
+      (gfp-define)
+      (add-method (ensure-generic-function 'gfp-struct) (gfp-method :added 'gfp-base))
+      (print (list (gfp-run 'gfp-struct (make-gfp-base)) (gfp-run 'gfp-struct (make-gfp-derived))
+                   (gfp-cam-names #'gfp-struct (make-gfp-derived))))
+      (gfp-define)
+      (print (gfp-run 'gfp-struct (make-gfp-base)))
+      ;; A writer's methods are its generic's like any other's.
+      (defgeneric (setf gfp-place) (value x))
+      (defmethod (setf gfp-place) (value (x integer)) (list :integer value))
+      (defmethod (setf gfp-place) (value (x number)) (list :number value))
+      (remove-method #'(setf gfp-place) (find-method #'(setf gfp-place) nil '(t integer)))
+      (print (setf (gfp-place 1) 2))
       ;; find-method of a defmethod's or a :method's method: its metaobject, by class and
       ;; eql specializers. As many specializers as required arguments, whatever errorp says.
       (defgeneric gfp-find (x y) (:method ((x symbol) y) :symbol))
@@ -46614,8 +46823,73 @@ standalone:
       (NIL :SIGNALED)
       ((:STRING "s") T)
       (NIL :NO-METHOD :INTEGER)
+      ((:ADDED (:BEFORE :ADDED)) T)
+      (:ADDED (:BEFORE :ADDED))
+      ((:NUMBER (:ADDED-BEFORE :NUMBER)) NIL)
+      (:DEFMETHOD (:ADDED-BEFORE :DEFMETHOD))
+      ((:DEFMETHOD-2 (:ADDED-BEFORE :DEFMETHOD-2)) NIL)
+      ((:ERROR NIL) (((:BEFORE) (INTEGER))) :SIGNALED)
+      ((:ADDED (:ADDED)) (:DERIVED (:DERIVED)) ((NIL (GFP-DERIVED)) (NIL (GFP-BASE))))
+      (:BASE (:BASE))
+      (:NUMBER 2)
       (T T (SYMBOL T) :SIGNALED NIL :SIGNALED)
       ((:SYMBOL) NIL (:AROUND) T)
+  # Alone: it names neither find-method nor compute-applicable-methods, so the compiled
+  # program has no table of its defmethods' methods.
+  - name: methods-added-and-removed-without-a-method-table
+    source: |
+      ;; add-method over a defmethod's method, remove-method of it and a defmethod after
+      ;; either, the methods held from make-instance, ensure-method and defmethod's value.
+      ;; SBCL 2.2.9 agrees.
+      (asdf:load-system "closer-mop")
+      (defun mwt-method (value class-name)
+        (make-instance 'standard-method :lambda-list '(x) :qualifiers nil
+                       :specializers (list (find-class class-name))
+                       :function (lambda (args next) (declare (ignore args next)) value)))
+      (defun mwt-call (name x) (handler-case (funcall name x) (error () :error)))
+      (defgeneric mwt-over (x))
+      (defmethod mwt-over ((x integer)) :defmethod)
+      (defmethod mwt-over ((x number)) :number)
+      (defvar *mwt* (ensure-generic-function 'mwt-over))
+      (defvar *mwt-added* (mwt-method :added 'integer))
+      (add-method *mwt* *mwt-added*)
+      (print (list (mwt-over 1) (mwt-over 1/2)))
+      ;; What it replaced does not come back.
+      (remove-method *mwt* *mwt-added*)
+      (print (mwt-over 1))
+      (add-method *mwt* (mwt-method :ratio 'ratio))
+      (defmethod mwt-over ((x integer)) :defmethod-2)
+      (print (list (mwt-over 1) (mwt-over 1/2)))
+      ;; What defmethod answers is the method, the first definition's as well.
+      (defgeneric mwt-value (x))
+      (defvar *mwt-old* (defmethod mwt-value ((x integer)) :old))
+      (defvar *mwt-new* (defmethod mwt-value ((x integer)) :new))
+      (remove-method #'mwt-value *mwt-old*)
+      (print (mwt-call 'mwt-value 1))
+      (add-method #'mwt-value *mwt-old*)
+      (print (mwt-call 'mwt-value 1))
+      (remove-method #'mwt-value *mwt-new*)
+      (print (mwt-call 'mwt-value 1))
+      (remove-method #'mwt-value *mwt-old*)
+      (print (mwt-call 'mwt-value 1))
+      ;; ensure-method adds one too, also to a generic made at run time.
+      (defgeneric mwt-ensured (x))
+      (defmethod mwt-ensured ((x integer)) :defmethod)
+      (dolist (gf (list (ensure-generic-function 'mwt-ensured)
+                        (ensure-generic-function 'mwt-made :lambda-list '(x))))
+        (dolist (value '(:first :second))
+          (closer-mop:ensure-method gf (list 'lambda '(x) value)
+                                    :specializers (list (find-class 'integer)))))
+      (print (list (mwt-ensured 1) (mwt-call 'mwt-made 1) (mwt-call 'mwt-made "s")))
+    stdout: |
+      (:ADDED :NUMBER)
+      :NUMBER
+      (:DEFMETHOD-2 :RATIO)
+      :NEW
+      :OLD
+      :OLD
+      :ERROR
+      (:SECOND :SECOND :ERROR)
   # Alone: what cl-user reaches is one answer for the whole compile, and the corpus keeps
   # it pristine. A program that never leaves cl-user reads through it all the same.
   - name: a-run-time-read-in-a-cl-user-that-uses-a-package

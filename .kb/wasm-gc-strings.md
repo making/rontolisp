@@ -101,7 +101,9 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
     219,161 / 113,061, hello-servlet 189,316 / 94,424 -> 188,167 / 94,569, hello-clack 414,189 /
     189,957 -> 409,548 / 189,866, hello-tiny-routes 431,371 / 197,664 -> 426,316 / 198,022,
     httpbin-clack 421,244 / 193,001 -> 416,629 / 193,204, httpbin 105,529 / 51,168 -> 104,345 /
-    50,818, zlib 55,070 / 26,706 -> 54,739 / 26,698; `hello_world` and `pi_approx` the same bytes.
+    50,818, hello-ningle 879,418 / 380,021 -> 867,822 / 381,098, httpbin-ningle 887,883 / 384,241
+    -> 876,469 / 384,751, zlib 55,070 / 26,706 -> 54,739 / 26,698; `hello_world` and `pi_approx`
+    the same bytes.
     190 ci-spec cases at the default level 17,741,159 / 5,823,063 -> 17,649,008 / 5,799,007, none
     larger. The pass over spring-di's module, 64 cores under load: 2.2 s in a fresh JVM, 0.3-0.6 s
     warm.
@@ -267,7 +269,9 @@ Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
 - **Reserved for a parse** -- `_read_str` (`FUNC_READ_STR`, `read-from-string`) advances past the text
   it stages, so what the parse interns stacks above the bytes still unread, and pops the staging after
   it UNLESS a name was interned above. The stop index counts the popped bytes, so nothing may allocate
-  before `WasmReadFromStringCompiler.compileEnd` has. `_load` does not pop its text.
+  before `WasmReadFromStringCompiler.compileEnd` has. `_load` pops its file's text the same way behind
+  the last form or a form it refuses; a form that throws through it leaves the text there. Pin:
+  `WasmLispCompilerIntegrationTest#loadMultipleForms` (800 loads of 160 KB in 64 MB).
 - **Every write above `HEAP_PTR` grows the memory first** (`WasmEmitHelper.emitGrowHeapTo`), a
   one-byte one too: an advance grows to its own top and no further, so `HEAP_PTR` can stand at the
   very end of the memory. Where the length is the input's, the guard is in the loop, in front of the

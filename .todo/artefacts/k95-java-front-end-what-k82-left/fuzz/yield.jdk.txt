@@ -1,0 +1,75 @@
+yield (x);                                                     5
+yield (x) + 1;                                                 6
+yield (int) 3L;                                                3
+yield (byte) x;                                                an object
+yield (x + 1) * 2;                                             12
+yield -x;                                                      -5
+yield +x;                                                      5
+yield ++x;                                                     6
+yield --x;                                                     4
+yield x++;                                                     5
+yield !z ? 1 : 2;                                              1
+yield ~x;                                                      -6
+yield (x);;                                                    REFUSED unreachable statement
+yield (z ? 1 : 2);                                             2
+yield (a) -> a + 1;                                            an object (IntUnaryOperator)
+yield (a, b) -> a + b;                                         an object (IntBinaryOperator)
+yield (int a) -> a;                                            an object (IntUnaryOperator)
+yield () -> 5;                                                 an object (IntSupplier)
+yield a -> a;                                                  an object (IntUnaryOperator)
+yield (x = 4);                                                 4
+yield (Integer) x;                                             5
+yield (switch (x) { case 1 -> 2; default -> 3; });             3
+yield (switch (x) { case 1 -> 2; default -> { yield 7; } });   7
+yield switch (x) { default -> { yield (x); } };                5
+yield ("a").length();                                          1
+yield (s).length();                                            3
+yield (s.length());                                            3
+yield (f(1, 2));                                               12
+yield (f(1, 2)) + 1;                                           13
+yield (f(1, 2), 3);                                            REFUSED invalid use of a restricted identifier 'yield'
+yield f(1, 2);                                                 12
+yield new int[] {1}[0];                                        1
+yield (arr)[0];                                                6
+yield (arr[0]);                                                6
+yield (new Object() { int q() { return 1; } }).q();            1
+yield (new Object() { int q() { ; return 1; } }.q());          1
+yield (int) (x);                                               5
+yield (s + ";").length();                                      4
+yield (s == null) ? 1 : 2;                                     2
+yield ((x));                                                   5
+yield (((x)) + (1));                                           6
+yield (x)++;                                                   5
+yield (x)--;                                                   5
+yield (x).y;                                                   REFUSED int cannot be dereferenced
+yield "s".length();                                            1
+yield 'c';                                                     c
+yield 1;                                                       1
+yield 0x1;                                                     1
+yield 1.5;                                                     1.5
+yield null;                                                    null
+yield this.w;                                                  9
+yield true;                                                    true
+yield (x) ; ;                                                  REFUSED unreachable statement
+yield (IntUnaryOperator & java.io.Serializable) a -> a;        an object
+yield (IntUnaryOperator) a -> a;                               an object
+yield (IntUnaryOperator) (a) -> a;                             an object
+yield (x > 1);                                                 true
+yield (x)instanceof Object;                                    REFUSED primitive patterns are a preview feature and are disabled by default.
+yield (Object) s instanceof String;                            true
+yield (x) == 1;                                                false
+yield (x) << 1;                                                10
+yield (x) & 1;                                                 1
+yield (List<String>) o;                                        an object
+yield (int[]) o;                                               Exception in thread "main" java.lang.ClassCastException: class java.util.ImmutableCollections$List12 cannot be cast to class [I (java.util.ImmutableCollections$List12 and [I are in module java.base of loader 'bootstrap')
+yield (String s2) -> 1;                                        an object (ToIntFunction<String>)
+yield ++x + 1;                                                 7
+yield ++arr[0];                                                7
+yield --arr[0];                                                5
+yield - -x;                                                    5
+yield ++(x);                                                   6
+yield int.class;                                               an object
+yield (() -> 1);                                               an object (IntSupplier)
+yield (IntSupplier) () -> 1;                                   an object
+yield (a) -> { return a; };                                    an object (IntUnaryOperator)
+yield (x) -> { ; };                                            REFUSED incompatible types: bad type in switch expression

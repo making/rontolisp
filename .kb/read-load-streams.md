@@ -307,7 +307,11 @@ appears before '.' in list` and `More than one object follows '.' in list`, on a
   `READ_FROM_STRING_FAILURE_SITES` stands in for both tags in `conditionNarrowing` / `usedLayoutTags`.
   Typed, the conditions carry a string-input stream over the text (above, "Errors").
 - Runtime `load` (`_load`, both backends) reads the same record after each form and refuses the bad
-  one before evaluating it, after the forms before it ran (SBCL's order).
+  one before evaluating it, after the forms before it ran (SBCL's order). The reader has one cursor,
+  and a form may read or load itself: `_load` keeps where its text goes on in a local and sets
+  source, cursor and record again in front of each form. Without that a form calling
+  `read-from-string` ended the load, silently. Pins: `WasmLispCompilerIntegrationTest.loadMultipleForms`,
+  `JvmLispCompilerTest.compileAndRunLoadMultipleForms`.
 - The interpreter's `load` reads a Common Lisp file FORM AT A TIME (`SourceLanguage.readForms`,
   [readtables.md](readtables.md)); `loadReadError` signals `end-of-file` / `reader-error` reporting
   `LispReadException.reason`, while the Java message keeps `file:line:column:`. A form the lexer cuts

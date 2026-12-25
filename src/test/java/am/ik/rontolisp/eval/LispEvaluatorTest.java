@@ -4186,6 +4186,18 @@ class LispEvaluatorTest {
 	@Test
 	void evalEqualStrings() {
 		assertThat(eval("(equal \"abc\" \"abc\")")).isSameAs(LispTrue.INSTANCE);
+		// by content wherever the characters stand, as a table's key too; the halves of a
+		// surrogate pair are the character they spell
+		assertThat(evalMulti("""
+				(let ((h (make-hash-table :test 'equal))
+				      (filled (make-array 5 :element-type 'character :fill-pointer 2 :initial-element #\\a))
+				      (view (make-array 2 :element-type 'character :displaced-to "baab" :displaced-index-offset 1))
+				      (halves (make-string 2)))
+				  (setf (gethash "aa" h) 1 (gethash (string (code-char #x1F600)) h) 2
+				        (char halves 0) (code-char #xD83D) (char halves 1) (code-char #xDE00))
+				  (list (equal filled view) (gethash filled h) (gethash view h) (gethash halves h)
+				        (equal "aa" "ab") (equal "aa" "aab") (equal halves "ab")))
+				""").print()).isEqualTo("(T 1 1 2 NIL NIL NIL)");
 	}
 
 	@Test
@@ -18102,6 +18114,8 @@ class LispEvaluatorTest {
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED);
 		assertThat(printedLines(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED);
+		assertThat(printedLines(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_SOURCE))
+			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_EXPECTED);
 	}
 
 	@Test

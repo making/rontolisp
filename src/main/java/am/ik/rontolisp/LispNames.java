@@ -2359,6 +2359,13 @@ public final class LispNames {
 	public static final String CHECK_STREAM_RUNTIME = "%CHECK-STREAM-RUNTIME";
 
 	/**
+	 * The shared defun a compiled check of a {@code format} destination calls where the
+	 * checks resolve the designator, {@code (%check-format-destination-runtime x)}
+	 * ({@code LispMacroExpander.checkFormatDestinationRuntimeWrapper}).
+	 */
+	public static final String CHECK_FORMAT_DESTINATION_RUNTIME = "%CHECK-FORMAT-DESTINATION-RUNTIME";
+
+	/**
 	 * The shared {@code close} a wasm program of two sites or more calls,
 	 * {@code (%close-runtime stream)} ({@code LispMacroExpander.closeRuntimeWrapper}).
 	 */
@@ -14878,8 +14885,7 @@ public final class LispNames {
 	 * The width of an {@code (unsigned-byte 8|16|32)} element-type specifier -- the three
 	 * widths the packed integer-vector representation supports
 	 * ({@code .kb/packed-integer-vectors.md}) -- or 0 for anything else, {@code *},
-	 * {@code t}, {@code character} and the unsupported widths included. A
-	 * package-qualified spelling is matched by its member name.
+	 * {@code t}, {@code character} and the unsupported widths included.
 	 *
 	 * <p>
 	 * It lives here, with the names, because every layer asks it: the interpreter's
@@ -14893,8 +14899,7 @@ public final class LispNames {
 		if (elementType instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& cons.cdr() instanceof LispCons widthCell && widthCell.car() instanceof LispInteger width
 				&& widthCell.cdr() instanceof LispNil) {
-			PackageRegistry.QualifiedName qn = head.qualifiedName();
-			if (UNSIGNED_BYTE.equals(qn == null ? head.name() : qn.member())
+			if (UNSIGNED_BYTE.equals(head.standardTypeName())
 					&& (width.value() == 8 || width.value() == 16 || width.value() == 32)) {
 				return (int) width.value();
 			}
@@ -14960,8 +14965,7 @@ public final class LispNames {
 				|| !(spec.cdr() instanceof LispCons rest)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = head.qualifiedName();
-		boolean carriesElementType = switch (qn == null ? head.name() : qn.member()) {
+		boolean carriesElementType = switch (head.standardTypeName()) {
 			case "VECTOR", "ARRAY", "SIMPLE-ARRAY" -> true;
 			default -> false;
 		};
@@ -14972,7 +14976,8 @@ public final class LispNames {
 	 * The length a SEQUENCE type spells, or -1 when it spells none: {@code (string 2)},
 	 * {@code (simple-vector 2)} and the bit vectors lead with it, {@code (vector T 2)}
 	 * has it after the element type, and {@code (array T (2))} as its one dimension -- an
-	 * integer there is a rank.
+	 * integer there is a rank. Read by the head's member name: a gate asks before the
+	 * names are resolved.
 	 * @param designator the type, already unquoted
 	 * @return the length, or -1
 	 */
