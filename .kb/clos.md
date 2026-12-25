@@ -853,7 +853,8 @@ four backends, `eq` to each other.
     2 B and `%class-designator` 50 -> 2. The Workers: httpbin 111,744 / 52,634 -> 111,424 /
     52,443, hello-clack 461,773 / 199,258 -> 460,576 / 198,612, hello-tiny-routes 480,428 /
     207,637 -> 479,176 / 207,058, httpbin-clack 468,803 / 202,582 -> 467,349 / 201,900,
-    hello-ningle 973,900 / 399,974 -> 972,127 / 398,940. The 35 ci-spec cases of two sites or
+    hello-ningle 973,900 / 399,974 -> 972,127 / 398,940, httpbin-ningle 982,096 / 403,899 ->
+    980,299 / 403,163. The 35 ci-spec cases of two sites or
     more: 7,536,950 / 2,278,747 -> 7,508,094 / 2,270,873 at the default level, 3,885,597 /
     1,821,555 -> 3,872,124 / 1,815,467 at size.
   - Larger: `class-designator-keeps-the-tag-view` alone (3,373 -> 3,386 B, 3,405 -> 3,445 at size),
