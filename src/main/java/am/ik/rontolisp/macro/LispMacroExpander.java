@@ -31950,12 +31950,7 @@ public final class LispMacroExpander {
 		if (method == null || (generic.genericFunctionClass() == null && generic.methodClass() == null)) {
 			return null;
 		}
-		LispVal call = staticMethodCall("%GF-STATIC-METHOD-ADDED", generic, key, method,
-				closRegistry.isNestedMethodFunction(method.functionName()) ? new LispSymbol(method.functionName())
-						: functionRef(method.functionName()),
-				closRegistry);
-		return new LispCons(((LispCons) call).car(),
-				new LispCons(quotedData(new LispSymbol(generic.name())), ((LispCons) call).cdr()));
+		return staticMethodCall("%GF-STATIC-METHOD-ADDED", generic, key, method, closRegistry);
 	}
 
 	/**
@@ -32007,7 +32002,7 @@ public final class LispMacroExpander {
 
 	/**
 	 * The form {@code %gf-static-methods} answers for a generic:
-	 * {@code (order method...)}, its argument precedence order as indexes and the
+	 * {@code (name order method...)}, its argument precedence order as indexes and the
 	 * metaobjects of the methods its dispatcher was generated from, newest first as
 	 * {@code add-method} keeps them. Nil for a generic whose {@code defgeneric} named its
 	 * metaobject classes, whose metaobject holds them. A nested method not yet defined,
@@ -32028,6 +32023,7 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> form = new java.util.ArrayList<>();
 		form.add(new LispSymbol(LispNames.LIST));
+		form.add(genericNameForm(generic));
 		form.add(quotedData(order.isEmpty() ? LispNil.INSTANCE : listToCons(order)));
 		// Each method once, in the order every table keeps, with the generations it is
 		// in. The interpreter builds this form per call, and has no generations.
@@ -32057,8 +32053,7 @@ public final class LispMacroExpander {
 			String key = keyed.getKey();
 			ClosRegistry.MethodInfo method = keyed.getValue();
 			boolean nested = closRegistry.isNestedMethodFunction(method.functionName());
-			LispVal object = staticMethodCall("%GF-STATIC-METHOD", generic, key, method,
-					nested ? new LispSymbol(method.functionName()) : functionRef(method.functionName()), closRegistry);
+			LispVal object = staticMethodCall("%GF-STATIC-METHOD", generic, key, method, closRegistry);
 			LispVal live = states.guard(java.util.Objects.requireNonNull(methods.get(keyed)));
 			if (nested) {
 				LispVal assigned = methodAssignedTest(method.functionName());
@@ -32094,14 +32089,61 @@ public final class LispMacroExpander {
 
 	/**
 	 * A call of {@code operator} with what a method's metaobject is made from: its
-	 * qualifiers, specializers, function, lambda list and key.
+	 * generic's name, its qualifiers, specializers, function and lambda list. A method
+	 * defined below the top level is reached through the variable its body is held in.
 	 */
 	private static LispVal staticMethodCall(String operator, ClosRegistry.GenericInfo generic, String key,
-			ClosRegistry.MethodInfo method, LispVal function, ClosRegistry closRegistry) {
+			ClosRegistry.MethodInfo method, ClosRegistry closRegistry) {
 		LispVal lambdaList = generic.methodLambdaLists().get(key);
-		return mvCall(operator, quotedData(methodQualifiers(generic, method)),
-				methodSpecializersForm(method, closRegistry), function,
-				quotedData(lambdaList == null ? LispNil.INSTANCE : lambdaList), new LispString(key));
+		return mvCall(operator, genericNameForm(generic), quotedData(methodQualifiers(generic, method)),
+				methodSpecializersForm(method, closRegistry),
+				closRegistry.isNestedMethodFunction(method.functionName()) ? new LispSymbol(method.functionName())
+						: functionRef(method.functionName()),
+				quotedData(lambdaList == null ? LispNil.INSTANCE : lambdaList));
+	}
+
+	/** A generic's name as a program writes it, {@code (setf place)} for a writer's. */
+	private static LispVal genericNameForm(ClosRegistry.GenericInfo generic) {
+		String place = ClosRegistry.setfPlaceOfFunctionName(generic.name());
+		return quotedData(place == null ? new LispSymbol(generic.name())
+				: listToCons(List.of(new LispSymbol(LispNames.SETF), new LispSymbol(place))));
+	}
+
+	/**
+	 * The {@code (%gf-method-defined 'name 'qualifiers (list specializer...))} form of a
+	 * method a {@code defmethod} or a {@code :method} option defined: it is the generic's
+	 * again, whatever {@code add-method} and {@code remove-method} did to one of the same
+	 * qualifiers and specializers before it ran. Null for a generic whose
+	 * {@code defgeneric} named its metaobject classes, whose methods reach
+	 * {@code add-method} ({@link #staticMethodAdded}), and for a method specialized on a
+	 * type that is no class, which has no metaobject to add or remove.
+	 * @param generic the generic
+	 * @param method the method, or null for one that was refused
+	 * @param closRegistry the registry
+	 * @return the form, or null
+	 */
+	public static @Nullable LispVal methodDefinedForm(ClosRegistry.GenericInfo generic,
+			ClosRegistry.@Nullable MethodInfo method, ClosRegistry closRegistry) {
+		if (method == null || generic.genericFunctionClass() != null || generic.methodClass() != null
+				|| !specializersAreClasses(method, closRegistry)) {
+			return null;
+		}
+		return mvCall("%GF-METHOD-DEFINED", genericNameForm(generic), quotedData(methodQualifiers(generic, method)),
+				methodSpecializersForm(method, closRegistry));
+	}
+
+	/**
+	 * Whether a method has a metaobject here: each of its specializers is a class or an
+	 * {@code eql} one, none a type {@code find-class} knows no class of ({@code fixnum}).
+	 * @param method the method
+	 * @param closRegistry the registry
+	 * @return whether its specializers are metaobjects
+	 */
+	public static boolean specializersAreClasses(ClosRegistry.MethodInfo method, ClosRegistry closRegistry) {
+		return method.specializers()
+			.stream()
+			.allMatch(spec -> spec.kind() != ClosRegistry.SpecializerKind.TYPE || spec.name() == null
+					|| ClosRegistry.namesBuiltinClass(spec.name()) || closRegistry.findStructTag(spec.name()) != null);
 	}
 
 	/**
@@ -32168,13 +32210,26 @@ public final class LispMacroExpander {
 			return null;
 		}
 		ClosRegistry.MethodInfo method = generic.methods().get(key);
-		if (method == null) {
-			return null;
+		return method == null ? null : staticMethodCall("%GF-STATIC-METHOD", generic, key, method, closRegistry);
+	}
+
+	/**
+	 * The {@link #methodDefinedForm}s of the methods a {@code defgeneric}'s
+	 * {@code (:method ...)} options defined.
+	 * @param generic the generic
+	 * @param closRegistry the registry
+	 * @return the forms, in definition order
+	 */
+	public static List<LispVal> inlineMethodsDefinedForms(ClosRegistry.GenericInfo generic, ClosRegistry closRegistry) {
+		List<LispVal> forms = new java.util.ArrayList<>();
+		for (java.util.Map.Entry<String, ClosRegistry.MethodInfo> method : generic.methods().entrySet()) {
+			LispVal defined = generic.inlineMethodKeys().contains(method.getKey())
+					? methodDefinedForm(generic, method.getValue(), closRegistry) : null;
+			if (defined != null) {
+				forms.add(defined);
+			}
 		}
-		return staticMethodCall("%GF-STATIC-METHOD", generic, key, method,
-				closRegistry.isNestedMethodFunction(method.functionName()) ? new LispSymbol(method.functionName())
-						: functionRef(method.functionName()),
-				closRegistry);
+		return forms;
 	}
 
 	/**
@@ -33323,7 +33378,7 @@ public final class LispMacroExpander {
 		LispVal chain = dispatchChain(generic, combines(generic), params, closRegistry, builtinFallback, narrower)
 			.form();
 		if ((closRegistry.dynamicClasses() || closRegistry.gfProtocol()) && generic.methodCombination() == null) {
-			chain = withDynamicDispatchArm(generic, params, generic.variadic(), closRegistry, chain);
+			chain = withDynamicDispatchArm(generic, params, generic.variadic(), closRegistry, builtinFallback, chain);
 		}
 		return chain;
 	}
@@ -33368,7 +33423,8 @@ public final class LispMacroExpander {
 		}
 		LispVal chain = dispatch.form(chains);
 		if ((closRegistry.dynamicClasses() || closRegistry.gfProtocol()) && generic.methodCombination() == null) {
-			chain = generationalDynamicDispatchArm(generic, tables, params, closRegistry, dispatch, chain);
+			chain = generationalDynamicDispatchArm(generic, tables, params, closRegistry, builtinFallback, dispatch,
+					chain);
 		}
 		if (floor > 0) {
 			chain = makeIf(new LispSymbol(generations.get(floor - 1).flag()), chain,
@@ -33403,7 +33459,7 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal generationalDynamicDispatchArm(ClosRegistry.GenericInfo generic,
 			List<ClosRegistry.GenericInfo> tables, List<LispVal> params, ClosRegistry closRegistry,
-			DispatchBranches dispatch, LispVal chain) {
+			@Nullable String builtinFallback, DispatchBranches dispatch, LispVal chain) {
 		List<List<LispVal>> testsPerTable = new java.util.ArrayList<>();
 		List<List<ClosRegistry.MethodInfo>> methodsPerTable = new java.util.ArrayList<>();
 		for (ClosRegistry.GenericInfo table : tables) {
@@ -33422,7 +33478,8 @@ public final class LispMacroExpander {
 			LispVal live = dispatch.guard(states);
 			entries.add(live == null ? entry : makeIf(live, entry, LispNil.INSTANCE));
 		});
-		return dynamicArm(generic, params, generic.variadic(), closRegistry, guardedTests, entries, chain);
+		return dynamicArm(generic, params, generic.variadic(), closRegistry, guardedTests, entries, builtinFallback,
+				chain);
 	}
 
 	/**
@@ -33437,7 +33494,7 @@ public final class LispMacroExpander {
 	 * itself when no method specializes on a class.
 	 */
 	private static LispVal withDynamicDispatchArm(ClosRegistry.GenericInfo generic, List<LispVal> params,
-			boolean variadic, ClosRegistry closRegistry, LispVal chain) {
+			boolean variadic, ClosRegistry closRegistry, @Nullable String builtinFallback, LispVal chain) {
 		List<LispVal> tests = dynamicArmTests(generic, params, closRegistry);
 		if (tests.isEmpty() && !closRegistry.gfProtocol()) {
 			return chain;
@@ -33446,7 +33503,7 @@ public final class LispMacroExpander {
 		for (ClosRegistry.MethodInfo m : generic.methods().values()) {
 			entries.add(dynamicMethodEntry(m, params, closRegistry, generic.precedenceIndexes()));
 		}
-		return dynamicArm(generic, params, variadic, closRegistry, tests, entries, chain);
+		return dynamicArm(generic, params, variadic, closRegistry, tests, entries, builtinFallback, chain);
 	}
 
 	/**
@@ -33512,10 +33569,13 @@ public final class LispMacroExpander {
 
 	/**
 	 * The run-time dispatch arm over {@code chain}: taken when one of {@code tests} holds
-	 * or the generic has run-time methods, and some primary method's entry applies.
+	 * or methods of the generic were added or removed at run time, and some primary
+	 * method's entry applies. A built-in the generic shadows is its default method there
+	 * too, as {@code chain} would call one that is out.
 	 */
 	private static LispVal dynamicArm(ClosRegistry.GenericInfo generic, List<LispVal> params, boolean variadic,
-			ClosRegistry closRegistry, List<LispVal> tests, List<LispVal> methodEntries, LispVal chain) {
+			ClosRegistry closRegistry, List<LispVal> tests, List<LispVal> methodEntries,
+			@Nullable String builtinFallback, LispVal chain) {
 		boolean runtimeMethods = closRegistry.gfProtocol();
 		List<LispVal> anyDynamic = new java.util.ArrayList<>();
 		anyDynamic.add(new LispSymbol(LispNames.OR));
@@ -33526,6 +33586,9 @@ public final class LispMacroExpander {
 		List<LispVal> entries = new java.util.ArrayList<>();
 		entries.add(new LispSymbol(LispNames.LIST));
 		entries.addAll(methodEntries);
+		if (runtimeMethods && builtinFallback != null) {
+			entries.add(fallbackEntry(builtinFallback, params, variadic));
+		}
 		List<LispVal> argList = new java.util.ArrayList<>();
 		argList.add(new LispSymbol(variadic ? LispNames.LIST_STAR : LispNames.LIST));
 		argList.addAll(params);
@@ -33533,16 +33596,15 @@ public final class LispMacroExpander {
 			argList.add(new LispSymbol(GF_REST_VAR));
 		}
 		LispVal allEntries = listToCons(entries);
-		if (runtimeMethods) {
-			// The run-time methods' entries join the defmethods'
-			// (generic-functions.lisp).
-			allEntries = mvCall(LispNames.APPEND, allEntries,
-					mvCall("%GF-RUNTIME-ENTRIES", new LispSymbol(GF_RUNTIME_METHODS_VAR), listToCons(argList),
-							precedenceIndexList(generic.precedenceIndexes())));
-		}
+		// Under the protocol the run-time methods' entries join the defmethods', but for
+		// those that are out (generic-functions.lisp).
+		LispVal applicable = runtimeMethods
+				? mvCall("%GF-APPLICABLE", allEntries, new LispSymbol(GF_RUNTIME_METHODS_VAR), listToCons(argList),
+						precedenceIndexList(generic.precedenceIndexes()))
+				: mvCall("%DYNAMIC-APPLICABLE", allEntries);
 		LispSymbol found = new LispSymbol("%dyn-entries");
 		LispVal test = anyDynamic.size() == 2 ? anyDynamic.get(1) : listToCons(anyDynamic);
-		LispVal arm = makeLet(found.name(), makeIf(test, mvCall("%DYNAMIC-APPLICABLE", allEntries), LispNil.INSTANCE),
+		LispVal arm = makeLet(found.name(), makeIf(test, applicable, LispNil.INSTANCE),
 				makeIf(found, mvCall("%DYNAMIC-DISPATCH", found, listToCons(argList)), chain));
 		if (!runtimeMethods) {
 			return arm;
@@ -33551,6 +33613,19 @@ public final class LispMacroExpander {
 		// compiled dispatch.
 		return makeLet(GF_RUNTIME_METHODS_VAR,
 				mvCall("%GF-RUNTIME-METHODS", quotedData(new LispSymbol(generic.name()))), arm);
+	}
+
+	/** The {@link #dynamicMethodEntry} of a stashed built-in, less specific than any. */
+	private static LispVal fallbackEntry(String builtinFallback, List<LispVal> params, boolean variadic) {
+		List<LispVal> methodParams = new java.util.ArrayList<>();
+		methodParams.add(new LispSymbol(NEXT_METHOD_VAR));
+		methodParams.addAll(params);
+		List<LispVal> entry = new java.util.ArrayList<>();
+		entry.add(new LispSymbol(LispNames.LIST));
+		entry.add(LispNil.INSTANCE);
+		entry.add(lambdaOf(methodParams, fallbackCall(builtinFallback, params, variadic), variadic));
+		params.forEach(param -> entry.add(new LispInteger(2000000)));
+		return listToCons(entry);
 	}
 
 	/**
@@ -33578,9 +33653,10 @@ public final class LispMacroExpander {
 	 * One method's entry for the run-time dispatch of {@link #withDynamicDispatchArm}:
 	 * {@code (qualifier function key...)} when the method applies, nil otherwise. A key
 	 * is 0 for an {@code eql} specializer, 10000 plus the class's precedence-list
-	 * position for a class specializer over an instance of a class made at run time, the
-	 * static rank times 1000 for everything else (so a type specializer orders after
-	 * every class), and 1000000 for an unspecialized parameter.
+	 * position for a class specializer over an instance of a class made at run time (and,
+	 * with run-time methods in the call, for every class specializer, a structure's among
+	 * them), the static rank times 1000 for everything else (so a type specializer orders
+	 * after every class), and 1000000 for an unspecialized parameter.
 	 */
 	private static LispVal dynamicMethodEntry(ClosRegistry.MethodInfo method, List<LispVal> params,
 			ClosRegistry closRegistry, int @Nullable [] precedence) {
@@ -33604,13 +33680,18 @@ public final class LispMacroExpander {
 				dynamicTest = listToCons(
 						List.of(new LispSymbol(LispNames.OR), new LispSymbol(GF_RUNTIME_METHODS_VAR), dynamicTest));
 			}
-			LispVal key = spec.kind() == ClosRegistry.SpecializerKind.CLASS
-					? makeIf(dynamicTest,
-							mvCall(closRegistry.gfProtocol() ? "%CLASS-KEY" : "%DYNAMIC-CLASS-KEY", param,
-									findClassForm(new LispSymbol(registeredClassSpelling(
-											java.util.Objects.requireNonNull(spec.name()), closRegistry)))),
-							staticKey)
-					: staticKey;
+			LispVal key = staticKey;
+			if (spec.kind() == ClosRegistry.SpecializerKind.CLASS) {
+				key = makeIf(dynamicTest, mvCall(closRegistry.gfProtocol() ? "%CLASS-KEY" : "%DYNAMIC-CLASS-KEY", param,
+						findClassForm(new LispSymbol(
+								registeredClassSpelling(java.util.Objects.requireNonNull(spec.name()), closRegistry)))),
+						staticKey);
+			}
+			else if (closRegistry.gfProtocol() && spec.name() != null
+					&& closRegistry.findStructTag(spec.name()) != null) {
+				key = makeIf(new LispSymbol(GF_RUNTIME_METHODS_VAR),
+						mvCall("%CLASS-KEY", param, findClassForm(new LispSymbol(spec.name()))), staticKey);
+			}
 			LispSymbol var = new LispSymbol("%dk" + i);
 			bindings.add(listToCons(List.of(var, key)));
 			checks.add(var);
@@ -35393,11 +35474,15 @@ public final class LispMacroExpander {
 		// failure is rethrown. A prepended form changes the program the later scans see,
 		// so from the first prepend on each scan runs again, in order.
 		Scans scans = Scans.of(program);
+		int writtenForms = program.size();
 		boolean modified = false;
 		boolean gfProtocol = scans.gfProtocol;
 		boolean asksStaticMethods = scans.asksStaticMethods;
 		if (gfProtocol) {
 			closRegistry.enableGfProtocol();
+			if (scans.census.holdsMember(GenericFunctions.METHOD_SET_CHANGERS.toArray(String[]::new))) {
+				closRegistry.recordMethodSetChanges();
+			}
 			List<LispVal> withGf = new java.util.ArrayList<>(GenericFunctions.forms());
 			withGf.add(classKeyRanksForm());
 			withGf.addAll(program);
@@ -35649,6 +35734,10 @@ public final class LispMacroExpander {
 		// by its marker's id: filled at the definition, which precedes its form.
 		java.util.Map<Integer, List<LispVal>> nestedRuns = new java.util.HashMap<>();
 		int formIndex = -1;
+		// Where each form's output begins, and the written program's.
+		java.util.TreeSet<Integer> formStarts = new java.util.TreeSet<>();
+		int prologue = program.size() - writtenForms;
+		int programStart = 0;
 		// The failures of the definitions a form handed to eval became: the walk goes on
 		// past them, so one compile finds every one the next leaves to the compiled eval
 		// (CompiledAheadSite).
@@ -35657,6 +35746,10 @@ public final class LispMacroExpander {
 			// A failure is placed at the form it came from when nothing inside placed it.
 			try {
 				formIndex++;
+				if (formIndex == prologue) {
+					programStart = out.size();
+				}
+				formStarts.add(out.size());
 				closRegistry.definitionPosition(out.size());
 				// Fold this form's #S(...) literals against the registry as it stands
 				// BEFORE the form is processed, so the defstruct must precede the literal
@@ -35864,6 +35957,19 @@ public final class LispMacroExpander {
 		}
 		List<ClosRegistry.GenericInfo> generational = MethodGenerations.assign(out, closRegistry,
 				LispMacroExpander::isCallableSystemGenericName);
+		// A method defined where one may have been added or removed at run time ends
+		// that,
+		// behind its definition, whose computed eql specializers it reads.
+		List<MethodGenerations.Placed> redefinitions = new java.util.ArrayList<>();
+		if (closRegistry.methodSetChanges()) {
+			for (var definition : MethodGenerations.definedAfterRuntimeChanges(out, closRegistry, programStart)) {
+				LispVal defined = methodDefinedForm(definition.getKey(), definition.getValue().method(), closRegistry);
+				if (defined != null) {
+					Integer next = formStarts.higher(definition.getValue().position());
+					redefinitions.add(new MethodGenerations.Placed(next == null ? out.size() : next, defined));
+				}
+			}
+		}
 		for (java.util.Map.Entry<Integer, String> slot : dispatcherSlots.entrySet()) {
 			// A method on make-instance (contextl's refusal for a singleton class) keeps
 			// the system's for every other class: #'make-instance reaches this
@@ -35882,7 +35988,7 @@ public final class LispMacroExpander {
 			}
 			out.set(slot.getKey(), generateDispatcher(slot.getValue(), closRegistry, fallback, activeNarrower));
 		}
-		MethodGenerations.placeFlags(out, generational);
+		MethodGenerations.placeFlags(out, generational, redefinitions);
 		// A computed (eql form) specializer's cell is assigned where its defmethod runs,
 		// but a dispatcher placed earlier may run first: each cell starts out holding a
 		// fresh cons no argument can be eql to, so the method stays inapplicable until
@@ -37625,10 +37731,22 @@ public final class LispMacroExpander {
 		LispVal inPlace = splitNestedMethodExpansion(expandDefmethod(normalized, closRegistry, true), hoisted);
 		generics.add(ClosRegistry.normalize(name));
 		LispVal added = closRegistry.gfProtocol() ? staticMethodAdded(normalized, closRegistry) : null;
-		if (added == null && valueUsed && closRegistry.gfProtocol()) {
-			added = staticMethodObject(normalized, closRegistry);
+		if (added != null) {
+			return makeProgn(List.of(inPlace, added));
 		}
-		return added == null ? inPlace : makeProgn(List.of(inPlace, added));
+		List<LispVal> forms = new java.util.ArrayList<>();
+		forms.add(inPlace);
+		ClosRegistry.GenericInfo generic = closRegistry.methodSetChanges() ? closRegistry.findGeneric(name) : null;
+		LispVal defined = generic == null || generic.lastMethodKey() == null ? null
+				: methodDefinedForm(generic, generic.methods().get(generic.lastMethodKey()), closRegistry);
+		if (defined != null) {
+			forms.add(defined);
+		}
+		LispVal object = valueUsed && closRegistry.gfProtocol() ? staticMethodObject(normalized, closRegistry) : null;
+		if (object != null) {
+			forms.add(object);
+		}
+		return forms.size() == 1 ? inPlace : makeProgn(forms);
 	}
 
 	/**
@@ -37684,6 +37802,10 @@ public final class LispMacroExpander {
 		inPlace.add(new LispSymbol(LispNames.PROGN));
 		for (LispVal methodDefun : methodDefuns) {
 			inPlace.add(splitNestedMethodExpansion(methodDefun, hoisted));
+		}
+		if (closRegistry.methodSetChanges()
+				&& closRegistry.findGeneric(generic) instanceof ClosRegistry.GenericInfo info) {
+			inPlace.addAll(inlineMethodsDefinedForms(info, closRegistry));
 		}
 		inPlace.addAll(protocol);
 		inPlace.add(name);

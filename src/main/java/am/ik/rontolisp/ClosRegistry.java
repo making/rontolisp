@@ -1302,9 +1302,10 @@ public final class ClosRegistry {
 
 	/**
 	 * The slots of a {@code standard-method} metaobject, AMOP 5.4's initargs plus its
-	 * generic function and {@code %STATIC-KEY}, the registry key of a method a
-	 * {@code defmethod} defined (nil for one made at run time, which the dispatchers find
-	 * in the run-time method table instead).
+	 * generic function and {@code %STATIC-KEY}, the name of the generic whose compiled
+	 * dispatcher has the method (nil for one a {@code defmethod} did not define, or that
+	 * was removed since, which the dispatchers find in the run-time method table
+	 * instead).
 	 */
 	public static final List<String> METHOD_SLOTS = List.of("QUALIFIERS", "SPECIALIZERS", "LAMBDA-LIST", "FUNCTION",
 			"GENERIC-FUNCTION", "DOCUMENTATION", "%STATIC-KEY");
@@ -2810,6 +2811,23 @@ public final class ClosRegistry {
 	 */
 	public boolean gfProtocol() {
 		return this.gfProtocol;
+	}
+
+	private boolean methodSetChanges;
+
+	/**
+	 * Whether the program of a compile path can add a method to a generic function or
+	 * remove one at run time: a {@code defmethod} whose form can run after that undoes it
+	 * for its qualifiers and specializers ({@code %gf-method-defined}).
+	 * @return {@code true} once {@link #recordMethodSetChanges} ran
+	 */
+	public boolean methodSetChanges() {
+		return this.methodSetChanges;
+	}
+
+	/** Records that the program changes the methods of generic functions at run time. */
+	public void recordMethodSetChanges() {
+		this.methodSetChanges = true;
 	}
 
 	/**

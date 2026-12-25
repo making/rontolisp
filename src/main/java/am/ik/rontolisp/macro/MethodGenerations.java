@@ -102,23 +102,75 @@ final class MethodGenerations {
 	}
 
 	/**
+	 * The method definitions of the program that run after a form that can have added a
+	 * method to their generic function, or removed one, at run time
+	 * ({@link GenericFunctions#METHOD_SET_CHANGERS}). A form doing it through a variable
+	 * is one from the first form that reaches the generic on. A method below the top
+	 * level is none: its form runs any time, any number of times.
+	 * @param out the compile walk's output
+	 * @param registry the registry
+	 * @param programStart the index in {@code out} of the program's own first form, what
+	 * precedes it being the protocols' runtimes
+	 * @return the definitions, each with its generic function
+	 */
+	static List<Map.Entry<ClosRegistry.GenericInfo, ClosRegistry.MethodChange>> definedAfterRuntimeChanges(
+			List<LispVal> out, ClosRegistry registry, int programStart) {
+		ReachGraph graph = new ReachGraph(out, registry);
+		int[] changing = graph.positionsMentioning(GenericFunctions.METHOD_SET_CHANGERS, out, programStart);
+		List<Map.Entry<ClosRegistry.GenericInfo, ClosRegistry.MethodChange>> definitions = new ArrayList<>();
+		if (changing.length == 0) {
+			return definitions;
+		}
+		for (ClosRegistry.GenericInfo generic : registry.generics().values()) {
+			int[] reach = graph.positionsReaching(generic);
+			if (reach.length == 0) {
+				continue;
+			}
+			for (ClosRegistry.MethodChange change : generic.methodChanges()) {
+				int last = lastBelow(changing, change.position());
+				if (last >= reach[0] && change.method() != null
+						&& !registry.isNestedMethodFunction(change.method().functionName())
+						&& !cannotApplyBefore(change, last, registry)) {
+					definitions.add(Map.entry(generic, change));
+				}
+			}
+		}
+		return definitions;
+	}
+
+	/**
+	 * A form to put in the walk's output.
+	 *
+	 * @param position the index it goes ahead of
+	 * @param form the form
+	 */
+	record Placed(int position, LispVal form) {
+	}
+
+	/**
 	 * Puts each generation's flag in the program: a {@code defvar} ahead of everything,
 	 * so a dispatcher running first reads nil, and a {@code setq} ahead of the form that
 	 * ends the generation, which leaves that form's value the top level's. The dispatcher
 	 * slots must already be filled: the forms shift every later index.
 	 * @param out the compile walk's output, mutated
 	 * @param generational what {@link #assign} answered
+	 * @param others further forms to put in it, by its indexes as the walk left them
 	 */
-	static void placeFlags(List<LispVal> out, List<ClosRegistry.GenericInfo> generational) {
+	static void placeFlags(List<LispVal> out, List<ClosRegistry.GenericInfo> generational, List<Placed> others) {
 		List<ClosRegistry.MethodGeneration> generations = new ArrayList<>();
 		generational.forEach(generic -> generations.addAll(generic.generations()));
 		generations.sort((a, b) -> Integer.compare(b.position(), a.position()));
+		List<Placed> forms = new ArrayList<>();
 		List<LispVal> defvars = new ArrayList<>();
 		for (ClosRegistry.MethodGeneration generation : generations) {
 			LispSymbol flag = new LispSymbol(generation.flag());
-			out.add(generation.position(), threeElements(new LispSymbol(LispNames.SETQ), flag, LispTrue.INSTANCE));
+			forms.add(new Placed(generation.position(),
+					threeElements(new LispSymbol(LispNames.SETQ), flag, LispTrue.INSTANCE)));
 			defvars.add(threeElements(new LispSymbol(LispNames.DEFVAR), flag, LispNil.INSTANCE));
 		}
+		forms.addAll(others);
+		forms.sort((a, b) -> Integer.compare(b.position(), a.position()));
+		forms.forEach(placed -> out.add(placed.position(), placed.form()));
 		out.addAll(0, defvars);
 	}
 
@@ -309,6 +361,41 @@ final class MethodGenerations {
 				}
 			}
 			return seen;
+		}
+
+		/**
+		 * The sorted positions of the running forms that mention one of the names or
+		 * reach a function that does, of the mentions from position {@code from} on.
+		 */
+		int[] positionsMentioning(Set<String> names, List<LispVal> out, int from) {
+			TreeSet<Integer> positions = new TreeSet<>();
+			Set<String> functions = new HashSet<>();
+			for (int i = from; i < out.size(); i++) {
+				LispVal form = out.get(i);
+				Set<String> mentioned = new HashSet<>();
+				collectNames(form, mentioned);
+				if (names.stream().noneMatch(mentioned::contains)) {
+					continue;
+				}
+				if (runs(form)) {
+					positions.add(i);
+				}
+				else if (isDefinition(form, LispNames.DEFUN) && ((LispCons) form).cdr() instanceof LispCons named
+						&& named.car() instanceof LispSymbol defined) {
+					functions.add(defined.unqualifiedName());
+				}
+			}
+			for (int position : positionsOf(closure(functions, this.mentionedBy))) {
+				positions.add(position);
+			}
+			if (!positions.isEmpty()) {
+				for (int position : this.callsFunctionValues) {
+					if (position > positions.first()) {
+						positions.add(position);
+					}
+				}
+			}
+			return positions.stream().mapToInt(Integer::intValue).toArray();
 		}
 
 		private int[] positionsOf(Set<String> names) {
