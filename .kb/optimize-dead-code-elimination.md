@@ -1609,7 +1609,11 @@ interval for each integer, so that a box need not ask its range, 4 to 6 KB; a bo
 and the code behind it reads again, 76 sites, 1,473 B; `i64.extend_i32_s; i64.const; i64.<cmp>` as
 the 32-bit comparison, 1.1 KB. **Fewer boxes where a declared variable is handed on**: the box it
 came in, and no dual local where a declaration bounds the variable, -12,168 / -2,187
-([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour").
+([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour"). On the tree of
+`b813df08a` without and with it: spring-di 2,157,684 / 865,006 -> 2,145,499 / 862,447,
+hello-mvcfn-spring's Worker 6,674,806 / 1,874,813 -> 6,665,671 / 1,873,025, 16 modules of the Java
+examples -18,230 / -2,044 together (shiori -5,531, none larger), `size-report`'s zlib 90,788 /
+33,504 -> 90,764 / 33,477 and its other optimized rows, like spring-di's size module, the same bytes.
 
 ### The class tests that stand alone (default level, 2026-12-25, none taken)
 999 of spring-di's tests of a layout stand alone, 28 B each (`br_on_cast_fail; struct.get; i32.const;
@@ -2399,6 +2403,37 @@ assigns it and one that does not, a `try_table` whose body assigns it, a field t
 a test behind a test with the constant for what is no object, a test in either arm of an `if`;
 and what every function answers under wasmtime), `WasmTreeShakerCorpusTest`; the artefacts'
 `bench/TestBench.java` prints a JDK 25's line on the four backends.
+
+### A value computed again, computed once (the speed levels, 2026-12-26, measured, not in the tree)
+The rule above for every value: numbers over a finished body, a value's its instruction's, its
+immediates' and its operands' numbers, a place's that something stores its last store's. A cast,
+a field, an element, a length, an i31's integer, a trusted read and a box that ran on every path
+are kept in a local, whatever local their operand is in; an i64 and the box made of it are each
+other's. The pass, what replays it and how to run them are the todo's artefacts
+(`.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/README.md`); the compiler does not
+call it.
+
+spring-di's default module of `b813df08a`, the pass behind the misses' landings and the passes behind
+it as they are (raw / gzip -9): 2,145,499 / 862,447 -> **2,116,798 / 870,724**, -28,701 for +8,277.
+The pass takes 100,419 B of 2,471,765 in 0.9 s; most of that the outlined runs had taken. The
+module validates and prints `Hello, Spring!`. The reads of `WasmFieldsOnce` find nothing behind
+it (the same bytes without them); its tests stay. No other module and no CPU measured.
+
+What the parts are worth, on a prototype and a module some 13 KB larger (2,182,243 / 891,623 with
+all of them):
+
+- **Constants, arithmetic, `ref.eq` and `global.get` are not kept**: +669 / -3,164, taken. On that
+  (2,182,912 / 888,459), left out too: `i31.get_s` +2,288 / -261, `ref.cast` +2,233 / -2,773,
+  `ref.test` +4,538 / -1,169, the three +8,669 / -5,478; nothing under 8 or 12 B kept, 8 to 11 KB
+  raw for 8 to 10 KB gzip. Raw is the target, so they are kept.
+- Raw bytes lost without: the reads of what the module stores 4,905; a read behind a store
+  answering what was stored 1,206; the calls of other than leaf functions 859; stores told apart
+  by place 738; frames that compute one value 606 (the patch leaves such a frame); a callee's own
+  callees looked at 444. A second round takes 442.
+- What it finds and does not take: a `ref.cast T` of a value whose type is `(ref T)`, 241 sites,
+  723 B (some 200 stand in `global.get G; ref.cast (ref i31); i31.get_s` of a constant, which as
+  `i32.const` is 4 to 5 B less each, some 900 B); a `ref.test` whose answer is known, 151 sites,
+  755 B; a `br_on_null` of what is never null, 46, 92 B.
 
 ### The order of the operands (every level)
 `am.ik.wasm.WasmOperandOrder.order`: `P; local.set A; X; local.get A`, where X only pushes what P
