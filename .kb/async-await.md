@@ -337,8 +337,7 @@ the measured case was a program redefining an internal `clojure.lisp` helper nam
 a condition to `stream-read`, which trapped on wasm where the interpreter and the JVM signalled.
 
 ## `read-all` is prelude Lisp
-An `async-defun` in `LispPreludeLibrary` -- **compiler tests that use it must mirror the CLI's
-`LispPreludeLibrary.process` pre-pass**. A `stringp` arm before the drain loop PASSES A STRING
+An `async-defun` in `LispPreludeLibrary`. A `stringp` arm before the drain loop PASSES A STRING
 THROUGH. STRING chunks are concatenated through a string output stream (not pairwise -- quadratic);
 OCTET chunks are joined and decoded by `rontolisp::%octets-to-string`, the LENIENT UTF-8 decoder (a
 byte leading no valid sequence, or a truncated one, is its own character). Mixing kinds is an error.

@@ -232,9 +232,9 @@ The slowest classes were each one long method, so neither fork could overlap the
 Traps:
 
 - **`System.err` is one slot.** A capture by `setErr` in a concurrent method sees every other
-  method's output and restores over another's capture. `testsupport/UndefinedWarnings`
-  routes by THREAD instead (a compile runs on its caller's thread). A method that must read
-  the process stream belongs in a sequential class of its own.
+  method's output and restores over another's capture. `testsupport/ThreadStdio` (and
+  `UndefinedWarnings` on it) routes by THREAD instead. A method that must read the process
+  stream belongs in a sequential class of its own.
 - **`@Isolated` on a `@Nested` class serializes the WHOLE enclosing class**, not just the nested
   one: JUnit moves the global read-write lock to the top-level class and forces its
   descendants to `SAME_THREAD` (wall time becomes the sum of the methods). Class-level `READ`

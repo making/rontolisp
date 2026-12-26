@@ -257,8 +257,7 @@ specializer in `singleSpecializerTest`, `expandClassOf`, `expandSlotValue` /
 `Jvm/WasmLispCompilerTest#compileAndRunStructLiteral*` + `#compileStructLiteral*Fails`;
 `JvmLispCompilerTest#compileAndRunInstance*` (incl. `#compileAndRunInstanceSlotsAndEqualp`);
 `WasmLispCompilerIntegrationTest#compileAndRunInstance*`; ci-spec `struct-literal-read-syntax` and
-`instance-print-syntax-and-identity` (all four backends) -- the latter the only place the prelude
-`equalp` runs end to end, the backend harnesses not splicing the prelude.
+`instance-print-syntax-and-identity` (all four backends).
 
 **Every new JVM test must RUN the class**: some verifier failures (an over-lossy merge under
 `aaload`) pass the frame pass and only show as a `VerifyError` at run time.

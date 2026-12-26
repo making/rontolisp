@@ -162,8 +162,8 @@ program BEFORE `HttpLibrary` rewrites the directive away. The reactor decides at
   `HttpHandlerJvmTest#compiledDirectiveDecodesPathInfoAndServesBufferedRawBody`.
 - Interpreter: `eval/HttpRequestBodyStream`, not a Gray class (that measured -36% POST
   throughput); the TRANSPORT closes it at request end, a program's `close` answers t.
-- Ordering trap: a harness driving a compiler directly must run `HttpServerLibrary.process`
-  THEN (after macro expansion) `GrayStreamsLibrary.process`, mirroring the CLI.
+- The order in `CompileFrontend.expand`: `HttpServerLibrary.process`, the macro expansion, THEN
+  `GrayStreamsLibrary.process`.
 - `%http-body-stream` takes text **or** octets; octets are a correctness rule (decode +
   re-encode doubles a binary body, `ff fe 41` -> `c3 bf c3 be 41`).
 - **`:raw-body` element type is `character` on every construction** (`.kb/gray-streams.md`).
@@ -320,9 +320,8 @@ the war and the reactor keep the chunks and send the response whole.**
   through the writer 91,426 / 39,172 -> 91,194 / 39,081, one of Java's `HttpExchange` 166,693 /
   73,912 -> 166,424 / 73,858. Not `#+rontolisp-component`: a compile that names only
   `rontolisp-wasm` would drop the sink and keep the chunks of a body it sent the head of.
-- `HttpServerLibrary.ENTRY_POINTS`: a harness splicing `http.lisp` first
-  (`WasmLispCompilerIntegrationTest#compileServeComponent`) finds the library by
-  `%http-serve-responding`.
+- `HttpServerLibrary.ENTRY_POINTS`: `http.lisp` is spliced first, so a component's program
+  finds the library by `%http-serve-responding`.
 - **Trap, measured**: locals named `write` and `open` in these defuns made every served JVM
   program carry `RontoComplex.class` (`JvmHttpHandlerTravellingRuntimeTest`): a library's
   locals are symbols the capability scans read. They are `sink` and `live`.

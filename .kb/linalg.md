@@ -199,9 +199,8 @@ exempt. Full mechanics and the `-0.0` cross-backend footgun: [[linalg-simd]].
   rewriting: `process(program)` only detects usage and prepends `forms()`.
 - Interpreter: `LispEvaluator.resolveFunction` falls back on a missed `linalg:`-qualified lookup
   to evaluating `LinalgLibrary.forms()` once and retrying; `#'linalg:name` uses the same path.
-- Compile path: `RontoLispCli.compileToFile` and the playground wrap the program as
-  `LinalgLibrary.process(JsonLibrary.process(...))`. Compiler unit tests must call
-  `LinalgLibrary.process` explicitly (`compileAndRunLinalg` helpers).
+- Compile path: `LinalgLibrary.process` in `CompileFrontend.expand` (`.kb/architecture.md`,
+  "Package rules").
 - Native image: registered in `resource-config.json` (typeReachable `LinalgLibrary`).
 
 ## Source constraints (linalg.lisp)

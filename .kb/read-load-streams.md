@@ -1193,9 +1193,8 @@ built-in.
 **Gating**: the SYNONYM arm on `make-synonym-stream` in the source (`Ctx.usesSynonymStreams`; no read
 syntax), the `%STREAM-TARGET` call on `usesSynonymStreams || usesStreamValues`. **Two LIBRARY splices
 pay unconditionally**: gray.lisp's dispatch helpers and the `--component` I/O dispatchers. Hence a
-program using the GRAY protocol splices `%STREAM-TARGET`, and **a pipeline that splices gray.lisp must
-run `LispPreludeLibrary.process` too** (the harnesses' `compileAndRunGray`). The component splices run
-BEFORE prelude selection.
+program using the GRAY protocol splices `%STREAM-TARGET`, a prelude definition. The component splices
+run BEFORE prelude selection.
 
 Pinned by `makeSynonymStreamResolvesTheNamedVariable`/`makeSynonymStreamIsAStreamValue`/
 `synonymStreamOverStandardOutputFollowsALaterBinding`/

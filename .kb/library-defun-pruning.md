@@ -12,13 +12,9 @@
 `RontoLispCli.compileToFile` (skipped under `--dynamic` and `--no-prune`, both flags of
 `CliOptionTable`) and `RontoPlayground.compileJvm`/`compileWasm`
 (the same `CompileFrontend.expand`, through `cli/PlaygroundFrontend`).
-NOT the interpreter nor the per-library compiler tests. Every TEST that wants the pruned
-program reaches it through `CompileFrontend.expand` like everything else -- the corpus
-guards (`JvmDeadMethodEliminationCorpusTest` / `WasmTreeShakerCorpusTest`) and the real-library
-`asdf:load-system` E2Es (`AsdfLibraryE2eSupport`'s subclasses) alike, through
-`CompileFrontendAccess` or, for a JVM target, `JvmSourceCompiler`. Both families used to
-run their own copy of the chain: the guards drifted ten passes behind, and the E2Es ran
-six of them -- see `.kb/architecture.md`, "Package rules".
+NOT the interpreter. A TEST reaches the pruned program through `CompileFrontend.expand` like
+everything else (`.kb/architecture.md`, "Package rules"), so a backend test about a library's
+definition needs a program that uses it.
 
 - **Part 1 — rontolisp's own libraries**: top-level `defun`/`defparameter`/`defvar`/
   `defconstant` whose name is defined by linalg, torch, vec, json (+ its `#'` wrapper defuns),

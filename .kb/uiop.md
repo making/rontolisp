@@ -46,8 +46,7 @@ Definitions live in `uiop-<sub-package>.lisp` beside the class.
   call consumed at RESOLVE time as well (`.kb/packages.md`, "Package-local nicknames").
 - **Resources are read with the TARGET backend's `Features`** (`UiopLibrary.process(program,
   features)`; one-argument overloads mean `Features.INTERPRETER`); everything per-backend in
-  `uiop/os` derives from `featurep` (`.kb/reader-features.md`). **A test harness compiling a uiop
-  program must pass the same set** (`Features.WASM` in `WasmLispCompilerIntegrationTest`).
+  `uiop/os` derives from `featurep` (`.kb/reader-features.md`).
 - **A `macro` stub is a `defun`** so the name is `fboundp`, but the CALL FORM never reaches it:
   `LispMacroExpander.expandUnimplementedUiopMacro` lowers it with argument forms DROPPED. **TRAP:
   on the compile paths it must be applied in the expression compiler's uiop branch, AHEAD of the
@@ -172,8 +171,7 @@ onto literal opens at run time.
 - `with-input` / `with-output`'s functions are NOT exported upstream, so the designator table lives
   in the `%call-with-input` / `%call-with-output` PRELUDE entries (a resource may only define
   inventory names), with `MACRO_EXPANSION_CALLEES` rows and pruner roots beside `%temp-file-name`'s
-  -- without the roots the tree-shaker drops what the splice added and only the pruner-free
-  harnesses pass.
+  -- without the roots the tree-shaker drops what the splice added.
 - Lite, one portable shape each: `:element-type` `'character`, `:external-format` / every encoding
   `:utf-8` (`detect-encoding` reads nothing); `:if-exists` defaults to `:supersede` (upstream's
   `:error` / `:rename-and-delete` have no surface; the lowering refuses `:error` loudly).

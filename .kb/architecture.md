@@ -124,8 +124,13 @@ am.ik.maven -> am.ik.artifact
   restate it**: `run` is the read plus `(load ...)` inlining in front of it, and a caller
   needing its own source loader calls `expand` directly. Every test reaches the front end
   through `src/test/.../cli/CompileFrontendAccess` (or, for a JVM target,
-  `JvmSourceCompiler`). A list of libraries exported for a caller to fold is the same bug.
-  History: the two corpus guards copied the order and drifted -- eight passes behind when a
+  `JvmSourceCompiler`). Its `compile` / `compileComponent` take a backend or a source compiler
+  with the flags set and fail on an undefined-function warning; a program that calls an
+  undefined function on purpose takes its forms from `corpus` / `withSystemPath`. Only a
+  library's own unit test calls its `process`. A list of libraries exported for a caller to
+  fold is the same bug. History: 27 classes of `codegen/` folded one until 2026-12-26, their
+  green logs holding 197 undefined-function warnings, 96 of them about a library's function.
+  The two corpus guards copied the order and drifted -- eight passes behind when a
   `tokenizer:` case joined `ci-spec.yaml`, ten when fixed, and (invisible to any census of
   pass NAMES) `VecLibrary` in the wrong POSITION, so a `vec:` reference introduced by the
   Gray-streams / usocket / unread-char rewrites was spliced by the CLI and missed by both.
