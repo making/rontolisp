@@ -171,8 +171,14 @@ class HttpHandlerTest {
 			return RontoHttpServer.Response.of(200, List.of(), "stopped by its handler");
 		});
 		int ownPort = (int) RontoHttpServer.serverPort(own[0]);
-		assertThat(get(ownPort, "/").body()).isEqualTo("stopped by its handler");
+		// It waits no longer for a request once its client closed the connection before
+		// it was whole, where a JDK's own stop waits its whole delay, the grace here.
+		try (Socket ignored = halfARequest(ownPort)) {
+			assertThat(get(ownPort, "/").body()).isEqualTo("stopped by its handler");
+		}
+		long joining = System.nanoTime();
 		RontoHttpServer.joinServer(own[0]);
+		assertThat(Duration.ofNanos(System.nanoTime() - joining)).isLessThan(Duration.ofSeconds(5));
 		assertThatThrownBy(() -> get(ownPort, "/x")).isInstanceOf(IOException.class);
 		// A draining stop from another thread, the Java subset's HttpServer.stop once no
 		// request is in its hand: a response the application gave and the transport has
@@ -204,8 +210,8 @@ class HttpHandlerTest {
 		// A taken exchange whose body in chunks a handler on another thread cuts short
 		// (the Java subset's handler on a thread of its executor, throwing after the
 		// head): the dispatching thread waits for that handler and closes the connection
-		// with no last chunk, and a draining stop no longer waits for the exchange -- a
-		// JDK counts it in hand until a stop's whole delay, the grace here, has passed.
+		// with no last chunk, and a draining stop waits neither for that exchange nor for
+		// half a request, where a JDK's own stop waits its whole delay for either.
 		long cutting = RontoHttpServer.startServer(0, "127.0.0.1", request -> {
 			RontoHttpServer.Reply reply = RontoHttpServer.take();
 			RontoHttpServer.hold(reply, true);
@@ -218,10 +224,19 @@ class HttpHandlerTest {
 			return RontoHttpServer.Response.of(200, List.of(), "not written");
 		});
 		int cuttingPort = (int) RontoHttpServer.serverPort(cutting);
-		assertThatThrownBy(() -> get(cuttingPort, "/")).isInstanceOf(IOException.class);
-		long stopping = System.nanoTime();
-		RontoHttpServer.stopServer(cutting, true);
-		assertThat(Duration.ofNanos(System.nanoTime() - stopping)).isLessThan(Duration.ofSeconds(5));
+		try (Socket ignored = halfARequest(cuttingPort)) {
+			assertThatThrownBy(() -> get(cuttingPort, "/")).isInstanceOf(IOException.class);
+			long stopping = System.nanoTime();
+			RontoHttpServer.stopServer(cutting, true);
+			assertThat(Duration.ofNanos(System.nanoTime() - stopping)).isLessThan(Duration.ofSeconds(5));
+		}
+	}
+
+	// A connection whose client has sent the first letter of a request and no more.
+	private static Socket halfARequest(int port) throws IOException {
+		Socket socket = new Socket("127.0.0.1", port);
+		socket.getOutputStream().write('G');
+		return socket;
 	}
 
 	@Test
@@ -234,6 +249,12 @@ class HttpHandlerTest {
 		CountDownLatch entered = new CountDownLatch(1);
 		CountDownLatch release = new CountDownLatch(1);
 		HttpServer server = RontoHttpServer.start(0, request -> {
+			if (request.target().equals("/cut")) {
+				RontoHttpServer.Reply reply = RontoHttpServer.take();
+				RontoHttpServer.head(reply, 200, List.of(), true);
+				RontoHttpServer.finish(reply, true);
+				return RontoHttpServer.Response.of(200, List.of(), "not written");
+			}
 			entered.countDown();
 			try {
 				release.await(10, TimeUnit.SECONDS);
@@ -245,12 +266,17 @@ class HttpHandlerTest {
 					"drained");
 		});
 		int port = server.getAddress().getPort();
+		// A JDK's own stop waits its whole delay, the grace here, after a request whose
+		// body was cut short and one whose client closed its connection before it was
+		// whole; the shutdown does not.
+		assertThatThrownBy(() -> get(port, "/cut")).isInstanceOf(IOException.class);
+		Socket half = halfARequest(port);
 		HttpClient client = HttpClient.newHttpClient();
 		CompletableFuture<HttpResponse<String>> inFlight = client.sendAsync(
 				HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/slow")).GET().build(),
 				HttpResponse.BodyHandlers.ofString());
 		assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
-		CompletableFuture<Void> shutdown = CompletableFuture.runAsync(() -> RontoHttpServer.shutdownGracefully(10));
+		CompletableFuture<Void> shutdown = CompletableFuture.runAsync(() -> RontoHttpServer.shutdownGracefully(30));
 		// Asserted WHILE the handler is still inside the request: a shutdown that only
 		// closed the listener after the drain would keep accepting here.
 		assertThat(refusesConnectionsWithin(port, Duration.ofSeconds(5))).isTrue();
@@ -258,6 +284,7 @@ class HttpHandlerTest {
 		HttpResponse<String> response = inFlight.get(10, TimeUnit.SECONDS);
 		assertThat(response.statusCode()).isEqualTo(200);
 		assertThat(response.body()).isEqualTo("drained");
+		half.close();
 		shutdown.get(10, TimeUnit.SECONDS);
 	}
 

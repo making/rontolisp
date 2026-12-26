@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -233,6 +235,8 @@ public final class RontoHttpServer {
 		/** The request's fields as they were sent, a field sent twice two of them. */
 		private final List<Header> asked;
 
+		private final StoppableServer server;
+
 		private boolean taken;
 
 		private int status;
@@ -265,9 +269,10 @@ public final class RontoHttpServer {
 		/** What runs once the response ended: the request's own resources let go. */
 		private final List<Runnable> ending = new ArrayList<>();
 
-		Reply(HttpExchange exchange, List<Header> asked) {
+		private Reply(HttpExchange exchange, List<Header> asked, StoppableServer server) {
 			this.exchange = exchange;
 			this.asked = asked;
+			this.server = server;
 		}
 
 		/**
@@ -343,9 +348,10 @@ public final class RontoHttpServer {
 				return;
 			}
 			this.ended = true;
+			// the thread that dispatched the exchange cuts the body, or has no more to do
+			notifyAll();
 			if (this.streaming && failed) {
 				this.cut = true;
-				notifyAll();
 			}
 			else {
 				try (this.exchange) {
@@ -388,39 +394,20 @@ public final class RontoHttpServer {
 		}
 
 		/**
-		 * Waits while a handler of the exchange runs on another thread, unless the server
-		 * stopped: the dispatching thread's last duty.
-		 * @param waiting the replies whose threads wait, released by the server's stop
-		 * @param stopped counted down once the server stopped
+		 * Waits while a handler of the exchange runs on another thread, unless the
+		 * response ended or the server stopped: the dispatching thread's last duty.
 		 * @return whether the body was cut short
 		 */
-		boolean awaitHandlers(Set<Reply> waiting, CountDownLatch stopped) {
-			synchronized (this) {
-				if (this.holding <= 0) {
-					return this.cut;
-				}
-			}
-			waiting.add(this);
+		synchronized boolean awaitHandlers() {
 			try {
-				if (stopped.getCount() == 0) {
-					release();
-				}
-				synchronized (this) {
-					while (this.holding > 0 && !this.released) {
-						wait();
-					}
-					return this.cut;
+				while (this.holding > 0 && !this.ended && !this.released) {
+					wait();
 				}
 			}
 			catch (InterruptedException ex) {
 				Thread.currentThread().interrupt();
-				synchronized (this) {
-					return this.cut;
-				}
 			}
-			finally {
-				waiting.remove(this);
-			}
+			return this.cut;
 		}
 
 	}
@@ -513,34 +500,129 @@ public final class RontoHttpServer {
 	 * @param failed whether the application failed before its response ended
 	 */
 	public static void finish(Object reply, boolean failed) {
-		((Reply) reply).finish(failed);
+		Reply ending = (Reply) reply;
+		ending.finish(failed);
+		ending.server.ended(ending);
 	}
 
-	// Servers started in this process, tracked so tests can shut them all down.
-	private static final List<HttpServer> SERVERS = new CopyOnWriteArrayList<>();
+	// Servers started in this process, tracked so the shutdown hook can drain and tests
+	// can shut them all down.
+	private static final List<StoppableServer> SERVERS = new CopyOnWriteArrayList<>();
 
-	// A stoppable server: the HttpServer plus the latch a joiner blocks on until the
-	// server is stopped, and the replies whose dispatching threads wait for a handler,
-	// which the stop releases. The Lisp-visible handle is an opaque integer index into
+	/**
+	 * A server and the requests it has in hand, counted here for a stop that waits for
+	 * them: a JDK's {@code stop(delay)} returns once the last of them is answered, but
+	 * waits its whole delay where one ended otherwise -- its client closed the
+	 * connection, or its handler threw ({@code .kb/http-server.md}, "What a stop waits
+	 * for").
+	 */
+	private static final class StoppableServer {
+
+		/** How long a JDK's stop is left waiting with nothing in hand. */
+		private static final Duration SETTLING = Duration.ofMillis(100);
+
+		private final HttpServer server;
+
+		/** Counted down once the server stopped: what a joiner waits for. */
+		private final CountDownLatch stopped = new CountDownLatch(1);
+
+		/** Whether the program stopped the server: once only. */
+		private final AtomicBoolean stopping = new AtomicBoolean();
+
+		/** The replies of the requests the handler was given, until they ended. */
+		private final Set<Reply> open = new HashSet<>();
+
+		/**
+		 * The tasks the JDK handed over that have not returned: one is there from the
+		 * first octet of a request on.
+		 */
+		private int tasks;
+
+		private StoppableServer(HttpServer server) {
+			this.server = server;
+		}
+
+		// One virtual thread per request; virtual threads are always daemon, so leftover
+		// servers never keep the JVM alive.
+		private void start(Handler handler) {
+			this.server.createContext("/", exchange -> dispatch(exchange, handler, this));
+			ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+			this.server.setExecutor(task -> {
+				count(1);
+				threads.execute(() -> {
+					try {
+						task.run();
+					}
+					finally {
+						count(-1);
+					}
+				});
+			});
+			this.server.start();
+		}
+
+		private synchronized void count(int tasks) {
+			this.tasks += tasks;
+		}
+
+		private synchronized void opened(Reply reply) {
+			this.open.add(reply);
+			if (this.stopped.getCount() == 0) {
+				reply.release();
+			}
+		}
+
+		private synchronized void ended(Reply reply) {
+			this.open.remove(reply);
+		}
+
+		private synchronized boolean idle(boolean everyTask) {
+			return this.open.isEmpty() && (this.tasks == 0 || !everyTask);
+		}
+
+		/**
+		 * Refuses new connections at once, and closes those there are once nothing is in
+		 * hand or the delay has passed. A JDK's stop does both, here on a thread of its
+		 * own; a second one, with no delay, ends it where it still waits with nothing in
+		 * hand.
+		 * @param delay the most seconds to wait
+		 * @param everyTask whether a request still on its way to the handler is in hand
+		 */
+		private void stop(int delay, boolean everyTask) {
+			Thread closing = Thread.ofPlatform()
+				.daemon()
+				.name("rontolisp-http-close")
+				.start(() -> this.server.stop(delay));
+			try {
+				while (!closing.join(SETTLING)) {
+					if (idle(everyTask)) {
+						this.server.stop(0);
+					}
+				}
+			}
+			catch (InterruptedException ex) {
+				// as an interrupt ends the wait of a JDK's stop
+				this.server.stop(0);
+			}
+		}
+
+		// The connections are closed: the joiners go on, and no thread waits for a
+		// handler of an exchange any more.
+		private synchronized void release() {
+			this.stopped.countDown();
+			this.open.forEach(Reply::release);
+		}
+
+	}
+
+	// The Lisp-visible handle of a stoppable server is an opaque integer index into
 	// HANDLES (the socket/mutex handle convention -- nothing portable may print or
 	// compare one), so the interpreter and the JVM backend share one representation
 	// (a boxed integer).
-	private record StoppableServer(HttpServer server, CountDownLatch stopped, AtomicBoolean stopping,
-			Set<Reply> waiting) {
-	}
-
 	private static final Map<Long, StoppableServer> HANDLES = new ConcurrentHashMap<>();
-
-	/** Set on a thread while it runs a handler of a stoppable server. */
-	private static final ThreadLocal<Boolean> IN_HANDLER = new ThreadLocal<>();
 
 	/** The reply of the exchange a thread is dispatching, while its handler runs. */
 	private static final ThreadLocal<Reply> DISPATCHING = new ThreadLocal<>();
-
-	/**
-	 * The exchange whose body a dispatch on this thread cut short, until it is closed.
-	 */
-	private static final ThreadLocal<HttpExchange> CUT = new ThreadLocal<>();
 
 	private static final AtomicLong NEXT_HANDLE = new AtomicLong(1);
 
@@ -596,30 +678,8 @@ public final class RontoHttpServer {
 			throw new ServerException(WHERE + ": failed to bind "
 					+ (bindAddress == null ? "port " + port : bindAddress + ":" + port) + ": " + ex.getMessage());
 		}
-		Set<Reply> waiting = ConcurrentHashMap.newKeySet();
-		CountDownLatch stopped = new CountDownLatch(1);
-		server.createContext("/", exchange -> {
-			IN_HANDLER.set(Boolean.TRUE);
-			try {
-				dispatch(exchange, handler, waiting, stopped);
-			}
-			finally {
-				IN_HANDLER.remove();
-			}
-		});
-		ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
-		server.setExecutor(task -> threads.execute(() -> {
-			try {
-				task.run();
-			}
-			finally {
-				closeCut();
-			}
-		}));
-		server.start();
-		registerServer(server);
 		long handle = NEXT_HANDLE.getAndIncrement();
-		HANDLES.put(handle, new StoppableServer(server, stopped, new AtomicBoolean(), waiting));
+		HANDLES.put(handle, start(server, handler));
 		return handle;
 	}
 
@@ -631,7 +691,7 @@ public final class RontoHttpServer {
 	 */
 	public static long serverPort(long handle) {
 		StoppableServer stoppable = HANDLES.get(handle);
-		return stoppable == null ? -1 : stoppable.server().getAddress().getPort();
+		return stoppable == null ? -1 : stoppable.server.getAddress().getPort();
 	}
 
 	/**
@@ -644,7 +704,7 @@ public final class RontoHttpServer {
 	@SuppressWarnings("NullAway")
 	public static byte[] serverAddress(long handle) {
 		StoppableServer stoppable = HANDLES.get(handle);
-		return stoppable == null ? null : stoppable.server().getAddress().getAddress().getAddress();
+		return stoppable == null ? null : stoppable.server.getAddress().getAddress().getAddress();
 	}
 
 	/**
@@ -661,7 +721,7 @@ public final class RontoHttpServer {
 			return;
 		}
 		try {
-			stoppable.stopped().await();
+			stoppable.stopped.await();
 		}
 		catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
@@ -693,15 +753,15 @@ public final class RontoHttpServer {
 	 */
 	public static void stopServer(long handle, boolean drain) {
 		StoppableServer stoppable = HANDLES.get(handle);
-		if (stoppable == null || !stoppable.stopping().compareAndSet(false, true)) {
+		if (stoppable == null || !stoppable.stopping.compareAndSet(false, true)) {
 			return;
 		}
 		Reply dispatching = DISPATCHING.get();
-		if (IN_HANDLER.get() == null || (!drain && dispatching != null && dispatching.taken())) {
+		if (dispatching == null || (!drain && dispatching.taken())) {
 			// not in a handler; or in one whose application answers its exchange itself,
 			// asking for the exchanges in hand to be cut: what it answered went out as it
 			// ended
-			finishStop(handle, stoppable, drain ? Math.max(1, shutdownGraceSeconds()) : 0);
+			finishStop(handle, stoppable, drain ? Math.max(1, shutdownGraceSeconds()) : 0, drain);
 			return;
 		}
 		// Called by a handler: its own request is in hand, and the response is written
@@ -710,18 +770,17 @@ public final class RontoHttpServer {
 		// for the requests in hand (bounded by the shutdown grace) before the
 		// connections go; the handle stays joinable until then.
 		final int grace = Math.max(1, shutdownGraceSeconds());
-		Thread.ofPlatform().daemon().name("rontolisp-http-stop").start(() -> finishStop(handle, stoppable, grace));
+		Thread.ofPlatform()
+			.daemon()
+			.name("rontolisp-http-stop")
+			.start(() -> finishStop(handle, stoppable, grace, drain));
 	}
 
-	private static void finishStop(long handle, StoppableServer stoppable, int delay) {
-		stoppable.server().stop(delay);
-		SERVERS.remove(stoppable.server());
+	private static void finishStop(long handle, StoppableServer stoppable, int delay, boolean drain) {
+		stoppable.stop(delay, !drain);
+		SERVERS.remove(stoppable);
 		HANDLES.remove(handle);
-		stoppable.stopped().countDown();
-		// the connections are closed: no thread waits for a handler of one any more
-		for (Reply reply : stoppable.waiting()) {
-			reply.release();
-		}
+		stoppable.release();
 	}
 
 	/**
@@ -741,15 +800,7 @@ public final class RontoHttpServer {
 		catch (IOException ex) {
 			throw new ServerException(WHERE + ": failed to bind port " + port + ": " + ex.getMessage());
 		}
-		// the directive's application takes no exchange, so no thread waits for one
-		Set<Reply> waiting = ConcurrentHashMap.newKeySet();
-		CountDownLatch stopped = new CountDownLatch(1);
-		server.createContext("/", exchange -> dispatch(exchange, handler, waiting, stopped));
-		// One virtual thread per request; virtual threads are always daemon, so leftover
-		// servers never keep the JVM alive.
-		server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
-		server.start();
-		registerServer(server);
+		start(server, handler);
 		return server;
 	}
 
@@ -796,7 +847,7 @@ public final class RontoHttpServer {
 	 * them at once
 	 */
 	public static void shutdownGracefully(int graceSeconds) {
-		final List<HttpServer> live = List.copyOf(SERVERS);
+		final List<StoppableServer> live = List.copyOf(SERVERS);
 		if (live.isEmpty()) {
 			return;
 		}
@@ -807,9 +858,11 @@ public final class RontoHttpServer {
 		// was sized against. Plain daemon threads -- a shutdown hook cannot assume any
 		// executor of its own is still running.
 		final List<Thread> draining = new ArrayList<>();
-		for (HttpServer server : live) {
-			draining
-				.add(Thread.ofPlatform().daemon().name("rontolisp-http-drain").start(() -> server.stop(graceSeconds)));
+		for (StoppableServer server : live) {
+			draining.add(Thread.ofPlatform()
+				.daemon()
+				.name("rontolisp-http-drain")
+				.start(() -> server.stop(graceSeconds, true)));
 		}
 		for (Thread thread : draining) {
 			try {
@@ -847,13 +900,15 @@ public final class RontoHttpServer {
 		}
 	}
 
-	// Tracks a started server and, on the first one, installs the shutdown hook that
+	// Starts and tracks a server and, on the first one, installs the shutdown hook that
 	// drains them all. Installing it lazily keeps a program that never serves free of
 	// the hook (and of this class's initialization order mattering).
-	private static void registerServer(HttpServer server) {
+	private static StoppableServer start(HttpServer bound, Handler handler) {
+		StoppableServer server = new StoppableServer(bound);
+		server.start(handler);
 		SERVERS.add(server);
 		if (!SHUTDOWN_HOOK_INSTALLED.compareAndSet(false, true)) {
-			return;
+			return server;
 		}
 		try {
 			Runtime.getRuntime()
@@ -863,12 +918,13 @@ public final class RontoHttpServer {
 		catch (IllegalStateException ex) {
 			// Shutdown is already under way; there is nothing left to install it for.
 		}
+		return server;
 	}
 
 	/** Stops every server started in this process. Intended for tests only. */
 	public static void stopAllForTesting() {
-		for (HttpServer server : SERVERS) {
-			server.stop(0);
+		for (StoppableServer server : SERVERS) {
+			server.stop(0, true);
 		}
 		SERVERS.clear();
 		for (Long handle : HANDLES.keySet()) {
@@ -881,10 +937,8 @@ public final class RontoHttpServer {
 	// exchange the application took (take) is its own to answer: nothing is written or
 	// closed here, and the thread goes on once no handler of the exchange runs on
 	// another thread (Reply.hold) -- throwing, so that the connection closes with no
-	// last chunk, where a body on its way was cut short. WAITING and STOPPED are the
-	// server's: the replies whose threads wait, and the latch its stop counts down.
-	private static void dispatch(HttpExchange exchange, Handler handler, Set<Reply> waiting, CountDownLatch stopped)
-			throws IOException {
+	// last chunk, where a body on its way was cut short.
+	private static void dispatch(HttpExchange exchange, Handler handler, StoppableServer server) throws IOException {
 		final Request request;
 		try {
 			request = readRequest(exchange);
@@ -893,7 +947,21 @@ public final class RontoHttpServer {
 			exchange.close();
 			throw ex;
 		}
-		Reply reply = new Reply(exchange, request.headers());
+		Reply reply = new Reply(exchange, request.headers(), server);
+		server.opened(reply);
+		boolean later = false;
+		try {
+			later = answer(reply, handler, request);
+		}
+		finally {
+			if (!later) {
+				server.ended(reply);
+			}
+		}
+	}
+
+	// Whether the application answers the exchange, which may be after this returned.
+	private static boolean answer(Reply reply, Handler handler, Request request) throws IOException {
 		Response response;
 		DISPATCHING.set(reply);
 		try {
@@ -907,42 +975,24 @@ public final class RontoHttpServer {
 			ex.printStackTrace(System.err);
 			response = Response.of(500, List.of(new Header("content-type", "text/plain")), "Internal Server Error");
 			if (reply.taken()) {
-				reply.finish(true);
+				finish(reply, true);
 			}
 		}
 		finally {
 			DISPATCHING.remove();
 		}
 		if (reply.taken()) {
-			if (reply.awaitHandlers(waiting, stopped)) {
+			if (reply.awaitHandlers()) {
 				// a JDK closes the connection of a handler that throws, with no last
 				// chunk
-				CUT.set(exchange);
 				throw new IOException(WHERE + ": a response body was cut short");
 			}
-			return;
+			return true;
 		}
-		try (exchange) {
-			writeResponse(exchange, response);
+		try (reply.exchange) {
+			writeResponse(reply.exchange, response);
 		}
-	}
-
-	// Once the JDK closed the connection of an exchange cut short, the exchange is
-	// closed too: that sends nothing more, and a stop waiting for the exchanges in hand
-	// no longer waits for it -- a JDK counts the exchange of a handler that threw as in
-	// hand until a stop's whole delay has passed (.kb/java-frontend.md,
-	// "com.sun.net.httpserver").
-	private static void closeCut() {
-		HttpExchange cut = CUT.get();
-		if (cut != null) {
-			CUT.remove();
-			try {
-				cut.close();
-			}
-			catch (RuntimeException ex) {
-				// the server stopped
-			}
-		}
+		return false;
 	}
 
 	private static Request readRequest(HttpExchange exchange) throws IOException {

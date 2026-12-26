@@ -395,8 +395,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   from the lowering on (468,869 / 317,776); `spring-boot-webmvc`'s Worker 2,842,321 / 1,807,630
   -> 2,821,958 / 1,789,173, the table and the slot alone. In Boot's a request may wait
   (`DefaultSingletonBeanRegistry.getSingleton` -> `Condition.await`; reflection ->
-  `Thread.await`), so its regions stay: entering none would leave 2,798,228 / 1,782,658.
-  Pinned by the same test (`Looked.waits`).
+  `Thread.await`), so its 718 regions stay: entering none would leave 2,798,228 / 1,782,658.
+  The 293 of them reaching no wait by names are 7,420 / 1,737 B of it; 127 of those are a
+  `StringBuffer`'s, which a lock typed `Object` held across a wait may be (Spring's
+  `AbstractFlashMapManager`, `SessionScope`). Pinned by the same test (`Looked.waits`).
 - **The table `String.intern()` answers from holds what something else holds** (2026-12-16,
   `keepPooled`): a program comparing two strings by reference interns every constant where
   it starts ([java-frontend.md](java-frontend.md), "`==` of two strings is `eq`"), so
