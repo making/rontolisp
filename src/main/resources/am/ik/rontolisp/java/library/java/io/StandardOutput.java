@@ -27,20 +27,24 @@ final class StandardOutput extends PrintStream {
         if (replaced()) {
             return Replaced.out;
         }
-        if (out == null) {
-            out = new StandardOutput(false);
+        synchronized (StandardOutput.class) {
+            if (out == null) {
+                out = new StandardOutput(false);
+            }
+            return out;
         }
-        return out;
     }
 
     static PrintStream err() {
         if (replaced()) {
             return Replaced.err;
         }
-        if (err == null) {
-            err = new StandardOutput(true);
+        synchronized (StandardOutput.class) {
+            if (err == null) {
+                err = new StandardOutput(true);
+            }
+            return err;
         }
-        return err;
     }
 
     // Whether the program replaces System.out or System.err: every print of it is then the

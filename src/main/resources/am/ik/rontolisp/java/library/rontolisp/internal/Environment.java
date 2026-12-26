@@ -26,7 +26,7 @@ public final class Environment extends AbstractMap<String, String> {
         this.pairs = pairs;
     }
 
-    public static Map<String, String> variables() {
+    public static synchronized Map<String, String> variables() {
         if (variables == null) {
             Map<String, String> pairs = new HashMap<>();
             for (String pair : environ0()) {

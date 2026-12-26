@@ -52,21 +52,25 @@ public class CoderResult {
     }
 
     public static CoderResult malformedForLength(int length) {
-        CoderResult r = find(malformed, length);
-        if (r == null) {
-            r = new CoderResult(MALFORMED, length, malformed);
-            malformed = r;
+        synchronized (CoderResult.class) {
+            CoderResult r = find(malformed, length);
+            if (r == null) {
+                r = new CoderResult(MALFORMED, length, malformed);
+                malformed = r;
+            }
+            return r;
         }
-        return r;
     }
 
     public static CoderResult unmappableForLength(int length) {
-        CoderResult r = find(unmappable, length);
-        if (r == null) {
-            r = new CoderResult(UNMAPPABLE, length, unmappable);
-            unmappable = r;
+        synchronized (CoderResult.class) {
+            CoderResult r = find(unmappable, length);
+            if (r == null) {
+                r = new CoderResult(UNMAPPABLE, length, unmappable);
+                unmappable = r;
+            }
+            return r;
         }
-        return r;
     }
 
     public boolean isUnderflow() {

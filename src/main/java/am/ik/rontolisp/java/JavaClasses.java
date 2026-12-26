@@ -485,6 +485,12 @@ final class JavaClasses {
 	boolean monitors;
 
 	/**
+	 * Whether the program takes the monitor of a {@code Random} itself, which the
+	 * generator's own methods then find held where it waits holding it.
+	 */
+	boolean generatorsTaken;
+
+	/**
 	 * The regions of the tz database the program holds ({@link JavaZones}): the ones it
 	 * names as constants, in the order of their names. Until a pass finds one, a region
 	 * is unknown to the program and nothing a region needs is lowered.

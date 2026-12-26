@@ -12,7 +12,11 @@ import rontolisp.internal.IntFlow;
 import rontolisp.internal.LongFlow;
 
 // The generator the API specification states: a linear congruential formula over 48
-// bits, and each method the combination of its draws the specification gives.
+// bits, and each method the combination of its draws the specification gives. Its
+// instances are safe for threads, as it states too: setSeed and nextGaussian hold the
+// generator's monitor, as a JDK's do, and a draw, which waits for no such monitor there,
+// steps the state under the class's lock, a mutex of each generator's own where threads
+// run at once (JavaLowering.DRAWING).
 public class Random implements Serializable {
 
     private long state;
@@ -27,22 +31,30 @@ public class Random implements Serializable {
     // steps a counter by an odd 64-bit constant (2^64 over the golden ratio, so every
     // step lands on a new value) and mixes the clock in.
     public Random() {
+        setSeed(step() ^ System.nanoTime());
+    }
+
+    private static synchronized long step() {
         distinct = distinct + 0x9E3779B97F4A7C15L;
-        setSeed(distinct ^ System.nanoTime());
+        return distinct;
     }
 
     public Random(long seed) {
         setSeed(seed);
     }
 
-    public void setSeed(long seed) {
-        state = (seed ^ 0x5DEECE66DL) & ((1L << 48) - 1);
+    public synchronized void setSeed(long seed) {
+        synchronized (Random.class) {
+            state = (seed ^ 0x5DEECE66DL) & ((1L << 48) - 1);
+        }
         hasSpare = false;
     }
 
     protected int next(int bits) {
-        state = (state * 0x5DEECE66DL + 0xBL) & ((1L << 48) - 1);
-        return (int) (state >>> (48 - bits));
+        synchronized (Random.class) {
+            state = (state * 0x5DEECE66DL + 0xBL) & ((1L << 48) - 1);
+            return (int) (state >>> (48 - bits));
+        }
     }
 
     public int nextInt() {
@@ -149,7 +161,7 @@ public class Random implements Serializable {
         return (((long) next(26) << 27) + next(27)) / 9007199254740992.0;
     }
 
-    public double nextGaussian() {
+    public synchronized double nextGaussian() {
         if (hasSpare) {
             hasSpare = false;
             return spare;

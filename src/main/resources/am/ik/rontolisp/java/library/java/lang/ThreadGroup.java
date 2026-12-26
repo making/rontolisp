@@ -34,8 +34,10 @@ public class ThreadGroup implements Thread.UncaughtExceptionHandler {
         this.parent = parent;
         this.maxPriority = maxPriority;
         this.daemon = daemon;
-        this.earlier = latest;
-        latest = this;
+        synchronized (ThreadGroup.class) {
+            this.earlier = latest;
+            latest = this;
+        }
     }
 
     static synchronized ThreadGroup systemGroup() {

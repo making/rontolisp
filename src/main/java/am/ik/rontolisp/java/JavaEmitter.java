@@ -293,6 +293,14 @@ interface JavaEmitter {
 		boolean oneThread();
 
 		/**
+		 * Whether the program's threads run at once: a program that can have another
+		 * thread ({@link JavaClasses#monitors}), on a target whose threads are the
+		 * host's. What the library keeps for the call being made is then each thread's
+		 * own.
+		 */
+		boolean threadsAtOnce();
+
+		/**
 		 * Whether a thread waits for a reply of its host's on its own stack, the instance
 		 * held meanwhile: one thread of a component ({@link JavaBoundary#oneThread},
 		 * {@link JavaBoundary#component}), where what a request starts joins the

@@ -17,7 +17,7 @@ public final class SystemProperties {
     private SystemProperties() {
     }
 
-    public static Properties properties() {
+    public static synchronized Properties properties() {
         if (made == null) {
             Properties properties = new Properties();
             for (String key : new String[] { "line.separator", "file.separator", "path.separator", "file.encoding",

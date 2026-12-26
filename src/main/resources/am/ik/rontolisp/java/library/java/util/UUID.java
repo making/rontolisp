@@ -25,8 +25,10 @@ public final class UUID implements Serializable, Comparable<UUID> {
 
     /** Version 4, variant 2: 122 random bits. */
     public static UUID randomUUID() {
-        if (source == null) {
-            source = new Random();
+        synchronized (UUID.class) {
+            if (source == null) {
+                source = new Random();
+            }
         }
         long most = (source.nextLong() & ~0xF000L) | 0x4000L;
         long least = (source.nextLong() & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;

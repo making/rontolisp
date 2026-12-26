@@ -15,7 +15,8 @@ import java.util.function.Supplier;
 // the call tells it -- the front end makes every call of a method of this class that makes
 // or is handed a record, from outside the class, call calledFrom with its class and its
 // method once its arguments are evaluated --, and the method it calls takes what it was
-// told before it runs anything of the program's (a supplier, a filter, a handler).
+// told before it runs anything of the program's (a supplier, a filter, a handler). Where
+// threads run at once each is told its own.
 public class Logger {
 
     public static final String GLOBAL_LOGGER_NAME = "global";
@@ -56,20 +57,40 @@ public class Logger {
 
     /** Where the call of a method making a record stands; null where nothing told it. */
     static void calledFrom(String className, String methodName) {
+        if (atOnce()) {
+            tell0(className, methodName);
+            return;
+        }
         callerClass = className;
         callerMethod = methodName;
     }
+
+    // whether the program's threads run at once: answered where it is compiled
+    private static native boolean atOnce();
+
+    /** The running thread's own class and method. */
+    private static native void tell0(String className, String methodName);
+
+    private static native String told0(boolean method);
 
     /**
      * The method told where the call stands, else the one given: what a logging facade's
      * implementation gives logp of a stack this library does not keep.
      */
     static String toldMethod(String sourceMethod) {
+        if (atOnce()) {
+            return told0(false) != null ? told0(true) : sourceMethod;
+        }
         return callerClass != null ? callerMethod : sourceMethod;
     }
 
     /** The record told where the call stands, which is then forgotten. */
     private static void tell(LogRecord record) {
+        if (atOnce()) {
+            record.told(told0(false), told0(true));
+            tell0(null, null);
+            return;
+        }
         record.told(callerClass, callerMethod);
         callerClass = null;
         callerMethod = null;
@@ -144,8 +165,8 @@ public class Logger {
         if (!isLoggable(level)) {
             return;
         }
-        String className = callerClass;
-        String methodName = callerMethod;
+        String className = atOnce() ? told0(false) : callerClass;
+        String methodName = atOnce() ? told0(true) : callerMethod;
         String msg = msgSupplier.get();
         calledFrom(className, methodName);
         doLog(new LogRecord(level, msg));
@@ -182,8 +203,8 @@ public class Logger {
         if (!isLoggable(level)) {
             return;
         }
-        String className = callerClass;
-        String methodName = callerMethod;
+        String className = atOnce() ? told0(false) : callerClass;
+        String methodName = atOnce() ? told0(true) : callerMethod;
         LogRecord record = new LogRecord(level, msgSupplier.get());
         calledFrom(className, methodName);
         record.setThrown(thrown);

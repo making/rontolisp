@@ -3928,6 +3928,7 @@ Caused by: " (%substring line 27 (length line)))
   (interrupted nil)
   (monitor nil)
   #-rontolisp-wasm (blocked nil)
+  #-rontolisp-wasm (told nil)
   #+rontolisp-wasm (holds 0))
 
 (defstruct (rontolisp::%java-monitor-record (:%intern-package "RONTOLISP")
@@ -4049,10 +4050,12 @@ Caused by: " (%substring line 27 (length line)))
   (rontolisp:mutex-acquire rontolisp::%java-initializing-lock))
 
 ;; Whether the thread asking for a class in STATE had to wait: another thread
-;; initializes it, and this one holds the lock again once some class ended.
+;; initializes it, and this one holds the lock again once some class ended. A symbol is
+;; no thread's carrier: a session's buffer that starts none leaves t (JavaLowering's
+;; lazyInitialization), which a later one with threads finds.
 #-rontolisp-wasm
 (defun rontolisp::%java-init-busy (state)
-  (if (or (null state) (eq state :ended) (stringp state))
+  (if (or (symbolp state) (stringp state))
       nil
       (progn
         (rontolisp::%condition-wait rontolisp::%java-initialized
@@ -4131,6 +4134,19 @@ Caused by: " (%substring line 27 (length line)))
   (let ((carrier (rontolisp::%java-self)))
     (setf (rontolisp::%java-carrier-thread carrier) thread)
     carrier))
+
+;; Where the call of a logger the running thread makes stands, (class . method): each
+;; thread's own where threads run at once (Logger.calledFrom).
+#-rontolisp-wasm
+(defun rontolisp::%java-logger-tell (class method)
+  (setf (rontolisp::%java-carrier-told (rontolisp::%java-self))
+        (cons class method))
+  nil)
+
+#-rontolisp-wasm
+(defun rontolisp::%java-logger-told (method)
+  (let ((told (rontolisp::%java-carrier-told (rontolisp::%java-self))))
+    (if method (cdr told) (car told))))
 
 ;; Waits until the ticket is taken, the thread is interrupted or the nanoseconds have
 ;; passed; with no ticket and no limit, until it is interrupted.
