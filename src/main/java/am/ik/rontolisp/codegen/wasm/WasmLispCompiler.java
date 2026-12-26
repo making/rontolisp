@@ -19,6 +19,7 @@ import java.util.SequencedSet;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.ClosRegistry;
@@ -160,6 +161,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	private final List<String> runtimeFeatures;
 
 	/**
+	 * The internal names the program's own source writes
+	 * ({@link RuntimeNameProducers#writtenInternals}), which only the frontend can tell
+	 * from those of the libraries it spliced.
+	 */
+	private final Set<String> writtenInternals;
+
+	/**
 	 * The one import a {@code --host-random} module carries: preview1's
 	 * {@code random_get(buf, len) -> errno} signature exactly (so a host can forward its
 	 * own WASI implementation unchanged), under the conventional host module name rather
@@ -212,6 +220,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		this.runnerFetch = builder.runnerFetch;
 		this.reentrant = builder.reentrant;
 		this.runtimeFeatures = builder.runtimeFeatures;
+		this.writtenInternals = builder.writtenInternals;
 		// A component's calls are driven by the component-model scheduler, not by JSPI,
 		// and its per-call machinery (cabi marks, task records) is its own; the flag is
 		// a core-module (JSPI host) contract.
@@ -327,6 +336,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		private @Nullable WasmReportLocations reportLocations;
 
 		private List<String> runtimeFeatures = LispMacroExpander.backendFeatures(true);
+
+		private Set<String> writtenInternals = Set.of();
 
 		private Builder() {
 		}
@@ -573,6 +584,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		public Builder runtimeFeatures(List<String> features) {
 			this.runtimeFeatures = List.copyOf(features);
+			return this;
+		}
+
+		/**
+		 * The internal names the program's own source writes
+		 * ({@link RuntimeNameProducers#writtenInternals}): a program that reads names can
+		 * ask for a function of one, as for every function of its own.
+		 * @param names the names, without their packages
+		 * @return this builder
+		 */
+		public Builder writtenInternals(Set<String> names) {
+			this.writtenInternals = Set.copyOf(names);
 			return this;
 		}
 
@@ -7574,8 +7597,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The registry's rows are the names a runtime designator can carry; the ladders
 		// take those plus every funcId materialized as a value. Computed together, so a
 		// row always has its case.
+		Predicate<String> arrivesUnspelled = arrivesUnspelled(nameResolvable);
 		Set<Integer> registryFuncIds = registryFuncIds(defuns, runTimeDispatchers, valueFuncIds, spelledLiterals,
-				registryLive, nameResolvable, symbolBuilders, callOnlyRuntimes);
+				registryLive, arrivesUnspelled, symbolBuilders, callOnlyRuntimes);
 		Set<Integer> dispatchableFuncIds = new HashSet<>(valueFuncIds);
 		dispatchableFuncIds.addAll(registryFuncIds);
 		// What an injected wrapper body needs of the gated runtimes -- the fdlibm
@@ -7901,9 +7925,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// emitting it unconditionally would make two programs with identical CODE
 		// differ in bytes (the wit-import byte-identity pins).
 		List<RegistryRow> registryRows = new ArrayList<>();
-		final RowSpellings rowSpellings = new RowSpellings(this.dynamic || nameResolvable, symbolBuilders,
-				(this.dynamic || nameResolvable || symbolBuilders) && settled.nameAsGiven.get(),
-				definesSetfNameMapper(defuns), spelledLiterals, runTimeDispatchers);
+		final RowSpellings rowSpellings = new RowSpellings(this.dynamic || nameResolvable, arrivesUnspelled,
+				symbolBuilders, (this.dynamic || nameResolvable || symbolBuilders) && settled.nameAsGiven.get(),
+				definesSetfNameMapper(defuns), spelledLiterals, this.writtenInternals, runTimeDispatchers);
 		int registryStart = -1;
 		int registryBase = -1;
 		if (registryLive) {
@@ -11539,22 +11563,26 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * What decides which function holds a name the registry answers.
 	 *
 	 * @param anyNameArrives whether a run can produce a name this compile never sees
-	 * spelled ({@code --dynamic}, a data evaluator): then {@code _lookup} is what makes
-	 * every row's value
+	 * spelled ({@code --dynamic}, a data evaluator)
+	 * @param arrivesUnspelled the names it then can: {@code _lookup} is what makes such a
+	 * row's value
 	 * @param symbolBuilders whether the program contains a symbol builder
 	 * @param nameAsGiven whether one takes a name as a string spells it
 	 * ({@code RuntimeNameProducers.anyNameAsGiven})
 	 * @param setfNamesBuilt whether it maps a {@code (setf place)} list built at run time
 	 * @param spelledLiterals the literal spellings Pass 2 emitted as runtime values
+	 * @param writtenInternals the internal names the program's own source writes
 	 * @param runTimeDispatchers {@code ShadowedBuiltins.runTimeNames}
 	 */
-	private record RowSpellings(boolean anyNameArrives, boolean symbolBuilders, boolean nameAsGiven,
-			boolean setfNamesBuilt, Set<String> spelledLiterals, Map<String, WasmFunctionInfo> runTimeDispatchers) {
+	private record RowSpellings(boolean anyNameArrives, Predicate<String> arrivesUnspelled, boolean symbolBuilders,
+			boolean nameAsGiven, boolean setfNamesBuilt, Set<String> spelledLiterals, Set<String> writtenInternals,
+			Map<String, WasmFunctionInfo> runTimeDispatchers) {
 
 		/** Whether a run-time intern answers the row's name for its other spelling. */
 		boolean takesOther(RegistryRow row) {
-			return (this.anyNameArrives || this.symbolBuilders) && DesignatorSpellings.functionTakesOther(row.name(),
-					this.spelledLiterals, this.symbolBuilders, this.setfNamesBuilt, this.nameAsGiven);
+			return (this.anyNameArrives || this.symbolBuilders)
+					&& DesignatorSpellings.functionTakesOther(row.name(), this.spelledLiterals, this.symbolBuilders,
+							this.setfNamesBuilt, this.nameAsGiven, this.writtenInternals);
 		}
 
 		/**
@@ -11566,8 +11594,15 @@ public final class WasmLispCompiler implements LispCompiler {
 					name -> DesignatorSpellings.symbolTakesOther(name, this.spelledLiterals, this.nameAsGiven), kept);
 		}
 
-		/** The functions whose bodies hold a spelling of {@code name}. */
-		Set<Integer> spellers(String name, WasmValueMakers valueMakers) {
+		/**
+		 * The functions one of which has to be kept for {@code _lookup} to be asked for
+		 * {@code name}: those whose bodies hold a spelling of it, or {@code _lookup}
+		 * itself for a name that arrives without one.
+		 */
+		Set<Integer> askers(String name, WasmValueMakers valueMakers) {
+			if (this.arrivesUnspelled.test(name)) {
+				return Set.of(FUNC_LOOKUP);
+			}
 			Set<Integer> units = new HashSet<>();
 			for (String spelling : DesignatorSpellings.all(name, this.symbolBuilders, this.setfNamesBuilt)) {
 				units.addAll(valueMakers.spellers(spelling));
@@ -11623,7 +11658,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * function makes its value ({@code WasmTreeShaker.valueReach}); the makers are
 	 * {@link WasmValueMakers}' credits, plus for a name-registry row every function
 	 * spelling its name (the symbol {@code _lookup} is asked for is a literal one of them
-	 * holds; {@code _lookup} itself where a run can produce any name). A row no reached
+	 * holds; {@code _lookup} itself where a run produces the name). A row no reached
 	 * function can hand a symbol for is dead with its arm, and {@code _lookup} is the
 	 * stub when every row is.
 	 *
@@ -11668,15 +11703,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (funcId < defuns.size()) {
 				targetValues.put(userBase + funcId, funcId);
 				if (registryFuncIds.contains(funcId)) {
-					Set<Integer> units = new HashSet<>();
-					if (rowSpellings.anyNameArrives()) {
-						units.add(FUNC_LOOKUP);
-					}
-					else {
-						units.addAll(rowSpellings.spellers(defuns.get(funcId).name, valueMakers));
-						for (String name : dispatcherNames.getOrDefault(funcId, List.of())) {
-							units.addAll(rowSpellings.spellers(name, valueMakers));
-						}
+					Set<Integer> units = new HashSet<>(rowSpellings.askers(defuns.get(funcId).name, valueMakers));
+					for (String name : dispatcherNames.getOrDefault(funcId, List.of())) {
+						units.addAll(rowSpellings.askers(name, valueMakers));
 					}
 					for (int unit : units) {
 						if (unit == WasmValueMakers.UNATTRIBUTED) {
@@ -11709,10 +11738,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		java.util.BitSet deadRows = new java.util.BitSet();
 		boolean otherSpellings = rowSpellings.holdsTakingOther(valueMakers, reach.reached()::contains);
 		for (int row = 0; row < registryRows.size(); row++) {
-			boolean hit = reach.reached().contains(FUNC_LOOKUP) && (rowSpellings.anyNameArrives()
-					|| rowSpellings.spellers(registryRows.get(row).name(), valueMakers)
+			boolean hit = reach.reached().contains(FUNC_LOOKUP)
+					&& rowSpellings.askers(registryRows.get(row).name(), valueMakers)
 						.stream()
-						.anyMatch(unit -> unit == WasmValueMakers.UNATTRIBUTED || reach.reached().contains(unit)));
+						.anyMatch(unit -> unit == WasmValueMakers.UNATTRIBUTED || reach.reached().contains(unit));
 			deadRows.set(row, !hit);
 			otherSpellings |= hit && rowSpellings.takesOther(registryRows.get(row));
 		}
@@ -12984,7 +13013,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param valueFuncIds the funcIds Pass 2 materialized as closures
 	 * @param spelledLiterals the literal spellings Pass 2 emitted as runtime values
 	 * @param registryLive whether a real {@code _lookup} registry is emitted at all
-	 * @param anyNameResolvable whether a data evaluator can produce any name at run time
+	 * @param arrivesUnspelled the names a run can produce without a constant spelling
+	 * them ({@link #arrivesUnspelled})
 	 * @param symbolBuilders whether the program contains a symbol BUILDER
 	 * ({@code RuntimeNameProducers.anySymbolBuilder}) -- only then can a framed string
 	 * literal or keyword spelling become a designator, so only then are those probes
@@ -12994,27 +13024,14 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return the funcIds that get a registry row (and a ladder case)
 	 */
 	private Set<Integer> registryFuncIds(List<DefunDecl> defuns, Map<String, WasmFunctionInfo> runTimeDispatchers,
-			Set<Integer> valueFuncIds, Set<String> spelledLiterals, boolean registryLive, boolean anyNameResolvable,
-			boolean symbolBuilders, Set<String> callOnly) {
-		if (registryLive && (this.dynamic || anyNameResolvable)) {
-			// Late binding, or an operator that can produce a name this compile never
-			// sees spelled: any name can be resolved at run time, so nothing is provably
-			// call-only -- but the compiler's shared name dispatches, which only the
-			// sites lowered onto them call.
-			Set<Integer> all = new HashSet<>(valueFuncIds);
-			for (int i = 0; i < defuns.size(); i++) {
-				String name = defuns.get(i).name;
-				if (!callOnly.contains(name) && !runTimeDispatchers.containsKey(name)) {
-					all.add(i);
-				}
-			}
-			return all;
-		}
+			Set<Integer> valueFuncIds, Set<String> spelledLiterals, boolean registryLive,
+			Predicate<String> arrivesUnspelled, boolean symbolBuilders, Set<String> callOnly) {
 		Set<Integer> rows = new HashSet<>();
 		boolean setfNamesBuilt = definesSetfNameMapper(defuns);
 		if (registryLive) {
 			for (Map.Entry<String, WasmFunctionInfo> row : runTimeDispatchers.entrySet()) {
-				if (DesignatorSpellings.anySpelled(row.getKey(), spelledLiterals, symbolBuilders, setfNamesBuilt)) {
+				if (arrivesUnspelled.test(row.getKey()) || DesignatorSpellings.anySpelled(row.getKey(), spelledLiterals,
+						symbolBuilders, setfNamesBuilt)) {
 					rows.add(row.getValue().funcId());
 				}
 			}
@@ -13028,7 +13045,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// BUILDER present) the framed string literal and the two package-less
 				// symbol spellings. The list is shared with the JVM twin
 				// (compiler.DesignatorSpellings) so the two cannot drift.
-				if (DesignatorSpellings.anySpelled(name, spelledLiterals, symbolBuilders, setfNamesBuilt)) {
+				if (arrivesUnspelled.test(name)
+						|| DesignatorSpellings.anySpelled(name, spelledLiterals, symbolBuilders, setfNamesBuilt)) {
 					rows.add(i);
 				}
 			}
@@ -13051,8 +13069,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			for (int i = 0; i < defuns.size(); i++) {
 				String name = defuns.get(i).name;
 				if (rows.contains(i)) {
+					String spelling = DesignatorSpellings.matched(name, spelledLiterals, symbolBuilders,
+							setfNamesBuilt);
 					System.err.println("[dispatch-gate] name-armed\t" + name + "\tby\t"
-							+ DesignatorSpellings.matched(name, spelledLiterals, symbolBuilders, setfNamesBuilt));
+							+ (spelling != null ? spelling : "a name the run produces"));
 				}
 				else if (!valueFuncIds.contains(i)) {
 					System.err.println("[dispatch-gate] call-only\t" + name);
@@ -13063,10 +13083,20 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
+	 * The names a run can hand {@code _lookup} though no constant of the program spells
+	 * them: every one under late binding, and under a data evaluator every one the
+	 * program can know ({@link DesignatorSpellings#arrivesUnspelled}).
+	 */
+	private Predicate<String> arrivesUnspelled(boolean anyNameResolvable) {
+		return name -> this.dynamic
+				|| anyNameResolvable && DesignatorSpellings.arrivesUnspelled(name, this.writtenInternals);
+	}
+
+	/**
 	 * Whether the program can produce a function NAME this compile never sees spelled out
-	 * -- in which case {@link #registryFuncIds} must keep every function dispatchable
-	 * while a symbol can arrive at a call, because {@code _lookup} may be asked for any
-	 * of them.
+	 * -- in which case {@link #registryFuncIds} must keep every function it can know
+	 * ({@link #arrivesUnspelled}) dispatchable while a symbol can arrive at a call,
+	 * because {@code _lookup} may be asked for any of them.
 	 *
 	 * <p>
 	 * Only the DATA EVALUATORS answer yes -- {@code eval}, {@code read},
@@ -13083,7 +13113,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param program the program, after every AST pass
 	 * @param usesRead whether the reader runtime is emitted
 	 * @param usesLoad whether a runtime load survived the inliner
-	 * @return true when a live registry must answer every function's name
+	 * @return true when a live registry must answer every name the program can know
 	 */
 	private static boolean anyNameResolvable(List<LispVal> program, boolean usesRead, boolean usesLoad) {
 		// RuntimeNameProducers first, so the -Drontolisp.debug.dispatchgate report names

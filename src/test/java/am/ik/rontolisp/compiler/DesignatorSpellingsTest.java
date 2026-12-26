@@ -36,21 +36,27 @@ class DesignatorSpellingsTest {
 	@Test
 	void aQualifiedNameIsAskedForWithEitherNumberOfColons() {
 		for (String name : List.of("PKG::FN", "PKG:FN", "%setf-PKG::FN")) {
-			assertThat(DesignatorSpellings.functionTakesOther(name, Set.of(), true, true, true)).isTrue();
+			assertThat(DesignatorSpellings.functionTakesOther(name, Set.of(), true, true, true, Set.of())).isTrue();
 			// (intern "FN" pkg) spells the name's own
-			assertThat(DesignatorSpellings.functionTakesOther(name, Set.of(), true, true, false)).isFalse();
+			assertThat(DesignatorSpellings.functionTakesOther(name, Set.of(), true, true, false, Set.of())).isFalse();
 		}
-		assertThat(DesignatorSpellings.functionTakesOther("FN", Set.of(), true, false, true)).isFalse();
+		assertThat(DesignatorSpellings.functionTakesOther("FN", Set.of(), true, false, true, Set.of())).isFalse();
 		// a computed designator of a pre-seeded package spells one colon; a % name is the
-		// implementation's own, unless the program spells it
-		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP::FN", Set.of(), true, false, false)).isTrue();
-		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP::%FN", Set.of(), true, false, true)).isFalse();
-		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP::%FN", Set.of("\"%FN\""), true, false, false))
+		// implementation's own, unless the program spells it or its source writes it
+		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP::FN", Set.of(), true, false, false, Set.of()))
 			.isTrue();
-		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP:FN", Set.of("\"FN\""), true, false, true))
+		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP::%FN", Set.of(), true, false, true, Set.of()))
 			.isFalse();
+		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP::%FN", Set.of(), true, false, true, Set.of("%FN")))
+			.isTrue();
+		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP::%FN", Set.of("\"%FN\""), true, false, false,
+				Set.of()))
+			.isTrue();
 		assertThat(
-				DesignatorSpellings.functionTakesOther("RONTOLISP:FN", Set.of("\"RONTOLISP::FN\""), true, false, true))
+				DesignatorSpellings.functionTakesOther("RONTOLISP:FN", Set.of("\"FN\""), true, false, true, Set.of()))
+			.isFalse();
+		assertThat(DesignatorSpellings.functionTakesOther("RONTOLISP:FN", Set.of("\"RONTOLISP::FN\""), true, false,
+				true, Set.of()))
 			.isTrue();
 	}
 
@@ -103,6 +109,21 @@ class DesignatorSpellingsTest {
 		assertThat(DesignatorSpellings.anySpelled("PKG:FN", Set.of("OTHER", ":OTHER", "#:OTHER"), true, false))
 			.isFalse();
 		assertThat(DesignatorSpellings.matched("PKG:FN", Set.of(), true, false)).isNull();
+	}
+
+	@Test
+	void aProgramThatReadsNamesAsksForTheFunctionsItIsToldOf() {
+		// The program's own, the documented ones, and those the eval runtime calls.
+		assertThat(List.of("FN", "%FN", "PKG::%FN", "CAR", "RONTOLISP:JSON-PARSE", "%EVAL-EXPANSION"))
+			.allMatch(name -> DesignatorSpellings.arrivesUnspelled(name, Set.of()));
+		// The bundled Lisp's own, and what a defmethod becomes.
+		assertThat(List.of("%SUBTYPEP-RUNTIME", "RONTOLISP::%JSON-PARSE", "%FN--m0", "PKG::%FN--m12"))
+			.noneMatch(name -> DesignatorSpellings.arrivesUnspelled(name, Set.of()));
+		// A function the program defines in a built-in package, which its source writes.
+		Set<String> written = RuntimeNameProducers.writtenInternals(LispReader
+			.readAllFromString("(defun rontolisp::%mine (x) x) (in-package :rontolisp) (defun %own () #(%held))"));
+		assertThat(written).containsExactlyInAnyOrder("%MINE", "%OWN", "%HELD");
+		assertThat(DesignatorSpellings.arrivesUnspelled("RONTOLISP::%MINE", written)).isTrue();
 	}
 
 }

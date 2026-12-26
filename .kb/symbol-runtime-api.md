@@ -624,8 +624,10 @@ route (the interpreter resolves against the live environment):
     leaves. A program package's name counts only where one arrives as given
     (`RuntimeNameProducers.anyNameAsGiven`: a one-argument call, `#'intern`, `eval`): given a package,
     the lowerings spell the canonical name. A pre-seeded package's is the implementation's own, unless
-    the program spells it. The spellings a package walk makes are no held names: counting them put the
-    body in every walking module and 9.7 KB of names in its class. A class linked to others
+    the program spells it, or defines it (`RuntimeNameProducers.writtenInternals`): a program that
+    evaluates what it reads takes `rontolisp::%mine` with one colon. The spellings a package walk makes
+    are no held names: counting them put the body in every walking module and 9.7 KB of names in its
+    class. A class linked to others
     (`JvmLinkage`) asks always: another class may hold the row.
   - **The place of a list** goes through the same body (`compileSetfFunctionSymbol`) where the program
     has a `(setf place)` function a list can name so (`placeTakesOther`): the program need not hold the

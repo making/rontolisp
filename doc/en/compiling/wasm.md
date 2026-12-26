@@ -267,9 +267,12 @@ the listing. The compiler follows a function through local variables and through
 the parameters and keyword arguments of the functions you define, and of a local
 function (`labels`, `flet`, a `lambda` in a variable) the program does nothing with
 but call; what comes out of a global variable, a list, a structure, a hash table or
-the value of a call may be a symbol. When the build does not shrink as much as you
-expected, ask the compiler which operator it was, and which calls a symbol may come
-to:
+the value of a call may be a symbol. With the listing off, a function the
+implementation keeps to itself — an
+[internal `%` name](../reference/packages.md#external-and-internal-symbols) of a
+built-in package — is still reachable by name only where the program spells it. When
+the build does not shrink as much as you expected, ask the compiler which operator it
+was, and which calls a symbol may come to:
 
 ```bash
 rontolisp -Drontolisp.debug.dispatchgate=true app.lisp -o app.wasm

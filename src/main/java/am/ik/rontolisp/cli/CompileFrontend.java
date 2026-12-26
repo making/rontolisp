@@ -18,10 +18,12 @@ import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.FunctionDesignators;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.JavaClassLookup;
+import am.ik.rontolisp.compiler.RuntimeNameProducers;
 import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.eval.AppKitLibrary;
 import am.ik.rontolisp.eval.AsdfRuntimeLibrary;
+import am.ik.rontolisp.eval.BuiltinSystems;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.EnvironmentLibrary;
 import am.ik.rontolisp.eval.ExitLibrary;
@@ -124,14 +126,18 @@ final class CompileFrontend {
 	 * @param preludeFunctions the functions the prelude splice defined, by name: what
 	 * {@code --dump-ir} needs to tell the library's definition of one from the program's
 	 * ({@link LispPreludeLibrary#compiledBackendsOwn})
+	 * @param writtenInternals {@link RuntimeNameProducers#writtenInternals} of the
+	 * program's own source, which a backend cannot tell from the libraries spliced here
 	 */
 	record Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
 			@Nullable String runTimeImage, boolean lowered, @Nullable List<LispVal> startupLeft,
-			Set<String> preludeFunctions) {
+			Set<String> preludeFunctions, Set<String> writtenInternals) {
 
 		Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
-				boolean lowered, @Nullable List<LispVal> startupLeft, Set<String> preludeFunctions) {
-			this(program, serve, witWorld, reactor, features, null, lowered, startupLeft, preludeFunctions);
+				boolean lowered, @Nullable List<LispVal> startupLeft, Set<String> preludeFunctions,
+				Set<String> writtenInternals) {
+			this(program, serve, witWorld, reactor, features, null, lowered, startupLeft, preludeFunctions,
+					writtenInternals);
 		}
 
 		/**
@@ -141,7 +147,7 @@ final class CompileFrontend {
 		 */
 		Result lowersAtRunTime(String image) {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, image, this.lowered,
-					this.startupLeft, this.preludeFunctions);
+					this.startupLeft, this.preludeFunctions, this.writtenInternals);
 		}
 
 		/**
@@ -150,7 +156,7 @@ final class CompileFrontend {
 		 */
 		Result ofLoweredSource() {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
-					true, this.startupLeft, this.preludeFunctions);
+					true, this.startupLeft, this.preludeFunctions, this.writtenInternals);
 		}
 
 	}
@@ -942,6 +948,7 @@ final class CompileFrontend {
 		// every library spliced below goes in front of it too, and UserMacroExpander
 		// reads that prefix as implementation source.
 		LispVal programHead = AsdfRuntimeLibrary.programHead(loaded);
+		Set<String> writtenInternals = writtenInternals(loaded, programHead);
 		// "Serve on this target's native transport" (http-serve.lisp), read with the
 		// target's features: the clack-handler-rontolisp shim's run and the Clojure
 		// ring.adapter.rontolisp/run-server both call it. FIRST, because each leg is
@@ -1347,7 +1354,7 @@ final class CompileFrontend {
 		// A program holding a lowered Java program's run time is one, whatever its entry
 		// language; the scalar backend alone asks.
 		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program), startupLeft,
-				preludeFunctions);
+				preludeFunctions, writtenInternals);
 	}
 
 	/**
@@ -1372,6 +1379,18 @@ final class CompileFrontend {
 			return "it runs there where the program has one thread, which " + keeps + " does not give it";
 		}
 		return null;
+	}
+
+	/**
+	 * The internal names the program's own files and the systems it brings write, those
+	 * of the ASDF runtime in front of them and of the built-in systems left out.
+	 */
+	private static Set<String> writtenInternals(List<LispVal> loaded, @Nullable LispVal programHead) {
+		int head = 0;
+		while (head < loaded.size() && loaded.get(head) != programHead) {
+			head++;
+		}
+		return RuntimeNameProducers.writtenInternals(BuiltinSystems.excludedFrom(loaded.subList(head, loaded.size())));
 	}
 
 	/**

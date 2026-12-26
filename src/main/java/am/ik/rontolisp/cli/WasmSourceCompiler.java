@@ -817,6 +817,7 @@ public final class WasmSourceCompiler {
 			.reentrant(this.reentrant)
 			.reportLocations(this.reportLocations)
 			.runtimeFeatures(frontend.features().names())
+			.writtenInternals(frontend.writtenInternals())
 			.build();
 		List<LispVal> startupLeft = frontend.startupLeft();
 		Compiled compiled = (startupLeft != null) ? smaller(backend, frontend.program(), startupLeft)

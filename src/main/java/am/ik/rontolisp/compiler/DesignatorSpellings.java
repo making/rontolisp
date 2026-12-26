@@ -7,9 +7,12 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.macro.EvalMacroRows;
+import am.ik.rontolisp.macro.LispMacroExpander;
 
 /**
  * The literal spellings a compiled program can hold that still RESOLVE a function name at
@@ -122,24 +125,27 @@ public final class DesignatorSpellings {
 	 * other spelling, so that the symbol API and the function registry hold the canonical
 	 * one alone. A pre-seeded package's is spelled with one colon wherever its designator
 	 * is computed, any other name only as given. A {@code %} name of such a package is
-	 * the implementation's own, which only a program spelling it asks for.
+	 * the implementation's own, which only a program spelling it asks for, or the
+	 * program's, whose source writes it.
 	 * @param name the canonical name of a function the registry answers
 	 * @param spelledLiterals the spellings Pass 2 emitted as runtime values
 	 * @param symbolBuilders whether the program contains a symbol builder
 	 * @param setfNamesBuilt whether the program maps a {@code (setf place)} list built at
 	 * run time onto its function
 	 * @param asGiven {@link RuntimeNameProducers#anyNameAsGiven}
+	 * @param writtenInternals {@link RuntimeNameProducers#writtenInternals}
 	 * @return whether the module's {@code intern} tries the other colons for it
 	 */
 	public static boolean functionTakesOther(String name, Set<String> spelledLiterals, boolean symbolBuilders,
-			boolean setfNamesBuilt, boolean asGiven) {
+			boolean setfNamesBuilt, boolean asGiven, Set<String> writtenInternals) {
 		String place = ClosRegistry.setfPlaceOfFunctionName(name);
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(place != null ? place : name);
 		if (qn == null || !PackageRegistry.isBuiltinPackageName(qn.pkg())) {
 			return qn != null && asGiven;
 		}
 		return builtWithOneColon(qn)
-				? !qn.member().startsWith("%") || anySpelled(name, spelledLiterals, symbolBuilders, setfNamesBuilt)
+				? !qn.member().startsWith("%") || writtenInternals.contains(qn.member())
+						|| anySpelled(name, spelledLiterals, symbolBuilders, setfNamesBuilt)
 				: spelledLiterals.contains("\"" + otherSpelling(name) + "\"");
 	}
 
@@ -191,6 +197,30 @@ public final class DesignatorSpellings {
 		String place = ClosRegistry.setfPlaceOfFunctionName(name);
 		PackageRegistry.QualifiedName qn = place == null ? null : PackageRegistry.splitQualified(place);
 		return qn != null && (PackageRegistry.isBuiltinPackageName(qn.pkg()) ? qn.internal() : asGiven);
+	}
+
+	/**
+	 * Whether a program that reads names ({@link RuntimeNameProducers#anyNameResolvable})
+	 * can ask for a function whose name none of its constants spells. No program is told
+	 * of a function the bundled Lisp keeps to itself
+	 * ({@link ImplementationNames#isInternal}) or of a method's body, so such a name
+	 * arrives where a constant holds it, or where the eval runtime asks for it
+	 * ({@link EvalMacroRows#ENTRIES}) -- unless it is a function of the program's own in
+	 * a built-in package: its source writes the name. (A bare internal name is never the
+	 * program's, which may not define one in {@code cl-user}.)
+	 * @param name the function's canonical name
+	 * @param writtenInternals {@link RuntimeNameProducers#writtenInternals}
+	 * @return whether the registry answers the name without a spelling of it
+	 */
+	public static boolean arrivesUnspelled(String name, Set<String> writtenInternals) {
+		if (LispMacroExpander.genericOfMethodFunction(name) != null) {
+			return false;
+		}
+		if (!ImplementationNames.isInternal(name) || EvalMacroRows.ENTRIES.contains(name)) {
+			return true;
+		}
+		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
+		return qualified != null && writtenInternals.contains(qualified.member());
 	}
 
 	/**
