@@ -2,9 +2,9 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**20,850 / 21,903 tests pass (95.2%)** -- 748 fail, 305 signal an error.
+**20,853 / 21,905 tests pass (95.2%)** -- 748 fail, 304 signal an error.
 
-0 top-level forms could not be read, 1 could not be evaluated, 5 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 1 could not be evaluated, 3 did not terminate; every test those forms would have defined is missing from the counts above.
 
 A further 0 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
 
@@ -21,7 +21,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | hash-tables | 157 | 156 | 1 | 0 | 99.4% | 1 |
 | iteration | 843 | 792 | 46 | 5 | 94.0% | 0 |
 | misc | 740 | 734 | 6 | 0 | 99.2% | 0 |
-| numbers | 1,443 | 1,344 | 95 | 4 | 93.1% | 1 |
+| numbers | 1,444 | 1,345 | 95 | 4 | 93.1% | 0 |
 | objects | 847 | 731 | 71 | 45 | 86.3% | 1 |
 | packages | 500 | 464 | 19 | 17 | 92.8% | 0 |
 | pathnames | 215 | 193 | 21 | 1 | 89.8% | 0 |
@@ -30,13 +30,13 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | reader | 674 | 639 | 7 | 28 | 94.8% | 0 |
 | sequences | 3,287 | 3,265 | 2 | 20 | 99.3% | 0 |
 | streams | 802 | 781 | 10 | 11 | 97.4% | 0 |
-| strings | 509 | 471 | 15 | 23 | 92.5% | 0 |
+| strings | 509 | 472 | 15 | 22 | 92.7% | 0 |
 | structures | 1,394 | 1,344 | 50 | 0 | 96.4% | 0 |
 | symbols | 1,145 | 1,121 | 19 | 5 | 97.9% | 0 |
 | system-construction | 77 | 43 | 8 | 26 | 55.8% | 0 |
-| types-and-classes | 625 | 489 | 132 | 4 | 78.2% | 1 |
+| types-and-classes | 626 | 490 | 132 | 4 | 78.3% | 0 |
 | shared auxiliary files | | | | | | 0 |
-| **total** | **21,903** | **20,850** | **748** | **305** | **95.2%** | **6** |
+| **total** | **21,905** | **20,853** | **748** | **304** | **95.2%** | **4** |
 
 ## Most frequent failure reasons
 
@@ -67,7 +67,6 @@ One row per test.
 | 3 | `The assertion (X (X X::X) 'X) failed.` |
 | 3 | `The methods of X cannot be added or removed at run time under its method combination X::X, which define-method` |
 | 3 | `X: no clause matches A` |
-| 3 | `X: no clause matches X` |
 | 2 | `LispEvalException: X: no enclosing tagbody holds the tag X` |
 | 2 | `No active restart: X` |
 | 2 | `The function CL-TEST::%F is undefined` |
@@ -77,6 +76,7 @@ One row per test.
 | 2 | `UnsupportedOperationException: X qualifier is not supported (only :before/:after/:around/append): X in (X X::X` |
 | 2 | `X: The value X::X is not of type X` |
 | 2 | `X: no clause matches T` |
+| 2 | `X: no clause matches X` |
 | 1 | `#X :X X :X X` |
 | 1 | `#X cannot be printed readably.` |
 | 1 | `(setf symbol-function) expects a symbol name, got 0` |
