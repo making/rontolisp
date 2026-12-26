@@ -12393,17 +12393,20 @@ public final class WasmLispCompiler implements LispCompiler {
 			// it (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
 			// landing"). The size levels' sites are calls already.
 			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
-			// Then a field no instruction stores, read or tested again of a local not
-			// assigned since, is read once (.kb/optimize-dead-code-elimination.md, "A
-			// field read again, read once") -- an instance's slots and its layout's
-			// address, which the size levels read in a reader's and a predicate's
-			// call -- and the blocks whose branches all went with the reads go.
-			shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmFieldsOnce.rewrite(shaken));
-			// Then the ends of the frames once more, which the landings and the reads
-			// left other than they found them (.kb/optimize-dead-code-elimination.md,
-			// "The end of a frame").
-			shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
 		}
+		// Then what a body computes again is computed once: a test of an instance's class
+		// by its layout's address, and any value every path to it has computed -- an
+		// instance's slots, a number, its box and what a box holds, two boxes of one
+		// number being one to a program (.kb/eq-numbers.md). Behind the runs the size
+		// levels share, which a value kept in a local would part. The blocks whose
+		// branches all went with them go (.kb/optimize-dead-code-elimination.md, "A field
+		// tested again, read once" and "A value computed again, computed once").
+		shaken = am.ik.wasm.WasmValuesOnce.rewrite(am.ik.wasm.WasmFieldsOnce.rewrite(shaken),
+				finished(FUNC_INT_NEW + importShift, finalRemap));
+		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
+		// Then the ends of the frames once more, which those left other than they found
+		// them (.kb/optimize-dead-code-elimination.md, "The end of a frame").
+		shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
 		// Then the locals: the ones that merge and those reads made share the slots of
 		// the ones never live with them, as every other local does.
 		shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(shaken));

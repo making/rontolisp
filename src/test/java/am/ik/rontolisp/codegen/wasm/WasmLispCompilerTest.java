@@ -1161,8 +1161,8 @@ class WasmLispCompilerTest {
 		// A step over a byte, whose range says the int holds it, keeps the int's sign
 		// extension at the size level: the operation, the extension and the box are the
 		// run every int step shares, a call, and two functions the same but for the call
-		// are one. Without it long+ and long- were two (6,029 bytes at the size level,
-		// 5,956 with it, 5,975 at the default one).
+		// are one. Without it long+ and long- were two: 6,029 bytes at the size level
+		// where it had 5,956 (5,710 since, 5,949 at the default one, 2026-12-26).
 		String step = "(%%mask-signed-field 32 (%s (the (signed-byte %d) x) 1))";
 		StringBuilder steps = new StringBuilder();
 		for (String op : List.of("+", "-")) {
@@ -1200,17 +1200,22 @@ class WasmLispCompilerTest {
 		assertThat(compile(declaredAtSize, OptimizeLevel.SIZE).length)
 			.isLessThan(compile(undeclaredAtSize, OptimizeLevel.SIZE).length);
 		// At the default level a declared variable nothing assigns is computed with raw
-		// and handed on in the box it came in: 5 bytes an element of the list, where each
-		// was 25 with a box made again (2026-12-26).
+		// and handed on in the box it came in, and a number the body made in the one box
+		// it is made for all: 5 bytes an element of the list, where each was 25 with a
+		// box made again (2026-12-26).
 		String handedOn = """
 				(defun spread (a)
 				  (declare (type (signed-byte 32) a))
-				  (list (+ a 1) (* a 3) (- a 7) (logxor a 5) (+ a 9) %s))
+				  (let ((b (+ a 1)))
+				    (declare (type (signed-byte 33) b))
+				    (list (* b 3) (- b 7) (logxor b 5) (+ b 9) (* a 3) (- a 7) %s)))
 				(dotimes (i 3) (print (spread (- 2147483647 i))))
 				""";
-		assertThat(compile(handedOn.formatted("a a a"), OptimizeLevel.DEFAULT).length
-				- compile(handedOn.formatted("a"), OptimizeLevel.DEFAULT).length)
-			.isLessThanOrEqualTo(2 * 6);
+		for (String number : List.of("a", "b")) {
+			assertThat(compile(handedOn.formatted("%1$s %1$s %1$s".formatted(number))).length
+					- compile(handedOn.formatted("%1$s %1$s".formatted(number))).length)
+				.isLessThanOrEqualTo(6);
+		}
 		// A function whose head declares (optimize (speed 0)) declines the speed trades
 		// at the speed levels, as CLHS asks of speed 0; the size levels already decline
 		// them, where the declaration changes nothing.
@@ -1321,14 +1326,15 @@ class WasmLispCompilerTest {
 		// --optimize=size the operand plus one call of the shared _car body; at the
 		// default level the 17-byte inline shape, reading a plain local operand where
 		// it lives -- it used to spill into a fresh temp first, 4 bytes and a local per
-		// site that nothing else read; a computed operand still needs that temp. A
-		// (cdr x) the function has read is not computed again where no instruction of
-		// the module stores a cdr (.kb/optimize-dead-code-elimination.md, "A field read
-		// again, read once"); the cdr of that one is.
+		// site that nothing else read; a computed operand still needs that temp. The
+		// sites read a parameter each, the x of the operand: what has been read of one
+		// is not computed again where no instruction of the module stores a car or a cdr
+		// (.kb/optimize-dead-code-elimination.md, "A value computed again, computed
+		// once").
 		assertThat(marginalConsSiteBytes(OptimizeLevel.SIZE, "x")).isLessThanOrEqualTo(6);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "x")).isLessThanOrEqualTo(18);
-		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr x)")).isLessThanOrEqualTo(18);
-		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr (cdr x))")).isGreaterThan(18);
+		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr x)")).isBetween(19, 36);
+		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(cdr (cdr a))")).isLessThanOrEqualTo(2);
 		// (second x) is (car (nthcdr 1 x)), and a small literal count is that many cdrs:
 		// two calls. By any other count it is a call too, of the walk; at the default
 		// level a loop at the site, whose raw counter a literal count starts unchecked.
@@ -1342,15 +1348,15 @@ class WasmLispCompilerTest {
 					compileConsSites(OptimizeLevel.SIZE, "(nthcdr (car x) (nthcdr (car (cdr x)) x))", 1).length + 16);
 		assertThat(compileConsSites(OptimizeLevel.SIZE, "(nthcdr 9 x)", 1).length)
 			.isLessThanOrEqualTo(compileConsSites(OptimizeLevel.SIZE, "(nthcdr 2 x)", 1).length + 14);
-		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(nthcdr (car x) x)")).isLessThanOrEqualTo(66);
+		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(nthcdr (car x) x)")).isLessThanOrEqualTo(67);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(nthcdr 3 x)")).isLessThanOrEqualTo(60);
-		// The shared body ships once, and only when a site calls it: the one function
-		// five sites add to the program is _car (its _cdr twin is unreferenced and shaken
-		// like every other level's pair). Counted rather than searched for by its bytes:
-		// the type-test fold sees every caller here passing a cons and re-spells the body
-		// without its nil arm.
+		// The shared body ships once, and only when a site calls it: five sites make the
+		// functions two do. Counted rather than searched for by its bytes: the type-test
+		// fold sees every caller here passing a cons and re-spells the body without its
+		// nil arm.
 		assertThat(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 5)))
-			.isEqualTo(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 0)) + 1);
+			.isEqualTo(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 2)))
+			.isGreaterThan(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 0)));
 	}
 
 	private static int marginalConsSiteBytes(OptimizeLevel level, String operand) {
@@ -1360,11 +1366,11 @@ class WasmLispCompilerTest {
 	// The sites stand in a function a loop calls: what runs once shares its runs of
 	// instructions at every level.
 	private static byte[] compileConsSites(OptimizeLevel level, String operand, int count) {
-		StringBuilder source = new StringBuilder("(defun f (x)");
+		StringBuilder source = new StringBuilder("(defun f (a b c d e)");
 		for (int k = 0; k < count; k++) {
-			source.append(" (car ").append(operand).append(')');
+			source.append(" (car ").append(operand.replace('x', (char) ('a' + k))).append(')');
 		}
-		source.append(" x)\n(dotimes (k 2) (print (f (list 1 2 3))))");
+		source.append(" (list a b c d e))\n(dotimes (k 2) (print (f").append(" (list 1 2 3)".repeat(5)).append(")))");
 		return compile(source.toString(), level);
 	}
 

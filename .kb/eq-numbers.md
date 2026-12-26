@@ -25,6 +25,11 @@ allocation a key of a Java `switch` over an `int` its method computes with: spri
 (2026-12-25). Pins: `WasmLispCompilerTest#aChainOverIntegerKeysIsATable` (under 20 B a key, 40
 before), `testsupport/DeclaredIntegerProgram`'s `pick` (keys past a fixnum, the least and the
 greatest int).
+**Two boxes of one number may be one object, and a body's are made one** (`am.ik.wasm.WasmValuesOnce`,
+[optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A value computed again,
+computed once"): a number past the i31 range boxed twice is boxed once, and the box it came in is its
+box. No operator tells: a comparison of two is by value (`_eql_tail`), a table under `eq` hashes one by
+its value, and nothing stores into one. So is none of an `_int_new` a fresh object to rely on.
 A `%obj-which` name dispatch split of two leaves of opposite truth is the `i64.lt_u`/`i64.ge_u`
 alone (`WasmInstanceCompiler.emitRunNode`). `--no-gc` has no `case` and refuses `(quote 3)`. Both are smaller than the general comparison, and the first
 was a `_str_build` per evaluation. Pinned by ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice`

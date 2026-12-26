@@ -12,61 +12,44 @@ Measured by the compiler's classes, `-o x.wasm` (raw / gzip -9): `912cbb391` hol
 rounds (a body's `this` declared an instance, the boxed arm of a trusted read as a call; the misses
 of a body landing in one place; the fields and the class tests read once on every path);
 `24df523ab` with the runs of the misses the fourth (the integer paths; the runs that write a
-local, and at every level those of the cold code and of the misses); `b813df08a` (2026-12-26) the
-fifth's one lever (a declared variable handed on in the box it came in) and what other items
-merged meanwhile:
+local, and at every level those of the cold code and of the misses); `b813df08a` the fifth's one
+lever (a declared variable handed on in the box it came in) and what other items merged meanwhile;
+the last column (2026-12-26) the sixth's one lever, a value computed again computed once, on
+`283532961`, whose own numbers are 2,145,137 / 862,535, 1,059,082 / 625,708, 2,154,380 / 867,758 and
+1,067,496 / 631,532:
 
-| flags | 2026-12-08 | `912cbb391` | the fourth round | `b813df08a` |
-|---|---|---|---|---|
-| default | 4,340,602 / 1,457,509 | 2,588,643 / 920,873 | 2,201,458 / 876,936 | 2,145,499 / 862,447 |
-| `--optimize=size` | 3,107,859 / 1,163,608 | 1,181,725 / 641,690 | 1,098,722 / 634,762 | 1,060,773 / 626,916 |
-| `--component` | 4,347,537 / 1,458,234 | 2,598,651 / 925,583 | 2,211,103 / 882,234 | 2,154,757 / 868,177 |
-| `--component --optimize=size` | 3,114,157 / 1,163,445 | 1,190,713 / 647,796 | 1,107,577 / 641,036 | 1,069,239 / 632,177 |
+| flags | 2026-12-08 | `912cbb391` | the fourth round | `b813df08a` | the sixth round |
+|---|---|---|---|---|---|
+| default | 4,340,602 / 1,457,509 | 2,588,643 / 920,873 | 2,201,458 / 876,936 | 2,145,499 / 862,447 | 2,111,828 / 871,611 |
+| `--optimize=size` | 3,107,859 / 1,163,608 | 1,181,725 / 641,690 | 1,098,722 / 634,762 | 1,060,773 / 626,916 | 1,056,807 / 627,101 |
+| `--component` | 4,347,537 / 1,458,234 | 2,598,651 / 925,583 | 2,211,103 / 882,234 | 2,154,757 / 868,177 | 2,121,032 / 876,566 |
+| `--component --optimize=size` | 3,114,157 / 1,163,445 | 1,190,713 / 647,796 | 1,107,577 / 641,036 | 1,069,239 / 632,177 | 1,065,161 / 632,308 |
 
 The rounds' steps, each against the tree without it, are in `.kb/optimize-dead-code-elimination.md`
-("The integer paths at the default level", "A run of instructions, once") and
-`.kb/wasm-unboxed-locals.md` ("The exact flavour"): the fifth's lever is -12,185 / -2,559 of the
-default module and nothing at the size level.
+("The integer paths at the default level", "A run of instructions, once", "A value computed again,
+computed once") and `.kb/wasm-unboxed-locals.md` ("The exact flavour").
 
 hello-mvcfn-spring's Worker (`--no-wasi --host-output`, `SOURCE_DATE_EPOCH=1767225600`) at the
 default level: 7,167,728 / 1,915,707 at `912cbb391`, 6,844,970 / 1,893,954 with the fourth round,
-6,665,671 / 1,873,025 at `b813df08a`; at `--optimize=size` 3,959,069 / 1,448,546 (`746901511`);
-`--optimize=closed` 632,708 / 389,779 on the first round's tree. The default module is 2.0 times
-the size level's.
+6,665,671 / 1,873,025 at `b813df08a`, 6,587,241 / 1,899,423 with the sixth; at `--optimize=size`
+3,621,079 / 1,456,171 on `283532961` and 3,615,788 / 1,462,175 with the sixth, at `--optimize=closed`
+479,488 / 322,506 and 477,824 / 322,238. spring-di's default module is 2.0 times the size level's.
 
-**What the fifth round did not run**: of the native image's selection all but
-`CiSpecE2eTest#e2e`, the standalone cases of `JavaSpecE2eTest`, `ExamplesE2eTest`, the corpus
-tests. `CiSpecE2eTest#e2e` with the native binary of `ad841ed98`: 12,290 of 12,308 pass; the 18
-others, three standalone cases on the JVM and both wasm backends with and without `--simd`, are
-fixed since and were not this item's.
+With the sixth round no row of `size-report` is larger, nor shiori, `yavi/Booking.java`, `Member.java`,
+`java/shop` and `java/http/Server.java` at the default level; the other Java examples' modules were not
+compiled.
 
-Left. Item 1 is sized on `b813df08a`, the others on the module named (the artefacts'
-`tools/byfunc.py`, `tools/duals.py`, `tools/javabail.py`, `tools/standing.py`, `tools/census.py`
-and `tools/hist.py`):
+Left. Item 1's counts are of `b813df08a`, without the sixth round's lever, the others' of the module
+named (the artefacts' `tools/byfunc.py`, `tools/duals.py`, `tools/javabail.py`, `tools/standing.py`,
+`tools/census.py` and `tools/hist.py`):
 
 1. **The integer paths and what is computed again.** No shorter encoding of a read's or a box's
    inline arm is known; what is left is fewer of them.
-   - **A value computed again, computed once: a pass, written and not wired in**, -28,701 B raw for
-     +8,277 gzip of spring-di's default module (`.kb/optimize-dead-code-elimination.md`, "A value
-     computed again"; `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/values-once.patch`,
-     which applies to `b813df08a`). It holds the boxes of one local boxed twice and the reads of one
-     box. What is missing, in this order:
-     1. The failing test: `WasmFieldsOnceTest`'s kind (a module by hand, its bytes and what every
-        function answers under wasmtime) for a value behind each frame -- an `if`, a loop that
-        assigns or stores, a `try_table`, a branch --, a store between two reads, a call that
-        stores, a box and its read, a local of a wider type than the value.
-     2. The call in `WasmLispCompiler.shakeCore`, speed levels, once, between the misses' landings
-        and `WasmFieldsOnce`, with `_int_new`'s index as `finished` maps it. Two boxes of one number
-        past the i31 range become one object: read `.kb/eq-numbers.md` first.
-     3. The size of the Java examples (`Shiori`, the Worker) and `size-report`, none larger, and the
-        CPU of `bench/`: neither was measured.
-     4. The reads of `WasmFieldsOnce`, which find nothing behind it, taken out, its tests kept;
-        `WasmStoredFields` shared. Whether `RawLocal.boxedIn` still pays then (some 1.7 KB on the
-        prototype).
-     5. The new classes' `SourceLanguageSeamTest`, `JavadocLinkTest` and `PackageCycleTest`, the
-        corpus tests and the native selection.
-     The small ones it finds and leaves (a cast, a test, a null test whose answer the type tells,
-     an i31 constant read as an integer: some 1.9 KB) are the same section's last item.
+   - **What the pass over the values finds and leaves** (`am.ik.wasm.WasmValuesOnce`): a cast of a value
+     whose type is the cast's, 241 sites, 723 B, some 200 of them in `global.get G; ref.cast (ref i31);
+     i31.get_s` of a constant `WasmI31Constants` made a global, which as `i32.const` is some 900 B less;
+     a test whose answer the type tells, 151 sites, 755 B; a branch on a null that is none, 92 B. Not
+     begun: the pass has the numbers and the types, not an edit that drops one instruction.
    - **A read that bails, a dual local: the lead is the run time's Lisp with its counters and
      lengths declared**, where its source knows them. 914 reads of 22 B, 573 of them in
      `RONTOLISP::` functions and 104 in their lambdas (`%regex-gr-next` 36, `%java-utf8-string` 17,

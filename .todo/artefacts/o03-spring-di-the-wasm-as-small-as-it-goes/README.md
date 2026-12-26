@@ -13,8 +13,7 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `tools/byfunc.py DUMP NAMES` | the integer idioms by the function holding them, the functions grouped by where they come from (a library's Java, the JDK's, the run time's Lisp): reads that bail, plain and of a dual local, two-block reads, boxes of a local as it stands and of a value just computed. NAMES is the `[func-size]` lines `-Drontolisp.wasm.debug-func-sizes` prints |
 | `tools/javabail.py DUMP NAMES` | the Java methods by their reads that bail, and what stands behind such a read |
 | `tools/duals.py DUMP NAMES` | what is left of the dual locals (reads `tools/dumpfn.py`): the snapshot barriers and the shadow tests by the function holding them, with their bytes, and the calls by callee |
-| `values-once.patch` | a pass that is not in the tree, `git apply` at `b813df08a`: `WasmValuesOnce` (a value computed again, computed once: value numbers over a finished body), `WasmStoredFields` (which fields a call can store) and `WasmBoxedReads.reads`. The compiler does not call it |
-| `tools/dumpstage.py COPY`, `tools/Replay.java` | the measurement of such a pass without a compile each: a copy of `WasmLispCompiler.java` edited to write the module in front of the misses' landings under `-Dstage.dir`, then the last passes of the speed levels over that file, with the pass or without. Without it the bytes are the compiler's (`cmp`). `Replay.java` compiles in front of the compiler's classes with the patch applied |
+| `tools/dumpstage.py COPY`, `tools/Replay.java` | one of the last passes measured without a compile each: a copy of `WasmLispCompiler.java` edited to write the module in front of the misses' landings under `-Dstage.dir`, then the last passes of the speed levels over that file, a variant of a pass in front of the compiler's classes, or (`without`) without `WasmValuesOnce`. As the tree has them the bytes are the compiler's (`cmp`). `java -Xss16m`, the stack the compiler's own threads have |
 | `tools/fn.py DUMP INDEX [FROM] [TO]` | one function's instructions, indented by frame |
 | `tools/bcompile.sh`, `tools/btime.py` | the programs of `bench/` compiled and precompiled under a tag, then their CPU (user + sys) over N rounds with the tags taken in turn: the least and the median |
 | `bench/FieldBench.java` | slot reads through `this` and through another reference |
@@ -88,5 +87,11 @@ rounds; 1.000 / 1.000 of 21 with the binding exact and no box kept, so the box i
 `IntBench`, `IntSmall`, `IntBig`, `ArithBench`, `LengthBench`, `EachBench` and `FieldBench` are the
 same bytes with and without.
 
-A value computed again, computed once (`values-once.patch`, 2026-12-26): no program was timed.
-The numbers are `.kb/optimize-dead-code-elimination.md`'s, "A value computed again".
+A value computed again, computed once (`am.ik.wasm.WasmValuesOnce`, 2026-12-26), the tree of `283532961`
+with and without it, load 9-24 of 64, the least / the median: `Macro` 0.977 / 1.006 and `Base64Bench`
+0.901 / 0.895 (11 rounds); 7 rounds each `IntBench` 1.019 / 1.012, `IntSmall` 0.995 / 1.009, `IntBig`
+0.965 / 0.959, `FieldBench` 0.929 / 1.007, `TestBench` 0.941 / 0.957, `EachBench` 1.000 / 0.939,
+`LengthBench` 0.948 / 0.979, `ArithBench` 1.000 / 1.018, `NullBench` 0.974 / 0.987, `NullBench2` 0.979 /
+0.931. `SwitchBench` comes out as the same machine code (`wasmtime objdump`) and measures 0.978 / 1.000
+of 25 rounds and 1.045 / 1.020 of 41: what the clock tells apart here. The probes print a JDK 25's lines
+on wasm at both levels and as a component, `Wrong.java` at the default level what it printed.
