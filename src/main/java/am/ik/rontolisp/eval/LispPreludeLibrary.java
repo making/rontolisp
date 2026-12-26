@@ -5458,6 +5458,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.PPRINT_FILL, """
 				(defun pprint-fill (stream object &optional (colon-p t) at-sign-p)
 				  (declare (ignore at-sign-p))
+				  (%check-stream stream 'pprint-fill t)
 				  (pprint-logical-block (stream object :prefix (if colon-p "(" "") :suffix (if colon-p ")" ""))
 				    (pprint-exit-if-list-exhausted)
 				    (loop (write (pprint-pop) :stream stream)
@@ -5469,6 +5470,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.PPRINT_LINEAR, """
 				(defun pprint-linear (stream object &optional (colon-p t) at-sign-p)
 				  (declare (ignore at-sign-p))
+				  (%check-stream stream 'pprint-linear t)
 				  (pprint-logical-block (stream object :prefix (if colon-p "(" "") :suffix (if colon-p ")" ""))
 				    (pprint-exit-if-list-exhausted)
 				    (loop (write (pprint-pop) :stream stream)
@@ -5480,6 +5482,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.PPRINT_TABULAR, """
 				(defun pprint-tabular (stream object &optional (colon-p t) at-sign-p (tabsize 16))
 				  (declare (ignore at-sign-p))
+				  (%check-stream stream 'pprint-tabular t)
 				  (pprint-logical-block (stream object :prefix (if colon-p "(" "") :suffix (if colon-p ")" ""))
 				    (pprint-exit-if-list-exhausted)
 				    (loop (write (pprint-pop) :stream stream)

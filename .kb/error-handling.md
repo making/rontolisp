@@ -1546,7 +1546,11 @@ Here: `rontolisp::closed-stream-error` (a `stream-error`, `stream-error-stream` 
   `OpenModes.abilities` (`LispMacroExpander.fileStreamValue`), `Environment.fileStreamValue`.
 - **What an operator needs is one table**: `StreamOperandChecks.neededAbilities`, by the name the check
   reports. 0 asks only that the stream is open (`force-output`, `finish-output`, `clear-output`,
-  `clear-input`: SBCL answers nil on an input stream); nil asks nothing (the queries). `fresh-line`,
+  `clear-input`: SBCL answers nil on an input stream); nil asks nothing (the queries).
+  `pprint-logical-block` and `pprint-fill`/`pprint-linear`/`pprint-tabular` need output and character
+  like `write-string` (the block's `%check-stream` site is in its expansion, so the compile paths
+  inject the shared check on `programCallsPprintLogicalBlock` and wasm adds the operator row from the
+  same scan). `fresh-line`,
   `listen` and the two sequence operators need the direction alone: a binary stream stays at column 0
   (SBCL), and a sequence's buffer picks its element where the check cannot see it.
 - **Compile paths** (`StreamOperandChecks.helperCall`, both backends): the row is the last argument of
