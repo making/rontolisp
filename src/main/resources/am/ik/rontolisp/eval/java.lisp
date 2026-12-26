@@ -5435,6 +5435,13 @@ Caused by: " (%substring line 27 (length line)))
                 (rontolisp:mutex-release rontolisp::%java-guard))))))
   (rontolisp:mutex-release (rontolisp::%java-monitor-mutex monitor)))
 
+;; One thread: what is left of an entry whose hold nothing can find -- no thread waits
+;; in the region and nothing asks there who holds the monitor (java/JavaMonitors) --: a
+;; monitor a thread below holds ends the program.
+#+rontolisp-one-thread
+(defun rontolisp::%java-monitor-pass (object)
+  (rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter object)))
+
 ;; One more thread in wait(), or one fewer.
 (defun rontolisp::%java-monitor-in-wait-by (monitor by)
   (setf (rontolisp::%java-monitor-in-wait monitor)

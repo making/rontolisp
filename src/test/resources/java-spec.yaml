@@ -26122,6 +26122,38 @@ standalone:
               }
               entering.join();
               System.out.println("entered " + shared + " " + entering.getState());
+              // threads waiting to enter one monitor, those waiting for nothing in it
+              // before and behind one that sleeps in it: each has it to itself
+              Runnable adding = () -> {
+                  synchronized (lock) {
+                      shared += 10;
+                  }
+              };
+              Thread sleeping = new Thread(() -> {
+                  synchronized (lock) {
+                      int seen = shared;
+                      try {
+                          Thread.sleep(5);
+                      }
+                      catch (InterruptedException e) {
+                          return;
+                      }
+                      shared = seen + 100;
+                  }
+              });
+              List<Thread> waiting = List.of(new Thread(adding), sleeping, new Thread(adding));
+              synchronized (lock) {
+                  for (Thread thread : waiting) {
+                      thread.start();
+                      while (thread.getState() != Thread.State.BLOCKED) {
+                          Thread.sleep(1);
+                      }
+                  }
+              }
+              for (Thread thread : waiting) {
+                  thread.join();
+              }
+              System.out.println("each alone " + shared);
               holder.join();
           }
 
@@ -26417,6 +26449,7 @@ standalone:
       entered after the sleep 2
       blocked 2
       entered 3 TERMINATED
+      each alone 123
       drew a pair true
       compared 0 -1 -1
       taken at once true true

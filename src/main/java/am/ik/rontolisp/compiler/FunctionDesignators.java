@@ -389,6 +389,16 @@ public final class FunctionDesignators {
 	}
 
 	/**
+	 * Whether a form has an operator call a function the form does not spell: one handed
+	 * a designator the compiler cannot read, or taken as a value itself.
+	 * @param form the form
+	 * @return whether it has
+	 */
+	public static boolean callsComputedDesignator(LispVal form) {
+		return callsComputedDesignator(form, false);
+	}
+
+	/**
 	 * Whether the form calls a designator the compiler cannot read, or holds an operator
 	 * that does as a value; with {@code several}, whether such a call can pass more than
 	 * one argument.
