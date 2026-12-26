@@ -879,8 +879,9 @@ products -- that is why the gate is a separate surface scan.**
 `ccase`, `ctypecase`, `check-type` and `assert` take `restartMode` (the gate above); outside it
 their expansions are unchanged, byte for byte. In restart mode each establishes a `store-value`
 restart and loops with `tagbody`/`go`: the clause stores the supplied value into the place with
-`setf` and retries. A place `setf` cannot store (`quote`, `function`, a literal, a keyword) keeps
-the lite expansion, as does an `assert` with no places.
+`setf` -- a place of a setf expander of the program by the store the walk left beside it
+([user-setf-places.md](user-setf-places.md)) -- and retries. A place `setf` cannot store (`quote`,
+`function`, a literal, a keyword) keeps the lite expansion, as does an `assert` with no places.
 
 - `ccase`/`ctypecase`: the no-match error is a `type-error` whose `:datum` is the key and
   `:expected-type` the `(member ...)` of all clause keys / `(or ...)` of the clause types, its
@@ -894,7 +895,9 @@ the lite expansion, as does an `assert` with no places.
 - `check-type`: the existing `simple-type-error` error call sits inside the restart-case
   primary; the place is re-read each attempt.
 - `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
-  under continue instead; deviation).
+  under continue instead; deviation). The lite expansion names no place, and `FreeVarAnalyzer` does
+  not know the mode, so a closure missed a variable the places alone name and the store was lost:
+  `compiler/AssertPlaces` marks such a place (`(%place z)`) in restart mode.
 - In a form a compiled `eval` runs the same four take the rows `%eval-correctable-NAME`
   ([eval-runtime.md](eval-runtime.md), "Restarts"), gated on the whole program too. The
   interpreter's gate opens at the first restart form it EVALUATES: a failing `ccase` that runs

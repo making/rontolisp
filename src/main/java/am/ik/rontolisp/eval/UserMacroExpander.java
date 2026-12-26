@@ -19,6 +19,7 @@ import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.MethodCombinations;
 import am.ik.rontolisp.macro.MopEvalCapture;
 import am.ik.rontolisp.macro.SplicedForms;
+import am.ik.rontolisp.macro.StoredPlaces;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.LispNames;
@@ -335,6 +336,10 @@ public final class UserMacroExpander {
 		// would shadow the symbol a later (use-package :rove) lends.
 		private boolean implementationPrefix;
 
+		// Whether the finished program is in restart mode, asked when the walk left a
+		// store beside a place of a correctable operator.
+		private @Nullable Boolean restartMode;
+
 		// The open (%begin-file P T ...) / (%end-file) load-context brackets LoadInliner
 		// puts around every spliced file, innermost last, so the closing marker knows
 		// whether it has a binding to undo: each holds whether the file binds *features*
@@ -383,6 +388,7 @@ public final class UserMacroExpander {
 				this.macroEval.setCompiledAheadForms(this.aheadForms);
 			}
 			if (program != null) {
+				this.macroEval.setPlaceStores(new PlaceStores(program));
 				this.macroEval.packageResolver().readingAhead(program);
 			}
 			this.macroEval.packageResolver().definingNestedPackages();
@@ -1002,12 +1008,13 @@ public final class UserMacroExpander {
 				@Override
 				public @Nullable LispVal row(String name, String rowName) {
 					LispCons definition = Session.this.macroDefinitions.get(name);
-					return definition == null ? null : emitted(expand(MacroRow.definition(definition, name, rowName)));
+					return definition == null ? null
+							: settled(emitted(expand(MacroRow.definition(definition, name, rowName))));
 				}
 
 				@Override
 				public LispVal trailing(LispVal form) {
-					return emitted(form);
+					return settled(emitted(form));
 				}
 			};
 		}
@@ -1051,7 +1058,22 @@ public final class UserMacroExpander {
 				// above: a reader that holds those answers itself.
 				result.add(tables, ConsumedDefinitions.announcing(List.copyOf(result.subList(tables, result.size()))));
 			}
+			result.replaceAll(this::settled);
 			return result;
+		}
+
+		/**
+		 * A form as the finished program holds it: the places of the correctable
+		 * operators carry the stores the walk left in restart mode alone.
+		 */
+		private LispVal settled(LispVal form) {
+			if (this.macroEval.placeStores().count() == 0) {
+				return form;
+			}
+			if (this.restartMode == null) {
+				this.restartMode = LispMacroExpander.usesRestartSystem(this.result);
+			}
+			return this.restartMode ? form : StoredPlaces.without(form);
 		}
 
 		/**
@@ -3118,6 +3140,15 @@ public final class UserMacroExpander {
 		if (!(form instanceof LispCons cons)) {
 			return form;
 		}
+		PlaceStores stores = macroEval.placeStores();
+		int left = stores.count();
+		LispVal walked = expandSubforms(cons, macroEval, topLevel);
+		// A store left beside a place is no rewrite of the text around it.
+		return stores.count() == left ? walked : SourceProvenance.inherit(cons, walked);
+	}
+
+	/** Walks what a form holds that is no macro call. */
+	private static LispVal expandSubforms(LispCons cons, LispEvaluator macroEval, boolean topLevel) {
 		if (cons.car() instanceof LispSymbol sym) {
 			CompiledAheadForms ahead = macroEval.compiledAheadForms();
 			if (!topLevel && LispNames.DEFMACRO.equals(sym.name())) {
@@ -3147,13 +3178,13 @@ public final class UserMacroExpander {
 				// A declaration's type specifier is no call, whatever macro shares its
 				// name
 				// (serapeum's ->).
-				return form;
+				return cons;
 			}
 			if (!cons.isProperList()) {
 				// An improper list is never a call form; the legitimate appearances
 				// are data patterns (a loop destructuring pattern like
 				// (value . remaining)) whose elements are plain variables.
-				return form;
+				return cons;
 			}
 			macroEval.markNotinlineCalls(cons);
 			List<LispVal> parts = cons.toList();
@@ -3195,13 +3226,13 @@ public final class UserMacroExpander {
 					// is
 					// expressions. A malformed form is left for the expansion to report.
 					if (parts.size() < 3) {
-						return form;
+						return cons;
 					}
 					// Atoms after the name are qualifiers, so the lambda list (and body)
 					// shift past them.
 					int llIndex = am.ik.rontolisp.macro.MethodCombinations.methodLambdaListIndex(parts);
 					if (parts.size() <= llIndex) {
-						return form;
+						return cons;
 					}
 					LispVal[] kept = new LispVal[llIndex];
 					for (int k = 1; k <= llIndex; k++) {
@@ -3238,7 +3269,7 @@ public final class UserMacroExpander {
 					// (defclass name (super) ((slot options...)...) options...): names
 					// and options stay, only :initform values are expressions.
 					if (parts.size() < 4 || !(parts.get(3) instanceof LispCons slotsCons)) {
-						return form;
+						return cons;
 					}
 					List<LispVal> newParts = new ArrayList<>(parts);
 					newParts.set(3, expandSlotInitforms(slotsCons, macroEval));
@@ -3249,7 +3280,7 @@ public final class UserMacroExpander {
 					// the slots as defclass's, a slot named like a macro included; an
 					// option holds expressions, the :report lambda among them.
 					if (parts.size() < 4 || !(parts.get(3) instanceof LispCons slotsCons)) {
-						return form;
+						return cons;
 					}
 					List<LispVal> newParts = new ArrayList<>(parts);
 					newParts.set(3, expandSlotInitforms(slotsCons, macroEval));
@@ -3286,7 +3317,7 @@ public final class UserMacroExpander {
 					// names and lambda lists stay, definition bodies and the body are
 					// expressions.
 					if (parts.size() < 2) {
-						return form; // malformed; the expansion reports it
+						return cons; // malformed; the expansion reports it
 					}
 					if (!(parts.get(1) instanceof LispCons defsCons)) {
 						return rebuild(cons, parts, 2, macroEval, parts.get(1));
@@ -3338,7 +3369,7 @@ public final class UserMacroExpander {
 					// after
 					// the body, so they do not leak to sibling forms.
 					if (parts.size() < 2 || !(parts.get(1) instanceof LispCons || parts.get(1) instanceof LispNil)) {
-						return form; // malformed; leave for the interpreter/compiler to
+						return cons; // malformed; leave for the interpreter/compiler to
 										// report
 					}
 					return expandMacrolet(parts, macroEval, topLevel);
@@ -3355,7 +3386,7 @@ public final class UserMacroExpander {
 					// (CLHS 3.2.3.1): the substitution runs here, leaving the progn the
 					// flattening splices.
 					if (parts.size() < 2) {
-						return form; // malformed; the expansion reports it
+						return cons; // malformed; the expansion reports it
 					}
 					java.util.Map<String, LispVal> outer = macroEval.symbolMacroScope();
 					macroEval.symbolMacroScope(symbolMacrosWith(outer, parts.get(1)));
@@ -3390,13 +3421,13 @@ public final class UserMacroExpander {
 				case LispNames.EVAL_WHEN: {
 					// The situation list is data, a member named like a macro included.
 					// One at top level took its members above.
-					return parts.size() < 2 ? form : rebuild(cons, parts, 2, macroEval, parts.get(1));
+					return parts.size() < 2 ? cons : rebuild(cons, parts, 2, macroEval, parts.get(1));
 				}
 				case LispNames.MULTIPLE_VALUE_BIND: {
 					// (multiple-value-bind (vars...) values-form body...): the variable
 					// list stays, the values form and the body are expressions.
 					if (parts.size() < 2) {
-						return form; // malformed; the expansion reports it
+						return cons; // malformed; the expansion reports it
 					}
 					return rebuild(cons, parts, 2, macroEval, parts.get(1));
 				}
@@ -3406,7 +3437,7 @@ public final class UserMacroExpander {
 					// the values form is an expression. A variable that is a symbol macro
 					// naming a user setf place makes it a setf (CLHS).
 					if (parts.size() < 2) {
-						return form; // malformed; the expansion reports it
+						return cons; // malformed; the expansion reports it
 					}
 					if (macroEval.definesSetfExpander() && parts.size() == 3 && parts.get(1) instanceof LispCons vars
 							&& vars.isProperList()
@@ -3422,7 +3453,7 @@ public final class UserMacroExpander {
 					// stay (like a lambda list), its defaults, the form and the body are
 					// expressions.
 					if (parts.size() < 2) {
-						return form; // malformed; the expansion reports it
+						return cons; // malformed; the expansion reports it
 					}
 					return rebuild(cons, parts, 2, macroEval, expandLambdaList(parts.get(1), true, macroEval));
 				}
@@ -3483,7 +3514,7 @@ public final class UserMacroExpander {
 							&& LispMacroExpander.expandSlotVariablesForWalker(cons) instanceof LispVal slots) {
 						return expandAll(slots, macroEval);
 					}
-					return parts.size() < 2 ? form : rebuild(cons, parts, 2, macroEval, parts.get(1));
+					return parts.size() < 2 ? cons : rebuild(cons, parts, 2, macroEval, parts.get(1));
 				case LispNames.HANDLER_CASE, LispNames.RESTART_CASE: {
 					// (handler-case form (type ([var]) body...)...): a clause's type (a
 					// restart's name) and its lambda list's names are data, its body
@@ -3551,10 +3582,18 @@ public final class UserMacroExpander {
 				}
 				case LispNames.CASE, LispNames.ECASE, LispNames.CCASE, LispNames.TYPECASE, LispNames.ETYPECASE,
 						LispNames.CTYPECASE: {
-					// (case keyform (keys body...)...): keys are unevaluated data.
+					// (case keyform (keys body...)...): keys are unevaluated data. The
+					// keyform of ccase and ctypecase is a place their restart stores
+					// into.
+					LispVal userPlace = userPlaces(macroEval).expansion(cons);
+					if (userPlace != null) {
+						macroEval.placeStores().left();
+						return expandAll(userPlace, macroEval);
+					}
 					List<LispVal> newParts = new ArrayList<>();
 					newParts.add(parts.get(0));
-					newParts.add(expandAll(parts.get(1), macroEval));
+					newParts.add(LispNames.CCASE.equals(sym.name()) || LispNames.CTYPECASE.equals(sym.name())
+							? expandStoredPlace(parts.get(1), macroEval) : expandAll(parts.get(1), macroEval));
 					for (int i = 2; i < parts.size(); i++) {
 						if (parts.get(i) instanceof LispCons clause) {
 							List<LispVal> clauseParts = clause.toList();
@@ -3570,6 +3609,23 @@ public final class UserMacroExpander {
 						}
 					}
 					return LispCons.rebuiltList(cons, newParts);
+				}
+				case LispNames.CHECK_TYPE:
+					// (check-type place type [string]): the type is data.
+					return parts.size() < 3 ? cons : rebuild(cons, parts, 3, macroEval,
+							expandStoredPlace(parts.get(1), macroEval), parts.get(2));
+				case LispNames.ASSERT: {
+					// (assert test [(place...) [datum argument...]]): the list of places
+					// is no call.
+					if (parts.size() < 3 || !(parts.get(2) instanceof LispCons places) || !places.isProperList()) {
+						return rebuild(cons, parts, 1, macroEval);
+					}
+					LispVal test = expandAll(parts.get(1), macroEval);
+					List<LispVal> stored = new ArrayList<>();
+					for (LispVal place : places.toList()) {
+						stored.add(expandStoredPlace(place, macroEval));
+					}
+					return rebuild(cons, parts, 3, macroEval, test, LispCons.rebuiltList(places, stored));
 				}
 				case LispNames.SETF: {
 					if (LispMacroExpander.isSetfMacroFunctionForm(cons)) {
@@ -3630,9 +3686,14 @@ public final class UserMacroExpander {
 					placed.set(1, expandAll(parts.get(1), macroEval));
 					return expandAll(LispMacroExpander.expandModify((LispCons) properList(placed)), macroEval);
 				}
-				default:
+				default: {
+					LispCons modification = LispMacroExpander.uiopModification(cons);
+					if (modification != null) {
+						return SourceProvenance.inherit(cons, expandAll(modification, macroEval));
+					}
 					// Every other operator: the head stays, all arguments are walked.
 					return rebuild(cons, parts, 1, macroEval);
+				}
 			}
 		}
 		// Non-symbol head, e.g. ((lambda (x) ...) arg...): walk every element.
@@ -3643,6 +3704,27 @@ public final class UserMacroExpander {
 			newParts.add(expandAll(part, macroEval));
 		}
 		return LispCons.rebuiltList(cons, newParts);
+	}
+
+	/**
+	 * Walks a place that a {@code store-value} restart stores into. A user setf place --
+	 * as written, or as a compiler macro made it -- carries the store its expander makes
+	 * ({@link StoredPlaces}): the expander is gone where the operator is expanded.
+	 */
+	private static LispVal expandStoredPlace(LispVal place, LispEvaluator macroEval) {
+		LispVal walked = expandAll(place, macroEval);
+		if (!macroEval.definesSetfExpander()) {
+			return walked;
+		}
+		UserPlaces places = userPlaces(macroEval);
+		LispVal written = places.isUserPlace(place) ? place : walked;
+		if (written == walked && !places.isUserPlace(walked) || !macroEval.placeStores().wanted()) {
+			return walked;
+		}
+		macroEval.placeStores().left();
+		LispSymbol value = macroEval.freshSetfTemp("value");
+		LispVal store = expandAll(properList(List.of(new LispSymbol(LispNames.SETF), written, value)), macroEval);
+		return StoredPlaces.carrying(walked, value, store);
 	}
 
 	/**

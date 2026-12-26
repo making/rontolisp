@@ -3241,6 +3241,15 @@ public final class LispNames {
 	public static final String MODIFY_INTERNAL = "%MODIFY";
 
 	/**
+	 * A place operand of {@code check-type}, {@code assert}, {@code ccase} or
+	 * {@code ctypecase} with the store of its {@code store-value} restart:
+	 * {@code (%place place (lambda (value) store))}, or {@code (%place place)} for a
+	 * {@code setf} of the place ({@code macro/StoredPlaces}). The expansion of the
+	 * operator takes it apart, so no backend compiles a call of it.
+	 */
+	public static final String PLACE_INTERNAL = "%PLACE";
+
+	/**
 	 * The {@code define-method-combination} macro: an evaluator keeps a function
 	 * computing effective method forms, and the form leaves nothing for run time.
 	 */

@@ -44,6 +44,7 @@ import am.ik.rontolisp.macro.SpecialVarCollector;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.compiler.AssertPlaces;
 import am.ik.rontolisp.compiler.AstOutliner;
 import am.ik.rontolisp.compiler.UncaughtReport;
 import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
@@ -4087,6 +4088,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Computed before expandTopLevelDefinitions, which runs the same scan to
 		// inject the restart-runtime defuns.
 		boolean restartMode = (Boolean) scanned[3];
+		if (restartMode) {
+			program = AssertPlaces.process(program);
+		}
 		// Whether signal needs the clause-type match at the signal point (the program
 		// both signals and establishes a handler-case). Decided on the SURFACE program
 		// like restartMode; expandTopLevelDefinitions runs the same scan to inject the

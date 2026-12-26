@@ -33,7 +33,7 @@ itself unless an entry is a bare symbol or `(x)`).
 
 Place-writing macros (`push`, `pop`, `incf`, `decf`, `pushnew`, `remf`, `psetf`, `rotatef`,
 `shiftf`) ARE memoized: they lower to `(setf place ...)`, whose own memo is below. Over a user
-setf place they expand through the place's setf expansion instead (`modifyMacroExpansion`,
+setf place they expand through the place's setf expansion instead (`userPlaceExpansion`,
 [user-setf-places.md](user-setf-places.md)), kept in the setf memo under the same `placeEpoch`.
 
 ## The setf memo (`LispEvaluator.setfExpansion`, since 2026-11-06)
