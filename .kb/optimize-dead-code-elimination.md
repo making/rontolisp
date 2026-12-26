@@ -2381,6 +2381,9 @@ whatever locals the operands are in.
   local is nullable for it.
 - **A value keeps what it saves** against the `local.tee`s only it needs, the longest first (what
   computes a part of it goes with it), as the tests.
+- **The walk recurses four calls a frame of nesting**: a body of the corpus overflowed a thread of
+  1 MiB now and then, so every body is walked on the compile's stack (`WasmParallel`,
+  `WasmParallelTest`).
 - **Not kept**, measured on spring-di's and hello-clack's default modules: `global.get` (+969 B,
   +2,572), `ref.eq` and `ref.is_null` (-1,113, +3,935): the runs of the cold code behind find more in
   them. At the size level the three are -133 B of hello-clack. Constants and arithmetic are kept:

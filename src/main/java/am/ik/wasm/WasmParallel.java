@@ -17,7 +17,8 @@ final class WasmParallel {
 	static final int MAX_THREADS = 8;
 
 	/**
-	 * The threads' stacks: the compile's own depth ceiling (.kb/interpreter-stack.md).
+	 * The threads' stacks: the compile's own depth ceiling (.kb/interpreter-stack.md),
+	 * whatever the stack of the thread that calls a pass.
 	 */
 	private static final long STACK_BYTES = 16L << 20;
 
@@ -60,7 +61,7 @@ final class WasmParallel {
 
 	/**
 	 * Runs {@code task} for every ordinal in {@code [0, count)} on {@link #rangeCount}
-	 * ranges, the calling thread taking the first.
+	 * ranges.
 	 * @param count the items
 	 * @param threads the threads to spread them over ({@link #threads()} in a compile)
 	 * @param task the work of one item
@@ -75,7 +76,7 @@ final class WasmParallel {
 
 	/**
 	 * Runs {@code task} once for each of {@link #rangeCount} ranges of {@code [0, count)}
-	 * on its own thread, the calling thread taking range 0. Waits for every range and
+	 * on its own thread, or the only one on the calling thread. Waits for every range and
 	 * rethrows the earliest range's failure.
 	 * @param count the items
 	 * @param threads the threads to spread them over
@@ -90,12 +91,12 @@ final class WasmParallel {
 			return;
 		}
 		Throwable[] thrown = new Throwable[t];
-		Thread[] workers = new Thread[t - 1];
-		for (int k = 1; k < t; k++) {
+		Thread[] workers = new Thread[t];
+		for (int k = 0; k < t; k++) {
 			int from = rangeStart(k, count, t);
 			int to = rangeStart(k + 1, count, t);
 			int slot = k;
-			workers[k - 1] = new Thread(null, () -> {
+			workers[k] = new Thread(null, () -> {
 				try {
 					task.run(slot, from, to);
 				}
@@ -103,13 +104,7 @@ final class WasmParallel {
 					thrown[slot] = ex;
 				}
 			}, "rontolisp-wasm-" + k, STACK_BYTES);
-			workers[k - 1].start();
-		}
-		try {
-			task.run(0, 0, rangeStart(1, count, t));
-		}
-		catch (Throwable ex) {
-			thrown[0] = ex;
+			workers[k].start();
 		}
 		boolean interrupted = false;
 		for (Thread worker : workers) {
