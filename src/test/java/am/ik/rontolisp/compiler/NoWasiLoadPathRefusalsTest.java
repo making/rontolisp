@@ -2,6 +2,7 @@ package am.ik.rontolisp.compiler;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.util.List;
 
 import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
@@ -120,11 +121,13 @@ class NoWasiLoadPathRefusalsTest {
 
 	@Test
 	void entropyNamesHostRandomAndHostRandomSilencesIt() {
-		String source = "(defvar *key* (rontolisp:random-bytes 16))\n";
-		assertThat(warnings(source)).contains("rontolisp:RANDOM-BYTES " + LINE).contains("--host-random");
-		// --host-random routes random_get at a host import, so the entropy IS the host's
-		// and there is nothing left to warn about.
-		assertThat(warnings(source, true, false)).doesNotContain(LINE);
+		for (String source : List.of("(defvar *key* (rontolisp:random-bytes 16))\n",
+				"(defvar *key* (rontolisp::%random-long))\n")) {
+			assertThat(warnings(source)).contains("rontolisp:RANDOM-BYTES " + LINE).contains("--host-random");
+			// --host-random routes random_get at a host import, so the entropy IS the
+			// host's and there is nothing left to warn about.
+			assertThat(warnings(source, true, false)).doesNotContain(LINE);
+		}
 	}
 
 	@Test

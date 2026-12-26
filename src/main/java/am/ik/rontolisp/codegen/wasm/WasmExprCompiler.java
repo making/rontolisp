@@ -915,7 +915,8 @@ final class WasmExprCompiler {
 					ctx.writer.write(Instruction.UNREACHABLE);
 					return;
 				}
-				if (LispNames.RANDOM_BYTE_INTERNAL.equals(qn.member())) {
+				boolean entropyByte = LispNames.RANDOM_BYTE_INTERNAL.equals(qn.member());
+				if (entropyByte || LispNames.RANDOM_LONG_INTERNAL.equals(qn.member())) {
 					if (ctx.noWasi && !ctx.hostRandom) {
 						// The one place where the module-local PRNG must NOT stand in
 						// for the host. `random` is an inlined SplitMix64 on EVERY wasm
@@ -943,9 +944,15 @@ final class WasmExprCompiler {
 					// random_get draw (real host entropy in Preview 1, wasi:random
 					// under --component, the env.random_get host import under
 					// --no-wasi --host-random), boxed as an i31 fixnum. A host call PER
-					// BYTE, deliberately -- this is the one caller `random`'s cheap
-					// module-local generator may never answer.
-					WasmRandomCompiler.compileRandomByte(cons, ctx);
+					// BYTE, deliberately -- this and %random-long, all eight bytes of
+					// one draw, are the callers `random`'s cheap module-local generator
+					// may never answer.
+					if (entropyByte) {
+						WasmRandomCompiler.compileRandomByte(cons, ctx);
+					}
+					else {
+						WasmRandomCompiler.compileRandomLong(cons, ctx);
+					}
 					return;
 				}
 				if (LispNames.WAIT_FOR.equals(qn.member()) && !ctx.component) {

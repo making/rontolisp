@@ -30,7 +30,8 @@ import am.ik.wasm.WasmWriter;
  * <p>
  * {@code rontolisp::%random-byte} is NOT served from here: it promises cryptographic
  * entropy, so it keeps calling {@code random_get} once per byte (see
- * {@link #compileRandomByte}).
+ * {@link #compileRandomByte}), and {@code rontolisp::%random-long} once per eight
+ * ({@link #compileRandomLong}).
  *
  * <p>
  * The float path masks the low 32 bits of the draw to {@code [0, 2^31)} for its fraction;
@@ -359,9 +360,28 @@ final class WasmRandomCompiler {
 	 * @param ctx the compilation context
 	 */
 	static void compileRandomByte(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		emitEntropy(cons, "%random-byte", ctx);
+		ctx.writer.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+	}
+
+	/**
+	 * Compiles the internal {@code rontolisp::%random-long} primitive: the eight bytes of
+	 * one such draw as a signed integer.
+	 * @param cons the call form (no arguments)
+	 * @param ctx the compilation context
+	 */
+	static void compileRandomLong(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		emitEntropy(cons, "%random-long", ctx);
+		ctx.writer.write(Instruction.I64_LOAD, 0x03, 0x00);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_NEW);
+	}
+
+	// Draws eight bytes of the host's entropy and leaves their address on the stack.
+	private static void emitEntropy(LispCons cons, String name, WasmLispCompiler.Ctx ctx) {
 		if (cons.toList().size() != 1) {
-			throw new UnsupportedOperationException(
-					"%random-byte expects 0 arguments, got " + (cons.toList().size() - 1));
+			throw new UnsupportedOperationException(name + " expects 0 arguments, got " + (cons.toList().size() - 1));
 		}
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(WasmLispCompiler.RANDOM_SCRATCH_ADDR);
@@ -372,8 +392,6 @@ final class WasmRandomCompiler {
 		ctx.writer.write(Instruction.DROP);
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(WasmLispCompiler.RANDOM_SCRATCH_ADDR);
-		ctx.writer.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 	}
 
 	// Consumes a random i32 on the stack and emits (rand / 2^31) * limit as a TYPE_FLOAT

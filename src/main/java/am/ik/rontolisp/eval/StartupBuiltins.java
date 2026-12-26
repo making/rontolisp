@@ -158,7 +158,7 @@ final class StartupBuiltins {
 	 * The Java library's {@code Random()}, as its lowering names it. It reads nothing but
 	 * the clock, and its seed is still no start-up's to take there: the specification
 	 * makes it distinct at each construction, and every instance of the module would draw
-	 * one sequence from it -- a random UUID is drawn from one.
+	 * one sequence from it.
 	 */
 	static final String UNSEEDED = "java.util.Random.<init>()";
 

@@ -4318,17 +4318,23 @@ public final class Environment implements Scope {
 				.of(limit, limit instanceof LispComplex ? OperandTypes.Kind.REAL : OperandTypes.Kind.NUMBER)
 				.named(LispNames.RANDOM);
 		}));
-		// %random-byte: ONE cryptographically strong byte (0-255). Unlike random (a
-		// plain PRNG here), the source is java.security.SecureRandom -- the same
-		// contract the WASM backends get from the WASI random_get host function. The
-		// generator is created once and reused; rontolisp:random-bytes (a prelude
-		// defun) is the public API over it.
+		// %random-byte: ONE cryptographically strong byte (0-255), and %random-long:
+		// eight as a signed integer. Unlike random (a plain PRNG here), the source is
+		// java.security.SecureRandom -- the same contract the WASM backends get from
+		// the WASI random_get host function. The generator is created once and reused;
+		// rontolisp:random-bytes (a prelude defun) is the public API over it.
 		String randomByteName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 				LispNames.RANDOM_BYTE_INTERNAL);
 		java.security.SecureRandom secureRandom = new java.security.SecureRandom();
 		env.defineFunction(randomByteName, new LispFunction(randomByteName, args -> {
 			requireArgCount(LispNames.RANDOM_BYTE_INTERNAL, args, 0);
 			return new LispInteger(secureRandom.nextInt(256));
+		}));
+		String randomLongName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.RANDOM_LONG_INTERNAL);
+		env.defineFunction(randomLongName, new LispFunction(randomLongName, args -> {
+			requireArgCount(LispNames.RANDOM_LONG_INTERNAL, args, 0);
+			return new LispInteger(secureRandom.nextLong());
 		}));
 		// get-universal-time: seconds since 1900-01-01 00:00:00 GMT (Common Lisp epoch).
 		// The interpreter and JVM backends read the real wall clock; the WASM backend

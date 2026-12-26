@@ -447,17 +447,25 @@ class WasmImportCompilerTest {
 		// %random-byte is the only thing this program does, so if it still compiled to
 		// the "--no-wasi has no entropy source" call-time error, nothing would call the
 		// random_get slot and --optimize would shake the import away with it.
-		List<LispVal> entropyOnly = LispReader.readAllFromString("""
-				(defun secret () (rontolisp::%random-byte))
-				(rontolisp:wasm-export 'secret :params '() :returns :int)
-				""");
-		assertThat(functionImports(WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.DEFAULT)
-			.hostRandom(true)
-			.build()
-			.compile(entropyOnly))).singleElement()
-			.satisfies(entry -> assertThat(entry).containsExactly("env", "random_get"));
+		for (String primitive : List.of("%random-byte", "%random-long")) {
+			List<LispVal> entropyOnly = LispReader.readAllFromString("""
+					(defun secret () (logand (rontolisp::%s) 255))
+					(rontolisp:wasm-export 'secret :params '() :returns :int)
+					""".formatted(primitive));
+			assertThat(functionImports(WasmLispCompiler.builder()
+				.noWasi(true)
+				.optimize(OptimizeLevel.DEFAULT)
+				.hostRandom(true)
+				.build()
+				.compile(entropyOnly))).as(primitive)
+				.singleElement()
+				.satisfies(entry -> assertThat(entry).containsExactly("env", "random_get"));
+			assertThat(functionImports(WasmLispCompiler.builder()
+				.noWasi(true)
+				.optimize(OptimizeLevel.DEFAULT)
+				.build()
+				.compile(entropyOnly))).as(primitive).isEmpty();
+		}
 
 		// And the same shake is what keeps the flags honest for a program that never
 		// draws or writes: asking for the host's entropy or output costs an import only

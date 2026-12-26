@@ -982,7 +982,8 @@ public final class NoWasiLoadPathRefusals {
 				return Kind.CLOCK;
 			}
 			boolean entropy = LispNames.RANDOM_BYTES.equals(qualified.member())
-					|| LispNames.RANDOM_BYTE_INTERNAL.equals(qualified.member());
+					|| LispNames.RANDOM_BYTE_INTERNAL.equals(qualified.member())
+					|| LispNames.RANDOM_LONG_INTERNAL.equals(qualified.member());
 			return entropy && !hostRandom ? Kind.ENTROPY : null;
 		}
 		return switch (name) {

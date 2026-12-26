@@ -12623,7 +12623,8 @@ cases:
       [-0001-12-31, 2020-02-29, 2020-12-31, 2021-01-01] a leap day the epoch nine hours a month null
   # A UUID is two longs. fromString splits at the dashes and reads each part as a signed
   # hexadecimal long (a sign, any Unicode digit of one char, no more than a long), cut to its
-  # field: the forms that are not canonical, and the refusals, are a JDK's answers.
+  # field: the forms that are not canonical, and the refusals, are a JDK's answers. A random
+  # one's halves are no two draws of one java.util.Random, whose first gives the second.
   - name: a-uuid-is-two-longs-read-from-its-text-as-a-long-is
     main: UuidCase
     source: |
@@ -12636,6 +12637,22 @@ cases:
               catch (RuntimeException e) {
                   System.out.println(text + " ! " + e);
               }
+          }
+
+          // whether a java.util.Random that drew the first half of a random UUID draws the
+          // second: the first of the half's two draws leaves the generator 65,536 states, the
+          // other tells which it was in
+          static boolean foretold(UUID seen) {
+              long most = seen.getMostSignificantBits();
+              long state = (((most >>> 32) + ((most >>> 31) & 1)) << 16) * 0x5DEECE66DL + 0xBL;
+              for (int i = 0; i < 65536; i++) {
+                  if ((((state >>> 16) ^ most) & 0xFFFF0FFFL) == 0
+                          && (new Random(state ^ 0x5DEECE66DL).nextLong() ^ seen.getLeastSignificantBits()) << 2 == 0) {
+                      return true;
+                  }
+                  state += 0x5DEECE66DL;
+              }
+              return false;
           }
 
           public static void main(String[] args) {
@@ -12676,7 +12693,7 @@ cases:
                       System.out.println("not a random UUID: " + random);
                   }
               }
-              System.out.println(seen.size() + " " + random.toString().charAt(14) + " " + ("89ab".indexOf(random.toString().charAt(19)) >= 0));
+              System.out.println(seen.size() + " " + random.toString().charAt(14) + " " + ("89ab".indexOf(random.toString().charAt(19)) >= 0) + " " + foretold(random));
           }
       }
     expected: |
@@ -12720,7 +12737,7 @@ cases:
       [80000000-0000-0000-0000-000000000000, ffffffff-ffff-ffff-0000-000000000000, 00000000-0000-0000-ffff-ffffffffffff, 00000000-0000-0000-0000-000000000000, 00000000-0000-0000-0000-000000000001, 00000000-0000-0001-0000-000000000000, 7fffffff-ffff-ffff-0000-000000000000]
       0 1 -1 -1
       id null true false false true java.util.UUID
-      20 4 true
+      20 4 true false
   # A digest is the function of its message RFC 1321 (MD5) and FIPS 180-4 (SHA-1, the
   # SHA-2 family) state: the vectors of both, every length up to 260 taken whole, a byte
   # at a time and in pieces, the names a JDK knows each by, and the members and refusals

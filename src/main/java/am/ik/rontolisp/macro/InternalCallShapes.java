@@ -77,7 +77,8 @@ public final class InternalCallShapes {
 			add(rows, name, 0, 0);
 		}
 		for (String name : new String[] { LispNames.CONDITION_VARIABLE_NEW_INTERNAL, LispNames.HOST_LOCAL_INTERNAL,
-				LispNames.HTTP_SERVER_REPLY, LispNames.HTTP_SERVER_TAKE, LispNames.RANDOM_BYTE_INTERNAL }) {
+				LispNames.HTTP_SERVER_REPLY, LispNames.HTTP_SERVER_TAKE, LispNames.RANDOM_BYTE_INTERNAL,
+				LispNames.RANDOM_LONG_INTERNAL }) {
 			add(rows, internal(name), 0, 0);
 		}
 		add(rows, LispNames.READ_LINE_PAIR_INTERNAL, 0, 1);

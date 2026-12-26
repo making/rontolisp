@@ -6206,8 +6206,16 @@ measured programs.
   the specification gives, `fromString` is a JDK 25's answers: five signed hexadecimal longs
   (a leading `+`, any Unicode digit) each cut to its field, so `1-1-1-1-1` is a UUID; a bad
   part is `Long.parseLong`'s refusal of a range (`Error at index N in: "part"`), a digit
-  outside ASCII read as `Character.digit` reads it (`deviations.md`). Refused by name:
-  `timestamp`, `clockSequence`, `node`. Pin:
+  outside ASCII read as `Character.digit` reads it (`deviations.md`). **A random one is the
+  host's entropy, never a `java.util.Random`'s draws** (`%random-long` twice): a `Random` is 48
+  bits, 32 of them seen in the first half of a UUID, and one UUID gave every later one after
+  65,536 tries (`foretold` of the pin). So a `--no-wasi` build needs `--host-random`, as
+  `SecureRandom` does. Against drawing from a `Random` (2026-12-26, raw / gzip -9): a program
+  printing one, P1 33,090 / 17,220 -> 27,794 / 13,939 B, component 34,516 / 18,052 -> 29,101 /
+  14,668 B; one with a `Random` of its own +26 / -11 and +130 / +74 B, the import of the
+  entropy; `new SecureRandom().nextLong()`, whose draw it shares, P1 6,219 / 3,554 -> 6,112 /
+  3,495 B; Boot's Worker -26 / -17 B, the Workers and `spring-di` naming none their bytes. A
+  UUID takes 0.17 -> 0.43 us on Preview 1 and 0.02 -> 1.0 us on the JVM (a JDK 0.43). Pin:
   `a-uuid-is-two-longs-read-from-its-text-as-a-long-is`.
 - **Members a line of Java answers**: `Character.toChars` into an array writes the low
   surrogate first, so a short array keeps the high one's place; `codePointCount` of a range is

@@ -1903,17 +1903,23 @@ class StartupImageTest {
 		// compiled
 		// what the module answers: the host's entropy would be one draw for every
 		// instance
-		CompileFrontendAccess.Program secret = closedReactor(dir, "Secret",
-				HEAP.replace("class Heap", "class Secret")
-					.replace("identity = System.identityHashCode(KEYS[0]);",
-							"identity = new java.security.SecureRandom().nextInt();"));
-		assertThat(StartupImage.apply(secret.forms(), secret.features(), StartupImage.Level.CONFIG, null).declined())
-			.contains(LispNames.RANDOM_BYTE_INTERNAL);
-		// and one making a Random of no seed, which only reads the clock: a random UUID's
+		Map<String, String> entropic = Map.of("new java.security.SecureRandom().generateSeed(1)[0]",
+				LispNames.RANDOM_BYTE_INTERNAL, "java.util.UUID.randomUUID().hashCode()",
+				LispNames.RANDOM_LONG_INTERNAL);
+		for (Map.Entry<String, String> drawn : entropic.entrySet()) {
+			CompileFrontendAccess.Program secret = closedReactor(dir, "Secret",
+					HEAP.replace("class Heap", "class Secret")
+						.replace("identity = System.identityHashCode(KEYS[0]);", "identity = " + drawn.getKey() + ";"));
+			assertThat(
+					StartupImage.apply(secret.forms(), secret.features(), StartupImage.Level.CONFIG, null).declined())
+				.as(drawn.getKey())
+				.contains(drawn.getValue());
+		}
+		// and one making a Random of no seed, which only reads the clock
 		CompileFrontendAccess.Program unseeded = closedReactor(dir, "Unseeded",
 				HEAP.replace("class Heap", "class Unseeded")
 					.replace("identity = System.identityHashCode(KEYS[0]);",
-							"identity = java.util.UUID.randomUUID().hashCode();"));
+							"identity = new java.util.Random().nextInt();"));
 		assertThat(
 				StartupImage.apply(unseeded.forms(), unseeded.features(), StartupImage.Level.CONFIG, null).declined())
 			.contains("a Random of no seed");

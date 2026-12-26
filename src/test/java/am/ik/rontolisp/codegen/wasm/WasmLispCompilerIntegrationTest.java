@@ -5405,7 +5405,7 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(carriesTheGenerator(compile("(print (random 10))")))
 			.as("the draw inlines the generator instead of calling random_get")
 			.isTrue();
-		assertThat(carriesTheGenerator(compile("(print (rontolisp::%random-byte))")))
+		assertThat(carriesTheGenerator(compile("(print (list (rontolisp::%random-byte) (rontolisp::%random-long)))")))
 			.as("the entropy API never reaches the module-local generator")
 			.isFalse();
 
@@ -5448,7 +5448,8 @@ class WasmLispCompilerIntegrationTest {
 		String program = """
 				(defun clockp () (if (ignore-errors (get-universal-time)) 1 0))
 				(rontolisp:wasm-export 'clockp :returns :int)
-				(defun entropyp () (if (ignore-errors (rontolisp:random-bytes 4)) 1 0))
+				(defun entropyp ()
+				  (if (or (ignore-errors (rontolisp:random-bytes 4)) (ignore-errors (rontolisp::%random-long))) 1 0))
 				(rontolisp:wasm-export 'entropyp :returns :int)
 				""";
 		assertThat(compileNoWasiAndInvoke(program, "clockp")).isEqualTo("0");

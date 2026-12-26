@@ -765,15 +765,20 @@ final class JvmExprCompiler {
 									: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"));
 					return;
 				}
-				if (LispNames.RANDOM_BYTE_INTERNAL.equals(qn.member())) {
-					// One cryptographically strong byte from the lazily created
-					// SecureRandom (_randomByte, emitted because the reference gated it).
+				boolean entropyByte = LispNames.RANDOM_BYTE_INTERNAL.equals(qn.member());
+				if (entropyByte || LispNames.RANDOM_LONG_INTERNAL.equals(qn.member())) {
+					// One cryptographically strong byte, or eight, from the lazily
+					// created SecureRandom (_randomByte, _randomLong, each emitted
+					// because the reference gated it).
 					if (cons.toList().size() != 1) {
-						throw new UnsupportedOperationException(
-								"%random-byte expects 0 arguments, got " + (cons.toList().size() - 1));
+						throw new UnsupportedOperationException(qn.member().toLowerCase(java.util.Locale.ROOT)
+								+ " expects 0 arguments, got " + (cons.toList().size() - 1));
 					}
-					ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(className),
-							JvmSecureRandomRuntimeBuilder.METHOD, JvmSecureRandomRuntimeBuilder.DESC));
+					ctx.body
+						.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(className),
+								entropyByte ? JvmSecureRandomRuntimeBuilder.BYTE_METHOD
+										: JvmSecureRandomRuntimeBuilder.LONG_METHOD,
+								JvmSecureRandomRuntimeBuilder.DESC));
 					return;
 				}
 				if (LispNames.WASM_EXPORT.equals(qn.member())) {
