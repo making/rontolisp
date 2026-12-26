@@ -17,9 +17,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 
 import am.ik.rontolisp.ServedOctetBodyFixture;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.runtime.RontoHttpClack;
 import am.ik.rontolisp.runtime.RontoHttpServer;
 import am.ik.rontolisp.testsupport.OwnHandlerStacksPrograms;
@@ -152,14 +153,7 @@ class HttpHandlerJvmTest {
 
 	private Class<?> compileAndServeInBackground(String program, int port, OptimizeLevel optimize) throws Exception {
 		JvmLispCompiler compiler = JvmLispCompiler.builder().className("TestHttpServe").optimize(optimize).build();
-		// mirror the CLI pipeline's splices: http-server.lisp (the shared server value
-		// model the injected handle() calls into), then the Gray call-site rewrite its
-		// buffered :raw-body stream needs, then the prelude for rontolisp:read-all
-		java.util.List<am.ik.rontolisp.LispVal> forms = LispReader.readAllFromString(program);
-		forms = HttpServerLibrary.process(forms, am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(forms),
-				am.ik.rontolisp.reader.Features.JVM);
-		forms = GrayStreamsLibrary.process(forms);
-		byte[] classBytes = compiler.compile(LispPreludeLibrary.process(forms));
+		byte[] classBytes = compiler.compile(CompileFrontendAccess.corpus(program, Features.JVM, false, false));
 		Path classFile = this.tempDir.resolve("TestHttpServe.class");
 		Files.write(classFile, classBytes);
 		URLClassLoader loader = new URLClassLoader(new URL[] { this.tempDir.toUri().toURL() },
@@ -268,24 +262,8 @@ class HttpHandlerJvmTest {
 		// instance, read through the compiled Gray dispatch -- read-line and read-byte
 		// share one cursor and file-position is a real byte index. An empty POST states
 		// Content-Length: 0 and gets an empty stream; a GET has no body and gets nil.
-		//
-		// The prefix makes the two defuns handle() calls take the value-tail depth: the
-		// ERROR and MAKE-INSTANCE wrappers the function values need tail-call
-		// %error-runtime, which enough condition classes make long enough to be
-		// outlined -- a call through a value. A unary call to either was a method the
-		// class did not declare (the tiny-routes application of ClackE2eTest).
-		StringBuilder conditions = new StringBuilder("(defpackage :conds (:use :cl))\n(in-package :conds)\n");
-		for (int i = 0; i < 45; i++) {
-			conditions.append("(define-condition c").append(i).append(" (error) ())\n");
-		}
-		conditions.append("""
-				(in-package :cl-user)
-				(defvar *signallers* (list #'error #'make-instance))
-				(print (handler-case (apply (car *signallers*) (list (read-from-string "conds::c3")))
-				         (error (e) (type-of e))))
-				""");
 		int port = freePort();
-		Class<?> served = compileAndServeInBackground(conditions + """
+		compileAndServeInBackground("""
 				(defun handle (env)
 				  (let* ((s (getf env :raw-body))
 				         (line (if s (read-line s nil nil) "none"))
@@ -298,12 +276,27 @@ class HttpHandlerJvmTest {
 		assertThat(post(port, "/a%20b", "first\nsecond").body()).isEqualTo("/a b/first/115/7");
 		assertThat(post(port, "/empty", "").body()).isEqualTo("/empty/NIL/NIL/0");
 		assertThat(get(port, "/plain").body()).isEqualTo("/plain/none/0/0");
-		for (String member : java.util.List.of("HTTP-BODY-STREAM", "HTTP-NORMALIZE-RESPONSE")) {
-			// RONTOLISP::%<member>, mangled; getDeclaredMethod throws when it is absent.
-			assertThat(served.getDeclaredMethod("RONTOLISP$colon$colon$pct" + member, Object.class, int.class))
-				.as("%s takes the depth, the shape this test exists for", member)
-				.isNotNull();
-		}
+
+		// handle() calls the defun by the convention its method was given: one whose
+		// tail is a call through a value takes the value-tail depth and, past the limit,
+		// answers a bounce (JvmTailBounce). Neither defun handle() calls has such a tail
+		// in the library, so the program redefines this one with 100 hops of it.
+		int bouncingPort = freePort();
+		Class<?> bouncing = compileAndServeInBackground("""
+				(defvar *hop* nil)
+				(setq *hop* (lambda (body n)
+				              (if (= n 0) (length body) (funcall *hop* body (- n 1)))))
+				(defun rontolisp::%%http-body-stream (body) (funcall *hop* body 100))
+				(defun handle (env)
+				  (list 200 nil (list (format nil "~a" (getf env :raw-body)))))
+				(rontolisp:http-handler 'handle %d :raw-body :buffered)
+				""".formatted(bouncingPort), bouncingPort);
+		assertThat(post(bouncingPort, "/", "first").body()).isEqualTo("5");
+		// RONTOLISP::%HTTP-BODY-STREAM, mangled; getDeclaredMethod throws when it is
+		// absent.
+		assertThat(bouncing.getDeclaredMethod("RONTOLISP$colon$colon$pctHTTP-BODY-STREAM", Object.class, int.class))
+			.as("takes the depth, the shape the second program exists for")
+			.isNotNull();
 	}
 
 	@Test

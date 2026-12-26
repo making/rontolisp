@@ -182,17 +182,18 @@ One source, four boundaries.
 ## Nothing to shim: `--no-wasi`
 
 The Worker calls the export rather than running the module, and the handler does
-no I/O, so `build.sh` compiles with `--no-wasi` and the module imports nothing:
+no I/O, so `build.sh` compiles with `--no-wasi` and the module imports the two
+body functions and nothing else:
 
 ```console
 $ node -e 'const m = new WebAssembly.Module(require("fs").readFileSync("src/worker.wasm"));
-           console.log(WebAssembly.Module.imports(m))'
-[]
+           console.log(WebAssembly.Module.imports(m).map((i) => i.module + "." + i.name))'
+[ 'env.readRequestBody', 'env.writeResponseBody' ]
 ```
 
-Instantiating is `new WebAssembly.Instance(module, {})` — synchronous, empty
-import object, no WASI shim in the project. `--no-wasi` also makes the module a
-*reactor*, so its top-level forms run under `_initialize` instead of `_start`.
+Instantiating is `new WebAssembly.Instance(module, { env })` — synchronous, no
+WASI shim in the project. `--no-wasi` also makes the module a *reactor*, so its
+top-level forms run under `_initialize` instead of `_start`.
 
 `--optimize=size` is not optional either: a Worker bundle has a
 [size limit](https://developers.cloudflare.com/workers/platform/limits/), and
@@ -279,13 +280,14 @@ All of these are the Worker sandbox or the `--no-wasi` build, not rontolisp:
   request (neither does a Worker's `Date.now()`), so `(sleep n)` signals. Until a
   host sets it, the clock built-ins signal a catchable error rather than
   reporting 1970.
-- **`random` works; `rontolisp:random-bytes` does not.** The module carries its
-  own generator, seeded from `crypto.getRandomValues` through
-  `__ronto_seed_random`. That is unpredictable per isolate but not
-  cryptographically strong, so the API promising entropy keeps signalling — mint
-  tokens with `crypto.randomUUID()` and pass them in. Compiling with
-  `--host-random` draws every number from the isolate instead, at the price of
-  one import.
+- **`random` works; `rontolisp:random-bytes` does not.** A module that draws
+  carries its own generator, seeded from `crypto.getRandomValues` through
+  `__ronto_seed_random`. (These endpoints draw nothing, so their module exports
+  no such hook, and `src/index.js` calls it through `?.`.) The sequence is
+  unpredictable per isolate but not cryptographically strong, so the API
+  promising entropy keeps signalling — mint tokens with `crypto.randomUUID()` and
+  pass them in. Compiling with `--host-random` draws every number from the
+  isolate instead, at the price of one import.
 - **Printing is discarded, not trapped.** `print` and `format t` reach a sink
   under `--no-wasi`. Log from `src/index.js` with `console.log`, which reaches
   `npx wrangler tail`.

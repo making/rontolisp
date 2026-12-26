@@ -12,11 +12,14 @@ a rontolisp handler. `rontolisp:fetch` keeps `(:status :headers :body)`
   interpreted Lisp cost 3.1x throughput (18880 -> 6125 rps), hence native construction per
   backend. The interpreter loads the library EAGERLY at server start (a lazy load races
   one-virtual-thread-per-request, `.kb/concurrent-served-requests.md`).
-- JVM: a DIRECT INVOKESTATIC of compiled `%http-normalize-response`
-  (`ClackEnv.NORMALIZE_RESPONSE`, survives `--optimize`'s class shaker). **The direct calls
+- JVM: a DIRECT INVOKESTATIC of compiled `%http-normalize-socket`
+  (`ClackEnv.NORMALIZE_SOCKET`, survives `--optimize`'s class shaker). **The direct calls
   take the defun's calling convention from its `FunctionInfo`** (`LibraryCall`), because which
   defuns bounce is whole-program (`.kb/jvm-tail-bounce.md`): a program taking `#'error` made
-  the normalizer bounce and a unary call named an undeclared method. `RontoHttpClack`/
+  the normalizer bounce and a unary call named an undeclared method. Neither defun `handle`
+  calls ends in a value tail today, so `HttpHandlerJvmTest#compiledDirectiveDecodesPathInfoAndServesBufferedRawBody`
+  redefines one that does. Trap: a fixture that got the depth from a defun past 8,000 bytes (outlined
+  into a value call) lost it when the generated code shrank. `RontoHttpClack`/
   `RontoHttpServer`/`RontoClackEnv`/`RontoHashTable` TRAVEL with the output
   (`.kb/jvm-export.md`).
 - `RontoHttpServer.Request` holds raw facts only: target verbatim, headers in wire order with

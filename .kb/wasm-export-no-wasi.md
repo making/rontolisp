@@ -208,9 +208,9 @@ sequence, which is inside the CL contract. The entropy API is deliberately NOT s
   (`WasmTimeCompiler.compileFromHostCell`). **While the cell is zero the three built-ins SIGNAL** --
   a catchable condition naming the operator and the hook, under an `i64.eqz` guard; zero is 1970, an
   answer a program could not tell from a real one. The clock does not advance between host calls,
-  matching a Worker's request-frozen clock; every `examples/cloudflare-workers/*/src/index.js` calls
-  the setter before `_initialize` and once per request. Emitted independently of the seed hook
-  (`--host-random` retires that one and leaves this one), sharing its type; NOT on the reactor
+  matching a Worker's request-frozen clock; a Worker's host (the generated `worker.js`, httpbin's own
+  `index.js`) calls the setter before `_initialize` and once per request. Emitted independently of the
+  seed hook (`--host-random` retires that one and leaves this one), sharing its type; NOT on the reactor
   component (different refusal message via `Ctx.reactorComponent`). **`sleep` refuses on `--no-wasi`**
   -- it imports no timer (Preview 1 blocks in `poll_oneoff`) and its clock cannot advance during
   a call -- unless `--host-timer` (below).
@@ -445,11 +445,18 @@ survivor set, so it settles in at most one round per hook. A dead hook's export 
 body -- an export naming a dropped function is not a module.
 
 A linear-memory reference is an indistinguishable `i32.const`, so the test is conservative in the
-safe direction: an unrelated constant that happens to equal 216 or 224 only KEEPS a hook. The
-contract itself is unchanged -- call the hook before `_initialize` -- it just stops appearing on
-modules that have nothing to seed. Pinned by
+safe direction: an unrelated constant that happens to equal 216 or 224 only KEEPS a hook. **Trap: 224
+is one, the lead byte of a three-byte UTF-8 character**, so a module that encodes or decodes a string
+keeps `__ronto_set_time` with no clock read in it (2026-12-26: httpbin's, a Ring handler's, six of the
+ten `--no-wasi` demos of `examples/browser`; about 36 B each, `.todo/q08`). The contract itself is
+unchanged -- call the hook before `_initialize` -- it just stops appearing on modules that have nothing
+to seed. Pinned by
 `WasmExportCompilerTest.anOptimizedModuleDropsTheHostHooksItsProgramCannotUse` (a program that draws
 keeps only the seed hook, one that reads a clock only the clock hook, `--optimize=off` keeps both)
 and `WasmTreeShakerTest.dropsAHostCellHookNoOtherSurvivorReads`. The `--emit-js-glue` surface follows the
 surviving exports (`HostGlueEmitter.Surface.afterShake`): glue built before the shake called a
 dropped hook and threw at instantiate (`WasmHostGlueE2eTest.theGlueCallsOnlyTheHostHooksTheShakeKept`).
+**A hand-written host has no surface to follow, so it calls both through `?.`**: a plain call of a
+dropped hook ends every request in a `TypeError`. Under `examples/` the only one that names either is
+`examples/cloudflare-workers/httpbin/src/index.js`, which `WasmReactorBodyE2eTest` drives as it stands,
+under node, over the module its `build.sh` makes.

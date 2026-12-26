@@ -1,10 +1,10 @@
 // index.js -- the whole Worker: Request -> JSON head + body octets -> Lisp ->
 // JSON head + body octets -> Response.
 //
-// BYTE-IDENTICAL in every httpbin-* directory that drives the module directly
-// (httpbin-component has its own generated glue instead), and that is the
-// point: how the Lisp half is written is not visible from JavaScript. A new
-// sibling copies this file rather than editing it.
+// Written by hand, where the httpbin-* siblings over clackup have theirs
+// generated (../../httpbin-clack/src/worker.js): worker.lisp declares
+// `handle-request` itself, and --emit-js-glue writes a whole Worker only for
+// the export it synthesizes.
 //
 // The envelope is documented in ../../httpbin/README.md; two of its fields are
 // easy to get wrong, and requestToHead below says which.
@@ -93,7 +93,11 @@ function instantiate() {
   // isolate would otherwise draw the same sequence. Seeding here -- BEFORE
   // _initialize -- also covers the load-time draws inside quickloaded
   // libraries.
-  instance.exports.__ronto_seed_random(
+  //
+  // Through `?.`, this hook and the clock's below: --optimize exports one only
+  // while the program can use it. worker.lisp draws no random number, so its
+  // module has no __ronto_seed_random to call until a handler calls `random`.
+  instance.exports.__ronto_seed_random?.(
     new BigUint64Array(crypto.getRandomValues(new Uint8Array(8)).buffer)[0],
   );
   // And a clock, the same way and for the same reason: a --no-wasi build
@@ -101,7 +105,7 @@ function instantiate() {
   // __ronto_set_time (nanoseconds since the Unix epoch). Before _initialize,
   // so a library that timestamps while it LOADS sees one -- unset, the clock
   // built-ins signal rather than report 1970.
-  instance.exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
+  instance.exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
   instance.exports._initialize();
   return instance.exports;
 }
@@ -115,7 +119,7 @@ function handleRequest(lisp, input) {
   // is not a workaround for a frozen clock -- a Worker's own `Date.now()` is
   // frozen for the duration of a request as a timing-attack mitigation, so a
   // value that changes exactly once per request is what this platform has.
-  lisp.__ronto_set_time(BigInt(Date.now()) * 1000000n);
+  lisp.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
   const bytes = encoder.encode(input);
   const mark = lisp.__ronto_alloc_mark();
 
