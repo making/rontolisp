@@ -220,6 +220,14 @@ type and zero fill.**
   computed type ([seq-conversion-runtime.md](seq-conversion-runtime.md)). **Trap: a call site injected after the pass
   ran would find no defun**, so the lowering asks `ctx.functions` and falls back to the
   inline seven arms; `:initial-contents`/`:displaced-to` expand inline too.
+- **`#'make-array`'s wrapper takes its full body only where BOTH helpers are spliced**
+  (`BuiltinFunctionWrappers.HelperWrapper` names every helper the full body calls, as
+  `DispatchWrapper` does): a program whose only computed `:element-type` is at a
+  `:fill-pointer`/`:adjustable` site has `%make-array-et-fp` alone, so it gets the narrow
+  `variadicMakeArray` wrapper instead of one calling an unspliced `%make-array-et` (the
+  `%MAKE-ARRAY-ET is undefined` warning). Pinned by
+  `JvmLispCompilerTest#compileClUtilitiesCopyArray` and its wasm twin (run with
+  `compileAndRun`, which fails on any undefined-function warning).
 - **A `deftype` ALIAS held in a VARIABLE resolves through a SECOND generated defun**
   `%make-array-et-alias` (one arm per registered alias and per `(name args...)` of a parameterized
   `deftype` the program spells, answering the canonical spelling),

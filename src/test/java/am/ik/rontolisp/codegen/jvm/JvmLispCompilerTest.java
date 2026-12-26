@@ -4741,9 +4741,8 @@ class JvmLispCompilerTest {
 
 	@Test
 	void aGethashPlaceEvaluatesItsSubformsLeftToRightIncludingTheDefault() throws Exception {
-		// Interpreter parity (the LispEvaluatorTest twin). The compile reports
-		// %make-array-et, as compileClUtilitiesCopyArray's does.
-		assertThat(compileAndRunReported(am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER))
+		// Interpreter parity (the LispEvaluatorTest twin).
+		assertThat(compileAndRun(am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER))
 			.isEqualTo(am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER_EXPECTED);
 	}
 
@@ -12986,11 +12985,11 @@ class JvmLispCompilerTest {
 		// The cl-utilities copy-array definition verbatim, the headline adjustable-array
 		// exercise, on the JVM backend: array-element-type, make-array
 		// :adjustable/:fill-pointer, array-has-fill-pointer-p, fill-pointer,
-		// adjustable-array-p, array-total-size and row-major-aref cooperating. The
-		// compile reports %make-array-et: the wrapper of #'make-array calls it, and a
-		// program whose only computed element type is at a :fill-pointer site has
-		// %make-array-et-fp alone.
-		assertThat(compileAndRunReported("""
+		// adjustable-array-p, array-total-size and row-major-aref cooperating. A program
+		// whose only computed element type is at a :fill-pointer site has
+		// %make-array-et-fp alone, so the wrapper of #'make-array must not call
+		// %make-array-et.
+		assertThat(compileAndRun("""
 				(defun copy-array (array &key
 				                   (element-type (array-element-type array))
 				                   (fill-pointer (and (array-has-fill-pointer-p array)
@@ -13011,6 +13010,10 @@ class JvmLispCompilerTest {
 				(setf (aref *c* 0) 99)
 				(print (list *c* *v* (fill-pointer *c*) (adjustable-array-p *c*)))
 				""")).isEqualTo("(#(99 8 5) #(5 8 5) 3 T)");
+		assertThat(compileAndRun("""
+				(defun f (n et fp) (make-array n :element-type et :fill-pointer fp :initial-element 0))
+				(print (f 3 '(unsigned-byte 8) 2))
+				""")).isEqualTo("#(0 0)");
 	}
 
 	@Test
