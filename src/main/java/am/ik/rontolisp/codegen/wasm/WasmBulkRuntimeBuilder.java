@@ -2,8 +2,11 @@ package am.ik.rontolisp.codegen.wasm;
 
 import java.util.Map;
 
+import am.ik.rontolisp.ArrayElementTypes;
+import am.ik.rontolisp.ArrayGrowth;
 import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Asm;
 import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Kind;
+import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmRefTypeFolder;
@@ -174,7 +177,23 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int SLOT_INDEX = OBJ_IN + 1;
 
-	static final int FUNC_COUNT = SLOT_INDEX + 1;
+	/**
+	 * {@code _vec_push (value, vector, extension) -> index}: a push of
+	 * {@code vector-push} or {@code vector-push-extend}
+	 * ({@link WasmArrayCompiler#compilePush}). The extension is null where none was given
+	 * and the raw-local sentinel, no Lisp value, for {@code vector-push}, which reports
+	 * under its own row and whose full vector answers nil: which of them a module's calls
+	 * pass is what the type-test fold drops the other arms by.
+	 */
+	static final int VEC_PUSH = SLOT_INDEX + 1;
+
+	/**
+	 * {@code _arr_zero (meta) -> element}: the element an unsupplied slot of a general
+	 * array takes, by the element type its meta cons remembers.
+	 */
+	static final int ARRAY_ZERO = VEC_PUSH + 1;
+
+	static final int FUNC_COUNT = ARRAY_ZERO + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -231,10 +250,26 @@ final class WasmBulkRuntimeBuilder {
 	 * @param simd whether a packed float array's data is a vblock
 	 * @param instanceType the type index of an instance, -1 where the module has none
 	 * @param layoutFormat the shape of the module's layout records
+	 * @param operatorGlobal the operator register, -1 outside EH mode
+	 * @param pushRow {@code vector-push}'s row in the operator table, or 0
+	 * @param pushExtendRow {@code vector-push-extend}'s
+	 * @param sentinelGlobal the raw-local sentinel ({@link WasmPhysicalArgs})
+	 * @param typedArrayCodes the element types the module's arrays can remember beside
+	 * {@code character}, a bit an {@link ArrayElementTypes} code
 	 */
 	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
 			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
-			WasmInstanceLayouts.Format layoutFormat) {
+			WasmInstanceLayouts.Format layoutFormat, int operatorGlobal, int pushRow, int pushExtendRow,
+			int sentinelGlobal, int typedArrayCodes) {
+
+		private boolean remembers(int... codes) {
+			for (int code : codes) {
+				if ((this.typedArrayCodes & (1 << code)) != 0) {
+					return true;
+				}
+			}
+			return false;
+		}
 	}
 
 	/**
@@ -244,9 +279,9 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static int typeIndexOf(int i) {
 		return switch (i) {
-			case SPLIT, VEC_PUT, VIEW_TARGET -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
+			case SPLIT, VEC_PUT, VIEW_TARGET, VEC_PUSH -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
 			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS, DISP_TARGET, CHARVEC_OF,
-					LIST_TO_VECTOR ->
+					LIST_TO_VECTOR, ARRAY_ZERO ->
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
 			case JOIN, SLOT_INDEX -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
@@ -321,6 +356,8 @@ final class WasmBulkRuntimeBuilder {
 			case OBJ_IS -> buildIdTest(flags.instanceType(), false);
 			case OBJ_IN -> buildIdTest(flags.instanceType(), true);
 			case SLOT_INDEX -> buildSlotIndex(flags.instanceType(), flags.layoutFormat());
+			case VEC_PUSH -> buildVectorPush(flags);
+			case ARRAY_ZERO -> buildArrayZero(flags);
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
@@ -548,6 +585,128 @@ final class WasmBulkRuntimeBuilder {
 			a.i32(0);
 		}
 		a.structNew(CELL);
+	}
+
+	// _vec_push (value, vector, extension): the element stored at the fill pointer, which
+	// is the answer, and the fill pointer advanced. A full vector is nil for vector-push,
+	// before the value is looked at, and grows otherwise, behind the check of the value:
+	// an error leaves the vector as it was. A header is
+	// (dims . ((fill-pointer . (adjustable . marker)) . storage)).
+	private static byte[] buildVectorPush(Flags flags) {
+		Asm a = new Asm(3);
+		int value = 0;
+		int vector = 1;
+		int extension = 2;
+		int header = a.local(Kind.CONS);
+		int rest = a.local(Kind.CONS);
+		int meta = a.local(Kind.CONS);
+		int dims = a.local(Kind.ARR);
+		int storage = a.local(Kind.ARR);
+		int index = a.local(Kind.I32);
+		int capacity = a.local(Kind.I32);
+		int more = a.local(Kind.I32);
+		int full = a.local(Kind.I32);
+		int operator = a.local(Kind.I32);
+		boolean eh = flags.operatorGlobal() >= 0;
+		a.get(vector);
+		if (eh) {
+			a.get(extension).globalGet(flags.sentinelGlobal()).op(Instruction.REF_EQ).ifI32();
+			a.i32(flags.pushRow()).elseArm().i32(flags.pushExtendRow()).end().tee(operator);
+			a.i31().call(WasmLispCompiler.FUNC_FP_HDR);
+		}
+		else {
+			a.refCast(CELL).structGet(CELL, 0);
+		}
+		a.refCast(CONS).tee(header).structGet(CONS, 1).refCast(CONS).tee(rest).structGet(CONS, 0);
+		// without a fill pointer, outside EH mode, this cast is the trap
+		a.refCast(CONS).tee(meta).structGet(CONS, 0).unI31().tee(index);
+		a.get(header).structGet(CONS, 0).refCast(ARR).tee(dims).i32(0).arrayGet(ARR).unI31().tee(capacity);
+		a.op(Instruction.I32_GE_S).set(full);
+		a.get(extension).globalGet(flags.sentinelGlobal()).op(Instruction.REF_EQ).ifVoid();
+		a.get(full).ifVoid().refNull().ret().end().end();
+		if (eh && flags.charvecPossible()) {
+			a.get(vector).call(WasmLispCompiler.FUNC_CHARVEC_P);
+			a.get(value).refTest(CHAR).op(Instruction.I32_GT_U).ifVoid();
+			a.get(operator).globalSet(flags.operatorGlobal()).get(value);
+			WasmOperandTypes.emitLanding(a.w, OperandTypes.Kind.CHARACTER);
+			a.end();
+		}
+		// Only where it grows is a vector full here. The extension is asked again for
+		// the fold: a module that only calls vector-push keeps no growth.
+		a.get(extension).globalGet(flags.sentinelGlobal()).op(Instruction.REF_EQ).op(Instruction.I32_EQZ).ifVoid();
+		a.get(full).ifVoid();
+		// A view stops being one: the growth is of storage of its own.
+		a.get(header).call(WasmLispCompiler.FUNC_ARR_UNDISPLACE).op(Instruction.DROP);
+		// ArrayGrowth.grownCapacity: a positive extension more, else as much again, and
+		// one at least
+		a.get(dims).i32(0).get(capacity);
+		a.get(extension).isNull().ifI32().get(capacity).elseArm();
+		a.get(extension).unI31().tee(more).get(capacity);
+		a.get(more).i32(ArrayGrowth.NO_EXTENSION).op(Instruction.I32_GT_S).op(Instruction.SELECT).end();
+		a.op(Instruction.I32_ADD).tee(capacity).get(capacity).op(Instruction.I32_EQZ).op(Instruction.I32_ADD);
+		a.tee(capacity).i31().arraySet(ARR);
+		a.get(meta).call(WasmLispCompiler.FUNC_BULK_BASE + ARRAY_ZERO).get(capacity).arrayNew(ARR).tee(storage);
+		a.i32(0).get(rest).structGet(CONS, 1).refCast(ARR).i32(0).get(index).arrayCopy(ARR, ARR);
+		// the header's storage and what the cell names of it
+		// (WasmLispCompiler.CELL_STORAGE_FIELD)
+		a.get(rest).get(storage).structSet(CONS, 1);
+		a.get(vector).refCast(CELL).get(storage).structSet(CELL, WasmLispCompiler.CELL_STORAGE_FIELD);
+		a.get(vector).refCast(CELL).get(meta).structSet(CELL, WasmLispCompiler.CELL_META_FIELD);
+		a.end().end();
+		if (flags.speed()) {
+			// a vector-push-extend without an extension did as much at its site
+			a.block("stored").get(extension).isNull().op(Instruction.I32_EQZ).ifVoid().blockEq("view");
+			a.get(rest).structGet(CONS, 1).brOnCastFail("view", ARR).get(index).get(value).arraySet(ARR);
+			a.br("stored").end().op(Instruction.DROP).end();
+		}
+		// Through _arr_set: the push into a view stores in its target.
+		a.get(header).get(index).get(value).call(WasmLispCompiler.FUNC_ARR_SET).op(Instruction.DROP);
+		if (flags.speed()) {
+			a.end();
+		}
+		a.get(meta).get(index).i32(1).op(Instruction.I32_ADD).i31().structSet(CONS, 0);
+		return a.get(index).i31().finish();
+	}
+
+	// _arr_zero (meta): the zero of the element type the marker stands for
+	// (WasmArrayCompiler.elementTypeMarker), nil for the array that remembers none. An
+	// element type the module names nowhere has no arm.
+	private static byte[] buildArrayZero(Flags flags) {
+		boolean integers = flags.remembers(ArrayElementTypes.UNSIGNED_BYTE_8, ArrayElementTypes.UNSIGNED_BYTE_16,
+				ArrayElementTypes.UNSIGNED_BYTE_32, ArrayElementTypes.BIT);
+		boolean floats = flags.remembers(ArrayElementTypes.SINGLE_FLOAT, ArrayElementTypes.DOUBLE_FLOAT);
+		Asm a = new Asm(1);
+		int marker = a.local(Kind.I32);
+		a.get(0).refCast(CONS).structGet(CONS, 1).refCast(CONS).structGet(CONS, 1).unI31().tee(marker);
+		a.i32(WasmArrayCompiler.elementTypeMarker(ArrayElementTypes.CHARACTER)).op(Instruction.I32_EQ).ifEq();
+		a.i32(ArrayElementTypes.DEFAULT_CHARACTER).structNew(CHAR);
+		a.elseArm();
+		if (integers || floats) {
+			a.get(marker).ifEq();
+			if (integers && floats) {
+				// single-float and double-float, side by side
+				a.get(marker).i32(WasmArrayCompiler.elementTypeMarker(ArrayElementTypes.SINGLE_FLOAT));
+				a.op(Instruction.I32_SUB).i32(2).op(Instruction.I32_LT_U).ifEq();
+			}
+			if (floats) {
+				a.f64(0).structNew(WasmLispCompiler.TYPE_FLOAT);
+			}
+			if (integers && floats) {
+				a.elseArm();
+			}
+			if (integers) {
+				a.i32(0).i31();
+			}
+			if (integers && floats) {
+				a.end();
+			}
+			a.elseArm();
+		}
+		a.refNull();
+		if (integers || floats) {
+			a.end();
+		}
+		return a.end().finish();
 	}
 
 	// _list_to_vec (list): the elements stored in the list's own order, and _vec_of. A

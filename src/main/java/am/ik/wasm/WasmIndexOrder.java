@@ -25,8 +25,8 @@ import org.jspecify.annotations.Nullable;
  * there, so only what changes length moves. Imports keep their indices (they come first
  * in their index space); a global whose initializer reads another defined global still
  * follows it. The bodies, initializers, exports and the start function are rewritten, a
- * permutation; what goes is a type nothing names, which the passes behind the shake leave
- * where they take its last use. The last step over a finished module, beside
+ * permutation; what goes is a type or a global nothing names, which the passes behind the
+ * shake leave where they take its last use. The last step over a finished module, beside
  * {@link WasmLocalOrder}'s renumbering of each function's locals.
  */
 public final class WasmIndexOrder {
@@ -135,16 +135,26 @@ public final class WasmIndexOrder {
 				funcUses[f]++;
 			}
 		}
-		// A global's initializer may read only a global before it.
+		// A global's initializer may read only a global before it: one pass from the last
+		// finds the ones nothing names. One naming a function declares it, and stays.
 		List<List<Integer>> readers = new ArrayList<>(globals.size());
 		int[] pending = new int[globals.size()];
 		for (int g = 0; g < globals.size(); g++) {
 			readers.add(new ArrayList<>(0));
 		}
-		for (int g = 0; g < globals.size(); g++) {
-			count(globals.get(g).refs(), funcUses, globalUses);
-			typeUses.count(globals.get(g).refs());
-			for (Ref r : globals.get(g).refs()) {
+		BitSet exportedGlobals = new BitSet();
+		Arrays.stream(WasmSections.exported(exportSec, WasmSections.KIND_GLOBAL)).forEach(exportedGlobals::set);
+		BitSet unnamed = new BitSet();
+		for (int g = globals.size() - 1; g >= 0; g--) {
+			List<Ref> refs = globals.get(g).refs();
+			if (globalUses[importedGlobals + g] == 0 && !exportedGlobals.get(importedGlobals + g)
+					&& refs.stream().noneMatch(r -> r.kind() == RefKind.FUNC)) {
+				unnamed.set(importedGlobals + g);
+				continue;
+			}
+			count(refs, funcUses, globalUses);
+			typeUses.count(refs);
+			for (Ref r : refs) {
 				if (r.kind() == RefKind.GLOBAL && r.index() >= importedGlobals) {
 					readers.get(r.index() - importedGlobals).add(g);
 					pending[g]++;
@@ -153,8 +163,8 @@ public final class WasmIndexOrder {
 		}
 		int[] funcRemap = cheaper(tiered(importedFuncs, funcUses), funcUses);
 		int[] globalTiers = tiered(importedGlobals, globalUses);
-		int[] globalRemap = cheaper(follows(globalTiers, importedGlobals, readers) ? globalTiers
-				: order(importedGlobals, globalUses, readers, pending), globalUses);
+		int[] globalRemap = without(unnamed, cheaper(follows(globalTiers, importedGlobals, readers) ? globalTiers
+				: order(importedGlobals, globalUses, readers, pending), globalUses));
 		List<WasmSections.TypeEntry> named = named(typeEntries, typeUses);
 		int[] typeRemap = typeOrder(named, typeUses);
 		if (identity(funcRemap) && identity(globalRemap) && identity(typeRemap)) {
@@ -178,7 +188,7 @@ public final class WasmIndexOrder {
 			WasmSections.writeRaw(code, entry);
 		}
 		ByteArrayOutputStream globalPayload = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(globalPayload, globals.size());
+		WasmSections.writeU(globalPayload, globals.size() - unnamed.cardinality());
 		for (int g : inverse(globalRemap, importedGlobals)) {
 			WasmSections.GlobalEntry e = globals.get(g);
 			List<Ref> refs = new ArrayList<>(e.refs().size());
@@ -329,13 +339,27 @@ public final class WasmIndexOrder {
 		return true;
 	}
 
-	// The defined entries in their new order, as their old positions.
+	// The defined entries that stay in their new order, as their old positions.
 	private static int[] inverse(int[] remap, int imported) {
-		int[] out = new int[remap.length - imported];
+		int[] out = new int[(int) Arrays.stream(remap).filter(to -> to >= 0).count() - imported];
 		for (int i = imported; i < remap.length; i++) {
-			out[remap[i] - imported] = i - imported;
+			if (remap[i] >= 0) {
+				out[remap[i] - imported] = i - imported;
+			}
 		}
 		return out;
+	}
+
+	// The order without the ones that go, -1 each.
+	private static int[] without(BitSet gone, int[] remap) {
+		if (gone.isEmpty()) {
+			return remap;
+		}
+		BitSet freed = new BitSet();
+		gone.stream().forEach(i -> freed.set(remap[i]));
+		return IntStream.range(0, remap.length)
+			.map(i -> gone.get(i) ? -1 : remap[i] - freed.get(0, remap[i]).cardinality())
+			.toArray();
 	}
 
 	// The order the uses ask for where it codes them in fewer bytes than the order there

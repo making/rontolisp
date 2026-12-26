@@ -1747,7 +1747,8 @@ is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so t
 and globals the code names most take the short ones; imports keep theirs, a global follows any its
 initializer reads. A recursion group nothing names, or only such groups, goes: the passes behind the
 shake take the last use of a block type (`WasmTreeShakerTest#shakesEhModeModules` shakes a finished
-module again; 697 B over 100 modules, 2026-12-24). **The ones that take indices of one length keep
+module again; 697 B over 100 modules, 2026-12-24). So does a global nothing names (2026-12-26): the raw-local
+sentinel, 12 B, where the folds behind the shake take its last read. **The ones that take indices of one length keep
 the order they had**: sorted whole by use, spring-di's default module was the same 4,615,432 B but
 gzip 1,632,468 (+50 KB: bodies moved away from the ones they resemble); by length, 1,578,292 (-4
 KB). `WasmSections.scanFinishedBody` reads the `array.new_data`, `memory.init` and `data.drop` the

@@ -19,13 +19,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The renumbering of a module's functions, globals and types on a hand-assembled module:
  * what the code names most takes the one-byte indices, the rest keeps its order, a global
  * still follows the one its initializer reads, a recursion group moves whole behind the
- * groups it names, every reference follows what it named, and a type nothing names goes.
+ * groups it names, every reference follows what it named, and a type or a global nothing
+ * names goes.
  */
 class WasmIndexOrderTest {
 
 	private static final int FUNCTIONS = 200;
 
-	private static final int GLOBALS = 130;
+	// Globals 0-127 function 1 reads once each; 128 function 0 and the initializer of 129
+	// read, 130 only the initializer of 131, and no one that.
+	private static final int GLOBALS = 132;
 
 	// Types 0-127 function 1 names once each; 128 a struct, the group of 129 and 130 a
 	// struct naming 128 and the type of every function. 131 only 132 names, and no one
@@ -81,6 +84,8 @@ class WasmIndexOrderTest {
 					w.write(Instruction.REF_NULL);
 					w.writeSignedLeb128(t);
 					w.write(Instruction.DROP);
+					op(w, Instruction.GET_GLOBAL, t);
+					w.write(Instruction.DROP);
 				}
 				w.write(Instruction.I32_CONST);
 				w.writeSignedLeb128(value);
@@ -118,8 +123,8 @@ class WasmIndexOrderTest {
 				globals.add(w -> {
 					w.write(Type.I32);
 					w.write(Mutability.CONST.code());
-					if (index == GLOBALS - 1) {
-						op(w, Instruction.GET_GLOBAL, GLOBALS - 2);
+					if (index == 129 || index == 131) {
+						op(w, Instruction.GET_GLOBAL, index - 1);
 					}
 					else {
 						w.write(Instruction.I32_CONST);
@@ -190,7 +195,7 @@ class WasmIndexOrderTest {
 		assertThat(WasmExports.names(out)).containsExactly("main");
 		assertThat(code(out, 127)).containsExactly("41 150");
 		// Globals 128 and 129 take the last one-byte indices, 129 still after 128, whose
-		// value its initializer reads.
+		// value its initializer reads; 131 goes, and 130 with it.
 		assertThat(code(out, 0)).containsExactly("10 127", "10 127", "10 127", "10 127", "10 127", "10 2", "23 127",
 				"23 127", "23 127", "23 126", "23 126", "d0 61", "41 0");
 		// The functions' type takes the last index a signed LEB128 byte holds, its group
@@ -204,6 +209,8 @@ class WasmIndexOrderTest {
 		assertThat(types.get(62).typeCount()).isEqualTo(2);
 		assertThat(types.get(62).refs()).extracting(WasmSections.Ref::index).containsExactly(61);
 		assertThat(types).hasSize(PLAIN_TYPES + 2);
+		assertThat(WasmSections.scanGlobalEntries(Objects.requireNonNull(WasmSections.find(sections, 6)).payload()))
+			.hasSize(130);
 		assertThat(WasmIndexOrder.reorder(out).module()).isEqualTo(out);
 	}
 

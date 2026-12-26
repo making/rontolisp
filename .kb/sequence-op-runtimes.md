@@ -134,10 +134,15 @@ the interpreter does). `make-string` (lowers to `make-array`) and a rank-1 chara
 rank-0 or rank-2+ character array is an ordinary general array and takes any element
 (`LispMacroExpander.rankOneDimensionSpec`; wasm tests `dimsArr.length == 1` when dims is a runtime
 value). JVM: the check is in `_charVecMake`'s rank-1 branch and `_vectorPush` / `_vectorPushExtend`.
-**wasm `vector-push` is inline per site, not a runtime helper**: its check is inline too (EH mode and
-`charvecPossible` only), so `--optimize=size` grew (raw / `gzip -9`): hello-clack 346552 / 174773 ->
-346713 / 174857, hello-ningle 725844 / 348323 -> 726198 / 348548, httpbin unchanged, spring-di
-1052124 / 625376 -> 1052189 / 625466.
+On wasm the check is in `_vec_push` ([adjustable-arrays.md](adjustable-arrays.md), "The growth policy of
+`vector-push-extend`"), EH mode and `charvecPossible` only. **Literal characters are checked where they are
+expanded**: a rank-1 character `make-array` whose `:initial-contents` is a string, a quoted list or a `(list ..)`
+of character literals is `(%str-fresh "..")` (`LispMacroExpander.lowerCharacterInitialContentsMakeArray`), behind
+the shape check where the dimension is no literal of that length; two halves of a surrogate pair stay a list.
+`--optimize=size`, raw / `gzip -9`, before the checks -> with them at every site -> now (2026-12-26): hello-clack
+346,260 / 174,774 -> 346,421 / 174,875 -> 346,107 / 174,756, hello-ningle 723,998 / 348,355 -> 724,353 / 348,566
+-> 723,268 / 348,184, spring-di 1,047,558 / 625,746 -> 1,047,623 / 625,803 -> 1,047,200 / 625,485, httpbin 74,096 /
+38,313 throughout.
 
 The array arm is ONE loop over either source, a cursor or an `aref`: the check in two loops was two
 checks and two copies of the store. The element is bound in front of the store, whose three arms each

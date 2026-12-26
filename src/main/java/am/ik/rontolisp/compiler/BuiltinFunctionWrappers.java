@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ArrayElementTypes;
+import am.ik.rontolisp.ArrayGrowth;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
@@ -2339,6 +2340,15 @@ public final class BuiltinFunctionWrappers {
 		return new WrapperDef(name, List.of("a", "b", LispNames.LAMBDA_OPTIONAL, "c"), List.of(dispatch));
 	}
 
+	// vector-push-extend: one call, ArrayGrowth.NO_EXTENSION where none was given.
+	private static WrapperDef vectorPushExtendWrapper() {
+		LispVal extension = listToCons(List.of(new LispSymbol(LispNames.IF), new LispSymbol("c"), new LispSymbol("c"),
+				new LispInteger(ArrayGrowth.NO_EXTENSION)));
+		return new WrapperDef(LispNames.VECTOR_PUSH_EXTEND, List.of("a", "b", LispNames.LAMBDA_OPTIONAL, "c"),
+				List.of(listToCons(List.of(new LispSymbol(LispNames.VECTOR_PUSH_EXTEND), new LispSymbol("a"),
+						new LispSymbol("b"), extension))));
+	}
+
 	// Variadic wrapper for an associative operator with an identity (+ -> 0, * -> 1): an
 	// identity fold (identityFold), whose two-argument call conses nothing.
 	private static WrapperDef variadicIdentity(String name, LispVal identity) {
@@ -3513,7 +3523,7 @@ public final class BuiltinFunctionWrappers {
 			// ARRAY_FILL_POINTER_FUNCTIONS). %set-fill-pointer is internal and omitted.
 			unary(LispNames.FILL_POINTER), unary(LispNames.ARRAY_HAS_FILL_POINTER_P),
 			unary(LispNames.ADJUSTABLE_ARRAY_P), unary(LispNames.ARRAY_ELEMENT_TYPE), binary(LispNames.VECTOR_PUSH),
-			unary(LispNames.VECTOR_POP), binaryOptionalThird(LispNames.VECTOR_PUSH_EXTEND),
+			unary(LispNames.VECTOR_POP), vectorPushExtendWrapper(),
 			// array-displacement yields its primary value (the target) -- the offset
 			// needs a direct mv consumer.
 			adjustArrayWrapper(), unary(LispNames.ARRAY_DISPLACEMENT), fullMakeArray(),
