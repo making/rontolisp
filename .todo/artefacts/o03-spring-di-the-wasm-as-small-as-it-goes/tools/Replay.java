@@ -11,10 +11,10 @@ import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 
 /**
- * Replay STAGE.wasm OUT.wasm [values]: the last passes of the speed levels, as shakeCore
+ * Replay STAGE.wasm OUT.wasm [without]: the last passes of the speed levels, as shakeCore
  * runs them from the misses' landings on, over the module tools/dumpstage.py wrote
- * (STAGE.wasm.once beside it: the functions that run once); with `values`,
- * WasmValuesOnce behind the landings. Without it the output is the compiler's.
+ * (STAGE.wasm.once beside it: the functions that run once). The output is the compiler's;
+ * with `without`, that of one without WasmValuesOnce.
  */
 public final class Replay {
 
@@ -26,15 +26,15 @@ public final class Replay {
 				once.set(Integer.parseInt(f));
 			}
 		}
-		m = WasmMissLandings.rewrite(m);
-		if (args.length > 2) {
+		m = WasmFieldsOnce.rewrite(WasmMissLandings.rewrite(m));
+		if (args.length < 3) {
 			long start = System.nanoTime();
 			byte[] out = WasmValuesOnce.rewrite(m, boxer(m));
 			System.out.println("values once: " + m.length + " -> " + out.length + ", "
 					+ (System.nanoTime() - start) / 1_000_000 + " ms");
 			m = out;
 		}
-		m = WasmFrameEnds.shorten(WasmUntargetedBlocks.unwrap(WasmFieldsOnce.rewrite(m)));
+		m = WasmFrameEnds.shorten(WasmUntargetedBlocks.unwrap(m));
 		m = WasmFrameParams.enter(WasmLocalOrder.reorder(WasmLocalCoalesce.coalesce(m)));
 		WasmIndexOrder.Reordered last = WasmIndexOrder.reorder(m);
 		int[] remap = last.funcRemap();
