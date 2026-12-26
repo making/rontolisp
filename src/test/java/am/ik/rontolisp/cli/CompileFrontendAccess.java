@@ -170,6 +170,18 @@ public final class CompileFrontendAccess {
 	}
 
 	/**
+	 * Compiles a program to a class as the CLI does under the same flags, and fails on
+	 * the warning {@link #compile(JvmLispCompiler, String)} fails on: the door for a flag
+	 * the front end takes as well as the backend ({@code --dynamic}, a base directory).
+	 * @param compiler the compiler, its flags set
+	 * @param source the program text
+	 * @return the emitted class and what travels with it
+	 */
+	public static JvmSourceCompiler.Result compile(JvmSourceCompiler compiler, String source) {
+		return UndefinedWarnings.forbid(source, () -> compiler.compile(source, null));
+	}
+
+	/**
 	 * Compiles a program to WASM as the CLI does under the same flags, and fails on the
 	 * warning {@link #compile(JvmLispCompiler, String)} fails on.
 	 * @param compiler the compiler, its flags set

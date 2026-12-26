@@ -44,6 +44,8 @@ import static java.util.stream.Collectors.joining;
 
 import am.ik.rontolisp.FastPathEvaluationOrderFixture;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.JvmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.macro.FoldDifferential;
 import am.ik.rontolisp.reader.LispReader;
@@ -82,9 +84,61 @@ class JvmLispCompilerTest {
 	Path tempDir;
 
 	private String compileAndRun(String lispCode) throws Exception {
-		// mirror the CLI pipeline's prelude splice (equalp/string</read-all) so the
-		// prelude-backed built-ins resolve like they do in a real compile
-		return compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode)));
+		return compileAndRun(lispCode, "");
+	}
+
+	private String compileAndRun(String lispCode, String stdin) throws Exception {
+		JvmLispCompiler compiler = new JvmLispCompiler("Test");
+		return run(CompileFrontendAccess.compile(compiler, lispCode), compiler.runtimeClassFiles(), stdin);
+	}
+
+	// For flags the front end takes as well as the backend.
+	private String compileAndRun(JvmSourceCompiler compiler, String lispCode) throws Exception {
+		JvmSourceCompiler.Result compiled = CompileFrontendAccess.compile(compiler, lispCode);
+		return run(compiled.classBytes(), compiled.runtimeClasses(), "");
+	}
+
+	// For a program whose undefined name the compile reports: compileAndRun fails there.
+	private String compileAndRunReported(String lispCode) throws Exception {
+		JvmLispCompiler compiler = new JvmLispCompiler("Test");
+		return run(
+				compiler
+					.compile(CompileFrontendAccess.corpus(lispCode, am.ik.rontolisp.reader.Features.JVM, false, false)),
+				compiler.runtimeClassFiles(), "");
+	}
+
+	private static byte[] compile(String lispCode) {
+		return compile(lispCode, OptimizeLevel.DEFAULT);
+	}
+
+	private static byte[] compile(String lispCode, OptimizeLevel level) {
+		return CompileFrontendAccess.compile(JvmLispCompiler.builder().className("Test").optimize(level).build(),
+				lispCode);
+	}
+
+	private String run(byte[] classBytes, Map<String, byte[]> travelling, String stdin) throws Exception {
+		Path classFile = tempDir.resolve("Test.class");
+		Files.write(classFile, classBytes);
+		// Whatever travels beside the class -- a split program's Test$PartN classes
+		// included -- goes where the loader below looks.
+		for (Map.Entry<String, byte[]> entry : travelling.entrySet()) {
+			Path target = tempDir.resolve(entry.getKey());
+			Files.createDirectories(Objects.requireNonNull(target.getParent()));
+			Files.write(target, entry.getValue());
+		}
+
+		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
+				ClassLoader.getSystemClassLoader())) {
+			Class<?> clazz = loader.loadClass("Test");
+			Method main = clazz.getMethod("main", String[].class);
+
+			ByteArrayOutputStream baos = new ByteArrayOutputStream();
+			try (var _ = ThreadStdio.out(baos);
+					var _ = ThreadStdio.in(new ByteArrayInputStream(stdin.getBytes(StandardCharsets.UTF_8)))) {
+				main.invoke(null, (Object) new String[0]);
+			}
+			return baos.toString().trim();
+		}
 	}
 
 	// The compile-path twin of
@@ -130,26 +184,26 @@ class JvmLispCompilerTest {
 	// designator answered a BOXED general array. A list of seven in this
 	// test would have been the fifth copy.
 	//
-	// Both lowerings are covered. compileAndRun(String) splices the prelude, so the site
-	// becomes one call to %make-array-et; compileAndRun(List) does not, so the arms are
-	// spelled inline. The two must answer the same thing.
+	// Both lowerings are covered: a site is one call to the prelude's %make-array-et, and
+	// one with :initial-contents, which that helper does not take, spells the arms
+	// inline.
+	// The two must answer the same thing.
 	@Test
 	void compileAndRunMakeArrayWithARuntimeElementTypeMatchesTheLiteralSpelling() throws Exception {
-		StringBuilder program = new StringBuilder("(defun mk (n et) (make-array n :element-type et))\n");
+		StringBuilder program = new StringBuilder("""
+				(defun mk (n et) (make-array n :element-type et))
+				(defun mk-of (a et) (make-array 1 :element-type et :initial-contents (list (aref a 0))))
+				""");
 		StringBuilder expected = new StringBuilder();
 		for (int code : am.ik.rontolisp.ArrayElementTypes.specializedCodes()) {
 			String designator = am.ik.rontolisp.ArrayElementTypes.valueOf(code).print();
-			program.append("(print (array-element-type (mk 4 '").append(designator).append(")))\n");
-			program.append("(print (array-element-type (make-array 4 :element-type '")
-				.append(designator)
-				.append(")))\n");
-			expected.append(designator).append('\n').append(designator).append('\n');
+			program.append("""
+					(let ((literal (make-array 1 :element-type '%1$s)))
+					  (print (mapcar #'array-element-type (list literal (mk 4 '%1$s) (mk-of literal '%1$s)))))
+					""".formatted(designator));
+			expected.append("(%1$s %1$s %1$s)\n".formatted(designator));
 		}
-		String want = expected.toString().stripTrailing();
-		assertThat(compileAndRun(program.toString())).as("through the %make-array-et prelude helper").isEqualTo(want);
-		assertThat(compileAndRun(LispReader.readAllFromString(program.toString())))
-			.as("with the arms spelled inline at the call site")
-			.isEqualTo(want);
+		assertThat(compileAndRun(program.toString())).isEqualTo(expected.toString().stripTrailing());
 	}
 
 	@Test
@@ -160,93 +214,6 @@ class JvmLispCompilerTest {
 		// runtime in the picture; every table entry has a row
 		// (am.ik.rontolisp.macro.FoldDifferential).
 		FoldDifferential.assertNoDivergence(compileAndRun(FoldDifferential.program()));
-	}
-
-	// Gray-stream tests pre-process with LispPreludeLibrary.process +
-	// GrayStreamsLibrary.process, in the CLI pipeline's order: the dispatch helpers
-	// gray.lisp splices resolve their stream through the prelude's %stream-target.
-	private String compileAndRunGray(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode))));
-	}
-
-	// unread-char tests pre-process with UnreadCharLibrary.process, in the CLI
-	// pipeline's order: it runs LAST, over the Gray rewrite's output, because a Gray
-	// dispatch helper's handle FALLBACK is itself a call site that must reach the cell.
-	private String compileAndRunUnread(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.UnreadCharLibrary.process(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode)))));
-	}
-
-	// JSON tests pre-process with JsonLibrary.process, mirroring the compile-path
-	// pre-pass run by RontoLispCli.
-	private String compileAndRunJson(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.JsonLibrary.process(LispReader.readAllFromString(lispCode)));
-	}
-
-	// linalg tests pre-process with LinalgLibrary.process, mirroring the compile-path
-	// pre-pass run by RontoLispCli.
-	private String compileAndRunLinalg(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.LinalgLibrary.process(LispReader.readAllFromString(lispCode)));
-	}
-
-	// torch tests pre-process with TorchLibrary.process then LinalgLibrary.process,
-	// mirroring the compile-path pre-pass order run by RontoLispCli (torch first, so
-	// the linalg references inside the spliced torch defuns pull linalg in too).
-	private String compileAndRunTorch(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.LinalgLibrary
-			.process(am.ik.rontolisp.eval.TorchLibrary.process(LispReader.readAllFromString(lispCode))));
-	}
-
-	// URL tests pre-process with UrlLibrary.process, mirroring the compile-path
-	// pre-pass run by RontoLispCli.
-	private String compileAndRunUrl(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.UrlLibrary.process(LispReader.readAllFromString(lispCode)));
-	}
-
-	// usocket tests pre-process with UsocketLibrary.process, mirroring the compile-path
-	// pre-pass run by RontoLispCli.
-	private String compileAndRunUsocket(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.UsocketLibrary.process(LispReader.readAllFromString(lispCode)));
-	}
-
-	private String compileAndRun(List<LispVal> program) throws Exception {
-		return compileAndRun(program, "");
-	}
-
-	private String compileAndRun(List<LispVal> program, String stdin) throws Exception {
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		// Whatever travels beside the class -- a split program's Test$PartN classes
-		// included -- goes where the loader below looks.
-		for (Map.Entry<String, byte[]> travelling : compiler.runtimeClassFiles().entrySet()) {
-			Path target = tempDir.resolve(travelling.getKey());
-			Files.createDirectories(Objects.requireNonNull(target.getParent()));
-			Files.write(target, travelling.getValue());
-		}
-
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos);
-					var _ = ThreadStdio.in(new ByteArrayInputStream(stdin.getBytes(StandardCharsets.UTF_8)))) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			return baos.toString().trim();
-		}
-	}
-
-	// The CLI pipeline's order: UserMacroExpander first (it is what expands a user
-	// macro, and what substitutes a spliced literal object's make-load-form), then the
-	// prelude splice.
-	private String compileAndRunExpanded(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString(lispCode))));
 	}
 
 	// The reference half of a differential: the same source through the INTERPRETER, so a
@@ -789,44 +756,38 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileCloserMopShimAnswersOverClassMetaobjects() throws Exception {
-		// The closer-mop system is spliced by the compile-time LoadInliner pass (cli),
-		// mirroring the CLI pipeline
+		// The closer-mop system is spliced by the compile-time LoadInliner pass
 		// (LispEvaluatorTest#closerMopShimAnswersOverClassMetaobjects).
-		List<LispVal> program = am.ik.rontolisp.cli.LoadInliner.inline(
-				LispReader.readAllFromString(
-						"""
-								(asdf:load-system "closer-mop")
-								(defclass cmm-p () ((name :initarg :name) (age :initarg :age :type integer)))
-								(defclass cmm-q (cmm-p) ((age :initform 3) (zip :writer set-zip :accessor q-zip)))
-								(defclass cmm-r () ((hits :allocation :class) (id)))
-								(let ((c (find-class 'cmm-p)) (q (find-class 'cmm-q)) (r (find-class 'cmm-r)))
-								  (print (list (closer-mop:classp c)
-								               (closer-mop:classp 42)
-								               (closer-mop:class-name c)
-								               (closer-mop:class-finalized-p c)
-								               (mapcar #'closer-mop:slot-definition-name (closer-mop:class-slots c))
-								               (mapcar #'closer-mop:slot-definition-type (closer-mop:class-slots c))
-								               (mapcar #'closer-mop:slot-definition-initargs (closer-mop:class-slots c))
-								               (mapcar #'closer-mop:slot-definition-name
-								                       (closer-mop:class-slots (class-of (make-instance 'cmm-p :name "x"))))
-								               (list (mapcar #'closer-mop:slot-definition-name (closer-mop:class-direct-slots q))
-								                     (mapcar #'closer-mop:slot-definition-initform (closer-mop:class-direct-slots q))
-								                     (mapcar #'closer-mop:slot-definition-writers (closer-mop:class-direct-slots q))
-								                     (mapcar #'closer-mop:slot-definition-writers (closer-mop:class-slots q))
-								                     (mapcar #'closer-mop:slot-definition-initargs (closer-mop:class-direct-slots c))
-								                     (let ((d (first (closer-mop:class-direct-slots c))) (e (first (closer-mop:class-slots c))))
-								                       (list (typep d 'closer-mop:direct-slot-definition) (typep d 'closer-mop:effective-slot-definition)
-								                             (typep e 'closer-mop:effective-slot-definition) (typep e 'closer-mop:direct-slot-definition)
-								                             (typep e 'closer-mop:slot-definition) (typep d 'closer-mop:standard-direct-slot-definition)
-								                             (typep c 'closer-mop:slot-definition)))
-								                     (list (mapcar #'closer-mop:slot-definition-allocation (closer-mop:class-direct-slots r))
-								                           (mapcar #'closer-mop:slot-definition-allocation (closer-mop:class-slots r))
-								                           (closer-mop:slot-definition-allocation (first (closer-mop:class-slots c))))))))
-								"""),
-				path -> {
-					throw new java.io.FileNotFoundException(path);
-				});
-		assertThat(compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary.process(program)))
+		String program = """
+				(asdf:load-system "closer-mop")
+				(defclass cmm-p () ((name :initarg :name) (age :initarg :age :type integer)))
+				(defclass cmm-q (cmm-p) ((age :initform 3) (zip :writer set-zip :accessor q-zip)))
+				(defclass cmm-r () ((hits :allocation :class) (id)))
+				(let ((c (find-class 'cmm-p)) (q (find-class 'cmm-q)) (r (find-class 'cmm-r)))
+				  (print (list (closer-mop:classp c)
+				               (closer-mop:classp 42)
+				               (closer-mop:class-name c)
+				               (closer-mop:class-finalized-p c)
+				               (mapcar #'closer-mop:slot-definition-name (closer-mop:class-slots c))
+				               (mapcar #'closer-mop:slot-definition-type (closer-mop:class-slots c))
+				               (mapcar #'closer-mop:slot-definition-initargs (closer-mop:class-slots c))
+				               (mapcar #'closer-mop:slot-definition-name
+				                       (closer-mop:class-slots (class-of (make-instance 'cmm-p :name "x"))))
+				               (list (mapcar #'closer-mop:slot-definition-name (closer-mop:class-direct-slots q))
+				                     (mapcar #'closer-mop:slot-definition-initform (closer-mop:class-direct-slots q))
+				                     (mapcar #'closer-mop:slot-definition-writers (closer-mop:class-direct-slots q))
+				                     (mapcar #'closer-mop:slot-definition-writers (closer-mop:class-slots q))
+				                     (mapcar #'closer-mop:slot-definition-initargs (closer-mop:class-direct-slots c))
+				                     (let ((d (first (closer-mop:class-direct-slots c))) (e (first (closer-mop:class-slots c))))
+				                       (list (typep d 'closer-mop:direct-slot-definition) (typep d 'closer-mop:effective-slot-definition)
+				                             (typep e 'closer-mop:effective-slot-definition) (typep e 'closer-mop:direct-slot-definition)
+				                             (typep e 'closer-mop:slot-definition) (typep d 'closer-mop:standard-direct-slot-definition)
+				                             (typep c 'closer-mop:slot-definition)))
+				                     (list (mapcar #'closer-mop:slot-definition-allocation (closer-mop:class-direct-slots r))
+				                           (mapcar #'closer-mop:slot-definition-allocation (closer-mop:class-slots r))
+				                           (closer-mop:slot-definition-allocation (first (closer-mop:class-slots c))))))))
+				""";
+		assertThat(compileAndRun(program))
 			.isEqualTo("(T NIL CMM-P T (NAME AGE) (T INTEGER) ((:NAME) (:AGE)) (NAME AGE) "
 					+ "((AGE ZIP) (3 NIL) (NIL ((SETF Q-ZIP) SET-ZIP)) (NIL NIL NIL) ((:NAME) (:AGE)) (T NIL T NIL T T NIL) ((:CLASS :INSTANCE) (:CLASS :INSTANCE) :INSTANCE)))");
 	}
@@ -941,15 +902,15 @@ class JvmLispCompilerTest {
 	void compileInterceptsDefinitionTimeMethodConstruction() throws Exception {
 		// The build-dao-methods idiom on the compile path, mirroring
 		// LispEvaluatorTest#compileInterceptsDefinitionTimeMethodConstruction. The
-		// program routes through UserMacroExpander (the CLI pipeline): the :metaclass
-		// defclass activates the pass, its macro-time evaluation runs the
+		// :metaclass defclass activates UserMacroExpander, its macro-time evaluation runs
+		// the
 		// class-definition protocol, the (compile nil `(lambda () ,code)) inside the
 		// finalize-inheritance :after hook is intercepted, and the folded method
 		// definitions are spliced after the defclass -- where the nested defmethods
 		// register statically and their bodies close over the let*/labels lexicals.
 		// At run time the driver re-runs the hook and the generated compile runtime
 		// answers a no-op for the already-spliced construction.
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defclass ce-tbl-class (standard-class)
 				  ((table-name :initform nil)))
 				(defmethod shared-initialize :before ((class ce-tbl-class) slot-names
@@ -975,9 +936,8 @@ class JvmLispCompilerTest {
 				  (:table-name "users"))
 				(print (list (ce-row-tag (make-instance 'ce-user :id 1))
 				             (ce-fetch-row 'ce-user "k7")))
-				"""));
-		assertThat(compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary.process(program)))
-			.isEqualTo("(\"users:row\" \"users:k7\")");
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("(\"users:row\" \"users:k7\")");
 	}
 
 	@Test
@@ -987,12 +947,12 @@ class JvmLispCompilerTest {
 		// list -- answers instead of overflowing the stack. The first call has no
 		// defmethod anywhere and takes the eval branch; the second finds one on the
 		// spine and answers the no-op function, which must not evaluate the defmethod.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		assertThat(compileAndRun("""
 				(let ((body nil))
 				  (dotimes (i 10000) (setq body (cons '(quote nil) body)))
 				  (print (functionp (compile nil (cons 'lambda (cons nil body))))))
 				(print (null (funcall (compile nil (list 'lambda nil '(defmethod cx-noop ()))))))
-				""")))).isEqualTo("""
+				""")).isEqualTo("""
 				T
 				T""");
 	}
@@ -1002,7 +962,7 @@ class JvmLispCompilerTest {
 		// (:use :closer-common-lisp) implies cl, and the closer-mop members inherit
 		// through the re-export -- the postmodern DAO package shape on the compile
 		// path (shim spliced by LoadInliner, like the closer-mop test above).
-		List<LispVal> program = am.ik.rontolisp.cli.LoadInliner.inline(LispReader.readAllFromString("""
+		String program = """
 				(asdf:load-system "closer-mop")
 				(defpackage :ccl-probe (:use :closer-common-lisp))
 				(in-package :ccl-probe)
@@ -1012,11 +972,8 @@ class JvmLispCompilerTest {
 				               (mapcar #'slot-definition-name (class-slots c))
 				               (c2cl:class-name c)
 				               (car (c2cl:list 1 2)))))
-				"""), path -> {
-			throw new java.io.FileNotFoundException(path);
-		});
-		assertThat(compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary.process(program)))
-			.isEqualTo("(T (X Y) CCL-PT 1)");
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("(T (X Y) CCL-PT 1)");
 	}
 
 	@Test
@@ -1789,17 +1746,8 @@ class JvmLispCompilerTest {
 		String expected = """
 				("AREF: The value 3 is not of type (INTEGER 0 (3))" 3.0)
 				"(SETF AREF): The value 2 is not of type (INTEGER 0 (2))\"""";
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(source);
+		byte[] small = compile(source, OptimizeLevel.SIZE);
 		assertThat(small).isNotEqualTo(fast);
 		assertThat(runClass(fast)).isEqualTo(expected);
 		assertThat(runClass(small)).isEqualTo(expected);
@@ -1810,8 +1758,7 @@ class JvmLispCompilerTest {
 		// The interpreter twin is LispEvaluatorTest#divisionByZeroIsACatchableCondition:
 		// _mod/_rem (and the fused trees that bail to them) reported the host's
 		// "/ by zero" / "BigInteger divide by zero".
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(am.ik.rontolisp.DivisionByZeroFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.DivisionByZeroFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.DivisionByZeroFixture.EXPECTED);
 	}
 
@@ -1820,8 +1767,7 @@ class JvmLispCompilerTest {
 		// The interpreter twin is LispEvaluatorTest#aRunawayAshCountSignalsASimpleError:
 		// _ash threw an arithmetic-error without the count, and a count at the int
 		// range's edge reported BigInteger's own text.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(am.ik.rontolisp.AshCountFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.AshCountFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.AshCountFixture.EXPECTED);
 	}
 
@@ -1829,8 +1775,7 @@ class JvmLispCompilerTest {
 	void compileAndRunZeroBaseToAComplexPower() throws Exception {
 		// The interpreter twin is LispEvaluatorTest#zeroBaseToAComplexPower: _cpow's
 		// exp(w*log z) answered #C(NaN NaN) for a zero base and every power.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.ZeroBaseComplexPowerFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ZeroBaseComplexPowerFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.ZeroBaseComplexPowerFixture.EXPECTED);
 	}
 
@@ -1838,8 +1783,7 @@ class JvmLispCompilerTest {
 	void compileAndRunComplexBaseToARationalPower() throws Exception {
 		// The interpreter twin is LispEvaluatorTest#complexBaseToARationalPower: _cpow
 		// took exp(p*log z) for a float complex to an integer and lost a -0.0 part.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.ComplexRationalPowerFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ComplexRationalPowerFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.ComplexRationalPowerFixture.EXPECTED);
 	}
 
@@ -1848,13 +1792,9 @@ class JvmLispCompilerTest {
 		// The interpreter twin is LispEvaluatorTest#complexThroughAVariable: a call site
 		// with no complex in its own text reached _add/_mul/_pow/StrictMath with a holder
 		// and reported it as a wrong-type operand, and an ordering answered nil.
-		assertThat(compileAndRun(
-				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(am.ik.rontolisp.ComplexThroughAVariableFixture.SOURCE,
-						am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ComplexThroughAVariableFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.ComplexThroughAVariableFixture.EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.ComplexThroughAVariableFixture.SIGNALS_SOURCE, am.ik.rontolisp.reader.Features.JVM,
-				false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ComplexThroughAVariableFixture.SIGNALS_SOURCE))
 			.isEqualTo(am.ik.rontolisp.ComplexThroughAVariableFixture.SIGNALS_EXPECTED);
 	}
 
@@ -1865,12 +1805,12 @@ class JvmLispCompilerTest {
 		// fallback checked a non-integer subscript only against the bound; a call
 		// checked the rank before it evaluated its subscripts and signalled a
 		// simple-error. Both levels: size declines fusion.
-		List<LispVal> program = fixtureProgram(am.ik.rontolisp.ArefRankAndSubscriptChecksFixture.SOURCE);
-		List<LispVal> order = fixtureProgram(am.ik.rontolisp.ArefRankAndSubscriptChecksFixture.ORDER_SOURCE);
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
-			assertThat(compileAndRun(program, level)).as("level %s", level)
+			assertThat(compileAndRun(am.ik.rontolisp.ArefRankAndSubscriptChecksFixture.SOURCE, level))
+				.as("level %s", level)
 				.isEqualTo(am.ik.rontolisp.ArefRankAndSubscriptChecksFixture.EXPECTED);
-			assertThat(compileAndRun(order, level)).as("order, level %s", level)
+			assertThat(compileAndRun(am.ik.rontolisp.ArefRankAndSubscriptChecksFixture.ORDER_SOURCE, level))
+				.as("order, level %s", level)
 				.isEqualTo(am.ik.rontolisp.ArefRankAndSubscriptChecksFixture.ORDER_EXPECTED);
 		}
 	}
@@ -1889,27 +1829,14 @@ class JvmLispCompilerTest {
 				{ FastPathEvaluationOrderFixture.COMPLEX_SOURCE, FastPathEvaluationOrderFixture.COMPLEX_EXPECTED } };
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			for (String[] fixture : fixtures) {
-				assertThat(compileAndRun(fixtureProgram(fixture[0]), level)).as("level %s", level)
-					.isEqualTo(fixture[1]);
+				assertThat(compileAndRun(fixture[0], level)).as("level %s", level).isEqualTo(fixture[1]);
 			}
 		}
 	}
 
-	private static List<LispVal> fixtureProgram(String source) {
-		return am.ik.rontolisp.cli.CompileFrontendAccess.corpus(source, am.ik.rontolisp.reader.Features.JVM, false,
-				false);
-	}
-
-	private String compileAndRun(List<LispVal> program, OptimizeLevel level) throws Exception {
+	private String compileAndRun(String lispCode, OptimizeLevel level) throws Exception {
 		JvmLispCompiler compiler = JvmLispCompiler.builder().className("Test").optimize(level).build();
-		byte[] classBytes = compiler.compile(program);
-		Files.write(tempDir.resolve("Test.class"), classBytes);
-		for (Map.Entry<String, byte[]> travelling : compiler.runtimeClassFiles().entrySet()) {
-			Path target = tempDir.resolve(travelling.getKey());
-			Files.createDirectories(Objects.requireNonNull(target.getParent()));
-			Files.write(target, travelling.getValue());
-		}
-		return runClass(classBytes);
+		return run(CompileFrontendAccess.compile(compiler, lispCode), compiler.runtimeClassFiles(), "");
 	}
 
 	@Test
@@ -1918,30 +1845,23 @@ class JvmLispCompilerTest {
 		// literal routed (* 2.0 z) and its consumers onto the unboxed double path, whose
 		// _dbl reported the holder as a wrong-type operand, and an operand's wrong type
 		// was reported before a later operand ran.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.ComplexBesideAFloatLiteralFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false,
-				false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ComplexBesideAFloatLiteralFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.ComplexBesideAFloatLiteralFixture.EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.ComplexBesideAFloatLiteralFixture.SIGNALS_SOURCE, am.ik.rontolisp.reader.Features.JVM,
-				false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ComplexBesideAFloatLiteralFixture.SIGNALS_SOURCE))
 			.isEqualTo(am.ik.rontolisp.ComplexBesideAFloatLiteralFixture.SIGNALS_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunComplexProductSignedZero() throws Exception {
 		// The interpreter twin is LispEvaluatorTest#complexProductSignedZero.
-		assertThat(compileAndRun(
-				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(am.ik.rontolisp.ComplexProductSignedZeroFixture.SOURCE,
-						am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ComplexProductSignedZeroFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.ComplexProductSignedZeroFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunComplexSumQuotient() throws Exception {
 		// The interpreter twin is LispEvaluatorTest#complexSumQuotient.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.ComplexSumQuotientFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ComplexSumQuotientFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.ComplexSumQuotientFixture.EXPECTED);
 	}
 
@@ -1952,10 +1872,9 @@ class JvmLispCompilerTest {
 		// showed answered a float for exact operands, and the fused double path widened
 		// its leading integer constants one by one. Both levels: size declines fusion.
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
-			assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.ExactPrefixFloatFoldFixture.SOURCE), level))
-				.as("level %s", level)
+			assertThat(compileAndRun(am.ik.rontolisp.ExactPrefixFloatFoldFixture.SOURCE, level)).as("level %s", level)
 				.isEqualTo(am.ik.rontolisp.ExactPrefixFloatFoldFixture.EXPECTED);
-			assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.ExactPrefixFloatFoldFixture.COMPLEX_SOURCE), level))
+			assertThat(compileAndRun(am.ik.rontolisp.ExactPrefixFloatFoldFixture.COMPLEX_SOURCE, level))
 				.as("complex, level %s", level)
 				.isEqualTo(am.ik.rontolisp.ExactPrefixFloatFoldFixture.COMPLEX_EXPECTED);
 		}
@@ -1967,10 +1886,9 @@ class JvmLispCompilerTest {
 		// abs, signum, expt and random converted their operand whenever a float literal
 		// appeared anywhere in it, so an exact operand answered a float.
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
-			assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.OneOperandFloatSiteFixture.SOURCE), level))
-				.as("level %s", level)
+			assertThat(compileAndRun(am.ik.rontolisp.OneOperandFloatSiteFixture.SOURCE, level)).as("level %s", level)
 				.isEqualTo(am.ik.rontolisp.OneOperandFloatSiteFixture.EXPECTED);
-			assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.OneOperandFloatSiteFixture.COMPLEX_SOURCE), level))
+			assertThat(compileAndRun(am.ik.rontolisp.OneOperandFloatSiteFixture.COMPLEX_SOURCE, level))
 				.as("complex, level %s", level)
 				.isEqualTo(am.ik.rontolisp.OneOperandFloatSiteFixture.COMPLEX_EXPECTED);
 		}
@@ -1980,11 +1898,9 @@ class JvmLispCompilerTest {
 	void compileAndRunFloatComparisonOperand() throws Exception {
 		// The interpreter twin is LispEvaluatorTest#floatComparisonOperand.
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
-			assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.FloatComparisonOperandFixture.SOURCE), level))
-				.as("level %s", level)
+			assertThat(compileAndRun(am.ik.rontolisp.FloatComparisonOperandFixture.SOURCE, level)).as("level %s", level)
 				.isEqualTo(am.ik.rontolisp.FloatComparisonOperandFixture.EXPECTED);
-			assertThat(
-					compileAndRun(fixtureProgram(am.ik.rontolisp.FloatComparisonOperandFixture.COMPLEX_SOURCE), level))
+			assertThat(compileAndRun(am.ik.rontolisp.FloatComparisonOperandFixture.COMPLEX_SOURCE, level))
 				.as("complex, level %s", level)
 				.isEqualTo(am.ik.rontolisp.FloatComparisonOperandFixture.COMPLEX_EXPECTED);
 		}
@@ -1992,11 +1908,9 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunSequenceAndAccessorOperatorsNameTheirWrongTypeArgument() throws Exception {
-		// Through the CLI's front end, which splices the prelude defuns (mismatch,
-		// search, count-if-not) the program reaches. The interpreter twin is
+		// The interpreter twin is
 		// LispEvaluatorTest#sequenceAndAccessorOperatorsNameTheirWrongTypeArgument.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.WrongTypeArgumentFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.WrongTypeArgumentFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.WrongTypeArgumentFixture.EXPECTED);
 	}
 
@@ -2004,8 +1918,7 @@ class JvmLispCompilerTest {
 	void compileAndRunFillPointerSurfaceRefusesAVectorWithoutOne() throws Exception {
 		// The interpreter twin is
 		// LispEvaluatorTest#fillPointerSurfaceRefusesAVectorWithoutOne.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.FillPointerVectorFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.FillPointerVectorFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.FillPointerVectorFixture.EXPECTED);
 	}
 
@@ -2285,7 +2198,7 @@ class JvmLispCompilerTest {
 		// throwable, so it is one method per class (_hcSynth) that every landing -- and
 		// the %hb-guard pad -- calls. Inline it made each landing ~450 bytecodes larger.
 		// The program runs every raw-failure class through landings in three functions.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(defun hcs-f (x) (car x))
 				(defun hcs-g (x) (ignore-errors (hcs-f x)))
 				(defun hcs-h (x) (handler-case (hcs-f x) (type-error () :type)))
@@ -2303,8 +2216,8 @@ class JvmLispCompilerTest {
 				(print (hcs-k (lambda () (/ 1 (length (hcs-g nil))))))
 				(print (hcs-k (lambda () (error "boom ~a" 1))))
 				(print (handler-bind ((type-error (lambda (c) c))) (hcs-h "s")))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			sizes.merge(method.methodName().stringValue(),
@@ -2370,8 +2283,7 @@ class JvmLispCompilerTest {
 	}
 
 	private static byte[] compileWithVectorCall(int count) {
-		return new JvmLispCompiler("Test").compile(LispReader
-			.readAllFromString("(defvar *x* 7)\n(defun f () (vector" + " *x*".repeat(count) + "))\n(print (f))"));
+		return compile("(defvar *x* 7)\n(defun f () (vector" + " *x*".repeat(count) + "))\n(print (f))");
 	}
 
 	@Test
@@ -2494,7 +2406,7 @@ class JvmLispCompilerTest {
 		// A connection failure is re-signaled as a typed usocket:socket-error, catchable
 		// by type on the JVM backend (.kb/error-handling.md). Port 0 refuses on every
 		// host; a closed ephemeral port may be another test's by the time of the connect.
-		assertThat(compileAndRunUsocket("""
+		assertThat(compileAndRun("""
 				(print (handler-case (usocket:socket-connect "127.0.0.1" 0)
 				         (usocket:socket-error (e) :refused)))
 				""")).isEqualTo(":REFUSED");
@@ -2503,7 +2415,7 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunUsocketHostNamesAnswerAsTheInterpreterDoes() throws Exception {
 		// The clack.handler:run address-normalization pair, the interpreter's answers.
-		assertThat(compileAndRunUsocket(
+		assertThat(compileAndRun(
 				am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS + am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED))
 			.isEqualTo(am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS_EXPECTED + "\n"
 					+ am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED_EXPECTED);
@@ -2644,7 +2556,7 @@ class JvmLispCompilerTest {
 		// definition and substitutes every later top-level form, so the backend never
 		// sees the form. A reference reads the expansion and setq/setf/incf write
 		// through it as a place.
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defvar *buf* (make-array 3 :initial-element 0))
 				(define-symbol-macro *slot0* (aref *buf* 0))
 				(setf *slot0* 42)
@@ -2653,7 +2565,7 @@ class JvmLispCompilerTest {
 				(bump)
 				(print (list *slot0* *buf*))
 				(print (let ((*slot0* 7)) *slot0*))
-				"""));
+				""";
 		assertThat(compileAndRun(program)).isEqualTo("(44 #(44 0 0))\n7");
 	}
 
@@ -2663,7 +2575,7 @@ class JvmLispCompilerTest {
 		// carries the definition, and the accessor defun it generates is what the
 		// reference resolves to. Under a package, as every binding defines it: a form
 		// the macro pass leaves alone still spells the reference bare.
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defpackage :binding (:use :cl))
 				(in-package :binding)
 				(defvar *cell* (list 1 2))
@@ -2677,7 +2589,7 @@ class JvmLispCompilerTest {
 				(defhead head (car *cell*))
 				(setf head 99)
 				(print (list head *cell*))
-				"""));
+				""";
 		assertThat(compileAndRun(program)).isEqualTo("(99 (99 2))");
 	}
 
@@ -2686,7 +2598,7 @@ class JvmLispCompilerTest {
 		// The trivia shape: a user macro EXPANDS INTO symbol-macrolet, and user macro
 		// calls inside the binding expansions and the body are expanded away by
 		// UserMacroExpander before the compilers run the substitution.
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defmacro sq (x) `(* ,x ,x))
 				(defmacro with-head (var place &body body) `(symbol-macrolet ((,var (car ,place))) ,@body))
 				(let ((cell (list 3 0)))
@@ -2694,21 +2606,8 @@ class JvmLispCompilerTest {
 				    (setq h (sq h))
 				    (print cell)))
 				(symbol-macrolet ((s (sq 4))) (print s))
-				"""));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			assertThat(baos.toString().trim()).isEqualTo("(9 0)\n16");
-		}
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("(9 0)\n16");
 	}
 
 	@Test
@@ -2716,8 +2615,8 @@ class JvmLispCompilerTest {
 		// The error propagates out of main after the cleanup ran, so the output is
 		// captured before asserting the throw (compileAndRun would lose it).
 		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(LispReader.readAllFromString(
-				"(defun up-thrower () (error \"boom\")) (unwind-protect (up-thrower) (print :cleaned))"));
+		byte[] classBytes = CompileFrontendAccess.compile(compiler,
+				"(defun up-thrower () (error \"boom\")) (unwind-protect (up-thrower) (print :cleaned))");
 		Path classFile = tempDir.resolve("Test.class");
 		Files.write(classFile, classBytes);
 		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
@@ -2781,7 +2680,7 @@ class JvmLispCompilerTest {
 	// call site -- the compiler itself never sees a macro form.
 	@Test
 	void compileAndRunUserMacroAfterExpansionPass() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defmacro my-when2 (test &body body) `(if ,test (progn ,@body) nil))
 				(defmacro swap! (a b) `(let ((__tmp ,a)) (setq ,a ,b) (setq ,b __tmp)))
 				(print (my-when2 (> 3 1) 10 20))
@@ -2789,21 +2688,8 @@ class JvmLispCompilerTest {
 				(setq q 2)
 				(swap! p q)
 				(print (list p q))
-				"""));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			assertThat(baos.toString().trim()).isEqualTo("20\n(2 1)");
-		}
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("20\n(2 1)");
 	}
 
 	// macro-function / special-operator-p partition the operators with no function value
@@ -2814,24 +2700,23 @@ class JvmLispCompilerTest {
 	// called -- because a compiled program has no macro table left.
 	@Test
 	void compileAndRunMacroFunctionAndSpecialOperatorP() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
-					(defmacro mfp-mac (x) `(list ,x))
-					(defun mfp-probe (form)
-					  (cond ((special-operator-p (first form)) :special)
-					        ((macro-function (first form)) :macro)
-					        (t :function)))
-					(print (list (mfp-probe '(if a b)) (mfp-probe '(quote a)) (mfp-probe '(mfp-mac 1))
-					             (mfp-probe '(when a b)) (mfp-probe '(handler-case a)) (mfp-probe '(car x))
-					             (mfp-probe '(+ 1 2))))
-					(print (list (special-operator-p 'defun) (and (macro-function 'defun) t)
-					             (and (macro-function (intern "WHEN")) t)
-					             (macro-function 'car) (macro-function 'if)))
-					(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| "IF" nil)))
-					(print (mapcar #'macro-function (list :when '#:when '|WHEN UNLESS| '|when| "WHEN" nil)))
-					(print (list (multiple-value-list (macroexpand-1 '(mfp-mac 1)))
-					             (multiple-value-list (macroexpand-1 '(+ 1 2)))))
-					""")));
+		String program = """
+				(defmacro mfp-mac (x) `(list ,x))
+				(defun mfp-probe (form)
+				  (cond ((special-operator-p (first form)) :special)
+				        ((macro-function (first form)) :macro)
+				        (t :function)))
+				(print (list (mfp-probe '(if a b)) (mfp-probe '(quote a)) (mfp-probe '(mfp-mac 1))
+				             (mfp-probe '(when a b)) (mfp-probe '(handler-case a)) (mfp-probe '(car x))
+				             (mfp-probe '(+ 1 2))))
+				(print (list (special-operator-p 'defun) (and (macro-function 'defun) t)
+				             (and (macro-function (intern "WHEN")) t)
+				             (macro-function 'car) (macro-function 'if)))
+				(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| "IF" nil)))
+				(print (mapcar #'macro-function (list :when '#:when '|WHEN UNLESS| '|when| "WHEN" nil)))
+				(print (list (multiple-value-list (macroexpand-1 '(mfp-mac 1)))
+				             (multiple-value-list (macroexpand-1 '(+ 1 2)))))
+				""";
 		assertThat(compileAndRun(program)).isEqualTo("(:SPECIAL :SPECIAL :MACRO :MACRO :MACRO :FUNCTION :FUNCTION)\n"
 				+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
 				+ "(((LIST 1) T) ((+ 1 2) NIL))");
@@ -2845,19 +2730,17 @@ class JvmLispCompilerTest {
 	// (LispEvaluatorTest#macroFunctionIsTheRealExpanderOnTheInterpreter, SBCL-checked).
 	@Test
 	void compileAndRunMacroFunctionValueArityMismatch() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString(
-					"""
-							(defmacro mfva-mac (x) `(list ,x))
-							(print (list (handler-case (progn (funcall (macro-function 'mfva-mac)) :no-error)
-							               (program-error (c) :program-error))
-							             (handler-case (progn (funcall (macro-function 'mfva-mac) '(mfva-mac 1)) :no-error)
-							               (program-error (c) :program-error))
-							             (handler-case (funcall (macro-function 'mfva-mac) '(mfva-mac 1) nil)
-							               (error (c) :signalled))
-							             (handler-case (progn (funcall (macro-function 'mfva-mac) '(mfva-mac 1) nil 2 3) :no-error)
-							               (program-error (c) :program-error))))
-							""")));
+		String program = """
+				(defmacro mfva-mac (x) `(list ,x))
+				(print (list (handler-case (progn (funcall (macro-function 'mfva-mac)) :no-error)
+				               (program-error (c) :program-error))
+				             (handler-case (progn (funcall (macro-function 'mfva-mac) '(mfva-mac 1)) :no-error)
+				               (program-error (c) :program-error))
+				             (handler-case (funcall (macro-function 'mfva-mac) '(mfva-mac 1) nil)
+				               (error (c) :signalled))
+				             (handler-case (progn (funcall (macro-function 'mfva-mac) '(mfva-mac 1) nil 2 3) :no-error)
+				               (program-error (c) :program-error))))
+				""";
 		assertThat(compileAndRun(program)).isEqualTo("(:PROGRAM-ERROR :PROGRAM-ERROR :SIGNALLED :PROGRAM-ERROR)");
 	}
 
@@ -2868,17 +2751,16 @@ class JvmLispCompilerTest {
 	// expanding" loop forever, since macro-function keeps saying "macro".
 	@Test
 	void compileAndRunMacroexpandOfAComputedArgument() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
-					(defmacro mxc-mac (x) `(list ,x))
-					(defun mxc-steps (form)
-					  (do ((step form (macroexpand-1 step)))
-					      ((or (special-operator-p (first step)) (not (macro-function (first step)))) step)))
-					(print (mxc-steps (list 'car 'x)))
-					(print (handler-case (mxc-steps (list 'mxc-mac 9)) (error (e) :no-runtime-macro-table)))
-					(print (handler-case (mxc-steps (list 'when 'a 'b)) (error (e) :no-runtime-macro-table)))
-					(print (multiple-value-list (macroexpand-1 (list '+ 1 2))))
-					""")));
+		String program = """
+				(defmacro mxc-mac (x) `(list ,x))
+				(defun mxc-steps (form)
+				  (do ((step form (macroexpand-1 step)))
+				      ((or (special-operator-p (first step)) (not (macro-function (first step)))) step)))
+				(print (mxc-steps (list 'car 'x)))
+				(print (handler-case (mxc-steps (list 'mxc-mac 9)) (error (e) :no-runtime-macro-table)))
+				(print (handler-case (mxc-steps (list 'when 'a 'b)) (error (e) :no-runtime-macro-table)))
+				(print (multiple-value-list (macroexpand-1 (list '+ 1 2))))
+				""";
 		assertThat(compileAndRun(program))
 			.isEqualTo("(CAR X)\n" + ":NO-RUNTIME-MACRO-TABLE\n" + ":NO-RUNTIME-MACRO-TABLE\n" + "((+ 1 2) NIL)");
 	}
@@ -2889,28 +2771,15 @@ class JvmLispCompilerTest {
 	// nslet / namespace-let).
 	@Test
 	void compileAndRunSetfMacroFunctionAliasAfterExpansionPass() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defmacro sfmf-greet (x) `(list :hello ,x))
 				(setf (macro-function 'sfmf-hi) (macro-function 'sfmf-greet))
 				(print (sfmf-hi 1))
 				(print (sfmf-greet 2))
 				(setf (macro-function 'sfmf-fn) (lambda (form env) (declare (ignore env)) `(list :fn ,@(cdr form))))
 				(print (sfmf-fn 3))
-				"""));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			assertThat(baos.toString().trim()).isEqualTo("(:HELLO 1)\n(:HELLO 2)\n(:FN 3)");
-		}
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("(:HELLO 1)\n(:HELLO 2)\n(:FN 3)");
 	}
 
 	// A loop destructuring pattern with a dotted sublist is data, not a call form; the
@@ -2918,25 +2787,12 @@ class JvmLispCompilerTest {
 	// (s-sql's `loop for ((x . y) . rest) on args`).
 	@Test
 	void compileAndRunLoopDottedPatternWithUserMacroPresent() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defmacro my-id (x) x)
 				(print (my-id (loop for ((x . y) . rest) on '((1 . 2) (3 . 4))
 				                    append (list x y (length rest)))))
-				"""));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			assertThat(baos.toString().trim()).isEqualTo("(1 2 1 3 4 0)");
-		}
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("(1 2 1 3 4 0)");
 	}
 
 	// once-only exercises three levels of read-time backquote through the compile
@@ -2947,7 +2803,7 @@ class JvmLispCompilerTest {
 		// The three iterate-shaped surfaces that are pure front-end work: #L lowers in
 		// the reader, ",." is ",@", and with-hash-table-iterator expands to a snapshot
 		// alist plus an flet, so the backend sees only ordinary forms.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String program = """
 				(print (mapcar #L(* !1 !1) '(1 2 3)))
 				(print (funcall #L(list !2 !3) 'a 'b 'c))
 				(let ((xs '(1 2))) (print `(f ,.xs g)))
@@ -2958,26 +2814,13 @@ class JvmLispCompilerTest {
 				  (with-hash-table-iterator (next h)
 				    (multiple-value-bind (more k v) (next)
 				      (print (list more k v)))))
-				"""));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			assertThat(baos.toString().trim()).isEqualTo("(1 4 9)\n(B C)\n(F 1 2 G)\n(1 2 3 4)\n(1 B)\n(T A 1)");
-		}
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("(1 4 9)\n(B C)\n(F 1 2 G)\n(1 2 3 4)\n(1 B)\n(T A 1)");
 	}
 
 	@Test
 	void compileAndRunNestedBackquoteOnceOnly() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defmacro once-only (names &body body)
 				  (let ((gensyms (loop for name in names collect (gensym (symbol-name name)))))
 				    `(let (,@(loop for g in gensyms
@@ -2993,21 +2836,8 @@ class JvmLispCompilerTest {
 				(defun bump () (setq *calls* (+ *calls* 1)) 5)
 				(print (square (bump)))
 				(print *calls*)
-				"""));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			assertThat(baos.toString().trim()).isEqualTo("25\n1");
-		}
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("25\n1");
 	}
 
 	@Test
@@ -3480,7 +3310,7 @@ class JvmLispCompilerTest {
 		// signals. The .lnk parsers are upstream's bodies and seek a binary file
 		// stream, which this backend supports, so the shortcut parses the fixture.
 		String lnk = CorpusFixtures.lnkFixturePath().toString().replace("\\", "\\\\");
-		assertThat(compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		assertThat(compileAndRun("""
 				(print (list (uiop:featurep :rontolisp) (uiop:featurep :rontolisp-jvm)
 				             (uiop:featurep :rontolisp-interpreter)
 				             (uiop:featurep '(:and :rontolisp :unicode)) (uiop:featurep '(:not :nope))))
@@ -3496,17 +3326,16 @@ class JvmLispCompilerTest {
 				(print (handler-case (uiop:chdir "/tmp") (uiop:not-implemented-error () :chdir-signals)))
 				(print (handler-case (uiop:parse-windows-shortcut "%s")
 				         (uiop:not-implemented-error () :lnk-not-implemented)))
-				""".formatted(lnk), am.ik.rontolisp.reader.Features.JVM), am.ik.rontolisp.reader.Features.JVM)))
-			.isEqualTo("""
-					(T T NIL T T)
-					(T NIL NIL NIL)
-					(:OS-UNIX :UNIX :RONTOLISP :RONTOLISP :JVM NIL)
-					:UNIX
-					("one" "one")
-					(NIL NIL)
-					(T T)
-					:CHDIR-SIGNALS
-					"app.exe\"""");
+				""".formatted(lnk))).isEqualTo("""
+				(T T NIL T T)
+				(T NIL NIL NIL)
+				(:OS-UNIX :UNIX :RONTOLISP :RONTOLISP :JVM NIL)
+				:UNIX
+				("one" "one")
+				(NIL NIL)
+				(T T)
+				:CHDIR-SIGNALS
+				"app.exe\"""");
 	}
 
 	@Test
@@ -3517,7 +3346,7 @@ class JvmLispCompilerTest {
 		// condition and no frames -- no backend carries a Lisp-level call stack -- a
 		// compiled program has no compiler to dump an image with and no object files to
 		// create one from, and restore-image is upstream's start.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		assertThat(compileAndRun("""
 				(uiop:register-image-dump-hook 'a)
 				(uiop:register-image-dump-hook 'b)
 				(uiop:register-image-dump-hook 'a)
@@ -3541,7 +3370,7 @@ class JvmLispCompilerTest {
 				              (uiop:restore-image :lisp-interaction t :entry-point (lambda () (values :entered 2))))
 				             (uiop:restore-image :lisp-interaction t :if-already-restored nil
 				                                 :entry-point (lambda () :again))))
-				""", am.ik.rontolisp.reader.Features.JVM), am.ik.rontolisp.reader.Features.JVM))).isEqualTo("""
+				""")).isEqualTo("""
 				((B A) (:RESTORED) NIL NIL)
 				(T NIL NIL)
 				"boom
@@ -3606,10 +3435,7 @@ class JvmLispCompilerTest {
 	// Runs the compiled class in a CHILD JVM: a program calling uiop:quit ends the JVM it
 	// runs in, so the reflective compileAndRun above would take the test runner with it.
 	private Run compileAndRunInChildJvm(String lispCode, String... arguments) throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(
-				LispReader.readAllFromString(lispCode, am.ik.rontolisp.reader.Features.JVM),
-				am.ik.rontolisp.reader.Features.JVM);
-		Files.write(this.tempDir.resolve("Test.class"), new JvmLispCompiler("Test").compile(program));
+		Files.write(this.tempDir.resolve("Test.class"), compile(lispCode));
 		List<String> command = new java.util.ArrayList<>(
 				List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
 						this.tempDir.toString(), "Test"));
@@ -3648,17 +3474,16 @@ class JvmLispCompilerTest {
 		// read-little-endian / read-null-terminated-string are portable stream work over
 		// read-byte, so the compiled program must answer what the interpreter does. The
 		// stream is flexi-streams' in-memory octet stream, the one binary input every
-		// backend can build without a filesystem. Through the CLI's front end: the Gray
-		// splice is what routes read-byte on a CLOS instance stream to the protocol, and
-		// the shim defines macros.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.withSystemPath("""
+		// backend can build without a filesystem; the Gray splice routes read-byte on a
+		// CLOS instance stream to the protocol.
+		assertThat(compileAndRun("""
 				(asdf:load-system "flexi-streams")
 				(let* ((v (make-array 7 :element-type '(unsigned-byte 8)
 				                        :initial-contents '(1 2 0 0 104 105 0)))
 				       (s (flex:make-in-memory-input-stream v)))
 				  (print (uiop:read-little-endian s))
 				  (print (uiop:read-null-terminated-string s)))
-				""", List.of(), false, false).forms())).isEqualTo("513\n\"hi\"");
+				""")).isEqualTo("513\n\"hi\"");
 	}
 
 	@Test
@@ -3753,20 +3578,12 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileAndRunFindSymbolFoldsLiterals() throws Exception {
+	void compileAndRunFindSymbolAnswersALiteralAndAComputedName() throws Exception {
+		// A literal name folds; a computed one is looked up when the call runs.
 		assertThat(compileAndRun("(print (find-symbol \"car\")) (print (find-symbol \"cond\"))"
-				+ "(print (find-symbol \"no-such-name\")) (defun fs-fn (x) x) (print (find-symbol \"FS-FN\"))"))
-			.isEqualTo("NIL\nNIL\nNIL\nFS-FN");
-	}
-
-	@Test
-	void compileAndRunFindSymbolWithAComputedArgumentInterns() throws Exception {
-		// A computed name cannot be folded, so it lowers to intern: a symbol IS its
-		// canonical spelling here, and "already interned" is knowledge only an intern
-		// table could hold (.kb/symbol-runtime-api.md).
-		assertThat(compileAndRun(
-				"(setq n \"CAR\") (print (find-symbol n))" + "(setq m \"NO-SUCH-NAME\") (print (find-symbol m))"))
-			.isEqualTo("CAR\nNO-SUCH-NAME");
+				+ "(print (find-symbol \"no-such-name\")) (defun fs-fn (x) x) (print (find-symbol \"FS-FN\"))"
+				+ "(setq n \"CAR\") (print (find-symbol n)) (setq m \"NO-SUCH-NAME\") (print (find-symbol m))"))
+			.isEqualTo("NIL\nNIL\nNIL\nFS-FN\nCAR\nNIL");
 	}
 
 	@Test
@@ -3840,18 +3657,15 @@ class JvmLispCompilerTest {
 		// definition compiles to: the probe was decided at compile time
 		// (compiler/CompileTimeBoundp), so the boundp its usesEval OR-chain arm reads is
 		// not in the program any more, and neither is the guard that wrapped it.
-		byte[] guarded = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(unless (boundp '+bpk+) (defconstant +bpk+ 5)) (print +bpk+)"));
-		byte[] bare = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(defconstant +bpk+ 5) (print +bpk+)"));
+		byte[] guarded = compile("(unless (boundp '+bpk+) (defconstant +bpk+ 5)) (print +bpk+)");
+		byte[] bare = compile("(defconstant +bpk+ 5) (print +bpk+)");
 		assertThat(guarded).isEqualTo(bare);
 		// A computed designator is not decidable and keeps its probe, so the two programs
 		// stay different classes. What that costs is NOT readable here: this backend's
 		// gate is deliberately wide (the injected wrapper bodies reference _apply) and
 		// the class shaker is what trims the runtime, so the size pin lives on the WASM
 		// side, whose gate is exact -- .kb/eval-runtime.md.
-		byte[] computed = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(defconstant +bpk+ 5) (print (boundp (intern \"+BPK+\")))"));
+		byte[] computed = compile("(defconstant +bpk+ 5) (print (boundp (intern \"+BPK+\")))");
 		assertThat(computed).isNotEqualTo(bare);
 	}
 
@@ -4040,7 +3854,7 @@ class JvmLispCompilerTest {
 		for (int k = 0; k < sites; k++) {
 			source.append("(print (find-package *p*))\n");
 		}
-		return compileToBytes(source.toString()).length;
+		return compile(source.toString()).length;
 	}
 
 	// macroexpand/macroexpand-1 with a literal quoted argument are folded to the
@@ -4048,26 +3862,13 @@ class JvmLispCompilerTest {
 	// never sees them.
 	@Test
 	void compileAndRunMacroexpandAfterExpansionPass() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defmacro my-when2 (test &body body) `(if ,test (progn ,@body) nil))
 				(print (macroexpand-1 '(my-when2 (> 2 1) 'a 'b)))
 				(print (macroexpand-1 '(unless c x)))
 				(print (macroexpand-1 '(+ 1 2)))
-				"""));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			assertThat(baos.toString().trim()).isEqualTo("(IF (> 2 1) (PROGN 'A 'B) NIL)\n(IF C NIL X)\n(+ 1 2)");
-		}
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("(IF (> 2 1) (PROGN 'A 'B) NIL)\n(IF C NIL X)\n(+ 1 2)");
 	}
 
 	@Test
@@ -4156,9 +3957,8 @@ class JvmLispCompilerTest {
 		sb.append("               (setq hit 'other)\n               (go finish)))\n");
 		sb.append("       finish\n         (return-from done (list acc hit))))))\n");
 		sb.append("(print (tree 0))\n(print (tree 1))\n");
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(sb.toString()));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = sb.toString();
+		byte[] classBytes = compile(forms);
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			sizes.put(method.methodName().stringValue(),
@@ -4193,9 +3993,8 @@ class JvmLispCompilerTest {
 		sb.append("\n    ((eql x -1) (values 'a 'b))\n    (t 'none)))\n");
 		sb.append("(print (classify 0))\n(print (classify 300))\n(print (classify 599))\n");
 		sb.append("(print (classify 1000))\n(print (multiple-value-list (classify -1)))\n");
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(sb.toString()));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = sb.toString();
+		byte[] classBytes = compile(forms);
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			sizes.put(method.methodName().stringValue(),
@@ -4269,9 +4068,8 @@ class JvmLispCompilerTest {
 		sb.append("(defun k-all () (vector").append(" k".repeat(12000)).append("))\n");
 		sb.append("(print (list (length *k3500*) (length *k2500*) (svref *k6000* 5999) (svref *k12000* 11999)"
 				+ " (length (k-all)) (svref (k-all) 11999)))\n");
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(sb.toString()));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = sb.toString();
+		byte[] classBytes = compile(forms);
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			sizes.put(method.methodName().stringValue(),
@@ -4297,12 +4095,11 @@ class JvmLispCompilerTest {
 			sb.append("(defstruct st").append(i).append(" a)\n");
 		}
 		sb.append("(print (st2099-a (read-from-string \"#S(ST2099 :A 5)\")))\n");
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(sb.toString()));
+		String forms = sb.toString();
 		// the program's class and its parts: the struct names split it past a class's
 		// String constants
 		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		List<byte[]> classes = new java.util.ArrayList<>(List.of(compiler.compile(forms)));
+		List<byte[]> classes = new java.util.ArrayList<>(List.of(CompileFrontendAccess.compile(compiler, forms)));
 		compiler.runtimeClassFiles().forEach((path, bytes) -> {
 			if (path.startsWith("Test$Part")) {
 				classes.add(bytes);
@@ -4347,9 +4144,8 @@ class JvmLispCompilerTest {
 		}
 		sb.append("(print (funcall (nth 999 *fs*) 1))\n");
 		expected.append("1000");
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(sb.toString()));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = sb.toString();
+		byte[] classBytes = compile(forms);
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			sizes.put(method.methodName().stringValue(),
@@ -4397,8 +4193,7 @@ class JvmLispCompilerTest {
 				(print *depth*)
 				""");
 		String program = sb.toString();
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		byte[] classBytes = compile(program);
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			sizes.put(method.methodName().stringValue(),
@@ -4407,7 +4202,7 @@ class JvmLispCompilerTest {
 		assertThat(sizes).as("the split actually happened").containsKey("_k$0");
 		assertThat(sizes.get("SPINE")).as("the body kept the callable half under the cliff").isLessThan(8000);
 		assertThat(sizes.get("_k$0")).isLessThan(8000);
-		assertThat(compileAndRun(forms)).isEqualTo("(" + a + " " + b + " 107 " + (1000 * a + b) + ")\n0");
+		assertThat(compileAndRun(program)).isEqualTo("(" + a + " " + b + " 107 " + (1000 * a + b) + ")\n0");
 	}
 
 	@Test
@@ -4654,18 +4449,14 @@ class JvmLispCompilerTest {
 		// LispEvaluatorTest#writeCharWriteByteAndUnreadCharAreFunctionValues:
 		// #'write-char / #'write-byte did not compile and #'unread-char signalled.
 		String program = StringStreamPrograms.writeAndUnreadValueProgram(this.tempDir.resolve("value.bin").toString());
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(StringStreamPrograms.WRITE_AND_UNREAD_VALUE_EXPECTED);
+		assertThat(compileAndRun(program)).isEqualTo(StringStreamPrograms.WRITE_AND_UNREAD_VALUE_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunWriteCharWriteByteAndUnreadCharValuesReachAGrayStream() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#writeCharWriteByteAndUnreadCharValuesReachAGrayStream.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.GrayStreamCallFixture.WRITE_AND_UNREAD_VALUE_PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.GrayStreamCallFixture.WRITE_AND_UNREAD_VALUE_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.GrayStreamCallFixture.WRITE_AND_UNREAD_VALUE_EXPECTED);
 	}
 
@@ -4674,9 +4465,7 @@ class JvmLispCompilerTest {
 		// The interpreter twin is
 		// LispEvaluatorTest#directionPredicatesAnswerTheStreamsRealDirection.
 		String program = StringStreamPrograms.directionProgram(this.tempDir.resolve("dir.txt").toString());
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(StringStreamPrograms.DIRECTION_EXPECTED);
+		assertThat(compileAndRun(program)).isEqualTo(StringStreamPrograms.DIRECTION_EXPECTED);
 	}
 
 	@Test
@@ -4685,36 +4474,30 @@ class JvmLispCompilerTest {
 		// LispEvaluatorTest#evalUiopRunProgramStartsAProgramAndWaitsForIt: one spawn,
 		// runtime/RontoProcess, behind both.
 		String program = RunProgramPrograms.program(this.tempDir.resolve("appended.txt").toString());
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(RunProgramPrograms.EXPECTED);
+		assertThat(compileAndRun(program)).isEqualTo(RunProgramPrograms.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunFilePositionOfAStringStreamQueriesAndSeeks() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(StringStreamPrograms.POSITION_PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(StringStreamPrograms.POSITION_PROGRAM))
 			.isEqualTo(StringStreamPrograms.POSITION_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunWithInputFromStringIndexCountsAParkedCharacterAsUnread() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(StringStreamPrograms.INDEX_PUSHBACK_PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(StringStreamPrograms.INDEX_PUSHBACK_PROGRAM))
 			.isEqualTo(StringStreamPrograms.INDEX_PUSHBACK_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunUnreadCharPushbackBelongsToItsStream() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				StringStreamPrograms.PER_STREAM_PUSHBACK_PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(StringStreamPrograms.PER_STREAM_PUSHBACK_PROGRAM))
 			.isEqualTo(StringStreamPrograms.PER_STREAM_PUSHBACK_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunUnreadCharPushbackBelongsToTheStreamItsDesignatorDenotes() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				StringStreamPrograms.DESIGNATOR_PUSHBACK_PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(StringStreamPrograms.DESIGNATOR_PUSHBACK_PROGRAM))
 			.isEqualTo(StringStreamPrograms.DESIGNATOR_PUSHBACK_EXPECTED);
 	}
 
@@ -4722,15 +4505,11 @@ class JvmLispCompilerTest {
 	void compileAndRunReadLineAnswersMissingNewlineP() throws Exception {
 		// The JVM twin of LispEvaluatorTest#readLineAnswersMissingNewlineP.
 		String file = this.tempDir.resolve("rl.txt").toString().replace("\\", "\\\\");
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(ReadLineValuesFixture.program(file), List.of(), false, false)
-			.forms())).isEqualTo(ReadLineValuesFixture.EXPECTED);
+		assertThat(compileAndRun(ReadLineValuesFixture.program(file))).isEqualTo(ReadLineValuesFixture.EXPECTED);
 		String kinds = this.tempDir.resolve("rk.txt").toString().replace("\\", "\\\\");
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(ReadLineValuesFixture.fileKindsProgram(kinds), List.of(), false, false)
-			.forms())).isEqualTo(ReadLineValuesFixture.FILE_KINDS_EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(ReadLineValuesFixture.TAIL_AND_SOCKET_PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(ReadLineValuesFixture.fileKindsProgram(kinds)))
+			.isEqualTo(ReadLineValuesFixture.FILE_KINDS_EXPECTED);
+		assertThat(compileAndRun(ReadLineValuesFixture.TAIL_AND_SOCKET_PROGRAM))
 			.isEqualTo(ReadLineValuesFixture.TAIL_AND_SOCKET_EXPECTED);
 	}
 
@@ -4739,39 +4518,30 @@ class JvmLispCompilerTest {
 		// The JVM twin of
 		// LispEvaluatorTest#readLineEndsALineAtLineFeedAloneAndDropsOneCarriageReturnBeforeIt.
 		String file = this.tempDir.resolve("cr.dat").toString().replace("\\", "\\\\");
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(ReadLineValuesFixture.carriageReturnProgram(file), List.of(), false, false)
-			.forms())).isEqualTo(ReadLineValuesFixture.CARRIAGE_RETURN_EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(ReadLineValuesFixture.carriageReturnFileKindsProgram(file), List.of(), false, false)
-			.forms())).isEqualTo(ReadLineValuesFixture.CARRIAGE_RETURN_FILE_KINDS_EXPECTED);
+		assertThat(compileAndRun(ReadLineValuesFixture.carriageReturnProgram(file)))
+			.isEqualTo(ReadLineValuesFixture.CARRIAGE_RETURN_EXPECTED);
+		assertThat(compileAndRun(ReadLineValuesFixture.carriageReturnFileKindsProgram(file)))
+			.isEqualTo(ReadLineValuesFixture.CARRIAGE_RETURN_FILE_KINDS_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunReadLineAnswersMissingNewlinePAfterAnUnreadCharacter() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(ReadLineValuesFixture.UNREAD_PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(ReadLineValuesFixture.UNREAD_PROGRAM))
 			.isEqualTo(ReadLineValuesFixture.UNREAD_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunReadLineAnswersMissingNewlinePOfAGrayStream() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(ReadLineValuesFixture.GRAY_PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(ReadLineValuesFixture.GRAY_EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(ReadLineValuesFixture.GRAY_EOF_PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(ReadLineValuesFixture.GRAY_PROGRAM)).isEqualTo(ReadLineValuesFixture.GRAY_EXPECTED);
+		assertThat(compileAndRun(ReadLineValuesFixture.GRAY_EOF_PROGRAM))
 			.isEqualTo(ReadLineValuesFixture.GRAY_EOF_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunReadLineAnswersMissingNewlinePOfStandardInput() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(ReadLineValuesFixture.STDIN_PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false), ReadLineValuesFixture.STDIN))
+		assertThat(compileAndRun(ReadLineValuesFixture.STDIN_PROGRAM, ReadLineValuesFixture.STDIN))
 			.isEqualTo(ReadLineValuesFixture.STDIN_EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(ReadLineValuesFixture.ASYNC_STDIN_PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false),
-				ReadLineValuesFixture.STDIN))
+		assertThat(compileAndRun(ReadLineValuesFixture.ASYNC_STDIN_PROGRAM, ReadLineValuesFixture.STDIN))
 			.isEqualTo(ReadLineValuesFixture.ASYNC_STDIN_EXPECTED);
 	}
 
@@ -4784,9 +4554,7 @@ class JvmLispCompilerTest {
 						ReadLineValuesFixture.ASYNC_STDIN_EOF_CHARS_EXPECTED },
 				{ ReadLineValuesFixture.ASYNC_STDIN_EOF_TOP_LEVEL_PROGRAM,
 						ReadLineValuesFixture.ASYNC_STDIN_EOF_TOP_LEVEL_EXPECTED } }) {
-			assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(c[0],
-					am.ik.rontolisp.reader.Features.JVM, false, false), ReadLineValuesFixture.STDIN))
-				.isEqualTo(c[1]);
+			assertThat(compileAndRun(c[0], ReadLineValuesFixture.STDIN)).isEqualTo(c[1]);
 		}
 	}
 
@@ -4899,9 +4667,9 @@ class JvmLispCompilerTest {
 		// back out of the text it recovers the class from, and a direct call's stub
 		// throws that text raw, so restart mode classifies it at the pad as well
 		// (.kb/error-handling.md).
-		assertThat(compileAndRun(am.ik.rontolisp.UndefinedFunctionNameFixture.PLAIN))
+		assertThat(compileAndRunReported(am.ik.rontolisp.UndefinedFunctionNameFixture.PLAIN))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.PLAIN_EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.UndefinedFunctionNameFixture.RESTART))
+		assertThat(compileAndRunReported(am.ik.rontolisp.UndefinedFunctionNameFixture.RESTART))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.RESTART_EXPECTED);
 		assertThat(compileAndRun(am.ik.rontolisp.UndefinedFunctionNameFixture.SPELLING))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.SPELLING_EXPECTED);
@@ -4912,9 +4680,9 @@ class JvmLispCompilerTest {
 		// Interpreter parity (the LispEvaluatorTest twin): #'name compiles to the direct
 		// call's raw throw at the reference, a quoted designator stays the symbol the
 		// dispatcher reports when the call runs (.kb/error-handling.md).
-		assertThat(compileAndRun(am.ik.rontolisp.UndefinedFunctionNameFixture.REFERENCE))
+		assertThat(compileAndRunReported(am.ik.rontolisp.UndefinedFunctionNameFixture.REFERENCE))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.REFERENCE_EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.UndefinedFunctionNameFixture.REFERENCE_RESTART))
+		assertThat(compileAndRunReported(am.ik.rontolisp.UndefinedFunctionNameFixture.REFERENCE_RESTART))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.REFERENCE_RESTART_EXPECTED);
 	}
 
@@ -4922,9 +4690,9 @@ class JvmLispCompilerTest {
 	void aMacroOrSpecialOperatorTakenAsAFunctionIsUndefined() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin); the user macro goes through
 		// the macro-expansion pass the CLI runs first.
-		assertThat(compileAndRunExpanded(am.ik.rontolisp.UndefinedFunctionNameFixture.MACRO_OPERATOR))
+		assertThat(compileAndRunReported(am.ik.rontolisp.UndefinedFunctionNameFixture.MACRO_OPERATOR))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.MACRO_OPERATOR_EXPECTED);
-		assertThat(compileAndRunExpanded(am.ik.rontolisp.UndefinedFunctionNameFixture.MACRO_OPERATOR_RESTART))
+		assertThat(compileAndRunReported(am.ik.rontolisp.UndefinedFunctionNameFixture.MACRO_OPERATOR_RESTART))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.MACRO_OPERATOR_RESTART_EXPECTED);
 	}
 
@@ -4932,14 +4700,14 @@ class JvmLispCompilerTest {
 	void aSetfFunctionNameIsAFunctionNameInsideAClosure() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin): the closure's free-variable
 		// walk read (setf name) as a call and refused to capture NAME.
-		assertThat(compileAndRun(am.ik.rontolisp.SetfFunctionNameFixture.CLOSURE))
+		assertThat(compileAndRunReported(am.ik.rontolisp.SetfFunctionNameFixture.CLOSURE))
 			.isEqualTo(am.ik.rontolisp.SetfFunctionNameFixture.CLOSURE_EXPECTED);
 	}
 
 	@Test
 	void theFunctionNameOperatorsTakeASetfFunctionName() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin).
-		assertThat(compileAndRun(am.ik.rontolisp.SetfFunctionNameFixture.DESIGNATOR))
+		assertThat(compileAndRunReported(am.ik.rontolisp.SetfFunctionNameFixture.DESIGNATOR))
 			.isEqualTo(am.ik.rontolisp.SetfFunctionNameFixture.DESIGNATOR_EXPECTED);
 	}
 
@@ -4955,28 +4723,29 @@ class JvmLispCompilerTest {
 	void aPlaceNoDefinitionMakesCallsTheSetfFunctionWhenTheFormRuns() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin): the place was refused when
 		// the program compiled.
-		assertThat(compileAndRun(am.ik.rontolisp.SetfFunctionNameFixture.UNKNOWN_PLACE))
+		assertThat(compileAndRunReported(am.ik.rontolisp.SetfFunctionNameFixture.UNKNOWN_PLACE))
 			.isEqualTo(am.ik.rontolisp.SetfFunctionNameFixture.UNKNOWN_PLACE_EXPECTED);
 	}
 
 	@Test
 	void aDefstructSlotAccessorHasASetfFunction() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin).
-		assertThat(compileAndRun(am.ik.rontolisp.SetfFunctionNameFixture.STRUCT_WRITER))
+		assertThat(compileAndRunReported(am.ik.rontolisp.SetfFunctionNameFixture.STRUCT_WRITER))
 			.isEqualTo(am.ik.rontolisp.SetfFunctionNameFixture.STRUCT_WRITER_EXPECTED);
 	}
 
 	@Test
 	void aSetfFunctionPlaceEvaluatesItsArgumentsBeforeTheValue() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin): the value ran first.
-		assertThat(compileAndRun(am.ik.rontolisp.SetfFunctionNameFixture.EVALUATION_ORDER))
+		assertThat(compileAndRunReported(am.ik.rontolisp.SetfFunctionNameFixture.EVALUATION_ORDER))
 			.isEqualTo(am.ik.rontolisp.SetfFunctionNameFixture.EVALUATION_ORDER_EXPECTED);
 	}
 
 	@Test
 	void aGethashPlaceEvaluatesItsSubformsLeftToRightIncludingTheDefault() throws Exception {
-		// Interpreter parity (the LispEvaluatorTest twin).
-		assertThat(compileAndRun(am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER))
+		// Interpreter parity (the LispEvaluatorTest twin). The compile reports
+		// %make-array-et, as compileClUtilitiesCopyArray's does.
+		assertThat(compileAndRunReported(am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER))
 			.isEqualTo(am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER_EXPECTED);
 	}
 
@@ -4984,7 +4753,7 @@ class JvmLispCompilerTest {
 	void aFunctionANameBuiltAtRunTimeInstallsIsCalledByName() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin): a direct call, a place and #'
 		// of such a name compiled as undefined.
-		assertThat(compileAndRun(am.ik.rontolisp.SetfFunctionNameFixture.COMPUTED_INSTALL))
+		assertThat(compileAndRunReported(am.ik.rontolisp.SetfFunctionNameFixture.COMPUTED_INSTALL))
 			.isEqualTo(am.ik.rontolisp.SetfFunctionNameFixture.COMPUTED_INSTALL_EXPECTED);
 	}
 
@@ -5024,15 +4793,15 @@ class JvmLispCompilerTest {
 	void anUndefinedSetfFunctionIsReportedAsTheNameTheProgramWrote() throws Exception {
 		// Interpreter parity (the LispEvaluatorTest twin): the call's raw throw spells
 		// (setf name) and the landing pad reads the list back as the name.
-		assertThat(compileAndRun(am.ik.rontolisp.UndefinedFunctionNameFixture.SETF_FUNCTION))
+		assertThat(compileAndRunReported(am.ik.rontolisp.UndefinedFunctionNameFixture.SETF_FUNCTION))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.SETF_FUNCTION_EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.UndefinedFunctionNameFixture.SETF_FUNCTION_RESTART))
+		assertThat(compileAndRunReported(am.ik.rontolisp.UndefinedFunctionNameFixture.SETF_FUNCTION_RESTART))
 			.isEqualTo(am.ik.rontolisp.UndefinedFunctionNameFixture.SETF_FUNCTION_RESTART_EXPECTED);
 	}
 
 	@Test
 	void aStandardGenericWithOnlyItsStandardMethodsIsAValueThatSignalsNoApplicableMethod() throws Exception {
-		// Interpreter parity (the LispEvaluatorTest twin), through the CLI's front end.
+		// Interpreter parity (the LispEvaluatorTest twin).
 		for (String[] program : new String[][] {
 				{ am.ik.rontolisp.StandardGenericFunctionValueFixture.VALUES,
 						am.ik.rontolisp.StandardGenericFunctionValueFixture.VALUES_EXPECTED },
@@ -5040,24 +4809,18 @@ class JvmLispCompilerTest {
 						am.ik.rontolisp.StandardGenericFunctionValueFixture.NO_METHOD_EXPECTED },
 				{ am.ik.rontolisp.StandardGenericFunctionValueFixture.WITH_CLASS,
 						am.ik.rontolisp.StandardGenericFunctionValueFixture.WITH_CLASS_EXPECTED } }) {
-			assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program[0],
-					am.ik.rontolisp.reader.Features.JVM, false, false)))
-				.isEqualTo(program[1]);
+			assertThat(compileAndRun(program[0])).isEqualTo(program[1]);
 		}
 	}
 
 	@Test
 	void aStandardFunctionTakenAsAValueAnswersAsItsCall() throws Exception {
-		// Interpreter parity (the LispEvaluatorTest twin), through the CLI's front end:
+		// Interpreter parity (the LispEvaluatorTest twin):
 		// a standard function lowered only in call position is a value through its
 		// call-shape wrapper, and #'symbol-function boxes the name it resolves.
-		assertThat(compileAndRun(
-				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(am.ik.rontolisp.StandardFunctionValueFixture.PROGRAM,
-						am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.StandardFunctionValueFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.StandardFunctionValueFixture.EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.StandardFunctionValueFixture.COMPUTED_SYNONYM, am.ik.rontolisp.reader.Features.JVM,
-				false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.StandardFunctionValueFixture.COMPUTED_SYNONYM))
 			.isEqualTo(am.ik.rontolisp.StandardFunctionValueFixture.COMPUTED_SYNONYM_EXPECTED);
 	}
 
@@ -5162,8 +4925,7 @@ class JvmLispCompilerTest {
 		};
 		int[] frames = new int[2];
 		for (int n : new int[] { 2, 6 }) {
-			byte[] classBytes = new JvmLispCompiler("Test")
-				.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(wide.apply(n))));
+			byte[] classBytes = compile(wide.apply(n));
 			assertThat(runClass(classBytes)).isEqualTo("((1 " + n + " X (Y Z)) (1 " + n + " NIL NIL))");
 			frames[n == 2 ? 0 : 1] = stackMapFrames(classBytes);
 		}
@@ -5348,14 +5110,11 @@ class JvmLispCompilerTest {
 	}
 
 	// #'make-broadcast-stream builds the Gray broadcast stream and #'write-to-string
-	// binds the printer variables its runtime keyword tail names, through the CLI's
-	// front end (the prelude entries each wrapper calls are spliced there). The
-	// interpreter twin is LispEvaluatorTest#helperWrappedFunctionValues.
+	// binds the printer variables its runtime keyword tail names. The interpreter twin
+	// is LispEvaluatorTest#helperWrappedFunctionValues.
 	@Test
 	void compileAndRunHelperWrappedFunctionValues() throws Exception {
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(HelperWrapperFixture.PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(HelperWrapperFixture.EXPECTED);
+		assertThat(compileAndRun(HelperWrapperFixture.PROGRAM)).isEqualTo(HelperWrapperFixture.EXPECTED);
 	}
 
 	@Test
@@ -5378,7 +5137,7 @@ class JvmLispCompilerTest {
 		// LispFloatArray#flatIndex does.
 		// The mismatch is AREF's type-error over the array, the expected type the array
 		// of the rank the subscripts spell (ArefRankAndSubscriptChecksFixture).
-		assertThatThrownBy(() -> compileAndRunLinalg("(print (aref (linalg:reshape (linalg:arange 8) '(2 2 2)) 0 1))"))
+		assertThatThrownBy(() -> compileAndRun("(print (aref (linalg:reshape (linalg:arange 8) '(2 2 2)) 0 1))"))
 			.hasRootCauseMessage("AREF: The value #d(((0.0 1.0) (2.0 3.0)) ((4.0 5.0) (6.0 7.0)))"
 					+ " is not of type (ARRAY * (* *))");
 		// The same hole existed for a general (non-packed) array and for %aset -- both
@@ -5664,16 +5423,16 @@ class JvmLispCompilerTest {
 		// The gate: a program that mentions neither variable has the brackets dropped
 		// and is byte-identical to the same program without them, so splicing a file
 		// into a program that does not care about its own path changes no output.
-		byte[] bracketed = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] bracketed = compile("""
 				(%begin-file "a.lisp" "/tmp/a.lisp")
 				(defun f () 42)
 				(%end-file)
 				(print (f))
-				"""));
-		byte[] plain = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+				""");
+		byte[] plain = compile("""
 				(defun f () 42)
 				(print (f))
-				"""));
+				""");
 		assertThat(bracketed).isEqualTo(plain);
 	}
 
@@ -5847,7 +5606,7 @@ class JvmLispCompilerTest {
 		// at run time so no literal absolute path is bundled at compile time.
 		java.nio.file.Path root = java.nio.file.Files.createDirectory(tempDir.resolve("ucont"));
 		String dir = root.toString().replace("\\", "\\\\");
-		assertThat(compileAndRunRead("""
+		assertThat(compileAndRun("""
 				(let ((base "%1$s/"))
 				  (uiop:with-output-file (out (concatenate 'string base "s.txt"))
 				    (write-line "hello" out) (write-line "world" out))
@@ -5910,7 +5669,7 @@ class JvmLispCompilerTest {
 		// built at run time so no literal absolute path is bundled at compile time.
 		java.nio.file.Path root = java.nio.file.Files.createDirectory(tempDir.resolve("u360"));
 		String dir = root.toString().replace("\\", "\\\\");
-		assertThat(compileAndRunUnread("""
+		assertThat(compileAndRun("""
 				(let ((base "%1$s/"))
 				  (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory base :keep t)
 				                    (write-string "kept" s) p)))
@@ -6151,7 +5910,7 @@ class JvmLispCompilerTest {
 				(print (with-input-from-string (s "x") (listen s)))
 				(print (with-input-from-string (s "x") (read-char s) (listen s)))
 				""")).isEqualTo("NIL\nT\nNIL");
-		assertThat(compileAndRunUnread("""
+		assertThat(compileAndRun("""
 				(print (with-input-from-string (s "x")
 				         (list (read-char s)
 				               (listen s)
@@ -6165,7 +5924,7 @@ class JvmLispCompilerTest {
 	void echoStreamPeekDoesNotEcho() throws Exception {
 		// Only what is READ echoes -- a peek looks at the input component without
 		// writing, so the output stream's position does not move.
-		assertThat(compileAndRunGray("""
+		assertThat(compileAndRun("""
 				(let ((o (make-string-output-stream)))
 				  (let ((es (make-echo-stream (make-string-input-stream "ab") o)))
 				    (print (list (file-position o)
@@ -6283,8 +6042,7 @@ class JvmLispCompilerTest {
 	}
 
 	private static String classText(String source) {
-		return new String(new JvmLispCompiler("Test").compile(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(source,
-				am.ik.rontolisp.reader.Features.JVM, false, false)), StandardCharsets.ISO_8859_1);
+		return new String(compile(source), StandardCharsets.ISO_8859_1);
 	}
 
 	@Test
@@ -6436,7 +6194,7 @@ class JvmLispCompilerTest {
 		// NON-standard symbol forwards per operation too, so a binding established after
 		// the synonym was built redirects it. A Gray stream on either side of the
 		// synonym is carried as well (rove's reporter shape).
-		assertThat(compileAndRunGray("""
+		assertThat(compileAndRun("""
 				(defvar *port* t)
 				(defvar *syn* (make-synonym-stream '*port*))
 				(defclass upcaser (rontolisp:fundamental-character-output-stream)
@@ -6605,10 +6363,9 @@ class JvmLispCompilerTest {
 
 	/** Runs a compiled program over RAW stdin bytes and answers its raw stdout bytes. */
 	private byte[] compileAndRunBinary(String lispCode, byte[] stdin) throws Exception {
-		List<LispVal> program = LispReader.readAllFromString(lispCode);
 		JvmLispCompiler compiler = new JvmLispCompiler("Test");
 		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, compiler.compile(program));
+		Files.write(classFile, CompileFrontendAccess.compile(compiler, lispCode));
 		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
 				ClassLoader.getSystemClassLoader())) {
 			Method main = loader.loadClass("Test").getMethod("main", String[].class);
@@ -6674,7 +6431,7 @@ class JvmLispCompilerTest {
 	// LispEvaluatorTest#readAndWriteSequenceReadTheirKeywordTailTheWayALambdaListDoes.
 	@Test
 	void compileAndRunReadAndWriteSequenceKeywordTails() throws Exception {
-		assertThat(compileAndRunExpanded("""
+		assertThat(compileAndRun("""
 				(defmacro pe (form) `(handler-case ,form (program-error () :program-error)))
 				(print (list (let ((s (copy-seq "     ")))
 				               (with-input-from-string (is "abcdefghijk")
@@ -6694,7 +6451,7 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunReadAndWriteSequenceMoveTheElementTheStreamCarries() throws Exception {
 		String dir = this.tempDir.toString().replace("\\", "\\\\");
-		assertThat(compileAndRunExpanded("""
+		assertThat(compileAndRun("""
 				(print (let ((v (vector nil nil nil nil nil)))
 				         (with-input-from-string (is "abc") (list (read-sequence v is :start 1) v))))
 				(print (let ((l (make-list 5)))
@@ -6724,7 +6481,7 @@ class JvmLispCompilerTest {
 	// corpus went red on exactly this).
 	@Test
 	void compileAndRunAStringStreamPicksTheElementThroughTheGrayDispatchers() throws Exception {
-		assertThat(compileAndRunGray(
+		assertThat(compileAndRun(
 				"""
 						(defclass upcaser (rontolisp:fundamental-character-output-stream) ())
 						(defmethod rontolisp:stream-write-string ((s upcaser) str &optional start end) (declare (ignore start end)) str)
@@ -6744,7 +6501,7 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunANarrowedSiteKeepsTheWideGuard() throws Exception {
 		String file = this.tempDir.resolve("w16.dat").toString().replace("\\", "\\\\");
-		assertThat(compileAndRunExpanded("""
+		assertThat(compileAndRun("""
 				(with-open-file (o "%1$s" :direction :output :element-type '(unsigned-byte 16)
 				                 :if-exists :supersede)
 				  (write-byte 1 o)
@@ -6860,7 +6617,7 @@ class JvmLispCompilerTest {
 				    (print (%%read-sequence-chars (make-string 2) in 0 nil))))
 				""".formatted(file, file, file)))
 			.isEqualTo("8195\n(120 128512 #\\a 12354 #\\b #\\.)\n3\n4\n(\"xxx\" \".xxx.\")\n2");
-		assertThat(ownCallsIn(compileToBytes("""
+		assertThat(ownCallsIn(compile("""
 				(defun fill-chars (buf in) (read-sequence buf in))
 				(print (fill-chars (make-string 1) *standard-input*))
 				"""), "FILL-CHARS", "_readSeqChars")).isOne();
@@ -6887,7 +6644,7 @@ class JvmLispCompilerTest {
 				(print (mask 12345678901234567890))
 				(print (mask2 99999999999999999999))
 				""";
-		byte[] classBytes = compileToBytes(source);
+		byte[] classBytes = compile(source);
 		assertThat(bignumPoolFieldNames(classBytes)).containsExactly("_bi$0", "_bi$1", "_bi$2");
 		assertThat(compileAndRun(source)).isEqualTo("""
 				12345678901234567890
@@ -6901,14 +6658,9 @@ class JvmLispCompilerTest {
 		// this program still gets one, but from the canonical function-value
 		// table (f94 fills _funcrefs there), not from the pool -- the pool's
 		// half of <clinit> is empty and mints no constant.
-		byte[] classBytes = compileToBytes("(print (+ 1 2))");
+		byte[] classBytes = compile("(print (+ 1 2))");
 		assertThat(bignumPoolFieldNames(classBytes)).isEmpty();
 		assertThat(countOccurrences(classBytes, "_bi$")).isZero();
-	}
-
-	private byte[] compileToBytes(String lispCode) {
-		return new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode)));
 	}
 
 	// The pooled bignum field names, in emission order, read back off the class file
@@ -7383,8 +7135,7 @@ class JvmLispCompilerTest {
 	void compileAndRunBoundedStringOperatorsRefuseABadRangeAsATypeError() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#boundedStringOperatorsRefuseABadRangeAsATypeError.
-		assertThat(compileAndRunGray(BoundedStringBoundsFixture.PROGRAM))
-			.isEqualTo(BoundedStringBoundsFixture.EXPECTED);
+		assertThat(compileAndRun(BoundedStringBoundsFixture.PROGRAM)).isEqualTo(BoundedStringBoundsFixture.EXPECTED);
 	}
 
 	@Test
@@ -8152,9 +7903,8 @@ class JvmLispCompilerTest {
 		// steers every type test to its holder-less shape when the travelling
 		// RontoComplex.class file is absent. The device-gated twin is
 		// JvmLinalgGpuAccelCompilerTest#aLazyResultAllocatesNoHostArrayOnTheCompiledBackend.
-		List<LispVal> program = am.ik.rontolisp.eval.LinalgLibrary
-			.process(LispReader.readAllFromString("(print (linalg:arange 1 5 :element-type 'single-float))"));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(program);
+		String program = "(print (linalg:arange 1 5 :element-type 'single-float))";
+		byte[] classBytes = compile(program);
 		Path dir = Files.createDirectories(this.tempDir.resolve("standalone-757"));
 		Files.write(dir.resolve("Test.class"), classBytes);
 		Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
@@ -8440,18 +8190,18 @@ class JvmLispCompilerTest {
 		// literals prove themselves non-negative -- and (atan y x) never opens it at
 		// all, being Math.atan2 over two reals.
 		String holderClassConstant = "am/ik/rontolisp/runtime/RontoComplex";
-		byte[] shut = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] shut = compile("""
 				(defun f (y x) (+ (atan y x) (log 8 2)))
 				(print (f 1d0 2d0))
-				"""));
+				""");
 		assertThat(new String(shut, StandardCharsets.ISO_8859_1)).doesNotContain(holderClassConstant)
 			.doesNotContain("_ccomplex")
 			.doesNotContain("_cu1")
 			.doesNotContain("_cdiv");
-		byte[] open = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] open = compile("""
 				(defun f (n) (log n 2))
 				(print (f 8d0))
-				"""));
+				""");
 		assertThat(new String(open, StandardCharsets.ISO_8859_1)).contains(holderClassConstant)
 			.contains("_cu1")
 			.contains("_cdiv");
@@ -8471,8 +8221,7 @@ class JvmLispCompilerTest {
 				(print (funcall (lambda (y) "lambda-marker" (+ y 1)) 1))
 				(print (let ((z (doc-f 1))) "let-marker" #\\c 1.5 :kw z))
 				""";
-		String classText = new String(new JvmLispCompiler("Test").compile(LispReader.readAllFromString(source)),
-				StandardCharsets.ISO_8859_1);
+		String classText = new String(compile(source), StandardCharsets.ISO_8859_1);
 		assertThat(classText).doesNotContain("doc-f-marker")
 			.doesNotContain("mid-marker")
 			.doesNotContain("lambda-marker")
@@ -8493,23 +8242,23 @@ class JvmLispCompilerTest {
 		// gate owns; the dotted STRING beside it is the _hasComplex probe's
 		// Class.forName argument, which every class carries.
 		String holderClassConstant = "am/ik/rontolisp/runtime/RontoComplex";
-		byte[] shut = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] shut = compile("""
 				(defun f (n) (+ (expt n 2) (expt 10.0 n) (log 2) (asin 1) (acos 0)))
 				(print (f 3))
-				"""));
+				""");
 		assertThat(new String(shut, StandardCharsets.ISO_8859_1)).doesNotContain(holderClassConstant)
 			.doesNotContain("_ccomplex")
 			.doesNotContain("_cu1")
 			.doesNotContain("_cpowr");
-		byte[] open = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] open = compile("""
 				(defun f (n) (log n))
 				(print (f 3))
-				"""));
+				""");
 		assertThat(new String(open, StandardCharsets.ISO_8859_1)).contains(holderClassConstant).contains("_cu1");
-		byte[] openPow = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] openPow = compile("""
 				(defun f (b e) (expt b e))
 				(print (f -8d0 2d0))
-				"""));
+				""");
 		assertThat(new String(openPow, StandardCharsets.ISO_8859_1)).contains(holderClassConstant).contains("_cpowr");
 	}
 
@@ -9310,11 +9059,9 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunEvalWhenWrappedDefmacroThroughUserMacroExpander() throws Exception {
-		// The CLI runs UserMacroExpander before the compiler; mirror that here so the
-		// eval-when-wrapped defmacro is consumed at compile time.
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander
-			.expand(LispReader.readAllFromString("(eval-when (:compile-toplevel :load-toplevel :execute)"
-					+ " (defmacro ew-twice (x) (list '+ x x))) (print (ew-twice 21))"));
+		// The eval-when-wrapped defmacro is consumed at compile time.
+		String program = "(eval-when (:compile-toplevel :load-toplevel :execute)"
+				+ " (defmacro ew-twice (x) (list '+ x x))) (print (ew-twice 21))";
 		assertThat(compileAndRun(program)).isEqualTo("42");
 	}
 
@@ -9362,11 +9109,10 @@ class JvmLispCompilerTest {
 	}
 
 	// macrolet is consumed by the compile-path pass (eval.UserMacroExpander); the
-	// compiler
-	// itself never sees it, so the test mirrors the CLI by running the pass first.
+	// compiler itself never sees it.
 	@Test
 	void compileAndRunMacroletThroughUserMacroExpander() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(macrolet ((sq (x) `(* ,x ,x)) (twice (x) `(+ ,x ,x)))
 				  (print (+ (sq 5) (twice 5))))
 				(defun apply-in-body (n)
@@ -9374,22 +9120,21 @@ class JvmLispCompilerTest {
 				    (mklist n (sq-outer n))))
 				(defun sq-outer (x) (* x x))
 				(print (apply-in-body 4))
-				"""));
+				""";
 		assertThat(compileAndRun(program)).isEqualTo("35\n(4 16)");
 	}
 
 	@Test
 	void compileAndRunDefineCompilerMacroRewritesCallSites() throws Exception {
 		// define-compiler-macro is consumed by the compile-path pass
-		// (eval.UserMacroExpander), which the CLI runs before the compiler; mirror that
-		// here. The macro rewrites the call site; returning the &whole form declines (and
-		// must not loop); an error in the body leaves the ordinary call alone.
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander
-			.expand(LispReader.readAllFromString("(defun myinc (x) (+ x 1))"
-					+ " (define-compiler-macro myinc (x) `(+ ,x 100)) (print (myinc 10))" + " (defun mydec (x) (- x 1))"
-					+ " (define-compiler-macro mydec (&whole form x) (declare (ignore x)) form) (print (mydec 10))"
-					+ " (defun mysafe (x) (+ x 1))"
-					+ " (define-compiler-macro mysafe (x) (error \"no\")) (print (mysafe 10))"));
+		// (eval.UserMacroExpander). The macro rewrites the call site; returning the
+		// &whole form declines (and must not loop); an error in the body leaves the
+		// ordinary call alone.
+		String program = "(defun myinc (x) (+ x 1))"
+				+ " (define-compiler-macro myinc (x) `(+ ,x 100)) (print (myinc 10))" + " (defun mydec (x) (- x 1))"
+				+ " (define-compiler-macro mydec (&whole form x) (declare (ignore x)) form) (print (mydec 10))"
+				+ " (defun mysafe (x) (+ x 1))"
+				+ " (define-compiler-macro mysafe (x) (error \"no\")) (print (mysafe 10))";
 		assertThat(compileAndRun(program)).isEqualTo("110\n9\n11");
 	}
 
@@ -9654,7 +9399,7 @@ class JvmLispCompilerTest {
 		// what an argument, a let initform, a form before the last, a setq or a
 		// callback published, so a consumer reads the callee's own values and nothing
 		// older; (values) and an empty values-list are no value at all.
-		assertThat(compileAndRunExpanded(am.ik.rontolisp.MultipleValueContextsFixture.SOURCE))
+		assertThat(compileAndRun(am.ik.rontolisp.MultipleValueContextsFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.MultipleValueContextsFixture.EXPECTED);
 	}
 
@@ -9736,35 +9481,33 @@ class JvmLispCompilerTest {
 	// call site is rewritten to primitives, so the compiler never sees the expander.
 	@Test
 	void compileAndRunDefineSetfExpander() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
-					(defun aget (alist key) (cdr (assoc key alist :test #'equal)))
-					(defun %aput (alist key value)
-					  (let ((kv (assoc key alist :test #'equal)))
-					    (if kv (progn (rplacd kv value) alist) (cons (cons key value) alist))))
-					(define-setf-expander aget (alist key &environment env)
-					  (multiple-value-bind (d v n setter getter) (get-setf-expansion alist env)
-					    (let ((nv (first n)))
-					      (values d v n `(let ((,nv (%aput ,alist ,key ,nv))) ,setter ,nv) `(aget ,getter ,key)))))
-					(let ((d (list (cons :a 1))))
-					  (setf (aget d :a) 100)
-					  (setf (aget d :b) 2)
-					  (incf (aget d :a) 5)
-					  (print (list (aget d :a) (aget d :b))))
-					""")));
+		String program = """
+				(defun aget (alist key) (cdr (assoc key alist :test #'equal)))
+				(defun %aput (alist key value)
+				  (let ((kv (assoc key alist :test #'equal)))
+				    (if kv (progn (rplacd kv value) alist) (cons (cons key value) alist))))
+				(define-setf-expander aget (alist key &environment env)
+				  (multiple-value-bind (d v n setter getter) (get-setf-expansion alist env)
+				    (let ((nv (first n)))
+				      (values d v n `(let ((,nv (%aput ,alist ,key ,nv))) ,setter ,nv) `(aget ,getter ,key)))))
+				(let ((d (list (cons :a 1))))
+				  (setf (aget d :a) 100)
+				  (setf (aget d :b) 2)
+				  (incf (aget d :a) 5)
+				  (print (list (aget d :a) (aget d :b))))
+				""";
 		assertThat(compileAndRun(program)).isEqualTo("(105 2)");
 	}
 
 	@Test
 	void compileAndRunDefsetf() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(am.ik.rontolisp.eval.UserMacroExpander
-			.expand(LispReader.readAllFromString("(defun ref (box) (car box)) (defsetf ref rplaca)"
-					+ " (defun head (x) (car x)) (defsetf head (lst) (v) `(progn (rplaca ,lst ,v) ,v))"
-					+ " (print (let ((b (list 1))) (setf (ref b) 9) b))"
-					+ " (print (let ((l (list 7 8))) (setf (head l) 70) l))"
-					+ " (defun nested (x) (cadr x)) (defparameter *nested* (multiple-value-list"
-					+ "   (defsetf nested (lst) (v) `(progn (rplaca (cdr ,lst) ,v) ,v)))) (print *nested*)"
-					+ " (print (let ((l (list 1 2))) (setf (nested l) 5) l))")));
+		String program = "(defun ref (box) (car box)) (defsetf ref rplaca)"
+				+ " (defun head (x) (car x)) (defsetf head (lst) (v) `(progn (rplaca ,lst ,v) ,v))"
+				+ " (print (let ((b (list 1))) (setf (ref b) 9) b))"
+				+ " (print (let ((l (list 7 8))) (setf (head l) 70) l))"
+				+ " (defun nested (x) (cadr x)) (defparameter *nested* (multiple-value-list"
+				+ "   (defsetf nested (lst) (v) `(progn (rplaca (cdr ,lst) ,v) ,v)))) (print *nested*)"
+				+ " (print (let ((l (list 1 2))) (setf (nested l) 5) l))";
 		assertThat(compileAndRun(program)).isEqualTo("(9)\n(70 8)\n(NESTED)\n(1 5)");
 	}
 
@@ -9863,90 +9606,71 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunCharacterFileStreamPositionIsTheByteOffset() throws Exception {
-		// The JVM twin of LispEvaluatorTest#characterFileStreamPositionIsTheByteOffset,
-		// through the CLI's front end (the program uses unread-char).
+		// The JVM twin of LispEvaluatorTest#characterFileStreamPositionIsTheByteOffset.
 		String file = this.tempDir.resolve("pos.txt").toString().replace("\\", "\\\\");
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(CharacterFilePositionFixture.program(file), List.of(), false, false)
-			.forms())).isEqualTo(CharacterFilePositionFixture.EXPECTED);
+		assertThat(compileAndRun(CharacterFilePositionFixture.program(file)))
+			.isEqualTo(CharacterFilePositionFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunAUserMethodOnAnExpandedOrValueLoweredBuiltinIsDispatched() throws Exception {
 		// The JVM twin of
-		// LispEvaluatorTest#aUserMethodOnAnExpandedOrValueLoweredBuiltinIsDispatched,
-		// through the CLI's front end.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(MethodedBuiltinFixture.PROGRAM, List.of(), false, false)
-			.forms())).isEqualTo(MethodedBuiltinFixture.EXPECTED);
+		// LispEvaluatorTest#aUserMethodOnAnExpandedOrValueLoweredBuiltinIsDispatched.
+		assertThat(compileAndRun(MethodedBuiltinFixture.PROGRAM)).isEqualTo(MethodedBuiltinFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunABuiltinFunctionValueReportsAWrongCountWithItsCallShape() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#aBuiltinFunctionValueReportsAWrongCountWithItsCallShape.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(BuiltinFunctionValueCountFixture.PROGRAM, List.of(), false, false)
-			.forms())).isEqualTo(BuiltinFunctionValueCountFixture.EXPECTED);
+		assertThat(compileAndRun(BuiltinFunctionValueCountFixture.PROGRAM))
+			.isEqualTo(BuiltinFunctionValueCountFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunTheArgumentsAnOperatorIgnoresAreTaken() throws Exception {
 		// The JVM twin of LispEvaluatorTest#theArgumentsAnOperatorIgnoresAreTaken.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(IgnoredArgumentFixture.PROGRAM, List.of(), false, false)
-			.forms())).isEqualTo(IgnoredArgumentFixture.EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(IgnoredArgumentFixture.PUSHBACK_PROGRAM, List.of(), false, false)
-			.forms())).isEqualTo(IgnoredArgumentFixture.PUSHBACK_EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(IgnoredArgumentFixture.GRAY_PROGRAM, List.of(), false, false)
-			.forms())).isEqualTo(IgnoredArgumentFixture.GRAY_EXPECTED);
+		assertThat(compileAndRun(IgnoredArgumentFixture.PROGRAM)).isEqualTo(IgnoredArgumentFixture.EXPECTED);
+		assertThat(compileAndRun(IgnoredArgumentFixture.PUSHBACK_PROGRAM))
+			.isEqualTo(IgnoredArgumentFixture.PUSHBACK_EXPECTED);
+		assertThat(compileAndRun(IgnoredArgumentFixture.GRAY_PROGRAM)).isEqualTo(IgnoredArgumentFixture.GRAY_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunAMethodedBuiltinTakesTheWholeTailWhenNoMethodApplies() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#aMethodedBuiltinTakesTheWholeTailWhenNoMethodApplies.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(MethodedBuiltinTailFixture.PROGRAM, List.of(), false, false)
-			.forms())).isEqualTo(MethodedBuiltinTailFixture.EXPECTED);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(MethodedBuiltinTailFixture.CLOSE_PROGRAM, List.of(), false, false)
-			.forms())).isEqualTo(MethodedBuiltinTailFixture.CLOSE_EXPECTED);
+		assertThat(compileAndRun(MethodedBuiltinTailFixture.PROGRAM)).isEqualTo(MethodedBuiltinTailFixture.EXPECTED);
+		assertThat(compileAndRun(MethodedBuiltinTailFixture.CLOSE_PROGRAM))
+			.isEqualTo(MethodedBuiltinTailFixture.CLOSE_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunPeekCharPushbackSurvivesReadLineAndRead() throws Exception {
-		// The JVM twin of LispEvaluatorTest#peekCharPushbackSurvivesReadLineAndRead,
-		// through the CLI's front end (the program uses unread-char through read).
+		// The JVM twin of LispEvaluatorTest#peekCharPushbackSurvivesReadLineAndRead.
 		String file = this.tempDir.resolve("peek.txt").toString().replace("\\", "\\\\");
 		String rdFile = this.tempDir.resolve("peek-rd.txt").toString().replace("\\", "\\\\");
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.withSystemPath(PeekPushbackFixture.program(file, rdFile), List.of(), false, false)
-			.forms())).isEqualTo(PeekPushbackFixture.EXPECTED);
+		assertThat(compileAndRun(PeekPushbackFixture.program(file, rdFile))).isEqualTo(PeekPushbackFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunReadAndWriteSequenceSignalTypeErrorForABadSequenceOrBound() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#readAndWriteSequenceSignalTypeErrorForABadSequenceOrBound.
-		assertThat(compileAndRunExpanded(SequenceBoundsFixture.PROGRAM)).isEqualTo(SequenceBoundsFixture.EXPECTED);
+		assertThat(compileAndRun(SequenceBoundsFixture.PROGRAM)).isEqualTo(SequenceBoundsFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunSequenceOperatorsRefuseANilStart() throws Exception {
 		// The JVM twin of LispEvaluatorTest#sequenceOperatorsRefuseANilStart.
-		assertThat(compileAndRunExpanded(SequenceBoundsFixture.NIL_START_PROGRAM))
+		assertThat(compileAndRun(SequenceBoundsFixture.NIL_START_PROGRAM))
 			.isEqualTo(SequenceBoundsFixture.NIL_START_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunAGrayStreamWriteChecksItsBounds() throws Exception {
 		// The JVM twin of LispEvaluatorTest#aGrayStreamWriteChecksItsBounds.
-		// Through the CLI's front end: the program defines a user macro and a Gray class.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(SequenceBoundsFixture.GRAY_BOUNDS_PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(SequenceBoundsFixture.GRAY_BOUNDS_PROGRAM))
 			.isEqualTo(SequenceBoundsFixture.GRAY_BOUNDS_EXPECTED);
 	}
 
@@ -9954,18 +9678,14 @@ class JvmLispCompilerTest {
 	void compileAndRunAGrayStreamWriteWithoutABoundPassesIntegerBounds() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#aGrayStreamWriteWithoutABoundPassesIntegerBounds.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.GrayStreamCallFixture.UNBOUNDED_WRITE_PROGRAM, am.ik.rontolisp.reader.Features.JVM,
-				false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.GrayStreamCallFixture.UNBOUNDED_WRITE_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.GrayStreamCallFixture.UNBOUNDED_WRITE_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunGrayDefaultUnreadCharParksOnItsInstance() throws Exception {
 		// The JVM twin of LispEvaluatorTest#grayDefaultUnreadCharParksOnItsInstance.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.GrayStreamCallFixture.PER_INSTANCE_PUSHBACK_PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.GrayStreamCallFixture.PER_INSTANCE_PUSHBACK_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.GrayStreamCallFixture.PER_INSTANCE_PUSHBACK_EXPECTED);
 	}
 
@@ -9973,9 +9693,7 @@ class JvmLispCompilerTest {
 	void compileAndRunAGrayStandardStreamReceivesTheStreamlessFamilies() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#aGrayStandardStreamReceivesTheStreamlessFamilies.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.GrayStreamCallFixture.STANDARD_STREAM_PROGRAM, am.ik.rontolisp.reader.Features.JVM,
-				false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.GrayStreamCallFixture.STANDARD_STREAM_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.GrayStreamCallFixture.STANDARD_STREAM_EXPECTED);
 	}
 
@@ -9983,18 +9701,14 @@ class JvmLispCompilerTest {
 	void compileAndRunAFormatTInAPackageReachesAGrayStandardStream() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#aFormatTInAPackageReachesAGrayStandardStream.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.GrayStreamCallFixture.STANDARD_STREAM_IN_A_PACKAGE_PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.GrayStreamCallFixture.STANDARD_STREAM_IN_A_PACKAGE_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.GrayStreamCallFixture.STANDARD_STREAM_IN_A_PACKAGE_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunUnreadCharInAGrayProgramParksOnTheOpenStream() throws Exception {
 		// The JVM twin of LispEvaluatorTest#unreadCharInAGrayProgramParksOnTheOpenStream.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.GrayStreamCallFixture.OPEN_STREAM_PUSHBACK_PROGRAM, am.ik.rontolisp.reader.Features.JVM,
-				false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.GrayStreamCallFixture.OPEN_STREAM_PUSHBACK_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.GrayStreamCallFixture.OPEN_STREAM_PUSHBACK_EXPECTED);
 	}
 
@@ -10003,30 +9717,28 @@ class JvmLispCompilerTest {
 		// The JVM twin of
 		// LispEvaluatorTest#streamOperatorsAsFunctionValuesReachAGrayStream: the
 		// injected wrappers call the Gray dispatch helpers.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.GrayStreamCallFixture.FUNCTION_VALUE_PROGRAM, am.ik.rontolisp.reader.Features.JVM,
-				false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.GrayStreamCallFixture.FUNCTION_VALUE_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.GrayStreamCallFixture.FUNCTION_VALUE_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunSequenceOperatorsRefuseABadBound() throws Exception {
 		// The JVM twin of LispEvaluatorTest#sequenceOperatorsRefuseABadBound.
-		assertThat(compileAndRunExpanded(SequenceBoundsFixture.BAD_BOUND_PROGRAM))
+		assertThat(compileAndRun(SequenceBoundsFixture.BAD_BOUND_PROGRAM))
 			.isEqualTo(SequenceBoundsFixture.BAD_BOUND_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunSequenceOperatorsRefuseANonIntegerCount() throws Exception {
 		// The JVM twin of LispEvaluatorTest#sequenceOperatorsRefuseANonIntegerCount.
-		assertThat(compileAndRunExpanded(SequenceBoundsFixture.BAD_COUNT_PROGRAM))
+		assertThat(compileAndRun(SequenceBoundsFixture.BAD_COUNT_PROGRAM))
 			.isEqualTo(SequenceBoundsFixture.BAD_COUNT_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunABadSequenceBoundReportsAsSubseqDoes() throws Exception {
 		// The JVM twin of LispEvaluatorTest#aBadSequenceBoundReportsAsSubseqDoes.
-		assertThat(compileAndRunExpanded(SequenceBoundsFixture.BOUND_REPORT_PROGRAM))
+		assertThat(compileAndRun(SequenceBoundsFixture.BOUND_REPORT_PROGRAM))
 			.isEqualTo(SequenceBoundsFixture.BOUND_REPORT_EXPECTED);
 	}
 
@@ -10034,62 +9746,59 @@ class JvmLispCompilerTest {
 	void compileAndRunACountedDeleteOrNsubstituteReportsUnderItsOwnName() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#aCountedDeleteOrNsubstituteReportsUnderItsOwnName.
-		assertThat(compileAndRunExpanded(SequenceBoundsFixture.OPERATOR_REPORT_PROGRAM))
+		assertThat(compileAndRun(SequenceBoundsFixture.OPERATOR_REPORT_PROGRAM))
 			.isEqualTo(SequenceBoundsFixture.OPERATOR_REPORT_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunFormatRWithoutARadixSpellsTheNumber() throws Exception {
 		// The JVM twin of LispEvaluatorTest#formatRWithoutARadixSpellsTheNumber.
-		assertThat(compileAndRunExpanded(FormatSpelledNumbersFixture.PROGRAM))
-			.isEqualTo(FormatSpelledNumbersFixture.EXPECTED);
+		assertThat(compileAndRun(FormatSpelledNumbersFixture.PROGRAM)).isEqualTo(FormatSpelledNumbersFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunStringOperatorsRefuseANilStart() throws Exception {
 		// The JVM twin of LispEvaluatorTest#stringOperatorsRefuseANilStart.
-		assertThat(compileAndRunExpanded(StringNilStartFixture.PROGRAM)).isEqualTo(StringNilStartFixture.EXPECTED);
+		assertThat(compileAndRun(StringNilStartFixture.PROGRAM)).isEqualTo(StringNilStartFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunStringComparisonsRefuseABadBound() throws Exception {
 		// The JVM twin of LispEvaluatorTest#stringComparisonsRefuseABadBound.
-		assertThat(compileAndRunExpanded(StringComparisonBoundsFixture.PROGRAM))
+		assertThat(compileAndRun(StringComparisonBoundsFixture.PROGRAM))
 			.isEqualTo(StringComparisonBoundsFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunABadStringComparisonBoundReportsAsSubseqDoes() throws Exception {
 		// The JVM twin of LispEvaluatorTest#aBadStringComparisonBoundReportsAsSubseqDoes.
-		assertThat(compileAndRunExpanded(StringComparisonBoundsFixture.REPORT_PROGRAM))
+		assertThat(compileAndRun(StringComparisonBoundsFixture.REPORT_PROGRAM))
 			.isEqualTo(StringComparisonBoundsFixture.REPORT_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunSearchAndMismatchRefuseABadBound() throws Exception {
 		// The JVM twin of LispEvaluatorTest#searchAndMismatchRefuseABadBound.
-		assertThat(compileAndRunExpanded(SearchMismatchBoundsFixture.PROGRAM))
-			.isEqualTo(SearchMismatchBoundsFixture.EXPECTED);
+		assertThat(compileAndRun(SearchMismatchBoundsFixture.PROGRAM)).isEqualTo(SearchMismatchBoundsFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunABadSearchOrMismatchBoundReportsAsSubseqDoes() throws Exception {
 		// The JVM twin of LispEvaluatorTest#aBadSearchOrMismatchBoundReportsAsSubseqDoes.
-		assertThat(compileAndRunExpanded(SearchMismatchBoundsFixture.REPORT_PROGRAM))
+		assertThat(compileAndRun(SearchMismatchBoundsFixture.REPORT_PROGRAM))
 			.isEqualTo(SearchMismatchBoundsFixture.REPORT_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunParseIntegerRefusesABadBound() throws Exception {
 		// The JVM twin of LispEvaluatorTest#parseIntegerRefusesABadBound.
-		assertThat(compileAndRunExpanded(ParseIntegerBoundsFixture.PROGRAM))
-			.isEqualTo(ParseIntegerBoundsFixture.EXPECTED);
+		assertThat(compileAndRun(ParseIntegerBoundsFixture.PROGRAM)).isEqualTo(ParseIntegerBoundsFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunABadParseIntegerBoundReportsAsSubseqDoes() throws Exception {
 		// The JVM twin of LispEvaluatorTest#aBadParseIntegerBoundReportsAsSubseqDoes.
-		assertThat(compileAndRunExpanded(ParseIntegerBoundsFixture.REPORT_PROGRAM))
+		assertThat(compileAndRun(ParseIntegerBoundsFixture.REPORT_PROGRAM))
 			.isEqualTo(ParseIntegerBoundsFixture.REPORT_EXPECTED);
 	}
 
@@ -10097,20 +9806,18 @@ class JvmLispCompilerTest {
 	void compileAndRunLoadAndTheStreamOperatorsSignalTheirCondition() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#loadAndTheStreamOperatorsSignalTheirCondition.
-		assertThat(compileAndRunExpanded(StreamOperandErrorsFixture.PROGRAM))
-			.isEqualTo(StreamOperandErrorsFixture.EXPECTED);
-		assertThat(compileAndRunExpanded(StreamOperandErrorsFixture.REPORT_PROGRAM))
+		assertThat(compileAndRun(StreamOperandErrorsFixture.PROGRAM)).isEqualTo(StreamOperandErrorsFixture.EXPECTED);
+		assertThat(compileAndRun(StreamOperandErrorsFixture.REPORT_PROGRAM))
 			.isEqualTo(StreamOperandErrorsFixture.REPORT_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunGetOutputStreamStringRefusesAnotherKindOfStream() throws Exception {
 		// The JVM twin of
-		// LispEvaluatorTest#getOutputStreamStringRefusesAnotherKindOfStream, through
-		// the whole front end (the Gray class).
-		assertThat(compileAndRun(fixtureProgram(OutputStreamStringKindFixture.PROGRAM)))
+		// LispEvaluatorTest#getOutputStreamStringRefusesAnotherKindOfStream.
+		assertThat(compileAndRun(OutputStreamStringKindFixture.PROGRAM))
 			.isEqualTo(OutputStreamStringKindFixture.EXPECTED);
-		assertThat(compileAndRun(fixtureProgram(OutputStreamStringKindFixture.REPORT_PROGRAM)))
+		assertThat(compileAndRun(OutputStreamStringKindFixture.REPORT_PROGRAM))
 			.isEqualTo(OutputStreamStringKindFixture.REPORT_EXPECTED);
 	}
 
@@ -10118,7 +9825,7 @@ class JvmLispCompilerTest {
 	void compileAndRunGetOutputStreamStringRefusesAClosedStringOutputStream() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#getOutputStreamStringRefusesAClosedStringOutputStream.
-		assertThat(compileAndRun(fixtureProgram(OutputStreamStringKindFixture.CLOSED_PROGRAM)))
+		assertThat(compileAndRun(OutputStreamStringKindFixture.CLOSED_PROGRAM))
 			.isEqualTo(OutputStreamStringKindFixture.CLOSED_EXPECTED);
 	}
 
@@ -10126,7 +9833,7 @@ class JvmLispCompilerTest {
 	void compileAndRunComputedTypepOfAStreamTypeName() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#computedTypepOfAStreamTypeNameAnswersAsTheLiteralDoes.
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.ComputedStreamTypepFixture.PROGRAM)))
+		assertThat(compileAndRun(am.ik.rontolisp.ComputedStreamTypepFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.ComputedStreamTypepFixture.EXPECTED);
 	}
 
@@ -10134,9 +9841,9 @@ class JvmLispCompilerTest {
 	void compileAndRunTypeOfClassOfAndSubtypepPlaceAStreamInTheStreamLattice() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#typeOfClassOfAndSubtypepPlaceAStreamInTheStreamLattice.
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.StreamTypeLatticeFixture.PROGRAM)))
+		assertThat(compileAndRun(am.ik.rontolisp.StreamTypeLatticeFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.StreamTypeLatticeFixture.EXPECTED);
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.StreamTypeLatticeFixture.UNSPELLED_PROGRAM)))
+		assertThat(compileAndRun(am.ik.rontolisp.StreamTypeLatticeFixture.UNSPELLED_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.StreamTypeLatticeFixture.UNSPELLED_EXPECTED);
 	}
 
@@ -10144,18 +9851,18 @@ class JvmLispCompilerTest {
 	void compileAndRunAGrayBaseClassNamedFirstIsKnown() throws Exception {
 		// The JVM twin of LispEvaluatorTest#aGrayBaseClassNamedFirstIsKnown.
 		for (am.ik.rontolisp.GrayBaseClassNamedFirstFixture.Case c : am.ik.rontolisp.GrayBaseClassNamedFirstFixture.CASES) {
-			assertThat(compileAndRun(fixtureProgram(c.program()))).as(c.program()).isEqualTo(c.expected());
+			assertThat(compileAndRun(c.program())).as(c.program()).isEqualTo(c.expected());
 		}
 	}
 
 	@Test
 	void compileAndRunStreampOfACompositeStreamBuiltInTheSameForm() throws Exception {
 		// The JVM twin of LispEvaluatorTest#streampOfACompositeStreamBuiltInTheSameForm.
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.CompositeStreampFixture.STREAMP_PROGRAM)))
+		assertThat(compileAndRun(am.ik.rontolisp.CompositeStreampFixture.STREAMP_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.CompositeStreampFixture.EXPECTED);
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.CompositeStreampFixture.TYPEP_PROGRAM)))
+		assertThat(compileAndRun(am.ik.rontolisp.CompositeStreampFixture.TYPEP_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.CompositeStreampFixture.EXPECTED);
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.CompositeStreampFixture.STANDARD_STREAMS_PROGRAM)))
+		assertThat(compileAndRun(am.ik.rontolisp.CompositeStreampFixture.STANDARD_STREAMS_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.CompositeStreampFixture.EXPECTED);
 	}
 
@@ -10163,25 +9870,24 @@ class JvmLispCompilerTest {
 	void compileAndRunScaleFloatRefusesANonFloatOrNonIntegerArgument() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#scaleFloatRefusesANonFloatOrNonIntegerArgument.
-		assertThat(compileAndRunExpanded(ScaleFloatOperandsFixture.PROGRAM))
-			.isEqualTo(ScaleFloatOperandsFixture.EXPECTED);
+		assertThat(compileAndRun(ScaleFloatOperandsFixture.PROGRAM)).isEqualTo(ScaleFloatOperandsFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunDigitCharPAndParseIntegerRefuseARadixOutside2To36() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#digitCharPAndParseIntegerRefuseARadixOutside2To36.
-		assertThat(compileAndRunExpanded(RadixRangeFixture.PROGRAM)).isEqualTo(RadixRangeFixture.EXPECTED);
+		assertThat(compileAndRun(RadixRangeFixture.PROGRAM)).isEqualTo(RadixRangeFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunReadFromStringRefusesMalformedText() throws Exception {
 		// The JVM twin of LispEvaluatorTest#readFromStringRefusesMalformedText.
-		assertThat(compileAndRunExpanded(ReadFromStringMalformedFixture.PROGRAM))
+		assertThat(compileAndRun(ReadFromStringMalformedFixture.PROGRAM))
 			.isEqualTo(ReadFromStringMalformedFixture.EXPECTED);
-		assertThat(compileAndRunExpanded(ReadFromStringMalformedFixture.RESTART_PROGRAM))
+		assertThat(compileAndRun(ReadFromStringMalformedFixture.RESTART_PROGRAM))
 			.isEqualTo(ReadFromStringMalformedFixture.RESTART_EXPECTED);
-		assertThat(compileAndRunExpanded(ReadFromStringMalformedFixture.REPORT_PROGRAM))
+		assertThat(compileAndRun(ReadFromStringMalformedFixture.REPORT_PROGRAM))
 			.isEqualTo(ReadFromStringMalformedFixture.REPORT_EXPECTED);
 	}
 
@@ -10189,11 +9895,10 @@ class JvmLispCompilerTest {
 	void compileAndRunParseIntegerSignalsAParseErrorOverNoIntegerSyntax() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#parseIntegerSignalsAParseErrorOverNoIntegerSyntax.
-		assertThat(compileAndRunExpanded(ParseIntegerSyntaxFixture.PROGRAM))
-			.isEqualTo(ParseIntegerSyntaxFixture.EXPECTED);
-		assertThat(compileAndRunExpanded(ParseIntegerSyntaxFixture.REPORT_PROGRAM))
+		assertThat(compileAndRun(ParseIntegerSyntaxFixture.PROGRAM)).isEqualTo(ParseIntegerSyntaxFixture.EXPECTED);
+		assertThat(compileAndRun(ParseIntegerSyntaxFixture.REPORT_PROGRAM))
 			.isEqualTo(ParseIntegerSyntaxFixture.REPORT_EXPECTED);
-		assertThat(compileAndRunExpanded(ParseIntegerSyntaxFixture.RESTART_PROGRAM))
+		assertThat(compileAndRun(ParseIntegerSyntaxFixture.RESTART_PROGRAM))
 			.isEqualTo(ParseIntegerSyntaxFixture.RESTART_EXPECTED);
 	}
 
@@ -10201,7 +9906,7 @@ class JvmLispCompilerTest {
 	void compileAndRunStringEqualityEvaluatesItsArgumentsInTheCallsOrder() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#stringEqualityEvaluatesItsArgumentsInTheCallsOrder.
-		assertThat(compileAndRunExpanded(StringComparisonBoundsFixture.ORDER_PROGRAM))
+		assertThat(compileAndRun(StringComparisonBoundsFixture.ORDER_PROGRAM))
 			.isEqualTo(StringComparisonBoundsFixture.ORDER_EXPECTED);
 	}
 
@@ -10209,17 +9914,15 @@ class JvmLispCompilerTest {
 	void compileAndRunParseIntegerEvaluatesItsArgumentsInTheCallsOrder() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#parseIntegerEvaluatesItsArgumentsInTheCallsOrder.
-		assertThat(compileAndRunExpanded(ParseIntegerBoundsFixture.ORDER_PROGRAM))
+		assertThat(compileAndRun(ParseIntegerBoundsFixture.ORDER_PROGRAM))
 			.isEqualTo(ParseIntegerBoundsFixture.ORDER_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunReadFromStringTakesItsWholeLambdaList() throws Exception {
-		// The JVM twin of LispEvaluatorTest#readFromStringTakesItsWholeLambdaList,
-		// through the CLI's front end: the prelude defun reads through the pushback cell
-		// (UnreadCharLibrary).
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(ReadFromStringLambdaListFixture.PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		// The JVM twin of LispEvaluatorTest#readFromStringTakesItsWholeLambdaList: the
+		// prelude defun reads through the pushback cell (UnreadCharLibrary).
+		assertThat(compileAndRun(ReadFromStringLambdaListFixture.PROGRAM))
 			.isEqualTo(ReadFromStringLambdaListFixture.EXPECTED);
 	}
 
@@ -10228,16 +9931,13 @@ class JvmLispCompilerTest {
 		// The JVM twin of
 		// LispEvaluatorTest#readSkipsAFailedFeatureGuardInFrontOfTheDatum: the emitted
 		// reader knows no #+, so the prelude scanner resolving the guard is what reads.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(ReadFeatureGuardFixture.PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(ReadFeatureGuardFixture.EXPECTED);
+		assertThat(compileAndRun(ReadFeatureGuardFixture.PROGRAM)).isEqualTo(ReadFeatureGuardFixture.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunABadReadFromStringBoundReportsAsSubseqDoes() throws Exception {
 		// The JVM twin of LispEvaluatorTest#aBadReadFromStringBoundReportsAsSubseqDoes.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(ReadFromStringLambdaListFixture.REPORT_PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(ReadFromStringLambdaListFixture.REPORT_PROGRAM))
 			.isEqualTo(ReadFromStringLambdaListFixture.REPORT_EXPECTED);
 	}
 
@@ -10246,7 +9946,7 @@ class JvmLispCompilerTest {
 		// The JVM twin of
 		// LispEvaluatorTest#readSequenceOnAGrayStreamValidatesItsBoundsToo,
 		// through the Gray splices (the expansion check runs before the dispatch).
-		assertThat(compileAndRunGray("""
+		assertThat(compileAndRun("""
 				(defclass gw-bounds-in (rontolisp:fundamental-character-input-stream)
 				  ((s :initarg :s)))
 				(defmethod rontolisp:stream-read-char ((s gw-bounds-in))
@@ -10395,23 +10095,21 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunGrayStreamInstanceDispatch() throws Exception {
 		// The GrayStreamsLibrary pre-pass splices gray.lisp and rewrites the
-		// write-string/write-char call sites onto the dispatch helpers, mirroring the
-		// CLI pipeline.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(
-					"""
-							(defclass gs-upcase (rontolisp:fundamental-character-output-stream)
-							  ((acc :initform "")))
-							(defmethod rontolisp:stream-write-string ((s gs-upcase) str &optional (start 0) end)
-							  (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (string-upcase (subseq str start end))))
-							  str)
-							(let ((s (make-instance 'gs-upcase)))
-							  (write-string "hello" s)
-							  (write-char #\\! s)
-							  (print (slot-value s 'acc)))
-							(write-string "still-works" t)
-							(terpri)
-							""")))))
+		// write-string/write-char call sites onto the dispatch helpers.
+		assertThat(compileAndRun(
+				"""
+						(defclass gs-upcase (rontolisp:fundamental-character-output-stream)
+						  ((acc :initform "")))
+						(defmethod rontolisp:stream-write-string ((s gs-upcase) str &optional (start 0) end)
+						  (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (string-upcase (subseq str start end))))
+						  str)
+						(let ((s (make-instance 'gs-upcase)))
+						  (write-string "hello" s)
+						  (write-char #\\! s)
+						  (print (slot-value s 'acc)))
+						(write-string "still-works" t)
+						(terpri)
+						"""))
 			.isEqualTo("\"HELLO!\"\nstill-works");
 	}
 
@@ -10421,60 +10119,58 @@ class JvmLispCompilerTest {
 		// instance on the compile path too. A class defining ONLY stream-write-char
 		// (rove's indent-stream shape) answers all of them, and its column protocol
 		// is what fresh-line consults.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(defclass gw-col (rontolisp:fundamental-character-output-stream)
-					  ((acc :initform "") (col :initform 0)))
-					(defmethod rontolisp:stream-write-char ((s gw-col) c)
-					  (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (string c)))
-					  (setf (slot-value s 'col) (if (char= c #\\Newline) 0 (+ (slot-value s 'col) 1)))
-					  c)
-					(defmethod rontolisp:stream-line-column ((s gw-col)) (slot-value s 'col))
-					(let ((s (make-instance 'gw-col)))
-					  (write-char #\\a s)
-					  (write-string "bc" s)
-					  (princ "-" s)
-					  (prin1 :k s)
-					  (fresh-line s)
-					  (fresh-line s)
-					  (terpri s)
-					  (write-line "l" s)
-					  (print 7 s)
-					  (format s "f~a" 1)
-					  (force-output s)
-					  (finish-output s)
-					  (clear-output s)
-					  (print (list (slot-value s 'acc) (close s))))
-					(write-line "past" t)
-					"""))))).isEqualTo("(\"abc-:K\n\nl\n7\nf1\" T)\npast");
+		assertThat(compileAndRun("""
+				(defclass gw-col (rontolisp:fundamental-character-output-stream)
+				  ((acc :initform "") (col :initform 0)))
+				(defmethod rontolisp:stream-write-char ((s gw-col) c)
+				  (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (string c)))
+				  (setf (slot-value s 'col) (if (char= c #\\Newline) 0 (+ (slot-value s 'col) 1)))
+				  c)
+				(defmethod rontolisp:stream-line-column ((s gw-col)) (slot-value s 'col))
+				(let ((s (make-instance 'gw-col)))
+				  (write-char #\\a s)
+				  (write-string "bc" s)
+				  (princ "-" s)
+				  (prin1 :k s)
+				  (fresh-line s)
+				  (fresh-line s)
+				  (terpri s)
+				  (write-line "l" s)
+				  (print 7 s)
+				  (format s "f~a" 1)
+				  (force-output s)
+				  (finish-output s)
+				  (clear-output s)
+				  (print (list (slot-value s 'acc) (close s))))
+				(write-line "past" t)
+				""")).isEqualTo("(\"abc-:K\n\nl\n7\nf1\" T)\npast");
 	}
 
 	@Test
 	void compileAndRunCompositeStreamConstructors() throws Exception {
 		// The composite-stream constructors are prelude Lisp over the Gray protocol, so
 		// the same process pipeline that splices the broadcast stream carries them.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(print (let ((o (make-string-output-stream)))
-					         (let ((tw (make-two-way-stream (make-string-input-stream "AB") o)))
-					           (write-string "hi" tw)
-					           (write-char #\\! tw)
-					           (get-output-stream-string o))))
-					(print (let ((o (make-string-output-stream)))
-					         (let ((es (make-echo-stream (make-string-input-stream "ab") o)))
-					           (list (read-char es) (read-char es) (get-output-stream-string o)))))
-					(print (let ((cs (make-concatenated-stream (make-string-input-stream "AB")
-					                                            (make-string-input-stream "CD"))))
-					         (list (read-char cs) (read-char cs) (read-char cs) (read-char cs)
-					               (read-char cs nil :eof))))
-					(print (let ((i (make-string-input-stream "x")) (o (make-string-output-stream)))
-					         (let ((tw (make-two-way-stream i o)))
-					           (list (eq (two-way-stream-input-stream tw) i)
-					                 (eq (two-way-stream-output-stream tw) o)))))
-					(print (let ((tw (funcall #'make-two-way-stream (make-string-input-stream "x")
-					                           (make-string-output-stream))))
-					         (list (read-char tw) (read-char tw nil :eof))))
-					"""))))).isEqualTo("\"hi!\"\n(#\\a #\\b \"ab\")\n(#\\A #\\B #\\C #\\D :EOF)\n(T T)\n(#\\x :EOF)");
+		assertThat(compileAndRun("""
+				(print (let ((o (make-string-output-stream)))
+				         (let ((tw (make-two-way-stream (make-string-input-stream "AB") o)))
+				           (write-string "hi" tw)
+				           (write-char #\\! tw)
+				           (get-output-stream-string o))))
+				(print (let ((o (make-string-output-stream)))
+				         (let ((es (make-echo-stream (make-string-input-stream "ab") o)))
+				           (list (read-char es) (read-char es) (get-output-stream-string o)))))
+				(print (let ((cs (make-concatenated-stream (make-string-input-stream "AB")
+				                                            (make-string-input-stream "CD"))))
+				         (list (read-char cs) (read-char cs) (read-char cs) (read-char cs)
+				               (read-char cs nil :eof))))
+				(print (let ((i (make-string-input-stream "x")) (o (make-string-output-stream)))
+				         (let ((tw (make-two-way-stream i o)))
+				           (list (eq (two-way-stream-input-stream tw) i)
+				                 (eq (two-way-stream-output-stream tw) o)))))
+				(print (let ((tw (funcall #'make-two-way-stream (make-string-input-stream "x")
+				                           (make-string-output-stream))))
+				         (list (read-char tw) (read-char tw nil :eof))))
+				""")).isEqualTo("\"hi!\"\n(#\\a #\\b \"ab\")\n(#\\A #\\B #\\C #\\D :EOF)\n(T T)\n(#\\x :EOF)");
 	}
 
 	@Test
@@ -10484,18 +10180,17 @@ class JvmLispCompilerTest {
 		// shadowed-built-in dispatcher answers -- for the Gray class AND for a
 		// handle. Another Gray class gets the Gray default, a method on the base
 		// class, rather than the built-in, which rejects an instance.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(defclass gc-s (rontolisp:fundamental-character-output-stream)
-					  ((acc :initform "")))
-					(defclass gc-plain (rontolisp:fundamental-binary-input-stream) ())
-					(defmethod rontolisp:stream-write-char ((s gc-s) c) c)
-					(defmethod close ((s gc-s) &key abort)
-					  (declare (ignore abort))
-					  :by-method)
-					(print (list (close (make-instance 'gc-s)) (close (make-instance 'gc-plain))
-					             (close (make-string-output-stream))))
-					"""))))).isEqualTo("(:BY-METHOD T T)");
+		assertThat(compileAndRun("""
+				(defclass gc-s (rontolisp:fundamental-character-output-stream)
+				  ((acc :initform "")))
+				(defclass gc-plain (rontolisp:fundamental-binary-input-stream) ())
+				(defmethod rontolisp:stream-write-char ((s gc-s) c) c)
+				(defmethod close ((s gc-s) &key abort)
+				  (declare (ignore abort))
+				  :by-method)
+				(print (list (close (make-instance 'gc-s)) (close (make-instance 'gc-plain))
+				             (close (make-string-output-stream))))
+				""")).isEqualTo("(:BY-METHOD T T)");
 	}
 
 	@Test
@@ -10506,23 +10201,22 @@ class JvmLispCompilerTest {
 		// let, which defclass then rejected with "expects a keyword slot option, got
 		// ((__gray_fmt_stream :INITARG))". The :report body after the slot list is
 		// ordinary code and still rewrites -- it prints through this very protocol.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(defclass gs-sink (rontolisp:fundamental-character-output-stream)
-					  ((format :initarg :format :reader sink-format)
-					   (acc :initform "")))
-					(defmethod rontolisp:stream-write-string ((s gs-sink) str &optional (start 0) end)
-					  (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (subseq str start end)))
-					  str)
-					(define-condition bad-format (error)
-					  ((format :initarg :format :reader bad-format-name))
-					  (:report (lambda (condition stream)
-					             (format stream "Invalid format ~a" (bad-format-name condition)))))
-					(let ((s (make-instance 'gs-sink :format :gzip)))
-					  (format s "to ~a" (sink-format s))
-					  (print (list (sink-format s) (slot-value s 'acc))))
-					(print (handler-case (error 'bad-format :format :bzip2) (error (e) (princ-to-string e))))
-					"""))))).isEqualTo("(:GZIP \"to GZIP\")\n\"Invalid format BZIP2\"");
+		assertThat(compileAndRun("""
+				(defclass gs-sink (rontolisp:fundamental-character-output-stream)
+				  ((format :initarg :format :reader sink-format)
+				   (acc :initform "")))
+				(defmethod rontolisp:stream-write-string ((s gs-sink) str &optional (start 0) end)
+				  (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (subseq str start end)))
+				  str)
+				(define-condition bad-format (error)
+				  ((format :initarg :format :reader bad-format-name))
+				  (:report (lambda (condition stream)
+				             (format stream "Invalid format ~a" (bad-format-name condition)))))
+				(let ((s (make-instance 'gs-sink :format :gzip)))
+				  (format s "to ~a" (sink-format s))
+				  (print (list (sink-format s) (slot-value s 'acc))))
+				(print (handler-case (error 'bad-format :format :bzip2) (error (e) (princ-to-string e))))
+				""")).isEqualTo("(:GZIP \"to GZIP\")\n\"Invalid format BZIP2\"");
 	}
 
 	@Test
@@ -10530,36 +10224,35 @@ class JvmLispCompilerTest {
 		// The read side of the Gray pre-pass: read-byte/write-byte and
 		// file-position call sites with a non-literal stream rewrite onto the
 		// %gray-*-dispatch helpers; only the helpers a rewrite produced are spliced.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(defclass gbs-sink (rontolisp:fundamental-binary-output-stream)
-					  ((bytes :initform nil)))
-					(defmethod rontolisp:stream-write-byte ((s gbs-sink) byte)
-					  (setf (slot-value s 'bytes) (cons byte (slot-value s 'bytes)))
-					  byte)
-					(defclass gbs-source (rontolisp:fundamental-binary-input-stream)
-					  ((items :initarg :items) (pos :initform 0)))
-					(defmethod rontolisp:stream-read-byte ((s gbs-source))
-					  (let ((items (slot-value s 'items)) (pos (slot-value s 'pos)))
-					    (if (>= pos (length items))
-					        :eof
-					        (progn (setf (slot-value s 'pos) (+ pos 1)) (nth pos items)))))
-					(defmethod rontolisp:stream-file-position ((s gbs-source)) (slot-value s 'pos))
-					(defmethod (setf rontolisp:stream-file-position) (position (s gbs-source))
-					  (setf (slot-value s 'pos) position))
-					(let ((out (make-instance 'gbs-sink)))
-					  (write-byte 7 out)
-					  (write-byte 250 out)
-					  (print (reverse (slot-value out 'bytes))))
-					(let ((in (make-instance 'gbs-source :items (list 10 20 30))))
-					  (print (read-byte in))
-					  (print (file-position in))
-					  (file-position in 0)
-					  (print (read-byte in))
-					  (print (read-byte in nil :done))
-					  (print (read-byte in nil :done))
-					  (print (read-byte in nil :done)))
-					"""))))).isEqualTo("(7 250)\n10\n1\n10\n20\n30\n:DONE");
+		assertThat(compileAndRun("""
+				(defclass gbs-sink (rontolisp:fundamental-binary-output-stream)
+				  ((bytes :initform nil)))
+				(defmethod rontolisp:stream-write-byte ((s gbs-sink) byte)
+				  (setf (slot-value s 'bytes) (cons byte (slot-value s 'bytes)))
+				  byte)
+				(defclass gbs-source (rontolisp:fundamental-binary-input-stream)
+				  ((items :initarg :items) (pos :initform 0)))
+				(defmethod rontolisp:stream-read-byte ((s gbs-source))
+				  (let ((items (slot-value s 'items)) (pos (slot-value s 'pos)))
+				    (if (>= pos (length items))
+				        :eof
+				        (progn (setf (slot-value s 'pos) (+ pos 1)) (nth pos items)))))
+				(defmethod rontolisp:stream-file-position ((s gbs-source)) (slot-value s 'pos))
+				(defmethod (setf rontolisp:stream-file-position) (position (s gbs-source))
+				  (setf (slot-value s 'pos) position))
+				(let ((out (make-instance 'gbs-sink)))
+				  (write-byte 7 out)
+				  (write-byte 250 out)
+				  (print (reverse (slot-value out 'bytes))))
+				(let ((in (make-instance 'gbs-source :items (list 10 20 30))))
+				  (print (read-byte in))
+				  (print (file-position in))
+				  (file-position in 0)
+				  (print (read-byte in))
+				  (print (read-byte in nil :done))
+				  (print (read-byte in nil :done))
+				  (print (read-byte in nil :done)))
+				""")).isEqualTo("(7 250)\n10\n1\n10\n20\n30\n:DONE");
 	}
 
 	@Test
@@ -10568,26 +10261,25 @@ class JvmLispCompilerTest {
 		// class defining only stream-read-char: the default element loops of
 		// gray.lisp answer read-line (nil at EOF, the lite default) and
 		// read-sequence, exactly like the interpreter.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(defclass gcs-source (rontolisp:fundamental-character-input-stream)
-					  ((text :initarg :text) (pos :initform 0)))
-					(defmethod rontolisp:stream-read-char ((s gcs-source))
-					  (let ((text (slot-value s 'text)) (pos (slot-value s 'pos)))
-					    (if (>= pos (length text))
-					        :eof
-					        (progn (setf (slot-value s 'pos) (+ pos 1)) (char text pos)))))
-					(let ((in (make-instance 'gcs-source :text (format nil "ab~%cd")))
-					      (buf (make-string 2)))
-					  (print (read-char in))
-					  (print (read-line in))
-					  (print (read-line in))
-					  (print (read-line in))
-					  (print (read-line in nil :end))
-					  (setf (slot-value in 'pos) 0)
-					  (print (read-sequence buf in))
-					  (print buf))
-					"""))))).isEqualTo("#\\a\n\"b\"\n\"cd\"\nNIL\n:END\n2\n\"ab\"");
+		assertThat(compileAndRun("""
+				(defclass gcs-source (rontolisp:fundamental-character-input-stream)
+				  ((text :initarg :text) (pos :initform 0)))
+				(defmethod rontolisp:stream-read-char ((s gcs-source))
+				  (let ((text (slot-value s 'text)) (pos (slot-value s 'pos)))
+				    (if (>= pos (length text))
+				        :eof
+				        (progn (setf (slot-value s 'pos) (+ pos 1)) (char text pos)))))
+				(let ((in (make-instance 'gcs-source :text (format nil "ab~%cd")))
+				      (buf (make-string 2)))
+				  (print (read-char in))
+				  (print (read-line in))
+				  (print (read-line in))
+				  (print (read-line in))
+				  (print (read-line in nil :end))
+				  (setf (slot-value in 'pos) 0)
+				  (print (read-sequence buf in))
+				  (print buf))
+				""")).isEqualTo("#\\a\n\"b\"\n\"cd\"\nNIL\n:END\n2\n\"ab\"");
 	}
 
 	@Test
@@ -10598,36 +10290,35 @@ class JvmLispCompilerTest {
 		// stream-element-type (character, octets for a binary base class, and
 		// character again for a BIVALENT class subclassing both). Same answers as
 		// the interpreter, character by character.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(defclass gin-source (rontolisp:fundamental-character-input-stream)
-					  ((text :initarg :text) (pos :initform 0)))
-					(defmethod rontolisp:stream-read-char ((s gin-source))
-					  (let ((text (slot-value s 'text)) (pos (slot-value s 'pos)))
-					    (if (>= pos (length text))
-					        :eof
-					        (progn (setf (slot-value s 'pos) (+ pos 1)) (char text pos)))))
-					(defclass gin-bytes (rontolisp:fundamental-binary-input-stream) ())
-					(defclass gin-both (rontolisp:fundamental-binary-input-stream
-					                    rontolisp:fundamental-character-input-stream)
-					  ())
-					(let ((in (make-instance 'gin-source :text (format nil "ab~%  cd"))))
-					  (print (peek-char nil in))
-					  (print (read-char in))
-					  (print (unread-char #\\a in))
-					  (print (read-char in))
-					  (print (read-char-no-hang in))
-					  (print (read-line in))
-					  (print (peek-char t in))
-					  (print (peek-char #\\d in))
-					  (print (read-line in))
-					  (print (peek-char nil in nil :done))
-					  (print (open-stream-p in))
-					  (print (stream-element-type in))
-					  (print (stream-element-type (make-instance 'gin-bytes)))
-					  (print (stream-element-type (make-instance 'gin-both))))
-					"""))))).isEqualTo(
-					"#\\a\n#\\a\nNIL\n#\\a\n#\\b\n\"\"\n#\\c\n#\\d\n\"d\"\n:DONE\nT\nCHARACTER\n(UNSIGNED-BYTE 8)\nCHARACTER");
+		assertThat(compileAndRun("""
+				(defclass gin-source (rontolisp:fundamental-character-input-stream)
+				  ((text :initarg :text) (pos :initform 0)))
+				(defmethod rontolisp:stream-read-char ((s gin-source))
+				  (let ((text (slot-value s 'text)) (pos (slot-value s 'pos)))
+				    (if (>= pos (length text))
+				        :eof
+				        (progn (setf (slot-value s 'pos) (+ pos 1)) (char text pos)))))
+				(defclass gin-bytes (rontolisp:fundamental-binary-input-stream) ())
+				(defclass gin-both (rontolisp:fundamental-binary-input-stream
+				                    rontolisp:fundamental-character-input-stream)
+				  ())
+				(let ((in (make-instance 'gin-source :text (format nil "ab~%  cd"))))
+				  (print (peek-char nil in))
+				  (print (read-char in))
+				  (print (unread-char #\\a in))
+				  (print (read-char in))
+				  (print (read-char-no-hang in))
+				  (print (read-line in))
+				  (print (peek-char t in))
+				  (print (peek-char #\\d in))
+				  (print (read-line in))
+				  (print (peek-char nil in nil :done))
+				  (print (open-stream-p in))
+				  (print (stream-element-type in))
+				  (print (stream-element-type (make-instance 'gin-bytes)))
+				  (print (stream-element-type (make-instance 'gin-both))))
+				""")).isEqualTo(
+				"#\\a\n#\\a\nNIL\n#\\a\n#\\b\n\"\"\n#\\c\n#\\d\n\"d\"\n:DONE\nT\nCHARACTER\n(UNSIGNED-BYTE 8)\nCHARACTER");
 	}
 
 	@Test
@@ -10635,7 +10326,7 @@ class JvmLispCompilerTest {
 		// input-stream-p / output-stream-p reach a Gray instance on the compile path
 		// too, through the same typep-against-the-base-class helpers the interpreter
 		// wraps. A string input stream answers its real direction.
-		assertThat(compileAndRunGray(
+		assertThat(compileAndRun(
 				"""
 						(defclass gdp-in (rontolisp:fundamental-character-input-stream) ())
 						(defclass gdp-out (rontolisp:fundamental-character-output-stream) ())
@@ -10661,7 +10352,7 @@ class JvmLispCompilerTest {
 		// too: the lowering gains an instance arm over the registry's
 		// fundamental-stream descendants, so an etypecase that splits "file descriptor"
 		// from "Lisp stream" picks the same arm the interpreter picks.
-		assertThat(compileAndRunGray(
+		assertThat(compileAndRun(
 				"""
 						(defclass gsp-out (rontolisp:fundamental-character-output-stream) ())
 						(defclass gsp-in (rontolisp:fundamental-character-input-stream) ())
@@ -10688,11 +10379,11 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunUnreadCharOnAStreamHandleRoundTrips() throws Exception {
 		// The handle-side pushback of unread-char is ordinary Lisp
-		// (unread-char.lisp), spliced and wired to the call sites by the
-		// eval/UnreadCharLibrary pre-pass the CLI pipeline runs -- so read-char,
+		// (unread-char.lisp), spliced and wired to the call sites by
+		// eval/UnreadCharLibrary -- so read-char,
 		// peek-char and read-line all drain the same one-slot cell, and a second
 		// unread with the cell still full signals.
-		assertThat(compileAndRunUnread("""
+		assertThat(compileAndRun("""
 				(let ((s (make-string-input-stream (format nil "ab~%cd"))))
 				  (print (read-char s))
 				  (print (unread-char #\\a s))
@@ -10718,12 +10409,11 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunReadTimeEval() throws Exception {
-		// The CLI pipeline: marker read -> UserMacroExpander resolves each marker
-		// against the macro-time evaluator -> the compilers see plain forms.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllWithReadEvalMarkers(
+		// UserMacroExpander resolves each marker the reader left against the macro-time
+		// evaluator; the compilers see plain forms.
+		assertThat(compileAndRun(
 				"(defvar +re-six+ #.(* 2 3)) (print +re-six+)" + " (print #.(+ 40 2)) (print '(a #.(+ 1 2) c))"
-						+ " (defmacro re-stamp (&rest body) `(list #.(* 7 6) ,@body)) (print (re-stamp 1 2))",
-				am.ik.rontolisp.reader.Features.JVM))))
+						+ " (defmacro re-stamp (&rest body) `(list #.(* 7 6) ,@body)) (print (re-stamp 1 2))"))
 			.isEqualTo("6\n42\n(A 3 C)\n(42 1 2)");
 	}
 
@@ -10731,14 +10421,14 @@ class JvmLispCompilerTest {
 	void compileAndRunReadTimeEvalGeneratedDefconstants() throws Exception {
 		// fast-http's multipart-parser idiom: #. generates the state defconstants via
 		// a backquoted eval-when whose datum value is CODE, evaluated in place.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllWithReadEvalMarkers("""
+		assertThat(compileAndRun("""
 				#.`(eval-when (:compile-toplevel :load-toplevel :execute)
 				     ,@(loop for i from 0
 				             for state in '(re-state-alpha re-state-beta re-state-gamma)
 				             collect `(defconstant ,(intern (format nil "+~A+" state)) ,i)))
 				(print +re-state-beta+)
 				(print +re-state-gamma+)
-				""", am.ik.rontolisp.reader.Features.JVM)))).isEqualTo("1\n2");
+				""")).isEqualTo("1\n2");
 	}
 
 	@Test
@@ -10887,8 +10577,8 @@ class JvmLispCompilerTest {
 	void theDestructuringSurplusCheckCarriesNeitherTheStringRuntimeNorGenericLength() throws Exception {
 		// The destructuring surplus check reuses the &optional check's shared message
 		// helper: no mutable-string wrap, no generic length, no nthcdr runtime.
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader
-			.readAllFromString("(defun f (l) (destructuring-bind (a &optional (b 2)) l (+ a b))) (print (f '(1)))"));
+		byte[] classBytes = compile(
+				"(defun f (l) (destructuring-bind (a &optional (b 2)) l (+ a b))) (print (f '(1)))");
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_toMutStr", "_strToCharVec", "_length", "_scount",
 				"_nthcdr");
 		assertThat(runClass(classBytes)).isEqualTo("3");
@@ -10903,14 +10593,12 @@ class JvmLispCompilerTest {
 		// message). No mutable-string wrap, no generic length, no nthcdr runtime -- and
 		// a program that never destructures keeps neither helper (the shaker drops
 		// both), so it stays byte-identical.
-		byte[] classBytes = new JvmLispCompiler("Test").compile(
-				LispReader.readAllFromString("(defun f (l) (destructuring-bind (a b) l (+ a b))) (print (f '(1 2)))"));
+		byte[] classBytes = compile("(defun f (l) (destructuring-bind (a b) l (+ a b))) (print (f '(1 2)))");
 		assertThat(declaredMethodNames(classBytes)).contains("_arityMissing");
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_toMutStr", "_strToCharVec", "_length", "_scount",
 				"_nthcdr");
 		assertThat(runClass(classBytes)).isEqualTo("3");
-		byte[] plainBytes = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(defun f (a b) (+ a b)) (print (f 1 2))"));
+		byte[] plainBytes = compile("(defun f (a b) (+ a b)) (print (f 1 2))");
 		assertThat(declaredMethodNames(plainBytes)).doesNotContain("_arityMissing", "_aritySurplus");
 		assertThat(runClass(plainBytes)).isEqualTo("3");
 	}
@@ -10919,26 +10607,13 @@ class JvmLispCompilerTest {
 	// pass as plain defmacro (eval.UserMacroExpander).
 	@Test
 	void compileAndRunUserMacroWithDestructuringLambdaList() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		String program = """
 				(defmacro with-pair ((a b) &body body) `(let ((,a 1) (,b 2)) ,@body))
 				(defmacro scaled (x &key (by 1)) `(* ,x ,by))
 				(print (with-pair (p q) (+ p q)))
 				(print (scaled 5 :by 3))
-				"""));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			assertThat(baos.toString().trim()).isEqualTo("3\n15");
-		}
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("3\n15");
 	}
 
 	@Test
@@ -11058,130 +10733,95 @@ class JvmLispCompilerTest {
 		// Under a package using no cl it is the package's own variable, which nothing
 		// defines: a read signals unbound-variable where it runs -- as a read and as a
 		// capture.
-		assertThat(compileAndRun("(defpackage :rv-nocl (:use)) (in-package :rv-nocl)"
+		assertThat(compileAndRunReported("(defpackage :rv-nocl (:use)) (in-package :rv-nocl)"
 				+ " (cl:print (cl:handler-case car (cl:unbound-variable () :unbound)))"
 				+ " (cl:print (cl:handler-case (cl:funcall (cl:lambda () pi)) (cl:unbound-variable () :unbound)))"))
 			.isEqualTo(":UNBOUND\n:UNBOUND");
 	}
 
 	@Test
-	void compileRequireOrProvideNotConsumedByInlinerThrows() {
-		// A literal top-level require/provide is consumed by the compile-time
-		// LoadInliner pass (cli); one that reaches the compiler (nested, or a unit test
-		// bypassing the pass) is a hard error -- unlike load, the compiled runtime
-		// reader cannot execute it.
-		assertThatThrownBy(() -> compileAndRun("(if t (require :util))"))
-			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("REQUIRE is only supported as a literal top-level form");
-		assertThatThrownBy(() -> compileAndRun("(if t (provide :util))"))
-			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("PROVIDE is only supported as a literal top-level form");
-	}
-
-	// read is prelude rontolisp over read-char / unread-char, so a program that calls
-	// it needs the prelude splice AND the pushback-cell rewrite, in the CLI's order.
-	private String compileAndRunRead(String lispCode) throws Exception {
-		return compileAndRun(am.ik.rontolisp.eval.UnreadCharLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode))));
-	}
-
-	// read-line tests. The pre-passes are the CLI pipeline's: read is prelude
-	// rontolisp over read-char / unread-char, and its scanner's own call sites reach
-	// the pushback cell only through UnreadCharLibrary -- exactly the order
-	// CompileFrontend runs them in. A program naming neither is returned unchanged.
-	private String compileAndRunWithStdin(String lispCode, String stdin) throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.UnreadCharLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode)));
-		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos);
-					var _ = ThreadStdio.in(new ByteArrayInputStream(stdin.getBytes(StandardCharsets.UTF_8)))) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			return baos.toString().trim();
+	void compileRequireOrProvideAMacroExpandsToThrows() {
+		// The front end consumes a literal top-level require/provide and lowers a nested
+		// one (LoadInlinerTest); one a macro expands to reaches the compiler, a hard
+		// error -- unlike load, the compiled runtime reader cannot execute it.
+		for (String operator : List.of("REQUIRE", "PROVIDE")) {
+			assertThatThrownBy(
+					() -> compile("(defmacro module (m) (list '%s m)) (if t (module :util))".formatted(operator)))
+				.isInstanceOf(UnsupportedOperationException.class)
+				.hasMessageContaining(operator + " is only supported as a literal top-level form");
 		}
 	}
 
 	@Test
 	void compileAndRunReadLine() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read-line))", "hello\n")).isEqualTo("\"hello\"");
+		assertThat(compileAndRun("(print (read-line))", "hello\n")).isEqualTo("\"hello\"");
 	}
 
 	@Test
 	void compileAndRunReadLineEof() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (null (read-line)))", "")).isEqualTo("T");
+		assertThat(compileAndRun("(print (null (read-line)))", "")).isEqualTo("T");
 	}
 
 	@Test
 	void compileAndRunReadLineStringp() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (stringp (read-line)))", "hello\n")).isEqualTo("T");
+		assertThat(compileAndRun("(print (stringp (read-line)))", "hello\n")).isEqualTo("T");
 	}
 
 	// === read ===
 
 	@Test
 	void compileAndRunReadInteger() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "42\n")).isEqualTo("42");
+		assertThat(compileAndRun("(print (read))", "42\n")).isEqualTo("42");
 	}
 
 	@Test
 	void compileAndRunReadNegativeInteger() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "-7\n")).isEqualTo("-7");
+		assertThat(compileAndRun("(print (read))", "-7\n")).isEqualTo("-7");
 	}
 
 	@Test
 	void compileAndRunReadBigInteger() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "100000000000000000000\n"))
-			.isEqualTo("100000000000000000000");
+		assertThat(compileAndRun("(print (read))", "100000000000000000000\n")).isEqualTo("100000000000000000000");
 	}
 
 	@Test
 	void compileAndRunReadFloat() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "3.14\n")).isEqualTo("3.14");
+		assertThat(compileAndRun("(print (read))", "3.14\n")).isEqualTo("3.14");
 	}
 
 	@Test
 	void compileAndRunReadSymbol() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "foo\n")).isEqualTo("FOO");
+		assertThat(compileAndRun("(print (read))", "foo\n")).isEqualTo("FOO");
 	}
 
 	@Test
 	void compileAndRunReadString() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "\"hello\"\n")).isEqualTo("\"hello\"");
+		assertThat(compileAndRun("(print (read))", "\"hello\"\n")).isEqualTo("\"hello\"");
 	}
 
 	@Test
 	void compileAndRunReadList() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "(+ 1 2)\n")).isEqualTo("(+ 1 2)");
+		assertThat(compileAndRun("(print (read))", "(+ 1 2)\n")).isEqualTo("(+ 1 2)");
 	}
 
 	@Test
 	void compileAndRunReadCarList() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (car (read)))", "(a b c)\n")).isEqualTo("A");
+		assertThat(compileAndRun("(print (car (read)))", "(a b c)\n")).isEqualTo("A");
 	}
 
 	@Test
 	void compileAndRunReadQuote() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "'x\n")).isEqualTo("'X");
+		assertThat(compileAndRun("(print (read))", "'x\n")).isEqualTo("'X");
 	}
 
 	@Test
 	void compileAndRunReadNil() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (null (read)))", "nil\n")).isEqualTo("T");
+		assertThat(compileAndRun("(print (null (read)))", "nil\n")).isEqualTo("T");
 	}
 
 	@Test
 	void compileAndRunReadThenEval() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (eval (read)))", "(+ 1 2 3)\n")).isEqualTo("6");
+		assertThat(compileAndRun("(print (eval (read)))", "(+ 1 2 3)\n")).isEqualTo("6");
 	}
 
 	@Test
@@ -11201,7 +10841,7 @@ class JvmLispCompilerTest {
 	void compileEvalResolvesGlobalClosureViaReadFuncall() throws Exception {
 		// The exact playground scenario: define a closure global, then funcall it from
 		// an expression read at runtime.
-		assertThat(compileAndRunWithStdin(
+		assertThat(compileAndRun(
 				"(defun make-adder (n) (lambda (x) (+ x n))) (setq add10 (make-adder 10)) (print (eval (read)))",
 				"(funcall add10 100)\n"))
 			.isEqualTo("110");
@@ -11211,37 +10851,35 @@ class JvmLispCompilerTest {
 	void compileAndRunReadEof() throws Exception {
 		// eof-error-p defaults to t, so a bare read at end of input
 		// signals end-of-file; an explicit nil still answers the eof-value.
-		assertThat(compileAndRunWithStdin("(print (null (read nil nil)))", "")).isEqualTo("T");
-		assertThat(compileAndRunWithStdin("(print (handler-case (read) (end-of-file () :caught)))", ""))
-			.isEqualTo(":CAUGHT");
+		assertThat(compileAndRun("(print (null (read nil nil)))", "")).isEqualTo("T");
+		assertThat(compileAndRun("(print (handler-case (read) (end-of-file () :caught)))", "")).isEqualTo(":CAUGHT");
 	}
 
 	@Test
 	void compileAndRunReadSharpQuote() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "#'car\n")).isEqualTo("#'CAR");
+		assertThat(compileAndRun("(print (read))", "#'car\n")).isEqualTo("#'CAR");
 	}
 
 	@Test
 	void compileAndRunReadSharpQuoteThenEvalFuncall() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (eval (read)))", "(funcall #'+ 1 2)\n")).isEqualTo("3");
+		assertThat(compileAndRun("(print (eval (read)))", "(funcall #'+ 1 2)\n")).isEqualTo("3");
 	}
 
 	@Test
 	void compileAndRunReadSharpQuoteLambdaThenEval() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (eval (read)))", "(mapcar #'(lambda (x) (* x x)) '(1 2 3))\n"))
+		assertThat(compileAndRun("(print (eval (read)))", "(mapcar #'(lambda (x) (* x x)) '(1 2 3))\n"))
 			.isEqualTo("(1 4 9)");
 	}
 
 	@Test
 	void compileAndRunReadSkipsBlankAndCommentLines() throws Exception {
-		assertThat(compileAndRunWithStdin("(print (read))", "\n   \n; comment only\n42\n")).isEqualTo("42");
+		assertThat(compileAndRun("(print (read))", "\n   \n; comment only\n42\n")).isEqualTo("42");
 	}
 
 	@Test
 	void compileAndRunReadEvalPrintLoop() throws Exception {
 		String repl = "(setq form (read nil nil)) (while form (print (eval form)) (setq form (read nil nil)))";
-		assertThat(
-				compileAndRunWithStdin(repl, "(defun square (x) (* x x))\n(square 7)\n\n(mapcar #'square '(1 2 3))\n"))
+		assertThat(compileAndRun(repl, "(defun square (x) (* x x))\n(square 7)\n\n(mapcar #'square '(1 2 3))\n"))
 			.isEqualTo("SQUARE\n49\n(1 4 9)");
 	}
 
@@ -11253,7 +10891,7 @@ class JvmLispCompilerTest {
 		Files.writeString(lib, "(defun square (x) (* x x))\n(setq base 10)\n");
 		// Definitions from the loaded file live in the eval runtime's global env, so they
 		// are used through eval.
-		String code = "(load \"" + lib + "\") (print (eval '(square base)))";
+		String code = "(let ((lib \"" + lib + "\")) (load lib)) (print (eval '(square base)))";
 		assertThat(compileAndRun(code)).isEqualTo("100");
 	}
 
@@ -11261,7 +10899,7 @@ class JvmLispCompilerTest {
 	void compileAndRunLoadMultipleForms() throws Exception {
 		Path lib = tempDir.resolve("lib2.lisp");
 		Files.writeString(lib, "(defun inc (x) (+ x 1))\n(defun dbl (x) (* x 2))\n");
-		String code = "(load \"" + lib + "\") (print (eval '(dbl (inc 4))))";
+		String code = "(let ((lib \"" + lib + "\")) (load lib)) (print (eval '(dbl (inc 4))))";
 		assertThat(compileAndRun(code)).isEqualTo("10");
 		// A form that reads or loads itself leaves the rest of the file to be read.
 		Files.writeString(lib, """
@@ -11272,7 +10910,8 @@ class JvmLispCompilerTest {
 				(defvar *again* t)
 				(defun read-one (s) (handler-case (read-from-string s) (error () :refused)))
 				(defun load-again () (when *again* (setq *again* nil) (load "%1$s")))
-				(load "%1$s")""".formatted(lib))).isEqualTo("((A B) :REFUSED)\n((A B) :REFUSED)\n:LAST\n:LAST");
+				(let ((lib "%1$s")) (load lib))""".formatted(lib)))
+			.isEqualTo("((A B) :REFUSED)\n((A B) :REFUSED)\n:LAST\n:LAST");
 	}
 
 	@Test
@@ -11294,23 +10933,7 @@ class JvmLispCompilerTest {
 	// === dynamic mode (late binding) ===
 
 	private String compileAndRunDynamic(String lispCode) throws Exception {
-		List<LispVal> program = LispReader.readAllFromString(lispCode);
-		JvmLispCompiler compiler = JvmLispCompiler.builder().className("Test").dynamic(true).build();
-		byte[] classBytes = compiler.compile(program);
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			return baos.toString().trim();
-		}
+		return compileAndRun(new JvmSourceCompiler("Test").dynamic(true), lispCode);
 	}
 
 	@Test
@@ -11318,7 +10941,7 @@ class JvmLispCompilerTest {
 		Path lib = tempDir.resolve("fn.lisp");
 		Files.writeString(lib, "(defun cube (x) (* x x x))\n");
 		// (cube 3) is unknown at compile time; --dynamic resolves it at runtime.
-		String code = "(load \"" + lib + "\") (print (cube 3))";
+		String code = "(let ((lib \"" + lib + "\")) (load lib)) (print (cube 3))";
 		assertThat(compileAndRunDynamic(code)).isEqualTo("27");
 	}
 
@@ -11327,7 +10950,8 @@ class JvmLispCompilerTest {
 		Path lib = tempDir.resolve("fn2.lisp");
 		Files.writeString(lib, "(defun cube (x) (* x x x))\n(defun square (x) (* x x))\n");
 		// caller is compiled; its local n must reach the runtime-resolved cube/square.
-		String code = "(load \"" + lib + "\") (defun caller (n) (+ (cube n) (square n))) (print (caller 5))";
+		String code = "(let ((lib \"" + lib
+				+ "\")) (load lib)) (defun caller (n) (+ (cube n) (square n))) (print (caller 5))";
 		assertThat(compileAndRunDynamic(code)).isEqualTo("150");
 	}
 
@@ -11335,7 +10959,7 @@ class JvmLispCompilerTest {
 	void dynamicReferenceToLoadDefinedVariable() throws Exception {
 		Path lib = tempDir.resolve("var.lisp");
 		Files.writeString(lib, "(setq base 7)\n");
-		String code = "(load \"" + lib + "\") (print base)";
+		String code = "(let ((lib \"" + lib + "\")) (load lib)) (print base)";
 		assertThat(compileAndRunDynamic(code)).isEqualTo("7");
 	}
 
@@ -11609,15 +11233,12 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunALonePackageOperation() throws Exception {
 		// Each program's only package operation is delete-package / shadow /
-		// shadowing-import / unintern, through the CLI's front end: the helpers their
+		// shadowing-import / unintern: the helpers their
 		// prelude defuns reach (the baked package table, string<) must arrive without
 		// another package operation to bring them. The interpreter twin is
 		// LispEvaluatorTest#lonePackageOperation.
 		for (Map.Entry<String, String> lone : am.ik.rontolisp.LonePackageOperationFixture.PROGRAMS.entrySet()) {
-			assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(lone.getKey(),
-					am.ik.rontolisp.reader.Features.JVM, false, false)))
-				.as(lone.getKey())
-				.isEqualTo(lone.getValue());
+			assertThat(compileAndRun(lone.getKey())).as(lone.getKey()).isEqualTo(lone.getValue());
 		}
 	}
 
@@ -11628,8 +11249,7 @@ class JvmLispCompilerTest {
 		// package -- literal and computed names and designators alike. The twins are
 		// LispEvaluatorTest#findSymbolOfAnInheritedNameAnswersTheProvidingPackagesSymbol
 		// and WasmLispCompilerIntegrationTest#findSymbolOfAnInheritedName.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.InheritedFindSymbolFixture.PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.InheritedFindSymbolFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.InheritedFindSymbolFixture.EXPECTED);
 	}
 
@@ -11641,15 +11261,10 @@ class JvmLispCompilerTest {
 		// in dead code. So does one that comes to a call any other way. The twins are
 		// LispEvaluatorTest#aSymbolAPackageWalkProducesCallsItsFunction and
 		// WasmLispCompilerIntegrationTest#aSymbolAPackageWalkProducesCallsItsFunction.
-		assertThat(compileAndRun(
-				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(am.ik.rontolisp.PackageWalkDesignatorFixture.PROGRAM,
-						am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.PackageWalkDesignatorFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.PackageWalkDesignatorFixture.EXPECTED);
 		for (Map.Entry<String, String> arrival : am.ik.rontolisp.PackageWalkDesignatorFixture.ARRIVALS.entrySet()) {
-			assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(arrival.getKey(),
-					am.ik.rontolisp.reader.Features.JVM, false, false)))
-				.as(arrival.getKey())
-				.isEqualTo(arrival.getValue());
+			assertThat(compileAndRun(arrival.getKey())).as(arrival.getKey()).isEqualTo(arrival.getValue());
 		}
 	}
 
@@ -11660,8 +11275,7 @@ class JvmLispCompilerTest {
 		// the table of the standard names for it. The twins are
 		// LispEvaluatorTest#aComputedLookupOfAStandardNameAnswersTheClSymbol and
 		// WasmLispCompilerIntegrationTest#computedLookupOfAStandardName.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.StandardNameLookupFixture.PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.StandardNameLookupFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.StandardNameLookupFixture.EXPECTED);
 	}
 
@@ -11671,9 +11285,7 @@ class JvmLispCompilerTest {
 		// package using pkg inherits it, without cl too. The twins are
 		// LispEvaluatorTest#anExportOfAnInheritedStandardNameReExportsTheClSymbol and
 		// WasmLispCompilerIntegrationTest#exportOfAnInheritedStandardName.
-		assertThat(compileAndRun(
-				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(am.ik.rontolisp.ReExportedStandardNameFixture.PROGRAM,
-						am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.ReExportedStandardNameFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.ReExportedStandardNameFixture.EXPECTED);
 	}
 
@@ -11684,8 +11296,7 @@ class JvmLispCompilerTest {
 		// universe lists them. The twins are
 		// LispEvaluatorTest#packageWalksListTheCarCdrCompositions and
 		// WasmLispCompilerIntegrationTest#packageWalksListTheCarCdrCompositions.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess
-			.corpus(am.ik.rontolisp.CarCdrUniverseFixture.PROGRAM, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.CarCdrUniverseFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.CarCdrUniverseFixture.EXPECTED);
 	}
 
@@ -11696,9 +11307,7 @@ class JvmLispCompilerTest {
 		// joined once: the compile used to refuse it. The interpreter twin is
 		// LispEvaluatorTest#longStringConstant.
 		for (Map.Entry<String, String> program : am.ik.rontolisp.LongStringConstantFixture.PROGRAMS.entrySet()) {
-			assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program.getKey(),
-					am.ik.rontolisp.reader.Features.JVM, false, false)))
-				.as(program.getKey().substring(0, 60))
+			assertThat(compileAndRun(program.getKey())).as(program.getKey().substring(0, 60))
 				.isEqualTo(program.getValue());
 		}
 	}
@@ -11863,13 +11472,8 @@ class JvmLispCompilerTest {
 	@Test
 	void compileHttpHandlerImplementsHandlerInterface() throws Exception {
 		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		// The injected handle() calls the compiled %http-normalize-response, so this
-		// harness must splice http-server.lisp like the CLI (and every other
-		// compiler-driving serve harness) does.
-		byte[] classBytes = compiler.compile(am.ik.rontolisp.eval.HttpServerLibrary.process(
-				LispReader
-					.readAllFromString("(defun h (env) (list 200 nil (list \"ok\"))) (rontolisp:http-handler 'h)"),
-				false, am.ik.rontolisp.reader.Features.JVM));
+		byte[] classBytes = CompileFrontendAccess.compile(compiler,
+				"(defun h (env) (list 200 nil (list \"ok\"))) (rontolisp:http-handler 'h)");
 		Path classFile = tempDir.resolve("Test.class");
 		Files.write(classFile, classBytes);
 		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
@@ -11934,18 +11538,17 @@ class JvmLispCompilerTest {
 		// The Gray rewriter forwards :start / :end onto the dispatch helper, which
 		// honors them for an instance and carries them back into write-line for any
 		// other stream.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(defclass gw-wl (rontolisp:fundamental-character-output-stream) ((acc :initform "")))
-					(defmethod rontolisp:stream-write-string ((s gw-wl) str &optional start end)
-					  (setf (slot-value s 'acc)
-					        (concatenate 'string (slot-value s 'acc)
-					                     (subseq str (or start 0) (or end (length str)))))
-					  str)
-					(let ((s (make-instance 'gw-wl)))
-					  (print (write-line "hello" s :start 1 :end 3))
-					  (print (slot-value s 'acc)))
-					"""))))).isEqualTo("\"hello\"\n\"el\n\"");
+		assertThat(compileAndRun("""
+				(defclass gw-wl (rontolisp:fundamental-character-output-stream) ((acc :initform "")))
+				(defmethod rontolisp:stream-write-string ((s gw-wl) str &optional start end)
+				  (setf (slot-value s 'acc)
+				        (concatenate 'string (slot-value s 'acc)
+				                     (subseq str (or start 0) (or end (length str)))))
+				  str)
+				(let ((s (make-instance 'gw-wl)))
+				  (print (write-line "hello" s :start 1 :end 3))
+				  (print (slot-value s 'acc)))
+				""")).isEqualTo("\"hello\"\n\"el\n\"");
 	}
 
 	@SocketTest
@@ -12104,7 +11707,7 @@ class JvmLispCompilerTest {
 	void compileAndRunUsocketEchoOverLoopback() throws Exception {
 		// The Postmodern (cl-postgres) shape on the compiled backend: socket-connect
 		// with :element-type, socket-stream, stream I/O, socket-close.
-		assertThat(compileAndRunUsocket("""
+		assertThat(compileAndRun("""
 				(let* ((listener (usocket:socket-listen "127.0.0.1" usocket:*auto-port*))
 				       (port (usocket:get-local-port listener))
 				       (client (usocket:socket-connect "127.0.0.1" port :element-type '(unsigned-byte 8))))
@@ -12123,7 +11726,7 @@ class JvmLispCompilerTest {
 		// The wildcard listener only listens: a connection to 127.0.0.1:P would go to
 		// another test's 127.0.0.1:P listener before this one (.kb/tcp-sockets.md,
 		// "Socket tests").
-		assertThat(compileAndRunUsocket("""
+		assertThat(compileAndRun("""
 				(let ((w (usocket:socket-listen usocket:*wildcard-host* 0)))
 				  (print (> (usocket:get-local-port w) 0))
 				  (usocket:socket-close w))
@@ -12146,13 +11749,13 @@ class JvmLispCompilerTest {
 		// place rides the emitted _tcpSetTimeout (Socket.setSoTimeout) and FIRES, and
 		// listen probes the kernel receive buffer, so wait-for-input on a quiet socket
 		// waits its timeout.
-		assertThat(compileAndRunUsocket(am.ik.rontolisp.UsocketWaitFixture.PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.UsocketWaitFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.UsocketWaitFixture.EXPECTED);
 	}
 
 	@SocketTest
 	void compileAndRunUsocketWithMacrosEchoOverLoopback() throws Exception {
-		assertThat(compileAndRunUsocket("""
+		assertThat(compileAndRun("""
 				(usocket:with-socket-listener (listener "127.0.0.1" 0)
 				  (usocket:with-client-socket (client stream "127.0.0.1" (usocket:get-local-port listener))
 				    (write-line "ping" stream)
@@ -12382,9 +11985,7 @@ class JvmLispCompilerTest {
 						am.ik.rontolisp.RontolispNativeValueFixture.ASYNC_EXPECTED },
 				{ am.ik.rontolisp.RontolispNativeValueFixture.TLS_PROGRAM,
 						am.ik.rontolisp.RontolispNativeValueFixture.TLS_EXPECTED } }) {
-			assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(pair[0],
-					am.ik.rontolisp.reader.Features.JVM, false, false)))
-				.isEqualTo(pair[1]);
+			assertThat(compileAndRun(pair[0])).isEqualTo(pair[1]);
 		}
 	}
 
@@ -12454,7 +12055,7 @@ class JvmLispCompilerTest {
 		am.ik.rontolisp.TlsTestSupport.withTrustStore(() -> {
 			try (javax.net.ssl.SSLServerSocket server = am.ik.rontolisp.TlsTestSupport.newServerSocket()) {
 				Thread echo = am.ik.rontolisp.TlsTestSupport.startOneShotEchoServer(server);
-				List<LispVal> program = am.ik.rontolisp.cli.LoadInliner.inline(LispReader.readAllFromString("""
+				String program = """
 						(asdf:load-system "cl+ssl")
 						(cl+ssl:with-global-context ((cl+ssl:make-context) :auto-free-p t)
 						  (let* ((sock (usocket:socket-connect "127.0.0.1" %d))
@@ -12465,15 +12066,8 @@ class JvmLispCompilerTest {
 						    (let ((reply (read-line tls)))
 						      (close tls)
 						      (print reply))))
-						""".formatted(server.getLocalPort())), path -> {
-					throw new java.io.FileNotFoundException(path);
-				});
-				// The CLI pre-pass order: UserMacroExpander first (the shim's
-				// with-global-context is a defmacro), then prelude, then usocket.
-				assertThat(compileAndRun(
-						am.ik.rontolisp.eval.UsocketLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
-							.process(am.ik.rontolisp.eval.UserMacroExpander.expand(program)))))
-					.isEqualTo("\"GET / HTTP/1.1\"");
+						""".formatted(server.getLocalPort());
+				assertThat(compileAndRun(program)).isEqualTo("\"GET / HTTP/1.1\"");
 				echo.join();
 			}
 		});
@@ -12487,30 +12081,14 @@ class JvmLispCompilerTest {
 		// cannot see as references.
 		try (javax.net.ssl.SSLServerSocket server = am.ik.rontolisp.TlsTestSupport.newServerSocket()) {
 			Thread echo = am.ik.rontolisp.TlsTestSupport.startOneShotEchoServer(server);
-			List<LispVal> program = LispReader.readAllFromString("""
+			String program = """
 					(let ((client (rontolisp:tls-connect "127.0.0.1" %d :insecure t)))
 					  (write-line "hello optimized" client)
 					  (let ((reply (read-line client)))
 					    (close client)
 					    (print reply)))
-					""".formatted(server.getLocalPort()));
-			byte[] classBytes = JvmLispCompiler.builder()
-				.className("Test")
-				.optimize(OptimizeLevel.DEFAULT)
-				.build()
-				.compile(program);
-			Path classFile = tempDir.resolve("Test.class");
-			Files.write(classFile, classBytes);
-			try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-					ClassLoader.getSystemClassLoader())) {
-				Class<?> clazz = loader.loadClass("Test");
-				Method main = clazz.getMethod("main", String[].class);
-				ByteArrayOutputStream baos = new ByteArrayOutputStream();
-				try (var _ = ThreadStdio.out(baos)) {
-					main.invoke(null, (Object) new String[0]);
-				}
-				assertThat(baos.toString().trim()).isEqualTo("\"hello optimized\"");
-			}
+					""".formatted(server.getLocalPort());
+			assertThat(compileAndRun(program)).isEqualTo("\"hello optimized\"");
 			echo.join();
 		}
 	}
@@ -12568,7 +12146,7 @@ class JvmLispCompilerTest {
 				                            :displaced-index-offset 1))
 				(print (char-code (char *cvv* 1)))
 				""")).isEqualTo("(233 233 128512 128512)\n128512");
-		byte[] site = compileToBytes("""
+		byte[] site = compile("""
 				(defun cv-at (s i) (char s i))
 				(defun cv-code (s i) (char= (char s i) #\\a))
 				(print (char-code (cv-at (make-string 2 :initial-element #\\a) 1)))
@@ -12600,7 +12178,7 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAStringIndexRemembersTheLongestStringsItWalked() throws Exception {
 		Path dir = Files.createDirectories(this.tempDir.resolve("index"));
-		Files.write(dir.resolve("Test.class"), compileToBytes("(defun at (s i) (char s i)) (print (at \"ab\" 1))"));
+		Files.write(dir.resolve("Test.class"), compile("(defun at (s i) (char s i)) (print (at \"ab\" 1))"));
 		try (URLClassLoader loader = new URLClassLoader(new URL[] { dir.toUri().toURL() },
 				ClassLoader.getSystemClassLoader())) {
 			Class<?> program = loader.loadClass("Test");
@@ -12932,18 +12510,14 @@ class JvmLispCompilerTest {
 	void compileAndRunAHashTableHandsBackTheKeyAsFirstStored() throws Exception {
 		// The interpreter twin is
 		// LispEvaluatorTest#aHashTableHandsBackTheKeyAsFirstStored.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(HashTableKeyPrograms.PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(HashTableKeyPrograms.EXPECTED);
+		assertThat(compileAndRun(HashTableKeyPrograms.PROGRAM)).isEqualTo(HashTableKeyPrograms.EXPECTED);
 	}
 
 	@Test
 	void compileAndRunAHashTableWalksInInsertionOrderAndACopySharesItsStructure() throws Exception {
 		// The interpreter twin is
 		// LispEvaluatorTest#aHashTableWalksInInsertionOrderAndACopySharesItsStructure.
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(HashTableCopyPrograms.PROGRAM,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(HashTableCopyPrograms.EXPECTED);
+		assertThat(compileAndRun(HashTableCopyPrograms.PROGRAM)).isEqualTo(HashTableCopyPrograms.EXPECTED);
 	}
 
 	@Test
@@ -13417,8 +12991,10 @@ class JvmLispCompilerTest {
 		// exercise, on the JVM backend: array-element-type, make-array
 		// :adjustable/:fill-pointer,
 		// array-has-fill-pointer-p, fill-pointer, adjustable-array-p, array-total-size
-		// and row-major-aref cooperating.
-		assertThat(compileAndRun("""
+		// and row-major-aref cooperating. The compile reports %make-array-et: the wrapper
+		// of #'make-array calls it, and a program whose only computed element type is at
+		// a :fill-pointer site has %make-array-et-fp alone.
+		assertThat(compileAndRunReported("""
 				(defun copy-array (array &key
 				                   (element-type (array-element-type array))
 				                   (fill-pointer (and (array-has-fill-pointer-p array)
@@ -13567,8 +13143,7 @@ class JvmLispCompilerTest {
 		// Each '(1) below is a distinct datum by identity, so each gets its own slot.
 		java.util.function.IntFunction<Integer> poolEntries = n -> {
 			String quotes = String.join(" ", java.util.Collections.nCopies(n, "'(1)"));
-			byte[] classBytes = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-				.process(LispReader.readAllFromString("(print (length (list " + quotes + ")))")));
+			byte[] classBytes = compile("(print (length (list " + quotes + ")))");
 			return (((classBytes[8] & 0xff) << 8) | (classBytes[9] & 0xff)) - 1;
 		};
 		assertThat(poolEntries.apply(300)).isEqualTo(poolEntries.apply(3));
@@ -13580,8 +13155,7 @@ class JvmLispCompilerTest {
 		// fill (_qdSet) settles it under the class monitor: the first datum stored stays,
 		// and a later fill answers THAT one instead of its own, so the site hands every
 		// caller one object (.kb/quoted-data.md).
-		byte[] classBytes = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString("(defun %q () '(1 2)) (print (length (%q)))")));
+		byte[] classBytes = compile("(defun %q () '(1 2)) (print (length (%q)))");
 		Files.write(tempDir.resolve("Test.class"), classBytes);
 		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
 				ClassLoader.getSystemClassLoader())) {
@@ -13608,8 +13182,7 @@ class JvmLispCompilerTest {
 		// forced the gate check to ignore every wrapper-only dangling call. Each of
 		// those lowerings is gated on Ctx.usesArrays now, so nothing dangles and the
 		// check applies to wrappers too (.kb/adjustable-arrays.md).
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("(print (+ 1 2))")));
+		byte[] classBytes = compile("(print (+ 1 2))");
 		assertThat(unresolvedOwnCalls(classBytes)).isEmpty();
 	}
 
@@ -13644,8 +13217,7 @@ class JvmLispCompilerTest {
 		// self-check answered that by forcing the array gate on and re-running the whole
 		// compile, for a program with no array in it (.todo history: 13,654 B for this
 		// exact program before the fix).
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(print (mapcar (lambda (x) (* x x)) '(1 2 3)))"));
+		byte[] classBytes = compile("(print (mapcar (lambda (x) (* x x)) '(1 2 3)))");
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_aset1", "_aref1", "_arrayMake", "_charVecMake",
 				"_arrayDims");
 		// 8,295: _dbl's ratio arm is the correctly-rounded _ratToDouble (a BigInteger
@@ -13691,8 +13263,7 @@ class JvmLispCompilerTest {
 	void namingOneOfTheArrayWrappersBringsTheArrayRuntimeBack() throws Exception {
 		// The wrappers are gated on the reference, not deleted: a program that takes
 		// one of the ten as a value still works, and its wrapper's array arm is real.
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(print (funcall #'fill (make-array 3 :initial-element 0) 9))"));
+		byte[] classBytes = compile("(print (funcall #'fill (make-array 3 :initial-element 0) 9))");
 		assertThat(declaredMethodNames(classBytes)).contains("_aset1");
 		assertThat(runClass(classBytes)).isEqualTo("#(9 9 9)");
 	}
@@ -14125,7 +13696,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunLinalgConstructorsAndShape() throws Exception {
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(print (linalg:zeros 3))
 				(print (linalg:eye 2))
 				(print (linalg:arange 2 10 2))
@@ -14141,7 +13712,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunLinalgArithmeticAndReductions() throws Exception {
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(print (linalg:add (linalg:from-list '(1 2 3)) 10))
 				(print (linalg:mul (linalg:from-list '((1 2) (3 4))) (linalg:from-list '((5 6) (7 8)))))
 				(print (linalg:emap (lambda (x) (* x x)) (linalg:arange 4)))
@@ -14161,7 +13732,7 @@ class JvmLispCompilerTest {
 		// power-of-two matrices whose float results are exact and print identically on
 		// every backend (a general 2x2 inverse would carry roundoff that WASM prints at
 		// fewer significant digits). det of a non-singular matrix stays a clean double.
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(print (linalg:det (linalg:from-list '((1 2) (3 4)))))
 				(print (linalg:inv (linalg:from-list '((4 0) (2 4)))))
 				(print (linalg:solve (linalg:from-list '((4 0) (2 4))) (linalg:from-list '(8 8))))
@@ -14246,7 +13817,7 @@ class JvmLispCompilerTest {
 		// The deep-learning-from-scratch additions: numpy axis/keepdims reductions,
 		// reshape -1 inference, the seeded Wichmann-Hill RNG (bit-identical on every
 		// backend), and the indexing/selection/comparison helpers.
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(defparameter *m* (linalg:from-list '((1 2 3) (4 5 6))))
 				(print (linalg:sum *m* :axis 0))
 				(print (linalg:sum *m* :axis -1 :keepdims t))
@@ -14287,7 +13858,7 @@ class JvmLispCompilerTest {
 		// permutation; the 2-argument call declines the --simd transpose kernel),
 		// np.pad's constant-0 mode, and the internal rank-4 %la-im2col/%la-col2im
 		// pair behind the convolution examples.
-		assertThat(compileAndRunLinalg(
+		assertThat(compileAndRun(
 				"""
 						(defparameter *x* (linalg:reshape (linalg:arange 24) '(2 3 4)))
 						(print (linalg:shape (linalg:transpose *x* '(1 0 2))))
@@ -14316,7 +13887,7 @@ class JvmLispCompilerTest {
 		// triu / tril, the stacked (rank >= 3) matmul, var / std / power / where and
 		// the softmax pair. The last softmax is the masked-attention idiom -- an
 		// -infinity through where -> amax -> exp -> div must weigh exactly 0.0.
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(defparameter *m* (linalg:reshape (linalg:arange 6) '(2 3)))
 				(print (linalg:expand-dims #(1 2 3) 0))
 				(print (linalg:squeeze #2A((1 2 3))))
@@ -14354,7 +13925,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunLinalgRankThreeElementwise() throws Exception {
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(defparameter *c* (linalg:reshape (linalg:arange 8) '(2 2 2)))
 				(print *c*)
 				(print (linalg:add *c* 10))
@@ -14376,7 +13947,7 @@ class JvmLispCompilerTest {
 		// numpy general broadcasting between arrays of different shapes: trailing
 		// axes align, and an axis of extent 1 (or a missing leading axis) stretches.
 		// The result keeps the FIRST array operand's width.
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(print (linalg:mul #2A((1 2) (3 4)) #(10 20)))
 				(print (linalg:add #2A((1 2) (3 4)) #2A((100) (200))))
 				(print (linalg:sub #(1 2) #d(1.0)))
@@ -14394,7 +13965,7 @@ class JvmLispCompilerTest {
 		// with first-order one-sided ends over a uniform scalar spacing or a
 		// non-uniform coordinate vector. All sample values differentiate exactly,
 		// so the printed doubles are identical on every backend.
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(print (linalg:diff #(1 2 4 7 0)))
 				(print (linalg:diff #(1 2 4 7 0) :n 2))
 				(print (linalg:diff #2A((1 3 6) (0 5 6))))
@@ -14414,7 +13985,7 @@ class JvmLispCompilerTest {
 		// mixed-width --simd error on a following vec:matvec). Double stays the default.
 		// f32-exact values (integers / halves) so the printed form is byte-identical to
 		// the interpreter and WASM.
-		assertThat(compileAndRunLinalg("""
+		assertThat(compileAndRun("""
 				(print (linalg:zeros '(2 2) :element-type 'single-float))
 				(print (linalg:zeros '(2 2)))
 				(print (linalg:arange 0 8 2 :element-type 'single-float))
@@ -14437,7 +14008,7 @@ class JvmLispCompilerTest {
 		// the broadcast bias gets its unbroadcast (summed) gradient, and torch:no-grad
 		// keeps a result off the tape. All values exact, so the output is
 		// byte-identical on every backend.
-		assertThat(compileAndRunTorch("""
+		assertThat(compileAndRun("""
 				(defparameter *w* (torch:tensor '(1.0 2.0) :requires-grad t))
 				(defparameter *b* (torch:tensor 0.5 :requires-grad t))
 				(defparameter *x* (torch:tensor #2A((1.0 2.0) (3.0 4.0))))
@@ -14461,7 +14032,7 @@ class JvmLispCompilerTest {
 		// (torch's default width, .kb/torch.md), and a #f element prints at its
 		// stored width, so the printed result is byte-identical on every backend
 		// (also the ci-spec torch-fit-cross-backend case).
-		assertThat(compileAndRunTorch("""
+		assertThat(compileAndRun("""
 				(defparameter *w* (torch:tensor '(0.0) :requires-grad t))
 				(defparameter *x* (torch:tensor '(1.0 2.0)))
 				(defparameter *y* (torch:tensor '(2.0 4.0)))
@@ -14483,7 +14054,7 @@ class JvmLispCompilerTest {
 		// gradient of every differentiable op matches central differences. The
 		// closures the tape is made of are the part most likely to diverge between
 		// backends, so the whole table runs compiled too.
-		assertThat(compileAndRunTorch(am.ik.rontolisp.testsupport.TorchGradcheck.PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.testsupport.TorchGradcheck.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.testsupport.TorchGradcheck.EXPECTED);
 	}
 
@@ -14494,7 +14065,7 @@ class JvmLispCompilerTest {
 		// exercises the whole module layer compiled -- the fields walk, the forward
 		// closures, torch:zero-grad on a module and the in-place torch:set-data
 		// update inside torch:no-grad.
-		assertThat(compileAndRunTorch(am.ik.rontolisp.testsupport.TorchGradcheck.NN_TRAINING_PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.testsupport.TorchGradcheck.NN_TRAINING_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.testsupport.TorchGradcheck.NN_TRAINING_EXPECTED);
 	}
 
@@ -14505,7 +14076,7 @@ class JvmLispCompilerTest {
 		// so a tensor renders identically everywhere -- which the tagged vectors they
 		// replaced could not do (one slot is a backward closure). The identity lines
 		// pin eq/eql/member on a record instance.
-		assertThat(compileAndRunTorch(am.ik.rontolisp.testsupport.TorchGradcheck.RECORD_PRINT_PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.testsupport.TorchGradcheck.RECORD_PRINT_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.testsupport.TorchGradcheck.RECORD_PRINT_EXPECTED);
 	}
 
@@ -14516,7 +14087,7 @@ class JvmLispCompilerTest {
 		// through a full forward and backward pass, while linalg keeps its double
 		// default. Compiled, the packed representation is picked statically, so a
 		// missed origination site shows up as a DOUBLE-FLOAT line here.
-		assertThat(compileAndRunTorch(am.ik.rontolisp.testsupport.TorchGradcheck.ELEMENT_TYPE_PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.testsupport.TorchGradcheck.ELEMENT_TYPE_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.testsupport.TorchGradcheck.ELEMENT_TYPE_EXPECTED);
 	}
 
@@ -14524,7 +14095,7 @@ class JvmLispCompilerTest {
 	void compileAndRunTorchFusedCompositions() throws Exception {
 		// TorchGradcheck.FUSED_PROGRAM: the fused torch nodes (.kb/torch.md) against the
 		// compositions they replaced, bit for bit, on the compiled backend.
-		assertThat(compileAndRunTorch(am.ik.rontolisp.testsupport.TorchGradcheck.FUSED_PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.testsupport.TorchGradcheck.FUSED_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.testsupport.TorchGradcheck.FUSED_EXPECTED);
 	}
 
@@ -14533,7 +14104,7 @@ class JvmLispCompilerTest {
 		// TorchGradcheck.ATTENTION_PROGRAM: the scale and mask views torch:softmax folds
 		// into one node (2026-09-02) against the materialized chain, bit for bit, on the
 		// compiled backend.
-		assertThat(compileAndRunTorch(am.ik.rontolisp.testsupport.TorchGradcheck.ATTENTION_PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.testsupport.TorchGradcheck.ATTENTION_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.testsupport.TorchGradcheck.ATTENTION_EXPECTED);
 	}
 
@@ -14541,7 +14112,7 @@ class JvmLispCompilerTest {
 	void compileAndRunTorchTransposeView() throws Exception {
 		// TorchGradcheck.VIEW_PROGRAM: the transpose view torch:matmul reads in place
 		// against the materialized transpose, bit for bit, on the compiled backend.
-		assertThat(compileAndRunTorch(am.ik.rontolisp.testsupport.TorchGradcheck.VIEW_PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.testsupport.TorchGradcheck.VIEW_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.testsupport.TorchGradcheck.VIEW_EXPECTED);
 	}
 
@@ -14552,17 +14123,17 @@ class JvmLispCompilerTest {
 		// and the residual-vs-plain identity-learning experiment -- the in-place
 		// element-wise parameter update compiled, plus the step-fn closure the
 		// optimizer record dispatches through.
-		assertThat(compileAndRunTorch(am.ik.rontolisp.testsupport.TorchGradcheck.OPTIMIZER_PROGRAM))
+		assertThat(compileAndRun(am.ik.rontolisp.testsupport.TorchGradcheck.OPTIMIZER_PROGRAM))
 			.isEqualTo(am.ik.rontolisp.testsupport.TorchGradcheck.OPTIMIZER_EXPECTED);
 	}
 
 	@Test
 	void compileAndRunJsonParseReturnsHashTablesAndVectors() throws Exception {
-		assertThat(compileAndRunJson("""
+		assertThat(compileAndRun("""
 				(let ((h (rontolisp:json-parse "{\\"name\\": \\"rontolisp\\", \\"n\\": 2}")))
 				  (print (list (gethash "name" h) (gethash "n" h))))
 				""")).isEqualTo("(\"rontolisp\" 2)");
-		assertThat(compileAndRunJson(
+		assertThat(compileAndRun(
 				"(print (gethash \"b\" (gethash \"a\" (rontolisp:json-parse \"{\\\"a\\\": {\\\"b\\\": [1, true, null]}}\"))))"))
 			.isEqualTo("#(1 T NULL)");
 	}
@@ -14572,13 +14143,13 @@ class JvmLispCompilerTest {
 		// rl:/la: are built-in nicknames for rontolisp/linalg; the library pre-passes
 		// scan the program before package resolution, so they must recognize the
 		// nickname spellings or the splice never fires and compilation fails.
-		assertThat(compileAndRunJson("(print (gethash \"a\" (rl:json-parse \"{\\\"a\\\": 7}\")))")).isEqualTo("7");
-		assertThat(compileAndRunLinalg("(print (la:to-list (la:from-list '(1 2 3))))")).isEqualTo("(1.0 2.0 3.0)");
+		assertThat(compileAndRun("(print (gethash \"a\" (rl:json-parse \"{\\\"a\\\": 7}\")))")).isEqualTo("7");
+		assertThat(compileAndRun("(print (la:to-list (la:from-list '(1 2 3))))")).isEqualTo("(1.0 2.0 3.0)");
 	}
 
 	@Test
 	void compileAndRunJsonParseScalarsAndEscapes() throws Exception {
-		assertThat(compileAndRunJson("""
+		assertThat(compileAndRun("""
 				(print (rontolisp:json-parse "42"))
 				(print (rontolisp:json-parse "-3.5"))
 				(print (rontolisp:json-parse "1e3"))
@@ -14591,7 +14162,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunJsonParseObjectsAreHashTables() throws Exception {
-		assertThat(compileAndRunJson("""
+		assertThat(compileAndRun("""
 				(print (gethash "content-type"
 				                (rontolisp:json-parse "{\\"content-type\\": \\"text/html\\"}")))
 				""")).isEqualTo("\"text/html\"");
@@ -14599,7 +14170,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunJsonStringify() throws Exception {
-		assertThat(compileAndRunJson("""
+		assertThat(compileAndRun("""
 				(print (rontolisp:json-stringify (list 1 (list 2 3) nil)))
 				(print (rontolisp:json-stringify (vector t 'null 1.5)))
 				(print (rontolisp:json-stringify 3/2))
@@ -14611,14 +14182,14 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunJsonRoundTrip() throws Exception {
-		assertThat(compileAndRunJson(
+		assertThat(compileAndRun(
 				"(print (rontolisp:json-stringify (rontolisp:json-parse \"{\\\"deep\\\": {\\\"list\\\": [{\\\"k\\\": \\\"v\\\"}, 2.5, true]}}\")))"))
 			.isEqualTo("\"{\\\"deep\\\":{\\\"list\\\":[{\\\"k\\\":\\\"v\\\"},2.5,true]}}\"");
 	}
 
 	@Test
 	void compileAndRunJsonFunctionsAreFirstClass() throws Exception {
-		assertThat(compileAndRunJson("""
+		assertThat(compileAndRun("""
 				(print (funcall #'rontolisp:json-stringify (list 1 2)))
 				(print (funcall #'rontolisp:json-parse "[7]"))
 				""")).isEqualTo("\"[1,2]\"\n#(7)");
@@ -14626,7 +14197,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunJsonDoubleColonQualifierNamesTheSameFunctions() throws Exception {
-		assertThat(compileAndRunJson("""
+		assertThat(compileAndRun("""
 				(print (rontolisp::json-stringify (list 1 2 3)))
 				(print (gethash "n" (rontolisp::json-parse "{\\"n\\": 5}")))
 				""")).isEqualTo("\"[1,2,3]\"\n5");
@@ -14635,13 +14206,12 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunPlistAndAlistHashTable() throws Exception {
 		// single-key objects: hash-table iteration order is backend-specific
-		List<LispVal> program = am.ik.rontolisp.eval.JsonLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(print (rontolisp:json-stringify (rontolisp:plist-hash-table (list :name "x"))))
-					(print (rontolisp:hash-table-plist (rontolisp:plist-hash-table (list :a 5))))
-					(print (rontolisp:json-stringify (rontolisp:alist-hash-table (list (cons "msg" "hi")))))
-					(print (rontolisp:hash-table-alist (rontolisp:alist-hash-table (list (cons "k" 7)))))
-					""")));
+		String program = """
+				(print (rontolisp:json-stringify (rontolisp:plist-hash-table (list :name "x"))))
+				(print (rontolisp:hash-table-plist (rontolisp:plist-hash-table (list :a 5))))
+				(print (rontolisp:json-stringify (rontolisp:alist-hash-table (list (cons "msg" "hi")))))
+				(print (rontolisp:hash-table-alist (rontolisp:alist-hash-table (list (cons "k" 7)))))
+				""";
 		assertThat(compileAndRun(program))
 			.isEqualTo("\"{\\\"name\\\":\\\"x\\\"}\"\n(:A 5)\n\"{\\\"msg\\\":\\\"hi\\\"}\"\n((\"k\" . 7))");
 	}
@@ -14649,11 +14219,11 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunAlistPlistAndPlistAlist() throws Exception {
 		// no hash table in between, so the order is deterministic on every backend
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String program = """
 				(print (rontolisp:alist-plist (list (cons :a 1) (cons :b 2))))
 				(print (rontolisp:plist-alist (list :a 1 :b 2)))
 				(print (rontolisp:alist-plist (rontolisp:plist-alist (list :x 1 :y 2))))
-				"""));
+				""";
 		assertThat(compileAndRun(program)).isEqualTo("(:A 1 :B 2)\n((:A . 1) (:B . 2))\n(:X 1 :Y 2)");
 	}
 
@@ -14661,7 +14231,7 @@ class JvmLispCompilerTest {
 	void compileAndRunJsonStringifyClosInstance() throws Exception {
 		// CLOS instance -> object (slots in definition order), a hash-table slot
 		// nests as an object, a list slot as an array -- matching jzon
-		assertThat(compileAndRunJson("""
+		assertThat(compileAndRun("""
 				(defclass json-resp () ((status :initarg :status) (headers :initarg :headers) (items :initarg :items)))
 				(let ((h (make-hash-table :test 'equal)))
 				  (setf (gethash "content-type" h) "application/json")
@@ -14673,7 +14243,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunUrlDecodeAndEncode() throws Exception {
-		assertThat(compileAndRunUrl("""
+		assertThat(compileAndRun("""
 				(print (rontolisp:url-decode "Will+it+work%3F"))
 				(print (rontolisp:url-decode "%E3%81%82%E3%81%84"))
 				(print (rontolisp:url-encode "a b/c~d"))
@@ -14684,7 +14254,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunQueryParamsAndQueryParam() throws Exception {
-		assertThat(compileAndRunUrl("""
+		assertThat(compileAndRun("""
 				(print (rontolisp:query-params "a=1&b=two&flag"))
 				(print (rontolisp:query-params nil))
 				(print (rontolisp:query-param "a=1&name=ronto%20lisp" "name"))
@@ -14694,7 +14264,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunUrlPathAndUrlQuery() throws Exception {
-		assertThat(compileAndRunUrl("""
+		assertThat(compileAndRun("""
 				(print (rontolisp:url-path "/get?a=1"))
 				(print (rontolisp:url-query "/get?a=1"))
 				(print (rontolisp:url-query "/get"))
@@ -14703,7 +14273,7 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunUrlFunctionsAreFirstClass() throws Exception {
-		assertThat(compileAndRunUrl("""
+		assertThat(compileAndRun("""
 				(print (mapcar #'rontolisp:url-decode (list "a%2Bb" "1+2")))
 				(print (funcall #'rontolisp:url-encode "x y"))
 				""")).isEqualTo("(\"a+b\" \"1 2\")\n\"x%20y\"");
@@ -14751,8 +14321,7 @@ class JvmLispCompilerTest {
 		// and the (+ a b) wrapper); 8,940 since car/cdr name themselves (the &optional
 		// walk's _car/_cdr, and _opTypeErr's funnel-typed arm); 9,011 since an
 		// out-of-range subscript's compound type rides _opTypeErr verbatim.
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(defun f (a &optional (b 2)) (+ a b)) (print (f 1))"));
+		byte[] classBytes = compile("(defun f (a &optional (b 2)) (+ a b)) (print (f 1))");
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_toMutStr", "_strToCharVec", "_length", "_scount");
 		assertThat(classBytes.length).isLessThan(9_100);
 		assertThat(runClass(classBytes)).isEqualTo("3");
@@ -14764,8 +14333,7 @@ class JvmLispCompilerTest {
 		// text only feeds %string-concat, and prin1-to-string's mutable-result wrap
 		// brought the array runtime along -- 14,218 -> 10,138 B for this program (CLI
 		// -o).
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(defun k (a &key (b 2)) (+ a b)) (print (k 1 :b 3))"));
+		byte[] classBytes = compile("(defun k (a &key (b 2)) (+ a b)) (print (k 1 :b 3))");
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_toMutStr", "_strToCharVec");
 		assertThat(runClass(classBytes)).isEqualTo("4");
 		assertThat(compileAndRun("""
@@ -14810,8 +14378,8 @@ class JvmLispCompilerTest {
 		// check reads, so a call that passes b conses nothing; the UNSUPPLIED marker a
 		// short call passes lives behind _unsupp, which a class without an optional
 		// never declares (JvmUnsupplied).
-		byte[] withOptionals = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(
-				"(defun opt-f (a &optional b (c 3)) (list a b c)) (print (list (opt-f 1) (opt-f 1 2 4)))"));
+		byte[] withOptionals = compile(
+				"(defun opt-f (a &optional b (c 3)) (list a b c)) (print (list (opt-f 1) (opt-f 1 2 4)))");
 		assertThat(java.lang.classfile.ClassFile.of()
 			.parse(withOptionals)
 			.methods()
@@ -14821,8 +14389,7 @@ class JvmLispCompilerTest {
 			.toList()).containsExactly("(" + "Ljava/lang/Object;".repeat(4) + ")Ljava/lang/Object;");
 		assertThat(declaredMethodNames(withOptionals)).contains("_unsupp", "_unsuppInit");
 		assertThat(runClass(withOptionals)).isEqualTo("((1 NIL 3) (1 2 4))");
-		byte[] withoutOptionals = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(defun opt-g (a &rest r) (list a r)) (print (opt-g 1 2))"));
+		byte[] withoutOptionals = compile("(defun opt-g (a &rest r) (list a r)) (print (opt-g 1 2))");
 		assertThat(declaredMethodNames(withoutOptionals)).doesNotContain("_unsupp", "_unsuppInit");
 		assertThat(declaredFieldNames(withoutOptionals)).doesNotContain("_unsupplied");
 	}
@@ -14874,8 +14441,7 @@ class JvmLispCompilerTest {
 				(defun dn (x) (list (or x (rontolisp::%java-npe))))
 				(p (list (dn 1) (handler-case (dn nil) (error (e) (princ-to-string e)))))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program)));
+		byte[] classBytes = compile(program);
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			// A value's or tests its first operand where it stands, a dup, not a local;
 			// the Java subset's null failure is the class's shared helper.
@@ -14978,9 +14544,7 @@ class JvmLispCompilerTest {
 	void compileAndRunAMethodNotCongruentWithItsGenericIsRefusedWhereItIsAdded() throws Exception {
 		// The JVM twin of
 		// LispEvaluatorTest#aMethodNotCongruentWithItsGenericIsRefusedWhereItIsAdded.
-		assertThat(compileAndRun(
-				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(am.ik.rontolisp.LambdaListCongruenceFixture.PROGRAM,
-						am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.LambdaListCongruenceFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.LambdaListCongruenceFixture.EXPECTED);
 	}
 
@@ -14997,8 +14561,7 @@ class JvmLispCompilerTest {
 			ByteArrayOutputStream err = new ByteArrayOutputStream();
 			Throwable cause;
 			try (var _ = ThreadStdio.err(err)) {
-				cause = catchThrowable(() -> compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program[0],
-						am.ik.rontolisp.reader.Features.JVM, false, false)));
+				cause = catchThrowable(() -> compileAndRun(program[0]));
 			}
 			String report = program[1].substring("Unhandled condition: ".length());
 			assertThat(err.toString()).contains("warning: " + report + "; compiled as a call-time program-error")
@@ -15075,7 +14638,7 @@ class JvmLispCompilerTest {
 	// keyword map in the real case) can travel into compiled code at all.
 	@Test
 	void compileAndRunLiteralObjectDumpedByMakeLoadForm() throws Exception {
-		assertThat(compileAndRunExpanded("""
+		assertThat(compileAndRun("""
 				(defclass box () ((name :initarg :name :accessor box-name) (cache :initarg :cache)))
 				(defmethod make-load-form ((b box) &optional env)
 				  (declare (ignore env))
@@ -15091,7 +14654,7 @@ class JvmLispCompilerTest {
 	// half that keeps every #S(...) literal in every other program travelling as before.
 	@Test
 	void compileRefusesALiteralObjectWithNoMakeLoadFormMethod() {
-		assertThatThrownBy(() -> compileAndRunExpanded("""
+		assertThatThrownBy(() -> compileAndRun("""
 				(defclass box () ((name :initarg :name :accessor box-name) (cache :initarg :cache)))
 				(defparameter *box* (make-instance 'box :name "dumped" :cache (make-hash-table)))
 				(defmacro splice-box () *box*)
@@ -15104,7 +14667,7 @@ class JvmLispCompilerTest {
 	// gets the built-in answer rather than an error.
 	@Test
 	void compileAndRunMakeLoadFormSavingSlots() throws Exception {
-		assertThat(compileAndRunExpanded("""
+		assertThat(compileAndRun("""
 				(defstruct pt x y)
 				(defmethod make-load-form ((p pt) &optional env)
 				  (make-load-form-saving-slots p :environment env))
@@ -15247,8 +14810,7 @@ class JvmLispCompilerTest {
 				(print (te (lambda () (copy-point nil))))
 				(let ((p (make-point :x 1))) (setf (point-y p) 2) (incf (point-x p)) (print (list p (copy-point p))))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program)));
+		byte[] classBytes = compile(program);
 		assertThat(java.lang.classfile.ClassFile.of().parse(classBytes).methods())
 			.filteredOn(method -> method.code()
 				.orElseThrow()
@@ -15275,13 +14837,13 @@ class JvmLispCompilerTest {
 		// pruning and leaves a %struct-definition marker in the stream; this pass
 		// re-runs the registration from the marker, so setf places, the predicate and
 		// construction still compile with the unreferenced accessors pruned.
-		java.util.List<LispVal> pruned = am.ik.rontolisp.eval.LibraryDefunPruner.prune(LispReader.readAllFromString("""
+		String pruned = """
 				(defstruct (torch::rec (:%intern-package "TORCH")) a b c)
 				(setq r (torch::make-rec :a 1 :b 2 :c 3))
 				(setf (torch::rec-a r) 10)
 				(print (torch::rec-a r))
 				(print (torch::rec-p r))
-				"""));
+				""";
 		assertThat(compileAndRun(pruned)).isEqualTo("10\nT");
 	}
 
@@ -15318,13 +14880,12 @@ class JvmLispCompilerTest {
 		// Interpreter parity (the LispEvaluatorTest twin): symbol-value and eval resolve
 		// a special through its variable -- this thread's active _d$ cell, else _g$ --
 		// never through the eval runtime's _genv mirror, which no binding restores; an
-		// eval'd setq stores where setq does. Through the front end, which gives the
-		// program the rows of the macros an eval'd form names (push, pop).
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SOURCE)))
+		// eval'd setq stores where setq does.
+		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.EXPECTED);
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE)))
+		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.SET_SOURCE))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.SET_EXPECTED);
-		assertThat(compileAndRun(fixtureProgram(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_SOURCE)))
+		assertThat(compileAndRun(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_SOURCE))
 			.isEqualTo(am.ik.rontolisp.SpecialReadByNameFixture.BUILT_EXPECTED);
 	}
 
@@ -15406,33 +14967,28 @@ class JvmLispCompilerTest {
 		// a definer gives a value keeps the plain representation and the plain read, so
 		// such a program compiles as it did.
 		String probe = "(defvar *ub*) (defun ub-p () (boundp '*ub*)) (print (let ((*ub* 1)) (ub-p)))";
-		byte[] tracked = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(probe)));
+		byte[] tracked = compile(probe);
 		assertThat(declaredFieldNames(tracked)).contains("_unbound");
 		assertThat(declaredMethodNames(tracked)).doesNotContain("_dbound", "_envLookup");
 		assertThat(fieldReadsIn(tracked, "UB-P", "_unbound")).isOne();
 		assertThat(runClass(tracked)).isEqualTo("T");
-		byte[] threaded = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(probe + " (rontolisp:jvm-export 'ub-p :params '() :returns :bool)")));
+		byte[] threaded = compile(probe + " (rontolisp:jvm-export 'ub-p :params '() :returns :bool)");
 		assertThat(declaredFieldNames(threaded)).contains("_unbound");
 		assertThat(declaredMethodNames(threaded)).contains("_dbound");
 		assertThat(ownCallsIn(threaded, "UB-P", "_dbound")).isOne();
 		assertThat(ownCallsIn(threaded, "UB-P", "_envLookup")).isZero();
 		assertThat(runClass(threaded)).isEqualTo("T");
-		byte[] neverBound = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString("(defvar *ub*) (defun ub-p () (boundp '*ub*)) (print (ub-p))")));
+		byte[] neverBound = compile("(defvar *ub*) (defun ub-p () (boundp '*ub*)) (print (ub-p))");
 		assertThat(declaredFieldNames(neverBound)).contains("_unbound");
 		assertThat(declaredMethodNames(neverBound)).doesNotContain("_dbound", "_envLookup");
 		String unprobed = "(defvar *ub*) (defun ub-p () *ub*) (print (let ((*ub* 1)) (ub-p)))";
-		byte[] read = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(unprobed)));
+		byte[] read = compile(unprobed);
 		assertThat(declaredFieldNames(read)).contains("_unbound");
 		assertThat(declaredMethodNames(read)).contains("_bound").doesNotContain("_dbound");
 		assertThat(ownCallsIn(read, "UB-P", "_bound")).isOne();
 		assertThat(runClass(read)).isEqualTo("1");
-		byte[] valued = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString("(defvar *ub* 0) (defun ub-p () (boundp '*ub*)) (defun ub-r () *ub*)"
-					+ " (print (let ((*ub* 1)) (list (ub-p) (ub-r))))")));
+		byte[] valued = compile("(defvar *ub* 0) (defun ub-p () (boundp '*ub*)) (defun ub-r () *ub*)"
+				+ " (print (let ((*ub* 1)) (list (ub-p) (ub-r))))");
 		assertThat(declaredFieldNames(valued)).doesNotContain("_unbound");
 		assertThat(declaredMethodNames(valued)).doesNotContain("_dbound", "_bound");
 		assertThat(runClass(valued)).isEqualTo("(T 1)");
@@ -15447,16 +15003,14 @@ class JvmLispCompilerTest {
 		// starts as the UNBOUND marker and the read passes the value through _bound,
 		// which signals the unbound-variable naming it (compiler/ReadBeforeStore).
 		String assigned = "(setq *rb* 0) (defun rb-inc () (setq *rb* (+ *rb* 1))) (rb-inc) (rb-inc) (print *rb*)";
-		byte[] plain = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(assigned)));
+		byte[] plain = compile(assigned);
 		assertThat(declaredFieldNames(plain)).contains("_gr$*RB*").doesNotContain("_unbound");
 		assertThat(declaredMethodNames(plain)).doesNotContain("_bound");
 		assertThat(runClass(plain)).isEqualTo("2");
 		String early = "(defun rb-inc () (setq *rb* (+ *rb* 1)))"
 				+ " (print (handler-case (rb-inc) (unbound-variable () :unbound)))"
 				+ " (setq *rb* 0) (rb-inc) (rb-inc) (print *rb*)";
-		byte[] checked = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(early)));
+		byte[] checked = compile(early);
 		assertThat(declaredFieldNames(checked)).contains("_unbound").doesNotContain("_gr$*RB*");
 		assertThat(declaredMethodNames(checked)).contains("_bound");
 		assertThat(ownCallsIn(checked, "RB-INC", "_bound")).isOne();
@@ -15470,13 +15024,11 @@ class JvmLispCompilerTest {
 		// every boundp is one carries neither the eval runtime nor its mirror writes. A
 		// literal probe of a global a definer gives a value, here from a function, still
 		// reads the mirror and brings both back.
-		byte[] literal = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(am.ik.rontolisp.BoundpInBindingFixture.LITERAL_SOURCE)));
+		byte[] literal = compile(am.ik.rontolisp.BoundpInBindingFixture.LITERAL_SOURCE);
 		assertThat(declaredFieldNames(literal)).contains("_unbound");
 		assertThat(declaredMethodNames(literal)).doesNotContain("_eval", "_store", "_envLookup");
-		byte[] mixed = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString("(defvar *ub*) (defvar *nb* 0)"
-					+ " (defun ub-p () (list (boundp '*ub*) (boundp '*nb*))) (print (let ((*ub* 1)) (ub-p)))")));
+		byte[] mixed = compile("(defvar *ub*) (defvar *nb* 0)"
+				+ " (defun ub-p () (list (boundp '*ub*) (boundp '*nb*))) (print (let ((*ub* 1)) (ub-p)))");
 		assertThat(declaredMethodNames(mixed)).contains("_envLookup");
 		assertThat(fieldReadsIn(mixed, "UB-P", "_unbound")).isOne();
 		assertThat(runClass(mixed)).isEqualTo("(T T)");
@@ -15501,8 +15053,7 @@ class JvmLispCompilerTest {
 		source.append("(defun cb-four (a b c d) (list (boundp a) (boundp b) (boundp c) (boundp d)))\n");
 		source.append("(print (cb-bind7 (lambda () (cb-four '*cb7* '*cb8* '*cb199* (intern \"*CB7*\")))))\n");
 		source.append("(print (cb-four '*cb7* '*cb8* '*cb199* 'cb-none))\n");
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source.toString())));
+		byte[] classBytes = compile(source.toString());
 		assertThat(codeLengthOf(classBytes, "CB-FOUR")).isLessThan(200);
 		assertThat(ownCallsIn(classBytes, "CB-FOUR", "$pctBOUNDP-DYNAMIC")).isEqualTo(4);
 		List<String> dispatchers = declaredMethodNames(classBytes).stream()
@@ -15580,13 +15131,12 @@ class JvmLispCompilerTest {
 		// output. Same program, same answer, as
 		// LispEvaluatorTest#warnWritesToAGrayErrorOutput and
 		// WasmLispCompilerIntegrationTest#warnWritesToAGrayErrorOutput.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(defun quiet () (let ((*error-output* (make-broadcast-stream))) (warn "dropped") :quiet))
-					(print (quiet))
-					(print (with-output-to-string (s)
-					         (let ((*error-output* (make-broadcast-stream s))) (warn "kept ~a" 1))))
-					"""))))).isEqualTo(":QUIET\n\"WARNING: kept 1\n\"");
+		assertThat(compileAndRun("""
+				(defun quiet () (let ((*error-output* (make-broadcast-stream))) (warn "dropped") :quiet))
+				(print (quiet))
+				(print (with-output-to-string (s)
+				         (let ((*error-output* (make-broadcast-stream s))) (warn "kept ~a" 1))))
+				""")).isEqualTo(":QUIET\n\"WARNING: kept 1\n\"");
 	}
 
 	@Test
@@ -15594,36 +15144,34 @@ class JvmLispCompilerTest {
 		// broadcast-stream / two-way-stream / echo-stream / concatenated-stream are
 		// CL type names over the prelude Gray classes -- and a zero-component
 		// broadcast stream is a real broadcast stream, not the discarding sink.
-		// The Gray pre-pass splices the protocol the composite classes subclass,
-		// mirroring the CLI pipeline.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.GrayStreamsLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
-					(let ((b0 (make-broadcast-stream))
-					      (b1 (make-broadcast-stream (make-string-output-stream)))
-					      (tw (make-two-way-stream (make-string-input-stream "a")
-					                               (make-string-output-stream)))
-					      (es (make-echo-stream (make-string-input-stream "a")
-					                            (make-string-output-stream)))
-					      (cs (make-concatenated-stream (make-string-input-stream "a"))))
-					  (print (list (typep b0 'broadcast-stream)
-					               (typep b1 'broadcast-stream)
-					               (typep tw 'two-way-stream)
-					               (typep es 'echo-stream)
-					               (typep cs 'concatenated-stream)
-					               (typep b0 'two-way-stream)
-					               (typep tw 'broadcast-stream)
-					               (typep "s" 'broadcast-stream)
-					               (typep b0 'stream)
-					               (typep tw 'stream)
-					               (broadcast-stream-streams b0))))
-					(let ((b0 (make-broadcast-stream)))
-					  (print (list (file-length b0)
-					               (file-position b0)
-					               (file-string-length b0 "antidisestablishmentarianism")
-					               (stream-external-format b0))))
-					; with-open-stream closes an instance through the Gray dispatch
-					(print (with-open-stream (s (make-broadcast-stream)) 5))
-					"""))))).isEqualTo("(T T T T T NIL NIL NIL T T NIL)\n(0 0 1 :DEFAULT)\n5");
+		// The Gray pre-pass splices the protocol the composite classes subclass.
+		assertThat(compileAndRun("""
+				(let ((b0 (make-broadcast-stream))
+				      (b1 (make-broadcast-stream (make-string-output-stream)))
+				      (tw (make-two-way-stream (make-string-input-stream "a")
+				                               (make-string-output-stream)))
+				      (es (make-echo-stream (make-string-input-stream "a")
+				                            (make-string-output-stream)))
+				      (cs (make-concatenated-stream (make-string-input-stream "a"))))
+				  (print (list (typep b0 'broadcast-stream)
+				               (typep b1 'broadcast-stream)
+				               (typep tw 'two-way-stream)
+				               (typep es 'echo-stream)
+				               (typep cs 'concatenated-stream)
+				               (typep b0 'two-way-stream)
+				               (typep tw 'broadcast-stream)
+				               (typep "s" 'broadcast-stream)
+				               (typep b0 'stream)
+				               (typep tw 'stream)
+				               (broadcast-stream-streams b0))))
+				(let ((b0 (make-broadcast-stream)))
+				  (print (list (file-length b0)
+				               (file-position b0)
+				               (file-string-length b0 "antidisestablishmentarianism")
+				               (stream-external-format b0))))
+				; with-open-stream closes an instance through the Gray dispatch
+				(print (with-open-stream (s (make-broadcast-stream)) 5))
+				""")).isEqualTo("(T T T T T NIL NIL NIL T T NIL)\n(0 0 1 :DEFAULT)\n5");
 	}
 
 	@Test
@@ -15766,9 +15314,8 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunMacroCallingGenericAtExpansionTime() throws Exception {
 		// The cl-who pattern: a defmacro whose expansion-time helper chain calls a
-		// generic function (with an eql-specialized method). Pre-processed with
-		// UserMacroExpander like the CLI compile path.
-		assertThat(compileAndRun(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString("""
+		// generic function (with an eql-specialized method).
+		assertThat(compileAndRun("""
 				(defgeneric convert-tag (tag body)
 				  (:documentation "Convert a tag."))
 				(defmethod convert-tag (tag body)
@@ -15781,7 +15328,7 @@ class JvmLispCompilerTest {
 				(defmacro html (tag body) `(list ,@(process-tag tag body)))
 				(print (html "p" "hi"))
 				(print (html :br nil))
-				""")))).isEqualTo("(\"<\" \"p\" \">\" \"hi\" \"</\" \"p\" \">\")\n(\"<br/>\")");
+				""")).isEqualTo("(\"<\" \"p\" \">\" \"hi\" \"</\" \"p\" \">\")\n(\"<br/>\")");
 	}
 
 	@Test
@@ -15947,13 +15494,12 @@ class JvmLispCompilerTest {
 
 	@Test
 	void specialBindingsAreNeverCapturedAndLocalDeclarationsAreScoped() throws Exception {
-		// Interpreter parity (the LispEvaluatorTest twin), through the front end: a
+		// Interpreter parity (the LispEvaluatorTest twin): a
 		// special binding is the _d$ cell alone, so a closure reads the binding active
 		// when it runs, and a lexical binding of a name declared special elsewhere is
 		// renamed apart before the compile (SpecialDeclarationScoping), so its closure
 		// captures it (.kb/dynamic-special-variables.md).
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.SpecialBindingScopeFixture.SOURCE, am.ik.rontolisp.reader.Features.JVM, false, false)))
+		assertThat(compileAndRun(am.ik.rontolisp.SpecialBindingScopeFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.SpecialBindingScopeFixture.EXPECTED);
 	}
 
@@ -15975,8 +15521,7 @@ class JvmLispCompilerTest {
 		// _dbound either: no ThreadLocal is involved.
 		assertThat(compileAndRun(am.ik.rontolisp.ProbedUnboundGlobalFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.ProbedUnboundGlobalFixture.EXPECTED);
-		byte[] classBytes = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(am.ik.rontolisp.ProbedUnboundGlobalFixture.SOURCE)));
+		byte[] classBytes = compile(am.ik.rontolisp.ProbedUnboundGlobalFixture.SOURCE);
 		assertThat(declaredFieldNames(classBytes)).contains("_unbound");
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_eval", "_store", "_envLookup", "_dbound");
 	}
@@ -16076,8 +15621,7 @@ class JvmLispCompilerTest {
 		// accessor, cut into segments the JIT still compiles. Each site used to spell the
 		// 300-arm dispatch inline, ~10 KB, so the eight-site defun and top-level form
 		// overflowed the 64 KB method limit (.kb/dynamic-special-variables.md).
-		byte[] classBytes = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(am.ik.rontolisp.SymbolValueSiteFixture.SOURCE)));
+		byte[] classBytes = compile(am.ik.rontolisp.SymbolValueSiteFixture.SOURCE);
 		String entry = "$pctSYMBOL-VALUE-DYNAMIC";
 		String dispatch = "$pctGLOBAL-ACCESS";
 		assertThat(codeLengthOf(classBytes, "SVS-EIGHT")).isLessThan(500);
@@ -16101,8 +15645,7 @@ class JvmLispCompilerTest {
 		// 300 specials, so the four-site top-level form overflowed the 64 KB method
 		// limit (.kb/dynamic-special-variables.md). A computed set's name is checked to
 		// be a symbol at its site (compiler/OperandArgumentChecks), ~20 bytes each.
-		byte[] classBytes = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE)));
+		byte[] classBytes = compile(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE);
 		assertThat(codeLengthOf(classBytes, "PVS-FOUR")).isLessThan(1_000);
 		assertThat(ownCallsIn(classBytes, "PVS-FOUR", "$pctPROGV-BIND")).isEqualTo(4);
 		assertThat(codeLengthOf(classBytes, "PVS-SET-FOUR")).isLessThan(400);
@@ -16129,8 +15672,7 @@ class JvmLispCompilerTest {
 			.mapToObj(i -> "(defun (setf esf-" + i + ") (v c) (setf (car c) (list " + i + " v)))")
 			.collect(joining("\n", "", "\n"))
 				+ "(print (eval '(let ((c (list 0 0))) (setf (esf-0 c) :a) (setf (esf-499 (cdr c)) :z) c)))\n";
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source)));
+		byte[] classBytes = compile(source);
 		List<String> segments = declaredMethodNames(classBytes).stream()
 			.filter(m -> m.startsWith("$pctEVAL-SETF-"))
 			.toList();
@@ -16153,8 +15695,7 @@ class JvmLispCompilerTest {
 				(defun nd-h (s) (if (stringp s) (funcall (read-from-string s) 5) (nd-g s)))
 				(print (nd-h "identity"))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source)));
+		byte[] classBytes = compile(source);
 		List<String> dispatchers = declaredMethodNames(classBytes).stream()
 			.filter(m -> m.startsWith("_invoke_"))
 			.toList();
@@ -16226,8 +15767,7 @@ class JvmLispCompilerTest {
 				(defun who () *who*)
 				(defun bound () (let ((*who* :bound)) (list (who) (funcall (lambda () *who*)))))
 				""";
-		byte[] alone = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(binding + "(print (list (bound) (who)))")));
+		byte[] alone = compile(binding + "(print (list (bound) (who)))");
 		assertThat(declaredFieldNames(alone)).noneMatch(name -> name.startsWith("_d$"));
 		assertThat(declaredMethodNames(alone)).doesNotContain("_dget", "_dbind", "_dset");
 		assertThat(countOccurrences(alone, "java/lang/ThreadLocal")).isZero();
@@ -16245,16 +15785,13 @@ class JvmLispCompilerTest {
 		entries.put("the java: bridge", "(defun poke (o) (java:call o \"frobnicate\")) (print (bound))");
 		entries.put("an ffi: upcall", "(print (list (ffi:size :int) (bound)))");
 		for (Map.Entry<String, String> entry : entries.entrySet()) {
-			byte[] classBytes = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
-				.process(LispReader.readAllFromString(binding + entry.getValue())));
+			byte[] classBytes = compile(binding + entry.getValue());
 			assertThat(declaredFieldNames(classBytes)).as(entry.getKey()).contains("_d$*WHO*");
 			assertThat(declaredMethodNames(classBytes)).as(entry.getKey()).contains("_dget", "_dbind");
 			assertThat(fieldReadsIn(classBytes, "WHO", "_g$*WHO*")).as(entry.getKey()).isOne();
 			assertThat(ownCallsIn(classBytes, "WHO", "_dget")).as(entry.getKey()).isOne();
 		}
-		byte[] objc = new JvmLispCompiler("Test").compile(
-				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(binding + "(print (list (objc:objectp nil) (bound)))",
-						am.ik.rontolisp.reader.Features.JVM, false, false));
+		byte[] objc = compile(binding + "(print (list (objc:objectp nil) (bound)))");
 		assertThat(declaredFieldNames(objc)).as("an objc: callback").contains("_d$*WHO*");
 	}
 
@@ -16336,9 +15873,7 @@ class JvmLispCompilerTest {
 			evaluator.eval(form);
 		}
 		assertThat(interpreted.toString(StandardCharsets.UTF_8).trim()).isEqualTo(expected);
-		assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(program,
-				am.ik.rontolisp.reader.Features.JVM, false, false)))
-			.isEqualTo(expected);
+		assertThat(compileAndRun(program)).isEqualTo(expected);
 	}
 
 	@Test
@@ -16524,8 +16059,7 @@ class JvmLispCompilerTest {
 		// (UnknownFormatConversionException) and prints a systemic-compilation-failure
 		// warning into the program's stdout.
 		assertThat(JvmLispCompiler.mangleMethodName("linalg::%la-matmul")).isEqualTo("linalg$colon$colon$pctla-matmul");
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(defun %la-double (x) (* 2 x)) (print (%la-double 21))"));
+		byte[] classBytes = compile("(defun %la-double (x) (* 2 x)) (print (%la-double 21))");
 		assertThat(new String(classBytes, StandardCharsets.ISO_8859_1)).doesNotContain("%la-double")
 			.contains("$pctLA-DOUBLE");
 		assertThat(compileAndRun("(defun %la-double (x) (* 2 x)) (print (%la-double 21))")).isEqualTo("42");
@@ -16543,8 +16077,7 @@ class JvmLispCompilerTest {
 	@Test
 	void percentGlobalVariableNameIsMangledAway() throws Exception {
 		// Static field names go through the same mangler ("_g$" + mangleMethodName).
-		byte[] classBytes = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(defvar *%p* 7) (print *%p*)"));
+		byte[] classBytes = compile("(defvar *%p* 7) (print *%p*)");
 		assertThat(new String(classBytes, StandardCharsets.ISO_8859_1)).doesNotContain("_g$*%p*");
 		assertThat(compileAndRun("(defvar *%p* 7) (print *%p*)")).isEqualTo("7");
 	}
@@ -16643,19 +16176,11 @@ class JvmLispCompilerTest {
 			(rontolisp:wit-provide "wasi:keyvalue/store@0.2.0" #'memory-store)
 			""";
 
-	// wit-import tests run the compile-path pre-passes the CLI runs, in the CLI's order:
-	// WitImportInliner lowers the directive into ordinary defuns dispatching through the
-	// interface's provider (BEFORE macro expansion -- the (defpackage kv ...) it
-	// synthesizes
-	// must exist before any pass resolves a kv: call site), and WitLibrary then splices
+	// A directive's .wit resolves against the temp dir, as the CLI resolves it against
 	// the
-	// WIT runtime those %wit-call bodies land in. The prelude carries string<.
+	// source file's own directory.
 	private String compileAndRunWit(String lispCode) throws Exception {
-		List<LispVal> lowered = am.ik.rontolisp.eval.WitImportInliner.inline(LispReader.readAllFromString(lispCode),
-				tempDir.toString(), am.ik.rontolisp.compiler.WitExportDirective.Backend.OTHER,
-				am.ik.rontolisp.eval.SourceLoader.fileSystem());
-		return compileAndRun(am.ik.rontolisp.eval.WitLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(am.ik.rontolisp.eval.UserMacroExpander.expand(lowered))));
+		return compileAndRun(new JvmSourceCompiler("Test").baseDir(tempDir.toString()), lispCode);
 	}
 
 	// Writes a WIT into the temp dir -- the base directory compileAndRunWit resolves the
@@ -16799,13 +16324,13 @@ class JvmLispCompilerTest {
 		// keyword arguments and upcased data keywords all behave as on the
 		// interpreter.
 		am.ik.rontolisp.reader.Features upcase = am.ik.rontolisp.reader.Features.JVM;
-		String output = compileAndRun(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String output = compileAndRun("""
 				(DEFUN ADD2 (X) (+ X 2))
 				(PRINT (add2 40))
 				(PRINT (CDR (ASSOC "x" '(("x" . 1)) :TEST #'EQUAL)))
 				(PRINT (CDR (ASSOC :b '((:A . 1) (:B . 2)))))
 				(PRINT (SYMBOL-NAME :foo))
-				""", upcase)));
+				""");
 		assertThat(output).isEqualTo("42\n1\n2\n\"FOO\"");
 	}
 
@@ -16815,8 +16340,9 @@ class JvmLispCompilerTest {
 		// evalRuntimeElementTypePicksTheSameArrayAsALiteralOne, and the same program:
 		// a :element-type held in a VARIABLE reaches the representation, the remembered
 		// type and the zero fill a literal spelling would. This backend gets there
-		// through the %make-array-et prelude helper (compileAndRun splices the prelude
-		// like the CLI pipeline does), so both helper shapes are exercised -- the plain
+		// through the %make-array-et prelude helper, so both helper shapes are exercised
+		// --
+		// the plain
 		// one and the :fill-pointer one.
 		assertThat(compileAndRun("""
 				(defun mk (et) (make-array 4 :element-type et))
@@ -17135,7 +16661,7 @@ class JvmLispCompilerTest {
 		// not). First seen red in the ci-spec E2E corpus, whose concatenated program
 		// defines Gray classes.
 		String here = tempDir.toString().replace("\\", "\\\\");
-		assertThat(compileAndRunGray(
+		assertThat(compileAndRun(
 				"""
 						(defclass wbin-sink (rontolisp:fundamental-character-output-stream) ())
 						(with-open-file (o "%1$s/gbin.bin" :direction :output :element-type '(signed-byte 16) :if-exists :supersede)
@@ -17230,45 +16756,32 @@ class JvmLispCompilerTest {
 	void theOctetElementTypeSpellingsCompileToTheSameBytesAsUnsignedByte8() {
 		// bit, unsigned-byte, (unsigned-byte 3) and (integer 0 200) are all ONE octet,
 		// unsigned (StreamElementType): the leaf carries the widened '(unsigned-byte 8)
-		// and the class is the one the octet spelling always compiled to.
-		byte[] octet = JvmLispCompiler.builder().className("SameOctet").build().compile(LispReader.readAllFromString("""
-				(with-open-file (s "f.bin" :direction :output :element-type '(unsigned-byte 8)) (write-byte 65 s))
-				"""));
+		// and the class is the one the octet spelling always compiled to. Each program
+		// quotes BIT, which names the accessor too: its function value travels with it.
+		String program = "(print 'bit) (with-open-file (s \"f.bin\" :direction :output :element-type %s)"
+				+ " (write-byte 65 s))";
+		byte[] octet = compile(program.formatted("'(unsigned-byte 8)"));
 		for (String spelling : List.of("'bit", "'unsigned-byte", "'(unsigned-byte 3)", "'(integer 0 200)")) {
-			assertThat(JvmLispCompiler.builder()
-				.className("SameOctet")
-				.build()
-				.compile(LispReader.readAllFromString("(with-open-file (s \"f.bin\" :direction :output :element-type "
-						+ spelling + ") (write-byte 65 s))")))
-				.as(spelling)
-				.isEqualTo(octet);
+			assertThat(compile(program.formatted(spelling))).as(spelling).isEqualTo(octet);
 		}
 	}
 
 	@Test
-	void aLiteralWithOpenFileSpecCompilesToTheSameBytesAsBefore(@TempDir Path tempDir) {
+	void aLiteralWithOpenFileSpecCompilesToTheSameBytesAsBefore() {
 		// The runtime dispatch must cost a LITERAL spec nothing: the fold is what every
 		// existing program and every size-report number was measured on. A spec of
 		// literals and the positional open it folds to must therefore emit the same
 		// class.
-		List<LispVal> keyword = LispReader.readAllFromString("""
+		String keyword = """
 				(with-open-file (s "f.txt" :direction :output :element-type '(unsigned-byte 8))
 				  (write-byte 65 s))
-				""");
-		List<LispVal> positional = LispReader.readAllFromString("""
+				""";
+		String positional = """
 				(let ((s (open "f.txt" :output '(unsigned-byte 8))))
 				  (unwind-protect (write-byte 65 s) (close s)))
-				""");
-		byte[] folded = JvmLispCompiler.builder()
-			.className("SameOpen")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(keyword);
-		assertThat(folded).isEqualTo(JvmLispCompiler.builder()
-			.className("SameOpen")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(positional));
+				""";
+		byte[] folded = compile(keyword);
+		assertThat(folded).isEqualTo(compile(positional));
 	}
 
 	@Test
@@ -17281,20 +16794,12 @@ class JvmLispCompilerTest {
 		// levels, which the docs say -- this is what makes that
 		// statement checkable, and what fails the day someone gives the JVM backend
 		// another speed-for-size trade without saying so.
-		List<LispVal> program = LispReader.readAllFromString("""
+		String program = """
 				(defun pair (x) (list x x))
 				(print (pair 'hey))
-				""");
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Same")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Same")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+				""";
+		byte[] fast = compile(program);
+		byte[] small = compile(program, OptimizeLevel.SIZE);
 		assertThat(small).isEqualTo(fast);
 	}
 
@@ -17306,25 +16811,13 @@ class JvmLispCompilerTest {
 		// in OptimizeLevelTest); the other half is here, because "the levels agree"
 		// would satisfy the first half just as well and would mean the flip changed
 		// nothing.
-		List<LispVal> program = LispReader.readAllFromString("""
+		String program = """
 				(defun never-called (x) (* x x))
 				(print (+ 1 2))
-				""");
-		byte[] flagless = JvmLispCompiler.builder()
-			.className("Same")
-			.optimize(OptimizeLevel.parse(null))
-			.build()
-			.compile(program);
-		byte[] optimized = JvmLispCompiler.builder()
-			.className("Same")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] off = JvmLispCompiler.builder()
-			.className("Same")
-			.optimize(OptimizeLevel.parse("off"))
-			.build()
-			.compile(program);
+				""";
+		byte[] flagless = compile(program, OptimizeLevel.parse(null));
+		byte[] optimized = compile(program);
+		byte[] off = compile(program, OptimizeLevel.parse("off"));
 		assertThat(flagless).isEqualTo(optimized);
 		assertThat(off).isNotEqualTo(optimized);
 		assertThat(off.length).isGreaterThan(optimized.length);
@@ -17485,18 +16978,8 @@ class JvmLispCompilerTest {
 		// across the shapes it takes and the guards it fails -- and that --optimize=size
 		// (which declines the speed-for-size trades) compiles the same program to
 		// different bytes, i.e. the default build really did emit the typed loops.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(TYPED_LOOP_PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(TYPED_LOOP_PROGRAM);
+		byte[] small = compile(TYPED_LOOP_PROGRAM, OptimizeLevel.SIZE);
 		assertThat(small).isNotEqualTo(fast);
 		assertThat(runClass(fast)).isEqualTo(TYPED_LOOP_EXPECTED);
 		assertThat(runClass(small)).isEqualTo(TYPED_LOOP_EXPECTED);
@@ -17599,18 +17082,8 @@ class JvmLispCompilerTest {
 		// NaN comparison rule, a mixed Long/Double tree that BAILS off both fast paths,
 		// a bignum leaf, and mod/rem over floats (the generic helpers' own double
 		// branch, which the fused fallback lands in).
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(DOUBLE_ARITH_PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(DOUBLE_ARITH_PROGRAM);
+		byte[] small = compile(DOUBLE_ARITH_PROGRAM, OptimizeLevel.SIZE);
 		assertThat(runClass(fast)).isEqualTo(DOUBLE_ARITH_EXPECTED);
 		assertThat(runClass(small)).isEqualTo(DOUBLE_ARITH_EXPECTED);
 	}
@@ -17662,18 +17135,8 @@ class JvmLispCompilerTest {
 		// function (:STORE-TRAP / :READ-TRAP), the interpreter's answer at top level
 		// (bindings there keep the boxed representation), and compile-time widening for
 		// an integer LITERAL assigned to a declared float.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(DECLARED_FLOAT_PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(DECLARED_FLOAT_PROGRAM);
+		byte[] small = compile(DECLARED_FLOAT_PROGRAM, OptimizeLevel.SIZE);
 		assertThat(runClass(fast)).isEqualTo(DECLARED_FLOAT_EXPECTED);
 		assertThat(runClass(small)).isEqualTo(DECLARED_FLOAT_EXPECTED);
 	}
@@ -17932,18 +17395,8 @@ class JvmLispCompilerTest {
 		// global's representation does not follow another's. --optimize=size declines
 		// the trade, so the same program compiles without the extra fields and answers
 		// the same.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(RAW_GLOBAL_PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(RAW_GLOBAL_PROGRAM);
+		byte[] small = compile(RAW_GLOBAL_PROGRAM, OptimizeLevel.SIZE);
 		assertThat(declaredFieldNames(fast)).contains("_gr$G", "_gk$G", "_gr$ACC", "_gr$BIG", "_g$S");
 		assertThat(declaredFieldNames(fast)).noneMatch(name -> name.equals("_gr$S"));
 		assertThat(declaredFieldNames(small)).noneMatch(name -> name.startsWith("_gr$"));
@@ -17957,7 +17410,7 @@ class JvmLispCompilerTest {
 		// save/restore over the ONE _g$ field, and an eval runtime mirrors the BOX into
 		// _genv -- so neither name may split into a triple. Both programs assign an
 		// integer in a loop, which is the shape that would otherwise qualify.
-		List<LispVal> dynamicBinding = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String dynamicBinding = """
 				(defparameter *n* 0)
 				(defun show () *n*)
 				(setq *n* (+ *n* 1))
@@ -17967,30 +17420,22 @@ class JvmLispCompilerTest {
 				  (setq *n* (+ *n* 1))
 				  (print (show)))
 				(print (show))
-				"""));
-		byte[] dynamicBindingClass = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(dynamicBinding);
+				""";
+		byte[] dynamicBindingClass = compile(dynamicBinding);
 		assertThat(declaredFieldNames(dynamicBindingClass)).noneMatch(name -> name.startsWith("_gr$"));
 		assertThat(runClass(dynamicBindingClass)).isEqualTo("""
 				1
 				100
 				101
 				1""");
-		List<LispVal> evaluated = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String evaluated = """
 				(defparameter s 0)
 				(dotimes (i 5) (setq s (+ s i)))
 				(print (eval 's))
 				(setq s (+ s 100))
 				(print (eval 's))
-				"""));
-		byte[] evaluatedClass = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(evaluated);
+				""";
+		byte[] evaluatedClass = compile(evaluated);
 		assertThat(declaredFieldNames(evaluatedClass)).noneMatch(name -> name.startsWith("_gr$"));
 		assertThat(runClass(evaluatedClass)).isEqualTo("""
 				10
@@ -18014,24 +17459,9 @@ class JvmLispCompilerTest {
 		// call through a replaced name proper. Read-again's elt+1 does not substitute
 		// (its aref is over parameters), so the leaves its arguments registered are
 		// rolled back -- the shared read of k with them -- and k read again after it.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(INT_FUSION_PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
-		byte[] celled = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary
-				.process(LispReader.readAllFromString("(defun eval-it (x) (eval x))\n" + INT_FUSION_PROGRAM)));
+		byte[] fast = compile(INT_FUSION_PROGRAM);
+		byte[] small = compile(INT_FUSION_PROGRAM, OptimizeLevel.SIZE);
+		byte[] celled = compile("(defun eval-it (x) (eval x))\n" + INT_FUSION_PROGRAM);
 		assertThat(small).isNotEqualTo(fast);
 		assertThat(declaredMethodNames(fast)).anyMatch(name -> name.startsWith("_fx$"));
 		assertThat(declaredMethodNames(small)).noneMatch(name -> name.startsWith("_fx$"));
@@ -18073,18 +17503,9 @@ class JvmLispCompilerTest {
 		// which a wrapping LMUL computes exactly -- so an operand pair whose product
 		// leaves the long range never builds the bignum the lowering would mask back
 		// down. The size level (no fused site) must answer the same.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(MaskSignedFieldProgram.PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		String program = MaskSignedFieldProgram.PROGRAM;
+		byte[] fast = compile(program);
+		byte[] small = compile(program, OptimizeLevel.SIZE);
 		assertThat(fusedMethodsUsing(fast, java.lang.classfile.Opcode.LMUL)).isNotEmpty();
 		// A Java long >>> by a computed count, whose 2^64 - 1 mask no long holds, is one
 		// LUSHR.
@@ -18105,17 +17526,8 @@ class JvmLispCompilerTest {
 				(print (handler-case (step32 1.5 2) (type-error () :caught)))
 				""";
 		String expected = DeclaredIntegerProgram.EXPECTED + "\n:CAUGHT";
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(source);
+		byte[] small = compile(source, OptimizeLevel.SIZE);
 		java.lang.classfile.ClassModel model = java.lang.classfile.ClassFile.of().parse(fast);
 		List<String> stepCalls = new java.util.ArrayList<>();
 		for (java.lang.classfile.MethodModel method : model.methods()) {
@@ -18202,16 +17614,8 @@ class JvmLispCompilerTest {
 		String elementSource = source.replace(DeclaredIntegerProgram.ACCESSOR_STORES,
 				DeclaredIntegerProgram.ELEMENT_STORES);
 		assertThat(elementSource).isNotEqualTo(source);
-		List<LispVal> elementStores = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(elementSource));
-		assertThat(JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(elementStores)).isEqualTo(fast);
-		assertThat(
-				JvmLispCompiler.builder().className("Test").optimize(OptimizeLevel.SIZE).build().compile(elementStores))
-			.isEqualTo(small);
+		assertThat(compile(elementSource)).isEqualTo(fast);
+		assertThat(compile(elementSource, OptimizeLevel.SIZE)).isEqualTo(small);
 	}
 
 	/** A fused method: the names it calls and how many handlers it holds. */
@@ -18335,18 +17739,8 @@ class JvmLispCompilerTest {
 		// H-sum's declared variable has its storage resolved once: the read asks
 		// whether it is still the array's, and every other shape and value answers as
 		// before.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(GENERAL_ARRAY_LEAF_PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(GENERAL_ARRAY_LEAF_PROGRAM);
+		byte[] small = compile(GENERAL_ARRAY_LEAF_PROGRAM, OptimizeLevel.SIZE);
 		assertThat(declaredMethodNames(fast)).anyMatch(name -> name.startsWith("_fx$"));
 		assertThat(declaredMethodNames(small)).noneMatch(name -> name.startsWith("_fx$"));
 		// Of an array declared to hold (signed-byte 64) words the packed shape is taken
@@ -18401,18 +17795,8 @@ class JvmLispCompilerTest {
 		// of its own nor checks its variables in front of it (a probe). An index that
 		// overflows, is no integer or is out of range answers through the fallback what
 		// the size level (no fused site) answers.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(ARITHMETIC_INDEX_PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(ARITHMETIC_INDEX_PROGRAM);
+		byte[] small = compile(ARITHMETIC_INDEX_PROGRAM, OptimizeLevel.SIZE);
 		for (String function : List.of("TWO-OCTETS", "INDIRECT", "NEXT")) {
 			List<String> called = invokedMethodNames(fast, function);
 			assertThat(called).as(function).filteredOn(name -> name.startsWith("_fx$")).hasSize(1);
@@ -18500,35 +17884,14 @@ class JvmLispCompilerTest {
 		// two loops step a PROMOTED GLOBAL, whose triple lives in class fields rather
 		// than local slots: the inline step must read the flag and the raw half through
 		// the field-aware emitters, not as slots.
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(COUNTED_STEP_PROGRAM));
-		byte[] fast = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(program);
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(program);
+		byte[] fast = compile(COUNTED_STEP_PROGRAM);
+		byte[] small = compile(COUNTED_STEP_PROGRAM, OptimizeLevel.SIZE);
 		assertThat(runClass(fast)).isEqualTo(COUNTED_STEP_EXPECTED);
 		assertThat(runClass(small)).isEqualTo(COUNTED_STEP_EXPECTED);
 	}
 
 	private String runClass(byte[] classBytes) throws Exception {
-		Path classFile = tempDir.resolve("Test.class");
-		Files.write(classFile, classBytes);
-		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },
-				ClassLoader.getSystemClassLoader())) {
-			Class<?> clazz = loader.loadClass("Test");
-			Method main = clazz.getMethod("main", String[].class);
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			try (var _ = ThreadStdio.out(baos)) {
-				main.invoke(null, (Object) new String[0]);
-			}
-			return baos.toString().trim();
-		}
+		return run(classBytes, Map.of(), "");
 	}
 
 	@Test
@@ -18546,7 +17909,7 @@ class JvmLispCompilerTest {
 				(print (loop for probe-counter from 1 to 3 sum probe-counter))
 				(eval '(print mirrored-global))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
+		byte[] classBytes = compile(program);
 		// Exactly one: the top-level (setq mirrored-global 0). The let variable, the
 		// loop counter and the loop's accumulator temporary emit none.
 		assertThat(evalStoreCallsInTopLevel(classBytes)).isEqualTo(1);
@@ -18556,7 +17919,7 @@ class JvmLispCompilerTest {
 		// each call paid a walk of the eval global alist and 4,000 program globals
 		// made a package walk 300x slower. A function assigning a real global still
 		// mirrors it.
-		byte[] functions = compileToBytes("""
+		byte[] functions = compile("""
 				(defun mv-two () (values 1 2))
 				(defun set-global () (setq mirrored-global 2))
 				(print (multiple-value-list (mv-two)))
@@ -18580,7 +17943,7 @@ class JvmLispCompilerTest {
 				(setq *counter* 1)
 				(print *counter*)
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
+		byte[] classBytes = compile(program);
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_eval", "_apply", JvmTailBounce.APPLY_RAW_NAME,
 				"_store", "_envLookup", "_lookup");
 		assertThat(classBytes.length).isLessThan(8_000);
@@ -18594,8 +17957,7 @@ class JvmLispCompilerTest {
 		// program that takes one as a value still works. #'name is the one the reader
 		// writes; 'name is the one FunctionDesignators normalizes into it.
 		for (String designator : List.of("#'mapcar", "'mapcar")) {
-			byte[] classBytes = new JvmLispCompiler("Test")
-				.compile(LispReader.readAllFromString("(print (funcall " + designator + " #'1+ '(1 2 3)))"));
+			byte[] classBytes = compile("(print (funcall " + designator + " #'1+ '(1 2 3)))");
 			assertThat(declaredMethodNames(classBytes)).contains("_apply");
 			assertThat(runClass(classBytes)).isEqualTo("(2 3 4)");
 		}
@@ -18616,7 +17978,7 @@ class JvmLispCompilerTest {
 				(print (app (lambda (y) (+ y 1)) 2))
 				(print (app 'car '(9 8)))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
+		byte[] classBytes = compile(program);
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_eval", "_apply", JvmTailBounce.APPLY_RAW_NAME,
 				"_store", "_envLookup");
 		assertThat(runClass(classBytes)).isEqualTo("(1 2 3)\n3\n9");
@@ -18632,7 +17994,7 @@ class JvmLispCompilerTest {
 					"(defvar *f* '((:f . mapcar))) (print (mapcar (cdar *f*) '(1+) '((1 2))))", "((2 3))",
 					"(defvar *f* #(funcall)) (print (reduce (aref *f* 0) '(1+ 2)))", "3")
 			.entrySet()) {
-			byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program.getKey()));
+			byte[] classBytes = compile(program.getKey());
 			assertThat(declaredMethodNames(classBytes)).as(program.getKey()).containsAnyOf("_apply", "_applyRaw");
 			assertThat(runClass(classBytes)).as(program.getKey()).isEqualTo(program.getValue());
 		}
@@ -18650,7 +18012,7 @@ class JvmLispCompilerTest {
 				(print (ap #'+ '(1 2 3 4 5 6 7 8 9 10 11 12)))
 				(print (multiple-value-call (car (list #'list)) (values 1 2) (floor 7 2)))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
+		byte[] classBytes = compile(program);
 		assertThat(declaredMethodNames(classBytes)).contains(JvmTailBounce.APPLY_RAW_NAME)
 			.doesNotContain("_eval", "_store", "_envLookup");
 		assertThat(runClass(classBytes)).isEqualTo("(1 2)\n78\n(1 2 3 1)");
@@ -18663,7 +18025,7 @@ class JvmLispCompilerTest {
 				(print (apply #'k 1 2 '(3)))
 				(print (multiple-value-call #'k (values 1 2) 3))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
+		byte[] classBytes = compile(program);
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("_apply", JvmTailBounce.APPLY_RAW_NAME, "_eval");
 		assertThat(runClass(classBytes)).isEqualTo("(1 2 3)\n(1 2 3)");
 	}
@@ -18678,7 +18040,7 @@ class JvmLispCompilerTest {
 				(defun pred (x) (evenp x))
 				(print (mapcar (car (list 'pred)) '(2 3 4)))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
+		byte[] classBytes = compile(program);
 		assertThat(runClass(classBytes)).isEqualTo("(T NIL T)");
 	}
 
@@ -18690,16 +18052,16 @@ class JvmLispCompilerTest {
 		// whose tail leaves through the variable the callee arrived in is a value tail,
 		// and the same program runs a depth the plain call chain overflows on the JVM's
 		// sized worker.
-		byte[] direct = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] direct = compile("""
 				(defun f (n) (if (= n 0) 'done (f (- n 1))))
 				(print (f 100000))
-				"""));
+				""");
 		assertThat(declaredMethodNames(direct)).doesNotContain("_tramp", "_vtc2", "_vtcb2");
 		assertThat(runClass(direct)).isEqualTo("DONE");
-		byte[] bounced = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] bounced = compile("""
 				(defun g (self n) (if (= n 0) 'done (funcall self self (- n 1))))
 				(print (g (function g) 300000))
-				"""));
+				""");
 		assertThat(declaredMethodNames(bounced)).contains("_tramp", "_vtc2", "_vtcb2");
 		assertThat(valueTailSitesIn(bounced, "G")).isEqualTo(1);
 		assertThat(runClass(bounced)).isEqualTo("DONE");
@@ -18719,8 +18081,8 @@ class JvmLispCompilerTest {
 		calls.append("  (print acc))\n");
 		String bouncing = "(defun g (self n) (if (= n 0) 'done (funcall self self (- n 1))))\n"
 				+ "(print (g (function g) 3))\n";
-		byte[] direct = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(calls.toString()));
-		byte[] trampolined = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(calls + bouncing));
+		byte[] direct = compile(calls.toString());
+		byte[] trampolined = compile(calls + bouncing);
 		assertThat(declaredMethodNames(trampolined)).contains("_tramp", "_unw");
 		int growth = topLevelCodeLength(trampolined) - topLevelCodeLength(direct);
 		assertThat(growth).as("bytes the unwrap adds over %d call sites", sites).isLessThan(sites * 4 + 100);
@@ -18760,9 +18122,7 @@ class JvmLispCompilerTest {
 		// builds a bounce itself. The continuation's tail call of CTV-HOP is a direct
 		// call whose bounce passes on as the closure's own answer: unwrapped there, each
 		// round would keep the closure's frame under the trampoline it drives.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(CLOSURE_TAIL_CALLS));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		byte[] classBytes = compile(CLOSURE_TAIL_CALLS);
 		List<String> lambdas = declaredMethodNames(classBytes).stream().filter(n -> n.startsWith("_lambda_")).toList();
 		assertThat(lambdas.stream().filter(n -> valueTailSitesIn(classBytes, n) > 0).count())
 			.as("the self loop, the pair and the two states call through a value")
@@ -18781,7 +18141,7 @@ class JvmLispCompilerTest {
 		// where its tail calls such a defun directly (RB-HOP hands RB-IF's on): each runs
 		// a chain through a closure 300,000 rounds deep. A tail the mark reaches no such
 		// call through answers no bounce, so its callers carry no check.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(defun rb-if (f n) (if (> n -1) (funcall f n) :if))
 				(defun rb-progn (f n) (progn 1 (funcall f n)))
 				(defun rb-let (f n) (let ((m n)) (funcall f m)))
@@ -18809,8 +18169,8 @@ class JvmLispCompilerTest {
 				(defun rb-plain (n) (do ((i 0 (1+ i))) ((>= i n) i)))
 				(defun rb-callers (f) (list (rb-plain 3) (rb-if f -2)))
 				(print (rb-callers #'identity))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		assertThat(unwrapsAfterCallsTo(classBytes, "RB-HOP", "RB-IF")).as("RB-IF's bounce passes on").isZero();
 		assertThat(unwrapsAfterCallsTo(classBytes, "RB-CALLERS", "RB-PLAIN")).isZero();
 		assertThat(unwrapsAfterCallsTo(classBytes, "RB-CALLERS", "RB-IF")).isEqualTo(1);
@@ -18825,7 +18185,7 @@ class JvmLispCompilerTest {
 		// (JvmTailBounce.emitSpreadValueTail): a closure applying itself and a defun
 		// applying the closure that calls it run 1,000,000 deep. _apply itself still
 		// answers a real value, to a Java caller among others.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(let ((f nil))
 				  (setq f (lambda (n &rest more) (if (= n 0) (list :done more) (apply f (- n 1) more))))
 				  (print (funcall f 1000000 :a :b)))
@@ -18834,8 +18194,8 @@ class JvmLispCompilerTest {
 				  (setq k (lambda (n) (ap-step k n)))
 				  (print (funcall k 1000000)))
 				(print (apply (car (list #'list)) 1 '(2 3)))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		assertThat(ownCallsIn(classBytes, "_tramp", JvmTailBounce.APPLY_RAW_NAME)).isEqualTo(1);
 		assertThat(ownCallsIn(classBytes, "_apply", JvmTailBounce.APPLY_RAW_NAME)).isEqualTo(1);
 		assertThat(ownCallsIn(classBytes, JvmTailBounce.VALUE_TAIL_SPREAD_NAME, JvmTailBounce.APPLY_RAW_NAME))
@@ -18856,15 +18216,15 @@ class JvmLispCompilerTest {
 		// (funcall #'name ...) names its target: the call is the direct invokestatic its
 		// head-position spelling compiles to (JvmDesignatorCall), never a bounce, in a
 		// defun's tail and a closure's alike. A bounce of the callee passes on.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(defun lit-b (x) (list :b x))
 				(defun lit-a (x) (funcall #'lit-b x))
 				(defun lit-v (f x) (funcall f x))
 				(defun lit-c (f x) (if x (funcall #'lit-v f x) :none))
 				(print (list (lit-a 1) (funcall (lambda (y) (funcall #'lit-b y)) 2)
 				             (lit-c #'lit-a 3) (lit-c #'lit-a nil)))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		assertThat(valueTailSitesIn(classBytes, "LIT-A")).isZero();
 		assertThat(ownCallsIn(classBytes, "LIT-A", "LIT-B")).isEqualTo(1);
 		assertThat(valueTailSitesIn(classBytes, "LIT-C")).isZero();
@@ -18880,14 +18240,13 @@ class JvmLispCompilerTest {
 		// argument and _tramp -- with every dispatcher arity it names and the closures
 		// only those reach -- goes away, and the value tails' _vtc<n> with it, and the
 		// _vtcb<n> that makes their bounce.
-		byte[] none = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString("(print (mapcar (lambda (x) (* x x)) '(1 2 3)))"));
+		byte[] none = compile("(print (mapcar (lambda (x) (* x x)) '(1 2 3)))");
 		assertThat(declaredMethodNames(none)).contains("_unw").doesNotContain("_tramp", "_vtc1", "_vtcb1");
 		assertThat(codeLengthOf(none, "_unw")).isEqualTo(2);
 		assertThat(runClass(none)).isEqualTo("(1 4 9)");
-		byte[] live = new JvmLispCompiler("Test").compile(LispReader.readAllFromString("""
+		byte[] live = compile("""
 				(let ((f nil)) (setq f (lambda (n) (if (= n 0) :done (funcall f (- n 1))))) (print (funcall f 300000)))
-				"""));
+				""");
 		assertThat(declaredMethodNames(live)).contains("_unw", "_tramp", "_vtc1", "_vtcb1");
 		assertThat(runClass(live)).isEqualTo(":DONE");
 	}
@@ -18908,7 +18267,7 @@ class JvmLispCompilerTest {
 				    (dotimes (i n f) (let ((next f)) (setq f (lambda (x) (funcall next (+ x 1))))))))
 				(print (mapcar (lambda (n) (second (funcall (vtl-chain n) 0))) '(0 1 63 64 65 128 129 100000)))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
+		byte[] classBytes = compile(program);
 		assertThat(ownCallsIn(classBytes, "_vtc1", "_vtcd1")).isEqualTo(1);
 		assertThat(codeLengthOf(classBytes, "_vtc1")).as("load, add one, call, return").isEqualTo(9);
 		assertThat(ownCallsIn(classBytes, "_vtcd1", "_vtcb1")).as("the bounce past the limit").isEqualTo(1);
@@ -18946,28 +18305,23 @@ class JvmLispCompilerTest {
 		for (int k = 0; k < 300; k++) {
 			lambdas.append(" (lambda (x) (+ x ").append(k).append("))");
 		}
-		byte[] own = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(chain));
+		byte[] own = compile(chain);
 		assertThat(ownCallsIn(own, "_vtc1", "_vtcd1")).isEqualTo(1);
 		assertThat(ownCallsIn(own, "_vtc1", "_invoke_1")).isZero();
 		assertThat(ownCallsIn(own, "_tramp", "_invoke_1")).isEqualTo(1);
 		assertThat(ownCallsIn(own, "_tramp", "_vtcd1")).isZero();
 		assertThat(runClass(own)).isEqualTo("1000");
 		// The copy spends bytes on speed: --optimize=size declines it.
-		byte[] small = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(LispReader.readAllFromString(chain));
+		byte[] small = compile(chain, OptimizeLevel.SIZE);
 		assertThat(declaredMethodNames(small)).doesNotContain("_vtcd1");
 		assertThat(ownCallsIn(small, "_vtc1", "_invoke_1")).isEqualTo(1);
 		assertThat(runClass(small)).isEqualTo("1000");
-		byte[] routed = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(
-				chain + "(defvar *vtd-many* (list" + lambdas + "))\n(print (funcall (nth 299 *vtd-many*) 1))\n"));
+		byte[] routed = compile(
+				chain + "(defvar *vtd-many* (list" + lambdas + "))\n(print (funcall (nth 299 *vtd-many*) 1))\n");
 		assertThat(declaredMethodNames(routed)).contains("_invoke_1$0").doesNotContain("_vtcd1");
 		assertThat(ownCallsIn(routed, "_vtc1", "_invoke_1")).isEqualTo(1);
 		assertThat(runClass(routed)).isEqualTo("1000\n300");
-		byte[] shaken = new JvmLispCompiler("Test")
-			.compile(LispReader.readAllFromString(chain + "(defun vtd-unused () (list" + lambdas + "))\n"));
+		byte[] shaken = compile(chain + "(defun vtd-unused () (list" + lambdas + "))\n");
 		assertThat(declaredMethodNames(shaken)).doesNotContain("_invoke_1$0");
 		assertThat(ownCallsIn(shaken, "_vtc1", "_vtcd1")).isEqualTo(1);
 		assertThat(runClass(shaken)).isEqualTo("1000");
@@ -18995,7 +18349,7 @@ class JvmLispCompilerTest {
 				    (error () d)))
 				(print (loop for d in '(500 65 64 63 3) collect (list (vte-thrower d) (vte-finder d) (vte-erring d))))
 				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
+		byte[] classBytes = compile(program);
 		assertThat(runClass(classBytes)).isEqualTo("((500 500 500) (65 65 65) (64 64 64) (63 63 63) (3 3 3))");
 	}
 
@@ -19004,13 +18358,13 @@ class JvmLispCompilerTest {
 		// The binding a parameter named like a special makes is undone after the body
 		// returns, so the call in the body's tail runs inside it: no bounce, and the
 		// callee reads the argument (LambdaLists.toNative).
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(defvar *ctv-depth* :top)
 				(defun ctv-depth () *ctv-depth*)
 				(let ((reader (lambda () (ctv-depth))))
 				  (print (list (funcall (lambda (*ctv-depth*) (funcall reader)) 7) (ctv-depth))))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		List<String> binders = declaredMethodNames(classBytes).stream()
 			.filter(n -> n.startsWith("_lambda_") && ownCallsIn(classBytes, n, "_invoke_0") > 0)
 			.toList();
@@ -19025,12 +18379,12 @@ class JvmLispCompilerTest {
 		// own variable store the arguments into the parameter slots and jump back to the
 		// method's first instruction (.kb/jvm-self-tail-calls.md): no call is left, and
 		// a depth the frame-per-call chain overflowed on the 16 MiB worker runs.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(defun down (n) (if (= n 0) 'done (down (- n 1))))
 				(print (down 1000000))
 				(print (labels ((step (n acc) (if (= n 0) acc (step (- n 1) (+ acc 1))))) (step 1000000 0)))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		assertThat(ownCallsIn(classBytes, "DOWN", "DOWN")).isZero();
 		assertThat(jumpsToEntry(classBytes, "DOWN")).isEqualTo(1);
 		assertThat(declaredMethodNames(classBytes).stream()
@@ -19049,39 +18403,38 @@ class JvmLispCompilerTest {
 		// inside a special binding, an unwind-protect, a handler-case or a catch is no
 		// tail: the restore, the cleanup and the handler belong to its extent, so it
 		// stays a call.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(
-				"""
-						(defun collect (n acc) (if (= n 0) acc (collect (- n 1) (cons (lambda () n) acc))))
-						(print (mapcar #'funcall (collect 3 nil)))
-						(defun swap-loop (a b n) (if (= n 0) (list a b) (swap-loop b a (- n 1))))
-						(print (swap-loop 1 2 1000001))
-						(defun opt (n &optional (k 1)) (if (<= n 0) k (opt (- n k))))
-						(print (opt 1000000))
-						(defun key (n &key (k 1) acc) (if (<= n 0) (length acc) (key (- n k) :acc (cons n acc))))
-						(print (key 1000000))
-						(defun rst (n &rest r) (if (= n 0) r (rst (- n 1) n)))
-						(print (rst 1000000))
-						(defun ret (n) (if (= n 0) 'ret (return-from ret (ret (- n 1)))))
-						(print (ret 1000000))
-						(defun inner (n) (labels ((dec (x) (- x 1))) (let* ((m (dec n))) (the t (if (< m 0) 'inner (inner m))))))
-						(print (inner 1000000))
-						(defun fc (n) (block b (if (= n 0) (return-from b 'funcall)) (funcall #'fc (- n 1))))
-						(print (fc 1000000))
-						(defun mv (n) (if (= n 0) (values 1 2) (mv (- n 1))))
-						(print (multiple-value-list (mv 1000000)))
-						(defvar *depth* 'outer)
-						(defun show () *depth*)
-						(defun spec (n) (if (= n 0) (show) (let ((*depth* n)) (spec (- n 1)))))
-						(print (list (spec 3) *depth*))
-						(defvar *cleanups* 0)
-						(defun up (n) (if (= n 0) 'up (unwind-protect (up (- n 1)) (setq *cleanups* (+ *cleanups* 1)))))
-						(print (list (up 3) *cleanups*))
-						(defun hc (n) (if (= n 0) (error "boom") (handler-case (hc (- n 1)) (error () n))))
-						(print (hc 3))
-						(defun ct (n) (if (= n 0) (throw 'tag 'thrown) (catch 'tag (ct (- n 1)))))
-						(print (ct 3))
-						"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = """
+				(defun collect (n acc) (if (= n 0) acc (collect (- n 1) (cons (lambda () n) acc))))
+				(print (mapcar #'funcall (collect 3 nil)))
+				(defun swap-loop (a b n) (if (= n 0) (list a b) (swap-loop b a (- n 1))))
+				(print (swap-loop 1 2 1000001))
+				(defun opt (n &optional (k 1)) (if (<= n 0) k (opt (- n k))))
+				(print (opt 1000000))
+				(defun key (n &key (k 1) acc) (if (<= n 0) (length acc) (key (- n k) :acc (cons n acc))))
+				(print (key 1000000))
+				(defun rst (n &rest r) (if (= n 0) r (rst (- n 1) n)))
+				(print (rst 1000000))
+				(defun ret (n) (if (= n 0) 'ret (return-from ret (ret (- n 1)))))
+				(print (ret 1000000))
+				(defun inner (n) (labels ((dec (x) (- x 1))) (let* ((m (dec n))) (the t (if (< m 0) 'inner (inner m))))))
+				(print (inner 1000000))
+				(defun fc (n) (block b (if (= n 0) (return-from b 'funcall)) (funcall #'fc (- n 1))))
+				(print (fc 1000000))
+				(defun mv (n) (if (= n 0) (values 1 2) (mv (- n 1))))
+				(print (multiple-value-list (mv 1000000)))
+				(defvar *depth* 'outer)
+				(defun show () *depth*)
+				(defun spec (n) (if (= n 0) (show) (let ((*depth* n)) (spec (- n 1)))))
+				(print (list (spec 3) *depth*))
+				(defvar *cleanups* 0)
+				(defun up (n) (if (= n 0) 'up (unwind-protect (up (- n 1)) (setq *cleanups* (+ *cleanups* 1)))))
+				(print (list (up 3) *cleanups*))
+				(defun hc (n) (if (= n 0) (error "boom") (handler-case (hc (- n 1)) (error () n))))
+				(print (hc 3))
+				(defun ct (n) (if (= n 0) (throw 'tag 'thrown) (catch 'tag (ct (- n 1)))))
+				(print (ct 3))
+				""";
+		byte[] classBytes = compile(forms);
 		for (String looping : List.of("COLLECT", "SWAP-LOOP", "OPT", "KEY", "RST", "RET", "INNER", "FC", "MV")) {
 			assertThat(jumpsToEntry(classBytes, looping)).as(looping).isEqualTo(1);
 			assertThat(ownCallsIn(classBytes, looping, looping)).as(looping).isZero();
@@ -19114,34 +18467,33 @@ class JvmLispCompilerTest {
 		// call there is a jump, a call to a sibling is a jump inside the tail group, and
 		// a call through a value bounces. A special bound by a multiple-value-bind or by
 		// a lambda head's parameter, and a catch inside the loop body, keep the call.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(
-				"""
-						(defun vmvb (n) (multiple-value-bind (a b) (values n 1) (if (= a 0) :mvb (vmvb (- a b)))))
-						(defun vdb (n) (destructuring-bind (a b) (list n 1) (if (= a 0) :db (vdb (- a b)))))
-						(defun vsm (n) (symbol-macrolet ((m (- n 1))) (if (= n 0) :sm (vsm m))))
-						(defun vmvc (n) (if (= n 0) :mvc (multiple-value-call #'vmvc (- n 1))))
-						(defun vhead (n) (if (= n 0) :head ((lambda (k &optional (d 1)) (vhead (- k d))) n)))
-						(defun vdolist (n) (dolist (x (list 1)) (return (if (= n 0) :dolist (vdolist (- n 1))))))
-						(defun vloop (n) (loop for x in (list 1) do (return-from vloop (if (= n 0) :loop (vloop (- n 1))))))
-						(defun vprog (n) (prog ((m n)) (return (if (= m 0) :prog (vprog (- m 1))))))
-						(defun vdotimes (n) (dotimes (i 1) (return (if (= n 0) :dotimes (vdotimes (- n 1))))))
-						(print (list (vmvb 1000000) (vdb 1000000) (vsm 1000000) (vmvc 1000000) (vhead 1000000)
-						             (vdolist 1000000) (vloop 1000000) (vprog 1000000) (vdotimes 1000000)))
-						(defun mev? (n) (multiple-value-bind (m) (values n) (if (= m 0) t ((lambda (k) (mod? k)) (- m 1)))))
-						(defun mod? (n) (destructuring-bind (m) (list n) (if (= m 0) nil (mev? (- m 1)))))
-						(print (list (mev? 1000000) (mod? 1000000)))
-						(defun vval (f n) (destructuring-bind (m) (list n) (if (= m 0) :val (funcall f f (- m 1)))))
-						(print (vval #'vval 1000000))
-						(defvar *vd* 'outer)
-						(defun vshow () *vd*)
-						(defun vspec (n) (multiple-value-bind (*vd*) (values n) (if (= n 0) (vshow) (vspec (- n 1)))))
-						(print (list (vspec 3) *vd*))
-						(defun vhspec (n) (if (= n 0) (vshow) ((lambda (*vd*) (vhspec (- *vd* 1))) n)))
-						(print (list (vhspec 3) *vd*))
-						(defun vcatch (n) (dolist (x (list 1)) (catch 'k (return (if (= n 0) (throw 'k :caught) (vcatch (- n 1)))))))
-						(print (vcatch 3))
-						"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = """
+				(defun vmvb (n) (multiple-value-bind (a b) (values n 1) (if (= a 0) :mvb (vmvb (- a b)))))
+				(defun vdb (n) (destructuring-bind (a b) (list n 1) (if (= a 0) :db (vdb (- a b)))))
+				(defun vsm (n) (symbol-macrolet ((m (- n 1))) (if (= n 0) :sm (vsm m))))
+				(defun vmvc (n) (if (= n 0) :mvc (multiple-value-call #'vmvc (- n 1))))
+				(defun vhead (n) (if (= n 0) :head ((lambda (k &optional (d 1)) (vhead (- k d))) n)))
+				(defun vdolist (n) (dolist (x (list 1)) (return (if (= n 0) :dolist (vdolist (- n 1))))))
+				(defun vloop (n) (loop for x in (list 1) do (return-from vloop (if (= n 0) :loop (vloop (- n 1))))))
+				(defun vprog (n) (prog ((m n)) (return (if (= m 0) :prog (vprog (- m 1))))))
+				(defun vdotimes (n) (dotimes (i 1) (return (if (= n 0) :dotimes (vdotimes (- n 1))))))
+				(print (list (vmvb 1000000) (vdb 1000000) (vsm 1000000) (vmvc 1000000) (vhead 1000000)
+				             (vdolist 1000000) (vloop 1000000) (vprog 1000000) (vdotimes 1000000)))
+				(defun mev? (n) (multiple-value-bind (m) (values n) (if (= m 0) t ((lambda (k) (mod? k)) (- m 1)))))
+				(defun mod? (n) (destructuring-bind (m) (list n) (if (= m 0) nil (mev? (- m 1)))))
+				(print (list (mev? 1000000) (mod? 1000000)))
+				(defun vval (f n) (destructuring-bind (m) (list n) (if (= m 0) :val (funcall f f (- m 1)))))
+				(print (vval #'vval 1000000))
+				(defvar *vd* 'outer)
+				(defun vshow () *vd*)
+				(defun vspec (n) (multiple-value-bind (*vd*) (values n) (if (= n 0) (vshow) (vspec (- n 1)))))
+				(print (list (vspec 3) *vd*))
+				(defun vhspec (n) (if (= n 0) (vshow) ((lambda (*vd*) (vhspec (- *vd* 1))) n)))
+				(print (list (vhspec 3) *vd*))
+				(defun vcatch (n) (dolist (x (list 1)) (catch 'k (return (if (= n 0) (throw 'k :caught) (vcatch (- n 1)))))))
+				(print (vcatch 3))
+				""";
+		byte[] classBytes = compile(forms);
 		for (String looping : List.of("VMVB", "VDB", "VSM", "VMVC", "VHEAD", "VDOLIST", "VLOOP", "VPROG", "VDOTIMES")) {
 			assertThat(jumpsToEntry(classBytes, looping)).as(looping).isEqualTo(1);
 			assertThat(ownCallsIn(classBytes, looping, looping)).as(looping).isZero();
@@ -19171,7 +18523,7 @@ class JvmLispCompilerTest {
 		// (JvmTailGroup ends the walk at the binding: a defun's lowered body, a labels
 		// lambda's parameter list) -- and every round reads its own binding. SPT-OD's
 		// tail call back into SPT-EV is then an ordinary call too.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(defvar *spt* :top)
 				(defun spt-show () *spt*)
 				(defun spt-self (*spt* n) (if (= n 0) (spt-show) (spt-self (cons n *spt*) (- n 1))))
@@ -19181,8 +18533,8 @@ class JvmLispCompilerTest {
 				(defun spt-ev (*spt* n) (if (= n 0) (spt-show) (spt-od n (- n 1))))
 				(defun spt-od (k n) (if (= n 0) (list k (spt-show)) (spt-ev n (- n 1))))
 				(print (list (spt-ev :e 4) (spt-ev :e 5) (spt-show)))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		assertThat(jumpsToEntry(classBytes, "SPT-SELF")).isZero();
 		assertThat(ownCallsIn(classBytes, "SPT-SELF", "SPT-SELF")).isEqualTo(1);
 		assertThat(ownCallsIn(classBytes, "SPT-EV", "SPT-OD")).isEqualTo(1);
@@ -19207,9 +18559,8 @@ class JvmLispCompilerTest {
 			sb.append("    (setq a (+ a (car (list 1 ").append(k).append("))))\n");
 		}
 		sb.append("    (if (= n 0) (+ acc a) (big (- n 1) (+ acc a)))))\n(print (big 50 0))\n");
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(sb.toString()));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = sb.toString();
+		byte[] classBytes = compile(forms);
 		assertThat(declaredMethodNames(classBytes)).as("the split actually happened").contains("_k$0");
 		assertThat(jumpsToEntry(classBytes, "BIG")).isZero();
 		assertThat(compileAndRun(forms)).isEqualTo(String.valueOf(51 * 400));
@@ -19227,9 +18578,8 @@ class JvmLispCompilerTest {
 		}
 		sb.append("      (if (= n 0) (list :done acc) (funcall f (- n 1) (mod (+ acc a) 7))))))\n");
 		sb.append("  (print (funcall f 1000000 0)))\n");
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(sb.toString()));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = sb.toString();
+		byte[] classBytes = compile(forms);
 		List<String> split = declaredMethodNames(classBytes).stream()
 			.filter(n -> n.startsWith("_lambda_") && ownCallsIn(classBytes, n, "_k$0") > 0)
 			.toList();
@@ -19254,9 +18604,7 @@ class JvmLispCompilerTest {
 		// "Mutual tail calls"): the method a call names holds the whole group, its own
 		// code at the entry, so every such call is a jump and the pair runs 1,000,000
 		// deep. Nothing but EV?'s tail calls OD?, so OD? has no method left at all.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(MUTUAL_PAIRS));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		byte[] classBytes = compile(MUTUAL_PAIRS);
 		assertThat(ownCallsIn(classBytes, "EV?", "OD?")).isZero();
 		assertThat(jumpsToEntry(classBytes, "EV?")).as("OD?'s tail call back").isEqualTo(1);
 		assertThat(declaredMethodNames(classBytes)).doesNotContain("OD?");
@@ -19267,7 +18615,7 @@ class JvmLispCompilerTest {
 			.toList();
 		assertThat(looping).hasSize(1);
 		assertThat(ownCallsIn(classBytes, looping.get(0), "_invoke_1")).isZero();
-		assertThat(compileAndRun(forms)).isEqualTo("T\nNIL");
+		assertThat(compileAndRun(MUTUAL_PAIRS)).isEqualTo("T\nNIL");
 	}
 
 	@Test
@@ -19277,8 +18625,7 @@ class JvmLispCompilerTest {
 		// the other; with no JIT at all (-Xint) every frame is real, so this is the run
 		// that pins the depth.
 		Path dir = Files.createDirectories(this.tempDir.resolve("xint"));
-		Files.write(dir.resolve("Test.class"), new JvmLispCompiler("Test")
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(MUTUAL_PAIRS))));
+		Files.write(dir.resolve("Test.class"), compile(MUTUAL_PAIRS));
 		// Into files, not pipes: a program that hangs must fail the test, not hang it.
 		Path out = dir.resolve("stdout.txt");
 		Path err = dir.resolve("stderr.txt");
@@ -19304,7 +18651,7 @@ class JvmLispCompilerTest {
 		// through its dispatcher. A defun whose value tail bounces answers through every
 		// member (JvmTailBounce). A special binding and an unwind-protect keep their
 		// calls; a count the lambda list rules out signals, as a call would.
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(print (labels ((a (n acc) (if (= n 0) acc (b (- n 1) (+ acc 1) 0)))
 				                (b (n acc extra &optional (k 2)) (if (= n 0) (+ acc extra k) (c (- n 1) acc)))
 				                (c (n acc &rest r) (if (= n 0) (list acc r) (a (- n 1) (+ acc (length r))))))
@@ -19342,8 +18689,8 @@ class JvmLispCompilerTest {
 				(defun wa (n) (if (= n 0) :wa (wb n 1 2)))
 				(defun wb (n) (if (= n 0) :wb (wa (- n 1))))
 				(print (handler-case (wa 3) (error () :signalled)))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		for (String[] jump : new String[][] { { "S1", "S2" }, { "S1", "S3" }, { "S2", "S3" }, { "S2", "S1" },
 				{ "KA", "KB" }, { "MV-A", "MV-B" }, { "TB-A", "TB-B" }, { "TB-B", "TB-A" } }) {
 			assertThat(ownCallsIn(classBytes, jump[0], jump[1])).as(jump[0] + " -> " + jump[1]).isZero();
@@ -19376,7 +18723,7 @@ class JvmLispCompilerTest {
 		// a member takes a parameter in holds an object on each way into the switch,
 		// as the verifier asks (met by the reversed views of the Java front end's
 		// lists, whose next and previous call each other's).
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		String forms = """
 				(print (labels ((r (n acc) (cond ((= n 0) (list :r acc))
 				                                 ((evenp n) (a (- n 1) (+ acc 1)))
 				                                 (t (b (- n 1) (+ acc 1)))))
@@ -19389,8 +18736,8 @@ class JvmLispCompilerTest {
 				(defun da (n k) (cond ((= n 0) (list :da k)) ((= (mod n 3) 0) (dr (- n 1))) (t (db (- n 1)))))
 				(defun db (n) (let ((i (* n 2))) (if (= n 0) :db (da (- n 1) i))))
 				(print (list (dr 1000000) (dr 7)))
-				"""));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+				""";
+		byte[] classBytes = compile(forms);
 		java.util.function.Predicate<String> dispatches = name -> {
 			List<java.lang.classfile.Opcode> first = firstOpcodes(classBytes, name, 2);
 			return first.size() == 2 && first.get(0) == java.lang.classfile.Opcode.ICONST_0
@@ -19431,9 +18778,8 @@ class JvmLispCompilerTest {
 			hub.append(" (m").append(k).append(" 30)");
 		}
 		hub.append("))\n");
-		List<LispVal> hubForms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(hub.toString()));
-		byte[] hubBytes = new JvmLispCompiler("Test").compile(hubForms);
+		String hubForms = hub.toString();
+		byte[] hubBytes = compile(hubForms);
 		assertThat(ownCallsIn(hubBytes, "HUB", "M5")).isZero();
 		assertThat(ownCallsIn(hubBytes, "M5", "HUB")).isEqualTo(1);
 		assertThat(compileAndRun(hubForms))
@@ -19449,9 +18795,8 @@ class JvmLispCompilerTest {
 			sb.append("    (if (= n 0) (+ acc a) (").append(pair[1]).append(" (- n 1) (+ acc a)))))\n");
 		}
 		sb.append("(print (big-a 9 0))\n");
-		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString(sb.toString()));
-		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
+		String forms = sb.toString();
+		byte[] classBytes = compile(forms);
 		assertThat(declaredMethodNames(classBytes)).as("no body was split").noneMatch(name -> name.startsWith("_k$"));
 		assertThat(jumpsToEntry(classBytes, "BIG-A")).isZero();
 		assertThat(ownCallsIn(classBytes, "BIG-A", "BIG-B")).isEqualTo(1);
