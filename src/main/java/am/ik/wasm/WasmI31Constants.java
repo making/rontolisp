@@ -3,29 +3,39 @@ package am.ik.wasm;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.IntPredicate;
+import java.util.function.ToIntFunction;
+import java.util.stream.IntStream;
 
-import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmSections.GlobalEntry;
-import am.ik.wasm.WasmSections.Ref;
-import am.ik.wasm.WasmSections.RefKind;
 import am.ik.wasm.WasmSections.Section;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A boxed fixnum constant the module builds over and over -- {@code i32.const K;
- * ref.i31}, adjacent in one body -- is built once: an immutable {@code (ref i31)} global
- * of the module initialized with the same two instructions, and every pair a
- * {@code global.get} of it. A {@code ref.i31} has no identity ({@code ref.eq} compares
- * the value it holds), so sharing one box per constant changes nothing a program sees;
- * the pass runs at every optimizing level, over the shaken module, in front of
- * {@link WasmIndexOrder} whose renumbering gives the most-used constants a one-byte
- * index. Measured on the Spring Workers: {@code .kb/optimize-dead-code-elimination.md},
- * "A boxed constant once".
+ * Where a module's boxed fixnum constants are made -- {@code i32.const K; ref.i31},
+ * adjacent: once, in an immutable {@code (ref i31)} global initialized with the same two
+ * instructions, each place that needs the box a {@code global.get} of it, where the
+ * places pay for the global; at every place where they do not. A {@code ref.i31} has no
+ * identity ({@code ref.eq} compares the value it holds), so sharing one box per constant
+ * changes nothing a program sees, and the initializer of another global needs a box as a
+ * body does.
+ * <p>
+ * The pass runs twice at every optimizing level. {@link #hoist} goes over the shaken
+ * module, so that the passes behind it weigh a body by the bytes it is going to have.
+ * Those take places of a constant away -- a function dropped, a box unboxed by its
+ * reader, a run of instructions made one function -- and leave arguments written out, so
+ * {@link #settle} asks again of the finished bodies. Both stand in front of a
+ * {@link WasmIndexOrder}, which gives the globals the module names most the one-byte
+ * indices: a constant's takes one where it saves more by it than the others would.
+ * Measured: {@code .kb/optimize-dead-code-elimination.md}, "A boxed constant once".
  */
 public final class WasmI31Constants {
 
@@ -33,356 +43,319 @@ public final class WasmI31Constants {
 
 	private static final int SEC_IMPORT = 2;
 
+	private static final int SEC_FUNCTION = 3;
+
 	private static final int SEC_GLOBAL = 6;
+
+	private static final int SEC_EXPORT = 7;
 
 	private static final int SEC_CODE = 10;
 
-	// The global entry's bytes around the constant's signed LEB: valtype (ref i31) =
-	// 0x64 0x6c, immutable, the initializer's i32.const opcode and ref.i31 and end.
-	private static final int GLOBAL_ENTRY_OVERHEAD = 2 + 1 + 1 + 2 + 1;
+	/** The type of a constant's global: {@code (ref i31)}, immutable. */
+	private static final byte[] GLOBAL_TYPE = { 0x64, 0x6C, 0x00 };
+
+	/** What the global section of a module without one costs beside its entries. */
+	private static final int SECTION_BYTES = 3;
+
+	/** The indices one byte holds. */
+	private static final int SHORT_INDICES = 128;
 
 	private WasmI31Constants() {
 	}
 
 	/**
-	 * Hoists the boxed constants that pay for a global into immutable globals.
+	 * Gives each boxed constant that pays for one a global. A box in front of the call it
+	 * is the last argument of stays: {@link WasmI31Arguments} unboxes it.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
-	 * @return the module with those boxes hoisted; the input itself when none pays
+	 * @return the module; the input itself when no constant moves
 	 */
 	public static byte[] hoist(byte[] module) {
+		return place(module, true);
+	}
+
+	/**
+	 * Gives each boxed constant that pays for one a global, the arguments among its
+	 * places, and writes the others out where they are needed, their globals gone.
+	 * @param module a core WASM module whose constants no pass behind this one reads
+	 * @return the module; the input itself when no constant moves
+	 */
+	public static byte[] settle(byte[] module) {
+		return place(module, false);
+	}
+
+	private static byte[] place(byte[] module, boolean leaveArguments) {
 		List<Section> sections = WasmSections.parseSections(module);
-		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
-		@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
-		@Nullable Section globalSec = WasmSections.find(sections, SEC_GLOBAL);
 		@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
-		if (typeSec == null || codeSec == null) {
+		if (codeSec == null) {
 			return module;
 		}
-		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
-		@Nullable Section functionSec = WasmSections.find(sections, 3);
-		int[] defTypes = functionSec == null ? new int[0] : WasmSections.parseFunctionSection(functionSec.payload());
-		int importedFuncs = WasmSections.importedFunctionCount(module);
-		int importedGlobals = 0;
-		if (importSec != null) {
-			for (WasmSections.ImportEntry e : WasmSections.parseImports(importSec.payload())) {
-				if (e.kind() == WasmSections.KIND_GLOBAL) {
-					importedGlobals++;
-				}
-			}
+		@Nullable Section globalSec = WasmSections.find(sections, SEC_GLOBAL);
+		@Nullable Section exportSec = WasmSections.find(sections, SEC_EXPORT);
+		byte[] payload = globalSec == null ? new byte[] { 0 } : globalSec.payload();
+		List<GlobalEntry> globals = WasmSections.scanGlobalEntries(payload);
+		int imported = WasmConstantGlobals.importedGlobals(WasmSections.find(sections, SEC_IMPORT));
+		// The constant each global is the box of: null for any other, and for one that
+		// something outside the module names.
+		@Nullable Integer[] constants = new Integer[imported + globals.size()];
+		for (int g = 0; g < globals.size(); g++) {
+			constants[imported + g] = constant(payload, globals.get(g));
 		}
-		byte[] globalPayload = globalSec == null ? new byte[0] : globalSec.payload();
-		List<GlobalEntry> globals = globalSec == null ? List.of() : WasmSections.scanGlobalEntries(globalPayload);
-		int definedGlobals = globals.size();
-		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
-
-		// Every defined global's uses, read as WasmIndexOrder reads them: the bodies and
-		// the initializers of the globals.
-		int bodies = entries.size();
-		int importedGlobalCount = importedGlobals;
-		int definedGlobalCount = definedGlobals;
-		long[] existingUses = new long[definedGlobals];
-		Object[] scanned = new Object[bodies];
-		WasmParallel.forEach(bodies, WasmParallel.threads(),
-				d -> scanned[d] = WasmSections.scanFinishedBody(entries.get(d)));
-		for (int d = 0; d < bodies; d++) {
-			for (Ref r : refsOf(scanned[d])) {
-				if (r.kind() == RefKind.GLOBAL && r.index() >= importedGlobalCount
-						&& r.index() < importedGlobalCount + definedGlobalCount) {
-					existingUses[r.index() - importedGlobalCount]++;
-				}
-			}
-		}
-		for (GlobalEntry g : globals) {
-			for (Ref r : g.refs()) {
-				if (r.kind() == RefKind.GLOBAL && r.index() >= importedGlobals
-						&& r.index() < importedGlobals + definedGlobals) {
-					existingUses[r.index() - importedGlobals]++;
-				}
-			}
+		for (int g : WasmSections.exported(exportSec, WasmSections.KIND_GLOBAL)) {
+			constants[g] = null;
 		}
 
-		// The adjacent i32.const K; ref.i31 pairs of every body the code model reads.
-		// Each body is decoded and scanned on its own; the sites and the counts are
-		// gathered in ordinal order.
-		Object[] foundSites = new Object[bodies];
-		Object[] foundCounts = new Object[bodies];
-		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
-			byte[] entry = entries.get(d);
-			if (!mayBox(entry)) {
+		// The bodies, then the globals: every place of a constant, and every other
+		// global's index.
+		List<byte[]> bodies = WasmSections.parseCodeEntries(codeSec.payload());
+		byte[][] code = new byte[bodies.size() + globals.size()][];
+		Site[][] sites = new Site[code.length][];
+		IntPredicate unboxes = leaveArguments ? takesArguments(sections) : f -> false;
+		WasmParallel.forEach(code.length, WasmParallel.threads(), i -> {
+			int g = i - bodies.size();
+			if (g < 0) {
+				code[i] = bodies.get(i);
+				sites[i] = sites(code[i], firstInstruction(code[i]), constants, unboxes);
 				return;
 			}
-			List<Instr> code;
-			try {
-				code = WasmCodeModel.decode(entry, types).code();
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset: the body keeps its boxes.
-				return;
-			}
-			List<Site> found = new ArrayList<>();
-			Map<Integer, Integer> local = new HashMap<>();
-			for (int i = 1; i < code.size(); i++) {
-				Instr in = code.get(i);
-				Instr before = code.get(i - 1);
-				if (in.op == Instruction.GC_PREFIX && in.sub == Instruction.I31_REF_NEW
-						&& before.op == Instruction.I32_CONST && before.end == in.start) {
-					if (i + 1 < code.size() && boxesCallArgument(code.get(i + 1), defTypes, importedFuncs, types)) {
-						// Left to WasmI31Arguments, which unboxes the call's argument.
-						continue;
-					}
-					int k = (int) before.a;
-					found.add(new Site(before.start, in.end, k));
-					local.merge(k, 1, Integer::sum);
-				}
-			}
-			foundSites[d] = found;
-			foundCounts[d] = local;
+			GlobalEntry global = globals.get(g);
+			code[i] = WasmSections.slice(payload, global.start(), global.end());
+			sites[i] = constants[imported + g] != null ? new Site[0]
+					: sites(code[i], WasmSections.initializer(payload, global) - global.start(), constants, unboxes);
 		});
-		List<@Nullable List<Site>> sites = new ArrayList<>(bodies);
-		Map<Integer, Integer> counts = new HashMap<>();
-		for (int d = 0; d < bodies; d++) {
-			@Nullable List<Site> found = foundSites[d] instanceof List ? sitesOf(foundSites[d]) : null;
-			sites.add(found == null || found.isEmpty() ? null : found);
-			if (foundCounts[d] instanceof Map) {
-				for (Map.Entry<Integer, Integer> e : countsOf(foundCounts[d]).entrySet()) {
-					counts.merge(e.getKey(), e.getValue(), Integer::sum);
+		long[] uses = new long[constants.length];
+		Map<Integer, Integer> places = new HashMap<>();
+		Set<Integer> written = new HashSet<>();
+		Set<Integer> read = new HashSet<>();
+		for (Site[] each : sites) {
+			for (Site site : each) {
+				if (site.kind() == Kind.INDEX) {
+					uses[site.value()]++;
+					continue;
 				}
+				places.merge(site.value(), 1, Integer::sum);
+				(site.kind() == Kind.READ ? read : written).add(site.value());
 			}
 		}
-		if (counts.isEmpty()) {
+		List<Integer> chosen = chosen(places, read,
+				IntStream.range(imported, uses.length)
+					.filter(g -> constants[g] == null)
+					.mapToLong(g -> uses[g])
+					.toArray(),
+				SHORT_INDICES - imported);
+		if (Collections.disjoint(chosen, written) && chosen.containsAll(read)) {
 			return module;
 		}
 
-		// The constants worth a global, most used first, dropping each that stops paying
-		// once its index and the globals it displaces are counted.
-		List<Integer> order = new ArrayList<>(counts.keySet());
-		order.sort(Comparator.<Integer>comparingInt(k -> -counts.getOrDefault(k, 0)).thenComparingInt(k -> k));
-		List<Integer> chosen = new ArrayList<>(order);
-		while (true) {
-			int[] remap = pickRemap(allUses(existingUses, chosen, counts), importedGlobals);
-			List<Integer> next = new ArrayList<>();
-			for (int pos = 0; pos < chosen.size(); pos++) {
-				int k = chosen.get(pos);
-				int index = remap[definedGlobals + pos];
-				long uses = counts.getOrDefault(k, 0);
-				long profit = uses * (signedLeb(k) + 2L - sizeU(index)) - (signedLeb(k) + GLOBAL_ENTRY_OVERHEAD);
-				if (profit > 0) {
-					next.add(k);
-				}
-			}
-			if (next.size() == chosen.size()) {
-				break;
-			}
-			chosen = next;
-			if (chosen.isEmpty()) {
-				return module;
-			}
-		}
-		// The exact estimate against the module as WasmIndexOrder would settle it
-		// without the globals: the sites, the existing globals' operands, the new
-		// entries, and the global section's size field.
-		int[] remap = pickRemap(allUses(existingUses, chosen, counts), importedGlobals);
-		long sitesOld = 0;
-		long sitesNew = 0;
-		long added = 0;
-		for (int pos = 0; pos < chosen.size(); pos++) {
-			int k = chosen.get(pos);
-			long uses = counts.getOrDefault(k, 0);
-			sitesOld += uses * (signedLeb(k) + 3L);
-			sitesNew += uses * (1 + sizeU(remap[definedGlobals + pos]));
-			added += signedLeb(k) + GLOBAL_ENTRY_OVERHEAD;
-		}
-		long existingNew = operandCost(existingUses, remap);
-		long existingBase = operandCost(existingUses, pickRemap(existingUses, importedGlobals));
-		long sectionDelta = globalSec == null ? 1 + sizeU(1 + (int) added) + 1
-				: sizeU(globalPayload.length + (int) added) - sizeU(globalPayload.length);
-		long delta = (existingNew - existingBase) + (sitesNew - sitesOld) + added + sectionDelta;
-		if (delta >= 0) {
-			return module;
-		}
-
+		// The constants' globals in front of the others, whose initializers may read
+		// them.
 		Map<Integer, Integer> globalOf = new HashMap<>();
-		ByteArrayOutputStream newGlobals = new UnsynchronizedByteArrayOutputStream();
-		for (int pos = 0; pos < chosen.size(); pos++) {
-			int k = chosen.get(pos);
-			globalOf.put(k, importedGlobals + definedGlobals + pos);
-			newGlobals.write(0x64);
-			newGlobals.write(0x6C);
-			newGlobals.write(0x00);
-			newGlobals.write(Instruction.I32_CONST);
-			WasmSections.writeS(newGlobals, k);
-			newGlobals.write(Instruction.GC_PREFIX);
-			newGlobals.write(Instruction.I31_REF_NEW);
-			newGlobals.write(Instruction.END);
+		int[] remap = IntStream.range(0, constants.length).toArray();
+		int next = imported;
+		for (int k : chosen) {
+			globalOf.put(k, next++);
 		}
-		byte[] newGlobalPayload;
-		if (globalSec == null) {
-			ByteArrayOutputStream payload = new UnsynchronizedByteArrayOutputStream();
-			WasmSections.writeU(payload, chosen.size());
-			WasmSections.writeRaw(payload, newGlobals.toByteArray());
-			newGlobalPayload = payload.toByteArray();
+		for (int g = imported; g < constants.length; g++) {
+			remap[g] = constants[g] == null ? next++ : -1;
 		}
-		else {
-			ByteArrayOutputStream payload = new UnsynchronizedByteArrayOutputStream();
-			WasmSections.writeU(payload, definedGlobals + chosen.size());
-			if (!globals.isEmpty()) {
-				WasmSections.writeRaw(payload, WasmSections.slice(globalPayload, globals.get(0).start(),
-						globals.get(definedGlobals - 1).end()));
+		WasmParallel.forEach(code.length, WasmParallel.threads(),
+				i -> code[i] = rewrite(code[i], sites[i], remap, globalOf));
+		ByteArrayOutputStream entries = new UnsynchronizedByteArrayOutputStream(payload.length);
+		WasmSections.writeU(entries, next - imported);
+		for (int k : chosen) {
+			WasmSections.writeRaw(entries, GLOBAL_TYPE);
+			writeBox(entries, k);
+			entries.write(Instruction.END);
+		}
+		for (int g = 0; g < globals.size(); g++) {
+			if (constants[imported + g] == null) {
+				WasmSections.writeRaw(entries, code[bodies.size() + g]);
 			}
-			WasmSections.writeRaw(payload, newGlobals.toByteArray());
-			newGlobalPayload = payload.toByteArray();
 		}
-		Object[] done = new Object[bodies];
-		WasmParallel.forEach(bodies, WasmParallel.threads(),
-				d -> done[d] = rewrite(entries.get(d), sites.get(d), globalOf));
-		ByteArrayOutputStream codes = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(codes, bodies);
-		for (int d = 0; d < bodies; d++) {
-			byte[] rewritten = (byte[]) done[d];
-			WasmSections.writeU(codes, rewritten.length);
-			WasmSections.writeRaw(codes, rewritten);
+		ByteArrayOutputStream codes = new UnsynchronizedByteArrayOutputStream(codeSec.payload().length);
+		WasmSections.writeU(codes, bodies.size());
+		for (int d = 0; d < bodies.size(); d++) {
+			WasmSections.writeU(codes, code[d].length);
+			WasmSections.writeRaw(codes, code[d]);
 		}
 		List<Section> rebuilt = new ArrayList<>(sections);
-		WasmSections.put(rebuilt, new Section(SEC_GLOBAL, newGlobalPayload));
+		WasmSections.put(rebuilt, new Section(SEC_GLOBAL, entries.toByteArray()));
+		if (next == imported) {
+			rebuilt.removeIf(s -> s.id() == SEC_GLOBAL);
+		}
+		if (exportSec != null) {
+			WasmSections.put(rebuilt, new Section(SEC_EXPORT, WasmSections.rebuildExportSection(exportSec.payload(),
+					IntStream.range(0, WasmSections.functionCount(module)).toArray(), remap, Set.of())));
+		}
 		WasmSections.put(rebuilt, new Section(SEC_CODE, codes.toByteArray()));
 		return WasmSections.assemble(rebuilt);
 	}
 
-	@SuppressWarnings("unchecked")
-	private static List<Ref> refsOf(Object scanned) {
-		return (List<Ref>) scanned;
+	/**
+	 * The constants worth a global, the one with the most places first: each that saves
+	 * with an index of two bytes, and each that takes a one-byte index, which go to the
+	 * globals that save the most by one. A constant that costs the same either way stays
+	 * as it is.
+	 * @param places how often the module needs each constant
+	 * @param read the constants that have a global
+	 * @param others how often it names each of its other globals
+	 * @param shortIndices the one-byte indices they share
+	 */
+	private static List<Integer> chosen(Map<Integer, Integer> places, Set<Integer> read, long[] others,
+			int shortIndices) {
+		// Twice the bytes a one-byte index saves, one more or less where they are even.
+		record Claim(@Nullable Integer constant, long weight) {
+		}
+		List<Claim> claims = new ArrayList<>();
+		for (long n : others) {
+			claims.add(new Claim(null, 2 * n));
+		}
+		Set<Integer> chosen = new HashSet<>();
+		places.forEach((k, n) -> {
+			int even = read.contains(k) ? 1 : -1;
+			long saving = saving(k, n, 2);
+			if (2 * saving + even > 0) {
+				chosen.add(k);
+			}
+			claims.add(new Claim(k, 2 * (saving(k, n, 1) - Math.max(0, saving)) + even));
+		});
+		claims.sort(Comparator.comparingLong(Claim::weight).reversed());
+		for (Claim claim : claims.subList(0, Math.clamp(shortIndices, 0, claims.size()))) {
+			if (claim.constant() != null && claim.weight() > 0) {
+				chosen.add(claim.constant());
+			}
+		}
+		ToIntFunction<Integer> placesOf = k -> places.getOrDefault(k, 0);
+		if (others.length == 0
+				&& chosen.stream().mapToLong(k -> saving(k, placesOf.applyAsInt(k), 1)).sum() <= SECTION_BYTES) {
+			return List.of();
+		}
+		return chosen.stream()
+			.sorted(Comparator.comparingInt(placesOf).reversed().thenComparing(Comparator.naturalOrder()))
+			.toList();
 	}
 
-	@SuppressWarnings("unchecked")
-	private static List<Site> sitesOf(Object found) {
-		return (List<Site>) found;
+	/** What a constant's global saves with an index of so many bytes. */
+	private static long saving(int constant, int places, int index) {
+		int box = 1 + WasmSections.sizeS(constant) + 2;
+		return places * (box - 1L - index) - (GLOBAL_TYPE.length + box + 1);
 	}
 
-	@SuppressWarnings("unchecked")
-	private static Map<Integer, Integer> countsOf(Object found) {
-		return (Map<Integer, Integer>) found;
+	private enum Kind {
+
+		/** A box made where it is needed. */
+		BOX,
+
+		/** One read from its global. */
+		READ,
+
+		/** The index of another global. */
+		INDEX
+
 	}
 
 	/**
-	 * A boxed constant: where {@code i32.const K} starts, where {@code ref.i31} ends, and
-	 * K.
+	 * What the pass may write another way.
+	 *
+	 * @param start where it starts
+	 * @param end where what follows it does
+	 * @param kind what it is
+	 * @param value the constant, or the index
 	 */
-	private record Site(int start, int end, int k) {
+	private record Site(int start, int end, Kind kind, int value) {
 	}
 
-	// The uses array WasmIndexOrder sees once the chosen constants are appended in
-	// their order: the existing globals' uses, then each chosen constant's sites.
-	private static long[] allUses(long[] existingUses, List<Integer> chosen, Map<Integer, Integer> counts) {
-		long[] uses = Arrays.copyOf(existingUses, existingUses.length + chosen.size());
-		for (int pos = 0; pos < chosen.size(); pos++) {
-			Integer used = counts.get(chosen.get(pos));
-			uses[existingUses.length + pos] = used == null ? 0 : used;
-		}
-		return uses;
-	}
-
-	// Where WasmIndexOrder's tiered renumbering puts each defined global, or the
-	// identity order where that costs no more: tiers of equal index length, declaration
-	// order kept inside a tier.
-	private static int[] pickRemap(long[] uses, int importedGlobals) {
-		int defined = uses.length;
-		Integer[] byUse = new Integer[defined];
-		for (int d = 0; d < defined; d++) {
-			byUse[d] = d;
-		}
-		Arrays.sort(byUse, (a, b) -> Long.compare(uses[b], uses[a]));
-		int[] length = new int[defined];
-		for (int rank = 0; rank < defined; rank++) {
-			length[byUse[rank]] = sizeU(importedGlobals + rank);
-		}
-		int[] tiered = new int[defined];
-		int next = importedGlobals;
-		for (int size = 1; next < importedGlobals + defined; size++) {
-			for (int d = 0; d < defined; d++) {
-				if (length[d] == size) {
-					tiered[d] = next++;
-				}
+	private static Site[] sites(byte[] code, int from, @Nullable Integer[] constants, IntPredicate unboxes) {
+		List<Site> sites = new ArrayList<>();
+		int[] starts = WasmSections.instructionStarts(code, from, true);
+		for (int i = 0; i + 1 < starts.length; i++) {
+			int op = code[starts[i]];
+			int[] p = { starts[i] + 1 };
+			if (op == Instruction.GET_GLOBAL || op == Instruction.SET_GLOBAL) {
+				int global = WasmSections.readU(code, p);
+				@Nullable Integer constant = constants[global];
+				sites.add(constant != null ? new Site(starts[i], p[0], Kind.READ, constant)
+						: new Site(starts[i] + 1, p[0], Kind.INDEX, global));
+			}
+			else if (op == Instruction.I32_CONST && WasmSections.isBoxing(code, starts[i + 1])
+					&& !isUnboxed(code, starts[i + 2], unboxes)) {
+				sites.add(new Site(starts[i], starts[i + 2], Kind.BOX, WasmSections.readS(code, p)));
 			}
 		}
-		int[] identity = new int[defined];
-		for (int d = 0; d < defined; d++) {
-			identity[d] = importedGlobals + d;
-		}
-		return operandCost(uses, tiered) < operandCost(uses, identity) ? tiered : identity;
+		return sites.toArray(Site[]::new);
 	}
 
-	private static long operandCost(long[] uses, int[] remap) {
-		long total = 0;
-		for (int d = 0; d < uses.length; d++) {
-			total += uses[d] * sizeU(remap[d]);
-		}
-		return total;
+	/** Whether the instruction behind a box is the call of a function that unboxes it. */
+	private static boolean isUnboxed(byte[] code, int behind, IntPredicate unboxes) {
+		return (code[behind] == Instruction.CALL || code[behind] == Instruction.RETURN_CALL)
+				&& unboxes.test(WasmSections.readU(code, new int[] { behind + 1 }));
 	}
 
-	private static int signedLeb(int value) {
-		int size = 1;
-		int v = value;
-		while (true) {
-			boolean sign = (v & 0x40) != 0;
-			v >>= 7;
-			if ((v == 0 && !sign) || (v == -1 && sign)) {
-				return size;
-			}
-			size++;
+	/** The functions a module defines that take an argument. */
+	private static IntPredicate takesArguments(List<Section> sections) {
+		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
+		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
+		if (typeSec == null || functionSec == null) {
+			return f -> false;
 		}
+		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
+		int[] typeOf = WasmSections.functionTypes(sections);
+		int imported = typeOf.length - WasmSections.parseFunctionSection(functionSec.payload()).length;
+		return f -> f >= imported && !types.func(typeOf[f]).params().isEmpty();
 	}
 
-	private static int sizeU(int value) {
-		int size = 1;
-		for (int v = value >>> 7; v != 0; v >>>= 7) {
-			size++;
+	private static byte[] rewrite(byte[] code, Site[] sites, int[] remap, Map<Integer, Integer> globalOf) {
+		if (sites.length == 0) {
+			return code;
 		}
-		return size;
-	}
-
-	// Whether a box is the last argument of a call of a function that takes parameters:
-	// WasmI31Arguments moves that box into its callee.
-	private static boolean boxesCallArgument(Instr next, int[] defTypes, int importedFuncs, TypeSection types) {
-		if (next.op != Instruction.CALL && next.op != Instruction.RETURN_CALL) {
-			return false;
-		}
-		int callee = (int) next.a;
-		if (callee < importedFuncs || callee - importedFuncs >= defTypes.length) {
-			return false;
-		}
-		return !types.func(defTypes[callee - importedFuncs]).params().isEmpty();
-	}
-
-	// Whether an entry holds a ref.i31's two bytes at all: most do not, and are not
-	// decoded.
-	private static boolean mayBox(byte[] entry) {
-		for (int i = 0; i + 1 < entry.length; i++) {
-			if ((entry[i] & 0xFF) == Instruction.GC_PREFIX && entry[i + 1] == Instruction.I31_REF_NEW) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	// The entry with each pair of a chosen constant replaced by a global.get of it.
-	private static byte[] rewrite(byte[] entry, @Nullable List<Site> found, Map<Integer, Integer> globalOf) {
-		if (found == null) {
-			return entry;
-		}
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(entry.length);
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(code.length);
 		int copied = 0;
-		for (Site site : found) {
-			Integer global = globalOf.get(site.k());
-			if (global == null) {
+		for (Site site : sites) {
+			out.write(code, copied, site.start() - copied);
+			copied = site.end();
+			if (site.kind() == Kind.INDEX) {
+				WasmSections.writeU(out, remap[site.value()]);
 				continue;
 			}
-			out.write(entry, copied, site.start() - copied);
-			out.write(Instruction.GET_GLOBAL);
-			WasmSections.writeU(out, global);
-			copied = site.end();
+			@Nullable Integer global = globalOf.get(site.value());
+			if (global == null) {
+				writeBox(out, site.value());
+			}
+			else {
+				out.write(Instruction.GET_GLOBAL);
+				WasmSections.writeU(out, global);
+			}
 		}
-		out.write(entry, copied, entry.length - copied);
+		out.write(code, copied, code.length - copied);
 		return out.toByteArray();
+	}
+
+	private static void writeBox(ByteArrayOutputStream out, int constant) {
+		out.write(Instruction.I32_CONST);
+		WasmSections.writeS(out, constant);
+		out.write(Instruction.GC_PREFIX);
+		out.write(Instruction.I31_REF_NEW);
+	}
+
+	/** The constant a global is the box of; null for any other global. */
+	private static @Nullable Integer constant(byte[] payload, GlobalEntry global) {
+		int initializer = global.start() + GLOBAL_TYPE.length;
+		if (!Arrays.equals(payload, global.start(), initializer, GLOBAL_TYPE, 0, GLOBAL_TYPE.length)
+				|| payload[initializer] != Instruction.I32_CONST) {
+			return null;
+		}
+		int[] p = { initializer + 1 };
+		int constant = WasmSections.readS(payload, p);
+		return WasmSections.isBoxing(payload, p[0]) && p[0] + 3 == global.end() ? constant : null;
+	}
+
+	private static int firstInstruction(byte[] body) {
+		int[] p = { 0 };
+		int groups = WasmSections.readU(body, p);
+		for (int i = 0; i < groups; i++) {
+			WasmSections.readU(body, p);
+			WasmSections.skipValType(body, p);
+		}
+		return p[0];
 	}
 
 }

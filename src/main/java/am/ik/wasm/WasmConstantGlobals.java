@@ -212,9 +212,10 @@ public final class WasmConstantGlobals {
 	}
 
 	// Whether the build is no larger in an initializer than what the passes behind make
-	// of it in a body. A boxed integer is a two-byte read there once the module boxes it
-	// more often (WasmI31Constants, which reads bodies), and a run of instructions a
-	// call.
+	// of it in a body, where a run of instructions is a call: the build is cold code,
+	// whose runs WasmOutliner takes at the speed levels too. There the boxed integers say
+	// how long it is, each by its bytes beyond the two a shared one is read in
+	// (WasmI31Constants).
 	private static boolean fits(List<Instr> build, boolean runs) {
 		if (runs) {
 			return build.get(build.size() - 1).end - build.get(0).start <= LARGEST_BESIDE_RUNS;
@@ -271,7 +272,7 @@ public final class WasmConstantGlobals {
 		return out.toByteArray();
 	}
 
-	private static int importedGlobals(@Nullable Section importSec) {
+	static int importedGlobals(@Nullable Section importSec) {
 		int count = 0;
 		if (importSec != null) {
 			for (WasmSections.ImportEntry e : WasmSections.parseImports(importSec.payload())) {

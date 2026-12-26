@@ -448,16 +448,21 @@
 (defgeneric objc:objc-object-destroyed (object)
   (:method ((object objc:standard-objc-object)) nil))
 
-;; The built-in primary method copies the slots, the pointer aside.
+;; The built-in primary method copies the slots, the pointer aside. It walks the
+;; instance's own layout: on the compile paths the class metaobject's effective-slots are
+;; the last definition's, which an instance made before a redefinition lacks. A slot
+;; name %obj-print-frame answers as a keyword or a string no slot-value takes, so the
+;; name string is interned.
 (defgeneric objc:objc-object-copied (old-object new-object)
   (:method ((old-object objc:standard-objc-object)
             (new-object objc:standard-objc-object))
-           (dolist (slot (slot-value (class-of old-object) 'effective-slots))
-             (let ((name (slot-value slot 'name)))
+           (do ((keys (cdr (cdr (%obj-print-frame old-object))) (cdr keys)))
+               ((null keys) new-object)
+             (let ((name (intern (string (car keys)) "OBJC")))
                (when (and (string/= (symbol-name name) "%OBJC-POINTER%")
                           (slot-boundp old-object name))
                  (setf (slot-value new-object name)
-                       (slot-value old-object name))))) new-object))
+                       (slot-value old-object name)))))))
 
 ;; objc.lisp's hooks: what stands for a pointer, and what a pointer maps back to.
 (defun objc::%lisp-object-pointer (value)
