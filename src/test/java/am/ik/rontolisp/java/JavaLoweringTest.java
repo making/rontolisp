@@ -2341,12 +2341,12 @@ class JavaLoweringTest {
 		// that never waits calls nothing that can -- and the analysis follows a
 		// function value to the lambdas handed to the parameter it is: over the
 		// corpus's thread programs no region is held and no entry may block, but for the
-		// two programs that sleep holding a monitor -- Turns four times (a thread it
-		// starts, the thread watching another become BLOCKED, a thread holding a
-		// StringBuffer, and a draw of a Random of its own, which nextGaussian holds
-		// around a pair as a JDK's does: the one region of the library's), Waits once (a
-		// Random it takes itself) --, and less than a quarter of a program's functions
-		// are resumable.
+		// two programs that sleep holding a monitor -- Turns six times (a thread it
+		// starts, the thread watching one other become BLOCKED and then three, one of
+		// those three, a thread holding a StringBuffer, and a draw of a Random of its
+		// own, which nextGaussian holds around a pair as a JDK's does: the one region of
+		// the library's), Waits once (a Random it takes itself) --, and less than a
+		// quarter of a program's functions are resumable.
 		Map<String, Object> spec;
 		try (InputStream in = JavaLoweringTest.class.getResourceAsStream("/java-spec.yaml")) {
 			spec = new tools.jackson.dataformat.yaml.YAMLMapper().readValue(am.ik.rontolisp.testsupport.YamlResources
@@ -2390,10 +2390,11 @@ class JavaLoweringTest {
 			assertThat(census.apart()).as(name).isEmpty();
 			if (name.equals("Turns")) {
 				assertThat(census.held()).as(name)
-					.containsExactly("Turns.held(): calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)",
+					.containsExactly("Turns.held(): calls Thread.sleep(long)", "Turns.held(): calls Thread.sleep(long)",
+							"a lambda: calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)",
 							"a lambda: calls Thread.sleep(long)",
 							"java.util.Random.nextGaussian(): calls java.util.Random.nextDouble()");
-				assertThat(census.blocking()).as(name).isEqualTo(13);
+				assertThat(census.blocking()).as(name).isEqualTo(16);
 				// the lock a thread sleeps holding: its lock() and the one waiting for it
 				assertThat(census.locksHeld()).as(name).containsExactly("a lambda: calls Thread.sleep(long)");
 				assertThat(census.locksBlocking()).as(name).isEqualTo(2);
@@ -2409,15 +2410,18 @@ class JavaLoweringTest {
 				assertThat(census.blocking()).as(name).isZero();
 			}
 		});
-		// the regions whose monitor is entered, the others left as their bodies: those
-		// that
-		// may block, and what a question of who holds a monitor may find -- of a
-		// holdsLock outside every region, of a wait or a notify reflection calls
+		// the regions whose monitor is entered and those that pass it, the others left as
+		// their bodies: of the entries that may block, the ones a thread waits behind,
+		// its own object among what it waits for, are entered; and so is what a question
+		// of who holds a monitor may find -- of a holdsLock outside every region, of a
+		// wait or a notify reflection calls
 		assertThat(found.entrySet()
 			.stream()
-			.filter(program -> program.getValue().entered() > 0)
-			.collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, program -> program.getValue().entered())))
-			.isEqualTo(Map.of("Monitors", 13, "Reflected", 3, "Turns", 13, "Waits", 24));
+			.filter(program -> program.getValue().entered() + program.getValue().passed() > 0)
+			.collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,
+					program -> List.of(program.getValue().entered(), program.getValue().passed()))))
+			.isEqualTo(Map.of("Monitors", List.of(13, 0), "Reflected", List.of(3, 0), "Turns", List.of(9, 7), "Waits",
+					List.of(22, 2)));
 		// a method of the JDK's invoked by reflection that sleeps: %jdk-methods split
 		assertThat(Objects.requireNonNull(found.get("Reflected")).seeded()).isPositive();
 		// what makes no function resumable that cannot suspend: a loop walking an
@@ -2800,12 +2804,14 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Cell.twice(Object)| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |T1.main(String[])| "));
 		// the regions whose monitor is entered there: of a lock a thread can be suspended
-		// holding -- one it sleeps in, and every other of what may be that object --, one
-		// a loop takes its turn in, which a thread holding a monitor is not given, and
-		// what a question of who holds a monitor may find where no region around it
-		// answers it; every one where the host's calls overlap. On one thread no loop is
-		// given a turn, and a thread waiting for a server's request or for another
-		// thread holds what it is in
+		// holding, one it sleeps in; one a loop takes its turn in, which a thread holding
+		// a monitor is not given; and what a question of who holds a monitor may find
+		// where no region around it answers it. Every other of what may be a lock slept
+		// in passes the monitor: no thread stands in it while another runs. One that
+		// waits on its own object enters it, to take it again after the notify. Every one
+		// is entered where the host's calls overlap. On one thread no loop is given a
+		// turn, a thread waiting for a server's request or for another thread holds what
+		// it is in, and a wait ends once what ran above it has
 		String entering = """
 				class Slept {
 				    synchronized void sleep() throws InterruptedException { Thread.sleep(1); }
@@ -2845,21 +2851,52 @@ class JavaLoweringTest {
 				    }
 				}
 				""";
-		java.util.function.Function<am.ik.rontolisp.eval.JavaHostBoundary, List<String>> enters = target -> Java
-			.read(entering, "T2.java", JavaFiles.NONE, null, true, target)
-			.stream()
-			.map(LispVal::print)
-			.filter(form -> form.contains("DEFUN |") && !form.contains("DEFUN |Thread.")
-					&& (form.contains("%JAVA-MONITOR-ENTER") || form.contains("%JAVA-SUSPENDING-ENTER")))
-			.map(form -> form.substring(form.indexOf('|') + 1, form.indexOf('|', form.indexOf('|') + 1)))
-			.toList();
-		assertThat(enters.apply(new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, false, false, null)))
-			.containsExactly("Slept.sleep()", "Slept.other()", "Asleep.under()", "Turned.turn()", "Asked.asks()",
-					"Free.asks()");
-		assertThat(enters.apply(new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, false, false, true, null)))
-			.containsExactly("Slept.sleep()", "Slept.other()", "Asleep.under()", "Asked.asks()", "Free.asks()");
-		assertThat(enters
-			.apply(new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, true, false, false, true, false, null)))
+		String waiting = """
+				class Waited {
+				    synchronized void sleep() throws InterruptedException { Thread.sleep(1); }
+				    synchronized void waits() throws InterruptedException { wait(1); }
+				    synchronized void other() { }
+				}
+				class T2 {
+				    public static void main(String[] args) throws Exception {
+				        Waited waited = new Waited();
+				        Thread thread = new Thread(() -> waited.other());
+				        thread.start();
+				        waited.sleep();
+				        waited.waits();
+				        thread.join();
+				    }
+				}
+				""";
+		java.util.function.BiFunction<String, am.ik.rontolisp.eval.JavaHostBoundary, List<String>> regions = (source,
+				target) -> Java.read(source, "T2.java", JavaFiles.NONE, null, true, target)
+					.stream()
+					.map(LispVal::print)
+					.filter(form -> form.contains("DEFUN |") && !form.contains("DEFUN |Thread."))
+					// a monitor held over a body is left however the body ends
+					.flatMap(form -> java.util.regex.Pattern
+						.compile("%JAVA-(?:MONITOR|SUSPENDING)-(?:ENTER|PASS) [^ )]+\\)+ (\\(UNWIND-PROTECT)?")
+						.matcher(form)
+						.results()
+						.map(entry -> form.split("\\|", 3)[1] + (entry.group(1) == null ? " passes" : "")))
+					.toList();
+		am.ik.rontolisp.eval.JavaHostBoundary resuming = new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false,
+				false, false, null);
+		am.ik.rontolisp.eval.JavaHostBoundary oneThread = new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false,
+				false, false, true, null);
+		assertThat(regions.apply(entering, resuming)).containsExactly("Slept.sleep()", "Slept.other() passes",
+				"Asleep.under() passes", "Turned.turn()", "Asked.asks()", "Free.asks()");
+		assertThat(regions.apply(waiting, resuming)).containsExactly("Waited.sleep()", "Waited.waits()",
+				"Waited.other() passes");
+		assertThat(Java.read(waiting, "T2.java", JavaFiles.NONE, null, true, resuming).stream().map(LispVal::print))
+			.contains("(RONTOLISP:ASYNC-DEFUN |Waited.other()| (|this|) (PROGN (LET ((|%w0| (RONTOLISP:AWAIT "
+					+ "(RONTOLISP::%JAVA-SUSPENDING-ENTER |this|)))) (RONTOLISP::%JAVA-MONITOR-EXIT |%w0|)) NIL))");
+		assertThat(regions.apply(entering, oneThread)).containsExactly("Slept.sleep()", "Slept.other() passes",
+				"Asleep.under() passes", "Asked.asks()", "Free.asks()");
+		assertThat(regions.apply(waiting, oneThread)).containsExactly("Waited.sleep()", "Waited.waits() passes",
+				"Waited.other() passes");
+		assertThat(regions.apply(entering,
+				new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, true, false, false, true, false, null)))
 			.containsExactly("Slept.sleep()", "Slept.other()", "Asleep.under()", "Turned.turn()", "Turned.again()",
 					"Asked.asks()", "Asked.plain()", "Free.asks()", "Free.plain()", "Free.ofClass()");
 		// a loop whose one suspension is its turn is a function of its own, called until

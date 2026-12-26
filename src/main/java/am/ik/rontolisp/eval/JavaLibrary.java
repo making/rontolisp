@@ -255,6 +255,22 @@ public final class JavaLibrary {
 	}
 
 	/**
+	 * The definition of one of the library's functions for a target.
+	 * @param name the function's name
+	 * @param target the features of the target the program is compiled for
+	 * @return the form defining it
+	 */
+	static LispVal definition(String name, Features target) {
+		for (LispVal form : forms(target)) {
+			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol defined && defined.name().equals(name)) {
+				return form;
+			}
+		}
+		throw new IllegalStateException("java.lisp defines no " + name + " for " + target);
+	}
+
+	/**
 	 * The definitions of every variant: every name the library can define.
 	 * @return the forms of the variants, one after the other
 	 */
@@ -395,11 +411,11 @@ public final class JavaLibrary {
 		return false;
 	}
 
-	/** What a program that enters a monitor, or asks who holds one, names. */
+	/** What a program that enters or passes a monitor, or asks who holds one, names. */
 	private static final Set<String> MONITORS = Set.of("RONTOLISP::%JAVA-MONITOR-ENTER",
-			"RONTOLISP::%JAVA-SUSPENDING-ENTER", "RONTOLISP::%JAVA-MONITOR-HELD");
+			"RONTOLISP::%JAVA-SUSPENDING-ENTER", "RONTOLISP::%JAVA-MONITOR-PASS", "RONTOLISP::%JAVA-MONITOR-HELD");
 
-	/** Whether the lowered program enters a monitor, or asks who holds one. */
+	/** Whether the lowered program enters or passes a monitor, or asks who holds one. */
 	private static boolean entersMonitors(List<LispVal> program) {
 		for (LispVal form : program) {
 			if (names(form, MONITORS)) {

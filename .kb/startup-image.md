@@ -387,18 +387,24 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 - **The monitors** (2026-12-26). `forgetCaches` empties their table and the slot in which a
   thread keeps the one it entered last: no thread stands in a region where the start-up ended,
   so an object's is made where it is entered next; a record kept in the slot alone would be a
-  second one of its object, which excludes nobody. `JavaMonitors.unwaiting` then leaves out the
-  program's regions where nothing left runs a thread above another (`%java-thread-run-above`,
-  by names) and a region answers every question of who holds a monitor: all or none, as a
-  waiting request may stand in any. Measured (raw / gzip -9): `hello-mvcfn` on Spring 477,773 /
-  322,146 -> 468,886 / 317,649 B, all its 408 regions out, the bytes of a build entering none
-  from the lowering on (468,869 / 317,776); `spring-boot-webmvc`'s Worker 2,842,321 / 1,807,630
-  -> 2,821,958 / 1,789,173, the table and the slot alone. In Boot's a request may wait
-  (`DefaultSingletonBeanRegistry.getSingleton` -> `Condition.await`; reflection ->
-  `Thread.await`), so its 718 regions stay: entering none would leave 2,798,228 / 1,782,658.
-  The 293 of them reaching no wait by names are 7,420 / 1,737 B of it; 127 of those are a
-  `StringBuffer`'s, which a lock typed `Object` held across a wait may be (Spring's
-  `AbstractFlashMapManager`, `SessionScope`). Pinned by the same test (`Looked.waits`).
+  second one of its object, which excludes nobody. `JavaMonitors.unwaiting` then asks again, by
+  the names its body spells, what each region reaches: what runs a thread above another
+  (`%java-thread-run-above`) and, where a region around it does not answer every one, a question
+  of who holds a monitor. **A region reaching neither passes its monitor** (`%java-monitor-pass`,
+  [java-frontend.md](java-frontend.md), "The monitors a wasm module enters"); **where nothing
+  left runs a thread above another it is its body**. What `%java-refused` calls counts as none:
+  it ends the program, and its text comes by a stream's dispatch to `FUNCALL`, that is to every
+  value. Measured (raw / gzip -9): `hello-mvcfn` on Spring 477,773 / 322,146 -> 468,886 /
+  317,649 B, all its 408 regions out, the bytes of a build entering none from the lowering on
+  (468,869 / 317,776); `spring-boot-webmvc`'s Worker 2,842,321 / 1,807,630 -> 2,821,958 /
+  1,789,173 by the table and the slot alone, entering no monitor 23,730 / 6,515 B less. In
+  Boot's a request may wait (`DefaultSingletonBeanRegistry.getSingleton` -> `Condition.await`;
+  reflection -> `Thread.await`): the lowering enters 449 of 767 regions and passes 298 (160 a
+  `StringBuffer`'s, which a lock typed `Object` held across a wait may be: Spring's
+  `AbstractFlashMapManager`, `SessionScope`), and of the 718 the image leaves 306 pass,
+  2,819,659 / 1,789,248 -> 2,813,581 / 1,787,319 B, the build's time the same. 411 of the 412
+  others reach a wait by called names alone, no `FUNCALL` counted. Pinned by the same test
+  (`Looked.waits`, `Looked.passes`).
 - **The table `String.intern()` answers from holds what something else holds** (2026-12-16,
   `keepPooled`): a program comparing two strings by reference interns every constant where
   it starts ([java-frontend.md](java-frontend.md), "`==` of two strings is `eq`"), so

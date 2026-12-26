@@ -1194,8 +1194,8 @@ class StartupImageTest {
 	// A program whose handler looks two methods of the JDK's interfaces up by their
 	// names, calls each on an object of its own class, and lists the methods of a class.
 	// It holds every region of the tz database, for a name its start-up computes; the
-	// handler asks for GMT, and enters a monitor the start-up entered, which it may wait
-	// in
+	// handler asks for GMT, and takes a monitor the start-up took in two regions: one it
+	// may wait in, and one only the start-up could
 	private static final String LOOKED = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.lang.reflect.Method;
@@ -1240,13 +1240,23 @@ class StartupImageTest {
 			        }
 			    }
 
+			    static boolean starting = true;
+
+			    static synchronized int passes(int length) throws InterruptedException {
+			        if (starting) {
+			            Thread.sleep(0);
+			        }
+			        return length;
+			    }
+
 			    public static void main(String[] args) throws Exception {
-			        waits(0);
+			        waits(passes(0));
+			        starting = false;
 			        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
 			        server.createContext("/", exchange -> {
 			            StringBuilder out = new StringBuilder();
 			            try {
-			                waits(exchange.getRequestURI().getPath().length());
+			                waits(passes(exchange.getRequestURI().getPath().length()));
 			                Method iterator = Iterable.class.getMethod("iterator");
 			                out.append(iterator.invoke(new Both()) != null);
 			                Method close = AutoCloseable.class.getMethod("close");
@@ -1467,7 +1477,8 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"))
 			// nothing a request reaches waits, so no thread ever finds a monitor held
-			.noneMatch(form -> form.contains("(RONTOLISP::%JAVA-MONITOR-ENTER "));
+			.noneMatch(form -> form.contains("(RONTOLISP::%JAVA-MONITOR-ENTER ")
+					|| form.contains("(RONTOLISP::%JAVA-MONITOR-PASS "));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it; a literal string of
 		// the heap no code spells is a piece of one text, the decoder's, and not one of
@@ -1565,9 +1576,15 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.ZoneId.named(String)|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Looked.shut()|"))
 			.noneMatch(form -> form.contains("America/,Asia/,Europe/"))
-			// a request that waits holding a monitor enters it
+			// a request that waits holding a monitor enters it; one another request may
+			// find held in a region no request waits in is passed, by a function no other
+			// code of the program calls
 			.anyMatch(form -> form.startsWith("(DEFUN |Looked.waits(int)|")
-					&& form.contains("(RONTOLISP::%JAVA-MONITOR-ENTER '|Looked|)"));
+					&& form.contains("(RONTOLISP::%JAVA-MONITOR-ENTER '|Looked|)"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Looked.passes(int)|")
+					&& form.contains("(RONTOLISP::%JAVA-MONITOR-PASS '|Looked|)"))
+			.filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-PASS "))
+			.hasSize(1);
 		// the monitor the start-up entered is none of the image's, by the table or by the
 		// thread that entered it last
 		StartupImage.Run entered = new StartupImage.Run(looked.features());
