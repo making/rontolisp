@@ -11840,7 +11840,8 @@ is the only guard, `%java-unforeseen` sees only monitors that are entered.
   by name. `ReentrantLock.lock()`'s own wait counts as none there: only a thread below could
   give the lock back. Where the start-up ran at the compile, `JavaMonitors.unwaiting` asks again
   of what the requests reach ([startup-image.md](startup-image.md), "The monitors"): of Spring's
-  `hello-mvcfn` 7,229 of 16,591 functions may wait at the lowering and none after.
+  `hello-mvcfn` 7,229 of 16,591 functions may wait at the lowering and none after. Of the 53,408
+  functions of `spring-boot-webmvc` it takes 7 s, the questions 1.3 s, of a build of 205 -> 221 s.
 - **`--reentrant` enters every one** (`Features.REENTRANT`): a call parked in the host is a
   suspended thread no form shows.
 - **Measured** (raw / gzip -9; `#` is a `--no-wasi` Worker):
