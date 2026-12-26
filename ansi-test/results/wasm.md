@@ -4,7 +4,7 @@ Each chapter compiled as one program (`-o chapter.wasm`) and run under `wasmtime
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**20,669 / 21,933 tests pass (94.2%)** -- 820 fail, 436 signal an error, 0 were refused by the compiler, 8 ended the run.
+**20,670 / 21,933 tests pass (94.2%)** -- 819 fail, 436 signal an error, 0 were refused by the compiler, 8 ended the run.
 
 0 top-level forms could not be read, 18 could not be compiled or ended the run, 3 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -27,7 +27,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | objects | 863 | 670 | 72 | 121 | 0 | 0 | 77.6% | 17 |
 | packages | 499 | 462 | 22 | 15 | 0 | 0 | 92.6% | 1 |
 | pathnames | 215 | 193 | 21 | 1 | 0 | 0 | 89.8% | 0 |
-| printer | 2,445 | 2,283 | 143 | 12 | 0 | 7 | 93.4% | 1 |
+| printer | 2,445 | 2,284 | 142 | 12 | 0 | 7 | 93.4% | 1 |
 | rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 1 |
 | reader | 674 | 558 | 88 | 28 | 0 | 0 | 82.8% | 0 |
 | sequences | 3,287 | 3,266 | 2 | 19 | 0 | 0 | 99.4% | 0 |
@@ -38,7 +38,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | system-construction | 77 | 41 | 9 | 27 | 0 | 0 | 53.2% | 0 |
 | types-and-classes | 626 | 493 | 119 | 14 | 0 | 0 | 78.8% | 0 |
 | shared auxiliary files | | | | | | | | 0 |
-| **total** | **21,933** | **20,669** | **820** | **436** | **0** | **8** | **94.2%** | **21** |
+| **total** | **21,933** | **20,670** | **819** | **436** | **0** | **8** | **94.2%** | **21** |
 
 ## Gap against the interpreter
 
@@ -46,32 +46,32 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 
 | chapter | interpreter pass | wasm pass | gap | interpreter rate | wasm rate |
 |---|---:|---:|---:|---:|---:|
-| reader | 581 | 558 | 23 | 86.7% | 82.8% |
-| environment | 142 | 134 | 8 | 67.6% | 63.8% |
+| reader | 639 | 558 | 81 | 94.8% | 82.8% |
+| objects | 731 | 670 | 61 | 86.3% | 77.6% |
+| environment | 157 | 134 | 23 | 74.8% | 63.8% |
+| data-and-control-flow | 1,392 | 1,382 | 10 | 97.5% | 96.8% |
+| iteration | 792 | 786 | 6 | 94.0% | 93.2% |
 | misc | 734 | 728 | 6 | 99.2% | 98.4% |
+| numbers | 1,344 | 1,340 | 4 | 93.1% | 92.8% |
+| packages | 464 | 462 | 2 | 92.8% | 92.6% |
+| system-construction | 43 | 41 | 2 | 55.8% | 53.2% |
+| printer | 2,285 | 2,284 | 1 | 93.5% | 93.4% |
+| streams | 781 | 780 | 1 | 97.4% | 97.3% |
+| arrays | 1,354 | 1,354 | 0 | 99.9% | 99.9% |
+| characters | 255 | 255 | 0 | 98.5% | 98.5% |
+| conditions | 615 | 615 | 0 | 91.4% | 91.4% |
+| cons | 1,875 | 1,875 | 0 | 99.6% | 99.6% |
+| files | 63 | 63 | 0 | 72.4% | 72.4% |
+| hash-tables | 156 | 156 | 0 | 99.4% | 99.4% |
+| pathnames | 193 | 193 | 0 | 89.8% | 89.8% |
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
-| iteration | 777 | 786 | -9 | 92.2% | 93.2% |
-| system-construction | 31 | 41 | -10 | 40.3% | 53.2% |
-| conditions | 604 | 615 | -11 | 89.7% | 91.4% |
-| hash-tables | 145 | 156 | -11 | 92.4% | 99.4% |
-| strings | 458 | 471 | -13 | 90.0% | 92.5% |
-| packages | 444 | 462 | -18 | 88.8% | 92.6% |
-| arrays | 1,333 | 1,354 | -21 | 98.3% | 99.9% |
-| characters | 233 | 255 | -22 | 90.0% | 98.5% |
-| symbols | 1,102 | 1,124 | -22 | 96.2% | 98.2% |
-| types-and-classes | 471 | 493 | -22 | 75.4% | 78.8% |
-| files | 37 | 63 | -26 | 42.5% | 72.4% |
-| eval-and-compile | 262 | 296 | -34 | 85.6% | 93.1% |
-| pathnames | 144 | 193 | -49 | 67.0% | 89.8% |
-| objects | 617 | 670 | -53 | 72.9% | 77.6% |
-| data-and-control-flow | 1,328 | 1,382 | -54 | 93.0% | 96.8% |
-| streams | 709 | 780 | -71 | 88.5% | 97.3% |
-| sequences | 3,187 | 3,266 | -79 | 97.0% | 99.4% |
-| numbers | 1,259 | 1,340 | -81 | 87.2% | 92.8% |
-| cons | 1,767 | 1,875 | -108 | 93.9% | 99.6% |
-| structures | 1,140 | 1,344 | -204 | 81.8% | 96.4% |
-| printer | 1,926 | 2,283 | -357 | 79.0% | 93.4% |
-| **total** | **19,431** | **20,669** | **-1,238** | **88.8%** | **94.2%** |
+| strings | 471 | 471 | 0 | 92.5% | 92.5% |
+| structures | 1,344 | 1,344 | 0 | 96.4% | 96.4% |
+| sequences | 3,265 | 3,266 | -1 | 99.3% | 99.4% |
+| symbols | 1,121 | 1,124 | -3 | 97.9% | 98.2% |
+| types-and-classes | 489 | 493 | -4 | 78.2% | 78.8% |
+| eval-and-compile | 287 | 296 | -9 | 93.8% | 93.1% |
+| **total** | **20,850** | **20,670** | **180** | **95.2%** | **94.2%** |
 
 ## Most frequent failure reasons
 
