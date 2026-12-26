@@ -3,15 +3,11 @@ package am.ik.rontolisp.codegen.jvm;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.eval.LinalgLibrary;
-import am.ik.rontolisp.eval.VecLibrary;
-import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -36,26 +32,15 @@ class JvmSimdModuleFallbackTest {
 	private record Compiled(byte[] classBytes, java.util.Map<String, byte[]> runtimeClasses) {
 	}
 
-	private Compiled compileVec(String lispCode, boolean parallel) {
-		List<LispVal> program = VecLibrary.process(LispReader.readAllFromString(lispCode));
+	private Compiled compile(String lispCode, boolean parallel) {
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("Test")
 			.optimize(OptimizeLevel.NONE)
 			.simd(true)
 			.parallel(parallel)
 			.build();
-		return new Compiled(compiler.compile(program), compiler.runtimeClassFiles());
-	}
-
-	private Compiled compileLinalg(String lispCode, boolean parallel) {
-		List<LispVal> program = LinalgLibrary.process(LispReader.readAllFromString(lispCode));
-		JvmLispCompiler compiler = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.NONE)
-			.simd(true)
-			.parallel(parallel)
-			.build();
-		return new Compiled(compiler.compile(program), compiler.runtimeClassFiles());
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
+		return new Compiled(classBytes, compiler.runtimeClassFiles());
 	}
 
 	/** Runs a compiled class in a fresh child JVM that never sees --add-modules. */
@@ -101,7 +86,7 @@ class JvmSimdModuleFallbackTest {
 
 	@Test
 	void aVecKernelDegradesToTheScalarDefunWithoutTheIncubatorModule() throws Exception {
-		Result result = run(compileVec("(print (vec:sum #d(1.0 2.0 3.0 4.0 5.0)))", false));
+		Result result = run(compile("(print (vec:sum #d(1.0 2.0 3.0 4.0 5.0)))", false));
 		assertThat(result.exitCode()).as("stdout:%n%s%nstderr:%n%s", result.out(), result.err()).isZero();
 		assertThat(result.out()).isEqualTo("15.0");
 		assertWarnsOnce(result.err());
@@ -109,7 +94,7 @@ class JvmSimdModuleFallbackTest {
 
 	@Test
 	void aLinalgKernelDegradesToTheScalarDefunWithoutTheIncubatorModule() throws Exception {
-		Result result = run(compileLinalg("(print (linalg:sum #d((1.0 2.0) (3.0 4.0))))", false));
+		Result result = run(compile("(print (linalg:sum #d((1.0 2.0) (3.0 4.0))))", false));
 		assertThat(result.exitCode()).as("stdout:%n%s%nstderr:%n%s", result.out(), result.err()).isZero();
 		assertThat(result.out()).isEqualTo("10.0");
 		assertWarnsOnce(result.err());
@@ -124,12 +109,12 @@ class JvmSimdModuleFallbackTest {
 	 */
 	@Test
 	void parallelDegradesTheSameWayForBothVecAndLinalg() throws Exception {
-		Result vec = run(compileVec("(print (vec:matvec #d((1 2) (3 4)) #d(5 6)))", true));
+		Result vec = run(compile("(print (vec:matvec #d((1 2) (3 4)) #d(5 6)))", true));
 		assertThat(vec.exitCode()).as("stdout:%n%s%nstderr:%n%s", vec.out(), vec.err()).isZero();
 		assertThat(vec.out()).isEqualTo("#d(17.0 39.0)");
 		assertWarnsOnce(vec.err());
 
-		Result linalg = run(compileLinalg("(print (linalg:dot #d(1.0 2.0 3.0) #d(4.0 5.0 6.0)))", true));
+		Result linalg = run(compile("(print (linalg:dot #d(1.0 2.0 3.0) #d(4.0 5.0 6.0)))", true));
 		assertThat(linalg.exitCode()).as("stdout:%n%s%nstderr:%n%s", linalg.out(), linalg.err()).isZero();
 		assertThat(linalg.out()).isEqualTo("32.0");
 		assertWarnsOnce(linalg.err());
@@ -139,7 +124,7 @@ class JvmSimdModuleFallbackTest {
 	void theWarningPrintsOnceEvenAcrossManyAcceleratedCallSites() throws Exception {
 		String program = "(print (+ (vec:sum #d(1.0 2.0)) (vec:dot #d(1.0 2.0) #d(3.0 4.0)) "
 				+ "(vec:sum (vec:add #d(1.0 2.0) #d(3.0 4.0)))))";
-		Result result = run(compileVec(program, false));
+		Result result = run(compile(program, false));
 		assertThat(result.exitCode()).as("stdout:%n%s%nstderr:%n%s", result.out(), result.err()).isZero();
 		assertThat(result.out()).isEqualTo("24.0");
 		assertWarnsOnce(result.err());

@@ -14,10 +14,8 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import am.ik.ffi.FfiRuntime;
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.eval.FfiInterop;
-import am.ik.rontolisp.eval.UserMacroExpander;
-import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,18 +35,15 @@ class JvmFfiInteropCompilerTest {
 	Path tempDir;
 
 	private static byte[] compile(String lispCode) {
-		List<LispVal> program = LispReader.readAllFromString(lispCode);
-		return new JvmLispCompiler("Test").compile(program);
+		return CompileFrontendAccess.compile(new JvmLispCompiler("Test"), lispCode);
 	}
 
 	// Compiles the program, runs its main, and returns the captured stdout. A runtime
 	// exception thrown by the program is unwrapped and rethrown so tests can assert on
 	// the original message.
 	private String compileAndRun(String lispCode) throws Exception {
-		// The CLI runs UserMacroExpander in CompileFrontend before the backend; doing
-		// the same here is what lets a test program carry defmacro/eval-when.
 		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(UserMacroExpander.expand(LispReader.readAllFromString(lispCode)));
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		Path classFile = this.tempDir.resolve("Test.class");
 		Files.write(classFile, classBytes);
 		// The bridge and the library travel beside the class as their own files.
@@ -230,7 +225,7 @@ class JvmFfiInteropCompilerTest {
 		// And nothing of the library's own package name survives the rename: the
 		// emitted class resolves the shipped files under its own names or not at all.
 		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		String bytes = new String(compiler.compile(LispReader.readAllFromString("(print (ffi:pointerp 1))")),
+		String bytes = new String(CompileFrontendAccess.compile(compiler, "(print (ffi:pointerp 1))"),
 				StandardCharsets.ISO_8859_1);
 		assertThat(bytes).doesNotContain("am/ik/ffi/").doesNotContain("am/ik/rontolisp/codegen/jvm/JvmFfi");
 		List<Map.Entry<String, byte[]>> shipped = compiler.runtimeClassFiles()

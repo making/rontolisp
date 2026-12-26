@@ -8,14 +8,10 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.eval.LinalgBlas;
-import am.ik.rontolisp.eval.LinalgLibrary;
-import am.ik.rontolisp.eval.VecLibrary;
-import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,14 +45,13 @@ class JvmLinalgBlasAccelCompilerTest {
 	}
 
 	private byte[] compile(String lispCode, boolean blas, boolean simd) {
-		List<LispVal> program = VecLibrary.process(LinalgLibrary.process(LispReader.readAllFromString(lispCode)));
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("Test")
 			.optimize(OptimizeLevel.NONE)
 			.simd(simd)
 			.blas(blas)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		// The bridges travel beside the class as their own files, where run() loads.
 		TravellingClassFiles.write(compiler, this.tempDir);
 		this.travelling = compiler.runtimeClassFiles();
@@ -66,10 +61,7 @@ class JvmLinalgBlasAccelCompilerTest {
 	/** The class files the last {@link #compile} shipped beside the class. */
 	private java.util.Map<String, byte[]> travelling = java.util.Map.of();
 
-	/**
-	 * Whether the last {@link #compile} shipped the bridge: the gate's answer, whether or
-	 * not a call site the class kept names it.
-	 */
+	/** Whether the last {@link #compile} shipped the bridge: the gate's answer. */
 	private boolean travelsBlasBridge() {
 		return this.travelling.containsKey(JvmBlasRuntimeBuilder.bridgeName("Test") + ".class");
 	}
@@ -132,10 +124,10 @@ class JvmLinalgBlasAccelCompilerTest {
 		// ([[simd-shadow-and-dead-flag-lesson]]).
 		assertThat(embedsBlasBridge(compile("(print (linalg:matmul #d((1.0)) #d((2.0))))", true))).isTrue();
 		assertThat(embedsBlasBridge(compile("(print (linalg:matmul #d((1.0)) #d((2.0))))", false))).isFalse();
-		// A program that never mentions the package keeps the bridge out; any linalg
-		// program pulls it in, because the spliced linalg.lisp holds the dot call site.
-		assertThat(embedsBlasBridge(compile("(print (+ 1 2))", true))).isFalse();
-		assertThat(embedsBlasBridge(compile("(print (linalg:eye 2))", true))).isTrue();
+		// The gate follows the product, not the package: a linalg program that reaches
+		// none ships no bridge.
+		compile("(print (linalg:eye 2))", true);
+		assertThat(travelsBlasBridge()).isFalse();
 	}
 
 	@Test
@@ -194,14 +186,9 @@ class JvmLinalgBlasAccelCompilerTest {
 		byte[] unflagged = compile("(print (vec:matvec #d((1.0 2.0) (3.0 4.0)) #d(5.0 6.0)))", false, false);
 		assertThat(embedsBlasBridge(unflagged)).isFalse();
 		assertThat(callsBridgeMethod(unflagged, "blasMatvec")).isFalse();
-		// A program that never mentions vec: or linalg: keeps the bridge out; any vec:
-		// program pulls it in, because the spliced vec.lisp holds the two GEMV defuns
-		// (the same reason (linalg:eye 2) does above). The bridge travels; the class
-		// names it only where a call site it kept does, which this one has none of.
-		assertThat(embedsBlasBridge(compile("(print (+ 1 2))", true, false))).isFalse();
-		assertThat(travelsBlasBridge()).isFalse();
+		// A vec: program that reaches neither GEMV ships no bridge.
 		compile("(print (vec:sum (vec:arange 8)))", true, false);
-		assertThat(travelsBlasBridge()).isTrue();
+		assertThat(travelsBlasBridge()).isFalse();
 	}
 
 	@Test
@@ -349,13 +336,12 @@ class JvmLinalgBlasAccelCompilerTest {
 	void theBridgeIsRenamedIntoTheGeneratedClassOwnPackageAndRunsThere() throws Exception {
 		String lispCode = "(print (linalg:dot #d(1.0 2.0 3.0) #d(4.0 5.0 6.0)))";
 		String expected = scalar(lispCode);
-		List<LispVal> program = LinalgLibrary.process(LispReader.readAllFromString(lispCode));
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("com/example/Test")
 			.optimize(OptimizeLevel.NONE)
 			.blas(true)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		TravellingClassFiles.write(compiler, this.tempDir);
 
 		String bridgeName = JvmBlasRuntimeBuilder.bridgeName("com/example/Test");

@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.JavaClassLookup;
 import am.ik.rontolisp.compiler.OptimizeLevel;
@@ -15,6 +16,7 @@ import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.eval.StartupImage;
 import am.ik.rontolisp.reader.Features;
+import am.ik.rontolisp.testsupport.UndefinedWarnings;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -149,6 +151,32 @@ public final class CompileFrontendAccess {
 	public static <T> T compileCorpus(String source, Features features, boolean wasm, boolean noWasi,
 			@Nullable String entryFile, Function<List<LispVal>, T> backend) {
 		return CompiledAheadForms.compiling(() -> backend.apply(corpus(source, features, wasm, noWasi, entryFile)));
+	}
+
+	/**
+	 * Compiles a program with a JVM backend the test has set up, as the CLI compiles it
+	 * ({@link #compileCorpus}), and fails on a warning that a function the program
+	 * reaches is undefined: a test whose program is short of a library definition would
+	 * print the warning and pass. A program that calls an undefined function on purpose
+	 * goes through {@link #corpus}.
+	 * @param compiler the backend
+	 * @param source the program text
+	 * @return the emitted class
+	 */
+	public static byte[] compile(JvmLispCompiler compiler, String source) {
+		return UndefinedWarnings.forbid(source,
+				() -> compileCorpus(source, Features.JVM, false, false, compiler::compile));
+	}
+
+	/**
+	 * Compiles a program to WASM as the CLI does under the same flags, and fails on the
+	 * warning {@link #compile(JvmLispCompiler, String)} fails on.
+	 * @param compiler the compiler, its flags set
+	 * @param source the program text
+	 * @return what was compiled
+	 */
+	public static WasmSourceCompiler.Result compile(WasmSourceCompiler compiler, String source) {
+		return UndefinedWarnings.forbid(source, () -> compiler.compile(source, null));
 	}
 
 	/**

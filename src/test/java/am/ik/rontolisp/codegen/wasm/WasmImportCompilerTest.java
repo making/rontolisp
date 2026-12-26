@@ -9,6 +9,9 @@ import java.util.Objects;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
+import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.wasm.Type;
@@ -482,25 +485,13 @@ class WasmImportCompilerTest {
 			.compile(writes))).singleElement().satisfies(entry -> assertThat(entry).containsExactly("env", "fd_write"));
 	}
 
-	// Mirrors the CLI pre-passes of a --no-wasi --host-fetch build: the HostFetchLibrary
-	// splice (the two env imports + the envelope defuns), the reactor transport whose
-	// body-source machinery the reply's stream rides, then the JSON library and the
-	// prelude picking up the splice's own call sites.
 	private static byte[] compileHostFetch(String source) {
-		List<LispVal> loaded = am.ik.rontolisp.eval.HostFetchLibrary.process(
-				LispReader.readAllFromString(source, am.ik.rontolisp.reader.Features.WASM_REACTOR),
-				am.ik.rontolisp.compiler.HostBoundary.STREAMING);
-		loaded = am.ik.rontolisp.eval.HttpReactorLibrary.process(loaded);
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
-		List<LispVal> program = am.ik.rontolisp.eval.GrayStreamsLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(am.ik.rontolisp.eval.JsonLibrary.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded),
-					am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
-		return WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.build()
-			.compile(program);
+		return CompileFrontendAccess
+			.compile(new WasmSourceCompiler().noWasi(true)
+				.optimize(OptimizeLevel.NONE)
+				.hostFetch(true)
+				.hostBoundary(HostBoundary.STREAMING), source)
+			.module();
 	}
 
 	@Test

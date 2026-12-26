@@ -7,14 +7,11 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.eval.LinalgLibrary;
 import am.ik.rontolisp.eval.LispEvaluator;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
-import am.ik.rontolisp.eval.VecLibrary;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.CliStackExtension;
 import am.ik.rontolisp.testsupport.ThreadStdio;
@@ -59,26 +56,13 @@ class JvmQuantizedMatrixTest {
 	}
 
 	private byte[] compile(String lispCode, boolean simd, boolean parallel) {
-		List<LispVal> program = LispPreludeLibrary.process(LispReader.readAllFromString(lispCode));
-		program = LinalgLibrary.process(VecLibrary.process(program));
-		if (parallel) {
-			JvmLispCompiler compiler = JvmLispCompiler.builder()
-				.className("Test")
-				.optimize(OptimizeLevel.NONE)
-				.simd(true)
-				.parallel(true)
-				.build();
-			byte[] classBytes = compiler.compile(program);
-			// The bridges travel beside the class as their own files, where run() loads.
-			TravellingClassFiles.write(compiler, this.tempDir);
-			return classBytes;
-		}
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("Test")
 			.optimize(OptimizeLevel.NONE)
-			.simd(simd)
+			.simd(simd || parallel)
+			.parallel(parallel)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		// The bridges travel beside the class as their own files, where run() loads.
 		TravellingClassFiles.write(compiler, this.tempDir);
 		return classBytes;

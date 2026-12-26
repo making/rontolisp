@@ -7,19 +7,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.ServedOctetBodyFixture;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.HostBoundary;
-import am.ik.rontolisp.compiler.WitExportDirective;
-import am.ik.rontolisp.eval.GrayStreamsLibrary;
-import am.ik.rontolisp.eval.HttpReactorInliner;
-import am.ik.rontolisp.eval.HttpReactorLibrary;
-import am.ik.rontolisp.eval.HttpServerLibrary;
-import am.ik.rontolisp.eval.JsonLibrary;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
-import am.ik.rontolisp.eval.UserMacroExpander;
-import am.ik.rontolisp.reader.Features;
-import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -171,7 +162,10 @@ class WasmReactorResponseBodyE2eTest {
 	@Test
 	void aReactorPushesItsResponseBodyThroughTheHostImportWithoutHoldingIt() throws Exception {
 		Path wasmFile = this.tempDir.resolve("reactor.wasm");
-		Files.write(wasmFile, compile());
+		CompileFrontendAccess
+			.compile(new WasmSourceCompiler().noWasi(true).hostBoundary(HostBoundary.STREAMING),
+					ServedOctetBodyFixture.PROGRAM + MODULE)
+			.write(wasmFile);
 		Path driver = this.tempDir.resolve("driver.js");
 		Files.writeString(driver, DRIVER);
 		List<String> lines = runNode(driver, wasmFile).lines().toList();
@@ -180,19 +174,6 @@ class WasmReactorResponseBodyE2eTest {
 		ServedOctetBodyFixture.assertAnswers(String.join("\n", lines.subList(2, served)));
 		assertThat(lines.subList(served, lines.size())).containsExactly("3 one two three",
 				"500 Internal Server Error true taken", "262144 true");
-	}
-
-	// The CLI's --no-wasi reactor pipeline, in its order -- the same one
-	// WasmReactorBodyE2eTest compiles.
-	private static byte[] compile() {
-		List<LispVal> loaded = HttpReactorInliner.lowerHttpHandler(
-				LispReader.readAllFromString(ServedOctetBodyFixture.PROGRAM + MODULE, Features.WASM_REACTOR));
-		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, HostBoundary.STREAMING);
-		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
-		List<LispVal> program = GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
-			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
-		return WasmLispCompiler.builder().noWasi(true).build().compile(program);
 	}
 
 	private static String runNode(Path driver, Path wasmFile) throws IOException, InterruptedException {

@@ -9,10 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.eval.VecLibrary;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.CliStackExtension;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import org.junit.jupiter.api.Test;
@@ -46,13 +44,12 @@ class JvmSimdAccelCompilerTest {
 	// Compiles into the class path root run() loads from: the bridge travels beside the
 	// class as its own file.
 	private byte[] compile(String lispCode, boolean accel) {
-		List<LispVal> program = VecLibrary.process(LispReader.readAllFromString(lispCode));
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("Test")
 			.optimize(OptimizeLevel.NONE)
 			.simd(accel)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		TravellingClassFiles.write(compiler, this.tempDir);
 		return classBytes;
 	}
@@ -199,15 +196,13 @@ class JvmSimdAccelCompilerTest {
 	void theBridgeIsEmbeddedOnlyUnderTheSimdFlag() {
 		// The opt-in guarantee: default compilation is unchanged (scalar vec.lisp, no
 		// incubator-module dependency, runs on any JRE); the bridge is embedded only
-		// under
-		// --simd, for a program that uses the vec package at all (the always-spliced
-		// mean/norm bodies call sum/dot, so any simd usage pulls it in).
+		// under --simd, for a program that reaches an accelerated kernel.
 		assertThat(embedsBridge(compile("(print (vec:sum #d(1.0 2.0 3.0)))", true))).isTrue();
-		assertThat(embedsBridge(compile("(print (vec:length #d(1.0 2.0 3.0)))", true))).isTrue();
 		// Default (no --simd): never embedded, even with an accelerated kernel.
 		assertThat(embedsBridge(compile("(print (vec:sum #d(1.0 2.0 3.0)))", false))).isFalse();
-		// A non-simd program: no bridge even under --simd (nothing to accelerate).
-		assertThat(embedsBridge(compile("(print (+ 1 2))", true))).isFalse();
+		// A vec: program that reaches no kernel: no bridge even under --simd (nothing to
+		// accelerate).
+		assertThat(embedsBridge(compile("(print (vec:length #d(1.0 2.0 3.0)))", true))).isFalse();
 	}
 
 	// --- single-float (#f) width-polymorphism -----------------------------------------
@@ -784,14 +779,13 @@ class JvmSimdAccelCompilerTest {
 	// package too.
 	@Test
 	void theBridgeIsRenamedIntoTheGeneratedClassOwnPackageAndRunsThere() throws Exception {
-		List<LispVal> program = VecLibrary
-			.process(LispReader.readAllFromString("(print (vec:add #d(1.0 2.0 3.0) #d(4.0 5.0 6.0)))"));
+		String lispCode = "(print (vec:add #d(1.0 2.0 3.0) #d(4.0 5.0 6.0)))";
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("com/example/Test")
 			.optimize(OptimizeLevel.NONE)
 			.simd(true)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		TravellingClassFiles.write(compiler, this.tempDir);
 
 		String bridgeName = JvmSimdRuntimeBuilder.bridgeName("com/example/Test");

@@ -7,13 +7,10 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import am.ik.rontolisp.AsyncCombinatorOperandFixture;
 import am.ik.rontolisp.AsyncStreamOperandFixture;
-import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
-import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.testsupport.AwaitValuesMatrix;
 import am.ik.rontolisp.testsupport.OwnHandlerStacksPrograms;
 import org.junit.jupiter.api.Test;
@@ -33,20 +30,8 @@ class JvmAsyncCompilerTest {
 	Path tempDir;
 
 	private String compileAndRun(String lispCode) throws Exception {
-		// mirror the CLI pipeline's prelude splice so rontolisp:read-all resolves
-		return compileAndRunProgram(LispPreludeLibrary.process(LispReader.readAllFromString(lispCode)));
-	}
-
-	// A program that defines its own macros: the user-macro pass first, as the CLI runs
-	// it.
-	private String compileAndRunExpanded(String lispCode) throws Exception {
-		return compileAndRunProgram(LispPreludeLibrary
-			.process(am.ik.rontolisp.eval.UserMacroExpander.expand(LispReader.readAllFromString(lispCode))));
-	}
-
-	private String compileAndRunProgram(List<LispVal> program) throws Exception {
 		JvmLispCompiler compiler = new JvmLispCompiler("Test");
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		Path classFile = this.tempDir.resolve("Test.class");
 		Files.write(classFile, classBytes);
 		try (URLClassLoader loader = new URLClassLoader(new URL[] { this.tempDir.toUri().toURL() },
@@ -121,7 +106,7 @@ class JvmAsyncCompilerTest {
 
 	@Test
 	void anAsyncBodysHandlersAndExitsAcrossASuspension() throws Exception {
-		assertThat(compileAndRunExpanded(OwnHandlerStacksPrograms.SUSPENDING))
+		assertThat(compileAndRun(OwnHandlerStacksPrograms.SUSPENDING))
 			.isEqualTo(OwnHandlerStacksPrograms.SUSPENDING_OUTPUT);
 	}
 
@@ -235,11 +220,10 @@ class JvmAsyncCompilerTest {
 		// The compiled twin of AsyncEvalTest#streamVerbsSignalATypeErrorOverANonStream:
 		// the runtime's stream helpers throw the operator's type-error, which crosses an
 		// await like any condition.
-		assertThat(compileAndRunExpanded(AsyncStreamOperandFixture.PROGRAM))
-			.isEqualTo(AsyncStreamOperandFixture.EXPECTED);
-		assertThat(compileAndRunExpanded(AsyncStreamOperandFixture.NO_STREAM_PROGRAM))
+		assertThat(compileAndRun(AsyncStreamOperandFixture.PROGRAM)).isEqualTo(AsyncStreamOperandFixture.EXPECTED);
+		assertThat(compileAndRun(AsyncStreamOperandFixture.NO_STREAM_PROGRAM))
 			.isEqualTo(AsyncStreamOperandFixture.NO_STREAM_EXPECTED);
-		assertThat(compileAndRunExpanded(AsyncStreamOperandFixture.WRITE_PROGRAM))
+		assertThat(compileAndRun(AsyncStreamOperandFixture.WRITE_PROGRAM))
 			.isEqualTo(AsyncStreamOperandFixture.WRITE_EXPECTED);
 	}
 
@@ -247,11 +231,11 @@ class JvmAsyncCompilerTest {
 	void asyncPredicatesAndStreamVerbsAreFunctionValues() throws Exception {
 		// The compiled twin of
 		// AsyncEvalTest#asyncPredicatesAndStreamVerbsAreFunctionValues.
-		assertThat(compileAndRunExpanded(AsyncStreamOperandFixture.VALUE_PROGRAM))
+		assertThat(compileAndRun(AsyncStreamOperandFixture.VALUE_PROGRAM))
 			.isEqualTo(AsyncStreamOperandFixture.VALUE_EXPECTED);
-		assertThat(compileAndRunExpanded(AsyncStreamOperandFixture.NO_STREAM_VALUE_PROGRAM))
+		assertThat(compileAndRun(AsyncStreamOperandFixture.NO_STREAM_VALUE_PROGRAM))
 			.isEqualTo(AsyncStreamOperandFixture.NO_STREAM_VALUE_EXPECTED);
-		assertThat(compileAndRunExpanded(AsyncStreamOperandFixture.WRITE_VALUE_PROGRAM))
+		assertThat(compileAndRun(AsyncStreamOperandFixture.WRITE_VALUE_PROGRAM))
 			.isEqualTo(AsyncStreamOperandFixture.WRITE_VALUE_EXPECTED);
 	}
 
@@ -572,7 +556,7 @@ class JvmAsyncCompilerTest {
 
 	@Test
 	void combinatorsRejectNonFutureFirstArgument() throws Exception {
-		assertThat(compileAndRunExpanded(AsyncCombinatorOperandFixture.PROGRAM))
+		assertThat(compileAndRun(AsyncCombinatorOperandFixture.PROGRAM))
 			.isEqualTo(AsyncCombinatorOperandFixture.EXPECTED);
 	}
 

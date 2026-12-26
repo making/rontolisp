@@ -12,13 +12,10 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import am.ik.gpu.Gpu;
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.eval.LinalgBlas;
 import am.ik.rontolisp.eval.LinalgGpu;
-import am.ik.rontolisp.eval.LinalgLibrary;
-import am.ik.rontolisp.eval.VecLibrary;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.CliStackExtension;
 import am.ik.rontolisp.testsupport.GpuDeviceLock;
 import am.ik.rontolisp.testsupport.ThreadStdio;
@@ -142,7 +139,6 @@ class JvmLinalgGpuAccelCompilerTest {
 	}
 
 	private byte[] compile(String lispCode, boolean gpu, boolean blas, boolean simd) {
-		List<LispVal> program = LinalgLibrary.process(LispReader.readAllFromString(lispCode));
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("Test")
 			.optimize(OptimizeLevel.NONE)
@@ -150,22 +146,7 @@ class JvmLinalgGpuAccelCompilerTest {
 			.blas(blas)
 			.gpu(gpu)
 			.build();
-		byte[] classBytes = compiler.compile(program);
-		// The bridges travel beside the class as their own files, where run() loads.
-		TravellingClassFiles.write(compiler, this.tempDir);
-		return classBytes;
-	}
-
-	/** {@link #compile} with the {@code vec:} library spliced in as well. */
-	private byte[] compileWithVec(String lispCode, boolean gpu, boolean simd) {
-		List<LispVal> program = VecLibrary.process(LinalgLibrary.process(LispReader.readAllFromString(lispCode)));
-		JvmLispCompiler compiler = JvmLispCompiler.builder()
-			.className("Test")
-			.optimize(OptimizeLevel.NONE)
-			.simd(simd)
-			.gpu(gpu)
-			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		// The bridges travel beside the class as their own files, where run() loads.
 		TravellingClassFiles.write(compiler, this.tempDir);
 		return classBytes;
@@ -296,10 +277,9 @@ class JvmLinalgGpuAccelCompilerTest {
 		// ([[simd-shadow-and-dead-flag-lesson]]).
 		assertThat(embedsGpuBridge(compile("(print (linalg:matmul #d((1.0)) #d((2.0))))", true))).isTrue();
 		assertThat(embedsGpuBridge(compile("(print (linalg:matmul #d((1.0)) #d((2.0))))", false))).isFalse();
-		// A program that never mentions the package keeps the bridge out; any linalg
-		// program pulls it in, because the spliced linalg.lisp holds the dot call site.
-		assertThat(embedsGpuBridge(compile("(print (+ 1 2))", true))).isFalse();
-		assertThat(embedsGpuBridge(compile("(print (linalg:eye 2))", true))).isTrue();
+		// The gate follows the members, not the package: a linalg program that reaches
+		// none keeps the bridge out.
+		assertThat(embedsGpuBridge(compile("(print (linalg:eye 2))", true))).isFalse();
 		// The gate is over BOTH members. A transformer reaches only the stacked one, so
 		// a gate on dot alone would embed no bridge for exactly the program this flag is
 		// for -- pinned here by asking for the stacked call site by its own name.
@@ -319,14 +299,11 @@ class JvmLinalgGpuAccelCompilerTest {
 		assertThat(embedsGpuBridge(compile("(print (linalg:sum #d((1.0)) :axis 0))", true))).isTrue();
 		assertThat(embedsGpuBridge(compile("(print (linalg:transpose #d((1.0)) '(1 0)))", true))).isTrue();
 		// And over vec:matvec, the one member outside linalg: -- a program whose only
-		// device member it is (a decode loop) must embed the bridge. Any vec program
-		// pulls
-		// it in, as any linalg program does, because the spliced vec.lisp holds the
-		// matvec defun; and none of them does without the flag.
-		assertThat(embedsGpuBridge(compileWithVec("(print (vec:matvec #d((1.0)) #d(2.0)))", true, false))).isTrue();
-		assertThat(embedsGpuBridge(compileWithVec("(print (vec:matvec #d((1.0)) #d(2.0)))", false, false))).isFalse();
-		assertThat(embedsGpuBridge(compileWithVec("(print (vec:dot #d(1.0) #d(2.0)))", true, false))).isTrue();
-		assertThat(embedsGpuBridge(compileWithVec("(print (vec:dot #d(1.0) #d(2.0)))", false, false))).isFalse();
+		// device member it is (a decode loop) must embed the bridge, and a vec: program
+		// that reaches no member must not.
+		assertThat(embedsGpuBridge(compile("(print (vec:matvec #d((1.0)) #d(2.0)))", true))).isTrue();
+		assertThat(embedsGpuBridge(compile("(print (vec:matvec #d((1.0)) #d(2.0)))", false))).isFalse();
+		assertThat(embedsGpuBridge(compile("(print (vec:dot #d(1.0) #d(2.0)))", true))).isFalse();
 	}
 
 	@Test
@@ -854,8 +831,7 @@ class JvmLinalgGpuAccelCompilerTest {
 		int side = matvecSide();
 		for (String option : new String[] { TYPE, " :element-type 'single-float" }) {
 			String program = exactMatvec(side, option);
-			assertThat(run(compileWithVec(program, true, false))).as(option)
-				.isEqualTo(run(compileWithVec(program, false, false)));
+			assertThat(run(compile(program, true))).as(option).isEqualTo(run(compile(program, false)));
 		}
 	}
 
@@ -881,10 +857,10 @@ class JvmLinalgGpuAccelCompilerTest {
 				(defun probe () (round (aref (vec:matvec *w* *x*) 0)))
 				(print (list (probe) (probe)))
 				""".formatted(rows);
-		assertThat(run(compileWithVec(program, true, true))).as("--gpu --simd").isEqualTo("(16778176 16778240)");
-		assertThat(run(compileWithVec(program, false, true))).as("--simd").isEqualTo("(16778176 16778176)");
-		assertThat(run(compileWithVec(program, true, false))).as("--gpu").isEqualTo("(16778240 16778240)");
-		assertThat(run(compileWithVec(program, false, false))).as("scalar").isEqualTo("(16778240 16778240)");
+		assertThat(run(compile(program, true, false, true))).as("--gpu --simd").isEqualTo("(16778176 16778240)");
+		assertThat(run(compile(program, false, false, true))).as("--simd").isEqualTo("(16778176 16778176)");
+		assertThat(run(compile(program, true))).as("--gpu").isEqualTo("(16778240 16778240)");
+		assertThat(run(compile(program, false))).as("scalar").isEqualTo("(16778240 16778240)");
 	}
 
 	// --- the bfloat16 matrix-by-vector product ----------------------------------------
@@ -919,7 +895,7 @@ class JvmLinalgGpuAccelCompilerTest {
 		// test below -- the defun's figure on the second sight -- is what
 		// says the bridge's bf16 arm really reached the device.
 		String program = exactBf16Matvec(matvecSide());
-		assertThat(run(compileWithVec(program, true, false))).isEqualTo(run(compileWithVec(program, false, false)));
+		assertThat(run(compile(program, true))).isEqualTo(run(compile(program, false)));
 	}
 
 	@Test
@@ -938,10 +914,10 @@ class JvmLinalgGpuAccelCompilerTest {
 				(defun probe () (round (aref (vec:matvec *w* *x*) 0)))
 				(print (list (probe) (probe)))
 				""".formatted(rows);
-		assertThat(run(compileWithVec(program, true, true))).as("--gpu --simd").isEqualTo("(16778176 16778240)");
-		assertThat(run(compileWithVec(program, false, true))).as("--simd").isEqualTo("(16778176 16778176)");
-		assertThat(run(compileWithVec(program, true, false))).as("--gpu").isEqualTo("(16778240 16778240)");
-		assertThat(run(compileWithVec(program, false, false))).as("scalar").isEqualTo("(16778240 16778240)");
+		assertThat(run(compile(program, true, false, true))).as("--gpu --simd").isEqualTo("(16778176 16778240)");
+		assertThat(run(compile(program, false, false, true))).as("--simd").isEqualTo("(16778176 16778176)");
+		assertThat(run(compile(program, true))).as("--gpu").isEqualTo("(16778240 16778240)");
+		assertThat(run(compile(program, false))).as("scalar").isEqualTo("(16778240 16778240)");
 	}
 
 	// --- the Q8_0 matrix-by-vector product --------------------------------------------
@@ -972,10 +948,10 @@ class JvmLinalgGpuAccelCompilerTest {
 		// EQUALITY under every flag: the bridge's byte[] arm, the lane kernel and the
 		// defun are one value on inexact inputs, which is the contract of the width.
 		String program = quantizedMatvec(matvecSide());
-		String defun = run(compileWithVec(program, false, false));
-		assertThat(run(compileWithVec(program, true, false))).as("--gpu").isEqualTo(defun);
-		assertThat(run(compileWithVec(program, true, true))).as("--gpu --simd").isEqualTo(defun);
-		assertThat(run(compileWithVec(program, false, true))).as("--simd").isEqualTo(defun);
+		String defun = run(compile(program, false));
+		assertThat(run(compile(program, true))).as("--gpu").isEqualTo(defun);
+		assertThat(run(compile(program, true, false, true))).as("--gpu --simd").isEqualTo(defun);
+		assertThat(run(compile(program, false, false, true))).as("--simd").isEqualTo(defun);
 	}
 
 	@Test
@@ -986,7 +962,7 @@ class JvmLinalgGpuAccelCompilerTest {
 		// resident bytes say the bridge's byte[] arm (and its 8 + 4 * rank header read)
 		// reached the device, where no printed value can.
 		int side = matvecSide();
-		long resident = embeddedResidentBytes(compileWithVec(quantizedMatvec(side), true, false));
+		long resident = embeddedResidentBytes(compile(quantizedMatvec(side), true));
 		assertThat(resident).isGreaterThanOrEqualTo((long) side * (side / 32) * 34);
 	}
 
@@ -1005,10 +981,9 @@ class JvmLinalgGpuAccelCompilerTest {
 						(defparameter *x* (linalg:cos (linalg:arange 0 512)))
 						(print (list (aref (vec:matvec *w* *x*) 0) (aref (vec:matvec *w* *x*) 511)))
 						""" }) {
-			assertThat(run(compileWithVec(program, true, false))).as(program)
-				.isEqualTo(run(compileWithVec(program, false, false)));
-			assertThat(run(compileWithVec(program, true, true))).as(program + " --simd")
-				.isEqualTo(run(compileWithVec(program, false, true)));
+			assertThat(run(compile(program, true))).as(program).isEqualTo(run(compile(program, false)));
+			assertThat(run(compile(program, true, false, true))).as(program + " --simd")
+				.isEqualTo(run(compile(program, false, false, true)));
 		}
 	}
 
@@ -1030,10 +1005,9 @@ class JvmLinalgGpuAccelCompilerTest {
 				(defparameter *x* (linalg:ones '(512)))
 				(print (list (aref (vec:matvec *w* *x*) 0) (aref (vec:matvec *w* *x*) 511)))
 				""" }) {
-			assertThat(run(compileWithVec(program, true, false))).as(program)
-				.isEqualTo(run(compileWithVec(program, false, false)));
-			assertThat(run(compileWithVec(program, true, true))).as(program + " --simd")
-				.isEqualTo(run(compileWithVec(program, false, true)));
+			assertThat(run(compile(program, true))).as(program).isEqualTo(run(compile(program, false)));
+			assertThat(run(compile(program, true, false, true))).as(program + " --simd")
+				.isEqualTo(run(compile(program, false, false, true)));
 		}
 	}
 
@@ -1048,9 +1022,9 @@ class JvmLinalgGpuAccelCompilerTest {
 				(vec:matvec (progn (setq *n* (+ *n* 1)) *w*) (progn (setq *n* (+ *n* 10)) *x*))
 				(print *n*)
 				""";
-		assertThat(run(compileWithVec(program, true, false))).isEqualTo("11");
-		assertThat(run(compileWithVec(program, true, true))).isEqualTo("11");
-		assertThat(run(compileWithVec(program, false, false))).isEqualTo("11");
+		assertThat(run(compile(program, true))).isEqualTo("11");
+		assertThat(run(compile(program, true, false, true))).isEqualTo("11");
+		assertThat(run(compile(program, false))).isEqualTo("11");
 	}
 
 	@Test
@@ -1063,8 +1037,7 @@ class JvmLinalgGpuAccelCompilerTest {
 					(defparameter *x* (linalg:cos (linalg:arange 1 17%s)))
 					(print (list (vec:matvec *w* *x*) (vec:matvec *w* *x*)))
 					""".formatted(option, option);
-			assertThat(run(compileWithVec(program, true, false))).as(option)
-				.isEqualTo(run(compileWithVec(program, false, false)));
+			assertThat(run(compile(program, true))).as(option).isEqualTo(run(compile(program, false)));
 		}
 	}
 
@@ -1147,13 +1120,13 @@ class JvmLinalgGpuAccelCompilerTest {
 		}
 		Files.write(file, bytes.array());
 		String program = residencyWriters(side, TYPE, file.toString());
-		String oracle = run(compileWithVec(program, false, false));
+		String oracle = run(compile(program, false));
 		assertThat(oracle).contains("resident ").contains("vec-matvec-into ").contains("read-sequence ");
-		assertThat(run(compileWithVec(program, true, false))).as("--gpu").isEqualTo(oracle);
+		assertThat(run(compile(program, true))).as("--gpu").isEqualTo(oracle);
 		// The --simd leg against a --simd oracle, as in the interpreter's test: the lane
 		// sum folds in its own order, and the device must be the only variable.
-		assertThat(run(compileWithVec(program, true, true))).as("--gpu --simd")
-			.isEqualTo(run(compileWithVec(program, false, true)));
+		assertThat(run(compile(program, true, false, true))).as("--gpu --simd")
+			.isEqualTo(run(compile(program, false, false, true)));
 	}
 
 	// --- lazy results and the resident tier -------------------------------------------
@@ -1215,11 +1188,11 @@ class JvmLinalgGpuAccelCompilerTest {
 		int side = 16 * (int) Math.ceil(Math.sqrt(2.0 * am.ik.gpu.GpuThresholds.stridedMinElements()) / 16);
 		Path file = this.tempDir.resolve("lazy.bin");
 		String program = residencyReaders(side, TYPE, file.toString());
-		String oracle = run(compileWithVec(program, false, false));
+		String oracle = run(compile(program, false));
 		assertThat(oracle).contains("aref ").contains("write-sequence ").contains("transpose ").contains("quantize ");
-		assertThat(run(compileWithVec(program, true, false))).as("--gpu").isEqualTo(oracle);
-		assertThat(run(compileWithVec(program, true, true))).as("--gpu --simd")
-			.isEqualTo(run(compileWithVec(program, false, true)));
+		assertThat(run(compile(program, true))).as("--gpu").isEqualTo(oracle);
+		assertThat(run(compile(program, true, false, true))).as("--gpu --simd")
+			.isEqualTo(run(compile(program, false, false, true)));
 	}
 
 	/**
@@ -1245,14 +1218,14 @@ class JvmLinalgGpuAccelCompilerTest {
 				(format t "kept ~a~%%" (length *keep*))
 				(format t "sum ~a ~a~%%" (aref (car *keep*) 7 9) (aref (car (last *keep*)) %d %d))
 				""".formatted(n + 1, side, side, side + 1, side, side - 1, side - 1);
-		String oracle = run(compileWithVec(program.replace("(dotimes (i 48)", "(dotimes (i 1)"), false, false));
+		String oracle = run(compile(program.replace("(dotimes (i 48)", "(dotimes (i 1)"), false));
 		assertThat(oracle).contains("kept 1").contains("sum ");
-		Process gpu = runInASmallJvm(compileWithVec(program, true, false));
+		Process gpu = runInASmallJvm(compile(program, true));
 		String out = new String(gpu.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 		String err = new String(gpu.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
 		assertThat(gpu.waitFor()).as("--gpu on a 256 MB heap:%n%s%s", out, err).isZero();
 		assertThat(out.trim()).contains("kept 48").endsWith(oracle.substring(oracle.indexOf("sum ")));
-		Process cpu = runInASmallJvm(compileWithVec(program, false, false));
+		Process cpu = runInASmallJvm(compile(program, false));
 		String cpuErr = new String(cpu.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
 		assertThat(cpu.waitFor()).as("the same program with host arrays does not fit").isNotZero();
 		assertThat(cpuErr).contains("OutOfMemoryError");
@@ -1558,13 +1531,12 @@ class JvmLinalgGpuAccelCompilerTest {
 				(print (linalg:matmul *a* *a*))
 				""";
 		String expected = scalar(lispCode);
-		List<LispVal> program = LinalgLibrary.process(LispReader.readAllFromString(lispCode));
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("com/example/Test")
 			.optimize(OptimizeLevel.NONE)
 			.gpu(true)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		TravellingClassFiles.write(compiler, this.tempDir);
 
 		String bridgeName = JvmGpuRuntimeBuilder.bridgeName("com/example/Test");

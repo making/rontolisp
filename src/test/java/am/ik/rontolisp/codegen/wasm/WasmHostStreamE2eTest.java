@@ -4,10 +4,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
-import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -125,10 +124,8 @@ class WasmHostStreamE2eTest {
 
 	@Test
 	void aNoWasiModulePullsItsBodyThroughAHostImportAndDrainsItPortably() throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(MODULE));
-		byte[] wasm = WasmLispCompiler.builder().noWasi(true).build().compile(program);
 		Path wasmFile = this.tempDir.resolve("stream.wasm");
-		Files.write(wasmFile, wasm);
+		CompileFrontendAccess.compile(new WasmSourceCompiler().noWasi(true), MODULE).write(wasmFile);
 		Path driver = this.tempDir.resolve("driver.js");
 		Files.writeString(driver, DRIVER);
 		assertThat(runNode(driver, wasmFile).lines().toList()).containsExactly("abcdef", "4", "1", "\"\"", "2");

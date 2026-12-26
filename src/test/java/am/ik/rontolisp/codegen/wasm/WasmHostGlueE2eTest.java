@@ -6,20 +6,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.compiler.WitExportDirective;
-import am.ik.rontolisp.eval.GrayStreamsLibrary;
-import am.ik.rontolisp.eval.HostFetchLibrary;
-import am.ik.rontolisp.eval.HttpReactorInliner;
-import am.ik.rontolisp.eval.HttpReactorLibrary;
-import am.ik.rontolisp.eval.HttpServerLibrary;
-import am.ik.rontolisp.eval.JsonLibrary;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
-import am.ik.rontolisp.eval.UserMacroExpander;
-import am.ik.rontolisp.reader.Features;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.HostBoundaryRuns;
 import am.ik.rontolisp.testsupport.TcpLinePeer;
 import org.junit.jupiter.api.Test;
@@ -159,14 +149,7 @@ class WasmHostGlueE2eTest {
 
 	@Test
 	void oneGeneratedFileDrivesASuspendingHostAndASynchronousOne() throws Exception {
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.build();
-		Files.write(this.tempDir.resolve("glue.wasm"), compiler.compile(program()));
-		Files.writeString(this.tempDir.resolve("glue.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("glue.js")), StandardCharsets.UTF_8);
+		writeModuleAndGlue(fetchingReactor(HostBoundary.STREAMING), MODULE);
 		Path driver = this.tempDir.resolve("driver.mjs");
 		Files.writeString(driver, DRIVER, StandardCharsets.UTF_8);
 		assertThat(runNode(driver).lines().toList()).containsExactly("promise true", "200 up:こんにちは",
@@ -223,14 +206,7 @@ class WasmHostGlueE2eTest {
 
 	@Test
 	void aHostWhoseSourceMovesInsideOneCallDropsWhatTheGlueStillHolds() throws Exception {
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.build();
-		Files.write(this.tempDir.resolve("glue.wasm"), compiler.compile(program(TWO_FETCHES)));
-		Files.writeString(this.tempDir.resolve("glue.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("glue.js")), StandardCharsets.UTF_8);
+		writeModuleAndGlue(fetchingReactor(HostBoundary.STREAMING), TWO_FETCHES);
 		Path driver = this.tempDir.resolve("drop.mjs");
 		Files.writeString(driver, DROP_DRIVER, StandardCharsets.UTF_8);
 		// The second reply is its own 300 octets. Without the drop it is the FIRST
@@ -341,15 +317,7 @@ class WasmHostGlueE2eTest {
 
 	@Test
 	void theEmittedWorkerHalfIsTheWholeHostOnTheEnvelopeBoundary() throws Exception {
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.build();
-		Files.write(this.tempDir.resolve("glue.wasm"),
-				compiler.compile(program(ENVELOPE_MODULE, HostBoundary.ENVELOPE)));
-		Files.writeString(this.tempDir.resolve("glue.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("glue.js")), StandardCharsets.UTF_8);
+		writeModuleAndGlue(fetchingReactor(HostBoundary.ENVELOPE), ENVELOPE_MODULE);
 		Path driver = this.tempDir.resolve("envelope.mjs");
 		Files.writeString(driver, ENVELOPE_DRIVER, StandardCharsets.UTF_8);
 		assertThat(runNode(driver).lines().toList()).containsExactly("imports env.fetch",
@@ -456,15 +424,7 @@ class WasmHostGlueE2eTest {
 
 	@Test
 	void theEmittedWorkerHalfServesTheStreamingBoundaryToo() throws Exception {
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.build();
-		Files.write(this.tempDir.resolve("glue.wasm"),
-				compiler.compile(program(STREAMING_MODULE, HostBoundary.STREAMING)));
-		Files.writeString(this.tempDir.resolve("glue.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("glue.js")), StandardCharsets.UTF_8);
+		writeModuleAndGlue(fetchingReactor(HostBoundary.STREAMING), STREAMING_MODULE);
 		Path driver = this.tempDir.resolve("streaming.mjs");
 		Files.writeString(driver, STREAMING_DRIVER, StandardCharsets.UTF_8);
 		assertThat(runNode(driver).lines().toList()).containsExactly(
@@ -1007,10 +967,7 @@ class WasmHostGlueE2eTest {
 	}
 
 	private String runHooks(String source, OptimizeLevel optimize) throws Exception {
-		WasmLispCompiler compiler = WasmLispCompiler.builder().noWasi(true).optimize(optimize).build();
-		Files.write(this.tempDir.resolve("glue.wasm"), compiler.compile(LispReader.readAllFromString(source)));
-		Files.writeString(this.tempDir.resolve("glue.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("glue.js")), StandardCharsets.UTF_8);
+		writeModuleAndGlue(new WasmSourceCompiler().optimize(optimize), source);
 		Path driver = this.tempDir.resolve("hooks.mjs");
 		Files.writeString(driver, HOOKS_DRIVER, StandardCharsets.UTF_8);
 		return runNode(driver);
@@ -1034,11 +991,7 @@ class WasmHostGlueE2eTest {
 				(rontolisp:wasm-export 'f :params '(:s32) :returns :s32)
 				(rontolisp:wasm-export 'g :params '() :returns :s32)
 				""";
-		WasmLispCompiler compiler = WasmLispCompiler.builder().noWasi(true).build();
-		Files.write(this.tempDir.resolve("glue.wasm"),
-				compiler.compile(am.ik.rontolisp.eval.HostTimerLibrary.process(LispReader.readAllFromString(source))));
-		Files.writeString(this.tempDir.resolve("glue.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("glue.js")), StandardCharsets.UTF_8);
+		writeModuleAndGlue(new WasmSourceCompiler().hostTimer(true), source);
 		Path driver = this.tempDir.resolve("timer.mjs");
 		Files.writeString(driver, """
 				import { readFileSync } from "node:fs";
@@ -1054,24 +1007,14 @@ class WasmHostGlueE2eTest {
 		assertThat(runNode(driver)).isEqualTo("function true true true true");
 	}
 
-	// The CLI's --no-wasi --host-fetch reactor pipeline, in its order.
-	private static List<LispVal> program() {
-		return program(MODULE);
+	private static WasmSourceCompiler fetchingReactor(HostBoundary boundary) {
+		return new WasmSourceCompiler().optimize(OptimizeLevel.NONE).hostFetch(true).hostBoundary(boundary);
 	}
 
-	private static List<LispVal> program(String source) {
-		return program(source, HostBoundary.STREAMING);
-	}
-
-	private static List<LispVal> program(String source, HostBoundary boundary) {
-		List<LispVal> loaded = HttpReactorInliner
-			.lowerHttpHandler(LispReader.readAllFromString(source, Features.WASM_REACTOR));
-		loaded = HostFetchLibrary.process(loaded, boundary);
-		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, boundary);
-		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
-		return GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
-			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
+	/** Compiles a {@code --no-wasi} module to {@code glue.wasm}, its glue beside it. */
+	private void writeModuleAndGlue(WasmSourceCompiler compiler, String source) throws IOException {
+		CompileFrontendAccess.compile(compiler.noWasi(true).emitJsGlue(true), source)
+			.write(this.tempDir.resolve("glue.wasm"));
 	}
 
 	private static String runNode(Path driver) throws IOException, InterruptedException {

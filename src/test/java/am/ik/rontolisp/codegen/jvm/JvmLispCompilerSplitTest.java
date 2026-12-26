@@ -8,13 +8,11 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 
 import am.ik.jvm.JvmClassSplitter;
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.CliStackExtension;
 import am.ik.rontolisp.testsupport.SplitPrograms;
 import am.ik.rontolisp.testsupport.ThreadStdio;
@@ -40,7 +38,7 @@ class JvmLispCompilerSplitTest {
 	@Test
 	void aProgramPastOneClassesPoolRunsAsItsClassAndItsParts() throws Exception {
 		JvmLispCompiler compiler = new JvmLispCompiler("Big");
-		byte[] main = compiler.compile(LispReader.readAllFromString(SplitPrograms.pastOneClass()));
+		byte[] main = CompileFrontendAccess.compile(compiler, SplitPrograms.pastOneClass());
 		Map<String, byte[]> parts = compiler.runtimeClassFiles();
 		assertThat(parts).containsKey("Big$Part1.class");
 		assertThat(poolCount(main)).isLessThanOrEqualTo(65534);
@@ -54,7 +52,7 @@ class JvmLispCompilerSplitTest {
 		// The same program compiles to the same classes, parts included
 		// (.kb/emitted-output-determinism.md).
 		JvmLispCompiler again = new JvmLispCompiler("Big");
-		assertThat(again.compile(LispReader.readAllFromString(SplitPrograms.pastOneClass()))).isEqualTo(main);
+		assertThat(CompileFrontendAccess.compile(again, SplitPrograms.pastOneClass())).isEqualTo(main);
 		assertThat(again.runtimeClassFiles()).containsOnlyKeys(parts.keySet());
 		parts.forEach((name, bytes) -> assertThat(again.runtimeClassFiles().get(name)).as(name).isEqualTo(bytes));
 	}
@@ -107,7 +105,7 @@ class JvmLispCompilerSplitTest {
 	void aForcedSplitRunsExactlyAsTheWholeClass() throws Exception {
 		for (OptimizeLevel optimize : new OptimizeLevel[] { OptimizeLevel.DEFAULT, OptimizeLevel.NONE }) {
 			JvmLispCompiler whole = JvmLispCompiler.builder().className("Features").optimize(optimize).build();
-			byte[] wholeMain = whole.compile(program(FEATURES));
+			byte[] wholeMain = CompileFrontendAccess.compile(whole, FEATURES);
 			assertThat(whole.runtimeClassFiles()).noneSatisfy((name, bytes) -> assertThat(name).contains("$Part"));
 			String expected = run("Features", wholeMain, whole.runtimeClassFiles());
 
@@ -116,7 +114,7 @@ class JvmLispCompilerSplitTest {
 				.optimize(optimize)
 				.classPoolLimit(3000)
 				.build();
-			byte[] splitMain = split.compile(program(FEATURES));
+			byte[] splitMain = CompileFrontendAccess.compile(split, FEATURES);
 			assertThat(split.runtimeClassFiles()).as("%s", optimize).containsKey("Features$Part1.class");
 			assertThat(run("Features", splitMain, split.runtimeClassFiles())).as("%s", optimize).isEqualTo(expected);
 		}
@@ -171,12 +169,12 @@ class JvmLispCompilerSplitTest {
 				                        "sum")))
 				""";
 		JvmLispCompiler whole = JvmLispCompiler.builder().className("Features").build();
-		String expected = run("Features", whole.compile(program(source)), whole.runtimeClassFiles());
+		String expected = run("Features", CompileFrontendAccess.compile(whole, source), whole.runtimeClassFiles());
 		assertThat(expected).contains("\"[1, 2]\"")
 			.endsWith("(3 4.0)\n7\n\"ba\"\n#(97 98)\n1\n2\n3\n10\n\"boom 1\"\n(\"[1, 2, apple]\" APPLE |false|)\n#(9 0)"
 					+ "\n(\"5\" 30)");
 		JvmLispCompiler split = JvmLispCompiler.builder().className("Features").classPoolLimit(3000).build();
-		byte[] splitMain = split.compile(program(source));
+		byte[] splitMain = CompileFrontendAccess.compile(split, source);
 		assertThat(split.runtimeClassFiles()).containsKey("Features$Part1.class");
 		assertThat(run("Features", splitMain, split.runtimeClassFiles())).isEqualTo(expected);
 	}
@@ -190,10 +188,10 @@ class JvmLispCompilerSplitTest {
 			.noMain(true)
 			.classPoolLimit(3000)
 			.build();
-		byte[] main = compiler.compile(program(FEATURES.replaceAll("\\(print ", "(identity ") + """
+		byte[] main = CompileFrontendAccess.compile(compiler, FEATURES.replaceAll("\\(print ", "(identity ") + """
 				(defun scale (x) (* x (fib 10)))
 				(rontolisp:jvm-export 'scale :params '(:s64) :returns :s64 :as "scale")
-				"""));
+				""");
 		assertThat(compiler.runtimeClassFiles()).containsKey("Kernels$Part1.class");
 		Class<?> kernels = load("Kernels", main, compiler.runtimeClassFiles());
 		Method scale = kernels.getMethod("scale", long.class);
@@ -202,10 +200,6 @@ class JvmLispCompilerSplitTest {
 		assertThat(Arrays.stream(kernels.getDeclaredMethods()).map(Method::getName))
 			.as("the untyped defun an export wraps stays beside it")
 			.contains("SCALE");
-	}
-
-	private static List<LispVal> program(String source) {
-		return am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source));
 	}
 
 	private Class<?> load(String className, byte[] main, Map<String, byte[]> travelling) throws Exception {

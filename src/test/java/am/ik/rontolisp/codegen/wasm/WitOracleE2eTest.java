@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.wit.WitItem;
@@ -130,15 +131,7 @@ class WitOracleE2eTest {
 				(print (interactive-stream-p *standard-input*))
 				(print (%file-set-times "x.txt" t nil 0))
 				"""));
-		program = am.ik.rontolisp.eval.StdinLibrary.process(program,
-				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, false);
-		// The prelude splice defines uiop:getenv over the %host-getenv primitive, which
-		// is what EnvironmentLibrary binds to wasi:cli/environment (the CLI's order).
-		program = am.ik.rontolisp.eval.LispPreludeLibrary.process(program, am.ik.rontolisp.reader.Features.WASM);
-		program = am.ik.rontolisp.eval.EnvironmentLibrary.process(program,
-				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT);
-		program = am.ik.rontolisp.eval.WitLibrary.process(program);
-		byte[] component = compiler.compile(program);
+		byte[] component = compiler.compile(CompileFrontendAccess.lowered(program, true, true).forms());
 		assertThat(compiler.componentWit()).isEqualTo(oracle(component));
 		assertThat(compiler.componentWit())
 			.contains("wasi:filesystem/types@0.3.0", "wasi:filesystem/preopens@0.3.0", "wasi:clocks/system-clock@0.3.0",

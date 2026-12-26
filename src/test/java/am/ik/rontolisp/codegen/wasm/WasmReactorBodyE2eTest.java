@@ -8,18 +8,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.HostBoundary;
-import am.ik.rontolisp.compiler.WitExportDirective;
-import am.ik.rontolisp.eval.GrayStreamsLibrary;
-import am.ik.rontolisp.eval.HttpReactorInliner;
-import am.ik.rontolisp.eval.HttpReactorLibrary;
-import am.ik.rontolisp.eval.HttpServerLibrary;
-import am.ik.rontolisp.eval.JsonLibrary;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
-import am.ik.rontolisp.eval.UserMacroExpander;
-import am.ik.rontolisp.reader.Features;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.HostBoundaryRuns;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -192,7 +183,9 @@ class WasmReactorBodyE2eTest {
 	@Test
 	void aReactorPullsItsRequestBodyThroughTheHostImportWithoutGrowingMemory() throws Exception {
 		Path wasmFile = this.tempDir.resolve("reactor.wasm");
-		Files.write(wasmFile, compile());
+		CompileFrontendAccess
+			.compile(new WasmSourceCompiler().noWasi(true).hostBoundary(HostBoundary.STREAMING), MODULE)
+			.write(wasmFile);
 		assertThat(runNode("driver.js", DRIVER, wasmFile).lines()).containsExactly("こんにちは", "no-body 1", "in-band", "3",
 				"dropped true");
 		assertThat(runNode("worker.mjs", WORKER_DRIVER, HTTPBIN.resolve("src/index.js"), httpbinModule())).isEqualTo("""
@@ -220,20 +213,6 @@ class WasmReactorBodyE2eTest {
 		args.addAll(List.of(compileLine.group(1).split(" ")));
 		HostBoundaryRuns.cli(args.toArray(String[]::new));
 		return module;
-	}
-
-	// The CLI's --no-wasi reactor pipeline, in its order: the http-handler directive
-	// lowers to the host-driven transport, the marker becomes the handle-request export
-	// plus the body import, then the transport and the server value model are spliced.
-	private static byte[] compile() {
-		List<LispVal> loaded = HttpReactorInliner
-			.lowerHttpHandler(LispReader.readAllFromString(MODULE, Features.WASM_REACTOR));
-		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, HostBoundary.STREAMING);
-		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
-		List<LispVal> program = GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
-			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
-		return WasmLispCompiler.builder().noWasi(true).build().compile(program);
 	}
 
 	private String runNode(String name, String driver, Path... args) throws Exception {

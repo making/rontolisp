@@ -1,23 +1,18 @@
 package am.ik.rontolisp.testsupport;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
+import java.nio.charset.Charset;
 import java.util.Locale;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.jspecify.annotations.Nullable;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Runs a compile with its {@code System.err} captured and fails on any
- * {@code warning: ... is undefined} line -- per THREAD, so several corpus compiles may
- * run at once and each still sees only its own warnings.
+ * {@code warning: ... is undefined} line -- per THREAD ({@link ThreadStdio}), so several
+ * compiles may run at once and each still sees only its own warnings.
  *
  * <p>
  * <b>A test that prints a compile warning must assert on it.</b> When the corpus lost its
@@ -25,27 +20,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * warnings to standard output and PASSED -- the program was broken, the breakage was on
  * the console, and nobody reads the output of a green test. Warnings reach
  * {@code System.err} whether a backend buffers them per attempt or prints them straight
- * through ({@code compiler/CompileWarnings}), so capturing that stream catches both.
- *
- * <p>
- * {@code System.err} is one process-wide slot, so a plain {@code setErr}/restore pair
- * cannot serve two compiles at once: the second would capture the first's warnings, and
- * whichever restored last would leave the other's stream installed. While any capture is
- * open, the slot instead holds one router that sends a write to the capturing thread's
- * own buffer and everything else to the stream that was there before. A compile runs on
- * the thread that called it (no pass forks work), so the thread is the right key.
+ * through ({@code compiler/CompileWarnings}), so capturing that stream catches both. A
+ * compile runs on the thread that called it, or on one it starts and waits for
+ * ({@code cli/WasmSourceCompiler}), which writes where its creator does.
  */
 public final class UndefinedWarnings {
 
-	private static final ThreadLocal<@Nullable ByteArrayOutputStream> CAPTURE = new ThreadLocal<>();
-
 	private static final Pattern UNDEFINED_VARIABLE = Pattern.compile("warning: the variable (\\S+) is undefined;");
-
-	private static final Object LOCK = new Object();
-
-	private static int open;
-
-	@Nullable private static PrintStream saved;
 
 	private UndefinedWarnings() {
 	}
@@ -64,25 +45,21 @@ public final class UndefinedWarnings {
 	 */
 	public static <T> T forbid(String source, Supplier<T> compile) {
 		ByteArrayOutputStream captured = new ByteArrayOutputStream();
-		PrintStream original = open();
-		CAPTURE.set(captured);
 		T result;
-		try {
+		try (var _ = ThreadStdio.err(captured)) {
 			result = compile.get();
 		}
 		finally {
-			CAPTURE.remove();
-			close();
+			System.err.print(captured.toString(Charset.defaultCharset()));
 		}
-		String warnings = captured.toString(StandardCharsets.UTF_8);
-		original.print(warnings);
 		String text = source.toUpperCase(Locale.ROOT);
-		assertThat(warnings.lines()
+		assertThat(captured.toString(Charset.defaultCharset())
+			.lines()
 			.filter(line -> line.contains("warning: ") && line.contains("is undefined"))
 			.filter(line -> !readBySource(line, text))
 			.toList())
-			.as("undefined-function warnings from the corpus compile: a name the corpus "
-					+ "reaches is not being spliced, so the pass pipeline is wrong")
+			.as("undefined-function warnings from the compile: a name the program reaches is not "
+					+ "being spliced, so the pass pipeline is wrong")
 			.isEmpty();
 		return result;
 	}
@@ -94,66 +71,6 @@ public final class UndefinedWarnings {
 				&& Pattern.compile("(?<![^\\s()'`,])" + Pattern.quote(variable.group(1)) + "(?![^\\s()'`,])")
 					.matcher(upperSource)
 					.find();
-	}
-
-	private static PrintStream open() {
-		synchronized (LOCK) {
-			if (open++ == 0) {
-				PrintStream before = System.err;
-				saved = before;
-				System.setErr(new PrintStream(new Router(before), true, StandardCharsets.UTF_8));
-			}
-			return java.util.Objects.requireNonNull(saved);
-		}
-	}
-
-	private static void close() {
-		synchronized (LOCK) {
-			if (--open == 0) {
-				System.setErr(java.util.Objects.requireNonNull(saved));
-				saved = null;
-			}
-		}
-	}
-
-	/** Sends a write to the calling thread's capture when it has one. */
-	private static final class Router extends OutputStream {
-
-		private final OutputStream fallback;
-
-		Router(OutputStream fallback) {
-			this.fallback = fallback;
-		}
-
-		@Override
-		public void write(int b) throws IOException {
-			ByteArrayOutputStream capture = CAPTURE.get();
-			if (capture != null) {
-				capture.write(b);
-			}
-			else {
-				this.fallback.write(b);
-			}
-		}
-
-		@Override
-		public void write(byte[] b, int off, int len) throws IOException {
-			ByteArrayOutputStream capture = CAPTURE.get();
-			if (capture != null) {
-				capture.write(b, off, len);
-			}
-			else {
-				this.fallback.write(b, off, len);
-			}
-		}
-
-		@Override
-		public void flush() throws IOException {
-			if (CAPTURE.get() == null) {
-				this.fallback.flush();
-			}
-		}
-
 	}
 
 }

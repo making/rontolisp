@@ -10,6 +10,8 @@ import java.util.Objects;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.compiler.WitImportDirective;
@@ -97,20 +99,21 @@ class WasmComponentImportCompilerTest {
 		return WitImportDirective.lower(directive(iface, "kv"), wit, "kv.wit", backend);
 	}
 
-	// The compile path as RontoLispCli assembles it: the WIT runtime (wit.lisp, which
-	// defines the %wit-result envelope unwrapper the result wrappers call) is spliced in
-	// when the program references it.
 	private static byte[] compileComponent(String source) {
-		return compileForms(LispReader.readAllFromString(source));
+		return compileComponent(source, OptimizeLevel.DEFAULT);
 	}
 
-	// The same path at the level whose core modules keep the names the wiring is written
-	// with: every other level shortens them (ComponentCoreNames).
+	// At the level whose core modules keep the names the wiring is written with: every
+	// other level shortens them (ComponentCoreNames).
 	private static byte[] compileNamedComponent(String source) {
-		return compileForms(LispReader.readAllFromString(source), OptimizeLevel.NONE);
+		return compileComponent(source, OptimizeLevel.NONE);
 	}
 
-	// The same path, from forms a directive lowered rather than from source text.
+	private static byte[] compileComponent(String source, OptimizeLevel level) {
+		return CompileFrontendAccess.compile(new WasmSourceCompiler().component(true).optimize(level), source).module();
+	}
+
+	// From forms a directive lowered rather than from source text.
 	private static byte[] compileForms(List<LispVal> forms) {
 		return compileForms(forms, OptimizeLevel.DEFAULT);
 	}
@@ -120,21 +123,7 @@ class WasmComponentImportCompilerTest {
 			.component(true)
 			.optimize(level)
 			.build()
-			.compile(am.ik.rontolisp.eval.WitLibrary.process(forms));
-	}
-
-	// The same path in SERVE mode: the CLI splices serve.lisp's HTTP glue (ServeLibrary),
-	// whose `handle` wrapper is lifted into wasi:http/incoming-handler -- no serve
-	// adapter.
-	private static byte[] compileServeComponent(String source) {
-		List<LispVal> loaded = am.ik.rontolisp.eval.HttpLibrary.process(LispReader.readAllFromString(source),
-				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, true);
-		return WasmLispCompiler.builder()
-			.component(true)
-			.optimize(OptimizeLevel.NONE)
-			.serve(true)
-			.build()
-			.compile(am.ik.rontolisp.eval.WitLibrary.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded)));
+			.compile(CompileFrontendAccess.lowered(forms, true, true).forms());
 	}
 
 	private static boolean containsAscii(byte[] bytes, String needle) {
@@ -921,7 +910,7 @@ class WasmComponentImportCompilerTest {
 		// same appendUserImports wiring as the other variants, and the fixed
 		// wasi:http/handler export survives it.
 		String witLiteral = "\"" + KV_WIT.replace("\n", "\\n").replace("\"", "\\\"") + "\"";
-		byte[] component = compileServeComponent("(defpackage kv (:use cl) (:export \"OPEN\"))\n"
+		byte[] component = compileNamedComponent("(defpackage kv (:use cl) (:export \"OPEN\"))\n"
 				+ "(rontolisp::%component-import \"wasi:keyvalue/store@0.2.0-draft\" " + witLiteral
 				+ " (\"open\" \"KV::%OPEN\") (\"bucket-get\" \"KV::%BUCKET-GET\"))\n"
 				+ "(defun kv:open (identifier) (rontolisp::%wit-result (kv::%open identifier)))\n"
@@ -1180,7 +1169,7 @@ class WasmComponentImportCompilerTest {
 			""";
 
 	private static byte[] asyncHttpComponent(OptimizeLevel level) {
-		return compileForms(LispReader.readAllFromString(ASYNC_HTTP_PROGRAM), level);
+		return compileComponent(ASYNC_HTTP_PROGRAM, level);
 	}
 
 	private static final String ASYNC_HTTP_PROGRAM = "(defpackage h (:use cl) (:export fields-get consume body-stream-new body-stream-read"

@@ -7,13 +7,9 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.eval.LinalgLibrary;
-import am.ik.rontolisp.eval.VecLibrary;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.CliStackExtension;
 import am.ik.rontolisp.testsupport.GpuDeviceLock;
 import am.ik.rontolisp.testsupport.ThreadStdio;
@@ -46,7 +42,6 @@ class JvmSimdParallelCompilerTest {
 	Path tempDir;
 
 	private byte[] compile(String lispCode, boolean parallel, boolean gpu) {
-		List<LispVal> program = VecLibrary.process(LinalgLibrary.process(LispReader.readAllFromString(lispCode)));
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("Test")
 			.optimize(OptimizeLevel.NONE)
@@ -54,7 +49,7 @@ class JvmSimdParallelCompilerTest {
 			.gpu(gpu)
 			.parallel(parallel)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		// The bridges travel beside the class as their own files, where run() loads.
 		TravellingClassFiles.write(compiler, this.tempDir);
 		return classBytes;

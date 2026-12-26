@@ -8,9 +8,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 
-import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.runtime.RontoFloatArray;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,13 +33,8 @@ class JvmExportTest {
 	}
 
 	private Class<?> compileToClass(String lispCode, boolean noMain) throws Exception {
-		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode));
-		byte[] classBytes = JvmLispCompiler.builder()
-			.className("ExportTest")
-			.optimize(OptimizeLevel.DEFAULT)
-			.noMain(noMain)
-			.build()
-			.compile(program);
+		byte[] classBytes = CompileFrontendAccess
+			.compile(JvmLispCompiler.builder().className("ExportTest").noMain(noMain).build(), lispCode);
 		Path classFile = this.tempDir.resolve("ExportTest.class");
 		Files.write(classFile, classBytes);
 		// The loader leaks deliberately: the loaded class is used after this method
@@ -687,30 +680,22 @@ class JvmExportTest {
 		// The artifact stays dependency-free: the handle's class files are written beside
 		// the program's own class, at their canonical names so two libraries agree on the
 		// type (.kb/jvm-export.md, "What travels").
-		List<LispVal> withHandle = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		JvmLispCompiler compiler = JvmLispCompiler.builder().className("ExportTest").build();
+		CompileFrontendAccess.compile(compiler, """
 				(defun echo (v) v)
 				(rontolisp:jvm-export 'echo :params '(:float-vector) :returns :float-vector)
-				"""));
-		JvmLispCompiler compiler = JvmLispCompiler.builder()
-			.className("ExportTest")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build();
-		compiler.compile(withHandle);
+				""");
 		assertThat(compiler.runtimeClassFiles().keySet()).containsExactlyInAnyOrder(
 				"am/ik/rontolisp/runtime/RontoBoundary.class", "am/ik/rontolisp/runtime/RontoFloatArray.class",
 				"am/ik/rontolisp/runtime/RontoFloatArray$Width.class");
 		for (byte[] classFile : compiler.runtimeClassFiles().values()) {
 			assertThat(classFile).isNotEmpty();
 		}
-		List<LispVal> withoutHandle = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+		JvmLispCompiler plain = JvmLispCompiler.builder().className("ExportTest").build();
+		CompileFrontendAccess.compile(plain, """
 				(defun echo (x) x)
 				(rontolisp:jvm-export 'echo :params '(:s32) :returns :s32)
-				"""));
-		JvmLispCompiler plain = JvmLispCompiler.builder()
-			.className("ExportTest")
-			.optimize(OptimizeLevel.DEFAULT)
-			.build();
-		plain.compile(withoutHandle);
+				""");
 		assertThat(plain.runtimeClassFiles()).isEmpty();
 	}
 

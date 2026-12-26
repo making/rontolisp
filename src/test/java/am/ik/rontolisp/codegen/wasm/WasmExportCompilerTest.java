@@ -1,6 +1,9 @@
 package am.ik.rontolisp.codegen.wasm;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.Collectors;
@@ -8,9 +11,12 @@ import java.util.stream.Collectors;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -22,6 +28,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * live in {@link WasmLispCompilerIntegrationTest}.
  */
 class WasmExportCompilerTest {
+
+	@TempDir
+	Path tempDir;
 
 	private static WasmExportCompiler.Decl parse(String source) {
 		return WasmExportCompiler.parse((LispCons) LispReader.readFromString(source));
@@ -1096,25 +1105,14 @@ class WasmExportCompilerTest {
 	}
 
 	@Test
-	void componentWitPicksTheImportVariantOfTheCompiledBlobSet() {
+	void componentWitPicksTheImportVariantOfTheCompiledBlobSet() throws Exception {
 		// The world's fixed imports come from the ONE base variant; fetch and tcp both
 		// show up as user WIT-interface imports on top of it (the http.lisp /
 		// sockets.lisp splices), so the recorded WIT tracks what the program uses.
-		WasmLispCompiler base = WasmLispCompiler.builder().component(true).build();
-		base.compile(LispReader.readAllFromString("(print 1)"));
-		assertThat(base.componentWit()).doesNotContain("wasi:http").doesNotContain("wasi:sockets");
-		WasmLispCompiler http = WasmLispCompiler.builder().component(true).build();
-		http.compile(am.ik.rontolisp.eval.WitLibrary.process(am.ik.rontolisp.eval.HttpLibrary.process(
-				LispReader.readAllFromString("(print (rontolisp:fetch \"http://127.0.0.1:9/\"))"),
-				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, false)));
-		assertThat(http.componentWit()).contains("  import wasi:http/client@0.3.0;");
-		WasmLispCompiler sock = WasmLispCompiler.builder().component(true).build();
-		sock.compile(am.ik.rontolisp.eval.WitLibrary.process(am.ik.rontolisp.eval.StdinLibrary.process(
-				am.ik.rontolisp.eval.SocketsLibrary.process(
-						LispReader.readAllFromString("(close (rontolisp:tcp-listen 7777))"),
-						am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT),
-				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, false)));
-		String sockWit = java.util.Objects.requireNonNull(sock.componentWit());
+		assertThat(witOf("(print 1)")).doesNotContain("wasi:http").doesNotContain("wasi:sockets");
+		assertThat(witOf("(print (rontolisp:fetch \"http://127.0.0.1:9/\"))"))
+			.contains("  import wasi:http/client@0.3.0;");
+		String sockWit = witOf("(close (rontolisp:tcp-listen 7777))");
 		assertThat(sockWit).contains("  import wasi:sockets/types@0.3.0;")
 			.contains("  import wasi:sockets/ip-name-lookup@0.3.0;");
 		// stdin.lisp rides the FIXED import block (wasi:cli/stdin is already one of the
@@ -1124,41 +1122,34 @@ class WasmExportCompilerTest {
 	}
 
 	@Test
-	void serveComponentExportsTheIncomingHandlerAndAtClosedTakesTheSmallerPack() {
+	void serveComponentExportsTheIncomingHandlerAndAtClosedTakesTheSmallerPack() throws Exception {
 		String source = """
 				(defun h (env) (list 200 nil (list "%s")))
 				(rontolisp:http-handler 'h)
 				""";
-		WasmLispCompiler compiler = serveCompiler(OptimizeLevel.NONE);
-		compiler.compile(serveProgram(source.formatted("x")));
-		assertThat(compiler.componentWit()).contains("  export wasi:http/handler@0.3.0;")
+		assertThat(witOf(source.formatted("x"))).contains("  export wasi:http/handler@0.3.0;")
 			.doesNotContain("http-dispatch");
 		// Sixteen symbols in no order: about four bits a byte in Huffman codes, and too
 		// few matches for LZ4 to take much off.
 		String text = new Random(11).ints(60_000, 0, 16)
 			.mapToObj(i -> String.valueOf(Character.forDigit(i, 16)))
 			.collect(Collectors.joining());
-		int bare = serveCompiler(OptimizeLevel.CLOSED).compile(serveProgram(source.formatted("x"))).length;
-		int carrying = serveCompiler(OptimizeLevel.CLOSED).compile(serveProgram(source.formatted(text))).length;
+		int bare = closedComponent(source.formatted("x")).length;
+		int carrying = closedComponent(source.formatted(text)).length;
 		assertThat(carrying - bare).isBetween(text.length() / 2, text.length() * 65 / 100);
 	}
 
-	private static WasmLispCompiler serveCompiler(OptimizeLevel level) {
-		return WasmLispCompiler.builder().component(true).optimize(level).serve(true).build();
+	/** The world {@code --emit-wit} writes beside a program's component. */
+	private String witOf(String source) throws IOException {
+		CompileFrontendAccess.compile(new WasmSourceCompiler().component(true).emitWit(true), source)
+			.write(this.tempDir.resolve("component.wasm"));
+		return Files.readString(this.tempDir.resolve("component.wit"));
 	}
 
-	// The serve pipeline CompileFrontend runs, so the handler is what the module calls.
-	private static List<LispVal> serveProgram(String source) {
-		var backend = am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT;
-		List<LispVal> loaded = LispReader.readAllFromString(source);
-		boolean bufferBody = am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(loaded);
-		loaded = am.ik.rontolisp.eval.HttpLibrary.process(loaded, backend, true);
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody,
-				am.ik.rontolisp.reader.Features.WASM);
-		loaded = am.ik.rontolisp.eval.WaitForLibrary.process(loaded, backend);
-		return am.ik.rontolisp.eval.WitLibrary
-			.process(am.ik.rontolisp.eval.GrayStreamsLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
-				.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded))));
+	private static byte[] closedComponent(String source) {
+		return CompileFrontendAccess
+			.compile(new WasmSourceCompiler().component(true).optimize(OptimizeLevel.CLOSED), source)
+			.module();
 	}
 
 	// OptimizeLevel.NONE: its one caller matches `call FUNC_P1_FUTURE_AWAIT` as literal

@@ -9,10 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.eval.LinalgLibrary;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.CliStackExtension;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import org.junit.jupiter.api.Test;
@@ -46,13 +44,12 @@ class JvmLinalgSimdAccelCompilerTest {
 	Path tempDir;
 
 	private byte[] compile(String lispCode, boolean accel) {
-		List<LispVal> program = LinalgLibrary.process(LispReader.readAllFromString(lispCode));
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("Test")
 			.optimize(OptimizeLevel.NONE)
 			.simd(accel)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, lispCode);
 		// The bridges travel beside the class as their own files, where run() loads.
 		TravellingClassFiles.write(compiler, this.tempDir);
 		return classBytes;
@@ -102,11 +99,9 @@ class JvmLinalgSimdAccelCompilerTest {
 		assertThat(embedsBridge(compile("(print (linalg:add #d(1.0) #d(2.0)))", true))).isTrue();
 		assertThat(embedsBridge(compile("(print (linalg:transpose #d((1.0 2.0) (3.0 4.0))))", true))).isTrue();
 		assertThat(embedsBridge(compile("(print (linalg:sum #d(1.0 2.0 3.0)))", false))).isFalse();
-		// A program that never mentions the package keeps the bridge out. (Any linalg
-		// program pulls it in, even one calling only linalg:eye: the spliced linalg.lisp
-		// itself contains the accelerated call sites, exactly as vec.lisp does for vec:.)
-		assertThat(embedsBridge(compile("(print (+ 1 2))", true))).isFalse();
-		assertThat(embedsBridge(compile("(print (linalg:eye 2))", true))).isTrue();
+		// The gate follows the members, not the package: a linalg program that reaches
+		// none keeps the bridge out.
+		assertThat(embedsBridge(compile("(print (linalg:eye 2))", true))).isFalse();
 	}
 
 	@Test

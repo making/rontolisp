@@ -4,11 +4,9 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.runtime.RontoFloatArray;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,15 +28,12 @@ class JvmExportExampleTest {
 	@Test
 	void theShippedKernelsLibraryExampleIsCallableFromJava() throws Exception {
 		String source = Files.readString(Path.of("examples/jvm/kernels-library.lisp"));
-		// The vec: kernels are spliced exactly as the CLI splices them on a compile path.
-		List<LispVal> program = am.ik.rontolisp.eval.VecLibrary
-			.process(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source)));
 		JvmLispCompiler compiler = JvmLispCompiler.builder()
 			.className("com/example/Kernels")
 			.optimize(OptimizeLevel.DEFAULT)
 			.noMain(true)
 			.build();
-		byte[] classBytes = compiler.compile(program);
+		byte[] classBytes = CompileFrontendAccess.compile(compiler, source);
 		Path classFile = this.tempDir.resolve("com/example/Kernels.class");
 		Files.createDirectories(classFile.getParent());
 		Files.write(classFile, classBytes);

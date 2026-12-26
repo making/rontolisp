@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.util.List;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.wasm.Instruction;
@@ -260,26 +262,10 @@ class WasmGcHeapPregrowTest {
 		return out.toString();
 	}
 
-	// The library splices a served handler needs, in the CLI's order (the subset
-	// WasmLispCompilerIntegrationTest.compileServeComponent uses; no Docker here --
-	// this only inspects the emitted bytes).
 	private static byte[] compileServe(String source) {
-		var backend = am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT;
-		List<LispVal> loaded = LispReader.readAllFromString(source);
-		boolean bufferBody = am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(loaded);
-		loaded = am.ik.rontolisp.eval.HttpLibrary.process(loaded, backend, true);
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody,
-				am.ik.rontolisp.reader.Features.WASM);
-		loaded = am.ik.rontolisp.eval.WaitForLibrary.process(loaded, backend);
-		List<LispVal> program = am.ik.rontolisp.eval.WitLibrary
-			.process(am.ik.rontolisp.eval.GrayStreamsLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
-				.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded))));
-		return WasmLispCompiler.builder()
-			.component(true)
-			.optimize(OptimizeLevel.NONE)
-			.serve(true)
-			.build()
-			.compile(program);
+		return CompileFrontendAccess
+			.compile(new WasmSourceCompiler().component(true).optimize(OptimizeLevel.NONE), source)
+			.module();
 	}
 
 }

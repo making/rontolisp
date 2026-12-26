@@ -4,20 +4,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.eval.GrayStreamsLibrary;
-import am.ik.rontolisp.eval.HostFetchLibrary;
-import am.ik.rontolisp.eval.HttpReactorLibrary;
-import am.ik.rontolisp.eval.HttpServerLibrary;
-import am.ik.rontolisp.eval.JsonLibrary;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
-import am.ik.rontolisp.eval.UserMacroExpander;
-import am.ik.rontolisp.reader.Features;
-import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -235,7 +226,12 @@ class WasmHostFetchBodyE2eTest {
 	@Test
 	void aHostFetchReactorPullsItsReplyBodyOutOfBandAndDrainsItPortably() throws Exception {
 		Path wasmFile = this.tempDir.resolve("fetch.wasm");
-		Files.write(wasmFile, compile());
+		CompileFrontendAccess
+			.compile(new WasmSourceCompiler().noWasi(true)
+				.optimize(OptimizeLevel.NONE)
+				.hostFetch(true)
+				.hostBoundary(HostBoundary.STREAMING), MODULE)
+			.write(wasmFile);
 		Path driver = this.tempDir.resolve("driver.js");
 		Files.writeString(driver, DRIVER);
 		assertThat(runNode(driver, wasmFile).lines().toList()).containsExactly("200 1 こんにちは 9", "255 254 65",
@@ -245,25 +241,6 @@ class WasmHostFetchBodyE2eTest {
 				"fetch: :body expects a string or an (unsigned-byte 8) vector",
 				" 0 | true 0 | true 3 104 195 169 | true 3 255 0 65 | true 3 255 0 65 | true 1200000 7 7 7",
 				"200 1 こんにちは");
-	}
-
-	// The CLI's --no-wasi --host-fetch pipeline, in its order: the fetch lowering (the
-	// two env imports + the envelope defuns), then the reactor transport whose body
-	// source machinery the reply's stream rides, then the JSON library and the prelude
-	// picking up the splice's own call sites.
-	private static byte[] compile() {
-		List<LispVal> loaded = HostFetchLibrary.process(LispReader.readAllFromString(MODULE, Features.WASM_REACTOR),
-				HostBoundary.STREAMING);
-		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
-		List<LispVal> program = GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
-			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
-		return WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.build()
-			.compile(program);
 	}
 
 	private static String runNode(Path driver, Path wasmFile) throws IOException, InterruptedException {

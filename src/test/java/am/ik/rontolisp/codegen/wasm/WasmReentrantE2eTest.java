@@ -6,20 +6,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.compiler.WitExportDirective;
-import am.ik.rontolisp.eval.GrayStreamsLibrary;
-import am.ik.rontolisp.eval.HostFetchLibrary;
-import am.ik.rontolisp.eval.HttpReactorInliner;
-import am.ik.rontolisp.eval.HttpReactorLibrary;
-import am.ik.rontolisp.eval.HttpServerLibrary;
-import am.ik.rontolisp.eval.JsonLibrary;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
-import am.ik.rontolisp.eval.UserMacroExpander;
-import am.ik.rontolisp.reader.Features;
-import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -390,15 +380,7 @@ class WasmReentrantE2eTest {
 
 	@Test
 	void eightConcurrentUpstreamRoundTripsTakeAboutOneThroughOneInstance() throws Exception {
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.reentrant(true)
-			.build();
-		Files.write(this.tempDir.resolve("worker.wasm"), compiler.compile(reactorProgram(WORKER_MODULE)));
-		Files.writeString(this.tempDir.resolve("worker.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("worker.js")), StandardCharsets.UTF_8);
+		writeWorker(WORKER_MODULE, HostBoundary.ENVELOPE);
 		Path driver = this.tempDir.resolve("drive.mjs");
 		Files.writeString(driver, WORKER_DRIVER, StandardCharsets.UTF_8);
 		assertThat(runNode(driver, null).lines().toList()).containsExactly(
@@ -469,16 +451,7 @@ class WasmReentrantE2eTest {
 
 	@Test
 	void overlappedStreamingRequestsEachAnswerTheirOwnEcho() throws Exception {
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.reentrant(true)
-			.build();
-		Files.write(this.tempDir.resolve("worker.wasm"),
-				compiler.compile(reactorProgram(ECHO_MODULE, HostBoundary.STREAMING, true)));
-		Files.writeString(this.tempDir.resolve("worker.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("worker.js")), StandardCharsets.UTF_8);
+		writeWorker(ECHO_MODULE, HostBoundary.STREAMING);
 		Path driver = this.tempDir.resolve("echo.mjs");
 		Files.writeString(driver, ECHO_DRIVER, StandardCharsets.UTF_8);
 		assertThat(runNode(driver, null).lines().toList()).containsExactly(
@@ -541,49 +514,26 @@ class WasmReentrantE2eTest {
 
 	@Test
 	void overlappedRelaysEachReceiveTheirOwnUpstreamsOctets() throws Exception {
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.hostFetch(true)
-			.reentrant(true)
-			.build();
-		Files.write(this.tempDir.resolve("worker.wasm"),
-				compiler.compile(reactorProgram(RELAY_MODULE, HostBoundary.STREAMING, true)));
-		Files.writeString(this.tempDir.resolve("worker.js"),
-				java.util.Objects.requireNonNull(compiler.hostGlueJs("worker.js")), StandardCharsets.UTF_8);
+		writeWorker(RELAY_MODULE, HostBoundary.STREAMING);
 		Path driver = this.tempDir.resolve("relay.mjs");
 		Files.writeString(driver, RELAY_DRIVER, StandardCharsets.UTF_8);
 		assertThat(runNode(driver, null).lines().toList()).containsExactly("a ok", "b ok");
 	}
 
-	// The CLI's --no-wasi --host-fetch reactor pipeline, in its order (the
-	// WasmHostGlueE2eTest harness).
-	private static List<LispVal> reactorProgram(String source) {
-		return reactorProgram(source, HostBoundary.ENVELOPE, false);
-	}
-
-	private static List<LispVal> reactorProgram(String source, HostBoundary boundary, boolean reentrant) {
-		List<LispVal> loaded = HttpReactorInliner
-			.lowerHttpHandler(LispReader.readAllFromString(source, Features.WASM_REACTOR));
-		loaded = HostFetchLibrary.process(loaded, boundary, reentrant);
-		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, boundary, reentrant);
-		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
-		return GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
-			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
+	/** Compiles a fetching reactor to {@code worker.wasm}, its glue beside it. */
+	private void writeWorker(String source, HostBoundary boundary) throws IOException {
+		CompileFrontendAccess.compile(reentrant().hostFetch(true).hostBoundary(boundary).emitJsGlue(true), source)
+			.write(this.tempDir.resolve("worker.wasm"));
 	}
 
 	private Path compile(String fileName, String source) throws IOException {
-		List<LispVal> program = LispReader.readAllFromString(source);
-		byte[] wasm = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(OptimizeLevel.NONE)
-			.reentrant(true)
-			.build()
-			.compile(program);
 		Path file = this.tempDir.resolve(fileName);
-		Files.write(file, wasm);
+		CompileFrontendAccess.compile(reentrant(), source).write(file);
 		return file;
+	}
+
+	private static WasmSourceCompiler reentrant() {
+		return new WasmSourceCompiler().noWasi(true).optimize(OptimizeLevel.NONE).reentrant(true);
 	}
 
 	private Path driver(String source) throws IOException {
