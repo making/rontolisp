@@ -75,7 +75,7 @@ is never referenced, only stored into by one macro and read by a later one).
   defun answers the symbol at run time.
 - Lite: `macrolet` macros stay a dynamic table, visible through a nil environment too; a
   `with-slots`/`with-accessors` name is not in the table (they expand after `expandAll` has walked
-  past them); `get-setf-expansion` ignores the environment; `JavaDeclarations`' pre-pass
+  past them); `get-setf-expansion` reads only the symbol macros of the environment; `JavaDeclarations`' pre-pass
   over a `java:` program expands macros with a nil environment.
 
 ## `define-symbol-macro` (global)
@@ -121,13 +121,7 @@ iterators, on all four). Now `expandAll`'s `SYMBOL_MACROLET` case leaves such bi
 backends. The interpreter's arm takes the walk's answer as it is when the walk substituted.
 `LispEvaluator.expandUserMacroPlaces` (the interpreter's `setf` of a macro place) stops at an
 operator with a user setf expander for the same reason: `(setf (m ...) v)` itself failed there.
-`incf`, `decf`, `push`, `pushnew` and `pop` over a user setf place expand through the place's setf
-expansion (`LispEvaluator.expandModifyUserPlace`, CLHS 5.1.3: the pushed item, the temporaries,
-the store variable bound to the new value made from the ACCESS form, the store form), in the walk
-and in the interpreter's arms (`modifyMacroExpansion`). They read the place by a call of its
-operator before, which names no function for a place only its expander knows (`The function
-CI-USP-FIRST is undefined` on all four), with or without a symbol macro. Not covered: `remf`,
-`rotatef`, `shiftf`, `psetf` and a `define-modify-macro` over such a place.
+The forms that write such a place: [user-setf-places.md](user-setf-places.md).
 ci-spec `a-symbol-macro-naming-a-user-setf-place-writes-through-its-expander`.
 
 ## Tests

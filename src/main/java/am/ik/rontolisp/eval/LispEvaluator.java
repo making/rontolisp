@@ -539,10 +539,11 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Moves on each change of what the program's macros are ({@link #putUserMacro},
-	 * {@link #removeUserMacro}). The bindings a walk makes for the extent of a
-	 * {@code macrolet} body it expands ({@link #pushLocalMacro}) are not one: what the
-	 * walk answers already holds wherever it is reached.
+	 * Moves on each change of what the program's macros and setf expanders are
+	 * ({@link #putUserMacro}, {@link #removeUserMacro}, {@link #putSetfExpander}), which
+	 * a walk expands. The bindings a walk makes for the extent of a {@code macrolet} body
+	 * it expands ({@link #pushLocalMacro}) are not one: what the walk answers already
+	 * holds wherever it is reached.
 	 */
 	private volatile int macroTableEpoch;
 
@@ -953,19 +954,25 @@ public final class LispEvaluator {
 	 * parameter, the body forms, the environment captured at definition time, and the
 	 * {@code &environment} parameter when it has one. A macro a
 	 * {@code (setf macro-function)} installed has none of those: it is the function,
-	 * called with the whole form and an environment.
+	 * called with the whole form and an environment. {@code local} is a
+	 * {@code macrolet}'s.
 	 */
 	private record UserMacro(List<LispSymbol> required, @Nullable LispSymbol rest, List<LispVal> body, Environment env,
-			String definitionPackage, @Nullable LispSymbol environment, @Nullable LispVal expander) {
+			String definitionPackage, @Nullable LispSymbol environment, @Nullable LispVal expander, boolean local) {
 
 		UserMacro(List<LispSymbol> required, @Nullable LispSymbol rest, List<LispVal> body, Environment env,
 				String definitionPackage) {
-			this(required, rest, body, env, definitionPackage, null, null);
+			this(required, rest, body, env, definitionPackage, null, null, false);
 		}
 
 		UserMacro withEnvironment(LispSymbol parameter) {
 			return new UserMacro(this.required, this.rest, this.body, this.env, this.definitionPackage, parameter,
-					this.expander);
+					this.expander, this.local);
+		}
+
+		UserMacro asLocal() {
+			return new UserMacro(this.required, this.rest, this.body, this.env, this.definitionPackage,
+					this.environment, this.expander, true);
 		}
 
 	}
@@ -1184,10 +1191,9 @@ public final class LispEvaluator {
 
 	/**
 	 * User-defined {@code setf} expansions by accessor name, from
-	 * {@code define-setf-expander}/{@code defsetf}. Consulted when {@code setf} (and the
-	 * modify macros) see a place {@code (accessor ...)} whose head is registered here;
-	 * the place is expanded through {@link #expandUserSetfExpanderPlace}. Kept per
-	 * evaluator like the struct accessor and CLOS registries, so the compile-path
+	 * {@code define-setf-expander}/{@code defsetf}. Consulted when an operator that
+	 * writes a place sees one a registered accessor is part of ({@link UserPlaces}). Kept
+	 * per evaluator like the struct accessor and CLOS registries, so the compile-path
 	 * macro-time evaluator ({@code UserMacroExpander}) reuses the same machinery. Its
 	 * writes move {@link #placeEpoch}.
 	 */
@@ -12488,10 +12494,10 @@ public final class LispEvaluator {
 									result = evalScharSet(cons, env);
 									break frame;
 								case LispNames.PUSH:
-									next = modifyMacroExpansion(cons, LispMacroExpander::expandPush);
+									next = modifyMacroExpansion(cons, env, LispMacroExpander::expandPush);
 									break dispatch;
 								case LispNames.POP:
-									next = modifyMacroExpansion(cons, LispMacroExpander::expandPop);
+									next = modifyMacroExpansion(cons, env, LispMacroExpander::expandPop);
 									break dispatch;
 								case LispNames.LET_STAR:
 									next = builtinMacroExpansion(cons, LispMacroExpander::expandLetStar);
@@ -12500,13 +12506,13 @@ public final class LispEvaluator {
 									next = builtinMacroExpansion(cons, LispMacroExpander::expandDolist);
 									break dispatch;
 								case LispNames.INCF:
-									next = modifyMacroExpansion(cons, LispMacroExpander::expandIncf);
+									next = modifyMacroExpansion(cons, env, LispMacroExpander::expandIncf);
 									break dispatch;
 								case LispNames.DECF:
-									next = modifyMacroExpansion(cons, LispMacroExpander::expandDecf);
+									next = modifyMacroExpansion(cons, env, LispMacroExpander::expandDecf);
 									break dispatch;
 								case LispNames.MODIFY_INTERNAL:
-									next = modifyMacroExpansion(cons, LispMacroExpander::expandModify);
+									next = modifyMacroExpansion(cons, env, LispMacroExpander::expandModify);
 									break dispatch;
 								case LispNames.FORMAT:
 									next = builtinMacroExpansion(cons, form -> {
@@ -12526,7 +12532,7 @@ public final class LispEvaluator {
 									});
 									break dispatch;
 								case LispNames.PUSHNEW:
-									next = modifyMacroExpansion(cons, LispMacroExpander::expandPushnew);
+									next = modifyMacroExpansion(cons, env, LispMacroExpander::expandPushnew);
 									break dispatch;
 								case LispNames.OBJ_REF:
 								case LispNames.OBJ_SET: {
@@ -13095,7 +13101,7 @@ public final class LispEvaluator {
 				}
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTenth);
 			case LispNames.REMF:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandRemf);
+				return modifyMacroExpansion(cons, env, LispMacroExpander::expandRemf);
 			case LispNames.WITH_OPEN_FILE:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithOpenFile);
 			case LispNames.PPRINT_LOGICAL_BLOCK:
@@ -13220,7 +13226,7 @@ public final class LispEvaluator {
 			case LispNames.PSETQ:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandPsetq);
 			case LispNames.PSETF:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandPsetf);
+				return modifyMacroExpansion(cons, env, LispMacroExpander::expandPsetf);
 			case LispNames.TYPECASE:
 				ensureAsdfClassesFor(cons);
 				ensureGeomClassesFor(cons);
@@ -13296,24 +13302,24 @@ public final class LispEvaluator {
 			case LispNames.LABELS:
 				return expandedPerSite(cons, () -> LispMacroExpander.expandLabels(preExpandLocalMacros(cons, env)));
 			case LispNames.MULTIPLE_VALUE_BIND:
-				return multipleValueConsumerExpansion(cons, LispMacroExpander::expandMultipleValueBind);
+				return multipleValueConsumerExpansion(cons, env, LispMacroExpander::expandMultipleValueBind);
 			case LispNames.MULTIPLE_VALUE_LIST:
 			case LispNames.QUIET_MULTIPLE_VALUE_LIST_INTERNAL:
 				// %quiet-multiple-value-list is library source's multiple-value-list,
 				// and the interpreter always has the channel.
-				return multipleValueConsumerExpansion(cons, LispMacroExpander::expandMultipleValueList);
+				return multipleValueConsumerExpansion(cons, env, LispMacroExpander::expandMultipleValueList);
 			case LispNames.MULTIPLE_VALUE_CALL:
-				return multipleValueConsumerExpansion(cons, LispMacroExpander::expandMultipleValueCall);
+				return multipleValueConsumerExpansion(cons, env, LispMacroExpander::expandMultipleValueCall);
 			case LispNames.NTH_VALUE:
-				return multipleValueConsumerExpansion(cons, LispMacroExpander::expandNthValue);
+				return multipleValueConsumerExpansion(cons, env, LispMacroExpander::expandNthValue);
 			case LispNames.MULTIPLE_VALUE_SETQ:
-				return multipleValueConsumerExpansion(cons, LispMacroExpander::expandMultipleValueSetq);
+				return multipleValueConsumerExpansion(cons, env, LispMacroExpander::expandMultipleValueSetq);
 			case LispNames.MULTIPLE_VALUE_PROG1:
-				return multipleValueConsumerExpansion(cons, LispMacroExpander::expandMultipleValueProg1);
+				return multipleValueConsumerExpansion(cons, env, LispMacroExpander::expandMultipleValueProg1);
 			case LispNames.ROTATEF:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandRotatef);
+				return modifyMacroExpansion(cons, env, LispMacroExpander::expandRotatef);
 			case LispNames.SHIFTF:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandShiftf);
+				return modifyMacroExpansion(cons, env, LispMacroExpander::expandShiftf);
 			case LispNames.TYPEP:
 				seedMopClassesForTypepForm(cons);
 				ensureAsdfClassesFor(cons);
@@ -13848,24 +13854,29 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The expansion of a read-modify-write macro ({@code incf}, {@code push}, ...): over
-	 * a user setf place, the one through the place's setf expansion
-	 * ({@link #expandModifyUserPlace}), kept per site like a {@code setf}'s
+	 * The expansion of a macro that writes places ({@code incf}, {@code push},
+	 * {@code rotatef}, ...): over a user setf place, the one through the place's setf
+	 * expansion ({@link UserPlaces}), kept per site like a {@code setf}'s
 	 * ({@link #placeEpoch}); over any other place, the built-in one.
 	 * @param cons the macro call form
+	 * @param env the scope the form runs in
 	 * @param expander the built-in expansion
 	 * @return the expansion
 	 */
-	private LispVal modifyMacroExpansion(LispCons cons, java.util.function.Function<LispCons, LispVal> expander) {
+	private LispVal modifyMacroExpansion(LispCons cons, Environment env,
+			java.util.function.Function<LispCons, LispVal> expander) {
 		if (!this.setfExpanders.isEmpty()) {
 			int epoch = placeEpoch();
 			LispVal kept = memoizedSetfExpansion(cons, epoch);
 			if (kept != null) {
 				return kept;
 			}
-			LispVal userPlace = expandModifyUserPlace(cons);
+			RunScope scope = new RunScope(env);
+			LispVal userPlace = new UserPlaces(this, scope).expansion(cons);
 			if (userPlace != null) {
-				this.placeExpansions.put(cons, new PlaceExpansion(userPlace, epoch));
+				if (!scope.perScope) {
+					this.placeExpansions.put(cons, new PlaceExpansion(userPlace, epoch));
+				}
 				return userPlace;
 			}
 		}
@@ -15027,16 +15038,35 @@ public final class LispEvaluator {
 	 * over the renamed form once it does -- the expansion then depends on
 	 * {@link #methodedProducerDispatch}, which a later {@code defmethod} can grow, and an
 	 * expansion memoized before that would keep the built-in's lowering.
-	 * @param cons the consumer form
+	 * @param form the consumer form
+	 * @param env the scope the form runs in
 	 * @param expander its expansion
 	 * @return the expansion
 	 */
-	private LispVal multipleValueConsumerExpansion(LispCons cons,
+	private LispVal multipleValueConsumerExpansion(LispCons form, Environment env,
 			java.util.function.Function<LispCons, LispVal> expander) {
+		LispCons cons = form;
+		if (definesSetfExpander()) {
+			LispVal walked = expandedPerSite(form, () -> expandUserStores(form, env));
+			if (!(walked instanceof LispCons consumer) || consumer.car() != form.car()) {
+				return walked;
+			}
+			cons = consumer;
+		}
 		if (this.methodedProducerDispatch.isEmpty()) {
 			return builtinMacroExpansion(cons, consumer -> expander.apply(readingSymbolMacros(consumer)), true, true);
 		}
 		return expander.apply(readingSymbolMacros((LispCons) dispatchingMethodedProducers(cons)));
+	}
+
+	/**
+	 * A multiple-value consumer with the stores through a setf expander expanded: its
+	 * expansion takes a {@code setf} for one value, and one of these answers what the
+	 * expander's store form does.
+	 */
+	private LispVal expandUserStores(LispCons consumer, Environment env) {
+		return !this.globalSymbolMacros.isEmpty() || treeHasHead(consumer, this::hasSetfExpander)
+				? expandAllAtSite(consumer, env) : consumer;
 	}
 
 	/**
@@ -15609,7 +15639,8 @@ public final class LispEvaluator {
 			}
 			List<LispVal> dp = defCons.toList();
 			UserMacro macro = makeUserMacro(LispNames.MACROLET, name, dp.get(1), dp.subList(2, dp.size()),
-					this.globalEnv);
+					this.globalEnv)
+				.asLocal();
 			if (!added.contains(name.name()) && this.userMacros.containsKey(name.name())) {
 				saved.put(name.name(), this.userMacros.get(name.name()));
 			}
@@ -15904,7 +15935,7 @@ public final class LispEvaluator {
 					"setf " + LispNames.MACRO_FUNCTION + " cannot redefine the standard operator " + sym.name());
 		}
 		putUserMacro(sym.name(), new UserMacro(List.of(), null, List.of(), this.globalEnv,
-				this.packageResolver.currentPackageName(), null, expander));
+				this.packageResolver.currentPackageName(), null, expander, false));
 		return expander;
 	}
 
@@ -15937,7 +15968,7 @@ public final class LispEvaluator {
 			}
 			else {
 				this.compilerMacros.put(sym.name(), new UserMacro(List.of(), null, List.of(), this.globalEnv,
-						this.packageResolver.currentPackageName(), null, function));
+						this.packageResolver.currentPackageName(), null, function, false));
 			}
 			// A call site expanded through the old definition expands again.
 			this.compilerMacroExpansions.clear();
@@ -16057,7 +16088,7 @@ public final class LispEvaluator {
 	 */
 	public @Nullable Object pushLocalMacro(LispSymbol name, LispVal paramForm, List<LispVal> body) {
 		UserMacro previous = this.userMacros.get(name.name());
-		UserMacro macro = makeUserMacro(LispNames.MACROLET, name, paramForm, body, this.globalEnv);
+		UserMacro macro = makeUserMacro(LispNames.MACROLET, name, paramForm, body, this.globalEnv).asLocal();
 		this.userMacros.put(name.name(), macro);
 		this.localMacroSources.put(macro, new LispCons(paramForm, consList(body)));
 		bumpCallSiteEpoch();
@@ -16191,8 +16222,9 @@ public final class LispEvaluator {
 		}
 		ensurePreludeSetfPlacesLoaded(cons);
 		MacroPlaces placed = expandUserMacroPlaces(cons, env);
-		LispVal expansion = expandSetfMaybeUserExpander(placed.form());
-		if (placed.perScope() || LispMacroExpander.isSetfFindClassForm(placed.form())) {
+		RunScope scope = new RunScope(env);
+		LispVal expansion = expandSetf(placed.form(), new UserPlaces(this, scope));
+		if (placed.perScope() || scope.perScope || LispMacroExpander.isSetfFindClassForm(placed.form())) {
 			return expansion;
 		}
 		this.placeExpansions.put(cons, new PlaceExpansion(expansion, epoch));
@@ -16280,9 +16312,14 @@ public final class LispEvaluator {
 			}
 			cleaned.add(llItems.get(i));
 		}
-		this.setfExpanders.put(nameSym.name(),
+		putSetfExpander(nameSym,
 				new SetfExpanderForm(consList(cleaned), new ArrayList<>(parts.subList(3, parts.size())), envVar, env));
 		return nameSym;
+	}
+
+	private void putSetfExpander(LispSymbol accessor, UserSetf expander) {
+		this.setfExpanders.put(accessor.name(), expander);
+		this.macroTableEpoch++;
 	}
 
 	/**
@@ -16298,14 +16335,14 @@ public final class LispEvaluator {
 		}
 		if (parts.get(2) instanceof LispSymbol updateSym) {
 			// Short form: (setf (access a...) v) -> (update a... v).
-			this.setfExpanders.put(nameSym.name(), new DefsetfShort(updateSym.name()));
+			putSetfExpander(nameSym, new DefsetfShort(updateSym.name()));
 			return nameSym;
 		}
 		if (parts.size() >= 5 && (parts.get(2) instanceof LispCons || parts.get(2) instanceof LispNil)
 				&& (parts.get(3) instanceof LispCons || parts.get(3) instanceof LispNil)) {
 			List<LispVal> argParams = parts.get(2) instanceof LispCons c ? c.toList() : List.of();
 			List<LispVal> storeParams = parts.get(3) instanceof LispCons c ? c.toList() : List.of();
-			this.setfExpanders.put(nameSym.name(),
+			putSetfExpander(nameSym,
 					new DefsetfLong(argParams, storeParams, new ArrayList<>(parts.subList(4, parts.size())), env));
 			return nameSym;
 		}
@@ -16344,15 +16381,74 @@ public final class LispEvaluator {
 		return null;
 	}
 
+	/** Whether the program has defined a setf expander. */
+	boolean definesSetfExpander() {
+		return !this.setfExpanders.isEmpty();
+	}
+
 	/**
-	 * Rewrites a {@code setf} whose place is a registered user expander into primitive
-	 * forms; any other setf falls through to the shared static {@code expandSetf}.
-	 * Multiple place/value pairs expand independently. Public so the compile-path
-	 * macro-time evaluator reuses it.
+	 * Whether the name is bound to a {@code macrolet}'s macro at this point.
+	 * @param name the macro name
+	 * @return whether it is
+	 */
+	boolean isLocalMacro(String name) {
+		return this.userMacros.get(name) instanceof UserMacro macro && macro.local();
+	}
+
+	/**
+	 * What the names in a place mean to the interpreter as it runs the form: a local
+	 * function is a variable of the form by then, and a local macro was expanded with the
+	 * body it is local to, so one in the table is the caller's
+	 * ({@link #evalMacroletForm}).
+	 */
+	private class RunScope implements UserPlaces.Scope {
+
+		private final Environment env;
+
+		/** Whether a macro expanded per scope, so the expansion is not the site's. */
+		private boolean perScope;
+
+		RunScope(Environment env) {
+			this.env = env;
+		}
+
+		@Override
+		public boolean isLocalFunction(String name) {
+			return false;
+		}
+
+		@Override
+		public boolean isLocalMacro(String name) {
+			return false;
+		}
+
+		@Override
+		public boolean isMacro(String name) {
+			return isUserMacro(name);
+		}
+
+		@Override
+		public LispVal expandMacro(LispCons call) {
+			this.perScope |= expandsPerScope(LispEvaluator.this.userMacros.get(((LispSymbol) call.car()).name()));
+			return expandUserMacro(call, this.env);
+		}
+
+		@Override
+		public @Nullable LispVal symbolMacro(String name) {
+			return symbolMacroPlace(name, this.env);
+		}
+
+	}
+
+	/**
+	 * Rewrites a {@code setf} whose place goes through a setf expander of the program
+	 * into primitive forms; any other setf falls through to the shared static
+	 * {@code expandSetf}. Multiple place/value pairs expand independently.
 	 * @param cons the setf form
+	 * @param places the user places where the form stands
 	 * @return the expanded form
 	 */
-	public LispVal expandSetfMaybeUserExpander(LispCons cons) {
+	LispVal expandSetf(LispCons cons, UserPlaces places) {
 		ensureUiopSetfPlaceLoaded(cons);
 		ensureUsocketSetfPlaceLoaded(cons);
 		if (this.setfExpanders.isEmpty()) {
@@ -16362,19 +16458,18 @@ public final class LispEvaluator {
 		if (parts.size() > 3 && parts.size() % 2 == 1) {
 			List<LispVal> forms = new ArrayList<>();
 			for (int i = 1; i + 1 < parts.size(); i += 2) {
-				forms.add(expandSetfMaybeUserExpander(
-						(LispCons) consList(List.of(new LispSymbol(LispNames.SETF), parts.get(i), parts.get(i + 1)))));
+				forms.add(expandSetf(
+						(LispCons) consList(List.of(new LispSymbol(LispNames.SETF), parts.get(i), parts.get(i + 1))),
+						places));
 			}
 			List<LispVal> progn = new ArrayList<>();
 			progn.add(new LispSymbol(LispNames.PROGN));
 			progn.addAll(forms);
 			return consList(progn);
 		}
-		if (parts.size() == 3 && parts.get(1) instanceof LispCons place && place.car() instanceof LispSymbol accessor
-				&& lookupSetfExpander(accessor.name()) != null) {
-			return expandUserSetfPlace(place, parts.get(2));
-		}
-		return LispMacroExpander.expandSetfAnsweringEveryValue(cons, this.structAccessors, this.closRegistry);
+		LispVal userPlace = places.expansion(cons);
+		return userPlace != null ? userPlace
+				: LispMacroExpander.expandSetfAnsweringEveryValue(cons, this.structAccessors, this.closRegistry);
 	}
 
 	/**
@@ -16428,137 +16523,23 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Builds the primitive expansion of {@code (setf place value)} for a registered user
-	 * place: binds the expander's temps to their value forms and the store variable to
-	 * the new value, then evaluates the store form.
+	 * The setf expansion a registered accessor's expander gives a call of it.
+	 * @param place the place, headed by such an accessor
+	 * @return the expansion
 	 */
-	private LispVal expandUserSetfPlace(LispCons place, LispVal value) {
-		UserSetf entry = java.util.Objects.requireNonNull(lookupSetfExpander(((LispSymbol) place.car()).name()));
-		List<LispVal> five = userPlaceFiveValues(place, entry);
-		List<LispVal> temps = asJavaList(five.get(0));
-		List<LispVal> values = asJavaList(five.get(1));
+	UserPlaces.SetfExpansion expanderExpansion(LispCons place) {
+		List<LispVal> five = userPlaceFiveValues(place,
+				java.util.Objects.requireNonNull(lookupSetfExpander(((LispSymbol) place.car()).name())));
 		List<LispVal> stores = asJavaList(five.get(2));
-		LispVal storeForm = five.get(3);
-		List<LispVal> bindings = new ArrayList<>();
-		for (int i = 0; i < temps.size(); i++) {
-			bindings.add(consList(List.of(temps.get(i), i < values.size() ? values.get(i) : LispNil.INSTANCE)));
-		}
-		if (stores.size() <= 1) {
-			LispVal storeVar = stores.isEmpty() ? freshSetfTemp("new") : stores.get(0);
-			bindings.add(consList(List.of(storeVar, value)));
-			return letStarForm(bindings, List.of(storeForm));
-		}
-		// Multiple store variables: bind them from the value form's multiple values.
-		List<LispVal> mvb = new ArrayList<>();
-		mvb.add(new LispSymbol(LispNames.MULTIPLE_VALUE_BIND));
-		mvb.add(consList(stores));
-		mvb.add(value);
-		mvb.add(storeForm);
-		return letStarForm(bindings, List.of(consList(mvb)));
-	}
-
-	/**
-	 * The expansion of {@code incf}, {@code decf}, {@code push}, {@code pushnew},
-	 * {@code pop} or a {@code define-modify-macro} macro's {@code %modify} over a
-	 * registered user place, through the place's setf expansion (CLHS 5.1.3): the pushed
-	 * item first, the temporaries bound to the place's subforms in order, the store
-	 * variable to the new value made from the ACCESS form, then the store form. The
-	 * built-in expansion reads the place by calling its operator, which names no function
-	 * where only the expander knows the place ({@code define-setf-expander} alone,
-	 * anaphora's {@code internal-symbol-macrolet}). Public so the compile path's
-	 * macro-time walk takes the same expansion.
-	 * @param form the macro call
-	 * @return the expansion, or {@code null} when the place is no user place
-	 */
-	public @Nullable LispVal expandModifyUserPlace(LispCons form) {
-		if (this.setfExpanders.isEmpty() || !form.isProperList() || !(form.car() instanceof LispSymbol head)) {
-			return null;
-		}
-		String operator = head.unqualifiedName();
-		boolean pushes = LispNames.PUSH.equals(operator) || LispNames.PUSHNEW.equals(operator);
-		List<LispVal> parts = form.toList();
-		int placeAt = pushes ? 2 : 1;
-		if (parts.size() <= placeAt || !(parts.get(placeAt) instanceof LispCons place)
-				|| !(place.car() instanceof LispSymbol accessor)) {
-			return null;
-		}
-		UserSetf entry = lookupSetfExpander(accessor.name());
-		if (entry == null) {
-			return null;
-		}
-		List<LispVal> five = userPlaceFiveValues(place, entry);
-		List<LispVal> temps = asJavaList(five.get(0));
-		List<LispVal> values = asJavaList(five.get(1));
-		List<LispVal> stores = asJavaList(five.get(2));
-		if (stores.isEmpty()) {
-			return null;
-		}
-		LispVal access = five.get(4);
-		List<LispVal> bindings = new ArrayList<>();
-		LispVal item = parts.get(1);
-		if (pushes) {
-			LispSymbol itemVar = freshSetfTemp("item");
-			bindings.add(consList(List.of(itemVar, item)));
-			item = itemVar;
-		}
-		for (int i = 0; i < temps.size(); i++) {
-			bindings.add(consList(List.of(temps.get(i), i < values.size() ? values.get(i) : LispNil.INSTANCE)));
-		}
-		LispVal storeForm = five.get(3);
-		LispVal newValue;
-		switch (operator) {
-			case LispNames.INCF,
-					LispNames.DECF ->
-				newValue = LispMacroExpander.steppedValue(
-						LispNames.INCF.equals(operator) ? LispNames.ADD : LispNames.SUB, access,
-						parts.size() > 2 ? parts.get(2) : new LispInteger(1));
-			case LispNames.MODIFY_INTERNAL -> {
-				List<LispVal> arguments = new ArrayList<>();
-				for (LispVal argument : parts.subList(3, parts.size())) {
-					LispSymbol argumentVar = freshSetfTemp("argument");
-					bindings.add(consList(List.of(argumentVar, argument)));
-					arguments.add(argumentVar);
-				}
-				newValue = LispMacroExpander.modifiedValue(parts, access, arguments);
-			}
-			case LispNames.PUSH -> newValue = consList(List.of(new LispSymbol(LispNames.CONS), item, access));
-			case LispNames.PUSHNEW -> {
-				List<LispVal> adjoin = new ArrayList<>(List.of(new LispSymbol(LispNames.ADJOIN), item, access));
-				adjoin.addAll(parts.subList(3, parts.size()));
-				newValue = consList(adjoin);
-			}
-			case LispNames.POP -> {
-				LispSymbol old = freshSetfTemp("old");
-				bindings.add(consList(List.of(old, access)));
-				bindStores(bindings, stores, consList(List.of(new LispSymbol(LispNames.CDR), old)));
-				return letStarForm(bindings, List.of(consList(List.of(new LispSymbol(LispNames.PROG1),
-						consList(List.of(new LispSymbol(LispNames.CAR), old)), storeForm))));
-			}
-			default -> {
-				return null;
-			}
-		}
-		bindStores(bindings, stores, newValue);
-		return letStarForm(bindings, List.of(storeForm));
-	}
-
-	// The first store variable takes the new value and any other nil, as SBCL's incf
-	// binds them.
-	private static void bindStores(List<LispVal> bindings, List<LispVal> stores, LispVal newValue) {
-		bindings.add(consList(List.of(stores.get(0), newValue)));
-		for (LispVal store : stores.subList(1, stores.size())) {
-			bindings.add(consList(List.of(store, LispNil.INSTANCE)));
-		}
+		return new UserPlaces.SetfExpansion(asJavaList(five.get(0)), asJavaList(five.get(1)),
+				stores.isEmpty() ? List.of(freshSetfTemp("new")) : stores, five.get(3), five.get(4));
 	}
 
 	/**
 	 * The five setf-expansion values
 	 * ({@code [temps values stores store-form access-form]}, each a Lisp datum) of a
 	 * registered user place. A {@code define-setf-expander} place runs its expander; a
-	 * {@code defsetf} short/long place is expanded mechanically. The place head is always
-	 * a registered accessor (the only caller is {@link #expandUserSetfPlace});
-	 * {@code get-setf-expansion} on a plain symbol or a built-in place is handled by the
-	 * Lisp-prelude definition instead.
+	 * {@code defsetf} short/long place is expanded mechanically.
 	 */
 	private List<LispVal> userPlaceFiveValues(LispCons place, UserSetf entry) {
 		LispSymbol accessor = (LispSymbol) place.car();
@@ -16688,7 +16669,12 @@ public final class LispEvaluator {
 		return blocked;
 	}
 
-	private LispSymbol freshSetfTemp(String prefix) {
+	/**
+	 * A temporary of a setf expansion.
+	 * @param prefix what it holds
+	 * @return the variable
+	 */
+	LispSymbol freshSetfTemp(String prefix) {
 		return new LispSymbol("__gse_" + prefix + this.setfTempCounter.incrementAndGet());
 	}
 
@@ -16712,14 +16698,6 @@ public final class LispEvaluator {
 			call.add(cell.car() instanceof LispSymbol key && key.isKeyword() ? key : quoteForm(cell.car()));
 		}
 		return (LispCons) consList(call);
-	}
-
-	private LispVal letStarForm(List<LispVal> bindings, List<LispVal> body) {
-		List<LispVal> form = new ArrayList<>();
-		form.add(new LispSymbol(LispNames.LET_STAR));
-		form.add(bindings.isEmpty() ? LispNil.INSTANCE : consList(bindings));
-		form.addAll(body);
-		return consList(form);
 	}
 
 	private static List<LispVal> prepend(LispVal head, List<LispVal> tail) {
@@ -18943,10 +18921,61 @@ public final class LispEvaluator {
 			eval(form, this.globalEnv);
 		}
 		LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+		if (loaded != null && LispNames.GET_SETF_EXPANSION.equals(name)) {
+			loaded = placeAwareSetfExpansion(loaded);
+			this.globalEnv.defineFunction(name, loaded);
+		}
 		if (loaded != null) {
 			this.preludeDefinitions.put(name, loaded);
 		}
 		return loaded;
+	}
+
+	/**
+	 * The {@code get-setf-expansion} of an evaluator, which an expander or a macro asks
+	 * for the expansion of the place it is handed: the prelude's generic one, but for a
+	 * place that has another ({@link UserPlaces#expandsAsCall}).
+	 * @param generic the prelude's function
+	 * @return the function
+	 */
+	private LispFunction placeAwareSetfExpansion(LispVal generic) {
+		return new LispFunction(LispNames.GET_SETF_EXPANSION, args -> {
+			List<LispVal> five = args.isEmpty() || args.size() > 2 ? null
+					: setfExpansionValues(args.get(0), args.size() == 2 ? args.get(1) : LispNil.INSTANCE);
+			if (five == null) {
+				return apply(generic, args, this.globalEnv);
+			}
+			this.globalEnv.publishSpill(consList(five.subList(1, 5)));
+			return five.get(0);
+		}, true);
+	}
+
+	/**
+	 * The five values {@code get-setf-expansion} gives a place, or null where they are
+	 * the generic ones.
+	 * @param place the place
+	 * @param environment the environment it is asked for in
+	 * @return the values
+	 */
+	@Nullable List<LispVal> setfExpansionValues(LispVal place, LispVal environment) {
+		java.util.Map<String, LispVal> symbolMacros = symbolMacrosOf(environment);
+		UserPlaces places = new UserPlaces(this, new RunScope(this.globalEnv) {
+			@Override
+			public boolean isLocalMacro(String name) {
+				return LispEvaluator.this.isLocalMacro(name);
+			}
+
+			@Override
+			public @Nullable LispVal symbolMacro(String name) {
+				return symbolMacros.get(name);
+			}
+		});
+		if (places.expandsAsCall(place)) {
+			return null;
+		}
+		UserPlaces.SetfExpansion expansion = places.of(place);
+		return List.of(consList(expansion.temps()), consList(expansion.values()), consList(expansion.stores()),
+				expansion.store(), expansion.access());
 	}
 
 	/**
@@ -19181,10 +19210,13 @@ public final class LispEvaluator {
 	 * call site that only appears after a macro expands (ironclad's {@code sha256-round}
 	 * calling the flet-bound {@code sigma1} through a macrolet, eclector's
 	 * {@code token-state-machine} calling the local it is handed) must be materialized
-	 * first or it misses the rewrite. A form naming no macro skips the walk.
+	 * first or it misses the rewrite. The walk also expands what writes a place of a setf
+	 * expander, which a local function may hide. A form naming no macro and no such place
+	 * skips it.
 	 */
 	private LispCons preExpandLocalMacros(LispCons cons, Environment env) {
-		if (!treeHasHead(cons, name -> LispNames.MACROLET.equals(name) || isUserMacro(name))) {
+		if (!treeHasHead(cons, name -> LispNames.MACROLET.equals(name) || isUserMacro(name)
+				|| definesSetfExpander() && hasSetfExpander(name))) {
 			return cons;
 		}
 		return expandAllAtSite(cons, env) instanceof LispCons expanded ? expanded : cons;

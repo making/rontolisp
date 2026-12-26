@@ -31,6 +31,7 @@ invariants and test names is at its resting size.
 - [do-return-block.md](do-return-block.md) -- `do`/`return`, `block`/`return-from` (lexical), `catch`/`throw`, `tagbody`/`go`, `prog`
 - [loop-iteration-heads.md](loop-iteration-heads.md) -- `loop` per-clause iteration heads: what is assigned before vs after the termination test; the simple type symbols a variable may carry
 - [flet-labels.md](flet-labels.md) -- `flet`/`labels` as let-bound lambdas + Lisp-2 call-site rewrite
+- [user-setf-places.md](user-setf-places.md) -- places a `defsetf` / `define-setf-expander` of the program stores into: every form that writes one, inside another place too
 - [symbol-macrolet.md](symbol-macrolet.md) -- `symbol-macrolet` via one shared shadow-aware substitution; an expansion that is a user setf place
 - [dynamic-special-variables.md](dynamic-special-variables.md) -- special variable binding: `defvar`/`declaim special`, `let`/`progv`, a local `(declare (special ...))` scoped per CLHS 3.3.4 (no dual binding), a parameter named like a special, the by-name dispatch, `boundp` and the unbound marker, `unbound-variable`, a read of a name nothing defines, `makunbound`, a `defvar`'s "only if unbound" below the top level (`DefvarGuards`)
 - [multiple-values.md](multiple-values.md) -- `values`/`multiple-value-bind`/`-list`/`-call`/`nth-value` as a syntactic lowering

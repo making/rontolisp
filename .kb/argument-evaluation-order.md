@@ -37,7 +37,7 @@ argument of the place bound to a temp in a `let*` in front of the expansion; tem
   treated as `incf`'s delta. `UserMacroExpander` lowers it where the macro expands, the place's own macro call
   expanded first (its arguments are no subforms), so no pass behind it and no backend meets the operator; the
   interpreter dispatches it as `incf`, and the compiled eval has a row, which a macro the program carries needs too.
-  A user place goes through its setf expansion (`expandModifyUserPlace`). ci-spec
+  A user place goes through its setf expansion ([user-setf-places.md](user-setf-places.md)). ci-spec
   `argument-evaluation-order-left-to-right`.
 - **An argument that is itself a place stays one** (`isSubplace`: `values`, `the`, `ldb`, `mask-field`,
   the first of `getf`; CLHS 5.1.2.2-5.1.2.4), its own subforms hoisted, in `psetf` and `(setf (values ...))`
