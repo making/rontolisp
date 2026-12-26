@@ -27339,8 +27339,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private static final Set<String> KEPT_APART = Set.of("java.io.StandardInput", "java.io.StandardOutput",
 			"java.lang.ThreadGroup", "java.nio.charset.CoderResult", "java.time.format.ZoneNames", RANDOM,
-			"java.util.UUID", "java.util.concurrent.ThreadLocalRandom", "rontolisp.internal.Disk",
-			"rontolisp.internal.Environment", "rontolisp.internal.SystemProperties");
+			"java.util.concurrent.ThreadLocalRandom", "rontolisp.internal.Disk", "rontolisp.internal.Environment",
+			"rontolisp.internal.SystemProperties");
 
 	/**
 	 * Whether a lock is one of {@link #KEPT_APART}, taken by that class's own code: a

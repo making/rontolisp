@@ -11,9 +11,11 @@ import java.util.function.UnaryOperator;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.java.JavaEmitter.Context;
 import am.ik.rontolisp.java.JavaEmitter.Invocation;
 import am.ik.rontolisp.java.JavaEmitter.Typed;
@@ -285,6 +287,10 @@ final class JavaIntrinsics {
 			"java.lang.Float", Primitive.FLOAT);
 
 	private static final LispSymbol OUT = cl("*standard-output*");
+
+	/** Answers sixty-four bits of the host's entropy, as a long. */
+	private static final LispSymbol ENTROPY = new LispSymbol(
+			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.RANDOM_LONG_INTERNAL));
 
 	private JavaIntrinsics() {
 	}
@@ -3732,7 +3738,9 @@ final class JavaIntrinsics {
 		natives.put("javax.crypto.SecretKeyFactory.getInstance(String)",
 				named("javax.crypto.SecretKeyFactory", FACTORY_NAMES, ABSENT_FACTORIES, "the SecretKeyFactory"));
 		natives.put("java.security.SecureRandom.fill(byte[])", runtime("random-fill"));
-		natives.put("java.security.SecureRandom.bits()", runtime("random-bits"));
+		natives.put("java.security.SecureRandom.bits()",
+				(lowering, call) -> call("%mask-signed-field", integer(32), list(ENTROPY)));
+		natives.put("java.util.UUID.entropy()", (lowering, call) -> list(ENTROPY));
 		// java.net.URI over the rules the front ends share (eval/uri.lisp)
 		String uri = "java.net.URI.";
 		natives.put(uri + "refusal0(String)", shared("refusal"));

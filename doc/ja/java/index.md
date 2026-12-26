@@ -1211,7 +1211,9 @@ export default worker(module);
   `wasi:config` で読みます（[プログラムの設定](wit.md#a-programs-settings)）。
   `java.util.logging` や SLF4J で書いたログは、`--wasi-logging` があればレコードのレベルに応じた
   console のメソッドへ渡ります（[ホストのログ](logging.md#the-hosts-log)）。
-- `SecureRandom`（セッション ID の生成に使われます）には `--host-random` が必要です。
+- `SecureRandom`（セッション ID の生成に使われます）と `UUID.randomUUID()` には
+  `--host-random` が必要です。付けずにビルドすると、値を生成する呼び出しが `RuntimeException` を
+  投げ、そのメッセージがこのフラグを示します。
   `wasi:keyvalue` を通して Workers KV に置いたセッションは、インスタンスより長く残ります
   （[`wasi:keyvalue` に置くセッション](servlet.md#sessions-in-wasikeyvalue)）。サーブレットが書く
   パートは、`wasi:blobstore` を通して R2 バケットに置けます

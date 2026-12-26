@@ -457,6 +457,13 @@ public final class LispNames {
 	public static final String RANDOM_BYTE_INTERNAL = "%RANDOM-BYTE";
 
 	/**
+	 * The internal {@code %random-long} primitive: sixty-four random bits as a signed
+	 * integer, from the source {@link #RANDOM_BYTE_INTERNAL} draws from. On WASM it takes
+	 * one host call, as one byte does.
+	 */
+	public static final String RANDOM_LONG_INTERNAL = "%RANDOM-LONG";
+
+	/**
 	 * The {@code rontolisp:random-bytes} function: a vector of {@code n}
 	 * cryptographically strong random bytes, built over {@link #RANDOM_BYTE_INTERNAL} in
 	 * the prelude.

@@ -564,6 +564,8 @@ own" is a number of our own, not a JDK's.
   RFC 8018, their constants the standards' own; the names and aliases through the public
   `Provider` API. `SecretKeySpec.hashCode` our own. pgjdbc and `com.ongres.scram` read for
   members.
+- **`UUID.randomUUID()`**: its page names the version and a cryptographically strong
+  generator; RFC 4122, section 4.4, the version's and the variant's bits, every other one random.
 - **l18 SHA-3, SHAKE, MD2**:
   FIPS 202 (rho's offsets and iota's constants computed by the standard's Algorithms 2, 5
   and 6, not typed), RFC 1319 (its permutation S as the RFC prints it, the step 2 of its

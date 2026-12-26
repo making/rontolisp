@@ -2905,18 +2905,11 @@ Caused by: " (%substring line 27 (length line)))
   (declare (ignore digest password salt iterations length))
   nil)
 
-;; SecureRandom: the host's entropy (rontolisp:random-bytes' own primitive) into every
-;; element of a byte array, and as the 32 bits of an int.
+;; SecureRandom.nextBytes: the host's entropy (rontolisp:random-bytes' own primitive) into
+;; every element of a byte array.
 (defun rontolisp::%java-random-fill (bytes)
   (dotimes (i (length bytes)) (%aset bytes i (rontolisp::%random-byte)))
   nil)
-
-(defun rontolisp::%java-random-bits ()
-  (%mask-signed-field 32
-                      (logior (ash (rontolisp::%random-byte) 24)
-                              (ash (rontolisp::%random-byte) 16)
-                              (ash (rontolisp::%random-byte) 8)
-                              (rontolisp::%random-byte))))
 
 ;; --- Arrays ----------------------------------------------------------------------------
 

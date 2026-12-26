@@ -190,8 +190,8 @@ SplitMix64 (golden-ratio gamma + two xor-shift-multiply rounds) over the 8-byte 
 build draws from it (`.kb/random.md`); a build with a host seeds from eight `random_get` bytes on its
 first draw. `--no-wasi` alone keeps the fixed start state -- unseeded, every instance walks the same
 sequence, which is inside the CL contract. The entropy API is deliberately NOT served from it:
-`rontolisp::%random-byte` (behind `rontolisp:random-bytes`) lowers to a call-time error under
-`--no-wasi`.
+`rontolisp::%random-byte` (behind `rontolisp:random-bytes`) and `%random-long` (behind the Java
+subset's `SecureRandom` and `UUID.randomUUID()`) lower to a call-time error under `--no-wasi`.
 
 - **`__ronto_seed_random (i64) -> ()`**: a `--no-wasi` CORE module exports a one-instruction hook
   overwriting `RANDOM_STATE_ADDR`; call it before `_initialize`, early enough for a library's
@@ -222,7 +222,7 @@ sequence, which is inside the CL contract. The entropy API is deliberately NOT s
   imported); the other eight stubs are untouched. Appended LAST in `hostImports`, reusing the fixed
   `TYPE_INTERN` `(i32,i32)->i32` rather than appending a type, so program import ordinals/bytes and
   `abiTypeBase` are untouched. `seedRandom = noWasi && !component && !hostRandom`;
-  `RANDOM_BYTE_INTERNAL`'s gate becomes `ctx.noWasi && !ctx.hostRandom`. Rejected without
+  the gate of the two entropy primitives becomes `ctx.noWasi && !ctx.hostRandom`. Rejected without
   `--no-wasi`, with `--component`, and (in the CLI) with `--no-gc`.
 - **`--host-output`** (2026-11-24, l99): the twin for `fd_write`. The slot forwards its four
   parameters to `env.fd_write(fd, iovs, iovs_len, nwritten) -> errno` (preview1's signature, on

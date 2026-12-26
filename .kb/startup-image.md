@@ -287,14 +287,15 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     far from the run's: a module that holds the build's values (the image kept whole at `all`
     without these rules) answers "started within ten minutes: false" there.
 - **Entropy ends the run for good** (every instance would draw one sequence): `random`,
-  `make-random-state`, `%random-byte` are not listed. **An unseeded `java.util.Random` ends it
-  too** though it reads only the clock (`java/util/Random.java` seeds from it): the run wraps
-  the lowered `|java.util.Random.<init>()|` once its `defun` is evaluated
-  (`StartupBuiltins.UNSEEDED`) -- `UUID.randomUUID()` draws from one. The exception is by the
-  receiver's class (`SEEDLESS`): the library's `SecureRandom` and its `Drbg` reach that
-  constructor through `super()`, keep nothing of the seed (`setSeed(long)` is nothing) and draw
-  every byte from `%random-byte`, so MAKING one at start-up is frozen and its draws in a handler
-  are the host's. A user subclass of `Random` is not excepted: it may keep the clock's seed.
+  `make-random-state`, `%random-byte`, `%random-long` (`UUID.randomUUID()` draws it) are not
+  listed. **An unseeded `java.util.Random` ends it too** though it reads only the clock
+  (`java/util/Random.java` seeds from it): the run wraps the lowered
+  `|java.util.Random.<init>()|` once its `defun` is evaluated (`StartupBuiltins.UNSEEDED`). The
+  exception is by the receiver's class (`SEEDLESS`): the library's `SecureRandom` and its `Drbg`
+  reach that constructor through `super()`, keep nothing of the seed (`setSeed(long)` is
+  nothing) and draw every bit from those two, so MAKING one at start-up is frozen and its draws
+  in a handler are the host's. A user subclass of `Random` is not excepted: it may keep the
+  clock's seed.
   Rejected: seeding `SecureRandom` with `super(0L)` -- it changed outputs that are not closed.
 - **Budgets are counts, not times** (2026-12-14), so that a loaded machine builds the module a
   quiet one does: the run 60,000,000 function calls and loop steps

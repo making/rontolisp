@@ -1908,11 +1908,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		final @Nullable MethodRefEntry flushStreamsMethod = programUsesSymbol(program, LispNames.OPEN)
 				|| programUsesSymbol(program, LispNames.WITH_OPEN_FILE) || usesSockets
 						? cp.methodRef(thisClass, JvmFlushStreamsBuilder.METHOD, JvmFlushStreamsBuilder.DESC) : null;
-		// Cryptographic entropy helper: emitted only when the program references the
-		// internal %random-byte primitive, so an entropy-free program never loads
-		// java.security and keeps byte-identical output.
-		boolean usesSecureRandom = programUsesSymbol(program,
+		// Cryptographic entropy helpers: each emitted only when the program references
+		// its primitive, internal %random-byte or %random-long, so an entropy-free
+		// program never loads java.security and keeps byte-identical output.
+		boolean usesRandomByte = programUsesSymbol(program,
 				PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.RANDOM_BYTE_INTERNAL));
+		boolean usesRandomLong = programUsesSymbol(program,
+				PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.RANDOM_LONG_INTERNAL));
 		// Command-line helper: emitted only when the program references the internal
 		// %host-argv primitive (the spliced uiop/image command-line family is its one
 		// caller), so a program that does not read its arguments keeps byte-identical
@@ -4887,8 +4889,15 @@ public final class JvmLispCompiler implements LispCompiler {
 		// TCP/TLS socket runtime (only when the program uses a rontolisp:tcp-* or
 		// rontolisp:tls-connect built-in); built before the IO runtime so the stream
 		// built-ins can grow socket branches.
-		final JvmSecureRandomRuntimeBuilder.@Nullable SecureRandomRuntime secureRandomRuntime = usesSecureRandom
-				? JvmSecureRandomRuntimeBuilder.build(cp, thisClass, longValueOf) : null;
+		final List<JvmSecureRandomRuntimeBuilder.SecureRandomRuntime> secureRandomRuntimes = new ArrayList<>();
+		if (usesRandomByte) {
+			secureRandomRuntimes.add(JvmSecureRandomRuntimeBuilder.build(cp, thisClass, longValueOf,
+					JvmSecureRandomRuntimeBuilder.BYTE_METHOD));
+		}
+		if (usesRandomLong) {
+			secureRandomRuntimes.add(JvmSecureRandomRuntimeBuilder.build(cp, thisClass, longValueOf,
+					JvmSecureRandomRuntimeBuilder.LONG_METHOD));
+		}
 		final JvmEnvironRuntimeBuilder.@Nullable EnvironRuntime environRuntime = usesEnviron
 				? JvmEnvironRuntimeBuilder.build(cp, objectClass, stringConcat) : null;
 		final JvmLocalTimeRuntimeBuilder.@Nullable LocalTimeRuntime localTimeRuntime = usesLocalTime
@@ -5370,9 +5379,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			definition.addField(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC | AccessFlag.ACC_FINAL,
 					java.util.Objects.requireNonNull(hasComplexName), java.util.Objects.requireNonNull(hasComplexDesc));
 		}
-		if (secureRandomRuntime != null) {
-			definition.addField(JvmSecureRandomRuntimeBuilder.fieldAccessFlags(), secureRandomRuntime.fieldName(),
-					secureRandomRuntime.fieldDesc());
+		if (!secureRandomRuntimes.isEmpty()) {
+			definition.addField(JvmSecureRandomRuntimeBuilder.fieldAccessFlags(),
+					secureRandomRuntimes.getFirst().fieldName(), secureRandomRuntimes.getFirst().fieldDesc());
 		}
 		if (argvRuntime != null) {
 			definition.addField(JvmArgvRuntimeBuilder.fieldAccessFlags(), argvRuntime.fieldName(),
@@ -6267,7 +6276,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, octetsPackedRuntime.name(),
 					octetsPackedRuntime.desc(), octetsPackedRuntime.code());
 		}
-		if (secureRandomRuntime != null) {
+		for (JvmSecureRandomRuntimeBuilder.SecureRandomRuntime secureRandomRuntime : secureRandomRuntimes) {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, secureRandomRuntime.name(),
 					secureRandomRuntime.desc(), secureRandomRuntime.code());
 		}

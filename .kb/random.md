@@ -3,10 +3,13 @@
 `(random n)` is a PSEUDO-random draw from a generator the program CARRIES, on every backend; a
 host call per draw is the defect this file prevents. Entropy is a SEPARATE API:
 `rontolisp::%random-byte` behind `rontolisp:random-bytes` calls `random_get` (wasm) /
-`SecureRandom` (JVM, interpreter) per byte, and answering it from the generator below is a
-security regression. The Java subset's `java.security.SecureRandom` draws through it
-(`%java-random-fill`, `%java-random-bits`; [java-frontend.md](java-frontend.md),
-"java.security and javax.crypto"). A random-state is a value of the slot-less fixed
+`SecureRandom` (JVM, interpreter) per byte, `rontolisp::%random-long` once for all 64 bits of
+one such call, and answering either from the generator below is a security regression. The
+Java subset's `SecureRandom.nextBytes` draws through the first (`%java-random-fill`), its
+other draws and `UUID.randomUUID()` through the second ([java-frontend.md](java-frontend.md),
+"java.security and javax.crypto" and "`java.util.UUID`"). Two `%random-long` against sixteen
+`%random-byte`, a UUID: 71 B of P1 less, 0.43 against 2.9 us (2026-12-26, wasmtime). A
+random-state is a value of the slot-less fixed
 `LispLayout.RANDOM_STATE` layout
 (2026-11-05; `make-random-state` used to answer `nil`, which `(check-type s random-state)` refused and
 `null` accepted), carrying no generator: `make-random-state` and `random-state-p` are prelude defuns,

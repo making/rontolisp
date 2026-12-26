@@ -12,8 +12,6 @@ public final class UUID implements Serializable, Comparable<UUID> {
 
     private static final String DIGITS = "0123456789abcdef";
 
-    private static Random source;
-
     private final long mostSigBits;
 
     private final long leastSigBits;
@@ -23,17 +21,15 @@ public final class UUID implements Serializable, Comparable<UUID> {
         this.leastSigBits = leastSigBits;
     }
 
-    /** Version 4, variant 2: 122 random bits. */
+    /** Version 4, variant 2: 122 bits of the host's entropy, as a SecureRandom's are. */
     public static UUID randomUUID() {
-        synchronized (UUID.class) {
-            if (source == null) {
-                source = new Random();
-            }
-        }
-        long most = (source.nextLong() & ~0xF000L) | 0x4000L;
-        long least = (source.nextLong() & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;
+        long most = (entropy() & ~0xF000L) | 0x4000L;
+        long least = (entropy() & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;
         return new UUID(most, least);
     }
+
+    /** Sixty-four bits of the host's entropy. */
+    private static native long entropy();
 
     /** Version 3, variant 2: the MD5 of the bytes, as RFC 4122 makes a name's. */
     public static UUID nameUUIDFromBytes(byte[] name) {

@@ -1336,8 +1336,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	// which draws from wasi:random. Importing it in both modes keeps the import count --
 	// and the defined function indices below -- identical across modes. Two callers, both
 	// in WasmRandomCompiler: rontolisp::%random-byte spends one call PER BYTE (it
-	// promises cryptographic entropy), and `random` spends one per INSTANCE, to seed the
-	// generator it then draws from in-module (.kb/random.md).
+	// promises cryptographic entropy; %random-long one per eight), and `random` spends
+	// one per INSTANCE, to seed the generator it then draws from in-module
+	// (.kb/random.md).
 	static final int FUNC_RANDOM_GET = 4; // imported
 
 	// WASI clock and environment imported in both modes: Preview 1 binds the real
