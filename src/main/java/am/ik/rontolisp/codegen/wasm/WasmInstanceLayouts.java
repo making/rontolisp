@@ -2,6 +2,8 @@ package am.ik.rontolisp.codegen.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -205,13 +207,36 @@ final class WasmInstanceLayouts {
 	 * @param addresses each instance tag's record address
 	 * @param format the shape of every record
 	 * @param barredKeys whether a shipped layout has a slot name that needs {@code |...|}
-	 * bars as a printed keyword key
+	 * bars, which its key has under {@code prin1}
+	 * @param keywordsBelow the {@link #keywordsBelow} of the shipped layouts, whose keys
+	 * have them under {@code princ} too
 	 */
-	record Baked(Map<String, Integer> addresses, Format format, boolean barredKeys) {
+	record Baked(Map<String, Integer> addresses, Format format, boolean barredKeys, int keywordsBelow) {
 
 		/** A module that bakes no layout. */
-		static final Baked NONE = new Baked(Map.of(), Format.WIDE, false);
+		static final Baked NONE = new Baked(Map.of(), Format.WIDE, false, 0);
 
+	}
+
+	/**
+	 * The address every record lies below whose layout's slot keys print as keywords
+	 * ({@link LispLayout.Keys}): 0 where none's do, {@link Integer#MAX_VALUE} where every
+	 * one's do. {@link #emit} places the records of the others last.
+	 * @param keys how the slot keys of the layouts print
+	 * @param layouts the layouts
+	 * @param addresses the record addresses of those shipped, by tag
+	 * @return the address
+	 */
+	static int keywordsBelow(LispLayout.Keys keys, Collection<LispLayout> layouts, Map<String, Integer> addresses) {
+		return switch (keys) {
+			case TEXT, NAME -> 0;
+			case KEYWORD -> Integer.MAX_VALUE;
+			case BOTH -> layouts.stream()
+				.filter(layout -> layout.namedKeys() && addresses.containsKey(layout.tag()))
+				.mapToInt(layout -> addresses.get(layout.tag()))
+				.min()
+				.orElse(Integer.MAX_VALUE);
+		};
 	}
 
 	/** A layout's texts, interned, before its record is written. */
@@ -287,6 +312,10 @@ final class WasmInstanceLayouts {
 				shipped.add(layout);
 			}
 		}
+		LispLayout.Keys keys = LispLayout.Keys.of(shipped);
+		if (keys == LispLayout.Keys.BOTH) {
+			shipped.sort(Comparator.comparing(LispLayout::namedKeys));
+		}
 		Map<String, Integer> addresses = new LinkedHashMap<>();
 		Format format;
 		if (packable && !shipped.isEmpty() && fitsPacked(shipped, stringTable.nextOffset())) {
@@ -313,7 +342,7 @@ final class WasmInstanceLayouts {
 			}
 			format = Format.WIDE;
 		}
-		return new Baked(addresses, format, shipped.stream().anyMatch(LispLayout::hasBarredSlot));
+		return new Baked(addresses, format, keys != LispLayout.Keys.TEXT, keywordsBelow(keys, shipped, addresses));
 	}
 
 	/**

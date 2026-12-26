@@ -1230,8 +1230,10 @@ final class WasmInstanceCompiler {
 	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p type slot...)} of
 	 * what the instance renderer writes around the slot values, read off the layout
 	 * record; nil where it writes no slot syntax (a non-instance, a pathname, a stream).
-	 * The type is its symbol. Each slot name reaches a string through the
-	 * {@code HEAP_PTR} scratch with its frame quotes added: the record's bytes are bare.
+	 * The type is its symbol. Each slot name reaches a string or a keyword
+	 * ({@link LispLayout.Keys}) through the {@code HEAP_PTR} scratch with its frame
+	 * quotes or its colon added: the record's bytes are bare, a symbol the name itself
+	 * is.
 	 */
 	static void compilePrintFrame(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
@@ -1267,23 +1269,43 @@ final class WasmInstanceCompiler {
 		i32Const(ctx, 0);
 		ctx.writer.write(Instruction.I32_LT_S);
 		ctx.writer.write(Instruction.BR_IF, 1);
-		if (ctx.closRegistry != null && ctx.closRegistry.hasBarredSlot()) {
-			emitKeyedSymbol(ctx, () -> {
-				pushSlotEntry(ctx, objSlot, idxSlot);
-				ctx.layoutFormat.slotNameOffset(ctx.writer);
-			}, () -> {
-				pushSlotEntry(ctx, objSlot, idxSlot);
-				ctx.layoutFormat.slotNameLength(ctx.writer);
-			});
+		Runnable pushOff = () -> {
+			pushSlotEntry(ctx, objSlot, idxSlot);
+			ctx.layoutFormat.slotNameOffset(ctx.writer);
+		};
+		Runnable pushLen = () -> {
+			pushSlotEntry(ctx, objSlot, idxSlot);
+			ctx.layoutFormat.slotNameLength(ctx.writer);
+		};
+		LispLayout.Keys keys = ctx.closRegistry == null ? LispLayout.Keys.TEXT : ctx.closRegistry.slotKeys();
+		if (keys == LispLayout.Keys.TEXT) {
+			emitFramedString(ctx, pushOff, pushLen);
 		}
 		else {
-			emitFramedString(ctx, () -> {
-				pushSlotEntry(ctx, objSlot, idxSlot);
-				ctx.layoutFormat.slotNameOffset(ctx.writer);
-			}, () -> {
-				pushSlotEntry(ctx, objSlot, idxSlot);
-				ctx.layoutFormat.slotNameLength(ctx.writer);
-			});
+			int keywordsBelow = WasmInstanceLayouts.keywordsBelow(keys, ctx.closRegistry.layouts().values(),
+					ctx.layoutAddresses);
+			boolean told = keywordsBelow != 0 && keywordsBelow != Integer.MAX_VALUE;
+			if (told) {
+				pushLayout(ctx, objSlot);
+				i32Const(ctx, keywordsBelow);
+				ctx.writer.write(Instruction.I32_LT_U);
+				ctx.writer.write(Instruction.IF);
+				ctx.writer.writeRefType(true, Type.EQ);
+			}
+			if (keywordsBelow != 0) {
+				emitKeyedSymbol(ctx, pushOff, pushLen);
+			}
+			if (told) {
+				ctx.writer.write(Instruction.ELSE);
+			}
+			if (keywordsBelow != Integer.MAX_VALUE) {
+				pushOff.run();
+				pushLen.run();
+				WasmEmitHelper.emitStrBuildCall(ctx.writer);
+			}
+			if (told) {
+				ctx.writer.write(Instruction.END);
+			}
 		}
 		getLocal(ctx, listSlot);
 		WasmEmitHelper.emitNewCons(ctx);

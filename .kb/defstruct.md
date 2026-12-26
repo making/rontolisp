@@ -118,6 +118,10 @@ instance, got 42` (a `simple-error`), the JVM a `ClassCastException` -- and, a c
   accessor. Pins: java-spec `common-lisp-and-java-call-each-other`,
   `JavaLoweringTest#theLoweringTable`. Numbers: [java-frontend.md](java-frontend.md), "A class is
   a `defstruct`".
+- **`(:%named-keys)`: a front end's slot keys print as its type's name does**
+  (`LispNames.DEFSTRUCT_NAMED_KEYS`, which every record type of the Scheme front end says): its
+  slots are named in its own case, which a keyword needs bars for
+  ([instance-syntax.md](instance-syntax.md)). A struct including one inherits it.
 - **Unchecked where nothing reads the report**: under `SignalMessages.LAZY` (wasm-GC outside EH
   mode) `expandTopLevelDefinitions` expands unchecked, so the module is byte-identical; a
   pruner-expanded library struct (`LibraryDefunPruner`, which cannot know the mode) keeps the

@@ -1044,11 +1044,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	 */
 	private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
 
-	/**
-	 * Whether a layout has a slot name that needs {@code |...|} bars as a printed keyword
-	 * key.
-	 */
+	/** {@link WasmInstanceLayouts.Baked#barredKeys} of the compilation. */
 	private boolean layoutBarredKeys;
+
+	/** {@link WasmInstanceLayouts.Baked#keywordsBelow} of the compilation. */
+	private int layoutKeywordsBelow;
 
 	// Whether a mutable character vector can exist at run time (Ctx.charvecPossible).
 	// A per-compile fact rather than an option, set once the injected runtime defuns
@@ -5824,6 +5824,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<String, Integer> layoutAddresses = baked.addresses();
 		this.layoutFormat = baked.format();
 		this.layoutBarredKeys = baked.barredKeys();
+		this.layoutKeywordsBelow = baked.keywordsBelow();
 		this.addressKeyedLayout = java.util.stream.Stream.of(LispNames.OBJC_POINTER_TYPE)
 			.map(name -> layoutAddresses.get(LispLayout.STRUCT_TAG_PREFIX + name))
 			.filter(java.util.Objects::nonNull)
@@ -7930,7 +7931,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
 				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables,
-				MarkerColonNames.mayHold(program), signalsRawFailures, this.layoutBarredKeys);
+				MarkerColonNames.mayHold(program), signalsRawFailures, this.layoutKeywordsBelow);
 
 		// Build the eval runtime (interpreter + function-name registry). The registry
 		// maps a symbol-name string offset to the funcId. Because the string table

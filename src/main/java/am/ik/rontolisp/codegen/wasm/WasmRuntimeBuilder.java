@@ -1898,13 +1898,14 @@ final class WasmRuntimeBuilder {
 	 * @param idxSlot an i32 local holding the slot loop counter (also the guard's scan
 	 * counter -- the guard runs before the slot loop initializes it)
 	 * @param cntSlot an i32 local holding the slot count
-	 * @param barredKeys whether a layout of the module has a slot name that needs
-	 * {@code |...|} bars as a keyword key: then each key is the member spelled by
-	 * {@code _sym_esc_gc} in its member-only mode (the fourth parameter nonzero)
+	 * @param barredBelow the address below which a layout record's slot keys have the
+	 * {@code |...|} bars their names need: each is then the member spelled by
+	 * {@code _sym_esc_gc} in its member-only mode (the fourth parameter nonzero). 0 for
+	 * no record, {@link Integer#MAX_VALUE} for every one
 	 */
 	private static void emitPrintInstance(WasmWriter w, WasmLispCompiler.StringTable st, int elementFunc,
 			int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat, int renderPathGlobalIndex,
-			int renderDepthGlobalIndex, int addrSlot, int idxSlot, int cntSlot, boolean barredKeys) {
+			int renderDepthGlobalIndex, int addrSlot, int idxSlot, int cntSlot, int barredBelow) {
 		if (instanceTypeIndex < 0) {
 			return;
 		}
@@ -2014,7 +2015,14 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.BR_IF);
 		w.writeUnsignedLeb128(1);
 		emitWriteString(w, keySep);
-		if (barredKeys) {
+		boolean told = barredBelow != 0 && barredBelow != Integer.MAX_VALUE;
+		if (told) {
+			getLocal(w, addrSlot);
+			i32(w, barredBelow);
+			w.write(Instruction.I32_LT_U);
+			w.write(Instruction.IF, 0x40);
+		}
+		if (barredBelow != 0) {
 			// the slot name as its keyword key: _str_build(off, len) then
 			// _sym_esc_gc(str, 0, len, 1) -- member-only spelling, so a colon inside
 			// the name is escaped with the rest (SBCL 2.2.9 writes :|a:b| under both
@@ -2028,11 +2036,17 @@ final class WasmRuntimeBuilder {
 			w.write(Instruction.CALL);
 			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_SYM_ESC_GC);
 		}
-		else {
+		if (told) {
+			w.write(Instruction.ELSE);
+		}
+		if (barredBelow != Integer.MAX_VALUE) {
 			// the slot name, out of the record's entry for slot idx
 			emitSlotKeyRecord(w, addrSlot, idxSlot, layoutFormat);
 			w.write(Instruction.CALL);
 			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
+		}
+		if (told) {
+			w.write(Instruction.END);
 		}
 		emitWriteString(w, st.space);
 		// the slot value, rendered in the ambient escape mode
@@ -6794,7 +6808,7 @@ final class WasmRuntimeBuilder {
 
 		// Check array (TYPE_CELL box with a TYPE_HASH_BUCKETS dims array as header car).
 		emitPrintInstance(w, st, WasmLispCompiler.FUNC_PRINT_VAL, instanceTypeIndex, layoutFormat,
-				renderPathGlobalIndex, renderDepthGlobalIndex, 5, 6, 7, barredKeys);
+				renderPathGlobalIndex, renderDepthGlobalIndex, 5, 6, 7, barredKeys ? Integer.MAX_VALUE : 0);
 		emitPrintArray(w, st, WasmLispCompiler.FUNC_PRINT_VAL, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, simd,
 				renderPathGlobalIndex, renderDepthGlobalIndex, identityHash);
 
@@ -6816,7 +6830,7 @@ final class WasmRuntimeBuilder {
 	static byte[] buildPrincValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
 			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
-			boolean markerColonNames, boolean atoms, boolean barredKeys) {
+			boolean markerColonNames, boolean atoms, int keywordsBelow) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -7151,7 +7165,7 @@ final class WasmRuntimeBuilder {
 
 		// Check array (TYPE_CELL box with a TYPE_HASH_BUCKETS dims array as header car).
 		emitPrintInstance(w, st, WasmLispCompiler.FUNC_PRINC_VAL, instanceTypeIndex, layoutFormat,
-				renderPathGlobalIndex, renderDepthGlobalIndex, 6, 7, 8, barredKeys);
+				renderPathGlobalIndex, renderDepthGlobalIndex, 6, 7, 8, keywordsBelow);
 		emitPrintArray(w, st, WasmLispCompiler.FUNC_PRINC_VAL, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, simd,
 				renderPathGlobalIndex, renderDepthGlobalIndex, identityHash);
 
