@@ -1644,6 +1644,8 @@ wasmtime 51 and node 24 accept it, 2026-12-17).
 - Rejected, measured: without the one-byte tier (new globals at indices past 7,000,
   `global.get` three bytes against the pair's four) only 101 constants pay on `Application`,
   some 275 B.
+- **A module with no global left gets its section behind the tags'** (`WasmSections.put`, the binary
+  format's order: 13 stands between 5 and 6): in front of them no engine reads the module.
 
 Measured 2026-12-17 (raw / gzip -9), the CLI's Worker builds: rest-controller `Application`
 2,952,891 / 1,054,754 -> 2,943,216 / 1,054,316 (573 globals), hello-mvcfn-spring 2,458,084 /

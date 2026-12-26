@@ -242,26 +242,9 @@ public final class WasmI31Constants {
 			WasmSections.writeU(codes, rewritten.length);
 			WasmSections.writeRaw(codes, rewritten);
 		}
-		List<Section> rebuilt = new ArrayList<>(sections.size() + 1);
-		boolean placed = false;
-		for (Section s : sections) {
-			if (!placed && globalSec == null && s.id() > SEC_GLOBAL) {
-				rebuilt.add(new Section(SEC_GLOBAL, newGlobalPayload));
-				placed = true;
-			}
-			if (s.id() == SEC_GLOBAL) {
-				rebuilt.add(new Section(SEC_GLOBAL, newGlobalPayload));
-			}
-			else if (s.id() == SEC_CODE) {
-				rebuilt.add(new Section(SEC_CODE, codes.toByteArray()));
-			}
-			else {
-				rebuilt.add(s);
-			}
-		}
-		if (!placed && globalSec == null) {
-			rebuilt.add(new Section(SEC_GLOBAL, newGlobalPayload));
-		}
+		List<Section> rebuilt = new ArrayList<>(sections);
+		WasmSections.put(rebuilt, new Section(SEC_GLOBAL, newGlobalPayload));
+		WasmSections.put(rebuilt, new Section(SEC_CODE, codes.toByteArray()));
 		return WasmSections.assemble(rebuilt);
 	}
 

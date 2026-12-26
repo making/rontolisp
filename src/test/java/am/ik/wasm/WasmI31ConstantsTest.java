@@ -47,6 +47,12 @@ class WasmI31ConstantsTest {
 		if (answer != null) {
 			assertThat(invoke(out, "main")).isEqualTo(answer);
 		}
+		// In a module of no global the section stands behind the tags', in front of the
+		// exports'.
+		byte[] first = WasmI31Constants.hoist(module(body(5, 5, 5, 5, 5, 5, 5), false));
+		assertThat(WasmSections.parseSections(first).stream().map(WasmSections.Section::id)).containsExactly(1, 3, 13,
+				6, 7, 10);
+		validate(first);
 	}
 
 	@Test
@@ -70,22 +76,30 @@ class WasmI31ConstantsTest {
 		return out.toByteArray();
 	}
 
-	// Type 0: () -> i32. Function 0: the body. Global 0: a mutable i32.
 	private static byte[] module(byte[] body) {
+		return module(body, true);
+	}
+
+	// Type 0: () -> i32, type 1: () -> (). Function 0: the body. Tag 0: of type 1. Global
+	// 0, if any: a mutable i32.
+	private static byte[] module(byte[] body, boolean global) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		new WasmWriter(out).write("\0asm")
+		WasmWriter w = new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)
-			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] { Type.I32 }))
+			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] { Type.I32 })
+				.addFunc(new Type[] {}, new Type[] {}))
 			.writeFunction(functions -> functions.addFunction(0))
-			.writeGlobal(globals -> globals.add(w -> {
-				w.write(Type.I32);
-				w.write(Mutability.VAR.code());
-				w.write(Instruction.I32_CONST);
-				w.writeSignedLeb128(0);
-				w.write(Instruction.END);
-			}))
-			.writeExport(ex -> ex.addExport("main", ExternalKind.FUNCTION, 0))
-			.writeCode(code -> code.addFunction(body));
+			.writeTagSection(tags -> tags.addTag(1));
+		if (global) {
+			w.writeGlobal(globals -> globals.add(init -> {
+				init.write(Type.I32);
+				init.write(Mutability.VAR.code());
+				init.write(Instruction.I32_CONST);
+				init.writeSignedLeb128(0);
+				init.write(Instruction.END);
+			}));
+		}
+		w.writeExport(ex -> ex.addExport("main", ExternalKind.FUNCTION, 0)).writeCode(code -> code.addFunction(body));
 		return out.toByteArray();
 	}
 
