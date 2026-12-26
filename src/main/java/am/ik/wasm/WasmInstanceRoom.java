@@ -24,7 +24,10 @@ final class WasmInstanceRoom {
 	/** What the allocator gives an instance. */
 	private static final int INSTANCE_BYTES = 1 << 20;
 
-	/** What an instance takes beside its functions and globals, with room to spare. */
+	/**
+	 * What an instance takes beside its functions and globals, with room to spare for the
+	 * globals {@link WasmSharedConstants#settle} makes behind the passes that ask.
+	 */
 	private static final int REST_BYTES = 8192;
 
 	private static final int FUNCTION_BYTES = 32;
