@@ -2601,7 +2601,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The shared check every %check-stream site calls, one streamp for the class. A
 		// program with no stream value keeps raw handles for the string streams its
 		// reports open, which the table entry tells from any other integer.
-		if (LispMacroExpander.programUsesStreamCheck(program) || LispMacroExpander.programUsesStreamCheck(wrappers)) {
+		if (LispMacroExpander.programUsesStreamCheck(program) || LispMacroExpander.programUsesStreamCheck(wrappers)
+				|| LispMacroExpander.programCallsPprintLogicalBlock(program)) {
 			inject(usesStreamValues
 					? LispMacroExpander.checkStreamValueRuntimeWrapper(
 							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), true, resolvesStreamDesignators)

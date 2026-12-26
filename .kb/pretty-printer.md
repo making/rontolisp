@@ -351,7 +351,13 @@ a choice the answer is SBCL 2.2.9's, measured.**
   stream writes into it. The operators write markers: noncharacters U+FDD0..U+FDDF, a number as one
   private-use character (U+EC00 +- 3000). `%pp-end` of the outermost block lays the text out and writes
   it to the target. The body runs to its end first: a non-local exit out of the outermost block loses
-  its text.
+  its text. The block's stream variable is read through `(%check-stream s 'pprint-logical-block t)`, and
+  `pprint-fill`/`pprint-linear`/`pprint-tabular` check theirs as their own operator before the block: a
+  closed stream (or one that is no character output stream) signals before the body runs, the closed one
+  a `stream-error` on all four rather than a trap in `%pp-column` (2026-12-26). `pprint-newline`,
+  `pprint-indent` and `pprint-tab` on a closed stream answer nil, as SBCL 2.2.9 does. The block's
+  `%check-stream` site exists only in its expansion, so the compile paths inject `%check-stream-runtime`
+  on `LispMacroExpander.programCallsPprintLogicalBlock` and wasm adds its operator row there.
 - **Decisions** (CLHS 22.2.1.1, the boundaries fixed by fuzzing against SBCL): a block's SECTION runs
   from its start to the next newline at its own or a lesser depth. Linear breaks iff its block's section
   cannot be printed on one line (a mandatory or literal newline in it, or its flat end from the block's
@@ -393,7 +399,9 @@ a choice the answer is SBCL 2.2.9's, measured.**
   the JVM), `%string-stream-piece` for the engine's own buffers (`get-output-stream-string` expands a
   checked capture per site), integer declarations (-7 KB P1). **Trap:** those declare columns and
   indices within +-10^9, which a backend trusts; `%pp-layout` clamps the margin there, as a program may
-  set `most-positive-fixnum` (the ci-spec SBCL driver does).
+  set `most-positive-fixnum` (the ci-spec SBCL driver does). A program that prints no block to a stream
+  it names is byte-identical: hello-clack Worker 346,552 / 174,773 raw / gzip -9 and httpbin 74,096 /
+  38,313 unchanged (2026-12-26).
 
 **The ordinary printing operators do NOT consult `*print-pprint-dispatch*`.** `princ`/`prin1`/
 `print`/`~A`/`~S` are a per-backend primitive on the hottest path; the one hook above them,
@@ -512,5 +520,6 @@ spelling of a table with entries). Consumer: serapeum's `same-literal-p`, where 
 their component twins; ci-spec `print-case`, `print-length-level-gensym-base-radix`,
 `symbol-print-accessibility`, `backquote-quoted-splice`, `print-cyclic-instance-graph`,
 `print-cyclic-cons`, `esrap-enablement-language-group`, `pretty-printer-lays-out-logical-blocks` (the
-layout on all four, SBCL's text); `EsrapE2eTest`, `RoveE2eTest`. The SBCL fuzz of the engine is no test:
+layout on all four, SBCL's text), `stream-operators-refuse-a-closed-stream` (the block and the three
+list printers on a closed stream); `EsrapE2eTest`, `RoveE2eTest`. The SBCL fuzz of the engine is no test:
 rerun it by loading `pretty-printer.lisp` into SBCL beside a random block generator when the engine changes.

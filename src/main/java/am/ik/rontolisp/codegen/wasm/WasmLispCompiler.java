@@ -5131,7 +5131,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						|| LispMacroExpander.programUsesSequenceCheck(finalWrappers),
 				() -> collectStreamChecks(sharedProgram, finalWrappers),
 				() -> LispMacroExpander.programUsesStreamCheck(sharedProgram)
-						|| LispMacroExpander.programUsesStreamCheck(finalWrappers),
+						|| LispMacroExpander.programUsesStreamCheck(finalWrappers)
+						|| LispMacroExpander.programCallsPprintLogicalBlock(sharedProgram),
 				() -> LispMacroExpander.programUsesSubseq(sharedProgram)
 						|| LispMacroExpander.programUsesSubseq(finalWrappers),
 				() -> LispMacroExpander.programUsesSet(sharedProgram),
@@ -13547,6 +13548,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<String> operators = new java.util.TreeSet<>();
 		program.forEach(form -> LispMacroExpander.collectStreamCheckOperators(form, operators));
 		wrappers.forEach(form -> LispMacroExpander.collectStreamCheckOperators(form, operators));
+		if (LispMacroExpander.programCallsPprintLogicalBlock(program)
+				|| LispMacroExpander.programCallsPprintLogicalBlock(wrappers)) {
+			operators.add(LispNames.PPRINT_LOGICAL_BLOCK);
+		}
 		return operators;
 	}
 

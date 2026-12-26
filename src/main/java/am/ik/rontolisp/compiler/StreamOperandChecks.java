@@ -148,6 +148,12 @@ public final class StreamOperandChecks {
 				LispNames.CLEAR_INPUT)) {
 			table.put(op, 0);
 		}
+		// The pretty-printer entry points write text to the stream they name; the block's
+		// own check lives in its expansion (LispMacroExpander.expandPprintLogicalBlock).
+		for (String op : List.of(LispNames.PPRINT_LOGICAL_BLOCK, LispNames.PPRINT_FILL, LispNames.PPRINT_LINEAR,
+				LispNames.PPRINT_TABULAR)) {
+			table.put(op, textOut);
+		}
 		return Map.copyOf(table);
 	}
 
