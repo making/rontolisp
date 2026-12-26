@@ -92,6 +92,34 @@ bugs, and each looks like someone else's fault.
   9 of 143 programs given 60 bursts of 16 requests (`.kb/java-frontend.md`, "A string's hash
   is kept by the string object"). An empty 500 with nothing on the standard error is a
   throwable `HttpServing.Task.work` answered: ask JFR's `jdk.JavaExceptionThrow` for it.
+- **What the library's Java source keeps in a static for every thread is read and written
+  under a monitor, its class's own**: what a first call makes, a chain, two fields that
+  belong together (`java/util/UUID.java`, `java/time/format/ZoneNames.java`). It costs wasm
+  nothing where the class is one of `JavaLowering.KEPT_APART`: what holds such a monitor
+  reaches no wait, so threads that take turns enter none. What a call is told for itself is
+  the thread's own instead (`Logger.calledFrom`: `%java-logger-tell`, a slot of the carrier).
+  Measured without (2026-12-26, JVM and interpreter, four threads at once; a JDK none):
+  47,298 to 60,910 of 80,000 `nextLong()`s of one `Random` and 67,053 to 77,162 of 80,000
+  `UUID.randomUUID()`s distinct; 5,716 to 7,173 of 20,000 log records with another thread's
+  source and 9,552 to 11,846 with none; one of eight first `System.setProperty`s kept, every
+  run; `CoderResult`s of 92 to 137 of 200 lengths made more than once; 1 to 4 of 12,000
+  `zzz zzzz` texts naming another zone in 18 of 25 runs.
+- **A `Random` locks as a JDK's** (probes: `nextGaussian()` and `setSeed()` wait for the
+  generator's monitor, `nextInt()` does not; four threads' `nextGaussian()`s are one thread's
+  sequence): the first two are `synchronized`, a draw steps the state under a mutex in a slot
+  each generator has on the hosts alone (`JavaLowering.DRAWING`; a field would cost wasm 10 B).
+  JVM, before -> with it: a draw 12 -> 29 to 33 ns; four threads, 2,000,000 draws each of its
+  own generator, 0.18 to 0.28 -> 0.29 to 0.42 s; at one generator 270 to 460 ns a draw.
+  Rejected: one mutex for all generators (3.9 to 4.3 s), the class's monitor (490 to 1,050 ns
+  a contended draw). A Java session's generators have the slot from the first, as a later
+  buffer may name `Thread`. On one stack the generator's monitor is entered only in a program that
+  can wait holding it: one with a class of its own under `Random`, or a `synchronized` block
+  on a value typed so (`JavaLowering.generatorsHeld`; one typed `Object` is not seen).
+- Needs none: `ModuleFinder.ofSystem()` (a JDK makes one a call), `Configuration.given` (one
+  reference, read once a use), `%java-array-records` only for the rule above (two records of
+  one array type are equal, and `%java-array-type` makes the class object of a name once).
+  `Throwable.traces` is left: two traces of one exception at once take each other's marks,
+  and the text of an exception is the program's code, which no lock may be held around.
 
 ## Tests
 - `LispEvaluatorTest#concurrentFirstCallsOfALazyLoadedLibraryAllResolve` (5 rounds x 16 threads,
@@ -112,7 +140,10 @@ bugs, and each looks like someone else's fault.
   request runs 20 rounds of an `alter`, an `alter` as a value, a two-ref transfer, a `send`,
   a `send-off` as a value, and a fresh validated ref that must refuse).
 - java-spec `threads-are-started-joined-and-hold-monitors` (`hashedApart`: 4 threads x 2000
-  strings hashed into maps of their own, every leg), and
+  strings hashed into maps of their own; `sharedByTheLibrary`: numbers drawn, properties set,
+  results made and records logged by 4 threads at once; every leg),
+  `threads-wait-for-one-another-again-and-again` and `threads-wait-are-notified-and-interrupted`
+  (a generator's monitor held over a wait, by a subclass's draws and by the program), and
   `JavaClassPathCliTest#aJavaProgramReportsReflectionOnUnkeptClassesOnceEach` (4 threads x 500
   names reported).
 - `JvmThreadTest#gensymsMadeByRacingThreadsAreAllDistinct` (8 threads x 20000 `gensym`s, all

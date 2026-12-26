@@ -93,8 +93,10 @@ public final class Disk {
     // A name no file is likely to have: the prefix, a random number of 64 bits read
     // unsigned and the suffix.
     public static String unlikely(String prefix, String suffix) {
-        if (unlikely == null) {
-            unlikely = new Random();
+        synchronized (Disk.class) {
+            if (unlikely == null) {
+                unlikely = new Random();
+            }
         }
         return prefix + Long.toUnsignedString(unlikely.nextLong()) + suffix;
     }

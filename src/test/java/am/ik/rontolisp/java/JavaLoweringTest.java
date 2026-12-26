@@ -2323,10 +2323,13 @@ class JavaLoweringTest {
 		// too. The library is written so that no region of its own is held -- a member
 		// that never waits calls nothing that can -- and the analysis follows a
 		// function value to the lambdas handed to the parameter it is: over the
-		// corpus's thread programs no region is held and no entry may block, but for
-		// the one program that sleeps holding a monitor (three times: a thread it starts,
-		// the thread watching another become BLOCKED, and a thread holding a
-		// StringBuffer), and less than a quarter of a program's functions are resumable.
+		// corpus's thread programs no region is held and no entry may block, but for the
+		// two programs that sleep holding a monitor -- Turns four times (a thread it
+		// starts, the thread watching another become BLOCKED, a thread holding a
+		// StringBuffer, and a draw of a Random of its own, which nextGaussian holds
+		// around a pair as a JDK's does: the one region of the library's), Waits once (a
+		// Random it takes itself) --, and less than a quarter of a program's functions
+		// are resumable.
 		Map<String, Object> spec;
 		try (InputStream in = JavaLoweringTest.class.getResourceAsStream("/java-spec.yaml")) {
 			spec = new tools.jackson.dataformat.yaml.YAMLMapper().readValue(am.ik.rontolisp.testsupport.YamlResources
@@ -2371,11 +2374,18 @@ class JavaLoweringTest {
 			if (name.equals("Turns")) {
 				assertThat(census.held()).as(name)
 					.containsExactly("Turns.held(): calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)",
-							"a lambda: calls Thread.sleep(long)");
-				assertThat(census.blocking()).as(name).isEqualTo(11);
+							"a lambda: calls Thread.sleep(long)",
+							"java.util.Random.nextGaussian(): calls java.util.Random.nextDouble()");
+				assertThat(census.blocking()).as(name).isEqualTo(13);
 				// the lock a thread sleeps holding: its lock() and the one waiting for it
 				assertThat(census.locksHeld()).as(name).containsExactly("a lambda: calls Thread.sleep(long)");
 				assertThat(census.locksBlocking()).as(name).isEqualTo(2);
+			}
+			else if (name.equals("Waits")) {
+				// its region's entry, the generator's two and two of a lock on an array,
+				// of which nothing is known
+				assertThat(census.held()).as(name).containsExactly("Waits.main(String[]): calls Thread.sleep(long)");
+				assertThat(census.blocking()).as(name).isEqualTo(5);
 			}
 			else {
 				assertThat(census.held()).as(name).isEmpty();

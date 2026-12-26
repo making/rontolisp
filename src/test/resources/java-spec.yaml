@@ -24998,7 +24998,10 @@ standalone:
   # while another initializes another class; a thread takes over the inheritable values
   # of the thread making it; threads storing into their own elements of one array at
   # once, words and numbers, each find their own there, and numbers stored or copied
-  # into an array stay when a word joins them; the program ends when its threads have.
+  # into an array stay when a word joins them; the numbers a generator gives threads
+  # drawing at once do not repeat, what the library makes at a first call is one for
+  # every thread, and a log record says where its own thread logged it; the program ends
+  # when its threads have.
   - name: threads-are-started-joined-and-hold-monitors
     file: Monitors.java
     closed: true
@@ -25010,13 +25013,19 @@ standalone:
       import java.util.Hashtable;
       import java.util.List;
       import java.util.Map;
+      import java.util.Random;
       import java.util.Set;
+      import java.util.UUID;
       import java.util.Vector;
       import java.util.concurrent.CountDownLatch;
       import java.util.concurrent.atomic.AtomicBoolean;
       import java.util.concurrent.atomic.AtomicInteger;
       import java.util.concurrent.atomic.AtomicLong;
       import java.util.concurrent.atomic.AtomicReference;
+      import java.util.function.IntFunction;
+      import java.util.logging.Handler;
+      import java.util.logging.LogRecord;
+      import java.util.logging.Logger;
 
       public class Monitors {
           static final ThreadLocal<Integer> slot = ThreadLocal.withInitial(() -> 7);
@@ -25175,6 +25184,82 @@ standalone:
                   each.join();
               }
               return found.get();
+          }
+
+          // four threads each call at once: how many different answers the calls got
+          static int apart(int calls, IntFunction<Object> called) throws InterruptedException {
+              Set<Object> found = Collections.synchronizedSet(new HashSet<>());
+              CountDownLatch ready = new CountDownLatch(4);
+              Thread[] calling = new Thread[4];
+              for (int i = 0; i < calling.length; i++) {
+                  calling[i] = new Thread(() -> {
+                      List<Object> own = new ArrayList<>();
+                      allIn(ready);
+                      for (int n = 0; n < calls; n++) {
+                          own.add(called.apply(n));
+                      }
+                      found.addAll(own);
+                  });
+                  calling[i].start();
+              }
+              for (Thread each : calling) {
+                  each.join();
+              }
+              return found.size();
+          }
+
+          static void one(Logger log) {
+              log.info("one");
+          }
+
+          static void two(Logger log) {
+              log.info(() -> "two");
+          }
+
+          // what the library keeps for every thread: the generators' numbers do not
+          // repeat, what is made at a first call is made once, and a record says the
+          // method its own thread logged in
+          static void sharedByTheLibrary() throws InterruptedException {
+              Random drawn = new Random(42);
+              System.out.println("numbers drawn apart: " + apart(2000, n -> UUID.randomUUID()) + " "
+                      + apart(2000, n -> new Random().nextLong()) + " " + apart(2000, n -> drawn.nextLong()) + " "
+                      + apart(2000, n -> drawn.nextGaussian()));
+              apart(1, n -> System.setProperty("set by " + Thread.currentThread().getName(), "set"));
+              int kept = 0;
+              for (String key : System.getProperties().stringPropertyNames()) {
+                  kept += key.startsWith("set by ") ? 1 : 0;
+              }
+              System.out.println("made once: " + kept + " properties "
+                      + apart(200, n -> java.nio.charset.CoderResult.malformedForLength(n + 1)) + " results");
+              AtomicInteger told = new AtomicInteger();
+              Logger log = Logger.getLogger("monitors");
+              log.setUseParentHandlers(false);
+              log.addHandler(new Handler() {
+                  @Override
+                  public void publish(LogRecord record) {
+                      if (record.getMessage().equals(record.getSourceMethodName())) {
+                          told.incrementAndGet();
+                      }
+                  }
+
+                  @Override
+                  public void flush() {
+                  }
+
+                  @Override
+                  public void close() {
+                  }
+              });
+              apart(1000, n -> {
+                  if (n % 2 == 0) {
+                      one(log);
+                  }
+                  else {
+                      two(log);
+                  }
+                  return n;
+              });
+              System.out.println("records told their own method: " + told);
           }
 
           public static void main(String[] args) throws InterruptedException {
@@ -25337,6 +25422,7 @@ standalone:
                       + Thread.State.valueOf("BLOCKED").ordinal());
               System.out.println("rounds stored apart wrong: " + storedApart());
               System.out.println("strings hashed apart found: " + hashedApart());
+              sharedByTheLibrary();
               // numbers stored and copied into arrays of a program with threads, then a
               // word into each array: the numbers stay
               Object[] numbers = new Object[4];
@@ -25426,6 +25512,9 @@ standalone:
       TERMINATED false main 2
       rounds stored apart wrong: 0
       strings hashed apart found: 8000
+      numbers drawn apart: 8000 8000 8000 8000
+      made once: 4 properties 200 results
+      records told their own method: 4000
       first 30 0 20 last
       -9223372036854775808 -9223372036854775808 -9223372036854775807 00
       parked true false null no thread
@@ -25434,7 +25523,7 @@ standalone:
   # does not hold the monitor is refused; an interrupt is found where a thread sleeps
   # or waits, before it starts or while it waits. A join with a duration answers
   # whether the thread ended. A reference queue and a cleaner's thread wait as a monitor
-  # does.
+  # does, and a pair of a generator's draws for a program holding the generator.
   - name: threads-wait-are-notified-and-interrupted
     file: Waits.java
     source: |
@@ -25742,6 +25831,18 @@ standalone:
               }
               System.out.println("enqueued " + put + " " + made.size() + " " + made.get(0).getName() + " "
                       + made.get(0).isDaemon() + " " + made.get(0).isAlive() + " " + nothing);
+              java.util.Random generator = new java.util.Random();
+              boolean[] left = new boolean[1];
+              Thread drawing = new Thread(() -> {
+                  generator.nextGaussian();
+                  System.out.println("drew once the generator was left " + left[0]);
+              });
+              synchronized (generator) {
+                  drawing.start();
+                  Thread.sleep(20);
+                  left[0] = true;
+              }
+              drawing.join();
               // a draw of a function a thread is suspended in, where a target has one stack
               System.out.println(Math.random() < 1.0);
               Thread.yield();
@@ -25777,12 +25878,14 @@ standalone:
       removed true null
       timed remove interrupted false
       enqueued true 1 cleaner-0 true true threadFactory
+      drew once the generator was left true
       true
       done
   # Threads that go on only by waiting for one another, again and again: where a
   # target has one stack each is a body suspended and resumed (JavaResumable). A buffer
   # of two, two threads taking turns, loops another thread ends by an interrupt, a
   # volatile flag and an atomic, a monitor held across a sleep whose entry waits, a
+  # generator held around a pair of its draws that wait, a
   # call that waits for a method's dispatch some of whose classes wait, a
   # catch and a finally that wait -- an exception, a return, a break and a continue
   # passing one --, a pool closed by try-with-resources, a pool's thread keeping its
@@ -25794,6 +25897,7 @@ standalone:
     source: |
       import java.util.ArrayDeque;
       import java.util.List;
+      import java.util.Random;
       import java.util.concurrent.Callable;
       import java.util.concurrent.CountDownLatch;
       import java.util.concurrent.CyclicBarrier;
@@ -25979,6 +26083,29 @@ standalone:
               entering.join();
               System.out.println("entered " + shared + " " + entering.getState());
               holder.join();
+          }
+
+          // a generator whose draws sleep: nextGaussian holds it around the pair it draws
+          static void drawn() throws InterruptedException {
+              Random slow = new Random(7) {
+                  @Override
+                  protected int next(int bits) {
+                      try {
+                          Thread.sleep(1);
+                      }
+                      catch (InterruptedException e) {
+                          throw new IllegalStateException(e);
+                      }
+                      return super.next(bits);
+                  }
+              };
+              double[] pair = new double[2];
+              Thread other = new Thread(() -> pair[1] = slow.nextGaussian());
+              other.start();
+              pair[0] = slow.nextGaussian();
+              other.join();
+              Random same = new Random(7);
+              System.out.println("drew a pair " + (pair[0] + pair[1] == same.nextGaussian() + same.nextGaussian()));
           }
 
           static final class Slow implements Comparable<Slow> {
@@ -26215,6 +26342,7 @@ standalone:
               turns();
               stops();
               held();
+              drawn();
               dispatched();
               gated();
               cleanups();
@@ -26249,6 +26377,7 @@ standalone:
       entered after the sleep 2
       blocked 2
       entered 3 TERMINATED
+      drew a pair true
       compared 0 -1 -1
       taken at once true true
       taken after the sleep 5

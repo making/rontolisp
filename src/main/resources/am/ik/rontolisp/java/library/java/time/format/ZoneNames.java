@@ -114,7 +114,7 @@ final class ZoneNames {
      * A region's entry: the numbers of its groups of names and its spans; or null where it
      * is not held.
      */
-    private static String[] written(String id) {
+    private static synchronized String[] written(String id) {
         String text = written0();
         if (length != text.length()) {
             int split = text.indexOf('\u0003');
@@ -228,17 +228,20 @@ final class ZoneNames {
             zone[0] = "Etc/UTC";
             time[0] = 2;
         }
-        String text = full ? fulls0() : shorts0();
-        if (text != table) {
-            // (a loop: toCharArray is 2.5 KB of a module)
-            char[] all = new char[text.length()];
-            for (int i = 0; i < all.length; i++) {
-                all[i] = text.charAt(i);
+        char[] read;
+        synchronized (ZoneNames.class) {
+            String text = full ? fulls0() : shorts0();
+            if (text != table) {
+                // (a loop: toCharArray is 2.5 KB of a module)
+                char[] all = new char[text.length()];
+                for (int i = 0; i < all.length; i++) {
+                    all[i] = text.charAt(i);
+                }
+                characters = all;
+                table = text;
             }
-            characters = all;
-            table = text;
+            read = characters;
         }
-        char[] read = characters;
         int place = 0;
         for (int i = 0; i < read.length;) {
             char kinds = read[i++];

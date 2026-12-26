@@ -32,10 +32,12 @@ final class StandardInput extends InputStream {
         if (replaced()) {
             return Replaced.in;
         }
-        if (in == null) {
-            in = new StandardInput();
+        synchronized (StandardInput.class) {
+            if (in == null) {
+                in = new StandardInput();
+            }
+            return in;
         }
-        return in;
     }
 
     // Whether the program replaces System.in.
@@ -58,8 +60,10 @@ final class StandardInput extends InputStream {
     /** What IO.readln() does. */
     static String readln() {
         try {
-            if (Replaced.lines == null) {
-                Replaced.lines = new BufferedReader(new InputStreamReader(Replaced.in));
+            synchronized (StandardInput.class) {
+                if (Replaced.lines == null) {
+                    Replaced.lines = new BufferedReader(new InputStreamReader(Replaced.in));
+                }
             }
             return Replaced.lines.readLine();
         }

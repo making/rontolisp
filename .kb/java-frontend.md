@@ -8297,7 +8297,8 @@ class and the method that called its logger, named as javac names them; a progra
 four backends); provenance: the l78 entry of `java-frontend-provenance.md`.
 
 - **Where a record was made**: a JDK walks its stack; here the call tells it
-  (`JavaLowering.toldCaller`, `Logger.calledFrom`). A super call from a subclass of `Logger`
+  (`JavaLowering.toldCaller`, `Logger.calledFrom`), each thread its own where threads run at
+  once (`JavaEmitter.Context.threadsAtOnce`). A super call from a subclass of `Logger`
   tells the subclass's method, as a JDK; a method reference tells `nil` (a JDK names the
   frame calling the functional interface).
 - **The method's name**: **javac 25 names a lambda's method `lambda$<member>$<n>`, `<member>`
@@ -11108,6 +11109,12 @@ all wait is refused by name with the status 1, never gone on from.**
   reaches a member of `Thread` or makes the server (`JavaClasses.monitors`) `synchronized` is the null test and
   `volatile` any field (`synchronized` methods, no thread: 64,060 / 42,587 B of class / wasm,
   64,015 / 42,581 without, 70,820 / 56,280 holding monitors).
+- **The library's classes of `JavaLowering.KEPT_APART` enter their own monitors on the hosts
+  alone** ([concurrent-served-requests.md](concurrent-served-requests.md)). With no monitor
+  entered at all wasm is 2.5 to 6% smaller (2026-12-26, raw / gzip -9:
+  `java/http/Server.java`'s Worker 106,560 / 56,954 -> 103,753 / 55,834 B, its component
+  203,439 / 73,922 -> 198,450 / 72,485 B, four threads logging 167,704 / 66,954 -> 162,459 /
+  65,323 B): what leaving out every monitor no suspended thread can hold may save at most.
 - **`volatile` is an access under one lock** (`%java-volatile`), and the atomics' methods are
   `synchronized`: the JVM backend's globals and slots are plain fields a JIT may read once for
   a loop, and a lock is what the pipeline has to order two accesses.

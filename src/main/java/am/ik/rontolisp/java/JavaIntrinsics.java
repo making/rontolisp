@@ -602,6 +602,9 @@ final class JavaIntrinsics {
 	 */
 	private static final String TO_HOST = "java.util.logging.LogManager.toHost()";
 
+	/** Whether where a logger's call stands is each thread's own. */
+	private static final String TOLD_AT_ONCE = "java.util.logging.Logger.atOnce()";
+
 	private static final String POOL = "java.util.concurrent.ThreadPoolExecutor";
 
 	private static final String TIMETABLE = "rontolisp.internal.Timetable";
@@ -957,6 +960,7 @@ final class JavaIntrinsics {
 			case LOCALES_FOREIGN -> foreignLocales(lowering);
 			case ZONE_HOSTED -> lowering.hostNamesZone();
 			case TO_HOST -> lowering.hostLogs();
+			case TOLD_AT_ONCE -> lowering.threadsAtOnce();
 			case MESSAGE_TYPED -> lowering.messageTyped();
 			case ADJUSTERS -> lowering.makesOwn(ADJUSTER);
 			default -> OTHERS.containsKey(member)
@@ -3973,6 +3977,9 @@ final class JavaIntrinsics {
 				(lowering, call) -> lowering.reaches(member) ? JavaForms.T : JavaForms.NIL));
 		natives.put("java.time.format.Step.region0(String)", library(ZONE_ID, "region"));
 		natives.put(TO_HOST, (lowering, call) -> lowering.hostLogs() ? JavaForms.T : JavaForms.NIL);
+		natives.put(TOLD_AT_ONCE, (lowering, call) -> lowering.threadsAtOnce() ? JavaForms.T : JavaForms.NIL);
+		natives.put("java.util.logging.Logger.tell0(String,String)", runtime("logger-tell"));
+		natives.put("java.util.logging.Logger.told0(boolean)", runtime("logger-told"));
 		// a MessageFormat makes a format of a type only where a pattern of the program
 		// can
 		// name one

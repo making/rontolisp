@@ -6,8 +6,8 @@ package java.util.concurrent;
 import java.util.Random;
 
 // One generator that every thread is answered, as a JDK answers one object to all of
-// them; its draws are Random's, one thread at a time. Its numbers are no seed's, so it has
-// the two draws a JDK makes by tables of its own (deviations.md), which a Random refuses.
+// them; its draws are Random's. Its numbers are no seed's, so it has the two draws a JDK
+// makes by tables of its own (deviations.md), which a Random refuses.
 public final class ThreadLocalRandom extends Random {
 
     private static ThreadLocalRandom generator;
@@ -32,7 +32,7 @@ public final class ThreadLocalRandom extends Random {
         super.setSeed(seed);
     }
 
-    protected synchronized int next(int bits) {
+    protected int next(int bits) {
         return super.next(bits);
     }
 

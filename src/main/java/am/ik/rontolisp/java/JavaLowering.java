@@ -3093,6 +3093,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			// makes none has a place for
 			structure.add(list(JavaNames.slot("soft%"), NIL));
 		}
+		if ((this.classes.monitors || this.session != null) && !this.suspended && declaration.name.equals(RANDOM)) {
+			// a session's from the first: a later buffer's threads draw from it
+			structure.add(list(JavaNames.slot(DRAWING), list(new LispSymbol("RONTOLISP:MAKE-MUTEX"))));
+		}
 		if (this.suite != null && declaration.name.equals(THROWABLE)) {
 			// where in the run's own files a throwable was made, taken as it is made: the
 			// one frame of its trace a run of tests has
@@ -7086,6 +7090,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public boolean oneThread() {
 		return this.classes.wit.boundary.oneThread();
+	}
+
+	@Override
+	public boolean threadsAtOnce() {
+		return asked("threadsAtOnce", () -> this.classes.monitors && !this.suspended);
 	}
 
 	@Override
@@ -15912,11 +15921,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		texts.objectsNamed = true;
 		LispVal place = call("ash", KIND, integer(-8));
 		JavaClass type = this.classes.library(CLASS);
-		return call("or",
-				runtimeCall("array-record", string(linesText(placed)), place, integer(placed.size()),
-						list(slotAccessor(type, "simpleName"), RECEIVER), list(slotAccessor(type, "name"), RECEIVER),
-						function(CLASS_OBJECT_NAME)),
-				fallback.car());
+		LispVal record = runtimeCall("array-record", string(linesText(placed)), place, integer(placed.size()),
+				list(slotAccessor(type, "simpleName"), RECEIVER), list(slotAccessor(type, "name"), RECEIVER),
+				function(CLASS_OBJECT_NAME));
+		if (this.classes.monitors && !this.suspended) {
+			// the records are kept in a table of the run time's
+			record = list(new LispSymbol("RONTOLISP:WITH-MUTEX"), list(runtime("guard")), record);
+		}
+		return call("or", record, fallback.car());
 	}
 
 	/**
@@ -27008,6 +27020,15 @@ final class JavaLowering implements JavaEmitter.Context {
 					}
 					lock = value.form();
 					known = lockOf(written, value.type());
+					if (known != null && !this.classes.generatorsTaken && !isLibrary(this.currentClass)
+							&& isGenerator(known.type())) {
+						this.classes.generatorsTaken = true;
+						this.classes.changed();
+					}
+				}
+				if (known != null && known.literal() && keptApart(known) && !holds(known)) {
+					// a block as any other
+					return scoped(held.body(), tail);
 				}
 				return List.of(located(holding(lock, known, scoped(held.body(), false)), held.pos()));
 			}
@@ -27301,19 +27322,82 @@ final class JavaLowering implements JavaEmitter.Context {
 		return name;
 	}
 
+	private static final String RANDOM = "java.util.Random";
+
+	/**
+	 * The slot of a generator holding the mutex it steps its state under where threads
+	 * run at once. The source names the class's monitor there, which every generator of
+	 * the program would queue at; a field instead would have a slot on every target.
+	 */
+	private static final String DRAWING = "drawing%";
+
+	/**
+	 * The library's classes whose own monitors only keep apart threads that run at once:
+	 * what holds one reaches no wait, so where the target has one stack, whose threads
+	 * take turns where one waits, no thread ever finds one held and none is entered
+	 * ({@code .kb/concurrent-served-requests.md}).
+	 */
+	private static final Set<String> KEPT_APART = Set.of("java.io.StandardInput", "java.io.StandardOutput",
+			"java.lang.ThreadGroup", "java.nio.charset.CoderResult", "java.time.format.ZoneNames", RANDOM,
+			"java.util.UUID", "java.util.concurrent.ThreadLocalRandom", "rontolisp.internal.Disk",
+			"rontolisp.internal.Environment", "rontolisp.internal.SystemProperties");
+
+	/**
+	 * Whether a lock is one of {@link #KEPT_APART}, taken by that class's own code: a
+	 * class's, or a generator's where the program's code neither runs under it nor takes
+	 * it ({@link #generatorsHeld}).
+	 */
+	private boolean keptApart(JavaResumable.Lock known) {
+		return known.type() == this.currentClass && KEPT_APART.contains(known.type().name)
+				&& (known.literal() || !asked("generatorsHeld", this::generatorsHeld));
+	}
+
+	/**
+	 * Whether a thread can wait holding a generator's monitor: the program takes one
+	 * itself, or has a class of its own under {@code Random}, whose draws
+	 * {@code nextGaussian} makes holding it.
+	 */
+	private boolean generatorsHeld() {
+		return this.classes.generatorsTaken || this.classes.all()
+			.stream()
+			.anyMatch(candidate -> isMade(candidate) && !isLibrary(candidate) && isGenerator(candidate));
+	}
+
+	/** Whether a class is {@code Random} or one under it. */
+	private static boolean isGenerator(JavaClass type) {
+		for (JavaClass above = type; above != null; above = above.superclass) {
+			if (above.name.equals(RANDOM)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a region of a lock enters its monitor: in a program that can tell a monitor
+	 * held from one that is not ({@link JavaClasses#monitors}).
+	 */
+	private boolean holds(JavaResumable.@Nullable Lock known) {
+		return this.classes.monitors && !(this.suspended && known != null && keptApart(known));
+	}
+
 	/**
 	 * The forms run holding an object's monitor: entered ahead of them -- a {@code null}
-	 * is the language's exception there -- and left however they end. In a program that
-	 * cannot tell a monitor held from one that is not ({@link JavaClasses#monitors}) only
-	 * the exception is left.
+	 * is the language's exception there -- and left however they end. Where none is
+	 * entered ({@link #holds}) only the exception is left.
 	 */
 	private LispVal holding(LispVal lock, JavaResumable.@Nullable Lock known, List<LispVal> body) {
-		if (!this.classes.monitors) {
+		if (!holds(known)) {
 			// no thread is started and nothing waits or asks: what is left of a monitor
 			// is the exception a null has
 			boolean ofClass = lock instanceof LispCons quoted && quoted.car().equals(QUOTE_OP);
 			LispVal tested = ofClass ? lock : dereferenced(lock);
 			return tested == lock && (ofClass || isSimple(lock)) ? progn(body) : progn(prepend(tested, body));
+		}
+		if (known != null && known.literal() && keptApart(known) && known.type().name.equals(RANDOM)
+				&& !this.staticContext) {
+			return list(new LispSymbol("RONTOLISP:WITH-MUTEX"), list(list(slotAccessor(known.type(), DRAWING), THIS)),
+					progn(body));
 		}
 		LispSymbol monitor = temporary();
 		LispVal entry = runtimeCall("monitor-enter", lock);
