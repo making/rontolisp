@@ -3,6 +3,7 @@ package am.ik.rontolisp.java;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,6 +55,9 @@ public final class JavaSession {
 
 	/** The interfaces a lambda was made for: a variable may hold one. */
 	private final Set<String> lambdas = new HashSet<>();
+
+	/** The array types an array was recorded of: a variable may hold one. */
+	private final Set<String> arrays = new LinkedHashSet<>();
 
 	/** Whether a buffer reached {@code Thread}: a monitor may be held. */
 	private boolean monitors;
@@ -132,6 +136,7 @@ public final class JavaSession {
 		SessionTree tree = JavaParser.session(text, own.length(), CLASS, this.echoes);
 		JavaLowering.Session session = new JavaLowering.Session(declaredTypes, this.initialized, this.made,
 				this.lambdas, this.monitors);
+		session.arrays.addAll(this.arrays);
 		session.regions.addAll(this.regions);
 		session.everyRegion = this.everyRegion;
 		session.jdkNumbers.putAll(this.jdkNumbers);
@@ -180,6 +185,7 @@ public final class JavaSession {
 		this.initialized.addAll(session.initializing);
 		this.made.addAll(session.made);
 		this.lambdas.addAll(session.lambdas);
+		this.arrays.addAll(session.arrays);
 		this.monitors = session.monitors;
 		this.regions.addAll(session.regions);
 		this.everyRegion = session.everyRegion;

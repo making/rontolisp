@@ -803,6 +803,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		final Set<String> lambdas;
 
 		/**
+		 * The array types an earlier buffer's arrays can be recorded of, as a declaration
+		 * writes them: a later buffer asking the class of an array a variable holds
+		 * answers their class objects too. What this buffer records is added.
+		 */
+		final Set<String> arrays = new LinkedHashSet<>();
+
+		/**
 		 * Whether a buffer reached {@code Thread}: a thread it started may hold a
 		 * monitor.
 		 */
@@ -862,6 +869,22 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		JavaClass outer = known(classes, name.substring(0, dot));
 		return outer == null ? null : outer.members.get(name.substring(dot + 1));
+	}
+
+	/** An array type of a known element, as {@link JavaSession#spell} writes it. */
+	private static @Nullable ArrayType knownArray(JavaClasses classes, String name) {
+		String element = name.substring(0, name.length() - 2);
+		if (element.endsWith("[]")) {
+			ArrayType inner = knownArray(classes, element);
+			return inner == null ? null : new ArrayType(inner);
+		}
+		for (Primitive primitive : Primitive.values()) {
+			if (primitive.toString().equals(element)) {
+				return new ArrayType(primitive);
+			}
+		}
+		JavaClass declaration = known(classes, element);
+		return declaration == null ? null : new ArrayType(new ClassType(declaration, List.of()));
 	}
 
 	/**
@@ -1008,6 +1031,12 @@ final class JavaLowering implements JavaEmitter.Context {
 						classes.taggedLambdas.add(target);
 					}
 				}
+				for (String name : session.arrays) {
+					ArrayType array = knownArray(classes, name);
+					if (array != null) {
+						classes.arrayRecords.add(array);
+					}
+				}
 				classes.monitors |= session.monitors;
 				classes.regions.addAll(session.regions);
 				classes.everyRegion |= session.everyRegion;
@@ -1091,6 +1120,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					if (session != null) {
 						classes.made.forEach(made -> session.made.add(made.name));
 						classes.lambdaTargets.forEach(target -> session.lambdas.add(target.name));
+						classes.arrayRecords.forEach(array -> session.arrays.add(JavaSession.spell(array)));
 						session.monitors = classes.monitors;
 						session.regions.addAll(classes.regions);
 						session.everyRegion = classes.everyRegion;

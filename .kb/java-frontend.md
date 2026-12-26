@@ -10231,7 +10231,8 @@ that can ask it; the store into an array is not checked.**
   primitive type, of a final class -- a record, a box, `String`, an enum with no body --, of
   such arrays), whose class is a constant. Before it nothing records, so a program
   that never asks pays nothing and a `String[]` read as an `Object` prints as `Object[]`
-  (`deviations.md`); a session always records. Not `toString()`: every program printing an
+  (`deviations.md`); a session always records, and keeps the array types recorded for the
+  buffers after (`JavaSession.arrays`). Not `toString()`: every program printing an
   object would record, and keep, every array it widens. `Arrays.deepToString` (Java over
   `instanceof`) arms it.
 - **`getClass()` as a value** (`%array-class`, of the types in `JavaClasses.arrayClassesAsked`)
