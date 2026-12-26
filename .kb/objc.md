@@ -190,6 +190,11 @@ allocates in the runner's heap (never linear memory) as the interpreter and JVM 
   installs each method on its class and every subclass of a mixin ancestor.
 
 ### `standard-objc-object`, ownership, `objc-object-destroyed`
+- **`objc-object-copied`'s primary method walks the instance's own layout** (`%obj-print-frame`),
+  not the class metaobject's `effective-slots`: on the compile paths those are the last definition's
+  from the start, which an instance made before a redefinition lacks. The frame's slot keys are
+  strings or keywords (`hasBarredSlot`), so `string` coerces the key, then `intern` in `OBJC` (a
+  slot is named by a symbol's name alone; the pointer slot is skipped).
 - `+allocWithZone:` (a root method on each Lisp-defined hierarchy) makes or ADOPTS the Lisp object;
   `*adopting*` is a global value, not a binding (the method runs on thread 0).
 - `*lisp-objects*` (address -> instance) is STRONG (LispWorks' rule): the Lisp object lives until
