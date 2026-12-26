@@ -863,7 +863,7 @@ public final class BuiltinFunctionWrappers {
 		for (WrapperDef def : WRAPPER_DEFS) {
 			if (!userDefinedNames.contains(def.name) && !excludedNames.contains(def.name)) {
 				HelperWrapper helper = HELPER_WRAPPERS.get(def.name);
-				WrapperDef chosen = helper != null && !userDefinedNames.contains(helper.helper()) ? helper.narrow()
+				WrapperDef chosen = helper != null && !userDefinedNames.containsAll(helper.helpers()) ? helper.narrow()
 						: def;
 				DispatchWrapper pushback = PUSHBACK_WRAPPERS.get(def.name);
 				if (pushback != null && userDefinedNames.containsAll(pushback.helpers())) {
@@ -904,29 +904,29 @@ public final class BuiltinFunctionWrappers {
 	}
 
 	/**
-	 * A catalog wrapper whose body calls a PRELUDE defun, and the narrower function the
-	 * compile paths inject where that defun was not spliced.
+	 * A catalog wrapper whose body calls PRELUDE defuns, and the narrower function the
+	 * compile paths inject where any of them was not spliced.
 	 *
 	 * <p>
 	 * The prelude pass decides what to splice from the program's own spelling, before any
 	 * wrapper exists, and so do the scans that gate what the defun needs (the CLOS
 	 * instance gates and the Gray rewrite for {@code %make-broadcast-stream}; the printer
 	 * variables' {@code defvar}s and renderer for {@code %write-to-string-keyed}, which
-	 * name them). The wrapper therefore takes its full shape exactly where the defun is
-	 * in the program -- one fact, read after the splice, so the two cannot disagree --
-	 * and otherwise the narrow one, reachable only through a designator the surface does
-	 * not show ({@code eval}, a symbol built at run time). The interpreter, which loads
-	 * prelude entries on first call, always has the full shape ({@link #lambdaFor}), as
-	 * {@link BuiltinCallArity} does.
+	 * name them). The wrapper therefore takes its full shape exactly where every defun
+	 * its body calls is in the program -- one fact, read after the splice, so the two
+	 * cannot disagree -- and otherwise the narrow one, reachable only through a
+	 * designator the surface does not show ({@code eval}, a symbol built at run time).
+	 * The interpreter, which loads prelude entries on first call, always has the full
+	 * shape ({@link #lambdaFor}), as {@link BuiltinCallArity} does.
 	 *
-	 * @param helper the prelude defun the full body calls
-	 * @param narrow the wrapper injected without it
+	 * @param helpers the prelude defuns the full body calls
+	 * @param narrow the wrapper injected without all of them
 	 */
-	private record HelperWrapper(String helper, WrapperDef narrow) {
+	private record HelperWrapper(List<String> helpers, WrapperDef narrow) {
 	}
 
 	/**
-	 * {@code #'make-array} takes the keyword tail the call position does where the two
+	 * {@code #'make-array} takes the keyword tail the call position does where both
 	 * {@code %make-array-et} entries are spliced -- a program that can hand the value
 	 * more than one argument -- and the dimensions alone otherwise.
 	 * {@code #'make-broadcast-stream} is the Gray broadcast stream where its entry is
@@ -942,18 +942,20 @@ public final class BuiltinFunctionWrappers {
 	 * one would be the construction of an {@code end-of-file}.
 	 */
 	private static final Map<String, HelperWrapper> HELPER_WRAPPERS = Map
-		.of(LispNames.MAKE_ARRAY, new HelperWrapper(LispNames.MAKE_ARRAY_ET_FP_INTERNAL, variadicMakeArray()),
+		.of(LispNames.MAKE_ARRAY,
+				new HelperWrapper(List.of(LispNames.MAKE_ARRAY_ET_FP_INTERNAL, LispNames.MAKE_ARRAY_ET_INTERNAL),
+						variadicMakeArray()),
 				LispNames.MAKE_BROADCAST_STREAM,
-				new HelperWrapper(LispNames.MAKE_BROADCAST_STREAM_INTERNAL,
+				new HelperWrapper(List.of(LispNames.MAKE_BROADCAST_STREAM_INTERNAL),
 						new WrapperDef(LispNames.MAKE_BROADCAST_STREAM, List.of(),
 								List.of(call(LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL)))),
 				LispNames.WRITE_TO_STRING,
-				new HelperWrapper(LispNames.WRITE_TO_STRING_KEYED_INTERNAL,
+				new HelperWrapper(List.of(LispNames.WRITE_TO_STRING_KEYED_INTERNAL),
 						new WrapperDef(LispNames.WRITE_TO_STRING, List.of("a"),
 								List.of(call(LispNames.WRITE_TO_STRING, "a")))),
 				LispNames.READ_FROM_STRING,
-				new HelperWrapper(LispNames.READ_FROM_STRING_FULL_INTERNAL, unary(LispNames.READ_FROM_STRING)),
-				LispNames.READ_LINE, new HelperWrapper(LispNames.READ_LINE_FULL_INTERNAL, narrowReadLine()));
+				new HelperWrapper(List.of(LispNames.READ_FROM_STRING_FULL_INTERNAL), unary(LispNames.READ_FROM_STRING)),
+				LispNames.READ_LINE, new HelperWrapper(List.of(LispNames.READ_LINE_FULL_INTERNAL), narrowReadLine()));
 
 	/**
 	 * The built-ins whose function value takes the rest of their arguments only in a

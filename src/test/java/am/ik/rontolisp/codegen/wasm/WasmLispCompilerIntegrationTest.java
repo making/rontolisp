@@ -19651,10 +19651,10 @@ class WasmLispCompilerIntegrationTest {
 		// The cl-utilities copy-array definition verbatim on the WASM backend:
 		// array-element-type, make-array :adjustable/:fill-pointer,
 		// array-has-fill-pointer-p, fill-pointer, adjustable-array-p, array-total-size
-		// and row-major-aref cooperating. The compile reports %make-array-et: the
-		// wrapper of #'make-array calls it, and a program whose only computed element
-		// type is at a :fill-pointer site has %make-array-et-fp alone.
-		assertThat(compileAndRunReported("""
+		// and row-major-aref cooperating. A program whose only computed element type is
+		// at a :fill-pointer site has %make-array-et-fp alone, so the wrapper of
+		// #'make-array must not call %make-array-et.
+		assertThat(compileAndRun("""
 				(defun copy-array (array &key
 				                   (element-type (array-element-type array))
 				                   (fill-pointer (and (array-has-fill-pointer-p array)
@@ -19674,7 +19674,13 @@ class WasmLispCompilerIntegrationTest {
 				(defparameter *c* (copy-array *v*))
 				(setf (aref *c* 0) 99)
 				(print (list *c* *v* (fill-pointer *c*) (adjustable-array-p *c*)))
-				""", false)).isEqualTo("(#(99 8 5) #(5 8 5) 3 T)");
+				""")).isEqualTo("(#(99 8 5) #(5 8 5) 3 T)");
+		String repro = """
+				(defun f (n et fp) (make-array n :element-type et :fill-pointer fp :initial-element 0))
+				(print (f 3 '(unsigned-byte 8) 2))
+				""";
+		assertThat(compileAndRun(repro, false)).isEqualTo("#(0 0)");
+		assertThat(compileAndRun(repro, true)).isEqualTo("#(0 0)");
 	}
 
 	@Test
@@ -23509,12 +23515,11 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void aGethashPlaceEvaluatesItsSubformsLeftToRightIncludingTheDefault() throws Exception {
 		// The wasm twin of the JvmLispCompilerTest test of this name, on Preview 1 and
-		// the component. The compile reports %make-array-et, as
-		// compileClUtilitiesCopyArray's does.
+		// the component.
 		String program = am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER;
 		String expected = am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER_EXPECTED;
-		assertThat(compileAndRunReported(program, false)).isEqualTo(expected);
-		assertThat(compileAndRunReported(program, true)).isEqualTo(expected);
+		assertThat(compileAndRun(program, false)).isEqualTo(expected);
+		assertThat(compileAndRun(program, true)).isEqualTo(expected);
 	}
 
 	@Test
