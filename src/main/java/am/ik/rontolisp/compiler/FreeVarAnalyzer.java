@@ -207,10 +207,10 @@ public final class FreeVarAnalyzer {
 			collectFreeVarsLocated(expr, boundVars, knownFunctions, globals, specialNames, freeVars);
 		}
 		catch (RuntimeException ex) {
-			// The twin of collectCapturedVars' hook: this walk EXPANDS the macros whose
-			// raw shape it would misread (check-type/assert/do/loop/...), so a malformed
-			// one signals here -- for a TOP-LEVEL such form, before any hooked pass has
-			// seen it, which used to leave the message with no position at all.
+			// The twin of reach's hook: this walk EXPANDS the macros whose raw shape it
+			// would misread (check-type/assert/do/loop/...), so a malformed one in a
+			// lambda's body signals here, before the backend compiles that body and
+			// could place it.
 			throw SourceProvenance.noteFailure(expr, ex);
 		}
 	}

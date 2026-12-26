@@ -1973,7 +1973,8 @@ class RontoLispCliTest {
 	void aMalformedFormDeepInsideADefunNamesItsOwnLineOnBothCompileBackends() throws Exception {
 		// The position must survive the whole pipeline -- inliner, resolver, expander,
 		// lambda-list desugaring, the cross-lambda exit lowering -- down to the form that
-		// actually fails, on the JVM and the WASM backend alike. A generic function
+		// actually fails, on the JVM and the WASM backend alike. The free-variable walk
+		// reads a lambda's body before the backend compiles it, and a generic function
 		// defined below the top level is registered by a pass of its own, before the
 		// backend reaches the form.
 		record Case(String source, String position) {
@@ -1984,6 +1985,11 @@ class RontoLispCliTest {
 				    a))
 				(print (g 1))
 				""", "bad.lisp:2:3:"), new Case("""
+				(print (funcall (lambda (x)
+				                  (let ((a 1) 2)
+				                    a))
+				                1))
+				""", "bad.lisp:2:19:"), new Case("""
 				(handler-case
 				    (defgeneric g (x) (:method-combination times))
 				  (error (e) (print e)))
@@ -2091,24 +2097,6 @@ class RontoLispCliTest {
 			assertThatThrownBy(() -> runCli("", file.toString(), "-o", this.tempDir.resolve(output).toString()))
 				.isInstanceOf(LispCompileException.class)
 				.hasMessageContaining("bad.lisp:4:5:");
-		}
-	}
-
-	@Test
-	void aMalformedTopLevelCheckTypeNamesItsOwnLine() throws Exception {
-		// A top-level check-type/assert is expanded by the free-variable walk, before any
-		// pass with a position hook has looked at it, so its complaint used to arrive
-		// with
-		// no position at all.
-		Path file = this.tempDir.resolve("ct.lisp");
-		Files.writeString(file, """
-				(print 1)
-				(check-type 1)
-				""");
-		for (String output : new String[] { "Ct.class", "ct.wasm" }) {
-			assertThatThrownBy(() -> runCli("", file.toString(), "-o", this.tempDir.resolve(output).toString()))
-				.isInstanceOf(LispCompileException.class)
-				.hasMessageContaining("ct.lisp:2:1: check-type expects a place");
 		}
 	}
 
