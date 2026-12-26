@@ -174,6 +174,16 @@ public interface JavaBoundary {
 	}
 
 	/**
+	 * Whether the target's host calls the module again anywhere a call of it waits in the
+	 * host ({@code --reentrant}): a thread is then suspended where the lowering sees a
+	 * call like any other.
+	 * @return {@code true} where the host's calls overlap
+	 */
+	default boolean overlapped() {
+		return false;
+	}
+
+	/**
 	 * Whether the target's level prefers size over speed ({@code --optimize=size},
 	 * {@code --optimize=closed} on a wasm-GC module): a computed name's search is one
 	 * text there, where the default level emits its arms, the smaller of the two at each

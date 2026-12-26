@@ -590,23 +590,24 @@ public class Thread implements Runnable {
         if (millis < 0) {
             throw new IllegalArgumentException("timeout value is negative");
         }
+        if (!holds0(object)) {
+            throw new IllegalMonitorStateException("current thread is not owner");
+        }
         Thread current = currentThread();
         current.parked = millis == 0 ? 1 : 2;
-        int ended = wait0(object, millis);
+        boolean interrupted = wait0(object, millis);
         current.parked = 0;
-        if (ended == 1) {
+        if (interrupted) {
             throw new InterruptedException();
-        }
-        if (ended == 2) {
-            throw new IllegalMonitorStateException("current thread is not owner");
         }
     }
 
     /** Object.notify and notifyAll. */
     static void signal(Object object, boolean all) {
-        if (!notify0(object, all)) {
+        if (!holds0(object)) {
             throw new IllegalMonitorStateException("current thread is not owner");
         }
+        notify0(object, all);
     }
 
     private static native Object carrier0(Thread thread);
@@ -640,11 +641,16 @@ public class Thread implements Runnable {
     /** Whether the thread waits to enter a monitor another thread holds. */
     private static native boolean blocked0(Object carrier);
 
+    /**
+     * Whether the thread holds the object's monitor. Where a region around every call that
+     * comes to ask says it does, a program for one stack does not ask (JavaMonitors).
+     */
     private static native boolean holds0(Object object);
 
-    private static native int wait0(Object object, long millis);
+    /** The thread waits, giving up what it holds of the monitor: whether it was interrupted. */
+    private static native boolean wait0(Object object, long millis);
 
-    private static native boolean notify0(Object object, boolean all);
+    private static native void notify0(Object object, boolean all);
 
     // One thread (--optimize=closed): a started thread runs to its end where the running
     // one waits, so a pool's thread waiting for its next task would hold up the thread

@@ -4321,9 +4321,9 @@ exports the component's entry points.** The user's request (2026-11-24): the opp
   component (and of a Lisp WASI component); it translates no Java WASI component at all,
   async or not ("exceptions proposal not enabled": EH mode). `--no-gc --component` lifts it
   async too, waiting where it reaches an `async func` `@WitImport` (`.kb/no-gc-scalar-wasm.md`, "An `async
-  func`"). A sleeping export imports `wasi:cli/exit`:
-  `Thread.currentThread()` makes a `Thread`, whose id counter is `synchronized`, and the wasm
-  monitor entry reaches `%java-unforeseen`. A compound type crosses it as any export's (the
+  func`"). A sleeping export imports no `wasi:cli/exit`: no thread finds the monitor of
+  `Thread`'s id counter held, whose entry would end the program (`%java-unforeseen`). A
+  compound type crosses it as any export's (the
   wrapper class's method, `.kb/wit.md`, "An `async func`"): `examples/wit/shapes/Shapes.java`
   with three functions made async (a list, a record and a `result` answered) answers the same
   on `--component` and `--component --no-wasi`, 174,323 -> 174,491 B (56 B an export, the mark
@@ -11123,12 +11123,8 @@ all wait is refused by name with the status 1, never gone on from.**
   reaches a member of `Thread` or makes the server (`JavaClasses.monitors`) `synchronized` is the null test and
   `volatile` any field (`synchronized` methods, no thread: 64,060 / 42,587 B of class / wasm,
   64,015 / 42,581 without, 70,820 / 56,280 holding monitors).
-- **The library's classes of `JavaLowering.KEPT_APART` enter their own monitors on the hosts
-  alone** ([concurrent-served-requests.md](concurrent-served-requests.md)). With no monitor
-  entered at all wasm is 2.5 to 6% smaller (2026-12-26, raw / gzip -9:
-  `java/http/Server.java`'s Worker 106,560 / 56,954 -> 103,753 / 55,834 B, its component
-  203,439 / 73,922 -> 198,450 / 72,485 B, four threads logging 167,704 / 66,954 -> 162,459 /
-  65,323 B): what leaving out every monitor no suspended thread can hold may save at most.
+- **On wasm a monitor is entered only where something can tell**: "The monitors a wasm module
+  enters" below.
 - **`volatile` is an access under one lock** (`%java-volatile`), and the atomics' methods are
   `synchronized`: the JVM backend's globals and slots are plain fields a JIT may read once for
   a loop, and a lock is what the pipeline has to order two accesses.
@@ -11819,6 +11815,48 @@ region on one field beside a socket read takes its lock at once, one holding a s
 waits, as does one whose lock `main` takes with no `try`; `Turns`'s sleeping holder's region
 held, its two `lock()`s waiting) and `Turns` in `java-spec.yaml` on five legs.
 
+### The monitors a wasm module enters (2026-12-26)
+
+**Invariant: on one stack a thread leaves off only where it waits, so a `synchronized` region
+is its body after the null test, unless its monitor may be found held -- its lock may be the
+object of a region held across a suspension --, a loop is given its turn in it (the run time
+gives a turn to a thread holding no monitor), or a question of who holds the monitor may find
+it.** `JavaResumable.free` decides, `JavaMonitors` answers the questions; the hosts enter
+every monitor. A wrong "nobody waits in it" loses the mutual exclusion silently: the analysis
+is the only guard, `%java-unforeseen` sees only monitors that are entered.
+
+- **The questions** are `wait`, `notify`, `notifyAll` and `Thread.holdsLock`: `Thread.await` and
+  `Thread.signal` ask `holds0` before anything else. One asked inside a region of the very
+  object -- in the function, or in every function handing it the object -- is `T`. If all are,
+  none enters a monitor; else each is asked where the program runs, and keeps the regions that
+  would answer it and those of a lock that may be the object whose body may reach a question.
+  Reflection leaves one always (`%jdk-methods` calls `Thread.await` on any object): without
+  "may reach a question" it kept 408 of the 408 regions of `hello-mvcfn` on Spring.
+- **`wait` asks nothing else of a monitor** but to give it up: the threads in `wait()` are a
+  list, `%java-waiting`, and a program entering no monitor reads `java.lisp` without
+  `rontolisp-java-monitors` (`JavaLibrary.entersMonitors`): no record, table or count of holds.
+- **`--optimize=closed` runs the same analysis** (`JavaResumable.freeOnOneThread`, nothing
+  rewritten): a monitor is found held by a thread waiting below, and the entry ends the program
+  by name. `ReentrantLock.lock()`'s own wait counts as none there: only a thread below could
+  give the lock back. Where the start-up ran at the compile, `JavaMonitors.unwaiting` asks again
+  of what the requests reach ([startup-image.md](startup-image.md), "The monitors"): of Spring's
+  `hello-mvcfn` 7,229 of 16,591 functions may wait at the lowering and none after.
+- **`--reentrant` enters every one** (`Features.REENTRANT`): a call parked in the host is a
+  suspended thread no form shows.
+- **Measured** (raw / gzip -9; `#` is a `--no-wasi` Worker):
+  `java/http/Server.java` # 105,556 / 57,290 -> 102,687 / 56,112 B, closed # 95,006 / 51,865 ->
+  91,756 / 50,459, component 199,127 / 74,784 -> 194,246 / 73,245; `hello-servlet` # 143,803 /
+  78,490 -> 139,505 / 76,567, closed # 114,004 / 61,888 -> 110,681 / 60,614; `hello-mvcfn` on the
+  lite library # 175,080 / 97,732 -> 170,575 / 95,754, closed # 136,759 / 77,330 -> 133,575 /
+  75,727; `spring-di` at the size level 1,056,666 / 627,123 -> 1,053,044 / 626,297; `java/shop`
+  126,491 / 51,275 -> 120,176 / 49,390; four threads incrementing under a lock 47,800 / 22,620
+  -> 36,730 / 18,541, 8,000,000 times 920 -> 74 ms, 200,000 hand-overs by `wait` and `notifyAll`
+  413 -> 285 ms. A program without threads keeps its bytes; a jar moves by +18 to -41 B.
+- Pinned by `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (which regions of
+  one program are entered: default, closed, overlapped),
+  `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended` (`Census.entered`), the thread
+  cases of `java-spec.yaml` and `FetchSpecE2eTest#javaHttpServer`.
+
 ### The host's events give the turns under a component (2026-11-19, k07)
 
 **Invariant: a component never waits in the host while a thread of the program could go
@@ -12005,7 +12043,8 @@ can go on.**
 wasm-GC module with no `--host-timer`, `--host-sockets`, `--reentrant` or runner, or on a
 component of a WASI world: "One thread of a component" below)
 no thread leaves a function in its middle: nothing is lowered resumable
-(`JavaLowering.resumed` skips `JavaResumable` where `JavaBoundary.oneThread()`), and a thread
+(`JavaLowering.resumed` asks `JavaResumable` only for the monitors where
+`JavaBoundary.oneThread()`), and a thread
 the program starts runs to its end, as itself, on the stack of the thread running where that
 one waits, yields or ends -- the oldest started first. A library pool's thread with nothing
 to do rests instead of waiting (below). A thread that would wait for one below it, which
@@ -12037,11 +12076,11 @@ threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Functi
   a `Timetable` thread (`nextRested`: scheduled pools, `Timer`, `CompletableFuture`'s
   delayer) leave the stack where they would wait -- the body returns, `ended` and
   `Thread.finish` skip it (`Thread.rests()`), `%java-live` keeps it -- and the carrier's
-  entry, kept in its `queued` slot at start, runs again where a notify of the monitor it
-  rests on (its ticket stays among the waiters, counted `in-wait` so the table keeps the
-  monitor), an interrupt or its deadline wakes it (`%java-thread-ready`'s one-thread arm);
-  where it runs again it ends the wait as `%java-monitor-wait` does (an untaken ticket
-  leaves, an interrupt is spent as the `InterruptedException`). The pool's state is kept:
+  entry, kept in its `queued` slot at start, runs again where a notify of the object it
+  rests on (its entry stays in `%java-waiting`), an interrupt or its deadline wakes it
+  (`%java-thread-ready`'s one-thread arm); where it runs again it ends the wait as
+  `%java-monitor-wait` does (`%java-waited`: an untaken entry leaves, an interrupt is spent as
+  the `InterruptedException`). The pool's state is kept:
   a rested worker counts idle (`getActiveCount`, a `SynchronousQueue` hand-off), its
   keep-alive goes on (`Rested.until`), `getState` is a wait's. A deadline is a keep-alive's
   end or a task's time: `%java-rest-wake` wakes the rests whose time came and, where a

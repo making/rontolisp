@@ -229,6 +229,12 @@ interface JavaEmitter {
 		LispVal holding(Invocation call, JavaEmitter member);
 
 		/**
+		 * A form asking whether the thread holds the monitor of a call's receiver
+		 * ({@code wait}, {@code notify}, {@code notifyAll}), told so.
+		 */
+		LispVal owning(Invocation call, LispVal asking);
+
+		/**
 		 * Notes that the program names a zone where this is called: a region of the tz
 		 * database named by a constant is one the program holds, and a name it computes
 		 * where it runs ({@code null} here) makes it hold them all. A call written in the

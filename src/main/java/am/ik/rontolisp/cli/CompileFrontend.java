@@ -794,6 +794,12 @@ final class CompileFrontend {
 		if (options.hostTimer() && wasm && noWasi && !component && !noGc) {
 			features = features.with(List.of(Features.HOST_TIMER));
 		}
+		// And #+rontolisp-reentrant names a --no-wasi wasm-GC core module whose host
+		// overlaps its calls (--reentrant): a Java program's thread is suspended wherever
+		// it waits in the host, so the lowering leaves no monitor out.
+		if (options.reentrant() && wasm && noWasi && !component && !noGc) {
+			features = features.with(List.of(Features.REENTRANT));
+		}
 		// And #+rontolisp-one-thread names a module whose program runs on one thread
 		// (--optimize=closed): a Java program's threads run each to its end where the
 		// thread running waits, and nothing is lowered to be suspended.

@@ -27,6 +27,7 @@ import static am.ik.rontolisp.java.JavaForms.NIL;
 import static am.ik.rontolisp.java.JavaForms.cl;
 import static am.ik.rontolisp.java.JavaForms.integer;
 import static am.ik.rontolisp.java.JavaForms.list;
+import static am.ik.rontolisp.java.JavaForms.progn;
 import static am.ik.rontolisp.java.JavaForms.runtime;
 
 /**
@@ -120,6 +121,21 @@ final class JavaResumable {
 		/** A monitor's entry to what is known of its lock. */
 		final Map<LispVal, Lock> locks = new IdentityHashMap<>();
 
+		/** The entries whose lock may be {@code null}: an exception of the language's. */
+		final Set<LispVal> nullable = Collections.newSetFromMap(new IdentityHashMap<>());
+
+		/**
+		 * A call of {@code wait}, {@code notify} or {@code notifyAll}, which asks whether
+		 * the thread holds an object's monitor, to what is known of the object.
+		 */
+		final Map<LispVal, Lock> owned = new IdentityHashMap<>();
+
+		/**
+		 * The entries kept for a question of who holds the monitor that is answered where
+		 * the program runs ({@link JavaMonitors}).
+		 */
+		final Set<LispVal> asked = Collections.newSetFromMap(new IdentityHashMap<>());
+
 		/**
 		 * A call taking a lock -- {@code lock()}, {@code lockInterruptibly()},
 		 * {@code tryLock()} of a {@code java.util.concurrent.locks.Lock} -- to what is
@@ -170,23 +186,23 @@ final class JavaResumable {
 			rekeyed(this.lambdas, rewritten);
 			rekeyed(this.calls, rewritten);
 			rekeyed(this.locks, rewritten);
+			rekeyed(this.owned, rewritten);
 			rekeyed(this.acquired, rewritten);
 			rekeyed(this.lockRegions, rewritten);
 			this.lockRegions.replaceAll((lock, region) -> rewritten.getOrDefault(region, region));
 			rekeyed(this.asks, rewritten);
 			rekeyed(this.takes, rewritten);
-			for (LispVal call : List.copyOf(this.made)) {
-				LispVal anew = rewritten.get(call);
+			rekeyed(this.made, rewritten);
+			rekeyed(this.members, rewritten);
+			rekeyed(this.nullable, rewritten);
+		}
+
+		private static void rekeyed(Set<LispVal> forms, Map<LispVal, LispVal> rewritten) {
+			for (LispVal form : List.copyOf(forms)) {
+				LispVal anew = rewritten.get(form);
 				if (anew != null) {
-					this.made.remove(call);
-					this.made.add(anew);
-				}
-			}
-			for (LispVal call : List.copyOf(this.members)) {
-				LispVal anew = rewritten.get(call);
-				if (anew != null) {
-					this.members.remove(call);
-					this.members.add(anew);
+					forms.remove(form);
+					forms.add(anew);
 				}
 			}
 		}
@@ -225,11 +241,13 @@ final class JavaResumable {
 	 * method's, a class literal's)
 	 * @param field the {@code final} field holding it when the field's initializer makes
 	 * it -- {@code new C()}, whose object no other field holds --, or {@code null}
+	 * @param fixed whether it is read of a {@code final} field, which holds one object
+	 * whenever it is read
 	 */
-	record Lock(JavaClass type, boolean exact, boolean literal, @Nullable String field) {
+	record Lock(JavaClass type, boolean exact, boolean literal, @Nullable String field, boolean fixed) {
 
 		Lock(JavaClass type, boolean exact, boolean literal) {
-			this(type, exact, literal, null);
+			this(type, exact, literal, null, false);
 		}
 
 		/** Whether two locks may be one object; a lock nothing is known of is any. */
@@ -272,6 +290,7 @@ final class JavaResumable {
 	 * @param held the names of the functions holding a region across a suspension, one
 	 * per region
 	 * @param blocking the entries that may block
+	 * @param entered the regions whose monitor is entered, the others left as their body
 	 * @param locksHeld the names of the functions holding a {@code ReentrantLock}'s
 	 * region across a suspension, one per region, with what it holds it across
 	 * @param locksBlocking the {@code lock()}s of such regions that may wait
@@ -285,8 +304,8 @@ final class JavaResumable {
 	 * rewritten
 	 */
 	record Census(int functions, List<String> resumable, int lambdas, int resumableLambdas, int regions,
-			List<String> held, int blocking, List<String> locksHeld, int locksBlocking, int unsettled, int seeded,
-			List<String> apart) {
+			List<String> held, int blocking, int entered, List<String> locksHeld, int locksBlocking, int unsettled,
+			int seeded, List<String> apart) {
 
 		/**
 		 * What the analysis decided, the walks it took and the reasons aside: the first
@@ -295,7 +314,8 @@ final class JavaResumable {
 		 */
 		private List<Object> decided() {
 			return List.of(this.functions, unreasoned(this.resumable), this.lambdas, this.resumableLambdas,
-					this.regions, unreasoned(this.held), this.blocking, unreasoned(this.locksHeld), this.locksBlocking);
+					this.regions, unreasoned(this.held), this.blocking, this.entered, unreasoned(this.locksHeld),
+					this.locksBlocking);
 		}
 
 		/** Lines of {@code who: why} or {@code who -> why}, the reasons left out. */
@@ -450,6 +470,13 @@ final class JavaResumable {
 
 	private static final String HTTP_REQUEST = runtime("http-request").name();
 
+	/**
+	 * What runs the bodies of the threads: the one a program starts, the one it started
+	 * on with what ends it, the program's end where it registered something for then, a
+	 * request of a server's.
+	 */
+	private static final Set<String> THREADS = Set.of(THREAD_START, THREAD_MAIN, THREAD_ENDING, HTTP_REQUEST);
+
 	private static final String EXCHANGE = runtime("http-exchange").name();
 
 	private static final LispSymbol LAUNCHED = runtime("http-launched");
@@ -457,6 +484,9 @@ final class JavaResumable {
 	private static final String THROW = runtime("throw").name();
 
 	private static final String NO_RECEIVER = runtime("no-receiver").name();
+
+	/** What stands for an arm no run takes ({@code eval/StartupFold}). */
+	private static final String UNREACHED = "RONTOLISP::%STARTUP-UNREACHED";
 
 	/**
 	 * The operators that read nothing a thread can write: arithmetic and comparisons, the
@@ -480,7 +510,7 @@ final class JavaResumable {
 	 */
 	private static final String REENTRANT = "java.util.concurrent.locks.ReentrantLock";
 
-	private static final String REENTRANT_LOCK = REENTRANT + ".lock()";
+	static final String REENTRANT_LOCK = REENTRANT + ".lock()";
 
 	private static final String REENTRANT_UNLOCK = REENTRANT + ".unlock()";
 
@@ -851,6 +881,13 @@ final class JavaResumable {
 	private final Map<LispVal, LispVal> blockers = new IdentityHashMap<>();
 
 	/**
+	 * The entries of the regions reaching the turn of a loop, which the run time gives a
+	 * thread holding no monitor: not entered, such a region would be one a suspended
+	 * thread stands in.
+	 */
+	private final Set<LispVal> turningIn = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
 	 * The regions of {@code ReentrantLock}s around the form walked, by their
 	 * {@code lock()}s, the innermost first.
 	 */
@@ -980,6 +1017,12 @@ final class JavaResumable {
 	private boolean throwing;
 
 	/**
+	 * Whether what is walked is handed to what keeps it: a thread's body, the function a
+	 * thrown object is told by.
+	 */
+	private boolean keeping;
+
+	/**
 	 * How long the analysis took, how many rounds of walks each half took, and how many
 	 * walks of a function all of them.
 	 */
@@ -1026,6 +1069,13 @@ final class JavaResumable {
 
 	/** Whether the analysis is a probe's, which takes a seed ({@link #settled}). */
 	private boolean probing;
+
+	/**
+	 * Whether each thread runs to its end on the stack of one that waits
+	 * ({@code --optimize=closed}): the analysis then finds what a thread below another
+	 * can hold, nothing is rewritten and no loop is given a turn.
+	 */
+	private boolean oneThread;
 
 	/** What a probe's analysis settled, for the one it seeds. */
 	private @Nullable Seed settled;
@@ -1125,6 +1175,67 @@ final class JavaResumable {
 	}
 
 	/**
+	 * Finds the monitors not entered in a program each of whose threads runs to its end
+	 * on the stack of one that waits ({@code --optimize=closed}), the forms left as they
+	 * are: a thread finds a monitor held only by one that waits below it, inside a
+	 * region, and the entry then ends the program by name.
+	 * @param forms the lowered program
+	 * @param facts what the lowering knows of its forms
+	 * @param refused the error of a program this cannot lower, from what it is said of
+	 * @param counted what is told the census, or {@code null}
+	 * @return the entries of the regions whose monitor nothing finds held or asks for
+	 */
+	static Set<LispVal> freeOnOneThread(List<LispVal> forms, Facts facts, Function<String, RuntimeException> refused,
+			java.util.function.@Nullable Consumer<Census> counted) {
+		String listed = System.getProperty("rontolisp.java.resumable");
+		JavaResumable analysis = new JavaResumable(facts, refused, counted != null || listed != null);
+		analysis.oneThread = true;
+		long started = System.nanoTime();
+		analysis.analyse(forms);
+		analysis.took = (System.nanoTime() - started) / 1_000_000;
+		if (listed != null) {
+			analysis.written(java.nio.file.Path.of(listed), null);
+		}
+		if (counted != null) {
+			counted.accept(analysis.census(List.of()));
+		}
+		Set<LispVal> free = Collections.newSetFromMap(new IdentityHashMap<>());
+		analysis.regions.keySet().stream().filter(analysis::free).forEach(free::add);
+		return free;
+	}
+
+	/**
+	 * Whether a region's monitor is not entered: no thread is ever suspended in a region
+	 * of a lock that may be its own, so an entry finds nobody and stops nobody; no loop
+	 * is given a turn in it; and nothing asks who holds it.
+	 */
+	private boolean free(LispVal entry) {
+		return !this.blocking.contains(entry) && !this.held.contains(entry) && !this.turningIn.contains(entry)
+				&& !this.facts.asked.contains(entry);
+	}
+
+	/**
+	 * The statements of a region whose monitor is not entered ({@link #free}), or
+	 * {@code null} for any other form.
+	 */
+	private @Nullable List<LispVal> opened(LispVal form) {
+		LispVal[] region = region(form);
+		return region != null && free(region[0]) ? opened(region, this.facts) : null;
+	}
+
+	/**
+	 * What is left of a region where its monitor is not entered: the exception a lock
+	 * that is {@code null} has, and the body.
+	 */
+	static List<LispVal> opened(LispVal[] region, Facts facts) {
+		LispVal lock = elements(region[0]).get(1);
+		if (facts.nullable.contains(region[0])) {
+			return List.of(list(cl("or"), lock, list(new LispSymbol(NPE))), region[1]);
+		}
+		return lock instanceof LispCons && !is(lock, "QUOTE") ? List.of(lock, region[1]) : List.of(region[1]);
+	}
+
+	/**
 	 * A form with every request of the HTTP client sent as one of a program whose threads
 	 * take turns: its exchange is the run time's to read while they do.
 	 */
@@ -1184,6 +1295,16 @@ final class JavaResumable {
 		for (LispVal entry : this.blocking) {
 			lines.add("BLOCKS " + readable(this.regions.get(entry)) + " on " + this.facts.locks.get(entry));
 		}
+		for (LispVal entry : this.regions.keySet()) {
+			if (!free(entry)) {
+				lines.add("ENTERS " + readable(this.regions.get(entry)) + " on " + this.facts.locks.get(entry) + ":"
+						+ (this.blocking.contains(entry) ? " may be held" : "")
+						+ (this.turningIn.contains(entry) ? " a loop's turn" : "")
+						+ (this.facts.asked.contains(entry) ? " asked" : ""));
+			}
+		}
+		lines.add("# " + this.regions.keySet().stream().filter(entry -> !free(entry)).count() + " of "
+				+ this.regions.size() + " monitors are entered");
 		for (LispVal entry : this.locksHeldFound) {
 			lines.add("HELD LOCK " + readable(this.lockOwners.get(entry)) + " on " + this.facts.acquired.get(entry)
 					+ ": " + this.locksHeld.get(entry));
@@ -1280,21 +1401,23 @@ final class JavaResumable {
 		}
 		Collections.sort(locking);
 		return new Census(resumable.named.size(), List.copyOf(names), lambdas, resumableLambdas,
-				resumable.regions.size(), List.copyOf(holding), resumable.blocking.size(), List.copyOf(locking),
-				resumable.locksBlocking.size(), resumable.unsettled, resumable.seeded, List.copyOf(apart));
+				resumable.regions.size(), List.copyOf(holding), resumable.blocking.size(),
+				(int) resumable.regions.keySet().stream().filter(entry -> !resumable.free(entry)).count(),
+				List.copyOf(locking), resumable.locksBlocking.size(), resumable.unsettled, resumable.seeded,
+				List.copyOf(apart));
 	}
 
 	// ---- the forms
 
-	private static @Nullable String head(LispVal form) {
+	static @Nullable String head(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol symbol ? symbol.name() : null;
 	}
 
-	private static boolean is(LispVal form, String operator) {
+	static boolean is(LispVal form, String operator) {
 		return operator.equals(head(form));
 	}
 
-	private static List<LispVal> elements(LispVal form) {
+	static List<LispVal> elements(LispVal form) {
 		List<LispVal> elements = new ArrayList<>();
 		LispVal rest = form;
 		while (rest instanceof LispCons cons) {
@@ -1305,7 +1428,7 @@ final class JavaResumable {
 	}
 
 	/** The lambda a form is, written as itself or under {@code function}. */
-	private static @Nullable LispVal lambdaOf(LispVal form) {
+	static @Nullable LispVal lambdaOf(LispVal form) {
 		if (is(form, "LAMBDA")) {
 			return form;
 		}
@@ -1317,7 +1440,7 @@ final class JavaResumable {
 	}
 
 	/** The name a {@code (function name)} form names. */
-	private static @Nullable String functionNamed(LispVal form) {
+	static @Nullable String functionNamed(LispVal form) {
 		if (is(form, "FUNCTION")) {
 			List<LispVal> parts = elements(form);
 			if (parts.size() == 2 && parts.get(1) instanceof LispSymbol symbol) {
@@ -1327,12 +1450,16 @@ final class JavaResumable {
 		return null;
 	}
 
-	/** The value under the test of a null the lowering puts around a receiver. */
-	private static LispVal unwrap(LispVal form) {
+	/**
+	 * The value under the test of a null the lowering puts around a receiver, which the
+	 * fold of a start-up may have found never to be one.
+	 */
+	static LispVal unwrap(LispVal form) {
 		LispVal value = form;
 		while (is(value, "OR")) {
 			List<LispVal> parts = elements(value);
-			if (parts.size() != 3 || !is(parts.get(2), NPE) || elements(parts.get(2)).size() != 1) {
+			if (parts.size() != 3 || !(is(parts.get(2), NPE) || is(parts.get(2), UNREACHED))
+					|| elements(parts.get(2)).size() != 1) {
 				break;
 			}
 			value = parts.get(1);
@@ -1344,7 +1471,7 @@ final class JavaResumable {
 	 * Whether two forms are the same reading of a variable or of a slot of one, whatever
 	 * either is declared ({@code (the type form)} reads as its form).
 	 */
-	private static boolean same(LispVal one, LispVal other) {
+	static boolean same(LispVal one, LispVal other) {
 		if (is(one, "THE") && elements(one).size() == 3) {
 			return same(elements(one).get(2), other);
 		}
@@ -1370,7 +1497,7 @@ final class JavaResumable {
 	 * body (%java-monitor-exit m)))}, as the lowering writes one. Answers the entry, the
 	 * body and the whole binding.
 	 */
-	private static LispVal @Nullable [] region(LispVal form) {
+	static LispVal @Nullable [] region(LispVal form) {
 		if (!is(form, "LET")) {
 			return null;
 		}
@@ -1453,6 +1580,9 @@ final class JavaResumable {
 		values();
 		this.dirty.set(0, this.nodes.size());
 		settle();
+		if (this.oneThread) {
+			return;
+		}
 		if (this.probing) {
 			// before the marking walks, whose dispatchers awaited whole are this
 			// program's
@@ -1792,7 +1922,7 @@ final class JavaResumable {
 		}
 	}
 
-	private static List<String> names(LispVal parameters) {
+	static List<String> names(LispVal parameters) {
 		List<String> names = new ArrayList<>();
 		for (LispVal parameter : elements(parameters)) {
 			names.add(parameter instanceof LispSymbol symbol ? symbol.name() : "");
@@ -2345,7 +2475,9 @@ final class JavaResumable {
 		if (!(form instanceof LispCons) || is(form, "QUOTE")) {
 			return;
 		}
-		if (lambdaOf(form) != null) {
+		LispVal function = lambdaOf(form);
+		if (function != null) {
+			handed(form, this.lambdas.get(function));
 			return;
 		}
 		String operator = head(form);
@@ -2366,7 +2498,7 @@ final class JavaResumable {
 			parts.forEach(this::visit);
 			return;
 		}
-		if (!this.flowing) {
+		if (!this.flowing && !this.oneThread) {
 			LispVal entry = this.lockGuards.get(form);
 			if (entry != null && lockRegion(entry, elements(entry))) {
 				// the try after a lock(): the thread holds the lock in it, and in the
@@ -2397,6 +2529,7 @@ final class JavaResumable {
 					add(flow, Flow.ANY);
 				}
 			}
+			handed(form, value);
 			return;
 		}
 		if ((operator.equals("SETQ") || operator.equals("SETF") || operator.equals("DEFVAR")) && parts.size() > 2) {
@@ -2449,7 +2582,7 @@ final class JavaResumable {
 		}
 		if (operator.equals("WHILE")) {
 			parts.subList(1, parts.size()).forEach(this::visit);
-			String culprit = this.around.isEmpty() && !this.flowing ? turning(parts) : null;
+			String culprit = this.around.isEmpty() && !this.flowing && !this.oneThread ? turning(parts) : null;
 			if (culprit != null) {
 				turn("a loop's turn: " + culprit);
 				if (this.marking) {
@@ -2498,7 +2631,11 @@ final class JavaResumable {
 			default -> {
 				boolean thrown = this.throwing;
 				this.throwing |= operator.equals(THROW);
+				// what a thread runs, or tells of what it threw, is not called here
+				boolean kept = this.keeping;
+				this.keeping = operator.equals(THROW) || THREADS.contains(operator);
 				operands.forEach(this::visit);
+				this.keeping = kept;
 				this.throwing = thrown;
 				if (operator.equals(SLEEP) || operator.equals(YIELD) || operator.equals(REPLY)) {
 					suspends(form);
@@ -2530,8 +2667,11 @@ final class JavaResumable {
 						this.suspensions.add(form);
 					}
 				}
-				else if (operator.equals(THREAD_START) || operator.equals(THREAD_MAIN) || operator.equals(THREAD_ENDING)
-						|| operator.equals(HTTP_REQUEST)) {
+				else if (this.oneThread && operator.equals(HTTP_REQUEST)) {
+					suspends(form);
+					general("runs a request");
+				}
+				else if (THREADS.contains(operator)) {
 					// the bodies of the threads: the one a program starts, the one it
 					// started on with what ends it, the program's end where it
 					// registered something for then, a request of a server's
@@ -2561,6 +2701,18 @@ final class JavaResumable {
 					}
 				}
 			}
+		}
+	}
+
+	/**
+	 * A function handed to the run time where it is written, which calls it there. It may
+	 * wait on one thread; where threads are suspended a wait in it is refused by name, so
+	 * nothing is suspended through it. A member's function is reached by its call.
+	 */
+	private void handed(LispVal form, @Nullable Node function) {
+		if (this.oneThread && !this.flowing && !this.keeping && function != null && function.target == null
+				&& !(function.lambda && isMemberFunction(function))) {
+			calls(form, function, List.of(), false);
 		}
 	}
 
@@ -2628,7 +2780,7 @@ final class JavaResumable {
 
 	/** A synchronization action written outside the front end's own library. */
 	private void programSynchronizes() {
-		if (this.flowing || this.throwing) {
+		if (this.flowing || this.throwing || this.oneThread) {
 			return;
 		}
 		for (Node node : walked()) {
@@ -2641,7 +2793,7 @@ final class JavaResumable {
 
 	/** A synchronization action, reached through calls by name alone or through any. */
 	private void synchronizes(boolean byName, String reason) {
-		if (this.flowing || this.throwing) {
+		if (this.flowing || this.throwing || this.oneThread) {
 			return;
 		}
 		for (Node node : walked()) {
@@ -2681,13 +2833,15 @@ final class JavaResumable {
 		if (node.parameters.size() != given) {
 			return false;
 		}
-		if (given == 0) {
-			return true;
-		}
-		if (given == 1) {
+		return given == 0 || isMemberFunction(node);
+	}
+
+	/** Whether the parameters of a function are a member's function's. */
+	private static boolean isMemberFunction(Node node) {
+		if (node.parameters.size() == 1) {
 			return node.parameters.get(0).equals("%a");
 		}
-		if (given == 2) {
+		if (node.parameters.size() == 2) {
 			String first = node.parameters.get(0);
 			String second = node.parameters.get(1);
 			return first.equals("%v") && second.equals("%a") || first.equals("%bv") && second.equals("%ba");
@@ -2701,7 +2855,8 @@ final class JavaResumable {
 	 */
 	private List<Node> called(LispVal funcall, Flow value) {
 		if (this.facts.made.contains(funcall)) {
-			return List.of();
+			// a test of what a value is an instance of waits nowhere
+			return this.oneThread && elements(funcall).size() == 2 ? constants() : List.of();
 		}
 		boolean member = this.facts.members.contains(funcall);
 		Called through = this.facts.calls.get(funcall);
@@ -2727,20 +2882,30 @@ final class JavaResumable {
 		return reached;
 	}
 
+	/** What the function a class object answers an enum's constants by may be. */
+	private List<Node> constants() {
+		return this.nodes.stream()
+			.filter(node -> node.lambda && node.target == null && node.parameters.isEmpty())
+			.toList();
+	}
+
 	private void calls(LispVal call, Node callee, List<LispVal> arguments, boolean byName) {
 		calls(call, callee, arguments, byName, false);
 	}
 
 	/**
 	 * A call reaching a function.
-	 * @param taking whether it takes a {@code ReentrantLock} no suspended thread can
-	 * hold: the wait of the callee's own, for another thread holding the lock, is none
+	 * @param taken whether it takes a {@code ReentrantLock} no suspended thread can hold:
+	 * the wait of the callee's own, for another thread holding the lock, is none
 	 */
-	private void calls(LispVal call, Node callee, List<LispVal> arguments, boolean byName, boolean taking) {
+	private void calls(LispVal call, Node callee, List<LispVal> arguments, boolean byName, boolean taken) {
 		if (this.flowing) {
 			return;
 		}
 		read(callee);
+		// on one thread a lock is held by a thread below, which gives it back to none
+		// above: the wait for it ends the program as a monitor found held does
+		boolean taking = taken || this.oneThread && REENTRANT_LOCK.equals(callee.name);
 		if (taking ? callee.general || callee.turns || !callee.waits.isEmpty() : callee.resumable()) {
 			suspends(call);
 		}
@@ -2817,6 +2982,7 @@ final class JavaResumable {
 				reasoned(node, reason);
 			}
 		}
+		this.around.forEach(region -> this.turningIn.add(region.entry()));
 		holdLocks(reason);
 	}
 
@@ -2895,6 +3061,10 @@ final class JavaResumable {
 					break;
 				}
 			}
+		}
+		if (this.oneThread) {
+			// a monitor found held ends the program: nothing waits for it
+			return;
 		}
 		if (this.blocking.contains(entry)) {
 			suspends(entry);
@@ -3583,6 +3753,10 @@ final class JavaResumable {
 			Node value = this.named.get(name);
 			return value != null && value.resumable() ? named(form, value) : form;
 		}
+		List<LispVal> open = opened(form);
+		if (open != null) {
+			return progn(descendAll(open));
+		}
 		List<LispVal> parts = elements(form);
 		boolean same = true;
 		List<LispVal> rewritten = new ArrayList<>(parts.size());
@@ -3678,7 +3852,9 @@ final class JavaResumable {
 			case "PROGN":
 				return last(parts.subList(1, parts.size()));
 			case "LET", "LET*":
-				return region(form) == null && !needs(parts.get(1)) && last(parts.subList(2, parts.size()));
+				List<LispVal> open = opened(form);
+				return open != null ? last(open)
+						: region(form) == null && !needs(parts.get(1)) && last(parts.subList(2, parts.size()));
 			default:
 				return false;
 		}
@@ -3697,6 +3873,10 @@ final class JavaResumable {
 	private LispVal forward(LispVal form) {
 		if (!needs(form)) {
 			return descend(form);
+		}
+		List<LispVal> open = opened(form);
+		if (open != null) {
+			return progn(open.stream().map(this::forward).toList());
 		}
 		List<LispVal> parts = elements(form);
 		List<LispVal> rewritten = new ArrayList<>(parts.size());
@@ -3731,6 +3911,10 @@ final class JavaResumable {
 		}
 		if (!needs(form)) {
 			return descend(form);
+		}
+		List<LispVal> open = opened(form);
+		if (open != null) {
+			return progn(open.stream().map(this::spine).toList());
 		}
 		String operator = head(form);
 		List<LispVal> parts = elements(form);
@@ -3947,7 +4131,7 @@ final class JavaResumable {
 		return !(operand instanceof LispCons) || is(operand, "QUOTE");
 	}
 
-	private static boolean assigns(LispVal form, String name) {
+	static boolean assigns(LispVal form, String name) {
 		if (!(form instanceof LispCons) || is(form, "QUOTE")) {
 			return false;
 		}

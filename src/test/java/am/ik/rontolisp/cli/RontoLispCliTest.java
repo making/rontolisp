@@ -1489,6 +1489,27 @@ class RontoLispCliTest {
 		assertThat(new String(Files.readAllBytes(wasm), StandardCharsets.ISO_8859_1)).contains("readRequestBody")
 			.contains("writeResponseBody")
 			.contains("readResponseBody");
+		// And the Java front end is told that the host's calls overlap: another call may
+		// find a monitor held wherever one waits in the host, so none is left out
+		Path counted = tempDir.resolve("Counted.java");
+		Files.writeString(counted, """
+				class Counted {
+				    static int hits;
+				    static synchronized void hit() { hits++; }
+				    public static void main(String[] args) throws Exception {
+				        Thread thread = new Thread(Counted::hit);
+				        thread.start();
+				        thread.join();
+				        System.out.println(hits);
+				    }
+				}
+				""");
+		String entry = "(RONTOLISP::%JAVA-MONITOR-ENTER '|Counted|)";
+		assertThat(runCli("", counted.toString(), "-o", wasm.toString(), "--no-wasi", "--dump-ir", "--reentrant"))
+			.contains(entry);
+		assertThat(runCli("", counted.toString(), "-o", wasm.toString(), "--no-wasi", "--dump-ir"))
+			.contains("(DEFUN |Counted.hit()| ")
+			.doesNotContain(entry);
 	}
 
 	@Test

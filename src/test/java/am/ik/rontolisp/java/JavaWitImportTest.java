@@ -1434,11 +1434,9 @@ class JavaWitImportTest {
 				"import wasi:clocks/monotonic-clock@0.3.0;", "export pause: async func(ms: u32) -> u32;",
 				"export count: func() -> s32;");
 		// java.lisp's System.exit and thread ends, which no export of this world
-		// reaches, import no wasi:cli/exit (a sleep does: the refusal of a monitor
-		// held, Thread's id counter's)
-		Path exitless = this.dir.resolve("exitless.wasm");
-		HostBoundaryRuns.cli("--java-source-path", API, kinds.toString(), "-o", exitless.toString(), "--component");
-		assertThat(new String(Files.readAllBytes(exitless), StandardCharsets.ISO_8859_1)).contains("wasi:cli/stdout")
+		// reaches, import no wasi:cli/exit, nor does its sleep: no thread finds the
+		// monitor of Thread's id counter held, which would end the program
+		assertThat(new String(Files.readAllBytes(module), StandardCharsets.ISO_8859_1)).contains("wasi:cli/stdout")
 			.doesNotContain("wasi:cli/exit");
 		// a world of compound types, a program of its own beside its WIT: under a JDK,
 		// on the interpreter and on the JVM ordinary methods over the program's types
