@@ -336,7 +336,8 @@ without `--add-modules` dies with `NoClassDefFoundError: jdk/incubator/vector/Ve
 kernel call. So every call site checks `_simdReady()` BEFORE emitting a call that would resolve into
 the bridge (`JvmSimdModuleFallbackTest`, a child JVM with no `--add-modules`). An element-wise linalg
 kernel is the `vec:` one at a different header offset, and a fresh result copies the whole header
-(`laNewLike`). The gate scans AFTER `LinalgLibrary.process`, so ANY linalg program ships the bridge.
+(`laNewLike`). The gate scans the pruned program: one that reaches no kernel (`linalg:eye`) ships no
+bridge.
 
 **wasm-GC.** Standalone functions at `WasmLispCompiler.linalgFuncBase()`, emitted only under
 `--simd`. Scratch lives in fresh `$hash_buckets` i31 arrays -- kernels cannot hold extra local groups

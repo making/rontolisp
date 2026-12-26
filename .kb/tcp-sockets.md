@@ -292,9 +292,9 @@ library carries live-but-unreached sites: dexador's `request` reaches the cl+ssl
 - Errors nil; `connector.connect`'s err arm is an `own<error>` RESOURCE the handler releases.
   `:insecure` non-nil SIGNALS at RUN time (the draft has no verification knob). Verification uses
   the HOST's anchors, so `javax.net.ssl.trustStore` has no effect.
-- **`TlsLibrary.process` must run BEFORE `SocketsLibrary.process`** in every chain (the trigger is
-  TEXTUAL and tls.lisp references `rontolisp:tcp-connect` + `%sock`) and fires the sockets trigger
-  itself; a program textually naming the client tls names needs `-S tls=y` even for dead code.
+- **`TlsLibrary.process` must run BEFORE `SocketsLibrary.process`** (the trigger is TEXTUAL and
+  tls.lisp references `rontolisp:tcp-connect` + `%sock`) and fires the sockets trigger itself; a
+  program textually naming the client tls names needs `-S tls=y` even for dead code.
 - `wasmtime serve` does NOT host wasi:tls (47.0.3, 49.0.0, 51.0.0, with or without `-S tls=y`):
   instantiation fails with "component imports instance `wasi:tls/types@0.3.0-draft`, but a matching
   implementation was not found in the linker". A served handler needing outbound https uses
@@ -661,9 +661,7 @@ seconds)` rides it.
   program calling `wait-for-input` builds its listen site on every target. Consequence: cl-postgres/postmodern/mito
   programs COMPILE on Preview 1 and fail loudly at the first socket call.
 - The `WaitForLibrary` trigger fires on any usocket, tcp or client-tls reference (their libraries
-  race a `wait-for` timer and splice later); non-CLI component pipelines must run
-  `WaitForLibrary.process` in their chain, or a deadline compiles to a call-time
-  `RONTOLISP:WAIT-FOR is undefined`.
+  race a `wait-for` timer and splice later).
 - `socket-server` was split out rather than shipped keys-ignored: silently ignoring `:in-new-thread`
   blocks a caller expecting to continue.
 

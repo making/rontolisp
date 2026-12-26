@@ -157,11 +157,12 @@ is asked for only by someone about to run something large. The compiled `.class`
 either way -- it may run LATER on a module-equipped machine.
 
 **Layer 1, JVM `--simd`**: `JvmSimdCompiler` rewrites call sites to a `<Program>$SimdBridge`
-(`JvmSimdRuntimeBuilder` renames `JvmSimdVectorTemplate.class`). Because `mean`/`norm` call
-`sum`/`dot`, ANY `--simd` program using the package ships the bridge; the default build is
-byte-identical. Running needs `java --add-modules jdk.incubator.vector`; without it `_simdInit`
-catches the `LinkageError`, warns once, and every call site falls back to the defun via
-`_simdReady()` -- the degrade `--blas`/`--gpu` also give.
+(`JvmSimdRuntimeBuilder` renames `JvmSimdVectorTemplate.class`). The gate scans the pruned program:
+a `--simd` program that reaches a kernel ships the bridge (`mean`/`norm` reach `sum`/`dot`'s), one
+using the package without one does not; the default build is byte-identical. Running needs
+`java --add-modules jdk.incubator.vector`; without it `_simdInit` catches the `LinkageError`, warns
+once, and every call site falls back to the defun via `_simdReady()` -- the degrade `--blas`/`--gpu`
+also give.
 
 **bfloat16 rides layers 0 and 1 only, over TWO pairings**: `sum`/`dot`/`matvec`/`matvec-into` fuse a
 bf16 DECODE when the weight-position operand is `#bf16` and every other array operand is `#f`; the

@@ -986,12 +986,10 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   then REJECTED (user decision) — do not re-propose it.**
 - **rove 0.10.0** — `RoveE2eTest` (all four). `src/test/resources/rove-demo` carries BOTH shapes rove's
   `run-system` dispatches on (package-inferred via `component-sideway-dependencies`; plain via the
-  `*load-pathname*`-keyed file->package map). `AsdfLibraryE2eSupport.compileProgram` hands
-  `LispPreludeLibrary.process` the TARGET features and runs `EnvironmentLibrary.process` per backend.
-  ONE text divergence from SBCL: an accessible symbol prints package-qualified (`MY-APP/MAIN:ADD`) —
-  **flip `RoveE2eTest`'s expected lines to the SBCL spellings when that lands.** Non-goals:
-  `deftest`'s `:compile-at :run-time` interpreter-only; `:style :none` compiled needs
-  `rove/reporter/none` loaded; a raw wasm TRAP ends the run.
+  `*load-pathname*`-keyed file->package map). ONE text divergence from SBCL: an accessible symbol
+  prints package-qualified (`MY-APP/MAIN:ADD`) — **flip `RoveE2eTest`'s expected lines to the SBCL
+  spellings when that lands.** Non-goals: `deftest`'s `:compile-at :run-time` interpreter-only;
+  `:style :none` compiled needs `rove/reporter/none` loaded; a raw wasm TRAP ends the run.
 - **The examples are rove's first consumer** (`examples/console/roman.lisp`,
   `cloudflare-workers/httpbin/check.lisp`, `browser/minesweeper/minesweeper-core-test.lisp`): single
   file, `(asdf:load-system :rove)` + `(uiop:quit (if (run-suite *package*) 0 1))`, the VENDORED route so
