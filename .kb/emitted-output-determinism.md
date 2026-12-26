@@ -54,9 +54,15 @@ table an output carries is encoded through `TreeMap`s.
 happen to differ. A Java agent that turns `Set.of`/`Map.of`/`copyOf`/`ofEntries`/
 `toUnmodifiableSet`/`toSet` and `new HashSet`/`HashMap`/`IdentityHashMap` in `am.ik.*` into
 collections iterating sorted in one run and reversed in the next shows every site the program
-reaches in two compiles. Measured 2026-12-26, no site left: the concatenated corpus (Preview 1)
-and, one by one, the 170 ci-spec programs that spell `eval`, `compile`, `load`, a `coerce` to
-`function` or `uiop` (Preview 1, JVM).
+reaches in two compiles. Measured 2026-12-26, no site left:
+
+- the front end alone (`--dump-ir`, which costs about 15 ms a program in one process): every
+  ci-spec case, 109 Scheme, 12 Starlark, 166 Clojure and 65 Java spec programs;
+- whole outputs: the concatenated corpus (Preview 1); the 170 cases that spell `eval`, `compile`,
+  `load`, a `coerce` to `function` or `uiop` (Preview 1, JVM); the 45 of them that carry `%EVAL-*`
+  rows also as a component and under `--no-wasi`.
+
+Not swept: the other Clojure and Java spec programs, the back ends outside those cases.
 
 Parameters that genuinely carry emission order are all typed `SequencedSet`:
 `SpecialVarCollector.collectDynamicallyBound`, `JvmDynVarRuntimeBuilder.build`,
