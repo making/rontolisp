@@ -1231,62 +1231,8 @@ Caused by: " (%substring line 27 (length line)))
         (t (eq a b))))
 
 ;; String.hashCode as the API specifies it, s[0]*31^(n-1) + .. + s[n-1] in int
-;; arithmetic, over the UTF-16 form: a character outside the BMP is its two surrogates,
-;; 55232 + (code >> 10) and 56320 + (code & 1023), one step of 31 * 31. Declared and
-;; wrapped as the lowering's int is, so the compilers compute it raw.
-#+(and rontolisp-wasm (not rontolisp-java-hash-cache))
-(defun rontolisp::%java-string-hash (s)
-  (let ((h 0) (i 0) (n (length s)))
-    (declare (type (signed-byte 32) h) (type fixnum i n))
-    (while (< i n)
-      (let ((code (%string-code s i)))
-        (declare (type (integer -1 1114111) code))
-        (if (< code 65536)
-            (setq h (%mask-signed-field 32 (+ (* 31 h) code)))
-            (setq h
-                  (%mask-signed-field 32
-                                      (+ (* 961 h)
-                                         (* 31 (+ 55232 (ash code -10))) 56320
-                                         (logand code 1023))))))
-      (setq i (+ i 1)))
-    h))
-
-;; The same where the host's threads run the program: the host's own answer.
-#-rontolisp-wasm (defun rontolisp::%java-string-hash (s) (%string-hash s))
-
-;; A string's hash kept by the string object in an eq table, as a JDK's String keeps
-;; its own: a string is immutable and the same objects are asked again and again. The
-;; table is made at the first call and left out of a start-up image
-;; (StartupImage.forgetCaches). A --no-wasi module (a Worker) keeps the plain read:
-;; its bytes are sized for its host's limit (JavaLibrary). No lock is held, so only
-;; where one thread runs at a time.
-#+rontolisp-java-hash-cache (defvar rontolisp::%java-hash-cache nil)
-
-#+rontolisp-java-hash-cache
-(defun rontolisp::%java-string-hash (s)
-  (let ((cache rontolisp::%java-hash-cache))
-    (let ((known (if cache (gethash s cache) nil)))
-      (if known
-          known
-          (let ((h 0) (i 0) (n (length s)))
-            (declare (type (signed-byte 32) h) (type fixnum i n))
-            (while (< i n)
-              (let ((code (%string-code s i)))
-                (declare (type (integer -1 1114111) code))
-                (if (< code 65536)
-                    (setq h (%mask-signed-field 32 (+ (* 31 h) code)))
-                    (setq h
-                          (%mask-signed-field 32
-                                              (+ (* 961 h)
-                                                 (* 31 (+ 55232 (ash code -10)))
-                                                 56320 (logand code 1023))))))
-              (setq i (+ i 1)))
-            (if (null cache)
-                (progn
-                  (setq cache (make-hash-table :test 'eq))
-                  (setq rontolisp::%java-hash-cache cache)))
-            (setf (gethash s cache) h)
-            h)))))
+;; arithmetic, over the UTF-16 form.
+(defun rontolisp::%java-string-hash (s) (%string-hash s))
 
 (defun rontolisp::%java-long-hash (x)
   (let ((bits (logand x 18446744073709551615)))

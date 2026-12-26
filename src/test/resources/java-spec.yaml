@@ -1404,9 +1404,23 @@ cases:
               System.out.println(plain.equals(plain) + " " + plain.equals(other) + " " + asObject.equals(plain) + " " + (plain.hashCode() == asObject.hashCode()) + " " + (plain.toString().equals(asObject.toString())) + " " + plain.toString().equals(other.toString()) + " " + plain.tag());
               Object text = "text", number = 42, real = 2.5, yes = true, letter = 'c', none = null;
               System.out.println(text + " " + number + " " + real + " " + yes + " " + letter + " " + none + " " + text.equals("text") + " " + number.equals(42) + " " + number.equals("42") + " " + real.equals(2.5) + " " + yes.equals(true) + " " + letter.equals('c') + " " + text.equals(number));
-              System.out.println(text.hashCode() + " " + number.hashCode() + " " + yes.hashCode() + " " + letter.hashCode() + " " + text.toString() + number.toString() + " " + "é☺".hashCode());
+              System.out.println(text.hashCode() + " " + number.hashCode() + " " + yes.hashCode() + " " + letter.hashCode() + " " + text.toString() + number.toString());
+              hashes();
               System.out.println(p.getClass().getName() + " " + third.getClass().getSimpleName() + " " + text.getClass().getName() + " " + number.getClass().getSimpleName() + " " + new IllegalStateException("x").getClass().getName() + " " + new IllegalStateException().getClass().getSimpleName());
               classes();
+          }
+
+          // a string's hash is the sum of its UTF-16 form, whatever characters it holds: asked
+          // twice, and of a string like it that keyed a map first
+          static void hashes() {
+              Map<String, Integer> kept = new HashMap<>();
+              StringBuilder line = new StringBuilder();
+              for (String text : new String[] { "", "text", "\"q\"", "é", "☺", "😀", "a😀☺é", "\uD83D", "\uDE00\uD83D", "\0\0", "\u007f\u0080\u07ff\u0800\uffff\uD800\uDC00\uDBFF\uDFFF" }) {
+                  String like = new StringBuilder(text).toString();
+                  kept.put(like, text.hashCode());
+                  line.append(text.hashCode()).append(kept.get(text) == like.hashCode() ? " " : "! ");
+              }
+              System.out.println(line.append(kept.size()));
           }
 
           // a class is read where it is compared with a class and where its name is asked: the
@@ -1457,7 +1471,8 @@ cases:
       true false true true false false 33 33 (1, 2) 6 (1, 2)^3 33true
       true false true true true false ObjectMethodsPlain@truetrue
       text 42 2.5 true c null true true false true true true false
-      3556653 42 1231 99 text42 17009
+      3556653 42 1231 99 text42
+      0 3556653 36211 233 9786 1772899 1793641075 55357 1817149 0 -1623542243 11
       ObjectMethodsPoint ObjectMethodsPoint3 java.lang.String Integer java.lang.IllegalStateException IllegalStateException
       true false false false false true true false false true false true true
       ObjectMethods$Sized Sized ObjectMethods java.lang.String java.util.ArrayList List true true false true true false true
@@ -19310,7 +19325,8 @@ standalone:
       called java.lang.ClassCastException
   # An uncaught exception is the line a JDK writes on standard error -- the exception's
   # toString() -- and the status 1; where a JDK's stack trace follows, the interpreter and
-  # the JVM name where it was raised (`at`).
+  # the JVM name where it was raised (`at`). A string's hash is asked in a program with no
+  # table.
   - name: an-uncaught-exception-reports-its-class-and-message
     file: Uncaught.java
     source: |
@@ -19319,7 +19335,7 @@ standalone:
               if (amount > balance) {
                   throw new IllegalStateException("insufficient funds: " + (amount - balance));
               }
-              System.out.println("withdrew " + amount);
+              System.out.println("withdrew " + amount + " " + ("é☺😀" + amount).hashCode());
           }
 
           public static void main(String[] args) {
@@ -19333,7 +19349,7 @@ standalone:
           }
       }
     stdout: |
-      withdrew 30
+      withdrew 30 232057073
       finally
     error: "java.lang.IllegalStateException: insufficient funds: 30"
     at: "Uncaught.java:4 in Uncaught.check(int,int)"

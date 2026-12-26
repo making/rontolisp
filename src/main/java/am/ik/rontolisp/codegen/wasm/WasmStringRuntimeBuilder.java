@@ -2757,6 +2757,126 @@ final class WasmStringRuntimeBuilder {
 	}
 
 	/**
+	 * Emits the hash of a {@code TYPE_STRING} as {@code _hash} answers it in a module
+	 * that asks {@code %string-hash}: the number {@code String.hashCode()} specifies, the
+	 * sum {@code h = h * 31 + unit} over the UTF-16 units, left on the stack and kept in
+	 * the string ({@link WasmLispCompiler#STRING_HASH_FIELD}).
+	 *
+	 * <p>
+	 * One pass over the quote-framed UTF-8, sized before it is fast. {@code point} is the
+	 * character being read, its lead byte sign-extended, so a continuation byte is
+	 * {@code point << 6 | b & 63} and what the lead byte says of the length is the ones
+	 * at the top, {@code clz(~point)} of them -- none for an ASCII character. It is added
+	 * when the byte after it comes: the closing quote is never added, and the walk begins
+	 * behind the opening one. A character outside the BMP is its two surrogates,
+	 * {@code 55232 + (point >> 10)} and {@code 56320 + (point & 1023)}, in one step:
+	 * {@code h * 31 * 31 + point - 993 * (point >> 10) + 1768512}.
+	 *
+	 * <p>
+	 * A symbol has no quotes: its hash is that of its name from the second byte on, the
+	 * last one added behind the walk, where a string adds 0. Any number does for a
+	 * symbol, as long as its name decides it.
+	 * @param w the writer of the function's body
+	 * @param value the local of the string
+	 * @param string a {@code TYPE_STRING} local
+	 * @param bytes a {@code $str_bytes} local
+	 * @param first the first of four i32 locals, 0 here all but the first
+	 * @param symbols whether the value can be a symbol
+	 */
+	static void emitStringHash(WasmWriter w, int value, int string, int bytes, int first, boolean symbols) {
+		int h = first, i = first + 1, point = first + 2, b = first + 3;
+		castStringLocal(w, value, string);
+		getCursor(w, string, WasmLispCompiler.STRING_HASH_FIELD);
+		tee(w, h);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		getCursor(w, string, 2);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STR_BYTES);
+		set(w, bytes);
+		w.write(Instruction.LOOP, 0x40);
+		get(w, i);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		tee(w, i);
+		get(w, bytes);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.IF, 0x40);
+		get(w, bytes);
+		get(w, i);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_S);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		tee(w, b);
+		i32(w, -64);
+		w.write(Instruction.I32_LT_S);
+		w.write(Instruction.IF, 0x40);
+		// a continuation byte: point = point << 6 | b & 63
+		get(w, point);
+		i32(w, 6);
+		w.write(Instruction.I32_SHL);
+		get(w, b);
+		i32(w, 63);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.I32_OR);
+		set(w, point);
+		w.write(Instruction.ELSE);
+		// point &= -1 >>> clz(~point)
+		get(w, point);
+		i32(w, -1);
+		get(w, point);
+		i32(w, -1);
+		w.write(Instruction.I32_XOR);
+		w.write(Instruction.I32_CLZ);
+		w.write(Instruction.I32_SHR_U);
+		w.write(Instruction.I32_AND);
+		tee(w, point);
+		i32(w, 16);
+		w.write(Instruction.I32_SHR_U);
+		w.write(Instruction.IF, 0x40);
+		// h *= 31; point += 1768512 - 993 * (point >> 10)
+		get(w, h);
+		i32(w, 31);
+		w.write(Instruction.I32_MUL);
+		set(w, h);
+		get(w, point);
+		get(w, point);
+		i32(w, 10);
+		w.write(Instruction.I32_SHR_U);
+		i32(w, 993);
+		w.write(Instruction.I32_MUL);
+		w.write(Instruction.I32_SUB);
+		i32(w, 1768512);
+		w.write(Instruction.I32_ADD);
+		set(w, point);
+		w.write(Instruction.END);
+		// h = h * 31 + point; point = b
+		get(w, h);
+		i32(w, 31);
+		w.write(Instruction.I32_MUL);
+		get(w, point);
+		w.write(Instruction.I32_ADD);
+		set(w, h);
+		get(w, b);
+		set(w, point);
+		w.write(Instruction.END);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END); // if
+		w.write(Instruction.END); // loop
+		if (symbols) {
+			get(w, h);
+			get(w, point);
+			w.write(Instruction.I32_ADD);
+			i32(w, '"');
+			w.write(Instruction.I32_SUB);
+			set(w, h);
+		}
+		setCursorFrom(w, string, WasmLispCompiler.STRING_HASH_FIELD, h);
+		w.write(Instruction.END);
+		get(w, h);
+	}
+
+	/**
 	 * Builds {@code _str_order} (FUNC_STR_ORDER), the {@code %string-order} primitive:
 	 * two quote-framed {@code TYPE_STRING}s ordered by code point -- 0 when equal,
 	 * {@code -(k + 1)} when the first comes first, {@code k + 1} when the second does,
@@ -5378,6 +5498,11 @@ final class WasmStringRuntimeBuilder {
 
 	private static void set(WasmWriter w, int local) {
 		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(local);
+	}
+
+	private static void tee(WasmWriter w, int local) {
+		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(local);
 	}
 

@@ -264,9 +264,9 @@ keeps whatever the program names anywhere, reached or not.
 
 **Before any pass reads a body** (`NoGcInternalForms`): `%string-concat` is `concatenate`,
 `%decimal-piece`/`%princ-piece` `princ-to-string`, `%substring` `subseq`, `%normalize-string` its
-argument, `%string-code` its expansion, `write-line`/`write-string` of the standard output a
-`princ` (`write-line` + `terpri`), `(funcall #'f x)` `(f x)` -- the scans (`usesStringOp`,
-`collectLiterals`, the print gates) read the forms as written.
+argument, `%string-code` and `%string-hash` their expansions, `write-line`/`write-string` of the
+standard output a `princ` (`write-line` + `terpri`), `(funcall #'f x)` `(f x)` -- the scans
+(`usesStringOp`, `collectLiterals`, the print gates) read the forms as written.
 
 **A refusal is located** (`noteLocated`, the CLI's `CompileDiagnostics` prefix): the innermost
 form a file locates around it; inside a function no file locates (a library's, a generated one)

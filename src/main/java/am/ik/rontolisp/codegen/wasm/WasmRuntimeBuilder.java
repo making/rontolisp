@@ -949,25 +949,39 @@ final class WasmRuntimeBuilder {
 	 * counters, a speed-for-size trade
 	 * @param bitVectors whether a bit vector can exist, in which case one folds its
 	 * active elements, as {@link #buildEqualBody _equal} compares them
+	 * @param stringHash whether the module asks {@code %string-hash}, which is a call of
+	 * this function: a string is the number {@code String.hashCode()} specifies then, at
+	 * every level and every depth, and keeps it
+	 * ({@link WasmStringRuntimeBuilder#emitStringHash})
 	 * @return the function body
 	 */
 	static byte[] buildHashBody(int instanceTypeIndex, int[] keyedLayout, WasmInstanceLayouts.Format layoutFormat,
 			int depthGlobalIndex, int gasGlobalIndex, boolean charvecPossible, boolean identityHash,
-			boolean stringKeyFirst, boolean bitVectors) {
+			boolean stringKeyFirst, boolean bitVectors, boolean stringHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
+		// Neither a table nor _ihash calls it: every argument is a %string-hash's.
+		boolean stringsOnly = stringHash && depthGlobalIndex < 0 && !identityHash;
 
 		// one i64 local (index 1) used to fold a float's 64-bit pattern into i32,
 		// three i32 locals (2 = h, 3 = idx, 4 = end) for the string byte fold, and one
-		// $str_bytes ref (5 = arr) holding the string's data array; a bit vector's fold
-		// adds its header and a displacement-walk cursor (6, 7).
-		w.write(bitVectors ? 4 : 3); // local groups
+		// $str_bytes ref (arr) holding the string's data array; %string-hash's fold adds
+		// an i32 and the string itself, a bit vector's its header and a
+		// displacement-walk cursor.
+		int arr = stringHash ? 6 : 5;
+		int string = arr + 1;
+		int bitVector = stringHash ? string + 1 : arr + 1;
+		w.write(3 + (stringHash ? 1 : 0) + (bitVectors ? 1 : 0)); // local groups
 		w.write(1); // 1 local
 		w.write(Type.I64);
-		w.write(3); // 3 locals
+		w.write(arr - 2); // the i32 locals
 		w.write(Type.I32);
 		w.write(1); // 1 local
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
+		if (stringHash) {
+			w.write(1);
+			w.writeRefType(true, WasmLispCompiler.TYPE_STRING);
+		}
 		if (bitVectors) {
 			w.write(2);
 			w.writeRefType(true, Type.EQ);
@@ -977,8 +991,22 @@ final class WasmRuntimeBuilder {
 		// descends nowhere, so it needs neither the depth cap nor the work budget, and
 		// the fold is the string arm's below (the same value). An equal table's string
 		// keys were paying the type tests and the counters ahead of it on every put and
-		// get. A speed-for-size trade, so not under --optimize=size.
-		if (stringKeyFirst) {
+		// get. A speed-for-size trade, so not under --optimize=size -- but the one fold
+		// of a module that asks %string-hash too, which is no bytes more here.
+		if (stringHash) {
+			WasmEmitHelper.emitCharvecToStrLocal(w, 0, charvecPossible);
+			if (stringsOnly) {
+				WasmStringRuntimeBuilder.emitStringHash(w, 0, string, arr, 2, false);
+				w.write(Instruction.END);
+				return body.toByteArray();
+			}
+			refTest(w, 0, WasmLispCompiler.TYPE_STRING);
+			w.write(Instruction.IF, 0x40);
+			WasmStringRuntimeBuilder.emitStringHash(w, 0, string, arr, 2, true);
+			w.write(Instruction.RETURN);
+			w.write(Instruction.END);
+		}
+		else if (stringKeyFirst) {
 			emitTopLevelStringFold(w, depthGlobalIndex);
 		}
 
@@ -1028,7 +1056,7 @@ final class WasmRuntimeBuilder {
 		// vector key hashes exactly like the string with the same content (agreeing
 		// with _equal's entry normalization -- equal-table gethash/sethash with mixed
 		// string/character-vector keys interoperate).
-		WasmEmitHelper.emitCharvecToStrLocal(w, 0, charvecPossible);
+		WasmEmitHelper.emitCharvecToStrLocal(w, 0, charvecPossible && !stringHash);
 
 		// if v is null -> 0
 		getLocal(w, 0);
@@ -1104,52 +1132,13 @@ final class WasmRuntimeBuilder {
 
 		// symbol or string -> fold the content bytes (h = h * 31 + byte), so the
 		// hash agrees with _equal's byte-wise string comparison
-		refTest(w, 0, WasmLispCompiler.TYPE_STRING);
-		w.write(Instruction.IF);
-		w.write(Type.I32);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(2); // h = 0
-		getLocal(w, 0);
-		WasmEmitHelper.emitStrBytesArray(w);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(5); // arr = string.data
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(3); // idx = 0 (array index)
-		stringLength(w, 0);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(4); // end = length
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, 3);
-		getLocal(w, 4);
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.BR_IF, 1);
-		getLocal(w, 2);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(31);
-		w.write(Instruction.I32_MUL);
-		getLocal(w, 5);
-		getLocal(w, 3);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(2); // h = h * 31 + arr[idx]
-		getLocal(w, 3);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(3); // idx = idx + 1
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END); // end loop
-		w.write(Instruction.END); // end block
-		getLocal(w, 2);
-		w.write(Instruction.ELSE);
+		if (!stringHash) {
+			refTest(w, 0, WasmLispCompiler.TYPE_STRING);
+			w.write(Instruction.IF);
+			w.write(Type.I32);
+			emitStringBytesFold(w);
+			w.write(Instruction.ELSE);
+		}
 
 		// float -> fold the 64-bit pattern's halves
 		refTest(w, 0, WasmLispCompiler.TYPE_FLOAT);
@@ -1259,7 +1248,7 @@ final class WasmRuntimeBuilder {
 			w.write(Instruction.IF);
 			w.write(Type.I32);
 			if (bitVectors) {
-				emitBitVectorLength(w, 0, 6, 7, 4);
+				emitBitVectorLength(w, 0, bitVector, bitVector + 1, 4);
 				getLocal(w, 4);
 				w.write(Instruction.I32_CONST);
 				w.writeSignedLeb128(0);
@@ -1289,7 +1278,7 @@ final class WasmRuntimeBuilder {
 				w.write(Instruction.I32_CONST);
 				w.writeSignedLeb128(31);
 				w.write(Instruction.I32_MUL);
-				emitArrGet(w, 6, 3);
+				emitArrGet(w, bitVector, 3);
 				w.write(Instruction.CALL);
 				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_HASH);
 				w.write(Instruction.I32_ADD);
@@ -1332,7 +1321,9 @@ final class WasmRuntimeBuilder {
 		}
 		w.write(Instruction.END); // end ratio if
 		w.write(Instruction.END); // end float if
-		w.write(Instruction.END); // end string if
+		if (!stringHash) {
+			w.write(Instruction.END); // end string if
+		}
 		w.write(Instruction.END); // end char if
 		w.write(Instruction.END); // end cons if
 		w.write(Instruction.END); // end limb-integer if
@@ -1619,6 +1610,53 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
 		w.writeUnsignedLeb128(0);
+	}
+
+	// _hash's string arm: h = h * 31 + byte over the bytes of the TYPE_STRING in local 0,
+	// left on the stack. Locals as buildHashBody's: 2 = h, 3 = idx, 4 = end, 5 = arr.
+	private static void emitStringBytesFold(WasmWriter w) {
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(0);
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(2); // h = 0
+		getLocal(w, 0);
+		WasmEmitHelper.emitStrBytesArray(w);
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(5); // arr = string.data
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(0);
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(3); // idx = 0 (array index)
+		stringLength(w, 0);
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(4); // end = length
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, 3);
+		getLocal(w, 4);
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.BR_IF, 1);
+		getLocal(w, 2);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(31);
+		w.write(Instruction.I32_MUL);
+		getLocal(w, 5);
+		getLocal(w, 3);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(2); // h = h * 31 + arr[idx]
+		getLocal(w, 3);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(1);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(3); // idx = idx + 1
+		w.write(Instruction.BR, 0);
+		w.write(Instruction.END); // end loop
+		w.write(Instruction.END); // end block
+		getLocal(w, 2);
 	}
 
 	// _hash's opening for a TYPE_STRING at depth zero (any depth where the module keeps

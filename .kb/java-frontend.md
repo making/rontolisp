@@ -179,31 +179,17 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
 - **The string model: a string's elements are code points** (the host CHARACTER); `hashCode` is
   the specified number over the UTF-16 form. The host's `princ` of a double IS the language's text
   but for the exponent letter (measured 2026-11-17: 628 doubles, four backends).
-- **`indexOf(int)` and `hashCode` call no generic helper a character** (2026-12-15). `indexOf(int)`
-  asks `%string-search` for the character's one-character string; a code outside 0..0x10FFFF is -1,
-  as `lastIndexOf(int)`'s (both raised `CODE-CHAR`'s type error). wasm decides every two strings
-  between bounds inside the hay; the JVM declines a character vector (a string a program built) and
-  the interpreter anything but two `LispString`s, so a `position` answers there
-  (`#-rontolisp-wasm`). **Trap**: a decline taken as -1 lost 12 matches of the java-spec corpus's
-  190 declines on the JVM, and `JavaBeansDescriptorCase` failed with an NPE. `hashCode` is a loop
-  of `%string-code` over `h` declared `(signed-byte 32)` and wrapped by `%mask-signed-field`, which
-  both compilers keep raw. Measured on `rest-controller`'s Worker (`--optimize=closed`, node 24,
-  10-12 fresh processes each, medians, load 6-30): first request 183-190 -> 176-186 ms, the next
-  10.5 -> 9.8-10.0, a warm one 1.21-1.28 -> 1.14-1.20; wasmtime, 20,000 `hashCode`s of 280
-  characters 0.32 -> 0.19 s, 60,000 `indexOf(char)`s 0.45 -> 0.07 s;
-  `FetchSpecE2eTest#javaHttpServer` (`spring`, `rest-controller` only) 146.0 -> 137.2 s. Sizes: no
-  wasm module of a Java example grows (Preview 1, component, `--no-wasi`: 0-1,653 B smaller);
-  `.class` 0-1,216 smaller but for `wit/sockets` +616 (it carries `_strSearch` and the fallback's
-  `position`) and the main class of `shiori` +229 and `spring-di` +244 (their parts -1,076);
-  `--no-gc` `indexOf(int, int)` +34 B and `lastIndexOf(int)` +41 (the range test), `hashCode` -22.
-  The closed Workers grow by the range tests: `rest-controller` 3,192,853 -> 3,192,899 B (the tests
-  alone 3,192,893), `hello-mvcfn-spring` 2,671,620 -> 2,671,674 (2,671,659). size-report's Java
-  Workers (`--optimize=size`) grow +56 to +69 B, the range tests +35 to +52 of it: there the
-  search's call is +13 to +19 against the `position` they keep, the hash -10 to +13; its Lisp
-  modules are unchanged. **Rejected**: `search` in place of the primitive (the Workers +731 and
-  +582 B); a `position` after it on wasm too (+87, +95); the hash through `(char-code (char s i))`
-  (the closed Worker 16 B smaller and its first request 5-19 ms shorter, but every other module 18
-  B larger and the loop 0.27 s against 0.14).
+- **`indexOf(int)` calls no generic helper a character** (2026-12-15). It asks `%string-search` for
+  the character's one-character string; a code outside 0..0x10FFFF is -1, as `lastIndexOf(int)`'s
+  (both raised `CODE-CHAR`'s type error). wasm decides every two strings between bounds inside the
+  hay; the JVM declines a character vector (a string a program built) and the interpreter anything
+  but two `LispString`s, so a `position` answers there (`#-rontolisp-wasm`). **Trap**: a decline
+  taken as -1 lost 12 matches of the java-spec corpus's 190 declines on the JVM, and
+  `JavaBeansDescriptorCase` failed with an NPE. wasmtime, 60,000 `indexOf(char)`s 0.45 -> 0.07 s.
+  Sizes: `.class` smaller but for `wit/sockets` +616 (it carries `_strSearch` and the fallback's
+  `position`); the range tests are +35 to +52 B in a size-level Worker, the search's call +13 to
+  +19 against the `position` it keeps. **Rejected**: `search` in place of the primitive (the closed
+  Workers +731 and +582 B); a `position` after it on wasm too (+87, +95).
 - **Where a program starts** (measured against a JDK 25 source launcher): the file's first type
   when it has a `main`, else the class named as the file and no other; `main(String[])` before
   `main()`, declared or inherited, not private; an instance `main` runs on an instance of the
@@ -12305,36 +12291,54 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `FetchSpecE2eTest#javaHttpServer` (`spring`, rest-controller, 106 tests), `JavaSpecE2eTest`
   (435 tests), `StartupImageTest` and the 33 builds of the java examples byte-identical to
   the base (`2f4c8de2b`).
-- **A string's hash is kept by the string object** (2026-12-21; the interpreter and the JVM
-  2026-12-26): on wasm `%java-string-hash` keeps it in an eq table (`%java-hash-cache`) made
-  at the first call; a string is immutable and the same objects are asked again (150,000+
-  calls of 4,473 distinct strings, ~97% hits). `StartupImage.forgetCaches` leaves the global
-  nil, so the image holds no table. `java.lisp` reads the table's branch under
-  `#+rontolisp-java-hash-cache`, which `JavaLibrary` adds where the features hold
-  `rontolisp-wasm` and lack `rontolisp-reactor`; a `--no-wasi` module (a Worker) keeps the
-  plain read, and the interpreter and the JVM ask `%string-hash`. Closed `spring-boot-webmvc`
-  component on the merged tree (`68163ce8e`, 3 alternating rounds, load 13.5): first request
-  CPU 1,610 -> 1,130 ms (-29.8%), wall 1,616 -> 1,128 ms; component raw/gzip -9 5,531,598 /
-  2,527,041 -> 5,531,733 / 2,527,134; its twelve requests answer alike. The four Workers
-  byte-identical (`hello-mvcfn-spring` 926,005 / 503,120, `mvcfn-spring` 1,846,306 / 918,449,
-  `rest-controller` 2,137,499 / 1,058,993, Boot 5,012,537 / 2,458,625). Pinned by
-  `JavaLoweringTest#theLoweringTable` (what each target asks).
-  - **Trap: the table is not guarded, so no target whose threads are the host's may have it**
-    (the interpreter and the JVM had it until 2026-12-26). Threads hashing at once broke it: an
-    `ArrayIndexOutOfBoundsException` out of `RontoHashTable$Flat.add`, or a bucket's chain made a
-    circle and a thread spinning in `_hashGet`. A served program then answered an empty 500 to
-    every request whose handler touched its `Headers`, until it ended.
-  - **`%string-hash`** on the JVM (`_strHash`) works the content's hash out of the framed
-    string's own `hashCode()`, which the object keeps, by the sum its specification gives; the
+- **A string's hash is kept by the string object** on every target (2026-12-26):
+  `%java-string-hash` is `%string-hash`. A string is immutable and the same objects are asked
+  again: a closed `spring-boot-webmvc` component's first request asks 150,000+ times of 4,473
+  distinct strings, CPU 1,610 ms with the plain read, 1,130 with a memo.
+  - **wasm: the memo is `_hash`'s** (`STRING_HASH_FIELD`). A site is a call of `_hash`, and a
+    module with one builds `_hash` to fold a string to `String.hashCode()`'s number
+    (`WasmStringRuntimeBuilder.emitStringHash`), ahead of its counters at every level; where
+    nothing else calls it, that fold is the function. What number an `equal` table places a
+    string by shows nowhere. A module with no site is what it was (hello-clack, httpbin's
+    Worker, hello-java: the same bytes). `--no-gc`, whose strings keep nothing, reads the
+    characters each time (`LispMacroExpander.expandStringHash`).
+  - **JVM** (`_strHash`): the content's hash worked out of the framed string's own
+    `hashCode()`, which the object keeps, by the sum its specification gives; the
     interpreter's is `LispString.hashCode()`. Two million lookups of 64 keys of 8 / 24 / 100
-    characters and 200,000 fresh keys, best of 5, 3 rounds: the table 58 / 67 / 65 and
-    133-199 ms, the plain read 110 / 195 / 1,002 and 44-85, `%string-hash` 43 / 47 / 53 and
-    69-75. `java/http/Server.java`'s jar 152,119 -> 151,928 B; every wasm output identical.
-  - Pinned by java-spec `threads-are-started-joined-and-hold-monitors` (`hashedApart`: with the
-    table 12 of 12 runs failed on the JVM, 6 of 6 on the interpreter).
-  - What the table costs on wasm: it holds every string ever asked. A program hashing fresh
-    strings (Preview 1, 1 M / 3 M of them): 4.4 s, 281 MB / 21.0 s, 1,071 MB; with the plain
-    read 0.9 s / 2.6 s, 52 MB (2026-12-26).
+    characters and 200,000 fresh keys, best of 5: 43 / 47 / 53 and 69-75 ms, the plain read
+    110 / 195 / 1,002 and 44-85.
+  - **Trap: a table of the library's is no such memo** (all but `--no-wasi` had an eq table). It
+    holds every string ever asked, and where the threads are the host's they broke it: an
+    `ArrayIndexOutOfBoundsException` out of `RontoHashTable$Flat.add`, or a bucket's chain made a
+    circle and a thread spinning in `_hashGet`, so a served program answered an empty 500 to
+    every request whose handler touched its `Headers`. Fresh strings hashed on Preview 1
+    (wasmtime 51, best level / `--optimize=size`), with the table and with the field:
+
+    | fresh strings | table | table, size | field | field, size |
+    |---|---|---|---|---|
+    | 100,000 | 0.35 s, 74 MB | 0.69 s, 67 MB | 0.11 s, 70 MB | 0.09 s, 68 MB |
+    | 1,000,000 | 4.34 s, 282 MB | 14.0 s, 499 MB | 0.26 s, 52 MB | 0.31 s, 51 MB |
+    | 3,000,000 | 19.8 s, 1,072 MB | 57.5 s, 1,072 MB | 0.81 s, 52 MB | 0.88 s, 51 MB |
+
+  - Sizes, raw / gzip -9, with the table (in a `--no-wasi` module the plain read) -> with the
+    field. Preview 1: that program 24,023 / 12,112 -> 18,466 / 9,827 (it needs no table now),
+    `shop` 127,100 / 51,452 -> 126,491 / 51,275, spring-di 2,111,828 / 871,611 -> 2,111,328 /
+    871,511; at `--optimize=size` 20,741 / 10,776 -> 15,513 / 8,550, 77,313 / 43,230 -> 77,052 /
+    43,096, 1,056,807 / 627,101 -> 1,056,666 / 627,123. `spring-boot-webmvc`'s closed component
+    3,179,091 / 1,862,244 -> 3,178,971 / 1,862,136, its first request CPU 1,110 -> 1,067 ms
+    (medians of 3 rounds in turn). Workers: `java/http/Server.java` 105,574 / 57,204 -> 105,556 /
+    57,290, hello-servlet 143,854 / 78,451 -> 143,803 / 78,490, hello-mvcfn 175,136 / 97,774 ->
+    175,080 / 97,732, `spring-boot-webmvc` 2,842,658 / 1,807,660 -> 2,842,606 / 1,807,606. The one
+    that grows is a `--no-wasi` module with a site and no table, +3 / +10: the memo is new there.
+  - **Rejected** (raw B against the fold inside `_hash`): a function of its own that `_hash`
+    calls, +24 or +25 in each of these with a table; that over `_str_char_at` in place of the
+    bytes, `Server.java` -17, hello-servlet +16, `shop` +148, at size +18, and 3-4 times slower.
+  - Pinned by `JavaLoweringTest#theLoweringTable` (what each target asks), java-spec's
+    `ObjectMethods` (`hashes`: lone and paired surrogates, NUL, a quote, each length of UTF-8)
+    and `an-uncaught-exception-reports-its-class-and-message` (a module with no table),
+    `JavaReactorTest#aReactorOfScalarValuesCompilesWithNoGcAndWhatLeavesTheSubsetIsRefusedByName`
+    (`--no-gc`), `threads-are-started-joined-and-hold-monitors` (`hashedApart`: with the table
+    12 of 12 runs failed on the JVM, 6 of 6 on the interpreter).
 - **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
   names), `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the fetch in
   `%java-in-wait-set`), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:

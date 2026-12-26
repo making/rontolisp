@@ -21,11 +21,11 @@ import am.ik.rontolisp.macro.LispMacroExpander;
  * {@code %string-concat} is a {@code concatenate} there, a {@code %decimal-piece} or a
  * {@code %princ-piece} a {@code princ-to-string}, a {@code %substring} a {@code subseq},
  * a {@code %normalize-string} its argument (the backend has one string representation, no
- * mutable one), a {@code %string-code} the reads it expands to; a {@code write-line} or
- * {@code write-string} to the standard output its {@code princ}, and a
- * {@code (funcall #'f x)} the call {@code (f x)}. The other backends keep the internal
- * forms for what they spare there -- a mutable result's wrap, a {@code *print-base*} test
- * -- which this backend never pays.
+ * mutable one), a {@code %string-code} and a {@code %string-hash} the reads they expand
+ * to; a {@code write-line} or {@code write-string} to the standard output its
+ * {@code princ}, and a {@code (funcall #'f x)} the call {@code (f x)}. The other backends
+ * keep the internal forms for what they spare there -- a mutable result's wrap, a
+ * {@code *print-base*} test -- which this backend never pays.
  */
 final class NoGcInternalForms {
 
@@ -87,6 +87,12 @@ final class NoGcInternalForms {
 				case LispNames.STRING_CODE -> {
 					if (parts.size() == 3) {
 						return normalize(SourceProvenance.inherit(cons, LispMacroExpander.expandStringCode(cons)),
+								exact);
+					}
+				}
+				case LispNames.STRING_HASH -> {
+					if (parts.size() == 2) {
+						return normalize(SourceProvenance.inherit(cons, LispMacroExpander.expandStringHash(cons)),
 								exact);
 					}
 				}

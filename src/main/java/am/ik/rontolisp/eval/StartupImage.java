@@ -3794,10 +3794,10 @@ public final class StartupImage {
 
 		/**
 		 * Empties what a class object kept of the questions the start-up asked of it and
-		 * the annotations lines and string hashes kept once asked: the module asks its
-		 * first question again, as one without the image does, so the image holds none of
-		 * it (measured 2026-12-21: 11,740 B of the spring-boot-webmvc Worker), and the
-		 * fold reads the heap the module starts from.
+		 * the annotations lines kept once asked: the module asks its first question
+		 * again, as one without the image does, so the image holds none of it (measured
+		 * 2026-12-21: 11,740 B of the spring-boot-webmvc Worker), and the fold reads the
+		 * heap the module starts from.
 		 */
 		private void forgetCaches() {
 			IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
@@ -3820,7 +3820,6 @@ public final class StartupImage {
 				}
 			}
 			this.run.clearGlobal(new LispSymbol("%java-annotation-lines"));
-			this.run.clearGlobal(new LispSymbol(RONTOLISP + "%JAVA-HASH-CACHE"));
 		}
 
 		// --- the fold ----------------------------------------------------------------

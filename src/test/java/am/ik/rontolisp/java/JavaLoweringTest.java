@@ -673,27 +673,13 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.contains("(RONTOLISP::%HOST-IDLE "))
 			.anyMatch(form -> form.contains("(RONTOLISP::%HOST-RING "))
 			.anyMatch(form -> form.contains("(RONTOLISP::%HOST-WAKE "));
-		// a string's hash is kept in an eq table once a string object asks it, on every
-		// WASM target but a --no-wasi module (a Worker), whose bytes are sized for its
-		// host's limit and whose read is the plain one; the host's threads would race on
-		// the table, so the interpreter and the JVM ask the host
-		for (Features cached : List.of(Features.WASM,
+		// a string keeps its own hash: a table of the library's would hold every string
+		// ever hashed, and threads would race on it
+		for (Features target : List.of(Features.INTERPRETER, Features.JVM, Features.WASM, Features.WASM_REACTOR,
 				Features.WASM.with(List.of(Features.COMPONENT, Features.ONE_THREAD)))) {
-			assertThat(JavaLibrary.forms(cached).stream().map(LispVal::print)).as("%s", cached)
-				.anyMatch(form -> form.startsWith("(DEFVAR RONTOLISP::%JAVA-HASH-CACHE "))
-				.anyMatch(
-						form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-STRING-HASH ") && form.contains("(GETHASH "));
-		}
-		for (Features uncached : List.of(Features.INTERPRETER, Features.JVM, Features.WASM_REACTOR,
-				Features.WASM_REACTOR.with(List.of(Features.ONE_THREAD)),
-				Features.WASM_REACTOR.with(List.of(Features.COMPONENT)))) {
-			boolean host = !uncached.contains("rontolisp-wasm");
-			assertThat(JavaLibrary.forms(uncached).stream().map(LispVal::print)).as("%s", uncached)
-				.noneMatch(form -> form.contains("%JAVA-HASH-CACHE"))
+			assertThat(JavaLibrary.forms(target).stream().map(LispVal::print)).as("%s", target)
 				.filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-STRING-HASH "))
-				.singleElement()
-				.satisfies(form -> assertThat(form.contains("(%STRING-HASH ")).isEqualTo(host))
-				.satisfies(form -> assertThat(form.contains("(%STRING-CODE ")).isEqualTo(!host));
+				.containsExactly("(DEFUN RONTOLISP::%JAVA-STRING-HASH (S) (%STRING-HASH S))");
 		}
 	}
 

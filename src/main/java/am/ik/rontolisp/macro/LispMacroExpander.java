@@ -57686,6 +57686,47 @@ public final class LispMacroExpander {
 		return nestMvBindings(bindings, body);
 	}
 
+	private static final String STRING_HASH_SOURCE = """
+			(let ((__sh_h 0) (__sh_i 0) (__sh_n (length __sh_s)))
+			  (declare (type (signed-byte 32) __sh_h) (type fixnum __sh_i __sh_n))
+			  (while (< __sh_i __sh_n)
+			    (let ((__sh_c (%string-code __sh_s __sh_i)))
+			      (declare (type (integer -1 1114111) __sh_c))
+			      (if (< __sh_c 65536)
+			          (setq __sh_h (%mask-signed-field 32 (+ (* 31 __sh_h) __sh_c)))
+			          (setq __sh_h
+			                (%mask-signed-field 32
+			                                    (+ (* 961 __sh_h)
+			                                       (* 31 (+ 55232 (ash __sh_c -10)))
+			                                       56320
+			                                       (logand __sh_c 1023))))))
+			    (setq __sh_i (+ __sh_i 1)))
+			  __sh_h)
+			""";
+
+	/**
+	 * Expands {@code (%string-hash string)} ({@link LispNames#STRING_HASH}) over the
+	 * reads of the string's characters, for a backend whose strings keep no hash: the sum
+	 * {@code String.hashCode()} specifies over the UTF-16 form, where a character outside
+	 * the BMP is its two surrogates, {@code 55232 + (code >> 10)} and
+	 * {@code 56320 + (code & 1023)}, one step of {@code 31 * 31}. Declared and wrapped as
+	 * a Java int is, so the backend computes it raw. A variable is read where it stands,
+	 * as {@link #expandStringCode} does.
+	 * @param cons the {@code %string-hash} expression
+	 * @return the expanded expression
+	 */
+	public static LispVal expandStringHash(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() != 2) {
+			throw new IllegalArgumentException("%string-hash expects a string: " + cons.print());
+		}
+		LispVal body = LispReader.readAllFromString(STRING_HASH_SOURCE, Features.INTERPRETER).get(0);
+		LispSymbol string = new LispSymbol("__SH_S");
+		return parts.get(1) instanceof LispSymbol variable
+				? substituteSymbols(body, java.util.Map.of(string.name(), variable))
+				: nestMvBindings(List.of(new MvBinding(string, parts.get(1))), body);
+	}
+
 	/**
 	 * The literal size of a well-formed {@code (%mask-signed-field size n)}, or -1 when
 	 * the size is not a literal from 0 to {@link #LITERAL_BYTESPEC_LIMIT} or the arity is

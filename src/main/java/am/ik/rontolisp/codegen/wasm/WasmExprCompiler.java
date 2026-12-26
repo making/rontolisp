@@ -1510,6 +1510,17 @@ final class WasmExprCompiler {
 				ctx.writer.write(Instruction.CALL);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_STR_CODE);
 			}
+			// (%string-hash string): String.hashCode()'s number, which _hash answers of
+			// a string in a module with such a site.
+			case LispNames.STRING_HASH -> {
+				ctx.stringHashCompiled[0] = true;
+				WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
+				ctx.writer.write(Instruction.CALL);
+				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_HASH);
+				ctx.writer.write(Instruction.I64_EXTEND_S_I32);
+				ctx.writer.write(Instruction.CALL);
+				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_NEW);
+			}
 			case LispNames.SYMBOL_NAME -> WasmSymbolApiCompiler.compileSymbolName(cons, ctx);
 			case LispNames.SYMBOL_NAME_RAW -> WasmSymbolApiCompiler.compileUnaryCall(cons, LispNames.SYMBOL_NAME_RAW,
 					WasmLispCompiler.FUNC_PRINC_TO_STR, ctx);

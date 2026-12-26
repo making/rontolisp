@@ -24,9 +24,10 @@ $str_bytes  (fixed type 36)    = (array (mut i8))          -- subtype of eq
   quadratic ([[string-index-cost]]). Every `struct.new` for TYPE_STRING pushes the seed through
   `WasmStringRuntimeBuilder.emitSeedCursor`.
 - **hash** (`STRING_HASH_FIELD`, 2026-11-16): what `_hash` folded the bytes to the first time the
-  string keyed a table, 0 before -- and for a string whose bytes fold to 0, folded again. The
-  bytes never change, so it cannot go stale; a seventh i32 is no heap on wasmtime's 16-byte
-  rounding (`.kb/wasm-gc-object-size.md`). `.kb/hash-tables.md`, "Representation".
+  string keyed a table or was asked its `%string-hash`, 0 before -- and for a string whose bytes
+  fold to 0, folded again. The bytes never change, so it cannot go stale; a seventh i32 is no heap
+  on wasmtime's 16-byte rounding (`.kb/wasm-gc-object-size.md`). `.kb/hash-tables.md`,
+  "Representation".
 
 ## Character accessors
 `FUNC_STR_CHAR_COUNT` (every `(length s)`), `FUNC_STR_CHAR_AT` (`(aref TYPE_STRING i)` directly;

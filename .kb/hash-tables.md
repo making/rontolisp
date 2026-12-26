@@ -225,7 +225,8 @@ traversal, never handed down per branch.
   `_hash`'s signature is fixed), refilled by the outermost entry, NOT restored on the way out. A
   symbol or string at depth zero folds its bytes before any of that
   (`WasmRuntimeBuilder.emitTopLevelStringFold`): 167 -> 99 instructions for a short key, a
-  speed-for-size trade, so not under `--optimize=size`.
+  speed-for-size trade, so not under `--optimize=size` (but in a module with a `%string-hash`
+  site, below).
 - The JSON decoder builds a parsed object's record itself through
   `WasmHashTableRuntimeBuilder.emitFlatInsert` and `emitEqualPlacementHash`: a change to either
   layout or the spread changes both (`.kb/json.md`, "The wasm-GC codec").
@@ -257,7 +258,9 @@ the class (`runtime/RontoHashTable`); WASM rebuilds it over wasm-GC arrays
   dict programs, 5-10% each.
 - **WASM: a string keeps its hash** in its `STRING_HASH_FIELD` (0 = not yet;
   `.kb/wasm-gc-strings.md`, "Representation"), free on wasmtime's 16-byte rounding
-  (`.kb/wasm-gc-object-size.md`).
+  (`.kb/wasm-gc-object-size.md`). In a module that asks `%string-hash` (the Java run time's) the
+  field is `String.hashCode()`'s number for the tables too, at every level: one fold, one memo
+  (`.kb/java-frontend.md`, "A string's hash is kept by the string object").
 - **WASM: a table of at most `SMALL_MAX` (8) keys is SMALL**, a record `[count, key0, value0, ...]` of
   odd length (flat is 4, trie 6), for every test but `equalp`. The pairs are scanned with no hash
   computed; the ninth key turns the table FLAT. `maphash` walks the record in place with its count

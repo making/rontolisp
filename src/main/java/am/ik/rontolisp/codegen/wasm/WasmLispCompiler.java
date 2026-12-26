@@ -2751,10 +2751,13 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	/**
 	 * TYPE_STRING's field for the hash of its bytes: what {@code _hash} folded them to
-	 * the first time the string keyed a table, 0 until then (and for the rare string
-	 * whose bytes fold to 0, which is folded again). The bytes of a TYPE_STRING never
-	 * change, so the field cannot go stale; it costs no heap on an engine that rounds an
-	 * object to 16 bytes ({@code .kb/wasm-gc-object-size.md}).
+	 * the first time the string keyed a table or was asked its {@code %string-hash}, 0
+	 * until then (and for the rare string whose bytes fold to 0, which is folded again).
+	 * One number for both: a module with a {@code %string-hash} site folds to
+	 * {@code String.hashCode()}'s ({@link WasmStringRuntimeBuilder#emitStringHash}). The
+	 * bytes of a TYPE_STRING never change, so the field cannot go stale; it costs no heap
+	 * on an engine that rounds an object to 16 bytes
+	 * ({@code .kb/wasm-gc-object-size.md}).
 	 */
 	static final int STRING_HASH_FIELD = 6;
 
@@ -5944,6 +5947,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Set by a computed symbol-name site (Ctx.symbolNameCompiled), read where the
 		// runtime intern table is decided.
 		boolean[] symbolNameCompiled = new boolean[1];
+		// Set by a %string-hash site (Ctx.stringHashCompiled), read where _hash is built.
+		boolean[] stringHashCompiled = new boolean[1];
 		// Filled by the array type tests (Ctx.arrayKindsAsked), read where _array_kind is
 		// built.
 		WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
@@ -6048,6 +6053,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.designatorFlow(designatorFlow)
 			.sleepCompiled(sleepCompiled)
 			.symbolNameCompiled(symbolNameCompiled)
+			.stringHashCompiled(stringHashCompiled)
 			.arrayKindsAsked(arrayKindsAsked)
 			.injectedRuntimeLambdas(injectedRuntimeLambdas)
 			.valueFuncIds(valueFuncIds)
@@ -10577,7 +10583,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmRuntimeBuilder.buildHashBody(this.usesInstances ? instanceTypeBase() : -1,
 						this.addressKeyedLayout, this.layoutFormat, hashDepthGlobalIndex, hashGasGlobalIndex,
 						this.charvecPossible, this.usesIdentityHashTables, !this.optimize.prefersSizeOverSpeed(),
-						this.bitVectorsPossible));
+						this.bitVectorsPossible, stringHashCompiled[0]));
 				code.addFunction(WasmHashTableRuntimeBuilder
 					.buildEntries(this.usesEqualpHashTables || this.usesIdentityHashTables));
 				// Modulo / remainder runtime helper bodies (FUNC_RAT_REM, FUNC_RAT_MOD)
@@ -15022,6 +15028,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] symbolNameCompiled;
 
 		/**
+		 * Whether a {@code %string-hash} site was emitted, so a string's hash field holds
+		 * that number and the module's {@code _hash} reads it as the site does. Shared by
+		 * every {@code Ctx}, like {@link #sleepCompiled}.
+		 */
+		boolean[] stringHashCompiled;
+
+		/**
 		 * What the array type tests ask of {@code _array_kind}. Shared by every
 		 * {@code Ctx}, like {@link #sleepCompiled}.
 		 */
@@ -16141,6 +16154,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.designatorFlow = builder.designatorFlow;
 			this.sleepCompiled = builder.sleepCompiled;
 			this.symbolNameCompiled = builder.symbolNameCompiled;
+			this.stringHashCompiled = builder.stringHashCompiled;
 			this.arrayKindsAsked = builder.arrayKindsAsked;
 			this.injectedRuntimeBody = builder.injectedRuntimeBody;
 			this.injectedRuntimeLambdas = builder.injectedRuntimeLambdas;
@@ -16321,6 +16335,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private boolean[] sleepCompiled = new boolean[1];
 
 			private boolean[] symbolNameCompiled = new boolean[1];
+
+			private boolean[] stringHashCompiled = new boolean[1];
 
 			private WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
 
@@ -16571,6 +16587,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.designatorFlow = proto.designatorFlow;
 				this.sleepCompiled = proto.sleepCompiled;
 				this.symbolNameCompiled = proto.symbolNameCompiled;
+				this.stringHashCompiled = proto.stringHashCompiled;
 				this.arrayKindsAsked = proto.arrayKindsAsked;
 				this.injectedRuntimeBody = proto.injectedRuntimeBody;
 				this.injectedRuntimeLambdas = proto.injectedRuntimeLambdas;
@@ -16768,6 +16785,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder symbolNameCompiled(boolean[] symbolNameCompiled) {
 				this.symbolNameCompiled = symbolNameCompiled;
+				return this;
+			}
+
+			Builder stringHashCompiled(boolean[] stringHashCompiled) {
+				this.stringHashCompiled = stringHashCompiled;
 				return this;
 			}
 

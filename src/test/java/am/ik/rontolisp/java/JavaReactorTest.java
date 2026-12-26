@@ -187,7 +187,7 @@ class JavaReactorTest {
 	 * {@code break} and a {@code continue}, a string of each kind of value, and the
 	 * library members the run time writes over a value that is an index or nil:
 	 * {@code substring}, {@code compareTo}, {@code indexOf} and {@code lastIndexOf},
-	 * {@code Integer.parseInt}, a {@code double}'s text.
+	 * {@code Integer.parseInt}, a {@code double}'s text; a string's {@code hashCode}.
 	 */
 	private static final String TALLY = """
 			public class Tally {
@@ -292,6 +292,10 @@ class JavaReactorTest {
 			    public static String text(double d) {
 			        return "" + d;
 			    }
+
+			    public static int hash(String s) {
+			        return s.hashCode();
+			    }
 			}
 			""";
 
@@ -309,7 +313,7 @@ class JavaReactorTest {
 			                + Tally.sum(4, 3));
 			        System.out.println(Tally.cut("Wasm ☃ text", 5) + " " + Tally.order("a☃", "ab") + " "
 			                + Tally.order("ab", "abc") + " " + Tally.find("banana", "ba") + " " + Tally.parse("-٤٢") + " "
-			                + Tally.text(1.0E-5));
+			                + Tally.text(1.0E-5) + " " + Tally.hash("") + " " + Tally.hash("a😀☺é"));
 			    }
 			}
 			""";
@@ -340,7 +344,8 @@ class JavaReactorTest {
 			    + Boolean(t.same(...text("ab"), ...text("abc"))) + " " + double(t.sum(4, 3)));
 			console.log(read(t.cut(...text("Wasm ☃ text"), 5)) + " " + t.order(...text("a☃"), ...text("ab")) + " "
 			    + t.order(...text("ab"), ...text("abc")) + " " + read(t.find(...text("banana"), ...text("ba"))) + " "
-			    + t.parse(...text("-٤٢")) + " " + read(t.text(1.0e-5)));
+			    + t.parse(...text("-٤٢")) + " " + read(t.text(1.0e-5)) + " " + t.hash(...text("")) + " "
+			    + t.hash(...text("a😀☺é")));
 			for (const call of [() => t.check(-1), () => t.at(...text("abc"), 5), () => t.sum(2, 2),
 			    () => t.divide(1n, 0n), () => t.cut(...text("abc"), 3), () => t.parse(...text("4x"))]) {
 			  try {
@@ -436,7 +441,7 @@ class JavaReactorTest {
 		Path tally = write("Tally.java", TALLY);
 		Path main = write("TallyMain.java", TALLY_MAIN);
 		String expected = "-2147483648 -9223372036854775808 15 -128\n1.4142135623730951 1 2 12 16\n"
-				+ "3 Hello, Wasm ☃ -7 true ☺ 9731 true false 1.5\n☃ text 9633 -1 0 -1 0 -42 1.0E-5\n";
+				+ "3 Hello, Wasm ☃ -7 true ☺ 9731 true false 1.5\n" + "☃ text 9633 -1 0 -1 0 -42 1.0E-5 0 1793641075\n";
 		assertThat(jdk(main)).isEqualTo(expected);
 		scalarRefused("Point.java", """
 				public class Point {
@@ -473,9 +478,9 @@ class JavaReactorTest {
 		HostBoundaryRuns.cli(tally.toString(), "-o", this.dir.resolve("tally.wasm").toString(), "--no-gc");
 		write("package.json", "{ \"type\": \"module\" }\n");
 		write("tally-host.js", TALLY_HOST);
-		assertThat(HostBoundaryRuns.node(this.dir, "tally-host.js"))
-			.isEqualTo(expected + "RuntimeError\n".repeat(6) + "0 add at check count cut divide find greet memory next"
-					+ " odds order parse root same sum tally text unsigned\n");
+		assertThat(HostBoundaryRuns.node(this.dir, "tally-host.js")).isEqualTo(
+				expected + "RuntimeError\n".repeat(6) + "0 add at check count cut divide find greet hash memory next"
+						+ " odds order parse root same sum tally text unsigned\n");
 	}
 
 	/** A program --no-gc refuses, with where and why. */

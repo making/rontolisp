@@ -4453,10 +4453,10 @@ public final class LispNames {
 	/**
 	 * The {@code %string-hash} internal primitive: {@code (%string-hash string)} answers
 	 * the hash {@link String#hashCode()} specifies of a string's UTF-16 units, as a
-	 * signed 32-bit integer. The interpreter and the JVM only, whose Java run time it
-	 * serves: many threads ask there, so no table of the program's keeps the hashes
-	 * ({@code .kb/java-frontend.md}, "One thread of a component"). Never read from
-	 * source.
+	 * signed 32-bit integer. The string itself keeps it -- a WASM one in the field an
+	 * {@code equal} table's look-up reads too -- so no table of the program's does; a
+	 * string of {@code --no-gc} keeps none and is read each time
+	 * ({@code .kb/java-frontend.md}). Never read from source.
 	 */
 	public static final String STRING_HASH = "%STRING-HASH";
 
