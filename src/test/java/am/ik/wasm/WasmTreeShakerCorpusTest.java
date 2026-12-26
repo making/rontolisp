@@ -160,12 +160,15 @@ class WasmTreeShakerCorpusTest {
 			byte[] laddered = WasmLadderArms.rewrite(ordered);
 			assertThat(laddered.length).as("the ladders' arms must shrink the module (noWasi=%s)", noWasi)
 				.isLessThan(ordered.length);
-			// The functions and globals renumbered by use, the compile path's last step:
-			// a
-			// permutation too, so it may never grow the module either.
-			byte[] indexed = WasmIndexOrder.reorder(laddered).module();
-			assertThat(indexed.length).as("the index order must not grow the module (noWasi=%s)", noWasi)
+			// The functions and globals renumbered by use: a permutation too, so it may
+			// never grow the module either. Nor may the boxed constants asked again in
+			// front of it, the compile path's last steps.
+			byte[] ranked = WasmIndexOrder.reorder(laddered).module();
+			assertThat(ranked.length).as("the index order must not grow the module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(laddered.length);
+			byte[] indexed = WasmIndexOrder.reorder(WasmI31Constants.settle(laddered)).module();
+			assertThat(indexed.length).as("the boxed constants settled must not grow the module (noWasi=%s)", noWasi)
+				.isLessThanOrEqualTo(ranked.length);
 			// The runs of instructions made functions, with no function kept whole: what
 			// the size level runs over its own module, here over every body the default
 			// level leaves, each made function typed by the pass's own walk and put
@@ -203,6 +206,11 @@ class WasmTreeShakerCorpusTest {
 			byte[] smallest = await(smallestCompile);
 			assertThat(smallest.length).as("--optimize=size should not exceed the default level (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(optimized.length);
+			// The passes in front of the last one take a constant's places away and leave
+			// its arguments written out.
+			assertThat(WasmI31Constants.settle(smallest))
+				.as("no boxed constant is left where another place takes fewer bytes (noWasi=%s)", noWasi)
+				.isSameAs(smallest);
 			if (tools) {
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(smallest, "size-" + mode))));
 			}

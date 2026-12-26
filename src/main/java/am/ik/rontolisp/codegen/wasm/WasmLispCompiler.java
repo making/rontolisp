@@ -12443,6 +12443,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// stored there (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
 		// Behind the passes that read an instruction next to the load it takes.
 		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
+		// Then the boxed constants again: the bodies' passes took places of the ones that
+		// have a global away and left the arguments written out.
+		shaken = am.ik.wasm.WasmI31Constants.settle(shaken);
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes
 		// (.kb/optimize-dead-code-elimination.md, "The indices by use").
