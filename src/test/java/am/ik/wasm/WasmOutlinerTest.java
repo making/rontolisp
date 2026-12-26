@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 
 import am.ik.wasm.WasmCodeModel.FuncType;
@@ -245,25 +246,36 @@ class WasmOutlinerTest {
 	@Test
 	void aRunLeavesItsFunctionWhereNothingOfItRunsBehind() {
 		// The function ends with the run or returns behind it, the blocks around it end
-		// with the function and a branch goes there, or the arm it stands in does. The
-		// place is a tail call, and what stood behind it to leave by is gone.
+		// with the function and a branch goes there, or the arm it stands in does: one
+		// run, whatever labels it leaves by. The place is a tail call, and what stood
+		// behind it to leave by is gone.
 		int[] blocks = bytes(0x02, I32, 0x02, I32);
+		int[] arm = bytes(GET, 0, 0x04, I32);
 		int[] otherArm = bytes(0x05, 0x41, 7, 0x0B);
-		assertLeaves(bytes(), 0, bytes(), bytes());
-		assertLeaves(bytes(), 0, bytes(0x0F), bytes());
-		assertLeaves(blocks, 1, bytes(0x0C, 0, 0x0B, 0x0B), bytes(0x0B, 0x0B));
-		assertLeaves(bytes(GET, 0, 0x04, I32), 1, otherArm, otherArm);
+		int[] call = bytes(GET, 0, TAIL_CALL, 4);
+		byte[] module = module(all(1, 4), List.of(body(leaving(0, 0)), body(leaving(1, 0), bytes(0x0F)),
+				body(blocks, leaving(2, 1), bytes(0x0C, 0, 0x0B, 0x0B)), body(arm, leaving(3, 1), otherArm)));
+		validate(module);
+		byte[] outlined = outlined(module);
+		validate(outlined);
+		List<byte[]> entries = entries(outlined);
+		assertThat(entries).hasSize(5);
+		assertThat(entries.get(0)).isEqualTo(body(bytes(0x41, 0), call));
+		assertThat(entries.get(1)).isEqualTo(body(bytes(0x41, 1), call));
+		assertThat(entries.get(2)).isEqualTo(body(blocks, bytes(0x41, 2), call, bytes(0x0B, 0x0B)));
+		assertThat(entries.get(3)).isEqualTo(body(arm, bytes(0x41, 3), call, otherArm));
+		assertThat(entries.get(4)).isEqualTo(body(bytes(GET, 0), exits(1, 0)));
+
 		// Not where the function goes on, nor under a catch of it, which what is thrown
 		// behind a tail call would pass by.
-		byte[] on = module(all(1, 4),
-				IntStream.range(0, 4)
-					.mapToObj(k -> place(joined(bytes(0x41, 9), exits(0, 0)), k, bytes(0x6A)))
-					.toList());
-		validate(on);
-		assertThat(outlined(on)).isSameAs(on);
-		byte[] caught = leaving(bytes(0x02, 0x40, Instruction.TRY_TABLE, I32, 1, 0x02, 0), 2,
-				bytes(0x0F, 0x0B, 0x0F, 0x0B, 0x41, 7));
-		assertThat(outlined(caught)).isSameAs(caught);
+		int[] caught = bytes(0x02, 0x40, Instruction.TRY_TABLE, I32, 1, 0x02, 0);
+		for (IntFunction<byte[]> staying : List.<IntFunction<byte[]>>of(k -> place(leaving(9, 0), k, bytes(0x6A)),
+				k -> body(caught, leaving(k, 2), bytes(0x0F, 0x0B, 0x0F, 0x0B, 0x41, 7)))) {
+			byte[] stays = module(all(1, 4), IntStream.range(0, 4).mapToObj(staying).toList());
+			validate(stays);
+			assertThat(outlined(stays)).isSameAs(stays);
+		}
+
 		// Four bytes are a run there, its call leaving no frame, and none elsewhere.
 		int[] scale = bytes(0x41, 0xE8, 0x07, 0x6C);
 		assertThat(entries(outlined(
@@ -274,34 +286,18 @@ class WasmOutlinerTest {
 			.hasSize(16);
 	}
 
-	private static void assertLeaves(int[] before, int label, int[] behind, int[] left) {
-		byte[] outlined = outlined(leaving(before, label, behind));
-		validate(outlined);
-		List<byte[]> entries = entries(outlined);
-		assertThat(entries).hasSize(5);
-		for (int k = 0; k < 4; k++) {
-			assertThat(entries.get(k)).isEqualTo(body(before, bytes(0x41, k, GET, 0, TAIL_CALL, 4), left));
-		}
-		assertThat(entries.get(4)).isEqualTo(body(bytes(GET, 0), exits(1, 0)));
+	// A constant and what leaves with it.
+	private static int[] leaving(int constant, int label) {
+		return joined(bytes(0x41, constant), exits(0, label));
 	}
 
-	// Four functions of a constant of their own and a run that leaves them.
-	private static byte[] leaving(int[] before, int label, int[] behind) {
-		List<byte[]> bodies = new ArrayList<>();
-		for (int k = 0; k < 4; k++) {
-			bodies.add(body(before, bytes(0x41, k), exits(0, label), behind));
-		}
-		byte[] module = module(all(1, 4), bodies);
-		validate(module);
-		return module;
-	}
-
-	// Adds the local to the value on the stack and leaves by the label, a tail call, a
-	// return and a tail call through a reference; function 0, which is one of the four,
-	// it calls besides.
+	// Adds the local to the value on the stack and leaves by the label, from outside
+	// every block of its own and from inside two, by a return, by a tail call behind a
+	// call that comes back, function 0 holding it too, and by one through a reference.
 	private static int[] exits(int local, int label) {
 		return bytes(GET, local, 0x6A, GET, local, 0x0D, label, 0x04, I32, GET, local, CALL, 0, TAIL_CALL, 0, 0x05, GET,
-				local, 0x04, 0x40, GET, local, 0x0F, 0x0B, GET, local, 0xD2, 0, Instruction.RETURN_CALL_REF, 1, 0x0B);
+				local, 0x04, 0x40, GET, local, 0x0C, label + 2, 0x0B, GET, local, 0x04, 0x40, GET, local, 0x0F, 0x0B,
+				GET, local, 0xD2, 0, Instruction.RETURN_CALL_REF, 1, 0x0B);
 	}
 
 	@Test

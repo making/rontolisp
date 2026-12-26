@@ -1103,15 +1103,18 @@ public final class WasmOutliner {
 				if (!cold && recurses && guarded || !fn.taken.get(j) || depth == 0 && j > i && fn.tailCall(j - 1)) {
 					break;
 				}
+				boolean recursed = recurses;
+				long front = hash;
+				long ih = fn.hash[j];
 				if (Window.leavesFrom(in, depth)) {
 					if (guarded || in.isBranch() && !fn.leaving.get(j)) {
 						break;
 					}
 					out = true;
+					if (in.isBranch()) {
+						ih = leavingHash(in);
+					}
 				}
-				boolean recursed = recurses;
-				long front = hash;
-				long ih = fn.hash[j];
 				int size = in.end - in.start;
 				if (in.isOpener()) {
 					if (op == Instruction.TRY_TABLE && !landsInside(in, depth)) {
@@ -1170,10 +1173,6 @@ public final class WasmOutliner {
 							ih = ((long) op << 32 | slot) * 0x100000001b3L + typeHash(fn.locals[x]);
 						}
 						default -> {
-							if (in.isBranch() && in.a >= depth) {
-								// A branch out of the function made of the window.
-								ih = (31L * op + in.sub) * 31L + (in.cast == null ? 0 : in.cast.hashCode());
-							}
 						}
 					}
 					if (depth == 0) {
@@ -1237,6 +1236,15 @@ public final class WasmOutliner {
 	private static long mixed(long hash, long value) {
 		long mixed = (hash ^ value) * 0xff51afd7ed558ccdL;
 		return mixed ^ mixed >>> 32;
+	}
+
+	// A branch but for its label: out of a window it leaves the function made of it,
+	// whatever the label is where the window stands.
+	private static long leavingHash(Instr branch) {
+		long hash = mixed(branch.op, branch.sub);
+		WasmCodeModel.CastBranch cast = branch.cast;
+		return cast == null ? hash : mixed(mixed(hash, 2L * cast.from() + (cast.fromNullable() ? 1 : 0)),
+				2L * cast.to() + (cast.toNullable() ? 1 : 0));
 	}
 
 	private static long typeHash(ValType t) {

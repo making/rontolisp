@@ -1973,8 +1973,11 @@ The runs that leave their function, measured 2026-12-27 over `4f0828e12` (raw / 
 No module is larger raw: of 30 Java examples 25 are smaller at `size` and at `closed` (5,144,713 ->
 5,120,772 and 4,297,938 -> 4,274,237 B together, gzip +240 and +691) and 5 the same bytes, and 13 of
 13 are smaller at the default level. The size corpus prints the same lines, Boot's Worker answers as
-before, a warm request of it as fast. The pass takes no longer. What a part is worth, bytes of
-spring-di at size / hello-clack / Boot's Worker (- not taken):
+before, a warm request of it as fast (8.05 and 8.07 ms for six, node 24). CPU over the modules
+before, wasmtime 51, medians of 5 to 31 rounds: at size `Macro` 0.99, `FieldBench` 1.00, `TestBench`
+0.99, mlp 0.97, nn-vec 0.99, a cl-ppcre scan 0.99; at the default level `untyped.lisp` 0.99, `Macro`
+1.00, `TestBench` 0.99. The last steps of spring-di's compile at size take 5.2 -> 5.4 s. What a part
+is worth, bytes of spring-di at size / hello-clack / Boot's Worker (- not taken):
 
 | part | bytes |
 | --- | --- |
@@ -1982,7 +1985,7 @@ spring-di at size / hello-clack / Boot's Worker (- not taken):
 | the ends through an `else`, an `end` or a `br` | 44 / 517 / - (the corpus 4,879) |
 | returns and tail calls inside | 2,535 / 332 / - |
 | a `try_table` that catches into the run | 131 / 290 / - (the corpus 9,646) |
-| branches to where the function returns | 110 / 25 / 597 |
+| branches to where the function returns, one whatever label they have (`leavingHash`) | 110 / 25 / 597 |
 | 4 body bytes a place for 6 | 547 / 756 / 2,474 |
 
 Not taken: a run that ends in a `throw`, its place a tail call (1 B of spring-di), or in an
