@@ -126,6 +126,19 @@ compiles it to `x` alone outside EH mode and where no mutable character vector c
 (`Ctx.charvecPossible`). `(setf subseq)` is `replace`'s. ci-spec `replace-into-a-list`,
 `string-stores-and-row-major-subscripts-name-the-operator`.
 
+**Constructor stores and `vector-push` (2026-12-26)**: `vector-push` / `vector-push-extend` name
+themselves; an extend checks before growing, a full `vector-push` answers nil without the check (as
+the interpreter does). `make-string` (lowers to `make-array`) and a rank-1 character `make-array`'s
+`:initial-element` / `:initial-contents` report `MAKE-ARRAY` (initial-contents checks under
+`MAKE-ARRAY`, not the unnamed `coerce`); `adjust-array`'s `:initial-element` reports `ADJUST-ARRAY`. A
+rank-0 or rank-2+ character array is an ordinary general array and takes any element
+(`LispMacroExpander.rankOneDimensionSpec`; wasm tests `dimsArr.length == 1` when dims is a runtime
+value). JVM: the check is in `_charVecMake`'s rank-1 branch and `_vectorPush` / `_vectorPushExtend`.
+**wasm `vector-push` is inline per site, not a runtime helper**: its check is inline too (EH mode and
+`charvecPossible` only), so `--optimize=size` grew (raw / `gzip -9`): hello-clack 346552 / 174773 ->
+346713 / 174857, hello-ningle 725844 / 348323 -> 726198 / 348548, httpbin unchanged, spring-di
+1052124 / 625376 -> 1052189 / 625466.
+
 The array arm is ONE loop over either source, a cursor or an `aref`: the check in two loops was two
 checks and two copies of the store. The element is bound in front of the store, whose three arms each
 compile their value. The wide helpers copy a string literal and call the array ones: a `concatenate` of three

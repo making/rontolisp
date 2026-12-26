@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import am.ik.jvm.ConstantPool;
 import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.ArrayGrowth;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.compiler.OperandTypes;
 
@@ -1063,6 +1064,8 @@ final class JvmArrayRuntimeBuilder {
 		vp.aconst_null();
 		vp.areturn();
 		vp.labelBinding(vpStore);
+		emitCharVectorValueCheck(vp, cp, selfClass, arrayListClass, objectArrayClass, alGet, 0, 1,
+				LispNames.VECTOR_PUSH);
 		emitStoreAtFillPointerAndAdvance(vp, rmSet, longValueOf, 0, 1, 2, 3);
 		methods.add(new ArrayMethod(cp.utf8Entry(VECTOR_PUSH), cp.utf8Entry(VECTOR_PUSH_DESC), vp));
 
@@ -1100,6 +1103,10 @@ final class JvmArrayRuntimeBuilder {
 		// was omitted. Locals: 0 = val, 1 = arr, 2 = ext, 3 = header,
 		// 4 = fp (int), 5 = cap (int), 6 = ext (int), 7 = newCap (int), 8 = the fill.
 		MethodCode vpe = new MethodCode();
+		// The value is checked before anything grows: an error leaves the vector as it
+		// was.
+		emitCharVectorValueCheck(vpe, cp, selfClass, arrayListClass, objectArrayClass, alGet, 0, 1,
+				LispNames.VECTOR_PUSH_EXTEND);
 		emitLoadHeader(vpe, arrayListClass, objectArrayClass, alGet, 1);
 		vpe.astore(3);
 		emitLoadFillPointer(vpe, longClass, longIntValue, 3);
@@ -2245,6 +2252,9 @@ final class JvmArrayRuntimeBuilder {
 		cv.aaload();
 		cv.ifnonnull(cvGeneral);
 		cv.labelBinding(cvRank1);
+		// A rank-1 character array is a string: its :initial-element is a character.
+		// Above rank 1 the general array takes any (the cvGeneral branch below).
+		emitCharValueCheck(cv, cp, selfClass, 1, LispNames.MAKE_ARRAY);
 		cv.aload(0);
 		cv.aload(1);
 		cv.aload(2);
@@ -4011,6 +4021,65 @@ final class JvmArrayRuntimeBuilder {
 		a.invokestatic(JvmOperandTypeRuntime.self(cp, selfClass, JvmOperandTypeRuntime.OP_TYPE_ERR,
 				JvmOperandTypeRuntime.OP_TYPE_ERR_DESC));
 		a.athrow();
+	}
+
+	// Throws _opTypeErr(_teRaw(val, "CHARACTER"), operator, FUNNEL_TYPE) unless the value
+	// in valSlot is a character (a length-1 int[]): a string constructor's
+	// :initial-element check.
+	private static void emitCharValueCheck(MethodCode a, ConstantPool cp, ClassEntry selfClass, int valSlot,
+			String operator) {
+		MethodCode.Label ok = a.newLabel();
+		a.aload(valSlot);
+		a.instanceOf(cp.classEntry("[I"));
+		a.ifne(ok);
+		a.aload(valSlot);
+		a.ldc(cp.stringEntry(OperandTypes.Kind.CHARACTER.name()));
+		a.invokestatic(JvmOperandTypeRuntime.self(cp, selfClass, JvmOperandTypeRuntime.TE_RAW,
+				JvmOperandTypeRuntime.TE_RAW_DESC));
+		a.ldc(cp.stringEntry(operator));
+		a.ldc(cp.stringEntry(OperandTypes.FUNNEL_TYPE));
+		a.invokestatic(JvmOperandTypeRuntime.self(cp, selfClass, JvmOperandTypeRuntime.OP_TYPE_ERR,
+				JvmOperandTypeRuntime.OP_TYPE_ERR_DESC));
+		a.athrow();
+		a.labelBinding(ok);
+	}
+
+	// Checks the value in valSlot is a character (a length-1 int[]) unless the vector in
+	// arrSlot is no mutable character vector (a header of length 4, or 7 for a displaced
+	// string view) -- %check-character's store-into-array shape: a non-character is
+	// _opTypeErr(_teRaw(val, "CHARACTER"), operator, FUNNEL_TYPE), every other store
+	// takes anything.
+	private static void emitCharVectorValueCheck(MethodCode a, ConstantPool cp, ClassEntry selfClass,
+			ClassEntry arrayListClass, ClassEntry objectArrayClass, MethodRefEntry alGet, int valSlot, int arrSlot,
+			String operator) {
+		MethodCode.Label ok = a.newLabel();
+		MethodCode.Label refused = a.newLabel();
+		MethodCode.Label notFour = a.newLabel();
+		a.aload(valSlot);
+		a.instanceOf(cp.classEntry("[I"));
+		a.ifne(ok);
+		emitLoadHeader(a, arrayListClass, objectArrayClass, alGet, arrSlot);
+		a.arraylength();
+		a.dup();
+		a.loadConstant(4);
+		a.if_icmpne(notFour);
+		a.pop();
+		a.goto_(refused);
+		a.labelBinding(notFour);
+		a.loadConstant(7);
+		a.if_icmpeq(refused);
+		a.goto_(ok);
+		a.labelBinding(refused);
+		a.aload(valSlot);
+		a.ldc(cp.stringEntry(OperandTypes.Kind.CHARACTER.name()));
+		a.invokestatic(JvmOperandTypeRuntime.self(cp, selfClass, JvmOperandTypeRuntime.TE_RAW,
+				JvmOperandTypeRuntime.TE_RAW_DESC));
+		a.ldc(cp.stringEntry(operator));
+		a.ldc(cp.stringEntry(OperandTypes.FUNNEL_TYPE));
+		a.invokestatic(JvmOperandTypeRuntime.self(cp, selfClass, JvmOperandTypeRuntime.OP_TYPE_ERR,
+				JvmOperandTypeRuntime.OP_TYPE_ERR_DESC));
+		a.athrow();
+		a.labelBinding(ok);
 	}
 
 	// Pushes the int product of the boxed Long dimension sizes of the header in
