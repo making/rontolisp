@@ -1599,6 +1599,22 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite("(replace *v* *w* :start1 i :start2 1 :end2 4)")).isLessThan(120);
 		assertThat(marginalBytesPerSite("(fill *v* i :start 1)")).isLessThan(120);
 		assertThat(marginalBytesPerSite("(map-into *v* #'1+ *w*)")).isLessThan(120);
+		// A push is a call of the one function that checks the value, grows and reports
+		// (.kb/adjustable-arrays.md), 2 to 28 bytes against 110 and 314 with all of that
+		// at the site; and a character vector's literal contents are the string they
+		// spell, 2 bytes against 186 for the list and its check.
+		String characters = """
+				(defvar *v* (make-array 8 :element-type 'character :fill-pointer 0))
+				(print (handler-case (car *v*) (type-error () 1)))
+				""";
+		for (String site : List.of("(vector-push i *v*)", "(vector-push-extend i *v* 3)",
+				"(setq *v* (make-array 3 :element-type 'character :initial-contents '(#\\a #\\b #\\c)))")) {
+			assertThat(marginalBytesPerSite(characters, site, OptimizeLevel.DEFAULT)).as(site).isLessThan(60);
+		}
+		// What a module's calls ask is what its copy of that function is made of: one
+		// that only calls vector-push carries no growth, measured 398 bytes.
+		assertThat(compileWithSites(characters, "(vector-push i *v*)", 1, OptimizeLevel.SIZE).length)
+			.isLessThan(compileWithSites(characters, "(vector-push-extend i *v*)", 1, OptimizeLevel.SIZE).length - 300);
 	}
 
 	@Test

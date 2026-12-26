@@ -2084,6 +2084,18 @@ final class WasmJsonRuntimeBuilder {
 			return this;
 		}
 
+		Asm globalGet(int global) {
+			this.w.write(Instruction.GET_GLOBAL);
+			this.w.writeUnsignedLeb128(global);
+			return this;
+		}
+
+		Asm globalSet(int global) {
+			this.w.write(Instruction.SET_GLOBAL);
+			this.w.writeUnsignedLeb128(global);
+			return this;
+		}
+
 		Asm ret() {
 			return op(Instruction.RETURN);
 		}
@@ -2257,8 +2269,21 @@ final class WasmJsonRuntimeBuilder {
 			return this;
 		}
 
+		Asm structSet(int type, int field) {
+			gc(Instruction.STRUCT_SET);
+			this.w.writeUnsignedLeb128(type);
+			this.w.writeUnsignedLeb128(field);
+			return this;
+		}
+
 		Asm structNew(int type) {
 			gc(Instruction.STRUCT_NEW);
+			this.w.writeUnsignedLeb128(type);
+			return this;
+		}
+
+		Asm arrayNew(int type) {
+			gc(Instruction.ARRAY_NEW);
 			this.w.writeUnsignedLeb128(type);
 			return this;
 		}

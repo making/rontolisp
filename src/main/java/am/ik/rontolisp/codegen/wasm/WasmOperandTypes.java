@@ -1,6 +1,8 @@
 package am.ik.rontolisp.codegen.wasm;
 
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Asm;
+import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Kind;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.wasm.Instruction;
@@ -976,74 +978,32 @@ final class WasmOperandTypes {
 	 * @return the function body
 	 */
 	static byte[] buildFillPointerCheckBody(@Nullable Texts texts, int operatorGlobal, boolean identityHash) {
-		java.io.ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		WasmWriter w = new WasmWriter(body);
 		if (texts == null || operatorGlobal < 0) {
-			w.write(0); // no extra locals
-			w.write(Instruction.UNREACHABLE);
-			w.write(Instruction.END);
-			return body.toByteArray();
+			return new Asm(2).op(Instruction.UNREACHABLE).finish();
 		}
-		// params: the value, the i31 id; extra local $header ((ref null eq))
-		w.writeUnsignedLeb128(1);
-		w.writeUnsignedLeb128(1);
-		w.writeRefType(true, Type.EQ);
+		Asm a = new Asm(2);
+		int value = 0;
+		int operator = 1;
+		int header = a.local(Kind.CONS);
 		// The answer first: a cell whose header is (dims . ((fp . ...) . data)) -- a
 		// hash table shares the cell box, its header car an i31 count -- with an i31 fp.
-		getLocal(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.TEE_LOCAL);
-		w.writeUnsignedLeb128(2);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, 2);
-		consGet(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, 2);
-		consGet(w, 1);
-		consGet(w, 0);
-		consGet(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, 2);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
+		a.blockEq("refused");
+		a.get(value).brOnCastFail("refused", WasmLispCompiler.TYPE_CELL).structGet(WasmLispCompiler.TYPE_CELL, 0);
+		a.brOnCastFail("refused", WasmLispCompiler.TYPE_CONS).tee(header).structGet(WasmLispCompiler.TYPE_CONS, 0);
+		a.brOnCastFail("refused", WasmLispCompiler.TYPE_HASH_BUCKETS).op(Instruction.DROP);
+		a.get(header).structGet(WasmLispCompiler.TYPE_CONS, 1);
+		a.refCast(WasmLispCompiler.TYPE_CONS).structGet(WasmLispCompiler.TYPE_CONS, 0);
+		a.refCast(WasmLispCompiler.TYPE_CONS).structGet(WasmLispCompiler.TYPE_CONS, 0);
+		a.brOnCastFail("refused", Type.I31).op(Instruction.DROP).get(header).ret();
+		a.end().op(Instruction.DROP);
 		// The refusal: _arr_check_rank(value, ANY_RANK | id << 8) lands ARRAY for a
 		// value that is no array; any array left is the compound type's.
-		getLocal(w, 0);
-		getLocal(w, 1);
-		i31Get(w);
-		i32Const(w, 8);
-		w.write(Instruction.I32_SHL);
-		i32Const(w, WasmArrayRuntimeBuilder.ANY_RANK);
-		w.write(Instruction.I32_OR);
-		call(w, WasmLispCompiler.FUNC_ARR_CHECK_RANK);
-		w.write(Instruction.DROP);
-		getLocal(w, 1);
-		i31Get(w);
-		w.write(Instruction.SET_GLOBAL);
-		w.writeUnsignedLeb128(operatorGlobal);
-		getLocal(w, 0);
-		texts.emitType(w, OperandTypes.FILL_POINTER_VECTOR_TYPE, identityHash);
-		call(w, WasmLispCompiler.FUNC_TYPE_ERR_OF);
-		w.write(Instruction.UNREACHABLE);
-		w.write(Instruction.END);
-		return body.toByteArray();
+		a.get(value).get(operator).unI31().i32(8).op(Instruction.I32_SHL);
+		a.i32(WasmArrayRuntimeBuilder.ANY_RANK).op(Instruction.I32_OR);
+		a.call(WasmLispCompiler.FUNC_ARR_CHECK_RANK).op(Instruction.DROP);
+		a.get(operator).unI31().globalSet(operatorGlobal).get(value);
+		texts.emitType(a.w, OperandTypes.FILL_POINTER_VECTOR_TYPE, identityHash);
+		return a.call(WasmLispCompiler.FUNC_TYPE_ERR_OF).op(Instruction.UNREACHABLE).finish();
 	}
 
 	/**

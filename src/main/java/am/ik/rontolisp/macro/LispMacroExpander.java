@@ -53922,6 +53922,12 @@ public final class LispMacroExpander {
 				|| isLiteralRankZeroDimensionSpec(dimsSpec)) {
 			return null;
 		}
+		// Characters the program spells are a string it spells, with nothing to check.
+		boolean rankOne = isRankOneDimensionSpec(dimsSpec);
+		LispString literal = rankOne ? literalCharacters(contents) : null;
+		if (literal != null && dimsSpec instanceof LispInteger size && size.value() == literal.length()) {
+			return callOf(LispNames.STR_FRESH, literal);
+		}
 		// (let* ((__mca_n n) (__mca_c c) (__mca_d dimension) (__mca_l length))
 		// (if (/= __mca_l __mca_d) (error ...))
 		// (if (stringp __mca_c) (subseq __mca_c 0) (%str-fresh <string of __mca_c>)))
@@ -53934,16 +53940,17 @@ public final class LispMacroExpander {
 		LispVal copy = fmtCall(LispNames.SUBSEQ, cVar, new LispInteger(0));
 		LispVal elements = makeIf(callOf(LispNames.LISTP, cVar), cVar, vectorElementsOrTypeError(cVar, true));
 		LispVal convert = callOf(LispNames.STR_FRESH, stringOfList(elements, LispNames.MAKE_ARRAY));
-		LispVal body = makeProgn(List.of(initialContentsShapeCheck(lVar, dVar, new LispInteger(0)),
-				makeIf(callOf(LispNames.STRINGP, cVar), copy, convert)));
+		LispVal string = literal != null ? callOf(LispNames.STR_FRESH, cVar)
+				: makeIf(callOf(LispNames.STRINGP, cVar), copy, convert);
+		LispVal body = makeProgn(List.of(initialContentsShapeCheck(lVar, dVar, new LispInteger(0)), string));
 		// The dims form is an integer or a one-element list here: a literal multi-element
 		// list was declined above.
 		LispVal dimension = makeIf(callOf(LispNames.CONSP, nVar), callOf(LispNames.CAR, nVar), nVar);
 		LispVal dBinding = listToCons(List.of(dVar, dimension));
 		LispVal lBinding = listToCons(List.of(lVar, callOf(LispNames.LENGTH, cVar)));
-		if (isRankOneDimensionSpec(dimsSpec)) {
+		if (rankOne) {
 			LispVal bindings = listToCons(List.of(listToCons(List.of(nVar, dimsSpec)),
-					listToCons(List.of(cVar, contents)), dBinding, lBinding));
+					listToCons(List.of(cVar, literal != null ? literal : contents)), dBinding, lBinding));
 			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, body));
 		}
 		// A dims value whose rank is only known at run time: a rank other than 1 is no
@@ -53959,6 +53966,35 @@ public final class LispMacroExpander {
 				List.of(listToCons(List.of(nVar, dimsSpec)), listToCons(List.of(cVar, contents))));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings,
 				makeIf(notRankOne, initialContentsFill(allocation, nVar, nVar, cVar), stringCopy)));
+	}
+
+	/**
+	 * The string a literal {@code :initial-contents} spells: a string, a quoted list of
+	 * characters or a {@code list} call over them. Null for any other contents, and for
+	 * two surrogate halves side by side, which a string holds as one character.
+	 */
+	private static @Nullable LispString literalCharacters(LispVal contents) {
+		if (contents instanceof LispString string) {
+			return string;
+		}
+		if (!(contents instanceof LispCons form) || !(form.car() instanceof LispSymbol op)) {
+			return null;
+		}
+		LispVal elements = LispNames.LIST.equals(op.name()) ? form.cdr()
+				: LispNames.QUOTE.equals(op.name()) && form.cdr() instanceof LispCons quoted ? quoted.car() : null;
+		if (!(elements instanceof LispCons list) || !list.isProperList()) {
+			return null;
+		}
+		StringBuilder text = new StringBuilder();
+		List<LispVal> characters = list.toList();
+		for (LispVal character : characters) {
+			if (!(character instanceof LispChar c)) {
+				return null;
+			}
+			text.appendCodePoint(c.codePoint());
+		}
+		LispString string = new LispString(text.toString());
+		return string.length() == characters.size() ? string : null;
 	}
 
 	/**

@@ -8,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.FloatWidth;
 import am.ik.rontolisp.compiler.UnsupportedFloatWidth;
-import am.ik.rontolisp.ArrayGrowth;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.LispBFloat16Array;
 import am.ik.rontolisp.LispChar;
@@ -3913,64 +3912,87 @@ final class WasmArrayCompiler {
 		// (vector-push value vector): store value at the fill pointer and return the
 		// index used, or nil when the vector is full.
 		requireArgs(cons, 3, "vector-push expects a value and a vector");
+		compilePush(cons.toList(), true, ctx);
+	}
+
+	static void compileVectorPushExtend(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		// (vector-push-extend value vector [extension]): like vector-push but grows the
+		// data array (by at least extension elements, minimum 1) when the vector is
+		// full, updating the stored dimension size.
 		List<LispVal> args = cons.toList();
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		int valSlot = setTemp(ctx);
-		WasmExprCompiler.compileExpr(args.get(2), ctx);
-		int cellSlot = setTemp(ctx);
-		getLocal(ctx, cellSlot);
-		emitFillPointerHeader(ctx);
-		int headerSlot = setTemp(ctx);
-		int metaSlot = ctx.allocTemp();
-		getLocal(ctx, headerSlot);
-		getMeta(ctx);
-		setLocal(ctx, metaSlot);
-		emitRequireFillPointer(ctx, metaSlot);
-		// if fp >= dims[0] -> nil, else store and advance
-		getLocal(ctx, metaSlot);
-		castConsGet(ctx, 0);
-		WasmEmitHelper.castI31GetS(ctx);
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 0);
-		castBuckets(ctx);
-		i32Const(ctx, 0);
-		arrayGet(ctx);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_GE_S);
-		ctx.writer.write(Instruction.IF);
-		ctx.writer.writeRefType(true, Type.EQ);
-		refNull(ctx);
-		ctx.writer.write(Instruction.ELSE);
-		emitVectorPushCharCheck(ctx, valSlot, cellSlot);
-		emitStoreAtFillPointerAndAdvance(ctx, headerSlot, metaSlot, valSlot);
-		ctx.writer.write(Instruction.END);
+		if (args.size() < 3 || args.size() > 4) {
+			throw new UnsupportedOperationException(
+					"vector-push-extend expects 2 or 3 arguments, got " + (args.size() - 1));
+		}
+		compilePush(args, false, ctx);
 	}
 
 	/**
-	 * Emits the check a mutable character vector makes on a value vector-push /
-	 * vector-push-extend stores into the vector in arraySlot: {@code (%check-character
-	 * val 'op array)}, the operator the enclosing call names. EH mode only, and nothing
-	 * where no mutable character vector can exist
-	 * ({@link WasmCharCompiler#compileCheckCharacter}).
+	 * Compiles a push: a call of {@code _vec_push}
+	 * ({@link WasmBulkRuntimeBuilder#VEC_PUSH}), the one function that checks, grows and
+	 * reports for every site of a module. At the speed levels a
+	 * {@code vector-push-extend} with no extension to evaluate gives a vector with room
+	 * the element inline in front of it.
+	 * @param args the form, its operator first
+	 * @param fixed whether a full vector answers nil rather than growing
 	 * @param ctx the compile context
-	 * @param valSlot the local holding the value about to be stored
-	 * @param arraySlot the local holding the vector
 	 */
-	private static void emitVectorPushCharCheck(WasmLispCompiler.Ctx ctx, int valSlot, int arraySlot) {
-		if (!WasmEmitHelper.checksConsFields(ctx) || !ctx.charvecPossible) {
-			return;
+	static void compilePush(List<LispVal> args, boolean fixed, WasmLispCompiler.Ctx ctx) {
+		LispVal extension = args.size() == 4 ? args.get(3) : null;
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		boolean inline = !fixed && extension == null && WasmIntFusionCompiler.speedTradesEnabled(ctx)
+				&& ctx.asyncResume == null;
+		if (inline) {
+			int valueSlot = setTemp(ctx);
+			WasmExprCompiler.compileExpr(args.get(2), ctx);
+			int vectorSlot = setTemp(ctx);
+			emitPushWithRoom(ctx, vectorSlot, valueSlot);
+			getLocal(ctx, valueSlot);
+			getLocal(ctx, vectorSlot);
 		}
-		getLocal(ctx, valSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
-		ctx.writer.write(Instruction.I32_EQZ);
-		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-		getLocal(ctx, arraySlot);
-		WasmEmitHelper.emitCharvecPCall(ctx);
-		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-		WasmOperandTypes.emitTypeError(ctx, valSlot, OperandTypes.Kind.CHARACTER);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.END);
+		else {
+			WasmExprCompiler.compileExpr(args.get(2), ctx);
+		}
+		if (fixed) {
+			WasmPhysicalArgs.emitUnsupplied(ctx);
+		}
+		else if (extension == null) {
+			refNull(ctx);
+		}
+		else if (neverNil(extension)) {
+			WasmExprCompiler.compileExpr(extension, ctx);
+		}
+		else {
+			// nil is no extension that was not given: the vector stands in for it, as
+			// much of a cast failure where the push grows.
+			int vectorSlot = setTemp(ctx);
+			getLocal(ctx, vectorSlot);
+			WasmExprCompiler.compileExpr(extension, ctx);
+			int extensionSlot = setTemp(ctx);
+			getLocal(ctx, extensionSlot);
+			ctx.writer.write(Instruction.REF_IS_NULL);
+			emitIfEq(ctx);
+			getLocal(ctx, vectorSlot);
+			ctx.writer.write(Instruction.ELSE);
+			getLocal(ctx, extensionSlot);
+			ctx.writer.write(Instruction.END);
+		}
+		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VEC_PUSH);
+		if (inline) {
+			ctx.writer.write(Instruction.END);
+		}
+	}
+
+	// Whether a form is seen not to answer nil: an integer, or (if x x integer).
+	private static boolean neverNil(LispVal form) {
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
+				|| !LispNames.IF.equals(op.name())) {
+			return form instanceof LispInteger;
+		}
+		List<LispVal> parts = cons.toList();
+		return parts.size() == 4 && parts.get(1) instanceof LispSymbol asked
+				&& parts.get(2) instanceof LispSymbol answered && asked.name().equals(answered.name())
+				&& parts.get(3) instanceof LispInteger;
 	}
 
 	static void compileVectorPop(LispCons cons, WasmLispCompiler.Ctx ctx) {
@@ -4107,149 +4129,6 @@ final class WasmArrayCompiler {
 		w.write(Instruction.END);
 	}
 
-	static void compileVectorPushExtend(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		// (vector-push-extend value vector [extension]): like vector-push but grows the
-		// data array (by at least extension elements, minimum 1) when the vector is
-		// full, updating the stored dimension size.
-		List<LispVal> args = cons.toList();
-		if (args.size() < 3 || args.size() > 4) {
-			throw new UnsupportedOperationException(
-					"vector-push-extend expects 2 or 3 arguments, got " + (args.size() - 1));
-		}
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		int valSlot = setTemp(ctx);
-		WasmExprCompiler.compileExpr(args.get(2), ctx);
-		int cellSlot = setTemp(ctx);
-		// With no extension to evaluate, a vector with room takes the element inline;
-		// what the arm refuses is pushed as below, which checks, grows and reports.
-		boolean inline = args.size() == 3 && WasmIntFusionCompiler.speedTradesEnabled(ctx) && ctx.asyncResume == null;
-		if (inline) {
-			emitPushWithRoom(ctx, cellSlot, valSlot);
-			ctx.wasmCtrlDepth++;
-		}
-		getLocal(ctx, cellSlot);
-		emitFillPointerHeader(ctx);
-		int headerSlot = setTemp(ctx);
-		int extSlot = -1;
-		if (args.size() == 4) {
-			WasmExprCompiler.compileExpr(args.get(3), ctx);
-			extSlot = setTemp(ctx);
-		}
-		int metaSlot = ctx.allocTemp();
-		getLocal(ctx, headerSlot);
-		getMeta(ctx);
-		setLocal(ctx, metaSlot);
-		emitRequireFillPointer(ctx, metaSlot);
-		// The value is checked before anything grows: an error leaves the vector as it
-		// was.
-		emitVectorPushCharCheck(ctx, valSlot, cellSlot);
-		// if fp >= dims[0]: grow
-		getLocal(ctx, metaSlot);
-		castConsGet(ctx, 0);
-		WasmEmitHelper.castI31GetS(ctx);
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 0);
-		castBuckets(ctx);
-		i32Const(ctx, 0);
-		arrayGet(ctx);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.I32_GE_S);
-		ctx.writer.write(Instruction.IF, 0x40);
-		// A full DISPLACED view stops being a view first: the shared _arr_undisplace
-		// copies its contents into a buckets array of its own and drops the
-		// displacement, so the growth below extends that storage instead of running past
-		// the end of the target's (SBCL 2.2.9 does the same, and array-displacement
-		// answers nil from here on).
-		getLocal(ctx, headerSlot);
-		callFixed(ctx, WasmLispCompiler.FUNC_ARR_UNDISPLACE);
-		ctx.writer.write(Instruction.DROP);
-		// The shared growth policy, spelled out in wasm (am.ik.rontolisp.ArrayGrowth,
-		// which generated code cannot call): a supplied extension is added verbatim, and
-		// otherwise the capacity doubles, off a floor for the zero-capacity vector. The
-		// counters stay boxed as i31 (temps are (ref null eq)).
-		int newCapSlot = ctx.allocTemp();
-		int newDataSlot = ctx.allocTemp();
-		int capSlot = ctx.allocTemp();
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 0);
-		castBuckets(ctx);
-		i32Const(ctx, 0);
-		arrayGet(ctx);
-		setLocal(ctx, capSlot);
-		if (extSlot >= 0) {
-			getLocal(ctx, extSlot);
-			WasmEmitHelper.castI31GetS(ctx);
-			i32Const(ctx, ArrayGrowth.NO_EXTENSION);
-			ctx.writer.write(Instruction.I32_GT_S);
-			ctx.writer.write(Instruction.IF, 0x7F);
-			getLocal(ctx, capSlot);
-			WasmEmitHelper.castI31GetS(ctx);
-			getLocal(ctx, extSlot);
-			WasmEmitHelper.castI31GetS(ctx);
-			ctx.writer.write(Instruction.I32_ADD);
-			ctx.writer.write(Instruction.ELSE);
-			emitDefaultGrownCapacity(ctx, capSlot);
-			ctx.writer.write(Instruction.END);
-		}
-		else {
-			emitDefaultGrownCapacity(ctx, capSlot);
-		}
-		boxI31(ctx);
-		setLocal(ctx, newCapSlot);
-		// newData = array.new buckets (fill, newCap): the slots the growth OPENS take
-		// the REMEMBERED element type's own zero, the same fill make-array gives an
-		// unsupplied element -- nil for the general vector, which is what this array.new
-		// always used.
-		emitDefaultElementForHeader(ctx, headerSlot);
-		getLocal(ctx, newCapSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		arrayNew(ctx);
-		setLocal(ctx, newDataSlot);
-		// The old elements, the fill pointer's worth of them, as one array.copy: an
-		// element loop here walked the header and cast its counter at every one, and a
-		// vector grown by pushes copies each element once or twice over its life.
-		getBuckets(ctx, newDataSlot);
-		i32Const(ctx, 0);
-		getLocal(ctx, headerSlot);
-		getData(ctx);
-		i32Const(ctx, 0);
-		getLocal(ctx, metaSlot);
-		castConsGet(ctx, 0);
-		WasmEmitHelper.castI31GetS(ctx);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_COPY);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		// (cdr header).cdr = newData; dims[0] = newCap
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 1);
-		castCons(ctx);
-		getLocal(ctx, newDataSlot);
-		structSetCons(ctx, 1);
-		getLocal(ctx, headerSlot);
-		castConsGet(ctx, 0);
-		castBuckets(ctx);
-		i32Const(ctx, 0);
-		getLocal(ctx, newCapSlot);
-		arraySet(ctx);
-		// the storage is another array now, and the vector's own: the cell's fields
-		// follow
-		getLocal(ctx, cellSlot);
-		castCell(ctx);
-		getBuckets(ctx, newDataSlot);
-		structSetCell(ctx, WasmLispCompiler.CELL_STORAGE_FIELD);
-		getLocal(ctx, cellSlot);
-		castCell(ctx);
-		getLocal(ctx, metaSlot);
-		castCons(ctx);
-		structSetCell(ctx, WasmLispCompiler.CELL_META_FIELD);
-		ctx.writer.write(Instruction.END); // grow if
-		emitStoreAtFillPointerAndAdvance(ctx, headerSlot, metaSlot, valSlot);
-		if (inline) {
-			ctx.wasmCtrlDepth--;
-			ctx.writer.write(Instruction.END);
-		}
-	}
-
 	/**
 	 * A push onto a vector that has room, inline, at the speed levels: the array in
 	 * {@code cellSlot} a cell naming its storage and its meta cons -- a rank-1 general
@@ -4344,24 +4223,6 @@ final class WasmArrayCompiler {
 		w.write(Instruction.END);
 	}
 
-	// Leaves on the stack, as i32, the capacity a full vector with the i31 capacity in
-	// capSlot grows to when vector-push-extend is given no extension: the capacity
-	// doubled, or the floor when it is zero (am.ik.rontolisp.ArrayGrowth).
-	private static void emitDefaultGrownCapacity(WasmLispCompiler.Ctx ctx, int capSlot) {
-		getLocal(ctx, capSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		i32Const(ctx, ArrayGrowth.MIN_CAPACITY);
-		ctx.writer.write(Instruction.I32_LT_S);
-		ctx.writer.write(Instruction.IF, 0x7F);
-		i32Const(ctx, ArrayGrowth.MIN_CAPACITY);
-		ctx.writer.write(Instruction.ELSE);
-		getLocal(ctx, capSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		i32Const(ctx, ArrayGrowth.GROWTH_FACTOR);
-		ctx.writer.write(Instruction.I32_MUL);
-		ctx.writer.write(Instruction.END);
-	}
-
 	// Traps unless the meta cons in metaSlot carries a fill pointer (an i31 car). EH mode
 	// emits nothing: emitFillPointerHeader's _fp_hdr has checked it.
 	private static void emitRequireFillPointer(WasmLispCompiler.Ctx ctx, int metaSlot) {
@@ -4396,33 +4257,6 @@ final class WasmArrayCompiler {
 		boxI31(ctx);
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_FP_HDR);
-	}
-
-	// data[fp] = val; meta.car = fp + 1; leaves the i31 fp on the stack as the result.
-	private static void emitStoreAtFillPointerAndAdvance(WasmLispCompiler.Ctx ctx, int headerSlot, int metaSlot,
-			int valSlot) {
-		int fpSlot = ctx.allocTemp();
-		getLocal(ctx, metaSlot);
-		castConsGet(ctx, 0);
-		setLocal(ctx, fpSlot);
-		// Through the shared _arr_set, not the data slot directly: a DISPLACED
-		// fill-pointered view has no data slots of its own, so its push writes THROUGH to
-		// the target's storage (SBCL does the same).
-		getLocal(ctx, headerSlot);
-		getLocal(ctx, fpSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		getLocal(ctx, valSlot);
-		callFixed(ctx, WasmLispCompiler.FUNC_ARR_SET);
-		ctx.writer.write(Instruction.DROP);
-		getLocal(ctx, metaSlot);
-		castCons(ctx);
-		getLocal(ctx, fpSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		i32Const(ctx, 1);
-		ctx.writer.write(Instruction.I32_ADD);
-		boxI31(ctx);
-		structSetCons(ctx, 0);
-		getLocal(ctx, fpSlot);
 	}
 
 	private static void requireArgs(LispCons cons, int size, String message) {
@@ -5413,51 +5247,12 @@ final class WasmArrayCompiler {
 	/**
 	 * Leaves on the stack the element an UNSUPPLIED slot of the general array whose
 	 * header cons is in {@code headerSlot} takes: its remembered element type's own zero,
-	 * or nil. The arms for the remembered types are gated per width on
-	 * {@link WasmLispCompiler.Ctx#typedArrayCodes}, exactly as
-	 * {@link #emitStorageElementType}'s are, so a program that never asks for a
-	 * specialized element type emits only the character arm -- the one marker no
-	 * {@code make-array :element-type} scan can predict, because any mutable string
-	 * carries it.
+	 * or nil ({@link WasmBulkRuntimeBuilder#ARRAY_ZERO}).
 	 */
 	private static void emitDefaultElementForHeader(WasmLispCompiler.Ctx ctx, int headerSlot) {
 		getLocal(ctx, headerSlot);
 		getMeta(ctx);
-		castConsGet(ctx, 1);
-		castConsGet(ctx, 1);
-		int markerSlot = setTemp(ctx);
-		int arms = 0;
-		for (int code = ArrayElementTypes.CHARACTER; code <= ArrayElementTypes.DOUBLE_FLOAT; code++) {
-			if (code != ArrayElementTypes.CHARACTER && (ctx.typedArrayCodes & (1 << code)) == 0) {
-				continue;
-			}
-			arms++;
-			getLocal(ctx, markerSlot);
-			WasmEmitHelper.castI31GetS(ctx);
-			i32Const(ctx, elementTypeMarker(code));
-			ctx.writer.write(Instruction.I32_EQ);
-			emitIfEq(ctx);
-			WasmExprCompiler.compileExpr(java.util.Objects.requireNonNull(ArrayElementTypes.defaultElement(code)), ctx);
-			ctx.writer.write(Instruction.ELSE);
-		}
-		// A bit vector's unsupplied element is the integer 0: the stamp is the whole
-		// representation, so it needs its own arm after the range loop above (which
-		// ends at DOUBLE_FLOAT for the BFLOAT16 reason the read-back arm states).
-		if ((ctx.typedArrayCodes & (1 << ArrayElementTypes.BIT)) != 0) {
-			arms++;
-			getLocal(ctx, markerSlot);
-			WasmEmitHelper.castI31GetS(ctx);
-			i32Const(ctx, elementTypeMarker(ArrayElementTypes.BIT));
-			ctx.writer.write(Instruction.I32_EQ);
-			emitIfEq(ctx);
-			WasmExprCompiler.compileExpr(
-					java.util.Objects.requireNonNull(ArrayElementTypes.defaultElement(ArrayElementTypes.BIT)), ctx);
-			ctx.writer.write(Instruction.ELSE);
-		}
-		refNull(ctx);
-		for (int i = 0; i < arms; i++) {
-			ctx.writer.write(Instruction.END);
-		}
+		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.ARRAY_ZERO);
 	}
 
 	/**

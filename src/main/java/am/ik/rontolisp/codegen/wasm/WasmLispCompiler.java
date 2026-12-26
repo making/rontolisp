@@ -11048,7 +11048,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
 						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1,
-						this.layoutFormat);
+						this.layoutFormat, operandOpGlobalIndex,
+						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH, 0),
+						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH_EXTEND, 0), rawSentinelGlobalIndex,
+						typedArrayCodes);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.

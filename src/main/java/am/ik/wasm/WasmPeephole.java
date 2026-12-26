@@ -77,8 +77,9 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>an integer comparison, then {@code i32.eqz} -&gt; the opposite comparison (1
  * byte);</li>
- * <li>{@code i32.const 0; i32.eq} -&gt; {@code i32.eqz}, and {@code i32.const 0; i32.ne}
- * in front of an {@code if} or {@code br_if} -&gt; nothing (2 and 3 bytes);</li>
+ * <li>{@code i32.const 0; i32.eq} -&gt; {@code i32.eqz}, and {@code i32.const 0} with
+ * {@code i32.ne} or {@code i32.gt_u} in front of an {@code if} or {@code br_if} -&gt;
+ * nothing (2 and 3 bytes);</li>
  * <li>{@code i32.const K; i64.extend_i32_s}, and {@code i64.extend_i32_u} of a K that is
  * not negative -&gt; {@code i64.const K} (1 byte);</li>
  * <li>{@code i64.const K; i32.wrap_i64} -&gt; {@code i32.const} of K's low 32 bits (1
@@ -558,8 +559,8 @@ public final class WasmPeephole {
 			out.remove(n - 2);
 			return true;
 		}
-		if ((b.opcode == Instruction.IF || b.opcode == Instruction.BR_IF) && n >= 3 && a.opcode == Instruction.I32_NE
-				&& isZero(out.get(n - 3))) {
+		if ((b.opcode == Instruction.IF || b.opcode == Instruction.BR_IF) && n >= 3
+				&& (a.opcode == Instruction.I32_NE || a.opcode == Instruction.I32_GT_U) && isZero(out.get(n - 3))) {
 			out.remove(n - 2);
 			out.remove(n - 3);
 			return true;

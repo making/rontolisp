@@ -492,6 +492,12 @@ class WasmPeepholeTest {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(2);
 			w.write(Instruction.END);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(0);
+			w.write(Instruction.I32_GT_U);
+			w.write(Instruction.IF, 0x40);
+			w.write(Instruction.END);
+			local(w, Instruction.GET_LOCAL, 0);
 		});
 		byte[] widened = body(0, w -> {
 			w.write(Instruction.I32_CONST);
@@ -555,7 +561,7 @@ class WasmPeepholeTest {
 
 		assertThat(code(finished, 0)).containsExactly("local.get 0", "i32.const", "0x4E", "end");
 		assertThat(code(finished, 1)).containsExactly("local.get 0", "i32.eqz", "if", "i32.const", "else", "i32.const",
-				"end", "end");
+				"end", "if", "end", "local.get 0", "end");
 		assertThat(code(finished, 2)).containsExactly("0x42", "0xC4", "0xA7", "end");
 		assertThat(code(finished, 3)).hasSize(7);
 		assertThat(code(finished, 5)).containsExactly("0x42", "0xC4", "0xA7", "i32.const", "0xAD", "0xC4", "0xA7",
