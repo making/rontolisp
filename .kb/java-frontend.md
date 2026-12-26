@@ -9283,8 +9283,9 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
 - **`stop(delay)`**, as JDK 25 answered: `stop(3)` with a request in hand returns once it is
   answered; `stop(0)` cuts it; `stop(2)` by a handler takes 2 s (its own request is in hand);
   an exchange its handler left open is closed with nothing after the delay. Not matched
-  (`deviations.md`): a JDK's `stop` waits its whole delay once a handler threw ("The socket
-  legs' cut" below); here that request is out of hand. `stop` waits for
+  (`deviations.md`): a JDK's `stop` waits its whole delay once a handler threw or a client
+  left, and for half a request ([http-server.md](http-server.md), "What a stop waits for");
+  here none of them is in hand. `stop` waits for
   no exchange in hand or the delay, then closes the transport's server: draining with none
   in hand ([http-server.md](http-server.md), "A draining stop"), else cutting.
 - **Filters, authenticators, canned handlers** are Java source a program naming neither
@@ -9342,11 +9343,8 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   written before the end).
   **Trap, measured**: a JDK counts the exchange of a handler that threw -- after a head in
   chunks or before any -- as in hand until a stop's whole delay has passed (`Stop.java`:
-  `stop(3)` 3,000 ms), so the drain the Java subset's `stop` asks for once it holds no request
-  (`.kb/http-server.md`, "A draining stop") waited the 30 s grace after a cut, and a program
-  ending on it ended 30 s late. Closing the exchange once its JDK task returned sends nothing
-  more and releases it (`Closed.java`: `stop(3)` 0 ms, 50 of 50 runs with no last chunk), which
-  `RontoHttpServer`'s executor does (`closeCut`).
+  `stop(3)` 3,000 ms), so the transport counts them itself (`.kb/http-server.md`, "What a stop
+  waits for").
   Sizes (bytes, before -> after): a server with an executor 454,361 -> 454,458 (Preview 1),
   557,226 -> 557,325 (component), 646,307 -> 646,404 (reactor), 8,530,384 -> 8,530,448
   (`--native`), 526,708 -> 526,849 (`.class`, `RontoHttpServer` travelling); with none 34 to

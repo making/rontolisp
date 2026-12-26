@@ -13241,6 +13241,7 @@ public final class LispMacroExpander {
 		else if (stream instanceof LispTrue) {
 			stream = new LispSymbol(LispNames.TERMINAL_IO_VAR);
 		}
+		LispVal checkedStream = checkedPprintStream(stream);
 		LispVal object = specParts.get(1);
 		LispVal prefix = null;
 		LispVal suffix = null;
@@ -13290,17 +13291,61 @@ public final class LispMacroExpander {
 				listToCons(List.of(listToCons(List.of(prefixVar, prefix != null ? prefix : new LispString(""))),
 						listToCons(List.of(suffixVar, suffix != null ? suffix : new LispString(""))),
 						listToCons(List.of(streamVar,
-								listToCons(List.of(new LispSymbol(LispNames.PP_START_INTERNAL), stream, prefixVar,
-										perLine ? LispTrue.INSTANCE : LispNil.INSTANCE)))))),
+								listToCons(List.of(new LispSymbol(LispNames.PP_START_INTERNAL), checkedStream,
+										prefixVar, perLine ? LispTrue.INSTANCE : LispNil.INSTANCE)))))),
 				registered,
-				listToCons(List.of(new LispSymbol(LispNames.PP_END_INTERNAL), stream, streamVar, suffixVar))));
+				listToCons(List.of(new LispSymbol(LispNames.PP_END_INTERNAL), checkedStream, streamVar, suffixVar))));
 		if (isLiteralList(object)) {
 			return makeLet(PLB_OBJECT_VAR, object, listArm);
 		}
-		LispVal atomArm = listToCons(List.of(new LispSymbol(LispNames.PROGN), listToCons(
-				List.of(new LispSymbol(LispNames.WRITE), objectVar, new LispSymbol(LispNames.STREAM_KEYWORD), stream)),
-				LispNil.INSTANCE));
+		LispVal atomArm = listToCons(
+				List.of(new LispSymbol(LispNames.PROGN), listToCons(List.of(new LispSymbol(LispNames.WRITE), objectVar,
+						new LispSymbol(LispNames.STREAM_KEYWORD), checkedStream)), LispNil.INSTANCE));
 		return makeLet(PLB_OBJECT_VAR, object, makeIf(callOf(LispNames.LISTP, objectVar), listArm, atomArm));
+	}
+
+	// The block's stream read through the check of its own operator: a closed stream
+	// signals a stream-error before the body or the layout runs. The variable itself
+	// stays the let binding the body sees.
+	private static LispVal checkedPprintStream(LispVal stream) {
+		if (stream instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.CHECK_STREAM_INTERNAL.equals(head.name())) {
+			return stream;
+		}
+		return listToCons(List.of(
+				new LispSymbol(LispNames.CHECK_STREAM_INTERNAL), stream, listToCons(List
+					.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispSymbol(LispNames.PPRINT_LOGICAL_BLOCK))),
+				LispTrue.INSTANCE));
+	}
+
+	/**
+	 * Whether any form calls {@code pprint-logical-block}, whose expansion reads its
+	 * stream through a {@code %check-stream} site that exists only there: the compile
+	 * paths inject the shared stream-check runtime on this scan.
+	 * @param forms the top-level forms
+	 * @return whether one calls it
+	 */
+	public static boolean programCallsPprintLogicalBlock(List<LispVal> forms) {
+		for (LispVal form : forms) {
+			if (callsPprintLogicalBlock(form)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean callsPprintLogicalBlock(LispVal val) {
+		while (val instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol head
+					&& LispNames.PPRINT_LOGICAL_BLOCK.equals(head.unqualifiedName())) {
+				return true;
+			}
+			if (callsPprintLogicalBlock(cons.car())) {
+				return true;
+			}
+			val = cons.cdr();
+		}
+		return false;
 	}
 
 	/**
