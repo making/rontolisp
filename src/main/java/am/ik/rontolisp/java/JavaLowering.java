@@ -1682,8 +1682,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (!scheduled()) {
 			// the program's one thread finds no monitor another holds
-			return segmented(
-					JavaMonitors.opened(forms, this.resumable, entry -> !this.resumable.asked.contains(entry)));
+			return segmented(JavaMonitors.opened(forms, this.resumable, entry -> !this.resumable.asked.contains(entry),
+					entry -> false));
 		}
 		this.resumable.dispatchers.addAll(this.dispatchers.keySet());
 		for (LispSymbol dispatching : List.of(OBJECT_STRING, OBJECT_EQUALS, OBJECT_HASH)) {
@@ -1695,10 +1695,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		if (oneThread()) {
-			List<LispVal> segmented = segmented(forms);
-			Set<LispVal> free = JavaResumable.freeOnOneThread(segmented, this.resumable,
+			return JavaResumable.onOneThread(segmented(forms), this.resumable,
 					what -> JavaClasses.unsupported(this.program, 0, what), this.counted);
-			return JavaMonitors.opened(segmented, this.resumable, free::contains);
 		}
 		Probed probed = jdkSuspending(forms);
 		return JavaResumable.rewrite(segmented(probed.forms()), this.resumable,

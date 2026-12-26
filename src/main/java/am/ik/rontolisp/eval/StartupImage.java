@@ -53,6 +53,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
+import am.ik.rontolisp.compiler.FunctionDesignators;
 import am.ik.rontolisp.compiler.ReadBeforeStore;
 import am.ik.rontolisp.java.JavaMonitors;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -584,7 +585,8 @@ public final class StartupImage {
 		try {
 			Image image = new Image(run, program, entry, restamps, remakes);
 			image.preparedAhead = prepared;
-			List<LispVal> rewritten = JavaMonitors.unwaiting(image.rewrite());
+			List<LispVal> rewritten = JavaMonitors.unwaiting(image.rewrite(),
+					FunctionDesignators::callsComputedDesignator, name -> JavaLibrary.definition(name, features));
 			said(() -> "the start-up ran " + ran + " ms; " + image.summary());
 			return new Outcome(rewritten, null, clockWarning);
 		}

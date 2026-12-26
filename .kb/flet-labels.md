@@ -46,9 +46,10 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
   `flet-and-labels-local-functions`.
 - **A call only a macro's expansion spells is rewritten too, on every backend.** The compile
   path expands user macros first. The interpreter's `flet`/`labels` arm does the same walk
-  (`preExpandLocalMacros`) when the tree heads a form with a user macro or `macrolet`, and
-  memoizes the expansion per site in `userMacroExpansions` (`expandedPerSite`, as `symbol-macrolet`),
-  so the walk costs once and not per entry, which is why a recursive `flet` keeps the stack it had
+  (`preExpandLocalMacros`) when the tree heads a form with a user macro, `macrolet` or an accessor
+  that has a setf expander ([user-setf-places.md](user-setf-places.md)), and memoizes the expansion
+  per site in `userMacroExpansions` (`expandedPerSite`, as `symbol-macrolet`), so the walk costs once
+  and not per entry, which is why a recursive `flet` keeps the stack it had
   (`treeHasHead` stays iterative: cl-mustache). Until 2026-11-05 only a tree naming a `macrolet` was
   walked, and `(flet ((f ...)) (call-it f))` was `F is undefined` on the interpreter alone
   (fast-http's `skip-while`, eclector's `token-state-machine`). A macro in a dead branch of the

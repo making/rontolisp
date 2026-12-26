@@ -5330,7 +5330,7 @@ public final class LispMacroExpander {
 	 * {@code (quote datum)}. The macro-side twin of the compile paths'
 	 * {@code ArgumentOrder.isOrderIndependent}.
 	 */
-	static boolean isOrderFreeConstant(LispVal form) {
+	public static boolean isOrderFreeConstant(LispVal form) {
 		if (form instanceof LispCons cons) {
 			return cons.car() instanceof LispSymbol op && LispNames.isQuote(op.name());
 		}

@@ -11,6 +11,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.LispCons;
@@ -46,10 +47,18 @@ import static am.ik.rontolisp.java.JavaResumable.unwrap;
  * for it. Where one is not, the question is answered where the program runs, and of the
  * regions whose body may reach a question those are entered that it may find: the ones it
  * would have been answered by, and the ones of a lock that may be the object.
+ *
+ * <p>
+ * A region that may find another thread's hold but is never found held itself -- no
+ * thread waits inside it and nothing asks there -- passes its monitor: it waits until no
+ * other thread holds it, and what is left is its body.
  */
 public final class JavaMonitors {
 
 	private static final String ENTER = runtime("monitor-enter").name();
+
+	/** The wait for whoever holds a monitor, the monitor not entered. */
+	private static final String PASS = runtime("monitor-pass").name();
 
 	private static final String HELD = runtime("monitor-held").name();
 
@@ -62,14 +71,21 @@ public final class JavaMonitors {
 	private static final String RUN_ABOVE = runtime("thread-run-above").name();
 
 	/**
-	 * What calls {@link #RUN_ABOVE} with no thread below it: the end of {@code main}, a
-	 * request whose handler returned, the host's event that has the threads go on.
+	 * The calls that run no thread above one inside a region: those of {@link #RUN_ABOVE}
+	 * with no thread below -- the end of {@code main}, a request whose handler returned,
+	 * the host's event that has the threads go on -- and the wait of
+	 * {@code ReentrantLock.lock()} for a thread holding the lock, which could only be
+	 * below: it ends the program.
 	 */
-	private static final Set<String> UNDER_NONE = Set.of(runtime("thread-finish").name(),
-			runtime("http-request").name(), runtime("thread-pump").name());
+	private static final Map<String, Set<String>> UNDER_NONE = Map.of(runtime("thread-finish").name(),
+			Set.of(RUN_ABOVE), runtime("http-request").name(), Set.of(RUN_ABOVE), runtime("thread-pump").name(),
+			Set.of(RUN_ABOVE), JavaResumable.REENTRANT_LOCK, Set.of("Thread.await(Object,long)"));
 
-	/** The wait of a thread for a notify or a time. */
-	private static final String AWAIT = "Thread.await(Object,long)";
+	/**
+	 * What ends the program where it cannot go on: an entry of a monitor another thread
+	 * holds.
+	 */
+	private static final String REFUSED = runtime("refused").name();
 
 	private static final String FUNCALL = "FUNCALL";
 
@@ -126,7 +142,9 @@ public final class JavaMonitors {
 		if (monitors.asked(forms)) {
 			return replaced(forms, form -> is(form, HELD) ? JavaForms.T : null);
 		}
-		Predicate<LispVal> asking = asking(forms);
+		Calls calls = new Calls(form -> false, Map.of());
+		forms.forEach(calls::add);
+		Predicate<LispVal> asking = calls.reaching(Set.of(HELD));
 		monitors.entries.forEach((entry, body) -> {
 			JavaResumable.Lock lock = facts.locks.get(entry);
 			if (monitors.answering.contains(entry)
@@ -139,69 +157,134 @@ public final class JavaMonitors {
 	}
 
 	/**
-	 * Whether what runs in a form may ask who holds a monitor: by the functions it names,
-	 * and where it calls a function it does not name by every function that is a value.
+	 * What the functions of a program call, by the names they spell: a function spelled
+	 * anywhere but as an operator, or called in a lambda, is a value, and a call of a
+	 * function not named may be one of every value.
 	 */
-	private static Predicate<LispVal> asking(List<LispVal> forms) {
-		Map<String, List<String>> callers = new HashMap<>();
-		Set<String> values = new HashSet<>();
-		for (LispVal form : forms) {
-			Set<String> called = new HashSet<>();
-			called(form, called, values, false);
-			if (is(form, "DEFUN") && elements(form).get(1) instanceof LispSymbol name) {
-				called.forEach(callee -> callers.computeIfAbsent(callee, key -> new ArrayList<>()).add(name.name()));
-			}
+	private static final class Calls {
+
+		/** What defines a function, its name first. */
+		private static final Set<String> DEFINERS = Set.of("DEFUN", JavaResumable.ASYNC_DEFUN, "DEFMETHOD",
+				"DEFGENERIC");
+
+		/** The functions, to those calling them; {@code FUNCALL} for one not named. */
+		private final Map<String, List<String>> callers = new HashMap<>();
+
+		private final Set<String> values = new HashSet<>();
+
+		/** Whether a built-in in a form calls a function the form does not spell. */
+		private final Predicate<LispVal> computed;
+
+		/** The calls of a function that count as none, by its name. */
+		private final Map<String, Set<String>> uncounted;
+
+		Calls(Predicate<LispVal> computed, Map<String, Set<String>> uncounted) {
+			this.computed = computed;
+			this.uncounted = uncounted;
 		}
-		Set<String> asking = new HashSet<>();
-		Deque<String> found = new ArrayDeque<>(List.of(HELD));
-		while (!found.isEmpty()) {
-			String function = found.remove();
-			if (asking.add(function)) {
-				found.addAll(callers.getOrDefault(function, List.of()));
-				if (values.contains(function)) {
-					found.add(FUNCALL);
+
+		/**
+		 * Takes in a form of the program.
+		 * @param form the form
+		 * @return what it calls or makes a value of
+		 */
+		Set<String> add(LispVal form) {
+			String function = defined(form);
+			Set<String> named = new HashSet<>();
+			List<LispVal> parts = function != null ? elements(form) : List.of(form);
+			for (LispVal part : parts.subList(function != null ? 2 : 0, parts.size())) {
+				named.addAll(called(part, this.values));
+			}
+			if (function != null) {
+				named.removeAll(this.uncounted.getOrDefault(function, Set.of()));
+				named.forEach(callee -> this.callers.computeIfAbsent(callee, key -> new ArrayList<>()).add(function));
+			}
+			return named;
+		}
+
+		/** The function a top-level form defines, by the name a call of it spells. */
+		private static @Nullable String defined(LispVal form) {
+			if (!DEFINERS.contains(String.valueOf(head(form)))) {
+				return null;
+			}
+			LispVal name = elements(form).get(1);
+			return name instanceof LispSymbol symbol ? symbol.name()
+					: elements(name).get(1) instanceof LispSymbol place ? place.name() : null;
+		}
+
+		/** Whether what runs in a form may reach one of some functions. */
+		Predicate<LispVal> reaching(Set<String> functions) {
+			Set<String> reaching = new HashSet<>();
+			Deque<String> found = new ArrayDeque<>(functions);
+			while (!found.isEmpty()) {
+				String function = found.remove();
+				if (reaching.add(function)) {
+					found.addAll(this.callers.getOrDefault(function, List.of()));
+					if (this.values.contains(function)) {
+						found.add(FUNCALL);
+					}
 				}
 			}
+			return form -> called(form, new HashSet<>()).stream().anyMatch(reaching::contains);
 		}
-		return form -> {
-			Set<String> called = new HashSet<>();
-			called(form, called, new HashSet<>(), false);
-			return called.stream().anyMatch(asking::contains);
-		};
-	}
 
-	/**
-	 * Finds what a form calls.
-	 * @param form the form
-	 * @param named told the functions it calls or makes a value of, those its lambdas do
-	 * too, and {@code FUNCALL} for one it does not name
-	 * @param values told those called where a function that is a value runs
-	 * @param value whether the form is of such a function
-	 */
-	private static void called(LispVal form, Set<String> named, Set<String> values, boolean value) {
-		if (!(form instanceof LispCons) || is(form, "QUOTE")) {
-			return;
+		private Set<String> called(LispVal form, Set<String> values) {
+			Set<String> named = new HashSet<>();
+			called(form, named, values, false);
+			if (this.computed.test(form)) {
+				named.add(FUNCALL);
+			}
+			return named;
 		}
-		List<LispVal> parts = elements(form);
-		String operator = functionNamed(form);
-		boolean handed = value || operator != null;
-		int first = parts.size();
-		if (operator == null) {
-			operator = head(form);
-			first = operator == null ? 0 : 1;
-			if (FUNCALL.equals(operator) && parts.size() > 1 && functionNamed(parts.get(1)) != null) {
-				operator = functionNamed(parts.get(1));
-				first = 2;
+
+		/**
+		 * Finds what a form calls.
+		 * @param form the form
+		 * @param named told the functions it calls or makes a value of, those its lambdas
+		 * do too, and {@code FUNCALL} for one it does not name
+		 * @param values told those called where a function that is a value runs
+		 * @param value whether the form is of such a function
+		 */
+		private static void called(LispVal form, Set<String> named, Set<String> values, boolean value) {
+			if (!(form instanceof LispCons) || is(form, "QUOTE")) {
+				named(form, named);
+				named(form, values);
+				return;
+			}
+			List<LispVal> parts = elements(form);
+			String operator = functionNamed(form);
+			boolean handed = value || operator != null;
+			int first = parts.size();
+			if (operator == null) {
+				operator = head(form);
+				first = operator == null ? 0 : 1;
+				if (FUNCALL.equals(operator) && parts.size() > 1 && functionNamed(parts.get(1)) != null) {
+					operator = functionNamed(parts.get(1));
+					first = 2;
+				}
+			}
+			if (operator != null) {
+				named.add(operator);
+				if (handed) {
+					values.add(operator);
+				}
+			}
+			boolean inside = value || "LAMBDA".equals(operator);
+			parts.subList(first, parts.size()).forEach(part -> called(part, named, values, inside));
+		}
+
+		/** The names a form spells, those it quotes too. */
+		private static void named(LispVal form, Set<String> names) {
+			LispVal rest = form;
+			while (rest instanceof LispCons cons) {
+				named(cons.car(), names);
+				rest = cons.cdr();
+			}
+			if (rest instanceof LispSymbol symbol) {
+				names.add(symbol.name());
 			}
 		}
-		if (operator != null) {
-			named.add(operator);
-			if (handed) {
-				values.add(operator);
-			}
-		}
-		boolean inside = value || "LAMBDA".equals(operator);
-		parts.subList(first, parts.size()).forEach(part -> called(part, named, values, inside));
+
 	}
 
 	/**
@@ -233,28 +316,43 @@ public final class JavaMonitors {
 	 * @param forms the lowered program
 	 * @param facts what the lowering knows of its forms
 	 * @param free whether an entry finds nobody and nothing asks for it
+	 * @param passed whether an entry may find another thread's hold, and nothing its own
 	 * @return the program
 	 */
-	static List<LispVal> opened(List<LispVal> forms, JavaResumable.Facts facts, Predicate<LispVal> free) {
+	static List<LispVal> opened(List<LispVal> forms, JavaResumable.Facts facts, Predicate<LispVal> free,
+			Predicate<LispVal> passed) {
 		return replaced(forms, form -> {
 			LispVal[] region = JavaResumable.region(form);
-			return region != null && free.test(region[0]) ? progn(JavaResumable.opened(region, facts)) : null;
+			if (region == null) {
+				return null;
+			}
+			if (free.test(region[0])) {
+				return progn(JavaResumable.opened(region, facts));
+			}
+			return passed.test(region[0]) ? passing(region) : null;
 		});
+	}
+
+	/** A region that passes its monitor. */
+	private static LispVal passing(LispVal[] region) {
+		return progn(List.of(list(new LispSymbol(PASS), elements(region[0]).get(1)), region[1]));
 	}
 
 	/**
 	 * The program of a module whose start-up ran where it is compiled
 	 * ({@code eval/StartupImage}), each of whose threads runs to its end where another
-	 * waits. What the start-up left reaches far less than the program did, and where none
-	 * of it runs a thread above another -- nothing sleeps, waits for a notify or for
-	 * another request -- no thread is ever below another inside a region: no monitor is
-	 * entered. The wait of {@code ReentrantLock.lock()} counts as none, as a thread
-	 * holding the lock could only be below: it ends the program.
+	 * waits. What the start-up left reaches far less than the program did, so what a
+	 * region reaches is asked again, by the names its body spells. One that runs no
+	 * thread above its own and asks nothing passes its monitor. Where nothing left runs a
+	 * thread above another -- nothing sleeps, waits for a notify or for another request
+	 * -- no thread is ever below another inside a region, and none is passed either.
 	 * @param program the program the image left
-	 * @return the program, as it came where a thread may wait or where a question of who
-	 * holds a monitor is one no region around it answers
+	 * @param computed whether a form has a built-in call a function it does not spell
+	 * @param library what answers the definition of a function of the run time's
+	 * @return the program
 	 */
-	public static List<LispVal> unwaiting(List<LispVal> program) {
+	public static List<LispVal> unwaiting(List<LispVal> program, Predicate<LispVal> computed,
+			Function<String, LispVal> library) {
 		Map<String, LispVal> functions = new HashMap<>();
 		List<LispVal> reached = new ArrayList<>();
 		for (LispVal form : program) {
@@ -268,67 +366,72 @@ public final class JavaMonitors {
 		if (!functions.containsKey(ENTER)) {
 			return program;
 		}
+		// what says why the program ends has no region behind it
+		functions.remove(REFUSED);
+		boolean passes = functions.containsKey(PASS);
+		boolean runsAbove = functions.containsKey(RUN_ABOVE);
+		Calls calls = new Calls(computed, UNDER_NONE);
 		for (int i = 0; i < reached.size(); i++) {
-			LispVal form = reached.get(i);
-			String within = is(form, "DEFUN") && elements(form).get(1) instanceof LispSymbol name ? name.name() : "";
-			Set<String> named = new HashSet<>();
-			named(form, named);
-			if (JavaResumable.REENTRANT_LOCK.equals(within)) {
-				named.remove(AWAIT);
-			}
-			if (UNDER_NONE.contains(within)) {
-				named.remove(RUN_ABOVE);
-			}
-			for (String name : named) {
+			for (String name : calls.add(reached.get(i))) {
 				LispVal function = functions.remove(name);
 				if (function != null) {
-					if (name.equals(RUN_ABOVE)) {
-						return program;
-					}
 					reached.add(function);
 				}
 			}
 		}
-		JavaMonitors monitors = new JavaMonitors(new JavaResumable.Facts());
-		if (!monitors.asked(reached)) {
-			return program;
+		boolean waits = runsAbove && !functions.containsKey(RUN_ABOVE);
+		boolean answered = new JavaMonitors(new JavaResumable.Facts()).asked(reached);
+		Set<String> finding = new HashSet<>();
+		if (waits) {
+			finding.add(RUN_ABOVE);
 		}
-		return replaced(program, form -> {
-			if (is(form, HELD)) {
+		if (!answered) {
+			finding.add(HELD);
+		}
+		Predicate<LispVal> entered = calls.reaching(finding);
+		boolean[] passed = new boolean[1];
+		List<LispVal> left = replaced(program, form -> {
+			if (answered && is(form, HELD)) {
 				return JavaForms.T;
 			}
-			if (is(form, OWNED)) {
+			if (finding.isEmpty() && is(form, OWNED)) {
 				return JavaForms.NIL;
 			}
+			if (!waits && is(form, PASS)) {
+				return progn(thrownFor(elements(form).get(1)));
+			}
 			LispVal[] region = JavaResumable.region(form);
-			if (region == null) {
+			if (region == null || entered.test(region[1])) {
 				return null;
 			}
-			LispVal lock = elements(region[0]).get(1);
-			return is(lock, "QUOTE") || lock.equals(JavaForms.THIS) ? region[1]
-					: progn(List.of(list(JavaForms.cl("or"), lock, list(runtime("npe"))), region[1]));
+			if (waits) {
+				passed[0] = true;
+				return passing(region);
+			}
+			List<LispVal> body = new ArrayList<>(thrownFor(elements(region[0]).get(1)));
+			body.add(region[1]);
+			return progn(body);
 		});
+		if (!passed[0] || passes) {
+			return left;
+		}
+		List<LispVal> defining = new ArrayList<>(left);
+		defining.add(library.apply(PASS));
+		return defining;
 	}
 
-	/** The names a form spells, those it quotes too. */
-	private static void named(LispVal form, Set<String> names) {
-		LispVal rest = form;
-		while (rest instanceof LispCons cons) {
-			named(cons.car(), names);
-			rest = cons.cdr();
-		}
-		if (rest instanceof LispSymbol symbol) {
-			names.add(symbol.name());
-		}
+	/** What is left of an entry of a lock: the exception a null is, where it may be. */
+	private static List<LispVal> thrownFor(LispVal lock) {
+		return is(lock, "QUOTE") || lock.equals(JavaForms.THIS) ? List.of()
+				: List.of(list(JavaForms.cl("or"), lock, list(runtime("npe"))));
 	}
 
 	/** The forms with each form the function answers another for replaced by that. */
-	private static List<LispVal> replaced(List<LispVal> forms,
-			java.util.function.Function<LispVal, @Nullable LispVal> replacing) {
+	private static List<LispVal> replaced(List<LispVal> forms, Function<LispVal, @Nullable LispVal> replacing) {
 		return forms.stream().map(form -> replaced(form, replacing)).toList();
 	}
 
-	private static LispVal replaced(LispVal form, java.util.function.Function<LispVal, @Nullable LispVal> replacing) {
+	private static LispVal replaced(LispVal form, Function<LispVal, @Nullable LispVal> replacing) {
 		if (!(form instanceof LispCons) || is(form, "QUOTE")) {
 			return form;
 		}

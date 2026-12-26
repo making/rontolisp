@@ -24894,7 +24894,8 @@ class LispEvaluatorTest {
 					+ " ((1 :UNBOUND) (1 :UNBOUND) (1 :UNBOUND)) (1 1) ((2 20) (3 30) (4 40)) 3 ((1 10) (2 20) (3 30)))");
 		// A setf site expands once (a user setf expander runs once for it) and keeps its
 		// expansion, walked and compiled, while what it read holds: a place that gets a
-		// setf expander, a place that becomes a macro, a struct and a class redefined
+		// setf expander, one under a flet and a multiple-value consumer whose expander is
+		// redefined, a place that becomes a macro, a struct and a class redefined
 		// with their slots reordered, a slot-missing method.
 		assertThat(evalMulti(
 				"""
@@ -24911,6 +24912,10 @@ class LispEvaluatorTest {
 						(sp-wt 1) (sp-wt 2) (sp-wt 3)
 						(defsetf sp-thing sp-set-thing)
 						(sp-wt 4)
+						(defun sp-wl (x) (flet ((id (y) y)) (multiple-value-list (setf (sp-thing (id x)) 2))))
+						(defvar sp-l1 (list (sp-wl 5) (sp-wl 5) (sp-wl 5)))
+						(defsetf sp-thing (x) (v) `(values (sp-set-thing ,x ,v) :second))
+						(defvar sp-l2 (sp-wl 6))
 						(defvar sp-cell (list 0 0))
 						(defun (setf sp-m) (v c) (setf (car c) v))
 						(defun sp-wm (v) (setf (sp-m sp-cell) v))
@@ -24932,11 +24937,12 @@ class LispEvaluatorTest {
 						(defvar sp-m1 (list (sp-try (make-instance 'sp-c)) (sp-try (make-instance 'sp-c)) (sp-try (make-instance 'sp-c))))
 						(defmethod slot-missing (class (o sp-c) name op &optional v) (declare (ignore class)) (list name op v))
 						(list sp-runs (car sp-oc) (reverse sp-log) sp-cell sp-s1 sp-s2 sp-c1 sp-c2
-						      sp-m1 (sp-try (make-instance 'sp-c)))
+						      sp-m1 (sp-try (make-instance 'sp-c)) sp-l1 sp-l2)
 						""")
 			.print()).isEqualTo(
-					"(1 3 ((:FN 1 1) (:FN 2 1) (:FN 3 1) (:EXP 4 1)) (3 4) ((1 5) (1 5) (1 5)) (1 5) ((0 9) (0 9) (0 9)) (0 9)"
-							+ " (:ERROR :ERROR :ERROR) 7)");
+					"(1 3 ((:FN 1 1) (:FN 2 1) (:FN 3 1) (:EXP 4 1) (:EXP 5 2) (:EXP 5 2) (:EXP 5 2) (:EXP 6 2)) (3 4)"
+							+ " ((1 5) (1 5) (1 5)) (1 5) ((0 9) (0 9) (0 9)) (0 9)"
+							+ " (:ERROR :ERROR :ERROR) 7 ((2) (2) (2)) (2 :SECOND))");
 	}
 
 	@Test

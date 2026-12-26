@@ -11823,6 +11823,13 @@ it.** `JavaResumable.free` decides, `JavaMonitors` answers the questions; the ho
 every monitor. A wrong "nobody waits in it" loses the mutual exclusion silently: the analysis
 is the only guard, `%java-unforeseen` sees only monitors that are entered.
 
+- **A region that may find another's hold and whose own nothing can find passes the monitor**
+  (`JavaResumable.passed`): no suspension, no loop's turn and no question in it. It enters and
+  leaves at once, then runs its body: one that had to wait lets the next one in, on one thread
+  a monitor held below ends the program. **A region waiting on its own object is passed on one
+  thread alone** (`retaking`): a resumed `wait` takes the monitor again, which a hold already
+  given back would not. Where threads are resumed the two calls stand in place: an async
+  function of its own is 23 to 111 B more at the size level.
 - **The questions** are `wait`, `notify`, `notifyAll` and `Thread.holdsLock`: `Thread.await` and
   `Thread.signal` ask `holds0` before anything else. One asked inside a region of the very
   object -- in the function, or in every function handing it the object -- is `T`. If all are,
@@ -11833,8 +11840,8 @@ is the only guard, `%java-unforeseen` sees only monitors that are entered.
 - **`wait` asks nothing else of a monitor** but to give it up: the threads in `wait()` are a
   list, `%java-waiting`, and a program entering no monitor reads `java.lisp` without
   `rontolisp-java-monitors` (`JavaLibrary.entersMonitors`): no record, table or count of holds.
-- **`--optimize=closed` runs the same analysis** (`JavaResumable.freeOnOneThread`, nothing
-  rewritten): a monitor is found held by a thread waiting below, and the entry ends the program
+- **`--optimize=closed` runs the same analysis** (`JavaResumable.onOneThread`, no function
+  split): a monitor is found held by a thread waiting below, and the entry ends the program
   by name. `ReentrantLock.lock()`'s own wait counts as none there: only a thread below could
   give the lock back. Where the start-up ran at the compile, `JavaMonitors.unwaiting` asks again
   of what the requests reach ([startup-image.md](startup-image.md), "The monitors"): of Spring's
@@ -11851,10 +11858,18 @@ is the only guard, `%java-unforeseen` sees only monitors that are entered.
   126,491 / 51,275 -> 120,176 / 49,390; four threads incrementing under a lock 47,800 / 22,620
   -> 36,730 / 18,541, 8,000,000 times 920 -> 74 ms, 200,000 hand-overs by `wait` and `notifyAll`
   413 -> 285 ms. A program without threads keeps its bytes; a jar moves by +18 to -41 B.
+- **Measured, passed instead of entered**: of the 16 regions `Turns` of `java-spec.yaml`
+  entered, 7 are passed, 219,206 / 81,354 -> 214,959 / 80,236 B, size 127,094 / 64,990 ->
+  124,960 / 64,093, closed 78,172 / 43,798 -> 77,984 / 43,768, component 225,394 / 83,707 ->
+  221,109 / 82,627. A call passing costs what one entering does (590 ns, closed 190). The
+  modules above and `spring-di` keep their bytes: a program that never waits in a monitor
+  passes none. Boot's Worker: [startup-image.md](startup-image.md), "The monitors".
 - Pinned by `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (which regions of
-  one program are entered: default, closed, overlapped),
-  `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended` (`Census.entered`), the thread
-  cases of `java-spec.yaml` and `FetchSpecE2eTest#javaHttpServer`.
+  one program are entered and which passed: default, closed, overlapped),
+  `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended` (`Census.entered`, `passed`), the
+  thread cases of `java-spec.yaml` (`each alone`: passed regions waiting before and behind one
+  slept in) and `FetchSpecE2eTest#javaHttpServer`. `-Drontolisp.java.resumable=FILE` lists the
+  regions `ENTERS`, with why, and `PASSES`.
 
 ### The host's events give the turns under a component (2026-11-19, k07)
 

@@ -69,7 +69,9 @@ import static am.ik.rontolisp.java.JavaForms.runtime;
  * MAY BLOCK when its lock may be the lock of a held region ({@link Lock#mayBe}), and such
  * an entry is a suspension. Every other entry stays the plain one: no suspended thread
  * can hold its monitor. A loop's turn is given only by a thread holding no monitor (the
- * run time's test), so it holds no region.
+ * run time's test), so it holds no region. A region no thread is suspended in is never
+ * found held itself: where its entry may block it is PASSED ({@link #passed}), the wait
+ * for whoever holds the monitor and then the body, holding nothing.
  *
  * <p>
  * <strong>The turn of a loop.</strong> Threads here take turns where they suspend, so a
@@ -290,7 +292,8 @@ final class JavaResumable {
 	 * @param held the names of the functions holding a region across a suspension, one
 	 * per region
 	 * @param blocking the entries that may block
-	 * @param entered the regions whose monitor is entered, the others left as their body
+	 * @param entered the regions whose monitor is entered
+	 * @param passed the regions whose monitor is passed, the others left as their body
 	 * @param locksHeld the names of the functions holding a {@code ReentrantLock}'s
 	 * region across a suspension, one per region, with what it holds it across
 	 * @param locksBlocking the {@code lock()}s of such regions that may wait
@@ -304,8 +307,8 @@ final class JavaResumable {
 	 * rewritten
 	 */
 	record Census(int functions, List<String> resumable, int lambdas, int resumableLambdas, int regions,
-			List<String> held, int blocking, int entered, List<String> locksHeld, int locksBlocking, int unsettled,
-			int seeded, List<String> apart) {
+			List<String> held, int blocking, int entered, int passed, List<String> locksHeld, int locksBlocking,
+			int unsettled, int seeded, List<String> apart) {
 
 		/**
 		 * What the analysis decided, the walks it took and the reasons aside: the first
@@ -314,8 +317,8 @@ final class JavaResumable {
 		 */
 		private List<Object> decided() {
 			return List.of(this.functions, unreasoned(this.resumable), this.lambdas, this.resumableLambdas,
-					this.regions, unreasoned(this.held), this.blocking, this.entered, unreasoned(this.locksHeld),
-					this.locksBlocking);
+					this.regions, unreasoned(this.held), this.blocking, this.entered, this.passed,
+					unreasoned(this.locksHeld), this.locksBlocking);
 		}
 
 		/** Lines of {@code who: why} or {@code who -> why}, the reasons left out. */
@@ -430,7 +433,7 @@ final class JavaResumable {
 
 	private static final String AWAIT = "RONTOLISP:AWAIT";
 
-	private static final String ASYNC_DEFUN = "RONTOLISP:ASYNC-DEFUN";
+	static final String ASYNC_DEFUN = "RONTOLISP:ASYNC-DEFUN";
 
 	private static final String ASYNC_LAMBDA = "RONTOLISP:ASYNC-LAMBDA";
 
@@ -888,6 +891,13 @@ final class JavaResumable {
 	private final Set<LispVal> turningIn = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
+	 * The entries of the regions reaching a wait on their own object, which gives the
+	 * monitor up and takes it again: no region found held by it, but one a thread is
+	 * suspended in.
+	 */
+	private final Set<LispVal> retaking = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
 	 * The regions of {@code ReentrantLock}s around the form walked, by their
 	 * {@code lock()}s, the innermost first.
 	 */
@@ -1175,17 +1185,18 @@ final class JavaResumable {
 	}
 
 	/**
-	 * Finds the monitors not entered in a program each of whose threads runs to its end
-	 * on the stack of one that waits ({@code --optimize=closed}), the forms left as they
-	 * are: a thread finds a monitor held only by one that waits below it, inside a
-	 * region, and the entry then ends the program by name.
+	 * Leaves out the monitors not entered in a program each of whose threads runs to its
+	 * end on the stack of one that waits ({@code --optimize=closed}): a thread finds a
+	 * monitor held only by one that waits below it, inside a region, and the entry then
+	 * ends the program by name.
 	 * @param forms the lowered program
 	 * @param facts what the lowering knows of its forms
 	 * @param refused the error of a program this cannot lower, from what it is said of
 	 * @param counted what is told the census, or {@code null}
-	 * @return the entries of the regions whose monitor nothing finds held or asks for
+	 * @return the program, the regions whose monitor nothing finds held or asks for left
+	 * as their bodies
 	 */
-	static Set<LispVal> freeOnOneThread(List<LispVal> forms, Facts facts, Function<String, RuntimeException> refused,
+	static List<LispVal> onOneThread(List<LispVal> forms, Facts facts, Function<String, RuntimeException> refused,
 			java.util.function.@Nullable Consumer<Census> counted) {
 		String listed = System.getProperty("rontolisp.java.resumable");
 		JavaResumable analysis = new JavaResumable(facts, refused, counted != null || listed != null);
@@ -1199,9 +1210,7 @@ final class JavaResumable {
 		if (counted != null) {
 			counted.accept(analysis.census(List.of()));
 		}
-		Set<LispVal> free = Collections.newSetFromMap(new IdentityHashMap<>());
-		analysis.regions.keySet().stream().filter(analysis::free).forEach(free::add);
-		return free;
+		return JavaMonitors.opened(forms, facts, analysis::free, analysis::passed);
 	}
 
 	/**
@@ -1212,6 +1221,19 @@ final class JavaResumable {
 	private boolean free(LispVal entry) {
 		return !this.blocking.contains(entry) && !this.held.contains(entry) && !this.turningIn.contains(entry)
 				&& !this.facts.asked.contains(entry);
+	}
+
+	/**
+	 * Whether a region's monitor is passed instead of entered: another thread may hold
+	 * it, but no thread leaves off in the region -- it reaches no suspension and no
+	 * loop's turn -- and nothing asks there who holds it, so nobody would find this hold.
+	 * What is left is the wait at its start for whoever holds the monitor. A region
+	 * waiting on its own object takes the monitor again where the wait ends, which on one
+	 * thread no other can hold by then: what ran above has ended.
+	 */
+	private boolean passed(LispVal entry) {
+		return this.blocking.contains(entry) && !this.held.contains(entry) && !this.turningIn.contains(entry)
+				&& !this.facts.asked.contains(entry) && (this.oneThread || !this.retaking.contains(entry));
 	}
 
 	/**
@@ -1296,15 +1318,20 @@ final class JavaResumable {
 			lines.add("BLOCKS " + readable(this.regions.get(entry)) + " on " + this.facts.locks.get(entry));
 		}
 		for (LispVal entry : this.regions.keySet()) {
-			if (!free(entry)) {
+			if (passed(entry)) {
+				lines.add("PASSES " + readable(this.regions.get(entry)) + " on " + this.facts.locks.get(entry));
+			}
+			else if (!free(entry)) {
 				lines.add("ENTERS " + readable(this.regions.get(entry)) + " on " + this.facts.locks.get(entry) + ":"
 						+ (this.blocking.contains(entry) ? " may be held" : "")
+						+ (this.held.contains(entry) ? " waited in" : "")
+						+ (this.retaking.contains(entry) ? " its own waited for" : "")
 						+ (this.turningIn.contains(entry) ? " a loop's turn" : "")
 						+ (this.facts.asked.contains(entry) ? " asked" : ""));
 			}
 		}
-		lines.add("# " + this.regions.keySet().stream().filter(entry -> !free(entry)).count() + " of "
-				+ this.regions.size() + " monitors are entered");
+		lines.add("# " + entered() + " of " + this.regions.size() + " monitors are entered, "
+				+ this.regions.keySet().stream().filter(this::passed).count() + " passed");
 		for (LispVal entry : this.locksHeldFound) {
 			lines.add("HELD LOCK " + readable(this.lockOwners.get(entry)) + " on " + this.facts.acquired.get(entry)
 					+ ": " + this.locksHeld.get(entry));
@@ -1372,6 +1399,11 @@ final class JavaResumable {
 		return node.lambda ? "a lambda in " + named.name : String.valueOf(node.name);
 	}
 
+	/** How many regions' monitors are entered. */
+	private int entered() {
+		return (int) this.regions.keySet().stream().filter(entry -> !free(entry) && !passed(entry)).count();
+	}
+
 	private Census census(List<String> apart) {
 		JavaResumable resumable = this;
 		List<String> names = new ArrayList<>();
@@ -1401,10 +1433,9 @@ final class JavaResumable {
 		}
 		Collections.sort(locking);
 		return new Census(resumable.named.size(), List.copyOf(names), lambdas, resumableLambdas,
-				resumable.regions.size(), List.copyOf(holding), resumable.blocking.size(),
-				(int) resumable.regions.keySet().stream().filter(entry -> !resumable.free(entry)).count(),
-				List.copyOf(locking), resumable.locksBlocking.size(), resumable.unsettled, resumable.seeded,
-				List.copyOf(apart));
+				resumable.regions.size(), List.copyOf(holding), resumable.blocking.size(), resumable.entered(),
+				(int) resumable.regions.keySet().stream().filter(resumable::passed).count(), List.copyOf(locking),
+				resumable.locksBlocking.size(), resumable.unsettled, resumable.seeded, List.copyOf(apart));
 	}
 
 	// ---- the forms
@@ -3010,6 +3041,7 @@ final class JavaResumable {
 		for (Region region : this.around) {
 			if (same(region.lock(), waited)) {
 				given = true;
+				this.retaking.add(region.entry());
 			}
 			else {
 				hold(region, reason);
@@ -3915,6 +3947,16 @@ final class JavaResumable {
 		List<LispVal> open = opened(form);
 		if (open != null) {
 			return progn(open.stream().map(this::spine).toList());
+		}
+		LispVal[] region = region(form);
+		if (region != null && passed(region[0])) {
+			if (needs(region[1])) {
+				throw new IllegalStateException("a suspension in a region passing its monitor: " + form.print());
+			}
+			LispSymbol monitor = temporary();
+			return progn(
+					List.of(list(cl("let"), list(list(monitor, spine(region[0]))), list(new LispSymbol(EXIT), monitor)),
+							descend(region[1])));
 		}
 		String operator = head(form);
 		List<LispVal> parts = elements(form);

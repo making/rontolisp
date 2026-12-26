@@ -18,7 +18,8 @@ compile-time-constant flags.**
 - `print`, `princ`, `prin1`, `princ-to-string`, `prin1-to-string`, `write-to-string`,
   `%princ-piece`, `%prin1-piece` — `print-object` routing, live `*print-case*`
 - `flet`, `labels` (`preExpandLocalMacros`), `symbol-macrolet`, `with-slots`, `with-accessors` — live
-  user-macro table (they memoize in `userMacroExpansions` under the table's epoch: `expandedPerSite`)
+  user-macro table (they memoize in `userMacroExpansions` under the table's epoch, which a setf expander's
+  definition moves too: `expandedPerSite`); a multiple-value consumer's walk likewise, in a program with an expander
 - `read`, `floor`/`ceiling`/`round`/`truncate`, `reduce`, `sort` — partial (nullable) lowerings
 - the multiple-value consumers (`multiple-value-bind`/`-list`/`-call`/`-setq`/`-prog1`,
   `nth-value`) and lambda tails, ONLY once the program methods a producer — the methoded set
@@ -32,9 +33,8 @@ itself unless an entry is a bare symbol or `(x)`).
 
 Place-writing macros (`push`, `pop`, `incf`, `decf`, `pushnew`, `remf`, `psetf`, `rotatef`,
 `shiftf`) ARE memoized: they lower to `(setf place ...)`, whose own memo is below. Over a user
-setf place, `incf`/`decf`/`push`/`pushnew`/`pop` expand through the place's setf expansion instead
-(`modifyMacroExpansion`, [symbol-macrolet.md](symbol-macrolet.md), "An expansion that is a user
-setf place"), kept in the setf memo under the same `placeEpoch`.
+setf place they expand through the place's setf expansion instead (`modifyMacroExpansion`,
+[user-setf-places.md](user-setf-places.md)), kept in the setf memo under the same `placeEpoch`.
 
 ## The setf memo (`LispEvaluator.setfExpansion`, since 2026-11-06)
 A `setf` site's expansion is kept on its head (`PlaceNote`) and in `placeExpansions`, under

@@ -1793,13 +1793,49 @@ public final class UserMacroExpander {
 	}
 
 	/**
-	 * Whether any place of a {@code setf} form is a registered user setf-expander place.
+	 * The places of the program's setf expanders where the walk stands.
 	 */
-	private static boolean hasUserSetfPlace(LispCons setf, LispEvaluator macroEval) {
+	private static UserPlaces userPlaces(LispEvaluator macroEval) {
+		return new UserPlaces(macroEval, new UserPlaces.Scope() {
+			@Override
+			public boolean isLocalFunction(String name) {
+				return macroEval.shadowedMacros().contains(name);
+			}
+
+			@Override
+			public boolean isLocalMacro(String name) {
+				return macroEval.isLocalMacro(name) && !isLocalFunction(name);
+			}
+
+			@Override
+			public boolean isMacro(String name) {
+				return isMacroInWalk(name, macroEval);
+			}
+
+			@Override
+			public LispVal expandMacro(LispCons call) {
+				return expandUserMacro(call, macroEval);
+			}
+
+			@Override
+			public @Nullable LispVal symbolMacro(String name) {
+				return macroEval.symbolMacroScope().get(name);
+			}
+		});
+	}
+
+	/**
+	 * Whether any place of a {@code setf}, or any variable of a {@code setq}, stores
+	 * through a setf expander of the program.
+	 */
+	private static boolean hasUserPlace(LispCons setf, LispEvaluator macroEval) {
+		if (!macroEval.definesSetfExpander()) {
+			return false;
+		}
+		UserPlaces places = userPlaces(macroEval);
 		List<LispVal> parts = setf.toList();
 		for (int i = 1; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispCons place && place.car() instanceof LispSymbol acc
-					&& macroEval.hasSetfExpander(acc.name())) {
+			if (places.isUserPlace(parts.get(i))) {
 				return true;
 			}
 		}
@@ -3367,9 +3403,17 @@ public final class UserMacroExpander {
 				case LispNames.MULTIPLE_VALUE_SETQ: {
 					// (multiple-value-setq (vars...) values-form): the variable list
 					// stays,
-					// the values form is an expression.
+					// the values form is an expression. A variable that is a symbol macro
+					// naming a user setf place makes it a setf (CLHS).
 					if (parts.size() < 2) {
 						return form; // malformed; the expansion reports it
+					}
+					if (macroEval.definesSetfExpander() && parts.size() == 3 && parts.get(1) instanceof LispCons vars
+							&& vars.isProperList()
+							&& vars.toList().stream().anyMatch(userPlaces(macroEval)::isUserPlace)) {
+						LispVal place = new LispCons(new LispSymbol(LispNames.VALUES), vars);
+						LispVal setf = properList(List.of(new LispSymbol(LispNames.SETF), place, parts.get(2)));
+						return expandAll(properList(List.of(new LispSymbol(LispNames.VALUES), setf)), macroEval);
 					}
 					return rebuild(cons, parts, 2, macroEval, parts.get(1));
 				}
@@ -3433,7 +3477,12 @@ public final class UserMacroExpander {
 					return expandSpecForm(cons, parts, 0, macroEval);
 				case LispNames.WITH_SLOTS, LispNames.WITH_ACCESSORS, LispNames.THE:
 					// (with-slots (entry...) instance body...), (the type form):
-					// the entries and the type are data.
+					// the entries and the type are data. A variable of a user setf place
+					// becomes the symbol macro it is, which the walk reads.
+					if (LispNames.WITH_ACCESSORS.equals(sym.name()) && namesUserAccessor(parts, macroEval)
+							&& LispMacroExpander.expandSlotVariablesForWalker(cons) instanceof LispVal slots) {
+						return expandAll(slots, macroEval);
+					}
 					return parts.size() < 2 ? form : rebuild(cons, parts, 2, macroEval, parts.get(1));
 				case LispNames.HANDLER_CASE, LispNames.RESTART_CASE: {
 					// (handler-case form (type ([var]) body...)...): a clause's type (a
@@ -3483,6 +3532,23 @@ public final class UserMacroExpander {
 					}
 					return rebuild(cons, parts, 1, macroEval);
 				}
+				case LispNames.GET_SETF_EXPANSION: {
+					// Folded like macroexpand over a quoted place whose expansion is not
+					// the generic one, which is all a compiled program can give: the setf
+					// expanders do not exist at run time.
+					if ((parts.size() == 2 || parts.size() == 3 && parts.get(2) instanceof LispNil)
+							&& parts.get(1) instanceof LispCons quoted && quoted.car() instanceof LispSymbol qs
+							&& LispNames.QUOTE.equals(qs.name()) && quoted.cdr() instanceof LispCons datum) {
+						List<LispVal> five = macroEval.setfExpansionValues(datum.car(), LispNil.INSTANCE);
+						if (five != null) {
+							List<LispVal> values = new ArrayList<>(List.of(new LispSymbol(LispNames.VALUES)));
+							five.forEach(
+									value -> values.add(properList(List.of(new LispSymbol(LispNames.QUOTE), value))));
+							return properList(values);
+						}
+					}
+					return rebuild(cons, parts, 1, macroEval);
+				}
 				case LispNames.CASE, LispNames.ECASE, LispNames.CCASE, LispNames.TYPECASE, LispNames.ETYPECASE,
 						LispNames.CTYPECASE: {
 					// (case keyform (keys body...)...): keys are unevaluated data.
@@ -3520,7 +3586,7 @@ public final class UserMacroExpander {
 						}
 						return topLevel ? cons : rebuild(cons, parts, 1, macroEval);
 					}
-					if (hasUserSetfPlace(cons, macroEval)) {
+					if (hasUserPlace(cons, macroEval)) {
 						// The place's accessor may ALSO carry a compiler macro, and
 						// walking first would rewrite the place into a call of another
 						// name -- the user setf expander, which is keyed on the accessor
@@ -3529,31 +3595,40 @@ public final class UserMacroExpander {
 						// define-setf-expander on the same name). Expand the setf first
 						// and walk its expansion, which is no longer a setf of that
 						// place.
-						return expandAll(macroEval.expandSetfMaybeUserExpander(cons), macroEval);
+						return expandAll(macroEval.expandSetf(cons, userPlaces(macroEval)), macroEval);
 					}
 					// Otherwise walk the subforms first: a place that only BECOMES a user
-					// setf-expander place through macro expansion is caught below.
+					// setf-expander place through a compiler macro is caught below.
 					LispVal walked = rebuild(cons, parts, 1, macroEval);
-					if (walked instanceof LispCons wc && hasUserSetfPlace(wc, macroEval)) {
-						return macroEval.expandSetfMaybeUserExpander(wc);
+					if (walked instanceof LispCons wc && hasUserPlace(wc, macroEval)) {
+						return expandAll(macroEval.expandSetf(wc, userPlaces(macroEval)), macroEval);
 					}
 					return walked;
 				}
-				case LispNames.INCF, LispNames.DECF, LispNames.PUSH, LispNames.PUSHNEW, LispNames.POP: {
+				case LispNames.SETQ, LispNames.PSETQ:
+					// Of a symbol macro naming a user setf place, a setf of it (CLHS
+					// setq).
+					return hasUserPlace(cons, macroEval) ? expandAll(new LispCons(
+							new LispSymbol(LispNames.SETQ.equals(sym.name()) ? LispNames.SETF : LispNames.PSETF),
+							cons.cdr()), macroEval) : rebuild(cons, parts, 1, macroEval);
+				case LispNames.INCF, LispNames.DECF, LispNames.PUSH, LispNames.PUSHNEW, LispNames.POP, LispNames.REMF,
+						LispNames.PSETF, LispNames.ROTATEF, LispNames.SHIFTF: {
 					// Over a user setf place, the expansion through the place's setf
 					// expansion, which reads it by the access form (the compilers have no
 					// expander to ask); an ordinary place is left for the compiler's own.
-					LispVal userPlace = macroEval.expandModifyUserPlace(cons);
+					LispVal userPlace = userPlaces(macroEval).expansion(cons);
 					return userPlace != null ? expandAll(userPlace, macroEval) : rebuild(cons, parts, 1, macroEval);
 				}
 				case LispNames.MODIFY_INTERNAL: {
+					LispVal userPlace = userPlaces(macroEval).expansion(cons);
+					if (userPlace != null) {
+						return expandAll(userPlace, macroEval);
+					}
 					// The place is expanded first: a macro call in it is no subform to
 					// evaluate once.
 					List<LispVal> placed = new ArrayList<>(parts);
 					placed.set(1, expandAll(parts.get(1), macroEval));
-					LispCons modify = (LispCons) properList(placed);
-					LispVal userPlace = macroEval.expandModifyUserPlace(modify);
-					return expandAll(userPlace != null ? userPlace : LispMacroExpander.expandModify(modify), macroEval);
+					return expandAll(LispMacroExpander.expandModify((LispCons) properList(placed)), macroEval);
 				}
 				default:
 					// Every other operator: the head stays, all arguments are walked.
@@ -3908,13 +3983,15 @@ public final class UserMacroExpander {
 	}
 
 	// The shadowed macros plus those the flet/labels definitions name, the same set when
-	// they name none: a compiler macro counts, and a (setf name) writer shadows nothing.
+	// they name none: a compiler macro counts and so does a setf expander, and a
+	// (setf name) writer shadows nothing.
 	private static java.util.Set<String> withShadowedMacros(java.util.Set<String> shadowed, LispCons defs,
 			LispEvaluator macroEval) {
 		java.util.Set<String> names = null;
 		for (LispVal def : defs.toList()) {
 			if (def instanceof LispCons defCons && defCons.car() instanceof LispSymbol sym
-					&& (macroEval.isUserMacro(sym.name()) || macroEval.hasCompilerMacro(sym.name()))) {
+					&& (macroEval.isUserMacro(sym.name()) || macroEval.hasCompilerMacro(sym.name())
+							|| macroEval.hasSetfExpander(sym.name()))) {
 				names = names != null ? names : new java.util.HashSet<>(shadowed);
 				names.add(sym.name());
 			}
@@ -4039,17 +4116,33 @@ public final class UserMacroExpander {
 		return LambdaLists.mapDefaults(lambdaList, destructuring, form -> expandAll(form, macroEval));
 	}
 
-	// Whether a symbol-macrolet binding's expansion is a form whose operator has a user
-	// setf expander.
+	// Whether a symbol-macrolet binding's expansion is a place stored through a setf
+	// expander of the program.
 	private static boolean bindsUserSetfPlace(LispVal bindings, LispEvaluator macroEval) {
+		if (!macroEval.definesSetfExpander()) {
+			return false;
+		}
+		UserPlaces places = userPlaces(macroEval);
 		for (LispVal cursor = bindings; cursor instanceof LispCons cell; cursor = cell.cdr()) {
 			if (cell.car() instanceof LispCons binding && binding.cdr() instanceof LispCons expansion
-					&& expansion.car() instanceof LispCons place && place.car() instanceof LispSymbol operator
-					&& macroEval.hasSetfExpander(operator.name())) {
+					&& expansion.car() instanceof LispCons place && places.isUserPlace(place)) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	// Whether an accessor of a with-accessors has a setf expander of the program.
+	private static boolean namesUserAccessor(List<LispVal> parts, LispEvaluator macroEval) {
+		if (!macroEval.definesSetfExpander() || parts.size() < 3 || !(parts.get(1) instanceof LispCons entries)
+				|| !entries.isProperList()) {
+			return false;
+		}
+		UserPlaces places = userPlaces(macroEval);
+		return entries.toList()
+			.stream()
+			.anyMatch(entry -> entry instanceof LispCons pair && pair.cdr() instanceof LispCons accessor
+					&& accessor.car() instanceof LispSymbol && places.isUserPlace(accessor));
 	}
 
 	// Expands the init/step forms of a let/do binding list, keeping the bound names.
