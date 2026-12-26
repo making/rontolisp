@@ -59,15 +59,16 @@ import org.jspecify.annotations.Nullable;
  * it did. Every call of a module the pass reads names its callee -- a table makes the
  * pass leave the module alone, and a call through a reference is no instruction the
  * module's readers know -- so the calls are all there is to follow inside the module; a
- * host function that calls back into the module is not followed. A function the caller
- * names keeps its body: the ones every path of a program runs through, where a frame more
- * is paid the most times.
+ * host function that calls back into the module is not followed. Nor is a call of cold
+ * code ({@link WasmColdCode}): what reports a failure may call anything, and a recursion
+ * that comes by it pays a throw a turn. A function the caller names keeps its body: the
+ * ones every path of a program runs through, where a frame more is paid the most times.
  * <p>
- * None of that is asked of a window of cold code ({@link WasmColdCode}), whose frame is
- * paid once, or with a throw. A level that prefers speed ({@link #outlineAside}) has such
- * windows, as the functions that keep their bodies do, and the longer ones of a miss,
- * whose frame no value of the type its test expects pays. A miss that asks for another
- * type in turn is a dispatch, each arm of which some value is expected at, and stays.
+ * None of that is asked of a window of cold code itself, whose frame is paid once, or
+ * with a throw. A level that prefers speed ({@link #outlineAside}) has such windows, as
+ * the functions that keep their bodies do, and the longer ones of a miss, whose frame no
+ * value of the type its test expects pays. A miss that asks for another type in turn is a
+ * dispatch, each arm of which some value is expected at, and stays.
  * <p>
  * The runs are taken greedily, the one saving the most bytes first, each place once; the
  * pass repeats over its own output while it finds more, so a run of calls of made
@@ -1218,9 +1219,9 @@ public final class WasmOutliner {
 			}
 			Context cx = new Context(types, funcTypes.toArray(new FuncType[0]), globalTypes.toArray(new ValType[0]));
 
-			// The bodies runs are taken of, and what every body calls: a function's
-			// callees say which component it is in. Every body is scanned and walked on
-			// its own; each writes the slot of its own ordinal.
+			// The bodies runs are taken of, and what every body calls outside its cold
+			// code: a function's callees say which component it is in. Every body is
+			// scanned and walked on its own; each writes the slot of its own ordinal.
 			int bodies = entries.size();
 			boolean[] all = new boolean[bodies];
 			Arrays.fill(all, true);
@@ -1248,8 +1249,10 @@ public final class WasmOutliner {
 			for (int d = 0; d < bodies; d++) {
 				List<Ref> refs = refsOf(scanned[d]);
 				count(refs, uses);
+				@Nullable BitSet once = cold.of(d);
+				// A reference is its operand's place, one byte behind its instruction's.
 				callees[imported + d] = refs.stream()
-					.filter(r -> r.kind() == RefKind.FUNC)
+					.filter(r -> r.kind() == RefKind.FUNC && (once == null || !once.get(r.start() - 1)))
 					.mapToInt(Ref::index)
 					.toArray();
 			}

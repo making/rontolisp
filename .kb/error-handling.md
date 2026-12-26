@@ -465,7 +465,7 @@ finished text and print through no route. Measured on hello-mvcfn-spring's Worke
 - Through `(error "~A" text)` and `%decimal-piece`'s `print-object` route they reached the
   dispatchers: 2,949 of 3,492 functions were one component of the call graph, in which
   `WasmOutliner` cuts nothing (a window may call no function of its own component): 575 outlined
-  functions for 1,010, 630,429 B.
+  functions for 1,010, 630,429 B. The calls of cold code it does not follow since 2026-12-27.
 - `StartupFold` has to know that a form never returns. With `%error` unknown to it every raise
   went on, the walk of the start-up gave up after 10^7 joins and the module was compiled without
   its image: 1,142,570 B (`-Drontolisp.startup-image.debug=true` says so).

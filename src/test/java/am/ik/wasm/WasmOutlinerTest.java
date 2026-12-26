@@ -189,6 +189,18 @@ class WasmOutlinerTest {
 		}
 		assertThat(entries.get(6)).isEqualTo(body(calls));
 
+		// Function 1 calls function 2 back on the way to a trap alone, as what reports a
+		// failure does: a frame more is paid with it, and 2 calls the run as 3 and 4 do.
+		bodies.set(1, body(bytes(GET, 0, 0x04, 0x40, GET, 0, CALL, 2, 0x1A, 0x00, 0x0B, GET, 0)));
+		outlined = WasmOutliner.outline(module(all(1, 6), bodies), f -> f == 5, f -> false).module();
+		validate(outlined);
+		entries = entries(outlined);
+		assertThat(entries).hasSize(7);
+		for (int f = 2; f <= 4; f++) {
+			assertThat(entries.get(f)).isEqualTo(body(bytes(GET, 0, CALL, 6)));
+		}
+		assertThat(entries.get(6)).isEqualTo(body(calls));
+
 		// A tail call, direct or through a reference, leaves the function it stands in:
 		// no run holds one.
 		for (int[] tail : List.of(bytes(Instruction.RETURN_CALL, 0), bytes(0xD2, 0, Instruction.RETURN_CALL_REF, 1))) {
