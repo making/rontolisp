@@ -11051,7 +11051,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.layoutFormat, operandOpGlobalIndex,
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH, 0),
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH_EXTEND, 0), rawSentinelGlobalIndex,
-						typedArrayCodes);
+						typedArrayCodes, operandTexts);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.

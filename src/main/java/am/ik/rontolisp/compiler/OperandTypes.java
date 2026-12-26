@@ -427,6 +427,15 @@ public final class OperandTypes {
 	public static final List<Object> TIMEOUT_TYPE = List.of("OR", "NULL", List.of(Kind.INTEGER.name(), 0L));
 
 	/**
+	 * The type {@code vector-push-extend}'s extension is not of when it is neither nil
+	 * (none given, as when omitted) nor a positive integer: {@code (OR NULL (INTEGER
+	 * 1))}, the portable part of SBCL 2.2.9's check (whose upper bound is its
+	 * array-dimension-limit less one). Checked with room or full, after the vector and
+	 * before the element.
+	 */
+	public static final List<Object> EXTENSION_TYPE = List.of("OR", "NULL", List.of(INTEGER_TYPE, 1L));
+
+	/**
 	 * {@code char-code-limit}: one past the greatest code point, the bound
 	 * {@link #CODE_POINT_TYPE} names.
 	 */

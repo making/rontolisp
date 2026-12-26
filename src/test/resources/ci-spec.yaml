@@ -29300,7 +29300,10 @@ cases:
   # .kb/error-handling.md, "A wrong-type argument names its operator": a
   # non-character stored through a char/schar/aref/elt/row-major-aref place is its
   # store's CHARACTER type-error; a row-major-aref subscript that is no integer is
-  # ROW-MAJOR-AREF's / (SETF ROW-MAJOR-AREF)'s, on every arm.
+  # ROW-MAJOR-AREF's / (SETF ROW-MAJOR-AREF)'s, on every arm. A vector-push-extend
+  # extension that is neither nil (none given, as omitted) nor a positive integer is
+  # VECTOR-PUSH-EXTEND's type-error of (OR NULL (INTEGER 1)), with room or full, at a
+  # call and through the function value.
   - name: string-stores-and-row-major-subscripts-name-the-operator
     sbcl: 'implementation-dependent: report text, expected type; deviation: float array coerces stores (data-types.md)'
     source: |
@@ -29312,6 +29315,8 @@ cases:
       (defvar *ci-ss-five* 5)
       (defvar *ci-ss-sym* 'foo)
       (defvar *ci-ss-one* 1)
+      (defvar *ci-ss-zero* 0)
+      (defvar *ci-ss-neg* -1)
       (let ((s (copy-seq "ab")))
         (print (ci-ss (lambda () (setf (char s 0) *ci-ss-five*))))
         (print (ci-ss (lambda () (setf (schar s 1) *ci-ss-sym*))))
@@ -29347,6 +29352,25 @@ cases:
         (print (ci-ss (lambda () (make-array 2 :element-type 'character :initial-contents (list *ci-ss-one* 2)))))
         (print (ci-ss (lambda () (adjust-array a 4 :initial-element *ci-ss-one*))))
         (print (list (fill-pointer a) (array-dimension a 0))))
+      (let ((r (make-array 2 :fill-pointer 1 :initial-element 0))
+            (f (make-array 2 :fill-pointer 2 :initial-element 0))
+            (rn (make-array 2 :fill-pointer 1 :initial-element 0))
+            (fn (make-array 2 :fill-pointer 2 :initial-element 0))
+            (w (make-array 2 :fill-pointer 1 :initial-element 0))
+            (wf (make-array 2 :fill-pointer 2 :initial-element 0)))
+        (print (list (ci-ss (lambda () (vector-push-extend 7 r *ci-ss-nil*))) (fill-pointer r) (array-dimension r 0)))
+        (print (list (ci-ss (lambda () (vector-push-extend 7 f *ci-ss-nil*))) (fill-pointer f) (array-dimension f 0)))
+        (print (ci-ss (lambda () (vector-push-extend 7 rn *ci-ss-sym*))))
+        (print (ci-ss (lambda () (vector-push-extend 7 fn *ci-ss-sym*))))
+        (print (ci-ss (lambda () (vector-push-extend 7 rn *ci-ss-zero*))))
+        (print (ci-ss (lambda () (vector-push-extend 7 fn *ci-ss-zero*))))
+        (print (ci-ss (lambda () (vector-push-extend 7 rn -1))))
+        (print (ci-ss (lambda () (vector-push-extend 7 fn *ci-ss-neg*))))
+        (print (ci-ss (lambda () (vector-push-extend 7 rn 0))))
+        (print (list (ci-ss (lambda () (funcall #'vector-push-extend 7 w))) (fill-pointer w) (array-dimension w 0)))
+        (print (list (ci-ss (lambda () (funcall #'vector-push-extend 7 wf *ci-ss-nil*))) (fill-pointer wf) (array-dimension wf 0)))
+        (print (ci-ss (lambda () (funcall #'vector-push-extend 7 rn *ci-ss-sym*))))
+        (print (list (fill-pointer rn) (fill-pointer fn))))
     expected: |
       ("(SETF CHAR): The value 5 is not of type CHARACTER" 5 CHARACTER)
       ("(SETF SCHAR): The value FOO is not of type CHARACTER" FOO CHARACTER)
@@ -29376,6 +29400,19 @@ cases:
       ("MAKE-ARRAY: The value 1 is not of type CHARACTER" 1 CHARACTER)
       ("ADJUST-ARRAY: The value 1 is not of type CHARACTER" 1 CHARACTER)
       (0 3)
+      (1 2 2)
+      (2 3 4)
+      ("VECTOR-PUSH-EXTEND: The value FOO is not of type (OR NULL (INTEGER 1))" FOO (OR NULL (INTEGER 1)))
+      ("VECTOR-PUSH-EXTEND: The value FOO is not of type (OR NULL (INTEGER 1))" FOO (OR NULL (INTEGER 1)))
+      ("VECTOR-PUSH-EXTEND: The value 0 is not of type (OR NULL (INTEGER 1))" 0 (OR NULL (INTEGER 1)))
+      ("VECTOR-PUSH-EXTEND: The value 0 is not of type (OR NULL (INTEGER 1))" 0 (OR NULL (INTEGER 1)))
+      ("VECTOR-PUSH-EXTEND: The value -1 is not of type (OR NULL (INTEGER 1))" -1 (OR NULL (INTEGER 1)))
+      ("VECTOR-PUSH-EXTEND: The value -1 is not of type (OR NULL (INTEGER 1))" -1 (OR NULL (INTEGER 1)))
+      ("VECTOR-PUSH-EXTEND: The value 0 is not of type (OR NULL (INTEGER 1))" 0 (OR NULL (INTEGER 1)))
+      (1 2 2)
+      (2 3 4)
+      ("VECTOR-PUSH-EXTEND: The value FOO is not of type (OR NULL (INTEGER 1))" FOO (OR NULL (INTEGER 1)))
+      (1 2)
   # .kb/error-handling.md, "An out-of-range subscript is a type-error naming its
   # bound": a subscript outside its dimension reports OP: The value S is not of type
   # (INTEGER 0 (D)) as a type-error answering the subscript and the list -- per axis

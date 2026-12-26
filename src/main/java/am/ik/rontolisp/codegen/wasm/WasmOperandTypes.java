@@ -519,8 +519,9 @@ final class WasmOperandTypes {
 	 * @param compoundNames the symbols the compound types spell
 	 * ({@link OperandTypes#FILL_POINTER_VECTOR_TYPE},
 	 * {@link OperandTypes#fillPointerType}, {@link OperandTypes#ASYNC_STREAM_TYPE} and
-	 * {@link OperandTypes#ASYNC_FUTURE_TYPE} in a module carrying an async runtime), by
-	 * name: the entries a quoted {@code 'vector} shares, as {@code typeNames}
+	 * {@link OperandTypes#ASYNC_FUTURE_TYPE} in a module carrying an async runtime,
+	 * {@link OperandTypes#EXTENSION_TYPE}), by name: the entries a quoted {@code 'vector}
+	 * shares, as {@code typeNames}
 	 */
 	record Texts(WasmLispCompiler.StringTable.StringEntry valuePrefix,
 			java.util.List<WasmLispCompiler.StringTable.@Nullable StringEntry> suffixes,
@@ -569,8 +570,12 @@ final class WasmOperandTypes {
 					typeNames.add(internsType(type, symbolChecked) ? table.addBodyString(type) : null);
 				}
 			}
-			return new Texts(valuePrefix, suffixes, typeNames,
-					table.addBodyString("\"" + OperandTypes.TYPE_INFIX + "\""), java.util.Map.copyOf(compoundNames));
+			WasmLispCompiler.StringTable.StringEntry typeInfix = table
+				.addBodyString("\"" + OperandTypes.TYPE_INFIX + "\"");
+			for (String name : compoundSymbols(OperandTypes.EXTENSION_TYPE, new java.util.ArrayList<>())) {
+				compoundNames.computeIfAbsent(name, table::addBodyString);
+			}
+			return new Texts(valuePrefix, suffixes, typeNames, typeInfix, java.util.Map.copyOf(compoundNames));
 		}
 
 		// SYMBOL's texts only where a check can land it.

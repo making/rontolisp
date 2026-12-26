@@ -3,7 +3,6 @@ package am.ik.rontolisp.codegen.wasm;
 import java.util.Map;
 
 import am.ik.rontolisp.ArrayElementTypes;
-import am.ik.rontolisp.ArrayGrowth;
 import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Asm;
 import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Kind;
 import am.ik.rontolisp.compiler.OperandTypes;
@@ -181,9 +180,12 @@ final class WasmBulkRuntimeBuilder {
 	 * {@code _vec_push (value, vector, extension) -> index}: a push of
 	 * {@code vector-push} or {@code vector-push-extend}
 	 * ({@link WasmArrayCompiler#compilePush}). The extension is null where none was given
-	 * and the raw-local sentinel, no Lisp value, for {@code vector-push}, which reports
-	 * under its own row and whose full vector answers nil: which of them a module's calls
-	 * pass is what the type-test fold drops the other arms by.
+	 * (omitted or nil), the raw-local sentinel, no Lisp value, for {@code vector-push},
+	 * which reports under its own row and whose full vector answers nil, or a positive
+	 * fixnum: anything else is VECTOR-PUSH-EXTEND's type-error of
+	 * {@code (OR NULL (INTEGER 1))} in EH mode, a trap outside it, with room or full.
+	 * Which values a module's calls pass is what the type-test fold drops the other arms
+	 * by.
 	 */
 	static final int VEC_PUSH = SLOT_INDEX + 1;
 
@@ -256,11 +258,13 @@ final class WasmBulkRuntimeBuilder {
 	 * @param sentinelGlobal the raw-local sentinel ({@link WasmPhysicalArgs})
 	 * @param typedArrayCodes the element types the module's arrays can remember beside
 	 * {@code character}, a bit an {@link ArrayElementTypes} code
+	 * @param extensionTexts the compound type texts in EH mode, without which the
+	 * extension check cannot land its type-error (null outside EH mode)
 	 */
 	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
 			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
 			WasmInstanceLayouts.Format layoutFormat, int operatorGlobal, int pushRow, int pushExtendRow,
-			int sentinelGlobal, int typedArrayCodes) {
+			int sentinelGlobal, int typedArrayCodes, WasmOperandTypes.@Nullable Texts extensionTexts) {
 
 		private boolean remembers(int... codes) {
 			for (int code : codes) {
@@ -604,7 +608,6 @@ final class WasmBulkRuntimeBuilder {
 		int storage = a.local(Kind.ARR);
 		int index = a.local(Kind.I32);
 		int capacity = a.local(Kind.I32);
-		int more = a.local(Kind.I32);
 		int full = a.local(Kind.I32);
 		int operator = a.local(Kind.I32);
 		boolean eh = flags.operatorGlobal() >= 0;
@@ -622,6 +625,26 @@ final class WasmBulkRuntimeBuilder {
 		a.refCast(CONS).tee(meta).structGet(CONS, 0).unI31().tee(index);
 		a.get(header).structGet(CONS, 0).refCast(ARR).tee(dims).i32(0).arrayGet(ARR).unI31().tee(capacity);
 		a.op(Instruction.I32_GE_S).set(full);
+		// The extension is nil (none given), the sentinel (vector-push) or a positive
+		// integer: anything else is VECTOR-PUSH-EXTEND's type-error of (OR NULL (INTEGER
+		// 1)) in EH mode, a trap outside it, with room or full. Behind the two tests, so
+		// that a module whose calls pass neither keeps no byte of it.
+		a.get(extension).globalGet(flags.sentinelGlobal()).op(Instruction.REF_EQ).ifVoid();
+		a.elseArm();
+		a.get(extension).isNull().op(Instruction.I32_EQZ).ifVoid();
+		a.block("extension").block("refused");
+		a.get(extension).refTest(Type.I31).op(Instruction.I32_EQZ).brIf("refused");
+		a.get(extension).unI31().i32(1).op(Instruction.I32_LT_S).brIf("refused");
+		a.br("extension").end();
+		if (eh && flags.extensionTexts() != null) {
+			a.get(operator).globalSet(flags.operatorGlobal()).get(extension);
+			flags.extensionTexts().emitType(a.w, OperandTypes.EXTENSION_TYPE, flags.identityHash());
+			a.call(WasmLispCompiler.FUNC_TYPE_ERR_OF);
+		}
+		a.op(Instruction.UNREACHABLE);
+		a.end();
+		a.end();
+		a.end();
 		a.get(extension).globalGet(flags.sentinelGlobal()).op(Instruction.REF_EQ).ifVoid();
 		a.get(full).ifVoid().refNull().ret().end().end();
 		if (eh && flags.charvecPossible()) {
@@ -637,12 +660,12 @@ final class WasmBulkRuntimeBuilder {
 		a.get(full).ifVoid();
 		// A view stops being one: the growth is of storage of its own.
 		a.get(header).call(WasmLispCompiler.FUNC_ARR_UNDISPLACE).op(Instruction.DROP);
-		// ArrayGrowth.grownCapacity: a positive extension more, else as much again, and
-		// one at least
+		// ArrayGrowth.grownCapacity: a supplied extension more (validated positive
+		// above),
+		// else as much again, and one at least
 		a.get(dims).i32(0).get(capacity);
 		a.get(extension).isNull().ifI32().get(capacity).elseArm();
-		a.get(extension).unI31().tee(more).get(capacity);
-		a.get(more).i32(ArrayGrowth.NO_EXTENSION).op(Instruction.I32_GT_S).op(Instruction.SELECT).end();
+		a.get(extension).unI31().end();
 		a.op(Instruction.I32_ADD).tee(capacity).get(capacity).op(Instruction.I32_EQZ).op(Instruction.I32_ADD);
 		a.tee(capacity).i31().arraySet(ARR);
 		a.get(meta).call(WasmLispCompiler.FUNC_BULK_BASE + ARRAY_ZERO).get(capacity).arrayNew(ARR).tee(storage);

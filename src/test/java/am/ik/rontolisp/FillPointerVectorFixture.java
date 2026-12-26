@@ -5,10 +5,13 @@ package am.ik.rontolisp;
  * {@code setf}, {@code vector-push}, {@code vector-push-extend}, {@code vector-pop}) an
  * ARRAY that has no fill pointer -- a string literal, a simple general vector, a packed
  * float or integer vector, a rank-2 array, an adjustable vector -- and the neighbouring
- * refusals: a fill pointer set outside {@code [0, dimension]} and a pop of an empty
- * vector. Each prints the condition it signals. The first were a simple-error, a host
- * cast failure without a datum or a wasm trap. Shared by the backend suites, so every
- * backend is held to one expected text; {@code ci-spec.yaml}'s
+ * refusals: a fill pointer set outside {@code [0, dimension]}, a pop of an empty vector,
+ * and a {@code vector-push-extend} extension that is neither nil (none given) nor a
+ * positive integer -- {@code VECTOR-PUSH-EXTEND}'s type-error of {@code (OR NULL
+ * (INTEGER 1))}, with room or full, at a call and through the function value. Each prints
+ * the condition it signals. The first were a simple-error, a host cast failure without a
+ * datum or a wasm trap. Shared by the backend suites, so every backend is held to one
+ * expected text; {@code ci-spec.yaml}'s
  * {@code fill-pointer-surface-refuses-a-vector-without-one} pins a row per mechanism on
  * the native binary.
  */
@@ -57,6 +60,32 @@ public final class FillPointerVectorFixture {
 			(print (te (lambda () (vector-pop *fp-vector*))))
 			(print (list (setf (fill-pointer *fp-vector*) 3) (vector-pop *fp-vector*) (fill-pointer *fp-vector*)
 			             (vector-push #\\z *fp-chars*) *fp-chars*))
+			(defvar *fp-ext-nil* nil)
+			(defvar *fp-ext-sym* 'wt-symbol)
+			(defvar *fp-ext-zero* 0)
+			(defvar *fp-ext-neg* -1)
+			(let ((r (make-array 2 :fill-pointer 1 :initial-element 0))
+			      (f (make-array 2 :fill-pointer 2 :initial-element 0))
+			      (rs (make-array 2 :fill-pointer 1 :initial-element 0))
+			      (fs (make-array 2 :fill-pointer 2 :initial-element 0))
+			      (rz (make-array 2 :fill-pointer 1 :initial-element 0))
+			      (fz (make-array 2 :fill-pointer 2 :initial-element 0))
+			      (rn (make-array 2 :fill-pointer 1 :initial-element 0))
+			      (fn (make-array 2 :fill-pointer 2 :initial-element 0)))
+			  (print (te (lambda () (list (vector-push-extend 7 r *fp-ext-nil*) (fill-pointer r) (array-dimension r 0)))))
+			  (print (te (lambda () (list (vector-push-extend 7 f *fp-ext-nil*) (fill-pointer f) (array-dimension f 0)))))
+			  (print (te (lambda () (vector-push-extend 7 rs *fp-ext-sym*))))
+			  (print (te (lambda () (vector-push-extend 7 fs *fp-ext-sym*))))
+			  (print (te (lambda () (vector-push-extend 7 rz *fp-ext-zero*))))
+			  (print (te (lambda () (vector-push-extend 7 fz 0))))
+			  (print (te (lambda () (vector-push-extend 7 rn -1))))
+			  (print (te (lambda () (vector-push-extend 7 fn *fp-ext-neg*))))
+			  (print (te (lambda () (funcall #'vector-push-extend 7 r))))
+			  (print (te (lambda () (funcall #'vector-push-extend 7 f *fp-ext-nil*))))
+			  (print (te (lambda () (funcall #'vector-push-extend 7 rs *fp-ext-sym*))))
+			  (print (list (fill-pointer r) (array-dimension r 0) (fill-pointer f) (array-dimension f 0)
+			               (fill-pointer rs) (fill-pointer fs) (fill-pointer rz) (fill-pointer fz)
+			               (fill-pointer rn) (fill-pointer fn))))
 			""";
 
 	/** What {@link #SOURCE} prints on every backend. */
@@ -83,6 +112,18 @@ public final class FillPointerVectorFixture {
 			(:NOT-A-TYPE-ERROR T "VECTOR-POP: there is nothing left to pop")
 			(:VALUE 0)
 			(:NOT-A-TYPE-ERROR T "VECTOR-POP: there is nothing left to pop")
-			(3 0 2 0 "z")""";
+			(3 0 2 0 "z")
+			(:VALUE (1 2 2))
+			(:VALUE (2 3 4))
+			("VECTOR-PUSH-EXTEND: The value WT-SYMBOL is not of type (OR NULL (INTEGER 1))" WT-SYMBOL (OR NULL (INTEGER 1)))
+			("VECTOR-PUSH-EXTEND: The value WT-SYMBOL is not of type (OR NULL (INTEGER 1))" WT-SYMBOL (OR NULL (INTEGER 1)))
+			("VECTOR-PUSH-EXTEND: The value 0 is not of type (OR NULL (INTEGER 1))" 0 (OR NULL (INTEGER 1)))
+			("VECTOR-PUSH-EXTEND: The value 0 is not of type (OR NULL (INTEGER 1))" 0 (OR NULL (INTEGER 1)))
+			("VECTOR-PUSH-EXTEND: The value -1 is not of type (OR NULL (INTEGER 1))" -1 (OR NULL (INTEGER 1)))
+			("VECTOR-PUSH-EXTEND: The value -1 is not of type (OR NULL (INTEGER 1))" -1 (OR NULL (INTEGER 1)))
+			(:VALUE 2)
+			(:VALUE 3)
+			("VECTOR-PUSH-EXTEND: The value WT-SYMBOL is not of type (OR NULL (INTEGER 1))" WT-SYMBOL (OR NULL (INTEGER 1)))
+			(3 4 4 4 1 2 1 2 1 2)""";
 
 }

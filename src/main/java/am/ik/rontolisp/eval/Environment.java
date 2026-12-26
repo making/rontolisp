@@ -2401,10 +2401,10 @@ public final class Environment implements Scope {
 			if (args.size() < 2 || args.size() > 3) {
 				throw new LispEvalException(LispNames.VECTOR_PUSH_EXTEND + " expects 2 or 3 arguments");
 			}
-			// The vector before the extension, the order the compiled sites check them
-			// in.
+			// The vector before the extension and the extension before the element, the
+			// order the compiled sites check them in.
 			LispVal vector = fillPointerVector(LispNames.VECTOR_PUSH_EXTEND, args.get(1));
-			int extension = args.size() == 3 ? (int) asLong(args.get(2)) : ArrayGrowth.NO_EXTENSION;
+			int extension = args.size() == 3 ? extensionArgument(args.get(2)) : ArrayGrowth.NO_EXTENSION;
 			if (vector instanceof LispString str) {
 				return new LispInteger(str
 					.vectorPushExtend(requireChar(LispNames.VECTOR_PUSH_EXTEND, args.get(0)).codePoint(), extension));
@@ -2988,6 +2988,24 @@ public final class Environment implements Scope {
 			throw OperandTypeException.notOfType(val, OperandTypes.FILL_POINTER_VECTOR_TYPE);
 		}
 		throw accessorTypeError(fn, val, OperandTypes.Kind.ARRAY);
+	}
+
+	/**
+	 * The extension argument of {@code vector-push-extend}: nil is none given
+	 * ({@link ArrayGrowth#NO_EXTENSION}, SBCL's answer), a positive integer is itself,
+	 * and anything else is VECTOR-PUSH-EXTEND's type-error of {@code (OR NULL (INTEGER
+	 * 1))} ({@link OperandTypes#EXTENSION_TYPE}), with room or full.
+	 * @param val the argument, or nil where it was omitted
+	 * @return the extension to grow by, or {@link ArrayGrowth#NO_EXTENSION} for none
+	 */
+	private static int extensionArgument(LispVal val) {
+		if (val instanceof LispNil) {
+			return ArrayGrowth.NO_EXTENSION;
+		}
+		if (val instanceof LispInteger i && i.value() >= 1) {
+			return (int) i.value();
+		}
+		throw OperandTypeException.notOfType(val, OperandTypes.EXTENSION_TYPE, LispNames.VECTOR_PUSH_EXTEND);
 	}
 
 	/**

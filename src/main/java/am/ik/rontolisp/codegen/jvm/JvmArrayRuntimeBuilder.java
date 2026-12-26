@@ -1098,11 +1098,47 @@ final class JvmArrayRuntimeBuilder {
 		methods.add(new ArrayMethod(cp.utf8Entry(VECTOR_POP), cp.utf8Entry(VECTOR_POP_DESC), vpop));
 
 		// _vectorPushExtend(val, arr, ext): like _vectorPush but grows the backing store
-		// when the vector is full, updating the stored dimension size. ext is the shared
-		// "not supplied" sentinel (ArrayGrowth.NO_EXTENSION) when the optional argument
-		// was omitted. Locals: 0 = val, 1 = arr, 2 = ext, 3 = header,
-		// 4 = fp (int), 5 = cap (int), 6 = ext (int), 7 = newCap (int), 8 = the fill.
+		// when the vector is full, updating the stored dimension size. ext is nil (null)
+		// when none was given (omitted or nil), or a positive Long: anything else is
+		// VECTOR-PUSH-EXTEND's type-error of (OR NULL (INTEGER 1)), with room or full
+		// (SBCL checks it on entry, before the element). Locals: 0 = val, 1 = arr, 2 =
+		// ext, 3 = header, 4 = fp (int), 5 = cap (int), 6 = ext (int), 7 = newCap (int),
+		// 8 = the fill, 9 = ext (long).
 		MethodCode vpe = new MethodCode();
+		MethodCode.Label vpeExtNone = vpe.newLabel();
+		MethodCode.Label vpeExtOk = vpe.newLabel();
+		MethodCode.Label vpeExtBad = vpe.newLabel();
+		vpe.aload(2);
+		vpe.ifnull(vpeExtNone);
+		vpe.aload(2);
+		vpe.instanceOf(longClass);
+		vpe.ifeq(vpeExtBad);
+		vpe.aload(2);
+		vpe.checkcast(longClass);
+		vpe.invokevirtual(longLongValue);
+		vpe.lstore(9);
+		vpe.lload(9);
+		vpe.lconst_1();
+		vpe.lcmp();
+		vpe.iflt(vpeExtBad);
+		vpe.lload(9);
+		vpe.l2i();
+		vpe.istore(6);
+		vpe.goto_(vpeExtOk);
+		vpe.labelBinding(vpeExtNone);
+		vpe.loadConstant(ArrayGrowth.NO_EXTENSION);
+		vpe.istore(6);
+		vpe.goto_(vpeExtOk);
+		vpe.labelBinding(vpeExtBad);
+		vpe.aload(2);
+		emitTypeValue(vpe, cp, objectClass, longValueOf, OperandTypes.EXTENSION_TYPE);
+		vpe.invokestatic(teOf);
+		vpe.ldc(cp.stringEntry(LispNames.VECTOR_PUSH_EXTEND));
+		vpe.ldc(cp.stringEntry(OperandTypes.FUNNEL_TYPE));
+		vpe.invokestatic(JvmOperandTypeRuntime.self(cp, selfClass, JvmOperandTypeRuntime.OP_TYPE_ERR,
+				JvmOperandTypeRuntime.OP_TYPE_ERR_DESC));
+		vpe.athrow();
+		vpe.labelBinding(vpeExtOk);
 		// The value is checked before anything grows: an error leaves the vector as it
 		// was.
 		emitCharVectorValueCheck(vpe, cp, selfClass, arrayListClass, objectArrayClass, alGet, 0, 1,
@@ -1130,10 +1166,6 @@ final class JvmArrayRuntimeBuilder {
 		// The shared growth policy, spelled out in bytecode (am.ik.rontolisp.ArrayGrowth,
 		// which generated code cannot call): a supplied extension is added verbatim, and
 		// otherwise the capacity doubles, off a floor for the zero-capacity vector.
-		vpe.aload(2);
-		vpe.checkcast(longClass);
-		vpe.invokevirtual(longIntValue);
-		vpe.istore(6);
 		MethodCode.Label vpeDefaultGrowth = vpe.newLabel();
 		MethodCode.Label vpeDoubleCap = vpe.newLabel();
 		MethodCode.Label vpeCapReady = vpe.newLabel();

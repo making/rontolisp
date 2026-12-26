@@ -128,7 +128,10 @@ compiles it to `x` alone outside EH mode and where no mutable character vector c
 
 **Constructor stores and `vector-push` (2026-12-26)**: `vector-push` / `vector-push-extend` name
 themselves; an extend checks before growing, a full `vector-push` answers nil without the check (as
-the interpreter does). `make-string` (lowers to `make-array`) and a rank-1 character `make-array`'s
+the interpreter does). `vector-push-extend`'s extension is nil (none given, as omitted) or a positive
+integer; anything else is its type-error of `(OR NULL (INTEGER 1))`, with room or full, after the vector
+and before the value ([adjustable-arrays.md](adjustable-arrays.md), "The growth policy of
+`vector-push-extend`"). `make-string` (lowers to `make-array`) and a rank-1 character `make-array`'s
 `:initial-element` / `:initial-contents` report `MAKE-ARRAY` (initial-contents checks under
 `MAKE-ARRAY`, not the unnamed `coerce`); `adjust-array`'s `:initial-element` reports `ADJUST-ARRAY`. A
 rank-0 or rank-2+ character array is an ordinary general array and takes any element

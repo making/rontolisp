@@ -7,7 +7,6 @@ import org.jspecify.annotations.Nullable;
 
 import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.ArrayElementTypes;
-import am.ik.rontolisp.ArrayGrowth;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.LispBFloat16Array;
 import am.ik.rontolisp.LispChar;
@@ -444,9 +443,9 @@ final class JvmArrayCompiler {
 			JvmExprCompiler.compileExpr(args.get(3), ctx, className);
 		}
 		else {
-			// The missing optional argument, as the "not supplied" sentinel the helper
-			// turns into the shared default growth policy (am.ik.rontolisp.ArrayGrowth).
-			JvmEmitHelper.compileLong(ArrayGrowth.NO_EXTENSION, ctx);
+			// The missing optional argument is nil, which the helper reads as none given
+			// (the shared default growth policy, am.ik.rontolisp.ArrayGrowth).
+			ctx.body.aconst_null();
 		}
 		invokeHelper(ctx, className, JvmArrayRuntimeBuilder.VECTOR_PUSH_EXTEND,
 				JvmArrayRuntimeBuilder.VECTOR_PUSH_EXTEND_DESC);

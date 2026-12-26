@@ -30,11 +30,12 @@ package am.ik.rontolisp;
 public final class ArrayGrowth {
 
 	/**
-	 * The {@code extension} value standing for "argument not supplied", so that one
-	 * runtime entry point serves both arities: the compile paths pass this literal where
-	 * the optional argument is missing, and {@link #grownCapacity} answers with the
-	 * default policy. CLHS requires a supplied extension to be a positive integer, so a
-	 * zero or negative one is undefined there and takes the default here too.
+	 * The {@code extension} value standing for "none given" -- the optional argument
+	 * omitted or passed as nil (SBCL 2.2.9's answer), so that one runtime entry point
+	 * serves both arities: the interpreters and the compiled front ends pass this where
+	 * the extension is nil, and {@link #grownCapacity} answers with the default policy. A
+	 * supplied extension is a positive integer (CLHS); anything else, zero and negative
+	 * ones included, is VECTOR-PUSH-EXTEND's type-error before it reaches here.
 	 */
 	public static final int NO_EXTENSION = 0;
 
