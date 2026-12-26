@@ -84,7 +84,3 @@ section has the details.
 ./mvnw clean package -DskipTests   # from the repository root
 examples/cloudflare-workers/hello-servlet-one-source/build.sh
 ```
-
-The build prints one line about `%NANO-TIME`: the program's start can read the
-clock, which a `--no-wasi` module takes from its host. The generated glue sets it
-before the instance starts and before each call.

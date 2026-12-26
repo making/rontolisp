@@ -1500,7 +1500,7 @@ Lisp function. The call site names `%http-serve` itself, so `HttpServeLibrary` (
   (`ring.adapter.jetty`'s); a truthy `:async?` is refused.
 - `examples/cloudflare-workers/ring-hello-one-source/` compiles
   `examples/clojure/ring-hello.clj` unedited (`--no-wasi --optimize=size --emit-js-glue`); its
-  glue lacks the entropy seed (`__ronto_seed_random`), the program drawing nothing
+  glue calls neither host hook, the program drawing nothing and reading no clock
   (`.kb/wasm-export-no-wasi.md`); `HostGlueEmitterTest` pins it against this program itself,
   since a stand-in of its declarations cannot show what the Clojure library's shake keeps
   (`.kb/library-defun-pruning.md`, "unqualified bundled name"). A urlencoded POST `/echo` answers `""`: `wrap-params`

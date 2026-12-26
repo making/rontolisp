@@ -282,12 +282,12 @@ All of these are the Worker sandbox or the `--no-wasi` build, not rontolisp:
   reporting 1970.
 - **`random` works; `rontolisp:random-bytes` does not.** A module that draws
   carries its own generator, seeded from `crypto.getRandomValues` through
-  `__ronto_seed_random`. (These endpoints draw nothing, so their module exports
-  no such hook, and `src/index.js` calls it through `?.`.) The sequence is
-  unpredictable per isolate but not cryptographically strong, so the API
-  promising entropy keeps signalling — mint tokens with `crypto.randomUUID()` and
-  pass them in. Compiling with `--host-random` draws every number from the
-  isolate instead, at the price of one import.
+  `__ronto_seed_random`. (These endpoints draw nothing and read no clock, so
+  their module exports neither hook, and `src/index.js` calls both through `?.`.)
+  The sequence is unpredictable per isolate but not cryptographically strong, so
+  the API promising entropy keeps signalling — mint tokens with
+  `crypto.randomUUID()` and pass them in. Compiling with `--host-random` draws
+  every number from the isolate instead, at the price of one import.
 - **Printing is discarded, not trapped.** `print` and `format t` reach a sink
   under `--no-wasi`. Log from `src/index.js` with `console.log`, which reaches
   `npx wrangler tail`.

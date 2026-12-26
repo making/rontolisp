@@ -435,7 +435,8 @@ is the whole channel between it and its reader, and `random` is INLINED at the d
 (`.kb/random.md`), so there is not even a reader function to ask about. What decides it is the same
 kind of OBSERVATION `WasmTreeShaker.DroppableDataRange` already makes about data: a hook is kept when
 some function that survives the shake WITHOUT it -- any function but the hook's own body, which names
-the cell it writes by construction -- holds an `i32.const` equal to the cell address.
+the cell it writes by construction -- holds an `i32.const` equal to the cell address where it may be
+an address.
 
 `WasmTreeShaker.HostCellHook(exportName, cellAddress)` is the vocabulary;
 `WasmLispCompiler.shakeCore` offers both hooks on every build shape (a build that exports neither has
@@ -444,15 +445,39 @@ close the call graph, keep a hook whose cell a survivor names, repeat. Keeping a
 survivor set, so it settles in at most one round per hook. A dead hook's export ENTRY goes with its
 body -- an export naming a dropped function is not a module.
 
-A linear-memory reference is an indistinguishable `i32.const`, so the test is conservative in the
-safe direction: an unrelated constant that happens to equal 216 or 224 only KEEPS a hook. **Trap: 224
-is one, the lead byte of a three-byte UTF-8 character**, so a module that encodes or decodes a string
-keeps `__ronto_set_time` with no clock read in it (2026-12-26: httpbin's, a Ring handler's, six of the
-ten `--no-wasi` demos of `examples/browser`; about 36 B each, `.todo/q08`). The contract itself is
-unchanged -- call the hook before `_initialize` -- it just stops appearing on modules that have nothing
-to seed. Pinned by
-`WasmExportCompilerTest.anOptimizedModuleDropsTheHostHooksItsProgramCannotUse` (a program that draws
-keeps only the seed hook, one that reads a clock only the clock hook, `--optimize=off` keeps both)
+**The value alone does not tell.** 216 and 224 are small integers: 224 is 0xE0, the lead byte of a
+three-byte UTF-8 character, in every module that encodes or decodes a string, and 216 a table's length.
+What takes the constant does: an address is never computed with (the readers are `i32.const 224;
+i64.load`, `WasmTimeCompiler`, and `i32.const 216; i64.load`, SplitMix64), so one in front of a numeric
+instruction or `ref.i31`, or given last (`WasmLateConstants`), is a number. In front of anything else --
+a call, a `local.set` -- it KEEPS the hook, the safe direction: `WasmConstantParams` may hand an address
+to a merged body. What that leaves is about 36 B where a call takes 216 or 224 in a module that uses
+neither cell. Rejected (2026-12-26):
+
+- another address for the cell: the next emitter that needs that constant collides as silently;
+- a reader function every clock read calls: by count 2 to 8 B more in a module with one read;
+- the address in the load's memory operand (`i32.const 0; i64.load offset=224`): exact and as small, but
+  for the generator's cell too it changes every wasm build that draws, on every target;
+- a constant in front of a load only: exact as emitted, but a pass that moves the address then drops the
+  hook of a module that reads the clock.
+
+Measured 2026-12-26 over 91 modules (the Workers, the browser demos, 41 more examples, probes) against
+the value alone: 47 lose the clock hook, 27 to 38 B each; the other 44, every one that reads the clock
+among them, are byte-identical; no hook is kept without a reader. Raw / `gzip -9`:
+
+| Module | Value alone | What takes it |
+|---|---|---|
+| httpbin | 75,749 / 37,964 | 75,713 / 37,940 |
+| ring-hello-one-source | 154,394 / 79,349 | 154,357 / 78,197 |
+| hello-servlet-one-source | 115,496 / 61,897 | 115,460 / 61,880 |
+| hello-mvcfn-one-source | 138,325 / 77,671 | 138,288 / 77,654 |
+| hello-blobstore | 106,649 / 57,754 | 106,612 / 57,724 |
+| minesweeper | 41,727 / 16,793 | 41,691 / 16,770 |
+
+The contract is unchanged: call the hook before `_initialize`. Pinned by
+`WasmExportCompilerTest.anOptimizedModuleDropsTheHostHooksItsProgramCannotUse` (a program that crosses a
+string keeps neither hook, one that draws only the seed hook, one that reads a clock only the clock hook,
+`--optimize=off` keeps both)
 and `WasmTreeShakerTest.dropsAHostCellHookNoOtherSurvivorReads`. The `--emit-js-glue` surface follows the
 surviving exports (`HostGlueEmitter.Surface.afterShake`): glue built before the shake called a
 dropped hook and threw at instantiate (`WasmHostGlueE2eTest.theGlueCallsOnlyTheHostHooksTheShakeKept`).

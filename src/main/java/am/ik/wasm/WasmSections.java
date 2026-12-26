@@ -866,8 +866,8 @@ public final class WasmSections {
 	private static void scanInstr(byte[] buf, int[] p, @Nullable List<Ref> refs, @Nullable IntList i32Constants,
 			boolean dataIndices) {
 		int op = buf[p[0]++] & 0xff;
-		if (op >= 0x45 && op <= 0xC4) {
-			return; // numeric / comparison / conversion / sign-extension: no immediate
+		if (isNumeric(op)) {
+			return; // no immediate
 		}
 		switch (op) {
 			// No immediate (0x0A = throw_ref, exception-handling proposal).
@@ -910,7 +910,7 @@ public final class WasmSections {
 				// emitter boxes an address it reads through, and counted, one only
 				// pinned a dead range it happened to land in; nor a number of something
 				// the module holds, in a LEB longer than it needs (WasmLateConstants)
-				boolean boxed = p[0] + 1 < buf.length && (buf[p[0]] & 0xff) == 0xFB && buf[p[0] + 1] == 0x1C;
+				boolean boxed = isBoxing(buf, p[0]);
 				boolean late = p[0] - start > sizeS(value);
 				if (i32Constants != null && !boxed && !late) {
 					i32Constants.add(value);
@@ -974,6 +974,17 @@ public final class WasmSections {
 			case 0xFD -> skipSimd(buf, p); // fixed-width SIMD prefix
 			default -> throw new IllegalStateException(String.format("WasmSections: unhandled opcode 0x%02X", op));
 		}
+	}
+
+	// Whether an opcode is numeric: arithmetic, a comparison, a conversion, a sign
+	// extension.
+	static boolean isNumeric(int op) {
+		return op >= 0x45 && op <= 0xC4;
+	}
+
+	// Whether the instruction at an offset is ref.i31.
+	static boolean isBoxing(byte[] buf, int at) {
+		return at + 1 < buf.length && (buf[at] & 0xff) == 0xFB && buf[at + 1] == 0x1C;
 	}
 
 	private static void recordFuncRef(byte[] buf, int[] p, @Nullable List<Ref> refs) {

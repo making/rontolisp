@@ -190,17 +190,10 @@ export function instantiate(module, host = {}) {
       return wrap(key, given);
     }
     marked.add(key);
-    // A suspension is where the host's time passes, and the module's clock is
-    // the host's to move: written again once the import has settled, so what
-    // the module waited for has taken the time it took.
     const entry = wrap(key, given[SUSPENDING]);
-    return new WebAssembly.Suspending(async (...core) => {
+    return new WebAssembly.Suspending((...core) => {
       if (loading) console.error(whileLoading(key));
-      try {
-        return await entry(...core);
-      } finally {
-        exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
-      }
+      return entry(...core);
     });
   };
 
@@ -784,10 +777,6 @@ export function instantiate(module, host = {}) {
   };
   const instance = new WebAssembly.Instance(module, imports);
   exports = instance.exports;
-  // And a clock, nanoseconds since the Unix epoch, for the same reason and
-  // before the same line: until one is set the clock built-ins signal rather
-  // than report 1970.
-  exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
   exports._initialize();
   loading = false;
 
@@ -828,11 +817,6 @@ export function instantiate(module, host = {}) {
   const call = (run, entry, stage, decode) => {
     const work = () => {
       readers.forEach((drop) => drop());
-      // The module's clock moves only when the host moves it, so move it per
-      // call. Not a workaround for a frozen clock -- a Worker's own Date.now()
-      // is frozen for the duration of a request as a timing-attack mitigation,
-      // so a value that changes once per call is what the platform has.
-      exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
       const mark = exports.__ronto_alloc_mark();
       const done = (raw) => {
         const value = decode(raw);

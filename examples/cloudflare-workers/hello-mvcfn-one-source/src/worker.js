@@ -112,10 +112,6 @@ export function instantiate(module) {
   };
   const instance = new WebAssembly.Instance(module, imports);
   exports = instance.exports;
-  // And a clock, nanoseconds since the Unix epoch, for the same reason and
-  // before the same line: until one is set the clock built-ins signal rather
-  // than report 1970.
-  exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
   exports._initialize();
 
   const entry$handleRequest = exports["handle-request"];
@@ -128,11 +124,6 @@ export function instantiate(module) {
   // the one call the queue admits.
   const call = (run, entry, stage, decode) => {
     const work = () => {
-      // The module's clock moves only when the host moves it, so move it per
-      // call. Not a workaround for a frozen clock -- a Worker's own Date.now()
-      // is frozen for the duration of a request as a timing-attack mitigation,
-      // so a value that changes once per call is what the platform has.
-      exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
       const mark = exports.__ronto_alloc_mark();
       const done = (raw) => {
         const value = decode(raw);

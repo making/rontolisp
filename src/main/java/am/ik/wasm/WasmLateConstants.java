@@ -215,7 +215,7 @@ public final class WasmLateConstants {
 
 	// Whether the instruction at `from`, up to `to`, is one: the shaker's scan of a body
 	// asks the same (WasmSections.scanInstr).
-	private static boolean isLate(byte[] entry, int from, int to) {
+	static boolean isLate(byte[] entry, int from, int to) {
 		return entry[from] == I32_CONST && to - from - 1 > WasmSections.sizeS(constant(entry, from));
 	}
 
