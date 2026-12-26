@@ -1399,8 +1399,9 @@ class WasmLispCompilerTest {
 				.isEqualTo(walks);
 			assertThat(count(five, refTestCons) - count(four, refTestCons)).as(site).isZero();
 			assertThat(count(five, refCastCons) - count(four, refCastCons)).as(site).isZero();
-			// the loop's counter and its list
-			assertThat(declaredLocals(five)).as(site).isEqualTo(declaredLocals(four) + 2 * walks);
+			// the loop's counter, its list and the boxed count a negative count's
+			// type-error names as its datum
+			assertThat(declaredLocals(five)).as(site).isEqualTo(declaredLocals(four) + 3 * walks);
 		}
 	}
 
