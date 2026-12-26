@@ -972,8 +972,13 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   program whose sites cannot ask for one.
 - **A seeded package answers nil for a literal name it lacks** (`seededLacks`, folded), and for a computed
   one under a computed designator where the program carries `COLUMNS` (below): `%baked-table` makes the row
-  of a package without one (it uses `cl` if the program defines the package, itself otherwise), and only a package that is not known whole (and `KEYWORD`, whose every name is a
-  symbol) needs one. Its columns answer what the registry does, asked of every seeded package (2026-12-25).
+  of a package without one, which uses `cl` if the program defines the package and itself otherwise. So the
+  rows written are those of a package that is not known whole, of `KEYWORD`, whose every name is a symbol,
+  and of a seeded package that uses `cl` (`asdf`: `(:ASDF "")`). Asked of every symbol
+  `with-package-iterator` lists, `find-symbol` answers what the walk says in `cl-user`, `asdf`, `uiop`,
+  `rontolisp`, `closer-common-lisp` and a package of the program's, on the four backends (2026-12-27). Not in
+  `cl`: a compiled walk lists 380 `%` names there as `:inherited`, where `find-symbol` answers nil; the
+  interpreter says `:internal` to both.
 - **Two sources** (`PackageResolver.WholeRows`). `ROWS`: every present name in the row's PRESENT
   string. `COLUMNS`, where `%baked-packages%` already carries the accessible symbols of every package
   (`carriesSymbolColumns`): `%baked-access-column` reads the package's row there into the table --

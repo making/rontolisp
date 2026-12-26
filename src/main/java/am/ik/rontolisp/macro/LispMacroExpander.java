@@ -19390,10 +19390,10 @@ public final class LispMacroExpander {
 		java.util.Set<String> exporters = new java.util.TreeSet<>();
 		boolean whole = false;
 		for (PackageResolver.AccessRow row : rows.values()) {
+			boolean usesCl = standardNames && access.usesCl(row.name());
 			boolean reachable = sites.literalRows.contains(row.name()) || computed.contains(row.name())
-					|| everyPackage && !row.present().isEmpty();
-			if (reachable && (BakedSymbolAccess.answersItself(row) || row.whole()
-					|| standardNames && access.usesCl(row.name()))) {
+					|| everyPackage && (!row.present().isEmpty() || usesCl);
+			if (reachable && (BakedSymbolAccess.answersItself(row) || row.whole() || usesCl)) {
 				served.add(row.name());
 				exporters.addAll(row.uses());
 				whole |= row.whole();
