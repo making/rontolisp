@@ -96,8 +96,8 @@ beside the program's sockets (pinned by `tcp::tests`'s
 
 ## Graceful shutdown (JDK transports)
 **A termination signal drains the JDK server; an explicit stop does not.** One daemon
-PLATFORM thread per server runs `HttpServer.stop(grace)`, concurrently. Grace:
-`rontolisp.http.shutdown-grace`, else `RONTOLISP_HTTP_SHUTDOWN_GRACE`, else **30 s**
+PLATFORM thread per server stops it, concurrently, with the grace ("What a stop waits for"
+below). Grace: `rontolisp.http.shutdown-grace`, else `RONTOLISP_HTTP_SHUTDOWN_GRACE`, else **30 s**
 (Kubernetes' default). `stopServer` (`clack:stop`) stays `stop(0)`; the hook does NOT release
 `joinServer`'s latches; war/component take shutdown from the container/host. Tests:
 `HttpHandlerTest.aGracefulShutdownStopsAcceptingAtOnceAndLetsAnInFlightRequestFinish`,
@@ -329,19 +329,56 @@ the war and the reactor keep the chunks and send the response whole.**
   `FetchSpecE2eTest#javaHttpServer` (JVM, `--native`, the component's stream).
 
 ## A stop called by a handler
-A stop on a thread running a handler of that server returns at once and stops on a daemon
-thread with `HttpServer.stop(grace)`: the caller's response is written after its handler
-returns, so `stop(0)` there cut it. The handle stays joinable until the stop is done. Any
-other thread's stop is `stop(0)`. Pin: `HttpHandlerTest#stoppableSeamServesJoinsAndStops`.
+A stop on a thread running a handler returns at once and stops on a daemon thread with the
+grace: the caller's response is written after its handler returns, so `stop(0)` there cut it.
+The handle stays joinable until the stop is done. Any other thread's stop is `stop(0)`. Pin:
+`HttpHandlerTest#stoppableSeamServesJoinsAndStops`.
 
 **A draining stop, `(%http-server-stop handle t)` / `(%http-serve-stop server t)`, lets open
-exchanges end first** (JDK 25's `stop(d)` returns once none is open), for a caller that
-answered every request it took (the Java subset's `HttpServing.Server.stop`). Why: the
+exchanges end first**, for a caller that answered every request it took (the Java subset's
+`HttpServing.Server.stop`). Why: the
 application answers INSIDE `Handler.handle` and `dispatch` writes after it returns, so the
 Java layer's count reached 0 before the bytes went out and `main`'s `server.stop(..)` cut the
 last response (a latch-and-stop repro: 34 of 40 replies lost on the JVM before, 0 of 200
 after). One-argument stops (`clack:stop`) still cut. `--native` needs nothing (its runner
 waits); under a component the host owns the stop.
+
+## What a stop waits for (the JDK transports)
+**The transport counts what is in hand itself; the JDK's count goes wrong.** Every stop runs
+the JDK's `stop(delay)` on a thread of its own (it closes the listener at once and bounds the
+wait) and, each 100 ms that one is still waiting, ends it with `stop(0)` where nothing is in
+hand (`RontoHttpServer`'s `StoppableServer`):
+- a signal's stop and a handler's own: every task the JDK handed its executor, so a request
+  from its first octet on -- half a request whose client stays takes the whole grace;
+- a draining stop: only the requests the application was given and whose response has not
+  ended. One still arriving would get the Java gate's 503.
+
+**Trap, measured** (JDK 25.0.5.1, its public API alone, 2026-12-26): a JDK's `stop(delay)`,
+documented to block until "all current exchange handlers have completed", waits its WHOLE delay
+with nothing in hand
+- where a client closes its connection as the stop is called (0 or 20 us after its answer: 3 of
+  150 runs each, 50 us or more: 0 of 150; a Java program whose `/stop` handler answers, then
+  stops, 30 s late: 7 of 48, now 0 of 96), or while it waits after sending part of a head (6 of
+  6): the executor is handed a task that ends with no exchange;
+- in EVERY later stop once one exchange ended short of a whole response: closed with no head
+  sent, an upload or a body of a told length its client left, a handler that threw. A chunked
+  body whose client left does not count.
+An interrupt ends its wait, cutting. As it is now, a stop ends some 100 ms after the last request
+at most (3,500 stops with the client closing, 10 of each other way).
+
+Rejected, measured:
+- `stop(0)` as soon as the counts are at none: it drops requests that arrived and were not
+  handed over, which `stop(delay)` serves (16 kept connections asking without a pause: a request
+  written before the stop unanswered in 44 to 66 of 100 stops, against 1 to 11 of the JDK's own
+  and 0 to 3 as it is now);
+- asking the JDK to `stop(1)` once more as the last request ends: at once where a client
+  closed, but a whole second, then a cut of what came in meanwhile, where its count is wrong;
+- closing the exchange after a handler that threw: rights the count only where a head was sent.
+  Nothing is retained without it (20,000 cut exchanges: heap +16 KB).
+
+Pins: `HttpHandlerTest#stoppableSeamServesJoinsAndStops` (a handler's own stop, a draining
+one), `HttpHandlerTest#aGracefulShutdownStopsAcceptingAtOnceAndLetsAnInFlightRequestFinish`: half
+a request and a body cut short under a grace of 30 s. The travelling classes: 39,791 -> 40,014 B.
 
 ## An exchange the application takes (the socket legs)
 **On the interpreter and the JVM an application may take the exchange it is dispatched and
@@ -360,12 +397,8 @@ handler of a taken exchange cuts at once.
   for a handler's thread that throws (measured: [java-frontend.md](java-frontend.md),
   "com.sun.net.httpserver"), so `dispatch` waits, after the handler returned, while
   `%http-server-hold reply t` counts a handler of the exchange running on another thread
-  (the Java subset's executor), and throws where the reply was cut. A stop releases the
-  threads still waiting (`StoppableServer.waiting`).
-- **A cut exchange is closed once its JDK task returned** (`RontoHttpServer`'s executor,
-  `closeCut`): that sends nothing more, and a JDK counts the exchange of a handler that threw
-  as in hand until a stop's whole delay has passed -- a draining stop after a cut waited the
-  30 s grace (measured 50 of 50 with nothing sent after the close).
+  (the Java subset's executor) and its response has not ended, and throws where the reply was
+  cut. A stop releases the threads still waiting.
 - Pinned by `FetchSpecE2eTest#javaHttpServer` (`/stream`, `/committed`) and
   `HttpHandlerTest#stoppableSeamServesJoinsAndStops` (a held handler's cut, then a draining
   stop under 5 s).

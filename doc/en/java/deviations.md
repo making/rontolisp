@@ -1382,8 +1382,9 @@ Worker: its log), where a JDK prints nothing.
 
 **`stop` waits its delay as a JDK's does**, until the requests in hand are answered or the
 delay has passed, and for all of it when a handler calls it before answering its own; then
-the exchanges still in hand are cut. A request whose handler threw is no longer in hand,
-where a JDK's `stop` waits its whole delay once a handler threw.
+the exchanges still in hand are cut. A JDK's `stop` can also wait its whole delay once a
+handler threw or a client closed its connection, and for a request of which only a part has
+arrived; this one waits for none of them.
 
 **The request is whole before the handler runs**: its body is read in. A write after the
 end of a body in chunks is an `IOException` saying `stream closed`, where a JDK throws a
