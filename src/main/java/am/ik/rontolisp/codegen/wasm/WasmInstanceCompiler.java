@@ -1267,13 +1267,24 @@ final class WasmInstanceCompiler {
 		i32Const(ctx, 0);
 		ctx.writer.write(Instruction.I32_LT_S);
 		ctx.writer.write(Instruction.BR_IF, 1);
-		emitFramedString(ctx, () -> {
-			pushSlotEntry(ctx, objSlot, idxSlot);
-			ctx.layoutFormat.slotNameOffset(ctx.writer);
-		}, () -> {
-			pushSlotEntry(ctx, objSlot, idxSlot);
-			ctx.layoutFormat.slotNameLength(ctx.writer);
-		});
+		if (ctx.closRegistry != null && ctx.closRegistry.hasBarredSlot()) {
+			emitKeyedSymbol(ctx, () -> {
+				pushSlotEntry(ctx, objSlot, idxSlot);
+				ctx.layoutFormat.slotNameOffset(ctx.writer);
+			}, () -> {
+				pushSlotEntry(ctx, objSlot, idxSlot);
+				ctx.layoutFormat.slotNameLength(ctx.writer);
+			});
+		}
+		else {
+			emitFramedString(ctx, () -> {
+				pushSlotEntry(ctx, objSlot, idxSlot);
+				ctx.layoutFormat.slotNameOffset(ctx.writer);
+			}, () -> {
+				pushSlotEntry(ctx, objSlot, idxSlot);
+				ctx.layoutFormat.slotNameLength(ctx.writer);
+			});
+		}
 		getLocal(ctx, listSlot);
 		WasmEmitHelper.emitNewCons(ctx);
 		setLocal(ctx, listSlot);
@@ -1321,8 +1332,9 @@ final class WasmInstanceCompiler {
 
 	/**
 	 * Pushes a fresh string over {@code linear[off..off+len)}, quote-framed as a string's
-	 * bytes are. The bytes are staged at {@code HEAP_PTR}, which does not advance: the
-	 * string's own copy lives on the GC heap. Both pushes must be side-effect free.
+	 * bytes are (the frame form of a program with no barred slot name). The bytes are
+	 * staged at {@code HEAP_PTR}, which does not advance: the string's own copy lives on
+	 * the GC heap. Both pushes must be side-effect free.
 	 */
 	private static void emitFramedString(WasmLispCompiler.Ctx ctx, Runnable pushOff, Runnable pushLen) {
 		Runnable pushHeap = () -> {
@@ -1355,6 +1367,42 @@ final class WasmInstanceCompiler {
 		pushHeap.run();
 		pushLen.run();
 		i32Const(ctx, 2);
+		ctx.writer.write(Instruction.I32_ADD);
+		WasmEmitHelper.emitStrFreshCall(ctx.writer);
+	}
+
+	/**
+	 * Pushes a fresh symbol over {@code linear[off..off+len)} with a {@code :} keyword
+	 * marker ahead of it (a frame's slot key). The bytes are staged at {@code HEAP_PTR},
+	 * which does not advance: the symbol's own copy lives on the GC heap. Both pushes
+	 * must be side-effect free.
+	 */
+	private static void emitKeyedSymbol(WasmLispCompiler.Ctx ctx, Runnable pushOff, Runnable pushLen) {
+		Runnable pushHeap = () -> {
+			i32Const(ctx, WasmLispCompiler.HEAP_PTR_ADDR);
+			ctx.writer.write(Instruction.I32_LOAD, 0x02, 0x00);
+		};
+		WasmEmitHelper.emitGrowHeapTo(ctx.writer, () -> {
+			pushHeap.run();
+			pushLen.run();
+			ctx.writer.write(Instruction.I32_ADD);
+			i32Const(ctx, 1);
+			ctx.writer.write(Instruction.I32_ADD);
+		});
+		pushHeap.run();
+		i32Const(ctx, ':');
+		ctx.writer.write(Instruction.I32_STORE8, 0x00, 0x00);
+		pushHeap.run();
+		i32Const(ctx, 1);
+		ctx.writer.write(Instruction.I32_ADD);
+		pushOff.run();
+		pushLen.run();
+		ctx.writer.write(Instruction.MISC_PREFIX);
+		ctx.writer.writeUnsignedLeb128(Instruction.MEMORY_COPY);
+		ctx.writer.write(0x00, 0x00);
+		pushHeap.run();
+		pushLen.run();
+		i32Const(ctx, 1);
 		ctx.writer.write(Instruction.I32_ADD);
 		WasmEmitHelper.emitStrFreshCall(ctx.writer);
 	}

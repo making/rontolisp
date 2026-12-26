@@ -2724,7 +2724,7 @@ public final class LispEvaluator {
 			upToDate(inst);
 			LispVal list = LispNil.INSTANCE;
 			for (int i = inst.slotCount() - 1; i >= 0; i--) {
-				list = new LispCons(new LispString(inst.layout().slotNames().get(i)), list);
+				list = new LispCons(new LispSymbol(":" + inst.layout().slotNames().get(i)), list);
 			}
 			list = new LispCons(inst.layout().type(), list);
 			return new LispCons(inst.layout().kind() == LispLayout.Kind.CLASS ? LispTrue.INSTANCE : LispNil.INSTANCE,
@@ -18796,7 +18796,8 @@ public final class LispEvaluator {
 			// The interpreter always emits the vector arm: the gate the compile paths use
 			// exists to keep the array runtime out of an array-free ARTIFACT, and there
 			// is no artifact here.
-			for (LispVal form : LispMacroExpander.printObjectStrDefuns(this.closRegistry, controls, true, true, true)) {
+			for (LispVal form : LispMacroExpander.printObjectStrDefunsKeyed(this.closRegistry, controls, true, true,
+					true)) {
 				eval(form, this.globalEnv);
 			}
 		}

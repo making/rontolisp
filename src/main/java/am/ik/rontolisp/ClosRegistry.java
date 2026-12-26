@@ -5530,6 +5530,22 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Whether a registered layout has a slot name that needs {@code |...|} bars as a
+	 * printed keyword key ({@link LispLayout#hasBarredSlot}).
+	 * @return {@code true} when any layout's slot key differs from its stored name when
+	 * printed; false for every program whose slot names are all upcase bare names, which
+	 * then keeps every emitted byte it had
+	 */
+	public boolean hasBarredSlot() {
+		for (LispLayout layout : this.layoutsByTag.values()) {
+			if (layout.hasBarredSlot()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Whether the program defined an instance type of its own, a {@code defstruct},
 	 * {@code defclass} or {@code define-condition}: without one the only instances are
 	 * seeded conditions, whose slots the printer has no reason to walk.

@@ -363,6 +363,28 @@ public final class LispSymbol implements LispVal {
 	}
 
 	/**
+	 * The {@code prin1} spelling of the keyword whose name is {@code member}, without the
+	 * leading colon: the slot key a structure or instance printer writes after
+	 * {@code " :"}. SBCL 2.2.9 writes it in both escape modes
+	 * ({@code #S(KS :|k l| 1 :|a:b| 2)} under {@code prin1} and {@code princ}).
+	 * @param member the slot name
+	 * @return the read-back-safe spelling of the keyword's name
+	 */
+	public static String keywordMemberPrint(String member) {
+		return escape(member);
+	}
+
+	/**
+	 * Whether {@code member} needs {@code |...|} escaping to read back as itself
+	 * ({@link #needsEscape}).
+	 * @param member the name component to test
+	 * @return {@code true} when bars are needed
+	 */
+	public static boolean requiresEscape(String member) {
+		return needsEscape(member);
+	}
+
+	/**
 	 * The {@code |...|} spelling of {@code member}, escaping every {@code |} and
 	 * {@code \} inside -- the shape {@link #escape} takes once {@link #needsEscape} says
 	 * the bare spelling would not read back.

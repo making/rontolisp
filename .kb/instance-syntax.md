@@ -32,6 +32,19 @@ render it with one fixed loop.
   22.1.3.12, matching SBCL); only slot VALUES follow the ambient escape mode, and `prin1`/`princ`/
   `format ~s`/`~a`/`print`/`*-to-string` all agree. ONE exception: a CONDITION under `princ`/`~A`
   renders its `:report` (`.kb/error-handling.md`).
+- **A slot key is the keyword as `prin1` writes it, under `princ` too** (SBCL 2.2.9:
+  `#S(KS :|k l| 1 :|a:b| 2)`, downcase `#S(ks :|k l| ...)`; `LispSymbol.keywordMemberPrint`).
+  Gated on `ClosRegistry.hasBarredSlot()` (a layout with a slot name that needs bars), so every
+  program without one keeps its bytes: raw printers (interpreter `renderUnlabelled`, JVM
+  `_instToString`/`_instToDisplayString` via `_slotKey`, WASM `_print_val`/`_princ_val` via
+  `_sym_esc_gc`'s member mode), `%obj-print-frame` + the two walks (`%pos-instance`,
+  `%pc-instance` barred variant, `printObjectStrDefunsKeyed` for the interpreter), json.lisp's
+  `(%symbol-name ...)`, `_rdName`/`_rd_struct` keyword colon rule and the `%slot-values-runtime`
+  name. Measured 2026-12-27: hello-clack 346,716 / 174,778, hello-ningle 726,372 / 348,574,
+  httpbin 74,096 / 38,313, spring-di `--optimize=size` 1,052,189 / 625,466 — all byte-identical
+  before and after.
+- A `#S` slot name is matched by its symbol member name: a keyword's colon is no package marker
+  (`:|a:b|` names slot `a:b`), in `StructLiteralFolder`, JVM `_rdName` and WASM `_rd_struct`.
 - `(read-from-string (prin1-to-string p))` round trips on EVERY backend. The compiled readers
   resolve the type in a baked directory of every registered layout (JVM `_rdStructs` `Object[][]`
   filled in `<clinit>`; WASM a blob after the `WasmInstanceLayouts` records) by `findStructTag`'s
@@ -124,7 +137,7 @@ knows nothing about `ClosRegistry`, so reading is split in two:
 | `(%obj-p obj)` | t for any instance |
 | `(%obj-slots obj)` | a FRESH list of slot values in layout order, nil for a non-instance |
 | `(%slot-values obj)` | a FRESH list of what `slot-value` reads of each slot, in layout order, the unbound marker for an unbound one: `%obj-slots` where the program has no shared slot, no slot-access protocol and no class made at run time (`.kb/clos.md`, "A slot name known at run time"). With the names of the next, `json-stringify`'s walk |
-| `(%obj-print-frame obj)` | a FRESH list `(class-p type slot...)` of what the printer writes around the slot values, the type as its symbol and the slot names as strings; nil where it writes no slot syntax (a non-instance, a pathname, a stream). What the two walks spell an instance from (`.kb/clos.md`), so neither has to render one to find its name |
+| `(%obj-print-frame obj)` | a FRESH list `(class-p type slot...)` of what the printer writes around the slot values, the type as its symbol and the slot names as strings (keywords `:|k l|` on the interpreter and on a program with a barred slot name); nil where it writes no slot syntax (a non-instance, a pathname, a stream). What the two walks spell an instance from (`.kb/clos.md`), so neither has to render one to find its name |
 | `(%obj-slot-index obj name)` | the index of the first slot of `obj`'s own layout that the symbol `name` names, nil for none, for a non-instance and for a non-symbol (`.kb/clos.md`, "A slot name known at run time") |
 
 On the compile path the tag and index must be LITERAL (quoted symbol / integer); every expansion

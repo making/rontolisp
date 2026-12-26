@@ -27711,6 +27711,10 @@ cases:
       ;; the instance around it. SBCL 2.2.9 prints the structures the same, *print-level*
       ;; and *print-length* included, but no slots in #<...> and no end to a cycle.
       (defstruct pon-s a b)
+      (defstruct pon-k |k l| (|a:b| 2))
+      (print (make-pon-k :|k l| 1))
+      (princ (make-pon-k :|k l| 1))
+      (terpri)
       (print (make-pon-s :a *pon-i* :b (list *pon-i* "s" 'sym)))
       (princ (make-pon-s :a *pon-i* :b "s"))
       (terpri)
@@ -27745,6 +27749,8 @@ cases:
       (1 s SYM)
       (#2A((3 3) (3 3)) #d(1.5 1.5))
       (FOO "PON-P::ZZ" BAR)
+      #S(PON-K :|k l| 1 :|a:b| 2)
+      #S(PON-K :|k l| 1 :|a:b| 2)
       #S(PON-S :A #<C custom> :B (#<C custom> "s" SYM))
       #S(PON-S :A #<C custom> :B s)
       #S(PON-S :A #S(PON-S :A #<C custom> :B NIL) :B NIL)
@@ -44614,12 +44620,19 @@ standalone:
       (defstruct (|q r| (:constructor make-qr)) r)
       (in-package :cl-user)
       (defstruct ifp-i a b)
+      (defstruct ifp-k |k l| (|a:b| 2))
+      (print (make-ifp-k :|k l| 1))
+      (princ (make-ifp-k :|k l| 1))
+      (terpri)
       (print (ifp::make-q :r 'ifp::sym))
       (princ (ifp::make-q :r 'ifp::sym))
       (terpri)
       (print (format nil "~a ~a" (make-instance 'ifp::k :v 1) (ifp::make-q)))
       (let ((*print-case* :downcase))
         (print (make-ifp-i :a 'foo :b '(bar)))
+        (print (make-ifp-k :|k l| 1))
+        (princ (make-ifp-k :|k l| 1))
+        (terpri)
         (princ (ifp::make-q :r 'foo))
         (terpri)
         (print (list (make-instance 'ifp::|k v|) (ifp::make-qr :r 'foo)))
@@ -44640,10 +44653,14 @@ standalone:
       (terpri)
       (print (list (make-instance '|k v|) (make-qr :r 'sym)))
     stdout: |
+      #S(IFP-K :|k l| 1 :|a:b| 2)
+      #S(IFP-K :|k l| 1 :|a:b| 2)
       #S(IFP::Q :R IFP::SYM)
       #S(Q :R SYM)
       "#<K :V 1> #S(Q :R NIL)"
       #S(ifp-i :a foo :b (bar))
+      #S(ifp-k :|k l| 1 :|a:b| 2)
+      #S(ifp-k :|k l| 1 :|a:b| 2)
       #S(q :r foo)
       (#<ifp::|k v|> #S(ifp::|q r| :r foo))
       (#<k v> #S(q r :r foo))
@@ -44676,6 +44693,17 @@ standalone:
           (let ((*print-escape* esc))
             (print-unreadable-object (x *standard-output* :type t) (write-string "b")))
           (terpri)))
+      ;; A slot name that needs bars is written as the keyword prin1 spells it, in both
+      ;; escape modes, so what it prints reads back.
+      (defstruct (|tnr k| (:constructor make-tnr-k)) |k l| (|a:b| 2))
+      (defclass |tnr c| () ((|k l| :initarg :|k l|)))
+      (print (make-tnr-k :|k l| 1))
+      (princ (make-tnr-k :|k l| 1))
+      (terpri)
+      (print (make-instance '|tnr c| :|k l| 1))
+      (print #S(|tnr k| :|k l| 1 :|a:b| 5))
+      (print (read-from-string (prin1-to-string (make-tnr-k :|k l| 4))))
+      (print (read-from-string "#S(|tnr k| :|k l| 1 :|a:b| 2)"))
     stdout: |
       (#<|tnr a|> #<TNR::|tnr a|> #<|tnr:b|> #S(|tnr s| :X 1))
       (#<tnr a> #<tnr a> #<tnr:b> #S(tnr s :X 1))
@@ -44699,6 +44727,12 @@ standalone:
       #<(SIMPLE-VECTOR 3) b>
       #<(SIMPLE-ARRAY T (2 3)) b>
       #<RATIO b>
+      #S(|tnr k| :|k l| 1 :|a:b| 2)
+      #S(tnr k :|k l| 1 :|a:b| 2)
+      #<|tnr c| :|k l| 1>
+      #S(|tnr k| :|k l| 1 :|a:b| 5)
+      #S(|tnr k| :|k l| 4 :|a:b| 2)
+      #S(|tnr k| :|k l| 1 :|a:b| 2)
   - name: a-reader-macro-answers-a-cl-symbol-in-a-package-using-no-cl
     # Standalone: it changes the global readtable. coalton's readtable reads cl:declaim
     # through eclector, in a package using only coalton.

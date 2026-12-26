@@ -280,7 +280,7 @@ public final class LispInstance implements LispVal {
 				.append(escape ? type.print() : type.display());
 			for (int i = 0; i < this.layout.slotCount(); i++) {
 				sb.append(" :")
-					.append(this.layout.slotNames().get(i))
+					.append(LispSymbol.keywordMemberPrint(this.layout.slotNames().get(i)))
 					.append(' ')
 					.append(escape ? this.slots[i].print() : this.slots[i].display());
 			}

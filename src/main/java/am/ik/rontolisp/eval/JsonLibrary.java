@@ -129,6 +129,13 @@ public final class JsonLibrary {
 
 	@Nullable private static volatile List<LispVal> portableForms;
 
+	/**
+	 * The library with instance slot keys read from keyword keys ({@link #BARRED_KEY}).
+	 */
+	@Nullable private static volatile List<LispVal> barredForms;
+
+	@Nullable private static volatile List<LispVal> barredPortableForms;
+
 	@Nullable private static volatile List<LispVal> wrapperForms;
 
 	@Nullable private static volatile List<LispVal> nativeWrapperForms;
@@ -157,16 +164,68 @@ public final class JsonLibrary {
 		return cached;
 	}
 
+	// A program whose layouts have a slot name that needs |...| bars prints an
+	// instance's slot keys as keywords (LispMacroExpander.printObjectStrDefunsKeyed,
+	// LispPreludeLibrary.BARRED_SLOT_SOURCES): the slot name is the keyword's member
+	// then.
+	private static final String OLD_KEY = "(rontolisp::%json-downcase-key (car names))";
+
+	private static final String BARRED_KEY = "(rontolisp::%json-downcase-key (%symbol-name (car names)))";
+
+	@Nullable private static volatile List<LispVal> oldPortableForms;
+
+	private static List<LispVal> oldPortableForms() {
+		List<LispVal> cached = oldPortableForms;
+		if (cached == null) {
+			cached = forms().stream().filter(form -> !definesNative(form)).toList();
+			oldPortableForms = cached;
+		}
+		return cached;
+	}
+
+	private static List<LispVal> barredForms() {
+		List<LispVal> cached = barredForms;
+		if (cached == null) {
+			synchronized (JsonLibrary.class) {
+				cached = barredForms;
+				if (cached == null) {
+					String source = readSource();
+					if (!source.contains(OLD_KEY)) {
+						throw new IllegalStateException("json.lisp lost its instance key line: " + OLD_KEY);
+					}
+					cached = List.copyOf(
+							LispReader.readAllFromString(source.replace(OLD_KEY, BARRED_KEY), Features.INTERPRETER));
+					barredForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	private static List<LispVal> barredPortableForms() {
+		List<LispVal> cached = barredPortableForms;
+		if (cached == null) {
+			synchronized (JsonLibrary.class) {
+				cached = barredPortableForms;
+				if (cached == null) {
+					cached = barredForms().stream().filter(form -> !definesNative(form)).toList();
+					barredPortableForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
 	// Every form but the wasm-GC entry points, which call what only that backend has:
-	// what the interpreter loads and a target without the codec gets.
+	// what the interpreter loads and a target without the codec gets. The interpreter's
+	// %obj-print-frame always answers keyword keys, so it gets the barred-key forms.
 	static List<LispVal> portableForms() {
 		List<LispVal> cached = portableForms;
 		if (cached == null) {
 			synchronized (JsonLibrary.class) {
 				cached = portableForms;
 				if (cached == null) {
-					cached = forms().stream().filter(form -> !definesNative(form)).toList();
-					portableForms = cached;
+					cached = barredPortableForms();
 				}
 			}
 		}
@@ -267,7 +326,9 @@ public final class JsonLibrary {
 		if (!walker.found) {
 			return program;
 		}
-		List<LispVal> out = new ArrayList<>(nativeCodec ? forms() : portableForms());
+		boolean barred = LispPreludeLibrary.namesBarredSlot(program);
+		List<LispVal> out = new ArrayList<>(nativeCodec ? (barred ? barredForms() : forms())
+				: (barred ? barredPortableForms() : oldPortableForms()));
 		out.addAll(nativeCodec ? nativeWrapperForms() : wrapperForms());
 		out.addAll(rewritten);
 		return out;

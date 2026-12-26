@@ -719,6 +719,21 @@ final class WasmStringRuntimeBuilder {
 	 * @return the function body (signature reuses TYPE_WRITE_STR_GC)
 	 */
 	static byte[] buildSymEscGcBody(boolean framedNames) {
+		return buildSymEscGcBody(framedNames, false);
+	}
+
+	/**
+	 * {@link #buildSymEscGcBody(boolean)} for a program whose layouts have a slot name
+	 * that needs {@code |...|} bars ({@code memberMode}): the fourth parameter then
+	 * selects member-only spellings -- nonzero means bytes {@code [from, to)} are a
+	 * member name, never a package-qualified or keyword spelling, so an embedded colon is
+	 * escaped with the rest ({@code a:b} -> {@code |a:b|}). Every other program keeps the
+	 * body it always had.
+	 * @param framedNames see {@link #buildSymEscGcBody(boolean)}
+	 * @param memberMode whether the fourth parameter selects member-only spelling
+	 * @return the function body
+	 */
+	static byte[] buildSymEscGcBody(boolean framedNames, boolean memberMode) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: str = 0, from = 1, to = 2, unused = 3. locals: arr = 4 ($str_bytes,
@@ -829,6 +844,21 @@ final class WasmStringRuntimeBuilder {
 			i32(w, 0);
 			set(w, found);
 		}
+		if (memberMode) {
+			// the fourth parameter: nonzero means [from, to) is a member name, no prefix
+			get(w, 3);
+			w.write(Instruction.IF, 0x40);
+			get(w, from);
+			set(w, prefixEnd);
+			i32(w, 1);
+			set(w, found);
+			w.write(Instruction.END);
+		}
+		if (memberMode) {
+			get(w, found);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, 0x40);
+		}
 		get(w, to);
 		get(w, from);
 		w.write(Instruction.I32_GT_U);
@@ -845,6 +875,9 @@ final class WasmStringRuntimeBuilder {
 		set(w, found);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
+		if (memberMode) {
+			w.write(Instruction.END);
+		}
 		if (framedNames) {
 			w.write(Instruction.END);
 		}

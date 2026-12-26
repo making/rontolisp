@@ -492,6 +492,21 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	}
 
 	/**
+	 * Whether any slot name needs {@code |...|} bars as a printed keyword key
+	 * ({@link LispSymbol#keywordMemberPrint}). A program whose layouts have none prints
+	 * slot keys as the bare stored names.
+	 * @return {@code true} when a slot key differs from its stored name when printed
+	 */
+	public boolean hasBarredSlot() {
+		for (String name : this.slotNames) {
+			if (LispSymbol.requiresEscape(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * The text opening an instance of this layout: {@code "#S("}, {@code "#<"} or
 	 * {@code "#P"} (the pathname renderer never appends slot names after it).
 	 * @return the opening delimiter
