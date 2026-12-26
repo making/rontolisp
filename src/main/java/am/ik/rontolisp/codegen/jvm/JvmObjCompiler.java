@@ -630,11 +630,11 @@ final class JvmObjCompiler {
 	}
 
 	/**
-	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p type slot...)} of
+	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p type :key...)} of
 	 * what {@code _instToString} writes around the slot values, read off the layout
 	 * <code>{tag, printName, kind, slot...}</code>: the type as its symbol, each slot
-	 * name as a string; nil where that renderer writes no slot syntax (a non-instance, a
-	 * pathname, a stream).
+	 * name as its keyword; nil where that renderer writes no slot syntax (a non-instance,
+	 * a pathname, a stream).
 	 */
 	static void compilePrintFrame(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		// A loop in expression position, like %obj-slots.
@@ -674,7 +674,12 @@ final class JvmObjCompiler {
 		MethodCode.Label loopTop = ctx.body.newBoundLabel();
 		MethodCode.Label exitLoop = ctx.body.newLabel();
 		ctx.body.iload(idxSlot).iconst_3().if_icmplt(exitLoop);
-		emitFramedLayoutEntry(ctx, layoutSlot, idxSlot, listSlot);
+		if (ctx.closRegistry.hasBarredSlot()) {
+			emitKeyedLayoutEntry(ctx, layoutSlot, idxSlot, listSlot);
+		}
+		else {
+			emitFramedLayoutEntry(ctx, layoutSlot, idxSlot, listSlot);
+		}
 		ctx.body.iinc(idxSlot, -1).goto_(loopTop);
 		ctx.body.labelBinding(exitLoop);
 		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0().aload(layoutSlot).iconst_1().aaload().aastore();
@@ -696,7 +701,10 @@ final class JvmObjCompiler {
 		ctx.body.labelBinding(end);
 	}
 
-	/** {@code list = cons("\"" + layout[idx] + "\"", list)}: a string value is framed. */
+	/**
+	 * {@code list = cons("\"" + layout[idx] + "\"", list)}: a string value is framed (a
+	 * program with no barred slot name keeps this form of the frame).
+	 */
 	private static void emitFramedLayoutEntry(JvmLispCompiler.Ctx ctx, int layoutSlot, int idxSlot, int listSlot) {
 		MethodRefEntry concat = JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
 		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0();
@@ -704,6 +712,15 @@ final class JvmObjCompiler {
 		ctx.body.aload(layoutSlot).iload(idxSlot).aaload().invokevirtual(concat);
 		JvmEmitHelper.compileUnspelledLiteral("\"", ctx);
 		ctx.body.invokevirtual(concat).aastore().dup().iconst_1().aload(listSlot).aastore().astore(listSlot);
+	}
+
+	/** {@code list = cons(":" + layout[idx], list)}: the slot name is a keyword. */
+	private static void emitKeyedLayoutEntry(JvmLispCompiler.Ctx ctx, int layoutSlot, int idxSlot, int listSlot) {
+		MethodRefEntry concat = JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0();
+		JvmEmitHelper.compileUnspelledLiteral(":", ctx);
+		ctx.body.aload(layoutSlot).iload(idxSlot).aaload().invokevirtual(concat);
+		ctx.body.aastore().dup().iconst_1().aload(listSlot).aastore().astore(listSlot);
 	}
 
 	/** {@code (%obj-tag obj)}: the tag symbol, or nil for a non-instance. */

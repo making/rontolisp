@@ -80,7 +80,7 @@ final class WasmReadRuntimeBuilder {
 			Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits, Msg msgDots, Msg msgComma,
 			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, boolean ownSpelling,
 			boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex, Msg msgSharp,
-			Msg msgInvalidChar) {
+			Msg msgInvalidChar, boolean barredSlots) {
 	}
 
 	/**
@@ -253,7 +253,7 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "Package marker in uninterned symbol"), readBase, readHome, ownSpelling, featureGuards,
 				readEval, complexReads,
 				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE),
-				msg(st, "Invalid # syntax"), msg(st, "Invalid constituent character"));
+				msg(st, "Invalid # syntax"), msg(st, "Invalid constituent character"), registry.hasBarredSlot());
 	}
 
 	private static Msg msg(WasmLispCompiler.StringTable st, String text) {
@@ -6173,78 +6173,167 @@ final class WasmReadRuntimeBuilder {
 		ifVoid(w);
 		emitErr(w, ctx, ctx.msgStructNoSlot());
 		end(w);
-		// strip a leading "#:" or ":" from the slot name
-		getLocal(w, SSTART);
-		setLocal(w, SBASE);
-		getLocal(w, SSTART);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		i32(w, '#');
-		w.write(Instruction.I32_EQ);
-		getLocal(w, SLEN);
-		i32(w, 1);
-		w.write(Instruction.I32_GT_S);
-		w.write(Instruction.I32_AND);
-		getLocal(w, SSTART);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		i32(w, ':');
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_AND);
-		ifVoid(w);
-		getLocal(w, SSTART);
-		i32(w, 2);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, SBASE);
-		w.write(Instruction.ELSE);
-		getLocal(w, SSTART);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		i32(w, ':');
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		getLocal(w, SSTART);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, SBASE);
-		end(w);
-		end(w);
-		// strip a package prefix (the last ':' before the end)
-		getLocal(w, SBASE);
-		setLocal(w, K);
-		i32(w, -1);
-		setLocal(w, TMPI);
-		block(w);
-		loop(w);
-		getLocal(w, K);
-		getLocal(w, SSTART);
-		getLocal(w, SLEN);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_GE_S);
-		brIf(w, 1);
-		getLocal(w, K);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		i32(w, ':');
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		getLocal(w, K);
-		setLocal(w, TMPI);
-		end(w);
-		getLocal(w, K);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, K);
-		br(w, 0);
-		end(w); // loop
-		end(w); // block
-		getLocal(w, TMPI);
-		i32(w, 0);
-		w.write(Instruction.I32_GE_S);
-		ifVoid(w);
-		getLocal(w, TMPI);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, SBASE);
-		end(w);
+		if (ctx.barredSlots()) {
+			// strip a leading "#:" or ":" from the slot name; TMPI = 1 records that one
+			// was, so the name is no package-qualified spelling (:|a:b| names the slot
+			// a:b)
+			getLocal(w, SSTART);
+			setLocal(w, SBASE);
+			i32(w, 0);
+			setLocal(w, TMPI);
+			getLocal(w, SSTART);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, '#');
+			w.write(Instruction.I32_EQ);
+			getLocal(w, SLEN);
+			i32(w, 1);
+			w.write(Instruction.I32_GT_S);
+			w.write(Instruction.I32_AND);
+			getLocal(w, SSTART);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, ':');
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.I32_AND);
+			ifVoid(w);
+			getLocal(w, SSTART);
+			i32(w, 2);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, SBASE);
+			i32(w, 1);
+			setLocal(w, TMPI);
+			w.write(Instruction.ELSE);
+			getLocal(w, SSTART);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, ':');
+			w.write(Instruction.I32_EQ);
+			ifVoid(w);
+			getLocal(w, SSTART);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, SBASE);
+			i32(w, 1);
+			setLocal(w, TMPI);
+			end(w);
+			end(w);
+			// strip a package prefix (the last ':' before the end), with no marker
+			// stripped
+			getLocal(w, TMPI);
+			w.write(Instruction.I32_EQZ);
+			ifVoid(w);
+			getLocal(w, SBASE);
+			setLocal(w, K);
+			i32(w, -1);
+			setLocal(w, TMPI);
+			block(w);
+			loop(w);
+			getLocal(w, K);
+			getLocal(w, SSTART);
+			getLocal(w, SLEN);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.I32_GE_S);
+			brIf(w, 1);
+			getLocal(w, K);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, ':');
+			w.write(Instruction.I32_EQ);
+			ifVoid(w);
+			getLocal(w, K);
+			setLocal(w, TMPI);
+			end(w);
+			getLocal(w, K);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, K);
+			br(w, 0);
+			end(w); // loop
+			end(w); // block
+			getLocal(w, TMPI);
+			i32(w, 0);
+			w.write(Instruction.I32_GE_S);
+			ifVoid(w);
+			getLocal(w, TMPI);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, SBASE);
+			end(w);
+			end(w); // package prefix
+		}
+		else {
+			// strip a leading "#:" or ":" from the slot name
+			getLocal(w, SSTART);
+			setLocal(w, SBASE);
+			getLocal(w, SSTART);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, '#');
+			w.write(Instruction.I32_EQ);
+			getLocal(w, SLEN);
+			i32(w, 1);
+			w.write(Instruction.I32_GT_S);
+			w.write(Instruction.I32_AND);
+			getLocal(w, SSTART);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, ':');
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.I32_AND);
+			ifVoid(w);
+			getLocal(w, SSTART);
+			i32(w, 2);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, SBASE);
+			w.write(Instruction.ELSE);
+			getLocal(w, SSTART);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, ':');
+			w.write(Instruction.I32_EQ);
+			ifVoid(w);
+			getLocal(w, SSTART);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, SBASE);
+			end(w);
+			end(w);
+			// strip a package prefix (the last ':' before the end)
+			getLocal(w, SBASE);
+			setLocal(w, K);
+			i32(w, -1);
+			setLocal(w, TMPI);
+			block(w);
+			loop(w);
+			getLocal(w, K);
+			getLocal(w, SSTART);
+			getLocal(w, SLEN);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.I32_GE_S);
+			brIf(w, 1);
+			getLocal(w, K);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, ':');
+			w.write(Instruction.I32_EQ);
+			ifVoid(w);
+			getLocal(w, K);
+			setLocal(w, TMPI);
+			end(w);
+			getLocal(w, K);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, K);
+			br(w, 0);
+			end(w); // loop
+			end(w); // block
+			getLocal(w, TMPI);
+			i32(w, 0);
+			w.write(Instruction.I32_GE_S);
+			ifVoid(w);
+			getLocal(w, TMPI);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, SBASE);
+			end(w);
+		}
 		end(w); // NAME
 		// base-name length into TMPI
 		getLocal(w, SSTART);

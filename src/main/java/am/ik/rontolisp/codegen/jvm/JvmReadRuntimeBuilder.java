@@ -326,12 +326,16 @@ final class JvmReadRuntimeBuilder {
 
 	private final MethodRefEntry rdInBase;
 
+	private final boolean barredSlots;
+
 	private JvmReadRuntimeBuilder(ConstantPool cp, ClassEntry thisClass, ClassEntry objectClass,
 			ClassEntry objectArrayClass, ClassEntry stringClass, MethodRefEntry longValueOf,
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
-			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads) {
+			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
+			boolean barredSlots) {
+		this.barredSlots = barredSlots;
 		this.featureGuards = featureGuards;
 		this.readEval = readEval;
 		this.complex = complexReads ? cp.methodRef(thisClass, JvmComplexRuntimeBuilder.COMPLEX,
@@ -468,10 +472,11 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
-			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads) {
+			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
+			boolean barredSlots) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
-				pathnameLayout, readBaseVar, readHome, ownSpelling, featureGuards, readEval, complexReads);
+				pathnameLayout, readBaseVar, readHome, ownSpelling, featureGuards, readEval, complexReads, barredSlots);
 	}
 
 	private MethodRefEntry methodref(String name, String desc) {
@@ -4630,7 +4635,9 @@ final class JvmReadRuntimeBuilder {
 	}
 
 	// _rdName(spelled): the package-stripped base name with the keyword marker dropped
-	// (:X, X and PKG::X all name slot X), mirroring the fold's slotIndexOf.
+	// (:X, X and PKG::X all name slot X), mirroring the fold's slotIndexOf. A keyword's
+	// name may hold colons (:|a:b|), which are no package marker, so the marker's
+	// removal ends the stripping.
 	private MethodCode buildRdName() {
 		MethodCode a = new MethodCode();
 		MethodCode.Label n1 = a.newLabel();
@@ -4644,7 +4651,12 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant(2);
 		a.invokevirtual(this.stringSubstringFrom);
 		a.astore(0);
-		a.goto_(strip);
+		if (this.barredSlots) {
+			a.goto_(retn);
+		}
+		else {
+			a.goto_(strip);
+		}
 		a.labelBinding(n1);
 		a.aload(0);
 		a.invokevirtual(this.stringLength);
@@ -4658,6 +4670,9 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant(1);
 		a.invokevirtual(this.stringSubstringFrom);
 		a.astore(0);
+		if (this.barredSlots) {
+			a.goto_(retn);
+		}
 		a.labelBinding(strip);
 		a.aload(0);
 		a.loadConstant(':');

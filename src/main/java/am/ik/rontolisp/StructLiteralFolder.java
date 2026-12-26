@@ -310,11 +310,9 @@ public final class StructLiteralFolder {
 	 * source still finds an upcase-read layout's slot.
 	 */
 	private static int slotIndexOf(LispLayout layout, String spelled) {
-		String base = LispSymbol.displayName(spelled);
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(base);
-		if (qn != null) {
-			base = qn.member();
-		}
+		// A keyword's name may hold colons (:|a:b|): its marker's removal ends the
+		// stripping, as LispSymbol.memberName does.
+		String base = LispSymbol.memberName(spelled);
 		int exact = layout.slotIndex(base);
 		if (exact >= 0) {
 			return exact;

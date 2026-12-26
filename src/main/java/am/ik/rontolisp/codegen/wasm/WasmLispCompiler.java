@@ -1043,6 +1043,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	 */
 	private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
 
+	/**
+	 * Whether a layout has a slot name that needs {@code |...|} bars as a printed keyword
+	 * key.
+	 */
+	private boolean layoutBarredKeys;
+
 	// Whether a mutable character vector can exist at run time (Ctx.charvecPossible).
 	// A per-compile fact rather than an option, set once the injected runtime defuns
 	// are known, and read both by the expression compiler (through Ctx) and by the
@@ -4349,6 +4355,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		program = LambdaLists.desugarProgram(program, LambdaLists.MAX_PHYSICAL_PARAMS,
 				SpecialVarCollector.collectDeclared(program),
 				(form, failure) -> CompiledAheadSite.markForm(failure, form));
+		// A lookup %symbol-cell answers is one for both its values.
+		program = am.ik.rontolisp.compiler.SymbolCellLookups.mark(program, symbolAccess);
 		// Create the %mv-spill global (a top-level setq) when the program uses a
 		// multiple-value operator: the expansions read/write it across functions.
 		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures, restartMode);
@@ -5108,7 +5116,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by
 			// injectMvSpillGlobal, which ran before the wrappers existed).
-			wrappers = LispMacroExpander.settleWrapperLambdas(wrappers, designatedProducers);
+			wrappers = LispMacroExpander.settleWrapperLambdas(
+					am.ik.rontolisp.compiler.SymbolCellLookups.mark(wrappers, symbolAccess), designatedProducers);
 		}
 		final List<LispVal> finalWrappers = wrappers;
 		// The pure scans of the program and the final wrappers run together where the
@@ -5810,6 +5819,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				: WasmInstanceLayouts.Baked.NONE;
 		Map<String, Integer> layoutAddresses = baked.addresses();
 		this.layoutFormat = baked.format();
+		this.layoutBarredKeys = baked.barredKeys();
 		this.addressKeyedLayout = java.util.stream.Stream.of(LispNames.OBJC_POINTER_TYPE)
 			.map(name -> layoutAddresses.get(LispLayout.STRUCT_TAG_PREFIX + name))
 			.filter(java.util.Objects::nonNull)
@@ -7879,7 +7889,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] printValBody = WasmRuntimeBuilder.buildPrintValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
-				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables, !printsPayloads);
+				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables, !printsPayloads,
+				this.layoutBarredKeys);
 		byte[] printI32NoNlBody = WasmRuntimeBuilder.buildPrintI32Core(false);
 		// The fdlibm functions that get real bodies: what Pass 2 (and the --simd
 		// kernels) recorded, closed over the callees. A trig function without the
@@ -7915,7 +7926,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
 				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables,
-				MarkerColonNames.mayHold(program), signalsRawFailures);
+				MarkerColonNames.mayHold(program), signalsRawFailures, this.layoutBarredKeys);
 
 		// Build the eval runtime (interpreter + function-name registry). The registry
 		// maps a symbol-name string offset to the funcId. Because the string table
@@ -10640,7 +10651,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmStringRuntimeBuilder.buildWriteStrGcBody());
 				// _sym_esc_gc (FUNC_SYM_ESC_GC): the |...|-escaping half of
 				// *print-escape* = t for a bare symbol name.
-				code.addFunction(WasmStringRuntimeBuilder.buildSymEscGcBody(stringTable.holdsFramedClUserName()));
+				code.addFunction(WasmStringRuntimeBuilder.buildSymEscGcBody(stringTable.holdsFramedClUserName(),
+						this.layoutBarredKeys));
 				// _charvec_to_str (FUNC_CHARVEC_TO_STR): normalize a mutable character
 				// vector into the equivalent runtime string.
 				code.addFunction(WasmStringRuntimeBuilder.buildCharvecToStrBody(this.pairsJoined));

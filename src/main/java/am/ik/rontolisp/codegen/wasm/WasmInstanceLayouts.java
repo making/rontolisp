@@ -204,11 +204,13 @@ final class WasmInstanceLayouts {
 	 *
 	 * @param addresses each instance tag's record address
 	 * @param format the shape of every record
+	 * @param barredKeys whether a shipped layout has a slot name that needs {@code |...|}
+	 * bars as a printed keyword key
 	 */
-	record Baked(Map<String, Integer> addresses, Format format) {
+	record Baked(Map<String, Integer> addresses, Format format, boolean barredKeys) {
 
 		/** A module that bakes no layout. */
-		static final Baked NONE = new Baked(Map.of(), Format.WIDE);
+		static final Baked NONE = new Baked(Map.of(), Format.WIDE, false);
 
 	}
 
@@ -286,6 +288,7 @@ final class WasmInstanceLayouts {
 			}
 		}
 		Map<String, Integer> addresses = new LinkedHashMap<>();
+		Format format;
 		if (packable && !shipped.isEmpty() && fitsPacked(shipped, stringTable.nextOffset())) {
 			// A record's size is known before its texts are interned, so the block is
 			// reserved first and written once the offsets exist: the records take the
@@ -299,14 +302,18 @@ final class WasmInstanceLayouts {
 				addresses.put(layout.tag(), at);
 				at += record.length;
 			}
-			return new Baked(addresses, Format.PACKED);
+			format = Format.PACKED;
 		}
-		for (LispLayout layout : shipped) {
-			// Every string is interned BEFORE a record is serialized: the record holds
-			// their offsets.
-			addresses.put(layout.tag(), stringTable.appendBlob(Interned.of(layout, stringTable).record(Format.WIDE)));
+		else {
+			for (LispLayout layout : shipped) {
+				// Every string is interned BEFORE a record is serialized: the record
+				// holds their offsets.
+				addresses.put(layout.tag(),
+						stringTable.appendBlob(Interned.of(layout, stringTable).record(Format.WIDE)));
+			}
+			format = Format.WIDE;
 		}
-		return new Baked(addresses, Format.WIDE);
+		return new Baked(addresses, format, shipped.stream().anyMatch(LispLayout::hasBarredSlot));
 	}
 
 	/**

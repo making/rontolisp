@@ -1667,6 +1667,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		program = LambdaLists.desugarProgram(program, LambdaLists.MAX_PHYSICAL_PARAMS,
 				SpecialVarCollector.collectDeclared(program),
 				(form, failure) -> CompiledAheadSite.markForm(failure, form));
+		// A lookup %symbol-cell answers is one for both its values.
+		program = am.ik.rontolisp.compiler.SymbolCellLookups.mark(program, symbolAccess);
 		// Create the %mv-spill global (a top-level setq) when the program uses a
 		// multiple-value operator: the expansions read/write it across functions.
 		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures, restartMode);
@@ -2481,7 +2483,8 @@ public final class JvmLispCompiler implements LispCompiler {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by
 			// injectMvSpillGlobal, which ran before the wrappers existed).
-			wrappers = LispMacroExpander.settleWrapperLambdas(wrappers, designatedProducers);
+			wrappers = LispMacroExpander.settleWrapperLambdas(
+					am.ik.rontolisp.compiler.SymbolCellLookups.mark(wrappers, symbolAccess), designatedProducers);
 		}
 		// The injected runtime -- the wrappers and the shared sequence helpers below --
 		// is compiled like the program, so a parameter of it named like a special binds
@@ -4568,7 +4571,8 @@ public final class JvmLispCompiler implements LispCompiler {
 								: new JvmReadRuntimeBuilder.ReadHome(readHome.methodref(), readHome.bounceVisible()),
 						readHome == null ? ownSpellingRef : null,
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
-						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), usesComplex)
+						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), usesComplex,
+						mainCtx.closRegistry.hasBarredSlot())
 				.methods();
 		}
 		final List<JvmReadRuntimeBuilder.ReadMethod> readMethodsFinal = readMethods;
@@ -4817,6 +4821,16 @@ public final class JvmLispCompiler implements LispCompiler {
 						|| programUsesSymbol(program, LispNames.FIND_SYMBOL) || spellsQuoteName(program));
 		MethodCode strEscCode = JvmRuntimeBuilder.buildStrEscBody(cp, stringLength, stringCharAt, stringIndexOf,
 				stringIndexOfFrom, stringSubstring, stringReplace, stringConcat, symEscMethod);
+		// _slotKey: a layout slot's bare name as the keyword key it prints as, emitted
+		// only where some interned layout has a slot name that needs bars (the raw
+		// instance printers then spell keys through it; every other program's
+		// _instToString is unchanged).
+		final boolean barredSlotKeys = usesInstances && mainCtx.layoutPool.hasBarredSlot();
+		Utf8Entry slotKeyName = barredSlotKeys ? cp.utf8Entry("_slotKey") : null;
+		MethodRefEntry slotKeyMethod = barredSlotKeys
+				? cp.methodRef(thisClass, Objects.requireNonNull(slotKeyName), strEscDescUtf) : null;
+		MethodCode slotKeyCode = barredSlotKeys ? JvmRuntimeBuilder.buildSlotKeyBody(cp, stringConcat, symEscMethod)
+				: null;
 		// The quote/function abbreviation _consToString(Display) applies ahead of the
 		// general list loop: a 2-element (QUOTE x)/(FUNCTION x) cell prints
 		// as 'x/#'x. objectEquals (Object.equals(Object)) is reused as the String
@@ -4865,16 +4879,17 @@ public final class JvmLispCompiler implements LispCompiler {
 				stringIndexOf, ratioArrayClass, stringConcat, slashStr, charBoxClass, characterToString,
 				arrayListClassForPrint, arrayToDisplayStringMethod, strvMethod, javaPrint, ffiPrint, futurePrint,
 				packedPrint, packedIntPrint, instPrint, hashPrint, princComplex, MarkerColonNames.mayHold(program));
+		final MethodRefEntry slotKeyEscaper = slotKeyMethod;
 		@Nullable MethodCode instCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
 				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
 				objectEquals, lispToStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"),
 				closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"),
-				cp.stringEntry("#P"), cp.stringEntry("O"), renderGuard) : null;
+				cp.stringEntry("#P"), cp.stringEntry("O"), slotKeyEscaper, renderGuard) : null;
 		@Nullable MethodCode instDisplayCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
 				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
 				objectEquals, lispToDisplayStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("),
 				cp.stringEntry("#<"), closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr,
-				cp.stringEntry("P"), null, cp.stringEntry("O"), renderGuard) : null;
+				cp.stringEntry("P"), null, cp.stringEntry("O"), slotKeyEscaper, renderGuard) : null;
 		MethodCode charPrin1Code = JvmRuntimeBuilder.buildCharPrin1Body(cp, stringConcat, characterToString);
 		MethodCode ctdsCode = JvmRuntimeBuilder.buildConsToDisplayStringBody(objectArrayClass, stringBuilderClass,
 				sbInitStr, sbAppendStr, sbToString, lispToDisplayStringMethod, openParenStr, closeParenStr, spaceStr,
@@ -6147,6 +6162,10 @@ public final class JvmLispCompiler implements LispCompiler {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC,
 					Objects.requireNonNull(instToDisplayStringName), consToStringDescUtf,
 					Objects.requireNonNull(instDisplayCode));
+		}
+		if (slotKeyCode != null) {
+			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, Objects.requireNonNull(slotKeyName),
+					strEscDescUtf, slotKeyCode);
 		}
 		definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, consToStringName, consToStringDescUtf,
 				ctsCode);
@@ -8625,6 +8644,20 @@ public final class JvmLispCompiler implements LispCompiler {
 		 */
 		java.util.Collection<LayoutField> fields() {
 			return this.byTag.values();
+		}
+
+		/**
+		 * Whether any interned layout has a slot name that needs {@code |...|} bars as a
+		 * printed keyword key ({@link am.ik.rontolisp.LispLayout#hasBarredSlot}).
+		 * @return true when the raw instance printers must escape slot names
+		 */
+		boolean hasBarredSlot() {
+			for (LayoutField lf : this.byTag.values()) {
+				if (lf.layout().hasBarredSlot()) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/**

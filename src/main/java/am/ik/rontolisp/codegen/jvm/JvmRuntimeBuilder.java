@@ -2080,6 +2080,29 @@ final class JvmRuntimeBuilder {
 	 * {@code cl-user} name starting with a double quote
 	 * ({@code LispSymbol.clUserSpelling}), which prints bare too.
 	 */
+	/**
+	 * Builds {@code _slotKey(String name)}: a layout slot's bare name spelled as the
+	 * keyword key an instance prints after {@code " :"}, {@code _symEsc(":" + name)}
+	 * minus its leading colon -- the {@code :} makes the whole name a keyword's, so a
+	 * colon inside it is no package marker (SBCL 2.2.9 writes {@code #S(KS :|a:b| 2)}
+	 * under both escape modes).
+	 * @param cp the constant pool
+	 * @param stringConcat {@code String.concat(String)}
+	 * @param symEsc {@code _symEsc(String)String}
+	 * @return the method body
+	 */
+	static MethodCode buildSlotKeyBody(ConstantPool cp, MethodRefEntry stringConcat, MethodRefEntry symEsc) {
+		MethodCode code = new MethodCode();
+		code.ldc(cp.stringEntry(":"));
+		code.aload(0);
+		code.invokevirtual(stringConcat);
+		code.invokestatic(symEsc);
+		code.loadConstant(1);
+		code.invokevirtual(cp.methodRef(cp.classEntry("java/lang/String"), "substring", "(I)Ljava/lang/String;"));
+		code.areturn();
+		return code;
+	}
+
 	static MethodCode buildSymEscBody(ConstantPool cp, MethodRefEntry stringLength, MethodRefEntry stringCharAt,
 			MethodRefEntry stringIndexOf, MethodRefEntry stringIndexOfFrom, MethodRefEntry stringSubstring,
 			MethodRefEntry stringReplace, MethodRefEntry stringConcat, MethodRefEntry stringEquals,
@@ -3420,6 +3443,10 @@ final class JvmRuntimeBuilder {
 	 * {@code %STREAM} value): it prints {@code #<NAME>} with NO slots in either escape
 	 * mode -- its HANDLE slot is backend-local and must never reach the output
 	 * ({@code .kb/emitted-output-determinism.md})
+	 * @param slotKeyEscaper a {@code (String)String} that spells a slot name as the
+	 * keyword key it prints as ({@code _symEsc}), handed the layout's bare name; null
+	 * when no layout of the program has a slot name that needs bars, which writes the
+	 * bare name as before
 	 * @return the method body
 	 */
 	static MethodCode buildInstToStringBody(ClassEntry objectArrayClass, ClassEntry stringArrayClass,
@@ -3428,7 +3455,7 @@ final class JvmRuntimeBuilder {
 			StringEntry structKindStr, StringEntry openStructStr, StringEntry openClassStr, StringEntry closeStructStr,
 			StringEntry closeClassStr, StringEntry keySepStr, StringEntry spaceStr, StringEntry pathnameKindStr,
 			@org.jspecify.annotations.Nullable StringEntry pathnamePrefixStr, StringEntry opaqueKindStr,
-			RenderGuardRefs guard) {
+			@org.jspecify.annotations.Nullable MethodRefEntry slotKeyEscaper, RenderGuardRefs guard) {
 		MethodCode code = new MethodCode();
 		// layout = (String[]) arr[0]
 		code.aload(0);
@@ -3536,6 +3563,9 @@ final class JvmRuntimeBuilder {
 		code.aload(2);
 		code.iload(3);
 		code.aaload();
+		if (slotKeyEscaper != null) {
+			code.invokestatic(slotKeyEscaper);
+		}
 		code.invokevirtual(sbAppendStr);
 		code.pop();
 		emitAppendConst(code, sbAppendStr, spaceStr);
