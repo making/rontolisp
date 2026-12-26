@@ -851,6 +851,16 @@ Caused by: " (%substring line 27 (length line)))
       (rontolisp::%java-text-number text (- place 1))
       0))
 
+;; The first of a text's numbers that is the place of NAME among NAMES; 0 where none is.
+(defun rontolisp::%java-text-placed-name (text name names)
+  (declare (optimize (speed 0)))
+  (let ((i 1) (place (rontolisp::%java-text-placed text 1)))
+    (declare (type (signed-byte 32) i place))
+    (while (and (> place 0) (not (equal name (svref names place))))
+      (setq i (+ i 1))
+      (setq place (rontolisp::%java-text-placed text i)))
+    place))
+
 ;; The number of PLACE among a sparse text's places, 0 where it is none of them: its first
 ;; character the count of digits a place is written with, from #\0, its second that of a
 ;; number, 0 where each place answers 1; then each place and its number, in the order of

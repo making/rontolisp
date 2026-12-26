@@ -134,7 +134,8 @@ class JavaLoweringTest {
 		// name's package number and rest), by its place: no variable holds one, and an
 		// object's tag finds the place. A class object whose instances are structures
 		// alone holds no test of an instance: isInstance reads the value's class off the
-		// table and walks the classes above it
+		// table and walks the classes above it. The class of an array is found by its
+		// name among those of the array types' places, a text where they are 32 or more
 		StringBuilder source = new StringBuilder("interface I {}\n");
 		for (int i = 0; i < 600; i++) {
 			source.append("static class C")
@@ -157,7 +158,11 @@ class JavaLoweringTest {
 				+ " + java.lang.reflect.Array.newInstance(all[2], 1).getClass().getName() + (made instanceof I)"
 				+ " + ((C0) made).getClass() + ((I) made).getClass() + all[5].getAnnotations().length"
 				+ " + Integer.class.getAnnotations().length + all[6].isInstance(made) + I.class.isInstance(made)"
-				+ " + I.class.isAssignableFrom(all[2])); }");
+				+ " + I.class.isAssignableFrom(all[2])); Object[] arrays = {");
+		for (int i = 0; i < 32; i++) {
+			source.append("new C").append(i).append("[0],");
+		}
+		source.append("}; }");
 		List<String> forms = lower(source.toString(), "Main.java");
 		assertThat(forms)
 			.anyMatch(
@@ -359,7 +364,13 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("(LAMBDA (|%o|) (|Main.C0?| |%o|))")
 					|| form.contains("(LAMBDA (|%o|) (|Main.I%is| |%o|))"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Class.isInstance(Object)| (|this| |value|) ")
-					&& form.contains("(|Class.structureUnder(Class,Object)| |this| |value|)"));
+					&& form.contains("(|Class.structureUnder(Class,Object)| |this| |value|)"))
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |%array-class| (|%o| |%f|) (LET ((|%n| "
+						+ "(RONTOLISP::%JAVA-ARRAY-CLASS-NAME |%o| |%f| T))) (LET ((|%p| "
+						+ "(RONTOLISP::%JAVA-TEXT-PLACED-NAME \"2")
+					&& form.endsWith("\" |%n| |%class-names|))) (IF (> |%p| 0) (|%class-object| |%p|) "
+							+ "(OR (RONTOLISP::%JAVA-ARRAY-TYPE |%n| NIL) (RONTOLISP::%JAVA-NO-CLASS |%o|))))))"));
 		// a form whose read of a class object became a read of its place is a form made
 		// anew, and what the lowering told of the one it wrote is told of it: a lambda
 		// naming a class is one of its interface still, awaited where a thread can wait
@@ -1722,6 +1733,24 @@ class JavaLoweringTest {
 				    }
 				}
 				""", "L13.java")).noneMatch(form -> form.contains("%class|") || form.contains("|Class."));
+		// the class of an array read as a value is its type's object where no class is
+		// under the element's, else the one of the class recorded: an arm for each type
+		// recorded that a value of a type asked can be of (no String[])
+		assertThat(lower("""
+				class L13 {
+				    public static void main(String[] args) {
+				        CharSequence[] texts = args;
+				        Number[] numbers = new Integer[1];
+				        System.out.println(args.getClass() + " " + numbers.getClass());
+				    }
+				}
+				""", "L13.java"))
+			.contains("(DEFUN |%array-class| (|%o| |%f|) (LET ((|%n| (RONTOLISP::%JAVA-ARRAY-CLASS-NAME |%o| |%f| T))) "
+					+ "(COND ((EQUAL |%n| \"[Ljava.lang.Number;\") |[Ljava.lang.Number;%class|) "
+					+ "((EQUAL |%n| \"[Ljava.lang.Integer;\") |[Ljava.lang.Integer;%class|) "
+					+ "(T (RONTOLISP::%JAVA-NO-CLASS |%o|)))))")
+			.anyMatch(form -> form.startsWith("(DEFUN |L13.main(String[])| ")
+					&& form.contains("(IF |args| |[Ljava.lang.String;%class| (RONTOLISP::%JAVA-NPE))"));
 		// getClass() read as an Object makes the object of every class an object can be
 		// of: its name and simple name asked are that object's, through the arms the
 		// three share
