@@ -16323,7 +16323,6 @@ class JvmLispCompilerTest {
 		// folded token stream, so mixed-case operators, upcased user symbols, upcased
 		// keyword arguments and upcased data keywords all behave as on the
 		// interpreter.
-		am.ik.rontolisp.reader.Features upcase = am.ik.rontolisp.reader.Features.JVM;
 		String output = compileAndRun("""
 				(DEFUN ADD2 (X) (+ X 2))
 				(PRINT (add2 40))
