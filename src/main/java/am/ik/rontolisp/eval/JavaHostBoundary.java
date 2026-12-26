@@ -44,6 +44,8 @@ public final class JavaHostBoundary implements JavaBoundary {
 
 	private final boolean oneThread;
 
+	private final boolean overlapped;
+
 	private final boolean prefersSizeOverSpeed;
 
 	private final @Nullable String entry;
@@ -62,7 +64,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, @Nullable String entry) {
-		this(loader, hostImports, component, reactor, hostLogs, false, false, entry);
+		this(loader, hostImports, component, reactor, hostLogs, false, false, false, entry);
 	}
 
 	/**
@@ -79,7 +81,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, boolean oneThread, @Nullable String entry) {
-		this(loader, hostImports, component, reactor, hostLogs, oneThread, false, entry);
+		this(loader, hostImports, component, reactor, hostLogs, oneThread, false, false, entry);
 	}
 
 	/**
@@ -91,17 +93,21 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 * @param hostLogs whether the build hands the program's log records to its host's log
 	 * @param oneThread whether the module runs the program on one thread
 	 * ({@code --optimize=closed})
+	 * @param overlapped whether the host's calls of the module overlap
+	 * ({@code --reentrant})
 	 * @param prefersSizeOverSpeed whether the level prefers size over speed
 	 * @param entry the file the program starts at, or {@code null} for none
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
-			boolean hostLogs, boolean oneThread, boolean prefersSizeOverSpeed, @Nullable String entry) {
+			boolean hostLogs, boolean oneThread, boolean overlapped, boolean prefersSizeOverSpeed,
+			@Nullable String entry) {
 		this.loader = loader;
 		this.hostImports = hostImports;
 		this.component = component;
 		this.reactor = reactor;
 		this.hostLogs = hostLogs;
 		this.oneThread = oneThread;
+		this.overlapped = overlapped;
 		this.prefersSizeOverSpeed = prefersSizeOverSpeed;
 		this.entry = entry;
 	}
@@ -163,6 +169,11 @@ public final class JavaHostBoundary implements JavaBoundary {
 	@Override
 	public boolean oneThread() {
 		return this.oneThread;
+	}
+
+	@Override
+	public boolean overlapped() {
+		return this.overlapped;
 	}
 
 	@Override

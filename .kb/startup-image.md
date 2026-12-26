@@ -384,6 +384,19 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   methods again where it first asks, and the fold reads that heap. Kept, they were 11,740 B of
   the `spring-boot-webmvc` Worker (5,041,549 -> 5,053,289); emptied, 5,039,833 / 2,456,620.
   Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Heap.LISTED`).
+- **The monitors** (2026-12-26). `forgetCaches` empties their table and the slot in which a
+  thread keeps the one it entered last: no thread stands in a region where the start-up ended,
+  so an object's is made where it is entered next; a record kept in the slot alone would be a
+  second one of its object, which excludes nobody. `JavaMonitors.unwaiting` then leaves out the
+  program's regions where nothing left runs a thread above another (`%java-thread-run-above`,
+  by names) and a region answers every question of who holds a monitor: all or none, as a
+  waiting request may stand in any. Measured (raw / gzip -9): `hello-mvcfn` on Spring 477,773 /
+  322,146 -> 468,886 / 317,649 B, all its 408 regions out, the bytes of a build entering none
+  from the lowering on (468,869 / 317,776); `spring-boot-webmvc`'s Worker 2,842,321 / 1,807,630
+  -> 2,821,958 / 1,789,173, the table and the slot alone. In Boot's a request may wait
+  (`DefaultSingletonBeanRegistry.getSingleton` -> `Condition.await`; reflection ->
+  `Thread.await`), so its regions stay: entering none would leave 2,798,228 / 1,782,658.
+  Pinned by the same test (`Looked.waits`).
 - **The table `String.intern()` answers from holds what something else holds** (2026-12-16,
   `keepPooled`): a program comparing two strings by reference interns every constant where
   it starts ([java-frontend.md](java-frontend.md), "`==` of two strings is `eq`"), so

@@ -1712,20 +1712,23 @@ final class JavaIntrinsics {
 					// throws
 					// their exceptions
 					.method("wait", Primitive.VOID,
-							(lowering, call) -> lowering.library(THREAD, "await", List.of(call.self(), integer(0))))
+							(lowering, call) -> lowering.owning(call,
+									lowering.library(THREAD, "await", List.of(call.self(), integer(0)))))
 					.throwing(INTERRUPTED)
 					.finalMember()
 					.method("wait", Primitive.VOID,
-							(lowering, call) -> lowering.library(THREAD, "await",
-									List.of(call.self(), call.argument(0))),
+							(lowering, call) -> lowering.owning(call,
+									lowering.library(THREAD, "await", List.of(call.self(), call.argument(0)))),
 							Primitive.LONG)
 					.throwing(INTERRUPTED)
 					.finalMember()
 					.method("notify", Primitive.VOID,
-							(lowering, call) -> lowering.library(THREAD, "signal", List.of(call.self(), JavaForms.NIL)))
+							(lowering, call) -> lowering.owning(call,
+									lowering.library(THREAD, "signal", List.of(call.self(), JavaForms.NIL))))
 					.finalMember()
 					.method("notifyAll", Primitive.VOID,
-							(lowering, call) -> lowering.library(THREAD, "signal", List.of(call.self(), JavaForms.T)))
+							(lowering, call) -> lowering.owning(call,
+									lowering.library(THREAD, "signal", List.of(call.self(), JavaForms.T))))
 					.finalMember()
 					// the two a class under it may override: a call reaching neither
 					// override runs these

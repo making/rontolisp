@@ -1553,7 +1553,9 @@ class JavaLoweringTest {
 					&& form.contains("(|L9.main(String[])| (VECTOR)))"))
 			.anyMatch(
 					form -> form.startsWith("(DEFUN |rontolisp.internal.HttpServing.Server.dispatch(Object,Object)| "))
-			.anyMatch(form -> form.startsWith("(DEFUN |L9.hit()|") && form.contains("%JAVA-MONITOR-ENTER"))
+			// no request waits in a region, and what asks who holds a monitor asks in one
+			.anyMatch(form -> form.startsWith("(DEFUN |L9.hit()| NIL (SETQ "))
+			.noneMatch(form -> form.contains("%JAVA-MONITOR-ENTER") || form.contains("%JAVA-MONITOR-HELD"))
 			.noneMatch(form -> form.contains("HttpServing.serve()"));
 		// On --native a program that starts a server reads java.lisp with the served
 		// feature: a socket wait's look takes a request and its end hands back to the
@@ -2407,6 +2409,15 @@ class JavaLoweringTest {
 				assertThat(census.blocking()).as(name).isZero();
 			}
 		});
+		// the regions whose monitor is entered, the others left as their bodies: those
+		// that
+		// may block, and what a question of who holds a monitor may find -- of a
+		// holdsLock outside every region, of a wait or a notify reflection calls
+		assertThat(found.entrySet()
+			.stream()
+			.filter(program -> program.getValue().entered() > 0)
+			.collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, program -> program.getValue().entered())))
+			.isEqualTo(Map.of("Monitors", 13, "Reflected", 3, "Turns", 13, "Waits", 24));
 		// a method of the JDK's invoked by reflection that sleeps: %jdk-methods split
 		assertThat(Objects.requireNonNull(found.get("Reflected")).seeded()).isPositive();
 		// what makes no function resumable that cannot suspend: a loop walking an
@@ -2745,36 +2756,38 @@ class JavaLoweringTest {
 		// where the target has one stack a thread is a body suspended and resumed:
 		// the functions a thread can wait in are async-defuns and a call of one an
 		// await; a function that only ends with such a call answers its future; a
-		// monitor no suspended thread can hold is entered as anywhere, and a function
-		// that never waits is the function it was
-		assertThat(Java.read(threads, "T1.java", JavaFiles.NONE, null, true).stream().map(LispVal::print).toList())
-			.contains(
-					"(DEFUN |Cell.add(Cell)| (|this| |other|) (LET ((|%t1| "
-							+ "(RONTOLISP::%JAVA-MONITOR-ENTER |this|))) (UNWIND-PROTECT (PROGN (SETF (|Cell.held| "
-							+ "|this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.held| (THE |Cell| "
-							+ "|this|))) 1))) (LET* ((|%t0| (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) "
-							+ "(|Cell.next| |other|)))) (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) (SETF "
-							+ "(|Cell.next| |this|) |%t0|)))) (RONTOLISP::%JAVA-MONITOR-EXIT |%t1|))))",
-					"(RONTOLISP:ASYNC-DEFUN |Cell.twice(Object)| (|this| |lock|) (LET ((|%t5| "
-							+ "(RONTOLISP::%JAVA-MONITOR-ENTER |lock|))) (UNWIND-PROTECT (PROGN (LET ((|%t4| "
-							+ "(RONTOLISP::%JAVA-MONITOR-ENTER '|Cell|))) (UNWIND-PROTECT (SETF (|Cell.held| "
-							+ "|this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.held| (THE |Cell| "
-							+ "|this|))) 2))) (RONTOLISP::%JAVA-MONITOR-EXIT |%t4|))) (RONTOLISP:AWAIT "
-							+ "(|Thread.await(Object,long)| (OR |lock| (RONTOLISP::%JAVA-NPE)) 0)) "
-							+ "(|Thread.signal(Object,boolean)| (OR |lock| (RONTOLISP::%JAVA-NPE)) T)) "
-							+ "(RONTOLISP::%JAVA-MONITOR-EXIT |%t5|))))",
-					"(DEFUN |Thread.join()| (|this|) (|Thread.join(long)| |this| 0))",
-					"(RONTOLISP:ASYNC-DEFUN |T1.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T "
-							+ "(*))) |args|)) (LET ((|cell| (|Cell.new()|))) (LET "
-							+ "((|worker| (|Thread.new(Runnable)| (LAMBDA NIL (|Cell.add(Cell)| (OR |cell| "
-							+ "(RONTOLISP::%JAVA-NPE)) |cell|))))) (|Thread.start()| (OR |worker| "
-							+ "(RONTOLISP::%JAVA-NPE))) (RONTOLISP:AWAIT (|Thread.join()| (OR |worker| "
-							+ "(RONTOLISP::%JAVA-NPE)))) (RONTOLISP:AWAIT (|Cell.twice(Object)| (OR |cell| "
-							+ "(RONTOLISP::%JAVA-NPE)) |cell|)) (WRITE-LINE (%DECIMAL-PIECE (%MASK-SIGNED-FIELD 32 (+ "
-							+ "(%MASK-SIGNED-FIELD 32 (+ (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.bump()|)) "
-							+ "(THE (SIGNED-BYTE 32) (|Cell.held| |cell|)))) (THE (SIGNED-BYTE 32) (PROGN "
-							+ "(|Lazy.<clinit>|) |Lazy.made|)))) (THE (SIGNED-BYTE 32) (PROGN (|Late.<clinit>|) "
-							+ "|Late.made|)))))))))");
+		// region no thread is suspended in but by a wait that gives its monitor up is
+		// its body, after the exception a null has, and a function that never waits is
+		// the function it was
+		List<String> resumed = Java.read(threads, "T1.java", JavaFiles.NONE, null, true)
+			.stream()
+			.map(LispVal::print)
+			.toList();
+		assertThat(resumed).noneMatch(form -> form.contains("%JAVA-MONITOR-ENTER") || form.contains("-MONITOR-HELD"));
+		assertThat(resumed).contains(
+				"(DEFUN |Cell.add(Cell)| (|this| |other|) (PROGN (SETF (|Cell.held| "
+						+ "|this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.held| (THE |Cell| "
+						+ "|this|))) 1))) (LET* ((|%t0| (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) "
+						+ "(|Cell.next| |other|)))) (RONTOLISP:WITH-MUTEX ((RONTOLISP::%JAVA-VOLATILE)) (SETF "
+						+ "(|Cell.next| |this|) |%t0|)))))",
+				"(RONTOLISP:ASYNC-DEFUN |Cell.twice(Object)| (|this| |lock|) (PROGN "
+						+ "(OR |lock| (RONTOLISP::%JAVA-NPE)) (PROGN (SETF (|Cell.held| "
+						+ "|this|) (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.held| (THE |Cell| "
+						+ "|this|))) 2))) (RONTOLISP:AWAIT "
+						+ "(|Thread.await(Object,long)| (OR |lock| (RONTOLISP::%JAVA-NPE)) 0)) "
+						+ "(|Thread.signal(Object,boolean)| (OR |lock| (RONTOLISP::%JAVA-NPE)) T))))",
+				"(DEFUN |Thread.join()| (|this|) (|Thread.join(long)| |this| 0))",
+				"(RONTOLISP:ASYNC-DEFUN |T1.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T "
+						+ "(*))) |args|)) (LET ((|cell| (|Cell.new()|))) (LET "
+						+ "((|worker| (|Thread.new(Runnable)| (LAMBDA NIL (|Cell.add(Cell)| (OR |cell| "
+						+ "(RONTOLISP::%JAVA-NPE)) |cell|))))) (|Thread.start()| (OR |worker| "
+						+ "(RONTOLISP::%JAVA-NPE))) (RONTOLISP:AWAIT (|Thread.join()| (OR |worker| "
+						+ "(RONTOLISP::%JAVA-NPE)))) (RONTOLISP:AWAIT (|Cell.twice(Object)| (OR |cell| "
+						+ "(RONTOLISP::%JAVA-NPE)) |cell|)) (WRITE-LINE (%DECIMAL-PIECE (%MASK-SIGNED-FIELD 32 (+ "
+						+ "(%MASK-SIGNED-FIELD 32 (+ (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|Cell.bump()|)) "
+						+ "(THE (SIGNED-BYTE 32) (|Cell.held| |cell|)))) (THE (SIGNED-BYTE 32) (PROGN "
+						+ "(|Lazy.<clinit>|) |Lazy.made|)))) (THE (SIGNED-BYTE 32) (PROGN (|Late.<clinit>|) "
+						+ "|Late.made|)))))))))");
 		// on one thread (--optimize=closed) a thread started runs to its end where the
 		// thread running waits: no function is lowered to be suspended
 		assertThat(Java
@@ -2783,8 +2796,72 @@ class JavaLoweringTest {
 			.stream()
 			.map(LispVal::print)
 			.toList()).noneMatch(form -> form.contains("RONTOLISP:ASYNC-DEFUN") || form.contains("RONTOLISP:AWAIT"))
+			.noneMatch(form -> form.contains("%JAVA-MONITOR-ENTER"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Cell.twice(Object)| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |T1.main(String[])| "));
+		// the regions whose monitor is entered there: of a lock a thread can be suspended
+		// holding -- one it sleeps in, and every other of what may be that object --, one
+		// a loop takes its turn in, which a thread holding a monitor is not given, and
+		// what a question of who holds a monitor may find where no region around it
+		// answers it; every one where the host's calls overlap. On one thread no loop is
+		// given a turn, and a thread waiting for a server's request or for another
+		// thread holds what it is in
+		String entering = """
+				class Slept {
+				    synchronized void sleep() throws InterruptedException { Thread.sleep(1); }
+				    synchronized void other() { }
+				}
+				class Asleep extends Slept { synchronized void under() { } }
+				class Turned {
+				    static volatile boolean stop;
+				    static void turns() { while (!stop) { } }
+				    synchronized void turn() { turns(); }
+				    synchronized void again() { }
+				}
+				class Asked {
+				    boolean held() { return Thread.holdsLock(this); }
+				    synchronized boolean asks() { return held(); }
+				    synchronized void plain() { }
+				}
+				class Free {
+				    synchronized boolean asks() { return Thread.holdsLock(this); }
+				    synchronized void plain() { }
+				    static synchronized void ofClass() { }
+				}
+				class T2 {
+				    public static void main(String[] args) throws Exception {
+				        Asleep slept = new Asleep();
+				        Thread thread = new Thread(() -> { slept.other(); slept.under(); });
+				        thread.start();
+				        slept.sleep();
+				        new Turned().turn();
+				        new Turned().again();
+				        Asked asked = new Asked();
+				        System.out.println(asked.held() + " " + asked.asks() + new Free().asks());
+				        asked.plain();
+				        new Free().plain();
+				        Free.ofClass();
+				        thread.join();
+				    }
+				}
+				""";
+		java.util.function.Function<am.ik.rontolisp.eval.JavaHostBoundary, List<String>> enters = target -> Java
+			.read(entering, "T2.java", JavaFiles.NONE, null, true, target)
+			.stream()
+			.map(LispVal::print)
+			.filter(form -> form.contains("DEFUN |") && !form.contains("DEFUN |Thread.")
+					&& (form.contains("%JAVA-MONITOR-ENTER") || form.contains("%JAVA-SUSPENDING-ENTER")))
+			.map(form -> form.substring(form.indexOf('|') + 1, form.indexOf('|', form.indexOf('|') + 1)))
+			.toList();
+		assertThat(enters.apply(new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, false, false, null)))
+			.containsExactly("Slept.sleep()", "Slept.other()", "Asleep.under()", "Turned.turn()", "Asked.asks()",
+					"Free.asks()");
+		assertThat(enters.apply(new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, false, false, true, null)))
+			.containsExactly("Slept.sleep()", "Slept.other()", "Asleep.under()", "Asked.asks()", "Free.asks()");
+		assertThat(enters
+			.apply(new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, true, false, false, true, false, null)))
+			.containsExactly("Slept.sleep()", "Slept.other()", "Asleep.under()", "Turned.turn()", "Turned.again()",
+					"Asked.asks()", "Asked.plain()", "Free.asks()", "Free.plain()", "Free.ofClass()");
 		// a loop whose one suspension is its turn is a function of its own, called until
 		// it says it ended, so no body a thread is resumed in holds the loop; an exit of
 		// a block around the loop is taken once the function has returned
@@ -2900,13 +2977,13 @@ class JavaLoweringTest {
 				    static int cells() { return Cells.CELLS[0]; }
 				}
 				""", "T2.java")).contains(
-				"(DEFUN |T2.add(Object,T2)| (|this| |lock| |other|) (PROGN (PROGN (OR |lock| "
+				"(DEFUN |T2.add(Object,T2)| (|this| |lock| |other|) (PROGN (OR |lock| "
 						+ "(RONTOLISP::%JAVA-NPE)) (SETF (|T2.n| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE "
-						+ "(SIGNED-BYTE 32) (|T2.n| (THE |j%T2| |this|))) 1)))) (SETF (|T2.n| |this|) "
+						+ "(SIGNED-BYTE 32) (|T2.n| (THE |j%T2| |this|))) 1))) (SETF (|T2.n| |this|) "
 						+ "(%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (|T2.n| (THE |j%T2| |this|))) 1))) "
-						+ "(PROGN (OR (|T2.self()| (OR |other| (RONTOLISP::%JAVA-NPE))) "
+						+ "(OR (|T2.self()| (OR |other| (RONTOLISP::%JAVA-NPE))) "
 						+ "(RONTOLISP::%JAVA-NPE)) (SETF (|T2.n| |this|) (%MASK-SIGNED-FIELD 32 (+ (THE "
-						+ "(SIGNED-BYTE 32) (|T2.n| (THE |j%T2| |this|))) 1))))))",
+						+ "(SIGNED-BYTE 32) (|T2.n| (THE |j%T2| |this|))) 1)))))",
 				"(DEFUN |Lazy.<clinit>| NIL (IF |Lazy.<clinit>%done| NIL (PROGN (SETQ |Lazy.<clinit>%done| T) "
 						+ "(WRITE-LINE \"made\"))))",
 				"(DEFUN |Late.<clinit>| NIL (IF (EQ |Late.<clinit>%done| T) NIL (IF |Late.<clinit>%done| "

@@ -95,9 +95,10 @@ bugs, and each looks like someone else's fault.
 - **What the library's Java source keeps in a static for every thread is read and written
   under a monitor, its class's own**: what a first call makes, a chain, two fields that
   belong together (`java/lang/ThreadGroup.java`, `java/time/format/ZoneNames.java`). It costs
-  wasm nothing where the class is one of `JavaLowering.KEPT_APART`: what holds such a monitor
-  reaches no wait, so threads that take turns enter none. What a call is told for itself is
-  the thread's own instead (`Logger.calledFrom`: `%java-logger-tell`, a slot of the carrier).
+  wasm nothing: what holds such a monitor reaches no wait, so no thread finds it held and none
+  is entered ([java-frontend.md](java-frontend.md), "The monitors a wasm module enters"). What
+  a call is told for itself is the thread's own instead (`Logger.calledFrom`:
+  `%java-logger-tell`, a slot of the carrier).
   Measured without (2026-12-26, JVM and interpreter, four threads at once; a JDK none):
   47,298 to 60,910 of 80,000 `nextLong()`s of one `Random` distinct; 5,716 to 7,173 of 20,000
   log records with another thread's source and 9,552 to 11,846 with none; one of eight first
@@ -111,9 +112,9 @@ bugs, and each looks like someone else's fault.
   own generator, 0.18 to 0.28 -> 0.29 to 0.42 s; at one generator 270 to 460 ns a draw.
   Rejected: one mutex for all generators (3.9 to 4.3 s), the class's monitor (490 to 1,050 ns
   a contended draw). A Java session's generators have the slot from the first, as a later
-  buffer may name `Thread`. On one stack the generator's monitor is entered only in a program that
-  can wait holding it: one with a class of its own under `Random`, or a `synchronized` block
-  on a value typed so (`JavaLowering.generatorsHeld`; one typed `Object` is not seen).
+  buffer may name `Thread`. On one stack a draw takes no mutex, as no thread waits in a step
+  (`JavaLowering.steps`), and the generator's monitor is entered where any other is: around a
+  draw of the program's own that waits, or beside a wait holding what may be a generator.
 - Needs none: `ModuleFinder.ofSystem()` (a JDK makes one a call), `Configuration.given` (one
   reference, read once a use), `%java-array-records` only for the rule above (two records of
   one array type are equal, and `%java-array-type` makes the class object of a name once).

@@ -54,6 +54,7 @@ import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.rontolisp.compiler.ReadBeforeStore;
+import am.ik.rontolisp.java.JavaMonitors;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.NameCounter;
 import am.ik.rontolisp.reader.Features;
@@ -583,7 +584,7 @@ public final class StartupImage {
 		try {
 			Image image = new Image(run, program, entry, restamps, remakes);
 			image.preparedAhead = prepared;
-			List<LispVal> rewritten = image.rewrite();
+			List<LispVal> rewritten = JavaMonitors.unwaiting(image.rewrite());
 			said(() -> "the start-up ran " + ran + " ms; " + image.summary());
 			return new Outcome(rewritten, null, clockWarning);
 		}
@@ -2755,11 +2756,11 @@ public final class StartupImage {
 					&& this.global.lookupOrNull(resolved.name()) != null ? resolved.name() : null;
 		}
 
-		/** Binds a global the run defined to nil, where it is bound. */
-		void clearGlobal(LispSymbol symbol) {
+		/** Sets a global the run defined, where it is bound. */
+		void setGlobal(LispSymbol symbol, LispVal value) {
 			String name = named(symbol);
 			if (name != null) {
-				this.global.set(name, LispNil.INSTANCE);
+				this.global.set(name, value);
 			}
 		}
 
@@ -3792,12 +3793,20 @@ public final class StartupImage {
 
 		}
 
+		/** The slots {@link #forgetCaches} empties, by their structure's tag. */
+		private static final Map<String, List<String>> CACHES = Map.of(StartupFold.CLASS_STRUCTURE,
+				StartupFold.CLASS_CACHES, LispLayout.STRUCT_TAG_PREFIX + "RONTOLISP::%JAVA-CARRIER-RECORD",
+				List.of("MONITOR"));
+
 		/**
 		 * Empties what a class object kept of the questions the start-up asked of it and
 		 * the annotations lines kept once asked: the module asks its first question
 		 * again, as one without the image does, so the image holds none of it (measured
 		 * 2026-12-21: 11,740 B of the spring-boot-webmvc Worker), and the fold reads the
-		 * heap the module starts from.
+		 * heap the module starts from. The monitors go too, as no thread stands in a
+		 * region of one where the start-up ended: an object's is made where it is entered
+		 * next (measured 2026-12-26: 20,363 B of the same Worker), and no carrier keeps
+		 * the one it entered last, which would not be that one.
 		 */
 		private void forgetCaches() {
 			IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
@@ -3809,9 +3818,8 @@ public final class StartupImage {
 				}
 			}
 			for (LispVal object : heap) {
-				if (object instanceof LispInstance instance
-						&& StartupFold.CLASS_STRUCTURE.equals(instance.layout().tag())) {
-					for (String cache : StartupFold.CLASS_CACHES) {
+				if (object instanceof LispInstance instance) {
+					for (String cache : CACHES.getOrDefault(instance.layout().tag(), List.of())) {
 						int slot = instance.layout().slotIndex(cache);
 						if (slot >= 0) {
 							instance.setSlot(slot, LispNil.INSTANCE);
@@ -3819,7 +3827,9 @@ public final class StartupImage {
 					}
 				}
 			}
-			this.run.clearGlobal(new LispSymbol("%java-annotation-lines"));
+			this.run.setGlobal(new LispSymbol("%java-annotation-lines"), LispNil.INSTANCE);
+			this.run.setGlobal(new LispSymbol("RONTOLISP::%JAVA-MONITORS"), LispNil.INSTANCE);
+			this.run.setGlobal(new LispSymbol("RONTOLISP::%JAVA-MONITORS-HELD"), new LispInteger(0));
 		}
 
 		// --- the fold ----------------------------------------------------------------

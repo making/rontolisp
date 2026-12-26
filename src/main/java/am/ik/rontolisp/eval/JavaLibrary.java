@@ -177,8 +177,15 @@ public final class JavaLibrary {
 		 */
 		private static final String ALONE_FEATURE = "rontolisp-java-alone";
 
+		/**
+		 * The feature a program that enters a monitor reads java.lisp with. A WASM module
+		 * enters those a thread can find held or something asks for, and most enter none:
+		 * its threads then have no record of what they hold, and a wait gives nothing up.
+		 */
+		private static final String MONITORS_FEATURE = "rontolisp-java-monitors";
+
 		List<LispVal> forms(boolean groups, boolean served) {
-			return forms(groups, served, false, false);
+			return forms(groups, served, false, false, true);
 		}
 
 		/**
@@ -189,10 +196,14 @@ public final class JavaLibrary {
 		 * call {@code rontolisp:wait-for} through {@code %java-thread-nap}: one that
 		 * sleeps or starts threads beside a server or a host wait
 		 * @param alone whether the program signals the raw failures of its module itself
+		 * @param monitors whether the program enters a monitor
 		 * @return the forms, read once
 		 */
-		List<LispVal> forms(boolean groups, boolean served, boolean timer, boolean alone) {
+		List<LispVal> forms(boolean groups, boolean served, boolean timer, boolean alone, boolean monitors) {
 			List<String> uses = new ArrayList<>();
+			if (monitors || this == HOST) {
+				uses.add(MONITORS_FEATURE);
+			}
 			if (groups) {
 				uses.add(GROUPS_FEATURE);
 			}
@@ -254,10 +265,11 @@ public final class JavaLibrary {
 			all.addAll(variant.forms(true, false));
 			all.addAll(variant.forms(false, true));
 			all.addAll(variant.forms(true, true));
+			all.addAll(variant.forms(false, false, false, false, false));
 		}
 		// The definitions a component of more than one thread reads only with the timer.
-		all.addAll(Variant.COMPONENT.forms(false, false, true, false));
-		all.addAll(Variant.COMPONENT.forms(true, false, true, false));
+		all.addAll(Variant.COMPONENT.forms(false, false, true, false, true));
+		all.addAll(Variant.COMPONENT.forms(true, false, true, false, true));
 		return all;
 	}
 
@@ -330,8 +342,9 @@ public final class JavaLibrary {
 		boolean timer = Variant.of(target) == Variant.COMPONENT && definesWaitFor(program);
 		for (LispVal form : program) {
 			if (references(form)) {
-				List<LispVal> out = new ArrayList<>(
-						Variant.of(target).forms(groups, served, timer, LispMacroExpander.signalsRawFailures(program)));
+				List<LispVal> out = new ArrayList<>(Variant.of(target)
+					.forms(groups, served, timer, LispMacroExpander.signalsRawFailures(program),
+							entersMonitors(program)));
 				out.addAll(program);
 				return out;
 			}
@@ -376,6 +389,20 @@ public final class JavaLibrary {
 	private static boolean usesGroups(List<LispVal> program) {
 		for (LispVal form : program) {
 			if (names(form, Set.of(REGISTER_DISPATCH))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** What a program that enters a monitor, or asks who holds one, names. */
+	private static final Set<String> MONITORS = Set.of("RONTOLISP::%JAVA-MONITOR-ENTER",
+			"RONTOLISP::%JAVA-SUSPENDING-ENTER", "RONTOLISP::%JAVA-MONITOR-HELD");
+
+	/** Whether the lowered program enters a monitor, or asks who holds one. */
+	private static boolean entersMonitors(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (names(form, MONITORS)) {
 				return true;
 			}
 		}

@@ -194,6 +194,14 @@ public final class Features {
 	public static final String HOST_TIMER = "rontolisp-host-timer";
 
 	/**
+	 * The feature naming a {@code --no-wasi} wasm-GC core module whose host overlaps its
+	 * calls ({@code --reentrant}), added to the reactor set exactly there
+	 * ({@link #with}): another call runs wherever one waits in the host. The Java front
+	 * end then leaves no monitor out ({@code .kb/java-frontend.md}, "Threads").
+	 */
+	public static final String REENTRANT = "rontolisp-reentrant";
+
+	/**
 	 * The feature naming a wasm-GC module compiled under {@code --optimize=closed} that
 	 * runs a program on one thread ({@link #with}): a Preview 1 command module, a
 	 * {@code --no-wasi} core module with neither {@code --host-timer} nor

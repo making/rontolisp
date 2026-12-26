@@ -1662,14 +1662,28 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The program's forms as a thread suspended and resumed runs them, where the target
-	 * has one stack and the program starts threads or serves: run on the pass whose
-	 * classes did not change, the one whose forms are kept -- each earlier pass is
-	 * lowered again, and the analysis is as long as a pass's lowering.
+	 * The program's forms as its threads run them where the target has one stack: the
+	 * monitors no thread can find held left out ({@link JavaMonitors}), and where the
+	 * threads are suspended and resumed the functions they wait in made resumable. Run on
+	 * the pass whose classes did not change, the one whose forms are kept -- each earlier
+	 * pass is lowered again, and the analysis is as long as a pass's lowering.
 	 */
-	private List<LispVal> resumed(List<LispVal> forms) {
-		if (!resumes()) {
-			return segmented(forms);
+	private List<LispVal> resumed(List<LispVal> lowered) {
+		if (!this.suspended || !this.classes.monitors) {
+			return segmented(lowered);
+		}
+		List<LispVal> forms = lowered;
+		if (this.classes.wit.boundary.overlapped()) {
+			// a thread is suspended where it waits in the host, which no analysis finds
+			JavaMonitors.entered(forms, this.resumable);
+		}
+		else {
+			forms = JavaMonitors.answered(lowered, this.resumable);
+		}
+		if (!scheduled()) {
+			// the program's one thread finds no monitor another holds
+			return segmented(
+					JavaMonitors.opened(forms, this.resumable, entry -> !this.resumable.asked.contains(entry)));
 		}
 		this.resumable.dispatchers.addAll(this.dispatchers.keySet());
 		for (LispSymbol dispatching : List.of(OBJECT_STRING, OBJECT_EQUALS, OBJECT_HASH)) {
@@ -1679,6 +1693,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (isLibrary(declaration)) {
 				this.resumable.library.add(declaration.lispName());
 			}
+		}
+		if (oneThread()) {
+			List<LispVal> segmented = segmented(forms);
+			Set<LispVal> free = JavaResumable.freeOnOneThread(segmented, this.resumable,
+					what -> JavaClasses.unsupported(this.program, 0, what), this.counted);
+			return JavaMonitors.opened(segmented, this.resumable, free::contains);
 		}
 		Probed probed = jdkSuspending(forms);
 		return JavaResumable.rewrite(segmented(probed.forms()), this.resumable,
@@ -27125,15 +27145,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					}
 					lock = value.form();
 					known = lockOf(written, value.type());
-					if (known != null && !this.classes.generatorsTaken && !isLibrary(this.currentClass)
-							&& isGenerator(known.type())) {
-						this.classes.generatorsTaken = true;
-						this.classes.changed();
-					}
 				}
-				if (known != null && known.literal() && keptApart(known) && !holds(known)) {
-					// a block as any other
-					return scoped(held.body(), tail);
+				if (!this.classes.monitors || (this.suspended && steps(known))) {
+					// no monitor: a block as any other, after the exception a null has
+					LispVal tested = isUnread(lock) ? null : located(dereferenced(lock), held.pos());
+					List<LispVal> body = scoped(held.body(), tail);
+					return tested == null ? body : prepend(tested, body);
 				}
 				return List.of(located(holding(lock, known, scoped(held.body(), false)), held.pos()));
 			}
@@ -27437,80 +27454,49 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final String DRAWING = "drawing%";
 
 	/**
-	 * The library's classes whose own monitors only keep apart threads that run at once:
-	 * what holds one reaches no wait, so where the target has one stack, whose threads
-	 * take turns where one waits, no thread ever finds one held and none is entered
-	 * ({@code .kb/concurrent-served-requests.md}).
-	 */
-	private static final Set<String> KEPT_APART = Set.of("java.io.StandardInput", "java.io.StandardOutput",
-			"java.lang.ThreadGroup", "java.nio.charset.CoderResult", "java.time.format.ZoneNames", RANDOM,
-			"java.util.concurrent.ThreadLocalRandom", "rontolisp.internal.Disk", "rontolisp.internal.Environment",
-			"rontolisp.internal.SystemProperties");
-
-	/**
-	 * Whether a lock is one of {@link #KEPT_APART}, taken by that class's own code: a
-	 * class's, or a generator's where the program's code neither runs under it nor takes
-	 * it ({@link #generatorsHeld}).
-	 */
-	private boolean keptApart(JavaResumable.Lock known) {
-		return known.type() == this.currentClass && KEPT_APART.contains(known.type().name)
-				&& (known.literal() || !asked("generatorsHeld", this::generatorsHeld));
-	}
-
-	/**
-	 * Whether a thread can wait holding a generator's monitor: the program takes one
-	 * itself, or has a class of its own under {@code Random}, whose draws
-	 * {@code nextGaussian} makes holding it.
-	 */
-	private boolean generatorsHeld() {
-		return this.classes.generatorsTaken || this.classes.all()
-			.stream()
-			.anyMatch(candidate -> isMade(candidate) && !isLibrary(candidate) && isGenerator(candidate));
-	}
-
-	/** Whether a class is {@code Random} or one under it. */
-	private static boolean isGenerator(JavaClass type) {
-		for (JavaClass above = type; above != null; above = above.superclass) {
-			if (above.name.equals(RANDOM)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * Whether a region of a lock enters its monitor: in a program that can tell a monitor
-	 * held from one that is not ({@link JavaClasses#monitors}).
-	 */
-	private boolean holds(JavaResumable.@Nullable Lock known) {
-		return this.classes.monitors && !(this.suspended && known != null && keptApart(known));
-	}
-
-	/**
 	 * The forms run holding an object's monitor: entered ahead of them -- a {@code null}
-	 * is the language's exception there -- and left however they end. Where none is
-	 * entered ({@link #holds}) only the exception is left.
+	 * is the language's exception there -- and left however they end. In a program that
+	 * cannot tell a monitor held from one that is not ({@link JavaClasses#monitors}) only
+	 * the exception is left; where the target has one stack the monitors none of the
+	 * program's threads can find held are left out once it is lowered ({@link #resumed}).
 	 */
 	private LispVal holding(LispVal lock, JavaResumable.@Nullable Lock known, List<LispVal> body) {
-		if (!holds(known)) {
-			// no thread is started and nothing waits or asks: what is left of a monitor
-			// is the exception a null has
-			boolean ofClass = lock instanceof LispCons quoted && quoted.car().equals(QUOTE_OP);
-			LispVal tested = ofClass ? lock : dereferenced(lock);
-			return tested == lock && (ofClass || isSimple(lock)) ? progn(body) : progn(prepend(tested, body));
+		if (!this.classes.monitors) {
+			return isUnread(lock) ? progn(body) : progn(prepend(dereferenced(lock), body));
 		}
-		if (known != null && known.literal() && keptApart(known) && known.type().name.equals(RANDOM)
-				&& !this.staticContext) {
-			return list(new LispSymbol("RONTOLISP:WITH-MUTEX"), list(list(slotAccessor(known.type(), DRAWING), THIS)),
-					progn(body));
+		if (steps(known)) {
+			return list(new LispSymbol("RONTOLISP:WITH-MUTEX"),
+					list(list(slotAccessor(Objects.requireNonNull(known).type(), DRAWING), THIS)), progn(body));
 		}
 		LispSymbol monitor = temporary();
 		LispVal entry = runtimeCall("monitor-enter", lock);
 		if (known != null) {
 			this.resumable.locks.put(entry, known);
 		}
+		if (!isUnread(lock) && dereferenced(lock) != lock) {
+			this.resumable.nullable.add(entry);
+		}
 		return JavaForms.let(monitor, entry,
 				List.of(list(cl("unwind-protect"), progn(body), runtimeCall("monitor-exit", monitor))));
+	}
+
+	/**
+	 * Whether a lock's form is not evaluated where no monitor is entered: a class's own
+	 * lock, or a variable that is not {@code null}.
+	 */
+	private boolean isUnread(LispVal lock) {
+		return lock instanceof LispCons quoted && quoted.car().equals(QUOTE_OP)
+				|| (isSimple(lock) && dereferenced(lock) == lock);
+	}
+
+	/**
+	 * Whether a region is a generator's step, whose source names the class's lock: it
+	 * runs under a mutex of the generator's own where threads run at once, and under none
+	 * where the target has one stack, as no thread waits in a step.
+	 */
+	private boolean steps(JavaResumable.@Nullable Lock known) {
+		return known != null && known.literal() && known.type() == this.currentClass && known.type().name.equals(RANDOM)
+				&& !this.staticContext;
 	}
 
 	/**
@@ -27534,14 +27520,22 @@ final class JavaLowering implements JavaEmitter.Context {
 				JavaClass exact = this.classes.require(made.type().name(), made.type().pos(), field.owner,
 						this.classes.unit(field.owner));
 				if (exact.absent == null) {
-					return new JavaResumable.Lock(exact, true, false, field.owner.name + "." + field.name);
+					return new JavaResumable.Lock(exact, true, false, field.owner.name + "." + field.name, true);
 				}
 			}
 			catch (LispReadException ex) {
 				// a type no lowering reads: the static type is what is known
 			}
 		}
-		return new JavaResumable.Lock(locked.declaration(), false, false);
+		return new JavaResumable.Lock(locked.declaration(), false, false, null, field != null);
+	}
+
+	@Override
+	public LispVal owning(Invocation call, LispVal asking) {
+		if (Objects.requireNonNull(call.receiver()).type() instanceof ClassType asked) {
+			this.resumable.owned.put(asking, new JavaResumable.Lock(asked.declaration(), false, false));
+		}
+		return asking;
 	}
 
 	/** The final field an expression reads, named alone or through {@code this}. */
