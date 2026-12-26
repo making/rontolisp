@@ -40,6 +40,23 @@ A sixth was closed: `LibraryDefunPruner`/`ConstantCaseArmPruner.spellingsOf` now
 `PackageRegistry.spellings`, a fixed-order `List.of` (external `pkg:member` first, then internal
 `pkg::member`); pinned by
 `PackageRegistryTest#bothSpellingsOfAQualifiedNameComeBackInAFixedOrder`.
+Another reached emission through a sort: `EvalMacroRows.operatorsOf` filled a `TreeSet` and
+returned `Set.copyOf` of it, and `select` queues the `%EVAL-SCOPED-*` definitions in that order.
+One `eval` program compiled in eight processes gave four modules and four classes, all of one
+size. The method now returns a `SequencedSet`; pinned by
+`EvalReferencesTest#aFormReadAtRunTimeCanReachTheWholeTable`.
+
+`JvmLinkage.Table`'s `Map.copyOf` maps do order the globals of a run-time fragment
+(`.kb/jvm-run-time-lowering.md`), a class made inside the running program and never written; the
+table an output carries is encoded through `TreeMap`s.
+
+**Sweep by reversing, not by repeating.** Repeated compiles show a site only when two processes
+happen to differ. A Java agent that turns `Set.of`/`Map.of`/`copyOf`/`ofEntries`/
+`toUnmodifiableSet`/`toSet` and `new HashSet`/`HashMap`/`IdentityHashMap` in `am.ik.*` into
+collections iterating sorted in one run and reversed in the next shows every site the program
+reaches in two compiles. Measured 2026-12-26, no site left: the concatenated corpus (Preview 1)
+and, one by one, the 170 ci-spec programs that spell `eval`, `compile`, `load`, a `coerce` to
+`function` or `uiop` (Preview 1, JVM).
 
 Parameters that genuinely carry emission order are all typed `SequencedSet`:
 `SpecialVarCollector.collectDynamicallyBound`, `JvmDynVarRuntimeBuilder.build`,
@@ -49,7 +66,8 @@ Parameters that genuinely carry emission order are all typed `SequencedSet`:
 ## Rules
 - A collection whose iteration order can reach emitted bytes, generated AST or WIT text must be
   insertion-ordered (`LinkedHashMap`/`LinkedHashSet`/`orderedMap`) or explicitly sorted. Never
-  `Map.of`/`Set.of`.
+  `Map.of`/`Set.of`. `Set.copyOf` of a sorted set is unsorted again: hand it out through
+  `Collections.unmodifiableSequencedSet`.
 - Say it in the TYPE, not a comment, when the collection crosses a method boundary: declare the
   parameter and field `SequencedSet`/`SequencedMap`. Both bugs above were a `Set.of` passed to a
   `Set` parameter.

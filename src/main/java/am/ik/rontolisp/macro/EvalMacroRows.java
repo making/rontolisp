@@ -7,12 +7,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.SequencedSet;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -61,11 +63,14 @@ public final class EvalMacroRows {
 
 	private static final Map<String, LispVal> DEFINITIONS = load();
 
-	private static final Set<String> ROW_OPERATORS = operatorsOf(ROW_PREFIX);
+	private static final SequencedSet<String> ROW_OPERATORS = operatorsOf(ROW_PREFIX);
 
-	private static final Set<String> CORRECTABLE_OPERATORS = operatorsOf(CORRECTABLE_PREFIX);
+	private static final SequencedSet<String> CORRECTABLE_OPERATORS = operatorsOf(CORRECTABLE_PREFIX);
 
-	private static final Set<String> PLACE_OPERATORS = operatorsOf(PLACE_PREFIX);
+	/** In the order {@link #select} emits their rows. */
+	private static final SequencedSet<String> SCOPED_OPERATORS = operatorsOf(SCOPED_PREFIX);
+
+	private static final SequencedSet<String> PLACE_OPERATORS = operatorsOf(PLACE_PREFIX);
 
 	/**
 	 * The walks a word of a {@code loop} needs, which its clause parser does not bring: a
@@ -338,7 +343,7 @@ public final class EvalMacroRows {
 			drain(queue, selected, quoted);
 		}
 		if (selected.contains(LispNames.EVAL_SPECIAL_LET)) {
-			for (String operator : operatorsOf(SCOPED_PREFIX)) {
+			for (String operator : SCOPED_OPERATORS) {
 				if (selected.contains(ROW_PREFIX + operator)) {
 					queue.add(SCOPED_PREFIX + operator);
 				}
@@ -547,14 +552,15 @@ public final class EvalMacroRows {
 				&& LispNames.DEFVAR.equals(head.name());
 	}
 
-	private static Set<String> operatorsOf(String prefix) {
-		Set<String> operators = new TreeSet<>();
+	/** The operators with a definition of a prefix, sorted. */
+	private static SequencedSet<String> operatorsOf(String prefix) {
+		SequencedSet<String> operators = new TreeSet<>();
 		for (String name : DEFINITIONS.keySet()) {
 			if (name.startsWith(prefix)) {
 				operators.add(name.substring(prefix.length()));
 			}
 		}
-		return Set.copyOf(operators);
+		return Collections.unmodifiableSequencedSet(operators);
 	}
 
 	private static Map<String, LispVal> load() {

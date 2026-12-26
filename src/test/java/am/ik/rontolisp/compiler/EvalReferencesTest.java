@@ -1,6 +1,7 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -19,8 +20,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class EvalReferencesTest {
 
+	/** The functions the program defines, in the order of their definitions. */
 	private static Set<String> definitions(String source) {
-		Set<String> names = new TreeSet<>();
+		Set<String> names = new LinkedHashSet<>();
 		List<LispVal> program = LispReader.readAllFromString(source).stream().map(LispTrees::shieldCircles).toList();
 		for (LispVal form : EvalReferences.process(program)) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
@@ -402,6 +404,9 @@ class EvalReferencesTest {
 				LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA,
 				LispNames.EVAL_MALFORMED, LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_ROW_FLET,
 				"%EVAL-ROW-HANDLER-CASE");
+		// Sorted, whatever the process: a Set.copyOf iterates in an order of its own.
+		assertThat(definitions("(eval (read))")).filteredOn(name -> name.startsWith("%EVAL-SCOPED-"))
+			.containsExactly("%EVAL-SCOPED-DOLIST", "%EVAL-SCOPED-LET*", "%EVAL-SCOPED-LOCALLY");
 		assertThat(definitions("(eval (read-preserving-whitespace s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(eval (read-delimited-list c s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(coerce (read) 'list)")).isEmpty();
