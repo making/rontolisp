@@ -4451,6 +4451,16 @@ public final class LispNames {
 	public static final String STRING_CODE = "%STRING-CODE";
 
 	/**
+	 * The {@code %string-hash} internal primitive: {@code (%string-hash string)} answers
+	 * the hash {@link String#hashCode()} specifies of a string's UTF-16 units, as a
+	 * signed 32-bit integer. The interpreter and the JVM only, whose Java run time it
+	 * serves: many threads ask there, so no table of the program's keeps the hashes
+	 * ({@code .kb/java-frontend.md}, "One thread of a component"). Never read from
+	 * source.
+	 */
+	public static final String STRING_HASH = "%STRING-HASH";
+
+	/**
 	 * The {@code %string-split} internal primitive: {@code (%string-split string
 	 * separator limit)} answers the pieces of STRING between the leftmost LIMIT
 	 * occurrences of SEPARATOR that do not overlap -- all of them when LIMIT is negative

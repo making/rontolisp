@@ -25149,6 +25149,34 @@ standalone:
               return wrong;
           }
 
+          // four threads each make strings and keep them in a map of their own at once,
+          // hashing them: the strings found again afterwards are counted
+          static int hashedApart() throws InterruptedException {
+              AtomicInteger found = new AtomicInteger();
+              CountDownLatch ready = new CountDownLatch(4);
+              Thread[] hashing = new Thread[4];
+              for (int i = 0; i < hashing.length; i++) {
+                  String own = "thread " + i + " string ";
+                  hashing[i] = new Thread(() -> {
+                      Map<String, Integer> kept = new HashMap<>();
+                      allIn(ready);
+                      for (int n = 0; n < 2000; n++) {
+                          kept.put(own + n, n);
+                      }
+                      for (int n = 0; n < 2000; n++) {
+                          if (kept.get(own + n) == n) {
+                              found.incrementAndGet();
+                          }
+                      }
+                  });
+                  hashing[i].start();
+              }
+              for (Thread each : hashing) {
+                  each.join();
+              }
+              return found.get();
+          }
+
           public static void main(String[] args) throws InterruptedException {
               Thread main = Thread.currentThread();
               System.out.println(main.getName() + " " + main.isAlive() + " " + main.isDaemon() + " " + main.getPriority()
@@ -25308,6 +25336,7 @@ standalone:
               System.out.println(watcher.getState() + " " + timed.isAlive() + " " + scope.get() + " "
                       + Thread.State.valueOf("BLOCKED").ordinal());
               System.out.println("rounds stored apart wrong: " + storedApart());
+              System.out.println("strings hashed apart found: " + hashedApart());
               // numbers stored and copied into arrays of a program with threads, then a
               // word into each array: the numbers stay
               Object[] numbers = new Object[4];
@@ -25396,6 +25425,7 @@ standalone:
       main>child 7 RUNNABLE null
       TERMINATED false main 2
       rounds stored apart wrong: 0
+      strings hashed apart found: 8000
       first 30 0 20 last
       -9223372036854775808 -9223372036854775808 -9223372036854775807 00
       parked true false null no thread

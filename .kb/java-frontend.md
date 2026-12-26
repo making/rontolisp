@@ -2460,9 +2460,12 @@ Nobody read GraalVM's or OpenJDK's sources
   implementation`, naming no class; with `--java-reflection-report` it prints five
   `Class.forName` lines before that failure (WeakHashtable, SLF4JProvider, Slf4jLogFactory, Jdk14Logger,
   SimpleLog -- a name probing does not have is reported too, where `native-image` has no
-  class to report; Jdk14Logger is the class to register). Pinned by
+  class to report; Jdk14Logger is the class to register). The lines written are a table of
+  the run time's, guarded as its others are, and a line is one write (2026-12-26: before,
+  four threads asking at once wrote lines inside each other, and 1 of 6 JVM runs hung in
+  the table). Pinned by
   `JavaClassPathCliTest#aJavaProgramReportsReflectionOnUnkeptClassesOnceEach` (interpreter,
-  JVM, wasm, component).
+  JVM, wasm, component; four threads ask at its end).
 - **Not here**: `Class.forName` of an array type (`[Ljava.lang.String;`); a library's class
   above a class of the program is not declared by it (`getMethods()` of `WebMvcConfigurer` an
   `@EnableWebMvc` configuration implements needs its entry, which the agent writes); record
@@ -12302,19 +12305,36 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `FetchSpecE2eTest#javaHttpServer` (`spring`, rest-controller, 106 tests), `JavaSpecE2eTest`
   (435 tests), `StartupImageTest` and the 33 builds of the java examples byte-identical to
   the base (`2f4c8de2b`).
-- **A string's hash is kept by the string object** (2026-12-21): `%java-string-hash` keeps
-  it in an eq table (`%java-hash-cache`) made at the first call; a string is immutable
-  and the same objects are asked again (150,000+ calls of 4,473 distinct strings, ~97%
-  hits). `StartupImage.forgetCaches` leaves the global nil, so the image holds no table.
-  `java.lisp` reads the cache branch under `#+rontolisp-java-hash-cache`; `JavaLibrary`
-  adds that feature to every target whose features lack `rontolisp-reactor`, so a
-  `--no-wasi` module (a Worker) keeps the plain read. Closed `spring-boot-webmvc`
+- **A string's hash is kept by the string object** (2026-12-21; the interpreter and the JVM
+  2026-12-26): on wasm `%java-string-hash` keeps it in an eq table (`%java-hash-cache`) made
+  at the first call; a string is immutable and the same objects are asked again (150,000+
+  calls of 4,473 distinct strings, ~97% hits). `StartupImage.forgetCaches` leaves the global
+  nil, so the image holds no table. `java.lisp` reads the table's branch under
+  `#+rontolisp-java-hash-cache`, which `JavaLibrary` adds where the features hold
+  `rontolisp-wasm` and lack `rontolisp-reactor`; a `--no-wasi` module (a Worker) keeps the
+  plain read, and the interpreter and the JVM ask `%string-hash`. Closed `spring-boot-webmvc`
   component on the merged tree (`68163ce8e`, 3 alternating rounds, load 13.5): first request
   CPU 1,610 -> 1,130 ms (-29.8%), wall 1,616 -> 1,128 ms; component raw/gzip -9 5,531,598 /
   2,527,041 -> 5,531,733 / 2,527,134; its twelve requests answer alike. The four Workers
   byte-identical (`hello-mvcfn-spring` 926,005 / 503,120, `mvcfn-spring` 1,846,306 / 918,449,
   `rest-controller` 2,137,499 / 1,058,993, Boot 5,012,537 / 2,458,625). Pinned by
-  `JavaLoweringTest#theLoweringTable` (the feature per target).
+  `JavaLoweringTest#theLoweringTable` (what each target asks).
+  - **Trap: the table is not guarded, so no target whose threads are the host's may have it**
+    (the interpreter and the JVM had it until 2026-12-26). Threads hashing at once broke it: an
+    `ArrayIndexOutOfBoundsException` out of `RontoHashTable$Flat.add`, or a bucket's chain made a
+    circle and a thread spinning in `_hashGet`. A served program then answered an empty 500 to
+    every request whose handler touched its `Headers`, until it ended.
+  - **`%string-hash`** on the JVM (`_strHash`) works the content's hash out of the framed
+    string's own `hashCode()`, which the object keeps, by the sum its specification gives; the
+    interpreter's is `LispString.hashCode()`. Two million lookups of 64 keys of 8 / 24 / 100
+    characters and 200,000 fresh keys, best of 5, 3 rounds: the table 58 / 67 / 65 and
+    133-199 ms, the plain read 110 / 195 / 1,002 and 44-85, `%string-hash` 43 / 47 / 53 and
+    69-75. `java/http/Server.java`'s jar 152,119 -> 151,928 B; every wasm output identical.
+  - Pinned by java-spec `threads-are-started-joined-and-hold-monitors` (`hashedApart`: with the
+    table 12 of 12 runs failed on the JVM, 6 of 6 on the interpreter).
+  - What the table costs on wasm: it holds every string ever asked. A program hashing fresh
+    strings (Preview 1, 1 M / 3 M of them): 4.4 s, 281 MB / 21.0 s, 1,071 MB; with the plain
+    read 0.9 s / 2.6 s, 52 MB (2026-12-26).
 - **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
   names), `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the fetch in
   `%java-in-wait-set`), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:

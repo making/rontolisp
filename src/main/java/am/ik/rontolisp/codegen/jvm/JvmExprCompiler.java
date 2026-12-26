@@ -1164,6 +1164,13 @@ final class JvmExprCompiler {
 			}
 			case LispNames.STRING_CODE ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandStringCode(cons), ctx, className);
+			case LispNames.STRING_HASH -> {
+				JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
+				JvmArrayCompiler.emitStrvNormalize(ctx, className);
+				ctx.body.invokestatic(ctx.wrapForOperator(JvmStringIndexRuntimeBuilder.HASH_METHOD,
+						JvmStringIndexRuntimeBuilder.HASH_DESC, JvmEmitHelper.selfMethod(ctx, className,
+								JvmStringIndexRuntimeBuilder.HASH_METHOD, JvmStringIndexRuntimeBuilder.HASH_DESC)));
+			}
 			case LispNames.SYMBOL_NAME -> JvmSymbolApiCompiler.compileSymbolName(cons, ctx, className);
 			case LispNames.SYMBOL_NAME_RAW -> JvmSymbolApiCompiler.compileSymbolNameRaw(cons, ctx, className);
 			case LispNames.INTERN -> JvmSymbolApiCompiler.compileIntern(cons, ctx, className);

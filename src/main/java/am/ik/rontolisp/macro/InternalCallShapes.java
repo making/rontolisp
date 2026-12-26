@@ -110,7 +110,7 @@ public final class InternalCallShapes {
 				LispNames.STRING_STREAM_CONTENTS_INTERNAL, LispNames.STRING_STREAM_PIECE, LispNames.STR_FRESH,
 				LispNames.REVERSED_CHARS_TO_STRING_INTERNAL, LispNames.SUPPLIED_P_INTERNAL, LispNames.SYMBOL_NAME_RAW,
 				LispNames.SYMBOL_PRINT_PREFIX_INTERNAL, LispNames.TERMINAL_P_INTERNAL, LispNames.TEXT_CONTROL_INTERNAL,
-				LispNames.UNDEFINED_SETF_FUNCTION_INTERNAL }) {
+				LispNames.UNDEFINED_SETF_FUNCTION_INTERNAL, LispNames.STRING_HASH }) {
 			add(rows, name, 1, 1);
 		}
 		for (String name : new String[] { LispNames.ASYNC_RUN, LispNames.COPY_EQUAL_TABLE_INTERNAL,
