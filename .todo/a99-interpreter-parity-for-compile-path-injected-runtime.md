@@ -56,7 +56,7 @@ interpreter, the JVM, wasm-GC Preview 1 and the component (2026-12-25, wasmtime 
    lists:
    - a literal form compiled ahead that the compile refuses and reruns without
      (`.kb/eval-runtime.md`): the dump is the first run's, so it holds `(DEFUN
-     %EVAL-AHEAD-206 NIL (DEFSTRUCT (SO-BAD (:INITIAL-OFFSET 1)) A))` (ci-spec
+     |%EVAL--ahead206| NIL (DEFSTRUCT (SO-BAD (:INITIAL-OFFSET 1)) A))` (ci-spec
      `defstruct-options`), an error to the compile reading it. A dump that is the IR of the
      run the backend accepted would need that backend run.
    - with that one site written back as `(eval '...)` the dump compiles, and its run stops

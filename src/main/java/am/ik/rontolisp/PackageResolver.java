@@ -3898,7 +3898,7 @@ public final class PackageResolver {
 		String name = sym.name();
 		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		if (qn != null) {
-			return resolveQualified(qn);
+			return isMintedFromCanonical(name, qn) ? sym : resolveQualified(qn);
 		}
 		// A definition in the datum can make a package own cl's while, which stands for
 		// the package's symbol from there on (claimDefinedClExtensionName).
@@ -3909,6 +3909,17 @@ public final class PackageResolver {
 			return tOrNilIn(current(), name, true);
 		}
 		return resolveUnqualified(name);
+	}
+
+	/**
+	 * Whether a qualified name is one the compiler minted ({@link MintedName}) from a
+	 * canonical one. It keeps its spelling, one colon where its owner is exported, and is
+	 * no symbol of the package's. A program may write a name of that shape, which a
+	 * nickname or an export resolves as it does any other.
+	 */
+	private boolean isMintedFromCanonical(String name, PackageRegistry.QualifiedName qn) {
+		LispPackage home = MintedName.isMinted(name) ? this.registry.find(qn.pkg()) : null;
+		return home != null && home.name().equals(qn.pkg()) && !home.exports(qn.member());
 	}
 
 	private LispVal resolveQualified(PackageRegistry.QualifiedName qn) {

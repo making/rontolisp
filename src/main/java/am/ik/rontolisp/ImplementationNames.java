@@ -229,8 +229,9 @@ public final class ImplementationNames {
 			"%PROGRAM-PACKAGES%", "%PROGV-BIND", "%PROGV-BIND-NAME", "%PROGV-DYN-BIND", "%PROGV-DYN-UNBIND",
 			"%PROGV-GENV", "%PROGV-GENV-SET", "%PROGV-UNBIND", "%PROGV-UNBIND-NAME", "%PROGV-UNBOUND", "%PUSH-PACKAGE",
 			"%QUANTIZED-QUANT", "%QUANTIZED-SCALE", "%RANDOM-BYTE", "%RANDOM-STATE", "%RAW-DIVISION-FAILURE",
-			"%RAW-FAILURE", "%RAW-INDEX-FAILURE", "%RD-EVALUATE", "%RD-FIRST", "%RD-LABEL-ENTRY", "%RD-MARK-P",
-			"%RD-ORDERED", "%RD-RESOLVE", "%RD-UNMARK", "%REACTOR-DISPATCH", "%REACTOR-READ-BODY",
+			"%RAW-FAILURE", "%RAW-INDEX-FAILURE", "%RD-EVALUATE", "%RD-FIRST", "%RD-FIRST-E", "%RD-LABEL-ENTRY",
+			"%RD-LABEL-ENTRY-E", "%RD-MARK-P", "%RD-MARK-P-E", "%RD-ORDERED", "%RD-ORDERED-E", "%RD-RESOLVE",
+			"%RD-RESOLVE-E", "%RD-UNMARK", "%RD-UNMARK-E", "%REACTOR-DISPATCH", "%REACTOR-READ-BODY",
 			"%REACTOR-READ-CHUNK", "%REACTOR-WRITE-BODY", "%REACTOR-WRITE-CHUNK", "%READ-AGAIN",
 			"%READ-BYTE-EOF-FUTURE", "%READ-BYTE-RAW", "%READ-CHAR-EOF-FUTURE", "%READ-CHAR-RAW",
 			"%READ-CONDITION-NAMES", "%READ-LINE-END-FLAG", "%READ-LINE-EOF-FUTURE", "%READ-LINE-FULL",
@@ -288,9 +289,8 @@ public final class ImplementationNames {
 	/**
 	 * Returns whether a {@code %} name is one of the implementation's own: a bare one
 	 * this table holds, or one in a built-in package. The {@code %} alone does not say
-	 * so: a program and its libraries name functions that way too, and
-	 * {@code %EVAL-AHEAD-id} is the one a literal form given to {@code eval} or
-	 * {@code compile} becomes, whose body the program wrote.
+	 * so: a program and its libraries name functions that way too, and most of what the
+	 * compiler names ({@link MintedName}) runs forms the program wrote.
 	 * @param name the resolved symbol name
 	 * @return whether it is internal to the implementation
 	 */

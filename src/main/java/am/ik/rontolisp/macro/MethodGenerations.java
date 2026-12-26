@@ -19,6 +19,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
 
@@ -335,7 +336,7 @@ final class MethodGenerations {
 			}
 			for (ClosRegistry.ClassInfo info : registry.classes().values()) {
 				String name = plain(info.name());
-				edge(name, "%MAKE-" + name);
+				edge(name, MintedName.CONSTRUCTOR.of(name));
 			}
 			this.reachedByRunningForms = closure(this.runningFormsMentioning.keySet(), this.mentions);
 			this.callsFunctionValues = positionsOf(closure(CALLS_FUNCTION_VALUES, this.mentionedBy));

@@ -150,7 +150,7 @@ class WasmToplevelChunkingTest {
 			.expandTopLevelDefinitions(LispReader.readAllFromString(source), new HashMap<>(), new ClosRegistry())
 			.stream()
 			.map(LispVal::print)
-			.filter(form -> form.startsWith("(DEFUN %CC-0 "))).singleElement(STRING)
+			.filter(form -> form.startsWith("(DEFUN |%%CHANGE-CLASS-RUNTIME--arm0| "))).singleElement(STRING)
 			.contains("(MEMBER ")
 			.doesNotContain("(OR ");
 	}

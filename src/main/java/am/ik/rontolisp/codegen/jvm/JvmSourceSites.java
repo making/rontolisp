@@ -102,9 +102,9 @@ final class JvmSourceSites {
 	 * ({@link UncaughtReport#functionName}): the program's own spelling, where a lowering
 	 * renamed the function.
 	 * @param defunName the defun's name as compiled
-	 * @return the name to report
+	 * @return the name to report, or {@code null} for code written in no function
 	 */
-	static String reportedName(String defunName) {
+	static @Nullable String reportedName(String defunName) {
 		return UncaughtReport.functionName(defunName);
 	}
 

@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.compiler.ConcatenateForms;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.eval.JsonLibrary;
@@ -316,10 +317,12 @@ class LispMacroExpanderTest {
 				.stream()
 				.filter(form -> form instanceof LispCons cons && cons.car() instanceof LispSymbol op
 						&& LispNames.DEFUN.equals(op.name()))
-				.map(form -> ((LispCons) ((LispCons) form).cdr()).car().print())
+				.map(form -> ((LispSymbol) ((LispCons) ((LispCons) form).cdr()).car()).name())
 				.toList();
 			assertThat(List.of(defuns.stream().filter(LispNames.ERROR_RUNTIME::equals).count(),
-					defuns.stream().filter(name -> name.startsWith("%ERROR-RT-")).count()))
+					defuns.stream()
+						.filter(name -> LispNames.ERROR_RUNTIME.equals(MintedName.ARM.ownerOf(name)))
+						.count()))
 				.as(program.getKey())
 				.isEqualTo(program.getValue().stream().map(Integer::longValue).toList());
 		}

@@ -357,8 +357,8 @@ class JvmLispCompilerTest {
 	void compileRuntimeErrorDispatchScalesPastTheBranchLimit() throws Exception {
 		// %error-runtime used to be ONE cond over every condition class, and
 		// past ~140 the outermost arm's else-branch overflowed the signed-16-bit
-		// branch encoding. The dispatch is chained now (%error-runtime -> %er-1 ->
-		// ...); 200 classes leave headroom past the old threshold, and the computed
+		// branch encoding. The dispatch is chained now (%error-runtime -> its next
+		// part); 200 classes leave headroom past the old threshold, and the computed
 		// (error ty :initarg v) at the END of the chain must still dispatch -- RUN, not
 		// just compile: a segmentation bug is a VerifyError at class-load time.
 		StringBuilder program = new StringBuilder();
@@ -3972,12 +3972,15 @@ class JvmLispCompilerTest {
 				+ "(print (fboundp (intern \"nothing\")))"))
 			.isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nNIL");
 		// A program that reads names has a row for every function of its own, and none
-		// for the helper its sort calls or the bundled one its subtypep does.
+		// for the helper its sort calls, the bundled one its subtypep does or the
+		// constructor its make-instance does.
 		assertThat(compileAndRun("(defun fb-sort (l) (sort l #'<)) (print (fb-sort (list 2 1)))"
 				+ "(defun fb-sub (a b) (subtypep a b)) (print (fb-sub 'integer 'number))"
+				+ "(defclass fb-pt () ((x :initarg :x :reader fb-x))) (print (fb-x (make-instance 'fb-pt :x 1)))"
 				+ "(print (mapcar (lambda (s) (fboundp (read-from-string s)))"
-				+ " '(\"fb-sort\" \"fb-sub\" \"%sort-runtime\" \"%subtypep-runtime\")))"))
-			.isEqualTo("(1 2)\nT\n(T T NIL NIL)");
+				+ " '(\"fb-sort\" \"fb-sub\" \"fb-x\" \"%sort-runtime\" \"%subtypep-runtime\" \"%make-fb-pt\""
+				+ " \"|%FB-PT--new|\")))"))
+			.isEqualTo("(1 2)\nT\n1\n(T T T NIL NIL NIL NIL)");
 	}
 
 	@Test

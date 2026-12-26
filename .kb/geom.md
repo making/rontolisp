@@ -32,9 +32,6 @@ program that calls none. Nothing else here may do I/O.
   name `geom:solid` without calling any geom function and would quietly answer `nil`. That is
   `GeomLibrary.mentionsGeomClass` / `LispEvaluator.ensureGeomClassesFor`; a new geom class must be
   added to `GeomLibrary.CLASS_NAMES`. The compile path needs no equivalent.
-- **Trap -- a library-internal helper may not be named `%make-<class>`.** `expandDefclass` generates
-  constructors as `PKG::%make-<member>`, so a hand-written `geom::%make-solid` SILENTLY replaced
-  `geom:solid`'s constructor. The builder is `geom::%build-solid`.
 
 ## The type model
 

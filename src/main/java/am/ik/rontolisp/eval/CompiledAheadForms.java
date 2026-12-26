@@ -44,16 +44,16 @@ import org.jspecify.annotations.Nullable;
  * a run-time lambda's parameters positionally. A quoted form is known when the program
  * compiles, so the walk of {@link UserMacroExpander} compiles one where it stands:
  * {@code (eval 'FORM)} becomes a call of the closed top-level function
- * {@code (defun %EVAL-AHEAD-id () FORM)}, emitted ahead of the top-level form the call
- * stood in -- the null lexical environment, where a definition is one below the top level
- * -- and {@code (compile name '(lambda ...))} is handed the function such a definition
- * answers. A form the compiled {@code eval} runs as the interpreter does stays its own,
- * so a literal form and one built at run time keep one environment and a malformed form
- * still signals where it runs. Compiled ahead are a form defining what the compiled
- * {@code eval} cannot ({@link #DEFINERS}), one binding parameters with a lambda-list
- * keyword, one calling a macro or a setf expander of the program, and every literal
- * lambda handed to {@code compile}. A form naming an operator the compile paths take only
- * at the top level ({@link #TOP_LEVEL_ONLY}) stays the compiled {@code eval}'s.
+ * {@code (defun |%EVAL--ahead<id>| () FORM)}, emitted ahead of the top-level form the
+ * call stood in -- the null lexical environment, where a definition is one below the top
+ * level -- and {@code (compile name '(lambda ...))} is handed the function such a
+ * definition answers. A form the compiled {@code eval} runs as the interpreter does stays
+ * its own, so a literal form and one built at run time keep one environment and a
+ * malformed form still signals where it runs. Compiled ahead are a form defining what the
+ * compiled {@code eval} cannot ({@link #DEFINERS}), one binding parameters with a
+ * lambda-list keyword, one calling a macro or a setf expander of the program, and every
+ * literal lambda handed to {@code compile}. A form naming an operator the compile paths
+ * take only at the top level ({@link #TOP_LEVEL_ONLY}) stays the compiled {@code eval}'s.
  *
  * <p>
  * A compile that fails on what a site became is run again with the site left to the
@@ -426,7 +426,7 @@ public final class CompiledAheadForms {
 	 * the form calls it, as it would have run the form handed to {@code eval}.
 	 */
 	private LispVal hoist(LispCons call, String id, LispVal body, LispVal source, LispEvaluator macroEval) {
-		LispSymbol name = new LispSymbol(CompiledAheadSite.FUNCTION_PREFIX + id);
+		LispSymbol name = new LispSymbol(CompiledAheadSite.functionName(id));
 		LispCons definition = (LispCons) list(new LispSymbol(LispNames.DEFUN), name, LispNil.INSTANCE, body);
 		SourceProvenance.inheritPlaced(call, definition);
 		try {

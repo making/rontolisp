@@ -975,9 +975,16 @@ class PackageResolverTest {
 	@Test
 	void defpackageNicknamesResolveLikeTheCanonicalName() {
 		PackageResolver resolver = new PackageResolver();
-		resolve(resolver, "(defpackage :mypackage (:use :cl) (:nicknames :mp :mypkg2) (:export :greet))");
+		resolve(resolver,
+				"(defpackage :mypackage (:use :cl) (:nicknames :mp :mypkg2) (:export :greet \"%GREET--new\"))");
 		assertThat(resolve(resolver, "(mp:greet)")).isEqualTo("(MYPACKAGE:GREET)");
 		assertThat(resolve(resolver, "(mypkg2:greet)")).isEqualTo("(MYPACKAGE:GREET)");
+		// A name in the shape of those the compiler makes of a canonical one, which keep
+		// the one colon of an exported owner, is no exception where a program writes it.
+		assertThat(resolve(resolver, "(mypackage:|%GREET--m0| mypackage::|%HELPER--new|)"))
+			.isEqualTo("(MYPACKAGE:|%GREET--m0| MYPACKAGE::|%HELPER--new|)");
+		assertThat(resolve(resolver, "(mypackage::|%GREET--new| mp:|%GREET--new| mp::|%HELPER--new|)"))
+			.isEqualTo("(MYPACKAGE:|%GREET--new| MYPACKAGE:|%GREET--new| MYPACKAGE::|%HELPER--new|)");
 		assertThat(resolve(resolver, "(in-package :mp)")).isEqualTo("(SETQ *PACKAGE* :MYPACKAGE)");
 		// A defpackage whose NAME is another package's nickname is still refused:
 		// modifying through it would silently apply the definition to a package of a

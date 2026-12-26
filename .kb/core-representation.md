@@ -189,7 +189,7 @@ ci-spec `a-global-assigned-only-inside-a-function`.
 **A nested `defun` REDEFINING a top-level one** goes through
 `compiler/NestedDefunRedefinition`, run by both compilers right after `ShadowedBuiltins.process`
 (after every pass that can mint a top-level defun, before Pass 1): the top-level definition
-becomes `%top-defun$<name>` plus `(setq <name> (function %top-defun$<name>))`, so the name is a
+becomes `|%<name>--def1|` plus `(setq <name> (function |%<name>--def1|))`, so the name is a
 global variable only and the LAST executed assignment wins. Three REFUSALS: the name is also a
 top-level `defvar`/`defparameter`/`defconstant` (not for a name the namespace holds, above); it is exported (`rontolisp:jvm-export` /
 `rontolisp:wasm-export`); `--dynamic`, whose call sites ask the variable first for exactly

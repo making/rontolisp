@@ -4,13 +4,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -36,8 +36,8 @@ import org.jspecify.annotations.Nullable;
  * assignment of its function value is left behind in its place:
  *
  * <pre>{@code
- * (defun over () 'top)          ->  (defun %top-defun$over () 'top)
- *                                   (setq over (function %top-defun$over))
+ * (defun over () 'top)          ->  (defun |%OVER--def1| () 'top)
+ *                                   (setq over (function |%OVER--def1|))
  * }</pre>
  *
  * The name is then a global variable and nothing else, so every mechanism that already
@@ -51,32 +51,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class NestedDefunRedefinition {
 
-	/**
-	 * Prefix of the internal name a redefined top-level {@code defun} is compiled under.
-	 * {@code %}-prefixed by the internal-helper convention; the {@code $} keeps it out of
-	 * reach of a name a program could spell for itself.
-	 */
-	private static final String INTERNAL_PREFIX = "%top-defun$";
-
-	/**
-	 * What follows the prefix in the internal name of a name's second or later top-level
-	 * {@code defun} ({@link #renameAndInstall}).
-	 */
-	private static final Pattern LATER_DEFINITION = Pattern.compile("^\\d+\\$\\$");
-
 	private NestedDefunRedefinition() {
-	}
-
-	/**
-	 * The name a program gave a function this pass renamed, or the name itself: what a
-	 * report about the function calls it by, since the program never spelled the internal
-	 * one.
-	 * @param name a defun's name after this pass
-	 * @return the name the program wrote
-	 */
-	public static String originalName(String name) {
-		return name.startsWith(INTERNAL_PREFIX)
-				? LATER_DEFINITION.matcher(name.substring(INTERNAL_PREFIX.length())).replaceFirst("") : name;
 	}
 
 	/**
@@ -133,8 +108,9 @@ public final class NestedDefunRedefinition {
 				continue;
 			}
 			LispCons defun = (LispCons) expr;
-			rewritten.add(renamed(defun, INTERNAL_PREFIX + name));
-			rewritten.add(SourceProvenance.inherit(defun, assignFunctionValue(name, INTERNAL_PREFIX + name)));
+			String internal = MintedName.DEFINITION.of(name, 1);
+			rewritten.add(renamed(defun, internal));
+			rewritten.add(SourceProvenance.inherit(defun, assignFunctionValue(name, internal)));
 		}
 		return rewritten;
 	}
@@ -152,7 +128,7 @@ public final class NestedDefunRedefinition {
 	 * the installation then leaves there ({@link #unlessMetaobject})
 	 */
 	static void renameAndInstall(LispCons defun, String name, int ordinal, List<LispVal> out, boolean metaobject) {
-		out.add(renamed(defun, internalName(name, ordinal)));
+		out.add(renamed(defun, MintedName.DEFINITION.of(name, ordinal)));
 		out.add(install(defun, name, ordinal, metaobject));
 	}
 
@@ -166,8 +142,8 @@ public final class NestedDefunRedefinition {
 	 * @return the form
 	 */
 	static LispVal install(LispCons at, String name, int ordinal, boolean metaobject) {
-		return SourceProvenance.inherit(at,
-				unlessMetaobject(name, installFunctionValue(name, internalName(name, ordinal)), metaobject));
+		return SourceProvenance.inherit(at, unlessMetaobject(name,
+				installFunctionValue(name, MintedName.DEFINITION.of(name, ordinal)), metaobject));
 	}
 
 	/**
@@ -189,10 +165,6 @@ public final class NestedDefunRedefinition {
 				new LispCons(quotedName, LispNil.INSTANCE));
 		return new LispCons(new LispSymbol(LispNames.IF),
 				new LispCons(installed, new LispCons(LispNil.INSTANCE, new LispCons(form, LispNil.INSTANCE))));
-	}
-
-	private static String internalName(String name, int ordinal) {
-		return INTERNAL_PREFIX + (ordinal > 1 ? ordinal + "$$" : "") + name;
 	}
 
 	private static LispVal renamed(LispCons defun, String internal) {

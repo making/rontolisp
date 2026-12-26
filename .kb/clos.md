@@ -441,7 +441,7 @@ has to find.
 **Who fills the slots** is per class (`ClosRegistry.initializesThroughMethods`): when a primary,
 `:before` or `:around` method of `initialize-instance` or `shared-initialize` applies, `make-instance`
 allocates every slot unbound and the generic fills it (CLHS 7.1.4); every other class keeps the
-one-call constructor `%make-<name>`. typo's `full-fnrecord` computes a slot in a `shared-initialize`
+one-call constructor (`ClassInfo.constructorName`). typo's `full-fnrecord` computes a slot in a `shared-initialize`
 primary over an initform that signals.
 - **Per class, not per program**: an `:after` runs after either fill. Census of 279 cached
   Quicklisp releases: 321 `initialize-instance :after`, 50 `shared-initialize :after`, 49
@@ -983,7 +983,7 @@ four backends, `eq` to each other.
   Writers fill direct definitions only (AMOP 5.4.3; `ClosRegistry.slotWriters`).
 - **`allocate-instance`**: every slot unbound, initargs ignored. Compile paths: `%obj-new` needs a
   LITERAL tag, so `allocateInstanceDefuns` (gated by `needsAllocateInstanceRuntime`) emits one arm per
-  class, chunked into `%ALLOC-INST-<n>`. It does NOT seed the MOP classes; built-in and struct
+  class, chunked into helper defuns. It does NOT seed the MOP classes; built-in and struct
   classes signal.
 - `closer-common-lisp` is a resolver-level flat re-export (`.kb/packages.md`).
 
@@ -1023,7 +1023,7 @@ its own `slot-value-using-class`.
   (`absorbComputedSlots`, the `%ABSORBED-SLOTS` of "Layered classes"). A method on `make-instance`
   (`constructsThroughGeneric`) sees literal and computed calls. ci-spec standalone
   `compute-slots-and-make-instance-methods-of-a-metaclass`.
-- **`closer-mop:class-default-initargs`** over `ClosRegistry.defaultInitargs` (`%CDI-<n>` on the
+- **`closer-mop:class-default-initargs`** over `ClosRegistry.defaultInitargs` (helper defuns on the
   compile paths). Readable exports with no operator: `compute-effective-method`,
   `specializer-direct-methods`, `specializer-direct-generic-functions`,
   `compute-applicable-methods-using-classes`.
@@ -1061,7 +1061,7 @@ spec plist as `direct-slot-definition-class` initargs. ci-spec `defclass-metacla
   with `list` — fresh cells per evaluation, because mito's add-referencing-slots `rplacd`s into
   them. Materialized plain views answer nil (quoted data cannot carry a thunk).
   `class-direct-subclasses` on the interpreter reads the metaobject memo FIRST (a user `:around`
-  may have INJECTED a superclass); compile paths: `%CDS-<n>` helpers.
+  may have INJECTED a superclass); compile paths: helper defuns.
 - **Metaobject slots are read/written BY NAME, never by `%obj-ref` index**: a user slot-definition
   class may inherit the base with its own mixin FIRST (mito's `table-column-class`). The index
   contract holds only for code that CONSTRUCTS seeded-layout instances.

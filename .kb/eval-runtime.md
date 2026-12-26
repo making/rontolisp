@@ -24,8 +24,8 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   form (a conformance test's `signals-error`) would cost a refused compile and a rerun instead
   of signalling where it runs, and the 97 ci-spec cases reaching `_eval` through literal forms
   (538 sites) would stop pinning it.
-- **Shape** (the walk, `UserMacroExpander`): `(eval 'FORM)` becomes `(%EVAL-AHEAD-id)`, and
-  `(defun %EVAL-AHEAD-id () FORM)` -- walked in the null lexical environment -- is emitted ahead
+- **Shape** (the walk, `UserMacroExpander`): `(eval 'FORM)` becomes `(|%EVAL--ahead<id>|)`, and
+  `(defun |%EVAL--ahead<id>| () FORM)` -- walked in the null lexical environment -- is emitted ahead
   of the top-level form the call stands in (`Session.emit`). `(compile nil 'L)` becomes the call of
   a function answering `(values #'L nil nil)`; `(compile 'name 'L)` becomes `(progn (setf
   (fdefinition 'name) #'L) (values 'name nil nil))`, what the compile runtime does with a function,
@@ -132,7 +132,7 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
 
 - **Row, not a second macro table.** `UserMacroExpander.Session` keeps each top-level `defmacro` (`recordMacroDefinition`,
   the program's own forms only, no `implementationPrefix`) and hands `EvalReferences.process` a `UserMacroRows`;
-  `MacroRow.definition` writes `(defun %EVAL-USER-ROW-n (args env) ...)`: `&whole` bound to `(cons 'name args)`,
+  `MacroRow.definition` writes `(defun |%M--row| (args env) ...)`: `&whole` bound to `(cons 'name args)`,
   `&environment` to nil, the rest of the lambda list a `destructuring-bind` over `args`, the body in `(block name ...)`.
   A leading docstring and declarations are dropped. The row's body is expanded lazily (`row`), only for a selected
   macro: expanding it runs other macros and `gensym`, so a program that carries none stays byte-identical.

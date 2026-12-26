@@ -123,11 +123,9 @@ class RedefinedDefunsTest {
 	void eachDefinitionTakesEffectWhereItStood() {
 		// A literal write: each definition installs its own function.
 		assertThat(rewritten("(defun f () 1) (f) (defun f () 2) (fmakunbound 'f)", Set.of()))
-			.isEqualTo("(DEFUN |%top-defun$F| NIL 1) (%SET-SYMBOL-FUNCTION 'F #'|%top-defun$F|) (F)"
-					+ " (DEFUN |%top-defun$2$$F| NIL 2) (%SET-SYMBOL-FUNCTION 'F #'|%top-defun$2$$F|)"
+			.isEqualTo("(DEFUN |%F--def1| NIL 1) (%SET-SYMBOL-FUNCTION 'F #'|%F--def1|) (F)"
+					+ " (DEFUN |%F--def2| NIL 2) (%SET-SYMBOL-FUNCTION 'F #'|%F--def2|)"
 					+ " (FMAKUNBOUND 'F) (DEFUN F (&REST %SFW-ARGS) (APPLY (%FENV-FUNCTION 'F) %SFW-ARGS))");
-		assertThat(NestedDefunRedefinition.originalName("%top-defun$2$$F")).isEqualTo("F");
-		assertThat(NestedDefunRedefinition.originalName("%top-defun$F")).isEqualTo("F");
 		// With a cell: the compiled definition answers again from there.
 		assertThat(rewritten("(defun f () 1) (f)", Set.of("F")))
 			.isEqualTo("(DEFUN F NIL 1) (%RESTORE-COMPILED-DEFINITION 'F) (F)");
@@ -135,8 +133,8 @@ class RedefinedDefunsTest {
 		// write can have put it; with neither its mark goes.
 		String generic = "(defun g (x) x) (%generic-defined-again \"G\")";
 		assertThat(rewritten(generic + " (fmakunbound 'g)", Set.of()))
-			.isEqualTo("(DEFUN |%top-defun$G| (X) X) (%SET-SYMBOL-FUNCTION 'G #'|%top-defun$G|)"
-					+ " (%SET-SYMBOL-FUNCTION 'G #'|%top-defun$G|) (FMAKUNBOUND 'G)"
+			.isEqualTo("(DEFUN |%G--def1| (X) X) (%SET-SYMBOL-FUNCTION 'G #'|%G--def1|)"
+					+ " (%SET-SYMBOL-FUNCTION 'G #'|%G--def1|) (FMAKUNBOUND 'G)"
 					+ " (DEFUN G (&REST %SFW-ARGS) (APPLY (%FENV-FUNCTION 'G) %SFW-ARGS))");
 		assertThat(rewritten(generic, Set.of("G")))
 			.isEqualTo("(DEFUN G (X) X) (%RESTORE-COMPILED-DEFINITION 'G) (%RESTORE-COMPILED-DEFINITION 'G)");

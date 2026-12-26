@@ -1341,6 +1341,9 @@ final class JvmEvalRuntimeBuilder {
 			.stream()
 			.filter(e -> dispatchable == null || dispatchable.contains(e.getValue().funcId()))
 			.filter(e -> !runTimeDispatchers.containsKey(e.getKey()))
+			// A dispatcher standing in for a built-in answers the built-in's name, and
+			// its own only for a class linked to this one.
+			.filter(e -> foreignLookup != null || !runTimeDispatchers.containsValue(e.getValue()))
 			.toList());
 		// A built-in's name a program defines a method on answers the dispatcher
 		// (ShadowedBuiltins.runTimeNames).
