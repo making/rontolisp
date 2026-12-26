@@ -1,27 +1,38 @@
 # A compiled `vector-push` and `make-string` take a non-character for a string
 
-Difficulty: Low
+Difficulty: Medium
 
 `fill`, `replace` and `(setf subseq)` refuse an element that is no character
-(`.kb/sequence-op-runtimes.md`, "An element a string cannot hold"). The other stores into a string
-do not on the compiled backends. Measured 2026-12-25 against SBCL 2.2.9, every value behind an `id`
-function, `s` = `(make-array 3 :element-type 'character :fill-pointer 0)`.
+(`.kb/sequence-op-runtimes.md`, "An element a string cannot hold"). 2026-12-26: every backend now
+refuses the stores below too, with the datum and the operator's name, pinned by ci-spec
+`string-stores-and-row-major-subscripts-name-the-operator` (one row per form, plus the state of the
+vector a refused store met).
 
-| form | SBCL and the interpreter | JVM | wasm (both) |
-|---|---|---|---|
-| `(vector-push 1 s)`, `(vector-push-extend 1 s)`, also where the vector grows | type-error, datum 1, `character` | stored; the next read is a type-error without a datum | stored; the next read traps |
-| `(make-string 2 :initial-element 1)` | the same | a type-error without a datum | traps |
-| `(make-array 2 :element-type 'character :initial-element 1)` | the same | the same | the same |
-| `(adjust-array s 4 :initial-element 1)` | the same | the same | the same |
-| `(make-array 2 :element-type 'character :initial-contents '(1 2))` | the same | the report names no operator | the same |
+| form | SBCL and the interpreter, and now JVM / wasm / component |
+|---|---|
+| `(vector-push 1 s)`, `(vector-push-extend 1 s)`, also where the vector grows | type-error, datum 1, `character`, named `VECTOR-PUSH` / `VECTOR-PUSH-EXTEND`, the vector unchanged (a full `vector-push` answers nil without the check) |
+| `(make-string 2 :initial-element 1)` | the same, named `MAKE-ARRAY` (make-string lowers to it) |
+| `(make-array 2 :element-type 'character :initial-element 1)` | the same, named `MAKE-ARRAY` |
+| `(adjust-array s 4 :initial-element 1)` | the same, named `ADJUST-ARRAY` |
+| `(make-array 2 :element-type 'character :initial-contents '(1 2))` | the same, named `MAKE-ARRAY` |
 
-## Plan
-1. One ci-spec row per line, in `string-stores-and-row-major-subscripts-name-the-operator`.
-2. The check is `(%check-character x 'op array)`: `x` where `array` is no mutable character vector, and
-   on wasm `x` alone outside EH mode or where no such vector can exist. `vector-push` and
-   `vector-push-extend` are runtime helpers on both compiled backends, so the check goes in their bodies:
-   once per module, not per site.
-3. A constructor's element type is a literal at nearly every site: check there, and nothing for a
-   literal character.
+A rank-0 or rank-2+ character array is an ordinary general array and takes any element: the check
+applies to a rank-1 target only (compile-time rank through
+`LispMacroExpander.rankOneDimensionSpec`; wasm checks `dimsArr.length == 1` for a runtime dims value).
 
-Sizes: hello-clack, hello-ningle, httpbin and spring-di at `--optimize=size` must not grow.
+## Remaining: sizes must not grow
+
+Measured 2026-12-26 in this worktree at `--optimize=size`, raw / `gzip -9`: hello-clack
+346552 / 174773 -> 346713 / 174857 (+161 / +84), hello-ningle 725844 / 348323 -> 726198 / 348548
+(+354 / +225), httpbin 74096 / 38313 -> 74096 / 38313, spring-di 1052124 / 625376 -> 1052189 /
+625466 (+65 / +90). Bring hello-clack, hello-ningle and spring-di back to their baselines without
+weakening the checks.
+
+- Premise overturned: wasm `vector-push` / `vector-push-extend` are inline per site, not runtime
+  helpers (JVM has `_vectorPush` / `_vectorPushExtend`, and `_charVecMake` carries the
+  constructor's check). The wasm check is inline at every site (~24 B) and grows the
+  prelude helpers `%MAKE-ARRAY-ET-FP` and the `#'adjust-array` wrapper too.
+- Candidates: a shared wasm runtime helper for the check (a new fixed `FUNC_*` stub must not grow
+  httpbin), moving the wasm vector-push slow path into a runtime helper, or restoring
+  `%seq-to-fresh-string` sharing in `lowerCharacterInitialContentsMakeArray` (it now inlines
+  `stringOfList`).

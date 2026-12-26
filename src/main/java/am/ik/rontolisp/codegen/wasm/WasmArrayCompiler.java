@@ -11,6 +11,7 @@ import am.ik.rontolisp.compiler.UnsupportedFloatWidth;
 import am.ik.rontolisp.ArrayGrowth;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.LispBFloat16Array;
+import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDoubleFloatArray;
 import am.ik.rontolisp.LispFloatArray;
@@ -213,6 +214,20 @@ final class WasmArrayCompiler {
 			// in the meta marker below, so array-element-type answers it too.
 			init = ArrayElementTypes.defaultElement(elementTypeCode);
 		}
+		// A rank-1 character array is a string and refuses a value that is no character:
+		// a rank-0 or higher character array is a general array that takes any. A literal
+		// character needs no check; a rank only the run-time value says is checked after
+		// the dimensions are parsed.
+		boolean runtimeRankCheck = false;
+		if (charVector && init != null && !(init instanceof LispChar)) {
+			Boolean rankOne = integer != null ? Boolean.TRUE : LispMacroExpander.rankOneDimensionSpec(args.get(1));
+			if (rankOne == null) {
+				runtimeRankCheck = true;
+			}
+			else if (rankOne) {
+				init = LispMacroExpander.checkedCharacter(init, LispNames.MAKE_ARRAY);
+			}
+		}
 		if (init != null) {
 			WasmExprCompiler.compileExpr(init, ctx);
 		}
@@ -239,6 +254,23 @@ final class WasmArrayCompiler {
 		int dimsArrSlot = ctx.allocTemp();
 		int totalSlot = ctx.allocTemp(); // holds an i31-boxed total element count
 		emitParseDims(ctx, dimsSlot, dimsArrSlot, totalSlot, integer);
+		if (runtimeRankCheck && WasmEmitHelper.checksConsFields(ctx)) {
+			// The rank-1 shorthand is the one-entry dims array.
+			getBuckets(ctx, dimsArrSlot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+			i32Const(ctx, 1);
+			ctx.writer.write(Instruction.I32_EQ);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			getLocal(ctx, initSlot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
+			ctx.writer.write(Instruction.I32_EQZ);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			WasmOperandTypes.emitTypeError(ctx, initSlot, OperandTypes.Kind.CHARACTER,
+					WasmOperandTypes.checkSiteOperatorId(ctx, LispNames.MAKE_ARRAY));
+			ctx.writer.write(Instruction.END);
+			ctx.writer.write(Instruction.END);
+		}
 
 		// data = array.new buckets (init, total)
 		getLocal(ctx, initSlot);
@@ -3885,6 +3917,8 @@ final class WasmArrayCompiler {
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int valSlot = setTemp(ctx);
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
+		int cellSlot = setTemp(ctx);
+		getLocal(ctx, cellSlot);
 		emitFillPointerHeader(ctx);
 		int headerSlot = setTemp(ctx);
 		int metaSlot = ctx.allocTemp();
@@ -3907,7 +3941,35 @@ final class WasmArrayCompiler {
 		ctx.writer.writeRefType(true, Type.EQ);
 		refNull(ctx);
 		ctx.writer.write(Instruction.ELSE);
+		emitVectorPushCharCheck(ctx, valSlot, cellSlot);
 		emitStoreAtFillPointerAndAdvance(ctx, headerSlot, metaSlot, valSlot);
+		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * Emits the check a mutable character vector makes on a value vector-push /
+	 * vector-push-extend stores into the vector in arraySlot: {@code (%check-character
+	 * val 'op array)}, the operator the enclosing call names. EH mode only, and nothing
+	 * where no mutable character vector can exist
+	 * ({@link WasmCharCompiler#compileCheckCharacter}).
+	 * @param ctx the compile context
+	 * @param valSlot the local holding the value about to be stored
+	 * @param arraySlot the local holding the vector
+	 */
+	private static void emitVectorPushCharCheck(WasmLispCompiler.Ctx ctx, int valSlot, int arraySlot) {
+		if (!WasmEmitHelper.checksConsFields(ctx) || !ctx.charvecPossible) {
+			return;
+		}
+		getLocal(ctx, valSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
+		ctx.writer.write(Instruction.I32_EQZ);
+		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		getLocal(ctx, arraySlot);
+		WasmEmitHelper.emitCharvecPCall(ctx);
+		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		WasmOperandTypes.emitTypeError(ctx, valSlot, OperandTypes.Kind.CHARACTER);
+		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
 	}
 
@@ -4078,6 +4140,9 @@ final class WasmArrayCompiler {
 		getMeta(ctx);
 		setLocal(ctx, metaSlot);
 		emitRequireFillPointer(ctx, metaSlot);
+		// The value is checked before anything grows: an error leaves the vector as it
+		// was.
+		emitVectorPushCharCheck(ctx, valSlot, cellSlot);
 		// if fp >= dims[0]: grow
 		getLocal(ctx, metaSlot);
 		castConsGet(ctx, 0);
@@ -4244,6 +4309,21 @@ final class WasmArrayCompiler {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 		w.write(Instruction.I32_GE_U);
 		w.write(Instruction.BR_IF, 1);
+		// A value a character vector refuses is taken by the caller's slow path, which
+		// signals: a character check is made where EH mode checks and a mutable
+		// character vector can exist.
+		if (WasmEmitHelper.checksConsFields(ctx) && ctx.charvecPossible) {
+			getLocal(ctx, valSlot);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			w.writeHeapType(WasmLispCompiler.TYPE_CHAR);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			getLocal(ctx, cellSlot);
+			WasmEmitHelper.emitCharvecPCall(ctx);
+			// Out of the if, $cast and into $miss (the caller's slow path).
+			w.write(Instruction.BR_IF, 2);
+			w.write(Instruction.END);
+		}
 		// storage[fp] = value; meta.car = fp + 1; the answer is fp
 		storage.run();
 		getLocal(ctx, fpSlot);
