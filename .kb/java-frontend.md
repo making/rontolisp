@@ -12330,6 +12330,10 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
     | 1,000,000 | 4.34 s, 282 MB | 14.0 s, 499 MB | 0.26 s, 52 MB | 0.31 s, 51 MB |
     | 3,000,000 | 19.8 s, 1,072 MB | 57.5 s, 1,072 MB | 0.81 s, 52 MB | 0.88 s, 51 MB |
 
+    The same strings asked again gain too: two million look-ups of 64 keys of 8 / 24 / 100
+    characters in a `HashMap`, best of 3, 270 / 261 / 256 -> 211 / 176 / 183 ms, at
+    `--optimize=size` 872 / 933 / 1,201 -> 772 / 752 / 717.
+
   - Sizes, raw / gzip -9, with the table (in a `--no-wasi` module the plain read) -> with the
     field. Preview 1: that program 24,023 / 12,112 -> 18,466 / 9,827 (it needs no table now),
     `shop` 127,100 / 51,452 -> 126,491 / 51,275, spring-di 2,111,828 / 871,611 -> 2,111,328 /
