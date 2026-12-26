@@ -910,7 +910,7 @@ class RontoLispCliStreamsTest {
 		// snippet does, where a method declares what it throws; a field updater made
 		// by one buffer finds its field in the buffers after it; the values() of an enum
 		// an earlier buffer initialized; a generator made before a buffer names a thread
-		// is drawn from after it
+		// is drawn from after it, and a thread waits for no class initialized before it
 		String[] session = runSession(false,
 				"""
 						interface Shape { double area(); }
@@ -950,6 +950,7 @@ class RontoLispCliStreamsTest {
 						{ drawn = new java.util.Random(42); }
 						Thread.currentThread().getName()
 						drawn.nextInt()
+						{ Thread later = new Thread(() -> System.out.println("ran")); later.start(); later.join(); }
 						""",
 				"--source-language", "java");
 		assertThat(session[1]).isEqualTo("""
@@ -975,6 +976,7 @@ class RontoLispCliStreamsTest {
 				drawn ==> null
 				$16 ==> "main"
 				$17 ==> -1170105035
+				ran
 				""");
 		assertThat(session[2]).contains("Exception java.lang.ArithmeticException: / by zero",
 				"unreported exception InterruptedException; must be caught or declared to be thrown");

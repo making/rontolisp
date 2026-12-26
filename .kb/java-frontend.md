@@ -11124,7 +11124,10 @@ all wait is refused by name with the status 1, never gone on from.**
   suspension (`%java-suspending-init`) in an initializer that can itself suspend, the only kind
   another thread can find under way, and any other refuses by name what it did not foresee.
   Rejected: one lock for every class -- an initializer joining a thread that initialized
-  another class never ended on the interpreter and the JVM (the corpus's `Loud`).
+  another class never ended on the interpreter and the JVM (the corpus's `Loud`). Only a
+  carrier is a class under way: in a session, a class a buffer with no threads initialized is
+  `t`, which a thread of a later buffer waited for without end
+  (`RontoLispCliStreamsTest#aJavaFileRunsCompilesAndIsRefusedWhereItCannot`).
 - **The entry of a program that starts threads** is `%java-thread-main`, which reports what
   `main` leaves uncaught (`%java-thread-ending` with a shutdown hook or a file to delete:
   "deleteOnExit and shutdown hooks", under Files); a thread's body reports in a

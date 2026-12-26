@@ -4104,10 +4104,12 @@ Caused by: " (%substring line 27 (length line)))
   (rontolisp:mutex-acquire rontolisp::%java-initializing-lock))
 
 ;; Whether the thread asking for a class in STATE had to wait: another thread
-;; initializes it, and this one holds the lock again once some class ended.
+;; initializes it, and this one holds the lock again once some class ended. A symbol is
+;; no thread's carrier: a session's buffer that starts none leaves t (JavaLowering's
+;; lazyInitialization), which a later one with threads finds.
 #-rontolisp-wasm
 (defun rontolisp::%java-init-busy (state)
-  (if (or (null state) (eq state :ended) (stringp state))
+  (if (or (symbolp state) (stringp state))
       nil
       (progn
         (rontolisp::%condition-wait rontolisp::%java-initialized
