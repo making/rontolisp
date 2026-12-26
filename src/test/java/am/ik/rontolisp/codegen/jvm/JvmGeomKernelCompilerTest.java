@@ -12,11 +12,9 @@ import java.util.List;
 import java.util.Map;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.eval.GeomLibrary;
-import am.ik.rontolisp.eval.LibraryDefunPruner;
-import am.ik.rontolisp.eval.LinalgLibrary;
-import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.reader.Features;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -42,10 +40,9 @@ class JvmGeomKernelCompilerTest {
 	Path tempDir;
 
 	private static List<LispVal> program(String lispCode) {
-		// The compile path's own order: GeomLibrary inside LinalgLibrary, then the
-		// pruner, so the scan sees exactly the defuns the program can reach.
-		return LibraryDefunPruner
-			.prune(LinalgLibrary.process(GeomLibrary.process(LispReader.readAllFromString(lispCode))));
+		// The compile path itself, not the passes that matter to geom.lisp: its
+		// definitions call the prelude's too (a solid prints its type's name).
+		return CompileFrontendAccess.corpus(lispCode, Features.JVM, false, false);
 	}
 
 	/** A compiled program: the class and the files that travel beside it. */
