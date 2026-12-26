@@ -9,7 +9,8 @@ import am.ik.rontolisp.LispVal;
 /**
  * Compiles the {@code nthcdr} built-in function. It pushes the count and the list and
  * calls the {@code _nthcdr} static runtime helper emitted by
- * {@link JvmNthcdrRuntimeBuilder}, which walks {@code cdr} that many times.
+ * {@link JvmNthcdrRuntimeBuilder}, which checks the count and walks {@code cdr} that many
+ * times.
  *
  * <p>
  * The walk deliberately does NOT live here: an inline loop would put its backedge under
@@ -29,9 +30,6 @@ final class JvmNthcdrCompiler {
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
 		ctx.body.swap();
-		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.CK_IDX));
-		// An integer past a long is past every list: the double it is saturates.
-		ctx.body.checkcast(ctx.numberClass).invokevirtual(ctx.numberDoubleValue).d2l();
 		MethodRefEntry ref = ctx.cp.methodRef(ctx.cp.classEntry(className), JvmNthcdrRuntimeBuilder.METHOD,
 				JvmNthcdrRuntimeBuilder.DESC);
 		ctx.body.invokestatic(ref);

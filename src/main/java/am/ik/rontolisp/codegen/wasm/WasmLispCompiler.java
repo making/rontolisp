@@ -8222,6 +8222,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// addresses those took stay.
 		StringTable.StringEntry logbitpIndexType = operandOperators.ids().containsKey(LispNames.LOGBITP)
 				? stringTable.addBodyString(LispNames.UNSIGNED_BYTE) : null;
+		// The type a negative count of nthcdr is not of (_nthcdr), in EH mode where a
+		// landing names it.
+		StringTable.StringEntry nthcdrCountType = operandOpGlobalIndex >= 0
+				&& operandOperators.ids().containsKey(LispNames.NTHCDR)
+						? stringTable.addBodyString(LispNames.UNSIGNED_BYTE) : null;
 		// Build the reader runtime (read/load). Symbols parsed at runtime are interned
 		// against a compile-time table of (offset,length) so they match the offsets the
 		// eval runtime compares against. The intern built-in reuses _intern for the same
@@ -11061,7 +11066,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the walk of an nthcdr by any other count (FUNC_NTHCDR), shaken with its
 				// sites.
 				code.addFunction(WasmConsRuntimeBuilder.buildNthcdrBody(operandOpGlobalIndex,
-						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0)));
+						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0), nthcdrCountType));
 				// vec: SIMD block bodies (--simd only), in FUNC_VEC_BASE index order.
 				if (this.simd) {
 					for (int i = 0; i < WasmVecSimdRuntimeBuilder.FUNC_COUNT; i++) {

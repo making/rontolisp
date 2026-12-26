@@ -10358,9 +10358,13 @@ public final class Environment implements Scope {
 		}, true));
 		env.defineFunction(LispNames.NTHCDR, new LispFunction(LispNames.NTHCDR, args -> {
 			requireArgCount(LispNames.NTHCDR, args, 2);
+			LispVal count = args.get(0);
+			if (count instanceof LispInteger value && value.value() < 0
+					|| count instanceof LispBigInteger wideCount && wideCount.value().signum() < 0) {
+				throw OperandTypeException.notOfType(count, new LispSymbol(LispNames.UNSIGNED_BYTE), LispNames.NTHCDR);
+			}
 			// A count past a long is past every list.
-			long n = args.get(0) instanceof LispBigInteger wide ? wide.value().signum() * Long.MAX_VALUE
-					: asLong(args.get(0));
+			long n = count instanceof LispBigInteger wide ? wide.value().signum() * Long.MAX_VALUE : asLong(count);
 			LispVal list = args.get(1);
 			for (long i = 0; i < n; i++) {
 				if (list instanceof LispCons cons) {

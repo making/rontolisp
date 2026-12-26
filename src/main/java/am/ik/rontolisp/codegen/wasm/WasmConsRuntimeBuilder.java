@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Builds {@code _car} / {@code _cdr} ({@code FUNC_CAR} / {@code FUNC_CDR}): the
@@ -70,12 +71,15 @@ final class WasmConsRuntimeBuilder {
 	/**
 	 * The body of {@code _nthcdr} ({@code FUNC_NTHCDR}), {@code ((ref null eq) count,
 	 * (ref null eq) list) -> (ref null eq)}: the count read into a raw local
-	 * ({@link #emitNthcdrCount}) and the walk.
+	 * ({@link #emitNthcdrCount}), refused when negative, and the walk.
 	 * @param operatorGlobal the operator register, or -1 outside EH mode
 	 * @param operatorId the operator table's row for {@code NTHCDR}
+	 * @param unsignedByte the interned name of the type a negative count is not of, or
+	 * null where no landing exists or names the operator: nothing negative passes unnamed
 	 * @return the code entry
 	 */
-	static byte[] buildNthcdrBody(int operatorGlobal, int operatorId) {
+	static byte[] buildNthcdrBody(int operatorGlobal, int operatorId,
+			WasmLispCompiler.StringTable.@Nullable StringEntry unsignedByte) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		boolean wide = operatorGlobal < 0;
@@ -83,6 +87,34 @@ final class WasmConsRuntimeBuilder {
 		w.write(Instruction.GET_LOCAL, 0);
 		emitNthcdrCount(w, wide, operatorGlobal, operatorId);
 		w.write(Instruction.SET_LOCAL, 2);
+		// A negative count is NTHCDR's UNSIGNED-BYTE type-error in EH mode; outside it
+		// the trap. The signed read keeps it negative.
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(2);
+		w.write(wide ? Instruction.I64_CONST : Instruction.I32_CONST);
+		w.writeSignedLeb128(0);
+		w.write(wide ? Instruction.I64_LT_S : Instruction.I32_LT_S);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		if (operatorGlobal >= 0 && unsignedByte != null) {
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(operatorId);
+			w.write(Instruction.SET_GLOBAL);
+			w.writeUnsignedLeb128(operatorGlobal);
+			w.write(Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(unsignedByte.offset());
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(unsignedByte.length());
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STR_BUILD);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR_OF);
+			w.write(Instruction.UNREACHABLE);
+		}
+		else {
+			w.write(Instruction.UNREACHABLE);
+		}
+		w.write(Instruction.END);
 		emitNthcdrWalk(w, 1, wide, () -> w.write(2), operatorGlobal, operatorId);
 		w.write(Instruction.END);
 		return body.toByteArray();
@@ -91,10 +123,10 @@ final class WasmConsRuntimeBuilder {
 	/**
 	 * Replaces the boxed count on the stack by the raw one the walk runs down. In EH mode
 	 * it is checked to be an integer (else the operator's type-error) and read through
-	 * the double it is, unsigned: a negative count answers 0, and one past the raw type,
-	 * which is past every list, that type's largest. Outside EH mode {@code _int_val}
-	 * reads it, signed, and a value that is no integer, or one past an {@code i64},
-	 * traps.
+	 * the double it is, signed: a negative count stays negative (the caller refuses it,
+	 * {@link #buildNthcdrBody}), and one past the raw type, which is past every list,
+	 * saturates to that type's extreme. Outside EH mode {@code _int_val} reads it,
+	 * signed, and a value that is no integer, or one past an {@code i64}, traps.
 	 * @param w the writer
 	 * @param wide whether the raw count is an {@code i64}, else an {@code i32}, which
 	 * only EH mode can ask for
@@ -110,7 +142,7 @@ final class WasmConsRuntimeBuilder {
 		WasmEmitHelper.emitIndexCheck(w, operatorId);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_AS_F64);
-		w.write(Instruction.MISC_PREFIX, wide ? Instruction.I64_TRUNC_SAT_F64_U : Instruction.I32_TRUNC_SAT_F64_U);
+		w.write(Instruction.MISC_PREFIX, wide ? Instruction.I64_TRUNC_SAT_F64_S : Instruction.I32_TRUNC_SAT_F64_S);
 	}
 
 	/**

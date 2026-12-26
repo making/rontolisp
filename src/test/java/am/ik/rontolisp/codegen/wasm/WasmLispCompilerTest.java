@@ -1348,7 +1348,9 @@ class WasmLispCompilerTest {
 					compileConsSites(OptimizeLevel.SIZE, "(nthcdr (car x) (nthcdr (car (cdr x)) x))", 1).length + 16);
 		assertThat(compileConsSites(OptimizeLevel.SIZE, "(nthcdr 9 x)", 1).length)
 			.isLessThanOrEqualTo(compileConsSites(OptimizeLevel.SIZE, "(nthcdr 2 x)", 1).length + 14);
-		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(nthcdr (car x) x)")).isLessThanOrEqualTo(67);
+		// The computed count's negative check and, in EH mode, its kept datum take 7 B
+		// more: 74.
+		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(nthcdr (car x) x)")).isLessThanOrEqualTo(74);
 		assertThat(marginalConsSiteBytes(OptimizeLevel.DEFAULT, "(nthcdr 3 x)")).isLessThanOrEqualTo(60);
 		// The shared body ships once, and only when a site calls it: five sites make the
 		// functions two do. Counted rather than searched for by its bytes: the type-test

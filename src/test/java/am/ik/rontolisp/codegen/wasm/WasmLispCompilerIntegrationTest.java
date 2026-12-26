@@ -2345,7 +2345,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (apply (car (list #'three)) 1 '(2 3)))
 				(print (apply (car (list #'rest-of)) '(1 2 3 4)))
 				(let ((f (car (list #'second-of)))) (print (funcall f (list 'a 'b))))
-				(print (mapcar (lambda (n) (drop n *l*)) '(-1 0 2 3 40)))
+				(print (mapcar (lambda (n) (drop n *l*)) '(0 2 3 40)))
 				(print (nthcdr 10 *l*))
 				(print (nthcdr 8 (nth 9 '(0 1 2 3 4 5 6 7 (a b c d e f g h i j k) (0 1 2 3 4 5 6 7 8 9)))))
 				""";
@@ -2361,7 +2361,7 @@ class WasmLispCompilerIntegrationTest {
 				(1 2 3)
 				(1 (2 3 4))
 				B
-				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
+				((1 (2 3) NIL) (NIL) NIL NIL)
 				NIL
 				(8 9)""";
 		for (OptimizeLevel level : List.of(OptimizeLevel.NONE, OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
@@ -2374,6 +2374,12 @@ class WasmLispCompilerIntegrationTest {
 		ExecResult result = wasmtime.execInContainer("wasmtime", "run", path("cons-trap.wasm"));
 		assertThat(result.getExitCode()).as("(car 5) must trap through the shared reader as it does inline")
 			.isNotZero();
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			byte[] trappingNeg = compile("(print (nthcdr -1 (list 1 2)))", level);
+			wasmtime.copyFileToContainer(Transferable.of(trappingNeg), path("nthcdr-neg-trap.wasm"));
+			ExecResult neg = wasmtime.execInContainer("wasmtime", "run", path("nthcdr-neg-trap.wasm"));
+			assertThat(neg.getExitCode()).as("(nthcdr -1 l) must trap outside EH mode, level %s", level).isNotZero();
+		}
 	}
 
 	@Test
@@ -2407,7 +2413,10 @@ class WasmLispCompilerIntegrationTest {
 				(print (te (lambda () (second-of (cons 1 "s")))))
 				(print (te (lambda () (walk (cons 1 2)))))
 				(print (te (lambda () (car (car *l*)))))
-				(print (mapcar (lambda (n) (drop n *l*)) '(-1 0 2 3 40)))
+				(print (mapcar (lambda (n) (drop n *l*)) '(0 2 3 40)))
+				(print (te (lambda () (drop -1 *l*))))
+				(print (te (lambda () (nthcdr -1 (list 1 2)))))
+				(print (te (lambda () (drop (- (expt 10 30)) *l*))))
 				(print (te (lambda () (drop 2 (cons 1 2)))))
 				(print (te (lambda () (drop "n" *l*))))
 				(print (te (lambda () (nthcdr 10 (cons 1 2)))))
@@ -2425,7 +2434,10 @@ class WasmLispCompilerIntegrationTest {
 				("CAR: The value \\"s\\" is not of type LIST" "s")
 				("CAR: The value 2 is not of type LIST" 2)
 				("CAR: The value 1 is not of type LIST" 1)
-				((1 (2 3) NIL) (1 (2 3) NIL) (NIL) NIL NIL)
+				((1 (2 3) NIL) (NIL) NIL NIL)
+				("NTHCDR: The value -1 is not of type UNSIGNED-BYTE" -1)
+				("NTHCDR: The value -1 is not of type UNSIGNED-BYTE" -1)
+				("NTHCDR: The value -1000000000000000000000000000000 is not of type UNSIGNED-BYTE" -1000000000000000000000000000000)
 				("NTHCDR: The value 2 is not of type LIST" 2)
 				("NTHCDR: The value \\"n\\" is not of type INTEGER" "n")
 				("NTHCDR: The value 2 is not of type LIST" 2)

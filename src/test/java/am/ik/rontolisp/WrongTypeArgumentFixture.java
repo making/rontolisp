@@ -22,7 +22,8 @@ package am.ik.rontolisp;
  * lambda {@code compile} is handed, check as any other. Shared by the backend suites, so
  * every backend is held to one expected text; {@code ci-spec.yaml}'s
  * {@code sequence-and-accessor-operators-name-their-wrong-type-argument} pins the same
- * rows on the native binary.
+ * rows on the native binary. A negative count to {@code nthcdr} is its
+ * {@code UNSIGNED-BYTE} type-error, of any width.
  */
 public final class WrongTypeArgumentFixture {
 
@@ -193,6 +194,12 @@ public final class WrongTypeArgumentFixture {
 			(print (te (lambda () (funcall (compile nil '(lambda (x) (princ 1 x))) *wt-five*))))
 			(print (mapcar (lambda (n) (list (te (lambda () (nthcdr n (list 1 2 3)))) (te (lambda () (nth n *wt-dot*)))))
 			               (list (expt 2 30) (expt 2 40) (expt 10 30))))
+			(print (te (lambda () (nthcdr -1 (list 1 2 3)))))
+			(print (te (lambda () (nth -1 (list 1 2 3)))))
+			(print (te (lambda () (nthcdr (- 0 1) (list 1 2 3)))))
+			(print (te (lambda () (nthcdr (- (expt 10 30)) (list 1 2 3)))))
+			(print (te (lambda () (nthcdr -1 (cons 1 2)))))
+			(print (te (lambda () (nthcdr -1 5))))
 			(defvar *wt-trace* nil)
 			(print (te (lambda () (write-string *wt-five* (progn (push :stream *wt-trace*) nil)))))
 			(print (te (lambda () (set *wt-five* (progn (push :value *wt-trace*) 1)))))
@@ -369,6 +376,12 @@ public final class WrongTypeArgumentFixture {
 			("INTERN: The value 5 is not of type STRING" 5 STRING)
 			("PRINC: The value 5 is not of type STREAM" 5 STREAM)
 			(((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)) ((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)) ((:VALUE NIL) ("NTHCDR: The value 2 is not of type LIST" 2 LIST)))
+			("NTHCDR: The value -1 is not of type UNSIGNED-BYTE" -1 UNSIGNED-BYTE)
+			("NTHCDR: The value -1 is not of type UNSIGNED-BYTE" -1 UNSIGNED-BYTE)
+			("NTHCDR: The value -1 is not of type UNSIGNED-BYTE" -1 UNSIGNED-BYTE)
+			("NTHCDR: The value -1000000000000000000000000000000 is not of type UNSIGNED-BYTE" -1000000000000000000000000000000 UNSIGNED-BYTE)
+			("NTHCDR: The value -1 is not of type UNSIGNED-BYTE" -1 UNSIGNED-BYTE)
+			("NTHCDR: The value -1 is not of type UNSIGNED-BYTE" -1 UNSIGNED-BYTE)
 			("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
 			("SET: The value 5 is not of type SYMBOL" 5 SYMBOL)
 			("INTERN: The value 5 is not of type STRING" 5 STRING)

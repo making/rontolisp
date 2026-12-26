@@ -1285,6 +1285,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(car 5)`, `(first 5)` / `(cdr "s")`, `(rest 5)` | `CAR: ... 5 ... LIST` / `CDR: ...` |
 | `(getf 5 :a)`, `(getf '(:a . 1) :b)` / `(getf '(:a . 1) :a)` | `CDR: ... LIST` / `CAR: ...` ([getf-runtime.md](getf-runtime.md)) |
 | `(nth nil l)`, `(nthcdr 1.5 l)` | `NTHCDR: ... INTEGER` |
+| `(nthcdr -1 l)`, `(nth -1 l)` | `NTHCDR: ... UNSIGNED-BYTE` |
 | `(aref v nil)`, `(svref v nil)` | `AREF: ... INTEGER` |
 | `(setf (aref v nil) x)`, `(setf (aref #d(1.0) 0) "x")` | `(SETF AREF): ... INTEGER` / `... REAL` |
 | `(random nil)`, `(complex #c(1 2) 3)` | `RANDOM:` / `COMPLEX: ... REAL` |
@@ -1420,8 +1421,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   `(SETF AREF)`, `nth` as `NTHCDR`, `svref` as `AREF`, `first`/`rest` as `CAR`/`CDR`
   (`OperandTypes.REWRITTEN`). One-argument `gcd`/`lcm` lower to `(gcd x 0)`/`(lcm x 1)`
   (`LispMacroExpander.expandReduction`).
-- **List walks**: `nthcdr` signals on a non-list met before the count runs out (`(nthcdr 0 5)` is `5`);
-  `nth`/`second`..`tenth` are `(car (nthcdr ...))`. `dolist` checks ONCE, after its loop:
+- **List walks**: `nthcdr` signals on a non-list met before the count runs out (`(nthcdr 0 5)` is `5`),
+  and first on a negative count as `UNSIGNED-BYTE`; `nth`/`second`..`tenth` are `(car (nthcdr ...))`. `dolist` checks ONCE, after its loop:
   `(while (consp c) ...) (endp c) result` -- equivalent to CL's per-iteration `endp`, loop unchanged.
   JVM `_nthcdr`, `_endp`. wasm: `WasmEmitHelper.emitListCheck` (`emitListTypeError`; traps outside EH
   rather than answering nil); the `nthcdr` step is `br_on_cast_fail` ([cons-access-runtime.md](cons-access-runtime.md)).

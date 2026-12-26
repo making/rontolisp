@@ -9,7 +9,8 @@ silently, with every functional test green. Same cliff as
 
 ## Two fixes
 - **Hoist the loop into its own method.** `JvmNthcdrRuntimeBuilder` emits
-  `_nthcdr(Object, long)`, unconditionally like `_length`
+  `_nthcdr(Object list, Object count)` (the count checked and read to a long inside),
+  unconditionally like `_length`
   ([length-runtime.md](length-runtime.md)): `nth`/`elt`/`loop`/`destructuring-bind`/`format`'s
   `~*` generate `nthcdr` internally, so a source-symbol gate would miss those sites.
 - **Spill pending operands around the loop.** `JvmEmitHelper.inLoopScope`

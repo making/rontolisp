@@ -1311,7 +1311,8 @@ class JvmLispCompilerTest {
 				(print (te (lambda () (schar "ab" *te-n*))))
 				(print (te (lambda () (char "ab" 1.5))))
 				(print (te (lambda () (funcall #'char "ab" *te-n*))))
-				(print (list (nthcdr (expt 2 40) '(1 2)) (nth (- (expt 2 40)) '(1 2))))
+				(print (nthcdr (expt 2 40) '(1 2)))
+				(print (te (lambda () (nth (- (expt 2 40)) '(1 2)))))
 				""")).isEqualTo("""
 				("NTHCDR: The value 5 is not of type LIST" 5 LIST)
 				("NTHCDR: The value 5 is not of type LIST" 5 LIST)
@@ -1334,7 +1335,8 @@ class JvmLispCompilerTest {
 				("SCHAR: The value NIL is not of type INTEGER" NIL INTEGER)
 				("CHAR: The value 1.5 is not of type INTEGER" 1.5 INTEGER)
 				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)
-				(NIL 1)""");
+				NIL
+				("NTHCDR: The value -1099511627776 is not of type UNSIGNED-BYTE" -1099511627776 UNSIGNED-BYTE)""");
 	}
 
 	@Test
