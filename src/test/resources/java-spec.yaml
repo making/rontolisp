@@ -19326,9 +19326,10 @@ standalone:
   # An uncaught exception is the line a JDK writes on standard error -- the exception's
   # toString() -- and the status 1; where a JDK's stack trace follows, the interpreter and
   # the JVM name where it was raised (`at`). A string's hash is asked in a program with no
-  # table.
+  # table, whose closed module keeps none.
   - name: an-uncaught-exception-reports-its-class-and-message
     file: Uncaught.java
+    closed: true
     source: |
       public class Uncaught {
           static void check(int balance, int amount) {

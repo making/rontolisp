@@ -12311,7 +12311,10 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
     nothing else calls it, that fold is the function. What number an `equal` table places a
     string by shows nowhere. A module with no site is what it was (hello-clack, httpbin's
     Worker, hello-java: the same bytes). `--no-gc`, whose strings keep nothing, reads the
-    characters each time (`LispMacroExpander.expandStringHash`).
+    characters each time (`LispMacroExpander.expandStringHash`), and so does a module with no
+    table at `--optimize=size`, 25 B for the memo's speed: a table of the program's own, two
+    million look-ups of 64 keys of 8 / 32 / 128 characters, 446 / 546 / 1,119 ms, with the memo
+    347 / 289 / 294, with the eq table there was 509 / 579 / 933.
   - **JVM** (`_strHash`): the content's hash worked out of the framed string's own
     `hashCode()`, which the object keeps, by the sum its specification gives; the
     interpreter's is `LispString.hashCode()`. Two million lookups of 64 keys of 8 / 24 / 100
@@ -12337,13 +12340,13 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   - Sizes, raw / gzip -9, with the table (in a `--no-wasi` module the plain read) -> with the
     field. Preview 1: that program 24,023 / 12,112 -> 18,466 / 9,827 (it needs no table now),
     `shop` 127,100 / 51,452 -> 126,491 / 51,275, spring-di 2,111,828 / 871,611 -> 2,111,328 /
-    871,511; at `--optimize=size` 20,741 / 10,776 -> 15,513 / 8,550, 77,313 / 43,230 -> 77,052 /
+    871,511; at `--optimize=size` 20,741 / 10,776 -> 15,488 / 8,532, 77,313 / 43,230 -> 77,052 /
     43,096, 1,056,807 / 627,101 -> 1,056,666 / 627,123. `spring-boot-webmvc`'s closed component
     3,179,091 / 1,862,244 -> 3,178,971 / 1,862,136, its first request CPU 1,110 -> 1,067 ms
     (medians of 3 rounds in turn). Workers: `java/http/Server.java` 105,574 / 57,204 -> 105,556 /
     57,290, hello-servlet 143,854 / 78,451 -> 143,803 / 78,490, hello-mvcfn 175,136 / 97,774 ->
-    175,080 / 97,732, `spring-boot-webmvc` 2,842,658 / 1,807,660 -> 2,842,606 / 1,807,606. The one
-    that grows is a `--no-wasi` module with a site and no table, +3 / +10: the memo is new there.
+    175,080 / 97,732, `spring-boot-webmvc` 2,842,658 / 1,807,660 -> 2,842,606 / 1,807,606; with no
+    table, that program 8,971 / 5,247 -> 8,949 / 5,241. No module measured grows.
   - **Rejected** (raw B against the fold inside `_hash`): a function of its own that `_hash`
     calls, +24 or +25 in each of these with a table; that over `_str_char_at` in place of the
     bytes, `Server.java` -17, hello-servlet +16, `shop` +148, at size +18, and 3-4 times slower.

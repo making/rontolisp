@@ -2759,8 +2759,8 @@ final class WasmStringRuntimeBuilder {
 	/**
 	 * Emits the hash of a {@code TYPE_STRING} as {@code _hash} answers it in a module
 	 * that asks {@code %string-hash}: the number {@code String.hashCode()} specifies, the
-	 * sum {@code h = h * 31 + unit} over the UTF-16 units, left on the stack and kept in
-	 * the string ({@link WasmLispCompiler#STRING_HASH_FIELD}).
+	 * sum {@code h = h * 31 + unit} over the UTF-16 units, left on the stack and, given a
+	 * local for it, kept in the string ({@link WasmLispCompiler#STRING_HASH_FIELD}).
 	 *
 	 * <p>
 	 * One pass over the quote-framed UTF-8, sized before it is fast. {@code point} is the
@@ -2778,21 +2778,28 @@ final class WasmStringRuntimeBuilder {
 	 * symbol, as long as its name decides it.
 	 * @param w the writer of the function's body
 	 * @param value the local of the string
-	 * @param string a {@code TYPE_STRING} local
+	 * @param string a {@code TYPE_STRING} local, or -1 where the string keeps nothing
 	 * @param bytes a {@code $str_bytes} local
-	 * @param first the first of four i32 locals, 0 here all but the first
+	 * @param first the first of four i32 locals, all 0 here
 	 * @param symbols whether the value can be a symbol
 	 */
 	static void emitStringHash(WasmWriter w, int value, int string, int bytes, int first, boolean symbols) {
 		int h = first, i = first + 1, point = first + 2, b = first + 3;
-		castStringLocal(w, value, string);
-		getCursor(w, string, WasmLispCompiler.STRING_HASH_FIELD);
-		tee(w, h);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		getCursor(w, string, 2);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_STR_BYTES);
+		boolean kept = string >= 0;
+		if (kept) {
+			castStringLocal(w, value, string);
+			getCursor(w, string, WasmLispCompiler.STRING_HASH_FIELD);
+			tee(w, h);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, 0x40);
+			getCursor(w, string, 2);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			w.writeHeapType(WasmLispCompiler.TYPE_STR_BYTES);
+		}
+		else {
+			get(w, value);
+			WasmEmitHelper.emitStrBytesArray(w);
+		}
 		set(w, bytes);
 		w.write(Instruction.LOOP, 0x40);
 		get(w, i);
@@ -2871,8 +2878,10 @@ final class WasmStringRuntimeBuilder {
 			w.write(Instruction.I32_SUB);
 			set(w, h);
 		}
-		setCursorFrom(w, string, WasmLispCompiler.STRING_HASH_FIELD, h);
-		w.write(Instruction.END);
+		if (kept) {
+			setCursorFrom(w, string, WasmLispCompiler.STRING_HASH_FIELD, h);
+			w.write(Instruction.END);
+		}
 		get(w, h);
 	}
 

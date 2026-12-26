@@ -951,8 +951,8 @@ final class WasmRuntimeBuilder {
 	 * active elements, as {@link #buildEqualBody _equal} compares them
 	 * @param stringHash whether the module asks {@code %string-hash}, which is a call of
 	 * this function: a string is the number {@code String.hashCode()} specifies then, at
-	 * every level and every depth, and keeps it
-	 * ({@link WasmStringRuntimeBuilder#emitStringHash})
+	 * every level and every depth ({@link WasmStringRuntimeBuilder#emitStringHash}). The
+	 * string keeps it, but for a module with no table that is to be small
 	 * @return the function body
 	 */
 	static byte[] buildHashBody(int instanceTypeIndex, int[] keyedLayout, WasmInstanceLayouts.Format layoutFormat,
@@ -962,6 +962,7 @@ final class WasmRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 		// Neither a table nor _ihash calls it: every argument is a %string-hash's.
 		boolean stringsOnly = stringHash && depthGlobalIndex < 0 && !identityHash;
+		boolean hashKept = stringHash && (!stringsOnly || stringKeyFirst);
 
 		// one i64 local (index 1) used to fold a float's 64-bit pattern into i32,
 		// three i32 locals (2 = h, 3 = idx, 4 = end) for the string byte fold, and one
@@ -969,16 +970,16 @@ final class WasmRuntimeBuilder {
 		// an i32 and the string itself, a bit vector's its header and a
 		// displacement-walk cursor.
 		int arr = stringHash ? 6 : 5;
-		int string = arr + 1;
-		int bitVector = stringHash ? string + 1 : arr + 1;
-		w.write(3 + (stringHash ? 1 : 0) + (bitVectors ? 1 : 0)); // local groups
+		int string = hashKept ? arr + 1 : -1;
+		int bitVector = arr + (hashKept ? 2 : 1);
+		w.write(3 + (hashKept ? 1 : 0) + (bitVectors ? 1 : 0)); // local groups
 		w.write(1); // 1 local
 		w.write(Type.I64);
 		w.write(arr - 2); // the i32 locals
 		w.write(Type.I32);
 		w.write(1); // 1 local
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
-		if (stringHash) {
+		if (hashKept) {
 			w.write(1);
 			w.writeRefType(true, WasmLispCompiler.TYPE_STRING);
 		}
