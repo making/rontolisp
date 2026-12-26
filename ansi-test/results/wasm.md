@@ -4,7 +4,7 @@ Each chapter compiled as one program (`-o chapter.wasm`) and run under `wasmtime
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,256 / 21,920 tests pass (87.8%)** -- 1,250 fail, 1,376 signal an error, 24 were refused by the compiler, 14 ended the run.
+**19,255 / 21,920 tests pass (87.8%)** -- 1,251 fail, 1,376 signal an error, 24 were refused by the compiler, 14 ended the run.
 
 0 top-level forms could not be read, 214 could not be compiled or ended the run, 3 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -27,7 +27,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | objects | 862 | 575 | 90 | 196 | 1 | 0 | 66.7% | 37 |
 | packages | 499 | 443 | 36 | 20 | 0 | 0 | 88.8% | 8 |
 | pathnames | 215 | 140 | 27 | 44 | 0 | 4 | 65.1% | 7 |
-| printer | 2,438 | 1,932 | 338 | 167 | 0 | 1 | 79.2% | 10 |
+| printer | 2,438 | 1,931 | 339 | 167 | 0 | 1 | 79.2% | 10 |
 | rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 7 |
 | reader | 670 | 511 | 118 | 41 | 0 | 0 | 76.3% | 8 |
 | sequences | 3,287 | 3,187 | 38 | 62 | 0 | 0 | 97.0% | 7 |
@@ -38,7 +38,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | system-construction | 77 | 29 | 2 | 39 | 0 | 7 | 37.7% | 7 |
 | types-and-classes | 626 | 475 | 124 | 27 | 0 | 0 | 75.9% | 7 |
 | shared auxiliary files | | | | | | | | 0 |
-| **total** | **21,920** | **19,256** | **1,250** | **1,376** | **24** | **14** | **87.8%** | **217** |
+| **total** | **21,920** | **19,255** | **1,251** | **1,376** | **24** | **14** | **87.8%** | **217** |
 
 ## Gap against the interpreter
 
@@ -68,10 +68,10 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | streams | 709 | 709 | 0 | 88.5% | 88.5% |
 | arrays | 1,333 | 1,334 | -1 | 98.3% | 98.4% |
 | conditions | 604 | 607 | -3 | 89.7% | 90.2% |
-| types-and-classes | 471 | 475 | -4 | 75.4% | 75.9% |
-| printer | 1,925 | 1,932 | -7 | 79.0% | 79.2% |
+| types-and-classes | 472 | 475 | -3 | 75.4% | 75.9% |
+| printer | 1,926 | 1,931 | -5 | 79.0% | 79.2% |
 | cons | 1,767 | 1,794 | -27 | 93.9% | 95.3% |
-| **total** | **19,430** | **19,256** | **174** | **88.8%** | **87.8%** |
+| **total** | **19,432** | **19,255** | **177** | **88.8%** | **87.8%** |
 
 ## Most frequent failure reasons
 
