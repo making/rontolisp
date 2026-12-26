@@ -1789,12 +1789,23 @@ validates and round-trips).
 function those places call. `outline` is the size level's, behind `WasmIndexOrder`, which it runs
 again between its rounds, four at most; `outlineAside`, the speed levels' last step, takes the
 runs of the cold code and of the misses alone. A run's parameters are the values it takes off the stack, then the
-locals whose value it reads; it leaves one value at most, branches to no label outside itself,
-holds no `try_table`, `return` or tail call; 8 parameters and 48 instructions at most, 6 body
-bytes a place at least. A run is taken where its places pay for the calls, the body, a type and
+locals whose value it reads; it leaves one value at most, what a `try_table` of it catches lands
+inside it, and it branches to no label outside itself and holds no `return` or tail call but where
+it leaves its function (below); 8 parameters and 48 instructions at most, 6 body bytes a place at
+least. A run is taken where its places pay for the calls, the body, a type and
 the indices (`Selection.saving`, by use tier as `WasmIndexOrder` gives them), the most saving
 first; a module with a table comes back as it is.
 
+- **A run leaves its function where nothing of it runs behind** (`Fn.leaves`): it ends in a tail
+  call, or leaves on the stack what the function returns with only `end`s, an `else`, a `br` or a
+  `return` from there to the function's end (`Fn.exits`). Its place is a `return_call`, a `br` or
+  `return` right behind it gone, and it may leave from inside its blocks by a return, a tail call or
+  a branch to such an end that carries what the function returns (`Fn.leaving`), each the made
+  function's own. No frame is added: 4 body bytes a place are enough and any call in it may come
+  back. **Never under a `try_table` of the function** (`Fn.guarded`): what is thrown behind a tail
+  call passes the catch by. A last call that answers all a run leaves is the made function's tail
+  call wherever the run stands, so a last `call X` and a last `return_call X` are one run; a host's
+  function is called as it was, as in `WasmFrameEnds`.
 - **A local a run writes** (`Names`): written first whichever way the run goes, it is the
   function's own (8 at most); written first on some way only, a parameter too. The one read
   behind the run is what the function answers (`call F; local.set x`), in place of a value on
@@ -1819,10 +1830,18 @@ first; a module with a table comes back as it is.
   label's types, what a cast branch leaves below its reference too. A parameter typed more
   precisely is an invalid module (`aValueAConditionalBranchLeavesHasTheTypeItsLabelGivesIt`).
 - **No run calls a function of its own function's component** of the direct call graph
-  (strongly connected): a frame more a level cuts the deepest recursion -- eight virtual
+  (strongly connected), but where it leaves its function and by the made function's tail call: a
+  frame more a level cuts the deepest recursion -- eight virtual
   methods calling round under wasmtime, 10,906 levels, were 5,452 with self-calls alone
   refused. Every call the readers know names its callee; a host function calling back into
-  the module is not followed.
+  the module is not followed. **Nor is a call of cold code**: what reports a failure may call
+  anything (a handler, a `print-object` method), so every function that may fail stood in one
+  component with what those come to. A recursion that comes by such a call, a throw a turn, pays
+  the frame: levels under wasmtime 51 at `--optimize=size` before and after, a handler that
+  signals again in the signal's frame 1,336 -> 1,190, a call in a Java `catch` 2,520 -> 2,180
+  (where the clause alone calls the function, its windows were cold before: 2,180). Any other goes
+  as deep as before or deeper, the frame of a run that leaves its function replacing a larger one:
+  through no condition 5,450 -> 7,270, a call in a `handler-case` clause 3,270.
 - **Whole** (`WasmLispCompiler.keptWhole`): the kernel's functions, the ones a pass made, and a
   start-up image's (`LispNames.STARTUP_IMAGE_PREFIX`, 125 functions, 24 KB in
   rest-controller, 11.6 KB of the saving). Every instance runs the image's decoder before its
@@ -1913,8 +1932,68 @@ the cold code alone 2,254,300 / 880,430, as taken 2,202,175 / 876,635):
 | a `br_if` by itself a test too, 6 bytes | 2,138,712 / 870,918 |
 | any run whose own calls are 4 / 3 / 2 / 1 at least, on the expected way too | 2,250,878 / 2,214,975 / 2,189,463 / 2,064,117 (866,207 at 1) |
 
-The last puts a call on the way the level is for, and was not timed. Pins:
-`WasmOutlinerTest`, `WasmTreeShakerCorpusTest` (smaller, validates, round-trips),
+The last puts a call on the way the level is for, and was not timed.
+
+The calls of cold code not followed, measured 2026-12-27 over `b29501474` (raw / gzip -9):
+
+| module | before | with it |
+| --- | --- | --- |
+| spring-boot-webmvc's Worker, closed | 2,813,581 / 1,787,319 | 2,809,696 / 1,787,592 |
+| hello-mvcfn `-Pspring`'s, closed | 1,305,557 / 777,450 | 1,299,872 / 777,386 |
+| spring-di, size | 1,052,124 / 625,376 | 1,047,558 / 625,746 |
+| hello-ningle | 725,849 / 348,283 | 724,073 / 348,336 |
+| hello-clack | 346,544 / 174,765 | 346,318 / 174,798 |
+| hello-mvcfn (lite) | 170,582 / 95,755 | 170,520 / 95,751 |
+| the ci-spec corpus, size | 2,458,244 / 1,105,452 | 2,455,325 / 1,104,928 |
+
+Of 57 modules at `size` and `closed` 36 are smaller, 17 the same bytes (httpbin, hello-java, zlib) and
+4 larger, by 1 to 14 B (`java/shop`, `reflection`, `logging`, `jdbc`: a run taken first leaves one
+it overlaps too few places). The default level's are the same bytes but for 10 B of spring-di. The
+corpus prints the same lines, Boot's Worker answers as before. Less of it, bytes of spring-di and of
+Boot's Worker larger: only the calls of a function that never returns (`WasmDeadEnds.never`; `(error ..)`
+is written out as a call of the signal, which returns, and a throw) 1,658 and 1,600; only what is on
+the way to a throw 948 and 461; what a catch comes to followed 970 and 549. With self-calls alone refused
+the two are 3,721 and 10,375 B smaller again: what the rule costs.
+
+The runs that leave their function, measured 2026-12-27 over `4f0828e12` (raw / gzip -9):
+
+| module | before | with them |
+| --- | --- | --- |
+| spring-boot-webmvc's Worker, closed | 2,809,696 / 1,787,592 | 2,788,032 / 1,790,803 |
+| hello-mvcfn `-Pspring`'s, closed | 1,299,916 / 777,390 | 1,292,119 / 779,031 |
+| spring-di, size | 1,047,623 / 625,803 | 1,040,513 / 626,991 |
+| spring-di, default | 2,105,163 / 870,300 | 2,102,911 / 870,432 |
+| `java/shiori`, closed | 642,863 / 374,146 | 636,022 / 375,216 |
+| hello-ningle | 724,467 / 348,596 | 715,342 / 348,200 |
+| hello-clack | 346,477 / 174,900 | 344,007 / 174,819 |
+| hello-mvcfn (lite) | 170,520 / 95,751 | 170,238 / 95,879 |
+| the ci-spec corpus, size | 2,455,811 / 1,106,761 | 2,397,455 / 1,108,588 |
+| the ci-spec corpus, default | 5,618,082 / 1,614,358 | 5,608,281 / 1,612,799 |
+
+No module is larger raw: of 30 Java examples 25 are smaller at `size` and at `closed` (5,144,713 ->
+5,120,772 and 4,297,938 -> 4,274,237 B together, gzip +240 and +691) and 5 the same bytes, and 13 of
+13 are smaller at the default level. The size corpus prints the same lines, Boot's Worker answers as
+before, a warm request of it as fast (8.05 and 8.07 ms for six, node 24). CPU over the modules
+before, wasmtime 51, medians of 5 to 31 rounds: at size `Macro` 0.99, `FieldBench` 1.00, `TestBench`
+0.99, mlp 0.97, nn-vec 0.99, a cl-ppcre scan 0.99; at the default level `untyped.lisp` 0.99, `Macro`
+1.00, `TestBench` 0.99. The last steps of spring-di's compile at size take 5.2 -> 5.4 s. What a part
+is worth, bytes of spring-di at size / hello-clack / Boot's Worker (- not taken):
+
+| part | bytes |
+| --- | --- |
+| a run in front of a tail call, the last `end` or a `return`, and a last call the made function's tail call | 3,714 / 550 / 9,683 |
+| the ends through an `else`, an `end` or a `br` | 44 / 517 / - (the corpus 4,879) |
+| returns and tail calls inside | 2,535 / 332 / - |
+| a `try_table` that catches into the run | 131 / 290 / - (the corpus 9,646) |
+| branches to where the function returns, one whatever label they have (`leavingHash`) | 110 / 25 / 597 |
+| 4 body bytes a place for 6 | 547 / 756 / 2,474 |
+
+Not taken: a run that ends in a `throw`, its place a tail call (1 B of spring-di), or in an
+`unreachable` (hello-clack 706 B larger: the greedy choice); windows of 127 instructions (hello-clack
+780 B smaller, the corpus 1,114 larger and the pass 36 -> 52 s on it); the `br` or `return` a place
+takes along counted in its saving (0).
+
+Pins: `WasmOutlinerTest`, `WasmTreeShakerCorpusTest` (smaller, validates, round-trips),
 `WasmLispCompilerTest.theRuntimesFunctionsAndTheOnesAPassMadeKeepTheirBodiesAtTheSizeLevel`.
 
 ### Functions the same but for constants, one body (`--optimize=size`)
@@ -2527,7 +2606,9 @@ type the module does not have; rounds until none is. What the source does not sa
   call graph's components, one node more for whatever a reference names): f's frame stands under
   `g`'s then, a frame more a round of a recursion through both. The last call of a run behind is a
   tail call where the rule refuses it, but for one that gives nothing over f's own result, which a
-  tail call would leave behind. Without the rule spring-boot-webmvc's Worker is 4.5 KB smaller.
+  tail call would leave behind. Without the rule spring-boot-webmvc's Worker is 4.5 KB smaller; the
+  calls of cold code left out, as the outliner leaves them, 311 B (hello-mvcfn's 30, hello-clack's
+  2, spring-di 29 at size and 36 at the default level; 2026-12-26): not made.
 - **Two locals hold one value only where every path stored it.** One stored in an arm, a handler or
   a loop holds a value of its own behind it, one stored in a loop at the loop's head too, and a
   value nothing is known of is the same as no other.

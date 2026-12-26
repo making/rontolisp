@@ -43,6 +43,12 @@ Preview 1 and `--component`) and ci-spec `pure-builtin-literal-fold`.
 - String production: `symbol-name`, `%princ-piece`, `%prin1-piece` fold to plain literals; the
   FRESH-STRING producers fold to `(%str-fresh "...")` (below). The rendered types are
   `WasmLiteralPrint`'s: string, integer, ratio, float, character, `nil`, `t`.
+- The name of a `find-symbol` is only read (`readName`): there a fresh-string entry's answer, and
+  `string` of a literal symbol or string, are plain literals, and the lookup folds with them. A program
+  whose only lookup is `(find-symbol (string '#:run) :p)` 12,401 / 6,082 -> 2,915 / 1,644 (P1, raw /
+  `gzip -9`, 2026-12-27). **Not an `intern`'s**: the symbol of a literal name is in its package before the
+  call, where the computed name's status is nil (`InheritedFindSymbolFixture`). `string` is no entry of the
+  table: where the runtime has it anyway the literal costs more than the call (`(string t)`, +13 raw).
 - The packed literal table: `coerce` and `make-array`, ONLY into an `(unsigned-byte 8|16|32)`
   vector — a fraction of the run-time cost of leaving the elements boxed.
 
