@@ -7,22 +7,21 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.MintedName;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The site of a literal form compiled ahead a compile failed on
  * ({@code eval/CompiledAheadForms}): the form handed to {@code eval} or {@code compile}
- * became the function {@code %EVAL-AHEAD-id}, and a pass or a backend failing on that
- * function -- or on a definition hoisted out of it -- marks the failure with the site, so
- * the compile runs again with the site left to the compiled {@code eval}. The mark rides
- * as a SUPPRESSED exception: the failure keeps its type and its message for every other
- * reader.
+ * became a function of its own ({@link #functionName}), and a pass or a backend failing
+ * on that function -- or on a definition hoisted out of it -- marks the failure with the
+ * site, so the compile runs again with the site left to the compiled {@code eval}. The
+ * mark rides as a SUPPRESSED exception: the failure keeps its type and its message for
+ * every other reader.
  */
 public final class CompiledAheadSite extends RuntimeException {
-
-	/** The head of the name of the function a site becomes. */
-	public static final String FUNCTION_PREFIX = "%EVAL-AHEAD-";
 
 	private static final long serialVersionUID = 1L;
 
@@ -42,17 +41,31 @@ public final class CompiledAheadSite extends RuntimeException {
 	}
 
 	/**
+	 * The name of the function a site becomes.
+	 * @param id the site's id: digits, and a dash between those of one inside another
+	 * @return the name
+	 */
+	public static String functionName(String id) {
+		return MintedName.EVALUATED.of(LispNames.EVAL, id);
+	}
+
+	/**
 	 * The id of the site a function name names, or null for any other name.
-	 * @param functionName a function's name, in any package spelling
+	 * @param functionName a function's name
 	 * @return the id, or null
 	 */
 	public static @Nullable String siteOf(@Nullable String functionName) {
 		if (functionName == null) {
 			return null;
 		}
-		String member = LispSymbol.memberName(functionName);
-		return member.startsWith(FUNCTION_PREFIX) ? member.substring(FUNCTION_PREFIX.length())
-				: DERIVED.get().get(functionName);
+		String id = namedSite(functionName);
+		return id != null ? id : DERIVED.get().get(functionName);
+	}
+
+	/** The id of the site whose own function a name is, or null for any other name. */
+	private static @Nullable String namedSite(String functionName) {
+		MintedName.Reading minted = MintedName.read(functionName);
+		return minted != null && minted.kind() == MintedName.EVALUATED ? minted.number() : null;
 	}
 
 	/**
@@ -129,11 +142,8 @@ public final class CompiledAheadSite extends RuntimeException {
 		}
 		Set<String> called = new LinkedHashSet<>();
 		am.ik.rontolisp.LispTrees.anyCons(form, cons -> {
-			if (cons.car() instanceof LispSymbol head) {
-				String member = head.memberName();
-				if (member.startsWith(FUNCTION_PREFIX)) {
-					called.add(member.substring(FUNCTION_PREFIX.length()));
-				}
+			if (cons.car() instanceof LispSymbol head && namedSite(head.name()) instanceof String id) {
+				called.add(id);
 			}
 			return false;
 		});

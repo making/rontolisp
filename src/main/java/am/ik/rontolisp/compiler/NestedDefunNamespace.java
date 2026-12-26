@@ -13,7 +13,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.MintedName;
 
 /**
  * The functions a {@code defun} below the top level defines whose home is the run-time
@@ -64,10 +64,11 @@ public final class NestedDefunNamespace {
 	 */
 	public static Set<String> heldNames(List<LispVal> program) {
 		Set<String> nested = GlobalVarCollector.collectAllNestedDefunNames(program);
-		// A method body a defmethod below the top level defines is no function of the
-		// program's: the generic's dispatcher reads its global (and tests it for the
-		// method's having been added), and no name of the program's spells it.
-		nested.removeIf(name -> LispMacroExpander.genericOfMethodFunction(name) != null);
+		// What a definition below the top level makes beside the program's own functions
+		// (a method's body, a class's constructor) is called through its global, which a
+		// generic's dispatcher tests for the method's having been added; no name of the
+		// program's spells it.
+		nested.removeIf(MintedName::isMinted);
 		if (nested.isEmpty()) {
 			return Set.of();
 		}

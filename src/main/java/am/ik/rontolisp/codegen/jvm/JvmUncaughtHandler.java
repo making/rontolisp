@@ -21,8 +21,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The generated {@code main}'s last exception-table entry: a condition nobody caught
  * prints {@link UncaughtReport#PREFIX} plus its report on standard error, instead of ten
- * frames of mangled Lisp method names ({@code Fail.$pctERROR-RT-47}), and under it where
- * it happened -- the same location lines the interpreter prints.
+ * frames of mangled Lisp method names ({@code Fail.$pct$pctERROR-RUNTIME--arm47}), and
+ * under it where it happened -- the same location lines the interpreter prints.
  *
  * <p>
  * <b>It reports and RETHROWS -- with the stack trace emptied.</b> Not

@@ -24,7 +24,7 @@ holds two, for the shaker may leave it the only one.
 
 - **Where the sites are** (hello-clack, default level, 2026-12-24): of 389 compiled, 289 are the keyword
   parsing of the wrappers (`#'remove` as a value: ten), 94 stand in generated functions
-  (`%asdf-set-metadata` 22, `%asdf-build-component` 8, the `%error-rt-N` 1 to 4 each) and 6 in the
+  (`%asdf-set-metadata` 22, `%asdf-build-component` 8, the arms of `%error-runtime` 1 to 4 each) and 6 in the
   program and its libraries. **A `&key` parameter is none**: it calls `%ll-key-cell`
   ([lambda-lists.md](lambda-lists.md)).
 - **Why the default level keeps the program's loops**: the call is the slower where the key is near.

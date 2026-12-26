@@ -1812,6 +1812,15 @@ public final class ClosRegistry {
 			return true;
 		}
 
+		/**
+		 * The name of the function {@code make-instance} calls with the initargs. A
+		 * program may well name a function of its own {@code %MAKE-<class>}.
+		 * @return the constructor's name
+		 */
+		public String constructorName() {
+			return MintedName.CONSTRUCTOR.of(this.name);
+		}
+
 	}
 
 	/** The kind of one parameter specializer of a method. */
@@ -2255,14 +2264,12 @@ public final class ClosRegistry {
 		}
 
 		/**
-		 * The global a generation's flag lives in: {@code %NAME--genN}, the {@code %}
-		 * after the package qualifier when there is one.
+		 * The global a generation's flag lives in.
 		 * @param index the generation's index
 		 * @return the variable's name
 		 */
 		public String generationFlag(int index) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(this.name);
-			return (qn == null ? "%" + this.name : qn.pkg() + "::%" + qn.member()) + "--gen" + index;
+			return MintedName.METHOD_TABLE.of(this.name, index);
 		}
 
 		/**
@@ -2599,19 +2606,15 @@ public final class ClosRegistry {
 
 		/**
 		 * The global cell holding the value of a COMPUTED {@code (eql form)} specializer,
-		 * minted on first request: {@code %NAME--eqlN}, the {@code %} after the package
-		 * qualifier when there is one. One cell per form TEXT, so a method defined again
-		 * with the same form replaces the earlier one (its specializer key is the cell)
-		 * while the form is evaluated anew.
+		 * minted on first request. One cell per form TEXT, so a method defined again with
+		 * the same form replaces the earlier one (its specializer key is the cell) while
+		 * the form is evaluated anew.
 		 * @param formText the printed specializer form
 		 * @return the cell's variable name
 		 */
 		public String eqlSpecializerCell(String formText) {
-			return this.eqlSpecializerCells.computeIfAbsent(formText, text -> {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(this.name);
-				return (qn == null ? "%" + this.name : qn.pkg() + "::%" + qn.member()) + "--eql"
-						+ this.eqlSpecializerCells.size();
-			});
+			return this.eqlSpecializerCells.computeIfAbsent(formText,
+					text -> MintedName.EQL_SPECIALIZER.of(this.name, this.eqlSpecializerCells.size()));
 		}
 
 		/**

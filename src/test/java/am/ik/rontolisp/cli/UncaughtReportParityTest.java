@@ -120,8 +120,11 @@ class UncaughtReportParityTest {
 	void aRenamedFunctionIsReportedByTheNameTheProgramWrote() throws Exception {
 		// The location line named the internal name the writer is stored under,
 		// %setf-RPT-W, where SBCL's backtrace names (SETF RPT-W); a method of a setf
-		// generic names the generic the same way. A loaded Java method whose Lisp
-		// callers convert a list it takes is the method, not the function under it.
+		// generic names the generic the same way. An initform fails in what makes the
+		// class's instances, and a macro eval meets in its expansion: each is the
+		// definition's, an exported name's with its one colon. A form handed to eval is
+		// written in no function. A loaded Java method whose Lisp callers convert a list
+		// it takes is the method, not the function under it.
 		Path program = write("setf-function.lisp", """
 				(defun (setf rpt-w) (v x)
 				  (declare (ignore x))
@@ -139,6 +142,31 @@ class UncaughtReportParityTest {
 				(setf (rpt-g (list 1)) 2)
 				""");
 		assertSameReport(method, "Unhandled condition: no slot 2", "  at " + named(method) + ":3 in (SETF RPT-G)");
+		Path initform = write("initform.lisp", """
+				(defclass rpt-c ()
+				  ((a :initform (error "no a given"))))
+
+				(make-instance 'rpt-c)
+				""");
+		assertSameReport(initform, "Unhandled condition: no a given", "  at " + named(initform) + ":2 in RPT-C");
+		Path expansion = write("expansion.lisp", """
+				(defpackage :rpt (:use :cl) (:export #:m))
+				(in-package :rpt)
+				(defmacro m (x)
+				  (error "no expansion of ~a" x))
+
+				(eval (list 'm 1))
+				""");
+		assertSameReport(expansion, "Unhandled condition: no expansion of 1",
+				"  at " + named(expansion) + ":4 in RPT:M");
+		Path literal = write("literal.lisp", """
+				(defun rpt-e ()
+				  (eval '(progn (defclass rpt-l () ())
+				                (error "no literal"))))
+
+				(rpt-e)
+				""");
+		assertSameReport(literal, "Unhandled condition: no literal", "  at " + named(literal) + ":3");
 		Path java = write("Rpt.java", """
 				import java.util.List;
 

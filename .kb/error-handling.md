@@ -308,7 +308,8 @@ is IMPOSSIBILITY-based.
 - **Passing over the quoted tables that keep it off would buy nothing** (2026-12-25, `--optimize=size`,
   raw): a program over `closer-mop:class-slots`, a jzon one, hello-clack and hello-ningle bail at
   several forms each (`%typep-tag-table%`, `%subtypep-ancestor-table%`, `%class-meta-table%`,
-  `%alloc-inst-0`, `%cds-0`, `closer-mop:ensure-class`'s `eval`, `%fdefinition`, `#'error`), and
+  the chunks of `allocate-instance` and `%class-direct-subclasses`, `closer-mop:ensure-class`'s
+  `eval`, `%fdefinition`, `#'error`), and
   narrowing whatever the scan meets takes 0, 0, 225 and 232 B off 147,133, 222,846, 371,739 and
   758,223. A table in a program with none of the others is another matter: keep it from being linked
   ([json.md](json.md)).
@@ -357,7 +358,7 @@ is IMPOSSIBILITY-based.
   ignoring, 26,365 B printing.
 - **`ignore-errors` counts only where a SECOND value can be read** (`receivesMultipleValues`,
   whole-program: any `multiple-value-*`/`nth-value`/`%mv-spill`).
-- **A keyword constructor no form references builds nothing, on both sides**: the `%make-X` every
+- **A keyword constructor no form references builds nothing, on both sides**: the constructor every
   `define-condition` splices counts only when referenced; `make-instance` / `allocate-instance` /
   `change-class` naming a condition class count in its place (`instantiatesConditionClass`).
 - **A signal reporting its own text needs no renderer** (`signalsItsTextControl`): `:format-control
@@ -742,7 +743,7 @@ ns per iteration, wasmtime / V8:
   datum stays quoted, or it would re-dispatch for ever.
 - **Compiled: one defun per operator, `%error-runtime` / `%signal-runtime` / `%warn-runtime`
   (`runtimeSignalDefuns`), and `%make-condition-runtime`.** Once per program: inlined per class per
-  site overflowed one method (cl-postgres, past 64 KB). One helper per class (`%ERROR-RT-n`). The site
+  site overflowed one method (cl-postgres, past 64 KB). One helper per class. The site
   asks `ClosRegistry.dispatchesRuntimeDatum`, so a form the scan cannot see takes the inline object arm,
   never an undefined function. `#'cerror` -> `%cerror-runtime`.
 - **The dispatch is narrowed to the classes a datum can name (`runtimeDesignatedClasses`)**. A program
@@ -1769,8 +1770,8 @@ signals a `type-error` for every row.
   through `processWrappers`.
 - **A `%` alone does not tell whose a function is** (`ImplementationNames.isInternal`: a bare name of its
   table, or one in a built-in package). A program and its libraries name functions so, Scheme's
-  `(define (%f s) ...)` included, and `%eval-ahead-id` is what a literal `eval` or `compile` form
-  becomes. Skipped by its `%`, `(defun %f (s) (princ 1 s))` printed for 3 and trapped on wasm for a
+  `(define (%f s) ...)` included, and `|%EVAL--ahead<id>|` is what a literal `eval` or `compile`
+  form becomes. Skipped by its `%`, `(defun %f (s) (princ 1 s))` printed for 3 and trapped on wasm for a
   closed stream, `(symbol-name 3)` was `"3"`, and the component refused an `await` among the arguments
   of a `(%f ...)` (`WasmAwaitNormalizer` asks the same). The Java front end's generated functions have
   bare `%` names no table holds: one that hands a checked built-in a value it made itself does so in

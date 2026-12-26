@@ -32251,8 +32251,16 @@ cases:
       (let ((a (apply #'make-instance (list (find-class 'fv-pt) :x 7)))
             (b (funcall #'make-instance 'fv-line :n 3)))
         (print (list (slot-value a 'x) (slot-value b 'n) (typep a 'fv-pt) (typep b 'fv-line))))
+      ;; What makes the instances is no function of the program's, which may name one
+      ;; of its own after the class.
+      (print (fboundp (intern "%MAKE-FV-LINE")))
+      (defun %make-fv-pt (x &optional (class 'fv-pt)) (make-instance class :x x))
+      (print (list (slot-value (%make-fv-pt 5) 'x) (slot-value (make-instance 'fv-pt) 'x)
+                   (slot-value (funcall #'make-instance 'fv-pt :x 6) 'x)))
     expected: |
       (7 3 T T)
+      NIL
+      (5 0 6)
   - name: runtime-subtypep-beside-circular-deftypes
     sbcl: 'SBCL: hangs on circular deftypes (expansion must terminate, so undefined)'
     source: |

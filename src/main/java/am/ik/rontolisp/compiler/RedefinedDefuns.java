@@ -18,6 +18,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
@@ -136,9 +137,7 @@ public final class RedefinedDefuns {
 		Set<String> internal = new LinkedHashSet<>();
 		for (LispVal form : program) {
 			String name = topLevelDefunName(form);
-			if (name != null && !written.contains(name) && !forwarders.contains(name)
-					&& LispMacroExpander.genericOfMethodFunction(name) == null
-					&& NestedDefunRedefinition.originalName(name).equals(name)) {
+			if (name != null && !written.contains(name) && !forwarders.contains(name) && !MintedName.isMinted(name)) {
 				(isInternal(name) ? internal : named).add(name);
 			}
 		}

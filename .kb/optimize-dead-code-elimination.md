@@ -3924,19 +3924,32 @@ hello-ningle 847,146 / 379,980 -> 846,595 / 379,778, `console/roman.lisp` (rove)
 **A name no program is told of has a row only where a constant spells it**
 (`DesignatorSpellings.arrivesUnspelled`, both backends): an internal function of the bundled Lisp
 (`ImplementationNames.isInternal`), which the interpreter's `fboundp` of a name read at run time
-denies too, and a method's body, which it alone finds (`|%AREA--m0|`). Two exceptions:
+denies too, and one the compiler minted (`MintedName`, [packages.md](packages.md), "Names the compiler
+mints"), which it alone finds (`|%AREA--m0|`, `|%POINT--new|`). Two exceptions:
 - `EvalMacroRows.ENTRIES`, which `_eval` and `_store` hold themselves. A new hook the eval runtime
   calls by name joins that list, or its row is gone. Over the ci-spec corpus (a counting `_lookup` on
   the JVM; 1,447 of 7,856 functions internal and unspelled) they are the only such names a run asked
   for: an expansion's helper is quoted by the row or the macro that names it.
 - A function the program defines in a built-in package (`(defun rontolisp::%mine ..)`), whose name its
-  source writes (`RuntimeNameProducers.writtenInternals`). The front end asks before it splices
-  anything and hands the names to the builders; a compile without it has none.
+  source writes (`RuntimeNameProducers.writtenInternals`), or a front end that keeps the case of
+  names defines in the minted shape. The front end asks before it splices anything and hands the
+  names to the builders; a compile without it has none.
+
+**What calls a minted function holds it as code, never as a name** (2026-12-26): `make-instance` of a
+class named at run time (`%mop-make-instance` applies `#'` the constructor), `error` / `signal` /
+`warn` / `make-condition` of a computed type, `change-class`, `slot-value` of a computed name,
+`allocate-instance`, a macro row, a form compiled ahead. A `_lookup` that reports the dropped rows
+(JVM, every one of them put back) was asked for none over the ci-spec corpus (1,430 cases; 2,310
+minted names of 7,874 functions) and the 39 standalone cases that read, evaluate or intern. So no list
+of exceptions exists to keep.
 
 Raw / gzip -9, 2026-12-26: hello-clack 367,319 / 182,734 -> 351,061 / 174,060, hello-ningle 749,476 /
 360,761 -> 733,736 / 348,715, `console/roman.lisp` 1,143,984 / 333,131 -> 1,088,459 / 318,582;
 `console/calc.lisp`, httpbin, hello-servlet and spring-di byte-identical. The methods' bodies are 876 /
-1,795 of hello-ningle's and 18,619 / 5,067 of roman's. Leaving `ENTRIES` out too gave hello-ningle
+1,795 of hello-ningle's and 18,619 / 5,067 of roman's. The rest of the minted names: hello-clack ->
+350,351 / 173,447, hello-ningle -> 730,064 / 346,234, roman -> 1,077,097 / 315,597 (its JVM classes
+2,865,109 -> 2,743,659), the ci-spec corpus 5.68 MB -> 5.50 MB; the same four byte-identical.
+Leaving `ENTRIES` out too gave hello-ningle
 713,513 / 340,168: that is the run-time macro table, and `eval` reaches it.
 
 **The soundness argument**: a symbol reaches `_lookup` only by a path the probes read. A quoted
@@ -3954,7 +3967,9 @@ the gensym prefix), `#theRegistryKeepsTheCaseOfEveryNameItAnswers`, its
 `WasmTreeShakerTest` twin, `PackageWalkDesignatorFixture` on the four backends; the helpers:
 `JvmLispCompilerTest#compileAndRunFboundp`,
 `WasmLispCompilerIntegrationTest#fboundpChecksFunctionsMacrosAndSpecialForms`, ci-spec
-`symbol-runtime-api`; the program's own `%` function: the standalone cases
+`symbol-runtime-api`; the names themselves, and that a definition expands to no other:
+`DesignatorSpellingsTest#aProgramThatReadsNamesAsksForTheFunctionsItIsToldOf`; the program's own `%`
+function: the standalone cases
 `a-gated-built-in-answers-a-name-a-string-spells`,
 `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
 

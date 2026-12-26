@@ -26,6 +26,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.PackageResolver;
@@ -19461,7 +19462,7 @@ public final class LispMacroExpander {
 	 * the rows of the packages known whole: the name of every top-level {@code defun} --
 	 * what a {@code defstruct} derives is among them, and a name the reader read is one
 	 * the registry answers already -- and the literal names the sites intern. A
-	 * {@code (setf place)} function's and a method body's are names of the
+	 * {@code (setf place)} function's and one the compiler minted are names of the
 	 * implementation's, no symbol of the package.
 	 */
 	private static java.util.Set<String> ownSpellings(List<LispVal> program, AccessSites sites, boolean clUserWhole) {
@@ -19472,7 +19473,7 @@ public final class LispMacroExpander {
 					&& rest.car() instanceof LispSymbol defined
 					&& (defined.name().indexOf(':') > 0 || clUserWhole && isClUserDefinition(defined.name()))
 					&& !defined.memberName().startsWith(ClosRegistry.SETF_FUNCTION_PREFIX)
-					&& genericOfMethodFunction(defined.name()) == null) {
+					&& !MintedName.isMinted(defined.name())) {
 				spellings.add(defined.name());
 			}
 		}
@@ -25544,12 +25545,9 @@ public final class LispMacroExpander {
 				closRegistry.registerSlotPosition(slots.get(i).baseName(), i + 1);
 			}
 		}
-		// (defun %make-<base> (&key ((:initarg slot) initform)...) (%obj-new
+		// (defun <constructor> (&key ((:initarg slot) initform)...) (%obj-new
 		// '%class-<name>
 		// slot...))
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(className);
-		String prefix = qn == null ? "" : qn.pkg() + "::";
-		String base = qn == null ? className : qn.member();
 		String classTag = LispLayout.CLASS_TAG_PREFIX + className;
 		// A non-slot initarg is consumed by an initialize-instance/shared-initialize
 		// method, not the constructor (ironclad's (make-instance 'hmac :key ...)); the
@@ -25586,7 +25584,7 @@ public final class LispMacroExpander {
 						new LispSymbol(parsed.spec().sharedCellVar()), parsed.cellInitform())));
 			}
 		}
-		forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(prefix + "%MAKE-" + base),
+		forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(defined.constructorName()),
 				lambdaList.isEmpty() ? LispNil.INSTANCE : listToCons(lambdaList),
 				tracked(className, objNew(classTag, slotVars), closRegistry))));
 		// Reader/accessor METHODS for the class's OWN slots (inherited slots keep the
@@ -27406,7 +27404,6 @@ public final class LispMacroExpander {
 							+ info.name() + ": generic functions and methods are not run-time objects here"))));
 			return makeProgn(refusal);
 		}
-		String ctor = qn == null ? "%MAKE-" + info.name() : qn.pkg() + "::" + "%MAKE-" + qn.member();
 		// When only shared-initialize methods exist (ironclad's hmac keying :after),
 		// make-instance calls that generic directly with the t slot-names argument -- the
 		// same effective chain CL's default initialize-instance primary would run.
@@ -27455,7 +27452,7 @@ public final class LispMacroExpander {
 		}
 		if (init == null) {
 			List<LispVal> call = new java.util.ArrayList<>();
-			call.add(new LispSymbol(ctor));
+			call.add(new LispSymbol(info.constructorName()));
 			call.addAll(parts.subList(2, parts.size()));
 			return listToCons(call);
 		}
@@ -27476,7 +27473,7 @@ public final class LispMacroExpander {
 		// the initialization generic call cannot evaluate it twice.
 		String prefix = "__mi" + MV_COUNTER.getAndIncrement();
 		List<LispVal> ctorCall = new java.util.ArrayList<>();
-		ctorCall.add(new LispSymbol(ctor));
+		ctorCall.add(new LispSymbol(info.constructorName()));
 		List<LispVal> initCall = new java.util.ArrayList<>();
 		initCall.add(new LispSymbol(init.name()));
 		LispSymbol objVar = new LispSymbol(prefix + "_obj");
@@ -28184,7 +28181,7 @@ public final class LispMacroExpander {
 			return prognOf(List.of(objExpr, new LispSymbol(cell)));
 		}
 		if (closRegistry.outlinesClassSlotAccess()) {
-			return mvCall(classSlotReaderName(baseName), objExpr);
+			return mvCall(MintedName.SLOT_READER.of(baseName), objExpr);
 		}
 		LispSymbol v = new LispSymbol("__cs" + MV_COUNTER.getAndIncrement() + "_v");
 		return makeLet(v.name(), objExpr, classSlotReadDispatch(v, baseName, byTag));
@@ -28208,7 +28205,7 @@ public final class LispMacroExpander {
 					List.of(objExpr, listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(cell), value))));
 		}
 		if (closRegistry.outlinesClassSlotAccess()) {
-			return mvCall(classSlotWriterName(baseName), objExpr, value);
+			return mvCall(MintedName.SLOT_WRITER.of(baseName), objExpr, value);
 		}
 		String prefix = "__cs" + MV_COUNTER.getAndIncrement();
 		LispSymbol v = new LispSymbol(prefix + "_v");
@@ -28272,14 +28269,6 @@ public final class LispMacroExpander {
 		return tags;
 	}
 
-	private static String classSlotReaderName(String baseName) {
-		return "%CLASS-SLOT-READ-" + baseName;
-	}
-
-	private static String classSlotWriterName(String baseName) {
-		return "%CLASS-SLOT-WRITE-" + baseName;
-	}
-
 	/**
 	 * A reader and a writer defun for each slot name whose access a
 	 * {@code :allocation :class} declaration makes depend on the instance's type, which
@@ -28304,10 +28293,12 @@ public final class LispMacroExpander {
 			if (byTag == null || soleClassSlotCell(name, byTag, closRegistry) != null) {
 				continue;
 			}
-			defuns.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(classSlotReaderName(name)),
-					listToCons(List.of(v)), classSlotReadDispatch(v, name, byTag))));
-			defuns.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(classSlotWriterName(name)),
-					listToCons(List.of(v, nv)), classSlotWriteDispatch(v, nv, name, byTag))));
+			defuns.add(
+					listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(MintedName.SLOT_READER.of(name)),
+							listToCons(List.of(v)), classSlotReadDispatch(v, name, byTag))));
+			defuns.add(
+					listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(MintedName.SLOT_WRITER.of(name)),
+							listToCons(List.of(v, nv)), classSlotWriteDispatch(v, nv, name, byTag))));
 		}
 		return defuns;
 	}
@@ -28390,14 +28381,14 @@ public final class LispMacroExpander {
 
 	/**
 	 * Wraps runtime-dispatch cond clauses into a public defun, CHAINING overflow into
-	 * {@code <helperPrefix><n>} helper defuns by cons-node budget: each chunk's
+	 * helper defuns ({@link MintedName#PART}) by cons-node budget: each chunk's
 	 * fall-through arm calls the next helper, and only the last falls back to
 	 * {@code fallback}. A dispatch that fits one chunk stays a single defun,
 	 * byte-identical to the pre-chunking shape -- a real library's registry (postmodern
 	 * loads ~40 classes with hundreds of slots) otherwise grows one cond past the JVM's
 	 * signed 16-bit branch encoding.
 	 */
-	private static List<LispVal> chainedDispatchDefuns(String publicName, String helperPrefix, List<LispSymbol> params,
+	private static List<LispVal> chainedDispatchDefuns(String publicName, List<LispSymbol> params,
 			List<LispVal> clauses, LispVal fallback) {
 		List<List<LispVal>> chunks = new java.util.ArrayList<>();
 		List<LispVal> current = new java.util.ArrayList<>();
@@ -28416,9 +28407,9 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> defuns = new java.util.ArrayList<>();
 		for (int i = 0; i < chunks.size(); i++) {
-			String name = i == 0 ? publicName : helperPrefix + i;
+			String name = i == 0 ? publicName : MintedName.PART.of(publicName, i);
 			LispVal tail = i == chunks.size() - 1 ? fallback
-					: mvCall(helperPrefix + (i + 1), params.toArray(LispVal[]::new));
+					: mvCall(MintedName.PART.of(publicName, i + 1), params.toArray(LispVal[]::new));
 			List<LispVal> condParts = new java.util.ArrayList<>();
 			condParts.add(new LispSymbol(LispNames.COND));
 			condParts.addAll(chunks.get(i));
@@ -28440,7 +28431,7 @@ public final class LispMacroExpander {
 	private static List<LispVal> runtimeSlotValueDefuns(ClosRegistry closRegistry) {
 		LispSymbol v = new LispSymbol("%svr_v");
 		LispSymbol n = new LispSymbol("%svr_n");
-		return runtimeSlotDefuns(LispNames.SLOT_VALUE_RUNTIME, "%SVR-", List.of(v, n), place -> place,
+		return runtimeSlotDefuns(LispNames.SLOT_VALUE_RUNTIME, List.of(v, n), place -> place,
 				asksSlotMissing(closRegistry) ? slotMissingCall(v, n, LispNames.SLOT_VALUE) : unknownRuntimeSlotName(),
 				closRegistry);
 	}
@@ -28468,7 +28459,7 @@ public final class LispMacroExpander {
 					slotMissingCall(v, n, LispNames.SLOT_MAKUNBOUND)), nv));
 		}
 		return runtimeSlotDefuns(
-				LispNames.SLOT_VALUE_SET_RUNTIME, "%SVW-", List.of(v, n, nv), place -> place instanceof LispSymbol cell
+				LispNames.SLOT_VALUE_SET_RUNTIME, List.of(v, n, nv), place -> place instanceof LispSymbol cell
 						? mvCall(LispNames.SETQ, cell, nv) : mvCall(LispNames.OBJ_SET, v, RUNTIME_SLOT_AT, nv),
 				missing, closRegistry);
 	}
@@ -28487,22 +28478,22 @@ public final class LispMacroExpander {
 	 * <missing>)))}. The instance's own layout answers the index, so the classes of the
 	 * program and their slots cost it nothing. The one place that is not the instance's
 	 * is a {@code :allocation :class} slot's: each shared cell has an arm, by the index
-	 * and the classes that read it, chained into {@code <helperPrefix><n>} defuns past
-	 * the budget ({@link #chainedDispatchDefuns}).
+	 * and the classes that read it, chained into helper defuns past the budget
+	 * ({@link #chainedDispatchDefuns}).
 	 * @param params the instance, the name, and what else the operator takes
 	 * @param use the operator over the slot's place: {@code (%obj-ref v at)}, or a shared
 	 * cell's variable
 	 * @param missing what a name of no slot of the instance answers, over the parameters
 	 */
-	private static List<LispVal> runtimeSlotDefuns(String publicName, String helperPrefix, List<LispSymbol> params,
+	private static List<LispVal> runtimeSlotDefuns(String publicName, List<LispSymbol> params,
 			java.util.function.UnaryOperator<LispVal> use, LispVal missing, ClosRegistry closRegistry) {
 		LispSymbol v = params.get(0);
 		LispSymbol n = params.get(1);
 		LispSymbol at = RUNTIME_SLOT_AT;
 		List<LispSymbol> found = new java.util.ArrayList<>(params);
 		found.set(1, at);
-		List<LispVal> defuns = chainedDispatchDefuns(publicName, helperPrefix, found,
-				sharedCellArms(v, use, closRegistry), use.apply(mvCall(LispNames.OBJ_REF, v, at)));
+		List<LispVal> defuns = chainedDispatchDefuns(publicName, found, sharedCellArms(v, use, closRegistry),
+				use.apply(mvCall(LispNames.OBJ_REF, v, at)));
 		return dispatchingWithin(defuns, params,
 				access -> makeLet(at.name(), mvCall(LispNames.OBJ_SLOT_INDEX, v, n), makeIf(at, access, missing)));
 	}
@@ -28910,9 +28901,9 @@ public final class LispMacroExpander {
 	private static List<LispVal> runtimeSlotBoundpDefuns(ClosRegistry closRegistry) {
 		LispSymbol v = new LispSymbol("%sbr_v");
 		LispSymbol n = new LispSymbol("%sbr_n");
-		return runtimeSlotDefuns(LispNames.SLOT_BOUNDP_RUNTIME, "%SBR-", List.of(v, n),
-				LispMacroExpander::boundValueTest, asksSlotMissing(closRegistry)
-						? truthOf(slotMissingCall(v, n, LispNames.SLOT_BOUNDP)) : LispNil.INSTANCE,
+		return runtimeSlotDefuns(LispNames.SLOT_BOUNDP_RUNTIME, List.of(v, n), LispMacroExpander::boundValueTest,
+				asksSlotMissing(closRegistry) ? truthOf(slotMissingCall(v, n, LispNames.SLOT_BOUNDP))
+						: LispNil.INSTANCE,
 				closRegistry);
 	}
 
@@ -29287,7 +29278,7 @@ public final class LispMacroExpander {
 									mvCall(LispNames.SLOT_PROTOCOL_VALUE, v, name), unbound)))));
 		}
 		arms.addAll(sharedCellArms(v, place -> place, closRegistry));
-		List<LispVal> defuns = chainedDispatchDefuns(LispNames.SLOT_VALUES_RUNTIME, "%SLS-", List.of(v, at, cell), arms,
+		List<LispVal> defuns = chainedDispatchDefuns(LispNames.SLOT_VALUES_RUNTIME, List.of(v, at, cell), arms,
 				mvCall(LispNames.CAR, cell));
 		return dispatchingWithin(defuns, List.of(v),
 				value -> makeLet(values.name(), mvCall(LispNames.OBJ_SLOTS, v),
@@ -29461,14 +29452,14 @@ public final class LispMacroExpander {
 			clauses.add(listToCons(List.of(designatorTest(type, List.of(info.name())), listToCons(call))));
 		}
 		LispVal fallback = rendered ? renderedDesignatorTypeError(type, false) : designatorTypeError(type, false);
-		return chainedDispatchDefuns(LispNames.MAKE_CONDITION_RUNTIME, "%MCR-", List.of(type, args), clauses, fallback);
+		return chainedDispatchDefuns(LispNames.MAKE_CONDITION_RUNTIME, List.of(type, args), clauses, fallback);
 	}
 
 	/**
 	 * The shared runtime-designator {@code change-class} dispatch
 	 * ({@link LispNames#CHANGE_CLASS_RUNTIME}): the public defun normalizes a class
-	 * METAOBJECT designator to its name, then dispatches the name onto one
-	 * {@code %CC-<n>} arm per registered non-seeded class -- each arm the static
+	 * METAOBJECT designator to its name, then dispatches the name onto one arm
+	 * ({@link MintedName#ARM}) per registered non-seeded class -- each arm the static
 	 * expansion's shape (old-tag capture, layout swap, initform fill) with the initargs
 	 * read out of the runtime plist via {@code getf}. Chained-chunked like the
 	 * runtime-slot-name dispatches. Because ANY registered class can be the runtime
@@ -29490,14 +29481,14 @@ public final class LispMacroExpander {
 				// registry-bounded by USER classes.
 				continue;
 			}
-			String armName = "%CC-" + n++;
+			String armName = MintedName.ARM.of(LispNames.CHANGE_CLASS_RUNTIME, n++);
 			armDefuns.add(changeClassArmDefun(armName, target, closRegistry));
 			clauses.add(listToCons(List.of(designatorTest(cls, List.of(target.name())), mvCall(armName, obj, args))));
 		}
 		LispVal fallback = listToCons(List.of(new LispSymbol(LispNames.ERROR),
 				new LispString(LispNames.CHANGE_CLASS + ": not a registered class")));
-		List<LispVal> defuns = new java.util.ArrayList<>(chainedDispatchDefuns(LispNames.CHANGE_CLASS_RUNTIME, "%CCR-",
-				List.of(obj, cls, args), clauses, fallback));
+		List<LispVal> defuns = new java.util.ArrayList<>(
+				chainedDispatchDefuns(LispNames.CHANGE_CLASS_RUNTIME, List.of(obj, cls, args), clauses, fallback));
 		// The public defun first normalizes a class-metaobject designator to its NAME
 		// (the spelling the arms match), like every other runtime designator dispatch.
 		LispVal normalize = metaobjectNameNormalization(cls, closRegistry, false);
@@ -32531,6 +32522,11 @@ public final class LispMacroExpander {
 		return expandDefmethod(cons, closRegistry, false);
 	}
 
+	/** Mints the name of the next method-body defun of a generic. */
+	private static String methodFunctionName(ClosRegistry.GenericInfo generic) {
+		return MintedName.METHOD.of(generic.name(), generic.nextMethodIndex());
+	}
+
 	/**
 	 * As {@link #expandDefmethod(LispCons, ClosRegistry)}, additionally recording that
 	 * the method-body defun sits inside a top-level {@code let} body when {@code nested}
@@ -32547,45 +32543,6 @@ public final class LispMacroExpander {
 	 * @return the generated method-body defun, or a progn of a synthesized default plus
 	 * the method-body defun
 	 */
-	/** What a method-body defun's name carries between its generic's name and index. */
-	private static final String METHOD_FUNCTION_INFIX = "--m";
-
-	/**
-	 * Mints the name of the next method-body defun of a generic: {@code %NAME--mN}, the
-	 * {@code %} after the package qualifier when there is one.
-	 * {@link #genericOfMethodFunction} reads it back.
-	 */
-	private static String methodFunctionName(ClosRegistry.GenericInfo generic) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(generic.name());
-		return (qn == null ? "%" + generic.name() : qn.pkg() + "::%" + qn.member()) + METHOD_FUNCTION_INFIX
-				+ generic.nextMethodIndex();
-	}
-
-	/**
-	 * The generic function a method-body defun implements, read back from the name
-	 * {@link #expandDefmethod} gave it -- what an uncaught condition's report calls the
-	 * function, since the program never spelled the internal name.
-	 * @param functionName a defun's name
-	 * @return the generic's name, or {@code null} when the name is not a method body's
-	 */
-	public static @Nullable String genericOfMethodFunction(String functionName) {
-		int infix = functionName.lastIndexOf(METHOD_FUNCTION_INFIX);
-		if (infix < 0 || infix + METHOD_FUNCTION_INFIX.length() == functionName.length()) {
-			return null;
-		}
-		for (int i = infix + METHOD_FUNCTION_INFIX.length(); i < functionName.length(); i++) {
-			if (!Character.isDigit(functionName.charAt(i))) {
-				return null;
-			}
-		}
-		String head = functionName.substring(0, infix);
-		int qualified = head.indexOf("::%");
-		if (qualified > 0) {
-			return head.substring(0, qualified + 2) + head.substring(qualified + 3);
-		}
-		return head.length() > 1 && head.charAt(0) == '%' ? head.substring(1) : null;
-	}
-
 	public static LispVal expandDefmethod(LispCons cons, ClosRegistry closRegistry, boolean nested) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3 || !(parts.get(1) instanceof LispSymbol nameSym)) {
@@ -33158,7 +33115,7 @@ public final class LispMacroExpander {
 				}
 			}
 		}
-		return chainedDispatchDefuns("%GF-STATIC-METHODS", "%GSM-", List.of(gf), clauses, LispNil.INSTANCE);
+		return chainedDispatchDefuns("%GF-STATIC-METHODS", List.of(gf), clauses, LispNil.INSTANCE);
 	}
 
 	/**
@@ -34900,15 +34857,13 @@ public final class LispMacroExpander {
 
 	/**
 	 * The internal name a built-in is stashed under when a program defines a method on
-	 * its name: {@code %<generic>--builtin}, the {@code %<generic>--m<i>} convention of
-	 * the method-body defuns with a reserved index, so it cannot collide with a method.
+	 * its name ({@link MintedName#BUILTIN}).
 	 * @param genericName the generic-function name (any spelling)
 	 * @return the stash name to pass to
 	 * {@link #generateDispatcher(String, ClosRegistry, String)}
 	 */
 	public static String builtinDefaultMethodName(String genericName) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(genericName);
-		return (qn == null ? "%" + genericName : qn.pkg() + "::%" + qn.member()) + "--builtin";
+		return MintedName.BUILTIN.of(genericName);
 	}
 
 	/**
@@ -34922,18 +34877,17 @@ public final class LispMacroExpander {
 	public static final String PRELUDE_DEFUN_MARKER = "%PRELUDE-DEFUN";
 
 	/**
-	 * The internal name the COMPILE paths install a shadowed built-in's dispatcher under:
-	 * {@code %<generic>--dispatch}, the {@link #builtinDefaultMethodName} convention. The
-	 * expression compilers lower the original name in call position no matter what defuns
-	 * exist, so the dispatcher of a generic whose name is a compiler-lowered built-in is
-	 * dead under its own name -- {@code ShadowedBuiltins} (compiler package) emits it
-	 * under this name instead and rewrites the program's call sites onto it.
+	 * The internal name the COMPILE paths install a shadowed built-in's dispatcher under
+	 * ({@link MintedName#DISPATCHER}). The expression compilers lower the original name
+	 * in call position no matter what defuns exist, so the dispatcher of a generic whose
+	 * name is a compiler-lowered built-in is dead under its own name --
+	 * {@code ShadowedBuiltins} (compiler package) emits it under this name instead and
+	 * rewrites the program's call sites onto it.
 	 * @param genericName the generic-function name (any spelling)
 	 * @return the compile-path dispatcher name
 	 */
 	public static String shadowedDispatcherName(String genericName) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(genericName);
-		return (qn == null ? "%" + genericName : qn.pkg() + "::%" + qn.member()) + "--dispatch";
+		return MintedName.DISPATCHER.of(genericName);
 	}
 
 	/**
@@ -38650,7 +38604,7 @@ public final class LispMacroExpander {
 							List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(cell), slotValues.get(i))));
 				}
 			}
-			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(constructorName(hidden)),
+			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(hidden.constructorName()),
 					lambdaList.isEmpty() ? LispNil.INSTANCE : listToCons(lambdaList), tracked(hidden.name(),
 							objNew(LispLayout.CLASS_TAG_PREFIX + hidden.name(), slotValues), closRegistry))));
 			int definition = closRegistry.classGenerations(before.name()).size();
@@ -38686,13 +38640,7 @@ public final class LispMacroExpander {
 	 * The function that makes an instance of a replaced definition one of a later one.
 	 */
 	private static String generationUpdateName(ClosRegistry.ClassInfo hidden, int definition) {
-		return "%UPDATE-" + hidden.name().replace(":", "-") + "-" + definition;
-	}
-
-	/** The name of the keyword constructor {@code make-instance} calls. */
-	private static String constructorName(ClosRegistry.ClassInfo info) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-		return qn == null ? "%MAKE-" + info.name() : qn.pkg() + "::" + "%MAKE-" + qn.member();
+		return MintedName.INSTANCE_UPDATE.of(hidden.name(), definition);
 	}
 
 	/**
@@ -47403,9 +47351,10 @@ public final class LispMacroExpander {
 	private static boolean isGeneratedErrorRuntimeDefun(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.DEFUN.equals(op.name())
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
-			return LispNames.ERROR_RUNTIME.equals(name.name()) || LispNames.SIGNAL_RUNTIME.equals(name.name())
-					|| LispNames.WARN_RUNTIME.equals(name.name()) || name.name().startsWith("%ERROR-RT-")
-					|| name.name().startsWith("%SIGNAL-RT-") || name.name().startsWith("%WARN-RT-");
+			MintedName.Reading minted = MintedName.read(name.name());
+			String runtime = minted == null ? name.name() : minted.owner();
+			return LispNames.ERROR_RUNTIME.equals(runtime) || LispNames.SIGNAL_RUNTIME.equals(runtime)
+					|| LispNames.WARN_RUNTIME.equals(runtime);
 		}
 		return false;
 	}
@@ -61283,7 +61232,7 @@ public final class LispMacroExpander {
 		boolean warn = LispNames.WARN.equals(operator);
 		String internalName = warn ? LispNames.WARN_INTERNAL
 				: LispNames.SIGNAL.equals(operator) ? LispNames.SIGNAL_COND_INTERNAL : LispNames.ERROR_INTERNAL;
-		String prefix = warn ? "%WARN" : LispNames.SIGNAL.equals(operator) ? "%SIGNAL" : "%ERROR";
+		String runtime = runtimeSignalName(operator);
 		List<LispVal> defuns = new java.util.ArrayList<>();
 		LispSymbol d = new LispSymbol("%er_rd");
 		LispSymbol a = new LispSymbol("%er_ra");
@@ -61293,7 +61242,7 @@ public final class LispMacroExpander {
 			if (warn && !info.cpl().contains(ClosRegistry.WARNING_CLASS_NAME)) {
 				continue;
 			}
-			String helperName = prefix + "-RT-" + n++;
+			String helperName = MintedName.ARM.of(runtime, n++);
 			LispSymbol ha = new LispSymbol("%er_ha");
 			List<LispVal> items = new java.util.ArrayList<>();
 			for (ClosRegistry.SlotSpec slot : info.slots()) {
@@ -61322,7 +61271,7 @@ public final class LispMacroExpander {
 		// control, and then the second argument is its format-argument list rather than
 		// an initarg plist, so the object designator renders it -- where any call passes
 		// one, since a renderer is what it costs.
-		// The dispatch is CHAINED (%error-runtime -> %er-1 -> ...) rather than one
+		// The dispatch is CHAINED (%error-runtime -> its parts) rather than one
 		// cond: a cond lowers to nested ifs on the JVM, so past ~140 condition
 		// classes the outermost arm's else-branch overflowed the signed-16-bit
 		// branch encoding (mito's tree is past the threshold). One shared
@@ -61333,8 +61282,7 @@ public final class LispMacroExpander {
 		LispVal fallback = expandObjectSignal(internalName, datum, closRegistry, signalHook,
 				rendersArguments ? a : null, signalsHandlerCase,
 				rendered ? ObjectDatum.CHECKED_RENDERED : ObjectDatum.CHECKED);
-		defuns.addAll(chainedDispatchDefuns(runtimeSignalName(operator), prefix.substring(0, 2) + "R-", List.of(d, a),
-				clauses, fallback));
+		defuns.addAll(chainedDispatchDefuns(runtime, List.of(d, a), clauses, fallback));
 		return defuns;
 	}
 
@@ -62312,7 +62260,7 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the generated {@code allocate-instance} runtime: per-class construction
-	 * helper defuns ({@code %ALLOC-INST-<n>}, chunked by cons-node budget so no single
+	 * helper defuns ({@link MintedName#PART}, chunked by cons-node budget so no single
 	 * method grows with the registry -- the {@code %error-runtime} lesson), each
 	 * answering an instance with EVERY slot unbound for its subset of the registered
 	 * classes, and the public {@code allocate-instance} defun resolving the class
@@ -62346,13 +62294,13 @@ public final class LispMacroExpander {
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
 			if (clauseNodes >= 600) {
-				defuns.add(allocateInstanceHelperDefun(helperNames, clauses, name));
+				defuns.add(classDispatchHelperDefun(LispNames.ALLOCATE_INSTANCE, helperNames, clauses, name));
 				clauses = new java.util.ArrayList<>();
 				clauseNodes = 0;
 			}
 		}
 		if (!clauses.isEmpty()) {
-			defuns.add(allocateInstanceHelperDefun(helperNames, clauses, name));
+			defuns.add(classDispatchHelperDefun(LispNames.ALLOCATE_INSTANCE, helperNames, clauses, name));
 		}
 		LispSymbol cls = new LispSymbol("%ai_class");
 		LispSymbol initargs = new LispSymbol("%ai_initargs");
@@ -62383,19 +62331,6 @@ public final class LispMacroExpander {
 		defuns.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(publicName),
 				listToCons(List.of(cls, new LispSymbol(LispNames.LAMBDA_REST), initargs)), body)));
 		return defuns;
-	}
-
-	/** One {@code %ALLOC-INST-<n>} helper: a cond over its chunk's class arms. */
-	private static LispVal allocateInstanceHelperDefun(List<String> helperNames, List<LispVal> clauses,
-			LispSymbol name) {
-		String helperName = "%ALLOC-INST-" + helperNames.size();
-		helperNames.add(helperName);
-		List<LispVal> condParts = new java.util.ArrayList<>();
-		condParts.add(new LispSymbol(LispNames.COND));
-		condParts.addAll(clauses);
-		condParts.add(listToCons(List.of(LispTrue.INSTANCE, LispNil.INSTANCE)));
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(helperName),
-				listToCons(List.<LispVal>of(name)), listToCons(condParts)));
 	}
 
 	/** Whether any top-level {@code defclass} carries a {@code (:metaclass M)} option. */
@@ -62569,12 +62504,8 @@ public final class LispMacroExpander {
 		List<LispVal> lambdaList = new java.util.ArrayList<>();
 		List<LispVal> slotVars = new java.util.ArrayList<>();
 		keywordConstructorShape(info.slots(), lambdaList, slotVars);
-		// The constructor name expandMakeInstance calls: a qualified class keeps its
-		// package and prefixes the member.
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		String ctor = qn == null ? "%MAKE-" + name : qn.pkg() + "::" + "%MAKE-" + qn.member();
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(ctor), listToCons(lambdaList),
-				objNew(LispLayout.CLASS_TAG_PREFIX + name, slotVars)));
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(info.constructorName()),
+				listToCons(lambdaList), objNew(LispLayout.CLASS_TAG_PREFIX + name, slotVars)));
 	}
 
 	/**
@@ -62588,9 +62519,9 @@ public final class LispMacroExpander {
 	 * classes, and bounding the arm set keeps the defun from growing with every class the
 	 * program defines. When the program takes {@code make-instance} itself as a VALUE
 	 * ({@code allClasses}), the arms widen to every registered class the program can
-	 * construct -- and the dispatch is CHUNKED into {@code %MMI-<n>} helper defuns by
-	 * cons-node budget (the {@code %ALLOC-INST} pattern: a real library registers enough
-	 * classes to push one cond past the JVM's signed 16-bit branch encoding), with the
+	 * construct -- and the dispatch is CHUNKED into helper defuns by cons-node budget
+	 * (the {@code allocate-instance} pattern: a real library registers enough classes to
+	 * push one cond past the JVM's signed 16-bit branch encoding), with the
 	 * initialization-generic call hoisted into the public defun so each arm stays one
 	 * constructor {@code apply}.
 	 */
@@ -62687,7 +62618,7 @@ public final class LispMacroExpander {
 			}
 			else {
 				construct = byGeneration(info, closRegistry, definition -> listToCons(
-						List.of(new LispSymbol(LispNames.APPLY), functionRef(constructorName(definition)), args)));
+						List.of(new LispSymbol(LispNames.APPLY), functionRef(definition.constructorName()), args)));
 			}
 			LispVal arm;
 			if (allClasses || initCallOnObj == null) {
@@ -62704,7 +62635,7 @@ public final class LispMacroExpander {
 			if (allClasses) {
 				clauseNodes += consNodeCount(clause);
 				if (clauseNodes >= 600) {
-					defuns.add(mopMakeInstanceHelperDefun(helperNames, clauses, name, args));
+					defuns.add(classDispatchHelperDefun(LispNames.MOP_MAKE_INSTANCE, helperNames, clauses, name, args));
 					clauses = new java.util.ArrayList<>();
 					clauseNodes = 0;
 				}
@@ -62732,7 +62663,7 @@ public final class LispMacroExpander {
 			return defuns;
 		}
 		if (!clauses.isEmpty()) {
-			defuns.add(mopMakeInstanceHelperDefun(helperNames, clauses, name, args));
+			defuns.add(classDispatchHelperDefun(LispNames.MOP_MAKE_INSTANCE, helperNames, clauses, name, args));
 		}
 		LispVal chain = LispNil.INSTANCE;
 		if (!helperNames.isEmpty()) {
@@ -62776,19 +62707,6 @@ public final class LispMacroExpander {
 			    (if extra (append initargs (reverse extra)) initargs)))
 			""";
 
-	/** One {@code %MMI-<n>} helper: a cond over its chunk's construction arms. */
-	private static LispVal mopMakeInstanceHelperDefun(List<String> helperNames, List<LispVal> clauses, LispSymbol name,
-			LispSymbol args) {
-		String helperName = "%MMI-" + helperNames.size();
-		helperNames.add(helperName);
-		List<LispVal> condParts = new java.util.ArrayList<>();
-		condParts.add(new LispSymbol(LispNames.COND));
-		condParts.addAll(clauses);
-		condParts.add(listToCons(List.of(LispTrue.INSTANCE, LispNil.INSTANCE)));
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(helperName),
-				listToCons(List.of(name, args)), listToCons(condParts)));
-	}
-
 	/**
 	 * Whether the class descends from one of the seeded MOP base classes a program makes
 	 * instances of: {@code class} and {@code built-in-class} are not among them.
@@ -62801,15 +62719,15 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the generated {@code %mop-fill-slots} defun (plus its chunked
-	 * {@code %MOP-FILL-<n>} helpers and {@code %mop-initform-wanted-p}): the system
-	 * {@code shared-initialize} method's fill, called by the synthesized default and the
-	 * primaries of {@code mop-protocol.lisp}. One arm per registered class, storing, per
-	 * slot, the leftmost supplied initarg ({@code %mop-initarg-tail}, the protocol's
-	 * plist scanner) or, when the third argument (the slot-names: {@code t}, nil or a
-	 * list) selects the slot and it is still unbound, the slot's initform (CLHS 7.1.4).
-	 * The interpreter serves the same name as a registry-backed builtin, which stays
-	 * correct as its registry grows.
+	 * Builds the generated {@code %mop-fill-slots} defun (plus its chunked helpers and
+	 * {@code %mop-initform-wanted-p}): the system {@code shared-initialize} method's
+	 * fill, called by the synthesized default and the primaries of
+	 * {@code mop-protocol.lisp}. One arm per registered class, storing, per slot, the
+	 * leftmost supplied initarg ({@code %mop-initarg-tail}, the protocol's plist scanner)
+	 * or, when the third argument (the slot-names: {@code t}, nil or a list) selects the
+	 * slot and it is still unbound, the slot's initform (CLHS 7.1.4). The interpreter
+	 * serves the same name as a registry-backed builtin, which stays correct as its
+	 * registry grows.
 	 */
 	private static List<LispVal> mopFillSlotsDefuns(ClosRegistry closRegistry) {
 		LispSymbol obj = new LispSymbol("%mf_obj");
@@ -62876,13 +62794,14 @@ public final class LispMacroExpander {
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
 			if (clauseNodes >= 600) {
-				defuns.add(mopFillHelperDefun(helperNames, clauses, obj, args, initforms));
+				defuns.add(
+						classDispatchHelperDefun(LispNames.MOP_FILL_SLOTS, helperNames, clauses, obj, args, initforms));
 				clauses = new java.util.ArrayList<>();
 				clauseNodes = 0;
 			}
 		}
 		if (!clauses.isEmpty()) {
-			defuns.add(mopFillHelperDefun(helperNames, clauses, obj, args, initforms));
+			defuns.add(classDispatchHelperDefun(LispNames.MOP_FILL_SLOTS, helperNames, clauses, obj, args, initforms));
 		}
 		List<LispVal> orParts = new java.util.ArrayList<>();
 		orParts.add(new LispSymbol(LispNames.OR));
@@ -62929,19 +62848,6 @@ public final class LispMacroExpander {
 				makeIf(callOf(LispNames.LISTP, names), mvCall(LispNames.MEMBER, name, names), LispTrue.INSTANCE));
 	}
 
-	/** One {@code %MOP-FILL-<n>} helper: a cond over its chunk's per-class fill arms. */
-	private static LispVal mopFillHelperDefun(List<String> helperNames, List<LispVal> clauses, LispSymbol obj,
-			LispSymbol args, LispSymbol initforms) {
-		String helperName = "%MOP-FILL-" + helperNames.size();
-		helperNames.add(helperName);
-		List<LispVal> condParts = new java.util.ArrayList<>();
-		condParts.add(new LispSymbol(LispNames.COND));
-		condParts.addAll(clauses);
-		condParts.add(listToCons(List.of(LispTrue.INSTANCE, LispNil.INSTANCE)));
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(helperName),
-				listToCons(List.of(obj, args, initforms)), listToCons(condParts)));
-	}
-
 	/**
 	 * Whether the program references {@code %class-direct-subclasses} (the shim's
 	 * {@code closer-mop:class-direct-subclasses} lowers onto it) without defining it --
@@ -62960,10 +62866,10 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the generated {@code %class-direct-subclasses} defun (plus its chunked
-	 * {@code %CDS-<n>} static helpers, the registry-growth pattern): for a class
-	 * designator (a metaobject's name slot, or the name symbol), the metaobjects of every
-	 * class whose DIRECT superclasses contain it. Two sources, merged like the
-	 * interpreter's {@code ClosRegistry.directSubclassNames}: the runtime metaobject memo
+	 * static helpers, the registry-growth pattern): for a class designator (a
+	 * metaobject's name slot, or the name symbol), the metaobjects of every class whose
+	 * DIRECT superclasses contain it. Two sources, merged like the interpreter's
+	 * {@code ClosRegistry.directSubclassNames}: the runtime metaobject memo
 	 * ({@code %class-metaobjects%}) FIRST -- a driver-built metaclass instance may carry
 	 * superclasses a user {@code initialize-instance :around} INJECTED, which the static
 	 * registry never sees (mito's dao-class push) -- then the static registry's declared
@@ -62997,13 +62903,15 @@ public final class LispMacroExpander {
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
 			if (clauseNodes >= 600) {
-				defuns.add(classDirectSubclassesHelperDefun(helperNames, clauses, name));
+				defuns.add(classDispatchHelperDefun(LispNames.CLASS_DIRECT_SUBCLASSES_INTERNAL, helperNames, clauses,
+						name));
 				clauses = new java.util.ArrayList<>();
 				clauseNodes = 0;
 			}
 		}
 		if (!clauses.isEmpty()) {
-			defuns.add(classDirectSubclassesHelperDefun(helperNames, clauses, name));
+			defuns
+				.add(classDispatchHelperDefun(LispNames.CLASS_DIRECT_SUBCLASSES_INTERNAL, helperNames, clauses, name));
 		}
 		LispSymbol cls = new LispSymbol("%cds_class");
 		LispSymbol names = new LispSymbol("%cds_out");
@@ -63052,8 +62960,8 @@ public final class LispMacroExpander {
 	/**
 	 * Builds the generated {@code %class-default-initargs} defun: for a class designator
 	 * (a metaobject's name slot, or the name symbol), AMOP's {@code (initarg form
-	 * function)} list of a class with default initargs, over {@code %CDI-<n>} helpers
-	 * chunked like the {@code %class-direct-subclasses} ones.
+	 * function)} list of a class with default initargs, over helpers chunked like the
+	 * {@code %class-direct-subclasses} ones.
 	 */
 	private static List<LispVal> classDefaultInitargsDefuns(ClosRegistry closRegistry) {
 		LispSymbol name = new LispSymbol("%cdi_name");
@@ -63076,13 +62984,14 @@ public final class LispMacroExpander {
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
 			if (clauseNodes >= 600) {
-				defuns.add(classDispatchHelperDefun("%CDI-", helperNames, clauses, name));
+				defuns.add(classDispatchHelperDefun(LispNames.CLASS_DEFAULT_INITARGS_INTERNAL, helperNames, clauses,
+						name));
 				clauses = new java.util.ArrayList<>();
 				clauseNodes = 0;
 			}
 		}
 		if (!clauses.isEmpty()) {
-			defuns.add(classDispatchHelperDefun("%CDI-", helperNames, clauses, name));
+			defuns.add(classDispatchHelperDefun(LispNames.CLASS_DEFAULT_INITARGS_INTERNAL, helperNames, clauses, name));
 		}
 		LispSymbol cls = new LispSymbol("%cdi_class");
 		List<LispVal> orParts = new java.util.ArrayList<>();
@@ -63098,23 +63007,22 @@ public final class LispMacroExpander {
 		return defuns;
 	}
 
-	/** One {@code %CDS-<n>} helper: the static subclass NAMES of its chunk's classes. */
-	private static LispVal classDirectSubclassesHelperDefun(List<String> helperNames, List<LispVal> clauses,
-			LispSymbol name) {
-		return classDispatchHelperDefun("%CDS-", helperNames, clauses, name);
-	}
-
-	/** One chunk of a dispatch over a class's name, answering nil past its clauses. */
-	private static LispVal classDispatchHelperDefun(String prefix, List<String> helperNames, List<LispVal> clauses,
-			LispSymbol name) {
-		String helperName = prefix + helperNames.size();
+	/**
+	 * One chunk of {@code publicName}'s dispatch over a class, answering nil past its
+	 * clauses.
+	 * @param helperNames the chunks' names, the new one's added
+	 * @param params what the clauses read
+	 */
+	private static LispVal classDispatchHelperDefun(String publicName, List<String> helperNames, List<LispVal> clauses,
+			LispSymbol... params) {
+		String helperName = MintedName.PART.of(publicName, helperNames.size());
 		helperNames.add(helperName);
 		List<LispVal> condParts = new java.util.ArrayList<>();
 		condParts.add(new LispSymbol(LispNames.COND));
 		condParts.addAll(clauses);
 		condParts.add(listToCons(List.of(LispTrue.INSTANCE, LispNil.INSTANCE)));
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(helperName),
-				listToCons(List.<LispVal>of(name)), listToCons(condParts)));
+				listToCons(List.<LispVal>of(params)), listToCons(condParts)));
 	}
 
 	/** Builds a {@code (function name)} reference. */

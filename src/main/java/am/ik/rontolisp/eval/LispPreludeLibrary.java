@@ -7116,6 +7116,19 @@ public final class LispPreludeLibrary {
 				""");
 	}
 
+	/** The helpers of {@link #guardedRead} as its evaluating twin names them. */
+	private static final String RD_MARK_P_EVALUATING = "%RD-MARK-P-E";
+
+	private static final String RD_UNMARK_EVALUATING = "%RD-UNMARK-E";
+
+	private static final String RD_RESOLVE_EVALUATING = "%RD-RESOLVE-E";
+
+	private static final String RD_LABEL_ENTRY_EVALUATING = "%RD-LABEL-ENTRY-E";
+
+	private static final String RD_FIRST_EVALUATING = "%RD-FIRST-E";
+
+	private static final String RD_ORDERED_EVALUATING = "%RD-ORDERED-E";
+
 	/**
 	 * The source of a read that hands a text to {@code read}'s scanner with
 	 * {@code %rd-marks} bound and resolves the marker lists the scanner wrote: the
@@ -7130,8 +7143,7 @@ public final class LispPreludeLibrary {
 	 * @return the entry's source
 	 */
 	private static String guardedRead(String name, String marks, String evalArm) {
-		String suffix = evalArm.isEmpty() ? "" : "-e";
-		return """
+		String source = """
 				(defvar %rd-marks nil)
 				(defun NAME (%rgu-text)
 				  (let ((%rgu-read (let ((%rd-marks (cons MARKS 0)))
@@ -7214,13 +7226,14 @@ public final class LispPreludeLibrary {
 				"""
 			.replace("EVAL-ARM", evalArm.stripTrailing().isEmpty() ? "" : evalArm.stripTrailing() + "\n")
 			.replace("NAME", name)
-			.replace("MARKS", marks)
-			.replace("%rd-mark-p", "%rd-mark-p" + suffix)
-			.replace("%rd-unmark", "%rd-unmark" + suffix)
-			.replace("%rd-resolve", "%rd-resolve" + suffix)
-			.replace("%rd-label-entry", "%rd-label-entry" + suffix)
-			.replace("%rd-first", "%rd-first" + suffix)
-			.replace("%rd-ordered", "%rd-ordered" + suffix);
+			.replace("MARKS", marks);
+		return evalArm.isEmpty() ? source
+				: source.replace("%rd-mark-p", RD_MARK_P_EVALUATING)
+					.replace("%rd-unmark", RD_UNMARK_EVALUATING)
+					.replace("%rd-resolve", RD_RESOLVE_EVALUATING)
+					.replace("%rd-label-entry", RD_LABEL_ENTRY_EVALUATING)
+					.replace("%rd-first", RD_FIRST_EVALUATING)
+					.replace("%rd-ordered", RD_ORDERED_EVALUATING);
 	}
 
 	private static final Map<String, List<LispVal>> CACHE = new ConcurrentHashMap<>();

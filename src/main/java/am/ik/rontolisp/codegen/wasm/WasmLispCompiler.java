@@ -7946,12 +7946,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (!registryFuncIds.contains(i)) {
 					continue;
 				}
-				if (runTimeDispatchers.containsKey(defun.name)) {
+				WasmFunctionInfo function = Objects.requireNonNull(functions.get(defun.name));
+				// A dispatcher standing in for a built-in answers the built-in's name.
+				if (runTimeDispatchers.containsKey(defun.name) || runTimeDispatchers.containsValue(function)) {
 					continue;
 				}
 				// A name's row answers its last definition, the one its calls bind
 				// (.kb/core-representation.md): this module emits every body.
-				if (Objects.requireNonNull(functions.get(defun.name)).funcId() != i) {
+				if (function.funcId() != i) {
 					continue;
 				}
 				// funcId == defun index

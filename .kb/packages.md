@@ -193,9 +193,9 @@ Quicklisp systems.
   program's own already reads them as its own symbol, and widening resolution would put ~1,000
   more names under the read ahead and `definedClInternals`. Plain strings, not reflection
   (native image, Web Image); the census test (below) is the generator: it fails naming each name
-  missing or stale. Not covered: generated families (`%asdf-test-op-NAME`, `%EVAL-AHEAD-n`,
-  `%top-defun$NAME`) and `%` literals outside a constant. Measured before: of the 302 `LispNames`
-  names, a one-call `cl-user` definition diverged on the JVM for 36 (`%check-string` type-errors,
+  missing or stale. Not covered: `%asdf-test-op-NAME`, what the compiler
+  makes out of a named thing ("Names the compiler mints" below) and `%` literals outside a constant.
+  Measured before: of the 302 `LispNames` names, a one-call `cl-user` definition diverged on the JVM for 36 (`%check-string` type-errors,
   `%progv-genv` `NoSuchFieldError`, compiler casts) and on wasm for 40; a library helper is
   replaced on all four once the library is spliced (`bit-and` over `%bit-check-2`: interpreter and
   JVM `MAKE-ARRAY` type error, wasm traps). Census: no example, test or ci-spec program and no
@@ -205,6 +205,29 @@ the package's `%string-compare`); `ClRedefinitionWarningsTest#aClUserDefinitionO
 (the interpreter's read ahead and form-at-a-time noting; `ImplementationNames` against its census);
 `NoGcWasmCompilerTest#aConsumedPackageDeclarationIsDroppedRatherThanRefused` (a package's
 `wasm-import '%string`, `--no-gc` and wasm-GC, through the front end).
+
+### Names the compiler mints
+**A pass that makes a function or a variable out of a named thing names it through `MintedName`**:
+`%OWNER--role<n>`, the `%` after the owner's package and its one or two colons, the role in lower
+case -- `|%POINT--new|` (the constructor `make-instance` calls), `GEO:|%AREA--m0|` (a method's body),
+`|%%ERROR-RUNTIME--arm3|`, `|%M--row|`, `|%EVAL--ahead3-1|`. No symbol a standard read makes holds the
+role, so no program collides with it by accident, and `MintedName.read` gives owner and kind back. The
+resolver passes a qualified one through (`isMintedFromCanonical`): it is no symbol of the package's, and
+an exported owner's one colon would be refused. A program that writes such a name between bars has it
+resolved like any other, through a nickname or as an export. Everything that must tell such a name from the program's
+asks it: the registry rows
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A registry row is a name"),
+the baked package table (`ownSpellings`), `RedefinedDefuns`, `NestedDefunNamespace`,
+`CompiledAheadSite`, and the uncaught report, which names the owner (`UncaughtReport.functionName`: an
+initform fails `in POINT`, a macro `eval` expands `in GEO:M`; a form handed to `eval` in none).
+- **A name in the reader's case is the program's to define**, whatever it starts with. With the
+  constructor named `%MAKE-<class>`, on all four backends a program's own `(defun %make-point (a b) ..)`
+  after the class took its place (`make-instance` failed on the argument count), one ahead of the class
+  lost its own (`(%make-point 5 6)` made a default instance), and `(find-symbol "%MAKE-POINT")` found
+  it. ci-spec `make-instance-as-a-first-class-function`.
+- Kept as they are: a structure's constructor and accessors (names the program is told of), the
+  `(setf f)` functions' `%setf-F`, `%asdf-test-op-<system>`, the segments of a name dispatch
+  (`<base>-<k>`, call-only) and the `rontolisp::%make-<record>` the Java front end gives its records.
 
 ## External vs internal (`:` / `::`)
 - `cl` exports `CL_EXTERNALS` (= `CL_SYMBOLS` minus `CL_INTERNALS`, plus `CL_EXPORTED_ONLY` and the

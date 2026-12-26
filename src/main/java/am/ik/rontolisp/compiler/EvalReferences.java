@@ -21,6 +21,7 @@ import am.ik.rontolisp.LispStructLiteral;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.UiopExports;
@@ -564,11 +565,12 @@ public final class EvalReferences {
 						&& !user.held.contains(member(name))) {
 					continue;
 				}
-				LispVal row = macros.row(name, MACRO_ROW_PREFIX + byName.size());
+				String rowName = MintedName.MACRO_ROW.of(name);
+				LispVal row = macros.row(name, rowName);
 				if (row == null) {
 					continue;
 				}
-				byName.put(dispatchName(name), MACRO_ROW_PREFIX + byName.size());
+				byName.put(dispatchName(name), rowName);
 				rowDefinitions.add(row);
 				user.code(row);
 				grew = true;
@@ -591,8 +593,6 @@ public final class EvalReferences {
 		}
 		return names;
 	}
-
-	private static final String MACRO_ROW_PREFIX = "%EVAL-USER-ROW-";
 
 	/**
 	 * The spelling the dispatch compares a name with: a name of {@code cl-user}

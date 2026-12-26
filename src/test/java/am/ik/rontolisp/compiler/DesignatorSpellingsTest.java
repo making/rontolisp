@@ -1,8 +1,16 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 
+import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.MintedName;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -113,17 +121,54 @@ class DesignatorSpellingsTest {
 
 	@Test
 	void aProgramThatReadsNamesAsksForTheFunctionsItIsToldOf() {
-		// The program's own, the documented ones, and those the eval runtime calls.
-		assertThat(List.of("FN", "%FN", "PKG::%FN", "CAR", "RONTOLISP:JSON-PARSE", "%EVAL-EXPANSION"))
+		// The program's own, the documented ones, and those the eval runtime calls. The
+		// reader upcases what a program writes, so none of these is the compiler's.
+		assertThat(List.of("FN", "%FN", "PKG::%FN", "%MAKE-FN", "PKG::%FN--M0", "%FN--NEW", "CAR",
+				"RONTOLISP:JSON-PARSE", "%EVAL-EXPANSION"))
 			.allMatch(name -> DesignatorSpellings.arrivesUnspelled(name, Set.of()));
-		// The bundled Lisp's own, and what a defmethod becomes.
-		assertThat(List.of("%SUBTYPEP-RUNTIME", "RONTOLISP::%JSON-PARSE", "%FN--m0", "PKG::%FN--m12"))
+		// The bundled Lisp's own.
+		assertThat(List.of("%SUBTYPEP-RUNTIME", "RONTOLISP::%JSON-PARSE", "%RD-FIRST-E"))
 			.noneMatch(name -> DesignatorSpellings.arrivesUnspelled(name, Set.of()));
+		// What the compiler makes of a name: a method's body, a class's constructor, the
+		// parts of a shared dispatch. A report calls each by the name it was made of.
+		for (MintedName kind : MintedName.values()) {
+			for (String owner : List.of("FN", "%FN", "PKG:FN", "PKG::FN", "PKG::%FN", "%setf-PKG:FN")) {
+				for (String name : List.of(kind.of(owner), kind.of(owner, 12), kind.of(owner, "3-1"))) {
+					assertThat(DesignatorSpellings.arrivesUnspelled(name, Set.of())).as(name).isFalse();
+					assertThat(kind.ownerOf(name)).as(name).isEqualTo(owner);
+				}
+			}
+		}
+		assertThat(List.of(MintedName.METHOD.of("PKG:FN", 0), MintedName.CONSTRUCTOR.of("FN")))
+			.containsExactly("PKG:%FN--m0", "%FN--new");
+		// So a program's definitions add the functions they name to its own, whatever
+		// else they expand to.
+		List<LispVal> expanded = LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString("""
+				(defclass p () ((x :initarg :x :accessor p-x) (s :allocation :class :initform 1 :accessor p-s)))
+				(defclass q (p) ((s :allocation :instance :initform 2 :accessor p-s)))
+				(define-condition c (error) ((w :initarg :w :reader c-w)))
+				(defgeneric area (s) (:method ((s p)) 1))
+				(defmethod initialize-instance :after ((s p) &key) s)
+				(defun f (n &rest args)
+				  (list (ignore-errors (error n)) (signal n) (warn n) (make-condition n)
+				        (change-class (apply #'make-instance n args) n) (allocate-instance (find-class n))
+				        (slot-value n n) (setf (slot-value n n) 1) (slot-boundp n n) (p-s n)))
+				(f (intern "C"))
+				"""), new HashMap<>(), new ClosRegistry());
+		assertThat(expanded.stream()
+			.filter(form -> form instanceof LispCons cons && cons.car() instanceof LispSymbol operator
+					&& LispNames.DEFUN.equals(operator.name()))
+			.map(defun -> ((LispSymbol) ((LispCons) ((LispCons) defun).cdr()).car()).name())
+			.filter(name -> DesignatorSpellings.arrivesUnspelled(name, Set.of()))).containsExactlyInAnyOrder("P-X",
+					"%setf-P-X", "P-S", "%setf-P-S", "C-W", "AREA", "F", "INITIALIZE-INSTANCE", "SHARED-INITIALIZE",
+					"ALLOCATE-INSTANCE", "FIND-CLASS");
 		// A function the program defines in a built-in package, which its source writes.
 		Set<String> written = RuntimeNameProducers.writtenInternals(LispReader
 			.readAllFromString("(defun rontolisp::%mine (x) x) (in-package :rontolisp) (defun %own () #(%held))"));
 		assertThat(written).containsExactlyInAnyOrder("%MINE", "%OWN", "%HELD");
 		assertThat(DesignatorSpellings.arrivesUnspelled("RONTOLISP::%MINE", written)).isTrue();
+		// One a language that keeps the case of names spells as the compiler would.
+		assertThat(DesignatorSpellings.arrivesUnspelled("%fn--new", Set.of("%fn--new"))).isTrue();
 	}
 
 }

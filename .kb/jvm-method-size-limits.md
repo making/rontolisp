@@ -332,7 +332,7 @@ byte writer and the pool's own storage. Per-slice history lives in git history.
 - Registry-proportional expansions (computed `typep` 37 KB/site, runtime `subtypep` 59 KB,
   computed-`error` dispatch 90 KB) are shared injected defuns over quoted DATA tables
   ([clos.md](clos.md)). A cond over every condition class lowers to NESTED ifs and hit the
-  BRANCH limit at ~195 bytes/class — hence chained dispatch (`%error-runtime` -> `%ER-1` -> ...,
+  BRANCH limit at ~195 bytes/class — hence chained dispatch (`%error-runtime` -> its next part -> ...,
   `chainedDispatchDefuns`, all four backends). Ambiguous literal `slot-value` outlines onto
   `%slot-value(-set)-runtime`.
 - `_invoke_<arity>` (66 KB at arity 9) and the spread `_invoke_v` are split by

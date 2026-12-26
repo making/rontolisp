@@ -316,7 +316,7 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   - **the corpus dump compiled as ONE program** (the JVM, 2026-12-25; it stopped at
     `#<circular literal>` before): a literal form compiled ahead that the compile refuses
     and reruns without (`.kb/eval-runtime.md`) is in the dump, the first run's IR --
-    `(DEFUN %EVAL-AHEAD-206 NIL (DEFSTRUCT (SO-BAD (:INITIAL-OFFSET 1)) A))`, ci-spec
+    `(DEFUN |%EVAL--ahead206| NIL (DEFSTRUCT (SO-BAD (:INITIAL-OFFSET 1)) A))`, ci-spec
     `defstruct-options` -- and is an error to the compile reading it. With that site written
     back as `eval` the dump compiles, and its run stops making progress in
     `gray-stream-operators-as-function-values` (case 28), which answers right from its own

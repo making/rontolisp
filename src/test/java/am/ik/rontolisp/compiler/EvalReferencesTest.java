@@ -11,6 +11,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.reader.LispReader;
@@ -275,7 +276,9 @@ class EvalReferencesTest {
 			}
 
 			public LispVal row(String name, String rowName) {
-				return LispReader.readAllFromString("(defun " + rowName + " (args env) (list 'n args))").get(0);
+				return LispReader
+					.readAllFromString("(defun " + new LispSymbol(rowName).print() + " (args env) (list 'n args))")
+					.get(0);
 			}
 
 			public LispVal trailing(LispVal form) {
@@ -284,19 +287,20 @@ class EvalReferencesTest {
 		};
 		// m's row spells n, so n comes along; a library's lib is no spelling of the
 		// program's, and another package's m is another macro.
-		assertThat(rows("(eval (list 'm 1))", macros)).containsExactly("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1");
+		assertThat(rows("(eval (list 'm 1))", macros)).containsExactly("M", "N");
 		assertThat(rows("(defpackage :app (:use :cl)) (in-package :app) (eval (list 'm 1))", macros))
-			.containsExactly("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1", "%EVAL-USER-ROW-2");
-		assertThat(rows("(eval (read))", macros)).containsExactly("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1",
-				"%EVAL-USER-ROW-2");
+			.containsExactlyInAnyOrder("M", "N", "APP::M");
+		assertThat(rows("(eval (read))", macros)).containsExactlyInAnyOrder("M", "N", "APP::M");
 	}
 
+	/** The macros {@code source} is given a row of. */
 	private static List<String> rows(String source, UserMacroRows macros) {
 		List<String> rows = new ArrayList<>();
 		for (LispVal form : EvalReferences.process(LispReader.readAllFromString(source), macros, Set.of())) {
 			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispSymbol name && name.name().startsWith("%EVAL-USER-ROW-")) {
-				rows.add(name.name());
+					&& rest.car() instanceof LispSymbol name
+					&& MintedName.MACRO_ROW.ownerOf(name.name()) instanceof String macro) {
+				rows.add(macro);
 			}
 		}
 		return rows;

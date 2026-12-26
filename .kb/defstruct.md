@@ -329,7 +329,7 @@ Expansion is POST-resolution and sees only the resolved name, so:
   name drops a definition a kept call site needs.
 
 ## The case of the derived names
-The affixes are the literal `MAKE-`, `-P`, `COPY-` (a class's `%MAKE-`), and the struct and slot names are
+The affixes are the literal `MAKE-`, `-P`, `COPY-`, and the struct and slot names are
 taken as they are, as in SBCL 2.2.9: `(defstruct |low| |x|)` defines `|MAKE-low|`, `|low-P|`, `|COPY-low|`,
 `|low-x|`, and `(defstruct pt |y|)` defines `|PT-y|`. Until 2026-11-05 `LispMacroExpander.affixFor` guessed a
 case from the name, for lowercase-authored internal sources; none remained (every reader upcases, and the
