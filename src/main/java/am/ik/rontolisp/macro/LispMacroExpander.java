@@ -44024,7 +44024,17 @@ public final class LispMacroExpander {
 		}
 		else {
 			makeParts.add(new LispSymbol(LispNames.INITIAL_ELEMENT_KEYWORD));
-			makeParts.add(initExpr != null ? initExpr : callOf(LispNames.ARRAY_DEFAULT_ELEMENT, a));
+			if (initExpr == null) {
+				makeParts.add(callOf(LispNames.ARRAY_DEFAULT_ELEMENT, a));
+			}
+			else if (initExpr instanceof am.ik.rontolisp.LispChar) {
+				makeParts.add(initExpr);
+			}
+			else {
+				// A character where the adjusted array is a string: the check is
+				// ADJUST-ARRAY's, not the make-array the adjustment lowers to.
+				makeParts.add(checkedElement(initExpr, LispNames.ADJUST_ARRAY, a));
+			}
 		}
 		makeParts.add(new LispSymbol(LispNames.FILL_POINTER_KEYWORD));
 		makeParts.add(fp);
@@ -44816,13 +44826,17 @@ public final class LispMacroExpander {
 		return makeIf(callOf(LispNames.STRINGP, x), stringIdentityOrCopy(x, simpleString), result);
 	}
 
-	// (let ((acc nil)) (dolist (c list) (setq acc (cons (%check-character c nil) acc)))
+	// (let ((acc nil)) (dolist (c list) (setq acc (cons (%check-character c op) acc)))
 	// (%reversed-chars-to-string acc)): the characters of a list as one string, built
-	// once, an element that is no character its type-error.
+	// once, an element that is no character the type-error of op (unnamed for null).
 	private static LispVal stringOfList(LispVal list) {
+		return stringOfList(list, null);
+	}
+
+	private static LispVal stringOfList(LispVal list, @Nullable String operator) {
 		LispSymbol c = new LispSymbol("__coerce_c");
 		LispSymbol acc = new LispSymbol("__coerce_acc");
-		LispVal push = mvCall(LispNames.SETQ, acc, mvCall(LispNames.CONS, checkedCharacter(c), acc));
+		LispVal push = mvCall(LispNames.SETQ, acc, mvCall(LispNames.CONS, checkedCharacter(c, operator), acc));
 		return makeLet(acc.name(), LispNil.INSTANCE,
 				listToCons(List.of(new LispSymbol(LispNames.PROGN),
 						listToCons(List.of(new LispSymbol(LispNames.DOLIST), listToCons(List.of(c, list)), push)),
@@ -44838,7 +44852,14 @@ public final class LispMacroExpander {
 	// (%check-character form nil): an element of a string being built, or the unnamed
 	// CHARACTER type-error -- the helper the conversions share serves any operator.
 	private static LispVal checkedCharacter(LispVal form) {
-		return mvCall(LispNames.CHECK_CHARACTER_INTERNAL, form, LispNil.INSTANCE);
+		return checkedCharacter(form, null);
+	}
+
+	// (%check-character form 'operator): a value a string's constructor stores, a
+	// character always -- unnamed when operator is null.
+	public static LispVal checkedCharacter(LispVal form, @Nullable String operator) {
+		return mvCall(LispNames.CHECK_CHARACTER_INTERNAL, form,
+				operator == null ? LispNil.INSTANCE : quoteOf(operator));
 	}
 
 	/**
@@ -52966,6 +52987,24 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether a {@code make-array} dims form allocates a rank-1 array when that is a
+	 * compile-time fact: {@code TRUE} when it is rank 1 whatever its value, {@code FALSE}
+	 * for a literal rank-0 or rank 2+ shape, and {@code null} when only the run-time
+	 * value says (a variable, or a call but a number-valued operand's).
+	 * @param dimsExpr the dimensions expression
+	 * @return true, false, or null
+	 */
+	public static @Nullable Boolean rankOneDimensionSpec(LispVal dimsExpr) {
+		if (isRankOneDimensionSpec(dimsExpr)) {
+			return Boolean.TRUE;
+		}
+		if (isLiteralMultiDimensionSpec(dimsExpr) || isLiteralRankZeroDimensionSpec(dimsExpr)) {
+			return Boolean.FALSE;
+		}
+		return null;
+	}
+
+	/**
 	 * Builds the fill of a compiled {@code make-array :initial-contents} whose RANK is
 	 * only known at run time: the dims value, an integer or a list of them, is walked
 	 * depth first over an explicit stack of {@code (sequence . dims-suffix)} entries --
@@ -53862,13 +53901,16 @@ public final class LispMacroExpander {
 		}
 		// (let* ((__mca_n n) (__mca_c c) (__mca_d dimension) (__mca_l length))
 		// (if (/= __mca_l __mca_d) (error ...))
-		// (if (stringp __mca_c) (subseq __mca_c 0) (coerce __mca_c 'string)))
+		// (if (stringp __mca_c) (subseq __mca_c 0) (%str-fresh <string of __mca_c>)))
+		// where the conversion's elements are checked to be characters under
+		// MAKE-ARRAY: coerce's own check is unnamed.
 		LispSymbol nVar = new LispSymbol("__mca_n");
 		LispSymbol cVar = new LispSymbol("__mca_c");
 		LispSymbol dVar = new LispSymbol("__mca_d");
 		LispSymbol lVar = new LispSymbol("__mca_l");
 		LispVal copy = fmtCall(LispNames.SUBSEQ, cVar, new LispInteger(0));
-		LispVal convert = fmtCall(LispNames.COERCE, cVar, quoteOf("STRING"));
+		LispVal elements = makeIf(callOf(LispNames.LISTP, cVar), cVar, vectorElementsOrTypeError(cVar, true));
+		LispVal convert = callOf(LispNames.STR_FRESH, stringOfList(elements, LispNames.MAKE_ARRAY));
 		LispVal body = makeProgn(List.of(initialContentsShapeCheck(lVar, dVar, new LispInteger(0)),
 				makeIf(callOf(LispNames.STRINGP, cVar), copy, convert)));
 		// The dims form is an integer or a one-element list here: a literal multi-element

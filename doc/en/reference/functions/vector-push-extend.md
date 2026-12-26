@@ -2,7 +2,7 @@
 
 `(vector-push-extend value vector &optional extension)`
 
-Like [`vector-push`](vector-push.md), but when the vector is full it grows the backing storage instead of returning nil, so the push always succeeds and the new index is returned. Any vector with a fill pointer can be grown, whether or not it was created `:adjustable` (matching common practice; [`adjustable-array-p`](adjustable-array-p.md) reports the flag verbatim). A vector without a fill pointer signals a `type-error` ([`fill-pointer`](fill-pointer.md)).
+Like [`vector-push`](vector-push.md), but when the vector is full it grows the backing storage instead of returning nil, so the push always succeeds and the new index is returned. Any vector with a fill pointer can be grown, whether or not it was created `:adjustable` (matching common practice; [`adjustable-array-p`](adjustable-array-p.md) reports the flag verbatim). A vector without a fill pointer signals a `type-error` ([`fill-pointer`](fill-pointer.md)). A character vector refuses a `value` that is no character: a `type-error` naming `vector-push-extend`, with the value as datum and `character` as expected type; the check comes before any growth, so the vector is left as it was.
 
 `extension` is the number of elements to grow by, added to the capacity verbatim. Without it the capacity DOUBLES (a zero-capacity vector grows to 1), so a push loop stays linear in the number of pushes. The new capacity is the same on every backend and is observable through [`array-dimension`](array-dimension.md).
 
