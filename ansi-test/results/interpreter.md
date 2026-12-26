@@ -2,41 +2,41 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,431 / 21,891 tests pass (88.8%)** -- 1,249 fail, 1,211 signal an error.
+**20,850 / 21,903 tests pass (95.2%)** -- 748 fail, 305 signal an error.
 
-0 top-level forms could not be read, 19 could not be evaluated, 4 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 1 could not be evaluated, 5 did not terminate; every test those forms would have defined is missing from the counts above.
 
-A further 7 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
+A further 0 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
 
 | chapter | tests | pass | fail | error | pass rate | top-level forms lost |
 |---|---:|---:|---:|---:|---:|---:|
-| arrays | 1,356 | 1,333 | 3 | 20 | 98.3% | 0 |
-| characters | 259 | 233 | 4 | 22 | 90.0% | 0 |
-| conditions | 673 | 604 | 28 | 41 | 89.7% | 0 |
-| cons | 1,882 | 1,767 | 66 | 49 | 93.9% | 0 |
-| data-and-control-flow | 1,428 | 1,328 | 38 | 62 | 93.0% | 0 |
-| environment | 210 | 142 | 11 | 57 | 67.6% | 0 |
-| eval-and-compile | 306 | 262 | 22 | 22 | 85.6% | 0 |
-| files | 87 | 37 | 10 | 40 | 42.5% | 0 |
-| hash-tables | 157 | 145 | 6 | 6 | 92.4% | 2 |
-| iteration | 843 | 777 | 44 | 22 | 92.2% | 0 |
+| arrays | 1,356 | 1,354 | 2 | 0 | 99.9% | 0 |
+| characters | 259 | 255 | 4 | 0 | 98.5% | 0 |
+| conditions | 673 | 615 | 21 | 37 | 91.4% | 0 |
+| cons | 1,882 | 1,875 | 7 | 0 | 99.6% | 0 |
+| data-and-control-flow | 1,428 | 1,392 | 21 | 15 | 97.5% | 0 |
+| environment | 210 | 157 | 13 | 40 | 74.8% | 0 |
+| eval-and-compile | 306 | 287 | 17 | 2 | 93.8% | 0 |
+| files | 87 | 63 | 10 | 14 | 72.4% | 0 |
+| hash-tables | 157 | 156 | 1 | 0 | 99.4% | 1 |
+| iteration | 843 | 792 | 46 | 5 | 94.0% | 0 |
 | misc | 740 | 734 | 6 | 0 | 99.2% | 0 |
-| numbers | 1,444 | 1,259 | 99 | 86 | 87.2% | 3 |
-| objects | 846 | 617 | 122 | 107 | 72.9% | 11 |
-| packages | 500 | 444 | 32 | 24 | 88.8% | 0 |
-| pathnames | 215 | 144 | 27 | 44 | 67.0% | 0 |
-| printer | 2,437 | 1,926 | 345 | 166 | 79.0% | 4 |
+| numbers | 1,443 | 1,344 | 95 | 4 | 93.1% | 1 |
+| objects | 847 | 731 | 71 | 45 | 86.3% | 1 |
+| packages | 500 | 464 | 19 | 17 | 92.8% | 0 |
+| pathnames | 215 | 193 | 21 | 1 | 89.8% | 0 |
+| printer | 2,444 | 2,285 | 151 | 8 | 93.5% | 2 |
 | rctest | 0 | 0 | 0 | 0 | 0.0% | 0 |
-| reader | 670 | 581 | 48 | 41 | 86.7% | 1 |
-| sequences | 3,287 | 3,187 | 36 | 64 | 97.0% | 0 |
-| streams | 801 | 709 | 41 | 51 | 88.5% | 0 |
-| strings | 509 | 458 | 47 | 4 | 90.0% | 1 |
-| structures | 1,394 | 1,140 | 57 | 197 | 81.8% | 0 |
-| symbols | 1,145 | 1,102 | 20 | 23 | 96.2% | 0 |
-| system-construction | 77 | 31 | 0 | 46 | 40.3% | 0 |
-| types-and-classes | 625 | 471 | 137 | 17 | 75.4% | 1 |
-| shared auxiliary files | | | | | | 7 |
-| **total** | **21,891** | **19,431** | **1,249** | **1,211** | **88.8%** | **30** |
+| reader | 674 | 639 | 7 | 28 | 94.8% | 0 |
+| sequences | 3,287 | 3,265 | 2 | 20 | 99.3% | 0 |
+| streams | 802 | 781 | 10 | 11 | 97.4% | 0 |
+| strings | 509 | 471 | 15 | 23 | 92.5% | 0 |
+| structures | 1,394 | 1,344 | 50 | 0 | 96.4% | 0 |
+| symbols | 1,145 | 1,121 | 19 | 5 | 97.9% | 0 |
+| system-construction | 77 | 43 | 8 | 26 | 55.8% | 0 |
+| types-and-classes | 625 | 489 | 132 | 4 | 78.2% | 1 |
+| shared auxiliary files | | | | | | 0 |
+| **total** | **21,903** | **20,850** | **748** | **305** | **95.2%** | **6** |
 
 ## Most frequent failure reasons
 
@@ -44,46 +44,46 @@ One row per test.
 
 | tests | reason |
 |---:|---|
-| 277 | `The variable *MINI-UNIVERSE* is unbound` |
-| 214 | `The variable *UNIVERSE* is unbound` |
-| 21 | `The function WITH-CONDITION-RESTARTS is undefined` |
+| 22 | `X: The value #() is not of type (X X X X)` |
+| 22 | `compile-file is not supported (no file compiler: a program is compiled whole)` |
+| 21 | `The function CL-TEST::WITH-CONDITION-RESTARTS is undefined` |
 | 20 | `Invalid syntax after #: a` |
-| 20 | `compile-file is not supported (no file compiler: a program is compiled whole)` |
-| 19 | `Tail is X, length should be 1` |
-| 17 | `compile-file-pathname is not supported (no file compiler: nothing names its output)` |
-| 14 | `The function DISASSEMBLE is undefined` |
-| 14 | `The function UNTRACE is undefined` |
-| 12 | `Function expects 1 argument, got 3` |
-| 12 | `Tail is (X), length should be 0` |
-| 12 | `X: no package named X` |
-| 12 | `format: not enough arguments for directive ~a` |
-| 11 | `No applicable method: X on X` |
-| 11 | `X: unsupported option :X` |
-| 11 | `make-sequence: unsupported result type #X :X X :X X :X X :X X :X X` |
-| 10 | `X: no clause matches 1` |
-| 9 | `The function FILE-AUTHOR is undefined` |
-| 9 | `The function MAKE-SBT-16 is undefined` |
-| 8 | `<: The value X is not of type X` |
+| 18 | `compile-file-pathname is not supported (no file compiler: nothing names its output)` |
+| 14 | `The function CL-TEST::DISASSEMBLE is undefined` |
+| 14 | `The function CL-TEST::UNTRACE is undefined` |
+| 11 | `The function CL-TEST::FILE-AUTHOR is undefined` |
+| 11 | `X: no such package: X` |
+| 10 | `The value #X :X X :X X :X X :X X :X X is not of type X` |
 | 8 | `Can't get random element of type X` |
-| 8 | `The function MAKE-STRUCT-TEST-31 is undefined` |
-| 8 | `The function MAKE-STRUCT-TEST-65 is undefined` |
-| 8 | `The function MAKE-STRUCT-TEST-66 is undefined` |
-| 8 | `X: The value #<function X is not of type X` |
-| 8 | `format: not enough arguments for directive ~v` |
-| 7 | `The function CL-TEST::SBT-09-A is undefined` |
-| 7 | `X expects a pathname designator` |
-| 7 | `X: The value #<lambda> is not of type X` |
-| 7 | `end of file` |
-| 6 | `Function expects at least 3 arguments, got 1` |
+| 7 | `X: The value #() is not of type X` |
 | 6 | `Invalid syntax after #: (` |
-| 6 | `The assertion (X S X) failed.` |
-| 6 | `There is no method on #<function X with qualifiers X and specializers (#X :X T :X X :X X :X X :X X).` |
-| 6 | `X: cannot open file file-length.txt` |
-| 6 | `X: there is no class named X` |
-| 5 | `The function CL-TEST::SBT-14-A is undefined` |
-| 5 | `The function NEXT-METHOD-P is undefined` |
-| 5 | `The function REGRESSION-TEST::MY-AREF is undefined` |
-| 5 | `The function ROOM is undefined` |
+| 5 | `The function CL-TEST::ROOM is undefined` |
+| 5 | `X: no clause matches 1` |
+| 4 | `The assertion X::X failed.` |
+| 4 | `The function CL-TEST::INVOKE-RESTART-INTERACTIVELY is undefined` |
+| 4 | `X: The value 1 is not of type (X 0 (1))` |
+| 4 | `X: cannot open file scratch/foo.txt` |
+| 4 | `upgraded-complex-part-type cannot upgrade #X :X X :X X :X X :X X :X X` |
+| 3 | `The assertion (X (X X::X) 'X) failed.` |
+| 3 | `The methods of X cannot be added or removed at run time under its method combination X::X, which define-method` |
+| 3 | `X: no clause matches A` |
+| 3 | `X: no clause matches X` |
+| 2 | `LispEvalException: X: no enclosing tagbody holds the tag X` |
+| 2 | `No active restart: X` |
+| 2 | `The function CL-TEST::%F is undefined` |
+| 2 | `The function CL-TEST::INSPECT is undefined` |
+| 2 | `The value (X X X) is not of type X` |
+| 2 | `The value X is not of type X` |
+| 2 | `UnsupportedOperationException: X qualifier is not supported (only :before/:after/:around/append): X in (X X::X` |
+| 2 | `X: The value X::X is not of type X` |
+| 2 | `X: no clause matches T` |
+| 1 | `#X :X X :X X` |
+| 1 | `#X cannot be printed readably.` |
+| 1 | `(setf symbol-function) expects a symbol name, got 0` |
+| 1 | `+: The value X::B is not of type X` |
+| 1 | `>: The value (X::X . X::Y) is not of type X` |
+| 1 | `>: The value X::C is not of type X` |
+| 1 | `Invalid syntax after #: A` |
 
 ## Top-level forms lost
 
@@ -91,11 +91,6 @@ One row per top-level form of a chapter's own files; a lost form costs every tes
 
 | forms | reason |
 |---:|---|
-| 10 | `The function COMPILE-AND-LOAD is undefined` |
-| 4 | `The function COMPILE-AND-LOAD* is undefined` |
-| 2 | `The variable *UNIVERSE* is unbound` |
-| 1 | `LispEvalException: X :metaclass expects a class name: (X X (X) X (:X 'X))` |
-| 1 | `The variable LOOKUP-TABLE is unbound` |
 | 1 | `UnsupportedOperationException: X :method-combination supports the X short forms only (progn/and/orXlist/nconc/` |
 
 ## Shared auxiliary forms lost
@@ -104,9 +99,4 @@ Forms of the auxiliary files every chapter loads, counted once.
 
 | forms | reason |
 |---:|---|
-| 2 | `LispEvalException: X cannot redefine the standard operator X` |
-| 2 | `The variable *METHODS* is unbound` |
-| 1 | `LispEvalException: There is no method on #<function X with qualifiers X and specializers (#X :X X :X X :X X :X` |
-| 1 | `The variable *CLASSES* is unbound` |
-| 1 | `The variable *UNIVERSE* is unbound` |
 
