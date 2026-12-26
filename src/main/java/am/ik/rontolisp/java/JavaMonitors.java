@@ -143,33 +143,30 @@ public final class JavaMonitors {
 	 * and where it calls a function it does not name by every function that is a value.
 	 */
 	private static Predicate<LispVal> asking(List<LispVal> forms) {
-		Map<String, Set<String>> functions = new HashMap<>();
+		Map<String, List<String>> callers = new HashMap<>();
 		Set<String> values = new HashSet<>();
 		for (LispVal form : forms) {
 			Set<String> called = new HashSet<>();
 			called(form, called, values, false);
 			if (is(form, "DEFUN") && elements(form).get(1) instanceof LispSymbol name) {
-				functions.put(name.name(), called);
+				called.forEach(callee -> callers.computeIfAbsent(callee, key -> new ArrayList<>()).add(name.name()));
 			}
 		}
-		Set<String> asking = new HashSet<>(Set.of(HELD));
-		int found;
-		do {
-			found = asking.size();
-			if (!Collections.disjoint(values, asking)) {
-				asking.add(FUNCALL);
-			}
-			functions.forEach((name, called) -> {
-				if (!Collections.disjoint(called, asking)) {
-					asking.add(name);
+		Set<String> asking = new HashSet<>();
+		Deque<String> found = new ArrayDeque<>(List.of(HELD));
+		while (!found.isEmpty()) {
+			String function = found.remove();
+			if (asking.add(function)) {
+				found.addAll(callers.getOrDefault(function, List.of()));
+				if (values.contains(function)) {
+					found.add(FUNCALL);
 				}
-			});
+			}
 		}
-		while (asking.size() > found);
 		return form -> {
 			Set<String> called = new HashSet<>();
 			called(form, called, new HashSet<>(), false);
-			return !Collections.disjoint(called, asking);
+			return called.stream().anyMatch(asking::contains);
 		};
 	}
 
