@@ -1810,7 +1810,7 @@ budget's unit.
   to itself are taken). Deployed so (2026-12-17, `mvn package` of each pom, wrangler
   4.173.1): `rest-controller` 2,889.51 KiB / gzip 1,044.88, `hello-mvcfn-spring` 2,406.28 /
   878.54; `/` 200 and `/nope` 404 from the public addresses. With the boxed constants once
-  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A boxed constant
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A constant
   once"; `mvn package` on integration 4f042c60f): `rest-controller` 2,941,070 / 1,054,210,
   `hello-mvcfn-spring` 2,448,268 / 887,611, deployed so (2026-12-17, wrangler 4.173.1:
   2,877.99 KiB / gzip 1,045.79, 2,396.73 / 878.14; the same answers). With the bodies the
@@ -2846,7 +2846,7 @@ budget's unit.
     `WasmLocalSink` 1.7, `WasmInliner` 1.2, `WasmPeephole` 1.2, `WasmUnusedParams` 0.9,
     `WasmDataPack` 0.9, `WasmLocalOrder`/`Coalesce`/`BracketedCalls` 0.9,
     `WasmLiteralTable` 0.8, `WasmTreeShaker` 0.8, `WasmNullTests` + `WasmCheckedReads` 0.7,
-    `WasmI31Constants` 0.8, `WasmWriteOnlyGlobals` 0.3, `WasmUntargetedBlocks` 0.3,
+    `WasmSharedConstants` 0.8, `WasmWriteOnlyGlobals` 0.3, `WasmUntargetedBlocks` 0.3,
     `WasmCastMisses` 0.1; GC pauses 3.0 s within those.
   - **Per-function scans of the shake on threads (kept 2026-12-20)**: `WasmParallel` splits
     the defined functions into contiguous ranges on up to 8 threads (stack 16 MiB, the
@@ -2867,7 +2867,7 @@ budget's unit.
     body loops of `WasmPeephole` (both passes), `WasmDeadGlobalStores` (decode, `Fn`,
     rewrite), `WasmUnusedParams` (decode, trace, rewrite), `WasmLocalSink`,
     `WasmLocalCopies`, `WasmLocalCoalesce`, `WasmLocalOrder`, `WasmBracketedCalls` (site
-    scan), `WasmI31Constants` (reference scan, site scan, rewrite), `WasmLiteralTable`
+    scan), `WasmSharedConstants` (reference scan, site scan, rewrite), `WasmLiteralTable`
     (reference scan), `WasmCastMisses`, `WasmUntargetedBlocks`, `WasmNullTests`,
     `WasmCheckedReads` and `WasmI31Arguments` (scans, rewrite); each writes its ordinal's
     slot and the pass gathers in ordinal order. `WasmOutliner`'s window counts stay one

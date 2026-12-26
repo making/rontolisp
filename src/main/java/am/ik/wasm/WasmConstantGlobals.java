@@ -215,7 +215,7 @@ public final class WasmConstantGlobals {
 	// of it in a body, where a run of instructions is a call: the build is cold code,
 	// whose runs WasmOutliner takes at the speed levels too. There the boxed integers say
 	// how long it is, each by its bytes beyond the two a shared one is read in
-	// (WasmI31Constants).
+	// (WasmSharedConstants).
 	private static boolean fits(List<Instr> build, boolean runs) {
 		if (runs) {
 			return build.get(build.size() - 1).end - build.get(0).start <= LARGEST_BESIDE_RUNS;
