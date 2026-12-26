@@ -55,15 +55,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * same {@code handle-request} export, so it emits the same file byte for byte. That is
  * asserted rather than assumed -- every directory in a family is pinned against the one
  * derived string. (Verified: each example's own build writes its file unchanged.) The one
- * fact beyond the declarations is which host hooks survive {@code --optimize}; every
- * example here but three both draws and reads the clock, so it keeps both, as these
- * unoptimized builds do. The exceptions are the Ring Worker and the two Java ones: the
- * transport reads the clock and nothing in the program draws, so their
- * {@code --optimize=size} builds keep only {@code __ronto_set_time}. The Java two are
- * pinned against the answering reactor's own shaken build; the Ring one against
- * {@code examples/clojure/ring-hello.clj} itself, since what a Clojure program's shake
- * keeps depends on the whole library it splices, which no stand-in of its declarations
- * has.
+ * fact beyond the declarations is which host hooks survive {@code --optimize}. The Common
+ * Lisp Workers both draw and read the clock, so they keep both, as these unoptimized
+ * builds do. The Ring Worker and the Java ones draw nothing from the module's own
+ * generator, so theirs are shaken builds: a stand-in reads the clock where its example's
+ * module does -- the sessions', the uploads' and the settings' keep
+ * {@code __ronto_set_time} -- and the others keep neither hook. The Ring one is pinned
+ * against {@code examples/clojure/ring-hello.clj} itself, since what a Clojure program's
+ * shake keeps depends on the whole library it splices, which no stand-in of its
+ * declarations has.
  *
  * <p>
  * {@code examples/cloudflare-workers/httpbin} is deliberately absent: it writes its
@@ -192,7 +192,12 @@ class HostGlueEmitterTest {
 	@DisabledIfSystemProperty(named = "rontolisp.glue.fix", matches = "true")
 	void theCheckedInRingGlueIsWhatAShakenAnsweringEnvelopeReactorBuildWrites() throws IOException {
 		assertPinned(RING_GLUE, ringExampleGlue());
-		assertPinned(JAVA_GLUE, shakenAnsweringEnvelopeGlue(true));
+		String java = shakenAnsweringEnvelopeGlue();
+		assertPinned(JAVA_GLUE, java);
+		// neither draws nor reads the clock: the glue calls no hook, as the module
+		// exports none
+		assertThat(java).doesNotContain(HostGlueEmitter.SEED_RANDOM_EXPORT)
+			.doesNotContain(HostGlueEmitter.SET_TIME_EXPORT);
 	}
 
 	@Test
@@ -201,6 +206,9 @@ class HostGlueEmitterTest {
 		assertPinned(KEYVALUE_GLUE, keyvalueReactorGlue());
 		String config = configReactorGlue();
 		assertPinned(CONFIG_GLUE, config);
+		// it reads the clock and draws nothing
+		assertThat(config).doesNotContain(HostGlueEmitter.SEED_RANDOM_EXPORT)
+			.contains("exports." + HostGlueEmitter.SET_TIME_EXPORT + "(");
 		// answered synchronously, so no call waits in a queue: main reads its settings
 		// while the module loads, from the env the first request brings
 		assertThat(config).contains("make$handleRequest((work) => work())")
@@ -221,18 +229,6 @@ class HostGlueEmitterTest {
 		// the streams of wasi:io are answered where they are a blobstore value's alone
 		assertThat(blobstoreReactorGlue(STREAMS_REACTOR)).doesNotContain("export function defaultHost")
 			.doesNotContain("leave it to defaultHost()");
-	}
-
-	@Test
-	void aShakenReactorThatDrawsNothingIsNotSeeded() {
-		// The transport reads the clock and nothing draws, so --optimize=size keeps only
-		// the clock hook, and the glue calls only what survived; the unshaken build
-		// seeds.
-		String shaken = shakenAnsweringEnvelopeGlue(false);
-		assertThat(shaken).doesNotContain(HostGlueEmitter.SEED_RANDOM_EXPORT)
-			.contains("exports." + HostGlueEmitter.SET_TIME_EXPORT + "(");
-		String unshaken = answeringEnvelopeGlue();
-		assertThat(unshaken).contains("exports." + HostGlueEmitter.SEED_RANDOM_EXPORT + "(");
 	}
 
 	private static void assertPinned(List<Path> paths, String expected) throws IOException {
@@ -257,7 +253,7 @@ class HostGlueEmitterTest {
 		write(HELLO_GLUE, answeringEnvelopeGlue());
 		write(HTTPBIN_GLUE, answeringStreamingGlue());
 		write(RING_GLUE, ringExampleGlue());
-		write(JAVA_GLUE, shakenAnsweringEnvelopeGlue(true));
+		write(JAVA_GLUE, shakenAnsweringEnvelopeGlue());
 		write(KEYVALUE_GLUE, keyvalueReactorGlue());
 		write(CONFIG_GLUE, configReactorGlue());
 		write(BLOBSTORE_GLUE, blobstoreReactorGlue(BLOBSTORE_REACTOR));
@@ -292,12 +288,15 @@ class HostGlueEmitterTest {
 		assertThat(glue).contains("__ronto_alloc_mark()").contains("__ronto_alloc_reset(mark)");
 		// The two hooks a --no-wasi module cannot answer for itself, before its top
 		// level.
-		assertThat(glue.indexOf("__ronto_seed_random")).isLessThan(glue.indexOf("exports._initialize()"));
-		assertThat(glue.indexOf("__ronto_set_time")).isLessThan(glue.indexOf("exports._initialize()"));
+		assertThat(glue).containsSubsequence("exports.__ronto_seed_random(", "exports.__ronto_set_time(",
+				"exports._initialize()");
 	}
 
-	// A reactor whose handler opens a socket: --host-sockets splices the provider's
-	// imports, every one of which the file answers over connect() of cloudflare:sockets.
+	// A reactor whose handler opens a socket and says when it was answered:
+	// --host-sockets
+	// splices the provider's imports, every one of which the file answers over connect()
+	// of
+	// cloudflare:sockets.
 	private static final String CONNECTING_REACTOR = """
 			(defun app (env)
 			  (declare (ignore env))
@@ -305,7 +304,8 @@ class HostGlueEmitterTest {
 			    (write-line "ping" peer)
 			    (let ((line (read-line peer)))
 			      (close peer)
-			      (list 200 (list :content-type "text/plain") (list line)))))
+			      (list 200 (list :content-type "text/plain")
+			            (list line (princ-to-string (get-universal-time)))))))
 			(rontolisp:http-handler 'app)
 			""";
 
@@ -617,13 +617,14 @@ class HostGlueEmitterTest {
 		}
 	}
 
-	private static String shakenAnsweringEnvelopeGlue(boolean hostOutput) {
-		return reactorGlue(ANSWERING_REACTOR, HostBoundary.ENVELOPE, false, false, OptimizeLevel.SIZE, hostOutput);
+	private static String shakenAnsweringEnvelopeGlue() {
+		return reactorGlue(ANSWERING_REACTOR, HostBoundary.ENVELOPE, false, false, OptimizeLevel.SIZE, true);
 	}
 
 	// The declarations of examples/cloudflare-workers/hello-session-one-source: a reactor
 	// calling the members of wasi:keyvalue's store its Java session store calls, through
-	// the WIT servlet-httpserver-keyvalue carries, with that Worker's opt-ins and shake.
+	// the WIT servlet-httpserver-keyvalue carries, and reading the clock, with that
+	// Worker's opt-ins and shake.
 	private static final String KEYVALUE_REACTOR = """
 			(rontolisp:wit-import "%s" :interface "wasi:keyvalue/store@0.2.0-draft2" :package kv :octets t)
 			(defun app (env)
@@ -632,7 +633,7 @@ class HostGlueEmitterTest {
 			    (kv:bucket-set b "k" (or (kv:bucket-get b "k") (make-array 0 :element-type '(unsigned-byte 8))))
 			    (kv:bucket-delete b "gone")
 			    (kv:bucket-list-keys b nil))
-			  (list 200 (list :content-type "text/plain") (list "ok")))
+			  (list 200 (list :content-type "text/plain") (list (princ-to-string (get-universal-time)))))
 			(rontolisp:http-handler 'app)
 			""";
 
@@ -654,12 +655,15 @@ class HostGlueEmitterTest {
 
 	// The declarations of examples/cloudflare-workers/hello-config: a reactor reading its
 	// settings through both members of wasi:config's store, through the WIT
-	// rontolisp-java-wasi-config carries, with that Worker's opt-ins and shake.
+	// rontolisp-java-wasi-config carries, and the clock, with that Worker's opt-ins and
+	// shake.
 	private static final String CONFIG_REACTOR = """
 			(rontolisp:wit-import "%s" :interface "wasi:config/store@0.2.0-rc.1" :package cfg)
 			(defun app (env)
 			  (declare (ignore env))
-			  (list 200 (list :content-type "text/plain") (list (or (cfg:get "GREETING") "") (princ-to-string (cfg:get-all)))))
+			  (list 200 (list :content-type "text/plain")
+			        (list (or (cfg:get "GREETING") "") (princ-to-string (cfg:get-all))
+			              (princ-to-string (get-universal-time)))))
 			(rontolisp:http-handler 'app)
 			""";
 
@@ -720,8 +724,8 @@ class HostGlueEmitterTest {
 	// The declarations of examples/cloudflare-workers/uploads-one-source: a reactor
 	// reaching the members servlet-httpserver-blobstore's part store reaches -- a
 	// container made where there is none, a value written and finished, or dropped where
-	// it failed -- in the order the Java binding imports them, with that Worker's opt-ins
-	// and shake.
+	// it failed -- in the order the Java binding imports them, and the clock, with that
+	// Worker's opt-ins and shake.
 	private static final String UPLOADS_REACTOR = """
 			(rontolisp:wit-import "%1$s" :interface "wasi:io/error@0.2.2" :package bs-error)
 			(rontolisp:wit-import "%1$s" :interface "wasi:io/streams@0.2.2" :package bs-io)
@@ -745,7 +749,7 @@ class HostGlueEmitterTest {
 			      (when e
 			        (bs-error:error-to-debug-string e)
 			        (bs-error:error-drop e)))
-			    (list 200 (list :content-type "text/plain") (list "ok"))))
+			    (list 200 (list :content-type "text/plain") (list (princ-to-string (get-universal-time))))))
 			(rontolisp:http-handler 'app)
 			""";
 

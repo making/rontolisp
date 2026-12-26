@@ -325,30 +325,23 @@ class WasmTreeShakerTest {
 		// A host setter is an export, hence a root, hence immortal -- and on a module
 		// that reads nothing out of the cell it writes, it is 65 bytes of name, body,
 		// function entry and export entry with no effect. The hook's own body names the
-		// cell by construction, so the test is whether any OTHER survivor does.
+		// cell by construction, so the test is whether any OTHER survivor does -- as an
+		// address: 224 is a cell's and the lead byte of a three-byte UTF-8 character,
+		// which an encoder ORs into a byte and a decoder compares one with.
 		byte[] reader = cellBody(Instruction.I32_LOAD, 216);
-		byte[] readHook = cellStore(216);
-		byte[] unreadHook = cellStore(224);
-		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		new WasmWriter(out).write("\0asm")
-			.writeLittleEndian4(1)
-			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] {}))
-			.writeFunction(functions -> functions.addFunction(0).addFunction(0).addFunction(0))
-			.writeMemory(memories -> memories.addMemory(1))
-			.writeExport(exports -> exports.addExport("read", ExternalKind.FUNCTION, 0)
-				.addExport("__ronto_seed_random", ExternalKind.FUNCTION, 1)
-				.addExport("__ronto_set_time", ExternalKind.FUNCTION, 2))
-			.writeCode(code -> code.addFunction(reader).addFunction(readHook).addFunction(unreadHook));
-
-		byte[] shaken = WasmTreeShaker.shake(out.toByteArray(), List.of(), List.of(),
-				List.of(new WasmTreeShaker.HostCellHook("__ronto_seed_random", 216),
-						new WasmTreeShaker.HostCellHook("__ronto_set_time", 224)));
+		byte[] encoder = consumed(224, Instruction.I32_OR);
+		byte[] decoder = consumed(224, Instruction.I32_LT_U);
+		byte[] shaken = shakeWithHooks(reader, encoder, decoder);
 
 		Module m = Module.parse(shaken);
 		m.assertWellFormed();
 		assertThat(m.exportedFunctionNames()).as("the hook whose cell a survivor reads stays")
-			.containsExactly("read", "__ronto_seed_random");
-		assertThat(m.definedFunctionCount()).as("the unread hook's body goes with its export").isEqualTo(2);
+			.containsExactly("f0", "f1", "f2", "__ronto_seed_random");
+		assertThat(m.definedFunctionCount()).as("the unread hook's body goes with its export").isEqualTo(4);
+		// A constant no arithmetic takes may be the address still: the reader could have
+		// it handed over.
+		assertThat(Module.parse(shakeWithHooks(reader, encoder, handedOver(224))).exportedFunctionNames())
+			.contains("__ronto_set_time");
 		// A hook the module does not export at all is not a hook to drop: the same list
 		// is offered for every build shape.
 		assertThat(
@@ -357,6 +350,37 @@ class WasmTreeShakerTest {
 								new WasmTreeShaker.HostCellHook("__ronto_set_time", 224))))
 			.as("idempotent")
 			.isEqualTo(shaken);
+	}
+
+	// The bodies as the exports f0, f1, ... of one module, the two --no-wasi hooks behind
+	// them, shaken.
+	private static byte[] shakeWithHooks(byte[]... bodies) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		new WasmWriter(out).write("\0asm")
+			.writeLittleEndian4(1)
+			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] {}))
+			.writeFunction(functions -> {
+				for (int i = 0; i < bodies.length + 2; i++) {
+					functions.addFunction(0);
+				}
+			})
+			.writeMemory(memories -> memories.addMemory(1))
+			.writeExport(exports -> {
+				for (int i = 0; i < bodies.length; i++) {
+					exports.addExport("f" + i, ExternalKind.FUNCTION, i);
+				}
+				exports.addExport("__ronto_seed_random", ExternalKind.FUNCTION, bodies.length)
+					.addExport("__ronto_set_time", ExternalKind.FUNCTION, bodies.length + 1);
+			})
+			.writeCode(code -> {
+				for (byte[] body : bodies) {
+					code.addFunction(body);
+				}
+				code.addFunction(cellStore(216)).addFunction(cellStore(224));
+			});
+		return WasmTreeShaker.shake(out.toByteArray(), List.of(), List.of(),
+				List.of(new WasmTreeShaker.HostCellHook("__ronto_seed_random", 216),
+						new WasmTreeShaker.HostCellHook("__ronto_set_time", 224)));
 	}
 
 	// A body that loads from `address` and drops the value: a READER of the cell.
@@ -369,6 +393,36 @@ class WasmTreeShakerTest {
 		w.write(load);
 		w.writeUnsignedLeb128(2); // align
 		w.writeUnsignedLeb128(0); // offset
+		w.write(Instruction.DROP);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	// A body whose arithmetic takes `value` for a number, beside a number given last.
+	private static byte[] consumed(int value, int operation) {
+		ByteArrayOutputStream body = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		WasmLateConstants.write(w, value);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(value);
+		w.write(operation);
+		w.write(Instruction.DROP);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	// A body that loads through a local holding `address`.
+	private static byte[] handedOver(int address) {
+		ByteArrayOutputStream body = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(1, 1); // one i32 local
+		w.write(Type.I32);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(address);
+		w.write(Instruction.SET_LOCAL, 0);
+		w.write(Instruction.GET_LOCAL, 0);
+		w.write(Instruction.I32_LOAD, 2, 0);
 		w.write(Instruction.DROP);
 		w.write(Instruction.END);
 		return body.toByteArray();

@@ -274,11 +274,15 @@ public final class WasmTreeShaker {
 	 * Whether the cell is read is decided by OBSERVATION, in the sense of
 	 * {@link DroppableDataRange}: the hook is kept when a function that survives the
 	 * shake WITHOUT it -- any function but the hook's own body, which necessarily names
-	 * the cell it writes -- holds an {@code i32.const} equal to the address. A
-	 * linear-memory reference is an indistinguishable {@code i32.const}, so an unrelated
-	 * constant that happens to equal the address only KEEPS the hook, never drops one a
-	 * reader needs. The reader need not be a call away from the hook, and usually is not:
-	 * nothing calls a setter, the cell is the whole channel.
+	 * the cell it writes -- holds an {@code i32.const} equal to the address where it may
+	 * be one. It is a number where it is given last ({@link WasmLateConstants}) and where
+	 * the next instruction is numeric or boxes it: a cell's address is never computed
+	 * with, and small integers are everywhere (224 is the lead byte of a three-byte UTF-8
+	 * character). Anywhere else -- in front of a load, but of a call or a
+	 * {@code local.set} too, where a pass may have moved it -- it may be the address, so
+	 * an unrelated constant only KEEPS the hook, never drops one a reader needs. The
+	 * reader need not be a call away from the hook, and usually is not: nothing calls a
+	 * setter, the cell is the whole channel.
 	 *
 	 * @param exportName the export's name
 	 * @param cellAddress the linear-memory address the hook writes
@@ -532,7 +536,7 @@ public final class WasmTreeShaker {
 			boolean grew = false;
 			for (int i = 0; i < hostCellHooks.size(); i++) {
 				if (!hookLive[i] && hookFuncs[i] >= 0 && cellRead(hostCellHooks.get(i).cellAddress(), hookFuncs[i],
-						reachable, numImportedFuncs, bodyConstants)) {
+						reachable, numImportedFuncs, bodyConstants, codeEntries)) {
 					hookLive[i] = true;
 					grew = true;
 				}
@@ -767,16 +771,38 @@ public final class WasmTreeShaker {
 		return false;
 	}
 
-	// Whether any reachable function OTHER than the hook's own body names the address.
+	// Whether any reachable function OTHER than the hook's own body may read the cell.
 	private static boolean cellRead(int address, int hookFunc, boolean[] reachable, int numImportedFuncs,
-			List<@Nullable IntList> bodyConstants) {
+			List<@Nullable IntList> bodyConstants, List<byte[]> codeEntries) {
 		for (int i = 0; i < bodyConstants.size(); i++) {
 			int funcIndex = numImportedFuncs + i;
 			if (funcIndex == hookFunc || !reachable[funcIndex]) {
 				continue;
 			}
 			@Nullable IntList constants = bodyConstants.get(i);
-			if (constants != null && constants.contains(address)) {
+			if (constants != null && constants.contains(address) && mayAddress(codeEntries.get(i), address)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Whether the body pushes the constant where it may be the address: not given last
+	// (WasmLateConstants), nor in front of an instruction that takes a number.
+	private static boolean mayAddress(byte[] entry, int address) {
+		int[] p = { 0 };
+		int localGroups = WasmSections.readU(entry, p);
+		for (int i = 0; i < localGroups; i++) {
+			WasmSections.readU(entry, p); // run length
+			WasmSections.skipValType(entry, p);
+		}
+		int[] starts = WasmSections.instructionStarts(entry, p[0]);
+		for (int i = 0; i + 2 < starts.length; i++) {
+			int at = starts[i];
+			int next = starts[i + 1];
+			if (entry[at] == Instruction.I32_CONST && WasmSections.readS(entry, new int[] { at + 1 }) == address
+					&& !WasmLateConstants.isLate(entry, at, next) && !WasmSections.isNumeric(entry[next] & 0xff)
+					&& !WasmSections.isBoxing(entry, next)) {
 				return true;
 			}
 		}

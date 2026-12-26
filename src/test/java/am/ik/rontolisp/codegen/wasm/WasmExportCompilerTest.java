@@ -467,10 +467,14 @@ class WasmExportCompilerTest {
 		// of a 1.7 KB reactor that draws no random number and reads no clock. The shake
 		// decides it by OBSERVATION rather than by name: a hook survives only while
 		// some other surviving body still holds an i32.const naming the cell it writes
-		// (WasmTreeShaker.HostCellHook).
+		// (WasmTreeShaker.HostCellHook). A string crosses here, so the module encodes and
+		// decodes UTF-8, whose three-byte lead 0xE0 is the clock cell's address, a
+		// number.
 		String neither = """
 				(defun fib (n) (if (<= n 1) n (+ (fib (- n 1)) (fib (- n 2)))))
 				(rontolisp:wasm-export 'fib :params '(:s32) :returns :s32)
+				(defun shout (s) (string-upcase s))
+				(rontolisp:wasm-export 'shout :params '(:string) :returns :string)
 				""";
 		byte[] unoptimized = compileNoWasi(neither);
 		assertThat(containsExportName(unoptimized, "__ronto_seed_random")).as("--optimize=off keeps both").isTrue();

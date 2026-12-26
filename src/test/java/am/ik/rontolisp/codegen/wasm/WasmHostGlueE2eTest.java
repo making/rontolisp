@@ -988,9 +988,13 @@ class WasmHostGlueE2eTest {
 
 	@Test
 	void theGlueCallsOnlyTheHostHooksTheShakeKept() throws Exception {
+		// A string crosses in it, so it holds the lead byte of a three-byte character,
+		// 0xE0: the number the clock's cell has for its address.
 		String fib = """
 				(defun f (n) (if (<= n 1) n (+ (f (- n 1)) (f (- n 2)))))
 				(rontolisp:wasm-export 'f :params '(:s32) :returns :s32)
+				(defun shout (s) (string-upcase s))
+				(rontolisp:wasm-export 'shout :params '(:string) :returns :string)
 				""";
 		String draws = """
 				(defun f (n) (random n))

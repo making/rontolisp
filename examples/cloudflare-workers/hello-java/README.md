@@ -44,7 +44,7 @@ method of the class under its own name. The module imports nothing:
 ```console
 $ node -e 'const m = new WebAssembly.Module(require("fs").readFileSync("src/worker.wasm"));
            console.log(WebAssembly.Module.imports(m), WebAssembly.Module.exports(m).map(e => e.name))'
-[] [ 'memory', '_initialize', '__ronto_alloc', '__ronto_alloc_mark', '__ronto_alloc_reset', '__ronto_set_time', 'add', 'fib', 'greet' ]
+[] [ 'memory', '_initialize', '__ronto_alloc', '__ronto_alloc_mark', '__ronto_alloc_reset', 'add', 'fib', 'greet' ]
 ```
 
 `--emit-js-glue` writes `src/worker.js` beside it: `instantiate(module)`
