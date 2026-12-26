@@ -22571,8 +22571,9 @@ standalone:
   # atomics, the adders, the accumulators and a program's own. A member called through
   # Number runs the body the object's class has, the two members Number has a body for
   # narrow what intValue() answers, instanceof, a cast and a pattern tell such an object
-  # from a box, and Object's methods through Number are the class's. A file of its own:
-  # the corpus program has no such class, and keeps Number's members the run time's.
+  # from a box, and Object's methods through Number are the class's. It asks one class
+  # object, an array's. A file of its own: the corpus program has no such class, and
+  # keeps Number's members the run time's.
   - name: a-class-of-java-source-stands-under-number
     file: Numbers.java
     source: |
@@ -22813,6 +22814,8 @@ standalone:
               Number[] numbers = fractions;
               System.out.println((array instanceof Number[]) + " " + (array instanceof Fraction[]) + " "
                       + (array instanceof Integer[]) + " " + numbers[0].floatValue() + " " + array.getClass().getSimpleName());
+              // the class of an array as a value, where nothing else asks for a class object
+              System.out.println(numbers.getClass() + " " + new Integer[0].getClass());
           }
 
       }
@@ -22857,6 +22860,7 @@ standalone:
       12 13 0.25 3.0
       1000 1/3 6
       true true false 0.33333334 Fraction[]
+      class [LNumbers$Fraction; class [Ljava.lang.Integer;
   # A class is a value where a class literal or getClass() is read as anything but a
   # comparison with another or its name: one object a type -- a class, an interface,
   # an enum, a record, an array type, a primitive type and void --, the key of a map,
@@ -23483,9 +23487,11 @@ standalone:
               Object grid = Array.newInstance(int.class, 2, 3);
               Array.setInt(Array.get(grid, 1), 2, 7);
               Object[] rows = (Object[]) Array.newInstance(String.class, 2, 0);
+              Class<?> cube = Shape[][][].class;
               System.out.println((shapes.getClass() == Ring[].class) + " " + shapes.getClass().getSimpleName() + " "
                       + java.util.Arrays.deepToString((Object[]) grid) + " " + grid.getClass().getName() + " "
-                      + rows[1].getClass().getName() + " " + (rows instanceof String[][]) + " " + char.class.arrayType().getName());
+                      + rows[1].getClass().getName() + " " + (rows instanceof String[][]) + " " + char.class.arrayType().getName()
+                      + " " + (Array.newInstance(Shape.class, 1, 1, 1).getClass() == cube));
               Object[] arrays = { new char[] { 'c' }, new byte[] { -1 }, new short[] { -2 }, new int[] { 3 }, new long[] { 4L },
                       new float[] { 1.5f } };
               for (Object array : arrays) {
@@ -24729,7 +24735,7 @@ standalone:
       Bag field nothing: java.lang.NoSuchFieldException: nothing
       String.split: [Ljava.lang.String; 2 NEW State[] (String)
       [Z true true false 2 false; [S true true false 2 0; [J true true false 2 0; [D true true false 2 0.0; [Ljava.lang.String; true true true 2 null; [LClasses$Shape; true true true 2 null; [[I true true true 2 null; 
-      true Ring[] [[0, 0, 0], [0, 0, 7]] [[I [Ljava.lang.String; true [C
+      true Ring[] [[0, 0, 0], [0, 0, 7]] [[I [Ljava.lang.String; true [C true
       Character 99.0 99
       of char[]: nothing
       Byte -1.0 -1

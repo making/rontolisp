@@ -8181,7 +8181,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal arrayClass(ArrayType array) {
 		presentElement(array);
 		if (this.types.erased(array) instanceof ArrayType recorded && this.classes.arrayRecords.add(recorded)
-				&& this.classes.arrayClassValues && this.generationOver) {
+				&& !this.classes.arrayClassesAsked.isEmpty() && this.generationOver) {
 			this.classes.changed();
 		}
 		return arrayRecord(array);
@@ -8227,12 +8227,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	private final Map<List<LispVal>, LispVal> arrayLevelsMade = new HashMap<>();
 
 	/**
-	 * Whether every array of a type is of that type: one of a primitive type, or of such
-	 * arrays.
+	 * Whether every array of a type is of that type: one of a primitive type, of a final
+	 * class, or of such arrays.
 	 */
 	private boolean isExact(ArrayType array) {
-		JavaType element = this.types.erased(array.element());
-		return element.isPrimitive() || element instanceof ArrayType inner && isExact(inner);
+		return switch (this.types.erased(array.element())) {
+			case ArrayType inner -> isExact(inner);
+			case ClassType named -> named.declaration().isFinal;
+			case JavaType element -> element.isPrimitive();
+		};
 	}
 
 	/** Records that the program asks the class of an array its vector does not tell. */
@@ -13229,9 +13232,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		JavaType erased = this.types.erased(this.types.upward(object.type()));
 		if (erased instanceof ArrayType array) {
-			if (!isExact(array)) {
-				asksArrayTypes();
+			if (isExact(array)) {
+				return new ClassRead(call("if", object.form(),
+						string(qualified ? descriptor(array) : simpleArrayName(array)), runtimeCall("npe")), erased,
+						false);
 			}
+			asksArrayTypes();
 			return new ClassRead(
 					runtimeCall("array-class-name", object.form(), quote(arrayClass(array)), qualified ? T : NIL),
 					erased, false);
@@ -13322,7 +13328,12 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private static final String METHOD_TYPE = "java.lang.invoke.MethodType";
 
+	/**
+	 * The function answering an array's class object, and the array's class's name in it.
+	 */
 	private static final LispSymbol ARRAY_CLASS = new LispSymbol("%array-class");
+
+	private static final LispSymbol ARRAY_NAME = new LispSymbol("%n");
 
 	/**
 	 * The functions answering, of a class object, what the run time records of an array
@@ -14702,7 +14713,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (isExact(array)) {
 				return new Typed(call("if", object.form(), classValue(array), runtimeCall("npe")), type);
 			}
-			asksArrayClasses();
+			asksArrayClasses(array);
 			return new Typed(list(ARRAY_CLASS, object.form(), quote(arrayClass(array))), type);
 		}
 		if (!(erased instanceof ClassType named)) {
@@ -14713,7 +14724,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.changed();
 		}
 		if (holdsArrays(declaration)) {
-			asksArrayClasses();
+			asksArrayClasses(erased);
 		}
 		if (this.classes.enumConstants) {
 			for (JavaClass candidate : List.copyOf(this.classes.all())) {
@@ -14761,13 +14772,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Records that the program reads as a value the class of what can be an array its
-	 * static type does not tell.
+	 * Records that the program reads as a value the class of a value of a type which can
+	 * be an array the type does not tell the class of.
 	 */
-	private void asksArrayClasses() {
+	private void asksArrayClasses(JavaType type) {
 		asksArrayTypes();
-		if (!this.classes.arrayClassValues) {
-			this.classes.arrayClassValues = true;
+		if (this.classes.arrayClassesAsked.add(type)) {
 			this.classes.changed();
 		}
 	}
@@ -14785,8 +14795,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.objectsAsked = false;
 		this.jdkTypesAsked = false;
 		if (this.classes.classValues.isEmpty() && this.classes.classOfs.isEmpty()
-				&& this.classes.nativeReflection.isEmpty() && !this.classes.arraysOfClasses
-				&& this.classes.reached.stream()
+				&& this.classes.arrayClassesAsked.isEmpty() && this.classes.nativeReflection.isEmpty()
+				&& !this.classes.arraysOfClasses && this.classes.reached.stream()
 					.noneMatch(method -> method.owner.name.equals(CLASS) && REFLECTED.contains(method.name))) {
 			this.jdkMembers.clear();
 			this.ownUses.clear();
@@ -14855,9 +14865,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.testsByClass = byClass;
 			this.classes.changed();
 		}
-		if (this.classes.arrayClassValues) {
-			forms.add(arrayClassFunction());
-		}
+		int arrayClass = forms.size();
+		Set<ArrayType> arrays = this.classes.arrayClassesAsked.isEmpty() ? Set.of() : arraysAsked();
 		Map<JavaType, LispVal> made = new LinkedHashMap<>();
 		List<LispVal> inits = new ArrayList<>();
 		for (JavaType asked : List.copyOf(this.classes.classValues)) {
@@ -15024,6 +15033,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			inits.add(call("setq", JDK_TYPES, form(cl("vector"), named)));
 		}
 
+		if (!this.classes.arrayClassesAsked.isEmpty()) {
+			forms.add(arrayClass, arrayClassFunction(arrays, made));
+		}
 		if (this.classes.arraysOfClasses) {
 			LispVal types = this.classes.arrayTypesMade ? arrayTypeFunction(reached, made, inits, forms) : null;
 			forms.add(arrayOfFunction(made));
@@ -15607,7 +15619,47 @@ final class JavaLowering implements JavaEmitter.Context {
 		forms.add(list(cl("defun"), CLASS_IS, list(RECEIVER, PLACE),
 				call("if", RECEIVER, call("eq", RECEIVER, call("svref", CLASS_OBJECTS, PLACE)), NIL)));
 		classNamedText(forms, places, this.classes.wit.boundary.prefersSizeOverSpeed());
+		forms.replaceAll(form -> arrayClassText(form, places));
 		this.lazyObjects = places;
+	}
+
+	/**
+	 * The fewest arms of {@link #ARRAY_CLASS} that are a text of places
+	 * ({@link #arrayClassText}): below, the text's reader costs more than the arms.
+	 */
+	private static final int ARRAYS_TEXT = 32;
+
+	/**
+	 * {@link #ARRAY_CLASS} with its arms one text of the places of the array types' class
+	 * objects, each found by its name among the objects' where the program runs
+	 * ({@code %java-text-placed-name}), where the objects are made where first asked for
+	 * ({@link #lazyObjects}) and the arms are {@link #ARRAYS_TEXT} or more: an arm was
+	 * some 13 B of wasm and a literal of the name, a place is two. Any other form is as
+	 * it was.
+	 */
+	private static LispVal arrayClassText(LispVal form, Map<String, Long> places) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || !cons.car().equals(DEFUN_OP)
+				|| !cons.toList().get(1).equals(ARRAY_CLASS)) {
+			return form;
+		}
+		List<LispVal> defun = new ArrayList<>(cons.toList());
+		List<LispVal> named = new ArrayList<>(((LispCons) defun.get(3)).toList());
+		List<LispVal> arms = ((LispCons) named.get(2)).toList();
+		LispVal none = ((LispCons) arms.get(arms.size() - 1)).toList().get(1);
+		if (arms.size() - 2 < ARRAYS_TEXT) {
+			return form;
+		}
+		List<Integer> placed = new ArrayList<>();
+		for (LispVal arm : arms.subList(1, arms.size() - 1)) {
+			LispSymbol object = (LispSymbol) ((LispCons) arm).toList().get(1);
+			placed.add(Objects.requireNonNull(places.get(object.name())).intValue());
+		}
+		named.set(2,
+				JavaForms.let(PLACE,
+						runtimeCall("text-placed-name", string(numbersText(placed)), ARRAY_NAME, CLASS_NAMES),
+						List.of(call("if", call(">", PLACE, integer(0)), list(CLASS_OBJECT, PLACE), none))));
+		defun.set(3, list(named));
+		return list(defun);
 	}
 
 	/**
@@ -17449,7 +17501,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 2: {
 				// an array made of a class object has its class object where the program
 				// can ask an array its class object: made by the first that asks
-				if (!this.classes.arrayClassValues) {
+				if (this.classes.arrayClassesAsked.isEmpty()) {
 					return NIL;
 				}
 				arrayTypesMade();
@@ -25005,34 +25057,57 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int TAGGED_UNDER = 1;
 
 	/**
-	 * The function answering the class object of an array by the class the run time tells
-	 * of it: one a conversion recorded, the static type's, or what its vector says.
+	 * The array types a value whose class is asked can be of
+	 * ({@link JavaClasses#arrayClassesAsked}), which then have a class object: of those
+	 * the vector tells and those recorded, the ones under a type asked.
 	 */
-	private LispVal arrayClassFunction() {
+	private Set<ArrayType> arraysAsked() {
+		Set<ArrayType> asked = new LinkedHashSet<>();
+		for (JavaType told : List.of(Primitive.INT, Primitive.CHAR, Primitive.BYTE, Primitive.DOUBLE, Primitive.FLOAT,
+				Primitive.BOOLEAN, this.objectType)) {
+			asked.add(new ArrayType(told));
+		}
+		asked.addAll(this.classes.arrayRecords);
+		asked.removeIf(array -> !isAsked(array));
+		asked.forEach(this::classValue);
+		return asked;
+	}
+
+	/**
+	 * Whether a value whose class is asked can be an array of a type; in a session any,
+	 * which a lambda of an earlier buffer's may ask.
+	 */
+	private boolean isAsked(ArrayType array) {
+		return this.session != null || this.classes.arrayClassesAsked.stream()
+			.anyMatch(asked -> !(asked instanceof ArrayType) || isSubtype(array, asked));
+	}
+
+	/**
+	 * The function answering the class object of an array by the class the run time tells
+	 * of it: one a conversion recorded, the static type's, or what its vector says. An
+	 * array made of a class object can be of any array type that has a class object, or
+	 * of one whose class object is made where the program runs.
+	 */
+	private LispVal arrayClassFunction(Set<ArrayType> arrays, Map<JavaType, LispVal> made) {
 		LispSymbol fallback = new LispSymbol("%f");
-		LispSymbol name = new LispSymbol("%n");
-		Set<ArrayType> known = new LinkedHashSet<>();
-		for (Primitive told : List.of(Primitive.INT, Primitive.CHAR, Primitive.BYTE, Primitive.DOUBLE, Primitive.FLOAT,
-				Primitive.BOOLEAN)) {
-			known.add(new ArrayType(told));
+		Map<String, LispVal> objects = new LinkedHashMap<>();
+		for (ArrayType array : arrays) {
+			objects.putIfAbsent(descriptor(array), Objects.requireNonNull(made.get(array)));
 		}
-		known.add(new ArrayType(this.objectType));
-		known.addAll(this.classes.arrayRecords);
-		List<LispVal> arms = new ArrayList<>();
-		arms.add(cl("cond"));
-		Set<String> names = new HashSet<>();
-		for (ArrayType array : known) {
-			if (names.add(descriptor(array))) {
-				arms.add(list(call("equal", name, string(descriptor(array))), classValue(array)));
-			}
+		LispVal none = runtimeCall("no-class", RECEIVER);
+		if (this.classes.arrayTypesMade) {
+			made.forEach((type, object) -> {
+				if (type instanceof ArrayType array && isAsked(array)) {
+					objects.putIfAbsent(descriptor(array), object);
+				}
+			});
+			none = call("or", runtimeCall("array-type", ARRAY_NAME, NIL), none);
 		}
-		// one made where the program runs, by an array type's class object asked there
-		arms.add(list(T,
-				this.classes.arrayTypesMade
-						? call("or", runtimeCall("array-type", name, NIL), runtimeCall("no-class", RECEIVER))
-						: runtimeCall("no-class", RECEIVER)));
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		objects.forEach((descriptor, object) -> arms.add(list(call("equal", ARRAY_NAME, string(descriptor)), object)));
+		arms.add(list(T, none));
 		return list(cl("defun"), ARRAY_CLASS, list(RECEIVER, fallback),
-				JavaForms.let(name, runtimeCall("array-class-name", RECEIVER, fallback, T), List.of(list(arms))));
+				JavaForms.let(ARRAY_NAME, runtimeCall("array-class-name", RECEIVER, fallback, T), List.of(list(arms))));
 	}
 
 	/**

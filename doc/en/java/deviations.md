@@ -79,11 +79,12 @@ a JDK throws `IllegalArgumentException` (`array element type mismatch`).
 
 **The class of an array of `long`, of `short` or of references is the one a widening
 recorded.** In a program that casts or tests (`instanceof`) a value to such an array type,
-or asks the class name (`getClass()`) of a value that can be one, the class is recorded
-where the array's type is widened: assigned to `Object` or to an array type above its own,
-or passed where a type parameter stands. In any other program, `toString()` of such an
-array read as an `Object` names `Object[]` for an array of `long` or of references and
-`char[]` for an array of `short`.
+or asks the class (`getClass()`) of a value whose type leaves it open (an `Object`, a
+`Number[]`; a `String[]` is of no other class), the class is recorded where the array's type
+is widened: assigned to `Object` or to an array type above its own, or passed where a type
+parameter stands. In any other program, `toString()` of such an array read as an `Object`
+names `Object[]` for an array of `long` or of references and `char[]` for an array of
+`short`.
 
 ```java
 void main() {

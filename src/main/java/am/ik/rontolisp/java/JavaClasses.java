@@ -658,11 +658,13 @@ final class JavaClasses {
 	final Set<JavaClass> classOfs = new java.util.LinkedHashSet<>();
 
 	/**
-	 * Whether {@code getClass()} is read as a value of what can be an array its static
-	 * type does not tell the class of: the program then has the class object of every
-	 * array type it records ({@link #arrayRecords}).
+	 * The types {@code getClass()} is read as a value under where a value of the type can
+	 * be an array whose class the type does not tell: {@code Object},
+	 * {@code Serializable}, {@code Cloneable} and array types. The program then has the
+	 * class object of every array type it records ({@link #arrayRecords}) that a value of
+	 * one of them can be of.
 	 */
-	boolean arrayClassValues;
+	final Set<JavaType> arrayClassesAsked = new java.util.LinkedHashSet<>();
 
 	/** The array types whose class a conversion records, or a read falls back on. */
 	final Set<JavaType.ArrayType> arrayRecords = new java.util.LinkedHashSet<>();

@@ -10227,11 +10227,30 @@ that can ask it; the store into an array is not checked.**
   (`List<long[]>.add`); the first record wins (the array met its exact type first).
   `Array.newInstance` records the class asked ("java.lang.reflect.Array and java.lang.invoke").
 - **The gate** (`JavaClasses.arrayTypes`): a cast or `instanceof` reading a record, or
-  `getClass()` on a type that can hold an untold array. Before it nothing records, so a program
+  `getClass()` on a type that can hold an untold array -- not on an exact one (`isExact`: of a
+  primitive type, of a final class -- a record, a box, `String`, an enum with no body --, of
+  such arrays), whose class is a constant. Before it nothing records, so a program
   that never asks pays nothing and a `String[]` read as an `Object` prints as `Object[]`
   (`deviations.md`); a session always records. Not `toString()`: every program printing an
   object would record, and keep, every array it widens. `Arrays.deepToString` (Java over
   `instanceof`) arms it.
+- **`getClass()` as a value** (`%array-class`, of the types in `JavaClasses.arrayClassesAsked`)
+  has an arm for each array type a value of a type asked can be of: under `Object`,
+  `Serializable` or `Cloneable` the seven the vector tells and every one recorded, under array
+  types alone those among them that are subtypes. Where arrays are made of class objects, also
+  for each array type with a class object: `%array-type` answers a literal's (`Shape[][][].class`)
+  without entering it among those made where the program runs, and no conversion recorded it.
+  32 arms or more, of objects made where first asked for, are a text of their places searched by
+  name (`arrayClassText`, `%java-text-placed-name`): an arm is some 13 B of wasm and a literal of
+  the name, the reader 86 B and `%java-text-placed` 174. Measured 2026-12-26 (wasm raw / gzip -9):
+  `new T[0].getClass()` in a program asking nothing else 5,943 / 3,210 (a run-time error before,
+  5,339; 8,259 / 4,386 through the function and its seven told arms); spring-di 2,111,328 /
+  871,511 -> 2,109,970 / 871,265, at the size level 1,056,666 / 627,123 -> 1,055,910 / 627,122;
+  hello-mvcfn on spring-webmvc, closed, 477,773 / 322,146 -> 475,931 / 321,528; booking -14 / -9;
+  the other Java examples, hello-clack and httpbin's Worker byte-identical. Pinned by java-spec
+  `a-class-of-java-source-stands-under-number` (no other class object), `a-class-is-a-value`
+  (`arrays()`; the text on wasm) and `JavaLoweringTest` (`L13`'s, and the text's form in
+  `aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`).
 - **Measured** (2026-11-17, Lisp prototypes; JVM / wasm): the store check +9.5 / +31 ns a store,
   its gate never narrow (`Arrays.sort(String[])` passes an `S[]` as an `Object[]`, after which
   any store through an `Object[]` may be into an `S[]`): not made. A record 0.6 / 2.8 us, kept
