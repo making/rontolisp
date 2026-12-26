@@ -3,6 +3,8 @@ package am.ik.rontolisp.compiler;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
@@ -198,24 +200,14 @@ class NoWasiLoadPathRefusalsTest {
 				""")).contains("WITH-OPEN-FILE " + LINE);
 	}
 
-	// The --no-wasi --host-fetch build: mirrors the CLI's HostFetchLibrary splice (the
-	// env.fetch import + envelope defuns), without which a fetch program cannot compile.
+	// The --no-wasi --host-fetch build.
 	private static String hostFetchWarnings(String source) {
 		ByteArrayOutputStream err = new ByteArrayOutputStream();
 		PrintStream oldErr = System.err;
 		System.setErr(new PrintStream(err));
 		try {
-			var loaded = am.ik.rontolisp.eval.HostFetchLibrary.process(
-					LispReader.readAllFromString(source, am.ik.rontolisp.reader.Features.WASM_REACTOR),
-					HostBoundary.STREAMING);
-			var program = am.ik.rontolisp.eval.LispPreludeLibrary.process(
-					am.ik.rontolisp.eval.JsonLibrary.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded)));
-			WasmLispCompiler.builder()
-				.noWasi(true)
-				.optimize(OptimizeLevel.NONE)
-				.hostFetch(true)
-				.build()
-				.compile(program);
+			CompileFrontendAccess
+				.compile(new WasmSourceCompiler().noWasi(true).optimize(OptimizeLevel.NONE).hostFetch(true), source);
 		}
 		finally {
 			System.setErr(oldErr);

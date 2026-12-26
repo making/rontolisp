@@ -8,20 +8,16 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
-import am.ik.rontolisp.eval.GrayStreamsLibrary;
 import am.ik.rontolisp.eval.HostFetchLibrary;
-import am.ik.rontolisp.eval.HttpReactorInliner;
-import am.ik.rontolisp.eval.HttpReactorLibrary;
-import am.ik.rontolisp.eval.HttpServerLibrary;
-import am.ik.rontolisp.eval.JsonLibrary;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
-import am.ik.rontolisp.eval.UserMacroExpander;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -76,6 +72,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@code ./mvnw -Drontolisp.glue.fix=true -Dtest=HostGlueEmitterTest#fixWorkerGlue test}.
  */
 class HostGlueEmitterTest {
+
+	@TempDir
+	static Path builds;
 
 	private static final List<Path> WORKER_GLUE = glueIn("dog-fetcher");
 
@@ -312,7 +311,7 @@ class HostGlueEmitterTest {
 	@Test
 	void theHostsSocketsAreWrittenOverConnectAndEndWithTheirRequest() {
 		WasmLispCompiler compiler = WasmLispCompiler.builder().noWasi(true).optimize(OptimizeLevel.SIZE).build();
-		compiler.compile(am.ik.rontolisp.cli.CompileFrontendAccess.wasmReactorWithHostSockets(CONNECTING_REACTOR));
+		compiler.compile(CompileFrontendAccess.wasmReactorWithHostSockets(CONNECTING_REACTOR));
 		String glue = glue(compiler, "worker.js");
 		// The whole Worker: every import of the provider is the file's own to answer...
 		assertThat(glue).contains("//   export default worker(module);")
@@ -606,7 +605,7 @@ class HostGlueEmitterTest {
 	private static String ringExampleGlue() {
 		Path example = Path.of("examples/clojure/ring-hello.clj").toAbsolutePath();
 		try {
-			List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess.wasmReactorFile(Files.readString(example),
+			List<LispVal> program = CompileFrontendAccess.wasmReactorFile(Files.readString(example),
 					example.toString());
 			WasmLispCompiler compiler = WasmLispCompiler.builder().noWasi(true).optimize(OptimizeLevel.SIZE).build();
 			compiler.compile(program);
@@ -641,8 +640,8 @@ class HostGlueEmitterTest {
 		String wit = Path.of("rontolisp-java-wasi-keyvalue/src/main/resources/am/ik/rontolisp/wasi/keyvalue/wit")
 			.toAbsolutePath()
 			.toString();
-		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
-			.wasmReactor(KEYVALUE_REACTOR.formatted(wit + "/keyvalue.wit"), wit, false);
+		List<LispVal> program = CompileFrontendAccess.wasmReactor(KEYVALUE_REACTOR.formatted(wit + "/keyvalue.wit"),
+				wit, false);
 		WasmLispCompiler compiler = WasmLispCompiler.builder()
 			.noWasi(true)
 			.optimize(OptimizeLevel.SIZE)
@@ -671,8 +670,8 @@ class HostGlueEmitterTest {
 		String wit = Path.of("rontolisp-java-wasi-config/src/main/resources/am/ik/rontolisp/wasi/config/wit")
 			.toAbsolutePath()
 			.toString();
-		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
-			.wasmReactor(CONFIG_REACTOR.formatted(wit + "/config.wit"), wit, false);
+		List<LispVal> program = CompileFrontendAccess.wasmReactor(CONFIG_REACTOR.formatted(wit + "/config.wit"), wit,
+				false);
 		WasmLispCompiler compiler = WasmLispCompiler.builder()
 			.noWasi(true)
 			.optimize(OptimizeLevel.SIZE)
@@ -767,8 +766,8 @@ class HostGlueEmitterTest {
 		String wit = Path.of("rontolisp-java-wasi-blobstore/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit")
 			.toAbsolutePath()
 			.toString();
-		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess.wasmReactor(reactor.formatted(wit), wit,
-				false, HostBoundary.STREAMING);
+		List<LispVal> program = CompileFrontendAccess.wasmReactor(reactor.formatted(wit), wit, false,
+				HostBoundary.STREAMING);
 		WasmLispCompiler compiler = WasmLispCompiler.builder()
 			.noWasi(true)
 			.optimize(OptimizeLevel.SIZE)
@@ -778,10 +777,9 @@ class HostGlueEmitterTest {
 		return glue(compiler, "worker.js");
 	}
 
-	// The CLI's --no-wasi reactor pipeline, in its order, with --host-fetch's splice
-	// under the same condition the CLI puts it under. The PROGRAM and the BOUNDARY are
-	// the only differences between the four shipped shapes' glue, which is the point of
-	// running one pipeline four times rather than writing four.
+	// The PROGRAM and the BOUNDARY are the only differences between the four shipped
+	// shapes' glue, which is the point of running one build four times rather than
+	// writing four.
 	private static String reactorGlue(String source, HostBoundary boundary, boolean hostFetch) {
 		return reactorGlue(source, boundary, hostFetch, false);
 	}
@@ -792,25 +790,22 @@ class HostGlueEmitterTest {
 
 	private static String reactorGlue(String source, HostBoundary boundary, boolean hostFetch, boolean reentrant,
 			OptimizeLevel optimize, boolean hostOutput) {
-		List<LispVal> loaded = HttpReactorInliner
-			.lowerHttpHandler(LispReader.readAllFromString(source, Features.WASM_REACTOR));
-		if (hostFetch) {
-			loaded = HostFetchLibrary.process(loaded, boundary, reentrant);
+		try {
+			Path module = Files.createTempDirectory(builds, "reactor").resolve("worker.wasm");
+			CompileFrontendAccess
+				.compile(new WasmSourceCompiler().noWasi(true)
+					.optimize(optimize)
+					.hostBoundary(boundary)
+					.hostFetch(hostFetch)
+					.reentrant(reentrant)
+					.hostOutput(hostOutput)
+					.emitJsGlue(true), source)
+				.write(module);
+			return Files.readString(module.resolveSibling("worker.js"));
 		}
-		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, boundary, reentrant);
-		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
-		List<LispVal> program = GrayStreamsLibrary
-			.process(LispPreludeLibrary.process(JsonLibrary.process(UserMacroExpander.expand(loaded))));
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.noWasi(true)
-			.optimize(optimize)
-			.hostFetch(hostFetch)
-			.reentrant(reentrant)
-			.hostOutput(hostOutput)
-			.build();
-		compiler.compile(program);
-		return glue(compiler, "worker.js");
+		catch (IOException ex) {
+			throw new java.io.UncheckedIOException(ex);
+		}
 	}
 
 	// examples/cloudflare-workers/<dir>/src/worker.js, for every directory that carries

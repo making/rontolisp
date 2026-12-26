@@ -6,11 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.RontoLispCli;
-import am.ik.rontolisp.codegen.wasm.NoGcWasmCompiler;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.compiler.WitExportDirective;
@@ -103,23 +103,21 @@ class WitExportInlinerTest {
 	 * artifacts are byte-identical.
 	 * @param prelude extra top-level forms both programs carry (they select the component
 	 * blob variant)
-	 * @param compile the backend under test
-	 * @param backend the backend the world is checked against
+	 * @param output the flags of the output
+	 * @param world the world
+	 * @param handWrittenExport the export it stands for
 	 */
-	private void assertByteIdentical(String prelude, Function<List<LispVal>, byte[]> compile,
-			WitExportDirective.Backend backend) throws IOException {
-		assertByteIdentical(prelude, compile, backend, WORLD, HAND_WRITTEN);
+	private void assertByteIdentical(String prelude, WasmSourceCompiler output, String world, String handWrittenExport)
+			throws IOException {
+		Files.writeString(this.tempDir.resolve("world.wit"), world);
+		assertThat(compile(output, prelude + BODY + "(rontolisp:wit-export \"world.wit\")"))
+			.isEqualTo(compile(output, prelude + BODY + handWrittenExport));
 	}
 
-	private void assertByteIdentical(String prelude, Function<List<LispVal>, byte[]> compile,
-			WitExportDirective.Backend backend, String world, String handWrittenExport) throws IOException {
-		Path wit = this.tempDir.resolve("world.wit");
-		Files.writeString(wit, world);
-		List<LispVal> witProgram = WitExportInliner.inline(
-				LispReader.readAllFromString(prelude + BODY + "(rontolisp:wit-export \"world.wit\")"),
-				this.tempDir.toString(), backend, SourceLoader.fileSystem());
-		List<LispVal> handWritten = LispReader.readAllFromString(prelude + BODY + handWrittenExport);
-		assertThat(compile.apply(witProgram)).isEqualTo(compile.apply(handWritten));
+	private byte[] compile(WasmSourceCompiler output, String source) {
+		return CompileFrontendAccess
+			.compile(output.optimize(OptimizeLevel.NONE).baseDir(this.tempDir.toString()), source)
+			.module();
 	}
 
 	@Test
@@ -157,58 +155,18 @@ class WitExportInlinerTest {
 	}
 
 	@Test
-	void gcComponentIsByteIdenticalToTheHandWrittenExport() throws IOException {
-		// The base component blob variant.
-		assertByteIdentical("",
-				program -> WasmLispCompiler.builder()
-					.component(true)
-					.optimize(OptimizeLevel.NONE)
-					.build()
-					.compile(program),
-				WitExportDirective.Backend.WASM_GC);
-	}
-
-	@Test
-	void gcSocketsComponentIsByteIdenticalToTheHandWrittenExport() throws IOException {
-		// rontolisp:tcp-* rides the sockets.lisp user import (wasi:sockets@0.3.0);
-		// both programs get the identical splice, so the wit-export byte-identity
-		// property holds on a socket-importing component too.
-		assertByteIdentical("(defun listen () (rontolisp:tcp-listen 7777))\n",
-				program -> WasmLispCompiler.builder()
-					.component(true)
-					.optimize(OptimizeLevel.NONE)
-					.build()
-					.compile(WitLibrary.process(StdinLibrary.process(
-							SocketsLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT),
-							WitExportDirective.Backend.WASM_COMPONENT, false))),
-				WitExportDirective.Backend.WASM_GC);
-	}
-
-	@Test
-	void preview1ModuleIsByteIdenticalToTheHandWrittenExport() throws IOException {
+	void everyOutputOfAWorldIsByteIdenticalToTheHandWrittenExports() throws IOException {
 		// No component: the export is a plain core export, whose WASM parameters have no
 		// names at all -- so the world's parameter names must not leak into the bytes.
-		assertByteIdentical("",
-				program -> WasmLispCompiler.builder().optimize(OptimizeLevel.NONE).build().compile(program),
-				WitExportDirective.Backend.WASM_GC);
-	}
-
-	@Test
-	void noGcModuleIsByteIdenticalToTheHandWrittenExport() throws IOException {
-		assertByteIdentical("",
-				program -> NoGcWasmCompiler.builder().optimize(OptimizeLevel.NONE).build().compile(program),
-				WitExportDirective.Backend.WASM_NO_GC);
-	}
-
-	@Test
-	void noGcComponentIsByteIdenticalToTheHandWrittenExport() throws IOException {
-		assertByteIdentical("",
-				program -> NoGcWasmCompiler.builder()
-					.optimize(OptimizeLevel.NONE)
-					.component(true)
-					.build()
-					.compile(program),
-				WitExportDirective.Backend.WASM_NO_GC);
+		for (boolean component : new boolean[] { false, true }) {
+			for (boolean noGc : new boolean[] { false, true }) {
+				assertByteIdentical("", new WasmSourceCompiler().component(component).noGc(noGc), WORLD, HAND_WRITTEN);
+			}
+		}
+		// rontolisp:tcp-* rides the sockets.lisp user import (wasi:sockets@0.3.0): the
+		// property holds on a socket-importing component too.
+		assertByteIdentical("(defun serve () (rontolisp:tcp-listen 7777))\n", new WasmSourceCompiler().component(true),
+				WORLD, HAND_WRITTEN);
 	}
 
 	@Test
@@ -225,20 +183,8 @@ class WitExportInlinerTest {
 				""";
 		String handWritten = "(rontolisp:wasm-export 'count-vowels :params '(:string) "
 				+ ":param-names '(s) :returns :u32)";
-		assertByteIdentical("",
-				program -> WasmLispCompiler.builder()
-					.component(true)
-					.optimize(OptimizeLevel.NONE)
-					.build()
-					.compile(program),
-				WitExportDirective.Backend.WASM_GC, world, handWritten);
-		assertByteIdentical("",
-				program -> NoGcWasmCompiler.builder()
-					.optimize(OptimizeLevel.NONE)
-					.component(true)
-					.build()
-					.compile(program),
-				WitExportDirective.Backend.WASM_NO_GC, world, handWritten);
+		assertByteIdentical("", new WasmSourceCompiler().component(true), world, handWritten);
+		assertByteIdentical("", new WasmSourceCompiler().component(true).noGc(true), world, handWritten);
 	}
 
 	@Test
@@ -246,13 +192,7 @@ class WitExportInlinerTest {
 		// :int and :long are permanent aliases of :s32 / :s64, normalized at parse time.
 		// That is the whole reason every program written against the pre-WIT vocabulary
 		// keeps producing the artifact it always did.
-		assertByteIdentical("",
-				program -> WasmLispCompiler.builder()
-					.component(true)
-					.optimize(OptimizeLevel.NONE)
-					.build()
-					.compile(program),
-				WitExportDirective.Backend.WASM_GC, WORLD,
+		assertByteIdentical("", new WasmSourceCompiler().component(true), WORLD,
 				"(rontolisp:wasm-export 'count-vowels :params '(:string) " + ":param-names '(s) :returns :s32)");
 	}
 
@@ -266,9 +206,7 @@ class WitExportInlinerTest {
 		Path wit = this.tempDir.resolve("world.wit");
 		Files.writeString(wit, WORLD);
 		WasmLispCompiler compiler = WasmLispCompiler.builder().component(true).optimize(OptimizeLevel.NONE).build();
-		compiler.compile(
-				WitExportInliner.inline(LispReader.readAllFromString(BODY + "(rontolisp:wit-export \"world.wit\")"),
-						this.tempDir.toString(), WitExportDirective.Backend.WASM_GC, SourceLoader.fileSystem()));
+		CompileFrontendAccess.compileComponent(compiler, BODY + "(rontolisp:wit-export \"" + wit + "\")");
 		assertThat(compiler.componentWit()).contains("  export count-vowels: func(s: string) -> s32;");
 	}
 
@@ -464,30 +402,26 @@ class WitExportInlinerTest {
 		// wasm-export directives and the defuns they name are pruning roots like any
 		// hand-written ones: the exported defun and the library functions it reaches
 		// survive, and an unreachable library defun still goes.
-		Path wit = this.tempDir.resolve("world.wit");
-		Files.writeString(wit, """
+		Files.writeString(this.tempDir.resolve("world.wit"), """
 				package root:component;
 
 				world root {
 				  export greet: func(name: string) -> string;
 				}
 				""");
-		List<LispVal> program = UrlLibrary.process(LispReader.readAllFromString(
-				"(defun greet (name) (rontolisp:url-encode name))\n" + "(rontolisp:wit-export \"world.wit\")"));
-		List<LispVal> lowered = WitExportInliner.inline(program, this.tempDir.toString(),
-				WitExportDirective.Backend.WASM_GC, SourceLoader.fileSystem());
-		String printed = String.join("\n", LibraryDefunPruner.prune(lowered).stream().map(LispVal::print).toList());
+		String source = "(defun greet (name) (rontolisp:url-encode name))\n(rontolisp:wit-export \"world.wit\")";
+		String printed = String.join("\n",
+				CompileFrontendAccess.wasmReactor(source, this.tempDir.toString(), false)
+					.stream()
+					.map(LispVal::print)
+					.toList());
 		assertThat(printed).contains("(DEFUN GREET")
 			.contains("(RONTOLISP:WASM-EXPORT 'GREET")
 			.contains("(DEFUN RONTOLISP:URL-ENCODE")
 			// url-decode is spliced with the library but unreachable from the export.
-			.doesNotContain("(defun rontolisp:url-decode");
+			.doesNotContain("(DEFUN RONTOLISP:URL-DECODE");
 		// And the pruned program still compiles as a component.
-		assertThat(WasmLispCompiler.builder()
-			.component(true)
-			.optimize(OptimizeLevel.NONE)
-			.build()
-			.compile(LibraryDefunPruner.prune(lowered))).isNotEmpty();
+		assertThat(compile(new WasmSourceCompiler().component(true), source)).isNotEmpty();
 	}
 
 }
