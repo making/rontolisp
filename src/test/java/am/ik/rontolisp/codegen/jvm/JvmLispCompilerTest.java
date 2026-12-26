@@ -181,13 +181,12 @@ class JvmLispCompilerTest {
 	// one per ArrayElementTypes code. The widths are taken FROM the enum rather than
 	// listed here: four hand-written copies of that list existed, all documented as
 	// covering seven codes and all spelling six, so bfloat16 through a runtime
-	// designator answered a BOXED general array. A list of seven in this
-	// test would have been the fifth copy.
+	// designator answered a BOXED general array. A list of seven in this test would have
+	// been the fifth copy.
 	//
-	// Both lowerings are covered: a site is one call to the prelude's %make-array-et, and
-	// one with :initial-contents, which that helper does not take, spells the arms
-	// inline.
-	// The two must answer the same thing.
+	// Both lowerings are covered: a site is one call to the prelude's %make-array-et,
+	// and one with :initial-contents, which that helper does not take, spells the arms
+	// inline. The two must answer the same thing.
 	@Test
 	void compileAndRunMakeArrayWithARuntimeElementTypeMatchesTheLiteralSpelling() throws Exception {
 		StringBuilder program = new StringBuilder("""
@@ -902,14 +901,13 @@ class JvmLispCompilerTest {
 	void compileInterceptsDefinitionTimeMethodConstruction() throws Exception {
 		// The build-dao-methods idiom on the compile path, mirroring
 		// LispEvaluatorTest#compileInterceptsDefinitionTimeMethodConstruction. The
-		// :metaclass defclass activates UserMacroExpander, its macro-time evaluation runs
-		// the
-		// class-definition protocol, the (compile nil `(lambda () ,code)) inside the
-		// finalize-inheritance :after hook is intercepted, and the folded method
-		// definitions are spliced after the defclass -- where the nested defmethods
-		// register statically and their bodies close over the let*/labels lexicals.
-		// At run time the driver re-runs the hook and the generated compile runtime
-		// answers a no-op for the already-spliced construction.
+		// :metaclass defclass activates UserMacroExpander, its macro-time evaluation
+		// runs the class-definition protocol, the (compile nil `(lambda () ,code))
+		// inside the finalize-inheritance :after hook is intercepted, and the folded
+		// method definitions are spliced after the defclass -- where the nested
+		// defmethods register statically and their bodies close over the let*/labels
+		// lexicals. At run time the driver re-runs the hook and the generated compile
+		// runtime answers a no-op for the already-spliced construction.
 		String program = """
 				(defclass ce-tbl-class (standard-class)
 				  ((table-name :initform nil)))
@@ -4815,9 +4813,9 @@ class JvmLispCompilerTest {
 
 	@Test
 	void aStandardFunctionTakenAsAValueAnswersAsItsCall() throws Exception {
-		// Interpreter parity (the LispEvaluatorTest twin):
-		// a standard function lowered only in call position is a value through its
-		// call-shape wrapper, and #'symbol-function boxes the name it resolves.
+		// Interpreter parity (the LispEvaluatorTest twin): a standard function lowered
+		// only in call position is a value through its call-shape wrapper, and
+		// #'symbol-function boxes the name it resolves.
 		assertThat(compileAndRun(am.ik.rontolisp.StandardFunctionValueFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.StandardFunctionValueFixture.EXPECTED);
 		assertThat(compileAndRun(am.ik.rontolisp.StandardFunctionValueFixture.COMPUTED_SYNONYM))
@@ -10378,11 +10376,10 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunUnreadCharOnAStreamHandleRoundTrips() throws Exception {
-		// The handle-side pushback of unread-char is ordinary Lisp
-		// (unread-char.lisp), spliced and wired to the call sites by
-		// eval/UnreadCharLibrary -- so read-char,
-		// peek-char and read-line all drain the same one-slot cell, and a second
-		// unread with the cell still full signals.
+		// The handle-side pushback of unread-char is ordinary Lisp (unread-char.lisp),
+		// spliced and wired to the call sites by eval/UnreadCharLibrary -- so read-char,
+		// peek-char and read-line all drain the same one-slot cell, and a second unread
+		// with the cell still full signals.
 		assertThat(compileAndRun("""
 				(let ((s (make-string-input-stream (format nil "ab~%cd"))))
 				  (print (read-char s))
@@ -11233,10 +11230,9 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunALonePackageOperation() throws Exception {
 		// Each program's only package operation is delete-package / shadow /
-		// shadowing-import / unintern: the helpers their
-		// prelude defuns reach (the baked package table, string<) must arrive without
-		// another package operation to bring them. The interpreter twin is
-		// LispEvaluatorTest#lonePackageOperation.
+		// shadowing-import / unintern: the helpers their prelude defuns reach (the baked
+		// package table, string<) must arrive without another package operation to bring
+		// them. The interpreter twin is LispEvaluatorTest#lonePackageOperation.
 		for (Map.Entry<String, String> lone : am.ik.rontolisp.LonePackageOperationFixture.PROGRAMS.entrySet()) {
 			assertThat(compileAndRun(lone.getKey())).as(lone.getKey()).isEqualTo(lone.getValue());
 		}
@@ -12989,11 +12985,11 @@ class JvmLispCompilerTest {
 	void compileClUtilitiesCopyArray() throws Exception {
 		// The cl-utilities copy-array definition verbatim, the headline adjustable-array
 		// exercise, on the JVM backend: array-element-type, make-array
-		// :adjustable/:fill-pointer,
-		// array-has-fill-pointer-p, fill-pointer, adjustable-array-p, array-total-size
-		// and row-major-aref cooperating. The compile reports %make-array-et: the wrapper
-		// of #'make-array calls it, and a program whose only computed element type is at
-		// a :fill-pointer site has %make-array-et-fp alone.
+		// :adjustable/:fill-pointer, array-has-fill-pointer-p, fill-pointer,
+		// adjustable-array-p, array-total-size and row-major-aref cooperating. The
+		// compile reports %make-array-et: the wrapper of #'make-array calls it, and a
+		// program whose only computed element type is at a :fill-pointer site has
+		// %make-array-et-fp alone.
 		assertThat(compileAndRunReported("""
 				(defun copy-array (array &key
 				                   (element-type (array-element-type array))
@@ -15494,11 +15490,11 @@ class JvmLispCompilerTest {
 
 	@Test
 	void specialBindingsAreNeverCapturedAndLocalDeclarationsAreScoped() throws Exception {
-		// Interpreter parity (the LispEvaluatorTest twin): a
-		// special binding is the _d$ cell alone, so a closure reads the binding active
-		// when it runs, and a lexical binding of a name declared special elsewhere is
-		// renamed apart before the compile (SpecialDeclarationScoping), so its closure
-		// captures it (.kb/dynamic-special-variables.md).
+		// Interpreter parity (the LispEvaluatorTest twin): a special binding is the _d$
+		// cell alone, so a closure reads the binding active when it runs, and a lexical
+		// binding of a name declared special elsewhere is renamed apart before the
+		// compile (SpecialDeclarationScoping), so its closure captures it
+		// (.kb/dynamic-special-variables.md).
 		assertThat(compileAndRun(am.ik.rontolisp.SpecialBindingScopeFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.SpecialBindingScopeFixture.EXPECTED);
 	}
@@ -16177,8 +16173,7 @@ class JvmLispCompilerTest {
 			""";
 
 	// A directive's .wit resolves against the temp dir, as the CLI resolves it against
-	// the
-	// source file's own directory.
+	// the source file's own directory.
 	private String compileAndRunWit(String lispCode) throws Exception {
 		return compileAndRun(new JvmSourceCompiler("Test").baseDir(tempDir.toString()), lispCode);
 	}
@@ -16336,13 +16331,11 @@ class JvmLispCompilerTest {
 	@Test
 	void compileRuntimeElementTypePicksTheSameArrayAsALiteralOne() throws Exception {
 		// Same contract as the interpreter's
-		// evalRuntimeElementTypePicksTheSameArrayAsALiteralOne, and the same program:
-		// a :element-type held in a VARIABLE reaches the representation, the remembered
+		// evalRuntimeElementTypePicksTheSameArrayAsALiteralOne, and the same program: a
+		// :element-type held in a VARIABLE reaches the representation, the remembered
 		// type and the zero fill a literal spelling would. This backend gets there
 		// through the %make-array-et prelude helper, so both helper shapes are exercised
-		// --
-		// the plain
-		// one and the :fill-pointer one.
+		// -- the plain one and the :fill-pointer one.
 		assertThat(compileAndRun("""
 				(defun mk (et) (make-array 4 :element-type et))
 				(defun mk2 (et) (make-array '(2 2) :element-type et))

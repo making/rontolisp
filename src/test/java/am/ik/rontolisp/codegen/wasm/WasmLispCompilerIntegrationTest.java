@@ -1088,14 +1088,12 @@ class WasmLispCompilerIntegrationTest {
 	void concatenateKeepsThePackedElementType() throws Exception {
 		// An (unsigned-byte 8|16|32) result element type builds the PACKED vector, in
 		// call position and through the #'concatenate wrapper's runtime width dispatch
-		// alike. Any other element type -- and the spellings whose second
-		// element is a SIZE -- stay the general vector. CHARACTER is its own arm --
+		// alike. Any other element type -- and the spellings whose second element is a
+		// SIZE -- stay the general vector. CHARACTER is its own arm --
 		// coerceAndConcatenateToVectorCharacterBuildAString -- because it builds a
-		// string rather than a general vector.
-		// The zero-parameter deftype shape, like
+		// string rather than a general vector. The zero-parameter deftype shape, like
 		// concatenateResolvesADeftypeAliasResultType (the parameterized shape is pinned
-		// by
-		// the ci-spec case and LackEcosystemE2eTest).
+		// by the ci-spec case and LackEcosystemE2eTest).
 		String program = """
 				(deftype simple-byte-vector () '(simple-array (unsigned-byte 8) (*)))
 				(let ((v (concatenate '(vector (unsigned-byte 8)) #(1) '(2 260))))
@@ -5424,9 +5422,9 @@ class WasmLispCompilerIntegrationTest {
 		// environment and no files, so getenv misses and probe-file finds nothing --
 		// which is what every caller of a lookup already handles, and what
 		// uiop:default-temporary-directory (the other half of smart-buffer's one
-		// load-time form) needs in order to fall back.
-		// %probe-file and %host-getenv, not probe-file and uiop:getenv: the primitives
-		// are what reach path_open and the environ scan, which are the stubs under test.
+		// load-time form) needs in order to fall back. %probe-file and %host-getenv, not
+		// probe-file and uiop:getenv: the primitives are what reach path_open and the
+		// environ scan, which are the stubs under test.
 		String program = """
 				(defun envp () (if (%host-getenv "HOME") 1 0))
 				(rontolisp:wasm-export 'envp :returns :int)
@@ -7174,16 +7172,13 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void httpHandlerFetchInsideServeUnderWasmtimeServe() throws Exception {
-		// A proxy-style handler: rontolisp:fetch inside a served handler. Both halves are
-		// Lisp over wit-imported wasi:http now -- serve.lisp (incoming-handler) and
-		// fetch.lisp
-		// (outgoing-handler) spliced into one component over the wider serve+fetch block,
-		// no
-		// hand-written adapter. Both are EH-mode, and
-		// fetch rides the host-provided wasi:http client the service world imports.
-		// The
-		// backend is itself a plain rontolisp serve component, so the test stays offline.
-		// The BACKEND's port has to exist before the proxy is compiled -- its address is
+		// A proxy-style handler: rontolisp:fetch inside a served handler. Both halves
+		// are Lisp over wit-imported wasi:http now -- serve.lisp (incoming-handler) and
+		// fetch.lisp (outgoing-handler) spliced into one component over the wider
+		// serve+fetch block, no hand-written adapter. Both are EH-mode, and fetch rides
+		// the host-provided wasi:http client the service world imports. The backend is
+		// itself a plain rontolisp serve component, so the test stays offline. The
+		// BACKEND's port has to exist before the proxy is compiled -- its address is
 		// inside the proxy program -- so it is reserved and retried; the proxy's own is
 		// the kernel's to pick.
 		ExecResult result = overAReservedPort(backendPort -> {
@@ -10029,9 +10024,8 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void defineCompilerMacroAndRestartCase() throws Exception {
 		// define-compiler-macro is consumed by eval.UserMacroExpander (the compilers
-		// never see it). The macro
-		// rewrites the call site; returning the &whole form declines; restart-case is a
-		// lite lowering to its primary form.
+		// never see it). The macro rewrites the call site; returning the &whole form
+		// declines; restart-case is a lite lowering to its primary form.
 		String program = """
 				(defun myinc (x) (+ x 1))
 				(define-compiler-macro myinc (x) `(+ ,x 100))
@@ -10418,9 +10412,9 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void classOfAndSlotAccessors() throws Exception {
-		// class-of answers the metaobject view: class-name reads the
-		// name of the memoized standard-class instance, eq to what find-class yields.
-		// The internal %class-designator keeps the pre-migration tag/type-name view.
+		// class-of answers the metaobject view: class-name reads the name of the
+		// memoized standard-class instance, eq to what find-class yields. The internal
+		// %class-designator keeps the pre-migration tag/type-name view.
 		assertThat(compileAndRun("(print (class-name (class-of 42))) (print (class-name (class-of \"s\")))"
 				+ " (print (class-name (class-of 'foo))) (print (class-name (class-of :k)))"
 				+ " (print (class-name (class-of 1.5))) (print (class-name (class-of (cons 1 2))))"
@@ -13410,8 +13404,8 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void uiopStreamFileContentsAndSafeIoCompilesAndRuns() throws Exception {
-		// The "give me the contents" half of uiop/stream on this backend
-		// too -- the same program as the JVM twin
+		// The "give me the contents" half of uiop/stream on this backend too -- the same
+		// program as the JVM twin
 		// (JvmLispCompilerTest#compileAndRunUiopStreamFileContentsAndSafeIo) over
 		// relative names in the preopened working directory.
 		String code = """
@@ -13475,8 +13469,8 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void uiopTemporaryFilesStagingAndNullStreamsCompilesAndRuns() throws Exception {
-		// The temporary-file / staging / null-stream half of uiop/stream on
-		// this backend too -- the same program as the JVM twin
+		// The temporary-file / staging / null-stream half of uiop/stream on this backend
+		// too -- the same program as the JVM twin
 		// (JvmLispCompilerTest#compileAndRunUiopTemporaryFilesStagingAndNullStreams)
 		// over relative names in the preopened working directory.
 		String code = """
@@ -15956,9 +15950,9 @@ class WasmLispCompilerIntegrationTest {
 	void packageVarIsReadWhenTheFormRuns() throws Exception {
 		// The JvmLispCompilerTest.compileAndRunPackageVarIsReadWhenTheFormRuns twin: a
 		// dynamic *package* -- read at call time, assigned by in-package, let-bindable,
-		// bound to CL-USER by with-standard-io-syntax -- in the rove registry shape.
-		// The printer drops the qualifier of the suite's own test names
-		// (CLHS 22.1.3.3.1) as the JVM twin does.
+		// bound to CL-USER by with-standard-io-syntax -- in the rove registry shape. The
+		// printer drops the qualifier of the suite's own test names (CLHS 22.1.3.3.1) as
+		// the JVM twin does.
 		assertThat(compileAndRun(
 				"""
 						(defvar *suites* (make-hash-table :test 'eq))
@@ -16455,11 +16449,9 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void findSymbolAnswersALiteralAndAComputedName() throws Exception {
 		// Uppercase-canonical: find-symbol looks up its literal argument VERBATIM (no
-		// fold),
-		// like CL, so a lowercase "car"/"cond" names no standard symbol and returns nil;
-		// a
-		// name matching a defun's upcased spelling ("FS-FN") is found. A literal name
-		// folds; a computed one is looked up when the call runs.
+		// fold), like CL, so a lowercase "car"/"cond" names no standard symbol and
+		// returns nil; a name matching a defun's upcased spelling ("FS-FN") is found. A
+		// literal name folds; a computed one is looked up when the call runs.
 		assertThat(compileAndRun("(print (find-symbol \"car\")) (print (find-symbol \"cond\"))"
 				+ "(print (find-symbol \"no-such-name\")) (defun fs-fn (x) x) (print (find-symbol \"FS-FN\"))"
 				+ "(setq n \"CAR\") (print (find-symbol n)) (setq m \"NO-SUCH-NAME\") (print (find-symbol m))"))
@@ -17884,11 +17876,11 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void usocketHostNamesAnswerAsTheInterpreterDoes() throws Exception {
-		// The clack.handler:run address-normalization pair.
-		// Preview 1 has no resolver: what asks none answers there too. A component asks
+		// The clack.handler:run address-normalization pair. Preview 1 has no resolver:
+		// what asks none answers there too. A component asks
 		// wasi:sockets/ip-name-lookup, which refuses every text without lookup
-		// permission: an address in numbers and localhost answer all the same, and a name
-		// is not found.
+		// permission: an address in numbers and localhost answer all the same, and a
+		// name is not found.
 		assertThat(compileAndRun(am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS, false))
 			.isEqualTo(am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS_EXPECTED);
 		assertThat(compileAndRun(
@@ -17918,11 +17910,10 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void componentUsocketEchoOverLoopback() throws Exception {
 		// The usocket shim (usocket.lisp) over the same loopback choreography as
-		// componentTcpLoopbackEcho.
-		// The address accessors are REAL on the component now (sockets.lisp reads
-		// get-remote-address), so the peer address prints like the interpreter/JVM. A
-		// refused connect signals usocket:socket-error, as there, where tcp-connect
-		// itself answers nil.
+		// componentTcpLoopbackEcho. The address accessors are REAL on the component now
+		// (sockets.lisp reads get-remote-address), so the peer address prints like the
+		// interpreter/JVM. A refused connect signals usocket:socket-error, as there,
+		// where tcp-connect itself answers nil.
 		String program = """
 				(print (handler-case (usocket:socket-connect "127.0.0.1" 1)
 				         (usocket:socket-error (c) (format nil "~A" c))))
@@ -19657,12 +19648,12 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void compileClUtilitiesCopyArray() throws Exception {
-		// The cl-utilities copy-array definition verbatim on the
-		// WASM backend: array-element-type, make-array :adjustable/:fill-pointer,
+		// The cl-utilities copy-array definition verbatim on the WASM backend:
+		// array-element-type, make-array :adjustable/:fill-pointer,
 		// array-has-fill-pointer-p, fill-pointer, adjustable-array-p, array-total-size
-		// and row-major-aref cooperating. The compile reports %make-array-et: the wrapper
-		// of #'make-array calls it, and a program whose only computed element type is at
-		// a :fill-pointer site has %make-array-et-fp alone.
+		// and row-major-aref cooperating. The compile reports %make-array-et: the
+		// wrapper of #'make-array calls it, and a program whose only computed element
+		// type is at a :fill-pointer site has %make-array-et-fp alone.
 		assertThat(compileAndRunReported("""
 				(defun copy-array (array &key
 				                   (element-type (array-element-type array))
@@ -20402,10 +20393,10 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void linalgOpsWorkInPreview1Mode() throws Exception {
 		// The Lisp-source linalg library runs in Preview 1: constructors, shape ops,
-		// broadcasting
-		// arithmetic, products, reductions and double-float linear algebra. inv/solve
-		// use a power-of-two matrix whose float result is exact, so it prints identically
-		// here (WASM renders a rounded general inverse at fewer significant digits).
+		// broadcasting arithmetic, products, reductions and double-float linear algebra.
+		// inv/solve use a power-of-two matrix whose float result is exact, so it prints
+		// identically here (WASM renders a rounded general inverse at fewer significant
+		// digits).
 		assertThat(compileAndRun("""
 				(print (linalg:eye 2))
 				(print (linalg:arange 2 10 2))
@@ -20490,8 +20481,8 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void urlOpsWorkInPreview1Mode() throws Exception {
 		// The Lisp-source URL library runs in Preview 1: multi-byte percent
-		// decoding/encoding over
-		// UTF-8 byte-indexed strings, query parsing and the splitting helpers.
+		// decoding/encoding over UTF-8 byte-indexed strings, query parsing and the
+		// splitting helpers.
 		assertThat(compileAndRun("""
 				(print (rontolisp:url-decode "Will+it+work%3F"))
 				(print (rontolisp:url-decode "%E3%81%82%E3%81%84"))
@@ -20514,10 +20505,9 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void jsonOpsWorkInPreview1Mode() throws Exception {
 		// The JSON library's entry points over the native codec run in Preview 1 with
-		// jzon's
-		// value mapping: objects become hash tables with string keys, arrays vectors,
-		// null the symbol null, plus escapes (\\uXXXX decoded to UTF-8 bytes), numbers,
-		// stringify and the #' wrappers.
+		// jzon's value mapping: objects become hash tables with string keys, arrays
+		// vectors, null the symbol null, plus escapes (\\uXXXX decoded to UTF-8 bytes),
+		// numbers, stringify and the #' wrappers.
 		assertThat(compileAndRun("""
 				(let ((h (rontolisp:json-parse "{\\"name\\": \\"rontolisp\\", \\"n\\": 2}")))
 				  (print (list (gethash "name" h) (gethash "n" h))))
@@ -21749,9 +21739,9 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void aParameterNamedLikeASpecialBindsItDynamically() throws Exception {
 		// The wasm twin of the JvmLispCompilerTest test of this name, on Preview 1 and
-		// the component: the same special let binds
-		// the parameter over the module global, and a call inside it is a call, never a
-		// return_call (.kb/dynamic-special-variables.md).
+		// the component: the same special let binds the parameter over the module
+		// global, and a call inside it is a call, never a return_call
+		// (.kb/dynamic-special-variables.md).
 		assertThat(compileAndRun(am.ik.rontolisp.SpecialParameterFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.SpecialParameterFixture.EXPECTED);
 		assertThat(compileAndRunWithDir(am.ik.rontolisp.SpecialParameterFixture.SOURCE, true))
@@ -21773,8 +21763,8 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void aGlobalAssignedOnlyInsideAFunctionIsAGlobal() throws Exception {
 		// The wasm twin of the JvmLispCompilerTest test of this name, on Preview 1 and
-		// the component: the name gets a module
-		// global (GlobalVarCollector.collectFreeAssigned).
+		// the component: the name gets a module global
+		// (GlobalVarCollector.collectFreeAssigned).
 		assertThat(compileAndRun(am.ik.rontolisp.FunctionAssignedGlobalFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.FunctionAssignedGlobalFixture.EXPECTED);
 		assertThat(compileAndRunWithDir(am.ik.rontolisp.FunctionAssignedGlobalFixture.SOURCE, true))
@@ -21784,9 +21774,9 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void aLiteralBoundpOfAGlobalWithoutAValueAnswersTheStoresMadeSoFar() throws Exception {
 		// The wasm twin of the JvmLispCompilerTest test of this name, on Preview 1 and
-		// the component: with no eval runtime in the
-		// module, each probed global's module global holds the UNBOUND marker until its
-		// first store (GlobalVarCollector.collectProbedUnbound).
+		// the component: with no eval runtime in the module, each probed global's module
+		// global holds the UNBOUND marker until its first store
+		// (GlobalVarCollector.collectProbedUnbound).
 		assertThat(compileAndRun(am.ik.rontolisp.ProbedUnboundGlobalFixture.SOURCE))
 			.isEqualTo(am.ik.rontolisp.ProbedUnboundGlobalFixture.EXPECTED);
 		assertThat(compileAndRunWithDir(am.ik.rontolisp.ProbedUnboundGlobalFixture.SOURCE, true))
@@ -23413,9 +23403,8 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void anUndefinedFunctionCarriesItsNameInTheCellErrorNameSlot() throws Exception {
 		// The wasm twin of the JvmLispCompilerTest test of this name, on Preview 1 and
-		// the component: the typed throw stores the
-		// symbol in the name slot, and a direct call's stub reaches the same throw
-		// (.kb/error-handling.md).
+		// the component: the typed throw stores the symbol in the name slot, and a
+		// direct call's stub reaches the same throw (.kb/error-handling.md).
 		for (String[] program : new String[][] {
 				{ am.ik.rontolisp.UndefinedFunctionNameFixture.PLAIN,
 						am.ik.rontolisp.UndefinedFunctionNameFixture.PLAIN_EXPECTED },
@@ -23520,8 +23509,8 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void aGethashPlaceEvaluatesItsSubformsLeftToRightIncludingTheDefault() throws Exception {
 		// The wasm twin of the JvmLispCompilerTest test of this name, on Preview 1 and
-		// the component.
-		// The compile reports %make-array-et, as compileClUtilitiesCopyArray's does.
+		// the component. The compile reports %make-array-et, as
+		// compileClUtilitiesCopyArray's does.
 		String program = am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER;
 		String expected = am.ik.rontolisp.GethashPlaceOrderFixture.EVALUATION_ORDER_EXPECTED;
 		assertThat(compileAndRunReported(program, false)).isEqualTo(expected);
@@ -23620,9 +23609,8 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void anUnboundVariableCarriesItsNameInTheCellErrorNameSlot() throws Exception {
 		// The wasm twin of the JvmLispCompilerTest test of this name, on Preview 1 and
-		// the component: _symbol_value's miss throws
-		// the typed instance with the symbol in its name slot, where it used to trap
-		// (.kb/error-handling.md).
+		// the component: _symbol_value's miss throws the typed instance with the symbol
+		// in its name slot, where it used to trap (.kb/error-handling.md).
 		for (String[] program : new String[][] {
 				{ am.ik.rontolisp.UnboundVariableNameFixture.PLAIN,
 						am.ik.rontolisp.UnboundVariableNameFixture.PLAIN_EXPECTED },
@@ -23640,9 +23628,8 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void aDolistOverACoercedListWithAResultFormKeepsTheLetsScope() throws Exception {
 		// The wasm twin of the JvmLispCompilerTest test of this name, on Preview 1 and
-		// the component: the in-scope shape answers
-		// through the result form, the out-of-scope one signals the unbound-variable
-		// naming it.
+		// the component: the in-scope shape answers through the result form, the
+		// out-of-scope one signals the unbound-variable naming it.
 		for (String[] program : new String[][] {
 				{ am.ik.rontolisp.DolistResultScopeFixture.SCOPED,
 						am.ik.rontolisp.DolistResultScopeFixture.SCOPED_EXPECTED },
@@ -24741,10 +24728,10 @@ class WasmLispCompilerIntegrationTest {
 	void sequenceAndAccessorOperatorsNameTheirWrongTypeArgument() throws Exception {
 		// The
 		// JvmLispCompilerTest#compileAndRunSequenceAndAccessorOperatorsNameTheirWrongTypeArgument
-		// twin. EH mode (the program's handler-case): an
-		// operand that is none of a sequence, an array or a hash table, or no string or
-		// symbol where the operator takes one, lands as the operator's type-error rather
-		// than trapping on a cast -- on Preview 1 and the component alike.
+		// twin. EH mode (the program's handler-case): an operand that is none of a
+		// sequence, an array or a hash table, or no string or symbol where the operator
+		// takes one, lands as the operator's type-error rather than trapping on a cast
+		// -- on Preview 1 and the component alike.
 		String program = am.ik.rontolisp.WrongTypeArgumentFixture.SOURCE;
 		assertThat(compileAndRun(program)).isEqualTo(am.ik.rontolisp.WrongTypeArgumentFixture.EXPECTED);
 		assertThat(compileComponentAndRun(program)).isEqualTo(am.ik.rontolisp.WrongTypeArgumentFixture.EXPECTED);
