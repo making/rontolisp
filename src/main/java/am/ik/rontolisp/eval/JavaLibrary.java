@@ -160,9 +160,12 @@ public final class JavaLibrary {
 		private static final String SERVED_FEATURE = "rontolisp-java-served";
 
 		/**
-		 * The feature a program reads java.lisp with where a string's hash is kept once
-		 * the string object asks it: every target but a {@code --no-wasi} module (a
-		 * Worker), whose bytes are sized for its host's limit and keep the plain read
+		 * The feature a program reads java.lisp with where a table of the program's keeps
+		 * a string's hash once the string object asks it: a WASM module, whose threads
+		 * take turns on one stack, but for a {@code --no-wasi} one (a Worker), whose
+		 * bytes are sized for its host's limit and keep the plain read. The interpreter
+		 * and the JVM ask {@link LispNames#STRING_HASH} instead: a request's handler runs
+		 * there on a thread of its own, and nothing guards the table
 		 * ({@code .kb/java-frontend.md}).
 		 */
 		private static final String HASH_CACHE_FEATURE = "rontolisp-java-hash-cache";
@@ -204,7 +207,7 @@ public final class JavaLibrary {
 			if (groups) {
 				uses.add(GROUPS_FEATURE);
 			}
-			if (!this.features.contains("rontolisp-reactor")) {
+			if (this.features.contains("rontolisp-wasm") && !this.features.contains("rontolisp-reactor")) {
 				uses.add(HASH_CACHE_FEATURE);
 			}
 			if (served && this == NATIVE) {

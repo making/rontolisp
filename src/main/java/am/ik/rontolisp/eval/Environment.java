@@ -5627,6 +5627,14 @@ public final class Environment implements Scope {
 			long at = index.value();
 			return new LispInteger(at >= 0 && at < string.codePointCount() ? string.codePointAt((int) at) : -1);
 		}));
+		// %string-hash: String.hashCode of the string's UTF-16 units.
+		env.defineFunction(LispNames.STRING_HASH, new LispFunction(LispNames.STRING_HASH, args -> {
+			requireArgCount(LispNames.STRING_HASH, args, 1);
+			if (!(args.get(0) instanceof LispString string)) {
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.STRING_HASH);
+			}
+			return new LispInteger(string.hashCode());
+		}));
 		// make-symbol: rontolisp has no intern table (symbols compare by name), so
 		// "uninterned" is represented by the same "#:" name prefix gensym uses.
 		env.defineFunction(LispNames.MAKE_SYMBOL, new LispFunction(LispNames.MAKE_SYMBOL, args -> {

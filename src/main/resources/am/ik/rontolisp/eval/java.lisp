@@ -1234,7 +1234,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; arithmetic, over the UTF-16 form: a character outside the BMP is its two surrogates,
 ;; 55232 + (code >> 10) and 56320 + (code & 1023), one step of 31 * 31. Declared and
 ;; wrapped as the lowering's int is, so the compilers compute it raw.
-#-rontolisp-java-hash-cache
+#+(and rontolisp-wasm (not rontolisp-java-hash-cache))
 (defun rontolisp::%java-string-hash (s)
   (let ((h 0) (i 0) (n (length s)))
     (declare (type (signed-byte 32) h) (type fixnum i n))
@@ -1251,11 +1251,15 @@ Caused by: " (%substring line 27 (length line)))
       (setq i (+ i 1)))
     h))
 
+;; The same where the host's threads run the program: the host's own answer.
+#-rontolisp-wasm (defun rontolisp::%java-string-hash (s) (%string-hash s))
+
 ;; A string's hash kept by the string object in an eq table, as a JDK's String keeps
 ;; its own: a string is immutable and the same objects are asked again and again. The
 ;; table is made at the first call and left out of a start-up image
 ;; (StartupImage.forgetCaches). A --no-wasi module (a Worker) keeps the plain read:
-;; its bytes are sized for its host's limit (JavaLibrary).
+;; its bytes are sized for its host's limit (JavaLibrary). No lock is held, so only
+;; where one thread runs at a time.
 #+rontolisp-java-hash-cache (defvar rontolisp::%java-hash-cache nil)
 
 #+rontolisp-java-hash-cache
@@ -7178,11 +7182,24 @@ Caused by: " (%substring line 27 (length line)))
 #+rontolisp-wasm (defun rontolisp::%java-http-wait () nil)
 
 ;; Report a reflection question a class whose members the program does not keep answers as
-;; an unregistered type (--java-reflection-report, always on the interpreter), and a
-;; Class.forName of a name no class of the program has: the class and the question, once
-;; each. The lowering emits the calls only where the report is asked for; the question
-;; ids are those of the library Class natives unregistered and unregisteredName.
+;; an unregistered type, and a Class.forName of a name no class of the program has: a
+;; line for the class and the question, once each (--java-reflection-report: the lowering
+;; emits the calls only then); the question ids are those of the library Class natives
+;; unregistered and unregisteredName. The lines written are the threads' as the run
+;; time's other tables are, and each is one write, so no other lands inside it.
 (defvar rontolisp::%java-unregistered nil)
+
+(defun rontolisp::%java-unregistered-write (line)
+  (if rontolisp::%java-shared (rontolisp:mutex-acquire rontolisp::%java-guard))
+  (unless rontolisp::%java-unregistered
+    (setq rontolisp::%java-unregistered (make-hash-table :test 'equal)))
+  (let ((written (gethash line rontolisp::%java-unregistered)))
+    (setf (gethash line rontolisp::%java-unregistered) t)
+    (if rontolisp::%java-shared
+        (rontolisp:mutex-release rontolisp::%java-guard))
+    (unless written
+      (write-string line *error-output*)
+      (finish-output *error-output*))))
 
 (defun rontolisp::%java-unregistered-question (question asked)
   (cond ((= question 0) "getDeclaredMethods()")
@@ -7205,32 +7222,17 @@ Caused by: " (%substring line 27 (length line)))
    (t "Class.forName")))
 
 (defun rontolisp::%java-unregistered-report (name question asked)
-  (unless rontolisp::%java-unregistered
-    (setq rontolisp::%java-unregistered (make-hash-table :test 'equal)))
-  (let ((key (format nil "~A ~A ~A" name question asked)))
-    (unless (gethash key rontolisp::%java-unregistered)
-      (setf (gethash key rontolisp::%java-unregistered) t)
-      (write-string "warning: " *error-output*)
-      (write-string (rontolisp::%java-unregistered-question question asked)
-                    *error-output*)
-      (write-string " of " *error-output*)
-      (write-string name *error-output*)
-      (write-string
-       ", whose members the program does not keep, answers as unregistered: "
-       *error-output*)
-      (write-string "declare the class in reachability metadata
-" *error-output*)
-      (finish-output *error-output*))))
+  (rontolisp::%java-unregistered-write
+   (%string-concat (%string-concat (%string-concat "warning: "
+                                    (rontolisp::%java-unregistered-question
+                                     question asked))
+                                   (%string-concat " of " name))
+                   ", whose members the program does not keep, answers as unregistered: declare the class in reachability metadata
+")))
 
 (defun rontolisp::%java-unregistered-name-report (name question)
-  (unless rontolisp::%java-unregistered
-    (setq rontolisp::%java-unregistered (make-hash-table :test 'equal)))
-  (let ((key (format nil "~A ~A" question name)))
-    (unless (gethash key rontolisp::%java-unregistered)
-      (setf (gethash key rontolisp::%java-unregistered) t)
-      (write-string "warning: " *error-output*)
-      (write-string "Class.forName(\"" *error-output*)
-      (write-string name *error-output*)
-      (write-string "\") found no class: declare the class in reachability metadata
-" *error-output*)
-      (finish-output *error-output*))))
+  (declare (ignore question))
+  (rontolisp::%java-unregistered-write
+   (%string-concat (%string-concat "warning: Class.forName(\"" name)
+                   "\") found no class: declare the class in reachability metadata
+")))

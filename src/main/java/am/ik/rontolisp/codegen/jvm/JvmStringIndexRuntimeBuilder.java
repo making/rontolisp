@@ -130,6 +130,22 @@ final class JvmStringIndexRuntimeBuilder {
 
 	static final String ORDER_DESC = "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
 
+	/**
+	 * {@code _strHash(Object) -> Object}: the {@code %string-hash} primitive, boxed.
+	 * {@link String#hashCode()} of a content of {@code n} units whose hash is {@code h}
+	 * is {@code 34 * 31^(n + 1) + 31 * h + 34} for the framed string, so {@code h} is
+	 * worked out of the framed string's own hash in {@code log n} steps: the object
+	 * answers that one at once from the second time on, on any thread, and the program
+	 * holds no table of hashes. Anything but a framed string throws the unnamed STRING
+	 * report, which the site's operator wrapper names.
+	 */
+	static final String HASH_METHOD = "_strHash";
+
+	static final String HASH_DESC = "(Ljava/lang/Object;)Ljava/lang/Object;";
+
+	/** The inverse of 31 modulo 2^32. */
+	private static final int INVERSE_OF_31 = 0xBDEF7BDF;
+
 	/** The two "this string has no surrogate pair" slots. */
 	static final String[] FIELDS = { "_cpsimple0", "_cpsimple1" };
 
@@ -177,7 +193,77 @@ final class JvmStringIndexRuntimeBuilder {
 				buildCount(cp, stringLength, codePointCount, slot0, slot1, indexOf),
 				buildIndex(cp, stringLength, codePointCount, offsetByCodePoints, slot0, slot1, wide0, wide1,
 						intArrayClass, objectClass, stringClass),
-				buildCharRef(cp, selfClass, stringClass, usesArrays), buildOrder(cp, stringClass));
+				buildCharRef(cp, selfClass, stringClass, usesArrays), buildOrder(cp, stringClass),
+				buildHash(cp, selfClass, stringClass));
+	}
+
+	// _strHash(o): (s.hashCode() - 34 - 34 * 31^(length - 1)) / 31 in int arithmetic.
+	private static StringIndexMethod buildHash(ConstantPool cp, ClassEntry selfClass, ClassEntry stringClass) {
+		// Slots: 0 = o, 1 = s, 2 = the exponent left, 3 = the product, 4 = 31^(2^k).
+		MethodCode a = new MethodCode();
+		MethodCode.Label notString = a.newLabel();
+		MethodCode.Label loop = a.newLabel();
+		MethodCode.Label even = a.newLabel();
+		MethodCode.Label done = a.newLabel();
+		a.aload(0);
+		a.instanceOf(stringClass);
+		a.ifeq(notString);
+		a.aload(0);
+		a.checkcast(stringClass);
+		a.astore(1);
+		a.aload(1);
+		a.ldc(cp.stringEntry("\""));
+		a.invokevirtual(cp.methodRef(stringClass, "startsWith", "(Ljava/lang/String;)Z"));
+		a.ifeq(notString);
+		a.aload(1);
+		a.invokevirtual(cp.methodRef(stringClass, "length", "()I"));
+		a.loadConstant(1);
+		a.isub();
+		a.istore(2);
+		a.loadConstant(34);
+		a.istore(3);
+		a.loadConstant(31);
+		a.istore(4);
+		a.labelBinding(loop);
+		a.iload(2);
+		a.ifeq(done);
+		a.iload(2);
+		a.loadConstant(1);
+		a.iand();
+		a.ifeq(even);
+		a.iload(3);
+		a.iload(4);
+		a.imul();
+		a.istore(3);
+		a.labelBinding(even);
+		a.iload(4);
+		a.iload(4);
+		a.imul();
+		a.istore(4);
+		a.iload(2);
+		a.loadConstant(1);
+		a.ishr();
+		a.istore(2);
+		a.goto_(loop);
+		a.labelBinding(done);
+		a.aload(1);
+		a.invokevirtual(cp.methodRef(stringClass, "hashCode", "()I"));
+		a.loadConstant(34);
+		a.isub();
+		a.iload(3);
+		a.isub();
+		a.loadConstant(cp, INVERSE_OF_31);
+		a.imul();
+		a.i2l();
+		a.invokestatic(cp.methodRef(cp.classEntry("java/lang/Long"), "valueOf", "(J)Ljava/lang/Long;"));
+		a.areturn();
+		a.labelBinding(notString);
+		a.aload(0);
+		a.ldc(cp.stringEntry(OperandTypes.Kind.STRING.name()));
+		a.invokestatic(JvmOperandTypeRuntime.self(cp, selfClass, JvmOperandTypeRuntime.TE_RAW,
+				JvmOperandTypeRuntime.TE_RAW_DESC));
+		a.athrow();
+		return new StringIndexMethod(cp.utf8Entry(HASH_METHOD), cp.utf8Entry(HASH_DESC), a);
 	}
 
 	// _strOrder(x, y): UTF-16 units compared in step; at the first that differs both are

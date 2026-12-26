@@ -86,7 +86,12 @@ bugs, and each looks like someone else's fault.
   `%java-carrier` per request (else every request IS the thread the program started on),
   `bind` turns the run time's own tables guarded (`%java-shared`), a served program holds
   monitors with no `Thread` in it, and a server with no executor runs its handlers under
-  one mutex.
+  one mutex. **A table of `java.lisp` is read and written under `%java-guard` once
+  `%java-shared` is set, or belongs to wasm alone**: a string-hash table that was neither
+  (2026-12-21 to 26) made every request touching its `Headers` an empty 500, or hung it, in
+  9 of 143 programs given 60 bursts of 16 requests (`.kb/java-frontend.md`, "A string's hash
+  is kept by the string object"). An empty 500 with nothing on the standard error is a
+  throwable `HttpServing.Task.work` answered: ask JFR's `jdk.JavaExceptionThrow` for it.
 
 ## Tests
 - `LispEvaluatorTest#concurrentFirstCallsOfALazyLoadedLibraryAllResolve` (5 rounds x 16 threads,
@@ -106,6 +111,10 @@ bugs, and each looks like someone else's fault.
 - `ClojureRefAgentConcurrentRequestsTest` (48 requests at once, 2 rounds per leg; each
   request runs 20 rounds of an `alter`, an `alter` as a value, a two-ref transfer, a `send`,
   a `send-off` as a value, and a fresh validated ref that must refuse).
+- java-spec `threads-are-started-joined-and-hold-monitors` (`hashedApart`: 4 threads x 2000
+  strings hashed into maps of their own, every leg), and
+  `JavaClassPathCliTest#aJavaProgramReportsReflectionOnUnkeptClassesOnceEach` (4 threads x 500
+  names reported).
 - `JvmThreadTest#gensymsMadeByRacingThreadsAreAllDistinct` (8 threads x 20000 `gensym`s, all
   names distinct); `JvmDeadMethodEliminationTest#theGensymCounterHelperLivesOnlyWithAGensym`.
 - Not in the suite: bursts of 12 concurrent POSTs against `examples/db/postgres-web.lisp`.

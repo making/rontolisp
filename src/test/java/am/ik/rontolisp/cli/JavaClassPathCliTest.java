@@ -6,6 +6,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -758,6 +759,9 @@ class JavaClassPathCliTest {
 		Files.writeString(Files.createDirectories(root.resolve("local")).resolve("Hidden.java"),
 				"package local; public class Hidden { public Hidden() { } public String greet() { return \"hi\"; } }");
 		Path program = program("Report.java", """
+				import java.util.concurrent.CountDownLatch;
+				import java.util.concurrent.atomic.AtomicInteger;
+
 				public class Report {
 				    static String named(String name) {
 				        StringBuilder built = new StringBuilder();
@@ -786,16 +790,50 @@ class JavaClassPathCliTest {
 				        catch (ClassNotFoundException ex) {
 				            System.out.println("absent");
 				        }
+				        // four threads ask at once, each for classes of its own
+				        CountDownLatch ready = new CountDownLatch(4);
+				        AtomicInteger absent = new AtomicInteger();
+				        Thread[] asking = new Thread[4];
+				        for (int i = 0; i < asking.length; i++) {
+				            String own = "absent.T" + i + "C";
+				            asking[i] = new Thread(() -> {
+				                ready.countDown();
+				                try {
+				                    ready.await();
+				                }
+				                catch (InterruptedException ex) {
+				                    throw new IllegalStateException(ex);
+				                }
+				                for (int n = 0; n < 500; n++) {
+				                    try {
+				                        Class.forName(own + n);
+				                    }
+				                    catch (ClassNotFoundException ex) {
+				                        absent.incrementAndGet();
+				                    }
+				                }
+				            });
+				            asking[i].start();
+				        }
+				        for (Thread each : asking) {
+				            each.join();
+				        }
+				        System.out.println(absent);
 				    }
 				}
 				""");
 		String[] sourcePath = { "--java-source-path", root.toString() };
-		String expected = "0 true\n0 0\nnone\nabsent\n";
+		String expected = "0 true\n0 0\nnone\nabsent\n2000\n";
 		List<String> warnings = List.of(
 				"warning: getDeclaredMethods() of local.Hidden, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata",
 				"warning: getDeclaredFields() of local.Hidden, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata",
 				"warning: getDeclaredConstructor(..) of local.Hidden, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata",
 				"warning: Class.forName(\"local.Hidden\") found no class: declare the class in reachability metadata");
+		List<String> threads = new ArrayList<>();
+		for (int i = 0; i < 2000; i++) {
+			threads.add("warning: Class.forName(\"absent.T" + i / 500 + "C" + i % 500
+					+ "\") found no class: declare the class in reachability metadata");
+		}
 		// the interpreter reports only with --java-reflection-report, once per class and
 		// question, as the JDK writes nothing there
 		ByteArrayOutputStream silent = new ByteArrayOutputStream();
@@ -808,7 +846,7 @@ class JavaClassPathCliTest {
 			assertThat(runCli(concat(new String[] { program.toString(), "--java-reflection-report" }, sourcePath)))
 				.isEqualTo(expected);
 		}
-		assertThat(lines(reported.toString(StandardCharsets.UTF_8))).containsExactlyElementsOf(warnings);
+		assertReported(reported.toString(StandardCharsets.UTF_8), warnings, threads);
 		// a compiled output reports only with --java-reflection-report
 		Path plainDir = Files.createDirectories(this.tempDir.resolve("plain"));
 		Path flaggedDir = Files.createDirectories(this.tempDir.resolve("flagged"));
@@ -824,7 +862,7 @@ class JavaClassPathCliTest {
 		assertThat(quiet[1]).isEmpty();
 		String[] loud = runWithError(flaggedDir, "Report");
 		assertThat(loud[0]).isEqualTo(expected);
-		assertThat(lines(loud[1])).containsExactlyElementsOf(warnings);
+		assertReported(loud[1], warnings, threads);
 		// both WASM backends report the same with the flag
 		if (HostWasmtime.isAvailable()) {
 			Path module = this.tempDir.resolve("report.wasm");
@@ -840,13 +878,16 @@ class JavaClassPathCliTest {
 						built.toString());
 				assertThat(ran.exitCode()).as("wasmtime: %s", ran.stderr()).isZero();
 				assertThat(ran.stdout()).isEqualTo(expected);
-				assertThat(lines(ran.stderr())).containsExactlyElementsOf(warnings);
+				assertReported(ran.stderr(), warnings, threads);
 			}
 		}
 	}
 
-	private static List<String> lines(String text) {
-		return text.lines().toList();
+	/** The lines of the main thread in their order, then the other threads' in any. */
+	private static void assertReported(String text, List<String> main, List<String> threads) {
+		List<String> lines = text.lines().toList();
+		assertThat(lines).startsWith(main.toArray(String[]::new)).hasSize(main.size() + threads.size());
+		assertThat(lines.subList(main.size(), lines.size())).containsExactlyInAnyOrderElementsOf(threads);
 	}
 
 	/** Runs a compiled class in the JVM and answers its standard output and error. */
