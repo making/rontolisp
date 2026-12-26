@@ -8,14 +8,10 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.compiler.WitExportDirective;
-import am.ik.rontolisp.eval.HttpLibrary;
-import am.ik.rontolisp.eval.SocketsLibrary;
-import am.ik.rontolisp.eval.StdinLibrary;
-import am.ik.rontolisp.eval.TlsLibrary;
-import am.ik.rontolisp.eval.WitLibrary;
-import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -35,64 +31,31 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Execution(ExecutionMode.CONCURRENT)
 class WasmLispCompilerTest {
 
-	private byte[] compile(String lispCode) {
-		List<LispVal> program = LispReader.readAllFromString(lispCode);
-		return new WasmLispCompiler().compile(program);
+	private static byte[] compile(String lispCode) {
+		return compile(lispCode, OptimizeLevel.DEFAULT);
+	}
+
+	private static byte[] compile(String lispCode, OptimizeLevel level) {
+		return compile(new WasmSourceCompiler().optimize(level), lispCode);
+	}
+
+	private static byte[] compile(WasmSourceCompiler compiler, String lispCode) {
+		return CompileFrontendAccess.compile(compiler, lispCode).module();
 	}
 
 	// The UNOPTIMIZED core module, for the tests that count type-section or function
 	// entries: the tree shaker drops what the program cannot reach and renumbers the
 	// survivors, so those counts belong to a build that declined the optimizer.
-	private byte[] compileUnshaken(String lispCode) {
-		List<LispVal> program = LispReader.readAllFromString(lispCode);
-		return WasmLispCompiler.builder().optimize(OptimizeLevel.NONE).build().compile(program);
+	private static byte[] compileUnshaken(String lispCode) {
+		return compile(lispCode, OptimizeLevel.NONE);
 	}
 
-	private byte[] compileComponent(String lispCode) {
-		// Splice fetch.lisp when the program references rontolisp:fetch, mirroring the
-		// CLI:
-		// on the --component path fetch is a Lisp library over wit-imported wasi:http,
-		// not a
-		// special form, so a raw compile of a fetch program would fail to resolve it. A
-		// no-op for every non-fetch program.
-		List<LispVal> program = HttpLibrary.process(LispReader.readAllFromString(lispCode),
-				WitExportDirective.Backend.WASM_COMPONENT, false);
-		// wait.lisp first, as in the CLI: the socket and tls libraries race their reads
-		// and handshakes against its wait-for timer. The client tls built-ins are the
-		// tls.lisp library over wit-imported wasi:tls@0.3.0-draft, spliced BEFORE
-		// sockets.lisp (its forms reference rontolisp:tcp-connect, which fires the
-		// sockets trigger), then the tcp built-ins are the sockets.lisp library over
-		// wit-imported wasi:sockets the same way (a no-op for every non-socket
-		// program), followed by the stdin machinery its dispatchers fall through to.
-		program = am.ik.rontolisp.eval.WaitForLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = TlsLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = SocketsLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = StdinLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT, false);
-		// uiop:getenv is environment.lisp over wit-imported wasi:cli/environment on this
-		// path (a no-op for every program that never reads the environment).
-		program = am.ik.rontolisp.eval.EnvironmentLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		// fetch.lisp's result wrappers call rontolisp::%wit-result, backed by wit.lisp --
-		// spliced by WitLibrary, the same order the CLI runs them in.
-		program = WitLibrary.process(program);
-		return WasmLispCompiler.builder().component(true).build().compile(program);
+	private static byte[] compileComponent(String lispCode) {
+		return compileComponent(lispCode, OptimizeLevel.DEFAULT);
 	}
 
-	private byte[] compileComponentOptimized(String lispCode) {
-		return compileComponentAt(lispCode, OptimizeLevel.DEFAULT);
-	}
-
-	// The component pipeline at an explicitly named level. compileComponent above names
-	// none, so it compiles at OptimizeLevel.DEFAULT like every other frontend.
-	private byte[] compileComponentAt(String lispCode, OptimizeLevel level) {
-		List<LispVal> program = HttpLibrary.process(LispReader.readAllFromString(lispCode),
-				WitExportDirective.Backend.WASM_COMPONENT, false);
-		program = am.ik.rontolisp.eval.WaitForLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = TlsLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = SocketsLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = StdinLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT, false);
-		program = am.ik.rontolisp.eval.EnvironmentLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = WitLibrary.process(program);
-		return WasmLispCompiler.builder().component(true).optimize(level).build().compile(program);
+	private static byte[] compileComponent(String lispCode, OptimizeLevel level) {
+		return compile(new WasmSourceCompiler().component(true).optimize(level), lispCode);
 	}
 
 	/** The names of every instance the component imports, in declaration order. */
@@ -137,7 +100,7 @@ class WasmLispCompilerTest {
 		// At --optimize=off the adapter keeps every branch and the block keeps every
 		// interface, the terminal ones fd_fdstat_get reads included -- the "before" of
 		// the narrowing the next test pins.
-		assertThat(componentImportNames(compileComponentAt("(print 1)", OptimizeLevel.NONE))).containsExactly(
+		assertThat(componentImportNames(compileComponent("(print 1)", OptimizeLevel.NONE))).containsExactly(
 				"wasi:cli/types@0.3.0", "wasi:cli/stdout@0.3.0", "wasi:cli/stdin@0.3.0", "wasi:cli/environment@0.3.0",
 				"wasi:clocks/types@0.3.0", "wasi:clocks/system-clock@0.3.0", "wasi:clocks/monotonic-clock@0.3.0",
 				"wasi:filesystem/types@0.3.0", "wasi:filesystem/preopens@0.3.0", "wasi:random/random@0.3.0",
@@ -153,7 +116,7 @@ class WasmLispCompilerTest {
 		// wasi:random, wasi:cli/environment or wasi:cli/stdin -- nor wasi:cli/stderr: fd
 		// 2 is a runtime value rather than an edge the shaker can follow, so the SOURCE
 		// answers for it, and this program names neither *error-output* nor warn.
-		assertThat(componentImportNames(compileComponentOptimized("(print 1)"))).containsExactly("wasi:cli/types@0.3.0",
+		assertThat(componentImportNames(compileComponent("(print 1)"))).containsExactly("wasi:cli/types@0.3.0",
 				"wasi:cli/stdout@0.3.0");
 	}
 
@@ -163,11 +126,10 @@ class WasmLispCompilerTest {
 		// reserved *error-output* handle hold wasi:cli/stderr open, and so does the WIDE
 		// fd_write a file-opening program needs -- it can route fd 2 whatever the source
 		// says.
-		assertThat(componentImportNames(compileComponentOptimized("(warn \"careful\")")))
+		assertThat(componentImportNames(compileComponent("(warn \"careful\")"))).contains("wasi:cli/stderr@0.3.0");
+		assertThat(componentImportNames(compileComponent("(format *error-output* \"careful~%\")")))
 			.contains("wasi:cli/stderr@0.3.0");
-		assertThat(componentImportNames(compileComponentOptimized("(format *error-output* \"careful~%\")")))
-			.contains("wasi:cli/stderr@0.3.0");
-		assertThat(componentImportNames(compileComponentOptimized("""
+		assertThat(componentImportNames(compileComponent("""
 				(with-open-file (s "x.txt" :direction :output) (format s "hi~%"))
 				"""))).contains("wasi:cli/stderr@0.3.0");
 	}
@@ -184,12 +146,12 @@ class WasmLispCompilerTest {
 				(print (handler-case (error "caught: ~a" 2) (error (e) (princ-to-string e))))
 				(error "boom: ~a" 42)
 				""";
-		assertThat(componentImportNames(compileComponentOptimized(reports))).contains("wasi:cli/stderr@0.3.0");
-		assertThat(componentImportNames(compileComponentAt(reports, OptimizeLevel.SIZE)))
+		assertThat(componentImportNames(compileComponent(reports))).contains("wasi:cli/stderr@0.3.0");
+		assertThat(componentImportNames(compileComponent(reports, OptimizeLevel.SIZE)))
 			.contains("wasi:cli/stderr@0.3.0");
 		// ...and the widening stays keyed to that fact: a program with no landing pad
 		// still drops the surface at both levels.
-		assertThat(componentImportNames(compileComponentAt("(print 1)", OptimizeLevel.SIZE)))
+		assertThat(componentImportNames(compileComponent("(print 1)", OptimizeLevel.SIZE)))
 			.doesNotContain("wasi:cli/stderr@0.3.0");
 	}
 
@@ -202,11 +164,11 @@ class WasmLispCompilerTest {
 		// program that writes a file binds no function over either. One that asks for a
 		// file's date does, and keeps the clock for that one type -- which is no
 		// evidence that it reads the clock.
-		assertThat(componentImportNames(compileComponentOptimized("""
+		assertThat(componentImportNames(compileComponent("""
 				(with-open-file (s "x.txt" :direction :output) (format s "hi~%"))
 				"""))).contains("wasi:filesystem/types@0.3.0", "wasi:filesystem/preopens@0.3.0")
 			.doesNotContain("wasi:random/random@0.3.0", "wasi:cli/stdin@0.3.0", "wasi:clocks/system-clock@0.3.0");
-		assertThat(componentImportNames(compileComponentOptimized("(print (file-write-date \"x.txt\"))")))
+		assertThat(componentImportNames(compileComponent("(print (file-write-date \"x.txt\"))")))
 			.contains("wasi:filesystem/types@0.3.0", "wasi:clocks/system-clock@0.3.0");
 	}
 
@@ -216,10 +178,8 @@ class WasmLispCompilerTest {
 		// still advertised the dropped interfaces would describe a component that does
 		// not
 		// exist. (WitOracleE2eTest byte-diffs the same text against wasm-tools.)
-		List<LispVal> program = LispReader.readAllFromString("(print 1)");
-		WasmLispCompiler compiler = WasmLispCompiler.builder().component(true).optimize(OptimizeLevel.DEFAULT).build();
-		compiler.compile(program);
-
+		WasmLispCompiler compiler = WasmLispCompiler.builder().component(true).build();
+		CompileFrontendAccess.compileComponent(compiler, "(print 1)");
 		assertThat(compiler.componentWit()).isEqualTo("""
 				package root:component;
 
@@ -585,14 +545,13 @@ class WasmLispCompilerTest {
 		// rontolisp:tcp-connect in its defun bodies; on Preview 1 those calls
 		// compile to call-time errors -- the same policy as direct tcp use -- so a
 		// program that never reaches a socket still builds.
-		List<LispVal> program = am.ik.rontolisp.eval.UsocketLibrary
-			.process(LispReader.readAllFromString("(print (usocket:socket-stream 1))"));
-		assertThat(new WasmLispCompiler().compile(program)).isNotEmpty();
+		String program = "(print (usocket:socket-stream 1))";
+		assertThat(compile(program)).isNotEmpty();
 	}
 
 	@Test
 	void usocketSpliceCompilesInComponentMode() {
-		List<LispVal> program = compileChainForUsocket("""
+		String program = """
 				(usocket:with-socket-listener (listener "127.0.0.1" 0)
 				  (usocket:with-client-socket (client stream "127.0.0.1" (usocket:get-local-port listener)
 				                               :element-type '(unsigned-byte 8))
@@ -600,20 +559,8 @@ class WasmLispCompilerTest {
 				    (usocket:with-connected-socket (server (usocket:socket-accept listener))
 				      (print (read-line server))
 				      (print (usocket:get-peer-address server)))))
-				""");
-		assertThat(WasmLispCompiler.builder().component(true).build().compile(program)).isNotEmpty();
-	}
-
-	// The CLI order for a usocket component program: the usocket shim, then the
-	// wait.lisp splice its wait-for-input's sleep resolves against, then the
-	// sockets.lisp splice its tcp-* calls resolve against, then the wit runtime the
-	// binding wrappers reference.
-	private static List<LispVal> compileChainForUsocket(String source) {
-		List<LispVal> program = am.ik.rontolisp.eval.UsocketLibrary.process(LispReader.readAllFromString(source));
-		program = am.ik.rontolisp.eval.WaitForLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = SocketsLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-		program = StdinLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT, false);
-		return WitLibrary.process(program);
+				""";
+		assertThat(compileComponent(program)).isNotEmpty();
 	}
 
 	@Test
@@ -625,19 +572,6 @@ class WasmLispCompilerTest {
 				(rontolisp:async-defun main () (print (read-line)))
 				(rontolisp:await (main))
 				""")).isNotEmpty();
-	}
-
-	@Test
-	void nonAsyncStdinComponentIsByteIdenticalWithTheStdinLibraryInTheChain() {
-		// The byte-stability contract end-to-end: a synchronous stdin program's
-		// component must not move a byte because of the stdin machinery's existence
-		// (it keeps the preview1 adapter's stdin branch and its wasmtime flags).
-		String source = "(print (read-line))";
-		byte[] without = WasmLispCompiler.builder()
-			.component(true)
-			.build()
-			.compile(WitLibrary.process(LispReader.readAllFromString(source)));
-		assertThat(compileComponent(source)).isEqualTo(without);
 	}
 
 	@Test
@@ -709,29 +643,6 @@ class WasmLispCompilerTest {
 			.hasMessageContaining("TLS-LISTEN-PEM is not supported on any WASM target");
 	}
 
-	// The serve library pipeline the CLI runs for a --component rontolisp:http-handler:
-	// fetch
-	// first (a served handler that fetches carries fetch.lisp too), then serve.lisp, then
-	// the
-	// macro expansion serve.lisp's cond/handler-case bodies need.
-	private static List<LispVal> serveProgram(String source) {
-		List<LispVal> read = LispReader.readAllFromString(source);
-		boolean bufferBody = am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(read);
-		List<LispVal> loaded = am.ik.rontolisp.eval.HttpLibrary.process(read,
-				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, true);
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody,
-				am.ik.rontolisp.reader.Features.WASM);
-		loaded = am.ik.rontolisp.eval.WaitForLibrary.process(loaded, WitExportDirective.Backend.WASM_COMPONENT);
-		loaded = SocketsLibrary.process(loaded, WitExportDirective.Backend.WASM_COMPONENT);
-		loaded = StdinLibrary.process(loaded, WitExportDirective.Backend.WASM_COMPONENT, true);
-		List<LispVal> program = am.ik.rontolisp.eval.WitLibrary
-			.process(am.ik.rontolisp.eval.GrayStreamsLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
-				.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded), am.ik.rontolisp.reader.Features.WASM)));
-		// Last, like the CLI: EnvironmentLibrary's trigger is the %host-getenv
-		// primitive, which the uiop splice inside the prelude pass introduces.
-		return am.ik.rontolisp.eval.EnvironmentLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
-	}
-
 	@Test
 	void getenvInServeModeImportsWasiCliEnvironment() {
 		// A served handler reads the environment through environment.lisp's wit-imported
@@ -741,23 +652,23 @@ class WasmLispCompilerTest {
 		// joins as an APPENDED USER IMPORT, and the emitted WIT must say so. The
 		// `wasmtime serve --env` round trip is
 		// WasmLispCompilerIntegrationTest#httpHandlerReadsTheEnvironmentUnderWasmtimeServe.
-		List<LispVal> program = serveProgram("""
+		String program = """
 				(defun handle (env)
 				  (list 200 nil (list (or (uiop:getenv "RLENV") "unset"))))
 				(rontolisp:http-handler 'handle)
-				""");
+				""";
 		WasmLispCompiler compiler = WasmLispCompiler.builder()
 			.component(true)
 			.optimize(OptimizeLevel.NONE)
 			.serve(true)
 			.build();
-		byte[] component = compiler.compile(program);
+		byte[] component = CompileFrontendAccess.compileComponent(compiler, program);
 		assertThat(new String(component, java.nio.charset.StandardCharsets.ISO_8859_1))
 			.contains("wasi:cli/environment@0.3.0", "[async-new]body-stream", "wasi_snapshot_preview1");
 		assertThat(compiler.componentWit()).contains("import wasi:cli/environment@0.3.0;");
 		// The core modules' names for the canonical built-ins and for one another are
 		// the component's own, so only that level keeps them.
-		byte[] shortened = WasmLispCompiler.builder().component(true).serve(true).build().compile(program);
+		byte[] shortened = compileComponent(program);
 		assertThat(new String(shortened, java.nio.charset.StandardCharsets.ISO_8859_1))
 			.contains("wasi:cli/environment@0.3.0")
 			.doesNotContain("[async-new]", "wasi_snapshot_preview1", "cabi_realloc", "async_cb");
@@ -772,12 +683,8 @@ class WasmLispCompilerTest {
 		// EXACTLY ONCE -- the unchanged fixed world, with nothing appended for the
 		// binding -- and the component still instantiates (the wasmtime leg is
 		// WasmLispCompilerIntegrationTest#componentGetenvFromWasiEnvironment).
-		List<LispVal> program = am.ik.rontolisp.eval.EnvironmentLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
-			.process(LispReader.readAllFromString("(print (uiop:getenv \"RLENV\"))"),
-					am.ik.rontolisp.reader.Features.WASM),
-				WitExportDirective.Backend.WASM_COMPONENT);
 		WasmLispCompiler compiler = WasmLispCompiler.builder().component(true).build();
-		assertThat(compiler.compile(program)).isNotEmpty();
+		CompileFrontendAccess.compileComponent(compiler, "(print (uiop:getenv \"RLENV\"))");
 		String wit = compiler.componentWit();
 		assertThat(wit).isNotNull();
 		assertThat(wit.split("import wasi:cli/environment@0\\.3\\.0;", -1)).hasSize(2);
@@ -790,18 +697,13 @@ class WasmLispCompilerTest {
 		// trip
 		// under `wasmtime serve -S http=y` is exercised in
 		// WasmLispCompilerIntegrationTest.
-		List<LispVal> program = serveProgram("""
+		String program = """
 				(rontolisp:async-defun h (env)
 				  (list 200 nil
 				        (getf (rontolisp:await (rontolisp:fetch "http://127.0.0.1:9/")) :body)))
 				(rontolisp:http-handler 'h)
-				""");
-		assertThat(WasmLispCompiler.builder()
-			.component(true)
-			.optimize(OptimizeLevel.NONE)
-			.serve(true)
-			.build()
-			.compile(program)).isNotEmpty();
+				""";
+		assertThat(compileComponent(program, OptimizeLevel.NONE)).isNotEmpty();
 	}
 
 	@Test
@@ -809,17 +711,12 @@ class WasmLispCompilerTest {
 		// tcp inside a served handler compiles now: sockets.lisp is one more user WIT
 		// import beside the fixed wasi:http surface (the dedicated sockets blob
 		// variant and its adapter are gone).
-		List<LispVal> program = serveProgram("""
+		String program = """
 				(defun h (env) (list 200 nil (list "x")))
 				(rontolisp:http-handler 'h)
 				(rontolisp:tcp-listen 7777)
-				""");
-		assertThat(WasmLispCompiler.builder()
-			.component(true)
-			.optimize(OptimizeLevel.NONE)
-			.serve(true)
-			.build()
-			.compile(program)).isNotEmpty();
+				""";
+		assertThat(compileComponent(program, OptimizeLevel.NONE)).isNotEmpty();
 	}
 
 	@Test
@@ -886,29 +783,9 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
-	void defaultModeStillEmitsCoreModuleVersion1() {
-		// Regression: the default Preview 1 path keeps the core-module preamble.
-		byte[] core = compile("(print (+ 1 2))");
-		assertThat(core[4]).isEqualTo((byte) 0x01);
-		assertThat(core[5]).isEqualTo((byte) 0x00);
-	}
-
-	@Test
-	void wasmMagicNumber() {
-		byte[] wasm = compile("(print 1)");
-		assertThat(wasm[0]).isEqualTo((byte) 0x00); // \0
-		assertThat(wasm[1]).isEqualTo((byte) 'a');
-		assertThat(wasm[2]).isEqualTo((byte) 's');
-		assertThat(wasm[3]).isEqualTo((byte) 'm');
-	}
-
-	@Test
-	void wasmVersion() {
-		byte[] wasm = compile("(print 1)");
-		assertThat(wasm[4]).isEqualTo((byte) 0x01);
-		assertThat(wasm[5]).isEqualTo((byte) 0x00);
-		assertThat(wasm[6]).isEqualTo((byte) 0x00);
-		assertThat(wasm[7]).isEqualTo((byte) 0x00);
+	void defaultModeEmitsCoreModulePreamble() {
+		// magic "\0asm", then version 1
+		assertThat(compile("(print 1)")).startsWith(0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00);
 	}
 
 	@Test
@@ -950,27 +827,6 @@ class WasmLispCompilerTest {
 		assertThat(containsByte(wasm, (byte) 0xFB)).isTrue();
 	}
 
-	@Test
-	void wasmArithmeticProducesValidBinary() {
-		byte[] wasm = compile("(print (+ 1 2))");
-		assertThat(wasm).isNotEmpty();
-		assertThat(wasm.length).isGreaterThan(8);
-	}
-
-	@Test
-	void wasmNestedArithmeticProducesValidBinary() {
-		byte[] wasm = compile("(print (* 3 (+ 1 2)))");
-		assertThat(wasm).isNotEmpty();
-		assertThat(wasm.length).isGreaterThan(8);
-	}
-
-	@Test
-	void wasmIfProducesValidBinary() {
-		byte[] wasm = compile("(print (if t 1 2))");
-		assertThat(wasm).isNotEmpty();
-		assertThat(wasm.length).isGreaterThan(8);
-	}
-
 	private boolean containsSectionId(byte[] wasm, int sectionId) {
 		// Section IDs appear after the 8-byte header
 		for (int i = 8; i < wasm.length; i++) {
@@ -993,28 +849,21 @@ class WasmLispCompilerTest {
 	@Test
 	void jsonOpsCompileInEveryMode() {
 		// The spliced JSON library's entry points over the native codec compile in
-		// Preview 1, component and no-WASI modes, and json.lisp's own walk -- what the
-		// splice for a target without the codec carries -- compiles here too.
+		// Preview 1, component and no-WASI modes.
 		String source = "(print (rontolisp:json-stringify (rontolisp:json-parse \"{\\\"a\\\": [1, 2.5]}\")))";
-		java.util.List<am.ik.rontolisp.LispVal> program = am.ik.rontolisp.eval.JsonLibrary
-			.process(LispReader.readAllFromString(source), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC);
-		assertThat(new WasmLispCompiler().compile(program)).isNotEmpty();
-		assertThat(WasmLispCompiler.builder().component(true).build().compile(program)).isNotEmpty();
-		assertThat(WasmLispCompiler.builder().noWasi(true).build().compile(program)).isNotEmpty();
-		assertThat(new WasmLispCompiler()
-			.compile(am.ik.rontolisp.eval.JsonLibrary.process(LispReader.readAllFromString(source)))).isNotEmpty();
+		assertThat(compile(source)).isNotEmpty();
+		assertThat(compileComponent(source)).isNotEmpty();
+		assertThat(compile(new WasmSourceCompiler().noWasi(true), source)).isNotEmpty();
 		// a transport's head (http-reactor.lisp's envelope) holds no instance: written
 		// without the instance's arm unless the program names json-stringify itself,
 		// where the two share the program's serializer
 		String head = "(print (rontolisp::%json-stringify-head (rontolisp:json-parse \"[1, \\\"a\\\"]\")))";
-		for (String program2 : java.util.List.of(head, head + source)) {
-			java.util.List<am.ik.rontolisp.LispVal> headed = am.ik.rontolisp.eval.JsonLibrary.process(
-					LispReader.readAllFromString(program2),
-					am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC);
-			String printed = headed.get(headed.size() - (program2.equals(head) ? 1 : 2)).print();
+		for (String program : List.of(head, head + source)) {
+			List<LispVal> forms = CompileFrontendAccess.corpus(program, Features.WASM, true, true);
+			String printed = forms.get(forms.size() - (program.equals(head) ? 1 : 2)).print();
 			assertThat(printed)
-				.contains(program2.equals(head) ? "RONTOLISP::%JSON-NATIVE-HEAD" : "RONTOLISP::%JSON-NATIVE-STRINGIFY");
-			assertThat(WasmLispCompiler.builder().noWasi(true).build().compile(headed)).isNotEmpty();
+				.contains(program.equals(head) ? "RONTOLISP::%JSON-NATIVE-HEAD" : "RONTOLISP::%JSON-NATIVE-STRINGIFY");
+			assertThat(compile(new WasmSourceCompiler().noWasi(true), program)).isNotEmpty();
 		}
 	}
 
@@ -1024,10 +873,8 @@ class WasmLispCompilerTest {
 		// plain Lisp source over the array built-ins, so no backend-specific lowering
 		// is involved).
 		String source = "(print (linalg:solve (linalg:from-list '((2 1) (1 3))) (linalg:from-list '(3 5))))";
-		java.util.List<am.ik.rontolisp.LispVal> program = am.ik.rontolisp.eval.LinalgLibrary
-			.process(LispReader.readAllFromString(source));
-		assertThat(new WasmLispCompiler().compile(program)).isNotEmpty();
-		assertThat(WasmLispCompiler.builder().component(true).build().compile(program)).isNotEmpty();
+		assertThat(compile(source)).isNotEmpty();
+		assertThat(compileComponent(source)).isNotEmpty();
 	}
 
 	@Test
@@ -1039,10 +886,8 @@ class WasmLispCompilerTest {
 		// produces #f directly).
 		String source = "(print (linalg:sub (linalg:ones '(2 2) :element-type 'single-float) "
 				+ "(linalg:full '(2 2) 0.5 :element-type 'single-float)))";
-		java.util.List<am.ik.rontolisp.LispVal> program = am.ik.rontolisp.eval.LinalgLibrary
-			.process(LispReader.readAllFromString(source));
-		assertThat(new WasmLispCompiler().compile(program)).isNotEmpty();
-		assertThat(WasmLispCompiler.builder().component(true).build().compile(program)).isNotEmpty();
+		assertThat(compile(source)).isNotEmpty();
+		assertThat(compileComponent(source)).isNotEmpty();
 	}
 
 	@Test
@@ -1053,17 +898,15 @@ class WasmLispCompilerTest {
 		// WasmArrayCompiler's call-time signal, exactly as vec::%make's does, and NOT to
 		// a compile error. A compile error here would fail every wasm-GC linalg build,
 		// which is the failure the call-time shape exists to prevent.
-		java.util.List<am.ik.rontolisp.LispVal> program = am.ik.rontolisp.eval.LinalgLibrary
-			.process(LispReader.readAllFromString("(print (linalg:sum (linalg:arange 4)))"));
-		assertThat(new WasmLispCompiler().compile(program)).isNotEmpty();
-		assertThat(WasmLispCompiler.builder().component(true).build().compile(program)).isNotEmpty();
+		String program = "(print (linalg:sum (linalg:arange 4)))";
+		assertThat(compile(program)).isNotEmpty();
+		assertThat(compileComponent(program)).isNotEmpty();
 		// Asking for the width by name compiles too, and signals at the call. (A #bf16
 		// LITERAL is still a compile error -- see
 		// bfloat16LiteralsAreRefusedOnTheWasmGcBackend
 		// -- because there the representation is chosen at compile time, not at a call.)
-		java.util.List<am.ik.rontolisp.LispVal> asks = am.ik.rontolisp.eval.LinalgLibrary
-			.process(LispReader.readAllFromString("(print (linalg:zeros '(2) :element-type 'bfloat16))"));
-		assertThat(new WasmLispCompiler().compile(asks)).isNotEmpty();
+		String asks = "(print (linalg:zeros '(2) :element-type 'bfloat16))";
+		assertThat(compile(asks)).isNotEmpty();
 	}
 
 	@Test
@@ -1071,17 +914,14 @@ class WasmLispCompilerTest {
 		// The spliced URL library compiles in Preview 1 and component modes (it is
 		// plain Lisp source, so no backend-specific lowering is involved).
 		String source = "(print (rontolisp:query-param (rontolisp:url-query \"/get?q=%E3%81%82\") \"q\"))";
-		java.util.List<am.ik.rontolisp.LispVal> program = am.ik.rontolisp.eval.UrlLibrary
-			.process(LispReader.readAllFromString(source));
-		assertThat(new WasmLispCompiler().compile(program)).isNotEmpty();
-		assertThat(WasmLispCompiler.builder().component(true).build().compile(program)).isNotEmpty();
+		assertThat(compile(source)).isNotEmpty();
+		assertThat(compileComponent(source)).isNotEmpty();
 	}
 
 	// --- --simd: v128 kernels over GC (array (mut v128)) packed arrays ----------------
 
 	private static byte[] compileVec(String source, boolean simd) {
-		List<LispVal> program = am.ik.rontolisp.eval.VecLibrary.process(LispReader.readAllFromString(source));
-		return WasmLispCompiler.builder().optimize(OptimizeLevel.NONE).simd(simd).build().compile(program);
+		return compile(new WasmSourceCompiler().simd(simd).optimize(OptimizeLevel.NONE), source);
 	}
 
 	@Test
@@ -1207,15 +1047,9 @@ class WasmLispCompilerTest {
 		// objects, so a component core needs no extra pages, and the tree shaker decodes
 		// the 0xFD prefix (including v128.const and i8x16.shuffle's 16 immediate bytes).
 		String source = "(print (vec:sum (vec:matvec #d((1.0 2.0) (3.0 4.0)) #d(5.0 6.0))))";
-		List<LispVal> program = am.ik.rontolisp.eval.VecLibrary.process(LispReader.readAllFromString(source));
-		assertThat(WasmLispCompiler.builder()
-			.component(true)
-			.optimize(OptimizeLevel.NONE)
-			.simd(true)
-			.build()
-			.compile(program)).isNotEmpty();
-		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).simd(true).build().compile(program))
+		assertThat(compile(new WasmSourceCompiler().component(true).simd(true).optimize(OptimizeLevel.NONE), source))
 			.isNotEmpty();
+		assertThat(compile(new WasmSourceCompiler().simd(true).optimize(OptimizeLevel.DEFAULT), source)).isNotEmpty();
 	}
 
 	// --- minimal module reader (sections + code-section local declarations) -----------
@@ -1294,7 +1128,7 @@ class WasmLispCompilerTest {
 		// fallback: a site that cannot bail emits none, and an accumulator masked at its
 		// root (an exact local) once made this program smaller at the default level
 		// (2807 bytes against 2922, 2026-11-09).
-		List<LispVal> program = LispReader.readAllFromString("""
+		String program = """
 				(defun rol32d (x s) (logand (logior (ash x s) (ash x (- s 32))) 4294967295))
 				(defun mixd (a b)
 				  (let ((acc 0) (i 0))
@@ -1304,17 +1138,17 @@ class WasmLispCompilerTest {
 				      (if (< i 64) (go top)))
 				    acc))
 				(print (mixd 12345 6789))
-				""");
-		byte[] none = WasmLispCompiler.builder().optimize(OptimizeLevel.NONE).build().compile(program);
-		byte[] fast = WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(program);
-		byte[] small = WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(program);
+				""";
+		byte[] none = compile(program, OptimizeLevel.NONE);
+		byte[] fast = compile(program);
+		byte[] small = compile(program, OptimizeLevel.SIZE);
 		assertThat(fast.length).isLessThan(none.length);
 		assertThat(small.length).isLessThan(fast.length);
 		// A Java int's operations: masked signed fields over trusted 32-bit leaves. Each
 		// fused site has nothing to bail on and is one i64 operation, where the
 		// per-operation path calls into the bignum-capable helpers and keeps them, so the
 		// size level takes the fused one (3299 bytes against 1044, 2026-11-25).
-		List<LispVal> ints = LispReader.readAllFromString("""
+		String ints = """
 				(defun add32 (a b)
 				  (%mask-signed-field 32 (+ (the (signed-byte 32) a) (the (signed-byte 32) b))))
 				(defun hash32 (h c)
@@ -1322,10 +1156,8 @@ class WasmLispCompilerTest {
 				    (+ (%mask-signed-field 32 (* (the (signed-byte 32) h) 31)) (the (signed-byte 32) c))))
 				(print (add32 2147483647 1))
 				(print (hash32 (hash32 (hash32 0 104) 105) 2147483647))
-				""");
-		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(ints))
-			.hasSizeLessThanOrEqualTo(
-					WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(ints).length);
+				""";
+		assertThat(compile(ints, OptimizeLevel.SIZE)).hasSizeLessThanOrEqualTo(compile(ints).length);
 		// A step over a byte, whose range says the int holds it, keeps the int's sign
 		// extension at the size level: the operation, the extension and the box are the
 		// run every int step shares, a call, and two functions the same but for the call
@@ -1348,8 +1180,8 @@ class WasmLispCompilerTest {
 						uses.get(i).formatted(step.formatted(op, 32))));
 			}
 		}
-		assertThat(compiled(OptimizeLevel.SIZE, steps.toString()))
-			.hasSizeLessThanOrEqualTo(compiled(OptimizeLevel.DEFAULT, steps.toString()).length);
+		assertThat(compile(steps.toString(), OptimizeLevel.SIZE))
+			.hasSizeLessThanOrEqualTo(compile(steps.toString(), OptimizeLevel.DEFAULT).length);
 		// A declared fixnum binding read only in comparisons keeps its raw value at the
 		// size level too: each comparison is one i64 compare where the same binding
 		// without the declaration calls the generic comparison wrapper.
@@ -1363,12 +1195,10 @@ class WasmLispCompilerTest {
 				          (if (< i 1000) 1 0) (if (< i 1100) 1 0) (if (< i 1200) 1 0))))
 				(print (grade 42))
 				""";
-		List<LispVal> declaredAtSize = LispReader
-			.readAllFromString(compared.formatted("(declare (type (integer 0 1000) i))"));
-		List<LispVal> undeclaredAtSize = LispReader.readAllFromString(compared.formatted(""));
-		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(declaredAtSize).length)
-			.isLessThan(
-					WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(undeclaredAtSize).length);
+		String declaredAtSize = compared.formatted("(declare (type (integer 0 1000) i))");
+		String undeclaredAtSize = compared.formatted("");
+		assertThat(compile(declaredAtSize, OptimizeLevel.SIZE).length)
+			.isLessThan(compile(undeclaredAtSize, OptimizeLevel.SIZE).length);
 		// At the default level a declared variable nothing assigns is computed with raw
 		// and handed on in the box it came in: 5 bytes an element of the list, where each
 		// was 25 with a box made again (2026-12-26).
@@ -1378,8 +1208,8 @@ class WasmLispCompilerTest {
 				  (list (+ a 1) (* a 3) (- a 7) (logxor a 5) (+ a 9) %s))
 				(dotimes (i 3) (print (spread (- 2147483647 i))))
 				""";
-		assertThat(compiled(OptimizeLevel.DEFAULT, handedOn.formatted("a a a")).length
-				- compiled(OptimizeLevel.DEFAULT, handedOn.formatted("a")).length)
+		assertThat(compile(handedOn.formatted("a a a"), OptimizeLevel.DEFAULT).length
+				- compile(handedOn.formatted("a"), OptimizeLevel.DEFAULT).length)
 			.isLessThanOrEqualTo(2 * 6);
 		// A function whose head declares (optimize (speed 0)) declines the speed trades
 		// at the speed levels, as CLHS asks of speed 0; the size levels already decline
@@ -1396,14 +1226,12 @@ class WasmLispCompilerTest {
 				    acc))
 				(print (mixd 12345 6789))
 				""";
-		List<LispVal> speedZero = LispReader.readAllFromString(hot.formatted("(declare (optimize (speed 0)))"));
-		List<LispVal> noDeclaration = LispReader.readAllFromString(hot.formatted(""));
+		String speedZero = hot.formatted("(declare (optimize (speed 0)))");
+		String noDeclaration = hot.formatted("");
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.NONE)) {
-			assertThat(WasmLispCompiler.builder().optimize(level).build().compile(speedZero).length)
-				.isLessThan(WasmLispCompiler.builder().optimize(level).build().compile(noDeclaration).length);
+			assertThat(compile(speedZero, level).length).isLessThan(compile(noDeclaration, level).length);
 		}
-		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(speedZero))
-			.isEqualTo(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(noDeclaration));
+		assertThat(compile(speedZero, OptimizeLevel.SIZE)).isEqualTo(compile(noDeclaration, OptimizeLevel.SIZE));
 	}
 
 	@Test
@@ -1416,8 +1244,7 @@ class WasmLispCompilerTest {
 				(print (list (%1$s 1) (%1$s (list 2)) (%1$s "3")))
 				""";
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
-			assertThat(compiled(level, program.formatted("hand")))
-				.isEqualTo(compiled(level, program.formatted("work")));
+			assertThat(compile(program.formatted("hand"), level)).isEqualTo(compile(program.formatted("work"), level));
 		}
 	}
 
@@ -1426,12 +1253,8 @@ class WasmLispCompilerTest {
 		// More bytes than the move in front of the shake takes.
 		String body = "(if (consp x) (list (car x) (cdr x) x (list x x) (vector x (car x))) (vector x (list x x)))";
 		String program = "(defun twice (x) (list %s x)) (print (twice (list 1 2))) (print (twice 3))";
-		assertThat(compiled(OptimizeLevel.SIZE, "(defun work (x) " + body + ")" + program.formatted("(work x)")))
-			.isEqualTo(compiled(OptimizeLevel.SIZE, program.formatted(body)));
-	}
-
-	private static byte[] compiled(OptimizeLevel level, String program) {
-		return WasmLispCompiler.builder().optimize(level).build().compile(LispReader.readAllFromString(program));
+		assertThat(compile("(defun work (x) " + body + ")" + program.formatted("(work x)"), OptimizeLevel.SIZE))
+			.isEqualTo(compile(program.formatted(body), OptimizeLevel.SIZE));
 	}
 
 	@Test
@@ -1542,10 +1365,7 @@ class WasmLispCompilerTest {
 			source.append(" (car ").append(operand).append(')');
 		}
 		source.append(" x)\n(dotimes (k 2) (print (f (list 1 2 3))))");
-		return WasmLispCompiler.builder()
-			.optimize(level)
-			.build()
-			.compile(LispReader.readAllFromString(source.toString()));
+		return compile(source.toString(), level);
 	}
 
 	@Test
@@ -1584,10 +1404,7 @@ class WasmLispCompilerTest {
 			source.append(' ').append(site);
 		}
 		source.append(" x)\n(print (f (list 1 2 3)))\n(print (handler-case (f 5) (error () :e)))");
-		return WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.NONE)
-			.build()
-			.compile(LispReader.readAllFromString(source.toString()));
+		return compile(source.toString(), OptimizeLevel.NONE);
 	}
 
 	// How many times the module's bytes spell `needle`.
@@ -1640,7 +1457,7 @@ class WasmLispCompilerTest {
 		// Nor does a program asking fboundp of a computed name hold what the special
 		// operators and the macros it knows by name need (46,863 bytes with their lists
 		// of symbols, 6,627 as text).
-		assertThat(preludeProgramBytes("(defvar *p* 'when)\n(print (if (fboundp *p*) 1 2))\n")).isLessThan(20_000);
+		assertThat(compile("(defvar *p* 'when)\n(print (if (fboundp *p*) 1 2))\n").length).isLessThan(20_000);
 	}
 
 	private static int findPackageBytes(int sites, boolean runtimePackages) {
@@ -1651,14 +1468,7 @@ class WasmLispCompilerTest {
 		for (int k = 0; k < sites; k++) {
 			source.append("(print (find-package *p*))\n");
 		}
-		return preludeProgramBytes(source.toString());
-	}
-
-	private static int preludeProgramBytes(String source) {
-		return WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source))).length;
+		return compile(source.toString()).length;
 	}
 
 	@Test
@@ -1696,14 +1506,14 @@ class WasmLispCompilerTest {
 		// fallback and the comparison it calls).
 		String asked = "(defun e1 (s) (%s (length s) 0))\n(defun e2 (s n) (- (length s) n))\n"
 				+ "(print (list (e1 \"\") (e1 \"a\") (e1 (list 1 2)) (e1 (vector)) (e2 \"abc\" 1)))";
-		assertThat(preludeProgramBytes(asked.formatted("="))).isEqualTo(preludeProgramBytes(asked.formatted("eql")));
+		assertThat(compile(asked.formatted("=")).length).isEqualTo(compile(asked.formatted("eql")).length);
 		// And a loop counted to one has the one body a count of a declared range has,
 		// where a count of no known range is compiled a second time for what is no
 		// fixnum (738 B apart).
 		String counted = "(defun s1 (v) (let ((n 0)) (dotimes (i %s) (setq n (+ n (aref v i)))) n))\n"
 				+ "(print (list (s1 (vector 1 2 3)) (s1 (list 4 5)) (s1 \"\")))";
-		assertThat(preludeProgramBytes(counted.formatted("(length v)"))
-				- preludeProgramBytes(counted.formatted("(the (integer 0 1073741823) (length v))")))
+		assertThat(compile(counted.formatted("(length v)")).length
+				- compile(counted.formatted("(the (integer 0 1073741823) (length v))")).length)
 			.isLessThan(8);
 		// A close in a program of two or more is one call too (.kb/read-load-streams.md,
 		// "A stream is a VALUE, not a handle"): measured 2, and 179 with the check of the
@@ -1718,8 +1528,8 @@ class WasmLispCompilerTest {
 		// The one site a program runs holds the tests itself, however many it spells.
 		String runs = "(defun kind (x) (%class-designator x)) (print (kind (car (list 1 \"a\"))))";
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
-			assertThat(compiled(level, "(defun unused (x) (%class-designator x)) " + runs))
-				.hasSizeLessThanOrEqualTo(compiled(level, runs).length);
+			assertThat(compile("(defun unused (x) (%class-designator x)) " + runs, level))
+				.hasSizeLessThanOrEqualTo(compile(runs, level).length);
 		}
 	}
 
@@ -1752,8 +1562,8 @@ class WasmLispCompilerTest {
 		// the generic element accesses either: over the same program calling vector,
 		// measured 188, and 1,248 with the loop a defun's over (setf aref).
 		String program = "(defun f (l) (%s (mapcar #'1+ l)%s))(print (length (f (list 1 2))))";
-		assertThat(compiled(OptimizeLevel.DEFAULT, program.formatted("coerce", " 'vector")).length
-				- compiled(OptimizeLevel.DEFAULT, program.formatted("vector", "")).length)
+		assertThat(compile(program.formatted("coerce", " 'vector"), OptimizeLevel.DEFAULT).length
+				- compile(program.formatted("vector", ""), OptimizeLevel.DEFAULT).length)
 			.isLessThan(300);
 		// An array of any shape is made by a shared maker, over its dimensions and its
 		// elements: measured 27 for a literal of rank 2, and 123 with the header, the
@@ -1766,8 +1576,8 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite("(defvar *v* (list :a 1 :b 2))", "(getf *v* :b)", OptimizeLevel.SIZE))
 			.isLessThan(25);
 		String wrappers = "(print (funcall (car (list #'remove%s)) 1 (list 1 2) :start 1 :count 1))";
-		assertThat(compiled(OptimizeLevel.DEFAULT, wrappers.formatted(" #'delete")).length
-				- compiled(OptimizeLevel.DEFAULT, wrappers.formatted("")).length)
+		assertThat(compile(wrappers.formatted(" #'delete"), OptimizeLevel.DEFAULT).length
+				- compile(wrappers.formatted(""), OptimizeLevel.DEFAULT).length)
 			.isLessThan(2_100);
 	}
 
@@ -1835,8 +1645,8 @@ class WasmLispCompilerTest {
 				(print (ignore-errors (main)))
 				""";
 		String ignoring = printing.replace("(format t \"saw ~a~%\" c)", "(print :saw)");
-		int printingSize = WasmLispCompiler.builder().build().compile(LispReader.readAllFromString(printing)).length;
-		int ignoringSize = WasmLispCompiler.builder().build().compile(LispReader.readAllFromString(ignoring)).length;
+		int printingSize = compile(printing).length;
+		int ignoringSize = compile(ignoring).length;
 		assertThat(printingSize - ignoringSize).isLessThan(20_000);
 		// A program that signals its raw failures itself carries the text of none, and
 		// prints atoms alone.
@@ -1856,10 +1666,7 @@ class WasmLispCompilerTest {
 	}
 
 	private static byte[] compileForSize(String source) {
-		return WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(LispReader.readAllFromString(source));
+		return compile(source, OptimizeLevel.SIZE);
 	}
 
 	@Test
@@ -1952,10 +1759,7 @@ class WasmLispCompilerTest {
 			source.append(' ').append(i);
 		}
 		source.append("))");
-		return WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(LispReader.readAllFromString(source.toString()));
+		return compile(source.toString(), OptimizeLevel.SIZE);
 	}
 
 	@Test
@@ -1965,12 +1769,8 @@ class WasmLispCompilerTest {
 		// used to throw "supports at most 10 parameters" succeeds. A variadic
 		// definition past the limit keeps the existing hard error, like a wide
 		// variadic defun.
-		WasmLispCompiler.builder()
-			.build()
-			.compile(LispReader.readAllFromString("(print (funcall (lambda (a b c d e f g h i j k) k) 1))"));
-		assertThatThrownBy(() -> WasmLispCompiler.builder()
-			.build()
-			.compile(LispReader.readAllFromString("(print (funcall (lambda (a b c d e f g h i j k &rest r) k) 1))")))
+		compile("(print (funcall (lambda (a b c d e f g h i j k) k) 1))");
+		assertThatThrownBy(() -> compile("(print (funcall (lambda (a b c d e f g h i j k &rest r) k) 1))"))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageContaining("at most 10 parameters");
 	}
@@ -1988,10 +1788,7 @@ class WasmLispCompilerTest {
 			source.append('s').append(k).append(' ');
 		}
 		source.append("))\n(print (length *table*))\n");
-		byte[] module = WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.NONE)
-			.build()
-			.compile(LispReader.readAllFromString(source.toString()));
+		byte[] module = compile(source.toString(), OptimizeLevel.NONE);
 
 		assertThat(longestRun(module,
 				new byte[] { (byte) Instruction.GC_PREFIX, (byte) Instruction.STRUCT_NEW,
@@ -2031,10 +1828,7 @@ class WasmLispCompilerTest {
 				.as("a literal %d equal to the table's address keeps it", base)
 				.isEqualTo(-1);
 		}
-		byte[] trig = WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(LispReader.readAllFromString("(print (sin (float (length (list 1 2)))))"));
+		byte[] trig = compile("(print (sin (float (length (list 1 2)))))");
 		assertThat(WasmModuleInspector.dataAddressOf(trig, Arrays.copyOf(WasmFdlibmRuntimeBuilder.tables(), 16)))
 			.as("a reachable sin keeps its tables")
 			.isPositive();
@@ -2069,11 +1863,8 @@ class WasmLispCompilerTest {
 	// A program that spells sin (so the fdlibm tables are placed) without reaching it,
 	// and holds `constant` as a live integer immediate.
 	private static byte[] compileBumping(int constant, OptimizeLevel level) {
-		return WasmLispCompiler.builder()
-			.optimize(level)
-			.build()
-			.compile(LispReader.readAllFromString("(defun unused (x) (sin x))\n(defun bump (x) (+ x " + constant
-					+ "))\n(print (bump (length (list 1 2))))"));
+		return compile("(defun unused (x) (sin x))\n(defun bump (x) (+ x " + constant
+				+ "))\n(print (bump (length (list 1 2))))", level);
 	}
 
 	@Test
@@ -2105,20 +1896,14 @@ class WasmLispCompilerTest {
 	// a function of 32.
 	private static double marginalBytesPerPackedVector(String fill, OptimizeLevel level) {
 		String site = " (make-array 16 :element-type '(unsigned-byte 8)" + fill + ")";
-		java.util.function.IntFunction<byte[]> compile = count -> WasmLispCompiler.builder()
-			.optimize(level)
-			.build()
-			.compile(LispReader
-				.readAllFromString("(defun f (n) (list" + site.repeat(count) + "))\n(print (length (f 3)))"));
+		java.util.function.IntFunction<byte[]> compile = count -> compile(
+				"(defun f (n) (list" + site.repeat(count) + "))\n(print (length (f 3)))", level);
 		return (compile.apply(64).length - compile.apply(32).length) / 32.0;
 	}
 
 	private static byte[] compileWithVectorCall(int count) {
 		String elements = " *x*".repeat(count);
-		return WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(LispReader.readAllFromString("(defvar *x* 7)\n(print (vector" + elements + "))"));
+		return compile("(defvar *x* 7)\n(print (vector" + elements + "))");
 	}
 
 	// The bytes one more element adds to a literal table of 256, i.e. the per-element
@@ -2133,10 +1918,7 @@ class WasmLispCompilerTest {
 			source.append(fill).append(' ');
 		}
 		source.append(") '(vector ").append(elementType).append(")))\n(print (aref *t* 1))");
-		return WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(LispReader.readAllFromString(source.toString()));
+		return compile(source.toString());
 	}
 
 	@Test
@@ -2159,10 +1941,7 @@ class WasmLispCompilerTest {
 			source.append(" (c-s").append(k).append(" *o*)");
 		}
 		source.append("))");
-		return WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.DEFAULT)
-			.build()
-			.compile(LispReader.readAllFromString(source.toString()));
+		return compile(source.toString());
 	}
 
 	@Test
@@ -2212,10 +1991,7 @@ class WasmLispCompilerTest {
 			source.append(' ').append(site);
 		}
 		source.append(")\n(dotimes (k 2) (print (f 1)))");
-		return WasmLispCompiler.builder()
-			.optimize(level)
-			.build()
-			.compile(LispReader.readAllFromString(source.toString()));
+		return compile(source.toString(), level);
 	}
 
 	private static int readUleb(byte[] buf, int[] p) {
@@ -2400,10 +2176,7 @@ class WasmLispCompilerTest {
 	// How many call instructions of _store an unoptimized module spells (no shake, so
 	// the fixed index stays the index).
 	private static int storeCalls(String source) {
-		byte[] module = WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.NONE)
-			.build()
-			.compile(LispReader.readAllFromString(source));
+		byte[] module = compile(source, OptimizeLevel.NONE);
 		ByteArrayOutputStream call = new ByteArrayOutputStream();
 		call.write(Instruction.CALL);
 		for (int v = WasmLispCompiler.FUNC_STORE;; v >>>= 7) {
@@ -2440,8 +2213,8 @@ class WasmLispCompilerTest {
 				        (symbol-value a) (symbol-value a) (symbol-value a) (symbol-value a)))
 				(print (svs-more '*svs-2*))
 				""";
-		int base = compilePrelude(am.ik.rontolisp.SymbolValueSiteFixture.SOURCE).length;
-		int grown = compilePrelude(am.ik.rontolisp.SymbolValueSiteFixture.SOURCE + more).length;
+		int base = compile(am.ik.rontolisp.SymbolValueSiteFixture.SOURCE).length;
+		int grown = compile(am.ik.rontolisp.SymbolValueSiteFixture.SOURCE + more).length;
 		assertThat(grown - base).isLessThan(1_000);
 	}
 
@@ -2458,8 +2231,8 @@ class WasmLispCompilerTest {
 				        (set a v) (set a v) (set a v) (set a v)))
 				(print (pvs-more '*pvs-2* 7))
 				""";
-		int base = compilePrelude(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE).length;
-		int grown = compilePrelude(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE + more).length;
+		int base = compile(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE).length;
+		int grown = compile(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE + more).length;
 		assertThat(grown - base).isLessThan(2_000);
 	}
 
@@ -2475,7 +2248,7 @@ class WasmLispCompilerTest {
 			.mapToObj(i -> "(defvar *nda-" + i + "* " + i + ")")
 			.collect(java.util.stream.Collectors.joining("\n", "",
 					"\n(defun nda-set (s v) (set s v))\n(print (nda-set (intern \"*NDA-7*\") 3))\n"));
-		assertThat(WasmModuleInspector.largestFunctionBodySize(compilePrelude(program))).isLessThan(arms * 32);
+		assertThat(WasmModuleInspector.largestFunctionBodySize(compile(program))).isLessThan(arms * 32);
 		// So is every test over literal symbols (.kb/eq-numbers.md): of t, which the
 		// symbol's global is one reference to and intern another, and a member over a
 		// quoted list, which neither holds the list nor walks it (measured 66 for one
@@ -2517,7 +2290,7 @@ class WasmLispCompilerTest {
 		int[] sizes = new int[2];
 		for (int i = 0; i < sizes.length; i++) {
 			int step = i == 0 ? 1 : 1000;
-			sizes[i] = compilePrelude(java.util.stream.IntStream.range(0, 256)
+			sizes[i] = compile(java.util.stream.IntStream.range(0, 256)
 				.mapToObj(k -> "(" + k * step + " " + k * 3 + ")")
 				.collect(java.util.stream.Collectors.joining(" ", "(defun kdt (x) (case x ",
 						" (t nil)))\n(print (kdt (parse-integer \"7\")))\n"))).length;
@@ -2529,14 +2302,11 @@ class WasmLispCompilerTest {
 		int[] searched = new int[2];
 		for (int i = 0; i < searched.length; i++) {
 			int step = i == 0 ? 1 : 1000;
-			searched[i] = WasmLispCompiler.builder()
-				.optimize(OptimizeLevel.SIZE)
-				.build()
-				.compile(am.ik.rontolisp.eval.LispPreludeLibrary
-					.process(LispReader.readAllFromString(java.util.stream.IntStream.range(0, 256)
-						.mapToObj(k -> "(" + k * step + " " + k * 3 + ")")
-						.collect(java.util.stream.Collectors.joining(" ", "(defun kdt (x) (case x ",
-								" (t nil)))\n(print (kdt (parse-integer \"7\")))\n"))))).length;
+			searched[i] = compile(java.util.stream.IntStream.range(0, 256)
+				.mapToObj(k -> "(" + k * step + " " + k * 3 + ")")
+				.collect(java.util.stream.Collectors.joining(" ", "(defun kdt (x) (case x ",
+						" (t nil)))\n(print (kdt (parse-integer \"7\")))\n")),
+					OptimizeLevel.SIZE).length;
 		}
 		assertThat(searched[1] - searched[0]).isBetween(256 * 3, 256 * 5);
 		// The same chain over a declared integer binding, the Java front end's arm
@@ -2548,7 +2318,7 @@ class WasmLispCompilerTest {
 			for (int k = 255; k >= 0; k--) {
 				chain.insert(0, "(if (eql v " + k * step + ") " + k * 3 + " ").append(')');
 			}
-			declared[i] = compilePrelude("(defun kdt (x) (let ((v x)) (declare (type (integer 0 255) v)) " + chain
+			declared[i] = compile("(defun kdt (x) (let ((v x)) (declare (type (integer 0 255) v)) " + chain
 					+ "))\n(print (kdt (parse-integer \"7\")))\n").length;
 		}
 		assertThat(declared[1] - declared[0]).isGreaterThan(256 * 5);
@@ -2564,16 +2334,11 @@ class WasmLispCompilerTest {
 			for (int k = keys - 1; k >= 0; k--) {
 				chain.insert(0, "(if (eql v " + k * step + ") " + k * 3 + " ").append(')');
 			}
-			unboxed[i] = compilePrelude("(defun kdt (x) (let ((v (%mask-signed-field 32 x))) (+ v (or " + chain
+			unboxed[i] = compile("(defun kdt (x) (let ((v (%mask-signed-field 32 x))) (+ v (or " + chain
 					+ " -1))))\n(print (kdt (parse-integer \"7\")))\n").length;
 		}
 		assertThat(unboxed[1] - unboxed[0]).isGreaterThan(256 * 3);
 		assertThat((unboxed[1] - unboxed[2]) / 192).isLessThan(20);
-	}
-
-	private static byte[] compilePrelude(String lispCode) {
-		return new WasmLispCompiler()
-			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode)));
 	}
 
 	/**

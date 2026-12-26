@@ -1,9 +1,6 @@
 package am.ik.rontolisp.codegen.wasm;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.Collectors;
@@ -16,7 +13,6 @@ import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,9 +24,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * live in {@link WasmLispCompilerIntegrationTest}.
  */
 class WasmExportCompilerTest {
-
-	@TempDir
-	Path tempDir;
 
 	private static WasmExportCompiler.Decl parse(String source) {
 		return WasmExportCompiler.parse((LispCons) LispReader.readFromString(source));
@@ -1105,14 +1098,14 @@ class WasmExportCompilerTest {
 	}
 
 	@Test
-	void componentWitPicksTheImportVariantOfTheCompiledBlobSet() throws Exception {
+	void componentWitPicksTheImportVariantOfTheCompiledBlobSet() {
 		// The world's fixed imports come from the ONE base variant; fetch and tcp both
 		// show up as user WIT-interface imports on top of it (the http.lisp /
 		// sockets.lisp splices), so the recorded WIT tracks what the program uses.
-		assertThat(witOf("(print 1)")).doesNotContain("wasi:http").doesNotContain("wasi:sockets");
-		assertThat(witOf("(print (rontolisp:fetch \"http://127.0.0.1:9/\"))"))
+		assertThat(witOf("(print 1)", false)).doesNotContain("wasi:http").doesNotContain("wasi:sockets");
+		assertThat(witOf("(print (rontolisp:fetch \"http://127.0.0.1:9/\"))", false))
 			.contains("  import wasi:http/client@0.3.0;");
-		String sockWit = witOf("(close (rontolisp:tcp-listen 7777))");
+		String sockWit = witOf("(close (rontolisp:tcp-listen 7777))", false);
 		assertThat(sockWit).contains("  import wasi:sockets/types@0.3.0;")
 			.contains("  import wasi:sockets/ip-name-lookup@0.3.0;");
 		// stdin.lisp rides the FIXED import block (wasi:cli/stdin is already one of the
@@ -1122,12 +1115,12 @@ class WasmExportCompilerTest {
 	}
 
 	@Test
-	void serveComponentExportsTheIncomingHandlerAndAtClosedTakesTheSmallerPack() throws Exception {
+	void serveComponentExportsTheIncomingHandlerAndAtClosedTakesTheSmallerPack() {
 		String source = """
 				(defun h (env) (list 200 nil (list "%s")))
 				(rontolisp:http-handler 'h)
 				""";
-		assertThat(witOf(source.formatted("x"))).contains("  export wasi:http/handler@0.3.0;")
+		assertThat(witOf(source.formatted("x"), true)).contains("  export wasi:http/handler@0.3.0;")
 			.doesNotContain("http-dispatch");
 		// Sixteen symbols in no order: about four bits a byte in Huffman codes, and too
 		// few matches for LZ4 to take much off.
@@ -1139,11 +1132,11 @@ class WasmExportCompilerTest {
 		assertThat(carrying - bare).isBetween(text.length() / 2, text.length() * 65 / 100);
 	}
 
-	/** The world {@code --emit-wit} writes beside a program's component. */
-	private String witOf(String source) throws IOException {
-		CompileFrontendAccess.compile(new WasmSourceCompiler().component(true).emitWit(true), source)
-			.write(this.tempDir.resolve("component.wasm"));
-		return Files.readString(this.tempDir.resolve("component.wit"));
+	/** The world of a program's component. */
+	private static String witOf(String source, boolean serve) {
+		WasmLispCompiler compiler = WasmLispCompiler.builder().component(true).serve(serve).build();
+		CompileFrontendAccess.compileComponent(compiler, source);
+		return java.util.Objects.requireNonNull(compiler.componentWit());
 	}
 
 	private static byte[] closedComponent(String source) {

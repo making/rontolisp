@@ -8,6 +8,7 @@ import java.util.function.Function;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
+import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.JavaClassLookup;
 import am.ik.rontolisp.compiler.OptimizeLevel;
@@ -177,6 +178,19 @@ public final class CompileFrontendAccess {
 	 */
 	public static WasmSourceCompiler.Result compile(WasmSourceCompiler compiler, String source) {
 		return UndefinedWarnings.forbid(source, () -> compiler.compile(source, null));
+	}
+
+	/**
+	 * Compiles a program with a component backend the test has set up, for what only the
+	 * backend answers ({@link WasmLispCompiler#componentWit()}), and fails on the warning
+	 * {@link #compile(JvmLispCompiler, String)} fails on.
+	 * @param compiler the backend
+	 * @param source the program text
+	 * @return the component
+	 */
+	public static byte[] compileComponent(WasmLispCompiler compiler, String source) {
+		return UndefinedWarnings.forbid(source, () -> CompiledAheadForms
+			.compiling(() -> compiler.compile(withSystemPath(source, List.of(), true, true).forms())));
 	}
 
 	/**
