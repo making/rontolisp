@@ -19263,7 +19263,8 @@ public final class LispMacroExpander {
 		if (!under && !clUserAsked) {
 			return program;
 		}
-		String lookup = "(intern (%symbol-name %rh-s) %rh-k)";
+		// The readers take one value: an intern in the tail would publish its status.
+		String lookup = "(let ((%rh-v (intern (%symbol-name %rh-s) %rh-k))) %rh-v)";
 		// Nothing but cl-user is current, and no qualifier names another package.
 		String source = !under ? """
 				(defun %read-home (%rh-s %rh-q)
@@ -19390,10 +19391,10 @@ public final class LispMacroExpander {
 		java.util.Set<String> exporters = new java.util.TreeSet<>();
 		boolean whole = false;
 		for (PackageResolver.AccessRow row : rows.values()) {
+			boolean usesCl = standardNames && access.usesCl(row.name());
 			boolean reachable = sites.literalRows.contains(row.name()) || computed.contains(row.name())
-					|| everyPackage && !row.present().isEmpty();
-			if (reachable && (BakedSymbolAccess.answersItself(row) || row.whole()
-					|| standardNames && access.usesCl(row.name()))) {
+					|| everyPackage && (!row.present().isEmpty() || usesCl);
+			if (reachable && (BakedSymbolAccess.answersItself(row) || row.whole() || usesCl)) {
 				served.add(row.name());
 				exporters.addAll(row.uses());
 				whole |= row.whole();
@@ -19479,7 +19480,7 @@ public final class LispMacroExpander {
 				out.add(form);
 			}
 		}
-		access.served(served, rows, whole);
+		access.served(served, rows, whole, sites.computedDesignator);
 		return out;
 	}
 
@@ -20181,78 +20182,45 @@ public final class LispMacroExpander {
 				+ computedNoSuchPackage(new LispSymbol("%SC-P")).print() + ")))";
 	}
 
-	/** The first character of a prefix-length mark in {@link #packStandardNames}. */
-	private static final int STANDARD_NAME_MARK = 96;
-
 	/**
 	 * The {@code %standard-name-p} prelude defun and its table: whether {@code cl}
 	 * exports a name. One definition for {@code symbol-package} (a prelude edge) and the
 	 * computed lookups ({@link #injectBakedAccess}), so the two cannot disagree on the
 	 * set. {@link #standardNameForms} answers it over the baked package table instead.
-	 * @return the source of the defvars and the defun
+	 * @return the source of the defvar and the defun
 	 */
 	public static String standardNameDefinition() {
 		return STANDARD_NAME_SOURCE;
 	}
 
 	/**
-	 * The sorted standard names front-coded: per name one mark character,
-	 * {@code (code-char (+ 96 K))} for the K leading characters it shares with the name
-	 * before it, then the rest of it. No standard name holds a character at or past the
-	 * mark range, so a mark also ends the name before it and the decoder needs no length:
-	 * 979 names, 11,276 characters, 7.4 K packed. Printable ASCII, which keeps every
-	 * index into it O(1) on every backend ({@code .kb/string-index-cost.md}).
-	 * @param sorted the names, sorted
-	 * @return the packed names
-	 */
-	static String packStandardNames(List<String> sorted) {
-		StringBuilder packed = new StringBuilder();
-		String previous = "";
-		for (String name : sorted) {
-			int shared = 0;
-			int limit = Math.min(previous.length(), name.length());
-			while (shared < limit && previous.charAt(shared) == name.charAt(shared)) {
-				shared++;
-			}
-			if (STANDARD_NAME_MARK + shared > '~' || name.isEmpty() || name.compareTo(previous) <= 0
-					|| name.chars().anyMatch(ch -> ch < ' ' || ch >= STANDARD_NAME_MARK || ch == '"' || ch == '\\')) {
-				throw new IllegalStateException("A standard name the packing cannot carry: " + name);
-			}
-			packed.append((char) (STANDARD_NAME_MARK + shared)).append(name, shared, name.length());
-			previous = name;
-		}
-		return packed.toString();
-	}
-
-	/**
-	 * The table decodes into an {@code equal} hash table on the first call, so a lookup
-	 * after it is one {@code gethash}: the runtime hashes the name natively, where a walk
-	 * of the packed string in Lisp read ~500 characters per lookup in the bigger blocks
-	 * (~15 us a lookup on WASM, ~30 ns per character read). The packed string is a
-	 * global, read once.
+	 * The global holds the text of {@code cl}'s row ({@link PackedAccess}: 979 names,
+	 * 11,276 characters, 7.4 K packed) until the first call decodes it into an
+	 * {@code equal} hash table that takes its place, so a lookup after it is one
+	 * {@code gethash}: the runtime hashes the name natively, where a walk of the packed
+	 * string in Lisp read ~500 characters per lookup in the bigger blocks (~15 us a
+	 * lookup on WASM, ~30 ns per character read). ASCII, which keeps every index into it
+	 * O(1) on every backend ({@code .kb/string-index-cost.md}).
 	 */
 	private static final String STANDARD_NAME_SOURCE = """
-			(defvar %standard-names% "PACKED")
-			(defvar %standard-name-table% nil)
+			(defvar %standard-names% PACKED)
 			(defun %standard-name-p (%snp-n)
-			  (let ((%snp-h %standard-name-table%))
-			    (when (null %snp-h)
-			      (setq %snp-h (make-hash-table :test 'equal))
-			      (let ((%snp-s %standard-names%) (%snp-i 0) (%snp-p ""))
-			        (while (< %snp-i LENGTH)
-			          (let ((%snp-j (+ %snp-i 1)))
-			            (while (and (< %snp-j LENGTH) (< (char-code (char %snp-s %snp-j)) MARK))
-			              (setq %snp-j (+ %snp-j 1)))
-			            (setq %snp-p (concatenate 'string
-			                                      (subseq %snp-p 0 (- (char-code (char %snp-s %snp-i)) MARK))
-			                                      (subseq %snp-s (+ %snp-i 1) %snp-j)))
-			            (setf (gethash %snp-p %snp-h) t)
-			            (setq %snp-i %snp-j))))
-			      (setq %standard-name-table% %snp-h))
-			    (gethash %snp-n %snp-h)))
-			""".replace("MARK", Integer.toString(STANDARD_NAME_MARK))
-		.replace("LENGTH", Integer.toString(packStandardNames(PackageRegistry.standardNames()).length()))
-		.replace("\"PACKED\"", new LispString(packStandardNames(PackageRegistry.standardNames())).print());
+			  (let ((%baf-s %standard-names%))
+			    (if (stringp %baf-s)
+			        (let ((%baf-h (make-hash-table :test 'equal)))
+			          FILL
+			          (setq %standard-names% %baf-h)))
+			    (gethash %snp-n %standard-names%)))
+			""".replace("FILL", PackedAccess.nameDecoder())
+		.replace("PACKED", new LispString(PackedAccess.packNames(standardNameEntries())).print());
+
+	/** What {@code cl}'s row answers: every standard name, as an external symbol. */
+	private static List<PackedAccess.Entry> standardNameEntries() {
+		return PackageRegistry.standardNames()
+			.stream()
+			.map(name -> new PackedAccess.Entry(name, name, LispNames.STATUS_EXTERNAL))
+			.toList();
+	}
 
 	/**
 	 * The {@code %baked-symbols} defun and its tables: the symbols of a packed
@@ -20327,10 +20295,10 @@ public final class LispMacroExpander {
 
 	/** Whether a form is one of {@link #standardNameDefinition}'s. */
 	private static boolean isStandardNameForm(LispVal form) {
-		return isDefunOf(form, LispNames.STANDARD_NAME_P_INTERNAL) || form instanceof LispCons cons
-				&& cons.car() instanceof LispSymbol head && LispNames.DEFVAR.equals(head.name())
-				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defined
-				&& ("%STANDARD-NAMES%".equals(defined.name()) || "%STANDARD-NAME-TABLE%".equals(defined.name()));
+		return isDefunOf(form, LispNames.STANDARD_NAME_P_INTERNAL)
+				|| form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+						&& LispNames.DEFVAR.equals(head.name()) && cons.cdr() instanceof LispCons rest
+						&& rest.car() instanceof LispSymbol defined && "%STANDARD-NAMES%".equals(defined.name());
 	}
 
 	private static LispVal inlineRuntimeFindPackage(LispVal designatorForm, java.util.Map<String, String> table,
@@ -21677,6 +21645,30 @@ public final class LispMacroExpander {
 		}
 		return bindFindSymbolTemps(name, packageForm, runtimeMemberLookup(
 				listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), pkgVar)), memberHelper, nameVar, built));
+	}
+
+	/**
+	 * The package of a {@code find-symbol} / {@code intern} call, marked as one
+	 * {@code %symbol-cell} answers: {@code (%cell-package DESIGNATOR [FIND])}, with the
+	 * third argument of {@code %symbol-cell} where the program's takes one.
+	 * @param operator the operator of the call
+	 * @param designator the package argument of the call
+	 * @param access the registry's accessibility answers
+	 * @return the marked designator, or null for a literal one, which names a row
+	 */
+	public static @Nullable LispVal cellPackage(String operator, LispVal designator, BakedSymbolAccess access) {
+		if (isKeywordPackageDesignator(designator) || literalPackageDesignator(designator) != null) {
+			return null;
+		}
+		LispVal find = LispNames.FIND_SYMBOL.equals(operator) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+		LispSymbol marker = new LispSymbol(LispNames.CELL_PACKAGE_INTERNAL);
+		return access.answersTables() ? callOf(marker.name(), designator, find) : callOf(marker.name(), designator);
+	}
+
+	/** The mark of {@link #cellPackage} in the parts of a call, or null. */
+	private static @Nullable LispCons cellMark(List<LispVal> call) {
+		return call.size() == 3 && call.get(2) instanceof LispCons mark && mark.car() instanceof LispSymbol marker
+				&& LispNames.CELL_PACKAGE_INTERNAL.equals(marker.name()) ? mark : null;
 	}
 
 	/**
@@ -55537,6 +55529,17 @@ public final class LispMacroExpander {
 					// the intern (nil for a fresh name), so for intern the status is
 					// bound FIRST and the call reads the temp; find-symbol's two lookups
 					// are pure and run in either order.
+					LispCons cellMark = cellMark(parts);
+					if (cellMark != null) {
+						// One lookup answers both in a cons, an intern's status the one
+						// from before it.
+						LispSymbol cell = new LispSymbol(prefix + "_c");
+						bindings.add(new MvBinding(cell, new LispCons(new LispSymbol(LispNames.SYMBOL_CELL_INTERNAL),
+								new LispCons(parts.get(1), cellMark.cdr()))));
+						values.add(mvCall(LispNames.CAR, cell));
+						values.add(mvCall(LispNames.CDR, cell));
+						return new MvProducer(bindings, values, null);
+					}
 					String op = ((LispSymbol) cons.car()).name();
 					boolean statusFirst = LispNames.INTERN.equals(op);
 					// A LITERAL argument is passed through rather than bound: it is what
@@ -56170,7 +56173,15 @@ public final class LispMacroExpander {
 				// call over its lowered temps -- a call, so that the publish is the LAST
 				// step on the interpreter too, where the step after a publish clears
 				// the channel.
-				MvProducer lowered = lowerMvProducer(producer, "__mv" + MV_COUNTER.getAndIncrement());
+				String prefix = "__mv" + MV_COUNTER.getAndIncrement();
+				MvProducer lowered = lowerMvProducer(producer, prefix);
+				if (cellMark(producer.toList()) != null) {
+					// The status is read ahead of the symbol: the list published of it
+					// holds no read then, and goes whole where no caller asks for it.
+					LispSymbol status = new LispSymbol(prefix + "_st");
+					lowered.bindings().add(new MvBinding(status, lowered.values().get(1)));
+					lowered.values().set(1, status);
+				}
 				List<LispVal> valuesParts = new java.util.ArrayList<>();
 				valuesParts.add(new LispSymbol(LispNames.VALUES));
 				valuesParts.addAll(lowered.values());

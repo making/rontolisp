@@ -1024,11 +1024,15 @@
 (defun %asdf-operation-named (designator)
   (let* ((name (string-upcase designator))
          (first-colon (position #\: name))
-         (last-colon (position #\: name :from-end t)))
-    (if first-colon
-        (let ((package (find-package (subseq name 0 first-colon))))
-          (and package (find-symbol (subseq name (+ last-colon 1)) package)))
-        (find-symbol name :asdf))))
+         (last-colon (position #\: name :from-end t))
+         ;; Bound, so that no lookup is made for a status nobody reads.
+         (operation
+          (if first-colon
+              (let ((package (find-package (subseq name 0 first-colon))))
+                (and package
+                     (find-symbol (subseq name (+ last-colon 1)) package)))
+              (find-symbol name :asdf))))
+    operation))
 
 ;; The operation a :build-operation designates: a string or a keyword is its name
 ;; in asdf, another symbol names the class, nil is load-op.

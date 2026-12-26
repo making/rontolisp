@@ -37,6 +37,11 @@ public final class BakedSymbolAccess {
 	/** Whether a miss in a row known whole answers its table ({@link #answersTables}). */
 	private boolean answersTables;
 
+	/**
+	 * Whether {@code %symbol-cell} answers both values of a call ({@link #answersCells}).
+	 */
+	private boolean answersCells;
+
 	/** The spellings the program's sites intern by a literal name ({@link #interned}). */
 	private Set<String> interned = Set.of();
 
@@ -231,6 +236,16 @@ public final class BakedSymbolAccess {
 	}
 
 	/**
+	 * Whether the program's {@code %symbol-cell} is the whole answer of a
+	 * {@code find-symbol} / {@code intern} with a computed package designator. Where the
+	 * program can make packages when it runs, a member table is asked first.
+	 * @return whether such a call is one {@code %symbol-cell}
+	 */
+	public boolean answersCells() {
+		return this.answersCells;
+	}
+
+	/**
 	 * Whether the program carries {@code cl-user}'s row as the whole of the package: a
 	 * {@code find-symbol} there answers nil for a name the row does not hold, and a
 	 * one-argument {@code intern} adds the name it interns.
@@ -284,9 +299,11 @@ public final class BakedSymbolAccess {
 				&& answer(pkg, name) == null && !this.interned.contains(row + "::" + name);
 	}
 
-	void served(Set<String> rowNames, Map<String, PackageResolver.AccessRow> rows, boolean answersTables) {
+	void served(Set<String> rowNames, Map<String, PackageResolver.AccessRow> rows, boolean answersTables,
+			boolean symbolCell) {
 		this.served = Set.copyOf(rowNames);
 		this.answersTables = answersTables;
+		this.answersCells = symbolCell && this.resolver != null && !this.resolver.runtimePackagesMutable();
 		this.servedRows = rows;
 		Set<String> known = new java.util.TreeSet<>();
 		for (String name : rowNames) {

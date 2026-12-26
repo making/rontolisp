@@ -5,7 +5,9 @@ Difficulty: Medium
 `(do-symbols (s :common-lisp) ..)` walks 1,350 symbols on the interpreter, the JVM and wasm where SBCL walks
 978: 371 of ours are implementation names (`%PATH-NS`, `%RD-DATUM` ..), internal symbols of the package.
 `(find-all-symbols "%PATH-NS")` and `apropos-list` answer them too, and `(find-symbol "%PATH-NS" :cl)` is
-`:INTERNAL`. A program that walks a package carries their spellings in the table of packages.
+`:INTERNAL`. A program that walks a package carries their spellings in the table of packages. A compiled
+`with-package-iterator` over `:cl` says `:INHERITED` of 380 of them, and a compiled `find-symbol` answers nil
+for each, where the interpreter says `:INTERNAL` to both (2026-12-27).
 
 Measured (`--optimize=size`, raw / `gzip -9`, 2026-12-25) with `cl`'s internal symbols left out of
 `PackageResolver.runtimeBakedPackages`'s accessible column alone: a program of one `(do-symbols (s :common-lisp)

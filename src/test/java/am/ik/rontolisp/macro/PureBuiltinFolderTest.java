@@ -137,6 +137,13 @@ class PureBuiltinFolderTest {
 		// The non-fresh string producers keep the plain literal: their runtime answers
 		// are immutable values, so a shared constant forges nothing.
 		assertThat(folded("(symbol-name :bar)")).isEqualTo(new LispString("BAR"));
+		// A find-symbol only reads its name: the fresh ones and string of a symbol are
+		// plain literals there. An intern of one would make the symbol ahead of the call.
+		assertThat(folded("(progn (find-symbol (string '#:bar) p) (find-symbol (string-upcase \"bar\"))"
+				+ " (find-symbol (string x) p) (intern (string '#:bar) p) (intern (string-upcase \"bar\") p))")
+			.print())
+			.isEqualTo("(PROGN (FIND-SYMBOL \"BAR\" P) (FIND-SYMBOL \"BAR\") (FIND-SYMBOL (STRING X) P)"
+					+ " (INTERN (STRING '#:BAR) P) (INTERN (%STR-FRESH \"BAR\") P))");
 	}
 
 	@Test

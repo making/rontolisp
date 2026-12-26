@@ -1013,6 +1013,10 @@ class WasmTreeShakerTest {
 		// still an immutable value, so the fold forges nothing.
 		assertThat(compile("(princ (symbol-name :hello))", false, OptimizeLevel.DEFAULT))
 			.isEqualTo(compile("(princ \"HELLO\")", false, OptimizeLevel.DEFAULT));
+		// A name spelled so is a literal one to a lookup, which then folds too.
+		String lookup = "(defpackage :fold (:use :cl) (:export #:run)) (print (find-symbol %s :fold))";
+		assertThat(compile(lookup.formatted("(string '#:run)"), false, OptimizeLevel.DEFAULT))
+			.isEqualTo(compile(lookup.formatted("\"RUN\""), false, OptimizeLevel.DEFAULT));
 		assertThat(compile("(format t \"~a~%\" (* 6 7))", false, OptimizeLevel.DEFAULT))
 			.isEqualTo(compile("(format t \"~a~%\" 42)", false, OptimizeLevel.DEFAULT));
 		// A ratio result folds like an integer, so the rational runtime goes too.

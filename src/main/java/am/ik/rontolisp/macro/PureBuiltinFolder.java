@@ -570,6 +570,16 @@ public final class PureBuiltinFolder {
 				// (push value place ...): only the value evaluates as a form here; the
 				// keyword options of pushnew are data.
 				return parts.size() >= 2 ? rebuilt(cons, foldSelected(parts, blocked, 1)) : form;
+			// -- a name only read ---------------------------------------------------
+			case LispNames.FIND_SYMBOL: {
+				// Not an intern's: in a compiled program the symbol of a literal name
+				// there is in its package before the call.
+				List<LispVal> lookup = foldFrom(parts, 1, blocked);
+				if (lookup.size() > 1 && !blocked.contains(op.name())) {
+					lookup.set(1, readName(lookup.get(1), blocked));
+				}
+				return rebuilt(cons, lookup);
+			}
 			// -- loop ---------------------------------------------------------------
 			case LispNames.LOOP: {
 				// Clause keywords are atoms and expressions are walked, but a
@@ -598,6 +608,27 @@ public final class PureBuiltinFolder {
 			}
 		}
 		return walked;
+	}
+
+	/**
+	 * The folded name of a lookup, which reads the characters and keeps nothing of the
+	 * string: a plain literal where a call spells it that answers a fresh string, or
+	 * {@code string} of a literal symbol, which is no table entry (a literal costs more
+	 * bytes than the call where the runtime has {@code string} anyway).
+	 */
+	private static LispVal readName(LispVal name, Set<String> blocked) {
+		if (!(name instanceof LispCons cons)) {
+			return name;
+		}
+		LispVal value = cons.car() instanceof LispSymbol op && LispNames.STRING.equals(op.name())
+				&& !blocked.contains(op.name()) && cons.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil
+						? stringOf(literalValue(arg.car(), blocked)) : literalValue(cons, blocked);
+		return value instanceof LispString str ? SourceProvenance.inherit(cons, new LispString(str.value())) : name;
+	}
+
+	/** What {@code string} answers for a literal string or symbol. */
+	private static @Nullable LispVal stringOf(@Nullable LispVal designator) {
+		return designator == null || designator instanceof LispString ? designator : symbolName(designator);
 	}
 
 	/** {@code parts[0..from)} verbatim, {@code parts[from..]} folded. */
