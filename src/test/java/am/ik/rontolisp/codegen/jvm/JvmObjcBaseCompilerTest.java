@@ -185,6 +185,22 @@ class JvmObjcBaseCompilerTest {
 	}
 
 	@Test
+	void copyingAnInstanceMadeBeforeARedefinitionWalksItsOwnSlots() throws Exception {
+		// The class metaobject on the compile paths answers the last definition's
+		// effective-slots from the start; the copy walks the instance's own layout.
+		assertThat(run(compile("""
+				(objc:define-objc-class tracked () ((a :initform 1) (b :initform 2)) (:objc-class-name "Tracked"))
+				(defvar *old* (allocate-instance (find-class 'tracked)))
+				(defvar *new* (allocate-instance (find-class 'tracked)))
+				(setf (slot-value *old* 'a) 10 (slot-value *old* 'b) 20)
+				(setf (slot-value *old* 'objc::%objc-pointer%) :old (slot-value *new* 'objc::%objc-pointer%) :new)
+				(objc:objc-object-copied *old* *new*)
+				(print (list (slot-boundp *new* 'a) (slot-boundp *new* 'b) (slot-value *new* 'objc::%objc-pointer%)))
+				(objc:define-objc-class tracked () ((c :initform 3) (b :initform 5)) (:objc-class-name "Tracked"))
+				"""))).isEqualTo("(T T :NEW)\n");
+	}
+
+	@Test
 	void aVariableTheBodyOfWithAutoreleasePoolNamesIsCaptured() {
 		// The macro wraps its body in a lambda the compiler only sees once it expands it:
 		// the capture analysis must expand it too, or the closure finds no cell.

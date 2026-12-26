@@ -48061,6 +48061,35 @@ standalone:
       "{\"c\":30,\"b\":30,\"d\":4}"
       "[{\"x\":[\"X\",1],\"z\":[\"Z\",3]},{\"c\":30,\"b\":2}]"
       "{}"
+  # An instance is walked by the slot names of its own layout, %obj-print-frame's:
+  # slot-value and slot-boundp take a symbol of that name, also on an instance made
+  # before its class is defined again -- the class metaobject's effective-slots are
+  # the last definition's (what objc-object-copied's copy walks).
+  - name: slots-of-the-instance-itself
+    source: |
+      ;; A name interned in a package names a slot by its name alone, a barred name
+      ;; included; a class-allocated slot and an unbound one copy as slot-value sees them.
+      (defun own-copy (old new)
+        (do ((keys (cdr (cdr (%obj-print-frame old))) (cdr keys)))
+            ((null keys) new)
+          (let ((name (intern (string (car keys)) "CL-USER")))
+            (when (slot-boundp old name)
+              (setf (slot-value new name) (slot-value old name))))))
+      (defclass oc-a () ((a :initform 1) (b :initform 2) (u) (sh :initform 0 :allocation :class) (|s p| :initform 1)))
+      (defvar *oc-old* (make-instance 'oc-a))
+      (defvar *oc-new* (make-instance 'oc-a))
+      (setf (slot-value *oc-old* 'a) 10 (slot-value *oc-old* '|s p|) 2 (slot-value *oc-old* 'sh) 7)
+      (own-copy *oc-old* *oc-new*)
+      (print (list (slot-boundp *oc-new* 'a) (slot-value *oc-new* 'a) (slot-value *oc-new* 'b)
+                   (slot-boundp *oc-new* 'u) (slot-value *oc-new* 'sh) (slot-value *oc-new* '|s p|)))
+      (print (%obj-print-frame *oc-old*))
+      (defclass oc-a () ((c :initform 3) (b :initform 5) (u) (sh :initform 0 :allocation :class) (|s p| :initform 1)))
+      (print (list (slot-boundp *oc-new* 'a) (slot-value *oc-new* 'b) (slot-value *oc-new* '|s p|)
+                   (slot-value *oc-new* 'sh)))
+    stdout: |
+      (T 10 2 NIL 7 2)
+      (T OC-A :A :B :U :SH :|s p|)
+      (NIL 2 2 7)
   # Instance updating tracks the instances of a :metaclass class defined more than
   # once, so it runs alone, not in the corpus.
   - name: instance-updating-of-a-redefined-metaclass-class

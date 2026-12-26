@@ -74,6 +74,18 @@ class ObjcClassTest {
 						        (slot-value new 'slot3)))
 						"""))
 			.isEqualTo("(:NEW NIL :TWO :KEPT)");
+		// An instance made before its class is defined again is copied by its own slots,
+		// not by the class metaobject's effective-slots (the last definition's).
+		assertThat(eval("""
+				(objc:define-objc-class tracked () ((a :initform 1) (b :initform 2)) (:objc-class-name "Tracked"))
+				(defvar *old* (allocate-instance (find-class 'tracked)))
+				(defvar *new* (allocate-instance (find-class 'tracked)))
+				(setf (slot-value *old* 'a) 10 (slot-value *old* 'b) 20)
+				(objc:objc-object-copied *old* *new*)
+				(defvar *answer* (list (slot-boundp *new* 'a) (slot-boundp *new* 'b)))
+				(objc:define-objc-class tracked () ((c :initform 3) (b :initform 5)) (:objc-class-name "Tracked"))
+				*answer*
+				""")).isEqualTo("(T T)");
 		assertThat(eval("""
 				(objc:define-objc-class my-object () () (:objc-class-name "MyObject"))
 				(handler-case
