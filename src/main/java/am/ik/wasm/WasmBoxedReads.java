@@ -58,6 +58,10 @@ public final class WasmBoxedReads {
 
 	private static final int I64_EXTEND_I32_S = 0xAC;
 
+	/** The sign extensions of 8, 16 and 32 bits. */
+	private static final int[] EXTENDS = { Instruction.I64_EXTEND8_S, Instruction.I64_EXTEND16_S,
+			Instruction.I64_EXTEND32_S };
+
 	private WasmBoxedReads() {
 	}
 
@@ -316,6 +320,25 @@ public final class WasmBoxedReads {
 		return new Scan(sites, reads);
 	}
 
+	/**
+	 * The width of a body made here for an object of the type: a call of it in the blocks
+	 * above answers the number in the box, and traps on one that is past a signed field
+	 * of that many bits.
+	 * @param entry a code section entry
+	 * @param struct the type of the object
+	 * @return 8, 16, 32, or 64 where it reads any number; 0 for a body not made here
+	 */
+	static int width(byte[] entry, int struct) {
+		for (int i = 0; i < EXTENDS.length; i++) {
+			if (Arrays.equals(entry, reader(new Key(struct, EXTENDS[i], false)))) {
+				return Byte.SIZE << i;
+			}
+		}
+		boolean any = Arrays.equals(entry, reader(new Key(struct, 0, false)))
+				|| Arrays.equals(entry, reader(new Key(struct, 0, true)));
+		return any ? Long.SIZE : 0;
+	}
+
 	private static boolean gc(Instr in, int sub) {
 		return in.op == GC && in.sub == sub;
 	}
@@ -329,7 +352,7 @@ public final class WasmBoxedReads {
 	}
 
 	private static boolean isExtend(int op) {
-		return op == 0xC2 || op == 0xC3 || op == 0xC4;
+		return Arrays.stream(EXTENDS).anyMatch(extend -> extend == op);
 	}
 
 	// (eqref) -> i64: the struct's field, trapping on anything else and on a value

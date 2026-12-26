@@ -2199,8 +2199,8 @@ calls 526; the single-use local behind the last single-call-site move and in fro
 the copies 911 and the null tests 53 behind that move; stores nothing reads, and a store next to its
 load whatever computes the value, 2,064.
 
-At the speed levels it runs once more behind the misses' landings and the fields read once, which
-leave ends its rules shorten (below, "A field read again, read once": spring-di -8,373 B).
+It runs once more behind the misses' landings and what is computed once, which leave ends its rules
+shorten (below, "A field tested again, read once": spring-di -8,373 B).
 
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`.
 
@@ -2224,7 +2224,7 @@ Pins: `WasmFrameEndsTest`, and a branch on null in the tests of the passes that 
 
 ### The misses of a body, one landing (the speed levels)
 `am.ik.wasm.WasmMissLandings.rewrite`, in `shakeCore` at the speed levels, behind every pass but
-the fields read once (below), the frames' ends and the locals run once more behind those, and the
+what is computed once (below), the frames' ends and the locals run once more behind that, and the
 indices' order: a null test whose null a call that does not come back answers (`block (result
 T) X; br_on_non_null 0; call F; end`, the Java subset's dereference) and a cast whose
 failure such a call takes (`block X; br_on_cast_fail 0; Y end call F`, Y leaving the block: an
@@ -2277,8 +2277,9 @@ are the same measured 1.025 / 1.000 and 1.064 / 1.025 apart in those runs. sprin
 compile 25.9 -> 25.5 s of CPU (`wasmtime compile`, three in turn), its precompiled module
 20,963,656 -> 20,649,136 B, the start from it 0.1 s either way.
 
-With the fields read once where the first read stands straight in front (below), the tree of
-`499e6a1e8` with and without the two (2026-12-25, raw / gzip -9): hello-mvcfn-spring's Worker at
+With the slots of an instance read once where a first read of the local stands straight in front
+(below, "A value computed again, computed once"), the tree of `499e6a1e8` with and without the two
+(2026-12-25, raw / gzip -9): hello-mvcfn-spring's Worker at
 the default level 7,361,263 / 1,881,126 -> 7,241,033 / 1,895,491; `size-report`'s 19 Worker rows
 the same bytes; the 27 modules `ExamplesE2eTest` compiles of the Java examples at the default
 level -353,230 B together and +31,369 gzip, none larger (spring-di -107,803, shiori -43,897,
@@ -2288,150 +2289,148 @@ Pins: `WasmMissLandingsTest` (the shapes, a `try_table`'s landing inside it, and
 function answers and throws under wasmtime), `WasmTreeShakerCorpusTest`; the artefacts'
 `bench/Misses.java` prints a JDK 25's lines on the four backends.
 
-### A field read again, read once (the speed levels)
-`am.ik.wasm.WasmFieldsOnce.rewrite`, in `shakeCore` at the speed levels, behind the misses'
-landings: `local.get L; ref.cast (ref T); struct.get T f` -- an instance's slots read through a
-declared `this`, 9 B in front of every slot's index -- answers the same value every time it runs
-while L holds what it held, where no `struct.set` of the module stores the field. Where such a
-read has run on every path to another and L was not assigned since, it keeps its value in a local
-of its own (`local.tee`) and the other is `local.get` of it: 2 B where 9 stood, no cast and no
-load. **A read whose cast branches where it fails** (`br_on_cast_fail`: a read of another
-receiver, a store, 12 B) is one too, first or behind: behind a read of the same local its cast
-does not fail, and what stands behind it runs only where its own did not.
+### A field tested again, read once (every level)
+`am.ik.wasm.WasmFieldsOnce.rewrite`, in `shakeCore` behind the misses' landings and in front of the
+values computed once (below): `block (result R) local.get L; br_on_cast_fail 0 .. (ref T);
+struct.get T f; i32.const K; i32.eq; br 1 end; drop; i32.const 0`, the last of the arm of a frame
+that leaves an i32 -- a structure predicate's, an `instanceof`'s or a dispatcher's arm's test of an
+instance's layout address, 28 B -- is `local.get; i32.const K; i32.eq`, 7 B, behind a test of the
+same local and field that ran on every path, L not assigned since, where no `struct.set` of the
+module stores the field. The first answers the field out of its block and keeps it (`local.tee`:
++2 B, +5 where the frame around it is not the test's alone, an `if`'s arm).
 
-- **A test of a field is read once too**: `block (result R) local.get L; br_on_cast_fail 0 ..
-  (ref T); struct.get T f; i32.const K; i32.eq; br 1 end; drop; i32.const 0`, the last of the arm
-  of a frame that leaves an i32 -- a structure predicate's, an `instanceof`'s or a dispatcher's
-  arm's test of an instance's layout address, 28 B -- is `local.get; i32.const K; i32.eq`, 7 B,
-  behind a test of the same local and field. The first answers the field out of its block and
-  keeps it (`local.tee`: +2 B, +5 where the frame around it is not the test's alone, an `if`'s
-  arm). **Where its cast fails it keeps a constant no test of the body compares the field with**
-  (the least of 0..63), so every comparison behind it is false, as that test's own failure
-  answered: nothing is assumed of what a layout's address can be. A test's local is no read's:
-  behind a test the cast may have failed.
-- **Has run on every path** (`Body.walk`, what has been read by local, type, field and read or
-  test): an `if` is left with what both arms read, one arm alone with what stood in front; a
-  branch leaves for its frame with what had been read where it stands, and behind the frame
-  stands what every such branch and the frame's own end agree on; a `loop`'s turn starts with
-  what stood in front of the loop, of the locals no instruction in the loop assigns; an exception
-  leaves a `try_table` for its catches' frames with what stood in front of the `try_table`, of
-  the locals its body does not assign; `local.set` and `local.tee` of L end what was read of L. A
-  site behind several, one in either arm, has each keep the value.
-- **A field no `struct.set` stores**: an instance's slots field is declared `mut` and stored
-  nowhere (`WasmEmitHelper.emitNewInstance` makes it with the instance), nor is its layout's
-  address. The pass reads every body's `struct.set`s off the instructions' bounds
-  (`WasmSections.instructionStarts`, a finished module's: the literals' table and the unpacker
-  name data segments, which the code model does not read), and a store of another struct type
-  counts for the field where the two types can hold the same objects: the fields of the shorter
-  are the first of the longer, a stored field of the same type in both. Any struct's field is
-  one in a module that stores none of it: a cons's `cdr` where no instruction stores a `cdr`
-  (`WasmLispCompilerTest`, the byte budget of a cons access site).
-- **One local a (local, type, field, read or test)** of a body. A site weighs what it saves
-  against the `local.tee`s only it needs and stays as it is where it saves no more (one read
-  behind a read in each of four arms); a key that pays no more than a local's declaration stays,
-  the locals of one type sharing one; an index past 127 counts 3 B. A body that comes out no
-  smaller stays as it was.
-- **The frames' ends and the locals once more behind it** (`WasmFrameEnds.shorten`, then
-  `WasmLocalCoalesce` and `WasmLocalOrder`): the landings and the reads leave ends the rules
-  shorten (spring-di -8,373 B and -2,170 gzip, the Worker -11,879 and -2,880; behind the
-  landings alone spring-di -5,967 B), and the values kept share the slots of the locals never
-  live with them, which gives gzip back what a local of a site's own costs it (spring-di -542 B
-  and -2,237 gzip, the Worker -1,026 and -4,064). The ends in front of the reads instead leave
-  them fewer (spring-di 3,876 B more). 0.6 and 0.7 s of spring-di's compile, 2.3 and 1.7 of the
-  Worker's.
-- **A landing whose sites all read the local is a block no branch names**: `WasmUntargetedBlocks`
-  runs once more behind the pass and takes it with the miss behind it. It takes 1,028 B of
-  spring-di besides, which the two passes leave.
-- **Not at the size levels**: a read there is a reader's call and a test a predicate's
-  (spring-di's size module -33 B).
+- **Where its cast fails it keeps a constant no test of the body compares the field with** (the
+  least of 0..63), so every comparison behind it is false, as that test's own failure answered:
+  nothing is assumed of what a layout's address can be.
+- **Has run on every path** (`Body.walk`, what has been tested by local, type and field): an `if` is
+  left with what both arms tested, one arm alone with what stood in front; a branch leaves for its
+  frame with what had been tested where it stands, and behind the frame stands what every such
+  branch and the frame's own end agree on; a `loop`'s turn starts with what stood in front of the
+  loop, of the locals no instruction in the loop assigns; an exception leaves a `try_table` for its
+  catches' frames with what stood in front of the `try_table`, of the locals its body does not
+  assign. A test behind several, one in either arm, has each keep the field.
+- **A field no `struct.set` stores** (`WasmStoredFields`, which the values ask too): an instance's
+  slots field is declared `mut` and stored nowhere (`WasmEmitHelper.emitNewInstance` makes it with
+  the instance), nor is its layout's address. Every body's `struct.set`s are read off the
+  instructions' bounds (`WasmSections.instructionStarts`, a finished module's: the literals' table
+  and the unpacker name data segments, which the code model does not read), and a store of another
+  struct type counts for the field where the two types can hold the same objects: the fields of the
+  shorter are the first of the longer, a stored field of the same type in both.
+- **One local a (local, type, field)** of a body. A test weighs what it saves against the
+  `local.tee`s only it needs and stays as it is where it saves no more; an index past 127 counts
+  3 B. A body that comes out no smaller stays as it was.
+- **In front of the values**: behind them spring-di's default module is 58 B larger, hello-clack's 54.
+- **The blocks, the frames' ends and the locals once more behind the two** (`WasmUntargetedBlocks`,
+  `WasmFrameEnds.shorten`, then `WasmLocalCoalesce` and `WasmLocalOrder`): they and the landings
+  leave blocks no branch names and ends the rules shorten (spring-di's default module -8,373 B and
+  -2,170 gzip, the Worker's -11,879 and -2,880), and the values kept share the slots of the locals
+  never live with them, which gives gzip back what a local of a site's own costs it (spring-di
+  -542 B and -2,237 gzip, the Worker -1,026 and -4,064).
 
-Measured 2026-12-25, the tree of `499e6a1e8` with the reads that stand straight in front in a
-frame's own instructions, of a local the body never assigns (the rule before), and with this one
-(raw / gzip -9): spring-di at the default level 2,650,295 / 926,093 -> 2,593,687 / 921,734 (the
-paths 2,649,145 / 926,330, the locals a body assigns 2,641,930 / 926,245, the tests 2,602,602 /
-926,141, the ends and the locals behind the rest); hello-mvcfn-spring's Worker at the default
-level 7,241,033 / 1,895,491 -> 7,110,308 / 1,895,710 (the paths 7,240,432 / 1,895,788, the
-locals a body assigns 7,174,496 / 1,902,941 -- its resumable bodies store `this` where they go
-on, and **gzip pays for those** as for every read: a read's 9 B were one string --, the tests
-7,123,213 / 1,902,654). The 27 modules `ExamplesE2eTest` compiles of the Java examples, the pass
-alone: -262,484 B together and -1,807 gzip, none larger (shiori -38,554, yavi's `Booking`
--16,813, `java/shop` -3,135), hello-java and `no-wasi/Calc.java` the same bytes. All of it on
-the tree of `32b558877`: `java/shop` 174,773 / 63,052 -> 171,429 / 63,006, `java/http/Server.java`
-241,465 / 81,494 -> 237,323 / 81,403, yavi's `Member` 447,248 / 147,084 -> 440,976 / 146,575 and
-`Booking` 580,893 / 187,785 -> 563,405 / 186,920, spring-di's size module the same bytes;
-`size-report`'s 18 program rows the same bytes but `zlib` at the default level (105,785 / 34,830
--> 104,736 / 34,695 by the pass on `499e6a1e8`, 12 B more by the ends) and `pi_approx` there,
-the same size and 2 B of gzip.
+Measured 2026-12-25, the tests alone (raw / gzip -9): spring-di at the default level -39,328 / -104,
+hello-mvcfn-spring's Worker there -51,283 / -287. Of spring-di's 3,551 class tests 1,976 are a
+comparison, 553 keep the address and 1,022 stand (most the only one of their local: a `br_table`'s
+arms each test alone). **CPU: less** (`wasmtime` 51 `run --allow-precompiled`, user + sys, the least /
+the median): a chain of `instanceof` and an interface's method over five classes 0.822 / 0.755. The
+size levels' tests are calls of predicates, values as any other.
 
-Of spring-di's 3,551 class tests 1,976 are a comparison, 553 keep the address and 1,022 stand
-(most the only one of their local: a `br_table`'s arms each test alone); of its slot reads 3,933
-plain and 1,290 that branch stand, 839 of a local the body assigns. Its locals 20,949 -> 21,248
-(21,881 before the coalescing), the Worker's 92,003 -> 93,142. **CPU: less** (`wasmtime` 51 `run
---allow-precompiled`, user + sys, 9 rounds taken in turn, load 55-80 of 64; the least / the
-median against the module of the rule before): a chain of `instanceof` and an interface's method
-over five classes 0.822 / 0.755 (0.712 / 0.710 before the ends), field reads 0.962 / 0.959 (of
-13), a ring's method a turn 0.891 / 1.015, a program over `HashMap`, `TreeMap`, a sort and
-`StringBuilder` 0.809 / 0.966; `int` fields 1.000 / 0.981 and a string's length and character
-0.956 / 1.006 (of 31), two modules the ends leave the same bytes. Two runs of one module measured
-5 to 10 % apart in that hour. The pass takes 0.8 s of spring-di's compile and 1.6 of the
-Worker's.
-
-The rule before, each step against its own tree without it (raw / gzip -9): the plain casts,
-spring-di 2,706,125 / 922,114 -> 2,670,371 / 927,724 and the Worker 7,270,245 / 1,892,821 ->
-7,256,402 / 1,896,298; the casts that branch and the blocks' pass, spring-di 2,670,268 / 927,767
--> 2,652,772 / 926,562 and the Worker 7,249,323 / 1,896,213 -> 7,241,033 / 1,895,491. CPU then:
-field reads 0.871 / 0.900, `int` fields 0.747 / 0.862 against the landings alone; spring-di's
-Cranelift compile 24.8 -> 23.8 s of CPU (`wasmtime compile`, three in turn), its precompiled
-module 20,054,568 -> 19,484,944 B.
-
-Not made, measured 2026-12-25 on spring-di at the default level:
-
-- **A first read at a body's start** (where the frames of its reads meet): it would trap on a
-  false declaration where no read runs, and 3,180 of the 3,407 (function, local) pairs with a
-  plain read of the instance's slots left have one read: 56 bodies, 1,057 B.
-- **An i31's integer read again** (`local.get L; ref.cast (ref i31); i31.get_s`, 7 B, 10,787
-  sites, 6,213 behind another of their local): -2,182 B for +1,514 gzip, the Worker -3,403 for
-  +1,726. Most stand behind the local's assignment, a loop's variable.
-- **A trusted 32-bit read read again** (19 B with its boxed arm's call, 4,530 sites): 3,438 are
-  of no local, and 178 repeat a local's: at most 2.9 KB.
-
-Pins: `WasmFieldsOnceTest` (a read behind another, one whose cast branches first and behind, one
-in an arm of its own and one in either arm, a local assigned between two reads, a loop that
-assigns it and one that does not, a `try_table` whose body assigns it, a field the module stores;
-a test behind a test with the constant for what is no object, a test in either arm of an `if`;
-and what every function answers under wasmtime), `WasmTreeShakerCorpusTest`; the artefacts'
+Pins: `WasmFieldsOnceTest` (a test behind a test with the constant for what is no object, in either
+arm of an `if`, in a loop, behind an assignment, a landing and a branch, of a field the module
+stores; what every function answers under wasmtime), `WasmTreeShakerCorpusTest`; the artefacts'
 `bench/TestBench.java` prints a JDK 25's line on the four backends.
 
-### A value computed again, computed once (the speed levels, 2026-12-26, measured, not in the tree)
-The rule above for every value: numbers over a finished body, a value's its instruction's, its
-immediates' and its operands' numbers, a place's that something stores its last store's. A cast,
-a field, an element, a length, an i31's integer, a trusted read and a box that ran on every path
-are kept in a local, whatever local their operand is in; an i64 and the box made of it are each
-other's. The pass, what replays it and how to run them are the todo's artefacts
-(`.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/README.md`); the compiler does not
-call it.
+### A value computed again, computed once (every level)
+`am.ik.wasm.WasmValuesOnce.rewrite`, in `shakeCore` behind the tests: numbers for the values of a
+finished body, a value's told by its instruction, its immediates and its operands' numbers, of what
+something stores by the last store too. Where the same ran on every path, a cast, a field, an
+element, a length, an i31's integer, arithmetic, a constant, a trusted read, a box, a call of a
+function that stores nothing and a frame that only computes are `local.get` of a local that holds the
+value already, or of one the first keeps it in (`local.tee`): 2 B where 3 to 28 stood and more,
+whatever locals the operands are in.
 
-spring-di's default module of `b813df08a`, the pass behind the misses' landings and the passes behind
-it as they are (raw / gzip -9): 2,145,499 / 862,447 -> **2,116,798 / 870,724**, -28,701 for +8,277.
-The pass takes 100,419 B of 2,471,765 in 0.9 s; most of that the outlined runs had taken. The
-module validates and prints `Hello, Spring!`. The reads of `WasmFieldsOnce` find nothing behind
-it (the same bytes without them); its tests stay. No other module and no CPU measured.
+- **Two boxes of one number are one object** ([eq-numbers.md](eq-numbers.md): no program tells them
+  apart), so an i64 and the box made of it or it was read of are each other's: a parameter unboxed at
+  a body's start is its own box. **The boxer is known by its whole body** (`Module.box`, `_int_new`'s:
+  the i31 where the number fits one, else the object of one immutable i64); with another body these
+  rules are off and the module only grows, spring-di's default one by 3,409 B, which
+  `WasmLispCompilerTest` pins by the bytes of a number handed on once more.
+- **What may trap or leave goes only where the same did not** (`Operand.sure`, `safe`). A trusted
+  read checks its signed field on the boxed arm alone: one of any number says nothing of one of 32
+  bits (`CHECKED`, by width), and one that leaves where there is no number is no proof behind the
+  block it leaves.
+- **What a store changes** (`State`, `Place`): a field by its index and what is stored there, an
+  element by its constant index or any, a global; a call of a function that may store, everything --
+  told through all it calls (`Module.effect`; an import, `call_ref` and `call_indirect` may). A read
+  behind a store answers what was stored, not where a packed field or element cuts it.
+- **A function is asked what it did where it came back** (`Doing`): what stands in front of a throw
+  or a trap in one frame, no branch between the two, it did not do. So a checked access whose miss
+  signals stores nothing, `_car` and `_cdr` among them. A `try_table` around the call sees what one
+  that threw had done (`Module.thrown`), in the function too: all in front of the exception's edge
+  counts.
+- **A frame that only computes is one value** (`whole`), of its instructions, the values of the locals
+  they read and, where they read what is stored, the last store: the inline `car` of a list, whose two
+  ways both answer. None that turns, assigns a local, branches out of itself or makes an object, and
+  none told by more than 256 B.
+- **On every path** as the tests above, each local's value and each place's last store too: a
+  `loop`'s turn starts without what the loop assigns and stores, a `try_table`'s catch without what
+  its body does.
+- **A local is read for a value only where its type fits what takes the value**, and a declared one
+  that is never null not at all: behind the end of the block that assigns it, it is not set. A new
+  local is nullable for it.
+- **A value keeps what it saves** against the `local.tee`s only it needs, the longest first (what
+  computes a part of it goes with it), as the tests.
+- **Not kept**, measured on spring-di's and hello-clack's default modules: `global.get` (+969 B,
+  +2,572), `ref.eq` and `ref.is_null` (-1,113, +3,935): the runs of the cold code behind find more in
+  them. At the size level the three are -133 B of hello-clack. Constants and arithmetic are kept:
+  -2,730 B of spring-di's for +1,164 gzip.
+- **Behind the size levels' runs** (`WasmOutliner`), which find fewer alike among bodies that keep
+  values: hello-clack at size 350,335 B without the pass, 346,638 with it at the end, 358,476 in
+  front of the runs, 357,546 in front of the locals' merge.
+- **gzip pays**: what goes is one string the module repeats, a local's index is none. Raw is the
+  target ([size-measurement.md](size-measurement.md)). The frames and the calls that come back are
+  smaller in both: -1,998 / -83 of spring-di's default module, -2,293 / -80 of hello-clack's (alone the
+  frames -599 and -645 B, the calls -369 and -141).
 
-What the parts are worth, on a prototype and a module some 13 KB larger (2,182,243 / 891,623 with
-all of them):
+Measured 2026-12-26 against the tree of `283532961`, whose speed levels read an instance's slots once
+already (raw / gzip -9):
 
-- **Constants, arithmetic, `ref.eq` and `global.get` are not kept**: +669 / -3,164, taken. On that
-  (2,182,912 / 888,459), left out too: `i31.get_s` +2,288 / -261, `ref.cast` +2,233 / -2,773,
-  `ref.test` +4,538 / -1,169, the three +8,669 / -5,478; nothing under 8 or 12 B kept, 8 to 11 KB
-  raw for 8 to 10 KB gzip. Raw is the target, so they are kept.
-- Raw bytes lost without: the reads of what the module stores 4,905; a read behind a store
-  answering what was stored 1,206; the calls of other than leaf functions 859; stores told apart
-  by place 738; frames that compute one value 606 (the patch leaves such a frame); a callee's own
-  callees looked at 444. A second round takes 442.
-- What it finds and does not take: a `ref.cast T` of a value whose type is `(ref T)`, 241 sites,
-  723 B (some 200 stand in `global.get G; ref.cast (ref i31); i31.get_s` of a constant, which as
-  `i32.const` is 4 to 5 B less each, some 900 B); a `ref.test` whose answer is known, 151 sites,
-  755 B; a `br_on_null` of what is never null, 46, 92 B.
+| module | that tree | with it |
+| --- | ---: | ---: |
+| spring-di, default | 2,145,137 / 862,535 | 2,111,828 / 871,611 |
+| `--optimize=size` | 1,059,082 / 625,708 | 1,056,807 / 627,101 |
+| `--component` | 2,154,380 / 867,758 | 2,121,032 / 876,566 |
+| `--component --optimize=size` | 1,067,496 / 631,532 | 1,065,161 / 632,308 |
+| hello-mvcfn-spring's Worker, default | 6,667,340 / 1,872,844 | 6,587,241 / 1,899,423 |
+| `--optimize=size` | 3,621,079 / 1,456,171 | 3,615,788 / 1,462,175 |
+| `--optimize=closed` | 479,488 / 322,506 | 477,824 / 322,238 |
+| shiori, default | 1,349,428 / 497,596 | 1,321,453 / 503,259 |
+| hello-clack, default | 674,795 / 222,331 | 660,770 / 226,511 |
+| `--optimize=size` | 350,335 / 173,495 | 346,520 / 174,747 |
+| hello-ningle, `--optimize=size` | 729,974 / 346,150 | 725,833 / 348,209 |
+| `java/http/Server.java`, `--optimize=size` | 106,560 / 56,935 | 105,574 / 57,204 |
+| zlib, default | 91,102 / 33,648 | 88,099 / 34,082 |
+| `--optimize=size` | 52,178 / 26,761 | 51,528 / 27,032 |
+
+No other row of `size-report` is larger (hello world 337 -> 336 B; `--optimize=off` and `--no-gc` the
+same bytes).
+
+**CPU: no more** (`wasmtime` 51 `run --allow-precompiled`, user + sys, the modules in turn, load 9-24
+of 64, the least / the median against the module without; the programs are the todo's artefacts'):
+`Base64Bench` 0.901 / 0.895 and `Macro` 0.977 / 1.006 of 11 rounds; of 7 `NullBench2` 0.979 / 0.931,
+`EachBench` 1.000 / 0.939, `TestBench` 0.941 / 0.957, `LengthBench` 0.948 / 0.979, `FieldBench` 0.929 /
+1.007, `IntBench` 1.019 / 1.012, `ArithBench` 1.000 / 1.018. `SwitchBench` is the same machine code and
+measures 1.045 / 1.020 of 41. spring-di's Cranelift compile 17.6 -> 17.2 s of CPU (`wasmtime
+compile`, three in turn), its precompiled module 15,406,240 -> 15,037,864 B, the start from it 0.1 s
+either way. The pass takes 1.3 to 1.6 s of spring-di's compile and 2.9 of the Worker's.
+
+Left, on spring-di's default module: a second round 96 B (327 of the Worker's); a `ref.cast T` of a
+value whose type is `(ref T)`, 241 sites, 723 B (some 200 stand in `global.get G; ref.cast (ref i31);
+i31.get_s` of a constant, which as `i32.const` is 4 to 5 B less each, some 900 B); a `ref.test` whose
+answer is known, 151 sites, 755 B; a `br_on_null` of what is never null, 46, 92 B.
+
+Pins: `WasmValuesOnceTest` (a value behind each frame, a store between two, a call that stores, does
+not or does where it throws, a frame's, the boxes and their reads by width, a local of another type;
+what every function answers under wasmtime), `WasmLispCompilerTest`, `WasmTreeShakerCorpusTest`.
 
 ### The order of the operands (every level)
 `am.ik.wasm.WasmOperandOrder.order`: `P; local.set A; X; local.get A`, where X only pushes what P
@@ -2603,7 +2602,7 @@ What the source does not say:
   ones that save less than their bytes go and only the bodies that had one are done again. An `if` whose
   type is refused hands its last value back and asks with one less (115 to 125 B a module against asking
   for the first type alone).
-- **Behind the operands' merge and the fields read once**, which read an instruction next to the load it
+- **Behind the operands' merge and what is computed once**, which read an instruction next to the load it
   takes, and behind a second coalescing of the locals at the size levels, as at the speed ones: 82 B of
   hello-clack, 124 to 156 of spring-di. The loops behind the `if`s instead: 3 to 29 B more.
 - What each is worth, bytes the module grows by without it (2026-12-25, raw / gzip -9; "ends" the two rules

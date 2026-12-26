@@ -157,7 +157,10 @@ shadow, no `_ub_read`) and the fused sites over it read its range (`.kb/wasm-int
   (wasmtime 51, user + sys, load 10 of 64, the least / the median): `bench/Macro.java` of the
   todo's artefacts 0.984 / 1.005 of 11 rounds, `SwitchBench` 1.000 / 0.939; a loop of Base64
   encoding and decoding 1.030 / 1.028 of 41, this rule's cost (the rule above alone 1.000 /
-  1.000 of 21).
+  1.000 of 21). **It still pays behind the values computed once**
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A value computed again,
+  computed once"), which find the box a number came in where the number was read of it on every path:
+  without it spring-di's default module is 561 B larger (gzip 149), `Macro` 47 (2026-12-26).
 - **Stores** (`compileRawStore`): the fast path writes the slot; a bail's or an unfusable value's
   boxed result unboxes into it (`emitUnboxExact`: an i31 or a `TYPE_BIGNUM`, the two tiers an
   integer inside i64 takes, `.kb/wasm-bignum.md`). Anything else traps there -- only a false array

@@ -16,38 +16,27 @@ import java.util.Set;
 import am.ik.wasm.WasmBodyTree.Frame;
 import am.ik.wasm.WasmBodyTree.Node;
 import am.ik.wasm.WasmCodeModel.Instr;
-import am.ik.wasm.WasmCodeModel.StructType;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmCodeModel.ValType;
 import am.ik.wasm.WasmSections.Section;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A field read again, read once. {@code local.get L; ref.cast (ref T); struct.get T f},
- * of a field no {@code struct.set} of the module stores, answers the same value every
- * time it runs while L holds what it held: where such a read has run on every path to
- * another, L not assigned since, it keeps its value in a local ({@code local.tee}) and
- * the other is {@code local.get} of it, 2 B where 9 stood, with no cast and no load. A
- * read whose cast branches where it fails, {@code br_on_cast_fail}, is one too: behind a
- * read of the same local its cast does not fail, and what stands behind it runs only
- * where its own did not.
+ * A field tested again, read once. {@code block (result R) local.get L; br_on_cast_fail 0
+ * .. (ref T); struct.get T f; i32.const K; i32.eq; br 1 end; drop; i32.const 0}, the last
+ * of a frame's arm, asks whether the field of what L holds is K and answers 0 for what is
+ * no T. Of a field no {@code struct.set} of the module stores it answers the same every
+ * time it runs while L holds what it held: where such a test has run on every path to
+ * another of the same field, L not assigned since, it keeps the field in a local
+ * ({@code local.tee}) -- for what is no T a constant no test of the body compares the
+ * field with -- and the other is {@code local.get; i32.const K; i32.eq}, with no cast and
+ * no load.
  *
  * <p>
- * A test of such a field is read once as well: {@code block (result R) local.get L;
- * br_on_cast_fail 0 .. (ref T); struct.get T f; i32.const K; i32.eq; br 1 end; drop;
- * i32.const 0}, the last of a frame's arm, asks whether the field of what L holds is K
- * and answers 0 for what is no T. Where a test of the same local and field has run on
- * every path to another, it keeps the field in a local -- for what is no T a constant no
- * test of the body compares the field with -- and the other is {@code local.get;
- * i32.const K; i32.eq}.
- *
- * <p>
- * rontolisp's speed levels read an instance's slots this way, through a declared
- * {@code this} and, with the branch, through any other reference and where they store,
- * and test an instance's class by its layout's address
- * ({@code .kb/optimize-dead-code-elimination.md}, "A field read again, read once"). In
- * place: a body gains a local, and nothing is renumbered. A block whose branches all went
- * this way is left for {@link WasmUntargetedBlocks}.
+ * rontolisp's speed levels test an instance's class by its layout's address this way
+ * ({@code .kb/optimize-dead-code-elimination.md}, "A field tested again, read once").
+ * What a test shares with no other, and every other read of a field, is
+ * {@link WasmValuesOnce}'s. In place: a body gains a local, and nothing is renumbered.
  */
 public final class WasmFieldsOnce {
 
@@ -57,21 +46,11 @@ public final class WasmFieldsOnce {
 
 	private static final int SEC_CODE = 10;
 
-	/** The sub-opcodes of {@code struct.get}, {@code struct.set} and {@code ref.cast}. */
-	private static final int STRUCT_GET = 0x02;
-
-	private static final int STRUCT_SET = 0x05;
-
-	private static final int REF_CAST = 0x16;
-
-	/** The sub-opcode of {@code br_on_cast_fail}. */
-	private static final int CAST_FAIL = 0x19;
-
 	private WasmFieldsOnce() {
 	}
 
 	/**
-	 * Reads once what every body the code model reads reads again.
+	 * Reads once what every body the code model reads tests again.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
 	 * @return the module; the input itself when no body gains
 	 */
@@ -88,102 +67,33 @@ public final class WasmFieldsOnce {
 		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
 		int bodies = entries.size();
 		int imported = functionTypes.length - bodies;
-		int threads = WasmParallel.threads();
-		// The fields a struct.set stores, each its struct type and index, a slot a range
-		// of bodies; and the bodies with two reads to make one of. Read off the
-		// instructions' bounds, which every body of a shaken module has: one the code
-		// model does not read stores fields too.
-		int ranges = WasmParallel.rangeCount(bodies, threads);
-		List<Set<List<Integer>>> storedBy = new ArrayList<>();
-		for (int r = 0; r < ranges; r++) {
-			storedBy.add(new HashSet<>());
-		}
-		boolean[] unread = new boolean[ranges];
-		BitSet[] twiceBy = new BitSet[ranges];
-		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
-			BitSet twice = new BitSet();
-			twiceBy[slot] = twice;
-			for (int d = from; d < to; d++) {
-				byte[] entry = entries.get(d);
-				int[] starts;
-				try {
-					int[] p = { 0 };
-					int groups = WasmSections.readU(entry, p);
-					for (int i = 0; i < groups; i++) {
-						WasmSections.readU(entry, p);
-						WasmSections.skipValType(entry, p);
-					}
-					starts = WasmSections.instructionStarts(entry, p[0], true);
-				}
-				catch (RuntimeException ex) {
-					unread[slot] = true;
-					return;
-				}
-				int reads = 0;
-				for (int i = 0; i + 1 < starts.length; i++) {
-					if ((entry[starts[i]] & 0xFF) != Instruction.GC_PREFIX) {
-						continue;
-					}
-					int[] p = { starts[i] + 1 };
-					int sub = WasmSections.readU(entry, p);
-					if (sub == STRUCT_SET) {
-						int type = WasmSections.readU(entry, p);
-						storedBy.get(slot).add(List.of(type, WasmSections.readU(entry, p)));
-					}
-					else if (sub == STRUCT_GET && i >= 2 && (entry[starts[i - 2]] & 0xFF) == Instruction.GET_LOCAL
-							&& (entry[starts[i - 1]] & 0xFF) == Instruction.GC_PREFIX) {
-						int type = WasmSections.readU(entry, p);
-						int[] q = { starts[i - 1] + 1 };
-						int cast = WasmSections.readU(entry, q);
-						if (cast == REF_CAST && WasmSections.readS(entry, q) == type) {
-							reads++;
-						}
-						else if (cast == CAST_FAIL) {
-							// flags, the label, the operand's heap type, the cast's
-							int flags = entry[q[0]++] & 0xFF;
-							WasmSections.readU(entry, q);
-							WasmSections.readS(entry, q);
-							if ((flags & 0x02) == 0 && WasmSections.readS(entry, q) == type) {
-								reads++;
-							}
-						}
-					}
-				}
-				twice.set(d, reads >= 2);
-			}
-		});
-		Set<List<Integer>> stored = new HashSet<>();
-		for (int r = 0; r < ranges; r++) {
-			if (unread[r]) {
-				return module;
-			}
-			stored.addAll(storedBy.get(r));
+		@Nullable WasmStoredFields stored = WasmStoredFields.of(entries, types);
+		if (stored == null) {
+			return module;
 		}
 		byte[][] done = new byte[bodies][];
-		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
-			for (int d = from; d < to; d++) {
-				byte[] entry = entries.get(d);
-				done[d] = entry;
-				if (!twiceBy[slot].get(d)) {
-					continue;
-				}
-				WasmCodeModel.FuncType type = types.func(functionTypes[imported + d]);
-				@Nullable WasmBodyTree tree = null;
-				try {
-					tree = WasmBodyTree.of(entry, type, types, functionTypes);
-				}
-				catch (RuntimeException ex) {
-					// A body outside the code model's subset stays as it is.
-				}
-				if (tree == null) {
-					continue;
-				}
-				@Nullable List<ValType> locals = new Body(tree, types, stored, type.params().size()).rewrite();
-				if (locals != null) {
-					byte[] out = tree.write(locals);
-					if (out.length < entry.length) {
-						done[d] = out;
-					}
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
+			byte[] entry = entries.get(d);
+			done[d] = entry;
+			if (!twice(entry)) {
+				return;
+			}
+			WasmCodeModel.FuncType type = types.func(functionTypes[imported + d]);
+			@Nullable WasmBodyTree tree = null;
+			try {
+				tree = WasmBodyTree.of(entry, type, types, functionTypes);
+			}
+			catch (RuntimeException ex) {
+				// A body outside the code model's subset stays as it is.
+			}
+			if (tree == null) {
+				return;
+			}
+			@Nullable List<ValType> locals = new Body(tree, stored, type.params().size()).rewrite();
+			if (locals != null) {
+				byte[] out = tree.write(locals);
+				if (out.length < entry.length) {
+					done[d] = out;
 				}
 			}
 		});
@@ -205,47 +115,41 @@ public final class WasmFieldsOnce {
 		return WasmSections.assemble(rebuilt);
 	}
 
-	// local.get; ref.cast (ref T) or br_on_cast_fail to (ref T); struct.get T f.
+	// Whether a body has two of what every test has: br_on_cast_fail; struct.get;
+	// i32.const; i32.eq. Read off the instructions' bounds, which are known of every body
+	// once the stored fields are.
+	private static boolean twice(byte[] entry) {
+		int[] p = { 0 };
+		int groups = WasmSections.readU(entry, p);
+		for (int i = 0; i < groups; i++) {
+			WasmSections.readU(entry, p);
+			WasmSections.skipValType(entry, p);
+		}
+		int[] starts = WasmSections.instructionStarts(entry, p[0], true);
+		int tests = 0;
+		for (int i = 0; i + 3 < starts.length; i++) {
+			if (gc(entry, starts[i], Instruction.BR_ON_CAST_FAIL) && gc(entry, starts[i + 1], Instruction.STRUCT_GET)
+					&& (entry[starts[i + 2]] & 0xFF) == Instruction.I32_CONST
+					&& (entry[starts[i + 3]] & 0xFF) == Instruction.I32_EQ) {
+				tests++;
+			}
+		}
+		return tests >= 2;
+	}
+
+	private static boolean gc(byte[] entry, int at, int sub) {
+		return (entry[at] & 0xFF) == Instruction.GC_PREFIX && entry[at + 1] == sub;
+	}
+
+	// local.get; br_on_cast_fail to (ref T); struct.get T f.
 	private static boolean read(Instr local, Instr cast, Instr get) {
-		if (local.op != Instruction.GET_LOCAL || cast.op != Instruction.GC_PREFIX || get.op != Instruction.GC_PREFIX
-				|| get.sub != STRUCT_GET) {
-			return false;
-		}
-		if (cast.sub == REF_CAST) {
-			return cast.a >= 0 && get.a == cast.a;
-		}
 		WasmCodeModel.CastBranch branch = cast.cast;
-		return cast.sub == CAST_FAIL && branch != null && !branch.toNullable() && branch.to() == get.a;
+		return local.op == Instruction.GET_LOCAL && cast.op == Instruction.GC_PREFIX
+				&& cast.sub == Instruction.BR_ON_CAST_FAIL && branch != null && !branch.toNullable()
+				&& get.op == Instruction.GC_PREFIX && get.sub == Instruction.STRUCT_GET && get.a == branch.to();
 	}
 
-	// Whether a struct.set of the module may store the field of an object of the type.
-	// One of another struct type does where the two types can hold the same objects: one
-	// declared under the other, or the same type declared twice. Then the fields of the
-	// shorter are the first of the longer, a field that is stored of the same type in
-	// both; anything else keeps the two apart.
-	private static boolean stored(TypeSection types, Set<List<Integer>> stored, int type, int field) {
-		if (!(types.types().get(type) instanceof StructType read) || field >= read.fields().size()) {
-			return true;
-		}
-		for (List<Integer> set : stored) {
-			if (set.get(1) != field || !(types.types().get(set.get(0)) instanceof StructType written)) {
-				continue;
-			}
-			int shared = Math.min(read.fields().size(), written.fields().size());
-			boolean same = shared > field;
-			for (int i = 0; same && i < shared; i++) {
-				WasmCodeModel.FieldType a = read.fields().get(i);
-				WasmCodeModel.FieldType b = written.fields().get(i);
-				same = a.mutable() == b.mutable() && (!a.mutable() || a.storage().equals(b.storage()));
-			}
-			if (same) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** A read or a test of a field: where it stands and what it weighs. */
+	/** A test of a field: where it stands and what it weighs. */
 	private static final class Site {
 
 		/** The list it stands in, and the first of its three nodes there. */
@@ -253,8 +157,8 @@ public final class WasmFieldsOnce {
 
 		final Node first;
 
-		/** A test's: the frame its answer leaves, whose arm it ends; null for a read. */
-		final @Nullable Frame answers;
+		/** The frame its answer leaves, whose arm it ends. */
+		final Frame answers;
 
 		/**
 		 * The list that frame's node stands in where the frame goes with the test, the
@@ -270,7 +174,7 @@ public final class WasmFieldsOnce {
 
 		/**
 		 * The sites one of which ran last in front of this one on every path, the local
-		 * not assigned since; null for one that has to read.
+		 * not assigned since; null for one that has to read the field.
 		 */
 		@Nullable Set<Site> from;
 
@@ -280,7 +184,7 @@ public final class WasmFieldsOnce {
 		/** How many of the sites to read the local name it among theirs. */
 		int uses;
 
-		Site(List<Node> nodes, Node first, @Nullable Frame answers, @Nullable List<Node> holder, int saved, int kept) {
+		Site(List<Node> nodes, Node first, Frame answers, @Nullable List<Node> holder, int saved, int kept) {
 			this.nodes = nodes;
 			this.first = first;
 			this.answers = answers;
@@ -311,7 +215,7 @@ public final class WasmFieldsOnce {
 	}
 
 	/**
-	 * The sites of one (local, type, field, kind) others ran in front of, and what their
+	 * The sites of one (local, type, field) others ran in front of, and what their
 	 * reading a local saves.
 	 */
 	private static final class Again {
@@ -331,22 +235,12 @@ public final class WasmFieldsOnce {
 	/** One body. */
 	private static final class Body {
 
-		/** A key's last number: a read of the field, or a test of it. */
-		private static final int READ = 0;
-
-		private static final int TEST = 1;
-
 		/** The constants one byte holds, of which a test's local takes one for no T. */
 		private static final int CONSTANTS = 64;
 
 		private final WasmBodyTree tree;
 
-		private final TypeSection types;
-
-		private final Set<List<Integer>> stored;
-
-		/** Whether a field of a type may be stored, as far as asked. */
-		private final Map<List<Integer>, Boolean> storable = new HashMap<>();
+		private final WasmStoredFields stored;
 
 		private final int params;
 
@@ -362,7 +256,7 @@ public final class WasmFieldsOnce {
 		private final Map<Frame, Integer> named = new IdentityHashMap<>();
 
 		/**
-		 * What has been read on every path that leaves a frame by a branch, as far as
+		 * What has been tested on every path that leaves a frame by a branch, as far as
 		 * walked.
 		 */
 		private final Map<Frame, Map<List<Integer>, Set<Site>>> left = new IdentityHashMap<>();
@@ -373,9 +267,8 @@ public final class WasmFieldsOnce {
 		/** The constants a key's tests compare the field with. */
 		private final Map<List<Integer>, Set<Long>> compared = new HashMap<>();
 
-		Body(WasmBodyTree tree, TypeSection types, Set<List<Integer>> stored, int params) {
+		Body(WasmBodyTree tree, WasmStoredFields stored, int params) {
 			this.tree = tree;
-			this.types = types;
 			this.stored = stored;
 			this.params = params;
 			this.index = tree.locals.size() < 0x80 ? 2 : 3;
@@ -393,55 +286,30 @@ public final class WasmFieldsOnce {
 					paying.add(of);
 				}
 			}
-			// The most saved first: a local of a type the body declares none of
-			// behind its last costs its declaration, the next of that type nothing.
+			// The most saved first: the first costs the declaration of the type where the
+			// body's last local is of another, the next nothing.
 			paying.sort((a, b) -> Integer.compare(b.gain, a.gain));
-			Map<ValType, List<Again>> byType = new LinkedHashMap<>();
-			for (Again of : paying) {
-				// A test's local holds the field, an i32 it is compared as.
-				ValType type = ValType.I32;
-				if (of.key.get(3) == READ) {
-					StructType struct = (StructType) this.types.types().get(of.key.get(1));
-					ValType storage = struct.fields().get(of.key.get(2)).storage();
-					type = storage.isRef() ? new ValType(0x63, storage.heap(), true) : storage;
-				}
-				@Nullable List<Again> same = byType.get(type);
-				if (same == null) {
-					boolean declared = !locals.isEmpty() && locals.get(locals.size() - 1).equals(type);
-					if (of.gain <= (declared ? 0 : 1 + WasmBodyTree.typeSize(List.of(type)))) {
-						continue;
-					}
-					same = new ArrayList<>();
-					byType.put(type, same);
-				}
-				same.add(of);
-			}
-			if (byType.isEmpty()) {
+			boolean declared = !locals.isEmpty() && locals.get(locals.size() - 1).isI32();
+			if (paying.isEmpty() || !declared && paying.get(0).gain <= 2) {
 				return null;
 			}
-			// The type of the body's last local first, to share its declaration.
-			List<ValType> order = new ArrayList<>(byType.keySet());
-			if (!locals.isEmpty() && order.remove(locals.get(locals.size() - 1))) {
-				order.add(0, locals.get(locals.size() - 1));
-			}
-			for (ValType type : order) {
-				for (Again of : Objects.requireNonNull(byType.get(type))) {
-					int local = this.params + locals.size();
-					locals.add(type);
-					Set<Site> keeping = new LinkedHashSet<>();
-					for (Site site : of.sites) {
-						if (!site.stays) {
-							keeping.addAll(Objects.requireNonNull(site.from));
-						}
+			for (Again of : paying) {
+				int local = this.params + locals.size();
+				// It holds the field, an i32 it is compared as.
+				locals.add(ValType.I32);
+				Set<Site> keeping = new LinkedHashSet<>();
+				for (Site site : of.sites) {
+					if (!site.stays) {
+						keeping.addAll(Objects.requireNonNull(site.from));
 					}
-					int none = of.key.get(3) == TEST ? none(of.key) : 0;
-					for (Site site : keeping) {
-						keeps(site, local, none);
-					}
-					for (Site site : of.sites) {
-						if (!site.stays) {
-							takes(site, local);
-						}
+				}
+				int none = none(of.key);
+				for (Site site : keeping) {
+					keeps(site, local, none);
+				}
+				for (Site site : of.sites) {
+					if (!site.stays) {
+						takes(site, local);
 					}
 				}
 			}
@@ -458,14 +326,10 @@ public final class WasmFieldsOnce {
 			return none;
 		}
 
-		// Has a site keep what it reads in the local. A test's block answers the field,
-		// or the constant for what is no T, and the comparison stands behind it.
+		// Has a test keep the field in the local: its block answers the field, or the
+		// constant for what is no T, and the comparison stands behind it.
 		private void keeps(Site site, int local, int none) {
 			int at = site.index();
-			if (site.answers == null) {
-				site.nodes.add(at + 3, Node.of(Instruction.TEE_LOCAL, local));
-				return;
-			}
 			Node block = site.nodes.get(at);
 			List<Node> body = Objects.requireNonNull(block.frame).body;
 			List<Node> compares = List.of(Node.of(Instruction.TEE_LOCAL, local), body.get(3), body.get(4));
@@ -487,15 +351,11 @@ public final class WasmFieldsOnce {
 			site.nodes.addAll(at + 1, compares);
 		}
 
-		// Has a site read the local.
+		// Has a test read the local.
 		private static void takes(Site site, int local) {
 			int at = site.index();
-			List<Node> reads = new ArrayList<>(List.of(Node.of(Instruction.GET_LOCAL, local)));
-			if (site.answers != null) {
-				List<Node> body = Objects.requireNonNull(site.nodes.get(at).frame).body;
-				reads.add(body.get(3));
-				reads.add(body.get(4));
-			}
+			List<Node> body = Objects.requireNonNull(site.nodes.get(at).frame).body;
+			List<Node> reads = List.of(Node.of(Instruction.GET_LOCAL, local), body.get(3), body.get(4));
 			if (site.holder != null) {
 				// The frame went with the branch that alone named it.
 				int around = site.around();
@@ -516,7 +376,7 @@ public final class WasmFieldsOnce {
 					from.uses++;
 				}
 			}
-			if (of.key.get(3) == TEST && none(of.key) >= CONSTANTS) {
+			if (none(of.key) >= CONSTANTS) {
 				return 0;
 			}
 			boolean dropped = true;
@@ -578,12 +438,7 @@ public final class WasmFieldsOnce {
 			return set;
 		}
 
-		private boolean storable(Instr get) {
-			return this.storable.computeIfAbsent(List.of((int) get.a, (int) get.b),
-					of -> stored(this.types, this.stored, of.get(0), of.get(1)));
-		}
-
-		// Walks a frame's arm with what has been read on every path to its start: by
+		// Walks a frame's arm with what has been tested on every path to its start: by
 		// key, the sites one of which ran last, the local not assigned since. Answers the
 		// same for the arm's end, null where no path reaches it. `holder` is the list
 		// the frame's node stands in.
@@ -603,23 +458,6 @@ public final class WasmFieldsOnce {
 					read = behind;
 					continue;
 				}
-				@Nullable List<Integer> key = i + 2 < nodes.size() ? key(node, nodes.get(i + 1), nodes.get(i + 2)) : null;
-				if (key != null) {
-					Site site = new Site(nodes, node, null, null,
-							WasmBodyTree.size(nodes.subList(i, i + 3)) - this.index, this.index);
-					@Nullable Set<Site> from = read.get(key);
-					if (from != null) {
-						// Its cast does not fail: the local holds what one of those read.
-						site.from = from;
-						this.again.computeIfAbsent(key, Again::new).sites.add(site);
-					}
-					else {
-						leave(nodes.get(i + 1), read);
-						read.put(key, Set.of(site));
-					}
-					i += 2;
-					continue;
-				}
 				if (node.is(Instruction.SET_LOCAL) || node.is(Instruction.TEE_LOCAL)) {
 					int local = (int) node.in.a;
 					read.keySet().removeIf(of -> of.get(0) == local);
@@ -630,17 +468,6 @@ public final class WasmFieldsOnce {
 				}
 			}
 			return read;
-		}
-
-		// The key of three instructions that read a field no instruction stores, which
-		// they read the same of again while the local holds what it held; null for any
-		// others.
-		private @Nullable List<Integer> key(Node local, Node cast, Node get) {
-			if (cast.frame != null || get.frame != null || !WasmFieldsOnce.read(local.in, cast.in, get.in)
-					|| storable(get.in)) {
-				return null;
-			}
-			return List.of((int) local.in.a, (int) get.in.a, (int) get.in.b, READ);
 		}
 
 		// A test of a field, the last of the arm of a frame that leaves an i32: block
@@ -667,14 +494,14 @@ public final class WasmFieldsOnce {
 					return false;
 				}
 			}
-			if (!WasmFieldsOnce.read(body.get(0).in, body.get(1).in, body.get(2).in) || body.get(1).in.sub != CAST_FAIL
-					|| body.get(1).targets[0] != block || !body.get(3).is(Instruction.I32_CONST)
-					|| !body.get(4).is(Instruction.I32_EQ) || !body.get(5).is(Instruction.BR)
-					|| body.get(5).targets[0] != in || storable(body.get(2).in)) {
+			Instr get = body.get(2).in;
+			if (!read(body.get(0).in, body.get(1).in, get) || body.get(1).targets[0] != block
+					|| !body.get(3).is(Instruction.I32_CONST) || !body.get(4).is(Instruction.I32_EQ)
+					|| !body.get(5).is(Instruction.BR) || body.get(5).targets[0] != in
+					|| this.stored.stores((int) get.a, (int) get.b)) {
 				return false;
 			}
-			Instr get = body.get(2).in;
-			List<Integer> key = List.of((int) body.get(0).in.a, (int) get.a, (int) get.b, TEST);
+			List<Integer> key = List.of((int) body.get(0).in.a, (int) get.a, (int) get.b);
 			this.compared.computeIfAbsent(key, of -> new HashSet<>()).add(body.get(3).in.a);
 			// A block the test's branch alone names goes with it: its type and its end.
 			boolean alone = holder != null && in.op == Instruction.BLOCK && in.params.isEmpty()
@@ -695,13 +522,14 @@ public final class WasmFieldsOnce {
 			return true;
 		}
 
-		// A frame, entered with what has been read; answers what has been where it ends.
+		// A frame, entered with what has been tested; answers what has been where it
+		// ends.
 		// `holder` is the list its node stands in.
 		private @Nullable Map<List<Integer>, Set<Site>> enter(List<Node> holder, Frame frame,
 				Map<List<Integer>, Set<Site>> read) {
 			BitSet assigns = Objects.requireNonNull(this.assigned.get(frame));
 			if (frame.landings.length > 0) {
-				// An exception leaves from anywhere in the body: what was read in
+				// An exception leaves from anywhere in the body: what was tested in
 				// front of it, of the locals the body does not assign.
 				Map<List<Integer>, Set<Site>> thrown = new HashMap<>(read);
 				thrown.keySet().removeIf(key -> assigns.get(key.get(0)));
@@ -710,8 +538,8 @@ public final class WasmFieldsOnce {
 				}
 			}
 			if (frame.op == Instruction.LOOP) {
-				// A turn starts with what was read in front of the loop, of the locals no
-				// turn assigns.
+				// A turn starts with what was tested in front of the loop, of the locals
+				// no turn assigns.
 				read.keySet().removeIf(key -> assigns.get(key.get(0)));
 				return walk(holder, frame, frame.body, read);
 			}
@@ -726,7 +554,7 @@ public final class WasmFieldsOnce {
 			return both(behind, this.left.remove(frame));
 		}
 
-		// A branch leaves for the frames it names with what has been read: a loop takes
+		// A branch leaves for the frames it names with what has been tested: a loop takes
 		// it at its start, where it is asked again.
 		private void leave(Node node, Map<List<Integer>, Set<Site>> read) {
 			for (Frame target : node.targets) {
@@ -740,7 +568,7 @@ public final class WasmFieldsOnce {
 			}
 		}
 
-		// What has been read on both of two paths, null for one that none takes: the
+		// What has been tested on both of two paths, null for one that none takes: the
 		// sites of either.
 		private static @Nullable Map<List<Integer>, Set<Site>> both(@Nullable Map<List<Integer>, Set<Site>> a,
 				@Nullable Map<List<Integer>, Set<Site>> b) {
