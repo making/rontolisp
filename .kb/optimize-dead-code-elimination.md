@@ -1970,28 +1970,29 @@ The runs that leave their function, measured 2026-12-27 over `4f0828e12` (raw / 
 | the ci-spec corpus, size | 2,455,811 / 1,106,761 | 2,397,455 / 1,108,588 |
 | the ci-spec corpus, default | 5,618,082 / 1,614,358 | 5,608,281 / 1,612,799 |
 
-No module is larger raw: of 30 Java examples 25 are smaller at `size` and at `closed` (5,144,713 ->
-5,120,772 and 4,297,938 -> 4,274,237 B together, gzip +240 and +691) and 5 the same bytes, and 13 of
-13 are smaller at the default level. The size corpus prints the same lines, Boot's Worker answers as
-before, a warm request of it as fast (8.05 and 8.07 ms for six, node 24). CPU over the modules
-before, wasmtime 51, medians of 5 to 31 rounds: at size `Macro` 0.99, `FieldBench` 1.00, `TestBench`
-0.99, mlp 0.97, nn-vec 0.99, a cl-ppcre scan 0.99; at the default level `untyped.lisp` 0.99, `Macro`
-1.00, `TestBench` 0.99. The last steps of spring-di's compile at size take 5.2 -> 5.4 s. What a part
-is worth, bytes of spring-di at size / hello-clack / Boot's Worker (- not taken):
+No module is larger raw: of 30 Java examples 25 are smaller at `size` (5,144,713 -> 5,120,772 B
+together, gzip +240) and at `closed` and 5 the same size, 13 of 13 smaller at the default level. The
+corpus prints the same lines at both levels, Boot's Worker answers as before: its first request
+under node 24 in 191 -> 195 ms (CPU 184 both, medians of 45 fresh processes), six warm ones in 7.68 ->
+7.86 (CPU 8.00 both, 9). CPU over the modules before, wasmtime 51, medians of 3 to 31 rounds: at size
+`Macro` 0.99, `FieldBench` 1.00, `TestBench` 0.99, mlp 0.97, nn-vec 0.99, a cl-ppcre scan 0.99; at the
+default level `untyped.lisp` 0.99, `Macro` 1.00, `TestBench` 0.99. The last steps of spring-di's
+compile at size take 5.2 -> 5.4 s. What a part is worth, bytes of spring-di at size / hello-clack /
+Boot's Worker (- not measured):
 
 | part | bytes |
 | --- | --- |
-| a run in front of a tail call, the last `end` or a `return`, and a last call the made function's tail call | 3,714 / 550 / 9,683 |
+| a run that ends in a tail call or in front of the last `end` or a `return`; a last call the made function's tail call | 3,714 / 550 / 9,683 |
 | the ends through an `else`, an `end` or a `br` | 44 / 517 / - (the corpus 4,879) |
 | returns and tail calls inside | 2,535 / 332 / - |
 | a `try_table` that catches into the run | 131 / 290 / - (the corpus 9,646) |
 | branches to where the function returns, one whatever label they have (`leavingHash`) | 110 / 25 / 597 |
-| 4 body bytes a place for 6 | 547 / 756 / 2,474 |
+| 4 body bytes a place for 6 | 469 / 756 / 2,474 |
 
 Not taken: a run that ends in a `throw`, its place a tail call (1 B of spring-di), or in an
 `unreachable` (hello-clack 706 B larger: the greedy choice); windows of 127 instructions (hello-clack
 780 B smaller, the corpus 1,114 larger and the pass 36 -> 52 s on it); the `br` or `return` a place
-takes along counted in its saving (0).
+takes along counted in its saving (spring-di 0, hello-mvcfn 34 B larger).
 
 Pins: `WasmOutlinerTest`, `WasmTreeShakerCorpusTest` (smaller, validates, round-trips),
 `WasmLispCompilerTest.theRuntimesFunctionsAndTheOnesAPassMadeKeepTheirBodiesAtTheSizeLevel`.
