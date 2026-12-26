@@ -32,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * call of a function holding it.
  * <p>
  * A run is a window of one function's instructions that is whole by itself: its blocks
- * open and close inside it, no branch leaves it, it returns nowhere and catches nothing.
+ * open and close inside it, no branch leaves it, and what it catches lands inside it.
  * What it takes off the operand stack below it are the function's first parameters, the
  * locals whose value it reads the following ones, in the order it first names them; a
  * local it writes before anything else is one the function has to itself. What it leaves,
@@ -46,6 +46,13 @@ import org.jspecify.annotations.Nullable;
  * that writes a local a catch around it reads is none, since the catch would find what
  * the local held in front of it.
  * <p>
+ * A window behind which nothing of its function runs, since it ends in a tail call or
+ * leaves on the stack what the function then returns, has a tail call for its place: the
+ * frame of the function made of it takes the place of the one it stood in. It may leave
+ * from inside its blocks too, by a return, a tail call or a branch to where the function
+ * returns, all of which the function made of it does in its own name. Under a catch of
+ * its function no window does: what is thrown behind a tail call passes the catch by.
+ * <p>
  * The types are the validator's: a walk over each function gives the operand stack in
  * front of every instruction as the types a validator derives (a call's results, a
  * local's declared type, a cast's target, the type a label gives what a conditional
@@ -54,15 +61,18 @@ import org.jspecify.annotations.Nullable;
  * walk does not type, or that stands where no path reaches, is left alone, and so is a
  * function holding an instruction the walk does not know.
  * <p>
- * A window calls no function that can come to call the one it stands in: the frame a made
- * function adds is then on no path a recursion repeats, and a program recurses as deep as
- * it did. Every call of a module the pass reads names its callee -- a table makes the
- * pass leave the module alone, and a call through a reference is no instruction the
- * module's readers know -- so the calls are all there is to follow inside the module; a
- * host function that calls back into the module is not followed. Nor is a call of cold
- * code ({@link WasmColdCode}): what reports a failure may call anything, and a recursion
- * that comes by it pays a throw a turn. A function the caller names keeps its body: the
- * ones every path of a program runs through, where a frame more is paid the most times.
+ * A window calls no function that can come to call the one it stands in, but where the
+ * made function's frame is none more on that way: where its place is a tail call, and by
+ * a last call that answers all the window leaves, which is the made function's tail call.
+ * The frame a made function adds is then on no path a recursion repeats, and a program
+ * recurses as deep as it did. Every call of a module the pass reads names its callee -- a
+ * table makes the pass leave the module alone, and a call through a reference is no
+ * instruction the module's readers know -- so the calls are all there is to follow inside
+ * the module; a host function that calls back into the module is not followed. Nor is a
+ * call of cold code ({@link WasmColdCode}): what reports a failure may call anything, and
+ * a recursion that comes by it pays a throw a turn. A function the caller names keeps its
+ * body: the ones every path of a program runs through, where a frame more is paid the
+ * most times.
  * <p>
  * None of that is asked of a window of cold code itself, whose frame is paid once, or
  * with a throw. A level that prefers speed ({@link #outlineAside}) has such windows, as
@@ -111,7 +121,10 @@ public final class WasmOutliner {
 	 */
 	private static final int MIN_BODY = 6;
 
-	/** The same for a window of cold code: one more than a call. */
+	/**
+	 * The same for a window of cold code, and for one whose place is a tail call, which
+	 * leaves no frame: one more than a call.
+	 */
 	private static final int MIN_COLD_BODY = 4;
 
 	/**
@@ -122,6 +135,9 @@ public final class WasmOutliner {
 
 	/** The bytes a run must save, over what its function costs, to be made. */
 	private static final int MIN_RUN_SAVING = 4;
+
+	/** What stands for a tail call in a window's hash, its callee behind it. */
+	private static final long TAIL_CALL = (long) Instruction.RETURN_CALL << 32;
 
 	/** A type the walk does not derive: a window taking or leaving one is left alone. */
 	private static final ValType UNKNOWN = new ValType(0, 0, false);
@@ -326,10 +342,34 @@ public final class WasmOutliner {
 		/** A hash of each instruction's bytes. */
 		final long[] hash;
 
+		/** What the function returns. */
+		final List<ValType> results;
+
+		/**
+		 * What the callee of each tail call returns, and of each call that may be made
+		 * one, which none of a host's function is; null for any other instruction.
+		 */
+		final @Nullable List<ValType>[] returned;
+
+		/** The instructions a catch of the function covers. */
+		final BitSet guarded = new BitSet();
+
+		/**
+		 * The instructions from which the function does nothing but return what is on the
+		 * stack in front of them.
+		 */
+		final BitSet exits = new BitSet();
+
+		/** The branches to such a place that carry what the function returns. */
+		final BitSet leaving = new BitSet();
+
 		/**
 		 * How much a window that is not cold holds beside its parameters, at the least.
 		 */
 		final int least;
+
+		/** The same for one whose place is a tail call. */
+		final int leastLeaving;
 
 		/**
 		 * The cold instructions; an {@code else} and an {@code end} count as such, what
@@ -346,30 +386,108 @@ public final class WasmOutliner {
 		 */
 		final WasmLocalFlow.@Nullable Live live;
 
-		Fn(byte[] entry, List<Instr> code, ValType[] locals, Windows windows, BitSet cold, BitSet misses) {
+		@SuppressWarnings("unchecked")
+		Fn(byte[] entry, List<Instr> code, ValType[] locals, List<ValType> results, Context cx, Windows windows,
+				BitSet cold, BitSet misses) {
 			this.entry = entry;
 			this.code = code;
 			this.locals = locals;
+			this.results = results;
 			int n = code.size();
+			this.returned = new List[n];
 			this.before = new Node[n];
 			this.height = new int[n];
 			this.low = new int[n];
 			this.dead = new boolean[n];
 			this.hash = new long[n];
 			this.least = windows == Windows.ALL ? MIN_BODY : MIN_MISS_BODY;
+			this.leastLeaving = windows == Windows.ALL ? MIN_COLD_BODY : MIN_MISS_BODY;
 			for (int i = 0; i < n; i++) {
 				Instr in = code.get(i);
 				this.cold.set(i, in.op == Instruction.ELSE || in.op == Instruction.END || cold.get(in.start));
 				this.taken.set(i, this.cold.get(i) || windows == Windows.ALL
 						|| windows == Windows.ASIDE && misses.get(in.start) && !asksType(in));
+				if (in.op == Instruction.RETURN_CALL || in.op == Instruction.CALL && in.a >= cx.imported()) {
+					this.returned[i] = cx.funcTypes()[(int) in.a].results();
+				}
+			}
+			int[] parents = WasmCodeModel.parents(code);
+			for (int i = 0; i < n; i++) {
+				int around = parents[i];
+				this.guarded.set(i,
+						around >= 0 && (code.get(around).op == Instruction.TRY_TABLE || this.guarded.get(around)));
+			}
+			for (int i = n - 1; i >= 0; i--) {
+				Instr in = code.get(i);
+				if (in.isBranch()) {
+					int block = WasmCodeModel.target(parents, i, (int) in.a);
+					Instr opener = block < 0 ? null : code.get(block);
+					this.leaving.set(i,
+							opener == null || opener.op != Instruction.LOOP
+									&& Objects.requireNonNull(opener.blockType).results().equals(results)
+									&& this.exits.get(opener.match));
+				}
+				this.exits.set(i, switch (in.op) {
+					case Instruction.RETURN -> true;
+					case Instruction.BR -> this.leaving.get(i);
+					case Instruction.ELSE -> this.exits.get(code.get(in.match).match);
+					case Instruction.END -> i == n - 1 || this.exits.get(i + 1);
+					default -> false;
+				});
 			}
 			WasmLocalFlow flow = new WasmLocalFlow(code);
 			this.live = (long) locals.length * flow.nodes() > WasmLocalFlow.MAX_BITS ? null : flow.live(locals.length);
 		}
 
+		/** Whether an instruction is a tail call of a function it names. */
+		boolean tailCall(int at) {
+			return this.code.get(at).op == Instruction.RETURN_CALL;
+		}
+
+		/**
+		 * How many values a window leaves on the stack, or its function by its tail call.
+		 * @param low the lowest the stack is in the window
+		 */
+		int results(int end, int low) {
+			return tailCall(end) ? Objects.requireNonNull(this.returned[end]).size() : this.height[end + 1] - low;
+		}
+
+		/**
+		 * Whether nothing of the function runs behind a window, so that its place is a
+		 * tail call.
+		 * @param left the local the window hands back
+		 * @param results how many values it leaves on the stack
+		 */
+		boolean leaves(int start, int end, int left, int results) {
+			return !this.guarded.get(start) && (tailCall(end)
+					|| left == Names.NONE && results == this.results.size() && this.exits.get(end + 1));
+		}
+
+		/**
+		 * Whether a window's last instruction is a call that answers all it leaves: the
+		 * function made of it leaves by that call.
+		 */
+		boolean endsInCall(int end, int left, int results) {
+			List<ValType> answered = this.returned[end];
+			return left == Names.NONE && answered != null && answered.size() == results;
+		}
+
+		/**
+		 * The type of the one value a window leaves on the stack.
+		 * @param out whether it leaves the function from inside its blocks too, with what
+		 * the function is declared to return
+		 */
+		ValType result(int end, boolean out) {
+			if (out) {
+				return this.results.get(0);
+			}
+			return tailCall(end) ? Objects.requireNonNull(this.returned[end]).get(0)
+					: Objects.requireNonNull(this.before[end + 1]).type();
+		}
+
 	}
 
-	private record Context(TypeSection types, FuncType[] funcTypes, ValType[] globalTypes) {
+	private record Context(TypeSection types, FuncType[] funcTypes, int imported, ValType[] globalTypes) {
 	}
 
 	/**
@@ -409,7 +527,7 @@ public final class WasmOutliner {
 			for (int i = 0; i < body.locals().size(); i++) {
 				locals[type.params().size() + i] = body.locals().get(i);
 			}
-			Fn fn = new Fn(entry, code, locals, windows, cold, misses);
+			Fn fn = new Fn(entry, code, locals, type.results(), cx, windows, cold, misses);
 			if (!new Walk(fn, type.results(), cx).run()) {
 				return null;
 			}
@@ -580,8 +698,11 @@ public final class WasmOutliner {
 			}
 			switch (op) {
 				case Instruction.UNREACHABLE, Instruction.BR, Instruction.RETURN -> this.dead = true;
-				case Instruction.THROW, Instruction.THROW_REF, Instruction.BR_TABLE, Instruction.RETURN_CALL,
-						Instruction.RETURN_CALL_REF ->
+				case Instruction.RETURN_CALL -> {
+					pop(this.cx.funcTypes()[(int) in.a].params().size());
+					this.dead = true;
+				}
+				case Instruction.THROW, Instruction.THROW_REF, Instruction.BR_TABLE, Instruction.RETURN_CALL_REF ->
 					this.dead = true;
 				case Instruction.NOP -> {
 				}
@@ -779,10 +900,11 @@ public final class WasmOutliner {
 
 		/**
 		 * One window: instructions {@code [start, end]} of a function, taking
-		 * {@code inputs} values off the stack and leaving {@code results} there.
+		 * {@code inputs} values off the stack.
 		 * @param body the window's bytes beyond the reads of the locals it takes
+		 * @param result the type of the value it leaves on the stack, null for none
 		 */
-		void window(Fn fn, int start, int end, long hash, int body, int inputs, int results);
+		void window(Fn fn, int start, int end, long hash, int body, int inputs, @Nullable ValType result);
 
 	}
 
@@ -810,24 +932,6 @@ public final class WasmOutliner {
 		private int owns;
 
 		private int writes;
-
-		static Names of(Fn fn, int start, int end) {
-			Names names = new Names();
-			int depth = 0;
-			for (int j = start; j <= end; j++) {
-				Instr in = fn.code.get(j);
-				if (in.isOpener()) {
-					depth++;
-				}
-				else if (in.op == Instruction.END) {
-					depth--;
-				}
-				else if (WasmLocalFlow.isLocalOp(in.op)) {
-					names.meet(in, depth == 0);
-				}
-			}
-			return names;
-		}
 
 		void clear() {
 			this.takes = 0;
@@ -889,6 +993,9 @@ public final class WasmOutliner {
 		 */
 		int left(Fn fn, int behind) {
 			int left = NONE;
+			if (fn.tailCall(behind - 1)) {
+				return left;
+			}
 			for (int w = 0; w < this.writes; w++) {
 				int x = this.written[w];
 				if (Objects.requireNonNull(fn.live).read()[behind].get(x)) {
@@ -913,6 +1020,60 @@ public final class WasmOutliner {
 	}
 
 	/**
+	 * A window as the function made of it has it.
+	 *
+	 * @param inputs the values it takes off the stack
+	 * @param names the locals it names
+	 * @param left the local it hands back, or {@link Names#NONE}
+	 * @param returns what the function returns
+	 * @param ends whether the function leaves by the window's last call
+	 * @param leaves whether the window's place does, by its call of the function
+	 */
+	private record Window(int inputs, Names names, int left, List<ValType> returns, boolean ends, boolean leaves) {
+
+		static Window of(Fn fn, int start, int end) {
+			Names names = new Names();
+			int low = fn.height[start];
+			boolean out = false;
+			int depth = 0;
+			for (int j = start; j <= end; j++) {
+				Instr in = fn.code.get(j);
+				if (in.op == Instruction.END) {
+					depth--;
+					continue;
+				}
+				if (depth == 0) {
+					low = Math.min(low, fn.low[j]);
+				}
+				if (WasmLocalFlow.isLocalOp(in.op)) {
+					names.meet(in, depth == 0);
+				}
+				out |= leavesFrom(in, depth);
+				if (in.isOpener()) {
+					depth++;
+				}
+			}
+			int results = fn.results(end, low);
+			int left = names.left(fn, end + 1);
+			List<ValType> returns = left != Names.NONE ? List.of(fn.locals[left])
+					: results == 0 ? List.of() : List.of(fn.result(end, out));
+			return new Window(fn.height[start] - low, names, left, returns, fn.endsInCall(end, left, results),
+					fn.leaves(start, end, left, results));
+		}
+
+		/** Whether a window leaves its function by an instruction inside its blocks. */
+		static boolean leavesFrom(Instr in, int depth) {
+			return switch (in.op) {
+				case Instruction.RETURN, Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF,
+						Instruction.RETURN_CALL_INDIRECT ->
+					depth > 0;
+				default -> in.isBranch() && in.a >= depth;
+			};
+		}
+
+	}
+
+	/**
 	 * Every window of one function a made function could hold.
 	 * @param self the function's index
 	 * @param component each function's component of the module's calls
@@ -930,6 +1091,8 @@ public final class WasmOutliner {
 			names.clear();
 			boolean cold = true;
 			boolean recurses = false;
+			boolean guarded = fn.guarded.get(i);
+			boolean out = false;
 			long hash = 0x9E3779B97F4A7C15L;
 			int body = 0;
 			int last = Math.min(n - 1, i + MAX_WINDOW);
@@ -937,13 +1100,21 @@ public final class WasmOutliner {
 				Instr in = code.get(j);
 				int op = in.op;
 				cold &= fn.cold.get(j);
-				if (!cold && recurses || !fn.taken.get(j)) {
+				if (!cold && recurses && guarded || !fn.taken.get(j) || depth == 0 && j > i && fn.tailCall(j - 1)) {
 					break;
 				}
+				if (Window.leavesFrom(in, depth)) {
+					if (guarded || in.isBranch() && !fn.leaving.get(j)) {
+						break;
+					}
+					out = true;
+				}
+				boolean recursed = recurses;
+				long front = hash;
 				long ih = fn.hash[j];
 				int size = in.end - in.start;
 				if (in.isOpener()) {
-					if (op == Instruction.TRY_TABLE) {
+					if (op == Instruction.TRY_TABLE && !landsInside(in, depth)) {
 						break;
 					}
 					if (depth == 0) {
@@ -964,28 +1135,18 @@ public final class WasmOutliner {
 				}
 				else {
 					switch (op) {
-						case Instruction.RETURN, Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF,
-								Instruction.RETURN_CALL_INDIRECT -> {
-							break scan;
+						case Instruction.RETURN_CALL -> {
+							if (guarded) {
+								break scan;
+							}
 						}
-						case Instruction.UNREACHABLE, Instruction.THROW, Instruction.THROW_REF -> {
+						case Instruction.UNREACHABLE, Instruction.THROW, Instruction.THROW_REF, Instruction.BR,
+								Instruction.RETURN, Instruction.RETURN_CALL_REF, Instruction.RETURN_CALL_INDIRECT -> {
 							if (depth == 0) {
 								break scan;
 							}
 						}
-						case Instruction.CALL -> {
-							if (component[(int) in.a] == component[self]) {
-								recurses = true;
-								if (!cold) {
-									break scan;
-								}
-							}
-						}
-						case Instruction.BR, Instruction.BR_IF, Instruction.BR_ON_NULL, Instruction.BR_ON_NON_NULL -> {
-							if (in.a >= depth) {
-								break scan;
-							}
-						}
+						case Instruction.CALL -> recurses |= component[(int) in.a] == component[self];
 						case Instruction.BR_TABLE -> {
 							for (int label : Objects.requireNonNull(in.labels)) {
 								if (label >= depth) {
@@ -993,14 +1154,9 @@ public final class WasmOutliner {
 								}
 							}
 						}
-						case Instruction.GC_PREFIX -> {
-							if (in.isCastBranch() && in.a >= depth) {
-								break scan;
-							}
-						}
 						case Instruction.GET_LOCAL, Instruction.SET_LOCAL, Instruction.TEE_LOCAL -> {
 							int x = (int) in.a;
-							if (op != Instruction.GET_LOCAL && !maySet(fn, j, x)) {
+							if (op != Instruction.GET_LOCAL && !maySet(fn, i, x)) {
 								break scan;
 							}
 							int takes = names.takes;
@@ -1014,6 +1170,10 @@ public final class WasmOutliner {
 							ih = ((long) op << 32 | slot) * 0x100000001b3L + typeHash(fn.locals[x]);
 						}
 						default -> {
+							if (in.isBranch() && in.a >= depth) {
+								// A branch out of the function made of the window.
+								ih = (31L * op + in.sub) * 31L + (in.cast == null ? 0 : in.cast.hashCode());
+							}
 						}
 					}
 					if (depth == 0) {
@@ -1029,23 +1189,43 @@ public final class WasmOutliner {
 				if (inputs + names.takes > MAX_PARAMS) {
 					break;
 				}
-				int results = fn.height[j + 1] - minLow;
-				if (results > 1 || body < (cold ? MIN_COLD_BODY : fn.least)) {
+				int results = fn.results(j, minLow);
+				if (results > 1 || body < (cold ? MIN_COLD_BODY : fn.leastLeaving)) {
 					continue;
 				}
 				int left = names.left(fn, j + 1);
 				if (left == Names.REFUSED || left != Names.NONE && results > 0) {
 					continue;
 				}
-				visitor.window(fn, i, j, left == Names.NONE ? hash : mixed(hash, names.slot(left)), body, inputs,
-						results);
+				// A call that comes back finds the made function's frame there where it
+				// is
+				// not the last thing in it and the place is none itself.
+				boolean ends = fn.endsInCall(j, left, results);
+				if (!fn.leaves(i, j, left, results)
+						&& (out || !cold && (body < fn.least || (ends ? recursed : recurses)))) {
+					continue;
+				}
+				visitor.window(fn, i, j,
+						ends ? mixed(front, TAIL_CALL + in.a)
+								: left == Names.NONE ? hash : mixed(hash, names.slot(left)),
+						body, inputs, results == 0 ? null : fn.result(j, out));
 			}
 		}
 	}
 
-	// Whether a window may write a local: no catch around it reads what the local held,
-	// and it has a value from the start, which a function made of the window would have
-	// to be given otherwise.
+	// Whether what a try_table catches lands in the window it stands in.
+	private static boolean landsInside(Instr in, int depth) {
+		for (WasmCodeModel.Catch c : Objects.requireNonNull(in.catches)) {
+			if (c.label() >= depth) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Whether a window that begins at an instruction may write a local: no catch around
+	// it reads what the local held, and it has a value from the start, which a function
+	// made of the window would have to be given otherwise.
 	private static boolean maySet(Fn fn, int at, int x) {
 		if (fn.live == null || fn.locals[x].isRef() && !fn.locals[x].nullable()) {
 			return false;
@@ -1064,7 +1244,7 @@ public final class WasmOutliner {
 	}
 
 	// The window's hash with the types it takes and leaves, or 0 when one is unknown.
-	private static long signed(Fn fn, int start, int end, long hash, int inputs, int results) {
+	private static long signed(Fn fn, int start, long hash, int inputs, @Nullable ValType result) {
 		long h = hash;
 		Node node = fn.before[start];
 		for (int k = 0; k < inputs; k++) {
@@ -1074,13 +1254,12 @@ public final class WasmOutliner {
 			h = (h ^ typeHash(node.type())) * 0xc4ceb9fe1a85ec53L;
 			node = node.below();
 		}
-		h = (h ^ (inputs * 31L + results)) * 0xc4ceb9fe1a85ec53L;
-		if (results == 1) {
-			Node result = fn.before[end + 1];
-			if (result == null || result.type() == UNKNOWN) {
-				return 0;
-			}
-			h = (h ^ typeHash(result.type())) * 0xc4ceb9fe1a85ec53L;
+		h = (h ^ (inputs * 31L + (result == null ? 0 : 1))) * 0xc4ceb9fe1a85ec53L;
+		if (result == UNKNOWN) {
+			return 0;
+		}
+		if (result != null) {
+			h = (h ^ typeHash(result)) * 0xc4ceb9fe1a85ec53L;
 		}
 		h ^= h >>> 29;
 		return h == 0 ? 1 : h;
@@ -1217,7 +1396,8 @@ public final class WasmOutliner {
 					count(e.refs(), uses);
 				}
 			}
-			Context cx = new Context(types, funcTypes.toArray(new FuncType[0]), globalTypes.toArray(new ValType[0]));
+			Context cx = new Context(types, funcTypes.toArray(new FuncType[0]), imported,
+					globalTypes.toArray(new ValType[0]));
 
 			// The bodies runs are taken of, and what every body calls outside its cold
 			// code: a function's callees say which component it is in. Every body is
@@ -1274,8 +1454,8 @@ public final class WasmOutliner {
 		for (int d = 0; d < bodies; d++) {
 			Fn fn = fns[d];
 			if (fn != null) {
-				windows(fn, reading.imported + d, reading.component, (g, start, end, hash, body, inputs, results) -> {
-					long key = signed(g, start, end, hash, inputs, results);
+				windows(fn, reading.imported + d, reading.component, (g, start, end, hash, body, inputs, result) -> {
+					long key = signed(g, start, hash, inputs, result);
 					if (key != 0) {
 						counts.add(key);
 					}
@@ -1291,8 +1471,8 @@ public final class WasmOutliner {
 				if (fn != null) {
 					int f = d;
 					windows(fn, reading.imported + d, reading.component,
-							(g, start, end, hash, body, inputs, results) -> {
-								long key = signed(g, start, end, hash, inputs, results);
+							(g, start, end, hash, body, inputs, result) -> {
+								long key = signed(g, start, hash, inputs, result);
 								// A call's index is a byte at the least: what a place
 								// saves at the most.
 								if (key != 0 && counts.get(key) >= 2 && (long) counts.get(key) * (body - 2)
@@ -1398,19 +1578,21 @@ public final class WasmOutliner {
 				int start = placeStart(call[0]);
 				int end = placeEnd(call[0]);
 				out.write(entry, copied, fn.code.get(start).start - copied);
-				Names names = Names.of(fn, start, end);
-				for (int x : names.taken()) {
+				Window window = Window.of(fn, start, end);
+				for (int x : window.names().taken()) {
 					out.write(Instruction.GET_LOCAL);
 					WasmSections.writeU(out, x);
 				}
-				out.write(Instruction.CALL);
+				out.write(window.leaves() ? Instruction.RETURN_CALL : Instruction.CALL);
 				WasmSections.writeU(out, (int) call[1]);
-				int left = names.left(fn, end + 1);
-				if (left != Names.NONE) {
+				if (window.left() != Names.NONE) {
 					out.write(Instruction.SET_LOCAL);
-					WasmSections.writeU(out, left);
+					WasmSections.writeU(out, window.left());
 				}
-				copied = fn.code.get(end).end;
+				// Behind a tail call no path comes to the return or the branch any more.
+				int behind = fn.code.get(end + 1).op;
+				boolean gone = window.leaves() && (behind == Instruction.RETURN || behind == Instruction.BR);
+				copied = fn.code.get(gone ? end + 1 : end).end;
 			}
 			out.write(entry, copied, entry.length - copied);
 			rewritten.set(d, out.toByteArray());
@@ -1663,13 +1845,12 @@ public final class WasmOutliner {
 				}
 				Fn fn = Objects.requireNonNull(this.fns[f]);
 				int body = fn.code.get(end).end - fn.code.get(start).start;
-				Names names = Names.of(fn, start, end);
-				for (int x : names.taken()) {
+				Window window = Window.of(fn, start, end);
+				for (int x : window.names().taken()) {
 					body -= 1 + sizeU(x);
 				}
-				int left = names.left(fn, end + 1);
-				if (left != Names.NONE) {
-					body -= 1 + sizeU(left);
+				if (window.left() != Names.NONE) {
+					body -= 1 + sizeU(window.left());
 				}
 				bodies += body;
 				count++;
@@ -1724,24 +1905,9 @@ public final class WasmOutliner {
 			Fn fn = Objects.requireNonNull(this.fns[placeFunction(place)]);
 			int start = placeStart(place);
 			int end = placeEnd(place);
-			int minLow = fn.height[start];
-			int depth = 0;
-			for (int j = start; j <= end; j++) {
-				Instr in = fn.code.get(j);
-				if (in.op == Instruction.END) {
-					depth--;
-					continue;
-				}
-				if (depth == 0) {
-					minLow = Math.min(minLow, fn.low[j]);
-				}
-				if (in.isOpener()) {
-					depth++;
-				}
-			}
-			int inputs = fn.height[start] - minLow;
-			int results = fn.height[end + 1] - minLow;
-			Names names = Names.of(fn, start, end);
+			Window window = Window.of(fn, start, end);
+			int inputs = window.inputs();
+			Names names = window.names();
 			List<ValType> params = new ArrayList<>();
 			Node node = fn.before[start];
 			for (int k = 0; k < inputs; k++) {
@@ -1752,9 +1918,6 @@ public final class WasmOutliner {
 			for (int x : names.taken()) {
 				params.add(fn.locals[x]);
 			}
-			int left = names.left(fn, end + 1);
-			List<ValType> result = left != Names.NONE ? List.of(fn.locals[left])
-					: results == 0 ? List.of() : List.of(Objects.requireNonNull(fn.before[end + 1]).type());
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 			int own = params.size();
 			WasmCodeModel.writeLocals(out, Arrays.stream(names.own()).mapToObj(x -> fn.locals[x]).toList());
@@ -1762,22 +1925,36 @@ public final class WasmOutliner {
 				out.write(Instruction.GET_LOCAL);
 				WasmSections.writeU(out, k);
 			}
+			int depth = 0;
 			for (int j = start; j <= end; j++) {
 				Instr in = fn.code.get(j);
 				if (WasmLocalFlow.isLocalOp(in.op)) {
 					out.write(in.op);
 					WasmSections.writeU(out, index(names.slot((int) in.a), inputs, own));
 				}
+				else if (j == end && window.ends()) {
+					out.write(Instruction.RETURN_CALL);
+					WasmSections.writeU(out, (int) in.a);
+				}
+				else if (in.isBranch() && in.a >= depth) {
+					WasmCodeModel.writeBranch(out, fn.entry, in, depth);
+				}
 				else {
 					out.write(fn.entry, in.start, in.end - in.start);
 				}
+				if (in.isOpener()) {
+					depth++;
+				}
+				else if (in.op == Instruction.END) {
+					depth--;
+				}
 			}
-			if (left != Names.NONE) {
+			if (window.left() != Names.NONE) {
 				out.write(Instruction.GET_LOCAL);
-				WasmSections.writeU(out, index(names.slot(left), inputs, own));
+				WasmSections.writeU(out, index(names.slot(window.left()), inputs, own));
 			}
 			out.write(Instruction.END);
-			return new Shape(out.toByteArray(), new FuncType(List.copyOf(params), result));
+			return new Shape(out.toByteArray(), new FuncType(List.copyOf(params), window.returns()));
 		}
 
 		// The index of a slot's local in the function: the ones taken stand behind the
