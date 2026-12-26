@@ -2330,6 +2330,17 @@ class LispMacroExpanderTest {
 			.expandInternInPackage((LispCons) LispReader.readFromString("(intern n p)"), Map.of(), false, name -> true,
 					access)
 			.print()).isEqualTo("(CAR (%SYMBOL-CELL N P NIL))");
+		// Where both values are read, they are one lookup of the marked call.
+		assertThat(access.answersCells()).isTrue();
+		List<LispVal> reads = LispReader.readAllFromString("(multiple-value-list (intern (f n) (find-symbol m p)))"
+				+ "(multiple-value-list (find-symbol n :iba-w)) (case p ((intern n p) 1))");
+		List<LispVal> marked = am.ik.rontolisp.compiler.SymbolCellLookups.mark(reads, access);
+		assertThat(marked.get(0).print())
+			.isEqualTo("(MULTIPLE-VALUE-LIST (INTERN (F N) (%CELL-PACKAGE (FIND-SYMBOL M (%CELL-PACKAGE P T)) NIL)))");
+		assertThat(marked.subList(1, 3)).isEqualTo(reads.subList(1, 3));
+		assertThat(LispMacroExpander.expandMultipleValueList((LispCons) marked.get(0)).print().replaceAll("\\d+", "0"))
+			.isEqualTo("(LET ((|__mv0_c| (%SYMBOL-CELL (F N) (FIND-SYMBOL M (%CELL-PACKAGE P T)) NIL))) "
+					+ "(LIST (CAR |__mv0_c|) (CDR |__mv0_c|)))");
 		// A name read in the package that the marker does not list came from source the
 		// reader did not record: what the package holds is not known, and nothing is
 		// served, as for a program with no marker.

@@ -1667,6 +1667,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		program = LambdaLists.desugarProgram(program, LambdaLists.MAX_PHYSICAL_PARAMS,
 				SpecialVarCollector.collectDeclared(program),
 				(form, failure) -> CompiledAheadSite.markForm(failure, form));
+		// A lookup %symbol-cell answers is one for both its values.
+		program = am.ik.rontolisp.compiler.SymbolCellLookups.mark(program, symbolAccess);
 		// Create the %mv-spill global (a top-level setq) when the program uses a
 		// multiple-value operator: the expansions read/write it across functions.
 		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures, restartMode);
@@ -2481,7 +2483,8 @@ public final class JvmLispCompiler implements LispCompiler {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by
 			// injectMvSpillGlobal, which ran before the wrappers existed).
-			wrappers = LispMacroExpander.settleWrapperLambdas(wrappers, designatedProducers);
+			wrappers = LispMacroExpander.settleWrapperLambdas(
+					am.ik.rontolisp.compiler.SymbolCellLookups.mark(wrappers, symbolAccess), designatedProducers);
 		}
 		// The injected runtime -- the wrappers and the shared sequence helpers below --
 		// is compiled like the program, so a parameter of it named like a special binds

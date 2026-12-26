@@ -909,7 +909,16 @@ registry reaches (inherited, imported, re-exported), not a build homed in the as
   **Not `%split-packed`**: `RuntimeNameProducers.packageWalkSpellings` keeps every packed name's
   function in a program that defines it.
 - **A computed designator is one defun, `%symbol-cell`**, the value half its `car` and the status half its
-  `cdr`; `%symbol-in-package` is the one of a program without rows.
+  `cdr`; `%symbol-in-package` is the one of a program without rows. Where both are read the cell is bound
+  once (`SymbolCellLookups`): the multiple-value lowerings take no compile context, so the designator is
+  marked for them ahead of `injectMvSpillGlobal`, `(%cell-package P [FIND])`. The mark is `P` wherever it is
+  compiled, and the operator keeps its name: another in its place would hide a symbol builder from the
+  passes that look for `intern` (`RuntimeNameProducers`, `RuntimeFunctionNames`). Two lookups stay in a
+  program that can make packages when it runs (a member table is asked first), in one without rows and on
+  the interpreter. A function's tail publishes both values: one whose status nobody reads binds the symbol
+  (`%symbol-in-package`, `%read-home`, `asdf.lisp`'s `%asdf-operation-named`). The tail of a marked call
+  binds the status ahead of the symbol (`settleTail`): read inside the published list, it stays behind
+  where no caller asks for the values, 5 B more than two lookups.
 - **The build is the internal symbol in a package the program defines**: `permissiveAnswer` is
   `PKG::NAME :internal` unless `PackageRegistry.isBuiltinPackageName` (shims keep `PKG:NAME
   :external`), so a run-time `(intern "DATA" :p)` is `eq` to `p::data`. Literal names fold exactly
@@ -1042,9 +1051,12 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   `multiple-value-builtins-function-object` 149,759 / 62,952 -> 145,868 / 60,986,
   `uiop-package-lookup-half` 44,161 / 22,751 -> 36,948 / 19,441. Of 272 ci-spec programs with a package or
   a symbol lookup in them 38 are smaller, none larger, -114,533 / -45,403 in all.
-- **The status half looks the package up again**, two gethashes: 200,000 `multiple-value-bind`s of a
-  `find-symbol` with a keyword designator, user CPU, P1 1.0 -> 0.19 s, the JVM 1.3 -> 1.05 s with its
-  start (2026-12-25, before and after the designators' row).
+- **Both values from one cell** (2026-12-27, medians of six): 200,000 `multiple-value-bind`s of a
+  `find-symbol` with a keyword designator, user CPU, P1 0.16 -> 0.11 s, the JVM 0.61 -> 0.57 s with its
+  start. The Workers at the size level, raw / `gzip -9`, with the two tails above bound: hello-clack
+  346,546 / 174,642 -> 346,480 / 174,610, hello-tiny-routes 360,838 / 181,808 -> 360,677 / 181,636,
+  hello-ningle 726,018 / 348,360 -> 725,948 / 348,346. The same bytes: httpbin, hello-java, `Server.java`,
+  spring-di at the size level, the size report's.
 - ANSI `packages`, the JVM and wasm: `find-symbol.5` and `find-symbol.order.1` pass and no other test moved
   (459 -> 461 of the 498 beside `find-all-symbols.1` and `.2`, 2026-12-25). `find-symbol.1` builds a
   symbol: `__format_arg0`, a temporary of the `format` lowering, is an unlisted read of `CL-TEST` there,
@@ -1066,11 +1078,17 @@ A standard name reached through `cl` under a computed name or designator must an
   package that uses it. The row's names come from `%baked-packages%` where that carries `cl`'s externals
   (`standardColumn`).
 - **`%standard-name-p`** is that row where it travels (`STANDARD_NAME_ACCESS_SOURCE`), else a table of its
-  own (`LispMacroExpander.standardNameDefinition`, prelude entry of `symbol-package`):
-  `PackageRegistry.standardNames` (`CL_EXTERNALS`, `while` included), sorted and
-  front-coded into one ASCII string (mark `(code-char (+ 96 K))` for K shared characters), decoded into
-  an `equal` hash table on first call. The global holds the string: a literal in the body was a fresh
-  string per call on WASM (`.kb/string-index-cost.md`). Where the baked package table carries
+  own (`LispMacroExpander.standardNameDefinition`, prelude entry of `symbol-package`): the text of `cl`'s
+  row, `PackageRegistry.standardNames` (`CL_EXTERNALS`, `while` included), and an end mark, in a global. The first
+  call decodes it into an `equal` hash table that takes its place there; a literal in the body was a fresh
+  string per call on WASM (`.kb/string-index-cost.md`). The decoder is the rows' loop with `t` for each
+  name (`PackedAccess.nameDecoder`): the rows' own calls `intern`, which opens the gates of a run-time name
+  in a program that only asks `symbol-package`. It reads by `char`, which a program mostly has: by the
+  rows' `%string-code` it is a function more, +96 to +222 raw at the size level where `subseq` and
+  `concatenate` are there too. Against a decoder over those two, raw / `gzip -9` (2026-12-27):
+  `(print (symbol-package (read-from-string "car")))` P1 48,179 / 24,119 -> 43,210 / 21,992, the size level
+  44,245 / 22,941 -> 40,824 / 21,189; a program of one `defun` asking it 25,746 / 13,634 -> 19,317 /
+  11,122. Where the baked package table carries
   `cl`'s externals (`carriesClExternals`) the defun reads that row (`standardNameForms`): 4.1 K raw, 3.3 K
   `gzip -9` less than both.
 - **A front-coded walk instead of a table was rejected**: allocation-free but reads many characters
@@ -1094,7 +1112,7 @@ A standard name reached through `cl` under a computed name or designator must an
   rejected (every universe reader would need it plus a "reaches `cl`" test, and the registry would
   keep two answers).
 
-Cost: a toy without hash tables/`concatenate` pays their runtime with its first computed lookup or
+Cost: a toy without hash tables pays their runtime with its first computed lookup or
 `symbol-package` of a read symbol. Pinned by `StandardNameLookupFixture` (four suites), ci-spec
 `find-symbol-of-a-computed-standard-name`,
 `LispMacroExpanderTest#{theStandardNameTableAnswersExactlyTheNamesClExports,injectBakedAccessCarriesTheStandardNamesForAComputedNameInAPackageThatUsesCl,aComputedDesignatorCarriesTheDesignatorsAndTheRowOfEveryPackageItMayName,aOneArgumentLookupWhoseStatusIsReadCarriesTheStandardNames,injectBakedAccessLeavesAProgramNoRowServesUnchanged}`.

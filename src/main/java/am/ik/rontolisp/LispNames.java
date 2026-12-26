@@ -3882,6 +3882,15 @@ public final class LispNames {
 	public static final String SYMBOL_CELL_INTERNAL = "%SYMBOL-CELL";
 
 	/**
+	 * {@code (%cell-package designator ...)}: the designator, marked where it is the
+	 * package of a {@code find-symbol} / {@code intern} call that
+	 * {@link #SYMBOL_CELL_INTERNAL} answers ({@code compiler.SymbolCellLookups}). A
+	 * multiple-value lowering of such a call binds the cell once; what follows the
+	 * designator goes to {@code %symbol-cell} after it.
+	 */
+	public static final String CELL_PACKAGE_INTERNAL = "%CELL-PACKAGE";
+
+	/**
 	 * The {@code (%find-package designator)} helper a compiled {@code find-package} with
 	 * a COMPUTED designator calls: the lookup in the package table baked from the
 	 * resolver's final registry (plus the runtime table when the program can create

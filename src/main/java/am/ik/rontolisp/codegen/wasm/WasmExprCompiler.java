@@ -1534,6 +1534,7 @@ final class WasmExprCompiler {
 			case LispNames.INTERN -> WasmSymbolApiCompiler.compileIntern(cons, ctx);
 			case LispNames.FIND_SYMBOL -> WasmSymbolApiCompiler.compileFindSymbol(cons, ctx);
 			case LispNames.FIND_SYMBOL_STATUS -> WasmSymbolApiCompiler.compileFindSymbolStatus(cons, ctx);
+			case LispNames.CELL_PACKAGE_INTERNAL -> compileExpr(((LispCons) cons.cdr()).car(), ctx);
 			// A runtime export/unexport/import/use-package/unuse-package (inside a
 			// defun body): the compiled package registry is frozen, so evaluate the
 			// arguments, check the packages they name and yield t. The use-list pair
