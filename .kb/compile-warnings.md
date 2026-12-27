@@ -64,10 +64,9 @@ none). User doc: `doc/*/compiling/warnings.md`. Pinned by `CompileWarningsTest`,
   wrapper's position when it has none (`inheritWhenCompiling`, compile path only): a user macro
   expanding to `(progn (defun ...) ...)` is placed at its call. Before this, such
   warnings printed with NO position at all.
-- **Only compiled code warns**: a definition the tree-shaker drops, a system's or the program's
-  own, is never compiled, so a wrong call inside it says nothing (`.kb/library-defun-pruning.md`);
-  `--no-prune` compiles, and so checks, all of them
-  (`RontoLispCliStreamsTest#warningsAsErrorsPrintsEveryWarning...`).
+- **Only compiled code warns**: a system's `defun` the tree-shaker drops is never compiled, so
+  a wrong call inside it says nothing (`.kb/library-defun-pruning.md`). The program's own are all
+  compiled, reached or not.
 - **Not counted**: the macro-time evaluator's own `warning: skipping macro-time evaluation` line
   (a `defvar` init form that failed at compile time -- no program defect).
 

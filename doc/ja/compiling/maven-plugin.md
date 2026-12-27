@@ -480,7 +480,7 @@ $ mvn test
 | `parallel` | `rontolisp.parallel` | `false` | [`--parallel`](../guides/simd-acceleration.md#using-more-than-one-core---parallel)。`simd` が必要 |
 | `dynamic` | `rontolisp.dynamic` | `false` | [`--dynamic`](dynamic.md) |
 | `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](jvm.md#optimize-dead-code-elimination): `default`、`size`、`closed`、`off` |
-| `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: 到達しないものも含めて定義をすべて残す |
+| `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: 差し込んだライブラリの定義をすべて残す |
 | `warningsAsErrors` | `rontolisp.warningsAsErrors` | `false` | [`--warnings-as-errors`](warnings.md) |
 | `systemPath` | | | `--system-path`: ASDF のローダーが探すディレクトリのリスト |
 | `dists` | | | `--dist`: `ql:quickload` が読む Quicklisp 形式の dist のリスト |
@@ -537,7 +537,7 @@ $ mvn test
 | `nativeTarget` | `rontolisp.nativeTarget` | ホストのもの | [`--native-target`](native.md#flags)。`native` が必要 |
 | `nativeCpu` | `rontolisp.nativeCpu` | `baseline` | [`--native-cpu`](native.md#flags)。`native` が必要 |
 | `dynamic` | `rontolisp.dynamic` | `false` | [`--dynamic`](dynamic.md) |
-| `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: 到達しないものも含めて定義をすべて残す |
+| `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: 差し込んだライブラリの定義をすべて残す |
 | `warningsAsErrors` | `rontolisp.warningsAsErrors` | `false` | [`--warnings-as-errors`](warnings.md) |
 | `javaSourcePath` | | | `--java-source-path`: 依存の sources jar より先に探すディレクトリと sources jar |
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): 依存について読む GraalVM の到達可能性メタデータの共有リポジトリ。`org.graalvm.buildtools:graalvm-reachability-metadata` のバージョン（プロジェクトのリポジトリから取得）か、そのディレクトリか zip |

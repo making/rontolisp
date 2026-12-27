@@ -471,7 +471,7 @@ command line's name in camel case: `--warnings-as-errors` is `warningsAsErrors`.
 | `parallel` | `rontolisp.parallel` | `false` | [`--parallel`](../guides/simd-acceleration.md#using-more-than-one-core---parallel); needs `simd` |
 | `dynamic` | `rontolisp.dynamic` | `false` | [`--dynamic`](dynamic.md) |
 | `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](jvm.md#optimize-dead-code-elimination): `default`, `size`, `closed` or `off` |
-| `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: keep every definition, reachable or not |
+| `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: keep every spliced library definition |
 | `warningsAsErrors` | `rontolisp.warningsAsErrors` | `false` | [`--warnings-as-errors`](warnings.md) |
 | `systemPath` | | | `--system-path`: a list of directories the ASDF loader searches |
 | `dists` | | | `--dist`: a list of Quicklisp-format dists `ql:quickload` reads |
@@ -528,7 +528,7 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `nativeTarget` | `rontolisp.nativeTarget` | the host's | [`--native-target`](native.md#flags); needs `native` |
 | `nativeCpu` | `rontolisp.nativeCpu` | `baseline` | [`--native-cpu`](native.md#flags); needs `native` |
 | `dynamic` | `rontolisp.dynamic` | `false` | [`--dynamic`](dynamic.md) |
-| `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: keep every definition, reachable or not |
+| `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: keep every spliced library definition |
 | `warningsAsErrors` | `rontolisp.warningsAsErrors` | `false` | [`--warnings-as-errors`](warnings.md) |
 | `javaSourcePath` | | | `--java-source-path`: directories and sources jars searched before the dependencies' sources jars |
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): the shared repository of GraalVM reachability metadata, read for the dependencies -- a version of `org.graalvm.buildtools:graalvm-reachability-metadata`, resolved from the project's repositories, or a directory or zip of it |

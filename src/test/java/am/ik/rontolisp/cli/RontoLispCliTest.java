@@ -2157,7 +2157,7 @@ class RontoLispCliTest {
 		// The table holds the whole program's conses alive; a scope left open on a failed
 		// compile would keep them for the life of the thread.
 		Path file = this.tempDir.resolve("bad.lisp");
-		Files.writeString(file, "(defun g (x) (lambda (a 2) a))\n(print (g 1))\n");
+		Files.writeString(file, "(defun g (x) (lambda (a 2) a))\n");
 		assertThatThrownBy(() -> runCli("", file.toString(), "-o", this.tempDir.resolve("Bad.class").toString()))
 			.isInstanceOf(LispCompileException.class);
 		assertThat(SourceProvenance.isRecording()).isFalse();
@@ -2498,7 +2498,7 @@ class RontoLispCliTest {
 			.contains("(CL:LET ((A99NOCL::QUOTE 6)) QUOTE)")
 			.contains("(%OBJ-NEW 'CL::%READTABLE ")
 			.contains("(PRINT (LIST 'COMMON-LISP-USER::|| 'COMMON-LISP-USER::|a:b|))")
-			.contains("(PRINT (LIST (IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
+			.contains("(PRINT (LIST (A99SH::IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
 			.contains("(PRINT (IF 6 7 NIL))");
 		assertThat(runCli("", "-e", sectionsDump)).isEqualTo(sectionsRan);
 		// What the macro pass consumes -- a defmacro, at the top level or below it, a

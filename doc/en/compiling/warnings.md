@@ -30,10 +30,6 @@ $ rontolisp counts.lisp -o Counts.class
 counts.lisp:3:9: warning: Function expects 2 arguments, got 1; compiled as a call-time program-error
 ```
 
-Only what is compiled is checked: a definition nothing in the program reaches is
-[left out](wasm.md#optimize-tree-shaking), and says nothing. `--no-prune` compiles, and so
-checks, every one.
-
 ## Failing the Compile (`--warnings-as-errors`)
 
 `--warnings-as-errors` makes such a compile fail. Every warning is still printed, then

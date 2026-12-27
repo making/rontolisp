@@ -2,7 +2,7 @@ package am.ik.rontolisp.eval;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.BitSet;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,17 +10,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.ClosRegistry;
-import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInstance;
 import am.ik.rontolisp.LispLayout;
-import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ClackEnv;
 import am.ik.rontolisp.compiler.EvalReferences;
@@ -30,6 +29,8 @@ import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.MopProtocol;
+import am.ik.rontolisp.macro.SlotProtocol;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.LispNames;
@@ -45,18 +46,19 @@ import am.ik.rontolisp.PackageResolver;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The compile-path tree-shaker: an AST-level pre-pass that drops the definitions no live
- * form of the program reaches. Three sources are in scope: what a pre-pass splices of
- * rontolisp's own Lisp, known by name ({@link BundledDefinitions}); an ASDF system, a
- * built-in one's shim included, that {@code LoadInliner} spliced and marks with
- * {@code %begin-system} brackets; and what the program defines itself. The splices are
- * <em>whole</em> (linalg.lisp alone is ~100 defuns of which a typical program calls a
- * handful; cl-ppcre is ~300 definitions), and the {@code --optimize} bytecode shakers can
- * only trim after the complete class/module has been serialized once -- and cannot reach
- * a dead Lisp defun at all, since every one of them is reachable from the funcall
- * dispatcher. That is how the ci-spec corpus class approached the JVM 65535 constant-pool
- * ceiling ({@code .kb/library-defun-pruning.md}). Pruning before Pass 1 keeps the pool
- * (and the un-optimized artifact) small for every program.
+ * The compile-path library tree-shaker: an AST-level pre-pass that drops the spliced
+ * definitions no live form of the program reaches. Two sources are in scope: what a
+ * pre-pass splices of rontolisp's own Lisp, known by name ({@link BundledDefinitions});
+ * and an ASDF system, a built-in one's shim included, that {@code LoadInliner} spliced
+ * and marks with {@code %begin-system} brackets. What the program defines itself stays:
+ * the compile checks it, reached or not. The splices are <em>whole</em> (linalg.lisp
+ * alone is ~100 defuns of which a typical program calls a handful; cl-ppcre is ~300
+ * definitions), and the {@code --optimize} bytecode shakers can only trim after the
+ * complete class/module has been serialized once -- and cannot reach a dead Lisp defun at
+ * all, since every one of them is reachable from the funcall dispatcher. That is how the
+ * ci-spec corpus class approached the JVM 65535 constant-pool ceiling
+ * ({@code .kb/library-defun-pruning.md}). Pruning before Pass 1 keeps the pool (and the
+ * un-optimized artifact) small for every program.
  *
  * <p>
  * Reachability is deliberately over-approximate ("carve-out" semantics):
@@ -75,13 +77,18 @@ import org.jspecify.annotations.Nullable;
  * canonical or member name ({@code (find-symbol "FOO" :pkg)}, folded at codegen time --
  * after this pass). The rule for text above is deliberately NOT extended to them:
  * measured over the vendored trees its only hits there are docstring coincidences;</li>
- * <li>the fixpoint starts from every top-level form that is no candidate and follows
- * references transitively through the kept definitions;</li>
+ * <li>a class is also referenced by a symbol that is no class's name and has its member,
+ * the way {@link ClosRegistry#findClass} finds one named without its package; not in
+ * rontolisp's own Lisp, which names a class in full;</li>
+ * <li>a shim's definition is also referenced by a walk of a package that hands out its
+ * name ({@code do-external-symbols}; {@link PackageWalks});</li>
+ * <li>the fixpoint starts from every top-level form that is no candidate, the program's
+ * own definitions among them, and follows references transitively through the kept
+ * definitions;</li>
  * <li>a reference a later expansion or a backend makes out of thin air is an edge of the
  * name that makes it ({@code LATE_CALLEES}: {@code (setf (vec:aref ...))} calls
- * {@code vec:aset}, usocket's {@code with-*} built-in macros the shim's functions);</li>
- * <li>the program's own definitions are candidates under the third-party rules, all of
- * them roots once a live form can make a name out of data ({@code OwnNames});</li>
+ * {@code vec:aset}, usocket's {@code with-*} built-in macros the shim's functions, a
+ * {@code (:metaclass ...)} option the metaobject protocol's generics);</li>
  * <li>the pass bails (prunes nothing) when a live form names a runtime
  * {@code load}/{@code require} -- loaded code can call anything by name. The CLI
  * additionally skips the pass under {@code --dynamic} (late binding can resolve any name
@@ -92,7 +99,7 @@ import org.jspecify.annotations.Nullable;
  * qualified name at runtime from computed strings and invokes it through the eval family
  * ({@code eval}/{@code apply}/computed {@code fboundp}) gets the ordinary "undefined
  * function" error for a pruned function; compile with {@code --dynamic} (or
- * {@code --no-prune}) to keep every definition.
+ * {@code --no-prune}) to keep every library definition.
  *
  * <p>
  * Analysis runs on a {@link PackageResolver#resolveProgram(List) resolved} copy of the
@@ -111,47 +118,34 @@ public final class LibraryDefunPruner {
 	}
 
 	/**
-	 * Drops the library definitions unreachable from the program, whose own definitions
-	 * stay. Returns the program unchanged when nothing can be pruned (no library
-	 * definitions present, or a live form names {@code load} or {@code require}).
+	 * Drops the library definitions unreachable from the program. Returns the program
+	 * unchanged when nothing can be pruned (no library definitions present, or a live
+	 * form names {@code load} or {@code require}).
 	 * @param program the top-level forms, after load inlining, user-macro expansion and
 	 * every library splice pre-pass
 	 * @return the program with unreachable library definitions removed
 	 */
 	public static List<LispVal> prune(List<LispVal> program) {
-		return prune(program, false);
+		return prune(program, null);
 	}
 
 	/**
-	 * {@link #prune(List)}, the program's own definitions among the candidates.
-	 * @param program the top-level forms, after load inlining, user-macro expansion and
-	 * every library splice pre-pass
-	 * @param own whether to drop what the program defines itself and nothing live names;
-	 * where a live form can make a name out of data, it all stays
-	 * @return the program with unreachable definitions removed
-	 */
-	public static List<LispVal> prune(List<LispVal> program, boolean own) {
-		return prune(program, own, null);
-	}
-
-	/**
-	 * What nothing live reaches of a Common Lisp program and of the systems it loads,
-	 * dropped ahead of the library splices: each splices what the program names, and an
-	 * evaluator's references are every function there is, so a dead definition would put
-	 * them in the program as roots. The libraries' own definitions are {@link #prune}'s,
-	 * and so is all this cannot judge: a shim, whose definitions the splices look for; a
-	 * {@code defstruct}; and the program's own where a live form can make a name, a
-	 * mention of a function of {@code uiop} or {@code asdf} included.
+	 * What nothing live reaches of the systems a program loads, dropped ahead of the
+	 * library splices: each splices what the program names, and an evaluator's references
+	 * are every function there is, so a dead definition would put them in the program as
+	 * roots. The bundled libraries' definitions are {@link #prune}'s, and so is what this
+	 * cannot judge: a shim, whose definitions the splices look for, and a
+	 * {@code defstruct}.
 	 * @param program the top-level forms, after load inlining and user-macro expansion
 	 * @param macros the macros the expansion consumed: an evaluator can run one, and what
 	 * its expander calls is spelled nowhere else
 	 * @return the program without them, its system brackets kept
 	 */
 	public static List<LispVal> pruneAhead(List<LispVal> program, UserMacroRows macros) {
-		return prune(program, true, macros);
+		return prune(program, macros);
 	}
 
-	private static List<LispVal> prune(List<LispVal> program, boolean own, @Nullable UserMacroRows macros) {
+	private static List<LispVal> prune(List<LispVal> program, @Nullable UserMacroRows macros) {
 		boolean ahead = macros != null;
 		// A macro-produced top-level (progn (defun ...) ...) hides its definitions from
 		// this pass -- definitionName returns null for a progn, so the whole block is a
@@ -162,7 +156,7 @@ public final class LibraryDefunPruner {
 		List<LispVal> forms = flattened;
 		Provenance provenance = Provenance.scan(forms);
 		Predicate<String> bundled = ahead ? name -> false : BundledDefinitions::defines;
-		if (!own && !provenance.hasSystems() && !hasBundledDefinition(forms, bundled) && !hasBundledDefstruct(forms)) {
+		if (!provenance.hasSystems() && !hasBundledDefinition(forms, bundled) && !hasBundledDefstruct(forms)) {
 			// Nothing this pass could remove (the common case: a program that splices no
 			// library at all). Return the caller's list, not the flattened copy.
 			return program;
@@ -223,12 +217,12 @@ public final class LibraryDefunPruner {
 		Map<String, List<Integer>> defsByName = new HashMap<>();
 		Map<Integer, List<String>> keysByIndex = new HashMap<>();
 		Set<String> thirdParty = new HashSet<>();
+		Map<String, List<String>> classesByMember = new HashMap<>();
 		Set<String> protocolHeads = ahead ? Set.of() : BundledDefinitions.protocolHeads(resolved);
 		List<LispVal> analyzed = resolved;
-		OwnNames ownNames = OwnNames.of(resolved, own, bundled, provenance);
-		// The forms the third-party rules cover: a system's, and the program's own.
+		// The forms the third-party rules cover.
 		Provenance origins = provenance;
-		IntPredicate traced = i -> origins.isPrunableSystem(i) && !(ahead && origins.isShim(i)) || ownNames.holds(i);
+		IntPredicate traced = i -> origins.isPrunableSystem(i) && !(ahead && origins.isShim(i));
 		Candidates closCandidates = Candidates.collect(resolved,
 				i -> traced.test(i)
 						|| !protocolHeads.isEmpty() && protocolHeads.contains(BundledDefinitions.head(analyzed.get(i))),
@@ -278,6 +272,11 @@ public final class LibraryDefunPruner {
 				defsByName.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
 			}
 			keysByIndex.put(i, keys);
+			List<String> classNames = LispMacroExpander.classDefinedNames(resolved.get(i));
+			if (classNames != null) {
+				classesByMember.computeIfAbsent(LispSymbol.memberName(classNames.get(0)), k -> new ArrayList<>())
+					.addAll(PackageRegistry.spellings(classNames.get(0)));
+			}
 		}
 		if (defsByName.isEmpty() && closCandidates.methodGates().isEmpty()) {
 			return whole;
@@ -287,7 +286,11 @@ public final class LibraryDefunPruner {
 			exact.addAll(gates.allGateNames());
 			thirdParty.addAll(gates.genericNames());
 		}
-		Prunable prunable = Prunable.of(exact, bundled, thirdParty, NameTemplates.of(resolved));
+		Prunable prunable = Prunable.of(exact, bundled, thirdParty, classesByMember, NameTemplates.of(resolved));
+		// A candidate outside a third-party system is rontolisp's own Lisp.
+		Prunable inOwnLisp = prunable.withClassesNamedInFull();
+		IntFunction<Prunable> namesAt = i -> origins.isShim(i) || !origins.isPrunableSystem(i)
+				&& (keysByIndex.containsKey(i) || closCandidates.methodGates().containsKey(i)) ? inOwnLisp : prunable;
 		// Fixpoint from the roots (every top-level form that is not a prunable
 		// definition): a definition is kept iff its name is referenced from a kept form,
 		// transitively; a defmethod is kept iff its gates are satisfied (see
@@ -317,7 +320,7 @@ public final class LibraryDefunPruner {
 					&& !isDeclamation(resolved.get(i))
 					&& LispMacroExpander.structDefinitionPayload(resolved.get(i)) == null) {
 				GateContext ctx = gateContext(i, provenance, instantiatorGates);
-				collectReferences(resolved.get(i), prunable, roots, ctx);
+				collectReferences(resolved.get(i), namesAt.apply(i), roots, ctx);
 				if (ctx != null) {
 					rootArms.addAll(ctx.collected);
 				}
@@ -373,7 +376,7 @@ public final class LibraryDefunPruner {
 		// prunable specializer) is a root: kept and scanned like any other root form.
 		for (Map.Entry<Integer, MethodGates> method : closCandidates.methodGates().entrySet()) {
 			if (method.getValue().satisfiedBy(live) && keptMethods.add(method.getKey())) {
-				enqueueReferences(resolved.get(method.getKey()), prunable, live, queue, Set.of(),
+				enqueueReferences(resolved.get(method.getKey()), namesAt.apply(method.getKey()), live, queue, Set.of(),
 						gateContext(method.getKey(), provenance, instantiatorGates), armsByGate, allArms);
 			}
 		}
@@ -382,6 +385,13 @@ public final class LibraryDefunPruner {
 		// The live forms' facts are read once and grow as forms go live (rootSynthesized)
 		LispPreludeLibrary.Spellings spelled = LispPreludeLibrary.Spellings.among(SymbolCensus.of(resolved), true);
 		LateHelpers helpers = LateHelpers.of(resolved, defsByName.keySet());
+		PackageWalks walks = new PackageWalks(ahead ? Set.of()
+				: keysByIndex.entrySet()
+					.stream()
+					.filter(definition -> origins.isShim(definition.getKey()))
+					.flatMap(definition -> definition.getValue().stream())
+					.collect(Collectors.toSet()),
+				resolver);
 		boolean[] walkedLive = new boolean[resolved.size()];
 		boolean grows = true;
 		while (grows) {
@@ -401,7 +411,7 @@ public final class LibraryDefunPruner {
 							// :include parent, a specializer) are not the form's own keys
 							// and still count.
 							List<String> ownKeys = closCandidates.keysAt(index);
-							enqueueReferences(resolved.get(index), prunable, live, queue,
+							enqueueReferences(resolved.get(index), namesAt.apply(index), live, queue,
 									ownKeys == null ? Set.of() : Set.copyOf(ownKeys),
 									gateContext(index, provenance, instantiatorGates), armsByGate, allArms);
 						}
@@ -413,7 +423,7 @@ public final class LibraryDefunPruner {
 						MethodGates gates = closCandidates.methodGates().get(index);
 						if (gates != null && !keptMethods.contains(index) && gates.satisfiedBy(live)) {
 							keptMethods.add(index);
-							enqueueReferences(resolved.get(index), prunable, live, queue, Set.of(),
+							enqueueReferences(resolved.get(index), namesAt.apply(index), live, queue, Set.of(),
 									gateContext(index, provenance, instantiatorGates), armsByGate, allArms);
 						}
 					}
@@ -437,32 +447,10 @@ public final class LibraryDefunPruner {
 				return whole;
 			}
 			grows = !ahead && rootSynthesized(newForms, live, queue, rooted, spelled, helpers);
-			Set<String> literals = new HashSet<>();
-			boolean arrive = ownNames.arriveFrom(newForms, live, literals, ahead);
-			for (String literal : literals) {
-				List<String> named = prunable.thirdPartyByMember().get(LispSymbol.memberName(literal));
-				if (named != null) {
-					for (String name : named) {
-						if (live.add(name)) {
-							queue.add(name);
-						}
-					}
+			for (String name : walks.reachedBy(newForms)) {
+				if (live.add(name)) {
+					queue.add(name);
 				}
-			}
-			if (arrive) {
-				// Every definition of the program is a root then, its methods whatever
-				// they specialize on.
-				ownNames.forEach(index -> {
-					for (String key : keysByIndex.getOrDefault(index, List.of())) {
-						if (live.add(key)) {
-							queue.add(key);
-						}
-					}
-					if (closCandidates.methodGates().containsKey(index) && keptMethods.add(index)) {
-						enqueueReferences(analyzed.get(index), prunable, live, queue, Set.of());
-					}
-				});
-				grows = true;
 			}
 			grows |= !queue.isEmpty();
 		}
@@ -634,116 +622,6 @@ public final class LibraryDefunPruner {
 	}
 
 	/**
-	 * The definitions of the program itself, which the third-party rules cover while no
-	 * live form can make a name out of data. A library's definition only a name made so
-	 * reaches is the documented carve-out; a program calls its own
-	 * ({@code (funcall (intern (string-upcase (read-line))))}), so all of them stay where
-	 * a live form reads data, makes a symbol of a string this compile does not see, or
-	 * takes one out of a package's symbols.
-	 */
-	private static final class OwnNames {
-
-		private final BitSet indexes;
-
-		private final List<LispVal> live = new ArrayList<>();
-
-		private boolean arrived;
-
-		private OwnNames(BitSet indexes) {
-			this.indexes = indexes;
-		}
-
-		static OwnNames of(List<LispVal> resolved, boolean candidates, Predicate<String> bundled,
-				Provenance provenance) {
-			BitSet indexes = new BitSet();
-			for (int i = 0; candidates && i < resolved.size(); i++) {
-				if (!provenance.isMarker(i) && !provenance.insideSystem(i)
-						&& definesOwn(resolved.get(i), name -> isOwn(name) && !bundled.test(name))) {
-					indexes.set(i);
-				}
-			}
-			return new OwnNames(indexes);
-		}
-
-		boolean holds(int index) {
-			return this.indexes.get(index);
-		}
-
-		void forEach(IntConsumer action) {
-			this.indexes.stream().forEach(action);
-		}
-
-		/**
-		 * Whether the forms gone live are the first to let any name arrive.
-		 * @param literals receives the names they make of a string they hold, each a
-		 * reference to that name alone
-		 * @param ahead whether the library definitions they call are still to be spliced
-		 */
-		boolean arriveFrom(List<LispVal> newForms, Set<String> live, Set<String> literals, boolean ahead) {
-			if (this.arrived || this.indexes.isEmpty()) {
-				return false;
-			}
-			this.live.addAll(newForms);
-			this.arrived = RuntimeNameProducers.anyNameResolvable(newForms)
-					|| RuntimeNameProducers.anySymbolBuilderOfUnseenName(newForms, literals)
-					|| SymbolCensus.apart(newForms).holds(BoundaryType.S_EXPR.designator())
-					|| ahead && EvalReferences.readsNames(SymbolCensus.apart(newForms))
-					|| live.contains(LispNames.SPLIT_PACKED_INTERNAL) && walksPackages();
-			return this.arrived;
-		}
-
-		private boolean walksPackages() {
-			SymbolCensus census = SymbolCensus.apart(this.live);
-			return !RuntimeNameProducers.tableReaders(called -> {
-				Set<String> callers = new HashSet<>();
-				for (LispVal form : census.formsHolding(0, called)) {
-					String caller = BundledDefinitions.definitionName(form);
-					if (caller != null && !caller.equals(called)) {
-						callers.add(caller);
-					}
-				}
-				return callers;
-			}).isEmpty();
-		}
-
-		private static boolean definesOwn(LispVal form, Predicate<String> own) {
-			String name = BundledDefinitions.definitionName(form);
-			if (name != null) {
-				return own.test(name);
-			}
-			if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
-				return false;
-			}
-			switch (op.memberName()) {
-				case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION -> {
-					List<String> names = LispMacroExpander.classDefinedNames(form);
-					return names != null && !names.isEmpty() && own.test(names.get(0));
-				}
-				case LispNames.DEFSTRUCT -> {
-					LispMacroExpander.StructDefinedNames summary = LispMacroExpander.defstructDefinedNames(form);
-					return summary != null && own.test(summary.structName());
-				}
-				case LispNames.DEFGENERIC, LispNames.DEFMETHOD -> {
-					String generic = LispMacroExpander.prunableGenericName(form);
-					return generic != null && own.test(generic) || LispNames.DEFMETHOD.equals(op.memberName())
-							&& LispMacroExpander.defmethodSpecializerNames(form).stream().anyMatch(own);
-				}
-				default -> {
-					return false;
-				}
-			}
-		}
-
-		/** Whether a name is none of {@code cl}'s, the implementation's or a keyword. */
-		private static boolean isOwn(String name) {
-			PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
-			return qualified != null ? !PackageRegistry.isBuiltinPackageName(qualified.pkg())
-					: !name.startsWith(":") && !PackageRegistry.isClSymbol(name) && !ImplementationNames.contains(name);
-		}
-
-	}
-
-	/**
 	 * The definitions no call of the program spells and a backend chooses by their being
 	 * there: dropped while a live form needs them, they would turn an answer into another
 	 * with no undefined function to say so.
@@ -776,6 +654,107 @@ public final class LibraryDefunPruner {
 			}
 			return reached;
 		}
+	}
+
+	/**
+	 * What the walks of a package's symbols refer to: {@code do-external-symbols},
+	 * {@code loop}'s {@code being the symbols} and {@code apropos-list} hand the program
+	 * symbols no form spells, which it calls or asks for their class. A walk that says
+	 * its package refers to the symbols of that one, any other to every name here.
+	 *
+	 * @param names the names of the shims' definitions; one of a third-party system, or
+	 * of rontolisp's libraries beside the program, a walk does not keep
+	 * @param packages the program's packages
+	 */
+	private record PackageWalks(Set<String> names, PackageResolver packages) {
+
+		Set<String> reachedBy(List<LispVal> forms) {
+			Set<String> reached = new LinkedHashSet<>();
+			if (!this.names.isEmpty()) {
+				for (LispVal form : forms) {
+					LispTrees.anyCons(form, cell -> {
+						reached.addAll(handedOutBy(cell));
+						return false;
+					});
+				}
+				reached.retainAll(this.names);
+			}
+			return reached;
+		}
+
+		/**
+		 * The names a walk hands out whose operator, or {@code loop} word, heads the
+		 * cell.
+		 */
+		private Collection<String> handedOutBy(LispCons cell) {
+			String head = memberName(cell);
+			return switch (head) {
+				// (do-symbols (var package result) ...)
+				case LispNames.DO_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS ->
+					symbolsOf(car(tail(car(tail(cell, 1)), 1)), LispNames.DO_EXTERNAL_SYMBOLS.equals(head));
+				case LispNames.DO_ALL_SYMBOLS, LispNames.WITH_PACKAGE_ITERATOR, LispNames.FIND_ALL_SYMBOLS,
+						LispNames.APROPOS, LispNames.APROPOS_LIST ->
+					this.names;
+				// (loop ... being the external-symbols of package ...)
+				case "BEING" -> {
+					String symbols = memberName(tail(cell, 2));
+					if (!EvalMacroRows.packageWalkWords().contains(symbols)) {
+						yield Set.of();
+					}
+					String preposition = memberName(tail(cell, 3));
+					boolean said = "OF".equals(preposition) || "IN".equals(preposition);
+					yield symbolsOf(said ? car(tail(cell, 4)) : null, symbols.startsWith("EXTERNAL"));
+				}
+				default -> Set.of();
+			};
+		}
+
+		/**
+		 * The symbols of the package a walk says; every name here when it says none this
+		 * compile knows.
+		 */
+		private Collection<String> symbolsOf(@Nullable LispVal designator, boolean external) {
+			String name = literalDesignator(designator);
+			if (name == null || this.packages.programHasLocalNicknames()) {
+				return this.names;
+			}
+			try {
+				return (external ? this.packages.externalSymbols(name) : this.packages.accessibleSymbols(name)).stream()
+					.map(LispSymbol::name)
+					.toList();
+			}
+			catch (LispPackageException ex) {
+				return this.names;
+			}
+		}
+
+		private static @Nullable String literalDesignator(@Nullable LispVal designator) {
+			if (designator instanceof LispString name) {
+				return name.value();
+			}
+			if (designator instanceof LispCons quote && LispNames.isQuote(memberName(quote))) {
+				return car(quote.cdr()) instanceof LispSymbol name ? name.memberName() : null;
+			}
+			return designator instanceof LispSymbol name && name.isKeyword() ? name.memberName() : null;
+		}
+
+		private static @Nullable LispVal tail(@Nullable LispVal list, int index) {
+			LispVal rest = list;
+			for (int i = 0; i < index && rest instanceof LispCons cell; i++) {
+				rest = cell.cdr();
+			}
+			return rest;
+		}
+
+		private static @Nullable LispVal car(@Nullable LispVal list) {
+			return list instanceof LispCons cell ? cell.car() : null;
+		}
+
+		/** The name of the symbol a list starts with, without its package; else empty. */
+		private static String memberName(@Nullable LispVal list) {
+			return car(list) instanceof LispSymbol symbol ? symbol.memberName() : "";
+		}
+
 	}
 
 	/** The gate-scan context for a form, or null when arm gating cannot apply to it. */
@@ -877,14 +856,34 @@ public final class LibraryDefunPruner {
 	private static final Set<String> BUNDLED_STRUCT_PACKAGES = Set.of(LispNames.TORCH_PKG, LispNames.LINALG_PKG,
 			LispNames.VEC_PKG);
 
+	/** The {@code defclass} option that injects the metaobject runtime. */
+	private static final String METACLASS_OPTION = ":METACLASS";
+
 	/**
-	 * The {@code closer-mop} generics the metaclass driver calls on a user metaclass --
-	 * exactly the ones {@code macro/mop-protocol.lisp} gives a system default method.
+	 * The {@code closer-mop} generics that runtime calls to define a class of a metaclass
+	 * and to reach its slots, a {@code setf} function under its place's name. It is
+	 * injected behind this pass, so no program spells the calls: they are those its
+	 * source defines a system method of, read for the first program that needs them.
 	 */
-	private static final Set<String> METACLASS_PROTOCOL_GENERICS = Set.of(LispNames.VALIDATE_SUPERCLASS,
-			LispNames.DIRECT_SLOT_DEFINITION_CLASS, LispNames.EFFECTIVE_SLOT_DEFINITION_CLASS,
-			LispNames.COMPUTE_EFFECTIVE_SLOT_DEFINITION, LispNames.FINALIZE_INHERITANCE,
-			LispNames.ENSURE_CLASS_USING_CLASS);
+	private static final class MetaobjectGenerics {
+
+		static final Set<String> NAMES = names();
+
+		private static Set<String> names() {
+			Set<String> names = new HashSet<>();
+			for (List<LispVal> runtime : List.of(MopProtocol.forms(), SlotProtocol.forms())) {
+				for (LispVal form : runtime) {
+					String generic = Candidates.isOperatorForm(form, LispNames.DEFMETHOD)
+							? LispMacroExpander.prunableGenericName(form) : null;
+					if (generic != null && generic.startsWith(LispNames.CLOSER_MOP_PKG + ":")) {
+						names.add(generic);
+					}
+				}
+			}
+			return Set.copyOf(names);
+		}
+
+	}
 
 	/**
 	 * Whether any top-level form is a bundled-library {@code defstruct} (a defstruct
@@ -1365,7 +1364,7 @@ public final class LibraryDefunPruner {
 				}
 				else if (isOperatorForm(form, LispNames.DEFCLASS) || isOperatorForm(form, LispNames.DEFINE_CONDITION)) {
 					if (subclassEnumeration || (isOperatorForm(form, LispNames.DEFCLASS)
-							&& LispMacroExpander.defclassHasOption(form, ":METACLASS"))) {
+							&& LispMacroExpander.defclassHasOption(form, METACLASS_OPTION))) {
 						continue;
 					}
 					List<String> names = LispMacroExpander.classDefinedNames(form);
@@ -1415,17 +1414,18 @@ public final class LibraryDefunPruner {
 					continue;
 				}
 				boolean clProtocolName = PackageRegistry.isClSymbol(LispSymbol.memberName(generic))
-						|| isMetaclassProtocolGeneric(generic) || ahead && isLibraryGeneric(generic);
+						|| ahead && isLibraryGeneric(generic);
 				List<String> genericGate = clProtocolName ? List.of() : PackageRegistry.spellings(generic);
 				// The specializer gate needs the generic's method set to be closed: it
 				// holds for a generic the trees own (its defgeneric is a candidate, so a
-				// live name keeps a dispatcher even when every method is gated away) and
-				// for a CL protocol name (the built-in behavior is the dispatcher of
-				// last resort). A method-only local generic keeps its methods once the
-				// name is live, or a live call site would compile against no definition
-				// at all.
+				// live name keeps a dispatcher even when every method is gated away), for
+				// a CL protocol name (the built-in behavior is the dispatcher of last
+				// resort) and for one the metaobject runtime calls (it has the system
+				// method). A method-only local generic keeps its methods once the name is
+				// live, or a live call site would compile against no definition at all.
 				List<List<String>> specializerGates = new ArrayList<>();
-				if (clProtocolName || PackageRegistry.spellings(generic).stream().anyMatch(ownedGenerics::contains)) {
+				if (clProtocolName || isMetaobjectGeneric(generic)
+						|| PackageRegistry.spellings(generic).stream().anyMatch(ownedGenerics::contains)) {
 					for (String specializer : LispMacroExpander.defmethodSpecializerNames(resolved.get(i))) {
 						List<String> gate = gateBySpelling.get(specializer);
 						if (gate != null) {
@@ -1470,16 +1470,11 @@ public final class LibraryDefunPruner {
 			}
 		}
 
-		/**
-		 * Whether the generic is one of the {@code closer-mop} metaclass protocol
-		 * generics the ensure-class driver ({@code macro/mop-protocol.lisp}) calls
-		 * itself. Like a CL protocol name, no textual reference reaches them, so a method
-		 * on one is gated by its specializers alone.
-		 */
-		private static boolean isMetaclassProtocolGeneric(String generic) {
+		/** Whether the generic is one of {@link MetaobjectGenerics#NAMES}. */
+		private static boolean isMetaobjectGeneric(String generic) {
 			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(generic);
 			return qn != null && LispNames.CLOSER_MOP_PKG.equals(qn.pkg())
-					&& METACLASS_PROTOCOL_GENERICS.contains(qn.member());
+					&& MetaobjectGenerics.NAMES.contains(PackageRegistry.qualify(qn.pkg(), qn.member()));
 		}
 
 		private static boolean isLibraryGeneric(String generic) {
@@ -1614,13 +1609,17 @@ public final class LibraryDefunPruner {
 	 * uninterned {@code '#:foo} designator and a whole string literal
 	 * ({@code (find-symbol
 	 * "FOO" :pkg)}, which is folded at codegen time, after this pass)
+	 * @param classesByMember member name -> the classes with that member, in both
+	 * spellings, for the symbol of another package that names one
+	 * ({@link ClosRegistry#findClass})
 	 * @param templates the names the program's {@code intern}s assemble
 	 */
 	private record Prunable(Set<String> exact, String[] scanned, boolean[] scannedQualified,
-			Map<String, List<String>> thirdPartyByMember, NameTemplates templates) {
+			Map<String, List<String>> thirdPartyByMember, Map<String, List<String>> classesByMember,
+			NameTemplates templates) {
 
 		static Prunable of(Set<String> all, Predicate<String> bundled, Set<String> thirdParty,
-				NameTemplates templates) {
+				Map<String, List<String>> classesByMember, NameTemplates templates) {
 			Set<String> scanned = new HashSet<>();
 			for (String name : all) {
 				if (bundled.test(name)) {
@@ -1636,7 +1635,13 @@ public final class LibraryDefunPruner {
 			for (int i = 0; i < names.length; i++) {
 				qualified[i] = names[i].indexOf(':') >= 0;
 			}
-			return new Prunable(Set.copyOf(all), names, qualified, byMember, templates);
+			return new Prunable(Set.copyOf(all), names, qualified, byMember, classesByMember, templates);
+		}
+
+		/** These, where a class is always named in full. */
+		Prunable withClassesNamedInFull() {
+			return new Prunable(this.exact, this.scanned, this.scannedQualified, this.thirdPartyByMember, Map.of(),
+					this.templates);
 		}
 
 		/**
@@ -1689,7 +1694,8 @@ public final class LibraryDefunPruner {
 	 * The definitions a name reaches through code made after this pass: what the
 	 * expansion of a macro calls, and what a backend's lowering of an operator calls
 	 * where the program carries it. usocket's stand beside its expansions
-	 * ({@link LispMacroExpander#usocketExpansionCalls}).
+	 * ({@link LispMacroExpander#usocketExpansionCalls}), the metaobject runtime's are
+	 * read off its source ({@link MetaobjectGenerics}).
 	 */
 	private static final Map<String, List<String>> LATE_CALLEES = lateCallees();
 
@@ -1793,6 +1799,13 @@ public final class LibraryDefunPruner {
 					}
 					addAll(LATE_CALLEES.get(name), out);
 					out.addAll(LispMacroExpander.usocketExpansionCalls(name));
+					if (METACLASS_OPTION.equals(name)) {
+						out.addAll(MetaobjectGenerics.NAMES);
+					}
+					List<String> classes = prunable.classesByMember().get(sym.unqualifiedName());
+					if (classes != null && !classes.contains(name)) {
+						out.addAll(classes);
+					}
 				}
 				case LispString str -> {
 					// Match case-insensitively: the reader upcases, so a lowercase source
@@ -1948,7 +1961,7 @@ public final class LibraryDefunPruner {
 			return false;
 		}
 		return cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol
-				&& !LispMacroExpander.defclassHasOption(cons, ":METACLASS");
+				&& !LispMacroExpander.defclassHasOption(cons, METACLASS_OPTION);
 	}
 
 	/**
