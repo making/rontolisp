@@ -260,6 +260,13 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 			List.of(), List.of(), 0);
 
 	/**
+	 * The names of the {@link Kind#OPAQUE} layouts: what their values print, whether the
+	 * program spells it or not.
+	 */
+	public static final java.util.Set<String> OPAQUE_NAMES = java.util.Set.of(STREAM.printName(), READTABLE.printName(),
+			RANDOM_STATE.printName());
+
+	/**
 	 * The reserved {@link #STREAM} cell the wasm backends' {@code close} sets to t, and
 	 * that their {@code open-stream-p} and a second {@code close} read
 	 * ({@code .kb/read-load-streams.md}, "A stream is a VALUE, not a handle"). The

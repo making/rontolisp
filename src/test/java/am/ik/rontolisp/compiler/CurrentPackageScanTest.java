@@ -130,53 +130,94 @@ class CurrentPackageScanTest {
 	}
 
 	@Test
-	void aProgramThatStaysInAClUserItWidenedHasOneFunctionToldWhatPrintsBare() {
+	void aProgramThatPrintsByItsPackagesAloneIsToldWhatPrintsBareAndHasNoWalk() {
 		String packages = "(defpackage :lib (:use :cl) (:export #:a #:b)) (defpackage :own (:export #:b #:c))";
 		String use = packages + "(use-package :lib)";
+		String walk = "(DEFUN %PRINT-CASED (X E) X)";
 		// Nothing to tell: a cl-user as it was, none of the symbols it has come to read
-		// printed, no prin1, another package current, or a walk that goes by *package*.
+		// printed, no prin1, or another package current for a library alone.
 		for (String source : List.of(packages + "(print 'lib:a)", use + "(print '(own:c lib::d d))", use + "(princ 'a)",
-				use + "(in-package :own) (print 'lib:a)",
-				use + "(defun %print-cased (x e) x) (print (list *package* 'a))")) {
-			assertThat(clUserPrinterOf(source)).as(source).isEmpty();
+				use + "(in-package :own) (print 'lib:a)", packages + walk + "(print (list *package* 'lib:a))")) {
+			assertThat(printerOf(source)).as(source).isEmpty();
 		}
-		// The symbols themselves where the program can print no other.
-		assertThat(clUserPrinterOf(use + "(print '(a own:c))")).containsExactly("(DEFVAR %PC-ASKING NIL)",
-				"(DEFUN %PC-ASK (%PC-X) (PROG1 %PC-ASKING (SETQ %PC-ASKING %PC-X)))", """
-						(DEFUN %PRINT-CASED (%PC-X %PC-ESC) (IF %PC-ESC (PROGN (SETQ %PC-ASKING 1) \
-						(PROG1 (%PRIN1-TO-STRING %PC-X) (SETQ %PC-ASKING NIL))) (%PRINC-TO-STRING %PC-X)))""", """
-						(DEFUN %PC-BARE-P (%PB-SYMBOL) (IF %PC-ASKING \
-						(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE LIB:A)) %PB-SYMBOL NIL) NIL))""");
+		// The symbols themselves where the program can print no other, whether or not it
+		// reads *package*.
+		for (String source : List.of("(print '(a own:c))", walk + "(print (list *package* 'a 'own:c))")) {
+			assertThat(printerOf(use + source)).as(source)
+				.containsExactly("(DEFVAR %PC-ASKING NIL)",
+						"(DEFUN %PC-ASK (%PC-X) (PROG1 %PC-ASKING (SETQ %PC-ASKING %PC-X)))", """
+								(DEFUN %PRINT-CASED (%PC-X %PC-ESC) (IF %PC-ESC (PROGN (SETQ %PC-ASKING 1) \
+								(PROG1 (%PRIN1-TO-STRING %PC-X) (SETQ %PC-ASKING NIL))) (%PRINC-TO-STRING %PC-X)))""",
+						"""
+								(DEFUN %PC-BARE-P (%PB-SYMBOL) (IF %PC-ASKING \
+								(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE LIB:A)) %PB-SYMBOL NIL) NIL))""");
+		}
 		// Else the packages used, the symbols the rule has wrong ahead of them; from the
 		// form on that widened cl-user, where one ahead of it prints.
-		assertThat(clUserPrinterOf(packages + """
+		assertThat(printerOf(packages + """
 				(print 'lib:a) (shadowing-import 'own:b) (use-package :lib)
 				(defun %print-cased (x e) x) (print (list 'b 'lib:b (intern (f) :lib)))
 				""")).containsExactly("(DEFVAR %PC-WIDENED NIL)", """
 				(DEFUN %PC-BARE-P (%PB-SYMBOL %PB-QUALIFIER) (IF %PC-WIDENED \
 				(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE OWN:B)) %PB-SYMBOL \
 				(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE LIB:B)) NIL \
-				(IF %PB-QUALIFIER (IF (STRING= %PB-QUALIFIER "LIB") %PB-SYMBOL NIL) NIL))) NIL))""",
+				(IF %PB-QUALIFIER (IF (STRING= %PB-QUALIFIER "LIB") %PB-SYMBOL NIL) NIL))) NIL))""", walk,
 				"(PRINT 'LIB:A) T (SETQ %PC-WIDENED 1) T");
+		// A value is asked for by the functions it reaches.
+		String functions = "(defun show (x) (print x)) (defun call (f x) (funcall f x)) (defun make () (list 1))";
+		assertThat(printerOf(packages + functions + "(defvar *a* (call #'show 'lib:a)) (use-package :lib) (print 'a)"))
+			.contains("(DEFVAR %PC-WIDENED NIL)");
+		assertThat(printerOf(packages + functions + "(defvar *a* (make)) (use-package :lib) (print 'a)")).hasSize(4)
+			.doesNotContain("(DEFVAR %PC-WIDENED NIL)");
+		// In a package of its own: the value of *package*, compared with the qualifier,
+		// is all where the package uses cl and the program spells no other symbol.
+		String app = packages + "(defpackage :app (:use :cl :lib) (:import-from :own #:c) (:shadow #:b #:car))" + walk;
+		List<String> asking = List.of("(DEFVAR %PC-PACKAGE NIL)",
+				"(DEFUN %PC-ASK (%PC-X) (PROG1 %PC-PACKAGE (SETQ %PC-PACKAGE %PC-X)))", """
+						(DEFUN %PRINT-CASED (%PC-X %PC-ESC) (IF %PC-ESC (PROGN (SETQ %PC-PACKAGE *PACKAGE*) \
+						(PROG1 (%PRIN1-TO-STRING %PC-X) (SETQ %PC-PACKAGE NIL))) (%PRINC-TO-STRING %PC-X)))""");
+		assertThat(printerOf(app + "(in-package :lib) (print '(a d own:c car))")).isEqualTo(asking);
+		// Beside it the packages used and the symbols the rule has wrong, compared with
+		// where they are few.
+		List<String> answers = new ArrayList<>(asking);
+		answers.add("""
+				(DEFUN %PC-BARE-P (%PB-SYMBOL %PB-OWN %PB-QUALIFIER) \
+				(IF (IF (EQ %PC-PACKAGE :APP) (EQ %PB-SYMBOL (%UNSPELLED-QUOTE OWN:C)) NIL) %PB-SYMBOL \
+				(IF (IF (EQ %PC-PACKAGE :APP) (EQ %PB-SYMBOL (%UNSPELLED-QUOTE LIB:B)) NIL) NIL \
+				(IF %PB-OWN %PB-OWN (IF %PB-QUALIFIER (IF (IF (EQ %PC-PACKAGE :APP) \
+				(STRING= %PB-QUALIFIER "LIB") NIL) %PB-SYMBOL NIL) NIL)))))""");
+		answers.add("""
+				(DEFUN %PC-PREFIX (%PB-SYMBOL) (IF %PC-PACKAGE \
+				(IF (IF (EQ %PC-PACKAGE :APP) (EQ %PB-SYMBOL (%UNSPELLED-QUOTE CAR)) NIL) "COMMON-LISP:" \
+				(IF (EQ %PC-PACKAGE :CL-USER) NIL \
+				(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE U)) "COMMON-LISP-USER::" NIL))) NIL))""");
+		assertThat(printerOf(app + "(in-package :app) (print '(a own:c b lib:b lib::d cl:car cl-user::u))"))
+			.isEqualTo(answers);
+		// The walk stays for a printer control, and where the raw prin1 cannot answer: a
+		// package without cl's names, one made at run time, one a computed value can name
+		// that is not in upper case, another STREAM than cl's, and a nickname.
+		for (String source : List.of("(in-package :app) (print (list *print-base* 'a))",
+				"(in-package :own) (cl:print 'b)", "(let ((*package* (make-package \"RUN\"))) (print 'a))",
+				"(defpackage \"low\" (:use :cl)) (let ((*package* (f))) (print 'a))",
+				"(defpackage :out (:use :cl) (:shadow #:stream)) (in-package :out) (print 'a)",
+				"(defpackage :nick (:use :cl) (:local-nicknames (:l :lib))) (in-package :nick) (print 'l:a)")) {
+			assertThat(printerOf(app + source)).as(source).containsExactly(walk);
+		}
 	}
 
-	// The definitions the compile paths add, and what they put into the program with the
-	// forms about it.
-	private static List<String> clUserPrinterOf(String program) {
+	// What of the program the compile paths make of one defines its printer, and the
+	// widening of cl-user with the forms about it.
+	private static List<String> printerOf(String program) {
 		PackageResolver resolver = new PackageResolver();
 		List<LispVal> resolved = resolver.resolveProgram(LispReader.readAllFromString(program));
-		List<LispVal> printing = ClUserPrinter.inject(resolved, resolver, false);
-		if (printing == resolved) {
-			return List.of();
-		}
-		List<String> forms = new ArrayList<>(printing.stream().map(LispVal::print).toList());
-		int definitions = forms.indexOf(resolved.get(0).print());
-		List<String> added = new ArrayList<>(forms.subList(0, definitions));
+		List<String> forms = PackagePrinter.inject(resolved, resolver, false).stream().map(LispVal::print).toList();
+		List<String> printer = new ArrayList<>(
+				forms.stream().filter(form -> form.matches("\\(DEF(VAR|UN) %P(C-|RINT-CASED ).*")).toList());
 		int widened = forms.indexOf("(SETQ %PC-WIDENED 1)");
 		if (widened >= 0) {
-			added.add(String.join(" ", forms.subList(widened - 2, widened + 2)));
+			printer.add(String.join(" ", forms.subList(widened - 2, widened + 2)));
 		}
-		return added;
+		return printer;
 	}
 
 	private static boolean leavesClUser(String program) {

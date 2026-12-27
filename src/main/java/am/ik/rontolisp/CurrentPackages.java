@@ -18,4 +18,12 @@ public record CurrentPackages(Set<String> named, boolean any, boolean unspelledN
 	/** The upcased name of the package no registry holds. */
 	public static final String KEYWORD = "KEYWORD";
 
+	/**
+	 * Whether no package but {@code cl-user} is ever current.
+	 * @return whether the program stays in it
+	 */
+	public boolean clUserAlone() {
+		return !this.any && this.named.stream().allMatch(LispNames.CL_USER_PKG::equals);
+	}
+
 }

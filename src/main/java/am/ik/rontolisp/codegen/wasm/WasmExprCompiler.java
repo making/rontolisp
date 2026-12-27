@@ -58,7 +58,7 @@ final class WasmExprCompiler {
 	 * printer-control variable; compiled as it always was otherwise -- the gate that
 	 * keeps every module using neither byte-identical -- but that the raw {@code prin1}
 	 * asks which symbols print bare in a program that has a function for it alone
-	 * ({@code compiler.ClUserPrinter}).
+	 * ({@code compiler.PackagePrinter}).
 	 */
 	private static void compilePrintOperator(LispCons cons, WasmLispCompiler.Ctx ctx, PrintOperator plain) {
 		LispVal hooked = LispMacroExpander.expandPrintObjectHook(cons, ctx.closRegistry, ctx.routesPrintControls());

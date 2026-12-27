@@ -128,7 +128,7 @@ loop prints both (`bitsSlot`): a loop and a return of their own for the bits are
 
 **Known gap (all seven):** a symbol inside a hash table, array of rank != 1 or packed float vector is
 neither cased nor truncated, and keeps its qualifier, which SBCL drops. The raw printers that ask about one
-(`compiler/ClUserPrinter`, below) do not ask for the elements of such an array, so the backends agree.
+(`compiler/PackagePrinter`, below) do not ask for the elements of such an array, so the backends agree.
 `%print-object-str`'s walk (`.kb/clos.md`) has the SAME guard and gap — read
 them together. A structure goes through one of the two: a program with a `print-object` route and a
 print control holds both, and its `%print-object-leaf` hands `%pc-walk` only atoms. Also inert: `*print-array*` nil,
@@ -221,50 +221,75 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   `packageTable`).
 - Table = rule + corrections. Rule: home is `(%princ-to-string *package*)`, or the current package
   uses the home and the colon is single (a package that uses nothing but `cl` has no row). Divergences
-  for symbols OCCURRING in the program bake per package into `extra` (`:import-from`, re-export, late
+  for symbols OCCURRING in the program (in quoted data alone, where it can print no name it does not
+  spell) bake per package into `extra` (`:import-from`, re-export, late
   `export`) and `excluded` (`:shadow`, an earlier used package exporting the same name, `unexport`); a
   run-time intern follows the rule alone (pin `internIntoAMissingPackageSignalsACatchablePackageError`).
   A bare spelling has its own lists, below.
 - Gate: `LispMacroExpander.printsUnderAPackage` — a top-level `in-package` leaving `cl-user`, or
-  any other mention of `*package*`. The prelude pulls the renderer for such a program only when a
+  any other mention of `*package*`. The prelude pulls the renderer for such a program (which
+  `compiler/PackagePrinter` drops again, below) only when a
   `prin1`-style conversion is in reach from the surface (`reachesPrin1FromTheSurface`). **Keying
   the route on the renderer being DEFINED matters:** a program the splice passed over must keep raw
   spellings, not call an absent renderer. Interpreter: `printControlsInEffect` is true outside
   pristine `cl-user` (`PackageResolver.currentPackageIsPristineClUser`); `princ` always takes the
   raw conversion. A program that stays in a `cl-user` it has not widened is byte-identical.
-- **A program that stays in a `cl-user` it has widened** (`use-package`, `import`, `shadowing-import`, `shadow`) needs no
-  table, no walk and no `*package*`: what `cl-user` reads is known when it compiles. `compiler/ClUserPrinter`
-  (both backends, right after `resolveProgram`) gives it one function, `%pc-bare-p`, which the symbol escape of
-  the raw `prin1` calls (`buildSymEscBody`, `buildSymEscGcBody`). `PackageResolver.widenedClUser` is the answer:
-  the printable symbols that print bare, where they are 8 at most and the program can print no other name; else
-  the rule and the corrections above for that one package. A program with a printer control of its own keeps the
-  walk, whose `%symbol-print-bare-p` is lowered onto the same function, and its raw `prin1` is as ever.
+- **A program with no printer control needs no walk: the raw `prin1` asks** (2026-12-28).
+  `compiler/PackagePrinter` (both backends, right after `resolveProgram`) drops the spliced walk and defines what
+  the symbol escape of the raw `prin1` calls (`buildSymEscBody`, `buildSymEscGcBody`):
+  - *In packages of its own*: `%pc-package` holds the value of `*package*` while a printing operator converts,
+    nil otherwise. The escape compares the qualifier with that name itself, so a package that uses `cl` alone
+    and prints its own symbols has no function more. `%pc-bare-p (symbol own [qualifier])` is the use lists and
+    the corrections of the table above, `%pc-prefix (symbol)` its bare half (a string to put in front), each
+    defined where the table says anything; 8 items or fewer are compared one by one, more are looked up.
+  - *In a `cl-user` it has widened* (`use-package`, `import`, `shadowing-import`, `shadow`), a mention of
+    `*package*` beside it or not: what `cl-user` reads is known when it compiles, so `%pc-asking` is a flag and
+    `%pc-bare-p` the whole answer (`PackageResolver.widenedClUser`: the printable symbols that print bare, where
+    they are 8 at most and the program can print no other name; else the rule and the corrections for that one
+    package). With a printer control the walk's `%symbol-print-bare-p` is lowered onto the same function, and the
+    raw `prin1` is as ever. A form ahead of the widening that can print, itself or through a function its value
+    reaches, makes the answer wait for it (`%pc-widened`).
+  - **The walk stays** for a printer control or the readable half (`walksForAPrinterControl`), and where the raw
+    `prin1` would have to convert or writes a name it does not ask about: a package made at run time, a
+    package-local nickname (the qualifier's own text), a package that reads no `cl`, or another `nil`, `t`,
+    `stream`, `readtable` or `random-state`, and one not named in upper case that a computed value can make
+    current. Linked classes keep it too (`JvmLinkage`: a class would have to agree with its host).
   - **The raw text is a symbol's identity** (`%symbol-home`, `%operator-named-p`) and what the implementation's
-    own reports spell, the interpreter's too (`CAR: The value LIB:FOO is not of type LIST`). So the function
-    answers only while `%pc-asking` is on, and a printing operator alone turns it on: on wasm around its own
+    own reports spell, the interpreter's too (`CAR: The value LIB:FOO is not of type LIST`). So the functions
+    answer only while the variable is on, and a printing operator alone turns it on: on wasm around its own
     conversion (`WasmPrintCompiler.emitConversion`; nothing the program wrote runs in there), elsewhere in a
     `%print-cased` of two arms, on the JVM by a `let`, as another thread may ask a `symbol-package` meanwhile.
+    The array printers turn it off through `%pc-ask` (a rank other than 1 keeps the qualifiers).
   - The gate is not `printsUnderAPackage`: a library definition's own mention of `*package*` (the prelude's
     `shadowing-import`) splices no walk and makes nothing but `cl-user` current
     (`CurrentPackageScan.leavesClUser`).
   - **Trap (wasm): `_prin1_to_str` and `_princ_to_str` are not re-entrant** (one capture flag, one cursor): what
     the raw `prin1` calls must convert nothing, so no `%prin1-to-string`, no computed `%symbol-name`, no
-    `string=` of a symbol. A `string=` of two strings is safe.
+    `string=` of a symbol. A `string=` of two strings and an `eq` of symbols are safe, a type name read off a
+    layout included (one string id).
   - The registry read is the final one, as the table's is: an `unuse-package` or `unintern` further down is not
-    told apart. A form ahead of the widening that can print makes the answer wait for it (`%pc-widened`).
-  - Unchanged: a program that prints no symbol `cl-user` has come to read or reaches no `prin1`, and linked
-    classes (`JvmLinkage`: a class would have to agree with its host). A symbol made at run time and spelled
-    nowhere that a BUILT-IN used package exports for another (`uiop`'s, whose homes are `UIOP/OS` and the like)
-    keeps its qualifier: too many to list.
-  - 2026-12-28, P1 raw / `gzip -9`: `(use-package :lib) (print 'foo)` 1,438 / 900 -> 1,514 / 950 (class 6,200 ->
-    8,534), where `(print *package*)` beside it, which takes the table and the walk, makes 8,169 / 4,078; nine
-    symbols, by the rule, in a program with no other `string=` 5,900 / 3,518 -> 6,485 / 3,766; one using `uiop`
-    and reading a name 315,421 / 114,319 -> 316,063 / 114,646. hello-clack, hello-ningle, httpbin, spring-di and
-    the rove program `examples/console/roman.lisp` are byte-identical.
-  - Pinned by the standalone ci-spec cases `a-cl-user-that-uses-a-package-prints-its-symbols-bare` and
-    `a-cl-user-that-uses-a-package-prints-its-symbols-bare-under-a-printer-control`,
-    `LonePackageOperationFixture`,
-    `CurrentPackageScanTest#aProgramThatStaysInAClUserItWidenedHasOneFunctionToldWhatPrintsBare`.
+    told apart.
+  - Unchanged: a program that stays in a `cl-user` as it was, prints no symbol `cl-user` has come to read or
+    reaches no `prin1`. A symbol made at run time and spelled nowhere that a BUILT-IN used package exports for
+    another (`uiop`'s, whose homes are `UIOP/OS` and the like) keeps its qualifier: too many to list.
+  - P1 raw / `gzip -9`: `(in-package :app) (print (list 'foo (car '(bar))))` 11,109 / 5,007 -> 2,423 / 1,343 (in
+    `cl-user` 2,230 / 1,240); `(use-package :lib) (print 'foo)` 1,509 / 942 (1,438 / 900 with the qualifier
+    left), with `(print *package*)` 8,169 / 4,071 -> 1,596 / 997. Workers: hello-clack 164,617 / 92,506 ->
+    163,032 / 91,649, hello-tiny-routes 172,247 / 97,042 -> 170,845 / 96,463, httpbin-clack 169,785 / 95,297 ->
+    168,310 / 94,435, httpbin-tiny-routes 186,039 / 104,085 -> 184,840 / 103,433, btc-ticker 168,793 / 94,596 ->
+    167,393 / 93,819, dog-relay 177,049 / 99,583 -> 175,551 / 98,888; `examples/net/hello-clack.lisp` as a
+    component 552,938 / 177,262 -> 547,766 / 175,129; the size report's `zlib` 87,242 / 34,053 -> 82,267 /
+    32,585. hello-ningle and httpbin-ningle (they print readably), httpbin, spring-di and the Java, Clojure and
+    Scheme examples measured: byte-identical.
+  - 330 ci-spec cases compiled one by one (every standalone one, every one that names a package, each 12th of
+    the rest): 57 are 24 to 17,448 bytes smaller, one is 18 bigger, whose first line printed `FOO` for
+    `CI-UP-W:FOO` (a function the value of a `defvar` ahead of the `use-package` calls prints it).
+  - Pinned by the standalone ci-spec cases `a-program-in-a-package-of-its-own-prints-by-what-the-package-reads`,
+    `a-program-in-a-package-it-computes-prints-by-what-the-package-reads`,
+    `a-cl-user-that-uses-a-package-prints-its-symbols-bare` and
+    `a-cl-user-that-uses-a-package-prints-its-symbols-bare-under-a-printer-control` (the corpus always names a
+    control), `LonePackageOperationFixture`,
+    `CurrentPackageScanTest#aProgramThatPrintsByItsPackagesAloneIsToldWhatPrintsBareAndHasNoWalk`.
 - Two bugs found alongside: a computed `(string x)` went through the routed `%princ-piece` on both
   compile paths, so `(string 'foo)` under `:downcase` answered `"foo"` —
   the computed coercion (`JvmSymbolApiCompiler`/`WasmSymbolApiCompiler.compileString`) takes the
@@ -299,7 +324,9 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   can print, a standard name the package imports or shadows, and every standard name for a package using
   no `cl` with a non-empty use list.
   - `clUserSymbols` holds what the printer can meet: bare names in QUOTED data and the names of
-    `defstruct`/`defclass`/`define-condition`, as strings compared by `string=`. A walk of every position
+    `defstruct`/`defclass`/`define-condition`, as strings compared by `string=`. A datum an `eq`, `eql`,
+    `equal`, `typep` or `%obj-is` compares with is left out where the program can print no name it does not
+    spell. A walk of every position
     was not taken: a spliced prelude's
     local variables are bare `cl-user` symbols too, and they would all travel.
   - `clPackages` is by majority: a package re-exporting most standard names (`closer-common-lisp`,
