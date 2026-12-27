@@ -21077,6 +21077,20 @@ cases:
       (ci-storing 5 1 2 (assert (= (car c) (cdr c) 5) ((ci-front c) (ci-back c))))
       (ci-storing 5 1 2 (flet ((ci-front (x) (cdr x)) ((setf ci-front) (v x) (setf (cdr x) v)))
                           (check-type (ci-front c) (eql 5))))
+      ;; a variable a function keeps unboxed, or an array it reads as its own kind,
+      ;; takes whatever is stored
+      (defun ci-corrected (value form)
+        (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value value))))
+          (funcall form)))
+      (print (ci-corrected 's (lambda () (let ((x 1)) (list (ctypecase x (symbol :sym) (string :str)) x)))))
+      (print (ci-corrected 's (lambda () (let ((x 1)) (list (ccase x (s :hit)) x)))))
+      (print (ci-corrected 's (lambda () (let ((x 1)) (check-type x symbol) x))))
+      (print (ci-corrected (vector 1 2)
+                           (lambda ()
+                             (let ((v (make-array 2 :element-type 'double-float :initial-element 0d0)))
+                               (assert (eql (aref v 0) 1) (v))
+                               (aref v 1)))))
+      (print (ci-corrected 5 (lambda () (let ((r nil)) (dotimes (i 2 r) (ccase i ((0 5) (push i r))))))))
     expected: |
       (:SEVEN 7)
       (:INT 7)
@@ -21098,6 +21112,11 @@ cases:
       (((1 . S) :HIT) (1 . S) (:C :READ-BACK :STORE-BACK :READ-BACK))
       ((NIL) (5 . 5) (:STORE :STORE-BACK))
       ((NIL) (1 . 5) NIL)
+      (:SYM S)
+      (:HIT S)
+      S
+      2
+      (5 0)
   # A handler-bind handler is called with the condition, so ~a prints its report,
   # not the #<TYPE-ERROR ...> slot syntax.
   - name: handler-bind-handler-prints-report

@@ -58,11 +58,6 @@ final class WasmCountedLoopCompiler {
 	private static final long MAX_MAGNITUDE = (1L << 30) - 1;
 
 	/**
-	 * {@link AssignedVariables#MODIFY_OPERATORS}: the operators that can write a place.
-	 */
-	static final Set<String> MODIFY_OPERATORS = AssignedVariables.MODIFY_OPERATORS;
-
-	/**
 	 * A binding proven to be a counted loop's induction variable, and every value it can
 	 * take: between its start and one step past the bound its loop's test checks.
 	 */
@@ -144,7 +139,7 @@ final class WasmCountedLoopCompiler {
 			}
 			Function<String, WasmIntFusionCompiler.@Nullable Range> outside = limits == null ? null
 					: limit -> seen.contains(limit) ? null : limits.apply(limit);
-			Induction induction = inductionRange(name, start.value(), bodyExprs, outside);
+			Induction induction = inductionRange(name, start.value(), bodyExprs, ctx, outside);
 			if (induction != null) {
 				return induction;
 			}
@@ -158,8 +153,8 @@ final class WasmCountedLoopCompiler {
 	 * when it is not one.
 	 */
 	private static @Nullable Induction inductionRange(String name, long start, List<LispVal> bodyExprs,
-			@Nullable Function<String, WasmIntFusionCompiler.@Nullable Range> limits) {
-		Stepped stepped = stepped(name, bodyExprs);
+			WasmLispCompiler.Ctx ctx, @Nullable Function<String, WasmIntFusionCompiler.@Nullable Range> limits) {
+		Stepped stepped = stepped(name, bodyExprs, ctx);
 		if (stepped == null) {
 			return null;
 		}
@@ -201,10 +196,10 @@ final class WasmCountedLoopCompiler {
 	 * {@code (setq VAR (+ VAR LITERAL))} -- or the other spellings of {@link #stepDelta}
 	 * -- as a direct element of one {@code while}'s body list, or null.
 	 */
-	private static @Nullable Stepped stepped(String name, List<LispVal> forms) {
+	private static @Nullable Stepped stepped(String name, List<LispVal> forms, WasmLispCompiler.Ctx ctx) {
 		List<LispCons> writers = new ArrayList<>();
 		for (LispVal form : forms) {
-			collectWriters(form, name, writers);
+			collectWriters(form, name, ctx, writers);
 		}
 		if (writers.size() != 1) {
 			// No step at all, or a second assignment that the i64 slot could not
@@ -261,7 +256,7 @@ final class WasmCountedLoopCompiler {
 	 */
 	static WasmIntFusionCompiler.@Nullable Range steppedRange(String name, WasmIntFusionCompiler.Range start,
 			List<LispVal> bodyExprs, WasmLispCompiler.Ctx ctx) {
-		Stepped own = stepped(name, bodyExprs);
+		Stepped own = stepped(name, bodyExprs, ctx);
 		if (own == null || wide(start.lo(), start.hi()) == null) {
 			return null;
 		}
@@ -287,7 +282,7 @@ final class WasmCountedLoopCompiler {
 		};
 		Function<String, WasmIntFusionCompiler.@Nullable Range> limits = limit -> {
 			if (hidden.contains(limit)) {
-				return assignsName(bodyExprs, limit) ? null : starts.apply(limit);
+				return assignsName(bodyExprs, limit, ctx) ? null : starts.apply(limit);
 			}
 			WasmIntFusionCompiler.RawLocal raw = ctx.rawLocals.get(limit);
 			return raw == null || raw.shadowed() ? null : raw.range();
@@ -300,7 +295,7 @@ final class WasmCountedLoopCompiler {
 				return wide(Math.min(start.lo(), last), Math.max(start.hi(), last));
 			}
 			for (String counter : path.keySet()) {
-				Stepped beside = stepped(counter, bodyExprs);
+				Stepped beside = stepped(counter, bodyExprs, ctx);
 				if (beside == null || beside.loop() != own.loop()) {
 					continue;
 				}
@@ -678,7 +673,7 @@ final class WasmCountedLoopCompiler {
 		}
 		Induction induction = analyze(bindings, bodyExprs, capturedInLet, ctx,
 				name -> versionable(name, copied, ctx) ? FIXNUMS : null);
-		return induction != null && withinCopyCap(induction, bodyExprs, copied) ? induction.limit() : null;
+		return induction != null && withinCopyCap(induction, bodyExprs, copied, ctx) ? induction.limit() : null;
 	}
 
 	/** The range of a fixnum: what a limit tested for one holds. */
@@ -693,17 +688,19 @@ final class WasmCountedLoopCompiler {
 	/** Whether a fixnum test can stand for the variable over the forms. */
 	private static boolean versionable(String name, List<LispVal> forms, WasmLispCompiler.Ctx ctx) {
 		return ctx.locals.containsKey(name) && !ctx.boxedVars.contains(name) && !ctx.specialVars.contains(name)
-				&& !ctx.rawLocals.containsKey(name) && !ctx.f64Locals.containsKey(name) && !assignsName(forms, name);
+				&& !ctx.rawLocals.containsKey(name) && !ctx.f64Locals.containsKey(name)
+				&& !assignsName(forms, name, ctx);
 	}
 
 	/**
 	 * Whether the loop is small enough to compile twice: its forms but the test and the
 	 * step hold what a {@code dotimes} body may ({@link WasmDotimesCompiler}).
 	 */
-	private static boolean withinCopyCap(Induction induction, List<LispVal> bodyExprs, List<LispVal> copied) {
+	private static boolean withinCopyCap(Induction induction, List<LispVal> bodyExprs, List<LispVal> copied,
+			WasmLispCompiler.Ctx ctx) {
 		List<LispCons> writers = new ArrayList<>();
 		for (LispVal form : bodyExprs) {
-			collectWriters(form, induction.name(), writers);
+			collectWriters(form, induction.name(), ctx, writers);
 		}
 		List<LispCons> loops = new ArrayList<>();
 		for (LispVal form : bodyExprs) {
@@ -764,13 +761,13 @@ final class WasmCountedLoopCompiler {
 			// A declaration would move from the limit's binding to the variable's.
 			return false;
 		}
-		if (mentions(limitForm, var.name()) || FreeVarAnalyzer.createsAClosure(body) || assignsName(body, limit)) {
+		if (mentions(limitForm, var.name()) || FreeVarAnalyzer.createsAClosure(body) || assignsName(body, limit, ctx)) {
 			return false;
 		}
 		WasmIntFusionCompiler.Range known = WasmIntFusionCompiler.knownRange(limitForm, ctx);
 		WasmIntFusionCompiler.Range range = known != null ? known : FIXNUMS;
 		Induction induction = analyze(outerBindings, body, Set.of(), ctx, name -> name.equals(limit) ? range : null);
-		if (induction == null || known == null && (!copiesAllowed(ctx) || !withinCopyCap(induction, body, body))) {
+		if (induction == null || known == null && (!copiesAllowed(ctx) || !withinCopyCap(induction, body, body, ctx))) {
 			return false;
 		}
 		// The variable's let, its body the limit's.
@@ -900,16 +897,19 @@ final class WasmCountedLoopCompiler {
 	 * is a {@code setq}/{@code setf} assigning it as a bare symbol or an
 	 * {@code incf}/{@code decf} of it, which is such a {@code setf}
 	 * ({@code LispMacroExpander.modifiedVariableValue}); null when any other writer could
-	 * assign it ({@link #MODIFY_OPERATORS}: a {@code psetq}, a place through it). As
-	 * blind to scope and quoting as the counted scan, which can only find more writers.
+	 * assign it ({@link AssignedVariables#writes}: a {@code psetq}, a place through it).
+	 * As blind to scope and quoting as the counted scan, which can only find more
+	 * writers.
 	 * @param forms the forms the name is bound over
 	 * @param name the variable
+	 * @param ctx the compile context
 	 * @return the assigned value forms, or null
 	 */
-	static @org.jspecify.annotations.Nullable List<LispVal> plainAssignedValues(List<LispVal> forms, String name) {
+	static @org.jspecify.annotations.Nullable List<LispVal> plainAssignedValues(List<LispVal> forms, String name,
+			WasmLispCompiler.Ctx ctx) {
 		List<LispCons> writers = new ArrayList<>();
 		for (LispVal form : forms) {
-			collectWriters(form, name, writers);
+			collectWriters(form, name, ctx, writers);
 		}
 		List<LispVal> values = new ArrayList<>();
 		for (LispCons writer : writers) {
@@ -938,10 +938,10 @@ final class WasmCountedLoopCompiler {
 	}
 
 	/** Whether any form in the list could assign {@code name}. */
-	static boolean assignsName(List<LispVal> forms, String name) {
+	static boolean assignsName(List<LispVal> forms, String name, WasmLispCompiler.Ctx ctx) {
 		for (LispVal form : forms) {
 			List<LispCons> writers = new ArrayList<>();
-			collectWriters(form, name, writers);
+			collectWriters(form, name, ctx, writers);
 			if (!writers.isEmpty()) {
 				return true;
 			}
@@ -955,11 +955,12 @@ final class WasmCountedLoopCompiler {
 	 * scope and to quoting: an inner binding's assignment also lands here, which only
 	 * narrows eligibility.
 	 */
-	private static void collectWriters(LispVal form, String name, List<LispCons> out) {
+	private static void collectWriters(LispVal form, String name, WasmLispCompiler.Ctx ctx, List<LispCons> out) {
 		if (!(form instanceof LispCons cons)) {
 			return;
 		}
-		if (cons.car() instanceof LispSymbol head && cons.isProperList() && MODIFY_OPERATORS.contains(head.name())) {
+		if (cons.car() instanceof LispSymbol head && cons.isProperList()
+				&& AssignedVariables.writes(head.name(), ctx.restartMode)) {
 			for (LispVal place : AssignedVariables.places(head.name(), cons.toList())) {
 				if (writesName(place, name)) {
 					out.add(cons);
@@ -969,7 +970,7 @@ final class WasmCountedLoopCompiler {
 		}
 		LispVal cur = cons;
 		while (cur instanceof LispCons cell) {
-			collectWriters(cell.car(), name, out);
+			collectWriters(cell.car(), name, ctx, out);
 			cur = cell.cdr();
 		}
 	}

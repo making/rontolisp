@@ -35,8 +35,26 @@ public final class AssignedVariables {
 			LispNames.DEFPARAMETER, LispNames.DEFCONSTANT);
 
 	/**
-	 * The place arguments of a modify form, by operator.
-	 * @param op the form's operator, one of {@link #MODIFY_OPERATORS}
+	 * The operators whose places a {@code store-value} restart stores into. They
+	 * establish it in a program of restarts alone (the expander's restart mode), and
+	 * assign nothing in any other.
+	 */
+	private static final Set<String> CORRECTING_OPERATORS = Set.of(LispNames.CHECK_TYPE, LispNames.CCASE,
+			LispNames.CTYPECASE, LispNames.ASSERT);
+
+	/**
+	 * Whether a form of the operator can write a variable place.
+	 * @param op the form's operator
+	 * @param restarts whether the program is one of restarts
+	 * @return whether {@link #places} has the places it writes
+	 */
+	public static boolean writes(String op, boolean restarts) {
+		return MODIFY_OPERATORS.contains(op) || restarts && CORRECTING_OPERATORS.contains(op);
+	}
+
+	/**
+	 * The place arguments of a form that writes one, by operator.
+	 * @param op the form's operator, one {@link #writes} answers
 	 * @param parts the form's elements, the operator first
 	 * @return the places, in order
 	 */
@@ -69,8 +87,15 @@ public final class AssignedVariables {
 					out.addAll(parts.subList(1, parts.size() - 1));
 				}
 			}
+			// (assert test (place...) ...)
+			case LispNames.ASSERT -> {
+				if (parts.size() > 2 && parts.get(2) instanceof LispCons corrected) {
+					out.addAll(corrected.toList());
+				}
+			}
 			// (incf place [delta]) / (decf ...) / (pop place) / (remf place indicator)
-			// / (defvar name [value]) and its siblings: the first argument.
+			// / (check-type place type) / (ccase place clause...) / (ctypecase ...) /
+			// (defvar name [value]) and its siblings: the first argument.
 			default -> {
 				if (parts.size() > 1) {
 					out.add(parts.get(1));
@@ -86,39 +111,41 @@ public final class AssignedVariables {
 	 * {@code (setf (aref name i) v)} -- writes what the variable holds and is not one.
 	 * @param forms the forms the name is bound over
 	 * @param name the variable
+	 * @param restarts whether the program is one of restarts ({@link #writes})
 	 * @return whether a form assigns it
 	 */
-	public static boolean assigns(List<LispVal> forms, String name) {
+	public static boolean assigns(List<LispVal> forms, String name, boolean restarts) {
 		Set<String> assigned = new HashSet<>();
 		for (LispVal form : forms) {
-			collect(form, assigned);
+			collect(form, restarts, assigned);
 		}
 		return assigned.contains(name);
 	}
 
 	/**
 	 * Adds every name a form of the tree assigns as a variable: a bare symbol among the
-	 * places of a modify form ({@link #MODIFY_OPERATORS} -- a {@code setq} or
+	 * places of a form that writes them ({@link #writes} -- a {@code setq} or
 	 * {@code setf} of it, an {@code incf}, a {@code push} or {@code pop}, a
 	 * {@code rotatef}, a {@code shiftf}, a {@code multiple-value-setq}), and one a place
 	 * stores back through ({@code (values a b)}, {@code (the type a)},
 	 * {@code (getf a key)}, {@code (ldb spec a)}). Blind to scope and to quoting, which
 	 * can only find more.
 	 * @param form the form
+	 * @param restarts whether the program is one of restarts ({@link #writes})
 	 * @param out the names, added to
 	 */
-	public static void collect(LispVal form, Set<String> out) {
+	public static void collect(LispVal form, boolean restarts, Set<String> out) {
 		if (!(form instanceof LispCons cons)) {
 			return;
 		}
-		if (cons.car() instanceof LispSymbol head && cons.isProperList() && MODIFY_OPERATORS.contains(head.name())) {
+		if (cons.car() instanceof LispSymbol head && cons.isProperList() && writes(head.name(), restarts)) {
 			for (LispVal place : places(head.name(), cons.toList())) {
 				collectPlace(place, out);
 			}
 		}
 		LispVal cur = cons;
 		while (cur instanceof LispCons cell) {
-			collect(cell.car(), out);
+			collect(cell.car(), restarts, out);
 			cur = cell.cdr();
 		}
 	}

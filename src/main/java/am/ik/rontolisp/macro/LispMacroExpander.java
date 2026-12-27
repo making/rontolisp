@@ -7315,7 +7315,7 @@ public final class LispMacroExpander {
 	 */
 	private static boolean mayAssign(LispVal form, LispVal read, java.util.function.Predicate<String> reachable) {
 		return read instanceof LispSymbol variable && !isOrderFreeConstant(variable) && !storesNothing(form)
-				&& (reachable.test(variable.name()) || AssignedVariables.assigns(List.of(form), variable.name()));
+				&& (reachable.test(variable.name()) || AssignedVariables.assigns(List.of(form), variable.name(), true));
 	}
 
 	/**
