@@ -7487,6 +7487,16 @@ public final class LispNames {
 	public static final String ASDF_SYSTEM_OP = "%ASDF-SYSTEM-OP";
 
 	/**
+	 * Internal marker {@code (%asdf-registry-mark :registered "SYSTEM"...)} or
+	 * {@code (%asdf-registry-mark :loaded "SYSTEM")} inserted by {@code LoadInliner}
+	 * where the interpreter registers the systems of a definition and where a system's
+	 * load ends. {@code AsdfRuntimeLibrary.process} lowers the marks a form ahead of them
+	 * can observe and drops the others ({@code eval.AsdfRegistryMarks}). Consumed by the
+	 * resolver like {@link #BEGIN_FILE} as the backstop.
+	 */
+	public static final String ASDF_REGISTRY_MARK = "%ASDF-REGISTRY-MARK";
+
+	/**
 	 * The interpreter's ASDF registry seams, which its {@code asdf-search.lisp} and
 	 * {@code asdf.lisp} call: the record and names of the declared systems, the search
 	 * path and a search along it, the inference, notation, location and clearing of a

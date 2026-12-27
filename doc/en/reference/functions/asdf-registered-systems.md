@@ -15,5 +15,6 @@ systems that have been loaded.
 
 ## Backend support
 
-Works on all four backends. The interpreter answers its live registry; a
-compiled program answers the registry baked at compile time.
+Works on all four backends. A compiled program carries every system it was
+spliced from, and answers the ones registered where the call runs, as the
+interpreter does.

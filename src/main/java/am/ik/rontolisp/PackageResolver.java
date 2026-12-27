@@ -1265,11 +1265,12 @@ public final class PackageResolver {
 			// The ASDF component brackets likewise: the compilers lower them before this
 			// pass (compiler.SplicedComponentGroups), so what reaches here is a bracket
 			// on its way to that lowering -- the macro-time evaluator's resolve, which
-			// must neither replay nor rename it.
+			// must neither replay nor rename it. The registry marks are lowered at the
+			// end of the splice; the resolve ahead of that asks about definitions only.
 			if (LispNames.BEGIN_SYSTEM.equals(member) || LispNames.END_SYSTEM.equals(member)
 					|| LispNames.BEGIN_FILE.equals(member) || LispNames.END_FILE.equals(member)
 					|| LispNames.ASDF_COMPONENT.equals(member) || LispNames.ASDF_COMPONENT_END.equals(member)
-					|| LispNames.ASDF_SYSTEM_OP.equals(member)) {
+					|| LispNames.ASDF_SYSTEM_OP.equals(member) || LispNames.ASDF_REGISTRY_MARK.equals(member)) {
 				return quotedSymbol(current());
 			}
 			// The bundled-defstruct bookkeeping marker SURVIVES resolution -- unlike the

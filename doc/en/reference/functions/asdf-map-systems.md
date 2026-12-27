@@ -18,5 +18,6 @@ one without searching. Returns nil.
 
 ## Backend support
 
-Works on all four backends. A compiled program's systems are the ones in its registry
-([`asdf:find-system`](asdf-find-system.md)).
+Works on all four backends. A compiled program calls `function` with the systems
+registered where the call runs, as the interpreter does
+([`asdf:registered-systems`](asdf-registered-systems.md)).

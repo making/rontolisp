@@ -18,5 +18,6 @@ nil を返します。
 
 ## バックエンドサポート
 
-4 つすべてのバックエンドで動作します。コンパイル済みプログラムのシステムはレジストリにあるものです
-([`asdf:find-system`](asdf-find-system.md))。
+4 つすべてのバックエンドで動作します。コンパイルされたプログラムも、インタプリタと同じく、
+呼び出しの時点で登録済みのシステムを引数に `function` を呼びます
+([`asdf:registered-systems`](asdf-registered-systems.md))。

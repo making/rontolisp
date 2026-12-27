@@ -158,8 +158,10 @@ public final class ReadTimeImage {
 		while (this.fed < program.size()) {
 			LispVal form = program.get(this.fed++);
 			// The component brackets are stripped before the macro-time pass sees the
-			// program (AsdfRuntimeLibrary), unless it defines a perform method.
-			if (SplicedComponentGroups.isComponentMarker(form)) {
+			// program (AsdfRuntimeLibrary), unless it defines a perform method, and the
+			// registry marks lowered or dropped: this image answers from the registry
+			// the splice is filling.
+			if (SplicedComponentGroups.isComponentMarker(form) || AsdfRegistryMarks.isMark(form)) {
 				continue;
 			}
 			try {

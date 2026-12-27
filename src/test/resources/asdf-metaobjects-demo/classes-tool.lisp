@@ -63,6 +63,9 @@
   ((package-of :accessor package-of)
    (asdf/component:default-component-class :initform 'logged-file)))
 
+;; An instance the class makes before its methods exist, as theirs never fill its slot.
+(defvar *prototype* (make-instance 'tool-system :name "prototype"))
+
 (defmethod reinitialize-instance :after ((system tool-system) &rest args &key &allow-other-keys)
   (declare (ignore args))
   (setf (package-of system) (string-upcase (asdf:component-name system))))
