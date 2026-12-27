@@ -2297,10 +2297,15 @@ public final class PackageResolver {
 	}
 
 	private LispVal resolveInPackage(LispCons cons) {
-		List<LispVal> parts = cons.toList();
-		if (parts.size() != 2) {
-			throw new LispPackageException(LispNames.IN_PACKAGE + " expects exactly one argument");
+		int length = cons.properLength();
+		if (length != 2) {
+			String wrong = (length < 0
+					? LispNames.IN_PACKAGE + ClosRegistry.ARITY_VERB + ClosRegistry.arityExpectation(1, false)
+							+ ClosRegistry.ARITY_MESSAGE_INFIX + "a non-list"
+					: ClosRegistry.arityMessage(LispNames.IN_PACKAGE, 1, 1, length - 1));
+			throw LispPackageException.programError(wrong);
 		}
+		List<LispVal> parts = cons.toList();
 		String name = operandPackage(packageDesignator(LispNames.IN_PACKAGE, parts.get(1)));
 		setCurrent(name);
 		return packageAssignment("keyword".equals(name) ? "KEYWORD" : name);
@@ -2446,12 +2451,15 @@ public final class PackageResolver {
 	 * consumer needs them.
 	 */
 	private LispVal resolveDefpackage(LispCons cons, boolean definePackageVariant) {
-		List<LispVal> parts = cons.toList();
-		if (parts.size() < 2) {
-			throw new LispPackageException(LispNames.DEFPACKAGE + " expects a package name");
+		if (!(cons.cdr() instanceof LispCons packageArgs)) {
+			String wrong = (cons.cdr() instanceof LispNil ? ClosRegistry.arityMessage(LispNames.DEFPACKAGE, 1, -1, 0)
+					: LispNames.DEFPACKAGE + ClosRegistry.ARITY_VERB + ClosRegistry.arityExpectation(1, true)
+							+ ClosRegistry.ARITY_MESSAGE_INFIX + "a non-list");
+			throw LispPackageException.programError(wrong);
 		}
+		List<LispVal> parts = cons.toList();
 		String name = designator(LispNames.DEFPACKAGE, "a package name", parts.get(1));
-		validateDefpackageShape(parts.subList(2, parts.size()), definePackageVariant);
+		validateDefpackageShape(packageArgs.cdr(), definePackageVariant);
 		// CLHS 11.1.2.1: defpackage over an EXISTING package modifies it -- the new
 		// definition is merged into what is already there rather than replacing it or
 		// signalling. That is what lets a library declare a package rontolisp has
@@ -2712,30 +2720,46 @@ public final class PackageResolver {
 	 * {@code :size} and {@code :documentation} appear at most once with one argument, and
 	 * the names of {@code :shadow}, {@code :shadowing-import-from}, {@code :import-from}
 	 * and {@code :intern} are pairwise disjoint, as are those of {@code :intern} and
-	 * {@code :export}. Each violation is a {@code program-error}.
+	 * {@code :export}. Each violation is a {@code program-error}; a clause or option list
+	 * ended by a dotted tail (SBCL's {@code LIST} type-error) carries the tail.
 	 */
-	private static void validateDefpackageShape(List<LispVal> clauses, boolean definePackageVariant) {
+	private static void validateDefpackageShape(LispVal options, boolean definePackageVariant) {
 		Map<String, Set<String>> names = new HashMap<>();
 		Set<String> singletons = new HashSet<>();
-		for (LispVal clause : clauses) {
+		for (LispVal cursor = options;;) {
+			if (cursor instanceof LispNil) {
+				break;
+			}
+			if (!(cursor instanceof LispCons optionCell)) {
+				throw LispPackageException
+					.notAList("(" + LispNames.DEFPACKAGE + " ...) option list must be a proper list", cursor);
+			}
+			LispVal clause = optionCell.car();
+			cursor = optionCell.cdr();
 			if (!(clause instanceof LispCons clauseCons) || !(clauseCons.car() instanceof LispSymbol keyword)
 					|| !keyword.isKeyword()) {
 				throw DefpackageException.programError(
 						LispNames.DEFPACKAGE + " expects (:use ...) / (:export ...) clauses, got " + clause.print());
 			}
-			List<LispVal> args = clauseCons.toList();
 			String option = keyword.name();
-			switch (option) {
-				case ":SIZE", ":DOCUMENTATION" -> {
-					if (!singletons.add(option)) {
-						throw DefpackageException
-							.programError(LispNames.DEFPACKAGE + ": can't specify " + option + " more than once");
-					}
-					if (args.size() != 2) {
-						throw DefpackageException.programError(LispNames.DEFPACKAGE + ": " + option
-								+ " expects a single argument, got " + clause.print());
-					}
+			if (":SIZE".equals(option) || ":DOCUMENTATION".equals(option)) {
+				if (!singletons.add(option)) {
+					throw DefpackageException
+						.programError(LispNames.DEFPACKAGE + ": can't specify " + option + " more than once");
 				}
+				if (clauseCons.properLength() != 2) {
+					throw DefpackageException.programError(
+							LispNames.DEFPACKAGE + ": " + option + " expects a single argument, got " + clause.print());
+				}
+				continue;
+			}
+			if (clauseCons.properLength() < 0) {
+				throw LispPackageException.notAList(
+						LispNames.DEFPACKAGE + " clause " + option + " must be a proper list",
+						improperTail(clauseCons));
+			}
+			List<LispVal> args = clauseCons.toList();
+			switch (option) {
 				case ":SHADOW", ":INTERN", LispNames.EXPORT_KEYWORD -> collectNames(names, option, args, 1);
 				case LispNames.IMPORT_FROM_KEYWORD, ":SHADOWING-IMPORT-FROM" -> collectNames(names, option, args, 2);
 				case LispNames.USE_KEYWORD, LispNames.NICKNAMES_KEYWORD, LispNames.LOCAL_NICKNAMES_KEYWORD -> {
@@ -2762,6 +2786,15 @@ public final class PackageResolver {
 						+ pair[1] + " must be disjoint but have common elements " + common);
 			}
 		}
+	}
+
+	// The value that ends an improper list.
+	private static LispVal improperTail(LispCons cons) {
+		LispVal current = cons;
+		while (current instanceof LispCons cell) {
+			current = cell.cdr();
+		}
+		return current;
 	}
 
 	// The symbol names of one clause (from argument index `from`), keyed by option.

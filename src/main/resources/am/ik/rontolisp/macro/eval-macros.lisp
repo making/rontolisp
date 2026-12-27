@@ -99,10 +99,24 @@
         (t (cdr place))))
 
 ;; The arguments of FORM, whose operator takes MIN to MAX of them, any number past MIN
-;; where MAX is nil: a program-error for another count (MacroCallShapes).
+;; where MAX is nil: a program-error for another count (MacroCallShapes), a dotted tail
+;; included ("got a non-list", as SBCL's arg-count error).
 (defun %eval-counted (form min max)
-  (let ((got (length (cdr form))))
-    (cond ((< got min)
+  (let ((args (cdr form)) (got 0))
+    (loop
+      (cond ((null args) (return))
+            ((consp args) (setq got (+ got 1) args (cdr args)))
+            (t
+             (setq got nil)
+             (return))))
+    (cond ((null got)
+           ;; A variadic operator whose row reads its own option list (defpackage) gets
+           ;; the dotted tail, which its clause check reports as a type-error of LIST.
+           (if (and (null max) (eql (car form) 'defpackage))
+               (cdr form)
+               (%eval-miscounted form (if (eql min max) "" "at least ") min
+                                 "a non-list")))
+          ((< got min)
            (%eval-miscounted form (if (eql min max) "" "at least ") min got))
           ((and max (> got max))
            (%eval-miscounted form (if (eql min max) "" "at most ") max got))
@@ -115,12 +129,22 @@
 
 ;; The same of an operator taking them in pairs.
 (defun %eval-paired (form)
-  (let ((got (length (cdr form))))
-    (if (evenp got)
-        (cdr form)
-        (%program-error
-         (format nil "~A expects an even number of arguments, got ~A"
-                 (symbol-name (car form)) got)))))
+  (let ((args (cdr form)) (got 0))
+    (loop
+      (cond ((null args) (return))
+            ((consp args) (setq got (+ got 1) args (cdr args)))
+            (t
+             (setq got nil)
+             (return))))
+    (cond ((null got)
+           (%program-error
+            (format nil "~A expects an even number of arguments, got a non-list"
+                    (symbol-name (car form)))))
+          ((oddp got)
+           (%program-error
+            (format nil "~A expects an even number of arguments, got ~A"
+                    (symbol-name (car form)) got)))
+          (t (cdr form)))))
 
 ;; What _eval answers for a form its own arms do not take the count of, and _store for a
 ;; place that is none. A literal %program-error is a compile-time warning, so the report is
@@ -1509,7 +1533,20 @@
 ;; whose data spells the operator carries its row.
 (defun %eval-row-defpackage (args env) `(%defpackage-run ',args))
 
-(defun %eval-row-in-package (args env) `(%in-package-run ',(car args)))
+;; The form's argument list, whose one argument it is: a program-error for any other
+;; count or a dotted one (the row's caller may hand ARGS uncounted).
+(defun %eval-row-in-package (args env)
+  (let ((rest args) (got 0))
+    (loop
+      (cond ((null rest) (return))
+            ((consp rest) (setq got (+ got 1) rest (cdr rest)))
+            (t
+             (setq got nil)
+             (return))))
+    (cond ((eql got 1) `(%in-package-run ',(car args)))
+          ((null got)
+           (%program-error "IN-PACKAGE expects 1 argument, got a non-list"))
+          (t (%eval-miscounted (cons 'in-package args) 1 1 got)))))
 
 (defun %eval-define (name thunk always special)
   (if (and special (not (member name %eval-specials%)))

@@ -5595,6 +5595,35 @@ cases:
       (print (nth-value 1 (find-symbol "NOT-THERE" "CI-DPK-H")))
       (print (let ((s (intern "FOO" (make-package "CI-DPK-U" :use nil))))
                (list (unintern s "CI-DPK-U") (symbol-package s))))
+      (defun ci-dpk-answer (form)
+        (handler-case (eval form)
+          (program-error () :program-error)
+          (type-error (c) (list :type-error (type-error-datum c) (type-error-expected-type c)))
+          (package-error () :package-error)
+          ;; CLHS 3.5.1.2 makes a wrong argument count a program-error; SBCL's
+          ;; ARG-COUNT-ERROR is not its subtype.
+          (error (c) (if (search "ARG-COUNT-ERROR" (string (type-of c)))
+                         :program-error
+                         (list :error (type-of c))))))
+      (print (ci-dpk-answer '(in-package)))
+      (print (ci-dpk-answer '(in-package :cl-user :cl)))
+      (print (ci-dpk-answer '(in-package . :cl-user)))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:use . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:export "A" . "B"))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:nicknames "B" . "C"))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:shadow . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:intern . :x))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:import-from . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:import-from :cl . :car))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:shadowing-import-from . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:local-nicknames . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" . :use)))
+      (print (ci-dpk-answer '(defpackage)))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:size . 1))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:size 1 . 2))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:import-from))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:shadowing-import-from))))
+      (print (find-package "CI-DPK-M"))
     expected: |
       ("CI-DPK-A" "FOO")
       (CI-DPK-A:FOO :EXTERNAL)
@@ -5614,6 +5643,25 @@ cases:
       "CI-DPK-H"
       :INTERNAL
       (T NIL)
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR "B" LIST)
+      (:TYPE-ERROR "C" LIST)
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR :X LIST)
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR :CAR LIST)
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR :USE LIST)
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      :PACKAGE-ERROR
+      :PACKAGE-ERROR
+      NIL
   # remprop, the plist REMOVER: one prelude defun over the same %symbol-plists store
   # get / (setf get) / symbol-plist share.
   - name: symbol-plist-remprop
