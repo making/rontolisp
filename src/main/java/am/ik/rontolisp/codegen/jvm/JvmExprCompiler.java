@@ -1133,6 +1133,7 @@ final class JvmExprCompiler {
 			case LispNames.FIXED_DECIMAL -> JvmFixedDecimalCompiler.compile(cons, ctx, className);
 			case LispNames.TEXT_CONTROL_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, false);
 			case LispNames.CONTROL_TEXT_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, true);
+			case LispNames.DATUM_TEXT_INTERNAL -> JvmTextControlCompiler.compileDatumText(cons, ctx, className);
 			case LispNames.GENSYM -> JvmGensymCompiler.compile(cons, ctx, className);
 			case LispNames.STRING -> JvmSymbolApiCompiler.compileString(cons, ctx, className, true);
 			case LispNames.STRING_RAW -> JvmSymbolApiCompiler.compileString(cons, ctx, className, false);

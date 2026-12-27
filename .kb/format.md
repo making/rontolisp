@@ -28,7 +28,8 @@ a `~^` with parameters, `~a`/`~s` with a colinc or minpad, an empty `~{` body, a
 interval read by `v`, a parameter past 64 bits, or a read past the call's own arguments (below) -- so
 `expandFormat` falls back rather than failing the compile); a condition's `format-control` slot via `%format-condition`
 ([error-handling.md](error-handling.md)); and
-`(error/warn/signal/cerror <computed datum> args...)` with a run-time STRING datum.
+`(error/warn/signal/cerror <computed datum> args...)` with a run-time STRING datum (without arguments
+`%datum-text` renders it, [error-handling.md](error-handling.md)).
 
 A FUNCTION control (CLHS 22.2.1.3) is called with a string output stream and the arguments
 (`%fmt-run`'s arm, which reads the cursor off the arguments the function answers), so `~?`, `~@?`, an

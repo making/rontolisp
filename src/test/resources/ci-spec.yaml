@@ -6672,12 +6672,36 @@ cases:
                (error (e) (princ-to-string e))))
       (let ((ci-sig-c "sig ~a/~a"))
         (print (handler-case (signal ci-sig-c 3 4) (condition (e) (princ-to-string e)))))
+      ;; With no argument after it the control renders too.
+      (defmacro ci-sig-report (form)
+        `(handler-case ,form
+           (condition (e) (substitute #\^ #\Page (substitute #\/ #\Newline (princ-to-string e))))))
+      (defun ci-sig-apply (control &rest args) (apply #'error control args))
+      (let ((ci-sig-c "a ~~ b~%c"))
+        (print (list (ci-sig-report (error ci-sig-c)) (ci-sig-report (signal ci-sig-c))
+                     (ci-sig-report (warn ci-sig-c)) (ci-sig-report (cerror "go" ci-sig-c))
+                     (ci-sig-report (assert nil () ci-sig-c))))
+        (print (list (ci-sig-report (error (concatenate 'string ci-sig-c "~%")))
+                     (ci-sig-report (error (format nil "~a~~%" ci-sig-c)))
+                     ;; The function takes every string for a control, as format does.
+                     (ci-sig-report (ci-sig-apply "~(A~) ~~ b~%c"))
+                     (ci-sig-report (apply #'signal (list "~@<a ~~ b~:>~%c"))))))
+      (mapc (lambda (ci-sig-c) (print (ci-sig-report (error ci-sig-c))))
+            '("~&a~&b~%~&c~2&d~3%e~|~2~~&" "~
+              one ~
+                 two~@
+                 three~:
+               four"))
     expected: |
       "lit 1-2"
       "1-2"
       "PostgreSQL warning: relation notes already exists, skipping"
       "computed 00042 [A,B]"
       "sig 3/4"
+      ("a ~ b/c" "a ~ b/c" "a ~ b/c" "a ~ b/c" "a ~ b/c")
+      ("a ~ b/c/" "a ~ b/c/" "a ~ b/c" "a ~ b/c")
+      "a/b/c//d///e^~~/"
+      "one two/three         four"
   # A condition built for already-rendered TEXT -- a signal's message, a built-in
   # failure's -- stores it as the control that renders it verbatim (every ~ doubled),
   # so its report prints the text once: a ~ in it is never a directive, and the
@@ -6695,6 +6719,13 @@ cases:
       (print (handler-case (error "p~a" "~")
                (error (e) (apply #'format nil (simple-condition-format-control e)
                                  (simple-condition-format-arguments e)))))
+      ;; A computed text with a ~ that is no directive, or one that wants an argument,
+      ;; is no control: it reports as written.
+      (print (mapcar (lambda (ci-rto-c)
+                       (handler-case (error ci-rto-c) (error (e) (princ-to-string e))))
+                     '("50 ~ 60" "~/x/ ~~ ~%" "~a" "100~~~" "~10%" "~0&" "~(X~)" "~:%" "~" "")))
+      ;; To the function it is one.
+      (print (handler-case (funcall #'error "~~ ~a") (error (e) (princ-to-string e))))
     expected: |
       "a~b"
       "CAR: The value \"~a\" is not of type LIST"
@@ -6703,6 +6734,8 @@ cases:
       "~/x/ 100~%"
       "s~t"
       "p~"
+      ("50 ~ 60" "~/x/ ~~ ~%" "~a" "100~~~" "~10%" "~0&" "~(X~)" "~:%" "~" "")
+      "format: not enough arguments for directive ~a"
   - name: format-r-without-a-radix-spells-the-number
     source: |
       (defun frs-text (thunk)

@@ -206,10 +206,8 @@
 (defun usocket::%usock-option-check (option)
   (if (eql option :receive-timeout)
       option
-      (error
-       (format nil
-               "usocket:socket-option: option ~S is not supported (only :receive-timeout)"
-               option))))
+      (error "usocket:socket-option: option ~S is not supported (only :receive-timeout)"
+             option)))
 
 (defun usocket:socket-option (socket option)
   ;; Reads the :receive-timeout previously set through the setf place below,

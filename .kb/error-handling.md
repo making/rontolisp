@@ -98,19 +98,37 @@ A condition is a CLOS-subset instance ([instance-syntax.md](instance-syntax.md))
   format arguments** (`expandObjectSignal`'s string arm). **The rendering is EAGER**: the instance
   carries the rendered text as its TEXT CONTROL in `format-control` and nil `format-arguments`.
   **Re-evaluate if** the renderer becomes free.
+- **With no argument after it, it is a control where every directive in it takes none** (`%datum-text`;
+  `ClosRegistry.datumText` is the reference): `~%`, `~&`, `~|`, `~~`, a count of one digit, and a `~`,
+  `~:` or `~@` that ends a line. One other `~` and the whole string is a text, reported as written.
+  - SBCL 2.2.9 renders those and the layout directives (`~t`, `~(`, `~^`, `~<`, `~_`, `~i`); its report
+    FAILS on every other `~`. Not taken: of the 323 signals of a computed datum without arguments in
+    279 Quicklisp projects (2026-12-28) some 40 signal a string -- `(error (format nil ...))`, a
+    server's or a file's message -- and none writes a directive, so a `~` in one is data (`~/notes`,
+    `50 ~ 60`), which a failing report would hide.
+  - One digit: a count found in data sizes no allocation.
+  - Not the renderer: 74 KB of Preview 1 for a program that only signals a condition again ("The
+    condition floor").
+  - The rule of a call, not of the function: `%error-runtime`, which is `#'error` too, renders every
+    string, so `"~@<...~:>"` through a library's `(apply #'error control args)` prints as in SBCL. Where the
+    program has that value or a call with arguments, a call without hands it `%datum-control` of its datum
+    (+20 B), so its report does not depend on them.
+  - A literal `(error "~a")` signals the missing argument, `(funcall #'error "~a")` as well. A compiled
+    `eval` calls the function: an eval'd `(error s)` of `"~a"` signals it, where the interpreter's is a text.
+  - One wasm function with the text controls' (`_tilde`): 284 B, 139 without a computed datum, 123 where
+    it only doubles. A program whose one signal is `(warn text)` had none: 5,071 / 2,627 ->
+    5,349 / 2,781 (Preview 1, raw / gzip -9). On the JVM a helper of its own, +450 B of class.
 - **Invariant: rendered TEXT enters a `format-control` slot only as its text control** -- every `~`
   doubled -- so the report, which renders the slot as a control, prints it exactly once. Producers:
   `LispMacroExpander.textControlForm` / `%text-control`, `reportingConditionForm`,
   `lowerFileError`, the JVM/wasm pads' `simple-error` synthesis, `ClosRegistry.textControl`, the
-  wasm-GC `emitConditionThrow` through `_tilde` (`FUNC_TILDE`). An `(error <literal>)` built from a
+  wasm-GC `emitConditionThrow` through `_tilde` (`FUNC_TILDE`; its operand is a string or nil at every
+  site, never a symbol, which it would take for a string). An `(error <literal>)` built from a
   program-chosen name goes through `textDatum`. Consequence: `(simple-condition-format-control e)`
   of `(error "a~~b")` is `"a~~b"` and `(apply #'format nil control args)` reproduces every report.
   Pinned by ci-spec `condition-report-prints-rendered-text-once` and the three
   `aConditionCarryingRenderedTextReportsItOnce` tests. Cost: +417 B on a wasm-GC `handler-case`
   program, +229 B on its JVM class.
-- The lite `#'error`/`#'warn`/`#'signal`/`#'cerror` WRAPPERS forward the datum only
-  (`BuiltinFunctionWrappers.SIGNAL_FUNCTIONS`), so `(apply #'error c '(1 2))` drops the arguments on
-  the compiled backends -- documented lite semantics.
 - Channels: interpreter `LispEvalException.condition()`; JVM `RuntimeException(message)` + record
   under it (`JvmLispCompiler.ConditionChannel`, emitted only when used; "The JVM keeps what a
   throwable carries under the throwable" below); WASM `%error-cond` traps like `%error` outside EH

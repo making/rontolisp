@@ -23263,6 +23263,9 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void runtimeControlStringDatumRendersItsFormatArgumentsUnderWarn() throws Exception {
 		assertThat(compileAndRunStderr("(let ((c \"rt ~a/~a\")) (warn c 1 2))")).isEqualTo("WARNING: rt 1/2");
+		// With no argument at any site, no renderer is linked.
+		assertThat(compileAndRunStderr("(mapc (lambda (c) (warn c)) '(\"rt ~~ a~2%b\" \"~/x ~% y\"))"))
+			.isEqualTo("WARNING: rt ~ a\n\nb\nWARNING: ~/x ~% y");
 	}
 
 	@Test
