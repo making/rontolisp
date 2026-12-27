@@ -116,7 +116,10 @@ public final class OperandArgumentChecks {
 			LispNames.GENTEMP, LispNames.FIND_SYMBOL, LispNames.CHECK_SYMBOL_INTERNAL);
 
 	/** The binding each argument a check waits behind is held in, by its position. */
-	private static final String TEMP_PREFIX = "__oac";
+	// % prefix: a pass's temporary, not a member of the package it is read in
+	// (PackageResolver.noteUnlistedRead); UnreadCharLibrary injects checkedInputString
+	// ahead of the resolver.
+	private static final String TEMP_PREFIX = "%oac";
 
 	private static final Set<String> DEFINERS = Set.of(LispNames.DEFUN, LispNames.DEFGENERIC, LispNames.DEFMETHOD,
 			LispNames.DEFMACRO);

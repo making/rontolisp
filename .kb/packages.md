@@ -1067,12 +1067,16 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   346,546 / 174,642 -> 346,480 / 174,610, hello-tiny-routes 360,838 / 181,808 -> 360,677 / 181,636,
   hello-ningle 726,018 / 348,360 -> 725,948 / 348,346. The same bytes: httpbin, hello-java, `Server.java`,
   spring-di at the size level, the size report's.
-- ANSI `packages`, the JVM and wasm: `find-symbol.5` and `find-symbol.order.1` pass and no other test moved
-  (459 -> 461 of the 498 beside `find-all-symbols.1` and `.2`, 2026-12-25). `find-symbol.1` builds a
-  symbol: `__format_arg0`, a temporary of the `format` lowering, is an unlisted read of `CL-TEST` there,
-  which makes it not known whole; a plain `format` in a package does not. `find-symbol.11` answers
-  `(NIL NIL)` and fails: the driver reads the tests in `cl-user`, so `CL-TEST` never had the name (the
-  interpreter's answer too).
+- ANSI `packages`, the JVM and wasm: 463 of 499 pass (2026-12-27; `find-symbol.1` passes, `find-symbol.4`
+  fails, `find-symbol.11` fails: the driver reads the tests in `cl-user`, so `CL-TEST` never had the name,
+  the interpreter's answer too). A `format` or Gray stream rewrite that runs before the compilers'
+  resolver spells its temporaries as `%` names (`LispMacroExpander`'s `%format_*`,
+  `GrayStreamsLibrary`'s `%gray_fmt_*`, `StreamOperandChecks`'s `%format_destination` /
+  `%format_held_control`, `OperandArgumentChecks`'s `%oac*`): a `__` name read there was an unlisted read
+  of the user package (`find-symbol.1`'s `__format_arg0` in `CL-TEST`). Cost (2026-12-27, raw / `gzip -9 -n`,
+  `--no-wasi --optimize=size`): hello-clack, httpbin, spring-di the same bytes; hello-ningle 711,167 /
+  347,991 -> 711,207 / 348,102: `MAP-SET`, not known whole before because of `__format_destination`, now
+  has its whole row. A program without a lookup asking is byte-identical (2026-12-27).
 - Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol` and
   `find-symbol-of-a-computed-standard-name` (SBCL agrees), `StandardNameLookupFixture`,
   `LispMacroExpanderTest#aPackageKnownWholeHasARowOfEverythingItHas`,

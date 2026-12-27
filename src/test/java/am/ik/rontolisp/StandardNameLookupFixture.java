@@ -23,6 +23,7 @@ public final class StandardNameLookupFixture {
 			(defpackage :stn-a (:use :cl))
 			(defpackage :stn-sh (:use :cl) (:shadow #:list) (:export #:list))
 			(defpackage :stn-imp (:use) (:import-from :cl #:car))
+			(defpackage :stn-g (:use :cl) (:export #:stn-g-fmt))
 			(defun stn-show (n p) (print (multiple-value-list (find-symbol n p))))
 			(defun stn-intern (n p) (print (multiple-value-list (intern n p))))
 			(let ((car-name (string-upcase "car")) (list-name (string-upcase "list")))
@@ -88,6 +89,19 @@ public final class StandardNameLookupFixture {
 			          (values (find-symbol (progn (setf x (incf i)) (string '#:car))
 			                               (progn (setf y (incf i)) "COMMON-LISP"))
 			                  i x y))))
+			(in-package :stn-g)
+			(defclass stn-g-out (rontolisp:fundamental-character-output-stream)
+			  ((text :initform "" :accessor stn-g-text)))
+			(defmethod rontolisp:stream-write-char ((stream stn-g-out) char)
+			  (setf (stn-g-text stream) (concatenate 'string (stn-g-text stream) (string char))))
+			(defun stn-g-fmt (x y)
+			  (let ((s (make-instance 'stn-g-out)))
+			    (format s "~a/~a" x y)
+			    (stn-g-text s)))
+			(in-package :cl-user)
+			;; A stream rewrite's temporary is no member of the package.
+			(print (list (stn-g:stn-g-fmt (stn-name "STN-" "A") (stn-name "STN-" "B"))
+			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :stn-g))))
 			""";
 
 	/** What {@link #PROGRAM} prints on every backend. */
@@ -127,6 +141,7 @@ public final class StandardNameLookupFixture {
 			((STN-NAME :INTERNAL) (MAKE-STN-PT :INTERNAL) (STN-OWN :INTERNAL) (CAR :INHERITED) (CAR :EXTERNAL))
 			((NIL NIL) (STN-FRESH NIL) (STN-FRESH :INTERNAL) (STN-FRESH :INTERNAL) (STN-FRESH :INTERNAL))
 			(T T (STN-FRESH3 :INTERNAL) T)
-			(CAR 2 1 2)""";
+			(CAR 2 1 2)
+			("STN-A/STN-B" (NIL NIL))""";
 
 }

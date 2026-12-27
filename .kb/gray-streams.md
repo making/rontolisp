@@ -262,10 +262,10 @@ the real package's (trivial-gray-streams 20241012;
 `(format STREAM ctrl args...)` with a possibly-instance destination becomes:
 
 ```lisp
-(let ((__gray_fmt_stream STREAM))          ; destination bound FIRST (CL evaluation order)
-  (let ((__gray_fmt_result (format nil ctrl args...)))
-    (if __gray_fmt_stream (progn (%gray-write-string-dispatch __gray_fmt_result
-      __gray_fmt_stream) nil) __gray_fmt_result)))
+(let ((%gray_fmt_stream STREAM))          ; destination bound FIRST (CL evaluation order)
+  (let ((%gray_fmt_result (format nil ctrl args...)))
+    (if %gray_fmt_stream (progn (%gray-write-string-dispatch %gray_fmt_result
+      %gray_fmt_stream) nil) %gray_fmt_result)))
 ```
 
 **The run-time test is not optional**: nil is format's "return the string" destination
