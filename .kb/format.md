@@ -74,7 +74,15 @@ A `t` destination lowers to print calls, a `nil` one to `%string-concat` pieces
   `decimalExpr` close with `(if (integerp x) DIGITS (%princ-piece x))`, and `integerPadExpr` pads
   only an integer: SBCL 2.2.9 (2026-12-06) prints `~5d`/`~5,'*d`/`~5:d`/`~@d`/`~5x`/`~5,8r` of
   `:x`, `"ab"`, `1.5`, `1/2`, `#c(1 2)` with no padding, sign or grouping. The renderer's
-  `%fmt-field-decimal`/`-integer`/`-radix` likewise.
+  `%fmt-field-decimal`/`-integer`/`-radix` likewise. A RATIO is the exception in `~b`/`~o`/`~x`/`~nr`:
+  numerator and denominator in that radix, `-` on the whole, no `+`, grouping or padding
+  (`~b` of 3/5 is `11/101`; 2026-12-27, SBCL 2.2.9). The static path calls the `format-radix.lisp`
+  defun `%fmt-radix-digits` (injected by `FormatRenderer.spellsRadixDirective`); the renderer's
+  `%fmt-radix` recurses on the integer arm.
+- `~w,dF` whose `sign + "0." + fraction` length exceeds `w` omits the `0` before the point
+  (`~3,2F` of 1/2 `.50`, `~4,2@F` `+.50`, `~4,2F` `0.50`; SBCL 2.2.9, 2026-12-27). Both paths strip
+  it after `%fixed-decimal` when `w` is given and the text is longer (`stripLeadingZeroExpr` /
+  `%fmt-field-fixed`); `~$`'s nbefore=0 still differs (todo 001).
 - `~D` prints in decimal without a radix whatever `*print-base*`/`*print-radix*` say (CLHS
   22.3.2.2; SBCL binds both): both paths print it through the leaf `%decimal-piece` (stream twin
   `%decimal-princ`, what `printPiece` makes of it), which `expandDecimalLeaf` lowers to the
@@ -192,8 +200,12 @@ same call, its callers passing reals only.
 general)` (the renderer's `~E`-without-`d` and `~G` arms, and the literal call when `w` or `d` --
 for `~G` also `k` -- is given), `%fmt-exp-free` / `%fmt-general-free` (the literal call otherwise).
 `~E` WITH `d` stays inline (`decimalExpExpr`) and in the renderer's `%fmt-exp`: a `~,2e` program
-carries no float printer's digits (14,132 B P1, byte-identical across this). The digits are parsed
-out of the free-format printer's text, so nothing is computed per backend.
+carries no float printer's digits (14,132 B P1, byte-identical across this). Past 17 significant
+digits (`~,17e` and up: `digits > 17`) both call `%fmt-exp-field`, whose shortest digits are padded
+with zeros -- the inline scale-and-round leaves 64 bits and was wrong from `~,18e` on (`1.5d0`
+`1.000000000000000000e+1`; SBCL 2.2.9's own double gives `1.499999999999999700`, single the padded
+`1.500000000000000000e+0`; 2026-12-27). The float gate opens for such a literal. The digits are
+parsed out of the free-format printer's text, so nothing is computed per backend.
 
 - **Why two free entries**: they never round (every digit is printed; `~G`'s `d` is at least
   `q`), and the exact-tie rounding (`%fmt-fixed-round-up-p`'s `rational`) is what costs: routing
@@ -316,10 +328,18 @@ none of the renderer (NOT tree-shakeable -- every arm is reachable from
 `LispEvaluator.ensureFormatRendererLoaded` evaluates the same forms on the first resolution of a
 `%FMT-` name.
 
-### The `~/name/` arm is injected SEPARATELY
+#`%fmt-user-function` passes the directive's prefix parameters to the named function after
+`colon-p`/`at-p`, omitted slots as nil (`~3@/f/` -> five arguments, 3 last; SBCL 2.2.9, 2026-12-27).
+Renderer `%fmt-repeat` and `%fmt-exp-suffix` are gone: the renderer always carries `format-float.lisp`
+and uses `%fmt-float-repeat` / `%fmt-float-exp-suffix`. Tests: `FormatRendererTest`
+(`directiveAnswersMatchTheSbclProbes`, `staticAndRuntimeRenderingAgree`, `userFunctionDirectiveCallsTheNamedFunction`).
+
+## The `~/name/` arm is injected SEPARATELY
 `%fmt-user-function` lives in `format-render-slash.lisp`; `withFormatRenderer` appends either it
 or `format-render-slash-stub.lisp` -- never both, never neither, since `%fmt-directive`'s `#\/`
-arm calls the name unconditionally. That arm resolves a function out of runtime data, exactly
+arm calls the name unconditionally. `format-radix.lisp` (`%fmt-radix-digits`) is appended to a
+non-renderer program whose literals spell `~x`/`~o`/`~b`/`~r` (`spellsRadixDirective`), or beside the
+renderer when one does. That arm resolves a function out of runtime data, exactly
 the condition under which `--optimize`'s funcall-dispatch gate must keep every function
 dispatchable ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md)).
 

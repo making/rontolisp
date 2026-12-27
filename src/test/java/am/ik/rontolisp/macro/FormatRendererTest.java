@@ -77,7 +77,12 @@ class FormatRendererTest {
 			// are here so a future static implementation has to match it.
 			"~@<a~:@_b~:>|", "~@<a~_b~:>|", "~@<~a and ~a~:>|1 2", "~<~@;~a~:>|'(\"x\")",
 			"~<~@;~a-~a~:>|'(\"a\" \"b\")", "~<~a~;~a~>|1 2", "~@<x~;y~;z~:>|", "~@<~{~a~^, ~}~:>|'(1 2 3)",
-			"before ~@<in~:> after|", "~@<x ~2@T~<~s~:>~:>|'(\"hi\")" })
+			"before ~@<in~:> after|", "~@<x ~2@T~<~s~:>~:>|'(\"hi\")",
+			// Ratios in a radix directive; the zero before a ~w,dF point; ~,dE past
+			// the 17 significant digits of a double.
+			"~b ~o ~x ~10r|3/5 -3/5 255/16 3/5", "~5@b ~:b ~10@r|3/5 255/16 3/5",
+			"~3,2F ~4,2@F ~2,2F ~3,2,,'*F ~2,2,,'*F|1/2 1/2 1/2 1/2 1/2",
+			"~,18e ~,19e ~,18,,3e ~,18,,0e|1.5d0 1.5d0 1.5d0 123.456d0" })
 	void staticAndRuntimeRenderingAgree(String testCase) {
 		int split = testCase.lastIndexOf('|');
 		String control = testCase.substring(0, split);
@@ -85,6 +90,33 @@ class FormatRendererTest {
 		LispVal viaLiteral = eval("(format nil \"" + control + "\" " + args + ")");
 		LispVal viaRuntime = eval("(let ((c \"" + control + "\")) (format nil c " + args + "))");
 		assertThat(viaRuntime).as("runtime control \"%s\"", control).isEqualTo(viaLiteral);
+	}
+
+	/**
+	 * Answers the probes of SBCL 2.2.9 pinned in the item's table, through BOTH paths: a
+	 * ratio in a radix directive (numerator and denominator in that radix, no padding,
+	 * grouping or plus sign), the leading zero of a {@code ~w,dF} that does not fit its
+	 * width, and {@code ~,dE} from 18 fraction digits on (the shortest digits padded with
+	 * zeros, no rounding past a double's precision).
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "~b|3/5|11/101", "~o|-3/5|-3/5", "~x|255/16|FF/10", "~10r|3/5|3/5", "~5@b|3/5|11/101",
+			"~:b|255/16|11111111/10000", "~3,2F|1/2|.50", "~4,2F|1/2|0.50", "~4,2@F|1/2|+.50", "~2,2F|1/2|.50",
+			"~3,2,,'*F|1/2|.50", "~2,2,,'*F|1/2|**", "~5,2F|-1/2|-0.50", "~3,2F|-1/2|-.50",
+			"~,18e|1.5d0|1.500000000000000000e+0", "~,19e|1.5d0|1.5000000000000000000e+0",
+			"~,18,,3e|1.5d0|150.0000000000000000e-2", "~,18,,0e|123.456d0|0.123456000000000000e+3",
+			"~,18,,-2e|123.456d0|0.001234560000000000e+5" })
+	void directiveAnswersMatchTheSbclProbes(String testCase) {
+		int second = testCase.lastIndexOf('|');
+		int first = testCase.lastIndexOf('|', second - 1);
+		String control = testCase.substring(0, first);
+		String args = testCase.substring(first + 1, second);
+		String expected = testCase.substring(second + 1);
+		assertThat(eval("(format nil \"" + control + "\" " + args + ")")).as("literal \"%s\"", control)
+			.isEqualTo(new LispString(expected));
+		assertThat(eval("(let ((c \"" + control + "\")) (format nil c " + args + "))"))
+			.as("runtime control \"%s\"", control)
+			.isEqualTo(new LispString(expected));
 	}
 
 	/**
@@ -98,10 +130,11 @@ class FormatRendererTest {
 	@Test
 	void theDefinitionGatesSeeEveryDirectiveThatCallsThem() {
 		for (String control : List.of("~g", "x ~@G y", "~e", "~@E", "~,,2e", "~,,,0e", "~,,,,,,'dE", "~10e", "~v,,,'eE",
-				"~f", "~10F", "~v,,2@f")) {
+				"~,18e", "~,17e", "~,2,,20e", "~f", "~10F", "~v,,2@f")) {
 			assertThat(FormatRenderer.spellsFloatDirective(control)).as(control).isTrue();
 		}
-		for (String control : List.of("~,4e", "~10,3,2,0e", "~~e", "~'eA", "~a ~d ~,2f", "~8,vF", "")) {
+		for (String control : List.of("~,4e", "~,16e", "~10,3,2,0e", "~,2,,3e", "~~e", "~'eA", "~a ~d ~,2f", "~8,vF",
+				"")) {
 			assertThat(FormatRenderer.spellsFloatDirective(control)).as(control).isFalse();
 		}
 		for (String control : List.of("~_", "a~:@_b", "~2I", "~:i", "~3,2:T", "~:@t", "~<a~:>", "~:<x~:@>")) {
@@ -121,6 +154,12 @@ class FormatRendererTest {
 		}
 		for (String control : List.of("~~W", "~'wA", "~A")) {
 			assertThat(FormatRenderer.spellsWriteDirective(List.of(new LispString(control)))).as(control).isFalse();
+		}
+		for (String control : List.of("~x", "a~ob", "~8r", "~5,'0d ~B", "~:r")) {
+			assertThat(FormatRenderer.spellsRadixDirective(List.of(new LispString(control)))).as(control).isTrue();
+		}
+		for (String control : List.of("~~x", "~'xA", "~a ~d", "")) {
+			assertThat(FormatRenderer.spellsRadixDirective(List.of(new LispString(control)))).as(control).isFalse();
 		}
 	}
 
@@ -170,6 +209,19 @@ class FormatRendererTest {
 			.isEqualTo(new LispString("a <1> b"));
 		assertThat(evalAll(define + " (let ((c \"~{~/fmt-brackets/~}\")) (format nil c '(1 2)))"))
 			.isEqualTo(new LispString("<1><2>"));
+		// The directive's prefix parameters follow colon-p and at-p as extra
+		// arguments, omitted slots as nil (SBCL 2.2.9).
+		String record = "(defun fmt-params (s x c a &rest ps) (format s \"~s\" (list x c a ps)))";
+		assertThat(evalAll(record + " (let ((c \"~3@/fmt-params/\")) (format nil c 42))"))
+			.isEqualTo(new LispString("(42 NIL T (3))"));
+		assertThat(evalAll(record + " (format nil \"~1,2:@/fmt-params/\" 42)"))
+			.isEqualTo(new LispString("(42 T T (1 2))"));
+		assertThat(evalAll(record + " (format nil \"~,,3/fmt-params/\" 42)"))
+			.isEqualTo(new LispString("(42 NIL NIL (NIL NIL 3))"));
+		assertThat(evalAll(record + " (format nil \"~v/fmt-params/\" 7 42)"))
+			.isEqualTo(new LispString("(42 NIL NIL (7))"));
+		assertThat(evalAll(record + " (format nil \"~'x/fmt-params/\" 42)"))
+			.isEqualTo(new LispString("(42 NIL NIL (#\\x))"));
 	}
 
 	/** The renderer is injected once per program, and only when it can be reached. */

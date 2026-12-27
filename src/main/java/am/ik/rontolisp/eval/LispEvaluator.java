@@ -18945,6 +18945,9 @@ public final class LispEvaluator {
 			for (LispVal form : FormatRenderer.floatDefuns()) {
 				eval(form, this.globalEnv);
 			}
+			for (LispVal form : FormatRenderer.radixDefuns()) {
+				eval(form, this.globalEnv);
+			}
 			for (LispVal form : FormatRenderer.prettyDefuns()) {
 				eval(form, this.globalEnv);
 			}

@@ -12427,6 +12427,13 @@ public final class LispNames {
 	public static final String FMT_GENERAL_FREE = "%FMT-GENERAL-FREE";
 
 	/**
+	 * {@code (%fmt-radix-digits magnitude base)}: a non-negative integer's digits in
+	 * {@code base} (2..36, uppercase), the shared digit loop of the radix directives and
+	 * their ratio arm ({@code LispPreludeLibrary}).
+	 */
+	public static final String FMT_RADIX_DIGITS = "%FMT-RADIX-DIGITS";
+
+	/**
 	 * {@code (%fmt-fixed-field x w k overflowchar padchar at)}: {@code ~F} without a
 	 * digit count, the whole padded field ({@code macro/format-float.lisp}). Both
 	 * {@code format} paths call it.

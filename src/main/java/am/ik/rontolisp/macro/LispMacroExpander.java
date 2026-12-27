@@ -38154,6 +38154,9 @@ public final class LispMacroExpander {
 				withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
 						? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
 				withRenderer.addAll(FormatRenderer.floatDefuns());
+				if (FormatRenderer.spellsRadixDirective(scanned)) {
+					withRenderer.addAll(FormatRenderer.radixDefuns());
+				}
 				for (LispVal defun : FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
 						: FormatRenderer.prettyStubDefuns()) {
 					withRenderer.add(FormatRenderer.writingWith(closRegistry.textWriter(), defun));
@@ -38163,9 +38166,16 @@ public final class LispMacroExpander {
 				return withRenderer;
 			}
 		}
-		if (FormatRenderer.spellsFloatDirective(scanned)) {
+		boolean floatDefuns = FormatRenderer.spellsFloatDirective(scanned);
+		boolean radixDefuns = FormatRenderer.spellsRadixDirective(scanned);
+		if (floatDefuns || radixDefuns) {
 			List<LispVal> withFloat = new java.util.ArrayList<>(forms);
-			withFloat.addAll(FormatRenderer.floatDefuns());
+			if (floatDefuns) {
+				withFloat.addAll(FormatRenderer.floatDefuns());
+			}
+			if (radixDefuns) {
+				withFloat.addAll(FormatRenderer.radixDefuns());
+			}
 			return withFloat;
 		}
 		return forms;
@@ -41584,9 +41594,34 @@ public final class LispMacroExpander {
 		LispVal value = (scale == 0) ? arg : fmtCall(LispNames.MUL, arg, new LispDouble(StrictMath.pow(10, scale)));
 		LispVal base = decimalFloatExpr(value, fmtParam(params, 1), null, at);
 		if (fmtHasParam(params, 0)) {
+			base = stripLeadingZeroExpr(base, fmtParam(params, 0));
 			base = padExpr(base, fmtMincol(params, 0), fmtPadChar(params, 4, ' '), true);
 		}
 		return maybeOverflow(base, params, 0, 3, directive);
+	}
+
+	/**
+	 * Drops the {@code 0} before the point of a {@code %fixed-decimal} text when its
+	 * width {@code w} does not hold it (SBCL 2.2.9: {@code ~3,2F} of 1/2 is {@code .50},
+	 * {@code ~4,2@F} {@code +.50}, {@code ~4,2F} {@code 0.50}). A nil width (a runtime
+	 * {@code v} reading nil) is one not given.
+	 */
+	private static LispVal stripLeadingZeroExpr(LispVal strExpr, LispVal widthExpr) {
+		LispSymbol s = new LispSymbol("__fmtfws");
+		LispSymbol i = new LispSymbol("__fmtfwi");
+		LispVal len = fmtCall(LispNames.LENGTH, s);
+		LispVal iInit = makeIf(
+				fmtCall(LispNames.CHAR_EQ, fmtCall(LispNames.CHAR, s, new LispInteger(0)), new LispChar('0')),
+				new LispInteger(0), new LispInteger(1));
+		LispVal next = fmtCall(LispNames.ADD, i, new LispInteger(1));
+		LispVal tooWide = fmtCall(LispNames.AND, widthExpr,
+				fmtCall(LispNames.AND, fmtCall(LispNames.GT, len, widthExpr),
+						fmtCall(LispNames.CHAR_EQ, fmtCall(LispNames.CHAR, s, i), new LispChar('0'))));
+		LispVal stripped = fmtCall(LispNames.STRING_CONCAT, fmtCall(LispNames.SUBSEQ, s, new LispInteger(0), i),
+				fmtCall(LispNames.SUBSEQ, s, next));
+		LispVal body = makeIf(tooWide, stripped, s);
+		List<LispVal> bindings = List.of(listToCons(List.of(s, strExpr)), listToCons(List.of(i, iInit)));
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), body));
 	}
 
 	private static long pow10(long n) {
@@ -41630,11 +41665,32 @@ public final class LispMacroExpander {
 		}
 		int expDigits = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
 		int scale = fmtHasParam(params, 3) ? fmtIntParam(params, 3, directive) : 1;
-		LispVal base = decimalExpExpr(arg, places, at, expDigits, fmtCharParam(params, 6, 'e'), scale);
+		char marker = fmtCharParam(params, 6, 'e');
+		int digits = expDigits(places, scale);
+		if (digits > 17) {
+			// Past the 17 significant digits a double carries the scaled mantissa's
+			// integer arithmetic leaves its range; %fmt-exp-field answers with the
+			// shortest digits padded with zeros, width and overflow included. A non-real
+			// still signals the type-error the shorter forms give.
+			LispVal field = fmtCall(LispNames.FMT_EXP_FIELD, arg, fmtParam(params, 0), new LispInteger(places),
+					fmtHasParam(params, 2) ? fmtParam(params, 2) : new LispInteger(0), new LispInteger(scale),
+					fmtCharArg(params, 4), fmtCharArg(params, 5), new LispChar(marker),
+					at ? LispTrue.INSTANCE : LispNil.INSTANCE, LispNil.INSTANCE);
+			return makeIf(fmtCall(LispNames.REALP, arg), field, fmtCall(LispNames.MUL, arg, new LispDouble(1.0)));
+		}
+		LispVal base = decimalExpExpr(arg, places, at, expDigits, marker, scale);
 		if (fmtHasParam(params, 0)) {
 			base = padExpr(base, fmtMincol(params, 0), fmtPadChar(params, 5, ' '), true);
 		}
 		return maybeOverflow(base, params, 0, 4, directive);
+	}
+
+	/**
+	 * The significant digits {@code ~,dE} renders for digit count {@code places} and
+	 * scale {@code k}.
+	 */
+	private static int expDigits(int places, int k) {
+		return (k > 0) ? Math.max(places + 1, k) : Math.max(1, places + k);
 	}
 
 	/**
@@ -42072,37 +42128,29 @@ public final class LispMacroExpander {
 			boolean plus) {
 		LispSymbol neg = new LispSymbol("__rxneg");
 		LispSymbol m = new LispSymbol("__rxm");
-		LispSymbol s = new LispSymbol("__rxs");
-		LispSymbol d = new LispSymbol("__rxd");
 		LispSymbol g = new LispSymbol("__rxg");
 		LispVal negInit = fmtCall(LispNames.LT, arg, new LispInteger(0));
 		LispVal mInit = makeIf(neg, fmtCall(LispNames.SUB, new LispInteger(0), arg), arg);
-		// Digit character: 0-9 then uppercase A-Z (48 = '0', 55 = 'A' - 10).
-		LispVal digitChar = fmtCall(LispNames.PRINC_PIECE_INTERNAL,
-				fmtCall(LispNames.CODE_CHAR,
-						makeIf(fmtCall(LispNames.LT, d, new LispInteger(10)),
-								fmtCall(LispNames.ADD, new LispInteger(48), d),
-								fmtCall(LispNames.ADD, new LispInteger(55), d))));
-		LispVal digitStep = listToCons(List.of(new LispSymbol(LispNames.LET),
-				listToCons(List.of(listToCons(List.of(d, fmtCall(LispNames.MOD, m, base))))),
-				fmtCall(LispNames.SETQ, s, fmtCall(LispNames.STRING_CONCAT, digitChar, s))));
-		// Integer division by the base: / yields a rational, truncate the quotient.
-		LispVal divStep = fmtCall(LispNames.SETQ, m, fmtCall(LispNames.TRUNCATE, fmtCall(LispNames.DIV, m, base)));
-		LispVal loop = fmtCall(LispNames.WHILE, fmtCall(LispNames.GT, m, new LispInteger(0)), digitStep, divStep);
-		LispVal gInit = makeIf(fmtCall(LispNames.STRING_EQ, s, new LispString("")), new LispString("0"), s);
+		LispVal digits = fmtCall(LispNames.FMT_RADIX_DIGITS, m, base);
 		LispVal grouped = comma ? groupExpr(g, commaChar, interval) : g;
 		LispVal sign = makeIf(neg, new LispString("-"), new LispString(plus ? "+" : ""));
-		LispVal inner = listToCons(List.of(new LispSymbol(LispNames.LET),
-				listToCons(List.of(listToCons(List.of(g, gInit)))), fmtCall(LispNames.STRING_CONCAT, sign, grouped)));
-		List<LispVal> bindings = List.of(listToCons(List.of(neg, negInit)), listToCons(List.of(m, mInit)),
-				listToCons(List.of(s, new LispString(""))));
-		LispVal digits = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), loop, inner));
-		// CLHS 22.3.2: a non-INTEGER argument to ~D/~B/~O/~X/~R prints as if by ~A in
-		// decimal. The runtime renderer already answers that (%fmt-radix's own guard);
-		// without the same guard here the two paths disagree, and the static one dies
-		// inside the digit loop -- cl-unicode spells a Hangul syllable name with
-		// (format nil "HANGUL SYLLABLE ~X" "GA").
-		return makeIf(fmtCall(LispNames.INTEGERP, arg), digits, fmtCall(LispNames.PRINC_PIECE_INTERNAL, arg));
+		List<LispVal> intBindings = List.of(listToCons(List.of(neg, negInit)), listToCons(List.of(m, mInit)),
+				listToCons(List.of(g, digits)));
+		LispVal integerText = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(intBindings),
+				fmtCall(LispNames.STRING_CONCAT, sign, grouped)));
+		// CLHS 22.3.2: a ratio prints its numerator and denominator in the radix,
+		// without the plus sign, grouping or padding (SBCL 2.2.9: ~b of 3/5 is 11/101,
+		// ~5@b of 3/5 is 11/101). A non-rational argument prints as if by ~A.
+		LispSymbol num = new LispSymbol("__rxnum");
+		LispVal numAbs = makeIf(neg, fmtCall(LispNames.SUB, new LispInteger(0), fmtCall(LispNames.NUMERATOR, arg)),
+				fmtCall(LispNames.NUMERATOR, arg));
+		List<LispVal> ratioBindings = List.of(listToCons(List.of(neg, negInit)), listToCons(List.of(num, numAbs)));
+		LispVal ratioText = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(ratioBindings),
+				fmtCall(LispNames.STRING_CONCAT, makeIf(neg, new LispString("-"), new LispString("")),
+						fmtConcat(fmtCall(LispNames.FMT_RADIX_DIGITS, num, base), new LispString("/"),
+								fmtCall(LispNames.FMT_RADIX_DIGITS, fmtCall(LispNames.DENOMINATOR, arg), base)))));
+		return makeIf(fmtCall(LispNames.INTEGERP, arg), integerText,
+				makeIf(fmtCall(LispNames.RATIONALP, arg), ratioText, fmtCall(LispNames.PRINC_PIECE_INTERNAL, arg)));
 	}
 
 	/**

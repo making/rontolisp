@@ -91,6 +91,8 @@ public final class FormatRenderer {
 
 	@Nullable private static volatile List<LispVal> floatForms;
 
+	@Nullable private static volatile List<LispVal> radixForms;
+
 	@Nullable private static volatile List<LispVal> prettyForms;
 
 	@Nullable private static volatile List<LispVal> prettyStubForms;
@@ -164,6 +166,49 @@ public final class FormatRenderer {
 			}
 		}
 		return cached;
+	}
+
+	/**
+	 * The radix digit loop ({@code format-radix.lisp}): the literal expansion's
+	 * {@code ~x}/{@code ~o}/{@code ~b}/{@code ~r} call it (twice for a ratio), and the
+	 * renderer's {@code %fmt-radix} does too. A program gets it when it spells a radix
+	 * directive or reaches the renderer.
+	 * @return the definitions
+	 */
+	public static List<LispVal> radixDefuns() {
+		List<LispVal> cached = radixForms;
+		if (cached == null) {
+			synchronized (FormatRenderer.class) {
+				cached = radixForms;
+				if (cached == null) {
+					cached = List.copyOf(LispReader.readAllFromString(readSource("format-radix.lisp")));
+					radixForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	/**
+	 * Whether any string literal in the program spells a radix directive
+	 * ({@code ~x}/{@code ~o}/{@code ~b}/{@code ~r}), whose literal expansion calls
+	 * {@link #radixDefuns()}.
+	 * @param program the top-level forms
+	 * @return true when the definition has to be injected
+	 */
+	public static boolean spellsRadixDirective(List<LispVal> program) {
+		return anyLiteralSpells(program, (directive, colon, width, digits, digitsValue, kValue) -> directive == 'x'
+				|| directive == 'o' || directive == 'b' || directive == 'r');
+	}
+
+	/**
+	 * Whether any string literal spells a radix directive.
+	 * @param control a string literal
+	 * @return true when it does
+	 */
+	static boolean spellsRadixDirective(String control) {
+		return spells(control, (directive, colon, width, digits, digitsValue, kValue) -> directive == 'x'
+				|| directive == 'o' || directive == 'b' || directive == 'r');
 	}
 
 	/**
@@ -272,7 +317,8 @@ public final class FormatRenderer {
 	 * @return true when one does
 	 */
 	public static boolean spellsJustification(List<LispVal> program) {
-		return anyLiteralSpells(program, (directive, colon, width, digits) -> directive == '>' && !colon);
+		return anyLiteralSpells(program,
+				(directive, colon, width, digits, digitsValue, kValue) -> directive == '>' && !colon);
 	}
 
 	/**
@@ -288,7 +334,8 @@ public final class FormatRenderer {
 		return anyLiteralSpells(program, FormatRenderer::laysOut);
 	}
 
-	private static boolean laysOut(char directive, boolean colon, boolean width, boolean digits) {
+	private static boolean laysOut(char directive, boolean colon, boolean width, boolean digits, int digitsValue,
+			int kValue) {
 		return directive == '_' || directive == 'i' || colon && (directive == '>' || directive == 't');
 	}
 
@@ -300,7 +347,7 @@ public final class FormatRenderer {
 	 * @return true when one does
 	 */
 	public static boolean spellsWriteDirective(List<LispVal> program) {
-		return anyLiteralSpells(program, (directive, colon, width, digits) -> directive == 'w');
+		return anyLiteralSpells(program, (directive, colon, width, digits, digitsValue, kValue) -> directive == 'w');
 	}
 
 	/**
@@ -345,8 +392,20 @@ public final class FormatRenderer {
 		return spells(control, FormatRenderer::callsFloatDefuns);
 	}
 
-	private static boolean callsFloatDefuns(char directive, boolean colon, boolean width, boolean digits) {
-		return directive == 'g' || (directive == 'e' || directive == 'f') && !digits;
+	private static boolean callsFloatDefuns(char directive, boolean colon, boolean width, boolean digits,
+			int digitsValue, int kValue) {
+		return directive == 'g' || (directive == 'e' || directive == 'f') && !digits || directive == 'e' && digits
+				&& digitsValue != NOT_LITERAL && digitsValue >= 0 && expDigitsOverZoom(digitsValue, kValue);
+	}
+
+	/**
+	 * Whether a literal {@code ~,dE} asks for more than the 17 significant digits a
+	 * double carries, where the literal expansion calls {@code %fmt-exp-field}
+	 * ({@code format-float.lisp}).
+	 */
+	private static boolean expDigitsOverZoom(int places, int k) {
+		int digits = (k > 0) ? Math.max(places + 1, k) : Math.max(1, places + k);
+		return digits > 17;
 	}
 
 	/**
@@ -364,7 +423,7 @@ public final class FormatRenderer {
 		 * @param digits whether its second prefix parameter is given
 		 * @return true when it does
 		 */
-		boolean opens(char directive, boolean colon, boolean width, boolean digits);
+		boolean opens(char directive, boolean colon, boolean width, boolean digits, int digitsValue, int kValue);
 
 	}
 
@@ -387,6 +446,33 @@ public final class FormatRenderer {
 		return form instanceof LispString literal && spells(literal.value(), gate);
 	}
 
+	/**
+	 * Not a decimal integer literal: an omitted, non-literal or out-of-range parameter.
+	 */
+	private static final int NOT_LITERAL = Integer.MIN_VALUE;
+
+	/** A prefix parameter written as a decimal integer, or {@link #NOT_LITERAL}. */
+	private static int literalInt(String raw) {
+		if (raw.isEmpty()) {
+			return NOT_LITERAL;
+		}
+		int i = (raw.charAt(0) == '+' || raw.charAt(0) == '-') ? 1 : 0;
+		if (i >= raw.length()) {
+			return NOT_LITERAL;
+		}
+		for (int j = i; j < raw.length(); j++) {
+			if (!Character.isDigit(raw.charAt(j))) {
+				return NOT_LITERAL;
+			}
+		}
+		try {
+			return Integer.parseInt(raw);
+		}
+		catch (NumberFormatException e) {
+			return NOT_LITERAL;
+		}
+	}
+
 	// Walks each directive's prefix parameters and modifiers to its character, which the
 	// gate is asked about.
 	private static boolean spells(String control, DirectiveGate gate) {
@@ -397,6 +483,8 @@ public final class FormatRenderer {
 			int param = 0;
 			boolean width = false;
 			boolean digits = false;
+			int digitsValue = NOT_LITERAL;
+			int kValue = NOT_LITERAL;
 			while (j < n) {
 				char c = control.charAt(j);
 				int start = j;
@@ -415,6 +503,13 @@ public final class FormatRenderer {
 				if (j > start) {
 					width = width || param == 0;
 					digits = digits || param == 1;
+					String raw = control.substring(start, j);
+					if (param == 1) {
+						digitsValue = literalInt(raw);
+					}
+					else if (param == 3) {
+						kValue = literalInt(raw);
+					}
 				}
 				if (j < n && control.charAt(j) == ',') {
 					param++;
@@ -432,7 +527,8 @@ public final class FormatRenderer {
 			if (j >= n) {
 				return false;
 			}
-			if (gate.opens(Character.toLowerCase(control.charAt(j)), colon, width, digits)) {
+			if (gate.opens(Character.toLowerCase(control.charAt(j)), colon, width, digits, digitsValue,
+					kValue == NOT_LITERAL ? 1 : kValue)) {
 				return true;
 			}
 			i = control.indexOf('~', j + 1);
@@ -478,6 +574,7 @@ public final class FormatRenderer {
 					collectDefinedNames(defuns(), collected);
 					collectDefinedNames(functionDesignatorDefuns(), collected);
 					collectDefinedNames(floatDefuns(), collected);
+					collectDefinedNames(radixDefuns(), collected);
 					collectDefinedNames(prettyDefuns(), collected);
 					collectDefinedNames(justifyDefuns(), collected);
 					cached = Set.copyOf(collected);
