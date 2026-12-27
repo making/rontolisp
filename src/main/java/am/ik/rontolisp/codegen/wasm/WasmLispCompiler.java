@@ -57,6 +57,7 @@ import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ClRedefinitionWarnings;
+import am.ik.rontolisp.compiler.ClUserPrinter;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.DefvarGuards;
 import am.ik.rontolisp.compiler.CompileWarnings;
@@ -3701,6 +3702,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
+		// A program that stays in a cl-user it has widened prints by a function that says
+		// what cl-user reads (compiler/ClUserPrinter).
+		program = ClUserPrinter.inject(program, packageResolver, false);
 		// The passes below rewrite what a check-type and an assert hold; their reports
 		// name it as it is here (compiler/ReportTexts).
 		program = ReportTexts.process(program);
@@ -7608,6 +7612,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (functions.get(LispNames.READ_HOME_INTERNAL) instanceof WasmFunctionInfo readHome) {
 			designatorFlow.isCalledWithAnything(readHome);
 		}
+		// The raw prin1 calls these two (compiler/ClUserPrinter), or neither.
+		boolean rawPrin1Asks = ClUserPrinter.rawPrin1Asks(functions::containsKey);
+		final @Nullable WasmFunctionInfo printBareP = rawPrin1Asks ? functions.get(LispNames.PRINT_BARE_P_INTERNAL)
+				: null;
+		final @Nullable WasmFunctionInfo printAsk = rawPrin1Asks ? functions.get(LispNames.PRINT_ASK_INTERNAL) : null;
+		if (printBareP != null && printAsk != null) {
+			designatorFlow.isCalledWithAnything(printBareP);
+			designatorFlow.isCalledWithAnything(printAsk);
+		}
 		final WasmRuntimeBuilder.@Nullable RawFailures rawFailures = signalsRawFailures
 				? new WasmRuntimeBuilder.RawFailures(
 						rawFailure(LispNames.RAW_FAILURE_INTERNAL, functions, designatorFlow),
@@ -7913,7 +7926,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
 				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables, !printsPayloads,
-				this.layoutBarredKeys);
+				this.layoutBarredKeys, printAsk != null ? printAsk.funcIndex() : -1);
 		byte[] printI32NoNlBody = WasmRuntimeBuilder.buildPrintI32Core(false);
 		// The fdlibm functions that get real bodies: what Pass 2 (and the --simd
 		// kernels) recorded, closed over the callees. A trig function without the
@@ -10680,7 +10693,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// _sym_esc_gc (FUNC_SYM_ESC_GC): the |...|-escaping half of
 				// *print-escape* = t for a bare symbol name.
 				code.addFunction(WasmStringRuntimeBuilder.buildSymEscGcBody(stringTable.holdsFramedClUserName(),
-						this.layoutBarredKeys));
+						this.layoutBarredKeys, printBareP));
 				// _charvec_to_str (FUNC_CHARVEC_TO_STR): normalize a mutable character
 				// vector into the equivalent runtime string.
 				code.addFunction(WasmStringRuntimeBuilder.buildCharvecToStrBody(this.pairsJoined));
@@ -15352,6 +15365,19 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * the printing operators compile exactly as they always did.
 		 */
 		boolean printControls = false;
+
+		/** {@link ClUserPrinter#rawPrin1Asks}. */
+		boolean rawPrin1Asks() {
+			return ClUserPrinter.rawPrin1Asks(this.functions::containsKey);
+		}
+
+		/**
+		 * Whether the printing operators themselves are rewritten: not where the raw
+		 * {@code prin1} asks, which they have do so while it converts.
+		 */
+		boolean routesPrintControls() {
+			return this.printControls && !rawPrin1Asks();
+		}
 
 		/**
 		 * True when the program itself names a printer-control variable

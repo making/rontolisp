@@ -9,10 +9,12 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -244,6 +246,9 @@ public final class PackageResolver {
 	 */
 	private boolean clUserNicknamed;
 
+	/** {@link #clUserWidenedAt}. */
+	private int clUserWidenedAt = -1;
+
 	/**
 	 * Creates a resolver with a fresh registry of the built-in packages.
 	 */
@@ -359,6 +364,9 @@ public final class PackageResolver {
 			List<LispVal> out = new ArrayList<>(program.size());
 			for (LispVal form : program) {
 				out.add(resolve(form));
+				if (this.clUserWidenedAt < 0 && !clUserIsPristine()) {
+					this.clUserWidenedAt = out.size() - 1;
+				}
 			}
 			return out;
 		}
@@ -5917,6 +5925,110 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Which form of the program {@link #resolveProgram} resolved left {@code cl-user} for
+	 * the first time other than the registry seeded it ({@link #clUserIsPristine}).
+	 * @return the form's index in the resolved program, or -1 where none did
+	 */
+	public synchronized int clUserWidenedAt() {
+		return this.clUserWidenedAt;
+	}
+
+	/**
+	 * What {@code cl-user} reads without a qualifier besides its own symbols and
+	 * {@code cl}'s: what the printer of a program that is in no other package asks.
+	 *
+	 * @param used the packages {@code cl-user} uses besides {@code cl}, as a symbol's
+	 * qualifier spells them: their external symbols print bare. None where {@code extra}
+	 * holds every symbol that prints bare
+	 * @param extra the symbols that print bare although that rule says otherwise,
+	 * imported or another package's that a used one exports
+	 * @param excluded those that do not although it says they do, shadowed or named like
+	 * a symbol {@code cl-user} reads first
+	 */
+	public record WidenedClUser(List<String> used, List<String> extra, List<String> excluded) {
+
+		/** How many symbols are asked for one by one, and before the rule. */
+		public static final int LISTED = 8;
+
+	}
+
+	/**
+	 * {@link WidenedClUser} for a program in which nothing but {@code cl-user} is ever
+	 * current. Read after {@link #resolveProgram}, over the RESOLVED program, as
+	 * {@link #symbolPrintTable} is, whose rule and corrections these are; the corrections
+	 * hold the symbols the program can print alone.
+	 * @param resolvedProgram the resolved top-level forms
+	 * @param unspelledNames whether the program can print a name no quoted datum of it
+	 * spells: any symbol it names, an import, and one a used package of its own exports
+	 * @return the answers, or {@code null} where the program can print no symbol
+	 * {@code cl-user} has come to read
+	 */
+	public synchronized @Nullable WidenedClUser widenedClUser(List<LispVal> resolvedProgram, boolean unspelledNames) {
+		LispPackage clUser = this.registry.get(LispNames.CL_USER_PKG);
+		if (clUser == null) {
+			return null;
+		}
+		List<String> used = clUser.useList().stream().filter(name -> !LispNames.CL_PKG.equals(name)).toList();
+		Set<String> symbols = new LinkedHashSet<>();
+		for (LispVal form : resolvedProgram) {
+			forEachPrintableDatum(form, true, datum -> LispTrees.anyDatumNode(datum, node -> {
+				if (node instanceof LispSymbol) {
+					collectQualifiedSymbols(node, symbols);
+				}
+				return false;
+			}));
+			if (unspelledNames) {
+				collectQualifiedSymbols(form, symbols);
+			}
+		}
+		String savedPackage = current();
+		boolean savedProbing = this.probing;
+		this.probing = true;
+		setCurrent(LispNames.CL_USER_PKG);
+		try {
+			if (unspelledNames) {
+				// A built-in package exports too many of another's for a list.
+				Stream<String> exported = used.stream()
+					.filter(name -> !PackageRegistry.isBuiltinPackageName(name))
+					.map(this.registry::get)
+					.filter(Objects::nonNull)
+					.flatMap(pkg -> pkg.externals().stream());
+				Stream.concat(clUser.imports().keySet().stream(), exported)
+					.sorted()
+					.forEach(name -> collectQualifiedSymbols(resolveUnqualified(name), symbols));
+			}
+			List<String> bare = new ArrayList<>();
+			List<String> extra = new ArrayList<>();
+			List<String> excluded = new ArrayList<>();
+			for (String symbol : symbols) {
+				PackageRegistry.QualifiedName qn = Objects.requireNonNull(PackageRegistry.splitQualified(symbol));
+				String home = this.registry.canonicalName(qn.pkg());
+				if (LispNames.CL_USER_PKG.equals(home)) {
+					continue;
+				}
+				boolean rule = !qn.internal() && used.contains(home);
+				boolean truth = printsBare(symbol);
+				if (truth) {
+					bare.add(symbol);
+				}
+				if (rule != truth) {
+					(truth ? extra : excluded).add(symbol);
+				}
+			}
+			if (bare.isEmpty() && (used.isEmpty() || !unspelledNames)) {
+				return null;
+			}
+			return !unspelledNames && bare.size() <= WidenedClUser.LISTED
+					? new WidenedClUser(List.of(), List.copyOf(bare), List.of())
+					: new WidenedClUser(used, List.copyOf(extra), List.copyOf(excluded));
+		}
+		finally {
+			setCurrent(savedPackage);
+			this.probing = savedProbing;
+		}
+	}
+
+	/**
 	 * The {@link SymbolPrintTable} a compiled backend bakes in so its printer can drop
 	 * the qualifier of an accessible symbol without a registry. Read AFTER
 	 * {@link #resolveProgram}, over the RESOLVED program: the correction lists are
@@ -6096,34 +6208,41 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Every bare symbol the printer can meet from this form: spelled in quoted data or a
-	 * literal, or naming a structure, class or condition, whose instances print the name.
+	 * Every bare symbol the printer can meet from this form
+	 * ({@link #forEachPrintableDatum}).
+	 */
+	private static void collectPrintableBareSymbols(LispVal form, java.util.Set<String> into, boolean printed) {
+		forEachPrintableDatum(form, printed, datum -> collectBareSymbols(datum, into));
+	}
+
+	/**
+	 * Hands on every datum of the form the printer can meet the symbols of: quoted data,
+	 * a literal, and the name of a structure, class or condition, whose instances print
+	 * it.
 	 * @param printed whether a datum a call only compares with is left out: no such call
 	 * hands it on, so a printed name is spelled elsewhere too
 	 */
-	private static void collectPrintableBareSymbols(LispVal form, java.util.Set<String> into, boolean printed) {
+	private static void forEachPrintableDatum(LispVal form, boolean printed, Consumer<LispVal> data) {
 		if (!(form instanceof LispCons cons)) {
 			if (form instanceof LispArray || form instanceof LispStructLiteral || form instanceof LispCircularLiteral) {
-				collectBareSymbols(form, into);
+				data.accept(form);
 			}
 			return;
 		}
 		if (cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons rest) {
 			switch (op.name()) {
 				case LispNames.QUOTE -> {
-					collectBareSymbols(rest.car(), into);
+					data.accept(rest.car());
 					return;
 				}
-				case LispNames.DEFSTRUCT, LispNames.DEFCLASS, LispNames.DEFINE_CONDITION -> {
-					LispVal named = rest.car() instanceof LispCons options ? options.car() : rest.car();
-					collectBareSymbols(named, into);
-				}
+				case LispNames.DEFSTRUCT, LispNames.DEFCLASS, LispNames.DEFINE_CONDITION ->
+					data.accept(rest.car() instanceof LispCons options ? options.car() : rest.car());
 				case LispNames.EQ, LispNames.EQL, LispNames.EQUAL, LispNames.TYPEP -> {
 					if (printed) {
 						for (LispVal cur = rest; cur instanceof LispCons cell; cur = cell.cdr()) {
 							if (!(cell.car() instanceof LispCons quote && quote.car() instanceof LispSymbol head
 									&& LispNames.QUOTE.equals(head.name()))) {
-								collectPrintableBareSymbols(cell.car(), into, true);
+								forEachPrintableDatum(cell.car(), true, data);
 							}
 						}
 						return;
@@ -6134,7 +6253,7 @@ public final class PackageResolver {
 			}
 		}
 		for (LispVal cur = form; cur instanceof LispCons cell; cur = cell.cdr()) {
-			collectPrintableBareSymbols(cell.car(), into, printed);
+			forEachPrintableDatum(cell.car(), printed, data);
 		}
 	}
 

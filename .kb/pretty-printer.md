@@ -127,7 +127,9 @@ loop prints both (`bitsSlot`): a loop and a return of their own for the bits are
 `a-bare-symbol-prints-qualified-where-the-package-reads-another`, `print-length-level-gensym-base-radix`.
 
 **Known gap (all seven):** a symbol inside a hash table, array of rank != 1 or packed float vector is
-neither cased nor truncated. `%print-object-str`'s walk (`.kb/clos.md`) has the SAME guard and gap — read
+neither cased nor truncated, and keeps its qualifier, which SBCL drops. The raw printers that ask about one
+(`compiler/ClUserPrinter`, below) do not ask for the elements of such an array, so the backends agree.
+`%print-object-str`'s walk (`.kb/clos.md`) has the SAME guard and gap — read
 them together. A structure goes through one of the two: a program with a `print-object` route and a
 print control holds both, and its `%print-object-leaf` hands `%pc-walk` only atoms. Also inert: `*print-array*` nil,
 `*print-circle*` t, `~@W`.
@@ -229,19 +231,52 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   the route on the renderer being DEFINED matters:** a program the splice passed over must keep raw
   spellings, not call an absent renderer. Interpreter: `printControlsInEffect` is true outside
   pristine `cl-user` (`PackageResolver.currentPackageIsPristineClUser`); `princ` always takes the
-  raw conversion. A program never leaving `cl-user` is byte-identical.
+  raw conversion. A program that stays in a `cl-user` it has not widened is byte-identical.
+- **A program that stays in a `cl-user` it has widened** (`use-package`, `import`, `shadowing-import`) needs no
+  table, no walk and no `*package*`: what `cl-user` reads is known when it compiles. `compiler/ClUserPrinter`
+  (both backends, right after `resolveProgram`) gives it one function, `%pc-bare-p`, which the symbol escape of
+  the raw `prin1` calls (`buildSymEscBody`, `buildSymEscGcBody`). `PackageResolver.widenedClUser` is the answer:
+  the printable symbols that print bare, where they are 8 at most and the program can print no other name; else
+  the rule and the corrections above for that one package. A program with a printer control of its own keeps the
+  walk, whose `%symbol-print-bare-p` is lowered onto the same function, and its raw `prin1` is as ever.
+  - **The raw text is a symbol's identity** (`%symbol-home`, `%operator-named-p`) and what the implementation's
+    own reports spell, the interpreter's too (`CAR: The value LIB:FOO is not of type LIST`). So the function
+    answers only while `%pc-asking` is on, and a printing operator alone turns it on: on wasm around its own
+    conversion (`WasmPrintCompiler.emitConversion`; nothing the program wrote runs in there), elsewhere in a
+    `%print-cased` of two arms, on the JVM by a `let`, as another thread may ask a `symbol-package` meanwhile.
+  - The gate is not `printsUnderAPackage`: a library definition's own mention of `*package*` (the prelude's
+    `shadowing-import`) splices no walk and makes nothing but `cl-user` current
+    (`CurrentPackageScan.leavesClUser`).
+  - **Trap (wasm): `_prin1_to_str` and `_princ_to_str` are not re-entrant** (one capture flag, one cursor): what
+    the raw `prin1` calls must convert nothing, so no `%prin1-to-string`, no computed `%symbol-name`, no
+    `string=` of a symbol. A `string=` of two strings is safe.
+  - The registry read is the final one, as the table's is: an `unuse-package` further down is not told apart. A
+    form ahead of the widening that can print makes the answer wait for it (`%pc-widened`).
+  - Unchanged: a program that prints no symbol `cl-user` has come to read or reaches no `prin1`, and linked
+    classes (`JvmLinkage`: a class would have to agree with its host). A symbol made at run time and spelled
+    nowhere that a BUILT-IN used package exports for another (`uiop`'s, whose homes are `UIOP/OS` and the like)
+    keeps its qualifier: too many to list.
+  - 2026-12-28, P1 raw / `gzip -9`: `(use-package :lib) (print 'foo)` 1,438 / 900 -> 1,514 / 950 (class 6,200 ->
+    8,534), where `(print *package*)` beside it, which takes the table and the walk, makes 8,169 / 4,078; nine
+    symbols, by the rule, in a program with no other `string=` 5,900 / 3,518 -> 6,485 / 3,766; one using `uiop`
+    and reading a name 315,421 / 114,319 -> 316,063 / 114,646. hello-clack, hello-ningle, httpbin, spring-di and
+    the rove program `examples/console/roman.lisp` are byte-identical.
+  - Pinned by the standalone ci-spec cases `a-cl-user-that-uses-a-package-prints-its-symbols-bare` and
+    `a-cl-user-that-uses-a-package-prints-its-symbols-bare-under-a-printer-control`,
+    `LonePackageOperationFixture`,
+    `CurrentPackageScanTest#aProgramThatStaysInAClUserItWidenedHasOneFunctionToldWhatPrintsBare`.
 - Two bugs found alongside: a computed `(string x)` went through the routed `%princ-piece` on both
   compile paths, so `(string 'foo)` under `:downcase` answered `"foo"` —
   the computed coercion (`JvmSymbolApiCompiler`/`WasmSymbolApiCompiler.compileString`) takes the
   raw conversion; and a `write-to-string` keyword
   that was a program's ONLY binding of a printer variable failed the JVM compile because
   `SpecialVarCollector` never saw the Pass-2 `let`, which it now walks.
-- **An instance's type name is a symbol under `prin1`** (2026-11-04, `%pc-instance-text`, the walk's
-  instance leaf): `#<K>`, `#S(K :A 1)` in `K`'s package, `#<PKG::K>` outside it, as SBCL prints them
-  (no `{address}`; a raw `#<NAME :SLOT value>` otherwise). The name comes off the raw text, so it
-  reaches `%symbol-print-bare-p` as a STRING: the compile paths' correction lists hold only symbols and
-  answer no, leaving the rule, so a class imported into the current package keeps its qualifier there
-  while the interpreter's live answer drops it. prove's own suite matches `#<MY-CONDITION` against this.
+- **An instance's type name is a symbol under `prin1`**: `#<K>`, `#S(K :A 1)` in `K`'s package, `#<PKG::K>`
+  outside it, as SBCL prints them (no `{address}`; a raw `#<NAME :SLOT value>` otherwise). The walk prints the type symbol of whatever has
+  a print frame (`%pc-instance`), so an imported class, structure or condition drops its qualifier on all four
+  (2026-12-28). `%pc-instance-text` is left for the others: it takes the name off the raw text, a STRING, which
+  the compile paths' correction lists, of symbols, never hold. prove's own suite matches `#<MY-CONDITION`
+  against this.
   ci-spec `instance-type-name-follows-the-current-package`.
 - A qualifier it keeps is the current package's nickname for the home when it has one (`%pc-qualifier`,
   `.kb/packages.md`, "Package-local nicknames").

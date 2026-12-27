@@ -21181,9 +21181,11 @@ public final class LispMacroExpander {
 	 * qualifier's spelling as the symbol carries it (the registry's canonical name), and
 	 * the row is keyed by the upcased name {@code (string *package*)} answers. A package
 	 * made at run time has its rule in the run-time package table. Without a table -- a
-	 * program that never leaves {@code cl-user} -- the answer is a constant {@code nil}:
-	 * the raw spelling is already exact there, and the call is only reached through
-	 * {@code %print-cased}'s walk.
+	 * program that never leaves {@code cl-user} -- the program has the answer as a
+	 * function where it has widened the package
+	 * ({@link LispNames#PRINT_BARE_P_INTERNAL}), and it is a constant {@code nil}
+	 * elsewhere: the raw spelling is already exact there, and the call is only reached
+	 * through {@code %print-cased}'s walk.
 	 * @param cons the call
 	 * @param table the baked table, or null when the program never leaves cl-user
 	 * @param definedFunction whether the program defines the named function
@@ -21193,6 +21195,10 @@ public final class LispMacroExpander {
 			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table,
 			java.util.function.Predicate<String> definedFunction) {
 		List<LispVal> parts = cons.toList();
+		if (parts.size() == 4 && definedFunction.test(LispNames.PRINT_BARE_P_INTERNAL)) {
+			return callOf(LispNames.PRINT_BARE_P_INTERNAL, parts.get(1),
+					makeIf(parts.get(3), parts.get(2), LispNil.INSTANCE));
+		}
 		if (table == null || parts.size() != 4) {
 			return LispNil.INSTANCE;
 		}
@@ -21454,14 +21460,16 @@ public final class LispMacroExpander {
 	 * program that never leaves {@code cl-user} (no table -- the interpreter's twin is
 	 * {@code PackageResolver.currentPackageIsPristineClUser}), {@code (eq *package*
 	 * :CL-USER)} while {@code cl-user} is pristine, and a constant {@code nil} once the
-	 * program has widened {@code cl-user} itself.
+	 * program has widened {@code cl-user} itself, there or without leaving it.
 	 * @param table the baked table, or null when the program never leaves cl-user
+	 * @param definedFunction whether the program defines the named function
 	 * @return the equivalent expression
 	 */
 	public static LispVal expandPrintPackageRawP(
-			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table) {
+			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table,
+			java.util.function.Predicate<String> definedFunction) {
 		if (table == null) {
-			return LispTrue.INSTANCE;
+			return definedFunction.test(LispNames.PRINT_BARE_P_INTERNAL) ? LispNil.INSTANCE : LispTrue.INSTANCE;
 		}
 		if (!table.clUserPristine()) {
 			return LispNil.INSTANCE;
@@ -51796,7 +51804,27 @@ public final class LispMacroExpander {
 	 */
 	public static boolean usesPrintControls(List<LispVal> program) {
 		return mentionsPrintControlVariable(program) || definesName(program, LispNames.PRINT_NOT_READABLE_INTERNAL)
-				|| (printsUnderAPackage(program) && definesName(program, LispNames.PRINT_CASED_INTERNAL));
+				|| (printsUnderAPackage(program) && carriesPrintCased(program)) || answersPrintBareP(program);
+	}
+
+	/**
+	 * Whether the program defines {@link LispNames#PRINT_BARE_P_INTERNAL}, which answers
+	 * for the {@code cl-user} it stays in and has widened.
+	 * @param program the top-level forms
+	 * @return whether it does
+	 */
+	public static boolean answersPrintBareP(List<LispVal> program) {
+		return definesName(program, LispNames.PRINT_BARE_P_INTERNAL);
+	}
+
+	/**
+	 * Whether the program defines {@code %print-cased}, the renderer the prelude splices
+	 * where a printer control can be in effect.
+	 * @param program the top-level forms
+	 * @return whether it does
+	 */
+	public static boolean carriesPrintCased(List<LispVal> program) {
+		return definesName(program, LispNames.PRINT_CASED_INTERNAL);
 	}
 
 	/**
@@ -52075,8 +52103,9 @@ public final class LispMacroExpander {
 	 * passes over keeps the raw spellings, so the two decisions cannot leave a call to a
 	 * renderer that was never spliced -- and keeps its package assignments (which
 	 * {@link #injectMvSpillGlobal} would otherwise drop as unobserved). A program that
-	 * never leaves {@code cl-user} can never print a qualified symbol bare, so it stays
-	 * byte-identical. Decided on the RESOLVED program (the assignments are what
+	 * never leaves {@code cl-user} needs none of this: it prints a qualified symbol bare
+	 * only where it has widened {@code cl-user}, which {@code compiler.ClUserPrinter}
+	 * sees to. Decided on the RESOLVED program (the assignments are what
 	 * {@code PackageResolver} leaves for {@code in-package}).
 	 * @param program the resolved top-level forms
 	 * @return true when the printer must consult the current package

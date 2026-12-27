@@ -22,6 +22,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.compiler.ClUserPrinter;
 import am.ik.rontolisp.compiler.CorrectablePlaces;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
 import am.ik.rontolisp.compiler.MarkerColonNames;
@@ -1408,6 +1409,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
+		// A program that stays in a cl-user it has widened prints by a function that says
+		// what cl-user reads (compiler/ClUserPrinter); the classes of a linked compile
+		// print alike.
+		if (this.runTimeImage == null && this.fragment == null) {
+			program = ClUserPrinter.inject(program, packageResolver, true);
+		}
 		// The passes below rewrite what a check-type and an assert hold; their reports
 		// name it as it is here (compiler/ReportTexts).
 		program = ReportTexts.process(program);
@@ -4574,9 +4581,7 @@ public final class JvmLispCompiler implements LispCompiler {
 						readBaseGlobal == null ? null
 								: new JvmReadRuntimeBuilder.ReadBaseVar(readBaseGlobal, readBaseLocal,
 										readBaseLocal == null ? null : Objects.requireNonNull(dynVarRuntime).dget()),
-						readHome == null ? null
-								: new JvmReadRuntimeBuilder.ReadHome(readHome.methodref(), readHome.bounceVisible()),
-						readHome == null ? ownSpellingRef : null,
+						JvmTailBounce.Callee.of(readHome), readHome == null ? ownSpellingRef : null,
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
 						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), usesComplex,
 						mainCtx.closRegistry.hasBarredSlot())
@@ -4620,7 +4625,8 @@ public final class JvmLispCompiler implements LispCompiler {
 					JvmArrayRuntimeBuilder.build(cp, objectClass, objectArrayClass, thisClass, usesFloatArray,
 							usesQuantized, lispOnOtherThreads, subseqRuntime, consShape));
 			built.addAll(JvmArrayRuntimeBuilder.buildToStringMethods(cp, lispToStringMethod, lispToDisplayStringMethod,
-					thisClass, renderGuard));
+					thisClass, renderGuard, ClUserPrinter.rawPrin1Asks(functions::containsKey)
+							? JvmTailBounce.Callee.of(functions.get(LispNames.PRINT_ASK_INTERNAL)) : null));
 			if (usesBitVectors) {
 				built.addAll(JvmBitVectorRuntimeBuilder.build(cp, thisClass, usesHashTables));
 			}
@@ -4825,7 +4831,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		MethodCode symEscCode = JvmRuntimeBuilder.buildSymEscBody(cp, stringLength, stringCharAt, stringIndexOf,
 				stringIndexOfFrom, stringSubstring, stringReplace, stringConcat, objectEquals,
 				usesRead || programUsesSymbol(program, LispNames.INTERN)
-						|| programUsesSymbol(program, LispNames.FIND_SYMBOL) || spellsQuoteName(program));
+						|| programUsesSymbol(program, LispNames.FIND_SYMBOL) || spellsQuoteName(program),
+				ClUserPrinter.rawPrin1Asks(functions::containsKey)
+						? JvmTailBounce.Callee.of(functions.get(LispNames.PRINT_BARE_P_INTERNAL)) : null,
+				thisClass);
 		MethodCode strEscCode = JvmRuntimeBuilder.buildStrEscBody(cp, stringLength, stringCharAt, stringIndexOf,
 				stringIndexOfFrom, stringSubstring, stringReplace, stringConcat, symEscMethod);
 		// _slotKey: a layout slot's bare name as the keyword key it prints as, emitted

@@ -282,15 +282,8 @@ final class JvmReadRuntimeBuilder {
 	/**
 	 * The {@code %read-home} defun a program that can read under a package other than the
 	 * pristine {@code cl-user} carries ({@code LispMacroExpander.injectReadHome}).
-	 *
-	 * @param method its static method
-	 * @param bounces whether that method may answer a trampoline bounce, and so takes the
-	 * value-tail depth too ({@link JvmTailBounce})
 	 */
-	record ReadHome(MethodRefEntry method, boolean bounces) {
-	}
-
-	private final @Nullable ReadHome readHome;
+	private final JvmTailBounce.@Nullable Callee readHome;
 
 	private final @Nullable MethodRefEntry rdHome;
 
@@ -332,9 +325,9 @@ final class JvmReadRuntimeBuilder {
 			ClassEntry objectArrayClass, ClassEntry stringClass, MethodRefEntry longValueOf,
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
-			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
-			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
-			boolean barredSlots) {
+			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
+			JvmTailBounce.@Nullable Callee readHome, @Nullable MethodRefEntry ownSpelling, boolean featureGuards,
+			boolean readEval, boolean complexReads, boolean barredSlots) {
 		this.barredSlots = barredSlots;
 		this.featureGuards = featureGuards;
 		this.readEval = readEval;
@@ -471,9 +464,9 @@ final class JvmReadRuntimeBuilder {
 			ClassEntry objectArrayClass, ClassEntry stringClass, MethodRefEntry longValueOf,
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
-			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
-			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
-			boolean barredSlots) {
+			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
+			JvmTailBounce.@Nullable Callee readHome, @Nullable MethodRefEntry ownSpelling, boolean featureGuards,
+			boolean readEval, boolean complexReads, boolean barredSlots) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
 				pathnameLayout, readBaseVar, readHome, ownSpelling, featureGuards, readEval, complexReads, barredSlots);
@@ -1388,7 +1381,7 @@ final class JvmReadRuntimeBuilder {
 	// An empty token is cl-user's empty name by its spelling alone, and homes like any
 	// bare one. Whichever answers the symbol spelled NIL answers cl's nil: null.
 	private MethodCode buildRdHome() {
-		ReadHome home = java.util.Objects.requireNonNull(this.readHome);
+		JvmTailBounce.Callee home = java.util.Objects.requireNonNull(this.readHome);
 		MethodCode a = new MethodCode();
 		MethodCode.Label ask = a.newLabel();
 		MethodCode.Label asIs = a.newLabel();
@@ -1430,13 +1423,7 @@ final class JvmReadRuntimeBuilder {
 		a.labelBinding(bare);
 		a.aconst_null();
 		a.labelBinding(call);
-		if (home.bounces()) {
-			a.loadConstant(0);
-		}
-		a.invokestatic(home.method());
-		if (home.bounces()) {
-			JvmTailBounce.unwrapRaw(a, this.cp, this.thisClass);
-		}
+		home.call(a, this.cp, this.thisClass);
 		a.labelBinding(answered);
 		a.astore(3);
 		ldc(a, "NIL");

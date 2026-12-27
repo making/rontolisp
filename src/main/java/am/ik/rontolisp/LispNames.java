@@ -12585,6 +12585,37 @@ public final class LispNames {
 	public static final String SYMBOL_PRINT_PREFIX_INTERNAL = "%SYMBOL-PRINT-PREFIX";
 
 	/**
+	 * The internal {@code (%pc-bare-p symbol qualifier)} function: whether a
+	 * package-qualified symbol prints without its qualifier in a program that is in
+	 * {@code cl-user} alone and has widened it ({@code compiler.ClUserPrinter}, which
+	 * defines it for such a program). The qualifier is the text before one colon, nil
+	 * before two. {@link #SYMBOL_PRINT_BARE_P_INTERNAL} is lowered onto it where the
+	 * program has {@link #PRINT_CASED_WALK_INTERNAL}; elsewhere the emitted raw
+	 * {@code prin1} calls it by index, with the symbol alone where the answer needs no
+	 * more.
+	 */
+	public static final String PRINT_BARE_P_INTERNAL = "%PC-BARE-P";
+
+	/**
+	 * The internal variable that is true while a printing operator's raw {@code prin1}
+	 * runs in a program whose raw {@code prin1} calls {@link #PRINT_BARE_P_INTERNAL}: any
+	 * other raw text is a symbol's identity or a report's, and keeps the qualifier.
+	 */
+	public static final String PRINT_ASKING_VAR = "%PC-ASKING";
+
+	/**
+	 * The internal {@code (%pc-ask flag)} function: gives {@link #PRINT_ASKING_VAR} the
+	 * value and answers the one it had. The emitted array printers call it.
+	 */
+	public static final String PRINT_ASK_INTERNAL = "%PC-ASK";
+
+	/**
+	 * The internal variable that is true once the program has widened {@code cl-user},
+	 * where it can print before.
+	 */
+	public static final String PRINT_WIDENED_VAR = "%PC-WIDENED";
+
+	/**
 	 * The internal {@code (%home-spelling text)} primitive: what a one-argument
 	 * {@code intern} takes to answer the symbol whose canonical spelling is the text,
 	 * whatever package is current. The text itself on the compile paths, where that

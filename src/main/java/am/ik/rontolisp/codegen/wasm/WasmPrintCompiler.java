@@ -1,9 +1,13 @@
 package am.ik.rontolisp.codegen.wasm;
 
 import java.util.List;
+import java.util.Objects;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.ClUserPrinter;
 import am.ik.rontolisp.compiler.DoubleValuedForms;
 import am.ik.rontolisp.compiler.StringValuedForms;
 import am.ik.wasm.Instruction;
@@ -31,21 +35,46 @@ final class WasmPrintCompiler {
 	}
 
 	/** {@code print}: the readable rendering followed by a newline. */
-	static void compilePrint(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compile(cons, ctx, true, true);
+	static void compilePrint(LispCons cons, WasmLispCompiler.Ctx ctx, boolean asks) {
+		compile(cons, ctx, true, true, asks);
 	}
 
 	/** {@code prin1}: the readable rendering, no newline. */
-	static void compilePrin1(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compile(cons, ctx, true, false);
+	static void compilePrin1(LispCons cons, WasmLispCompiler.Ctx ctx, boolean asks) {
+		compile(cons, ctx, true, false, asks);
 	}
 
 	/** {@code princ}: the display rendering (no quotes, no escapes), no newline. */
 	static void compilePrinc(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compile(cons, ctx, false, false);
+		compile(cons, ctx, false, false, false);
 	}
 
-	private static void compile(LispCons cons, WasmLispCompiler.Ctx ctx, boolean readably, boolean newline) {
+	/**
+	 * Converts the operand on the stack.
+	 * @param function what converts it
+	 * @param asks whether the raw {@code prin1} asks which symbols print bare
+	 * ({@code compiler.ClUserPrinter}): it runs nothing that could leave it with the flag
+	 * on
+	 */
+	static void emitConversion(int function, WasmLispCompiler.Ctx ctx, boolean asks) {
+		if (asks) {
+			emitAsking(ctx, ClUserPrinter.ON);
+		}
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(function);
+		if (asks) {
+			emitAsking(ctx, LispNil.INSTANCE);
+		}
+	}
+
+	private static void emitAsking(WasmLispCompiler.Ctx ctx, LispVal flag) {
+		WasmExprCompiler.compileExpr(flag, ctx);
+		ctx.writer.write(Instruction.SET_GLOBAL);
+		ctx.writer.writeUnsignedLeb128(Objects.requireNonNull(ctx.globalIndices.get(LispNames.PRINT_ASKING_VAR)));
+	}
+
+	private static void compile(LispCons cons, WasmLispCompiler.Ctx ctx, boolean readably, boolean newline,
+			boolean asks) {
 		List<LispVal> args = cons.toList();
 		LispVal obj = args.get(1);
 		// The print family returns its argument (CL semantics); stash the object in a
@@ -93,9 +122,8 @@ final class WasmPrintCompiler {
 			else {
 				ctx.writer.write(Instruction.TEE_LOCAL);
 				ctx.writer.writeUnsignedLeb128(objSlot);
-				ctx.writer.write(Instruction.CALL);
-				ctx.writer.writeUnsignedLeb128(
-						readably ? WasmLispCompiler.FUNC_PRIN1_TO_STR : WasmLispCompiler.FUNC_PRINC_TO_STR);
+				emitConversion(readably ? WasmLispCompiler.FUNC_PRIN1_TO_STR : WasmLispCompiler.FUNC_PRINC_TO_STR, ctx,
+						asks);
 			}
 			int streamSlot = newline ? ctx.allocTemp() : -1;
 			WasmExprCompiler.compileExpr(stream, ctx);
@@ -142,9 +170,7 @@ final class WasmPrintCompiler {
 		else {
 			ctx.writer.write(Instruction.TEE_LOCAL);
 			ctx.writer.writeUnsignedLeb128(objSlot);
-			ctx.writer.write(Instruction.CALL);
-			ctx.writer
-				.writeUnsignedLeb128(readably ? WasmLispCompiler.FUNC_PRINT_VAL : WasmLispCompiler.FUNC_PRINC_VAL);
+			emitConversion(readably ? WasmLispCompiler.FUNC_PRINT_VAL : WasmLispCompiler.FUNC_PRINC_VAL, ctx, asks);
 		}
 		if (newline) {
 			WasmLiteralPrint.emitNewline(ctx);

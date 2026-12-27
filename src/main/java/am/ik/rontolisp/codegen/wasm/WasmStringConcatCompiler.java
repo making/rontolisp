@@ -89,8 +89,8 @@ final class WasmStringConcatCompiler {
 		else if (!LispNames.PRINC_PIECE_INTERNAL.equals(head.name())) {
 			return null;
 		}
-		return LispMacroExpander.expandPrintObjectHook(princ, ctx.closRegistry, ctx.printControls) == null ? args.get(1)
-				: null;
+		return LispMacroExpander.expandPrintObjectHook(princ, ctx.closRegistry, ctx.routesPrintControls()) == null
+				? args.get(1) : null;
 	}
 
 	private static void compilePieces(List<LispVal> pieces, WasmLispCompiler.Ctx ctx) {

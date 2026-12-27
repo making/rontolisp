@@ -719,7 +719,67 @@ final class WasmStringRuntimeBuilder {
 	 * @return the function body (signature reuses TYPE_WRITE_STR_GC)
 	 */
 	static byte[] buildSymEscGcBody(boolean framedNames) {
-		return buildSymEscGcBody(framedNames, false);
+		return buildSymEscGcBody(framedNames, false, null);
+	}
+
+	/**
+	 * {@code if (bareP(str, one colon ? the string of bytes[from, idx) : nil)) from =
+	 * prefixEnd}: with nothing in front of the member, none of it is written.
+	 */
+	private static void emitDropBareQualifier(WasmWriter w, WasmLispCompiler.WasmFunctionInfo bareP, int str, int from,
+			int arr, int prefixEnd, int idx, int qualifier, int n, int id) {
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ); // no closure environment
+		get(w, str);
+		if (bareP.paramCount() == 2) {
+			emitExternalQualifier(w, from, arr, prefixEnd, idx, qualifier, n, id);
+		}
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(bareP.funcIndex());
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		get(w, prefixEnd);
+		set(w, from);
+		w.write(Instruction.END);
+	}
+
+	private static void emitExternalQualifier(WasmWriter w, int from, int arr, int prefixEnd, int idx, int qualifier,
+			int n, int id) {
+		get(w, prefixEnd);
+		get(w, idx);
+		w.write(Instruction.I32_SUB);
+		i32(w, 1);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ);
+		// qualifier = '"' bytes[from, idx) '"', n bytes
+		get(w, idx);
+		get(w, from);
+		w.write(Instruction.I32_SUB);
+		i32(w, 2);
+		w.write(Instruction.I32_ADD);
+		set(w, n);
+		i32(w, '"');
+		get(w, n);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(qualifier);
+		i32(w, 1);
+		get(w, arr);
+		get(w, from);
+		get(w, n);
+		i32(w, 2);
+		w.write(Instruction.I32_SUB);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_COPY);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		emitRuntimeString(w, n, qualifier, id);
+		w.write(Instruction.ELSE);
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ);
+		w.write(Instruction.END);
 	}
 
 	/**
@@ -731,23 +791,33 @@ final class WasmStringRuntimeBuilder {
 	 * body it always had.
 	 * @param framedNames see {@link #buildSymEscGcBody(boolean)}
 	 * @param memberMode whether the fourth parameter selects member-only spelling
+	 * @param bareP the program's {@code %pc-bare-p} ({@code compiler.ClUserPrinter}),
+	 * which says whether a qualifier is dropped, or null. It runs inside a conversion
+	 * that captures what is written, which it must not start again
 	 * @return the function body
 	 */
-	static byte[] buildSymEscGcBody(boolean framedNames, boolean memberMode) {
+	static byte[] buildSymEscGcBody(boolean framedNames, boolean memberMode,
+			WasmLispCompiler.@Nullable WasmFunctionInfo bareP) {
+		boolean asksQualifier = bareP != null && bareP.paramCount() == 2;
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: str = 0, from = 1, to = 2, unused = 3. locals: arr = 4 ($str_bytes,
 		// ref), dst = 5, i = 6, n = 7, b = 8, needsPipes = 9, prefixEnd = 10, idx = 11,
 		// found = 12, and the shape of the member: letterBefore = 13, digit = 14, dots =
 		// 15,
-		// potential = 16 (i32).
-		w.write(2);
+		// potential = 16 (i32). Where bareP takes the qualifier, qualifier = 17
+		// ($str_bytes, ref).
+		w.write(asksQualifier ? 3 : 2);
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
 		w.write(12);
 		w.write(Type.I32);
+		if (asksQualifier) {
+			w.write(1);
+			w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
+		}
 		int str = 0, from = 1, to = 2, arr = 4, dst = 5, i = 6, n = 7, b = 8, needsPipes = 9, prefixEnd = 10, idx = 11,
-				found = 12, letterBefore = 13, digit = 14, dots = 15, potential = 16;
+				found = 12, letterBefore = 13, digit = 14, dots = 15, potential = 16, qualifier = 17;
 		// arr = str.data
 		get(w, str);
 		WasmEmitHelper.emitStrBytesArray(w);
@@ -970,6 +1040,9 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_ADD);
 		set(w, prefixEnd);
 		w.write(Instruction.END);
+		if (bareP != null) {
+			emitDropBareQualifier(w, bareP, str, from, arr, prefixEnd, idx, qualifier, n, b);
+		}
 		w.write(Instruction.ELSE);
 		get(w, from);
 		set(w, prefixEnd);

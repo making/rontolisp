@@ -41,7 +41,8 @@ class JvmRuntimeGroupNamesTest {
 						JvmOperandTypeRuntime.ConsShape.of(cp, null, false)));
 		emitted.addAll(JvmArrayRuntimeBuilder.buildToStringMethods(cp, lispToString, lispToDisplayString, selfClass,
 				new JvmRuntimeBuilder.RenderGuardRefs(cp.fieldRef(selfClass, "_renderPath", "[Ljava/lang/Object;"),
-						cp.fieldRef(selfClass, "_renderDepth", "I"), objectClass, cp.stringEntry("#"))));
+						cp.fieldRef(selfClass, "_renderDepth", "I"), objectClass, cp.stringEntry("#")),
+				null));
 
 		assertThat(emitted.stream().map(m -> m.name().index()).collect(Collectors.toSet()))
 			.isEqualTo(indicesOf(cp, JvmArrayRuntimeBuilder.METHOD_NAMES));

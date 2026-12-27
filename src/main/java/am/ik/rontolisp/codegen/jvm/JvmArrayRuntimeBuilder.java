@@ -4421,10 +4421,14 @@ final class JvmArrayRuntimeBuilder {
 	 * @param lispToString the prin1 element formatter ({@code _lispToString})
 	 * @param lispToDisplayString the princ element formatter
 	 * ({@code _lispToDisplayString})
+	 * @param ask the program's {@code %pc-ask} ({@code compiler.ClUserPrinter}), or null:
+	 * an array of a rank other than 1 keeps the qualifiers of the symbols it holds
+	 * ({@code .kb/pretty-printer.md}, "One shared renderer")
 	 * @return the two helper methods
 	 */
 	static List<ArrayMethod> buildToStringMethods(ConstantPool cp, MethodRefEntry lispToString,
-			MethodRefEntry lispToDisplayString, ClassEntry selfClass, JvmRuntimeBuilder.RenderGuardRefs renderGuard) {
+			MethodRefEntry lispToDisplayString, ClassEntry selfClass, JvmRuntimeBuilder.RenderGuardRefs renderGuard,
+			JvmTailBounce.@Nullable Callee ask) {
 		ClassEntry arrayListClass = cp.classEntry("java/util/ArrayList");
 		ClassEntry longClass = cp.classEntry("java/lang/Long");
 		ClassEntry objectArrayClass = cp.classEntry("[Ljava/lang/Object;");
@@ -4443,10 +4447,12 @@ final class JvmArrayRuntimeBuilder {
 		List<ArrayMethod> methods = new ArrayList<>();
 		methods.add(new ArrayMethod(cp.utf8Entry(TO_STRING), cp.utf8Entry(TO_STRING_DESC),
 				buildToString(cp, arrayListClass, longClass, objectArrayClass, alGet, alSize, longIntValue, sbInit,
-						sbAppend, sbToString, stringValueOfInt, lispToString, rmGet, elementType, renderGuard)));
+						sbAppend, sbToString, stringValueOfInt, lispToString, rmGet, elementType, renderGuard, ask,
+						selfClass)));
 		methods.add(new ArrayMethod(cp.utf8Entry(TO_DISPLAY_STRING), cp.utf8Entry(TO_STRING_DESC),
 				buildToString(cp, arrayListClass, longClass, objectArrayClass, alGet, alSize, longIntValue, sbInit,
-						sbAppend, sbToString, stringValueOfInt, lispToDisplayString, rmGet, elementType, renderGuard)));
+						sbAppend, sbToString, stringValueOfInt, lispToDisplayString, rmGet, elementType, renderGuard,
+						null, selfClass)));
 		return methods;
 	}
 
@@ -4461,9 +4467,9 @@ final class JvmArrayRuntimeBuilder {
 			ClassEntry objectArrayClass, MethodRefEntry alGet, MethodRefEntry alSize, MethodRefEntry longIntValue,
 			MethodRefEntry sbInit, MethodRefEntry sbAppend, MethodRefEntry sbToString, MethodRefEntry stringValueOfInt,
 			MethodRefEntry elementFormat, MethodRefEntry rmGet, MethodRefEntry elementType,
-			JvmRuntimeBuilder.RenderGuardRefs renderGuard) {
+			JvmRuntimeBuilder.RenderGuardRefs renderGuard, JvmTailBounce.@Nullable Callee ask, ClassEntry selfClass) {
 		int arr = 0, list = 1, sb = 2, n = 3, dimsArr = 4, k = 5, j = 6, stride = 7, m = 8, rank = 9, header = 10,
-				guardScratch = 11;
+				guardScratch = 11, asked = 12;
 		MethodCode a = new MethodCode();
 		// The cycle guard (the shared RenderGuardRefs discipline over the
 		// _renderPath/_renderDepth statics, kept in step by
@@ -4691,6 +4697,19 @@ final class JvmArrayRuntimeBuilder {
 		a.pop();
 		appendStr(a, sb, sbAppend, cp.stringEntry("A("));
 		a.labelBinding(afterPrefix);
+		if (ask != null) {
+			// asked = rank == 1 ? null : ask(null)
+			MethodCode.Label vector = a.newLabel();
+			a.aconst_null();
+			a.astore(asked);
+			a.iload(rank);
+			a.loadConstant(1);
+			a.if_icmpeq(vector);
+			a.aconst_null();
+			ask.call(a, cp, selfClass);
+			a.astore(asked);
+			a.labelBinding(vector);
+		}
 		// k = 0
 		a.loadConstant(0);
 		a.istore(k);
@@ -4764,6 +4783,17 @@ final class JvmArrayRuntimeBuilder {
 		a.iinc(k, 1);
 		a.goto_(loop);
 		a.labelBinding(end);
+		if (ask != null) {
+			// if (rank != 1) ask(asked)
+			MethodCode.Label vector = a.newLabel();
+			a.iload(rank);
+			a.loadConstant(1);
+			a.if_icmpeq(vector);
+			a.aload(asked);
+			ask.call(a, cp, selfClass);
+			a.pop();
+			a.labelBinding(vector);
+		}
 		// sb.append(")"); return sb.toString() -- under the guard's pop, the twin of
 		// JvmRuntimeBuilder.emitRenderGuardExitAndReturn: over one read, clamped so a
 		// rendering race between request threads can at worst misplace a marker. A

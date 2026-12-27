@@ -1210,8 +1210,9 @@ final class JvmExprCompiler {
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandSymbolPrintPrefix(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
 					ctx, className);
-			case LispNames.PRINT_PACKAGE_RAW_P_INTERNAL -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandPrintPackageRawP(ctx.symbolPrintTable), ctx, className);
+			case LispNames.PRINT_PACKAGE_RAW_P_INTERNAL -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandPrintPackageRawP(ctx.symbolPrintTable, ctx.functions::containsKey), ctx,
+					className);
 			case LispNames.PRINT_CASED_QUALIFIER_INTERNAL -> JvmExprCompiler
 				.compileExpr(LispMacroExpander.expandPrintQualifier(cons, ctx.functions::containsKey), ctx, className);
 			case LispNames.PRINT_CASED_FOLD_LEAF_INTERNAL, LispNames.PRINT_CASED_RADIXED_LEAF_INTERNAL ->
