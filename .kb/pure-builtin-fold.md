@@ -49,6 +49,12 @@ Preview 1 and `--component`) and ci-spec `pure-builtin-literal-fold`.
   `gzip -9`, 2026-12-27). **Not an `intern`'s**: the symbol of a literal name is in its package before the
   call, where the computed name's status is nil (`InheritedFindSymbolFixture`). `string` is no entry of the
   table: where the runtime has it anyway the literal costs more than the call (`(string t)`, +13 raw).
+- The control of a `format` and of a signal is only read too (`readControl`), so a folded one is the
+  literal the call site renders: `(format t (concatenate 'string "a ~a " "b ~a~%") x y)` 76,018 / 30,597 ->
+  813 / 556, `(error (concatenate 'string ...) x)` 89,669 / 36,916 -> 16,562 / 7,334 (2026-12-28).
+  **A signal's with no argument after it folds to the control of its text** (`readDatum`,
+  `ClosRegistry.datumText`): `(error "~a!")` signals the missing argument, the computed `"~a!"` is a text.
+  Pins: the test below, ci-spec `condition-report-prints-rendered-text-once`.
 - The packed literal table: `coerce` and `make-array`, ONLY into an `(unsigned-byte 8|16|32)`
   vector — a fraction of the run-time cost of leaving the elements boxed.
 

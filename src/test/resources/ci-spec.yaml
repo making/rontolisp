@@ -6724,6 +6724,7 @@ cases:
       (print (mapcar (lambda (ci-rto-c)
                        (handler-case (error ci-rto-c) (error (e) (princ-to-string e))))
                      '("50 ~ 60" "~/x/ ~~ ~%" "~a" "100~~~" "~10%" "~0&" "~(X~)" "~:%" "~" "")))
+      (print (handler-case (error (concatenate 'string "~a" " ~~~%")) (error (e) (princ-to-string e))))
       ;; To the function it is one.
       (print (handler-case (funcall #'error "~~ ~a") (error (e) (princ-to-string e))))
     expected: |
@@ -6735,6 +6736,7 @@ cases:
       "s~t"
       "p~"
       ("50 ~ 60" "~/x/ ~~ ~%" "~a" "100~~~" "~10%" "~0&" "~(X~)" "~:%" "~" "")
+      "~a ~~~%"
       "format: not enough arguments for directive ~a"
   - name: format-r-without-a-radix-spells-the-number
     source: |
@@ -41530,7 +41532,7 @@ cases:
       (prnr (with-standard-io-syntax (prin1-to-string (make-prnr-s :a #'car))))
       (prnr (with-standard-io-syntax (prin1-to-string (make-array '(1 1) :initial-element #'car))))
       (prnr (with-standard-io-syntax (format nil "~S" #'car)))
-      (prnr (with-standard-io-syntax (format nil (concatenate 'string "~" "S") #'car)))
+      (prnr (with-standard-io-syntax (format nil (car (list "~S")) #'car)))
       (prnr (with-standard-io-syntax (format nil "~W" #'car)))
       (prnr (with-standard-io-syntax (funcall #'prin1-to-string #'car)))
       (prnr (with-standard-io-syntax (write-to-string #'car :escape nil)))
@@ -43358,7 +43360,8 @@ cases:
                    (handler-case (signal (ci-rcd-id "x ~a") 3) (condition (c) (princ-to-string c)))
                    (handler-case (warn (ci-rcd-id "x ~a") 4) (warning (c) (princ-to-string c)))
                    (handler-case (error (format nil "~~a ~a" 5) 6) (error (c) (princ-to-string c)))
-                   (handler-case (error (concatenate 'string "a" "b")) (simple-error (c) (princ-to-string c)))))
+                   (handler-case (error (concatenate 'string "a" (ci-rcd-id "b")))
+                     (simple-error (c) (princ-to-string c)))))
       (print (handler-case (warn (ci-rcd-id 'ci-rcd-w) :v 2) (warning (c) (princ-to-string c))))
       (print (with-output-to-string (*error-output*) (warn (ci-rcd-id 'ci-rcd-w) :v 3)))
       (print (with-output-to-string (*error-output*) (apply #'warn (list "ctl ~a" 4))))
