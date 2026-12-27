@@ -329,7 +329,10 @@ it, which traps.
   reference kind, compared, printed: refused. A function object `#'f` is one too, reaching
   nothing; a `funcall` of one is refused.
 - `error`: the arguments that can do something run (not a literal, a keyword, a quoted datum, a
-  function object or a variable read), then `unreachable`; typed VOID. A condition handler
+  function object or a variable read), then `unreachable`; typed VOID. Its message and an
+  `assert`'s are not laid out: `planMemory` keeps the literals `collectCalls` counted
+  (`literalOccurrences`), so a module with no other literal has no memory (2026-12-27: `(assert c ()
+  "half of ~a, which is no positive number" n)` in one function, 125 -> 60 B). A condition handler
   (`handler-case`, `handler-bind`, `ignore-errors`) is refused by name: it could take an error a
   trap ends.
 - A trapped call leaves the instance as it stood (statics half-updated, the heap bumped past its

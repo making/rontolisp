@@ -21139,6 +21139,36 @@ cases:
                                (assert (eql (aref v 0) 1) (v))
                                (aref v 1)))))
       (print (ci-corrected 5 (lambda () (let ((r nil)) (dotimes (i 2 r) (ccase i ((0 5) (push i r))))))))
+      ;; the report names the place and the test as written, whatever was made of them
+      (defvar *ci-written* (list 1 "abc"))
+      (defmacro ci-written-first (x) `(ci-front ,x))
+      (defmacro ci-written-plus (x) `(let ((v ,x)) (and (realp v) (> v 1))))
+      (define-symbol-macro ci-written-global (car *ci-written*))
+      (deftype ci-written-upto (n) `(integer 0 ,n))
+      (defmacro ci-report (&rest forms)
+        `(print (list ,@(mapcar (lambda (form)
+                                  `(handler-case ,form (error (c) (princ-to-string c))))
+                                forms))))
+      (ci-report (check-type (ci-written-first *ci-written*) symbol)
+                 (check-type (ci-written-first *ci-written*) symbol "a symbol")
+                 (macrolet ((second-of (x) `(cadr ,x)))
+                   (check-type (second-of *ci-written*) symbol)))
+      (ci-report (assert (ci-written-plus (car *ci-written*)))
+                 (let ((n 1)) (assert (string= "~a" (ci-written-first (cdr *ci-written*))) (n)))
+                 (let ((n 1)) (assert (ci-written-plus n) () "~a is no more than 1" n)))
+      (ci-report (check-type ci-written-global symbol)
+                 (symbol-macrolet ((p (car *ci-written*))) (assert (symbolp p)))
+                 (with-accessors ((a car)) *ci-written* (check-type a symbol))
+                 (flet ((f (x) (car x))) (assert (symbolp (f *ci-written*)))))
+      (ci-report (with-input-from-string (s "a") (assert (null (read-line s))))
+                 (assert (null (catch 'a (throw 'a 1)))))
+      ;; a type and a list of places are no calls of a local function; the string is a form
+      (ci-report (flet ((ci-written-upto (x) x))
+                   (check-type (ci-written-upto 9) (ci-written-upto 3) (format nil "at most ~a" 3))))
+      (print (list (ci-corrected 's (lambda () (check-type (ci-written-first *ci-written*) symbol)))
+                   *ci-written*
+                   (ci-corrected 5 (lambda ()
+                                     (flet ((p (x) x)) (let ((p -1)) (assert (plusp (p p)) (p)) p))))))
     expected: |
       (:SEVEN 7)
       (:INT 7)
@@ -21165,6 +21195,12 @@ cases:
       S
       2
       (5 0)
+      ("The value of (CI-WRITTEN-FIRST *CI-WRITTEN*) is 1, which is not of type SYMBOL." "The value of (CI-WRITTEN-FIRST *CI-WRITTEN*) is 1, which is not a symbol." "The value of (SECOND-OF *CI-WRITTEN*) is \"abc\", which is not of type SYMBOL.")
+      ("The assertion (CI-WRITTEN-PLUS (CAR *CI-WRITTEN*)) failed." "The assertion (STRING= \"~a\" (CI-WRITTEN-FIRST (CDR *CI-WRITTEN*))) failed." "1 is no more than 1")
+      ("The value of CI-WRITTEN-GLOBAL is 1, which is not of type SYMBOL." "The assertion (SYMBOLP P) failed." "The value of A is 1, which is not of type SYMBOL." "The assertion (SYMBOLP (F *CI-WRITTEN*)) failed.")
+      ("The assertion (NULL (READ-LINE S)) failed." "The assertion (NULL (CATCH 'A (THROW 'A 1))) failed.")
+      ("The value of (CI-WRITTEN-UPTO 9) is 9, which is not at most 3.")
+      (NIL (S "abc") 5)
   # A handler-bind handler is called with the condition, so ~a prints its report,
   # not the #<TYPE-ERROR ...> slot syntax.
   - name: handler-bind-handler-prints-report

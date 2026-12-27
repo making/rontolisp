@@ -31985,7 +31985,7 @@ public final class LispMacroExpander {
 						&& places.isProperList()) {
 					out.set(2, substituteSymbolMacroTail(places.toList(), 0, macros));
 				}
-				return listToCons(out);
+				return WrittenReports.keeping(cons, listToCons(out));
 			}
 			case LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT: {
 				return parts.size() < 2 ? form : substituteSymbolMacroTail(parts, 2, macros, parts.get(1));
@@ -49913,9 +49913,10 @@ public final class LispMacroExpander {
 	 * specifier) when the value does not match. Lite version of Common Lisp's
 	 * {@code check-type}: no restarts, so the place cannot be re-stored, unless it
 	 * carries the restart's store ({@link StoredPlaces}); the report names the place, the
-	 * offending value, and the expected type (or the given description string). Without a
-	 * registry no class or {@code deftype} is known, so this is the shape for a caller
-	 * reading the expansion's variables and signal rather than running its test; see
+	 * offending value, and the expected type (or the given description string, evaluated
+	 * once the check has failed). Without a registry no class or {@code deftype} is
+	 * known, so this is the shape for a caller reading the expansion's variables and
+	 * signal rather than running its test; see
 	 * {@link #expandCheckType(LispCons, ClosRegistry)}.
 	 * @param cons the check-type expression
 	 * @return the expanded expression
@@ -49972,8 +49973,7 @@ public final class LispMacroExpander {
 		}
 		LispVal place = StoredPlaces.place(parts.get(1));
 		LispVal typeSpec = parts.get(2);
-		String expected = parts.size() == 4 && parts.get(3) instanceof LispString desc ? desc.value()
-				: "of type " + typeSpec.print();
+		LispVal string = WrittenReports.string(parts);
 		LispSymbol var = new LispSymbol(CHECK_TYPE_VAR);
 		// The report is rendered here, as a string datum's is, and signalled as its text
 		// control with no format arguments (the renderedDesignatorTypeError shape): a
@@ -49985,10 +49985,18 @@ public final class LispMacroExpander {
 				new LispSymbol(":DATUM"), var, new LispSymbol(":EXPECTED-TYPE"), quotedValue(typeSpec),
 				new LispSymbol(":FORMAT-CONTROL"), rendered ? textControlForm(report) : LispNil.INSTANCE));
 		if (rendered) {
-			errorCall = makeLet(report.name(),
-					formatMessagePieces("The value of " + ClosRegistry.textControl(place.print())
-							+ " is ~S, which is not " + ClosRegistry.textControl(expected) + ".", List.of(var)),
-					errorCall);
+			String control = ClosRegistry.textControl(WrittenReports.subject(parts)) + " is ~S, which is not ";
+			if (string == null || string instanceof LispString) {
+				String expected = string instanceof LispString text ? text.value() : "of type " + typeSpec.print();
+				errorCall = makeLet(report.name(),
+						formatMessagePieces(control + ClosRegistry.textControl(expected) + ".", List.of(var)),
+						errorCall);
+			}
+			else {
+				LispSymbol expected = new LispSymbol("__expected");
+				errorCall = makeLet(expected.name(), string, makeLet(report.name(),
+						formatMessagePieces(control + "~A.", List.of(var, expected)), errorCall));
+			}
 		}
 		LispVal test;
 		try {
@@ -50092,10 +50100,7 @@ public final class LispMacroExpander {
 			errorParts.addAll(parts.subList(3, parts.size()));
 		}
 		else {
-			// The message is the error's FORMAT CONTROL, so a tilde the printed test
-			// carries (a string literal, or a macro expansion's own format string) is
-			// doubled: it reads back as itself, not as a directive with no argument.
-			errorParts.add(new LispString("The assertion " + test.print().replace("~", "~~") + " failed."));
+			errorParts.add(new LispString(WrittenReports.message(test)));
 		}
 		LispVal errorForm = listToCons(errorParts);
 		List<LispVal> places = restartMode ? assertPlaces(parts) : null;
@@ -55059,6 +55064,19 @@ public final class LispMacroExpander {
 					return rewriteLocalCalls(expansion, fns);
 				}
 				return rewriteTail(cons, parts, 1, fns);
+			}
+			case LispNames.CHECK_TYPE:
+				// (check-type place type [string]): the type is data.
+				return parts.size() < 3 ? form : WrittenReports.keeping(cons,
+						rewriteKeeping(cons, parts, 3, fns, rewriteLocalCalls(parts.get(1), fns), parts.get(2)));
+			case LispNames.ASSERT: {
+				// (assert test [(place...) [datum argument...]]): the list is no call.
+				LispVal places = parts.size() > 2 ? parts.get(2) : LispNil.INSTANCE;
+				if (!(places instanceof LispCons list) || !list.isProperList()) {
+					return WrittenReports.keeping(cons, rewriteTail(cons, parts, 1, fns));
+				}
+				return WrittenReports.keeping(cons, rewriteKeeping(cons, parts, 3, fns,
+						rewriteLocalCalls(parts.get(1), fns), rewriteTail(list, list.toList(), 0, fns)));
 			}
 			case LispNames.LAMBDA:
 				return rewriteKeeping(cons, parts, 2, fns, rewriteLambdaList(parts.get(1), fns));

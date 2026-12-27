@@ -3278,6 +3278,14 @@ public final class LispNames {
 	public static final String PLACE_INTERNAL = "%PLACE";
 
 	/**
+	 * The string operand of a {@code check-type} that holds what its report is about:
+	 * {@code (%report-subject "The value of place" [string])}, the string being the
+	 * operand the program gave ({@code macro/WrittenReports}). The expansion of the
+	 * operator takes it apart, so no backend compiles a call of it.
+	 */
+	public static final String REPORT_SUBJECT_INTERNAL = "%REPORT-SUBJECT";
+
+	/**
 	 * The {@code define-method-combination} macro: an evaluator keeps a function
 	 * computing effective method forms, and the form leaves nothing for run time.
 	 */

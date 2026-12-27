@@ -61,9 +61,10 @@ public final class StoredPlaces {
 
 	/**
 	 * Whether a form can be the place of a correctable operator's store: a symbol other
-	 * than a keyword, or a proper call form whose head is not {@code quote} or
-	 * {@code function}, so an operand that says what is stored too. The operator keeps
-	 * the expansion without a restart over anything else.
+	 * than a keyword, or a proper call form whose head is not {@code quote},
+	 * {@code function} or {@code funcall} (what a call of a local function has become),
+	 * so an operand that says what is stored too. The operator keeps the expansion
+	 * without a restart over anything else.
 	 * @param place the form
 	 * @return whether it can
 	 */
@@ -72,7 +73,8 @@ public final class StoredPlaces {
 			return !symbol.isKeyword();
 		}
 		return place instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head
-				&& !LispNames.isQuote(head.name()) && !LispNames.FUNCTION.equals(head.name());
+				&& !LispNames.isQuote(head.name()) && !LispNames.FUNCTION.equals(head.name())
+				&& !LispNames.FUNCALL.equals(head.name());
 	}
 
 	/**

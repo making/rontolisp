@@ -23,6 +23,7 @@ import am.ik.rontolisp.macro.SplicedForms;
 import am.ik.rontolisp.macro.StoredPlaces;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
+import am.ik.rontolisp.macro.WrittenReports;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispPackage;
@@ -3654,20 +3655,21 @@ public final class UserMacroExpander {
 				}
 				case LispNames.CHECK_TYPE:
 					// (check-type place type [string]): the type is data.
-					return parts.size() < 3 ? cons : rebuild(cons, parts, 3, macroEval,
-							expandStoredPlace(parts.get(1), macroEval), parts.get(2));
+					return parts.size() < 3 ? cons : WrittenReports.keeping(cons, rebuild(cons, parts, 3, macroEval,
+							expandStoredPlace(parts.get(1), macroEval), parts.get(2)));
 				case LispNames.ASSERT: {
 					// (assert test [(place...) [datum argument...]]): the list of places
 					// is no call.
 					if (parts.size() < 3 || !(parts.get(2) instanceof LispCons places) || !places.isProperList()) {
-						return rebuild(cons, parts, 1, macroEval);
+						return WrittenReports.keeping(cons, rebuild(cons, parts, 1, macroEval));
 					}
 					LispVal test = expandAll(parts.get(1), macroEval);
 					List<LispVal> stored = new ArrayList<>();
 					for (LispVal place : places.toList()) {
 						stored.add(expandStoredPlace(place, macroEval));
 					}
-					return rebuild(cons, parts, 3, macroEval, test, LispCons.rebuiltList(places, stored));
+					return WrittenReports.keeping(cons,
+							rebuild(cons, parts, 3, macroEval, test, LispCons.rebuiltList(places, stored)));
 				}
 				case LispNames.SETF: {
 					if (LispMacroExpander.isSetfMacroFunctionForm(cons)) {
