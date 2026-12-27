@@ -16,6 +16,7 @@ import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.MacroCallShapes;
 import am.ik.rontolisp.macro.MethodCombinations;
 import am.ik.rontolisp.macro.MopEvalCapture;
 import am.ik.rontolisp.macro.SplicedForms;
@@ -177,7 +178,8 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(UserMacroExpander::usesReadEvalMarker),
 				() -> flat.stream().anyMatch(UserMacroExpander::isParameterizedDeftype),
 				() -> flat.stream().anyMatch(UserMacroExpander::holdsMetaclassDefclass), () -> asksWhatWasRead,
-				() -> flat.stream().anyMatch(CompiledAheadForms::spellsCandidate))) {
+				() -> flat.stream().anyMatch(CompiledAheadForms::spellsCandidate),
+				() -> flat.stream().anyMatch(UserMacroExpander::holdsMalformedForm))) {
 			return program;
 		}
 		Session session = new Session(flat, features);
@@ -3147,6 +3149,42 @@ public final class UserMacroExpander {
 		return stores.count() == left ? walked : SourceProvenance.inherit(cons, walked);
 	}
 
+	/**
+	 * The signal a macro or special form with arguments it does not take is replaced by,
+	 * so the program compiles and the form is a {@code program-error} where it runs
+	 * ({@link MacroCallShapes}), or null for any other form. A {@code function} and a
+	 * {@code (setf name)} are left to the compilers: the walk meets the type specifier
+	 * and the function name spelled as they are too.
+	 */
+	private static @Nullable LispVal malformedForm(LispCons form) {
+		if (isOperator(form, LispNames.FUNCTION) || isOperator(form, LispNames.SETF) && form.properLength() == 2) {
+			return null;
+		}
+		String problem = MacroCallShapes.malformed(form);
+		return problem == null ? null : LispMacroExpander.programErrorForm(form, problem);
+	}
+
+	/**
+	 * Whether a list of the form outside its quoted data is one {@link #malformedForm}
+	 * answers.
+	 */
+	private static boolean holdsMalformedForm(LispVal form) {
+		if (!(form instanceof LispCons list) || isOperator(form, LispNames.QUOTE)) {
+			return false;
+		}
+		if (malformedForm(list) != null) {
+			return true;
+		}
+		LispVal cursor = list;
+		while (cursor instanceof LispCons cell) {
+			if (holdsMalformedForm(cell.car())) {
+				return true;
+			}
+			cursor = cell.cdr();
+		}
+		return false;
+	}
+
 	/** Walks what a form holds that is no macro call. */
 	private static LispVal expandSubforms(LispCons cons, LispEvaluator macroEval, boolean topLevel) {
 		if (cons.car() instanceof LispSymbol sym) {
@@ -3186,6 +3224,10 @@ public final class UserMacroExpander {
 				// (value . remaining)) whose elements are plain variables.
 				return cons;
 			}
+			LispVal malformed = malformedForm(cons);
+			if (malformed != null) {
+				return malformed;
+			}
 			macroEval.markNotinlineCalls(cons);
 			List<LispVal> parts = cons.toList();
 			// A literal form handed to eval or compile that the compiled eval cannot run
@@ -3209,14 +3251,14 @@ public final class UserMacroExpander {
 			switch (sym.name()) {
 				case LispNames.LET, LispNames.LET_STAR:
 					return rebuildBinder(cons, parts, expandBindings(parts.get(1), macroEval), macroEval, topLevel);
-				case LispNames.DO, LispNames.DO_STAR:
+				case LispNames.DO, LispNames.DO_STAR, LispNames.PROG, LispNames.PROG_STAR:
 					// (let ((name init)...) body...) / (do ((var init step)...) (end
 					// result...) body...): binding names stay, init/step/end/result and
 					// the body are expressions.
 					return rebuild(cons, parts, 2, macroEval, expandBindings(parts.get(1), macroEval));
-				case LispNames.LAMBDA:
+				case LispNames.LAMBDA, LispNames.ASYNC_LAMBDA_QUALIFIED:
 					return rebuild(cons, parts, 2, macroEval, expandLambdaList(parts.get(1), false, macroEval));
-				case LispNames.DEFUN:
+				case LispNames.DEFUN, LispNames.ASYNC_DEFUN_QUALIFIED:
 					return rebuild(cons, parts, 3, macroEval, parts.get(1),
 							expandLambdaList(parts.get(2), false, macroEval));
 				case LispNames.DEFMETHOD: {

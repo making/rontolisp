@@ -40,7 +40,7 @@ public final class RuntimeFunctionNames {
 
 	/** Calls whose value is a symbol (or nil), never a {@code (setf place)} list. */
 	private static final Set<String> SYMBOL_VALUED = Set.of(LispNames.INTERN, LispNames.FIND_SYMBOL,
-			LispNames.MAKE_SYMBOL, LispNames.GENSYM, LispNames.GENTEMP);
+			LispNames.MAKE_SYMBOL, LispNames.GENSYM, LispNames.GENTEMP, LispNames.SETF_FUNCTION_SYMBOL_INTERNAL);
 
 	private RuntimeFunctionNames() {
 	}

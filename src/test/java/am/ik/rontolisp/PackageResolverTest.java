@@ -1123,9 +1123,21 @@ class PackageResolverTest {
 		assertThatThrownBy(() -> resolve("(defpackage :mypkg :use)")).isInstanceOf(LispPackageException.class)
 			.hasMessageContaining("expects (:use ...) / (:export ...) clauses");
 		assertThatThrownBy(() -> resolve("(defpackage)")).isInstanceOf(LispPackageException.class)
-			.hasMessageContaining("DEFPACKAGE expects a package name");
+			.hasMessageContaining("DEFPACKAGE expects at least 1 argument, got 0");
 		assertThatThrownBy(() -> resolve("(defpackage (car x))")).isInstanceOf(LispPackageException.class)
 			.hasMessageContaining("DEFPACKAGE expects a package name");
+		// A dotted clause or option list is a type-error of LIST carrying the value that
+		// ends it (SBCL), not an accepted form.
+		assertThatThrownBy(() -> resolve("(defpackage :mypkg (:use . :cl))")).isInstanceOf(LispPackageException.class)
+			.satisfies(
+					ex -> assertThat(java.util.Objects.requireNonNull(((LispPackageException) ex).dottedTail()).print())
+						.isEqualTo(":CL"));
+		assertThatThrownBy(() -> resolve("(defpackage :mypkg . :use)")).isInstanceOf(LispPackageException.class)
+			.satisfies(
+					ex -> assertThat(java.util.Objects.requireNonNull(((LispPackageException) ex).dottedTail()).print())
+						.isEqualTo(":USE"));
+		assertThatThrownBy(() -> resolve("(in-package :cl-user :cl)")).isInstanceOf(LispPackageException.class)
+			.satisfies(ex -> assertThat(((LispPackageException) ex).programFailure()).isTrue());
 	}
 
 	@Test

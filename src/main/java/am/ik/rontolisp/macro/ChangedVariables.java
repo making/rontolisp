@@ -21,7 +21,7 @@ import am.ik.rontolisp.SpecialDeclarations;
  * nothing changes and never misses one: the operators whose parts are known are listed
  * here, and any other that is no function counts as changing every name in its form.
  */
-final class ChangedVariables {
+public final class ChangedVariables {
 
 	private final Set<String> names = new HashSet<>();
 
@@ -33,7 +33,7 @@ final class ChangedVariables {
 	 * @param bindings the bindings, each {@code name} or {@code (name form)}
 	 * @param body the forms
 	 */
-	static Set<String> in(List<LispVal> bindings, List<LispVal> body) {
+	public static Set<String> in(List<LispVal> bindings, List<LispVal> body) {
 		ChangedVariables changed = new ChangedVariables();
 		bindings.forEach(changed::binding);
 		body.forEach(changed::form);

@@ -22,9 +22,11 @@ public final class LispNames {
 	 * name for the {@code unbound-slot} signal, a Clojure syntax-quote template's
 	 * qualified symbol, a {@code defstruct} accessor's report text) -- real data at run
 	 * time, but not a designator the user wrote, so it must not keep a same-named defun's
-	 * registry row and ladder case alive. Every walker that skips quoted data skips it
-	 * too ({@link #isQuote}). The symbol rule twin of "no generated string literal may
-	 * spell a defun name exactly" ({@code .kb/optimize-dead-code-elimination.md}). Never
+	 * registry row and ladder case alive. A list is a table an expansion looks a name up
+	 * in (the printer's of its packages' symbols): its names are compared with and handed
+	 * to nothing. Every walker that skips quoted data skips the form too
+	 * ({@link #isQuote}). The symbol rule twin of "no generated string literal may spell
+	 * a defun name exactly" ({@code .kb/optimize-dead-code-elimination.md}). Never
 	 * produced by the reader; user code cannot reach it.
 	 */
 	public static final String UNSPELLED_QUOTE = "%UNSPELLED-QUOTE";
@@ -271,6 +273,24 @@ public final class LispNames {
 	 * for a name none is for.
 	 */
 	public static final String EVAL_SETF_FUNCTION = "%EVAL-SETF-FUNCTION";
+
+	/**
+	 * The {@code (setf name)} function a form the program evaluated defined, nil for
+	 * none: its presence makes {@link #EVAL_SETF_FUNCTION} ask it first.
+	 */
+	public static final String EVAL_WRITTEN_SETF = "%EVAL-WRITTEN-SETF";
+
+	/**
+	 * The signal of a {@code (setf name)} function there is none of: its presence makes
+	 * {@link #EVAL_SETF_FUNCTION} end in it.
+	 */
+	public static final String EVAL_NO_SETF = "%EVAL-NO-SETF";
+
+	/**
+	 * The form of the function an eval'd {@code (function name)} answers for a name that
+	 * is no symbol: its presence makes {@code _eval} ask it.
+	 */
+	public static final String EVAL_FUNCTION_NAMED = "%EVAL-FUNCTION-NAMED";
 
 	/**
 	 * What a form expands to through a macro function written when the program ran

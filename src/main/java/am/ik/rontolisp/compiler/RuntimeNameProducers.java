@@ -76,7 +76,9 @@ public final class RuntimeNameProducers {
 	 * Operators that turn data into code: {@code (eval (read))} calls a function whose
 	 * name exists only in the input stream. ({@code read}/{@code load} occurrences also
 	 * reach the gate through the backends' own {@code usesRead}/{@code usesLoad} flags;
-	 * this scan additionally counts them inside quoted data.)
+	 * this scan additionally counts them inside quoted data. The wasm backend then counts
+	 * a name they make while the module keeps one of them,
+	 * {@code WasmLispCompiler.nameProducers}.)
 	 *
 	 * <p>
 	 * {@link FormatRenderer#FUNCTION_DESIGNATOR} is in the set for the same reason it
@@ -424,7 +426,8 @@ public final class RuntimeNameProducers {
 	 * recombines a member with its home package, {@code %package-spelling-normalize}).
 	 * <p>
 	 * Only while the program defines the decoder: without it no universe is ever decoded,
-	 * and the table's names stay data.
+	 * and the table's names stay data. The wasm backend counts them while the module
+	 * keeps the decoder ({@code WasmValueMakers.noteWalked}).
 	 * @param program the program, after every AST pass the backend runs before codegen
 	 * (the baked table included)
 	 * @return the spellings, empty when no walk can produce one

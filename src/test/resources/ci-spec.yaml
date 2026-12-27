@@ -5595,6 +5595,35 @@ cases:
       (print (nth-value 1 (find-symbol "NOT-THERE" "CI-DPK-H")))
       (print (let ((s (intern "FOO" (make-package "CI-DPK-U" :use nil))))
                (list (unintern s "CI-DPK-U") (symbol-package s))))
+      (defun ci-dpk-answer (form)
+        (handler-case (eval form)
+          (program-error () :program-error)
+          (type-error (c) (list :type-error (type-error-datum c) (type-error-expected-type c)))
+          (package-error () :package-error)
+          ;; CLHS 3.5.1.2 makes a wrong argument count a program-error; SBCL's
+          ;; ARG-COUNT-ERROR is not its subtype.
+          (error (c) (if (search "ARG-COUNT-ERROR" (string (type-of c)))
+                         :program-error
+                         (list :error (type-of c))))))
+      (print (ci-dpk-answer '(in-package)))
+      (print (ci-dpk-answer '(in-package :cl-user :cl)))
+      (print (ci-dpk-answer '(in-package . :cl-user)))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:use . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:export "A" . "B"))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:nicknames "B" . "C"))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:shadow . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:intern . :x))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:import-from . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:import-from :cl . :car))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:shadowing-import-from . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:local-nicknames . :cl))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" . :use)))
+      (print (ci-dpk-answer '(defpackage)))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:size . 1))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:size 1 . 2))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:import-from))))
+      (print (ci-dpk-answer '(defpackage "CI-DPK-M" (:shadowing-import-from))))
+      (print (find-package "CI-DPK-M"))
     expected: |
       ("CI-DPK-A" "FOO")
       (CI-DPK-A:FOO :EXTERNAL)
@@ -5614,6 +5643,25 @@ cases:
       "CI-DPK-H"
       :INTERNAL
       (T NIL)
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR "B" LIST)
+      (:TYPE-ERROR "C" LIST)
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR :X LIST)
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR :CAR LIST)
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR :CL LIST)
+      (:TYPE-ERROR :USE LIST)
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      :PACKAGE-ERROR
+      :PACKAGE-ERROR
+      NIL
   # remprop, the plist REMOVER: one prelude defun over the same %symbol-plists store
   # get / (setf get) / symbol-plist share.
   - name: symbol-plist-remprop
@@ -21077,6 +21125,20 @@ cases:
       (ci-storing 5 1 2 (assert (= (car c) (cdr c) 5) ((ci-front c) (ci-back c))))
       (ci-storing 5 1 2 (flet ((ci-front (x) (cdr x)) ((setf ci-front) (v x) (setf (cdr x) v)))
                           (check-type (ci-front c) (eql 5))))
+      ;; a variable a function keeps unboxed, or an array it reads as its own kind,
+      ;; takes whatever is stored
+      (defun ci-corrected (value form)
+        (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value value))))
+          (funcall form)))
+      (print (ci-corrected 's (lambda () (let ((x 1)) (list (ctypecase x (symbol :sym) (string :str)) x)))))
+      (print (ci-corrected 's (lambda () (let ((x 1)) (list (ccase x (s :hit)) x)))))
+      (print (ci-corrected 's (lambda () (let ((x 1)) (check-type x symbol) x))))
+      (print (ci-corrected (vector 1 2)
+                           (lambda ()
+                             (let ((v (make-array 2 :element-type 'double-float :initial-element 0d0)))
+                               (assert (eql (aref v 0) 1) (v))
+                               (aref v 1)))))
+      (print (ci-corrected 5 (lambda () (let ((r nil)) (dotimes (i 2 r) (ccase i ((0 5) (push i r))))))))
     expected: |
       (:SEVEN 7)
       (:INT 7)
@@ -21098,6 +21160,11 @@ cases:
       (((1 . S) :HIT) (1 . S) (:C :READ-BACK :STORE-BACK :READ-BACK))
       ((NIL) (5 . 5) (:STORE :STORE-BACK))
       ((NIL) (1 . 5) NIL)
+      (:SYM S)
+      (:HIT S)
+      S
+      2
+      (5 0)
   # A handler-bind handler is called with the condition, so ~a prints its report,
   # not the #<TYPE-ERROR ...> slot syntax.
   - name: handler-bind-handler-prints-report
@@ -32783,6 +32850,29 @@ cases:
       (print (handler-case (eval (list 'push 1)) (program-error (c) (princ-to-string c))))
       (print (handler-case (push 1) (program-error (c) (princ-to-string c))))
       (print *ev-place*)
+      ;; So does a form of the right count where a binding, a clause, a local definition or
+      ;; an assigned variable is none: the forms that answer anything else.
+      (print (handler-case (eval '(dolist (x) 1)) (program-error (c) (princ-to-string c))))
+      (print (remove-if
+              (lambda (form) (handler-case (progn (eval form) nil) (program-error () t)))
+              '((let 5 1) (let (5) 1) (let ((nil 1)) 1) (let ((t 1)) 1) (let ((x . 1)) x) (let (x . y) 1) (let* (5 6) 1)
+                (prog (5)) (do (5) (t)) (do ((x 1)) 5 (return x)) (do* 5 (t)) (dolist x) (dolist (5 nil)) (dotimes (i) 1)
+                (multiple-value-bind 1 2 3) (multiple-value-setq (5) 1) (flet ((f)) 1) (labels (f) 1) (macrolet ((m)) 1)
+                (symbol-macrolet (x) 1) (case 1 2) (ecase 1 2) (typecase 1 2) (etypecase 1 nil) (cond nil) (cond 1)
+                (handler-case 1 5) (handler-bind 5 1) (setq 5 6) (setq nil 1) (setq t 1) (setq (car *ev-place*) 5)
+                (psetq 5 6) (setf t 1) (function 5) (function (car cdr)))))
+      (print (list *ev-place* (eval '(let ((c 0)) (cond ((setq c 1) (setq c (+ c 1)) c)))) (eval '(case 1 (1)))))
+      ;; A program with such a form in its code runs, up to the form.
+      (print (remove :program-error
+                     (mapcar (lambda (fn) (handler-case (funcall fn) (program-error () :program-error)))
+                             (list (lambda () (when)) (lambda () (let)) (lambda () (list (dolist))) (lambda () (the))
+                                   (lambda () (case)) (lambda () (prog1)) (lambda () (multiple-value-bind))
+                                   (lambda () (nth-value 1)) (lambda () (lambda)) (lambda () (block)) (lambda () (push 1 2))
+                                   (lambda () (pop 5)) (lambda () (check-type 1)) (lambda () (assert))
+                                   (lambda () (dolist (x) 1)) (lambda () (let (5) 1)) (lambda () (cond nil))
+                                   (lambda () (setq 5 6)) (lambda () (flet ((f)) 1)) (lambda () (case 1 2))))))
+      (defun ev-malformed (x) (print x) (check-type x))
+      (print (handler-case (ev-malformed 1) (program-error (c) (princ-to-string c))))
     expected: |
       "CAR expects 1 argument, got 2"
       "CAR expects 1 argument, got 2"
@@ -32828,6 +32918,12 @@ cases:
       "PUSH expects 2 arguments, got 1"
       "PUSH expects 2 arguments, got 1"
       (1 2)
+      "DOLIST: malformed binding or clause"
+      NIL
+      ((1 2) 2 NIL)
+      NIL
+      1
+      "CHECK-TYPE expects at least 2 arguments, got 1"
   - name: eval-checks-the-count-of-the-operators-it-used-to-inline
     sbcl: 'implementation-dependent: argument-count error report text'
     source: |
@@ -34346,12 +34442,16 @@ cases:
       (defconstant +ci-cp-k+ (list 1 2))
       (print (list (constantp '+ci-cp-k+) (ci-cp-p '+ci-cp-k+) (funcall #'constantp '+ci-cp-k+)
                    (ci-cp-p '+ci-cp-unknown+)))
+      ;; to a macro of the program too, asked while a call of it expands
+      (defmacro ci-cp-kind (form &environment env) (if (constantp form env) :constant :computed))
+      (print (list (ci-cp-kind +ci-cp-k+) (ci-cp-kind ci-cp-unknown)))
     expected: |
       (T T)
       (NIL NIL)
       (T NIL T)
       (T NIL)
       (T T T NIL)
+      (:CONSTANT :COMPUTED)
   - name: streamp
     source: |
       (princ (with-output-to-string (s) (princ (streamp s) s)))
@@ -42060,6 +42160,32 @@ cases:
                (let ((c (gensym)) (v (gensym)))
                  (values (list c) (list `(last ,x)) (list v) `(setf (car ,c) ,v) `(car ,c)))))
       (print (eval '(let ((l (list 1 2 3))) (list (setf (em-last l) 9 (em-second l) 8) l))))
+      ;; The places setf stores in through other places, and the ones a structure, a class and
+      ;; a (setf name) function of any origin define.
+      (defstruct em-point x (y 2 :read-only t))
+      (defclass em-class () ((a :initarg :a :accessor em-a)))
+      (defun (setf em-third) (v l) (setf (caddr l) v))
+      (print (list (eval '(let ((a 1) (b 2) (c (list 1 2)))
+                            (list (multiple-value-list (setf (values a (car c)) (values 5 6))) a b c)))
+                   (eval '(let ((n 0) (v (vector 0 0)))
+                            (list (setf (ldb (byte 4 0) n) 12) n (setf (mask-field (byte 4 4) (aref v 1)) 48) v)))
+                   (eval '(let ((s (list 1 2 3 4)) (u (list (copy-seq "abcd") (copy-seq "wxyz"))))
+                            (setf (subseq s 1 3) '(a b)) (rotatef (subseq (car u) 0 2) (subseq (cadr u) 2)) (list s u)))))
+      (print (list (eval '(let ((v (make-array '(2 2 2) :initial-element 0)) (z (make-array nil)) (f (make-array 3 :fill-pointer 3)))
+                            (setf (apply #'aref v '(1 1 1)) 5 (aref v 0 0 1) 6 (aref z) 7 (fill-pointer f) 1)
+                            (incf (apply #'aref v '(1 1 1)))
+                            (list (aref v 1 1 1) (aref v 0 0 1) (aref z) (length f))))
+                   (eval '(let ((p (make-em-point :x 1)) (i (make-instance 'em-class :a 1)) (l (list 1 2 3)))
+                            (setf (em-point-x p) 5 (em-a i) 6 (em-third l) 7) (incf (em-point-x p))
+                            (list (em-point-x p) (em-a i) l)))))
+      (setf (fdefinition (list 'setf 'em-stored)) (lambda (v l) (setf (car l) v)))
+      (print (eval '(let ((l (list 1 2)))
+                      (defun (setf em-evald) (v l) (setf (cadr l) v))
+                      (list (setf (em-stored l) 8) (setf (em-evald l) 9) l (funcall #'(setf em-stored) 0 l)
+                            (funcall #'(setf em-third) 5 (list 1 2 3)) l))))
+      (print (mapcar (lambda (form) (handler-case (eval form) (undefined-function (c) (cell-error-name c))))
+                     '((setf (em-nosuch em-list) 9) (let ((p (make-em-point))) (setf (em-point-y p) 3))
+                       (function (setf em-nosuch)) (function nil))))
     expected: |
       (1 1)
       (NIL NIL 1)
@@ -42179,6 +42305,10 @@ cases:
       (1 6 3)
       (1 4 2 3)
       (8 (1 8 9))
+      (((5 6) 5 2 (6 2)) (12 12 48 #(0 48)) ((1 A B 4) ("yzcd" "wxab")))
+      ((6 6 7 1) (6 6 (1 2 7)))
+      (8 9 (0 9) 0 5 (0 9))
+      ((SETF EM-NOSUCH) (SETF EM-POINT-Y) (SETF EM-NOSUCH) NIL)
   - name: eval-runs-the-keyword-clauses-of-loop
     sbcl: 'harness: short-float 1.5 is a double under the driver''s *read-default-float-format*'
     source: |

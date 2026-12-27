@@ -41,6 +41,8 @@ class TopLevelSplitterTest {
 	void readsTheLiteralDispatchesAsOneDatum() {
 		assertThat(TopLevelSplitter.split("(a #2A((1 2) (3 4)) #(1 2) #*1010 #x1f #S(foo :a 1) #P\"/x/y\")"))
 			.hasSize(1);
+		// A label reference takes no datum after it.
+		assertThat(TopLevelSplitter.split("(let ((#1=#:x 1)) #1#)\n(b (c #1# d))\n(e)")).hasSize(3);
 	}
 
 	@Test

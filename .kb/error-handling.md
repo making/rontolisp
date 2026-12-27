@@ -898,6 +898,10 @@ restart and loops with `tagbody`/`go`: the clause stores the supplied value into
   under continue instead; deviation). The lite expansion names no place, and `FreeVarAnalyzer` does
   not know the mode, so a closure missed a variable the places alone name and the store was lost:
   `compiler/AssertPlaces` marks such a place (`(%place z)`) in restart mode.
+- **They are expanded late, so an analysis of an unexpanded body has to know that they assign their place in
+  restart mode** (`AssignedVariables.writes(operator, restarts)`; the backends pass `ctx.restartMode`). A scan that
+  does not ask keeps an integer variable of a function body as an exact `i64`, a counter or a pinned array kind: the
+  stored value was a cast failure on wasm, and `(dotimes (i n) (ccase i ...))` refused to compile.
 - In a form a compiled `eval` runs the same four take the rows `%eval-correctable-NAME`
   ([eval-runtime.md](eval-runtime.md), "Restarts"), gated on the whole program too. The
   interpreter's gate opens at the first restart form it EVALUATES: a failing `ccase` that runs

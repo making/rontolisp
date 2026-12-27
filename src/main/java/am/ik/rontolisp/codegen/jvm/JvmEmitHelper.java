@@ -244,6 +244,17 @@ final class JvmEmitHelper {
 	}
 
 	/**
+	 * {@link #compileStringLiteral} for a symbol the code only compares a run-time one
+	 * with and hands to nothing: the key of a table it looks a name up in.
+	 * @param name the symbol's name
+	 * @param ctx the compilation context
+	 */
+	static void compileComparedLiteral(String name, JvmLispCompiler.Ctx ctx) {
+		ctx.testedNames.add(name);
+		compileUnspelledLiteral(name, ctx);
+	}
+
+	/**
 	 * {@link #compileStringLiteral} minus the spelled-literal record: the emission for a
 	 * name the COMPILER synthesized ({@code %unspelled-quote}) and for the text of a host
 	 * exception, which must not arm the funcall-dispatch gate's name probes. See

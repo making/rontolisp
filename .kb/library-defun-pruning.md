@@ -132,8 +132,9 @@ is not a prunable library definition.
 - **Not reference sources**: a top-level `declaim`, or `proclaim` of a literal (the FORM STAYS for
   `SpecialVarCollector.collectForm`, only its symbol occurrences stop counting). A
   `set-dispatch-macro-character` hook IS one since readtables became values
-  ([readtables.md](readtables.md)): `get-dispatch-macro-character` answers the function, so
-  ironclad's `array-reader` -- and the `read` it calls -- stays in a compiled ironclad.
+  ([readtables.md](readtables.md)): `get-dispatch-macro-character` answers the function. Ironclad's
+  `array-reader` -- and the `read` it calls -- goes with the `defparameter` whose readtable holds it
+  ("A third-party variable definition needs a pure initform").
 - **A class header is not a call site**: `collectClassDefinitionReferences` walks
   `defclass`/`define-condition` by POSITION, because the pass has ONE string key space while
   the language has two namespaces (`.kb/lisp2-namespaces.md`). Skipped are only the DEFINING
@@ -213,9 +214,13 @@ guess.
   argument of `intern`/`find-symbol` becomes a TEMPLATE (literal pieces literal, everything
   else and every format directive a hole), and every third-party member name it can produce
   counts as referenced (sxql's `(intern (concatenate 'string "MAKE-" ...))`). Fires only from
-  KEPT forms; a piece-less assembly stays the computed-name carve-out.
-- **Re-evaluation triggers**: a forged name staged through a variable escapes the one-hop
-  template scan; a string-assembly other than `concatenate`/`format nil` (`uiop:strcat`) needs
+  KEPT forms; a piece-less assembly stays the computed-name carve-out. `NameTemplates` reads a piece
+  through the `let` naming it (the variable neither assigned nor bound again nor special,
+  `ChangedVariables`, and no form of the scope writes into a sequence or a place) and a `substitute` of
+  a literal character as either character: lack's `find-middleware` keeps `*LACK-MIDDLEWARE-...*`, not
+  every third-party `*...*`. **Trap: a function handed the string is taken not to write into it.**
+- **Re-evaluation triggers**: a whole forged name staged through a variable
+  (`(let ((n (concatenate ..))) (intern n))`) is no template; a string-assembly other than `concatenate`/`format nil` (`uiop:strcat`) needs
   its own arm; the `let`-over-`defmethod` root is the residual anchor on the cl-ppcre
   zero-reference probe.
 - `defmacro`, `define-compiler-macro`, `define-modify-macro`, `defsetf`,
@@ -287,8 +292,9 @@ group (`aCaseArmNoStoredSlotValueCanReachIsFolded`,
 
 ## A third-party variable definition needs a pure initform
 Pruned only when its initform is provably a pure value computation
-(`hasPrunableInitform`/`isPureValue`: a literal, a variable read, a `quote`/`function`, or a
-call to a small allocation/arithmetic/reader set with pure arguments -- deny by default). This
+(`hasPrunableInitform`/`isPureValue`: a literal, a variable read, a `quote`/`function`, a
+call to a small allocation/arithmetic/reader set with pure arguments, or a `let` that makes a
+readtable and gives that one its macro characters, `makesReadtable` -- deny by default). This
 is the one place the pass could produce SILENT wrong output: a
 `(defvar *registered* (register-all-types))` nobody reads would lose the registration. The
 guard keeps `md5::*t*`, whose `loop` the judgment cannot see through. BUNDLED libraries keep

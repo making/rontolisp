@@ -343,15 +343,14 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   `eval-expands-the-built-in-macros`): `_envLookup` / `_env_lookup` compare symbols and pass over a nil key, so the rows
   key it `%eval-nil` (`%eval-local-key`), and `_eval` reads `(nil ...)` and `#'nil` under that key where a row of `flet`,
   `labels` or `macrolet` is carried (+394 to +461 B of wasm there; no other program moves). A miss is the undefined
-  function NIL it was. Left: `#'nil` naming no local function
-  is nil on the compile paths, the interpreter's `FUNCTION expects a function name or lambda expression, got NIL`.
+  function NIL it was.
 - **A destructured value that is no list** (`%eval-required`, `%eval-no-more`, same day): an atom where a parameter is due
   is `car`'s type-error, and one where the lambda list has `nil` counts as no element, the interpreter's `program-error`
   (ANSI `destructuring-bind.error.10`).
 - **`(setf name)` functions:** `%eval-setf-form` (`LispMacroExpander.evalSetfRuntime`) answers the call of the function
   `%eval-setf-function` finds over the final `%setf-` definitions, and `_store` asks it after the place rows, so
-  `with-accessors` and any eval'd `(setf (accessor x) v)` of a `defclass` accessor or a `(defun (setf f) ...)` assign. A
-  structure accessor has no such function and still assigns nothing. The finder is `segmentedNameDispatch`'s (128 arms a
+  `with-accessors` and any eval'd `(setf (accessor x) v)` of a `defclass` accessor or a `(defun (setf f) ...)` assign.
+  The finder is `segmentedNameDispatch`'s (128 arms a
   segment, `%eval-setf-function-1` ...), each arm only `#'(setf f)`: one chain that built the call form in every arm cost 159
   bytes an arm on the JVM, and dexador's 451 setf functions made a method past the 64 KB limit, refusing every dexador
   program on the JVM (2026-11-06; segments of 4.5 KB now). Pinned by
@@ -360,8 +359,30 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   `emitSetfFunctionSymbol` is `%setf-function-symbol`'s build), the symbol a computed `fdefinition` /
   `fboundp` of the list probes. Until 2026-11-07 it bound the list, which no lookup compares:
   `(fdefinition (list 'setf n))` signalled undefined-function on the JVM, P1 and the component (typo's
-  `ensure-fdefinition`; ci-spec `eval-defun-then-call`). An eval'd `setf` of such a place still assigns
-  nothing: `%eval-setf-form` knows the compiled definitions only (the doc says so).
+  `ensure-fdefinition`; ci-spec `eval-defun-then-call`).
+- **A place nothing stores in is the undefined function `(setf name)`, and `#'(setf f)` is a function** (2026-12-27, agrees
+  with SBCL 2.2.9; ANSI `fdefinition.5`; ci-spec `eval-expands-the-built-in-macros`). Before, an eval'd store in one
+  assigned nothing in silence, and `(eval '#'(setf f))` was a null dereference on the JVM and a trap on wasm. The finder
+  asks what defined the function: `%eval-written-setf` (a `(defun (setf f) ...)` or `(setf fdefinition)` that ran, looked
+  up by `%setf-NAME`), then the compiled definitions, then `%eval-no-setf`, which signals. A structure accessor's writer is
+  generated only when asked for (`referencedStructWriterDefuns`): with `%eval-no-setf` in the program, by the accessors its
+  data and its strings spell. `%eval-function-named` answers the `function` of anything but a symbol: `nil` is undefined, a
+  number a `program-error`. Each is carried only where a form can need it (`EvalMacroRows.Needs.storedPlaces`,
+  `storesAnywhere`, `definesSetf`, `namesFunctions`): an operator the program's own definitions give a writer asks for none.
+  - **Trap: `fboundp` or `fdefinition` of a variable in a library definition** makes `RuntimeFunctionNames` give every
+    `%setf-` function a registry row and generate every structure writer. `%eval-written-setf` spells
+    `(fboundp (%setf-function-symbol op))`, whose value `RuntimeFunctionNames.SYMBOL_VALUED` knows for a symbol.
+- **The places of other places** (2026-12-27, same case): `values`, `ldb`, `mask-field`, `subseq`, `(apply #'aref ...)`,
+  `fill-pointer`, `find-class`, `compiler-macro-function`, `class-name`, `documentation` and an array of any rank are place
+  rows carried only where a form stores in one (`EvalMacroRows.STORED_PLACES`): spelling `subseq` is no reason. A place whose
+  arguments hold a place, or a function that is none, is taken apart by the `NESTED_STAND_INS` of `%eval-once-place`, and
+  an `aref` of a rank other than 1 and 2 stored by `RANK_STAND_INS`; both replace a definition under its name, so a
+  program without them keeps its bytes. A `(values ...)` place is asked of `%eval-ordered-store` ahead of the arm, which
+  drops all but the first value.
+- Cost of these two and of the judged shapes ("Argument counts"), wasm raw / gzip -9 (2026-12-27): a program that reads a
+  form of unseen text 678,591 -> 684,669 / 237,067 -> 238,813, `eval-expands-the-built-in-macros` as it was 456,056 ->
+  458,602 / 168,217 -> 169,645; 53 of 57 ci-spec programs that evaluate forms are the same bytes, and no Worker is larger
+  (`hello-clack` 340,914, `httpbin-clack` 343,959, `hello-ningle` 711,159, `httpbin` 72,593, `hello` 1,527).
 - **A setf expander an eval'd form defines** (2026-12-25, agrees with SBCL 2.2.9; ANSI `defsetf.7a`,
   `define-setf-expander.6`/`.7`; ci-spec `eval-expands-the-built-in-macros`). `%eval-setf-expanders%` maps the accessor
   to a function answering the form that stores a value form in a place, the arguments bound ahead of the value.
@@ -622,6 +643,18 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   a form of the program's data has a wrong count, one is built with it (`(list 'push x)`), or a form is read at run
   time (`EvalReferences.Scan.malformed`). Not judged: a form in text a string literal holds, whose names alone are
   read (`compiler` reads no source).
+  - **So is a form of the right count with a place, a binding, a clause, a local definition or an assigned variable that is
+    none** (2026-12-27, same case: `(pop 5)`, `(dolist (x) 1)`, `(cond ())`, `(let ((t 1)) 1)`, `(setq 5 6)`).
+    `MacroCallShapes.Pieces` says what each operator's are: the interpreter asks it where it expands the form or where an
+    arm failed on it (`rawEvaluationFailure`), a row through the predicate of the kind (`%eval-shaped`), and the arms of
+    `let`, `cond`, `setq` and `setf` test the piece in hand. They dropped it, or were a null dereference on the JVM and a
+    trap on wasm. Not judged: a lambda list, a surplus init form (`(let ((x 1 2)) x)`), a `go` or `return-from` to nowhere
+    (a `simple-error` everywhere).
+  - **In code the user-macro walk replaces it by its signal** (`UserMacroExpander.malformedForm`, ahead of every pass that
+    walks a form by its shape), so `(defun f () (when))` compiles with a warning and `f` signals, as in SBCL. Before, the
+    first such pass failed the compile with its own text. The walk runs in a program that holds one, code or data. A
+    `function` of a wrong count and a `(setf x)` are the compilers': the walk meets the type specifier and the function
+    name spelled so.
   - **Trap: a `%program-error` of a literal string in a library definition is a compile-time warning**
     (`compiled as a call-time program-error`) in every program carrying it: the text goes through a variable.
   - Cost of this and of the stores in order ("The built-in macros"), wasm raw / gzip -9 (2026-12-25): the five Workers

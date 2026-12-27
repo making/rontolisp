@@ -10157,7 +10157,7 @@ class LispEvaluatorTest {
 	void evalMultipleValueBindErrors() {
 		assertThatThrownBy(() -> eval("(multiple-value-bind (a) )")).isInstanceOf(LispEvalException.class);
 		assertThatThrownBy(() -> eval("(multiple-value-bind (1) (values 1) 'x)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("must be a symbol");
+			.hasMessage("MULTIPLE-VALUE-BIND: malformed binding or clause");
 	}
 
 	@Test

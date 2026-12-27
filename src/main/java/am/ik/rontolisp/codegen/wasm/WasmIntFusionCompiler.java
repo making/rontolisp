@@ -525,13 +525,9 @@ final class WasmIntFusionCompiler {
 		 */
 		int kept;
 
-		Site(LispVal expr, Ordering ordering) {
-			collectAssignedNames(expr, this.assignedNames);
+		Site(LispVal expr, WasmLispCompiler.Ctx ctx, Ordering ordering) {
+			WasmLetCompiler.collectAssignedNames(expr, ctx, this.assignedNames);
 			this.ordering = ordering;
-		}
-
-		private static void collectAssignedNames(LispVal form, java.util.Set<String> out) {
-			am.ik.rontolisp.macro.AssignedVariables.collect(form, out);
 		}
 
 	}
@@ -1589,7 +1585,7 @@ final class WasmIntFusionCompiler {
 			if (range == null || slot == null || ctx.boxedVars.contains(name) || ctx.specialVars.contains(name)) {
 				continue;
 			}
-			List<LispVal> assigned = WasmCountedLoopCompiler.plainAssignedValues(bodyExprs, name);
+			List<LispVal> assigned = WasmCountedLoopCompiler.plainAssignedValues(bodyExprs, name, ctx);
 			if (assigned == null || !am.ik.rontolisp.compiler.DeclaredIntegerTypes.readMostlyRaw(name, bodyExprs)
 					&& (!assigned.isEmpty()
 							|| am.ik.rontolisp.compiler.DeclaredIntegerTypes.rawUses(name, bodyExprs) < 2)) {
@@ -2785,7 +2781,7 @@ final class WasmIntFusionCompiler {
 			List<LispVal> others = new ArrayList<>(args);
 			others.remove(i);
 			if (callerArray instanceof LispSymbol variable
-					&& WasmCountedLoopCompiler.assignsName(others, variable.name())) {
+					&& WasmCountedLoopCompiler.assignsName(others, variable.name(), ctx)) {
 				return null;
 			}
 			arrays.put(param, callerArray);
@@ -3146,7 +3142,7 @@ final class WasmIntFusionCompiler {
 			java.util.function.Function<Site, List<Node>> classifier) {
 		Ordering ordering = new Ordering();
 		while (true) {
-			Site site = new Site(form, ordering);
+			Site site = new Site(form, ctx, ordering);
 			List<Node> roots = classifier.apply(site);
 			if (roots.isEmpty()) {
 				return null;

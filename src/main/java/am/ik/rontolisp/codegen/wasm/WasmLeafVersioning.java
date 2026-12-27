@@ -375,8 +375,8 @@ final class WasmLeafVersioning {
 					inner.remove(name.name());
 					if (init instanceof LispCons initCons && initCons.car() instanceof LispSymbol initHead
 							&& LispNames.LAMBDA.equals(initHead.name()) && !this.ctx.specialVars.contains(name.name())
-							&& !WasmCountedLoopCompiler.assignsName(body, name.name())
-							&& !WasmCountedLoopCompiler.assignsName(all, name.name())) {
+							&& !WasmCountedLoopCompiler.assignsName(body, name.name(), this.ctx)
+							&& !WasmCountedLoopCompiler.assignsName(all, name.name(), this.ctx)) {
 						inner.add(name.name());
 					}
 				}

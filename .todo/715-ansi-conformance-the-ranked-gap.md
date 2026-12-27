@@ -64,7 +64,7 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 | 9 | the reader on the compile paths: `set-syntax-from-char` of a character pair (81) and what a compiled `read` refuses | 120, 39 on the interpreter too | `.todo/h77` |
 | 10 | names without a definition: `trace` 15, `disassemble` 14, `file-author` 11, `time`'s stream 8, `room` 5 | ~85 | `.todo/042` |
 | 11 | `format`: a ratio under `~b`, `~/name/`'s parameters, `~w,dF` | 29 | `.todo/001` |
-| 12 | the compile paths' residue | ~70 | `.todo/n66`, `.todo/q00` (`find-symbol.1`) |
+| 12 | the compile paths' residue | ~60 | `.todo/q00` (`find-symbol.1`), `.todo/n66` (what no test of the suite shows) |
 
 ## Decided against -- do not read these as gaps
 
@@ -95,7 +95,7 @@ runtime, so most causes coincide; measure a fix on both.
 | `set-syntax-from-char` of a pair of characters | 81 | 81 | `.todo/h77` |
 | `objects`: a method combination defined inside a `handler-case` is unknown to the `defgeneric` beside it, which refuses the build (28), the forms of `make-load-form-saving-slots` under `eval` (11), a malformed `defmethod` under `eval` (13), a class whose superclass comes later (4) | 60 | 60 | `.todo/p56` |
 | a definition made of data the program computes (`documentation.*` in `environment`) | 20 | 20 | stays out (`.kb/eval-runtime.md`) |
-| an `eval`'d `defsetf`, `defgeneric`, `defclass` of a computed name, `constantp` | 13 | 13 | `.todo/n66` |
+| an `eval`'d `defgeneric` or `defclass` of a computed name (`complement.9`, `psetf.35`, `rotatef.35`; the `defsetf` and `constantp` rows of this line pass, 2026-12-27) | 3 | 3 | stays out (`doc/en/guides/eval-limitations.md`) |
 | `misc.162`/`.175`/`.176`/`.280`/`.527`/`.530`/`.533`: random `(compile nil lambda)` forms | 7 | 7 | none: find the causes first |
 | `most-positive-fixnum` read at compile time (`case.5`, `incf.9`, `function.17`, ...) | 12 | 0 | decided |
 | `always`/`thereis` beside an accumulation refuses the build | 6 | 6 | `.todo/029` |

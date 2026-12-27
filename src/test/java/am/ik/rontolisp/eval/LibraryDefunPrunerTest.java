@@ -350,6 +350,20 @@ class LibraryDefunPrunerTest {
 				(defun used () 1)
 				"""));
 		assertThat(names).contains("*REGISTERED*", "REGISTER", "*REGISTRY*").doesNotContain("*PURE-BUT-DEAD*");
+		// A readtable the initform makes is no one else's while it is given its macro
+		// characters; the current one is.
+		List<String> readtables = systemDefinedNames("(asdf:load-system :demo) (print (demo:used))", demoSystem("""
+				(defun array-reader (stream char arg) (list stream char arg))
+				(defparameter *made* (let ((rt (copy-readtable nil)))
+				                       (set-dispatch-macro-character #\\# #\\@ #'array-reader rt)
+				                       rt))
+				(defun at-reader (stream char) (list stream char))
+				(defparameter *changed* (let ((rt (copy-readtable nil)))
+				                          (set-macro-character #\\@ #'at-reader)
+				                          rt))
+				(defun used () 1)
+				"""));
+		assertThat(readtables).contains("*CHANGED*", "AT-READER").doesNotContain("*MADE*", "ARRAY-READER");
 	}
 
 	@Test
@@ -778,6 +792,25 @@ class LibraryDefunPrunerTest {
 						  (funcall (symbol-function (intern (format nil "MAKE-~a-OP" name)))))
 						"""));
 		assertThat(formatHeads).contains("DEFSTRUCT =-OP").doesNotContain("DEFSTRUCT UNRELATED-THING");
+		// A piece is read through the let that names it, a substituted character as
+		// either
+		// one (lack's find-middleware), unless the variable or its characters may change.
+		String finder = """
+				(defparameter *demo-part-one* 1)
+				(defparameter *other* 2)
+				(defun used (name)
+				  (let* ((part (concatenate 'string "DEMO/PART/" (symbol-name name))) (in :demo))
+				    CHANGE
+				    (intern (format nil "*~A*" (substitute-if #\\- (lambda (c) (char= c #\\/)) part)) in)))
+				""";
+		String user = "(asdf:load-system :demo) (print (demo:used :one))";
+		assertThat(systemDefinedNames(user, demoSystem(finder.replace("CHANGE", "")))).contains("*DEMO-PART-ONE*")
+			.doesNotContain("*OTHER*");
+		for (String change : List.of("(setq part name)", "(nstring-upcase part)", "(setf (char part 0) #\\X)",
+				"(dolist (part (list name)) (used part))")) {
+			assertThat(systemDefinedNames(user, demoSystem(finder.replace("CHANGE", change)))).as(change)
+				.contains("*DEMO-PART-ONE*", "*OTHER*");
+		}
 	}
 
 	@Test

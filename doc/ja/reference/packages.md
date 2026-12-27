@@ -156,7 +156,12 @@ export している場合は、Common Lisp と同様にそのシンボルを継�
 `defpackage`/`make-package` で作られ、まだどのソースも読み込まれていない
 パッケージに限られます。実行時に走る `defpackage`(関数本体の中、または `eval`
 経由)はこれらを handler が捕捉できるコンディションとしてシグナルし、
-トップレベルのものは read/コンパイル時に失敗します。
+トップレベルのものは read/コンパイル時に失敗します。`eval` に渡された不正な
+`defpackage` や `in-package` はどのバックエンドでも同じコンディションになります:
+引数の数の誤り(`in-package` のドット対を含む)は `program-error`、ドット対の
+clause やオプションリストはそれを終わらせた値を伴う `LIST` の `type-error`、
+パッケージ名のない `(:import-from)`/`(:shadowing-import-from)` は
+`package-error` です。
 既に存在するパッケージを名前に指定した `defpackage` は、そのパッケージを
 変更します(Common Lisp のルール) — clause は既存の内容にマージされ、これに
 より rontolisp が既に seed 済みのパッケージをライブラリ側が宣言できます。
