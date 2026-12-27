@@ -3959,40 +3959,17 @@ final class WasmArrayCompiler {
 		else if (extension == null) {
 			refNull(ctx);
 		}
-		else if (neverNil(extension)) {
-			WasmExprCompiler.compileExpr(extension, ctx);
-		}
 		else {
-			// nil is no extension that was not given: the vector stands in for it, as
-			// much of a cast failure where the push grows.
-			int vectorSlot = setTemp(ctx);
-			getLocal(ctx, vectorSlot);
+			// A nil the form answers is none given, and _vec_push reads it so.
 			WasmExprCompiler.compileExpr(extension, ctx);
-			int extensionSlot = setTemp(ctx);
-			getLocal(ctx, extensionSlot);
-			ctx.writer.write(Instruction.REF_IS_NULL);
-			emitIfEq(ctx);
-			getLocal(ctx, vectorSlot);
-			ctx.writer.write(Instruction.ELSE);
-			getLocal(ctx, extensionSlot);
-			ctx.writer.write(Instruction.END);
+			boolean inRange = extension instanceof LispInteger n && n.value() >= 0
+					&& n.value() < ClConstants.arraySizeLimit(true);
+			ctx.extensionCompiled[0] |= !inRange;
 		}
 		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VEC_PUSH);
 		if (inline) {
 			ctx.writer.write(Instruction.END);
 		}
-	}
-
-	// Whether a form is seen not to answer nil: an integer, or (if x x integer).
-	private static boolean neverNil(LispVal form) {
-		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
-				|| !LispNames.IF.equals(op.name())) {
-			return form instanceof LispInteger;
-		}
-		List<LispVal> parts = cons.toList();
-		return parts.size() == 4 && parts.get(1) instanceof LispSymbol asked
-				&& parts.get(2) instanceof LispSymbol answered && asked.name().equals(answered.name())
-				&& parts.get(3) instanceof LispInteger;
 	}
 
 	static void compileVectorPop(LispCons cons, WasmLispCompiler.Ctx ctx) {

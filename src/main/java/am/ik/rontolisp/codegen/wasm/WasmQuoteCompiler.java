@@ -48,6 +48,24 @@ final class WasmQuoteCompiler {
 	}
 
 	/**
+	 * Compiles a {@code quote} that spells nothing for the program
+	 * ({@link am.ik.rontolisp.LispNames#UNSPELLED_QUOTE}).
+	 * @param cons the form
+	 * @param ctx the compilation context
+	 */
+	static void compileUnspelled(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		switch (((LispCons) cons.cdr()).car()) {
+			case LispSymbol name -> WasmEmitHelper.compileUnspelledLiteral(name.name(), ctx);
+			case LispString text -> WasmEmitHelper.compileUnspelledLiteral(text.literal(), ctx);
+			default -> {
+				ctx.unspelledQuote = true;
+				compile(cons, ctx);
+				ctx.unspelledQuote = false;
+			}
+		}
+	}
+
+	/**
 	 * Compiles a literal holding a circle in code position: as what it holds would
 	 * compile there, an array a constructor and anything else one shared constant.
 	 * @param literal the literal
@@ -144,6 +162,7 @@ final class WasmQuoteCompiler {
 			builder.quotedGraph = ctx.quotedGraph;
 			builder.quotedNames = 1;
 		}
+		builder.unspelledQuote = ctx.unspelledQuote;
 		int asking = ctx.valueMakers.enter(funcIndex);
 		emit.accept(builder);
 		ctx.valueMakers.open(asking);
@@ -925,6 +944,7 @@ final class WasmQuoteCompiler {
 				ctx.writer.writeHeapType(Type.EQ);
 			}
 			case LispTrue ignored -> WasmEmitHelper.emitTrue(ctx);
+			case LispString s when ctx.unspelledQuote -> WasmEmitHelper.compileUnspelledLiteral(s.literal(), ctx);
 			case LispString s -> WasmEmitHelper.compileStringLiteral(s.literal(), ctx);
 			case am.ik.rontolisp.LispChar c -> {
 				ctx.writer.write(Instruction.I32_CONST);
@@ -932,6 +952,7 @@ final class WasmQuoteCompiler {
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
 			}
+			case LispSymbol sym when ctx.unspelledQuote -> WasmEmitHelper.compileComparedLiteral(sym.name(), ctx);
 			case LispSymbol sym -> WasmEmitHelper.compileStringLiteral(sym.name(), ctx);
 			case LispCons cons -> compileQuotedCons(cons, ctx);
 			case am.ik.rontolisp.LispCircularLiteral literal -> compileQuotedVal(literal.datum(), ctx);

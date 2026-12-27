@@ -7,7 +7,6 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ArrayElementTypes;
-import am.ik.rontolisp.ArrayGrowth;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
@@ -2340,13 +2339,11 @@ public final class BuiltinFunctionWrappers {
 		return new WrapperDef(name, List.of("a", "b", LispNames.LAMBDA_OPTIONAL, "c"), List.of(dispatch));
 	}
 
-	// vector-push-extend: one call, ArrayGrowth.NO_EXTENSION where none was given.
+	// vector-push-extend: one call, the optional argument as it stands -- nil is none
+	// given, as when it is omitted.
 	private static WrapperDef vectorPushExtendWrapper() {
-		LispVal extension = listToCons(List.of(new LispSymbol(LispNames.IF), new LispSymbol("c"), new LispSymbol("c"),
-				new LispInteger(ArrayGrowth.NO_EXTENSION)));
 		return new WrapperDef(LispNames.VECTOR_PUSH_EXTEND, List.of("a", "b", LispNames.LAMBDA_OPTIONAL, "c"),
-				List.of(listToCons(List.of(new LispSymbol(LispNames.VECTOR_PUSH_EXTEND), new LispSymbol("a"),
-						new LispSymbol("b"), extension))));
+				List.of(call(LispNames.VECTOR_PUSH_EXTEND, "a", "b", "c")));
 	}
 
 	// Variadic wrapper for an associative operator with an identity (+ -> 0, * -> 1): an

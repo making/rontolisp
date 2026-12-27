@@ -1319,6 +1319,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(setf (char s 0) 5)`, `(setf (aref s 0) 5)` (`s` a string) | `(SETF CHAR):` / `(SETF AREF): ... CHARACTER` |
 | `(fill s 5)`, `(replace s '(5))`, `(setf (subseq s 0) '(5))` (`s` a string) | `FILL:` / `REPLACE: ... CHARACTER` ([sequence-op-runtimes.md](sequence-op-runtimes.md)) |
 | `(logbitp -1 5)` | `LOGBITP: ... UNSIGNED-BYTE` |
+| `(vector-push-extend 7 v 'x)`, `(vector-push-extend 7 v -1)` | `VECTOR-PUSH-EXTEND: ... (INTEGER 0 (LIMIT))` ("A make-array dimension") |
 | `(row-major-aref v nil)`, `(setf (row-major-aref v nil) 0)` | `ROW-MAJOR-AREF:` / `(SETF ROW-MAJOR-AREF): ... INTEGER` |
 | `(point-x 42)`, `(setf (point-x 42) 0)`, `(copy-point 42)` (a `defstruct`'s) | `POINT-X:` / `(SETF POINT-X):` / `COPY-POINT: ... POINT` -- generated code, not this table: [defstruct.md](defstruct.md) |
 | `(copy-list 5)` | `COPY-LIST: ... LIST` |
@@ -2141,6 +2142,10 @@ that number only; SBCL 2.2.9 spells the type `(MOD 4611686018427387901)`, the sa
   reports `(UNSIGNED-BYTE 58)`. Pinned by `ci-spec.yaml`'s
   `make-list-length-outside-the-limit-signals-a-type-error` and the
   `aMakeListLengthOutsideTheLimitIsATypeError` triple.
+- **`vector-push-extend`'s extension too**, under `VECTOR-PUSH-EXTEND`, nil being none given
+  ([adjustable-arrays.md](adjustable-arrays.md), "The growth policy of `vector-push-extend`"). Pinned by
+  `FillPointerVectorFixture` on every backend and `ci-spec.yaml`'s
+  `string-stores-and-row-major-subscripts-name-the-operator`.
 
 ## Argument-shape errors signal a catchable program-error
 **Invariant: a keyword the operator does not accept, an odd keyword tail and a non-keyword in

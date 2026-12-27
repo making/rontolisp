@@ -7,6 +7,7 @@ import java.util.List;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
+import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +25,12 @@ class WasmTreeShakerTest {
 	private static byte[] compile(String source, boolean noWasi, OptimizeLevel optimize) {
 		List<LispVal> program = LispReader.readAllFromString(source);
 		return WasmLispCompiler.builder().noWasi(noWasi).optimize(optimize).build().compile(program);
+	}
+
+	/** The module of a program holding the prelude's functions it calls. */
+	private static byte[] compileSpliced(String source) {
+		List<LispVal> program = LispPreludeLibrary.process(LispReader.readAllFromString(source));
+		return WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(program);
 	}
 
 	private static byte[] compileComponent(String source, OptimizeLevel optimize) {
@@ -690,6 +697,20 @@ class WasmTreeShakerTest {
 		Module.parse(colliding).assertWellFormed();
 		assertThat(Module.parse(colliding).definedFunctionCount())
 			.isEqualTo(Module.parse(plain).definedFunctionCount());
+		// Nor does a name of the printer's tables, which it compares a symbol with: the
+		// string of a standard name a package shadows, the symbol of a used package's
+		// another one hides.
+		String printed = "(defun f () 1) (print (funcall (car (list #'f)))) (print (intern (string-upcase \"foo\")))";
+		String shadowing = "(defpackage :lib (:use :cl) (:shadow #:search)) (in-package :lib) (defun NAME (x) x (* x 9)) "
+				+ printed;
+		assertThat(compile(shadowing.replace("NAME", "search"), false, OptimizeLevel.DEFAULT))
+			.isEqualTo(compile(shadowing.replace("NAME", "searcx"), false, OptimizeLevel.DEFAULT));
+		String hiding = "(defpackage :lib (:use :cl) (:export #:given)) (in-package :lib) DEFINITION "
+				+ "(defpackage :app (:use :cl :lib) (:shadow #:given)) (in-package :app) " + printed;
+		String function = hiding.replace("DEFINITION", "(defun given (x) x (* x 9))");
+		String variable = hiding.replace("DEFINITION", "(defvar given 9)");
+		assertThat(Module.parse(compile(function, false, OptimizeLevel.DEFAULT)).definedFunctionCount())
+			.isEqualTo(Module.parse(compile(variable, false, OptimizeLevel.DEFAULT)).definedFunctionCount());
 	}
 
 	@Test
@@ -826,6 +847,23 @@ class WasmTreeShakerTest {
 		assertThat(Module.parse(made).definedFunctionCount())
 			.isGreaterThan(Module.parse(shaken).definedFunctionCount());
 		assertThat(contains(made, "GIVEN")).isTrue();
+		// Nor is a name asked for that a run makes of data, while nothing reaches what
+		// makes one: NOBODY evaluates, reads or walks a package. The eval runtime's key
+		// of
+		// a variable is handed to no call either.
+		for (String producer : List.of("(eval x)", "(read)", "(read-from-string x)",
+				"(do-external-symbols (s x) (print (funcall s)))")) {
+			String variable = "(defvar given 1) ";
+			String function = "(defun given (x) x (* x 100)) ";
+			String producing = "(defun nobody (x) " + producer + ") " + live;
+			byte[] unread = compileSpliced(variable + function + producing);
+			byte[] run = compileSpliced(variable + function + producing + "(print (nobody \"h\"))");
+			Module.parse(unread).assertWellFormed();
+			Module.parse(run).assertWellFormed();
+			assertThat(Module.parse(unread).definedFunctionCount()).as(producer)
+				.isEqualTo(Module.parse(compileSpliced(variable + producing)).definedFunctionCount());
+			assertThat(unread.length).as(producer).isLessThan(run.length / 2);
+		}
 		String reactor = "(defvar *f* (lambda (x) (+ x 1))) (defun e (x) (funcall *f* x)) "
 				+ "(rontolisp:wasm-export 'e :as \"e\" :params '(:s32) :returns :s32)";
 		assertThat(compile(defs + reactor, true, OptimizeLevel.SIZE).length)
