@@ -271,6 +271,10 @@ CPL per CLHS 4.3.5 (`computeCpl`; inconsistent local orders are an `IllegalArgum
   A `#'generic` captured BEFORE a later defmethod is NOT stale: `evalFunction` answers a LATE-BOUND
   wrapper; a `funcall`/`apply` of it runs the current dispatcher in `evalCons`'s frame
   (`closureCalled`; fset's maps call `#'compare` per key).
+  A direct call of a generic name re-resolves after its arguments when the resolved cell's binding
+  changed and the name is still a generic (`afterArguments`; `evalCons` and `CompiledForms.Call`):
+  a class or method an argument's `eval` defines joins the call (SBCL 2.2.9 agrees). An unchanged
+  call pays the binding reference compare alone. Pin: `LispEvaluatorTest.defclassDefinedAfterMethodExtendsClassDispatch`.
 - **Compilers**: `expandTopLevelDefinitions(program, structAccessors, closRegistry)` runs after
   `flattenTopLevel`, before `LambdaLists.desugarProgram` (the constructors use `&key`). Dispatchers
   are inserted AFTER the walk so descendant and method sets are complete ("Method definitions take

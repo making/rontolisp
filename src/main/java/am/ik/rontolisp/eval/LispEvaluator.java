@@ -12133,8 +12133,9 @@ public final class LispEvaluator {
 						// (CallNote): its length and its binding, as classified.
 						CallNote callNote = headNote instanceof CallNote note && note.form() == cons
 								&& note.owner() == this.noteOwner && note.epoch() == this.callSiteEpoch ? note : null;
-						FunctionCell.Binding called = callNote == null ? null
-								: this.globalEnv.functionCellAt(callNote.cell()).binding();
+						FunctionCell noteCell = callNote == null ? null
+								: this.globalEnv.functionCellAt(callNote.cell());
+						FunctionCell.Binding called = noteCell == null ? null : noteCell.binding();
 						LispVal notedFunction = called == null ? null : called.value();
 						int properLength;
 						if (callNote != null && notedFunction != null) {
@@ -12142,6 +12143,7 @@ public final class LispEvaluator {
 						}
 						else {
 							called = null;
+							noteCell = null;
 							// A dotted tail is only meaningful as data (inside quote); in
 							// call position it would otherwise be silently dropped by the
 							// toList() walks below. The walk also answers the argument
@@ -12155,6 +12157,12 @@ public final class LispEvaluator {
 						}
 						LispVal function;
 						List<LispVal> args;
+						// The cell and binding the head resolved through before its
+						// arguments ran: a generic function's dispatcher a defclass or
+						// defmethod they run replaces is not the one they call
+						// (afterArguments).
+						FunctionCell boundCell = noteCell;
+						FunctionCell.Binding bound = called;
 						Set<String> methoded = this.methodedExpandedBuiltins;
 						if (notedFunction != null && called != null) {
 							function = notedFunction;
@@ -12168,6 +12176,11 @@ public final class LispEvaluator {
 							// the operator table's expansion, which would never consult
 							// it.
 							function = resolveFunction(sym.name());
+							boundCell = this.globalEnv.functionCell(sym.name());
+							bound = boundCell != null && boundCell.value() == function ? boundCell.binding() : null;
+							if (bound == null) {
+								boundCell = null;
+							}
 							args = evalArgs(cons, env, properLength - 1);
 						}
 						else if (head instanceof LispSymbol sym) {
@@ -12612,10 +12625,13 @@ public final class LispEvaluator {
 							}
 							// A call of a global function its head's note vouches for
 							// (CallNote): straight to its arguments.
-							called = ordinaryCall ? notedBinding(sym, properLength) : null;
+							FunctionCell notedCall = ordinaryCall ? notedCell(sym, properLength) : null;
+							called = notedCall == null ? null : notedCall.binding();
 							LispVal known = called == null ? null : called.value();
 							if (known != null) {
 								function = known;
+								boundCell = notedCall;
+								bound = called;
 							}
 							else {
 								called = null;
@@ -12717,6 +12733,11 @@ public final class LispEvaluator {
 								// function namespace only; variable bindings of the same
 								// name do not shadow it.
 								function = resolveFunction(sym.name());
+								boundCell = this.globalEnv.functionCell(sym.name());
+								bound = boundCell != null && boundCell.value() == function ? boundCell.binding() : null;
+								if (bound == null) {
+									boundCell = null;
+								}
 								if (ordinaryCall) {
 									noteCall(cons, sym, epoch, properLength, function);
 								}
@@ -12727,6 +12748,15 @@ public final class LispEvaluator {
 							// Non-symbol head: a lambda form such as ((lambda (x) x) 5)
 							function = eval(head, env);
 							args = evalArgs(cons, env, properLength - 1);
+						}
+						// The arguments may have replaced the dispatcher of the generic
+						// function the head names: the call goes to the current one.
+						if (bound != null && boundCell != null && head instanceof LispSymbol resolvedHead) {
+							LispVal current = afterArguments(resolvedHead.name(), boundCell, bound, function);
+							if (current != function) {
+								function = current;
+								called = null;
+							}
 						}
 						// (funcall closure ...) -- every call of a procedure held in a
 						// variable, which is what a Scheme session makes of each
@@ -13884,17 +13914,17 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The binding a call's head names when the head carries this evaluator's current
-	 * {@link CallNote} and the call's count is one the name's shape accepts.
+	 * The function cell a call's head names when the head carries this evaluator's
+	 * current {@link CallNote} and the call's count is one the name's shape accepts.
 	 * @param head the call's head
 	 * @param properLength the call form's length, operator included
-	 * @return the binding, or null when the call is to be classified
+	 * @return the cell, or null when the call is to be classified
 	 */
-	private FunctionCell.@Nullable Binding notedBinding(LispSymbol head, int properLength) {
+	private @Nullable FunctionCell notedCell(LispSymbol head, int properLength) {
 		return head.evaluatorNote() instanceof CallNote note && note.owner() == this.noteOwner
 				&& note.epoch() == this.callSiteEpoch
 				&& (note.shape() == null || note.shape().accepts(properLength - 1))
-						? this.globalEnv.functionCellAt(note.cell()).binding() : null;
+						? this.globalEnv.functionCellAt(note.cell()) : null;
 	}
 
 	/**
@@ -18189,6 +18219,21 @@ public final class LispEvaluator {
 			case LispNil ignored -> "NIL";
 			default -> null;
 		};
+	}
+
+	/**
+	 * The function a call goes to once its arguments have run: the one it resolved before
+	 * them, unless they replaced the binding of the generic function the head names
+	 * ({@link #defineDispatcher}), in which case the call resolves the name now. A
+	 * binding that did not change costs the reference comparison alone.
+	 * @param name the head's function name
+	 * @param cell the cell the head resolved through
+	 * @param bound the binding read there before the arguments ran
+	 * @param function the function that binding held
+	 * @return the function to call
+	 */
+	LispVal afterArguments(String name, FunctionCell cell, FunctionCell.Binding bound, LispVal function) {
+		return cell.binding() != bound && this.genericDispatchers.get(name) != null ? resolveFunction(name) : function;
 	}
 
 	/**
