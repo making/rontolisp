@@ -5,9 +5,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
-import am.ik.rontolisp.eval.LispPreludeLibrary;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -27,9 +28,9 @@ class WasmTreeShakerTest {
 		return WasmLispCompiler.builder().noWasi(noWasi).optimize(optimize).build().compile(program);
 	}
 
-	/** The module of a program holding the prelude's functions it calls. */
+	/** The module of a program as the CLI hands it on, holding what its forms reach. */
 	private static byte[] compileSpliced(String source) {
-		List<LispVal> program = LispPreludeLibrary.process(LispReader.readAllFromString(source));
+		List<LispVal> program = CompileFrontendAccess.corpus(source, Features.WASM, true, false);
 		return WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(program);
 	}
 
@@ -848,14 +849,18 @@ class WasmTreeShakerTest {
 			.isGreaterThan(Module.parse(shaken).definedFunctionCount());
 		assertThat(contains(made, "GIVEN")).isTrue();
 		// Nor is a name asked for that a run makes of data, while nothing reaches what
-		// makes one: NOBODY evaluates, reads or walks a package. The eval runtime's key
-		// of
-		// a variable is handed to no call either.
-		for (String producer : List.of("(eval x)", "(read)", "(read-from-string x)",
-				"(do-external-symbols (s x) (print (funcall s)))")) {
+		// makes one: NOBODY evaluates, reads, walks a package or loads. The eval
+		// runtime's key of a variable is handed to no call either, a printer asks of a
+		// symbol whether it is one of cl's in the table a walk reads its names of (the
+		// more so in a package the run finds), and the references that open the gates of
+		// what a read form can name make no value.
+		for (String producer : List.of("(eval x)", "(read)", "(read-from-string x)", "(eval (read))",
+				"(do-external-symbols (s x) (print (funcall s)))", "(load x)")) {
 			String variable = "(defvar given 1) ";
 			String function = "(defun given (x) x (* x 100)) ";
-			String producing = "(defun nobody (x) " + producer + ") " + live;
+			String printing = !producer.equals("(load x)") ? "(print (vector 'h)) "
+					: "(let ((*package* (find-package (car '(:keyword))))) (print (vector 'h))) ";
+			String producing = "(defun nobody (x) " + producer + ") " + live + printing;
 			byte[] unread = compileSpliced(variable + function + producing);
 			byte[] run = compileSpliced(variable + function + producing + "(print (nobody \"h\"))");
 			Module.parse(unread).assertWellFormed();

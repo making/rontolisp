@@ -6550,10 +6550,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				functions.containsKey(LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL));
 		// A reference the gates above have read makes no value: only an evaluation could
 		// (compiler/ToplevelStatements).
-		topLevelExprs = ToplevelStatements.pruneFunctionReferences(topLevelExprs, name -> {
-			WasmFunctionInfo fi = functions.get(name);
-			return fi != null && fi.cellGlobal() < 0 && !fenvForwarders.contains(name);
-		});
+		topLevelExprs = ToplevelStatements.pruneFunctionReferences(topLevelExprs, functions::containsKey,
+				name -> Objects.requireNonNull(functions.get(name)).cellGlobal() >= 0 || fenvForwarders.contains(name));
 		if (this.asyncMode) {
 			for (LispVal expr : topLevelExprs) {
 				topLevelAwaits += WasmAwaitAnalysis.countAwaits(expr);
@@ -7595,8 +7593,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// program holds without emitting them, which the probes read like its own.
 		spelledLiterals.addAll(walkSpellings);
 		userSpelledLiterals.addAll(walkSpellings);
-		if (functions.get(LispNames.SPLIT_PACKED_INTERNAL) instanceof WasmFunctionInfo decoder) {
-			valueMakers.noteWalked(walkSpellings, decoder.funcIndex());
+		if (!walkSpellings.isEmpty()) {
+			Set<Integer> tableReaders = new HashSet<>();
+			for (String reader : RuntimeNameProducers.tableReaders(designatorFlow::callers)) {
+				WasmFunctionInfo fi = functions.get(reader);
+				tableReaders.add(fi == null ? FUNC_START : fi.funcIndex());
+			}
+			valueMakers.noteWalked(walkSpellings, tableReaders);
 		}
 		// The runtime bodies call these by index: the reader, and each vec: SIMD helper
 		// the scalar vec.lisp defun it replaced, which a width-mismatched call inside it

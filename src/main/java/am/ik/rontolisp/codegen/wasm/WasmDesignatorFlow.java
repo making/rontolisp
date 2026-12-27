@@ -491,6 +491,27 @@ final class WasmDesignatorFlow {
 	}
 
 	/**
+	 * The functions holding a direct call of a compiled one, where a closure's is held by
+	 * the function it is written in.
+	 * @param function the function's name
+	 * @return their names, one no function has for the top level, the host and a runtime
+	 * body
+	 */
+	Set<String> callers(String function) {
+		Unit callee = function(function);
+		Set<String> callers = new HashSet<>();
+		for (Unit unit : this.functions.values()) {
+			if (unit.calls.contains(callee)) {
+				callers.add(unit.name);
+			}
+		}
+		if (this.topLevel.calls.contains(callee)) {
+			callers.add(this.topLevel.name);
+		}
+		return callers;
+	}
+
+	/**
 	 * A function is made a value, which any call through one may call with anything,
 	 * unless it is a {@code lambda}'s that is only called.
 	 * @param funcId the function's
