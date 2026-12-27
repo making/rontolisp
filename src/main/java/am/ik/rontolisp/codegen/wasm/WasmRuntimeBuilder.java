@@ -4345,7 +4345,6 @@ final class WasmRuntimeBuilder {
 	static void emitTildeCall(WasmWriter w, boolean undo) {
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(undo ? 1 : 0);
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_TILDE);
 	}

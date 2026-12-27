@@ -1473,12 +1473,13 @@ final class WasmExprCompiler {
 			case LispNames.PRIN1_TO_STRING_RAW -> WasmPrin1ToStringCompiler.compile(cons, ctx, false);
 			case LispNames.STRING_CONCAT -> WasmStringConcatCompiler.compile(cons, ctx);
 			case LispNames.FIXED_DECIMAL -> WasmFixedDecimalCompiler.compile(cons, ctx);
-			// A rendered text as its format-control, and back
-			// (WasmStringRuntimeBuilder.buildTildeBody).
-			case LispNames.TEXT_CONTROL_INTERNAL, LispNames.CONTROL_TEXT_INTERNAL -> {
+			// A rendered text as its format-control, and back, and a computed datum's
+			// text (WasmStringRuntimeBuilder.buildTildeBody).
+			case LispNames.TEXT_CONTROL_INTERNAL, LispNames.CONTROL_TEXT_INTERNAL, LispNames.DATUM_TEXT_INTERNAL -> {
 				WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 				WasmEmitHelper.emitCharvecToStrCall(ctx);
-				WasmRuntimeBuilder.emitTildeCall(ctx.writer, LispNames.CONTROL_TEXT_INTERNAL.equals(sym.name()));
+				ctx.datumTextCompiled[0] |= LispNames.DATUM_TEXT_INTERNAL.equals(sym.name());
+				WasmRuntimeBuilder.emitTildeCall(ctx.writer, !LispNames.TEXT_CONTROL_INTERNAL.equals(sym.name()));
 			}
 			case LispNames.GENSYM -> WasmGensymCompiler.compile(cons, ctx);
 			case LispNames.STRING -> WasmSymbolApiCompiler.compileString(cons, ctx, true);

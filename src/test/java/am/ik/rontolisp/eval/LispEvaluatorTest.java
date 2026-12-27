@@ -22898,9 +22898,13 @@ class LispEvaluatorTest {
 				        (handler-case (error c "relation already exists, skipping" nil)
 				          (error (e) (princ-to-string e))))
 				      (let ((c "sig ~a/~a"))
-				        (handler-case (signal c 3 4) (condition (e) (princ-to-string e)))))
+				        (handler-case (signal c 3 4) (condition (e) (princ-to-string e))))
+				      (mapcar (lambda (c) (handler-case (error c) (error (e) (princ-to-string e))))
+				              '("a ~~ b~2%c" "~/x ~% y" "~~ ~a"))
+				      (handler-case (funcall #'error "~(A~) ~~ b") (error (e) (princ-to-string e))))
 				""").print())
-			.isEqualTo("(\"lit 1-2\" \"1-2\" \"PostgreSQL warning: relation already exists, skipping\" \"sig 3/4\")");
+			.isEqualTo("(\"lit 1-2\" \"1-2\" \"PostgreSQL warning: relation already exists, skipping\" \"sig 3/4\""
+					+ " (\"a ~ b\n\nc\" \"~/x ~% y\" \"~~ ~a\") \"a ~ b\")");
 	}
 
 	@Test

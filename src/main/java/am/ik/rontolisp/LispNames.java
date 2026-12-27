@@ -11618,6 +11618,13 @@ public final class LispNames {
 	public static final String CERROR_RUNTIME = "%CERROR-RUNTIME";
 
 	/**
+	 * What a call hands {@link #ERROR_RUNTIME} or a twin for a computed datum with no
+	 * arguments after it: {@code (%datum-control datum)} is the control that renders a
+	 * string's {@link #DATUM_TEXT_INTERNAL}, and any other datum itself.
+	 */
+	public static final String DATUM_CONTROL = "%DATUM-CONTROL";
+
+	/**
 	 * The instance-tag acceptance table backing {@link #TYPEP_RUNTIME}: an alist-like
 	 * constant, each entry {@code ((type-name...) tag...)} mapping every registered
 	 * class/struct type name (qualified and plain spellings) to the instance tags it
@@ -12319,6 +12326,13 @@ public final class LispNames {
 	 * proved no other directive can reach it.
 	 */
 	public static final String CONTROL_TEXT_INTERNAL = "%CONTROL-TEXT";
+
+	/**
+	 * The internal {@code (%datum-text datum)}: the text a signal of a computed string
+	 * with no arguments after it reports ({@link ClosRegistry#datumText(String)}), or the
+	 * value itself when it is not a string.
+	 */
+	public static final String DATUM_TEXT_INTERNAL = "%DATUM-TEXT";
 
 	/**
 	 * The internal alias of {@code princ-to-string} that does NOT consult

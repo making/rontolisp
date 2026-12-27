@@ -2506,6 +2506,9 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunRuntimeControlStringDatumRendersItsFormatArgumentsUnderWarn() throws Exception {
 		assertThat(compileAndRunCapturingErr("(let ((c \"rt ~a/~a\")) (warn c 1 2))")).isEqualTo("WARNING: rt 1/2");
+		// With no argument at any site, no renderer is linked.
+		assertThat(compileAndRunCapturingErr("(mapc (lambda (c) (warn c)) '(\"rt ~~ a~2%b\" \"~/x ~% y\"))"))
+			.isEqualTo("WARNING: rt ~ a\n\nb\nWARNING: ~/x ~% y");
 	}
 
 	@Test

@@ -7399,6 +7399,10 @@ public final class Environment implements Scope {
 			requireArgCount(LispNames.CONTROL_TEXT_INTERNAL, args, 1);
 			return ClosRegistry.controlText(args.get(0));
 		}));
+		env.defineFunction(LispNames.DATUM_TEXT_INTERNAL, new LispFunction(LispNames.DATUM_TEXT_INTERNAL, args -> {
+			requireArgCount(LispNames.DATUM_TEXT_INTERNAL, args, 1);
+			return ClosRegistry.datumText(args.get(0));
+		}));
 		// %str-fresh: "this value, as a FRESH mutable string". The compile backends
 		// emit their mutable-result wrap for it (a non-string passes through), which is
 		// how the pure-builtin fold keeps a literal-argument producer's value constant

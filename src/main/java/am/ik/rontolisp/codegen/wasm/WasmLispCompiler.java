@@ -2439,14 +2439,14 @@ public final class WasmLispCompiler implements LispCompiler {
 	// shifts, and shaken with the last stub.
 	static final int FUNC_TYPE_ERR = FUNC_IDX_CHK + 1;
 
-	// _tilde ((ref null eq) string, (ref null eq) mode as an i31) -> (ref null eq):
+	// _tilde ((ref null eq) string, i32 mode) -> (ref null eq):
 	// mode 0 doubles every ~ -- the format-control a condition stores rendered text as
 	// (%text-control, and every condition a dispatcher or operand landing throws) --
 	// and mode 1 undoubles every ~~, the inverse (%control-text), what
-	// %format-condition's renderer-free arm renders a control with
-	// (WasmStringRuntimeBuilder.buildTildeBody). Reuses the binary callable signature
-	// (TYPE_CALLABLE_BASE + 1); appended after the last fixed helper so no index above
-	// shifts, and shaken when nothing calls it.
+	// %format-condition's renderer-free arm renders a control with, and in a module with
+	// a %datum-text site also the other directives that render renders
+	// (WasmStringRuntimeBuilder.buildTildeBody). Reuses TYPE_BIG_SHIFT; appended after
+	// the last fixed helper so no index above shifts, and shaken when nothing calls it.
 	static final int FUNC_TILDE = FUNC_TYPE_ERR + 1;
 
 	// _idx_in ((ref null eq) subscript, i32 bound) -> i32: an element access's bound
@@ -5978,6 +5978,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Set by a vector-push-extend of a computed extension (Ctx.extensionCompiled),
 		// read where _vec_push is built.
 		boolean[] extensionCompiled = new boolean[1];
+		// Set by a %datum-text site (Ctx.datumTextCompiled), read where _tilde is built.
+		boolean[] datumTextCompiled = new boolean[1];
 		// Filled by the array type tests (Ctx.arrayKindsAsked), read where _array_kind is
 		// built.
 		WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
@@ -6084,6 +6086,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.symbolNameCompiled(symbolNameCompiled)
 			.stringHashCompiled(stringHashCompiled)
 			.extensionCompiled(extensionCompiled)
+			.datumTextCompiled(datumTextCompiled)
 			.arrayKindsAsked(arrayKindsAsked)
 			.injectedRuntimeLambdas(injectedRuntimeLambdas)
 			.valueFuncIds(valueFuncIds)
@@ -9797,8 +9800,8 @@ public final class WasmLispCompiler implements LispCompiler {
 															// index (FUNC_IDX_CHK)
 				fnDef.addFunction(TYPE_STR_TO_MEM); // _type_err (culprit, kind) -> i32
 													// (FUNC_TYPE_ERR)
-				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _tilde (string, mode) ->
-															// string (FUNC_TILDE)
+				fnDef.addFunction(TYPE_BIG_SHIFT); // _tilde (string, mode) -> string
+													// (FUNC_TILDE)
 				fnDef.addFunction(TYPE_STR_TO_MEM); // _idx_in (subscript, bound) -> i32
 													// (FUNC_IDX_IN)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _idx_bound (array,
@@ -10966,7 +10969,7 @@ public final class WasmLispCompiler implements LispCompiler {
 										operandOpGlobalIndex, operandTypeError, this.usesIdentityHashTables));
 				// the text-control body (FUNC_TILDE): shaken when no condition stores or
 				// renders text.
-				code.addFunction(WasmStringRuntimeBuilder.buildTildeBody());
+				code.addFunction(WasmStringRuntimeBuilder.buildTildeBody(datumTextCompiled[0]));
 				// the bound check body (FUNC_IDX_IN): shaken when no site checks a bound.
 				code.addFunction(WasmEmitHelper
 					.buildIndexBoundBody(ehMode && operandOperators.indexed() ? operandOpGlobalIndex : -1));
@@ -15128,6 +15131,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] extensionCompiled;
 
 		/**
+		 * Whether a {@code %datum-text} site was emitted, so {@code _tilde} renders the
+		 * directives of a computed datum. Shared by every {@code Ctx}, like
+		 * {@link #sleepCompiled}.
+		 */
+		boolean[] datumTextCompiled;
+
+		/**
 		 * What the array type tests ask of {@code _array_kind}. Shared by every
 		 * {@code Ctx}, like {@link #sleepCompiled}.
 		 */
@@ -16262,6 +16272,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.symbolNameCompiled = builder.symbolNameCompiled;
 			this.stringHashCompiled = builder.stringHashCompiled;
 			this.extensionCompiled = builder.extensionCompiled;
+			this.datumTextCompiled = builder.datumTextCompiled;
 			this.arrayKindsAsked = builder.arrayKindsAsked;
 			this.injectedRuntimeBody = builder.injectedRuntimeBody;
 			this.injectedRuntimeLambdas = builder.injectedRuntimeLambdas;
@@ -16446,6 +16457,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private boolean[] stringHashCompiled = new boolean[1];
 
 			private boolean[] extensionCompiled = new boolean[1];
+
+			private boolean[] datumTextCompiled = new boolean[1];
 
 			private WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
 
@@ -16698,6 +16711,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.symbolNameCompiled = proto.symbolNameCompiled;
 				this.stringHashCompiled = proto.stringHashCompiled;
 				this.extensionCompiled = proto.extensionCompiled;
+				this.datumTextCompiled = proto.datumTextCompiled;
 				this.arrayKindsAsked = proto.arrayKindsAsked;
 				this.injectedRuntimeBody = proto.injectedRuntimeBody;
 				this.injectedRuntimeLambdas = proto.injectedRuntimeLambdas;
@@ -16905,6 +16919,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder extensionCompiled(boolean[] extensionCompiled) {
 				this.extensionCompiled = extensionCompiled;
+				return this;
+			}
+
+			Builder datumTextCompiled(boolean[] datumTextCompiled) {
+				this.datumTextCompiled = datumTextCompiled;
 				return this;
 			}
 

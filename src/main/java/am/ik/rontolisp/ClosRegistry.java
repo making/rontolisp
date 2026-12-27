@@ -1081,6 +1081,73 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * The text a signal of a computed string with no arguments after it reports
+	 * ({@code %datum-text}). Where every directive of the string is one that takes no
+	 * argument -- {@code ~%}, {@code ~&}, {@code ~|} and {@code ~~}, each with a count of
+	 * one digit at most, and a {@code ~} that ends a line, {@code ~:} and {@code ~@} as
+	 * well -- it is a control, and this its rendering. Any other {@code ~} says it is a
+	 * text, which reports as written.
+	 * @param datum the string
+	 * @return its text
+	 */
+	public static String datumText(String datum) {
+		StringBuilder text = new StringBuilder();
+		boolean indent = false;
+		for (int i = 0; i < datum.length(); i++) {
+			char c = datum.charAt(i);
+			// the blanks a ~ that ended the line before swallows
+			indent = indent && (c == ' ' || c == '\t');
+			int count = indent ? 0 : 1;
+			if (c == '~') {
+				c = charAt(datum, ++i);
+				if (c >= '1' && c <= '9' || c == ':' || c == '@') {
+					count = c - '0';
+					c = charAt(datum, ++i);
+				}
+				if (c == '\n') {
+					indent = count != ':' - '0';
+					count = count == '@' - '0' ? 1 : 0;
+				}
+				else if (count > 9) {
+					return datum;
+				}
+				else if (c == '%' || c == '&') {
+					if (c == '&' && (text.isEmpty() || text.charAt(text.length() - 1) == '\n')) {
+						count--;
+					}
+					c = '\n';
+				}
+				else if (c == '|') {
+					c = '\f';
+				}
+				else if (c != '~') {
+					return datum;
+				}
+			}
+			text.repeat(c, count);
+		}
+		return text.toString();
+	}
+
+	private static char charAt(String s, int i) {
+		return i < s.length() ? s.charAt(i) : 0;
+	}
+
+	/**
+	 * {@link #datumText(String)} over a value: a string becomes its text (the same object
+	 * when it holds no {@code ~}), anything else passes through.
+	 * @param value the datum
+	 * @return the text, or the value
+	 */
+	public static LispVal datumText(LispVal value) {
+		if (value instanceof LispString datum) {
+			String s = datum.value();
+			return s.indexOf('~') < 0 ? value : new LispString(datumText(s));
+		}
+		return value;
+	}
+
+	/**
 	 * A fresh {@code file-error} condition instance carrying the pathname and the
 	 * message, for the interpreter's file operations. The class is SEEDED, so its layout
 	 * is the same {@code [PATHNAME, FORMAT-CONTROL, FORMAT-ARGUMENTS]} shape in every
@@ -2816,6 +2883,8 @@ public final class ClosRegistry {
 
 	private Set<String> runtimeSignalOperators = Set.of();
 
+	private Set<String> renderedSignalOperators = Set.of();
+
 	/**
 	 * Whether the printing operators route a condition through the renderer (see
 	 * {@link #printsConditionReports()}).
@@ -4166,11 +4235,25 @@ public final class ClosRegistry {
 	}
 
 	/**
-	 * Records the operators {@link #dispatchesRuntimeDatum(String)} answers for.
-	 * @param operators the operators
+	 * Whether that dispatch renders a string as a control although a call of the operator
+	 * has no arguments after its computed datum: the call then hands it the control of
+	 * its datum's text ({@link #datumText(String)}).
+	 * @param operator the operator
+	 * @return whether such a call goes through {@code %datum-control}
 	 */
-	public void setRuntimeSignalOperators(Set<String> operators) {
+	public boolean rendersRuntimeDatum(String operator) {
+		return this.renderedSignalOperators.contains(operator);
+	}
+
+	/**
+	 * Records the operators {@link #dispatchesRuntimeDatum(String)} and
+	 * {@link #rendersRuntimeDatum(String)} answer for.
+	 * @param operators the operators
+	 * @param rendered those of the latter
+	 */
+	public void setRuntimeSignalOperators(Set<String> operators, Set<String> rendered) {
 		this.runtimeSignalOperators = Set.copyOf(operators);
+		this.renderedSignalOperators = Set.copyOf(rendered);
 	}
 
 	/**
