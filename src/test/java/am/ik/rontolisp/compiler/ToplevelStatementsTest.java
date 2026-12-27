@@ -1,6 +1,7 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.List;
+import java.util.Set;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.reader.LispReader;
@@ -53,12 +54,14 @@ class ToplevelStatementsTest {
 
 	@Test
 	void aReferenceThatCannotFailIsDropped() {
-		// What opens a wrapper's gate runs nothing. A name that may be undefined, or read
-		// from a cell, signals, and a lambda or a call is no such reference.
+		// What opens a wrapper's gate runs nothing. A name that may be undefined, or that
+		// reads what the program wrote, signals -- but for a standard one, which the
+		// program may not write -- and a lambda or a call is no such reference.
 		List<LispVal> kept = ToplevelStatements.pruneFunctionReferences(
-				read("#'plain\n#'celled\n#'(lambda (x) x)\n(function plain extra)\n(print 1)\n"), "PLAIN"::equals);
+				read("#'plain\n#'written\n#'compile\n#'print\n#'(lambda (x) x)\n(function plain extra)\n(print 1)\n"),
+				Set.of("PLAIN", "WRITTEN", "COMPILE")::contains, Set.of("WRITTEN", "COMPILE")::contains);
 		assertThat(kept).extracting(LispVal::print)
-			.containsExactly("#'CELLED", "#'(LAMBDA (X) X)", "(FUNCTION PLAIN EXTRA)", "(PRINT 1)");
+			.containsExactly("#'WRITTEN", "#'PRINT", "#'(LAMBDA (X) X)", "(FUNCTION PLAIN EXTRA)", "(PRINT 1)");
 	}
 
 	@Test

@@ -3462,10 +3462,10 @@ would arm rows for slot names and layout tables.
   decodes and `intern`s at run time (`do-symbols`, `apropos-list`, ...), so a program defining that decoder
   holds every packed spelling and its member name; otherwise a walk symbol naming a defun nothing
   else spelled is undefined on the compiled backends only. `mayReachTrig` reads the same set. Pin:
-  `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component). What it costs wasm: a program with the
-  decoder and one call a symbol may arrive at (next section) holds every function of `cl`, 125 KB raw --
-  where a walk may read `cl`'s row, not where every walk names another package (`.kb/packages.md`,
-  "Runtime tier").
+  `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component). What it costs wasm: a program that
+  keeps a function taking a symbol out of the table and one call a symbol may arrive at (next section)
+  holds every function of `cl`, 125 KB raw -- where a walk may read `cl`'s row, not where every walk
+  names another package (`.kb/packages.md`, "Runtime tier").
 - **A gensym's prefix is no spelling**: neither backend emits the `"#:G"` prefix through
   `compileStringLiteral` (with a builder present the `#:member` probe would arm any defun named `G`).
 - **The five widened spellings apply only while the program contains a symbol BUILDER at all** --
@@ -3696,8 +3696,16 @@ nothing calls, spell an evaluator too. So the rows of the names nothing spells a
 `_lookup`, but to `WasmLispCompiler.nameProducers`: `_read_expr`, through which every `read`, `load`,
 `#.` and `:s-expr` boundary reads; each unit that evaluates a form (`WasmEvalCompiler` notes it);
 the `~/name/` arm. **`_eval` reached is no sign of one**: `_start` mirrors its variables through
-`_store`, which evaluates the subforms of a place and is given symbols. A package walk's spellings are
-its decoder's, `%split-packed`. A new way to take a name out of data joins `nameProducers`.
+`_store`, which evaluates the subforms of a place and is given symbols. A new way to take a name out
+of data joins `nameProducers`.
+
+**A name of the baked package table is made by whoever takes a symbol out of it**, a walk or a lookup of
+a computed name (`RuntimeNameProducers.tableReaders`): the callers of the decoder, `%split-packed`, and
+of each lookup between (`%baked-access`, `%baked-symbols`, `%runtime-member-hit`, ...) in its place, by
+the direct calls `WasmDesignatorFlow` was told of. A caller the list does not know counts, which costs
+bytes and no answer. What asks and hands no symbol on is listed there: the printer with its two
+questions, and the two that read the package designators. **A new question of the table joins them**, or
+every name of `cl` lives beside it.
 
 **A name code only compares with is no spelling either** (both backends,
 `Wasm/JvmEmitHelper.compileComparedLiteral`: tested, so an `intern` still answers its other colons):
@@ -3721,10 +3729,22 @@ rule"); the mirror's keys spelled `%RT-STANDARD`, the reader's macro functions. 
 | httpbin, spring-di, rest-controller, hello-mvcfn on Spring, Spring Boot | no evaluator, no name in the tables | the same size |
 | P1, a dead `(eval x)` beside a `funcall` | 157,948 / 49,863 | 1,771 / 1,108 |
 | P1, a dead `(read-from-string x)` beside it | 47,826 / 25,314 | 6,017 / 4,657 |
+| P1, a dead `(load x)` beside it | 689,761 / 238,601 | 229,704 / 112,751 |
+| the same with `--optimize=size` | 348,427 / 183,190 | 154,980 / 93,384 |
+| `--no-wasi --optimize=size`, a dead `eval` of a `read` form, a vector printed | 345,308 / 181,332 | 154,672 / 93,159 |
+| P1, the same, printed in a package made at run time | 687,583 / 237,713 | 239,626 / 116,466 |
+| P1, a dead `do-symbols`, a vector printed in a package without `cl` | 85,542 / 52,715 | 59,475 / 37,784 |
 
-Left: `%standard-name-p` over `cl`'s row of the baked table asks the walk's decoder, so a dead `eval`
-beside a printed array keeps every name (345,332 / 181,326 where 5,149 would do); a program spelling
-`load` takes `#'name` of every wrapper at the top level (689,759 / 238,615).
+The last five take two things. The printer asks the package table whether a name is `cl`'s, which is all
+of the last row; and `EvalReferences` references `#'compile` and `#'find-class` at the top level of a
+program that evaluates a form it reads (`load` does), two defuns such a program gives a cell
+(`toplevel-statement-values.md`), so there each alone is worth 0 and 60 B. None of our own programs has
+a dead evaluator: the clack Workers, hello-ningle, httpbin, spring-di, rest-controller, hello-mvcfn on
+Spring, Spring Boot and `postmodern-dao` are the same bytes; the ci-spec's cases as one program, whose
+evaluator runs, 5,604,654 -> 5,604,532 (`--optimize=size` 2,407,060 -> 2,406,874).
+
+Left: the front end's gates read the dead function too, so its program still carries the printer of
+conditions, instances and print variables, where 1,771 and 5,149 B would do.
 
 ### What a `funcall` brought into a small module
 One `funcall` of a function in a `defvar` once took a `--no-wasi --optimize=size` filter from 9 KB to

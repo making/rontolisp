@@ -14,10 +14,14 @@ backends:
 - **name-valued definer** -- `defvar`/`defparameter`/`defconstant`: the top-level emitter OFFERS
   the form the chance to emit no name; the defvar compiler takes it.
 - **a reference that cannot fail** -- `(function name)` of a registered function with no cell and
-  no namespace read: `ToplevelStatements.pruneFunctionReferences`, once the last gate has read the
-  spelling, since the wrapper gates are what these are appended for
+  no namespace read, or of a standard name: `ToplevelStatements.pruneFunctionReferences`, once the last
+  gate has read the spelling, since the gates are what these are appended for
   (`FunctionDesignators.withDataCalledReferences`, `EvalReferences`). Evaluated, it made a value for a
   dispatcher arm (`optimize-dead-code-elimination.md`, "What a `funcall` brought into a small module").
+  **A standard name's goes though its function has a cell** (`compile` and `find-class` are generated
+  defuns, celled in a program with an evaluator): CLHS 11.1.2.1.2 lets no program write one, and one that
+  did -- `(setf (fdefinition 'compile) ...)` beside a `load` -- died of the reference, which ran before the
+  program or behind it. A program's own `#'f` still signals what its `fmakunbound` retired.
 
 ## The offer protocol
 - The definer still compiles through the ordinary `compileExpr`, keeping source-position

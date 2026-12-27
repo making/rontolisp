@@ -1,8 +1,11 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -427,7 +430,7 @@ public final class RuntimeNameProducers {
 	 * <p>
 	 * Only while the program defines the decoder: without it no universe is ever decoded,
 	 * and the table's names stay data. The wasm backend counts them while the module
-	 * keeps the decoder ({@code WasmValueMakers.noteWalked}).
+	 * keeps a function that takes a symbol out of it ({@link #tableReaders}).
 	 * @param program the program, after every AST pass the backend runs before codegen
 	 * (the baked table included)
 	 * @return the spellings, empty when no walk can produce one
@@ -446,6 +449,49 @@ public final class RuntimeNameProducers {
 			}
 		}
 		return spellings;
+	}
+
+	/**
+	 * The lookups between the packed universes' decoder and who asks for a symbol by
+	 * name: each answers its caller what it found.
+	 */
+	private static final Set<String> TABLE_LOOKUPS = Set.of(LispNames.BAKED_SYMBOLS_INTERNAL,
+			LispNames.BAKED_ACCESS_COLUMN_INTERNAL, LispNames.BAKED_TABLE_INTERNAL, LispNames.BAKED_ACCESS_INTERNAL,
+			LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, LispNames.RUNTIME_MEMBER_HIT_INTERNAL);
+
+	/**
+	 * What asks one of them and hands no symbol on: the printer, whose answer is text,
+	 * with its two questions, and the two that read the package designators.
+	 */
+	private static final Set<String> TABLE_QUESTIONS = Set.of(LispNames.PRINT_CASED_UNQUALIFIED_INTERNAL,
+			LispNames.STANDARD_NAME_P_INTERNAL, LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL,
+			LispNames.FIND_PACKAGE_INTERNAL, LispNames.PROGRAM_PACKAGE_P_INTERNAL);
+
+	/**
+	 * The functions that take a symbol out of the packed universes, by a walk or by name:
+	 * a run has a name of {@link #packageWalkSpellings} once one of them runs. They are
+	 * the callers of the decoder, those of a {@link #TABLE_LOOKUPS lookup} in place of
+	 * the lookup, so one nothing here knows counts; only a {@link #TABLE_QUESTIONS
+	 * question} does not.
+	 * @param callers the names of the functions holding a direct call of one
+	 * @return the names of the functions, as {@code callers} answers them
+	 */
+	public static Set<String> tableReaders(Function<String, Set<String>> callers) {
+		Set<String> readers = new HashSet<>();
+		Set<String> asked = new HashSet<>();
+		Deque<String> open = new ArrayDeque<>(Set.of(LispNames.SPLIT_PACKED_INTERNAL));
+		while (!open.isEmpty()) {
+			for (String caller : callers.apply(open.pop())) {
+				if (!TABLE_LOOKUPS.contains(caller)) {
+					readers.add(caller);
+				}
+				else if (asked.add(caller)) {
+					open.push(caller);
+				}
+			}
+		}
+		readers.removeAll(TABLE_QUESTIONS);
+		return readers;
 	}
 
 	/** Whether a top-level {@code (defun %split-packed ...)} is in the program. */
