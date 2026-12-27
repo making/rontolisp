@@ -63,6 +63,11 @@ class LispMacroExpanderTest {
 		assertThat(generationFlags("(defmethod g ((x integer)) 1) (print (g 1)) (defclass c () ()) "
 				+ "(defmethod g ((x c)) 2) (print (g (make-instance 'c)))"))
 			.isEmpty();
+		// A defclass beside a run-time (setf find-class) ends the name's forgetting: that
+		// names the class and makes no instance of it.
+		assertThat(generationFlags("(defun forget (name) (setf (find-class name) nil)) (defmethod g ((x integer)) 1) "
+				+ "(defclass c () ((slot :initform (g 1)))) (defmethod g ((x c)) 2)"))
+			.isEmpty();
 		// A call by name, through a function, through an operator naming no generic.
 		assertThat(generationFlags("(defmethod g ((x integer)) 1) (print (g 1)) " + laterMethod))
 			.containsExactly("%G--gen0");

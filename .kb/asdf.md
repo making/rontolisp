@@ -203,6 +203,11 @@ methods in the program too.
   `%mop-make-instance`'s computed-class gate stays off. A system is registered then
   `reinitialize-instance`d (`%asdf-reinitialize-system`), as `parse-defsystem` (hu.dwim.asdf's `:after`
   methods). `%asdf-set-metadata` does not overwrite initarg-set slots when the definition is silent.
+  **Residual**: the baked registry holds every system from the program's start, so `map-systems` or
+  `find-system` ahead of the `load-system` makes, and keeps, the instance before the class's forms ran.
+  Its `:after` method then misses it where a form between the `defclass` and the method can make an
+  instance (`.kb/clos.md`, "Method definitions take effect in program order"). Interpreter: `map-systems`
+  does not see the system yet, `find-system` loads its `:defsystem-depends-on` first.
 - **A class the `.asd` itself defines**: the instance is of its nearest superclass outside the file
   (`programClass`, `noteEvaluated`).
 - **A deferred file** (`LoadedClass.deferred`, `:DEFERRED`): real ASDF never loads a test file while it

@@ -226,13 +226,21 @@ that method; a redefined method's first body never ran). The interpreter regener
   class-then-methods-then-use shape in one table.
 - **The reach is by mention**, on package-less names, plus `IMPLICIT_CALLS` for operators lowered
   later. A form reaching `funcall`/`apply`/`mapcar`/... counts for every generic an earlier form
-  mentioned. Wider than the truth costs a generation and nothing else.
+  mentioned. Wider than the truth costs a generation and, for an instance made before its `defclass`
+  form, a method: that instance meets the earliest table. The compile path's ASDF registry makes such
+  instances (`.kb/asdf.md`, "Classes loaded code defines").
+- **What the walk puts behind a definition runs nothing** (`runs`): `%generic-defined-again`,
+  `%find-class-defined`. The latter names the class behind each `defclass` of a program with a
+  run-time `(setf find-class)`, which every program evaluating a form it read carries
+  (`%eval-store-find-class`). A class name reaches its constructor: counted, the mark splits what a
+  slot's initform reaches, every generic through a `funcall`.
 - **Before anything made the generic exist**, a generation signals `undefined-function`, as the
   interpreter does, unless a built-in it shadows answers.
 - Residuals, each keeping the last table: a call by a run-time name no form mentions, an operator
   calling a generic not in `IMPLICIT_CALLS` (a Gray generic behind `write-char`, a reader behind a
-  position-ambiguous `slot-value`), an instance made before its `defclass` form, the literal
-  `fboundp` of a generic. A plain `defun` keeps its whole-program rule (`.kb/core-representation.md`).
+  position-ambiguous `slot-value`), an instance made before its `defclass` form where nothing splits
+  the generic, the literal `fboundp` of a generic. A plain `defun` keeps its whole-program rule
+  (`.kb/core-representation.md`).
 - Pinned by ci-spec `clos-methods-take-effect-where-their-forms-run` (agrees with SBCL 2.2.9),
   standalone `generic-function-protocol` (`gfp-out-cmp`) and
   `LispMacroExpanderTest.aGenericKeepsOneMethodTableUnlessAnEarlierFormCanCallIt`.
