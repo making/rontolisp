@@ -3,6 +3,7 @@ package am.ik.rontolisp.macro;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import am.ik.rontolisp.PackageResolver;
 import org.jspecify.annotations.Nullable;
@@ -178,20 +179,19 @@ public final class BakedSymbolAccess {
 	/**
 	 * Every package's row where the packages known whole have one that holds everything
 	 * they have
-	 * ({@link PackageResolver#bakedAccessRows(boolean, PackageResolver.WholeRows, Set, boolean)}).
+	 * ({@link PackageResolver#bakedAccessRows(boolean, PackageResolver.WholeRows, Set, Predicate)}).
 	 * @param standardNames whether the runtime answers the standard names through a use
 	 * of {@code cl}
 	 * @param wholeRows what the row of a package known whole holds
 	 * @param ownSpellings canonical spellings of symbols the program makes without
 	 * reading them
-	 * @param clUserWhole whether {@code cl-user} is taken to be known whole, which a site
-	 * that asks it for a name makes it
+	 * @param asked whether a site asks the package of a row whether it has a symbol
 	 * @return the rows by upcased package name
 	 */
 	synchronized Map<String, PackageResolver.AccessRow> rows(boolean standardNames, PackageResolver.WholeRows wholeRows,
-			Set<String> ownSpellings, boolean clUserWhole) {
+			Set<String> ownSpellings, Predicate<String> asked) {
 		return this.resolver == null ? Map.of()
-				: this.resolver.bakedAccessRows(standardNames, wholeRows, ownSpellings, clUserWhole);
+				: this.resolver.bakedAccessRows(standardNames, wholeRows, ownSpellings, asked);
 	}
 
 	/**

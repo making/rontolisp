@@ -100,8 +100,8 @@ third-party `Candidates` keyed-unit rule.
 
 ## Reachability (carve-out semantics)
 A reference is ANY occurrence of the name in a kept form -- operator, argument, quoted data,
-`(function ...)` -- PLUS any string literal CONTAINING a prunable name as a substring (an unqualified name only as
-code text, below; keeps `(intern "linalg:norm")` idioms working). Fixpoint from the roots = every top-level form that
+`(function ...)` -- PLUS any string literal that spells a bundled name ("The matching rule"; keeps
+`(intern "linalg:norm")` idioms working). Fixpoint from the roots = every top-level form that
 is not a prunable library definition.
 
 - **Two hardcoded synthetic edges**: `vec:aref` also references `vec:aset`, and
@@ -246,9 +246,16 @@ inside a third-party form when NO value its subject can take may `eql` any of th
   direct calls, `funcall`/`apply` of a literal `#'f`/`'f` (spread positions TOP), `let`/`let*`
   and expression tails (a tail `(error ...)` contributes nothing). Calls to a `defgeneric`
   family join into EVERY method's parameters -- dispatch is not modeled, only widening. A name
-  escapes (parameters AND return TOP) on quoted data, a string spelling it, `#'f` outside
-  `funcall`/`apply` head position, a `case` key, or a shadowing `flet`/`labels` local. Deleting
-  a never-matching arm preserves EVERY execution.
+  escapes (parameters AND return TOP) on quoted data, a string, a keyword or a `#:` symbol
+  spelling its member name, whatever the package (`(uiop:symbol-call :pkg :f ...)`), `#'f` outside
+  `funcall`/`apply` head position, a `case` key, or a shadowing `flet`/`labels` local. Deleting a
+  never-matching arm preserves EVERY execution.
+- **The package of a lookup is read off the same sets**: a `find-symbol`/`intern` whose package argument is a
+  variable holding one symbol other than nil gets that symbol's keyword. A computed package is any
+  package, and one such lookup carries the names of them all (`.kb/packages.md`, "A package known
+  whole"): lack's `locate-symbol`, called with `'#:ql` alone, did in every Clack Worker. Not in the
+  program's own functions, which text read as it runs may call. Pin:
+  `aLookupsPackageEveryCallerNamesAlikeIsThatLiteral`.
 - **Stage A flows through struct SLOTS too**: every `defstruct` contributes a per-SLOT value
   set shared along the `:include` chain -- a keyword constructor maps `:slot` arguments, a BOA
   one its REQUIRED parameters (any `&`-marker widens every non-required slot to TOP), a
@@ -276,10 +283,11 @@ the end is DELETED (its body may name pruned definitions that would not compile)
 NOT extended to `case` (a case key needs no instantiator; Stage A is sound there). Gating
 applies only to prunable-system provenance, so user code is never rewritten.
 
-Both stages rewrite through `ConstantCaseArmPruner.FormRewriter`: clause conses deleted by
-identity with a lockstep walk over the pre-resolution/resolved twins, `LispCons.rebuilt` +
+Both stages rewrite through `ConstantCaseArmPruner.FormRewriter`: clause conses deleted and package
+arguments put in by identity with a lockstep walk over the pre-resolution/resolved twins, `LispCons.rebuilt` +
 `SourceProvenance.inherit` per spine cell (`.kb/source-positions.md`), original subtree kept on
-any structural mismatch. Byte-identity relaxes to "byte-identical minus proven-dead arms".
+any structural mismatch. Byte-identity relaxes to "byte-identical minus proven-dead arms and with
+those literals".
 
 **Re-evaluation triggers**: Stage A's binder model walks `loop`/`macrolet`/`symbol-macrolet`
 bodies under an opaque env and `handler-case` tails are TOP; a `defgeneric` narrowed by
@@ -315,10 +323,17 @@ the dispatch gate for EVERY defun (`anyNameResolvable`), and the ladders then re
 built-in wrapper -- `random` among them, hence `__ronto_seed_random` in a Worker's glue
 that draws nothing. Measured 2026-11-25 on `examples/clojure/ring-hello.clj`
 (`--no-wasi --optimize=size`): 1,082,489 B -> 577,194 B, the seed block gone from `worker.js`.
-Qualified names keep the plain substring rule. Pin:
-`LibraryDefunPrunerTest#anUnqualifiedNameInAStringCountsOnlyAsCodeNotAsAWord`.
+Pin: `LibraryDefunPrunerTest#anUnqualifiedNameInAStringCountsOnlyAsCodeNotAsAWord`.
 
-**The substring rule is NOT extended to third-party names** (its only hits there are docstring
+**A QUALIFIED one counts wherever it occurs and a reader would end it** (`namesInText`):
+`LINALG:NORM-OF` is another token, and so is the `LINALG:NORM: ` that opens an error message (395
+strings of the bundled Lisp). One such message kept `asdf:operate`, and with it the build, make and
+test operations, in every program that splices a system. `~` ends a name: `(linalg:norm~{ ~a~})` is a
+control string that writes code. 2026-12-27, `--no-wasi --optimize=size`, raw / `gzip -9 -n`:
+hello-clack 229,337 / 124,358 -> 217,243 / 118,770, hello-ningle 707,121 / 346,602 -> 683,462 /
+336,437. Pin: `#functionQuoteAndQuotedDesignatorAndStringLiteralAllCountAsReferences`.
+
+**The rules for text are NOT extended to third-party names** (its only hits there are docstring
 coincidences): those get exact / `#:`-stripped / whole-string hash lookups, O(1) per literal,
 while the ~230-name substring scan stays. **Keywords deliberately do not widen**
 (re-evaluation trigger): `(string :foo)` is as valid a designator as `(string '#:foo)`, but

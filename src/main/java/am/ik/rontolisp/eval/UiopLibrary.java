@@ -336,6 +336,8 @@ public final class UiopLibrary {
 			return program;
 		}
 		Set<String> occurring = SymbolCensus.of(resolved).names();
+		boolean symbolCallsFold = occurring.contains(LispNames.UIOP_SYMBOL_CALL)
+				&& resolved.stream().noneMatch(form -> needsSymbolCall(form, false));
 		Set<String> alreadyDefined = new LinkedHashSet<>();
 		for (LispVal form : resolved) {
 			String defined = definedName(form);
@@ -350,6 +352,9 @@ public final class UiopLibrary {
 				// carries this definition (a previous run of this pass, an
 				// asdf:load-system splice, or the user's own), so a second copy would
 				// only redefine it.
+				continue;
+			}
+			if (symbolCallsFold && LispNames.UIOP_SYMBOL_CALL.equals(name)) {
 				continue;
 			}
 			if (occurring.contains(name) || reachedBySurfaceForm(name, occurring)) {
@@ -469,6 +474,32 @@ public final class UiopLibrary {
 					List.of(LispNames.STYLE_WARN, LispNames.VERSION_DEPRECATION,
 							LispNames.DEPRECATED_FUNCTION_STYLE_WARNING, LispNames.DEPRECATED_FUNCTION_WARNING,
 							LispNames.DEPRECATED_FUNCTION_ERROR, LispNames.DEPRECATED_FUNCTION_SHOULD_BE_DELETED)));
+
+	/**
+	 * Whether a form needs the definition of {@code symbol-call}: it holds the name
+	 * elsewhere than at the head of a call the expression compilers fold
+	 * ({@link LispMacroExpander#expandUiopStubCall}). In quoted data it needs it
+	 * anywhere: an {@code eval} may run the data as a form.
+	 */
+	private static boolean needsSymbolCall(LispVal form, boolean data) {
+		LispVal rest = form;
+		if (!data && form instanceof LispCons call && call.car() instanceof LispSymbol head) {
+			if (LispNames.isQuote(head.name())) {
+				data = true;
+			}
+			else if (LispNames.UIOP_SYMBOL_CALL.equals(head.name()) && call.isProperList()
+					&& LispMacroExpander.expandUiopStubCall(call) != null) {
+				rest = call.cdr();
+			}
+		}
+		while (rest instanceof LispCons cell) {
+			if (needsSymbolCall(cell.car(), data)) {
+				return true;
+			}
+			rest = cell.cdr();
+		}
+		return rest instanceof LispSymbol symbol && LispNames.UIOP_SYMBOL_CALL.equals(symbol.name());
+	}
 
 	/** Whether a definition the program never NAMES is nonetheless reached from it. */
 	private static boolean reachedBySurfaceForm(String name, Set<String> occurring) {

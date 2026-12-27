@@ -489,9 +489,9 @@ TARGET backend's `Features`.
   `.wasm` without that directory preopened stops on `OPEN: cannot open file`.
 - **`uiop`** — definitions through `eval.UiopLibrary` (`.kb/uiop.md`).
   - **`uiop:symbol-call` is REAL on every backend**: the compile paths lower it in `expandUiopStubCall`
-    to `(funcall (intern (string name) (find-package pkg)) args...)` AND carry uiop's definition, since
-    the fold covers CALL position only while the idiom is usually a VALUE
-    (`.kb/symbol-runtime-api.md`). lack's `src/util.lisp` spells it with a SINGLE colon.
+    to `(funcall (intern (string name) (find-package pkg)) args...)`, and carry uiop's definition for
+    any other occurrence, since the idiom is usually a VALUE (`.kb/symbol-runtime-api.md`,
+    `.kb/uiop.md`). lack's `src/util.lisp` spells it with a SINGLE colon.
   - `print-condition-backtrace` is homed in `uiop/image` and IMPORTED into `uiop`: one symbol.
   - `uiop:run-program`: JVM family only; signals on both WASM backends (`.kb/uiop.md`,
     "uiop/launch-program and uiop/run-program").

@@ -2352,6 +2352,21 @@ class LispMacroExpanderTest {
 				.endsWith(" (:CL-USER \"\") (:IBA-W \"<29>IBA-W:<1>OUT\"))");
 			assertThat(legacy.answersTables()).isFalse();
 		}
+		// A site makes the row of the package it asks the whole of it, no other: one that
+		// interns by a computed designator asks nothing, and the package beside it keeps
+		// the row it has in a program with no site that asks.
+		am.ik.rontolisp.PackageResolver two = new am.ik.rontolisp.PackageResolver();
+		List<LispVal> oneAsked = two.resolveProgram(LispReader.readAllFromString("""
+				(defpackage :iba-w (:use :cl) (:export #:out))
+				(defpackage :iba-x (:use :cl) (:export #:far))
+				(print '(iba-w::helper iba-x::near))
+				(defun iba-find (n) (find-symbol n :iba-w))
+				(defun iba-intern (n p) (intern n p))
+				(%read-symbols t ("IBA-W" "HELPER") ("IBA-X" "NEAR") ("CL-USER" "N"))
+				"""));
+		assertThat(accessRows(LispMacroExpander.injectBakedAccess(oneAsked, BakedSymbolAccess.of(two))))
+			.endsWith(" (:CL-USER \"\" T) (:IBA-W \"<29>IBA-W:<1>OUT<30>IBA-W::<1>HELPER\") "
+					+ "(:IBA-X \"<29>IBA-X:<1>FAR\" T))");
 		// cl-user has a row where a name is asked of it that the compile does not know:
 		// what the program read there and the functions it defines, not a pass's. The
 		// interns of the program then add theirs through %cl-user-intern.
