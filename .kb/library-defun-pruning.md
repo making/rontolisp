@@ -423,6 +423,29 @@ Java is the same but for the data pack; Clojure's `macros.clj` 453,933 -> 417,32
 `java/spring-di` and the ci-spec cases as one program are the same bytes at `--optimize=size`;
 `java/hello-mvcfn` on Spring at `closed` 463,410 / 316,797 -> 463,030 / 316,647.
 
+## The Spring Workers, the corpus and the examples after the levers (2026-12-28)
+Raw / `gzip -9`, `9d371a8ffb` -> `3bdc51b75a`, each tree's own sources built the same way:
+
+| program | before | after |
+| --- | --- | --- |
+| `java/spring-boot-webmvc` Worker, `closed` | 2,778,713 / 1,786,988 | 2,777,292 / 1,785,050 |
+| `java/rest-controller` Worker, `closed` | 1,261,402 / 787,097 | 1,260,912 / 786,657 |
+| ci-spec cases as one program, default mode | 5,612,452 / 1,614,148 | 5,617,967 / 1,614,433 |
+
+No module grew from the levers. The corpus grows only with its source: the `9d371a8ffb` corpus
+with the new compiler is 5,596,867 / 1,610,239 (`ci-spec.yaml` gained 137 lines after
+`9d371a8ffb`, 82 before it). The table's `18adc900b1` numbers were already overtaken at
+`9d371a8ffb` (rest-controller +1,686 raw, boot -54, corpus +7,920): the rest-controller increase
+predates the levers. On the `9d371a8ffb` corpus the new compiler warns `(SETF CI-WRITTEN-UPTO)
+is undefined` (one case's `flet` gained its local `(setf ...)` after `9d371a8ffb`); the current
+corpus has no undefined-function warning.
+
+Every `.lisp` of `examples/examples.yaml` (128 unique paths, 132 entries), each at its manifest's
+wasm / component / no-gc / JVM leg: 76 smaller, 49 identical, 3 not smaller in one metric and all
+<= 10 B (`net/magic-8-ball` raw same, gzip +4; `wit/keyvalue/page-hits-server` raw -28, gzip +8,
+`--no-prune` 103,709 = before; ch04 `gradient-simplenet` JVM +7 raw). None warns "is undefined" at
+either commit.
+
 ## Standing relative to `--optimize`
 `--optimize` cannot substitute: the WASM/JVM shakers root at exports, and a defun the
 funcall-dispatch gate keeps dispatchable (`.kb/optimize-dead-code-elimination.md`) stays
