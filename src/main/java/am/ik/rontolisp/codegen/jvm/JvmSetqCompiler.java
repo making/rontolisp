@@ -263,7 +263,7 @@ final class JvmSetqCompiler {
 			return;
 		}
 		// stack: value -> _store(name, value, null) -> value
-		JvmEmitHelper.compileStringLiteral(name, ctx);
+		JvmEmitHelper.compileComparedLiteral(name, ctx);
 		ctx.body.swap().aconst_null();
 		ctx.body.invokestatic(java.util.Objects.requireNonNull(ctx.evalStoreRef));
 	}

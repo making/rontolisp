@@ -9423,6 +9423,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		/** The local slot of the named nodes of {@link #quotedGraph}. */
 		int quotedNames;
 
+		/** Whether the quoted datum being built is a {@code %unspelled-quote}'s. */
+		boolean unspelledQuote;
+
 		int maxLocals = 1;
 
 		/**

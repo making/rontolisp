@@ -253,7 +253,7 @@ final class WasmSetqCompiler {
 		}
 		// _store(place, value, GLOBAL_ENV) -> value ; drop the returned value (the result
 		// already sits below it on the stack).
-		WasmEmitHelper.compileStringLiteral(name, ctx); // symbol place
+		WasmEmitHelper.compileComparedLiteral(name, ctx); // symbol place
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.writer.write(Instruction.GET_GLOBAL);

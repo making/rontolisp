@@ -62,6 +62,25 @@ final class JvmQuoteCompiler {
 	}
 
 	/**
+	 * Compiles a {@code quote} that spells nothing for the program
+	 * ({@link am.ik.rontolisp.LispNames#UNSPELLED_QUOTE}).
+	 * @param cons the form
+	 * @param ctx the compilation context
+	 * @param className the class being emitted
+	 */
+	static void compileUnspelled(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		switch (((LispCons) cons.cdr()).car()) {
+			case LispSymbol name -> JvmEmitHelper.compileUnspelledLiteral(name.name(), ctx);
+			case LispString text -> JvmEmitHelper.compileUnspelledLiteral(text.literal(), ctx);
+			default -> {
+				ctx.unspelledQuote = true;
+				compile(cons, ctx, className);
+				ctx.unspelledQuote = false;
+			}
+		}
+	}
+
+	/**
 	 * Compiles a literal holding a circle in code position: as what it holds would
 	 * compile there, an array a constructor and anything else one shared constant.
 	 * @param literal the literal
@@ -270,8 +289,11 @@ final class JvmQuoteCompiler {
 		}
 		int slot = ctx.quotePool.slot(datum);
 		if (ctx.quotedGraph == null && estimateQuoted(datum, ctx.quotePool.graphOf(datum)) > OUT_OF_LINE_BYTES) {
-			emitSlot(slot, ctx, className, () -> JvmEmitHelper.emitSharedCall(ctx, className, "_qb$" + slot, 0,
-					builder -> compileDatum(datum, builder, className)));
+			emitSlot(slot, ctx, className,
+					() -> JvmEmitHelper.emitSharedCall(ctx, className, "_qb$" + slot, 0, builder -> {
+						builder.unspelledQuote = ctx.unspelledQuote;
+						compileDatum(datum, builder, className);
+					}));
 			return;
 		}
 		emitSlot(slot, ctx, className, build);
@@ -443,6 +465,7 @@ final class JvmQuoteCompiler {
 		builder.evalStoreRef = ctx.evalStoreRef;
 		builder.nextLocal = 1;
 		builder.maxLocals = 1;
+		builder.unspelledQuote = ctx.unspelledQuote;
 		if (ctx.quotedGraph != null) {
 			builder.quotedGraph = ctx.quotedGraph;
 			builder.quotedNames = 1;
@@ -639,8 +662,10 @@ final class JvmQuoteCompiler {
 			case LispComplex c -> JvmComplexCompiler.compileLiteral(c, ctx, className);
 			case LispNil ignored -> ctx.body.aconst_null();
 			case LispTrue ignored -> JvmEmitHelper.compileTrue(ctx);
+			case LispString s when ctx.unspelledQuote -> JvmEmitHelper.compileUnspelledLiteral(s.literal(), ctx);
 			case LispString s -> JvmEmitHelper.compileStringLiteral(s.literal(), ctx);
 			case am.ik.rontolisp.LispChar c -> JvmEmitHelper.compileCharLiteral(c.codePoint(), ctx);
+			case LispSymbol sym when ctx.unspelledQuote -> JvmEmitHelper.compileComparedLiteral(sym.name(), ctx);
 			case LispSymbol sym -> JvmEmitHelper.compileStringLiteral(sym.name(), ctx);
 			case LispCons cons -> compileQuotedCons(cons, ctx, className);
 			case am.ik.rontolisp.LispCircularLiteral literal -> compileQuotedVal(literal.datum(), ctx, className);

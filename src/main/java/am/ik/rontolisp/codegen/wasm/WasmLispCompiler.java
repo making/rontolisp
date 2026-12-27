@@ -30,6 +30,7 @@ import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.macro.CompiledAheadSite;
+import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.OpenAdmission;
 import am.ik.rontolisp.LispNames;
@@ -6498,7 +6499,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// _store prepends, so a later top-level assignment MUTATES this cell rather
 			// than shadowing it. The name goes through the string table, so its offset is
 			// the one _env_lookup compares a runtime-interned symbol against.
-			WasmEmitHelper.compileStringLiteral(streamVar.getKey(), ctx);
+			WasmEmitHelper.compileComparedLiteral(streamVar.getKey(), ctx);
 			if (streamGlobal != null) {
 				// The very value the module global was just seeded with: a second
 				// construction would make symbol-value answer an object that is not eq to
@@ -7584,7 +7585,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// program holds without emitting them, which the probes read like its own.
 		spelledLiterals.addAll(walkSpellings);
 		userSpelledLiterals.addAll(walkSpellings);
-		valueMakers.noteWalked(walkSpellings);
+		if (functions.get(LispNames.SPLIT_PACKED_INTERNAL) instanceof WasmFunctionInfo decoder) {
+			valueMakers.noteWalked(walkSpellings, decoder.funcIndex());
+		}
 		// The runtime bodies call these by index: the reader, and each vec: SIMD helper
 		// the scalar vec.lisp defun it replaced, which a width-mismatched call inside it
 		// declines to rather than trapping (.kb/vec.md).
@@ -7950,7 +7953,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// differ in bytes (the wit-import byte-identity pins).
 		List<RegistryRow> registryRows = new ArrayList<>();
 		final RowSpellings rowSpellings = new RowSpellings(this.dynamic || nameResolvable, arrivesUnspelled,
-				symbolBuilders, (this.dynamic || nameResolvable || symbolBuilders) && settled.nameAsGiven.get(),
+				nameProducers(functions, valueMakers), symbolBuilders,
+				(this.dynamic || nameResolvable || symbolBuilders) && settled.nameAsGiven.get(),
 				definesSetfNameMapper(defuns), spelledLiterals, this.writtenInternals, runTimeDispatchers);
 		int registryStart = -1;
 		int registryBase = -1;
@@ -11599,8 +11603,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	 *
 	 * @param anyNameArrives whether a run can produce a name this compile never sees
 	 * spelled ({@code --dynamic}, a data evaluator)
-	 * @param arrivesUnspelled the names it then can: {@code _lookup} is what makes such a
-	 * row's value
+	 * @param arrivesUnspelled the names it then can
+	 * @param nameProducers the functions that produce one ({@link #nameProducers})
 	 * @param symbolBuilders whether the program contains a symbol builder
 	 * @param nameAsGiven whether one takes a name as a string spells it
 	 * ({@code RuntimeNameProducers.anyNameAsGiven})
@@ -11609,9 +11613,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param writtenInternals the internal names the program's own source writes
 	 * @param runTimeDispatchers {@code ShadowedBuiltins.runTimeNames}
 	 */
-	private record RowSpellings(boolean anyNameArrives, Predicate<String> arrivesUnspelled, boolean symbolBuilders,
-			boolean nameAsGiven, boolean setfNamesBuilt, Set<String> spelledLiterals, Set<String> writtenInternals,
-			Map<String, WasmFunctionInfo> runTimeDispatchers) {
+	private record RowSpellings(boolean anyNameArrives, Predicate<String> arrivesUnspelled, Set<Integer> nameProducers,
+			boolean symbolBuilders, boolean nameAsGiven, boolean setfNamesBuilt, Set<String> spelledLiterals,
+			Set<String> writtenInternals, Map<String, WasmFunctionInfo> runTimeDispatchers) {
 
 		/** Whether a run-time intern answers the row's name for its other spelling. */
 		boolean takesOther(RegistryRow row) {
@@ -11631,14 +11635,14 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		/**
 		 * The functions one of which has to be kept for {@code _lookup} to be asked for
-		 * {@code name}: those whose bodies hold a spelling of it, or {@code _lookup}
-		 * itself for a name that arrives without one.
+		 * {@code name}: those whose bodies hold a spelling of it, and those that produce
+		 * a name that arrives without one.
 		 */
 		Set<Integer> askers(String name, WasmValueMakers valueMakers) {
-			if (this.arrivesUnspelled.test(name)) {
-				return Set.of(FUNC_LOOKUP);
-			}
 			Set<Integer> units = new HashSet<>();
+			if (this.arrivesUnspelled.test(name)) {
+				units.addAll(this.nameProducers);
+			}
 			for (String spelling : DesignatorSpellings.all(name, this.symbolBuilders, this.setfNamesBuilt)) {
 				units.addAll(valueMakers.spellers(spelling));
 			}
@@ -11693,9 +11697,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * function makes its value ({@code WasmTreeShaker.valueReach}); the makers are
 	 * {@link WasmValueMakers}' credits, plus for a name-registry row every function
 	 * spelling its name (the symbol {@code _lookup} is asked for is a literal one of them
-	 * holds; {@code _lookup} itself where a run produces the name). A row no reached
-	 * function can hand a symbol for is dead with its arm, and {@code _lookup} is the
-	 * stub when every row is.
+	 * holds) or producing names the program does not spell. A row no reached function can
+	 * hand a symbol for is dead with its arm, and {@code _lookup} is the stub when every
+	 * row is.
 	 *
 	 * <p>
 	 * The values left are numbered from 0 ({@link WasmValueNumbers}): the ladders are
@@ -13136,6 +13140,26 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
+	 * The functions that hand on a name no constant spells ({@link #arrivesUnspelled}):
+	 * {@code _read_expr}, which every {@code read}, {@code load} and {@code :s-expr}
+	 * boundary reads its data through, those that evaluate a form, and the
+	 * {@code ~/name/} arm of a run-time {@code format}. A program spells {@code read} or
+	 * {@code eval} in functions nothing calls -- a wrapper, a library's -- and those give
+	 * no name. Under late binding {@code _lookup} itself.
+	 */
+	private Set<Integer> nameProducers(Map<String, WasmFunctionInfo> functions, WasmValueMakers valueMakers) {
+		if (this.dynamic) {
+			return Set.of(FUNC_LOOKUP);
+		}
+		Set<Integer> producers = new HashSet<>(valueMakers.evaluators());
+		producers.add(FUNC_READ_EXPR);
+		if (functions.get(FormatRenderer.FUNCTION_DESIGNATOR) instanceof WasmFunctionInfo named) {
+			producers.add(named.funcIndex());
+		}
+		return producers;
+	}
+
+	/**
 	 * Whether the program can produce a function NAME this compile never sees spelled out
 	 * -- in which case {@link #registryFuncIds} must keep every function it can know
 	 * ({@link #arrivesUnspelled}) dispatchable while a symbol can arrive at a call,
@@ -13152,7 +13176,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * forged out of computed pieces is {@code LibraryDefunPruner}'s documented carve-out
 	 * -- the ordinary undefined-function error, {@code --dynamic} to restore. The trigger
 	 * is syntactic: whether such a symbol arrives at a call is what makes the registry
-	 * live, and is asked of the calls.
+	 * live, and is asked of the calls; whether a kept function produces one is asked of
+	 * the linked module ({@link #nameProducers}).
 	 * @param program the program, after every AST pass
 	 * @param usesRead whether the reader runtime is emitted
 	 * @param usesLoad whether a runtime load survived the inliner
@@ -17501,6 +17526,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		/** The local of the named nodes of {@link #quotedGraph}. */
 		int quotedNames;
+
+		/** Whether the quoted datum being built is a {@code %unspelled-quote}'s. */
+		boolean unspelledQuote;
 
 		/**
 		 * The quoted nodes this function's body has built inline so far: past

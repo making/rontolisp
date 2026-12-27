@@ -3485,8 +3485,9 @@ program is told of" below), whenever
 `compiler/RuntimeNameProducers.anyNameResolvable` holds -- the program contains a DATA EVALUATOR
 (`eval`/`read`/`read-from-string`/`load`, or the injected `~/name/` renderer arm
 `FormatRenderer.FUNCTION_DESIGNATOR`). That class is shared by both backends on purpose. On wasm it
-does so only while the registry is live (next section); the JVM's `_lookup` is live wherever a
-dispatcher is. **Without the data-evaluator bail the gate is not sound, and the failure is a trap
+does so only while the registry is live (next section) and the linked module keeps an evaluator ("A
+name made of data lives while a kept function makes it"); the JVM's `_lookup` is live wherever a
+dispatcher is, and an evaluator counts wherever it is written. **Without the data-evaluator bail the gate is not sound, and the failure is a trap
 rather than a diagnosis** -- the clack path this exists for (`clackup` -> `find-handler` ->
 `find-package-or-load` -> `(find-symbol "RUN" pkg)` -> `apply`) resolves through the framed-string
 probe.
@@ -3664,7 +3665,7 @@ the arms of its names with the first of them dead, and the call trapped `unreach
 would miss the renumbering), at every `eliminatesDeadCode()` level, over
 `am.ik.wasm.WasmTreeShaker.valueReach`: a dispatcher's call to a valued target is followed only once
 a reached function makes that value. A registry row's funcId is made by each function spelling its
-name (next section), or by `FUNC_LOOKUP` where a run produces the name. The ladders are
+name (next section), or by those that produce names nothing spells (the one after). The ladders are
 rebuilt over the made set (a slot left over gets an `unreachable` body the shake drops). The rebuild
 may intern no string (the data section is already written; checked). The values left are numbered
 from 0 there and `_fun_name` keeps the names of those alone ("The numbers of the function
@@ -3678,8 +3679,7 @@ programs in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatThe
 `Ctx.spelledLiterals` is filled by every compiled body, dead ones included (a `defmacro` helper
 defun that backquotes a name). `WasmValueMakers` credits each spelling to the unit emitting it, and
 `narrowLadders` makes a row's funcId only from reached units holding one of its spellings
-(`DesignatorSpellings.all`), or from `_lookup` where a run produces the name. A spelling with no
-unit (a package walk's) is always held. A dead row is no name of the finished module's ("The names of
+(`DesignatorSpellings.all`), or producing the name (next section). A dead row is no name of the finished module's ("The names of
 the functions"); `_lookup` is the stub when every row is dead. Under `!usesIntern` the row's name is a body string
 (`addBodyString`): `_lookup` compares offsets and reads no bytes. With `_intern` the name stays pinned,
 since `(intern "FOO")` finds `FOO` only through the table. **The JVM is not narrowed this way**: a forged name spelled only
@@ -3689,6 +3689,42 @@ on the JVM costs class bytes no host pays for by the kilobyte.
 Debug: `-Drontolisp.debug.dispatchgate=true` adds `made <value> by [<functions>]` per arm. Pins:
 `WasmTreeShakerTest#aNameOnlyAFunctionNothingReachesSpellsHasNoCaseAndNoRow`, ci-spec
 `what-a-kept-function-can-name-and-what-a-fold-may-assume`.
+
+### A name made of data lives while a kept function makes it
+wasm only. The scan that turns the gate off is syntactic: the wrapper of `read`, a library function
+nothing calls, spell an evaluator too. So the rows of the names nothing spells are credited, not to
+`_lookup`, but to `WasmLispCompiler.nameProducers`: `_read_expr`, through which every `read`, `load`,
+`#.` and `:s-expr` boundary reads; each unit that evaluates a form (`WasmEvalCompiler` notes it);
+the `~/name/` arm. **`_eval` reached is no sign of one**: `_start` mirrors its variables through
+`_store`, which evaluates the subforms of a place and is given symbols. A package walk's spellings are
+its decoder's, `%split-packed`. A new way to take a name out of data joins `nameProducers`.
+
+**A name code only compares with is no spelling either** (both backends,
+`Wasm/JvmEmitHelper.compileComparedLiteral`: tested, so an `intern` still answers its other colons):
+the key the eval mirror keeps a variable under, and the printer's per-package tables, a
+`%unspelled-quote` over the list.
+
+On the clack Workers no evaluator was dead code by itself; each was held by one of these, and closing
+any one alone moved hello-clack by 0 to 3 B. The printer's table spelled `UIOP:ENSURE-FUNCTION` and
+`CALL-FUNCTION` (a symbol a package shadows or re-exports, 60 of them), whose text arm reads and
+evaluates; ironclad's `*ironclad-readtable*` holds `array-reader`, kept by the name template of
+lack's `find-middleware` ([library-defun-pruning.md](library-defun-pruning.md), "The name-template
+rule"); the mirror's keys spelled `%RT-STANDARD`, the reader's macro functions. Raw / gzip -9,
+2026-12-27:
+
+| program | before | after |
+| --- | --- | --- |
+| hello-clack | 340,840 / 175,398 | 229,343 / 124,358 |
+| hello-tiny-routes | 354,979 / 182,551 | 240,670 / 130,240 |
+| httpbin-clack | 344,770 / 177,545 | 235,540 / 127,025 |
+| hello-ningle (yason reads its numbers) | 711,178 / 347,951 | 707,091 / 346,383 |
+| httpbin, spring-di, rest-controller, hello-mvcfn on Spring, Spring Boot | no evaluator, no name in the tables | the same size |
+| P1, a dead `(eval x)` beside a `funcall` | 157,948 / 49,863 | 1,771 / 1,108 |
+| P1, a dead `(read-from-string x)` beside it | 47,826 / 25,314 | 6,017 / 4,657 |
+
+Left: `%standard-name-p` over `cl`'s row of the baked table asks the walk's decoder, so a dead `eval`
+beside a printed array keeps every name (336,047 / 176,196 where 5,177 would do); a program spelling
+`load` takes `#'name` of every wrapper at the top level (664,606 / 230,865).
 
 ### What a `funcall` brought into a small module
 One `funcall` of a function in a `defvar` once took a `--no-wasi --optimize=size` filter from 9 KB to

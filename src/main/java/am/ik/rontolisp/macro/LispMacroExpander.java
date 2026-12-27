@@ -20997,10 +20997,9 @@ public final class LispMacroExpander {
 				rows.add(listToCons(cells));
 			});
 			bindings.add(listToCons(List.of(rowVar,
-					listToCons(List.of(new LispSymbol(LispNames.CDR),
-							listToCons(List.of(new LispSymbol(LispNames.ASSOC), curVar,
-									listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))),
-									new LispSymbol(":TEST"), stringEq)))))));
+					listToCons(
+							List.of(new LispSymbol(LispNames.CDR), listToCons(List.of(new LispSymbol(LispNames.ASSOC),
+									curVar, printerTable(rows), new LispSymbol(":TEST"), stringEq)))))));
 		}
 		if (!table.excluded().isEmpty()) {
 			body = makeIf(symbolListLookup(symVar, curVar, table.excluded(), stringEq), LispNil.INSTANCE, body);
@@ -21156,13 +21155,20 @@ public final class LispMacroExpander {
 		return listToCons(List.of(new LispSymbol(LispNames.MEMBER), name, strings, new LispSymbol(":TEST"), stringEq));
 	}
 
-	/** A quoted list of strings. */
+	/** A table of strings. */
 	private static LispVal quotedStrings(List<String> strings) {
 		List<LispVal> cells = new java.util.ArrayList<>(strings.size());
 		for (String text : strings) {
 			cells.add(new LispString(text));
 		}
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(cells)));
+		return printerTable(cells);
+	}
+
+	/**
+	 * A quoted table of the printer's: its names are compared with and handed to nothing.
+	 */
+	private static LispVal printerTable(List<LispVal> rows) {
+		return listToCons(List.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), listToCons(rows)));
 	}
 
 	/**
@@ -21181,10 +21187,8 @@ public final class LispMacroExpander {
 			rows.add(listToCons(cells));
 		});
 		return listToCons(List.of(new LispSymbol(LispNames.MEMBER), name,
-				listToCons(List.of(new LispSymbol(LispNames.CDR),
-						listToCons(List.of(new LispSymbol(LispNames.ASSOC), curVar,
-								listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))),
-								new LispSymbol(":TEST"), stringEq)))),
+				listToCons(List.of(new LispSymbol(LispNames.CDR), listToCons(List.of(new LispSymbol(LispNames.ASSOC),
+						curVar, printerTable(rows), new LispSymbol(":TEST"), stringEq)))),
 				new LispSymbol(":TEST"), stringEq));
 	}
 
@@ -21204,10 +21208,8 @@ public final class LispMacroExpander {
 			rows.add(listToCons(cells));
 		});
 		return listToCons(List.of(new LispSymbol(LispNames.MEMBER), symVar,
-				listToCons(List.of(new LispSymbol(LispNames.CDR),
-						listToCons(List.of(new LispSymbol(LispNames.ASSOC), curVar,
-								listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))),
-								new LispSymbol(":TEST"), stringEq))))));
+				listToCons(List.of(new LispSymbol(LispNames.CDR), listToCons(List.of(new LispSymbol(LispNames.ASSOC),
+						curVar, printerTable(rows), new LispSymbol(":TEST"), stringEq))))));
 	}
 
 	/**
@@ -23420,8 +23422,8 @@ public final class LispMacroExpander {
 		if (form instanceof LispNil) {
 			return true;
 		}
-		return form instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
-				&& LispNames.QUOTE.equals(q.name()) && quoted.cdr() instanceof LispCons rest
+		return form instanceof LispCons quoted && quoted.car() instanceof LispSymbol q && LispNames.isQuote(q.name())
+				&& quoted.cdr() instanceof LispCons rest
 				&& (rest.car() instanceof LispNil || rest.car() instanceof LispCons list && list.isProperList());
 	}
 
