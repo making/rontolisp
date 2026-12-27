@@ -226,6 +226,10 @@ class WasmDataPackTest {
 		// Greedy takes a short match where starting one byte later matches longer.
 		byte[] bytes = "bdecbcecdbbbdedabdacfbbdecbcab".repeat(20).getBytes(StandardCharsets.US_ASCII);
 		assertThat(WasmDataPack.compress(bytes)).hasSize(35);
+		// Looking one byte ahead finds 29 bytes: the literals two matches save in front
+		// of a third are seen from the end.
+		assertThat(WasmDataPack.compress("bcbcccacbccacbcbbcbcbbbcabbbcbbc".getBytes(StandardCharsets.US_ASCII)))
+			.hasSize(26);
 		assertThat(java.util.Objects.requireNonNull(HuffmanPackEncoder.compress(bytes)).stream()).hasSize(47);
 		huffmanRoundTrip(bytes);
 		// Rising numbers of three characters, two of them mostly the number before's: two

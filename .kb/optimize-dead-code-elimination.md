@@ -1245,10 +1245,18 @@ example): before user 956.34 + sys 41.00 = 997.34 s CPU, wall 5:15.78; after use
 it compiles the started and left programs on two threads and each packs its own module, 0.2-0.5 s
 each. The package wall difference was contention; CPU work did not grow.
 
-**The data pack's match search (2026-12-18)** -- `WasmDataPack.compress` tries the greedy
-search over 32 chain places and a lazy search over 256 (a literal where the next byte
-starts a match more than one byte longer) and keeps the smaller stream (greedy on a tie);
-the wire format and the decoder are unchanged, so the decoder's instructions are the same. Raw / `gzip -9 -n`, before -> after:
+**The data pack's match search** -- `WasmDataPack.compress` takes the parse that costs the fewest
+stream bytes, from the last byte back over each place's longest match among 256 chain places
+(2026-12-27). A tie goes to the match, which starts the literal count anew: against the smaller of a
+greedy and a lazy search no input came out larger (180,000 random texts, up to 3 of 32 B smaller;
+one byte was lost now and then with ties to the literal). It takes 0.2 s per MB. The images of
+hiragana `infer` 9,389 -> 9,191 B, `clojure/macros` 41,427 -> 41,170, hello-clack 17,968 -> 17,888;
+`gzip -9` of a module goes either way by up to 250 B (llm -119 raw, +243). It was needed because a
+module's literals keep their first-use order: dropping dead definitions reorders them, which cost
+`infer` 23 B with the same functions.
+
+Before it, the smaller of the greedy search over 32 places and a lazy search over 256 (2026-12-18)
+against the greedy one alone, raw / `gzip -9 -n`:
 rest-controller `Application` 2,229,512 / 1,089,081 -> 2,211,181 / 1,078,115, its start-up
 left 2,467,815 / 1,159,548 -> 2,449,153 / 1,147,526, `WebMvcApplication` 1,867,840 / 873,396 ->
 1,853,338 / 864,947, hello-mvcfn-spring 1,842,514 / 909,958 -> 1,826,851 / 899,752 (size
@@ -1261,7 +1269,7 @@ spring-boot-webmvc Worker (`mvn package`) 5,252,178 / 2,513,986 -> 5,207,828 / 2
 Java examples 31 default: 9 smaller /
 22 same / 0 larger (raw -30,041, gzip -11,130); at size: 8 smaller / 23 same / 0 larger (raw
 -8,067, gzip -6,210). `size-report` 39 rows: 15 smaller / 24 same / 0 larger (raw -54,115,
-gzip -26,276). The compressor runs the search twice (greedy and lazy), compile time only.
+gzip -26,276).
 Pins: `WasmDataPackTest` (both encoders on a match a byte later, and the Huffman round
 trip), `WasmTreeShakerCorpusTest`. Left out: a variable-length distance (LEB128 distances
 would shrink the LZ4 image by 11,459 B on `Application`, 8,298 B on hello-mvcfn-spring)
