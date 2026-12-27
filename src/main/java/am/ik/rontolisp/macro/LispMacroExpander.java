@@ -1792,6 +1792,13 @@ public final class LispMacroExpander {
 
 		private boolean implicitReverse;
 
+		// When the loop names append or nconc, every implicit list accumulator grows in
+		// source order with nconc, so a dotted value's tail survives and mixing collect
+		// with them stays in order (SBCL's representation).
+		private boolean implicitForward;
+
+		private final boolean forwardLists;
+
 		// Set by always/never (TRUE: normal completion returns t) or thereis (FALSE:
 		// normal completion returns nil). Incompatible with implicit accumulation.
 		private @Nullable Boolean terminationT;
@@ -1821,6 +1828,64 @@ public final class LispMacroExpander {
 
 		LoopExpander(List<LispVal> toks) {
 			this.toks = toks;
+			boolean forward = false;
+			for (int i = 0; i < toks.size() && !forward; i++) {
+				LispVal tok = toks.get(i);
+				if (containsDottedLiteral(tok)) {
+					forward = true;
+					break;
+				}
+				String kw = loopKeyword(tok);
+				if (("append".equals(kw) || "appending".equals(kw) || "nconc".equals(kw) || "nconcing".equals(kw))
+						&& i + 1 < toks.size() && containsDottedConstruction(toks.get(i + 1))) {
+					forward = true;
+				}
+			}
+			this.forwardLists = forward;
+		}
+
+		/**
+		 * Whether FORM contains an improper cons literal (a quoted {@code (c . d)}
+		 * included): the loop writes a dotted list. A loop whose tokens contain none, nor
+		 * an append/nconc value made by {@code cons}/{@code list*}, keeps the reverse
+		 * accumulator, byte-identical to before; one that does grows its implicit list
+		 * accumulator in source order through {@code nconc} so the dotted tail survives
+		 * (SBCL 2.2.9).
+		 */
+		private static boolean containsDottedLiteral(LispVal v) {
+			if (!(v instanceof LispCons c)) {
+				return false;
+			}
+			if (!(c.cdr() instanceof LispCons) && !(c.cdr() instanceof LispNil)) {
+				return true;
+			}
+			return containsDottedLiteral(c.car()) || containsDottedLiteral(c.cdr());
+		}
+
+		private static boolean containsDottedConstruction(LispVal v) {
+			if (!(v instanceof LispCons c)) {
+				return false;
+			}
+			if (!(c.cdr() instanceof LispCons) && !(c.cdr() instanceof LispNil)) {
+				return true;
+			}
+			if (c.car() instanceof LispSymbol head && isDottedConstructor(head)) {
+				return true;
+			}
+			return containsDottedConstruction(c.cdr());
+		}
+
+		private static boolean isDottedConstructor(LispSymbol sym) {
+			String n = sym.name();
+			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(n);
+			n = (qn != null ? qn.member() : n).toUpperCase(java.util.Locale.ROOT);
+			if (n.startsWith("#:")) {
+				n = n.substring(2);
+			}
+			if (n.startsWith(":") && n.length() > 1) {
+				n = n.substring(1);
+			}
+			return "CONS".equals(n) || "LIST*".equals(n);
 		}
 
 		LispVal build() {
@@ -1951,7 +2016,7 @@ public final class LispMacroExpander {
 				case "unless" -> mainBody.add(parseConditional(true));
 				case "collect", "collecting", "append", "appending", "nconc", "nconcing", "sum", "summing", "count",
 						"counting", "maximize", "maximizing", "minimize", "minimizing" ->
-					mainBody.add(parseAccumulation(kw));
+					mainBody.add(parseAccumulation(kw, false));
 				case "named" -> this.blockName = nextForm();
 				default -> throw new UnsupportedOperationException("loop: unsupported clause: " + kw);
 			}
@@ -2637,7 +2702,8 @@ public final class LispMacroExpander {
 		}
 
 		private void parseWith() {
-			List<LispVal[]> group = new java.util.ArrayList<>(); // {pattern, init}
+			List<LispVal[]> group = new java.util.ArrayList<>(); // {pattern, init,
+																	// type-spec}
 			while (true) {
 				LispVal var = nextForm();
 				if (var instanceof LispNil) {
@@ -2648,13 +2714,13 @@ public final class LispMacroExpander {
 				if (!(var instanceof LispSymbol) && !(var instanceof LispCons)) {
 					throw new IllegalArgumentException("loop: with expects a variable, got: " + var.print());
 				}
-				skipOfType();
+				LispVal typeSpec = skipOfType();
 				LispVal val = LispNil.INSTANCE;
 				if ("=".equals(peekKeyword())) {
 					pos++;
 					val = nextForm();
 				}
-				group.add(new LispVal[] { var, val });
+				group.add(new LispVal[] { var, val, typeSpec });
 				if ("and".equals(peekKeyword())) {
 					pos++;
 					continue;
@@ -2662,7 +2728,7 @@ public final class LispMacroExpander {
 				break;
 			}
 			if (group.size() == 1) {
-				bindWithPattern(group.get(0)[0], group.get(0)[1]);
+				bindWithPattern(group.get(0)[0], group.get(0)[1], group.get(0)[2]);
 				return;
 			}
 			// `and`-joined with bindings are parallel: evaluate every init before binding
@@ -2675,16 +2741,26 @@ public final class LispMacroExpander {
 				}
 				LispSymbol temp = gensym("tmp");
 				bindings.add(pair(temp, g[1]));
-				deferred.add(new LispVal[] { g[0], temp });
+				deferred.add(new LispVal[] { g[0], temp, g[2] });
 			}
 			for (LispVal[] d : deferred) {
-				bindWithPattern(d[0], d[1]);
+				bindWithPattern(d[0], d[1], d[2]);
 			}
 		}
 
-		private void bindWithPattern(LispVal pattern, LispVal init) {
+		private void bindWithPattern(LispVal pattern, LispVal init, @Nullable LispVal typeSpec) {
 			if (pattern instanceof LispSymbol var) {
-				bindings.add(pair(var, init));
+				if (init instanceof LispNil && typeSpec != null) {
+					LispVal zero = scalarZero(typeSpec);
+					bindings.add(pair(var, zero != null ? zero : LispNil.INSTANCE));
+				}
+				else {
+					bindings.add(pair(var, init));
+				}
+				return;
+			}
+			if (init instanceof LispNil && typeSpec != null) {
+				bindZeroPattern(pattern, typeSpec);
 				return;
 			}
 			LispVal source = init;
@@ -2786,14 +2862,14 @@ public final class LispMacroExpander {
 			LispVal thenStmt;
 			LispVal elseStmt = LispNil.INSTANCE;
 			try {
-				thenStmt = parseConditionalBranch();
-				if ("else".equals(peekKeyword())) {
-					pos++;
-					elseStmt = parseConditionalBranch();
-				}
+				thenStmt = parseConditionalBranch(true);
 			}
 			finally {
 				conditionalTests.removeLast();
+			}
+			if ("else".equals(peekKeyword())) {
+				pos++;
+				elseStmt = parseConditionalBranch(false);
 			}
 			if ("end".equals(peekKeyword())) {
 				pos++;
@@ -2811,13 +2887,15 @@ public final class LispMacroExpander {
 
 		/**
 		 * The form of a {@code return} or accumulation clause: the anaphoric {@code it}
-		 * is the nearest enclosing conditional's test value only when it IS that form
-		 * (CLHS 6.1.6); inside any other form, a {@code do} form included, {@code it} is
-		 * an ordinary variable.
+		 * is the nearest enclosing conditional's test value only when it IS that form and
+		 * it is the first of the conditional's clauses (CLHS 6.1.6); inside any other
+		 * form (a {@code do} form included) or in an {@code and}-joined later clause or
+		 * an {@code else} branch, {@code it} is an ordinary variable.
+		 * @param anaphoric whether this clause may name the enclosing test's value
 		 */
-		private LispVal clauseForm() {
+		private LispVal clauseForm(boolean anaphoric) {
 			LispVal form = nextForm();
-			if (form instanceof LispSymbol s && namesMember(s, "IT") && !conditionalTests.isEmpty()) {
+			if (anaphoric && form instanceof LispSymbol s && namesMember(s, "IT") && !conditionalTests.isEmpty()) {
 				LispSymbol test = conditionalTests.getLast();
 				namedTests.add(test);
 				return test;
@@ -2827,14 +2905,14 @@ public final class LispMacroExpander {
 
 		/**
 		 * Parses one or more selectable clauses joined by {@code and} into a single
-		 * statement.
+		 * statement. Only the first clause sees the anaphoric {@code it}.
 		 */
-		private LispVal parseConditionalBranch() {
+		private LispVal parseConditionalBranch(boolean anaphoric) {
 			List<LispVal> stmts = new java.util.ArrayList<>();
-			stmts.add(parseSelectable());
+			stmts.add(parseSelectable(anaphoric));
 			while ("and".equals(peekKeyword())) {
 				pos++;
-				stmts.add(parseSelectable());
+				stmts.add(parseSelectable(false));
 			}
 			return stmts.size() == 1 ? stmts.get(0) : makeProgn(stmts);
 		}
@@ -2843,7 +2921,7 @@ public final class LispMacroExpander {
 		 * Parses a single clause selectable by {@code when}/{@code unless} into a
 		 * statement.
 		 */
-		private LispVal parseSelectable() {
+		private LispVal parseSelectable(boolean anaphoric) {
 			String kw = peekKeyword();
 			if (kw == null) {
 				throw new IllegalArgumentException(
@@ -2852,52 +2930,77 @@ public final class LispMacroExpander {
 			pos++;
 			return switch (kw) {
 				case "do", "doing" -> makeProgn(readForms());
-				case "return" -> loopExit(clauseForm());
+				case "return" -> loopExit(clauseForm(anaphoric));
 				case "when", "if" -> parseConditional(false);
 				case "unless" -> parseConditional(true);
 				case "collect", "collecting", "append", "appending", "nconc", "nconcing", "sum", "summing", "count",
 						"counting", "maximize", "maximizing", "minimize", "minimizing" ->
-					parseAccumulation(kw);
+					parseAccumulation(kw, anaphoric);
 				default -> throw new UnsupportedOperationException("loop: clause not selectable by when/unless: " + kw);
 			};
 		}
 
-		private LispVal parseAccumulation(String kw) {
-			LispVal value = clauseForm();
-			skipOfType();
-			LispSymbol target;
-			LispSymbol tail = null;
+		private LispVal parseAccumulation(String kw, boolean anaphoric) {
+			LispVal value = clauseForm(anaphoric);
+			LispVal typeSpec = skipOfType();
+			LispSymbol intoVar = null;
 			if ("into".equals(peekKeyword())) {
 				pos++;
 				LispVal v = nextForm();
-				if (!(v instanceof LispSymbol intoVar)) {
+				if (!(v instanceof LispSymbol into)) {
 					throw new IllegalArgumentException("loop: into expects a variable, got: " + v.print());
 				}
+				intoVar = into;
+			}
+			// The type spec stands right after the accumulation form (no into) or after
+			// the into variable; a spelling before into is tolerated too
+			// (split-sequence's
+			// `:sum 1 :into n :of-type fixnum`).
+			LispVal trailingType = skipOfType();
+			if (typeSpec == null) {
+				typeSpec = trailingType;
+			}
+			LispVal init = accInit(kw, typeSpec);
+			LispSymbol target;
+			LispSymbol tail = null;
+			if (intoVar != null) {
 				target = intoVar;
-				registerInto(intoVar, accInit(kw), accReverse(kw));
+				registerInto(intoVar, init, accReverse(kw));
 				tail = intoTails.get(intoVar.name());
 			}
 			else {
-				target = implicitAccumulator(accInit(kw), accReverse(kw));
+				target = implicitAccumulator(init, accReverse(kw));
+				if (implicitForward) {
+					return accForwardStep(kw, target, value);
+				}
 			}
-			// Tolerated after `into` too (e.g. `:sum 1 :into n :of-type fixnum`, the
-			// split-sequence spelling), though CL puts of-type before it.
-			skipOfType();
 			return accStep(kw, target, tail, value);
+		}
+
+		/**
+		 * The implicit list accumulator of a loop naming append/nconc: grows in source
+		 * order through {@code nconc}, mirroring SBCL's values for dotted lists and mixed
+		 * collection clauses.
+		 */
+		private LispVal accForwardStep(String kw, LispSymbol acc, LispVal value) {
+			return switch (canonicalAcc(kw)) {
+				case "collect" -> setq(acc, call(LispNames.NCONC, acc, call(LispNames.CONS, value, LispNil.INSTANCE)));
+				case "append" -> setq(acc, call(LispNames.NCONC, acc, call(LispNames.COPY_LIST, value)));
+				case "nconc" -> setq(acc, call(LispNames.NCONC, acc, value));
+				default -> throw new UnsupportedOperationException("loop: not a list accumulation: " + kw);
+			};
 		}
 
 		/**
 		 * Consumes a type-spec declaration if one is next, in either ANSI spelling: the
 		 * explicit {@code of-type TYPE}, or the simple form -- a bare {@code fixnum},
 		 * {@code float}, {@code t} or {@code nil} written straight after the variable.
-		 * Either way the type spec carries no information for this expansion (rontolisp's
-		 * loop expansion is untyped) and is discarded.
+		 * Returns the consumed type spec, or null when none is present.
 		 */
-		private void skipOfType() {
+		private @Nullable LispVal skipOfType() {
 			if ("of-type".equals(peekKeyword())) {
 				pos++;
-				nextForm();
-				return;
+				return nextForm();
 			}
 			// The reader reads bare T/NIL as LispTrue/LispNil rather than a LispSymbol,
 			// so
@@ -2905,12 +3008,14 @@ public final class LispMacroExpander {
 			LispVal next = peekToken();
 			if (next instanceof LispTrue || next instanceof LispNil) {
 				pos++;
-				return;
+				return next;
 			}
 			String simple = plainName(next);
 			if (peekKeyword() == null && simple != null && LOOP_SIMPLE_TYPES.contains(simple)) {
 				pos++;
+				return next;
 			}
+			return null;
 		}
 
 		/**
@@ -2928,11 +3033,79 @@ public final class LispMacroExpander {
 				"stream", "string", "base-char", "symbol", "vector");
 
 		/** The init form for an accumulator of the given kind. */
-		private LispVal accInit(String kw) {
+		private LispVal accInit(String kw, @Nullable LispVal typeSpec) {
 			return switch (canonicalAcc(kw)) {
-				case "sum", "count" -> new LispInteger(0);
+				case "sum", "count" -> {
+					LispVal zero = typeSpec != null ? scalarZero(typeSpec) : null;
+					yield zero != null ? zero : new LispInteger(0);
+				}
 				default -> LispNil.INSTANCE;
 			};
+		}
+
+		/**
+		 * The zero value a type spec picks for a loop variable initialized with no form
+		 * (CLHS 6.1.2.1.8 and 6.1.3), or null when it picks nil. A compound numeric type
+		 * specifier ({@code (integer 0 10)}, {@code (unsigned-byte 8)}) picks its head's
+		 * zero; the probes against SBCL 2.2.9 are the table in
+		 * {@code doc/en/reference/macros/loop.md}.
+		 */
+		private static @Nullable LispVal scalarZero(@Nullable LispVal typeSpec) {
+			if (typeSpec == null || typeSpec instanceof LispNil || typeSpec instanceof LispTrue) {
+				return null;
+			}
+			String raw;
+			if (typeSpec instanceof LispSymbol s) {
+				raw = s.name();
+			}
+			else if (typeSpec instanceof LispCons c && c.car() instanceof LispSymbol head) {
+				raw = head.name();
+			}
+			else {
+				return null;
+			}
+			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(raw);
+			String name = (qn != null ? qn.member() : raw).toUpperCase(java.util.Locale.ROOT);
+			if (name.startsWith("#:")) {
+				name = name.substring(2);
+			}
+			if (name.startsWith(":") && name.length() > 1) {
+				name = name.substring(1);
+			}
+			return switch (name) {
+				case "FLOAT", "SINGLE-FLOAT", "DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT" -> new LispDouble(0.0);
+				case "FIXNUM", "BIGNUM", "INTEGER", "RATIONAL", "RATIO", "NUMBER", "REAL", "BIT", "COMPLEX", "MOD",
+						"SIGNED-BYTE", "UNSIGNED-BYTE" ->
+					new LispInteger(0);
+				case "STRING", "SIMPLE-STRING" -> new LispString("");
+				case "VECTOR", "SIMPLE-VECTOR" -> new LispArray(new int[] { 0 }, new LispVal[0]);
+				case "BIT-VECTOR", "SIMPLE-BIT-VECTOR" ->
+					new LispArray(new int[] { 0 }, new LispVal[0], -1, false, ArrayElementTypes.BIT);
+				case "CHARACTER", "BASE-CHAR", "STANDARD-CHAR" -> new LispChar((char) 120);
+				default -> null;
+			};
+		}
+
+		/**
+		 * Binds {@code pattern}'s variables to the zero value of a destructuring type
+		 * spec: a list pairs with the pattern's structure, anything else broadcasts to
+		 * every leaf.
+		 */
+		private void bindZeroPattern(LispVal pattern, @Nullable LispVal typeSpec) {
+			if (pattern instanceof LispSymbol var) {
+				LispVal zero = scalarZero(typeSpec);
+				bindings.add(pair(var, zero != null ? zero : LispNil.INSTANCE));
+			}
+			else if (pattern instanceof LispCons p) {
+				if (typeSpec instanceof LispCons t) {
+					bindZeroPattern(p.car(), t.car());
+					bindZeroPattern(p.cdr(), t.cdr());
+				}
+				else {
+					bindZeroPattern(p.car(), typeSpec);
+					bindZeroPattern(p.cdr(), typeSpec);
+				}
+			}
 		}
 
 		/** Whether a kind builds a list that must be reversed to restore source order. */
@@ -3032,6 +3205,9 @@ public final class LispMacroExpander {
 				implicitInit = init;
 				implicitReverse = reverse;
 				bindings.add(pair(implicitAcc, init));
+				if (reverse && forwardLists) {
+					implicitForward = true;
+				}
 			}
 			else if (implicitReverse != reverse || implicitInit == null || !implicitInit.equals(init)) {
 				throw new IllegalArgumentException(
@@ -3043,6 +3219,9 @@ public final class LispMacroExpander {
 		private LispVal resultExpr() {
 			if (implicitAcc == null) {
 				return Boolean.TRUE.equals(terminationT) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+			}
+			if (implicitForward) {
+				return implicitAcc;
 			}
 			return implicitReverse ? nreverseListForm(implicitAcc) : implicitAcc;
 		}

@@ -7,17 +7,29 @@ One shared expansion, `LispMacroExpander.LoopExpander`, serves every backend
 `doc/{en,ja}/reference/macros/loop.md`). ANSI `iteration` chapter, 2026-12-25 (suite `ca06bd9`):
 788 / 843 on the interpreter, 783 on wasm; 51 of the rows left are `loop`'s. Probed against SBCL 2.2.9.
 
-## Wrong values
+## Done 2026-12-27
 
-| form | here | SBCL | ANSI tests |
-|---|---|---|---|
-| `append` / `nconc` of a dotted list last: `(loop for x in '((a) (b) (c . d)) nconc (cons (car x) (cdr x)))` | `(A B C)`, `append` signals a type error from `reverse` | `(A B C . D)` | `loop.9.22`/`.23`/`.32`/`.33`/`.42` |
-| the type of `with`, `sum` and `count` picks no zero: `(loop with a of-type fixnum return a)`, `(loop for x in nil sum x of-type float)`, `count ... into foo float` | `NIL`, `0`, `4` | `0`, `0.0`, `4.0` | `loop.8.11`/`.12`/`.16`, `loop.10.8`/`.101`-`.104` |
-| `it` after the first clause of a conditional is the variable: `(let ((it 'z)) (loop for x in '(a b) when x collect it and collect it))` | `(A A B B)` | `(A Z B Z)` | `loop.14.29` |
-
-The type is parsed and dropped; the `reverse`-based accumulation loses the tail. Neither may grow a
-loop that writes no type and no dotted list (the accumulators' own representation:
-`.kb/loop-iteration-heads.md`).
+- `append`/`nconc` dotted last: a loop writing a dotted literal or a `cons`/`list*`
+  value grows its implicit list accumulator forward through `nconc` (SBCL: last
+  dotted tail kept, an earlier dotted value's tail dropped by the next `nconc`,
+  `append` copies and `nconc` shares, mixed `collect` stays in order). A dotted
+  list passed in from outside the loop through a variable still uses the reverse
+  accumulator and loses its tail. Pins: ci-spec `loop-accumulators`,
+  `eval-runs-the-keyword-clauses-of-loop`, `LispEvaluatorTest#evalLoopAccumulators`.
+- Type zero: `with` with no init (or literal `= nil`) and `sum`/`count`
+  accumulators pick the type's zero (`0`, `0.0`, `""`, `#()`, `#*`, `#\x`; other
+  types `nil`; a destructuring type spec mirrors the pattern). Pins: ci-spec
+  `loop-macro-type-spec`, `eval-runs-the-keyword-clauses-of-loop`,
+  `LispEvaluatorTest#evalLoopTypeSpec`.
+- `it` after the first conditional clause: only the first `return`/accumulation
+  clause after `when`/`if`/`unless` is anaphoric; `and`-joined later clauses and
+  `else` see the lexical variable. Pins: ci-spec
+  `loop-anaphoric-it-outside-cl-user`, `eval-runs-the-keyword-clauses-of-loop`,
+  `LispEvaluatorTest#evalLoopAnaphoricIt`.
+- Size (same worktree, `--optimize=size`; gated so loops without a dotted source
+  are byte-identical): hello-clack 229,317 / 124,356 (raw / gzip -9), hello-ningle
+  707,037 / 346,355, httpbin Worker 73,504 / 38,303, spring-di 1,034,656 /
+  625,655, unchanged by the change.
 
 ## Refusals (a `program-error`, at expansion)
 

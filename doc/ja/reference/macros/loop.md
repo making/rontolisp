@@ -20,10 +20,10 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 - シーケンスステップ: `for VAR across SEQ` は `VAR` を文字列の各文字、またはベクタの各要素に順に束縛します (`VAR` には分配束縛パターンも指定可能)。
 - 汎用ステップ: `for VAR = INIT [then STEP]` (`VAR` には分配束縛パターンも指定可能)。
 - ローカル変数: `with VAR [= INIT]` (`VAR` には分配束縛パターンも指定可能。`and` で連結した `with` の束縛は並行に行われます)。
-- 型宣言: `for`/`as`/`with` は `VAR` の直後、残りの節より前に、ANSI のいずれかの綴りによる型宣言を省略可能な要素として受け付けます — `of-type TYPE` の明示形式、または `fixnum`/`float`/`t`/`nil` の単純形式です。rontolisp の loop 展開は型を扱わないため、この宣言は解析されるだけで意味を持ちません。
-- 集約: `collect`、`append`、`nconc`、`sum`、`count`、`maximize`、`minimize`。それぞれ省略可能な `into VAR` を取れます。
+- 型宣言: `for`/`as`/`with` は `VAR` の直後、残りの節より前に、ANSI のいずれかの綴りによる型宣言を省略可能な要素として受け付けます — `of-type TYPE` の明示形式、または `fixnum`/`float`/`t`/`nil` の単純形式です。型は検査されませんが、初期化式のない `with` 変数と `sum`/`count` 集約子の 0 値を決めます (下の型宣言の節を参照)。
+- 集約: `collect`、`append`、`nconc`、`sum`、`count`、`maximize`、`minimize`。それぞれ省略可能な `into VAR` を取れます。`append`/`nconc` は最後の値のドット付き末尾を保持し (SBCL と同じ)、途中のドット付き値は次の `nconc` で末尾を失います。
 - 終了判定: `thereis EXPR`、`always EXPR`、`never EXPR`。
-- 制御: `while`/`until` (記述位置で判定)、`repeat N`、`do FORM...`、`return EXPR`、節の式の中の `(loop-finish)`、`initially FORM...`、`finally FORM...`、および条件節 `when`/`if`/`unless` (省略可能な `else` と `end` を伴い、選択された `return` 節や蓄積節の形式として `it` と書くと判定値を参照可能)。
+- 制御: `while`/`until` (記述位置で判定)、`repeat N`、`do FORM...`、`return EXPR`、節の式の中の `(loop-finish)`、`initially FORM...`、`finally FORM...`、および条件節 `when`/`if`/`unless` (省略可能な `else` と `end` を伴い、判定の直後の最初の `return` 節や蓄積節の形式として `it` と書くと判定値を参照可能)。
 
 複数の `for` 節は一緒にステップし、最も短いドライバが尽きた時点でループは終了します。これがインデックス付き map の定石です。逐次的な節は順にステップします (後の節の初期化式・ステップ式は直前の節が生成した値を参照でき、最初に尽きたドライバでステップは停止するため、`for x in xs for a = (f x) then (g a x)` は CL と同様に動作します)。
 
@@ -68,7 +68,7 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (let ((s (list 1 2 3))) (loop while s for x = (pop s) collect x)) ; => (1 2 3)
 ```
 
-`when`/`if`/`unless` の内側では、`return` 節や蓄積節の形式そのものとして書いたアナフォリックな `it` で判定式の値を参照できます。それ以外の位置(`do` の形式や部分形式)の `it` は通常の変数です。
+`when`/`if`/`unless` の内側では、判定の直後の最初の `return` 節や蓄積節の形式そのものとして書いたアナフォリックな `it` で判定式の値を参照できます。それ以外の位置(`do` の形式、部分形式、`and` で連結した 2 番目以降の節、`else` 節)の `it` は通常の変数です。
 
 ```lisp
 (loop for x in '(1 nil 3 nil 5) when x collect it) ; => (1 3 5)
@@ -76,6 +76,12 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 
 ```lisp
 (let ((it 5)) (loop for x in '(1 2) when x collect (list it))) ; => ((5) (5))
+```
+
+```lisp
+(let ((it 'z)) (list (loop for x in '(a b) when x collect it and collect it)
+                     (loop for x in '(a nil) when x collect it else collect it)))
+; => ((A Z B Z) (A Z))
 ```
 
 `thereis` は式が最初に非 nil になった値を返します。`always`/`never` は最初の失敗で `nil` に短絡し、正常終了時には `thereis` と併用した場合も `t` を返します。これらによる早期脱出は `return` と同様に `finally` をスキップします。
@@ -148,7 +154,7 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (sort (loop for s being the external-symbols of :loop-demo collect (symbol-name s)) #'string<) ; => ("ALPHA" "BETA")
 ```
 
-変数の後の型宣言は、どちらの綴りでも受け付けられ、無視されます。
+変数の後の型宣言は、どちらの綴りでも受け付けられます。型は検査されませんが、初期化式のない (またはリテラルの `= nil` の) `with` 変数と `sum`/`count` 集約子の 0 値を決めます: 整数系は `0`、浮動小数点系は `0.0`、文字列は `""`、ベクタは `#()`、ビットベクタは `#*`、文字は `#\x`、それ以外の型は `nil` です。分配束縛の型宣言はパターンの構造に対応します (`with (a b c) of-type (fixnum float t)` は `(0 0.0 nil)`)。リストでない型宣言はパターンの全変数に適用されます。
 
 ```lisp
 (loop for v fixnum = 0 then (1+ v) for i from 1 to 3 collect v) ; => (0 1 2)
@@ -158,4 +164,15 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (loop for v of-type fixnum = 0 then (1+ v) for i from 1 to 3 collect v) ; => (0 1 2)
 ```
 
-制限事項: 分配束縛パターンはラムダリストキーワードを認識しません (`&optional` などはエラーにはならず、通常の変数として束縛されます)。`thereis`/`always`/`never` はデフォルト結果への集約とは併用できません (`into` を使ってください)。`into` を伴わない集約節はすべて同種でなければならず、収集系の節は結果リストをソース順に構築します。
+```lisp
+(list (loop with a of-type fixnum return a)
+      (loop for x in nil sum x of-type float)
+      (loop for x in '(a b c d) count x into foo float finally (return foo)))
+; => (0 0.0 4.0)
+```
+
+```lisp
+(loop with (a b c) of-type (fixnum float t) return (list a b c)) ; => (0 0.0 NIL)
+```
+
+制限事項: 分配束縛パターンはラムダリストキーワードを認識しません (`&optional` などはエラーにはならず、通常の変数として束縛されます)。`thereis`/`always`/`never` はデフォルト結果への集約とは併用できません (`into` を使ってください)。`into` を伴わない集約節はすべて同種でなければならず、収集系の節は結果リストをソース順に構築します。ドット付き末尾は、ループがドット付きリテラルを書く場合か、`append`/`nconc` の値を `cons`/`list*` で作る場合に保持されます。ループの外から変数を通して渡されたドット付きリストは末尾を失うことがあります。

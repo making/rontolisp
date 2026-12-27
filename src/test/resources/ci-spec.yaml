@@ -7553,11 +7553,25 @@ cases:
       (print (loop with a fixnum = 10 for i from 1 to 3 collect (+ a i)))
       (print (loop for u short-float = 1.5 for v vector = #(1) with h hash-table = nil
                    repeat 1 collect (list u v h)))
+      (print (loop with a of-type fixnum return a))
+      (print (loop with a float return a))
+      (print (loop with (a b c) of-type (fixnum float t) return (list a b c)))
+      (print (loop for x in nil sum x of-type float))
+      (print (loop for x in '(1 2) sum x of-type float))
+      (print (loop for x in '(a b c d) count x into foo float finally (return foo)))
+      (print (loop for x in '(a b c d) count x of-type fixnum))
     expected: |
       (0 1 2)
       (0 1 2)
       (11 12 13)
       ((1.5 #(1) NIL))
+      0
+      0.0
+      (0 0.0 NIL)
+      0.0
+      3.0
+      4.0
+      4
   # A loop variable is ONE binding stepped in place, so after the loop it still
   # holds the value from the final iteration -- the assignment that reads the
   # exhausted cursor must never happen. Every expectation below was measured on
@@ -37276,11 +37290,27 @@ cases:
       (print (loop for i from 1 to 10 count (evenp i)))
       (print (loop for i in '(3 1 4 1 5) maximize i))
       (print (loop for i from 1 to 3 append (list i i)))
+      (print (loop for x in '((a) (b) (c . d)) nconc (cons (car x) (cdr x))))
+      (print (loop for x in '((a) (b) (c . d)) append (cons (car x) (cdr x))))
+      (print (loop for x in '((a) (b . c) (d)) append x))
+      (print (loop for x in '((a) (b . c) (d)) nconc x))
+      (print (loop for x in '((a) (b)) append x))
+      (print (loop for x in '((1) (2)) collect (car x) append (list 2)))
+      (print (loop for x in '(a b c) nconc (cons x 'foo)))
+      (print (loop for x in '(a b c) append (list* x nil)))
     expected: |
       15
       5
       5
       (1 1 2 2 3 3)
+      (A B C . D)
+      (A B C . D)
+      (A B D)
+      (A B D)
+      (A B)
+      (1 2 2 2)
+      (A B C . FOO)
+      (A B C)
   - name: loop-control
     source: |
       (print (loop repeat 3 collect 'x))
@@ -37374,9 +37404,17 @@ cases:
                    (loop for i from 1 collect i into xs do (when (>= i 3) (loop-finish))
                          finally (return (length xs)))
                    (let ((it 5)) (loop for x in '(1 2) when x collect (list it)))))
+      (print (let ((it 'z)) (loop for x in '(a b) when x collect it and collect it)))
+      (print (let ((it 'z)) (loop for x in '(a nil) when x collect it else collect it)))
+      (print (let ((it 'z)) (loop for x in '(a nil) unless x collect it)))
+      (print (let ((it 'z)) (loop for x in '(a nil) unless x collect 1 and collect it)))
       (in-package :cl-user)
     expected: |
       (3 (1 3 5) (:OUTER :OUTER) (1 0 3) (40 60) ((5 6)) 3 ((5) (5)))
+      (A Z B Z)
+      (A Z)
+      (NIL)
+      (1 Z)
   - name: loop-across-vector-and-multi-pair-setf
     source: |
       (print (loop for x across #(1 2 3 4 5) collect (* x x)))
@@ -42424,6 +42462,15 @@ cases:
       (print (el-report '(loop collect 1 thereis 2)))
       (print (eval '(loop for u short-float = 1.5 for v vector = #(1) repeat 1 collect (list u v))))
       (print (eval '(let ((it 5)) (loop for x in '(1 2) when x collect (list it)))))
+      (print (eval '(loop with a of-type fixnum return a)))
+      (print (eval '(loop for x in nil sum x of-type float)))
+      (print (eval '(loop for x in '(a b c d) count x into foo float finally (return foo))))
+      (print (eval '(loop with (a b c) of-type (fixnum float t) return (list a b c))))
+      (print (eval '(loop for x in '((a) (b) (c . d)) nconc (cons (car x) (cdr x)))))
+      (print (eval '(loop for x in '((a) (b) (c . d)) append (cons (car x) (cdr x)))))
+      (print (eval '(loop for x in '(a b c) nconc (cons x 'foo))))
+      (print (eval '(let ((it 'z)) (loop for x in '(a b) when x collect it and collect it))))
+      (print (eval '(let ((it 'z)) (loop for x in '(a nil) when x collect it else collect it))))
     expected: |
       (0 1 2 3)
       (1 3)
@@ -42497,6 +42544,15 @@ cases:
       :ERROR
       ((1.5 #(1)))
       ((5) (5))
+      0
+      0.0
+      4.0
+      (0 0.0 NIL)
+      (A B C . D)
+      (A B C . D)
+      (A B C . FOO)
+      (A Z B Z)
+      (A Z)
   - name: eval-binds-macros-in-its-environment
     source: |
       (defun eb-report (form)
