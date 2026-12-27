@@ -989,6 +989,11 @@ class LispReaderTest {
 				""";
 		List<LispVal> computedForms = LispReader.readAllFromString(computed);
 		assertThat(computedForms.get(computedForms.size() - 1).print()).isEqualTo("(NO)");
+		// A compile path asks for it before the program is read, over a macro's circular
+		// arguments too.
+		String circles = "(quote-car #1=(a #1#)) (quote-car #2=(b . #2#)) (print *features*)";
+		assertThat(FeaturePushes.computesAPush(circles, Features.JVM, null)).isFalse();
+		assertThat(FeaturePushes.computesAPush(circles + computed, Features.JVM, null)).isTrue();
 		// ... and a push onto something that is not *features* is not an announcement.
 		String elsewhere = "(pushnew :announced *my-list*) #+announced (yes) #-announced (no)";
 		List<LispVal> elsewhereForms = LispReader.readAllFromString(elsewhere);

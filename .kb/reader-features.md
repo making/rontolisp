@@ -217,7 +217,9 @@ fixpoint.
   picks the arm of its only `make-expression-result` method, and without it the method answered nil. The
   interpreter's `loadForms`/`evalSource` hand the next read `featuresAddedSince` the file's open. A compile
   path's `ReadTimeImage` does the same, and opens for a source holding such a push
-  (`FeaturePushes.computesAPush`, a walk of the scan; quoted data and a definition's body do not run). Its
+  (`FeaturePushes.computesAPush`, a walk of the scan; quoted data and a definition's body do not run). **Trap: a
+  scan's forms are not those of the read seam**, so a walk of them shields the circles itself: the argument of a
+  macro call may be one, and `(m #1=(a . #1#))` beside a `*features*` never compiled. Its
   `Session.acceptTopLevel` runs the push whatever its `eval-when` situations, as a literal one announces
   whatever its situations, so the four agree; real `compile-file` would not run a bare one. An image
   cannot run a form needing what a later pass splices, and that push stays unseen on a compile path --

@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 
@@ -111,7 +112,11 @@ public final class FeaturePushes {
 		if (!mentionsFeaturesVar(input)) {
 			return false;
 		}
-		return LispReader.scanForms(input, features, file).stream().anyMatch(FeaturePushes::computesAPush);
+		// A macro's argument may hold a circle, which the walk of a tree does not end on.
+		return LispReader.scanForms(input, features, file)
+			.stream()
+			.map(LispTrees::shieldCircles)
+			.anyMatch(FeaturePushes::computesAPush);
 	}
 
 	/**
