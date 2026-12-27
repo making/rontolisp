@@ -10,6 +10,8 @@ A vector `result-type` spelling one of the packed float element types -- `'(vect
 
 A vector `result-type` spelling `character` -- `'(vector character)` -- builds a string instead, the same representation `make-array`'s `:element-type 'character` produces.
 
+A `'list` or `'vector` result given a dotted list argument signals a `type-error` whose datum is the tail and whose expected type is `LIST`.
+
 ```lisp
 (concatenate 'string "foo" "bar") ; => "foobar"
 (concatenate 'string "a" '(#\b #\c) nil "d") ; => "abcd"

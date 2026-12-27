@@ -3849,7 +3849,8 @@ final class WasmStringRuntimeBuilder {
 	 * exists to throw on, and citing the string/prin1 runtime would pin it into every
 	 * module). The list branch refuses the same ranges with
 	 * {@code " for list of length N"}, finding a short list during the copy walk itself
-	 * and counting the whole list only on the way to the report.
+	 * and counting the whole list only on the way to the report, by {@code _seq_len}: a
+	 * dotted list is its type-error.
 	 * @param identityHash whether a cons carries the identity-hash field
 	 * @param ehMode whether the module is in EH mode
 	 * @param boundsForLength {@code " for string of length "}, interned before this body
@@ -3951,8 +3952,8 @@ final class WasmStringRuntimeBuilder {
 		emitBuildCore(w, strArr, pos, end, b, start, cur, strArr + 1);
 		w.write(Instruction.ELSE);
 		// --- List branch ---
-		emitSubseqList(w, node, head, tail, newc, startIdx, endIdx, ii, identityHash, charLen,
-				() -> emitSubseqBoundsError(w, ehMode, boundsForLength, "list", charLen));
+		emitSubseqList(w, node, head, tail, newc, startIdx, endIdx, ii, identityHash);
+		emitListBoundsError(w, ehMode, boundsForLength, charLen);
 		w.write(Instruction.END); // dispatch if
 		w.write(Instruction.END); // function
 		return body.toByteArray();
@@ -3961,12 +3962,12 @@ final class WasmStringRuntimeBuilder {
 	// Returns a fresh cons chain of the elements of the list in param 0 from index
 	// startIdx up to endIdx (or to the end when param 2, the end, is nil). A range the
 	// list cannot supply -- a negative start, a start past a given end, a list that
-	// runs out before start or before a given end -- leaves the walk it already does
-	// for the block around it, and only then is the whole list counted into `len` and
-	// `refuse` emitted (which never returns). A valid range pays the two tests in front
-	// of the walk and nothing per cell.
+	// runs out before start or before a given end, a walk to the end that meets a dotted
+	// list's tail -- leaves the walk it already does and falls through to the refusal
+	// behind it. A valid range pays the two tests in front of the walk and nothing per
+	// cell.
 	private static void emitSubseqList(WasmWriter w, int node, int head, int tail, int newc, int startIdx, int endIdx,
-			int ii, boolean identityHash, int len, Runnable refuse) {
+			int ii, boolean identityHash) {
 		w.write(Instruction.BLOCK, 0x40); // refused
 		// startIdx < 0 || (end given && startIdx > endIdx): refused
 		get(w, startIdx);
@@ -4018,26 +4019,24 @@ final class WasmStringRuntimeBuilder {
 		set(w, ii);
 		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
-		// up to a given endIdx: stop at it, and a non-cons node first is a list shorter
-		// than end; to the end: stop at the first non-cons node
+		// stop at a given endIdx, or without one at nil; another node that is no cons is
+		// a list shorter than end, or a dotted one
 		emitEndGiven(w);
 		w.write(Instruction.IF, 0x40);
 		get(w, ii);
 		get(w, endIdx);
 		w.write(Instruction.I32_GE_S);
 		w.write(Instruction.BR_IF, 2);
-		get(w, node);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, 3);
 		w.write(Instruction.ELSE);
+		get(w, node);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.BR_IF, 2);
+		w.write(Instruction.END);
 		get(w, node);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF, 2);
-		w.write(Instruction.END);
 		// newc = cons(car(node), nil)
 		get(w, node);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -4081,28 +4080,20 @@ final class WasmStringRuntimeBuilder {
 		get(w, head);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // refused
-		// len = the number of conses; refuse
-		get(w, 0);
-		set(w, node);
-		i32(w, 0);
-		set(w, len);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		get(w, node);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, 1);
-		emitCdr(w, node);
-		set(w, node);
-		get(w, len);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		set(w, len);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		refuse.run();
+	}
+
+	// The refusal of a range the list in param 0 cannot supply. Its length, which the
+	// report names, is _seq_len's: a dotted list is refused there, whatever its range.
+	private static void emitListBoundsError(WasmWriter w, boolean ehMode,
+			WasmLispCompiler.StringTable.@Nullable StringEntry boundsForLength, int len) {
+		if (ehMode) {
+			get(w, 0);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_SEQ_LEN);
+			WasmEmitHelper.castI31GetS(w);
+			set(w, len);
+		}
+		emitSubseqBoundsError(w, ehMode, boundsForLength, "list", len);
 	}
 
 	/**
@@ -4111,10 +4102,11 @@ final class WasmStringRuntimeBuilder {
 	 * vector is measured by {@code _seq_len} and its range tested as {@code _subseq}
 	 * tests one; a list is walked only as far as the larger bound, after a negative start
 	 * or a start past a given end is refused, and counted whole only on the way to the
-	 * report. A refusal is {@code subseq}'s -- {@code _subseq_bad} with the sequence's
-	 * kind in EH mode, a bare {@code unreachable} outside it. The bounds are params 1 and
-	 * 2 as given (the end nil for the length), which is what the report reads;
-	 * {@code seq} is a sequence the caller has checked.
+	 * report, where a dotted one is {@code _seq_len}'s type-error. A refusal is
+	 * {@code subseq}'s -- {@code _subseq_bad} with the sequence's kind in EH mode, a bare
+	 * {@code unreachable} outside it. The bounds are params 1 and 2 as given (the end nil
+	 * for the length), which is what the report reads; {@code seq} is a sequence the
+	 * caller has checked.
 	 * @param ehMode whether the module is in EH mode
 	 * @param boundsForLength {@code " for string of length "}, non-null exactly when
 	 * {@code ehMode}
@@ -4226,28 +4218,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // refused
-		// len = the number of conses; the list report
-		get(w, 0);
-		set(w, node);
-		i32(w, 0);
-		set(w, len);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		get(w, node);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, 1);
-		emitCdr(w, node);
-		set(w, node);
-		get(w, len);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		set(w, len);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		emitSubseqBoundsError(w, ehMode, boundsForLength, "list", len);
+		emitListBoundsError(w, ehMode, boundsForLength, len);
 		w.write(Instruction.END); // done
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ);

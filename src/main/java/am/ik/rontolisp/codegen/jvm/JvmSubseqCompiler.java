@@ -220,9 +220,7 @@ final class JvmSubseqCompiler {
 		m.iload(walkedSlot);
 		m.iload(endSlot);
 		m.if_icmpge(done);
-		m.aload(nodeSlot);
-		m.instanceOf(ctx.objectArrayClass);
-		m.ifeq(bad);
+		emitUnlessCons(ctx, nodeSlot, bad);
 		m.aload(nodeSlot);
 		m.checkcast(ctx.objectArrayClass);
 		m.iconst_1();
@@ -240,22 +238,22 @@ final class JvmSubseqCompiler {
 	}
 
 	// _ckBoundsBad over the same parameters: the bounds report of the sequence's kind,
-	// a list counted whole for its length, left on the stack for the site to throw.
+	// left on the stack for the site to throw. A list is counted whole for its length,
+	// which refuses a dotted one.
 	private static void emitCheckBoundsReport(JvmLispCompiler.Ctx ctx, String className) {
 		MethodCode m = ctx.body;
 		JvmOperandTypeRuntime.SubseqRuntime runtime = runtime(ctx);
 		int lenSlot = ctx.allocTemp();
-		int nodeSlot = ctx.allocTemp();
 		MethodCode.Label list = m.newLabel();
 		MethodCode.Label vector = m.newLabel();
 		MethodCode.Label done = m.newLabel();
+		emitLength(ctx, className);
+		m.istore(lenSlot);
 		m.aload(0);
 		m.ifnull(list);
 		m.aload(0);
 		m.instanceOf(ctx.objectArrayClass);
 		m.ifne(list);
-		emitLength(ctx, className);
-		m.istore(lenSlot);
 		JvmStringpCompiler.emitStringpCheck(ctx, 0);
 		m.ifnull(vector);
 		runtime.emitReport(m, 1, 2, lenSlot, " for string of length ");
@@ -264,31 +262,21 @@ final class JvmSubseqCompiler {
 		runtime.emitReport(m, 1, 2, lenSlot, " for vector of length ");
 		m.goto_(done);
 		m.labelBinding(list);
-		m.iconst_0();
-		m.istore(lenSlot);
-		m.aload(0);
-		m.astore(nodeSlot);
-		MethodCode.Label count = m.newLabel();
-		MethodCode.Label counted = m.newLabel();
-		m.labelBinding(count);
-		m.aload(nodeSlot);
-		m.instanceOf(ctx.objectArrayClass);
-		m.ifeq(counted);
-		m.aload(nodeSlot);
-		m.checkcast(ctx.objectArrayClass);
-		m.iconst_1();
-		m.aaload();
-		m.astore(nodeSlot);
-		m.iinc(lenSlot, 1);
-		m.goto_(count);
-		m.labelBinding(counted);
 		runtime.emitReport(m, 1, 2, lenSlot, " for list of length ");
 		m.labelBinding(done);
 	}
 
-	// Pushes the int length of the string or vector in parameter 0, through the
-	// program's own length helper (the packed-array dispatch when it has one, as
-	// JvmLengthCompiler picks).
+	// Branches to miss unless the value in the slot is a cons: nil, or a dotted list's
+	// tail.
+	private static void emitUnlessCons(JvmLispCompiler.Ctx ctx, int slot, MethodCode.Label miss) {
+		ctx.body.aload(slot);
+		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.IS_CONS));
+		ctx.body.ifeq(miss);
+	}
+
+	// Pushes the int length of the sequence in parameter 0, through the program's own
+	// length helper (the packed-array dispatch when it has one, as JvmLengthCompiler
+	// picks), which refuses a dotted list.
 	private static void emitLength(JvmLispCompiler.Ctx ctx, String className) {
 		String method = ctx.usesIntArray ? JvmIntArrayRuntimeBuilder.LENGTH
 				: ctx.usesFloatArray ? JvmFloatArrayRuntimeBuilder.LENGTH : JvmLengthRuntimeBuilder.METHOD;
@@ -532,7 +520,7 @@ final class JvmSubseqCompiler {
 		// node = seq
 		asm.aload(seqSlot);
 		asm.astore(nodeSlot);
-		// skip the first `start` cells: i = 0; while (i < start) { if (node == null)
+		// skip the first `start` cells: i = 0; while (i < start) { if (node is no cons)
 		// the list is shorter than start; node = cdr }
 		MethodCode.Label skipLoop = asm.newLabel();
 		MethodCode.Label skipDone = asm.newLabel();
@@ -542,8 +530,7 @@ final class JvmSubseqCompiler {
 		asm.iload(iSlot);
 		asm.iload(startSlot);
 		asm.if_icmpge(skipDone);
-		asm.aload(nodeSlot);
-		asm.ifnull(listBad);
+		emitUnlessCons(ctx, nodeSlot, listBad);
 		asm.aload(nodeSlot);
 		asm.checkcast(ctx.objectArrayClass);
 		asm.loadConstant(1);
@@ -564,20 +551,19 @@ final class JvmSubseqCompiler {
 		MethodCode.Label doBody = asm.newLabel();
 		MethodCode.Label toEnd = asm.newLabel();
 		asm.labelBinding(buildLoop);
-		// to the end (end nil): stop at the last cell; up to end: stop at end, and a
-		// list that runs out first is shorter than end
+		// stop at a given end, or without one at nil; another node that is no cons is a
+		// list shorter than end, or a dotted one
 		asm.aload(2);
 		asm.ifnull(toEnd);
 		asm.iload(iSlot);
 		asm.iload(endSlot);
 		asm.if_icmpge(buildDone);
-		asm.aload(nodeSlot);
-		asm.ifnull(listBad);
 		asm.goto_(doBody);
 		asm.labelBinding(toEnd);
 		asm.aload(nodeSlot);
 		asm.ifnull(buildDone);
 		asm.labelBinding(doBody);
+		emitUnlessCons(ctx, nodeSlot, listBad);
 		// newcons = new Object[2]; newcons[0] = node[0]; newcons[1] = null
 		asm.loadConstant(2);
 		asm.anewarray(ctx.objectClass);
@@ -622,26 +608,11 @@ final class JvmSubseqCompiler {
 		asm.astore(resultSlot);
 		asm.goto_(doneLabel);
 
-		// The refusal: only now is the whole list counted, for the report's length.
+		// The refusal: only now is the whole list counted, for the report's length, and
+		// a dotted one refused.
 		asm.labelBinding(listBad);
-		asm.loadConstant(0);
+		emitLength(ctx, className);
 		asm.istore(lenSlot);
-		asm.aload(seqSlot);
-		asm.astore(nodeSlot);
-		MethodCode.Label countLoop = asm.newLabel();
-		MethodCode.Label countDone = asm.newLabel();
-		asm.labelBinding(countLoop);
-		asm.aload(nodeSlot);
-		asm.instanceOf(ctx.objectArrayClass);
-		asm.ifeq(countDone);
-		asm.aload(nodeSlot);
-		asm.checkcast(ctx.objectArrayClass);
-		asm.loadConstant(1);
-		asm.aaload();
-		asm.astore(nodeSlot);
-		asm.iinc(lenSlot, 1);
-		asm.goto_(countLoop);
-		asm.labelBinding(countDone);
 		emitBoundsError(asm, runtime(ctx), new Bounds(1, 2, lenSlot, "list"));
 
 		asm.labelBinding(doneLabel);

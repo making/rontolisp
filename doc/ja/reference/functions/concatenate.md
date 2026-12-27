@@ -10,6 +10,8 @@
 
 ベクタ系の `result-type` が `character` を指定している場合 -- `'(vector character)` -- 代わりに文字列を構築します。これは `make-array` の `:element-type 'character` が作るものと同じ表現です。
 
+`'list` または `'vector` の結果にドット対リストの引数を渡すと、末尾の値を datum、`LIST` を expected type とする `type-error` を通知します。
+
 ```lisp
 (concatenate 'string "foo" "bar") ; => "foobar"
 (concatenate 'string "a" '(#\b #\c) nil "d") ; => "abcd"
