@@ -5422,7 +5422,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * Whether the instances of a type are structures alone, of the classes under it: a
 	 * class's, or an interface's no lambda, array or value of an intrinsic class is one
 	 * of ({@link #interfaceTest}'s other arms). Its class object's test of an instance is
-	 * then read off the classes above the value's ({@link JavaClasses#testsByClass}).
+	 * then read off the classes above the value's, as an array type's is
+	 * ({@link JavaClasses#testsByClass}).
 	 */
 	private boolean structuresOnly(ClassType type) {
 		JavaClass declaration = type.declaration();
@@ -8185,7 +8186,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The names of the array types an array of a type is an instance of, its own first:
 	 * the arrays of its element type's supertypes, {@code Object[]} for an array of
-	 * arrays.
+	 * arrays -- which is one of {@code Cloneable} and of {@code Serializable} too, as a
+	 * test of either tells by the dimensions ({@code %java-array-is-above}).
 	 */
 	private List<String> arraySupertypes(ArrayType array) {
 		JavaType element = this.types.erased(array.element());
@@ -8321,45 +8323,64 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * recorded, or the static type's when it is an array type.
 	 */
 	private LispVal arrayTest(LispVal value, JavaType from, ArrayType to, int pos) {
-		JavaType innermost = to;
-		while (innermost instanceof ArrayType nested) {
-			innermost = this.types.erased(nested.element());
-		}
+		JavaType innermost = innermost(to);
 		if (innermost instanceof ClassType named && REFLECTION_INTERFACES.contains(named.declaration().name)
 				&& !this.classes.reflectionInterfacesNamed) {
 			// the arrays of reflection's classes record those interfaces from now on
 			this.classes.reflectionInterfacesNamed = true;
 			this.classes.changed();
 		}
-		JavaType source = this.types.erased(this.types.upward(from));
-		if (!(source instanceof ArrayType) && !source.equals(this.objectType)
-				|| source instanceof ArrayType array && !castable(array, to)) {
+		if (!castable(from, to)) {
 			throw error(pos, "incompatible types: " + from + " cannot be converted to " + to);
 		}
+		JavaType source = this.types.erased(this.types.upward(from));
 		if (!(source instanceof ArrayType) && elementSpecifier(to.element()) instanceof LispVal element
 				&& to.element() != Primitive.SHORT && to.element() != Primitive.CHAR) {
 			return call("typep", value, quote(list(cl("simple-array"), element, list(cl("*")))));
 		}
 		asksArrayTypes();
-		return runtimeCall("array-is", value, string(descriptor(to)),
-				source instanceof ArrayType array ? quote(arrayClass(array)) : NIL);
+		LispVal fallback = source instanceof ArrayType array ? quote(arrayClass(array)) : NIL;
+		String name = descriptor(to);
+		return isAboveArrays(innermost)
+				? runtimeCall("array-is-above", value, string(name), integer(name.indexOf('L')), fallback)
+				: runtimeCall("array-is", value, string(name), fallback);
 	}
 
-	/** Whether a cast can take a value of one array type to another. */
-	private boolean castable(ArrayType from, ArrayType to) {
-		JavaType a = this.types.erased(from.element());
-		JavaType b = this.types.erased(to.element());
-		if (a.isPrimitive() || b.isPrimitive()) {
-			return a.equals(b);
+	/** The erased element type of an array's innermost arrays; any other type itself. */
+	private JavaType innermost(JavaType type) {
+		JavaType innermost = this.types.erased(type);
+		while (innermost instanceof ArrayType array) {
+			innermost = array.element();
 		}
-		if (a instanceof ArrayType inner && b instanceof ArrayType other) {
-			return castable(inner, other);
+		return innermost;
+	}
+
+	private static boolean isAboveArrays(JavaType type) {
+		return type instanceof ClassType named && JavaTypes.isAboveArrays(named.declaration());
+	}
+
+	/**
+	 * Whether a cast can take a value of one type to another, their arguments aside (JLS
+	 * 5.5.1): of a type variable or an intersection as of each of its bounds, of an array
+	 * as of its elements, to and from no class or interface but those above every array.
+	 */
+	private boolean castable(JavaType from, JavaType to) {
+		if (from instanceof Variable variable) {
+			return isOpen(from) || variable.parameter().bounds.stream().allMatch(bound -> castable(bound, to));
 		}
-		if (a instanceof ArrayType || b instanceof ArrayType) {
-			return a.equals(this.objectType) || b.equals(this.objectType);
+		if (to instanceof Variable) {
+			return castable(to, from);
 		}
-		return ((ClassType) a).declaration().isInterface || ((ClassType) b).declaration().isInterface || isSubtype(a, b)
-				|| isSubtype(b, a);
+		if (from.isPrimitive() || to.isPrimitive()) {
+			return from.equals(to);
+		}
+		if (from instanceof ArrayType source && to instanceof ArrayType target) {
+			return castable(source.element(), target.element());
+		}
+		JavaType a = this.types.erased(from);
+		JavaType b = this.types.erased(to);
+		return isSubtype(a, b) || isSubtype(b, a)
+				|| !(a instanceof ArrayType) && !(b instanceof ArrayType) && (isInterface(a) || isInterface(b));
 	}
 
 	/**
@@ -10104,11 +10125,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (left.constant() instanceof String a && right.constant() instanceof String b) {
 				return constant(a.equals(b) == operator.equals("=="));
 			}
-			JavaType a = this.types.erased(this.types.upward(left.type()));
-			JavaType b = this.types.erased(this.types.upward(right.type()));
 			if (!isOpen(left.type()) && !isOpen(right.type())
-					&& (!isSubtype(a, b) && !isSubtype(b, a) && !(isInterface(a) || isInterface(b))
-							|| distinctArguments(left.type(), right.type()))) {
+					&& (!castable(left.type(), right.type()) || distinctArguments(left.type(), right.type()))) {
 				throw error(pos, "incomparable types: " + left.type() + " and " + right.type());
 			}
 			// a box is its value, so two boxes of one value are one object: what the
@@ -13290,7 +13308,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					runtimeCall("array-class-name", object.form(), quote(arrayClass(array)), qualified ? T : NIL),
 					erased, false);
 		}
-		if (erased.equals(this.objectType)) {
+		if (erased instanceof ClassType named && holdsArrays(named.declaration())) {
 			asksArrayTypes();
 		}
 		LispSymbol name = qualified ? CLASS_NAME : SIMPLE_NAME;
@@ -14815,8 +14833,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** Whether a value typed by a class can be an array: every array is such a value. */
 	private boolean holdsArrays(JavaClass declaration) {
-		return declaration == this.objectType.declaration() || declaration.name.equals("java.io.Serializable")
-				|| declaration.name.equals("java.lang.Cloneable");
+		return declaration == this.objectType.declaration() || JavaTypes.isAboveArrays(declaration);
 	}
 
 	/**
@@ -17415,9 +17432,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispSymbol record = new LispSymbol("%a");
 		LispVal name = call("car", call("cdr", record));
 		LispVal test = NIL;
-		if (reached.contains("isInstance") || reached.contains("cast")) {
+		if ((reached.contains("isInstance") || reached.contains("cast")) && !testsByClass()) {
+			asksArrayTypes();
 			LispSymbol value = new LispSymbol("%v");
-			test = list(cl("lambda"), list(value), runtimeCall("array-is", value, name, NIL));
+			// one of what is above every array, where the program names its class object
+			boolean named = this.session != null
+					|| this.classes.heldValues.stream().anyMatch(held -> isAboveArrays(innermost(held)));
+			test = list(cl("lambda"), list(value),
+					named ? runtimeCall("array-is-made", value, name) : runtimeCall("array-is", value, name, NIL));
 		}
 		Method constructor = constructors(this.classes.library(CLASS)).get(0);
 		reach(constructor);
@@ -18131,7 +18153,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				return list(CLASS_ENCLOSING, call.argument(0));
 			case 51: {
 				// a class object's test of an instance: its function, else (testsByClass)
-				// the classes above the class of the value's structure
+				// the classes above the value's
 				if (!testsByClass() && !lambdasClassed()) {
 					return call("if", madeCall(call("funcall", call.argument(0), call.argument(1))), T, NIL);
 				}
@@ -18146,9 +18168,17 @@ final class JavaLowering implements JavaEmitter.Context {
 										: call("eq", list(LAMBDA_CLASS_OF, call.argument(1)), call.argument(2)))));
 			}
 			case 52: {
-				LispVal found = runtimeCall("class-of-tag", list(cl("%obj-tag"), call.argument(0)), CLASSES_BY_TAG);
-				// a lambda's structure is of its class
-				return !lambdasClassed() ? found : call("or", found, list(LAMBDA_CLASS_OF, call.argument(0)));
+				LispVal value = call.argument(0);
+				List<LispVal> found = new ArrayList<>(
+						List.of(cl("or"), runtimeCall("class-of-tag", list(cl("%obj-tag"), value), CLASSES_BY_TAG)));
+				if (lambdasClassed()) {
+					// a lambda's structure is of its class
+					found.add(list(LAMBDA_CLASS_OF, value));
+				}
+				// an array's class, which a program making that table can ask of any
+				found.add(call("and", call("vectorp", value), call("not", call("stringp", value)),
+						call("not", call("array-has-fill-pointer-p", value)), list(ARRAY_CLASS, value, NIL)));
+				return list(found);
 			}
 			case 53:
 				// no list has a class in a program that writes none and declares none
@@ -24692,8 +24722,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		LispVal test = NIL;
-		if ((reached.contains("isInstance") || reached.contains("cast"))
-				&& !(testsByClass() && type instanceof ClassType named && structuresOnly(named))) {
+		boolean byClass = testsByClass()
+				&& (type instanceof ArrayType || type instanceof ClassType named && structuresOnly(named));
+		if ((reached.contains("isInstance") || reached.contains("cast")) && !byClass) {
 			// a primitive type and a class holding no value have no instance
 			boolean held = type instanceof ArrayType || type instanceof ClassType named
 					&& !named.declaration().annotationValueOnly && (!named.declaration().intrinsic
@@ -24748,7 +24779,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			return true;
 		}
 		for (JavaType held : this.classes.classValues) {
-			if (held instanceof ClassType named && REFLECTION_INTERFACES.contains(named.declaration().name)) {
+			if (innermost(held) instanceof ClassType named
+					&& REFLECTION_INTERFACES.contains(named.declaration().name)) {
 				return true;
 			}
 		}

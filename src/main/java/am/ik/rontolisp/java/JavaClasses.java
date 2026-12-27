@@ -685,9 +685,10 @@ final class JavaClasses {
 	boolean arrayTypesMade;
 
 	/**
-	 * Whether a class object whose instances are structures alone has no test of an
-	 * instance of its own ({@code Class.isInstance} and {@code cast} read the value's
-	 * class off its structure's tag and walk the classes above it): where the program
+	 * Whether the class object of an array type, and one whose instances are structures
+	 * alone, has no test of an instance of its own ({@code Class.isInstance} and
+	 * {@code cast} find the value's class -- a structure's by its tag, an array's as
+	 * {@code getClass()} does -- and walk the classes above it): where the program
 	 * reaches one of the two, the table of the classes by tag is made and the class
 	 * objects list their interfaces ({@code isAssignableFrom}, {@code getInterfaces}).
 	 */
@@ -3203,6 +3204,11 @@ final class JavaClasses {
 					SourceLocation.at(unit.source().file(), pos, unit.source().text()), NO_CLASS, imported.name());
 		}
 		return error(unit.source(), pos, junit != null ? junit : "cannot find symbol: variable " + name);
+	}
+
+	/** The table's class of a qualified name, or {@code null}: no file is read for it. */
+	@Nullable JavaClass inTable(String name) {
+		return this.classes.get(name);
 	}
 
 	/** The class of a qualified name: one declared already, or one of the library. */

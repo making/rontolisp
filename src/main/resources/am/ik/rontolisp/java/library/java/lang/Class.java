@@ -1007,8 +1007,8 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // whether VALUE is an instance of TYPE by its function TEST; where the lowering leaves
-    // a class object whose instances are structures alone none (TEST null), whether the
-    // class of VALUE's structure is TYPE or under it
+    // an array type's class object, or one whose instances are structures alone, none (TEST
+    // null), whether the class of VALUE is TYPE or under it
     private static native boolean test0(Object test, Object value, Class<?> type);
 
     private static boolean structureUnder(Class<?> type, Object value) {
@@ -1016,8 +1016,8 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return of != null && type.isAssignableFrom(of);
     }
 
-    // the class object of the class of a structure, found by its tag; null for any other
-    // value
+    // the class object of the class of a structure, found by its tag, or of an array; null
+    // for any other value
     private static native Class<?> structureClass0(Object value);
 
     private static native Object[] constants0(Object constants);
