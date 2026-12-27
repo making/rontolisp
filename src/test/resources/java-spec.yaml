@@ -610,6 +610,15 @@ cases:
               }
           }
 
+          interface Source { Object get(); }
+          static class Texts implements Source { public String[] get() { return new String[] { "n" }; } }
+          static abstract class Above { abstract Object[] rows(); }
+          static class Under extends Above { String[] rows() { return new String[] { "r" }; } }
+          static class Longs implements Supplier<Object> { public long[] get() { return new long[] { 5 }; } }
+          interface Made<T> { T made(); }
+          record Held(String[] made) implements Made<String[]> { }
+          static String is(Object o) { return o.getClass().getName() + " " + (o instanceof String[]); }
+
           public static void main(String[] args) {
               int[] ints = new int[3];
               long[] longs = new long[2];
@@ -690,6 +699,11 @@ cases:
               } catch (RuntimeException e) {
                   System.out.println(e);
               }
+              Source source = new Texts();
+              Above above = new Under();
+              Supplier<Object> suppliers = new Longs();
+              Made<?> held = new Held(new String[] { "h" });
+              System.out.println(is(source.get()) + "; " + is(above.rows()) + "; " + is(suppliers.get()) + "; " + is(held.made()));
           }
       }
     expected: |
@@ -704,6 +718,7 @@ cases:
       -1 -7-2 -2 -56 25531 nono true 0.1-165535
       Index 3 out of bounds for length 3
       java.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 8
+      [Ljava.lang.String; true; [Ljava.lang.String; true; [J false; [Ljava.lang.String; true
   # while, do, for and the enhanced for; break and continue leave a block only a body
   # with that exit is wrapped in; a local declared with no value is assigned on every
   # path.
