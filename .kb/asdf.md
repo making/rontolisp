@@ -24,8 +24,9 @@ an absent name stops the whole file at READ, even on a line never reached (prove
   than the image pair are refusals ("Building an executable").
 - **Who carries what**: the interpreter evaluates `asdf.lisp` and every stub on the first ASDF name. A
   compile path splices `asdf.lisp`, the stubs the program names (read off a RESOLVED copy,
-  `mentionedMembers`) and the registry. `LibraryDefunPruner` may prune `asdf.lisp`'s defuns
-  (`mayDefine`) except `LOWERING_TARGETS`; `defclass`/`defgeneric`/`defmethod` are roots.
+  `mentionedMembers`) and the registry. `LibraryDefunPruner` prunes `asdf.lisp`'s definitions, the
+  classes, generics and methods among them (`mayDefine`); a component marker roots the
+  `LOWERING_TARGETS`.
 - **Metadata**: `LispSystem.metadata` keeps options as written; a `#.` in them is never evaluated, so the
   reader answers nil where real ASDF has the value (usually a README read). Baked only for a program
   naming a reader (`METADATA_READERS`).
@@ -869,7 +870,7 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   (`.kb/adjustable-arrays.md`).
 - **s-sql** — ci-spec `s-sql-enablement-language-group`; quickload MANUAL; identical on ALL FOUR (its
   cl-postgres socket chain lowers through `LispMacroExpander.callTimeUnsupportedStub` on Preview 1: the
-  pruner cannot drop a defmethod-anchored chain, `LibraryDefunPruner.definitionName`). Replay rule: a
+  pruner cannot drop a defmethod-anchored chain, `BundledDefinitions.definitionName`). Replay rule: a
   top-level `(let (...) <definitions only>)` is evaluated WHOLE at macro time
   (`UserMacroExpander.registerMacroTimeDefinitions`; ~230 `expand-sql-op` defmethods over one closure).
 - **postmodern** — `PostmodernE2eTest` (opt-in `RONTOLISP_POSTGRES_E2E=1`); ci-spec

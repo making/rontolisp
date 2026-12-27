@@ -321,7 +321,21 @@ public final class FormatRenderer {
 		return false;
 	}
 
-	private static final String PRETTY_LAYOUT = "%PP-LAYOUT";
+	/** The pretty printer's layout, which the renderer's real pretty arms call. */
+	public static final String PRETTY_LAYOUT = "%PP-LAYOUT";
+
+	/**
+	 * What {@link #prettyDefuns()} name of the pretty printer: a program that defines the
+	 * layout gets them, so it has to define these too.
+	 * @return the names, variables among them
+	 */
+	public static List<String> prettyPrinterNames() {
+		return SymbolCensus.apart(prettyDefuns())
+			.names()
+			.stream()
+			.filter(name -> name.startsWith(LispNames.PP_PREFIX))
+			.toList();
+	}
 
 	/**
 	 * Whether any string literal in the program spells a directive whose literal

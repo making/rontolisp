@@ -422,7 +422,7 @@ public final class AsdfRuntimeLibrary {
 	 * @return {@code false} when no form of the runtime can define it
 	 */
 	public static boolean mayDefine(String name) {
-		return name.startsWith("ASDF") || name.startsWith("%ASDF");
+		return name.startsWith("ASDF") || name.startsWith("%ASDF") || LispNames.QL_QUICKLOAD.equals(name);
 	}
 
 	/**
@@ -500,35 +500,17 @@ public final class AsdfRuntimeLibrary {
 	}
 
 	/**
-	 * The forms whose names {@code LibraryDefunPruner} may drop when nothing reaches
-	 * them. A stub is spliced only for a program naming it, so none is here.
-	 * @return the forms to collect the names of
+	 * What a compile path may splice of the runtime, which {@code LibraryDefunPruner}
+	 * drops where nothing reaches it. What {@link #process} generates per program is not
+	 * here: its names begin with {@code %ASDF-}.
+	 * @return the definitions
 	 */
 	public static List<LispVal> prunableForms() {
-		List<LispVal> forms = new ArrayList<>();
-		for (LispVal form : coreForms()) {
-			if (!isLoweringTarget(form)) {
-				forms.add(form);
-			}
-		}
+		List<LispVal> forms = new ArrayList<>(coreForms());
 		forms.addAll(searchForms());
-		for (LispVal form : seamForms()) {
-			if (!isLoweringTarget(form)) {
-				forms.add(form);
-			}
-		}
+		forms.addAll(stubsFor(definitions().stubs().keySet()));
+		forms.addAll(seamForms());
 		return List.copyOf(forms);
-	}
-
-	/**
-	 * Whether a runtime form defines what a compiler's lowering of a component bracket
-	 * calls ({@code SplicedComponentGroups}), which happens after the pruner has run and
-	 * so is a reference it cannot see.
-	 */
-	private static boolean isLoweringTarget(LispVal form) {
-		return form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
-				&& rest.car() instanceof LispSymbol defined
-				&& SplicedComponentGroups.LOWERING_TARGETS.contains(defined.name());
 	}
 
 	/**

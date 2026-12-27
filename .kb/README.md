@@ -153,7 +153,7 @@ invariants and test names is at its resting size.
 - [pure-builtin-fold.md](pure-builtin-fold.md) -- compile-time fold of pure built-ins over literal arguments, and what is deliberately out
 - [toplevel-statement-values.md](toplevel-statement-values.md) -- a top-level form, or a non-final body form, is a statement; nothing may be emitted only to be dropped (docstrings, `declare`)
 - [compile-time-boundp.md](compile-time-boundp.md) -- `(boundp 'name)` over a literal symbol decided at compile time; a probe it leaves open reads the variable without the eval mirror
-- [library-defun-pruning.md](library-defun-pruning.md) -- AST pruning of spliced library defuns, rontolisp's own and ASDF-spliced; the JVM-lived parse caches the splice reads from
+- [library-defun-pruning.md](library-defun-pruning.md) -- AST pruning of the definitions no live form reaches (the spliced libraries', a system's, the program's own); the JVM-lived parse caches the splice reads from
 - [emitted-output-determinism.md](emitted-output-determinism.md) -- the same program compiles to the same bytes on every run
 - [default-run-path.md](default-run-path.md) -- flagless `rontolisp app.lisp` runs the interpreter by decision
 - [ir-dump.md](ir-dump.md) -- `--dump-ir` is a compile stopped after the front end: the IR of the target `-o` and its flags name (none: a `.wasm` flag's, `--native`'s or a `.class`'s), nothing written; why the dump is not the same for every target, measured
