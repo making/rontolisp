@@ -881,7 +881,8 @@ their expansions are unchanged, byte for byte. In restart mode each establishes 
 restart and loops with `tagbody`/`go`: the clause stores the supplied value into the place with
 `setf` -- a place of a setf expander of the program by the store the walk left beside it
 ([user-setf-places.md](user-setf-places.md)) -- and retries. A place `setf` cannot store (`quote`,
-`function`, a literal, a keyword) keeps the lite expansion, as does an `assert` with no places.
+`function`, a literal, a keyword, the `funcall` a call of a local function has become, whether or not
+its `(setf name)` is local too) keeps the lite expansion, as does an `assert` with no places.
 
 - `ccase`/`ctypecase`: the no-match error is a `type-error` whose `:datum` is the key and
   `:expected-type` the `(member ...)` of all clause keys / `(or ...)` of the clause types, its

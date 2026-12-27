@@ -74,6 +74,7 @@ import am.ik.rontolisp.compiler.ShadowedBuiltins;
 import am.ik.rontolisp.compiler.SequenceIoNarrowing;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StreamDesignators;
+import am.ik.rontolisp.compiler.ReportTexts;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.JvmExportDirective;
 import am.ik.rontolisp.compiler.WasmImportDirective;
@@ -1407,6 +1408,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
+		// The passes below rewrite what a check-type and an assert hold; their reports
+		// name it as it is here (compiler/ReportTexts).
+		program = ReportTexts.process(program);
 		// A stream operator's argument is a stream (compiler/StreamOperandChecks).
 		StreamOperandChecks.Result streamChecks = StreamOperandChecks.process(program);
 		program = streamChecks.program();
