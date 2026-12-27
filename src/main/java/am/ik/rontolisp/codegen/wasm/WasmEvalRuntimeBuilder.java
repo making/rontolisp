@@ -117,6 +117,8 @@ final class WasmEvalRuntimeBuilder {
 	 * @param globalSymbolMacros whether {@code define-symbol-macro} can define a name
 	 * @param setfForms whether the module carries the dispatch over the program's
 	 * {@code (setf name)} functions
+	 * @param namesFunctions whether a {@code function} asks for the form of what it names
+	 * ({@link LispNames#EVAL_FUNCTION_NAMED})
 	 * @param directiveRows the package directives whose rows the run-time macro table
 	 * holds, which their nil arms then leave to
 	 * @param dispatched the built-ins the program defines a method on
@@ -126,11 +128,11 @@ final class WasmEvalRuntimeBuilder {
 	record EvalHooks(int valueChannel, boolean runTimeMacros, boolean expansion, boolean placeExpansion,
 			boolean macroPlaces, boolean specialLet, boolean specialLambda, boolean defunLambda, boolean malformed,
 			boolean orderedStores, boolean localFunctions, boolean localMacros, boolean symbolMacros,
-			boolean globalSymbolMacros, boolean setfForms, java.util.Set<String> directiveRows,
+			boolean globalSymbolMacros, boolean setfForms, boolean namesFunctions, java.util.Set<String> directiveRows,
 			java.util.Set<String> dispatched) {
 
 		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, false,
-				false, false, false, false, false, java.util.Set.of(), java.util.Set.of());
+				false, false, false, false, false, false, java.util.Set.of(), java.util.Set.of());
 
 		/**
 		 * What the arm answering {@code op} without asking the registry compares the
@@ -243,6 +245,49 @@ final class WasmEvalRuntimeBuilder {
 		i32(w, offset);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.BR_IF, depth);
+	}
+
+	/**
+	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form that binds or
+	 * assigns what a slot holds, where that is no variable.
+	 */
+	private static void emitNoVariableReturn(WasmWriter w, SpecialFormOffsets off, boolean identityHash, int formSlot,
+			int nameSlot) {
+		w.write(Instruction.BLOCK, 0x40); // it is one
+		w.write(Instruction.BLOCK, 0x40); // it is none
+		getLocal(w, nameSlot);
+		refTest(w, WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 0);
+		getLocal(w, nameSlot);
+		refCast(w, WasmLispCompiler.TYPE_STRING);
+		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
+		i32(w, off.of("T"));
+		w.write(Instruction.I32_NE);
+		w.write(Instruction.BR_IF, 1);
+		w.write(Instruction.END);
+		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+	}
+
+	/**
+	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form where a slot that
+	 * has to hold a list that is not empty does not; falls through in a program whose
+	 * forms never are one.
+	 */
+	private static void emitNoConsReturn(WasmWriter w, SpecialFormOffsets off, EvalHooks hooks, boolean identityHash,
+			int formSlot, int slot) {
+		if (!hooks.malformed()) {
+			return;
+		}
+		getLocal(w, slot);
+		refTest(w, WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
 	}
 
 	/** Returns the value stored nowhere, or signals where the program reports it. */
@@ -1129,6 +1174,7 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, BINDCUR);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.BR_IF, 1);
+		emitNoConsReturn(w, off, hooks, identityHash, VAL, BINDCUR);
 		emitCarOf(w, BINDCUR);
 		setLocal(w, TMP); // name, (name) or (name value)
 		getLocal(w, TMP);
@@ -1142,6 +1188,7 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
+		emitNoConsReturn(w, off, hooks, identityHash, VAL, NEWCELL);
 		emitEvalCar(w, NEWCELL, ENV);
 		setLocal(w, NEWCELL);
 		w.write(Instruction.END);
@@ -1151,6 +1198,9 @@ final class WasmEvalRuntimeBuilder {
 		emitNull(w);
 		setLocal(w, NEWCELL);
 		w.write(Instruction.END);
+		if (hooks.malformed()) {
+			emitNoVariableReturn(w, off, identityHash, VAL, ARGHEAD);
+		}
 		getLocal(w, ARGHEAD);
 		getLocal(w, NEWCELL);
 		WasmEmitHelper.emitNewCons(w, identityHash);
@@ -1266,8 +1316,14 @@ final class WasmEvalRuntimeBuilder {
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 		}
-		// non-symbol designator (a lambda form): evaluate it
-		getLocal(w, ACC);
+		// non-symbol designator (a lambda form): evaluate it, or the form of the function
+		// it names
+		if (hooks.namesFunctions()) {
+			emitCallRegistered(w, off.of(LispNames.EVAL_FUNCTION_NAMED), identityHash, ACC);
+		}
+		else {
+			getLocal(w, ACC);
+		}
 		getLocal(w, ENV);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
@@ -1289,6 +1345,7 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.END);
 		emitCarOf(w, BINDCUR);
 		setLocal(w, TMP); // clause
+		emitNoConsReturn(w, off, hooks, identityHash, VAL, TMP);
 		emitEvalCar(w, TMP, ENV);
 		setLocal(w, ACC); // test value
 		getLocal(w, ACC);
@@ -1463,6 +1520,8 @@ final class WasmEvalRuntimeBuilder {
 			getLocal(w, BINDCUR);
 			w.write(Instruction.REF_IS_NULL);
 			w.write(Instruction.BR_IF, 1);
+			emitCarOf(w, BINDCUR);
+			setLocal(w, TMP);
 			emitCdrOf(w, BINDCUR);
 			setLocal(w, BINDCUR);
 			getLocal(w, BINDCUR);
@@ -1470,6 +1529,12 @@ final class WasmEvalRuntimeBuilder {
 			w.write(Instruction.IF, 0x40);
 			emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, VAL);
 			w.write(Instruction.RETURN);
+			w.write(Instruction.END);
+			getLocal(w, OFF);
+			i32(w, off.of(LispNames.SETQ));
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.IF, 0x40);
+			emitNoVariableReturn(w, off, identityHash, VAL, TMP);
 			w.write(Instruction.END);
 			emitCdrOf(w, BINDCUR);
 			setLocal(w, BINDCUR);
@@ -2395,6 +2460,14 @@ final class WasmEvalRuntimeBuilder {
 		refCast(w, WasmLispCompiler.TYPE_STRING);
 		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
 		setLocal(w, OFF);
+		if (hooks.malformed()) {
+			getLocal(w, OFF);
+			i32(w, off.of("T"));
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.IF, 0x40);
+			emitNoPlaceReturn(w, off, hooks, identityHash, PLACE, VALUE);
+			w.write(Instruction.END);
+		}
 		// A symbol macro's binding assigns its expansion, a place like any other.
 		if (hooks.symbolMacros()) {
 			getLocal(w, OFF);

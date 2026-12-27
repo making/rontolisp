@@ -273,6 +273,24 @@ public final class LispNames {
 	public static final String EVAL_SETF_FUNCTION = "%EVAL-SETF-FUNCTION";
 
 	/**
+	 * The {@code (setf name)} function a form the program evaluated defined, nil for
+	 * none: its presence makes {@link #EVAL_SETF_FUNCTION} ask it first.
+	 */
+	public static final String EVAL_WRITTEN_SETF = "%EVAL-WRITTEN-SETF";
+
+	/**
+	 * The signal of a {@code (setf name)} function there is none of: its presence makes
+	 * {@link #EVAL_SETF_FUNCTION} end in it.
+	 */
+	public static final String EVAL_NO_SETF = "%EVAL-NO-SETF";
+
+	/**
+	 * The form of the function an eval'd {@code (function name)} answers for a name that
+	 * is no symbol: its presence makes {@code _eval} ask it.
+	 */
+	public static final String EVAL_FUNCTION_NAMED = "%EVAL-FUNCTION-NAMED";
+
+	/**
 	 * What a form expands to through a macro function written when the program ran
 	 * ({@link #MACRO_FUNCTION_WRITES}): {@code (op form env)} answers the expansion, the
 	 * form itself where {@code op} names none. Its presence makes {@code _eval} ask it

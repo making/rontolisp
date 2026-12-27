@@ -140,7 +140,7 @@ final class WasmFixnumVersioning {
 		names.retainAll(read);
 		Set<String> assigned = new HashSet<>();
 		for (LispVal copy : copied) {
-			WasmLetCompiler.collectAssignedNames(copy, assigned);
+			WasmLetCompiler.collectAssignedNames(copy, ctx, assigned);
 		}
 		names.removeAll(assigned);
 		if (names.isEmpty()) {

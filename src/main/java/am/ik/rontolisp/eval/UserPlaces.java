@@ -433,7 +433,7 @@ final class UserPlaces {
 		for (int i = 1; i < parts.size(); i++) {
 			LispVal argument = parts.get(i);
 			written.add(i == 1 && STRING_PLACES.contains(head.name()) && argument instanceof LispSymbol variable
-					&& !AssignedVariables.assigns(parts, variable.name()) ? argument : subforms.read(argument));
+					&& !AssignedVariables.assigns(parts, variable.name(), true) ? argument : subforms.read(argument));
 		}
 		LispSymbol store = this.evaluator.freshSetfTemp("new");
 		LispVal place = list(written);

@@ -5435,7 +5435,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		if (evalRunsForms) {
 			// The entry, which the eval runtime finds by name, then the segments of its
-			// name dispatch, which only it calls.
+			// name dispatch, which only it and the macro table call.
 			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames);
 			for (int i = 0; i < evalSetfRuntime.size(); i++) {
 				inject(evalSetfRuntime.get(i), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
@@ -8142,7 +8142,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO),
-					functions.containsKey(LispNames.EVAL_SETF_FORM), evalDirectiveRows(functions.keySet()),
+					functions.containsKey(LispNames.EVAL_SETF_FORM),
+					functions.containsKey(LispNames.EVAL_FUNCTION_NAMED), evalDirectiveRows(functions.keySet()),
 					runTimeDispatchers.keySet());
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
@@ -8158,6 +8159,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			if (evalHooks.setfForms()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SETF_FORM);
+			}
+			if (evalHooks.namesFunctions()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_FUNCTION_NAMED);
 			}
 			if (evalHooks.runTimeMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_RUN_TIME_MACRO);

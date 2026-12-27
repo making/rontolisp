@@ -40,7 +40,7 @@
 ;; (name init) of a binding, every shape a lambda-less binding list allows.
 (defun %eval-binding (binding)
   (if (consp binding)
-      (list (car binding) (if (cdr binding) (cadr binding) nil))
+      (list (car binding) (if (consp (cdr binding)) (cadr binding) nil))
       (list binding nil)))
 
 ;; The assignments of a do's step forms: in parallel, or in order for do*.
@@ -98,6 +98,31 @@
          (append (%eval-arguments-of (cadr place)) (cddr place)))
         (t (cdr place))))
 
+;; What stands in for those two where a form stores in a byte of a place, which is one of
+;; the arguments of the ldb, or in an (apply #'aref ...), whose function names the place
+;; (EvalMacroRows.NESTED_STAND_INS).
+(defun %eval-nested-once-place (place k)
+  (cond ((not (consp place)) place)
+        ((eq (car place) 'getf)
+         (list* (car place) (%eval-once-place (cadr place) k)
+                (%eval-once-arguments (cddr place)
+                 (+ k (length (%eval-arguments-of (cadr place)))))))
+        ((member (car place) '(ldb mask-field))
+         (list (car place) (list 'nth k '%eval-place)
+               (%eval-once-place (caddr place) (+ k 1))))
+        ((eq (car place) 'apply)
+         (list* 'apply (cadr place) (%eval-once-arguments (cddr place) k)))
+        (t (cons (car place) (%eval-once-arguments (cdr place) k)))))
+
+(defun %eval-nested-arguments-of (place)
+  (cond ((not (consp place)) nil)
+        ((eq (car place) 'getf)
+         (append (%eval-arguments-of (cadr place)) (cddr place)))
+        ((member (car place) '(ldb mask-field))
+         (cons (cadr place) (%eval-arguments-of (caddr place))))
+        ((eq (car place) 'apply) (cddr place))
+        (t (cdr place))))
+
 ;; The arguments of FORM, whose operator takes MIN to MAX of them, any number past MIN
 ;; where MAX is nil: a program-error for another count (MacroCallShapes), a dotted tail
 ;; included ("got a non-list", as SBCL's arg-count error).
@@ -146,16 +171,76 @@
                     (symbol-name (car form)) got)))
           (t (cdr form)))))
 
-;; What _eval answers for a form its own arms do not take the count of, and _store for a
-;; place that is none. A literal %program-error is a compile-time warning, so the report is
-;; a variable.
+;; ARGS, the arguments of FORM, where PIECES, the predicate over those of its operator
+;; (MacroCallShapes.Pieces), answers true of them.
+(defun %eval-shaped (form args pieces)
+  (if (funcall pieces args) args (%eval-misshapen (car form))))
+
+(defun %eval-misshapen (op)
+  (%program-error
+   (format nil "~A: malformed binding or clause" (symbol-name op))))
+
+(defun %eval-iteration-p (args)
+  (let ((head (car args)))
+    (and (consp head) (consp (cdr head)) (%eval-variable-p (car head)))))
+
+(defun %eval-variables-p (args)
+  (%eval-every-piece-p #'%eval-variable-p (car args)))
+
+(defun %eval-bindings-p (args)
+  (%eval-every-piece-p (lambda (piece)
+                         (if (consp piece)
+                             (and (listp (cdr piece))
+                                  (%eval-variable-p (car piece)))
+                             (%eval-variable-p piece))) (car args)))
+
+(defun %eval-stepped-bindings-p (args)
+  (and (listp (cadr args)) (%eval-bindings-p args)))
+
+(defun %eval-definitions-p (args)
+  (%eval-every-piece-p (lambda (piece) (and (consp piece) (consp (cdr piece))))
+                       (car args)))
+
+(defun %eval-keyed-clauses-p (args)
+  (%eval-every-piece-p (lambda (piece) (consp piece)) (cdr args)))
+
+(defun %eval-assignments-p (args)
+  (or (null args)
+      (and (%eval-variable-p (car args)) (%eval-assignments-p (cddr args)))))
+
+(defun %eval-first-place-p (args) (%eval-storable-p (car args)))
+
+(defun %eval-second-place-p (args) (%eval-storable-p (cadr args)))
+
+(defun %eval-places-p (args)
+  (or (null args)
+      (and (%eval-storable-p (car args)) (%eval-places-p (cdr args)))))
+
+(defun %eval-shifted-places-p (args) (%eval-places-p (butlast args)))
+
+;; The report of a place that is none is not the one of a binding.
+(defun %eval-storable-p (form)
+  (or (%eval-variable-p (if (consp form) (car form) form))
+      (%eval-malformed nil)))
+
+(defun %eval-every-piece-p (test pieces)
+  (or (null pieces)
+      (and (consp pieces) (funcall test (car pieces))
+           (%eval-every-piece-p test (cdr pieces)))))
+
+(defun %eval-variable-p (form) (and form (symbolp form) (not (eq form t))))
+
+;; What _eval answers for a form its own arms do not take the count or the shape of, and
+;; _store for a place that is none. A literal %program-error is a compile-time warning, so
+;; the report is a variable.
 (defun %eval-malformed (form)
   (let ((op (if (consp form) (car form) nil))
         (report "setf expects a symbol or accessor form as place"))
     (cond ((or (null op) (not (symbolp op))) (%program-error report))
           ((member op '(setq setf)) (%eval-paired form))
           ((eq op 'function) (%eval-counted form 1 1))
-          (t (%eval-counted form (if (member op '(if defun)) 2 1) nil)))))
+          (t (%eval-counted form (if (member op '(if defun)) 2 1) nil)))
+    (%eval-misshapen op)))
 
 ;; (let ((%eval-place (list args...))) FORM) over PLACES read back through %eval-once-place,
 ;; FORM built by BUILD from those places.
@@ -1598,8 +1683,10 @@
         (lexical nil)
         (inits nil)
         (k 0))
-    (dolist (form (car args))
-      (let* ((binding (%eval-binding form))
+    ;; A binding list that is none is the let arm's to report.
+    (do ((forms (car args) (cdr forms)))
+        ((not (consp forms)))
+      (let* ((binding (%eval-binding (car forms)))
              (name (car binding))
              (value (list 'nth k '%eval-inits)))
         (setq inits (cons (cadr binding) inits))
@@ -2574,6 +2661,11 @@
       (setf (aref array (car subscripts) (cadr subscripts)) value)
       (setf (aref array (car subscripts)) value)))
 
+;; What stands in for it where a form can store in an array of any other rank
+;; (EvalMacroRows.RANK_STAND_INS).
+(defun %eval-store-any-aref (value array &rest subscripts)
+  (setf (apply #'aref array subscripts) value))
+
 (defun %eval-place-svref (args value) `(%eval-store-aref ',value ,@args))
 
 (defun %eval-place-row-major-aref (args value)
@@ -2643,3 +2735,114 @@
 
 (defun %eval-store-slot-value (instance name value)
   (setf (slot-value instance name) value))
+
+;; ---- places whose row comes only where a form stores in one ----
+
+(defun %eval-place-subseq (args value) `(%eval-store-subseq ',value ,@args))
+
+(defun %eval-store-subseq (value sequence start &optional end)
+  (setf (subseq sequence start end) value))
+
+;; An array accessor's element, or what the function's own (setf name) function stores.
+(defun %eval-place-apply (args value)
+  (let ((name (cadr (car args))))
+    `(apply ',(if (member name '(aref svref bit sbit))
+                  #'%eval-store-aref
+                  (%eval-setf-function name)) ',value ,@(cdr args))))
+
+(defun %eval-place-fill-pointer (args value)
+  `(%eval-store-fill-pointer ,(car args) ',value))
+
+(defun %eval-store-fill-pointer (vector value)
+  (setf (fill-pointer vector) value))
+
+(defun %eval-place-find-class (args value)
+  `(%eval-store-find-class ',value ,@args))
+
+(defun %eval-store-find-class (value name &optional errorp environment)
+  (setf (find-class name) value))
+
+(defun %eval-place-compiler-macro-function (args value)
+  `(%eval-store-compiler-macro-function ',value ,@args))
+
+(defun %eval-store-compiler-macro-function (value name &optional environment)
+  (%set-compiler-macro-function name value))
+
+(defun %eval-place-class-name (args value)
+  `(%eval-store-class-name ,(car args) ',value))
+
+(defun %eval-store-class-name (class value) (setf (class-name class) value))
+
+;; No documentation is kept.
+(defun %eval-place-documentation (args value)
+  `(progn
+     ,@args
+     ',value))
+
+(defun %eval-place-ldb (args value) (%eval-store-byte 'dpb args value))
+
+(defun %eval-place-mask-field (args value)
+  (%eval-store-byte 'deposit-field args value))
+
+(defun %eval-store-byte (operator args value)
+  (%eval-with-places (list (cons 'ldb args))
+                     (lambda (places)
+                       (let ((place (caddr (car places))))
+                         `(progn
+                            (setf ,place
+                             (,operator ',value ,(cadr (car places)) ,place))
+                            ',value)))))
+
+;; What the PAIRS of a setf run as where a (values place...) is one of them, nil where none
+;; is: _store takes one value.
+(defun %eval-values-stores (pairs)
+  (if (%eval-values-place-p pairs)
+      (cons 'progn (%eval-each-values-store pairs))
+      nil))
+
+(defun %eval-values-place-p (pairs)
+  (and pairs
+       (or (and (consp (car pairs)) (eq (car (car pairs)) 'values))
+           (%eval-values-place-p (cddr pairs)))))
+
+(defun %eval-each-values-store (pairs)
+  (if pairs
+      (cons (if (%eval-values-place-p (list (car pairs)))
+                (%eval-with-places (cdr (car pairs))
+                                   (lambda (places)
+                                     `(let ((%eval-values
+                                             ,(%eval-values-form (cadr pairs))))
+                                        ,@(%eval-parallel-places places 0)
+                                        (values
+                                         ,@(%eval-nth-values places 0)))))
+                (list 'setf (car pairs) (cadr pairs)))
+            (%eval-each-values-store (cddr pairs)))
+      nil))
+
+(defun %eval-nth-values (places k)
+  (if places
+      (cons (list 'nth k '%eval-values) (%eval-nth-values (cdr places) (+ k 1)))
+      nil))
+
+;; ---- (setf name) functions ----
+
+;; What %eval-setf-function (LispMacroExpander.evalSetfRuntime) asks first where a form can
+;; define one, and what it answers for a name that has none.
+(defun %eval-written-setf (op)
+  (if (fboundp (%setf-function-symbol op))
+      (symbol-function (%setf-function-symbol op))
+      nil))
+
+(defun %eval-no-setf (op) (%undefined-setf-function op))
+
+;; What a (function NAME) evaluates for a NAME that is no symbol. A literal %program-error is
+;; a compile-time warning, so the report is a variable.
+(defun %eval-function-named (name)
+  (let ((report "function expects a function name or lambda expression"))
+    (cond ((null name) (symbol-function name))
+          ((atom name) (%program-error report))
+          ((eq (car name) 'lambda) name)
+          ((and (eq (car name) 'setf) (consp (cdr name)) (null (cddr name))
+                (cadr name) (symbolp (cadr name)))
+           `',(%eval-setf-function (cadr name)))
+          (t (%program-error report)))))

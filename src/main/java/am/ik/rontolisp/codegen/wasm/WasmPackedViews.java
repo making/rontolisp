@@ -80,7 +80,7 @@ final class WasmPackedViews {
 			if (pin == null || slot == null || pin.orNull() || !pin.provesRepresentation()
 					|| pin.kind().packedIntWidth() == 0 || ctx.boxedVars.contains(name)
 					|| ctx.specialVars.contains(name) || accesses(body, name, ctx) < MIN_ACCESSES
-					|| AssignedVariables.assigns(body, name)) {
+					|| AssignedVariables.assigns(body, name, ctx.restartMode)) {
 				continue;
 			}
 			int type = WasmArrayCompiler.intArrType(pin.kind().packedIntWidth());

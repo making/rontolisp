@@ -141,7 +141,7 @@ final class WasmDotimesCompiler {
 			// (FreeVarAnalyzer.createsAClosure).
 			return false;
 		}
-		if (WasmCountedLoopCompiler.assignsName(scoped, name)
+		if (WasmCountedLoopCompiler.assignsName(scoped, name, ctx)
 				|| FreeVarAnalyzer.findCapturedVars(scoped, Set.of(name), ctx.functions.keySet(), ctx.captureMemo)
 					.contains(name)) {
 			// A captured counter needs a cell a nested lambda can read; an assigned one
@@ -357,7 +357,7 @@ final class WasmDotimesCompiler {
 		String name = sym.name();
 		if (name.equals(var) || !ctx.locals.containsKey(name) || ctx.boxedVars.contains(name)
 				|| ctx.specialVars.contains(name) || ctx.rawLocals.containsKey(name) || ctx.f64Locals.containsKey(name)
-				|| WasmCountedLoopCompiler.assignsName(scoped, name)
+				|| WasmCountedLoopCompiler.assignsName(scoped, name, ctx)
 				|| FreeVarAnalyzer.findCapturedVars(scoped, Set.of(name), ctx.functions.keySet(), ctx.captureMemo)
 					.contains(name)) {
 			return null;

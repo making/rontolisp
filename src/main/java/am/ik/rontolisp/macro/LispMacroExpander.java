@@ -6854,10 +6854,12 @@ public final class LispMacroExpander {
 	 * first. That dispatch over the program's {@code (setf name)} functions is segmented
 	 * ({@link #segmentedNameDispatch}), its arms answering only the function: one chain
 	 * building the call form in every arm was 159 bytes an arm on the JVM, and dexador's
-	 * 451 functions overflowed the 64 KB method limit (2026-11-06).
+	 * 451 functions overflowed the 64 KB method limit (2026-11-06). Where the program
+	 * carries them, {@link LispNames#EVAL_WRITTEN_SETF} is asked ahead of it and
+	 * {@link LispNames#EVAL_NO_SETF} answers its miss.
 	 * @param definedNames every name the program defines
 	 * @return the definitions, wrapper-shaped, the entry first; none when the program
-	 * defines no such function
+	 * defines no such function and none of the two
 	 */
 	public static List<LispVal> evalSetfRuntime(java.util.Collection<String> definedNames) {
 		List<String> places = new ArrayList<>();
@@ -6866,7 +6868,9 @@ public final class LispMacroExpander {
 				places.add(name.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()));
 			}
 		}
-		if (places.isEmpty()) {
+		boolean written = definedNames.contains(LispNames.EVAL_WRITTEN_SETF);
+		boolean refused = definedNames.contains(LispNames.EVAL_NO_SETF);
+		if (places.isEmpty() && !written && !refused) {
 			return List.of();
 		}
 		LispSymbol op = new LispSymbol("%EVAL-OP");
@@ -6880,10 +6884,16 @@ public final class LispMacroExpander {
 		List<LispVal> out = new ArrayList<>();
 		out.add(runtimeDefinition(LispNames.EVAL_SETF_FORM, List.of(op, args, value), makeLet(function.name(),
 				callOf(LispNames.EVAL_SETF_FUNCTION, op), makeIf(function, call, LispNil.INSTANCE))));
-		out.addAll(segmentedNameDispatch(LispNames.EVAL_SETF_FUNCTION, List.of(op), places,
+		String compiled = LispNames.EVAL_SETF_FUNCTION;
+		if (written) {
+			compiled += "-0";
+			out.add(runtimeDefinition(LispNames.EVAL_SETF_FUNCTION, List.of(op), makeLet(function.name(),
+					callOf(LispNames.EVAL_WRITTEN_SETF, op), makeIf(function, function, callOf(compiled, op)))));
+		}
+		out.addAll(segmentedNameDispatch(compiled, List.of(op), places,
 				place -> listToCons(
 						List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(setfFunctionName(place.name())))),
-				LispNil.INSTANCE));
+				refused ? callOf(LispNames.EVAL_NO_SETF, op) : LispNil.INSTANCE));
 		return out;
 	}
 
@@ -7315,7 +7325,7 @@ public final class LispMacroExpander {
 	 */
 	private static boolean mayAssign(LispVal form, LispVal read, java.util.function.Predicate<String> reachable) {
 		return read instanceof LispSymbol variable && !isOrderFreeConstant(variable) && !storesNothing(form)
-				&& (reachable.test(variable.name()) || AssignedVariables.assigns(List.of(form), variable.name()));
+				&& (reachable.test(variable.name()) || AssignedVariables.assigns(List.of(form), variable.name(), true));
 	}
 
 	/**
@@ -24370,11 +24380,12 @@ public final class LispMacroExpander {
 	 * The {@link #structWriterDefun}s a program takes: one per writable slot accessor
 	 * whose {@code (setf accessor)} function the forms name -- {@code #'(setf accessor)},
 	 * a quoted {@code (setf accessor)}, the {@code %setf-accessor} a designator was
-	 * rewritten to, or an {@code (apply #'accessor ...)} that may be a place; every one
-	 * in a program that maps a {@code (setf place)} list built at run time
-	 * ({@code compiler.RuntimeFunctionNames}) -- and that no defun of the program already
-	 * defines. A place of the accessor is the inline store, so a program that only writes
-	 * through those places gets none.
+	 * rewritten to, or an {@code (apply #'accessor ...)} that may be a place, or whose
+	 * accessor the data spells in a program whose evaluated forms store in a place by its
+	 * function ({@link LispNames#EVAL_NO_SETF}); every one in a program that maps a
+	 * {@code (setf place)} list built at run time ({@code compiler.RuntimeFunctionNames})
+	 * -- and that no defun of the program already defines. A place of the accessor is the
+	 * inline store, so a program that only writes through those places gets none.
 	 * @param program the expanded top-level forms
 	 * @param structAccessors the complete place registry
 	 * @param closRegistry the complete registry
@@ -24386,12 +24397,22 @@ public final class LispMacroExpander {
 			return List.of();
 		}
 		java.util.Set<String> named = new java.util.TreeSet<>();
+		boolean evaluatesStores = false;
 		for (LispVal form : program) {
 			collectSetfFunctionNames(form, named);
+			evaluatesStores = evaluatesStores || isDefunOf(form, LispNames.EVAL_NO_SETF);
 			// A program that maps a (setf place) list built at run time onto its
 			// function can name any accessor's.
 			if (isDefunOf(form, LispNames.FUNCTION_NAME_INTERNAL)) {
 				named.addAll(structAccessors.keySet());
+			}
+		}
+		if (evaluatesStores) {
+			for (String accessor : structAccessors.keySet()) {
+				if (!named.contains(accessor)
+						&& program.stream().anyMatch(form -> spelledInData(form, accessor, false))) {
+					named.add(accessor);
+				}
 			}
 		}
 		List<LispVal> out = new java.util.ArrayList<>();
@@ -24416,6 +24437,30 @@ public final class LispMacroExpander {
 			}
 		}
 		return out;
+	}
+
+	/** Whether quoted data holds the symbol, or a string the text of its name. */
+	private static boolean spelledInData(LispVal form, String name, boolean quoted) {
+		if (form instanceof LispSymbol symbol) {
+			return quoted && name.equals(symbol.name());
+		}
+		if (form instanceof LispString text) {
+			return text.value()
+				.toUpperCase(java.util.Locale.ROOT)
+				.contains(name.substring(name.lastIndexOf(':') + 1).toUpperCase(java.util.Locale.ROOT));
+		}
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		boolean data = quoted || cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name());
+		LispVal rest = cons;
+		while (rest instanceof LispCons cell) {
+			if (spelledInData(cell.car(), name, data)) {
+				return true;
+			}
+			rest = cell.cdr();
+		}
+		return spelledInData(rest, name, data);
 	}
 
 	/**

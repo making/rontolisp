@@ -276,11 +276,16 @@ class UserMacroExpanderTest {
 
 	@Test
 	void bindingNamesAreNotMistakenForMacroCalls() {
-		// A let binding (m 1) binds the variable m; it is not a call of the macro m.
+		// A let binding (m 1) binds the variable m; it is not a call of the macro m, nor
+		// a
+		// prog's (pop 3) a pop of no place.
 		assertThat(expand("""
 				(defmacro m (x) `(+ ,x 1))
 				(print (let ((m (m 1))) m))
-				""")).isEqualTo("(PRINT (LET ((M (+ 1 1))) M))");
+				(print (prog ((m (m 2)) (pop 3)) (return (list m pop))))
+				""")).isEqualTo("""
+				(PRINT (LET ((M (+ 1 1))) M))
+				(PRINT (PROG ((M (+ 2 1)) (POP 3)) (RETURN (LIST M POP))))""");
 	}
 
 	@Test
@@ -296,13 +301,15 @@ class UserMacroExpanderTest {
 				(destructuring-bind (a (b &optional (c (m 6)))) (list 1 (list 2)) (list a b c))
 				(destructuring-bind (&optional ((a &optional (b (m 7))))) (list (list 1)) (list a b))
 				(restart-case (m 8) (m (m &optional (n (m 9))) :report "m" (m 10)))
+				(rontolisp:async-lambda (m &optional (p (m 11))) m)
 				""")).isEqualTo("""
 				(DEFUN F (M &OPTIONAL (O (+ 1 1) O-P) &KEY ((:K M) (+ 2 1)) &AUX (A (+ 3 1))) \
 				(FUNCALL (LAMBDA (M &OPTIONAL (P (+ 4 1))) M) M))
 				(FLET ((G (&KEY (Q (+ 5 1))) Q)) (G))
 				(DESTRUCTURING-BIND (A (B &OPTIONAL (C (+ 6 1)))) (LIST 1 (LIST 2)) (LIST A B C))
 				(DESTRUCTURING-BIND (&OPTIONAL ((A &OPTIONAL (B (+ 7 1))))) (LIST (LIST 1)) (LIST A B))
-				(RESTART-CASE (+ 8 1) (M (M &OPTIONAL (N (+ 9 1))) :REPORT "m" (+ 10 1)))""");
+				(RESTART-CASE (+ 8 1) (M (M &OPTIONAL (N (+ 9 1))) :REPORT "m" (+ 10 1)))
+				(RONTOLISP:ASYNC-LAMBDA (M &OPTIONAL (P (+ 11 1))) M)""");
 	}
 
 	@Test

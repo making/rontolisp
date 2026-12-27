@@ -240,7 +240,7 @@ final class WasmLetCompiler {
 				if (range == null && declared == null) {
 					continue;
 				}
-				List<LispVal> assigned = WasmCountedLoopCompiler.plainAssignedValues(bodyExprs, name);
+				List<LispVal> assigned = WasmCountedLoopCompiler.plainAssignedValues(bodyExprs, name, ctx);
 				if (assigned == null) {
 					continue;
 				}
@@ -491,7 +491,7 @@ final class WasmLetCompiler {
 				if (assignedInBody == null) {
 					assignedInBody = new HashSet<>();
 					for (LispVal bodyForm : bodyExprs) {
-						collectAssignedNames(bodyForm, assignedInBody);
+						collectAssignedNames(bodyForm, ctx, assignedInBody);
 					}
 				}
 				if (assignedInBody.contains(name)) {
@@ -640,7 +640,7 @@ final class WasmLetCompiler {
 							if (assignedInBody == null) {
 								assignedInBody = new HashSet<>();
 								for (LispVal bodyForm : bodyExprs) {
-									collectAssignedNames(bodyForm, assignedInBody);
+									collectAssignedNames(bodyForm, ctx, assignedInBody);
 								}
 							}
 							if (!assignedInBody.contains(name)) {
@@ -661,7 +661,7 @@ final class WasmLetCompiler {
 							if (assignedInBody == null) {
 								assignedInBody = new HashSet<>();
 								for (LispVal bodyForm : bodyExprs) {
-									collectAssignedNames(bodyForm, assignedInBody);
+									collectAssignedNames(bodyForm, ctx, assignedInBody);
 								}
 							}
 							if (!assignedInBody.contains(name)) {
@@ -877,8 +877,8 @@ final class WasmLetCompiler {
 	 * never reassigns it: a local function's registration, a binding's initializer pin,
 	 * an unpacked array.
 	 */
-	static void collectAssignedNames(LispVal form, Set<String> out) {
-		am.ik.rontolisp.macro.AssignedVariables.collect(form, out);
+	static void collectAssignedNames(LispVal form, WasmLispCompiler.Ctx ctx, Set<String> out) {
+		am.ik.rontolisp.macro.AssignedVariables.collect(form, ctx.restartMode, out);
 	}
 
 	/**
