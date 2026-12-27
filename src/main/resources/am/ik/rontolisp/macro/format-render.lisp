@@ -751,13 +751,14 @@
            ovf (%fmt-pad-char params 4 " ")))
         (%fmt-fixed-field v w k ovf (%fmt-nth params 4) at))))
 
-;;; ~w,d,e,k,overflowchar,padchar,exponentchar E. Without d, for a non-real and
-;;; from the 17 significant digits of a double on, where nothing rounds,
+;;; ~w,d,e,k,overflowchar,padchar,exponentchar E. Without d, for a non-real or an
+;;; infinity and from the 17 significant digits of a double on, where nothing rounds,
 ;;; %fmt-exp-field (format-float.lisp), which the literal expansion calls too, as
 ;;; ~G does.
 (defun %fmt-field-exp (v params at)
   (let ((d (%fmt-int params 1 nil)) (k (%fmt-int params 3 1)))
-    (if (and d (realp v) (< (%fmt-exp-digits d k) 17))
+    (if (and d (realp v) (< (%fmt-exp-digits d k) 17)
+             (%fmt-float-finite-p (* v 1.0)))
         (%fmt-float-fit (%fmt-exp (* v 1.0) (%fmt-exp-digits d k) at
                                   (%fmt-int params 2 0)
                                   (%fmt-pad-char params 6 "e") k) nil

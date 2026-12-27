@@ -41740,17 +41740,19 @@ public final class LispMacroExpander {
 	/**
 	 * {@code ~w,d,e,k,overflowchar,padchar,exponentcharE} with a digit count below the 17
 	 * significant digits of a double, inlined: {@link #decimalExpExpr}, padded and
-	 * overflowed. Any other {@code ~E} is {@link #shortestExponentExpr}'s.
+	 * overflowed. An infinity or a NaN prints as {@code ~A} prints it, without either, as
+	 * {@code %fmt-exp-field} does. Any other {@code ~E} is
+	 * {@link #shortestExponentExpr}'s.
 	 */
 	private static LispVal exponentWithDigitsExpr(LispVal arg, List<LispVal> params, boolean at, char directive) {
 		int expDigits = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
 		int scale = fmtHasParam(params, 3) ? fmtIntParam(params, 3, directive) : 1;
-		LispVal base = decimalExpExpr(arg, fmtIntParam(params, 1, directive), at, expDigits,
-				fmtCharParam(params, 6, 'e'), scale);
-		if (fmtHasParam(params, 0)) {
-			base = padExpr(base, fmtMincol(params, 0), fmtPadChar(params, 5, ' '), true);
-		}
-		return maybeOverflow(base, params, 0, 4, directive);
+		return decimalExpExpr(arg, fmtIntParam(params, 1, directive), at, expDigits, fmtCharParam(params, 6, 'e'),
+				scale, text -> {
+					LispVal padded = fmtHasParam(params, 0)
+							? padExpr(text, fmtMincol(params, 0), fmtPadChar(params, 5, ' '), true) : text;
+					return maybeOverflow(padded, params, 0, 4, directive);
+				});
 	}
 
 	/**
@@ -41767,9 +41769,11 @@ public final class LispMacroExpander {
 	 * CLHS 22.3.3.2: {@code k > 0} puts {@code k} digits before the point and
 	 * {@code places - k + 1} after it, {@code k <= 0} puts {@code -k} zeros after the
 	 * point followed by {@code places + k} significant digits; the printed exponent is
-	 * the normalized one plus {@code 1 - k}.
+	 * the normalized one plus {@code 1 - k}. {@code field} pads the text of a finite
+	 * value.
 	 */
-	private static LispVal decimalExpExpr(LispVal arg, int places, boolean plus, int expDigits, char marker, int k) {
+	private static LispVal decimalExpExpr(LispVal arg, int places, boolean plus, int expDigits, char marker, int k,
+			UnaryOperator<LispVal> field) {
 		// Significant digits rendered; an out-of-range k (CLHS requires -places < k <
 		// places + 2) still renders, with at least one digit and no negative digit count.
 		int digits = FormatRenderer.exponentDigits(places, k);
@@ -41834,7 +41838,11 @@ public final class LispMacroExpander {
 		zeroExpDigits = "0".repeat(Math.max(0, expDigits - zeroExpDigits.length())) + zeroExpDigits;
 		LispVal zero = new LispString(
 				(plus ? "+" : "") + zeroMant + marker + (zeroExp < 0 ? "-" : "+") + zeroExpDigits);
-		LispVal outerBody = makeIf(fmtCall(LispNames.EQ, a, new LispDouble(0.0)), zero, normal);
+		LispVal text = field.apply(makeIf(fmtCall(LispNames.EQ, a, new LispDouble(0.0)), zero, normal));
+		// Nor can an infinity be normalized: it, and a NaN, whose product with zero is no
+		// zero, print as the printer prints them.
+		LispVal finite = fmtCall(LispNames.EQ, fmtCall(LispNames.MUL, a, new LispDouble(0.0)), new LispDouble(0.0));
+		LispVal outerBody = makeIf(finite, text, fmtCall(LispNames.PRINC_PIECE_INTERNAL, v));
 		// The exponent starts at 1 - k, so normalization leaves the scaled one in ee.
 		List<LispVal> outerBindings = List.of(listToCons(List.of(v, vInit)), listToCons(List.of(neg, negInit)),
 				listToCons(List.of(a, aInit)), listToCons(List.of(ee, new LispInteger(1L - k))));

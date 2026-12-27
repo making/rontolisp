@@ -67,7 +67,10 @@
         (cons "0" (%string-concat (%fmt-float-zeros (- 0 ip)) dg)))))
 
 ;;; NaN and the infinities have no digits: they print as the printer prints them.
-(defun %fmt-float-finite-p (a) (= (- a a) 0.0))
+;;; Without the declaration a program spelling only ~F carries generic subtraction.
+(defun %fmt-float-finite-p (a)
+  (declare (type double-float a))
+  (= (- a a) 0.0))
 
 ;;; ------------------------------------------- ~E without a digit count, and ~G
 
