@@ -2,6 +2,7 @@ package am.ik.rontolisp.eval;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,6 +13,7 @@ import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.ClosRegistry;
@@ -78,6 +80,8 @@ import org.jspecify.annotations.Nullable;
  * <li>a class is also referenced by a symbol that is no class's name and has its member,
  * the way {@link ClosRegistry#findClass} finds one named without its package; not in
  * rontolisp's own Lisp, which names a class in full;</li>
+ * <li>a shim's definition is also referenced by a walk of a package that hands out its
+ * name ({@code do-external-symbols}; {@link PackageWalks});</li>
  * <li>the fixpoint starts from every top-level form that is no candidate, the program's
  * own definitions among them, and follows references transitively through the kept
  * definitions;</li>
@@ -381,6 +385,13 @@ public final class LibraryDefunPruner {
 		// The live forms' facts are read once and grow as forms go live (rootSynthesized)
 		LispPreludeLibrary.Spellings spelled = LispPreludeLibrary.Spellings.among(SymbolCensus.of(resolved), true);
 		LateHelpers helpers = LateHelpers.of(resolved, defsByName.keySet());
+		PackageWalks walks = new PackageWalks(ahead ? Set.of()
+				: keysByIndex.entrySet()
+					.stream()
+					.filter(definition -> origins.isShim(definition.getKey()))
+					.flatMap(definition -> definition.getValue().stream())
+					.collect(Collectors.toSet()),
+				resolver);
 		boolean[] walkedLive = new boolean[resolved.size()];
 		boolean grows = true;
 		while (grows) {
@@ -436,6 +447,11 @@ public final class LibraryDefunPruner {
 				return whole;
 			}
 			grows = !ahead && rootSynthesized(newForms, live, queue, rooted, spelled, helpers);
+			for (String name : walks.reachedBy(newForms)) {
+				if (live.add(name)) {
+					queue.add(name);
+				}
+			}
 			grows |= !queue.isEmpty();
 		}
 		// An arm still closed at the end never runs (no instantiator of its head is
@@ -638,6 +654,107 @@ public final class LibraryDefunPruner {
 			}
 			return reached;
 		}
+	}
+
+	/**
+	 * What the walks of a package's symbols refer to: {@code do-external-symbols},
+	 * {@code loop}'s {@code being the symbols} and {@code apropos-list} hand the program
+	 * symbols no form spells, which it calls or asks for their class. A walk that says
+	 * its package refers to the symbols of that one, any other to every name here.
+	 *
+	 * @param names the names of the shims' definitions; one of a third-party system, or
+	 * of rontolisp's libraries beside the program, a walk does not keep
+	 * @param packages the program's packages
+	 */
+	private record PackageWalks(Set<String> names, PackageResolver packages) {
+
+		Set<String> reachedBy(List<LispVal> forms) {
+			Set<String> reached = new LinkedHashSet<>();
+			if (!this.names.isEmpty()) {
+				for (LispVal form : forms) {
+					LispTrees.anyCons(form, cell -> {
+						reached.addAll(handedOutBy(cell));
+						return false;
+					});
+				}
+				reached.retainAll(this.names);
+			}
+			return reached;
+		}
+
+		/**
+		 * The names a walk hands out whose operator, or {@code loop} word, heads the
+		 * cell.
+		 */
+		private Collection<String> handedOutBy(LispCons cell) {
+			String head = memberName(cell);
+			return switch (head) {
+				// (do-symbols (var package result) ...)
+				case LispNames.DO_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS ->
+					symbolsOf(car(tail(car(tail(cell, 1)), 1)), LispNames.DO_EXTERNAL_SYMBOLS.equals(head));
+				case LispNames.DO_ALL_SYMBOLS, LispNames.WITH_PACKAGE_ITERATOR, LispNames.FIND_ALL_SYMBOLS,
+						LispNames.APROPOS, LispNames.APROPOS_LIST ->
+					this.names;
+				// (loop ... being the external-symbols of package ...)
+				case "BEING" -> {
+					String symbols = memberName(tail(cell, 2));
+					if (!EvalMacroRows.packageWalkWords().contains(symbols)) {
+						yield Set.of();
+					}
+					String preposition = memberName(tail(cell, 3));
+					boolean said = "OF".equals(preposition) || "IN".equals(preposition);
+					yield symbolsOf(said ? car(tail(cell, 4)) : null, symbols.startsWith("EXTERNAL"));
+				}
+				default -> Set.of();
+			};
+		}
+
+		/**
+		 * The symbols of the package a walk says; every name here when it says none this
+		 * compile knows.
+		 */
+		private Collection<String> symbolsOf(@Nullable LispVal designator, boolean external) {
+			String name = literalDesignator(designator);
+			if (name == null || this.packages.programHasLocalNicknames()) {
+				return this.names;
+			}
+			try {
+				return (external ? this.packages.externalSymbols(name) : this.packages.accessibleSymbols(name)).stream()
+					.map(LispSymbol::name)
+					.toList();
+			}
+			catch (LispPackageException ex) {
+				return this.names;
+			}
+		}
+
+		private static @Nullable String literalDesignator(@Nullable LispVal designator) {
+			if (designator instanceof LispString name) {
+				return name.value();
+			}
+			if (designator instanceof LispCons quote && LispNames.isQuote(memberName(quote))) {
+				return car(quote.cdr()) instanceof LispSymbol name ? name.memberName() : null;
+			}
+			return designator instanceof LispSymbol name && name.isKeyword() ? name.memberName() : null;
+		}
+
+		private static @Nullable LispVal tail(@Nullable LispVal list, int index) {
+			LispVal rest = list;
+			for (int i = 0; i < index && rest instanceof LispCons cell; i++) {
+				rest = cell.cdr();
+			}
+			return rest;
+		}
+
+		private static @Nullable LispVal car(@Nullable LispVal list) {
+			return list instanceof LispCons cell ? cell.car() : null;
+		}
+
+		/** The name of the symbol a list starts with, without its package; else empty. */
+		private static String memberName(@Nullable LispVal list) {
+			return car(list) instanceof LispSymbol symbol ? symbol.memberName() : "";
+		}
+
 	}
 
 	/** The gate-scan context for a form, or null when arm gating cannot apply to it. */

@@ -86,6 +86,17 @@ definition needs a program that uses it.
   2026-12-27) **and a class must be named in full**: counted there, they kept 890 B of hello-ningle.
   Pins: `#aBuiltinSystemSplicedAsADependencyPrunesToWhatTheProgramReaches`,
   `WasmLispCompilerIntegrationTest#aGrayBaseClassNamedFirstIsKnown`.
+- **A walk of a package's symbols is a reference to each shim's definition it hands out**
+  (`PackageWalks`: `do-symbols`, `do-external-symbols`, `loop`'s `being the symbols`), and to every
+  shim's where it says no package this compile knows. Without it a walk of `:bordeaux-threads` answered
+  4 functions of 28. A walk that says a package without a shim's names keeps nothing: cl-ppcre's of its
+  own exports is a root of every program that loads it (hello-ningle +33.5 KB with every shim's).
+- **The limitation of every system and library** (`doc/*/compiling/jvm.md`): what only a name made at run
+  time reaches goes, a shim's too: `(eval (read ...))` of `(bt:semaphore-p 1)`, `find-class` or
+  `symbol-value` of an `intern`ed computed string. A third-party system's and `uiop`'s definitions
+  a walk does not keep either (`alexandria` answers 5 functions of 128). Keeping every shim's definition
+  while a live form can make a name costs hello-clack 6,537 B and hello-ningle 33,501 B: `clack`'s
+  `%load-file` evaluates what it reads.
 - **A bundled library's `define-condition` is keyed too** (2026-09-18, `.todo/865`), under
   the class name + its readers (`bundledConditionKeys`, the third-party key rule):
   signalling one spells its name. As a root, `scheme.lisp`'s three conditions made every

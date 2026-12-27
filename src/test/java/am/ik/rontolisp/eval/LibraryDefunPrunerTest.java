@@ -883,13 +883,14 @@ class LibraryDefunPrunerTest {
 		// bordeaux-threads, with the edges of with-lock-held's expansion; the
 		// trivial-gray-streams adapter, whose methods specialize on its own classes and
 		// are defined on rontolisp's generics. The class registry finds bordeaux-threads'
-		// timeout by its member.
+		// timeout by its member. A walk hands out every symbol of the package it says,
+		// of any where it says none.
 		Map<String, String> files = Map.of("netapp.asd", """
 				(defsystem :netapp
 				  :depends-on (:usocket :bordeaux-threads :trivial-gray-streams)
 				  :components ((:file "netapp")))
 				""", "netapp.lisp", """
-				(defpackage :netapp (:use :cl) (:export :connect :counted))
+				(defpackage :netapp (:use :cl) (:export :connect :counted :locks :own :walked))
 				(in-package :netapp)
 				(defvar *lock* nil)
 				(defclass counting (trivial-gray-streams:fundamental-character-output-stream) ())
@@ -898,6 +899,9 @@ class LibraryDefunPrunerTest {
 				  (bordeaux-threads:with-lock-held (*lock*) (usocket:socket-connect "127.0.0.1" 1234)))
 				(defun counted ()
 				  (handler-case (write-char #\\a (make-instance 'counting)) (timeout () nil)))
+				(defun locks () (loop for s being the external-symbols of :bt collect (fboundp s)))
+				(defun own (&aux n) (do-symbols (s '#:netapp n) (push (fboundp s) n)))
+				(defun walked (p &aux n) (do-external-symbols (s p n) (push (fboundp s) n)))
 				""");
 		assertThat(systemSurvivingHeads("(asdf:load-system :netapp) (netapp:connect)", files))
 			.contains("DEFUN SOCKET-CONNECT", "DEFUN %USOCK-RESIGNAL", "DEFUN %USOCK-FAILED", "DEFUN ACQUIRE-LOCK",
@@ -909,6 +913,13 @@ class LibraryDefunPrunerTest {
 			.contains("DEFCLASS FUNDAMENTAL-CHARACTER-OUTPUT-STREAM", "DEFMETHOD STREAM-WRITE-CHAR",
 					"DEFUN %GRAY-WRITE-CHAR-DISPATCH", "DEFINE-CONDITION TIMEOUT")
 			.doesNotContain("DEFUN ACQUIRE-LOCK", "DEFUN SOCKET-CONNECT", "DEFMETHOD STREAM-READ-BYTE");
+		assertThat(systemSurvivingHeads("(asdf:load-system :netapp) (netapp:locks)", files))
+			.contains("DEFUN MAKE-SEMAPHORE", "DEFSTRUCT SEMAPHORE", "DEFINE-CONDITION TIMEOUT")
+			.doesNotContain("DEFUN SOCKET-CONNECT", "DEFCLASS FUNDAMENTAL-STREAM");
+		assertThat(systemSurvivingHeads("(asdf:load-system :netapp) (netapp:own)", files))
+			.doesNotContain("DEFUN MAKE-SEMAPHORE", "DEFUN SOCKET-CONNECT", "DEFCLASS FUNDAMENTAL-STREAM");
+		assertThat(systemSurvivingHeads("(asdf:load-system :netapp) (netapp:walked :usocket)", files))
+			.contains("DEFUN MAKE-SEMAPHORE", "DEFUN SOCKET-CONNECT", "DEFCLASS FUNDAMENTAL-STREAM");
 	}
 
 	@Test
