@@ -40321,16 +40321,13 @@ public final class LispMacroExpander {
 		};
 	}
 
-	// A % name is a pass's temporary: the resolver does not take it for a member of the
-	// package (PackageResolver.noteUnlistedRead), and GrayStreamsLibrary expands a format
-	// call ahead of the resolver.
-	private static final String FORMAT_ARG_VAR = "%format_arg";
+	private static final String FORMAT_ARG_VAR = "__format_arg";
 
-	private static final String FORMAT_STREAM_VAR = "%format_stream";
+	private static final String FORMAT_STREAM_VAR = "__format_stream";
 
-	private static final String FORMAT_DEST_VAR = "%format_dest";
+	private static final String FORMAT_DEST_VAR = "__format_dest";
 
-	private static final String FORMAT_CONTROL_VAR = "%format_control";
+	private static final String FORMAT_CONTROL_VAR = "__format_control";
 
 	/**
 	 * The run-time dispatch on a {@code format} destination that is neither the literal

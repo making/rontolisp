@@ -66,7 +66,7 @@ too. A clause's fold spelled `(error "...~a")`, so the signal was itself refused
 A `t` destination lowers to print calls, a `nil` one to `%string-concat` pieces
 (`formatOutputForms` / `opsToPieces`). Four rules, all four backends:
 
-- A self-evaluating literal argument is NOT bound to a `%format_arg` temp (`formatArgExprs`);
+- A self-evaluating literal argument is NOT bound to a `__format_arg` temp (`formatArgExprs`);
   the temps exist so an argument is evaluated once, left to right, even when a directive reads
   a position twice (`~:*`). **The renderer gate calls the same function**, so predicted and
   built shapes cannot diverge.

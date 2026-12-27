@@ -1134,15 +1134,12 @@ public final class GrayStreamsLibrary {
 			for (int i = 2; i < parts.size(); i++) {
 				fmtNil.add(rewrite(parts.get(i), ctx));
 			}
-			// % names: a pass's temporary, not a member of the package it is read in
-			// (PackageResolver.noteUnlistedRead) -- this rewrite runs ahead of the
-			// resolver.
-			am.ik.rontolisp.LispSymbol temp = new am.ik.rontolisp.LispSymbol("%gray_fmt_stream");
-			am.ik.rontolisp.LispSymbol result = new am.ik.rontolisp.LispSymbol("%gray_fmt_result");
+			am.ik.rontolisp.LispSymbol temp = new am.ik.rontolisp.LispSymbol("__gray_fmt_stream");
+			am.ik.rontolisp.LispSymbol result = new am.ik.rontolisp.LispSymbol("__gray_fmt_result");
 			// A computed control is held, so the write can ask about a ~& that opens it
 			// (LispMacroExpander.formatStartsFresh).
 			boolean literalControl = parts.get(2) instanceof am.ik.rontolisp.LispString;
-			LispVal control = literalControl ? parts.get(2) : new am.ik.rontolisp.LispSymbol("%gray_fmt_control");
+			LispVal control = literalControl ? parts.get(2) : new am.ik.rontolisp.LispSymbol("__gray_fmt_control");
 			LispVal heldControl = fmtNil.get(2);
 			fmtNil.set(2, control);
 			LispVal startsFresh = am.ik.rontolisp.macro.LispMacroExpander.formatStartsFresh(control);

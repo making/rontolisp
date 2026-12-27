@@ -23,7 +23,8 @@ public final class StandardNameLookupFixture {
 			(defpackage :stn-a (:use :cl))
 			(defpackage :stn-sh (:use :cl) (:shadow #:list) (:export #:list))
 			(defpackage :stn-imp (:use) (:import-from :cl #:car))
-			(defpackage :stn-g (:use :cl) (:export #:stn-g-fmt))
+			(defpackage :stn-g (:use :cl) (:export #:stn-g-fmt #:stn-g-key))
+			(defpackage :stn-x (:use) (:export #:rest))
 			(defun stn-show (n p) (print (multiple-value-list (find-symbol n p))))
 			(defun stn-intern (n p) (print (multiple-value-list (intern n p))))
 			(let ((car-name (string-upcase "car")) (list-name (string-upcase "list")))
@@ -98,10 +99,18 @@ public final class StandardNameLookupFixture {
 			  (let ((s (make-instance 'stn-g-out)))
 			    (format s "~a/~a" x y)
 			    (stn-g-text s)))
-			(in-package :cl-user)
-			;; A stream rewrite's temporary is no member of the package.
+			(defmacro stn-g-walked (form) (macroexpand-1 form))
+			(defun stn-g-key (args) (stn-g-walked (destructuring-bind (&key a) args a)))
+			(in-package :stn-x)
+			(cl:defun rest (x) x)
+			(cl:in-package :cl-user)
+			;; The temporary of a stream rewrite, or of an expansion a macro made, is no member of the
+			;; package; the name its defpackage exports is one.
 			(print (list (stn-g:stn-g-fmt (stn-name "STN-" "A") (stn-name "STN-" "B"))
-			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :stn-g))))
+			             (stn-g:stn-g-key '(:a 1))
+			             (stn-x:rest 2)
+			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :stn-g))
+			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :stn-x))))
 			""";
 
 	/** What {@link #PROGRAM} prints on every backend. */
@@ -142,6 +151,6 @@ public final class StandardNameLookupFixture {
 			((NIL NIL) (STN-FRESH NIL) (STN-FRESH :INTERNAL) (STN-FRESH :INTERNAL) (STN-FRESH :INTERNAL))
 			(T T (STN-FRESH3 :INTERNAL) T)
 			(CAR 2 1 2)
-			("STN-A/STN-B" (NIL NIL))""";
+			("STN-A/STN-B" 1 2 (NIL NIL) (NIL NIL))""";
 
 }

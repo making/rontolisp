@@ -4340,16 +4340,16 @@ public final class PackageResolver {
 	/**
 	 * Notes a name this pass minted in a package of the program's own that the whole
 	 * marker does not list. A standard name a package using {@code cl} reads as its own
-	 * is one no reader records ({@link #mint}), and a {@code %} name the marker does not
-	 * list is one a pass of the compile path wrote into the form (a temporary of
-	 * {@code CurrentPackageIntern}): the implementation's, no symbol of the package.
+	 * is one no reader records ({@link #mint}), one the package declares travels in its
+	 * {@code defpackage}, and one the implementation wrote into the form
+	 * ({@link #isWrittenByAPass}) is no symbol of the package.
 	 */
 	private void noteUnlistedRead(String pkg, String name) {
 		Map<String, Set<String>> listed = this.wholeRead;
 		String home = registeredPackageName(this.registry.canonicalName(pkg));
-		if (listed == null || name.startsWith("%") || PackageRegistry.isBuiltinPackageName(home)
+		if (listed == null || isWrittenByAPass(name) || PackageRegistry.isBuiltinPackageName(home)
 				|| this.unlistedReads.containsKey(home) || !this.registry.contains(home)
-				|| PackageRegistry.isClMemberName(name) && packageUsesCl(home)) {
+				|| this.registry.get(home).owns(name) || PackageRegistry.isClMemberName(name) && packageUsesCl(home)) {
 			return;
 		}
 		Set<String> names = listed.get(home);
@@ -4359,6 +4359,17 @@ public final class PackageResolver {
 				System.err.println("unlisted read: " + home + " " + name);
 			}
 		}
+	}
+
+	/**
+	 * Whether a name no reader read is one a pass of the compile path, or an expansion a
+	 * macro made, wrote into the form: a {@code %} name ({@code CurrentPackageIntern}'s),
+	 * or a temporary, {@code __} and a lower-case letter ({@code __format_arg0},
+	 * {@code __ll_cell_A}).
+	 */
+	private static boolean isWrittenByAPass(String name) {
+		return name.startsWith("%")
+				|| name.startsWith("__") && name.length() > 2 && Character.isLowerCase(name.charAt(2));
 	}
 
 	/**

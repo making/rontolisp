@@ -958,8 +958,13 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   WHOLE marker `(%read-symbols t ROW...)` (`PackageResolver.wholeReadSymbolsMarker`). The compilers'
   resolver reads it before it resolves; a name it then mints in a package that the marker does not
   list makes the package NOT known (`unlistedReads`, `knowsEveryMember`): source the reader did not
-  record read into it. A `%` name is a pass's temporary and does not count (`CurrentPackageIntern`'s
-  flagged trivia.level2.impl). Never known: any package of a JVM host or fragment
+  record read into it. A name the implementation wrote into the form does not count
+  (`isWrittenByAPass`: a `%` name, or `__` and a lower-case letter, how every expansion spells its
+  temporaries), nor one the `defpackage` declares. A `format` rewritten for Gray streams ahead of the
+  resolver (`__format_arg0`, ANSI `find-symbol.1`), a `destructuring-bind` a code walker expanded
+  (`__ll_cell_A`) and `CurrentPackageIntern` (trivia.level2.impl) each ended a package's being known. The
+  temporaries of a Clojure file a program loads into the package are read with it, so they are listed: the
+  interpreter's answer too. Never known: any package of a JVM host or fragment
   (`BakedSymbolAccess.linked`: each class read a part, and they share one `%symbol-cell`).
   Not told so: a seeded package, `cl-user` among them, into which the implementation's own source reads
   (the bullets below). `-Drontolisp.debug.unlisted-reads=true` prints the first unlisted name of each
@@ -1067,16 +1072,8 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   346,546 / 174,642 -> 346,480 / 174,610, hello-tiny-routes 360,838 / 181,808 -> 360,677 / 181,636,
   hello-ningle 726,018 / 348,360 -> 725,948 / 348,346. The same bytes: httpbin, hello-java, `Server.java`,
   spring-di at the size level, the size report's.
-- ANSI `packages`, the JVM and wasm: 463 of 499 pass (2026-12-27; `find-symbol.1` passes, `find-symbol.4`
-  fails, `find-symbol.11` fails: the driver reads the tests in `cl-user`, so `CL-TEST` never had the name,
-  the interpreter's answer too). A `format` or Gray stream rewrite that runs before the compilers'
-  resolver spells its temporaries as `%` names (`LispMacroExpander`'s `%format_*`,
-  `GrayStreamsLibrary`'s `%gray_fmt_*`, `StreamOperandChecks`'s `%format_destination` /
-  `%format_held_control`, `OperandArgumentChecks`'s `%oac*`): a `__` name read there was an unlisted read
-  of the user package (`find-symbol.1`'s `__format_arg0` in `CL-TEST`). Cost (2026-12-27, raw / `gzip -9 -n`,
-  `--no-wasi --optimize=size`): hello-clack, httpbin, spring-di the same bytes; hello-ningle 711,167 /
-  347,991 -> 711,207 / 348,102: `MAP-SET`, not known whole before because of `__format_destination`, now
-  has its whole row. A program without a lookup asking is byte-identical (2026-12-27).
+- ANSI `packages`, the JVM and wasm: 463 of 499 pass (2026-12-27). Of `find-symbol`'s own, `find-symbol.4`
+  fails: `keyword` answers a keyword for any name.
 - Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol` and
   `find-symbol-of-a-computed-standard-name` (SBCL agrees), `StandardNameLookupFixture`,
   `LispMacroExpanderTest#aPackageKnownWholeHasARowOfEverythingItHas`,

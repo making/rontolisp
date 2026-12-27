@@ -418,12 +418,9 @@ public final class StreamOperandChecks {
 								list(new LispSymbol(LispNames.FMT_STARTS_FRESH), control))));
 	}
 
-	// % names: pass temporaries, not members of the package
-	// (PackageResolver.noteUnlistedRead);
-	// GrayStreamsLibrary calls formatThroughDestination ahead of the resolver.
-	private static final String FORMAT_DESTINATION_VAR = "%format_destination";
+	private static final String FORMAT_DESTINATION_VAR = "__format_destination";
 
-	private static final String FORMAT_CONTROL_VAR = "%format_held_control";
+	private static final String FORMAT_CONTROL_VAR = "__format_held_control";
 
 	/**
 	 * A program with its checks.

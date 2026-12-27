@@ -580,9 +580,8 @@ class LispMacroExpanderTest {
 		// GrayStreamsLibrary lowers (format t ...) BEFORE the package resolver, inside
 		// whatever package the call sits in. A name the expansion emits that cl does not
 		// own resolves into that package there (GSP-APP::%PRINC-PIECE) and is undefined.
-		// Allowed besides cl names: the arguments, keywords, and the __- and %-prefixed
-		// temporaries (a % name is a pass temporary the resolver does not count as a
-		// package member), which resolve into the package consistently.
+		// Allowed besides cl names: the arguments, keywords, and the __-prefixed
+		// temporaries, which resolve into the package consistently.
 		List<String> controls = List.of("\"~a ~s ~d ~x ~b ~o\"", "\"~5,2f ~e ~g ~$\"", "\"~r ~:r ~@r\"", "\"~c ~:c\"",
 				"\"~&~%~|~~~10t\"", "\"~:(~a~) ~@(~a~) ~(~a~) ~:@(~a~)\"", "\"~{~a~^, ~}\"", "\"~:{~a~}\"",
 				"\"~@{~a~}\"", "\"~[a~;b~] ~:[a~;b~] ~@[~a~]\"", "\"~? ~@?\"", "\"~2@*~a ~*~a\"", "\"~/fa/ ~<~a~>\"",
@@ -603,8 +602,7 @@ class LispMacroExpanderTest {
 			collectForeignNames(cons.cdr(), control, out);
 		}
 		else if (form instanceof LispSymbol sym && !sym.isKeyword() && !sym.name().startsWith("__")
-				&& !sym.name().startsWith("%") && !sym.name().matches("FCTL|F[A-H]")
-				&& !am.ik.rontolisp.PackageRegistry.isClSymbol(sym.name())) {
+				&& !sym.name().matches("FCTL|F[A-H]") && !am.ik.rontolisp.PackageRegistry.isClSymbol(sym.name())) {
 			out.add(control + " -> " + sym.name());
 		}
 	}
