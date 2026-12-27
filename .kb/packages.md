@@ -1308,7 +1308,8 @@ cl-environments' computed re-export of every `cl` external (generic-cl's `:mix` 
   only a dump read back shows it one (`.kb/ir-dump.md`).
 - **A computed call, and a directive the resolver leaves to its function (`runUnconsumedDirective`), run at
   compile time** where the position runs forms: a compile-time `eval-when`, a spliced system's top level. A
-  compile-time `eval-when` opens the macro pass by itself (`expand`'s gate).
+  compile-time `eval-when` opens the macro pass by itself (`expand`'s gate); a system's computed call does not,
+  and is lost in a program with no macro (`.todo/q46`).
 - **Rejected**: keeping the package runtime-tier (every baked table would need a third kind of
   package, resolvable but not baked, and the run-time package would lack its compiled symbols'
   members); one marker of every package's FINAL state (a change would take effect before the form that
