@@ -572,6 +572,7 @@ cases:
       47 10 5: read constant write value step by call take argument element index stored 
   # new T[n] is filled with the default of T; an initializer lists the elements, nested
   # for an array of arrays. An assignment to an element is worth what the element then is.
+  # An array is a Cloneable and a Serializable, an array of arrays an array of either.
   - name: an-array-is-a-vector-with-the-default-of-its-element-type
     main: ArrayBasics
     source: |
@@ -591,6 +592,14 @@ cases:
 
           static <T> boolean isText(T x) {
               return x instanceof String[];
+          }
+
+          static String held(Object o) {
+              return (o instanceof Cloneable[] ? "c" : "-") + (o instanceof Serializable[] ? "s" : "-") + (o instanceof Cloneable[][] ? "C" : "-");
+          }
+
+          static Class<?> kind(Cloneable value) {
+              return value.getClass();
           }
 
           static String cast(Object o) {
@@ -662,6 +671,11 @@ cases:
               Object[] nest = {shorts, new char[] {'a', 'b'}, strings, grid, null};
               nest[4] = nest;
               System.out.println(Arrays.deepToString(nest) + " " + Arrays.deepToString(new long[][] {{1}, {}}) + " " + Arrays.deepToString(new Object[] {new float[] {0.5f}, new byte[] {-1}, new boolean[] {true}, new double[] {2}, 'c', null}));
+              Serializable kept = new String[] {"k"};
+              Cloneable seen = shorts;
+              Cloneable[] cut = grid;
+              Serializable[] mixed = {ints, "s", names};
+              System.out.println(held(grid) + held(names) + held(new int[1][1][1]) + held(ints) + held(strings) + held(new Object[] {ints}) + held(cut) + " " + ((String[]) kept)[0] + (kept instanceof String[]) + (kept instanceof int[]) + " " + kind(seen) + " " + kept.getClass().getName() + " " + ((int[]) cut[1]).length + ((int[][]) cut).length + " " + (mixed[2] instanceof String[][]) + (mixed[1] instanceof String[][]) + (mixed[0] == ints) + (cut == grid));
               int down = --ints[2];
               ints[0] = ints[1] = shorts[0] = -7;
               long wide = ints[1] = down * 2;
@@ -686,6 +700,7 @@ cases:
       -55 -1 -5 1.1 0.2 [-2147483648, -1, 2, 3] false[true, false] 4 h😀i 55357 true false 2
       [J--j [S--s [C--c [Ljava.lang.String;+-. [Ljava.lang.Integer;+-. [[I+-. [LArrayBasicsShape;++. [LArrayBasicsItem;++. String[] int[][] y truetruefalse true 3String[] 2 refused refused truetrue
       [[0, -5], [a, b], [null, null], [[1, 2, 3], [14, 5], []], [...]] [[1], []] [[0.5], [-1], [true], [2.0], c, null]
+      cs-cs-csC----s----cs- ktruefalse class [S [Ljava.lang.String; 23 truefalsetruetrue
       -1 -7-2 -2 -56 25531 nono true 0.1-165535
       Index 3 out of bounds for length 3
       java.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 8
@@ -918,7 +933,8 @@ cases:
   # The signature is in the function's name; the candidates an argument list fits with
   # no boxing come first, and among them the most specific wins: of generic ones, the one
   # whose type parameters the others' cannot be under (JLS 18.5.4: <T> k(T) is not as
-  # specific as <T extends Throwable> k(T)).
+  # specific as <T extends Throwable> k(T)). An array is a Cloneable and a Serializable
+  # (JLS 4.10.3), so either is more specific than Object, and Object[] than either.
   - name: an-overload-is-chosen-by-the-static-types-of-the-arguments
     main: Overloads
     source: |
@@ -1009,6 +1025,11 @@ cases:
           static double add(double a, double b) { return a + b; }
           static String add(String a, String b) { return a + b; }
 
+          static String of(Object x) { return "Object"; }
+          static String of(Serializable x) { return "Serializable"; }
+          static String row(Object[] x) { return "Object[]"; }
+          static String row(Cloneable x) { return "Cloneable"; }
+
           String m(Object o) { return "instance Object"; }
           String m(String s) { return "instance String"; }
 
@@ -1022,6 +1043,7 @@ cases:
               System.out.println(add(1, 2) + " " + add(1.5, 2) + " " + add("a", "b") + " " + new Overloads().m("s") + " " + new Overloads().m(o) + " " + new Overloads().m(null));
               Throwable thrown = new IllegalStateException();
               System.out.println(k(thrown) + " " + k(new IllegalStateException()) + " " + k((Throwable) null) + " " + k("s") + " " + k(1) + " " + k(o) + " " + k(shape));
+              System.out.println(of(new int[1]) + " " + of(args) + " " + of(o) + " " + row(new long[1]) + " " + row(args) + " " + row(new int[1][1]));
               OverloadsBox<Object> boxed2 = new OverloadsBox<>("s");
               System.out.println(OverloadsBox.EMPTY.said + " " + new OverloadsBox<>(shape).said + " " + boxed2.said + " " + new OverloadsBox<>(o).said);
               System.out.println(OverloadsDecided.TAKEN + " " + OverloadsDecided.TOLD + " " + OverloadsAround.Within.NAMED + " " + OverloadsBelow.taken(true) + " " + OverloadsBelow.told("s"));
@@ -1068,6 +1090,7 @@ cases:
       long Integer double Object double Object
       3 3.5 ab instance String instance Object instance String
       Throwable Throwable Throwable Comparable Comparable T T
+      Serializable Serializable Object Cloneable Object[] Object[]
       head head body body
       true above true true above
       Object double 1.0 Long Object a a
@@ -4468,7 +4491,9 @@ cases:
   # from the type the value is wanted as, and from the lambdas among the arguments, each
   # lowered once its own parameters are known. Overloads are chosen with them; no T makes
   # T[] an array of a primitive type. A method's type parameter bounded by a parameter of
-  # its class is under what that one is on the type the method is called on.
+  # its class is under what that one is on the type the method is called on. What an array
+  # and another type share is what an array is (JLS 4.10.4), two arrays of references an
+  # array of what their elements share.
   - name: a-type-argument-is-found-from-the-arguments-the-target-and-the-lambdas
     main: Inference
     source: |
@@ -4784,6 +4809,29 @@ cases:
           record Flat(int w) implements Shape {
           }
 
+          static <T extends Cloneable> T same(T value) {
+              return value;
+          }
+
+          static String shared(Object o) {
+              return "Object";
+          }
+
+          static String shared(Serializable s) {
+              return "Serializable";
+          }
+
+          static String copied(Cloneable c) {
+              return c.getClass().getSimpleName();
+          }
+
+          static void arrays(boolean on) {
+              List<? extends Serializable> kept = List.of(new String[] { "a" }, "b");
+              var ranks = on ? new int[][] { { 1 } } : new long[1][1];
+              var words = on ? new String[] { "w" } : new Integer[0];
+              System.out.println(same(new long[] { 7 })[0] + " " + kept.size() + shared(kept.get(1)) + " " + shared(on ? new int[0] : "s") + " " + shared(pick(new int[0], new Object())) + " " + copied(pick(new int[0], new long[0])) + " " + copied(ranks[0]) + " " + shared(words[0]) + words.length);
+          }
+
           static <T> T late(T other, Supplier<? extends T> made) {
               return made.get();
           }
@@ -4808,6 +4856,7 @@ cases:
 
           public static void main(String[] args) {
               beside();
+              arrays(args.length == 0);
               Map<String, List<Integer>> groups = new HashMap<>();
               groups.put("a", new ArrayList<>());
               groups.get("a").add(1);
@@ -4875,6 +4924,7 @@ cases:
       }
     expected: |
       Flat[w=2] string 1 [] Integer Character Integer true z
+      7 2Serializable Serializable Object int[] int[] Serializable1
       [1] [n0, n1, n2] 2 0 0 0
       [0, 4, 16] [0.5, 1.5, 4.5, 9.5, 16.5] [2, 2, 2, 2, 3] 30 014916
       fallback 1 3 true s 10 f 3 8
@@ -22887,6 +22937,7 @@ standalone:
     file: Classes.java
     source: |
       import java.io.PrintWriter;
+      import java.io.Serializable;
       import java.io.StringWriter;
       import java.lang.invoke.MethodHandle;
       import java.lang.invoke.MethodHandles;
@@ -23488,6 +23539,8 @@ standalone:
               Array.setInt(Array.get(grid, 1), 2, 7);
               Object[] rows = (Object[]) Array.newInstance(String.class, 2, 0);
               Class<?> cube = Shape[][][].class;
+              System.out.println(Cloneable[].class.isInstance(grid) + " " + Serializable.class.arrayType().isInstance(rows) + " "
+                      + Cloneable.class.arrayType().isInstance(shapes) + " " + Cloneable[].class.isAssignableFrom(int[][].class));
               System.out.println((shapes.getClass() == Ring[].class) + " " + shapes.getClass().getSimpleName() + " "
                       + java.util.Arrays.deepToString((Object[]) grid) + " " + grid.getClass().getName() + " "
                       + rows[1].getClass().getName() + " " + (rows instanceof String[][]) + " " + char.class.arrayType().getName()
@@ -24735,6 +24788,7 @@ standalone:
       Bag field nothing: java.lang.NoSuchFieldException: nothing
       String.split: [Ljava.lang.String; 2 NEW State[] (String)
       [Z true true false 2 false; [S true true false 2 0; [J true true false 2 0; [D true true false 2 0.0; [Ljava.lang.String; true true true 2 null; [LClasses$Shape; true true true 2 null; [[I true true true 2 null; 
+      true true false true
       true Ring[] [[0, 0, 0], [0, 0, 7]] [[I [Ljava.lang.String; true [C true
       Character 99.0 99
       of char[]: nothing
@@ -49248,6 +49302,16 @@ refused:
     - name: an-ambiguous-overload
       body: 'int r = two(1, 2);'
       error: "reference to two is ambiguous"
+    # An array is as much a Cloneable as a Serializable, one of ints no Cloneable[].
+    - name: an-array-given-for-either-of-its-interfaces
+      body: 'class L { static int f(Cloneable c) { return 1; } static int f(java.io.Serializable s) { return 2; } } int r = L.f(args);'
+      error: "reference to f is ambiguous"
+    - name: an-array-of-a-primitive-type-for-one-of-an-interface
+      body: 'Cloneable[] c = new int[2];'
+      error: "incompatible types: int[] cannot be converted to Cloneable[]"
+    - name: an-array-compared-with-an-interface-no-array-has
+      body: 'Runnable r = null; boolean same = args == r;'
+      error: "incomparable types: String[] and Runnable"
     - name: a-write-through-an-extends-wildcard
       body: 'java.util.List<? extends Object> xs = new java.util.ArrayList<String>(); xs.add("a");'
       error: "no suitable method found for add(String)"

@@ -171,8 +171,12 @@ class PlaygroundReplTest {
 		assertThat(found.eval("System.out.println(Boolean.class.getDeclaredMethod(\"hashCode\").invoke(true))"))
 			.isEqualTo("1231\n");
 		assertThat(found.eval("System.out.println(m.invoke(\"abcd\"))")).isEqualTo("4\n");
-		assertThat(new PlaygroundRepl(NO_FILES).pick(SourceLanguage.JAVA).run("void main() { IO.println(1 + 2); }"))
-			.isEqualTo("3\n");
+		// An array type made where the program runs, of what is above every array, tests
+		// an array of arrays: in a session, and in a program of few classes
+		String nested = "Cloneable.class.arrayType().isInstance(new int[1][1])";
+		assertThat(found.eval("System.out.println(" + nested + ")")).isEqualTo("true\n");
+		assertThat(new PlaygroundRepl(NO_FILES).pick(SourceLanguage.JAVA)
+			.run("void main() { IO.println(1 + 2 + \" \" + " + nested + "); }")).isEqualTo("3 true\n");
 		// The uploads are the source tree of a program the page reads from no file: a
 		// class it names, or a buffer of its session, is read from the upload its name
 		// spells and checked as the program's own; a resource is read from them too, by a
