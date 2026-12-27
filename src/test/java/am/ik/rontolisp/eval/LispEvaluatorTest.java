@@ -1706,6 +1706,10 @@ class LispEvaluatorTest {
 		assertThat(eval("(format nil \"[~15,9,3,,'*,'0e]\" pi)")).isEqualTo(new LispString("[***************]"));
 		// The exponent-marker character (7th param) replaces the default e.
 		assertThat(eval("(format nil \"~,2,,,,,'de\" 314.159)")).isEqualTo(new LispString("3.14d+2"));
+		// An infinity cannot be normalized; it prints as ~A prints it, unpadded, as SBCL
+		// does.
+		assertThat(eval("(format nil \"~,2e ~20,2@e\" (* 1d200 1d200) (* -1d200 1d200))"))
+			.isEqualTo(new LispString("Infinity -Infinity"));
 	}
 
 	@Test

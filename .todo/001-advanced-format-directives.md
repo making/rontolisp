@@ -18,11 +18,6 @@ the same on all four backends:
 
 No ANSI test, most useful first:
 
-- **An infinity under `~,dE` (up to 16 significant digits) never ends**, on both paths: the
-  normalization loop divides it by ten forever. SBCL prints it as `~A` does, unpadded, as `~E` without
-  `d` does here. The renderer's fix is a finite test in `%fmt-field-exp`; the literal expansion has no
-  printer to fall back to in a `~,2e`-only program, so bound the loop there or decide what it prints.
-  `~,dF` of one prints a saturated number (`92233720368547758.07`).
 - `~w,dE` keeps the zero before the point where `w` does not hold it: `~5,2e` of 0.0 is `0.00e+0`,
   `~5,2,,0e` of 0.5 `0.50e+0`; SBCL `.00e+0`, `.50e+0` (from 17 digits on both agree).
 - `~:$` prints the sign against the digits, SBCL before the padding (CLHS 22.3.3.4): `~2,,8:$` of -1/2
@@ -30,4 +25,9 @@ No ANSI test, most useful first:
 - `~,dF`/`~$` of a value whose product with `10^d` rounds onto a tie: `~,1F` of 0.95 is `1.0`, the
   value is below the tie and SBCL prints `0.9`; a tie itself goes to even (`~,0F` of 2.5 `2.`, SBCL
   `3.`). `_fixed_dec` has no exact arithmetic to decide it with. `-0.0` prints unsigned (SBCL `-0.00`).
+- `~,dF`/`~$` of an infinity prints a saturated number (`~,2F`: `92233720368547758.07`), where `~F`
+  and `~E` print it as `~A` does, as SBCL's `~,dF` does (its `~$` signals).
 - `~b`/`~o`/`~x`/`~nR` of a complex prints its parts in decimal: `~b` of `#c(1 2)`, SBCL `#C(1 10)`.
+- Size: the undeclared integer arithmetic of `format-float.lisp` brings the bignum and ratio runtime
+  (`FUNC_LIMB_*`, `FUNC_RAT_*`) into a program that spells only `~f` or `~e`, about 0.5 of 12.3 KB and
+  2.0 of 14.7 KB P1 (2026-12-28). Declaring one argument a double took 1.7 KB off the `~f` one.

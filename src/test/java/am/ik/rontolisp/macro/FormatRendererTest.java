@@ -82,7 +82,8 @@ class FormatRendererTest {
 			// the 17 significant digits of a double.
 			"~b ~o ~x ~10r|3/5 -3/5 255/16 3/5", "~5@b ~:b ~10@r|3/5 255/16 3/5",
 			"~3,2F ~4,2@F ~2,2F ~3,2,,'*F ~2,2,,'*F|1/2 1/2 1/2 1/2 1/2",
-			"~,15e ~,16e ~,18e ~,19e ~,18,,3e ~,18,,0e ~,2,,17e ~,16,,17e ~9,18e|pi pi 1.5d0 1.5d0 1.5d0 123.456d0 pi pi 0.0" })
+			"~,15e ~,16e ~,18e ~,19e ~,18,,3e ~,18,,0e ~,2,,17e ~,16,,17e ~9,18e|pi pi 1.5d0 1.5d0 1.5d0 123.456d0 pi pi 0.0",
+			"~,2e ~20,2e ~5,2,,0,'*@e|(* 1d200 1d200) (* -1d200 1d200) (* 1d200 1d200)" })
 	void staticAndRuntimeRenderingAgree(String testCase) {
 		int split = testCase.lastIndexOf('|');
 		String control = testCase.substring(0, split);

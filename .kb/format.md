@@ -217,8 +217,8 @@ out of the free-format printer's text, so nothing is computed per backend.
   `~E` with `d` is the shortest digits too, followed by zeros: scaled and rounded, the mantissa is
   wrong in its 17th digit (`~,16e` of pi `...7932`, SBCL 2.2.9 `...7930`) and leaves 64 bits from the
   19th on. Nothing rounds, so without `w`, and with `k <= d`, the call is `%fmt-exp-free`: a `~,18e`
-  program is 14,862 B P1 (2026-12-27), a `~26,18e` one, through `%fmt-exp-field` and its rounding,
-  25,214; the wrong digits were 11,951 and 12,233.
+  program is 14,825 B P1 (2026-12-28), a `~26,18e` one, through `%fmt-exp-field` and its rounding,
+  25,177; the wrong digits were 11,951 and 12,233.
 - **The float gate reads the control's TEXT**, so a digit count only an argument's VALUE gives (`~,vE`
   of a literal 20, `~,vF` of a literal nil) would call definitions nobody injected.
   `FmtParser.requireSpelled` declines those, and the renderer the gate injects for a declined control
@@ -302,6 +302,8 @@ second parameter is absent). Each rule's source, CLHS 22.3.3.1 or a probe of SBC
   it as above. The literal path would need a `realp` arm with `%princ-piece` behind it at every
   such site: +1,596 B P1 / +1,322 B JVM on a `~,2F`-only program (2026-12-06), for an argument
   that is a bug in the program. Not made.
+- `%fmt-float-finite-p` declares its argument a double: undeclared, its subtraction was the only
+  generic one a `~f` program had, 13,999 B P1 against 12,298 (2026-12-28).
 - Cost (2026-12-06): `(format t "~f" x)` 3,803 -> 17,135 B P1, 11,518 -> 42,076 B JVM; `~8f`
   5,182 -> 27,931 B P1 -- of which the exact-tie rounding is ~8 KB, absent from `~f` without `w`. A renderer program +8,156 B P1 (106,515 -> 114,671). A native shortest mode of
   `_fixed_dec` would be the route if that size matters.
@@ -313,8 +315,11 @@ the point, `k <= 0` puts `-k` zeros after it; the exponent counter STARTS at `1 
 normalization loop leaves the printed exponent. The point is always printed (`~,0e` of 2.0 is
 `2.e+0`, as SBCL). Not matched: SBCL's own deviations when rounding carries
 (`~,3,,0E` of -9.9999 is SBCL `-1.000e+1`, here `-0.100e+2`); up to 16 digits the zero before the
-point stays where `w` does not hold it (`~5,2e` of 0.0 `0.00e+0`, SBCL `.00e+0`), and an infinity
-never leaves the normalization loop, on both paths. Pinned by ci-spec `format-directive-exponential`.
+point stays where `w` does not hold it (`~5,2e` of 0.0 `0.00e+0`, SBCL `.00e+0`). An infinity and a
+NaN have no normalized form (the loop would not end): they print as `~A` prints them, unpadded, as
+SBCL does and as `~E` without `d` does. The literal expansion's test is `(= (* a 0.0) 0.0)`, 35 B P1 a
+site; `(- a a)` costs 103 there. Pinned by ci-spec `format-directive-exponential`, the infinities by
+`FormatRendererTest` and `LispEvaluatorTest.evalFormatExponentialParams`.
 
 ## Injection (compile path) and lazy load (interpreter)
 `LispMacroExpander.expandTopLevelDefinitions` appends `FormatRenderer.defuns()` at BOTH exits
