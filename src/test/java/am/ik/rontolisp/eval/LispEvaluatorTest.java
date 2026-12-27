@@ -4504,6 +4504,20 @@ class LispEvaluatorTest {
 			.isEqualTo(LispTrue.INSTANCE);
 		assertThatThrownBy(() -> eval("(loop for x in '(1) thereis x collect x)")).isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("always/never/thereis");
+		// Refused in either order, at expansion, and with an `into` accumulator they
+		// mix (SBCL 2.2.9).
+		assertThat(eval("(handler-case (loop for x in '(1) always (< x 5) collect x) (program-error () :pe))").print())
+			.isEqualTo(":PE");
+		assertThat(eval("(handler-case (loop for x in '(1) collect x never (> x 5)) (program-error () :pe))").print())
+			.isEqualTo(":PE");
+		assertThat(eval("(handler-case (macroexpand '(loop for x in '(1) collect x always t)) (program-error () :pe))")
+			.print()).isEqualTo(":PE");
+		assertThat(eval("(loop for x in '(1 2) collect x into r always (< x 5) finally (return r))").print())
+			.isEqualTo("(1 2)");
+		assertThat(eval("(loop for x in '(1 2) sum x into s always (< x 5) finally (return s))"))
+			.isEqualTo(new LispInteger(3));
+		assertThat(eval("(loop for x in '(1 2) collect x into r thereis (> x 1) finally (return r))"))
+			.isEqualTo(LispTrue.INSTANCE);
 	}
 
 	@Test
@@ -4706,6 +4720,45 @@ class LispEvaluatorTest {
 		assertThatThrownBy(() -> eval("(loop for (a) being the symbols of :cl-user return a)"))
 			.isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("does not support destructuring");
+	}
+
+	@Test
+	void evalLoopDuplicateVariableIsProgramError() {
+		// CLHS 6.1.1: it is an error for a variable to be bound twice by a loop; it is
+		// signalled at expansion (SBCL 2.2.9: "Duplicated variable X").
+		String pe = "(program-error () :pe)";
+		assertThat(eval("(handler-case (loop for x in '(a b) for x in '(c d) collect x) " + pe + ")").print())
+			.isEqualTo(":PE");
+		assertThat(eval("(handler-case (loop for (x . x) in '((a b)) collect x) " + pe + ")").print()).isEqualTo(":PE");
+		assertThat(eval("(handler-case (loop for x on '(a b) and x on '(c d) collect x) " + pe + ")").print())
+			.isEqualTo(":PE");
+		assertThat(eval("(handler-case (loop with a = 1 and a = 2 return a) " + pe + ")").print()).isEqualTo(":PE");
+		assertThat(eval("(handler-case (loop with a = 1 with a = 2 return a) " + pe + ")").print()).isEqualTo(":PE");
+		assertThat(eval("(handler-case (loop with (a . a) = '(1 . 2) return a) " + pe + ")").print()).isEqualTo(":PE");
+		assertThat(eval("(handler-case (loop with a = 1 for a in '(1) collect a) " + pe + ")").print())
+			.isEqualTo(":PE");
+		// An `into` variable is bound like any other; accumulating into the same
+		// variable twice is one binding, not a duplicate.
+		assertThat(eval("(handler-case (loop with foo = '(a) for x in '(c d) collect x into foo finally (return foo)) "
+				+ pe + ")")
+			.print()).isEqualTo(":PE");
+		assertThat(eval(
+				"(handler-case (loop for x in '(1 2) sum x into foo with foo = 0 finally (return foo)) " + pe + ")")
+			.print()).isEqualTo(":PE");
+		assertThat(eval("(handler-case (loop for x in '(1 2) collect x into x) " + pe + ")").print()).isEqualTo(":PE");
+		assertThat(eval("(loop for x in '(1 2) collect x into r collect (* 2 x) into r finally (return r))").print())
+			.isEqualTo("(1 2 2 4)");
+		// macroexpand signals it too, as SBCL does.
+		assertThat(
+				eval("(handler-case (macroexpand '(loop for x in '(a) for x in '(b) collect x)) " + pe + ")").print())
+			.isEqualTo(":PE");
+		assertThat(eval("(handler-case (macroexpand '(loop with x = 1 for y in '(1) collect y into x)) " + pe + ")")
+			.print()).isEqualTo(":PE");
+		// A nested loop binds its own variable; a quoted form is data.
+		assertThat(eval("(loop for x in '(1 2) collect (loop for x in '(3 4) collect x))").print())
+			.isEqualTo("((3 4) (3 4))");
+		assertThat(eval("(loop for x in '(1 2) collect '(loop for x in nil))").print())
+			.isEqualTo("((LOOP FOR X IN NIL) (LOOP FOR X IN NIL))");
 	}
 
 	@Test

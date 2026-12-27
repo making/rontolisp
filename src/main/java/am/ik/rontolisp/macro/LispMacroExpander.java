@@ -2122,6 +2122,7 @@ public final class LispMacroExpander {
 				throw new IllegalArgumentException(
 						"loop: for expects a variable or destructuring pattern, got: " + var.print());
 			}
+			bindLoopPattern(var);
 			skipOfType();
 			String sub = peekKeyword();
 			if (sub == null) {
@@ -2567,6 +2568,7 @@ public final class LispMacroExpander {
 			walkInto(piece, pattern, hashComponent(cursor, iterKeys));
 			// A NIL companion means "don't bind it".
 			if (!(companion instanceof LispNil)) {
+				bindLoopPattern(companion);
 				walkInto(piece, companion, hashComponent(cursor, usingKey));
 			}
 		}
@@ -2714,6 +2716,7 @@ public final class LispMacroExpander {
 				if (!(var instanceof LispSymbol) && !(var instanceof LispCons)) {
 					throw new IllegalArgumentException("loop: with expects a variable, got: " + var.print());
 				}
+				bindLoopPattern(var);
 				LispVal typeSpec = skipOfType();
 				LispVal val = LispNil.INSTANCE;
 				if ("=".equals(peekKeyword())) {
@@ -3172,12 +3175,36 @@ public final class LispMacroExpander {
 
 		private final java.util.Map<String, Boolean> intoVars = new java.util.HashMap<>();
 
+		// Every user-visible variable bound so far (for/with patterns, into): a variable
+		// bound twice is a program-error at expansion (CLHS 6.1.1; SBCL 2.2.9 "Duplicated
+		// variable X").
+		private final java.util.Set<String> loopVars = new java.util.HashSet<>();
+
 		// The tail cursor of each list-kind `into` variable (see attachToTail).
 		private final java.util.Map<String, LispSymbol> intoTails = new java.util.HashMap<>();
+
+		private void bindLoopPattern(LispVal pattern) {
+			if (pattern instanceof LispSymbol var) {
+				bindLoopVariable(var);
+			}
+			else if (pattern instanceof LispCons cons) {
+				bindLoopPattern(cons.car());
+				bindLoopPattern(cons.cdr());
+			}
+		}
+
+		private void bindLoopVariable(LispSymbol var) {
+			if (!loopVars.add(var.name())) {
+				throw new IllegalArgumentException("loop: duplicate variable " + var.name());
+			}
+		}
 
 		private void registerInto(LispSymbol var, LispVal init, boolean reverse) {
 			Boolean seen = intoVars.get(var.name());
 			if (seen == null) {
+				if (!loopVars.add(var.name())) {
+					throw new IllegalArgumentException("loop: duplicate variable " + var.name() + " in INTO clause");
+				}
 				intoVars.put(var.name(), reverse);
 				bindings.add(pair(var, init));
 				if (reverse) {
