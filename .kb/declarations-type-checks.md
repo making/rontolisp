@@ -64,7 +64,9 @@ Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegist
   all four against SBCL 2.2.9. Deliberate differences from SBCL: the binary32 float subset, the
   string name collapse, `standard-class` on a struct's class, `standard-object` on a condition, the
   `t` stream designator, a package being a keyword.
-- `assert` -> `(if test nil (error ...))`; in restart mode with places it is a `tagbody` retry
+- `assert` -> `(if test nil (error ...))`, after the gates, which read its datum as that `error`'s
+  ([error-handling.md](error-handling.md), "cerror, signal-operator function values, runtime type
+  dispatch"); in restart mode with places it is a `tagbody` retry
   whose `store-value` restart stores into every place ([error-handling.md](error-handling.md),
   "The correctable operators in restart mode"); no `continue` restart; the lite form drops the
   places list.
@@ -74,15 +76,17 @@ Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegist
   `(%report-subject "The value of place" [string])` as a `check-type`'s string operand (not in `%place`,
   which means restart mode). Two writers:
   - `keeping`, in a walk that changed how the form prints: `UserMacroExpander`, the symbol-macro and the
-    `flet` rewrites (all three the interpreter's too), `CallSiteWalk`. **Only a walk that knows the shapes
-    may call it**: in `(let ((assert (f x))) ...)` nothing is asserted.
+    `flet` rewrites (all three the interpreter's too), `CallSiteWalk` (a JSON call, a folded `make-pathname`
+    or `boundp`, ...). **Only a walk that knows the shapes may call it**: in `(let ((assert (f x))) ...)`
+    nothing is asserted.
   - `compiler/ReportTexts`, over the program the JVM or the wasm-GC backend has just resolved, where a name
     prints as the interpreter's does: every form without a text yet, before the backend's own rewrites.
-  - Not covered: what a shape-blind pass ahead of the resolution makes of a test (`%json-parse`, a folded
-    `make-pathname`, a decided `boundp`), a `(find-package :k)` the resolver folds, `uiop:` for
-    `uiop/stream:`. Measured 2026-12-27, each `(print X)` of ci-spec as a failing `(assert (and (f) X))`: 60
-    of 6,430 reports are not the interpreter's on the JVM and on Preview 1 (28 JSON calls, 14 pathnames),
-    753 of 6,436 without the two writers (JVM).
+  - Not covered: a spelling only the resolution makes the home's (`uiop:` for `uiop/stream:`, `flex:` for
+    `flexi-streams:`, `rontolisp::json-parse`), a `(find-package :k)` the resolver folds, and what a walk of
+    its own makes of a test (`UnreadCharLibrary`'s `%unread-file-position`, the `%operator-function` of an
+    `fdefinition`). Measured 2026-12-27, each `(print X)` of ci-spec as a failing `(assert (and (f) X))`: 23
+    of 6,454 reports are not the interpreter's on the JVM and on Preview 1 (15 spellings, 6 packages, one of
+    each walk), 753 of 6,436 without the two writers (JVM).
   - Bytes: a form that prints as written gives the same module. hello-clack 340,846 / 175,352 (raw / gzip
     -9), hello-ningle 711,204 / 348,077, httpbin 73,539 / 38,331 and spring-di 1,034,688 / 625,684 are the
     same bytes. Elsewhere the literal is the source's print, the longer one where a macro call prints longer

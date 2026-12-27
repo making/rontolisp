@@ -211,8 +211,8 @@ forms are the ones the backends already fuse ([jvm-int-fusion.md](jvm-int-fusion
   else `%normalize-string`. Several pieces are joined by halves (`%starlark-concat-pieces`,
   `-join-range`): a character copied log N times, no string stream (whose fixed cost a few
   pieces do not repay); `%starlark-concat-reversed` uses a string stream past 64 pieces.
-- **An `error`'s control is a literal string.** A computed one bails the condition narrowing
-  and keeps the run-time format renderer in every program (~50 KB of wasm):
+- **An `error`'s control is a literal string.** A computed one with arguments keeps the run-time
+  format renderer in every program (~50 KB of wasm), one alone the run-time error dispatch:
   `%starlark-elements-or` takes the text before and after the type instead.
 - **A string method tests its receiver at its head and names itself only to refuse**:
   `(if (not (stringp s)) (%starlark-no-attribute s "split"))`. A literal is evaluated where it

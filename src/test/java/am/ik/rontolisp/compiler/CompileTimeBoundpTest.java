@@ -149,6 +149,21 @@ class CompileTimeBoundpTest {
 	}
 
 	@Test
+	void aListThatIsNoCallOfTheStandardFunctionIsLeftAlone() {
+		// A variable, a case key, a clause's variable, another package's function.
+		for (String source : List.of("(LET ((BOUNDP 'NEVER)) BOUNDP)", "(CASE K ((BOUNDP NEVER) 1) (BOUNDP 'NEVER))",
+				"(DEFUN F (BOUNDP) BOUNDP)", "(HANDLER-CASE (G) (ERROR (BOUNDP) BOUNDP))", "(P::BOUNDP 'NEVER)",
+				"(CASE K (IF (BOUNDP *V*) 1))")) {
+			assertThat(folded(source)).isEqualTo(source + "\n");
+		}
+		assertThat(folded("(let ((boundp (boundp 'never))) (list boundp (cl:boundp 'never)))"))
+			.isEqualTo("(LET ((BOUNDP NIL)) (LIST BOUNDP NIL))\n");
+		// What an assertion reports is the test as written.
+		assertThat(folded("(assert (or (boundp 'never) (f)))"))
+			.isEqualTo("(ASSERT (F) NIL \"The assertion (OR (BOUNDP 'NEVER) (F)) failed.\")\n");
+	}
+
+	@Test
 	void theSelfBoundLiteralsAnswerWithoutLookingAnythingUp() {
 		assertThat(folded("(print (boundp nil)) (print (boundp t)) (print (boundp :kw)) (print (boundp ':kw))"))
 			.isEqualTo("(PRINT T)\n(PRINT T)\n(PRINT T)\n(PRINT T)\n");

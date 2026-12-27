@@ -327,6 +327,17 @@ class UncaughtReportParityTest {
 				(print (f (list 1 2 3)))
 				""");
 		assertSameLocation(sort, "  at " + named(sort) + ":3 in F");
+		// A call the compile path sends to a function of the library it splices.
+		Path json = write("json.lisp", """
+				(defun f (text)
+				  (list 1
+				        (rontolisp:json-parse
+				         text)))
+
+				(print (f "["))
+				""");
+		assertSameReport(json, "Unhandled condition: json-parse: unterminated array",
+				"  at " + named(json) + ":3 in F");
 	}
 
 	@Test

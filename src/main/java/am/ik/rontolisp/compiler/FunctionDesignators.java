@@ -325,14 +325,15 @@ public final class FunctionDesignators {
 			Map.entry(LispNames.MAKE_INSTANCE, Set.of(1)), Map.entry(LispNames.FIND_CLASS, Set.of(1)),
 			Map.entry(LispNames.MAKE_CONDITION, Set.of(1)), Map.entry(LispNames.ERROR, Set.of(1)),
 			Map.entry(LispNames.SIGNAL, Set.of(1)), Map.entry(LispNames.WARN, Set.of(1)),
-			Map.entry(LispNames.CERROR, Set.of(2)), Map.entry(LispNames.CONCATENATE, Set.of(1)),
-			Map.entry(LispNames.MAKE_SEQUENCE, Set.of(1)), Map.entry(LispNames.MAP, Set.of(1)),
-			Map.entry(LispNames.MERGE, Set.of(1)), Map.entry(LispNames.SLOT_VALUE, Set.of(2)),
-			Map.entry(LispNames.SLOT_BOUNDP, Set.of(2)), Map.entry(LispNames.SLOT_MAKUNBOUND, Set.of(2)),
-			Map.entry(LispNames.SLOT_EXISTS_P, Set.of(2)), Map.entry(LispNames.EXPORT, Set.of(1)),
-			Map.entry(LispNames.UNEXPORT, Set.of(1)), Map.entry(LispNames.IMPORT, Set.of(1)),
-			Map.entry(LispNames.SHADOW, Set.of(1)), Map.entry(LispNames.SHADOWING_IMPORT, Set.of(1)),
-			Map.entry(LispNames.UNINTERN, Set.of(1)), Map.entry(LispNames.PROCLAIM, Set.of(1)));
+			Map.entry(LispNames.CERROR, Set.of(2)), Map.entry(LispNames.ASSERT, Set.of(3)),
+			Map.entry(LispNames.CONCATENATE, Set.of(1)), Map.entry(LispNames.MAKE_SEQUENCE, Set.of(1)),
+			Map.entry(LispNames.MAP, Set.of(1)), Map.entry(LispNames.MERGE, Set.of(1)),
+			Map.entry(LispNames.SLOT_VALUE, Set.of(2)), Map.entry(LispNames.SLOT_BOUNDP, Set.of(2)),
+			Map.entry(LispNames.SLOT_MAKUNBOUND, Set.of(2)), Map.entry(LispNames.SLOT_EXISTS_P, Set.of(2)),
+			Map.entry(LispNames.EXPORT, Set.of(1)), Map.entry(LispNames.UNEXPORT, Set.of(1)),
+			Map.entry(LispNames.IMPORT, Set.of(1)), Map.entry(LispNames.SHADOW, Set.of(1)),
+			Map.entry(LispNames.SHADOWING_IMPORT, Set.of(1)), Map.entry(LispNames.UNINTERN, Set.of(1)),
+			Map.entry(LispNames.PROCLAIM, Set.of(1)));
 
 	private static Set<String> quotedNames(List<LispVal> program, Predicate<String> wanted) {
 		Set<String> names = new HashSet<>();

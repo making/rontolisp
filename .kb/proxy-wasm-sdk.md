@@ -99,7 +99,8 @@ at 256KiB (`json.md`, "json-span").
 | the same with a `:reader` | 90,498 | 32,251 |
 | `format nil` of the name and status, in a global the handler reads | 79,843 | 29,143 |
 
-A computed `error` datum bails `conditionNarrowing` (`error-handling.md`); a typed signal carries the report renderer. On this SDK
+The computed `(error text)` still kept every condition class and the renderer there; it brings the run-time dispatch alone now
+(`error-handling.md`, "The condition floor"). A typed signal carries the report renderer. On this SDK
 a filter that traps is 4,872 / 2,563, one with the default handler 5,172 / 2,662, and one that catches `error` and logs `~a` of it
 26,625 / 10,368: holding a condition is what brings the reports (`error-handling.md`, "A module with nowhere to report").
 

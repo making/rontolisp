@@ -1284,9 +1284,15 @@ class LispMacroExpanderTest {
 					"%class-SIMPLE-TYPE-ERROR")
 			.doesNotContain("%class-END-OF-FILE", "%class-UNBOUND-SLOT");
 		assertThat(narrowing.declineRenderer()).isTrue();
-		// cerror's control is an argument it evaluates.
+		// cerror's control is an argument it evaluates, and so are an assert's test and
+		// places: its datum comes fourth, and without one it signals its text.
 		assertThat(narrowingOf("(cerror (princ (make-condition 'end-of-file)) 'parse-error)").constructibleTags())
 			.contains("%class-END-OF-FILE", "%class-PARSE-ERROR");
+		assertThat(narrowingOf("(assert (princ (make-condition 'end-of-file)) (x) 'parse-error)").constructibleTags())
+			.contains("%class-END-OF-FILE", "%class-PARSE-ERROR");
+		assertThat(narrowingOf("(princ (make-condition 'end-of-file)) (assert x ('parse-error))").constructibleTags())
+			.contains("%class-END-OF-FILE")
+			.doesNotContain("%class-PARSE-ERROR");
 		// A condition the run time holds is signalled again as the instance it is: no
 		// class, no string arm and no run-time dispatch come with the call.
 		String again = "(error (the rontolisp::%condition (first held)))";
@@ -1312,6 +1318,45 @@ class LispMacroExpanderTest {
 				LispReader.readAllFromString("(defun f (x) (check-type x float) x) (print (f 1.0))"),
 				new ClosRegistry()))
 			.isFalse();
+	}
+
+	@Test
+	void anAssertIsScannedAsTheErrorItLowersTo() {
+		// It is expanded in the expression passes, after every whole-program scan, so a
+		// scan that read a signal operator's datum and not its own answered for another
+		// program: a caught type-error printed its slots, a "~:p" control called a
+		// renderer the program did not carry.
+		for (String designator : List.of("\"plain ~a\" x", "\"~d item~:p left\" x", "\"~? done\" x x",
+				"'type-error :datum 1 :expected-type 'symbol",
+				"'simple-error :format-control \"x is ~a\" :format-arguments (list x)", "'warning", "'no-such-class",
+				"(make-condition 'end-of-file)", "(make-condition 'no-such-class)", "(format nil \"~a\" x)",
+				"(concatenate 'string \"a\" x) x", "x", "x :format-control x", "(make-condition x)")) {
+			for (String around : List.of("(defvar x nil) %s", "(defvar x nil) (handler-case %s (error () 1))",
+					"(defvar x nil) (handler-case %s (error (c) (princ c)))")) {
+				List<LispVal> asserted = LispReader
+					.readAllFromString(around.formatted("(assert x () " + designator + ")"));
+				List<LispVal> signalled = LispReader
+					.readAllFromString(around.formatted("(if x nil (error " + designator + "))"));
+				assertThat(scansOf(asserted)).as(designator + " in " + around).isEqualTo(scansOf(signalled));
+			}
+		}
+	}
+
+	/** What the scans that read the datum of a signal answer for a program. */
+	private static List<Object> scansOf(List<LispVal> program) {
+		ClosRegistry registry = new ClosRegistry();
+		List<LispVal> expanded = LispMacroExpander.expandTopLevelDefinitions(program, new HashMap<>(), registry);
+		return List.of(LispMacroExpander.conditionNarrowing(expanded, registry, false),
+				LispMacroExpander.mayCreateInstances(program, new ClosRegistry()),
+				LispMacroExpander.mayCreateConditions(program, new ClosRegistry()),
+				LispMacroExpander.signalCanSignalTypeError(program, registry),
+				LispMacroExpander.handlersTakeEveryThrow(program, registry),
+				expanded.stream()
+					.filter(form -> form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+							&& LispNames.DEFUN.equals(op.name()))
+					.map(form -> ((LispSymbol) ((LispCons) ((LispCons) form).cdr()).car()).name())
+					.sorted()
+					.toList());
 	}
 
 	@Test
@@ -1732,17 +1777,52 @@ class LispMacroExpanderTest {
 				""");
 		assertThat(narrowing.constructibleTags()).isNotNull();
 		assertThat(narrowing.declineRenderer()).isFalse();
+		// So can the control a class gives its instances itself, unless its own :report
+		// is what renders them.
+		for (String control : List.of("() (:default-initargs :format-control \"x ~a\" :format-arguments (list 1))",
+				"((format-control :initform \"x ~a\") (format-arguments :initform (list 1)))",
+				"() (:default-initargs :format-control (car *controls*))")) {
+			String program = "(define-condition c (simple-error) " + control
+					+ "%s) (handler-case (error 'c) (error (e) (princ e)))";
+			assertThat(narrowingOf(program.formatted("")).declineRenderer()).as(control).isFalse();
+			assertThat(narrowingOf(program.formatted(" (:report \"c\")")).declineRenderer()).as(control).isTrue();
+		}
 	}
 
 	@Test
-	void aComputedDatumMakesTheConditionSetUnknowable() {
-		// (error datum) with a computed datum can name any condition class.
+	void aComputedDatumConstructsWhatItsDispatchNames() {
+		// What (error datum) signals is a condition made elsewhere, or a class an arm of
+		// the dispatch in the program constructs: the classes stay known.
 		LispMacroExpander.ConditionNarrowing narrowing = narrowingOf("""
 				(defun boom (which) (error which))
 				(handler-case (boom 'end-of-file) (error (e) (princ e)))
+				(handler-case (boom (make-condition 'file-error)) (error (e) (princ e)))
 				""");
-		assertThat(narrowing.constructibleTags()).isNull();
-		assertThat(narrowing.declineRenderer()).isFalse();
+		assertThat(narrowing.constructibleTags()).isNotNull()
+			.contains("%class-END-OF-FILE", "%class-FILE-ERROR", "%class-TYPE-ERROR")
+			.doesNotContain("%class-PARSE-ERROR", "%class-UNBOUND-SLOT");
+		assertThat(narrowing.declineRenderer()).isTrue();
+		// An argument may be the control of whatever class the datum names, and a control
+		// may be the class's own.
+		assertThat(narrowingOf("""
+				(defun boom (which control) (error which :format-control control))
+				(handler-case (boom 'simple-error "x ~a") (error (e) (princ e)))
+				""").declineRenderer()).isFalse();
+		assertThat(narrowingOf("""
+				(define-condition c (simple-error) () (:default-initargs :format-control "x~%"))
+				(defun boom (which) (error which))
+				(handler-case (boom 'c) (error (e) (princ e)))
+				""").declineRenderer()).isFalse();
+		// A string is rendered at the signal, and an arm of a computed make-condition
+		// says itself whether its class takes a control.
+		String made = "(defun mk (k) (make-condition k :a 1)) (handler-case (error (mk '%s)) (error (e) (princ e)))";
+		assertThat(
+				narrowingOf("(handler-case (error (format nil \"~a\" x) x) (error (e) (princ e)))").declineRenderer())
+			.isTrue();
+		assertThat(
+				narrowingOf("(define-condition c (error) ((a :initarg :a)))" + made.formatted("c")).declineRenderer())
+			.isTrue();
+		assertThat(narrowingOf(made.formatted("simple-error")).declineRenderer()).isFalse();
 	}
 
 	@Test

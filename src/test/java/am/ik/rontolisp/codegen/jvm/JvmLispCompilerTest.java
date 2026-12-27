@@ -2476,6 +2476,16 @@ class JvmLispCompilerTest {
 		assertThat(err.toString()).doesNotContain("%FMT-RENDER")
 			.startsWith("WARNING: 1 thing")
 			.contains("Unhandled condition: 4 items");
+		// An assert signals its datum too, a typed one through the class's report.
+		for (List<String> datum : List.of(List.of("\"~d item~:p\" 4", "4 items"),
+				List.of("'simple-error :format-control \"x is ~a\" :format-arguments (list 1)", "x is 1"),
+				List.of("'type-error :datum 1 :expected-type 'symbol", "The value 1 is not of type SYMBOL"))) {
+			err.reset();
+			try (var _ = ThreadStdio.err(err)) {
+				catchThrowable(() -> compileAndRun("(assert nil () " + datum.get(0) + ")"));
+			}
+			assertThat(err.toString()).as(datum.get(0)).startsWith("Unhandled condition: " + datum.get(1));
+		}
 	}
 
 	@Test
@@ -6153,6 +6163,15 @@ class JvmLispCompilerTest {
 				"two 1 2"
 				"three 1 2 3"
 				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
+		// So does a control the class gives its instances itself, each signal the only
+		// one of its program: another would bring the renderer.
+		for (String signal : List.of("(error 'dc)", "(assert nil () 'dc)", "(funcall (lambda (c) (error c)) 'dc)")) {
+			assertThat(compileAndRun("""
+					(define-condition dc (simple-error) ()
+					  (:default-initargs :format-control "d ~a" :format-arguments (list 1)))
+					""" + "(print (handler-case " + signal + " (error (e) (princ-to-string e))))")).as(signal)
+				.isEqualTo("\"d 1\"");
+		}
 	}
 
 	@Test
@@ -14146,6 +14165,26 @@ class JvmLispCompilerTest {
 		// nickname spellings or the splice never fires and compilation fails.
 		assertThat(compileAndRun("(print (gethash \"a\" (rl:json-parse \"{\\\"a\\\": 7}\")))")).isEqualTo("7");
 		assertThat(compileAndRun("(print (la:to-list (la:from-list '(1 2 3))))")).isEqualTo("(1.0 2.0 3.0)");
+		// So must the bare names of a package that uses them, cl-user among them.
+		assertThat(compileAndRun("""
+				(use-package '(:rontolisp :linalg))
+				(print (list (json-parse "[1]") (funcall 'json-parse "2") (to-list (from-list '(3)))))
+				""")).isEqualTo("(#(1) 2 (3.0))");
+		// A function the program defines under a library's name is what a call of it
+		// runs: a defun, an accessor, and a method where it applies.
+		assertThat(compileAndRun("""
+				(defun rontolisp:json-parse (text) (list :mine text))
+				(print (list (rontolisp:json-parse "1") (funcall #'rontolisp:json-parse "2")
+				             (rontolisp:json-stringify (list 3))))
+				""")).isEqualTo("((:MINE \"1\") (:MINE \"2\") \"[3]\")");
+		assertThat(compileAndRun("""
+				(defpackage :p (:use :cl :rontolisp))
+				(in-package :p)
+				(progn (defstruct json value))
+				(defmethod json-parse ((x symbol)) (list :symbol x))
+				(print (list (json-value (make-json :value 1)) (json-parse :a) (json-parse "[2]")
+				             (json-stringify (list 3))))
+				""")).isEqualTo("(1 (:SYMBOL :A) #(2) \"[3]\")");
 	}
 
 	@Test

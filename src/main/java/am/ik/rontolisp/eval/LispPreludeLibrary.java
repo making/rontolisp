@@ -7822,8 +7822,7 @@ public final class LispPreludeLibrary {
 			if (referenced.contains(name)) {
 				String defined = definedName(name);
 				if (methoded.contains(canonical ? defined : member(defined))) {
-					out.add(listOf(new LispSymbol(LispMacroExpander.PRELUDE_DEFUN_MARKER),
-							listOf(new LispSymbol(LispNames.QUOTE), new LispSymbol(defined))));
+					out.add(defaultMethodMarker(defined));
 				}
 				if (definedNames != null) {
 					definedNames.add(defined);
@@ -7842,12 +7841,22 @@ public final class LispPreludeLibrary {
 	 * {@link LispMacroExpander#PRELUDE_DEFUN_MARKER}; a name no method is defined on in
 	 * the end loses only the marker.
 	 */
-	private static java.util.Set<String> methodedNames(List<LispVal> program, boolean canonical) {
+	static java.util.Set<String> methodedNames(List<LispVal> program, boolean canonical) {
 		java.util.Set<String> names = new java.util.HashSet<>();
 		for (LispVal form : program) {
 			collectMethodedNames(form, canonical, names);
 		}
 		return names;
+	}
+
+	/**
+	 * The {@link LispMacroExpander#PRELUDE_DEFUN_MARKER} of a function spliced behind it.
+	 * @param name the function's name
+	 * @return the marker
+	 */
+	static LispVal defaultMethodMarker(String name) {
+		return listOf(new LispSymbol(LispMacroExpander.PRELUDE_DEFUN_MARKER),
+				listOf(new LispSymbol(LispNames.QUOTE), new LispSymbol(name)));
 	}
 
 	private static void collectMethodedNames(LispVal form, boolean canonical, java.util.Set<String> names) {

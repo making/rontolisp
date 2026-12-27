@@ -30640,7 +30640,8 @@ public final class LispMacroExpander {
 			return true;
 		}
 		List<LispVal> parts = form.toList();
-		switch (LispSymbol.memberName(head)) {
+		String member = LispSymbol.memberName(head);
+		switch (member) {
 			case LispNames.HANDLER_CASE:
 				for (int i = 2; i < parts.size(); i++) {
 					if (!(parts.get(i) instanceof LispCons clause) || !isClauseOfEveryThrow(clause.car())) {
@@ -30654,10 +30655,10 @@ public final class LispMacroExpander {
 				return !(parts.size() == 2 && parts.get(1) instanceof LispSymbol name
 						&& (LispNames.ERROR.equals(name.name()) || LispNames.CERROR.equals(name.name())
 								|| LispNames.SIGNAL.equals(name.name()) || LispNames.WARN.equals(name.name())));
-			case LispNames.ERROR:
-				return parts.size() > 1 && isDatumOfAnError(parts.get(1), closRegistry);
-			case LispNames.CERROR:
-				return parts.size() > 2 && isDatumOfAnError(parts.get(2), closRegistry);
+			case LispNames.ERROR, LispNames.CERROR, LispNames.ASSERT: {
+				LispVal datum = signalDatum(member, form);
+				return datum == null ? LispNames.ASSERT.equals(member) : isDatumOfAnError(datum, closRegistry);
+			}
 			default:
 				return true;
 		}
@@ -30917,11 +30918,9 @@ public final class LispMacroExpander {
 								|| LispNames.WRITE_SEQUENCE.equals(fn.name()) || LispNames.READ.equals(fn.name())
 								|| LispNames.READ_FROM_STRING.equals(fn.name()) || LispNames.AREF.equals(fn.name())
 								|| LispNames.ARRAY_ROW_MAJOR_INDEX.equals(fn.name()));
-			case LispNames.ERROR, LispNames.WARN, LispNames.CERROR: {
+			case LispNames.ERROR, LispNames.WARN, LispNames.CERROR, LispNames.ASSERT: {
 				List<LispVal> parts = form.toList();
-				// (cerror continue-control datum args...) carries its datum one place
-				// later.
-				int datumIndex = LispNames.CERROR.equals(head) ? 2 : 1;
+				int datumIndex = signalDatumIndex(head);
 				if (parts.size() <= datumIndex) {
 					return false;
 				}
@@ -38680,14 +38679,11 @@ public final class LispMacroExpander {
 	 */
 	private static boolean signalRendersRuntimeControl(LispSymbol head, LispCons cons) {
 		String member = head.unqualifiedName();
-		boolean signalOperator = LispNames.ERROR.equals(member) || LispNames.WARN.equals(member)
-				|| LispNames.SIGNAL.equals(member) || LispNames.CERROR.equals(member);
-		if (!signalOperator || !cons.isProperList()) {
+		int datumIndex = signalDatumIndex(member);
+		if (datumIndex == 0 || LispNames.MAKE_CONDITION.equals(member) || !cons.isProperList()) {
 			return false;
 		}
 		List<LispVal> parts = cons.toList();
-		// (cerror continue-control datum args...) carries its datum one place later.
-		int datumIndex = LispNames.CERROR.equals(member) ? 2 : 1;
 		if (parts.size() > datumIndex && parts.get(datumIndex) instanceof LispString control) {
 			return literalSignalControlUsesRenderer(control.value(), parts.size() - datumIndex - 1);
 		}
@@ -47475,22 +47471,25 @@ public final class LispMacroExpander {
 	 * class literally (collected), one whose datum is a literal string (the expansion
 	 * pre-renders the message and synthesizes a simple-* instance -- always in the set),
 	 * an {@code %obj-new} with a literal {@code %class-} tag (collected), or the
-	 * handler-case/restart fallback synthesis (the simple-* tags, always in the set). The
-	 * scan BAILS to {@link ConditionNarrowing#none()} on anything that makes the set
-	 * unknowable: a computed datum, an {@code eval}/{@code symbol-function}/
-	 * {@code fdefinition} occurrence, or an error-family function escaping as a value
-	 * ({@code #'error} outside {@code funcall}/{@code apply} head position, the quoted
-	 * designator in data). A name forged from computed strings alone can still reach a
-	 * pruned arm at run time -- the same documented carve-out as the pruner's, and the
-	 * failure is a fallback report text, never a lost signal (the report renderer's
-	 * callers all fall back when it answers nil).
+	 * handler-case/restart fallback synthesis (the simple-* tags, always in the set). A
+	 * computed datum adds nothing of its own: it is a condition one of these made, or a
+	 * name whose construction is in the program, in the injected dispatch
+	 * ({@link #runtimeSignalDefuns}). The scan BAILS to {@link ConditionNarrowing#none()}
+	 * on anything that makes the set unknowable: a {@code make-instance} of a computed
+	 * class, an {@code eval}/{@code symbol-function}/{@code fdefinition} occurrence, or
+	 * an error-family function escaping as a value ({@code #'error} outside
+	 * {@code funcall}/{@code apply} head position, the quoted designator in data). A name
+	 * forged from computed strings alone can still reach a pruned arm at run time -- the
+	 * same documented carve-out as the pruner's, and the failure is a fallback report
+	 * text, never a lost signal (the report renderer's callers all fall back when it
+	 * answers nil).
 	 *
 	 * <p>
 	 * The decline half additionally requires every collected constructor site to hand
 	 * {@code format-control}/{@code format-arguments} nothing but a directive-free
 	 * literal string (or nil) and literal nil -- which the pre-rendering expansions
 	 * guarantee for every string-datum site, so only an explicit {@code :format-control}
-	 * initarg can force the renderer.
+	 * initarg, or a class's own default for the slot, can force the renderer.
 	 *
 	 * <p>
 	 * Restart mode narrows too: every construction it adds is either seen here or always
@@ -47680,8 +47679,38 @@ public final class LispMacroExpander {
 	public static final java.util.Set<String> TYPE_ERROR_SITES = java.util.Set.of(LispNames.READ_SEQUENCE,
 			LispNames.WRITE_SEQUENCE, LispNames.READ_SEQUENCE_RAW_INTERNAL, LispNames.WRITE_SEQUENCE_RAW_INTERNAL);
 
+	/** The functions that take a condition designator ({@link #signalDatumIndex}). */
 	private static final java.util.Set<String> CONDITION_SIGNAL_FAMILY = java.util.Set.of(LispNames.ERROR,
 			LispNames.WARN, LispNames.CERROR, LispNames.SIGNAL, LispNames.MAKE_CONDITION);
+
+	/**
+	 * Where the call of an operator holds its condition designator. An
+	 * {@code (assert test places datum argument...)} is the
+	 * {@code (error datum argument...)} it lowers to in the expression passes, after the
+	 * whole-program scans: every scan reading what a signal is given reads it here, or it
+	 * answers for a program without that signal. One with no datum signals a text of its
+	 * own.
+	 * @param member the operator's plain name
+	 * @return the datum's index in the call, 0 for an operator that takes none
+	 */
+	private static int signalDatumIndex(String member) {
+		return switch (member) {
+			case LispNames.ERROR, LispNames.WARN, LispNames.SIGNAL, LispNames.MAKE_CONDITION -> 1;
+			case LispNames.CERROR -> 2;
+			case LispNames.ASSERT -> 3;
+			default -> 0;
+		};
+	}
+
+	/** The datum of an operator's call ({@link #signalDatumIndex}), null without one. */
+	@Nullable private static LispVal signalDatum(String member, LispCons call) {
+		int index = signalDatumIndex(member);
+		LispVal rest = call;
+		for (int i = 0; i < index && rest instanceof LispCons cell; i++) {
+			rest = cell.cdr();
+		}
+		return index > 0 && rest instanceof LispCons cell ? cell.car() : null;
+	}
 
 	/**
 	 * The forms that establish a handler LANDING PAD -- the only sites that synthesize a
@@ -47891,6 +47920,19 @@ public final class LispMacroExpander {
 				signalSite(member, parts.subList(1, parts.size()));
 				return;
 			}
+			if (LispNames.ASSERT.equals(member)) {
+				walk(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE, false);
+				if (parts.size() > 2) {
+					// A list of places, not a call of the first.
+					for (LispVal rest = parts.get(2); rest instanceof LispCons cell; rest = cell.cdr()) {
+						walk(cell.car(), false);
+					}
+				}
+				if (signalDatum(member, cons) != null) {
+					signalSite(LispNames.ERROR, parts.subList(signalDatumIndex(member), parts.size()));
+				}
+				return;
+			}
 			if (LispNames.CHECK_TYPE.equals(member) && parts.size() >= 3 && parts.size() <= 4) {
 				// Its signal (a simple-type-error over its rendered text control) exists
 				// only in the expression expansion, after this scan: scan that instead.
@@ -47980,22 +48022,10 @@ public final class LispMacroExpander {
 					if (info != null) {
 						int controlIndex = slotIndexOf(info, "FORMAT-CONTROL");
 						int argumentsIndex = slotIndexOf(info, "FORMAT-ARGUMENTS");
-						if (controlIndex >= 0 && argumentsIndex >= 0) {
-							LispVal control = 2 + controlIndex < parts.size() ? parts.get(2 + controlIndex)
-									: LispNil.INSTANCE;
-							LispVal arguments = 2 + argumentsIndex < parts.size() ? parts.get(2 + argumentsIndex)
-									: LispNil.INSTANCE;
-							// A BARE SYMBOL here is a generated constructor's
-							// parameter, whose values are the (already checked)
-							// surface initargs; a CONS is a baked :initform /
-							// :default-initargs expression the surface check cannot
-							// see, so it forces the renderer.
-							if (!isRenderedControl(control) && !(control instanceof LispSymbol)) {
-								this.rendererForced = true;
-							}
-							if (!isLiteralNil(arguments) && !(arguments instanceof LispSymbol)) {
-								this.rendererForced = true;
-							}
+						if (controlIndex >= 0 && argumentsIndex >= 0
+								&& (!isRenderedControl(slotForm(info, controlIndex, parts))
+										|| !isLiteralNil(slotForm(info, argumentsIndex, parts)))) {
+							this.rendererForced = true;
 						}
 					}
 				}
@@ -48010,10 +48040,26 @@ public final class LispMacroExpander {
 		}
 
 		/**
+		 * What an {@code %obj-new} of the class fills a slot with. A bare symbol is a
+		 * constructor's parameter or a dispatch arm's temporary: the initargs it takes
+		 * are checked where the program writes them, so what is left is the class's own
+		 * default, which nothing renders under a {@code :report}.
+		 */
+		private LispVal slotForm(ClosRegistry.ClassInfo info, int index, List<LispVal> parts) {
+			LispVal operand = 2 + index < parts.size() ? parts.get(2 + index) : LispNil.INSTANCE;
+			if (!(operand instanceof LispSymbol)) {
+				return operand;
+			}
+			ClosRegistry.SlotSpec slot = info.slots().get(index);
+			return (slot.initformSupplied() || slot.defaultInitarg() != null)
+					&& !inheritsConditionReport(info, this.closRegistry) ? slot.constructionForm() : LispNil.INSTANCE;
+		}
+
+		/**
 		 * One error/warn/signal/cerror/make-condition call; args exclude the operator.
 		 */
 		private void signalSite(String member, List<LispVal> args) {
-			int datumAt = LispNames.CERROR.equals(member) ? 1 : 0;
+			int datumAt = signalDatumIndex(member) - 1;
 			if (args.size() <= datumAt) {
 				return;
 			}
@@ -48032,14 +48078,17 @@ public final class LispMacroExpander {
 					checkInitargs(args.subList(datumAt + 1, args.size()));
 				}
 			}
-			else if (heldCondition(datum) != null) {
-				// Its class was constructed where the condition was made.
-				walk(datum, false);
-			}
 			else if (!(datum instanceof LispString)) {
-				// A computed datum can name any condition class.
-				this.bail = true;
-				return;
+				// A computed one is a condition, constructed where it was made, or the
+				// name of a class, constructed in an arm of the dispatch this program
+				// holds (runtimeSignalDefuns, makeConditionRuntimeDefuns): both are
+				// scanned there. A signalling arm binds the :format-control it reads out
+				// of these arguments to a temporary, so they force the renderer here.
+				walk(datum, false);
+				if (args.size() > datumAt + 1 && !LispNames.MAKE_CONDITION.equals(member)
+						&& !isKnownStringDatum(datum)) {
+					this.rendererForced = true;
+				}
 			}
 			// A literal-string datum is pre-rendered by expandObjectSignal whatever its
 			// arguments are; only walk the arguments, cerror's control among them, for
@@ -48355,9 +48404,8 @@ public final class LispMacroExpander {
 			if (evaluated != null) {
 				return evaluated.stream().anyMatch(sub -> formBuildsSignalledInitargs(sub, closRegistry));
 			}
-			if (!head.name().startsWith(":") && CONDITION_SIGNAL_FAMILY.contains(member)
-					&& !LispNames.WARN.equals(member)
-					&& signalBuildsInitargs(cons, LispNames.CERROR.equals(member), closRegistry)) {
+			if (!head.name().startsWith(":") && !LispNames.WARN.equals(member)
+					&& signalBuildsInitargs(cons, signalDatumIndex(member), closRegistry)) {
 				return true;
 			}
 		}
@@ -48371,9 +48419,11 @@ public final class LispMacroExpander {
 		return false;
 	}
 
-	private static boolean signalBuildsInitargs(LispCons signal, boolean cerror, ClosRegistry closRegistry) {
+	private static boolean signalBuildsInitargs(LispCons signal, int at, ClosRegistry closRegistry) {
+		if (at == 0) {
+			return false;
+		}
 		List<LispVal> parts = signal.toList();
-		int at = cerror ? 2 : 1;
 		if (parts.size() <= at) {
 			return false;
 		}
@@ -52564,10 +52614,8 @@ public final class LispMacroExpander {
 				return false;
 			}
 			String member = head.unqualifiedName();
-			if (!name.startsWith(":") && CONDITION_SIGNAL_FAMILY.contains(member)
-					&& cons.cdr() instanceof LispCons args) {
-				LispVal datum = LispNames.CERROR.equals(member) && args.cdr() instanceof LispCons next ? next.car()
-						: args.car();
+			LispVal datum = name.startsWith(":") ? null : signalDatum(member, cons);
+			if (datum != null) {
 				LispVal named = datum instanceof LispCons mc && mc.car() instanceof LispSymbol mcOp
 						&& LispNames.MAKE_CONDITION.equals(mcOp.name()) && mc.cdr() instanceof LispCons mcArgs
 								? mcArgs.car() : datum;
@@ -61412,10 +61460,7 @@ public final class LispMacroExpander {
 					default -> null;
 				};
 				if (operator != null && cons.isProperList()) {
-					// (cerror continue-control datum args...), (assert test places datum
-					// args...): restart mode and the assert expansion lower to (error
-					// datum args...) after this scan.
-					int datumIndex = LispNames.CERROR.equals(member) ? 2 : LispNames.ASSERT.equals(member) ? 3 : 1;
+					int datumIndex = signalDatumIndex(member);
 					List<LispVal> parts = cons.toList();
 					if (parts.size() > datumIndex && isRuntimeDatum(parts.get(datumIndex))) {
 						sites.operators().add(operator);
@@ -61480,14 +61525,12 @@ public final class LispMacroExpander {
 				if (LispNames.DEFINE_CONDITION.equals(member)) {
 					rest = args.cdr();
 				}
-				else if (CONDITION_SIGNAL_FAMILY.contains(member)) {
-					if (LispNames.CERROR.equals(member)) {
-						collectDesignatableNames(args.car(), false, names);
-						rest = args.cdr();
+				else if (signalDatum(member, cons) instanceof LispCons datum && quotedSymbol(datum) != null) {
+					for (int i = 1; i < signalDatumIndex(member) && rest instanceof LispCons cell; i++) {
+						collectDesignatableNames(cell.car(), false, names);
+						rest = cell.cdr();
 					}
-					if (rest instanceof LispCons datum && quotedSymbol(datum.car()) != null) {
-						rest = datum.cdr();
-					}
+					rest = ((LispCons) rest).cdr();
 				}
 			}
 		}

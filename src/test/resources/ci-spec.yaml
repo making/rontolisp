@@ -21176,6 +21176,10 @@ cases:
                  (flet ((f (x) (car x))) (assert (symbolp (f *ci-written*)))))
       (ci-report (with-input-from-string (s "a") (assert (null (read-line s))))
                  (assert (null (catch 'a (throw 'a 1)))))
+      (ci-report (assert (null (rontolisp:json-parse "1")))
+                 (assert (null (rontolisp:json-value "[1]" 0)))
+                 (assert (null (make-pathname :name "a")))
+                 (check-type (aref (rontolisp:json-parse "[1]") 0) string))
       ;; a type and a list of places are no calls of a local function; the string is a form
       (ci-report (flet ((ci-written-upto (x) x))
                    (check-type (ci-written-upto 9) (ci-written-upto 3) (format nil "at most ~a" 3))))
@@ -21213,6 +21217,7 @@ cases:
       ("The assertion (CI-WRITTEN-PLUS (CAR *CI-WRITTEN*)) failed." "The assertion (STRING= \"~a\" (CI-WRITTEN-FIRST (CDR *CI-WRITTEN*))) failed." "1 is no more than 1")
       ("The value of CI-WRITTEN-GLOBAL is 1, which is not of type SYMBOL." "The assertion (SYMBOLP P) failed." "The value of A is 1, which is not of type SYMBOL." "The assertion (SYMBOLP (F *CI-WRITTEN*)) failed.")
       ("The assertion (NULL (READ-LINE S)) failed." "The assertion (NULL (CATCH 'A (THROW 'A 1))) failed.")
+      ("The assertion (NULL (RONTOLISP:JSON-PARSE \"1\")) failed." "The assertion (NULL (RONTOLISP:JSON-VALUE \"[1]\" 0)) failed." "The assertion (NULL (MAKE-PATHNAME :NAME \"a\")) failed." "The value of (AREF (RONTOLISP:JSON-PARSE \"[1]\") 0) is 1, which is not of type STRING.")
       ("The value of (CI-WRITTEN-UPTO 9) is 9, which is not at most 3.")
       (NIL (S "abc") 5)
   # A handler-bind handler is called with the condition, so ~a prints its report,
@@ -22050,9 +22055,10 @@ cases:
       ("TWO" NIL)
       NIL
       ("PLN-SELF" "PLN-ONE" NIL "PLN-TWO" "|pln-lower|:SYM")
-  # A library the compile path picks by the package a symbol spells, reached through a
-  # nickname.
-  - name: package-local-nickname-of-a-library-spliced-by-name
+  # A library the compile path picks by the names a program spells, reached through a
+  # nickname, a :use, an import, a re-export and a package a macro makes. A binding, a
+  # case key or a local function of such a name is no call of the library's.
+  - name: a-library-spliced-by-name-however-a-package-reaches-it
     sbcl: 'extension: the rontolisp package and packed array literals'
     source: |
       (defpackage #:pln-library-user (:use #:cl) (:local-nicknames (#:pln-rl #:rontolisp) (#:pln-la #:linalg)))
@@ -22060,9 +22066,45 @@ cases:
       (print (pln-rl:url-decode "a%20b"))
       (print (pln-la:diff #(1 2 4)))
       (in-package #:cl-user)
+      (defpackage #:lsn-user (:use #:cl #:rontolisp #:linalg) (:export #:json-parse #:parsed))
+      (defpackage #:lsn-importer (:use #:cl) (:import-from #:lsn-user #:json-parse #:parsed))
+      (in-package #:lsn-user)
+      (defun parsed (text) (list (json-parse text) (funcall #'json-parse text) (funcall 'json-parse text)))
+      (print (list (parsed "1") (json-stringify (list 1 nil)) (url-decode "a%20b") (to-list (diff #(1 2 4)))))
+      (print (let ((json-parse "6")) (list (json-parse json-parse) json-parse)))
+      (print (case 'json-parse (json-parse :key) (t :none)))
+      (print (flet ((json-parse (x) (list :local x))) (list (json-parse 7) (funcall #'json-parse 7))))
+      (print (handler-case (error "x") (error (json-parse) (princ-to-string json-parse))))
+      (in-package #:lsn-importer)
+      (print (list (json-parse "[2]") (lsn-user:json-parse "3") (parsed "4")))
+      (in-package #:cl-user)
+      (defmacro lsn-define (name) `(defpackage ,name (:use #:cl #:rontolisp)))
+      (lsn-define #:lsn-macro-user)
+      (progn (in-package #:lsn-macro-user)
+             (print (json-parse "[5]"))
+             (in-package #:cl-user))
+      ;; a standard name is a variable too, or another function where it is shadowed
+      (print (let ((boundp 'lsn-never)) (list boundp (boundp 'lsn-never))))
+      (print (let ((x 1)) (handler-case (error "x") (error (assert) (list x (princ-to-string assert))))))
+      (defpackage #:lsn-shadower (:use #:cl) (:shadow #:boundp #:make-pathname))
+      (in-package #:lsn-shadower)
+      (defun boundp (x) (list :own x))
+      (defun make-pathname (&key name) (list :own name))
+      (print (list (boundp :a) (cl:boundp :a) (make-pathname :name "a")))
+      (in-package #:cl-user)
     expected: |
       "a b"
       #d(1.0 2.0)
+      ((1 1 1) "[1,false]" "a b" (1.0 2.0))
+      (6 "6")
+      :KEY
+      ((:LOCAL 7) (:LOCAL 7))
+      "x"
+      (#(2) 3 (4 4 4))
+      #(5)
+      (LSN-NEVER NIL)
+      (1 "x")
+      ((:OWN :A) T (:OWN "a"))
   # A package directive a macro expands to is a top-level form like any other, and the
   # forms after it read in what it leaves. An in-package inside a function switches when
   # it runs; the next form then reads in a package only the interpreter has by then (a
