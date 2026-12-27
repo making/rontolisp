@@ -15,7 +15,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | arrays | 1,356 | 1,354 | 2 | 0 | 0 | 0 | 99.9% | 0 |
 | characters | 259 | 255 | 4 | 0 | 0 | 0 | 98.5% | 0 |
 | conditions | 673 | 615 | 21 | 37 | 0 | 0 | 91.4% | 0 |
-| cons | 1,882 | 1,875 | 7 | 0 | 0 | 0 | 99.6% | 0 |
+| cons | 1,882 | 1,876 | 6 | 0 | 0 | 0 | 99.7% | 0 |
 | data-and-control-flow | 1,428 | 1,382 | 25 | 20 | 0 | 1 | 96.8% | 0 |
 | environment | 210 | 134 | 15 | 61 | 0 | 0 | 63.8% | 0 |
 | eval-and-compile | 318 | 296 | 19 | 3 | 0 | 0 | 93.1% | 0 |
@@ -27,7 +27,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | objects | 863 | 670 | 72 | 121 | 0 | 0 | 77.6% | 17 |
 | packages | 499 | 462 | 22 | 15 | 0 | 0 | 92.6% | 1 |
 | pathnames | 215 | 193 | 21 | 1 | 0 | 0 | 89.8% | 0 |
-| printer | 2,445 | 2,284 | 142 | 12 | 0 | 7 | 93.4% | 1 |
+| printer | 2,445 | 2,283 | 143 | 12 | 0 | 7 | 93.4% | 1 |
 | rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 1 |
 | reader | 674 | 558 | 88 | 28 | 0 | 0 | 82.8% | 0 |
 | sequences | 3,287 | 3,266 | 2 | 19 | 0 | 0 | 99.4% | 0 |
@@ -52,26 +52,26 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | data-and-control-flow | 1,392 | 1,382 | 10 | 97.5% | 96.8% |
 | iteration | 792 | 786 | 6 | 94.0% | 93.2% |
 | misc | 734 | 728 | 6 | 99.2% | 98.4% |
-| numbers | 1,344 | 1,340 | 4 | 93.1% | 92.8% |
+| numbers | 1,345 | 1,340 | 5 | 93.1% | 92.8% |
 | packages | 464 | 462 | 2 | 92.8% | 92.6% |
+| printer | 2,285 | 2,283 | 2 | 93.5% | 93.4% |
 | system-construction | 43 | 41 | 2 | 55.8% | 53.2% |
-| printer | 2,285 | 2,284 | 1 | 93.5% | 93.4% |
 | streams | 781 | 780 | 1 | 97.4% | 97.3% |
+| strings | 472 | 471 | 1 | 92.7% | 92.5% |
 | arrays | 1,354 | 1,354 | 0 | 99.9% | 99.9% |
 | characters | 255 | 255 | 0 | 98.5% | 98.5% |
 | conditions | 615 | 615 | 0 | 91.4% | 91.4% |
-| cons | 1,875 | 1,875 | 0 | 99.6% | 99.6% |
 | files | 63 | 63 | 0 | 72.4% | 72.4% |
 | hash-tables | 156 | 156 | 0 | 99.4% | 99.4% |
 | pathnames | 193 | 193 | 0 | 89.8% | 89.8% |
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
-| strings | 471 | 471 | 0 | 92.5% | 92.5% |
 | structures | 1,344 | 1,344 | 0 | 96.4% | 96.4% |
+| cons | 1,875 | 1,876 | -1 | 99.6% | 99.7% |
 | sequences | 3,265 | 3,266 | -1 | 99.3% | 99.4% |
 | symbols | 1,121 | 1,124 | -3 | 97.9% | 98.2% |
-| types-and-classes | 489 | 493 | -4 | 78.2% | 78.8% |
+| types-and-classes | 490 | 493 | -3 | 78.3% | 78.8% |
 | eval-and-compile | 287 | 296 | -9 | 93.8% | 93.1% |
-| **total** | **20,850** | **20,670** | **180** | **95.2%** | **94.2%** |
+| **total** | **20,853** | **20,670** | **183** | **95.2%** | **94.2%** |
 
 ## Most frequent failure reasons
 
