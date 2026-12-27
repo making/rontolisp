@@ -287,6 +287,12 @@ public final class UserMacroExpander {
 		// directly.
 		private final List<LispVal> result = new ArrayList<>();
 
+		// The package each form of result is read in, index for index: the macro-time
+		// resolver's current package when it was emitted, following the same directives
+		// the compilers' resolver follows (LoadFormSubstituter spells a creation form for
+		// it).
+		private final List<String> resultPackages = new ArrayList<>();
+
 		// Every top-level form as this pass RESOLVED it (canonical spellings), whatever
 		// spelling `result` keeps: the compound specifiers headed by a parameterized
 		// deftype are found in these (emitDeftypeInstances).
@@ -474,7 +480,12 @@ public final class UserMacroExpander {
 			emitPackages();
 			emitConsumed();
 			emitCompiledAhead();
+			addResult(form);
+		}
+
+		private void addResult(LispVal form) {
 			this.result.add(form);
+			this.resultPackages.add(this.macroEval.packageResolver().currentPackageName());
 		}
 
 		/**
@@ -491,7 +502,7 @@ public final class UserMacroExpander {
 			}
 			if (!this.implementationPrefix) {
 				for (LispVal definition : noted) {
-					this.result.add(ConsumedDefinitions.carrier(definition));
+					addResult(ConsumedDefinitions.carrier(definition));
 				}
 			}
 			noted.clear();
@@ -507,7 +518,7 @@ public final class UserMacroExpander {
 			}
 			for (LispVal definition : this.aheadForms.drain()) {
 				this.canonicalForms.add(definition);
-				this.result.add(emitted(definition));
+				addResult(emitted(definition));
 			}
 		}
 
@@ -519,12 +530,12 @@ public final class UserMacroExpander {
 				LispVal marker = resolver.imagePackagesMarker(this.changedByCode);
 				this.changedByCode.clear();
 				if (marker != null) {
-					this.result.add(marker);
+					addResult(marker);
 				}
 			}
 			LispVal imported = resolver.importedReadSymbolsMarker();
 			if (imported != null) {
-				this.result.add(imported);
+				addResult(imported);
 			}
 		}
 
@@ -1043,7 +1054,7 @@ public final class UserMacroExpander {
 				// or an object whose creation form reaches itself, has no source of its
 				// own.
 				SourceProvenance.enterTopLevelForm(result.get(i));
-				result.set(i, LoadFormSubstituter.substitute(result.get(i), macroEval));
+				result.set(i, LoadFormSubstituter.substitute(result.get(i), macroEval, this.resultPackages.get(i)));
 			}
 			// What a form left that emitted nothing: its calls went with it.
 			if (this.aheadForms != null) {

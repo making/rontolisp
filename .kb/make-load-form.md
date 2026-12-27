@@ -74,9 +74,14 @@ first use (`.kb/compiler-macros.md`).
   `coalton:cons`, the list constructor (`The function COALTON:CONS is undefined`). The class tag a
   `make-load-form-saving-slots` creation form quotes, `'|%class-PKG::NAME|`, is an instance tag to
   `PackageResolver.resolveSymbolName` as the struct tag was (`No such package: %class-MLF` for any
-  class outside `cl-user`). Residual: a method's own creation form is spelled as the macro-time
-  evaluator holds it, so a `cl` name in it that the target package shadows reads as the package's.
-  ci-spec `make-load-form-literal-object`.
+  class outside `cl-user`). The method's creation and init forms are re-spelled for the package
+  the form sits in (`UserMacroExpander.requalifyShadowedClNames`, `PackageResolver.emittedSpelling`),
+  as an expansion's symbols are: a bare `cl-user` name reads `CL-USER::NAME` there, a shadowed `cl`
+  name `CL:NAME`. Done while substituting, in the package each emitted form was emitted in
+  (`UserMacroExpander.Session.resultPackages`: after the whole program the resolver is in the last
+  form's package). Otherwise the compilers' resolver minted the class name in the landing package
+  (`MLF::BOX`), which marked it not known whole (`.kb/packages.md`, "A package known whole").
+  ci-spec `make-load-form-literal-object`; `StandardNameLookupFixture`.
 
 **Why it exists: cffi.** `defcfun` with a `defcenum` type embeds the foreign-type object, and
 upstream `src/early-types.lisp` supplies a `make-load-form` method over `parse-type`/`unparse-type`.
