@@ -2401,10 +2401,11 @@ public final class Environment implements Scope {
 			if (args.size() < 2 || args.size() > 3) {
 				throw new LispEvalException(LispNames.VECTOR_PUSH_EXTEND + " expects 2 or 3 arguments");
 			}
-			// The vector before the extension, the order the compiled sites check them
-			// in.
+			// The vector before the extension and the extension before the element, the
+			// order the compiled sites check them in.
 			LispVal vector = fillPointerVector(LispNames.VECTOR_PUSH_EXTEND, args.get(1));
-			int extension = args.size() == 3 ? (int) asLong(args.get(2)) : ArrayGrowth.NO_EXTENSION;
+			int extension = args.size() < 3 || args.get(2) instanceof LispNil ? ArrayGrowth.NO_EXTENSION
+					: dimension(args.get(2), ClConstants.arraySizeLimit(false), LispNames.VECTOR_PUSH_EXTEND);
 			if (vector instanceof LispString str) {
 				return new LispInteger(str
 					.vectorPushExtend(requireChar(LispNames.VECTOR_PUSH_EXTEND, args.get(0)).codePoint(), extension));
@@ -2918,8 +2919,8 @@ public final class Environment implements Scope {
 		return dims.stream().mapToInt(Integer::intValue).toArray();
 	}
 
-	// One make-array dimension or make-list length: an integer in [0, limit), else the
-	// operator's type-error naming (INTEGER 0 (limit)).
+	// One make-array dimension, make-list length or vector-push-extend extension: an
+	// integer in [0, limit), else the operator's type-error naming (INTEGER 0 (limit)).
 	private static int dimension(LispVal value, long limit, String operator) {
 		if (value instanceof LispInteger n && n.value() >= 0 && n.value() < limit) {
 			return (int) n.value();

@@ -3723,8 +3723,8 @@ rule"); the mirror's keys spelled `%RT-STANDARD`, the reader's macro functions. 
 | P1, a dead `(read-from-string x)` beside it | 47,826 / 25,314 | 6,017 / 4,657 |
 
 Left: `%standard-name-p` over `cl`'s row of the baked table asks the walk's decoder, so a dead `eval`
-beside a printed array keeps every name (336,047 / 176,196 where 5,177 would do); a program spelling
-`load` takes `#'name` of every wrapper at the top level (664,606 / 230,865).
+beside a printed array keeps every name (345,332 / 181,326 where 5,149 would do); a program spelling
+`load` takes `#'name` of every wrapper at the top level (689,759 / 238,615).
 
 ### What a `funcall` brought into a small module
 One `funcall` of a function in a `defvar` once took a `--no-wasi --optimize=size` filter from 9 KB to

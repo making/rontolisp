@@ -29420,14 +29420,31 @@ cases:
   # .kb/error-handling.md, "A wrong-type argument names its operator": a
   # non-character stored through a char/schar/aref/elt/row-major-aref place is its
   # store's CHARACTER type-error; a row-major-aref subscript that is no integer is
-  # ROW-MAJOR-AREF's / (SETF ROW-MAJOR-AREF)'s, on every arm.
+  # ROW-MAJOR-AREF's / (SETF ROW-MAJOR-AREF)'s, on every arm. A vector-push-extend
+  # extension is nil (none given, as omitted) or an integer in [0, array-dimension-limit),
+  # else VECTOR-PUSH-EXTEND's type-error of that range, with room or full, at a call and
+  # through the function value (.kb/adjustable-arrays.md).
   - name: string-stores-and-row-major-subscripts-name-the-operator
-    sbcl: 'implementation-dependent: report text, expected type; deviation: float array coerces stores (data-types.md)'
+    sbcl: 'implementation-dependent: report text, expected type; deviation: float array coerces stores (data-types.md), extension 0 (functions/vector-push-extend.md)'
     source: |
       (defun ci-ss (thunk)
         (handler-case (funcall thunk)
           (type-error (e) (list (princ-to-string e) (type-error-datum e) (type-error-expected-type e)))
           (error (e) (list :not-a-type-error (princ-to-string e)))))
+      (defun ci-ss-extending (fill extension function)
+        (let* ((v (make-array 2 :fill-pointer fill :initial-element 0))
+               (answer (ci-ss (lambda ()
+                                (if function
+                                    (funcall function 7 v extension)
+                                    (vector-push-extend 7 v extension)))))
+               (type (if (consp answer) (third answer))))
+          (list (if (and type (equal type (list 'integer 0 (list array-dimension-limit)))
+                         (string= (first answer)
+                                  (format nil "VECTOR-PUSH-EXTEND: The value ~S is not of type ~S"
+                                          (second answer) type)))
+                    (list :refused (second answer))
+                    answer)
+                (fill-pointer v) (array-dimension v 0))))
       (defvar *ci-ss-nil* nil)
       (defvar *ci-ss-five* 5)
       (defvar *ci-ss-sym* 'foo)
@@ -29467,6 +29484,10 @@ cases:
         (print (ci-ss (lambda () (make-array 2 :element-type 'character :initial-contents (list *ci-ss-one* 2)))))
         (print (ci-ss (lambda () (adjust-array a 4 :initial-element *ci-ss-one*))))
         (print (list (fill-pointer a) (array-dimension a 0))))
+      (dolist (extension (list nil 3 0 -1 *ci-ss-sym*))
+        (print (list (ci-ss-extending 1 extension nil) (ci-ss-extending 2 extension nil)
+                     (ci-ss-extending 1 extension #'vector-push-extend)
+                     (ci-ss-extending 2 extension #'vector-push-extend))))
     expected: |
       ("(SETF CHAR): The value 5 is not of type CHARACTER" 5 CHARACTER)
       ("(SETF SCHAR): The value FOO is not of type CHARACTER" FOO CHARACTER)
@@ -29496,6 +29517,11 @@ cases:
       ("MAKE-ARRAY: The value 1 is not of type CHARACTER" 1 CHARACTER)
       ("ADJUST-ARRAY: The value 1 is not of type CHARACTER" 1 CHARACTER)
       (0 3)
+      ((1 2 2) (2 3 4) (1 2 2) (2 3 4))
+      ((1 2 2) (2 3 5) (1 2 2) (2 3 5))
+      ((1 2 2) (2 3 3) (1 2 2) (2 3 3))
+      (((:REFUSED -1) 1 2) ((:REFUSED -1) 2 2) ((:REFUSED -1) 1 2) ((:REFUSED -1) 2 2))
+      (((:REFUSED FOO) 1 2) ((:REFUSED FOO) 2 2) ((:REFUSED FOO) 1 2) ((:REFUSED FOO) 2 2))
   # .kb/error-handling.md, "An out-of-range subscript is a type-error naming its
   # bound": a subscript outside its dimension reports OP: The value S is not of type
   # (INTEGER 0 (D)) as a type-error answering the subscript and the list -- per axis

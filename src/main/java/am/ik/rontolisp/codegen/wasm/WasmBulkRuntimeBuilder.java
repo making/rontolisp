@@ -3,7 +3,7 @@ package am.ik.rontolisp.codegen.wasm;
 import java.util.Map;
 
 import am.ik.rontolisp.ArrayElementTypes;
-import am.ik.rontolisp.ArrayGrowth;
+import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Asm;
 import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Kind;
 import am.ik.rontolisp.compiler.OperandTypes;
@@ -181,9 +181,11 @@ final class WasmBulkRuntimeBuilder {
 	 * {@code _vec_push (value, vector, extension) -> index}: a push of
 	 * {@code vector-push} or {@code vector-push-extend}
 	 * ({@link WasmArrayCompiler#compilePush}). The extension is null where none was given
-	 * and the raw-local sentinel, no Lisp value, for {@code vector-push}, which reports
-	 * under its own row and whose full vector answers nil: which of them a module's calls
-	 * pass is what the type-test fold drops the other arms by.
+	 * (omitted or nil), the raw-local sentinel, no Lisp value, for {@code vector-push},
+	 * which reports under its own row and whose full vector answers nil, or an integer in
+	 * {@code [0, array-dimension-limit)}: anything else is {@code vector-push-extend}'s
+	 * type-error of that range in EH mode, a trap outside it, with room or full. Which
+	 * values a module's calls pass is what the type-test fold drops the other arms by.
 	 */
 	static final int VEC_PUSH = SLOT_INDEX + 1;
 
@@ -256,11 +258,13 @@ final class WasmBulkRuntimeBuilder {
 	 * @param sentinelGlobal the raw-local sentinel ({@link WasmPhysicalArgs})
 	 * @param typedArrayCodes the element types the module's arrays can remember beside
 	 * {@code character}, a bit an {@link ArrayElementTypes} code
+	 * @param extensionAsked whether a {@code vector-push-extend} passes an extension no
+	 * site proves an integer in range
 	 */
 	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
 			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
 			WasmInstanceLayouts.Format layoutFormat, int operatorGlobal, int pushRow, int pushExtendRow,
-			int sentinelGlobal, int typedArrayCodes) {
+			int sentinelGlobal, int typedArrayCodes, boolean extensionAsked) {
 
 		private boolean remembers(int... codes) {
 			for (int code : codes) {
@@ -621,9 +625,24 @@ final class WasmBulkRuntimeBuilder {
 		// without a fill pointer, outside EH mode, this cast is the trap
 		a.refCast(CONS).tee(meta).structGet(CONS, 0).unI31().tee(index);
 		a.get(header).structGet(CONS, 0).refCast(ARR).tee(dims).i32(0).arrayGet(ARR).unI31().tee(capacity);
-		a.op(Instruction.I32_GE_S).set(full);
+		a.op(Instruction.I32_GE_S).set(full).get(capacity).set(more);
 		a.get(extension).globalGet(flags.sentinelGlobal()).op(Instruction.REF_EQ).ifVoid();
-		a.get(full).ifVoid().refNull().ret().end().end();
+		a.get(full).ifVoid().refNull().ret().end();
+		a.elseArm().get(extension).isNull().op(Instruction.I32_EQZ).ifVoid();
+		// How many more a full vector is to hold: as many again where no extension is
+		// given. One is checked with room or full: in EH mode as a make-array dimension
+		// is (the check clears the operator), else by a trap.
+		if (eh && flags.extensionAsked()) {
+			a.get(operator).globalSet(flags.operatorGlobal());
+			a.get(extension).i32((int) ClConstants.arraySizeLimit(true)).call(WasmLispCompiler.FUNC_IDX_IN).set(more);
+		}
+		else {
+			a.get(extension).unI31().set(more);
+			if (flags.extensionAsked()) {
+				a.get(more).i32(0).op(Instruction.I32_LT_S).ifVoid().op(Instruction.UNREACHABLE).end();
+			}
+		}
+		a.end().end();
 		if (eh && flags.charvecPossible()) {
 			a.get(vector).call(WasmLispCompiler.FUNC_CHARVEC_P);
 			a.get(value).refTest(CHAR).op(Instruction.I32_GT_U).ifVoid();
@@ -637,14 +656,9 @@ final class WasmBulkRuntimeBuilder {
 		a.get(full).ifVoid();
 		// A view stops being one: the growth is of storage of its own.
 		a.get(header).call(WasmLispCompiler.FUNC_ARR_UNDISPLACE).op(Instruction.DROP);
-		// ArrayGrowth.grownCapacity: a positive extension more, else as much again, and
-		// one at least
-		a.get(dims).i32(0).get(capacity);
-		a.get(extension).isNull().ifI32().get(capacity).elseArm();
-		a.get(extension).unI31().tee(more).get(capacity);
-		a.get(more).i32(ArrayGrowth.NO_EXTENSION).op(Instruction.I32_GT_S).op(Instruction.SELECT).end();
-		a.op(Instruction.I32_ADD).tee(capacity).get(capacity).op(Instruction.I32_EQZ).op(Instruction.I32_ADD);
-		a.tee(capacity).i31().arraySet(ARR);
+		// ArrayGrowth.grownCapacity: that many more, and one at least
+		a.get(dims).i32(0).get(capacity).get(more).op(Instruction.I32_ADD);
+		a.get(more).op(Instruction.I32_EQZ).op(Instruction.I32_ADD).tee(capacity).i31().arraySet(ARR);
 		a.get(meta).call(WasmLispCompiler.FUNC_BULK_BASE + ARRAY_ZERO).get(capacity).arrayNew(ARR).tee(storage);
 		a.i32(0).get(rest).structGet(CONS, 1).refCast(ARR).i32(0).get(index).arrayCopy(ARR, ARR);
 		// the header's storage and what the cell names of it
