@@ -16269,7 +16269,7 @@ cases:
       "abc12!"
       (A B)
   - name: string-stream-direction-and-file-position
-    sbcl: 'deviation: t is both directions, file-position past end answers nil (input-stream-p.md, file-position.md)'
+    sbcl: 'deviation: t is both directions, file-position past end answers nil (input-stream-p.md, file-position.md), assert report adds the place value'
     source: |
       ; The direction predicates answer the stream's REAL direction: a string
       ; input stream is not an output stream, a file stream answers the direction
@@ -16326,6 +16326,22 @@ cases:
         (print (file-position s 1))
         (get-output-stream-string s)
         (print (file-position s)))
+      ; a package that shadows a read operator reaches its own function under that
+      ; name, and a binding, a case key, a multiple-value variable or a handler
+      ; variable named after one is no read to rewrite.
+      (defpackage #:q35-shadow (:use #:cl) (:shadow #:read-line))
+      (in-package #:q35-shadow)
+      (defun read-line (x) (list :own x))
+      (print (read-line 3))
+      (dolist (read-line (list 1 2)) (print read-line))
+      (in-package #:cl-user)
+      (print (list (case 'listen ((listen) 2) (t 3)) (case 'listen (listen 2) (t 3))
+                   (multiple-value-bind (listen) (values 4) listen)
+                   (handler-case (error "x") (error (listen) (declare (ignore listen)) :caught))))
+      (let ((s (make-string-input-stream "xy")))
+        (read-char s)
+        (unread-char #\y s)
+        (print (handler-case (assert (null (file-position s))) (error (c) (princ-to-string c)))))
     expected: |
       (T NIL)
       (NIL T)
@@ -16352,6 +16368,11 @@ cases:
       T
       NIL
       0
+      (:OWN 3)
+      1
+      2
+      (2 2 4 :CAUGHT)
+      "The assertion (NULL (FILE-POSITION S)) failed."
   - name: write-string-and-write-to-string
     source: |
       (write-string "no")

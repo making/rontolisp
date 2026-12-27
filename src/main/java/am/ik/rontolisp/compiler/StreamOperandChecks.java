@@ -272,16 +272,40 @@ public final class StreamOperandChecks {
 	}
 
 	/**
-	 * Adds the names of the operators taking a stream that a form of the program defines
-	 * itself.
+	 * The name the stream checks and the terminal-designator rewrite know an operator by:
+	 * a bare or {@code cl}-qualified symbol's member, an implementation name of
+	 * {@code rontolisp}'s as it stands (a Gray dispatch helper is such a name), and null
+	 * for another package's symbol -- {@code P::READ-LINE} names a package's own
+	 * operator, not the standard one (.kb/packages.md, "The names the passes match").
+	 * @param symbol the symbol
+	 * @return the operator's name, or null
+	 */
+	static @Nullable String standardName(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		if (qn == null) {
+			return symbol.name();
+		}
+		if (LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg())) {
+			return qn.member();
+		}
+		return LispNames.RONTOLISP_PKG.equals(qn.pkg()) ? symbol.name() : null;
+	}
+
+	/**
+	 * Adds the names of the standard operators taking a stream that a form of the program
+	 * defines itself: a definition of another package's operator of the same name is no
+	 * definition of the standard one.
 	 * @param form a top-level form, resolved or not
-	 * @param defined the operators' bare names
+	 * @param defined the standard operators' names
 	 */
 	static void collectDefinedOperators(LispVal form, Set<String> defined) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& DEFINERS.contains(head.unqualifiedName()) && cons.cdr() instanceof LispCons args
 				&& args.car() instanceof LispSymbol name && terminalArgument(name) >= 0) {
-			defined.add(name.unqualifiedName());
+			String standard = standardName(name);
+			if (standard != null) {
+				defined.add(standard);
+			}
 		}
 		LispVal rest = form;
 		while (rest instanceof LispCons cons) {

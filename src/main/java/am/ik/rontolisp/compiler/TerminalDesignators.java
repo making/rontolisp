@@ -233,10 +233,16 @@ public final class TerminalDesignators {
 			if (LispNames.PRINT_UNREADABLE_OBJECT.equals(head.unqualifiedName())) {
 				return this.withObjectStream(form);
 			}
+			// Another package's operator of a standard name (P::READ-LINE) is not the
+			// standard operator and takes no standard stream designator.
+			String standard = StreamOperandChecks.standardName(head);
+			if (standard == null) {
+				return null;
+			}
 			List<LispVal> parts = form.toList();
-			boolean format = LispNames.FORMAT.equals(head.unqualifiedName());
+			boolean format = LispNames.FORMAT.equals(standard);
 			int index = format ? 1 : StreamOperandChecks.terminalArgument(head);
-			if (index < 0 || parts.size() <= index || this.defined.contains(head.unqualifiedName())
+			if (index < 0 || parts.size() <= index || this.defined.contains(standard)
 					|| (format ? !followsTerminal(parts.get(index)) : isNeverT(parts.get(index)))) {
 				return null;
 			}

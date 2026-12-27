@@ -83,8 +83,7 @@ Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegist
     prints as the interpreter's does: every form without a text yet, before the backend's own rewrites.
   - Not covered: a spelling only the resolution makes the home's (`uiop:` for `uiop/stream:`, `flex:` for
     `flexi-streams:`, `rontolisp::json-parse`), a `(find-package :k)` the resolver folds, and what a walk of
-    its own makes of a test (`UnreadCharLibrary`'s `%unread-file-position`, the `%operator-function` of an
-    `fdefinition`). Measured 2026-12-27, each `(print X)` of ci-spec as a failing `(assert (and (f) X))`: 23
+    its own makes of a test (the `%operator-function` of an `fdefinition`). Measured 2026-12-27, each `(print X)` of ci-spec as a failing `(assert (and (f) X))`: 23
     of 6,454 reports are not the interpreter's on the JVM and on Preview 1 (15 spellings, 6 packages, one of
     each walk), 753 of 6,436 without the two writers (JVM).
   - Bytes: a form that prints as written gives the same module. hello-clack 340,846 / 175,352 (raw / gzip
