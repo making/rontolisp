@@ -1,6 +1,8 @@
 package am.ik.rontolisp;
 
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Programs whose ONLY package operation is one of {@code delete-package}, {@code shadow},
@@ -9,24 +11,24 @@ import java.util.Map;
  * checks and the answers of the operators, {@code KEYWORD}, a package itself, one that is
  * gone and top-level directives among their operands; the iterator; and the member table
  * with what a package inherits from {@code cl}, a {@code defpackage} package and another
- * run-time one ({@code NIL} among the names), looked up and printed; and two that stay in
- * a {@code cl-user} they widen, which prints what it has come to read bare. The prelude
- * defuns behind them reach helpers -- the {@code %baked-packages%} table, the
- * {@code string<} the runtime {@code list-all-packages} lowering sorts with -- that used
- * to arrive only with some OTHER package operation, so each program is compiled on its
- * own. A designator naming no package signals the same {@code package-error} everywhere,
- * and an operand of the wrong type or a dotted list the same {@code type-error}. Shared
- * by the backend suites, so every backend is held to one expected text; the
- * {@code ci-spec.yaml} standalone {@code lone-*} cases pin the same programs on the
- * native binary.
+ * run-time one ({@code NIL} among the names), looked up and printed. Then the programs
+ * that print by the current package: two that stay in a {@code cl-user} they widen, which
+ * prints what it has come to read bare; and two in packages of their own with no printer
+ * control, named in the program and computed ones. The prelude defuns behind them reach
+ * helpers -- the {@code %baked-packages%} table, the {@code string<} the runtime
+ * {@code list-all-packages} lowering sorts with -- that used to arrive only with some
+ * OTHER package operation, so each program is compiled on its own. A designator naming no
+ * package signals the same {@code package-error} everywhere, and an operand of the wrong
+ * type or a dotted list the same {@code type-error}. Shared by the backend suites, so
+ * every backend is held to one expected text; the {@code ci-spec.yaml} standalone
+ * {@code lone-*} cases pin the same programs on the native binary.
  */
 public final class LonePackageOperationFixture {
 
 	private LonePackageOperationFixture() {
 	}
 
-	/** Each program, mapped to the output it prints on every backend. */
-	public static final Map<String, String> PROGRAMS = Map.of("""
+	private static final Map<String, String> OPERATIONS = Map.of("""
 			(print (handler-case (delete-package "CI-LONE-NOPE")
 			         (package-error (c) (list (package-error-package c) (princ-to-string c)))))
 			(print (if (member :cl (list-all-packages)) t nil))
@@ -316,7 +318,9 @@ public final class LonePackageOperationFixture {
 					(CI-MT1::BAR)
 					((CI-MT1::BAR :INTERNAL :CI-MT3) (CI-MT3::BAZ :INTERNAL :CI-MT3))
 					T
-					T""",
+					T""");
+
+	private static final Map<String, String> PRINTERS = Map.of(
 			"""
 					(defpackage :ci-up-a (:use :cl) (:export #:foo #:bar #:point #:shape #:oops #:|low|))
 					(defpackage :ci-up-b (:use :cl) (:export #:baz #:foo #:zap))
@@ -355,6 +359,8 @@ public final class LonePackageOperationFixture {
 					(FOO FOO CI-UP-A:BAR BAZ QUUX)
 					#2A((CI-UP-A:FOO CI-UP-A:FOO))""", """
 					(defpackage :ci-up-w (:use :cl) (:export #:foo #:bar #:point))
+					(defun show (x) (write x) (terpri))
+					(defvar *shown* (show 'ci-up-w:foo))
 					(use-package :ci-up-w)
 					(defstruct point x)
 					(write 'foo) (terpri)
@@ -363,10 +369,99 @@ public final class LonePackageOperationFixture {
 					(print (write-to-string 'foo :case :capitalize))
 					(princ 'foo) (terpri)
 					""", """
+					CI-UP-W:FOO
 					FOO
 					(FOO CI-UP-W::OWN #(BAR))
 					(foo ci-up-w::own #S(point :x bar))
 					"Foo"
-					FOO""");
+					FOO""",
+			"""
+					(defpackage :ci-pp-lib (:use :cl) (:export #:foo #:bar #:baz #:item #:|low|) (:intern #:hid))
+					(defpackage :ci-pp-mid (:use :cl :ci-pp-lib) (:export #:foo #:mine))
+					(defpackage :ci-pp-app (:use :cl :ci-pp-mid) (:import-from :ci-pp-lib #:bar #:hid #:item) (:shadow #:list #:mine))
+					(print '(ci-pp-lib:foo ci-pp-lib::hid early car))
+					(defstruct ci-pp-user u)
+					(defvar *early* 'early)
+					(defun show (x) (print x))
+					(in-package :ci-pp-app)
+					(defstruct point x y)
+					(defstruct item z)
+					(defclass shape () ((side :initarg :side :reader side)))
+					(defmethod print-object ((x shape) stream)
+					  (print-unreadable-object (x stream :type t) (prin1 (side x) stream)))
+					(print (cl:list 'own 'foo 'ci-pp-lib:foo 'bar 'ci-pp-lib::hid 'ci-pp-lib:baz 'ci-pp-lib::deep 'mine 'ci-pp-mid:mine
+					                'list 'cl:list 'car nil t :key '#:gen 'cl-user::early))
+					(print '('own #'foo (nested (ci-pp-lib:baz . own)) #(own ci-pp-lib::z "own" #\\a)))
+					(print (cl:list (make-point :x 'own :y '(foo)) (make-item :z 'ci-pp-lib::z) (cl-user::make-ci-pp-user :u 'own)))
+					(print (cl:list (make-instance 'shape :side 'bar) cl-user::*early*))
+					(let ((c (cl:list 'own 'foo))) (setf (cdr (cdr c)) c) (print c))
+					(let ((c (cl:list 'own 'foo))) (setf (car (cdr c)) c) (print c))
+					;; An array of another rank keeps the qualifiers (.kb/pretty-printer.md, "One shared renderer").
+					(print (cl:list 'own (make-array '(1 1) :initial-element 'own) 'own))
+					(format t "~S ~A ~S ~S~%" 'own 'ci-pp-lib::z 'hid (cl:list (prin1-to-string 'own) (princ-to-string 'own)))
+					(prin1 (cl:list 'own (symbol-name 'own) (string 'own))) (terpri)
+					(princ '(own ci-pp-lib::z cl-user::early)) (terpri)
+					(print '(|mixed Case| ci-pp-lib:|low| |a:b| || cl-user::|a:b| cl-user::|| cl-user::|"q|))
+					(cl-user::show '(own hid ci-pp-lib:baz))
+					(let ((*package* (find-package :ci-pp-lib))) (cl-user::show '(own hid ci-pp-lib:baz car cl-user::early)))
+					(let ((*package* (find-package :ci-pp-mid))) (cl-user::show '(own foo ci-pp-lib:baz ci-pp-mid:mine list)))
+					(print 'own)
+					(in-package :cl-user)
+					(show '(ci-pp-app::own ci-pp-lib:foo early ci-pp-app::list car))
+					""",
+			"""
+					(CI-PP-LIB:FOO CI-PP-LIB::HID EARLY CAR)
+					(OWN FOO FOO BAR HID CI-PP-LIB:BAZ CI-PP-LIB::DEEP MINE CI-PP-MID:MINE LIST COMMON-LISP:LIST CAR NIL T :KEY #:GEN COMMON-LISP-USER::EARLY)
+					('OWN #'FOO (NESTED (CI-PP-LIB:BAZ . OWN)) #(OWN CI-PP-LIB::Z "own" #\\a))
+					(#S(POINT :X OWN :Y (FOO)) #S(ITEM :Z CI-PP-LIB::Z) #S(COMMON-LISP-USER::CI-PP-USER :U OWN))
+					(#<SHAPE BAR> COMMON-LISP-USER::EARLY)
+					(OWN FOO . #)
+					(OWN #)
+					(OWN #2A((CI-PP-APP::OWN)) OWN)
+					OWN Z HID ("OWN" "OWN")
+					(OWN "OWN" "OWN")
+					(OWN Z EARLY)
+					(|mixed Case| CI-PP-LIB:|low| |a:b| || COMMON-LISP-USER::|a:b| COMMON-LISP-USER::|| COMMON-LISP-USER::|"q|)
+					(OWN HID CI-PP-LIB:BAZ)
+					(CI-PP-APP::OWN HID BAZ CAR COMMON-LISP-USER::EARLY)
+					(CI-PP-APP::OWN FOO BAZ MINE CI-PP-APP::LIST)
+					OWN
+					(CI-PP-APP::OWN CI-PP-LIB:FOO EARLY CI-PP-APP::LIST CAR)""",
+			"""
+					(defpackage :ci-pc-lib (:use :cl) (:export #:thing #:other) (:intern #:hidden))
+					(defpackage :ci-pc-mid (:use :cl :ci-pc-lib) (:export #:thing))
+					(defpackage :ci-pc-app (:use :cl :ci-pc-mid) (:import-from :ci-pc-lib #:hidden))
+					(defpackage :ci-pc-own (:use :cl :ci-pc-lib) (:shadow #:thing #:car))
+					(defun try (name x)
+					  (let ((*package* (find-package name))) (format t "~S~%" x)))
+					(dolist (name '("CI-PC-APP" "CI-PC-LIB" "CI-PC-OWN" "CL-USER"))
+					  (try name '(ci-pc-app::own ci-pc-lib:thing ci-pc-lib::hidden ci-pc-lib:other ci-pc-own::thing ci-pc-own::car car spelled nil t :k)))
+					;; What is no package names none (SBCL rejects the binding).
+					(print (stringp (let ((*package* 42)) (prin1-to-string 'ci-pc-app::own))))
+					(in-package :ci-pc-app)
+					(define-condition trouble (error) ((why :initarg :why :reader why))
+					  (:report (lambda (c stream) (format stream "trouble: ~S" (why c)))))
+					(print (handler-case (error 'trouble :why '(own ci-pc-lib:other)) (error (c) (list (type-of c) (princ-to-string c)))))
+					(print (handler-case (error "bad ~S" 'own) (error (c) (princ-to-string c))))
+					(print (list (intern "NEW") (intern "NEW" :ci-pc-lib) (intern "THING" :ci-pc-lib) (intern "OTHER" :ci-pc-lib)))
+					(print (list (symbol-package 'own) (symbol-package 'thing) (eq (intern "OWN") 'own)))
+					(print (read-from-string "(own thing ci-pc-lib:other ci-pc-lib::made cl-user::spelled)"))
+					""",
+			"""
+					(OWN THING HIDDEN CI-PC-LIB:OTHER CI-PC-OWN::THING CI-PC-OWN::CAR CAR COMMON-LISP-USER::SPELLED NIL T :K)
+					(CI-PC-APP::OWN THING HIDDEN OTHER CI-PC-OWN::THING CI-PC-OWN::CAR CAR COMMON-LISP-USER::SPELLED NIL T :K)
+					(CI-PC-APP::OWN CI-PC-LIB:THING CI-PC-LIB::HIDDEN OTHER THING CAR COMMON-LISP:CAR COMMON-LISP-USER::SPELLED NIL T :K)
+					(CI-PC-APP::OWN CI-PC-LIB:THING CI-PC-LIB::HIDDEN CI-PC-LIB:OTHER CI-PC-OWN::THING CI-PC-OWN::CAR CAR SPELLED NIL T :K)
+					T
+					(TROUBLE "trouble: (OWN CI-PC-LIB:OTHER)")
+					"bad OWN"
+					(NEW CI-PC-LIB::NEW THING CI-PC-LIB:OTHER)
+					(:CI-PC-APP :CI-PC-LIB T)
+					(OWN THING CI-PC-LIB:OTHER CI-PC-LIB::MADE COMMON-LISP-USER::SPELLED)""");
+
+	/** Each program, mapped to the output it prints on every backend. */
+	public static final Map<String, String> PROGRAMS = Stream.of(OPERATIONS, PRINTERS)
+		.flatMap(programs -> programs.entrySet().stream())
+		.collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
 
 }

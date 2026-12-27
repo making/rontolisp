@@ -6095,12 +6095,7 @@ public final class PackageResolver {
 		List<String> used = clUser.useList().stream().filter(name -> !LispNames.CL_PKG.equals(name)).toList();
 		Set<String> symbols = new LinkedHashSet<>();
 		for (LispVal form : resolvedProgram) {
-			forEachPrintableDatum(form, true, datum -> LispTrees.anyDatumNode(datum, node -> {
-				if (node instanceof LispSymbol) {
-					collectQualifiedSymbols(node, symbols);
-				}
-				return false;
-			}));
+			collectPrintableQualifiedSymbols(form, symbols);
 			if (unspelledNames) {
 				collectQualifiedSymbols(form, symbols);
 			}
@@ -6156,11 +6151,11 @@ public final class PackageResolver {
 	 * The {@link SymbolPrintTable} a compiled backend bakes in so its printer can drop
 	 * the qualifier of an accessible symbol without a registry. Read AFTER
 	 * {@link #resolveProgram}, over the RESOLVED program: the correction lists are
-	 * computed for every package-qualified symbol that occurs in it, against every
-	 * registered package it can make current, by asking {@link #printsBare} the same
-	 * question the interpreter asks at print time -- so the two agree on every symbol the
-	 * program spells, and a symbol interned at run time follows the structural rule
-	 * alone.
+	 * computed for every package-qualified symbol that occurs in it -- in quoted data,
+	 * where the program can print no other name -- against every registered package it
+	 * can make current, by asking {@link #printsBare} the same question the interpreter
+	 * asks at print time -- so the two agree on every symbol the program spells, and a
+	 * symbol interned at run time follows the structural rule alone.
 	 * @param resolvedProgram the resolved top-level forms
 	 * @param packages the packages the program can make current
 	 * @return the table, in a deterministic order
@@ -6170,8 +6165,13 @@ public final class PackageResolver {
 		// Nil and t reach the printer from anywhere, spelled or not.
 		java.util.Set<String> printableBare = new java.util.LinkedHashSet<>(List.of("NIL", "T"));
 		for (LispVal form : resolvedProgram) {
-			collectQualifiedSymbols(form, occurring);
-			collectPrintableBareSymbols(form, printableBare, false);
+			if (packages.unspelledNames()) {
+				collectQualifiedSymbols(form, occurring);
+			}
+			else {
+				collectPrintableQualifiedSymbols(form, occurring);
+			}
+			collectPrintableBareSymbols(form, printableBare, !packages.unspelledNames());
 		}
 		List<String> clUserSymbols = printableBare.stream()
 			.filter(name -> !PackageRegistry.isClMemberName(name))
@@ -6262,6 +6262,10 @@ public final class PackageResolver {
 					.forEach(candidates::add);
 				if (!packageUsesCl(pkg) && !registered.useList().isEmpty()) {
 					candidates.addAll(PackageRegistry.standardNames());
+				}
+				if (!packages.unspelledNames()) {
+					candidates
+						.removeIf(name -> !printableBare.contains(name) && !LispLayout.OPAQUE_NAMES.contains(name));
 				}
 				List<String> bareExtraHere = new ArrayList<>();
 				List<String> bareExcludedHere = new ArrayList<>();
@@ -6361,7 +6365,7 @@ public final class PackageResolver {
 				}
 				case LispNames.DEFSTRUCT, LispNames.DEFCLASS, LispNames.DEFINE_CONDITION ->
 					data.accept(rest.car() instanceof LispCons options ? options.car() : rest.car());
-				case LispNames.EQ, LispNames.EQL, LispNames.EQUAL, LispNames.TYPEP -> {
+				case LispNames.EQ, LispNames.EQL, LispNames.EQUAL, LispNames.TYPEP, LispNames.OBJ_IS -> {
 					if (printed) {
 						for (LispVal cur = rest; cur instanceof LispCons cell; cur = cell.cdr()) {
 							if (!(cell.car() instanceof LispCons quote && quote.car() instanceof LispSymbol head
@@ -6379,6 +6383,19 @@ public final class PackageResolver {
 		for (LispVal cur = form; cur instanceof LispCons cell; cur = cell.cdr()) {
 			forEachPrintableDatum(cell.car(), printed, data);
 		}
+	}
+
+	/**
+	 * Every package-qualified symbol the printer can meet from this form, in a program
+	 * that prints no name it does not spell.
+	 */
+	private static void collectPrintableQualifiedSymbols(LispVal form, java.util.Set<String> into) {
+		forEachPrintableDatum(form, true, datum -> LispTrees.anyDatumNode(datum, node -> {
+			if (node instanceof LispSymbol) {
+				collectQualifiedSymbols(node, into);
+			}
+			return false;
+		}));
 	}
 
 	private static void collectBareSymbols(LispVal datum, java.util.Set<String> into) {

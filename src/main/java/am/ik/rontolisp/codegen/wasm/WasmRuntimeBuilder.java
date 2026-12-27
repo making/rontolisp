@@ -6586,7 +6586,7 @@ final class WasmRuntimeBuilder {
 	 * cons struct (list). Where {@code atoms}, the program prints no structure of Lisp's
 	 * ({@code LispMacroExpander.signalsRawFailures}) and the body ends behind the
 	 * strings. {@code ask} is the module function index of the program's {@code %pc-ask}
-	 * ({@code compiler.ClUserPrinter}), or -1.
+	 * ({@code compiler.PackagePrinter}), or -1.
 	 */
 	static byte[] buildPrintValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,

@@ -4,10 +4,9 @@ import java.util.List;
 import java.util.Objects;
 
 import am.ik.rontolisp.LispCons;
-import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.compiler.ClUserPrinter;
+import am.ik.rontolisp.compiler.PackagePrinter;
 import am.ik.rontolisp.compiler.DoubleValuedForms;
 import am.ik.rontolisp.compiler.StringValuedForms;
 import am.ik.wasm.Instruction;
@@ -53,24 +52,24 @@ final class WasmPrintCompiler {
 	 * Converts the operand on the stack.
 	 * @param function what converts it
 	 * @param asks whether the raw {@code prin1} asks which symbols print bare
-	 * ({@code compiler.ClUserPrinter}): it runs nothing that could leave it with the flag
-	 * on
+	 * ({@code compiler.PackagePrinter}): it runs nothing that could leave it asking
 	 */
 	static void emitConversion(int function, WasmLispCompiler.Ctx ctx, boolean asks) {
-		if (asks) {
-			emitAsking(ctx, ClUserPrinter.ON);
+		String variable = asks ? PackagePrinter.askingVariable(ctx.globalIndices::containsKey) : null;
+		if (variable != null) {
+			emitAsking(ctx, variable, PackagePrinter.asking(variable));
 		}
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(function);
-		if (asks) {
-			emitAsking(ctx, LispNil.INSTANCE);
+		if (variable != null) {
+			emitAsking(ctx, variable, LispNil.INSTANCE);
 		}
 	}
 
-	private static void emitAsking(WasmLispCompiler.Ctx ctx, LispVal flag) {
-		WasmExprCompiler.compileExpr(flag, ctx);
+	private static void emitAsking(WasmLispCompiler.Ctx ctx, String variable, LispVal value) {
+		WasmExprCompiler.compileExpr(value, ctx);
 		ctx.writer.write(Instruction.SET_GLOBAL);
-		ctx.writer.writeUnsignedLeb128(Objects.requireNonNull(ctx.globalIndices.get(LispNames.PRINT_ASKING_VAR)));
+		ctx.writer.writeUnsignedLeb128(Objects.requireNonNull(ctx.globalIndices.get(variable)));
 	}
 
 	private static void compile(LispCons cons, WasmLispCompiler.Ctx ctx, boolean readably, boolean newline,

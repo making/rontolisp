@@ -51818,18 +51818,31 @@ public final class LispMacroExpander {
 	 * @return true when some form names a printer-control variable
 	 */
 	public static boolean usesPrintControls(List<LispVal> program) {
-		return mentionsPrintControlVariable(program) || definesName(program, LispNames.PRINT_NOT_READABLE_INTERNAL)
-				|| (printsUnderAPackage(program) && carriesPrintCased(program)) || answersPrintBareP(program);
+		return walksForAPrinterControl(program) || (printsUnderAPackage(program) && carriesPrintCased(program))
+				|| answersPrintBareP(program);
 	}
 
 	/**
-	 * Whether the program defines {@link LispNames#PRINT_BARE_P_INTERNAL}, which answers
-	 * for the {@code cl-user} it stays in and has widened.
+	 * Whether the program carries the {@code %print-cased} walk whatever package it
+	 * prints under: it can observe a printer-control variable, or print readably.
+	 * @param program the top-level forms
+	 * @return whether it does
+	 */
+	public static boolean walksForAPrinterControl(List<LispVal> program) {
+		return mentionsPrintControlVariable(program) || definesName(program, LispNames.PRINT_NOT_READABLE_INTERNAL);
+	}
+
+	/**
+	 * Whether the program has its own answers to what prints bare
+	 * ({@code compiler.PackagePrinter}): its raw {@code prin1} asks them, or the walk
+	 * asks {@link LispNames#PRINT_BARE_P_INTERNAL} of the {@code cl-user} it stays in and
+	 * has widened.
 	 * @param program the top-level forms
 	 * @return whether it does
 	 */
 	public static boolean answersPrintBareP(List<LispVal> program) {
-		return definesName(program, LispNames.PRINT_BARE_P_INTERNAL);
+		return definesName(program, LispNames.PRINT_BARE_P_INTERNAL)
+				|| definesName(program, LispNames.PRINT_ASK_INTERNAL);
 	}
 
 	/**
@@ -52008,8 +52021,10 @@ public final class LispMacroExpander {
 	/**
 	 * Whether the form is a {@code (defun %print-cased ...)} or a
 	 * {@code (defun %pc-... ...)}.
+	 * @param form a top-level form
+	 * @return whether it is a definition of the renderer
 	 */
-	private static boolean isPrintCasedRendererDefun(LispVal form) {
+	public static boolean isPrintCasedRendererDefun(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.DEFUN.equals(op.name())
 				&& cons.cdr() instanceof LispCons nameCell && nameCell.car() instanceof LispSymbol defined
 				&& (LispNames.PRINT_CASED_INTERNAL.equals(defined.name()) || defined.name().startsWith("%PC-"));
@@ -52117,11 +52132,13 @@ public final class LispMacroExpander {
 	 * reach ({@code LispPreludeLibrary.referencedBySurfaceForm}); a program the splice
 	 * passes over keeps the raw spellings, so the two decisions cannot leave a call to a
 	 * renderer that was never spliced -- and keeps its package assignments (which
-	 * {@link #injectMvSpillGlobal} would otherwise drop as unobserved). A program that
-	 * never leaves {@code cl-user} needs none of this: it prints a qualified symbol bare
-	 * only where it has widened {@code cl-user}, which {@code compiler.ClUserPrinter}
-	 * sees to. Decided on the RESOLVED program (the assignments are what
-	 * {@code PackageResolver} leaves for {@code in-package}).
+	 * {@link #injectMvSpillGlobal} would otherwise drop as unobserved).
+	 * {@code compiler.PackagePrinter} takes the renderer's walk out again where this is
+	 * all it is for, and the raw {@code prin1} asks. A program that never leaves
+	 * {@code cl-user} needs none of this: it prints a qualified symbol bare only where it
+	 * has widened {@code cl-user}, which that class sees to as well. Decided on the
+	 * RESOLVED program (the assignments are what {@code PackageResolver} leaves for
+	 * {@code in-package}).
 	 * @param program the resolved top-level forms
 	 * @return true when the printer must consult the current package
 	 */
