@@ -566,7 +566,8 @@ public final class CompileFrontendAccess {
 		if (wasm && component) {
 			features = features.with(List.of(Features.COMPONENT));
 		}
-		CompileFrontend.Result result = CompileFrontend.expand(new CompileFrontend.Loaded(forms, features),
+		CompileFrontend.Result result = CompileFrontend.expand(
+				new CompileFrontend.Loaded(forms, features, SourceStandards.DEFAULT, false, null, false, true),
 				CompileFrontend.Options.builder().wasm(wasm).component(component).build());
 		return new Program(result.program(), result.features());
 	}

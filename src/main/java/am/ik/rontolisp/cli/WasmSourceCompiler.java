@@ -318,7 +318,7 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
-	 * @param noPrune {@code --no-prune}: keep every spliced library definition
+	 * @param noPrune {@code --no-prune}: keep every definition, reachable or not
 	 */
 	public WasmSourceCompiler noPrune(boolean noPrune) {
 		this.noPrune = noPrune;

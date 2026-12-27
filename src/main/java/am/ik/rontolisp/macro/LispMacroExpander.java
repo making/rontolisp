@@ -14557,6 +14557,9 @@ public final class LispMacroExpander {
 
 	private static final String RELEASE_LOCK_QUALIFIED = LispNames.BORDEAUX_THREADS_PKG + ":" + LispNames.RELEASE_LOCK;
 
+	/** What the expansion of bordeaux-threads' {@code with-lock-held} calls. */
+	public static final List<String> LOCK_HELD_CALLS = List.of(ACQUIRE_LOCK_QUALIFIED, RELEASE_LOCK_QUALIFIED);
+
 	private static final String MUTEX_VAR = "__mutex_lock";
 
 	private static final String MUTEX_RESULT_VAR = "__mutex_result";

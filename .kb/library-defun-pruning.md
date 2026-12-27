@@ -1,14 +1,17 @@
 # Library defun pruning (AST tree-shaking) + constant-pool deduplication
 
-1. **`LibraryDefunPruner`** (`am.ik.rontolisp.eval`): an AST-level pre-pass dropping spliced
-   library definitions unreachable from the user program, before the compilers' Pass 1. The
-   library pre-passes splice each library WHOLE, and the `--optimize` shakers can only trim
-   after a full serialization.
+1. **`LibraryDefunPruner`** (`am.ik.rontolisp.eval`): an AST-level pre-pass dropping the
+   definitions no live form reaches -- the bundled libraries', a system's and the program's own --
+   before the compilers' Pass 1. The library pre-passes splice each library WHOLE, the
+   `--optimize` shakers can only trim after a full serialization, and the gates between read what
+   is still there.
 2. **`ConstantPool` deduplication** (`am.ik.jvm`): the pool builder returns the existing entry
    when an identical constant is added again.
 
 ## Where it runs, and what is prunable
-`LibraryDefunPruner.prune(program)` runs at the END of the compile-path splice chain:
+**Twice.** `pruneAhead(program, macroRows)` right behind the macro pass, for the program's own
+definitions and the third-party systems' ("The pass ahead" below), and
+`prune(program, own)` at the END of the compile-path splice chain:
 `RontoLispCli.compileToFile` (skipped under `--dynamic` and `--no-prune`, both flags of
 `CliOptionTable`) and `RontoPlayground.compileJvm`/`compileWasm`
 (the same `CompileFrontend.expand`, through `cli/PlaygroundFrontend`).
@@ -45,8 +48,34 @@ definition needs a program that uses it.
   (`programUsesGeneralArrayOp`), and `(print 'usocket:ns-error)` was 149,640 B of Preview 1
   against 5,466 for `socket-error` (measured 2026-12-05; pruned, 2,669). Pinned by
   `LibraryDefunPrunerTest#usocketKeepsWhatItsMacrosExpandIntoAndNothingElse`.
-- **Part 2 — an ASDF-spliced third-party tree**: the same four kinds for every form
-  `LoadInliner` spliced for a system.
+- **What a pre-pass splices without a system bracket is a bundled library by name too**
+  (`BundledDefinitions`: Gray streams, the pretty printer, `asdf.lisp`, `uiop`, the HTTP server's
+  helpers, the reader's and the warnings' protocols), its classes, generics and methods under the
+  third-party rules. Its edges are the names a LATER expansion or an injected wrapper calls
+  (`LATE_CALLEES`, `LateHelpers`). **A backend asks whether some of these EXIST**, so half a
+  family is worse than none: `%PP-LAYOUT` alone turned the renderer's real pretty arms on, which
+  call `%PP-EMIT` and four more (`FormatRenderer.prettyPrinterNames` is the edge).
+- **`rontolisp::%raw-failure` and its two siblings must stay with their callers**: the wasm
+  backend asks only whether the first exists (`LispMacroExpander.signalsRawFailures`) and
+  otherwise builds the failures itself, through the readable printer: `java/spring-di`
+  +17,000 B. A name of the `RONTOLISP` package is therefore never the program's own.
+- **Part 2 — a system's tree, a built-in system's shim included**: the same four kinds, and the
+  CLOS kinds below, for every form `LoadInliner` spliced for a system.
+- **Part 3 — the program's own** (`OwnNames`), under the third-party rules, a `load`ed file's and
+  a Common Lisp entry file's only: a front end of another language has shaken its program already,
+  and offering `java/spring-di`'s 5,000 definitions gave +81 B of order.
+  - **All of them stay once a LIVE form can make a name** (`arriveFrom`): the evaluators, a symbol
+    builder of an unseen name, a package walk, an `:s-expr` boundary. A name no live form makes
+    reaches nothing, so `(funcall (intern (string-upcase (read-line))))` answers as before.
+  - A name is the program's own when no built-in package, no `cl` symbol and no
+    `ImplementationNames` holds it; a method when its generic or a specializer is. `deftype`, an
+    own `async-defun` and a `:metaclass` class stay roots.
+  - What a vector and a `#S(...)` literal hold, and the type of the latter, are references as a
+    quoted list's elements are (`(funcall (aref #(f) 0) 1)`).
+  - **The ci-spec corpus as one program says nothing about this part**: a live `read` in it keeps all
+    of them. Its 661 cases with definitions, compiled one by one, do (2026-12-27: they answer as
+    before; the literals above were missed until then).
+  - A dropped definition is not compiled, so it warns about nothing (`.kb/compile-warnings.md`).
 - **A bundled library's `define-condition` is keyed too** (2026-09-18, `.todo/865`), under
   the class name + its readers (`bundledConditionKeys`, the third-party key rule):
   signalling one spells its name. As a root, `scheme.lisp`'s three conditions made every
@@ -104,10 +133,11 @@ A reference is ANY occurrence of the name in a kept form -- operator, argument, 
 `(intern "linalg:norm")` idioms working). Fixpoint from the roots = every top-level form that
 is not a prunable library definition.
 
-- **Two hardcoded synthetic edges**: `vec:aref` also references `vec:aset`, and
-  `torch:no-grad` references `torch::*grad-enabled*` -- both synthesized AFTER the pruner.
-  Re-verify if a new built-in macro expansion emits a
-  `linalg:`/`torch:`/`vec:`/`rontolisp::%json`/url/prelude name.
+- **Synthetic edges** (`LATE_CALLEES`): what an expansion or a backend writes AFTER the pruner is
+  an edge of the name that makes it -- `vec:aref` references `vec:aset`, `torch:no-grad`
+  `torch::*grad-enabled*`, `with-lock-held` the shim's `acquire-lock` and `release-lock`. A new
+  built-in macro expansion that calls a library's or a shim's definition adds one, or its callers
+  warn that the function is undefined (hello-ningle: `uiop:call-with-temporary-file`).
 - **Synthesized-call prelude entries** (`SYNTHESIZED_ENTRIES`: `%stream-target`,
   `%print-cased`, `probe-file`, ...) are rooted by `LispPreludeLibrary.referencedBySurfaceForm`
   over the LIVE forms (`rootSynthesized`, re-run to a fixpoint after each walk), never the whole
@@ -150,9 +180,9 @@ is not a prunable library definition.
 - The pass first runs `LispMacroExpander.flattenTopLevel`, or the defuns cl-postgres'
   `deferror`/`define-message` emit inside a `progn` are all roots. Byte-identity relaxes to
   "byte-identical, progn-spliced".
-- **Bail (prune nothing)** on a runtime `load`/`require` surviving the `LoadInliner`, a
-  resolution throw, or no prunable definition. **The bail is a cliff, not a gradient**: ONE
-  quoted `'load` anywhere reverts the whole optimization with no diagnostic.
+- **Bail (prune nothing)** on a runtime `load`/`require` a LIVE form names, a resolution throw,
+  or no prunable definition. **The bail is a cliff, not a gradient**: ONE quoted `'load` in a
+  live form reverts the whole optimization with no diagnostic.
 - **Documented limitation**: a program forging a qualified name at runtime and invoking it via
   `eval`/`apply` gets the ordinary "undefined function" error; `--no-prune`/`--dynamic`
   restores everything. Loud, never silent wrong output. Deliberately NOT a bail condition.
@@ -163,9 +193,24 @@ is not a prunable library definition.
 dropped by the pruner). **The provenance must ride IN the form list**: an identity map dies at
 `UserMacroExpander.expand`, an index map dies because five passes between inliner and pruner
 insert, expand 1->N, delete and splice N->M. Brackets NEST with `:depends-on`, innermost wins,
-and a `BuiltinSystems` splice gets its OWN bracket so it does not inherit a dependent system's
-prunability: the shim prunes by its definition names and macro edges, not the third-party rules. Unbalanced brackets disable third-party pruning rather than
-guess.
+and a `BuiltinSystems` splice gets its OWN bracket: a shim's `with-*` built-in macros expand after
+the pass, so what they call is an edge of the macro's name. Unbalanced brackets disable
+third-party pruning rather than guess.
+
+## The pass ahead
+`EvalReferences.process` roots what an evaluator may name, wherever the evaluator stands: a dead
+function that reads and evaluates kept every wrapper it lists. `pruneAhead` drops the program's own
+and the third-party definitions no live form reaches before it asks. No library is spliced and no
+built-in macro expanded there, so:
+- the names the late pass reads off the libraries' bodies are asked of the operators
+  (`EvalReferences.readsNames`: the readers, the package walks with `loop`'s, any function of
+  `uiop`/`asdf`/`ql`). **An operator that starts to read or intern what it is handed joins them.**
+  Checked 2026-12-27 for each of the 780 functions of `cl` and our own packages as `#'name` beside a
+  dead definition: the late pass keeps it for ten more (`copy-symbol`, `make-package`, the
+  macro-character tables, ...), whose bodies intern and hand no name of the program on;
+- what the expander of a macro calls is spelled in no form: `EvalReferences.macroRows` hands the
+  rows it would add, live from the first live form that runs one;
+- a shim, a `defstruct` (its registration) and a program of a WIT world are left to the late pass.
 
 ### The CLOS definition kinds are candidates too (third-party provenance only)
 `Candidates` in the pruner; the name summaries live BESIDE the expansions they mirror
@@ -298,7 +343,7 @@ group (`aCaseArmNoStoredSlotValueCanReachIsFolded`,
 `aReadModifyWriteOnTheSlotPlaceKeepsEveryArm`, `aRuntimeReadStandsTheSlotTrackingDown`, ...).
 `ChipzE2eTest` pins it end to end.
 
-## A third-party variable definition needs a pure initform
+## A third-party or own variable definition needs a pure initform
 Pruned only when its initform is provably a pure value computation
 (`hasPrunableInitform`/`isPureValue`: a literal, a variable read, a `quote`/`function`, a
 call to a small allocation/arithmetic/reader set with pure arguments, or a `let` that makes a
@@ -339,6 +384,32 @@ while the ~230-name substring scan stays. **Keywords deliberately do not widen**
 (re-evaluation trigger): `(string :foo)` is as valid a designator as `(string '#:foo)`, but
 reversing it rescues exactly ONE definition corpus-wide while colliding with 7 unrelated
 keyword spellings. One line in `collectReferences`.
+
+## What the bracketless splices, the shims and the program's own were worth
+Raw / `gzip -9`, 2026-12-27, before -> after, the data pack's search by cost included:
+
+| program | before | after |
+| --- | --- | --- |
+| hello-clack | 213,627 / 115,632 | 165,556 / 93,066 |
+| hello-tiny-routes | 235,239 / 125,520 | 173,125 / 97,619 |
+| httpbin-clack | 219,769 / 118,425 | 170,724 / 95,814 |
+| hello-ningle | 672,775 / 326,534 | 617,485 / 299,665 |
+| httpbin-ningle | 675,480 / 327,503 | 619,879 / 300,936 |
+| httpbin | 73,504 / 38,303 | 72,923 / 37,945 |
+| deep-learning ch05 `train-neuralnet` | 131,357 / 48,136 | 109,116 / 41,558 |
+| ch06 `batch-norm-gradient-check` | 103,284 / 37,102 | 86,737 / 32,720 |
+| ch07 `gradient-check` | 124,399 / 46,052 | 95,696 / 34,765 |
+| ch08 `train-deepnet` | 168,900 / 57,102 | 143,966 / 52,447 |
+| hiragana `infer` (a live `read`: its own all stay) | 144,131 / 56,779 | 144,074 / 56,880 |
+| P1, a dead `(load x)` beside a `funcall` | 229,670 / 112,686 | 1,038 / 691 |
+| `--no-wasi --optimize=size`, a dead `eval` of a `read` form, a vector printed | 154,637 / 93,137 | 5,149 / 2,706 |
+
+The splices alone took hello-clack 229,322 -> 178,294, with the shims 174,387, with the program's own
+and the pass ahead 167,583; hello-ningle 707,076 -> 670,125 -> 643,281 -> 628,187. The deep-learning
+chapters gain by the own definitions alone, a `load`ed `common/` file's. A program of Scheme, Starlark or
+Java is the same but for the data pack; Clojure's `macros.clj` 453,933 -> 417,323 (the splices).
+`java/spring-di` and the ci-spec cases as one program are the same bytes at `--optimize=size`;
+`java/hello-mvcfn` on Spring at `closed` 463,410 / 316,797 -> 463,030 / 316,647.
 
 ## Standing relative to `--optimize`
 `--optimize` cannot substitute: the WASM/JVM shakers root at exports, and a defun the

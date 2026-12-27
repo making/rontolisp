@@ -271,7 +271,8 @@ its parent `compile-condition` bare failed `DEFCLASS: unknown superclass` on the
 the interpreter, which loads every uiop class up front, worked; ci-spec
 `uiop-sub-packages-and-not-implemented-error`).
 
-**uiop is NOT in `LibraryDefunPruner`'s prunable set.** **`LispPreludeLibrary.process` CALLS
+**`LibraryDefunPruner` drops what of the splice no live form reaches** (the calls an expansion makes
+after it: `UiopLibrary.expansionCallees`). **`LispPreludeLibrary.process` CALLS
 `UiopLibrary.process` first**: the two are mutually dependent, so one pass with a fixed order.
 Re-running is a no-op (`UiopLibraryTest.aSecondRunSplicesNothingMore`).
 

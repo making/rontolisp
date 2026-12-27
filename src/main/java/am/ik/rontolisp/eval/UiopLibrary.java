@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,8 +71,8 @@ import org.jspecify.annotations.Nullable;
  * program reaches, computed to a fixpoint. Splicing all 429 and letting
  * {@code LibraryDefunPruner} shake them out again would cost every uiop-using program a
  * full resolution pass over 429 definitions; selecting up front is the same saving one
- * step earlier, and it is why uiop is not in the pruner's prunable set (the usocket
- * precedent -- {@code .kb/uiop.md}).
+ * step earlier. The selection reads the whole program, so what only its dead definitions
+ * name is left to the pruner ({@link #expansionCallees}).
  */
 public final class UiopLibrary {
 
@@ -514,6 +515,28 @@ public final class UiopLibrary {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * What each {@code uiop} name whose expansion the expression compilers build calls,
+	 * as {@code LibraryDefunPruner} reads it: an edge of the name.
+	 * @return the qualified names called, by the qualified name
+	 */
+	static Map<String, List<String>> expansionCallees() {
+		Map<String, List<String>> callees = new HashMap<>();
+		MACRO_EXPANSION_CALLEES.forEach((name, called) -> callees.put(UiopExports.qualified(name),
+				called.stream().map(UiopExports::qualified).toList()));
+		return callees;
+	}
+
+	/**
+	 * Whether the library may define the name: every definition is keyed by its
+	 * home-package spelling.
+	 * @param name a canonical name
+	 * @return {@code false} when no definition here can carry it
+	 */
+	static boolean mayDefine(String name) {
+		return name.startsWith("UIOP/");
 	}
 
 	private static void collectSymbols(LispVal form, Set<String> into) {

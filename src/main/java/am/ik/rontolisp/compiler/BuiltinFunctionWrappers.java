@@ -1026,6 +1026,30 @@ public final class BuiltinFunctionWrappers {
 	}
 
 	/**
+	 * The spliced defuns the function values of the operators call where the program
+	 * carries them: a Gray twin's dispatch helpers and a pushback twin's.
+	 * @param names the operators taken as values
+	 * ({@code FunctionDesignators.valueNames}): {@link LispNames#READ_CONDITION_NAMES}
+	 * among them stands for every one
+	 * @return the qualified helper names
+	 */
+	public static Set<String> valueHelpers(Set<String> names) {
+		boolean any = names.contains(LispNames.READ_CONDITION_NAMES);
+		Set<String> helpers = new java.util.HashSet<>();
+		for (String op : grayOperators()) {
+			if (any || names.contains(op)) {
+				helpers.addAll(grayDispatchHelpers(op));
+			}
+		}
+		PUSHBACK_WRAPPERS.forEach((op, pushback) -> {
+			if (any || names.contains(op)) {
+				helpers.addAll(pushback.helpers());
+			}
+		});
+		return helpers;
+	}
+
+	/**
 	 * The operators with {@link #grayDispatchHelpers}.
 	 * @return their names, sorted
 	 */

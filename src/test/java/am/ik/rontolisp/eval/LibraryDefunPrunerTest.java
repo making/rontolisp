@@ -1,8 +1,12 @@
 package am.ik.rontolisp.eval;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispSymbol;
@@ -14,6 +18,7 @@ import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -404,14 +409,48 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void theUsersOwnDefinitionsAreNeverPrunedEvenWhenUnreachable() {
-		// The entry program is the root set: only what LoadInliner spliced is prunable.
-		List<String> names = systemDefinedNames("""
-				(asdf:load-system :demo)
-				(defun unreferenced-user-function () 1)
-				(print (demo:used))
-				""", demoSystem("(defun used () 1)\n(defun unused () 2)"));
-		assertThat(names).contains("UNREFERENCED-USER-FUNCTION").doesNotContain("UNUSED");
+	void theProgramsOwnDeadDefinitionsGoUnlessALiveFormMakesNames() {
+		// A definition whose initform runs something stays, and so does whatever a live
+		// form can reach by a name it makes out of data: the program calls its own
+		// functions so. What only a dead form makes reaches nothing.
+		String definitions = """
+				(defvar *count* 0)
+				(defvar *counted* (incf *count*))
+				(defparameter *unread* (list 1 2))
+				(defstruct vertex x)
+				(defclass shape () ())
+				(defgeneric area (shape))
+				(defmethod area ((shape shape)) (vertex-x (make-vertex :x 1)))
+				(defmethod print-object ((shape shape) stream) (princ "shape" stream))
+				(define-condition unmet (error) ())
+				(defun dead (x) (area (make-instance 'shape)) (error 'unmet) (eval (read)) (load x))
+				(defun |small| () 1)
+				(defun live () 2)
+				""";
+		Function<String, List<String>> surviving = entry -> survivingHeads(
+				CompileFrontendAccess.withSystemPath(definitions + entry, List.of(), true, false).forms())
+			.stream()
+			.filter(head -> head.matches("DEF.* (\\*COUNT\\*|\\*COUNTED\\*|\\*UNREAD\\*|VERTEX|SHAPE|AREA|PRINT-OBJECT"
+					+ "|UNMET|DEAD|small|LIVE|TOTAL)"))
+			.toList();
+		assertThat(surviving.apply("(print (live))")).containsExactly("DEFVAR *COUNT*", "DEFVAR *COUNTED*",
+				"DEFUN LIVE");
+		assertThat(surviving.apply("(print (funcall (intern \"small\")))")).containsExactly("DEFVAR *COUNT*",
+				"DEFVAR *COUNTED*", "DEFUN small");
+		assertThat(surviving.apply("(area (make-instance 'shape))")).containsExactly("DEFVAR *COUNT*",
+				"DEFVAR *COUNTED*", "DEFSTRUCT VERTEX", "DEFCLASS SHAPE", "DEFGENERIC AREA", "DEFMETHOD AREA",
+				"DEFMETHOD PRINT-OBJECT");
+		assertThat(surviving.apply("(print (list #(1 (|small|)) #S(VERTEX :X LIVE)))"))
+			.containsExactly("DEFVAR *COUNT*", "DEFVAR *COUNTED*", "DEFSTRUCT VERTEX", "DEFUN small", "DEFUN LIVE");
+		for (String entry : List.of("(funcall (intern (string-upcase (read-line))))", "(funcall (read))",
+				"(do-symbols (s) (when (fboundp s) (funcall s)))",
+				"(loop :for s :being :the :symbols :do (when (fboundp s) (funcall s)))",
+				"(defun total (l) (length l)) (rontolisp:wasm-export 'total :params '(:s-expr) :returns :int)")) {
+			assertThat(surviving.apply(entry)).as(entry)
+				.contains("DEFVAR *COUNT*", "DEFVAR *COUNTED*", "DEFPARAMETER *UNREAD*", "DEFSTRUCT VERTEX",
+						"DEFCLASS SHAPE", "DEFGENERIC AREA", "DEFMETHOD AREA", "DEFMETHOD PRINT-OBJECT",
+						"DEFINE-CONDITION UNMET", "DEFUN DEAD", "DEFUN small", "DEFUN LIVE");
+		}
 	}
 
 	@Test
@@ -855,19 +894,88 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void aBuiltinSystemSplicedAsADependencyPrunesAsTheBundledLibrary() {
-		// Its own provenance bracket stops the shim inheriting the depending system's
-		// third-party rules; it prunes by its definition names, with the %usock-guard
-		// edge to %usock-resignal.
-		List<String> names = systemDefinedNames("(asdf:load-system :netapp) (print (netapp:connect))",
-				Map.of("netapp.asd", "(defsystem :netapp :depends-on (:usocket) :components ((:file \"netapp\")))",
-						"netapp.lisp", """
-								(defpackage :netapp (:use :cl) (:export :connect))
-								(in-package :netapp)
-								(defun connect () (usocket:socket-connect "127.0.0.1" 1234))
-								"""));
-		assertThat(names).contains("SOCKET-CONNECT", "%USOCK-RESIGNAL", "%USOCK-FAILED")
-			.doesNotContain("SOCKET-CLOSE", "GET-PEER-ADDRESS");
+	void aBuiltinSystemSplicedAsADependencyPrunesToWhatTheProgramReaches() {
+		// The shims: usocket, with the %usock-guard edge to %usock-resignal;
+		// bordeaux-threads, with the edges of with-lock-held's expansion; the
+		// trivial-gray-streams adapter, whose methods specialize on its own classes and
+		// are defined on rontolisp's generics.
+		Map<String, String> files = Map.of("netapp.asd", """
+				(defsystem :netapp
+				  :depends-on (:usocket :bordeaux-threads :trivial-gray-streams)
+				  :components ((:file "netapp")))
+				""", "netapp.lisp", """
+				(defpackage :netapp (:use :cl) (:export :connect :counted))
+				(in-package :netapp)
+				(defvar *lock* nil)
+				(defclass counting (trivial-gray-streams:fundamental-character-output-stream) ())
+				(defmethod trivial-gray-streams:stream-write-char ((stream counting) character) character)
+				(defun connect ()
+				  (bordeaux-threads:with-lock-held (*lock*) (usocket:socket-connect "127.0.0.1" 1234)))
+				(defun counted () (write-char #\\a (make-instance 'counting)))
+				""");
+		assertThat(systemSurvivingHeads("(asdf:load-system :netapp) (netapp:connect)", files))
+			.contains("DEFUN SOCKET-CONNECT", "DEFUN %USOCK-RESIGNAL", "DEFUN %USOCK-FAILED", "DEFUN ACQUIRE-LOCK",
+					"DEFUN RELEASE-LOCK")
+			.doesNotContain("DEFUN SOCKET-CLOSE", "DEFUN GET-PEER-ADDRESS", "DEFUN MAKE-SEMAPHORE",
+					"DEFSTRUCT SEMAPHORE", "DEFCLASS FUNDAMENTAL-STREAM", "DEFMETHOD STREAM-WRITE-CHAR");
+		assertThat(systemSurvivingHeads("(asdf:load-system :netapp) (netapp:counted)", files))
+			.contains("DEFCLASS FUNDAMENTAL-CHARACTER-OUTPUT-STREAM", "DEFMETHOD STREAM-WRITE-CHAR",
+					"DEFUN %GRAY-WRITE-CHAR-DISPATCH")
+			.doesNotContain("DEFUN ACQUIRE-LOCK", "DEFUN SOCKET-CONNECT", "DEFMETHOD STREAM-READ-BYTE");
+	}
+
+	@Test
+	void aLibrarySplicedBesideTheProgramPrunesToWhatTheLiveFormsReach(@TempDir Path systems) throws IOException {
+		// Gray streams, the pushback of unread-char, the pretty printer, uiop and the
+		// ASDF
+		// runtime stand beside the program with no bracket of a system around them, and a
+		// dead definition of the system splices each: no function, class, generic or
+		// method
+		// of theirs may stay. Alive, the same definitions keep what a macro's expansion
+		// or
+		// a backend calls of them after this pass, which no form spells.
+		for (Map.Entry<String, String> file : demoSystem("""
+				(export '(quiet))
+				(defun doubled (x) (list '* x 2))
+				(defmacro twice (x) (doubled x))
+				(defclass upcased (rontolisp:fundamental-character-output-stream) ())
+				(defmethod rontolisp:stream-write-char ((stream upcased) character) character)
+				(defun quiet () 1)
+				(defun used (x)
+				  (let ((*standard-output* (make-instance 'upcased)) (*error-output* *standard-output*))
+				    (mapc #'write-line x)
+				    (warn "~a" x)
+				    (pprint-logical-block (*standard-output* x) (princ x))
+				    (format t "~<~a~:>" x))
+				  (unread-char (read-char *query-io*) *query-io*)
+				  (uiop:with-temporary-file (:pathname p) (print p))
+				  (asdf:oos 'asdf:load-op (asdf:find-system :demo)))
+				""").entrySet()) {
+			Files.writeString(systems.resolve(file.getKey()), file.getValue());
+		}
+		Function<String, List<String>> surviving = program -> CompileFrontendAccess
+			.withSystemPath("(asdf:load-system :demo) " + program, List.of(systems.toString()), true, false)
+			.forms()
+			.stream()
+			.map(LispVal::print)
+			.toList();
+		assertThat(surviving.apply("(demo:quiet)")).noneMatch(
+				form -> form.matches("(?s)\\(DEF\\S+ \\(?(SETF )?(RONTOLISP:+(%GRAY|STREAM|FUNDAMENTAL|[%*]UNREAD)"
+						+ "|%PP-|UIOP|%?ASDF|DOUBLED).*"));
+		// What an expander calls stays where an evaluator can expand the macro.
+		assertThat(surviving.apply("(mapc #'eval '((demo::twice 2)))"))
+			.anyMatch(form -> form.startsWith("(DEFUN DOUBLED "));
+		assertThat(surviving.apply("(demo:used '(\"a\"))"))
+			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%GRAY-WRITE-LINE-BOUNDS-DISPATCH "))
+			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%GRAY-WRITE-LINE-DISPATCH "))
+			.anyMatch(form -> form.startsWith("(DEFGENERIC RONTOLISP:STREAM-WRITE-CHAR "))
+			.anyMatch(form -> form.startsWith("(DEFUN %PP-START "))
+			.anyMatch(form -> form.startsWith("(DEFUN %PP-END "))
+			.anyMatch(form -> form.startsWith("(DEFUN %PP-LAYOUT "))
+			.anyMatch(form -> form.startsWith("(DEFUN %PP-EMIT "))
+			.anyMatch(form -> form.startsWith("(DEFUN UIOP/STREAM:CALL-WITH-TEMPORARY-FILE "))
+			.anyMatch(form -> form.startsWith("(DEFCLASS ASDF:LOAD-OP "))
+			.noneMatch(form -> form.startsWith("(DEFCLASS ASDF:PROGRAM-OP "));
 	}
 
 	@Test

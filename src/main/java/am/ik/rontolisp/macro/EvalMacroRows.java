@@ -179,6 +179,14 @@ public final class EvalMacroRows {
 	}
 
 	/**
+	 * The words of a {@code loop}'s clauses that walk a package, after {@code being}.
+	 * @return the words' names, without a package
+	 */
+	public static Set<String> packageWalkWords() {
+		return LOOP_WORD_WALKS.keySet();
+	}
+
+	/**
 	 * What a program's forms ask of {@code _eval} beside the rows of the operators they
 	 * spell.
 	 *

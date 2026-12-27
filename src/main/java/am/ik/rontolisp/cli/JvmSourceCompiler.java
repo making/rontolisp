@@ -137,7 +137,7 @@ public final class JvmSourceCompiler {
 	}
 
 	/**
-	 * @param noPrune {@code --no-prune}: keep every spliced library definition
+	 * @param noPrune {@code --no-prune}: keep every definition, reachable or not
 	 */
 	public JvmSourceCompiler noPrune(boolean noPrune) {
 		this.noPrune = noPrune;

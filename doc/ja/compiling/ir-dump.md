@@ -16,7 +16,8 @@ $ rontolisp greeting.lisp --dump-ir
 
 呼び出しは展開されています。マクロの定義はコンパイルが消費したもので、リーダ条件
 `#+rontolisp-interpreter`が付いているため、インタプリタだけが読みます
-（[後述](#the-macros-of-the-program)）。
+（[後述](#the-macros-of-the-program)）。どこからも到達しない定義は、コンパイルと同じく
+[取り除かれます](wasm.md#optimize-tree-shaking)。`--no-prune`を付けると表示されます。
 
 ダンプはそのまま Common Lisp として読めるので、`rontolisp`に食わせれば同じプログラムと
 して動きます。マクロ展開や Scheme の lowering が実際に何を生成したかは、diff 一つで確かめ

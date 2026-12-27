@@ -2157,7 +2157,7 @@ class RontoLispCliTest {
 		// The table holds the whole program's conses alive; a scope left open on a failed
 		// compile would keep them for the life of the thread.
 		Path file = this.tempDir.resolve("bad.lisp");
-		Files.writeString(file, "(defun g (x) (lambda (a 2) a))\n");
+		Files.writeString(file, "(defun g (x) (lambda (a 2) a))\n(print (g 1))\n");
 		assertThatThrownBy(() -> runCli("", file.toString(), "-o", this.tempDir.resolve("Bad.class").toString()))
 			.isInstanceOf(LispCompileException.class);
 		assertThat(SourceProvenance.isRecording()).isFalse();

@@ -240,9 +240,8 @@ public final class JvmRunTimeLowering {
 				.build();
 			LinkedDefinitions linked = linkedDefinitions(this.table);
 			byte[] bytes = SizedThread.call("rontolisp-run-time-compile", SizedThread.WORKER_STACK_BYTES, () -> {
-				CompileFrontend.Result frontend = CompileFrontend.expand(
-						new CompileFrontend.Loaded(forms, Features.JVM, SourceStandards.DEFAULT, true, linked, false),
-						CompileFrontend.Options.builder().build());
+				CompileFrontend.Result frontend = CompileFrontend.expand(new CompileFrontend.Loaded(forms, Features.JVM,
+						SourceStandards.DEFAULT, true, linked, false, true), CompileFrontend.Options.builder().build());
 				return compiler.compile(unlinked(frontend.program(), definedNames(forms), linked));
 			});
 			String dump = System.getProperty("rontolisp.debug.run-time-classes");

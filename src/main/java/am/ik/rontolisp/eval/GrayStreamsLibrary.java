@@ -204,12 +204,11 @@ public final class GrayStreamsLibrary {
 	 * {@code *standard-input*}), the stream-less and literal-nil spellings of that family
 	 * -- and {@code format t}, through its ordinary lowering -- are rewritten too, since
 	 * the stream they designate is whatever the variable holds when they run. Only the
-	 * dispatch helpers a rewrite actually produced are spliced
-	 * ({@code LibraryDefunPruner} does not cover this splice, and an unused helper is not
-	 * just bloat: {@code %gray-listen-dispatch}'s fallback names the {@code listen}
-	 * built-in, which the Preview 1 WASM backend rejects at compile time -- a Gray
-	 * program that never calls {@code listen} must not inherit that rejection). A program
-	 * that never mentions the protocol is returned unchanged.
+	 * dispatch helpers a rewrite actually produced are spliced: every pass ahead of
+	 * {@code LibraryDefunPruner} reads the others too, and without that pass
+	 * ({@code --no-prune}) they are compiled -- {@code %gray-listen-dispatch}'s fallback
+	 * names the {@code listen} built-in, which the Preview 1 WASM backend rejects at
+	 * compile time. A program that never mentions the protocol is returned unchanged.
 	 *
 	 * <p>
 	 * This pass OWNS where the protocol sits. When a load already spliced it but left it
