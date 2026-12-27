@@ -20,6 +20,8 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>the instructions behind an unconditional transfer up to its frame's {@code else} or
  * {@code end}, which no path reaches;</li>
+ * <li>an {@code if} of a constant, a {@code block} of the arm taken, and a {@code br_if}
+ * on one, a {@code br} or nothing;</li>
  * <li>a {@code block} or {@code loop} no branch names, whose instructions stay where they
  * are without it;</li>
  * <li>a {@code catch} whose landing only throws its payload on: an exception nobody
@@ -126,12 +128,15 @@ public final class WasmUntargetedBlocks {
 
 	private static byte[] rewriteEntry(byte[] entry, List<Instr> code, int results) {
 		int n = code.size();
-		// What is not written, a local.set written as the tee and a br as the return it
-		// is, and the ifs whose arms change places.
+		// What is not written, a local.set written as the tee, a br_if as the br and a br
+		// as the return it is, the ifs written as a block, and the ones whose arms change
+		// places.
 		boolean[] gone = new boolean[n];
 		boolean[] retyped = new boolean[n];
+		boolean[] decided = new boolean[n];
 		boolean[] swapped = new boolean[n];
 		boolean any = unreachable(code, gone);
+		any |= decisions(code, gone, retyped, decided);
 		any |= pairs(code, gone, retyped, swapped);
 		boolean[] named = new boolean[n];
 		@Nullable List<Catch>[] kept = keptCatches(code, gone);
@@ -187,7 +192,7 @@ public final class WasmUntargetedBlocks {
 				continue;
 			}
 			Instr opener = code.get(in.match);
-			if (opener.op == Instruction.BLOCK || opener.op == Instruction.LOOP) {
+			if (opener.op == Instruction.BLOCK || opener.op == Instruction.LOOP || decided[in.match]) {
 				bare[in.match] = true;
 				bare[i] = true;
 				leaves[i] = leaves[last(gone, i)];
@@ -229,9 +234,17 @@ public final class WasmUntargetedBlocks {
 				out.write(Instruction.END);
 				bare[in.match] = true;
 			}
+			else if (decided[i] && !bare[i]) {
+				out.write(Instruction.BLOCK);
+				out.write(entry, in.start + 1, in.end - in.start - 1);
+			}
 			else if (retyped[i]) {
 				if (in.op == Instruction.BR) {
 					out.write(Instruction.RETURN);
+				}
+				else if (in.op == Instruction.BR_IF) {
+					out.write(Instruction.BR);
+					WasmSections.writeU(out, adjusted((int) in.a, frames, depth, bare));
 				}
 				else {
 					out.write(Instruction.TEE_LOCAL);
@@ -290,6 +303,38 @@ public final class WasmUntargetedBlocks {
 					any = true;
 				}
 				i = stop - 1;
+			}
+		}
+		return any;
+	}
+
+	// Marks the ifs and the branches whose condition is a constant, negated or not: the
+	// arm taken stays in the if's frame, and a branch always taken is a br.
+	private static boolean decisions(List<Instr> code, boolean[] gone, boolean[] retyped, boolean[] decided) {
+		boolean any = false;
+		for (int i = 0; i < code.size(); i++) {
+			if (gone[i] || code.get(i).op != Instruction.I32_CONST) {
+				continue;
+			}
+			boolean holds = code.get(i).a != 0;
+			int user = i + 1;
+			while (code.get(user).op == Instruction.I32_EQZ) {
+				holds = !holds;
+				user++;
+			}
+			Instr in = code.get(user);
+			if (in.op == Instruction.BR_IF) {
+				Arrays.fill(gone, i, holds ? user : user + 1, true);
+				retyped[user] = holds;
+				any = true;
+			}
+			else if (in.op == Instruction.IF) {
+				int otherwise = in.elseIndex < 0 ? in.match : in.elseIndex;
+				Arrays.fill(gone, i, user, true);
+				Arrays.fill(gone, holds ? otherwise : user + 1, holds ? in.match : Math.min(otherwise + 1, in.match),
+						true);
+				decided[user] = true;
+				any = true;
 			}
 		}
 		return any;
