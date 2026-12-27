@@ -1,10 +1,12 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 import am.ik.rontolisp.CurrentPackages;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -125,6 +127,56 @@ class CurrentPackageScanTest {
 				""")).stream().map(LispVal::print)).containsExactly(
 				"(DEFUN %BAKED-ACCESS (X) (LIST (INTERN (%HOME-SPELLING (SUBSEQ X 1))) (INTERN X :P)))",
 				"(DEFUN F (X) (LIST (INTERN (G X)) (INTERN X) (INTERN \"A\") (INTERN X :P)))");
+	}
+
+	@Test
+	void aProgramThatStaysInAClUserItWidenedHasOneFunctionToldWhatPrintsBare() {
+		String packages = "(defpackage :lib (:use :cl) (:export #:a #:b)) (defpackage :own (:export #:b #:c))";
+		String use = packages + "(use-package :lib)";
+		// Nothing to tell: a cl-user as it was, none of the symbols it has come to read
+		// printed, no prin1, another package current, or a walk that goes by *package*.
+		for (String source : List.of(packages + "(print 'lib:a)", use + "(print '(own:c lib::d d))", use + "(princ 'a)",
+				use + "(in-package :own) (print 'lib:a)",
+				use + "(defun %print-cased (x e) x) (print (list *package* 'a))")) {
+			assertThat(clUserPrinterOf(source)).as(source).isEmpty();
+		}
+		// The symbols themselves where the program can print no other.
+		assertThat(clUserPrinterOf(use + "(print '(a own:c))")).containsExactly("(DEFVAR %PC-ASKING NIL)",
+				"(DEFUN %PC-ASK (%PC-X) (PROG1 %PC-ASKING (SETQ %PC-ASKING %PC-X)))", """
+						(DEFUN %PRINT-CASED (%PC-X %PC-ESC) (IF %PC-ESC (PROGN (SETQ %PC-ASKING 1) \
+						(PROG1 (%PRIN1-TO-STRING %PC-X) (SETQ %PC-ASKING NIL))) (%PRINC-TO-STRING %PC-X)))""", """
+						(DEFUN %PC-BARE-P (%PB-SYMBOL) (IF %PC-ASKING \
+						(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE LIB:A)) %PB-SYMBOL NIL) NIL))""");
+		// Else the packages used, the symbols the rule has wrong ahead of them; from the
+		// form on that widened cl-user, where one ahead of it prints.
+		assertThat(clUserPrinterOf(packages + """
+				(print 'lib:a) (shadowing-import 'own:b) (use-package :lib)
+				(defun %print-cased (x e) x) (print (list 'b 'lib:b (intern (f) :lib)))
+				""")).containsExactly("(DEFVAR %PC-WIDENED NIL)", """
+				(DEFUN %PC-BARE-P (%PB-SYMBOL %PB-QUALIFIER) (IF %PC-WIDENED \
+				(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE OWN:B)) %PB-SYMBOL \
+				(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE LIB:B)) NIL \
+				(IF %PB-QUALIFIER (IF (STRING= %PB-QUALIFIER "LIB") %PB-SYMBOL NIL) NIL))) NIL))""",
+				"(PRINT 'LIB:A) T (SETQ %PC-WIDENED 1) T");
+	}
+
+	// The definitions the compile paths add, and what they put into the program with the
+	// forms about it.
+	private static List<String> clUserPrinterOf(String program) {
+		PackageResolver resolver = new PackageResolver();
+		List<LispVal> resolved = resolver.resolveProgram(LispReader.readAllFromString(program));
+		List<LispVal> printing = ClUserPrinter.inject(resolved, resolver, false);
+		if (printing == resolved) {
+			return List.of();
+		}
+		List<String> forms = new ArrayList<>(printing.stream().map(LispVal::print).toList());
+		int definitions = forms.indexOf(resolved.get(0).print());
+		List<String> added = new ArrayList<>(forms.subList(0, definitions));
+		int widened = forms.indexOf("(SETQ %PC-WIDENED 1)");
+		if (widened >= 0) {
+			added.add(String.join(" ", forms.subList(widened - 2, widened + 2)));
+		}
+		return added;
 	}
 
 	private static boolean leavesClUser(String program) {

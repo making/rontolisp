@@ -45,16 +45,25 @@ final class WasmExprCompiler {
 	private WasmExprCompiler() {
 	}
 
+	/** A printing operator's own compilation. */
+	private interface PrintOperator {
+
+		void compile(LispCons cons, WasmLispCompiler.Ctx ctx, boolean asks);
+
+	}
+
 	/**
 	 * Compiles a printing operator, routed through {@code print-object} when the program
 	 * defines a method on it and through {@code %print-cased} when it mentions a
 	 * printer-control variable; compiled as it always was otherwise -- the gate that
-	 * keeps every module using neither byte-identical.
+	 * keeps every module using neither byte-identical -- but that the raw {@code prin1}
+	 * asks which symbols print bare in a program that has a function for it alone
+	 * ({@code compiler.ClUserPrinter}).
 	 */
-	private static void compilePrintOperator(LispCons cons, WasmLispCompiler.Ctx ctx, Runnable plain) {
-		LispVal hooked = LispMacroExpander.expandPrintObjectHook(cons, ctx.closRegistry, ctx.printControls);
+	private static void compilePrintOperator(LispCons cons, WasmLispCompiler.Ctx ctx, PrintOperator plain) {
+		LispVal hooked = LispMacroExpander.expandPrintObjectHook(cons, ctx.closRegistry, ctx.routesPrintControls());
 		if (hooked == null) {
-			plain.run();
+			plain.compile(cons, ctx, ctx.rawPrin1Asks());
 			return;
 		}
 		compileExpr(hooked, ctx);
@@ -1428,9 +1437,10 @@ final class WasmExprCompiler {
 			case LispNames.GT -> compileComparison(cons, ctx, Instruction.I32_GT_S, Instruction.F64_GT);
 			case LispNames.LE -> compileComparison(cons, ctx, Instruction.I32_LE_S, Instruction.F64_LE);
 			case LispNames.GE -> compileComparison(cons, ctx, Instruction.I32_GE_S, Instruction.F64_GE);
-			case LispNames.PRINT -> compilePrintOperator(cons, ctx, () -> WasmPrintCompiler.compilePrint(cons, ctx));
-			case LispNames.PRIN1 -> compilePrintOperator(cons, ctx, () -> WasmPrintCompiler.compilePrin1(cons, ctx));
-			case LispNames.PRINC -> compilePrintOperator(cons, ctx, () -> WasmPrintCompiler.compilePrinc(cons, ctx));
+			case LispNames.PRINT -> compilePrintOperator(cons, ctx, WasmPrintCompiler::compilePrint);
+			case LispNames.PRIN1 -> compilePrintOperator(cons, ctx, WasmPrintCompiler::compilePrin1);
+			case LispNames.PRINC ->
+				compilePrintOperator(cons, ctx, (form, context, asks) -> WasmPrintCompiler.compilePrinc(form, context));
 			case LispNames.TERPRI -> WasmTerpriCompiler.compile(cons, ctx);
 			case LispNames.FRESH_LINE -> WasmFreshLineCompiler.compile(cons, ctx);
 			// The public print-to-string names finish with the mutable-result wrap
@@ -1440,17 +1450,17 @@ final class WasmExprCompiler {
 			// (.kb/string-write-runtime.md, "Allocated strings are mutable with
 			// identity").
 			case LispNames.PRINC_TO_STRING -> {
-				compilePrintOperator(cons, ctx, () -> WasmPrincToStringCompiler.compile(cons, ctx));
+				compilePrintOperator(cons, ctx,
+						(form, context, asks) -> WasmPrincToStringCompiler.compile(form, context));
 				WasmEmitHelper.emitToMutStrCall(ctx);
 			}
 			case LispNames.PRIN1_TO_STRING -> {
-				compilePrintOperator(cons, ctx, () -> WasmPrin1ToStringCompiler.compile(cons, ctx));
+				compilePrintOperator(cons, ctx, WasmPrin1ToStringCompiler::compile);
 				WasmEmitHelper.emitToMutStrCall(ctx);
 			}
-			case LispNames.PRINC_PIECE_INTERNAL ->
-				compilePrintOperator(cons, ctx, () -> WasmPrincToStringCompiler.compile(cons, ctx));
-			case LispNames.PRIN1_PIECE_INTERNAL ->
-				compilePrintOperator(cons, ctx, () -> WasmPrin1ToStringCompiler.compile(cons, ctx));
+			case LispNames.PRINC_PIECE_INTERNAL -> compilePrintOperator(cons, ctx,
+					(form, context, asks) -> WasmPrincToStringCompiler.compile(form, context));
+			case LispNames.PRIN1_PIECE_INTERNAL -> compilePrintOperator(cons, ctx, WasmPrin1ToStringCompiler::compile);
 			// The print-object-free aliases the generated renderer's fallback calls.
 			case LispNames.PRINC_TO_STRING_RAW -> WasmPrincToStringCompiler.compile(cons, ctx);
 			// A fold-produced fresh-string constant: the literal, plus one
@@ -1460,15 +1470,16 @@ final class WasmExprCompiler {
 				WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 				WasmEmitHelper.emitToMutStrCall(ctx);
 			}
-			case LispNames.PRIN1_TO_STRING_RAW -> WasmPrin1ToStringCompiler.compile(cons, ctx);
+			case LispNames.PRIN1_TO_STRING_RAW -> WasmPrin1ToStringCompiler.compile(cons, ctx, false);
 			case LispNames.STRING_CONCAT -> WasmStringConcatCompiler.compile(cons, ctx);
 			case LispNames.FIXED_DECIMAL -> WasmFixedDecimalCompiler.compile(cons, ctx);
-			// A rendered text as its format-control, and back
-			// (WasmStringRuntimeBuilder.buildTildeBody).
-			case LispNames.TEXT_CONTROL_INTERNAL, LispNames.CONTROL_TEXT_INTERNAL -> {
+			// A rendered text as its format-control, and back, and a computed datum's
+			// text (WasmStringRuntimeBuilder.buildTildeBody).
+			case LispNames.TEXT_CONTROL_INTERNAL, LispNames.CONTROL_TEXT_INTERNAL, LispNames.DATUM_TEXT_INTERNAL -> {
 				WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 				WasmEmitHelper.emitCharvecToStrCall(ctx);
-				WasmRuntimeBuilder.emitTildeCall(ctx.writer, LispNames.CONTROL_TEXT_INTERNAL.equals(sym.name()));
+				ctx.datumTextCompiled[0] |= LispNames.DATUM_TEXT_INTERNAL.equals(sym.name());
+				WasmRuntimeBuilder.emitTildeCall(ctx.writer, !LispNames.TEXT_CONTROL_INTERNAL.equals(sym.name()));
 			}
 			case LispNames.GENSYM -> WasmGensymCompiler.compile(cons, ctx);
 			case LispNames.STRING -> WasmSymbolApiCompiler.compileString(cons, ctx, true);
@@ -1563,8 +1574,9 @@ final class WasmExprCompiler {
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> compileExpansion(
 					LispMacroExpander.expandSymbolPrintPrefix(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
 					ctx, tail);
-			case LispNames.PRINT_PACKAGE_RAW_P_INTERNAL ->
-				compileExpansion(LispMacroExpander.expandPrintPackageRawP(ctx.symbolPrintTable), ctx, tail);
+			case LispNames.PRINT_PACKAGE_RAW_P_INTERNAL -> compileExpansion(
+					LispMacroExpander.expandPrintPackageRawP(ctx.symbolPrintTable, ctx.functions::containsKey), ctx,
+					tail);
 			case LispNames.PRINT_CASED_QUALIFIER_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintQualifier(cons, ctx.functions::containsKey), ctx, tail);
 			case LispNames.PRINT_CASED_FOLD_LEAF_INTERNAL, LispNames.PRINT_CASED_RADIXED_LEAF_INTERNAL ->
@@ -1882,7 +1894,7 @@ final class WasmExprCompiler {
 					compileExpr(conversion, ctx);
 				}
 				else {
-					compilePrintOperator(cons, ctx, () -> WasmPrin1ToStringCompiler.compile(cons, ctx));
+					compilePrintOperator(cons, ctx, WasmPrin1ToStringCompiler::compile);
 					WasmEmitHelper.emitToMutStrCall(ctx);
 				}
 			}

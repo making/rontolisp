@@ -2242,6 +2242,15 @@ report, the Java examples and the Workers 73 shrink and none grows raw (40,644,3
 40,276,262 / 14,760,733 in all; seven gain gzipped, at most 811 B). The pass takes some 300 ms of
 the Boot Worker's compile.
 
+**A condition that is a constant is decided**, negated or not: an `if` is a block of the arm taken, a
+`br_if` a `br` or nothing. No emitter writes one: `WasmCallSites` puts into a body the constant every
+call passes, `WasmFieldsOnce` answers a class test again, so what pays is the run behind those (209
+conditions in spring-di's module, some 80 in hello-ningle's). A runtime function with a mode parameter
+costs a module only the modes it calls (`_tilde`). No function of these modules is left without a
+caller by it, so no shake runs behind. The rule alone, raw / gzip -9 (2026-12-28): hello-clack's Worker
+165,352 / 92,925 -> 164,839 / 92,617, hello-ningle's 616,724 / 299,076 -> 615,348 / 298,459, spring-di at
+`size` 1,034,656 / 625,655 -> 1,033,379 / 625,300, httpbin's the same bytes.
+
 Pins: `WasmUntargetedBlocksTest` (a body a rule), `WasmTreeShakerCorpusTest` (every body validated
 and round-tripped).
 

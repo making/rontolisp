@@ -60,7 +60,8 @@ public final class CurrentPackageScan {
 	 */
 	public static @Nullable SymbolPrintTable symbolPrintTable(List<LispVal> program, PackageResolver resolver) {
 		return LispMacroExpander.printsUnderAPackage(program) && LispMacroExpander.usesPrintControls(program)
-				? resolver.symbolPrintTable(program, of(program)) : null;
+				&& !LispMacroExpander.answersPrintBareP(program) ? resolver.symbolPrintTable(program, of(program))
+						: null;
 	}
 
 	/**

@@ -719,7 +719,67 @@ final class WasmStringRuntimeBuilder {
 	 * @return the function body (signature reuses TYPE_WRITE_STR_GC)
 	 */
 	static byte[] buildSymEscGcBody(boolean framedNames) {
-		return buildSymEscGcBody(framedNames, false);
+		return buildSymEscGcBody(framedNames, false, null);
+	}
+
+	/**
+	 * {@code if (bareP(str, one colon ? the string of bytes[from, idx) : nil)) from =
+	 * prefixEnd}: with nothing in front of the member, none of it is written.
+	 */
+	private static void emitDropBareQualifier(WasmWriter w, WasmLispCompiler.WasmFunctionInfo bareP, int str, int from,
+			int arr, int prefixEnd, int idx, int qualifier, int n, int id) {
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ); // no closure environment
+		get(w, str);
+		if (bareP.paramCount() == 2) {
+			emitExternalQualifier(w, from, arr, prefixEnd, idx, qualifier, n, id);
+		}
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(bareP.funcIndex());
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		get(w, prefixEnd);
+		set(w, from);
+		w.write(Instruction.END);
+	}
+
+	private static void emitExternalQualifier(WasmWriter w, int from, int arr, int prefixEnd, int idx, int qualifier,
+			int n, int id) {
+		get(w, prefixEnd);
+		get(w, idx);
+		w.write(Instruction.I32_SUB);
+		i32(w, 1);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ);
+		// qualifier = '"' bytes[from, idx) '"', n bytes
+		get(w, idx);
+		get(w, from);
+		w.write(Instruction.I32_SUB);
+		i32(w, 2);
+		w.write(Instruction.I32_ADD);
+		set(w, n);
+		i32(w, '"');
+		get(w, n);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(qualifier);
+		i32(w, 1);
+		get(w, arr);
+		get(w, from);
+		get(w, n);
+		i32(w, 2);
+		w.write(Instruction.I32_SUB);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_COPY);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		emitRuntimeString(w, n, qualifier, id);
+		w.write(Instruction.ELSE);
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ);
+		w.write(Instruction.END);
 	}
 
 	/**
@@ -731,23 +791,33 @@ final class WasmStringRuntimeBuilder {
 	 * body it always had.
 	 * @param framedNames see {@link #buildSymEscGcBody(boolean)}
 	 * @param memberMode whether the fourth parameter selects member-only spelling
+	 * @param bareP the program's {@code %pc-bare-p} ({@code compiler.ClUserPrinter}),
+	 * which says whether a qualifier is dropped, or null. It runs inside a conversion
+	 * that captures what is written, which it must not start again
 	 * @return the function body
 	 */
-	static byte[] buildSymEscGcBody(boolean framedNames, boolean memberMode) {
+	static byte[] buildSymEscGcBody(boolean framedNames, boolean memberMode,
+			WasmLispCompiler.@Nullable WasmFunctionInfo bareP) {
+		boolean asksQualifier = bareP != null && bareP.paramCount() == 2;
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: str = 0, from = 1, to = 2, unused = 3. locals: arr = 4 ($str_bytes,
 		// ref), dst = 5, i = 6, n = 7, b = 8, needsPipes = 9, prefixEnd = 10, idx = 11,
 		// found = 12, and the shape of the member: letterBefore = 13, digit = 14, dots =
 		// 15,
-		// potential = 16 (i32).
-		w.write(2);
+		// potential = 16 (i32). Where bareP takes the qualifier, qualifier = 17
+		// ($str_bytes, ref).
+		w.write(asksQualifier ? 3 : 2);
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
 		w.write(12);
 		w.write(Type.I32);
+		if (asksQualifier) {
+			w.write(1);
+			w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
+		}
 		int str = 0, from = 1, to = 2, arr = 4, dst = 5, i = 6, n = 7, b = 8, needsPipes = 9, prefixEnd = 10, idx = 11,
-				found = 12, letterBefore = 13, digit = 14, dots = 15, potential = 16;
+				found = 12, letterBefore = 13, digit = 14, dots = 15, potential = 16, qualifier = 17;
 		// arr = str.data
 		get(w, str);
 		WasmEmitHelper.emitStrBytesArray(w);
@@ -970,6 +1040,9 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_ADD);
 		set(w, prefixEnd);
 		w.write(Instruction.END);
+		if (bareP != null) {
+			emitDropBareQualifier(w, bareP, str, from, arr, prefixEnd, idx, qualifier, n, b);
+		}
 		w.write(Instruction.ELSE);
 		get(w, from);
 		set(w, prefixEnd);
@@ -1536,12 +1609,7 @@ final class WasmStringRuntimeBuilder {
 		// scratch sits at the capture cursor instead (still above every captured
 		// byte); _str_fresh copies the assembled bytes out before anything appends
 		// there, and neither pointer is advanced.
-		i32(w, WasmLispCompiler.CAPTURE_CUR_ADDR);
-		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
-		i32(w, WasmLispCompiler.CAPTURE_FLAG_ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		w.write(Instruction.SELECT);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		emitScratchStart(w);
 		set(w, start);
 		// Ensure the whole output [start, start + n*4 + 2) fits before writing
 		// (worst case: every character encodes to 4 UTF-8 bytes).
@@ -4561,162 +4629,232 @@ final class WasmStringRuntimeBuilder {
 	 * string with every {@code ~} doubled when {@code mode} is 0 -- the
 	 * {@code format-control} that renders the string verbatim ({@code %text-control}) --
 	 * and with every {@code ~~} undoubled when it is 1, the inverse
-	 * ({@code %control-text}). Anything that is not a quote-framed string (nil, a symbol
-	 * sharing the struct) and a string with nothing to change answer themselves; a
-	 * changed one is a fresh string. The caller normalizes a mutable character vector
-	 * first. {@code ~} is ASCII, so the walk is over bytes: no UTF-8 continuation byte
-	 * can equal it. One body for both directions, since a module that renders a
-	 * condition's control carries both.
-	 * @return the function body (signature {@code ((ref null eq), (ref null eq)) ->
-	 * (ref null eq)}, TYPE_CALLABLE_BASE + 1; the mode an i31)
+	 * ({@code %control-text}). A nil answers itself, and no caller has a symbol, which
+	 * shares the struct. The caller normalizes a mutable character vector first.
+	 * {@code ~} is ASCII, so the walk is over bytes: no UTF-8 continuation byte can equal
+	 * it. One body for both directions, since a module that renders a condition's control
+	 * carries both; where every call has mode 0 the other half goes with its test
+	 * ({@code am.ik.wasm.WasmUntargetedBlocks}).
+	 *
+	 * <p>
+	 * With {@code rendersDatum}, mode 1 is {@code ClosRegistry.datumText}
+	 * ({@code %datum-text}), which undoubles a text control as well: the string is
+	 * answered as it is when it holds a {@code ~} that opens none of the directives.
+	 *
+	 * <p>
+	 * The text is built in the scratch {@code _charvec_to_str} uses, at the capture
+	 * cursor while a capture runs.
+	 * @param rendersDatum whether the module has a {@code %datum-text} site
+	 * @return the function body (signature {@code ((ref null eq), i32) -> (ref null eq)},
+	 * TYPE_BIG_SHIFT)
 	 */
-	static byte[] buildTildeBody() {
+	static byte[] buildTildeBody(boolean rendersDatum) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: v = 0, mode = 1 (i31). locals: n = 2, i = 3, j = 4, count = 5, b = 6,
-		// id = 7, undo = 8 (i32); src = 9, out = 10 ($str_bytes).
-		declareI32AndStrArrayLocals(w, 7, 2);
-		int v = 0, n = 2, i = 3, j = 4, count = 5, b = 6, id = 7, undo = 8, src = 9, out = 10;
+		// params: v = 0, mode = 1. locals: i = 2, b = 3 (the byte to write), k = 4
+		// (how many of it), at = 5, start = 6, indent = 7 (i32); src = 8 ($str_bytes).
+		declareI32AndStrArrayLocals(w, 6, 1);
+		int v = 0, mode = 1, i = 2, b = 3, k = 4, at = 5, start = 6, indent = 7, src = 8;
 		int tilde = '~';
-		// Not a string struct, too short to be framed, or a symbol (no opening quote)
-		// -> itself.
+		// $itself: nil, or a datum that is no control
+		w.write(Instruction.BLOCK, 0x40);
 		get(w, v);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		get(w, v);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		w.write(Instruction.BR_IF, 0);
 		setStrArray(w, v, src);
-		emitStrLen(w, v);
-		set(w, n);
-		get(w, n);
-		i32(w, 2);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		get(w, v);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		arrGetLocal(w, src, i);
-		i32(w, QUOTE);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.IF, 0x40);
-		get(w, v);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		emitI31GetS(w, 1);
-		set(w, undo);
-		// count = the tildes (doubling) or the ~~ pairs (undoubling). The closing quote
-		// is never a tilde, so src[i + 1] after a tilde is always in range.
-		w.write(Instruction.BLOCK, 0x40);
+		emitScratchStart(w);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(start);
+		set(w, at);
 		w.write(Instruction.LOOP, 0x40);
-		get(w, i);
-		get(w, n);
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.BR_IF, 1);
-		arrGetLocal(w, src, i);
-		i32(w, tilde);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		get(w, undo);
-		w.write(Instruction.IF, 0x40);
-		// a pair counts once and is stepped over whole
-		get(w, src);
-		get(w, i);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		i32(w, tilde);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		increment(w, count);
-		increment(w, i);
-		w.write(Instruction.END);
-		w.write(Instruction.ELSE);
-		increment(w, count);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		increment(w, i);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		get(w, count);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		get(w, v);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		// n = the new length (one byte more per tilde, one less per pair); out = a
-		// fresh array of it
-		get(w, n);
-		get(w, count);
-		w.write(Instruction.I32_ADD);
-		get(w, count);
-		get(w, undo);
-		w.write(Instruction.I32_MUL);
-		i32(w, 1);
-		w.write(Instruction.I32_SHL);
-		w.write(Instruction.I32_SUB);
-		set(w, n);
-		get(w, n);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_DEFAULT);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		set(w, out);
-		// copy: out[j++] = b = src[i++]; after a tilde, a second one (doubling) or the
-		// next one skipped (undoubling)
-		i32(w, 0);
-		set(w, i);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		get(w, j);
-		get(w, n);
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.BR_IF, 1);
 		arrGetLocal(w, src, i);
 		set(w, b);
-		get(w, out);
-		get(w, j);
-		get(w, b);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		increment(w, i);
-		increment(w, j);
-		get(w, b);
-		i32(w, tilde);
-		w.write(Instruction.I32_EQ);
+		if (rendersDatum) {
+			// the blanks a ~ that ended the line before swallows
+			get(w, indent);
+			emitByteIs(w, b, ' ');
+			emitByteIs(w, b, '\t');
+			w.write(Instruction.I32_OR);
+			w.write(Instruction.I32_AND);
+			w.write(Instruction.TEE_LOCAL);
+			w.writeUnsignedLeb128(indent);
+			w.write(Instruction.I32_EQZ);
+		}
+		else {
+			i32(w, 1);
+		}
+		set(w, k);
+		emitByteIs(w, b, tilde);
 		w.write(Instruction.IF, 0x40);
-		get(w, undo);
+		get(w, mode);
 		w.write(Instruction.IF, 0x40);
-		arrGetLocal(w, src, i);
-		i32(w, tilde);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		increment(w, i);
-		w.write(Instruction.END);
+		if (rendersDatum) {
+			emitDatumDirective(w, src, i, b, k, at, start, indent);
+		}
+		else {
+			// the second ~ of a pair is stepped over
+			get(w, i);
+			get(w, src);
+			get(w, i);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
+			w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+			i32(w, tilde);
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.I32_ADD);
+			set(w, i);
+		}
 		w.write(Instruction.ELSE);
-		get(w, out);
-		get(w, j);
-		i32(w, tilde);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		increment(w, j);
+		i32(w, 2);
+		set(w, k);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		// a fresh runtime string's id, as _iv_utf8_str stamps one
-		emitNextStringId(w, id);
-		get(w, id);
-		get(w, n);
-		get(w, out);
-		emitSeedCursor(w);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
+		get(w, at);
+		WasmEmitHelper.emitGrowHeapTo(w, () -> {
+			get(w, at);
+			get(w, k);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.TEE_LOCAL);
+			w.writeUnsignedLeb128(at);
+		});
+		get(w, b);
+		get(w, k);
+		w.write(Instruction.MISC_PREFIX);
+		w.writeUnsignedLeb128(Instruction.MEMORY_FILL);
+		w.write(0x00);
+		get(w, i);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(i);
+		emitArrayLen(w, src);
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.BR_IF, 0);
+		w.write(Instruction.END); // loop
+		get(w, start);
+		get(w, at);
+		get(w, start);
+		w.write(Instruction.I32_SUB);
+		WasmEmitHelper.emitStrFreshCall(w);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END); // $itself
+		get(w, v);
 		w.write(Instruction.END); // function
 		return body.toByteArray();
+	}
+
+	/**
+	 * The directive of {@code _tilde}'s mode 1 whose {@code ~} is at {@code i}, as
+	 * {@code ClosRegistry.datumText} reads it: {@code b} and {@code k} become what it
+	 * writes and {@code i} its last byte. The closing quote ends the scan of one, so no
+	 * index is checked. Two blocks inside {@code _tilde}'s loop, whose own block a string
+	 * that is no control leaves for.
+	 */
+	private static void emitDatumDirective(WasmWriter w, int src, int i, int b, int k, int at, int start, int indent) {
+		int itself = 3;
+		emitNextByte(w, src, i, b);
+		// the count or the modifier, as its distance from 0
+		get(w, b);
+		i32(w, '1');
+		w.write(Instruction.I32_SUB);
+		i32(w, ':' - '1' + 1);
+		w.write(Instruction.I32_LT_U);
+		emitByteIs(w, b, '@');
+		w.write(Instruction.I32_OR);
+		w.write(Instruction.IF, 0x40);
+		get(w, b);
+		i32(w, '0');
+		w.write(Instruction.I32_SUB);
+		set(w, k);
+		emitNextByte(w, src, i, b);
+		w.write(Instruction.END);
+		emitByteIs(w, b, '\n');
+		w.write(Instruction.IF, 0x40);
+		get(w, k);
+		i32(w, ':' - '0');
+		w.write(Instruction.I32_NE);
+		set(w, indent);
+		get(w, k);
+		i32(w, '@' - '0');
+		w.write(Instruction.I32_EQ);
+		set(w, k);
+		w.write(Instruction.ELSE);
+		get(w, k);
+		i32(w, 9);
+		w.write(Instruction.I32_GT_U);
+		w.write(Instruction.BR_IF, itself + 1);
+		emitByteIs(w, b, '~');
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		emitByteIs(w, b, '|');
+		w.write(Instruction.IF, 0x40);
+		i32(w, '\f');
+		set(w, b);
+		w.write(Instruction.ELSE);
+		emitByteIs(w, b, '&');
+		w.write(Instruction.IF, 0x40);
+		// one newline less at the start of a line
+		get(w, k);
+		get(w, at);
+		get(w, start);
+		w.write(Instruction.I32_SUB);
+		i32(w, 1);
+		w.write(Instruction.I32_EQ);
+		get(w, at);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, '\n');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_OR);
+		w.write(Instruction.I32_SUB);
+		set(w, k);
+		w.write(Instruction.ELSE);
+		emitByteIs(w, b, '%');
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, itself + 4);
+		w.write(Instruction.END);
+		i32(w, '\n');
+		set(w, b);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+	}
+
+	/** Steps {@code i} and sets {@code b} to the byte there. */
+	private static void emitNextByte(WasmWriter w, int src, int i, int b) {
+		increment(w, i);
+		arrGetLocal(w, src, i);
+		set(w, b);
+	}
+
+	/** Pushes whether the byte in {@code b} is {@code c}. */
+	private static void emitByteIs(WasmWriter w, int b, int c) {
+		get(w, b);
+		i32(w, c);
+		w.write(Instruction.I32_EQ);
+	}
+
+	/** Pushes the length of the {@code $str_bytes} in {@code arr}. */
+	private static void emitArrayLen(WasmWriter w, int arr) {
+		get(w, arr);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+	}
+
+	/**
+	 * Pushes the address of the transient assembly scratch: {@code HEAP_PTR}, or the
+	 * capture cursor while a capture runs, whose buffer's base {@code HEAP_PTR} is.
+	 */
+	private static void emitScratchStart(WasmWriter w) {
+		i32(w, WasmLispCompiler.CAPTURE_CUR_ADDR);
+		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
+		i32(w, WasmLispCompiler.CAPTURE_FLAG_ADDR);
+		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		w.write(Instruction.SELECT);
+		w.write(Instruction.I32_LOAD, 0x02, 0x00);
 	}
 
 	private static void increment(WasmWriter w, int local) {

@@ -4,7 +4,6 @@ import java.util.List;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispVal;
-import am.ik.wasm.Instruction;
 
 /**
  * Compiles the {@code prin1-to-string} built-in function: the string that {@code prin1}
@@ -16,11 +15,10 @@ final class WasmPrin1ToStringCompiler {
 	private WasmPrin1ToStringCompiler() {
 	}
 
-	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
+	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx, boolean asks) {
 		List<LispVal> args = cons.toList();
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRIN1_TO_STR);
+		WasmPrintCompiler.emitConversion(WasmLispCompiler.FUNC_PRIN1_TO_STR, ctx, asks);
 	}
 
 }

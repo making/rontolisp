@@ -1133,6 +1133,7 @@ final class JvmExprCompiler {
 			case LispNames.FIXED_DECIMAL -> JvmFixedDecimalCompiler.compile(cons, ctx, className);
 			case LispNames.TEXT_CONTROL_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, false);
 			case LispNames.CONTROL_TEXT_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, true);
+			case LispNames.DATUM_TEXT_INTERNAL -> JvmTextControlCompiler.compileDatumText(cons, ctx, className);
 			case LispNames.GENSYM -> JvmGensymCompiler.compile(cons, ctx, className);
 			case LispNames.STRING -> JvmSymbolApiCompiler.compileString(cons, ctx, className, true);
 			case LispNames.STRING_RAW -> JvmSymbolApiCompiler.compileString(cons, ctx, className, false);
@@ -1210,8 +1211,9 @@ final class JvmExprCompiler {
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandSymbolPrintPrefix(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
 					ctx, className);
-			case LispNames.PRINT_PACKAGE_RAW_P_INTERNAL -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandPrintPackageRawP(ctx.symbolPrintTable), ctx, className);
+			case LispNames.PRINT_PACKAGE_RAW_P_INTERNAL -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandPrintPackageRawP(ctx.symbolPrintTable, ctx.functions::containsKey), ctx,
+					className);
 			case LispNames.PRINT_CASED_QUALIFIER_INTERNAL -> JvmExprCompiler
 				.compileExpr(LispMacroExpander.expandPrintQualifier(cons, ctx.functions::containsKey), ctx, className);
 			case LispNames.PRINT_CASED_FOLD_LEAF_INTERNAL, LispNames.PRINT_CASED_RADIXED_LEAF_INTERNAL ->

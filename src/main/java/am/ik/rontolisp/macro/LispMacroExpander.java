@@ -21181,9 +21181,11 @@ public final class LispMacroExpander {
 	 * qualifier's spelling as the symbol carries it (the registry's canonical name), and
 	 * the row is keyed by the upcased name {@code (string *package*)} answers. A package
 	 * made at run time has its rule in the run-time package table. Without a table -- a
-	 * program that never leaves {@code cl-user} -- the answer is a constant {@code nil}:
-	 * the raw spelling is already exact there, and the call is only reached through
-	 * {@code %print-cased}'s walk.
+	 * program that never leaves {@code cl-user} -- the program has the answer as a
+	 * function where it has widened the package
+	 * ({@link LispNames#PRINT_BARE_P_INTERNAL}), and it is a constant {@code nil}
+	 * elsewhere: the raw spelling is already exact there, and the call is only reached
+	 * through {@code %print-cased}'s walk.
 	 * @param cons the call
 	 * @param table the baked table, or null when the program never leaves cl-user
 	 * @param definedFunction whether the program defines the named function
@@ -21193,6 +21195,10 @@ public final class LispMacroExpander {
 			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table,
 			java.util.function.Predicate<String> definedFunction) {
 		List<LispVal> parts = cons.toList();
+		if (parts.size() == 4 && definedFunction.test(LispNames.PRINT_BARE_P_INTERNAL)) {
+			return callOf(LispNames.PRINT_BARE_P_INTERNAL, parts.get(1),
+					makeIf(parts.get(3), parts.get(2), LispNil.INSTANCE));
+		}
 		if (table == null || parts.size() != 4) {
 			return LispNil.INSTANCE;
 		}
@@ -21454,14 +21460,16 @@ public final class LispMacroExpander {
 	 * program that never leaves {@code cl-user} (no table -- the interpreter's twin is
 	 * {@code PackageResolver.currentPackageIsPristineClUser}), {@code (eq *package*
 	 * :CL-USER)} while {@code cl-user} is pristine, and a constant {@code nil} once the
-	 * program has widened {@code cl-user} itself.
+	 * program has widened {@code cl-user} itself, there or without leaving it.
 	 * @param table the baked table, or null when the program never leaves cl-user
+	 * @param definedFunction whether the program defines the named function
 	 * @return the equivalent expression
 	 */
 	public static LispVal expandPrintPackageRawP(
-			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table) {
+			am.ik.rontolisp.@org.jspecify.annotations.Nullable SymbolPrintTable table,
+			java.util.function.Predicate<String> definedFunction) {
 		if (table == null) {
-			return LispTrue.INSTANCE;
+			return definedFunction.test(LispNames.PRINT_BARE_P_INTERNAL) ? LispNil.INSTANCE : LispTrue.INSTANCE;
 		}
 		if (!table.clUserPristine()) {
 			return LispNil.INSTANCE;
@@ -37166,7 +37174,10 @@ public final class LispMacroExpander {
 				&& !runtimeErrorDispatchReports(program, closRegistry)) {
 			runtimeSignals.remove(LispNames.ERROR);
 		}
-		closRegistry.setRuntimeSignalOperators(runtimeSignals);
+		closRegistry.setRuntimeSignalOperators(runtimeSignals,
+				runtimeSignals.stream()
+					.filter(signalSites::rendersWithoutArguments)
+					.collect(java.util.stream.Collectors.toSet()));
 		runtimeSignals.remove(LispNames.MAKE_CONDITION);
 		boolean restartMode = modified ? usesRestartSystem(program) : scans.restartMode;
 		// The signal-point clause match (CLHS 9.1.4.1): on when the program both
@@ -37770,6 +37781,9 @@ public final class LispMacroExpander {
 			out.addAll(runtimeSignalDefuns(operator, warn ? readableClasses : designatedClasses, readsNames && !warn,
 					closRegistry, signalSites.rendersArguments(operator), restartMode, signalClauseMatch,
 					signalMessages != SignalMessages.LAZY));
+		}
+		if (runtimeSignals.stream().anyMatch(closRegistry::rendersRuntimeDatum)) {
+			out.add(datumControlDefun());
 		}
 		if (census.holds(LispNames.CERROR)
 				&& program.stream().anyMatch(f -> containsFunctionReference(f, LispNames.CERROR))) {
@@ -42816,7 +42830,11 @@ public final class LispMacroExpander {
 			List<LispVal> listParts = new java.util.ArrayList<>();
 			listParts.add(new LispSymbol(LispNames.LIST));
 			listParts.addAll(parts.subList(2, parts.size()));
-			return mvCall(runtimeSignalName(opName), datum,
+			// That defun is the operator's function value too, whose string datum is a
+			// control whatever its arguments are.
+			return mvCall(runtimeSignalName(opName),
+					parts.size() == 2 && closRegistry.rendersRuntimeDatum(opName)
+							? callOf(LispNames.DATUM_CONTROL, datum) : datum,
 					parts.size() > 2 ? listToCons(listParts) : LispNil.INSTANCE);
 		}
 		return expandObjectSignal(internalName, datum, closRegistry, signalHook, formatArgumentList(parts),
@@ -43387,7 +43405,9 @@ public final class LispMacroExpander {
 	 * whatever the datum's shape in the source -- so when the datum turns out to be a
 	 * string at runtime, the message is the control RENDERED over those arguments
 	 * ({@code %fmt-render}, the same renderer a computed {@code (format nil ctrl args)}
-	 * uses) instead of the raw control with its directives standing.
+	 * uses) instead of the raw control with its directives standing. With no arguments
+	 * the text is {@code %datum-text}'s, which needs no renderer
+	 * ({@link ClosRegistry#datumText(String)}).
 	 * <p>
 	 * The rendering is EAGER, exactly as the literal-control designator
 	 * ({@link #expandStringSignal}) renders at expansion time: the instance a handler
@@ -43403,7 +43423,7 @@ public final class LispMacroExpander {
 	 * @param closRegistry the class registry
 	 * @param signalHook whether to run {@code handler-bind} handlers at the signal point
 	 * @param formatArgs a form answering the format-argument LIST, or null when the call
-	 * has no arguments after the datum (then the expansion is unchanged)
+	 * has no arguments after the datum
 	 * @param signalsHandlerCase whether a warn asks the established {@code handler-case}s
 	 * @param known what is known of the datum
 	 */
@@ -43411,10 +43431,14 @@ public final class LispMacroExpander {
 			boolean signalHook, @Nullable LispVal formatArgs, boolean signalsHandlerCase, ObjectDatum known) {
 		boolean warn = LispNames.WARN_INTERNAL.equals(internalName);
 		LispSymbol condVar = new LispSymbol(SIGNAL_COND_VAR);
-		// The string arm's message: the datum itself when nothing can be rendered into
-		// it, the temp holding the rendered text otherwise (bound around the whole arm
-		// below, so the renderer runs once).
-		LispVal stringMessage = formatArgs == null ? condVar : new LispSymbol(SIG_MSG_VAR);
+		// The string arm's message: the temp holding the rendered text (bound around the
+		// whole arm below, so it is rendered once), or the text of a datum with no
+		// arguments where the arm reads it once, so a terminal whose message nothing
+		// reads drops it.
+		LispVal datumText = callOf(LispNames.DATUM_TEXT_INTERNAL, condVar);
+		boolean readOnce = formatArgs == null && !signalHook
+				&& (warn ? !signalsHandlerCase : LispNames.ERROR_INTERNAL.equals(internalName));
+		LispVal stringMessage = readOnce ? datumText : new LispSymbol(SIG_MSG_VAR);
 		LispVal slotMsg = objRef(condVar, 0);
 		LispVal isSimpleWithMessage = listToCons(List.of(new LispSymbol(LispNames.AND),
 				objIs(condVar, SIMPLE_CONDITION_TAGS), callOf(LispNames.STRINGP, slotMsg)));
@@ -43489,13 +43513,12 @@ public final class LispMacroExpander {
 			conditionCase = listToCons(List.of(new LispSymbol(LispNames.PROGN),
 					callOf(LispNames.RUN_HANDLERS_INTERNAL, condVar), conditionCase));
 		}
-		if (formatArgs != null) {
+		if (!readOnce) {
 			// Rendered once, around the whole string arm (the restart-mode hook reads the
 			// message too). The argument forms are evaluated only on this arm: a datum
-			// that is not a string carries no format arguments, so the expansion of every
-			// other arm -- and of every call with a datum only -- is unchanged.
-			stringCase = makeLet(SIG_MSG_VAR,
-					callOf(LispNames.PRINT_WITHOUT_READABLY_INTERNAL, FormatRenderer.call(condVar, formatArgs)),
+			// that is not a string carries no format arguments.
+			stringCase = makeLet(SIG_MSG_VAR, formatArgs == null ? datumText
+					: callOf(LispNames.PRINT_WITHOUT_READABLY_INTERNAL, FormatRenderer.call(condVar, formatArgs)),
 					stringCase);
 		}
 		if (known == ObjectDatum.KNOWN_STRING || known == ObjectDatum.KNOWN_CONDITION) {
@@ -43620,7 +43643,7 @@ public final class LispMacroExpander {
 		}
 		return switch (head.name()) {
 			case LispNames.STRING_CONCAT, LispNames.PRINT_WITHOUT_READABLY_INTERNAL, LispNames.PRINC_PIECE_INTERNAL,
-					LispNames.PRIN1_PIECE_INTERNAL, LispNames.DECIMAL_PIECE_INTERNAL ->
+					LispNames.PRIN1_PIECE_INTERNAL, LispNames.DECIMAL_PIECE_INTERNAL, LispNames.DATUM_TEXT_INTERNAL ->
 				cons.toList().subList(1, cons.toList().size()).stream().allMatch(LispMacroExpander::buildsTextOnly);
 			case LispNames.WITH_OUTPUT_TO_STRING -> rendersSignalReport(cons);
 			default -> false;
@@ -51796,7 +51819,27 @@ public final class LispMacroExpander {
 	 */
 	public static boolean usesPrintControls(List<LispVal> program) {
 		return mentionsPrintControlVariable(program) || definesName(program, LispNames.PRINT_NOT_READABLE_INTERNAL)
-				|| (printsUnderAPackage(program) && definesName(program, LispNames.PRINT_CASED_INTERNAL));
+				|| (printsUnderAPackage(program) && carriesPrintCased(program)) || answersPrintBareP(program);
+	}
+
+	/**
+	 * Whether the program defines {@link LispNames#PRINT_BARE_P_INTERNAL}, which answers
+	 * for the {@code cl-user} it stays in and has widened.
+	 * @param program the top-level forms
+	 * @return whether it does
+	 */
+	public static boolean answersPrintBareP(List<LispVal> program) {
+		return definesName(program, LispNames.PRINT_BARE_P_INTERNAL);
+	}
+
+	/**
+	 * Whether the program defines {@code %print-cased}, the renderer the prelude splices
+	 * where a printer control can be in effect.
+	 * @param program the top-level forms
+	 * @return whether it does
+	 */
+	public static boolean carriesPrintCased(List<LispVal> program) {
+		return definesName(program, LispNames.PRINT_CASED_INTERNAL);
 	}
 
 	/**
@@ -52075,8 +52118,9 @@ public final class LispMacroExpander {
 	 * passes over keeps the raw spellings, so the two decisions cannot leave a call to a
 	 * renderer that was never spliced -- and keeps its package assignments (which
 	 * {@link #injectMvSpillGlobal} would otherwise drop as unobserved). A program that
-	 * never leaves {@code cl-user} can never print a qualified symbol bare, so it stays
-	 * byte-identical. Decided on the RESOLVED program (the assignments are what
+	 * never leaves {@code cl-user} needs none of this: it prints a qualified symbol bare
+	 * only where it has widened {@code cl-user}, which {@code compiler.ClUserPrinter}
+	 * sees to. Decided on the RESOLVED program (the assignments are what
 	 * {@code PackageResolver} leaves for {@code in-package}).
 	 * @param program the resolved top-level forms
 	 * @return true when the printer must consult the current package
@@ -61547,21 +61591,27 @@ public final class LispMacroExpander {
 	 *
 	 * @param operators the operators with a computed datum, or a {@code #'} reference
 	 * @param withArguments the operators with a computed datum and arguments after it
+	 * @param withoutArguments the operators with a computed datum and none
 	 * @param functionValues the operators taken as function values
 	 */
 	private record RuntimeSignalSites(java.util.Set<String> operators, java.util.Set<String> withArguments,
-			java.util.Set<String> functionValues) {
+			java.util.Set<String> withoutArguments, java.util.Set<String> functionValues) {
 
 		/** Whether a string datum can have format arguments to render. */
 		boolean rendersArguments(String operator) {
 			return this.withArguments.contains(operator) || this.functionValues.contains(operator);
 		}
 
+		/** Whether a call with no arguments shares a defun that renders. */
+		boolean rendersWithoutArguments(String operator) {
+			return this.withoutArguments.contains(operator) && rendersArguments(operator);
+		}
+
 	}
 
 	private static RuntimeSignalSites runtimeSignalSites(List<LispVal> program) {
 		RuntimeSignalSites sites = new RuntimeSignalSites(new java.util.HashSet<>(), new java.util.HashSet<>(),
-				new java.util.HashSet<>());
+				new java.util.HashSet<>(), new java.util.HashSet<>());
 		for (LispVal form : program) {
 			collectRuntimeSignalSites(form, sites);
 			for (String operator : List.of(LispNames.ERROR, LispNames.SIGNAL, LispNames.WARN)) {
@@ -61597,9 +61647,8 @@ public final class LispMacroExpander {
 					List<LispVal> parts = cons.toList();
 					if (parts.size() > datumIndex && isRuntimeDatum(parts.get(datumIndex))) {
 						sites.operators().add(operator);
-						if (parts.size() > datumIndex + 1) {
-							sites.withArguments().add(operator);
-						}
+						(parts.size() > datumIndex + 1 ? sites.withArguments() : sites.withoutArguments())
+							.add(operator);
 					}
 				}
 				List<LispVal> evaluated = evaluatedClauseForms(member, cons);
@@ -61869,6 +61918,18 @@ public final class LispMacroExpander {
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.CERROR_RUNTIME),
 				listToCons(List.<LispVal>of(control, datum, args)), body));
+	}
+
+	/**
+	 * The {@code %datum-control} defun: what a call hands the defun of its operator for a
+	 * computed datum with no arguments after it, where that defun renders a string. A
+	 * string becomes the control that renders its {@code %datum-text}.
+	 */
+	private static LispVal datumControlDefun() {
+		LispSymbol datum = new LispSymbol("%er_rd");
+		LispVal control = callOf(LispNames.TEXT_CONTROL_INTERNAL, callOf(LispNames.DATUM_TEXT_INTERNAL, datum));
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.DATUM_CONTROL),
+				listToCons(List.<LispVal>of(datum)), makeIf(callOf(LispNames.STRINGP, datum), control, datum)));
 	}
 
 	/** The defun a computed datum of the operator goes through. */

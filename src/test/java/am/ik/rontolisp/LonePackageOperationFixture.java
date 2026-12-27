@@ -9,14 +9,16 @@ import java.util.Map;
  * checks and the answers of the operators, {@code KEYWORD}, a package itself, one that is
  * gone and top-level directives among their operands; the iterator; and the member table
  * with what a package inherits from {@code cl}, a {@code defpackage} package and another
- * run-time one ({@code NIL} among the names), looked up and printed. The prelude defuns
- * behind them reach helpers -- the {@code %baked-packages%} table, the {@code string<}
- * the runtime {@code list-all-packages} lowering sorts with -- that used to arrive only
- * with some OTHER package operation, so each program is compiled on its own. A designator
- * naming no package signals the same {@code package-error} everywhere, and an operand of
- * the wrong type or a dotted list the same {@code type-error}. Shared by the backend
- * suites, so every backend is held to one expected text; the {@code ci-spec.yaml}
- * standalone {@code lone-*} cases pin the same programs on the native binary.
+ * run-time one ({@code NIL} among the names), looked up and printed; and two that stay in
+ * a {@code cl-user} they widen, which prints what it has come to read bare. The prelude
+ * defuns behind them reach helpers -- the {@code %baked-packages%} table, the
+ * {@code string<} the runtime {@code list-all-packages} lowering sorts with -- that used
+ * to arrive only with some OTHER package operation, so each program is compiled on its
+ * own. A designator naming no package signals the same {@code package-error} everywhere,
+ * and an operand of the wrong type or a dotted list the same {@code type-error}. Shared
+ * by the backend suites, so every backend is held to one expected text; the
+ * {@code ci-spec.yaml} standalone {@code lone-*} cases pin the same programs on the
+ * native binary.
  */
 public final class LonePackageOperationFixture {
 
@@ -314,6 +316,57 @@ public final class LonePackageOperationFixture {
 					(CI-MT1::BAR)
 					((CI-MT1::BAR :INTERNAL :CI-MT3) (CI-MT3::BAZ :INTERNAL :CI-MT3))
 					T
-					T""");
+					T""",
+			"""
+					(defpackage :ci-up-a (:use :cl) (:export #:foo #:bar #:point #:shape #:oops #:|low|))
+					(defpackage :ci-up-b (:use :cl) (:export #:baz #:foo #:zap))
+					(defpackage :ci-up-c (:use :cl :ci-up-b) (:export #:baz #:zap))
+					(print '(ci-up-a:foo ci-up-b:baz))
+					(shadowing-import 'ci-up-b::bar)
+					(use-package '(:ci-up-a :ci-up-c))
+					(import 'ci-up-b::quux)
+					(print 'foo)
+					(print (list 'foo 'bar 'ci-up-a:bar 'ci-up-a::own 'baz 'quux 'ci-up-b:foo (cons 'foo 'baz) :foo '|low| #(foo "CI-UP-A:FOO")))
+					(defstruct point x y)
+					(defclass shape () ((side :initarg :side)))
+					(define-condition oops (error) ((why :initarg :why)))
+					(print (list (make-point :x 'foo :y '#'baz) (type-of (make-condition 'oops :why 1))))
+					(defmethod print-object ((x shape) stream)
+					  (print-unreadable-object (x stream :type t) (prin1 (slot-value x 'side) stream)))
+					(print (list (make-instance 'shape :side 'foo) (make-point :x 'ci-up-a:bar)))
+					(format t "~S ~A ~S~%" 'foo 'foo (list (prin1-to-string 'foo) (write-to-string 'baz)))
+					(print (handler-case (error "bad ~S" 'foo) (error (c) (princ-to-string c))))
+					(print (list (symbol-package 'foo) (symbol-name 'foo) (eq (intern "FOO" :ci-up-a) 'foo) (special-operator-p 'foo)))
+					(print (cons (intern "ZAP" :ci-up-b) (mapcar (lambda (name) (intern name :ci-up-a)) '("FOO" "BAR" "OWN" "low"))))
+					(print (read-from-string "(foo ci-up-a:foo ci-up-a:bar ci-up-b:baz quux)"))
+					;; An array of another rank keeps the qualifiers (.kb/pretty-printer.md, "One shared renderer").
+					(print (make-array '(1 2) :initial-element 'foo))
+					""",
+			"""
+					(CI-UP-A:FOO CI-UP-B:BAZ)
+					FOO
+					(FOO BAR CI-UP-A:BAR CI-UP-A::OWN BAZ QUUX CI-UP-B:FOO (FOO . BAZ) :FOO |low| #(FOO "CI-UP-A:FOO"))
+					(#S(POINT :X FOO :Y #'BAZ) OOPS)
+					(#<SHAPE FOO> #S(POINT :X CI-UP-A:BAR :Y NIL))
+					FOO FOO ("FOO" "BAZ")
+					"bad FOO"
+					(:CI-UP-A "FOO" T NIL)
+					(ZAP FOO CI-UP-A:BAR CI-UP-A::OWN |low|)
+					(FOO FOO CI-UP-A:BAR BAZ QUUX)
+					#2A((CI-UP-A:FOO CI-UP-A:FOO))""", """
+					(defpackage :ci-up-w (:use :cl) (:export #:foo #:bar #:point))
+					(use-package :ci-up-w)
+					(defstruct point x)
+					(write 'foo) (terpri)
+					(write '(foo ci-up-w::own #(bar))) (terpri)
+					(let ((*print-case* :downcase)) (print (list 'foo 'ci-up-w::own (make-point :x 'bar))))
+					(print (write-to-string 'foo :case :capitalize))
+					(princ 'foo) (terpri)
+					""", """
+					FOO
+					(FOO CI-UP-W::OWN #(BAR))
+					(foo ci-up-w::own #S(point :x bar))
+					"Foo"
+					FOO""");
 
 }

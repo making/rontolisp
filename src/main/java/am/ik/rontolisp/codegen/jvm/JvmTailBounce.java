@@ -598,6 +598,34 @@ final class JvmTailBounce {
 		a.invokestatic(cp.methodRef(thisClass, cp.utf8Entry(UNW_NAME), cp.utf8Entry(UNW_DESC)));
 	}
 
+	/**
+	 * A Lisp function an emitted runtime method calls.
+	 *
+	 * @param method its static method
+	 * @param parameters how many arguments it takes
+	 * @param bounces whether that method may answer a bounce, and so takes the value-tail
+	 * depth too
+	 */
+	record Callee(MethodRefEntry method, int parameters, boolean bounces) {
+
+		static @Nullable Callee of(JvmLispCompiler.@Nullable FunctionInfo function) {
+			return function == null ? null
+					: new Callee(function.methodref(), function.paramCount(), function.bounceVisible());
+		}
+
+		/** Calls the function with the arguments on the stack. */
+		void call(MethodCode a, ConstantPool cp, ClassEntry thisClass) {
+			if (this.bounces) {
+				a.loadConstant(0);
+			}
+			a.invokestatic(this.method);
+			if (this.bounces) {
+				unwrapRaw(a, cp, thisClass);
+			}
+		}
+
+	}
+
 	/** The shared unwrap check's name. */
 	static final String UNW_NAME = "_unw";
 

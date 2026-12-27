@@ -11618,6 +11618,13 @@ public final class LispNames {
 	public static final String CERROR_RUNTIME = "%CERROR-RUNTIME";
 
 	/**
+	 * What a call hands {@link #ERROR_RUNTIME} or a twin for a computed datum with no
+	 * arguments after it: {@code (%datum-control datum)} is the control that renders a
+	 * string's {@link #DATUM_TEXT_INTERNAL}, and any other datum itself.
+	 */
+	public static final String DATUM_CONTROL = "%DATUM-CONTROL";
+
+	/**
 	 * The instance-tag acceptance table backing {@link #TYPEP_RUNTIME}: an alist-like
 	 * constant, each entry {@code ((type-name...) tag...)} mapping every registered
 	 * class/struct type name (qualified and plain spellings) to the instance tags it
@@ -12321,6 +12328,13 @@ public final class LispNames {
 	public static final String CONTROL_TEXT_INTERNAL = "%CONTROL-TEXT";
 
 	/**
+	 * The internal {@code (%datum-text datum)}: the text a signal of a computed string
+	 * with no arguments after it reports ({@link ClosRegistry#datumText(String)}), or the
+	 * value itself when it is not a string.
+	 */
+	public static final String DATUM_TEXT_INTERNAL = "%DATUM-TEXT";
+
+	/**
 	 * The internal alias of {@code princ-to-string} that does NOT consult
 	 * {@code print-object}. It is what {@link #PRINT_OBJECT_STR_INTERNAL}'s fallback
 	 * calls; without it the fallback would re-enter the very rewrite that produced it.
@@ -12583,6 +12597,37 @@ public final class LispNames {
 	 * ({@code LispMacroExpander.expandSymbolPrintPrefix}).
 	 */
 	public static final String SYMBOL_PRINT_PREFIX_INTERNAL = "%SYMBOL-PRINT-PREFIX";
+
+	/**
+	 * The internal {@code (%pc-bare-p symbol qualifier)} function: whether a
+	 * package-qualified symbol prints without its qualifier in a program that is in
+	 * {@code cl-user} alone and has widened it ({@code compiler.ClUserPrinter}, which
+	 * defines it for such a program). The qualifier is the text before one colon, nil
+	 * before two. {@link #SYMBOL_PRINT_BARE_P_INTERNAL} is lowered onto it where the
+	 * program has {@link #PRINT_CASED_WALK_INTERNAL}; elsewhere the emitted raw
+	 * {@code prin1} calls it by index, with the symbol alone where the answer needs no
+	 * more.
+	 */
+	public static final String PRINT_BARE_P_INTERNAL = "%PC-BARE-P";
+
+	/**
+	 * The internal variable that is true while a printing operator's raw {@code prin1}
+	 * runs in a program whose raw {@code prin1} calls {@link #PRINT_BARE_P_INTERNAL}: any
+	 * other raw text is a symbol's identity or a report's, and keeps the qualifier.
+	 */
+	public static final String PRINT_ASKING_VAR = "%PC-ASKING";
+
+	/**
+	 * The internal {@code (%pc-ask flag)} function: gives {@link #PRINT_ASKING_VAR} the
+	 * value and answers the one it had. The emitted array printers call it.
+	 */
+	public static final String PRINT_ASK_INTERNAL = "%PC-ASK";
+
+	/**
+	 * The internal variable that is true once the program has widened {@code cl-user},
+	 * where it can print before.
+	 */
+	public static final String PRINT_WIDENED_VAR = "%PC-WIDENED";
 
 	/**
 	 * The internal {@code (%home-spelling text)} primitive: what a one-argument

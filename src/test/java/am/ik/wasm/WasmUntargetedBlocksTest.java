@@ -76,6 +76,18 @@ class WasmUntargetedBlocksTest {
 								+ "end, local.get 0, end",
 						"block, block eqref, ref.null, br_on_null 1, br_on_non_null 0, ref.null, end, drop, end, "
 								+ "local.get 0, end"),
+				Arguments.of("the ifs of a constant",
+						"i32.const 5, if i32, local.get 0, else, i32.const 2, end, i32.const 0, if, i32.const 3, local.set 1, "
+								+ "end, i32.const 1, i32.eqz, if, unreachable, end, end",
+						"local.get 0, end"),
+				Arguments.of("the else of a constant, which a branch leaves",
+						"i32.const 0, if i32, i32.const 1, else, i32.const 2, local.get 0, br_if 0, i32.const 3, i32.add, "
+								+ "end, end",
+						"block i32, i32.const 2, local.get 0, br_if 0, i32.const 3, i32.add, end, end"),
+				Arguments.of("the branches on a constant",
+						"block i32, local.get 0, i32.const 0, br_if 0, i32.const 1, i32.eqz, br_if 0, i32.const 5, br_if 0, "
+								+ "i32.const 7, i32.add, end, end",
+						"local.get 0, return, end"),
 				Arguments.of("not one a later clause would take", laterClause, laterClause),
 				Arguments.of("not one a frame on the way would take", frameBetween, frameBetween));
 	}

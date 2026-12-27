@@ -4345,7 +4345,6 @@ final class WasmRuntimeBuilder {
 	static void emitTildeCall(WasmWriter w, boolean undo) {
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(undo ? 1 : 0);
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_TILDE);
 	}
@@ -6586,12 +6585,13 @@ final class WasmRuntimeBuilder {
 	 * newline. Handles null (nil), i31ref (integer), string struct, closure struct, and
 	 * cons struct (list). Where {@code atoms}, the program prints no structure of Lisp's
 	 * ({@code LispMacroExpander.signalsRawFailures}) and the body ends behind the
-	 * strings.
+	 * strings. {@code ask} is the module function index of the program's {@code %pc-ask}
+	 * ({@code compiler.ClUserPrinter}), or -1.
 	 */
 	static byte[] buildPrintValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
 			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
-			boolean atoms, boolean barredKeys) {
+			boolean atoms, boolean barredKeys, int ask) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -6809,8 +6809,9 @@ final class WasmRuntimeBuilder {
 		// Check array (TYPE_CELL box with a TYPE_HASH_BUCKETS dims array as header car).
 		emitPrintInstance(w, st, WasmLispCompiler.FUNC_PRINT_VAL, instanceTypeIndex, layoutFormat,
 				renderPathGlobalIndex, renderDepthGlobalIndex, 5, 6, 7, barredKeys ? Integer.MAX_VALUE : 0);
+		// Local 1 is the list printer's, free here.
 		emitPrintArray(w, st, WasmLispCompiler.FUNC_PRINT_VAL, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, simd,
-				renderPathGlobalIndex, renderDepthGlobalIndex, identityHash);
+				renderPathGlobalIndex, renderDepthGlobalIndex, identityHash, ask, 1);
 
 		// Must be cons struct - print as list (the shared cons arm, with the cycle
 		// guard and the cdr-chain cycle detection; ref locals 3-4 and i32 locals 5-6
@@ -7167,7 +7168,7 @@ final class WasmRuntimeBuilder {
 		emitPrintInstance(w, st, WasmLispCompiler.FUNC_PRINC_VAL, instanceTypeIndex, layoutFormat,
 				renderPathGlobalIndex, renderDepthGlobalIndex, 6, 7, 8, keywordsBelow);
 		emitPrintArray(w, st, WasmLispCompiler.FUNC_PRINC_VAL, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, simd,
-				renderPathGlobalIndex, renderDepthGlobalIndex, identityHash);
+				renderPathGlobalIndex, renderDepthGlobalIndex, identityHash, -1, -1);
 
 		// Must be cons struct - print as list (the shared cons arm; ref locals 4-5 and
 		// i32 locals 6-7 are the array printer's, free while the cons arm runs).
@@ -7583,11 +7584,14 @@ final class WasmRuntimeBuilder {
 	// for princ). A nested group paren opens where the flat index is a multiple of that
 	// dimension's stride (the product of the trailing dimension sizes) and closes where
 	// the next index is. Slots: dims/data = (ref null eq) locals; idx/len/rank/j/stride/m
-	// = i32 locals.
+	// = i32 locals. ask, unless it is -1, is %pc-ask: an array of a rank other than 1
+	// keeps the qualifiers of the symbols it holds (.kb/pretty-printer.md, "One shared
+	// renderer"),
+	// askedSlot (ref null eq) holding what the flag was.
 	private static void emitPrintArray(WasmWriter w, WasmLispCompiler.StringTable st, int elementFunc, int dimsSlot,
 			int dataSlot, int idxSlot, int lenSlot, int rankSlot, int jSlot, int strideSlot, int mSlot, int baseSlot,
 			int packedSlot, int singleSlot, boolean simd, int renderPathGlobalIndex, int renderDepthGlobalIndex,
-			boolean identityHash) {
+			boolean identityHash, int ask, int askedSlot) {
 		// `simd` selects the --simd lowering: the packed data is a TYPE_VBLOCK of v128
 		// lane groups, read one element at a time through the _v_get helper, not a
 		// TYPE_F64ARR/TYPE_F32ARR GC array.
@@ -8047,6 +8051,19 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 
+		if (ask >= 0) {
+			// if (rank != 1) asked = ask(nil)
+			ifNotAVector(w, rankSlot);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(ask);
+			setLocal(w, askedSlot);
+			w.write(Instruction.END);
+		}
+
 		// idx = 0
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(0);
@@ -8163,6 +8180,18 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
+
+		if (ask >= 0) {
+			// if (rank != 1) ask(asked)
+			ifNotAVector(w, rankSlot);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ);
+			getLocal(w, askedSlot);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(ask);
+			w.write(Instruction.DROP);
+			w.write(Instruction.END);
+		}
 
 		// A rank-0 array and #*bits opened no paren, so they close none.
 		getLocal(w, rankSlot);
@@ -8285,6 +8314,14 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(0);
 		w.write(Instruction.END);
+	}
+
+	// if (rank != 1) {
+	private static void ifNotAVector(WasmWriter w, int rankSlot) {
+		getLocal(w, rankSlot);
+		i32(w, 1);
+		w.write(Instruction.I32_NE);
+		w.write(Instruction.IF, 0x40);
 	}
 
 	// stride = the product of the i31 dimension sizes dims[j..rank-1] (the flat-index

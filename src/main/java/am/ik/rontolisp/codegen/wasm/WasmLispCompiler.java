@@ -57,6 +57,7 @@ import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ClRedefinitionWarnings;
+import am.ik.rontolisp.compiler.ClUserPrinter;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.DefvarGuards;
 import am.ik.rontolisp.compiler.CompileWarnings;
@@ -2438,14 +2439,14 @@ public final class WasmLispCompiler implements LispCompiler {
 	// shifts, and shaken with the last stub.
 	static final int FUNC_TYPE_ERR = FUNC_IDX_CHK + 1;
 
-	// _tilde ((ref null eq) string, (ref null eq) mode as an i31) -> (ref null eq):
+	// _tilde ((ref null eq) string, i32 mode) -> (ref null eq):
 	// mode 0 doubles every ~ -- the format-control a condition stores rendered text as
 	// (%text-control, and every condition a dispatcher or operand landing throws) --
 	// and mode 1 undoubles every ~~, the inverse (%control-text), what
-	// %format-condition's renderer-free arm renders a control with
-	// (WasmStringRuntimeBuilder.buildTildeBody). Reuses the binary callable signature
-	// (TYPE_CALLABLE_BASE + 1); appended after the last fixed helper so no index above
-	// shifts, and shaken when nothing calls it.
+	// %format-condition's renderer-free arm renders a control with, and in a module with
+	// a %datum-text site also the other directives that render renders
+	// (WasmStringRuntimeBuilder.buildTildeBody). Reuses TYPE_BIG_SHIFT; appended after
+	// the last fixed helper so no index above shifts, and shaken when nothing calls it.
 	static final int FUNC_TILDE = FUNC_TYPE_ERR + 1;
 
 	// _idx_in ((ref null eq) subscript, i32 bound) -> i32: an element access's bound
@@ -3701,6 +3702,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
+		// A program that stays in a cl-user it has widened prints by a function that says
+		// what cl-user reads (compiler/ClUserPrinter).
+		program = ClUserPrinter.inject(program, packageResolver, false);
 		// The passes below rewrite what a check-type and an assert hold; their reports
 		// name it as it is here (compiler/ReportTexts).
 		program = ReportTexts.process(program);
@@ -5974,6 +5978,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Set by a vector-push-extend of a computed extension (Ctx.extensionCompiled),
 		// read where _vec_push is built.
 		boolean[] extensionCompiled = new boolean[1];
+		// Set by a %datum-text site (Ctx.datumTextCompiled), read where _tilde is built.
+		boolean[] datumTextCompiled = new boolean[1];
 		// Filled by the array type tests (Ctx.arrayKindsAsked), read where _array_kind is
 		// built.
 		WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
@@ -6080,6 +6086,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.symbolNameCompiled(symbolNameCompiled)
 			.stringHashCompiled(stringHashCompiled)
 			.extensionCompiled(extensionCompiled)
+			.datumTextCompiled(datumTextCompiled)
 			.arrayKindsAsked(arrayKindsAsked)
 			.injectedRuntimeLambdas(injectedRuntimeLambdas)
 			.valueFuncIds(valueFuncIds)
@@ -7608,6 +7615,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (functions.get(LispNames.READ_HOME_INTERNAL) instanceof WasmFunctionInfo readHome) {
 			designatorFlow.isCalledWithAnything(readHome);
 		}
+		// The raw prin1 calls these two (compiler/ClUserPrinter), or neither.
+		boolean rawPrin1Asks = ClUserPrinter.rawPrin1Asks(functions::containsKey);
+		final @Nullable WasmFunctionInfo printBareP = rawPrin1Asks ? functions.get(LispNames.PRINT_BARE_P_INTERNAL)
+				: null;
+		final @Nullable WasmFunctionInfo printAsk = rawPrin1Asks ? functions.get(LispNames.PRINT_ASK_INTERNAL) : null;
+		if (printBareP != null && printAsk != null) {
+			designatorFlow.isCalledWithAnything(printBareP);
+			designatorFlow.isCalledWithAnything(printAsk);
+		}
 		final WasmRuntimeBuilder.@Nullable RawFailures rawFailures = signalsRawFailures
 				? new WasmRuntimeBuilder.RawFailures(
 						rawFailure(LispNames.RAW_FAILURE_INTERNAL, functions, designatorFlow),
@@ -7913,7 +7929,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
 				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables, !printsPayloads,
-				this.layoutBarredKeys);
+				this.layoutBarredKeys, printAsk != null ? printAsk.funcIndex() : -1);
 		byte[] printI32NoNlBody = WasmRuntimeBuilder.buildPrintI32Core(false);
 		// The fdlibm functions that get real bodies: what Pass 2 (and the --simd
 		// kernels) recorded, closed over the callees. A trig function without the
@@ -9784,8 +9800,8 @@ public final class WasmLispCompiler implements LispCompiler {
 															// index (FUNC_IDX_CHK)
 				fnDef.addFunction(TYPE_STR_TO_MEM); // _type_err (culprit, kind) -> i32
 													// (FUNC_TYPE_ERR)
-				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _tilde (string, mode) ->
-															// string (FUNC_TILDE)
+				fnDef.addFunction(TYPE_BIG_SHIFT); // _tilde (string, mode) -> string
+													// (FUNC_TILDE)
 				fnDef.addFunction(TYPE_STR_TO_MEM); // _idx_in (subscript, bound) -> i32
 													// (FUNC_IDX_IN)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _idx_bound (array,
@@ -10680,7 +10696,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// _sym_esc_gc (FUNC_SYM_ESC_GC): the |...|-escaping half of
 				// *print-escape* = t for a bare symbol name.
 				code.addFunction(WasmStringRuntimeBuilder.buildSymEscGcBody(stringTable.holdsFramedClUserName(),
-						this.layoutBarredKeys));
+						this.layoutBarredKeys, printBareP));
 				// _charvec_to_str (FUNC_CHARVEC_TO_STR): normalize a mutable character
 				// vector into the equivalent runtime string.
 				code.addFunction(WasmStringRuntimeBuilder.buildCharvecToStrBody(this.pairsJoined));
@@ -10953,7 +10969,7 @@ public final class WasmLispCompiler implements LispCompiler {
 										operandOpGlobalIndex, operandTypeError, this.usesIdentityHashTables));
 				// the text-control body (FUNC_TILDE): shaken when no condition stores or
 				// renders text.
-				code.addFunction(WasmStringRuntimeBuilder.buildTildeBody());
+				code.addFunction(WasmStringRuntimeBuilder.buildTildeBody(datumTextCompiled[0]));
 				// the bound check body (FUNC_IDX_IN): shaken when no site checks a bound.
 				code.addFunction(WasmEmitHelper
 					.buildIndexBoundBody(ehMode && operandOperators.indexed() ? operandOpGlobalIndex : -1));
@@ -15115,6 +15131,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] extensionCompiled;
 
 		/**
+		 * Whether a {@code %datum-text} site was emitted, so {@code _tilde} renders the
+		 * directives of a computed datum. Shared by every {@code Ctx}, like
+		 * {@link #sleepCompiled}.
+		 */
+		boolean[] datumTextCompiled;
+
+		/**
 		 * What the array type tests ask of {@code _array_kind}. Shared by every
 		 * {@code Ctx}, like {@link #sleepCompiled}.
 		 */
@@ -15352,6 +15375,19 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * the printing operators compile exactly as they always did.
 		 */
 		boolean printControls = false;
+
+		/** {@link ClUserPrinter#rawPrin1Asks}. */
+		boolean rawPrin1Asks() {
+			return ClUserPrinter.rawPrin1Asks(this.functions::containsKey);
+		}
+
+		/**
+		 * Whether the printing operators themselves are rewritten: not where the raw
+		 * {@code prin1} asks, which they have do so while it converts.
+		 */
+		boolean routesPrintControls() {
+			return this.printControls && !rawPrin1Asks();
+		}
 
 		/**
 		 * True when the program itself names a printer-control variable
@@ -16236,6 +16272,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.symbolNameCompiled = builder.symbolNameCompiled;
 			this.stringHashCompiled = builder.stringHashCompiled;
 			this.extensionCompiled = builder.extensionCompiled;
+			this.datumTextCompiled = builder.datumTextCompiled;
 			this.arrayKindsAsked = builder.arrayKindsAsked;
 			this.injectedRuntimeBody = builder.injectedRuntimeBody;
 			this.injectedRuntimeLambdas = builder.injectedRuntimeLambdas;
@@ -16420,6 +16457,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private boolean[] stringHashCompiled = new boolean[1];
 
 			private boolean[] extensionCompiled = new boolean[1];
+
+			private boolean[] datumTextCompiled = new boolean[1];
 
 			private WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
 
@@ -16672,6 +16711,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.symbolNameCompiled = proto.symbolNameCompiled;
 				this.stringHashCompiled = proto.stringHashCompiled;
 				this.extensionCompiled = proto.extensionCompiled;
+				this.datumTextCompiled = proto.datumTextCompiled;
 				this.arrayKindsAsked = proto.arrayKindsAsked;
 				this.injectedRuntimeBody = proto.injectedRuntimeBody;
 				this.injectedRuntimeLambdas = proto.injectedRuntimeLambdas;
@@ -16879,6 +16919,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder extensionCompiled(boolean[] extensionCompiled) {
 				this.extensionCompiled = extensionCompiled;
+				return this;
+			}
+
+			Builder datumTextCompiled(boolean[] datumTextCompiled) {
+				this.datumTextCompiled = datumTextCompiled;
 				return this;
 			}
 

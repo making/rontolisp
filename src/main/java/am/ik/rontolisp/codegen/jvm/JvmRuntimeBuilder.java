@@ -22,6 +22,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.compiler.OperandTypes;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Builds JVM bytecode for runtime helper methods: dispatch, _lispToString, and
@@ -2126,12 +2127,14 @@ final class JvmRuntimeBuilder {
 	 * therefore prints unescaped here -- the same known, narrow gap as the interpreter's,
 	 * kept identical on purpose. {@code quoteNames}: the program can hold a
 	 * {@code cl-user} name starting with a double quote
-	 * ({@code LispSymbol.clUserSpelling}), which prints bare too.
+	 * ({@code LispSymbol.clUserSpelling}), which prints bare too. {@code bareP}: the
+	 * program's {@code %pc-bare-p} ({@code compiler.ClUserPrinter}), which says whether a
+	 * qualifier is dropped, or null.
 	 */
 	static MethodCode buildSymEscBody(ConstantPool cp, MethodRefEntry stringLength, MethodRefEntry stringCharAt,
 			MethodRefEntry stringIndexOf, MethodRefEntry stringIndexOfFrom, MethodRefEntry stringSubstring,
-			MethodRefEntry stringReplace, MethodRefEntry stringConcat, MethodRefEntry stringEquals,
-			boolean quoteNames) {
+			MethodRefEntry stringReplace, MethodRefEntry stringConcat, MethodRefEntry stringEquals, boolean quoteNames,
+			JvmTailBounce.@Nullable Callee bareP, ClassEntry thisClass) {
 		MethodCode a = new MethodCode();
 		// locals: s = 0 (param), n = 1, prefixEnd = 2, i = 3, c = 4, idx = 5 (int),
 		// tmp = 6 (String, the substring/concat scratch), and the shape of the member:
@@ -2146,6 +2149,8 @@ final class JvmRuntimeBuilder {
 		MethodCode.Label doEscape = a.newLabel();
 		MethodCode.Label returnAsIs = a.newLabel();
 		MethodCode.Label notLower = a.newLabel();
+		MethodCode.Label external = a.newLabel();
+		MethodCode.Label internal = a.newLabel();
 		// n = s.length();
 		a.aload(slotS);
 		a.invokevirtual(stringLength);
@@ -2208,13 +2213,47 @@ final class JvmRuntimeBuilder {
 		a.loadConstant(2);
 		a.iadd();
 		a.istore(slotPrefixEnd);
-		a.goto_(havePrefix);
+		a.goto_(bareP == null ? havePrefix : internal);
 		a.labelBinding(notDoubleColon);
 		a.iload(slotIdx);
 		a.loadConstant(1);
 		a.iadd();
 		a.istore(slotPrefixEnd);
-		a.goto_(havePrefix);
+		a.goto_(bareP == null ? havePrefix : external);
+		if (bareP != null) {
+			// if (bareP(s, one colon ? "\"" + s.substring(0, idx) + "\"" : null) != null)
+			// { s = s.substring(prefixEnd); n = s.length(); prefixEnd = 0; }
+			MethodCode.Label ask = a.newLabel();
+			a.labelBinding(external);
+			if (bareP.parameters() == 2) {
+				a.aload(slotS);
+				a.ldc(cp.stringEntry("\""));
+				a.aload(slotS);
+				a.loadConstant(0);
+				a.iload(slotIdx);
+				a.invokevirtual(stringSubstring);
+				a.invokevirtual(stringConcat);
+				a.ldc(cp.stringEntry("\""));
+				a.invokevirtual(stringConcat);
+				a.goto_(ask);
+			}
+			a.labelBinding(internal);
+			a.aload(slotS);
+			if (bareP.parameters() == 2) {
+				a.aconst_null();
+				a.labelBinding(ask);
+			}
+			bareP.call(a, cp, thisClass);
+			a.ifnull(havePrefix);
+			a.aload(slotS);
+			a.iload(slotPrefixEnd);
+			a.iload(slotN);
+			a.invokevirtual(stringSubstring);
+			a.astore(slotS);
+			a.aload(slotS);
+			a.invokevirtual(stringLength);
+			a.istore(slotN);
+		}
 		a.labelBinding(idxLe);
 		a.loadConstant(0);
 		a.istore(slotPrefixEnd);
