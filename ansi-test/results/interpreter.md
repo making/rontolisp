@@ -2,9 +2,9 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**20,853 / 21,905 tests pass (95.2%)** -- 748 fail, 304 signal an error.
+**20,854 / 21,903 tests pass (95.2%)** -- 745 fail, 304 signal an error.
 
-0 top-level forms could not be read, 1 could not be evaluated, 3 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 1 could not be evaluated, 5 did not terminate; every test those forms would have defined is missing from the counts above.
 
 A further 0 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
 
@@ -13,7 +13,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | arrays | 1,356 | 1,354 | 2 | 0 | 99.9% | 0 |
 | characters | 259 | 255 | 4 | 0 | 98.5% | 0 |
 | conditions | 673 | 615 | 21 | 37 | 91.4% | 0 |
-| cons | 1,882 | 1,875 | 7 | 0 | 99.6% | 0 |
+| cons | 1,882 | 1,876 | 6 | 0 | 99.7% | 0 |
 | data-and-control-flow | 1,428 | 1,392 | 21 | 15 | 97.5% | 0 |
 | environment | 210 | 157 | 13 | 40 | 74.8% | 0 |
 | eval-and-compile | 306 | 287 | 17 | 2 | 93.8% | 0 |
@@ -21,11 +21,11 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | hash-tables | 157 | 156 | 1 | 0 | 99.4% | 1 |
 | iteration | 843 | 792 | 46 | 5 | 94.0% | 0 |
 | misc | 740 | 734 | 6 | 0 | 99.2% | 0 |
-| numbers | 1,444 | 1,345 | 95 | 4 | 93.1% | 0 |
+| numbers | 1,443 | 1,344 | 95 | 4 | 93.1% | 1 |
 | objects | 847 | 731 | 71 | 45 | 86.3% | 1 |
 | packages | 500 | 464 | 19 | 17 | 92.8% | 0 |
 | pathnames | 215 | 193 | 21 | 1 | 89.8% | 0 |
-| printer | 2,444 | 2,285 | 151 | 8 | 93.5% | 2 |
+| printer | 2,444 | 2,287 | 149 | 8 | 93.6% | 2 |
 | rctest | 0 | 0 | 0 | 0 | 0.0% | 0 |
 | reader | 674 | 639 | 7 | 28 | 94.8% | 0 |
 | sequences | 3,287 | 3,265 | 2 | 20 | 99.3% | 0 |
@@ -34,9 +34,9 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | structures | 1,394 | 1,344 | 50 | 0 | 96.4% | 0 |
 | symbols | 1,145 | 1,121 | 19 | 5 | 97.9% | 0 |
 | system-construction | 77 | 43 | 8 | 26 | 55.8% | 0 |
-| types-and-classes | 626 | 490 | 132 | 4 | 78.3% | 0 |
+| types-and-classes | 625 | 489 | 132 | 4 | 78.2% | 1 |
 | shared auxiliary files | | | | | | 0 |
-| **total** | **21,905** | **20,853** | **748** | **304** | **95.2%** | **4** |
+| **total** | **21,903** | **20,854** | **745** | **304** | **95.2%** | **6** |
 
 ## Most frequent failure reasons
 
