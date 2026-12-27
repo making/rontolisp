@@ -282,6 +282,25 @@ class PackageResolverTest {
 		assertThat(read.readsClTOrNil("NIL")).isTrue();
 		assertThat(PackageResolver.isReadPackageDirective(LispReader.readFromString("(progn (defun f () nil))")))
 			.isFalse();
+		// The names of a library's package, and a standard name the package has for
+		// something else, are told too: what the passes ahead of the resolution match.
+		// Any other token stays as spelled, a used package nobody defined yet or not.
+		read.followReadPackageDirective(LispReader.readFromString("(cl:in-package :cl-user)"));
+		read.followReadPackageDirective(LispReader.readFromString("""
+				(defpackage :rd-lib (:use :cl :rontolisp :rd-unseen) (:import-from :rd-unseen #:x)
+				  (:shadow #:boundp #:url-encode) (:export #:json-parse) (:local-nicknames (:l :linalg)))"""));
+		LispVal named = LispReader
+			.readFromString("(f rd-lib:json-parse rd-lib::boundp json-parse 'car \"json-parse\")");
+		assertThat(read.readImplementationNames(named).print())
+			.isEqualTo("(F RONTOLISP:JSON-PARSE RD-LIB::BOUNDP JSON-PARSE 'CAR \"json-parse\")");
+		read.followReadPackageDirective(LispReader.readFromString("(in-package :rd-lib)"));
+		assertThat(read.readImplementationNames(LispReader.readFromString(
+				"(let ((json-parse x)) (boundp 'json-parse) (url-encode t #'json-stringify cl:boundp uiop:getenv))"))
+			.print())
+			.isEqualTo("(LET ((RONTOLISP:JSON-PARSE X)) (RD-LIB::BOUNDP 'RONTOLISP:JSON-PARSE) (URL-ENCODE T"
+					+ " #'RONTOLISP:JSON-STRINGIFY CL:BOUNDP UIOP:GETENV))");
+		LispVal unnamed = LispReader.readFromString("(defun f (x) (quote (a . b)) (cl:quote y) (car x))");
+		assertThat(read.readImplementationNames(unnamed)).isSameAs(unnamed);
 	}
 
 	@Test

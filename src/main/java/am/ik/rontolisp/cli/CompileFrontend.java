@@ -27,6 +27,7 @@ import am.ik.rontolisp.eval.BuiltinSystems;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.EnvironmentLibrary;
 import am.ik.rontolisp.eval.ExitLibrary;
+import am.ik.rontolisp.eval.ImplementationNameRead;
 import am.ik.rontolisp.eval.LoggingLibrary;
 import am.ik.rontolisp.eval.FfiInterop;
 import am.ik.rontolisp.eval.CheckpointLibrary;
@@ -38,7 +39,6 @@ import am.ik.rontolisp.eval.GgufLibrary;
 import am.ik.rontolisp.eval.GrayStreamsLibrary;
 import am.ik.rontolisp.eval.HostFetchLibrary;
 import am.ik.rontolisp.eval.HostTimerLibrary;
-import am.ik.rontolisp.eval.LocalNicknameRead;
 import am.ik.rontolisp.eval.HttpLibrary;
 import am.ik.rontolisp.eval.HttpReactorInliner;
 import am.ik.rontolisp.eval.HttpReactorLibrary;
@@ -942,10 +942,12 @@ final class CompileFrontend {
 		boolean reentrant = options.reentrant();
 		boolean noPrune = options.noPrune();
 		WitExportDirective.Backend witBackend = witBackend(wasm, noGc, component);
-		// A package's own nicknames read first of all, what a reader does: every pass
-		// below that scans the program for a package's name sees that name, and none
-		// takes a package's nickname for the package of that name elsewhere.
-		loaded = LocalNicknameRead.read(loaded);
+		// The implementation's names read first of all, what a reader does: every pass
+		// below that matches one by its spelling sees that spelling, however the current
+		// package gets at it, and none takes a package's own symbol or nickname for it.
+		// The load inliner read the Common Lisp source it took so already; again once the
+		// macros are expanded, which may have made the packages.
+		loaded = ImplementationNameRead.read(loaded);
 		// Expand the (rontolisp:async (defun ...)) wrapper before anything scans for
 		// definitions: HttpLibrary's handler reachability, WitExportInliner's defun
 		// checks and the library pruner all recognize async-defun, never the sugar.
@@ -1185,6 +1187,7 @@ final class CompileFrontend {
 		UserMacroRows[] macros = { UserMacroRows.NONE };
 		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
 				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
+		expanded = ImplementationNameRead.read(expanded);
 		// A one-argument intern / find-symbol of the user program, its macros included,
 		// reads *package* (CurrentPackageIntern): right after user-macro expansion,
 		// before any library splice, whose own one-argument interns take a canonical

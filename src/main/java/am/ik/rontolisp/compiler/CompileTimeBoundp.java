@@ -75,7 +75,8 @@ public final class CompileTimeBoundp {
 	 */
 	private static final Set<String> DEFERRING = Set.of(LispNames.LAMBDA, LispNames.FUNCTION, LispNames.DEFUN,
 			LispNames.DEFMACRO, LispNames.DEFMETHOD, LispNames.DEFGENERIC, LispNames.FLET, LispNames.LABELS,
-			LispNames.MACROLET);
+			LispNames.MACROLET, LispNames.DEFSTRUCT, LispNames.DEFCLASS, LispNames.DEFINE_CONDITION,
+			LispNames.ASYNC_DEFUN_QUALIFIED, LispNames.ASYNC_LAMBDA_QUALIFIED);
 
 	/**
 	 * Heads whose subforms can run more than once, so "the definer is written after the
@@ -83,6 +84,13 @@ public final class CompileTimeBoundp {
 	 */
 	private static final Set<String> REPEATING = Set.of(LispNames.DO, LispNames.DO_STAR, LispNames.DOTIMES,
 			LispNames.DOLIST, LispNames.LOOP, LispNames.TAGBODY);
+
+	/** Heads that make a global once their value is there. */
+	private static final Set<String> DEFINING = Set.of(LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT);
+
+	/** Heads {@link #collapseDecided} knows. */
+	private static final Set<String> COLLAPSING = Set.of(LispNames.IF, LispNames.WHEN, LispNames.UNLESS, LispNames.AND,
+			LispNames.OR, LispNames.NOT, LispNames.NULL);
 
 	/**
 	 * Folds every compile-time-decidable {@code (boundp 'name)} in the program and
@@ -131,7 +139,7 @@ public final class CompileTimeBoundp {
 			Names here = new Names(packagesResolved);
 			scan(form, false, true, here, new Names(packagesResolved));
 			State state = new State(poisoned, everBound, boundBefore, definitelyBefore, here, packagesResolved);
-			LispVal folded = rewrite(form, state, false, true);
+			LispVal folded = CallSiteWalk.walk(form, new Probes(state, form, false));
 			int before = out.size();
 			emitReduced(folded, out);
 			changed |= folded != form || out.size() - before != 1 || out.get(before) != form;
@@ -168,7 +176,7 @@ public final class CompileTimeBoundp {
 		boolean nodeDeferred = deferred;
 		boolean nodeTopLevel = topLevel;
 		while (node instanceof LispCons cons) {
-			String op = cons.car() instanceof LispSymbol head ? head.unqualifiedName() : null;
+			String op = cons.car() instanceof LispSymbol head ? standardName(head) : null;
 			if (LispNames.isQuote(op)) {
 				return;
 			}
@@ -247,14 +255,15 @@ public final class CompileTimeBoundp {
 			return;
 		}
 		List<LispVal> parts = cons.toList();
-		switch (head.unqualifiedName()) {
+		String op = standardName(head);
+		switch (op) {
 			case LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT -> {
 				if (parts.size() >= 3 && parts.get(1) instanceof LispSymbol name) {
 					out.add(name.name());
 				}
 			}
 			case LispNames.SETQ, LispNames.SETF, LispNames.PSETQ, LispNames.PSETF, LispNames.MULTIPLE_VALUE_SETQ ->
-				GlobalVarCollector.assignedPlaces(head.unqualifiedName(), cons, out::add);
+				GlobalVarCollector.assignedPlaces(op, cons, out::add);
 			case LispNames.PROGN -> {
 				for (int i = 1; i < parts.size(); i++) {
 					unconditional(parts.get(i), out);
@@ -303,73 +312,81 @@ public final class CompileTimeBoundp {
 
 	}
 
-	private static LispVal rewrite(LispVal form, State state, boolean deferred, boolean topLevelForm) {
-		// The cdr spine is walked in a loop and its cells finished from the tail back --
-		// the order the recursive walk ran them in -- so a long list costs no stack.
-		List<LispCons> cells = new ArrayList<>();
-		List<@Nullable String> ops = new ArrayList<>();
-		List<LispVal> cars = new ArrayList<>();
-		LispVal node = form;
-		boolean nodeDeferred = deferred;
-		LispVal tail;
-		while (true) {
-			if (!(node instanceof LispCons cons)) {
-				tail = node;
-				break;
-			}
-			String op = cons.car() instanceof LispSymbol head ? head.unqualifiedName() : null;
-			if (LispNames.isQuote(op)) {
-				tail = node;
-				break;
-			}
-			if (LispNames.BOUNDP.equals(op) && cons.cdr() instanceof LispCons argCell
-					&& argCell.cdr() instanceof LispNil) {
-				LispVal answer = decide(argCell.car(), state, nodeDeferred);
-				if (answer != null) {
-					tail = SourceProvenance.inherit(cons, answer);
-					break;
-				}
-			}
-			if (op != null && (DEFERRING.contains(op) || REPEATING.contains(op))) {
-				state.prefixClean = false;
-			}
-			boolean nowDeferred = nodeDeferred || (op != null && DEFERRING.contains(op));
-			// car before cdr is the head, then the arguments left to right: the source
-			// order the prefix flag reads as evaluation order.
-			cells.add(cons);
-			ops.add(op);
-			cars.add(rewrite(cons.car(), state, nowDeferred, false));
-			node = cons.cdr();
-			nodeDeferred = nowDeferred;
-		}
-		for (int i = cells.size() - 1; i >= 0; i--) {
-			tail = finishCell(cells.get(i), ops.get(i), cars.get(i), tail, state, i == 0 && topLevelForm);
-		}
-		return tail;
-	}
+	/**
+	 * Decides the probes of one top-level form, in the code of it: {@code boundp} names a
+	 * variable, a {@code case} key or a list of places too.
+	 */
+	private static final class Probes implements CallSiteWalk.Rewriter {
 
-	/** One spine cell of {@link #rewrite}, once its car and its tail are rewritten. */
-	private static LispVal finishCell(LispCons cons, @Nullable String op, LispVal car, LispVal cdr, State state,
-			boolean topLevelForm) {
-		if (op != null && (LispNames.DEFVAR.equals(op) || LispNames.DEFPARAMETER.equals(op)
-				|| LispNames.DEFCONSTANT.equals(op) || GlobalVarCollector.isAssignmentHead(op))) {
-			state.prefixClean = false;
+		private final State state;
+
+		/** The top-level form, whose own conditional is {@link #emitReduced}'s. */
+		private final LispVal topLevelForm;
+
+		private final boolean deferred;
+
+		/** The form {@link #call} is taking apart, which the walk offers it again. */
+		private @Nullable LispCons entered;
+
+		private Probes(State state, LispVal topLevelForm, boolean deferred) {
+			this.state = state;
+			this.topLevelForm = topLevelForm;
+			this.deferred = deferred;
 		}
-		LispVal rebuilt = LispCons.rebuilt(cons, car, cdr);
-		// The top-level form's own conditional is left for emitReduced, which splices the
-		// surviving branch INTO the top-level list instead of wrapping it in a progn --
-		// what makes the discharged guard's definition a top-level definer again.
-		if (!topLevelForm && rebuilt != cons && rebuilt instanceof LispCons rewritten) {
-			LispVal collapsed = collapseDecided(rewritten);
-			if (collapsed != null) {
-				return SourceProvenance.inherit(cons, collapsed);
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			if (form == this.entered) {
+				this.entered = null;
+				return null;
 			}
+			String op = standardName(head);
+			if (LispNames.BOUNDP.equals(op) && form.cdr() instanceof LispCons argCell
+					&& argCell.cdr() instanceof LispNil) {
+				LispVal answer = decide(argCell.car(), this.state, this.deferred);
+				return answer == null ? null : SourceProvenance.inherit(form, answer);
+			}
+			boolean defers = DEFERRING.contains(op);
+			if (defers || REPEATING.contains(op)) {
+				this.state.prefixClean = false;
+			}
+			if (defers && !this.deferred) {
+				return parts(form, new Probes(this.state, this.topLevelForm, true));
+			}
+			if (DEFINING.contains(op) || GlobalVarCollector.isAssignmentHead(op)) {
+				LispVal walked = parts(form, this);
+				this.state.prefixClean = false;
+				return walked;
+			}
+			if (!COLLAPSING.contains(op)) {
+				return null;
+			}
+			LispVal walked = parts(form, this);
+			// The top-level form's own conditional is left for emitReduced, which splices
+			// the surviving branch INTO the top-level list instead of wrapping it in a
+			// progn -- what makes the discharged guard's definition a top-level definer
+			// again.
+			LispVal collapsed = walked != form && form != this.topLevelForm && walked instanceof LispCons rewritten
+					? collapseDecided(rewritten) : null;
+			return collapsed == null ? walked : SourceProvenance.inherit(form, collapsed);
 		}
+
+		/**
+		 * A form with its parts walked: arguments left to right, the evaluation order.
+		 */
+		private static LispVal parts(LispCons form, Probes probes) {
+			probes.entered = form;
+			return CallSiteWalk.walk(form, probes);
+		}
+
 		// Every cons on the path from the top-level form down to a folded probe is a
-		// fresh
-		// key in the identity-keyed provenance table, so each takes the position of the
-		// one it stands for (.kb/source-positions.md).
-		return SourceProvenance.inherit(cons, rebuilt);
+		// fresh key in the identity-keyed provenance table, so each takes the position of
+		// the one it stands for (.kb/source-positions.md).
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return SourceProvenance.inherit(original, rebuilt);
+		}
+
 	}
 
 	/**
@@ -394,7 +411,7 @@ public final class CompileTimeBoundp {
 		if (!decidedTrue && !(parts.get(1) instanceof LispNil)) {
 			return null;
 		}
-		return switch (head.unqualifiedName()) {
+		return switch (standardName(head)) {
 			// A malformed if is left whole so the error stays the compiler's.
 			case LispNames.IF -> parts.size() != 3 && parts.size() != 4 ? null
 					: decidedTrue ? parts.get(2) : parts.size() == 4 ? parts.get(3) : LispNil.INSTANCE;
@@ -481,7 +498,7 @@ public final class CompileTimeBoundp {
 		LispVal current = form;
 		while (current instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()) {
 			List<LispVal> parts = cons.toList();
-			String op = head.unqualifiedName();
+			String op = standardName(head);
 			// A malformed if is left whole so the error stays the compiler's.
 			if (LispNames.IF.equals(op) && (parts.size() == 3 || parts.size() == 4)) {
 				if (parts.get(1) instanceof LispTrue) {
@@ -509,6 +526,16 @@ public final class CompileTimeBoundp {
 			break;
 		}
 		out.add(current);
+	}
+
+	/**
+	 * A standard operator's name, however it is qualified. A package's own symbol answers
+	 * its whole name: what a package that shadows {@code boundp} or {@code setq} has
+	 * under the name is another operator.
+	 */
+	private static String standardName(LispSymbol head) {
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
+		return qn != null && LispNames.CL_PKG.equals(qn.pkg()) ? qn.member() : head.name();
 	}
 
 	private static String member(String name) {

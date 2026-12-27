@@ -30,6 +30,15 @@ defaults, so a program can switch to jzon unchanged; `JzonE2eTest` is the oracle
   entry points (below) and leave the walk to the library pruner; every other target gets the
   walk and no `%json-native-*` defun, which call what only wasm-GC has. The one-argument
   `process` is the walk's.
+- **The compile path sends a call to its fixed-arity helper and keeps the public name for the rest.**
+  A name is told by its spelling, which [packages.md](packages.md), "The names the passes match", makes the
+  library's; a call by its place (`CallSiteWalk`, [lisp2-namespaces.md](lisp2-namespaces.md)), so a binding,
+  a `case` key and an `flet` of the name stay, and an `assert` reports `json-parse`.
+- **A name the program has a function of its own under is the program's** (`JsonLibrary.OwnFunctions`; the
+  interpreter's answer): a top-level `defun` or `defgeneric`, or an accessor -- `(defstruct json value)`
+  in a package that uses `rontolisp` defines `json-value` -- drops the wrapper; a method keeps it as the
+  generic's default (`PRELUDE_DEFUN_MARKER`, as the prelude's functions are); a nested `defun` or a write
+  of the function redefines it where it runs. Calls of such a name stay calls of it.
 - Open cleanup: both public functions are single-arity now, so the dispatcher/`#'`-wrapper
   indirection could collapse.
 
@@ -67,14 +76,14 @@ one-argument dispatcher.
   `http-reactor.lisp`'s envelope calls `%json-stringify-head`, the walk elsewhere and on the
   codec `%json-native-head` over `%json-native-plain` (`%json-native-other` but an instance,
   which is refused as an unsupported value). Where the
-  program names `json-stringify` itself (`JsonLibrary.stringifies`, a scan of every form) the head shares
+  program names `json-stringify` itself (its splices included) the head shares
   `%json-native-stringify`: the arm is linked anyway, and one serializer is smaller than two.
   No instance reaches a head: a header value is rendered as `princ` renders it before the
   envelope (a Clack app's `defstruct` header answered `#S(THING :NAME x)` before and after).
 - **The request of `--host-fetch` and of a `--native` runner is a head too** (2026-12-22):
   `HostFetchLibrary`'s `%host-fetch-request` calls `%json-stringify-head`. It called
   `json-stringify`, so every program that fetched "named `json-stringify` itself"
-  (`stringifies` scans the splice too) and linked the instance arm. Measured on the Worker of
+  and linked the instance arm. Measured on the Worker of
   `examples/java/spring-boot-rest-client` (`--no-wasi --host-fetch --optimize=closed`, raw /
   gzip -9, on c3024a058, before the range-coded pack, a slot then read through a dispatch over
   every class): 8,165,563 / 2,957,667, its image declined past the fold's 200 M joins; without the
@@ -153,7 +162,7 @@ leads nowhere; `json-value` answers `(values (json-parse <the value's bytes>) t)
 Docs: `doc/*/reference/functions/rontolisp-json-{span,value}.md`. Decided 2026-11-06 with
 sluice's wishes (forwarded by the orchestrator):
 - **The path is `proxy-wasm:get-property`'s shape**: rest arguments, a string a key, a
-  non-negative integer an index, none the document. `JsonLibrary.rewritePathCall` hands the
+  non-negative integer an index, none the document. `JsonLibrary.Calls` hands the
   helpers `(document (list segment...))`; the address form's size rides there as the first
   element (`%json-native-scan` splits it). A bad segment is code 17 before the document is read.
 - **Offsets are bytes on every backend**, as `set-buffer`'s `:start`/`:size` are: a string is

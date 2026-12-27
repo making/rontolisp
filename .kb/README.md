@@ -65,7 +65,7 @@ invariants and test names is at its resting size.
 ## Data types
 
 - [symbol-runtime-api.md](symbol-runtime-api.md) -- symbol/package runtime API, accessibility second value, string designators, the empty name, `fmakunbound`, a function redefined by name, `eval` or `load` (a constant-time cell per name)
-- [packages.md](packages.md) -- the `cl`/`cl-user`/`rontolisp` package system, a standard name in a package not using `cl`, `defpackage` over an existing package, package-local nicknames, `*package*` as dynamic, what the compile image did to packages reaching the compiled program, `make-package`
+- [packages.md](packages.md) -- the `cl`/`cl-user`/`rontolisp` package system, a standard name in a package not using `cl`, `defpackage` over an existing package, package-local nicknames, how the passes ahead of the resolution get a library's names (`ImplementationNameRead`), `*package*` as dynamic, what the compile image did to packages reaching the compiled program, `make-package`
 - [defstruct.md](defstruct.md) -- `defstruct` as plain defuns, one below the top level hoisted, setf accessor registry, `:include`, `:type (vector ...)`
 - [instance-syntax.md](instance-syntax.md) -- the one instance value model behind defstruct/CLOS/conditions, `%obj-*`, `#S(...)`/`#<...>`, `equal` on a structure or CLOS instance as identity
 - [clos.md](clos.md) -- static CLOS subset: registry, dispatcher generation (`DispatchChain`), initialization protocol, runtime `typep`, forward-referenced superclasses, definition order, definitions below the top level, the MOP, contextl, instance updating, precompiled `compile` definitions

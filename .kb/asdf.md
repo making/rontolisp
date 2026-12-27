@@ -302,10 +302,13 @@ After `LoadInliner.inline`, folds load-time pathname calls (`system-source-direc
 `system-relative-pathname`, `component-pathname`, `make-pathname` via `eval/PathnameOps.makePathname`,
 `uiop:merge-pathnames*`) and records a top-level `(defparameter *X* <folded string>)`. A nested literal
 `(asdf:find-system 'x)` in a designator position is unwrapped (`systemDesignator`).
-- **A recorded value is a constant only for a variable NOTHING assigns** (`collectMutableNames`,
-  anywhere incl. defun bodies: the pass cannot order a write against a use). Pin:
-  `LoadInlinerTest#doesNotSubstituteAVariableThatTopLevelSetqRebinds`. Only top-level recording; a
-  `defvar` never overwrites a recorded value.
+- A shape folds where a call stands (`CallSiteWalk`, and a `defmacro`'s body), so an `assert` reports the
+  call as written and a variable or a key named `make-pathname` stays.
+- **A recorded value is a constant only for a variable NOTHING assigns and no `let` rebinds**
+  (`collectMutableNames`, anywhere incl. defun bodies: the pass cannot order a write against a use, and what
+  a `let`'s body calls reads its value). Pins:
+  `LoadInlinerTest#{doesNotSubstituteAVariableThatTopLevelSetqRebinds,aSetqOrALetInvalidatesTheRecordedParameterEvenInAFoldableArgument}`.
+  Only top-level recording; a `defvar` never overwrites a recorded value.
 - `(with-open-file (var <literal utf-8 path>) BODY)` -> `with-input-from-string` of the contents,
   **chunked at 20k Java chars** under the **JVM 65535-byte string ceiling**. `:element-type`
   SUPPRESSES it, and so does a BODY that hands the variable to an operator taking a file's stream

@@ -785,20 +785,22 @@ public final class FreeVarAnalyzer {
 				case LispNames.CHECK_TYPE ->
 					acc.add(reach(LispMacroExpander.expandCheckType(cons), insideLambda, memo));
 				case LispNames.ASSERT -> acc.add(reach(LispMacroExpander.expandAssert(cons), insideLambda, memo));
-				// typecase/case clause HEADS are data: walk the keyform and the
-				// clause bodies only (the collectFreeVars twin).
+				// typecase/case clause HEADS are data, and so is what a
+				// handler-case clause binds: walk the keyform and the clause
+				// bodies only (the collectFreeVars twin).
 				case LispNames.TYPECASE, LispNames.ETYPECASE, LispNames.CTYPECASE, LispNames.CASE, LispNames.ECASE,
-						LispNames.CCASE -> {
+						LispNames.CCASE, LispNames.HANDLER_CASE -> {
 					List<LispVal> parts = cons.toList();
 					if (parts.size() > 1) {
 						acc.add(reach(parts.get(1), insideLambda, memo));
 					}
+					int bodyFrom = LispNames.HANDLER_CASE.equals(sym.name()) ? 2 : 1;
 					for (int i = 2; i < parts.size(); i++) {
 						if (!(parts.get(i) instanceof LispCons clause)) {
 							continue;
 						}
 						List<LispVal> clauseParts = clause.toList();
-						for (int j = 1; j < clauseParts.size(); j++) {
+						for (int j = bodyFrom; j < clauseParts.size(); j++) {
 							acc.add(reach(clauseParts.get(j), insideLambda, memo));
 						}
 					}

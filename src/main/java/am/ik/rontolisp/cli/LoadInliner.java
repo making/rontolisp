@@ -28,6 +28,7 @@ import am.ik.rontolisp.eval.AsdfRuntimeLibrary;
 import am.ik.rontolisp.eval.AsdfSystems;
 import am.ik.rontolisp.eval.BuiltinSystems;
 import am.ik.rontolisp.eval.DistClient;
+import am.ik.rontolisp.eval.ImplementationNameRead;
 import am.ik.rontolisp.eval.LispEvalException;
 import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.eval.ReadTimeImage;
@@ -409,40 +410,23 @@ public final class LoadInliner {
 		private final List<String> announced = new ArrayList<>();
 
 		/**
-		 * The packages a {@code t} or {@code nil} token is read in
-		 * ({@link PackageResolver#followReadPackageDirective}), from the first form that
-		 * names one on; {@code null} until then, every token reading in {@code cl-user}.
+		 * The packages a token is read in: what a {@code t} or {@code nil} is, and the
+		 * implementation's names, which this class and every pass after it match.
 		 */
-		@Nullable private PackageResolver packages;
+		private final ImplementationNameRead names = new ImplementationNameRead();
 
-		/** How many forms of the program read so far {@link #packages} has followed. */
+		/** How many forms of the program read so far {@link #names} has followed. */
 		private int followed;
 
 		Reading(Features features) {
 			this.features = features;
 		}
 
-		/**
-		 * Whether a {@code t} or {@code nil} token is {@code cl}'s constant where the
-		 * read stands, which the forms read so far decide.
-		 */
-		boolean readsClTOrNil(String name) {
-			PackageResolver read = this.packages;
-			return read == null || read.readsClTOrNil(name);
-		}
-
 		/** Follows the forms read since the last call, ahead of the next read. */
 		void follow(List<LispVal> program) {
 			while (this.followed < program.size()) {
 				LispVal form = program.get(this.followed++);
-				if (PackageResolver.isReadPackageDirective(form)) {
-					PackageResolver read = this.packages;
-					if (read == null) {
-						read = new PackageResolver();
-						this.packages = read;
-					}
-					read.followReadPackageDirective(form);
-				}
+				this.names.follow(form);
 				for (String feature : FeaturePushes.announced(form)) {
 					if (!this.announced.contains(feature)) {
 						this.announced.add(feature);
@@ -527,21 +511,26 @@ public final class LoadInliner {
 					ctx.loadedSystems());
 		}
 		SourceLanguage.Forms forms = SourceLanguage.readForms(source, features, path)
-			.readingTOrNil(reading::readsClTOrNil);
+			.readingTOrNil(reading.names::readsClTOrNil);
 		return () -> {
 			reading.follow(out);
 			ReadTimeImage image = reading.image;
 			if (image == null) {
-				return forms.next(null, reading.pushed());
+				LispVal form = forms.next(null, reading.pushed());
+				return form == null ? null : reading.names.read(form);
 			}
 			ReadSyntax syntax = image.syntax(out);
 			int calls = image.readerMacroCalls();
 			int start = forms.position();
 			LispVal form = forms.next(syntax, reading.pushed());
+			if (form == null) {
+				return null;
+			}
+			form = reading.names.read(form);
 			// A form of the program's own a reader macro function read: the macro-time
 			// pass reads it again, for what the read leaves in the compiling image
 			// (ReaderMacroReads). A system's forms are loaded, not read again.
-			if (form != null && image.readerMacroCalls() != calls && ctx.loadingSystems().isEmpty()) {
+			if (image.readerMacroCalls() != calls && ctx.loadingSystems().isEmpty()) {
 				ReaderMacroReads.record(form,
 						new ReaderMacroReads.Origin(source, path, forms.features(), start, forms.position()));
 			}
