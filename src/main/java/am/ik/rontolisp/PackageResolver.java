@@ -2209,6 +2209,17 @@ public final class PackageResolver {
 		return true;
 	}
 
+	/**
+	 * Whether a form is a call of a package function ({@link #isLiteralPackageCall}) that
+	 * {@link #isLiteralPackageCall} does not take: one that computes an argument.
+	 * @param form the form
+	 * @return whether it is
+	 */
+	public static boolean isComputedPackageCall(LispVal form) {
+		return form instanceof LispCons call && call.car() instanceof LispSymbol op && isPackageFunction(op)
+				&& call.isProperList() && !isLiteralPackageCall(form);
+	}
+
 	private static boolean isPackageFunction(LispSymbol op) {
 		return switch (operatorMember(op)) {
 			case LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE, LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT,

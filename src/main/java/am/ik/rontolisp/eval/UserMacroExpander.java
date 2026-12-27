@@ -180,7 +180,8 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(UserMacroExpander::isParameterizedDeftype),
 				() -> flat.stream().anyMatch(UserMacroExpander::holdsMetaclassDefclass), () -> asksWhatWasRead,
 				() -> flat.stream().anyMatch(CompiledAheadForms::spellsCandidate),
-				() -> flat.stream().anyMatch(UserMacroExpander::holdsMalformedForm))) {
+				() -> flat.stream().anyMatch(UserMacroExpander::holdsMalformedForm),
+				() -> holdsComputedPackageCallInSystem(flat))) {
 			return program;
 		}
 		Session session = new Session(flat, features);
@@ -2412,6 +2413,47 @@ public final class UserMacroExpander {
 			return null;
 		}
 		return properList(List.of(new LispSymbol(LispNames.OWN_SYMBOL), new LispString(name.name())));
+	}
+
+	/**
+	 * Whether the flattened program holds, between a system's {@code (%begin-system ...)}
+	 * and its {@code (%end-system)} where the compile loads it, a top-level call of a
+	 * package function that computes an argument
+	 * ({@link PackageResolver#isComputedPackageCall}). The compile image runs such a call
+	 * where it runs any form of the position, and the pass must be open for it to run
+	 * here ({@link Session#replayLibraryTopLevel}); the component brackets move the
+	 * system depth as {@link Session#accept} does.
+	 * @param forms the flattened program
+	 * @return whether it does
+	 */
+	static boolean holdsComputedPackageCallInSystem(List<LispVal> forms) {
+		int systemDepth = 0;
+		java.util.Deque<Integer> openComponents = null;
+		for (LispVal form : forms) {
+			if (isProvenanceMarker(form, LispNames.BEGIN_SYSTEM)) {
+				systemDepth++;
+			}
+			else if (isProvenanceMarker(form, LispNames.END_SYSTEM)) {
+				systemDepth = Math.max(0, systemDepth - 1);
+			}
+			else if (SplicedComponentGroups.isComponentOpen(form)) {
+				if (openComponents == null) {
+					openComponents = new java.util.ArrayDeque<>();
+				}
+				openComponents.addLast(systemDepth);
+				if (SplicedComponentGroups.isDeferredComponentMarker(form)) {
+					systemDepth = 0;
+				}
+			}
+			else if (SplicedComponentGroups.isComponentClose(form) && openComponents != null
+					&& !openComponents.isEmpty()) {
+				systemDepth = openComponents.removeLast();
+			}
+			else if (systemDepth > 0 && PackageResolver.isComputedPackageCall(form)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean isPackageDirective(LispVal form) {
