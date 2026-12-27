@@ -97,6 +97,23 @@ its test variable only when a clause named it, so a loop without `it` expands as
 `loop-anaphoric-it-outside-cl-user`, `loop-anaphoric-it-and-loop-finish` and
 `eval-runs-the-keyword-clauses-of-loop`.
 
+## Refusals at expansion
+**A variable bound twice in one loop is a `program-error` at expansion** (CLHS 6.1.1; SBCL
+2.2.9 "Duplicated variable X", "in INTO clause" for `into`): `LoopExpander.loopVars` holds
+every user-visible name bound by `for` (`in`/`on`/`across`/numeric/`=`/`being`, the `using`
+companion included), `with` and `into`; a repeat throws `IllegalArgumentException`, which the
+interpreter answers as a `program-error` (bare or through `macroexpand`) and the compile paths
+refuse when compiling. Accumulating into the same `into` variable twice is one binding, not a
+duplicate. A repeat inside one destructuring pattern is refused for `for` and `with` alike;
+SBCL accepts `with (x . x)` (probed 2026-12-27). A valid loop expands byte-identically.
+Pins: `LispEvaluatorTest#evalLoopDuplicateVariableIsProgramError`; ANSI `iteration` loop.2.14/.15,
+.3.14/.15, .4.6-.8, .5.error.1-.4, .6.error.1-.5, .8.error.1/.2, .9.10/.11/.27/.28/.37/.38,
+.10.9/.10/.37/.38/.57/.58/.85/.86.
+**`always`/`never`/`thereis` beside an accumulation without `into`** is refused the same way in
+either clause order (SBCL 2.2.9: "not permitted with anonymous collectors"); with `into` they
+run (normal completion answers t for `always`/`never`, nil for `thereis`; an early exit answers
+the exit value and skips `finally`). `LispEvaluatorTest#evalLoopThereisAlwaysNever`.
+
 ## Tests
 `LispEvaluatorTest#evalLoopVariableKeepsLastValueAfterTermination`,
 `#evalLoopRepeatAndWhileAreClauseOrdered`, `#evalLoopSequentialDriverStepping`; ci-spec
