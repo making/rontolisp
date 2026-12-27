@@ -6,9 +6,10 @@ Done 2026-12-27 (four backends, `FormatRendererTest.directiveAnswersMatchTheSbcl
 `staticAndRuntimeRenderingAgree`, `userFunctionDirectiveCallsTheNamedFunction`): a ratio under
 `~b`/`~o`/`~x`/`~nr`, `~/name/` prefix parameters, the leading zero of `~w,dF` where it does not
 fit, and `~,dE` past 17 significant digits (shortest digits padded; both paths route it to
-`%fmt-exp-field`). Sizes on the same worktree path (raw / gzip -9): hello-clack 213670/115696 ->
-213806/115749 (+136/+53), hello-ningle 672838/326623 -> 672888/326599 (+50/-24), httpbin
-73504/38303 -> unchanged, spring-di 1034656/625655 -> unchanged.
+`%fmt-exp-field`). Sizes on the same worktree path against origin/integration d9e8fb08c6 (raw / gzip -9):
+hello-clack 165520/92992 -> 165689/93068 (+169/+76), hello-ningle 617590/299751 ->
+617676/299677 (+86/-74), httpbin 72923/37945 -> unchanged, spring-di 1034656/625655 ->
+unchanged. Not pushed: hello-clack and hello-ningle grow.
 
 What is still left, the same on all four backends:
 
