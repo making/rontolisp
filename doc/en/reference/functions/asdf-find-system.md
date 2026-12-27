@@ -11,7 +11,8 @@ keyword or symbol designator (a symbol downcases, a string stays verbatim).
 
 A name nothing registered is searched for, on the interpreter, as a load searches
 ([`asdf:*system-definition-search-functions*`](asdf-system-definition-search-functions.md)): the `.asd`
-runs and registers what it defines, and nothing is downloaded or loaded. A name still
+runs and registers what it defines, and nothing is downloaded or loaded but the
+`:defsystem-depends-on` systems that define a class it names. A name still
 unknown signals `asdf:missing-component`, unless `error-p` is nil — then the answer is
 `nil`, the probe shape libraries use (`(asdf:find-system name nil)` guarding a
 `load-system`). An error while the `.asd` loads is an
@@ -39,7 +40,16 @@ over them all work.
 Works on all four backends. The interpreter answers from its live system
 registry; a compiled program carries the registry that was spliced at compile
 time, so `find-system` knows exactly the systems the program loaded (plus every
-`defsystem` the `.asd`s declared). A literal
+`defsystem` the `.asd`s declared), ahead of their load too.
+
+A top-level `(asdf:find-system NAME)` with a literal name and no `error-p`, alone or as
+the value of a `defvar` or `defparameter`, reads the `.asd` at compile time and splices the
+`:defsystem-depends-on` systems the interpreter loads there. A nested or computed call
+ahead of the load splices nothing. If a `:defsystem-depends-on` system defines the
+system's class, such a call answers an instance none of the class's methods has run on,
+and after the load `find-system` answers a new instance.
+
+A literal
 `(asdf:system-source-directory (asdf:find-system 'lib nil))` still folds to a
 literal namestring at compile time, so the bundled-data-file idiom needs no
 runtime registry.

@@ -227,8 +227,8 @@ that method; a redefined method's first body never ran). The interpreter regener
 - **The reach is by mention**, on package-less names, plus `IMPLICIT_CALLS` for operators lowered
   later. A form reaching `funcall`/`apply`/`mapcar`/... counts for every generic an earlier form
   mentioned. Wider than the truth costs a generation and, for an instance made before its `defclass`
-  form, a method: that instance meets the earliest table. The compile path's ASDF registry makes such
-  instances (`.kb/asdf.md`, "Classes loaded code defines").
+  form, a method: that instance meets the earliest table. The compile path's ASDF registry drops such
+  an instance once its class's system has loaded (`.kb/asdf.md`, "When the registry holds a system").
 - **What the walk puts behind a definition runs nothing** (`runs`): `%generic-defined-again`,
   `%find-class-defined`. The latter names the class behind each `defclass` of a program with a
   run-time `(setf find-class)`, which every program evaluating a form it read carries

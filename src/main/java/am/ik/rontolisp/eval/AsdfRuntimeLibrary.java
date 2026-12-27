@@ -556,14 +556,17 @@ public final class AsdfRuntimeLibrary {
 	 * {@code asdf:load-system}/{@code ql:quickload} ("already spliced" is a nil no-op,
 	 * anything else the call-time error the nested forms always were), the component load
 	 * and the recorded test-op wiring. It also drops {@code LoadInliner}'s component
-	 * brackets from a program that defines no {@code asdf:perform} method.
+	 * brackets from a program that defines no {@code asdf:perform} method, and the
+	 * registry marks no form of the program can observe ({@link AsdfRegistryMarks}).
 	 * @param program the inlined and folded top-level forms
 	 * @param systems the registry of every system the inline pass parsed
 	 * @param loadedSystems the names of the systems it actually spliced
-	 * @return the program with the asdf runtime spliced, or {@code program} unchanged
+	 * @param foundSystems the names of the systems it spliced what a literal
+	 * {@code find-system} loads for
+	 * @return the program with the asdf runtime spliced, or without its marks alone
 	 */
 	public static List<LispVal> process(List<LispVal> program, Map<String, AsdfSystems.LispSystem> systems,
-			Set<String> loadedSystems) {
+			Set<String> loadedSystems, Set<String> foundSystems) {
 		// The component brackets LoadInliner put around every spliced component matter
 		// only to a program that defines an asdf:perform method (the compilers lower
 		// them once its forms are expanded, SplicedComponentGroups); every other program
@@ -573,6 +576,8 @@ public final class AsdfRuntimeLibrary {
 		if (!performMethods) {
 			program = SplicedComponentGroups.stripComponentMarkers(program);
 		}
+		AsdfRegistryMarks marks = AsdfRegistryMarks.of(program);
+		program = marks.program();
 		Set<String> mentioned = mentionedMembers(program);
 		Definitions defined = definitions();
 		boolean referenced = mentioned.stream()
@@ -581,7 +586,10 @@ public final class AsdfRuntimeLibrary {
 			return program;
 		}
 		boolean metadata = mentioned.stream().anyMatch(METADATA_READERS::contains);
-		LoadedNames loaded = loadedClassNames(systems, loadedSystems);
+		Set<String> instantiated = new HashSet<>(loadedSystems);
+		instantiated.addAll(foundSystems);
+		AsdfRegistryMarks.Lowered lowered = marks.lower(mentioned, systems, instantiated);
+		LoadedNames loaded = loadedClassNames(systems, instantiated);
 		List<LispVal> out = new ArrayList<>(coreForms());
 		boolean searches = mentioned.stream().anyMatch(searchMembers()::contains);
 		if (searches) {
@@ -591,11 +599,11 @@ public final class AsdfRuntimeLibrary {
 		stubs.addAll(loaded.asdfMembers());
 		out.addAll(stubsFor(stubs));
 		out.add(registryDefvar(systems, loadedSystems, metadata));
-		out.addAll(seamForms());
+		out.addAll(seamForms(lowered));
 		out.add(searchAtRunTimeDefun(searches));
 		out.add(testOpEdgesDefun(systems, loadedSystems));
 		out.add(recordedTestOpDefun(systems, loadedSystems));
-		out.addAll(program);
+		out.addAll(lowered.program());
 		// Behind the program: they name classes its packages define.
 		out.add(makeSystemDefun(loaded.systems()));
 		out.add(reinitializeSystemDefun(loaded.systems()));
@@ -649,12 +657,11 @@ public final class AsdfRuntimeLibrary {
 
 	}
 
-	private static LoadedNames loadedClassNames(Map<String, AsdfSystems.LispSystem> systems,
-			Set<String> loadedSystems) {
+	private static LoadedNames loadedClassNames(Map<String, AsdfSystems.LispSystem> systems, Set<String> instantiated) {
 		Set<String> systemClasses = new LinkedHashSet<>();
 		Set<AsdfSystems.LoadedClass> componentClasses = new LinkedHashSet<>();
 		for (AsdfSystems.LispSystem system : systems.values()) {
-			if (!loadedSystems.contains(system.name())) {
+			if (!instantiated.contains(system.name())) {
 				continue;
 			}
 			if (system.loadedClasses().system() != null) {
@@ -663,6 +670,13 @@ public final class AsdfRuntimeLibrary {
 			collectLoadedClasses(system.tree().children(), componentClasses);
 		}
 		return new LoadedNames(systemClasses, componentClasses);
+	}
+
+	/** Whether the system or a component of it is of a class loaded code defines. */
+	static boolean namesLoadedClasses(AsdfSystems.LispSystem system) {
+		Set<AsdfSystems.LoadedClass> componentClasses = new HashSet<>();
+		collectLoadedClasses(system.tree().children(), componentClasses);
+		return system.loadedClasses().system() != null || !componentClasses.isEmpty();
 	}
 
 	private static void collectLoadedClasses(List<AsdfSystems.ComponentNode> nodes,
@@ -1076,6 +1090,67 @@ public final class AsdfRuntimeLibrary {
 		}
 		return cached;
 	}
+
+	/**
+	 * The compile-seam defuns of a program that observes its registry being filled:
+	 * {@link #seamForms()} over a table that starts without what the marks bring, and the
+	 * functions the marks call. Those of any other program are the fixed ones.
+	 */
+	private static List<LispVal> seamForms(AsdfRegistryMarks.Lowered marks) {
+		List<LispVal> forms = new ArrayList<>(seamForms());
+		if (!marks.unregistered().isEmpty()) {
+			forms.replaceAll(form -> defines(form, "%ASDF-CLEARED%")
+					? namesDefvar("%ASDF-CLEARED%", marks.unregistered()) : form);
+			forms.addAll(LispReader.readAllFromString(NOTE_REGISTERED, Features.INTERPRETER));
+		}
+		if (!marks.unloaded().isEmpty()) {
+			forms.removeIf(form -> defines(form, LispNames.ASDF_SYSTEM_RECORD_INTERNAL));
+			forms.add(namesDefvar("%ASDF-UNLOADED%", marks.unloaded()));
+			forms.addAll(LispReader.readAllFromString(NOTE_LOADED, Features.INTERPRETER));
+		}
+		if (marks.dropsInstances()) {
+			forms.addAll(LispReader.readAllFromString(DROP_INSTANCES, Features.INTERPRETER));
+		}
+		return forms;
+	}
+
+	private static boolean defines(LispVal form, String name) {
+		return form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol defined && name.equals(defined.name());
+	}
+
+	private static LispVal namesDefvar(String variable, List<String> names) {
+		return list(new LispSymbol(LispNames.DEFVAR), new LispSymbol(variable), list(new LispSymbol(LispNames.QUOTE),
+				list(names.stream().map(LispString::new).toArray(LispVal[]::new))));
+	}
+
+	// The marks' half of the seam (AsdfRegistryMarks). A system not registered yet is one
+	// %asdf-cleared% names: a find-system registers it, and nothing else sees it. A
+	// nested load asks the table itself, so it stays the no-op it is ahead of the
+	// splice.
+	private static final String NOTE_REGISTERED = """
+			(defun %asdf-note-registered (names)
+			  (setq %asdf-cleared%
+			        (remove-if (lambda (name) (member name names :test #'equal)) %asdf-cleared%)))
+			""";
+
+	private static final String NOTE_LOADED = """
+			(defun %asdf-system-record (key)
+			  (let ((rec (if (member key %asdf-cleared% :test #'equal)
+			                 nil
+			                 (%asdf-baked-record key))))
+			    (if (and rec (member key %asdf-unloaded% :test #'equal))
+			        (append (subseq rec 0 4) (cons nil (nthcdr 5 rec)))
+			        rec)))
+			(defun %asdf-note-loaded (names)
+			  (setq %asdf-unloaded% (remove (car names) %asdf-unloaded% :test #'equal)))
+			""";
+
+	private static final String DROP_INSTANCES = """
+			(defun %asdf-drop-instances (names)
+			  (when %asdf-instances%
+			    (dolist (name names) (remhash name %asdf-instances%))))
+			""";
 
 	// The compile-path halves of the seam: the record defuns over the baked table, the
 	// runtime load forms and the component load of the operation protocol (the

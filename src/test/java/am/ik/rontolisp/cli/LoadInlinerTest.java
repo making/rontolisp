@@ -41,26 +41,34 @@ class LoadInlinerTest {
 	@Test
 	void aProgramCarriesOnlyTheStubsAndMetadataItNames() {
 		Map<String, String> files = Map.of("sq.asd", "(defsystem :sq :description \"Squares\")");
-		String plain = inline("(asdf:load-system :sq) (print (asdf:find-system :sq))", files).stream()
+		java.util.function.Function<String, String> spliced = source -> inline(source, files).stream()
 			.map(LispVal::print)
 			.collect(java.util.stream.Collectors.joining(" "));
-		assertThat(plain).contains("ASDF:FIND-SYSTEM")
+		assertThat(spliced.apply("(asdf:load-system :sq) (print (asdf:find-system :sq))")).contains("ASDF:FIND-SYSTEM")
 			.doesNotContain("ASDF:TRAVERSE")
 			.doesNotContain("Squares")
 			.doesNotContain("SYSTEM-DEFINITION-SEARCH-FUNCTIONS");
-		assertThat(inline("(print asdf:*system-definition-search-functions*)", files).stream()
-			.map(LispVal::print)
-			.collect(java.util.stream.Collectors.joining(" "))).contains("SYSDEF-SOURCE-REGISTRY-SEARCH");
+		assertThat(spliced.apply("(print asdf:*system-definition-search-functions*)"))
+			.contains("SYSDEF-SOURCE-REGISTRY-SEARCH");
 		// The name, in the spelling of a package using asdf; the superclass it needs.
-		String naming = inline("""
+		assertThat(spliced.apply("""
 				(asdf:load-system :sq)
 				(defpackage :user-of-asdf (:use :cl :asdf))
 				(in-package :user-of-asdf)
 				(print (system-description (find-system :sq)))
-				(print (traverse 'program-op "sq"))""", files).stream()
-			.map(LispVal::print)
-			.collect(java.util.stream.Collectors.joining(" "));
-		assertThat(naming).contains("Squares").contains("DEFMETHOD ASDF:TRAVERSE").contains("ASDF:IMAGE-OP");
+				(print (traverse 'program-op "sq"))""")).contains("Squares")
+			.contains("DEFMETHOD ASDF:TRAVERSE")
+			.contains("ASDF:IMAGE-OP");
+		// Where the registry gains a system, for what asks ahead of that.
+		assertThat(spliced.apply("(print (asdf:registered-systems)) (asdf:load-system :sq)"))
+			.contains("%ASDF-NOTE-REGISTERED (CL:QUOTE (\"sq\"))");
+		assertThat(spliced.apply("""
+				(defun systems () (asdf:registered-systems))
+				(asdf:load-system :sq)
+				(print (systems))""")).doesNotContain("%ASDF-NOTE-REGISTERED");
+		// The definition a literal find-system reads; one with an error-p only asks.
+		assertThat(spliced.apply("(asdf:find-system :sq)")).contains("((\"sq\" :SYSTEM");
+		assertThat(spliced.apply("(asdf:find-system :sq nil)")).doesNotContain("((\"sq\" :SYSTEM");
 	}
 
 	@Test

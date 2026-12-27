@@ -81,6 +81,12 @@ import org.junit.jupiter.api.AfterAll;
  * the symbol {@code asdf/interface::x} printing {@code asdf::x}.
  *
  * <p>
+ * And when the registry holds a system ({@code .kb/asdf.md}, "When the registry holds a
+ * system"): {@code registered-systems} answers what is registered where it is called, and
+ * a {@code find-system} ahead of the load of {@code meta-demo-classes} answers the
+ * instance the load leaves in place.
+ *
+ * <p>
  * And the component tree ({@code .kb/asdf.md}, "The component tree"):
  * {@code registry/tree-exercise.lisp} walks {@code meta-demo-tree}, and
  * {@code registry/meta-demo-tree.expected} is what SBCL 2.2.9's ASDF 3.3.1 prints for it.
@@ -130,11 +136,7 @@ class AsdfMetaobjectsE2eTest extends AsdfLibraryE2eSupport {
 			(print (kind-of (car (asdf:component-children (asdf:find-system "meta-demo")))))
 			(print (asdf:find-system :absent nil))
 			(print (list asdf:*user-cache* asdf::*asdf-version*))
-			;; A compile path registered what the surface below loads while it spliced.
-			(print (remove-if (lambda (name)
-			                    (or (search "central" name) (search "made" name) (search "late" name)
-			                        (search "classes" name) (search "tree" name) (search "registry" name)))
-			                  (asdf:registered-systems)))
+			(print (asdf:registered-systems))
 			(defun nested-load () (asdf:load-system "meta-demo"))
 			(nested-load)
 			(print :nested-load-ok)
@@ -261,7 +263,14 @@ class AsdfMetaobjectsE2eTest extends AsdfLibraryE2eSupport {
 						(asdf:load-system "meta-demo-late")
 						(print (late-fn))
 						(asdf:operate 'asdf:test-op "meta-demo")
+						(defun find-named (name) (asdf:find-system name))
+						(defvar *early* (find-named "meta-demo-classes"))
+						(print (asdf:component-name *early*))
+						(defvar *classes* (asdf:find-system "meta-demo-classes"))
+						(print (list (classes-tool::package-of *classes*) (asdf:component-loaded-p *classes*)))
 						(asdf:load-system "meta-demo-classes")
+						(print (list (classes-tool::package-of *classes*) (asdf:component-loaded-p *classes*)
+						             (eq *classes* (asdf:find-system "meta-demo-classes"))))
 						(let ((s (asdf:find-system "meta-demo-classes")))
 						  (print (list (class-name (class-of s)) (classes-tool::package-of s) (asdf:system-license s)))
 						  (print (mapcar (lambda (c)
@@ -326,7 +335,8 @@ class AsdfMetaobjectsE2eTest extends AsdfLibraryE2eSupport {
 			"(T NIL T NIL)", "T", "T", "(NIL NIL)", "NIL", "(\"foo\" \"Foo\" \"a\" \"a\")", "NIL", "NIL",
 			"\"meta-demo-nowhere\"", "(T T T T T T)", ":DEMO-PLAN", ":NOT-IMPLEMENTED", ":REFUSED",
 			"(T \"meta-demo:main\" \"bin/meta-demo\" NIL)", ":REFUSED", ":MADE", ":LATE", "\"testing meta-demo/tests\"",
-			"T", "3", "(CLASSES-TOOL:TOOL-SYSTEM \"META-DEMO-CLASSES\" \"From the class\")",
+			"T", "3", "\"meta-demo-classes\"", "(\"META-DEMO-CLASSES\" NIL)", "(\"META-DEMO-CLASSES\" T T)",
+			"(CLASSES-TOOL:TOOL-SYSTEM \"META-DEMO-CLASSES\" \"From the class\")",
 			"((\"classes-plain\" CLASSES-TOOL::LOGGED-FILE \"lisp\" \"classes-plain.lisp\")"
 					+ " (\"classes-typed\" ASDF::TYPED-FILE \"tl\" \"classes-typed.tl\")"
 					+ " (\"classes-data\" ASDF::DATA-FILE \"dat\" \"classes-data.dat\")"

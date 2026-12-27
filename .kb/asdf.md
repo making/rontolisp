@@ -34,7 +34,8 @@ an absent name stops the whole file at READ, even on a line never reached (prove
   search (`centralRegistryDirs`); compile path: a folding top-level `push`/`pushnew`
   (`centralRegistryPush`) goes on `Ctx.centralRegistry`.
 - **`find-system` searches on the interpreter** (`locateSystem`): runs the `.asd`, downloads nothing,
-  loads no system. A compile path answers its baked table.
+  loads no system but the `:defsystem-depends-on` a class it names needs. A compile path answers its
+  baked table; a top-level literal one is read while splicing ("When the registry holds a system").
 - **Conditions**: `missing-component` / `missing-dependency` (`requiringSystem`); interpreter wraps a
   `.asd` error as `load-system-definition-error` (`%asdf-call-loading-definition`); compile path:
   `path: message`. A handler naming an ASDF class loads the runtime first (`handlesAsdfCondition`).
@@ -204,11 +205,7 @@ methods in the program too.
   `%mop-make-instance`'s computed-class gate stays off. A system is registered then
   `reinitialize-instance`d (`%asdf-reinitialize-system`), as `parse-defsystem` (hu.dwim.asdf's `:after`
   methods). `%asdf-set-metadata` does not overwrite initarg-set slots when the definition is silent.
-  **Residual**: the baked registry holds every system from the program's start, so `map-systems` or
-  `find-system` ahead of the `load-system` makes, and keeps, the instance before the class's forms ran.
-  Its `:after` method then misses it where a form between the `defclass` and the method can make an
-  instance (`.kb/clos.md`, "Method definitions take effect in program order"). Interpreter: `map-systems`
-  does not see the system yet, `find-system` loads its `:defsystem-depends-on` first.
+  One made ahead of the class's forms: "When the registry holds a system".
 - **A class the `.asd` itself defines**: the instance is of its nearest superclass outside the file
   (`programClass`, `noteEvaluated`).
 - **A deferred file** (`LoadedClass.deferred`, `:DEFERRED`): real ASDF never loads a test file while it
@@ -329,6 +326,36 @@ LOADED-P VERSION META ROOT)`.
   splices NOTHING), then `AsdfRuntimeLibrary.process` prepends `asdf.lisp` + `%asdf-registry%`. The
   `ASDF_LOAD_SYSTEM`/`QL_QUICKLOAD`/`ASDF_FIND_SYSTEM` compiler cases are only the no-pipeline fallback.
 - `asdf.lisp` and `asdf-exports.txt` need `resource-config.json` entries (native image).
+
+### When the registry holds a system (`eval.AsdfRegistryMarks`)
+The table is baked whole; the marks give a compiled program the interpreter's order.
+- **The marks** (`LoadInliner`, `%asdf-registry-mark`): where the interpreter registers each system (the
+  read of a `.asd`, an inline `defsystem`, `load-asd`) and where each load ends. While a definer the read
+  itself loaded is spliced, `Registrations.pending` holds back the systems the file defines after it.
+- **Lowered or dropped** (`AsdfRuntimeLibrary.process`): a mark a form ahead of it can observe becomes
+  `%asdf-note-registered` / `%asdf-note-loaded`, in an `eval-when` so that the macro-time image follows,
+  and the table starts without it: `%asdf-cleared%` (a `find-system` takes its name out) and
+  `%asdf-unloaded%`. No live mark: the program without marks, byte for byte (hello-clack, hello-ningle,
+  httpbin, spring-di, rove, prove, lass; 2026-12-28). Live ones cost 1,076 / 437 B (raw / gzip -9) in a
+  68,225 B program of eight systems. A nested `load-system` asks the table itself.
+- **The reach is by mention** on package-less names over the program and the runtime, as
+  `MethodGenerations`' is. What runs: a form that defines nothing, a macro a definition uses, a spliced
+  component behind the first `perform` method. `find-system` and `find-component` observe nothing (they
+  register). cffi's `*foreign-structures-by-value*` names `asdf:operate`, so a program with cffi-grovel
+  or deploy carries calls it does not need (JVM only).
+- **An early instance of a loaded class** misses a method where a form between the `defclass` and the
+  method can make an instance (`.kb/clos.md`, "Method definitions take effect in program order"), so it is
+  dropped (`%asdf-drop-instances`) where the last definer's load ends; the next `find-system` makes one.
+- **A top-level literal `find-system`** (`AsdfSystems.findSystemName`: alone, or a `defvar`'s /
+  `defparameter`'s value) reads the definition and splices the definers that read loaded
+  (`LoadInliner.spliceFound`). Not with an `error-p`: that is a probe, and registering would turn
+  `(when (find-system "x" nil) (load-system "x"))` into the run-time load's error.
+- **Residuals**: after a nested or computed `find-system` ahead of the load, the definers have not loaded,
+  only that name is registered, and the object the program holds stays as made; ahead of an inline
+  `defsystem` or a `load-asd` it answers the record where the interpreter finds nothing. A definer only
+  another system of the `.asd` needs is spliced with that system.
+- Pinned by `AsdfMetaobjectsE2eTest` (all four),
+  `LoadInlinerTest#aProgramCarriesOnlyTheStubsAndMetadataItNames`.
 
 ### The component tree (i23, 2026-11-05)
 Children are real instances in definition order (djula, cl-dejavu, mcclim, swank-asdf, serapeum walk

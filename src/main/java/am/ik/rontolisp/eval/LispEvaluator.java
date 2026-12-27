@@ -8358,6 +8358,15 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Whether this image has loaded a system.
+	 * @param name the system's name
+	 * @return {@code true} once its load has ended
+	 */
+	public boolean hasLoadedSystem(String name) {
+		return this.loadedSystems.contains(name);
+	}
+
+	/**
 	 * Names the systems a compile path's program has loaded by the time this build image
 	 * answers about a class.
 	 * @param systems the compile path's loaded systems, in order, shared
