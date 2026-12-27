@@ -987,13 +987,9 @@ final class JvmIntFusionCompiler {
 		int owner;
 
 		Site(LispVal expr, JvmLispCompiler.Ctx ctx, Ordering ordering) {
-			collectAssignedNames(expr, this.assignedNames);
+			am.ik.rontolisp.macro.AssignedVariables.collect(expr, ctx.restartMode, this.assignedNames);
 			this.owner = ctx.siteOwner;
 			this.ordering = ordering;
-		}
-
-		private static void collectAssignedNames(LispVal form, Set<String> out) {
-			am.ik.rontolisp.macro.AssignedVariables.collect(form, out);
 		}
 
 	}

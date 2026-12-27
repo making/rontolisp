@@ -145,7 +145,12 @@ backend records the names a `defstruct` derives), this is checked only for a
 package made by `defpackage`/`make-package` that no source has been read into
 yet. A `defpackage` that runs at run time (inside a function
 body, or through `eval`) signals these as conditions a handler can catch; a
-top-level one fails at read/compile time. A `defpackage` naming a package that already
+top-level one fails at read/compile time. A malformed `defpackage` or `in-package`
+handed to `eval` gives the same condition on every backend: a wrong number of
+arguments (an `in-package` with a dotted tail included) is a `program-error`, a
+dotted clause or option list a `type-error` of `LIST` carrying the value that ends
+it, and an `(:import-from)`/`(:shadowing-import-from)` clause without a package
+name a `package-error`. A `defpackage` naming a package that already
 exists MODIFIES it (Common Lisp's rule): the clauses merge into what is there,
 which is what lets a library declare a package rontolisp has already seeded.
 Only `:local-nicknames` is stated in full by each definition: without the clause

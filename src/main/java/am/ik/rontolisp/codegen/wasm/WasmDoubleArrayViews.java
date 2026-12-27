@@ -105,7 +105,7 @@ final class WasmDoubleArrayViews {
 			if (assigned == null) {
 				assigned = new HashSet<>();
 				for (LispVal form : body) {
-					WasmLetCompiler.collectAssignedNames(form, assigned);
+					WasmLetCompiler.collectAssignedNames(form, ctx, assigned);
 				}
 			}
 			if (assigned.contains(name)) {

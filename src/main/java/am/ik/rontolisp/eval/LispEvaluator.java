@@ -10241,6 +10241,10 @@ public final class LispEvaluator {
 			return;
 		}
 		this.specialVars.add(name.name());
+		if (LispNames.DEFCONSTANT.equals(op.name())) {
+			// constantp knows the name from here on, its value unread (CLHS 3.2.3.1).
+			this.globalEnv.markConstant(name.name());
+		}
 		// (defvar name) with no value form leaves the name unbound; defvar assigns only
 		// when unbound, defparameter/defconstant always (re)assign.
 		boolean force = !LispNames.DEFVAR.equals(op.name());
@@ -10493,11 +10497,16 @@ public final class LispEvaluator {
 	 * what this implementation cannot do.
 	 */
 	private static LispEvalException rawEvaluationFailure(String className, LispCons form, RuntimeException raw) {
-		// The arm that indexes past its form reports the form's count.
-		String wrongCount = MacroCallShapes.problem(form);
-		LispEvalException failure = wrongCount == null ? rawEvaluationFailure(className, raw)
-				: LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, wrongCount);
-		if (wrongCount != null) {
+		// The arm that indexes past its form reports the form's count, and one that takes
+		// a
+		// piece of it for what it is not the form's shape.
+		String malformed = MacroCallShapes.problem(form);
+		if (malformed == null && !(raw instanceof IllegalArgumentException)) {
+			malformed = MacroCallShapes.misshapen(form);
+		}
+		LispEvalException failure = malformed == null ? rawEvaluationFailure(className, raw)
+				: LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, malformed);
+		if (malformed != null) {
 			failure.initCause(raw);
 		}
 		return failure;
@@ -12297,6 +12306,7 @@ public final class LispEvaluator {
 											this.restartRuntimeLoaded);
 									break dispatch;
 								case LispNames.HANDLER_CASE:
+									refuseMisshapen(cons);
 									if ((next = LispMacroExpander.expandNoErrorLambdaList(cons)) != null) {
 										break dispatch;
 									}
@@ -12309,6 +12319,7 @@ public final class LispEvaluator {
 									result = evalHandlerCase(cons, env);
 									break frame;
 								case LispNames.HANDLER_BIND:
+									refuseMisshapen(cons);
 									ensureWitLoadedForConditionClass(cons);
 									ensureAsdfConditionsFor(cons);
 									ensureConditionReportRuntimeLoaded();
@@ -13808,6 +13819,18 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Signals the {@code program-error} of a form with a place, a binding, a clause or a
+	 * local definition that is none.
+	 * @param cons the form
+	 */
+	private static void refuseMisshapen(LispCons cons) {
+		String misshapen = MacroCallShapes.misshapen(cons);
+		if (misshapen != null) {
+			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, misshapen);
+		}
+	}
+
+	/**
 	 * Notes on a call's head that no operator arm, macro or compiler macro claimed its
 	 * name ({@link CallNote}), once the name resolved to its binding in the global
 	 * function namespace.
@@ -13965,6 +13988,9 @@ public final class LispEvaluator {
 		if (memo == null) {
 			LispVal wrongCount = cons.car() instanceof LispSymbol head
 					? wrongCountCall(cons, head.name(), cons.properLength()) : null;
+			if (wrongCount == null) {
+				refuseMisshapen(cons);
+			}
 			expansion = wrongCount != null ? wrongCount : expander.apply(cons);
 			this.builtinMacroExpansions.put(cons, new BuiltinExpansion(expansion, noted, producers));
 		}
@@ -15675,6 +15701,7 @@ public final class LispEvaluator {
 	 * @param topLevel whether the form is in a top-level position
 	 */
 	private LispVal evalMacrolet(LispCons cons, Environment env, boolean topLevel) {
+		refuseMisshapen(cons);
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons || parts.get(1) instanceof LispNil)) {
 			throw new LispEvalException(LispNames.MACROLET + " expects a definition list");
@@ -17386,7 +17413,10 @@ public final class LispEvaluator {
 		if (designator instanceof LispSymbol sym) {
 			return functionValue(sym.name());
 		}
-		throw new LispEvalException(
+		if (designator instanceof LispNil || designator instanceof LispTrue) {
+			throw CellErrorException.undefinedFunction(designator.print());
+		}
+		throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 				LispNames.FUNCTION + " expects a function name or lambda expression, got " + designator.print());
 	}
 
@@ -17661,9 +17691,18 @@ public final class LispEvaluator {
 	 * current package no form named, so the slot holds the value of {@code *package*}.
 	 */
 	private LispEvalException packageError(RuntimeException refusal) {
-		if (refusal instanceof LispPackageException ex && ex.noDesignator() != null) {
-			return OperandTypeException.notOfType(ex.noDesignator(), OperandTypes.STRING_DESIGNATOR_TYPE,
-					LispNames.STRING);
+		if (refusal instanceof LispPackageException ex) {
+			if (ex.programFailure()) {
+				return LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						String.valueOf(ex.getMessage()));
+			}
+			if (ex.dottedTail() != null) {
+				return OperandTypeException.notOfType(ex.dottedTail(), new LispSymbol("LIST"), null);
+			}
+			if (ex.noDesignator() != null) {
+				return OperandTypeException.notOfType(ex.noDesignator(), OperandTypes.STRING_DESIGNATOR_TYPE,
+						LispNames.STRING);
+			}
 		}
 		String message = String.valueOf(refusal.getMessage());
 		String name = message.startsWith(NO_SUCH_PACKAGE) ? message.substring(NO_SUCH_PACKAGE.length()) : "";
@@ -19415,6 +19454,7 @@ public final class LispEvaluator {
 			}
 			bindings = LispMacroExpander.normalizeBindingList(bindingsCell.car());
 			if (!(bindings instanceof LispNil) && !(bindings instanceof LispCons)) {
+				refuseMisshapen(cons);
 				return null;
 			}
 			declared = declaredSpecials(bindingsCell.cdr(), false);

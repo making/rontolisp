@@ -197,6 +197,10 @@ final class TopLevelSplitter {
 			}
 			i++;
 		}
+		if (i < n && this.src.charAt(i) == '#' && Character.isDigit(this.src.charAt(i - 1))) {
+			// A #n# label reference is the whole datum, whatever follows it.
+			return i + 1;
+		}
 		if (i < n && (this.src.charAt(i) == '\'' || this.src.charAt(i) == '.' || this.src.charAt(i) == ',')) {
 			i++;
 		}

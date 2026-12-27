@@ -313,6 +313,16 @@ CHARACTERS (`#\H`, CLHS glossary). `:documentation`/`:size` ignored.
   `:shadow`/`:shadowing-import-from`/`:import-from`/`:intern` names pairwise disjoint, `:intern`
   vs `:export` too. Failures are `DefpackageException` (a `LispPackageException`) typed
   `PROGRAM_ERROR` or `PACKAGE_ERROR` (slot = the package being defined, as SBCL).
+  A dotted clause or option list is a `type-error` of `LIST` carrying the value that ends it
+  (`LispPackageException.dottedTail`, every backend; SBCL agrees); a wrong argument count --
+  `(defpackage)`, `(in-package)`, `(in-package :cl-user :cl)`, `(in-package . :cl-user)` -- is a
+  `program-error`, and so is `(:size . 1)` / `(:size 1 . 2)` (SBCL's program-error there).
+  `(:import-from)`/`(:shadowing-import-from)` with no package is a `package-error` of package `nil`
+  (SBCL: package `"NIL"`). Pinned by ci-spec `a-package-directive-below-the-top-level-or-handed-to-eval`.
+  The compiled `_eval` malformed check must not take the cdr of a dotted tail (`%eval-counted` /
+  `%eval-paired` count in a loop and answer "got a non-list", the JVM and WASM `malformedReturn`
+  tests the cons type first): before, a program carrying a malformed quoted form made
+  `(eval '(in-package . :cl-user))` a raw type-error on the JVM and a cast trap on WASM.
 - **A missing `:import-from` member is refused only for a SEALED source** (`PackageRegistry.sealed`:
   made by `defpackage`/`make-package`, never read into since). Once source minted a name in it
   (`PackageResolver.mint`; skipped under `exactCase` and for printer/helper probes) the check is off,
