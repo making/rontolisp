@@ -640,11 +640,9 @@ final class CompileFrontend {
 	 * definitions of implementation names already
 	 * ({@link LoadInliner#refuseClUserImplementationDefinitions}): it splices the ASDF
 	 * runtime, which defines such names, behind that
-	 * @param lowered whether the entry file is another language's than Common Lisp, whose
-	 * lowering makes the definitions: the pruner leaves them all
 	 */
 	record Loaded(List<LispVal> forms, Features features, SourceStandards standards, boolean lowersAtRunTime,
-			@Nullable LinkedDefinitions linked, boolean programChecked, boolean lowered) {
+			@Nullable LinkedDefinitions linked, boolean programChecked) {
 
 		/**
 		 * Forms read against every language's default standard.
@@ -662,7 +660,7 @@ final class CompileFrontend {
 		 * @param standards what the forms were read against
 		 */
 		Loaded(List<LispVal> forms, Features features, SourceStandards standards) {
-			this(forms, features, standards, false, null, false, false);
+			this(forms, features, standards, false, null, false);
 		}
 
 	}
@@ -676,7 +674,7 @@ final class CompileFrontend {
 		Options options = request.options();
 		Read read = read(request, runsOneThread(options));
 		Result result = expand(read.loaded(), options);
-		if (read.loaded().lowered()) {
+		if (read.lowered()) {
 			result = result.ofLoweredSource();
 		}
 		return read.image() == null ? result : result.lowersAtRunTime(read.image().encode());
@@ -686,10 +684,11 @@ final class CompileFrontend {
 	 * A program read for its target, every {@code (load ...)} inlined.
 	 *
 	 * @param loaded the forms and what they were read with
+	 * @param lowered whether the entry file is another language's than Common Lisp
 	 * @param image what a class lowering the program as it runs reads again, or
 	 * {@code null}
 	 */
-	private record Read(Loaded loaded, @Nullable RunTimeImage image) {
+	private record Read(Loaded loaded, boolean lowered, @Nullable RunTimeImage image) {
 	}
 
 	/**
@@ -863,7 +862,7 @@ final class CompileFrontend {
 			// evaluation of the forms before it left (.kb/readtables.md).
 			List<LispVal> loaded = LoadInliner.inlineSource(request.source(), files, options.baseDir(),
 					request.systemPath(), features, request.dists(), request.standards(), entryFile);
-			return new Read(new Loaded(loaded, features, request.standards(), false, null, true, false), null);
+			return new Read(new Loaded(loaded, features, request.standards(), false, null, true), false, null);
 		}
 		List<LispVal> read;
 		RunTimeImage image = null;
@@ -887,7 +886,7 @@ final class CompileFrontend {
 		// The other languages have no *load-truename* to answer.
 		List<LispVal> loaded = LoadInliner.inline(read, files, options.baseDir(), request.systemPath(), features,
 				request.dists(), request.standards(), null);
-		return new Read(new Loaded(loaded, features, request.standards(), image != null, null, true, true), image);
+		return new Read(new Loaded(loaded, features, request.standards(), image != null, null, true), true, image);
 	}
 
 	// Whether the module's sockets are its host's: --host-sockets on a --no-wasi wasm-GC
@@ -1195,10 +1194,10 @@ final class CompileFrontend {
 			expanded = CurrentPackageIntern.rewrite(expanded);
 		}
 		UserMacroRows macroRows = new RewrittenRows(macros[0], leavesClUser);
-		// What the program defines and never reaches goes ahead of the splices, each of
-		// which takes what the program names (LibraryDefunPruner.pruneAhead). A WIT
-		// world's exports are named below only.
-		if (!dynamic && !noPrune && !input.lowered() && !WitExportInliner.usesWitExport(expanded)) {
+		// What the systems the program loads define and it never reaches goes ahead of
+		// the splices, each of which takes what the program names
+		// (LibraryDefunPruner.pruneAhead). A WIT world's exports are named below only.
+		if (!dynamic && !noPrune && !WitExportInliner.usesWitExport(expanded)) {
 			expanded = LibraryDefunPruner.pruneAhead(expanded, macroRows);
 		}
 		// RegexLibrary right OUTSIDE the front ends' libraries too: the engine is named
@@ -1289,14 +1288,12 @@ final class CompileFrontend {
 		// the "unbound" direction is decided; the compilers run the pass again once the
 		// spellings are canonical.
 		program = CompileTimeBoundp.fold(program, dynamic, false);
-		// Drop the definitions nothing live reaches, the libraries' and a Common Lisp
-		// program's own (the AST tree-shaker; see LibraryDefunPruner). Another
-		// language's stay: its front end lowers what the program reaches, and dropping
-		// more moves no wasm module. Skipped under --dynamic (late binding
+		// Drop spliced library definitions unreachable from the user program (the AST
+		// tree-shaker; see LibraryDefunPruner). Skipped under --dynamic (late binding
 		// can resolve any name at runtime) and --no-prune (the explicit escape hatch) --
 		// but the ASDF provenance markers the pruner reads are dropped either way, so
 		// those two flags emit the artifact they emitted before the markers existed.
-		program = (!dynamic && !noPrune) ? LibraryDefunPruner.prune(program, !input.lowered())
+		program = (!dynamic && !noPrune) ? LibraryDefunPruner.prune(program)
 				: LibraryDefunPruner.stripSystemMarkers(program);
 		// --optimize=closed on a --no-wasi module or a component: the start-up of a Java
 		// program -- its top-level forms, its static initialization, main -- runs here,

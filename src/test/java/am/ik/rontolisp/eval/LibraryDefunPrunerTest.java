@@ -409,48 +409,14 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void theProgramsOwnDeadDefinitionsGoUnlessALiveFormMakesNames() {
-		// A definition whose initform runs something stays, and so does whatever a live
-		// form can reach by a name it makes out of data: the program calls its own
-		// functions so. What only a dead form makes reaches nothing.
-		String definitions = """
-				(defvar *count* 0)
-				(defvar *counted* (incf *count*))
-				(defparameter *unread* (list 1 2))
-				(defstruct vertex x)
-				(defclass shape () ())
-				(defgeneric area (shape))
-				(defmethod area ((shape shape)) (vertex-x (make-vertex :x 1)))
-				(defmethod print-object ((shape shape) stream) (princ "shape" stream))
-				(define-condition unmet (error) ())
-				(defun dead (x) (area (make-instance 'shape)) (error 'unmet) (eval (read)) (load x))
-				(defun |small| () 1)
-				(defun live () 2)
-				""";
-		Function<String, List<String>> surviving = entry -> survivingHeads(
-				CompileFrontendAccess.withSystemPath(definitions + entry, List.of(), true, false).forms())
-			.stream()
-			.filter(head -> head.matches("DEF.* (\\*COUNT\\*|\\*COUNTED\\*|\\*UNREAD\\*|VERTEX|SHAPE|AREA|PRINT-OBJECT"
-					+ "|UNMET|DEAD|small|LIVE|TOTAL)"))
-			.toList();
-		assertThat(surviving.apply("(print (live))")).containsExactly("DEFVAR *COUNT*", "DEFVAR *COUNTED*",
-				"DEFUN LIVE");
-		assertThat(surviving.apply("(print (funcall (intern \"small\")))")).containsExactly("DEFVAR *COUNT*",
-				"DEFVAR *COUNTED*", "DEFUN small");
-		assertThat(surviving.apply("(area (make-instance 'shape))")).containsExactly("DEFVAR *COUNT*",
-				"DEFVAR *COUNTED*", "DEFSTRUCT VERTEX", "DEFCLASS SHAPE", "DEFGENERIC AREA", "DEFMETHOD AREA",
-				"DEFMETHOD PRINT-OBJECT");
-		assertThat(surviving.apply("(print (list #(1 (|small|)) #S(VERTEX :X LIVE)))"))
-			.containsExactly("DEFVAR *COUNT*", "DEFVAR *COUNTED*", "DEFSTRUCT VERTEX", "DEFUN small", "DEFUN LIVE");
-		for (String entry : List.of("(funcall (intern (string-upcase (read-line))))", "(funcall (read))",
-				"(do-symbols (s) (when (fboundp s) (funcall s)))",
-				"(loop :for s :being :the :symbols :do (when (fboundp s) (funcall s)))",
-				"(defun total (l) (length l)) (rontolisp:wasm-export 'total :params '(:s-expr) :returns :int)")) {
-			assertThat(surviving.apply(entry)).as(entry)
-				.contains("DEFVAR *COUNT*", "DEFVAR *COUNTED*", "DEFPARAMETER *UNREAD*", "DEFSTRUCT VERTEX",
-						"DEFCLASS SHAPE", "DEFGENERIC AREA", "DEFMETHOD AREA", "DEFMETHOD PRINT-OBJECT",
-						"DEFINE-CONDITION UNMET", "DEFUN DEAD", "DEFUN small", "DEFUN LIVE");
-		}
+	void theUsersOwnDefinitionsAreNeverPrunedEvenWhenUnreachable() {
+		// The entry program is the root set: only what LoadInliner spliced is prunable.
+		List<String> names = systemDefinedNames("""
+				(asdf:load-system :demo)
+				(defun unreferenced-user-function () 1)
+				(print (demo:used))
+				""", demoSystem("(defun used () 1)\n(defun unused () 2)"));
+		assertThat(names).contains("UNREFERENCED-USER-FUNCTION").doesNotContain("UNUSED");
 	}
 
 	@Test
@@ -472,20 +438,25 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void anUninternedDesignatorAndAWholeStringLiteralKeepTheirThirdPartyTarget() {
+	void anUninternedDesignatorAWholeStringLiteralAndALiteralsElementKeepTheirThirdPartyTarget() {
 		// (string '#:foo) / (find-symbol "FOO" :pkg) name a symbol without naming its
 		// package, and find-symbol is folded at codegen time -- after this pass -- so the
-		// designator is the only trace of the call it becomes.
+		// designator is the only trace of the call it becomes. An element of a vector and
+		// a slot of a structure name one as an element of a quoted list does.
 		List<String> names = systemDefinedNames("""
 				(asdf:load-system :demo)
 				(print (funcall (intern (concatenate 'string "DEMO:" (string '#:by-designator)))))
 				(print (find-symbol "BY-STRING" :demo))
+				(defstruct vertex x)
+				(print (list #(1 (demo::by-element)) #S(vertex :x demo::by-slot)))
 				""", demoSystem("""
 				(defun by-designator () 1)
 				(defun by-string () 2)
-				(defun neither () 3)
+				(defun by-element () 3)
+				(defun by-slot () 4)
+				(defun neither () 5)
 				"""));
-		assertThat(names).contains("BY-DESIGNATOR", "BY-STRING").doesNotContain("NEITHER");
+		assertThat(names).contains("BY-DESIGNATOR", "BY-STRING", "BY-ELEMENT", "BY-SLOT").doesNotContain("NEITHER");
 	}
 
 	@Test
@@ -733,17 +704,14 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void aMetaclassProtocolMethodHasNoGenericGate() {
-		// The ensure-class driver calls the metaclass protocol generics itself, with no
-		// textual reference in the program -- postmodern's dao-class slot methods were
-		// pruned, so every DAO slot became a standard one on the compile paths ("Class
-		// FRUIT has a key that is not also a slot"). Like a CL protocol name, only the
-		// specializer gates such a method.
-		List<String> heads = systemSurvivingHeads("""
-				(asdf:load-system :demo)
-				(defclass thing () ((x :initarg :x)) (:metaclass demo::meta))
-				(print (make-instance 'thing :x 1))
-				""", demoSystem("""
+	void aMetaclassProtocolMethodIsCalledByTheRuntimeOfAMetaclassClass() {
+		// The runtime of a (:metaclass ...) class is injected after this pass, and no
+		// form
+		// spells what it calls -- postmodern's dao-class slot methods were pruned, so
+		// every DAO slot became a standard one on the compile paths ("Class FRUIT has a
+		// key that is not also a slot"). A program with no such class calls none of them,
+		// the closer-mop shim's own included.
+		String methods = """
 				(defclass meta (standard-class) ())
 				(defclass dead-meta (standard-class) ())
 				(defmethod closer-mop:validate-superclass ((c meta) (s standard-class)) t)
@@ -753,12 +721,28 @@ class LibraryDefunPrunerTest {
 				  (declare (ignore initargs)) (call-next-method))
 				(defmethod closer-mop:compute-effective-slot-definition ((c meta) name slots)
 				  (declare (ignore name slots)) (call-next-method))
+				(defmethod closer-mop:compute-slots :around ((c meta)) (call-next-method))
+				(defmethod closer-mop:slot-value-using-class ((c meta) object slot)
+				  (declare (ignore object slot)) (call-next-method))
+				(defmethod (setf closer-mop:slot-value-using-class) (value (c meta) object slot)
+				  (declare (ignore value object slot)) (call-next-method))
 				(defmethod closer-mop:effective-slot-definition-class ((c dead-meta) &rest initargs)
 				  (declare (ignore initargs)) (call-next-method))
-				"""));
-		assertThat(heads.stream().filter(head -> head.startsWith("DEFMETHOD "))).containsExactlyInAnyOrder(
-				"DEFMETHOD VALIDATE-SUPERCLASS", "DEFMETHOD DIRECT-SLOT-DEFINITION-CLASS",
-				"DEFMETHOD EFFECTIVE-SLOT-DEFINITION-CLASS", "DEFMETHOD COMPUTE-EFFECTIVE-SLOT-DEFINITION");
+				""";
+		assertThat(systemSurvivingHeads("""
+				(asdf:load-system :demo)
+				(defclass thing () ((x :initarg :x)) (:metaclass demo::meta))
+				(print (make-instance 'thing :x 1))
+				""", demoSystem(methods)).stream().filter(head -> head.startsWith("DEFMETHOD ")))
+			.containsExactlyInAnyOrder("DEFMETHOD VALIDATE-SUPERCLASS", "DEFMETHOD DIRECT-SLOT-DEFINITION-CLASS",
+					"DEFMETHOD EFFECTIVE-SLOT-DEFINITION-CLASS", "DEFMETHOD COMPUTE-EFFECTIVE-SLOT-DEFINITION",
+					"DEFMETHOD COMPUTE-SLOTS", "DEFMETHOD SLOT-VALUE-USING-CLASS",
+					"DEFMETHOD (SETF SLOT-VALUE-USING-CLASS)");
+		assertThat(systemSurvivingHeads(
+				"(asdf:load-system :closer-mop) (asdf:load-system :demo) (print (find-class 'demo::meta))",
+				demoSystem(methods)))
+			.contains("DEFCLASS META")
+			.noneMatch(head -> head.startsWith("DEFMETHOD "));
 	}
 
 	@Test
@@ -898,7 +882,8 @@ class LibraryDefunPrunerTest {
 		// The shims: usocket, with the %usock-guard edge to %usock-resignal;
 		// bordeaux-threads, with the edges of with-lock-held's expansion; the
 		// trivial-gray-streams adapter, whose methods specialize on its own classes and
-		// are defined on rontolisp's generics.
+		// are defined on rontolisp's generics. The class registry finds bordeaux-threads'
+		// timeout by its member.
 		Map<String, String> files = Map.of("netapp.asd", """
 				(defsystem :netapp
 				  :depends-on (:usocket :bordeaux-threads :trivial-gray-streams)
@@ -911,16 +896,18 @@ class LibraryDefunPrunerTest {
 				(defmethod trivial-gray-streams:stream-write-char ((stream counting) character) character)
 				(defun connect ()
 				  (bordeaux-threads:with-lock-held (*lock*) (usocket:socket-connect "127.0.0.1" 1234)))
-				(defun counted () (write-char #\\a (make-instance 'counting)))
+				(defun counted ()
+				  (handler-case (write-char #\\a (make-instance 'counting)) (timeout () nil)))
 				""");
 		assertThat(systemSurvivingHeads("(asdf:load-system :netapp) (netapp:connect)", files))
 			.contains("DEFUN SOCKET-CONNECT", "DEFUN %USOCK-RESIGNAL", "DEFUN %USOCK-FAILED", "DEFUN ACQUIRE-LOCK",
 					"DEFUN RELEASE-LOCK")
 			.doesNotContain("DEFUN SOCKET-CLOSE", "DEFUN GET-PEER-ADDRESS", "DEFUN MAKE-SEMAPHORE",
-					"DEFSTRUCT SEMAPHORE", "DEFCLASS FUNDAMENTAL-STREAM", "DEFMETHOD STREAM-WRITE-CHAR");
+					"DEFSTRUCT SEMAPHORE", "DEFINE-CONDITION TIMEOUT", "DEFCLASS FUNDAMENTAL-STREAM",
+					"DEFMETHOD STREAM-WRITE-CHAR");
 		assertThat(systemSurvivingHeads("(asdf:load-system :netapp) (netapp:counted)", files))
 			.contains("DEFCLASS FUNDAMENTAL-CHARACTER-OUTPUT-STREAM", "DEFMETHOD STREAM-WRITE-CHAR",
-					"DEFUN %GRAY-WRITE-CHAR-DISPATCH")
+					"DEFUN %GRAY-WRITE-CHAR-DISPATCH", "DEFINE-CONDITION TIMEOUT")
 			.doesNotContain("DEFUN ACQUIRE-LOCK", "DEFUN SOCKET-CONNECT", "DEFMETHOD STREAM-READ-BYTE");
 	}
 

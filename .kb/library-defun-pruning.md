@@ -1,17 +1,17 @@
 # Library defun pruning (AST tree-shaking) + constant-pool deduplication
 
 1. **`LibraryDefunPruner`** (`am.ik.rontolisp.eval`): an AST-level pre-pass dropping the
-   definitions no live form reaches -- the bundled libraries', a system's and the program's own --
-   before the compilers' Pass 1. The library pre-passes splice each library WHOLE, the
+   library definitions no live form reaches -- the bundled libraries' and a system's, a shim
+   included -- before the compilers' Pass 1. The library pre-passes splice each library WHOLE, the
    `--optimize` shakers can only trim after a full serialization, and the gates between read what
-   is still there.
+   is still there. The program's own definitions all stay (Part 3).
 2. **`ConstantPool` deduplication** (`am.ik.jvm`): the pool builder returns the existing entry
    when an identical constant is added again.
 
 ## Where it runs, and what is prunable
-**Twice.** `pruneAhead(program, macroRows)` right behind the macro pass, for the program's own
-definitions and the third-party systems' ("The pass ahead" below), and
-`prune(program, own)` at the END of the compile-path splice chain:
+**Twice.** `pruneAhead(program, macroRows)` right behind the macro pass, for the third-party
+systems' definitions ("The pass ahead" below), and `prune(program)` at the END of the
+compile-path splice chain:
 `RontoLispCli.compileToFile` (skipped under `--dynamic` and `--no-prune`, both flags of
 `CliOptionTable`) and `RontoPlayground.compileJvm`/`compileWasm`
 (the same `CompileFrontend.expand`, through `cli/PlaygroundFrontend`).
@@ -58,24 +58,34 @@ definition needs a program that uses it.
 - **`rontolisp::%raw-failure` and its two siblings must stay with their callers**: the wasm
   backend asks only whether the first exists (`LispMacroExpander.signalsRawFailures`) and
   otherwise builds the failures itself, through the readable printer: `java/spring-di`
-  +17,000 B. A name of the `RONTOLISP` package is therefore never the program's own.
+  +17,000 B.
 - **Part 2 — a system's tree, a built-in system's shim included**: the same four kinds, and the
   CLOS kinds below, for every form `LoadInliner` spliced for a system.
-- **Part 3 — the program's own** (`OwnNames`), under the third-party rules, a `load`ed file's and
-  a Common Lisp entry file's only: a front end of another language has shaken its program already,
-  and offering `java/spring-di`'s 5,000 definitions gave +81 B of order.
-  - **All of them stay once a LIVE form can make a name** (`arriveFrom`): the evaluators, a symbol
-    builder of an unseen name, a package walk, an `:s-expr` boundary. A name no live form makes
-    reaches nothing, so `(funcall (intern (string-upcase (read-line))))` answers as before.
-  - A name is the program's own when no built-in package, no `cl` symbol and no
-    `ImplementationNames` holds it; a method when its generic or a specializer is. `deftype`, an
-    own `async-defun` and a `:metaclass` class stay roots.
-  - What a vector and a `#S(...)` literal hold, and the type of the latter, are references as a
-    quoted list's elements are (`(funcall (aref #(f) 0) 1)`).
-  - **The ci-spec corpus as one program says nothing about this part**: a live `read` in it keeps all
-    of them. Its 661 cases with definitions, compiled one by one, do (2026-12-27: they answer as
-    before; the literals above were missed until then).
-  - A dropped definition is not compiled, so it warns about nothing (`.kb/compile-warnings.md`).
+- **Part 3 — the program's own definitions stay, reached or not**, a `load`ed file's too. What a dead
+  one says is no matter of reachability, and only compiling it tells:
+  - a compile error (`await` in a plain `defun`, a guest stream on Preview 1, a `defun` redefined
+    inside another that is also a global or an export), and a warning, so `--warnings-as-errors`;
+  - a refusal where the form stands: a `defmethod` whose lambda list its generic does not take, or on
+    an unknown class, ends the program (ci-spec `uncaught-defmethod-lambda-list-refusal`);
+  - a function a package walk calls (`JvmLispCompilerTest#compileAndRunASymbolAPackageWalkProducesCallsItsFunction`),
+    one a front end makes for a splice behind the pass (`C%E-NEW`, `ClojureProjectNamespacesTest`), a
+    method on what the metaobject runtime calls.
+
+  Dropped under the third-party rules, they cost some 20 tests and 5 ci-spec cases (2026-12-27). Worth: nothing
+  on any Worker or `java/spring-di` (the same bytes); 15-23 % where a `load`ed helper file is mostly dead,
+  deep-learning ch05 `train-neuralnet` 131,312 / 48,118 -> 109,116 / 41,558, ch06
+  `batch-norm-gradient-check` 103,257 / 37,091 -> 86,737 / 32,720, ch07 `gradient-check` 124,357 / 46,037 ->
+  95,696 / 34,765, ch08 `train-deepnet` 168,844 / 57,071 -> 143,966 / 52,447.
+- **What a vector and a `#S(...)` literal hold**, and the type of the latter, are references as a
+  quoted list's elements are (`(funcall (aref #(f) 0) 1)`, `collectDatumReferences`).
+- **A class is referenced by its member too**: `ClosRegistry.findClass` finds the one class of a member
+  where no class has the exact name, so a symbol that is no class's name keeps every class with its
+  member. Without it `(handler-case ... (timeout () ...))` outside `bordeaux-threads` took the `error`
+  clause and said nothing, and `(defclass s (fundamental-character-output-stream) ...)` lost its generics.
+  Not in rontolisp's own Lisp (`withClassesNamedInFull`), where such a symbol is a variable (all 635 read
+  2026-12-27) **and a class must be named in full**: counted there, they kept 890 B of hello-ningle.
+  Pins: `#aBuiltinSystemSplicedAsADependencyPrunesToWhatTheProgramReaches`,
+  `WasmLispCompilerIntegrationTest#aGrayBaseClassNamedFirstIsKnown`.
 - **A bundled library's `define-condition` is keyed too** (2026-09-18, `.todo/865`), under
   the class name + its readers (`bundledConditionKeys`, the third-party key rule):
   signalling one spells its name. As a root, `scheme.lisp`'s three conditions made every
@@ -199,17 +209,15 @@ third-party pruning rather than guess.
 
 ## The pass ahead
 `EvalReferences.process` roots what an evaluator may name, wherever the evaluator stands: a dead
-function that reads and evaluates kept every wrapper it lists. `pruneAhead` drops the program's own
-and the third-party definitions no live form reaches before it asks. No library is spliced and no
-built-in macro expanded there, so:
-- the names the late pass reads off the libraries' bodies are asked of the operators
-  (`EvalReferences.readsNames`: the readers, the package walks with `loop`'s, any function of
-  `uiop`/`asdf`/`ql`). **An operator that starts to read or intern what it is handed joins them.**
-  Checked 2026-12-27 for each of the 780 functions of `cl` and our own packages as `#'name` beside a
-  dead definition: the late pass keeps it for ten more (`copy-symbol`, `make-package`, the
-  macro-character tables, ...), whose bodies intern and hand no name of the program on;
+function of a system that reads and evaluates kept every wrapper it lists. `pruneAhead` drops the
+third-party definitions no live form reaches before it asks. No library is spliced and no built-in
+macro expanded there, so:
 - what the expander of a macro calls is spelled in no form: `EvalReferences.macroRows` hands the
-  rows it would add, live from the first live form that runs one;
+  rows it would add, live from the first live form that can run one (`runsForms`: an evaluator, or
+  `EvalReferences.readsNames`: the readers, the package walks with `loop`'s, any function of
+  `uiop`/`asdf`/`ql`). **An operator that starts to read or intern what it is handed joins them**;
+- a method on a generic of a library still to be spliced is gated by its specializers alone
+  (`isLibraryGeneric`);
 - a shim, a `defstruct` (its registration) and a program of a WIT world are left to the late pass.
 
 ### The CLOS definition kinds are candidates too (third-party provenance only)
@@ -238,21 +246,22 @@ built-in macro expanded there, so:
   form's OWN keys are excluded from the references it contributes.
 - **The generic gate is absent for a CL protocol name** (`PackageRegistry.CL_SYMBOLS`):
   `initialize-instance`/`print-object`/`close`/... are called by SYNTHESIZED code, so those
-  methods are kept on the specializer gate alone. **So are the `closer-mop` metaclass protocol
-  generics the ensure-class driver calls** (`METACLASS_PROTOCOL_GENERICS`: the six
-  `macro/mop-protocol.lisp` gives a system default method -- `validate-superclass`,
-  `direct-`/`effective-slot-definition-class`, `compute-effective-slot-definition`,
-  `finalize-inheritance`, `ensure-class-using-class`). Until 2026-09-24 they were gated on a
-  name no program spells, so postmodern's `dao-class` slot methods were pruned since
-  `dc2a009de` (2026-08-09): every DAO slot came out a standard one on the compile paths and
-  the class failed "has a key that is not also a slot"
-  (`LibraryDefunPrunerTest#aMetaclassProtocolMethodHasNoGenericGate`).
+  methods are kept on the specializer gate alone.
+- **The `(:metaclass ...)` option is an edge to the `closer-mop` generics the metaobject runtime
+  calls** (`MetaobjectGenerics`, read off the `defmethod`s of `mop-protocol.lisp` and
+  `slot-protocol.lisp`: no program spells the calls, and a list by hand had missed `compute-slots` and
+  the slot access), whose methods wait for their specializers whoever owns the generic. Not a root of
+  every program: the `closer-mop` shim's `compute-slots` would bring what it calls into each that
+  loads it. Without the edge postmodern's `dao-class`, clsql's and contextl's classes lose their
+  slots on the compile paths (`ClsqlE2eTest`, `ContextlE2eTest`,
+  `LibraryDefunPrunerTest#aMetaclassProtocolMethodIsCalledByTheRuntimeOfAMetaclassClass`).
 - **The specializer gate applies only when the generic's method set stays closed**: an OWNED
   generic or a CL protocol name. A METHOD-ONLY local generic keeps its methods once the name is
   live, or a kept call site compiles against no definition.
 - **What stays a root**: a `defclass` with `(:metaclass ...)`; EVERY class when the program
   mentions `class-direct-subclasses`/`%class-direct-subclasses` (cl-dbi's `find-driver` reaches
-  a driver class through subclass ENUMERATION plus a forged string); the top-level
+  a driver class through subclass ENUMERATION plus a forged string), dead or alive, so every
+  program that loads `closer-mop`, whose shim defines it; the top-level
   `let`-over-`defmethod` idiom (not a definition form); `deftype` (`(satisfies F)` expands to a
   literal call).
 - **The name-template rule**: a `(concatenate 'string ...)` or `(format nil "..." ...)`
@@ -343,7 +352,7 @@ group (`aCaseArmNoStoredSlotValueCanReachIsFolded`,
 `aReadModifyWriteOnTheSlotPlaceKeepsEveryArm`, `aRuntimeReadStandsTheSlotTrackingDown`, ...).
 `ChipzE2eTest` pins it end to end.
 
-## A third-party or own variable definition needs a pure initform
+## A third-party variable definition needs a pure initform
 Pruned only when its initform is provably a pure value computation
 (`hasPrunableInitform`/`isPureValue`: a literal, a variable read, a `quote`/`function`, a
 call to a small allocation/arithmetic/reader set with pure arguments, or a `let` that makes a
@@ -385,28 +394,20 @@ while the ~230-name substring scan stays. **Keywords deliberately do not widen**
 reversing it rescues exactly ONE definition corpus-wide while colliding with 7 unrelated
 keyword spellings. One line in `collectReferences`.
 
-## What the bracketless splices, the shims and the program's own were worth
-Raw / `gzip -9`, 2026-12-27, before -> after, the data pack's search by cost included:
+## What the bracketless splices and the shims were worth
+Raw / `gzip -9`, 2026-12-27, before -> after:
 
 | program | before | after |
 | --- | --- | --- |
-| hello-clack | 213,627 / 115,632 | 165,556 / 93,066 |
-| hello-tiny-routes | 235,239 / 125,520 | 173,125 / 97,619 |
-| httpbin-clack | 219,769 / 118,425 | 170,724 / 95,814 |
-| hello-ningle | 672,775 / 326,534 | 617,485 / 299,665 |
-| httpbin-ningle | 675,480 / 327,503 | 619,879 / 300,936 |
+| hello-clack | 213,627 / 115,632 | 165,540 / 93,078 |
+| hello-tiny-routes | 235,239 / 125,520 | 173,130 / 97,629 |
+| httpbin-clack | 219,769 / 118,425 | 170,728 / 95,793 |
+| hello-ningle | 672,775 / 326,534 | 617,536 / 299,755 |
+| httpbin-ningle | 675,480 / 327,503 | 619,910 / 300,856 |
 | httpbin | 73,504 / 38,303 | 72,923 / 37,945 |
-| deep-learning ch05 `train-neuralnet` | 131,357 / 48,136 | 109,116 / 41,558 |
-| ch06 `batch-norm-gradient-check` | 103,284 / 37,102 | 86,737 / 32,720 |
-| ch07 `gradient-check` | 124,399 / 46,052 | 95,696 / 34,765 |
-| ch08 `train-deepnet` | 168,900 / 57,102 | 143,966 / 52,447 |
-| hiragana `infer` (a live `read`: its own all stay) | 144,131 / 56,779 | 144,074 / 56,880 |
-| P1, a dead `(load x)` beside a `funcall` | 229,670 / 112,686 | 1,038 / 691 |
-| `--no-wasi --optimize=size`, a dead `eval` of a `read` form, a vector printed | 154,637 / 93,137 | 5,149 / 2,706 |
 
-The splices alone took hello-clack 229,322 -> 178,294, with the shims 174,387, with the program's own
-and the pass ahead 167,583; hello-ningle 707,076 -> 670,125 -> 643,281 -> 628,187. The deep-learning
-chapters gain by the own definitions alone, a `load`ed `common/` file's. A program of Scheme, Starlark or
+The splices alone took hello-clack 229,322 -> 178,294, with the shims 174,387, with the pass ahead
+167,583; hello-ningle 707,076 -> 670,125 -> 643,281 -> 628,187. A program of Scheme, Starlark or
 Java is the same but for the data pack; Clojure's `macros.clj` 453,933 -> 417,323 (the splices).
 `java/spring-di` and the ci-spec cases as one program are the same bytes at `--optimize=size`;
 `java/hello-mvcfn` on Spring at `closed` 463,410 / 316,797 -> 463,030 / 316,647.
