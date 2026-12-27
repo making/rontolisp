@@ -17691,9 +17691,18 @@ public final class LispEvaluator {
 	 * current package no form named, so the slot holds the value of {@code *package*}.
 	 */
 	private LispEvalException packageError(RuntimeException refusal) {
-		if (refusal instanceof LispPackageException ex && ex.noDesignator() != null) {
-			return OperandTypeException.notOfType(ex.noDesignator(), OperandTypes.STRING_DESIGNATOR_TYPE,
-					LispNames.STRING);
+		if (refusal instanceof LispPackageException ex) {
+			if (ex.programFailure()) {
+				return LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						String.valueOf(ex.getMessage()));
+			}
+			if (ex.dottedTail() != null) {
+				return OperandTypeException.notOfType(ex.dottedTail(), new LispSymbol("LIST"), null);
+			}
+			if (ex.noDesignator() != null) {
+				return OperandTypeException.notOfType(ex.noDesignator(), OperandTypes.STRING_DESIGNATOR_TYPE,
+						LispNames.STRING);
+			}
 		}
 		String message = String.valueOf(refusal.getMessage());
 		String name = message.startsWith(NO_SUCH_PACKAGE) ? message.substring(NO_SUCH_PACKAGE.length()) : "";

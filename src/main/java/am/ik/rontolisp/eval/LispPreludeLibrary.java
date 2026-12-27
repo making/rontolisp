@@ -2892,6 +2892,11 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.DEFPACKAGE_RUN_INTERNAL,
 				"""
 						(defun %defpackage-run (%dpr-form)
+						  (unless (consp %dpr-form)
+						    (error 'program-error :format-control
+						           (if (null %dpr-form)
+						               "DEFPACKAGE expects at least 1 argument, got 0"
+						               "DEFPACKAGE expects at least 1 argument, got a non-list")))
 						  (let ((%dpr-name (string-upcase (%string (car %dpr-form))))
 						        (%dpr-uses nil) (%dpr-nicks nil) (%dpr-shadows nil) (%dpr-shimports nil)
 						        (%dpr-imports nil) (%dpr-interns nil) (%dpr-exports nil) (%dpr-once nil))
@@ -2912,30 +2917,47 @@ public final class LispPreludeLibrary {
 						                       (error 'package-error :package (find-package %dpr-from)
 						                              :format-control (concatenate 'string "DEFPACKAGE: no symbol named " %dpr-n " in " %dpr-from))
 						                     (continue () (intern %dpr-n %dpr-from)))))))
-						      (dolist (%dpr-c (cdr %dpr-form))
-						        (unless (and (consp %dpr-c) (keywordp (car %dpr-c)))
-						          (error 'program-error :format-control "DEFPACKAGE expects (:use ...) / (:export ...) clauses, got ~S"
-						                 :format-arguments (list %dpr-c)))
-						        (case (car %dpr-c)
-						          (:use (setq %dpr-uses (append %dpr-uses (%dpr-names (cdr %dpr-c)))))
-						          (:nicknames (setq %dpr-nicks (append %dpr-nicks (%dpr-names (cdr %dpr-c)))))
-						          (:shadow (setq %dpr-shadows (append %dpr-shadows (%dpr-names (cdr %dpr-c)))))
-						          (:shadowing-import-from
-						           (setq %dpr-shimports (append %dpr-shimports (list (%dpr-names (cdr %dpr-c))))))
-						          (:import-from
-						           (setq %dpr-imports (append %dpr-imports (list (%dpr-names (cdr %dpr-c))))))
-						          (:intern (setq %dpr-interns (append %dpr-interns (%dpr-names (cdr %dpr-c)))))
-						          (:export (setq %dpr-exports (append %dpr-exports (%dpr-names (cdr %dpr-c)))))
-						          ((:size :documentation)
-						           (when (member (car %dpr-c) %dpr-once)
-						             (error 'program-error :format-control "DEFPACKAGE: can't specify ~S more than once"
-						                    :format-arguments (list (car %dpr-c))))
-						           (setq %dpr-once (cons (car %dpr-c) %dpr-once))
-						           (unless (and (consp (cdr %dpr-c)) (null (cddr %dpr-c)))
-						             (error 'program-error :format-control "DEFPACKAGE: ~S expects a single argument, got ~S"
-						                    :format-arguments (list (car %dpr-c) %dpr-c))))
-						          (t (error 'program-error :format-control "Unsupported DEFPACKAGE clause: ~S"
-						                    :format-arguments (list (car %dpr-c))))))
+						      (let ((%dpr-rest (cdr %dpr-form)))
+						        (loop
+						          (cond ((null %dpr-rest) (return))
+						                ((not (consp %dpr-rest)) (error 'type-error :datum %dpr-rest :expected-type 'list)))
+						          (let ((%dpr-c (car %dpr-rest)))
+						            (unless (and (consp %dpr-c) (keywordp (car %dpr-c)))
+						              (error 'program-error :format-control "DEFPACKAGE expects (:use ...) / (:export ...) clauses, got ~S"
+						                     :format-arguments (list %dpr-c)))
+						            (unless (member (car %dpr-c) '(:size :documentation))
+						              (let ((%dpr-cs (cdr %dpr-c)))
+						                (loop
+						                  (cond ((null %dpr-cs) (return))
+						                        ((not (consp %dpr-cs)) (error 'type-error :datum %dpr-cs :expected-type 'list)))
+						                  (setq %dpr-cs (cdr %dpr-cs)))))
+						            (case (car %dpr-c)
+						              (:use (setq %dpr-uses (append %dpr-uses (%dpr-names (cdr %dpr-c)))))
+						              (:nicknames (setq %dpr-nicks (append %dpr-nicks (%dpr-names (cdr %dpr-c)))))
+						              (:shadow (setq %dpr-shadows (append %dpr-shadows (%dpr-names (cdr %dpr-c)))))
+						              (:shadowing-import-from
+						               (unless (consp (cdr %dpr-c))
+						                 (error 'package-error :package nil
+						                        :format-control ":shadowing-import-from expects a package name"))
+						               (setq %dpr-shimports (append %dpr-shimports (list (%dpr-names (cdr %dpr-c))))))
+						              (:import-from
+						               (unless (consp (cdr %dpr-c))
+						                 (error 'package-error :package nil
+						                        :format-control ":IMPORT-FROM expects a package name"))
+						               (setq %dpr-imports (append %dpr-imports (list (%dpr-names (cdr %dpr-c))))))
+						              (:intern (setq %dpr-interns (append %dpr-interns (%dpr-names (cdr %dpr-c)))))
+						              (:export (setq %dpr-exports (append %dpr-exports (%dpr-names (cdr %dpr-c)))))
+						              ((:size :documentation)
+						               (when (member (car %dpr-c) %dpr-once)
+						                 (error 'program-error :format-control "DEFPACKAGE: can't specify ~S more than once"
+						                        :format-arguments (list (car %dpr-c))))
+						               (setq %dpr-once (cons (car %dpr-c) %dpr-once))
+						               (unless (and (consp (cdr %dpr-c)) (null (cddr %dpr-c)))
+						                 (error 'program-error :format-control "DEFPACKAGE: ~S expects a single argument, got ~S"
+						                        :format-arguments (list (car %dpr-c) %dpr-c))))
+						              (t (error 'program-error :format-control "Unsupported DEFPACKAGE clause: ~S"
+						                        :format-arguments (list (car %dpr-c))))))
+						          (setq %dpr-rest (cdr %dpr-rest))))
 						      (let ((%dpr-sets (list (cons :shadow %dpr-shadows)
 						                             (cons :shadowing-import-from (apply #'append (mapcar #'cdr %dpr-shimports)))
 						                             (cons :import-from (apply #'append (mapcar #'cdr %dpr-imports)))

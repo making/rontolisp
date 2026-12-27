@@ -974,6 +974,14 @@ final class JvmEvalRuntimeBuilder {
 		jumpIfOperator(a, opSlot, EvalMacroRows.ARMS_READING_ONE, malformed);
 		a.goto_(fits);
 		a.labelBinding(some);
+		// A dotted form's tail is no cons to take a cdr of: the malformed table reports
+		// the count it cannot have.
+		a.aload(restSlot);
+		a.instanceOf(this.k.objectArrayClass());
+		MethodCode.Label cons = a.newLabel();
+		a.ifne(cons);
+		a.goto_(malformed);
+		a.labelBinding(cons);
 		cdr(a, restSlot);
 		a.ifnonnull(several);
 		jumpIfOperator(a, opSlot, EvalMacroRows.ARMS_READING_TWO, malformed);

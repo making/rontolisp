@@ -222,10 +222,19 @@ final class JavaTypes implements JavaClasses.Relations {
 				return above == this.object.declaration() ? this.object : null;
 			}
 			case ArrayType array:
-				return above == this.object.declaration() ? this.object : null;
+				return above == this.object.declaration() ? this.object
+						: isAboveArrays(above) ? new ClassType(above, List.of()) : null;
 			default:
 				return null;
 		}
+	}
+
+	/** The two interfaces every array implements (JLS 4.10.3), in javac's order. */
+	private static final List<String> ABOVE_ARRAYS = List.of("java.io.Serializable", "java.lang.Cloneable");
+
+	/** Whether a class is one of the two interfaces every array implements. */
+	static boolean isAboveArrays(JavaClass declaration) {
+		return ABOVE_ARRAYS.contains(declaration.name);
 	}
 
 	/**
@@ -622,7 +631,7 @@ final class JavaTypes implements JavaClasses.Relations {
 			return source.element().isReference() && target.element().isReference()
 					&& isSubtype(source.element(), target.element());
 		}
-		return false;
+		return from instanceof ArrayType && to instanceof ClassType target && isAboveArrays(target.declaration());
 	}
 
 	/**
@@ -669,6 +678,27 @@ final class JavaTypes implements JavaClasses.Relations {
 		return false;
 	}
 
+	/**
+	 * The classes a type is under: a variable's bounds are each; of the two above an
+	 * array, the ones the table holds, as a class of the library has the interfaces the
+	 * program names.
+	 */
+	private void supertypes(JavaType type, Set<JavaClass> into) {
+		switch (type) {
+			case ClassType named -> supertypes(named.declaration(), into);
+			case Variable variable -> variable.parameter().bounds.forEach(bound -> supertypes(bound, into));
+			case ArrayType array -> {
+				for (String name : ABOVE_ARRAYS) {
+					if (this.classes.inTable(name) instanceof JavaClass held) {
+						into.add(held);
+					}
+				}
+			}
+			default -> {
+			}
+		}
+	}
+
 	private static void supertypes(JavaClass declaration, Set<JavaClass> into) {
 		if (!into.add(declaration)) {
 			return;
@@ -695,8 +725,9 @@ final class JavaTypes implements JavaClasses.Relations {
 	}
 
 	/**
-	 * The type two reference types share: the one that is above the other, else the one
-	 * class or interface both are under and no other of theirs is under, else
+	 * The type two reference types share: the one that is above the other, else the
+	 * classes and interfaces both are under and no other of theirs is under -- of two
+	 * arrays of references, the array of what their elements share --, else
 	 * {@code Object}.
 	 */
 	JavaType lub(JavaType a, JavaType b) {
@@ -718,19 +749,24 @@ final class JavaTypes implements JavaClasses.Relations {
 		if (isSubtype(b, a)) {
 			return a;
 		}
-		if (a instanceof Variable variable) {
+		if (a instanceof Variable variable && !isIntersection(a)) {
 			return lub(above(variable), b);
 		}
-		if (b instanceof Variable variable) {
+		if (b instanceof Variable variable && !isIntersection(b)) {
 			return lub(a, above(variable));
 		}
-		if (!(a instanceof ClassType left) || !(b instanceof ClassType right)) {
-			return this.object;
+		if (a instanceof ArrayType left && b instanceof ArrayType right && left.element().isReference()
+				&& right.element().isReference()) {
+			return new ArrayType(lub(left.element(), right.element()));
+		}
+		if (a instanceof ArrayType && !(b instanceof ArrayType)) {
+			// the two above an array in its order
+			return lub(b, a);
 		}
 		Set<JavaClass> above = new LinkedHashSet<>();
-		supertypes(left.declaration(), above);
+		supertypes(a, above);
 		Set<JavaClass> shared = new LinkedHashSet<>();
-		supertypes(right.declaration(), shared);
+		supertypes(b, shared);
 		shared.retainAll(above);
 		shared.remove(this.object.declaration());
 		// the least of them, the class first: several are their intersection
@@ -743,16 +779,16 @@ final class JavaTypes implements JavaClasses.Relations {
 		}
 		List<JavaType> bounds = new ArrayList<>();
 		for (JavaClass chosen : least) {
-			bounds.add(shared(left, right, chosen));
+			bounds.add(shared(a, b, chosen));
 		}
 		return bounds.size() == 1 ? bounds.get(0) : intersection(bounds);
 	}
 
 	/**
-	 * A supertype two class types share: its arguments where the two give it the same, a
+	 * A supertype two types share: its arguments where the two give it the same, a
 	 * wildcard where they do not, none where either is raw.
 	 */
-	private ClassType shared(ClassType left, ClassType right, JavaClass chosen) {
+	private ClassType shared(JavaType left, JavaType right, JavaClass chosen) {
 		ClassType mine = java.util.Objects.requireNonNull(asSuper(left, chosen));
 		ClassType theirs = java.util.Objects.requireNonNull(asSuper(right, chosen));
 		if (mine.arguments().isEmpty() || theirs.arguments().isEmpty()) {

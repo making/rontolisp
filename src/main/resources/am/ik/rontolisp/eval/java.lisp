@@ -726,6 +726,31 @@ Caused by: " (%substring line 27 (length line)))
           nil)
       nil))
 
+;; %java-array-is of an array type of DIMENSIONS dimensions whose innermost element type
+;; is above every array, Cloneable or Serializable: an array of more dimensions is one
+;; too, which its class does not name.
+(defun rontolisp::%java-array-is-above (value name dimensions fallback)
+  (if (rontolisp::%java-array-is value name fallback)
+      t
+      (if (and (vectorp value) (not (stringp value))
+               (not (array-has-fill-pointer-p value)))
+          (let ((own (car (cdr (rontolisp::%java-array-class value fallback)))))
+            (if (> (length own) dimensions)
+                (char= (char own dimensions) #\[)
+                nil))
+          nil)))
+
+;; %java-array-is of an array type made where the program runs, which may be one of
+;; %java-array-is-above's.
+(defun rontolisp::%java-array-is-made (value name)
+  (let ((dimensions (position #\L name)))
+    (if (and dimensions
+             (member (subseq name dimensions)
+                     '("Ljava.io.Serializable;" "Ljava.lang.Cloneable;")
+                     :test #'equal))
+        (rontolisp::%java-array-is-above value name dimensions nil)
+        (rontolisp::%java-array-is value name nil))))
+
 ;; getClass().getName() and getSimpleName() of an array whose static type is an array
 ;; type of the class FALLBACK.
 (defun rontolisp::%java-array-class-name (array fallback qualified)

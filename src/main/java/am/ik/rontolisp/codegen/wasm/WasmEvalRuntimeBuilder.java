@@ -216,16 +216,24 @@ final class WasmEvalRuntimeBuilder {
 		}
 		w.write(Instruction.BR, 2);
 		w.write(Instruction.END);
+		// A dotted form's tail is no cons to take a cdr of: the malformed table reports
+		// the count it cannot have.
+		getLocal(w, restSlot);
+		refTest(w, WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.IF, 0x40);
 		emitCdrOf(w, restSlot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		for (String operator : EvalMacroRows.ARMS_READING_TWO) {
-			emitBranchIfOperator(w, offSlot, off.of(operator), 1);
+			emitBranchIfOperator(w, offSlot, off.of(operator), 2);
 		}
-		w.write(Instruction.BR, 2);
+		w.write(Instruction.BR, 3);
 		w.write(Instruction.END);
 		emitBranchIfOperator(w, offSlot, off.of(LispNames.FUNCTION), 0);
+		w.write(Instruction.BR, 2);
+		w.write(Instruction.ELSE);
 		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
 		w.write(Instruction.END);
 		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
 		w.write(Instruction.RETURN);
