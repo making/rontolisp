@@ -838,7 +838,7 @@ public final class GrayStreamsLibrary {
 
 	private static @Nullable LispVal rewriteCall(am.ik.rontolisp.LispCons cons, am.ik.rontolisp.LispSymbol op,
 			RewriteContext ctx) {
-		String opName = op.unqualifiedName();
+		String opName = standardName(op);
 		// The dispatch defuns' own fallback calls must not rewrite into themselves.
 		if (LispNames.DEFUN.equals(opName) && cons.cdr() instanceof am.ik.rontolisp.LispCons rest
 				&& rest.car() instanceof am.ik.rontolisp.LispSymbol defName
@@ -1223,6 +1223,17 @@ public final class GrayStreamsLibrary {
 	private static am.ik.rontolisp.LispSymbol dispatchSymbol(String helperName, RewriteContext ctx) {
 		ctx.used().add(helperName);
 		return new am.ik.rontolisp.LispSymbol(LispNames.RONTOLISP_PKG + "::" + helperName);
+	}
+
+	/**
+	 * A symbol's name, without the qualifier where that is {@code cl}'s: the operator a
+	 * call site is rewritten for is told by its whole name (.kb/packages.md, "The names
+	 * the passes match"), so a package that shadows a stream operator keeps its own.
+	 */
+	private static String standardName(am.ik.rontolisp.LispSymbol head) {
+		am.ik.rontolisp.PackageRegistry.QualifiedName qn = head.qualifiedName();
+		return qn != null && (LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg())) ? qn.member()
+				: head.name();
 	}
 
 	private static String member(String name) {

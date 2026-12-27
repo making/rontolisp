@@ -106,7 +106,7 @@ symbol-function unexport unuse-package use-package`; JVM, P1 and component ident
 CLHS 11.1.2.1.2.1 lets a program lexically bind any `cl` symbol that is not a variable, so
 `(let ((close s)) close)` and `(dolist (read-line l) ...)` are legal and must not meet the
 function. The front-end passes that rewrite CALL sites (`ShadowedBuiltins`, `GrayStreamsLibrary`,
-`WasmSocketsRewrite`, `JsonLibrary`, `CompileTimeBoundp`, `CompileTimePathnameFolder`) all walk through
+`WasmSocketsRewrite`, `JsonLibrary`, `CompileTimeBoundp`, `CompileTimePathnameFolder`, `UnreadCharLibrary`) all walk through
 `compiler.CallSiteWalk`, which offers a rewriter only the
 lists in code positions and keeps a binding's variable, a lambda list's names, a `case` key, a
 `handler-case` clause head, a `cond` clause (every element a form), a `loop` destructuring

@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,11 +15,11 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
-import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.compiler.CallSiteWalk;
 import am.ik.rontolisp.compiler.OperandArgumentChecks;
 import am.ik.rontolisp.macro.IgnoredArgument;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -82,9 +83,22 @@ public final class UnreadCharLibrary {
 	 * The library's own defuns, whose bodies call the very built-ins the rewrite targets:
 	 * rewriting those into the pushback defuns again would recurse forever.
 	 */
-	private static final Set<String> LIBRARY_DEFUNS = Set.of(PUSH, READ_CHAR, PEEK_CHAR, READ_LINE, FILE_POSITION,
-			FILE_POSITION_SET, LISTEN, "%UNREAD-KEY", "%UNREAD-PARKED", "%UNREAD-STORE", "%UNREAD-CHAR-TAKE",
-			"%UNREAD-PEEK-STOPS-P");
+	private static final Set<String> LIBRARY_DEFUNS = qualified(
+			Set.of(PUSH, READ_CHAR, PEEK_CHAR, READ_LINE, FILE_POSITION, FILE_POSITION_SET, LISTEN, "%UNREAD-KEY",
+					"%UNREAD-PARKED", "%UNREAD-STORE", "%UNREAD-CHAR-TAKE", "%UNREAD-PEEK-STOPS-P"));
+
+	/** The read operators a call site of which the rewrite sends to a pushback defun. */
+	private static final Set<String> REWRITTEN_OPERATORS = Set.of(LispNames.UNREAD_CHAR, LispNames.READ_CHAR,
+			LispNames.READ_CHAR_NO_HANG, LispNames.READ_LINE, LispNames.FILE_POSITION, LispNames.PEEK_CHAR,
+			LispNames.LISTEN);
+
+	private static Set<String> qualified(Set<String> names) {
+		Set<String> qualified = new HashSet<>();
+		for (String name : names) {
+			qualified.add(PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, name));
+		}
+		return Set.copyOf(qualified);
+	}
 
 	/**
 	 * The two {@code file-position} defuns, spliced only for a program that names
@@ -235,8 +249,9 @@ public final class UnreadCharLibrary {
 				out.add(form);
 			}
 		}
+		Calls calls = new Calls(Set.of());
 		for (LispVal form : program) {
-			out.add(rewrite(form));
+			out.add(CallSiteWalk.walk(form, calls));
 		}
 		return out;
 	}
@@ -256,225 +271,178 @@ public final class UnreadCharLibrary {
 		return SymbolCensus.of(program).holdsMember(LispNames.FILE_POSITION);
 	}
 
-	private static LispVal rewrite(LispVal form) {
-		if (!(form instanceof LispCons cons)) {
-			return form;
+	private static boolean isLibraryDefun(LispCons cons, String op) {
+		return LispNames.DEFUN.equals(op) && cons.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name && LIBRARY_DEFUNS.contains(name.name());
+	}
+
+	/**
+	 * A symbol's name, without the qualifier where that is {@code cl}'s: the operator a
+	 * call site is rewritten for is told by its whole name (.kb/packages.md, "The names
+	 * the passes match"), so a package that shadows a read operator keeps its own.
+	 */
+	private static String standardName(LispSymbol head) {
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
+		return qn != null && (LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg())) ? qn.member()
+				: head.name();
+	}
+
+	/**
+	 * Rewrites the call sites of one program or of one body: the walk is
+	 * {@link CallSiteWalk}, which keeps the structural positions (a binding's variable, a
+	 * case key, a lambda list, a handler clause, an assert's report) as they are.
+	 */
+	private static final class Calls implements CallSiteWalk.Rewriter {
+
+		/** The operator names a local {@code flet}/{@code labels} shadows here. */
+		private final Set<String> shadowed;
+
+		/** The form {@link #call} is taking apart, which the walk offers it again. */
+		private @Nullable LispCons entered;
+
+		private Calls(Set<String> shadowed) {
+			this.shadowed = shadowed;
 		}
-		if (cons.car() instanceof LispSymbol op) {
-			String opName = op.unqualifiedName();
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			if (form == this.entered) {
+				this.entered = null;
+				return null;
+			}
+			String op = standardName(head);
 			// Quoted data is data, and the library's own defuns must keep calling the
 			// built-ins their bodies name.
-			if (LispNames.isQuote(opName) || isLibraryDefun(cons, opName)) {
+			if (LispNames.isQuote(op) || isLibraryDefun(form, op)) {
 				return form;
+			}
+			if (this.shadowed.contains(op)) {
+				return null;
 			}
 			// An indexed with-input-from-string asks its stream's file-position in an
 			// expansion the expression compilers build after this pass, so it is
 			// expanded here and the query rewritten with the rest: a character parked
 			// on the stream then counts as unread.
-			if (LispMacroExpander.isIndexedWithInputFromString(cons)) {
-				LispVal checked = OperandArgumentChecks.checkedInputString(cons);
-				return rewrite(checked != cons ? checked
-						: SourceProvenance.inherit(cons, LispMacroExpander.expandWithInputFromString(cons, true)));
+			if (LispMacroExpander.isIndexedWithInputFromString(form)) {
+				LispVal checked = OperandArgumentChecks.checkedInputString(form);
+				LispVal expanded = checked != form ? checked
+						: SourceProvenance.inherit(form, LispMacroExpander.expandWithInputFromString(form, true));
+				return SourceProvenance.inherit(form, CallSiteWalk.walk(expanded, this));
 			}
 			// A read passing the recursive-p it ignores is rewritten without it first,
 			// so the shapes below never meet the extra argument.
-			LispVal withoutIgnored = IgnoredArgument.drop(cons, opName);
-			if (withoutIgnored != cons) {
-				return rewrite(withoutIgnored);
+			LispVal withoutIgnored = IgnoredArgument.drop(form, op);
+			if (withoutIgnored != form) {
+				return SourceProvenance.inherit(form, CallSiteWalk.walk(withoutIgnored, this));
 			}
-			LispVal call = rewriteCall(cons, opName);
+			// A local function of a read operator's name shadows the operator in the
+			// flet/labels body.
+			if (LispNames.FLET.equals(op) || LispNames.LABELS.equals(op)) {
+				Set<String> inside = new HashSet<>(this.shadowed);
+				if (form.cdr() instanceof LispCons definitions) {
+					for (LispVal rest = definitions.car(); rest instanceof LispCons cell; rest = cell.cdr()) {
+						if (cell.car() instanceof LispCons definition && definition.car() instanceof LispSymbol name) {
+							String local = standardName(name);
+							if (REWRITTEN_OPERATORS.contains(local)) {
+								inside.add(local);
+							}
+						}
+					}
+				}
+				if (inside.size() == this.shadowed.size()) {
+					return null;
+				}
+				Calls nested = new Calls(Set.copyOf(inside));
+				nested.entered = form;
+				return CallSiteWalk.walk(form, nested);
+			}
+			LispVal call = rewriteCall(form, op);
 			if (call != null) {
 				// A genuine rewrite (a different call replaces this one): the
 				// replacement stands for the same source text, so it inherits the
 				// position (.kb/source-positions.md, Half 2).
-				return SourceProvenance.inherit(cons, call);
+				return SourceProvenance.inherit(form, call);
 			}
-			LispVal structural = rewriteStructuralForm(cons, opName);
-			if (structural != null) {
-				return structural;
-			}
+			return null;
 		}
-		return rewriteElements(cons);
-	}
 
-	private static boolean isLibraryDefun(LispCons cons, String opName) {
-		return LispNames.DEFUN.equals(opName) && cons.cdr() instanceof LispCons rest
-				&& rest.car() instanceof LispSymbol name && LIBRARY_DEFUNS.contains(name.unqualifiedName());
-	}
-
-	/**
-	 * The pushback rewrite of one call, or null when the form is not one. Absent optional
-	 * arguments become their defaults LITERALLY -- {@code t}/{@code nil} evaluate to
-	 * themselves, so no evaluation order changes -- and {@code read-line}'s eof-error-p
-	 * defaults to nil, the built-in's lite convention.
-	 */
-	@Nullable private static LispVal rewriteCall(LispCons cons, String opName) {
-		List<LispVal> parts = cons.toList();
-		int args = parts.size() - 1;
-		switch (opName) {
-			case LispNames.UNREAD_CHAR -> {
-				if (args == 1 || args == 2) {
-					return listOf(defunSymbol(PUSH), rewrite(parts.get(1)),
-							args >= 2 ? rewrite(parts.get(2)) : LispNil.INSTANCE);
-				}
-			}
-			// read-char-no-hang IS read-char here (no source rontolisp can open reports
-			// "would block" separately), so the two share the pushback defun.
-			case LispNames.READ_CHAR, LispNames.READ_CHAR_NO_HANG -> {
-				if (args <= 3) {
-					return listOf(defunSymbol(READ_CHAR), arg(parts, 1, LispNil.INSTANCE),
-							arg(parts, 2, LispTrue.INSTANCE), arg(parts, 3, LispNil.INSTANCE));
-				}
-			}
-			case LispNames.READ_LINE -> {
-				if (args <= 3) {
-					return listOf(defunSymbol(READ_LINE), arg(parts, 1, LispNil.INSTANCE),
-							arg(parts, 2, LispNil.INSTANCE), arg(parts, 3, LispNil.INSTANCE));
-				}
-			}
-			// A parked character is not consumed yet: the query answers the offset
-			// before it, and a set drops it.
-			case LispNames.FILE_POSITION -> {
-				if (args == 1) {
-					return listOf(defunSymbol(FILE_POSITION), rewrite(parts.get(1)));
-				}
-				if (args == 2) {
-					return listOf(defunSymbol(FILE_POSITION_SET), rewrite(parts.get(1)), rewrite(parts.get(2)));
-				}
-			}
-			case LispNames.PEEK_CHAR -> {
-				if (args <= 4) {
-					return listOf(defunSymbol(PEEK_CHAR), arg(parts, 1, LispNil.INSTANCE),
-							arg(parts, 2, LispNil.INSTANCE), arg(parts, 3, LispTrue.INSTANCE),
-							arg(parts, 4, LispNil.INSTANCE));
-				}
-			}
-			// A parked character counts as one that remains: listen consults the
-			// cell first, then the stream. Only where unread-char is named, like
-			// every other rewrite here.
-			case LispNames.LISTEN -> {
-				if (args <= 1) {
-					return listOf(defunSymbol(LISTEN), arg(parts, 1, LispNil.INSTANCE));
-				}
-			}
-			default -> {
-				return null;
-			}
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return SourceProvenance.inherit(original, rebuilt);
 		}
-		return null;
-	}
 
-	private static LispVal arg(List<LispVal> parts, int index, LispVal missing) {
-		return index < parts.size() ? rewrite(parts.get(index)) : missing;
-	}
-
-	/**
-	 * The forms whose leading elements are STRUCTURE rather than calls -- a lambda list,
-	 * a binding variable, a class name and its slot specs. Rewriting those would turn a
-	 * parameter named after one of the read built-ins into a call; only the trailing body
-	 * / value positions are rewritten. Returns null when the head is not one of them.
-	 */
-	@Nullable private static LispVal rewriteStructuralForm(LispCons cons, String opName) {
-		List<LispVal> parts = cons.toList();
-		switch (opName) {
-			case LispNames.LAMBDA, LispNames.DESTRUCTURING_BIND -> {
-				return keepThenRewrite(cons, 2);
-			}
-			case LispNames.DEFUN, LispNames.DEFMACRO -> {
-				return keepThenRewrite(cons, 3);
-			}
-			case LispNames.DEFMETHOD -> {
-				// (defmethod name [qualifier] lambda-list body...): the lambda list is
-				// the first list-valued element after the name.
-				int body = 2;
-				while (body < parts.size() && !(parts.get(body) instanceof LispCons)
-						&& !(parts.get(body) instanceof LispNil)) {
-					body++;
+		/**
+		 * The pushback rewrite of one call, or null when the form is not one. Absent
+		 * optional arguments become their defaults LITERALLY -- {@code t}/{@code nil}
+		 * evaluate to themselves, so no evaluation order changes -- and
+		 * {@code read-line}'s eof-error-p defaults to nil, the built-in's lite
+		 * convention.
+		 */
+		@Nullable private LispVal rewriteCall(LispCons cons, String opName) {
+			List<LispVal> parts = cons.toList();
+			int args = parts.size() - 1;
+			switch (opName) {
+				case LispNames.UNREAD_CHAR -> {
+					if (args == 1 || args == 2) {
+						return listOf(defunSymbol(PUSH), rewrite(parts.get(1)),
+								args >= 2 ? rewrite(parts.get(2)) : LispNil.INSTANCE);
+					}
 				}
-				return keepThenRewrite(cons, Math.min(body + 1, parts.size()));
-			}
-			case LispNames.LET, LispNames.LET_STAR -> {
-				List<LispVal> out = new ArrayList<>();
-				out.add(parts.get(0));
-				out.add(parts.size() > 1 ? rewriteBindings(parts.get(1)) : LispNil.INSTANCE);
-				for (int i = 2; i < parts.size(); i++) {
-					out.add(rewrite(parts.get(i)));
+				// read-char-no-hang IS read-char here (no source rontolisp can open
+				// reports "would block" separately), so the two share the pushback
+				// defun.
+				case LispNames.READ_CHAR, LispNames.READ_CHAR_NO_HANG -> {
+					if (args <= 3) {
+						return listOf(defunSymbol(READ_CHAR), arg(parts, 1, LispNil.INSTANCE),
+								arg(parts, 2, LispTrue.INSTANCE), arg(parts, 3, LispNil.INSTANCE));
+					}
 				}
-				return rebuilt(cons, out);
-			}
-			case LispNames.FLET, LispNames.LABELS, LispNames.MACROLET -> {
-				List<LispVal> out = new ArrayList<>();
-				out.add(parts.get(0));
-				out.add(parts.size() > 1 ? rewriteLocalFunctions(parts.get(1)) : LispNil.INSTANCE);
-				for (int i = 2; i < parts.size(); i++) {
-					out.add(rewrite(parts.get(i)));
+				case LispNames.READ_LINE -> {
+					if (args <= 3) {
+						return listOf(defunSymbol(READ_LINE), arg(parts, 1, LispNil.INSTANCE),
+								arg(parts, 2, LispNil.INSTANCE), arg(parts, 3, LispNil.INSTANCE));
+					}
 				}
-				return rebuilt(cons, out);
+				// A parked character is not consumed yet: the query answers the offset
+				// before it, and a set drops it.
+				case LispNames.FILE_POSITION -> {
+					if (args == 1) {
+						return listOf(defunSymbol(FILE_POSITION), rewrite(parts.get(1)));
+					}
+					if (args == 2) {
+						return listOf(defunSymbol(FILE_POSITION_SET), rewrite(parts.get(1)), rewrite(parts.get(2)));
+					}
+				}
+				case LispNames.PEEK_CHAR -> {
+					if (args <= 4) {
+						return listOf(defunSymbol(PEEK_CHAR), arg(parts, 1, LispNil.INSTANCE),
+								arg(parts, 2, LispNil.INSTANCE), arg(parts, 3, LispTrue.INSTANCE),
+								arg(parts, 4, LispNil.INSTANCE));
+					}
+				}
+				// A parked character counts as one that remains: listen consults the
+				// cell first, then the stream. Only where unread-char is named, like
+				// every other rewrite here.
+				case LispNames.LISTEN -> {
+					if (args <= 1) {
+						return listOf(defunSymbol(LISTEN), arg(parts, 1, LispNil.INSTANCE));
+					}
+				}
+				default -> {
+					return null;
+				}
 			}
-			case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION -> {
-				// name, superclasses and the slot list stay verbatim; the class options
-				// after them are ordinary code (a :report lambda reads and prints).
-				return keepThenRewrite(cons, 4);
-			}
-			case LispNames.DEFSTRUCT -> {
-				return rebuilt(cons, parts);
-			}
-			default -> {
-				return null;
-			}
+			return null;
 		}
-	}
 
-	private static LispVal keepThenRewrite(LispCons cons, int firstRewritten) {
-		List<LispVal> parts = cons.toList();
-		List<LispVal> out = new ArrayList<>(parts.size());
-		for (int i = 0; i < parts.size(); i++) {
-			out.add(i < firstRewritten ? parts.get(i) : rewrite(parts.get(i)));
+		private LispVal arg(List<LispVal> parts, int index, LispVal missing) {
+			return index < parts.size() ? rewrite(parts.get(index)) : missing;
 		}
-		return rebuilt(cons, out);
-	}
 
-	// ((var init) ...): the variable half is a name, the init half is code.
-	private static LispVal rewriteBindings(LispVal bindings) {
-		if (!(bindings instanceof LispCons bindingsCons)) {
-			return bindings;
+		private LispVal rewrite(LispVal form) {
+			return CallSiteWalk.walk(form, this);
 		}
-		List<LispVal> out = new ArrayList<>();
-		for (LispVal binding : bindingsCons.toList()) {
-			out.add(binding instanceof LispCons pair ? keepThenRewrite(pair, 1) : binding);
-		}
-		return rebuilt(bindingsCons, out);
-	}
 
-	// ((name lambda-list body...) ...): only the body is code.
-	private static LispVal rewriteLocalFunctions(LispVal functions) {
-		if (!(functions instanceof LispCons functionsCons)) {
-			return functions;
-		}
-		List<LispVal> out = new ArrayList<>();
-		for (LispVal fn : functionsCons.toList()) {
-			out.add(fn instanceof LispCons local ? keepThenRewrite(local, 2) : fn);
-		}
-		return rebuilt(functionsCons, out);
-	}
-
-	// The generic recursion rewrites list ELEMENTS; a dotted tail is data, never a call.
-	// Identity-preserving via the default rebuild (LispCons::rebuilt): an element that
-	// rewrite() hands back unchanged keeps its cell, so a form with nothing below it to
-	// rewrite is returned exactly as it came in.
-	private static LispVal rewriteElements(LispCons cons) {
-		return LispTrees.rebuildSpine(cons, node -> node instanceof LispCons ? null : node, UnreadCharLibrary::rewrite);
-	}
-
-	/**
-	 * The proper list an element-wise rewrite should return: {@code original} itself when
-	 * {@code elements} is exactly what it already held ({@link LispCons#rebuiltList}), a
-	 * fresh list carrying {@code original}'s source position otherwise
-	 * ({@link SourceProvenance#inherit}) -- the cons-identity rule every AST pass owes
-	 * (.kb/source-positions.md, Half 1 and Half 2).
-	 */
-	private static LispVal rebuilt(LispCons original, List<LispVal> elements) {
-		return SourceProvenance.inherit(original, LispCons.rebuiltList(original, elements));
 	}
 
 	private static LispSymbol defunSymbol(String name) {
