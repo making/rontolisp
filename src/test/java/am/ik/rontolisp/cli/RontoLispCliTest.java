@@ -2498,7 +2498,7 @@ class RontoLispCliTest {
 			.contains("(CL:LET ((A99NOCL::QUOTE 6)) QUOTE)")
 			.contains("(%OBJ-NEW 'CL::%READTABLE ")
 			.contains("(PRINT (LIST 'COMMON-LISP-USER::|| 'COMMON-LISP-USER::|a:b|))")
-			.contains("(PRINT (LIST (IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
+			.contains("(PRINT (LIST (A99SH::IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
 			.contains("(PRINT (IF 6 7 NIL))");
 		assertThat(runCli("", "-e", sectionsDump)).isEqualTo(sectionsRan);
 		// What the macro pass consumes -- a defmacro, at the top level or below it, a
