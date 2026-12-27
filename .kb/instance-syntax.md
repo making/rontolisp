@@ -34,15 +34,32 @@ render it with one fixed loop.
   renders its `:report` (`.kb/error-handling.md`).
 - **A slot key is the keyword as `prin1` writes it, under `princ` too** (SBCL 2.2.9:
   `#S(KS :|k l| 1 :|a:b| 2)`, downcase `#S(ks :|k l| ...)`; `LispSymbol.keywordMemberPrint`).
-  Gated on `ClosRegistry.hasBarredSlot()` (a layout with a slot name that needs bars), so every
-  program without one keeps its bytes: raw printers (interpreter `renderUnlabelled`, JVM
-  `_instToString`/`_instToDisplayString` via `_slotKey`, WASM `_print_val`/`_princ_val` via
-  `_sym_esc_gc`'s member mode), `%obj-print-frame` + the two walks (`%pos-instance`,
-  `%pc-instance` barred variant, `printObjectStrDefunsKeyed` for the interpreter), json.lisp's
-  `(%symbol-name ...)`, `_rdName`/`_rd_struct` keyword colon rule and the `%slot-values-runtime`
-  name. Measured 2026-12-27: hello-clack 346,716 / 174,778, hello-ningle 726,372 / 348,574,
-  httpbin 74,096 / 38,313, spring-di `--optimize=size` 1,052,189 / 625,466 — all byte-identical
-  before and after.
+- **A Scheme record's key is written as its type's name is**: `#S(point :point-x 1)` under `princ`,
+  which Scheme's `write` and `display` end in, `#S(|point| :|point-x| 1)` under `prin1`, which reads
+  back. The layout says so (`namedKeys`, off the header option `(:%named-keys)`,
+  [defstruct.md](defstruct.md)), not the printer: a value of either kind prints the same inside the
+  other.
+- **`LispLayout.Keys` is what a program has to tell apart** (`ClosRegistry.slotKeys()`): `TEXT` where
+  no slot name needs bars, which keeps every byte; `KEYWORD`; `NAME`; `BOTH`, told at run time.
+  Raw printers: interpreter `renderUnlabelled`, JVM `_slotKey` (`BOTH`: `_namedKeys` compares the
+  layout), WASM `_sym_esc_gc`'s member mode (`BOTH`: the named layouts' records lie last,
+  `WasmInstanceLayouts.keywordsBelow`). `prin1` spells both kinds alike, so only the `princ` half
+  tells them. `%obj-print-frame` answers strings, keywords or plain symbols; the walks
+  (`%pos-instance`, `%pc-instance`) come in the matching form, the interpreter's always `BOTH`;
+  json.lisp takes `(%symbol-name ...)` of either symbol. `_rdName`/`_rd_struct`'s keyword colon rule
+  goes by `hasBarredSlot()`.
+- **The prelude and json.lisp pick their form off the program's definitions**
+  (`LispPreludeLibrary.Spellings.slotKeysOf`), the frame off the registry: a definition the scan
+  misses hands the walk a symbol it takes for a string (`LENGTH: The value :|k l| is not of type
+  SEQUENCE`, a wasm trap), so it reads them at any depth, a `defstruct` in a `let` too.
+- Sizes (2026-12-27, raw / `gzip -9`): a Scheme program that only `write`s records 13,441 / 6,323,
+  and 14,162 / 6,669 with keyword keys, whose `princ` half needs `_sym_esc_gc`. A `BOTH` program pays
+  for telling: +26 raw in the raw printer, about +150 in a walk. A program with no named layout has
+  the bytes it had without the rule: hello-clack 343,498 / 174,367, hello-ningle 713,881 / 347,948,
+  httpbin 73,962 / 38,205, spring-di `--optimize=size` 1,039,033 / 626,160.
+- Pins: the ci-spec cases above, scheme-spec `records` and the three standalone
+  `a-record-prints-its-keys-as-its-type-...`,
+  `WasmLispCompilerIntegrationTest#compileAndRunInstanceSlotsAndIdentityEqual` (packed records).
 - A `#S` slot name is matched by its symbol member name: a keyword's colon is no package marker
   (`:|a:b|` names slot `a:b`), in `StructLiteralFolder`, JVM `_rdName` and WASM `_rd_struct`.
 - `(read-from-string (prin1-to-string p))` round trips on EVERY backend. The compiled readers
@@ -137,7 +154,7 @@ knows nothing about `ClosRegistry`, so reading is split in two:
 | `(%obj-p obj)` | t for any instance |
 | `(%obj-slots obj)` | a FRESH list of slot values in layout order, nil for a non-instance |
 | `(%slot-values obj)` | a FRESH list of what `slot-value` reads of each slot, in layout order, the unbound marker for an unbound one: `%obj-slots` where the program has no shared slot, no slot-access protocol and no class made at run time (`.kb/clos.md`, "A slot name known at run time"). With the names of the next, `json-stringify`'s walk |
-| `(%obj-print-frame obj)` | a FRESH list `(class-p type slot...)` of what the printer writes around the slot values, the type as its symbol and the slot names as strings (keywords `:|k l|` on the interpreter and on a program with a barred slot name); nil where it writes no slot syntax (a non-instance, a pathname, a stream). What the two walks spell an instance from (`.kb/clos.md`), so neither has to render one to find its name |
+| `(%obj-print-frame obj)` | a FRESH list `(class-p type slot...)` of what the printer writes around the slot values, the type as its symbol and the slot names as strings, or as symbols on the interpreter and in a program with a barred slot name (`LispLayout.Keys`, above); nil where it writes no slot syntax (a non-instance, a pathname, a stream). What the two walks spell an instance from (`.kb/clos.md`), so neither has to render one to find its name |
 | `(%obj-slot-index obj name)` | the index of the first slot of `obj`'s own layout that the symbol `name` names, nil for none, for a non-instance and for a non-symbol (`.kb/clos.md`, "A slot name known at run time") |
 
 On the compile path the tag and index must be LITERAL (quoted symbol / integer); every expansion

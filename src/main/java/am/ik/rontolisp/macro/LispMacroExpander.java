@@ -23690,6 +23690,9 @@ public final class LispMacroExpander {
 		// (:%unnamed-miss): the accessors' failure names neither accessor nor struct
 		// (see LispNames.DEFSTRUCT_UNNAMED_MISS).
 		boolean unnamedMiss = false;
+		// (:%named-keys): the slot keys print as the type's name does
+		// (see LispNames.DEFSTRUCT_NAMED_KEYS).
+		boolean namedKeys = false;
 		if (parts.get(1) instanceof LispSymbol plain) {
 			nameSym = plain;
 		}
@@ -23839,6 +23842,13 @@ public final class LispMacroExpander {
 									LispNames.DEFSTRUCT + " option is not supported: " + option.print());
 						}
 						unnamedMiss = true;
+					}
+					case LispNames.DEFSTRUCT_NAMED_KEYS -> {
+						if (optParts.size() > 1) {
+							throw new UnsupportedOperationException(
+									LispNames.DEFSTRUCT + " option is not supported: " + option.print());
+						}
+						namedKeys = true;
 					}
 					default -> throw new UnsupportedOperationException(
 							LispNames.DEFSTRUCT + " option is not supported: " + option.print());
@@ -24026,7 +24036,7 @@ public final class LispMacroExpander {
 		// instance tag, so it is not a specializer/typep type (CL agrees -- a typed
 		// struct is not a structure-object).
 		if (closRegistry != null && !typedVector) {
-			closRegistry.registerStruct(structName, includeParent, slotBases, slotDefaults);
+			closRegistry.registerStruct(structName, includeParent, slotBases, slotDefaults, namedKeys);
 			closRegistry.registerStructReadOnlySlots(structName, readOnlySlots);
 		}
 		List<LispVal> forms = new java.util.ArrayList<>();
@@ -24858,7 +24868,7 @@ public final class LispMacroExpander {
 						concNameOverride = structConcName(optValue);
 					}
 					case ":PREDICATE", ":COPIER", ":PRINT-OBJECT", ":PRINT-FUNCTION", ":NAMED",
-							LispNames.DEFSTRUCT_UNNAMED_MISS -> {
+							LispNames.DEFSTRUCT_UNNAMED_MISS, LispNames.DEFSTRUCT_NAMED_KEYS -> {
 						// Readers only: neither defines a slot writer (:named moves slots
 						// only
 						// beside :type, which is opaque on its own).
@@ -46914,13 +46924,25 @@ public final class LispMacroExpander {
 	 * takes the leaf conversion.
 	 * @param printControls whether the leaf conversions, the type name's among them, are
 	 * {@code %print-cased}
+	 * @param keys how the slot keys of the program's layouts print
 	 */
-	private static String printObjectInstanceDefun(boolean printControls, boolean barredKeys) {
-		String key = barredKeys
-				? (printControls ? "(%pc-fold (%prin1-to-string (car %pos-key)))" : "(%prin1-to-string (car %pos-key))")
-				: (printControls ? "(%pc-fold (car %pos-key))" : "(car %pos-key)");
+	private static String printObjectInstanceDefun(boolean printControls, LispLayout.Keys keys) {
+		String text = "(%pos-put \" :\" %pos-s) (%pos-put "
+				+ (printControls ? "(%pc-fold (car %pos-key))" : "(car %pos-key)") + " %pos-s)";
+		// a keyword's own text begins with its colon
+		String keyword = "(%pos-put \" \" %pos-s) (%pos-put "
+				+ (printControls ? "(%pc-fold (%prin1-to-string (car %pos-key)))" : "(%prin1-to-string (car %pos-key))")
+				+ " %pos-s)";
+		String name = "(%pos-put \" :\" %pos-s) (%pos-put " + printObjectLeafText("(car %pos-key)", printControls)
+				+ " %pos-s)";
+		String key = switch (keys) {
+			case TEXT -> text;
+			case KEYWORD -> keyword;
+			case NAME -> name;
+			case BOTH -> "(if (keywordp (car %pos-key)) (progn " + keyword + ") (progn " + name + "))";
+		};
 		String readableCheck = printControls ? "(%pc-instance-check %pos-x %pos-esc)" : "";
-		String source = """
+		return """
 				(defun %pos-instance (%pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl)
 				  (declare (type (integer 0 1000000000) %pos-depth %pos-lvl))
 				  (let ((%pos-frame (%obj-print-frame %pos-x)))
@@ -46948,10 +46970,8 @@ public final class LispMacroExpander {
 				                 (%pos-put " ..." %pos-s)
 				                 (setq %pos-key nil))
 				               (progn
-				                 (%pos-put " :" %pos-s)
-				                 (%pos-put
 				""" + key + """
-				 %pos-s)
+
 				                 (%pos-put " " %pos-s)
 				                 (%pos-walk (car %pos-val) %pos-esc %pos-s %pos-sub %pos-subd %pos-subl)
 				                 (setq %pos-n (+ %pos-n 1))
@@ -46967,9 +46987,6 @@ public final class LispMacroExpander {
 				            (%pos-stream-of %pos-s (%pos-instance %pos-x %pos-esc %pos-s nil 0 0))))
 				      (%pos-text %pos-x %pos-esc)))
 				""";
-		// The old walk adds the colon before the string key itself; a keyword key
-		// carries its own (the " :" after the opening paren of the frame).
-		return barredKeys ? source.replace("(%pos-put \" :\" %pos-s)", "(%pos-put \" \" %pos-s)") : source;
 	}
 
 	/**
@@ -47009,14 +47026,14 @@ public final class LispMacroExpander {
 	/**
 	 * {@link #printObjectStrDefuns(ClosRegistry, boolean, boolean, boolean, boolean)} for
 	 * the interpreter, whose {@code %obj-print-frame} always answers the slot keys as
-	 * keywords: the compile paths take the string-key form wherever the program's layouts
+	 * symbols: the compile paths take the string-key form wherever the program's layouts
 	 * have no barred slot name, keeping the emitted bytes they always had.
 	 * @return the {@code %print-object-str} and {@code %print-object-leaf} defuns
 	 */
 	public static List<LispVal> printObjectStrDefunsKeyed(ClosRegistry closRegistry, boolean printControls,
 			boolean walkVectors, boolean walkInstances, boolean printReadably) {
 		return printObjectStrDefuns(closRegistry, printControls, walkVectors, walkInstances, printReadably, false,
-				true);
+				LispLayout.Keys.BOTH);
 	}
 
 	/**
@@ -47027,11 +47044,11 @@ public final class LispMacroExpander {
 	private static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
 			boolean walkVectors, boolean walkInstances, boolean printReadably, boolean atoms) {
 		return printObjectStrDefuns(closRegistry, printControls, walkVectors, walkInstances, printReadably, atoms,
-				closRegistry.hasBarredSlot());
+				closRegistry.slotKeys());
 	}
 
 	private static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
-			boolean walkVectors, boolean walkInstances, boolean printReadably, boolean atoms, boolean barredKeys) {
+			boolean walkVectors, boolean walkInstances, boolean printReadably, boolean atoms, LispLayout.Keys keys) {
 		if (atoms) {
 			LispSymbol value = new LispSymbol("__pox");
 			LispSymbol escape = new LispSymbol("__poe");
@@ -47059,7 +47076,7 @@ public final class LispMacroExpander {
 				+ " (declare (type (integer 0 1000000000) %pos-depth %pos-lvl)) (cond " + PRINT_OBJECT_CONS_ARM
 				+ (walkVectors ? printObjectVectorArm() : "") + "(t " + leafWritten + ")))\n"
 				+ (walkVectors ? PRINT_OBJECT_VECTOR_DEFUN : "") + PRINT_OBJECT_GUARD_HELPERS
-				+ (walkInstances ? printObjectInstanceDefun(printControls, barredKeys) : "");
+				+ (walkInstances ? printObjectInstanceDefun(printControls, keys) : "");
 		List<LispVal> walker = new java.util.ArrayList<>();
 		for (LispVal form : LispReader.readAllFromString(source, Features.INTERPRETER)) {
 			walker.add(withPrintStreams(form));

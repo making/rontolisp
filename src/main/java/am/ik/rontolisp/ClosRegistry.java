@@ -3971,6 +3971,21 @@ public final class ClosRegistry {
 	 */
 	public void registerStruct(String structName, @Nullable String parentName, List<String> slotBaseNames,
 			List<LispVal> initforms) {
+		registerStruct(structName, parentName, slotBaseNames, initforms, false);
+	}
+
+	/**
+	 * {@link #registerStruct(String, String, List, List)} of a {@code defstruct} that may
+	 * ask for named slot keys ({@link LispNames#DEFSTRUCT_NAMED_KEYS}), as a struct
+	 * including one with them does.
+	 * @param structName the struct name as spelled in the defstruct
+	 * @param parentName the {@code :include} parent struct name, or null for none
+	 * @param slotBaseNames the package-stripped slot names (parent slots first)
+	 * @param initforms the slot initforms, in the same order
+	 * @param namedKeys whether the header asks for named keys
+	 */
+	public void registerStruct(String structName, @Nullable String parentName, List<String> slotBaseNames,
+			List<LispVal> initforms, boolean namedKeys) {
 		this.hierarchyVersion++;
 		String key = normalize(structName);
 		noteTypeDefined(key);
@@ -4011,6 +4026,11 @@ public final class ClosRegistry {
 		}
 		this.descendantStructTagsMemo.clear();
 		LispLayout layout = LispLayout.ofStruct(structName, slotBaseNames, initforms);
+		LispLayout parent = parentName == null ? null
+				: this.layoutsByTag.get(this.structTags.get(normalize(parentName)));
+		if (namedKeys || (parent != null && parent.namedKeys())) {
+			layout = layout.withNamedKeys();
+		}
 		this.layoutsByTag.put(layout.tag(), layout);
 		placesMoved();
 	}
@@ -5530,19 +5550,21 @@ public final class ClosRegistry {
 	}
 
 	/**
-	 * Whether a registered layout has a slot name that needs {@code |...|} bars as a
-	 * printed keyword key ({@link LispLayout#hasBarredSlot}).
-	 * @return {@code true} when any layout's slot key differs from its stored name when
-	 * printed; false for every program whose slot names are all upcase bare names, which
-	 * then keeps every emitted byte it had
+	 * How the slot keys of the registered layouts print.
+	 * @return the rule covering every layout; {@link LispLayout.Keys#TEXT} for a program
+	 * whose slot names are all upcase bare names, which then keeps every emitted byte it
+	 * had
+	 */
+	public LispLayout.Keys slotKeys() {
+		return LispLayout.Keys.of(this.layoutsByTag.values());
+	}
+
+	/**
+	 * Whether a registered layout has a slot name that needs {@code |...|} bars.
+	 * @return {@code true} when a slot key may differ from its stored name when printed
 	 */
 	public boolean hasBarredSlot() {
-		for (LispLayout layout : this.layoutsByTag.values()) {
-			if (layout.hasBarredSlot()) {
-				return true;
-			}
-		}
-		return false;
+		return slotKeys() != LispLayout.Keys.TEXT;
 	}
 
 	/**

@@ -7,15 +7,13 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.ArrayElementTypes;
-import am.ik.rontolisp.LispArray;
-import am.ik.rontolisp.LispCircularLiteral;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
+import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispPackageException;
 import am.ik.rontolisp.LispString;
-import am.ik.rontolisp.LispStructLiteral;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
@@ -144,10 +142,11 @@ public final class LispPreludeLibrary {
 	// resolution). Order is preserved so prepended definitions keep a stable order.
 	private static final Map<String, String> SOURCES = new LinkedHashMap<>();
 
-	// Sources for a program whose layouts have a slot name that needs |...| bars as a
-	// printed keyword key: %obj-print-frame answers each slot as its keyword and these
-	// print it with prin1-to-string. Every other program keeps SOURCES byte for byte.
-	private static final Map<String, String> BARRED_SLOT_SOURCES = new LinkedHashMap<>();
+	// The %pc-instance of a program whose layouts have a slot name that needs |...| bars,
+	// by how their keys print: %obj-print-frame answers symbols there. Every other
+	// program keeps SOURCES byte for byte.
+	private static final Map<LispLayout.Keys, String> BARRED_SLOT_INSTANCE_SOURCES = new java.util.EnumMap<>(
+			LispLayout.Keys.class);
 
 	static {
 		// Two eql instances are equalp before any slot is walked: on wasm-GC a --native
@@ -5092,10 +5091,8 @@ public final class LispPreludeLibrary {
 				""");
 		// The twin of the %print-object-str walk's %pos-instance: a structure's or an
 		// instance's type name and slot keys are symbols the variables case, and its
-		// slot values are the walk's own. The keys %obj-print-frame answers as strings
-		// here; a program whose layouts have a slot name that needs bars gets the
-		// keyword-key variant below ({@code %pc-instance} of {@code %pos-instance}),
-		// since a keyword prints its bars under both escape modes.
+		// slot values are the walk's own. The keys %obj-print-frame answers are strings
+		// here, symbols where a slot name needs bars (barredSlotInstanceSource).
 		SOURCES.put(LispNames.PRINT_CASED_INSTANCE_INTERNAL, """
 				(defun %pc-instance (%pc-x %pc-esc %pc-s %pc-path %pc-depth %pc-lvl)
 				  (declare (type (integer 0 1000000000) %pc-depth %pc-lvl))
@@ -5124,34 +5121,11 @@ public final class LispPreludeLibrary {
 				                (setq %pc-val (cdr %pc-val)))))
 				        (%pc-put (if (car %pc-frame) ">" ")") %pc-s))))
 				""");
-		BARRED_SLOT_SOURCES.put(LispNames.PRINT_CASED_INSTANCE_INTERNAL, """
-				(defun %pc-instance (%pc-x %pc-esc %pc-s %pc-path %pc-depth %pc-lvl)
-				  (declare (type (integer 0 1000000000) %pc-depth %pc-lvl))
-				  (if (or (%pc-on-path %pc-x %pc-path) (>= %pc-depth 256)
-				          (and *print-level* (>= %pc-lvl *print-level*)))
-				      (%pc-put "#" %pc-s)
-				      (let* ((%pc-frame (progn (%pc-instance-check %pc-x %pc-esc) (%obj-print-frame %pc-x)))
-				             (%pc-key (cddr %pc-frame)) (%pc-val (%obj-slots %pc-x)) (%pc-n 0)
-				             (%pc-sub (cons %pc-x %pc-path)) (%pc-subd (+ %pc-depth 1))
-				             (%pc-subl (+ %pc-lvl 1)))
-				        (declare (type (integer 0 1000000000) %pc-n %pc-subd %pc-subl))
-				        (%pc-put (if (car %pc-frame) "#<" "#S(") %pc-s)
-				        (%pc-walk (cadr %pc-frame) %pc-esc %pc-s %pc-sub %pc-subd %pc-subl)
-				        (while (consp %pc-key)
-				          (if (and *print-length* (>= %pc-n *print-length*))
-				              (progn
-				                (%pc-put " ..." %pc-s)
-				                (setq %pc-key nil))
-				              (progn
-				                (%pc-put " " %pc-s)
-				                (%pc-put (%pc-fold (%prin1-to-string (car %pc-key))) %pc-s)
-				                (%pc-put " " %pc-s)
-				                (%pc-walk (car %pc-val) %pc-esc %pc-s %pc-sub %pc-subd %pc-subl)
-				                (setq %pc-n (+ %pc-n 1))
-				                (setq %pc-key (cdr %pc-key))
-				                (setq %pc-val (cdr %pc-val)))))
-				        (%pc-put (if (car %pc-frame) ">" ")") %pc-s))))
-				""");
+		for (LispLayout.Keys keys : LispLayout.Keys.values()) {
+			if (keys != LispLayout.Keys.TEXT) {
+				BARRED_SLOT_INSTANCE_SOURCES.put(keys, barredSlotInstanceSource(keys));
+			}
+		}
 		// The printer's half of *print-readably* (CLHS 22.1.3.13, SBCL 2.2.9 measured,
 		// .kb/pretty-printer.md): a value with no readable syntax signals under prin1.
 		// The
@@ -7492,13 +7466,14 @@ public final class LispPreludeLibrary {
 	 * @param makesPackages whether it can make a package ({@link #mutatesPackages})
 	 * @param typeName the source of {@code %printed-type-name}
 	 * ({@link #printedTypeNameSource})
+	 * @param slotKeys how the slot keys of its layouts print
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
 			java.util.Set<String> wide, boolean checksPathnameKeywords, boolean makesPackages, String typeName,
-			boolean barredSlots) {
+			LispLayout.Keys slotKeys) {
 
 		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true,
-				ANY_TYPE_NAME_SOURCE, true);
+				ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -7513,7 +7488,7 @@ public final class LispPreludeLibrary {
 						.filter(name -> tellsTheWideForm(name, spelled))
 						.collect(java.util.stream.Collectors.toUnmodifiableSet()),
 					mayMisspellPathnameKeywords(spelled), mutatesPackages(spelled), printedTypeNameSource(spelled),
-					spelled.hasBarredSlot());
+					spelled.slotKeys());
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -7525,11 +7500,8 @@ public final class LispPreludeLibrary {
 			if (LispNames.PRINTED_TYPE_NAME_INTERNAL.equals(key)) {
 				return this.typeName;
 			}
-			if (this.barredSlots) {
-				String barred = BARRED_SLOT_SOURCES.get(key);
-				if (barred != null) {
-					return barred;
-				}
+			if (LispNames.PRINT_CASED_INSTANCE_INTERNAL.equals(key) && this.slotKeys != LispLayout.Keys.TEXT) {
+				return BARRED_SLOT_INSTANCE_SOURCES.get(this.slotKeys);
 			}
 			String source = this.writesMacros ? MACRO_WRITES_SOURCES.get(key) : null;
 			if (source == null && this.writesCompilerMacros) {
@@ -7560,6 +7532,28 @@ public final class LispPreludeLibrary {
 					: MEMBER_NAMES.computeIfAbsent(source, text -> symbolNames(formsFor(name), false));
 		}
 
+	}
+
+	/**
+	 * The {@code %pc-instance} that prints the symbol keys {@code %obj-print-frame}
+	 * answers a program with barred slot names: a keyword as {@code prin1} does, colon
+	 * and all, a name behind a colon as the walk writes the type's.
+	 */
+	private static String barredSlotInstanceSource(LispLayout.Keys keys) {
+		String source = String.valueOf(SOURCES.get(LispNames.PRINT_CASED_INSTANCE_INTERNAL));
+		String colon = "(%pc-put \" :\" %pc-s)";
+		String text = "(%pc-put (%pc-fold (car %pc-key)) %pc-s)";
+		if (!source.contains(colon) || !source.contains(text)) {
+			throw new IllegalStateException("%pc-instance lost its slot key: " + colon + " " + text);
+		}
+		String keyword = "(%pc-put \" \" %pc-s) (%pc-put (%pc-fold (%prin1-to-string (car %pc-key))) %pc-s)";
+		String name = colon + " (%pc-walk (car %pc-key) %pc-esc %pc-s %pc-sub %pc-subd %pc-subl)";
+		return source.replace(colon, "").replace(text, switch (keys) {
+			case TEXT -> colon + " " + text;
+			case KEYWORD -> keyword;
+			case NAME -> name;
+			case BOTH -> "(if (keywordp (car %pc-key)) (progn " + keyword + ") (progn " + name + "))";
+		});
 	}
 
 	/**
@@ -8853,22 +8847,22 @@ public final class LispPreludeLibrary {
 	private static final Map<String, java.util.Set<String>> READTABLE_MEMBER_NAMES = new ConcurrentHashMap<>();
 
 	/**
+	 * Whether the program defines a slot whose name needs {@code |...|} bars
+	 * ({@link Spellings#slotKeysOf}).
+	 * @param census the program's census
+	 * @return whether one does
+	 */
+	static boolean definesBarredSlot(SymbolCensus census) {
+		return Spellings.slotKeysOf(census) != LispLayout.Keys.TEXT;
+	}
+
+	/**
 	 * What a program's symbols spell, as {@link #matches} compares names, by the
 	 * {@link SymbolCensus} of its forms: a surface fact asking whether the program names
 	 * an operator ({@link #referencedBySurfaceForm}) is a look-up, and one asking how it
 	 * calls an operator reads the forms that hold the operator, not a walk of the program
 	 * a fact -- 4.7 % of a compile of {@code examples/java/spring-di} when each was one.
 	 */
-	/**
-	 * Whether any form of the program names a slot whose name needs {@code |...|} bars as
-	 * a printed keyword key ({@link Spellings#namesBarredSlotAny}).
-	 * @param program the program's top-level forms
-	 * @return whether a barred slot name is present
-	 */
-	public static boolean namesBarredSlot(List<LispVal> program) {
-		return Spellings.namesBarredSlotAny(program);
-	}
-
 	static final class Spellings {
 
 		final boolean canonical;
@@ -8882,104 +8876,77 @@ public final class LispPreludeLibrary {
 		/** The answers of the walks, by walk. */
 		private final Map<String, Walked> walks = new java.util.HashMap<>();
 
-		/** {@link #hasBarredSlot()}'s answer, computed once. */
-		private @Nullable Boolean barredSlot;
+		/** {@link #slotKeys()}'s answer, computed once. */
+		private LispLayout.@Nullable Keys slotKeys;
 
 		/**
-		 * Whether a form of the program names a slot through a {@code defstruct}, a
-		 * {@code defclass}, a {@code define-condition} or a {@code #S} literal whose name
-		 * needs {@code |...|} bars as a printed keyword key. Only such a program gets the
-		 * keyword-key printing walk; every other keeps the bytes it always had.
-		 * @return whether the program has a barred slot name
+		 * How the slot keys of the layouts the program defines print. Only a program with
+		 * a slot name that needs {@code |...|} bars gets a printing walk of symbol keys;
+		 * every other keeps the bytes it always had.
+		 * @return the rule covering every layout
 		 */
-		boolean hasBarredSlot() {
-			if (this.barredSlot == null) {
-				this.barredSlot = namesBarredSlotAny(this.census.forms());
+		LispLayout.Keys slotKeys() {
+			if (this.slotKeys == null) {
+				this.slotKeys = slotKeysOf(this.census);
 			}
-			return this.barredSlot;
+			return this.slotKeys;
 		}
 
 		/**
-		 * Whether any form names a slot through a {@code defstruct}, a {@code defclass},
-		 * a {@code define-condition} or a {@code #S} literal whose name needs
-		 * {@code |...|} bars as a printed keyword key.
-		 * @param forms the program's top-level forms
-		 * @return whether a barred slot name is present
+		 * How the slot keys of the layouts a program defines print, off its
+		 * {@code defstruct}, {@code defclass} and {@code define-condition} forms at any
+		 * depth: what {@code ClosRegistry.slotKeys} answers once they are registered,
+		 * which decides what {@code %obj-print-frame} hands the walk.
+		 * @param census the program's census
+		 * @return the rule covering every layout
 		 */
-		static boolean namesBarredSlotAny(List<LispVal> forms) {
-			java.util.Set<LispVal> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-			for (LispVal form : forms) {
-				if (namesBarredSlot(form, seen)) {
-					return true;
-				}
+		static LispLayout.Keys slotKeysOf(SymbolCensus census) {
+			LispLayout.Keys keys = LispLayout.Keys.TEXT;
+			for (LispVal form : census.formsHolding(0, LispNames.DEFSTRUCT, LispNames.DEFCLASS,
+					LispNames.DEFINE_CONDITION)) {
+				keys = keys.and(definedSlotKeys(form));
 			}
-			return false;
+			return keys;
 		}
 
-		private static boolean namesBarredSlot(LispVal node, java.util.Set<LispVal> seen) {
-			switch (node) {
-				case LispCons cell -> {
-					if (!seen.add(cell)) {
-						return false;
-					}
-					if (cell.car() instanceof LispSymbol head) {
-						String name = LispSymbol.memberName(head.name());
-						if (LispNames.DEFSTRUCT.equals(name) && defstructHasBarredSlot(cell.cdr())) {
-							return true;
-						}
-						if ((LispNames.DEFCLASS.equals(name) || LispNames.DEFINE_CONDITION.equals(name))
-								&& defclassHasBarredSlot(cell.cdr())) {
-							return true;
-						}
-					}
-					for (LispVal e = cell; e instanceof LispCons c && seen.add(c); e = c.cdr()) {
-						if (namesBarredSlot(c.car(), seen)) {
-							return true;
-						}
-					}
-					return false;
+		private static LispLayout.Keys definedSlotKeys(LispVal form) {
+			if (!(form instanceof LispCons cell)) {
+				return LispLayout.Keys.TEXT;
+			}
+			if (cell.car() instanceof LispSymbol head) {
+				if (LispNames.isQuote(head.name())) {
+					return LispLayout.Keys.TEXT;
 				}
-				case LispStructLiteral literal -> {
-					for (String slot : literal.slotNames()) {
-						if (slotNeedsBars(slot)) {
-							return true;
-						}
-					}
-					for (LispVal v : literal.slotValues()) {
-						if (namesBarredSlot(v, seen)) {
-							return true;
-						}
-					}
-					return false;
+				String name = LispSymbol.memberName(head.name());
+				if (LispNames.DEFSTRUCT.equals(name)) {
+					return defstructSlotKeys(cell.cdr());
 				}
-				case LispArray array -> {
-					for (LispVal v : array.data()) {
-						if (namesBarredSlot(v, seen)) {
-							return true;
-						}
-					}
-					return false;
-				}
-				case LispCircularLiteral circular -> {
-					return namesBarredSlot(circular.datum(), seen);
-				}
-				default -> {
-					return false;
+				if (LispNames.DEFCLASS.equals(name) || LispNames.DEFINE_CONDITION.equals(name)) {
+					return defclassHasBarredSlot(cell.cdr()) ? LispLayout.Keys.KEYWORD : LispLayout.Keys.TEXT;
 				}
 			}
+			LispLayout.Keys keys = LispLayout.Keys.TEXT;
+			for (LispVal e = cell; e instanceof LispCons c; e = c.cdr()) {
+				keys = keys.and(definedSlotKeys(c.car()));
+			}
+			return keys;
 		}
 
-		// (defstruct [name [options]] slot...) - option lists are the conses whose car
-		// is a keyword; every other cons or symbol is a slot description.
-		private static boolean defstructHasBarredSlot(LispVal args) {
-			if (!(args instanceof LispCons cdr)) {
-				return false;
+		// (defstruct [name [options]] slot...) - an option is a cons whose car is a
+		// keyword; every other cons or symbol after the header is a slot description.
+		private static LispLayout.Keys defstructSlotKeys(LispVal args) {
+			if (!(args instanceof LispCons cdr) || !anySlotSpecHasBarredSlot(cdr.cdr())) {
+				return LispLayout.Keys.TEXT;
 			}
-			LispVal rest = cdr.cdr();
-			if (cdr.car() instanceof LispCons named) {
-				rest = consAppend(named.cdr(), rest);
+			if (cdr.car() instanceof LispCons header) {
+				for (LispVal e = header.cdr(); e instanceof LispCons c; e = c.cdr()) {
+					if (c.car() instanceof LispCons option && option.car() instanceof LispSymbol key
+							&& LispNames.DEFSTRUCT_NAMED_KEYS.equals(key.name())) {
+						return LispLayout.Keys.NAME;
+					}
+				}
 			}
-			return anySlotSpecHasBarredSlot(rest);
+			return LispLayout.Keys.KEYWORD;
 		}
 
 		// (defclass name (supers...) (slot-spec*) option*) - define-condition the same.
@@ -9009,18 +8976,6 @@ public final class LispPreludeLibrary {
 
 		private static boolean slotNeedsBars(String spelled) {
 			return LispSymbol.requiresEscape(LispSymbol.memberName(spelled));
-		}
-
-		private static LispVal consAppend(LispVal head, LispVal tail) {
-			java.util.List<LispVal> items = new java.util.ArrayList<>();
-			for (LispVal e = head; e instanceof LispCons c; e = c.cdr()) {
-				items.add(c.car());
-			}
-			LispVal out = tail;
-			for (int i = items.size() - 1; i >= 0; i--) {
-				out = new LispCons(items.get(i), out);
-			}
-			return out;
 		}
 
 		/** Of a program of its own. */

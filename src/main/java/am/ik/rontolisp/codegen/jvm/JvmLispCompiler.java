@@ -35,6 +35,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispHashTable;
+import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.OpenAdmission;
 import am.ik.rontolisp.LispNames;
@@ -4828,8 +4829,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		// _slotKey: a layout slot's bare name as the keyword key it prints as, emitted
 		// only where some interned layout has a slot name that needs bars (the raw
 		// instance printers then spell keys through it; every other program's
-		// _instToString is unchanged).
-		final boolean barredSlotKeys = usesInstances && mainCtx.layoutPool.hasBarredSlot();
+		// _instToString is unchanged). prin1 spells each such layout's, princ those whose
+		// keys are keywords (_namedKeys tells them where others' are not).
+		final LispLayout.Keys layoutKeys = usesInstances ? mainCtx.layoutPool.slotKeys() : LispLayout.Keys.TEXT;
+		final boolean barredSlotKeys = layoutKeys != LispLayout.Keys.TEXT;
 		Utf8Entry slotKeyName = barredSlotKeys ? cp.utf8Entry("_slotKey") : null;
 		MethodRefEntry slotKeyMethod = barredSlotKeys
 				? cp.methodRef(thisClass, Objects.requireNonNull(slotKeyName), strEscDescUtf) : null;
@@ -4883,17 +4886,19 @@ public final class JvmLispCompiler implements LispCompiler {
 				stringIndexOf, ratioArrayClass, stringConcat, slashStr, charBoxClass, characterToString,
 				arrayListClassForPrint, arrayToDisplayStringMethod, strvMethod, javaPrint, ffiPrint, futurePrint,
 				packedPrint, packedIntPrint, instPrint, hashPrint, princComplex, MarkerColonNames.mayHold(program));
-		final MethodRefEntry slotKeyEscaper = slotKeyMethod;
 		@Nullable MethodCode instCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
 				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
 				objectEquals, lispToStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"),
 				closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"),
-				cp.stringEntry("#P"), cp.stringEntry("O"), slotKeyEscaper, renderGuard) : null;
+				cp.stringEntry("#P"), cp.stringEntry("O"), slotKeyMethod, null, renderGuard) : null;
 		@Nullable MethodCode instDisplayCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
 				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
 				objectEquals, lispToDisplayStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("),
 				cp.stringEntry("#<"), closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr,
-				cp.stringEntry("P"), null, cp.stringEntry("O"), slotKeyEscaper, renderGuard) : null;
+				cp.stringEntry("P"), null, cp.stringEntry("O"),
+				layoutKeys == LispLayout.Keys.NAME ? null : slotKeyMethod,
+				layoutKeys == LispLayout.Keys.BOTH ? JvmObjCompiler.namedKeysMethod(cp, thisClass) : null, renderGuard)
+				: null;
 		MethodCode charPrin1Code = JvmRuntimeBuilder.buildCharPrin1Body(cp, stringConcat, characterToString);
 		MethodCode ctdsCode = JvmRuntimeBuilder.buildConsToDisplayStringBody(objectArrayClass, stringBuilderClass,
 				sbInitStr, sbAppendStr, sbToString, lispToDisplayStringMethod, openParenStr, closeParenStr, spaceStr,
@@ -6170,6 +6175,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (slotKeyCode != null) {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, Objects.requireNonNull(slotKeyName),
 					strEscDescUtf, slotKeyCode);
+		}
+		// %obj-print-frame asks whatever layouts the program interned.
+		if (usesInstances && mainCtx.closRegistry.slotKeys() == LispLayout.Keys.BOTH) {
+			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC,
+					cp.utf8Entry(JvmObjCompiler.NAMED_KEYS_METHOD), cp.utf8Entry(JvmObjCompiler.NAMED_KEYS_DESC),
+					JvmRuntimeBuilder.buildNamedKeysBody(mainCtx.layoutPool.namedKeys()));
 		}
 		definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, consToStringName, consToStringDescUtf,
 				ctsCode);
@@ -8651,17 +8662,23 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 
 		/**
-		 * Whether any interned layout has a slot name that needs {@code |...|} bars as a
-		 * printed keyword key ({@link am.ik.rontolisp.LispLayout#hasBarredSlot}).
-		 * @return true when the raw instance printers must escape slot names
+		 * How the slot keys of the interned layouts print.
+		 * @return the rule covering every layout
 		 */
-		boolean hasBarredSlot() {
-			for (LayoutField lf : this.byTag.values()) {
-				if (lf.layout().hasBarredSlot()) {
-					return true;
-				}
-			}
-			return false;
+		LispLayout.Keys slotKeys() {
+			return LispLayout.Keys.of(this.byTag.values().stream().map(LayoutField::layout).toList());
+		}
+
+		/**
+		 * The interned layouts whose slot keys print as the type's name does.
+		 * @return the fields holding them
+		 */
+		List<FieldRefEntry> namedKeys() {
+			return this.byTag.values()
+				.stream()
+				.filter(field -> field.layout().namedKeys())
+				.map(LayoutField::ref)
+				.toList();
 		}
 
 		/**

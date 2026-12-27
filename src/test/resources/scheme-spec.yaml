@@ -816,12 +816,18 @@ cases:
        (list (thing-slot t) (thing? t) (point? t) (pair? p) (vector? p)
              (procedure? make-point)))
       (newline)
+      (write p)
+      (newline)
+      (display (list p (make-point "s" #\a)))
+      (newline)
     expected: |
       (10 2 #t #f #f)
       (10 7)
       (#t #f)
       (#t #f #t)
       (filled #t #f #f #f #t)
+      #S(<point> :point-x 10 :point-y 2)
+      (#S(<point> :point-x 10 :point-y 2) #S(<point> :point-x s :point-y a))
   # R7RS leaves generativity unspecified: one type per occurrence here, one per
   # evaluation in Gauche, so no line below meets instances of two evaluations.
   - name: internal-record-types-are-local-to-their-body
@@ -844,6 +850,8 @@ cases:
       (define (ir-other-cell) (define-record-type cell (make-cell value) cell? (value cell-value)) (make-cell 0))
       (define (ir-cell-kind x) (define-record-type cell (make-cell value) cell? (value cell-value)) (cell? x))
       (write (list (ir-cell-kind (ir-other-cell)) (ir-cell-kind 'cell)))
+      (newline)
+      (write (ir-other-cell))
       (newline)
       (define ir-x 'outer)
       (write
@@ -871,6 +879,7 @@ cases:
       (12 #t #f)
       10
       (#f #f)
+      #S(s%%[ir-other-cell cell] :value 0)
       (3 4 #t no (3 5))
       outer
       ((2 1 0) #t #f)
@@ -3456,3 +3465,80 @@ standalone:
       82
       loaded first
       41
+  # Beside a Common Lisp structure whose slot names need bars: that one's keys are
+  # keywords, which have them under princ too, a record's are written as its type's name
+  # is, and both read back as prin1 writes them. Scheme's printers write what princ does.
+  - name: a-record-prints-its-keys-as-its-type-beside-a-common-lisp-structure
+    files:
+      structures.lisp: |
+        (defstruct (ks (:constructor |make-ks| (|k l|))) |k l| (|a:b| 2))
+        (defun |show| (x)
+          (prin1 x)
+          (terpri)
+          (princ x)
+          (terpri))
+    source: |
+      (define-record-type point (make-point x y) point? (x point-x) (y |point y|))
+      (load "structures.lisp")
+      (write (list (make-point 1 (make-ks 5)) (make-ks (make-point 3 4))))
+      (newline)
+      (show (make-point 1 (make-ks 5)))
+    stdout: |
+      (#S(point :point-x 1 :point y #S(KS :|k l| 5 :|a:b| 2)) #S(KS :|k l| #S(point :point-x 3 :point y 4) :|a:b| 2))
+      #S(|point| :|point-x| 1 :|point y| #S(KS :|k l| 5 :|a:b| 2))
+      #S(point :point-x 1 :point y #S(KS :|k l| 5 :|a:b| 2))
+  # The same where a printer variable is bound, the structure defined inside a let, with
+  # a structure including the record.
+  - name: a-record-prints-its-keys-as-its-type-under-the-printer-variables
+    files:
+      structures.lisp: |
+        (let ((n 2))
+          (defstruct (ks (:constructor |make-ks| (|k l|))) |k l| (|a:b| n)))
+        (defstruct (kid (:include |point|) (:constructor |make-kid| (|point-x| z))) z)
+        (defun |show| (x)
+          (let ((*print-case* :downcase))
+            (prin1 x)
+            (terpri)
+            (princ x)
+            (terpri))
+          (write-line (rontolisp:json-stringify x)))
+    source: |
+      (define-record-type point (make-point x y) point? (x point-x) (y |point y|))
+      (load "structures.lisp")
+      (show (make-point 1 (make-ks 'five)))
+      (show (make-kid (make-ks 6) 'zed))
+      (write (make-kid (make-ks 6) 'zed))
+      (newline)
+    stdout: |
+      #S(|point| :|point-x| 1 :|point y| #S(ks :|k l| |five| :|a:b| 2))
+      #S(point :point-x 1 :point y #S(ks :|k l| five :|a:b| 2))
+      {"point-x":1,"point y":{"k l":"five","a:b":2}}
+      #S(kid :|point-x| #S(ks :|k l| 6 :|a:b| 2) :|point y| nil :z |zed|)
+      #S(kid :point-x #S(ks :|k l| 6 :|a:b| 2) :point y nil :z zed)
+      {"point-x":{"k l":6,"a:b":2},"point y":false,"z":"zed"}
+      #S(KID :point-x #S(KS :|k l| 6 :|a:b| 2) :point y NIL :Z zed)
+  # The same around a print-object method, no Common Lisp slot name needing bars.
+  - name: a-record-prints-its-keys-as-its-type-around-a-print-object-method
+    files:
+      structures.lisp: |
+        (defstruct (plain (:constructor |make-plain| (a))) a)
+        (defstruct (ks (:constructor |make-ks| (k))) k)
+        (defmethod print-object ((x ks) stream)
+          (write-string "<ks " stream)
+          (prin1 (ks-k x) stream)
+          (write-string ">" stream))
+        (defun |show| (x)
+          (prin1 x)
+          (terpri)
+          (princ x)
+          (terpri))
+    source: |
+      (define-record-type point (make-point x y) point? (x point-x) (y |point y|))
+      (load "structures.lisp")
+      (show (make-point (make-plain 1) (make-ks (make-point 3 4))))
+      (write (make-point (make-plain 1) 2))
+      (newline)
+    stdout: |
+      #S(|point| :|point-x| #S(PLAIN :A 1) :|point y| <ks #S(|point| :|point-x| 3 :|point y| 4)>)
+      #S(point :point-x #S(PLAIN :A 1) :point y <ks #S(|point| :|point-x| 3 :|point y| 4)>)
+      #S(point :point-x #S(PLAIN :A 1) :point y 2)

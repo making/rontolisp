@@ -2744,9 +2744,10 @@ public final class LispEvaluator {
 				return LispNil.INSTANCE;
 			}
 			upToDate(inst);
+			String marker = inst.layout().namedKeys() ? "" : ":";
 			LispVal list = LispNil.INSTANCE;
 			for (int i = inst.slotCount() - 1; i >= 0; i--) {
-				list = new LispCons(new LispSymbol(":" + inst.layout().slotNames().get(i)), list);
+				list = new LispCons(new LispSymbol(marker + inst.layout().slotNames().get(i)), list);
 			}
 			list = new LispCons(inst.layout().type(), list);
 			return new LispCons(inst.layout().kind() == LispLayout.Kind.CLASS ? LispTrue.INSTANCE : LispNil.INSTANCE,

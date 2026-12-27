@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.SequencedMap;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
@@ -117,6 +118,12 @@ final class SchemeRecordLowering {
 				modifiers);
 	}
 
+	// Scheme's printers write a record as princ does: a slot key is then a name of the
+	// program's as the type's is, and neither has bars.
+	private static LispVal namedKeys() {
+		return SchemeLowering.list(SchemeLowering.symbol(LispNames.DEFSTRUCT_NAMED_KEYS));
+	}
+
 	// A record type is a defstruct: that is what registers the instance layout on every
 	// backend (.kb/defstruct.md). Each slot is NAMED after its accessor and the conc-name
 	// is empty, so the generated accessor IS the Scheme accessor -- no wrapper call.
@@ -140,7 +147,7 @@ final class SchemeRecordLowering {
 						SchemeLowering.listOf(constructorParams)),
 				SchemeLowering.list(SchemeLowering.symbol(":PREDICATE"), s.global(type.predicate())),
 				SchemeLowering.list(SchemeLowering.symbol(":COPIER"), LispNil.INSTANCE),
-				SchemeLowering.list(SchemeLowering.symbol(":CONC-NAME"), LispNil.INSTANCE));
+				SchemeLowering.list(SchemeLowering.symbol(":CONC-NAME"), LispNil.INSTANCE), namedKeys());
 		out.add(SchemeLowering.inherit(form, new LispCons(SchemeLowering.symbol("DEFSTRUCT"),
 				new LispCons(options, SchemeLowering.listOf(slotList)))));
 		type.modifiers().forEach((field, modifier) -> {
@@ -235,7 +242,7 @@ final class SchemeRecordLowering {
 						SchemeLowering.listOf(constructorParams)),
 				SchemeLowering.list(SchemeLowering.symbol(":PREDICATE"), predicate),
 				SchemeLowering.list(SchemeLowering.symbol(":COPIER"), LispNil.INSTANCE),
-				SchemeLowering.list(SchemeLowering.symbol(":CONC-NAME"), new LispString(concName)));
+				SchemeLowering.list(SchemeLowering.symbol(":CONC-NAME"), new LispString(concName)), namedKeys());
 		s.hoisted.add(SchemeLowering.inherit(form, new LispCons(SchemeLowering.symbol("DEFSTRUCT"),
 				new LispCons(options, SchemeLowering.listOf(slotList)))));
 		type.modifiers().forEach((field, modifier) -> {

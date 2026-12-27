@@ -2859,6 +2859,14 @@ public final class LispNames {
 	public static final String DEFSTRUCT_UNNAMED_MISS = ":%UNNAMED-MISS";
 
 	/**
+	 * The {@code defstruct} header option {@code (:%named-keys)} of a front end whose
+	 * symbols are lowercase: an instance's slot keys print as its type's name does, bare
+	 * under {@code princ}, where a keyword has its bars under both escape modes
+	 * ({@link LispLayout.Keys}). A structure including the struct prints as it does.
+	 */
+	public static final String DEFSTRUCT_NAMED_KEYS = ":%NAMED-KEYS";
+
+	/**
 	 * The {@code defclass} special form (static CLOS subset). Expanded into the defuns it
 	 * generates (keyword constructor, reader/accessor functions) by
 	 * {@code LispMacroExpander.expandDefclass}: the interpreter expands at evaluation
@@ -12126,9 +12134,12 @@ public final class LispNames {
 	 * The internal printed frame of an instance: {@code (%obj-print-frame x)} is a FRESH
 	 * list {@code (class-p type slot...)} -- {@code t} for the {@code #<...>} syntax and
 	 * nil for {@code #S(...)}, then the type's name, a symbol, and each slot name in
-	 * layout order, as strings -- and nil for a value that has no slot syntax: a
-	 * non-instance, a pathname, a stream. With {@link #OBJ_SLOTS} it is what the
-	 * {@code print-object} walk needs to spell an instance itself.
+	 * layout order -- and nil for a value that has no slot syntax: a non-instance, a
+	 * pathname, a stream. A slot name is a string where no slot name of the program needs
+	 * bars, otherwise the symbol its key prints as: a keyword, or, for a layout of
+	 * {@link #DEFSTRUCT_NAMED_KEYS}, the name itself. The interpreter answers symbols
+	 * always. With {@link #OBJ_SLOTS} it is what the {@code print-object} walk needs to
+	 * spell an instance itself.
 	 */
 	public static final String OBJ_PRINT_FRAME = "%OBJ-PRINT-FRAME";
 

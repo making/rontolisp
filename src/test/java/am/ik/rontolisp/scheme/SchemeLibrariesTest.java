@@ -110,7 +110,7 @@ class SchemeLibrariesTest {
 				(import (scheme base) (p))
 				(if (p? 1) (p-x (make-p 2)) p?)""")).isEqualTo("""
 				(DEFSTRUCT (|s%%(p)p| (:CONSTRUCTOR |s%%(p)make-p| (|s%%(p)p-x|)) (:PREDICATE |s%%(p)p?|) \
-				(:COPIER NIL) (:CONC-NAME NIL)) |s%%(p)p-x|)
+				(:COPIER NIL) (:CONC-NAME NIL) (:%NAMED-KEYS)) |s%%(p)p-x|)
 				(IF (|s%%(p)p?| 1) (|s%%(p)p-x| (|s%%(p)make-p| 2)) \
 				(LAMBDA (%SCM-X1) (IF (|s%%(p)p?| %SCM-X1) T RONTOLISP::%SCHEME-FALSE)))""");
 	}

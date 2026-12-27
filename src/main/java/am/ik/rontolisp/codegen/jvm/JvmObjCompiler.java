@@ -1,9 +1,11 @@
 package am.ik.rontolisp.codegen.jvm;
 
+import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.FieldRefEntry;
 import java.lang.classfile.constantpool.MethodRefEntry;
 import java.util.List;
 
+import am.ik.jvm.ConstantPool;
 import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
@@ -633,8 +635,8 @@ final class JvmObjCompiler {
 	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p type :key...)} of
 	 * what {@code _instToString} writes around the slot values, read off the layout
 	 * <code>{tag, printName, kind, slot...}</code>: the type as its symbol, each slot
-	 * name as its keyword; nil where that renderer writes no slot syntax (a non-instance,
-	 * a pathname, a stream).
+	 * name as a string or as the symbol its key prints as ({@link LispLayout.Keys}); nil
+	 * where that renderer writes no slot syntax (a non-instance, a pathname, a stream).
 	 */
 	static void compilePrintFrame(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		// A loop in expression position, like %obj-slots.
@@ -674,11 +676,12 @@ final class JvmObjCompiler {
 		MethodCode.Label loopTop = ctx.body.newBoundLabel();
 		MethodCode.Label exitLoop = ctx.body.newLabel();
 		ctx.body.iload(idxSlot).iconst_3().if_icmplt(exitLoop);
-		if (ctx.closRegistry.hasBarredSlot()) {
-			emitKeyedLayoutEntry(ctx, layoutSlot, idxSlot, listSlot);
+		LispLayout.Keys keys = ctx.closRegistry.slotKeys();
+		if (keys == LispLayout.Keys.TEXT) {
+			emitFramedLayoutEntry(ctx, layoutSlot, idxSlot, listSlot);
 		}
 		else {
-			emitFramedLayoutEntry(ctx, layoutSlot, idxSlot, listSlot);
+			emitKeyedLayoutEntry(ctx, keys, layoutSlot, idxSlot, listSlot, className);
 		}
 		ctx.body.iinc(idxSlot, -1).goto_(loopTop);
 		ctx.body.labelBinding(exitLoop);
@@ -714,12 +717,48 @@ final class JvmObjCompiler {
 		ctx.body.invokevirtual(concat).aastore().dup().iconst_1().aload(listSlot).aastore().astore(listSlot);
 	}
 
-	/** {@code list = cons(":" + layout[idx], list)}: the slot name is a keyword. */
-	private static void emitKeyedLayoutEntry(JvmLispCompiler.Ctx ctx, int layoutSlot, int idxSlot, int listSlot) {
-		MethodRefEntry concat = JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+	/** The name of the test {@link #namedKeysMethod} refers to. */
+	static final String NAMED_KEYS_METHOD = "_namedKeys";
+
+	/** Its descriptor. */
+	static final String NAMED_KEYS_DESC = "([Ljava/lang/String;)Z";
+
+	/**
+	 * {@code _namedKeys(String[] layout)Z}, of a program whose layouts print their keys
+	 * by {@link LispLayout.Keys#BOTH} rules: whether this one's are names.
+	 */
+	static MethodRefEntry namedKeysMethod(ConstantPool cp, ClassEntry thisClass) {
+		return cp.methodRef(thisClass, NAMED_KEYS_METHOD, NAMED_KEYS_DESC);
+	}
+
+	/**
+	 * {@code list = cons(key, list)}: the slot name as the symbol its key prints as, the
+	 * keyword {@code ":" + layout[idx]} or the name itself.
+	 */
+	private static void emitKeyedLayoutEntry(JvmLispCompiler.Ctx ctx, LispLayout.Keys keys, int layoutSlot, int idxSlot,
+			int listSlot, String className) {
 		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0();
-		JvmEmitHelper.compileUnspelledLiteral(":", ctx);
-		ctx.body.aload(layoutSlot).iload(idxSlot).aaload().invokevirtual(concat);
+		if (keys == LispLayout.Keys.NAME) {
+			ctx.body.aload(layoutSlot).iload(idxSlot).aaload();
+		}
+		else {
+			MethodCode.Label named = ctx.body.newLabel();
+			MethodCode.Label pushed = ctx.body.newLabel();
+			if (keys == LispLayout.Keys.BOTH) {
+				ctx.body.aload(layoutSlot)
+					.invokestatic(namedKeysMethod(ctx.cp, ctx.cp.classEntry(className)))
+					.ifne(named);
+			}
+			MethodRefEntry concat = JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+			JvmEmitHelper.compileUnspelledLiteral(":", ctx);
+			ctx.body.aload(layoutSlot).iload(idxSlot).aaload().invokevirtual(concat);
+			if (keys == LispLayout.Keys.BOTH) {
+				ctx.body.goto_(pushed);
+				ctx.body.labelBinding(named);
+				ctx.body.aload(layoutSlot).iload(idxSlot).aaload();
+				ctx.body.labelBinding(pushed);
+			}
+		}
 		ctx.body.aastore().dup().iconst_1().aload(listSlot).aastore().astore(listSlot);
 	}
 

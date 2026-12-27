@@ -41,9 +41,58 @@ import java.util.List;
  * @param funcallable whether an instance is a FUNCALLABLE instance (its class descends
  * from {@code closer-mop:funcallable-standard-object}): {@code functionp} answers t for
  * it, and calling it calls the function in its {@link #FUNCALLABLE_CELL}
+ * @param namedKeys whether a slot key prints as the type's name does ({@link Keys#NAME})
+ * and not as the keyword Common Lisp's is
  */
 public record LispLayout(String tag, String printName, Kind kind, List<String> slotNames, List<LispVal> initforms,
-		int capacity, boolean funcallable) {
+		int capacity, boolean funcallable, boolean namedKeys) {
+
+	/**
+	 * How slot keys print, of one layout or of every layout of a program: what the
+	 * printers, and the frames {@code %obj-print-frame} hands the printing walks, tell
+	 * apart. A program whose slot names need no bars takes none of it.
+	 */
+	public enum Keys {
+
+		/** No slot's name needs {@code |...|} bars: a key is the name's text. */
+		TEXT,
+		/**
+		 * A key is a keyword, which has its bars under {@code princ} too:
+		 * {@code #S(KS :|k l| 1)}.
+		 */
+		KEYWORD,
+		/**
+		 * A key is written as the type's name is, with bars under {@code prin1} alone:
+		 * {@code #S(point :point-x 1)} under {@code princ}. A front end whose symbols are
+		 * lowercase asks for it ({@link LispNames#DEFSTRUCT_NAMED_KEYS}).
+		 */
+		NAME,
+		/** {@link #KEYWORD} for some layouts and {@link #NAME} for others. */
+		BOTH;
+
+		/**
+		 * What prints the keys of both.
+		 * @param other the other rule
+		 * @return the rule covering this one and the other
+		 */
+		public Keys and(Keys other) {
+			return this == other || other == TEXT ? this : this == TEXT ? other : BOTH;
+		}
+
+		/**
+		 * What prints the keys of every layout.
+		 * @param layouts the layouts
+		 * @return the rule covering each one's
+		 */
+		public static Keys of(Iterable<LispLayout> layouts) {
+			Keys keys = TEXT;
+			for (LispLayout layout : layouts) {
+				keys = keys.and(layout.keys());
+			}
+			return keys;
+		}
+
+	}
 
 	/** Whether a layout describes a {@code defstruct} type or a CLOS class. */
 	public enum Kind {
@@ -383,6 +432,8 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * @param initforms the slot initforms in layout order
 	 * @param capacity the reserved slot count (at least {@code slotNames.size()})
 	 * @param funcallable whether instances are funcallable
+	 * @param namedKeys whether a slot key prints as the type's name does
+	 * ({@link Keys#NAME})
 	 */
 	public LispLayout {
 		slotNames = List.copyOf(slotNames);
@@ -401,7 +452,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout(String tag, String printName, Kind kind, List<String> slotNames, List<LispVal> initforms,
 			int capacity) {
-		this(tag, printName, kind, slotNames, initforms, capacity, false);
+		this(tag, printName, kind, slotNames, initforms, capacity, false, false);
 	}
 
 	/**
@@ -441,7 +492,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout withCapacity(int reserved) {
 		return reserved <= this.capacity ? this : new LispLayout(this.tag, this.printName, this.kind, this.slotNames,
-				this.initforms, reserved, this.funcallable);
+				this.initforms, reserved, this.funcallable, this.namedKeys);
 	}
 
 	/**
@@ -452,7 +503,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout printedAs(String name) {
 		return new LispLayout(this.tag, name, this.kind, this.slotNames, this.initforms, this.capacity,
-				this.funcallable);
+				this.funcallable, this.namedKeys);
 	}
 
 	/**
@@ -462,7 +513,16 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout asFuncallable() {
 		return new LispLayout(this.tag, this.printName, this.kind, this.slotNames, this.initforms,
-				Math.max(this.capacity, slotCount() - FUNCALLABLE_CELL), true);
+				Math.max(this.capacity, slotCount() - FUNCALLABLE_CELL), true, this.namedKeys);
+	}
+
+	/**
+	 * The same layout printing a slot key as the type's name prints ({@link Keys#NAME}).
+	 * @return the layout with named keys
+	 */
+	public LispLayout withNamedKeys() {
+		return new LispLayout(this.tag, this.printName, this.kind, this.slotNames, this.initforms, this.capacity,
+				this.funcallable, true);
 	}
 
 	/**
@@ -492,18 +552,17 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	}
 
 	/**
-	 * Whether any slot name needs {@code |...|} bars as a printed keyword key
-	 * ({@link LispSymbol#keywordMemberPrint}). A program whose layouts have none prints
-	 * slot keys as the bare stored names.
-	 * @return {@code true} when a slot key differs from its stored name when printed
+	 * How this layout's slot keys print: {@link Keys#TEXT} where no slot's name needs
+	 * {@code |...|} bars, whatever the layout asks for.
+	 * @return the rule, never {@link Keys#BOTH}
 	 */
-	public boolean hasBarredSlot() {
+	public Keys keys() {
 		for (String name : this.slotNames) {
 			if (LispSymbol.requiresEscape(name)) {
-				return true;
+				return this.namedKeys ? Keys.NAME : Keys.KEYWORD;
 			}
 		}
-		return false;
+		return Keys.TEXT;
 	}
 
 	/**

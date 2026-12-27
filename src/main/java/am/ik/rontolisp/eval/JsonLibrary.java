@@ -164,10 +164,9 @@ public final class JsonLibrary {
 		return cached;
 	}
 
-	// A program whose layouts have a slot name that needs |...| bars prints an
-	// instance's slot keys as keywords (LispMacroExpander.printObjectStrDefunsKeyed,
-	// LispPreludeLibrary.BARRED_SLOT_SOURCES): the slot name is the keyword's member
-	// then.
+	// %obj-print-frame answers a program whose layouts have a slot name that needs |...|
+	// bars an instance's slot keys as symbols (LispLayout.Keys): the slot name is the
+	// symbol's then.
 	private static final String OLD_KEY = "(rontolisp::%json-downcase-key (car names))";
 
 	private static final String BARRED_KEY = "(rontolisp::%json-downcase-key (%symbol-name (car names)))";
@@ -218,7 +217,7 @@ public final class JsonLibrary {
 
 	// Every form but the wasm-GC entry points, which call what only that backend has:
 	// what the interpreter loads and a target without the codec gets. The interpreter's
-	// %obj-print-frame always answers keyword keys, so it gets the barred-key forms.
+	// %obj-print-frame always answers symbol keys, so it gets the barred-key forms.
 	static List<LispVal> portableForms() {
 		List<LispVal> cached = portableForms;
 		if (cached == null) {
@@ -326,7 +325,7 @@ public final class JsonLibrary {
 		if (!walker.found) {
 			return program;
 		}
-		boolean barred = LispPreludeLibrary.namesBarredSlot(program);
+		boolean barred = LispPreludeLibrary.definesBarredSlot(census);
 		List<LispVal> out = new ArrayList<>(nativeCodec ? (barred ? barredForms() : forms())
 				: (barred ? barredPortableForms() : oldPortableForms()));
 		out.addAll(nativeCodec ? nativeWrapperForms() : wrapperForms());
