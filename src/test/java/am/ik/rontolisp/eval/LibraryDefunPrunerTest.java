@@ -172,8 +172,17 @@ class LibraryDefunPrunerTest {
 			.contains("LINALG:NDIM");
 		// A string literal containing the qualified name keeps the target: the
 		// carve-out for (intern "...")/read-from-string idioms.
-		assertThat(definedNames(spliceAndPrune("(print (linalg:shape (linalg:zeros '(2)))) (print \"linalg:ndim\")")))
-			.contains("LINALG:NDIM");
+		for (String text : List.of("linalg:ndim", "(linalg:ndim x)", "(linalg:ndim~{ ~a~})")) {
+			assertThat(
+					definedNames(spliceAndPrune("(print (linalg:shape (linalg:zeros '(2)))) (print \"" + text + "\")")))
+				.as(text)
+				.contains("LINALG:NDIM");
+		}
+		// ... where a reader ends the name there: what an error message opens with, and a
+		// longer name, are other tokens.
+		assertThat(definedNames(spliceAndPrune(
+				"(print (linalg:shape (linalg:zeros '(2)))) (print \"LINALG:NDIM: ~a is no array (linalg:ndim-of x)\")")))
+			.doesNotContain("LINALG:NDIM");
 	}
 
 	@Test
@@ -929,6 +938,30 @@ class LibraryDefunPrunerTest {
 				"""));
 		assertThat(memberNames(program)).contains("MAKE-FAST").doesNotContain("MAKE-SLOW");
 		assertThat(survivingPrintOf(program, "MAKE-THING")).contains(":FAST").contains("ERROR").doesNotContain(":SLOW");
+	}
+
+	@Test
+	void aLookupsPackageEveryCallerNamesAlikeIsThatLiteral() {
+		// lack's locate-symbol: every call passes '#:ql, so the lookup is one in that
+		// package. A second package, a name that may be called by its spelling -- a
+		// first-class #'find-in, the keyword of a uiop:symbol-call, a symbol of any other
+		// package interned over -- and a variable that is assigned leave the argument
+		// alone.
+		String lookup = "(defun find-in (name pkg) (find-symbol (string-upcase name) pkg))";
+		String used = "(defun used () (find-in \"a\" '#:ql))";
+		String program = "(asdf:load-system :demo) (print (demo:used))";
+		assertThat(survivingPrintOf(systemPruned(program, demoSystem(lookup + used)), "FIND-IN"))
+			.contains("(FIND-SYMBOL (STRING-UPCASE NAME) :QL)");
+		for (String other : List.of("(print (demo::find-in \"b\" :cl))",
+				"(print (mapcar #'demo::find-in '(\"b\") '(:cl)))",
+				"(print (uiop:symbol-call :demo :find-in \"b\" :cl))",
+				"(print (funcall (intern (symbol-name 'find-in) :demo) \"b\" :cl))")) {
+			assertThat(survivingPrintOf(systemPruned(program + other, demoSystem(lookup + used)), "FIND-IN")).as(other)
+				.contains(" PKG))");
+		}
+		assertThat(survivingPrintOf(systemPruned(program, demoSystem("""
+				(defun find-in (name pkg) (setq pkg (or (find-package pkg) :cl)) (find-symbol (string-upcase name) pkg))
+				""" + used)), "FIND-IN")).contains(" PKG))");
 	}
 
 	@Test

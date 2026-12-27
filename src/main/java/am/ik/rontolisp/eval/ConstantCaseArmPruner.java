@@ -68,6 +68,13 @@ import org.jspecify.annotations.Nullable;
  * {@code --no-prune} skip the enclosing pruner pass and this one with it.
  *
  * <p>
+ * The same sets name the package of a lookup: where every call of a function passes one
+ * symbol as the package its {@code find-symbol} or {@code intern} takes (lack's
+ * {@code locate-symbol}, asked for {@code '#:ql} alone), the argument becomes that
+ * literal. A computed package is any package, and the compiled program then carries the
+ * names of them all ({@code .kb/packages.md}).
+ *
+ * <p>
  * Only forms inside prunable third-party system brackets are rewritten (the user program
  * and the bundled libraries stay byte-identical); the analysis itself reads the whole
  * program, so user call sites are what seed the constants. Runs inside
@@ -87,15 +94,17 @@ final class ConstantCaseArmPruner {
 	/**
 	 * The rewritten program, index-aligned with the input lists.
 	 *
-	 * @param forms the pre-resolution forms, arms deleted where proven dead
-	 * @param resolved the resolved copy with the same arms deleted
+	 * @param forms the pre-resolution forms, arms deleted where proven dead and the
+	 * packages of the lookups literal where known
+	 * @param resolved the resolved copy, rewritten alike
 	 */
 	record Result(List<LispVal> forms, List<LispVal> resolved) {
 	}
 
 	/**
 	 * Folds provably dead {@code case}/{@code ecase} arms out of third-party spliced
-	 * forms. Returns the input lists unchanged when nothing folds.
+	 * forms, and the one package a lookup of theirs is ever given into it. Returns the
+	 * input lists unchanged when nothing folds.
 	 * @param forms the pre-resolution top-level forms
 	 * @param resolved the resolved copy, index-aligned 1:1
 	 * @param prunableSystemAt whether the form at an index came from a prunable
@@ -109,19 +118,20 @@ final class ConstantCaseArmPruner {
 		}
 		analysis.run();
 		Set<LispCons> deadArms = analysis.collectDeadArms(prunableSystemAt);
-		if (deadArms.isEmpty()) {
+		Map<LispCons, LispVal> packages = analysis.lookupPackages;
+		if (deadArms.isEmpty() && packages.isEmpty()) {
 			return new Result(forms, resolved);
 		}
 		List<LispVal> outForms = new ArrayList<>(forms.size());
 		List<LispVal> outResolved = new ArrayList<>(resolved.size());
 		for (int i = 0; i < forms.size(); i++) {
-			LispVal newResolved = FormRewriter.withoutArms(resolved.get(i), deadArms);
+			LispVal newResolved = FormRewriter.withoutArms(resolved.get(i), deadArms, packages);
 			if (newResolved == resolved.get(i)) {
 				outForms.add(forms.get(i));
 				outResolved.add(resolved.get(i));
 			}
 			else {
-				outForms.add(FormRewriter.withoutArmsParallel(forms.get(i), resolved.get(i), deadArms));
+				outForms.add(FormRewriter.withoutArmsParallel(forms.get(i), resolved.get(i), deadArms, packages));
 				outResolved.add(newResolved);
 			}
 		}
@@ -194,6 +204,12 @@ final class ConstantCaseArmPruner {
 
 		boolean isEmpty() {
 			return !this.top && !this.nonKey && this.constants.isEmpty();
+		}
+
+		/** The canonical name of the one symbol every value is, or null. */
+		@Nullable String onlySymbol() {
+			return !this.top && !this.nonKey && this.constants.size() == 1
+					&& this.constants.iterator().next() instanceof String symbol ? symbol : null;
 		}
 
 		/**
@@ -327,6 +343,15 @@ final class ConstantCaseArmPruner {
 
 		/** Per top-level form, the tracked function bodies it defines. */
 		private final Map<LispVal, List<Fn>> fnsByForm = new IdentityHashMap<>();
+
+		/** Member name -> the functions a designator with no package may name. */
+		private final Map<String, List<Fn>> functionsByMember = new HashMap<>();
+
+		/**
+		 * The argument cell of each lookup whose package is one symbol whatever call
+		 * reaches it -> that symbol's keyword, recorded with the dead arms.
+		 */
+		final Map<LispCons, LispVal> lookupPackages = new IdentityHashMap<>();
 
 		/** Names whose call returns a fresh struct instance. */
 		private final Set<String> instanceConstructors = new HashSet<>();
@@ -613,6 +638,7 @@ final class ConstantCaseArmPruner {
 
 		private void register(LispVal form, String name, Fn fn) {
 			this.functions.computeIfAbsent(name, k -> new ArrayList<>()).add(fn);
+			this.functionsByMember.computeIfAbsent(LispSymbol.memberName(name), k -> new ArrayList<>()).add(fn);
 			this.fnsByForm.computeIfAbsent(form, k -> new ArrayList<>()).add(fn);
 		}
 
@@ -670,17 +696,18 @@ final class ConstantCaseArmPruner {
 					if (asData) {
 						escapeName(sym.name());
 					}
+					if (asData || sym.isKeyword() || sym.name().startsWith("#:")) {
+						// (uiop:symbol-call :pkg :f ...) calls f, whatever package the
+						// designator is read in.
+						escapeMember(sym.memberName());
+					}
 				}
 				case LispString str -> {
 					String value = str.value().toUpperCase(java.util.Locale.ROOT);
 					if (this.functions.containsKey(value)) {
 						escapeName(value);
 					}
-					for (Map.Entry<String, List<Fn>> entry : this.functions.entrySet()) {
-						if (LispSymbol.memberName(entry.getKey()).equals(value)) {
-							entry.getValue().forEach(Fn::escape);
-						}
-					}
+					escapeMember(value);
 					for (Map.Entry<String, SlotState> entry : this.slotsByAccessor.entrySet()) {
 						if (entry.getKey().equals(value) || LispSymbol.memberName(entry.getKey()).equals(value)) {
 							entry.getValue().set.makeTop();
@@ -794,6 +821,13 @@ final class ConstantCaseArmPruner {
 				}
 				default -> {
 				}
+			}
+		}
+
+		private void escapeMember(String member) {
+			List<Fn> fns = this.functionsByMember.get(member);
+			if (fns != null) {
+				fns.forEach(Fn::escape);
 			}
 		}
 
@@ -1207,8 +1241,24 @@ final class ConstantCaseArmPruner {
 						return walkCall(op.name(), parts, 1, false, env, deadArms);
 					}
 					walkSequence(parts, 1, env, deadArms);
+					if (deadArms != null && parts.size() == 3
+							&& (LispNames.FIND_SYMBOL.equals(op.name()) || LispNames.INTERN.equals(op.name()))) {
+						recordLookupPackage((LispCons) ((LispCons) cons.cdr()).cdr(), env);
+					}
 					return ValueSet.ofTop();
 				}
+			}
+		}
+
+		/**
+		 * Records the package of a lookup that names it by a variable, where the variable
+		 * holds one symbol whatever call reaches the lookup. A nil names no package.
+		 */
+		private void recordLookupPackage(LispCons argument, Env env) {
+			if (argument.car() instanceof LispSymbol variable && !variable.isKeyword()
+					&& walk(variable, env, null).onlySymbol() instanceof String designator
+					&& !nilConstant().equals(designator)) {
+				this.lookupPackages.put(argument, new LispSymbol(":" + LispSymbol.memberName(designator)));
 			}
 		}
 
@@ -1841,8 +1891,9 @@ final class ConstantCaseArmPruner {
 	// ------------------------------------------------------------------
 
 	/**
-	 * Deletes clause conses (identified by IDENTITY in the resolved tree) from a form,
-	 * rebuilding only the spine cells that change and inheriting source positions
+	 * Deletes clause conses (identified by IDENTITY in the resolved tree) from a form and
+	 * puts another argument in an argument's cell (identified alike), rebuilding only the
+	 * spine cells that change and inheriting source positions
 	 * ({@code .kb/source-positions.md}). {@code withoutArmsParallel} applies the same
 	 * deletions to the pre-resolution twin by walking both trees in lockstep; a
 	 * structural mismatch between the twins keeps the original subtree (defensive: the
@@ -1853,7 +1904,7 @@ final class ConstantCaseArmPruner {
 		private FormRewriter() {
 		}
 
-		static LispVal withoutArms(LispVal resolved, Set<LispCons> deadArms) {
+		static LispVal withoutArms(LispVal resolved, Set<LispCons> deadArms, Map<LispCons, LispVal> arguments) {
 			// The spine is walked in a loop and rebuilt from its end, which is the order
 			// the tail-first recursion visited it in.
 			List<LispCons> cells = new ArrayList<>();
@@ -1869,13 +1920,19 @@ final class ConstantCaseArmPruner {
 					// The element itself is deleted: splice the cell out.
 					continue;
 				}
-				LispVal car = withoutArms(cons.car(), deadArms);
+				LispVal argument = arguments.get(cons);
+				LispVal car = argument != null ? argument : withoutArms(cons.car(), deadArms, arguments);
 				cdr = SourceProvenance.inherit(cons, LispCons.rebuilt(cons, car, cdr));
 			}
 			return cdr;
 		}
 
 		static LispVal withoutArmsParallel(LispVal original, LispVal resolved, Set<LispCons> deadArms) {
+			return withoutArmsParallel(original, resolved, deadArms, Map.of());
+		}
+
+		static LispVal withoutArmsParallel(LispVal original, LispVal resolved, Set<LispCons> deadArms,
+				Map<LispCons, LispVal> arguments) {
 			// Both spines are walked in a loop and rebuilt from their end, as
 			// withoutArms.
 			List<LispCons> origCells = new ArrayList<>();
@@ -1895,7 +1952,9 @@ final class ConstantCaseArmPruner {
 				if (resCons.car() instanceof LispCons carCons && deadArms.contains(carCons)) {
 					continue;
 				}
-				LispVal car = withoutArmsParallel(origCons.car(), resCons.car(), deadArms);
+				LispVal argument = arguments.get(resCons);
+				LispVal car = argument != null ? argument
+						: withoutArmsParallel(origCons.car(), resCons.car(), deadArms, arguments);
 				cdr = SourceProvenance.inherit(origCons, LispCons.rebuilt(origCons, car, cdr));
 			}
 			return cdr;

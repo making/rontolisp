@@ -49,18 +49,17 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>a reference is ANY occurrence of a definition's name anywhere in a kept form --
  * operator position, argument position, inside {@code quote}d data, inside
- * {@code (function ...)} -- plus any string literal that contains the name as a substring
- * (so {@code (intern "linalg:norm")} / {@code read-from-string} idioms keep their target;
- * an unqualified name counts only as code text, see {@link #namesInText}). The one
- * position that is NOT an occurrence is a DEFINING one: a
- * {@code defclass}/{@code define-condition} header is walked by position, so the class
- * name and its slots' reader/writer/accessor names do not read as calls to the
+ * {@code (function ...)} -- plus any string literal that spells the name
+ * ({@link #namesInText}; so {@code (intern "linalg:norm")} / {@code read-from-string}
+ * idioms keep their target). The one position that is NOT an occurrence is a DEFINING
+ * one: a {@code defclass}/{@code define-condition} header is walked by position, so the
+ * class name and its slots' reader/writer/accessor names do not read as calls to the
  * {@code defun}s that happen to share them (see
  * {@code collectClassDefinitionReferences});</li>
  * <li>a third-party definition is additionally referenced by an uninterned {@code '#:foo}
  * designator with its member name, and by a string literal whose WHOLE content is its
  * canonical or member name ({@code (find-symbol "FOO" :pkg)}, folded at codegen time --
- * after this pass). The substring rule above is deliberately NOT extended to them:
+ * after this pass). The rule for text above is deliberately NOT extended to them:
  * measured over the vendored trees its only hits there are docstring coincidences;</li>
  * <li>the fixpoint starts from every non-library top-level form (the user program is
  * never pruned) and follows references transitively through kept library
@@ -1400,7 +1399,7 @@ public final class LibraryDefunPruner {
 	 * @param exact every prunable definition name, matched against a symbol occurrence
 	 * verbatim
 	 * @param scanned the bundled-library names only -- the original carve-out, where a
-	 * string literal CONTAINING the name counts ({@link #namedIn}) --, in the order of
+	 * string literal that spells the name counts ({@link #namedIn}) --, in the order of
 	 * the hash set they were gathered in. It is deliberately not extended to third-party
 	 * names: measured over the vendored trees its only hits there are docstring
 	 * coincidences ("...use md5sum-string instead..." would keep
@@ -1709,8 +1708,8 @@ public final class LibraryDefunPruner {
 
 	/**
 	 * Collects every reference to a prunable name inside {@code form}: any symbol
-	 * occurrence (any position, including quoted data) plus any string literal containing
-	 * a prunable name as a substring. A name a later expansion synthesizes -- the
+	 * occurrence (any position, including quoted data) plus any string literal that
+	 * spells a prunable name. A name a later expansion synthesizes -- the
 	 * {@code (setf (vec:aref ...))} expansion calls {@code vec:aset}, a usocket macro the
 	 * shim's functions -- is added alongside the name that expands into it.
 	 */
@@ -1721,17 +1720,23 @@ public final class LibraryDefunPruner {
 	/**
 	 * Whether {@code text} (upper-cased, known to contain {@code name}) spells the
 	 * bundled definition {@code name}. A qualified name ({@code LINALG:NORM}) is spelled
-	 * wherever it occurs. An UNQUALIFIED one is a common word -- {@code READ} sits inside
-	 * "already", "thread" and every docstring that says "read" -- so it counts only in
-	 * the two shapes code text spells a function in: as a call {@code (name ...)} and as
-	 * a designator {@code 'name} / {@code #'name}.
+	 * wherever it occurs and a reader would end it: the {@code LINALG:NORM: } an error
+	 * message opens with and {@code LINALG:NORM-OF} are other tokens. An UNQUALIFIED one
+	 * is a common word -- {@code READ} sits inside "already", "thread" and every
+	 * docstring that says "read" -- so it counts only in the two shapes code text spells
+	 * a function in: as a call {@code (name ...)} and as a designator {@code 'name} /
+	 * {@code #'name}.
 	 */
 	private static boolean namesInText(String text, String name) {
-		if (name.indexOf(':') >= 0) {
-			return true;
-		}
+		boolean qualified = name.indexOf(':') >= 0;
 		for (int at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
 			int end = at + name.length();
+			if (qualified) {
+				if (end == text.length() || !continuesToken(text.charAt(end))) {
+					return true;
+				}
+				continue;
+			}
 			boolean openedAsCode = at > 0 && (text.charAt(at - 1) == '(' || text.charAt(at - 1) == '\'');
 			boolean closed = end == text.length() || Character.isWhitespace(text.charAt(end))
 					|| text.charAt(end) == ')';
@@ -1740,6 +1745,15 @@ public final class LibraryDefunPruner {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Whether a character after a name makes it a longer token. Any other ends the name,
+	 * the {@code ~} of a format directive among them: {@code (linalg:norm~{ ~a~})} is a
+	 * control string that writes code.
+	 */
+	private static boolean continuesToken(char c) {
+		return Character.isLetterOrDigit(c) || "!$%&*+-./:<=>?@^_#\\|".indexOf(c) >= 0;
 	}
 
 	private static void collectReferences(LispVal form, Prunable prunable, Set<String> out, @Nullable GateContext ctx) {

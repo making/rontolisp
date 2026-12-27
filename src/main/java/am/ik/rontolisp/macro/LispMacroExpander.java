@@ -19461,7 +19461,7 @@ public final class LispMacroExpander {
 	 * @return whether {@code cl-user}'s row will be the whole of it
 	 */
 	public static boolean asksClUser(List<LispVal> program, BakedSymbolAccess access) {
-		return access.knowsWhatWasRead() && AccessSites.of(program, access).clUserAsked;
+		return access.knowsWhatWasRead() && AccessSites.of(program, access).asks(BakedSymbolAccess.CL_USER_ROW);
 	}
 
 	/**
@@ -19494,13 +19494,13 @@ public final class LispMacroExpander {
 	 *
 	 * <p>
 	 * In a program with a row that is the whole of its package -- the names the program
-	 * read reached the resolver, a site asks whether a package has a symbol, and the
+	 * read reached the resolver, a site asks the package whether it has a symbol, and the
 	 * package is known whole ({@code PackageResolver.knowsEveryMember}) or is
-	 * {@code cl-user} in a program with a site that asks it for a name -- OPEN is true
-	 * for a row that is not. In one that is, a {@code find-symbol} answers nil for a name
-	 * nothing answers and an {@code intern} adds the name ({@link #bakedAccessSource}).
-	 * In a program whose {@code %baked-packages%} table carries every accessible symbol,
-	 * a computed designator reads any package's from there, the seeded ones' too.
+	 * {@code cl-user} -- OPEN is true for a row that is not. In one that is, a
+	 * {@code find-symbol} answers nil for a name nothing answers and an {@code intern}
+	 * adds the name ({@link #bakedAccessSource}). In a program whose
+	 * {@code %baked-packages%} table carries every accessible symbol, a computed
+	 * designator reads any package's from there, the seeded ones' too.
 	 *
 	 * <p>
 	 * The row under nil holds the package designators: each name and nickname, answering
@@ -19517,23 +19517,24 @@ public final class LispMacroExpander {
 		if (sites.literalRows.isEmpty() && !sites.computedDesignator) {
 			return program;
 		}
-		// Where the names the program read reached the resolver and a site asks whether
-		// a package has a symbol, the row of a package known whole holds everything it
-		// has: from the accessible symbols the program already carries, else spelled out.
-		// The definition that reads a column is worth adding where a computed designator
-		// may name any package.
-		PackageResolver.WholeRows wholeRows = !sites.asks || !access.knowsWhatWasRead() ? PackageResolver.WholeRows.NONE
+		// Where the names the program read reached the resolver, the row of a package
+		// known whole that a site asks whether it has a symbol holds everything it has:
+		// from the accessible symbols the program already carries, else spelled out. The
+		// definition that reads a column is worth adding where a computed designator may
+		// name any package.
+		PackageResolver.WholeRows wholeRows = !sites.asks() || !access.knowsWhatWasRead()
+				? PackageResolver.WholeRows.NONE
 				: (sites.computedDesignator || definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL))
 						&& carriesSymbolColumns(program, access) ? PackageResolver.WholeRows.COLUMNS
 								: PackageResolver.WholeRows.ROWS;
-		boolean clUserWhole = sites.clUserAsked && wholeRows != PackageResolver.WholeRows.NONE;
-		// A computed designator may name a package with no row of its own: where the
+		boolean clUserWhole = sites.asks(BakedSymbolAccess.CL_USER_ROW) && wholeRows != PackageResolver.WholeRows.NONE;
+		// A computed designator may ask a package with no row of its own: where the
 		// program carries the accessible symbols, they are the whole of it.
-		boolean everyPackage = wholeRows == PackageResolver.WholeRows.COLUMNS && sites.computedDesignator;
+		boolean everyPackage = wholeRows == PackageResolver.WholeRows.COLUMNS && sites.asksAny;
 		boolean standardNames = sites.standardNames;
 		java.util.Map<String, PackageResolver.AccessRow> rows = new java.util.TreeMap<>(
 				wholeRows == PackageResolver.WholeRows.NONE ? access.rows(standardNames) : access.rows(standardNames,
-						wholeRows, ownSpellings(program, sites, clUserWhole), clUserWhole));
+						wholeRows, ownSpellings(program, sites, clUserWhole), sites::asks));
 		java.util.Set<String> computed = new java.util.TreeSet<>();
 		if (sites.computedDesignator) {
 			for (String canonical : access.designators().values()) {
@@ -19579,13 +19580,14 @@ public final class LispMacroExpander {
 		if (served.isEmpty() && !standardNames && programPackages.isEmpty()) {
 			return program;
 		}
+		if ((everyPackage || whole) && wholeRows == PackageResolver.WholeRows.COLUMNS
+				&& !definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL)) {
+			List<LispVal> reading = new java.util.ArrayList<>(
+					LispReader.readAllFromString(BAKED_SYMBOLS_SOURCE, Features.INTERPRETER));
+			reading.addAll(program);
+			program = reading;
+		}
 		if (everyPackage) {
-			if (!definesName(program, LispNames.BAKED_SYMBOLS_INTERNAL)) {
-				List<LispVal> reading = new java.util.ArrayList<>(
-						LispReader.readAllFromString(BAKED_SYMBOLS_SOURCE, Features.INTERPRETER));
-				reading.addAll(program);
-				program = reading;
-			}
 			// The packages that are not whole: keyword, whose every name is a symbol, and
 			// one the program defines that is not known so.
 			whole = true;
@@ -19877,27 +19879,26 @@ public final class LispMacroExpander {
 		boolean standardNames;
 
 		/**
-		 * Whether some site asks whether a package has a symbol: a {@code find-symbol}
-		 * with a package, the operator as a function designator, or an {@code intern}
-		 * whose status a multiple-value consumer reads.
+		 * The rows of the packages some site asks whether they have a symbol: a
+		 * {@code find-symbol} in the package the compile does not answer, or an
+		 * {@code intern} whose status a multiple-value consumer reads. {@code cl-user} is
+		 * one where such a name is asked of it with no package too, and -- in a program
+		 * that may add a name to {@code cl-user} when it runs -- where a
+		 * {@code find-symbol} asks it for a literal name nothing answers there.
 		 */
-		boolean asks;
+		private final java.util.Set<String> asked = new java.util.TreeSet<>();
+
+		/**
+		 * Whether some site may ask any package: such a site with a computed designator,
+		 * or {@code find-symbol} as a function designator.
+		 */
+		boolean asksAny;
 
 		/**
 		 * The canonical spellings the sites intern by a literal name in a literal
 		 * package: symbols the package has from the start, as the ones the program read.
 		 */
 		final java.util.Set<String> internedSpellings = new java.util.TreeSet<>();
-
-		/**
-		 * Whether some site asks {@code cl-user} for a name the compile cannot answer: a
-		 * {@code find-symbol} of a computed name with no package or with {@code cl-user}
-		 * named, one with a computed designator, which may name it, the operator as a
-		 * function designator, an {@code intern} there whose status is read, or -- in a
-		 * program that may add a name to {@code cl-user} when it runs -- a
-		 * {@code find-symbol} of a literal name nothing answers there.
-		 */
-		boolean clUserAsked;
 
 		/** Whether some site asks {@code cl-user} for a literal name it lacks. */
 		private boolean absentLiteral;
@@ -19934,9 +19935,18 @@ public final class LispMacroExpander {
 			return sites;
 		}
 
+		/** Whether some site asks whether a package has a symbol. */
+		boolean asks() {
+			return this.asksAny || !this.asked.isEmpty();
+		}
+
+		/** Whether some site asks the package of a row whether it has a symbol. */
+		boolean asks(String row) {
+			return this.asksAny || this.asked.contains(row);
+		}
+
 		private void askClUser() {
-			this.asks = true;
-			this.clUserAsked = true;
+			this.asked.add(BakedSymbolAccess.CL_USER_ROW);
 			this.literalRows.add(BakedSymbolAccess.CL_USER_ROW);
 		}
 
@@ -19981,20 +19991,22 @@ public final class LispMacroExpander {
 					&& pkgCell.cdr() instanceof LispNil && !isKeywordPackageDesignator(pkgCell.car())) {
 				String pkg = literalPackageDesignator(pkgCell.car());
 				boolean find = LispNames.FIND_SYMBOL.equals(member);
-				this.asks |= find;
 				if (pkg != null && isClUser(pkg)) {
 					visitInClUser(find, args.car());
 				}
 				if (pkg == null) {
 					this.computedDesignator = true;
 					this.standardNames |= mayBeStandardName(args.car());
-					this.clUserAsked |= find;
+					this.asksAny |= find;
 					this.interns |= !find;
 				}
 				else if (!(args.car() instanceof LispString name)) {
 					String row = this.access.rowName(pkg);
 					if (row != null) {
 						this.literalRows.add(row);
+						if (find) {
+							this.asked.add(row);
+						}
 						// cl itself answers a find-symbol from its row too: any other
 						// name is one it lacks. An intern builds a standard name in
 						// cl-user as cl spells it.
@@ -20013,6 +20025,7 @@ public final class LispMacroExpander {
 					}
 					else if (this.access.knowsEveryMember(pkg)) {
 						this.literalRows.add(row);
+						this.asked.add(row);
 					}
 				}
 			}
@@ -20031,8 +20044,7 @@ public final class LispMacroExpander {
 				boolean find = LispNames.FIND_SYMBOL.equals(designated.name());
 				this.computedDesignator = true;
 				this.standardNames = true;
-				this.asks |= find;
-				this.clUserAsked |= find;
+				this.asksAny |= find;
 				this.interns |= !find;
 			}
 			else if (MV_STATUS_CONSUMERS.contains(head.name())) {
@@ -20044,9 +20056,6 @@ public final class LispMacroExpander {
 							this.literalRows.add(LispNames.CL_USER_PKG.toUpperCase(java.util.Locale.ROOT));
 							this.standardNames = true;
 						}
-						// The status of an intern says whether the package had the
-						// symbol.
-						this.asks |= !(args.cdr() instanceof LispNil);
 						if (LispNames.INTERN.equals(op.name())) {
 							visitInternStatus(args);
 						}
@@ -20064,16 +20073,23 @@ public final class LispMacroExpander {
 			}
 		}
 
-		/** An {@code intern} whose status is read, which asks {@code cl-user} there. */
+		/**
+		 * An {@code intern} whose status is read, which says whether the package had the
+		 * symbol.
+		 */
 		private void visitInternStatus(LispCons args) {
-			if (args.cdr() instanceof LispCons pkgCell && !isKeywordPackageDesignator(pkgCell.car())
-					&& literalPackageDesignator(pkgCell.car()) == null) {
-				this.clUserAsked = true;
-				return;
+			boolean inClUser = args.cdr() instanceof LispNil && !this.implementation;
+			if (args.cdr() instanceof LispCons pkgCell && !isKeywordPackageDesignator(pkgCell.car())) {
+				String pkg = literalPackageDesignator(pkgCell.car());
+				if (pkg == null) {
+					this.asksAny = true;
+					return;
+				}
+				inClUser = isClUser(pkg);
+				if (!inClUser && this.access.rowName(pkg) instanceof String row) {
+					this.asked.add(row);
+				}
 			}
-			boolean inClUser = args.cdr() instanceof LispNil ? !this.implementation
-					: args.cdr() instanceof LispCons pkgCell
-							&& literalPackageDesignator(pkgCell.car()) instanceof String named && isClUser(named);
 			if (inClUser && !(args.car() instanceof LispString name && !absent(name.value()))) {
 				askClUser();
 				this.standardNames |= mayBeStandardName(args.car());

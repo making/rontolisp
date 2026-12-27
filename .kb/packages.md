@@ -958,8 +958,13 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   WHOLE marker `(%read-symbols t ROW...)` (`PackageResolver.wholeReadSymbolsMarker`). The compilers'
   resolver reads it before it resolves; a name it then mints in a package that the marker does not
   list makes the package NOT known (`unlistedReads`, `knowsEveryMember`): source the reader did not
-  record read into it. A `%` name is a pass's temporary and does not count (`CurrentPackageIntern`'s
-  flagged trivia.level2.impl). Never known: any package of a JVM host or fragment
+  record read into it. A name the implementation wrote into the form does not count
+  (`isWrittenByAPass`: a `%` name, or `__` and a lower-case letter, how every expansion spells its
+  temporaries), nor one the `defpackage` declares. A `format` rewritten for Gray streams ahead of the
+  resolver (`__format_arg0`, ANSI `find-symbol.1`), a `destructuring-bind` a code walker expanded
+  (`__ll_cell_A`) and `CurrentPackageIntern` (trivia.level2.impl) each ended a package's being known. The
+  temporaries of a Clojure file a program loads into the package are read with it, so they are listed: the
+  interpreter's answer too. Never known: any package of a JVM host or fragment
   (`BakedSymbolAccess.linked`: each class read a part, and they share one `%symbol-cell`).
   Not told so: a seeded package, `cl-user` among them, into which the implementation's own source reads
   (the bullets below). `-Drontolisp.debug.unlisted-reads=true` prints the first unlisted name of each
@@ -968,14 +973,15 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   row does), and `%baked-access` answers a miss in it with the row's TABLE: every reader tells a hit by
   `consp` (`BakedSymbolAccess.answersTables`), a `find-symbol` answers nil, value and status, and an
   `intern` adds the symbol it builds (`%baked-note`), so the next lookup finds it and its own status
-  is nil. `%symbol-cell` takes a third argument, true for a `find-symbol`. Gate: a served whole
-  row AND a site that asks (`AccessSites.asks`: a `find-symbol` the compile does not answer,
-  `#'find-symbol`, an `intern` whose status is read); any other program keeps its bytes.
-- **`cl-user` is whole where a site asks it for a name the compile cannot answer**
-  (`AccessSites.clUserAsked`): a computed name with no package, `cl-user` or a computed one, and a literal
-  name it lacks in a program that interns or reads as it runs. The row is what the program's source read
-  there and its `defun`s; a `%` name counts where the source spelled it. A literal name folds in any other
-  program.
+  is nil. `%symbol-cell` takes a third argument, true for a `find-symbol`.
+- **Only the row of a package some site asks is whole** (`AccessSites.asks`): a `find-symbol` the compile
+  does not answer or an `intern` whose status is read, naming the package. With a computed designator, or as
+  `#'find-symbol`, it asks them all (`asksAny`). An `intern` whose status nobody reads asks none. The other
+  packages keep the rows of a program that asks nothing, and such a program its bytes.
+- **`cl-user` is whole where a site asks it for a name the compile cannot answer**: a computed name with no
+  package, `cl-user` or a computed one, and a literal name it lacks in a program that interns or reads as it
+  runs. The row is what the program's source read there and its `defun`s; a `%` name counts where the source
+  spelled it. A literal name folds in any other program.
   - **A one-argument `intern` is the program's or the implementation's.** The program's becomes
     `%cl-user-intern`, which adds the name. The implementation's Lisp interns canonical spellings, the
     row's loader among them, and keeps the primitive, spelled over `(%home-spelling text)`:
@@ -1017,8 +1023,8 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   `apply 'intern`, `gentemp`, a `(setf symbol-function)` under an interned name.
 - **Limits**: a computed name in a seeded package without `COLUMNS` keeps the build. A whole row is 432
   names for `uiop`, 460 for `asdf` and 150 for `rontolisp` (2026-12-25), and the ASDF runtime's own
-  `(find-symbol name :asdf)` would put `asdf`'s in every Worker. A literal `find-symbol` there does not see
-  a name a computed `intern` made. The status of a one-argument `intern` is read where a multiple-value form
+  `(find-symbol name :asdf)` would put `asdf`'s in every program that keeps `asdf:operate`. A literal
+  `find-symbol` there does not see a name a computed `intern` made. The status of a one-argument `intern` is read where a multiple-value form
   holds the call, else `:internal`. The enumerations do not list a run-time intern; a one-argument
   `(intern "P::X")` adds nothing to `P`'s table; a use or an import made when the program runs changes
   nothing.
@@ -1067,14 +1073,21 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   346,546 / 174,642 -> 346,480 / 174,610, hello-tiny-routes 360,838 / 181,808 -> 360,677 / 181,636,
   hello-ningle 726,018 / 348,360 -> 725,948 / 348,346. The same bytes: httpbin, hello-java, `Server.java`,
   spring-di at the size level, the size report's.
-- ANSI `packages`, the JVM and wasm: `find-symbol.5` and `find-symbol.order.1` pass and no other test moved
-  (459 -> 461 of the 498 beside `find-all-symbols.1` and `.2`, 2026-12-25). `find-symbol.1` builds a
-  symbol: `__format_arg0`, a temporary of the `format` lowering, is an unlisted read of `CL-TEST` there,
-  which makes it not known whole; a plain `format` in a package does not. `find-symbol.11` answers
-  `(NIL NIL)` and fails: the driver reads the tests in `cl-user`, so `CL-TEST` never had the name (the
-  interpreter's answer too).
-- Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol` and
-  `find-symbol-of-a-computed-standard-name` (SBCL agrees), `StandardNameLookupFixture`,
+- ANSI `packages`, the JVM and wasm: 463 of 499 pass (2026-12-27). Of `find-symbol`'s own, `find-symbol.4`
+  fails: `keyword` answers a keyword for any name.
+- **Only the asked rows whole, and fewer sites asking** (2026-12-27, `--no-wasi --optimize=size`, raw /
+  `gzip -9 -n`). Three `find-symbol`s with a computed designator made every row whole in each Clack Worker,
+  and none was needed: lack's `locate-symbol`, whose one call passes `'#:ql` (`ConstantCaseArmPruner`),
+  uiop's `find-symbol*`, spliced with a `symbol-call` nobody calls (`.kb/uiop.md`), and
+  `%asdf-operation-named`, kept by the text of an error message (`.kb/library-defun-pruning.md`).
+  hello-clack 229,337 / 124,358 -> 213,637 / 115,647, hello-tiny-routes 240,668 / 130,240 -> 235,266 /
+  125,535, hello-ningle 707,075 / 346,381 -> 672,803 / 326,540, httpbin-clack 235,536 / 127,022 -> 219,776 /
+  118,463, httpbin-tiny-routes 250,742 / 134,973 -> 245,260 / 130,041, httpbin-ningle 709,452 / 347,500 ->
+  675,429 / 327,424. The same bytes: httpbin, spring-di at the size level. Known whole beside a site that
+  asks any package, `MAP-SET` alone had cost hello-ningle 46 / 221.
+- Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol`,
+  `find-symbol-of-a-computed-standard-name` and `find-symbol-in-one-package-beside-an-intern-in-any` (SBCL
+  agrees), `StandardNameLookupFixture`,
   `LispMacroExpanderTest#aPackageKnownWholeHasARowOfEverythingItHas`,
   `UserMacroExpanderTest#aProgramAskingWhatAPackageHoldsCarriesWhatItRead`, `MitoE2eTest`'s DAO
   round trip (`count-dao`).

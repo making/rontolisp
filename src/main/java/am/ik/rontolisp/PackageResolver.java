@@ -4340,16 +4340,16 @@ public final class PackageResolver {
 	/**
 	 * Notes a name this pass minted in a package of the program's own that the whole
 	 * marker does not list. A standard name a package using {@code cl} reads as its own
-	 * is one no reader records ({@link #mint}), and a {@code %} name the marker does not
-	 * list is one a pass of the compile path wrote into the form (a temporary of
-	 * {@code CurrentPackageIntern}): the implementation's, no symbol of the package.
+	 * is one no reader records ({@link #mint}), one the package declares travels in its
+	 * {@code defpackage}, and one the implementation wrote into the form
+	 * ({@link #isWrittenByAPass}) is no symbol of the package.
 	 */
 	private void noteUnlistedRead(String pkg, String name) {
 		Map<String, Set<String>> listed = this.wholeRead;
 		String home = registeredPackageName(this.registry.canonicalName(pkg));
-		if (listed == null || name.startsWith("%") || PackageRegistry.isBuiltinPackageName(home)
+		if (listed == null || isWrittenByAPass(name) || PackageRegistry.isBuiltinPackageName(home)
 				|| this.unlistedReads.containsKey(home) || !this.registry.contains(home)
-				|| PackageRegistry.isClMemberName(name) && packageUsesCl(home)) {
+				|| this.registry.get(home).owns(name) || PackageRegistry.isClMemberName(name) && packageUsesCl(home)) {
 			return;
 		}
 		Set<String> names = listed.get(home);
@@ -4362,11 +4362,22 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Whether a name no reader read is one a pass of the compile path, or an expansion a
+	 * macro made, wrote into the form: a {@code %} name ({@code CurrentPackageIntern}'s),
+	 * or a temporary, {@code __} and a lower-case letter ({@code __format_arg0},
+	 * {@code __ll_cell_A}).
+	 */
+	private static boolean isWrittenByAPass(String name) {
+		return name.startsWith("%")
+				|| name.startsWith("__") && name.length() > 2 && Character.isLowerCase(name.charAt(2));
+	}
+
+	/**
 	 * Whether everything a package of the program's own holds is known here: the program
 	 * carries the whole marker of what its macro-time reader read, and this pass minted
 	 * no name in the package that the marker does not list. A compiled lookup then
 	 * answers nil for a name the package's row does not hold, where it otherwise builds
-	 * the symbol ({@link #bakedAccessRows(boolean, WholeRows, Set, boolean)}). It does
+	 * the symbol ({@link #bakedAccessRows(boolean, WholeRows, Set, Predicate)}). It does
 	 * not tell of a package the registry seeds: the implementation's own source reads
 	 * into it. Read AFTER {@link #resolveProgram}.
 	 * @param canonical the canonical package name
@@ -5120,7 +5131,7 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * One package's row of {@link #bakedAccessRows(boolean, WholeRows, Set, boolean)}.
+	 * One package's row of {@link #bakedAccessRows(boolean, WholeRows, Set, Predicate)}.
 	 *
 	 * @param name the upcased canonical package name (the name of the keyword
 	 * {@code find-package} answers)
@@ -5141,8 +5152,8 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * What a row of {@link #bakedAccessRows(boolean, WholeRows, Set, boolean)} holds for
-	 * a package whose every member is known ({@link #knowsEveryMember}), so that a
+	 * What a row of {@link #bakedAccessRows(boolean, WholeRows, Set, Predicate)} holds
+	 * for a package whose every member is known ({@link #knowsEveryMember}), so that a
 	 * compiled lookup answers nil for a name the package does not have.
 	 */
 	public enum WholeRows {
@@ -5171,14 +5182,14 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * {@link #bakedAccessRows(boolean, WholeRows, Set, boolean)} with no package known
+	 * {@link #bakedAccessRows(boolean, WholeRows, Set, Predicate)} with no package known
 	 * whole.
 	 * @param standardNames whether the runtime answers a standard name through a use of
 	 * {@code cl} from the table of the standard names
 	 * @return the rows by upcased package name, in name order
 	 */
 	public synchronized Map<String, AccessRow> bakedAccessRows(boolean standardNames) {
-		return bakedAccessRows(standardNames, WholeRows.NONE, Set.of(), false);
+		return bakedAccessRows(standardNames, WholeRows.NONE, Set.of(), row -> false);
 	}
 
 	/**
@@ -5199,28 +5210,29 @@ public final class PackageResolver {
 	 * Packages with nothing to answer have no row. Read AFTER {@link #resolveProgram}.
 	 *
 	 * <p>
-	 * A package known whole ({@link #knowsEveryMember}) has a row under
-	 * {@link WholeRows#ROWS} or {@link WholeRows#COLUMNS}, marked
-	 * {@link AccessRow#whole}: nothing is built for a name it does not answer, so the row
-	 * holds every present name -- {@code ownSpellings} among them, the symbols no reader
-	 * read -- or, where the lookup reads the package's accessible symbols, the ones that
-	 * reading answers otherwise. No reading tells {@code cl-user} to be known whole --
-	 * the implementation's own source reads into it -- so a program that asks it for a
-	 * name says that it is ({@code clUserWhole}): its row then holds what the program's
-	 * source read there and {@code ownSpellings}, and a name the implementation alone
-	 * reads is not {@code cl-user}'s. The accessible symbols a program carries are the
-	 * whole of a package the registry seeds too, which has such a row under
+	 * A package known whole ({@link #knowsEveryMember}) that the program asks whether it
+	 * has a symbol has a row under {@link WholeRows#ROWS} or {@link WholeRows#COLUMNS},
+	 * marked {@link AccessRow#whole}: nothing is built for a name it does not answer, so
+	 * the row holds every present name -- {@code ownSpellings} among them, the symbols no
+	 * reader read -- or, where the lookup reads the package's accessible symbols, the
+	 * ones that reading answers otherwise. No reading tells {@code cl-user} to be known
+	 * whole -- the implementation's own source reads into it -- so that the program asks
+	 * it is enough: its row then holds what the program's source read there and
+	 * {@code ownSpellings}, and a name the implementation alone reads is not
+	 * {@code cl-user}'s. The accessible symbols a program carries are the whole of a
+	 * package the registry seeds too, which has such a row under
 	 * {@link WholeRows#COLUMNS}.
 	 * @param standardNames whether the runtime answers a standard name through a use of
 	 * {@code cl} from the table of the standard names
 	 * @param wholeRows what the row of a package known whole holds
 	 * @param ownSpellings canonical spellings of symbols the program makes without
 	 * reading them: a name a definition derives, a literal name it interns
-	 * @param clUserWhole whether {@code cl-user} is taken to be known whole
+	 * @param asked whether the program asks the package of a row, by its upcased name,
+	 * whether it has a symbol
 	 * @return the rows by upcased package name, in name order
 	 */
 	public synchronized Map<String, AccessRow> bakedAccessRows(boolean standardNames, WholeRows wholeRows,
-			Set<String> ownSpellings, boolean clUserWhole) {
+			Set<String> ownSpellings, Predicate<String> asked) {
 		Map<String, ExportRow> exportRows = new HashMap<>();
 		Map<String, AccessRow> rows = new java.util.TreeMap<>();
 		Set<String> exporters = new java.util.TreeSet<>();
@@ -5263,9 +5275,9 @@ public final class PackageResolver {
 				}
 			}
 			boolean known = knowsEveryMember(canonical)
-					|| knowsWhatWasRead() && (LispNames.CL_USER_PKG.equals(canonical) ? clUserWhole
-							: wholeRows == WholeRows.COLUMNS && PackageRegistry.isBuiltinPackageName(canonical));
-			boolean whole = wholeRows != WholeRows.NONE && known
+					|| knowsWhatWasRead() && (LispNames.CL_USER_PKG.equals(canonical)
+							|| wholeRows == WholeRows.COLUMNS && PackageRegistry.isBuiltinPackageName(canonical));
+			boolean whole = wholeRows != WholeRows.NONE && known && asked.test(upper)
 					&& names.stream().allMatch(name -> packsAsAccessEntry(canonical, name));
 			Map<String, Accessible> column = whole && wholeRows == WholeRows.COLUMNS ? columnAnswers(canonical, upper)
 					: null;

@@ -44,6 +44,11 @@ Definitions live in `uiop-<sub-package>.lisp` beside the class.
 - **A Java-only member has no VALUE the compile paths can materialize**: that is why
   `symbol-call` and the nickname pair are Lisp over internal primitives, with a literal top-level
   call consumed at RESOLVE time as well (`.kb/packages.md`, "Package-local nicknames").
+- **`symbol-call`'s definition is selected only where an occurrence is no call the compilers fold**
+  (`UiopLibrary.needsSymbolCall`: the name as a value, in quoted data, in a call too short to fold).
+  Beside a program whose calls all fold it is dead, and its `find-symbol*` looks a name up in a
+  computed package: the names of every package then travel (`.kb/packages.md`, "A package known
+  whole"). Pin: `UiopLibraryTest#symbolCallCarriesADefinitionBesideItsFold`.
 - **Resources are read with the TARGET backend's `Features`** (`UiopLibrary.process(program,
   features)`; one-argument overloads mean `Features.INTERPRETER`); everything per-backend in
   `uiop/os` derives from `featurep` (`.kb/reader-features.md`).

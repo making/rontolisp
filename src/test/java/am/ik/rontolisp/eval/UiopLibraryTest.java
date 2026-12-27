@@ -158,13 +158,17 @@ class UiopLibraryTest {
 
 	@Test
 	void symbolCallCarriesADefinitionBesideItsFold() {
-		// The fold rewrites a CALL of symbol-call, so the definition is dead weight
-		// there -- but it is what a first-class #'uiop:symbol-call resolves to, and
-		// without it dexador's (apply #'uiop:symbol-call '#:pkg '#:name uri args)
-		// backend dispatch did not compile at all. Same arrangement as file-exists-p.
-		assertThat(splicedNames("(uiop:symbol-call :cl :list 1 2)")).contains("UIOP/PACKAGE:SYMBOL-CALL",
-				"UIOP/PACKAGE:FIND-SYMBOL*", "UIOP/PACKAGE:FIND-PACKAGE*");
-		assertThat(splicedNames("(mapcar #'uiop:symbol-call nil)")).contains("UIOP/PACKAGE:SYMBOL-CALL");
+		// The fold rewrites a CALL of symbol-call, which asks for no definition: what one
+		// is for is a first-class #'uiop:symbol-call -- dexador's
+		// (apply #'uiop:symbol-call '#:pkg '#:name uri args) backend dispatch --, a call
+		// an
+		// eval runs, and one the fold leaves alone.
+		assertThat(splicedNames("(print (uiop:symbol-call :cl :list 1 (uiop:symbol-call :cl :list)))")).isEmpty();
+		for (String use : List.of("(mapcar #'uiop:symbol-call nil)", "(eval '(uiop:symbol-call :cl :list 1 2))",
+				"(uiop:symbol-call :cl)", "(print (list (uiop:symbol-call :cl :list) 'uiop:symbol-call))")) {
+			assertThat(splicedNames(use)).as(use)
+				.contains("UIOP/PACKAGE:SYMBOL-CALL", "UIOP/PACKAGE:FIND-SYMBOL*", "UIOP/PACKAGE:FIND-PACKAGE*");
+		}
 	}
 
 	@Test

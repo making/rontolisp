@@ -916,10 +916,11 @@ public final class LambdaLists {
 	 * expansion emit call them: the ones this pass writes for
 	 * {@code defun}/{@code lambda} as well as the ones {@code flet}/{@code labels} and
 	 * {@code destructuring-bind} write while the backend compiles their bodies -- both
-	 * spell {@code &key} in the program, so the one scan covers every caller. Quoted data
-	 * counts too: the scan may only over-approximate (an unused helper is two small
-	 * defuns the shakers collect), never miss. A program without {@code &key} is returned
-	 * form for form.
+	 * spell {@code &key} in the program, so the one scan covers every caller. An
+	 * expansion a macro made ({@code macroexpand-1} in a code walker) spells the call
+	 * instead, and counts too. So does quoted data: the scan may only over-approximate
+	 * (an unused helper is two small defuns the shakers collect), never miss. A program
+	 * without either is returned form for form.
 	 * @param program the top-level forms
 	 * @param maxParams the most physical parameters the backend lets a function take
 	 * ({@link #toNative})
@@ -943,7 +944,7 @@ public final class LambdaLists {
 	public static List<LispVal> desugarProgram(List<LispVal> program, int maxParams, Set<String> specials,
 			java.util.function.BiFunction<LispVal, RuntimeException, RuntimeException> onFailure) {
 		List<LispVal> out = new ArrayList<>(program.size() + 2);
-		if (program.stream().anyMatch(LambdaLists::spellsKey)) {
+		if (program.stream().anyMatch(LambdaLists::needsRuntimeHelpers)) {
 			out.addAll(runtimeDefuns());
 		}
 		for (LispVal form : program) {
@@ -959,15 +960,15 @@ public final class LambdaLists {
 
 	// The CDR direction is a loop: a long body is a flat list, and one frame per element
 	// would be the list's length deep. Only the CAR direction recurses.
-	private static boolean spellsKey(LispVal form) {
+	private static boolean needsRuntimeHelpers(LispVal form) {
 		LispVal p = form;
 		while (p instanceof LispCons cons) {
-			if (spellsKey(cons.car())) {
+			if (needsRuntimeHelpers(cons.car())) {
 				return true;
 			}
 			p = cons.cdr();
 		}
-		return p instanceof LispSymbol sym && LispNames.LAMBDA_KEY.equals(sym.name());
+		return p instanceof LispSymbol sym && (LispNames.LAMBDA_KEY.equals(sym.name()) || isRuntimeHelper(sym.name()));
 	}
 
 	/**

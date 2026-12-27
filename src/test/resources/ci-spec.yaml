@@ -46777,6 +46777,32 @@ standalone:
       :CAUGHT
       NIL
       NIL
+  # One package is asked for a name and any may be interned into: the first alone travels
+  # whole, and has what a computed designator interned there. In the corpus some case asks
+  # every package.
+  - name: find-symbol-in-one-package-beside-an-intern-in-any
+    source: |
+      (defpackage :ci-op-asked (:use :cl) (:export #:out))
+      (defpackage :ci-op-other (:use :cl) (:export #:out))
+      (defun ci-op-asked::helper () 1)
+      (defun ci-op-other::helper () 2)
+      (defun ci-op-look (name) (multiple-value-list (find-symbol (string-upcase name) :ci-op-asked)))
+      (defun ci-op-make (name pkg) (intern (string-upcase name) pkg))
+      (dolist (name '("helper" "out" "absent" "car")) (print (ci-op-look name)))
+      (print (eq (ci-op-make "helper" (car (list :ci-op-other))) 'ci-op-other::helper))
+      (print (funcall (ci-op-make "helper" (car (list :ci-op-other)))))
+      (ci-op-make "absent" (car (list :ci-op-asked)))
+      (print (ci-op-look "absent"))
+      (print (ci-op-make "later" (car (list :ci-op-other))))
+    stdout: |
+      (CI-OP-ASKED::HELPER :INTERNAL)
+      (CI-OP-ASKED:OUT :EXTERNAL)
+      (NIL NIL)
+      (CAR :INHERITED)
+      T
+      2
+      (CI-OP-ASKED::ABSENT :INTERNAL)
+      CI-OP-OTHER::LATER
   # A program whose ONLY package operation is delete-package / shadow /
   # shadowing-import / unintern: the helpers their defuns reach (the baked package
   # table, the string< the runtime list-all-packages lowering sorts with) used to
