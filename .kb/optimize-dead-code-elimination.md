@@ -3987,8 +3987,9 @@ message path, and its removal changes an answer.
   `handle-request` wrapper `_func_31419`, catch arm) calls it directly on the caught condition;
   `%PRINT-OBJECT-LEAF`'s `ref.test $instance` arm is reached through `princ-to-string` of a
   condition (`%java-condition-text` <- `%java-exception-of` <- `%java-raise` <- called
-  `%java-substring` etc.). `conditionNarrowing` bails to `none()` on `(error FAILURE)` (computed
-  datum, java.lisp `%java-http-failed` and the delayed responder), so the renderer is not
+  `%java-substring` etc.). `conditionNarrowing` bailed to `none()` on `(error FAILURE)` (computed
+  datum, java.lisp `%java-http-failed` and the delayed responder; it no longer does,
+  [error-handling.md](error-handling.md), "The condition floor"), so the renderer was not
   declined; literal-datum signals with format args (`%java-no-receiver`'s
   `(error "~A has no implementation for its receiver" signature)`, `(error "~A" failure)`) call
   the renderer at the signal site whatever `declineRenderer` says.

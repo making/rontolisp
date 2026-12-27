@@ -235,8 +235,8 @@ requires it.
 - Most of the answer is a scan for `%obj-new`, already spliced by `expandTopLevelDefinitions`. The
   rest are condition sites expanding during BODY compilation, after the gate must be fixed:
   `handler-case`/`ignore-errors` (they synthesize a `simple-error`), `signal` (always a
-  `simple-condition`), and `error`/`warn`/`cerror` with a quoted type, a literal `(make-condition
-  ...)` datum, or -- for `error` -- a runtime datum carrying initargs. **That case split must stay in
+  `simple-condition`), and `error`/`warn`/`cerror`/`assert` with a quoted type, a literal
+  `(make-condition ...)` datum, or -- for `error` -- a runtime datum carrying initargs. **That case split must stay in
   step with `expandSignalDesignator`**; the same analysis written twice.
 - **Quoted data names nothing that runs.** Both walks -- the instance one (`mayCreateInstance`)
   and the condition one (`mayCreateCondition`) -- answer false for the datum of `quote` /

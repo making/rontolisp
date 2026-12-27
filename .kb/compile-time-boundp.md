@@ -23,6 +23,11 @@ Motivation: `(unless (boundp '+k+) (defconstant +k+ v))`, the portable redefinit
   false makes `Names` match the unqualified member name): blocking a fold is safe,
   asserting a binding is not.
 
+- **A probe is a call of `boundp`, told by its place** (`CallSiteWalk`) and by the whole name: a variable or
+  a `case` key named `boundp`, and a `boundp` the package shadows, stay ([packages.md](packages.md), "The
+  names the passes match"). An `assert` whose test the fold decides reports it as written. The poison scan
+  reads every list: blocking a fold is safe.
+
 ## Soundness gate
 Unsound exactly when a global can appear at run time: `eval`, `load`, `--dynamic`,
 `progv`. The first three force the eval runtime anyway; `progv` does not, so its gate
@@ -39,7 +44,8 @@ unbound.
 - **`nil`** when no earlier top-level form binds it AND the probe sits on the current
   form's straight-line evaluation PREFIX (what makes the guard idiom decidable); the
   prefix flag is cleared by passing any definer or entering a deferring/repeating head.
-- Inside a **deferred body** (`lambda`/`defun`/`flet`/...) only the `nil` direction.
+- Inside a **deferred body** (`lambda`/`defun`/`flet`/..., an initform of `defstruct`, `defclass` or
+  `define-condition`) only the `nil` direction.
 - Never answered: a **`cl` symbol** (some are born bound), a valueless **`(defvar x)`**, a
   name in any **`special` declaration** (a TYPE-only `declaim` does not block) -- such a
   special's variable answers at run time (`.kb/dynamic-special-variables.md`, "Bound-ness of a

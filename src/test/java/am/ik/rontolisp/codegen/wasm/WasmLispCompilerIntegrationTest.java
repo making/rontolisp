@@ -23307,6 +23307,13 @@ class WasmLispCompilerIntegrationTest {
 				(print (handler-case (error "caught ~a" 1) (error (e) (princ-to-string e))))
 				(error "boom: ~a" 42)
 				""")).contains("Unhandled condition: boom: 42");
+		// So does an assert's, whose datum the scans sizing the report have to read.
+		for (List<String> datum : List.of(List.of("\"~d item~:p\" 4", "4 items"),
+				List.of("'type-error :datum 1 :expected-type 'symbol", "The value 1 is not of type SYMBOL"))) {
+			assertThat(compileAndRunExpectTrap(
+					"(print (handler-case (car 5) (error () :ok)))\n(assert nil () " + datum.get(0) + ")"))
+				.contains("Unhandled condition: " + datum.get(1) + "\n");
+		}
 	}
 
 	@Test

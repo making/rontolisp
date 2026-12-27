@@ -566,9 +566,9 @@ and what a CL `handler-case` around Scheme code catches.
   `reader-error`, so `read-error?` is `(typep x 'reader-error)`. `error-object?` is `(typep x
   'condition)`: a built-in's condition's message is its report, irritants `()`, as Gauche.
 - **Every signal is TYPED.** Re-raising a caught condition wraps it in a fresh
-  `%scheme-raise`, never `(error c)`: a computed designator bails `conditionNarrowing` and
-  bakes the run-time error dispatch plus every condition class in (a sizable slice of both
-  backends' output). `handler-bind` + `(error c)` measured larger on both backends.
+  `%scheme-raise`, never `(error c)`: a computed designator brings the run-time error dispatch
+  ([error-handling.md](error-handling.md), "The condition floor"). `handler-bind` + `(error c)`
+  measured larger on both backends while it kept every condition class too.
 - **Stated deviations**: a guard's clauses run after the body is left, so an outer handler
   cannot resume a body's `raise-continuable` through a clause-less fall-through (Gauche
   answers 11; the `a-guard-reraise-...` standalone case); a guard answers its body's first

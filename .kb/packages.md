@@ -419,11 +419,7 @@ a read is idempotent. Rejected: two nickname tables per pass, or brackets every 
 over. `emittedSpelling` also keeps a `cl-user` symbol `CL-USER::HELPER` in an expansion emitted in
 another package. ci-spec `an-expansion-keeps-a-cl-user-symbol-read-in-another-package`.
 
-**The first pass of the pipeline** (`eval/LocalNicknameRead`, first in `CompileFrontend.expand`):
-library scanners recognize a library by package spelling, so `(:local-nicknames (:l :linalg))` must
-reach them as `LINALG:` and `(:ffi :mine)` must not read as `ffi:`. It follows the program top-level
-form by form with its own resolver. A nickname only a macro expansion defines reaches the resolvers
-alone (scanners miss it).
+**The passes ahead of the resolution** see the target's name ("The names the passes match" below).
 
 **Run time on the compile paths.** Forms are all read before any runs, so `resolveProgram` leaves an
 entry where a literal directive stood and `LispMacroExpander.injectLocalNicknames` adds the
@@ -445,10 +441,39 @@ nickname in `cl-user` makes it non-pristine for good (`clUserNicknamed`, the pri
 the corpus keeps its nicknames elsewhere.
 
 Pinned by ci-spec `uiop-add-package-local-nickname`, `package-local-nicknames-read-in-the-package-that-has-them`,
-`package-local-nickname-of-a-library-spliced-by-name`, `uiop-package-surgery`,
+`a-library-spliced-by-name-however-a-package-reaches-it`, `uiop-package-surgery`,
 `PackageResolverTest#{aLocalNicknameReadsInThePackageThatHasIt,aReadThroughLocalNicknamesReadsTheSameAgainAndAResolvedSymbolIsSpelledToReadAsItself,aPackageCannotHaveEveryLocalNickname,aLiteralLocalNicknameDirectiveIsConsumedAndNamesThePackageThatHasIt,aCompiledProgramLeavesEntriesForItsNicknamesAndFoldsNoDesignatorThatMayBeOne}`,
 `UserMacroExpanderTest#anExpansionKeepsItsSymbolsInAPackageThatReadsThemAsOthers`. cluffer loads and
 edits a buffer on all four backends.
+
+## The names the passes match
+The passes of `CompileFrontend.expand` and of `LoadInliner` run before the backend resolves the packages
+and tell the implementation's names by their spelling: `RONTOLISP:JSON-PARSE`, `LINALG:MUL`, a bare
+`BOUNDP`. `eval/ImplementationNameRead` gives them that spelling, as the reader the program is written for
+does, so no pass asks about packages. `PackageResolver.readImplementationNames` respells two kinds of token:
+- one that names a symbol of a library's package, however the current package gets at it (`:use`,
+  `use-package`, an import, a re-export, a local nickname);
+- a bare standard name the package reads as another symbol: `P::BOUNDP` under `(:shadow #:boundp)`.
+
+Every other token stays as written for the resolution. Nothing is minted, and a second read reads the
+same, so it runs three times: where `LoadInliner` reads a form (its own passes match `load-system`,
+`make-pathname`), first in `expand` (the programs of the other front ends) and once the macros are expanded
+(a package a macro makes). A program with no package directive comes back the same list.
+- **A pass that rewrites what it matches compares the whole name**, `cl:`-qualified or bare:
+  `LispSymbol.unqualifiedName()` takes `P::BOUNDP` for `boundp`.
+- It follows the literal directives in order (`followReadPackageDirective`). A used package it has no
+  definition of (a macro's, a WIT interface's) reads as `cl` there, and an import from one is skipped.
+- What relies on it: the splices of json, url, linalg, vec, torch, tokenizer, safetensors, gguf, geom, metal,
+  scene, appkit, objc, ffi, usocket, the async / fetch / socket / TLS bridges of the component target, and
+  `load-system` / `quickload` in a package that uses `asdf` / `ql`.
+- **Not covered**: a name only the run time spells (`(funcall (read-from-string "json-parse") ...)` in a
+  program that names the library nowhere) and a package only the run time makes.
+
+Pinned by ci-spec `a-library-spliced-by-name-however-a-package-reaches-it`,
+`PackageResolverTest#theCompilePathsReadKnowsTheLiteralPackagesAheadOfAToken`,
+`JvmLispCompilerTest#compileAndRunBuiltinNicknamesTriggerLibrarySplice` (`use-package` in `cl-user`, a
+definition of the program's own under a library's name),
+`LoadInlinerTest#inlineDefsystemIsConsumedAndRegisteredForALaterLoadSystem`.
 
 ## `in-package` that is not a top-level form
 Switches when it runs, on every backend. Interpreter: `rareOperatorExpansion` -> `resolve`
@@ -1021,6 +1046,9 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   SBCL (2026-12-25): `eval` of an `intern`, a read of `p::x` and one under a bound `*package*`
   (`%read-home`, always there where a program that defines a package reads), `#'intern`,
   `apply 'intern`, `gentemp`, a `(setf symbol-function)` under an interned name.
+- **A creation form a `make-load-form` method answers is spelled for the package its literal sits in**
+  (`LoadFormSubstituter` via `requalifyShadowedClNames`, `.kb/make-load-form.md`), so it mints no name
+  there and a package holding one stays known whole (`StandardNameLookupFixture`).
 - **Limits**: a computed name in a seeded package without `COLUMNS` keeps the build. A whole row is 432
   names for `uiop`, 460 for `asdf` and 150 for `rontolisp` (2026-12-25), and the ASDF runtime's own
   `(find-symbol name :asdf)` would put `asdf`'s in every program that keeps `asdf:operate`. A literal
