@@ -1874,9 +1874,7 @@ final class JvmExprCompiler {
 			case LispNames.QUOTE -> JvmQuoteCompiler.compile(cons, ctx, className);
 			// quote for a compiler-synthesized name: same value, but the spelling is
 			// not recorded as program-spelled (see LispNames.UNSPELLED_QUOTE).
-			case LispNames.UNSPELLED_QUOTE ->
-				JvmEmitHelper.compileUnspelledLiteral(((LispCons) cons.cdr()).car() instanceof LispString text
-						? text.literal() : ((LispSymbol) ((LispCons) cons.cdr()).car()).name(), ctx);
+			case LispNames.UNSPELLED_QUOTE -> JvmQuoteCompiler.compileUnspelled(cons, ctx, className);
 			case LispNames.IF -> JvmIfCompiler.compile(cons, ctx, className);
 			case LispNames.WHILE -> JvmWhileCompiler.compile(cons, ctx, className);
 			case LispNames.LET -> {

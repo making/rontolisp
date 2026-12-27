@@ -45,7 +45,8 @@ Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegist
   the bare one's code (5x slower measured); the JVM's need not (same time either way).
   `eval-when` -> "An eval-when's position" below.
 - `check-type` -> `(error 'simple-type-error :datum .. :expected-type 'spec ...)`, so `(type-error
-  (c) ...)` catches it; place and spec printed at EXPANSION time. **The report is rendered at the
+  (c) ...)` catches it; the spec is printed at EXPANSION time, the place as written (below), and a
+  computed string operand runs once the check has failed. **The report is rendered at the
   signal** ([error-handling.md](error-handling.md), "The condition floor"): a run-time `~s` kept
   the format renderer in every program that could reach a `check-type` (115,034 -> 19,257 B for a
   `.class` reaching `integer-decode-float`). Outside EH mode on wasm-GC no report is built. The
@@ -67,6 +68,27 @@ Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegist
   whose `store-value` restart stores into every place ([error-handling.md](error-handling.md),
   "The correctable operators in restart mode"); no `continue` restart; the lite form drops the
   places list.
+- **A report names the place and the test as written** (`macro/WrittenReports`), whatever stands there when
+  the operator is expanded: the expansion of a macro or a symbol macro, the `funcall` of a local function,
+  an operand inside its `%check-` call. The text stands in the form: the message as an `assert`'s datum,
+  `(%report-subject "The value of place" [string])` as a `check-type`'s string operand (not in `%place`,
+  which means restart mode). Two writers:
+  - `keeping`, in a walk that changed how the form prints: `UserMacroExpander`, the symbol-macro and the
+    `flet` rewrites (all three the interpreter's too), `CallSiteWalk`. **Only a walk that knows the shapes
+    may call it**: in `(let ((assert (f x))) ...)` nothing is asserted.
+  - `compiler/ReportTexts`, over the program the JVM or the wasm-GC backend has just resolved, where a name
+    prints as the interpreter's does: every form without a text yet, before the backend's own rewrites.
+  - Not covered: what a shape-blind pass ahead of the resolution makes of a test (`%json-parse`, a folded
+    `make-pathname`, a decided `boundp`), a `(find-package :k)` the resolver folds, `uiop:` for
+    `uiop/stream:`. Measured 2026-12-27, each `(print X)` of ci-spec as a failing `(assert (and (f) X))`: 60
+    of 6,430 reports are not the interpreter's on the JVM and on Preview 1 (28 JSON calls, 14 pathnames),
+    753 of 6,436 without the two writers (JVM).
+  - Bytes: a form that prints as written gives the same module. hello-clack 340,846 / 175,352 (raw / gzip
+    -9), hello-ningle 711,204 / 348,077, httpbin 73,539 / 38,331 and spring-di 1,034,688 / 625,684 are the
+    same bytes. Elsewhere the literal is the source's print, the longer one where a macro call prints longer
+    than its expansion.
+  - Pins: ci-spec `correctable-operators-store-value-restart`,
+    `NoGcWasmCompilerTest#emitsPlainMvpModuleWithNoGcTypesImportsOrMemory`.
 
 ## Declaration-driven array emission (wasm-GC only)
 A rank-1 `aref`/`(setf aref)`/`length` site whose array representation is pinned emits that ONE

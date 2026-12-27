@@ -22,9 +22,11 @@ public final class LispNames {
 	 * name for the {@code unbound-slot} signal, a Clojure syntax-quote template's
 	 * qualified symbol, a {@code defstruct} accessor's report text) -- real data at run
 	 * time, but not a designator the user wrote, so it must not keep a same-named defun's
-	 * registry row and ladder case alive. Every walker that skips quoted data skips it
-	 * too ({@link #isQuote}). The symbol rule twin of "no generated string literal may
-	 * spell a defun name exactly" ({@code .kb/optimize-dead-code-elimination.md}). Never
+	 * registry row and ladder case alive. A list is a table an expansion looks a name up
+	 * in (the printer's of its packages' symbols): its names are compared with and handed
+	 * to nothing. Every walker that skips quoted data skips the form too
+	 * ({@link #isQuote}). The symbol rule twin of "no generated string literal may spell
+	 * a defun name exactly" ({@code .kb/optimize-dead-code-elimination.md}). Never
 	 * produced by the reader; user code cannot reach it.
 	 */
 	public static final String UNSPELLED_QUOTE = "%UNSPELLED-QUOTE";
@@ -3274,6 +3276,14 @@ public final class LispNames {
 	 * operator takes it apart, so no backend compiles a call of it.
 	 */
 	public static final String PLACE_INTERNAL = "%PLACE";
+
+	/**
+	 * The string operand of a {@code check-type} that holds what its report is about:
+	 * {@code (%report-subject "The value of place" [string])}, the string being the
+	 * operand the program gave ({@code macro/WrittenReports}). The expansion of the
+	 * operator takes it apart, so no backend compiles a call of it.
+	 */
+	public static final String REPORT_SUBJECT_INTERNAL = "%REPORT-SUBJECT";
 
 	/**
 	 * The {@code define-method-combination} macro: an evaluator keeps a function

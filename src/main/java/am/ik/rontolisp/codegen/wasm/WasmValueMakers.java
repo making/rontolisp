@@ -45,7 +45,11 @@ final class WasmValueMakers {
 
 	private final Map<String, Set<Integer>> testers = new HashMap<>();
 
+	private final Set<Integer> evaluators = new HashSet<>();
+
 	private Set<String> walked = Set.of();
+
+	private int walkDecoder = UNATTRIBUTED;
 
 	/**
 	 * Opens the unit every value noted until {@link #close} is credited to.
@@ -89,12 +93,13 @@ final class WasmValueMakers {
 	}
 
 	/**
-	 * Records the spellings a package walk makes at run time, whichever function asks for
-	 * them. No literal holds one.
+	 * Records the spellings a package walk makes at run time. No literal holds one.
 	 * @param spellings the spellings
+	 * @param decoder the function that makes them of the packed table, whichever asks
 	 */
-	void noteWalked(Set<String> spellings) {
+	void noteWalked(Set<String> spellings, int decoder) {
 		this.walked = spellings;
+		this.walkDecoder = decoder;
 	}
 
 	/**
@@ -104,6 +109,23 @@ final class WasmValueMakers {
 	 */
 	void noteTested(String name) {
 		this.testers.computeIfAbsent(name, k -> new HashSet<>()).add(this.unit);
+	}
+
+	/**
+	 * Records that the open unit evaluates a form: the call of {@code _eval} a program
+	 * writes, where {@code _store}'s own is of a variable's name alone.
+	 */
+	void noteEvaluation() {
+		this.evaluators.add(this.unit);
+	}
+
+	/**
+	 * The functions that evaluate a form.
+	 * @return the functions whose bodies hold an {@code eval} ({@link #UNATTRIBUTED} for
+	 * one outside any unit)
+	 */
+	Set<Integer> evaluators() {
+		return this.evaluators;
 	}
 
 	/**
@@ -123,10 +145,16 @@ final class WasmValueMakers {
 	 * The functions that hand out a spelling.
 	 * @param spelling the spelling
 	 * @return the functions whose bodies hold it ({@link #UNATTRIBUTED} for a literal
-	 * spelled outside any unit, and for one a package walk makes)
+	 * spelled outside any unit), and the package walk's decoder for one it makes
 	 */
 	Set<Integer> spellers(String spelling) {
-		return this.walked.contains(spelling) ? Set.of(UNATTRIBUTED) : this.spellers.getOrDefault(spelling, Set.of());
+		Set<Integer> literal = this.spellers.getOrDefault(spelling, Set.of());
+		if (!this.walked.contains(spelling)) {
+			return literal;
+		}
+		Set<Integer> all = new HashSet<>(literal);
+		all.add(this.walkDecoder);
+		return all;
 	}
 
 	/**

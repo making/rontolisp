@@ -171,13 +171,17 @@ class NoGcWasmCompilerTest {
 	@Test
 	void emitsPlainMvpModuleWithNoGcTypesImportsOrMemory() {
 		byte[] module = compile("""
-				(defun fact (n) (if (<= n 1) 1 (* n (fact (1- n)))))
+				(defun fact (n)
+				  (assert (>= n 0) (n) "no factorial of ~a" n)
+				  (if (> n 12) (error "too large"))
+				  (if (<= n 1) 1 (* n (fact (1- n)))))
 				(rontolisp:wasm-export 'fact :params '(:int) :returns :int)
 				""");
 		assertThat(new String(module, 0, 4, StandardCharsets.ISO_8859_1)).isEqualTo("\0asm");
 		Map<Integer, byte[]> sections = sections(module);
 		// No import section (id 2) and no memory section (id 5): instantiable with no
-		// import object and no linear memory.
+		// import object and no linear memory, the messages only a trap names being none
+		// of the module's.
 		assertThat(sections).doesNotContainKey(2).doesNotContainKey(5);
 		// Type section present and made up only of func types over i32/f64 (no rec group,
 		// no struct/array/i31, no eqref).

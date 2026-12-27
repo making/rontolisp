@@ -5,10 +5,12 @@ package am.ik.rontolisp;
  * {@code setf}, {@code vector-push}, {@code vector-push-extend}, {@code vector-pop}) an
  * ARRAY that has no fill pointer -- a string literal, a simple general vector, a packed
  * float or integer vector, a rank-2 array, an adjustable vector -- and the neighbouring
- * refusals: a fill pointer set outside {@code [0, dimension]} and a pop of an empty
- * vector. Each prints the condition it signals. The first were a simple-error, a host
- * cast failure without a datum or a wasm trap. Shared by the backend suites, so every
- * backend is held to one expected text; {@code ci-spec.yaml}'s
+ * refusals: a fill pointer set outside {@code [0, dimension]}, a pop of an empty vector,
+ * and a {@code vector-push-extend} extension that is neither nil (none given) nor an
+ * integer in {@code [0, array-dimension-limit)}, with room or full, at a call and through
+ * the function value. Each prints the condition it signals, an extension's with its
+ * type's bound compared, not printed: the backends' limits differ. Shared by the backend
+ * suites, so every backend is held to one expected text; {@code ci-spec.yaml}'s
  * {@code fill-pointer-surface-refuses-a-vector-without-one} pins a row per mechanism on
  * the native binary.
  */
@@ -57,6 +59,33 @@ public final class FillPointerVectorFixture {
 			(print (te (lambda () (vector-pop *fp-vector*))))
 			(print (list (setf (fill-pointer *fp-vector*) 3) (vector-pop *fp-vector*) (fill-pointer *fp-vector*)
 			             (vector-push #\\z *fp-chars*) *fp-chars*))
+			(defun te-extension (thunk)
+			  (let* ((answer (te thunk)) (type (third answer)))
+			    (if (and (stringp (first answer)) (equal type (list 'integer 0 (list array-dimension-limit)))
+			             (string= (first answer)
+			                      (format nil "VECTOR-PUSH-EXTEND: The value ~S is not of type ~S" (second answer) type)))
+			        (list :refused (second answer))
+			        answer)))
+			(defun push-extending (fill extension function)
+			  (let ((v (make-array 2 :fill-pointer fill :initial-element 0)))
+			    (list (te-extension (lambda ()
+			                          (if function
+			                              (funcall function 7 v extension)
+			                              (vector-push-extend 7 v extension))))
+			          (fill-pointer v) (array-dimension v 0))))
+			(dolist (extension (list nil 3 0 -1 'wt-symbol 1.5 (expt 2 80) array-dimension-limit))
+			  (let ((answers (list (push-extending 1 extension nil) (push-extending 2 extension nil))))
+			    (print (if (eql extension array-dimension-limit) (mapcar #'caar answers) answers))
+			    (print (equal answers (list (push-extending 1 extension #'vector-push-extend)
+			                                (push-extending 2 extension #'vector-push-extend))))))
+			(let ((v (make-array 0 :fill-pointer 0)) (s (make-array 1 :element-type 'character :fill-pointer 1)))
+			  (print (list (funcall #'vector-push-extend 1 v) (array-dimension v 0) (vector-push-extend 2 v 0)
+			               (array-dimension v 0) (vector-push-extend 3 v nil) (array-dimension v 0)
+			               (vector-push-extend 4 v 3) (array-dimension v 0)))
+			  (print (list (te-extension (lambda () (vector-push-extend 5 v -1)))
+			               (te-extension (lambda () (vector-push-extend 5 s 'x)))
+			               (first (te (lambda () (vector-push-extend 5 5 'x))))
+			               (first (te (lambda () (vector-push-extend 5 s 1)))) (array-dimension s 0))))
 			""";
 
 	/** What {@link #SOURCE} prints on every backend. */
@@ -83,6 +112,24 @@ public final class FillPointerVectorFixture {
 			(:NOT-A-TYPE-ERROR T "VECTOR-POP: there is nothing left to pop")
 			(:VALUE 0)
 			(:NOT-A-TYPE-ERROR T "VECTOR-POP: there is nothing left to pop")
-			(3 0 2 0 "z")""";
+			(3 0 2 0 "z")
+			(((:VALUE 1) 2 2) ((:VALUE 2) 3 4))
+			T
+			(((:VALUE 1) 2 2) ((:VALUE 2) 3 5))
+			T
+			(((:VALUE 1) 2 2) ((:VALUE 2) 3 3))
+			T
+			(((:REFUSED -1) 1 2) ((:REFUSED -1) 2 2))
+			T
+			(((:REFUSED WT-SYMBOL) 1 2) ((:REFUSED WT-SYMBOL) 2 2))
+			T
+			(((:REFUSED 1.5) 1 2) ((:REFUSED 1.5) 2 2))
+			T
+			(((:REFUSED 1208925819614629174706176) 1 2) ((:REFUSED 1208925819614629174706176) 2 2))
+			T
+			(:REFUSED :REFUSED)
+			T
+			(0 1 1 2 2 4 3 4)
+			((:REFUSED -1) (:REFUSED X) "VECTOR-PUSH-EXTEND: The value 5 is not of type ARRAY" "VECTOR-PUSH-EXTEND: The value 5 is not of type CHARACTER" 1)""";
 
 }

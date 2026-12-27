@@ -1274,6 +1274,17 @@ final class WasmEmitHelper {
 	}
 
 	/**
+	 * {@link #compileStringLiteral} for a symbol the code only compares a run-time one
+	 * with and hands to nothing: the key of a table it looks a name up in.
+	 * @param name the symbol's name
+	 * @param ctx the compilation context
+	 */
+	static void compileComparedLiteral(String name, WasmLispCompiler.Ctx ctx) {
+		ctx.valueMakers.noteTested(name);
+		compileUnspelledLiteral(name, ctx);
+	}
+
+	/**
 	 * {@link #compileStringLiteral} minus the spelled-literal record: the emission for a
 	 * name the COMPILER synthesized ({@code %unspelled-quote}), which must not arm the
 	 * funcall-dispatch gate's name probes. See {@code LispNames.UNSPELLED_QUOTE}.

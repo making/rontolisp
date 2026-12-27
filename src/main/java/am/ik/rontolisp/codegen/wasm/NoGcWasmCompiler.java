@@ -2701,6 +2701,8 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			}
 			collectLiterals(progn(Objects.requireNonNull(defuns.get(name)).body()), literals);
 		}
+		// An error's message is read by nothing: the call is a trap.
+		literals.retainAll(this.literalOccurrences.keySet());
 		// A global that starts at a string literal holds its header's address.
 		for (String name : this.usedGlobals) {
 			if (this.topLevel.initialValues().get(name) instanceof LispString text) {

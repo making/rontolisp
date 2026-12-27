@@ -110,6 +110,8 @@ final class WasmOperandTypes {
 	 * ({@code _idx_in}), and {@code make-array} and {@code make-list}, whose dimensions
 	 * and length are checked against the array size limit the same way: a table naming
 	 * any of them gives the shared landing its index arm ({@link Operators#indexed}).
+	 * {@code vector-push-extend}'s extension needs none of its own: the vector, checked
+	 * first, is one {@code make-array} made.
 	 */
 	private static final java.util.List<String> INDEXED = java.util.List.of("AREF", OperandTypes.SETF_AREF,
 			"ROW-MAJOR-AREF", OperandTypes.SETF_ROW_MAJOR_AREF, "CHAR", "SCHAR", OperandTypes.SETF_CHAR,

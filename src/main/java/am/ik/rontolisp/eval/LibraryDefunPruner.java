@@ -247,7 +247,7 @@ public final class LibraryDefunPruner {
 			exact.addAll(gates.allGateNames());
 			thirdParty.addAll(gates.genericNames());
 		}
-		Prunable prunable = Prunable.of(exact, bundled, thirdParty);
+		Prunable prunable = Prunable.of(exact, bundled, thirdParty, NameTemplates.of(resolved));
 		// Fixpoint from the roots (every top-level form that is not a prunable
 		// definition): a definition is kept iff its name is referenced from a kept form,
 		// transitively; a defmethod is kept iff its gates are satisfied (see
@@ -887,12 +887,13 @@ public final class LibraryDefunPruner {
 	 *
 	 * <p>
 	 * The judgment is syntactic and denies by default: a literal, a variable read, a
-	 * {@code quote}, or a call to one of a small set of allocating/arithmetic operators
-	 * with pure arguments. Measured over the vendored trees this keeps a handful of
-	 * definitions that are in fact pure ({@code md5::*t*} builds its table with a
-	 * {@code loop}) and costs none of the large wins -- the 61 dead {@code defconstant}s
-	 * of the cl-postgres stack are literal integers. The bundled libraries keep the
-	 * unconditional rule they were audited under.
+	 * {@code quote}, a readtable the form makes and fills itself, or a call to one of a
+	 * small set of allocating/arithmetic operators with pure arguments. Measured over the
+	 * vendored trees this keeps a handful of definitions that are in fact pure
+	 * ({@code md5::*t*} builds its table with a {@code loop}) and costs none of the large
+	 * wins -- the 61 dead {@code defconstant}s of the cl-postgres stack are literal
+	 * integers. The bundled libraries keep the unconditional rule they were audited
+	 * under.
 	 */
 	private static boolean hasPrunableInitform(LispVal form) {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
@@ -917,17 +918,64 @@ public final class LibraryDefunPruner {
 		if (LispNames.isQuote(op.name()) || LispNames.FUNCTION.equals(op.name())) {
 			return true;
 		}
-		if (!PURE_INITFORM_OPERATORS.contains(op.unqualifiedName())) {
-			return false;
+		if (LispNames.LET.equals(op.name())) {
+			return makesReadtable(cons);
 		}
-		List<LispVal> parts = cons.toList();
-		for (int i = 1; i < parts.size(); i++) {
-			if (!isPureValue(parts.get(i))) {
+		return PURE_INITFORM_OPERATORS.contains(op.unqualifiedName()) && pureArguments(cons.toList());
+	}
+
+	private static boolean pureArguments(List<LispVal> call) {
+		for (int i = 1; i < call.size(); i++) {
+			if (!isPureValue(call.get(i))) {
 				return false;
 			}
 		}
 		return true;
 	}
+
+	/**
+	 * Whether a {@code let} only makes readtables of its own, and gives those their macro
+	 * characters: {@code (let ((rt (copy-readtable nil))) (set-dispatch-macro-character
+	 * #\# #\@ #'f rt) rt)}. No reader has them before the variable's value does.
+	 */
+	private static boolean makesReadtable(LispCons let) {
+		List<LispVal> parts = let.toList();
+		if (parts.size() < 3 || !(parts.get(1) instanceof LispCons bindings) || !bindings.isProperList()) {
+			return false;
+		}
+		Set<String> made = new HashSet<>();
+		for (LispVal binding : bindings.toList()) {
+			if (!(binding instanceof LispCons pair) || !pair.isProperList() || pair.toList().size() != 2
+					|| !(pair.car() instanceof LispSymbol variable) || !(pair.toList().get(1) instanceof LispCons init)
+					|| !init.isProperList() || !(init.car() instanceof LispSymbol copy)
+					|| !LispNames.COPY_READTABLE.equals(copy.name()) || init.toList().size() > 2
+					|| !pureArguments(init.toList())) {
+				return false;
+			}
+			made.add(variable.name());
+		}
+		for (LispVal form : parts.subList(2, parts.size())) {
+			if (isPureValue(form)) {
+				continue;
+			}
+			if (!(form instanceof LispCons call) || !(call.car() instanceof LispSymbol op) || !call.isProperList()) {
+				return false;
+			}
+			List<LispVal> arguments = call.toList();
+			Integer readtable = READTABLE_ARGUMENT.get(op.name());
+			if (readtable == null || arguments.size() <= readtable
+					|| !(arguments.get(readtable) instanceof LispSymbol changed) || !made.contains(changed.name())
+					|| !pureArguments(arguments)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** The operators that change a readtable, by the place of the one they change. */
+	private static final Map<String, Integer> READTABLE_ARGUMENT = Map.of(LispNames.SET_MACRO_CHARACTER, 4,
+			LispNames.MAKE_DISPATCH_MACRO_CHARACTER, 3, LispNames.SET_DISPATCH_MACRO_CHARACTER, 4,
+			LispNames.SET_SYNTAX_FROM_CHAR, 3);
 
 	// Operators an initform may call and still be droppable: allocation, arithmetic,
 	// comparison and non-destructive readers. Deliberately EXCLUDES anything that could
@@ -1364,11 +1412,13 @@ public final class LibraryDefunPruner {
 	 * uninterned {@code '#:foo} designator and a whole string literal
 	 * ({@code (find-symbol
 	 * "FOO" :pkg)}, which is folded at codegen time, after this pass)
+	 * @param templates the names the program's {@code intern}s assemble
 	 */
 	private record Prunable(Set<String> exact, String[] scanned, boolean[] scannedQualified,
-			Map<String, List<String>> thirdPartyByMember) {
+			Map<String, List<String>> thirdPartyByMember, NameTemplates templates) {
 
-		static Prunable of(Set<String> all, Predicate<String> bundled, Set<String> thirdParty) {
+		static Prunable of(Set<String> all, Predicate<String> bundled, Set<String> thirdParty,
+				NameTemplates templates) {
 			Set<String> scanned = new HashSet<>();
 			for (String name : all) {
 				if (bundled.test(name)) {
@@ -1384,7 +1434,7 @@ public final class LibraryDefunPruner {
 			for (int i = 0; i < names.length; i++) {
 				qualified[i] = names[i].indexOf(':') >= 0;
 			}
-			return new Prunable(Set.copyOf(all), names, qualified, byMember);
+			return new Prunable(Set.copyOf(all), names, qualified, byMember, templates);
 		}
 
 		/**
@@ -1800,7 +1850,7 @@ public final class LibraryDefunPruner {
 						}
 					}
 				}
-				case LispCons cons when isNameForgingCall(cons) -> {
+				case LispCons cons when NameTemplates.isNameForgingCall(cons) -> {
 					// (intern (concatenate 'string "MAKE-" (symbol-name x) suffix) pkg)
 					// --
 					// sxql's find-constructor -- assembles a NAME out of literal pieces
@@ -1810,8 +1860,7 @@ public final class LibraryDefunPruner {
 					// template; every third-party member name the template can produce
 					// counts as referenced. A piece-less assembly (all holes) stays the
 					// documented computed-name carve-out.
-					java.util.regex.Pattern template = cons.cdr() instanceof LispCons argCell
-							? nameTemplate(argCell.car()) : null;
+					java.util.regex.Pattern template = prunable.templates().of(cons);
 					if (template != null) {
 						for (Map.Entry<String, List<String>> entry : prunable.thirdPartyByMember().entrySet()) {
 							if (template.matcher(entry.getKey()).matches()) {
@@ -1947,90 +1996,6 @@ public final class LibraryDefunPruner {
 	private static boolean isTypecaseDefaultHead(LispSymbol head) {
 		String member = head.unqualifiedName();
 		return "T".equals(member) || LispNames.OTHERWISE.equals(member);
-	}
-
-	/** Whether the call resolves a string it is handed into a symbol at run time. */
-	private static boolean isNameForgingCall(LispCons cons) {
-		if (!(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
-			return false;
-		}
-		String member = op.unqualifiedName();
-		return LispNames.INTERN.equals(member) || LispNames.FIND_SYMBOL.equals(member);
-	}
-
-	/**
-	 * The name pattern a string-assembling argument of {@code intern}/{@code
-	 * find-symbol} can produce: literal pieces stay literal, computed pieces become
-	 * holes. Handles {@code (concatenate 'string piece...)} and {@code (format nil
-	 * "control" args...)} (every directive is a hole). Null when the argument is not such
-	 * an assembly or carries no literal piece at all -- a fully computed name is the
-	 * documented carve-out.
-	 */
-	private static java.util.regex.@Nullable Pattern nameTemplate(LispVal arg) {
-		if (!(arg instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
-			return null;
-		}
-		List<LispVal> parts = cons.toList();
-		String member = op.unqualifiedName();
-		StringBuilder regex = new StringBuilder();
-		boolean anyLiteral = false;
-		if ("CONCATENATE".equals(member) && parts.size() >= 3) {
-			for (LispVal piece : parts.subList(2, parts.size())) {
-				if (piece instanceof LispString s) {
-					regex.append(java.util.regex.Pattern.quote(s.value()));
-					anyLiteral = true;
-				}
-				else {
-					regex.append(".*");
-				}
-			}
-		}
-		else if (LispNames.FORMAT.equals(member) && parts.size() >= 3 && parts.get(2) instanceof LispString control) {
-			String text = control.value();
-			StringBuilder literal = new StringBuilder();
-			for (int i = 0; i < text.length(); i++) {
-				char c = text.charAt(i);
-				if (c != '~') {
-					literal.append(c);
-					continue;
-				}
-				// A directive: skip its prefix parameters and one directive character
-				// (a ~/name/ runs to the closing slash), then emit a hole. ~~ is the
-				// literal tilde.
-				int j = i + 1;
-				while (j < text.length()
-						&& (Character.isDigit(text.charAt(j)) || ",'+-:@vV#".indexOf(text.charAt(j)) >= 0)) {
-					j++;
-				}
-				if (j >= text.length()) {
-					break;
-				}
-				if (text.charAt(j) == '~') {
-					literal.append('~');
-					i = j;
-					continue;
-				}
-				if (text.charAt(j) == '/') {
-					int close = text.indexOf('/', j + 1);
-					j = close < 0 ? text.length() - 1 : close;
-				}
-				if (literal.length() > 0) {
-					regex.append(java.util.regex.Pattern.quote(literal.toString()));
-					anyLiteral = true;
-					literal.setLength(0);
-				}
-				regex.append(".*");
-				i = j;
-			}
-			if (literal.length() > 0) {
-				regex.append(java.util.regex.Pattern.quote(literal.toString()));
-				anyLiteral = true;
-			}
-		}
-		else {
-			return null;
-		}
-		return anyLiteral ? java.util.regex.Pattern.compile(regex.toString()) : null;
 	}
 
 }

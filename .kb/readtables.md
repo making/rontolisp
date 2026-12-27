@@ -47,7 +47,7 @@ any other ([read-load-streams.md](read-load-streams.md)).
   `type-of` a prelude clause. `get-macro-character` is in `passesMultipleValues`.
 - Gone: the call-position stubs (`expandCopyReadtable` & co.), their wrappers,
   `ShadowedBuiltins` entries, and the pruner's dead-hook exception -- a hook `#'name` is a
-  reference now (ironclad's `array-reader` stays alive, with `read`, in a compiled ironclad).
+  reference now (ironclad's `array-reader` lives, with `read`, while its `*ironclad-readtable*` does).
 
 ## The run-time reader (`%rtr-`, `LispPreludeLibrary`)
 **Invariant: a run-time read (`read`, `read-preserving-whitespace`, `read-delimited-list`,

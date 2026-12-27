@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.WrittenReports;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -217,6 +218,23 @@ public final class CallSiteWalk {
 							: walk(parts.get(i), rewriter));
 				}
 				yield rebuilt(cons, out, rewriter);
+			}
+			case LispNames.CHECK_TYPE -> {
+				// (check-type place type [string]): the type is data.
+				List<LispVal> out = new ArrayList<>(parts);
+				out.set(1, walk(parts.get(1), rewriter));
+				walkFrom(out, parts, 3, rewriter);
+				yield WrittenReports.keeping(cons, rebuilt(cons, out, rewriter));
+			}
+			case LispNames.ASSERT -> {
+				// (assert test [(place...) [datum argument...]]): the list is no call.
+				List<LispVal> out = new ArrayList<>(parts);
+				out.set(1, walk(parts.get(1), rewriter));
+				if (parts.size() > 2) {
+					out.set(2, mapList(parts.get(2), place -> walk(place, rewriter), rewriter));
+				}
+				walkFrom(out, parts, 3, rewriter);
+				yield WrittenReports.keeping(cons, rebuilt(cons, out, rewriter));
 			}
 			case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION -> {
 				if (parts.size() < 4) {
