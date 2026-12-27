@@ -334,8 +334,8 @@ order; anything else passes on.
   ...)` is `ex-info`'s value (schema's `error!`). An unknown or non-throwable catch class is
   the oracle's refusal.
 - `(catch C e body)` lowers to `((and error (satisfies |C%E-CATCHES-<C>|)) (e) body)`: a
-  condition no clause takes is never caught, since re-signalling it with `(error c)` would pull
-  the printer into every one-`try` program. One predicate per caught class
+  condition no clause takes is never caught, since re-signalling it with `(error c)` would bring
+  the run-time error dispatch into every one-`try` program (1.4 KB of wasm). One predicate per caught class
   (`ClojureThrowables.catchRuntime`; a session emits it ahead of the first buffer catching the
   class), since `satisfies` takes one symbol. `thrown?` lowers to the same clause, so another
   class's exception reaches the `is` as an ERROR.

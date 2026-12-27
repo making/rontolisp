@@ -67,7 +67,8 @@ class FunctionDesignatorsTest {
 		}
 		for (String unchanged : List.of("(defvar *r* '((aref x) (cadr x))) (print (aref #(1) 0))",
 				"(defvar *r* '((aref x))) (print (find 1 *l* :key 'car :test #'eql))",
-				"(defvar *r* '((car x))) (print (funcall (caar *r*) (slot-value *r* 'log) (typep 1 'complex)))")) {
+				"(defvar *r* '((car x))) (print (funcall (caar *r*) (slot-value *r* 'log) (typep 1 'complex)))",
+				"(defvar *r* '((car x))) (assert (funcall (caar *r*) *r*) () 'error)")) {
 			List<LispVal> read = LispReader.readAllFromString(unchanged);
 			assertThat(FunctionDesignators.normalizeBuiltinDesignators(read)).isSameAs(read);
 		}

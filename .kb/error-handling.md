@@ -299,9 +299,10 @@ is IMPOSSIBILITY-based.
 
 - **`conditionNarrowing`** scans the expanded program for the constructible `%class-` tag set plus
   whether any site can hand `%format-condition` an UNRENDERED control. BAILS to `none()` on a
-  computed datum, `eval`/`symbol-function`/`fdefinition`, an escaping `#'error`-family value or
-  quoted designator in data, `--dynamic`. A KEYWORD or `#:` symbol spelled like one of those names is
-  not the operator and bails nothing (`:eval` in a reading program was 482,589 B against 78,781 B,
+  `make-instance` of a computed class, `eval`/`symbol-function`/`fdefinition`, an escaping
+  `#'error`-family value or quoted designator in data, `--dynamic`. A KEYWORD or `#:` symbol spelled
+  like one of those names is not the operator and bails nothing (`:eval` in a reading program was
+  482,589 B against 78,781 B,
   2026-12-03; `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`).
   Name forgery from computed strings can reach a pruned arm -- the failure is fallback report text,
   never a lost signal.
@@ -313,16 +314,18 @@ is IMPOSSIBILITY-based.
   narrowing whatever the scan meets takes 0, 0, 225 and 232 B off 147,133, 222,846, 371,739 and
   758,223. A table in a program with none of the others is another matter: keep it from being linked
   ([json.md](json.md)).
-- **A condition signalled again names no class**: `(error c)` is a computed datum, one of which keeps
-  every condition class and the whole `format` renderer. The run time's Lisp writes `(error (the
-  rontolisp::%condition c))` where the datum can only be a condition it holds (`heldCondition`): the
-  condition arm is the whole signal, and the scan reads the form alone. A program's own `(error c)`
-  still bails. `--optimize=closed`, raw / gzip -9 (2026-12-25): the failure a handler left on its
-  exchange (`%java-http-failed`, `%java-http-held`), hello-mvcfn-spring 600,995 / 385,991 ->
-  585,774 / 378,664, rest-controller 1,376,598 / 812,659 -> 1,361,202 / 804,080, spring-boot-webmvc
-  3,014,594 / 1,833,014 -> 3,000,975 / 1,824,799; a fetch that failed (`%fetch-fields`,
-  `%fetch-run`), a Lisp component of four of them 91,136 / 48,219 -> 62,314 / 31,652,
-  `examples/java/http/Client.java` as one 188,890 / 97,101 -> 172,340 / 88,339. Pin:
+- **A computed datum bails nothing**: it is a condition, constructed where it was made; a string,
+  rendered at the signal into a text control; or a name, whose every class is a literal `%obj-new` in
+  the injected dispatch (`%error-runtime`, `%make-condition-runtime`), which the scan walks. Its
+  ARGUMENTS force the renderer: a signalling arm binds the `:format-control` it finds in them to a
+  temporary, which tells the scan nothing. Preview 1, raw / gzip -9 (2026-12-27), bailing -> now: a
+  caught `(car 5)` signalled again by `(error c)` and printed 91,877 / 37,530 -> 17,700 / 8,555, a
+  computed text 91,853 / 37,528 -> 17,669 / 8,566, `(error control argument)` 91,615 / 37,437 ->
+  90,519 / 37,113, `examples/clojure/macros.clj` 170,461 / 91,230 -> 149,577 / 78,082. Pin:
+  `LispMacroExpanderTest#aComputedDatumConstructsWhatItsDispatchNames`.
+- **The run time's Lisp signals a condition it holds as `(error (the rontolisp::%condition c))`**
+  (`heldCondition`): the condition arm is the whole signal, with no dispatch, 16,934 / 7,610 for the
+  first program above. Pin:
   `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`.
 - **Restart mode narrows like any other program**: what it adds is seen by the scan or always in
   the set. `(car 5)` under a printing handler-bind, wasm-GC: 113,391 -> 26,365 B (JVM 106,911 ->
@@ -331,8 +334,11 @@ is IMPOSSIBILITY-based.
   `~~` (a literal, nil, or `(%text-control x)`) with nil arguments -- the common case, since every
   string-datum signal site and `check-type` ([declarations-type-checks.md](declarations-type-checks.md))
   pre-render (`formatMessagePieces`). The declined arm `(%control-text control)` undoubles `~~`, so
-  both print the same text. Only an explicit `:format-control` with another directive forces the
-  renderer back.
+  both print the same text. An explicit `:format-control` with another directive forces the renderer
+  back, and so does a class's own default for the control or its arguments (`:default-initargs`,
+  `:initform`) without a `:report`. **That default stands in the constructor's lambda list**, the
+  `%obj-new` holding the parameter alone, so it is read from the class (`slotForm`): `(error 'c)` as a
+  program's only signal printed `d ~a`.
 - **A tag built by a LATER lowering is taken from its site's presence**: `end-of-file`
   (`expandReadEofSignal`) and `file-error` (`lowerFileError`) are constructed after both scans, so
   `conditionNarrowing` and `usedLayoutTags` read `LispMacroExpander.END_OF_FILE_SITES` /
@@ -732,8 +738,13 @@ ns per iteration, wasmtime / V8:
 - **A control that is not a literal string is formatted too** (both lowerings and `eval-macros.lisp`):
   serapeum's `(with-simple-restart (recklessly-continue continue-string) ...)`.
   `reportRendersRuntimeControl` brings the renderer. ci-spec `restart-system`.
-- `runtimeSignalSites` reads `cerror`'s datum one place later, and `assert`'s two (they lower to
-  `error` after the scan).
+- **A scan takes the place of a signal's datum from `signalDatumIndex`**: `cerror`'s is one place after
+  `error`'s, `assert`'s two. Both lower to `error` in the expression pass, after the scans, and a scan
+  that forgets one answers for a program without the signal. It shows only where nothing else signals:
+  a typed `assert`'s report printed as its slots, a control unrendered, `%FMT-RENDER is undefined` for
+  a `~:p`, an `error` clause of a `--no-wasi` module taking what is no `error`. An `assert` with no
+  datum signals a literal text and names nothing. Pin:
+  `LispMacroExpanderTest#anAssertIsScannedAsTheErrorItLowersTo` (each gate beside the `error`'s).
 - **What a computed datum is, on all four** (ci-spec `run-time-condition-designators-of-the-signal-family`,
   SBCL 2.2.9): a string is a control, a symbol names a class (arguments are initargs), a condition is
   signalled, anything else or a symbol no class of the operator holds is the `type-error` of a
@@ -2588,7 +2599,7 @@ all, so **`restart-case` alone unblocks nothing real**.
   fused trees, typed loops, continuations, nothing located), `am.ik.jvm.LineNumberTableTest` (the
   attribute through the relaxer, shaker, splitter and frame pass).
 - Gates in `LispMacroExpanderTest`: `conditionNarrowing*`,
-  `anExplicitFormatControlInitargForcesTheRenderer`, `aComputedDatumMakesTheConditionSetUnknowable`,
+  `anExplicitFormatControlInitargForcesTheRenderer`, `aComputedDatumConstructsWhatItsDispatchNames`,
   `aDirectiveFreeLiteralFormatControlStillDeclinesTheRenderer`,
   `aHandlerCaseThatNeverNamesItsConditionDoesNotRouteReports`,
   `ignoreErrorsRoutesReportsOnlyWhereASecondValueCanBeRead`,

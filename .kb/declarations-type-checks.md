@@ -64,7 +64,9 @@ Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegist
   all four against SBCL 2.2.9. Deliberate differences from SBCL: the binary32 float subset, the
   string name collapse, `standard-class` on a struct's class, `standard-object` on a condition, the
   `t` stream designator, a package being a keyword.
-- `assert` -> `(if test nil (error ...))`; in restart mode with places it is a `tagbody` retry
+- `assert` -> `(if test nil (error ...))`, after the gates, which read its datum as that `error`'s
+  ([error-handling.md](error-handling.md), "cerror, signal-operator function values, runtime type
+  dispatch"); in restart mode with places it is a `tagbody` retry
   whose `store-value` restart stores into every place ([error-handling.md](error-handling.md),
   "The correctable operators in restart mode"); no `continue` restart; the lite form drops the
   places list.

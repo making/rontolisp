@@ -10776,11 +10776,10 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   without the modules and loaders a JDK adds.
 - **A `catch` is a `handler-case` clause of type `(satisfies %catch<n>)`**
   (`JavaLowering.catchTest`); a condition no clause takes passes on as it came, so the location
-  line names where it was raised. Rejected: one clause on `error` ending in `(error c)` -- a
-  computed datum, on which the condition narrowing bails
-  ([error-handling.md](error-handling.md), "The condition floor"), so any `try` carried every
-  condition class; a `handler-bind` exiting for a class it takes (+3.7 KB of wasm, +26 ns a
-  `try` entered on both backends).
+  line names where it was raised. Rejected: one clause on `error` ending in `(error c)` -- a second
+  signal, and the run-time dispatch of a computed datum in any program with a `try`
+  ([error-handling.md](error-handling.md), "The condition floor"); a `handler-bind` exiting for a
+  class it takes (+3.7 KB of wasm, +26 ns a `try` entered on both backends).
 - **A `NullPointerException` the run time raises has no message**: a JDK's names the null
   expression by its class file's names (`"<local4>"` under the source launcher, `"p"` under
   `javac -g`), no one text to match.
