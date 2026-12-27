@@ -932,49 +932,49 @@ class WasmHostGlueE2eTest {
 	}
 
 	// Under --optimize the shake drops a host hook whose cell no surviving body reads
-	// (.kb/wasm-export-no-wasi.md), so the glue may call only the hooks that SURVIVED:
-	// one that calls a dropped hook throws at instantiate, and every request is a 500.
+	// (.kb/wasm-export-no-wasi.md), and which ones a program keeps moves with the
+	// optimizer. The glue is written from the declarations alone, so one file has to
+	// serve every module of them: calling a dropped hook would be a 500 for every
+	// request; not calling a kept one, a clock that signals or a generator every instance
+	// starts alike.
 	private static final String HOOKS_DRIVER = """
 			import { readFileSync } from "node:fs";
 			import { instantiate } from "./glue.js";
 
-			const module = new WebAssembly.Module(readFileSync(new URL("./glue.wasm", import.meta.url)));
-			const hooks = WebAssembly.Module.exports(module)
-			  .map((e) => e.name)
-			  .filter((n) => n.startsWith("__ronto_s"));
-			const lisp = instantiate(module, {});
-			console.log(hooks.join(",") || "none", typeof lisp.f(10));
+			for (const name of ["plain", "draws", "clocks", "whole"]) {
+			  const module = new WebAssembly.Module(readFileSync(new URL(`./${name}.wasm`, import.meta.url)));
+			  const hooks = WebAssembly.Module.exports(module)
+			    .map((e) => e.name)
+			    .filter((n) => n.startsWith("__ronto_s"));
+			  const alike = instantiate(module).f(2000000000) === instantiate(module).f(2000000000);
+			  console.log(name, hooks.join(",") || "none", alike);
+			}
 			""";
 
 	@Test
-	void theGlueCallsOnlyTheHostHooksTheShakeKept() throws Exception {
-		// A string crosses in it, so it holds the lead byte of a three-byte character,
-		// 0xE0: the number the clock's cell has for its address.
-		String fib = """
-				(defun f (n) (if (<= n 1) n (+ (f (- n 1)) (f (- n 2)))))
+	void oneGlueFileServesEveryModuleOfItsDeclarations() throws Exception {
+		String glue = hooksGlue("whole", "n", OptimizeLevel.NONE);
+		assertThat(hooksGlue("plain", "n", OptimizeLevel.SIZE)).isEqualTo(glue);
+		assertThat(hooksGlue("draws", "(random n)", OptimizeLevel.SIZE)).isEqualTo(glue);
+		assertThat(hooksGlue("clocks", "(if (> (get-universal-time) n) 1 0)", OptimizeLevel.SIZE)).isEqualTo(glue);
+		Path driver = this.tempDir.resolve("hooks.mjs");
+		Files.writeString(driver, HOOKS_DRIVER, StandardCharsets.UTF_8);
+		assertThat(runNode(driver).lines()).containsExactly("plain none true", "draws __ronto_seed_random false",
+				"clocks __ronto_set_time true", "whole __ronto_seed_random,__ronto_set_time true");
+	}
+
+	// Compiles a module of one set of declarations to <name>.wasm, answering its glue. A
+	// string crosses, so it holds the lead byte of a three-byte character, 0xE0: the
+	// number the clock's cell has for its address.
+	private String hooksGlue(String name, String body, OptimizeLevel optimize) throws IOException {
+		writeModuleAndGlue(new WasmSourceCompiler().optimize(optimize), """
+				(defun f (n) %s)
 				(rontolisp:wasm-export 'f :params '(:s32) :returns :s32)
 				(defun shout (s) (string-upcase s))
 				(rontolisp:wasm-export 'shout :params '(:string) :returns :string)
-				""";
-		String draws = """
-				(defun f (n) (random n))
-				(rontolisp:wasm-export 'f :params '(:s32) :returns :s32)
-				""";
-		String clocks = """
-				(defun f (n) (mod (get-universal-time) n))
-				(rontolisp:wasm-export 'f :params '(:s32) :returns :s32)
-				""";
-		assertThat(runHooks(fib, OptimizeLevel.SIZE)).isEqualTo("none number");
-		assertThat(runHooks(draws, OptimizeLevel.SIZE)).isEqualTo("__ronto_seed_random number");
-		assertThat(runHooks(clocks, OptimizeLevel.SIZE)).isEqualTo("__ronto_set_time number");
-		assertThat(runHooks(fib, OptimizeLevel.NONE)).isEqualTo("__ronto_seed_random,__ronto_set_time number");
-	}
-
-	private String runHooks(String source, OptimizeLevel optimize) throws Exception {
-		writeModuleAndGlue(new WasmSourceCompiler().optimize(optimize), source);
-		Path driver = this.tempDir.resolve("hooks.mjs");
-		Files.writeString(driver, HOOKS_DRIVER, StandardCharsets.UTF_8);
-		return runNode(driver);
+				""".formatted(body));
+		Files.move(this.tempDir.resolve("glue.wasm"), this.tempDir.resolve(name + ".wasm"));
+		return Files.readString(this.tempDir.resolve("glue.js"));
 	}
 
 	@Test

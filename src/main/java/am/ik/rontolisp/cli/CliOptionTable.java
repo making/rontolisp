@@ -332,10 +332,11 @@ final class CliOptionTable {
 				           program by name. On a Preview 1 or --no-wasi module
 				           without --host-timer/--host-sockets; size elsewhere"""),
 		flag("--no-prune", COMPILED, """
-				Keep every spliced library function in the compiled output
-				By default unreachable library definitions (linalg:/vec:/...)
-				are dropped at compile time; names forged at runtime from
-				computed strings need this flag (or --dynamic) to resolve."""),
+				Keep every definition in the compiled output
+				By default the definitions nothing reaches, a library's
+				(linalg:/vec:/...) or the program's, are dropped before they
+				are compiled or checked; a library name forged at runtime from
+				computed strings needs this flag (or --dynamic) to resolve."""),
 		flag("--warnings-as-errors", COMPILED, """
 				With -o: fail the compile, writing nothing and exiting 1,
 				when it warns about the program's own source (a wrong
@@ -413,8 +414,10 @@ final class CliOptionTable {
 				other I/O traps. The core module also exports two host hooks,
 				__ronto_seed_random and __ronto_set_time (nanos since the Unix
 				epoch), for the two services it cannot answer alone -- call them
-				before _initialize. With --component: a reactor component that
-				imports NOTHING and runs its top level at instantiation"""),
+				before _initialize, through ?. in JavaScript: --optimize drops
+				one the program cannot use. With --component: a reactor
+				component that imports NOTHING and runs its top level at
+				instantiation"""),
 		flag("--host-random", List.of(WASM), """
 				With --no-wasi (core module only): draw `random` from the HOST
 				instead of the built-in generator. The module then imports

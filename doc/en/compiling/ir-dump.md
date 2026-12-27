@@ -17,6 +17,8 @@ $ rontolisp greeting.lisp --dump-ir
 
 The call is expanded. The macro's definition, which the compile consumed, is behind
 `#+rontolisp-interpreter`: only the interpreter reads it ([below](#the-macros-of-the-program)).
+A definition nothing reaches is [left out](wasm.md#optimize-tree-shaking), as the compile
+leaves it out; `--no-prune` prints it too.
 
 The dump is ordinary Common Lisp: feeding it back to `rontolisp` runs the same program.
 That makes the flag a diff tool for the front end -- what a macro expansion or the Scheme

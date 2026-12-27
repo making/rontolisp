@@ -256,10 +256,15 @@ final class MethodGenerations {
 		return Arrays.copyOf(positions, count);
 	}
 
+	/**
+	 * Whether a form runs something of the program's: no definition does, nor what the
+	 * walk puts after one, which names what was defined and calls none of it.
+	 */
 	private static boolean runs(LispVal form) {
 		return form instanceof LispCons && !isDefinition(form, LispNames.DEFUN)
 				&& !isDefinition(form, LispNames.DEFMACRO)
-				&& !isDefinition(form, LispNames.GENERIC_DEFINED_AGAIN_INTERNAL);
+				&& !isDefinition(form, LispNames.GENERIC_DEFINED_AGAIN_INTERNAL)
+				&& !isDefinition(form, LispNames.FIND_CLASS_DEFINED);
 	}
 
 	private static boolean isDefinition(LispVal form, String definer) {

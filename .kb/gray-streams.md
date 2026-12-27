@@ -235,9 +235,9 @@ Runs after `UserMacroExpander`; triggered by any protocol name (`splitQualified`
    stream-less / literal-nil spellings only under the standard-stream gate above, so a program
    naming no stream and binding none stays byte-identical.
 3. **Splice ONLY the dispatch defuns the rewrites referenced** (`SPLICE_ON_USE`), and the ones those
-   bodies name (`%gray-end-of-file`, `%gray-whitespace-char-p`). Load-bearing:
-   `LibraryDefunPruner` covers neither this splice nor the shim systems. Same reason
-   `ShimLibraries.forms` uses `protocolForms()`.
+   bodies name (`%gray-end-of-file`, `%gray-whitespace-char-p`). `LibraryDefunPruner` drops what
+   of these and of the protocol no live form reaches; the gates between the two passes read the
+   splice first. Same reason `ShimLibraries.forms` uses `protocolForms()`.
 
 The walker skips quoted data and gray.lisp's own defun bodies.
 - **`process` OWNS where the protocol sits, even when a load already spliced it**: a form

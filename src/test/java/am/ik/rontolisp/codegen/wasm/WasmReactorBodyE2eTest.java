@@ -42,16 +42,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * to hold the body about 17 times over. What a handler then does with the body (this
  * one's {@code read-all} builds it as one string) is the handler's cost, not the
  * transport's.</li>
- * <li>the host {@code examples/cloudflare-workers/httpbin} writes by hand for this
- * boundary, {@code src/index.js} as it stands, answers every endpoint over the module its
- * {@code build.sh} makes: generated glue calls only the exports the shake keeps, and
- * nothing but this run tells a hand-written host that one has gone.</li>
+ * <li>the hosts the Workers of {@code examples/cloudflare-workers} check in for this
+ * boundary, as they stand -- the one {@code httpbin} writes by hand and the generated one
+ * of {@code httpbin-clack} -- answer every endpoint over the module {@code httpbin}'s
+ * {@code build.sh} makes, which exports neither host hook: no run but this one tells a
+ * checked-in host that an export has gone.</li>
  * </ul>
  */
 @EnabledIf("am.ik.rontolisp.testsupport.HostBoundaryRuns#nodeAvailable")
 class WasmReactorBodyE2eTest {
 
-	private static final Path HTTPBIN = Path.of("examples/cloudflare-workers/httpbin").toAbsolutePath();
+	private static final Path WORKERS = Path.of("examples/cloudflare-workers").toAbsolutePath();
+
+	private static final Path HTTPBIN = WORKERS.resolve("httpbin");
 
 	@TempDir
 	Path tempDir;
@@ -139,7 +142,7 @@ class WasmReactorBodyE2eTest {
 			            inst.exports.memory.buffer.byteLength === before);
 			""";
 
-	// httpbin's src/index.js, one line per request.
+	// A Worker's src/index.js, one line per request.
 	private static final String WORKER_DRIVER = """
 			import { registerHooks } from "node:module";
 			import { pathToFileURL } from "node:url";
@@ -180,6 +183,19 @@ class WasmReactorBodyE2eTest {
 			}
 			""";
 
+	private static final String WORKER_ANSWERS = """
+			200 application/json {"args":{"a":"1","b":"two words"},"headers":{},"method":"GET","path":"/get"}
+			200 application/json {"args":{},"data":"{\\"name\\":\\"rontolisp\\"}","headers":{"content-length":"20",\
+			"content-type":"text/plain;charset=UTF-8"},"json":{"name":"rontolisp"},"method":"POST","path":"/post"}
+			200 application/json {"args":{},"data":"{not json","headers":{"content-length":"9",\
+			"content-type":"text/plain;charset=UTF-8"},"json":null,"method":"PUT","path":"/put"}
+			200 application/json {"args":{},"data":"the upload","headers":{"content-length":"90000",\
+			"content-type":"text/plain;charset=UTF-8"},"json":null,"method":"PATCH","path":"/patch"}
+			200 application/json {"args":{},"data":"","headers":{},"json":null,"method":"DELETE","path":"/delete"}
+			405 application/json {"allowed":"POST","error":"method not allowed"}
+			404 application/json {"error":"not found","path":"/nope"}
+			""";
+
 	@Test
 	void aReactorPullsItsRequestBodyThroughTheHostImportWithoutGrowingMemory() throws Exception {
 		Path wasmFile = this.tempDir.resolve("reactor.wasm");
@@ -188,18 +204,12 @@ class WasmReactorBodyE2eTest {
 			.write(wasmFile);
 		assertThat(runNode("driver.js", DRIVER, wasmFile).lines()).containsExactly("こんにちは", "no-body 1", "in-band", "3",
 				"dropped true");
-		assertThat(runNode("worker.mjs", WORKER_DRIVER, HTTPBIN.resolve("src/index.js"), httpbinModule())).isEqualTo("""
-				200 application/json {"args":{"a":"1","b":"two words"},"headers":{},"method":"GET","path":"/get"}
-				200 application/json {"args":{},"data":"{\\"name\\":\\"rontolisp\\"}","headers":{"content-length":"20",\
-				"content-type":"text/plain;charset=UTF-8"},"json":{"name":"rontolisp"},"method":"POST","path":"/post"}
-				200 application/json {"args":{},"data":"{not json","headers":{"content-length":"9",\
-				"content-type":"text/plain;charset=UTF-8"},"json":null,"method":"PUT","path":"/put"}
-				200 application/json {"args":{},"data":"the upload","headers":{"content-length":"90000",\
-				"content-type":"text/plain;charset=UTF-8"},"json":null,"method":"PATCH","path":"/patch"}
-				200 application/json {"args":{},"data":"","headers":{},"json":null,"method":"DELETE","path":"/delete"}
-				405 application/json {"allowed":"POST","error":"method not allowed"}
-				404 application/json {"error":"not found","path":"/nope"}
-				""");
+		Path httpbin = httpbinModule();
+		for (String worker : List.of("httpbin", "httpbin-clack")) {
+			assertThat(runNode("worker.mjs", WORKER_DRIVER, WORKERS.resolve(worker).resolve("src/index.js"), httpbin))
+				.as(worker)
+				.isEqualTo(WORKER_ANSWERS);
+		}
 	}
 
 	// The module httpbin's build.sh makes, by the flags of its compile line.

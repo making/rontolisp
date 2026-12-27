@@ -258,27 +258,17 @@ public final class CompileFrontendAccess {
 	}
 
 	/**
-	 * Compiles a source text read from a file as a {@code --no-wasi} reactor, through the
-	 * whole front end, the way the CLI does for that entry file: the extension picks the
-	 * language, and what it requires is found beside it.
-	 * @param source the program text
-	 * @param entryFile the path the text was read from
-	 * @return the expanded, spliced and pruned top-level forms
-	 */
-	public static List<LispVal> wasmReactorFile(String source, String entryFile) {
-		return moduleFile(source, entryFile, true, false).forms();
-	}
-
-	/**
-	 * {@link #wasmReactorFile} at {@code --optimize=closed}: the program runs on one
-	 * thread, and the features say so. Its start-up is not run here: the forms are the
-	 * ones {@code StartupImage} is given.
+	 * Compiles a source text read from a file as a {@code --no-wasi} reactor at
+	 * {@code --optimize=closed}, through the whole front end, the way the CLI does for
+	 * that entry file: the extension picks the language, and what it requires is found
+	 * beside it. The program runs on one thread, and the features say so. Its start-up is
+	 * not run here: the forms are the ones {@code StartupImage} is given.
 	 * @param source the program text
 	 * @param entryFile the path the text was read from
 	 * @return the expanded, spliced and pruned top-level forms, with their features
 	 */
 	public static Program closedReactorFile(String source, String entryFile) {
-		return moduleFile(source, entryFile, true, true);
+		return closedModuleFile(source, entryFile, true);
 	}
 
 	/**
@@ -288,7 +278,7 @@ public final class CompileFrontendAccess {
 	 * @return the expanded, spliced and pruned top-level forms, with their features
 	 */
 	public static Program closedComponentFile(String source, String entryFile) {
-		return moduleFile(source, entryFile, false, true);
+		return closedModuleFile(source, entryFile, false);
 	}
 
 	/**
@@ -339,7 +329,7 @@ public final class CompileFrontendAccess {
 		}
 	}
 
-	private static Program moduleFile(String source, String entryFile, boolean reactor, boolean oneThread) {
+	private static Program closedModuleFile(String source, String entryFile, boolean reactor) {
 		CompileFrontend.Result result = CompileFrontend.run(CompileFrontend.Request.builder()
 			.source(source)
 			.entryFile(entryFile)
@@ -348,7 +338,7 @@ public final class CompileFrontendAccess {
 				.wasm(true)
 				.noWasi(reactor)
 				.component(!reactor)
-				.oneThread(oneThread)
+				.oneThread(true)
 				.startupImage(StartupImage.Level.OFF)
 				.build())
 			.build());
@@ -576,7 +566,8 @@ public final class CompileFrontendAccess {
 		if (wasm && component) {
 			features = features.with(List.of(Features.COMPONENT));
 		}
-		CompileFrontend.Result result = CompileFrontend.expand(new CompileFrontend.Loaded(forms, features),
+		CompileFrontend.Result result = CompileFrontend.expand(
+				new CompileFrontend.Loaded(forms, features, SourceStandards.DEFAULT, false, null, false, true),
 				CompileFrontend.Options.builder().wasm(wasm).component(component).build());
 		return new Program(result.program(), result.features());
 	}

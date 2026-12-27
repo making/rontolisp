@@ -36,13 +36,11 @@ public final class WasmDataPack {
 
 	private static final int WINDOW = 65535;
 
-	private static final int MAX_CHAIN = 32;
+	/** The places a match is looked for at, per position. */
+	private static final int MAX_CHAIN = 256;
 
-	/** The places a lazy search walks per position. */
-	private static final int LAZY_CHAIN = 256;
-
-	/** An image below this many bytes is searched on one thread. */
-	private static final int SMALL_IMAGE = 1 << 16;
+	/** The lengths priced at each end of a match longer than twice as many. */
+	private static final int PRICED = 64;
 
 	private WasmDataPack() {
 	}
@@ -93,86 +91,91 @@ public final class WasmDataPack {
 	}
 
 	/**
-	 * The LZ77 sequences of {@code in}: the smaller of the greedy search over
-	 * {@link #MAX_CHAIN} places and a lazy search over {@link #LAZY_CHAIN} that takes a
-	 * literal where the next byte starts a match more than one byte longer. The decoder
-	 * is the same either way.
+	 * The LZ77 sequences of {@code in} that cost the least, from the last byte back: at
+	 * each place the cheaper of a literal and of a length of its longest match, by the
+	 * bytes {@link #sequence} writes for the rest.
 	 * @param in the bytes
 	 * @return their sequences
 	 */
 	static byte[] compress(byte[] in) {
-		// the two searches read the bytes and write nothing: each on a thread of its own
-		byte[][] searches = new byte[2][];
-		WasmParallel.forEach(2, in.length < SMALL_IMAGE ? 1 : WasmParallel.threads(),
-				which -> searches[which] = which == 0 ? compress(in, MAX_CHAIN, false)
-						: compress(in, LAZY_CHAIN, true));
-		byte[] greedy = searches[0];
-		byte[] lazy = searches[1];
-		return lazy.length < greedy.length ? lazy : greedy;
-	}
-
-	private static byte[] compress(byte[] in, int maxChain, boolean lazy) {
 		int n = in.length;
+		int[] length = new int[n];
+		int[] distance = new int[n];
+		longestMatches(in, length, distance);
+		// the bytes of the sequences from a place on, the last one's token among them,
+		// and the literals they start with
+		int[] cost = new int[n + 1];
+		int[] literals = new int[n + 1];
+		cost[n] = 1;
+		for (int i = n - 1; i >= 0; i--) {
+			int run = literals[i + 1] + 1;
+			int best = cost[i + 1] + 1 + (run >= 15 && (run - 15) % 255 == 0 ? 1 : 0);
+			int taken = 0;
+			int longest = length[i];
+			for (int match = longest; match >= MIN_MATCH; match--) {
+				int extended = match - MIN_MATCH - 15;
+				int priced = cost[i + match] + 3 + (extended < 0 ? 0 : 1 + extended / 255);
+				// a tie goes to the match: the literals before it count anew
+				if (priced <= best) {
+					best = priced;
+					taken = match;
+				}
+				if (match == longest - PRICED && match > MIN_MATCH + PRICED) {
+					match = MIN_MATCH + PRICED;
+				}
+			}
+			cost[i] = best;
+			literals[i] = taken == 0 ? run : 0;
+			length[i] = taken;
+		}
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		int[] head = new int[1 << 16];
-		Arrays.fill(head, -1);
-		int[] prev = new int[n];
 		int anchor = 0;
-		int i = 0;
-		while (i + MIN_MATCH <= n) {
-			int h = hash(in, i);
-			int best = 0;
-			int bestAt = -1;
-			int candidate = head[h];
-			for (int chain = 0; candidate >= 0 && i - candidate <= WINDOW && chain < maxChain; chain++) {
-				int len = 0;
-				while (i + len < n && in[candidate + len] == in[i + len]) {
-					len++;
-				}
-				if (len > best) {
-					best = len;
-					bestAt = candidate;
-				}
-				candidate = prev[candidate];
-			}
-			if (lazy && best >= MIN_MATCH && i + 1 + MIN_MATCH <= n) {
-				int bestNext = 0;
-				int candidateNext = head[hash(in, i + 1)];
-				for (int chain = 0; candidateNext >= 0 && i + 1 - candidateNext <= WINDOW
-						&& chain < maxChain; chain++) {
-					int len = 0;
-					while (i + 1 + len < n && in[candidateNext + len] == in[i + 1 + len]) {
-						len++;
-					}
-					if (len > bestNext) {
-						bestNext = len;
-					}
-					candidateNext = prev[candidateNext];
-				}
-				if (bestNext > best + 1) {
-					prev[i] = head[h];
-					head[h] = i;
-					i++;
-					continue;
-				}
-			}
-			prev[i] = head[h];
-			head[h] = i;
-			if (best < MIN_MATCH) {
+		for (int i = 0; i < n;) {
+			if (length[i] == 0) {
 				i++;
 				continue;
 			}
-			sequence(out, in, anchor, i - anchor, i - bestAt, best);
-			for (int k = i + 1; k < i + best && k + MIN_MATCH <= n; k++) {
-				int hk = hash(in, k);
-				prev[k] = head[hk];
-				head[hk] = k;
-			}
-			i += best;
+			sequence(out, in, anchor, i - anchor, distance[i], length[i]);
+			i += length[i];
 			anchor = i;
 		}
 		sequence(out, in, anchor, n - anchor, 0, 0);
 		return out.toByteArray();
+	}
+
+	/** The longest match of each place among {@link #MAX_CHAIN} before it, 0 for none. */
+	private static void longestMatches(byte[] in, int[] length, int[] distance) {
+		int n = in.length;
+		int[] head = new int[1 << 16];
+		Arrays.fill(head, -1);
+		int[] prev = new int[n];
+		for (int i = 0; i + MIN_MATCH <= n; i++) {
+			// the match before goes on here, a byte shorter
+			int best = i > 0 && length[i - 1] > MIN_MATCH ? length[i - 1] - 1 : MIN_MATCH - 1;
+			int away = i > 0 ? distance[i - 1] : 0;
+			int h = hash(in, i);
+			int candidate = head[h];
+			for (int chain = 0; candidate >= 0 && i - candidate <= WINDOW && chain < MAX_CHAIN
+					&& i + best < n; chain++) {
+				if (in[candidate + best] == in[i + best]) {
+					int len = 0;
+					while (i + len < n && in[candidate + len] == in[i + len]) {
+						len++;
+					}
+					if (len > best) {
+						best = len;
+						away = i - candidate;
+					}
+				}
+				candidate = prev[candidate];
+			}
+			prev[i] = head[h];
+			head[h] = i;
+			if (best >= MIN_MATCH) {
+				length[i] = best;
+				distance[i] = away;
+			}
+		}
 	}
 
 	private static int hash(byte[] in, int i) {

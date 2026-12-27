@@ -186,8 +186,9 @@ promising. Load-path values alone would miss a value one export stores and anoth
 
 ## `--emit-js-glue` -- the host half is written, not described
 `compiler/HostGlueEmitter` writes one ES module beside the `.wasm` from a `HostGlueEmitter.Surface`
-of facts the compiler already settled; nothing is re-walked, except which host hooks survived the
-shake (`Surface.afterShake`).
+of facts the compiler already settled; nothing is re-walked. **What the shake dropped is no such
+fact**: the file asks the module it runs (`linked` for an import, `?.` for a host hook), so one file
+serves every module of its declarations, and a checked-in one outlives a change of the optimizer.
 
 Emitted: the import object, `(ptr, len)` staging both ways, the mark/reset bracket with the result
 decoded BEFORE the pop, the `__ronto_seed_random`/`__ronto_set_time`/`_initialize` startup order,
@@ -200,18 +201,18 @@ no marks drives a synchronous host from the SAME file, an unmarked entry answeri
 reported by name. `--host-random`'s `env.random_get` and `--host-output`'s `env.fd_write` are
 IMPLEMENTED by the glue; the promising list is `SuspendingImports.reaches` widened to `FETCH`.
 
-**A marked import's settle is where the module's clock moves** (`bind`, where the module
-exports `__ronto_set_time`): the wrapper writes it again in a `finally`. Frozen for a whole
-call, a deadline computed from it never came (a socket's read deadline waited for ever, m44);
-a fetch's caller now reads the time after the reply. **And a marked import called while the
-module loads is named on `console.error` before the trap** (`loading`, not under
-`--host-timer`, whose `_initialize` is promising): the trap itself is a bare
+**A marked import's settle is where the module's clock moves** (`bind`): the wrapper writes it
+again in a `finally`. Frozen for a whole call, a deadline computed from it never came (a socket's
+read deadline waited for ever, m44); a fetch's caller now reads the time after the reply. **And a
+marked import called while the module loads is named on `console.error` before the trap**
+(`loading`, not under `--host-timer`, whose `_initialize` is promising): the trap itself is a bare
 `RuntimeError: unreachable`.
 
 ### Traps the generated file must avoid (none visible from a passing build)
-- **A host hook the shake dropped is not called**: the surface is narrowed to the shaken module's
-  exports (`.kb/wasm-export-no-wasi.md`); calling a dropped one threw at instantiate (every Worker
-  request a 500). `WasmHostGlueE2eTest.theGlueCallsOnlyTheHostHooksTheShakeKept`.
+- **A host hook is called through `?.`**, never left out for the module at hand
+  (`.kb/wasm-export-no-wasi.md`): called blind, one the shake dropped throws at instantiate (every
+  Worker request a 500); left out, one a later module keeps is a clock that signals and a generator
+  every instance starts alike. `WasmHostGlueE2eTest.oneGlueFileServesEveryModuleOfItsDeclarations`.
 - **An EXPORT never becomes a local**: entry points are PROPERTIES (locals `entry$name`/`make$name`),
   since an export named `call`/`bind` would be a `SyntaxError`. A non-identifier name is REFUSED.
 - **Two `wasm-import`s on one `(module, field)` are refused unless identical**: the core collapses

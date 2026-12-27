@@ -231,9 +231,19 @@ public final class FunctionDesignators {
 	 * @return the names, a {@code cl:} qualifier dropped
 	 */
 	public static Set<String> valueNames(List<LispVal> program) {
-		boolean strings = RuntimeNameProducers.anySymbolBuilder(program);
+		return valueNames(program, RuntimeNameProducers.anySymbolBuilder(program));
+	}
+
+	/**
+	 * {@link #valueNames(List)} of some of a program's forms.
+	 * @param forms the forms
+	 * @param strings whether an operator of the whole program makes a symbol of a string
+	 * ({@link RuntimeNameProducers#anySymbolBuilder})
+	 * @return the names, a {@code cl:} qualifier dropped
+	 */
+	public static Set<String> valueNames(List<LispVal> forms, boolean strings) {
 		Set<String> names = new HashSet<>();
-		for (LispVal form : program) {
+		for (LispVal form : forms) {
 			collectValueNames(form, strings, names);
 		}
 		return names;

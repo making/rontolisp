@@ -478,10 +478,16 @@ The contract is unchanged: call the hook before `_initialize`. Pinned by
 `WasmExportCompilerTest.anOptimizedModuleDropsTheHostHooksItsProgramCannotUse` (a program that crosses a
 string keeps neither hook, one that draws only the seed hook, one that reads a clock only the clock hook,
 `--optimize=off` keeps both)
-and `WasmTreeShakerTest.dropsAHostCellHookNoOtherSurvivorReads`. The `--emit-js-glue` surface follows the
-surviving exports (`HostGlueEmitter.Surface.afterShake`): glue built before the shake called a
-dropped hook and threw at instantiate (`WasmHostGlueE2eTest.theGlueCallsOnlyTheHostHooksTheShakeKept`).
-**A hand-written host has no surface to follow, so it calls both through `?.`**: a plain call of a
-dropped hook ends every request in a `TypeError`. Under `examples/` the only one that names either is
-`examples/cloudflare-workers/httpbin/src/index.js`, which `WasmReactorBodyE2eTest` drives as it stands,
-under node, over the module its `build.sh` makes.
+and `WasmTreeShakerTest.dropsAHostCellHookNoOtherSurvivorReads`.
+
+**Every host calls both through `?.`, the generated glue included**: a plain call of a dropped hook ends
+every request in a `TypeError`. The glue is written from the declarations alone (`.kb/wasm-import.md`).
+Rejected: a glue that calls the hooks the shake kept. A checked-in `worker.js` is then right for one
+compile only, and which hooks a program keeps moves with every size change. Measured 2026-12-27: the
+checked-in glue of nine of the eleven Lisp Workers called two hooks their modules had stopped exporting,
+a 500 for every request, while its pin, compiled from a stand-in, stayed green. The `?.` calls cost a
+module with no hook 241 to 360 B of JavaScript (comments aside), 81 to 114 B gzip. Pins:
+`WasmHostGlueE2eTest.oneGlueFileServesEveryModuleOfItsDeclarations`; `WasmReactorBodyE2eTest`, which
+drives two checked-in hosts under node over httpbin's module, exporting neither hook: the hand-written
+`examples/cloudflare-workers/httpbin/src/index.js` and the generated
+`examples/cloudflare-workers/httpbin-clack/src/worker.js`.

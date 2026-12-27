@@ -7251,11 +7251,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// JavaScript half of this boundary, from the same declarations the module was
 		// built from, so the two sides cannot drift -- the gl-imports.js precedent. Built
 		// HERE because every fact it needs is settled by now and none of it is re-walked:
-		// the import/export declarations, the helper exports the module turns out to
-		// carry (memoryHelpers/hostArena/seedRandom/setTime), and -- for the promising
-		// entries -- the same suspending-import question the obligation lines above
-		// asked. --component instantiates through jco instead, and a WASI module's host
-		// is wasmtime, so only a --no-wasi core module has glue to write at all.
+		// the import/export declarations, the allocation bracket the module carries
+		// (hostArena), and -- for the promising entries -- the same suspending-import
+		// question the obligation lines above asked. What the shake drops later is no
+		// such fact: the glue asks the module it runs for that. --component instantiates
+		// through jco instead, and a WASI module's host is wasmtime, so only a --no-wasi
+		// core module has glue to write at all.
 		if (this.noWasi && !this.component) {
 			List<HostGlueEmitter.Import> glueImports = new ArrayList<>();
 			// --host-timer's waits the glue IMPLEMENTS, as it does the two below: they
@@ -7359,8 +7360,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				witImports.add(WitGlueLayouts.of(drop));
 			}
 			this.hostGlue = new HostGlueEmitter.Surface(glueImports, entropy, output, glueExports, hostArena,
-					seedRandom, setTime, "_initialize", derivedFetch, envelopeExport, this.reentrant,
-					List.copyOf(witImports), List.copyOf(timerImports), turn, List.copyOf(glueResources),
+					"_initialize", derivedFetch, envelopeExport, this.reentrant, List.copyOf(witImports),
+					List.copyOf(timerImports), turn, List.copyOf(glueResources),
 					derivedFetch && FetchResponseShape.namesTimeout(program));
 		}
 
@@ -11493,20 +11494,13 @@ public final class WasmLispCompiler implements LispCompiler {
 					!this.reactor));
 		}
 		if (this.optimize.eliminatesDeadCode()) {
-			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
+			return shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers), classifiers,
 					searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
 					siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
-			// The glue was built before the shake decided the hooks: it may call only the
-			// ones that survived.
-			HostGlueEmitter.Surface surface = this.hostGlue;
-			if (surface != null) {
-				this.hostGlue = surface.afterShake(am.ik.wasm.WasmExports.names(shaken));
-			}
-			return shaken;
 		}
 		if (funcSizeNames != null) {
 			dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),

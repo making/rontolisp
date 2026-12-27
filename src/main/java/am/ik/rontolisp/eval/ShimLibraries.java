@@ -287,8 +287,8 @@ public final class ShimLibraries {
 				// own Gray protocol: its definitions must precede the adapter's. The
 				// protocol only -- the on-use dispatch defuns are spliced by
 				// GrayStreamsLibrary.process exactly when a call-site rewrite
-				// references them (this splice is outside LibraryDefunPruner's scope,
-				// and %gray-listen-dispatch does not compile on Preview 1 WASM).
+				// references them (%gray-listen-dispatch does not compile on Preview 1
+				// WASM, and --no-prune compiles what nothing calls).
 				List<LispVal> combined = new java.util.ArrayList<>(GrayStreamsLibrary.protocolForms());
 				combined.addAll(parsed);
 				return List.copyOf(combined);

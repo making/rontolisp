@@ -1499,12 +1499,10 @@ Lisp function. The call site names `%http-serve` itself, so `HttpServeLibrary` (
   transport computes `Content-Length`, dropping the map's, so never two. `:port` defaults to 80
   (`ring.adapter.jetty`'s); a truthy `:async?` is refused.
 - `examples/cloudflare-workers/ring-hello-one-source/` compiles
-  `examples/clojure/ring-hello.clj` unedited (`--no-wasi --optimize=size --emit-js-glue`); its
-  glue calls neither host hook, the program drawing nothing and reading no clock
-  (`.kb/wasm-export-no-wasi.md`); `HostGlueEmitterTest` pins it against this program itself,
-  since a stand-in of its declarations cannot show what the Clojure library's shake keeps
-  (`.kb/library-defun-pruning.md`, "unqualified bundled name"). A urlencoded POST `/echo` answers `""`: `wrap-params`
-  consumed the body, as under Jetty.
+  `examples/clojure/ring-hello.clj` unedited (`--no-wasi --optimize=size --emit-worker-entry`);
+  its glue is `hello-clack`'s, the declarations being the same (`HostGlueEmitterTest`), and its
+  module exports neither host hook (`.kb/library-defun-pruning.md`, "unqualified bundled name"). A
+  urlencoded POST `/echo` answers `""`: `wrap-params` consumed the body, as under Jetty.
 - Not done: `ring.adapter.jetty` as an alias (it would claim Jetty's options; refused by name),
   `stop-server` (Jetty's is `(.stop server)`, interop on the handle).
 - Pins: `ClojureRingAdapterTest` (interpreter, JVM, the `--no-wasi` export via node, the war's

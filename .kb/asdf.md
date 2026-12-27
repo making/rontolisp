@@ -24,8 +24,9 @@ an absent name stops the whole file at READ, even on a line never reached (prove
   than the image pair are refusals ("Building an executable").
 - **Who carries what**: the interpreter evaluates `asdf.lisp` and every stub on the first ASDF name. A
   compile path splices `asdf.lisp`, the stubs the program names (read off a RESOLVED copy,
-  `mentionedMembers`) and the registry. `LibraryDefunPruner` may prune `asdf.lisp`'s defuns
-  (`mayDefine`) except `LOWERING_TARGETS`; `defclass`/`defgeneric`/`defmethod` are roots.
+  `mentionedMembers`) and the registry. `LibraryDefunPruner` prunes `asdf.lisp`'s definitions, the
+  classes, generics and methods among them (`mayDefine`); a component marker roots the
+  `LOWERING_TARGETS`.
 - **Metadata**: `LispSystem.metadata` keeps options as written; a `#.` in them is never evaluated, so the
   reader answers nil where real ASDF has the value (usually a README read). Baked only for a program
   naming a reader (`METADATA_READERS`).
@@ -203,6 +204,11 @@ methods in the program too.
   `%mop-make-instance`'s computed-class gate stays off. A system is registered then
   `reinitialize-instance`d (`%asdf-reinitialize-system`), as `parse-defsystem` (hu.dwim.asdf's `:after`
   methods). `%asdf-set-metadata` does not overwrite initarg-set slots when the definition is silent.
+  **Residual**: the baked registry holds every system from the program's start, so `map-systems` or
+  `find-system` ahead of the `load-system` makes, and keeps, the instance before the class's forms ran.
+  Its `:after` method then misses it where a form between the `defclass` and the method can make an
+  instance (`.kb/clos.md`, "Method definitions take effect in program order"). Interpreter: `map-systems`
+  does not see the system yet, `find-system` loads its `:defsystem-depends-on` first.
 - **A class the `.asd` itself defines**: the instance is of its nearest superclass outside the file
   (`programClass`, `noteEvaluated`).
 - **A deferred file** (`LoadedClass.deferred`, `:DEFERRED`): real ASDF never loads a test file while it
@@ -864,7 +870,7 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   (`.kb/adjustable-arrays.md`).
 - **s-sql** — ci-spec `s-sql-enablement-language-group`; quickload MANUAL; identical on ALL FOUR (its
   cl-postgres socket chain lowers through `LispMacroExpander.callTimeUnsupportedStub` on Preview 1: the
-  pruner cannot drop a defmethod-anchored chain, `LibraryDefunPruner.definitionName`). Replay rule: a
+  pruner cannot drop a defmethod-anchored chain, `BundledDefinitions.definitionName`). Replay rule: a
   top-level `(let (...) <definitions only>)` is evaluated WHOLE at macro time
   (`UserMacroExpander.registerMacroTimeDefinitions`; ~230 `expand-sql-op` defmethods over one closure).
 - **postmodern** — `PostmodernE2eTest` (opt-in `RONTOLISP_POSTGRES_E2E=1`); ci-spec

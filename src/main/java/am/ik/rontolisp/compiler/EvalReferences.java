@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
+import am.ik.rontolisp.AsdfExports;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispArray;
@@ -179,6 +180,35 @@ public final class EvalReferences {
 			LispNames.WITH_PACKAGE_ITERATOR);
 
 	/**
+	 * Whether a form can make a name out of text or a package's symbols other than by the
+	 * symbol builders ({@link RuntimeNameProducers#anySymbolBuilderOfUnseenName}), asked
+	 * where no library is spliced yet: by one of the operators that take it, or in a
+	 * function of {@code uiop}, {@code asdf} or {@code ql}, which may read, intern or
+	 * evaluate what it is handed.
+	 * @param census the forms' names
+	 * @return whether one can
+	 */
+	public static boolean readsNames(SymbolCensus census) {
+		return TAKES_UNSEEN_TEXT.stream()
+			.filter(name -> !LispNames.INTERN.equals(name) && !LispNames.FIND_SYMBOL.equals(name)
+					&& !LispNames.MAKE_SYMBOL.equals(name))
+			.anyMatch(census::holdsMember)
+				|| census.holdsMember(LispNames.EVAL, LispNames.APROPOS, LispNames.GENTEMP)
+				|| holdsWord(census, BEING)
+						&& EvalMacroRows.packageWalkWords().stream().anyMatch(word -> holdsWord(census, word))
+				|| Stream
+					.of(UiopExports.subPackages().stream(), AsdfExports.subPackages().keySet().stream(),
+							Stream.of(LispNames.UIOP_PKG, LispNames.ASDF_PKG, LispNames.QL_PKG, LispNames.QL_DIST_PKG))
+					.flatMap(packages -> packages)
+					.anyMatch(census::holdsPackage);
+	}
+
+	/** Whether a word of {@code loop} is spelled, a keyword one or another symbol. */
+	private static boolean holdsWord(SymbolCensus census, String word) {
+		return census.holdsMember(word, ":" + word);
+	}
+
+	/**
 	 * What changes how text is cut into tokens: in a program naming one, a string literal
 	 * does not say what a read of it names.
 	 */
@@ -296,11 +326,8 @@ public final class EvalReferences {
 		scan(program, user, library, userForms);
 		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
 		boolean readForms = readForms(user, spelledByUser, program);
-		Set<String> stringNamed = !user.stringNamed.isEmpty()
-				&& (RuntimeNameProducers.anyNameResolvable(spelledByUser::holds)
-						|| RuntimeNameProducers.anySymbolBuilder(spelledByUser)) ? user.stringNamed : Set.of();
-		if (!readForms && !user.evaluates && !library.evaluates && !user.compiles && !library.compiles
-				&& stringNamed.isEmpty()) {
+		Set<String> stringNamed = stringNamed(user, spelledByUser);
+		if (!readForms && !runsForms(user, library) && stringNamed.isEmpty()) {
 			return program;
 		}
 		Set<String> spelled = new TreeSet<>(user.spelled);
@@ -395,6 +422,38 @@ public final class EvalReferences {
 			out.add(macros.trailing(rows.macroDispatch()));
 		}
 		return out;
+	}
+
+	/**
+	 * The definitions {@link #process} would add of the program's macros: what an
+	 * expander calls, no form of the program spells.
+	 * @param program the program after user-macro expansion, before any library splice
+	 * @param macros the macros the expansion consumed
+	 * @return the definitions, none where the program runs no form
+	 */
+	public static List<LispVal> macroRows(List<LispVal> program, UserMacroRows macros) {
+		List<LispVal> rows = new ArrayList<>();
+		if (!macros.names().isEmpty()) {
+			Scan library = new Scan(true);
+			Scan user = new Scan(false);
+			List<LispVal> userForms = new ArrayList<>();
+			scan(program, user, library, userForms);
+			SymbolCensus spelledByUser = SymbolCensus.of(userForms);
+			boolean readForms = readForms(user, spelledByUser, program);
+			if (readForms || runsForms(user, library) || !stringNamed(user, spelledByUser).isEmpty()) {
+				macroRows(macros, readForms, userForms, user, rows);
+			}
+		}
+		return rows;
+	}
+
+	private static boolean runsForms(Scan user, Scan library) {
+		return user.evaluates || library.evaluates || user.compiles || library.compiles;
+	}
+
+	private static Set<String> stringNamed(Scan user, SymbolCensus spelledByUser) {
+		return !user.stringNamed.isEmpty() && (RuntimeNameProducers.anyNameResolvable(spelledByUser::holds)
+				|| RuntimeNameProducers.anySymbolBuilder(spelledByUser)) ? user.stringNamed : Set.of();
 	}
 
 	/**

@@ -94,6 +94,8 @@ class RontoLispCliStreamsTest {
 			(defun h (x)
 			  (list x (let ((a 1) 2) a)))
 			(check-type 1)
+			(print (handler-case (list (g 1) (h 1)) (error () :caught)))
+			(defun unreached () (car))
 			""";
 
 	@Test
@@ -124,6 +126,12 @@ class RontoLispCliStreamsTest {
 			assertThat(compiled[0]).as(name).isEqualTo("0");
 			assertThat(compiled[2].lines().filter(line -> line.contains("warning:")).count()).as(name).isEqualTo(7);
 			assertThat(output).as(name).exists();
+
+			// A definition nothing reaches is compiled, and so warned about, only when
+			// every definition stays.
+			assertThat(runReporting(file.toString(), "-o", output.toString(), "--no-prune", "--warnings-as-errors")[2])
+				.as(name)
+				.contains(file + ":14:21: warning: CAR expects 1 argument, got 0;", "error: 8 warnings");
 		}
 	}
 
@@ -1158,13 +1166,13 @@ class RontoLispCliStreamsTest {
 				(defun ref () #'no-such-ref)
 				(defun call (x)
 				  (funcall 'no-such-call x))
-				(print (list (ignore-errors (ref)) (ignore-errors (call 1))))
+				(print (list (ignore-errors (ref)) (ignore-errors (call 1)) 'waits))
 				(defclass waits (never-defined) ())
 				(defpackage :warn-nocl (:use))
 				(cl:in-package :warn-nocl)
 				(cl:defun ref () (cl:list (car 1) #'cdr))
 				(cl:defun call (x) (cl:funcall 'cadr x))
-				(cl:print (cl:list (cl:ignore-errors (ref)) (cl:ignore-errors (call 1))))
+				(cl:print (cl:list (cl:ignore-errors (ref)) (cl:ignore-errors (call 1)) #'var-ref))
 				(cl:defun var-ref () (cl:list no-such-var car))
 				""");
 		for (String output : new String[] { "Warn.class", "warn.wasm" }) {
@@ -1264,7 +1272,7 @@ class RontoLispCliStreamsTest {
 				(defun install (name fn) (setf (fdefinition name) fn))
 				(defun ref () #'no-such-ref)
 				(defun call (x) (no-such-call x))
-				(print (list (ignore-errors (ref)) (ignore-errors (call 1))))
+				(print (list (ignore-errors (ref)) (ignore-errors (call 1)) #'install))
 				(compile 'by-compile '(lambda (x) x))
 				(print (list (by-compile 1) (funcall 'by-compile 2) (funcall #'by-compile 3)))
 				""");

@@ -2,6 +2,7 @@ package am.ik.rontolisp.eval;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -9,40 +10,53 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntConsumer;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInstance;
+import am.ik.rontolisp.LispLayout;
+import am.ik.rontolisp.compiler.BoundaryType;
+import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
+import am.ik.rontolisp.compiler.ClackEnv;
+import am.ik.rontolisp.compiler.EvalReferences;
+import am.ik.rontolisp.compiler.FunctionDesignators;
+import am.ik.rontolisp.compiler.RuntimeNameProducers;
+import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
+import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispPackageException;
 import am.ik.rontolisp.LispString;
+import am.ik.rontolisp.LispStructLiteral;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
-import am.ik.rontolisp.clojure.ClojureLowering;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The compile-path library tree-shaker: an AST-level pre-pass that drops spliced
- * definitions ({@code defun}/{@code defparameter}/{@code defvar}/{@code defconstant})
- * unreachable from the user program. Two sources are in scope -- the bundled Lisp
- * libraries ({@link LinalgLibrary}, {@link TorchLibrary}, {@link VecLibrary},
- * {@link JsonLibrary}, {@link UrlLibrary}, {@link LispPreludeLibrary}) and any
- * third-party ASDF system {@code LoadInliner} spliced, which it marks with
- * {@code %begin-system} brackets. The splices are <em>whole</em> (linalg.lisp alone is
- * ~100 defuns of which a typical program calls a handful; cl-ppcre is ~300 definitions),
- * and the {@code --optimize} bytecode shakers can only trim after the complete
- * class/module has been serialized once -- and cannot reach a dead Lisp defun at all,
- * since every one of them is reachable from the funcall dispatcher. That is how the
- * ci-spec corpus class approached the JVM 65535 constant-pool ceiling
- * ({@code .kb/library-defun-pruning.md}). Pruning before Pass 1 keeps the pool (and the
- * un-optimized artifact) small for every program.
+ * The compile-path tree-shaker: an AST-level pre-pass that drops the definitions no live
+ * form of the program reaches. Three sources are in scope: what a pre-pass splices of
+ * rontolisp's own Lisp, known by name ({@link BundledDefinitions}); an ASDF system, a
+ * built-in one's shim included, that {@code LoadInliner} spliced and marks with
+ * {@code %begin-system} brackets; and what the program defines itself. The splices are
+ * <em>whole</em> (linalg.lisp alone is ~100 defuns of which a typical program calls a
+ * handful; cl-ppcre is ~300 definitions), and the {@code --optimize} bytecode shakers can
+ * only trim after the complete class/module has been serialized once -- and cannot reach
+ * a dead Lisp defun at all, since every one of them is reachable from the funcall
+ * dispatcher. That is how the ci-spec corpus class approached the JVM 65535 constant-pool
+ * ceiling ({@code .kb/library-defun-pruning.md}). Pruning before Pass 1 keeps the pool
+ * (and the un-optimized artifact) small for every program.
  *
  * <p>
  * Reachability is deliberately over-approximate ("carve-out" semantics):
@@ -61,16 +75,15 @@ import org.jspecify.annotations.Nullable;
  * canonical or member name ({@code (find-symbol "FOO" :pkg)}, folded at codegen time --
  * after this pass). The rule for text above is deliberately NOT extended to them:
  * measured over the vendored trees its only hits there are docstring coincidences;</li>
- * <li>the fixpoint starts from every non-library top-level form (the user program is
- * never pruned) and follows references transitively through kept library
- * definitions;</li>
- * <li>the one reference the later macro expansion synthesizes out of thin air,
- * {@code (setf (vec:aref ...))} -> {@code vec:aset}, is a hardcoded edge, and so are the
- * calls usocket's {@code with-*} built-in macros and {@code usocket::%usock-guard} expand
- * into ({@code LispMacroExpander.usocketExpansionCalls}); no other system
- * {@link BuiltinSystems} stands in for is pruned;</li>
- * <li>the pass bails (prunes nothing) when a runtime {@code load}/{@code require}
- * survives the {@code LoadInliner} -- loaded code can call anything by name. The CLI
+ * <li>the fixpoint starts from every top-level form that is no candidate and follows
+ * references transitively through the kept definitions;</li>
+ * <li>a reference a later expansion or a backend makes out of thin air is an edge of the
+ * name that makes it ({@code LATE_CALLEES}: {@code (setf (vec:aref ...))} calls
+ * {@code vec:aset}, usocket's {@code with-*} built-in macros the shim's functions);</li>
+ * <li>the program's own definitions are candidates under the third-party rules, all of
+ * them roots once a live form can make a name out of data ({@code OwnNames});</li>
+ * <li>the pass bails (prunes nothing) when a live form names a runtime
+ * {@code load}/{@code require} -- loaded code can call anything by name. The CLI
  * additionally skips the pass under {@code --dynamic} (late binding can resolve any name
  * at runtime) and {@code --no-prune}.</li>
  * </ul>
@@ -79,7 +92,7 @@ import org.jspecify.annotations.Nullable;
  * qualified name at runtime from computed strings and invokes it through the eval family
  * ({@code eval}/{@code apply}/computed {@code fboundp}) gets the ordinary "undefined
  * function" error for a pruned function; compile with {@code --dynamic} (or
- * {@code --no-prune}) to keep every library definition.
+ * {@code --no-prune}) to keep every definition.
  *
  * <p>
  * Analysis runs on a {@link PackageResolver#resolveProgram(List) resolved} copy of the
@@ -94,65 +107,85 @@ import org.jspecify.annotations.Nullable;
  */
 public final class LibraryDefunPruner {
 
-	@Nullable private static volatile Set<String> prunableNames;
-
-	@Nullable private static volatile Set<String> asdfDefinitionNames;
-
-	@Nullable private static volatile Set<String> schemeDefinitionNames;
-
-	@Nullable private static volatile Set<String> clojureDefinitionNames;
-
-	@Nullable private static volatile Set<String> starlarkDefinitionNames;
-
-	@Nullable private static volatile Set<String> javaDefinitionNames;
-
-	@Nullable private static volatile Set<String> regexDefinitionNames;
-
-	@Nullable private static volatile Set<String> uriDefinitionNames;
-
-	@Nullable private static volatile Set<String> normalizationDefinitionNames;
-
 	private LibraryDefunPruner() {
 	}
 
 	/**
-	 * Drops spliced library definitions unreachable from the user program. Returns the
-	 * program unchanged when nothing can be pruned (no library definitions present, or a
-	 * runtime {@code load}/{@code require} survives).
+	 * Drops the library definitions unreachable from the program, whose own definitions
+	 * stay. Returns the program unchanged when nothing can be pruned (no library
+	 * definitions present, or a live form names {@code load} or {@code require}).
 	 * @param program the top-level forms, after load inlining, user-macro expansion and
 	 * every library splice pre-pass
 	 * @return the program with unreachable library definitions removed
 	 */
 	public static List<LispVal> prune(List<LispVal> program) {
+		return prune(program, false);
+	}
+
+	/**
+	 * {@link #prune(List)}, the program's own definitions among the candidates.
+	 * @param program the top-level forms, after load inlining, user-macro expansion and
+	 * every library splice pre-pass
+	 * @param own whether to drop what the program defines itself and nothing live names;
+	 * where a live form can make a name out of data, it all stays
+	 * @return the program with unreachable definitions removed
+	 */
+	public static List<LispVal> prune(List<LispVal> program, boolean own) {
+		return prune(program, own, null);
+	}
+
+	/**
+	 * What nothing live reaches of a Common Lisp program and of the systems it loads,
+	 * dropped ahead of the library splices: each splices what the program names, and an
+	 * evaluator's references are every function there is, so a dead definition would put
+	 * them in the program as roots. The libraries' own definitions are {@link #prune}'s,
+	 * and so is all this cannot judge: a shim, whose definitions the splices look for; a
+	 * {@code defstruct}; and the program's own where a live form can make a name, a
+	 * mention of a function of {@code uiop} or {@code asdf} included.
+	 * @param program the top-level forms, after load inlining and user-macro expansion
+	 * @param macros the macros the expansion consumed: an evaluator can run one, and what
+	 * its expander calls is spelled nowhere else
+	 * @return the program without them, its system brackets kept
+	 */
+	public static List<LispVal> pruneAhead(List<LispVal> program, UserMacroRows macros) {
+		return prune(program, true, macros);
+	}
+
+	private static List<LispVal> prune(List<LispVal> program, boolean own, @Nullable UserMacroRows macros) {
+		boolean ahead = macros != null;
 		// A macro-produced top-level (progn (defun ...) ...) hides its definitions from
 		// this pass -- definitionName returns null for a progn, so the whole block is a
 		// root. Every backend flattens progn/locally/eval-when as the first step of
 		// compile(), so flattening here only makes the pruner see the same top level the
 		// backends do. A program with nothing to splice comes back unchanged.
-		List<LispVal> forms = LispMacroExpander.flattenTopLevel(program);
+		List<LispVal> flattened = LispMacroExpander.flattenTopLevel(program);
+		List<LispVal> forms = flattened;
 		Provenance provenance = Provenance.scan(forms);
-		Predicate<String> bundled = LibraryDefunPruner::isBundledName;
-		if (!provenance.hasSystems() && !hasBundledDefinition(forms, bundled) && !hasBundledDefstruct(forms)) {
+		Predicate<String> bundled = ahead ? name -> false : BundledDefinitions::defines;
+		if (!own && !provenance.hasSystems() && !hasBundledDefinition(forms, bundled) && !hasBundledDefstruct(forms)) {
 			// Nothing this pass could remove (the common case: a program that splices no
 			// library at all). Return the caller's list, not the flattened copy.
 			return program;
 		}
 		// A runtime load/require (a non-literal one the LoadInliner could not inline)
 		// can call any function by name, so reachability is unknowable: keep everything
-		// except the markers, which are this pass's own bookkeeping.
-		if (SymbolCensus.of(forms).holdsMember(LispNames.LOAD, LispNames.REQUIRE)) {
-			return provenance.withoutMarkers(forms);
-		}
+		// except the markers, which are this pass's own bookkeeping. One in a dead
+		// definition loads nothing, so the live forms are asked, below.
+		List<LispVal> whole = ahead ? program : provenance.withoutMarkers(forms);
 		// Analyze a resolved copy (index-aligned 1:1 with the original) so user-source
 		// spellings match the definitions' canonical names. A resolution error is not
 		// this pass's to report: the compiler runs the identical resolution first thing.
 		PackageResolver resolver = new PackageResolver();
 		List<LispVal> resolved;
+		List<LispVal> rows = macros == null ? List.of() : EvalReferences.macroRows(forms, macros);
 		try {
-			resolved = resolver.resolveProgram(forms);
+			resolved = resolver
+				.resolveProgram(rows.isEmpty() ? forms : Stream.concat(forms.stream(), rows.stream()).toList());
+			rows = List.copyOf(resolved.subList(forms.size(), resolved.size()));
+			resolved = resolved.subList(0, forms.size());
 		}
 		catch (LispPackageException ex) {
-			return provenance.withoutMarkers(forms);
+			return whole;
 		}
 		// A BUNDLED library's defstruct is expanded into its generated defuns HERE,
 		// before reachability, so each one prunes individually -- as a whole form it
@@ -164,7 +197,7 @@ public final class LibraryDefunPruner {
 		// specializer gate reads the un-expanded form), and user defstructs stay on the
 		// compilers' expansion (which alone has the program's export oracle at the
 		// right time).
-		BundledStructs structs = BundledStructs.expand(forms, resolved, provenance, resolver);
+		BundledStructs structs = ahead ? null : BundledStructs.expand(forms, resolved, provenance, resolver);
 		if (structs != null) {
 			forms = structs.forms();
 			resolved = structs.resolved();
@@ -177,7 +210,7 @@ public final class LibraryDefunPruner {
 		// collection -- a folded arm's references never anchor a definition. Runs only
 		// under this pass's own guards (not --dynamic/--no-prune, no surviving runtime
 		// load), which are exactly the carve-outs its own soundness needs.
-		if (provenance.hasSystems()) {
+		if (!ahead && provenance.hasSystems()) {
 			ConstantCaseArmPruner.Result folded = ConstantCaseArmPruner.fold(forms, resolved,
 					provenance::isPrunableSystem);
 			forms = folded.forms();
@@ -190,10 +223,19 @@ public final class LibraryDefunPruner {
 		Map<String, List<Integer>> defsByName = new HashMap<>();
 		Map<Integer, List<String>> keysByIndex = new HashMap<>();
 		Set<String> thirdParty = new HashSet<>();
-		Candidates closCandidates = Candidates.collect(resolved, provenance);
+		Set<String> protocolHeads = ahead ? Set.of() : BundledDefinitions.protocolHeads(resolved);
+		List<LispVal> analyzed = resolved;
+		OwnNames ownNames = OwnNames.of(resolved, own, bundled, provenance);
+		// The forms the third-party rules cover: a system's, and the program's own.
+		Provenance origins = provenance;
+		IntPredicate traced = i -> origins.isPrunableSystem(i) && !(ahead && origins.isShim(i)) || ownNames.holds(i);
+		Candidates closCandidates = Candidates.collect(resolved,
+				i -> traced.test(i)
+						|| !protocolHeads.isEmpty() && protocolHeads.contains(BundledDefinitions.head(analyzed.get(i))),
+				ahead);
 		for (int i = 0; i < resolved.size(); i++) {
 			List<String> keys;
-			String name = definitionName(resolved.get(i));
+			String name = BundledDefinitions.definitionName(resolved.get(i));
 			List<String> printerKeys = structs == null ? null : structs.printerKeysAt(i);
 			if (printerKeys != null) {
 				// A bundled struct's generated print-object method: keyed under the
@@ -204,11 +246,11 @@ public final class LibraryDefunPruner {
 				keys = printerKeys;
 			}
 			else if (name != null) {
-				boolean fromSystem = provenance.isPrunableSystem(i);
-				if (!fromSystem && !bundled.test(name)) {
+				boolean byThirdPartyRules = traced.test(i);
+				if (!byThirdPartyRules && !bundled.test(name)) {
 					continue;
 				}
-				if (fromSystem) {
+				if (byThirdPartyRules) {
 					if (!hasPrunableInitform(resolved.get(i))) {
 						continue;
 					}
@@ -220,8 +262,7 @@ public final class LibraryDefunPruner {
 				keys = structs != null ? structs.keysFor(name) : List.of(name);
 			}
 			else {
-				List<String> conditionKeys = provenance.isPrunableSystem(i) ? null
-						: bundledConditionKeys(resolved.get(i), bundled);
+				List<String> conditionKeys = traced.test(i) ? null : bundledConditionKeys(resolved.get(i), bundled);
 				if (conditionKeys != null) {
 					keys = conditionKeys;
 				}
@@ -239,7 +280,7 @@ public final class LibraryDefunPruner {
 			keysByIndex.put(i, keys);
 		}
 		if (defsByName.isEmpty() && closCandidates.methodGates().isEmpty()) {
-			return provenance.withoutMarkers(forms);
+			return whole;
 		}
 		Set<String> exact = new HashSet<>(defsByName.keySet());
 		for (MethodGates gates : closCandidates.methodGates().values()) {
@@ -319,6 +360,14 @@ public final class LibraryDefunPruner {
 				queue.add(name);
 			}
 		}
+		// A component bracket is lowered by the backends to calls of the ASDF runtime.
+		if (forms.stream().anyMatch(SplicedComponentGroups::isComponentMarker)) {
+			for (String target : SplicedComponentGroups.LOWERING_TARGETS) {
+				if (live.add(target)) {
+					queue.add(target);
+				}
+			}
+		}
 		registerArms(rootArms, Set.of(), armsByGate, allArms, live, queue);
 		// A defmethod with no gate at all (an ungated method on a protocol name with no
 		// prunable specializer) is a root: kept and scanned like any other root form.
@@ -332,8 +381,10 @@ public final class LibraryDefunPruner {
 		Set<String> rooted = new HashSet<>();
 		// The live forms' facts are read once and grow as forms go live (rootSynthesized)
 		LispPreludeLibrary.Spellings spelled = LispPreludeLibrary.Spellings.among(SymbolCensus.of(resolved), true);
+		LateHelpers helpers = LateHelpers.of(resolved, defsByName.keySet());
 		boolean[] walkedLive = new boolean[resolved.size()];
-		do {
+		boolean grows = true;
+		while (grows) {
 			while (!queue.isEmpty()) {
 				String name = queue.remove();
 				List<Integer> indexes = defsByName.get(name);
@@ -374,9 +425,47 @@ public final class LibraryDefunPruner {
 					}
 				}
 			}
+			List<LispVal> newForms = newlyLive(resolved, keysByIndex, closCandidates, provenance, scanned, keptMethods,
+					walkedLive);
+			if (!rows.isEmpty() && runsForms(SymbolCensus.apart(newForms))) {
+				rows.forEach(row -> enqueueReferences(row, prunable, live, queue, Set.of()));
+				newForms.addAll(rows);
+				rows = List.of();
+			}
+			spelled.add(newForms);
+			if (spelled.spellsMember(LispNames.LOAD, LispNames.REQUIRE)) {
+				return whole;
+			}
+			grows = !ahead && rootSynthesized(newForms, live, queue, rooted, spelled, helpers);
+			Set<String> literals = new HashSet<>();
+			boolean arrive = ownNames.arriveFrom(newForms, live, literals, ahead);
+			for (String literal : literals) {
+				List<String> named = prunable.thirdPartyByMember().get(LispSymbol.memberName(literal));
+				if (named != null) {
+					for (String name : named) {
+						if (live.add(name)) {
+							queue.add(name);
+						}
+					}
+				}
+			}
+			if (arrive) {
+				// Every definition of the program is a root then, its methods whatever
+				// they specialize on.
+				ownNames.forEach(index -> {
+					for (String key : keysByIndex.getOrDefault(index, List.of())) {
+						if (live.add(key)) {
+							queue.add(key);
+						}
+					}
+					if (closCandidates.methodGates().containsKey(index) && keptMethods.add(index)) {
+						enqueueReferences(analyzed.get(index), prunable, live, queue, Set.of());
+					}
+				});
+				grows = true;
+			}
+			grows |= !queue.isEmpty();
 		}
-		while (rootSynthesized(resolved, keysByIndex, closCandidates, provenance, scanned, keptMethods, live, queue,
-				rooted, spelled, walkedLive));
 		// An arm still closed at the end never runs (no instantiator of its head is
 		// live): delete it from its surviving form, because its body may name pruned
 		// definitions that would no longer compile.
@@ -390,6 +479,9 @@ public final class LibraryDefunPruner {
 		List<LispVal> out = new ArrayList<>(forms.size());
 		for (int i = 0; i < forms.size(); i++) {
 			if (provenance.isMarker(i)) {
+				if (ahead) {
+					out.add(forms.get(i));
+				}
 				continue;
 			}
 			List<String> keys = keysByIndex.get(i);
@@ -404,9 +496,10 @@ public final class LibraryDefunPruner {
 				// while expandTopLevelDefinitions re-runs only the registration side
 				// effects (the generated forms are discarded) and the emitted program is
 				// byte-identical to dropping the form outright.
-				if (provenance.isPrunableSystem(i) && forms.get(i) instanceof LispCons original
+				if (traced.test(i) && forms.get(i) instanceof LispCons original
 						&& LispMacroExpander.defstructDefinedNames(original) != null) {
 					out.add(LispMacroExpander.structDefinitionMarker(original));
+					rewritten = true;
 				}
 				continue;
 			}
@@ -424,7 +517,10 @@ public final class LibraryDefunPruner {
 				rewritten = true;
 			}
 		}
-		return out.size() == forms.size() && !rewritten ? forms : out;
+		if (out.size() == forms.size() && !rewritten) {
+			return ahead || forms == flattened ? program : forms;
+		}
+		return out;
 	}
 
 	/**
@@ -472,24 +568,20 @@ public final class LibraryDefunPruner {
 	 * fixpoint roots exactly what a check over the final live set would. {@code spelled}
 	 * keeps what the earlier rounds' live forms showed: this round hands it only the
 	 * forms gone live since, so each walk of the program reads each form once.
+	 * @param newForms the forms gone live since the last round, which {@code spelled}
+	 * holds already
 	 * @param spelled the live forms' facts so far
-	 * @param walkedLive per form index: already handed to {@code spelled}
+	 * @param helpers the definitions a backend chooses by their presence
 	 */
-	private static boolean rootSynthesized(List<LispVal> resolved, Map<Integer, List<String>> keysByIndex,
-			Candidates closCandidates, Provenance provenance, Set<Integer> scanned, Set<Integer> keptMethods,
-			Set<String> live, Deque<String> queue, Set<String> rooted, LispPreludeLibrary.Spellings spelled,
-			boolean[] walkedLive) {
-		List<LispVal> newForms = new ArrayList<>();
-		for (int i = 0; i < resolved.size(); i++) {
-			boolean root = !keysByIndex.containsKey(i) && !closCandidates.methodGates().containsKey(i)
-					&& !provenance.isMarker(i);
-			if ((root || scanned.contains(i) || keptMethods.contains(i)) && !walkedLive[i]) {
-				walkedLive[i] = true;
-				newForms.add(resolved.get(i));
+	private static boolean rootSynthesized(List<LispVal> newForms, Set<String> live, Deque<String> queue,
+			Set<String> rooted, LispPreludeLibrary.Spellings spelled, LateHelpers helpers) {
+		boolean added = false;
+		for (String helper : helpers.reachedBy(newForms)) {
+			if (live.add(helper)) {
+				queue.add(helper);
+				added = true;
 			}
 		}
-		spelled.add(newForms);
-		boolean added = false;
 		// The run-time macro table is reached from _eval alone, by name.
 		if (spelled.spellsMember(LispNames.EVAL, LispNames.COMPILE, LispNames.COERCE)) {
 			for (String entry : EvalMacroRows.ENTRIES) {
@@ -513,6 +605,177 @@ public final class LibraryDefunPruner {
 			}
 		}
 		return added;
+	}
+
+	/**
+	 * The forms gone live since the last round: the roots, the scanned definitions and
+	 * the kept methods.
+	 * @param walkedLive per form index: answered already
+	 */
+	private static List<LispVal> newlyLive(List<LispVal> resolved, Map<Integer, List<String>> keysByIndex,
+			Candidates closCandidates, Provenance provenance, Set<Integer> scanned, Set<Integer> keptMethods,
+			boolean[] walkedLive) {
+		List<LispVal> newForms = new ArrayList<>();
+		for (int i = 0; i < resolved.size(); i++) {
+			boolean root = !keysByIndex.containsKey(i) && !closCandidates.methodGates().containsKey(i)
+					&& !provenance.isMarker(i);
+			if ((root || scanned.contains(i) || keptMethods.contains(i)) && !walkedLive[i]) {
+				walkedLive[i] = true;
+				newForms.add(resolved.get(i));
+			}
+		}
+		return newForms;
+	}
+
+	/** Whether a form can run one the program holds as data, or reads. */
+	private static boolean runsForms(SymbolCensus census) {
+		return census.holdsMember(LispNames.EVAL, LispNames.COMPILE, LispNames.COERCE)
+				|| EvalReferences.readsNames(census);
+	}
+
+	/**
+	 * The definitions of the program itself, which the third-party rules cover while no
+	 * live form can make a name out of data. A library's definition only a name made so
+	 * reaches is the documented carve-out; a program calls its own
+	 * ({@code (funcall (intern (string-upcase (read-line))))}), so all of them stay where
+	 * a live form reads data, makes a symbol of a string this compile does not see, or
+	 * takes one out of a package's symbols.
+	 */
+	private static final class OwnNames {
+
+		private final BitSet indexes;
+
+		private final List<LispVal> live = new ArrayList<>();
+
+		private boolean arrived;
+
+		private OwnNames(BitSet indexes) {
+			this.indexes = indexes;
+		}
+
+		static OwnNames of(List<LispVal> resolved, boolean candidates, Predicate<String> bundled,
+				Provenance provenance) {
+			BitSet indexes = new BitSet();
+			for (int i = 0; candidates && i < resolved.size(); i++) {
+				if (!provenance.isMarker(i) && !provenance.insideSystem(i)
+						&& definesOwn(resolved.get(i), name -> isOwn(name) && !bundled.test(name))) {
+					indexes.set(i);
+				}
+			}
+			return new OwnNames(indexes);
+		}
+
+		boolean holds(int index) {
+			return this.indexes.get(index);
+		}
+
+		void forEach(IntConsumer action) {
+			this.indexes.stream().forEach(action);
+		}
+
+		/**
+		 * Whether the forms gone live are the first to let any name arrive.
+		 * @param literals receives the names they make of a string they hold, each a
+		 * reference to that name alone
+		 * @param ahead whether the library definitions they call are still to be spliced
+		 */
+		boolean arriveFrom(List<LispVal> newForms, Set<String> live, Set<String> literals, boolean ahead) {
+			if (this.arrived || this.indexes.isEmpty()) {
+				return false;
+			}
+			this.live.addAll(newForms);
+			this.arrived = RuntimeNameProducers.anyNameResolvable(newForms)
+					|| RuntimeNameProducers.anySymbolBuilderOfUnseenName(newForms, literals)
+					|| SymbolCensus.apart(newForms).holds(BoundaryType.S_EXPR.designator())
+					|| ahead && EvalReferences.readsNames(SymbolCensus.apart(newForms))
+					|| live.contains(LispNames.SPLIT_PACKED_INTERNAL) && walksPackages();
+			return this.arrived;
+		}
+
+		private boolean walksPackages() {
+			SymbolCensus census = SymbolCensus.apart(this.live);
+			return !RuntimeNameProducers.tableReaders(called -> {
+				Set<String> callers = new HashSet<>();
+				for (LispVal form : census.formsHolding(0, called)) {
+					String caller = BundledDefinitions.definitionName(form);
+					if (caller != null && !caller.equals(called)) {
+						callers.add(caller);
+					}
+				}
+				return callers;
+			}).isEmpty();
+		}
+
+		private static boolean definesOwn(LispVal form, Predicate<String> own) {
+			String name = BundledDefinitions.definitionName(form);
+			if (name != null) {
+				return own.test(name);
+			}
+			if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
+				return false;
+			}
+			switch (op.memberName()) {
+				case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION -> {
+					List<String> names = LispMacroExpander.classDefinedNames(form);
+					return names != null && !names.isEmpty() && own.test(names.get(0));
+				}
+				case LispNames.DEFSTRUCT -> {
+					LispMacroExpander.StructDefinedNames summary = LispMacroExpander.defstructDefinedNames(form);
+					return summary != null && own.test(summary.structName());
+				}
+				case LispNames.DEFGENERIC, LispNames.DEFMETHOD -> {
+					String generic = LispMacroExpander.prunableGenericName(form);
+					return generic != null && own.test(generic) || LispNames.DEFMETHOD.equals(op.memberName())
+							&& LispMacroExpander.defmethodSpecializerNames(form).stream().anyMatch(own);
+				}
+				default -> {
+					return false;
+				}
+			}
+		}
+
+		/** Whether a name is none of {@code cl}'s, the implementation's or a keyword. */
+		private static boolean isOwn(String name) {
+			PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
+			return qualified != null ? !PackageRegistry.isBuiltinPackageName(qualified.pkg())
+					: !name.startsWith(":") && !PackageRegistry.isClSymbol(name) && !ImplementationNames.contains(name);
+		}
+
+	}
+
+	/**
+	 * The definitions no call of the program spells and a backend chooses by their being
+	 * there: dropped while a live form needs them, they would turn an answer into another
+	 * with no undefined function to say so.
+	 *
+	 * @param values the defuns the function value of a stream operator calls
+	 * ({@link BuiltinFunctionWrappers#valueHelpers}), of those the program defines
+	 * @param strings whether an operator of the program makes a symbol of a string
+	 * @param layout whether the program defines the pretty printer, which the renderer
+	 * calls for a control string's pretty directives
+	 */
+	private record LateHelpers(Set<String> values, boolean strings, boolean layout) {
+
+		static LateHelpers of(List<LispVal> resolved, Set<String> defined) {
+			Set<String> values = BuiltinFunctionWrappers.valueHelpers(Set.of(LispNames.READ_CONDITION_NAMES));
+			values.retainAll(defined);
+			return new LateHelpers(values,
+					!values.isEmpty() && RuntimeNameProducers.anySymbolBuilder(SymbolCensus.of(resolved)),
+					defined.contains(FormatRenderer.PRETTY_LAYOUT));
+		}
+
+		Set<String> reachedBy(List<LispVal> forms) {
+			Set<String> reached = new LinkedHashSet<>();
+			if (!this.values.isEmpty()) {
+				reached
+					.addAll(BuiltinFunctionWrappers.valueHelpers(FunctionDesignators.valueNames(forms, this.strings)));
+				reached.retainAll(this.values);
+			}
+			if (this.layout && FormatRenderer.spellsPrettyDirective(forms)) {
+				reached.add(FormatRenderer.PRETTY_LAYOUT);
+			}
+			return reached;
+		}
 	}
 
 	/** The gate-scan context for a form, or null when arm gating cannot apply to it. */
@@ -592,7 +855,7 @@ public final class LibraryDefunPruner {
 	 */
 	private static boolean hasBundledDefinition(List<LispVal> forms, Predicate<String> bundled) {
 		for (LispVal form : forms) {
-			String name = definitionName(form);
+			String name = BundledDefinitions.definitionName(form);
 			if (name != null && bundled.test(name)) {
 				return true;
 			}
@@ -643,88 +906,11 @@ public final class LibraryDefunPruner {
 		if (summary == null) {
 			return false;
 		}
-		if (SchemeLibrary.mayDefine(summary.structName()) && schemeStructNames().contains(summary.structName())) {
-			return true;
-		}
-		if (StarlarkLibrary.mayDefine(summary.structName()) && starlarkStructNames().contains(summary.structName())) {
-			return true;
-		}
-		if (JavaLibrary.mayDefine(summary.structName()) && javaStructNames().contains(summary.structName())) {
+		if (BundledDefinitions.definesStruct(summary.structName())) {
 			return true;
 		}
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(summary.structName());
 		return qn != null && BUNDLED_STRUCT_PACKAGES.contains(PackageRegistry.canonicalBuiltinName(qn.pkg()));
-	}
-
-	@Nullable private static volatile Set<String> schemeStructNames;
-
-	/**
-	 * The structs {@code scheme.lisp} defines (the promise record), BY NAME: the Scheme
-	 * helpers live in {@code rontolisp::}, which must never join
-	 * {@link #BUNDLED_STRUCT_PACKAGES} as a whole, and a record every lowered Scheme
-	 * program would otherwise carry as an unprunable root costs 1.2 KB of class and 0.6
-	 * KB of wasm to a program that never delays anything.
-	 */
-	private static Set<String> schemeStructNames() {
-		Set<String> cached = schemeStructNames;
-		if (cached == null) {
-			Set<String> names = new HashSet<>();
-			for (LispVal form : SchemeLibrary.everyVariantForms()) {
-				LispMacroExpander.StructDefinedNames summary = LispMacroExpander.defstructDefinedNames(form);
-				if (summary != null) {
-					names.add(summary.structName());
-				}
-			}
-			cached = checkedNames(names, SchemeLibrary::mayDefine, "scheme.lisp");
-			schemeStructNames = cached;
-		}
-		return cached;
-	}
-
-	@Nullable private static volatile Set<String> starlarkStructNames;
-
-	/**
-	 * The structs {@code starlark.lisp} defines (the list, tuple, dict, range and
-	 * function values), BY NAME like the Scheme ones: expanded, a program carries the
-	 * constructors, predicates and accessors it reaches and no others.
-	 */
-	private static Set<String> starlarkStructNames() {
-		Set<String> cached = starlarkStructNames;
-		if (cached == null) {
-			Set<String> names = new HashSet<>();
-			for (LispVal form : StarlarkLibrary.forms()) {
-				LispMacroExpander.StructDefinedNames summary = LispMacroExpander.defstructDefinedNames(form);
-				if (summary != null) {
-					names.add(summary.structName());
-				}
-			}
-			cached = checkedNames(names, StarlarkLibrary::mayDefine, "starlark.lisp");
-			starlarkStructNames = cached;
-		}
-		return cached;
-	}
-
-	@Nullable private static volatile Set<String> javaStructNames;
-
-	/**
-	 * The structs {@code java.lisp} defines (a thread's carrier and a monitor), BY NAME
-	 * like the Scheme ones: a program that starts no thread and enters no monitor carries
-	 * none of their definitions.
-	 */
-	private static Set<String> javaStructNames() {
-		Set<String> cached = javaStructNames;
-		if (cached == null) {
-			Set<String> names = new HashSet<>();
-			for (LispVal form : JavaLibrary.everyVariantForms()) {
-				LispMacroExpander.StructDefinedNames summary = LispMacroExpander.defstructDefinedNames(form);
-				if (summary != null) {
-					names.add(summary.structName());
-				}
-			}
-			cached = checkedNames(names, JavaLibrary::mayDefine, "java.lisp");
-			javaStructNames = cached;
-		}
-		return cached;
 	}
 
 	/**
@@ -832,7 +1018,7 @@ public final class LibraryDefunPruner {
 					int index = outForms.size();
 					outForms.add(g);
 					outResolved.add(g);
-					String name = definitionName(g);
+					String name = BundledDefinitions.definitionName(g);
 					if (name != null) {
 						defined.add(name);
 						if (name.startsWith("%setf-")) {
@@ -865,7 +1051,7 @@ public final class LibraryDefunPruner {
 			Set<String> instantiators = Set.copyOf(summary.instantiatorNames());
 			List<String> ctors = new ArrayList<>();
 			for (LispVal g : generated) {
-				String name = definitionName(g);
+				String name = BundledDefinitions.definitionName(g);
 				if (name != null && instantiators.contains(name)) {
 					ctors.add(name);
 				}
@@ -1011,8 +1197,8 @@ public final class LibraryDefunPruner {
 	 * Which ASDF system each top-level form was spliced from, read from the
 	 * {@code %begin-system}/{@code %end-system} brackets {@code LoadInliner} emits.
 	 * Brackets nest with {@code :depends-on} and the innermost one wins, which is what
-	 * keeps a built-in system spliced as a dependency (usocket) out of a third-party
-	 * system's provenance.
+	 * tells a built-in system spliced as a dependency (usocket) from the system that
+	 * depends on it.
 	 *
 	 * @param systemAt the innermost enclosing system name per index, {@code null} outside
 	 * every bracket
@@ -1064,14 +1250,18 @@ public final class LibraryDefunPruner {
 		}
 
 		/**
-		 * Whether the form at the index was spliced from a system whose definitions may
-		 * be pruned under the third-party rules. A built-in system is excluded: its shim
-		 * is ours, pruned (usocket) by its definition names with the edges its built-in
-		 * macros synthesize, or not at all.
+		 * Whether the form at the index was spliced from a system, whose definitions may
+		 * be pruned under the third-party rules: one of a library's, or the shim standing
+		 * in for a built-in one's ({@link BuiltinSystems}).
 		 */
 		boolean isPrunableSystem(int index) {
+			return this.balanced && this.systemAt[index] != null;
+		}
+
+		/** Whether that system is a built-in one, whose definitions are rontolisp's. */
+		boolean isShim(int index) {
 			String system = this.systemAt[index];
-			return this.balanced && system != null && !BuiltinSystems.isBuiltin(system);
+			return system != null && BuiltinSystems.isBuiltin(system);
 		}
 
 		/**
@@ -1110,7 +1300,8 @@ public final class LibraryDefunPruner {
 	}
 
 	/**
-	 * The CLOS-definition candidates of the third-party trees: which
+	 * The CLOS-definition candidates of the third-party trees and of the bundled
+	 * libraries that define a protocol ({@link BundledDefinitions#protocolHeads}): which
 	 * {@code defclass}/{@code define-condition}/{@code defstruct}/{@code defgeneric}
 	 * forms are keyed (kept iff any defined name is referenced), and which
 	 * {@code defmethod} forms are gated (see {@link MethodGates}). Everything the
@@ -1133,7 +1324,13 @@ public final class LibraryDefunPruner {
 			return this.keyedNames.get(index);
 		}
 
-		static Candidates collect(List<LispVal> resolved, Provenance provenance) {
+		/**
+		 * @param owned whether the form at an index is a candidate
+		 * @param ahead whether the libraries are still to be spliced: the generics of
+		 * theirs a method is defined on are called from there, and a {@code defstruct}
+		 * stays
+		 */
+		static Candidates collect(List<LispVal> resolved, IntPredicate owned, boolean ahead) {
 			Map<Integer, List<String>> keyedNames = new HashMap<>();
 			Map<Integer, MethodGates> methodGates = new HashMap<>();
 			// A program that ENUMERATES subclasses can reach a class no name ever
@@ -1142,7 +1339,7 @@ public final class LibraryDefunPruner {
 			// metaobject it finds. Name-level reachability is unsound for classes then,
 			// so they all stay roots; defstructs (not enumerable) and the method/generic
 			// gates keep working.
-			boolean subclassEnumeration = provenance.hasSystems() && SymbolCensus.of(resolved)
+			boolean subclassEnumeration = SymbolCensus.of(resolved)
 				.holdsMember(LispNames.CLASS_DIRECT_SUBCLASSES, LispNames.CLASS_DIRECT_SUBCLASSES_INTERNAL);
 			// Sweep 1: the class-shaped definitions, their instantiator gates, and the
 			// generics the trees own (a defgeneric present in prunable provenance).
@@ -1151,12 +1348,13 @@ public final class LibraryDefunPruner {
 			Map<String, List<String>> gateBySpelling = new HashMap<>();
 			Set<String> ownedGenerics = new HashSet<>();
 			for (int i = 0; i < resolved.size(); i++) {
-				if (!provenance.isPrunableSystem(i)) {
+				if (!owned.test(i)) {
 					continue;
 				}
 				LispVal form = resolved.get(i);
 				if (isOperatorForm(form, LispNames.DEFSTRUCT)) {
-					LispMacroExpander.StructDefinedNames summary = LispMacroExpander.defstructDefinedNames(form);
+					LispMacroExpander.StructDefinedNames summary = ahead ? null
+							: LispMacroExpander.defstructDefinedNames(form);
 					if (summary != null) {
 						structAt.put(i, summary);
 						for (String spelling : PackageRegistry.spellings(summary.structName())) {
@@ -1209,7 +1407,7 @@ public final class LibraryDefunPruner {
 			// Sweep 2: the defmethod gates, now that ownership and the class gates are
 			// known.
 			for (int i = 0; i < resolved.size(); i++) {
-				if (!provenance.isPrunableSystem(i) || !isOperatorForm(resolved.get(i), LispNames.DEFMETHOD)) {
+				if (!owned.test(i) || !isOperatorForm(resolved.get(i), LispNames.DEFMETHOD)) {
 					continue;
 				}
 				String generic = LispMacroExpander.prunableGenericName(resolved.get(i));
@@ -1217,7 +1415,7 @@ public final class LibraryDefunPruner {
 					continue;
 				}
 				boolean clProtocolName = PackageRegistry.isClSymbol(LispSymbol.memberName(generic))
-						|| isMetaclassProtocolGeneric(generic);
+						|| isMetaclassProtocolGeneric(generic) || ahead && isLibraryGeneric(generic);
 				List<String> genericGate = clProtocolName ? List.of() : PackageRegistry.spellings(generic);
 				// The specializer gate needs the generic's method set to be closed: it
 				// holds for a generic the trees own (its defgeneric is a candidate, so a
@@ -1282,6 +1480,11 @@ public final class LibraryDefunPruner {
 			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(generic);
 			return qn != null && LispNames.CLOSER_MOP_PKG.equals(qn.pkg())
 					&& METACLASS_PROTOCOL_GENERICS.contains(qn.member());
+		}
+
+		private static boolean isLibraryGeneric(String generic) {
+			PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(generic);
+			return qualified != null && PackageRegistry.isBuiltinPackageName(qualified.pkg());
 		}
 
 		private static boolean isOperatorForm(LispVal form, String operator) {
@@ -1459,185 +1662,6 @@ public final class LibraryDefunPruner {
 	}
 
 	/**
-	 * Whether the name is a definition of a prunable bundled library: one of
-	 * {@link #prunableNames()}, or of the Scheme, Clojure, Starlark or Java front end's
-	 * run-time library. Those are asked only for a name that can be theirs
-	 * ({@code mayDefine}), so a program of none of the languages never reads them: the
-	 * read of the first two was 0.33 s of a 0.9 s compile
-	 * ({@code .kb/library-defun-pruning.md}). The Clojure core macros' shipped expanders
-	 * are keyed by their namespace's prefix: a program loads them for a macro-time
-	 * expansion as well as a run-time one.
-	 */
-	private static boolean isBundledName(String name) {
-		return prunableNames().contains(name) || EvalMacroRows.defines(name)
-				|| AsdfRuntimeLibrary.mayDefine(name) && asdfDefinitionNames().contains(name)
-				|| SchemeLibrary.mayDefine(name) && schemeDefinitionNames().contains(name)
-				|| ClojureLibrary.mayDefine(name) && clojureDefinitionNames().contains(name)
-				|| StarlarkLibrary.mayDefine(name) && starlarkDefinitionNames().contains(name)
-				|| JavaLibrary.mayDefine(name) && javaDefinitionNames().contains(name)
-				|| RegexLibrary.mayDefine(name) && regexDefinitionNames().contains(name)
-				|| UriLibrary.mayDefine(name) && uriDefinitionNames().contains(name)
-				|| UnicodeNormalizationLibrary.mayDefine(name) && normalizationDefinitionNames().contains(name)
-				|| ClojureLowering.isCoreMacroDefinition(name);
-	}
-
-	private static Set<String> asdfDefinitionNames() {
-		Set<String> cached = asdfDefinitionNames;
-		if (cached == null) {
-			Set<String> names = new HashSet<>();
-			collectDefinitionNames(AsdfRuntimeLibrary.prunableForms(), names);
-			cached = Set.copyOf(names);
-			asdfDefinitionNames = cached;
-		}
-		return cached;
-	}
-
-	private static Set<String> schemeDefinitionNames() {
-		Set<String> cached = schemeDefinitionNames;
-		if (cached == null) {
-			cached = definitionNames(SchemeLibrary.everyVariantForms(), SchemeLibrary::mayDefine, "scheme.lisp");
-			schemeDefinitionNames = cached;
-		}
-		return cached;
-	}
-
-	private static Set<String> clojureDefinitionNames() {
-		Set<String> cached = clojureDefinitionNames;
-		if (cached == null) {
-			cached = definitionNames(ClojureLibrary.forms(), ClojureLibrary::mayDefine, "clojure.lisp");
-			clojureDefinitionNames = cached;
-		}
-		return cached;
-	}
-
-	private static Set<String> javaDefinitionNames() {
-		Set<String> cached = javaDefinitionNames;
-		if (cached == null) {
-			cached = definitionNames(JavaLibrary.everyVariantForms(), JavaLibrary::mayDefine, "java.lisp");
-			javaDefinitionNames = cached;
-		}
-		return cached;
-	}
-
-	private static Set<String> regexDefinitionNames() {
-		Set<String> cached = regexDefinitionNames;
-		if (cached == null) {
-			cached = definitionNames(RegexLibrary.forms(), RegexLibrary::mayDefine, "regex.lisp");
-			regexDefinitionNames = cached;
-		}
-		return cached;
-	}
-
-	private static Set<String> uriDefinitionNames() {
-		Set<String> cached = uriDefinitionNames;
-		if (cached == null) {
-			cached = definitionNames(UriLibrary.forms(), UriLibrary::mayDefine, "uri.lisp");
-			uriDefinitionNames = cached;
-		}
-		return cached;
-	}
-
-	private static Set<String> normalizationDefinitionNames() {
-		Set<String> cached = normalizationDefinitionNames;
-		if (cached == null) {
-			cached = definitionNames(UnicodeNormalizationLibrary.forms(), UnicodeNormalizationLibrary::mayDefine,
-					"unicode-normalization.lisp");
-			normalizationDefinitionNames = cached;
-		}
-		return cached;
-	}
-
-	private static Set<String> starlarkDefinitionNames() {
-		Set<String> cached = starlarkDefinitionNames;
-		if (cached == null) {
-			cached = definitionNames(StarlarkLibrary.forms(), StarlarkLibrary::mayDefine, "starlark.lisp");
-			starlarkDefinitionNames = cached;
-		}
-		return cached;
-	}
-
-	/**
-	 * The definition names of a library only a gate's names may reach: a name the gate
-	 * refuses would never be asked for, so the library could not prune it.
-	 */
-	private static Set<String> definitionNames(List<LispVal> forms, Predicate<String> gate, String library) {
-		Set<String> names = new HashSet<>();
-		collectDefinitionNames(forms, names);
-		return checkedNames(names, gate, library);
-	}
-
-	private static Set<String> checkedNames(Set<String> names, Predicate<String> gate, String library) {
-		for (String name : names) {
-			if (!gate.test(name)) {
-				throw new IllegalStateException(library + " defines " + name + ", which its name gate refuses");
-			}
-		}
-		return Set.copyOf(names);
-	}
-
-	/**
-	 * The union of every definition name in the prunable libraries (linalg, geom, metal,
-	 * scene, torch, vec, json + its {@code #'} wrappers, url, usocket, prelude), the
-	 * front ends' aside ({@link #isBundledName}). geom's four {@code defclass} forms are
-	 * not keyed here and stay roots (the class-shaped candidates below are the
-	 * third-party trees'), which is what a program using {@code geom:box} alone carries
-	 * beyond its own reachable defuns: the type model, not {@code geom:revolution}'s
-	 * tessellator. The calls a library's built-in macros synthesize after this pass are
-	 * hardcoded edges of the macro's name (see {@code collectReferences}): torch's
-	 * {@code torch:no-grad} names {@code torch::*grad-enabled*}, usocket's {@code with-*}
-	 * macros and {@code usocket::%usock-guard} the shim functions they call.
-	 */
-	private static Set<String> prunableNames() {
-		Set<String> cached = prunableNames;
-		if (cached == null) {
-			synchronized (LibraryDefunPruner.class) {
-				cached = prunableNames;
-				if (cached == null) {
-					Set<String> names = new HashSet<>();
-					collectDefinitionNames(LinalgLibrary.forms(), names);
-					collectDefinitionNames(GeomLibrary.forms(), names);
-					collectDefinitionNames(CheckpointLibrary.forms(), names);
-					collectDefinitionNames(SafetensorsLibrary.forms(), names);
-					collectDefinitionNames(MetalLibrary.forms(), names);
-					collectDefinitionNames(SceneLibrary.forms(), names);
-					collectDefinitionNames(TorchLibrary.forms(), names);
-					collectDefinitionNames(TokenizersLibrary.forms(), names);
-					collectDefinitionNames(GgufLibrary.forms(), names);
-					collectDefinitionNames(VecLibrary.forms(), names);
-					collectDefinitionNames(JsonLibrary.forms(), names);
-					collectDefinitionNames(JsonLibrary.wrapperForms(), names);
-					collectDefinitionNames(UrlLibrary.forms(), names);
-					collectDefinitionNames(UsocketLibrary.forms(), names);
-					collectDefinitionNames(UsocketLibrary.nameForms(), names);
-					collectDefinitionNames(InflateLibrary.forms(), names);
-					collectDefinitionNames(LocalTimeLibrary.forms(), names);
-					collectDefinitionNames(LocalTimeLibrary.utcForms(), names);
-					collectDefinitionNames(ClojureLowering.programMacroRuntimeForms(), names);
-					for (String name : LispPreludeLibrary.names()) {
-						collectDefinitionNames(LispPreludeLibrary.formsFor(name), names);
-					}
-					prunableNames = Set.copyOf(names);
-					cached = prunableNames;
-				}
-			}
-		}
-		return cached;
-	}
-
-	private static void collectDefinitionNames(List<LispVal> forms, Set<String> out) {
-		for (LispVal form : forms) {
-			String name = definitionName(form);
-			if (name != null) {
-				out.add(name);
-			}
-			List<String> condition = conditionDefinedNames(form);
-			if (condition != null) {
-				out.add(condition.get(0));
-			}
-		}
-	}
-
-	/**
 	 * The keep-keys of a bundled library's {@code define-condition} -- its class name
 	 * spellings and reader names, kept iff one is referenced -- or {@code null} for any
 	 * other form. Signalling a condition spells its class name ({@code (error 'c ...)}),
@@ -1646,64 +1670,8 @@ public final class LibraryDefunPruner {
 	 * runtime into all of them. {@code defclass} stays a root (geom's type model).
 	 */
 	private static @Nullable List<String> bundledConditionKeys(LispVal form, Predicate<String> bundled) {
-		List<String> names = conditionDefinedNames(form);
+		List<String> names = BundledDefinitions.conditionDefinedNames(form);
 		return names != null && bundled.test(names.get(0)) ? names : null;
-	}
-
-	private static @Nullable List<String> conditionDefinedNames(LispVal form) {
-		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
-				|| !LispNames.DEFINE_CONDITION.equals(op.memberName())) {
-			return null;
-		}
-		List<String> names = LispMacroExpander.classDefinedNames(form);
-		return names == null || names.isEmpty() ? null : names;
-	}
-
-	/**
-	 * Returns the defined name of a top-level {@code defun}/{@code defparameter}/
-	 * {@code defvar}/{@code defconstant} form, or {@code null} for anything else. A
-	 * {@code (defun (setf N) ...)} writer is keyed under N, the same name every
-	 * {@code (setf (N ...))} place and {@code #'(setf N)} reference contains textually.
-	 *
-	 * <p>
-	 * The CLOS definition kinds -- {@code defclass}/{@code defgeneric}/
-	 * {@code defmethod}/{@code define-condition}/{@code defstruct} -- are not keyed here:
-	 * for third-party trees they are {@link Candidates} with their own name sets and
-	 * gates (a defmethod is reachable through its generic and its specializers, not
-	 * through one name), and outside those trees they stay roots. {@code deftype} stays a
-	 * root everywhere (worth 0-13 definitions across the vendored corpus).
-	 * {@code defmacro}, {@code define-compiler-macro}, {@code define-modify-macro},
-	 * {@code defsetf} and {@code define-setf-expander} never reach this pass at all:
-	 * {@code UserMacroExpander} registers and drops them.
-	 */
-	@Nullable private static String definitionName(LispVal form) {
-		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
-				|| !(cons.cdr() instanceof LispCons rest)) {
-			return null;
-		}
-		String operator = op.name();
-		// A resumable function of the Java run time (java.lisp's wasm variant: the
-		// functions a thread is suspended in) is a function as its defuns are; the
-		// async-defuns of every other library stay roots.
-		if (LispNames.ASYNC_DEFUN_QUALIFIED.equals(operator)) {
-			return rest.car() instanceof LispSymbol name && JavaLibrary.mayDefine(name.name()) ? name.name() : null;
-		}
-		// defconstant rides with defparameter/defvar: the backends compile all three
-		// through the same case (a global variable definition), and so do
-		// GlobalVarCollector and SpecialVarCollector.
-		if (!LispNames.DEFUN.equals(operator) && !LispNames.DEFPARAMETER.equals(operator)
-				&& !LispNames.DEFVAR.equals(operator) && !LispNames.DEFCONSTANT.equals(operator)) {
-			return null;
-		}
-		return switch (rest.car()) {
-			case LispSymbol name -> name.name();
-			// (defun (setf N) ...) -> keyed under N (kept iff N is referenced).
-			case LispCons designator when LispNames.DEFUN.equals(operator)
-					&& designator.car() instanceof LispSymbol setf && LispNames.SETF.equals(setf.name())
-					&& designator.cdr() instanceof LispCons placeCell && placeCell.car() instanceof LispSymbol place ->
-				place.name();
-			default -> null;
-		};
 	}
 
 	/**
@@ -1715,6 +1683,46 @@ public final class LibraryDefunPruner {
 	 */
 	private static void collectReferences(LispVal form, Prunable prunable, Set<String> out) {
 		collectReferences(form, prunable, out, null);
+	}
+
+	/**
+	 * The definitions a name reaches through code made after this pass: what the
+	 * expansion of a macro calls, and what a backend's lowering of an operator calls
+	 * where the program carries it. usocket's stand beside its expansions
+	 * ({@link LispMacroExpander#usocketExpansionCalls}).
+	 */
+	private static final Map<String, List<String>> LATE_CALLEES = lateCallees();
+
+	private static Map<String, List<String>> lateCallees() {
+		Map<String, List<String>> callees = UiopLibrary.expansionCallees();
+		callees.put(LispNames.VEC_QUALIFIED_AREF, List.of(LispNames.VEC_QUALIFIED_ASET));
+		// (torch:no-grad ...) is a let over the variable (expandTorchNoGrad).
+		callees.put(LispNames.TORCH_NO_GRAD_QUALIFIED, List.of(LispNames.TORCH_GRAD_ENABLED_QUALIFIED));
+		callees.put(LispNames.PPRINT_LOGICAL_BLOCK, List.of(LispNames.PP_START_INTERNAL, LispNames.PP_END_INTERNAL));
+		// The renderer's real arms come with the layout
+		// (FormatRenderer.definesPrettyLayout).
+		callees.put(FormatRenderer.PRETTY_LAYOUT, FormatRenderer.prettyPrinterNames());
+		for (String held : List.of(LispNames.WITH_LOCK_HELD_QUALIFIED, LispNames.WITH_RECURSIVE_LOCK_HELD_QUALIFIED)) {
+			callees.put(held, LispMacroExpander.LOCK_HELD_CALLS);
+		}
+		// %warn's report, and the text writers of ClosRegistry.textWriter.
+		callees.put(LispNames.WARN, List.of(LispNames.GRAY_WRITE_LINE_DISPATCH));
+		for (String writer : List.of(LispNames.PRINT_OBJECT, LispNames.PRINT_UNREADABLE_OBJECT, LispNames.FORMATTER,
+				LispNames.FMT_APPLY)) {
+			callees.put(writer, List.of(LispNames.GRAY_WRITE_STRING_DISPATCH));
+		}
+		// The JVM's socket server hands each exchange to the library
+		// (JvmHttpHandlerRuntimeBuilder).
+		for (String server : List.of(LispNames.HTTP_HANDLER, LispNames.HTTP_SERVER_START)) {
+			List<String> called = List.of(internal(ClackEnv.NORMALIZE_SOCKET), internal(ClackEnv.BODY_STREAM));
+			callees.put(PackageRegistry.qualify(LispNames.RONTOLISP_PKG, server), called);
+			callees.put(internal(server), called);
+		}
+		return Map.copyOf(callees);
+	}
+
+	private static String internal(String member) {
+		return PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, member);
 	}
 
 	/**
@@ -1783,19 +1791,8 @@ public final class LibraryDefunPruner {
 						// colliding with seven unrelated keywords.
 						addAll(prunable.thirdPartyByMember().get(name.substring(2)), out);
 					}
-					if (LispNames.VEC_QUALIFIED_AREF.equals(name)) {
-						out.add(LispNames.VEC_QUALIFIED_ASET);
-					}
-					// usocket's with-* macros and %usock-guard expand AFTER this pass
-					// too, into calls of the shim's functions.
+					addAll(LATE_CALLEES.get(name), out);
 					out.addAll(LispMacroExpander.usocketExpansionCalls(name));
-					if (LispNames.TORCH_NO_GRAD_QUALIFIED.equals(name)) {
-						// (torch:no-grad ...) expands to a let over torch::*grad-enabled*
-						// AFTER the pruner runs (LispMacroExpander.expandTorchNoGrad), so
-						// the variable is a hardcoded edge of the macro name -- the
-						// vec:aref -> vec:aset pattern.
-						out.add(LispNames.TORCH_GRAD_ENABLED_QUALIFIED);
-					}
 				}
 				case LispString str -> {
 					// Match case-insensitively: the reader upcases, so a lowercase source
@@ -1894,10 +1891,35 @@ public final class LibraryDefunPruner {
 					continue;
 				}
 				default -> {
+					if (LispTrees.holdsData(form)) {
+						collectDatumReferences(form, prunable, out);
+					}
 				}
 			}
 			return;
 		}
+	}
+
+	/**
+	 * Collects what a vector or a structure of the program names: its elements and slot
+	 * values as those of a quoted list, and a structure's type, whose definition the
+	 * literal is an instance of ({@code #S(point :x 1)}, as read or folded).
+	 */
+	private static void collectDatumReferences(LispVal datum, Prunable prunable, Set<String> out) {
+		LispTrees.anyDatumNode(datum, node -> {
+			String type = switch (node) {
+				case LispStructLiteral literal -> literal.typeName();
+				case LispInstance instance -> LispLayout.printNameOfTag(instance.layout().tag());
+				default -> null;
+			};
+			if (type != null && prunable.exact().contains(type)) {
+				out.add(type);
+			}
+			else if (node instanceof LispSymbol || node instanceof LispString) {
+				collectReferences(node, prunable, out);
+			}
+			return false;
+		});
 	}
 
 	/**
