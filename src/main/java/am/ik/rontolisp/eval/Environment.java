@@ -5865,10 +5865,9 @@ public final class Environment implements Scope {
 	 * range and refused with {@code subseq}'s {@code type-error}
 	 * ({@link #subseqBoundsError}): {@code 0 <= start <= end <= length}, a nil end
 	 * meaning the length. A list is walked only as far as the larger bound and counted
-	 * whole only for the report, where a dotted one is {@code length}'s type-error;
-	 * anything that is no sequence is left to the operator's own check. The
-	 * {@code %check-bounds} built-in, and the check every runtime twin of a bounded
-	 * operator makes before it reads an element.
+	 * whole only for the report; anything that is no sequence is left to the operator's
+	 * own check. The {@code %check-bounds} built-in, and the check every runtime twin of
+	 * a bounded operator makes before it reads an element.
 	 * @param seq the sequence as given
 	 * @param start the start as given
 	 * @param end the end as given, nil or null when omitted
@@ -5889,7 +5888,11 @@ public final class Environment implements Scope {
 					return;
 				}
 			}
-			throw subseqBoundsError("list", start, givenEnd, listLength(seq));
+			int length = 0;
+			for (LispVal cur = seq; cur instanceof LispCons cell; cur = cell.cdr()) {
+				length++;
+			}
+			throw subseqBoundsError("list", start, givenEnd, length);
 		}
 		String kind;
 		int length;
@@ -6155,8 +6158,17 @@ public final class Environment implements Scope {
 		if (val instanceof LispIntVector iv) {
 			return iv.length();
 		}
-		if (val instanceof LispNil || val instanceof LispCons) {
-			return listLength(val);
+		if (val instanceof LispNil) {
+			return 0;
+		}
+		if (val instanceof LispCons) {
+			int n = 0;
+			LispVal cur = val;
+			while (cur instanceof LispCons cell) {
+				n++;
+				cur = cell.cdr();
+			}
+			return n;
 		}
 		if (val instanceof LispFloatArray packed && packed.rank() == 1) {
 			return packed.totalSize();
@@ -6413,18 +6425,6 @@ public final class Environment implements Scope {
 		if (!(end instanceof LispNil)) {
 			throw OperandTypeException.of(end, kind, operator);
 		}
-	}
-
-	// The number of conses of a list, a dotted one refused as length refuses it.
-	private static int listLength(LispVal list) {
-		int count = 0;
-		LispVal cur = list;
-		while (cur instanceof LispCons cell) {
-			count++;
-			cur = cell.cdr();
-		}
-		requireListEnd(LispNames.LENGTH, cur, OperandTypes.Kind.SEQUENCE);
-		return count;
 	}
 
 	/**

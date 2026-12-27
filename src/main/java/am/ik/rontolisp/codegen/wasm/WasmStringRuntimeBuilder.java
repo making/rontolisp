@@ -4102,11 +4102,10 @@ final class WasmStringRuntimeBuilder {
 	 * vector is measured by {@code _seq_len} and its range tested as {@code _subseq}
 	 * tests one; a list is walked only as far as the larger bound, after a negative start
 	 * or a start past a given end is refused, and counted whole only on the way to the
-	 * report, where a dotted one is {@code _seq_len}'s type-error. A refusal is
-	 * {@code subseq}'s -- {@code _subseq_bad} with the sequence's kind in EH mode, a bare
-	 * {@code unreachable} outside it. The bounds are params 1 and 2 as given (the end nil
-	 * for the length), which is what the report reads; {@code seq} is a sequence the
-	 * caller has checked.
+	 * report. A refusal is {@code subseq}'s -- {@code _subseq_bad} with the sequence's
+	 * kind in EH mode, a bare {@code unreachable} outside it. The bounds are params 1 and
+	 * 2 as given (the end nil for the length), which is what the report reads;
+	 * {@code seq} is a sequence the caller has checked.
 	 * @param ehMode whether the module is in EH mode
 	 * @param boundsForLength {@code " for string of length "}, non-null exactly when
 	 * {@code ehMode}
@@ -4218,7 +4217,28 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // refused
-		emitListBoundsError(w, ehMode, boundsForLength, len);
+		// len = the number of conses; the list report
+		get(w, 0);
+		set(w, node);
+		i32(w, 0);
+		set(w, len);
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.LOOP, 0x40);
+		get(w, node);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 1);
+		emitCdr(w, node);
+		set(w, node);
+		get(w, len);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		set(w, len);
+		w.write(Instruction.BR, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		emitSubseqBoundsError(w, ehMode, boundsForLength, "list", len);
 		w.write(Instruction.END); // done
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ);

@@ -100,8 +100,7 @@ compared, a list `:end` past the length stopped there, `fill`/`replace` wrote no
   `WasmStringRuntimeBuilder.buildCheckBoundsBody`), refusing through `_subseq_bad` in EH mode
   and with a bare `unreachable` outside it, like `subseq`. A string or vector is measured by its
   own length (O(1)); a LIST is walked only as far as the larger bound and counted whole only for
-  the report through the length helper, which refuses a dotted tail (so an early `position` match
-  keeps its early exit).
+  the report (a dotted tail counts its conses here), so an early `position` match keeps its early exit.
 - It reads the sequence the CALLER passed, never the list a scan made of it, so a vector keeps
   its O(1) length and the report its kind: the scaffold's `original` is `seqResultDispatchForm`'s
   input variable for the remove/substitute/dedup scans (`originalOf`), `count`'s own

@@ -39,7 +39,7 @@ sites against 10,140 / 10,138 / 10,179 / 10,816. Not taken: `#'bit`, `#'(setf bi
 which a `&rest` in the prelude's functions would serve at every program's cost.
 Measured 2026-12-27: a `(bit-array &rest subscripts) (apply #'aref ...)` prelude pair grows
 hello-clack / hello-ningle / spring-di at `--optimize=size` by 603 / 734 / 594 B raw
-(359 / 275 / 24 gz) over the base, and +648 / +802 / +656 B over the `subseq` shrink alone.
+(359 / 275 / 24 gz) over the base (the `subseq` change alone shrinks them by 13 / 43 / 32 raw).
 The prelude defun is spliced whenever the program mentions `bit` anywhere, quoted data
 (`'bit`) included, and `#'aref` pulls the AREF (173 B) and ARRAY-ROW-MAJOR-INDEX (155 B)
 wrappers. These calls stay a `program-error` here; the interpreter's `(eval '(bit a 0 1))`

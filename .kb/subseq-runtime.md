@@ -130,10 +130,10 @@ Where each lane checks:
 - **Interpreter**: every representation's arm throws `Environment.subseqBoundsError`, an
   `OperandTypeException.reported` -- the report worded by the built-in, already named so the
   built-in seam keeps it, its datum and type filling the synthesized condition. The list arm
-  collects the proper prefix, then an omitted end or a refused range asks `listLength`
-  (`requireListEnd` with `LENGTH`), which refuses a dotted tail; `checkBoundingIndices` and
-  `sequenceLength` (`replace`/`fill`) count through `listLength` too, and `copy-seq` delegates
-  to `subseq`.
+  collects the proper prefix, then an omitted end or a refused range calls `requireListEnd`
+  with `LENGTH`, which refuses a dotted tail; `copy-seq` delegates to `subseq`, and the bounds
+  checks of `replace`/`fill` and the scans keep counting a dotted tail's conses
+  (`.kb/sequence-op-runtimes.md`).
 - **General / packed / fill-pointer / displaced vector**: the shared Lisp dispatch
   (`LispMacroExpander.subseqDispatch`, both compile paths) resolves its end through
   `(%subseq-end start end (length seq))` (`LispNames.SUBSEQ_END`, compile-path only:
@@ -182,7 +182,7 @@ Where each lane checks:
 - **wasm list**: `_subseq`'s list branch, the JVM list lane's shape: the walk `br`s out to
   a block around it (no per-cell flag), stopping at nil only, and only that block asks
   `_seq_len` for the report, which refuses a dotted tail (`LENGTH: ... SEQUENCE`; SBCL's
-  expected type is `LIST`). `_ck_bounds` refuses the same way.
+  expected type is `LIST`). `_ck_bounds` keeps its counting loop (`subseq` bounds report).
 - EH mode: every site pushes the start and end as given (the end nil when omitted), the
   length as an i31 and its `" for KIND of length "` piece and calls ONE landing,
   `_subseq_bad` (`FUNC_SUBSEQ_BAD`, `WasmStringRuntimeBuilder.buildSubseqBadBody`), which

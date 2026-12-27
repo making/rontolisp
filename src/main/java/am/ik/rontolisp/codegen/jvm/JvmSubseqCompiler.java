@@ -220,7 +220,9 @@ final class JvmSubseqCompiler {
 		m.iload(walkedSlot);
 		m.iload(endSlot);
 		m.if_icmpge(done);
-		emitUnlessCons(ctx, nodeSlot, bad);
+		m.aload(nodeSlot);
+		m.instanceOf(ctx.objectArrayClass);
+		m.ifeq(bad);
 		m.aload(nodeSlot);
 		m.checkcast(ctx.objectArrayClass);
 		m.iconst_1();
@@ -238,22 +240,22 @@ final class JvmSubseqCompiler {
 	}
 
 	// _ckBoundsBad over the same parameters: the bounds report of the sequence's kind,
-	// left on the stack for the site to throw. A list is counted whole for its length,
-	// which refuses a dotted one.
+	// a list counted whole for its length, left on the stack for the site to throw.
 	private static void emitCheckBoundsReport(JvmLispCompiler.Ctx ctx, String className) {
 		MethodCode m = ctx.body;
 		JvmOperandTypeRuntime.SubseqRuntime runtime = runtime(ctx);
 		int lenSlot = ctx.allocTemp();
+		int nodeSlot = ctx.allocTemp();
 		MethodCode.Label list = m.newLabel();
 		MethodCode.Label vector = m.newLabel();
 		MethodCode.Label done = m.newLabel();
-		emitLength(ctx, className);
-		m.istore(lenSlot);
 		m.aload(0);
 		m.ifnull(list);
 		m.aload(0);
 		m.instanceOf(ctx.objectArrayClass);
 		m.ifne(list);
+		emitLength(ctx, className);
+		m.istore(lenSlot);
 		JvmStringpCompiler.emitStringpCheck(ctx, 0);
 		m.ifnull(vector);
 		runtime.emitReport(m, 1, 2, lenSlot, " for string of length ");
@@ -262,6 +264,24 @@ final class JvmSubseqCompiler {
 		runtime.emitReport(m, 1, 2, lenSlot, " for vector of length ");
 		m.goto_(done);
 		m.labelBinding(list);
+		m.iconst_0();
+		m.istore(lenSlot);
+		m.aload(0);
+		m.astore(nodeSlot);
+		MethodCode.Label count = m.newLabel();
+		MethodCode.Label counted = m.newLabel();
+		m.labelBinding(count);
+		m.aload(nodeSlot);
+		m.instanceOf(ctx.objectArrayClass);
+		m.ifeq(counted);
+		m.aload(nodeSlot);
+		m.checkcast(ctx.objectArrayClass);
+		m.iconst_1();
+		m.aaload();
+		m.astore(nodeSlot);
+		m.iinc(lenSlot, 1);
+		m.goto_(count);
+		m.labelBinding(counted);
 		runtime.emitReport(m, 1, 2, lenSlot, " for list of length ");
 		m.labelBinding(done);
 	}
@@ -274,9 +294,9 @@ final class JvmSubseqCompiler {
 		ctx.body.ifeq(miss);
 	}
 
-	// Pushes the int length of the sequence in parameter 0, through the program's own
-	// length helper (the packed-array dispatch when it has one, as JvmLengthCompiler
-	// picks), which refuses a dotted list.
+	// Pushes the int length of the string or vector in parameter 0, through the
+	// program's own length helper (the packed-array dispatch when it has one, as
+	// JvmLengthCompiler picks), which refuses a dotted list.
 	private static void emitLength(JvmLispCompiler.Ctx ctx, String className) {
 		String method = ctx.usesIntArray ? JvmIntArrayRuntimeBuilder.LENGTH
 				: ctx.usesFloatArray ? JvmFloatArrayRuntimeBuilder.LENGTH : JvmLengthRuntimeBuilder.METHOD;

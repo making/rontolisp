@@ -25,7 +25,7 @@ dotted list; pinned by ci-spec `ci-rao` in
    `(defun bit (bit-array &rest subscripts) (apply #'aref bit-array subscripts))` (and the
    same for `sbit` and both setters) makes every row above work on all four backends, and
    grows hello-clack / hello-ningle / spring-di at `--optimize=size` by 603 / 734 / 594 B raw
-   (359 / 275 / 24 gz) over the base (+648 / +802 / +656 over the dotted-list change alone):
+   (359 / 275 / 24 gz) over the base (the dotted-list change itself shrinks them by 13 / 43 / 32 B raw):
    the prelude defun is spliced whenever a program mentions `bit` anywhere, quoted `'bit`
    data included, and `#'aref` pulls the AREF (173 B) and ARRAY-ROW-MAJOR-INDEX (155 B)
    wrappers (`.kb/array-literals.md`). Not taken.
