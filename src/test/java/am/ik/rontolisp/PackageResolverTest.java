@@ -1668,8 +1668,7 @@ class PackageResolverTest {
 		assertThat(table.standardSymbols()).containsExactly("NIL", "T", "STREAM", "CAR");
 		assertThat(table.noClPackages()).containsExactly("KEYWORD", "SPA-NONE", "SPA-VIA");
 		assertThat(table.clPackages()).contains("SPA-SHADOW", "CL").doesNotContain("SPA-NONE", "CL-USER");
-		assertThat(table.bareExtra()).containsEntry("SPA-NONE", List.of("CONS"))
-			.containsEntry("SPA-VIA", List.of("CAR"));
+		assertThat(table.bareExtra()).containsOnly(Map.entry("SPA-VIA", List.of("CAR")));
 		assertThat(table.bareExcluded()).containsEntry("SPA-SHADOW", List.of("CAR"));
 		assertThat(table.rows()).containsEntry("SPA-APP", List.of("SPA-APP", "SPA-LIB", "SPA-LIB2"))
 			.containsEntry("SPA-APP2", List.of("SPA-APP2", "SPA-MID"))
@@ -1679,11 +1678,13 @@ class PackageResolverTest {
 		assertThat(table.excluded()).containsEntry("SPA-APP", List.of("SPA-LIB2:OTHER"));
 		assertThat(table.excluded()).doesNotContainKey("SPA-APP2");
 		assertThat(table.clUserPristine()).isTrue();
-		// Nothing of a package the program cannot make current, and the table of the
-		// standard names in the place of the spelled ones where it can meet others.
+		// Nothing of a package the program cannot make current. Where it can print a name
+		// it does not spell, the table of the standard names in the place of the spelled
+		// ones, and what a package imports of them.
 		SymbolPrintTable named = resolver.symbolPrintTable(resolved,
-				new CurrentPackages(Set.of("SPA-VIA"), false, true));
-		assertThat(named.noClPackages()).containsExactly("SPA-VIA");
+				new CurrentPackages(Set.of("SPA-NONE", "SPA-VIA"), false, true));
+		assertThat(named.noClPackages()).containsExactly("SPA-NONE", "SPA-VIA");
+		assertThat(named.bareExtra()).containsEntry("SPA-NONE", List.of("CONS"));
 		assertThat(named.standardNames()).isTrue();
 		assertThat(named.standardSymbols()).isEmpty();
 		assertThat(named.rows()).containsOnlyKeys("SPA-VIA");

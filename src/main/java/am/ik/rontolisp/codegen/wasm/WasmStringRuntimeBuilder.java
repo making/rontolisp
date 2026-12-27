@@ -723,24 +723,172 @@ final class WasmStringRuntimeBuilder {
 	}
 
 	/**
-	 * {@code if (bareP(str, one colon ? the string of bytes[from, idx) : nil)) from =
-	 * prefixEnd}: with nothing in front of the member, none of it is written.
+	 * What the raw {@code prin1} asks of a symbol's qualifier in a program that has the
+	 * answers ({@code compiler.PackagePrinter}). They run inside a conversion that
+	 * captures what is written, which they must not start again.
+	 *
+	 * @param bareP the program's {@code %pc-bare-p}, which says whether a qualifier is
+	 * dropped, or null
+	 * @param prefix the program's {@code %pc-prefix}, which says what a symbol spelled
+	 * bare has in front, or null
+	 * @param packageGlobal the global holding the package it is asked under
+	 * ({@code %pc-package}), whose own symbols lose their qualifier, or -1 where
+	 * {@code bareP} knows
 	 */
-	private static void emitDropBareQualifier(WasmWriter w, WasmLispCompiler.WasmFunctionInfo bareP, int str, int from,
-			int arr, int prefixEnd, int idx, int qualifier, int n, int id) {
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ); // no closure environment
-		get(w, str);
-		if (bareP.paramCount() == 2) {
-			emitExternalQualifier(w, from, arr, prefixEnd, idx, qualifier, n, id);
+	record QualifierAnswers(WasmLispCompiler.@Nullable WasmFunctionInfo bareP,
+			WasmLispCompiler.@Nullable WasmFunctionInfo prefix, int packageGlobal) {
+
+		/** Whether {@code bareP} takes the qualifier of an external symbol. */
+		private boolean asksQualifier() {
+			return this.bareP != null && this.bareP.paramCount() == (this.packageGlobal < 0 ? 2 : 3);
 		}
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(bareP.funcIndex());
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
+
+	}
+
+	/**
+	 * {@code if (<it prints bare>) from = prefixEnd}: with nothing in front of the
+	 * member, none of the qualifier is written.
+	 * @param qualifier a {@code $str_bytes} local
+	 * @param n an i32 local, as {@code id} and {@code own}
+	 */
+	private static void emitDropBareQualifier(WasmWriter w, QualifierAnswers answers, int str, int from, int arr,
+			int prefixEnd, int idx, int qualifier, int n, int id, int own) {
+		WasmLispCompiler.WasmFunctionInfo bareP = answers.bareP();
+		boolean byPackage = answers.packageGlobal() >= 0;
+		if (byPackage) {
+			// while something is asked: own = (bytes[from, idx) is the package's name)
+			w.write(Instruction.GET_GLOBAL);
+			w.writeUnsignedLeb128(answers.packageGlobal());
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, 0x40);
+			emitIsPackageName(w, answers.packageGlobal(), from, arr, idx, qualifier, n, own);
+		}
+		if (bareP == null) {
+			get(w, own);
+		}
+		else {
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ); // no closure environment
+			get(w, str);
+			if (byPackage) {
+				get(w, own);
+				w.write(Instruction.IF);
+				w.writeRefType(true, Type.EQ);
+				get(w, str);
+				w.write(Instruction.ELSE);
+				w.write(Instruction.REF_NULL);
+				w.writeHeapType(Type.EQ);
+				w.write(Instruction.END);
+			}
+			if (answers.asksQualifier()) {
+				emitExternalQualifier(w, from, arr, prefixEnd, idx, qualifier, n, id);
+			}
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(bareP.funcIndex());
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.I32_EQZ);
+		}
 		w.write(Instruction.IF, 0x40);
 		get(w, prefixEnd);
 		set(w, from);
+		w.write(Instruction.END);
+		if (byPackage) {
+			w.write(Instruction.END);
+		}
+	}
+
+	/**
+	 * {@code own = (bytes[from, idx) is the name of the package value in the global)}: a
+	 * keyword, its colon ahead of the name. What else a program gives {@code *package*}
+	 * names none.
+	 */
+	private static void emitIsPackageName(WasmWriter w, int packageGlobal, int from, int arr, int idx, int name, int i,
+			int own) {
+		i32(w, 0);
+		set(w, own);
+		w.write(Instruction.GET_GLOBAL);
+		w.writeUnsignedLeb128(packageGlobal);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.GET_GLOBAL);
+		w.writeUnsignedLeb128(packageGlobal);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
+		w.writeUnsignedLeb128(1);
+		get(w, idx);
+		get(w, from);
+		w.write(Instruction.I32_SUB);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_EQ);
+		set(w, own);
+		w.write(Instruction.GET_GLOBAL);
+		w.writeUnsignedLeb128(packageGlobal);
+		WasmEmitHelper.emitStrBytesArray(w);
+		set(w, name);
+		w.write(Instruction.END);
+		get(w, from);
+		set(w, i);
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.LOOP, 0x40);
+		get(w, i);
+		get(w, idx);
+		w.write(Instruction.I32_LT_U);
+		get(w, own);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 1);
+		arrGetLocal(w, arr, i);
+		get(w, name);
+		get(w, i);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(i);
+		get(w, from);
+		w.write(Instruction.I32_SUB);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		w.write(Instruction.I32_EQ);
+		set(w, own);
+		w.write(Instruction.BR, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+	}
+
+	/**
+	 * Writes what the program puts in front of a symbol spelled bare.
+	 * @param text a {@code (ref null eq)} local
+	 */
+	private static void emitPrefix(WasmWriter w, WasmLispCompiler.WasmFunctionInfo prefix, int str, int text) {
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ); // no closure environment
+		get(w, str);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(prefix.funcIndex());
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(text);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		// the characters between the quotes
+		get(w, text);
+		i32(w, 1);
+		get(w, text);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
+		w.writeUnsignedLeb128(1);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		i32(w, 0);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR_GC);
 		w.write(Instruction.END);
 	}
 
@@ -791,30 +939,32 @@ final class WasmStringRuntimeBuilder {
 	 * body it always had.
 	 * @param framedNames see {@link #buildSymEscGcBody(boolean)}
 	 * @param memberMode whether the fourth parameter selects member-only spelling
-	 * @param bareP the program's {@code %pc-bare-p} ({@code compiler.ClUserPrinter}),
-	 * which says whether a qualifier is dropped, or null. It runs inside a conversion
-	 * that captures what is written, which it must not start again
+	 * @param answers what the program answers of a qualifier, or null
 	 * @return the function body
 	 */
-	static byte[] buildSymEscGcBody(boolean framedNames, boolean memberMode,
-			WasmLispCompiler.@Nullable WasmFunctionInfo bareP) {
-		boolean asksQualifier = bareP != null && bareP.paramCount() == 2;
+	static byte[] buildSymEscGcBody(boolean framedNames, boolean memberMode, @Nullable QualifierAnswers answers) {
+		boolean bytesLocal = answers != null && (answers.packageGlobal() >= 0 || answers.asksQualifier());
+		WasmLispCompiler.WasmFunctionInfo inFront = answers != null ? answers.prefix() : null;
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: str = 0, from = 1, to = 2, unused = 3. locals: arr = 4 ($str_bytes,
 		// ref), dst = 5, i = 6, n = 7, b = 8, needsPipes = 9, prefixEnd = 10, idx = 11,
 		// found = 12, and the shape of the member: letterBefore = 13, digit = 14, dots =
 		// 15,
-		// potential = 16 (i32). Where bareP takes the qualifier, qualifier = 17
-		// ($str_bytes, ref).
-		w.write(asksQualifier ? 3 : 2);
+		// potential = 16 (i32). Where the answers need them, qualifier = 17 ($str_bytes,
+		// ref) and, after it, the prefix ((ref null eq)).
+		w.write((bytesLocal ? 3 : 2) + (inFront != null ? 1 : 0));
 		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
 		w.write(12);
 		w.write(Type.I32);
-		if (asksQualifier) {
+		if (bytesLocal) {
 			w.write(1);
 			w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
+		}
+		if (inFront != null) {
+			w.write(1);
+			w.writeRefType(true, Type.EQ);
 		}
 		int str = 0, from = 1, to = 2, arr = 4, dst = 5, i = 6, n = 7, b = 8, needsPipes = 9, prefixEnd = 10, idx = 11,
 				found = 12, letterBefore = 13, digit = 14, dots = 15, potential = 16, qualifier = 17;
@@ -1040,8 +1190,8 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_ADD);
 		set(w, prefixEnd);
 		w.write(Instruction.END);
-		if (bareP != null) {
-			emitDropBareQualifier(w, bareP, str, from, arr, prefixEnd, idx, qualifier, n, b);
+		if (answers != null) {
+			emitDropBareQualifier(w, answers, str, from, arr, prefixEnd, idx, qualifier, n, b, found);
 		}
 		w.write(Instruction.ELSE);
 		get(w, from);
@@ -1059,6 +1209,18 @@ final class WasmStringRuntimeBuilder {
 		i32(w, 0);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR_GC);
+		if (inFront != null) {
+			w.write(Instruction.ELSE);
+			if (memberMode) {
+				get(w, 3);
+				w.write(Instruction.I32_EQZ);
+				w.write(Instruction.IF, 0x40);
+			}
+			emitPrefix(w, inFront, str, qualifier + (bytesLocal ? 1 : 0));
+			if (memberMode) {
+				w.write(Instruction.END);
+			}
+		}
 		w.write(Instruction.END);
 		// needsPipes = (prefixEnd == to) ? 1 : 0 -- the empty member always needs
 		// |...|; the scan below overrides this to 1 the moment it finds a trigger

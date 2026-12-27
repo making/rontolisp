@@ -373,6 +373,35 @@ class UserMacroExpanderTest {
 				(%ASDF-COMPONENT-END)
 				(%END-SYSTEM)
 				(PRINT '(:COMPONENT :LOADED))""");
+		// A computed package call in the system opens the pass by itself: the system's
+		// top level runs as the compile loads it, and what it exported is there for the
+		// program's own forms. One in a component the load leaves unrun activates
+		// nothing.
+		List<LispVal> emitted = UserMacroExpander.expand(LispReader.readAllFromString("""
+				(%begin-system "sh")
+				(defpackage :ume-sh-app (:use :cl))
+				(in-package :ume-sh-app)
+				(defun run () :run)
+				(export (list (intern "RUN")))
+				(%end-system)
+				(print (ume-sh-app:run))
+				"""));
+		List<String> resolved = new am.ik.rontolisp.PackageResolver().resolveProgram(emitted)
+			.stream()
+			.map(LispVal::print)
+			.toList();
+		assertThat(resolved).contains("(PRINT (UME-SH-APP::RUN))");
+		assertThat(emitted.stream().filter(form -> form.print().startsWith("(%IMAGE-PACKAGES (\"UME-SH-APP\"")).count())
+			.isEqualTo(1);
+		List<LispVal> deferred = LispReader.readAllFromString("""
+				(%begin-system "sh")
+				(%asdf-component "sh" 0 :deferred)
+				(defpackage :ume-sh-test (:use :cl))
+				(export (list (intern "RUN")))
+				(%asdf-component-end)
+				(%end-system)
+				""");
+		assertThat(UserMacroExpander.expand(deferred)).isSameAs(deferred);
 	}
 
 	@Test

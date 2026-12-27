@@ -1633,6 +1633,7 @@ final class CompiledForms {
 				}
 				LispVal function = java.util.Objects.requireNonNull(binding.value());
 				List<LispVal> values = arguments(this.args, env);
+				function = this.ev.afterArguments(this.name, this.cell, binding, function);
 				LispVal slot = slotRead(binding, function, values, env);
 				if (slot != null) {
 					return slot;
@@ -1655,6 +1656,7 @@ final class CompiledForms {
 			}
 			LispVal function = java.util.Objects.requireNonNull(binding.value());
 			List<LispVal> values = arguments(this.args, env);
+			function = this.ev.afterArguments(this.name, this.cell, binding, function);
 			LispVal slot = slotRead(binding, function, values, env);
 			if (slot != null) {
 				return slot;

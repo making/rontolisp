@@ -2105,6 +2105,61 @@ final class JvmRuntimeBuilder {
 	}
 
 	/**
+	 * What the raw {@code prin1} asks of a symbol's qualifier in a program that has the
+	 * answers ({@code compiler.PackagePrinter}).
+	 *
+	 * @param bareP the program's {@code %pc-bare-p}, which says whether a qualifier is
+	 * dropped, or null
+	 * @param current the program's {@code %pc-current}: the package it is asked under,
+	 * whose own symbols lose their qualifier. Null where {@code bareP} knows
+	 */
+	record QualifierAnswers(JvmTailBounce.@Nullable Callee bareP, JvmTailBounce.@Nullable Callee current) {
+
+		/** Whether {@code bareP} takes the qualifier of an external symbol. */
+		private boolean asksQualifier() {
+			return this.bareP != null && this.bareP.parameters() == (this.current == null ? 2 : 3);
+		}
+
+	}
+
+	/**
+	 * Builds {@code _symEsc(String s) -> String} for a program that puts something in
+	 * front of a symbol spelled bare: the text {@link #buildSymEscBody} answers, after
+	 * what the program's {@code %pc-prefix} does.
+	 */
+	static MethodCode buildPrefixedSymEscBody(ConstantPool cp, MethodRefEntry text, JvmTailBounce.Callee prefix,
+			MethodRefEntry stringLength, MethodRefEntry stringSubstring, MethodRefEntry stringConcat,
+			ClassEntry stringClass, ClassEntry thisClass) {
+		MethodCode a = new MethodCode();
+		MethodCode.Label bare = a.newLabel();
+		a.aload(0);
+		prefix.call(a, cp, thisClass);
+		a.astore(1);
+		a.aload(1);
+		a.ifnull(bare);
+		// the characters between the quotes
+		a.aload(1);
+		a.checkcast(stringClass);
+		a.astore(2);
+		a.aload(2);
+		a.loadConstant(1);
+		a.aload(2);
+		a.invokevirtual(stringLength);
+		a.loadConstant(1);
+		a.isub();
+		a.invokevirtual(stringSubstring);
+		a.aload(0);
+		a.invokestatic(text);
+		a.invokevirtual(stringConcat);
+		a.areturn();
+		a.labelBinding(bare);
+		a.aload(0);
+		a.invokestatic(text);
+		a.areturn();
+		return a;
+	}
+
+	/**
 	 * Builds {@code _symEsc(String s) -> String}: the {@code *print-escape*} = {@code t}
 	 * rendering of one bare symbol name (no package qualifier, no keyword/gensym marker
 	 * -- {@code _lispToDisplayString}'s princ arm strips those before this method would
@@ -2127,14 +2182,13 @@ final class JvmRuntimeBuilder {
 	 * therefore prints unescaped here -- the same known, narrow gap as the interpreter's,
 	 * kept identical on purpose. {@code quoteNames}: the program can hold a
 	 * {@code cl-user} name starting with a double quote
-	 * ({@code LispSymbol.clUserSpelling}), which prints bare too. {@code bareP}: the
-	 * program's {@code %pc-bare-p} ({@code compiler.ClUserPrinter}), which says whether a
-	 * qualifier is dropped, or null.
+	 * ({@code LispSymbol.clUserSpelling}), which prints bare too. {@code answers}: what
+	 * the program answers of a qualifier, or null.
 	 */
 	static MethodCode buildSymEscBody(ConstantPool cp, MethodRefEntry stringLength, MethodRefEntry stringCharAt,
 			MethodRefEntry stringIndexOf, MethodRefEntry stringIndexOfFrom, MethodRefEntry stringSubstring,
 			MethodRefEntry stringReplace, MethodRefEntry stringConcat, MethodRefEntry stringEquals, boolean quoteNames,
-			JvmTailBounce.@Nullable Callee bareP, ClassEntry thisClass) {
+			@Nullable QualifierAnswers answers, ClassEntry thisClass) {
 		MethodCode a = new MethodCode();
 		// locals: s = 0 (param), n = 1, prefixEnd = 2, i = 3, c = 4, idx = 5 (int),
 		// tmp = 6 (String, the substring/concat scratch), and the shape of the member:
@@ -2213,20 +2267,19 @@ final class JvmRuntimeBuilder {
 		a.loadConstant(2);
 		a.iadd();
 		a.istore(slotPrefixEnd);
-		a.goto_(bareP == null ? havePrefix : internal);
+		a.goto_(answers == null ? havePrefix : internal);
 		a.labelBinding(notDoubleColon);
 		a.iload(slotIdx);
 		a.loadConstant(1);
 		a.iadd();
 		a.istore(slotPrefixEnd);
-		a.goto_(bareP == null ? havePrefix : external);
-		if (bareP != null) {
-			// if (bareP(s, one colon ? "\"" + s.substring(0, idx) + "\"" : null) != null)
+		a.goto_(answers == null ? havePrefix : external);
+		if (answers != null) {
+			// if (<it prints bare>)
 			// { s = s.substring(prefixEnd); n = s.length(); prefixEnd = 0; }
-			MethodCode.Label ask = a.newLabel();
 			a.labelBinding(external);
-			if (bareP.parameters() == 2) {
-				a.aload(slotS);
+			if (answers.asksQualifier()) {
+				// tmp = the qualifier as a string of the program's
 				a.ldc(cp.stringEntry("\""));
 				a.aload(slotS);
 				a.loadConstant(0);
@@ -2235,15 +2288,54 @@ final class JvmRuntimeBuilder {
 				a.invokevirtual(stringConcat);
 				a.ldc(cp.stringEntry("\""));
 				a.invokevirtual(stringConcat);
+				a.astore(slotTmp);
+				MethodCode.Label ask = a.newLabel();
 				a.goto_(ask);
-			}
-			a.labelBinding(internal);
-			a.aload(slotS);
-			if (bareP.parameters() == 2) {
+				a.labelBinding(internal);
 				a.aconst_null();
+				a.astore(slotTmp);
 				a.labelBinding(ask);
 			}
-			bareP.call(a, cp, thisClass);
+			else {
+				a.labelBinding(internal);
+			}
+			JvmTailBounce.Callee current = answers.current();
+			if (current != null) {
+				// own = (":" + s.substring(0, idx)).equals(<the package, if asked>) ? s
+				// : null
+				MethodCode.Label other = a.newLabel();
+				current.call(a, cp, thisClass);
+				a.astore(slotPrefix);
+				a.aload(slotPrefix);
+				a.ifnull(havePrefix);
+				a.ldc(cp.stringEntry(":"));
+				a.aload(slotS);
+				a.loadConstant(0);
+				a.iload(slotIdx);
+				a.invokevirtual(stringSubstring);
+				a.invokevirtual(stringConcat);
+				a.aload(slotPrefix);
+				a.invokevirtual(stringEquals);
+				a.aconst_null();
+				a.astore(slotPrefix);
+				a.ifeq(other);
+				a.aload(slotS);
+				a.astore(slotPrefix);
+				a.labelBinding(other);
+			}
+			JvmTailBounce.Callee bareP = answers.bareP();
+			if (bareP != null) {
+				a.aload(slotS);
+			}
+			if (current != null) {
+				a.aload(slotPrefix);
+			}
+			if (answers.asksQualifier()) {
+				a.aload(slotTmp);
+			}
+			if (bareP != null) {
+				bareP.call(a, cp, thisClass);
+			}
 			a.ifnull(havePrefix);
 			a.aload(slotS);
 			a.iload(slotPrefixEnd);

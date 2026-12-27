@@ -4421,8 +4421,8 @@ final class JvmArrayRuntimeBuilder {
 	 * @param lispToString the prin1 element formatter ({@code _lispToString})
 	 * @param lispToDisplayString the princ element formatter
 	 * ({@code _lispToDisplayString})
-	 * @param ask the program's {@code %pc-ask} ({@code compiler.ClUserPrinter}), or null:
-	 * an array of a rank other than 1 keeps the qualifiers of the symbols it holds
+	 * @param ask the program's {@code %pc-ask} ({@code compiler.PackagePrinter}), or
+	 * null: an array of a rank other than 1 keeps the qualifiers of the symbols it holds
 	 * ({@code .kb/pretty-printer.md}, "One shared renderer")
 	 * @return the two helper methods
 	 */

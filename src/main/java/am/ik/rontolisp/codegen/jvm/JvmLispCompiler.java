@@ -22,7 +22,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
-import am.ik.rontolisp.compiler.ClUserPrinter;
+import am.ik.rontolisp.compiler.PackagePrinter;
 import am.ik.rontolisp.compiler.CorrectablePlaces;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
 import am.ik.rontolisp.compiler.MarkerColonNames;
@@ -1410,11 +1410,11 @@ public final class JvmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
-		// A program that stays in a cl-user it has widened prints by a function that says
-		// what cl-user reads (compiler/ClUserPrinter); the classes of a linked compile
-		// print alike.
+		// A program whose symbols print by the current package alone has the answers as
+		// functions the raw prin1 asks (compiler/PackagePrinter); the classes of a linked
+		// compile print alike.
 		if (this.runTimeImage == null && this.fragment == null) {
-			program = ClUserPrinter.inject(program, packageResolver, true);
+			program = PackagePrinter.inject(program, packageResolver, true);
 		}
 		// The passes below rewrite what a check-type and an assert hold; their reports
 		// name it as it is here (compiler/ReportTexts).
@@ -4628,7 +4628,7 @@ public final class JvmLispCompiler implements LispCompiler {
 					JvmArrayRuntimeBuilder.build(cp, objectClass, objectArrayClass, thisClass, usesFloatArray,
 							usesQuantized, lispOnOtherThreads, subseqRuntime, consShape));
 			built.addAll(JvmArrayRuntimeBuilder.buildToStringMethods(cp, lispToStringMethod, lispToDisplayStringMethod,
-					thisClass, renderGuard, ClUserPrinter.rawPrin1Asks(functions::containsKey)
+					thisClass, renderGuard, PackagePrinter.rawPrin1Asks(functions::containsKey)
 							? JvmTailBounce.Callee.of(functions.get(LispNames.PRINT_ASK_INTERNAL)) : null));
 			if (usesBitVectors) {
 				built.addAll(JvmBitVectorRuntimeBuilder.build(cp, thisClass, usesHashTables));
@@ -4835,9 +4835,20 @@ public final class JvmLispCompiler implements LispCompiler {
 				stringIndexOfFrom, stringSubstring, stringReplace, stringConcat, objectEquals,
 				usesRead || programUsesSymbol(program, LispNames.INTERN)
 						|| programUsesSymbol(program, LispNames.FIND_SYMBOL) || spellsQuoteName(program),
-				ClUserPrinter.rawPrin1Asks(functions::containsKey)
-						? JvmTailBounce.Callee.of(functions.get(LispNames.PRINT_BARE_P_INTERNAL)) : null,
+				PackagePrinter.rawPrin1Asks(functions::containsKey) ? new JvmRuntimeBuilder.QualifierAnswers(
+						JvmTailBounce.Callee.of(functions.get(LispNames.PRINT_BARE_P_INTERNAL)),
+						JvmTailBounce.Callee.of(functions.get(LispNames.PRINT_CURRENT_INTERNAL))) : null,
 				thisClass);
+		// _symText: _symEsc's own work where the program puts a prefix in front of it.
+		JvmTailBounce.Callee symbolPrefix = PackagePrinter.rawPrin1Asks(functions::containsKey)
+				? JvmTailBounce.Callee.of(functions.get(LispNames.PRINT_PREFIX_INTERNAL)) : null;
+		Utf8Entry symTextName = symbolPrefix != null ? cp.utf8Entry("_symText") : null;
+		MethodCode symTextCode = symEscCode;
+		if (symTextName != null && symbolPrefix != null) {
+			symEscCode = JvmRuntimeBuilder.buildPrefixedSymEscBody(cp,
+					cp.methodRef(thisClass, symTextName, strEscDescUtf), symbolPrefix, stringLength, stringSubstring,
+					stringConcat, stringClass, thisClass);
+		}
 		MethodCode strEscCode = JvmRuntimeBuilder.buildStrEscBody(cp, stringLength, stringCharAt, stringIndexOf,
 				stringIndexOfFrom, stringSubstring, stringReplace, stringConcat, symEscMethod);
 		// _slotKey: a layout slot's bare name as the keyword key it prints as, emitted
@@ -6168,6 +6179,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 		definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, strEscName, strEscDescUtf, strEscCode);
 		definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, symEscName, strEscDescUtf, symEscCode);
+		if (symTextName != null) {
+			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, symTextName, strEscDescUtf,
+					symTextCode);
+		}
 		for (DispatchMethod fm : funNameMethods) {
 			// _funName (and its _funName$k segments): the funcId -> name table behind
 			// #<function NAME>. Emitted only when the gate found a nameable function

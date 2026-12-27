@@ -95,4 +95,13 @@ public record SymbolPrintTable(SequencedMap<String, List<String>> rows, Sequence
 		return this.runtimePackages || !this.noClPackages.isEmpty();
 	}
 
+	/**
+	 * Whether the qualifier of every package is the name its value has: the canonical
+	 * name of each is in upper case.
+	 * @return whether no package that can be current is spelled otherwise
+	 */
+	public boolean spelledUpperCase() {
+		return this.rows.entrySet().stream().allMatch(row -> row.getKey().equals(row.getValue().getFirst()));
+	}
+
 }

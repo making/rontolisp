@@ -20,6 +20,7 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.ClosRegistry;
@@ -57,7 +58,7 @@ import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ClRedefinitionWarnings;
-import am.ik.rontolisp.compiler.ClUserPrinter;
+import am.ik.rontolisp.compiler.PackagePrinter;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.DefvarGuards;
 import am.ik.rontolisp.compiler.CompileWarnings;
@@ -3703,9 +3704,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
-		// A program that stays in a cl-user it has widened prints by a function that says
-		// what cl-user reads (compiler/ClUserPrinter).
-		program = ClUserPrinter.inject(program, packageResolver, false);
+		// A program whose symbols print by the current package alone has the answers as
+		// functions the raw prin1 asks (compiler/PackagePrinter).
+		program = PackagePrinter.inject(program, packageResolver, false);
 		// The passes below rewrite what a check-type and an assert hold; their reports
 		// name it as it is here (compiler/ReportTexts).
 		program = ReportTexts.process(program);
@@ -7618,14 +7619,19 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (functions.get(LispNames.READ_HOME_INTERNAL) instanceof WasmFunctionInfo readHome) {
 			designatorFlow.isCalledWithAnything(readHome);
 		}
-		// The raw prin1 calls these two (compiler/ClUserPrinter), or neither.
-		boolean rawPrin1Asks = ClUserPrinter.rawPrin1Asks(functions::containsKey);
-		final @Nullable WasmFunctionInfo printBareP = rawPrin1Asks ? functions.get(LispNames.PRINT_BARE_P_INTERNAL)
-				: null;
-		final @Nullable WasmFunctionInfo printAsk = rawPrin1Asks ? functions.get(LispNames.PRINT_ASK_INTERNAL) : null;
-		if (printBareP != null && printAsk != null) {
-			designatorFlow.isCalledWithAnything(printBareP);
-			designatorFlow.isCalledWithAnything(printAsk);
+		// The raw prin1 calls these (compiler/PackagePrinter).
+		final WasmStringRuntimeBuilder.@Nullable QualifierAnswers qualifierAnswers = PackagePrinter
+			.rawPrin1Asks(functions::containsKey)
+					? new WasmStringRuntimeBuilder.QualifierAnswers(functions.get(LispNames.PRINT_BARE_P_INTERNAL),
+							functions.get(LispNames.PRINT_PREFIX_INTERNAL),
+							globalIndices.getOrDefault(LispNames.PRINT_PACKAGE_VAR, -1))
+					: null;
+		final @Nullable WasmFunctionInfo printAsk = qualifierAnswers != null
+				? functions.get(LispNames.PRINT_ASK_INTERNAL) : null;
+		if (qualifierAnswers != null) {
+			Stream.of(printAsk, qualifierAnswers.bareP(), qualifierAnswers.prefix())
+				.filter(Objects::nonNull)
+				.forEach(designatorFlow::isCalledWithAnything);
 		}
 		final WasmRuntimeBuilder.@Nullable RawFailures rawFailures = signalsRawFailures
 				? new WasmRuntimeBuilder.RawFailures(
@@ -10699,7 +10705,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// _sym_esc_gc (FUNC_SYM_ESC_GC): the |...|-escaping half of
 				// *print-escape* = t for a bare symbol name.
 				code.addFunction(WasmStringRuntimeBuilder.buildSymEscGcBody(stringTable.holdsFramedClUserName(),
-						this.layoutBarredKeys, printBareP));
+						this.layoutBarredKeys, qualifierAnswers));
 				// _charvec_to_str (FUNC_CHARVEC_TO_STR): normalize a mutable character
 				// vector into the equivalent runtime string.
 				code.addFunction(WasmStringRuntimeBuilder.buildCharvecToStrBody(this.pairsJoined));
@@ -15379,9 +15385,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		boolean printControls = false;
 
-		/** {@link ClUserPrinter#rawPrin1Asks}. */
+		/** {@link PackagePrinter#rawPrin1Asks}. */
 		boolean rawPrin1Asks() {
-			return ClUserPrinter.rawPrin1Asks(this.functions::containsKey);
+			return PackagePrinter.rawPrin1Asks(this.functions::containsKey);
 		}
 
 		/**

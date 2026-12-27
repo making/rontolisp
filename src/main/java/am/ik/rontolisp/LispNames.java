@@ -12606,14 +12606,25 @@ public final class LispNames {
 	/**
 	 * The internal {@code (%pc-bare-p symbol qualifier)} function: whether a
 	 * package-qualified symbol prints without its qualifier in a program that is in
-	 * {@code cl-user} alone and has widened it ({@code compiler.ClUserPrinter}, which
+	 * {@code cl-user} alone and has widened it ({@code compiler.PackagePrinter}, which
 	 * defines it for such a program). The qualifier is the text before one colon, nil
 	 * before two. {@link #SYMBOL_PRINT_BARE_P_INTERNAL} is lowered onto it where the
 	 * program has {@link #PRINT_CASED_WALK_INTERNAL}; elsewhere the emitted raw
 	 * {@code prin1} calls it by index, with the symbol alone where the answer needs no
-	 * more.
+	 * more. In a program that has {@link #PRINT_PACKAGE_VAR} it is
+	 * {@code (%pc-bare-p symbol own qualifier)}, the second argument the symbol itself
+	 * where the current package is its home, else nil, and there is none where that is
+	 * the whole answer.
 	 */
 	public static final String PRINT_BARE_P_INTERNAL = "%PC-BARE-P";
+
+	/**
+	 * The internal {@code (%pc-prefix symbol)} function of a program that has
+	 * {@link #PRINT_PACKAGE_VAR}: what a symbol spelled bare prints in front of its name,
+	 * a string, or nil ({@code compiler.PackagePrinter}). The emitted raw {@code prin1}
+	 * calls it by index.
+	 */
+	public static final String PRINT_PREFIX_INTERNAL = "%PC-PREFIX";
 
 	/**
 	 * The internal variable that is true while a printing operator's raw {@code prin1}
@@ -12623,8 +12634,23 @@ public final class LispNames {
 	public static final String PRINT_ASKING_VAR = "%PC-ASKING";
 
 	/**
-	 * The internal {@code (%pc-ask flag)} function: gives {@link #PRINT_ASKING_VAR} the
-	 * value and answers the one it had. The emitted array printers call it.
+	 * The internal variable a program has in the place of {@link #PRINT_ASKING_VAR} where
+	 * a package other than {@code cl-user} can be current: the value of {@code *package*}
+	 * while a printing operator's raw {@code prin1} runs, else nil.
+	 */
+	public static final String PRINT_PACKAGE_VAR = "%PC-PACKAGE";
+
+	/**
+	 * The internal {@code (%pc-current)} function: the value of
+	 * {@link #PRINT_PACKAGE_VAR}, for an emitted runtime method that cannot read a
+	 * dynamic variable itself.
+	 */
+	public static final String PRINT_CURRENT_INTERNAL = "%PC-CURRENT";
+
+	/**
+	 * The internal {@code (%pc-ask value)} function: gives {@link #PRINT_ASKING_VAR} or
+	 * {@link #PRINT_PACKAGE_VAR} the value and answers the one it had. The emitted array
+	 * printers call it.
 	 */
 	public static final String PRINT_ASK_INTERNAL = "%PC-ASK";
 

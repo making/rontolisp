@@ -20060,6 +20060,28 @@ class LispEvaluatorTest {
 				(defclass cat (animal) ())
 				(list (speak (make-instance 'cat)) (kind (make-instance 'cat)) (kind '(1)) (kind 1))
 				""").print()).isEqualTo("(:ANIMAL :OBJECT :LIST :OTHER)");
+		// A class or method the arguments themselves define joins the call: the head
+		// resolves to the dispatcher current when the arguments finish (SBCL 2.2.9
+		// answers 3 and 6). The third program runs the call from a compiled body.
+		assertThat(evalMulti("""
+				(defclass base () ((n :initarg :n :reader n-of)))
+				(defun make-late (n) (eval '(defclass late (base) ())) (make-instance 'late :n n))
+				(print (n-of (make-late 3)))
+				(defgeneric area (x))
+				(defmethod area ((x string)) :string)
+				(defun add-area-method (n) (eval '(defmethod area ((x integer)) (* x 2))) n)
+				(print (area (add-area-method 3)))
+				""").print()).isEqualTo("6");
+		assertThat(evalMulti(
+				"""
+						(defvar *phase* 0)
+						(defgeneric growing-area (x))
+						(defmethod growing-area (x) :default)
+						(defun grow (n) (incf *phase*) (if (= *phase* 3) (eval '(defmethod growing-area ((x integer)) (* x 4)))) n)
+						(defun growing-call () (growing-area (grow 2)))
+						(list (growing-call) (growing-call) (growing-call))
+						""")
+			.print()).isEqualTo("(:DEFAULT :DEFAULT 8)");
 	}
 
 	@Test
