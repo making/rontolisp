@@ -37,9 +37,9 @@ import am.ik.rontolisp.PackageRegistry;
  * {@code defvar}/{@code defparameter}/{@code defconstant} bind the variable and then
  * return the name symbol. The binding is the effect; the symbol is not. The two backends'
  * top-level emitters compile these for effect, so the name is never materialized.</li>
- * <li>{@link #pruneFunctionReferences(List, Predicate) a reference that cannot fail} --
- * {@code (function name)} added to open a wrapper's gate. The reference is what the gate
- * reads, and nothing reads its value.</li>
+ * <li>{@link #pruneFunctionReferences(List, Predicate, Predicate) a reference that cannot
+ * fail} -- {@code (function name)} added to open a wrapper's gate. The reference is what
+ * the gate reads, and nothing reads its value.</li>
  * </ul>
  *
  * <p>
@@ -90,24 +90,34 @@ public final class ToplevelStatements {
 
 	/**
 	 * Drops the top-level {@code (function name)} forms whose evaluation cannot fail. The
-	 * gates that inject a wrapper read that spelling, so
+	 * gates that inject a wrapper or a generated definition read that spelling, so
 	 * {@code FunctionDesignators.normalizeBuiltinDesignators}, its
 	 * {@code referenceForSplices} and {@link EvalReferences} add one to open a gate, as a
 	 * form that runs nothing. Evaluated, it would make the value: a dispatcher would
 	 * carry the function's arm, and all the function reaches, though nothing can hold
 	 * that value. For after the last gate scan, since the names have to be known.
+	 *
+	 * <p>
+	 * A definition the program can write as it runs fails a reference of it that the
+	 * write retired, or that runs ahead of the write, so such a reference stays. A
+	 * standard name's goes all the same: no conforming program writes one (CLHS
+	 * 11.1.2.1.2), and one that does would run into the reference itself, which those
+	 * passes put ahead of the program or behind it.
 	 * @param topLevelForms the top-level forms about to be emitted
-	 * @param plainFunction whether a name is a registered function a reference of which
-	 * reads no cell and no namespace
+	 * @param defined whether a name is a registered function
+	 * @param writable whether a reference of a registered function reads what the program
+	 * wrote: a cell, or the run-time namespace
 	 * @return the forms that still have something to do, in the same order
 	 */
-	public static List<LispVal> pruneFunctionReferences(List<LispVal> topLevelForms, Predicate<String> plainFunction) {
+	public static List<LispVal> pruneFunctionReferences(List<LispVal> topLevelForms, Predicate<String> defined,
+			Predicate<String> writable) {
 		List<LispVal> kept = new ArrayList<>(topLevelForms.size());
 		for (LispVal form : topLevelForms) {
 			if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op
 					&& LispNames.FUNCTION.equals(op.name()) && cons.cdr() instanceof LispCons rest
 					&& rest.car() instanceof LispSymbol name && rest.cdr() instanceof LispNil
-					&& plainFunction.test(name.name()))) {
+					&& defined.test(name.name())
+					&& (PackageRegistry.isStandardName(name.name()) || !writable.test(name.name())))) {
 				kept.add(form);
 			}
 		}

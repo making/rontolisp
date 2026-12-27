@@ -29299,6 +29299,15 @@ cases:
       (ci-rao (lambda () (evenp 1.2)) (lambda () (oddp 1.5)) (lambda () (funcall #'evenp 2.0)) (lambda () (isqrt 1.5))
               (lambda () (isqrt 1/2)) (lambda () (list (evenp -3) (oddp -3) (evenp (expt 2 70)) (oddp (1+ (expt 2 70)))))
               (lambda () (isqrt -1)) (lambda () (isqrt (- (expt 2 70)))) (lambda () (funcall #'isqrt -5)))
+      (ci-rao (lambda () (subseq *ci-rao-dotted* 0)) (lambda () (subseq *ci-rao-dotted* 2))
+              (lambda () (subseq *ci-rao-dotted* 3)) (lambda () (subseq *ci-rao-dotted* 0 2))
+              (lambda () (subseq *ci-rao-dotted* 0 0)) (lambda () (funcall #'subseq *ci-rao-dotted* 0))
+              (lambda () (copy-seq *ci-rao-dotted*)) (lambda () (funcall #'copy-seq *ci-rao-dotted*))
+              (lambda () (reduce #'list *ci-rao-dotted* :start 1))
+              (lambda () (funcall #'reduce #'list *ci-rao-dotted* :start 1))
+              (lambda () (reduce #'list *ci-rao-dotted* :from-end t))
+              (lambda () (concatenate 'list *ci-rao-dotted* '(3)))
+              (lambda () (concatenate 'vector *ci-rao-dotted*)))
       (print (mapcar (lambda (thunk) (handler-case (funcall thunk) (type-error (e) (type-error-expected-type e))))
                      (list (lambda () (last '(a b) -1)) (lambda () (butlast (list 'a 'b) 'c))
                            (lambda () (nbutlast (list 'a 'b) 1.0)) (lambda () (isqrt -1)))))
@@ -29308,6 +29317,7 @@ cases:
       (D D D D D D)
       ((:VALUE 7) 4 3 3 2 -1 4 (:VALUE 7))
       (1.2 1.5 2.0 1.5 1/2 (:VALUE (NIL T T T)) -1 -1180591620717411303424 -5)
+      (D D D (:VALUE (A B)) (:VALUE NIL) D D D D D D D D)
       (UNSIGNED-BYTE UNSIGNED-BYTE UNSIGNED-BYTE UNSIGNED-BYTE)
   - name: fill-pointer-surface-refuses-a-vector-without-one
     sbcl: 'implementation-dependent: report text and expected type; #d printing (reference/data-types.md)'

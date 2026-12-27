@@ -124,6 +124,9 @@ the same calls, because a `(vector character)` result IS a string in CL.
   through `ConcatenateForms.expand`/`packedVectorCall` at all (it re-derives the packed int
   and float arms directly over the same `resultSpec`) -- needed its own CHARACTER arm too:
   `charVector(fn, elements)`, the shared tail also used by the interpreter's `%seq-string`.
+- `Environment.appendSequenceElements` ends its list walk at nil and signals `APPEND`'s
+  `LIST` type-error for a dotted tail (`(concatenate 'list '(1 2 . e) '(3))`), as the
+  compiled paths' `(append ...)` does.
 - Gate: folded into `needsSeqString(program)` -- a `concatenate` / `coerce` whose result
   type asks for `(vector character)` always needs `%seq-string` (unlike the STRING family's
   own gate, which only fires for a non-literal-string argument), via the same

@@ -71,6 +71,20 @@ public final class PackageWalkDesignatorFixture {
 					""", """
 					((:SHOUT 1))
 					((WALKED:SHOUT :INHERITED) (ASKED:HUM :EXTERNAL) (NIL NIL) (CAR :INHERITED))"""),
+			// what the packages' table answers where nothing walks it: a shadowing
+			// symbol, and a name the run computes, looked up in the package and in one
+			// made at run time that uses it
+			Map.entry("""
+					(defpackage :own (:use :cl) (:shadow #:describe))
+					(defun own::describe (x) (list :own x))
+					(print (mapcar (lambda (s) (funcall s 1)) (package-shadowing-symbols :own)))
+					""", "((:OWN 1))"), Map.entry("""
+					(defpackage :lender (:use :cl) (:export #:shout))
+					(defun lender:shout (x) (list :shout x))
+					(make-package :borrower :use '(:lender))
+					(defun call (name package) (funcall (find-symbol (string-upcase name) package) 1))
+					(print (mapcar (lambda (p) (call "shout" p)) '(:lender :borrower)))
+					""", "((:SHOUT 1) (:SHOUT 1))"),
 			// a parameter: by position, by default, by keyword
 			Map.entry(MY_EVEN + """
 					(labels ((walk (f l) (if (funcall f (car l)) (car l) (walk f (cdr l)))))

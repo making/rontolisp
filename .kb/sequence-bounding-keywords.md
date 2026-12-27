@@ -68,7 +68,10 @@ not of type LIST`; `CDR` outside a `:start`/`:end` window), SBCL's datum. It cos
 than `ref.test $cons`. With `(atom cur)` the tail was the end of the list and the answer wrong; a `%check-list` beside
 it was 16 B in `%position-runtime` and 5 B a site (httpbin +15 B). A tail the walk never reaches (a match before it, an
 `:end`) is not looked for, where SBCL takes the length first. `sort`'s walk to the middle ends at nil too, before a
-cell is relinked; `subseq` still ends at the atom. The interpreter's natives signal it from
+cell is relinked. `subseq`, `copy-seq` and a dotted list's `reduce` window refuse the tail through the length
+helper (`LENGTH: The value T is not of type SEQUENCE`, expected type `SEQUENCE`; SBCL says `LIST`): the walk to
+the end stops at nil and another node goes to the refusal, while a given `end` inside the list is not looked past
+(`(reduce f l :end n)` there stays a value, where SBCL takes the length first). The interpreter's natives signal it from
 `LispEvaluator.dottedTail`; `SequenceScanFast` declines a dotted list.
 
 ## Every bound is checked once, before the walk
@@ -97,7 +100,7 @@ compared, a list `:end` past the length stopped there, `fill`/`replace` wrote no
   `WasmStringRuntimeBuilder.buildCheckBoundsBody`), refusing through `_subseq_bad` in EH mode
   and with a bare `unreachable` outside it, like `subseq`. A string or vector is measured by its
   own length (O(1)); a LIST is walked only as far as the larger bound and counted whole only for
-  the report, so an early `position` match keeps its early exit.
+  the report (a dotted tail counts its conses here), so an early `position` match keeps its early exit.
 - It reads the sequence the CALLER passed, never the list a scan made of it, so a vector keeps
   its O(1) length and the report its kind: the scaffold's `original` is `seqResultDispatchForm`'s
   input variable for the remove/substitute/dedup scans (`originalOf`), `count`'s own

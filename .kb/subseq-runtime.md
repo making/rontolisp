@@ -129,7 +129,11 @@ without one (`hello_world`, `pi_approx`, `dom_reactor`, `string`,
 Where each lane checks:
 - **Interpreter**: every representation's arm throws `Environment.subseqBoundsError`, an
   `OperandTypeException.reported` -- the report worded by the built-in, already named so the
-  built-in seam keeps it, its datum and type filling the synthesized condition.
+  built-in seam keeps it, its datum and type filling the synthesized condition. The list arm
+  collects the proper prefix, then an omitted end or a refused range calls `requireListEnd`
+  with `LENGTH`, which refuses a dotted tail; `copy-seq` delegates to `subseq`, and the bounds
+  checks of `replace`/`fill` and the scans keep counting a dotted tail's conses
+  (`.kb/sequence-op-runtimes.md`).
 - **General / packed / fill-pointer / displaced vector**: the shared Lisp dispatch
   (`LispMacroExpander.subseqDispatch`, both compile paths) resolves its end through
   `(%subseq-end start end (length seq))` (`LispNames.SUBSEQ_END`, compile-path only:
@@ -165,16 +169,20 @@ Where each lane checks:
   introduced after the array gate was decided (a `format` directive renders through
   several), and with the check inline too the `format-directive-exponential` class grows
   by half; as a helper it is far smaller. The list arm refuses a negative start
-  or start > end before the walk; a list that runs out before `start` or a given `end` is
-  found BY the copy walk, and only then is the list counted for the report -- a valid range
-  costs no length walk. `%subseq-end` is the same kind of helper, `_subseqEnd`. A program
+  or start > end before the walk; a list that runs out before `start` or a given `end`, or a
+  dotted tail, is found BY the copy walk (`emitUnlessCons`), and only then is the length
+  asked of the program's length helper (`_length`) for the report, which refuses a dotted
+  list as `LENGTH: The value T is not of type SEQUENCE` -- a valid range costs no length
+  walk. `%subseq-end` is the same kind of helper, `_subseqEnd`. A program
   that compiles no site carries neither, at every optimize level.
 - **wasm string**: `_subseq`'s string branch (immutable) and `_subseq_str`'s
   character-vector arm, through `WasmStringRuntimeBuilder.emitSubseqBoundsCheck` (ONE
   `if`; a42 had three copies of the report). The length is `FUNC_SEQ_LEN`. The report reads
   each lane function's params 1 and 2, the bounds as given.
 - **wasm list**: `_subseq`'s list branch, the JVM list lane's shape: the walk `br`s out to
-  a block around it (no per-cell flag), and only that block counts the list for the report.
+  a block around it (no per-cell flag), stopping at nil only, and only that block asks
+  `_seq_len` for the report, which refuses a dotted tail (`LENGTH: ... SEQUENCE`; SBCL's
+  expected type is `LIST`). `_ck_bounds` keeps its counting loop (`subseq` bounds report).
 - EH mode: every site pushes the start and end as given (the end nil when omitted), the
   length as an i31 and its `" for KIND of length "` piece and calls ONE landing,
   `_subseq_bad` (`FUNC_SUBSEQ_BAD`, `WasmStringRuntimeBuilder.buildSubseqBadBody`), which

@@ -5247,6 +5247,8 @@ public final class Environment implements Scope {
 			out.add(cell.car());
 			cur = cell.cdr();
 		}
+		// The compile paths reach this walk through append, whose report names it.
+		requireListEnd(LispNames.APPEND, cur, OperandTypes.Kind.LIST);
 	}
 
 	/**
@@ -5959,7 +5961,12 @@ public final class Environment implements Scope {
 					cur = cell.cdr();
 				}
 				int end = (endArg != null) ? subseqBound(endArg) : elements.size();
-				if (start < 0 || end > elements.size() || start > end) {
+				boolean refused = start < 0 || end > elements.size() || start > end;
+				if (refused || endArg == null) {
+					// a tail behind a given end is not looked at
+					requireListEnd(LispNames.LENGTH, cur, OperandTypes.Kind.SEQUENCE);
+				}
+				if (refused) {
 					throw subseqBoundsError("list", startArg, endArg, elements.size());
 				}
 				LispVal result = LispNil.INSTANCE;
@@ -6042,19 +6049,6 @@ public final class Environment implements Scope {
 			}
 			if (args.get(0) instanceof LispIntVector iv) {
 				return iv.copy();
-			}
-			if (args.get(0) instanceof LispCons || args.get(0) instanceof LispNil) {
-				List<LispVal> elements = new ArrayList<>();
-				LispVal cur = args.get(0);
-				while (cur instanceof LispCons cell) {
-					elements.add(cell.car());
-					cur = cell.cdr();
-				}
-				LispVal result = LispNil.INSTANCE;
-				for (int i = elements.size() - 1; i >= 0; i--) {
-					result = new LispCons(elements.get(i), result);
-				}
-				return result;
 			}
 			return subseq.body().apply(List.of(args.get(0), new LispInteger(0)));
 		}));

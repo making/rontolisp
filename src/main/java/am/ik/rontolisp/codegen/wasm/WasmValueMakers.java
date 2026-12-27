@@ -49,7 +49,7 @@ final class WasmValueMakers {
 
 	private Set<String> walked = Set.of();
 
-	private int walkDecoder = UNATTRIBUTED;
+	private Set<Integer> tableReaders = Set.of();
 
 	/**
 	 * Opens the unit every value noted until {@link #close} is credited to.
@@ -95,11 +95,11 @@ final class WasmValueMakers {
 	/**
 	 * Records the spellings a package walk makes at run time. No literal holds one.
 	 * @param spellings the spellings
-	 * @param decoder the function that makes them of the packed table, whichever asks
+	 * @param readers the functions that take a symbol out of the table that packs them
 	 */
-	void noteWalked(Set<String> spellings, int decoder) {
+	void noteWalked(Set<String> spellings, Set<Integer> readers) {
 		this.walked = spellings;
-		this.walkDecoder = decoder;
+		this.tableReaders = readers;
 	}
 
 	/**
@@ -145,7 +145,7 @@ final class WasmValueMakers {
 	 * The functions that hand out a spelling.
 	 * @param spelling the spelling
 	 * @return the functions whose bodies hold it ({@link #UNATTRIBUTED} for a literal
-	 * spelled outside any unit), and the package walk's decoder for one it makes
+	 * spelled outside any unit), and the readers of the package table for one it packs
 	 */
 	Set<Integer> spellers(String spelling) {
 		Set<Integer> literal = this.spellers.getOrDefault(spelling, Set.of());
@@ -153,7 +153,7 @@ final class WasmValueMakers {
 			return literal;
 		}
 		Set<Integer> all = new HashSet<>(literal);
-		all.add(this.walkDecoder);
+		all.addAll(this.tableReaders);
 		return all;
 	}
 
