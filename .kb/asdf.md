@@ -348,8 +348,9 @@ The table is baked whole; the marks give a compiled program the interpreter's or
   dropped (`%asdf-drop-instances`) where the last definer's load ends; the next `find-system` makes one.
 - **A top-level literal `find-system`** (`AsdfSystems.findSystemName`: alone, or a `defvar`'s /
   `defparameter`'s value) reads the definition and splices the definers that read loaded
-  (`LoadInliner.spliceFound`). Not with an `error-p`: that is a probe, and registering would turn
-  `(when (find-system "x" nil) (load-system "x"))` into the run-time load's error.
+  (`LoadInliner.spliceFound`). A name nothing defines is the call's `missing-component`; what the `.asd`'s
+  forms signal fails the compile, as a load's does. Not with an `error-p`: that is a probe, and registering
+  would turn `(when (find-system "x" nil) (load-system "x"))` into the run-time load's error.
 - **Residuals**: after a nested or computed `find-system` ahead of the load, the definers have not loaded,
   only that name is registered, and the object the program holds stays as made; ahead of an inline
   `defsystem` or a `load-asd` it answers the record where the interpreter finds nothing. A definer only

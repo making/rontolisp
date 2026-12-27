@@ -66,9 +66,11 @@ class LoadInlinerTest {
 				(defun systems () (asdf:registered-systems))
 				(asdf:load-system :sq)
 				(print (systems))""")).doesNotContain("%ASDF-NOTE-REGISTERED");
-		// The definition a literal find-system reads; one with an error-p only asks.
+		// The definition a literal find-system reads; one with an error-p only asks, and
+		// the call reports a system the file does not define.
 		assertThat(spliced.apply("(asdf:find-system :sq)")).contains("((\"sq\" :SYSTEM");
 		assertThat(spliced.apply("(asdf:find-system :sq nil)")).doesNotContain("((\"sq\" :SYSTEM");
+		assertThat(spliced.apply("(asdf:find-system :sq/none)")).contains("(ASDF:FIND-SYSTEM :SQ/NONE)");
 	}
 
 	@Test

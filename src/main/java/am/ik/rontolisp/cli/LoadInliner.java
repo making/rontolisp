@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -1029,7 +1030,7 @@ public final class LoadInliner {
 		}
 		AsdfSystems.LispSystem definition = readDefinition(name, ctx, requestBaseDir);
 		AsdfSystems.LispSystem system = AsdfSystems.resolveWeakDependencies(definition, ctx.systems(),
-				weakName -> searchFinds(weakName, definition.baseDir(), ctx));
+				weakName -> searchAsd(weakName, ctx.searchDirs(weakName, definition.baseDir()), ctx) != null);
 		ctx.loadingSystems().addLast(name);
 		// A system that declares :rontolisp-features has its OWN component files read
 		// with the target backend's features widened by that declaration (the static
@@ -1132,23 +1133,7 @@ public final class LoadInliner {
 		if (located == null) {
 			List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
 			AsdfSystems.LocatedAsd asd = locateAsd(name, searchDirs, ctx);
-			// The .asd runs in the build image, and each system it defines is registered
-			// the moment it is defined. .asd forms read upcased like all source;
-			// AsdfSystems matches clause keywords case-insensitively and coerce-names
-			// system designators.
-			LispEvaluator image = ctx.buildImage().image(ctx, searchDirs);
-			try {
-				AsdfSystems.loadAsd(asd.source(), asd.path(), ctx.features(), ctx.systemPackages(), image.asdImage(),
-						defined -> ctx.systems().putIfAbsent(defined.name(), defined));
-			}
-			catch (IllegalStateException | LispReadException ex) {
-				throw ex;
-			}
-			catch (RuntimeException ex) {
-				// What the file's own forms signalled, at compile time: name the file,
-				// as a defsystem the parse refuses does.
-				throw new IllegalStateException(asd.path() + ": " + ex.getMessage(), ex);
-			}
+			loadDefinitions(asd, searchDirs, ctx, defined -> ctx.systems().putIfAbsent(defined.name(), defined));
 			located = ctx.systems().get(name);
 			if (located == null) {
 				// A NAME/SUB of a :package-inferred-system: the .asd declares no
@@ -1167,15 +1152,32 @@ public final class LoadInliner {
 	/**
 	 * Splices what a top-level literal {@code (asdf:find-system NAME)} loads on the
 	 * interpreter: the {@code :defsystem-depends-on} systems the read of the definition
-	 * needs, and nothing of the system itself. A system no search finds is not
-	 * downloaded, and is the call's to report.
+	 * needs, and nothing of the system itself. A name nothing defines is the call's to
+	 * report, and is not downloaded.
 	 */
 	private static void spliceFound(String name, List<LispVal> out, Ctx ctx, @Nullable String requestBaseDir) {
-		if (BuiltinSystems.isBuiltin(name) || ShimLibraries.refusalReason(name, ctx.features()) != null
-				|| !ctx.systems().containsKey(name) && !searchFinds(name, requestBaseDir, ctx)) {
+		if (BuiltinSystems.isBuiltin(name) || ShimLibraries.refusalReason(name, ctx.features()) != null) {
 			return;
 		}
-		AsdfSystems.LispSystem system = readDefinition(name, ctx, requestBaseDir);
+		if (!ctx.systems().containsKey(AsdfSystems.primarySystemName(name))) {
+			List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
+			AsdfSystems.LocatedAsd asd = searchAsd(name, searchDirs, ctx);
+			if (asd != null) {
+				loadDefinitions(asd, searchDirs, ctx, defined -> ctx.systems().putIfAbsent(defined.name(), defined));
+			}
+		}
+		try {
+			AsdfSystems.inferPackageInferredSystems(name, ctx.systems(), ctx.systemPackages(), ctx.loader(),
+					ctx.features());
+		}
+		catch (IllegalStateException ex) {
+			// It points at no file of the primary system.
+			return;
+		}
+		AsdfSystems.LispSystem system = ctx.systems().get(name);
+		if (system == null) {
+			return;
+		}
 		for (String definer : system.defsystemDependsOn()) {
 			if (ctx.buildImage().hasLoaded(definer)) {
 				spliceDefiner(definer, system, out, ctx);
@@ -1249,17 +1251,13 @@ public final class LoadInliner {
 		config.parameter = parameter;
 	}
 
-	/**
-	 * Whether a {@code NAME.asd} is on the search path, from {@code baseDir} first: a
-	 * system's own directory for its {@code :weakly-depends-on}.
-	 */
-	private static boolean searchFinds(String name, @Nullable String baseDir, Ctx ctx) {
+	/** The {@code .asd} a search directory holds for a system; {@code null} for none. */
+	private static AsdfSystems.@Nullable LocatedAsd searchAsd(String name, List<String> searchDirs, Ctx ctx) {
 		try {
-			AsdfSystems.locate(name, ctx.searchDirs(name, baseDir), ctx.loader());
-			return true;
+			return AsdfSystems.locate(name, searchDirs, ctx.loader());
 		}
 		catch (AsdfSystems.SystemNotFoundException ex) {
-			return false;
+			return null;
 		}
 	}
 
@@ -1270,13 +1268,25 @@ public final class LoadInliner {
 	 */
 	private static void loadAsdFile(String path, Ctx ctx) {
 		AsdfSystems.LocatedAsd asd = AsdfSystems.readAsd(path, ctx.loader());
-		if (asd == null) {
-			return;
-		}
-		try {
-			AsdfSystems.loadAsd(asd.source(), asd.path(), ctx.features(), ctx.systemPackages(),
-					ctx.buildImage().image(ctx, ctx.searchDirs(null, SourceLoader.parentDir(path))).asdImage(),
+		if (asd != null) {
+			loadDefinitions(asd, ctx.searchDirs(null, SourceLoader.parentDir(path)), ctx,
 					defined -> ctx.systems().put(defined.name(), defined));
+		}
+	}
+
+	/**
+	 * Runs a {@code .asd} in the build image, registering each system the moment it is
+	 * defined. Its forms read upcased like all source; {@link AsdfSystems} matches clause
+	 * keywords case-insensitively and coerce-names system designators. What the file's
+	 * own forms signal, at compile time, names the file, as a {@code defsystem} the parse
+	 * refuses does.
+	 */
+	private static void loadDefinitions(AsdfSystems.LocatedAsd asd, List<String> searchDirs, Ctx ctx,
+			Consumer<AsdfSystems.LispSystem> register) {
+		LispEvaluator image = ctx.buildImage().image(ctx, searchDirs);
+		try {
+			AsdfSystems.loadAsd(asd.source(), asd.path(), ctx.features(), ctx.systemPackages(), image.asdImage(),
+					register);
 		}
 		catch (IllegalStateException | LispReadException ex) {
 			throw ex;
