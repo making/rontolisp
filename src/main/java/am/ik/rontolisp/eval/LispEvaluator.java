@@ -10240,6 +10240,10 @@ public final class LispEvaluator {
 			return;
 		}
 		this.specialVars.add(name.name());
+		if (LispNames.DEFCONSTANT.equals(op.name())) {
+			// constantp knows the name from here on, its value unread (CLHS 3.2.3.1).
+			this.globalEnv.markConstant(name.name());
+		}
 		// (defvar name) with no value form leaves the name unbound; defvar assigns only
 		// when unbound, defparameter/defconstant always (re)assign.
 		boolean force = !LispNames.DEFVAR.equals(op.name());

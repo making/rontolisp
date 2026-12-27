@@ -82,6 +82,8 @@ cl-ansi-text) signalled while user constants were unknown.
 - Interpreter: no expansion (a per-site memo would freeze the set before a later
   `defconstant`); the built-in function in `eval/Environment` answers from
   `Environment.markConstant`, set by `evalDefconstant`.
+- A macro of the program that asks while a call of it expands knows the `defconstant` forms above it
+  (`LispEvaluator.registerLazyGlobal` marks the name, the value unevaluated; ANSI `constantp.6`).
 - Difference: a compiled program knows a `defconstant` that has not run yet; the interpreter
   only the ones evaluated so far.
 

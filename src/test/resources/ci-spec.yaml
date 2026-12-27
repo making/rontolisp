@@ -34328,12 +34328,16 @@ cases:
       (defconstant +ci-cp-k+ (list 1 2))
       (print (list (constantp '+ci-cp-k+) (ci-cp-p '+ci-cp-k+) (funcall #'constantp '+ci-cp-k+)
                    (ci-cp-p '+ci-cp-unknown+)))
+      ;; to a macro of the program too, asked while a call of it expands
+      (defmacro ci-cp-kind (form &environment env) (if (constantp form env) :constant :computed))
+      (print (list (ci-cp-kind +ci-cp-k+) (ci-cp-kind ci-cp-unknown)))
     expected: |
       (T T)
       (NIL NIL)
       (T NIL T)
       (T NIL)
       (T T T NIL)
+      (:CONSTANT :COMPUTED)
   - name: streamp
     source: |
       (princ (with-output-to-string (s) (princ (streamp s) s)))
