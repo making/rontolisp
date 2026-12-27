@@ -10784,6 +10784,29 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun("(print (stringp (read-line)))", "hello\n")).isEqualTo("T");
 	}
 
+	@Test
+	void compileAndRunReadLineTDesignatesTerminalIoWhenAnotherPackageShadowsReadLine() throws Exception {
+		// A package's own READ-LINE is another symbol: it must not stop the terminal-io
+		// resolution of the cl read-line calls elsewhere in the program.
+		String code = """
+				(defpackage #:rl-shadow (:use #:cl) (:shadow #:read-line))
+				(in-package #:rl-shadow)
+				(defun read-line (x) (list :own x))
+				(print (read-line 3))
+				(in-package #:cl-user)
+				(defun rl-terminal (in thunk)
+				  (let* ((out (make-string-output-stream))
+				         (*terminal-io* (make-two-way-stream (make-string-input-stream in) out)))
+				    (list (funcall thunk) (get-output-stream-string out) (streamp *standard-input*))))
+				(print (rl-terminal "efg" (lambda () (list (read-line t) (read-char t nil :eof)))))
+				(print (rl-terminal "efg" (lambda ()
+				         (with-input-from-string (s "xy")
+				           (read-char s) (unread-char #\\y s) (list (read-char s) (read-line t))))))
+				""";
+		assertThat(compileAndRun(code, "stdin\\n"))
+			.isEqualTo("(:OWN 3)\n((\"efg\" :EOF) \"\" T)\n((#\\y \"efg\") \"\" T)");
+	}
+
 	// === read ===
 
 	@Test
