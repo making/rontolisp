@@ -4,23 +4,30 @@ Difficulty: Low
 
 Every CLHS 22.3 directive is there, in the static expansion and in the run-time renderer
 (`.kb/format.md`; the two agree, `FormatRendererTest.staticAndRuntimeRenderingAgree`). What the
-2026-12-25 run of the ANSI printer chapter (suite `ca06bd9`) and probes against SBCL 2.2.9 still
-find, the same on all four backends:
+ANSI printer chapter (suite `ca06bd9`, 2026-12-25) and probes against SBCL 2.2.9 (2026-12-27: 1,632
+rows of `~F`, `~$`, `~E`, `~G` and the radix directives, literal and run-time control) still find,
+the same on all four backends:
 
 | shape | ANSI tests |
 |---|---|
-| `~b` / `~o` / `~x` / `~nr` of a ratio print it in decimal: `(format nil "~b" 3/5)` is `3/5`, SBCL `11/101`; `~3r` `10/12` | `format.b.18`-`.21` |
-| `~/name/` calls the function without the directive's prefix parameters: `~3@/f/` passes 4 arguments, SBCL 5 (`3` last). `~3@/pprint-tabular/` loses its column width to it | `format./.16`/`.18`/`.19` |
-| `~w,dF` where the leading zero does not fit: `~3,2F` of `1/2` is `0.50`, SBCL `.50`; `~4,2@F` `+0.50`, `+.50` | `format.f.13`-`.16` |
-| the name of a control character: `(char-name (code-char 1))` is `U+0001`, SBCL `Soh`; `~:c`, `~@c` and `prin1` write the character itself | `format.c.4a`/`.6`/`.6a` |
+| the name of a control character: `(char-name (code-char 1))` is `U+0001`, SBCL `Soh`; `~:c`, `~@c` and `prin1` write the character itself. `char-name` also differs past 127 (SBCL `C80`, Unicode names) | `format.c.4a`/`.6`/`.6a` |
 | `~C`, `~A`, `~S` over every code below #x10000 stop at a lone surrogate (`.kb/error-handling.md`, "What still traps in EH mode") | `format.a.8`, `format.s.8`, `formatter.c.1a`/`.2a`/`.4a` |
 | `*print-circle*` in a logical block (`.todo/041`) | `format.logical-block.circle.1`/`.2` |
 
 `format.f.5`/`.8`/`.45`/`.46` are no gap: SBCL answers `1.` for `~2f` of 1 too.
 
-No ANSI test:
+No ANSI test, most useful first:
 
-- **`~,dE` is wrong from `d` = 18 on, silently**: `~,18e` of `1.5d0` is `1.000000000000000000e+1`, `~,19e`
-  `-.12670116110564327424e+0`; wanted `1.5` padded with zeros. The scaled mantissa leaves 64 bits. Take 17
-  significant digits and pad.
-- The digit count of a static `~E` has to be a literal.
+- `~w,dE` keeps the zero before the point where `w` does not hold it: `~5,2e` of 0.0 is `0.00e+0`,
+  `~5,2,,0e` of 0.5 `0.50e+0`; SBCL `.00e+0`, `.50e+0` (from 17 digits on both agree).
+- `~:$` prints the sign against the digits, SBCL before the padding (CLHS 22.3.3.4): `~2,,8:$` of -1/2
+  is `   -0.50`, SBCL `-   0.50`.
+- `~,dF`/`~$` of a value whose product with `10^d` rounds onto a tie: `~,1F` of 0.95 is `1.0`, the
+  value is below the tie and SBCL prints `0.9`; a tie itself goes to even (`~,0F` of 2.5 `2.`, SBCL
+  `3.`). `_fixed_dec` has no exact arithmetic to decide it with. `-0.0` prints unsigned (SBCL `-0.00`).
+- `~,dF`/`~$` of an infinity prints a saturated number (`~,2F`: `92233720368547758.07`), where `~F`
+  and `~E` print it as `~A` does, as SBCL's `~,dF` does (its `~$` signals).
+- `~b`/`~o`/`~x`/`~nR` of a complex prints its parts in decimal: `~b` of `#c(1 2)`, SBCL `#C(1 10)`.
+- Size: the undeclared integer arithmetic of `format-float.lisp` brings the bignum and ratio runtime
+  (`FUNC_LIMB_*`, `FUNC_RAT_*`) into a program that spells only `~f` or `~e`, about 0.5 of 12.3 KB and
+  2.0 of 14.7 KB P1 (2026-12-28). Declaring one argument a double took 1.7 KB off the `~f` one.

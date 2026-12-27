@@ -57,7 +57,7 @@ abstract class AbstractLispCompileMojo extends AbstractMojo {
 	@Parameter(property = "rontolisp.optimize", defaultValue = "default")
 	private String optimize = "default";
 
-	/** {@code --no-prune}: keep every definition, reachable or not. */
+	/** {@code --no-prune}: keep every spliced library definition. */
 	@Parameter(property = "rontolisp.noPrune", defaultValue = "false")
 	private boolean noPrune;
 

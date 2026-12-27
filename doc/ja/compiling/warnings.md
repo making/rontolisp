@@ -28,10 +28,6 @@ $ rontolisp counts.lisp -o Counts.class
 counts.lisp:3:9: warning: Function expects 2 arguments, got 1; compiled as a call-time program-error
 ```
 
-検査されるのはコンパイルされるコードだけです。プログラムのどこからも到達しない定義は
-[取り除かれる](wasm.md#optimize-tree-shaking)ため、警告も出ません。`--no-prune` を付けると
-すべての定義がコンパイルされ、検査されます。
-
 ## コンパイルを失敗させる (`--warnings-as-errors`)
 
 `--warnings-as-errors` を付けると、そうしたコンパイルは失敗します。警告はすべて表示され、

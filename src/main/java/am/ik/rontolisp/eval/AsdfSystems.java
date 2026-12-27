@@ -383,6 +383,31 @@ public final class AsdfSystems {
 	}
 
 	/**
+	 * The system a top-level form takes to be there: {@code (asdf:find-system NAME)} with
+	 * a literal name, alone or as the value of a {@code defvar} or {@code defparameter}.
+	 * A call with an {@code error-p} is a probe, whose answer decides what the program
+	 * does next, and is left to the run time like a computed name.
+	 * @param form the form to inspect
+	 * @return the literal system name, or {@code null} for any other form
+	 */
+	@Nullable public static String findSystemName(LispVal form) {
+		LispVal call = form;
+		if ((operatorMemberIs(form, LispNames.DEFVAR) || operatorMemberIs(form, LispNames.DEFPARAMETER))
+				&& form instanceof LispCons definition && definition.isProperList()) {
+			List<LispVal> items = definition.toList();
+			call = items.size() < 3 ? LispNil.INSTANCE : items.get(2);
+		}
+		if (!(call instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
+				|| !isAsdfMember(op, LispNames.FIND_SYSTEM) || !cons.isProperList() || cons.toList().size() != 2) {
+			return null;
+		}
+		LispVal name = cons.toList().get(1);
+		boolean literal = name instanceof LispString || name instanceof LispSymbol symbol && symbol.isKeyword()
+				|| quotedOperation(name) != null;
+		return literal ? designator(LispNames.ASDF_FIND_SYSTEM, name) : null;
+	}
+
+	/**
 	 * The systems a top-level form that is one more way of saying {@code load-system}
 	 * asks for: {@code (asdf:oos 'asdf:load-op NAME)} and {@code asdf:operate} with
 	 * {@code load-op} or {@code load-source-op}, {@code asdf:load-systems},

@@ -67,7 +67,10 @@
         (cons "0" (%string-concat (%fmt-float-zeros (- 0 ip)) dg)))))
 
 ;;; NaN and the infinities have no digits: they print as the printer prints them.
-(defun %fmt-float-finite-p (a) (= (- a a) 0.0))
+;;; Without the declaration a program spelling only ~F carries generic subtraction.
+(defun %fmt-float-finite-p (a)
+  (declare (type double-float a))
+  (= (- a a) 0.0))
 
 ;;; ------------------------------------------- ~E without a digit count, and ~G
 
@@ -232,10 +235,11 @@
      (%fmt-float-join sign (car p) (if (= (length (cdr p)) 0) "0" (cdr p)) nil)
      suffix)))
 
-;;; ~E with neither w nor d: the literal expansion's call there, what
-;;; %fmt-exp-field prints. Every digit is printed (zero as 0.0), so nothing
-;;; rounds and a program spelling only this directive carries no rounding.
-(defun %fmt-exp-free (x e k marker at)
+;;; ~E with no w, and no d or one every digit of a double fits in (at least 17
+;;; significant digits, k <= d): the literal expansion's call there, what
+;;; %fmt-exp-field prints. Every digit is printed (zero as 0.0 without d), so
+;;; nothing rounds and a program spelling only this directive carries no rounding.
+(defun %fmt-exp-free (x d e k marker at)
   (if (not (realp x))
       (%princ-piece x)
       (let ((dc (%fmt-float-decode x at)))
@@ -244,9 +248,9 @@
             (let* ((dg (car dc))
                    (k1 (if (integerp k) k 1))
                    (f
-                    (if (= (length dg) 0)
+                    (if (and (null d) (= (length dg) 0))
                         0
-                        (%fmt-exp-places dg (nth 3 dc) nil nil k1))))
+                        (%fmt-exp-places dg (nth 3 dc) nil d k1))))
               (%fmt-exp-free-text
                (%fmt-float-pad-digits dg (+ (if (= (length dg) 0) 0 k1) f)) f
                (nth 3 dc)

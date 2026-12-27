@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -24,6 +25,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.WitImportDirective;
+import am.ik.rontolisp.eval.AsdfRegistryMarks;
 import am.ik.rontolisp.eval.AsdfRuntimeLibrary;
 import am.ik.rontolisp.eval.AsdfSystems;
 import am.ik.rontolisp.eval.BuiltinSystems;
@@ -89,7 +91,9 @@ import org.jspecify.annotations.Nullable;
  * from a prior {@code defsystem}, or by locating {@code NAME.asd} in the directory of the
  * loading file and then on the system search path -- and splices its dependency systems
  * and component files in order, exactly like a chain of {@code load}s. Loading the same
- * system twice is a no-op (like {@code require}). The handling lives inside this
+ * system twice is a no-op (like {@code require}). A top-level literal
+ * {@code (asdf:find-system NAME)} reads the definition the same way, splices only the
+ * systems that read loaded, and stays in the program. The handling lives inside this
  * recursion rather than as a separate pass so that a loaded file can call
  * {@code asdf:load-system} and a spliced component file can {@code load}/{@code require}
  * its own companions.
@@ -285,7 +289,7 @@ public final class LoadInliner {
 				new java.util.LinkedHashSet<>(), new ArrayDeque<>(), new ArrayList<>(systemPath), new ArrayList<>(),
 				new ArrayList<>(), new SourceRegistryConfig(), features, dists,
 				new java.util.concurrent.atomic.AtomicInteger(), baseDir, standards, new BuildImage(features),
-				new Reading(features));
+				new Reading(features), new Registrations());
 		FormSource program = entry.open(ctx, result);
 		if (entryFile == null) {
 			expandInto(program, result, ctx, new Origin(baseDir, null, null));
@@ -313,7 +317,7 @@ public final class LoadInliner {
 		// table): spliced when the folded program still references any runtime asdf
 		// name -- after the folder, so a program whose only asdf use folded away pays
 		// nothing. See AsdfRuntimeLibrary.
-		return AsdfRuntimeLibrary.process(result, ctx.systems(), ctx.loadedSystems());
+		return AsdfRuntimeLibrary.process(result, ctx.systems(), ctx.loadedSystems(), ctx.registrations().found);
 	}
 
 	/**
@@ -327,22 +331,23 @@ public final class LoadInliner {
 	 * features for loaded files, the dist downloader and how many {@code ql:quickload}s
 	 * are splicing (while one is, a system no search directory holds is downloaded where
 	 * it is first needed), the entry source's directory (the base every path in the
-	 * spliced program is resolved against once this pass has flattened it), and the build
-	 * image {@code .asd} files are loaded into.
+	 * spliced program is resolved against once this pass has flattened it), the build
+	 * image {@code .asd} files are loaded into, and where the program has registered its
+	 * systems.
 	 */
 	private record Ctx(SourceLoader loader, Deque<String> loading, Set<String> provided,
 			Map<String, AsdfSystems.LispSystem> systems, Map<String, String> systemPackages, Set<String> loadedSystems,
 			Deque<String> loadingSystems, List<String> systemPath, List<String> distDirs, List<String> centralRegistry,
 			SourceRegistryConfig sourceRegistry, Features features, DistClient dists,
 			java.util.concurrent.atomic.AtomicInteger quickloadDepth, @Nullable String entryBaseDir,
-			SourceStandards standards, BuildImage buildImage, Reading reading) {
+			SourceStandards standards, BuildImage buildImage, Reading reading, Registrations registrations) {
 
 		/** This state, its registries shared, reading with {@code features}. */
 		Ctx readingWith(Features features) {
 			return new Ctx(this.loader, this.loading, this.provided, this.systems, this.systemPackages,
 					this.loadedSystems, this.loadingSystems, this.systemPath, this.distDirs, this.centralRegistry,
 					this.sourceRegistry, features, this.dists, this.quickloadDepth, this.entryBaseDir, this.standards,
-					this.buildImage, this.reading);
+					this.buildImage, this.reading, this.registrations);
 		}
 
 		/**
@@ -386,6 +391,42 @@ public final class LoadInliner {
 		private AsdfSystems.SourceRegistry registry = AsdfSystems.SourceRegistry.DEFAULT;
 
 		private LispVal parameter = LispNil.INSTANCE;
+
+	}
+
+	/**
+	 * Which systems the program has registered so far, where the interpreter registers
+	 * them ({@link AsdfRegistryMarks}).
+	 */
+	private static final class Registrations {
+
+		/** The systems a mark stands for already. */
+		private final Set<String> marked = new HashSet<>();
+
+		/** The systems a literal {@code find-system} reads the definition of. */
+		private final Set<String> found = new java.util.LinkedHashSet<>();
+
+		/**
+		 * The first system the file being read has not defined yet, while the program
+		 * loads what the read of it loads.
+		 */
+		@Nullable private String pending;
+
+		/** Marks the systems registered since the last mark. */
+		void mark(Map<String, AsdfSystems.LispSystem> systems, List<LispVal> out) {
+			List<String> names = new ArrayList<>();
+			for (String name : systems.keySet()) {
+				if (name.equals(this.pending)) {
+					break;
+				}
+				if (this.marked.add(name)) {
+					names.add(name);
+				}
+			}
+			if (!names.isEmpty()) {
+				out.add(AsdfRegistryMarks.registered(names));
+			}
+		}
 
 	}
 
@@ -571,6 +612,12 @@ public final class LoadInliner {
 			return built;
 		}
 
+		/** Whether a definition read so far, or a build action, loaded the system. */
+		boolean hasLoaded(String name) {
+			LispEvaluator built = this.image;
+			return built != null && built.hasLoadedSystem(name);
+		}
+
 	}
 
 	/**
@@ -623,6 +670,7 @@ public final class LoadInliner {
 								.resolve(designator, definers, ownClasses);
 						});
 				ctx.systems().put(system.name(), system);
+				ctx.registrations().mark(ctx.systems(), out);
 				out.add(quotedSymbol(system.name()));
 				continue;
 			}
@@ -640,6 +688,13 @@ public final class LoadInliner {
 					spliceSystem(name, out, ctx, baseDir);
 					out.add(quotedSymbol(name));
 				}
+				continue;
+			}
+			String foundSystem = AsdfSystems.findSystemName(form);
+			if (foundSystem != null) {
+				// What the search loads is spliced, and the call stays for its answer.
+				spliceFound(foundSystem, out, ctx, baseDir);
+				out.add(form);
 				continue;
 			}
 			String madeSystem = AsdfSystems.makeSystemName(form);
@@ -729,6 +784,7 @@ public final class LoadInliner {
 				// reads
 				// one; any other path stays the call the run-time seam refuses.
 				loadAsdFile(SourceLoader.resolve(baseDir, foldedAsd), ctx);
+				ctx.registrations().mark(ctx.systems(), out);
 				out.add(LispTrue.INSTANCE);
 				continue;
 			}
@@ -968,45 +1024,13 @@ public final class LoadInliner {
 			out.add(beginSystem(name));
 			out.addAll(BuiltinSystems.forms(name, ctx.features()));
 			out.add(marker(LispNames.END_SYSTEM));
+			out.add(AsdfRegistryMarks.loaded(name));
 			ctx.loadedSystems().add(name);
 			return;
 		}
-		AsdfSystems.LispSystem located = ctx.systems().get(name);
-		if (located == null) {
-			List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
-			AsdfSystems.LocatedAsd asd = locateAsd(name, searchDirs, ctx);
-			// The .asd runs in the build image, and each system it defines is registered
-			// the moment it is defined. .asd forms read upcased like all source;
-			// AsdfSystems matches clause keywords case-insensitively and coerce-names
-			// system designators.
-			LispEvaluator image = ctx.buildImage().image(ctx, searchDirs);
-			try {
-				AsdfSystems.loadAsd(asd.source(), asd.path(), ctx.features(), ctx.systemPackages(), image.asdImage(),
-						defined -> ctx.systems().putIfAbsent(defined.name(), defined));
-			}
-			catch (IllegalStateException | LispReadException ex) {
-				throw ex;
-			}
-			catch (RuntimeException ex) {
-				// What the file's own forms signalled, at compile time: name the file,
-				// as a defsystem the parse refuses does.
-				throw new IllegalStateException(asd.path() + ": " + ex.getMessage(), ex);
-			}
-			located = ctx.systems().get(name);
-			if (located == null) {
-				// A NAME/SUB of a :package-inferred-system: the .asd declares no
-				// components, so the name is answered from the file it points at.
-				AsdfSystems.inferPackageInferredSystems(name, ctx.systems(), ctx.systemPackages(), ctx.loader(),
-						ctx.features());
-				located = ctx.systems().get(name);
-			}
-			if (located == null) {
-				throw new IllegalStateException(asd.path() + " does not define system '" + name + "'");
-			}
-		}
-		AsdfSystems.LispSystem definition = located;
-		AsdfSystems.LispSystem system = AsdfSystems.resolveWeakDependencies(located, ctx.systems(),
-				weakName -> searchFinds(weakName, definition, ctx));
+		AsdfSystems.LispSystem definition = readDefinition(name, ctx, requestBaseDir);
+		AsdfSystems.LispSystem system = AsdfSystems.resolveWeakDependencies(definition, ctx.systems(),
+				weakName -> searchAsd(weakName, ctx.searchDirs(weakName, definition.baseDir()), ctx) != null);
 		ctx.loadingSystems().addLast(name);
 		// A system that declares :rontolisp-features has its OWN component files read
 		// with the target backend's features widened by that declaration (the static
@@ -1024,8 +1048,9 @@ public final class LoadInliner {
 			// so they precede the system's own dependencies (they are not sideway
 			// dependencies of it -- component-sideway-dependencies never lists them).
 			for (String dependency : system.defsystemDependsOn()) {
-				spliceSystem(dependency, out, ctx, system.baseDir());
+				spliceDefiner(dependency, system, out, ctx);
 			}
+			ctx.registrations().mark(ctx.systems(), out);
 			for (String dependency : system.dependsOn()) {
 				// A dependency's .asd most likely sits next to this system's (or on the
 				// search path), so its directory becomes the first search entry.
@@ -1085,6 +1110,7 @@ public final class LoadInliner {
 			ctx.loadingSystems().removeLast();
 		}
 		out.add(marker(LispNames.END_SYSTEM));
+		out.add(AsdfRegistryMarks.loaded(name));
 		ctx.loadedSystems().add(name);
 		if ("clack".equals(name)) {
 			// The compile paths must carry the rontolisp handler backend EAGERLY: clack
@@ -1096,6 +1122,91 @@ public final class LoadInliner {
 			// them there.
 			spliceSystem(LispNames.CLACK_HANDLER_RONTOLISP_SYSTEM, out, ctx, requestBaseDir);
 		}
+	}
+
+	/**
+	 * The definition of a system: the registered one, or the one its {@code .asd} gives,
+	 * searched for from the directory of the file asking.
+	 */
+	private static AsdfSystems.LispSystem readDefinition(String name, Ctx ctx, @Nullable String requestBaseDir) {
+		AsdfSystems.LispSystem located = ctx.systems().get(name);
+		if (located == null) {
+			List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
+			AsdfSystems.LocatedAsd asd = locateAsd(name, searchDirs, ctx);
+			loadDefinitions(asd, searchDirs, ctx, defined -> ctx.systems().putIfAbsent(defined.name(), defined));
+			located = ctx.systems().get(name);
+			if (located == null) {
+				// A NAME/SUB of a :package-inferred-system: the .asd declares no
+				// components, so the name is answered from the file it points at.
+				AsdfSystems.inferPackageInferredSystems(name, ctx.systems(), ctx.systemPackages(), ctx.loader(),
+						ctx.features());
+				located = ctx.systems().get(name);
+			}
+			if (located == null) {
+				throw new IllegalStateException(asd.path() + " does not define system '" + name + "'");
+			}
+		}
+		return located;
+	}
+
+	/**
+	 * Splices what a top-level literal {@code (asdf:find-system NAME)} loads on the
+	 * interpreter: the {@code :defsystem-depends-on} systems the read of the definition
+	 * needs, and nothing of the system itself. A name nothing defines is the call's to
+	 * report, and is not downloaded.
+	 */
+	private static void spliceFound(String name, List<LispVal> out, Ctx ctx, @Nullable String requestBaseDir) {
+		if (BuiltinSystems.isBuiltin(name) || ShimLibraries.refusalReason(name, ctx.features()) != null) {
+			return;
+		}
+		if (!ctx.systems().containsKey(AsdfSystems.primarySystemName(name))) {
+			List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
+			AsdfSystems.LocatedAsd asd = searchAsd(name, searchDirs, ctx);
+			if (asd != null) {
+				loadDefinitions(asd, searchDirs, ctx, defined -> ctx.systems().putIfAbsent(defined.name(), defined));
+			}
+		}
+		try {
+			AsdfSystems.inferPackageInferredSystems(name, ctx.systems(), ctx.systemPackages(), ctx.loader(),
+					ctx.features());
+		}
+		catch (IllegalStateException ex) {
+			// It points at no file of the primary system.
+			return;
+		}
+		AsdfSystems.LispSystem system = ctx.systems().get(name);
+		if (system == null) {
+			return;
+		}
+		for (String definer : system.defsystemDependsOn()) {
+			if (ctx.buildImage().hasLoaded(definer)) {
+				spliceDefiner(definer, system, out, ctx);
+			}
+		}
+		ctx.registrations().mark(ctx.systems(), out);
+		ctx.registrations().found.add(name);
+	}
+
+	/**
+	 * Splices a {@code :defsystem-depends-on} of a system. When the read of the
+	 * definition loaded it, it ran before the file registered the systems it defines
+	 * behind that point.
+	 */
+	private static void spliceDefiner(String definer, AsdfSystems.LispSystem system, List<LispVal> out, Ctx ctx) {
+		Registrations registrations = ctx.registrations();
+		String pending = registrations.pending;
+		if (ctx.buildImage().hasLoaded(definer)) {
+			boolean behind = false;
+			for (AsdfSystems.LispSystem registered : ctx.systems().values()) {
+				if (behind && Objects.equals(registered.metadata().sourceFile(), system.metadata().sourceFile())) {
+					registrations.pending = registered.name();
+					break;
+				}
+				behind |= registered.name().equals(definer);
+			}
+		}
+		spliceSystem(definer, out, ctx, system.baseDir());
+		registrations.pending = pending;
 	}
 
 	/**
@@ -1140,17 +1251,13 @@ public final class LoadInliner {
 		config.parameter = parameter;
 	}
 
-	/**
-	 * Whether a {@code NAME.asd} is on the search path, from a system's own directory
-	 * first: the answer to its {@code :weakly-depends-on}.
-	 */
-	private static boolean searchFinds(String name, AsdfSystems.LispSystem system, Ctx ctx) {
+	/** The {@code .asd} a search directory holds for a system; {@code null} for none. */
+	private static AsdfSystems.@Nullable LocatedAsd searchAsd(String name, List<String> searchDirs, Ctx ctx) {
 		try {
-			AsdfSystems.locate(name, ctx.searchDirs(name, system.baseDir()), ctx.loader());
-			return true;
+			return AsdfSystems.locate(name, searchDirs, ctx.loader());
 		}
 		catch (AsdfSystems.SystemNotFoundException ex) {
-			return false;
+			return null;
 		}
 	}
 
@@ -1161,13 +1268,25 @@ public final class LoadInliner {
 	 */
 	private static void loadAsdFile(String path, Ctx ctx) {
 		AsdfSystems.LocatedAsd asd = AsdfSystems.readAsd(path, ctx.loader());
-		if (asd == null) {
-			return;
-		}
-		try {
-			AsdfSystems.loadAsd(asd.source(), asd.path(), ctx.features(), ctx.systemPackages(),
-					ctx.buildImage().image(ctx, ctx.searchDirs(null, SourceLoader.parentDir(path))).asdImage(),
+		if (asd != null) {
+			loadDefinitions(asd, ctx.searchDirs(null, SourceLoader.parentDir(path)), ctx,
 					defined -> ctx.systems().put(defined.name(), defined));
+		}
+	}
+
+	/**
+	 * Runs a {@code .asd} in the build image, registering each system the moment it is
+	 * defined. Its forms read upcased like all source; {@link AsdfSystems} matches clause
+	 * keywords case-insensitively and coerce-names system designators. What the file's
+	 * own forms signal, at compile time, names the file, as a {@code defsystem} the parse
+	 * refuses does.
+	 */
+	private static void loadDefinitions(AsdfSystems.LocatedAsd asd, List<String> searchDirs, Ctx ctx,
+			Consumer<AsdfSystems.LispSystem> register) {
+		LispEvaluator image = ctx.buildImage().image(ctx, searchDirs);
+		try {
+			AsdfSystems.loadAsd(asd.source(), asd.path(), ctx.features(), ctx.systemPackages(), image.asdImage(),
+					register);
 		}
 		catch (IllegalStateException | LispReadException ex) {
 			throw ex;

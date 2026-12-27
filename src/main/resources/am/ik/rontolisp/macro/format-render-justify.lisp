@@ -64,19 +64,21 @@
            (k 0)
            (first t))
       (when before
-        (setq acc (%fmt-repeat pad (+ base (if (>= k wide) 1 0))))
+        (setq acc (%fmt-float-repeat pad (+ base (if (>= k wide) 1 0))))
         (setq k 1))
       (dolist (s texts)
         (if first
             (setq first nil)
             (progn
               (setq acc
-               (%fmt-cat acc (%fmt-repeat pad (+ base (if (>= k wide) 1 0)))))
+                    (%fmt-cat acc
+                     (%fmt-float-repeat pad (+ base (if (>= k wide) 1 0)))))
               (setq k (+ k 1))))
         (setq acc (%fmt-cat acc s)))
       (if at
           (setq acc
-                (%fmt-cat acc (%fmt-repeat pad (+ base (if (>= k wide) 1 0))))))
+                (%fmt-cat acc
+                 (%fmt-float-repeat pad (+ base (if (>= k wide) 1 0))))))
       acc)))
 
 ;;; Whether ctrl[pos, end) spells ~W, ~_, ~I, ~:T or a logical block.

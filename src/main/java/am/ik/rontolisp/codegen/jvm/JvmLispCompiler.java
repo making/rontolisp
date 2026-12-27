@@ -22,7 +22,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
-import am.ik.rontolisp.compiler.AssertPlaces;
+import am.ik.rontolisp.compiler.CorrectablePlaces;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
 import am.ik.rontolisp.compiler.MarkerColonNames;
 import am.ik.rontolisp.compiler.ToplevelStatements;
@@ -1508,7 +1508,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// conditions reach it, on top of its own (their runtime defuns are theirs).
 		boolean restartMode = LispMacroExpander.usesRestartSystem(program) || linksMode(JvmLinkage.Mode.RESTART);
 		if (restartMode) {
-			program = AssertPlaces.process(program);
+			program = CorrectablePlaces.process(program);
 		}
 		// Whether signal needs the clause-type match at the signal point (the program
 		// both signals and establishes a handler-case). Decided on the SURFACE program

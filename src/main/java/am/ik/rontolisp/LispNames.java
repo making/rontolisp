@@ -7487,6 +7487,16 @@ public final class LispNames {
 	public static final String ASDF_SYSTEM_OP = "%ASDF-SYSTEM-OP";
 
 	/**
+	 * Internal marker {@code (%asdf-registry-mark :registered "SYSTEM"...)} or
+	 * {@code (%asdf-registry-mark :loaded "SYSTEM")} inserted by {@code LoadInliner}
+	 * where the interpreter registers the systems of a definition and where a system's
+	 * load ends. {@code AsdfRuntimeLibrary.process} lowers the marks a form ahead of them
+	 * can observe and drops the others ({@code eval.AsdfRegistryMarks}). Consumed by the
+	 * resolver like {@link #BEGIN_FILE} as the backstop.
+	 */
+	public static final String ASDF_REGISTRY_MARK = "%ASDF-REGISTRY-MARK";
+
+	/**
 	 * The interpreter's ASDF registry seams, which its {@code asdf-search.lisp} and
 	 * {@code asdf.lisp} call: the record and names of the declared systems, the search
 	 * path and a search along it, the inference, notation, location and clearing of a
@@ -12413,9 +12423,9 @@ public final class LispNames {
 	public static final String FMT_EXP_FIELD = "%FMT-EXP-FIELD";
 
 	/**
-	 * {@code (%fmt-exp-free x e k exponentchar at)}: {@code ~E} with neither a width nor
-	 * a digit count, where nothing rounds -- the literal expansion's call there
-	 * ({@code macro/format-float.lisp}).
+	 * {@code (%fmt-exp-free x d e k exponentchar at)}: {@code ~E} without a width, and
+	 * without a digit count or with one past a double's digits, where nothing rounds --
+	 * the literal expansion's call there ({@code macro/format-float.lisp}).
 	 */
 	public static final String FMT_EXP_FREE = "%FMT-EXP-FREE";
 
@@ -12425,6 +12435,13 @@ public final class LispNames {
 	 * call there ({@code macro/format-float.lisp}).
 	 */
 	public static final String FMT_GENERAL_FREE = "%FMT-GENERAL-FREE";
+
+	/**
+	 * {@code (%fmt-radix-text x base)}: a rational's digits in {@code base}, a ratio's
+	 * numerator and denominator, any other object's {@code ~A} text
+	 * ({@code macro/format-radix.lisp}). Both {@code format} paths call it.
+	 */
+	public static final String FMT_RADIX_TEXT = "%FMT-RADIX-TEXT";
 
 	/**
 	 * {@code (%fmt-fixed-field x w k overflowchar padchar at)}: {@code ~F} without a

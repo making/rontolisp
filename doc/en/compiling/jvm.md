@@ -212,19 +212,14 @@ bisecting a suspected shaker bug by asking whether the unshaken class behaves
 differently. A program whose functions are reached only through a name the
 compiler cannot read needs `--dynamic`, as above.
 
-Independently of the level, compilation drops the definitions your program never
-reaches before it compiles anything: those of the libraries it splices in (`linalg:`,
-`vec:`, JSON, URL, `equalp`/`string<`), of every system loaded with
-[`asdf:load-system` / `ql:quickload`](../guides/asdf-systems.md), and your own, a
-`load`ed file's included. A function, variable or constant that nothing reachable
-mentions -- by name anywhere in the source, including quoted symbols and string
-literals -- is not compiled in, and so [not checked](warnings.md) either. A variable whose
-initial value does more than make a value stays.
-
-Your own definitions all stay in a program whose reachable code can make a name while it
-runs: it reads or evaluates (`read`, `eval`), makes a symbol of a string it computes
-(`intern`), or walks a package (`do-symbols`). `(funcall (intern (string-upcase
-(read-line))))` finds every function you define.
+Independently of the level, compilation always tree-shakes the libraries it
+splices in: the bundled Lisp-source ones (`linalg:`, `vec:`, JSON, URL,
+`equalp`/`string<`) and every system loaded with
+[`asdf:load-system` / `ql:quickload`](../guides/asdf-systems.md). A function,
+variable or constant your program never mentions -- by name anywhere in the
+source, including quoted symbols and string literals -- is not compiled in. Your
+own code is never pruned, and neither is anything a `load`/`require` splices in:
+only a library that came from a system is subject to it.
 
 Classes, generic functions, methods, conditions and structures are pruned by
 the same rule: a class nothing references leaves together with its methods,
@@ -236,7 +231,7 @@ on the standard protocol names (`initialize-instance`, `print-object`,
 The one consequence: a library function whose name is only assembled at runtime
 from computed strings and called through `eval`/`apply` signals the usual
 "undefined function" error. Compile with `--no-prune` (or `--dynamic`) to keep
-every definition in that case.
+every library definition in that case.
 
 The generated `.class` file targets Java 17 (class version 61), so running it
 requires a Java 17 or newer JRE. Beyond `java.lang` and `java.io`, the emitted

@@ -70,11 +70,17 @@ A `t` destination lowers to print calls, a `nil` one to `%string-concat` pieces
   the temps exist so an argument is evaluated once, left to right, even when a directive reads
   a position twice (`~:*`). **The renderer gate calls the same function**, so predicted and
   built shapes cannot diverge.
-- The radix directives answer a NON-INTEGER as if by `~A` (CLHS 22.3.2): `radixIntegerExpr` and
-  `decimalExpr` close with `(if (integerp x) DIGITS (%princ-piece x))`, and `integerPadExpr` pads
-  only an integer: SBCL 2.2.9 (2026-12-06) prints `~5d`/`~5,'*d`/`~5:d`/`~@d`/`~5x`/`~5,8r` of
-  `:x`, `"ab"`, `1.5`, `1/2`, `#c(1 2)` with no padding, sign or grouping. The renderer's
-  `%fmt-field-decimal`/`-integer`/`-radix` likewise.
+- `~d`/`~x`/`~o`/`~b`/`~nR` print a NON-INTEGER as if by `~A` (CLHS 22.3.2), with no padding, sign
+  or grouping: SBCL 2.2.9 (2026-12-06), `~5d`/`~5,'*d`/`~5:d`/`~@d`/`~5x`/`~5,8r` of `:x`, `"ab"`,
+  `1.5`, `1/2`, `#c(1 2)`. `signedDigitsExpr` and `integerPadExpr` test `integerp`, as the renderer's
+  `%fmt-field-integer` does. A RATIO under `~x`/`~o`/`~b`/`~nR` is its numerator and denominator in
+  the radix, the rest as above (`~b` of 3/5 is `11/101`; SBCL 2.2.9, 2026-12-27). Not matched: a
+  complex keeps its decimal parts (`~b` of `#c(1 2)`, SBCL `#C(1 10)`).
+- **One radix loop for both paths**: `(%fmt-radix-text n base)`, `format-radix.lisp`, injected beside
+  the renderer and, alone, into a program one of whose string literals spells such a directive
+  (`FormatRenderer.spellsRadixDirective`). Inlined at each site it cost, P1 B: one `~x` 5,685
+  against 5,632, three sites 6,817 against 5,697 (JVM class 18,218 / 18,450 and 21,065 / 18,772).
+  `~@d` takes no digits apart: a plus before the text of a non-negative integer (2,986 -> 1,395).
 - `~D` prints in decimal without a radix whatever `*print-base*`/`*print-radix*` say (CLHS
   22.3.2.2; SBCL binds both): both paths print it through the leaf `%decimal-piece` (stream twin
   `%decimal-princ`, what `printPiece` makes of it), which `expandDecimalLeaf` lowers to the
@@ -159,21 +165,33 @@ builds it; the destination is still evaluated and checked first.
 ## `~F` / `~$` lower to ONE call, and must keep doing so
 `decimalFloatExpr` emits exactly `(%fixed-decimal value places int-digits plus-p)` --
 `compiler/FixedDecimal` in the interpreter, `_fixdec` on the JVM (`JvmNumericRuntimeBuilder`),
-`_fixed_dec` on WASM (`WasmFixedDecimalRuntimeBuilder`); the renderer's `%fmt-fixed` is the
-same call, its callers passing reals only.
+`_fixed_dec` on WASM (`WasmFixedDecimalRuntimeBuilder`); the renderer's `%fmt-field-fixed` and
+`%fmt-field-money` make the same call, for reals only.
 
 - Cross-backend contract: `10^places` by repeated multiplication (WASM has no `pow`),
-  `Math.rint` = `f64.nearest` = round half to even. A scaled magnitude `>= 2^54` (the product
+  `Math.rint` = `f64.nearest` = round half to even. A scaled magnitude `>= 2^53` (the product
   `x * 10^d` no longer exact to the unit; past `2^63` no `long` holds it) takes the SHORTEST
   digits, `Double.toString` / `_f64_dec`, padded with zeros: `~,2F` of `1e30` is
-  `1000000000000000000000000000000.00`, `~,3F` of `123456789012345.67` is `...345.670`, SBCL
-  2.2.9's answers. 2^54, not 2^53: 17 digits times `10^d` reach 2^54 only within the `d` places,
-  so nothing rounds. An infinity still saturates. `places` and `int-digits` clamp to
+  `1000000000000000000000000000000.00`, of `123456789012345.67` itself, SBCL 2.2.9's answers.
+  Nothing rounds there: the numbers reading back as x span at least `2^-53 x`, one step of the last
+  place is at most that, so one of them ends within the `d` places (1.5 M values and every binade
+  end, 2026-12-27). The threshold is not a free choice: at `2^54` the products between print their
+  even neighbour (`...345.68`). An infinity still saturates. `places` and `int-digits` clamp to
   `[0, FixedDecimal.MAX_DIGITS]`. `~,0F`/`~0$` keep the point (`2.`). `FixedDecimalTest`.
+- `int-digits` 0 prints no integer digit below 1 (`~2,0$` of 1/2 is `.50`, `~0,0$` of 0 `.`): a zero
+  has no digits of its own, only the padding to `int-digits + d`.
+- **`~w,dF` prints the zero before the point only where `w` holds it, by asking the primitive for
+  0 or 1 integer digits, never by cutting the text**: SBCL 2.2.9 (2026-12-27) `~3,2F` of 1/2 `.50`,
+  `~4,2F` `0.50`, `~4,2@F` `+.50`, `~3,2F` of -1/2 `-.50`; `~1,0F` of 0.004 `.` but of 99.99 `100.`
+  and of 10.5 `10.`, where no zero is a leading one. The text with 0 is the answer unless it is
+  shorter than `w`. A literal `w` and `d` decide at expansion (`fixedInWidthExpr`), so the site is one
+  call; at `w = d + 2` the sign decides, at run time.
 - Cost (2026-12-02): `_fixed_dec` now reaches the Schubfach selection. A program whose only float
   op is one `~,2F` grew 1,344 -> 3,267 B (P1); one that also prints a float, +79 B.
-- Not matched: `~,0F` of a tie rounds half to even (`2.5` -> `2.`, SBCL `3.`), `-0.0` prints unsigned (`minusp` is
-  false; SBCL `-0.00`).
+- Not matched: a tie rounds half to even (`~,0F` of 2.5 `2.`, SBCL `3.`), and so does a value whose
+  product rounds onto one (`~,1F` of 0.95 `1.0`; the value is below the tie, SBCL `0.9`); `-0.0`
+  prints unsigned (`minusp` is false; SBCL `-0.00`); `~:$` prints the sign against the digits (SBCL
+  before the padding: `~2,,8:$` of -1/2 `-   0.50`).
 - The piece goes out through `write-string`, not `princ`: it is a string by construction, and
   `princ` of an opaque-typed value keeps the generic float printer reachable. `write-string`
   tracks the column the same way. These sites skip the character-vector normalizer via
@@ -195,6 +213,16 @@ for `~G` also `k` -- is given), `%fmt-exp-free` / `%fmt-general-free` (the liter
 carries no float printer's digits (14,132 B P1, byte-identical across this). The digits are parsed
 out of the free-format printer's text, so nothing is computed per backend.
 
+- **From the 17 significant digits of a double on** (`FormatRenderer.exponentDigits(d, k)`; `~,16e`)
+  `~E` with `d` is the shortest digits too, followed by zeros: scaled and rounded, the mantissa is
+  wrong in its 17th digit (`~,16e` of pi `...7932`, SBCL 2.2.9 `...7930`) and leaves 64 bits from the
+  19th on. Nothing rounds, so without `w`, and with `k <= d`, the call is `%fmt-exp-free`: a `~,18e`
+  program is 14,825 B P1 (2026-12-28), a `~26,18e` one, through `%fmt-exp-field` and its rounding,
+  25,177; the wrong digits were 11,951 and 12,233.
+- **The float gate reads the control's TEXT**, so a digit count only an argument's VALUE gives (`~,vE`
+  of a literal 20, `~,vF` of a literal nil) would call definitions nobody injected.
+  `FmtParser.requireSpelled` declines those, and the renderer the gate injects for a declined control
+  prints them. Opening the gate at every such `v` instead cost each `~,vF` program 4.2 KB of JVM class.
 - **Why two free entries**: they never round (every digit is printed; `~G`'s `d` is at least
   `q`), and the exact-tie rounding (`%fmt-fixed-round-up-p`'s `rational`) is what costs: routing
   them through `%fmt-exp-field` made a `~e`-only program 17,861 -> 29,893 B P1 (+12 KB, and the
@@ -274,6 +302,8 @@ second parameter is absent). Each rule's source, CLHS 22.3.3.1 or a probe of SBC
   it as above. The literal path would need a `realp` arm with `%princ-piece` behind it at every
   such site: +1,596 B P1 / +1,322 B JVM on a `~,2F`-only program (2026-12-06), for an argument
   that is a bug in the program. Not made.
+- `%fmt-float-finite-p` declares its argument a double: undeclared, its subtraction was the only
+  generic one a `~f` program had, 13,999 B P1 against 12,298 (2026-12-28).
 - Cost (2026-12-06): `(format t "~f" x)` 3,803 -> 17,135 B P1, 11,518 -> 42,076 B JVM; `~8f`
   5,182 -> 27,931 B P1 -- of which the exact-tie rounding is ~8 KB, absent from `~f` without `w`. A renderer program +8,156 B P1 (106,515 -> 114,671). A native shortest mode of
   `_fixed_dec` would be the route if that size matters.
@@ -284,8 +314,12 @@ second parameter is absent). Each rule's source, CLHS 22.3.3.1 or a probe of SBC
 the point, `k <= 0` puts `-k` zeros after it; the exponent counter STARTS at `1 - k`, so the
 normalization loop leaves the printed exponent. The point is always printed (`~,0e` of 2.0 is
 `2.e+0`, as SBCL). Not matched: SBCL's own deviations when rounding carries
-(`~,3,,0E` of -9.9999 is SBCL `-1.000e+1`, here `-0.100e+2`). Pinned by ci-spec
-`format-directive-exponential`.
+(`~,3,,0E` of -9.9999 is SBCL `-1.000e+1`, here `-0.100e+2`); up to 16 digits the zero before the
+point stays where `w` does not hold it (`~5,2e` of 0.0 `0.00e+0`, SBCL `.00e+0`). An infinity and a
+NaN have no normalized form (the loop would not end): they print as `~A` prints them, unpadded, as
+SBCL does and as `~E` without `d` does. The literal expansion's test is `(= (* a 0.0) 0.0)`, 35 B P1 a
+site; `(- a a)` costs 103 there. Pinned by ci-spec `format-directive-exponential`, the infinities by
+`FormatRendererTest` and `LispEvaluatorTest.evalFormatExponentialParams`.
 
 ## Injection (compile path) and lazy load (interpreter)
 `LispMacroExpander.expandTopLevelDefinitions` appends `FormatRenderer.defuns()` at BOTH exits
@@ -321,7 +355,9 @@ none of the renderer (NOT tree-shakeable -- every arm is reachable from
 or `format-render-slash-stub.lisp` -- never both, never neither, since `%fmt-directive`'s `#\/`
 arm calls the name unconditionally. That arm resolves a function out of runtime data, exactly
 the condition under which `--optimize`'s funcall-dispatch gate must keep every function
-dispatchable ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md)).
+dispatchable ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md)). The function
+takes the directive's prefix parameters after `at-p`, an omitted one as nil (CLHS 22.3.5.4; SBCL
+2.2.9, 2026-12-27: `~3@/f/` passes five arguments, 3 last).
 
 - Presence is signalled BY NAME: `FormatRenderer.FUNCTION_DESIGNATOR`
   (`%fmt-function-designator`, defined only by the real arm) is in `RuntimeNameProducers`'
