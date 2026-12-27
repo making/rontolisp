@@ -32,7 +32,8 @@ places only and the compilers have no expander to ask, so the form has to be exp
   walk lowers them; the backends' `expandUiopMacro` does in a program the walk skips (one with no macro).
 - **The `store-value` restart of `check-type`, `assert`, `ccase` and `ctypecase`**: the backend expands the four
   behind the walk (their type tests ask the whole class registry) and writes the store there. So the walk leaves the
-  store beside the place, `(%place place (lambda (value) store))` (`macro/StoredPlaces`). An expansion asked for
+  store beside the place, `(%place place (lambda (value) store))` (`macro/StoredPlaces`), as the expansion of a
+  `flet` does for a place of a local function ([flet-labels.md](flet-labels.md)). An expansion asked for
   without the mode (`FreeVarAnalyzer`, the special-variable passes) has the restart when an operand says so
   (`anyIn`).
   - Restart mode is known when the walk ends (`Session.settled`); the stores leave any other program there, and one

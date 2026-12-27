@@ -39,6 +39,7 @@ import am.ik.rontolisp.LispIntVector;
 import am.ik.rontolisp.LispJavaObject;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispLambda;
+import am.ik.rontolisp.macro.AssignedVariables;
 import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.DynamicClasses;
 import am.ik.rontolisp.macro.FormatRenderer;
@@ -78,6 +79,7 @@ import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.UncaughtReport;
 import am.ik.rontolisp.compiler.ClackEnv;
 import am.ik.rontolisp.compiler.ConcatenateForms;
+import am.ik.rontolisp.compiler.CorrectablePlaces;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.compiler.WitImportDirective;
 import am.ik.rontolisp.compiler.WitSource;
@@ -19316,13 +19318,22 @@ public final class LispEvaluator {
 	 * first or it misses the rewrite. The walk also expands what writes a place of a setf
 	 * expander, which a local function may hide. A form naming no macro and no such place
 	 * skips it.
+	 *
+	 * <p>
+	 * A place a {@code store-value} restart may store into is marked for the rewrite
+	 * whether or not the restart runtime is loaded: the form itself may load it, and its
+	 * expansion stays.
 	 */
 	private LispCons preExpandLocalMacros(LispCons cons, Environment env) {
-		if (!treeHasHead(cons, name -> LispNames.MACROLET.equals(name) || isUserMacro(name)
-				|| definesSetfExpander() && hasSetfExpander(name))) {
-			return cons;
+		LispCons form = cons;
+		if (treeHasHead(cons,
+				name -> LispNames.MACROLET.equals(name) || isUserMacro(name)
+						|| definesSetfExpander() && hasSetfExpander(name))
+				&& expandAllAtSite(cons, env) instanceof LispCons expanded) {
+			form = expanded;
 		}
-		return expandAllAtSite(cons, env) instanceof LispCons expanded ? expanded : cons;
+		return treeHasHead(form, AssignedVariables::corrects)
+				&& CorrectablePlaces.marked(form) instanceof LispCons marked ? marked : form;
 	}
 
 	/**
