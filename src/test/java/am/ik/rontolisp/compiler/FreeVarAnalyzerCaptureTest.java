@@ -23,6 +23,9 @@ class FreeVarAnalyzerCaptureTest {
 			    (list (lambda (a) (+ a b))
 			          (lambda () (setq d c))
 			          (let ((e 5)) (lambda (x) (lambda (b) (+ b e x))))
+			          (handler-case a
+			            (error (assert) (lambda () (list assert c)))
+			            (:no-error (cond loop) (list cond loop)))
 			          a)))
 			""";
 
@@ -45,7 +48,8 @@ class FreeVarAnalyzerCaptureTest {
 		Set<String> innerCaptured = FreeVarAnalyzer.findCapturedVars(body(inner), Set.of("E"), Set.of(), memo);
 
 		// a is only read outside a lambda or as the first lambda's own parameter; b is
-		// read in the first lambda (the second shadows it); c is read in the second.
+		// read in the first lambda (the second shadows it); c is read in the second. A
+		// handler-case clause's list holds variables, whatever macro they are named like.
 		assertThat(outerCaptured).containsExactlyInAnyOrder("B", "C")
 			.isEqualTo(FreeVarAnalyzer.findCapturedVars(body(outer), Set.of("A", "B", "C"), Set.of()));
 		assertThat(middleCaptured).containsExactly("D")

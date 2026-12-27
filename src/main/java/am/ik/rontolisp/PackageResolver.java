@@ -127,6 +127,12 @@ public final class PackageResolver {
 	private boolean resolvingDatum = false;
 
 	/**
+	 * Whether the walk spells the implementation's names only
+	 * ({@link #readImplementationNames}).
+	 */
+	private boolean implementationNamesOnly = false;
+
+	/**
 	 * Whether the source being read is one the implementation has in the place of a
 	 * system or of a component of one ({@link #readingSubstitute}).
 	 */
@@ -337,7 +343,7 @@ public final class PackageResolver {
 	public synchronized List<LispVal> resolveProgram(List<LispVal> program) {
 		notePackageMutations(program);
 		this.definedClInternals = definedClInternals(program);
-		this.readingsAt = -1;
+		this.readings.forget();
 		Set<String> nicknames = new HashSet<>();
 		boolean[] computed = new boolean[1];
 		for (LispVal form : program) {
@@ -397,7 +403,7 @@ public final class PackageResolver {
 				if (!definedInClUser(definition)) {
 					this.definedClInternals.computeIfAbsent(definition.name(), key -> new HashSet<>())
 						.add(definition.pkg());
-					this.readingsAt = -1;
+					this.readings.forget();
 				}
 			});
 		}
@@ -878,19 +884,6 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Whether a form gives a package a nickname of its own anywhere in it: what decides
-	 * whether a whole program has them to read through at all.
-	 * @param form the form
-	 * @return {@code true} when the form names a local nickname
-	 */
-	public static boolean namesLocalNicknames(LispVal form) {
-		Set<String> nicknames = new HashSet<>();
-		boolean[] computed = new boolean[1];
-		collectLocalNicknameNames(form, nicknames, computed);
-		return computed[0] || !nicknames.isEmpty();
-	}
-
-	/**
 	 * The nicknames a form gives a package: {@code literal} gains those it spells, and
 	 * {@code computed[0]} is set for an add whose nickname only the run time knows (a
 	 * computed argument, or the operator as a value).
@@ -1317,13 +1310,12 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Whether {@code op} is a package-qualified {@code define-package} of one of the two
-	 * packages that define the variant: {@code uiop} or {@code mgl-pax} (nickname
-	 * {@code pax}). The qualifier is required -- a bare {@code define-package} is a user
-	 * symbol.
+	 * Whether {@code op} is the {@code define-package} of one of the two packages that
+	 * define the variant: {@code uiop} or {@code mgl-pax} (nickname {@code pax}). A bare
+	 * one is a user symbol, except in a package that uses one of them.
 	 */
 	private boolean isDefinePackageOperator(LispSymbol op) {
-		PackageRegistry.QualifiedName qn = op.qualifiedName();
+		PackageRegistry.QualifiedName qn = implementationReading(op).qualifiedName();
 		if (qn == null) {
 			return false;
 		}
@@ -1639,7 +1631,7 @@ public final class PackageResolver {
 		// symbols keep the colon they were declared with, whichever way the external set
 		// moves (see declaredExternals).
 		this.declaredExternals.putIfAbsent(target, Set.copyOf(pkg.externals()));
-		this.readingsAt = -1;
+		this.readings.forget();
 		Set<String> externals = new HashSet<>(pkg.externals());
 		Set<String> owned = new HashSet<>(pkg.symbols());
 		Map<String, String> imports = new HashMap<>(pkg.imports());
@@ -3032,48 +3024,40 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Follows a top-level form's effect on what a form after it reads as, in a resolver
-	 * that reads nothing but the qualifiers of a program whose other passes have not run:
-	 * the current package and the nicknames, with any package they name made up on the
-	 * spot, since what defines it may not have been spliced yet. A form it cannot follow
-	 * is left to the pass that reports it.
-	 * @param form the top-level form
+	 * Reads a form as far as a pass that runs ahead of the resolution has to tell its
+	 * tokens, which matches the implementation's names by their spelling: one that names
+	 * a symbol of a library's package comes back spelled as that symbol
+	 * ({@code json-parse} in a package that uses {@code rontolisp}), and so does one that
+	 * spells a standard name the current package reads as another symbol ({@code boundp}
+	 * where it is shadowed). Every other token stays as read, and so does what
+	 * {@link #resolve} leaves verbatim -- a package definition's clauses, a WIT
+	 * directive's arguments, a wasm directive's options. Nothing is minted, and a result
+	 * that is read again reads the same.
+	 * @param form the form as read, no {@link #isReadPackageDirective package directive}
+	 * @return the form, itself when it holds no such token
 	 */
-	public synchronized void followLocalNicknameDirective(LispVal form) {
-		if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op)) {
-			return;
-		}
-		String member = operatorMember(op);
+	public synchronized LispVal readImplementationNames(LispVal form) {
+		boolean saved = this.implementationNamesOnly;
+		this.implementationNamesOnly = true;
 		try {
-			if (LispNames.IN_PACKAGE.equals(member) && cons.cdr() instanceof LispCons args) {
-				ensurePackage(designator(LispNames.IN_PACKAGE, "a package name", args.car()));
-				resolve(cons);
-			}
-			else if (LispNames.DEFPACKAGE.equals(member)
-					|| (LispNames.DEFINE_PACKAGE.equals(member) && isDefinePackageOperator(op))) {
-				resolve(namesOfDefpackage(cons));
-			}
-			else if (LispNames.PUSH_PACKAGE.equals(member) || LispNames.POP_PACKAGE.equals(member)
-					|| LispNames.ADD_PACKAGE_LOCAL_NICKNAME.equals(member)
-					|| LispNames.REMOVE_PACKAGE_LOCAL_NICKNAME.equals(member)) {
-				resolve(cons);
-			}
+			return resolveForm(form);
 		}
-		catch (RuntimeException ignored) {
-			// The pass that reads the whole form reports what is wrong with it.
+		finally {
+			this.implementationNamesOnly = saved;
 		}
 	}
 
 	/**
-	 * Follows a top-level form's effect on what a {@code t} or {@code nil} token read
-	 * after it is ({@link #readsClTOrNil}), in a resolver that reads nothing else, ahead
-	 * of every pass: the compile paths' read, which reads a form before the forms ahead
-	 * of it ran. It knows the packages the program's literal definitions and directives
-	 * make, as spelled. A package it has no definition of -- a macro's, or one whose
-	 * clauses it cannot read -- reads {@code cl}'s constants, what every pass took them
-	 * for before the read could tell; an {@code in-package} of it makes it up so. The
-	 * resolvers after the read decide such a token from what they know, so only what this
-	 * one is sure of may differ from that.
+	 * Follows a top-level form's effect on what a token read after it is
+	 * ({@link #readsClTOrNil}, {@link #readImplementationNames},
+	 * {@link #readLocalNicknames}), in a resolver that reads nothing else, ahead of every
+	 * pass: the compile paths' read, which reads a form before the forms ahead of it ran.
+	 * It knows the packages the program's literal definitions and directives make, as
+	 * spelled. A package it has no definition of -- a macro's, or one whose clauses it
+	 * cannot read -- reads {@code cl}'s names, what every pass took them for before the
+	 * read could tell; an {@code in-package} of it makes it up so. The resolvers after
+	 * the read decide such a token from what they know, so only what this one is sure of
+	 * may differ from that.
 	 * @param form the top-level form
 	 */
 	public synchronized void followReadPackageDirective(LispVal form) {
@@ -3091,10 +3075,10 @@ public final class PackageResolver {
 		}
 		try {
 			if (LispNames.IN_PACKAGE.equals(member) && cons.cdr() instanceof LispCons args) {
-				String designator = designator(LispNames.IN_PACKAGE, "a package name", args.car());
-				if (findPackageName(designator) == null) {
-					this.registry.define(new LispPackage(designator, List.of(LispNames.CL_PKG), Set.of(), Set.of()));
-				}
+				makeUpPackage(designator(LispNames.IN_PACKAGE, "a package name", args.car()));
+			}
+			else if (LispNames.DEFPACKAGE.equals(member) || LispNames.DEFINE_PACKAGE.equals(member)) {
+				cons = overKnownPackages(cons);
 			}
 			resolve(cons);
 		}
@@ -3104,9 +3088,9 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Whether a top-level form can change what a {@code t} or {@code nil} token after it
-	 * reads as ({@link #followReadPackageDirective}): a package definition, a selection
-	 * of one, a directive over a package's symbols, or a {@code progn} or
+	 * Whether a top-level form can change what a token after it reads as
+	 * ({@link #followReadPackageDirective}): a package definition, a selection of one, a
+	 * directive over a package's symbols or its local nicknames, or a {@code progn} or
 	 * {@code eval-when} holding one. A program none of whose forms is one reads every
 	 * token in {@code cl-user}.
 	 * @param form the top-level form
@@ -3121,7 +3105,9 @@ public final class PackageResolver {
 			case LispNames.PROGN, LispNames.EVAL_WHEN ->
 				topLevelMembers(cons, member).stream().anyMatch(PackageResolver::isReadPackageDirective);
 			// uiop's or mgl-pax's, whichever nickname qualifies it: the resolution asks.
-			case LispNames.DEFINE_PACKAGE -> op.qualifiedName() != null;
+			case LispNames.DEFINE_PACKAGE, LispNames.ADD_PACKAGE_LOCAL_NICKNAME,
+					LispNames.REMOVE_PACKAGE_LOCAL_NICKNAME ->
+				op.qualifiedName() != null;
 			case LispNames.IN_PACKAGE, LispNames.DEFPACKAGE, LispNames.PUSH_PACKAGE, LispNames.POP_PACKAGE,
 					LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE, LispNames.IMPORT, LispNames.SHADOWING_IMPORT,
 					LispNames.EXPORT, LispNames.UNEXPORT ->
@@ -3138,42 +3124,60 @@ public final class PackageResolver {
 		return parts.subList(Math.min(parts.size(), LispNames.PROGN.equals(member) ? 1 : 2), parts.size());
 	}
 
-	/** Makes up the package a designator names when nothing has defined it yet. */
-	private void ensurePackage(String designator) {
+	/**
+	 * Makes up the package a designator names when nothing has defined it yet: one that
+	 * reads {@code cl}'s names.
+	 */
+	private void makeUpPackage(String designator) {
 		if (findPackageName(designator) == null) {
-			this.registry.define(new LispPackage(designator, List.of(), Set.of(), Set.of()));
+			this.registry.define(new LispPackage(designator, List.of(LispNames.CL_PKG), Set.of(), Set.of()));
 		}
 	}
 
 	/**
-	 * A {@code defpackage} form reduced to the clauses a
-	 * {@link #followLocalNicknameDirective reader of qualifiers} needs, with the packages
-	 * its nicknames name made up.
+	 * A package definition as far as it can be read while a package it names has no
+	 * definition yet -- a macro's, or one a WIT interface names: it uses {@code cl} in
+	 * that one's place and imports nothing from it, and the package a local nickname
+	 * names is made up.
 	 */
-	private LispVal namesOfDefpackage(LispCons defpackage) {
-		List<LispVal> parts = defpackage.toList();
-		List<LispVal> reduced = new ArrayList<>(List.of(new LispSymbol(LispNames.DEFPACKAGE), parts.get(1)));
-		for (LispVal clause : parts.subList(2, parts.size())) {
-			if (clause instanceof LispCons cell && cell.car() instanceof LispSymbol keyword) {
-				if (LispNames.NICKNAMES_KEYWORD.equals(keyword.name())) {
-					reduced.add(clause);
+	private LispCons overKnownPackages(LispCons definition) {
+		List<LispVal> parts = new ArrayList<>();
+		for (LispVal part : definition.toList()) {
+			if (!(part instanceof LispCons clause && clause.car() instanceof LispSymbol keyword)) {
+				parts.add(part);
+				continue;
+			}
+			List<LispVal> args = clause.toList();
+			switch (keyword.name()) {
+				case LispNames.USE_KEYWORD -> {
+					List<LispVal> known = new ArrayList<>(args);
+					if (known.removeIf(arg -> arg != keyword && !namesKnownPackage(arg))) {
+						known.add(new LispString(LispNames.CL_PKG));
+					}
+					parts.add(LispCons.rebuiltList(clause, known));
 				}
-				if (LispNames.LOCAL_NICKNAMES_KEYWORD.equals(keyword.name())) {
-					reduced.add(clause);
-					for (LispVal row : cell.toList().subList(1, cell.toList().size())) {
-						if (row instanceof LispCons pair && pair.cdr() instanceof LispCons target) {
-							ensurePackage(
+				case LispNames.IMPORT_FROM_KEYWORD, ":SHADOWING-IMPORT-FROM" -> {
+					if (args.size() > 1 && namesKnownPackage(args.get(1))) {
+						parts.add(part);
+					}
+				}
+				case LispNames.LOCAL_NICKNAMES_KEYWORD -> {
+					for (LispVal pair : args.subList(1, args.size())) {
+						if (pair instanceof LispCons nickname && nickname.cdr() instanceof LispCons target) {
+							makeUpPackage(
 									designator(LispNames.LOCAL_NICKNAMES_KEYWORD, "a package name", target.car()));
 						}
 					}
+					parts.add(part);
 				}
+				default -> parts.add(part);
 			}
 		}
-		LispVal out = LispNil.INSTANCE;
-		for (int i = reduced.size() - 1; i >= 0; i--) {
-			out = new LispCons(reduced.get(i), out);
-		}
-		return out;
+		return (LispCons) LispCons.rebuiltList(definition, parts);
+	}
+
+	private boolean namesKnownPackage(LispVal designator) {
+		return findPackageName(designator(LispNames.USE_KEYWORD, "a package name", designator)) != null;
 	}
 
 	/**
@@ -3358,6 +3362,9 @@ public final class PackageResolver {
 		return switch (form) {
 			case LispSymbol sym -> resolveSymbol(sym);
 			case LispCons cons -> {
+				if (this.implementationNamesOnly) {
+					yield resolveCons(cons);
+				}
 				claimDefinedClExtensionName(cons);
 				yield withDefstructInternPackage(cons, resolveCons(cons));
 			}
@@ -3549,7 +3556,7 @@ public final class PackageResolver {
 			}
 			// Identity-preserving when neither the datum nor the operator's spelling
 			// changed (see the generic walk below for why that matters).
-			if (datum == datumCons.car() && LispNames.QUOTE.equals(op.name())) {
+			if (datum == datumCons.car() && (LispNames.QUOTE.equals(op.name()) || this.implementationNamesOnly)) {
 				return cons;
 			}
 			return SourceProvenance.inherit(cons,
@@ -3561,7 +3568,7 @@ public final class PackageResolver {
 			// runs: the interpreter registers it then, in the RUNTIME tier, and the
 			// clauses are literal data that must reach that registration as written --
 			// hence verbatim, with no walk into them. The compile path defines it now.
-			if (this.inMacroDefinition || this.resolvingDatum || this.probing) {
+			if (this.inMacroDefinition || this.resolvingDatum || this.probing || this.implementationNamesOnly) {
 				return cons;
 			}
 			if (this.inProgramResolution) {
@@ -3867,6 +3874,9 @@ public final class PackageResolver {
 		if (sym.isKeyword() || ReaderSymbols.contains(sym)) {
 			return sym;
 		}
+		if (this.implementationNamesOnly) {
+			return implementationReading(sym);
+		}
 		boolean noted = !this.recordsReadSymbols && !this.exactCase && !this.probing && !this.resolvingDatum;
 		if (noted) {
 			String reading = readings().get(sym.name());
@@ -3887,26 +3897,85 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * What the names read in {@link #readingsPackage} resolved to while the registry
-	 * stays at {@link #readingsAt}: a program spells each of its names many times over,
-	 * and most of them no package provides, which is told by every used package in three
-	 * spellings. Not where a name read is recorded, or probed.
+	 * What a token reads as where only the implementation's names are told
+	 * ({@link #readImplementationNames}): the symbol of a library's package it names, or
+	 * the symbol the current package has in the place of the standard one it spells. Any
+	 * other token, one that spells a library's package itself among them, stays.
 	 */
-	private Map<String, String> readings = new HashMap<>();
+	private LispSymbol implementationReading(LispSymbol sym) {
+		PackageRegistry.QualifiedName written = sym.qualifiedName();
+		if (written != null && PackageRegistry.isBuiltinPackageName(written.pkg())) {
+			return sym;
+		}
+		String name = sym.name();
+		Map<String, String> known = this.implementationReadings.current();
+		String reading = known.get(name);
+		if (reading == null) {
+			reading = readsAsImplementationName(sym, written == null);
+			known.put(name, reading);
+		}
+		return reading.equals(name) ? sym : new LispSymbol(reading);
+	}
 
-	private long readingsAt = -1;
+	private String readsAsImplementationName(LispSymbol sym, boolean bare) {
+		boolean savedProbing = this.probing;
+		this.probing = true;
+		try {
+			LispVal resolved = resolveSymbolName(sym);
+			PackageRegistry.QualifiedName home = resolved instanceof LispSymbol read ? read.qualifiedName() : null;
+			if (home != null && !LispNames.CL_USER_PKG.equals(home.pkg())
+					&& (PackageRegistry.isBuiltinPackageName(home.pkg())
+							|| bare && PackageRegistry.isClSymbol(sym.name()))) {
+				return ((LispSymbol) resolved).name();
+			}
+		}
+		catch (LispPackageException ex) {
+			// The resolution reports it.
+		}
+		finally {
+			this.probing = savedProbing;
+		}
+		return sym.name();
+	}
 
-	private String readingsPackage = "";
+	/**
+	 * What the names read in one package resolved to while the registry stays as it is: a
+	 * program spells each of its names many times over, and most of them no package
+	 * provides, which is told by every used package in three spellings. Not where a name
+	 * read is recorded, or probed.
+	 */
+	private final class Readings {
+
+		private Map<String, String> names = new HashMap<>();
+
+		private long at = -1;
+
+		private String pkg = "";
+
+		private Map<String, String> current() {
+			long changes = PackageResolver.this.registry.changes();
+			String current = PackageResolver.this.current();
+			if (changes != this.at || !current.equals(this.pkg)) {
+				this.at = changes;
+				this.pkg = current;
+				this.names = new HashMap<>();
+			}
+			return this.names;
+		}
+
+		private void forget() {
+			this.at = -1;
+		}
+
+	}
+
+	private final Readings readings = new Readings();
+
+	/** The same under {@link #implementationNamesOnly}. */
+	private final Readings implementationReadings = new Readings();
 
 	private Map<String, String> readings() {
-		long at = this.registry.changes();
-		String current = current();
-		if (at != this.readingsAt || !current.equals(this.readingsPackage)) {
-			this.readingsAt = at;
-			this.readingsPackage = current;
-			this.readings = new HashMap<>();
-		}
-		return this.readings;
+		return this.readings.current();
 	}
 
 	private LispVal resolveSymbolName(LispSymbol sym) {
@@ -4799,7 +4868,7 @@ public final class PackageResolver {
 				}
 			}
 			this.declaredExternals.put(name, Set.copyOf(strings(row.get(5))));
-			this.readingsAt = -1;
+			this.readings.forget();
 			for (String member : strings(row.get(8))) {
 				this.registry.markRecorded(name, member);
 			}

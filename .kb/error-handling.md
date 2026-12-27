@@ -154,7 +154,8 @@ the condition under the throwable again first). `:no-error` runs OUTSIDE the han
   after one that transferred control (`(+ (return-from b 1) (ignore-errors 2))`) would otherwise
   enter its handler with a stack the dead operands never reached (`operand-stack model: underflow`,
   the suite's `misc.143`/`.148`). Pinned by ci-spec `named-block-return-from`.
-- `FreeVarAnalyzer` knows `handler-case` (clause var BOUND in the clause body; a `:no-error` clause
+- `FreeVarAnalyzer` knows `handler-case` (clause var BOUND in the clause body, and no call however it is
+  named: `(error (assert) ...)`; a `:no-error` clause
   binds EVERY variable, `ci-spec handler-case-no-error-multiple-values`), `ignore-errors` and
   `with-slots`.
 

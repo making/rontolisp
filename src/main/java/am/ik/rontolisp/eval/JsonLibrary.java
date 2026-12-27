@@ -5,18 +5,24 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.BitSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispNames;
-import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
-import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.compiler.CallSiteWalk;
+import am.ik.rontolisp.compiler.RedefinedDefuns;
 import am.ik.rontolisp.compiler.WitExportDirective;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
@@ -289,260 +295,278 @@ public final class JsonLibrary {
 	}
 
 	/**
-	 * The compile-path pre-pass: when the program references one of the library's public
-	 * functions (qualified anywhere, or bare while {@code (in-package rontolisp)} is in
-	 * effect), rewrites the call sites to the fixed-arity helpers and prepends the
-	 * library definitions and the {@code #'} wrapper defuns. A program that does not use
-	 * JSON is returned unchanged. A wasm-GC target ({@code WASM_GC},
-	 * {@code WASM_COMPONENT}) gets the entry points over the backend's native codec and
-	 * scan.
+	 * The compile-path pre-pass: when the program names one of the library's public
+	 * functions, sends its calls to the fixed-arity helpers and prepends the library
+	 * definitions and the {@code #'} wrapper defuns. A program that does not use JSON is
+	 * returned unchanged. A wasm-GC target ({@code WASM_GC}, {@code WASM_COMPONENT}) gets
+	 * the entry points over the backend's native codec and scan.
+	 * <p>
+	 * A name is told by its spelling, which {@link ImplementationNameRead} gave each one
+	 * a package reads as the library's; a call by its place ({@link CallSiteWalk}). A
+	 * call of a name the program has a function of its own under stays a call of it.
 	 * @param program the top-level forms (after load inlining and user-macro expansion)
 	 * @param backend the target
 	 * @return the program with the JSON library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend) {
 		SymbolCensus census = SymbolCensus.of(program);
-		BitSet named = census.placesHolding(LispNames.JSON_PARSE, LispNames.JSON_STRINGIFY, "%JSON-STRINGIFY-HEAD",
-				LispNames.JSON_SPAN, LispNames.JSON_VALUE);
-		if (named.isEmpty()) {
+		if (!census.holdsMember(NAMES)) {
+			return program;
+		}
+		Set<String> named = new HashSet<>();
+		for (String spelled : census.names()) {
+			String name = libraryName(spelled);
+			if (name != null) {
+				named.add(name);
+			}
+		}
+		OwnFunctions own = OwnFunctions.of(program, census);
+		if (own.replaced.containsAll(named)) {
 			return program;
 		}
 		boolean nativeCodec = backend == WitExportDirective.Backend.WASM_GC
 				|| backend == WitExportDirective.Backend.WASM_COMPONENT;
+		Map<String, String> helpers = new HashMap<>();
+		helpers.put(LispNames.JSON_PARSE, nativeCodec ? NATIVE_PARSE : HELPER_PARSE);
+		helpers.put(LispNames.JSON_STRINGIFY, nativeCodec ? NATIVE_STRINGIFY : HELPER_STRINGIFY);
+		helpers.put(LispNames.JSON_SPAN, nativeCodec ? NATIVE_SPAN : HELPER_SPAN);
+		helpers.put(LispNames.JSON_VALUE, nativeCodec ? NATIVE_VALUE : HELPER_VALUE);
 		// a head's stringify shares the program's own, instances and all, where the
-		// program names json-stringify: the arm is linked anyway, and one serializer is
-		// smaller than two
-		String head = !nativeCodec ? HELPER_STRINGIFY_HEAD
-				: stringifies(program, census.placesHolding(LispNames.JSON_STRINGIFY)) ? NATIVE_STRINGIFY : NATIVE_HEAD;
-		Walker walker = new Walker(nativeCodec ? NATIVE_PARSE : HELPER_PARSE,
-				nativeCodec ? NATIVE_STRINGIFY : HELPER_STRINGIFY, nativeCodec ? NATIVE_SPAN : HELPER_SPAN,
-				nativeCodec ? NATIVE_VALUE : HELPER_VALUE, head);
-		List<LispVal> rewritten = new ArrayList<>(program.size());
-		for (LispVal form : program) {
-			walker.trackTopLevelInPackage(form);
-			rewritten.add(named.get(rewritten.size()) ? walker.rewrite(form) : form);
-		}
-		if (!walker.found) {
-			return program;
-		}
+		// program names json-stringify, so that it may hand the serializer an instance:
+		// the arm is linked anyway, and one serializer is smaller than two
+		helpers.put(STRINGIFY_HEAD, !nativeCodec ? HELPER_STRINGIFY_HEAD
+				: named.contains(LispNames.JSON_STRINGIFY) ? NATIVE_STRINGIFY : NATIVE_HEAD);
+		helpers.keySet().removeIf(own::has);
+		Calls calls = new Calls(helpers);
 		boolean barred = LispPreludeLibrary.definesBarredSlot(census);
 		List<LispVal> out = new ArrayList<>(nativeCodec ? (barred ? barredForms() : forms())
 				: (barred ? barredPortableForms() : oldPortableForms()));
-		out.addAll(nativeCodec ? nativeWrapperForms() : wrapperForms());
-		out.addAll(rewritten);
+		for (LispVal wrapper : nativeCodec ? nativeWrapperForms() : wrapperForms()) {
+			String name = Objects.requireNonNull(definedName(wrapper));
+			if (own.methoded.contains(name)) {
+				out.add(LispPreludeLibrary.defaultMethodMarker(PackageRegistry.qualify(LispNames.RONTOLISP_PKG, name)));
+			}
+			if (!own.replaced.contains(name)) {
+				out.add(wrapper);
+			}
+		}
+		out.addAll(census.rewrite(program, form -> CallSiteWalk.walk(form, calls), NAMES));
 		return out;
 	}
 
+	private static final String STRINGIFY_HEAD = "%JSON-STRINGIFY-HEAD";
+
+	/** The functions a call of which goes to a helper. */
+	private static final String[] NAMES = { LispNames.JSON_PARSE, LispNames.JSON_STRINGIFY, LispNames.JSON_SPAN,
+			LispNames.JSON_VALUE, STRINGIFY_HEAD };
+
 	/**
-	 * Whether a program names {@code json-stringify} anywhere -- a call, a function
-	 * value, quoted data -- so that it may hand the serializer an instance.
-	 * @param program the top-level forms
-	 * @param spelling the places of those that spell the name, in whatever package
+	 * Which of {@link #NAMES} a symbol's name spells, or null. Both colons name the same
+	 * symbol; the resolver later rejects a single-colon reference to a non-external
+	 * member, not this pre-pass.
 	 */
-	private static boolean stringifies(List<LispVal> program, BitSet spelling) {
-		Walker scan = new Walker(HELPER_PARSE, HELPER_STRINGIFY, HELPER_SPAN, HELPER_VALUE, HELPER_STRINGIFY_HEAD);
-		int place = 0;
-		for (LispVal form : program) {
-			scan.trackTopLevelInPackage(form);
-			if (spelling.get(place++) && scan.mentionsStringify(form)) {
+	private static @Nullable String libraryName(String spelled) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(spelled);
+		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && isName(qn.member()) ? qn.member() : null;
+	}
+
+	private static boolean isName(String member) {
+		for (String name : NAMES) {
+			if (name.equals(member)) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	private static final class Walker {
+	/**
+	 * The one of {@link #NAMES} a definition of a function defines, or null.
+	 */
+	private static @Nullable String definedName(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && DEFINERS.contains(head.name())
+				&& cons.cdr() instanceof LispCons nameCell && nameCell.car() instanceof LispSymbol name
+						? libraryName(name.name()) : null;
+	}
 
-		private final String parseHelper;
+	private static final Set<String> DEFINERS = Set.of(LispNames.DEFUN, LispNames.DEFGENERIC,
+			LispNames.ASYNC_DEFUN_QUALIFIED);
 
-		private final String stringifyHelper;
+	/**
+	 * Which of {@link #NAMES} the program has a function of its own under, so that a call
+	 * of it stays one.
+	 *
+	 * @param replaced those a top-level definition takes from the library: a
+	 * {@code defun}, a {@code defgeneric}, a structure's function
+	 * @param methoded those with a method on them, the library's function the default one
+	 * @param rebound those a form of the program gives another function where it runs: a
+	 * nested {@code defun}, a write of the function
+	 */
+	private record OwnFunctions(Set<String> replaced, Set<String> methoded, Set<String> rebound) {
 
-		private final String spanHelper;
-
-		private final String valueHelper;
-
-		private final String headHelper;
-
-		private boolean found;
-
-		Walker(String parseHelper, String stringifyHelper, String spanHelper, String valueHelper, String headHelper) {
-			this.parseHelper = parseHelper;
-			this.stringifyHelper = stringifyHelper;
-			this.spanHelper = spanHelper;
-			this.valueHelper = valueHelper;
-			this.headHelper = headHelper;
+		static OwnFunctions of(List<LispVal> program, SymbolCensus census) {
+			List<LispVal> naming = census.formsHolding(0, NAMES);
+			Set<String> replaced = structureFunctions(program, census);
+			Set<String> rebound = libraryNames(RedefinedDefuns.names(naming));
+			for (LispVal form : naming) {
+				String name = definedName(form);
+				if (name != null) {
+					replaced.add(name);
+				}
+				else {
+					collectNestedDefinitions(form, rebound);
+				}
+			}
+			Set<String> methoded = libraryNames(LispPreludeLibrary.methodedNames(naming, true));
+			methoded.removeAll(replaced);
+			return new OwnFunctions(replaced, methoded, rebound);
 		}
 
-		/** Whether a form names json-stringify, the cdr spine walked in a loop. */
-		private boolean mentionsStringify(LispVal form) {
-			while (true) {
-				switch (form) {
-					case LispSymbol sym -> {
-						return matches(sym, LispNames.JSON_STRINGIFY);
-					}
-					case LispCons cons -> {
-						if (mentionsStringify(cons.car())) {
-							return true;
-						}
-						form = cons.cdr();
-					}
-					default -> {
-						return false;
-					}
+		boolean has(String name) {
+			return this.replaced.contains(name) || this.methoded.contains(name) || this.rebound.contains(name);
+		}
+
+		private static Set<String> libraryNames(Set<String> spelled) {
+			Set<String> names = new HashSet<>();
+			for (String each : spelled) {
+				String name = libraryName(each);
+				if (name != null) {
+					names.add(name);
 				}
+			}
+			return names;
+		}
+
+		private static void collectNestedDefinitions(LispVal form, Set<String> names) {
+			for (LispVal rest = form; rest instanceof LispCons cons; rest = cons.cdr()) {
+				String name = definedName(cons.car());
+				if (name != null) {
+					names.add(name);
+				}
+				collectNestedDefinitions(cons.car(), names);
 			}
 		}
 
-		private String currentPackage = LispNames.CL_USER_PKG;
+		/**
+		 * The names the structures of the program define a function under.
+		 */
+		private static Set<String> structureFunctions(List<LispVal> program, SymbolCensus census) {
+			Set<String> names = new HashSet<>();
+			if (census.holdsMember(LispNames.DEFSTRUCT)) {
+				program.forEach(new StructureFunctions(names)::topLevel);
+			}
+			return names;
+		}
 
-		private void trackTopLevelInPackage(LispVal form) {
+	}
+
+	/**
+	 * Collects the names of the library the structures' functions have. An accessor's is
+	 * made of the structure's and the slot's, and read in the package current there:
+	 * {@code (defstruct json value)} in a package that uses {@code rontolisp} defines
+	 * {@code json-value}.
+	 */
+	private static final class StructureFunctions {
+
+		private final Set<String> names;
+
+		private final ImplementationNameRead read = new ImplementationNameRead();
+
+		private final Map<String, LispMacroExpander.StructDefinedNames> structures = new HashMap<>();
+
+		private StructureFunctions(Set<String> names) {
+			this.names = names;
+		}
+
+		private void topLevel(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
-				String name = switch (argCell.car()) {
-					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
-					case LispString str -> str.value();
-					default -> this.currentPackage;
-				};
-				this.currentPackage = PackageRegistry.canonicalBuiltinName(name);
+					&& (LispNames.PROGN.equals(op.name()) || LispNames.EVAL_WHEN.equals(op.name()))) {
+				for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+					topLevel(cell.car());
+				}
+				return;
+			}
+			LispMacroExpander.StructDefinedNames structure = LispMacroExpander.defstructDefinedNames(form);
+			if (structure != null) {
+				this.structures.put(structure.structName(), structure);
+				structure.definedNames().forEach(this::collect);
+				Set<String> walked = new HashSet<>();
+				for (LispMacroExpander.StructDefinedNames from = structure; from != null
+						&& walked.add(from.structName()); from = this.structures.get(from.includeParent())) {
+					from.ownSlotBases().forEach(slot -> structure.accessorSpellings(slot).forEach(this::collect));
+				}
+			}
+			this.read.follow(form);
+		}
+
+		private void collect(String function) {
+			String name = this.read.read(new LispSymbol(function)) instanceof LispSymbol symbol
+					? libraryName(symbol.name()) : null;
+			if (name != null) {
+				this.names.add(name);
 			}
 		}
 
-		// Identity-preserving: a form this walk did not rewrite is handed back as it came
-		// in, so its SourceProvenance position survives (see LispCons.rebuilt). The cdr
-		// spine is walked in a loop, so a long list costs no stack (LispTrees).
-		private LispVal rewrite(LispVal form) {
-			return LispTrees.rebuildSpine(form, this::rewriteNode, this::rewrite);
+	}
+
+	/** Sends each call of a public function to its helper. */
+	private static final class Calls implements CallSiteWalk.Rewriter {
+
+		/** The helper of each name that is the library's here. */
+		private final Map<String, String> helpers;
+
+		/** The form {@link #call} is taking apart, which the walk offers it again. */
+		private @Nullable LispCons entered;
+
+		private Calls(Map<String, String> helpers) {
+			this.helpers = helpers;
 		}
 
-		/** A node the walk ends at, rewritten; {@code null} for an ordinary cell. */
-		private @Nullable LispVal rewriteNode(LispVal form) {
-			return switch (form) {
-				case LispSymbol sym -> {
-					if (names(sym)) {
-						this.found = true;
-					}
-					yield sym;
-				}
-				case LispCons cons -> rewriteCons(cons);
-				default -> form;
-			};
-		}
-
-		private @Nullable LispVal rewriteCons(LispCons cons) {
-			if (cons.car() instanceof LispSymbol op && LispNames.isQuote(op.unqualifiedName())) {
-				// Quoted data is never rewritten, but a mention still triggers the
-				// splice (e.g. (symbol-function 'rontolisp:json-parse)).
-				detect(cons.cdr());
-				return cons;
-			}
-			if (cons.car() instanceof LispSymbol op && LispNames.FUNCTION.equals(op.unqualifiedName())
-					&& cons.cdr() instanceof LispCons nameCell && nameCell.car() instanceof LispSymbol) {
-				// #'rontolisp:json-parse names the one-argument wrapper defun; the
-				// name is not a call, so it must not be arity-rewritten.
-				detect(nameCell.car());
-				return cons;
-			}
-			if (cons.car() instanceof LispSymbol op) {
-				if (matches(op, LispNames.JSON_PARSE)) {
-					this.found = true;
-					return rewriteCall(cons, this.parseHelper, 1, 1, false);
-				}
-				if (matches(op, LispNames.JSON_STRINGIFY)) {
-					this.found = true;
-					return rewriteCall(cons, this.stringifyHelper, 1, 1, false);
-				}
-				if (matches(op, "%JSON-STRINGIFY-HEAD")) {
-					this.found = true;
-					return rewriteCall(cons, this.headHelper, 1, 1, false);
-				}
-				if (matches(op, LispNames.JSON_SPAN)) {
-					this.found = true;
-					return rewritePathCall(cons, this.spanHelper);
-				}
-				if (matches(op, LispNames.JSON_VALUE)) {
-					this.found = true;
-					return rewritePathCall(cons, this.valueHelper);
-				}
-			}
-			return null;
-		}
-
-		// (json-span document segment...) as (helper document (list segment...)): the
-		// helpers take the path as one list, so no call site conses a &rest list and the
-		// address form's size rides in it as the first segment would.
-		private @Nullable LispVal rewritePathCall(LispCons cons, String helperName) {
-			List<LispVal> parts = cons.toList();
-			if (parts.size() < 2) {
-				// a wrong count stays the public call, as rewriteCall leaves it
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			if (form == this.entered) {
+				this.entered = null;
 				return null;
 			}
-			LispVal path = LispNil.INSTANCE;
-			for (int i = parts.size() - 1; i >= 2; i--) {
-				path = new LispCons(rewrite(parts.get(i)), path);
+			if (LispNames.FLET.equals(head.name()) || LispNames.LABELS.equals(head.name())) {
+				Map<String, String> outside = new HashMap<>(this.helpers);
+				if (form.cdr() instanceof LispCons definitions) {
+					for (LispVal rest = definitions.car(); rest instanceof LispCons cell; rest = cell.cdr()) {
+						if (cell.car() instanceof LispCons definition && definition.car() instanceof LispSymbol name) {
+							outside.remove(libraryName(name.name()));
+						}
+					}
+				}
+				if (outside.size() == this.helpers.size()) {
+					return null;
+				}
+				Calls inside = new Calls(outside);
+				inside.entered = form;
+				return CallSiteWalk.walk(form, inside);
 			}
-			LispVal list = new LispCons(new LispSymbol(LispNames.LIST), path);
-			return new LispCons(new LispSymbol(helperName),
-					new LispCons(rewrite(parts.get(1)), new LispCons(list, LispNil.INSTANCE)));
-		}
-
-		private @Nullable LispVal rewriteCall(LispCons cons, String helperName, int minArgs, int maxArgs,
-				boolean padNil) {
-			List<LispVal> parts = cons.toList();
-			int argCount = parts.size() - 1;
-			if (argCount < minArgs || argCount > maxArgs) {
+			String name = libraryName(head.name());
+			String helper = name == null ? null : this.helpers.get(name);
+			if (helper == null || !(form.cdr() instanceof LispCons arguments)) {
+				return null;
+			}
+			boolean path = LispNames.JSON_SPAN.equals(name) || LispNames.JSON_VALUE.equals(name);
+			if (!path && !(arguments.cdr() instanceof LispNil)) {
 				// A wrong count stays the public call, which each backend compiles to the
 				// interpreter's run-time program-error (compiler/BuiltinCallArity).
 				return null;
 			}
-			List<LispVal> out = new ArrayList<>(maxArgs + 1);
-			out.add(new LispSymbol(helperName));
-			for (int i = 1; i < parts.size(); i++) {
-				out.add(rewrite(parts.get(i)));
-			}
-			if (padNil && argCount < maxArgs) {
-				out.add(LispNil.INSTANCE);
-			}
-			LispVal result = LispNil.INSTANCE;
-			for (int i = out.size() - 1; i >= 0; i--) {
-				result = new LispCons(out.get(i), result);
-			}
-			return result;
+			LispCons walked = (LispCons) CallSiteWalk.arguments(arguments, this);
+			// (json-span document segment...) as (helper document (list segment...)): the
+			// helpers take the path as one list, so no call site conses a &rest list and
+			// the address form's size rides in it as the first segment would.
+			return SourceProvenance.inherit(form, new LispCons(new LispSymbol(helper),
+					path ? new LispCons(walked.car(),
+							new LispCons(new LispCons(new LispSymbol(LispNames.LIST), walked.cdr()), LispNil.INSTANCE))
+							: walked));
 		}
 
-		private void detect(LispVal form) {
-			while (true) {
-				switch (form) {
-					case LispSymbol sym -> {
-						if (names(sym)) {
-							this.found = true;
-						}
-					}
-					case LispCons cons -> {
-						detect(cons.car());
-						form = cons.cdr();
-						continue;
-					}
-					default -> {
-					}
-				}
-				return;
-			}
-		}
-
-		// Whether a symbol is one of the library's public functions.
-		private boolean names(LispSymbol symbol) {
-			return matches(symbol, LispNames.JSON_PARSE) || matches(symbol, LispNames.JSON_STRINGIFY)
-					|| matches(symbol, LispNames.JSON_SPAN) || matches(symbol, LispNames.JSON_VALUE);
-		}
-
-		private boolean matches(LispSymbol symbol, String publicName) {
-			PackageRegistry.QualifiedName qn = symbol.qualifiedName();
-			if (qn != null) {
-				// Both spellings name the same symbol; the resolver later rejects a
-				// single-colon reference to a non-external member, not this pre-pass.
-				return LispNames.RONTOLISP_PKG.equals(qn.pkg()) && publicName.equals(qn.member());
-			}
-			return LispNames.RONTOLISP_PKG.equals(this.currentPackage) && symbol.name().equals(publicName);
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return SourceProvenance.inherit(original, rebuilt);
 		}
 
 	}

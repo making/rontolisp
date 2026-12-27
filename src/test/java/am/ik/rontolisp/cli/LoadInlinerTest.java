@@ -403,6 +403,16 @@ class LoadInlinerTest {
 		assertThat(result.stream().map(LispVal::print)).containsExactly("'|inline-sys|",
 				"(%BEGIN-SYSTEM \"inline-sys\")", "(%BEGIN-FILE \"main.lisp\" \"main.lisp\")", "(DEFUN F NIL 42)",
 				"(%END-FILE)", "(%END-SYSTEM)", "'|inline-sys|");
+		// The operators a package gets by using asdf are asdf's.
+		assertThat(LoadInliner
+			.inlineSource("""
+					(defpackage :builds (:use :cl :asdf))
+					(in-package :builds)
+					(defsystem :inline-sys :components ((:file "main")))
+					(load-system :inline-sys)""", loaderOf(Map.of("main.lisp", "(defun f () 42)")), null, List.of(),
+					Features.JVM, DistClient.createDefault(), SourceStandards.DEFAULT, null)
+			.stream()
+			.map(LispVal::print)).contains("(DEFUN F NIL 42)").noneMatch(form -> form.contains("LOAD-SYSTEM"));
 	}
 
 	@Test
@@ -863,6 +873,28 @@ class LoadInlinerTest {
 				"(defparameter *dir* (make-pathname :directory '(:absolute \"a\" \"b\") :name nil :type nil))");
 		List<LispVal> result = LoadInliner.inline(program, loaderOf(Map.of()));
 		assertThat(result.stream().map(LispVal::print)).containsExactly("(DEFPARAMETER *DIR* #P\"/a/b/\")");
+		// Not the package's own function of the name, nor a variable; and what an
+		// assertion reports is the test as written.
+		assertThat(LoadInliner
+			.inlineSource("""
+					(assert (null (make-pathname :name "a")))
+					(check-type (car (list (make-pathname :name "a"))) string)
+					(print (let ((make-pathname (make-pathname :name "a"))) make-pathname))
+					(print (case (f) (make-pathname :name "a") (t 2)))
+					(defpackage :own (:use :cl) (:shadow #:make-pathname))
+					(in-package :own)
+					(print (make-pathname :name "a"))
+					""", loaderOf(Map.of()), null, List.of(), Features.JVM, DistClient.createDefault(),
+					SourceStandards.DEFAULT, null)
+			.stream()
+			.map(LispVal::print)).containsExactly(
+					"(ASSERT (NULL #P\"a\") NIL \"The assertion (NULL (MAKE-PATHNAME :NAME \\\"a\\\")) failed.\")",
+					"(CHECK-TYPE (CAR (LIST #P\"a\")) STRING (%REPORT-SUBJECT \"The value of (CAR (LIST"
+							+ " (MAKE-PATHNAME :NAME \\\"a\\\")))\"))",
+					"(PRINT (LET ((MAKE-PATHNAME #P\"a\")) MAKE-PATHNAME))",
+					"(PRINT (CASE (F) (MAKE-PATHNAME :NAME \"a\") (T 2)))",
+					"(DEFPACKAGE :OWN (:USE :CL) (:SHADOW #:MAKE-PATHNAME))", "(IN-PACKAGE :OWN)",
+					"(PRINT (OWN::MAKE-PATHNAME :NAME \"a\"))");
 	}
 
 	@Test
@@ -900,7 +932,7 @@ class LoadInlinerTest {
 	}
 
 	@Test
-	void aSetqInvalidatesTheRecordedParameterEvenInAFoldableArgument() {
+	void aSetqOrALetInvalidatesTheRecordedParameterEvenInAFoldableArgument() {
 		List<LispVal> program = LispReader.readAllFromString("""
 				(defparameter *dir* "/base/")
 				(setq *dir* "/other/")
@@ -908,6 +940,14 @@ class LoadInlinerTest {
 		List<LispVal> result = LoadInliner.inline(program, loaderOf(Map.of()));
 		assertThat(result.stream().map(LispVal::print)).containsExactly("(DEFPARAMETER *DIR* \"/base/\")",
 				"(SETQ *DIR* \"/other/\")", "(DEFPARAMETER *FILE* (UIOP:MERGE-PATHNAMES* *DIR* \"child.txt\"))");
+		// The variable is special: what the body calls reads the rebound value.
+		List<LispVal> rebinding = LispReader.readAllFromString("""
+				(defparameter *dir* "/base/")
+				(defun child () (uiop:merge-pathnames* *dir* "child.txt"))
+				(let ((*dir* "/other/")) (child))""");
+		assertThat(LoadInliner.inline(rebinding, loaderOf(Map.of())).stream().map(LispVal::print)).containsExactly(
+				"(DEFPARAMETER *DIR* \"/base/\")", "(DEFUN CHILD NIL (UIOP:MERGE-PATHNAMES* *DIR* \"child.txt\"))",
+				"(LET ((*DIR* \"/other/\")) (CHILD))");
 	}
 
 	@Test

@@ -21,8 +21,10 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
-import am.ik.rontolisp.compiler.OpenModes;
+import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.UiopExports;
+import am.ik.rontolisp.compiler.CallSiteWalk;
+import am.ik.rontolisp.compiler.OpenModes;
 import am.ik.rontolisp.eval.AsdfSystems;
 import am.ik.rontolisp.eval.PathnameOps;
 import am.ik.rontolisp.reader.LispReader;
@@ -67,19 +69,19 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Scope: only pattern-recognized call shapes are rewritten. Any bare symbol reference
  * substituted for a folded {@code *NAME*} happens INSIDE a foldable primitive's argument
- * or a {@code defparameter}/{@code defvar} init position, never as a general AST rewrite;
- * a {@code (let ((*NAME* ...)) ...)} rebinding is therefore left intact -- its
- * inner-scope value is never substituted. A {@code (quote DATUM)} form is passed through
- * untouched so quoted data structures are never rewritten.
+ * or a {@code defparameter}/{@code defvar} init position, never as a general AST rewrite.
+ * A {@code (quote DATUM)} form is passed through untouched so quoted data structures are
+ * never rewritten.
  *
  * <p>
- * A recorded value is a constant only while NOTHING assigns the variable, and this pass
- * runs before anything executes, so it cannot ORDER a write against a use -- hence two
- * conservative rules. {@link #collectMutableNames}, a pre-pass over the whole program,
- * collects every name any form assigns ({@code setq} and friends, INCLUDING inside a
- * {@code defun} body, because a top-level call may run between the recording
- * {@code defparameter} and a later fold site); such a name is never recorded, so it is
- * never substituted -- the top-level {@code (setq *s* ...)} between a
+ * A recorded value is a constant only while NOTHING assigns or rebinds the variable, and
+ * this pass runs before anything executes, so it cannot ORDER a write against a use --
+ * hence two conservative rules. {@link #collectMutableNames}, a pre-pass over the whole
+ * program, collects every name any form assigns ({@code setq} and friends, INCLUDING
+ * inside a {@code defun} body, because a top-level call may run between the recording
+ * {@code defparameter} and a later fold site) or a {@code let} rebinds (a function called
+ * in its body reads that value); such a name is never recorded, so it is never
+ * substituted -- the top-level {@code (setq *s* ...)} between a
  * {@code (defvar *s* "...")} and a {@code (defvar *v* *s*)} would otherwise bake the
  * replaced value into {@code *V*}. And recording is confined to a top-level position
  * (through {@code progn}/{@code eval-when}): a {@code defparameter} inside a function
@@ -109,9 +111,10 @@ final class CompileTimePathnameFolder {
 			collectWrittenPaths(form, writtenPaths);
 			collectMutableNames(form, mutableNames);
 		}
+		Folds folds = new Folds(systems, parameters, writtenPaths, mutableNames);
 		List<LispVal> out = new ArrayList<>(program.size());
 		for (LispVal form : program) {
-			out.add(foldForm(form, systems, parameters, writtenPaths, mutableNames, true));
+			out.add(folds.topLevel(form));
 		}
 		return out;
 	}
@@ -153,14 +156,15 @@ final class CompileTimePathnameFolder {
 	}
 
 	/**
-	 * Collects the names the program assigns anywhere -- the recorded-parameter
-	 * invalidator described in the class docs. Matched on the operator's MEMBER name so a
-	 * qualified {@code cl:setq} counts too, and over-collection only costs a missed fold.
-	 * Both the symbol's own spelling and its unqualified member are collected: the
-	 * recorded name is the defvar's spelling, and a write may spell it differently
-	 * ({@code (setq cl:*dir* ...)} invalidates a recorded {@code *DIR*}). A
-	 * {@code (quote DATUM)} form is opaque here as everywhere else; an {@code eval} of a
-	 * quoted assignment is beyond this pass's reach, as it is beyond the fold's.
+	 * Collects the names the program assigns or rebinds anywhere -- the
+	 * recorded-parameter invalidator described in the class docs. Matched on the
+	 * operator's MEMBER name so a qualified {@code cl:setq} counts too, and
+	 * over-collection only costs a missed fold. Both the symbol's own spelling and its
+	 * unqualified member are collected: the recorded name is the defvar's spelling, and a
+	 * write may spell it differently ({@code (setq cl:*dir* ...)} invalidates a recorded
+	 * {@code *DIR*}). A {@code (quote DATUM)} form is opaque here as everywhere else; an
+	 * {@code eval} of a quoted assignment is beyond this pass's reach, as it is beyond
+	 * the fold's.
 	 */
 	private static void collectMutableNames(LispVal form, java.util.Set<String> names) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
@@ -196,6 +200,13 @@ final class CompileTimePathnameFolder {
 					if (items.size() >= 2 && items.get(1) instanceof LispCons places && places.isProperList()) {
 						for (LispVal place : places.toList()) {
 							addName(place, names);
+						}
+					}
+				}
+				case LispNames.LET, LispNames.LET_STAR -> {
+					if (items.size() >= 2 && items.get(1) instanceof LispCons bindings && bindings.isProperList()) {
+						for (LispVal binding : bindings.toList()) {
+							addName(binding instanceof LispCons bound ? bound.car() : binding, names);
 						}
 					}
 				}
@@ -283,151 +294,145 @@ final class CompileTimePathnameFolder {
 	}
 
 	/**
-	 * Walks {@code form}, rewriting the recognized shapes. Non-cons forms and cons forms
-	 * whose operator is not one of the recognized shapes are recursed into so a primitive
-	 * nested inside a larger expression still folds.
+	 * The fold over a program's code: a recognized shape is one where a call stands
+	 * ({@link CallSiteWalk}), so {@code make-pathname} names a variable or a {@code case}
+	 * key too, and an assertion reports its test as written.
+	 * <p>
+	 * A form nothing folds in is handed back as it was given:
+	 * {@link am.ik.rontolisp.SourceProvenance} is keyed by cons IDENTITY, so a gratuitous
+	 * rebuild silently erases the source position of every form that flows through it.
+	 * Almost every program reaches this folder with nothing to fold.
 	 */
-	private static LispVal foldForm(LispVal form, Map<String, AsdfSystems.LispSystem> systems,
-			Map<String, LispVal> parameters, java.util.Set<String> writtenPaths, java.util.Set<String> mutableNames,
-			boolean atTop) {
-		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
-			return form;
-		}
-		List<LispVal> items = cons.toList();
-		if (items.isEmpty() || !(items.get(0) instanceof LispSymbol op)) {
-			return recurseCons(cons, items, systems, parameters, writtenPaths, mutableNames, false);
-		}
-		String opName = op.name();
-		// Quoted data is opaque: never recurse into a datum, otherwise we would
-		// rewrite quoted list literals as if they were code.
-		if (LispNames.isQuote(opName)) {
-			return form;
-		}
-		if (LispNames.DEFPARAMETER.equals(opName) || LispNames.DEFVAR.equals(opName)) {
-			return foldDefParam(cons, items, systems, parameters, writtenPaths, mutableNames, atTop);
-		}
-		if (LispNames.WITH_OPEN_FILE.equals(opName)) {
-			return foldWithOpenFile(cons, items, systems, parameters, writtenPaths, mutableNames, atTop);
-		}
-		if (isFoldablePrimitiveHead(op)) {
-			LispVal reduced = reduce(form, systems, parameters, java.util.Map.of(), false);
-			if (reduced != null) {
-				return reduced;
-			}
-		}
-		// A top-level progn/eval-when evaluates its forms IN PLACE, so a defparameter
-		// inside one records just like a bare top-level one; every other operator drops
-		// the flag -- the form's children may never run, or run later (a defun body).
-		return recurseCons(cons, items, systems, parameters, writtenPaths, mutableNames, atTop
-				&& (LispNames.PROGN.equals(operatorMember(op)) || LispNames.EVAL_WHEN.equals(operatorMember(op))));
-	}
+	private record Folds(Map<String, AsdfSystems.LispSystem> systems, Map<String, LispVal> parameters,
+			java.util.Set<String> writtenPaths, java.util.Set<String> mutableNames) implements CallSiteWalk.Rewriter {
 
-	/**
-	 * Handles {@code (defparameter NAME VALUE [DOC])} and {@code (defvar NAME [VALUE
-	 * [DOC]])}: folds VALUE, records NAME to the folded value if it reduced to a literal
-	 * string.
-	 */
-	private static LispVal foldDefParam(LispCons original, List<LispVal> items,
-			Map<String, AsdfSystems.LispSystem> systems, Map<String, LispVal> parameters,
-			java.util.Set<String> writtenPaths, java.util.Set<String> mutableNames, boolean atTop) {
-		if (items.size() < 2 || !(items.get(1) instanceof LispSymbol nameSym)) {
-			return recurseCons(original, items, systems, parameters, writtenPaths, mutableNames, false);
-		}
-		List<LispVal> out = new ArrayList<>(items.size());
-		out.add(items.get(0));
-		out.add(nameSym);
-		boolean changed = false;
-		if (items.size() >= 3) {
-			LispVal valueExpr = items.get(2);
-			LispVal reduced = reduce(valueExpr, systems, parameters, java.util.Map.of(), false);
-			if (reduced instanceof LispString
-					|| (reduced instanceof LispInstance inst && inst.layout().kind() == LispLayout.Kind.PATHNAME)) {
-				// The recorded name must be one NOTHING assigns and the binding must be a
-				// top-level one, or the recorded value is not what a later reference sees
-				// (class docs). defvar binds only an UNBOUND variable, so it records at
-				// most once; defparameter rebinds, so the LAST value wins.
-				if (atTop && !mutableNames.contains(nameSym.name())) {
-					if (LispNames.DEFVAR.equals(((LispSymbol) items.get(0)).name())) {
-						parameters.putIfAbsent(nameSym.name(), reduced);
-					}
-					else {
-						parameters.put(nameSym.name(), reduced);
-					}
+		/**
+		 * Folds a form where a {@code defparameter} records its value: the members of a
+		 * top-level {@code progn} or {@code eval-when} stand there too, and the body of a
+		 * {@code with-open-file}. The parts of any other form may never run, or run later
+		 * (a {@code defun} body).
+		 */
+		private LispVal topLevel(LispVal form) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op && cons.isProperList()) {
+				String member = operatorMember(op);
+				if (LispNames.PROGN.equals(member) || LispNames.EVAL_WHEN.equals(member)) {
+					List<LispVal> parts = cons.toList();
+					parts.replaceAll(this::topLevel);
+					return rebuilt(cons, LispCons.rebuiltList(cons, parts));
 				}
-				out.add(reduced);
-				changed |= reduced != valueExpr;
+				LispVal folded = shape(cons, op, true);
+				if (folded != null) {
+					return folded;
+				}
 			}
-			else {
-				LispVal foldedValue = foldForm(valueExpr, systems, parameters, writtenPaths, mutableNames, false);
-				out.add(foldedValue);
-				changed |= foldedValue != valueExpr;
-			}
-			for (int i = 3; i < items.size(); i++) {
-				LispVal foldedDoc = foldForm(items.get(i), systems, parameters, writtenPaths, mutableNames, false);
-				out.add(foldedDoc);
-				changed |= foldedDoc != items.get(i);
-			}
+			return CallSiteWalk.walk(form, this);
 		}
-		// Unchanged means unchanged, cons identity included -- see recurseCons.
-		return changed ? listToCons(out) : original;
-	}
 
-	/**
-	 * Rewrites {@code (with-open-file (VAR PATH [:external-format :UTF-8]) BODY...)} into
-	 * {@code (with-input-from-string (VAR CONTENT) BODY...)} when PATH folds to a literal
-	 * string that names a file existing on disk, the option set is bundleable and the
-	 * body does not ask the stream for its file ({@link #asksForTheFile}). On any other
-	 * shape, the with-open-file is passed through with PATH folded in place and the body
-	 * recursively folded, so a downstream backend that DOES have filesystem access (the
-	 * JVM) still sees a literal namestring.
-	 */
-	private static LispVal foldWithOpenFile(LispCons original, List<LispVal> items,
-			Map<String, AsdfSystems.LispSystem> systems, Map<String, LispVal> parameters,
-			java.util.Set<String> writtenPaths, java.util.Set<String> mutableNames, boolean atTop) {
-		if (items.size() < 2 || !(items.get(1) instanceof LispCons spec) || !spec.isProperList()) {
-			return recurseCons(original, items, systems, parameters, writtenPaths, mutableNames, false);
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol op) {
+			return shape(form, op, false);
 		}
-		List<LispVal> specParts = spec.toList();
-		if (specParts.size() < 2 || !(specParts.get(0) instanceof LispSymbol var)) {
-			return recurseCons(original, items, systems, parameters, writtenPaths, mutableNames, false);
+
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return SourceProvenance.inherit(original, rebuilt);
 		}
-		LispVal pathExpr = specParts.get(1);
-		LispVal reducedPath = reduce(pathExpr, systems, parameters, java.util.Map.of(), false);
-		LispVal foldedPathExpr = reducedPath != null ? reducedPath
-				: foldForm(pathExpr, systems, parameters, writtenPaths, mutableNames, false);
-		boolean changed = foldedPathExpr != pathExpr;
-		List<LispVal> options = specParts.subList(2, specParts.size());
-		List<LispVal> body = new ArrayList<>();
-		for (int i = 2; i < items.size(); i++) {
-			LispVal foldedBody = foldForm(items.get(i), systems, parameters, writtenPaths, mutableNames, atTop);
-			changed |= foldedBody != items.get(i);
-			body.add(foldedBody);
+
+		private @Nullable LispVal shape(LispCons form, LispSymbol op, boolean atTop) {
+			return switch (op.name()) {
+				case LispNames.DEFPARAMETER, LispNames.DEFVAR -> defParam(form, atTop);
+				case LispNames.WITH_OPEN_FILE -> withOpenFile(form, atTop);
+				case LispNames.DEFMACRO -> macro(form);
+				default -> isFoldablePrimitiveHead(op) ? value(form) : null;
+			};
 		}
-		String reducedPathNs = reducedPath == null ? null : PathnameOps.designatorNamestring(reducedPath);
-		if (reducedPathNs != null && supportsInputBundling(options) && !writtenPaths.contains(reducedPathNs)
-				&& body.stream().noneMatch(form -> asksForTheFile(form, var.name()))) {
-			String contents = tryReadFile(reducedPathNs);
-			if (contents != null) {
-				return buildWithInputFromString(var, contents, body);
+
+		private @Nullable LispVal value(LispVal form) {
+			return reduce(form, this.systems, this.parameters, Map.of(), false);
+		}
+
+		/**
+		 * Folds the body of a macro, which runs too: the walk keeps the definition whole.
+		 */
+		private @Nullable LispVal macro(LispCons form) {
+			List<LispVal> parts = form.toList();
+			for (int i = 3; i < parts.size(); i++) {
+				parts.set(i, CallSiteWalk.walk(parts.get(i), this));
 			}
+			return rebuilt(form, LispCons.rebuiltList(form, parts));
 		}
-		List<LispVal> newSpec = new ArrayList<>(specParts.size());
-		newSpec.add(var);
-		newSpec.add(foldedPathExpr);
-		for (LispVal opt : options) {
-			LispVal foldedOpt = foldForm(opt, systems, parameters, writtenPaths, mutableNames, false);
-			changed |= foldedOpt != opt;
-			newSpec.add(foldedOpt);
+
+		/**
+		 * Handles {@code (defparameter NAME VALUE [DOC])} and
+		 * {@code (defvar NAME [VALUE [DOC]])}: folds VALUE, records NAME to the folded
+		 * value if it reduced to a literal string.
+		 */
+		private @Nullable LispVal defParam(LispCons form, boolean atTop) {
+			List<LispVal> parts = form.toList();
+			if (parts.size() < 3 || !(parts.get(1) instanceof LispSymbol name)) {
+				return null;
+			}
+			LispVal reduced = value(parts.get(2));
+			if (!(reduced instanceof LispString)
+					&& !(reduced instanceof LispInstance inst && inst.layout().kind() == LispLayout.Kind.PATHNAME)) {
+				return null;
+			}
+			// The recorded name must be one NOTHING assigns and the binding must be a
+			// top-level one, or the recorded value is not what a later reference sees
+			// (class docs). defvar binds only an UNBOUND variable, so it records at most
+			// once; defparameter rebinds, so the LAST value wins.
+			if (atTop && !this.mutableNames.contains(name.name())) {
+				if (form.car() instanceof LispSymbol op && LispNames.DEFVAR.equals(op.name())) {
+					this.parameters.putIfAbsent(name.name(), reduced);
+				}
+				else {
+					this.parameters.put(name.name(), reduced);
+				}
+			}
+			parts.set(2, reduced);
+			return rebuilt(form, LispCons.rebuiltList(form, parts));
 		}
-		// Unchanged means unchanged, cons identity included -- see recurseCons.
-		if (!changed) {
-			return original;
+
+		/**
+		 * Rewrites {@code (with-open-file (VAR PATH [:external-format :UTF-8]) BODY...)}
+		 * into {@code (with-input-from-string (VAR CONTENT) BODY...)} when PATH folds to
+		 * a literal string that names a file existing on disk, the option set is
+		 * bundleable and the body does not ask the stream for its file
+		 * ({@link #asksForTheFile}). On any other shape, the with-open-file is passed
+		 * through with PATH folded in place and the body recursively folded, so a
+		 * downstream backend that DOES have filesystem access (the JVM) still sees a
+		 * literal namestring.
+		 */
+		private @Nullable LispVal withOpenFile(LispCons form, boolean atTop) {
+			List<LispVal> parts = form.toList();
+			if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec) || !spec.isProperList()) {
+				return null;
+			}
+			List<LispVal> specParts = spec.toList();
+			if (specParts.size() < 2 || !(specParts.get(0) instanceof LispSymbol var)) {
+				return null;
+			}
+			LispVal path = value(specParts.get(1));
+			List<LispVal> options = specParts.subList(2, specParts.size());
+			boolean bundleable = supportsInputBundling(options);
+			specParts.set(1, path != null ? path : CallSiteWalk.walk(specParts.get(1), this));
+			options.replaceAll(option -> CallSiteWalk.walk(option, this));
+			for (int i = 2; i < parts.size(); i++) {
+				parts.set(i, atTop ? topLevel(parts.get(i)) : CallSiteWalk.walk(parts.get(i), this));
+			}
+			String namestring = path == null ? null : PathnameOps.designatorNamestring(path);
+			List<LispVal> body = parts.subList(2, parts.size());
+			if (namestring != null && bundleable && !this.writtenPaths.contains(namestring)
+					&& body.stream().noneMatch(part -> asksForTheFile(part, var.name()))) {
+				String contents = tryReadFile(namestring);
+				if (contents != null) {
+					return buildWithInputFromString(var, contents, body);
+				}
+			}
+			parts.set(1, rebuilt(spec, LispCons.rebuiltList(spec, specParts)));
+			return rebuilt(form, LispCons.rebuiltList(form, parts));
 		}
-		List<LispVal> out = new ArrayList<>(items.size());
-		out.add(items.get(0));
-		out.add(listToCons(newSpec));
-		out.addAll(body);
-		return listToCons(out);
+
 	}
 
 	/**
@@ -562,8 +567,7 @@ final class CompileTimePathnameFolder {
 
 	/**
 	 * Whether {@code op} names one of the four foldable primitives. A generic call (like
-	 * {@code funcall}, {@code let}) is not considered a fold target: those forms recurse
-	 * through {@link #recurseCons} instead.
+	 * {@code funcall}, {@code let}) is not considered a fold target.
 	 */
 	private static boolean isFoldablePrimitiveHead(LispSymbol op) {
 		String name = op.name();
@@ -591,32 +595,6 @@ final class CompileTimePathnameFolder {
 		return false;
 	}
 
-	/**
-	 * Recurses into the children of a cons, folding each and rebuilding the list. If no
-	 * child changed, the input list is still copied -- the cost is small next to the deep
-	 * walk this pass does anyway.
-	 */
-	/**
-	 * Folds every element of a form and rebuilds it -- but returns {@code original}
-	 * untouched when nothing folded. A pass that changes nothing must hand back what it
-	 * was given: {@link am.ik.rontolisp.SourceProvenance} is keyed by cons IDENTITY, so a
-	 * gratuitous rebuild silently erases the source position of every form that flows
-	 * through it (and allocates a copy of the whole program for nothing). Almost every
-	 * program reaches this folder with nothing to fold.
-	 */
-	private static LispVal recurseCons(LispCons original, List<LispVal> items,
-			Map<String, AsdfSystems.LispSystem> systems, Map<String, LispVal> parameters,
-			java.util.Set<String> writtenPaths, java.util.Set<String> mutableNames, boolean atTop) {
-		List<LispVal> out = new ArrayList<>(items.size());
-		boolean changed = false;
-		for (LispVal item : items) {
-			LispVal folded = foldForm(item, systems, parameters, writtenPaths, mutableNames, atTop);
-			changed |= folded != item;
-			out.add(folded);
-		}
-		return changed ? listToCons(out) : original;
-	}
-
 	// -- expression reduction ------------------------------------------------
 
 	/**
@@ -624,7 +602,7 @@ final class CompileTimePathnameFolder {
 	 * <p>
 	 * Recognized: self-evaluating literals (strings, numbers, {@code nil}, {@code t},
 	 * keyword symbols), a top-level parameter reference (a bare symbol previously
-	 * recorded by {@link #foldDefParam}), {@code (quote DATUM)}, {@code (list ARGS...)},
+	 * recorded by {@link Folds#defParam}), {@code (quote DATUM)}, {@code (list ARGS...)},
 	 * {@code (make-pathname ...)}, {@code (uiop:merge-pathnames* ...)},
 	 * {@code (asdf:find-system ...)}, {@code (asdf:system-source-directory ...)}.
 	 * <p>

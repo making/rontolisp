@@ -14165,6 +14165,26 @@ class JvmLispCompilerTest {
 		// nickname spellings or the splice never fires and compilation fails.
 		assertThat(compileAndRun("(print (gethash \"a\" (rl:json-parse \"{\\\"a\\\": 7}\")))")).isEqualTo("7");
 		assertThat(compileAndRun("(print (la:to-list (la:from-list '(1 2 3))))")).isEqualTo("(1.0 2.0 3.0)");
+		// So must the bare names of a package that uses them, cl-user among them.
+		assertThat(compileAndRun("""
+				(use-package '(:rontolisp :linalg))
+				(print (list (json-parse "[1]") (funcall 'json-parse "2") (to-list (from-list '(3)))))
+				""")).isEqualTo("(#(1) 2 (3.0))");
+		// A function the program defines under a library's name is what a call of it
+		// runs: a defun, an accessor, and a method where it applies.
+		assertThat(compileAndRun("""
+				(defun rontolisp:json-parse (text) (list :mine text))
+				(print (list (rontolisp:json-parse "1") (funcall #'rontolisp:json-parse "2")
+				             (rontolisp:json-stringify (list 3))))
+				""")).isEqualTo("((:MINE \"1\") (:MINE \"2\") \"[3]\")");
+		assertThat(compileAndRun("""
+				(defpackage :p (:use :cl :rontolisp))
+				(in-package :p)
+				(progn (defstruct json value))
+				(defmethod json-parse ((x symbol)) (list :symbol x))
+				(print (list (json-value (make-json :value 1)) (json-parse :a) (json-parse "[2]")
+				             (json-stringify (list 3))))
+				""")).isEqualTo("(1 (:SYMBOL :A) #(2) \"[3]\")");
 	}
 
 	@Test
