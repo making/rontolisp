@@ -12,11 +12,13 @@
 ;;; string, or under --dynamic; otherwise format-render-slash-stub.lisp defines
 ;;; %fmt-user-function instead. The interpreter always loads this one.
 
-;;; ~/name/: call the named function as (name stream object colon-p at-p) and
-;;; splice what it writes. The name is looked up as if by find-symbol, where a
-;;; single and a double colon are equivalent (CLHS 22.3.5.4) -- so the INTERNAL
-;;; spelling is tried first (that is the canonical one for a symbol the package
-;;; does not export) and the external one second.
+;;; ~/name/: call the named function as (name stream object colon-p at-p
+;;; params...) and splice what it writes -- the directive's prefix parameters
+;;; follow as extra arguments, omitted slots as nil (CLHS 22.3.5.4, SBCL 2.2.9:
+;;; ~3@/f/ calls f with five arguments, 3 last). The name is looked up as if by
+;;; find-symbol, where a single and a double colon are equivalent (CLHS
+;;; 22.3.5.4) -- so the INTERNAL spelling is tried first (that is the canonical
+;;; one for a symbol the package does not export) and the external one second.
 ;;; The string stream is opened and closed by hand rather than with
 ;;; with-output-to-string on purpose: the WASM exception-handling gate scans the
 ;;; program for a with-* form, and the renderer is spliced into EVERY program
@@ -24,11 +26,11 @@
 ;;; would put a tag section into modules that catch nothing
 ;;; (.kb/wasi-component.md). This IS the shape with-output-to-string lowers to
 ;;; outside EH mode.
-(defun %fmt-user-function (ctrl end all out pos i colon at)
+(defun %fmt-user-function (ctrl end all out pos i colon at params)
   (let* ((stop (%fmt-slash-end ctrl pos end))
          (fn (%fmt-function-designator (string-upcase (subseq ctrl pos stop))))
          (stream (%make-string-output-stream)))
-    (funcall fn stream (%fmt-arg all i #\/) colon at)
+    (apply fn stream (%fmt-arg all i #\/) colon at params)
     (let ((text (%string-stream-contents stream)))
       (close stream)
       (list (%fmt-cat out text) (+ stop 1) (+ i 1) nil))))

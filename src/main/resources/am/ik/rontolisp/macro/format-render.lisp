@@ -22,13 +22,6 @@
 
 (defun %fmt-cat (a b) (concatenate 'string a b))
 
-(defun %fmt-repeat (s n)
-  (let ((out "") (k 0))
-    (while (< k n)
-      (setq out (%fmt-cat out s))
-      (setq k (+ k 1)))
-    out))
-
 (defun %fmt-digitp (c) (and (char>= c #\0) (char<= c #\9)))
 
 ;;; Decimal digits behind an optional sign.
@@ -281,7 +274,7 @@
       (setq r (if left (%fmt-cat pad r) (%fmt-cat r pad)))
       (setq k (+ k 1)))
     (while (< (length r) mincol)
-      (let ((chunk (%fmt-repeat pad inc)))
+      (let ((chunk (%fmt-float-repeat pad inc)))
         (setq r (if left (%fmt-cat chunk r) (%fmt-cat r chunk)))))
     r))
 
@@ -292,50 +285,18 @@
       (setq rem (subseq rem 0 (- (length rem) iv))))
     (%fmt-cat rem out)))
 
-;;; ~D. A non-integer argument prints as if by ~A, as Common Lisp specifies; both
-;;; in decimal without a radix, whatever *print-base* and *print-radix* say.
-(defun %fmt-dec (n colon comma interval at)
-  (if (not (integerp n))
-      (%decimal-piece n)
-      (let* ((str (%decimal-piece n))
-             (neg (< n 0))
-             (dig (if neg (subseq str 1) str))
-             (grouped (if colon (%fmt-group dig comma interval) dig)))
-        (%fmt-cat (if neg "-" (if at "+" "")) grouped))))
-
-;;; ~X / ~O / ~B / ~R: digits 0-9 then uppercase A-Z (48 = #\0, 55 = #\A - 10).
-(defun %fmt-radix (n base colon comma interval at)
-  (if (not (integerp n))
-      (%princ-piece n)
-      (let* ((neg (< n 0)) (m (if neg (- 0 n) n)) (s ""))
-        (while (> m 0)
-          (let ((d (mod m base)))
-            (setq s
-                  (%fmt-cat
-                   (%string (code-char (if (< d 10) (+ 48 d) (+ 55 d)))) s)))
-          (setq m (truncate (/ m base))))
-        (let* ((g (if (string= s "") "0" s))
-               (grouped (if colon (%fmt-group g comma interval) g)))
-          (%fmt-cat (if neg "-" (if at "+" "")) grouped)))))
-
-;;; ~,dF / ~$: one call to the %fixed-decimal primitive, which is also what the
-;;; static path expands the directive to -- one renderer, so the two paths cannot
-;;; disagree about a digit. The callers pass reals only.
-(defun %fmt-fixed (x places nbefore at)
-  (%fixed-decimal x places (if (null nbefore) 1 nbefore) at))
-
-;;; ~E with d: the magnitude is normalized into [1, 10) by a divide/multiply loop that
-;;; tracks the decimal exponent, then rounded through integer scaling so the
-;;; digits are identical on every backend. The scale factor k (CLHS 22.3.3.2):
-;;; k > 0 puts k digits before the point, k <= 0 puts -k zeros after it; the
-;;; exponent starts at 1 - k so the loop leaves the scaled one.
-(defun %fmt-exp (x places at expdigits marker k)
-  (if (not (numberp x))
-      (%princ-piece x)
-      (let* ((v (* x 1.0)) (neg (< v 0.0)) (a (if neg (- 0.0 v) v)))
-        (if (= a 0.0)
-            (%fmt-exp-zero places at expdigits marker k)
-            (%fmt-exp-value a neg places at expdigits marker k)))))
+;;; ~E with d, for up to 16 significant digits: the magnitude is normalized into
+;;; [1, 10) by a divide/multiply loop that tracks the decimal exponent, then rounded
+;;; through integer scaling so the digits are identical on every backend. The scale
+;;; factor k (CLHS 22.3.3.2): k > 0 puts k digits before the point, k <= 0 puts -k
+;;; zeros after it; the exponent starts at 1 - k so the loop leaves the scaled one.
+(defun %fmt-exp (v digits at expdigits marker k)
+  (let ((neg (< v 0.0)) (a (abs v)))
+    (%fmt-cat (if neg "-" (if at "+" ""))
+              (if (= a 0.0)
+                  (%fmt-cat (%fmt-cat "0." (%fmt-float-repeat "0" (- digits k)))
+                            (%fmt-float-exp-suffix (- 1 k) expdigits marker))
+                  (%fmt-exp-value a digits expdigits marker k)))))
 
 ;;; The significant digits ~E renders; an out-of-range k still renders at least
 ;;; one digit and no negative digit count.
@@ -344,19 +305,7 @@
       (if (> k (+ places 1)) k (+ places 1))
       (if (< (+ places k) 1) 1 (+ places k))))
 
-(defun %fmt-exp-suffix (e expdigits marker)
-  (let* ((eneg (< e 0))
-         (eabs0 (%princ-piece (if eneg (- 0 e) e)))
-         (eabs (if (> expdigits 0) (%fmt-pad eabs0 expdigits 1 0 "0" t) eabs0)))
-    (%fmt-cat (%string marker) (%fmt-cat (if eneg "-" "+") eabs))))
-
-(defun %fmt-exp-zero (places at expdigits marker k)
-  (let ((mant
-         (%fmt-cat "0." (%fmt-repeat "0" (- (%fmt-exp-digits places k) k)))))
-    (%fmt-cat (if at "+" "")
-              (%fmt-cat mant (%fmt-exp-suffix (- 1 k) expdigits marker)))))
-
-(defun %fmt-exp-value (a neg places at expdigits marker k)
+(defun %fmt-exp-value (a digits expdigits marker k)
   (let ((m a) (ee (- 1 k)))
     (while (>= m 10.0)
       (setq m (/ m 10.0))
@@ -364,16 +313,17 @@
     (while (< m 1.0)
       (setq m (* m 10.0))
       (setq ee (- ee 1)))
-    (let* ((pd (%fmt-pow10 (- (%fmt-exp-digits places k) 1)))
+    (let* ((pd (%fmt-pow10 (- digits 1)))
            (sc (round (* m (* pd 1.0))))
            (ovf (>= sc (* pd 10)))
            (s (%princ-piece (if ovf pd sc)))
            (ip (if (> k 0) (subseq s 0 k) "0"))
            (fr
-            (if (> k 0) (subseq s k) (%fmt-cat (%fmt-repeat "0" (- 0 k)) s))))
-      (%fmt-cat (if neg "-" (if at "+" ""))
-                (%fmt-cat (%fmt-cat (%fmt-cat ip ".") fr)
-                 (%fmt-exp-suffix (if ovf (+ ee 1) ee) expdigits marker))))))
+            (if (> k 0)
+                (subseq s k)
+                (%fmt-cat (%fmt-float-repeat "0" (- 0 k)) s))))
+      (%fmt-cat (%fmt-cat (%fmt-cat ip ".") fr)
+       (%fmt-float-exp-suffix (if ovf (+ ee 1) ee) expdigits marker)))))
 
 ;;; ~@(: downcase, then upcase the first alphabetic character.
 (defun %fmt-cap-first (str)
@@ -413,7 +363,8 @@
 
 (defun %fmt-fresh (out n)
   (let ((first (if (= (%fmt-column out) 0) "" (string #\Newline))))
-    (%fmt-cat out (%fmt-cat first (%fmt-repeat (string #\Newline) (- n 1))))))
+    (%fmt-cat out
+              (%fmt-cat first (%fmt-float-repeat (string #\Newline) (- n 1))))))
 
 ;;; A colinc of zero moves no further: ~T past colnum stays put, ~@T writes colrel
 ;;; spaces (CLHS 22.3.6.1).
@@ -428,7 +379,7 @@
                 ((< colinc 1) col)
                 (t (+ colnum
                       (* colinc (+ (truncate (/ (- col colnum) colinc)) 1)))))))
-    (%fmt-cat out (%fmt-repeat " " (- target col)))))
+    (%fmt-cat out (%fmt-float-repeat " " (- target col)))))
 
 ;;; ------------------------------------------------------------- the renderer
 
@@ -479,7 +430,8 @@
            (%fmt-cond-directive ctrl end all out np idx params colon at))
           ((char= d #\{) (%fmt-iterate ctrl end all out np idx params colon at))
           ((char= d #\<) (%fmt-block ctrl end all out np idx params colon at))
-          ((char= d #\/) (%fmt-user-function ctrl end all out np idx colon at))
+          ((char= d #\/)
+           (%fmt-user-function ctrl end all out np idx colon at params))
           (t (%fmt-control ctrl end all out np idx params colon at d raw)))))
 
 (defun %fmt-value-directive-p (d)
@@ -490,16 +442,16 @@
 ;;; Directives that consume no argument (and the ones that only move the cursor).
 (defun %fmt-control (ctrl end all out pos i params colon at d raw)
   (cond ((char= d #\~)
-         (list (%fmt-cat out (%fmt-repeat "~" (%fmt-int params 0 1))) pos i
-               nil))
+         (list (%fmt-cat out (%fmt-float-repeat "~" (%fmt-int params 0 1))) pos
+               i nil))
         ((char= d #\%)
-         (list
-          (%fmt-cat out (%fmt-repeat (string #\Newline) (%fmt-int params 0 1)))
-          pos i nil))
+         (list (%fmt-cat out
+                (%fmt-float-repeat (string #\Newline) (%fmt-int params 0 1)))
+               pos i nil))
         ((char= d #\|)
-         (list
-          (%fmt-cat out (%fmt-repeat (string #\Page) (%fmt-int params 0 1))) pos
-          i nil))
+         (list (%fmt-cat out
+                (%fmt-float-repeat (string #\Page) (%fmt-int params 0 1))) pos i
+               nil))
         ((char= d #\Newline)
          (list (if at (%fmt-cat out (string #\Newline)) out)
                (%fmt-skip-indent ctrl end pos colon) i nil))
@@ -627,9 +579,12 @@
    ((char= d #\e) (%fmt-field-exp v params at))
    ((char= d #\g) (%fmt-field-float v params at t))
    ((char= d #\$) (%fmt-field-money v params at))
-   ((char= d #\r) (%fmt-field-radix v params colon at))
-   ((char= d #\d) (%fmt-field-decimal v params colon at))
-   (t (%fmt-field-integer v params colon at d))))
+   ((char= d #\r)
+    (if (null (%fmt-nth params 0))
+        (%fmt-spelled v colon at)
+        (%fmt-field-integer v (cdr params) colon at (%fmt-int params 0 10))))
+   (t (%fmt-field-integer v params colon at
+       (cond ((char= d #\d) 10) ((char= d #\x) 16) ((char= d #\o) 8) (t 2))))))
 
 ;;; ~mincol,colinc,minpad,padchar A / S -- padded on the right (left with @).
 (defun %fmt-field-aesthetic (v params colon at d)
@@ -638,34 +593,25 @@
     (%fmt-pad base (%fmt-int params 0 0) (%fmt-int params 1 1)
               (%fmt-int params 2 0) (%fmt-pad-char params 3 " ") at)))
 
-;;; ~mincol,padchar,commachar,comma-interval D -- integers pad on the left; any
-;;; other argument is its ~A text with no padding (SBCL 2.2.9), here and in the
-;;; radix directives.
-(defun %fmt-field-decimal (v params colon at)
-  (%fmt-pad
-   (%fmt-dec v colon (%fmt-pad-char params 2 ",") (%fmt-int params 3 3) at)
-   (if (integerp v) (%fmt-int params 0 0) 0) 1 0 (%fmt-pad-char params 1 " ")
-   t))
-
-(defun %fmt-field-integer (v params colon at d)
-  (let ((base (cond ((char= d #\x) 16) ((char= d #\o) 8) (t 2))))
-    (%fmt-pad (%fmt-radix v base colon (%fmt-pad-char params 2 ",")
-                          (%fmt-int params 3 3) at)
-              (if (integerp v) (%fmt-int params 0 0) 0) 1 0
-              (%fmt-pad-char params 1 " ") t)))
-
-;;; ~radix,mincol,padchar,commachar,comma-interval R. Without a radix parameter
-;;; (none given, or `v` reading NIL) the directive spells the number: English
-;;; cardinal, ~:R ordinal, ~@R Roman, ~:@R old Roman; every other parameter is
-;;; ignored, as SBCL does.
-(defun %fmt-field-radix (v params colon at)
-  (if (null (%fmt-nth params 0))
-      (%fmt-spelled v colon at)
-      (let ((base (%fmt-int params 0 10)))
-        (%fmt-pad (%fmt-radix v base colon (%fmt-pad-char params 3 ",")
-                              (%fmt-int params 4 3) at)
-                  (if (integerp v) (%fmt-int params 1 0) 0) 1 0
-                  (%fmt-pad-char params 2 " ") t))))
+;;; ~mincol,padchar,commachar,comma-interval D, X, O and B, and R behind its
+;;; radix: an integer's digits, grouped for :, after its sign (a plus for @),
+;;; padded on the left. Any other argument prints as if by ~A -- a ratio in the
+;;; radix -- with none of that (SBCL 2.2.9). Without a radix parameter (none
+;;; given, or `v` reading NIL) ~R spells the number: English cardinal, ~:R
+;;; ordinal, ~@R Roman, ~:@R old Roman; every other parameter is ignored, as SBCL
+;;; does.
+(defun %fmt-field-integer (v params colon at base)
+  (let ((s (if (= base 10) (%decimal-piece v) (%fmt-radix-text v base))))
+    (if (not (integerp v))
+        s
+        (let* ((neg (< v 0)) (dig (if neg (subseq s 1) s)))
+          (%fmt-float-pad (%fmt-cat (if neg "-" (if at "+" ""))
+                                    (if colon
+                                        (%fmt-group dig
+                                                    (%fmt-pad-char params 2 ",")
+                                                    (%fmt-int params 3 3))
+                                        dig)) (%fmt-nth params 0)
+                          (%fmt-pad-char params 1 " ") t)))))
 
 ;;; A non-integer argument prints as if by ~A, like every other numeric directive
 ;;; here (the renderer never rejects an argument's type); only the range limits
@@ -787,62 +733,51 @@
          (%fmt-cat (subseq w 0 (- (length w) 1)) "ieth"))
         (t (%fmt-cat w "th"))))
 
-;;; ~w,d,k,overflowchar,padchar F. Without d, %fmt-fixed-field
-;;; (format-float.lisp), which the literal expansion calls too.
+;;; ~w,d,k,overflowchar,padchar F: the %fixed-decimal primitive, which is also what
+;;; the literal expansion calls -- one renderer, so the two paths cannot disagree
+;;; about a digit. It prints a zero before the point only where w leaves a column
+;;; for it (SBCL 2.2.9). Without d, and for a non-real, %fmt-fixed-field
+;;; (format-float.lisp).
 (defun %fmt-field-fixed (v params at)
-  (let ((k (%fmt-int params 2 0)) (d (%fmt-nth params 1)))
-    (cond ((null d)
-           (%fmt-fixed-field v (%fmt-nth params 0) k (%fmt-nth params 3)
-                             (%fmt-nth params 4) at))
-          ((not (realp v))
-           (%fmt-nonreal-field v (%fmt-nth params 0)
-                               (%fmt-float-char-text (%fmt-nth params 4) " ")))
-          (t (let ((s
-                    (%fmt-fixed (if (= k 0) v (* v (expt 10.0 k)))
-                                (%fmt-int params 1 0) nil at))
-                   (pad (%fmt-pad-char params 4 " ")))
-               (%fmt-overflow (%fmt-pad s (%fmt-int params 0 0) 1 0 pad t)
-                              params 0 3))))))
+  (let ((w (%fmt-int params 0 nil))
+        (d (%fmt-int params 1 nil))
+        (k (%fmt-int params 2 0))
+        (ovf (%fmt-nth params 3)))
+    (if (and d (realp v))
+        (let* ((x (if (= k 0) v (* v (expt 10.0 k))))
+               (s (%fixed-decimal x d 0 at)))
+          (%fmt-float-fit
+           (if (or (null w) (< (length s) w)) (%fixed-decimal x d 1 at) s) nil w
+           ovf (%fmt-pad-char params 4 " ")))
+        (%fmt-fixed-field v w k ovf (%fmt-nth params 4) at))))
 
-;;; ~w,d,e,k,overflowchar,padchar,exponentchar E. Without d, %fmt-exp-field
-;;; (format-float.lisp), which the literal expansion calls too, as ~G does.
+;;; ~w,d,e,k,overflowchar,padchar,exponentchar E. Without d, for a non-real and
+;;; from the 17 significant digits of a double on, where nothing rounds,
+;;; %fmt-exp-field (format-float.lisp), which the literal expansion calls too, as
+;;; ~G does.
 (defun %fmt-field-exp (v params at)
-  (cond ((null (%fmt-nth params 1)) (%fmt-field-float v params at nil))
-        ((realp v) (%fmt-field-exp-real v params at))
-        (t (%fmt-nonreal-field v (%fmt-nth params 0)
-            (%fmt-float-char-text (%fmt-nth params 5) " ")))))
+  (let ((d (%fmt-int params 1 nil)) (k (%fmt-int params 3 1)))
+    (if (and d (realp v) (< (%fmt-exp-digits d k) 17))
+        (%fmt-float-fit (%fmt-exp (* v 1.0) (%fmt-exp-digits d k) at
+                                  (%fmt-int params 2 0)
+                                  (%fmt-pad-char params 6 "e") k) nil
+                        (%fmt-int params 0 nil) (%fmt-nth params 4)
+                        (%fmt-pad-char params 5 " "))
+        (%fmt-field-float v params at nil))))
 
 (defun %fmt-field-float (v params at general)
   (%fmt-exp-field v (%fmt-nth params 0) (%fmt-nth params 1) (%fmt-nth params 2)
                   (%fmt-nth params 3) (%fmt-nth params 4) (%fmt-nth params 5)
                   (%fmt-nth params 6) at general))
 
-(defun %fmt-field-exp-real (v params at)
-  (let* ((base
-          (%fmt-exp v (%fmt-int params 1 6) at (%fmt-int params 2 0)
-                    (%fmt-marker params 6) (%fmt-int params 3 1)))
-         (padded
-          (%fmt-pad base (%fmt-int params 0 0) 1 0 (%fmt-pad-char params 5 " ")
-                    t)))
-    (%fmt-overflow padded params 0 4)))
-
-(defun %fmt-marker (params k)
-  (let ((p (%fmt-nth params k))) (if (characterp p) p #\e)))
-
 ;;; ~d,n,w,padchar $. A non-real pads on the left with spaces whatever padchar
 ;;; says (SBCL 2.2.9).
 (defun %fmt-field-money (v params at)
   (if (realp v)
-      (%fmt-pad (%fmt-fixed v (%fmt-int params 0 2) (%fmt-int params 1 1) at)
-                (%fmt-int params 2 0) 1 0 (%fmt-pad-char params 3 " ") t)
+      (%fmt-float-pad
+       (%fixed-decimal v (%fmt-int params 0 2) (%fmt-int params 1 1) at)
+       (%fmt-nth params 2) (%fmt-pad-char params 3 " ") t)
       (%fmt-nonreal-field v (%fmt-nth params 2) nil)))
-
-;;; A field wider than w collapses to w copies of the overflow character.
-(defun %fmt-overflow (s params width-idx ovf-idx)
-  (let ((ovf (%fmt-nth params ovf-idx)) (w (%fmt-nth params width-idx)))
-    (if (and (characterp ovf) (integerp w) (> (length s) w))
-        (%fmt-repeat (%string ovf) w)
-        s)))
 
 ;;; ~C: the glyph, ~@C the #\ reader syntax, ~:C the character name for
 ;;; non-graphic characters.

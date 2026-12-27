@@ -7,8 +7,8 @@ package am.ik.rontolisp.compiler;
  * <p>
  * It is the renderer behind {@code format}'s {@code ~F} and {@code ~$} on BOTH format
  * paths -- the compile-time expansion of a literal control string
- * ({@code LispMacroExpander}) and the runtime control-string renderer ({@code %fmt-fixed}
- * in {@code macro/format-render.lisp}) -- so the two spellings of one directive cannot
+ * ({@code LispMacroExpander}) and the runtime control-string renderer
+ * ({@code macro/format-render.lisp}) -- so the two spellings of one directive cannot
  * drift. Before it existed the directive expanded INLINE into eight ordinary forms (scale
  * by {@code 10^d}, {@code round} to a bignum-capable integer, {@code princ-to-string} it,
  * then punch in a decimal point with {@code subseq} and {@code %string-concat}), each
@@ -25,13 +25,14 @@ package am.ik.rontolisp.compiler;
  * identical wherever it is computed (there is no {@code pow} instruction in WASM);</li>
  * <li>{@link Math#rint} -- round half to EVEN, which is WASM's {@code f64.nearest} and
  * the rounding {@code round} already has on every backend;</li>
- * <li>a scaled magnitude at or past {@code 2^54} -- where the product {@code x * 10^d} is
+ * <li>a scaled magnitude at or past {@code 2^53} -- where the product {@code x * 10^d} is
  * no longer exact to the unit, and past {@code 2^63} no {@code long} holds it -- takes
  * the shortest digits that read back as the value, the float printer's
  * ({@link Double#toString}, {@code _f64_dec} on WASM), followed by zeros. Nothing rounds
- * there: at most 17 significant digits times {@code 10^d} reach {@code 2^54} only when
- * none of them is past the last fractional place. An infinity has no digits and still
- * saturates, as the {@code (long)} conversion and {@code i64.trunc_sat_f64_s} do.</li>
+ * there: the numbers that read back as the value span at least one step of the last
+ * fractional place, so none of the shortest digits is past it. An infinity has no digits
+ * and still saturates, as the {@code (long)} conversion and {@code i64.trunc_sat_f64_s}
+ * do.</li>
  * </ul>
  *
  * @see am.ik.rontolisp.LispNames#FIXED_DECIMAL
@@ -55,7 +56,8 @@ public final class FixedDecimal {
 	 * @param places fractional digits (clamped to {@code [0, MAX_DIGITS]}); 0 renders the
 	 * point with no digits after it
 	 * @param intDigits the minimum number of integer digits, zero-padded on the left
-	 * (clamped the same way); 1 means no padding
+	 * (clamped the same way): 1 means a zero before the point and no other padding, 0
+	 * leaves the integer part of a value below 1 empty
 	 * @param plus whether a non-negative value carries an explicit {@code +}
 	 * ({@code ~@F})
 	 * @return the rendered text, without the storage quotes the compile backends frame a
@@ -74,10 +76,11 @@ public final class FixedDecimal {
 		// has
 		// no positive counterpart) and a NaN still lands on 0.
 		double scaled = Math.abs(Math.rint(value * scale));
-		String digits = scaled >= 0x1p54 && Double.isFinite(value)
+		// A zero has no digits of its own: what is printed for one is the padding below.
+		String digits = scaled >= 0x1p53 && Double.isFinite(value)
 				? new java.math.BigDecimal(Double.toString(Math.abs(value))).movePointRight(d).toBigInteger().toString()
-				: Long.toString((long) scaled);
-		int minDigits = Math.max(d + 1, n + d);
+				: (long) scaled == 0 ? "" : Long.toString((long) scaled);
+		int minDigits = n + d;
 		if (digits.length() < minDigits) {
 			digits = "0".repeat(minDigits - digits.length()).concat(digits);
 		}

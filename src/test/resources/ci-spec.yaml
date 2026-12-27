@@ -42502,6 +42502,9 @@ cases:
       (print (el-report '(loop for x in 1 collect x)))
       (print (el-report '(loop for x from 1 from 2)))
       (print (el-report '(loop collect 1 thereis 2)))
+      (print (el-report '(loop for x in '(1) for x in '(2) collect x)))
+      (print (el-report '(loop for (x . x) in '((a b)) collect x)))
+      (print (el-report '(loop with x = 1 for y in '(1 2) collect y into x)))
       (print (eval '(loop for u short-float = 1.5 for v vector = #(1) repeat 1 collect (list u v))))
       (print (eval '(let ((it 5)) (loop for x in '(1 2) when x collect (list it)))))
       (print (eval '(loop with a of-type fixnum return a)))
@@ -42581,6 +42584,9 @@ cases:
       (1 1)
       (1 2)
       (1 2)
+      :ERROR
+      :ERROR
+      :ERROR
       :ERROR
       :ERROR
       :ERROR

@@ -2122,6 +2122,7 @@ public final class LispMacroExpander {
 				throw new IllegalArgumentException(
 						"loop: for expects a variable or destructuring pattern, got: " + var.print());
 			}
+			bindLoopPattern(var);
 			skipOfType();
 			String sub = peekKeyword();
 			if (sub == null) {
@@ -2567,6 +2568,7 @@ public final class LispMacroExpander {
 			walkInto(piece, pattern, hashComponent(cursor, iterKeys));
 			// A NIL companion means "don't bind it".
 			if (!(companion instanceof LispNil)) {
+				bindLoopPattern(companion);
 				walkInto(piece, companion, hashComponent(cursor, usingKey));
 			}
 		}
@@ -2714,6 +2716,7 @@ public final class LispMacroExpander {
 				if (!(var instanceof LispSymbol) && !(var instanceof LispCons)) {
 					throw new IllegalArgumentException("loop: with expects a variable, got: " + var.print());
 				}
+				bindLoopPattern(var);
 				LispVal typeSpec = skipOfType();
 				LispVal val = LispNil.INSTANCE;
 				if ("=".equals(peekKeyword())) {
@@ -3172,12 +3175,36 @@ public final class LispMacroExpander {
 
 		private final java.util.Map<String, Boolean> intoVars = new java.util.HashMap<>();
 
+		// Every user-visible variable bound so far (for/with patterns, into): a variable
+		// bound twice is a program-error at expansion (CLHS 6.1.1; SBCL 2.2.9 "Duplicated
+		// variable X").
+		private final java.util.Set<String> loopVars = new java.util.HashSet<>();
+
 		// The tail cursor of each list-kind `into` variable (see attachToTail).
 		private final java.util.Map<String, LispSymbol> intoTails = new java.util.HashMap<>();
+
+		private void bindLoopPattern(LispVal pattern) {
+			if (pattern instanceof LispSymbol var) {
+				bindLoopVariable(var);
+			}
+			else if (pattern instanceof LispCons cons) {
+				bindLoopPattern(cons.car());
+				bindLoopPattern(cons.cdr());
+			}
+		}
+
+		private void bindLoopVariable(LispSymbol var) {
+			if (!loopVars.add(var.name())) {
+				throw new IllegalArgumentException("loop: duplicate variable " + var.name());
+			}
+		}
 
 		private void registerInto(LispSymbol var, LispVal init, boolean reverse) {
 			Boolean seen = intoVars.get(var.name());
 			if (seen == null) {
+				if (!loopVars.add(var.name())) {
+					throw new IllegalArgumentException("loop: duplicate variable " + var.name() + " in INTO clause");
+				}
 				intoVars.put(var.name(), reverse);
 				bindings.add(pair(var, init));
 				if (reverse) {
@@ -38156,6 +38183,7 @@ public final class LispMacroExpander {
 				withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
 						? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
 				withRenderer.addAll(FormatRenderer.floatDefuns());
+				withRenderer.addAll(FormatRenderer.radixDefuns());
 				for (LispVal defun : FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
 						: FormatRenderer.prettyStubDefuns()) {
 					withRenderer.add(FormatRenderer.writingWith(closRegistry.textWriter(), defun));
@@ -38165,10 +38193,17 @@ public final class LispMacroExpander {
 				return withRenderer;
 			}
 		}
-		if (FormatRenderer.spellsFloatDirective(scanned)) {
-			List<LispVal> withFloat = new java.util.ArrayList<>(forms);
-			withFloat.addAll(FormatRenderer.floatDefuns());
-			return withFloat;
+		boolean floatDefuns = FormatRenderer.spellsFloatDirective(scanned);
+		boolean radixDefuns = FormatRenderer.spellsRadixDirective(scanned);
+		if (floatDefuns || radixDefuns) {
+			List<LispVal> withDirectives = new java.util.ArrayList<>(forms);
+			if (floatDefuns) {
+				withDirectives.addAll(FormatRenderer.floatDefuns());
+			}
+			if (radixDefuns) {
+				withDirectives.addAll(FormatRenderer.radixDefuns());
+			}
+			return withDirectives;
 		}
 		return forms;
 	}
@@ -40879,8 +40914,25 @@ public final class LispMacroExpander {
 			return ops;
 		}
 
+		// The indices of the prefix parameters v or # gave the directive at hand.
+		private final java.util.BitSet readParams = new java.util.BitSet();
+
+		/**
+		 * Declines a call into {@code format-float.lisp} that only an argument's value
+		 * asks for ({@code ~,vF} of a literal nil, {@code ~,vE} of a literal 20):
+		 * {@link FormatRenderer#spellsFloatDirective}, which puts the definitions in the
+		 * program, reads the control's text.
+		 */
+		private static void requireSpelled(boolean spelled) {
+			if (!spelled) {
+				throw new UnsupportedOperationException(
+						"format: the digits a digit count read from an argument asks for are rendered at run time");
+			}
+		}
+
 		/** Parses the comma-separated prefix parameters (numbers, 'char, v, #). */
 		private List<LispVal> parseParams(FmtArgs args) {
+			this.readParams.clear();
 			List<LispVal> params = new java.util.ArrayList<>();
 			int n = this.src.length();
 			if (this.pos >= n || (!isParamStart(this.src.charAt(this.pos)) && this.src.charAt(this.pos) != ',')) {
@@ -40896,10 +40948,12 @@ public final class LispMacroExpander {
 					this.pos += 2;
 				}
 				else if (p == 'v' || p == 'V') {
+					this.readParams.set(params.size());
 					params.add(vParam(args.next('v')));
 					this.pos++;
 				}
 				else if (p == '#') {
+					this.readParams.set(params.size());
 					params.add(new LispInteger(args.remaining('#')));
 					this.pos++;
 				}
@@ -40995,9 +41049,10 @@ public final class LispMacroExpander {
 				case 'd' -> {
 					flushFmtLiteral(lit, ops);
 					LispVal arg = args.next(directive);
-					LispVal base = (colon || at)
-							? decimalExpr(arg, colon, fmtCommaChar(params, 2), fmtInterval(params, 3), at)
-							: fmtCall(LispNames.DECIMAL_PIECE_INTERNAL, arg);
+					LispVal base = fmtCall(LispNames.DECIMAL_PIECE_INTERNAL, arg);
+					if (colon || at) {
+						base = signedDigitsExpr(arg, base, colon, fmtCommaChar(params, 2), fmtInterval(params, 3), at);
+					}
 					if (fmtHasParam(params, 0)) {
 						base = integerPadExpr(base, arg, fmtMincol(params, 0), fmtPadChar(params, 1, ' '));
 					}
@@ -41055,22 +41110,31 @@ public final class LispMacroExpander {
 				case 'f' -> {
 					flushFmtLiteral(lit, ops);
 					LispVal arg = args.next(directive);
-					ops.add(new FmtString(fmtHasParam(params, 1) ? fixedWithDigitsExpr(arg, params, at, directive)
-							: fmtCall(LispNames.FMT_FIXED_FIELD, arg, fmtParam(params, 0),
-									fmtHasParam(params, 2) ? fmtParam(params, 2) : new LispInteger(0),
-									fmtCharArg(params, 3), fmtCharArg(params, 4),
-									at ? LispTrue.INSTANCE : LispNil.INSTANCE)));
+					if (fmtHasParam(params, 1)) {
+						ops.add(new FmtString(fixedWithDigitsExpr(arg, params, at, directive)));
+					}
+					else {
+						requireSpelled(!this.readParams.get(1));
+						ops.add(new FmtString(fmtCall(LispNames.FMT_FIXED_FIELD, arg, fmtParam(params, 0),
+								fmtHasParam(params, 2) ? fmtParam(params, 2) : new LispInteger(0),
+								fmtCharArg(params, 3), fmtCharArg(params, 4),
+								at ? LispTrue.INSTANCE : LispNil.INSTANCE)));
+					}
 				}
-				case 'e', 'g' -> {
+				case 'e' -> {
 					flushFmtLiteral(lit, ops);
 					LispVal arg = args.next(directive);
-					if (Character.toLowerCase(directive) == 'e' && fmtHasParam(params, 1)) {
+					if (fmtHasParam(params, 1) && exponentDigits(params, directive) < FormatRenderer.DOUBLE_DIGITS) {
 						ops.add(new FmtString(exponentWithDigitsExpr(arg, params, at, directive)));
 					}
 					else {
-						ops.add(new FmtString(
-								shortestFloatExpr(arg, params, at, Character.toLowerCase(directive) == 'g')));
+						requireSpelled(!this.readParams.get(1) && !(fmtHasParam(params, 1) && this.readParams.get(3)));
+						ops.add(new FmtString(shortestExponentExpr(arg, params, at)));
 					}
+				}
+				case 'g' -> {
+					flushFmtLiteral(lit, ops);
+					ops.add(new FmtString(generalFloatExpr(args.next(directive), params, at)));
 				}
 				case '$' -> {
 					flushFmtLiteral(lit, ops);
@@ -41508,26 +41572,30 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the string-valued expansion of {@code ~d} with the {@code :} (comma
-	 * grouping) and/or {@code @} (explicit plus sign) modifiers.
+	 * Builds the string-valued expansion of a radix directive ({@code ~d}, {@code ~x},
+	 * {@code ~o}, {@code ~b}, {@code ~nR}) with the {@code :} (comma grouping) and/or
+	 * {@code @} (explicit plus sign) modifiers, over {@code text}, the directive's text
+	 * without them: an integer's digits behind a minus sign. Any other argument prints as
+	 * that text (CLHS 22.3.2, and the renderer's {@code %fmt-field-integer}).
 	 */
-	private static LispVal decimalExpr(LispVal arg, boolean comma, String commaChar, int interval, boolean plus) {
+	private static LispVal signedDigitsExpr(LispVal arg, LispVal text, boolean comma, String commaChar, int interval,
+			boolean plus) {
+		LispVal integer = fmtCall(LispNames.INTEGERP, arg);
+		LispVal negative = fmtCall(LispNames.LT, arg, new LispInteger(0));
+		if (!comma) {
+			return makeIf(makeIf(integer, fmtCall(LispNames.NOT, negative), LispNil.INSTANCE),
+					fmtCall(LispNames.STRING_CONCAT, new LispString("+"), text), text);
+		}
 		LispSymbol nstr = new LispSymbol("__fmtn");
 		LispSymbol neg = new LispSymbol("__fmtneg");
 		LispSymbol dig = new LispSymbol("__fmtd");
-		LispVal nstrInit = fmtCall(LispNames.DECIMAL_PIECE_INTERNAL, arg);
-		LispVal negInit = fmtCall(LispNames.LT, arg, new LispInteger(0));
 		LispVal digInit = makeIf(neg, fmtCall(LispNames.SUBSEQ, nstr, new LispInteger(1)), nstr);
-		LispVal grouped = comma ? groupExpr(dig, commaChar, interval) : dig;
 		LispVal sign = makeIf(neg, new LispString("-"), new LispString(plus ? "+" : ""));
-		List<LispVal> bindings = List.of(listToCons(List.of(nstr, nstrInit)), listToCons(List.of(neg, negInit)),
+		List<LispVal> bindings = List.of(listToCons(List.of(nstr, text)), listToCons(List.of(neg, negative)),
 				listToCons(List.of(dig, digInit)));
-		LispVal body = fmtCall(LispNames.STRING_CONCAT, sign, grouped);
+		LispVal body = fmtCall(LispNames.STRING_CONCAT, sign, groupExpr(dig, commaChar, interval));
 		LispVal digits = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), body));
-		// The same CLHS 22.3.2 rule as radixIntegerExpr, and the same runtime renderer
-		// to agree with (%fmt-dec). Plain ~D is already %decimal-piece; this is the
-		// ~:D / ~@D arm, which would otherwise compare a non-number against zero.
-		return makeIf(fmtCall(LispNames.INTEGERP, arg), digits, fmtCall(LispNames.DECIMAL_PIECE_INTERNAL, arg));
+		return makeIf(integer, digits, text);
 	}
 
 	/** Builds the comma-grouping loop over a string of digits. */
@@ -41552,9 +41620,8 @@ public final class LispMacroExpander {
 	/**
 	 * Builds the string-valued expansion of a fixed-decimal float (~f) or monetary value
 	 * (~$): ONE call to the {@code %fixed-decimal} primitive, whose rendering is
-	 * {@code compiler/FixedDecimal} on every backend. When {@code nbefore} is non-null
-	 * the integer part is zero-padded to that many digits (~$); a null one means 1, i.e.
-	 * no padding.
+	 * {@code compiler/FixedDecimal} on every backend, its integer part zero-padded to
+	 * {@code intDigits} digits.
 	 *
 	 * <p>
 	 * It used to expand INLINE into eight ordinary forms -- scale by {@code 10^places},
@@ -41566,8 +41633,7 @@ public final class LispMacroExpander {
 	 * of inline code plus 22 runtime functions nothing else reached. See
 	 * {@code .kb/format.md}.
 	 */
-	private static LispVal decimalFloatExpr(LispVal arg, LispVal placesExpr, @Nullable LispVal nbefore, boolean plus) {
-		LispVal intDigits = (nbefore == null) ? new LispInteger(1) : nbefore;
+	private static LispVal decimalFloatExpr(LispVal arg, LispVal placesExpr, LispVal intDigits, boolean plus) {
 		return fmtCall(LispNames.FIXED_DECIMAL, arg, placesExpr, intDigits,
 				plus ? LispTrue.INSTANCE : LispNil.INSTANCE);
 	}
@@ -41581,11 +41647,36 @@ public final class LispMacroExpander {
 	private static LispVal fixedWithDigitsExpr(LispVal arg, List<LispVal> params, boolean at, char directive) {
 		int scale = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
 		LispVal value = (scale == 0) ? arg : fmtCall(LispNames.MUL, arg, new LispDouble(StrictMath.pow(10, scale)));
-		LispVal base = decimalFloatExpr(value, fmtParam(params, 1), null, at);
+		LispVal base = fixedInWidthExpr(value, fmtParam(params, 0), fmtParam(params, 1), at);
 		if (fmtHasParam(params, 0)) {
 			base = padExpr(base, fmtMincol(params, 0), fmtPadChar(params, 4, ' '), true);
 		}
 		return maybeOverflow(base, params, 0, 3, directive);
+	}
+
+	/**
+	 * The text of a {@code ~w,dF} before its padding: with a zero before the point only
+	 * where {@code w} leaves a column for it, or is absent (or a {@code v} reading nil)
+	 * (SBCL 2.2.9: {@code ~4,2F} of 1/2 is {@code 0.50}, {@code ~3,2F} {@code .50}). A
+	 * literal width and digit count decide here, but for the one width where the
+	 * argument's sign does.
+	 */
+	private static LispVal fixedInWidthExpr(LispVal value, LispVal w, LispVal d, boolean at) {
+		LispVal withZero = decimalFloatExpr(value, d, new LispInteger(1), at);
+		if (w instanceof LispNil) {
+			return withZero;
+		}
+		LispVal bare = decimalFloatExpr(value, d, new LispInteger(0), at);
+		if (w instanceof LispInteger width && d instanceof LispInteger places) {
+			long spare = width.value() - places.value() - (at ? 3 : 2);
+			if (spare != 0 || at) {
+				return (spare >= 0) ? withZero : bare;
+			}
+		}
+		LispSymbol s = new LispSymbol("__fmtfw");
+		LispVal room = fmtCall(LispNames.LT, fmtCall(LispNames.LENGTH, s), w);
+		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(s, bare)))),
+				makeIf((w instanceof LispInteger) ? room : makeIf(w, room, LispTrue.INSTANCE), withZero, s)));
 	}
 
 	private static long pow10(long n) {
@@ -41597,39 +41688,65 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * {@code ~E} without a digit count, or {@code ~G}: the shortest digits, one call into
-	 * {@code format-float.lisp} as the renderer's arms make. With {@code w}, {@code d}
-	 * and {@code ~G}'s {@code k} absent nothing rounds, and the call is to an entry that
-	 * carries no rounding.
+	 * {@code ~G}: the shortest digits, one call into {@code format-float.lisp} as the
+	 * renderer's arm makes. With {@code w}, {@code d} and {@code k} absent nothing
+	 * rounds, and the call is to an entry that carries no rounding.
 	 */
-	private static LispVal shortestFloatExpr(LispVal arg, List<LispVal> params, boolean at, boolean general) {
-		LispVal atArg = at ? LispTrue.INSTANCE : LispNil.INSTANCE;
-		if (fmtHasParam(params, 0) || fmtHasParam(params, 1) || general && fmtHasParam(params, 3)) {
-			return fmtCall(LispNames.FMT_EXP_FIELD, arg, fmtParam(params, 0), fmtParam(params, 1), fmtParam(params, 2),
-					fmtParam(params, 3), fmtCharArg(params, 4), fmtCharArg(params, 5), fmtCharArg(params, 6), atArg,
-					general ? LispTrue.INSTANCE : LispNil.INSTANCE);
+	private static LispVal generalFloatExpr(LispVal arg, List<LispVal> params, boolean at) {
+		if (fmtHasParam(params, 0) || fmtHasParam(params, 1) || fmtHasParam(params, 3)) {
+			return exponentFieldExpr(arg, params, at, true);
 		}
-		if (general) {
-			return fmtCall(LispNames.FMT_GENERAL_FREE, arg, fmtParam(params, 2), fmtCharArg(params, 6), atArg);
-		}
-		return fmtCall(LispNames.FMT_EXP_FREE, arg, fmtParam(params, 2), fmtParam(params, 3), fmtCharArg(params, 6),
-				atArg);
+		return fmtCall(LispNames.FMT_GENERAL_FREE, arg, fmtParam(params, 2), fmtCharArg(params, 6),
+				at ? LispTrue.INSTANCE : LispNil.INSTANCE);
 	}
 
 	/**
-	 * {@code ~w,d,e,k,overflowchar,padchar,exponentcharE} with its digit count, inlined:
-	 * {@link #decimalExpExpr}, padded and overflowed. Without {@code d} the directive is
-	 * one call of {@code %fmt-exp-field} ({@code format-float.lisp}) instead, which needs
-	 * the shortest digits.
+	 * {@code ~E} without a digit count, or with one that asks for the 17 significant
+	 * digits of a double or more: the shortest digits, padded with zeros, one call into
+	 * {@code format-float.lisp} as the renderer's arm makes. With {@code w} absent
+	 * nothing rounds, and the call is to an entry that carries no rounding. Under a digit
+	 * count a non-real signals the type-error of {@link #decimalExpExpr}'s arithmetic.
 	 */
-	private static LispVal exponentWithDigitsExpr(LispVal arg, List<LispVal> params, boolean at, char directive) {
+	private static LispVal shortestExponentExpr(LispVal arg, List<LispVal> params, boolean at) {
+		boolean counted = fmtHasParam(params, 1);
+		// A scale factor past the digit count leaves no fraction, which the unrounded
+		// entry would print as a zero.
+		boolean fraction = !(fmtParam(params, 1) instanceof LispInteger d
+				&& fmtParam(params, 3) instanceof LispInteger k) || k.value() <= d.value();
+		LispVal text = !fmtHasParam(params, 0) && fraction
+				? fmtCall(LispNames.FMT_EXP_FREE, arg, fmtParam(params, 1), fmtParam(params, 2), fmtParam(params, 3),
+						fmtCharArg(params, 6), at ? LispTrue.INSTANCE : LispNil.INSTANCE)
+				: exponentFieldExpr(arg, params, at, false);
+		return counted ? makeIf(fmtCall(LispNames.REALP, arg), text, fmtCall(LispNames.MUL, arg, new LispDouble(1.0)))
+				: text;
+	}
+
+	/** The whole field of an {@code ~E}, or a {@code ~G}, of the shortest digits. */
+	private static LispVal exponentFieldExpr(LispVal arg, List<LispVal> params, boolean at, boolean general) {
+		return fmtCall(LispNames.FMT_EXP_FIELD, arg, fmtParam(params, 0), fmtParam(params, 1), fmtParam(params, 2),
+				fmtParam(params, 3), fmtCharArg(params, 4), fmtCharArg(params, 5), fmtCharArg(params, 6),
+				at ? LispTrue.INSTANCE : LispNil.INSTANCE, general ? LispTrue.INSTANCE : LispNil.INSTANCE);
+	}
+
+	/** The significant digits a {@code ~E} with a digit count asks for. */
+	private static int exponentDigits(List<LispVal> params, char directive) {
 		int places = fmtIntParam(params, 1, directive);
 		if (places < 0) {
 			throw new IllegalArgumentException("format: ~e precision must be non-negative");
 		}
+		return FormatRenderer.exponentDigits(places, fmtHasParam(params, 3) ? fmtIntParam(params, 3, directive) : 1);
+	}
+
+	/**
+	 * {@code ~w,d,e,k,overflowchar,padchar,exponentcharE} with a digit count below the 17
+	 * significant digits of a double, inlined: {@link #decimalExpExpr}, padded and
+	 * overflowed. Any other {@code ~E} is {@link #shortestExponentExpr}'s.
+	 */
+	private static LispVal exponentWithDigitsExpr(LispVal arg, List<LispVal> params, boolean at, char directive) {
 		int expDigits = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
 		int scale = fmtHasParam(params, 3) ? fmtIntParam(params, 3, directive) : 1;
-		LispVal base = decimalExpExpr(arg, places, at, expDigits, fmtCharParam(params, 6, 'e'), scale);
+		LispVal base = decimalExpExpr(arg, fmtIntParam(params, 1, directive), at, expDigits,
+				fmtCharParam(params, 6, 'e'), scale);
 		if (fmtHasParam(params, 0)) {
 			base = padExpr(base, fmtMincol(params, 0), fmtPadChar(params, 5, ' '), true);
 		}
@@ -41655,7 +41772,7 @@ public final class LispMacroExpander {
 	private static LispVal decimalExpExpr(LispVal arg, int places, boolean plus, int expDigits, char marker, int k) {
 		// Significant digits rendered; an out-of-range k (CLHS requires -places < k <
 		// places + 2) still renders, with at least one digit and no negative digit count.
-		int digits = (k > 0) ? Math.max(places + 1, k) : Math.max(1, places + k);
+		int digits = FormatRenderer.exponentDigits(places, k);
 		int leadingZeros = (k > 0) ? 0 : -k;
 		int fracLen = digits - k;
 		long pd = pow10(digits - 1L);
@@ -42061,47 +42178,15 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the string-valued expansion of an integer in an arbitrary radix
-	 * ({@code ~x}/{@code ~o}/{@code ~b}/{@code ~nR}): a runtime division loop over the
-	 * magnitude producing uppercase digits (via {@code code-char}), with the same
-	 * sign/grouping handling as {@code ~d}. {@code base} is a literal or a runtime (v)
-	 * parameter.
+	 * Builds the string-valued expansion of {@code ~x}/{@code ~o}/{@code ~b}/{@code ~nR}:
+	 * one call of {@code %fmt-radix-text} ({@code format-radix.lisp}), an integer's
+	 * digits signed and grouped as {@code ~d}'s are. {@code base} is a literal or a
+	 * runtime (v) parameter.
 	 */
 	private static LispVal radixIntegerExpr(LispVal arg, LispVal base, boolean comma, String commaChar, int interval,
 			boolean plus) {
-		LispSymbol neg = new LispSymbol("__rxneg");
-		LispSymbol m = new LispSymbol("__rxm");
-		LispSymbol s = new LispSymbol("__rxs");
-		LispSymbol d = new LispSymbol("__rxd");
-		LispSymbol g = new LispSymbol("__rxg");
-		LispVal negInit = fmtCall(LispNames.LT, arg, new LispInteger(0));
-		LispVal mInit = makeIf(neg, fmtCall(LispNames.SUB, new LispInteger(0), arg), arg);
-		// Digit character: 0-9 then uppercase A-Z (48 = '0', 55 = 'A' - 10).
-		LispVal digitChar = fmtCall(LispNames.PRINC_PIECE_INTERNAL,
-				fmtCall(LispNames.CODE_CHAR,
-						makeIf(fmtCall(LispNames.LT, d, new LispInteger(10)),
-								fmtCall(LispNames.ADD, new LispInteger(48), d),
-								fmtCall(LispNames.ADD, new LispInteger(55), d))));
-		LispVal digitStep = listToCons(List.of(new LispSymbol(LispNames.LET),
-				listToCons(List.of(listToCons(List.of(d, fmtCall(LispNames.MOD, m, base))))),
-				fmtCall(LispNames.SETQ, s, fmtCall(LispNames.STRING_CONCAT, digitChar, s))));
-		// Integer division by the base: / yields a rational, truncate the quotient.
-		LispVal divStep = fmtCall(LispNames.SETQ, m, fmtCall(LispNames.TRUNCATE, fmtCall(LispNames.DIV, m, base)));
-		LispVal loop = fmtCall(LispNames.WHILE, fmtCall(LispNames.GT, m, new LispInteger(0)), digitStep, divStep);
-		LispVal gInit = makeIf(fmtCall(LispNames.STRING_EQ, s, new LispString("")), new LispString("0"), s);
-		LispVal grouped = comma ? groupExpr(g, commaChar, interval) : g;
-		LispVal sign = makeIf(neg, new LispString("-"), new LispString(plus ? "+" : ""));
-		LispVal inner = listToCons(List.of(new LispSymbol(LispNames.LET),
-				listToCons(List.of(listToCons(List.of(g, gInit)))), fmtCall(LispNames.STRING_CONCAT, sign, grouped)));
-		List<LispVal> bindings = List.of(listToCons(List.of(neg, negInit)), listToCons(List.of(m, mInit)),
-				listToCons(List.of(s, new LispString(""))));
-		LispVal digits = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), loop, inner));
-		// CLHS 22.3.2: a non-INTEGER argument to ~D/~B/~O/~X/~R prints as if by ~A in
-		// decimal. The runtime renderer already answers that (%fmt-radix's own guard);
-		// without the same guard here the two paths disagree, and the static one dies
-		// inside the digit loop -- cl-unicode spells a Hangul syllable name with
-		// (format nil "HANGUL SYLLABLE ~X" "GA").
-		return makeIf(fmtCall(LispNames.INTEGERP, arg), digits, fmtCall(LispNames.PRINC_PIECE_INTERNAL, arg));
+		LispVal text = fmtCall(LispNames.FMT_RADIX_TEXT, arg, base);
+		return (comma || plus) ? signedDigitsExpr(arg, text, comma, commaChar, interval, plus) : text;
 	}
 
 	/**

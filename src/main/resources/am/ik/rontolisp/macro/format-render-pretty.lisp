@@ -75,7 +75,7 @@
     (let ((n (%fmt-int params 0 1)))
       (if (and (> n 0) (or %pp-pretty (%pp-marked-p out)))
           (%fmt-cat (%fmt-pp-mark out 6 #\& nil)
-                    (%fmt-repeat (string #\Newline) (- n 1)))
+                    (%fmt-float-repeat (string #\Newline) (- n 1)))
           (%fmt-fresh out n))))
    (colon (if (and %pp-pretty *print-pretty*)
               (%fmt-pp-tab out (if at #\S #\s) params)

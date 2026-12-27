@@ -23,9 +23,11 @@ class FixedDecimalTest {
 	void padsTheIntegerPartToTheRequestedWidth() {
 		assertThat(FixedDecimal.render(-0.5, 2, 3, false)).isEqualTo("-000.50");
 		assertThat(FixedDecimal.render(7.0, 2, 4, false)).isEqualTo("0007.00");
-		// intDigits 0 still leaves one integer digit -- a bare ".50" is not a rendering
-		// either format path has ever produced.
-		assertThat(FixedDecimal.render(0.5, 2, 0, false)).isEqualTo("0.50");
+		// intDigits 0 is an integer part only where the value has one.
+		assertThat(FixedDecimal.render(0.5, 2, 0, false)).isEqualTo(".50");
+		assertThat(FixedDecimal.render(-0.001, 1, 0, false)).isEqualTo("-.0");
+		assertThat(FixedDecimal.render(0.0, 0, 0, true)).isEqualTo("+.");
+		assertThat(FixedDecimal.render(99.99, 0, 0, false)).isEqualTo("100.");
 	}
 
 	@Test
@@ -51,15 +53,17 @@ class FixedDecimalTest {
 
 	@Test
 	void printsTheShortestDigitsWhereTheScaledMagnitudeLeavesTheSignedSixtyFourBitRange() {
-		// Past 2^54, where x * 10^d stops being exact to the unit (and past 2^63 a long
+		// Past 2^53, where x * 10^d stops being exact to the unit (and past 2^63 a long
 		// cannot hold it), the digits are the shortest that read back as the value (the
-		// float printer's), padded with zeros -- SBCL 2.2.9's answers. Nothing rounds
-		// there: 17 significant digits reach 2^54 only within the d fractional places.
+		// float printer's), padded with zeros -- SBCL 2.2.9's answers. None of them is
+		// past the d fractional places there, so nothing rounds.
 		assertThat(FixedDecimal.render(1e30, 2, 1, false)).isEqualTo("1000000000000000000000000000000.00");
 		assertThat(FixedDecimal.render(-1e30, 0, 1, false)).isEqualTo("-1000000000000000000000000000000.");
 		assertThat(FixedDecimal.render(3.14159, 25, 1, false)).isEqualTo("3.1415900000000000000000000");
 		assertThat(FixedDecimal.render(1e15, 5, 1, false)).isEqualTo("1000000000000000.00000");
 		assertThat(FixedDecimal.render(123456789012345.67, 3, 1, false)).isEqualTo("123456789012345.670");
+		assertThat(FixedDecimal.render(123456789012345.67, 2, 1, false)).isEqualTo("123456789012345.67");
+		assertThat(FixedDecimal.render(95000000000000.33, 2, 1, false)).isEqualTo("95000000000000.33");
 		// x * 10^d overflowing to an infinity is still a finite value with digits.
 		assertThat(FixedDecimal.render(1e300, 10, 1, false)).isEqualTo("1" + "0".repeat(300) + "." + "0".repeat(10));
 		// An infinity has no digits and still saturates.
@@ -75,6 +79,7 @@ class FixedDecimalTest {
 	void clampsTheDigitCountsSoNoBackendCanBeAskedForAnUnboundedBuffer() {
 		assertThat(FixedDecimal.render(1.5, -3, 1, false)).isEqualTo("2.");
 		assertThat(FixedDecimal.render(1.5, 1, -3, false)).isEqualTo("1.5");
+		assertThat(FixedDecimal.render(0.5, 1, -3, false)).isEqualTo(".5");
 		assertThat(FixedDecimal.render(1.5, FixedDecimal.MAX_DIGITS + 99, 1, false))
 			.hasSize(FixedDecimal.MAX_DIGITS + 2);
 	}

@@ -412,7 +412,8 @@
         (cons :equals-groups nil) (cons :accumulator nil)
         (cons :accumulator-init nil) (cons :accumulator-reverse nil)
         (cons :termination nil) (cons :into nil) (cons :its nil)
-        (cons :forward (%eval-loop-list-forward-p tokens)) (cons :finish nil)))
+        (cons :vars nil) (cons :forward (%eval-loop-list-forward-p tokens))
+        (cons :finish nil)))
 
 ;; A loop that builds or writes a dotted list -- an improper cons literal anywhere,
 ;; or an append/nconc value built by cons/list* -- grows every implicit list
@@ -492,7 +493,8 @@
 
 (defun %eval-loop-next (state)
   (let ((tokens (%eval-loop-get state :tokens)))
-    (if (null tokens) (error "loop: unexpected end of clauses"))
+    (if (null tokens)
+        (%program-error (format nil "loop: unexpected end of clauses")))
     (%eval-loop-skip state)
     (car tokens)))
 
@@ -573,7 +575,8 @@
              (progn
                (%eval-loop-bind-pattern-zero state (car pattern) type)
                (%eval-loop-bind-pattern-zero state (cdr pattern) type))))
-        (t (error "loop: invalid destructuring pattern: ~S" pattern))))
+        (t (%program-error
+            (format nil "loop: invalid destructuring pattern: ~S" pattern)))))
 
 ;; ---- forms the expansion is made of ----
 
@@ -588,7 +591,19 @@
     (if named (list 'return-from (car named) value) (list 'return value))))
 
 (defun %eval-loop-bind (state variable init)
+  (%eval-loop-claim-variable state variable)
   (%eval-loop-add state :bindings (list variable init)))
+
+;; A variable bound twice by the loop is a program-error at expansion (CLHS 6.1.1), as
+;; LoopExpander reports it: the state remembers every user-visible name, and a hidden
+;; temp (nth k %eval-loop) is not one.
+(defun %eval-loop-claim-variable (state variable)
+  (if (not (%eval-loop-temp-p variable))
+      (let ((bound (%eval-loop-get state :vars)))
+        (if (member variable bound)
+            (%program-error
+             (format nil "loop: duplicate variable ~A" variable)))
+        (%eval-loop-put state :vars (cons variable bound)))))
 
 ;; What a binding of the expansion's let* is: a hidden variable is assigned in its place.
 (defun %eval-loop-let-binding (binding)
@@ -602,8 +617,9 @@
   (while (%eval-loop-get state :tokens)
     (let ((word (%eval-loop-peek state)))
       (if (null word)
-          (error "loop: expected a clause keyword, got: ~S"
-                 (car (%eval-loop-get state :tokens))))
+          (%program-error
+           (format nil "loop: expected a clause keyword, got: ~S"
+                   (car (%eval-loop-get state :tokens)))))
       (%eval-loop-skip state)
       (%eval-loop-clause state word))))
 
@@ -659,11 +675,15 @@
   (let ((variable (%eval-loop-next state)) (piece (%eval-loop-piece)))
     (if (null variable) (setq variable (%eval-loop-temp state)))
     (if (not (or (symbolp variable) (consp variable)))
-        (error "loop: for expects a variable or destructuring pattern, got: ~S"
-               variable))
+        (%program-error
+         (format nil
+          "loop: for expects a variable or destructuring pattern, got: ~S"
+          variable)))
     (%eval-loop-skip-type state)
     (let ((sub (%eval-loop-peek state)))
-      (if (null sub) (error "loop: incomplete for clause for ~S" variable))
+      (if (null sub)
+          (%program-error
+           (format nil "loop: incomplete for clause for ~S" variable)))
       (cond
        ((%eval-loop-word-in sub '("IN" "ON"))
         (%eval-loop-for-list state piece variable sub))
@@ -681,7 +701,9 @@
 (defun %eval-loop-require-variable (variable what)
   (if (%eval-loop-variable-p variable)
       variable
-      (error "loop: ~A does not support destructuring: ~S" what variable)))
+      (%program-error
+       (format nil "loop: ~A does not support destructuring: ~S" what
+               variable))))
 
 ;; Joins the and-separated clauses of one for: a lone clause binds and steps in order; a
 ;; group evaluates every init before binding a variable of its own and steps against the
@@ -817,21 +839,24 @@
     (while more
       (let ((word (%eval-loop-peek state)))
         (cond ((%eval-loop-word-in word '("FROM" "UPFROM" "DOWNFROM"))
-               (if from-seen (error "loop: duplicate from clause"))
+               (if from-seen
+                   (%program-error (format nil "loop: duplicate from clause")))
                (setq from-seen t)
                (if (string= word "DOWNFROM") (setq down t))
                (%eval-loop-skip state)
                (%eval-loop-add piece
                 :binds (list variable (%eval-loop-next state) t)))
               ((%eval-loop-word-in word '("TO" "UPTO" "BELOW" "DOWNTO" "ABOVE"))
-               (if limit-word (error "loop: duplicate limit clause"))
+               (if limit-word
+                   (%program-error (format nil "loop: duplicate limit clause")))
                (setq limit-word word)
                (%eval-loop-skip state)
                (setq limit
                      (%eval-loop-once state piece (%eval-loop-next state)))
                (if (%eval-loop-word-in word '("DOWNTO" "ABOVE")) (setq down t)))
               ((%eval-loop-word-in word '("BY"))
-               (if by-seen (error "loop: duplicate by clause"))
+               (if by-seen
+                   (%program-error (format nil "loop: duplicate by clause")))
                (setq by-seen t)
                (%eval-loop-skip state)
                (setq by (%eval-loop-once state piece (%eval-loop-next state))))
@@ -898,7 +923,8 @@
         ((consp pattern)
          (append (%eval-loop-destructure-pairs (car pattern) (list 'car source))
           (%eval-loop-destructure-pairs (cdr pattern) (list 'cdr source))))
-        (t (error "loop: invalid destructuring pattern: ~S" pattern))))
+        (t (%program-error
+            (format nil "loop: invalid destructuring pattern: ~S" pattern)))))
 
 (defun %eval-loop-destructure-into (piece pattern source)
   (dolist (pair (%eval-loop-destructure-pairs pattern source))
@@ -962,7 +988,8 @@
               (t '%eval-symbols-of)) package))
 
 (defun %eval-loop-for-being-hash (state piece pattern keys table)
-  (if (null table) (error "loop: a being clause expects of or in"))
+  (if (null table)
+      (%program-error (format nil "loop: a being clause expects of or in")))
   (let ((cursor
          (%eval-loop-walk-cursor state piece (%eval-loop-hash-pairs table))))
     (%eval-loop-walk-into piece pattern (%eval-loop-hash-part cursor keys))
@@ -1035,7 +1062,8 @@
       (let ((variable (%eval-loop-next state)) (type nil) (value nil))
         (if (null variable) (setq variable (%eval-loop-temp state)))
         (if (not (or (symbolp variable) (consp variable)))
-            (error "loop: with expects a variable, got: ~S" variable))
+            (%program-error
+             (format nil "loop: with expects a variable, got: ~S" variable)))
         (setq type (%eval-loop-skip-type state))
         (if (%eval-loop-peek-is state '("="))
             (progn
@@ -1087,8 +1115,9 @@
 
 (defun %eval-loop-set-termination (state value)
   (if (%eval-loop-get state :accumulator)
-      (error
-       "loop: cannot combine always/never/thereis with accumulation (use into)"))
+      (%program-error
+       (format nil
+               "loop: cannot combine always/never/thereis with accumulation (use into)")))
   (%eval-loop-put state
                   :termination (if (or value
                                        (eq (%eval-loop-get state :termination)
@@ -1162,8 +1191,9 @@
 (defun %eval-loop-selectable (state allow-it)
   (let ((word (%eval-loop-peek state)))
     (if (null word)
-        (error "loop: expected a clause after when or unless, got: ~S"
-               (car (%eval-loop-get state :tokens))))
+        (%program-error
+         (format nil "loop: expected a clause after when or unless, got: ~S"
+                 (car (%eval-loop-get state :tokens)))))
     (%eval-loop-skip state)
     (cond
      ((%eval-loop-word-in word '("DO" "DOING"))
@@ -1201,7 +1231,8 @@
           (%eval-loop-skip state)
           (setq target (%eval-loop-next state))
           (if (not (symbolp target))
-              (error "loop: into expects a variable, got: ~S" target))))
+              (%program-error
+               (format nil "loop: into expects a variable, got: ~S" target)))))
     (setq trailing (%eval-loop-skip-type state))
     (if (and (null type) trailing) (setq type trailing))
     (setq init
@@ -1223,19 +1254,21 @@
 ;; through a tail cursor. Its entry in :into is (variable reverse tail).
 (defun %eval-loop-into-tail (state variable init reverse)
   (let ((entry (assoc variable (%eval-loop-get state :into))))
-    (cond
-     ((null entry)
-      (let ((tail (if reverse (%eval-loop-temp state) nil)))
-        (%eval-loop-add state :into (list variable reverse tail))
-        (%eval-loop-bind state variable init)
-        tail))
-     ((eq (cadr entry) reverse) (caddr entry))
-     (t (error "loop: incompatible accumulation kinds into ~A" variable)))))
+    (cond ((null entry)
+           (let ((tail (if reverse (%eval-loop-temp state) nil)))
+             (%eval-loop-add state :into (list variable reverse tail))
+             (%eval-loop-bind state variable init)
+             tail))
+          ((eq (cadr entry) reverse) (caddr entry))
+          (t (%program-error
+              (format nil "loop: incompatible accumulation kinds into ~A"
+                      variable))))))
 
 (defun %eval-loop-implicit (state init reverse)
   (if (%eval-loop-get state :termination)
-      (error
-       "loop: cannot combine always/never/thereis with accumulation (use into)"))
+      (%program-error
+       (format nil
+               "loop: cannot combine always/never/thereis with accumulation (use into)")))
   (let ((accumulator (%eval-loop-get state :accumulator)))
     (cond ((null accumulator)
            (setq accumulator (%eval-loop-temp state))
@@ -1247,8 +1280,9 @@
           ((and (eq (%eval-loop-get state :accumulator-reverse) reverse)
                 (eql (%eval-loop-get state :accumulator-init) init))
            accumulator)
-          (t (error
-              "loop: cannot mix accumulation kinds without into (use distinct into variables)")))))
+          (t (%program-error
+              (format nil
+                      "loop: cannot mix accumulation kinds without into (use distinct into variables)"))))))
 
 ;; The implicit list accumulator of a loop naming append/nconc: grows in source
 ;; order through nconc, mirroring SBCL for dotted lists and mixed collection clauses.
