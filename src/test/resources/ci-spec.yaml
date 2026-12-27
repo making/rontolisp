@@ -17244,6 +17244,13 @@ cases:
       (ci-traced nil (list :l (list 1))
                  (list (push 2 (getf (ci-tail-half c) :l)) (pushnew 1 (getf (ci-tail-half c) :l))
                        (pop (getf (ci-tail-half c) :l)) (ci-joinf (getf (ci-half c) :m) '(3) '(4))))
+      ;; uiop's modify macros store through it too, and ctypecase reads through it.
+      (ci-traced (list 1) (list 2)
+                 (list (uiop:appendf (ci-half (ci-seen :c c)) (ci-seen :a (list 3)) (ci-seen :b (list 4)))
+                       (uiop:appendf (ci-tail-half c) (list 5)) (uiop:appendf (car (ci-seen :c2 c)) (list 6))))
+      (ci-traced 1 2 (list (uiop:latest-timestamp-f (ci-tail-half (ci-seen :c c)) (ci-seen :n 1))
+                           (uiop:latest-timestamp-f (ci-half c) 3 9)
+                           (ctypecase (ci-tail-half (ci-seen :c2 c)) (integer :int))))
       ;; Its argument is a place in turn, a user's or a getf.
       (let ((d (list (cons :a nil))) (p nil))
         (setf (ci-aget (ci-aget d :a) :x) 1)
@@ -17271,11 +17278,13 @@ cases:
       (ci-traced 1 2 (macrolet ((ci-half (x) `(cdr ,x)))
                        (setf (ci-half c) 5)
                        (rotatef (ci-half c) (car c))
-                       (incf (ci-half c))))
+                       (incf (ci-half c))
+                       (uiop:latest-timestamp-f (ci-half c) 9)))
       (ci-traced 1 2 (flet ((ci-half (x) (cdr x)) ((setf ci-half) (v x) (setf (cdr x) v)))
                        (setf (ci-half c) 5)
                        (rotatef (ci-half c) (car c))
-                       (incf (ci-half c))))
+                       (incf (ci-half c))
+                       (uiop:latest-timestamp-f (ci-half c) 9)))
     expected: |
       (105 2)
       (9)
@@ -17299,14 +17308,16 @@ cases:
       (((T NIL)) ((:A 1)) (:READ :STORE :READ-TAIL :STORE-TAIL))
       (((12 0)) ((:N 12) :A 0) (:READ :READ :STORE :READ-TAIL :READ-TAIL :STORE-TAIL))
       ((((2 1) (2 1) 2 (3 4))) ((:M (3 4)) :L (1)) (:READ-TAIL :READ-TAIL :STORE-TAIL :READ-TAIL :READ-TAIL :STORE-TAIL :READ-TAIL :READ-TAIL :STORE-TAIL :READ :READ :STORE))
+      ((((1 3 4) (2 5) (1 3 4 6))) ((1 3 4 6) 2 5) (:C :A :B :READ :STORE :READ-TAIL :STORE-TAIL :C2))
+      (((2 9 :INT)) (9 . 2) (:C :N :READ-TAIL :STORE-TAIL :READ :STORE :C2 :READ-TAIL))
       (((:C) (:B (:Y . 2)) (:A)) (:J ((:X . 1)) :K ((:Z . 3))))
       CI-SEEN
       ((5) ((:A 5) . 0) (:READ :STORE))
       ((5) ((:N 5) . 1) (:READ-TAIL :READ :STORE :STORE-TAIL :STORE :STORE-TAIL :READ :STORE :READ :READ :STORE))
       ((3) (3 . 1) (:READ-TAIL :READ :STORE :STORE-TAIL :READ :STORE))
       ((:A 6) 2)
-      ((2) (5 . 2) NIL)
-      ((2) (5 . 2) NIL)
+      ((9) (5 . 9) NIL)
+      ((9) (5 . 9) NIL)
   - name: flet-and-labels-local-functions
     source: |
       (flet ((ci-sq (x) (* x x))
@@ -21014,11 +21025,11 @@ cases:
                                             (incf k) (store-value (if (= k 1) :still 3)))))
                  (check-type n (integer 0 9))
                  (list n k))))
-      ;; assert: the stored value goes into every place
-      (print (let ((x 1) (y 2))
+      ;; assert: the stored value goes into every place, one the test does not read too
+      (print (let ((x 1) (y 2) (z 3))
                (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 5))))
-                 (assert (= (+ x y) 10) (x y))
-                 (list x y))))
+                 (funcall (lambda () (assert (= (+ x y) 10) (x y z))))
+                 (list x y z))))
       ;; the no-match error is a type-error naming the value and expected type
       (print (handler-case (let ((x "x")) (ccase x ((1 2) :a)))
                (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
@@ -21040,11 +21051,37 @@ cases:
       (print (handler-case (assert nil) (error (c) (princ-to-string c))))
       ;; a successful check-type and assert still answer nil
       (print (let ((n 3)) (list (check-type n integer) (assert (= n 3)))))
+      ;; a place of the program's setf expanders is stored through its expander, which
+      ;; alone knows ci-back; ccase and ctypecase read such a place through it too
+      (defvar *ci-place-trace* nil)
+      (defun ci-noted (tag x) (setq *ci-place-trace* (cons tag *ci-place-trace*)) x)
+      (defun ci-front (x) (ci-noted :read (car x)))
+      (defsetf ci-front (x) (v) `(ci-noted :store (setf (car ,x) ,v)))
+      (define-setf-expander ci-back (x)
+        (let ((v (gensym)) (s (gensym)))
+          (values (list v) (list x) (list s) `(ci-noted :store-back (setf (cdr ,v) ,s))
+                  `(ci-noted :read-back (cdr ,v)))))
+      (defmacro ci-storing (value car cdr form)
+        `(let* ((*ci-place-trace* nil) (c (cons ,car ,cdr))
+                (v (multiple-value-list
+                     (handler-bind ((error (lambda (e) (declare (ignore e)) (store-value ,value)))) ,form))))
+           (print (list v c (reverse *ci-place-trace*)))))
+      (ci-storing 's 1 2 (check-type (ci-front (ci-noted :c c)) symbol))
+      (ci-storing 's nil (list :a 3)
+                  (funcall (lambda ()
+                             (check-type (getf (ci-front c) :b 5) symbol)
+                             (ccase (getf (ci-back c) :a) (s :hit)))))
+      (ci-storing 's 1 2 (symbol-macrolet ((p (ci-front c)) (q (ci-back c)))
+                           (list (ccase p (s :one)) (ctypecase q (symbol :two)))))
+      (ci-storing 's 1 2 (ctypecase (ci-back (ci-noted :c c)) (symbol (values c :hit))))
+      (ci-storing 5 1 2 (assert (= (car c) (cdr c) 5) ((ci-front c) (ci-back c))))
+      (ci-storing 5 1 2 (flet ((ci-front (x) (cdr x)) ((setf ci-front) (v x) (setf (cdr x) v)))
+                          (check-type (ci-front c) (eql 5))))
     expected: |
       (:SEVEN 7)
       (:INT 7)
       (3 2)
-      (5 5)
+      (5 5 5)
       ("x" (MEMBER 1 2))
       (SYM (OR INTEGER STRING))
       "ECASE: no clause matches \"x\""
@@ -21055,6 +21092,12 @@ cases:
       "ECASE: no clause matches \"x\""
       "The assertion NIL failed."
       (NIL NIL)
+      ((NIL) (S . 2) (:C :READ :C :STORE :C :READ))
+      ((:HIT) ((:B S) :A S) (:READ :READ :STORE :READ :READ-BACK :READ-BACK :STORE-BACK :READ-BACK))
+      (((:ONE :TWO)) (S . S) (:READ :STORE :READ :READ-BACK :STORE-BACK :READ-BACK))
+      (((1 . S) :HIT) (1 . S) (:C :READ-BACK :STORE-BACK :READ-BACK))
+      ((NIL) (5 . 5) (:STORE :STORE-BACK))
+      ((NIL) (1 . 5) NIL)
   # A handler-bind handler is called with the condition, so ~a prints its report,
   # not the #<TYPE-ERROR ...> slot syntax.
   - name: handler-bind-handler-prints-report

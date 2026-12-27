@@ -130,7 +130,7 @@ class WasmTreeShakerCorpusTest {
 				.isLessThanOrEqualTo(withoutMove.length);
 			// The boxed fixnum constants the shaken module repeats, one immutable global
 			// each, as the compile path runs it before the locals' passes.
-			byte[] hoisted = WasmI31Constants.hoist(withMove);
+			byte[] hoisted = WasmSharedConstants.hoist(withMove);
 			assertThat(hoisted.length).as("the boxed constants hoisted must not grow the module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(withMove.length);
 			// The top-level local copies the reads absorb, as the compile path runs it
@@ -160,12 +160,15 @@ class WasmTreeShakerCorpusTest {
 			byte[] laddered = WasmLadderArms.rewrite(ordered);
 			assertThat(laddered.length).as("the ladders' arms must shrink the module (noWasi=%s)", noWasi)
 				.isLessThan(ordered.length);
-			// The functions and globals renumbered by use, the compile path's last step:
-			// a
-			// permutation too, so it may never grow the module either.
-			byte[] indexed = WasmIndexOrder.reorder(laddered).module();
-			assertThat(indexed.length).as("the index order must not grow the module (noWasi=%s)", noWasi)
+			// The functions and globals renumbered by use: a permutation too, so it may
+			// never grow the module either. Nor may the constants asked again in front of
+			// it, the compile path's last steps.
+			byte[] ranked = WasmIndexOrder.reorder(laddered).module();
+			assertThat(ranked.length).as("the index order must not grow the module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(laddered.length);
+			byte[] indexed = WasmIndexOrder.reorder(WasmSharedConstants.settle(laddered, true)).module();
+			assertThat(indexed.length).as("the constants settled must not grow the module (noWasi=%s)", noWasi)
+				.isLessThanOrEqualTo(ranked.length);
 			// The runs of instructions made functions, with no function kept whole: what
 			// the size level runs over its own module, here over every body the default
 			// level leaves, each made function typed by the pass's own walk and put
@@ -203,6 +206,11 @@ class WasmTreeShakerCorpusTest {
 			byte[] smallest = await(smallestCompile);
 			assertThat(smallest.length).as("--optimize=size should not exceed the default level (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(optimized.length);
+			// The passes in front of the last one take a boxed constant's places away,
+			// leave its arguments written out, and every number.
+			assertThat(WasmSharedConstants.settle(smallest, true))
+				.as("no constant is left where another place takes fewer bytes (noWasi=%s)", noWasi)
+				.isSameAs(smallest);
 			if (tools) {
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(smallest, "size-" + mode))));
 			}

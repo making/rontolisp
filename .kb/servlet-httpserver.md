@@ -1111,7 +1111,7 @@ observed).
     "Why every iteration of a `LinkedHashMap` answered handed out"): 7,177,494 / 2,443,566,
     deployed so (2026-12-17, 7,015.09 KiB, gzip 2,422.78 KiB), the same answers. With the
     boxed constants once and the local copies absorbed
-    ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A boxed constant
+    ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A constant
     once"): 7,159,013 / 2,444,695 by `mvn package` on integration 4f042c60f, deployed so
     (2026-12-17, wrangler 4.173.1: 6,997.09 KiB, gzip 2,422.59 KiB), the same answers. With the
     callee merge and a boxed constant no citation

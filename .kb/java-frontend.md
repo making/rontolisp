@@ -10224,7 +10224,28 @@ that can ask it; the store into an array is not checked.**
 - **Recorded** (`JavaLowering.widened`) also where a DECLARED parameter erases otherwise
   (`List<long[]>.add`); the first record wins (the array met its exact type first).
   `Array.newInstance` records the class asked ("java.lang.reflect.Array and java.lang.invoke").
-- **The gate** (`JavaClasses.arrayTypes`): a cast or `instanceof` reading a record, or
+  Not where an override returns a narrower type than the method called names (`Object get()`
+  overridden as `String[] get()`): such an array reads as an `Object[]` (open, 2026-12-27).
+- **`Cloneable` and `Serializable` are above every array** (JLS 4.10.3,
+  `JavaTypes.isAboveArrays`): to `isSubtype` and `asSuper`, so to overloads, inference and
+  `widened`. The least upper bound of an array and another type (JLS 4.10.4) takes the two only
+  where the table has them (`JavaClasses.inTable`): loading them would change a program naming
+  neither. Of two arrays of references it is the array of their elements'. A cast, an
+  `instanceof` and a `==` of an array go by JLS 5.5.1 (`castable`).
+- **An array of arrays is a `Cloneable[]` and a `Serializable[]`, which its record does not
+  say**: a test naming either compares the dimensions of the array's own name
+  (`%java-array-is-above`). Rejected (2026-12-27, wasm raw / gzip -9, programs of 15-16 KB): the
+  two in each record, +97..120 / +35..78 in a program asking neither, against +80..90 / +36..43
+  in one asking. A class object goes by the class of the value ("A class object whose instances
+  are structures alone holds no test"); where it holds a test, one made where the program runs
+  looks for the two in its name (`%java-array-is-made`), if the program holds the class object of
+  either. Pinned by java-spec `an-array-is-a-vector-with-the-default-of-its-element-type`,
+  `an-overload-is-chosen-by-the-static-types-of-the-arguments`,
+  `a-type-argument-is-found-from-the-arguments-the-target-and-the-lambdas`, `a-class-is-a-value`
+  (by class) and `PlaygroundReplTest#theJavaPickKeepsItsDeclarationsAcrossBuffersAndRunsAProgram`
+  (by name).
+- **The gate** (`JavaClasses.arrayTypes`): a cast or `instanceof` reading a record, the test of
+  an array type made where the program runs (`arrayType()` with `isInstance` or `cast`), or
   `getClass()` on a type that can hold an untold array -- not on an exact one (`isExact`: of a
   primitive type, of a final class -- a record, a box, `String`, an enum with no body --, of
   such arrays), whose class is a constant. Before it nothing records, so a program
@@ -10384,6 +10405,14 @@ object.**
   1,500,949); the other Java examples and Workers byte-identical. Pinned by
   `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` and java-spec
   `a-class-is-a-value`, which takes this path on the four backends.
+  **Nor does an array type's, there** (2026-12-27): `structureClass0` answers an array's class
+  object too (`%array-class`; `Object.getClass()` is a value wherever the tag table is made) and
+  `isAssignableFrom` compares the elements'. Measured (raw / gzip -9): spring-di, 104 tests less,
+  2,093,018 / 868,740 -> 2,088,722 / 867,320, at the size level 1,037,408 / 626,496 ->
+  1,034,688 / 625,669; the Boot Worker 2,783,499 / 1,788,828 -> 2,778,792 / 1,786,835;
+  hello-mvcfn on spring-webmvc, closed, 463,646 / 317,002 -> 463,418 / 316,793; hello-java and
+  its Worker, http's component and Worker, shop, booking, hello-servlet, hello-mvcfn on
+  webmvc-fn-lite, hello-clack and httpbin's Worker byte-identical.
 - **A lambda's class** (2026-12-13; `classedLambdas`, `lambdaClasses`; `%lambda-class-of`,
   `%lambdas-of`): one class object for the lambdas of an interface (a JDK: one a lambda
   expression), made where first asked, named as the lambdas' structure is, the binary name

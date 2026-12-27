@@ -21230,6 +21230,16 @@ class WasmLispCompilerIntegrationTest {
 		String printed = "((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)";
 		assertThat(compileAndRun(frames)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
+		// Slot names that need bars, of both kinds of keys: told apart by where the
+		// layouts' records lie (the wide ones: scheme-spec.yaml).
+		assertThat(compileAndRunPackedReactor("""
+				(defstruct (named (:%named-keys)) |n m|)
+				(defstruct ks |k l|)
+				(print (list (%obj-print-frame (make-named)) (%obj-print-frame (make-ks))))
+				(princ (list (make-named) (make-ks)))
+				""")).isEqualTo("""
+				((NIL NAMED |n m|) (NIL KS :|k l|))
+				(#S(NAMED :n m NIL) #S(KS :|k l| NIL))""");
 	}
 
 	@Test

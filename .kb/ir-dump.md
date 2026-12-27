@@ -257,7 +257,8 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   stay whole** (`ccase`, `ctypecase`, `check-type`, `assert`; the walk's own arm, their keys
   and type specifiers being data): the dispatch's expansion is the fallback that signals and
   offers no `store-value`, which a consumer's establishes over its restart runtime
-  (`ECASE: no clause matches "x"` under a handler that stores). **So does what a consumer reads
+  (`ECASE: no clause matches "x"` under a handler that stores). A place of a setf expander, which
+  the dump has not, stands as `(%place place (lambda (value) store))`. **So does what a consumer reads
   off the form as written**: `(setf (fdefinition 'name) v)` / `(setf (symbol-function 'name)
   v)` of a literal name -- lowered, the store went through a temporary and a compile of the
   dump took a call of the name for one of an undefined function (`the function CW-FIRST is

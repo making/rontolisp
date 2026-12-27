@@ -16,6 +16,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.AssignedVariables;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.StoredPlaces;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -116,7 +117,9 @@ final class UserPlaces {
 	 * The expansion of a form that writes places when one of them is a user place: a
 	 * {@code setf} of one pair, {@code psetf}, {@code rotatef}, {@code shiftf},
 	 * {@code incf}, {@code decf}, {@code push}, {@code pushnew}, {@code pop},
-	 * {@code remf} or the {@code %modify} of a {@code define-modify-macro} macro.
+	 * {@code remf} or the {@code %modify} of a {@code define-modify-macro} macro, one of
+	 * {@code uiop}'s included; and of a {@code ccase} or {@code ctypecase} over one that
+	 * no call of its accessor reads.
 	 * @param form the form
 	 * @return the expansion, or null for any other form and for one of other places
 	 */
@@ -124,8 +127,14 @@ final class UserPlaces {
 		if (!this.evaluator.definesSetfExpander() || !form.isProperList() || !(form.car() instanceof LispSymbol head)) {
 			return null;
 		}
+		if (LispMacroExpander.uiopModification(form) instanceof LispCons modification) {
+			return expansion(modification);
+		}
 		String operator = head.unqualifiedName();
 		List<LispVal> parts = form.toList();
+		if (LispNames.CCASE.equals(operator) || LispNames.CTYPECASE.equals(operator)) {
+			return parts.size() > 1 && isReadByExpansion(parts.get(1)) ? dispatchOn(of(parts.get(1)), parts) : null;
+		}
 		List<LispVal> written = writtenPlaces(operator, parts);
 		if (written.stream().noneMatch(this::isUserPlace)) {
 			return null;
@@ -139,6 +148,44 @@ final class UserPlaces {
 			case LispNames.REMF -> remf(places.get(0), parts.get(2));
 			default -> modify(operator, places.get(0), parts);
 		};
+	}
+
+	/**
+	 * Whether the setf expansion of a place reads it by something other than a call of
+	 * its accessor, which may be no function at all.
+	 */
+	private boolean isReadByExpansion(LispVal place) {
+		if (place instanceof LispSymbol variable) {
+			LispVal expansion = symbolMacro(variable);
+			return expansion != null && expanding(variable, () -> isReadByExpansion(expansion));
+		}
+		if (!(place instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head) || !cons.isProperList()) {
+			return false;
+		}
+		if (isExpanderPlace(head)) {
+			return this.evaluator.hasSetfExpanderForm(head.name())
+					&& !(of(cons).access() instanceof LispCons access && head.equals(access.car()));
+		}
+		if (this.scope.isMacro(head.name())) {
+			return isReadByExpansion(this.scope.expandMacro(cons));
+		}
+		return LispMacroExpander.subplaces(cons).stream().anyMatch(this::isReadByExpansion);
+	}
+
+	/**
+	 * A {@code ccase} or {@code ctypecase} whose key is the access form of a place: the
+	 * subforms once around it, the store its restart makes beside the key
+	 * ({@link StoredPlaces}).
+	 */
+	private LispVal dispatchOn(SetfExpansion place, List<LispVal> parts) {
+		Bindings subforms = new Bindings();
+		subforms.bindSubforms(place);
+		LispSymbol value = this.evaluator.freshSetfTemp("value");
+		Bindings stores = new Bindings();
+		stores.bindStores(place, value);
+		List<LispVal> dispatch = new ArrayList<>(parts);
+		dispatch.set(1, StoredPlaces.carrying(place.access(), value, stores.around(List.of(place.store()))));
+		return subforms.around(List.of(list(dispatch)));
 	}
 
 	/** The places a form writes, none for a form of another operator or shape. */

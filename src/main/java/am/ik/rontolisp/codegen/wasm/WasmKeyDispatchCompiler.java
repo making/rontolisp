@@ -40,13 +40,13 @@ import org.jspecify.annotations.Nullable;
  * labels -- is the one-byte label 0; the arms of the most keys are the next, one-byte
  * labels up to 127. Taken only where its bytes are fewer than the chain's: the chain's
  * are counted short (a key boxed as a {@code global.get} of a hoisted constant,
- * {@code WasmI31Constants}), the table's as written. The smallest key is an i64 constant,
- * as a dispatcher's bias ({@code WasmRuntimeBuilder.emitCaseSelector}): the tree shaker
- * keeps a string-blob range any surviving {@code i32.const} lands in. Only a variable in
- * a plain local or in an unboxed one of 32 bits and no shadow, whose slot less the
- * smallest key is the index with no test in front (a chain over it compares the slot with
- * each key, {@link WasmEmitHelper#tryEmitDirectComparison}); a cell, a capture, a global
- * or any other unboxed local reads otherwise.
+ * {@code WasmSharedConstants}), the table's as written. The smallest key is an i64
+ * constant, as a dispatcher's bias ({@code WasmRuntimeBuilder.emitCaseSelector}): the
+ * tree shaker keeps a string-blob range any surviving {@code i32.const} lands in. Only a
+ * variable in a plain local or in an unboxed one of 32 bits and no shadow, whose slot
+ * less the smallest key is the index with no test in front (a chain over it compares the
+ * slot with each key, {@link WasmEmitHelper#tryEmitDirectComparison}); a cell, a capture,
+ * a global or any other unboxed local reads otherwise.
  * <p>
  * At the levels that give up speed for size, keys too spread for a table are searched:
  * each less the smallest in three bytes of the data, in order, halved by a loop to the

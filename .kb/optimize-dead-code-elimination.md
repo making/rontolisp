@@ -1621,36 +1621,73 @@ test takes 1.34-1.51, but the layout every slot read casts to is then no final t
 wasmtime 51 500 M casts to such a one take 8.2-9.4 s against 1.0-1.4 to a final type. `ref.test` in
 front of a `ref.cast` (24 B, 4 KB together) takes 2.13-2.28 s.
 
-### A boxed constant once (every level)
-`am.ik.wasm.WasmI31Constants.hoist`, in `WasmLispCompiler.shakeCore` over the shaken module
-at every optimizing level, before the local passes and `WasmIndexOrder`: an adjacent
-`i32.const K; ref.i31` pair whose constant pays for an immutable `(ref i31)` global --
-initialized with the same two instructions -- becomes a `global.get` of it. A `ref.i31` has
-no identity (`ref.eq` compares the value it holds), so one box per constant changes nothing
-a program sees; `ref.i31` is a legal constant expression (wasm GC; `wasm-tools validate`,
-wasmtime 51 and node 24 accept it, 2026-12-17).
+### A constant once (every level)
+`am.ik.wasm.WasmSharedConstants`: a constant whose places pay for an immutable global is a `global.get` of
+it at each of them, and one whose places do not is written out there, the global it had gone. A constant is a
+number one instruction pushes, or a boxed fixnum, an adjacent `i32.const K; ref.i31`. A `ref.i31` has no
+identity (`ref.eq` compares the value it holds), so one box per constant changes nothing a program sees;
+`ref.i31` is a legal constant expression (wasm GC; `wasm-tools validate`, wasmtime 51 and node 24 accept
+it, 2026-12-17). Twice in `WasmLispCompiler.shakeCore` at every optimizing level: `hoist` over the shaken
+module, before the local passes, for the boxes; `settle` over the finished bodies, in front of the last
+`WasmIndexOrder`: the passes between take places of a box away and leave arguments written out, and none
+behind it reads a number.
 
-- **What pays**: `uses * (signedLeb(K) + 2 - sizeU(globalIndex)) > signedLeb(K) + 7` -- the
-  pair is `signedLeb(K) + 3` bytes, `global.get` `1 + sizeU(index)`, the global entry
-  `signedLeb(K) + 7` -- with the index and the globals it displaces read off `WasmIndexOrder`'s
-  tiering: the top 128 globals by use take one-byte indices, so a constant in that tier saves
-  two bytes a use and one outside it saves one. The selection drops constants until stable,
-  then refuses the module where the estimate (the sites, the existing globals' operands, the
-  new entries and the global section's size field) does not shrink.
-- **A box directly before a `call` or `return_call` of a callee with parameters stays for
-  `WasmI31Arguments`**: it unboxes that box for the same two bytes a use and lets the callee
-  take the `i32` or a copy. Hoisting it too made rest-controller's `Application` 105 B larger
-  (2,944,271 against 2,943,216).
-- Rejected, measured: without the one-byte tier (new globals at indices past 7,000,
-  `global.get` three bytes against the pair's four) only 101 constants pay on `Application`,
-  some 275 B.
+- **What pays**: `n * (push - 1 - index) > type + push + 2` for `n` places, `push` the bytes that push the
+  constant, `type` those of its type (2 for a box), with an index of two bytes, or with one of the 128
+  one-byte indices where the constant saves more by it than the last global that has one. A constant that
+  costs the same either way stays as it is: given a global, 2 modules of 2,644 were a byte larger through
+  the lengths of their sections. The first global of a module costs its section's 3 bytes as well.
+- **The integers at the size levels alone**: an engine has one in the instruction that takes it and loads a
+  global's. The floats at every level: an engine loads those either way (2026-12-27, 200 M rounds of a loop
+  that multiplies by one: node 24 0.97 ns a round both ways, wasmtime 51 1.00 both ways). The benchmarks
+  of `bench-report` as one module at the default level with the integers' globals too, medians of 8 and
+  of 10 runs: `string` 3 and 10 % slower, the others within the noise of 5 %. The closed Boot Worker's
+  first request 186 ms with and without the numbers, a round of six requests 9.8 and 9.9 (node 24).
+- **A box directly before a `call` or `return_call` of a callee with parameters is no place to `hoist`**:
+  `WasmI31Arguments` unboxes it for the same two bytes and lets the callee take the `i32` or a copy
+  (hoisted too, rest-controller's `Application` was 105 B larger). That pass is the size levels' and
+  leaves most: 117 of hello-clack's 163 boxes written out in the finished module stood before a call, 3,116
+  of spring-di's 4,187 at the default level. `settle` counts them.
+- **The initializers of other globals are places**, and the constants' globals stand in front of those,
+  kind by kind, the one with the most places first (gzip over ten modules at size: 240 B less than by use
+  alone, 2,709 less than by value).
+- **`settle` alone is not enough**: the passes between weigh a body by its bytes, and without `hoist`
+  httpbin was 30 B larger, java-http 199, zlib 78, hello-clack 148. A third run behind `WasmI31Arguments`
+  made hello-ningle 12 B larger and spring-di at size 117; behind the default level's `outlineAside` in
+  place of in front of it, zlib was 12 B larger, java-http 6 and spring-di 112 smaller.
+- **Its globals come behind the passes that fill an instance's room** (`WasmInstanceRoom`): 16 B each, of
+  which `REST_BYTES` leaves some 330 over. The Boot Worker has 13,039, 91 more than before.
 - **A module with no global left gets its section behind the tags'** (`WasmSections.put`, the binary
   format's order: 13 stands between 5 and 6): in front of them no engine reads the module.
+- **An `i32.const` can end in a box's bytes** (474501 is `41 85 FB 1C`): what a constant is comes from its
+  instructions, not from its last bytes.
 
-Measured 2026-12-17 (raw / gzip -9), the CLI's Worker builds: rest-controller `Application`
-2,952,891 / 1,054,754 -> 2,943,216 / 1,054,316 (573 globals), hello-mvcfn-spring 2,458,084 /
-887,263 -> 2,450,182 / 887,565 (387 globals). Pins: `WasmI31ConstantsTest`,
-`WasmTreeShakerCorpusTest` (must not grow, validates, round-trips).
+Measured 2026-12-27 (raw / gzip -9 -n; `SOURCE_DATE_EPOCH` set), none larger raw:
+
+| | `hoist` alone | the boxes settled | the numbers too |
+|---|---|---|---|
+| httpbin Worker | 74,022 / 38,274 | 73,962 / 38,192 | 73,539 / 38,318 |
+| `java/http/Server.java` Worker, size | 102,392 / 56,107 | 102,256 / 56,032 | 101,765 / 56,059 |
+| the same, default | 171,659 / 68,870 | 171,183 / 68,380 | 170,954 / 68,370 |
+| hello-clack Worker | 343,645 / 174,637 | 343,470 / 174,452 | 340,837 / 175,414 |
+| hello-ningle Worker | 714,223 / 348,007 | 713,875 / 347,846 | 711,173 / 347,960 |
+| hello-servlet Worker | 139,123 / 76,666 | 138,912 / 76,543 | 138,281 / 76,642 |
+| yavi's `Booking.java`, size | 219,088 / 129,938 | 218,720 / 129,741 | 217,499 / 129,787 |
+| `wasm/zlib`, size | 51,146 / 26,996 | 51,085 / 26,950 | 51,020 / 26,985 |
+| the same, default | 88,179 / 34,117 | 88,073 / 34,095 | 88,073 / 34,094 |
+| `llm.lisp`, default | 450,672 / 148,342 | 449,394 / 148,146 | 447,564 / 148,027 |
+| spring-di, size | 1,040,077 / 626,713 | 1,039,033 / 626,145 | 1,037,408 / 626,496 |
+| the same, default | 2,100,648 / 870,090 | 2,094,890 / 868,753 | 2,093,018 / 868,740 |
+| spring-boot-webmvc Worker | 2,787,558 / 1,790,362 | 2,785,584 / 1,788,646 | 2,783,499 / 1,788,828 |
+| the ci-spec corpus, size, its wasmtime output the same | | 2,392,517 / 1,104,486 | 2,387,486 / 1,105,983 |
+
+Over 2,644 finished modules of other builds, none larger and each settled by one run: the boxes make 2,440
+smaller, 772,256 B in all, with the numbers 2,545 are, 5,318,561 B. What a box's global with too few reads left costs is the small part (7 B on
+httpbin, 144 on the Boot Worker); the arguments written out are the rest. Of the numbers the floats are
+two thirds on the clack and ningle Workers (0.0, 1.0, 2.0 and 0.5) and take gzip down with them; the
+integers cost gzip up to 0.7 %. The integers at the default level: spring-di 6,444 B less, java-http 591,
+`llm.lisp` 2,677. Pins: `WasmSharedConstantsTest`, `WasmTreeShakerCorpusTest` (must not grow, validates,
+round-trips; no constant of the finished module left where another place takes fewer bytes).
 
 ### An object an initializer makes (every level)
 `am.ik.wasm.WasmConstantGlobals.initialize`, first in `shakeCore`: the global of a quoted datum or
@@ -1668,12 +1705,14 @@ instance as before.
   ([wasm-ref-type-fold.md](wasm-ref-type-fold.md)): the 26 ci-spec programs of 173 with a box
   written out, 1,945,388 B, lose 11,863 there, 8,278 behind the fold and 7,805 behind the shake.
   `json-codec-edges` 2,270 against 47: no function value of it can be nil.
-- **What an `E` costs an initializer and not a body**: a boxed integer the module shares
-  (`WasmI31Constants` reads bodies), and at the size levels whatever the runs make a call. 200 lists
-  of one-digit numbers, a list: at the default level 3.2 B less for four numbers, 6.6 more for ten;
-  at `--optimize=size` 8.2 less for three, 6.5 more for six (3,000 lists of three wider ones 97,180 ->
-  112,073 B). So `fits`: the shared integers may cost the 10 B a site gives back, and beside the runs
-  `E` is 17 B at most (24 made one program of 54 a byte larger).
+- **What an `E` costs an initializer and not a body**: whatever the runs make a call, at the default
+  level too (`E` is cold code, `outlineAside`'s: without that pass eight numbers are 24 B less there). 200
+  lists of one-digit numbers, a list in an initializer against one in a body: at the default level 4.4 B
+  less for five numbers, 1.5 for six, 1.3 more for seven and 8.0 for ten; at `--optimize=size` 2.6 less for
+  four, the same for five, 2.6 more for six. So `fits`: the integers may take 10 B beyond two each, and
+  beside the runs `E` is 17 B at most. Longer ones are not worth it (2026-12-27): 24 B at size made 27 of
+  95 ci-spec programs smaller and 4 larger, 257 B of 3,459,411 in all, and 12 at the default level 2 of 71
+  smaller and 1 larger, 12 B more.
 - **A late constant keeps its extra byte in an initializer until `WasmLateConstants.shorten`**, and
   the shake takes the numbers of a LIVE global's initializer alone for addresses.
 - `_funcref` stays where the program boxes by name: five bytes a site against 13 a function in the

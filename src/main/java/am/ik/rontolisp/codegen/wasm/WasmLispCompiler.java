@@ -44,6 +44,7 @@ import am.ik.rontolisp.macro.SpecialVarCollector;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.compiler.AssertPlaces;
 import am.ik.rontolisp.compiler.AstOutliner;
 import am.ik.rontolisp.compiler.UncaughtReport;
 import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
@@ -1043,11 +1044,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	 */
 	private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
 
-	/**
-	 * Whether a layout has a slot name that needs {@code |...|} bars as a printed keyword
-	 * key.
-	 */
+	/** {@link WasmInstanceLayouts.Baked#barredKeys} of the compilation. */
 	private boolean layoutBarredKeys;
+
+	/** {@link WasmInstanceLayouts.Baked#keywordsBelow} of the compilation. */
+	private int layoutKeywordsBelow;
 
 	// Whether a mutable character vector can exist at run time (Ctx.charvecPossible).
 	// A per-compile fact rather than an option, set once the injected runtime defuns
@@ -4087,6 +4088,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Computed before expandTopLevelDefinitions, which runs the same scan to
 		// inject the restart-runtime defuns.
 		boolean restartMode = (Boolean) scanned[3];
+		if (restartMode) {
+			program = AssertPlaces.process(program);
+		}
 		// Whether signal needs the clause-type match at the signal point (the program
 		// both signals and establishes a handler-case). Decided on the SURFACE program
 		// like restartMode; expandTopLevelDefinitions runs the same scan to inject the
@@ -5820,6 +5824,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<String, Integer> layoutAddresses = baked.addresses();
 		this.layoutFormat = baked.format();
 		this.layoutBarredKeys = baked.barredKeys();
+		this.layoutKeywordsBelow = baked.keywordsBelow();
 		this.addressKeyedLayout = java.util.stream.Stream.of(LispNames.OBJC_POINTER_TYPE)
 			.map(name -> layoutAddresses.get(LispLayout.STRUCT_TAG_PREFIX + name))
 			.filter(java.util.Objects::nonNull)
@@ -7926,7 +7931,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
 				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables,
-				MarkerColonNames.mayHold(program), signalsRawFailures, this.layoutBarredKeys);
+				MarkerColonNames.mayHold(program), signalsRawFailures, this.layoutKeywordsBelow);
 
 		// Build the eval runtime (interpreter + function-name registry). The registry
 		// maps a symbol-name string offset to the funcId. Because the string table
@@ -12232,14 +12237,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// appends functions and renumbers none.
 		// Then the boxed fixnum constants the shaken module builds over and over, each an
 		// immutable global of the module, in front of the index order that gives them
-		// their one-byte indices (.kb/optimize-dead-code-elimination.md, "A boxed
-		// constant once").
+		// their one-byte indices (.kb/optimize-dead-code-elimination.md, "A constant
+		// once").
 		byte[] shortened = am.ik.wasm.WasmLateConstants.shorten(res.module());
 		// At the size level, a vector of function values, whose numbers follow one
 		// another, is a call of a function that counts
 		// (.kb/optimize-dead-code-elimination.md, "The numbers of the function values"):
 		// in front of the runs below, which would take each value on its own.
-		byte[] hoisted = am.ik.wasm.WasmI31Constants
+		byte[] hoisted = am.ik.wasm.WasmSharedConstants
 			.hoist(prefersSize ? am.ik.wasm.WasmCountedArrays.count(shortened) : shortened);
 		// Then the top-level copies a local's reads need not keep
 		// (.kb/optimize-dead-code-elimination.md, "A copy the forward propagation
@@ -12443,6 +12448,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// stored there (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
 		// Behind the passes that read an instruction next to the load it takes.
 		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
+		// Then the constants again: the bodies' passes took places of the boxed ones that
+		// have a global away and left the arguments written out, and none reads the
+		// numbers behind this. Not the integers at the speed levels: an engine has one in
+		// the instruction that takes it.
+		shaken = am.ik.wasm.WasmSharedConstants.settle(shaken, prefersSize);
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes
 		// (.kb/optimize-dead-code-elimination.md, "The indices by use").

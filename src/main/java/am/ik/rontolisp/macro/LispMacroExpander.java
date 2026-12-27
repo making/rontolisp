@@ -779,14 +779,15 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (ccase keyform ...)}. No {@code store-value} restart is established
-	 * around the unmatched-key error, so {@code ccase} behaves exactly like
-	 * {@code ecase}: an unmatched key signals an error.
+	 * Expands {@code (ccase keyform ...)} for a caller that does not know whether the
+	 * program is in restart mode: as in it where the place carries the restart's store
+	 * ({@link StoredPlaces}), else like {@code ecase}, an unmatched key signalling an
+	 * error with no {@code store-value} restart around it.
 	 * @param cons the ccase expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCcase(LispCons cons) {
-		return expandCcase(cons, false);
+		return expandCcase(cons, StoredPlaces.anyIn(cons));
 	}
 
 	/**
@@ -802,30 +803,25 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandCcase(LispCons cons, boolean restartMode) {
 		if (!restartMode) {
-			return expandEcase(cons);
+			return expandEcase(readingPlace(cons));
 		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException("ccase expects a keyform");
 		}
 		LispVal keyform = parts.get(1);
-		if (!isSettablePlace(keyform)) {
+		if (!StoredPlaces.isSettable(keyform)) {
 			return expandEcase(cons);
 		}
 		return expandCorrectableCase(cons, keyform, parts.subList(2, parts.size()), false, EMPTY_CLOS_REGISTRY);
 	}
 
 	/**
-	 * Whether a form can be the place of a correctable operator's store. A symbol other
-	 * than a keyword, or a proper call form whose head is not {@code quote}/{@code
-	 * function}. Anything else keeps the lite expansion.
+	 * A {@code ccase} or {@code ctypecase} with a key form that only reads its place.
 	 */
-	private static boolean isSettablePlace(LispVal place) {
-		if (place instanceof LispSymbol sym) {
-			return !sym.isKeyword();
-		}
-		return place instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head
-				&& !LispNames.isQuote(head.name()) && !LispNames.FUNCTION.equals(head.name());
+	private static LispCons readingPlace(LispCons cons) {
+		return StoredPlaces.anyIn(cons) && cons.cdr() instanceof LispCons keyform ? LispCons.rebuilt(cons, cons.car(),
+				LispCons.rebuilt(keyform, StoredPlaces.place(keyform.car()), keyform.cdr())) : cons;
 	}
 
 	/**
@@ -878,12 +874,11 @@ public final class LispMacroExpander {
 				new LispSymbol(":FORMAT-CONTROL"), textControlForm(reportVar)));
 		LispVal errorForm = makeLet(reportVar.name(),
 				formatMessagePieces(label + ": no clause matches ~s", List.of(keyVar)), errorCall);
-		LispVal store = listToCons(List.of(new LispSymbol(LispNames.SETF), keyform, newVar));
-		LispVal restartClause = listToCons(List.of(new LispSymbol(LispNames.STORE_VALUE), listToCons(List.of(newVar)),
-				store, listToCons(List.of(new LispSymbol(LispNames.GO), retryTag))));
+		LispVal restartClause = storeValueClause(newVar, keyform,
+				listToCons(List.of(new LispSymbol(LispNames.GO), retryTag)));
 		condParts.add(listToCons(List.of(LispTrue.INSTANCE,
 				listToCons(List.of(new LispSymbol(LispNames.RESTART_CASE), errorForm, restartClause)))));
-		LispVal dispatch = makeLet(keyVar.name(), keyform, listToCons(condParts));
+		LispVal dispatch = makeLet(keyVar.name(), StoredPlaces.place(keyform), listToCons(condParts));
 		LispVal tagbody = listToCons(List.of(new LispSymbol(LispNames.TAGBODY), retryTag, dispatch));
 		return listToCons(List.of(new LispSymbol(LispNames.BLOCK), blockName, tagbody));
 	}
@@ -17496,49 +17491,30 @@ public final class LispMacroExpander {
 	private static final String WHILE_COLLECTING_ARG_VAR = "__wc_x";
 
 	/**
-	 * Expands {@code (uiop:appendf place list...)} into
-	 * {@code (setf place (append place list...))} -- upstream's
-	 * {@code (define-modify-macro appendf (&rest args) append)}. Expanded here rather
-	 * than written as a {@code define-modify-macro} in the uiop Lisp source because the
-	 * compile path runs {@code UserMacroExpander} BEFORE the uiop splice and would never
-	 * see one.
-	 * @param cons the appendf expression
-	 * @return the expanded expression
+	 * The {@code (%modify place 'function argument...)} ({@link #expandModify}) a call of
+	 * a {@code uiop} {@code define-modify-macro} macro is:
+	 * {@code (uiop:appendf place list...)} over {@code append},
+	 * {@code (uiop:latest-timestamp-f place timestamp...)} over
+	 * {@code uiop:latest-timestamp}. Made here rather than by a
+	 * {@code define-modify-macro} in the uiop Lisp source, because the compile path runs
+	 * {@code UserMacroExpander} BEFORE the uiop splice and would never see one.
+	 * @param cons the form
+	 * @return what the call is, or null for a form of any other operator
 	 */
-	public static LispVal expandUiopAppendf(LispCons cons) {
-		return expandUiopModifyMacro(cons, LispNames.APPEND, UiopExports.qualified(LispNames.APPENDF));
-	}
-
-	/**
-	 * Expands {@code (uiop:latest-timestamp-f place timestamp...)} into
-	 * {@code (setf place (uiop:latest-timestamp place timestamp...))}, the
-	 * {@code define-modify-macro} over {@code latest-timestamp}. See
-	 * {@link #expandUiopAppendf} for why it is expanded here.
-	 * @param cons the latest-timestamp-f expression
-	 * @return the expanded expression
-	 */
-	public static LispVal expandUiopLatestTimestampF(LispCons cons) {
-		return expandUiopModifyMacro(cons, UiopExports.qualified(LispNames.LATEST_TIMESTAMP),
-				UiopExports.qualified(LispNames.LATEST_TIMESTAMP_F));
-	}
-
-	/**
-	 * The shape both uiop {@code define-modify-macro}s share:
-	 * {@code (setf PLACE (OP PLACE arg...))}. The place form is written twice, which is
-	 * what {@code define-modify-macro} exists to avoid for a place with side-effecting
-	 * subforms -- and is exactly what rontolisp's own {@link #expandDefineModifyMacro}
-	 * produces, so the two agree.
-	 */
-	private static LispVal expandUiopModifyMacro(LispCons cons, String operator, String who) {
-		List<LispVal> parts = cons.toList();
-		if (parts.size() < 2) {
-			throw new UnsupportedOperationException(who + " expects (place &rest args): " + cons.print());
+	public static @Nullable LispCons uiopModification(LispCons cons) {
+		String member = uiopMacroMember(cons);
+		String function = LispNames.APPENDF.equals(member) ? LispNames.APPEND
+				: LispNames.LATEST_TIMESTAMP_F.equals(member) ? UiopExports.qualified(LispNames.LATEST_TIMESTAMP)
+						: null;
+		if (member == null || function == null) {
+			return null;
 		}
-		List<LispVal> call = new java.util.ArrayList<>();
-		call.add(new LispSymbol(operator));
-		call.add(parts.get(1));
-		call.addAll(parts.subList(2, parts.size()));
-		return listToCons(List.of(new LispSymbol(LispNames.SETF), parts.get(1), listToCons(call)));
+		if (!(cons.cdr() instanceof LispCons place)) {
+			throw new UnsupportedOperationException(
+					UiopExports.qualified(member) + " expects (place &rest args): " + cons.print());
+		}
+		return new LispCons(new LispSymbol(LispNames.MODIFY_INTERNAL),
+				new LispCons(place.car(), new LispCons(quoteOf(function), place.cdr())));
 	}
 
 	/**
@@ -18062,18 +18038,11 @@ public final class LispMacroExpander {
 	 * one
 	 */
 	@Nullable public static LispVal expandUiopMacro(LispCons cons, boolean unwindProtect) {
-		if (!(cons.car() instanceof LispSymbol op)) {
+		String member = uiopMacroMember(cons);
+		if (member == null) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = op.qualifiedName();
-		if (qn == null || !UiopExports.isUiopFamily(qn.pkg()) || !UIOP_MACRO_EXPANSIONS.contains(qn.member())) {
-			return null;
-		}
-		if (!UiopExports.denotes(qn.pkg(), qn.member(), qn.member())) {
-			// A uiop sub-package that does not actually export this member: not ours.
-			return null;
-		}
-		return switch (qn.member()) {
+		return switch (member) {
 			case LispNames.IF_LET -> expandUiopIfLet(cons);
 			case LispNames.WHEN_LET -> expandUiopWhenLet(cons);
 			case LispNames.WHEN_LET_STAR -> expandUiopWhenLetStar(cons);
@@ -18083,8 +18052,8 @@ public final class LispMacroExpander {
 			case LispNames.WITH_TEMPORARY_FILE -> expandUiopWithTemporaryFile(cons, unwindProtect);
 			case LispNames.NEST -> expandUiopNest(cons);
 			case LispNames.WHILE_COLLECTING -> expandUiopWhileCollecting(cons);
-			case LispNames.APPENDF -> expandUiopAppendf(cons);
-			case LispNames.LATEST_TIMESTAMP_F -> expandUiopLatestTimestampF(cons);
+			case LispNames.APPENDF, LispNames.LATEST_TIMESTAMP_F ->
+				expandModify(java.util.Objects.requireNonNull(uiopModification(cons)));
 			case LispNames.WITH_MUFFLED_CONDITIONS -> expandUiopWithMuffledConditions(cons);
 			case LispNames.WITH_MUFFLED_COMPILER_CONDITIONS -> expandUiopWithMuffledCompilerConditions(cons);
 			case LispNames.WITH_MUFFLED_LOADER_CONDITIONS -> expandUiopWithMuffledLoaderConditions(cons);
@@ -18106,6 +18075,14 @@ public final class LispMacroExpander {
 			// expression lowering; it is in the table so nothing stubs it.
 			default -> null;
 		};
+	}
+
+	/** The uiop macro {@link #expandUiopMacro} expands that a form calls, or null. */
+	private static @Nullable String uiopMacroMember(LispCons cons) {
+		PackageRegistry.QualifiedName name = cons.car() instanceof LispSymbol op ? op.qualifiedName() : null;
+		// A uiop sub-package that does not actually export the member is not ours.
+		return name != null && UiopExports.isUiopFamily(name.pkg()) && UIOP_MACRO_EXPANSIONS.contains(name.member())
+				&& UiopExports.denotes(name.pkg(), name.member(), name.member()) ? name.member() : null;
 	}
 
 	/**
@@ -23703,6 +23680,9 @@ public final class LispMacroExpander {
 		// (:%unnamed-miss): the accessors' failure names neither accessor nor struct
 		// (see LispNames.DEFSTRUCT_UNNAMED_MISS).
 		boolean unnamedMiss = false;
+		// (:%named-keys): the slot keys print as the type's name does
+		// (see LispNames.DEFSTRUCT_NAMED_KEYS).
+		boolean namedKeys = false;
 		if (parts.get(1) instanceof LispSymbol plain) {
 			nameSym = plain;
 		}
@@ -23852,6 +23832,13 @@ public final class LispMacroExpander {
 									LispNames.DEFSTRUCT + " option is not supported: " + option.print());
 						}
 						unnamedMiss = true;
+					}
+					case LispNames.DEFSTRUCT_NAMED_KEYS -> {
+						if (optParts.size() > 1) {
+							throw new UnsupportedOperationException(
+									LispNames.DEFSTRUCT + " option is not supported: " + option.print());
+						}
+						namedKeys = true;
 					}
 					default -> throw new UnsupportedOperationException(
 							LispNames.DEFSTRUCT + " option is not supported: " + option.print());
@@ -24039,7 +24026,7 @@ public final class LispMacroExpander {
 		// instance tag, so it is not a specializer/typep type (CL agrees -- a typed
 		// struct is not a structure-object).
 		if (closRegistry != null && !typedVector) {
-			closRegistry.registerStruct(structName, includeParent, slotBases, slotDefaults);
+			closRegistry.registerStruct(structName, includeParent, slotBases, slotDefaults, namedKeys);
 			closRegistry.registerStructReadOnlySlots(structName, readOnlySlots);
 		}
 		List<LispVal> forms = new java.util.ArrayList<>();
@@ -24836,7 +24823,7 @@ public final class LispMacroExpander {
 						concNameOverride = structConcName(optValue);
 					}
 					case ":PREDICATE", ":COPIER", ":PRINT-OBJECT", ":PRINT-FUNCTION", ":NAMED",
-							LispNames.DEFSTRUCT_UNNAMED_MISS -> {
+							LispNames.DEFSTRUCT_UNNAMED_MISS, LispNames.DEFSTRUCT_NAMED_KEYS -> {
 						// Readers only: neither defines a slot writer (:named moves slots
 						// only
 						// beside :type, which is opaque on its own).
@@ -46892,13 +46879,25 @@ public final class LispMacroExpander {
 	 * takes the leaf conversion.
 	 * @param printControls whether the leaf conversions, the type name's among them, are
 	 * {@code %print-cased}
+	 * @param keys how the slot keys of the program's layouts print
 	 */
-	private static String printObjectInstanceDefun(boolean printControls, boolean barredKeys) {
-		String key = barredKeys
-				? (printControls ? "(%pc-fold (%prin1-to-string (car %pos-key)))" : "(%prin1-to-string (car %pos-key))")
-				: (printControls ? "(%pc-fold (car %pos-key))" : "(car %pos-key)");
+	private static String printObjectInstanceDefun(boolean printControls, LispLayout.Keys keys) {
+		String text = "(%pos-put \" :\" %pos-s) (%pos-put "
+				+ (printControls ? "(%pc-fold (car %pos-key))" : "(car %pos-key)") + " %pos-s)";
+		// a keyword's own text begins with its colon
+		String keyword = "(%pos-put \" \" %pos-s) (%pos-put "
+				+ (printControls ? "(%pc-fold (%prin1-to-string (car %pos-key)))" : "(%prin1-to-string (car %pos-key))")
+				+ " %pos-s)";
+		String name = "(%pos-put \" :\" %pos-s) (%pos-put " + printObjectLeafText("(car %pos-key)", printControls)
+				+ " %pos-s)";
+		String key = switch (keys) {
+			case TEXT -> text;
+			case KEYWORD -> keyword;
+			case NAME -> name;
+			case BOTH -> "(if (keywordp (car %pos-key)) (progn " + keyword + ") (progn " + name + "))";
+		};
 		String readableCheck = printControls ? "(%pc-instance-check %pos-x %pos-esc)" : "";
-		String source = """
+		return """
 				(defun %pos-instance (%pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl)
 				  (declare (type (integer 0 1000000000) %pos-depth %pos-lvl))
 				  (let ((%pos-frame (%obj-print-frame %pos-x)))
@@ -46926,10 +46925,8 @@ public final class LispMacroExpander {
 				                 (%pos-put " ..." %pos-s)
 				                 (setq %pos-key nil))
 				               (progn
-				                 (%pos-put " :" %pos-s)
-				                 (%pos-put
 				""" + key + """
-				 %pos-s)
+
 				                 (%pos-put " " %pos-s)
 				                 (%pos-walk (car %pos-val) %pos-esc %pos-s %pos-sub %pos-subd %pos-subl)
 				                 (setq %pos-n (+ %pos-n 1))
@@ -46945,9 +46942,6 @@ public final class LispMacroExpander {
 				            (%pos-stream-of %pos-s (%pos-instance %pos-x %pos-esc %pos-s nil 0 0))))
 				      (%pos-text %pos-x %pos-esc)))
 				""";
-		// The old walk adds the colon before the string key itself; a keyword key
-		// carries its own (the " :" after the opening paren of the frame).
-		return barredKeys ? source.replace("(%pos-put \" :\" %pos-s)", "(%pos-put \" \" %pos-s)") : source;
 	}
 
 	/**
@@ -46987,14 +46981,14 @@ public final class LispMacroExpander {
 	/**
 	 * {@link #printObjectStrDefuns(ClosRegistry, boolean, boolean, boolean, boolean)} for
 	 * the interpreter, whose {@code %obj-print-frame} always answers the slot keys as
-	 * keywords: the compile paths take the string-key form wherever the program's layouts
+	 * symbols: the compile paths take the string-key form wherever the program's layouts
 	 * have no barred slot name, keeping the emitted bytes they always had.
 	 * @return the {@code %print-object-str} and {@code %print-object-leaf} defuns
 	 */
 	public static List<LispVal> printObjectStrDefunsKeyed(ClosRegistry closRegistry, boolean printControls,
 			boolean walkVectors, boolean walkInstances, boolean printReadably) {
 		return printObjectStrDefuns(closRegistry, printControls, walkVectors, walkInstances, printReadably, false,
-				true);
+				LispLayout.Keys.BOTH);
 	}
 
 	/**
@@ -47005,11 +46999,11 @@ public final class LispMacroExpander {
 	private static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
 			boolean walkVectors, boolean walkInstances, boolean printReadably, boolean atoms) {
 		return printObjectStrDefuns(closRegistry, printControls, walkVectors, walkInstances, printReadably, atoms,
-				closRegistry.hasBarredSlot());
+				closRegistry.slotKeys());
 	}
 
 	private static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
-			boolean walkVectors, boolean walkInstances, boolean printReadably, boolean atoms, boolean barredKeys) {
+			boolean walkVectors, boolean walkInstances, boolean printReadably, boolean atoms, LispLayout.Keys keys) {
 		if (atoms) {
 			LispSymbol value = new LispSymbol("__pox");
 			LispSymbol escape = new LispSymbol("__poe");
@@ -47037,7 +47031,7 @@ public final class LispMacroExpander {
 				+ " (declare (type (integer 0 1000000000) %pos-depth %pos-lvl)) (cond " + PRINT_OBJECT_CONS_ARM
 				+ (walkVectors ? printObjectVectorArm() : "") + "(t " + leafWritten + ")))\n"
 				+ (walkVectors ? PRINT_OBJECT_VECTOR_DEFUN : "") + PRINT_OBJECT_GUARD_HELPERS
-				+ (walkInstances ? printObjectInstanceDefun(printControls, barredKeys) : "");
+				+ (walkInstances ? printObjectInstanceDefun(printControls, keys) : "");
 		List<LispVal> walker = new java.util.ArrayList<>();
 		for (LispVal form : LispReader.readAllFromString(source, Features.INTERPRETER)) {
 			walker.add(withPrintStreams(form));
@@ -48917,17 +48911,14 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (ctypecase keyform (type body...) ...)} exactly like
-	 * {@code etypecase}: in full Common Lisp the no-clause-matched error is correctable
-	 * through a {@code store-value} restart, which is not established here (the
-	 * {@code check-type}/{@code assert}/{@code ccase} deviation, .kb/error-handling.md),
-	 * so the expansion is shared with {@link #expandEtypecase(LispCons)} (an unmatched
-	 * object signals an error).
+	 * Expands {@code (ctypecase keyform (type body...) ...)} for a caller that knows
+	 * neither the classes nor whether the program is in restart mode, as
+	 * {@link #expandCcase(LispCons)} does a {@code ccase}.
 	 * @param cons the ctypecase expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCtypecase(LispCons cons) {
-		return expandCtypecase(cons, EMPTY_CLOS_REGISTRY, false);
+		return expandCtypecase(cons, EMPTY_CLOS_REGISTRY, StoredPlaces.anyIn(cons));
 	}
 
 	/**
@@ -48955,14 +48946,14 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandCtypecase(LispCons cons, ClosRegistry closRegistry, boolean restartMode) {
 		if (!restartMode) {
-			return expandEtypecase(cons, closRegistry);
+			return expandEtypecase(readingPlace(cons), closRegistry);
 		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException("ctypecase expects a keyform");
 		}
 		LispVal keyform = parts.get(1);
-		if (!isSettablePlace(keyform)) {
+		if (!StoredPlaces.isSettable(keyform)) {
 			return expandEtypecase(cons, closRegistry);
 		}
 		return expandCorrectableCase(cons, keyform, parts.subList(2, parts.size()), true, closRegistry);
@@ -49873,16 +49864,17 @@ public final class LispMacroExpander {
 	 * Expands {@code (check-type place typespec [string])} into a temp-bound type test
 	 * that signals a {@code simple-type-error} (datum: the value, expected type: the
 	 * specifier) when the value does not match. Lite version of Common Lisp's
-	 * {@code check-type}: no restarts, so the place cannot be re-stored; the report names
-	 * the place, the offending value, and the expected type (or the given description
-	 * string). Without a registry no class or {@code deftype} is known, so this is the
-	 * shape for a caller reading the expansion's variables and signal rather than running
-	 * its test; see {@link #expandCheckType(LispCons, ClosRegistry)}.
+	 * {@code check-type}: no restarts, so the place cannot be re-stored, unless it
+	 * carries the restart's store ({@link StoredPlaces}); the report names the place, the
+	 * offending value, and the expected type (or the given description string). Without a
+	 * registry no class or {@code deftype} is known, so this is the shape for a caller
+	 * reading the expansion's variables and signal rather than running its test; see
+	 * {@link #expandCheckType(LispCons, ClosRegistry)}.
 	 * @param cons the check-type expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCheckType(LispCons cons) {
-		return expandCheckType(cons, EMPTY_CLOS_REGISTRY);
+		return expandCheckType(cons, EMPTY_CLOS_REGISTRY, true, StoredPlaces.anyIn(cons));
 	}
 
 	/**
@@ -49931,7 +49923,7 @@ public final class LispMacroExpander {
 		if (parts.size() < 3 || parts.size() > 4) {
 			throw new IllegalArgumentException("check-type expects a place and a type specifier, got: " + cons.print());
 		}
-		LispVal place = parts.get(1);
+		LispVal place = StoredPlaces.place(parts.get(1));
 		LispVal typeSpec = parts.get(2);
 		String expected = parts.size() == 4 && parts.get(3) instanceof LispString desc ? desc.value()
 				: "of type " + typeSpec.print();
@@ -49961,13 +49953,13 @@ public final class LispMacroExpander {
 			// compile the whole program.
 			test = LispTrue.INSTANCE;
 		}
-		if (!restartMode || !isSettablePlace(place)) {
+		if (!restartMode || !StoredPlaces.isSettable(parts.get(1))) {
 			return makeLet(CHECK_TYPE_VAR, place, makeIf(test, LispNil.INSTANCE, errorCall));
 		}
 		java.util.function.Supplier<LispSymbol> temps = freshTemps("__check_type_", cons);
 		LispSymbol retryTag = temps.get();
 		LispSymbol newVar = temps.get();
-		LispVal restartClause = storeValueClause(newVar, place,
+		LispVal restartClause = storeValueClause(newVar, parts.get(1),
 				listToCons(List.of(new LispSymbol(LispNames.GO), retryTag)));
 		LispVal retry = makeLet(CHECK_TYPE_VAR, place, makeIf(test, LispNil.INSTANCE,
 				listToCons(List.of(new LispSymbol(LispNames.RESTART_CASE), errorCall, restartClause))));
@@ -49976,11 +49968,12 @@ public final class LispMacroExpander {
 
 	/**
 	 * A {@code restart-case} clause {@code (store-value (newVar) (setf place newVar)
-	 * then...)}: stores the supplied value into the place, then runs {@code then}.
+	 * then...)}: stores the supplied value into the place of the operand, by the store it
+	 * carries if any ({@link StoredPlaces}), then runs {@code then}.
 	 */
-	private static LispVal storeValueClause(LispSymbol newVar, LispVal place, LispVal then) {
-		LispVal store = listToCons(List.of(new LispSymbol(LispNames.SETF), place, newVar));
-		return listToCons(List.of(new LispSymbol(LispNames.STORE_VALUE), listToCons(List.of(newVar)), store, then));
+	private static LispVal storeValueClause(LispSymbol newVar, LispVal operand, LispVal then) {
+		return listToCons(List.of(new LispSymbol(LispNames.STORE_VALUE), listToCons(List.of(newVar)),
+				StoredPlaces.store(operand, newVar), then));
 	}
 
 	/**
@@ -50021,12 +50014,13 @@ public final class LispMacroExpander {
 	 * Expands {@code (assert test)} into {@code (if test nil (error "The assertion
 	 * ... failed."))}. The full form {@code (assert test (places...) datum args...)} uses
 	 * the datum and its arguments as the error format; the places list is ignored (no
-	 * restart system, so the interactive re-store loop does not exist).
+	 * restart system, so the interactive re-store loop does not exist), unless a place
+	 * carries the restart's store ({@link StoredPlaces}).
 	 * @param cons the assert expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandAssert(LispCons cons) {
-		return expandAssert(cons, false);
+		return expandAssert(cons, StoredPlaces.anyIn(cons));
 	}
 
 	/**
@@ -50066,7 +50060,7 @@ public final class LispMacroExpander {
 		LispSymbol newVar = temps.get();
 		List<LispVal> stores = new java.util.ArrayList<>(places.size());
 		for (LispVal place : places) {
-			stores.add(listToCons(List.of(new LispSymbol(LispNames.SETF), place, newVar)));
+			stores.add(StoredPlaces.store(place, newVar));
 		}
 		stores.add(listToCons(List.of(new LispSymbol(LispNames.GO), retryTag)));
 		LispVal restartClause = listToCons(
@@ -50089,7 +50083,7 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> places = placeList.toList();
 		for (LispVal place : places) {
-			if (!isSettablePlace(place)) {
+			if (!StoredPlaces.isSettable(place)) {
 				return null;
 			}
 		}
@@ -52127,6 +52121,19 @@ public final class LispMacroExpander {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Whether the program names an operator of the restart system anywhere, quoted data
+	 * and macro bodies included: one that names none does not {@link #usesRestartSystem
+	 * use} it once its macros are expanded, short of a macro interning the name.
+	 * @param program the top-level forms
+	 * @return whether it names one
+	 */
+	public static boolean namesRestartSystem(List<LispVal> program) {
+		SymbolCensus census = SymbolCensus.apart(program);
+		return census.holdsMember(RESTART_SYSTEM_MACROS.toArray(String[]::new))
+				|| census.holdsMember(RESTART_RUNTIME_FUNCTION_NAMES.toArray(String[]::new));
 	}
 
 	/**
@@ -55156,6 +55163,11 @@ public final class LispMacroExpander {
 				return rebuilt(cons, newParts);
 			}
 			default:
+				if (parts.size() > 1 && localWriterOf(parts.get(1), fns) != null
+						&& uiopModification(cons) instanceof LispCons modification) {
+					// Written through a local (setf name), as by incf.
+					return rewriteLocalCalls(expandModify(modification), fns);
+				}
 				// Every other operator (function call, macro call, special form): the
 				// head resolves in the function namespace and stays, all arguments are
 				// expressions.

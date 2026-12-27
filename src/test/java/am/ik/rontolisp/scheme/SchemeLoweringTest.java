@@ -389,7 +389,7 @@ class SchemeLoweringTest {
 		assertThat(lowered("(define-record-type point (make-point x y) point? (x point-x set-x!) (y point-y))"))
 			.isEqualTo("""
 					(DEFSTRUCT (|point| (:CONSTRUCTOR |make-point| (|point-x| |point-y|)) (:PREDICATE |point?|) \
-					(:COPIER NIL) (:CONC-NAME NIL)) |point-x| |point-y|)
+					(:COPIER NIL) (:CONC-NAME NIL) (:%NAMED-KEYS)) |point-x| |point-y|)
 					(DEFUN |set-x!| (%SCM-R1 %SCM-V2) (SETF (|point-x| %SCM-R1) %SCM-V2) \
 					RONTOLISP::%SCHEME-UNSPECIFIED)""");
 	}
@@ -405,7 +405,8 @@ class SchemeLoweringTest {
 				  (set-node-v! x 1)
 				  (if (node? x) (node-v x) node-v))""")).isEqualTo("""
 				(DEFSTRUCT (|s%%[f node]| (:CONSTRUCTOR |s%%[f node](make-node)| (|v|)) \
-				(:PREDICATE |s%%[f node](node?)|) (:COPIER NIL) (:CONC-NAME "s%%[f node] ")) |v|)
+				(:PREDICATE |s%%[f node](node?)|) (:COPIER NIL) (:CONC-NAME "s%%[f node] ") \
+				(:%NAMED-KEYS)) |v|)
 				(DEFUN |s%%[f node](set-node-v!)| (%SCM-R1 %SCM-V2) (SETF (|s%%[f node] v| %SCM-R1) %SCM-V2) \
 				RONTOLISP::%SCHEME-UNSPECIFIED)
 				(DEFUN |f| (|n|) (LET ((|x| NIL)) (SETQ |x| (|s%%[f node](make-node)| |n|)) \
@@ -423,12 +424,12 @@ class SchemeLoweringTest {
 				  (let () (define-record-type t #f t?) 2))
 				(display (let () (define-record-type t #f t?) (t? 1)))""")).isEqualTo("""
 				(DEFSTRUCT (|s%%[g t]| (:CONSTRUCTOR %SCM-MAKE1 NIL) (:PREDICATE |s%%[g t](t?)|) \
-				(:COPIER NIL) (:CONC-NAME "s%%[g t] ")))
+				(:COPIER NIL) (:CONC-NAME "s%%[g t] ") (:%NAMED-KEYS)))
 				(DEFSTRUCT (|s%%[g t 2]| (:CONSTRUCTOR %SCM-MAKE2 NIL) (:PREDICATE |s%%[g t 2](t?)|) \
-				(:COPIER NIL) (:CONC-NAME "s%%[g t 2] ")))
+				(:COPIER NIL) (:CONC-NAME "s%%[g t 2] ") (:%NAMED-KEYS)))
 				(DEFUN |g| NIL (LET NIL 1) (LET NIL 2))
 				(DEFSTRUCT (|s%%[ t]| (:CONSTRUCTOR %SCM-MAKE3 NIL) (:PREDICATE |s%%[ t](t?)|) \
-				(:COPIER NIL) (:CONC-NAME "s%%[ t] ")))
+				(:COPIER NIL) (:CONC-NAME "s%%[ t] ") (:%NAMED-KEYS)))
 				(RONTOLISP::%SCHEME-DISPLAY (LET NIL (IF (|s%%[ t](t?)| 1) T RONTOLISP::%SCHEME-FALSE)))""");
 	}
 

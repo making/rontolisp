@@ -278,9 +278,11 @@ public final class LispInstance implements LispVal {
 			LispSymbol type = this.layout.type();
 			StringBuilder sb = new StringBuilder(this.layout.openDelimiter())
 				.append(escape ? type.print() : type.display());
+			boolean barredKeys = escape || !this.layout.namedKeys();
 			for (int i = 0; i < this.layout.slotCount(); i++) {
+				String name = this.layout.slotNames().get(i);
 				sb.append(" :")
-					.append(LispSymbol.keywordMemberPrint(this.layout.slotNames().get(i)))
+					.append(barredKeys ? LispSymbol.keywordMemberPrint(name) : name)
 					.append(' ')
 					.append(escape ? this.slots[i].print() : this.slots[i].display());
 			}
