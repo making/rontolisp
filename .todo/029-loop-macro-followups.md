@@ -4,8 +4,9 @@ Difficulty: Low
 
 One shared expansion, `LispMacroExpander.LoopExpander`, serves every backend
 (`.kb/loop-iteration-heads.md`, `.kb/do-return-block.md`; behavior in
-`doc/{en,ja}/reference/macros/loop.md`). ANSI `iteration` chapter, 2026-12-25 (suite `ca06bd9`):
-788 / 843 on the interpreter, 783 on wasm; 51 of the rows left are `loop`'s. Probed against SBCL 2.2.9.
+`doc/{en,ja}/reference/macros/loop.md`). ANSI `iteration` chapter, 2026-12-27 after the fixes
+(suite `ca06bd9`): 806 / 843 on the interpreter (was 788 on 2026-12-25), 800 on wasm (was 783).
+Probed against SBCL 2.2.9.
 
 ## Done 2026-12-27
 
