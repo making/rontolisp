@@ -52,7 +52,10 @@ public final class MacroCallShapes {
 
 	}
 
-	/** What the bindings, clauses or definitions among an operator's arguments are. */
+	/**
+	 * What the places, bindings, clauses or definitions among an operator's arguments
+	 * are.
+	 */
 	public enum Pieces {
 
 		/** The first argument is {@code (variable form [result])}. */
@@ -70,12 +73,29 @@ public final class MacroCallShapes {
 		/** Every argument is a clause. */
 		CLAUSES(null),
 		/** Every other argument is a variable. */
-		ASSIGNMENTS("%EVAL-ASSIGNMENTS-P");
+		ASSIGNMENTS("%EVAL-ASSIGNMENTS-P"),
+		/** Every other argument is a place, a variable or a list headed by a symbol. */
+		STORES(null, true),
+		/** The first argument is a place. */
+		FIRST_PLACE("%EVAL-FIRST-PLACE-P", true),
+		/** The second argument is a place. */
+		SECOND_PLACE("%EVAL-SECOND-PLACE-P", true),
+		/** Every argument is a place. */
+		PLACES("%EVAL-PLACES-P", true),
+		/** Every argument but the last is a place. */
+		SHIFTED_PLACES("%EVAL-SHIFTED-PLACES-P", true);
 
 		private final @Nullable String predicate;
 
+		private final boolean places;
+
 		Pieces(@Nullable String predicate) {
+			this(predicate, false);
+		}
+
+		Pieces(@Nullable String predicate, boolean places) {
 			this.predicate = predicate;
+			this.places = places;
 		}
 
 		/**
@@ -101,13 +121,17 @@ public final class MacroCallShapes {
 					every(first, piece -> piece instanceof LispCons cell && cell.cdr() instanceof LispCons);
 				case KEYED_CLAUSES -> every(rest, LispCons.class::isInstance);
 				case CLAUSES -> every(arguments, LispCons.class::isInstance);
-				case ASSIGNMENTS -> {
-					boolean fits = true;
-					for (LispVal cursor = arguments; cursor instanceof LispCons pair; cursor = pair
-						.cdr() instanceof LispCons value ? value.cdr() : LispNil.INSTANCE) {
-						fits = fits && isVariable(pair.car());
+				case ASSIGNMENTS -> everyOther(arguments, Pieces::isVariable);
+				case STORES -> everyOther(arguments, Pieces::isPlace);
+				case FIRST_PLACE -> isPlace(first);
+				case SECOND_PLACE -> rest instanceof LispCons cell && isPlace(cell.car());
+				case PLACES -> every(arguments, Pieces::isPlace);
+				case SHIFTED_PLACES -> {
+					LispVal cursor = arguments;
+					while (cursor instanceof LispCons cell && cell.cdr() instanceof LispCons && isPlace(cell.car())) {
+						cursor = cell.cdr();
 					}
-					yield fits;
+					yield !(cursor instanceof LispCons cell && cell.cdr() instanceof LispCons);
 				}
 			};
 		}
@@ -120,8 +144,20 @@ public final class MacroCallShapes {
 			return cursor instanceof LispNil;
 		}
 
+		private static boolean everyOther(LispVal arguments, Predicate<LispVal> test) {
+			LispVal cursor = arguments;
+			while (cursor instanceof LispCons cell && test.test(cell.car())) {
+				cursor = cell.cdr() instanceof LispCons value ? value.cdr() : LispNil.INSTANCE;
+			}
+			return !(cursor instanceof LispCons);
+		}
+
 		private static boolean isVariable(LispVal form) {
 			return form instanceof LispSymbol;
+		}
+
+		private static boolean isPlace(LispVal form) {
+			return isVariable(form instanceof LispCons cell ? cell.car() : form);
 		}
 
 		private static boolean isBinding(LispVal form) {
@@ -144,8 +180,8 @@ public final class MacroCallShapes {
 	}
 
 	/**
-	 * What is wrong with a form whose count its operator takes: a binding, a clause or a
-	 * local definition that is none.
+	 * What is wrong with a form whose count its operator takes: a place, a binding, a
+	 * clause or a local definition that is none.
 	 * @param form the form
 	 * @return the report, or null for a form of the right shape
 	 */
@@ -154,7 +190,10 @@ public final class MacroCallShapes {
 			return null;
 		}
 		Pieces pieces = PIECES.get(operator.name());
-		return pieces == null || pieces.fits(form) ? null : operator.name() + ": malformed binding or clause";
+		if (pieces == null || pieces.fits(form)) {
+			return null;
+		}
+		return pieces.places ? LispMacroExpander.NO_PLACE_MESSAGE : operator.name() + ": malformed binding or clause";
 	}
 
 	/**
@@ -186,50 +225,14 @@ public final class MacroCallShapes {
 	}
 
 	/**
-	 * Whether a form assigns to something neither a symbol nor headed by one.
+	 * What is wrong with a form's arguments, of whichever kind.
 	 * @param form the form
-	 * @return whether a place of it is none
+	 * @return the report, or null for a form its operator takes and one of an operator
+	 * with no row
 	 */
-	public static boolean storesInNoPlace(LispCons form) {
-		if (!(form.car() instanceof LispSymbol operator)) {
-			return false;
-		}
-		int first;
-		int step;
-		switch (operator.name()) {
-			case LispNames.SETF, LispNames.PSETF -> {
-				first = 1;
-				step = 2;
-			}
-			case LispNames.PUSH, LispNames.PUSHNEW -> {
-				first = 2;
-				step = 0;
-			}
-			case LispNames.POP, LispNames.INCF, LispNames.DECF, LispNames.REMF -> {
-				first = 1;
-				step = 0;
-			}
-			default -> {
-				return false;
-			}
-		}
-		int index = 0;
-		for (LispVal cursor = form; cursor instanceof LispCons cell; cursor = cell.cdr(), index++) {
-			if (index == first) {
-				if (!isPlace(cell.car())) {
-					return true;
-				}
-				if (step == 0) {
-					return false;
-				}
-				first += step;
-			}
-		}
-		return false;
-	}
-
-	private static boolean isPlace(LispVal form) {
-		return form instanceof LispSymbol || form instanceof LispCons cons && cons.car() instanceof LispSymbol;
+	public static @Nullable String malformed(LispCons form) {
+		String problem = problem(form);
+		return problem == null ? misshapen(form) : problem;
 	}
 
 	private static Map<String, Pieces> buildPieces() {
@@ -244,6 +247,11 @@ public final class MacroCallShapes {
 				LispNames.TYPECASE, LispNames.CTYPECASE, LispNames.ETYPECASE);
 		pieces(pieces, Pieces.CLAUSES, LispNames.COND);
 		pieces(pieces, Pieces.ASSIGNMENTS, LispNames.PSETQ, LispNames.SETQ);
+		pieces(pieces, Pieces.STORES, LispNames.PSETF, LispNames.SETF);
+		pieces(pieces, Pieces.FIRST_PLACE, LispNames.DECF, LispNames.INCF, LispNames.POP, LispNames.REMF);
+		pieces(pieces, Pieces.SECOND_PLACE, LispNames.PUSH, LispNames.PUSHNEW);
+		pieces(pieces, Pieces.PLACES, LispNames.ROTATEF);
+		pieces(pieces, Pieces.SHIFTED_PLACES, LispNames.SHIFTF);
 		return Map.copyOf(pieces);
 	}
 

@@ -13819,8 +13819,8 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Signals the {@code program-error} of a form with a binding, a clause or a local
-	 * definition that is none.
+	 * Signals the {@code program-error} of a form with a place, a binding, a clause or a
+	 * local definition that is none.
 	 * @param cons the form
 	 */
 	private static void refuseMisshapen(LispCons cons) {

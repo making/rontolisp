@@ -2002,12 +2002,12 @@ class RontoLispCliTest {
 		}
 		Case[] cases = { new Case("""
 				(defun g (x)
-				  (let ((a 1) 2)
+				  (lambda (a 2)
 				    a))
 				(print (g 1))
 				""", "bad.lisp:2:3:"), new Case("""
 				(print (funcall (lambda (x)
-				                  (let ((a 1) 2)
+				                  (lambda (a 2)
 				                    a))
 				                1))
 				""", "bad.lisp:2:19:"), new Case("""
@@ -2054,7 +2054,7 @@ class RontoLispCliTest {
 			Path file = this.tempDir.resolve("bad.lisp");
 			Files.writeString(file, """
 					(defun g (x)
-					  (let ((a 1) 2)
+					  (lambda (a 2)
 					    a))
 					%s
 					(print (g 1))
@@ -2086,8 +2086,8 @@ class RontoLispCliTest {
 				  (:use :cl))
 				(in-package :probe)
 				(defun g (x)
-				  (let ((a *package*) (b (helper x)) 2)
-				    (list a b)))
+				  (lambda (a 2)
+				    (list a *package* (helper x))))
 				(defun helper (x) x)
 				(print (g 1))
 				""");
@@ -2102,15 +2102,15 @@ class RontoLispCliTest {
 	void aMalformedFormKeepsItsLineUnderALetBoundDesignator() throws Exception {
 		// The same inheriting half for the designator propagation: the binding leaves and
 		// its funcall site is rewritten, which rebuilds every cons from the outer let
-		// down
-		// to the mapcar -- the malformed let among them. Without the inherit, that let is
-		// a cons the position table has never seen and the failure loses its own line.
+		// down to the mapcar -- the malformed lambda among them. Without the inherit,
+		// that lambda is a cons the position table has never seen and the failure loses
+		// its own line.
 		Path file = this.tempDir.resolve("bad.lisp");
 		Files.writeString(file, """
 				(defun dbl (x) (* x 2))
 				(defun g (xs)
 				  (let ((f #'dbl))
-				    (let ((a 1) 2)
+				    (lambda (a 2)
 				      (mapcar f xs))))
 				(print (g '(1 2)))
 				""");
@@ -2157,7 +2157,7 @@ class RontoLispCliTest {
 		// The table holds the whole program's conses alive; a scope left open on a failed
 		// compile would keep them for the life of the thread.
 		Path file = this.tempDir.resolve("bad.lisp");
-		Files.writeString(file, "(defun g (x) (let ((a 1) 2) a))\n");
+		Files.writeString(file, "(defun g (x) (lambda (a 2) a))\n");
 		assertThatThrownBy(() -> runCli("", file.toString(), "-o", this.tempDir.resolve("Bad.class").toString()))
 			.isInstanceOf(LispCompileException.class);
 		assertThat(SourceProvenance.isRecording()).isFalse();

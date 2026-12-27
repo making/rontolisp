@@ -168,8 +168,7 @@
                          (if (consp piece)
                              (and (listp (cdr piece))
                                   (%eval-variable-p (car piece)))
-                             (%eval-variable-p piece)))
-                       (car args)))
+                             (%eval-variable-p piece))) (car args)))
 
 (defun %eval-stepped-bindings-p (args)
   (and (listp (cadr args)) (%eval-bindings-p args)))
@@ -184,6 +183,21 @@
 (defun %eval-assignments-p (args)
   (or (null args)
       (and (%eval-variable-p (car args)) (%eval-assignments-p (cddr args)))))
+
+(defun %eval-first-place-p (args) (%eval-storable-p (car args)))
+
+(defun %eval-second-place-p (args) (%eval-storable-p (cadr args)))
+
+(defun %eval-places-p (args)
+  (or (null args)
+      (and (%eval-storable-p (car args)) (%eval-places-p (cdr args)))))
+
+(defun %eval-shifted-places-p (args) (%eval-places-p (butlast args)))
+
+;; The report of a place that is none is not the one of a binding.
+(defun %eval-storable-p (form)
+  (or (%eval-variable-p (if (consp form) (car form) form))
+      (%eval-malformed nil)))
 
 (defun %eval-every-piece-p (test pieces)
   (or (null pieces)
@@ -1633,7 +1647,8 @@
         (inits nil)
         (k 0))
     ;; A binding list that is none is the let arm's to report.
-    (do ((forms (car args) (cdr forms))) ((not (consp forms)))
+    (do ((forms (car args) (cdr forms)))
+        ((not (consp forms)))
       (let* ((binding (%eval-binding (car forms)))
              (name (car binding))
              (value (list 'nth k '%eval-inits)))
@@ -2722,7 +2737,10 @@
 (defun %eval-store-class-name (class value) (setf (class-name class) value))
 
 ;; No documentation is kept.
-(defun %eval-place-documentation (args value) `(progn ,@args ',value))
+(defun %eval-place-documentation (args value)
+  `(progn
+     ,@args
+     ',value))
 
 (defun %eval-place-ldb (args value) (%eval-store-byte 'dpb args value))
 
@@ -2735,8 +2753,7 @@
                        (let ((place (caddr (car places))))
                          `(progn
                             (setf ,place
-                                  (,operator ',value ,(cadr (car places))
-                                             ,place))
+                             (,operator ',value ,(cadr (car places)) ,place))
                             ',value)))))
 
 ;; What the PAIRS of a setf run as where a (values place...) is one of them, nil where none
@@ -2789,6 +2806,6 @@
           ((atom name) (%program-error report))
           ((eq (car name) 'lambda) name)
           ((and (eq (car name) 'setf) (consp (cdr name)) (null (cddr name))
-            (cadr name) (symbolp (cadr name)))
+                (cadr name) (symbolp (cadr name)))
            `',(%eval-setf-function (cadr name)))
           (t (%program-error report)))))

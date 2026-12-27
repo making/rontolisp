@@ -643,13 +643,18 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   a form of the program's data has a wrong count, one is built with it (`(list 'push x)`), or a form is read at run
   time (`EvalReferences.Scan.malformed`). Not judged: a form in text a string literal holds, whose names alone are
   read (`compiler` reads no source).
-  - **So is a form of the right count with a binding, a clause, a local definition or an assigned variable that is none**
-    (2026-12-27, same case: `(dolist (x) 1)`, `(cond ())`, `(let ((t 1)) 1)`, `(setq 5 6)`). `MacroCallShapes.Pieces` says
-    what each operator's are: the interpreter asks it where it expands the form or where an arm failed on it
-    (`rawEvaluationFailure`), a row through the predicate of the kind (`%eval-shaped`), and the arms of `let`, `cond`,
-    `setq` and `setf` test the piece in hand. They dropped it, or were a null dereference on the JVM and a trap on wasm.
-    Not judged: a lambda list, a surplus init form (`(let ((x 1 2)) x)`), a `go` or `return-from` to nowhere (a
-    `simple-error` everywhere).
+  - **So is a form of the right count with a place, a binding, a clause, a local definition or an assigned variable that is
+    none** (2026-12-27, same case: `(pop 5)`, `(dolist (x) 1)`, `(cond ())`, `(let ((t 1)) 1)`, `(setq 5 6)`).
+    `MacroCallShapes.Pieces` says what each operator's are: the interpreter asks it where it expands the form or where an
+    arm failed on it (`rawEvaluationFailure`), a row through the predicate of the kind (`%eval-shaped`), and the arms of
+    `let`, `cond`, `setq` and `setf` test the piece in hand. They dropped it, or were a null dereference on the JVM and a
+    trap on wasm. Not judged: a lambda list, a surplus init form (`(let ((x 1 2)) x)`), a `go` or `return-from` to nowhere
+    (a `simple-error` everywhere).
+  - **In code the user-macro walk replaces it by its signal** (`UserMacroExpander.malformedForm`, ahead of every pass that
+    walks a form by its shape), so `(defun f () (when))` compiles with a warning and `f` signals, as in SBCL. Before, the
+    first such pass failed the compile with its own text. The walk runs in a program that holds one, code or data. A
+    `function` of a wrong count and a `(setf x)` are the compilers': the walk meets the type specifier and the function
+    name spelled so.
   - **Trap: a `%program-error` of a literal string in a library definition is a compile-time warning**
     (`compiled as a call-time program-error`) in every program carrying it: the text goes through a variable.
   - Cost of this and of the stores in order ("The built-in macros"), wasm raw / gzip -9 (2026-12-25): the five Workers

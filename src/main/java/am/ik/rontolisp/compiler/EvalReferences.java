@@ -1318,8 +1318,7 @@ public final class EvalReferences {
 			if (this.ofSystem) {
 				return;
 			}
-			this.malformed = this.malformed || MacroCallShapes.problem(form) != null
-					|| MacroCallShapes.storesInNoPlace(form) || MacroCallShapes.misshapen(form) != null;
+			this.malformed = this.malformed || MacroCallShapes.malformed(form) != null;
 			this.ordersStores = this.ordersStores || EvalMacroRows.storesOutOfOrder(form);
 			this.declaredPlaces = this.declaredPlaces || EvalMacroRows.storesInDeclaredPlace(form);
 			this.namesFunctions = this.namesFunctions || EvalMacroRows.namesNoSymbol(form);

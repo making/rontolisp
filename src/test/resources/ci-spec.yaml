@@ -32777,6 +32777,17 @@ cases:
                 (handler-case 1 5) (handler-bind 5 1) (setq 5 6) (setq nil 1) (setq t 1) (setq (car *ev-place*) 5)
                 (psetq 5 6) (setf t 1) (function 5) (function (car cdr)))))
       (print (list *ev-place* (eval '(let ((c 0)) (cond ((setq c 1) (setq c (+ c 1)) c)))) (eval '(case 1 (1)))))
+      ;; A program with such a form in its code runs, up to the form.
+      (print (remove :program-error
+                     (mapcar (lambda (fn) (handler-case (funcall fn) (program-error () :program-error)))
+                             (list (lambda () (when)) (lambda () (let)) (lambda () (list (dolist))) (lambda () (the))
+                                   (lambda () (case)) (lambda () (prog1)) (lambda () (multiple-value-bind))
+                                   (lambda () (nth-value 1)) (lambda () (lambda)) (lambda () (block)) (lambda () (push 1 2))
+                                   (lambda () (pop 5)) (lambda () (check-type 1)) (lambda () (assert))
+                                   (lambda () (dolist (x) 1)) (lambda () (let (5) 1)) (lambda () (cond nil))
+                                   (lambda () (setq 5 6)) (lambda () (flet ((f)) 1)) (lambda () (case 1 2))))))
+      (defun ev-malformed (x) (print x) (check-type x))
+      (print (handler-case (ev-malformed 1) (program-error (c) (princ-to-string c))))
     expected: |
       "CAR expects 1 argument, got 2"
       "CAR expects 1 argument, got 2"
@@ -32825,6 +32836,9 @@ cases:
       "DOLIST: malformed binding or clause"
       NIL
       ((1 2) 2 NIL)
+      NIL
+      1
+      "CHECK-TYPE expects at least 2 arguments, got 1"
   - name: eval-checks-the-count-of-the-operators-it-used-to-inline
     sbcl: 'implementation-dependent: argument-count error report text'
     source: |
