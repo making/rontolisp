@@ -45703,6 +45703,42 @@ standalone:
     stderr: |
       Unhandled condition: CAR: The value #<SIMPLE-ERROR :FORMAT-CONTROL "first" :FORMAT-ARGUMENTS NIL> is not of type LIST
     fails: true
+  - name: a-handler-signals-the-condition-it-holds-again
+    source: |
+      ;; Standalone: no datum here is computed but the conditions the handlers hold, so none
+      ;; takes the dispatch the corpus's do. A variable may be named ERROR.
+      (define-condition hsa-low (error) ((n :initarg :n :reader hsa-n))
+        (:report (lambda (error stream) (format stream "low ~a" (hsa-n error)))))
+      (defun hsa-show (error &optional (stream *standard-output*))
+        (format stream "~&~a: ~a~%" (type-of error) error))
+      (defun hsa-work (n)
+        (handler-case (if (evenp n) (error 'hsa-low :n n) (error "odd ~a" n))
+          (hsa-low (c) (print (list :low (hsa-n c))) (error c))
+          (simple-error (c) (print :odd) (cerror "go on" c))
+          (:no-error (c) (list c))))
+      (dolist (n '(1 2))
+        (handler-case (hsa-work n)
+          (error (error) (hsa-show error))))
+      (print (handler-case (handler-bind ((hsa-low (lambda (c) (signal c) (error c)))
+                                          (warning #'muffle-warning))
+                             (warn "w")
+                             (error 'hsa-low :n 7))
+               (error (c) (hsa-n c))))
+      (handler-bind ((error (lambda (error)
+                              (print (typep error '(or hsa-low warning)))
+                              (error error))))
+        (hsa-work 4))
+    stdout: |
+      :ODD
+      SIMPLE-ERROR: odd 1
+      (:LOW 2)
+      HSA-LOW: low 2
+      7
+      (:LOW 4)
+      T
+    stderr: |
+      Unhandled condition: low 4
+    fails: true
   - name: uncaught-struct-accessor-report
     source: |
       ;; The handler-case puts the wasm module in EH mode, where the accessor's

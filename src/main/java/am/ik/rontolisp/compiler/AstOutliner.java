@@ -56,8 +56,8 @@ import org.jspecify.annotations.Nullable;
  * EVALUATE -- an arm of an {@code if}, a {@code tagbody} statement, a
  * {@code return-from}'s value, a {@code cond} clause form. An operator it does not know
  * is left alone whole, so a misread position cannot silently turn data into code (the
- * mistake {@code LispMacroExpander.evaluatedClauseForms} exists to prevent); the cost of
- * not knowing an operator is only a cut not taken.
+ * mistake {@code CallSiteWalk} exists to prevent); the cost of not knowing an operator is
+ * only a cut not taken.
  *
  * <p>
  * <b>A plain call's arguments are cut.</b> An operator the whitelist does not case and no
@@ -907,7 +907,7 @@ public final class AstOutliner {
 				// An operator this pass does not understand is NOT a plain call: its
 				// positions may be binding shapes, type heads, places, or quoted data,
 				// and reading one as code would silently turn data into code (the
-				// mistake LispMacroExpander.evaluatedClauseForms exists to prevent).
+				// mistake CallSiteWalk exists to prevent).
 				// Such a head is denied below and left whole, which costs a cut and
 				// never miscompiles. Package-qualified spellings (cl:go, cl:quote)
 				// deny like their bare names.

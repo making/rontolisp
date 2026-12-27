@@ -342,10 +342,20 @@ is IMPOSSIBILITY-based.
   computed text 91,853 / 37,528 -> 17,669 / 8,566, `(error control argument)` 91,615 / 37,437 ->
   90,519 / 37,113, `examples/clojure/macros.clj` 170,461 / 91,230 -> 149,577 / 78,082. Pin:
   `LispMacroExpanderTest#aComputedDatumConstructsWhatItsDispatchNames`.
-- **The run time's Lisp signals a condition it holds as `(error (the rontolisp::%condition c))`**
-  (`heldCondition`): the condition arm is the whole signal, with no dispatch, 16,934 / 7,610 for the
-  first program above. Pin:
-  `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`.
+- **A condition that is held is signalled without the dispatch**: `(error (the rontolisp::%condition c))`
+  (`heldCondition`) is the condition arm alone, or the call of a dispatch another datum of the operator
+  brought (a copy of the arm is 90 B more). `HeldConditions` marks a handler's variable that is lexical and
+  that no form of the body assigns or binds again; the run time's Lisp and `JavaResumable` mark what they
+  hold in any other one. Not a `warn`'s datum, which has to be a warning.
+  - Preview 1, raw / gzip -9 (2026-12-28), the variable unmarked -> marked: `(car 5)` caught, signalled again
+    and printed 13,996 / 7,158 -> 10,934 / 5,208; `parse-integer` of a bad text 19,652 / 9,855 ->
+    16,391 / 7,702; `examples/clojure/macros.clj` 364,021 / 106,651 -> 335,640 / 98,672.
+  - Of the 442 signals of a computed datum in 279 Quicklisp projects 33 are of a handler's variable, in 18
+    projects, the only kind in 7.
+  - Pins: `HeldConditionsTest`, `ClojureLibraryTest#aConditionTheLibrarySignalsIsMarkedAsOne`, ci-spec
+    `a-handler-signals-the-condition-it-holds-again`.
+- **A type that is tested for is no designator**: `error` in the quoted type of a `typep` or a `subtypep`
+  bails nothing. `(typep c 'error)` of a caught condition 90,171 / 36,827 -> 10,791 / 5,069.
 - **Restart mode narrows like any other program**: what it adds is seen by the scan or always in
   the set. `(car 5)` under a printing handler-bind, wasm-GC: 113,391 -> 26,365 B (JVM 106,911 ->
   38,728 B).
@@ -362,15 +372,22 @@ is IMPOSSIBILITY-based.
   (`expandReadEofSignal`) and `file-error` (`lowerFileError`) are constructed after both scans, so
   `conditionNarrowing` and `usedLayoutTags` read `LispMacroExpander.END_OF_FILE_SITES` /
   `FILE_ERROR_SITES` (missing it printed `#<END-OF-FILE :STREAM NIL>` for a caught one). Same for
-  "`warn` of what is no warning", below.
+  "`warn` of what is no warning", below, and for a `(setf (symbol-function f) v)`, whose check of `v` is a
+  `simple-type-error` (`ConditionTagScan`).
 - **`WasmInstanceLayouts.emit` takes a used-tag set** (`usedLayoutTags`): a layout ships only when its
   tag or bare name occurs in the final program (plus the synthesized simple-* three); null (= bake
   all) under `--dynamic`, an embedded eval runtime, subclass enumeration,
   `find-class`/`change-class`/`allocate-instance`/`symbol-function`/`fdefinition`. The JVM interns
   per referenced tag (`LayoutPool`).
-- **`runtimeSignalSites` skips handler clause heads**: `(handler-case b (error (e) ...))` otherwise
-  parses as `(error <computed> ...)` and bakes the per-class construction runtime into every
-  handler-case artifact (89,138 -> 23,341 B).
+- **A scan of a program for what it calls reads code positions** (`CallSiteWalk.anyCall`,
+  [lisp2-namespaces.md](lisp2-namespaces.md)), the ones here and in the next section: a clause's head
+  (`(error (e) ...)`), a parameter, a variable, a slot and an argument named like an operator are no call of
+  it. Read as one, a parameter of `(defun show (error where stream) (format stream "~a: ~a~%" where error))`
+  was a computed datum with arguments: 89,296 / 36,711 -> 11,312 / 5,303 (Preview 1, raw / gzip -9,
+  2026-12-28). Of the 35 rows of the size report 13 compiled the dispatch, 11 of them for such a name alone,
+  in lack's backtrace printer; of the 180 programs of `examples.yaml` 29, 8 for a name alone. The Workers
+  keep the bytes they had but for some tens (hello-clack 164,620 -> 164,612, spring-di the same): the tree
+  shaker had dropped a dispatch nothing calls. Pin: `LispMacroExpanderTest#aNameThatIsNoCallIsScannedAsAnyOther`.
 
 ## The routing gate asks whether a condition can be NAMED
 `mayCreateConditions` cannot prove the body will not signal -- the handler prologue synthesizes a
@@ -390,9 +407,6 @@ is IMPOSSIBILITY-based.
   (%text-control v)` over a variable, of a class with no `:report` and no `:format-arguments`, reports
   exactly `v` (`textControlVariable`). `%clojure-refuse` and `%struct-type-error`
   ([defstruct.md](defstruct.md)) spell it.
-- **A clause HEAD is not a call, and that skip is shared.** `evaluatedClauseForms` answers "which
-  sub-forms of this clause-bearing operator are EVALUATED" for this scan and `runtimeSignalSites`.
-  **A new scan that walks a program as code goes through it** -- the misread has cost three times.
 - At `--optimize=size`: `(print (handler-case (+ 1 2) (error () 0)))` 23,216 -> 5,713 B. Gating the
   renderer on a pre-Pass-2 scan for printing operators is NOT sound: `format`'s `~A` lowers to
   `%princ-piece` after it.

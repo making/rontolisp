@@ -1,7 +1,9 @@
-package am.ik.rontolisp.compiler;
+package am.ik.rontolisp.macro;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiPredicate;
+import java.util.function.UnaryOperator;
 
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
@@ -12,8 +14,6 @@ import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
-import am.ik.rontolisp.macro.LispMacroExpander;
-import am.ik.rontolisp.macro.WrittenReports;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -144,6 +144,73 @@ public final class CallSiteWalk {
 		return function(lambda, lambda.toList(), 1, body);
 	}
 
+	/**
+	 * Whether a call of the form satisfies a test: what a scan of a program for the calls
+	 * of an operator asks. A name spelled like the operator is no call where the program
+	 * binds it, names a slot by it or keys a {@code case} with it, and an argument list
+	 * whose rest starts with a variable of that name is none of it either.
+	 * @param form the form, in a code position
+	 * @param test the test of a list in a code position headed by a symbol, quoted data
+	 * offered as the {@code quote} form that holds it
+	 * @return whether one satisfies it
+	 */
+	public static boolean anyCall(LispVal form, BiPredicate<LispCons, LispSymbol> test) {
+		boolean[] found = { false };
+		walk(form, (call, head) -> {
+			found[0] = found[0] || test.test(call, head);
+			return found[0] ? call : null;
+		});
+		return found[0];
+	}
+
+	/**
+	 * Replaces the forms a {@code defstruct}'s options hold: the initforms of the slots
+	 * an {@code :include} overrides, the defaults of a {@code :constructor}'s lambda list
+	 * and a printer's lambda expression.
+	 * @param nameAndOptions the structure's name, or the list of it and its options
+	 * @param form what a form becomes
+	 * @return the name and options, themselves when no form changed
+	 */
+	public static LispVal mapStructureOptionForms(LispVal nameAndOptions, UnaryOperator<LispVal> form) {
+		if (!(nameAndOptions instanceof LispCons cons) || !cons.isProperList()) {
+			return nameAndOptions;
+		}
+		List<LispVal> options = cons.toList();
+		for (int i = 1; i < options.size(); i++) {
+			if (!(options.get(i) instanceof LispCons option) || !option.isProperList()
+					|| !(option.car() instanceof LispSymbol key)) {
+				continue;
+			}
+			List<LispVal> parts = option.toList();
+			switch (key.name()) {
+				case ":INCLUDE" -> {
+					for (int j = 2; j < parts.size(); j++) {
+						if (parts.get(j) instanceof LispCons slot && slot.isProperList()
+								&& slot.cdr() instanceof LispCons) {
+							List<LispVal> slotParts = slot.toList();
+							slotParts.set(1, form.apply(slotParts.get(1)));
+							parts.set(j, LispCons.rebuiltList(slot, slotParts));
+						}
+					}
+				}
+				case ":CONSTRUCTOR" -> {
+					if (parts.size() > 2) {
+						parts.set(2, LambdaLists.mapDefaults(parts.get(2), false, form));
+					}
+				}
+				case ":PRINT-FUNCTION", ":PRINT-OBJECT" -> {
+					if (parts.size() > 1 && parts.get(1) instanceof LispCons) {
+						parts.set(1, form.apply(parts.get(1)));
+					}
+				}
+				default -> {
+				}
+			}
+			options.set(i, LispCons.rebuiltList(option, parts));
+		}
+		return LispCons.rebuiltList(cons, options);
+	}
+
 	// A CL symbol's spelling, unqualified, or the name as it stands: a front end that
 	// runs before package resolution still sees the explicit cl:let a program wrote.
 	private static String standardName(LispSymbol head) {
@@ -248,7 +315,7 @@ public final class CallSiteWalk {
 			case LispNames.DEFSTRUCT -> {
 				List<LispVal> out = new ArrayList<>(parts);
 				Rewriter body = rewriter.body(op);
-				out.set(1, LispMacroExpander.mapStructureOptionForms(parts.get(1), form -> walk(form, body)));
+				out.set(1, mapStructureOptionForms(parts.get(1), form -> walk(form, body)));
 				int slotsFrom = parts.size() > 2 && parts.get(2) instanceof LispString ? 3 : 2;
 				for (int i = slotsFrom; i < parts.size(); i++) {
 					out.set(i, slot(parts.get(i), 2, rewriter));
@@ -413,7 +480,7 @@ public final class CallSiteWalk {
 	}
 
 	// Each element of a proper list mapped; anything else is data.
-	private static LispVal mapList(LispVal list, java.util.function.UnaryOperator<LispVal> element, Rewriter rewriter) {
+	private static LispVal mapList(LispVal list, UnaryOperator<LispVal> element, Rewriter rewriter) {
 		if (!(list instanceof LispCons cons) || !cons.isProperList()) {
 			return list;
 		}

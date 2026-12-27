@@ -1276,9 +1276,11 @@ class LispMacroExpanderTest {
 				(handler-case (error 'my-error) (error (e) (princ e)))
 				(handler-case (error "plain ~a message" 1) (error (e) (princ e)))
 				(handler-case (let ((n 1)) (check-type n string)) (error (e) (princ e)))
+				(handler-case (car 1) (error (e) (princ (typep e '(or error warning))) (subtypep 'my-error 'error)))
 				(print (list :eval :symbol-function :fdefinition '(:error :warn)))
 				""");
-		// A keyword spelled like an operator is not the operator, so it opens nothing.
+		// A keyword spelled like an operator is not the operator, and no call is handed
+		// the type a typep tests for, so neither opens anything.
 		assertThat(narrowing.constructibleTags()).isNotNull()
 			.contains("%class-MY-ERROR", "%class-SIMPLE-ERROR", "%class-TYPE-ERROR", "%class-DIVISION-BY-ZERO",
 					"%class-SIMPLE-TYPE-ERROR")
@@ -1302,6 +1304,13 @@ class LispMacroExpanderTest {
 			.contains("%class-END-OF-FILE")
 			.doesNotContain("%class-UNBOUND-SLOT");
 		assertThat(signalledAgain.declineRenderer()).isTrue();
+		// A store of a function calls none, but the check of what it is given signals.
+		String store = "(defun g () 1) (handler-case (setf (symbol-function 'f) %s) (error (e) (princ e)))";
+		assertThat(narrowingOf(store.formatted("(car (list 5))")).constructibleTags())
+			.contains("%class-SIMPLE-TYPE-ERROR");
+		assertThat(narrowingOf(store.formatted("#'g")).constructibleTags()).isNotNull()
+			.doesNotContain("%class-SIMPLE-TYPE-ERROR");
+		assertThat(narrowingOf("(rotatef (symbol-function 'f) (symbol-function 'g))").constructibleTags()).isNull();
 		// The JSON of an instance walks the instance: no quoted table names the program's
 		// classes, conditions among them.
 		LispMacroExpander.ConditionNarrowing json = narrowingOf(JsonLibrary.process(LispReader.readAllFromString("""
@@ -1338,6 +1347,38 @@ class LispMacroExpanderTest {
 				List<LispVal> signalled = LispReader
 					.readAllFromString(around.formatted("(if x nil (error " + designator + "))"));
 				assertThat(scansOf(asserted)).as(designator + " in " + around).isEqualTo(scansOf(signalled));
+			}
+		}
+	}
+
+	@Test
+	void aNameThatIsNoCallIsScannedAsAnyOther() {
+		// CLHS 11.1.2.1.2.1 lets a program bind error or warn, and a slot, a case key or
+		// a block is named as it likes: none signals, so none brings the run-time
+		// dispatch, the report runtime or the format renderer.
+		for (String around : List.of("(defun f (NAME where s) (format s \"~a: ~a~%\" where NAME)) (f 1 2 t)",
+				"(defun f (x &optional (NAME x where)) (list NAME x)) (f 1)",
+				"(defun f (NAME x) (if NAME (g NAME x 1) (g x NAME))) (f nil 1)",
+				"(defun f (x) (let ((NAME (car x))) (setq NAME (cdr x)) (print NAME))) (f nil)",
+				"(defun f (x) (let* (NAME (y x)) (psetq y 1 NAME y) (print (list* NAME y x)))) (f nil)",
+				"(defun f (x) (multiple-value-bind (NAME y z) (values x 1 2) (list NAME y z))) (f nil)",
+				"(defun f (x) (destructuring-bind (NAME y &rest z) x (list NAME y z))) (f '(1 2 3))",
+				"(defun f (x) (dolist (NAME x) (print NAME))) (f nil)",
+				"(defun f (x) (loop for (NAME y) in x collect NAME)) (f nil)",
+				"(defun f (x) (flet ((g (NAME y) (list NAME y))) (g x 1))) (f nil)",
+				"(defun f (x) (case x ((NAME y) 1) (NAME 2) (t 3))) (f nil)",
+				"(defun f (x) (block NAME (return-from NAME x))) (f nil)",
+				"(defun f (x) (handler-case (car x) (type-error (NAME) (princ NAME)))) (f 1)",
+				"(defun f (x) (handler-bind ((type-error (lambda (NAME) (princ NAME)))) (car x))) (f 1)",
+				"(defgeneric g (x y)) (defmethod g ((NAME string) y) (list NAME y)) (g \"a\" 1)",
+				"(defclass c () ((NAME :initarg :NAME :reader c-e) (y :initarg :y))) (print (c-e (make-instance 'c :NAME 1)))",
+				"(define-condition c (error) ((NAME :initarg :NAME :reader c-e))"
+						+ " (:report (lambda (NAME s) (princ (c-e NAME) s)))) (error 'c :NAME 1)")) {
+			for (String name : List.of("error", "signal", "warn", "cerror", "assert", "make-condition", "handler-case",
+					"ignore-errors", "check-type", "format", "read-char")) {
+				assertThat(scansOf(LispReader.readAllFromString(around.replace("NAME", name))))
+					.as(name + " in " + around)
+					.isEqualTo(scansOf(LispReader.readAllFromString(around.replace("NAME", "it"))));
 			}
 		}
 	}

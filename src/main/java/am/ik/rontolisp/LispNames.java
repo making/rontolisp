@@ -3211,10 +3211,12 @@ public final class LispNames {
 	public static final String FUNCTION_DESIGNATOR_TYPE_INTERNAL = "%FUNCTION-DESIGNATOR";
 
 	/**
-	 * The type the runtime's own Lisp gives a condition it holds and signals again,
+	 * The type a condition that is held has where it is signalled again,
 	 * {@code (error (the rontolisp::%condition form))}: the datum names no class and is
 	 * no control, so the call needs no run-time dispatch and constructs nothing the
-	 * condition narrowing has to allow for ({@code LispMacroExpander}).
+	 * condition narrowing has to allow for ({@code LispMacroExpander}). The runtime's own
+	 * Lisp gives it to what it holds, {@code compiler.HeldConditions} to the variable of
+	 * a handler.
 	 */
 	public static final String CONDITION_TYPE_INTERNAL = "%CONDITION";
 
@@ -9936,6 +9938,9 @@ public final class LispNames {
 
 	/** The canonical spelling of {@code rontolisp::%host-stub-class}. */
 	public static final String HOST_STUB_CLASS_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + HOST_STUB_CLASS_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%condition}. */
+	public static final String CONDITION_TYPE_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + CONDITION_TYPE_INTERNAL;
 
 	/**
 	 * The internal {@code rontolisp::%condition-variable-new} primitive: a fresh

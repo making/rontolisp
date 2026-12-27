@@ -26,7 +26,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.LocatedCons;
 import am.ik.rontolisp.PackageRegistry;
-import am.ik.rontolisp.compiler.CallSiteWalk;
+import am.ik.rontolisp.macro.CallSiteWalk;
 
 /**
  * Where the code an editor compiled, loaded or typed defines things and what it calls,
