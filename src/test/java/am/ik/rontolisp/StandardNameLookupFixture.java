@@ -104,13 +104,27 @@ public final class StandardNameLookupFixture {
 			(in-package :stn-x)
 			(cl:defun rest (x) x)
 			(cl:in-package :cl-user)
+			;; A creation form a make-load-form method answers is spelled for the package the form
+			;; sits in: the class it names is cl-user's, not the landing package's, which still
+			;; knows every member its source read.
+			(defclass stn-ld-c () ((v :initarg :v :accessor stn-ld-v)))
+			(defmethod make-load-form ((c stn-ld-c) &optional env)
+			  (declare (ignore env))
+			  (list 'make-instance ''stn-ld-c :v (stn-ld-v c)))
+			(defpackage :stn-ld (:use :cl))
+			(in-package :stn-ld)
+			(defmacro stn-ld-splice () (make-instance 'cl-user::stn-ld-c :v 7))
+			(defun stn-ld-held () (stn-ld-splice))
+			(cl:in-package :cl-user)
 			;; The temporary of a stream rewrite, or of an expansion a macro made, is no member of the
 			;; package; the name its defpackage exports is one.
 			(print (list (stn-g:stn-g-fmt (stn-name "STN-" "A") (stn-name "STN-" "B"))
 			             (stn-g:stn-g-key '(:a 1))
 			             (stn-x:rest 2)
 			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :stn-g))
-			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :stn-x))))
+			             (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :stn-x))
+			             (list (stn-ld-v (stn-ld::stn-ld-held))
+			                   (multiple-value-list (find-symbol (stn-name "STN-NO" "-SUCH") :stn-ld)))))
 			""";
 
 	/** What {@link #PROGRAM} prints on every backend. */
@@ -151,6 +165,6 @@ public final class StandardNameLookupFixture {
 			((NIL NIL) (STN-FRESH NIL) (STN-FRESH :INTERNAL) (STN-FRESH :INTERNAL) (STN-FRESH :INTERNAL))
 			(T T (STN-FRESH3 :INTERNAL) T)
 			(CAR 2 1 2)
-			("STN-A/STN-B" 1 2 (NIL NIL) (NIL NIL))""";
+			("STN-A/STN-B" 1 2 (NIL NIL) (NIL NIL) (7 (NIL NIL)))""";
 
 }

@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.ReaderSymbols;
 import org.jspecify.annotations.Nullable;
 
@@ -50,13 +51,27 @@ final class LoadFormSubstituter {
 	 * method with the form that reconstructs it.
 	 * @param form one already-expanded top-level form
 	 * @param macroEval the macro-time evaluator holding the program's methods
+	 * @param packageName the package the form is read in, which the compilers' resolver
+	 * will read the creation form in
 	 * @return the substituted form, or the argument itself when nothing was replaced
 	 */
-	static LispVal substitute(LispVal form, LispEvaluator macroEval) {
+	static LispVal substitute(LispVal form, LispEvaluator macroEval, String packageName) {
 		if (!macroEval.hasMakeLoadFormMethods() || !containsInstance(form)) {
 			return form;
 		}
-		return new Walk(macroEval).code(form);
+		// The creation form a method answers is spelled as the macro-time evaluator holds
+		// it: canonical bare names are cl's or cl-user's, and the package this form sits
+		// in reads a bare name as its own. Spell it for that package, as an expansion's
+		// symbols are (UserMacroExpander.requalifyShadowedClNames).
+		PackageResolver resolver = macroEval.packageResolver();
+		String saved = resolver.currentPackageName();
+		resolver.setCurrentPackage(packageName);
+		try {
+			return new Walk(macroEval).code(form);
+		}
+		finally {
+			resolver.setCurrentPackage(saved);
+		}
 	}
 
 	// Cheap gate: a form with no instance anywhere needs no walk at all. Iterative on
@@ -202,7 +217,7 @@ final class LoadFormSubstituter {
 				if (values == null || values.isEmpty()) {
 					return null;
 				}
-				LispVal creation = code(values.get(0));
+				LispVal creation = code(requalified(values.get(0)));
 				LispVal init = values.size() > 1 ? values.get(1) : LispNil.INSTANCE;
 				LispVal value = init instanceof LispNil ? creation : withInit(instance, creation, init);
 				LispVal replacement = listOf(ReaderSymbols.LOAD_TIME_VALUE, value);
@@ -303,8 +318,15 @@ final class LoadFormSubstituter {
 		 */
 		private LispVal withInit(LispInstance instance, LispVal creation, LispVal init) {
 			LispSymbol name = new LispSymbol(LispNames.LOAD_FORM_OBJECT_PREFIX + (++this.counter));
-			LispVal body = code(replaceObject(init, instance, name));
+			LispVal body = code(replaceObject(requalified(init), instance, name));
 			return listOf(ReaderSymbols.LET, listOf(listOf(name, creation)), body, name);
+		}
+
+		/**
+		 * A method's form, spelled so the package this form sits in reads it as itself.
+		 */
+		private LispVal requalified(LispVal form) {
+			return UserMacroExpander.requalifyShadowedClNames(form, this.macroEval);
 		}
 
 		private LispVal replaceObject(LispVal form, LispInstance instance, LispSymbol name) {

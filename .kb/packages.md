@@ -1021,6 +1021,9 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   SBCL (2026-12-25): `eval` of an `intern`, a read of `p::x` and one under a bound `*package*`
   (`%read-home`, always there where a program that defines a package reads), `#'intern`,
   `apply 'intern`, `gentemp`, a `(setf symbol-function)` under an interned name.
+- **A creation form a `make-load-form` method answers is spelled for the package its literal sits in**
+  (`LoadFormSubstituter` via `requalifyShadowedClNames`, `.kb/make-load-form.md`), so it mints no name
+  there and a package holding one stays known whole (`StandardNameLookupFixture`).
 - **Limits**: a computed name in a seeded package without `COLUMNS` keeps the build. A whole row is 432
   names for `uiop`, 460 for `asdf` and 150 for `rontolisp` (2026-12-25), and the ASDF runtime's own
   `(find-symbol name :asdf)` would put `asdf`'s in every program that keeps `asdf:operate`. A literal
