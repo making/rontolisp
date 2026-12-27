@@ -320,9 +320,9 @@ text** -- `(name ` / `(name)` or `'name` / `#'name` -- never as a word inside it
 substring `READ` sat in "already", "thread" and every docstring saying "read", so any Clojure
 program kept the prelude reader; its `read-from-string` made `usesRead` true, `usesRead` opened
 the dispatch gate for EVERY defun (`anyNameResolvable`), and the ladders then reached each
-built-in wrapper -- `random` among them, hence `__ronto_seed_random` in a Worker's glue
+built-in wrapper -- `random` among them, hence `__ronto_seed_random` in a Worker's module
 that draws nothing. Measured 2026-11-25 on `examples/clojure/ring-hello.clj`
-(`--no-wasi --optimize=size`): 1,082,489 B -> 577,194 B, the seed block gone from `worker.js`.
+(`--no-wasi --optimize=size`): 1,082,489 B -> 577,194 B, the hook gone with them.
 Pin: `LibraryDefunPrunerTest#anUnqualifiedNameInAStringCountsOnlyAsCodeNotAsAWord`.
 
 **A QUALIFIED one counts wherever it occurs and a reader would end it** (`namesInText`):

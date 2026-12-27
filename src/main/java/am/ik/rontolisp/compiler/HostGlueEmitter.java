@@ -71,6 +71,13 @@ import org.jspecify.annotations.Nullable;
  * generated file therefore wraps exactly the entries the host marks with the
  * {@code suspending()} helper it exports, and turns the {@code promising} entries and the
  * serialisation queue on only when at least one is marked.
+ *
+ * <p>
+ * <strong>The file is its declarations', not one module's.</strong> Whether a module
+ * still has what {@code --optimize} may drop -- an import nothing calls, a host hook
+ * ({@link #SEED_RANDOM_EXPORT}, {@link #SET_TIME_EXPORT}) no body can use -- is asked of
+ * the module the file runs, never settled when the file is written: a checked-in file
+ * outlives the compile that wrote it, and what a program keeps moves with the optimizer.
  */
 public final class HostGlueEmitter {
 
@@ -217,8 +224,6 @@ public final class HostGlueEmitter {
 	 * @param exports the declared host-callable entry points, in declaration order
 	 * @param arena whether the module exports the {@code __ronto_alloc_mark} /
 	 * {@code __ronto_alloc_reset} bracket
-	 * @param seedRandom whether it exports {@code __ronto_seed_random}
-	 * @param setTime whether it exports {@code __ronto_set_time}
 	 * @param initExport the top-level entry point a host runs once after instantiation
 	 * ({@code _initialize}), or {@code null} when the module has none
 	 * @param derivedFetch whether the {@code --host-fetch} import is one this file can
@@ -254,9 +259,9 @@ public final class HostGlueEmitter {
 	 * arms: a program naming none keeps the file it had
 	 */
 	public record Surface(List<Import> imports, @Nullable Import entropy, @Nullable Import output, List<Export> exports,
-			boolean arena, boolean seedRandom, boolean setTime, @Nullable String initExport, boolean derivedFetch,
-			@Nullable String envelopeExport, boolean reentrant, List<WitImport> witImports, List<Import> timer,
-			boolean turn, List<Resource> resources, boolean timedFetch) {
+			boolean arena, @Nullable String initExport, boolean derivedFetch, @Nullable String envelopeExport,
+			boolean reentrant, List<WitImport> witImports, List<Import> timer, boolean turn, List<Resource> resources,
+			boolean timedFetch) {
 
 		/**
 		 * A surface with no import through the canonical ABI.
@@ -265,18 +270,16 @@ public final class HostGlueEmitter {
 		 * @param output the {@code --host-output} output import, or {@code null}
 		 * @param exports the declared host-callable entry points
 		 * @param arena whether the module exports the allocation bracket
-		 * @param seedRandom whether it exports {@code __ronto_seed_random}
-		 * @param setTime whether it exports {@code __ronto_set_time}
 		 * @param initExport the top-level entry point, or {@code null}
 		 * @param derivedFetch whether this file implements {@code env.fetch}
 		 * @param envelopeExport the reactor entry point, or {@code null}
 		 * @param reentrant whether the module was compiled {@code --reentrant}
 		 */
 		public Surface(List<Import> imports, @Nullable Import entropy, @Nullable Import output, List<Export> exports,
-				boolean arena, boolean seedRandom, boolean setTime, @Nullable String initExport, boolean derivedFetch,
-				@Nullable String envelopeExport, boolean reentrant) {
-			this(imports, entropy, output, exports, arena, seedRandom, setTime, initExport, derivedFetch,
-					envelopeExport, reentrant, List.of(), List.of(), false, List.of(), false);
+				boolean arena, @Nullable String initExport, boolean derivedFetch, @Nullable String envelopeExport,
+				boolean reentrant) {
+			this(imports, entropy, output, exports, arena, initExport, derivedFetch, envelopeExport, reentrant,
+					List.of(), List.of(), false, List.of(), false);
 		}
 
 		/**
@@ -307,21 +310,6 @@ public final class HostGlueEmitter {
 				return unique;
 			});
 			return groups;
-		}
-
-		/**
-		 * This surface after the tree shake: a host hook the shake dropped (its cell is
-		 * read by no surviving body, {@code WasmTreeShaker.HostCellHook}) is no longer an
-		 * export, so the glue must not call it -- the call would throw at instantiation.
-		 * @param exportNames the export names of the module as it is finally written
-		 * @return the surface with each hook kept only where its export survived
-		 */
-		public Surface afterShake(Set<String> exportNames) {
-			return new Surface(this.imports, this.entropy, this.output, this.exports, this.arena,
-					this.seedRandom && exportNames.contains(SEED_RANDOM_EXPORT),
-					this.setTime && exportNames.contains(SET_TIME_EXPORT), this.initExport, this.derivedFetch,
-					this.envelopeExport, this.reentrant, this.witImports, this.timer, this.turn, this.resources,
-					this.timedFetch);
 		}
 
 		/**
@@ -4076,12 +4064,9 @@ public final class HostGlueEmitter {
 					  };
 					""");
 		}
-		out.append(surface.setTime() ? """
+		out.append("""
 				  // The module's clock moves when a wait is over, as it does per call.
-				  const clock = () => exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
-				""" : """
-				  // The module reads no clock, so a wait moves none.
-				  const clock = () => {};
+				  const clock = () => exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
 				""");
 	}
 
@@ -4206,44 +4191,24 @@ public final class HostGlueEmitter {
 				      return wrap(key, given);
 				    }
 				    marked.add(key);
+				    // A suspension is where the host's time passes, and the module's clock is
+				    // the host's to move: written again once the import has settled, so what
+				    // the module waited for has taken the time it took.
+				    const entry = wrap(key, given[SUSPENDING]);
+				    return new WebAssembly.Suspending(async (...core) => {
 				""");
-		if (surface.setTime()) {
-			out.append("""
-					    // A suspension is where the host's time passes, and the module's clock is
-					    // the host's to move: written again once the import has settled, so what
-					    // the module waited for has taken the time it took.
-					    const entry = wrap(key, given[SUSPENDING]);
-					    return new WebAssembly.Suspending(async (...core) => {
-					""");
-			if (loadTraps) {
-				out.append("      if (loading) console.error(whileLoading(key));\n");
-			}
-			out.append("""
-					      try {
-					        return await entry(...core);
-					      } finally {
-					        exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
-					      }
-					    });
-					  };
-					""");
+		if (loadTraps) {
+			out.append("      if (loading) console.error(whileLoading(key));\n");
 		}
-		else if (loadTraps) {
-			out.append("""
-					    const entry = wrap(key, given[SUSPENDING]);
-					    return new WebAssembly.Suspending((...core) => {
-					      if (loading) console.error(whileLoading(key));
-					      return entry(...core);
-					    });
-					  };
-					""");
-		}
-		else {
-			out.append("""
-					    return new WebAssembly.Suspending(wrap(key, given[SUSPENDING]));
-					  };
-					""");
-		}
+		out.append("""
+				      try {
+				        return await entry(...core);
+				      } finally {
+				        exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
+				      }
+				    });
+				  };
+				""");
 		if (surface.imports().stream().anyMatch(i -> i.returnType() == BoundaryType.BYTES) && surface.reentrant()) {
 			out.append("""
 
@@ -4447,25 +4412,28 @@ public final class HostGlueEmitter {
 	// Everything a --no-wasi module needs from its host between instantiation and its
 	// first call: the entropy and the clock it cannot import, then its own top level.
 	private static void startup(StringBuilder out, Surface surface) {
-		if (surface.seedRandom()) {
+		out.append("""
+				  // The module's host hooks, each through `?.`: --optimize keeps one only in a
+				  // module that can use it, and a host should not have to know which survived.
+				  //
+				""");
+		if (surface.entropy() == null) {
 			out.append("""
 					  // Entropy, BEFORE the top level runs: a --no-wasi module imports none, so its
 					  // `random` starts from a constant and every instance would draw one sequence.
 					  // Seeding here also covers the draws a library makes while it LOADS. A Worker
 					  // forbids this in global scope, so instantiate on the first request.
-					  exports.__ronto_seed_random(
+					  exports.__ronto_seed_random?.(
 					    new BigUint64Array(crypto.getRandomValues(new Uint8Array(8)).buffer)[0],
 					  );
 					""");
 		}
-		if (surface.setTime()) {
-			out.append("""
-					  // And a clock, nanoseconds since the Unix epoch, for the same reason and
-					  // before the same line: until one is set the clock built-ins signal rather
-					  // than report 1970.
-					  exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
-					""");
-		}
+		out.append("""
+				  // And a clock, nanoseconds since the Unix epoch, for the same reason and
+				  // before the same line: until one is set the clock built-ins signal rather
+				  // than report 1970.
+				  exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
+				""");
 		if (surface.initExport() != null && surface.waits()) {
 			out.append("""
 					  // The top level may wait for the host as any call may, so it is entered as one.
@@ -4816,9 +4784,7 @@ public final class HostGlueEmitter {
 		if (hasReader(surface)) {
 			out.append("      readers.forEach((drop) => drop());\n");
 		}
-		if (surface.setTime()) {
-			out.append("      // The module's clock moves only when the host moves it: per call.\n      clock();\n");
-		}
+		out.append("      // The module's clock moves only when the host moves it: per call.\n      clock();\n");
 		if (surface.arena()) {
 			out.append("""
 					      if (calls++ === 0) base = exports.__ronto_alloc_mark();
@@ -4879,15 +4845,13 @@ public final class HostGlueEmitter {
 					      readers.forEach((drop) => drop());
 					""");
 		}
-		if (surface.setTime()) {
-			out.append("""
-					      // The module's clock moves only when the host moves it, so move it per
-					      // call. Not a workaround for a frozen clock -- a Worker's own Date.now()
-					      // is frozen for the duration of a request as a timing-attack mitigation,
-					      // so a value that changes once per call is what the platform has.
-					      exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
-					""");
-		}
+		out.append("""
+				      // The module's clock moves only when the host moves it, so move it per
+				      // call. Not a workaround for a frozen clock -- a Worker's own Date.now()
+				      // is frozen for the duration of a request as a timing-attack mitigation,
+				      // so a value that changes once per call is what the platform has.
+				      exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
+				""");
 		if (surface.arena() && surface.reentrant()) {
 			out.append("""
 					      const mark = exports.__ronto_alloc_mark();

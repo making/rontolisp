@@ -119,7 +119,7 @@ wasmtime run --env TZ=Asia/Tokyo --dir /usr/share/zoneinfo prog.wasm
 
 ```js
 const instance = new WebAssembly.Instance(module, {});
-instance.exports.__ronto_seed_random(
+instance.exports.__ronto_seed_random?.(
   new BigUint64Array(crypto.getRandomValues(new Uint8Array(8)).buffer)[0],
 );
 instance.exports._initialize();
@@ -128,12 +128,9 @@ instance.exports._initialize();
 呼ばなければ決定的な列のままです。このフックはコアモジュール形態だけにあります — リアクターコンポーネント(`--component --no-wasi`)はトップレベルをインスタンス化時に実行するため、最初の
 draw より前の隙間が存在しません。
 
-`--optimize`(`off` 以外のどのレベルでも)では、プログラムが実際に draw できるときだけこのフックがエクスポートされます。`random`
-を一度も呼ばないモジュールにはシードすべきものがないので、フックの本体も名前も残りません — 無条件に呼ぶのではなく、存在を確かめてください:
-
-```js
-instance.exports.__ronto_seed_random?.(seed);
-```
+呼び出しには `?.` を付けてください。`--optimize`(`--optimize=off` を渡さない限り有効です)では、プログラムが実際に draw
+できるときだけこのフックがエクスポートされます。`random` を一度も呼ばないモジュールにはシードすべきものがないので、フックの本体も名前も残りません。自分でビルドするモジュールでも付けてください:
+今はフックが残るプログラムでも、新しい版のコンパイラが draw できないと判断すれば、フックはなくなります。
 
 シードを与えると列はインスタンスごとに予測困難になりますが、`rontolisp:random-bytes` が有効になることは**ありません**:
 この生成器は 1 出力から逆算できるため、シード済みの列は暗号学的に強くはなく、エントロピーを約束する API は CSPRNG
@@ -145,7 +142,7 @@ instance.exports.__ronto_seed_random?.(seed);
 
 ```js
 const instance = new WebAssembly.Instance(module, {});
-instance.exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
+instance.exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
 instance.exports._initialize();
 ```
 
@@ -159,8 +156,8 @@ instance.exports._initialize();
 
 シードフックと同様、これもコアモジュール形態だけにあります。リアクターコンポーネントはトップレベルをインスタンス化時に実行するため、ホストが先に時刻を設定できる瞬間が存在しません。そこでは時計はシグナルし、その旨を述べます。
 
-シードフックと同じ規則が適用されます: `--optimize` では時計を読まないモジュールは `__ronto_set_time`
-をエクスポートしません。自分でビルドしていないモジュールを扱うホストなら `?.` 経由で呼んでください。
+`?.` を付ける理由もシードフックと同じです: `--optimize` では時計を読まないモジュールは `__ronto_set_time`
+をエクスポートしません。
 
 ### ホストからエントロピーを得る — `--host-random`
 

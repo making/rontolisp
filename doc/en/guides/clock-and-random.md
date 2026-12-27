@@ -145,7 +145,7 @@ is not optional, so asking for one would break the very thing the flag is for
 
 ```js
 const instance = new WebAssembly.Instance(module, {});
-instance.exports.__ronto_seed_random(
+instance.exports.__ronto_seed_random?.(
   new BigUint64Array(crypto.getRandomValues(new Uint8Array(8)).buffer)[0],
 );
 instance.exports._initialize();
@@ -155,14 +155,11 @@ Skip the call and you get the deterministic sequence, unchanged. The hook is on 
 core-module shape only — a reactor component (`--component --no-wasi`) runs its top
 level at instantiation, so there is no window before the first draw.
 
-Under `--optimize` (any level but `off`) the hook is exported only when the program
-can actually draw. A module that never calls `random` has nothing to seed, so it
-carries neither the hook's body nor its name — so test for it rather than calling it
-blind:
-
-```js
-instance.exports.__ronto_seed_random?.(seed);
-```
+Call it through `?.`: under `--optimize`, which is on unless you pass
+`--optimize=off`, the hook is exported only when the program can actually draw. A
+module that never calls `random` has nothing to seed, so it carries neither the
+hook's body nor its name. Do so even for a module you build yourself: a newer
+compiler may find that a program which keeps the hook today cannot draw.
 
 Seeding makes the sequence unpredictable per instance but **does not** re-enable
 `rontolisp:random-bytes`: the generator is invertible from a single output, so a
@@ -175,7 +172,7 @@ The clock's hook is the same shape, and takes **nanoseconds since the Unix epoch
 
 ```js
 const instance = new WebAssembly.Instance(module, {});
-instance.exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
+instance.exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
 instance.exports._initialize();
 ```
 
@@ -184,9 +181,8 @@ Calling it before `_initialize` is what makes a library that timestamps while it
 top-level form, and without this the module dies during initialization rather
 than at the first request.
 
-The same rule as the seed hook applies: under `--optimize` a module that reads no
-clock exports no `__ronto_set_time`, so call it through `?.` if your host serves
-modules it did not build.
+The `?.` is there for the seed hook's reason: under `--optimize` a module that reads
+no clock exports no `__ronto_set_time`.
 
 The clock does not tick on its own: it holds the value you wrote until you write
 another. That is less of a restriction than it sounds — a Cloudflare Worker's own

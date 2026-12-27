@@ -329,6 +329,11 @@ $ ls worker.*
 worker.js  worker.lisp  worker.wasm
 ```
 
+The file follows from the declarations and the flags that shape the boundary, never
+from what `--optimize` keeps of the module, so it can be checked in: an import or a
+[seed or clock hook](clock-and-random.md) the module turns out not to have is skipped
+when the file runs.
+
 The generated file asks for the one thing a declaration cannot state: what
 each host function *does*. `host` is a plain function per import, keyed by
 import module and field, taking and answering ordinary JavaScript values —

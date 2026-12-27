@@ -25,16 +25,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Pins the {@code --emit-js-glue} output against the declarations it is derived from --
  * the {@link GlImportObjectTest} rule applied to the host boundary of a {@code --no-wasi}
- * reactor. SEVEN shapes, and this asserts every checked-in Worker glue is exactly what
- * its build writes, so no shipped Worker can drift from the compiler: a reactor that
+ * reactor. Every checked-in Worker glue is exactly what its build writes, so no shipped
+ * Worker can drift from the compiler, a shape of declarations at a time: a reactor that
  * FETCHES on each boundary ({@link am.ik.rontolisp.compiler.HostBoundary}) --
  * {@code dog-fetcher/src/worker.js} streaming and {@code btc-ticker/src/worker.js}
  * envelope, the latter carrying the {@code env.fetch} host half as well -- the same
  * streaming fetcher compiled {@code --reentrant} ({@code dog-relay/src/worker.js}: no
  * queue, per-call body state keyed by the call id), and a reactor that does not fetch, on
- * each boundary: the four {@code hello-*} directories, which import nothing at all, and
- * the four {@code httpbin-*} ones that go through {@code clackup}, plus the Workers whose
- * program draws no random number: {@code ring-hello-one-source}, and the two Java ones,
+ * each boundary: the four {@code hello-*} directories that go through {@code clackup} and
+ * the Ring one, {@code ring-hello-one-source}, which import nothing at all, and the four
+ * {@code httpbin-*} ones that go through {@code clackup}, plus the two Java ones,
  * {@code hello-servlet-one-source} and {@code hello-mvcfn-one-source}, whose standard
  * output and error are the host's ({@code --host-output}); and the Java Worker whose
  * sessions are in {@code wasi:keyvalue}, {@code hello-session-one-source}: the store's
@@ -47,19 +47,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>
  * The glue is derived from the DECLARATIONS alone, which is why the programs compiled
  * here are a handful of lines rather than the examples' own, and why one file per SHAPE
- * covers twelve directories: the same reactor shape declares the same imports and the
+ * covers several directories: the same reactor shape declares the same imports and the
  * same {@code handle-request} export, so it emits the same file byte for byte. That is
  * asserted rather than assumed -- every directory in a family is pinned against the one
- * derived string. (Verified: each example's own build writes its file unchanged.) The one
- * fact beyond the declarations is which host hooks survive {@code --optimize}. The Common
- * Lisp Workers both draw and read the clock, so they keep both, as these unoptimized
- * builds do. The Ring Worker and the Java ones draw nothing from the module's own
- * generator, so theirs are shaken builds: a stand-in reads the clock where its example's
- * module does -- the sessions', the uploads' and the settings' keep
- * {@code __ronto_set_time} -- and the others keep neither hook. The Ring one is pinned
- * against {@code examples/clojure/ring-hello.clj} itself, since what a Clojure program's
- * shake keeps depends on the whole library it splices, which no stand-in of its
- * declarations has.
+ * derived string. (Verified: each example's own build writes its file unchanged.) What
+ * {@code --optimize} keeps of a module is no part of it
+ * ({@code WasmHostGlueE2eTest#oneGlueFileServesEveryModuleOfItsDeclarations}), so these
+ * builds are unoptimized.
  *
  * <p>
  * {@code examples/cloudflare-workers/httpbin} is deliberately absent: it writes its
@@ -82,19 +76,16 @@ class HostGlueEmitterTest {
 
 	private static final List<Path> RELAY_GLUE = glueIn("dog-relay");
 
-	// One file between four directories, and one between four: the glue is derived from
+	// One file between five directories, and one between four: the glue is derived from
 	// the declarations, and these carry the same ones. The claim their READMEs make is
 	// checked here rather than asserted there.
 	private static final List<Path> HELLO_GLUE = glueIn("hello-clack", "hello-clack-one-source", "hello-ningle",
-			"hello-tiny-routes");
+			"hello-tiny-routes", "ring-hello-one-source");
 
 	private static final List<Path> HTTPBIN_GLUE = glueIn("httpbin-clack", "httpbin-clack-one-source", "httpbin-ningle",
 			"httpbin-tiny-routes");
 
-	// The Ring Worker and the Java ones: the hello-* declarations, shaken as their
-	// build.sh shakes them, the Java ones with --host-output.
-	private static final List<Path> RING_GLUE = glueIn("ring-hello-one-source");
-
+	// The hello-* declarations with --host-output.
 	private static final List<Path> JAVA_GLUE = glueIn("hello-servlet-one-source", "hello-mvcfn-one-source");
 
 	// The Java Worker whose sessions are in wasi:keyvalue: the members of the store its
@@ -179,6 +170,7 @@ class HostGlueEmitterTest {
 	@DisabledIfSystemProperty(named = "rontolisp.glue.fix", matches = "true")
 	void theCheckedInHelloGlueIsWhatAnAnsweringEnvelopeReactorBuildWrites() throws IOException {
 		assertPinned(HELLO_GLUE, answeringEnvelopeGlue());
+		assertPinned(JAVA_GLUE, answeringEnvelopeGlueWithHostOutput());
 	}
 
 	@Test
@@ -189,25 +181,10 @@ class HostGlueEmitterTest {
 
 	@Test
 	@DisabledIfSystemProperty(named = "rontolisp.glue.fix", matches = "true")
-	void theCheckedInRingGlueIsWhatAShakenAnsweringEnvelopeReactorBuildWrites() throws IOException {
-		assertPinned(RING_GLUE, ringExampleGlue());
-		String java = shakenAnsweringEnvelopeGlue();
-		assertPinned(JAVA_GLUE, java);
-		// neither draws nor reads the clock: the glue calls no hook, as the module
-		// exports none
-		assertThat(java).doesNotContain(HostGlueEmitter.SEED_RANDOM_EXPORT)
-			.doesNotContain(HostGlueEmitter.SET_TIME_EXPORT);
-	}
-
-	@Test
-	@DisabledIfSystemProperty(named = "rontolisp.glue.fix", matches = "true")
 	void theCheckedInGlueOfAnInterfaceTheGlueAnswersIsWhatItsReactorBuildWrites() throws IOException {
 		assertPinned(KEYVALUE_GLUE, keyvalueReactorGlue());
 		String config = configReactorGlue();
 		assertPinned(CONFIG_GLUE, config);
-		// it reads the clock and draws nothing
-		assertThat(config).doesNotContain(HostGlueEmitter.SEED_RANDOM_EXPORT)
-			.contains("exports." + HostGlueEmitter.SET_TIME_EXPORT + "(");
 		// answered synchronously, so no call waits in a queue: main reads its settings
 		// while the module loads, from the env the first request brings
 		assertThat(config).contains("make$handleRequest((work) => work())")
@@ -251,8 +228,7 @@ class HostGlueEmitterTest {
 		write(RELAY_GLUE, reentrantReactorGlue());
 		write(HELLO_GLUE, answeringEnvelopeGlue());
 		write(HTTPBIN_GLUE, answeringStreamingGlue());
-		write(RING_GLUE, ringExampleGlue());
-		write(JAVA_GLUE, shakenAnsweringEnvelopeGlue());
+		write(JAVA_GLUE, answeringEnvelopeGlueWithHostOutput());
 		write(KEYVALUE_GLUE, keyvalueReactorGlue());
 		write(CONFIG_GLUE, configReactorGlue());
 		write(BLOBSTORE_GLUE, blobstoreReactorGlue(BLOBSTORE_REACTOR));
@@ -286,16 +262,13 @@ class HostGlueEmitterTest {
 		// The allocator bracket, and the copy that has to happen before it pops.
 		assertThat(glue).contains("__ronto_alloc_mark()").contains("__ronto_alloc_reset(mark)");
 		// The two hooks a --no-wasi module cannot answer for itself, before its top
-		// level.
-		assertThat(glue).containsSubsequence("exports.__ronto_seed_random(", "exports.__ronto_set_time(",
+		// level, each where the module has it.
+		assertThat(glue).containsSubsequence("exports.__ronto_seed_random?.(", "exports.__ronto_set_time?.(",
 				"exports._initialize()");
 	}
 
-	// A reactor whose handler opens a socket and says when it was answered:
-	// --host-sockets
-	// splices the provider's imports, every one of which the file answers over connect()
-	// of
-	// cloudflare:sockets.
+	// A reactor whose handler opens a socket: --host-sockets splices the provider's
+	// imports, every one of which the file answers over connect() of cloudflare:sockets.
 	private static final String CONNECTING_REACTOR = """
 			(defun app (env)
 			  (declare (ignore env))
@@ -303,14 +276,13 @@ class HostGlueEmitterTest {
 			    (write-line "ping" peer)
 			    (let ((line (read-line peer)))
 			      (close peer)
-			      (list 200 (list :content-type "text/plain")
-			            (list line (princ-to-string (get-universal-time)))))))
+			      (list 200 (list :content-type "text/plain") (list line)))))
 			(rontolisp:http-handler 'app)
 			""";
 
 	@Test
 	void theHostsSocketsAreWrittenOverConnectAndEndWithTheirRequest() {
-		WasmLispCompiler compiler = WasmLispCompiler.builder().noWasi(true).optimize(OptimizeLevel.SIZE).build();
+		WasmLispCompiler compiler = WasmLispCompiler.builder().noWasi(true).optimize(OptimizeLevel.NONE).build();
 		compiler.compile(CompileFrontendAccess.wasmReactorWithHostSockets(CONNECTING_REACTOR));
 		String glue = glue(compiler, "worker.js");
 		// The whole Worker: every import of the provider is the file's own to answer...
@@ -332,7 +304,7 @@ class HostGlueEmitterTest {
 		// again once a suspension has settled, where the time a wait took has passed.
 		assertThat(glue).contains("WebAssembly.promising(exports[\"handle-request\"])").contains("""
 				      } finally {
-				        exports.__ronto_set_time(BigInt(Date.now()) * 1000000n);
+				        exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
 				      }
 				""");
 		// worker() makes the sockets with the platform's connect, or the caller's, and
@@ -538,7 +510,9 @@ class HostGlueEmitterTest {
 			.contains("fd_write: (fd, iovs, count, written) => {")
 			.contains("lines((line) => console.log(\"%s\", line))")
 			.contains("lines((line) => console.error(\"%s\", line))")
-			.contains("export function instantiate(module) {");
+			.contains("export function instantiate(module) {")
+			.as("no generator of the module's own to seed")
+			.doesNotContain(HostGlueEmitter.SEED_RANDOM_EXPORT);
 	}
 
 	@Test
@@ -569,7 +543,7 @@ class HostGlueEmitterTest {
 		HostGlueEmitter.Surface surface = new HostGlueEmitter.Surface(List.of(), null, null,
 				List.of(new HostGlueEmitter.Export("do-it", List.of(), BoundaryType.VOID, false),
 						new HostGlueEmitter.Export("doIt", List.of(), BoundaryType.VOID, false)),
-				false, false, false, null, false, null, false);
+				false, null, false, null, false);
 		assertThatThrownBy(() -> HostGlueEmitter.emit("glue.js", surface))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageContaining("doIt")
@@ -598,32 +572,13 @@ class HostGlueEmitterTest {
 		return reactorGlue(ANSWERING_REACTOR, HostBoundary.STREAMING, false);
 	}
 
-	// The Ring Worker's own program, compiled as its build.sh does (--no-wasi
-	// --optimize=size): the one Worker pinned against the example itself rather than a
-	// stand-in of its declarations, because what its shake keeps depends on the whole
-	// Clojure library the program splices.
-	private static String ringExampleGlue() {
-		Path example = Path.of("examples/clojure/ring-hello.clj").toAbsolutePath();
-		try {
-			List<LispVal> program = CompileFrontendAccess.wasmReactorFile(Files.readString(example),
-					example.toString());
-			WasmLispCompiler compiler = WasmLispCompiler.builder().noWasi(true).optimize(OptimizeLevel.SIZE).build();
-			compiler.compile(program);
-			return glue(compiler, "worker.js");
-		}
-		catch (IOException ex) {
-			throw new java.io.UncheckedIOException(ex);
-		}
-	}
-
-	private static String shakenAnsweringEnvelopeGlue() {
-		return reactorGlue(ANSWERING_REACTOR, HostBoundary.ENVELOPE, false, false, OptimizeLevel.SIZE, true);
+	private static String answeringEnvelopeGlueWithHostOutput() {
+		return reactorGlue(ANSWERING_REACTOR, HostBoundary.ENVELOPE, false, false, true);
 	}
 
 	// The declarations of examples/cloudflare-workers/hello-session-one-source: a reactor
 	// calling the members of wasi:keyvalue's store its Java session store calls, through
-	// the WIT servlet-httpserver-keyvalue carries, and reading the clock, with that
-	// Worker's opt-ins and shake.
+	// the WIT servlet-httpserver-keyvalue carries, with that Worker's opt-ins.
 	private static final String KEYVALUE_REACTOR = """
 			(rontolisp:wit-import "%s" :interface "wasi:keyvalue/store@0.2.0-draft2" :package kv :octets t)
 			(defun app (env)
@@ -632,7 +587,7 @@ class HostGlueEmitterTest {
 			    (kv:bucket-set b "k" (or (kv:bucket-get b "k") (make-array 0 :element-type '(unsigned-byte 8))))
 			    (kv:bucket-delete b "gone")
 			    (kv:bucket-list-keys b nil))
-			  (list 200 (list :content-type "text/plain") (list (princ-to-string (get-universal-time)))))
+			  (list 200 (list :content-type "text/plain") (list "ok")))
 			(rontolisp:http-handler 'app)
 			""";
 
@@ -644,7 +599,7 @@ class HostGlueEmitterTest {
 				wit, false);
 		WasmLispCompiler compiler = WasmLispCompiler.builder()
 			.noWasi(true)
-			.optimize(OptimizeLevel.SIZE)
+			.optimize(OptimizeLevel.NONE)
 			.hostRandom(true)
 			.hostOutput(true)
 			.build();
@@ -654,15 +609,13 @@ class HostGlueEmitterTest {
 
 	// The declarations of examples/cloudflare-workers/hello-config: a reactor reading its
 	// settings through both members of wasi:config's store, through the WIT
-	// rontolisp-java-wasi-config carries, and the clock, with that Worker's opt-ins and
-	// shake.
+	// rontolisp-java-wasi-config carries, with that Worker's opt-ins.
 	private static final String CONFIG_REACTOR = """
 			(rontolisp:wit-import "%s" :interface "wasi:config/store@0.2.0-rc.1" :package cfg)
 			(defun app (env)
 			  (declare (ignore env))
 			  (list 200 (list :content-type "text/plain")
-			        (list (or (cfg:get "GREETING") "") (princ-to-string (cfg:get-all))
-			              (princ-to-string (get-universal-time)))))
+			        (list (or (cfg:get "GREETING") "") (princ-to-string (cfg:get-all)))))
 			(rontolisp:http-handler 'app)
 			""";
 
@@ -674,7 +627,7 @@ class HostGlueEmitterTest {
 				false);
 		WasmLispCompiler compiler = WasmLispCompiler.builder()
 			.noWasi(true)
-			.optimize(OptimizeLevel.SIZE)
+			.optimize(OptimizeLevel.NONE)
 			.hostOutput(true)
 			.build();
 		compiler.compile(program);
@@ -685,9 +638,8 @@ class HostGlueEmitterTest {
 	// streaming boundary reaching the members Uploads.java reaches of wasi:blobstore and
 	// the wasi:io streams of its values, interface by interface in the order the Java
 	// binding imports them, through the WIT rontolisp-java-wasi-blobstore carries, with
-	// that Worker's opt-ins and shake. wasi:io/error is bound as written: its one
-	// function
-	// is flat, and it takes the canonical ABI for the error the streams' result holds.
+	// that Worker's opt-ins. wasi:io/error is bound as written: its one function is flat,
+	// and it takes the canonical ABI for the error the streams' result holds.
 	private static final String BLOBSTORE_REACTOR = """
 			(rontolisp:wit-import "%1$s" :interface "wasi:io/error@0.2.2" :package bs-error)
 			(rontolisp:wit-import "%1$s" :interface "wasi:io/streams@0.2.2" :package bs-io)
@@ -723,8 +675,8 @@ class HostGlueEmitterTest {
 	// The declarations of examples/cloudflare-workers/uploads-one-source: a reactor
 	// reaching the members servlet-httpserver-blobstore's part store reaches -- a
 	// container made where there is none, a value written and finished, or dropped where
-	// it failed -- in the order the Java binding imports them, and the clock, with that
-	// Worker's opt-ins and shake.
+	// it failed -- in the order the Java binding imports them, with that Worker's
+	// opt-ins.
 	private static final String UPLOADS_REACTOR = """
 			(rontolisp:wit-import "%1$s" :interface "wasi:io/error@0.2.2" :package bs-error)
 			(rontolisp:wit-import "%1$s" :interface "wasi:io/streams@0.2.2" :package bs-io)
@@ -748,7 +700,7 @@ class HostGlueEmitterTest {
 			      (when e
 			        (bs-error:error-to-debug-string e)
 			        (bs-error:error-drop e)))
-			    (list 200 (list :content-type "text/plain") (list (princ-to-string (get-universal-time))))))
+			    (list 200 (list :content-type "text/plain") (list "ok"))))
 			(rontolisp:http-handler 'app)
 			""";
 
@@ -770,7 +722,7 @@ class HostGlueEmitterTest {
 				HostBoundary.STREAMING);
 		WasmLispCompiler compiler = WasmLispCompiler.builder()
 			.noWasi(true)
-			.optimize(OptimizeLevel.SIZE)
+			.optimize(OptimizeLevel.NONE)
 			.hostOutput(true)
 			.build();
 		compiler.compile(program);
@@ -785,16 +737,16 @@ class HostGlueEmitterTest {
 	}
 
 	private static String reactorGlue(String source, HostBoundary boundary, boolean hostFetch, boolean reentrant) {
-		return reactorGlue(source, boundary, hostFetch, reentrant, OptimizeLevel.NONE, false);
+		return reactorGlue(source, boundary, hostFetch, reentrant, false);
 	}
 
 	private static String reactorGlue(String source, HostBoundary boundary, boolean hostFetch, boolean reentrant,
-			OptimizeLevel optimize, boolean hostOutput) {
+			boolean hostOutput) {
 		try {
 			Path module = Files.createTempDirectory(builds, "reactor").resolve("worker.wasm");
 			CompileFrontendAccess
 				.compile(new WasmSourceCompiler().noWasi(true)
-					.optimize(optimize)
+					.optimize(OptimizeLevel.NONE)
 					.hostBoundary(boundary)
 					.hostFetch(hostFetch)
 					.reentrant(reentrant)

@@ -413,8 +413,10 @@ final class CliOptionTable {
 				other I/O traps. The core module also exports two host hooks,
 				__ronto_seed_random and __ronto_set_time (nanos since the Unix
 				epoch), for the two services it cannot answer alone -- call them
-				before _initialize. With --component: a reactor component that
-				imports NOTHING and runs its top level at instantiation"""),
+				before _initialize, through ?. in JavaScript: --optimize drops
+				one the program cannot use. With --component: a reactor
+				component that imports NOTHING and runs its top level at
+				instantiation"""),
 		flag("--host-random", List.of(WASM), """
 				With --no-wasi (core module only): draw `random` from the HOST
 				instead of the built-in generator. The module then imports

@@ -112,6 +112,20 @@ export function instantiate(module) {
   };
   const instance = new WebAssembly.Instance(module, imports);
   exports = instance.exports;
+  // The module's host hooks, each through `?.`: --optimize keeps one only in a
+  // module that can use it, and a host should not have to know which survived.
+  //
+  // Entropy, BEFORE the top level runs: a --no-wasi module imports none, so its
+  // `random` starts from a constant and every instance would draw one sequence.
+  // Seeding here also covers the draws a library makes while it LOADS. A Worker
+  // forbids this in global scope, so instantiate on the first request.
+  exports.__ronto_seed_random?.(
+    new BigUint64Array(crypto.getRandomValues(new Uint8Array(8)).buffer)[0],
+  );
+  // And a clock, nanoseconds since the Unix epoch, for the same reason and
+  // before the same line: until one is set the clock built-ins signal rather
+  // than report 1970.
+  exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
   exports._initialize();
 
   const entry$handleRequest = exports["handle-request"];
@@ -124,6 +138,11 @@ export function instantiate(module) {
   // the one call the queue admits.
   const call = (run, entry, stage, decode) => {
     const work = () => {
+      // The module's clock moves only when the host moves it, so move it per
+      // call. Not a workaround for a frozen clock -- a Worker's own Date.now()
+      // is frozen for the duration of a request as a timing-attack mitigation,
+      // so a value that changes once per call is what the platform has.
+      exports.__ronto_set_time?.(BigInt(Date.now()) * 1000000n);
       const mark = exports.__ronto_alloc_mark();
       const done = (raw) => {
         const value = decode(raw);
