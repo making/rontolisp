@@ -183,16 +183,32 @@ class UserMacroExpanderTest {
 
 	@Test
 	void aPackageDirectiveAMacroExpandsToGovernsTheFormsAfterIt() {
+		// The call itself, or an argument of it. A package's own macro under a package
+		// function's name is no directive.
 		List<LispVal> emitted = UserMacroExpander.expand(LispReader.readAllFromString("""
+				(defpackage :ume-shapes (:use :cl) (:export #:area #:side))
 				(defmacro define (name) `(defpackage ,name (:use :cl)))
 				(defmacro enter (name) `(in-package ,name))
 				(define :ume-directive)
 				(enter :ume-directive)
 				(defmacro here () ''x)
 				(print (here))
+				(defmacro hide (name) `(shadow ',name))
+				(hide #:area)
+				(use-package :ume-shapes)
+				(print (list 'area 'side))
+				(defmacro inner () ''(ume-shapes::radius))
+				(import (inner))
+				(print 'radius)
+				(defpackage :ume-own-export (:use :cl) (:shadow #:export))
+				(in-package :ume-own-export)
+				(defmacro export (names) `(print ,names))
+				(export 'y)
 				"""));
 		List<LispVal> resolved = new am.ik.rontolisp.PackageResolver().resolveProgram(emitted);
-		assertThat(resolved.stream().map(LispVal::print).toList()).contains("(PRINT 'UME-DIRECTIVE::X)");
+		assertThat(resolved.stream().map(LispVal::print).toList()).contains("(PRINT 'UME-DIRECTIVE::X)",
+				"(PRINT (LIST 'UME-DIRECTIVE::AREA 'UME-SHAPES:SIDE))", "(PRINT 'UME-SHAPES::RADIUS)",
+				"(PRINT 'UME-OWN-EXPORT::Y)");
 	}
 
 	@Test

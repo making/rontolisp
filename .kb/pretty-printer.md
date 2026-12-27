@@ -232,7 +232,7 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   spellings, not call an absent renderer. Interpreter: `printControlsInEffect` is true outside
   pristine `cl-user` (`PackageResolver.currentPackageIsPristineClUser`); `princ` always takes the
   raw conversion. A program that stays in a `cl-user` it has not widened is byte-identical.
-- **A program that stays in a `cl-user` it has widened** (`use-package`, `import`, `shadowing-import`) needs no
+- **A program that stays in a `cl-user` it has widened** (`use-package`, `import`, `shadowing-import`, `shadow`) needs no
   table, no walk and no `*package*`: what `cl-user` reads is known when it compiles. `compiler/ClUserPrinter`
   (both backends, right after `resolveProgram`) gives it one function, `%pc-bare-p`, which the symbol escape of
   the raw `prin1` calls (`buildSymEscBody`, `buildSymEscGcBody`). `PackageResolver.widenedClUser` is the answer:

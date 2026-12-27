@@ -193,10 +193,14 @@ top-level `(use-package :mypkg)` widens the current package's use list for the
 forms that follow it, on every backend.
 
 [`unuse-package`](functions/unuse-package.md) is its inverse,
-[`export`](functions/export.md), [`unexport`](functions/unexport.md) and
-[`import`](functions/import.md) follow the same rule. In a program that makes
+[`export`](functions/export.md), [`unexport`](functions/unexport.md),
+[`import`](functions/import.md),
+[`shadowing-import`](functions/shadowing-import.md) and
+[`shadow`](functions/shadow.md) follow the same rule. In a program that makes
 packages at run time, one naming a package that does not exist when the program
-compiles runs where it stands, as a call inside a function does.
+compiles runs where it stands, as a call inside a function does. A package that
+has a function of its own under one of these names (`(:shadow #:import)`) calls
+that.
 [`make-package`](functions/make-package.md) is the runtime tier beside this
 read/compile-time one: it creates an empty package (upcased name, `:use`
 entries that must already exist), [`rename-package`](functions/rename-package.md)

@@ -60,9 +60,10 @@ Consequences that must hold:
   ci-spec `a-package-of-its-own-compile-keeps-cls`.
 
 **`quote` is the one name that stays `cl`'s** in such a package (a `:shadow` still wins): the passes
-ahead of the resolver spell it bare wherever they run. Cost: a package's own function `quote`. The
-directives likewise go by member name: a bare `(in-package :x)` works there, where SBCL calls an
-undefined function.
+ahead of the resolver spell it bare wherever they run. Cost: a package's own function `quote`.
+`in-package` and `defpackage` likewise go by member name: a bare `(in-package :x)` works there, where
+SBCL calls an undefined function. A package function (`export`, `shadow`) does not: "Directives
+consumed at read/compile time".
 
 ## T and NIL in a package that does not read them as cl's
 **A bare `t`/`nil` token reads as any other name does**: `cl`'s constant where `cl`'s symbol is
@@ -527,20 +528,32 @@ its quoted NAME is resolved like a defun name (`resolveWasmDirective`, `.kb/wasm
 ## Directives consumed at read/compile time
 Their effect is consulted by `resolveUnqualified` during the walk, so a runtime-only effect would be
 invisible to the forms it affects -- entirely on the compiled backends. Each is consumed by
-`PackageResolver.resolve` and (except the two uiop nickname calls) listed in
-`UserMacroExpander.isPackageDirective`. LITERAL designators only; a computed call falls through to an
-interpreter-only runtime function using the SAME resolver.
+`PackageResolver.resolve` and known to `UserMacroExpander.isPackageDirective`. LITERAL designators only;
+a computed call falls through to an interpreter-only runtime function using the SAME resolver.
 
 | directive | resolver entry | notes |
 |---|---|---|
 | `use-package` | `usePackage` | replaced by `T`; only externals inherited; a package that uses itself records it and inherits nothing |
 | `unuse-package` | `unusePackage` | replaced by `T`; unusing what is not used is a no-op; implied uses go with their implier |
 | `export` / `unexport` | `exportSymbols` | export records the same re-export redirect as `:export` |
-| `import` / `shadowing-import` | `importInto` | `imports` redirect to `trueHome`; argument keeps its QUALIFIER; UNQUALIFIED is a no-op as in CL. `isPackageDirective` takes only a `shadowing-import` with quoted symbols and a literal package. sento's `(eval-when (:compile-toplevel) (shadowing-import ...))` needs the backends' resolver to see it |
+| `import` / `shadowing-import` | `importInto` | `imports` redirect to `trueHome`; argument keeps its QUALIFIER; UNQUALIFIED is a no-op as in CL. sento's `(eval-when (:compile-toplevel) (shadowing-import ...))` needs the backends' resolver to see it |
+| `shadow` | `shadowSymbols` | any string designator, a character, `t` and `nil` among them; its symbols are read first, into the current package |
 | `uiop:add-package-local-nickname` | `addLocalNickname` | replaced by the package, or an entry in a compiled program |
 | `uiop:remove-package-local-nickname` | `removeLocalNickname` | replaced by `T`/`NIL`, or an entry |
 
-All are CL FUNCTIONS. ci-spec `use-package`, `unuse-package`, `export-and-unexport`.
+All but uiop's are CL FUNCTIONS, and one question tells their directives from calls, in the resolver, the
+macro pass and the read ahead (`ImplementationNameRead`):
+- **No argument is computed** (`PackageResolver.isLiteralPackageCall`). A computed call is a call like any
+  other: the macro pass expands its arguments (kept verbatim as a directive, `(export (names a b))` over a
+  macro `names` called an undefined function on the compile paths).
+- **The operator is `cl`'s where it is read** (`callsOwnFunction`). A package that shadows or inherits another
+  `export`, or uses no `cl`, calls that function, or expands that macro; matched by member name it lost the call.
+  In a datum (`resolveDatum`) a bare operator is `cl`'s.
+
+A directive in a `progn` or `eval-when` of the source governs the members after it on the compile paths; SBCL and
+the interpreter read the form whole. ci-spec `use-package`, `unuse-package`, `export-and-unexport`,
+`a-literal-shadowing-import-changes-how-the-next-forms-read` (a `shadow`, and a package's own `shadow` and
+`import`), `PackageResolverTest#aPackagesOwnFunctionOfAPackageOperatorsNameIsNoDirective`.
 
 **On the COMPILED backends a computed `export`/`unexport`/`import`/`use-package`/`unuse-package` changes
 no read/compile-time package.** `LispMacroExpander.expandRuntimeExport` evaluates the arguments, looks up
@@ -1292,9 +1305,9 @@ cl-environments' computed re-export of every `cl` external (generic-cl's `:mix` 
   signals. (In SBCL the fresh image's load runs the library's own `make-package` first.) The
   interpreter's does the same for a package a marker it read made (`PackageRegistry.takeImagePackage`):
   only a dump read back shows it one (`.kb/ir-dump.md`).
-- **A directive the resolver cannot consume runs at compile time** where the position runs forms
-  (`runUnconsumedDirective`: computed `export` in a compile-time `eval-when`, or a spliced system's
-  top level). A compile-time `eval-when` opens the macro pass by itself (`expand`'s gate).
+- **A computed call, and a directive the resolver leaves to its function (`runUnconsumedDirective`), run at
+  compile time** where the position runs forms: a compile-time `eval-when`, a spliced system's top level. A
+  compile-time `eval-when` opens the macro pass by itself (`expand`'s gate).
 - **Rejected**: keeping the package runtime-tier (every baked table would need a third kind of
   package, resolvable but not baked, and the run-time package would lack its compiled symbols'
   members); one marker of every package's FINAL state (a change would take effect before the form that

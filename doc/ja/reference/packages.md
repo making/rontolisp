@@ -209,9 +209,12 @@ clause やオプションリストはそれを終わらせた値を伴う `LIST`
 
 [`unuse-package`](functions/unuse-package.md) はその逆操作で、
 [`export`](functions/export.md)、[`unexport`](functions/unexport.md)、
-[`import`](functions/import.md) も同じルールに従います。実行時にパッケージを作る
+[`import`](functions/import.md)、
+[`shadowing-import`](functions/shadowing-import.md)、
+[`shadow`](functions/shadow.md) も同じルールに従います。実行時にパッケージを作る
 プログラムでは、コンパイル時に存在しないパッケージを指すものは、関数の中の
-呼び出しと同じく、書かれた位置で実行されます。
+呼び出しと同じく、書かれた位置で実行されます。これらと同名の自前の関数を持つ
+パッケージ(`(:shadow #:import)`)では、その関数が呼ばれます。
 [`make-package`](functions/make-package.md)
 はこの読込/compile
 時層の隣にある実行時層です: 空パッケージを作成し(名前は大文字化、`:use`

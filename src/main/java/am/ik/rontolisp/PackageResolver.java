@@ -1192,45 +1192,23 @@ public final class PackageResolver {
 			if ("DEFSECTION".equals(member) && isMglPaxOperator(op)) {
 				consumeDefsectionExports(cons);
 			}
-			// A literal top-level (use-package P) is consumed like in-package: the use
-			// list is a read/compile-time notion here, so the directive has to take
-			// effect on THIS pass for the forms that follow -- and consuming it is what
-			// makes it work on the compiled backends, which have no registry at runtime.
-			// A computed designator stays a runtime call (interpreter only).
-			if (LispNames.USE_PACKAGE.equals(member)) {
-				LispVal consumed = tryConsumeUsePackage(cons);
-				if (consumed != null) {
-					return consumed;
-				}
-			}
-			// (unuse-package P) is the inverse, consumed for exactly the same reason:
-			// the use list is a read/compile-time notion here, so the removal has to
-			// take effect on THIS pass for the forms that follow.
-			if (LispNames.UNUSE_PACKAGE.equals(member)) {
-				LispVal consumed = tryConsumeUnusePackage(cons);
-				if (consumed != null) {
-					return consumed;
-				}
-			}
-			// A literal top-level (export '(a b)) / (unexport 'a) is consumed for the
-			// same
-			// reason use-package is: which symbols are external is a read/compile-time
-			// notion here, so the directive must take effect on THIS pass for the forms
-			// that follow -- and consuming it is what makes it work on the compiled
-			// backends, which have no registry at runtime.
-			if (LispNames.EXPORT.equals(member) || LispNames.UNEXPORT.equals(member)) {
-				LispVal consumed = tryConsumeExport(cons, LispNames.EXPORT.equals(member));
-				if (consumed != null) {
-					return consumed;
-				}
-			}
-			// A literal top-level (import 'p:sym) is consumed for the same reason: which
-			// symbols a package makes accessible unqualified is a read/compile-time
-			// notion here, so the directive has to take effect on THIS pass for the
-			// forms that follow. It is the runtime spelling of defpackage's
-			// :import-from clause and records the same import redirect.
-			if (LispNames.IMPORT.equals(member) || LispNames.SHADOWING_IMPORT.equals(member)) {
-				LispVal consumed = tryConsumeImport(cons, LispNames.SHADOWING_IMPORT.equals(member));
+			// A literal top-level call of a package function is consumed like in-package:
+			// a package's use list, external symbols, imports and shadowing symbols are
+			// read/compile-time notions here, so the call has to take effect on THIS
+			// pass for the forms that follow -- and consuming it is what makes it work
+			// on the compiled backends, which have no registry at runtime. A computed
+			// argument leaves a runtime call (interpreter only), and so does a function
+			// of the package's own under the name.
+			if (isLiteralPackageCall(cons) && !callsOwnFunction(cons)) {
+				LispVal consumed = switch (member) {
+					case LispNames.USE_PACKAGE -> tryConsumeUsePackage(cons);
+					case LispNames.UNUSE_PACKAGE -> tryConsumeUnusePackage(cons);
+					case LispNames.EXPORT -> tryConsumeExport(cons, true);
+					case LispNames.UNEXPORT -> tryConsumeExport(cons, false);
+					case LispNames.IMPORT -> tryConsumeImport(cons, false);
+					case LispNames.SHADOWING_IMPORT -> tryConsumeImport(cons, true);
+					default -> tryConsumeShadow(cons);
+				};
 				if (consumed != null) {
 					return consumed;
 				}
@@ -2007,6 +1985,55 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Consumes a literal top-level {@code (shadow NAMES [PACKAGE])} call: the names
+	 * become shadowing symbols of the target package and the form becomes {@code t}, the
+	 * standard function's return value. Returns null when an argument designates no
+	 * string (the function signals) or names no package yet.
+	 */
+	private @Nullable LispVal tryConsumeShadow(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 2 || parts.size() > 3) {
+			return null;
+		}
+		List<String> names = literalNames(parts.get(1));
+		String target = parts.size() == 3 ? literalDesignator(parts.get(2)) : current();
+		if (names == null || target == null || leftToTheFunction(List.of(target))) {
+			return null;
+		}
+		// The names are read before the call runs: its symbols join the current package.
+		resolveForm(parts.get(1));
+		shadowSymbols(names, target);
+		return LispTrue.INSTANCE;
+	}
+
+	/**
+	 * The names a literal designator of a list of string designators gives. Null when an
+	 * element designates no string, or the list is dotted.
+	 */
+	private static @Nullable List<String> literalNames(LispVal arg) {
+		LispVal datum = arg instanceof LispCons quote ? ((LispCons) quote.cdr()).car() : arg;
+		if (datum instanceof LispCons list && !list.isProperList()) {
+			return null;
+		}
+		List<LispVal> elements = datum instanceof LispNil ? List.of()
+				: datum instanceof LispCons list ? list.toList() : List.of(datum);
+		List<String> names = new ArrayList<>(elements.size());
+		for (LispVal element : elements) {
+			switch (element) {
+				case LispSymbol sym -> names.add(sym.memberName());
+				case LispString str -> names.add(str.value());
+				case LispChar ch -> names.add(ch.display());
+				case LispTrue ignored -> names.add("T");
+				case LispNil ignored -> names.add("NIL");
+				default -> {
+					return null;
+				}
+			}
+		}
+		return names;
+	}
+
+	/**
 	 * A literal package-designator LIST: a single designator, or a quoted list of them
 	 * ({@code (use-package '(:a :b))} -- {@code use-package} takes a designator or a list
 	 * of designators). Null when any element is not literal, or the list is dotted.
@@ -2131,16 +2158,87 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * Whether an {@code import}-shaped call names quoted symbols and a literal package,
-	 * if any.
-	 * @param form the call
-	 * @return {@code true} when the resolver consumes the call at top level
+	 * Whether a form is a call of a package function -- {@code use-package},
+	 * {@code unuse-package}, {@code export}, {@code unexport}, {@code import},
+	 * {@code shadowing-import} or {@code shadow} -- that computes no argument: what the
+	 * resolver consumes at top level, unless the package has a function of its own under
+	 * the name ({@link #callsOwnFunction}). One that computes an argument is a call like
+	 * any other.
+	 * @param form the form
+	 * @return whether it is
 	 */
-	public static boolean hasLiteralImportArguments(LispCons form) {
-		return form.cdr() instanceof LispCons symbols && symbols.car() instanceof LispCons quoted
-				&& quoted.car() instanceof LispSymbol quote && LispNames.QUOTE.equals(quote.name())
-				&& (symbols.cdr() instanceof LispNil
-						|| (symbols.cdr() instanceof LispCons pkg && literalDesignator(pkg.car()) != null));
+	public static boolean isLiteralPackageCall(LispVal form) {
+		if (!(form instanceof LispCons call && call.car() instanceof LispSymbol op && isPackageFunction(op)
+				&& call.isProperList())) {
+			return false;
+		}
+		for (LispVal tail = call.cdr(); tail instanceof LispCons cell; tail = cell.cdr()) {
+			if (!isLiteral(cell.car())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean isPackageFunction(LispSymbol op) {
+		return switch (operatorMember(op)) {
+			case LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE, LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT,
+					LispNames.SHADOWING_IMPORT, LispNames.SHADOW ->
+				true;
+			default -> false;
+		};
+	}
+
+	/**
+	 * Whether an argument evaluates to itself or is quoted. What a {@code #.} marker
+	 * stands for is computed until the marker is resolved.
+	 */
+	private static boolean isLiteral(LispVal argument) {
+		return switch (argument) {
+			case LispCons quote -> quote.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())
+					&& quote.cdr() instanceof LispCons datum && datum.cdr() instanceof LispNil
+					&& !(datum.car() instanceof LispCons marker && marker.car() instanceof LispSymbol head
+							&& LispNames.READ_EVAL.equals(head.name()));
+			case LispSymbol sym -> sym.isKeyword() || sym.name().startsWith("#:");
+			default -> true;
+		};
+	}
+
+	/**
+	 * Whether a call of a package function's name ({@link #isLiteralPackageCall}) calls
+	 * another function here: the package has its own under the name, or uses no
+	 * {@code cl} to read {@code cl}'s.
+	 * @param form a form as read, or a datum's in {@link #resolveDatum}
+	 * @return whether it does
+	 */
+	public synchronized boolean callsOwnFunction(LispVal form) {
+		if (!(form instanceof LispCons call && call.car() instanceof LispSymbol op && isPackageFunction(op))) {
+			return false;
+		}
+		PackageRegistry.QualifiedName written = op.qualifiedName();
+		if (written == null && this.resolvingDatum) {
+			// What an eval is handed has been read: a bare symbol is cl's.
+			return false;
+		}
+		String member = operatorMember(op);
+		LispPackage read = this.registry
+			.find(written == null ? current() : registeredPackageName(this.registry.canonicalName(written.pkg())));
+		if (read != null && read.shadows(member) && !read.imports().containsKey(member)) {
+			// cl-user's own is spelled like cl's.
+			return true;
+		}
+		boolean savedProbing = this.probing;
+		this.probing = true;
+		try {
+			return !(resolveSymbolName(op) instanceof LispSymbol symbol && symbol.name().equals(member));
+		}
+		catch (LispPackageException ex) {
+			// The call's own resolution reports it.
+			return true;
+		}
+		finally {
+			this.probing = savedProbing;
+		}
 	}
 
 	/**
@@ -3070,7 +3168,7 @@ public final class PackageResolver {
 	 * @param form the top-level form
 	 */
 	public synchronized void followReadPackageDirective(LispVal form) {
-		if (!isReadPackageDirective(form)) {
+		if (!isReadPackageDirective(form) || callsOwnFunction(form)) {
 			return;
 		}
 		LispCons cons = (LispCons) form;
@@ -3117,11 +3215,8 @@ public final class PackageResolver {
 			case LispNames.DEFINE_PACKAGE, LispNames.ADD_PACKAGE_LOCAL_NICKNAME,
 					LispNames.REMOVE_PACKAGE_LOCAL_NICKNAME ->
 				op.qualifiedName() != null;
-			case LispNames.IN_PACKAGE, LispNames.DEFPACKAGE, LispNames.PUSH_PACKAGE, LispNames.POP_PACKAGE,
-					LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE, LispNames.IMPORT, LispNames.SHADOWING_IMPORT,
-					LispNames.EXPORT, LispNames.UNEXPORT ->
-				true;
-			default -> false;
+			case LispNames.IN_PACKAGE, LispNames.DEFPACKAGE, LispNames.PUSH_PACKAGE, LispNames.POP_PACKAGE -> true;
+			default -> isLiteralPackageCall(cons);
 		};
 	}
 
