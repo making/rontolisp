@@ -2,10 +2,12 @@ package am.ik.rontolisp.macro;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import org.jspecify.annotations.Nullable;
@@ -30,6 +32,8 @@ public final class MacroCallShapes {
 
 	private static final Map<String, Shape> SHAPES = buildShapes();
 
+	private static final Map<String, Pieces> PIECES = buildPieces();
+
 	private MacroCallShapes() {
 	}
 
@@ -46,6 +50,111 @@ public final class MacroCallShapes {
 			return this.pairs ? count % 2 == 0 : count >= this.min && (this.max == UNBOUNDED || count <= this.max);
 		}
 
+	}
+
+	/** What the bindings, clauses or definitions among an operator's arguments are. */
+	public enum Pieces {
+
+		/** The first argument is {@code (variable form [result])}. */
+		ITERATION("%EVAL-ITERATION-P"),
+		/** The first argument lists variables. */
+		VARIABLES("%EVAL-VARIABLES-P"),
+		/** The first argument lists variables and lists headed by one. */
+		BINDINGS("%EVAL-BINDINGS-P"),
+		/** The same, and the second argument is a list. */
+		STEPPED_BINDINGS("%EVAL-STEPPED-BINDINGS-P"),
+		/** The first argument lists lists of a name and what it names. */
+		DEFINITIONS("%EVAL-DEFINITIONS-P"),
+		/** Every argument past the first is a clause, a list that is not empty. */
+		KEYED_CLAUSES("%EVAL-KEYED-CLAUSES-P"),
+		/** Every argument is a clause. */
+		CLAUSES(null),
+		/** Every other argument is a variable. */
+		ASSIGNMENTS("%EVAL-ASSIGNMENTS-P");
+
+		private final @Nullable String predicate;
+
+		Pieces(@Nullable String predicate) {
+			this.predicate = predicate;
+		}
+
+		/**
+		 * {@return the predicate of {@code eval-macros.lisp} over the arguments, or null
+		 * for an operator {@code _eval} has an arm for}
+		 */
+		@Nullable String predicate() {
+			return this.predicate;
+		}
+
+		private boolean fits(LispCons form) {
+			LispVal arguments = form.cdr();
+			LispVal first = arguments instanceof LispCons cell ? cell.car() : LispNil.INSTANCE;
+			LispVal rest = arguments instanceof LispCons cell ? cell.cdr() : LispNil.INSTANCE;
+			return switch (this) {
+				case ITERATION ->
+					first instanceof LispCons cell && cell.cdr() instanceof LispCons && isVariable(cell.car());
+				case VARIABLES -> every(first, Pieces::isVariable);
+				case BINDINGS -> every(first, Pieces::isBinding);
+				case STEPPED_BINDINGS ->
+					every(first, Pieces::isBinding) && (!(rest instanceof LispCons cell) || isList(cell.car()));
+				case DEFINITIONS ->
+					every(first, piece -> piece instanceof LispCons cell && cell.cdr() instanceof LispCons);
+				case KEYED_CLAUSES -> every(rest, LispCons.class::isInstance);
+				case CLAUSES -> every(arguments, LispCons.class::isInstance);
+				case ASSIGNMENTS -> {
+					boolean fits = true;
+					for (LispVal cursor = arguments; cursor instanceof LispCons pair; cursor = pair
+						.cdr() instanceof LispCons value ? value.cdr() : LispNil.INSTANCE) {
+						fits = fits && isVariable(pair.car());
+					}
+					yield fits;
+				}
+			};
+		}
+
+		private static boolean every(LispVal pieces, Predicate<LispVal> test) {
+			LispVal cursor = pieces;
+			while (cursor instanceof LispCons cell && test.test(cell.car())) {
+				cursor = cell.cdr();
+			}
+			return cursor instanceof LispNil;
+		}
+
+		private static boolean isVariable(LispVal form) {
+			return form instanceof LispSymbol;
+		}
+
+		private static boolean isBinding(LispVal form) {
+			return form instanceof LispCons cell ? isVariable(cell.car()) && isList(cell.cdr()) : isVariable(form);
+		}
+
+		private static boolean isList(LispVal form) {
+			return form instanceof LispCons || form instanceof LispNil;
+		}
+
+	}
+
+	/**
+	 * {@return what the pieces of an operator's arguments are, or null for one that has
+	 * none}
+	 * @param name the operator's name
+	 */
+	static @Nullable Pieces pieces(String name) {
+		return PIECES.get(name);
+	}
+
+	/**
+	 * What is wrong with a form whose count its operator takes: a binding, a clause or a
+	 * local definition that is none.
+	 * @param form the form
+	 * @return the report, or null for a form of the right shape
+	 */
+	public static @Nullable String misshapen(LispCons form) {
+		if (!(form.car() instanceof LispSymbol operator)) {
+			return null;
+		}
+		Pieces pieces = PIECES.get(operator.name());
+		return pieces == null || pieces.fits(form) ? null : operator.name() + ": malformed binding or clause";
 	}
 
 	/**
@@ -121,6 +230,27 @@ public final class MacroCallShapes {
 
 	private static boolean isPlace(LispVal form) {
 		return form instanceof LispSymbol || form instanceof LispCons cons && cons.car() instanceof LispSymbol;
+	}
+
+	private static Map<String, Pieces> buildPieces() {
+		Map<String, Pieces> pieces = new HashMap<>();
+		pieces(pieces, Pieces.ITERATION, LispNames.DOLIST, LispNames.DOTIMES);
+		pieces(pieces, Pieces.VARIABLES, LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_SETQ);
+		pieces(pieces, Pieces.BINDINGS, LispNames.LET, LispNames.LET_STAR, LispNames.PROG, LispNames.PROG_STAR);
+		pieces(pieces, Pieces.STEPPED_BINDINGS, LispNames.DO, LispNames.DO_STAR);
+		pieces(pieces, Pieces.DEFINITIONS, LispNames.FLET, LispNames.HANDLER_BIND, LispNames.LABELS, LispNames.MACROLET,
+				LispNames.SYMBOL_MACROLET);
+		pieces(pieces, Pieces.KEYED_CLAUSES, LispNames.CASE, LispNames.CCASE, LispNames.ECASE, LispNames.HANDLER_CASE,
+				LispNames.TYPECASE, LispNames.CTYPECASE, LispNames.ETYPECASE);
+		pieces(pieces, Pieces.CLAUSES, LispNames.COND);
+		pieces(pieces, Pieces.ASSIGNMENTS, LispNames.PSETQ, LispNames.SETQ);
+		return Map.copyOf(pieces);
+	}
+
+	private static void pieces(Map<String, Pieces> pieces, Pieces kind, String... names) {
+		for (String name : names) {
+			pieces.put(name, kind);
+		}
 	}
 
 	private static Map<String, Shape> buildShapes() {

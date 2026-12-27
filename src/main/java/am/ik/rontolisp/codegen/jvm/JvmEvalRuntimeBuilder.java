@@ -987,6 +987,48 @@ final class JvmEvalRuntimeBuilder {
 		a.labelBinding(fits);
 	}
 
+	/**
+	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form that binds or
+	 * assigns what a slot holds, where that is no variable; falls through in a program
+	 * whose forms never do.
+	 */
+	private void noVariableReturn(MethodCode a, int formSlot, int nameSlot, int tmpSlot) {
+		if (!carries(LispNames.EVAL_MALFORMED)) {
+			return;
+		}
+		MethodCode.Label none = a.newLabel();
+		MethodCode.Label variable = a.newLabel();
+		ldcStr(a, "T");
+		a.aload(nameSlot);
+		a.invokevirtual(this.k.objectEquals());
+		a.ifne(none);
+		a.aload(nameSlot);
+		a.instanceOf(this.k.stringClass());
+		a.ifne(variable);
+		a.labelBinding(none);
+		callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, formSlot);
+		a.areturn();
+		a.labelBinding(variable);
+	}
+
+	/**
+	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form where a slot that
+	 * has to hold a list that is not empty does not; falls through in a program whose
+	 * forms never are one.
+	 */
+	private void noConsReturn(MethodCode a, int formSlot, int slot, int tmpSlot) {
+		if (!carries(LispNames.EVAL_MALFORMED)) {
+			return;
+		}
+		MethodCode.Label cons = a.newLabel();
+		a.aload(slot);
+		a.instanceOf(this.k.objectArrayClass());
+		a.ifne(cons);
+		callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, formSlot);
+		a.areturn();
+		a.labelBinding(cons);
+	}
+
 	private void jumpIfOperator(MethodCode a, int opSlot, List<String> operators, MethodCode.Label target) {
 		for (String operator : operators) {
 			a.aload(opSlot);
@@ -1806,6 +1848,15 @@ final class JvmEvalRuntimeBuilder {
 		a.aload(PLACE);
 		a.instanceOf(this.k.stringClass());
 		a.ifeq(notSym);
+		if (carries(LispNames.EVAL_MALFORMED)) {
+			MethodCode.Label place = a.newLabel();
+			ldcStr(a, "T");
+			a.aload(PLACE);
+			a.invokevirtual(this.k.objectEquals());
+			a.ifeq(place);
+			noPlaceReturn(a, PLACE, VALUE, TMP);
+			a.labelBinding(place);
+		}
 		// A symbol macro's binding assigns its expansion, a place like any other.
 		if (carries(LispNames.EVAL_ROW_SYMBOL_MACROLET)) {
 			MethodCode.Label noMacro = a.newLabel();
@@ -2444,6 +2495,7 @@ final class JvmEvalRuntimeBuilder {
 		a.labelBinding(letLoop);
 		a.aload(BINDCUR);
 		a.ifnull(letEnd);
+		noConsReturn(a, VAL, BINDCUR, TMP);
 		car(a, BINDCUR);
 		a.astore(TMP); // name, (name) or (name value)
 		MethodCode.Label named = a.newLabel();
@@ -2464,9 +2516,11 @@ final class JvmEvalRuntimeBuilder {
 		a.astore(NEWCELL); // (value), or nil for (name)
 		a.aload(NEWCELL);
 		a.ifnull(bound);
+		noConsReturn(a, VAL, NEWCELL, TMP);
 		evalCar(a, NEWCELL, ENV);
 		a.astore(NEWCELL); // value evaluated in the outer env
 		a.labelBinding(bound);
+		noVariableReturn(a, VAL, ARGHEAD, TMP);
 		// binding = cons(name, value)
 		a.loadConstant(2);
 		a.anewarray(this.k.objectClass());
@@ -2588,8 +2642,14 @@ final class JvmEvalRuntimeBuilder {
 			a.areturn();
 			a.labelBinding(noNilFunction);
 		}
-		// non-symbol designator (a lambda form): evaluate it
-		a.aload(ACC);
+		// non-symbol designator (a lambda form): evaluate it, or the form of the function
+		// it names
+		if (carries(LispNames.EVAL_FUNCTION_NAMED)) {
+			callRegistered(a, LispNames.EVAL_FUNCTION_NAMED, TMP, ACC);
+		}
+		else {
+			a.aload(ACC);
+		}
 		a.aload(ENV);
 		a.invokestatic(this.k.evalRef());
 		a.areturn();
@@ -2615,6 +2675,7 @@ final class JvmEvalRuntimeBuilder {
 		a.ifnull(condEnd);
 		car(a, BINDCUR);
 		a.astore(TMP); // clause
+		noConsReturn(a, VAL, TMP, ACC);
 		evalCar(a, TMP, ENV);
 		a.astore(ACC); // test value
 		MethodCode.Label nextClause = a.newLabel();
@@ -2789,6 +2850,15 @@ final class JvmEvalRuntimeBuilder {
 			a.labelBinding(pair);
 			a.aload(BINDCUR);
 			a.ifnull(paired);
+			MethodCode.Label place = a.newLabel();
+			a.aload(OP);
+			ldcStr(a, LispNames.SETQ);
+			a.invokevirtual(this.k.objectEquals());
+			a.ifeq(place);
+			car(a, BINDCUR);
+			a.astore(NEWCELL);
+			noVariableReturn(a, VAL, NEWCELL, TMP);
+			a.labelBinding(place);
 			cdr(a, BINDCUR);
 			a.astore(BINDCUR);
 			a.aload(BINDCUR);

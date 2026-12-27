@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCircularLiteral;
 import am.ik.rontolisp.LispCons;
@@ -324,11 +325,16 @@ public final class EvalReferences {
 			rowOperators.addAll(user.walks);
 			rowOperators.addAll(library.walks);
 		}
+		if (readForms || user.storesAnywhere && user.symbols.contains(LispNames.VALUES)) {
+			user.storedPlaces.add(LispNames.VALUES);
+		}
+		program.forEach(form -> removeWritten(form, user.storedPlaces));
 		EvalMacroRows.Needs needs = new EvalMacroRows.Needs(
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
 				readForms || user.malformed, readForms || user.ordersStores, readForms || user.declaredPlaces,
-				writesMacroFunctions(program), LispMacroExpander.usesRestartSystem(program));
+				writesMacroFunctions(program), LispMacroExpander.usesRestartSystem(program), user.storedPlaces,
+				readForms || user.storesAnywhere, readForms || user.definesSetf, readForms || user.namesFunctions);
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
@@ -524,6 +530,43 @@ public final class EvalReferences {
 	}
 
 	/**
+	 * Takes the operators whose {@code (setf name)} function a definition makes -- by its
+	 * name, or as the accessor of a slot -- out of those a store has to find one for.
+	 */
+	private static void removeWritten(LispVal form, Set<String> stored) {
+		if (!(form instanceof LispCons definition && definition.car() instanceof LispSymbol definer
+				&& definition.cdr() instanceof LispCons rest)) {
+			return;
+		}
+		String operator = standardName(definer);
+		if (LispNames.PROGN.equals(operator)) {
+			for (LispVal cursor = rest; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				removeWritten(cell.car(), stored);
+			}
+		}
+		else if (LispNames.DEFUN.equals(operator) || LispNames.DEFGENERIC.equals(operator)
+				|| LispNames.DEFMETHOD.equals(operator)) {
+			LispSymbol place = LambdaLists.setfFunctionPlaceName(rest.car());
+			if (place != null) {
+				stored.remove(place.name());
+			}
+		}
+		else if ((LispNames.DEFCLASS.equals(operator) || LispNames.DEFINE_CONDITION.equals(operator))
+				&& rest.cdr() instanceof LispCons direct && direct.cdr() instanceof LispCons slots) {
+			for (LispVal slot = slots.car(); slot instanceof LispCons cell; slot = cell.cdr()) {
+				LispVal option = cell.car() instanceof LispCons named ? named.cdr() : LispNil.INSTANCE;
+				while (option instanceof LispCons key && key.cdr() instanceof LispCons value) {
+					if (key.car() instanceof LispSymbol keyword && ":ACCESSOR".equals(keyword.name())
+							&& value.car() instanceof LispSymbol accessor) {
+						stored.remove(accessor.name());
+					}
+					option = value.cdr();
+				}
+			}
+		}
+	}
+
+	/**
 	 * Whether the program's code writes a macro function when it runs: a {@code defmacro}
 	 * below the top level the walk left a definition of, or a
 	 * {@code (setf macro-function)}.
@@ -705,6 +748,20 @@ public final class EvalReferences {
 
 		/** Whether it holds one {@link EvalMacroRows#storesInDeclaredPlace}. */
 		boolean declaredPlaces;
+
+		/**
+		 * The operators of the places it stores in ({@link EvalMacroRows#storedPlaces}).
+		 */
+		final Set<String> storedPlaces = new TreeSet<>();
+
+		/** Whether it holds a {@code setf} apart from the place it stores in. */
+		boolean storesAnywhere;
+
+		/** Whether it names a {@code (setf name)} function. */
+		boolean definesSetf;
+
+		/** Whether it holds one {@link EvalMacroRows#namesNoSymbol}. */
+		boolean namesFunctions;
 
 		/** The names the program defines, or proclaims, special. */
 		final Set<String> declaredSpecial = new TreeSet<>();
@@ -1138,8 +1195,18 @@ public final class EvalReferences {
 			if (this.held.contains(SPECIAL)) {
 				this.declaredInData.addAll(this.held);
 			}
-			this.ordersStores = this.ordersStores || this.held.contains(LispNames.SETF);
+			if (this.held.contains(LispNames.SETF)) {
+				storesUnseen();
+			}
 			this.declaredPlaces = this.declaredPlaces || this.held.contains(LispNames.THE);
+			this.namesFunctions = this.namesFunctions || this.held.contains(LispNames.FUNCTION);
+		}
+
+		/** Counts a {@code setf} whose place, or whose function's name, is not seen. */
+		private void storesUnseen() {
+			this.ordersStores = true;
+			this.storesAnywhere = true;
+			this.definesSetf = true;
 		}
 
 		/**
@@ -1214,6 +1281,7 @@ public final class EvalReferences {
 				}
 				if (LispNames.SETF.equals(name) && rest.car() instanceof LispSymbol && rest.cdr() instanceof LispNil) {
 					// (setf name) is a function's name, no assignment.
+					this.definesSetf = true;
 					return;
 				}
 				if (!anywhere && !this.ofSystem && callsWhatItIsHanded(name)) {
@@ -1251,9 +1319,11 @@ public final class EvalReferences {
 				return;
 			}
 			this.malformed = this.malformed || MacroCallShapes.problem(form) != null
-					|| MacroCallShapes.storesInNoPlace(form);
+					|| MacroCallShapes.storesInNoPlace(form) || MacroCallShapes.misshapen(form) != null;
 			this.ordersStores = this.ordersStores || EvalMacroRows.storesOutOfOrder(form);
 			this.declaredPlaces = this.declaredPlaces || EvalMacroRows.storesInDeclaredPlace(form);
+			this.namesFunctions = this.namesFunctions || EvalMacroRows.namesNoSymbol(form);
+			EvalMacroRows.storedPlaces(form, this.storedPlaces);
 		}
 
 		/** Counts a symbol among others of the program's data, and what follows it. */
@@ -1292,7 +1362,9 @@ public final class EvalReferences {
 			}
 			if (!(arguments instanceof LispCons rest)) {
 				this.bindsAnyName = this.bindsAnyName || !this.ofSystem && LET_BINDERS.containsKey(name);
-				this.ordersStores = this.ordersStores || !this.ofSystem && LispNames.SETF.equals(name);
+				if (!this.ofSystem && LispNames.SETF.equals(name)) {
+					storesUnseen();
+				}
 				if (!this.ofSystem && LAMBDA_BINDERS.containsKey(name)) {
 					this.makesFunctions = true;
 					this.bindsAnyParameter = true;
