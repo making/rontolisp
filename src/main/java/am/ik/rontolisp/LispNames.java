@@ -12413,9 +12413,9 @@ public final class LispNames {
 	public static final String FMT_EXP_FIELD = "%FMT-EXP-FIELD";
 
 	/**
-	 * {@code (%fmt-exp-free x e k exponentchar at)}: {@code ~E} with neither a width nor
-	 * a digit count, where nothing rounds -- the literal expansion's call there
-	 * ({@code macro/format-float.lisp}).
+	 * {@code (%fmt-exp-free x d e k exponentchar at)}: {@code ~E} without a width, and
+	 * without a digit count or with one past a double's digits, where nothing rounds --
+	 * the literal expansion's call there ({@code macro/format-float.lisp}).
 	 */
 	public static final String FMT_EXP_FREE = "%FMT-EXP-FREE";
 
@@ -12427,11 +12427,11 @@ public final class LispNames {
 	public static final String FMT_GENERAL_FREE = "%FMT-GENERAL-FREE";
 
 	/**
-	 * {@code (%fmt-radix-digits magnitude base)}: a non-negative integer's digits in
-	 * {@code base} (2..36, uppercase), the shared digit loop of the radix directives and
-	 * their ratio arm ({@code LispPreludeLibrary}).
+	 * {@code (%fmt-radix-text x base)}: a rational's digits in {@code base}, a ratio's
+	 * numerator and denominator, any other object's {@code ~A} text
+	 * ({@code macro/format-radix.lisp}). Both {@code format} paths call it.
 	 */
-	public static final String FMT_RADIX_DIGITS = "%FMT-RADIX-DIGITS";
+	public static final String FMT_RADIX_TEXT = "%FMT-RADIX-TEXT";
 
 	/**
 	 * {@code (%fmt-fixed-field x w k overflowchar padchar at)}: {@code ~F} without a

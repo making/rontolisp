@@ -46,10 +46,10 @@ With destination `nil` the result is returned as a string instead of printed:
 | `~x`, `~o`, `~b` | Hexadecimal / octal / binary integer (uppercase digits), with the same parameters and modifiers as `~d`. A ratio prints its numerator and denominator in that radix (`(format nil "~b" 3/5)` is `"11/101"`), without padding, grouping or a `+` sign |
 | `~R` | Radix: `~NR` prints the integer in radix `N` (2-36); a ratio prints its numerator and denominator in that radix as above. Without the radix parameter the integer is spelled: `~R` an English cardinal (`twelve`), `~:R` an ordinal (`twelfth`), `~@R` Roman numerals (`XIV`), `~:@R` old Roman numerals (`XIIII`); the other parameters are ignored |
 | `~c`, `~C` | Character: prints the glyph like `write-char`. With `@`, the `#\` reader syntax (like `prin1`); with `:`, non-graphic characters print their name (`Newline`, `Space`, ...) |
-| `~f`, `~F` | Fixed-format floating point. `~,Df` prints `D` digits after the decimal point (rounded); with `@`, a leading `+`. A value too large for its digits to be exact at that position prints its shortest round-trip digits followed by zeros (`(format nil "~,2f" 1e30)` is `"1000000000000000000000000000000.00"`). Without `D`, the shortest digits that read back as the value, in fixed notation however large or small (`(format nil "~f" 1e7)` is `"10000000.0"`); with a width `w` as well, as many fraction digits as `w` holds, rounded on the exact value with a tie away from zero, and the zero before the point only where it fits (`(format nil "~5f" 1/3)` is `".3333"`); the same zero rule applies with a digit count, where the width does not hold it (`(format nil "~3,2f" 1/2)` is `".50"`, `(format nil "~4,2@f" 1/2)` is `"+.50"`). A rational is converted to a float first. Full parameters: `~w,d,k,overflowchar,padchar F` |
-| `~e`, `~E` | Exponential (scientific) floating point: `[-]d.ddde[+/-]xx`. `~,De` prints `D` digits after the decimal point (rounded); past 17 significant digits it prints the shortest digits padded with zeros (`(format nil "~,18e" 1.5)` is `"1.500000000000000000e+0"`). Without `D`, the shortest digits that read back as the value: all of them (`(format nil "~e" pi)` is `"3.141592653589793e+0"`) or, with a width `w`, as many as `w` holds, rounded on the exact value with a tie away from zero (`(format nil "~8e" 1/3)` is `"3.333e-1"`); with `@`, a leading `+`. Full parameters: `~w,d,e,k,overflowchar,padchar,exponentchar E`; the scale factor `k` (default 1) puts `k` digits before the point when positive and `-k` zeros after it otherwise (`(format nil "~,,,0e" 2.5)` is `"0.25e+1"`) |
+| `~f`, `~F` | Fixed-format floating point. `~,Df` prints `D` digits after the decimal point (rounded); with `@`, a leading `+`. A value too large for its digits to be exact at that position prints its shortest round-trip digits followed by zeros (`(format nil "~,2f" 1e30)` is `"1000000000000000000000000000000.00"`). Without `D`, the shortest digits that read back as the value, in fixed notation however large or small (`(format nil "~f" 1e7)` is `"10000000.0"`); with a width `w` as well, as many fraction digits as `w` holds, rounded on the exact value with a tie away from zero, and the zero before the point only where it fits (`(format nil "~5f" 1/3)` is `".3333"`), as with both a width and `D` (`(format nil "~3,2f" 1/2)` is `".50"`, `(format nil "~4,2@f" 1/2)` is `"+.50"`). A rational is converted to a float first. Full parameters: `~w,d,k,overflowchar,padchar F` |
+| `~e`, `~E` | Exponential (scientific) floating point: `[-]d.ddde[+/-]xx`. `~,De` prints `D` digits after the decimal point (rounded); from 17 significant digits on (`~,16e`), all a double has, the shortest digits followed by zeros (`(format nil "~,18e" 1.5)` is `"1.500000000000000000e+0"`). Without `D`, the shortest digits that read back as the value: all of them (`(format nil "~e" pi)` is `"3.141592653589793e+0"`) or, with a width `w`, as many as `w` holds, rounded on the exact value with a tie away from zero (`(format nil "~8e" 1/3)` is `"3.333e-1"`); with `@`, a leading `+`. Full parameters: `~w,d,e,k,overflowchar,padchar,exponentchar E`; the scale factor `k` (default 1) puts `k` digits before the point when positive and `-k` zeros after it otherwise (`(format nil "~,,,0e" 2.5)` is `"0.25e+1"`) |
 | `~g`, `~G` | General floating point, chosen as Common Lisp specifies: with `n` the exponent (`10^(n-1) <= abs(x) < 10^n`, 1 for zero), `d` when absent `max(q, min(n, 7))` for `q` the number of shortest digits, `dd = d - n` and `ee = e + 2` (4 without `e`), a value with `0 <= dd <= d` prints as `~ww,dd,,overflowchar,padcharF` (`ww = w - ee`) followed by `ee` spaces (`(format nil "~g" 0.5)` is `"0.5    "`, `(format nil "~8g" 1.5)` is `" 1.5    "`), any other as `~w,d,e,k,overflowchar,padchar,exponentcharE` (`(format nil "~g" 1.2345e-4)` is `"1.23450e-4"`, `(format nil "~8,2g" 123.456)` is `" 1.23e+2"`). Full parameters: `~w,d,e,k,overflowchar,padchar,exponentchar G` |
-| `~$` | Monetary: `~D$` prints `D` digits after the decimal point (default 2); with `@`, a leading `+` |
+| `~$` | Monetary: `~D$` prints `D` digits after the decimal point (default 2) and `~D,N$` at least `N` digits before it (default 1; `(format nil "~2,3$" 1/2)` is `"000.50"`, `(format nil "~2,0$" 1/2)` is `".50"`); with `@`, a leading `+`. Full parameters: `~D,N,w,padchar $` |
 | `~%` | Newline (one, or the count given by a prefix parameter) |
 | `~&` | Fresh line: a newline only if not already at the start of a line |
 | `~~` | A literal `~` |
@@ -126,14 +126,10 @@ keyword at run time is refused too. Further notes:
   digits, in exponential notation (`(format nil "~g" 1d10)` is `"1.0000000e+10"`, SBCL
   `"10000000000.    "`), and its exponential branch prints `d` fraction digits where
   SBCL prints `dd`.
-- `~e` with a digit count builds its mantissa from integer arithmetic (so the output is identical on
-  every backend) and the digit count must be a literal, not a runtime `v`. Past 17 significant digits (`~,17e` and up) the shortest digits are padded with zeros, since a double carries no more (`(format nil "~,18e" 1.5)` is `"1.500000000000000000e+0"`). The overflow character of `~f`/`~e` requires a literal width.
-- The repeat count of `~%`/`~&`/`~~` must be a literal or `#` (a runtime `v` count
-  there is not supported). `~&` decides whether to emit a newline from the actual
-  output column for destination `t` and, where it opens the control string, for
-  any other stream and a string with a fill pointer too. Elsewhere it decides from
-  the surrounding literal text (a static approximation), and so inside composite
-  (`~(`/`~[`/`~{`) bodies.
+- `~&` decides whether to emit a newline from the actual output column for
+  destination `t` and, where it opens the control string, for any other stream and a
+  string with a fill pointer too. Elsewhere it decides from the surrounding literal
+  text (a static approximation), and so inside composite (`~(`/`~[`/`~{`) bodies.
 - Composite directives nest freely: a `~[` conditional may hold another `~[` (or
   a `~{ ... ~}` iteration) in any of its clauses. When a runtime-selected `~[`
   has clauses that consume DIFFERENT numbers of arguments, the rest of the
@@ -141,10 +137,6 @@ keyword at run time is refused too. Further notes:
   own argument position, exactly as Common Lisp's argument pointer would. A
   branch that would need more arguments than were supplied signals only if it is
   actually selected.
-- Because `format` expands statically, a `~@[` clause must consume exactly the
-  tested argument, `#` and `~@{` are not available inside a `~{ ... ~}` body, and
-  an argument-divergent `~[` nested inside another composite directive
-  (`~(`/`~{`) is not supported.
 - `~:d` grouping and the radix directives `~x`/`~o`/`~b`/`~r` are exact for integers of any magnitude on every backend.
 - `~:w` and `~@w` bind neither `*print-pretty*` nor `*print-level*` / `*print-length*`: they print what `~w` prints.
 
@@ -173,9 +165,14 @@ differences follow from the control being data rather than source:
   `~p`, the logical-block / justification directive `~<...~>`, the pretty
   printer's `~_` and `~i` and the call-a-function directive `~/name/` are
   available here but not in the literal expansion -- a literal control using one
-  falls back to this renderer, so all of them work either way. Outside a logical
-  block, `~t` measures the column from the text its directive has rendered so far:
-  inside `~(`, `~[`, `~{` or `~?` that text starts where the composite starts.
+  falls back to this renderer, so all of them work either way. So does a literal
+  control with a `v` in place of `~e`'s digit count, of the repeat count of `~%`,
+  `~&` or `~~`, or of the width beside an overflow character, unless its argument
+  is a literal; with `#` or `~@{` inside `~{ ... ~}`; with a `~@[` clause that does
+  not consume exactly the tested argument; and with a `~[` inside `~(` or `~{` whose
+  clauses consume different numbers of arguments. Outside a logical block, `~t`
+  measures the column from the text its directive has rendered so far: inside `~(`,
+  `~[`, `~{` or `~?` that text starts where the composite starts.
 
 `~<...~>` is justification and `~<...~:>` a logical block; the closing directive
 decides which.

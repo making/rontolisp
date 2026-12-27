@@ -4226,7 +4226,7 @@ final class JvmNumericRuntimeBuilder {
 	 * <p>
 	 * Nothing here reaches for {@code String.format}: the scaling {@code 10^places} has
 	 * to be the same repeated multiplication every backend does, the rounding the same
-	 * half-to-even {@link Math#rint}, and a scaled magnitude past {@code 2^54} the same
+	 * half-to-even {@link Math#rint}, and a scaled magnitude past {@code 2^53} the same
 	 * shortest digits ({@link Double#toString}) padded with zeros, or the four backends
 	 * stop printing the same digits.
 	 */
@@ -4291,13 +4291,13 @@ final class JvmNumericRuntimeBuilder {
 		a.invokestatic(mathRint);
 		a.invokestatic(mathAbsD);
 		a.dstore(t);
-		// s = t >= 2^54 && x - x == 0.0 (finite)
+		// s = t >= 2^53 && x - x == 0.0 (finite)
 		// ? new
 		// BigDecimal(Double.toString(Math.abs(x))).movePointRight(d).toBigInteger().toString()
-		// : Long.toString((long) t)
-		MethodCode.Label fits = a.newLabel(), haveDigits = a.newLabel();
+		// : (long) t == 0 ? "" : Long.toString((long) t)
+		MethodCode.Label fits = a.newLabel(), nonZero = a.newLabel(), haveDigits = a.newLabel();
 		a.dload(t);
-		a.ldc(cp.entries().doubleEntry(0x1p54));
+		a.ldc(cp.entries().doubleEntry(0x1p53));
 		a.dcmpl();
 		a.iflt(fits);
 		a.dload(x);
@@ -4319,18 +4319,21 @@ final class JvmNumericRuntimeBuilder {
 		a.goto_(haveDigits);
 		a.labelBinding(fits);
 		a.dload(t);
+		a.dconst_0();
+		a.dcmpl();
+		a.ifgt(nonZero);
+		a.ldc(cp.stringEntry(""));
+		a.goto_(haveDigits);
+		a.labelBinding(nonZero);
+		a.dload(t);
 		a.d2l();
 		a.invokestatic(longToString);
 		a.labelBinding(haveDigits);
 		a.astore(s);
-		// min = max(d + 1, n + d); while (s.length() < min) s = "0".concat(s)
-		a.iload(d);
-		a.loadConstant(1);
-		a.iadd();
+		// min = n + d; while (s.length() < min) s = "0".concat(s)
 		a.iload(n);
 		a.iload(d);
 		a.iadd();
-		a.invokestatic(mathMaxI);
 		a.istore(min);
 		MethodCode.Label padTop = a.newLabel(), padEnd = a.newLabel();
 		a.labelBinding(padTop);

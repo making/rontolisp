@@ -82,7 +82,7 @@ class FormatRendererTest {
 			// the 17 significant digits of a double.
 			"~b ~o ~x ~10r|3/5 -3/5 255/16 3/5", "~5@b ~:b ~10@r|3/5 255/16 3/5",
 			"~3,2F ~4,2@F ~2,2F ~3,2,,'*F ~2,2,,'*F|1/2 1/2 1/2 1/2 1/2",
-			"~,18e ~,19e ~,18,,3e ~,18,,0e|1.5d0 1.5d0 1.5d0 123.456d0" })
+			"~,15e ~,16e ~,18e ~,19e ~,18,,3e ~,18,,0e ~,2,,17e ~,16,,17e ~9,18e|pi pi 1.5d0 1.5d0 1.5d0 123.456d0 pi pi 0.0" })
 	void staticAndRuntimeRenderingAgree(String testCase) {
 		int split = testCase.lastIndexOf('|');
 		String control = testCase.substring(0, split);
@@ -93,19 +93,25 @@ class FormatRendererTest {
 	}
 
 	/**
-	 * Answers the probes of SBCL 2.2.9 pinned in the item's table, through BOTH paths: a
-	 * ratio in a radix directive (numerator and denominator in that radix, no padding,
-	 * grouping or plus sign), the leading zero of a {@code ~w,dF} that does not fit its
-	 * width, and {@code ~,dE} from 18 fraction digits on (the shortest digits padded with
-	 * zeros, no rounding past a double's precision).
+	 * What SBCL 2.2.9 answers, through BOTH paths: a ratio in a radix directive
+	 * (numerator and denominator in the radix, no padding, grouping or plus sign), the
+	 * zero before the point of a {@code ~w,dF} only where the width holds it (sign, zero,
+	 * point and {@code d} digits) and of a {@code ~$} only where its digit count asks for
+	 * it, and {@code ~,dE} past the 17 significant digits of a double (the shortest
+	 * digits padded with zeros).
 	 */
 	@ParameterizedTest
 	@ValueSource(strings = { "~b|3/5|11/101", "~o|-3/5|-3/5", "~x|255/16|FF/10", "~10r|3/5|3/5", "~5@b|3/5|11/101",
 			"~:b|255/16|11111111/10000", "~3,2F|1/2|.50", "~4,2F|1/2|0.50", "~4,2@F|1/2|+.50", "~2,2F|1/2|.50",
-			"~3,2,,'*F|1/2|.50", "~2,2,,'*F|1/2|**", "~5,2F|-1/2|-0.50", "~3,2F|-1/2|-.50",
-			"~,18e|1.5d0|1.500000000000000000e+0", "~,19e|1.5d0|1.5000000000000000000e+0",
+			"~3,2,,'*F|1/2|.50", "~2,2,,'*F|1/2|**", "~5,2F|-1/2|-0.50", "~4,2F|-1/2|-.50", "~3,2F|-1/2|-.50",
+			"~5,2F|1/2| 0.50", "~5,2@F|1/2|+0.50", "~v,2F|3 1/2|.50", "~v,2F|nil 1/2|0.50", "~v,vF|4 2 -1/2|-.50",
+			"~3,2,-1F|5|.50", "~1,0F|99.99d0|100.", "~3,1F|99.99d0|100.0", "~2,1F|10.5d0|10.5", "~1,0F|0.004d0|.",
+			"~3,1F|-0.001d0|-.0", "~2,0F|0.25d0|0.", "~2,0$|1/2|.50", "~0,0$|0|.", "~2,0,6$|-1/2|  -.50",
+			"~2,3$|1/2|000.50", "~,18e|1.5d0|1.500000000000000000e+0", "~,19e|1.5d0|1.5000000000000000000e+0",
 			"~,18,,3e|1.5d0|150.0000000000000000e-2", "~,18,,0e|123.456d0|0.123456000000000000e+3",
-			"~,18,,-2e|123.456d0|0.001234560000000000e+5" })
+			"~,18,,-2e|123.456d0|0.001234560000000000e+5", "~12,18e|0.0d0|.000000000000000000e+0",
+			"~,16e|pi|3.1415926535897930e+0", "~26,18,,,'*e|1.5d0|   1.500000000000000000e+0",
+			"~20,18,,,'*e|1.5d0|********************" })
 	void directiveAnswersMatchTheSbclProbes(String testCase) {
 		int second = testCase.lastIndexOf('|');
 		int first = testCase.lastIndexOf('|', second - 1);
@@ -130,11 +136,11 @@ class FormatRendererTest {
 	@Test
 	void theDefinitionGatesSeeEveryDirectiveThatCallsThem() {
 		for (String control : List.of("~g", "x ~@G y", "~e", "~@E", "~,,2e", "~,,,0e", "~,,,,,,'dE", "~10e", "~v,,,'eE",
-				"~,18e", "~,17e", "~,2,,20e", "~f", "~10F", "~v,,2@f")) {
+				"~,16e", "~,18,,-1e", "~,2,,17e", "~,,,vE", "~f", "~10F", "~v,,2@f")) {
 			assertThat(FormatRenderer.spellsFloatDirective(control)).as(control).isTrue();
 		}
-		for (String control : List.of("~,4e", "~,16e", "~10,3,2,0e", "~,2,,3e", "~~e", "~'eA", "~a ~d ~,2f", "~8,vF",
-				"")) {
+		for (String control : List.of("~,4e", "~,15e", "~,17,,-1e", "~10,3,2,0e", "~,2,,3e", "~~e", "~'eA",
+				"~a ~d ~,2f", "~8,vF", "~,ve", "~,2,,vE", "")) {
 			assertThat(FormatRenderer.spellsFloatDirective(control)).as(control).isFalse();
 		}
 		for (String control : List.of("~_", "a~:@_b", "~2I", "~:i", "~3,2:T", "~:@t", "~<a~:>", "~:<x~:@>")) {
@@ -231,6 +237,13 @@ class FormatRendererTest {
 		assertThat(rendererDefunCount("(let ((c \"~a\")) (format nil c 1))")).isOne();
 		assertThat(rendererDefunCount("(princ (funcall #'format nil \"~a\" 1))")).isOne();
 		assertThat(rendererDefunCount("(format nil \"~?\" \"~a\" '(1))")).isOne();
+		// A digit count only the argument's value shows asks for the shortest digits,
+		// which
+		// the float gate cannot see.
+		assertThat(rendererDefunCount("(format nil \"~,vf\" nil 1.5)")).isOne();
+		assertThat(rendererDefunCount("(format nil \"~,ve\" 16 1.5)")).isOne();
+		assertThat(rendererDefunCount("(format nil \"~,2,,ve\" 17 1.5)")).isOne();
+		assertThat(rendererDefunCount("(format nil \"~,ve ~,,,ve ~,vf\" 15 1.5 17 1.5 2 1.5)")).isZero();
 		// Twice reachable, still one copy.
 		assertThat(rendererDefunCount("(let ((c \"~a\")) (format nil c 1) (format nil c 2))")).isOne();
 	}
