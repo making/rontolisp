@@ -412,7 +412,35 @@
         (cons :equals-groups nil) (cons :accumulator nil)
         (cons :accumulator-init nil) (cons :accumulator-reverse nil)
         (cons :termination nil) (cons :into nil) (cons :its nil)
-        (cons :finish nil)))
+        (cons :forward (%eval-loop-list-forward-p tokens)) (cons :finish nil)))
+
+;; A loop that builds or writes a dotted list -- an improper cons literal anywhere,
+;; or an append/nconc value built by cons/list* -- grows every implicit list
+;; accumulator in order through nconc, as SBCL does, so a dotted value's tail
+;; survives; any other keeps the reverse accumulator.
+(defun %eval-loop-list-forward-p (tokens)
+  (and tokens
+       (or (%eval-loop-dotted-literal-p (car tokens))
+           (and (%eval-loop-word-in (%eval-loop-keyword (car tokens))
+                                    '("APPEND" "APPENDING" "NCONC" "NCONCING"))
+                (consp (cdr tokens))
+                (%eval-loop-dotted-construction-p (cadr tokens)))
+           (%eval-loop-list-forward-p (cdr tokens)))))
+
+(defun %eval-loop-dotted-literal-p (form)
+  (and (consp form)
+       (or (and (not (null (cdr form))) (not (consp (cdr form))))
+           (%eval-loop-dotted-literal-p (car form))
+           (%eval-loop-dotted-literal-p (cdr form)))))
+
+(defun %eval-loop-dotted-construction-p (form)
+  (and (consp form)
+       (or (%eval-loop-dotted-literal-p form)
+           (and (symbolp (car form))
+                (%eval-loop-word-in
+                 (string-upcase (%eval-loop-plain-name (car form)))
+                 '("CONS" "LIST*")))
+           (%eval-loop-dotted-construction-p (cdr form)))))
 
 (defun %eval-loop-piece ()
   (list (cons :binds nil) (cons :steps nil) (cons :syncs nil)
@@ -484,7 +512,9 @@
           ((%eval-loop-peek-is state '("OF-TYPE"))
            (%eval-loop-skip state)
            (%eval-loop-next state))
-          ((or (null (car tokens)) (eq (car tokens) t)) (%eval-loop-skip state))
+          ((or (null (car tokens)) (eq (car tokens) t))
+           (%eval-loop-skip state)
+           (car tokens))
           ((and (null (%eval-loop-peek state))
                 (%eval-loop-word-in (%eval-loop-plain-name (car tokens))
                                     '("ARRAY" "ATOM" "BIGNUM" "BIT" "BIT-VECTOR"
@@ -499,7 +529,51 @@
                                       "SIMPLE-STRING" "SIMPLE-VECTOR"
                                       "SINGLE-FLOAT" "STANDARD-CHAR" "STREAM"
                                       "STRING" "BASE-CHAR" "SYMBOL" "VECTOR")))
-           (%eval-loop-skip state)))))
+           (%eval-loop-skip state)
+           (car tokens)))))
+
+;; The zero value a type spec picks for a loop variable initialized with no form
+;; (CLHS 6.1.2.1.8 and 6.1.3), or nil when it picks nil, as SBCL 2.2.9 answers.
+(defun %eval-loop-scalar-zero (type)
+  (let ((name
+         (cond ((symbolp type) (%eval-loop-plain-name type))
+               ((consp type) (%eval-loop-plain-name (car type)))
+               (t nil))))
+    (if name
+        (cond
+         ((member name
+           '("FLOAT" "SINGLE-FLOAT" "DOUBLE-FLOAT" "SHORT-FLOAT" "LONG-FLOAT")
+           :test #'string=)
+          0.0)
+         ((member name
+                  '("FIXNUM" "BIGNUM" "INTEGER" "RATIONAL" "RATIO" "NUMBER"
+                    "REAL" "BIT" "COMPLEX" "MOD" "SIGNED-BYTE" "UNSIGNED-BYTE")
+                  :test #'string=)
+          0)
+         ((member name '("STRING" "SIMPLE-STRING") :test #'string=) "")
+         ((member name '("VECTOR" "SIMPLE-VECTOR") :test #'string=) #())
+         ((member name '("BIT-VECTOR" "SIMPLE-BIT-VECTOR") :test #'string=) #*)
+         ((member name '("CHARACTER" "BASE-CHAR" "STANDARD-CHAR")
+                  :test #'string=)
+          #\x)
+         (t nil))
+        nil)))
+
+;; Binds PATTERN's variables to the zero of a destructuring type spec: a list pairs
+;; with the pattern's structure, anything else broadcasts to every leaf.
+(defun %eval-loop-bind-pattern-zero (state pattern type)
+  (cond ((null pattern) nil)
+        ((%eval-loop-variable-p pattern)
+         (%eval-loop-bind state pattern (%eval-loop-scalar-zero type)))
+        ((consp pattern)
+         (if (consp type)
+             (progn
+               (%eval-loop-bind-pattern-zero state (car pattern) (car type))
+               (%eval-loop-bind-pattern-zero state (cdr pattern) (cdr type)))
+             (progn
+               (%eval-loop-bind-pattern-zero state (car pattern) type)
+               (%eval-loop-bind-pattern-zero state (cdr pattern) type))))
+        (t (error "loop: invalid destructuring pattern: ~S" pattern))))
 
 ;; ---- forms the expansion is made of ----
 
@@ -564,7 +638,7 @@
         ((string= word "UNLESS")
          (%eval-loop-add state :body (%eval-loop-conditional state t)))
         ((%eval-loop-accumulation-p word)
-         (%eval-loop-add state :body (%eval-loop-accumulation state word)))
+         (%eval-loop-add state :body (%eval-loop-accumulation state word nil)))
         ((string= word "NAMED")
          (%eval-loop-put state :named (list (%eval-loop-next state))))
         (t (error "loop: unsupported clause: ~A" word))))
@@ -958,42 +1032,48 @@
 (defun %eval-loop-with (state)
   (let ((group nil) (more t))
     (while more
-      (let ((variable (%eval-loop-next state)) (value nil))
+      (let ((variable (%eval-loop-next state)) (type nil) (value nil))
         (if (null variable) (setq variable (%eval-loop-temp state)))
         (if (not (or (symbolp variable) (consp variable)))
             (error "loop: with expects a variable, got: ~S" variable))
-        (%eval-loop-skip-type state)
+        (setq type (%eval-loop-skip-type state))
         (if (%eval-loop-peek-is state '("="))
             (progn
               (%eval-loop-skip state)
               (setq value (%eval-loop-next state))))
-        (setq group (append group (list (list variable value))))
+        (setq group (append group (list (list variable type value))))
         (if (%eval-loop-peek-is state '("AND"))
             (%eval-loop-skip state)
             (setq more nil))))
     (if (cdr group)
         (let ((deferred nil))
           (dolist (entry group)
-            (if (null (cadr entry))
+            (if (null (caddr entry))
                 (setq deferred (append deferred (list entry)))
                 (let ((temp (%eval-loop-temp state)))
-                  (%eval-loop-bind state temp (cadr entry))
+                  (%eval-loop-bind state temp (caddr entry))
                   (setq deferred
-                        (append deferred (list (list (car entry) temp)))))))
+                        (append deferred
+                                (list (list (car entry) (cadr entry) temp)))))))
           (dolist (entry deferred)
-            (%eval-loop-bind-pattern state (car entry) (cadr entry))))
-        (%eval-loop-bind-pattern state (car (car group)) (cadr (car group))))))
+            (%eval-loop-bind-pattern state (car entry) (caddr entry)
+                                     (cadr entry))))
+        (%eval-loop-bind-pattern state (car (car group)) (caddr (car group))
+                                 (cadr (car group))))))
 
-(defun %eval-loop-bind-pattern (state pattern init)
-  (if (%eval-loop-variable-p pattern)
-      (%eval-loop-bind state pattern init)
-      (let ((source init))
+(defun %eval-loop-bind-pattern (state pattern init type)
+  (cond
+   ((%eval-loop-variable-p pattern)
+    (%eval-loop-bind state pattern
+                     (if (null init) (%eval-loop-scalar-zero type) init)))
+   ((and (null init) type) (%eval-loop-bind-pattern-zero state pattern type))
+   (t (let ((source init))
         (if (not (or (symbolp init) (%eval-loop-temp-p init)))
             (progn
               (setq source (%eval-loop-temp state))
               (%eval-loop-bind state source init)))
         (dolist (pair (%eval-loop-destructure-pairs pattern source))
-          (%eval-loop-bind state (car pair) (cadr pair))))))
+          (%eval-loop-bind state (car pair) (cadr pair)))))))
 
 ;; Before any body clause the test is a head at its own position; after one it runs where
 ;; it stands and leaves through the epilogue.
@@ -1047,12 +1127,12 @@
          (then nil)
          (else nil))
     (%eval-loop-put state :its (cons it (%eval-loop-get state :its)))
-    (setq then (%eval-loop-branch state))
+    (setq then (%eval-loop-branch state t))
+    (%eval-loop-put state :its (cdr (%eval-loop-get state :its)))
     (if (%eval-loop-peek-is state '("ELSE"))
         (progn
           (%eval-loop-skip state)
-          (setq else (%eval-loop-branch state))))
-    (%eval-loop-put state :its (cdr (%eval-loop-get state :its)))
+          (setq else (%eval-loop-branch state nil))))
     (if (%eval-loop-peek-is state '("END")) (%eval-loop-skip state))
     (if (cdr it)
         (list 'progn (%eval-loop-set (car it) test)
@@ -1060,9 +1140,11 @@
         (list 'if (if negate (list 'not test) test) then else))))
 
 ;; The form of a return or accumulation clause: it is the nearest conditional's test only
-;; when it IS that form (CLHS 6.1.6); anywhere else it is an ordinary variable.
-(defun %eval-loop-clause-form (state)
-  (let ((form (%eval-loop-next state)) (it (car (%eval-loop-get state :its))))
+;; when it IS that form and is the conditional's first clause (CLHS 6.1.6); anywhere else
+;; -- an `and`-joined later clause or an else branch included -- it is an ordinary variable.
+(defun %eval-loop-clause-form (state allow-it)
+  (let ((form (%eval-loop-next state))
+        (it (and allow-it (car (%eval-loop-get state :its)))))
     (if (and it form (symbolp form) (not (keywordp form))
              (string= (symbol-name form) "IT"))
         (progn
@@ -1070,14 +1152,14 @@
           (car it))
         form)))
 
-(defun %eval-loop-branch (state)
-  (let ((forms (list (%eval-loop-selectable state))))
+(defun %eval-loop-branch (state allow-it)
+  (let ((forms (list (%eval-loop-selectable state allow-it))))
     (while (%eval-loop-peek-is state '("AND"))
       (%eval-loop-skip state)
-      (setq forms (append forms (list (%eval-loop-selectable state)))))
+      (setq forms (append forms (list (%eval-loop-selectable state nil)))))
     (if (cdr forms) (cons 'progn forms) (car forms))))
 
-(defun %eval-loop-selectable (state)
+(defun %eval-loop-selectable (state allow-it)
   (let ((word (%eval-loop-peek state)))
     (if (null word)
         (error "loop: expected a clause after when or unless, got: ~S"
@@ -1087,11 +1169,12 @@
      ((%eval-loop-word-in word '("DO" "DOING"))
       (cons 'progn (%eval-loop-forms state)))
      ((string= word "RETURN")
-      (%eval-loop-exit state (%eval-loop-clause-form state)))
+      (%eval-loop-exit state (%eval-loop-clause-form state allow-it)))
      ((%eval-loop-word-in word '("WHEN" "IF"))
       (%eval-loop-conditional state nil))
      ((string= word "UNLESS") (%eval-loop-conditional state t))
-     ((%eval-loop-accumulation-p word) (%eval-loop-accumulation state word))
+     ((%eval-loop-accumulation-p word)
+      (%eval-loop-accumulation state word allow-it))
      (t (error "loop: clause not selectable by when or unless: ~A" word)))))
 
 (defun %eval-loop-kind (word)
@@ -1103,24 +1186,38 @@
         ((%eval-loop-word-in word '("MAXIMIZE" "MAXIMIZING")) :maximize)
         (t :minimize)))
 
-(defun %eval-loop-accumulation (state word)
+(defun %eval-loop-accumulation (state word allow-it)
   (let* ((kind (%eval-loop-kind word))
-         (init (if (member kind '(:sum :count)) 0 nil))
+         (value (%eval-loop-clause-form state allow-it))
+         (type (%eval-loop-skip-type state))
          (reverse (and (member kind '(:collect :append :nconc)) t))
-         (value (%eval-loop-clause-form state))
+         (into (%eval-loop-peek-is state '("INTO")))
          (target nil)
-         (tail nil))
-    (%eval-loop-skip-type state)
-    (if (%eval-loop-peek-is state '("INTO"))
+         (tail nil)
+         (trailing nil)
+         (init nil))
+    (if into
         (progn
           (%eval-loop-skip state)
           (setq target (%eval-loop-next state))
           (if (not (symbolp target))
-              (error "loop: into expects a variable, got: ~S" target))
-          (setq tail (%eval-loop-into-tail state target init reverse)))
-        (setq target (%eval-loop-implicit state init reverse)))
-    (%eval-loop-skip-type state)
-    (%eval-loop-accumulate kind target tail value)))
+              (error "loop: into expects a variable, got: ~S" target))))
+    (setq trailing (%eval-loop-skip-type state))
+    (if (and (null type) trailing) (setq type trailing))
+    (setq init
+          (if (member kind '(:sum :count))
+              (let ((zero (and type (%eval-loop-scalar-zero type))))
+                (if zero zero 0))
+              nil))
+    (if into
+        (setq tail (%eval-loop-into-tail state target init reverse))
+        (progn
+          (setq target (%eval-loop-implicit state init reverse))
+          (if (and reverse (%eval-loop-get state :forward))
+              (setq tail :forward))))
+    (if (eq tail :forward)
+        (%eval-loop-accumulate-forward kind target value)
+        (%eval-loop-accumulate kind target tail value))))
 
 ;; An into variable is visible mid-loop, so a list accumulating into one grows in order
 ;; through a tail cursor. Its entry in :into is (variable reverse tail).
@@ -1153,6 +1250,16 @@
           (t (error
               "loop: cannot mix accumulation kinds without into (use distinct into variables)")))))
 
+;; The implicit list accumulator of a loop naming append/nconc: grows in source
+;; order through nconc, mirroring SBCL for dotted lists and mixed collection clauses.
+(defun %eval-loop-accumulate-forward (kind target value)
+  (cond ((eq kind :collect)
+         (%eval-loop-set target (list 'nconc target (list 'cons value nil))))
+        ((eq kind :append)
+         (%eval-loop-set target (list 'nconc target (list 'copy-list value))))
+        ((eq kind :nconc) (%eval-loop-set target (list 'nconc target value)))
+        (t (%eval-loop-accumulate kind target nil value))))
+
 (defun %eval-loop-accumulate (kind target tail value)
   (cond ((eq kind :collect)
          (if tail
@@ -1182,8 +1289,10 @@
 (defun %eval-loop-result (state)
   (let ((accumulator (%eval-loop-get state :accumulator)))
     (cond ((null accumulator) (eq (%eval-loop-get state :termination) :true))
-     ((%eval-loop-get state :accumulator-reverse) (list 'nreverse accumulator))
-     (t accumulator))))
+          ((and (%eval-loop-get state :accumulator-reverse)
+                (not (%eval-loop-get state :forward)))
+           (list 'nreverse accumulator))
+          (t accumulator))))
 
 ;; ---- what needs the whole clause list ----
 

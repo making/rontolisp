@@ -16,9 +16,15 @@ there either). CLHS 6.1.1.7 names `fixnum` and `float` only, and until 2026-11-0
 parsers took: petalisp's test suite (`for u short-float = ...`, a macro's expansion) stopped every
 compile path at `loop: incomplete for clause`, while the interpreter, expanding it only when called,
 loaded it. Pins: ci-spec `loop-macro-type-spec` and `eval-runs-the-keyword-clauses-of-loop`.
-**The type-spec is discarded, a numeric `for`'s too**: as the variable's declaration it is false
-in code other implementations run (`.kb/wasm-counted-loops.md`, "A counter stepped beside the
-counted one": ironclad's `copy-to-buffer`), and a false declaration is a trap on wasm.
+**The type-spec is not enforced as a declaration, a numeric `for`'s too**: as the variable's
+declaration it is false in code other implementations run (`.kb/wasm-counted-loops.md`, "A counter
+stepped beside the counted one": ironclad's `copy-to-buffer`), and a false declaration is a trap on
+wasm. It DOES pick the zero value of a `with` variable with no init (or literal `= nil`) and of a
+`sum`/`count` accumulator (`scalarZero`, mirrored by `%eval-loop-scalar-zero`; SBCL 2.2.9 probes
+2026-12-27): integer kinds 0, float kinds 0.0 (rontolisp has one float), strings "", vectors #(),
+bit vectors #*, characters #\x, other types nil; a destructuring type spec pairs structurally with
+the pattern and a non-list one broadcasts. Type handling changes an expansion only when a type spec
+is written.
 
 **Invariant: an assignment nobody is supposed to observe must not happen.** Element variables
 (`for x in`, destructuring `in`/`on ... by`, `for x across`) are assigned in the head AFTER their
@@ -27,6 +33,19 @@ stepped in place: at exit it holds the last element, which is what a body closur
 later clause's head see. Do NOT make it a fresh binding per iteration — `dolist` binds freshly,
 `loop` steps one; both match SBCL.
 
+- **Implicit list accumulators**: a loop whose tokens write a dotted list -- an improper cons
+  literal anywhere (a quoted input list included) or a `cons`/`list*` call (`containsDottedConstruction`
+  / `%eval-loop-dotted-construction-p`, `forwardLists`) -- grows EVERY implicit list accumulator
+  forward through `nconc` (`append` copies its value with `copy-list`, `collect` nconcs a
+  one-element list, `nconc` nconcs the value as is), so the dotted tail survives (SBCL 2.2.9:
+  last dotted tail kept, a dotted earlier value's tail dropped by the next `nconc`; mixing
+  `collect` with them stays in order; `append` copies, `nconc` shares). Any other loop keeps
+  the reverse-cons + `nreverse` epilogue byte-identical: lack's append loops in hello-ningle
+  grew with the tail cursor (+30 raw / +83 gzip) and with unconditional `nconc` (+53 gzip,
+  raw -14) on 2026-12-27, so the switch is gated on the dotted source. A dotted list made
+  outside the loop and passed through a variable is still reversed by the old path. `%eval-loop-*`
+  mirrors the switch (`:forward`). Pins: ci-spec `loop-accumulators`,
+  `eval-runs-the-keyword-clauses-of-loop`, `LispEvaluatorTest#evalLoopAccumulators`.
 - Clauses that legitimately end at nil keep the end-of-body assignment (`ForPiece.postSteps`):
   `for c on LIST` without destructuring, `for k being the hash-key/hash-value` (a pattern there or in
   `using` is head-synced instead and keeps the last entry's parts, as on SBCL), and
@@ -65,14 +84,18 @@ later clause's head see. Do NOT make it a fresh binding per iteration — `dolis
 
 ## The anaphoric `it`
 `it` is a conditional's test value only as the WHOLE form of a `return` or accumulation clause
-(CLHS 6.1.6); in a `do` form or a subform it is the variable `it` (`(let ((it 5)) (loop ... when x
-collect (list it)))` is `((5) ...)`). Both expanders resolve it while parsing the clause: the Java
-`LoopExpander.clauseForm` against a stack of per-conditional stand-ins, and `eval-macros.lisp`'s
-`%eval-loop-clause-form` against `:its`. A conditional binds its test variable only when a clause
-named it, so a loop without `it` expands as before. Pinned by
+(CLHS 6.1.6), and only in the FIRST selectable clause after `when`/`if`/`unless`; an `and`-joined
+later clause and the `else` branch see the lexical variable `it` (SBCL 2.2.9: `when x collect it
+and collect it` is `(A Z B Z)` under `(let ((it 'z)) ...)`, `when x collect it else collect it`
+is `(A Z)`); in a `do` form or a subform it is the variable `it` too. Both expanders resolve it
+while parsing the clause: the Java `LoopExpander.clauseForm(anaphoric)` against a stack of
+per-conditional stand-ins (the outer test is popped before `else`), and `eval-macros.lisp`'s
+`%eval-loop-clause-form` against `:its` with the same first-clause-only flag. A conditional binds
+its test variable only when a clause named it, so a loop without `it` expands as before. Pinned by
 `LispEvaluatorTest#evalLoopAnaphoricItOutsideClUser`,
 `WasmLispCompilerIntegrationTest#loopExtendedClausesCompileAndRun`, ci-spec
-`loop-anaphoric-it-outside-cl-user` and `eval-runs-the-keyword-clauses-of-loop`.
+`loop-anaphoric-it-outside-cl-user`, `loop-anaphoric-it-and-loop-finish` and
+`eval-runs-the-keyword-clauses-of-loop`.
 
 ## Tests
 `LispEvaluatorTest#evalLoopVariableKeepsLastValueAfterTermination`,

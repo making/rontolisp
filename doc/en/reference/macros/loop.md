@@ -20,10 +20,10 @@ Otherwise it is an **extended loop** built from clauses. The supported clauses a
 - Sequence stepping: `for VAR across SEQ` binds `VAR` to each character of a string or each element of a vector in turn (`VAR` may be a destructuring pattern).
 - General stepping: `for VAR = INIT [then STEP]` (`VAR` may be a destructuring pattern).
 - Local variables: `with VAR [= INIT]` (`VAR` may be a destructuring pattern; `and`-joined `with` bindings are parallel).
-- Type declaration: `for`/`as`/`with` accept an optional type spec right after `VAR`, in either ANSI spelling — `of-type TYPE` or the simple bare `fixnum`/`float`/`t`/`nil` — before the rest of the clause. It is parsed and discarded: rontolisp's loop expansion is untyped, so the declaration carries no semantics.
-- Accumulation: `collect`, `append`, `nconc`, `sum`, `count`, `maximize`, `minimize`, each with an optional `into VAR`.
+- Type declaration: `for`/`as`/`with` accept an optional type spec right after `VAR`, in either ANSI spelling — `of-type TYPE` or the simple bare `fixnum`/`float`/`t`/`nil` — before the rest of the clause. The type is not checked, but it selects the zero value of a `with` variable with no init and of a `sum`/`count` accumulator (see the type spec section below).
+- Accumulation: `collect`, `append`, `nconc`, `sum`, `count`, `maximize`, `minimize`, each with an optional `into VAR`. `append`/`nconc` keep the dotted tail of their last value (as SBCL does) and a dotted value before another loses its tail to the next `nconc`.
 - Termination tests: `thereis EXPR`, `always EXPR`, `never EXPR`.
-- Control: `while`/`until` (honoring their textual position), `repeat N`, `do FORM...`, `return EXPR`, `(loop-finish)` in a clause expression, `initially FORM...`, `finally FORM...`, and the conditionals `when`/`if`/`unless` with optional `else` and `end` (the tested value is available as `it` as the form of a selected `return` or accumulation clause).
+- Control: `while`/`until` (honoring their textual position), `repeat N`, `do FORM...`, `return EXPR`, `(loop-finish)` in a clause expression, `initially FORM...`, `finally FORM...`, and the conditionals `when`/`if`/`unless` with optional `else` and `end` (the tested value is available as `it` as the form of the first selected `return` or accumulation clause).
 
 Multiple `for` clauses step together, and the loop ends as soon as the shortest driver is exhausted — the idiomatic indexed map. Sequential clauses step in order (a later clause's init and step forms see the values the earlier clauses just produced, and stepping stops at the first exhausted driver, so `for x in xs for a = (f x) then (g a x)` works as in CL):
 
@@ -68,7 +68,7 @@ A `while`/`until` tests at its textual position: after a `for` it sees that clau
 (let ((s (list 1 2 3))) (loop while s for x = (pop s) collect x)) ; => (1 2 3)
 ```
 
-Inside a `when`/`if`/`unless`, the anaphoric `it` names the value the test produced when it is the whole form of a `return` or accumulation clause; anywhere else, a `do` form or a subform, `it` is an ordinary variable:
+Inside a `when`/`if`/`unless`, the anaphoric `it` names the value the test produced when it is the whole form of the first `return` or accumulation clause after the test; anywhere else — a `do` form, a subform, an `and`-joined later clause, or the `else` branch — `it` is an ordinary variable:
 
 ```lisp
 (loop for x in '(1 nil 3 nil 5) when x collect it) ; => (1 3 5)
@@ -76,6 +76,12 @@ Inside a `when`/`if`/`unless`, the anaphoric `it` names the value the test produ
 
 ```lisp
 (let ((it 5)) (loop for x in '(1 2) when x collect (list it))) ; => ((5) (5))
+```
+
+```lisp
+(let ((it 'z)) (list (loop for x in '(a b) when x collect it and collect it)
+                     (loop for x in '(a nil) when x collect it else collect it)))
+; => ((A Z B Z) (A Z))
 ```
 
 `thereis` returns the first non-nil value of its expression; `always`/`never` short-circuit to `nil` on the first failure and return `t` on normal completion, also beside a `thereis`. Like `return`, an early exit from these skips `finally`:
@@ -148,7 +154,7 @@ The package form of `being` — `for VAR being {the|each} {symbols|present-symbo
 (sort (loop for s being the external-symbols of :loop-demo collect (symbol-name s)) #'string<) ; => ("ALPHA" "BETA")
 ```
 
-A type spec after the variable — either spelling — is accepted and ignored:
+A type spec after the variable — either spelling — is accepted; it is not checked, but it selects the zero value for a `with` variable with no init (or a literal `= nil`) and for a `sum`/`count` accumulator: integer kinds pick `0`, float kinds `0.0`, strings `""`, vectors `#()`, bit vectors `#*`, characters `#\x`; other types pick `nil`. A destructuring type spec mirrors the pattern (`with (a b c) of-type (fixnum float t)` picks `(0 0.0 nil)`); a non-list type spec broadcasts to every pattern variable.
 
 ```lisp
 (loop for v fixnum = 0 then (1+ v) for i from 1 to 3 collect v) ; => (0 1 2)
@@ -158,4 +164,15 @@ A type spec after the variable — either spelling — is accepted and ignored:
 (loop for v of-type fixnum = 0 then (1+ v) for i from 1 to 3 collect v) ; => (0 1 2)
 ```
 
-Limitations: destructuring patterns do not recognize lambda-list keywords (`&optional` and friends bind as ordinary variables rather than signalling). `thereis`/`always`/`never` cannot be combined with accumulation into the default result (use `into`). Accumulation clauses without `into` must all be of the same kind; collecting clauses build the result list in source order.
+```lisp
+(list (loop with a of-type fixnum return a)
+      (loop for x in nil sum x of-type float)
+      (loop for x in '(a b c d) count x into foo float finally (return foo)))
+; => (0 0.0 4.0)
+```
+
+```lisp
+(loop with (a b c) of-type (fixnum float t) return (list a b c)) ; => (0 0.0 NIL)
+```
+
+Limitations: destructuring patterns do not recognize lambda-list keywords (`&optional` and friends bind as ordinary variables rather than signalling). `thereis`/`always`/`never` cannot be combined with accumulation into the default result (use `into`). Accumulation clauses without `into` must all be of the same kind; collecting clauses build the result list in source order. A dotted tail is preserved when the loop writes a dotted literal or builds its `append`/`nconc` value with `cons`/`list*`; a dotted list arriving from outside the loop through a variable may still lose its tail.

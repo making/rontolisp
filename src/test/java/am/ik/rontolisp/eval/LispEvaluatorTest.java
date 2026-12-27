@@ -4381,6 +4381,17 @@ class LispEvaluatorTest {
 			.isEqualTo("(0 1 2)");
 		// `with` has the same call and the same hole.
 		assertThat(eval("(loop with a fixnum = 10 for i from 1 to 3 collect (+ a i))").print()).isEqualTo("(11 12 13)");
+		// A `with` with no init and a type picks the type's zero (CLHS 6.1.2.1.8), and
+		// a destructuring type spec pairs with the pattern's structure; SBCL 2.2.9.
+		assertThat(eval("(loop with a of-type fixnum return a)")).isEqualTo(new LispInteger(0));
+		assertThat(eval("(loop with a float return a)").print()).isEqualTo("0.0");
+		assertThat(eval("(loop with (a b c) of-type (fixnum float t) return (list a b c))").print())
+			.isEqualTo("(0 0.0 NIL)");
+		// A typed sum/count accumulator starts at the type's zero (CLHS 6.1.3).
+		assertThat(eval("(loop for x in nil sum x of-type float)").print()).isEqualTo("0.0");
+		assertThat(eval("(loop for x in '(1 2) sum x of-type float)").print()).isEqualTo("3.0");
+		assertThat(eval("(loop for x in '(a b c d) count x into foo float finally (return foo))").print())
+			.isEqualTo("4.0");
 		// A fifth name is not a type-spec spelling: it must stay an error, or a typo'd
 		// subclause keyword becomes a silently ignored token.
 		assertThatThrownBy(() -> eval("(loop for v bogus = 0 then (1+ v) collect v)"))
@@ -4428,6 +4439,18 @@ class LispEvaluatorTest {
 		assertThat(eval("(loop for i in '(3 1 4 1 5) minimize i)")).isEqualTo(new LispInteger(1));
 		assertThat(eval("(loop for i from 1 to 3 append (list i i))").print()).isEqualTo("(1 1 2 2 3 3)");
 		assertThat(eval("(loop for i from 1 to 3 nconc (list i i))").print()).isEqualTo("(1 1 2 2 3 3)");
+		// A dotted last value keeps its tail; a dotted value before another loses its
+		// tail to the next nconc, as SBCL 2.2.9 answers.
+		assertThat(eval("(loop for x in '((a) (b) (c . d)) nconc (cons (car x) (cdr x)))").print())
+			.isEqualTo("(A B C . D)");
+		assertThat(eval("(loop for x in '((a) (b) (c . d)) append (cons (car x) (cdr x)))").print())
+			.isEqualTo("(A B C . D)");
+		assertThat(eval("(loop for x in '((a) (b . c) (d)) append x)").print()).isEqualTo("(A B D)");
+		assertThat(eval("(loop for x in '((a) (b . c) (d)) nconc x)").print()).isEqualTo("(A B D)");
+		assertThat(eval("(loop for x in '(a b c) nconc (cons x 'foo))").print()).isEqualTo("(A B C . FOO)");
+		assertThat(eval("(loop for x in '(a b c) append (list* x nil))").print()).isEqualTo("(A B C)");
+		// A loop mixing collect with append stays in source order.
+		assertThat(eval("(loop for x in '((1) (2)) collect (car x) append (list 2))").print()).isEqualTo("(1 2 2 2)");
 	}
 
 	@Test
@@ -4587,6 +4610,14 @@ class LispEvaluatorTest {
 		// A nested loop's conditionals own their it.
 		assertThat(eval("(loop for x in '(1 nil) when x collect (loop for y in '(5 nil 6) when y collect it))").print())
 			.isEqualTo("((5 6))");
+		// Only the first clause after when/unless is anaphoric; an and-joined later
+		// clause and an else branch see the lexical variable (SBCL 2.2.9).
+		assertThat(eval("(let ((it 'z)) (loop for x in '(a b) when x collect it and collect it))").print())
+			.isEqualTo("(A Z B Z)");
+		assertThat(eval("(let ((it 'z)) (loop for x in '(a nil) when x collect it else collect it))").print())
+			.isEqualTo("(A Z)");
+		assertThat(eval("(let ((it 'z)) (loop for x in '(a nil) unless x collect 1 and collect it))").print())
+			.isEqualTo("(1 Z)");
 	}
 
 	@Test
