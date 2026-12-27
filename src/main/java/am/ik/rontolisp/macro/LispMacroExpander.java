@@ -55253,37 +55253,90 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Rewrites a {@code (setf place value ...)} whose place names a local function. A
-	 * local {@code (setf name)} is called, as {@link #expandSetf} calls a global one. A
-	 * local {@code name} alone reads, and the place still writes through the global
-	 * {@code (setf name)}, so its head stays. Pairs split apart only in those cases.
+	 * Whether a store into the place names a local function: the place is a call of one,
+	 * or of a name whose {@code (setf name)} is one, or the store goes back through such
+	 * a place inside it ({@link #subplaces}).
+	 */
+	private static boolean isLocalPlace(LispVal place, java.util.Map<String, LispSymbol> fns) {
+		return place instanceof LispCons cons && cons.isProperList()
+				&& setfPlaceFunction(cons) instanceof LispSymbol function
+				&& (fns.containsKey(function.name()) || fns.containsKey(setfFunctionName(function.name()))
+						|| subplaces(cons).stream().anyMatch(inner -> isLocalPlace(inner, fns)));
+	}
+
+	/**
+	 * Whether a {@code symbol-macrolet}, or a {@code with-accessors} by its accessor,
+	 * gives a local place ({@link #isLocalPlace}) a name.
+	 */
+	private static boolean namesLocalPlace(LispCons form, List<LispVal> parts, java.util.Map<String, LispSymbol> fns) {
+		boolean accessors = form.car() instanceof LispSymbol head && LispNames.WITH_ACCESSORS.equals(head.name());
+		return parts.size() > 2 && parts.get(1) instanceof LispCons names && bindsPairs(names)
+				&& names.toList()
+					.stream()
+					.map(pair -> ((LispCons) pair).toList().get(1))
+					.anyMatch(named -> isLocalPlace(accessors ? new LispCons(named, LispNil.INSTANCE) : named, fns));
+	}
+
+	/**
+	 * Rewrites a {@code (setf place value ...)} whose place names a local function. Pairs
+	 * split apart only then.
 	 */
 	private static LispVal rewriteSetfOfLocal(LispCons cons, List<LispVal> parts,
 			java.util.Map<String, LispSymbol> fns) {
 		boolean named = false;
 		for (int i = 1; i < parts.size(); i += 2) {
-			named |= localWriterOf(parts.get(i), fns) != null || parts.get(i) instanceof LispCons place
-					&& place.car() instanceof LispSymbol head && fns.containsKey(head.name());
+			named |= isLocalPlace(parts.get(i), fns);
 		}
 		if (!named) {
 			return rewriteTail(cons, parts, 1, fns);
 		}
 		List<LispVal> forms = new java.util.ArrayList<>();
 		for (int i = 1; i < parts.size(); i += 2) {
-			LispVal place = parts.get(i);
-			LispVal value = parts.get(i + 1);
-			if (localWriterOf(place, fns) instanceof String writer) {
-				List<LispVal> placeParts = ((LispCons) place).toList();
-				forms.add(rewriteLocalCalls(setfFunctionCall(cons, LispNames.FUNCALL, new LispSymbol(writer),
-						placeParts.subList(1, placeParts.size()), value, false), fns));
-				continue;
-			}
-			LispVal newPlace = place instanceof LispCons placeCons && placeCons.isProperList()
-					&& placeCons.car() instanceof LispSymbol head && fns.containsKey(head.name())
-							? rewriteTail(placeCons, placeCons.toList(), 1, fns) : rewriteLocalCalls(place, fns);
-			forms.add(listToCons(List.of(new LispSymbol(LispNames.SETF), newPlace, rewriteLocalCalls(value, fns))));
+			forms.add(rewriteStore(cons, parts.get(i), parts.get(i + 1), fns));
 		}
 		return inheriting(cons, forms.size() == 1 ? forms.get(0) : makeProgn(forms));
+	}
+
+	/**
+	 * Rewrites one {@code (setf place value)}. A local {@code (setf name)} is called, as
+	 * {@link #expandSetf} calls a global one. A local {@code name} alone reads, and the
+	 * place still writes through the global {@code (setf name)}, so its head stays. An
+	 * {@code apply} of either and a place around one are expanded, into a store that
+	 * names it.
+	 * @param setf the whole form, which the temporaries' names must not capture
+	 */
+	private static LispVal rewriteStore(LispCons setf, LispVal place, LispVal value,
+			java.util.Map<String, LispSymbol> fns) {
+		if (!isLocalPlace(place, fns)) {
+			return callOf(LispNames.SETF, rewriteLocalCalls(place, fns), rewriteLocalCalls(value, fns));
+		}
+		LispCons placeCons = (LispCons) place;
+		List<LispVal> placeParts = placeCons.toList();
+		if (localWriterOf(place, fns) instanceof String writer) {
+			return rewriteLocalCalls(setfFunctionCall(setf, LispNames.FUNCALL, new LispSymbol(writer),
+					placeParts.subList(1, placeParts.size()), value, false), fns);
+		}
+		if (fns.containsKey(((LispSymbol) placeCons.car()).name())) {
+			return callOf(LispNames.SETF, rewriteTail(placeCons, placeParts, 1, fns), rewriteLocalCalls(value, fns));
+		}
+		return rewriteLocalCalls(expandSetfAnsweringEveryValue((LispCons) callOf(LispNames.SETF, place, value),
+				java.util.Map.of(), EMPTY_CLOS_REGISTRY), fns);
+	}
+
+	/**
+	 * Rewrites the operand of a place a {@code setf} stores into ({@link StoredPlaces}).
+	 * What becomes of a call of a local function is no place, so such an operand gets the
+	 * store the {@code setf} is rewritten to; the operator it belongs to is expanded
+	 * later, when no local function has a name.
+	 */
+	private static LispVal rewriteStoredPlace(LispCons operand, List<LispVal> parts,
+			java.util.Map<String, LispSymbol> fns) {
+		if (parts.size() != 2 || !isLocalPlace(parts.get(1), fns)) {
+			return rewriteTail(operand, parts, 1, fns);
+		}
+		LispSymbol value = freshTemps("__store_value_", operand).get();
+		return inheriting(operand, StoredPlaces.carrying(rewriteLocalCalls(parts.get(1), fns), value,
+				rewriteStore(operand, parts.get(1), value, fns)));
 	}
 
 	/**
@@ -55397,8 +55450,8 @@ public final class LispMacroExpander {
 				return parts.size() % 2 == 1 ? rewriteSetfOfLocal(cons, parts, fns) : rewriteTail(cons, parts, 1, fns);
 			case LispNames.INCF, LispNames.DECF, LispNames.PUSH, LispNames.PUSHNEW, LispNames.POP, LispNames.REMF,
 					LispNames.PSETF, LispNames.ROTATEF, LispNames.SHIFTF: {
-				// Written through a local (setf name): the expansion's setf reaches it.
-				if (parts.stream().anyMatch(part -> localWriterOf(part, fns) != null)
+				// A place that names a local function: the expansion's setf reaches it.
+				if (AssignedVariables.places(name, parts).stream().anyMatch(place -> isLocalPlace(place, fns))
 						&& expandBuiltinMacro(cons) instanceof LispVal expansion) {
 					return rewriteLocalCalls(expansion, fns);
 				}
@@ -55421,12 +55474,20 @@ public final class LispMacroExpander {
 				return rewriteKeeping(cons, parts, 2, fns, rewriteLambdaList(parts.get(1), fns));
 			case LispNames.DEFUN:
 				return rewriteKeeping(cons, parts, 3, fns, parts.get(1), rewriteLambdaList(parts.get(2), fns));
-			case LispNames.LET, LispNames.LET_STAR, LispNames.DO, LispNames.DO_STAR, LispNames.SYMBOL_MACROLET:
+			case LispNames.LET, LispNames.LET_STAR, LispNames.DO, LispNames.DO_STAR:
 				// (let ((name init)...) body...) / (do ((var init step)...) (end
-				// result...) body...) / (symbol-macrolet ((name expansion)...) body...):
-				// binding names stay (they are variables, not functions), init/step/
-				// end/result/expansion and the body are expressions.
+				// result...) body...): binding names stay (they are variables, not
+				// functions), init/step/end/result and the body are expressions.
 				return rewriteKeeping(cons, parts, 2, fns, rewriteBindings(parts.get(1), fns));
+			case LispNames.SYMBOL_MACROLET:
+				// (symbol-macrolet ((name expansion)...) body...): the same, unless a
+				// name stands for a local place. The body may store into it by that
+				// name, so the names are replaced first.
+				return namesLocalPlace(cons, parts, fns)
+						? rewriteLocalCalls(inheriting(cons, expandSymbolMacrolet(cons)), fns)
+						: rewriteKeeping(cons, parts, 2, fns, rewriteBindings(parts.get(1), fns));
+			case LispNames.PLACE_INTERNAL:
+				return rewriteStoredPlace(cons, parts, fns);
 			case LispNames.DOLIST, LispNames.DOTIMES, LispNames.WITH_OPEN_FILE: {
 				// (dolist (var listform result) body...): var stays.
 				LispVal spec = parts.get(1);
@@ -55454,11 +55515,17 @@ public final class LispMacroExpander {
 				}
 				return rebuilt(cons, out);
 			}
-			case LispNames.MULTIPLE_VALUE_BIND: {
-				// (multiple-value-bind (vars...) values-form body...): the variable
-				// list stays (they are variables, not functions).
+			case LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_SETQ, LispNames.WITH_SLOTS,
+					LispNames.WITH_ACCESSORS: {
+				// (multiple-value-bind (vars...) values-form body...) / (with-accessors
+				// ((name accessor)...) instance body...): the list stays (its names are
+				// variables, not functions). An accessor that is a local function is
+				// called where the body has the name.
 				if (parts.size() < 2) {
 					return form; // malformed; the expansion reports it
+				}
+				if (LispNames.WITH_ACCESSORS.equals(name) && namesLocalPlace(cons, parts, fns)) {
+					return rewriteLocalCalls(inheriting(cons, expandWithAccessors(cons)), fns);
 				}
 				return rewriteKeeping(cons, parts, 2, fns, parts.get(1));
 			}
@@ -55567,9 +55634,9 @@ public final class LispMacroExpander {
 				return rebuilt(cons, newParts);
 			}
 			default:
-				if (parts.size() > 1 && localWriterOf(parts.get(1), fns) != null
-						&& uiopModification(cons) instanceof LispCons modification) {
-					// Written through a local (setf name), as by incf.
+				if (parts.size() > 1 && uiopModification(cons) instanceof LispCons modification
+						&& isLocalPlace(parts.get(1), fns)) {
+					// A place that names a local function, as incf's.
 					return rewriteLocalCalls(expandModify(modification), fns);
 				}
 				// Every other operator (function call, macro call, special form): the

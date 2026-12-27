@@ -891,10 +891,10 @@ products -- that is why the gate is a separate surface scan.**
 `ccase`, `ctypecase`, `check-type` and `assert` take `restartMode` (the gate above); outside it
 their expansions are unchanged, byte for byte. In restart mode each establishes a `store-value`
 restart and loops with `tagbody`/`go`: the clause stores the supplied value into the place with
-`setf` -- a place of a setf expander of the program by the store the walk left beside it
-([user-setf-places.md](user-setf-places.md)) -- and retries. A place `setf` cannot store (`quote`,
-`function`, a literal, a keyword, the `funcall` a call of a local function has become, whether or not
-its `(setf name)` is local too) keeps the lite expansion, as does an `assert` with no places.
+`setf` -- a place of a setf expander of the program or of a local function by the store left beside it
+([user-setf-places.md](user-setf-places.md), [flet-labels.md](flet-labels.md)) -- and retries. A place
+`setf` cannot store (`quote`, `function`, a literal, a keyword, a `funcall`) keeps the lite expansion,
+as does an `assert` with no places.
 
 - `ccase`/`ctypecase`: the no-match error is a `type-error` whose `:datum` is the key and
   `:expected-type` the `(member ...)` of all clause keys / `(or ...)` of the clause types, its
@@ -910,11 +910,12 @@ its `(setf name)` is local too) keeps the lite expansion, as does an `assert` wi
 - `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
   under continue instead; deviation). The lite expansion names no place, and `FreeVarAnalyzer` does
   not know the mode, so a closure missed a variable the places alone name and the store was lost:
-  `compiler/AssertPlaces` marks such a place (`(%place z)`) in restart mode.
+  `compiler/CorrectablePlaces` marks such a place (`(%place z)`) in restart mode.
 - **They are expanded late, so an analysis of an unexpanded body has to know that they assign their place in
   restart mode** (`AssignedVariables.writes(operator, restarts)`; the backends pass `ctx.restartMode`). A scan that
-  does not ask keeps an integer variable of a function body as an exact `i64`, a counter or a pinned array kind: the
-  stored value was a cast failure on wasm, and `(dotimes (i n) (ccase i ...))` refused to compile.
+  does not ask, or does not look into a `%place`, keeps an integer variable of a function body as an exact `i64`, a
+  counter or a pinned array kind: the stored value was a cast failure on wasm, and `(dotimes (i n) (ccase i ...))`
+  refused to compile.
 - In a form a compiled `eval` runs the same four take the rows `%eval-correctable-NAME`
   ([eval-runtime.md](eval-runtime.md), "Restarts"), gated on the whole program too. The
   interpreter's gate opens at the first restart form it EVALUATES: a failing `ccase` that runs

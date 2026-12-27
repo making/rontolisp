@@ -43,13 +43,23 @@ public final class AssignedVariables {
 			LispNames.CTYPECASE, LispNames.ASSERT);
 
 	/**
+	 * Whether a {@code store-value} restart of the operator stores into a place.
+	 * @param op the form's operator
+	 * @return whether it is {@code check-type}, {@code ccase}, {@code ctypecase} or
+	 * {@code assert}
+	 */
+	public static boolean corrects(String op) {
+		return CORRECTING_OPERATORS.contains(op);
+	}
+
+	/**
 	 * Whether a form of the operator can write a variable place.
 	 * @param op the form's operator
 	 * @param restarts whether the program is one of restarts
 	 * @return whether {@link #places} has the places it writes
 	 */
 	public static boolean writes(String op, boolean restarts) {
-		return MODIFY_OPERATORS.contains(op) || restarts && CORRECTING_OPERATORS.contains(op);
+		return MODIFY_OPERATORS.contains(op) || restarts && corrects(op);
 	}
 
 	/**
@@ -128,8 +138,8 @@ public final class AssignedVariables {
 	 * {@code setf} of it, an {@code incf}, a {@code push} or {@code pop}, a
 	 * {@code rotatef}, a {@code shiftf}, a {@code multiple-value-setq}), and one a place
 	 * stores back through ({@code (values a b)}, {@code (the type a)},
-	 * {@code (getf a key)}, {@code (ldb spec a)}). Blind to scope and to quoting, which
-	 * can only find more.
+	 * {@code (getf a key)}, {@code (ldb spec a)}, a marked operand's:
+	 * {@link StoredPlaces}). Blind to scope and to quoting, which can only find more.
 	 * @param form the form
 	 * @param restarts whether the program is one of restarts ({@link #writes})
 	 * @param out the names, added to
@@ -177,6 +187,8 @@ public final class AssignedVariables {
 					collectPlace(parts.get(1), out);
 				}
 			}
+			// The operand of a correctable operator that says what is stored.
+			case LispNames.PLACE_INTERNAL -> collectPlace(StoredPlaces.place(place), out);
 			default -> {
 			}
 		}

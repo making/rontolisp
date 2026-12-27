@@ -38,12 +38,26 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
 - Wiring: `expandBuiltinMacro` + evaluator + Jvm/WasmExprCompiler + `NoGcWasmCompiler.expandMacro`
   + `FreeVarAnalyzer` (both walks) + a `UserMacroExpander.expandAll` case.
 - **A `(setf place)` local** (`localFunctionKey`) is keyed `%setf-PLACE`, its block named `PLACE`.
-  `rewriteSetfOfLocal` turns a `(setf (place args) v)` naming it into `setfFunctionCall` with the
-  writer's `#'`, so the order is the global one's, and a modify macro on such a place walks through
-  its expansion. A place whose head is only a local READER keeps its head: it writes through the
-  global `(setf place)`, as SBCL's does (before 2026-11-05 it became a `funcall` place). Consumers:
-  eclector's `set-standard-syntax-types`, pngload's `decode.lisp`. Pin: ci-spec
-  `flet-and-labels-local-functions`.
+  `rewriteStore` turns a `(setf (place args) v)` naming it into `setfFunctionCall` with the
+  writer's variable, so the order is the global one's. A place whose head is only a local READER keeps
+  its head: it writes through the global `(setf place)`, as SBCL's does. Consumers: eclector's
+  `set-standard-syntax-types`, pngload's `decode.lisp`. Pin: ci-spec `flet-and-labels-local-functions`.
+  - **Behind the walk the call is a `funcall`, which no `setf` stores into, so the walk itself expands
+    what stores into a local place** (`isLocalPlace`): a modify macro, a place around one (`getf`, `ldb`,
+    `mask-field`, `the`, `values`), `(apply #'place ...)`, a `symbol-macrolet` or a `with-accessors`
+    that names one.
+  - **The place of `check-type`, `assert`, `ccase` or `ctypecase`**, which are expanded behind the walk: it
+    leaves the store beside the place, `(%place (funcall f x) (lambda (value) store))`, where the place is marked,
+    `(%place (f x))` (`rewriteStoredPlace`; [user-setf-places.md](user-setf-places.md)).
+    `compiler/CorrectablePlaces` marks it in the program text, in restart mode, before any `flet` is
+    expanded: `FreeVarAnalyzer` expands one on its own and does not know the mode. The interpreter marks
+    the form it is about to expand in either mode, since the body may load the restart runtime and the
+    expansion is memoized. A local reader alone has the restart too, and its store calls the global
+    `(setf name)`, undefined or not, as in SBCL 2.2.9. Pin: ci-spec `correctable-operators-store-value-restart`.
+  - A program without such a place keeps its bytes (2026-12-28: hello-clack, httpbin, hello-ningle, spring-di and
+    the ci-spec corpus without the pinning case).
+- **A list of variables headed by a local's name is no call** either: `multiple-value-bind`,
+  `multiple-value-setq`, `with-slots`, `with-accessors`.
 - **A call only a macro's expansion spells is rewritten too, on every backend.** The compile
   path expands user macros first. The interpreter's `flet`/`labels` arm does the same walk
   (`preExpandLocalMacros`) when the tree heads a form with a user macro, `macrolet` or an accessor

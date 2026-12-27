@@ -23,10 +23,11 @@ import am.ik.rontolisp.SourceProvenance;
  * nor the operator meets a call and a function, so it sees what the store names.
  *
  * <p>
- * {@code (%place place)}: a {@code setf} of the place, which the expansion for a pass
- * that does not know the program is in restart mode
- * ({@link LispMacroExpander#usesRestartSystem}) would leave out
- * ({@code compiler/AssertPlaces}).
+ * {@code (%place place)}: a {@code setf} of the place, for what does not know that the
+ * program is in restart mode ({@link LispMacroExpander#usesRestartSystem}) and would
+ * leave it out ({@code compiler/CorrectablePlaces}). The expansion of a {@code flet} or a
+ * {@code labels} leaves the store beside the place of one of its functions, a call that
+ * is no place once it is a {@code funcall}.
  *
  * <p>
  * Outside restart mode the operators store nothing, and the program carries neither
