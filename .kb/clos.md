@@ -742,6 +742,11 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `JvmLispCompilerTest.aTopLevelFormOrAnInitializerPastTheMethodSizeLimitIsCut`.
 - **`standard-class` as a type specifier**: `makeTypeTest` seeds the MOP classes
   (`ensureMopClassesSeededFor`); `structure-class` keeps its deliberate empty test.
+- **`slot-definition-type` answers the slot's `:type` specifier as read** (`SlotSpec.type`
+  is a `LispVal`): the type name's package is kept (a symbol imported into the defining
+  package stays its home package's) and a compound specifier stays a list (`(or t2 null)`).
+  Omitted is the symbol `t`. `clsql`'s `(eq type t)` and `jzon`'s `(subtypep ... type)` read
+  it. Pinned by `closerMopShimAnswersOverClassMetaobjects` (interpreter, JVM, P1, component).
 
 ## `define-method-combination`
 On all four backends (`macro/MethodCombinations`), for McCLIM's `values-max-min`; arnesi's
