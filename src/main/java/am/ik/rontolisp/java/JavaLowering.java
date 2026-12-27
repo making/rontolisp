@@ -574,6 +574,9 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private JavaType returnType = Primitive.VOID;
 
+	/** The method whose body is being lowered, or {@code null} in a lambda's. */
+	private @Nullable Method currentMethod;
+
 	/**
 	 * The types of the values the lambda being lowered returns, when the type of its
 	 * value is still to be found by the call it is an argument of; {@code null} anywhere
@@ -3847,6 +3850,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		this.staticContext = method.isStatic;
 		this.returnType = method.inside(method.returnType);
+		Method savedMethod = this.currentMethod;
+		this.currentMethod = method;
 		this.methodName = method.name;
 		this.constructing = null;
 		this.classes.methodParameters = method.insideParameters();
@@ -3868,6 +3873,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// own, called by what hands a failure of it to the assertion's collector
 		LispSymbol thrown = isCheck(method, written) ? new LispSymbol(name.name() + "%thrown") : null;
 		LispVal check = thrown == null ? null : softCheck(method, written, form(thrown, parameters));
+		this.currentMethod = savedMethod;
 		this.scopes.pop();
 		this.effects = saved;
 		this.classes.methodParameters = List.of();
@@ -5893,6 +5899,35 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The return type of a method a method overrides or implements that erases otherwise
+	 * than the method's own, where the method's own is an array the vector does not tell:
+	 * {@code null} otherwise. A call typed by the wider method sees the override's array
+	 * as that type (JLS 8.4.8.3), so its class is recorded where it is returned.
+	 */
+	private @Nullable JavaType narrowedArrayReturn(Method method) {
+		JavaType own = this.types.erased(method.returnType);
+		if (!(own instanceof ArrayType array) || !isUntold(array)) {
+			return null;
+		}
+		JavaClass owner = method.owner;
+		Set<JavaClass> above = new LinkedHashSet<>();
+		supertypes(owner, above);
+		above.remove(owner);
+		above.add(this.objectType.declaration());
+		String signature = signatureIn(owner, method);
+		for (JavaClass type : above) {
+			for (Method candidate : type.methods) {
+				if (!candidate.isStatic && !candidate.isPrivate && !candidate.isConstructor()
+						&& candidate.name.equals(method.name) && signatureIn(owner, candidate).equals(signature)
+						&& !this.types.erased(candidate.returnType).equals(own)) {
+					return candidate.returnType;
+				}
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -27083,6 +27118,12 @@ final class JavaLowering implements JavaEmitter.Context {
 						int since = this.warnings.size();
 						Typed given = expression(exit.value(), this.returnType);
 						value = returned(given, this.returnType, exit.value().pos());
+						if (this.currentMethod != null && this.classes.arrayTypes) {
+							JavaType overridden = narrowedArrayReturn(this.currentMethod);
+							if (overridden != null) {
+								value = widened(value, this.returnType, overridden);
+							}
+						}
 						if (!this.lambdaBody && uncheckedConversion(given.type(), this.returnType)) {
 							unchecked(caret(exit.value()), since, "unchecked conversion",
 									List.of("required: " + this.returnType, "found:    " + given.type()),

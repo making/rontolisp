@@ -10224,8 +10224,14 @@ that can ask it; the store into an array is not checked.**
 - **Recorded** (`JavaLowering.widened`) also where a DECLARED parameter erases otherwise
   (`List<long[]>.add`); the first record wins (the array met its exact type first).
   `Array.newInstance` records the class asked ("java.lang.reflect.Array and java.lang.invoke").
-  Not where an override returns a narrower type than the method called names (`Object get()`
-  overridden as `String[] get()`): such an array reads as an `Object[]` (open, 2026-12-27).
+  Also at an override's `return` where its return erases otherwise than the overridden
+  method's and is an untold array (`narrowedArrayReturn`, JLS 8.4.8.3; `Object get()` overridden
+  as `String[] get()`), in a program that can ask. Measured 2026-12-27 (raw / `gzip -9`, the
+  override's return against its arm of the wider method's dispatch): spring-di and
+  hello-mvcfn-spring's, rest-controller's and hello-clack's and httpbin's Workers byte-identical;
+  spring-boot-webmvc's Worker 2,778,725 / 1,787,011 -> 2,778,713 / 1,786,988 with the return
+  against 2,778,744 / 1,786,990 with the arm. Pinned by java-spec
+  `an-array-is-a-vector-with-the-default-of-its-element-type`.
 - **`Cloneable` and `Serializable` are above every array** (JLS 4.10.3,
   `JavaTypes.isAboveArrays`): to `isSubtype` and `asSuper`, so to overloads, inference and
   `widened`. The least upper bound of an array and another type (JLS 4.10.4) takes the two only
