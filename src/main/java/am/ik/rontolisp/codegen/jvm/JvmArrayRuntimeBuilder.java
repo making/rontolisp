@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import am.ik.jvm.ConstantPool;
 import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.ArrayGrowth;
+import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.compiler.OperandTypes;
@@ -1099,9 +1100,9 @@ final class JvmArrayRuntimeBuilder {
 
 		// _vectorPushExtend(val, arr, ext): like _vectorPush but grows the backing store
 		// when the vector is full, updating the stored dimension size. ext is nil (null)
-		// when none was given (omitted or nil), or a positive Long: anything else is
-		// VECTOR-PUSH-EXTEND's type-error of (OR NULL (INTEGER 1)), with room or full
-		// (SBCL checks it on entry, before the element). Locals: 0 = val, 1 = arr, 2 =
+		// when none was given (omitted or nil), or a Long in [0, array-dimension-limit):
+		// anything else is VECTOR-PUSH-EXTEND's type-error of (INTEGER 0 (limit)), with
+		// room or full, before the element is looked at. Locals: 0 = val, 1 = arr, 2 =
 		// ext, 3 = header, 4 = fp (int), 5 = cap (int), 6 = ext (int), 7 = newCap (int),
 		// 8 = the fill, 9 = ext (long).
 		MethodCode vpe = new MethodCode();
@@ -1118,9 +1119,13 @@ final class JvmArrayRuntimeBuilder {
 		vpe.invokevirtual(longLongValue);
 		vpe.lstore(9);
 		vpe.lload(9);
-		vpe.lconst_1();
+		vpe.lconst_0();
 		vpe.lcmp();
 		vpe.iflt(vpeExtBad);
+		vpe.lload(9);
+		vpe.ldc(cp.entries().longEntry(ClConstants.arraySizeLimit(false)));
+		vpe.lcmp();
+		vpe.ifge(vpeExtBad);
 		vpe.lload(9);
 		vpe.l2i();
 		vpe.istore(6);
@@ -1131,7 +1136,8 @@ final class JvmArrayRuntimeBuilder {
 		vpe.goto_(vpeExtOk);
 		vpe.labelBinding(vpeExtBad);
 		vpe.aload(2);
-		emitTypeValue(vpe, cp, objectClass, longValueOf, OperandTypes.EXTENSION_TYPE);
+		emitTypeValue(vpe, cp, objectClass, longValueOf,
+				List.of(OperandTypes.INTEGER_TYPE, 0L, List.of(ClConstants.arraySizeLimit(false))));
 		vpe.invokestatic(teOf);
 		vpe.ldc(cp.stringEntry(LispNames.VECTOR_PUSH_EXTEND));
 		vpe.ldc(cp.stringEntry(OperandTypes.FUNNEL_TYPE));
@@ -1164,16 +1170,18 @@ final class JvmArrayRuntimeBuilder {
 		emitLoadHeader(vpe, arrayListClass, objectArrayClass, alGet, 1);
 		vpe.astore(3);
 		// The shared growth policy, spelled out in bytecode (am.ik.rontolisp.ArrayGrowth,
-		// which generated code cannot call): a supplied extension is added verbatim, and
-		// otherwise the capacity doubles, off a floor for the zero-capacity vector.
+		// which generated code cannot call): a supplied extension is added verbatim, one
+		// at least, and otherwise the capacity doubles, off a floor for the zero-capacity
+		// vector.
 		MethodCode.Label vpeDefaultGrowth = vpe.newLabel();
 		MethodCode.Label vpeDoubleCap = vpe.newLabel();
 		MethodCode.Label vpeCapReady = vpe.newLabel();
 		vpe.iload(6);
-		vpe.loadConstant(ArrayGrowth.NO_EXTENSION);
-		vpe.if_icmple(vpeDefaultGrowth);
+		vpe.iflt(vpeDefaultGrowth);
 		vpe.iload(5);
 		vpe.iload(6);
+		vpe.loadConstant(1);
+		vpe.invokestatic(cp.methodRef("java/lang/Math", "max", "(II)I"));
 		vpe.iadd();
 		vpe.istore(7);
 		vpe.goto_(vpeCapReady);

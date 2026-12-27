@@ -3962,6 +3962,9 @@ final class WasmArrayCompiler {
 		else {
 			// A nil the form answers is none given, and _vec_push reads it so.
 			WasmExprCompiler.compileExpr(extension, ctx);
+			boolean inRange = extension instanceof LispInteger n && n.value() >= 0
+					&& n.value() < ClConstants.arraySizeLimit(true);
+			ctx.extensionCompiled[0] |= !inRange;
 		}
 		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VEC_PUSH);
 		if (inline) {

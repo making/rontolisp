@@ -5967,6 +5967,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] symbolNameCompiled = new boolean[1];
 		// Set by a %string-hash site (Ctx.stringHashCompiled), read where _hash is built.
 		boolean[] stringHashCompiled = new boolean[1];
+		// Set by a vector-push-extend of a computed extension (Ctx.extensionCompiled),
+		// read where _vec_push is built.
+		boolean[] extensionCompiled = new boolean[1];
 		// Filled by the array type tests (Ctx.arrayKindsAsked), read where _array_kind is
 		// built.
 		WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
@@ -6072,6 +6075,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.sleepCompiled(sleepCompiled)
 			.symbolNameCompiled(symbolNameCompiled)
 			.stringHashCompiled(stringHashCompiled)
+			.extensionCompiled(extensionCompiled)
 			.arrayKindsAsked(arrayKindsAsked)
 			.injectedRuntimeLambdas(injectedRuntimeLambdas)
 			.valueFuncIds(valueFuncIds)
@@ -6264,6 +6268,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			ctxBuilder
 				.symbolNameCompiled(injectedBody && !symbolNameValueLive && LispNames.SYMBOL_NAME.equals(defun.name)
 						? new boolean[1] : symbolNameCompiled);
+			ctxBuilder.extensionCompiled(injectedBody && LispNames.VECTOR_PUSH_EXTEND.equals(defun.name)
+					? new boolean[1] : extensionCompiled);
 			if (importWrappers.containsKey(defun.name) || componentImportWrappers.containsKey(defun.name)
 					|| componentDropWrappers.containsKey(defun.name) || componentAsyncWrappers.containsKey(defun.name)
 					|| componentCallStartWrappers.containsKey(defun.name)
@@ -7629,10 +7635,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<Integer> dispatchableFuncIds = new HashSet<>(valueFuncIds);
 		dispatchableFuncIds.addAll(registryFuncIds);
 		// What an injected wrapper body needs of the gated runtimes -- the fdlibm
-		// functions, _apply -- counts once the wrapper can run: every other one is dead
-		// code the shaker drops, and what it calls keeps its stub. A name can become a
-		// literal designator, and its call a direct one, after every scan of the source:
-		// (funcall (car '(cos)) x) folds.
+		// functions, _apply, _vec_push's check of an extension -- counts once the wrapper
+		// can run: every other one is dead code the shaker drops, and what it calls keeps
+		// its stub. A name can become a literal designator, and its call a direct one,
+		// after every scan of the source: (funcall (car '(cos)) x) folds.
 		WasmDesignatorFlow.Running running = designatorFlow.running(functions.values(), registryFuncIds);
 		for (int i = 0; i < defuns.size(); i++) {
 			String name = defuns.get(i).name;
@@ -7640,6 +7646,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (uses != null && (dispatchableFuncIds.contains(i) || settled.functionValues.get().contains(name)
 					|| running.functions().contains(name))) {
 				fdlibmUsed.addAll(uses);
+				extensionCompiled[0] |= LispNames.VECTOR_PUSH_EXTEND.equals(name);
 			}
 		}
 		// Whether a body that can run calls _apply: decided here, where no spelling of
@@ -11064,7 +11071,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.layoutFormat, operandOpGlobalIndex,
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH, 0),
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH_EXTEND, 0), rawSentinelGlobalIndex,
-						typedArrayCodes, operandTexts);
+						typedArrayCodes, extensionCompiled[0]);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -15100,6 +15107,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] stringHashCompiled;
 
 		/**
+		 * Whether a {@code vector-push-extend} was emitted whose extension is no literal
+		 * in range, so {@code _vec_push} checks the one it gets. Shared by every
+		 * {@code Ctx}, like {@link #sleepCompiled}.
+		 */
+		boolean[] extensionCompiled;
+
+		/**
 		 * What the array type tests ask of {@code _array_kind}. Shared by every
 		 * {@code Ctx}, like {@link #sleepCompiled}.
 		 */
@@ -16220,6 +16234,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.sleepCompiled = builder.sleepCompiled;
 			this.symbolNameCompiled = builder.symbolNameCompiled;
 			this.stringHashCompiled = builder.stringHashCompiled;
+			this.extensionCompiled = builder.extensionCompiled;
 			this.arrayKindsAsked = builder.arrayKindsAsked;
 			this.injectedRuntimeBody = builder.injectedRuntimeBody;
 			this.injectedRuntimeLambdas = builder.injectedRuntimeLambdas;
@@ -16402,6 +16417,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private boolean[] symbolNameCompiled = new boolean[1];
 
 			private boolean[] stringHashCompiled = new boolean[1];
+
+			private boolean[] extensionCompiled = new boolean[1];
 
 			private WasmArrayKind.Asked arrayKindsAsked = new WasmArrayKind.Asked();
 
@@ -16653,6 +16670,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.sleepCompiled = proto.sleepCompiled;
 				this.symbolNameCompiled = proto.symbolNameCompiled;
 				this.stringHashCompiled = proto.stringHashCompiled;
+				this.extensionCompiled = proto.extensionCompiled;
 				this.arrayKindsAsked = proto.arrayKindsAsked;
 				this.injectedRuntimeBody = proto.injectedRuntimeBody;
 				this.injectedRuntimeLambdas = proto.injectedRuntimeLambdas;
@@ -16855,6 +16873,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder stringHashCompiled(boolean[] stringHashCompiled) {
 				this.stringHashCompiled = stringHashCompiled;
+				return this;
+			}
+
+			Builder extensionCompiled(boolean[] extensionCompiled) {
+				this.extensionCompiled = extensionCompiled;
 				return this;
 			}
 

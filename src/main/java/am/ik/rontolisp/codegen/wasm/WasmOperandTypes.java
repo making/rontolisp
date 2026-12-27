@@ -110,6 +110,8 @@ final class WasmOperandTypes {
 	 * ({@code _idx_in}), and {@code make-array} and {@code make-list}, whose dimensions
 	 * and length are checked against the array size limit the same way: a table naming
 	 * any of them gives the shared landing its index arm ({@link Operators#indexed}).
+	 * {@code vector-push-extend}'s extension needs none of its own: the vector, checked
+	 * first, is one {@code make-array} made.
 	 */
 	private static final java.util.List<String> INDEXED = java.util.List.of("AREF", OperandTypes.SETF_AREF,
 			"ROW-MAJOR-AREF", OperandTypes.SETF_ROW_MAJOR_AREF, "CHAR", "SCHAR", OperandTypes.SETF_CHAR,
@@ -519,9 +521,8 @@ final class WasmOperandTypes {
 	 * @param compoundNames the symbols the compound types spell
 	 * ({@link OperandTypes#FILL_POINTER_VECTOR_TYPE},
 	 * {@link OperandTypes#fillPointerType}, {@link OperandTypes#ASYNC_STREAM_TYPE} and
-	 * {@link OperandTypes#ASYNC_FUTURE_TYPE} in a module carrying an async runtime,
-	 * {@link OperandTypes#EXTENSION_TYPE}), by name: the entries a quoted {@code 'vector}
-	 * shares, as {@code typeNames}
+	 * {@link OperandTypes#ASYNC_FUTURE_TYPE} in a module carrying an async runtime), by
+	 * name: the entries a quoted {@code 'vector} shares, as {@code typeNames}
 	 */
 	record Texts(WasmLispCompiler.StringTable.StringEntry valuePrefix,
 			java.util.List<WasmLispCompiler.StringTable.@Nullable StringEntry> suffixes,
@@ -570,12 +571,8 @@ final class WasmOperandTypes {
 					typeNames.add(internsType(type, symbolChecked) ? table.addBodyString(type) : null);
 				}
 			}
-			WasmLispCompiler.StringTable.StringEntry typeInfix = table
-				.addBodyString("\"" + OperandTypes.TYPE_INFIX + "\"");
-			for (String name : compoundSymbols(OperandTypes.EXTENSION_TYPE, new java.util.ArrayList<>())) {
-				compoundNames.computeIfAbsent(name, table::addBodyString);
-			}
-			return new Texts(valuePrefix, suffixes, typeNames, typeInfix, java.util.Map.copyOf(compoundNames));
+			return new Texts(valuePrefix, suffixes, typeNames,
+					table.addBodyString("\"" + OperandTypes.TYPE_INFIX + "\""), java.util.Map.copyOf(compoundNames));
 		}
 
 		// SYMBOL's texts only where a check can land it.
