@@ -1207,7 +1207,8 @@ public final class PackageResolver {
 					case LispNames.UNEXPORT -> tryConsumeExport(cons, false);
 					case LispNames.IMPORT -> tryConsumeImport(cons, false);
 					case LispNames.SHADOWING_IMPORT -> tryConsumeImport(cons, true);
-					default -> tryConsumeShadow(cons);
+					case LispNames.SHADOW -> tryConsumeShadow(cons);
+					default -> tryConsumeUnintern(cons);
 				};
 				if (consumed != null) {
 					return consumed;
@@ -2007,6 +2008,34 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Consumes a literal top-level {@code (unintern SYMBOL [PACKAGE])} call: the form
+	 * becomes {@code t}, or {@code nil} when the symbol was not present in the target
+	 * package. Returns null when an argument is no symbol (the function signals) or names
+	 * no package yet.
+	 */
+	private @Nullable LispVal tryConsumeUnintern(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 2 || parts.size() > 3) {
+			return null;
+		}
+		String target = parts.size() == 3 ? literalDesignator(parts.get(2)) : current();
+		if (target == null || leftToTheFunction(List.of(target))) {
+			return null;
+		}
+		LispVal read = resolveForm(parts.get(1));
+		String symbol = switch (read instanceof LispCons quote ? ((LispCons) quote.cdr()).car() : read) {
+			case LispSymbol sym -> sym.name();
+			case LispTrue ignored -> "T";
+			case LispNil ignored -> "NIL";
+			default -> null;
+		};
+		if (symbol == null) {
+			return null;
+		}
+		return uninternSymbol(symbol, target) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+	}
+
+	/**
 	 * The names a literal designator of a list of string designators gives. Null when an
 	 * element designates no string, or the list is dotted.
 	 */
@@ -2160,10 +2189,10 @@ public final class PackageResolver {
 	/**
 	 * Whether a form is a call of a package function -- {@code use-package},
 	 * {@code unuse-package}, {@code export}, {@code unexport}, {@code import},
-	 * {@code shadowing-import} or {@code shadow} -- that computes no argument: what the
-	 * resolver consumes at top level, unless the package has a function of its own under
-	 * the name ({@link #callsOwnFunction}). One that computes an argument is a call like
-	 * any other.
+	 * {@code shadowing-import}, {@code shadow} or {@code unintern} -- that computes no
+	 * argument: what the resolver consumes at top level, unless the package has a
+	 * function of its own under the name ({@link #callsOwnFunction}). One that computes
+	 * an argument is a call like any other.
 	 * @param form the form
 	 * @return whether it is
 	 */
@@ -2183,7 +2212,7 @@ public final class PackageResolver {
 	private static boolean isPackageFunction(LispSymbol op) {
 		return switch (operatorMember(op)) {
 			case LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE, LispNames.EXPORT, LispNames.UNEXPORT, LispNames.IMPORT,
-					LispNames.SHADOWING_IMPORT, LispNames.SHADOW ->
+					LispNames.SHADOWING_IMPORT, LispNames.SHADOW, LispNames.UNINTERN ->
 				true;
 			default -> false;
 		};

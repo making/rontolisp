@@ -844,9 +844,12 @@ class PackageResolverTest {
 		assertThat(resolve(resolver, "(foo)")).isEqualTo("(MYPKG:FOO)");
 		// An internal symbol stays invisible: only externals are inherited.
 		assertThat(resolve(resolver, "(bar)")).isEqualTo("(BAR)");
-		// A shadowed one gives way to the package's own, read again from there on.
+		// A shadowed one gives way to the package's own, until that is uninterned.
 		assertThat(resolve(resolver, "(shadow '#:foo)")).isEqualTo("T");
 		assertThat(resolve(resolver, "(foo)")).isEqualTo("(FOO)");
+		assertThat(resolve(resolver, "(unintern 'foo)")).isEqualTo("T");
+		assertThat(resolve(resolver, "(foo)")).isEqualTo("(MYPKG:FOO)");
+		assertThat(resolve(resolver, "(unintern 'foo)")).isEqualTo("NIL");
 	}
 
 	@Test
@@ -918,6 +921,8 @@ class PackageResolverTest {
 		// shadow marks a symbol that is present, imported or not, as it is.
 		assertThat(resolve(resolver, "(shadow 'priv)")).isEqualTo("T");
 		assertThat(resolve(resolver, "(priv)")).isEqualTo("(SRCPKG::PRIV)");
+		assertThat(resolve(resolver, "(cl:unintern 'srcpkg::priv :tgtpkg)")).isEqualTo("T");
+		assertThat(resolve(resolver, "(priv)")).isEqualTo("(TGTPKG::PRIV)");
 	}
 
 	@Test
@@ -1298,7 +1303,8 @@ class PackageResolverTest {
 		// this pass's.
 		for (String call : List.of("(UNUSE-PACKAGE (FIND-MY-PACKAGE))", "(UNUSE-PACKAGE)",
 				"(USE-PACKAGE '(:CL . :KEYWORD))", "(EXPORT '(A . B))", "(IMPORT '(A . B))", "(SHADOW (NAMES))",
-				"(SHADOW 'A (TARGET))", "(SHADOW)", "(SHADOW '(A . B))", "(SHADOW '(A 1))")) {
+				"(SHADOW 'A (TARGET))", "(SHADOW)", "(SHADOW '(A . B))", "(SHADOW '(A 1))", "(UNINTERN (NAME))",
+				"(UNINTERN \"A\")", "(UNINTERN '(A))")) {
 			assertThat(resolve(call)).isEqualTo(call);
 		}
 		assertThatThrownBy(() -> resolve("(shadow 'a :nosuch)")).isInstanceOf(LispPackageException.class)
@@ -1309,10 +1315,10 @@ class PackageResolverTest {
 	void aPackagesOwnFunctionOfAPackageOperatorsNameIsNoDirective() {
 		PackageResolver resolver = new PackageResolver();
 		resolve(resolver, "(defpackage :own-ops (:use :cl) (:shadow #:export #:import #:shadow #:shadowing-import"
-				+ " #:unexport #:unuse-package #:use-package))");
+				+ " #:unexport #:unintern #:unuse-package #:use-package))");
 		resolve(resolver, "(defpackage :no-cl (:use))");
-		for (String operator : List.of("EXPORT", "IMPORT", "SHADOW", "SHADOWING-IMPORT", "UNEXPORT", "UNUSE-PACKAGE",
-				"USE-PACKAGE")) {
+		for (String operator : List.of("EXPORT", "IMPORT", "SHADOW", "SHADOWING-IMPORT", "UNEXPORT", "UNINTERN",
+				"UNUSE-PACKAGE", "USE-PACKAGE")) {
 			resolve(resolver, "(in-package :own-ops)");
 			assertThat(resolve(resolver, "(" + operator + " 'cl)"))
 				.isEqualTo("(OWN-OPS::" + operator + " 'OWN-OPS::CL)");
@@ -1325,7 +1331,7 @@ class PackageResolverTest {
 			// What an eval is handed has been read: a bare operator is cl's anywhere.
 			resolve(resolver, "(in-package :own-ops)");
 			assertThat(resolver.resolveDatum(LispReader.readFromString("(" + operator + " 'cl)")).print())
-				.isEqualTo("T");
+				.isEqualTo("UNINTERN".equals(operator) ? "NIL" : "T");
 		}
 	}
 

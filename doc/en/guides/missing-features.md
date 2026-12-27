@@ -18,7 +18,7 @@ the [Language Reference](../reference/special-forms.md).
 | `declare` / `declaim` / `proclaim` / `the` | never change a result; on WASM an array `type` declaration directs the element-accessor emission (smaller, faster modules) and a function head's `(optimize (speed 0))` on the wasm-GC backends declines the two speed-for-size trades, everywhere else parsed no-ops |
 | `typep` / `subtypep` / `coerce` | literal (quoted) type specifiers only; `coerce` targets `'list` / `'vector` / `'string` (or a float type) |
 | `concatenate` | builds the `'list` / `'vector` / `'string` sequence families |
-| `make-package` / `rename-package` / `delete-package` / `unintern` / `shadow` (runtime) | `make-package`, `rename-package`, `delete-package`, `packagep`, `package-nicknames`, `find-all-symbols`, `do-all-symbols` and `apropos`/`apropos-list` are available (two tiers below); `shadow` / `shadowing-import` / `unintern` change a package's member table, which on the compiled backends only the packages the program creates have (a literal top-level `shadow` or `shadowing-import` takes effect as the program compiles) |
+| `make-package` / `rename-package` / `delete-package` / `unintern` / `shadow` (runtime) | `make-package`, `rename-package`, `delete-package`, `packagep`, `package-nicknames`, `find-all-symbols`, `do-all-symbols` and `apropos`/`apropos-list` are available (two tiers below); `shadow` / `shadowing-import` / `unintern` change a package's member table, which on the compiled backends only the packages the program creates have (a literal top-level call takes effect as the program compiles) |
 | `eval-when` | no phase distinction at top level, where any situation runs the body; elsewhere only `:execute` does, as in CL |
 | `#:name` | reads as a plain symbol, without gensym-style freshness |
 | `*modules*` | `nil` on the compile path, where `provide` is consumed at compile time; the interpreter's lists the provided modules |
@@ -152,8 +152,9 @@ symbols.
 `use-package`, [`unuse-package`](../reference/functions/unuse-package.md),
 [`export`](../reference/functions/export.md),
 `unexport`, [`import`](../reference/functions/import.md),
-[`shadowing-import`](../reference/functions/shadowing-import.md) and
-[`shadow`](../reference/functions/shadow.md) exist as the same
+[`shadowing-import`](../reference/functions/shadowing-import.md),
+[`shadow`](../reference/functions/shadow.md) and
+[`unintern`](../reference/functions/unintern.md) exist as the same
 kind of read/compile-time directive `in-package` is: a literal top-level call
 takes effect for the forms that follow it, on every backend, and a
 runtime-computed call works on the interpreter only -- except one that runs

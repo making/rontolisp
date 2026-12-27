@@ -211,7 +211,8 @@ clause やオプションリストはそれを終わらせた値を伴う `LIST`
 [`export`](functions/export.md)、[`unexport`](functions/unexport.md)、
 [`import`](functions/import.md)、
 [`shadowing-import`](functions/shadowing-import.md)、
-[`shadow`](functions/shadow.md) も同じルールに従います。実行時にパッケージを作る
+[`shadow`](functions/shadow.md)、
+[`unintern`](functions/unintern.md) も同じルールに従います。実行時にパッケージを作る
 プログラムでは、コンパイル時に存在しないパッケージを指すものは、関数の中の
 呼び出しと同じく、書かれた位置で実行されます。これらと同名の自前の関数を持つ
 パッケージ(`(:shadow #:import)`)では、その関数が呼ばれます。
@@ -261,9 +262,8 @@ condition です。逸脱: コンパイル済みプログラムの `find-package
 その下で行われた定義も数えます(`defun` はインターンです)。インタープリタでは
 すべてのパッケージのテーブルが生きています。コンパイル済みバックエンドでは、
 プログラムが `make-package` で作ったパッケージのテーブルは生きており、
-読込/compile 時パッケージは凍結されています: 変更系の操作はそこでは何も
-変えずに `t` を返し、列挙はプログラムの実行中に `intern` が加えたシンボルを
-含みません。`cl-user` とプログラムが定義したパッケージでは、
+読込/compile 時パッケージは実行中は凍結されています: 変更系の操作はそこでは何も
+変えずに `t` を返し、列挙は `intern` が加えたシンボルを含みません。`cl-user` とプログラムが定義したパッケージでは、
 [`find-symbol`](functions/find-symbol.md) はそのシンボルを返し、パッケージが
 持たない名前には `nil` を返します。`KEYWORD` はテーブルを持たず、あらゆる名前の
 シンボルを持ちます: そこへの export、import、shadow、unintern は何も変えず、

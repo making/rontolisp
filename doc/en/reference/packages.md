@@ -195,8 +195,9 @@ forms that follow it, on every backend.
 [`unuse-package`](functions/unuse-package.md) is its inverse,
 [`export`](functions/export.md), [`unexport`](functions/unexport.md),
 [`import`](functions/import.md),
-[`shadowing-import`](functions/shadowing-import.md) and
-[`shadow`](functions/shadow.md) follow the same rule. In a program that makes
+[`shadowing-import`](functions/shadowing-import.md),
+[`shadow`](functions/shadow.md) and [`unintern`](functions/unintern.md) follow
+the same rule. In a program that makes
 packages at run time, one naming a package that does not exist when the program
 compiles runs where it stands, as a call inside a function does. A package that
 has a function of its own under one of these names (`(:shadow #:import)`) calls
@@ -246,8 +247,8 @@ package is recorded from the form that read it on, and a definition made under
 the package counts too (a `defun` is an interning). On the interpreter every
 package's table is live; on the compiled backends the packages the program
 creates with `make-package` keep a live table while the read/compile-time ones
-are frozen: the mutators answer `t` there without a change, and the
-enumerations leave out what an `intern` adds as the program runs.
+are frozen as it runs: the mutators answer `t` there without a change, and the
+enumerations leave out what an `intern` adds.
 [`find-symbol`](functions/find-symbol.md) still answers that symbol in `cl-user`
 and in a package the program defines, and `nil` for a name the package does not
 have.

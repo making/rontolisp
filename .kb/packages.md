@@ -538,6 +538,7 @@ a computed call falls through to an interpreter-only runtime function using the 
 | `export` / `unexport` | `exportSymbols` | export records the same re-export redirect as `:export` |
 | `import` / `shadowing-import` | `importInto` | `imports` redirect to `trueHome`; argument keeps its QUALIFIER; UNQUALIFIED is a no-op as in CL. sento's `(eval-when (:compile-toplevel) (shadowing-import ...))` needs the backends' resolver to see it |
 | `shadow` | `shadowSymbols` | any string designator, a character, `t` and `nil` among them; its symbols are read first, into the current package |
+| `unintern` | `uninternSymbol` | replaced by `T`, or `NIL` where the symbol was not present; the home a compiled `symbol-package` reads off the spelling stays |
 | `uiop:add-package-local-nickname` | `addLocalNickname` | replaced by the package, or an entry in a compiled program |
 | `uiop:remove-package-local-nickname` | `removeLocalNickname` | replaced by `T`/`NIL`, or an entry |
 
@@ -552,8 +553,8 @@ macro pass and the read ahead (`ImplementationNameRead`):
 
 A directive in a `progn` or `eval-when` of the source governs the members after it on the compile paths; SBCL and
 the interpreter read the form whole. ci-spec `use-package`, `unuse-package`, `export-and-unexport`,
-`a-literal-shadowing-import-changes-how-the-next-forms-read` (a `shadow`, and a package's own `shadow` and
-`import`), `PackageResolverTest#aPackagesOwnFunctionOfAPackageOperatorsNameIsNoDirective`.
+`a-literal-shadowing-import-changes-how-the-next-forms-read` (`shadow`, `unintern`, and a package's own `shadow`
+and `import`), `PackageResolverTest#aPackagesOwnFunctionOfAPackageOperatorsNameIsNoDirective`.
 
 **On the COMPILED backends a computed `export`/`unexport`/`import`/`use-package`/`unuse-package` changes
 no read/compile-time package.** `LispMacroExpander.expandRuntimeExport` evaluates the arguments, looks up

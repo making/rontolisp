@@ -47075,7 +47075,8 @@ standalone:
       ;; Like import, consumed where it stands: sento shadowing-imports a generic and
       ;; defines methods on its bare name. A compile path read them as a function of
       ;; the package's own. A shadow too, whose package then has the name for a function of
-      ;; its own, and neither where the operator is the package's own function. SBCL agrees.
+      ;; its own, and an unintern, which takes the name back. None of them where the
+      ;; operator is the package's own function. SBCL agrees.
       (defpackage :ci-si-a (:use :cl) (:export #:g #:h))
       (defgeneric ci-si-a:g (x))
       (defvar ci-si-a:h :a-h)
@@ -47097,6 +47098,11 @@ standalone:
       (use-package :ci-si-c)
       (defun area (r) (list :mine r))
       (print (list (area 3) (twice 3)))
+      (unintern 'area)
+      (import 'ci-si-c::side)
+      (unintern 'side)
+      (defun side () :mine)
+      (print (list (area 3) (eq 'area 'ci-si-c:area) (side) (eq 'side 'ci-si-c::side)))
       (shadow '(#:shadow #:import))
       (defun shadow (name) (print (list :own-shadow name)))
       (defmacro import (name) `(print (list :own-import ',name)))
@@ -47107,6 +47113,7 @@ standalone:
       ((:INT 1) :A-H)
       (T T)
       ((:MINE 3) 18)
+      (9 T :MINE NIL)
       (:OWN-SHADOW "TWICE")
       (:OWN-IMPORT CAR)
       (32 T)

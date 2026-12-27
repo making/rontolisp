@@ -250,8 +250,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   - **Trap (wasm): `_prin1_to_str` and `_princ_to_str` are not re-entrant** (one capture flag, one cursor): what
     the raw `prin1` calls must convert nothing, so no `%prin1-to-string`, no computed `%symbol-name`, no
     `string=` of a symbol. A `string=` of two strings is safe.
-  - The registry read is the final one, as the table's is: an `unuse-package` further down is not told apart. A
-    form ahead of the widening that can print makes the answer wait for it (`%pc-widened`).
+  - The registry read is the final one, as the table's is: an `unuse-package` or `unintern` further down is not
+    told apart. A form ahead of the widening that can print makes the answer wait for it (`%pc-widened`).
   - Unchanged: a program that prints no symbol `cl-user` has come to read or reaches no `prin1`, and linked
     classes (`JvmLinkage`: a class would have to agree with its host). A symbol made at run time and spelled
     nowhere that a BUILT-IN used package exports for another (`uiop`'s, whose homes are `UIOP/OS` and the like)
