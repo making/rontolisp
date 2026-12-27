@@ -232,7 +232,7 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   spellings, not call an absent renderer. Interpreter: `printControlsInEffect` is true outside
   pristine `cl-user` (`PackageResolver.currentPackageIsPristineClUser`); `princ` always takes the
   raw conversion. A program that stays in a `cl-user` it has not widened is byte-identical.
-- **A program that stays in a `cl-user` it has widened** (`use-package`, `import`, `shadowing-import`) needs no
+- **A program that stays in a `cl-user` it has widened** (`use-package`, `import`, `shadowing-import`, `shadow`) needs no
   table, no walk and no `*package*`: what `cl-user` reads is known when it compiles. `compiler/ClUserPrinter`
   (both backends, right after `resolveProgram`) gives it one function, `%pc-bare-p`, which the symbol escape of
   the raw `prin1` calls (`buildSymEscBody`, `buildSymEscGcBody`). `PackageResolver.widenedClUser` is the answer:
@@ -250,8 +250,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   - **Trap (wasm): `_prin1_to_str` and `_princ_to_str` are not re-entrant** (one capture flag, one cursor): what
     the raw `prin1` calls must convert nothing, so no `%prin1-to-string`, no computed `%symbol-name`, no
     `string=` of a symbol. A `string=` of two strings is safe.
-  - The registry read is the final one, as the table's is: an `unuse-package` further down is not told apart. A
-    form ahead of the widening that can print makes the answer wait for it (`%pc-widened`).
+  - The registry read is the final one, as the table's is: an `unuse-package` or `unintern` further down is not
+    told apart. A form ahead of the widening that can print makes the answer wait for it (`%pc-widened`).
   - Unchanged: a program that prints no symbol `cl-user` has come to read or reaches no `prin1`, and linked
     classes (`JvmLinkage`: a class would have to agree with its host). A symbol made at run time and spelled
     nowhere that a BUILT-IN used package exports for another (`uiop`'s, whose homes are `UIOP/OS` and the like)

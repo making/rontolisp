@@ -46969,16 +46969,19 @@ standalone:
   - name: a-cl-user-that-uses-a-package-prints-its-symbols-bare
     source: |
       ;; Standalone: nothing but cl-user is ever current. A symbol cl-user has come to use or
-      ;; import prints bare from then on; one an import shadows and an internal one do not. SBCL
-      ;; prints all of this, but for the package object and the last line.
-      (defpackage :ci-up-a (:use :cl) (:export #:foo #:bar #:point #:shape #:oops #:|low|))
+      ;; import prints bare from then on; one an import or a symbol of its own shadows and an
+      ;; internal one do not. SBCL prints all of this, but for the package object and the last
+      ;; line.
+      (defpackage :ci-up-a (:use :cl) (:export #:foo #:bar #:qux #:point #:shape #:oops #:|low|))
       (defpackage :ci-up-b (:use :cl) (:export #:baz #:foo #:zap))
       (defpackage :ci-up-c (:use :cl :ci-up-b) (:export #:baz #:zap))
       (print '(ci-up-a:foo ci-up-b:baz))
       (shadowing-import 'ci-up-b::bar)
+      (shadow '(bar qux))
       (use-package '(:ci-up-a :ci-up-c))
       (import 'ci-up-b::quux)
       (print 'foo)
+      (print (list 'qux 'ci-up-a:qux (eq 'bar 'ci-up-b::bar)))
       (print (list 'foo 'bar 'ci-up-a:bar 'ci-up-a::own 'baz 'quux 'ci-up-b:foo (cons 'foo 'baz) :foo '|low| #(foo "CI-UP-A:FOO")))
       (defstruct point x y)
       (defclass shape () ((side :initarg :side)))
@@ -46997,6 +47000,7 @@ standalone:
     stdout: |
       (CI-UP-A:FOO CI-UP-B:BAZ)
       FOO
+      (QUX CI-UP-A:QUX T)
       (FOO BAR CI-UP-A:BAR CI-UP-A::OWN BAZ QUUX CI-UP-B:FOO (FOO . BAZ) :FOO |low| #(FOO "CI-UP-A:FOO"))
       (#S(POINT :X FOO :Y #'BAZ) OOPS)
       (#<SHAPE FOO> #S(POINT :X CI-UP-A:BAR :Y NIL))
@@ -47070,7 +47074,9 @@ standalone:
     source: |
       ;; Like import, consumed where it stands: sento shadowing-imports a generic and
       ;; defines methods on its bare name. A compile path read them as a function of
-      ;; the package's own. SBCL agrees.
+      ;; the package's own. A shadow too, whose package then has the name for a function of
+      ;; its own, and an unintern, which takes the name back. None of them where the
+      ;; operator is the package's own function. SBCL agrees.
       (defpackage :ci-si-a (:use :cl) (:export #:g #:h))
       (defgeneric ci-si-a:g (x))
       (defvar ci-si-a:h :a-h)
@@ -47082,9 +47088,35 @@ standalone:
       (print (list (ci-si-a:g 1) h))
       (in-package :cl-user)
       (print (list (eq (find-symbol "G" :ci-si-b) 'ci-si-a:g) (eq 'ci-si-b::h 'ci-si-a:h)))
+      (defpackage :ci-si-c (:use :cl) (:export #:area #:twice))
+      (in-package :ci-si-c)
+      (defun area (r) (* r r))
+      (defun twice (r) (* 2 (area r)))
+      (defpackage :ci-si-d (:use :cl))
+      (in-package :ci-si-d)
+      (shadow '#:area)
+      (use-package :ci-si-c)
+      (defun area (r) (list :mine r))
+      (print (list (area 3) (twice 3)))
+      (unintern 'area)
+      (import 'ci-si-c::side)
+      (unintern 'side)
+      (defun side () :mine)
+      (print (list (area 3) (eq 'area 'ci-si-c:area) (side) (eq 'side 'ci-si-c::side)))
+      (shadow '(#:shadow #:import))
+      (defun shadow (name) (print (list :own-shadow name)))
+      (defmacro import (name) `(print (list :own-import ',name)))
+      (shadow "TWICE")
+      (import car)
+      (print (list (twice 4) (eq 'twice 'ci-si-c:twice)))
     stdout: |
       ((:INT 1) :A-H)
       (T T)
+      ((:MINE 3) 18)
+      (9 T :MINE NIL)
+      (:OWN-SHADOW "TWICE")
+      (:OWN-IMPORT CAR)
+      (32 T)
   - name: lone-shadowing-import
     source: |
       (print (list (shadowing-import 'ci-lone-foo) (shadowing-import 'ci-lone-foo :keyword)))

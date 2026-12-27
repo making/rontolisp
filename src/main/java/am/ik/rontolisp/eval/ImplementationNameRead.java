@@ -107,7 +107,7 @@ public final class ImplementationNameRead {
 			return form;
 		}
 		LispVal nicknamed = read.readLocalNicknames(form);
-		return directive ? nicknamed : read.readImplementationNames(nicknamed);
+		return directive && !read.callsOwnFunction(nicknamed) ? nicknamed : read.readImplementationNames(nicknamed);
 	}
 
 	private static boolean isOperator(LispSymbol op, String name) {

@@ -431,8 +431,8 @@ public final class UserMacroExpander {
 
 		/**
 		 * Runs what the macro-time resolver left of a package directive when it could not
-		 * consume it -- a computed {@code export}, still a call -- where the compile
-		 * image runs a form of its position: at compile time in a compile-time
+		 * consume it -- a call still, of a package that does not exist -- where the
+		 * compile image runs a form of its position: at compile time in a compile-time
 		 * {@code eval-when} ({@link #evalAtCompileTime}), and in a system the compile
 		 * loads ({@link #replayLibraryTopLevel}). A consumed directive left a value, not
 		 * a directive.
@@ -697,11 +697,11 @@ public final class UserMacroExpander {
 			// defmacro under (in-package P) registers its canonical qualified name and
 			// its template symbols resolve against P) and is kept verbatim for the
 			// compilers' own resolution pass (which tracks the same state itself).
-			if (isPackageDirective(form)) {
-				// One the resolver could not consume -- a computed export -- is a call,
-				// which the compile image runs where it runs any other form of the
-				// position: at compile time in a compile-time eval-when, and in a system
-				// it loads.
+			if (isPackageDirective(form) && !macroEval.packageResolver().callsOwnFunction(form)) {
+				// One the resolver could not consume -- an export from a package the
+				// program is yet to make -- is a call, which the compile image runs where
+				// it runs any other form of the position: at compile time in a
+				// compile-time eval-when, and in a system it loads.
 				runUnconsumedDirective(resolveTopLevel(form, false), compileTime);
 				emit(form);
 				return;
@@ -2042,7 +2042,8 @@ public final class UserMacroExpander {
 		if (entries.isEmpty()) {
 			return null;
 		}
-		return properList(List.of(new LispSymbol(LispNames.EXPORT),
+		// Spelled out: the section's package may have an export of its own.
+		return properList(List.of(new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, LispNames.EXPORT)),
 				properList(List.of(new LispSymbol(LispNames.QUOTE), properList(entries)))));
 	}
 
@@ -2426,18 +2427,16 @@ public final class UserMacroExpander {
 				|| LispNames.REMOVE_PACKAGE_LOCAL_NICKNAME.equals(member)) {
 			return PackageResolver.hasLiteralDesignators(cons);
 		}
+		// So does a literal call of a package function, cl's.
+		if (PackageResolver.isLiteralPackageCall(cons)) {
+			return member.equals(LispMacroExpander.clOperatorSpelling(sym));
+		}
 		// The %push-package/%pop-package markers LoadInliner brackets a loaded file with
 		// are package directives too: the macro evaluator's resolver must track their
 		// save/restore so a defmacro after a load resolves in the caller's package, and
 		// they are kept verbatim for the compilers' own resolution pass.
-		if (LispNames.SHADOWING_IMPORT.equals(member)) {
-			return PackageResolver.hasLiteralImportArguments(cons);
-		}
 		return LispNames.IN_PACKAGE.equals(member) || LispNames.DEFPACKAGE.equals(member)
-				|| LispNames.USE_PACKAGE.equals(member) || LispNames.UNUSE_PACKAGE.equals(member)
-				|| LispNames.EXPORT.equals(member) || LispNames.UNEXPORT.equals(member)
-				|| LispNames.IMPORT.equals(member) || LispNames.PUSH_PACKAGE.equals(member)
-				|| LispNames.POP_PACKAGE.equals(member);
+				|| LispNames.PUSH_PACKAGE.equals(member) || LispNames.POP_PACKAGE.equals(member);
 	}
 
 	/**

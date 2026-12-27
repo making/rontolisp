@@ -301,6 +301,9 @@ class PackageResolverTest {
 					+ " #'RONTOLISP:JSON-STRINGIFY CL:BOUNDP UIOP:GETENV))");
 		LispVal unnamed = LispReader.readFromString("(defun f (x) (quote (a . b)) (cl:quote y) (car x))");
 		assertThat(read.readImplementationNames(unnamed)).isSameAs(unnamed);
+		read.followReadPackageDirective(LispReader.readFromString("(shadow '(#:json-stringify #:car))"));
+		assertThat(read.readImplementationNames(LispReader.readFromString("(car (json-stringify json-parse))")).print())
+			.isEqualTo("(RD-LIB::CAR (JSON-STRINGIFY RONTOLISP:JSON-PARSE))");
 	}
 
 	@Test
@@ -841,6 +844,12 @@ class PackageResolverTest {
 		assertThat(resolve(resolver, "(foo)")).isEqualTo("(MYPKG:FOO)");
 		// An internal symbol stays invisible: only externals are inherited.
 		assertThat(resolve(resolver, "(bar)")).isEqualTo("(BAR)");
+		// A shadowed one gives way to the package's own, until that is uninterned.
+		assertThat(resolve(resolver, "(shadow '#:foo)")).isEqualTo("T");
+		assertThat(resolve(resolver, "(foo)")).isEqualTo("(FOO)");
+		assertThat(resolve(resolver, "(unintern 'foo)")).isEqualTo("T");
+		assertThat(resolve(resolver, "(foo)")).isEqualTo("(MYPKG:FOO)");
+		assertThat(resolve(resolver, "(unintern 'foo)")).isEqualTo("NIL");
 	}
 
 	@Test
@@ -854,6 +863,16 @@ class PackageResolverTest {
 		assertThat(resolve(resolver, "(af)")).isEqualTo("(AF)");
 		resolve(resolver, "(in-package :cpkg)");
 		assertThat(resolve(resolver, "(list (af) (bf))")).isEqualTo("(LIST (APKG:AF) (BPKG:BF))");
+		// shadow takes any string designators, and reads its symbols where it stands.
+		resolve(resolver, "(in-package :cl-user)");
+		assertThat(resolve(resolver, "(shadow '(apkg:af #:bf \"CAR\" #\\C t nil) :cpkg)")).isEqualTo("T");
+		assertThat(resolve(resolver, "(shadow \"CDR\" \"CPKG\")")).isEqualTo("T");
+		assertThat(resolve(resolver, "(list (af) (car c) (cdr t))")).isEqualTo("(LIST (AF) (CAR C) (CDR T))");
+		assertThat(resolver.shadowingSymbols("CPKG")).containsExactly("CPKG::AF", "CPKG::BF", "CPKG::C", "CPKG::CAR",
+				"CPKG::CDR", "CPKG::NIL", "CPKG::T");
+		resolve(resolver, "(in-package :cpkg)");
+		assertThat(resolve(resolver, "(list (af) (bf) (car c) (cdr t))"))
+			.isEqualTo("(LIST (CPKG::AF) (CPKG::BF) (CPKG::CAR CPKG::C) (CPKG::CDR CPKG::T))");
 	}
 
 	@Test
@@ -899,6 +918,11 @@ class PackageResolverTest {
 		assertThat(resolve(resolver, "(priv)")).isEqualTo("(PRIV)");
 		resolve(resolver, "(in-package :tgtpkg)");
 		assertThat(resolve(resolver, "(priv)")).isEqualTo("(SRCPKG::PRIV)");
+		// shadow marks a symbol that is present, imported or not, as it is.
+		assertThat(resolve(resolver, "(shadow 'priv)")).isEqualTo("T");
+		assertThat(resolve(resolver, "(priv)")).isEqualTo("(SRCPKG::PRIV)");
+		assertThat(resolve(resolver, "(cl:unintern 'srcpkg::priv :tgtpkg)")).isEqualTo("T");
+		assertThat(resolve(resolver, "(priv)")).isEqualTo("(TGTPKG::PRIV)");
 	}
 
 	@Test
@@ -1278,8 +1302,36 @@ class PackageResolverTest {
 		// FUNCTION's errors to signal (a catchable program-error, a type-error), not
 		// this pass's.
 		for (String call : List.of("(UNUSE-PACKAGE (FIND-MY-PACKAGE))", "(UNUSE-PACKAGE)",
-				"(USE-PACKAGE '(:CL . :KEYWORD))", "(EXPORT '(A . B))", "(IMPORT '(A . B))")) {
+				"(USE-PACKAGE '(:CL . :KEYWORD))", "(EXPORT '(A . B))", "(IMPORT '(A . B))", "(SHADOW (NAMES))",
+				"(SHADOW 'A (TARGET))", "(SHADOW)", "(SHADOW '(A . B))", "(SHADOW '(A 1))", "(UNINTERN (NAME))",
+				"(UNINTERN \"A\")", "(UNINTERN '(A))")) {
 			assertThat(resolve(call)).isEqualTo(call);
+		}
+		assertThatThrownBy(() -> resolve("(shadow 'a :nosuch)")).isInstanceOf(LispPackageException.class)
+			.hasMessageContaining("No such package: NOSUCH");
+	}
+
+	@Test
+	void aPackagesOwnFunctionOfAPackageOperatorsNameIsNoDirective() {
+		PackageResolver resolver = new PackageResolver();
+		resolve(resolver, "(defpackage :own-ops (:use :cl) (:shadow #:export #:import #:shadow #:shadowing-import"
+				+ " #:unexport #:unintern #:unuse-package #:use-package))");
+		resolve(resolver, "(defpackage :no-cl (:use))");
+		for (String operator : List.of("EXPORT", "IMPORT", "SHADOW", "SHADOWING-IMPORT", "UNEXPORT", "UNINTERN",
+				"UNUSE-PACKAGE", "USE-PACKAGE")) {
+			resolve(resolver, "(in-package :own-ops)");
+			assertThat(resolve(resolver, "(" + operator + " 'cl)"))
+				.isEqualTo("(OWN-OPS::" + operator + " 'OWN-OPS::CL)");
+			assertThat(resolve(resolver, "(cl:" + operator + " 'cl)")).isEqualTo("T");
+			resolve(resolver, "(in-package :no-cl)");
+			assertThat(resolve(resolver, "(" + operator + " \"CL\")")).isEqualTo("(NO-CL::" + operator + " \"CL\")");
+			resolve(resolver, "(cl:in-package :cl-user)");
+			assertThat(resolve(resolver, "(own-ops::" + operator + " 'cl)"))
+				.isEqualTo("(OWN-OPS::" + operator + " 'CL)");
+			// What an eval is handed has been read: a bare operator is cl's anywhere.
+			resolve(resolver, "(in-package :own-ops)");
+			assertThat(resolver.resolveDatum(LispReader.readFromString("(" + operator + " 'cl)")).print())
+				.isEqualTo("UNINTERN".equals(operator) ? "NIL" : "T");
 		}
 	}
 

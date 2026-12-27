@@ -19,7 +19,7 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 | `declare` / `declaim` / `proclaim` / `the` | 結果は変えない。WASM では配列の `type` 宣言が要素アクセサのエミットを誘導（モジュールが小さく速くなる）し、wasm-GC バックエンドでは関数先頭の `(optimize (speed 0))` が 2 つの速度と大きさのトレードを断つ。それ以外では解析されるだけの no-op |
 | `typep` / `subtypep` / `coerce` | リテラル（クオートされた）型指定子のみ。`coerce` の結果型は `'list` / `'vector` / `'string`（または浮動小数点型） |
 | `concatenate` | `'list` / `'vector` / `'string` のシーケンス系統を構築 |
-| `make-package` / `rename-package` / `delete-package` / `unintern` / `shadow`（ランタイム） | `make-package`、`rename-package`、`delete-package`、`packagep`、`package-nicknames`、`find-all-symbols`、`do-all-symbols`、`apropos`/`apropos-list` は利用可能（後述の二層）。`shadow` / `shadowing-import` / `unintern` はパッケージのメンバーテーブルを変更する。コンパイル済みバックエンドでメンバーテーブルを持つのはプログラム自身が作ったパッケージだけ |
+| `make-package` / `rename-package` / `delete-package` / `unintern` / `shadow`（ランタイム） | `make-package`、`rename-package`、`delete-package`、`packagep`、`package-nicknames`、`find-all-symbols`、`do-all-symbols`、`apropos`/`apropos-list` は利用可能（後述の二層）。`shadow` / `shadowing-import` / `unintern` はパッケージのメンバーテーブルを変更する。コンパイル済みバックエンドでメンバーテーブルを持つのはプログラム自身が作ったパッケージだけ（リテラルなトップレベル呼び出しはコンパイル時に効果を持つ） |
 | `eval-when` | トップレベルではフェーズの区別がなく、どの状況指定でも本体を実行する。それ以外の位置では CL と同じく `:execute` のときだけ実行する |
 | `#:name` | 普通のシンボルとして読まれ、gensym 的な新規性はない |
 | `*modules*` | コンパイルパスでは `nil`（`provide` はコンパイル時に消費される）。インタプリタでは provide されたモジュールを並べる |
@@ -153,7 +153,10 @@ CLOS は**静的なサブセット**です
 `use-package`、
 [`unuse-package`](../reference/functions/unuse-package.md)、
 [`export`](../reference/functions/export.md)、`unexport`、
-[`import`](../reference/functions/import.md) は `in-package` と同じ読み込み/
+[`import`](../reference/functions/import.md)、
+[`shadowing-import`](../reference/functions/shadowing-import.md)、
+[`shadow`](../reference/functions/shadow.md)、
+[`unintern`](../reference/functions/unintern.md) は `in-package` と同じ読み込み/
 コンパイル時ディレクティブとして存在します: リテラルなトップレベル呼び出しは
 それ以降のフォームに対して全バックエンドで効果を持ち、実行時に計算される
 呼び出しはインタープリタのみで動作します -- ただし、プログラムのコンパイル中に
@@ -186,7 +189,8 @@ CLOS は**静的なサブセット**です
 [`shadowing-import`](../reference/functions/shadowing-import.md)、
 [`unintern`](../reference/functions/unintern.md)
 はパッケージのメンバーテーブルを変更します。コンパイル済みバックエンドでは読込/compile
-時パッケージは凍結されているため、そこでは何も変えずに `t`（`unintern` は `nil`）を返します。
+時パッケージは凍結されているため、上のディレクティブにならない呼び出しは、そこでは何も変えずに
+`t`（`unintern` は `nil`）を返します。
 問い合わせ系は本物です:
 [`find-package`](../reference/functions/find-package.md)、
 [`package-name`](../reference/functions/package-name.md)、
