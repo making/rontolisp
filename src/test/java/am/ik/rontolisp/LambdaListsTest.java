@@ -315,6 +315,8 @@ class LambdaListsTest {
 		assertThat(lazy).hasSize(3);
 		assertThat(lazy.get(0)).isEqualTo(LambdaLists.runtimeDefun(LispNames.LL_KEY_CELL));
 		assertThat(lazy.get(1)).isEqualTo(LambdaLists.runtimeDefun(LispNames.LL_CHECK_KEYS));
+		// The expansion a code walker made of one spells the call and &key no more.
+		assertThat(desugar("(defun f (l) (car (%ll-key-cell l :a nil)))")).hasSize(3);
 	}
 
 	@Test

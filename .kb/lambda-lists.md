@@ -22,7 +22,9 @@ parameters"). User docs: `doc/en/reference/special-forms/defun.md`, `lambda.md`.
   `LambdaLists.runtimeDefun`: `desugarProgram` PREPENDS them to any program that spells
   `&key` anywhere -- quoted data included, because the scan may only over-approximate: the
   `flet`/`labels` and `destructuring-bind` prologues are written while the backend compiles
-  a body, long after the pass, and all they have in common is the spelling -- and the
+  a body, long after the pass, and all they have in common is the spelling -- or one of the
+  two calls, as the expansion a code walker's `macroexpand-1` made of a
+  `(destructuring-bind (&key a) ...)` does -- and the
   interpreter evaluates them on the first resolution (`LispEvaluator.resolveFunction`, beside
   the prelude hook), which is the only place that can see a lambda-creation-time expansion
   coming. The names are `PackageRegistry.CL_SYMBOLS` members so a package never qualifies
