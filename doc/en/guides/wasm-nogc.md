@@ -118,8 +118,9 @@ value:
 - A `defstruct`'s instances are made only where the program never reads one:
   a constructor and a slot write compile, their arguments evaluated, and an
   accessor's read, the predicate and the copier are refused.
-- `error` ends the call in a trap, as there is no condition here;
-  `handler-case`, `handler-bind` and `ignore-errors` are refused.
+- `error` ends the call in a trap, as there is no condition here, and its
+  message is left out of the module; `handler-case`, `handler-bind` and
+  `ignore-errors` are refused.
 
 ## Numeric model
 
