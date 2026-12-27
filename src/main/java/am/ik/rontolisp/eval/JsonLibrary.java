@@ -354,7 +354,7 @@ public final class JsonLibrary {
 		return out;
 	}
 
-	private static final String STRINGIFY_HEAD = "%JSON-STRINGIFY-HEAD";
+	private static final String STRINGIFY_HEAD = LispSymbol.memberName(HELPER_STRINGIFY_HEAD);
 
 	/** The functions a call of which goes to a helper. */
 	private static final String[] NAMES = { LispNames.JSON_PARSE, LispNames.JSON_STRINGIFY, LispNames.JSON_SPAN,
