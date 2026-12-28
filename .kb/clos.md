@@ -309,9 +309,10 @@ CPL per CLHS 4.3.5 (`computeCpl`; inconsistent local orders are an `IllegalArgum
   compilers; only defmethod bodies and `:initform` values are walked.
 
 ## Name resolution gotcha
-`defclass`/specializer class names are package-resolved; the quoted name in `(make-instance 'dog)`
-is NOT. `ClosRegistry.findClass` falls back from the exact key to a UNIQUE base-name match across
-packages; two packages defining the same class name make the bare spelling unresolvable.
+`defclass`/specializer class names are package-resolved, the quoted name in `(make-instance 'dog)` too
+(`.kb/packages.md`, "Quoted data resolves against the current package"). `ClosRegistry.findClass` still falls
+back from the exact key to the plain member, then to a UNIQUE base-name match across packages, so under a
+package with no class `thing` the name takes another package's, where SBCL signals; a struct has no fallback.
 - **A type of exactly the spelled name -- a class, an alias, a struct, a deftype
   (`ClosRegistry.isRegisteredType`) -- beats every tolerance**, in each lookup and in `makeTypeTest`
   ahead of the standard names (cxml's `sax::standard-attribute` vs `hax:standard-attribute`).
