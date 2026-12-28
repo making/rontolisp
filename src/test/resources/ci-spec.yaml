@@ -4464,18 +4464,19 @@ cases:
       (:SUITE TEST-B TEST-A "CI-APP/TESTS")
       :CL-USER
   - name: package-defmethod-specializer
-    sbcl: 'extension: string-designator type and keyword class specializer; packages are keywords (reference/packages.md)'
+    sbcl: 'extension: keyword class specializer; packages are keywords (reference/packages.md)'
     source: |
       ;; `package` is a defmethod specializer sharing the package TYPE test (a keyword
       ;; naming a registered package), and ranks ahead of keyword/symbol: rove's
       ;; find-suite pairs a (package) method with an unspecialized DESIGNATOR method
       ;; that calls find-package and recurses.
+      (deftype ci-string-designator () '(or character string symbol))
       (defvar *ci-rove-suites* (make-hash-table :test 'equal))
       (defgeneric ci-find-suite (package)
         (:method ((package package))
           (values (gethash package *ci-rove-suites*)))
         (:method (package-name)
-          (check-type package-name string-designator)
+          (check-type package-name ci-string-designator)
           (let ((package (find-package package-name)))
             (unless package (error "No package '~A' found" package-name))
             (ci-find-suite package))))
@@ -17011,11 +17012,11 @@ cases:
   # check-type tests what the literal typep tests, through the registry the compilers
   # hold: a class, a condition, a struct, a deftype, a compound holding one. A correct
   # program is not refused where typep answers an empty type deliberately (a defgeneric's
-  # dispatcher, a struct's class), and a name nothing defines stays a no-op. A class
-  # defined after the function, or a subclass after its first call, is seen: the
+  # dispatcher, a struct's class), and a name nothing defines signals, no type-error. A
+  # class defined after the function, or a subclass after its first call, is seen: the
   # interpreter's arm re-expands.
   - name: check-type-tests-what-typep-tests
-    sbcl: 'deviation: check-type skips undefined specifiers, logical-pathname takes a pathname (macros/check-type.md)'
+    sbcl: 'deviation: logical-pathname takes a pathname (macros/check-type.md)'
     source: |
       (defclass ci-ct-foo () ())
       (defclass ci-ct-sub (ci-ct-foo) ())
@@ -17053,7 +17054,9 @@ cases:
                    (ci-ct-try #p"/x" logical-pathname)))
       (print (list (ci-ct-try #\a standard-char) (ci-ct-try #\Tab standard-char)
                    (ci-ct-try (make-array '(1 1) :initial-element 0) sequence) (ci-ct-try (make-array 1) sequence)))
-      (print (list (ci-ct-try 1 ci-ct-no-such-type) (ci-ct-try 1 (or null ci-ct-no-such-type))))
+      (print (list (handler-case (ci-ct-try 1 ci-ct-no-such-type) (error () :signals))
+                   (handler-case (ci-ct-try 1 (or null ci-ct-no-such-type)) (error () :signals))
+                   (ci-ct-try nil (or null ci-ct-no-such-type))))
       (print (handler-case (let ((a "x")) (check-type a ci-ct-foo "a foo")) (error (c) (princ-to-string c))))
       (defun ci-ct-late-check (x) (check-type x ci-ct-late) :ok)
       (defclass ci-ct-late () ())
@@ -17070,7 +17073,7 @@ cases:
       (:OK :OK (1 SIMPLE-CONDITION))
       (:OK (1 GENERIC-FUNCTION) :OK :OK :OK (1 EXTENDED-CHAR) :OK)
       (:OK (#\Tab STANDARD-CHAR) (#2A((0)) SEQUENCE) :OK)
-      (:OK :OK)
+      (:SIGNALS :SIGNALS :OK)
       "The value of A is \"x\", which is not a foo."
       :OK
       :OK
@@ -22297,6 +22300,10 @@ cases:
       (print (case 'json-parse (json-parse :key) (t :none)))
       (print (flet ((json-parse (x) (list :local x))) (list (json-parse 7) (funcall #'json-parse 7))))
       (print (handler-case (error "x") (error (json-parse) (princ-to-string json-parse))))
+      ;; what a load-time-value beside such a name and a macro's call quotes is the package's
+      (defmacro lsn-same (x) x)
+      (defun lsn-quoted (x) (if x (lsn-same (load-time-value (list 'lsn-sym '(lsn-sym)))) (json-parse "1")))
+      (print (equal (lsn-quoted t) '(lsn-sym (lsn-sym))))
       (in-package #:lsn-importer)
       (print (list (json-parse "[2]") (lsn-user:json-parse "3") (parsed "4")))
       (in-package #:cl-user)
@@ -22322,6 +22329,7 @@ cases:
       :KEY
       ((:LOCAL 7) (:LOCAL 7))
       "x"
+      T
       (#(2) 3 (4 4 4))
       #(5)
       (LSN-NEVER NIL)
@@ -23885,7 +23893,6 @@ cases:
       #(0 0 124 0)
 
   - name: runtime-type-dispatch-and-symbol-designators
-    sbcl: 'implementation-dependent: typep of an undefined type specifier is undefined'
     source: |
       ;; A COMPUTED typep specifier goes through the shared %typep-runtime defun on
       ;; the compile paths (data-table dispatch; the inline per-class expansion
@@ -23902,7 +23909,7 @@ cases:
         (let ((rtd-ty 'string)) (print (typep rtd-d rtd-ty)))
         (let ((rtd-ty 'standard-object)) (print (typep rtd-d rtd-ty)))
         (let ((rtd-ty 'structure-object)) (print (typep rtd-p rtd-ty)))
-        (let ((rtd-ty 'rtd-no-such-type)) (print (typep 1 rtd-ty))))
+        (let ((rtd-ty 'rtd-no-such-type)) (print (handler-case (typep 1 rtd-ty) (error () :signals)))))
       ;; A COMPUTED error condition type with initargs goes through the shared
       ;; %error-runtime dispatch (cl-postgres' (error (get-error-type code) ...)).
       (define-condition rtd-err (error) ((code :initarg :code :reader rtd-err-code)))
@@ -23922,7 +23929,7 @@ cases:
       NIL
       T
       T
-      NIL
+      :SIGNALS
       (:CAUGHT 42)
       6
       NIL
@@ -36671,35 +36678,6 @@ cases:
                    (princ-to-string (make-dpf-set)) (princ-to-string (make-dpf-set :size 3))))
     expected: |
       ("<1,2>" "<1,9>" "#<DPF-SET of 1 element at 0>" "#<DPF-SET of 3 elements at 0>")
-  - name: package-is-a-defmethod-specializer
-    sbcl: 'deviation: packages are keywords, unknown check-type specifier unchecked (find-package.md, check-type.md)'
-    source: |
-      (defpackage :rov-suite (:use :cl))
-      (defvar *package-suites* (make-hash-table :test 'equal))
-      (defgeneric find-suite (package)
-        (:method ((package package))
-          (values (gethash package *package-suites*)))
-        (:method (package-name)
-          (check-type package-name string-designator)
-          (let ((package (find-package package-name)))
-            (unless package (error "No package '~A' found" package-name))
-            (find-suite package))))
-      (setf (gethash :rov-suite *package-suites*) "suite")
-      (print (list (find-suite :rov-suite) (find-suite "ROV-SUITE") (find-suite 'rov-suite)))
-    expected: |
-      ("suite" "suite" "suite")
-  - name: package-specializer-outranks-keyword-and-symbol
-    sbcl: 'deviation: packages are keywords (reference/packages.md); keyword is no class in CLHS'
-    source: |
-      (defpackage :psk-pkg (:use :cl))
-      (defgeneric psk-kind (x))
-      (defmethod psk-kind ((x symbol)) :symbol)
-      (defmethod psk-kind ((x keyword)) :keyword)
-      (defmethod psk-kind ((x package)) :package)
-      (defmethod psk-kind (x) :other)
-      (print (list (psk-kind :psk-pkg) (psk-kind :no-such-pkg-xyz) (psk-kind 'psk-pkg) (psk-kind 42)))
-    expected: |
-      (:PACKAGE :KEYWORD :SYMBOL :OTHER)
   - name: streamp-accepts-the-standard-output-designator
     sbcl: 'deviation: t counts as a stream (reference/functions/streamp.md)'
     source: |
@@ -39379,6 +39357,28 @@ cases:
                      (typep (make-osn-ss) (ci-osn-s::osn-dyn 'osn-ss)) (typep (ci-osn-a::make-osn-ss) (ci-osn-s::osn-dyn 'osn-ss))
                      (eq (class-of c) (find-class (ci-osn-s::osn-dyn 'osn-cc)))
                      (subtypep (ci-osn-s::osn-dyn 'osn-cc) (ci-osn-s::osn-dyn 'ci-osn-a::osn-cc)))))
+      ;; A name of a package with no type of it is neither another package's type nor, where
+      ;; the package shadows a standard one, that.
+      (defpackage :ci-osn-w (:use :cl) (:shadow #:integer))
+      (in-package :ci-osn-w)
+      (define-condition ci-osn-c::osn-oops (error) ())
+      (defmacro osn-try (form)
+        `(handler-case ,form (ci-osn-c::osn-oops () :oops) (error () :signals)))
+      (defun osn-oops () (error 'ci-osn-c::osn-oops))
+      (let ((c (make-instance 'ci-osn-c:osn)))
+        (print (list (osn-try (typep c 'osn)) (osn-try (typep c (ci-osn-s::osn-dyn 'osn)))
+                     (osn-try (typep 1 'integer)) (osn-try (typep 1 (ci-osn-s::osn-dyn 'integer)))
+                     (osn-try (typep 1 '(or cl:integer osn))) (osn-try (typep 1 (ci-osn-s::osn-dyn '(or cl:integer osn))))
+                     (osn-try (typep c '(or cl:integer osn))) (osn-try (typep c (ci-osn-s::osn-dyn '(or cl:integer osn))))))
+        (print (list (osn-try (typecase c (osn :own))) (osn-try (typecase c (standard-object :object) (osn :own)))
+                     (osn-try (handler-case (osn-oops) (osn-oops () :own)))
+                     (osn-try (handler-case (osn-oops) (error () :error) (osn-oops () :own)))
+                     (osn-try (handler-case :returned (osn-oops () :own)))))
+        (print (list (osn-try (make-instance 'osn)) (osn-try (make-instance (ci-osn-s::osn-dyn 'osn)))
+                     (osn-try (make-condition 'osn-oops)) (osn-try (make-condition (ci-osn-s::osn-dyn 'osn-oops)))
+                     (find-class 'osn nil) (find-class (ci-osn-s::osn-dyn 'osn) nil)
+                     (subtypep 'osn 'ci-osn-c:osn) (subtypep (ci-osn-s::osn-dyn 'osn) (ci-osn-s::osn-dyn 'ci-osn-c:osn)))))
+      (in-package :cl-user)
     expected: |
       (:STRUCT :STRUCT :CLASS :CLASS :OTHER)
       (T NIL NIL T T NIL NIL T)
@@ -39397,6 +39397,9 @@ cases:
       (NIL NIL T T)
       (NIL NIL T T T)
       (T NIL T NIL T NIL)
+      (:SIGNALS :SIGNALS :SIGNALS :SIGNALS T T :SIGNALS :SIGNALS)
+      (:SIGNALS :OBJECT :SIGNALS :ERROR :RETURNED)
+      (:SIGNALS :SIGNALS :SIGNALS :SIGNALS NIL NIL NIL NIL)
   - name: defclass-default-initargs
     sbcl: 'extension: %obj-ref'
     source: |
@@ -46882,7 +46885,8 @@ standalone:
       (print (list (rtta-tp 3 'rtta-octet) (rtta-tp 300 'rtta-octet) (rtta-tp 3 'rtta-buffer)
                    (rtta-tp "ab" 'rtta-str) (rtta-tp 3 'rtta-str)
                    (rtta-tp 3 (list 'or 'rtta-octet 'null)) (rtta-tp "x" (list 'or 'rtta-octet 'null))
-                   (typep 3 'rtta-octet) (rtta-tp 3 'rtta-unregistered)))
+                   (typep 3 'rtta-octet)
+                   (handler-case (rtta-tp 3 'rtta-unregistered) (error () :signals))))
       (print (list (coerce 3 (car (list 'rtta-octet)))
                    (coerce (list #\a #\b) (car (list 'rtta-str)))))
       (defpackage :rtta-pkg (:use :cl) (:export #:ext))
@@ -46890,7 +46894,7 @@ standalone:
       (deftype rtta-pkg::int () 'integer)
       (print (list (rtta-tp "a" 'rtta-pkg:ext) (rtta-tp 1 'rtta-pkg:ext) (rtta-tp 1 'rtta-pkg::int)))
     stdout: |
-      (T NIL T T NIL T NIL T NIL)
+      (T NIL T T NIL T NIL T :SIGNALS)
       (3 "ab")
       (T NIL T)
   # A compound specifier headed by a parameterized deftype is what the deftype's body

@@ -3214,8 +3214,7 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandEtypecase(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.CTYPECASE ->
 				compileExpansion(LispMacroExpander.expandCtypecase(cons, ctx.closRegistry, ctx.restartMode), ctx, tail);
-			case LispNames.TYPEP ->
-				compileExpansion(LispMacroExpander.expandTypep(cons, ctx.closRegistry, false), ctx, tail);
+			case LispNames.TYPEP -> compileExpansion(LispMacroExpander.expandTypep(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.SUBTYPEP ->
 				compileExpansion(LispMacroExpander.expandSubtypep(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.SUBTYPEP_VALID ->

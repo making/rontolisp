@@ -311,9 +311,8 @@ form may be evaluated several times, so callers bind a temp.
   `most-positive-fixnum` is 2^30-1 on wasm, so a real test would refuse `(check-type x fixnum)`
   over 2^30 there and take every library's `fixnum` arm off the values SBCL keeps on it.
 - **A standard type's name resolves BARE in a package that uses `cl`** (`CL_TYPES`), so a qualified
-  symbol of that member is the package's own type, where one is registered ([clos.md](clos.md), "Name
-  resolution gotcha"). `makeTypeTest` still takes an unregistered one for the standard type
-  (`plainTypeName`).
+  symbol of that member is the package's own type or no type's, which signals ([clos.md](clos.md), "Name
+  resolution gotcha").
 - **A collapse claims two names denote the SAME SET, so it answers `T` in both directions; an edge
   answers it one way.** `bfloat16` is an EDGE below `SINGLE-FLOAT` (`SUBTYPEP_PARENTS`), never an
   alias, because its set is EMPTY (the width lives in array storage, `.kb/bfloat16.md`). As an alias
@@ -373,20 +372,18 @@ for fill-pointer/adjustable/displaced, ...), except `STRING` for `"abc"` (SBCL:
   element type, so `type-of` answers `(SIMPLE-ARRAY CHARACTER dims)` everywhere.
 
 ## The COMPOUND half of the runtime typep dispatch
-**A computed specifier takes exactly the set a literal one does, because the compound families are
-interpreted out of the specifier VALUE by one Lisp source both dispatch shapes carry** --
-`LispMacroExpander.RUNTIME_COMPOUND_TYPEP_SOURCE`. The interpreter inlines it; the compile paths put
-it in a `%typep-compound-runtime` defun -- separate from `%typep-runtime` because of the JVM's
-16-bit branch offsets.
+**A computed specifier takes exactly the set a literal one does: on the compile paths the compound
+families are interpreted out of the specifier VALUE by one Lisp source** --
+`LispMacroExpander.RUNTIME_COMPOUND_TYPEP_SOURCE`, the `%typep-compound-runtime` defun -- separate from
+`%typep-runtime` because of the JVM's 16-bit branch offsets. The interpreter quotes the value and the
+specifier into the literal form instead ([clos.md](clos.md)).
 
-- **`%typep-runtime`'s FIRST cond arm is the `consp` route into it**, before the instance branch,
-  since an instance is an ordinary member of an `(or foo bar)` and the tag table only knows NAMES.
-- A name missing from `RUNTIME_TYPEP_BUILTINS` answers nil when computed; check it when adding a
-  type name. **An INSTANCE asks only `%typep-tag-table%`**: a built-in type some instances are of
-  needs its name on their tags there (`stream`; `function` and `compiled-function` on the funcallable
-  ones), or the compile paths answer nil where the literal type, a predicate call, answers t.
-  `subtypep` holds the same pairs in `namedSubtypep`'s class arm. ci-spec
-  `funcallable-instances-call-their-installed-function`.
+- **`%typep-runtime`'s FIRST cond arm is the `consp` route into it**; then `nil` and `t`, an arm each
+  distinct test of a built-in name (names of one test share it), the `%typep-tag-table%` scan, whose
+  miss signals. A built-in type some instances are of (`stream`, `function`) is its arm's, a predicate
+  call, and has no row.
+- **A name missing from both signals when computed**: a type name added joins `RUNTIME_TYPEP_BUILTINS`,
+  or is one the dispatch tests where the program quotes it (`isRareTypeName`).
 - Size: it reaches the generic array accessors and `funcall`: `hello-clack` Worker
   (`--no-wasi --optimize=size`) +5.2% raw / +5.9% gzipped, ~half the ARRAY arm; no computed
   `typep` -> byte-identical. **Trigger: if a Worker row needs the bytes back, move the array arm
@@ -403,7 +400,7 @@ metaobject normalization that turns a class object into a name.
   normalizing first would reorder the reading.
 - **The table carries only the aliases the program SPELLS** (`narrowedDeftypeAliases`): unnarrowed
   it cost array-operations +10.7% (the alias NAMES), narrowed +1.9%.
-- Not covered: a designator built at run time out of characters answers `nil` on the compile paths
+- Not covered: a designator built at run time out of characters names no type on the compile paths
   (the interpreter resolves it).
 - **Every reader of an ELEMENT type resolves it, an alias or a parameterized `(name args...)`,
   literal or computed**: `make-array`, the sequence constructors, `typep`, `subtypep`. A computed

@@ -474,6 +474,10 @@ Every other token stays as written for the resolution. Nothing is minted, and a 
 same, so it runs three times: where `LoadInliner` reads a form (its own passes match `load-system`,
 `make-pathname`), first in `expand` (the programs of the other front ends) and once the macros are expanded
 (a package a macro makes). A program with no package directive comes back the same list.
+- **Each walk keeps its own copies** of the quoted data and `load-time-value` forms a program shares
+  (`PackageResolver.Copies`): the macro pass reads a form this way on the resolver that then resolves it
+  (`asReadIn`), and one map handed `(load-time-value (find-class 'root-specializer))` on unresolved.
+  ci-spec `a-library-spliced-by-name-however-a-package-reaches-it`.
 - **A pass that rewrites what it matches compares the whole name**, `cl:`-qualified or bare:
   `LispSymbol.unqualifiedName()` takes `P::BOUNDP` for `boundp`.
 - It follows the literal directives in order (`followReadPackageDirective`). A used package it has no

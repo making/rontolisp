@@ -13,6 +13,8 @@
 - 呼び出し箇所が結局標準の演算子にコンパイルされる `COMMON-LISP` 関数の `defun`
 - リテラルの制御文字列が不正か、呼び出しの引数を超えて読む `format`、`error`、`warn`、`signal`。
   呼び出しがそこまで進むとエラーを通知します
+- [`typep`](../reference/macros/typep.md)、`typecase`、`check-type`、`handler-case` の節に書いた、
+  型を表さないリテラルの型指定子。値を調べるときにエラーを通知します
 - `--no-wasi` モジュールのロード中に到達するプリミティブ、war が無視する `http-handler` の
   ポート、そして `--warn-java-reflection` 指定時の、実行時リフレクションに残る `java:` 呼び出し
 - マクロが展開中に呼ぶ `(warn ...)`。位置はマクロ呼び出しです。`style-warning` は代わりに

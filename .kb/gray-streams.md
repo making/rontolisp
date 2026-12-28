@@ -302,14 +302,10 @@ VALUE (`.kb/read-load-streams.md`).
 - **The interpreter does NOT lower the call form**: a lowering bakes the tags at expansion, before
   the argument runs, and the argument may be what loads the class (the composite prelude classes
   load on the constructor's first CALL). Pin: `CompositeStreampFixture`.
-- **A COMPUTED type specifier needs BOTH halves of the runtime typep machinery** (`.kb/clos.md`):
-  `STREAM` in `RUNTIME_TYPEP_BUILTINS` AND a row in `%typep-tag-table%` -- `%typep-runtime` tests
-  `%obj-p` FIRST.
 - **The stream SUBTYPE names answer computed as they do literally** (`RUNTIME_TYPEP_STREAM_NAMES`,
-  kept out of `RUNTIME_TYPEP_BUILTINS`: a non-instance arm would be dead code, and that list seeds
-  the `subtypep` universe). `file-stream`/`string-stream` share the `%STREAM` tag, so their `KIND`
-  test is the table scan's RESULT form (`streamKindFallback`). Gated on the program SPELLING the
-  name; `get-output-stream-string`'s expansion spells `STRING-STREAM`. Pin:
+  kept out of `RUNTIME_TYPEP_BUILTINS`: that list seeds the `subtypep` universe), by the literal test
+  as an arm of the dispatch. Gated on the program SPELLING the name; `get-output-stream-string`'s
+  expansion spells `STRING-STREAM`. Pin:
   `ComputedStreamTypepFixture`.
 - **`type-of`/`class-of` name a built-in stream by its STANDARD class, and `subtypep` places the
   subtypes below `stream`**. The ONE dispatch is `%class-designator` (interpreter

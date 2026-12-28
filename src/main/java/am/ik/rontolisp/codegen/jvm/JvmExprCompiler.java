@@ -2695,8 +2695,8 @@ final class JvmExprCompiler {
 				compileExpansion(cons, LispMacroExpander.expandEtypecase(cons, ctx.closRegistry), ctx, className);
 			case LispNames.CTYPECASE -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandCtypecase(cons, ctx.closRegistry, ctx.restartMode), ctx, className);
-			case LispNames.TYPEP -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandTypep(cons, ctx.closRegistry, false), ctx, className);
+			case LispNames.TYPEP ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandTypep(cons, ctx.closRegistry), ctx, className);
 			case LispNames.SUBTYPEP ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandSubtypep(cons, ctx.closRegistry), ctx, className);
 			case LispNames.SUBTYPEP_VALID -> JvmExprCompiler

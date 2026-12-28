@@ -9490,9 +9490,9 @@ class JvmLispCompilerTest {
 				  (let ((ty 'string)) (print (typep d ty)))
 				  (let ((ty 'standard-object)) (print (typep d ty)))
 				  (let ((ty 'structure-object)) (print (typep p ty)))
-				  (let ((ty 'no-such-type)) (print (typep 1 ty)))
+				  (let ((ty 'no-such-type)) (print (handler-case (typep 1 ty) (error () :signals))))
 				  (let ((ty t)) (print (typep 1 ty))))
-				""")).isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nT");
+				""")).isEqualTo("T\nT\nT\nT\nNIL\nT\nT\n:SIGNALS\nT");
 	}
 
 	@Test
@@ -16460,8 +16460,8 @@ class JvmLispCompilerTest {
 				(print (list (tp 3 'octet) (tp 300 'octet) (tp 3 'byte-buffer) (tp "ab" 'str) (tp 3 'str)
 				             (tp 3 (list 'or 'octet 'null)) (tp "x" (list 'or 'octet 'null))
 				             (coerce 3 (car (list 'octet))) (coerce (list #\\a #\\b) (car (list 'str)))
-				             (typep 3 'octet) (tp 3 'no-such-type)))
-				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T NIL)");
+				             (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))))
+				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS)");
 	}
 
 	@Test

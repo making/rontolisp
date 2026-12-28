@@ -582,10 +582,10 @@ public final class ClosRegistry {
 	 */
 	private void seedStandardSlotDefinitionClass(String name, String parent) {
 		this.seededClassKeys.add(normalize(name));
-		ClassInfo parentInfo = java.util.Objects.requireNonNull(this.classes.get(parent));
+		ClassInfo parentInfo = java.util.Objects.requireNonNull(this.classes.get(normalize(parent)));
 		java.util.Set<String> ancestors = new java.util.LinkedHashSet<>(parentInfo.ancestors());
-		ancestors.add(STANDARD_SLOT_DEFINITION_NAME);
-		ancestors.add(name);
+		ancestors.add(normalize(STANDARD_SLOT_DEFINITION_NAME));
+		ancestors.add(normalize(name));
 		registerClass(new ClassInfo(name, List.of(STANDARD_SLOT_DEFINITION_NAME, parent),
 				List.of(name, STANDARD_SLOT_DEFINITION_NAME, parent, SLOT_DEFINITION_NAME), List.of(),
 				parentInfo.slots(), java.util.Set.copyOf(ancestors)));
@@ -1246,37 +1246,65 @@ public final class ClosRegistry {
 	 */
 	public static final String CLASS_NAME = "CLASS";
 
+	/** The {@code closer-mop} symbol naming {@link #SLOT_DEFINITION_NAME}. */
+	public static final String SLOT_DEFINITION = "SLOT-DEFINITION";
+
+	/** The {@code closer-mop} symbol naming {@link #DIRECT_SLOT_DEFINITION_NAME}. */
+	public static final String DIRECT_SLOT_DEFINITION = "DIRECT-SLOT-DEFINITION";
+
+	/** The {@code closer-mop} symbol naming {@link #EFFECTIVE_SLOT_DEFINITION_NAME}. */
+	public static final String EFFECTIVE_SLOT_DEFINITION = "EFFECTIVE-SLOT-DEFINITION";
+
+	/** The {@code closer-mop} symbol naming {@link #STANDARD_SLOT_DEFINITION_NAME}. */
+	public static final String STANDARD_SLOT_DEFINITION = "STANDARD-SLOT-DEFINITION";
+
 	/**
-	 * The seeded root of the slot-definition metaobjects; it declares every slot the two
-	 * standard classes carry. Slot order: name, initargs, initform, type, readers,
-	 * initfunction (appended 2026-08-03; nil except on driver-built definitions), writers
-	 * (appended 2026-10-30; filled on direct slot definitions only), allocation (appended
-	 * 2026-11-01), %location (appended 2026-11-05; the slot's index in an instance,
-	 * filled on effective slot definitions only).
+	 * The {@code closer-mop} symbol naming {@link #STANDARD_DIRECT_SLOT_DEFINITION_NAME}.
 	 */
-	public static final String SLOT_DEFINITION_NAME = "SLOT-DEFINITION";
+	public static final String STANDARD_DIRECT_SLOT_DEFINITION = "STANDARD-DIRECT-SLOT-DEFINITION";
+
+	/**
+	 * The {@code closer-mop} symbol naming
+	 * {@link #STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME}.
+	 */
+	public static final String STANDARD_EFFECTIVE_SLOT_DEFINITION = "STANDARD-EFFECTIVE-SLOT-DEFINITION";
+
+	/**
+	 * The seeded root of the slot-definition metaobjects, which like its descendants is
+	 * registered under its {@code closer-mop} name, no symbol of {@code cl}; it declares
+	 * every slot the two standard classes carry. Slot order: name, initargs, initform,
+	 * type, readers, initfunction (appended 2026-08-03; nil except on driver-built
+	 * definitions), writers (appended 2026-10-30; filled on direct slot definitions
+	 * only), allocation (appended 2026-11-01), %location (appended 2026-11-05; the slot's
+	 * index in an instance, filled on effective slot definitions only).
+	 */
+	public static final String SLOT_DEFINITION_NAME = LispNames.CLOSER_MOP_PKG + ":" + SLOT_DEFINITION;
 
 	/** The slot-less class every direct slot definition is a {@code typep} of. */
-	public static final String DIRECT_SLOT_DEFINITION_NAME = "DIRECT-SLOT-DEFINITION";
+	public static final String DIRECT_SLOT_DEFINITION_NAME = LispNames.CLOSER_MOP_PKG + ":" + DIRECT_SLOT_DEFINITION;
 
 	/** The slot-less class every effective slot definition is a {@code typep} of. */
-	public static final String EFFECTIVE_SLOT_DEFINITION_NAME = "EFFECTIVE-SLOT-DEFINITION";
+	public static final String EFFECTIVE_SLOT_DEFINITION_NAME = LispNames.CLOSER_MOP_PKG + ":"
+			+ EFFECTIVE_SLOT_DEFINITION;
 
 	/** The slot-less class both standard slot definitions are a {@code typep} of. */
-	public static final String STANDARD_SLOT_DEFINITION_NAME = "STANDARD-SLOT-DEFINITION";
+	public static final String STANDARD_SLOT_DEFINITION_NAME = LispNames.CLOSER_MOP_PKG + ":"
+			+ STANDARD_SLOT_DEFINITION;
 
 	/**
 	 * The seeded direct-slot-definition class a user metaclass protocol subclasses
 	 * (postmodern's {@code direct-column-slot}), and what {@code class-direct-slots}
 	 * answers. Layout: {@link #SLOT_DEFINITION_NAME}'s.
 	 */
-	public static final String STANDARD_DIRECT_SLOT_DEFINITION_NAME = "STANDARD-DIRECT-SLOT-DEFINITION";
+	public static final String STANDARD_DIRECT_SLOT_DEFINITION_NAME = LispNames.CLOSER_MOP_PKG + ":"
+			+ STANDARD_DIRECT_SLOT_DEFINITION;
 
 	/**
 	 * The seeded effective-slot-definition class {@link #classMetaobject} builds the
 	 * {@code class-slots} entries from. Layout: {@link #SLOT_DEFINITION_NAME}'s.
 	 */
-	public static final String STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME = "STANDARD-EFFECTIVE-SLOT-DEFINITION";
+	public static final String STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME = LispNames.CLOSER_MOP_PKG + ":"
+			+ STANDARD_EFFECTIVE_SLOT_DEFINITION;
 
 	/** The {@code %obj-ref} index of a slot definition's {@code %location}. */
 	private static final int SLOT_DEFINITION_LOCATION_INDEX = 8;
@@ -1438,11 +1466,13 @@ public final class ClosRegistry {
 		return Map.copyOf(index);
 	}
 
-	/** The classes {@link #ensureMopClassesSeeded()} registers, in seeding order. */
+	/**
+	 * The member names of the classes {@link #ensureMopClassesSeeded()} registers, in
+	 * seeding order.
+	 */
 	private static final List<String> MOP_BASE_CLASS_NAMES = List.of(CLASS_NAME, STANDARD_CLASS_NAME,
-			BUILT_IN_CLASS_NAME, SLOT_DEFINITION_NAME, DIRECT_SLOT_DEFINITION_NAME, EFFECTIVE_SLOT_DEFINITION_NAME,
-			STANDARD_SLOT_DEFINITION_NAME, STANDARD_DIRECT_SLOT_DEFINITION_NAME,
-			STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME);
+			BUILT_IN_CLASS_NAME, SLOT_DEFINITION, DIRECT_SLOT_DEFINITION, EFFECTIVE_SLOT_DEFINITION,
+			STANDARD_SLOT_DEFINITION, STANDARD_DIRECT_SLOT_DEFINITION, STANDARD_EFFECTIVE_SLOT_DEFINITION);
 
 	/**
 	 * Whether the name (a package-stripped member spelling) is one of the seeded MOP base
@@ -3354,12 +3384,16 @@ public final class ClosRegistry {
 
 	/**
 	 * Whether a value is a class metaobject made at RUN time: a class metaobject that
-	 * {@code find-class} does not answer for its own name (an anonymous one included).
+	 * {@code find-class} does not answer for its own name (an anonymous one included). A
+	 * compile path's registry, which has no {@link #classMissLoader}, answers for none: a
+	 * class object in a form it reads is the one the read-time evaluator's
+	 * {@code find-class} gave.
 	 * @param value the value
 	 * @return {@code true} for such a metaobject
 	 */
 	public boolean isDynamicClassMetaobject(LispVal value) {
-		if (!(value instanceof LispInstance inst) || inst.slotCount() == 0 || !isClassMetaobject(inst)) {
+		if (this.classMissLoader == null || !(value instanceof LispInstance inst) || inst.slotCount() == 0
+				|| !isClassMetaobject(inst)) {
 			return false;
 		}
 		LispInstance registered = null;
@@ -3590,20 +3624,6 @@ public final class ClosRegistry {
 	}
 
 	/**
-	 * {@link #uniqueByMember}'s answers, keyed by member name: the one package-qualified
-	 * class of that member, or an empty optional when two packages define it. Built on
-	 * first use and dropped by every {@link #registerClass}; without it each miss of
-	 * {@link #findClass} scanned every class, which the runtime-subtypep table (a lookup
-	 * per pair of its universe) turned into minutes on a program the size of mito. An
-	 * index is never mutated once published, so interpreter threads that only LOOK UP
-	 * classes stay as safe as they were over the plain maps.
-	 */
-	private volatile @Nullable Map<String, java.util.Optional<ClassInfo>> classesByMember;
-
-	/** {@link #classesByMember}'s twin over the alias table, dropped by every alias. */
-	private volatile @Nullable Map<String, java.util.Optional<String>> aliasesByMember;
-
-	/**
 	 * Whether the compile paths have already emitted the class metaobject table from this
 	 * registry (see {@code LispMacroExpander.classMetaTableForms}). A registration after
 	 * that point can no longer reach the emitted program, so {@link #registerClassAlias}
@@ -3701,7 +3721,6 @@ public final class ClosRegistry {
 					+ "compile time, so an alias registered from inside a function body would not exist at run time");
 		}
 		this.classAliases.put(key, new ClassAlias(alias, canonical));
-		this.aliasesByMember = null;
 	}
 
 	/**
@@ -3739,14 +3758,7 @@ public final class ClosRegistry {
 	 * @return the constant's literal value, or null
 	 */
 	@Nullable public LispVal findConstant(String name) {
-		LispVal exact = this.constants.get(normalize(name));
-		if (exact != null) {
-			return exact;
-		}
-		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn) {
-			return this.constants.get(qn.member());
-		}
-		return null;
+		return this.constants.get(normalize(name));
 	}
 
 	/**
@@ -3774,10 +3786,6 @@ public final class ClosRegistry {
 	 */
 	@Nullable public LispVal findDeftype(String name) {
 		Deftype found = this.deftypes.get(normalize(name));
-		if (found == null && PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn
-				&& !isRegisteredType(name)) {
-			found = this.deftypes.get(qn.member());
-		}
 		return found == null ? null : found.expansion();
 	}
 
@@ -3818,15 +3826,6 @@ public final class ClosRegistry {
 	 */
 	public void setDeftypeExpander(java.util.function.Function<LispCons, @Nullable LispVal> expander) {
 		this.deftypeExpander = expander;
-	}
-
-	/**
-	 * Whether a compound specifier can expand through an installed evaluator, which is
-	 * what a run-time {@code typep} designator needs on the interpreter.
-	 * @return true when an expander is installed
-	 */
-	public boolean expandsDeftypeSpecifiers() {
-		return this.deftypeExpander != null;
 	}
 
 	/**
@@ -4205,19 +4204,10 @@ public final class ClosRegistry {
 		return key == null ? null : this.structAncestors.get(key);
 	}
 
-	// The registry key of the struct a name designates: its exact key, else the qualified
-	// spelling's member when a struct holds that plain key and no other type the exact
-	// one.
+	// The registry key of the struct a name is.
 	@Nullable private String structKey(String name) {
 		String key = normalize(name);
-		if (this.structTags.containsKey(key)) {
-			return key;
-		}
-		if (PackageRegistry.splitQualified(name) instanceof PackageRegistry.QualifiedName qn
-				&& this.structTags.containsKey(qn.member()) && !isRegisteredType(name)) {
-			return qn.member();
-		}
-		return null;
+		return this.structTags.containsKey(key) ? key : null;
 	}
 
 	/**
@@ -4456,13 +4446,10 @@ public final class ClosRegistry {
 	}
 
 	/**
-	 * Looks up a class by name. Single- and double-colon spellings match; an unqualified
-	 * name additionally matches a UNIQUELY-named class of any package, because quoted
-	 * class names ({@code (make-instance 'dog)}) are not package-resolved while
-	 * {@code defclass} names are (two packages defining the same class name make the bare
-	 * spelling unresolvable -- qualify it). A miss consults the
-	 * {@link #classMissLoader(java.util.function.Predicate) class-miss loader} before
-	 * answering null.
+	 * Looks up a class by name, its own or a {@code (setf find-class)} alias. Single- and
+	 * double-colon spellings match; another package's class of the same member never
+	 * does. A miss consults the {@link #classMissLoader(java.util.function.Predicate)
+	 * class-miss loader} before answering null.
 	 * @param name the class name as spelled
 	 * @return the class, or null
 	 */
@@ -4478,8 +4465,7 @@ public final class ClosRegistry {
 	}
 
 	/**
-	 * Looks up a class by its exact name only, with none of {@link #findClass}'s package
-	 * tolerance.
+	 * Looks up a class by its own name, neither an alias nor the class-miss loader asked.
 	 * @param name the class name as spelled
 	 * @return the class registered under that name, or null
 	 */
@@ -4488,9 +4474,8 @@ public final class ClosRegistry {
 	}
 
 	/**
-	 * Whether a type is registered under exactly this name -- a class, an alias of one, a
-	 * struct or a {@code deftype} -- with none of the lookups' package tolerance, which
-	 * is for a name no type holds: such a name designates that type alone.
+	 * Whether a type is registered under this name: a class, an alias of one, a struct or
+	 * a {@code deftype}.
 	 * @param name the type name as spelled
 	 * @return whether the name is a registered type's own
 	 */
@@ -4501,27 +4486,13 @@ public final class ClosRegistry {
 	}
 
 	/**
-	 * The registered types of a package that are named as a standard type.
-	 * @return their registry keys
+	 * Whether a name is a standard type's or one of rontolisp's own that a registry need
+	 * hold no entry of.
+	 * @param standardName the name as {@link LispSymbol#standardTypeName()} reads it
+	 * @return whether it names such a type
 	 */
-	public List<String> ownTypesNamedAsStandard() {
-		return java.util.stream.Stream
-			.of(this.classes.keySet(), this.structTags.keySet(), this.deftypes.keySet(), this.classAliases.keySet())
-			.flatMap(Set::stream)
-			.filter(key -> PackageRegistry.splitQualified(key) instanceof PackageRegistry.QualifiedName qn
-					&& UNREGISTERED_TYPE_NAMES.contains(qn.member()))
-			.distinct()
-			.toList();
-	}
-
-	/**
-	 * Whether a bare name is a type's own, a standard type's or a registered one's: no
-	 * other package's type of that member answers to it.
-	 * @param member the package-stripped name
-	 * @return whether the bare name designates a type of its own
-	 */
-	public boolean isTypeName(String member) {
-		return UNREGISTERED_TYPE_NAMES.contains(member) || isRegisteredType(member);
+	public static boolean namesUnregisteredType(String standardName) {
+		return UNREGISTERED_TYPE_NAMES.contains(standardName);
 	}
 
 	/**
@@ -4536,103 +4507,13 @@ public final class ClosRegistry {
 	}
 
 	@Nullable private ClassInfo lookupClass(String name) {
-		ClassInfo exact = this.classes.get(normalize(name));
-		if (exact != null) {
-			return exact;
-		}
-		// A defstruct or deftype of exactly this name is the type it designates: the
-		// tolerant fallbacks below are for a name nothing registered answers, and would
-		// hand it another package's class of the same member.
 		String key = normalize(name);
-		if (isRegisteredType(name) && !this.classAliases.containsKey(key)) {
-			return null;
+		ClassInfo own = this.classes.get(key);
+		if (own != null) {
+			return own;
 		}
-		// A (setf find-class) alias resolves to its target's class -- checked before the
-		// package-tolerant fallbacks below, so an alias never loses to an unrelated
-		// same-member class in another package.
-		ClassInfo aliased = aliasTarget(name);
-		if (aliased != null) {
-			return aliased;
-		}
-		String member = plainNameOf(name);
-		if (!member.equals(name)) {
-			// A qualified spelling also matches a class registered under the plain name:
-			// the built-in condition hierarchy is package-less, while the resolver
-			// qualifies non-CL-symbol names (e.g. pkg::program-error) inside a package.
-			ClassInfo plain = this.classes.get(member);
-			if (plain != null) {
-				return plain;
-			}
-		}
-		// ... and, failing that, a class of the same MEMBER name registered in another
-		// package, when that match is unique. A condition type named in one package but
-		// defined in a sibling (cl-postgres names cl-postgres-error's protocol-violation
-		// unqualified) would otherwise have no layout at all, which is a COMPILE error on
-		// the JVM/WASM backends while the interpreter resolves it at signal time.
-		return uniqueByMember(member);
-	}
-
-	// The class an alias names, with the same package tolerance findClass gives a class
-	// name: an exact spelling first, then the qualified spelling's member, then a
-	// UNIQUE member match over the alias table (a quoted alias name is not
-	// package-resolved, exactly like a quoted class name).
-	@Nullable private ClassInfo aliasTarget(String name) {
-		if (this.classAliases.isEmpty()) {
-			return null;
-		}
-		ClassAlias alias = this.classAliases.get(normalize(name));
-		if (alias == null) {
-			alias = this.classAliases.get(plainNameOf(name));
-		}
-		String canonical = alias != null ? alias.target() : uniqueAliasByMember(plainNameOf(name));
-		// The target was canonicalized at registration time, so this is a plain lookup --
-		// never a recursion back through findClass.
-		return canonical == null ? null : this.classes.get(canonical);
-	}
-
-	// The one alias whose member name matches, or null when none does (or when the match
-	// is ambiguous) -- uniqueByMember's twin over the alias table.
-	@Nullable private String uniqueAliasByMember(String member) {
-		if (UNREGISTERED_TYPE_NAMES.contains(member)) {
-			return null;
-		}
-		Map<String, java.util.Optional<String>> index = this.aliasesByMember;
-		if (index == null) {
-			index = new java.util.HashMap<>();
-			for (ClassAlias alias : this.classAliases.values()) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(alias.name());
-				if (qn != null) {
-					index.merge(qn.member(), java.util.Optional.of(alias.target()),
-							(first, second) -> java.util.Optional.empty());
-				}
-			}
-			this.aliasesByMember = index;
-		}
-		java.util.Optional<String> found = index.get(member);
-		return found == null ? null : found.orElse(null);
-	}
-
-	// The one registered class whose member name matches, or null when none does, when
-	// two packages define the name (an ambiguous match must stay unresolved) or when it
-	// is a standard type's (coalton defines Pathname, Vector and Symbol classes).
-	@Nullable private ClassInfo uniqueByMember(String member) {
-		if (UNREGISTERED_TYPE_NAMES.contains(member)) {
-			return null;
-		}
-		Map<String, java.util.Optional<ClassInfo>> index = this.classesByMember;
-		if (index == null) {
-			index = new java.util.HashMap<>();
-			for (ClassInfo candidate : this.classes.values()) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(candidate.name());
-				if (qn != null) {
-					index.merge(qn.member(), java.util.Optional.of(candidate),
-							(first, second) -> java.util.Optional.empty());
-				}
-			}
-			this.classesByMember = index;
-		}
-		java.util.Optional<ClassInfo> found = index.get(member);
-		return found == null ? null : found.orElse(null);
+		ClassAlias alias = this.classAliases.get(key);
+		return alias == null ? null : this.classes.get(alias.target());
 	}
 
 	/**
@@ -4902,7 +4783,6 @@ public final class ClosRegistry {
 			}
 		}
 		this.hierarchyVersion++;
-		this.classesByMember = null;
 		this.descendantStructTagsMemo.clear();
 		placesMoved();
 	}
@@ -5614,7 +5494,6 @@ public final class ClosRegistry {
 					Set.copyOf(merged));
 		}
 		this.classes.put(key, info);
-		this.classesByMember = null;
 		this.descendantStructTagsMemo.clear();
 		// A redefinition outdates the memoized metaobject; descendants keep theirs
 		// (their slot lists are unchanged -- redefinition does not propagate in the

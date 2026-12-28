@@ -14,6 +14,9 @@ line on standard error, at the position of the form:
   operator anyway
 - a `format`, `error`, `warn` or `signal` whose literal control string is malformed or
   reads past the call's arguments, which signals an error if the call gets that far
+- a literal type specifier no type has, in [`typep`](../reference/macros/typep.md),
+  `typecase`, `check-type` or a `handler-case` clause, which signals an error where a value
+  is tested against it
 - a primitive a `--no-wasi` module reaches while it loads, an `http-handler` port a war
   ignores, and, with `--warn-java-reflection`, a `java:` call left to run-time reflection
 - a `(warn ...)` a macro calls while it expands, placed at the macro call. A

@@ -843,16 +843,16 @@ public final class PackageRegistry {
 			LispNames.VALIDATE_SUPERCLASS, LispNames.DIRECT_SLOT_DEFINITION_CLASS,
 			LispNames.EFFECTIVE_SLOT_DEFINITION_CLASS, LispNames.COMPUTE_EFFECTIVE_SLOT_DEFINITION,
 			LispNames.FINALIZE_INHERITANCE, LispNames.ENSURE_CLASS_USING_CLASS,
-			ClosRegistry.STANDARD_DIRECT_SLOT_DEFINITION_NAME, ClosRegistry.STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME,
+			ClosRegistry.STANDARD_DIRECT_SLOT_DEFINITION, ClosRegistry.STANDARD_EFFECTIVE_SLOT_DEFINITION,
 			// The mito-era accessors: readers/initfunction on slot
 			// definitions, direct slots/subclasses on class metaobjects.
 			LispNames.SLOT_DEFINITION_READERS, LispNames.SLOT_DEFINITION_INITFUNCTION, LispNames.CLASS_DIRECT_SLOTS,
 			LispNames.CLASS_DIRECT_SUBCLASSES,
 			// The slot-definition class hierarchy (access dispatches on these) and the
 			// remaining slot-definition readers.
-			ClosRegistry.SLOT_DEFINITION_NAME, ClosRegistry.DIRECT_SLOT_DEFINITION_NAME,
-			ClosRegistry.EFFECTIVE_SLOT_DEFINITION_NAME, ClosRegistry.STANDARD_SLOT_DEFINITION_NAME,
-			LispNames.SLOT_DEFINITION_WRITERS, LispNames.SLOT_DEFINITION_INITFORM, LispNames.SLOT_DEFINITION_ALLOCATION,
+			ClosRegistry.SLOT_DEFINITION, ClosRegistry.DIRECT_SLOT_DEFINITION, ClosRegistry.EFFECTIVE_SLOT_DEFINITION,
+			ClosRegistry.STANDARD_SLOT_DEFINITION, LispNames.SLOT_DEFINITION_WRITERS,
+			LispNames.SLOT_DEFINITION_INITFORM, LispNames.SLOT_DEFINITION_ALLOCATION,
 			// Direct slot storage (McCLIM's dynamic slots).
 			LispNames.SLOT_DEFINITION_LOCATION, LispNames.STANDARD_INSTANCE_ACCESS,
 			LispNames.FUNCALLABLE_STANDARD_INSTANCE_ACCESS,
