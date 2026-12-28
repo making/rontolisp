@@ -15,6 +15,11 @@ public final class UnpackedData {
 
 	private static final int SEC_DATA = 11;
 
+	/** Of a component: a core module, and a component. */
+	private static final int SEC_CORE_MODULE = 1;
+
+	private static final int SEC_COMPONENT = 4;
+
 	/** Past a linear memory's 4 GiB a stream is not one this pack wrote. */
 	private static final int MAX_IMAGE = 1 << 30;
 
@@ -22,28 +27,42 @@ public final class UnpackedData {
 	}
 
 	/**
-	 * The module's bytes, followed by its last passive data segment decoded from the LZ4
-	 * sequences {@link WasmDataPack} writes where they decode as such: the packed segment
-	 * is the last one. Only the LZ4 stream is read, which every level but the size levels
+	 * The module's bytes, its last passive data segment decoded from the LZ4 sequences
+	 * {@link WasmDataPack} writes where they decode as such: the packed segment is the
+	 * last one. Only the LZ4 stream is read, which every level but the size levels
 	 * ({@code --optimize=size}, {@code --optimize=closed}) packs with.
-	 * @param module a finished core module
-	 * @return the module's bytes, and its packed data unpacked
+	 * @param module a finished core module, or a component
+	 * @return the module's bytes with its packed data unpacked; a component's, followed
+	 * by those of each core module in it
 	 */
 	public static byte[] of(byte[] module) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		out.writeBytes(module);
+		if (module[6] != 0) {
+			out.writeBytes(module);
+			for (Section section : WasmSections.parseSections(module)) {
+				if (section.id() == SEC_CORE_MODULE || section.id() == SEC_COMPONENT) {
+					out.writeBytes(of(section.payload()));
+				}
+			}
+			return out.toByteArray();
+		}
 		@Nullable Section data = WasmSections.find(WasmSections.parseSections(module), SEC_DATA);
-		if (data == null) {
-			return out.toByteArray();
-		}
-		List<DataPackSegments.Segment> segments = DataPackSegments.parseData(data.payload());
+		List<DataPackSegments.Segment> segments = data == null ? null : DataPackSegments.parseData(data.payload());
 		if (segments == null || segments.isEmpty() || segments.getLast().active()) {
-			return out.toByteArray();
+			return module;
 		}
-		byte @Nullable [] image = decode(segments.getLast().bytes());
-		if (image != null) {
-			out.writeBytes(image);
+		byte[] stream = segments.getLast().bytes();
+		byte @Nullable [] image = decode(stream);
+		if (image == null) {
+			return module;
 		}
+		int at = module.length - stream.length;
+		while (!Arrays.equals(module, at, at + stream.length, stream, 0, stream.length)) {
+			at--;
+		}
+		out.write(module, 0, at);
+		out.writeBytes(image);
+		out.write(module, at + stream.length, module.length - at - stream.length);
 		return out.toByteArray();
 	}
 

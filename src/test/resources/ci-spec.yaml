@@ -19441,6 +19441,30 @@ cases:
       (defun cwn-twice () 1)
       (defun cwn-twice () 2)
       (print (list (cwn-twice) (funcall (intern "CWN-TWICE"))))
+      ;; Definitions with nothing running between them: each takes back what was written of
+      ;; its own name, and what was written of a name defined ahead of them, or of one still
+      ;; to come, stays. A variable's value that reads, writes or calls a function comes
+      ;; between two of them.
+      (defun cwn-mark (tag &rest names)
+        (mapc (lambda (name) (cwn-install name (lambda () (list tag name)))) names))
+      (defun cwn-kept () :old)
+      (cwn-mark :ahead 'cwn-kept 'cwn-run-a 'cwn-run-b 'cwn-run-c 'cwn-run-d)
+      (defun cwn-run-a () :a)
+      (defvar *cwn-constant* nil)
+      (defun cwn-run-b () :b)
+      (defun cwn-run-twice () :once)
+      (defvar *cwn-value* #'cwn-run-b)
+      (defun cwn-run-c () :c)
+      (defvar *cwn-between*
+        (progn (cwn-mark :between 'cwn-run-a 'cwn-run-c)
+               (list (cwn-run-a) (cwn-run-b) (cwn-run-c) (cwn-run-d))))
+      (defun cwn-run-d () :d)
+      (print *cwn-between*)
+      (print (list (cwn-kept) (cwn-run-a) (funcall *cwn-value*) (cwn-run-c) (cwn-run-d)))
+      (cwn-mark :again 'cwn-run-b 'cwn-run-c 'cwn-run-twice 'cwn-run-e)
+      (defun cwn-run-e () :e)
+      (defun cwn-run-twice () :twice)
+      (print (list (cwn-run-b) (cwn-run-c) (cwn-run-twice) (cwn-run-e)))
       ;; What a file a program loads defines replaces a defun.
       (defun cwn-loaded (x) (list :old x))
       (defun cwn-loaded-caller (x) (cwn-loaded x))
@@ -19526,6 +19550,9 @@ cases:
       (:INSTALLED 1)
       (:DEFINED 2)
       (2 2)
+      ((:BETWEEN CWN-RUN-A) :B (:BETWEEN CWN-RUN-C) (:AHEAD CWN-RUN-D))
+      ((:AHEAD CWN-KEPT) (:BETWEEN CWN-RUN-A) :B (:BETWEEN CWN-RUN-C) :D)
+      ((:AGAIN CWN-RUN-B) (:AGAIN CWN-RUN-C) :TWICE :E)
       (:LOADED 1)
       (:LOADED 2)
       (:LOADED 3)

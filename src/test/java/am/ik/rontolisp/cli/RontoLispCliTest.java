@@ -38,6 +38,7 @@ import am.ik.rontolisp.testsupport.CliStack;
 import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.SplitPrograms;
 import am.ik.rontolisp.testsupport.ThreadStdio;
+import am.ik.wasm.UnpackedData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -2258,7 +2259,7 @@ class RontoLispCliTest {
 		// one whose string constant travels.
 		Path wasm = this.tempDir.resolve("app.wasm");
 		runCli("", program.toString(), "-o", wasm.toString(), "--feature", "sbcl");
-		String bytes = new String(Files.readAllBytes(wasm), StandardCharsets.ISO_8859_1);
+		String bytes = new String(UnpackedData.of(Files.readAllBytes(wasm)), StandardCharsets.ISO_8859_1);
 		assertThat(bytes).contains("sbcl-branch", "macro-declared", "pushed-branch")
 			.doesNotContain("portable-branch", "macro-absent", "unpushed-branch");
 	}

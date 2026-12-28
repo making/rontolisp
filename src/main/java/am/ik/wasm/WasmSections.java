@@ -908,11 +908,12 @@ public final class WasmSections {
 				int value = readS(buf, p);
 				// but not one boxed at once (ref.i31): a value, a fixnum or an id; no
 				// emitter boxes an address it reads through, and counted, one only
-				// pinned a dead range it happened to land in; nor a number of something
-				// the module holds, in a LEB longer than it needs (WasmLateConstants)
-				boolean boxed = isBoxing(buf, p[0]);
-				boolean late = p[0] - start > sizeS(value);
-				if (i32Constants != null && !boxed && !late) {
+				// pinned a dead range it happened to land in; nor a number in a LEB
+				// longer than it needs (WasmLateConstants), nor one in front of an
+				// instruction no address is computed with
+				boolean number = isBoxing(buf, p[0]) || p[0] - start > sizeS(value)
+						|| p[0] < buf.length && takesNumber(buf[p[0]] & 0xff);
+				if (i32Constants != null && !number) {
 					i32Constants.add(value);
 				}
 			}
@@ -980,6 +981,12 @@ public final class WasmSections {
 	// extension.
 	static boolean isNumeric(int op) {
 		return op >= 0x45 && op <= 0xC4;
+	}
+
+	// Whether an opcode takes its last i32 as a number: an order, a product, a quotient,
+	// a mask, a shift. An address is added to or subtracted from, or told equal.
+	private static boolean takesNumber(int op) {
+		return op >= 0x48 && op <= 0x4F || op >= 0x6C && op <= 0x71 || op >= 0x74 && op <= 0x78;
 	}
 
 	// Whether the instruction at an offset is ref.i31.

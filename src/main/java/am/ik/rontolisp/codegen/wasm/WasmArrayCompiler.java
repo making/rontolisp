@@ -1293,7 +1293,7 @@ final class WasmArrayCompiler {
 	// #buildArrCheckRankBody(int)), 0 outside EH mode, so a module there is unchanged.
 	private static void emitArefCheckRank(WasmLispCompiler.Ctx ctx, int arrSlot, int given) {
 		getLocal(ctx, arrSlot);
-		i32Const(ctx, given | WasmOperandTypes.operatorId(ctx) << 8);
+		WasmEmitHelper.number(ctx, given | WasmOperandTypes.operatorId(ctx) << 8);
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_ARR_CHECK_RANK);
 		ctx.writer.write(Instruction.DROP);

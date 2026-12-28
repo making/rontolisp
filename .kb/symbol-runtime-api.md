@@ -420,16 +420,18 @@ interpreter's bindings always were this).
 - **The names** (`celledDefuns`): `NestedDefunNamespace`'s rule. A `%` name only where spelled,
   `%setf-` writers excepted (nothing says data defines one, and they are most of a library); an
   implementation name (`ImplementationNames`) only where the program's own values spell it, not where
-  a package walk's table does, which lists every one as an internal of `cl`. A cell costs the module a
-  restore at the definition, a publish row, an entry and a global: 188 of them were 10,439 raw / 3,262
-  `gzip -9` of hello-clack (515,138 / 228,744 -> 504,699 / 225,482, 2026-12-25). Never a
-  method body or a forwarder. A name assembled from computed pieces is the `RuntimeNameProducers`
+  a package walk's table does, which lists every one as an internal of `cl` (188 cells of hello-clack,
+  10,439 raw / 3,262 `gzip -9`, 2026-12-25). Never a method body or a forwarder. A cell costs the
+  module a publish row (15 B), a global (5 B) and, where a call goes through it, an entry (19 B and
+  up). A name assembled from computed pieces is the `RuntimeNameProducers`
   carve-out. A generic
   on a lowered built-in is reached through its dispatcher's cell, a literal write too
   (`namespaceCells`/`functionCells` hold both spellings; `.kb/clos.md`, "A user method on a BUILT-IN
   name").
 - **The cell** holds nil while `_fenv`/`GLOBAL_FENV` has no binding of the name, the binding once it
-  has: the alist stays what the program wrote, and only MAKING a binding publishes (once per name).
+  has: the alist stays what the program wrote, and only MAKING a binding publishes (once per name), so
+  wasm's `_fc_publish` runs every row: a return in each was 4,609 raw / 1,421 `gzip -9` of
+  hello-ningle (830 rows, 2026-12-28).
   JVM `_fc$name` is volatile only where another thread runs Lisp (`lispOnOtherThreads`).
 - **The read**: a call by name goes through the function's named entry: the function while the cell
   is nil, else `_apply` of the binding. A function value keeps its code, so a wrapper's `old` runs the
@@ -437,10 +439,23 @@ interpreter's bindings always were this).
   list decides; `LetBoundDesignators` leaves the name alone. Both fusions check the cell
   ([wasm-int-fusion.md](wasm-int-fusion.md), "A name with a cell", "A leaf compiled twice";
   [jvm-int-fusion.md](jvm-int-fusion.md)).
-- **`%restore-compiled-definition`**: each `defun` form of such a name unlinks the binding and clears
-  the cell, so the compiled definition answers from there, whatever a write did before
-  (`(undefine 'f) (defun f ...)`, uiop's `defun*`). A call ahead of the form still reaches the
-  compiled definition.
+- **`%restore-compiled-definition 'name...`**: from the `defun` form of such a name the compiled
+  definition answers, whatever a write did before (`(undefine 'f) (defun f ...)`, uiop's `defun*`):
+  the binding is unlinked and the cell cleared. A call ahead of the form still reaches the compiled
+  definition. What a write left shows only where a function runs or a name's function is read, so
+  - a run of definitions takes its names back in one form behind the last of them, and a form that
+    does neither (`RedefinedDefuns.isQuiet`, a list of what does not: any other form splits the run)
+    may stand between two of them;
+  - the definitions ahead of the first form that is not quiet have none: no name is written yet.
+
+  Wasm names a run by the stretch of static data its names fill (`_fc_restore(from, length)`, 8-9 B),
+  so the cells' names are interned one behind another ahead of every body; a name another reader
+  interned first is a stretch of its own, which costs bytes, not correctness. JVM: one read of
+  `_fenv`, then a call a name. Against a check behind each definition (14 B, and a reader of the
+  cell that nothing else reads), with the returns of `_fc_publish`: hello-ningle, 1,295 definitions,
+  26 forms, 41 stretches and 184 publish rows less, 613,797 / 297,512 -> 588,933 / 287,440 raw /
+  `gzip -9`; `(print (eval (read)))` 688,260 / 238,187 -> 682,025 / 235,844 on P1, its JVM classes
+  1,520,633 -> 1,517,614 (2026-12-28).
 - **Tail calls stay proper through a replaced name** (ci-spec `cwn-loop`, and a tail-recursive defun
   under a wrapper, 200,000 deep; the JVM overflowed past ~30,000). Wasm-GC `return_call`s. JVM: a
   tail call whose answer reaches a check takes `_nt$name`, whose replaced arm answers a bounce; the

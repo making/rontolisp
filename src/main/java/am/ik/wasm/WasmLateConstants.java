@@ -26,7 +26,9 @@ import am.ik.wasm.WasmSections.Section;
  * addresses of a module's first cells and strings: so the value given is a byte longer
  * than it needs still, which that pass reads as "no address", until {@link #shorten}. A
  * pass between the two that writes a constant anew writes it as any other, which keeps
- * what it could address.
+ * what it could address. A number known from the start is no address either:
+ * {@link #writeNumber} writes it in two bytes more, and {@link #resolve} in one, as the
+ * others.
  */
 public final class WasmLateConstants {
 
@@ -42,6 +44,12 @@ public final class WasmLateConstants {
 
 	private static final int I32_SHL = 0x74;
 
+	/** The bytes a number given last takes more than it needs. */
+	private static final int LATE = 1;
+
+	/** The bytes a number known from the start does. */
+	private static final int KNOWN = 2;
+
 	private WasmLateConstants() {
 	}
 
@@ -55,20 +63,28 @@ public final class WasmLateConstants {
 			throw new IllegalArgumentException("no provisional value of a constant: " + value);
 		}
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		write(out, value);
+		write(out, value, LATE);
 		w.write(out.toByteArray());
 	}
 
-	// The constant in a byte more than it needs, where a LEB of 32 bits has one.
-	private static void write(ByteArrayOutputStream out, int value) {
+	/**
+	 * Writes an {@code i32.const} of a number known from the start that a pass must not
+	 * read as an address: what a check is to compare with, the bytes of a run of records.
+	 * @param w the writer of the body
+	 * @param value the number
+	 */
+	public static void writeNumber(WasmWriter w, int value) {
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+		write(out, value, WasmSections.sizeS(value) + KNOWN > 5 ? 0 : KNOWN);
+		w.write(out.toByteArray());
+	}
+
+	// The constant in so many bytes more than it needs, where a LEB of 32 bits has them.
+	private static void write(ByteArrayOutputStream out, int value, int more) {
 		out.write(I32_CONST);
-		int bytes = WasmSections.sizeS(value);
-		if (bytes == 5) {
-			WasmSections.writeS(out, value);
-			return;
-		}
+		int bytes = Math.min(5, WasmSections.sizeS(value) + more);
 		int left = value;
-		for (; bytes > 0; bytes--) {
+		for (; bytes > 1; bytes--) {
 			out.write(left & 0x7f | 0x80);
 			left >>= 7;
 		}
@@ -162,9 +178,11 @@ public final class WasmLateConstants {
 			if (!isLate(entry, starts[i], starts[i + 1])) {
 				continue;
 			}
-			int value = values.applyAsInt(constant(entry, starts[i]));
+			int value = constant(entry, starts[i]);
+			boolean known = starts[i + 1] - starts[i] - 1 == WasmSections.sizeS(value) + KNOWN;
+			value = known ? value : values.applyAsInt(value);
 			int next = i + 1;
-			while (late && next + 2 < starts.length && entry[starts[next]] == I32_CONST
+			while (late && !known && next + 2 < starts.length && entry[starts[next]] == I32_CONST
 					&& !isLate(entry, starts[next], starts[next + 1]) && folds(entry[starts[next + 1]])) {
 				int operand = constant(entry, starts[next]);
 				value = switch (entry[starts[next + 1]]) {
@@ -175,13 +193,7 @@ public final class WasmLateConstants {
 				next += 2;
 			}
 			out.write(entry, copied, starts[i] - copied);
-			if (late) {
-				write(out, value);
-			}
-			else {
-				out.write(I32_CONST);
-				WasmSections.writeS(out, value);
-			}
+			write(out, value, late ? LATE : 0);
 			copied = starts[next];
 			i = next - 1;
 		}
@@ -213,8 +225,8 @@ public final class WasmLateConstants {
 		return false;
 	}
 
-	// Whether the instruction at `from`, up to `to`, is one: the shaker's scan of a body
-	// asks the same (WasmSections.scanInstr).
+	// Whether the instruction at `from`, up to `to`, is a number and no address: the
+	// shaker's scan of a body asks the same (WasmSections.scanInstr).
 	static boolean isLate(byte[] entry, int from, int to) {
 		return entry[from] == I32_CONST && to - from - 1 > WasmSections.sizeS(constant(entry, from));
 	}

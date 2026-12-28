@@ -66,6 +66,7 @@ import am.ik.rontolisp.testsupport.LoweredBuiltinValues;
 import am.ik.rontolisp.testsupport.StringStreamPrograms;
 import am.ik.rontolisp.testsupport.HostWasmtime.ExecResult;
 import am.ik.rontolisp.testsupport.ProcessScratch;
+import am.ik.wasm.UnpackedData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -583,7 +584,7 @@ class WasmLispCompilerIntegrationTest {
 			for (OptimizeLevel level : OptimizeLevel.values()) {
 				byte[] unread = compile(new WasmSourceCompiler().noWasi(true).optimize(level), source);
 				if (level.eliminatesDeadCode()) {
-					assertThat(new String(unread, java.nio.charset.StandardCharsets.ISO_8859_1))
+					assertThat(new String(UnpackedData.of(unread), java.nio.charset.StandardCharsets.ISO_8859_1))
 						.doesNotContain("The value ")
 						.doesNotContain("reported ");
 				}
@@ -23849,7 +23850,7 @@ class WasmLispCompilerIntegrationTest {
 				(let ((p (make-point :x 1 :y 2))) (setf (point-y p) 5) (print (+ (point-x p) (point-y p))))
 				""";
 		byte[] wasm = compile(source);
-		String text = new String(wasm, java.nio.charset.StandardCharsets.ISO_8859_1);
+		String text = new String(UnpackedData.of(wasm), java.nio.charset.StandardCharsets.ISO_8859_1);
 		assertThat(text).doesNotContain("POINT-X").doesNotContain("is not of type");
 	}
 

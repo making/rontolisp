@@ -11769,10 +11769,10 @@ public final class LispNames {
 	public static final String FENV_FUNCTION_INTERNAL = "%FENV-FUNCTION";
 
 	/**
-	 * What a top-level {@code defun} of a name a run-time write can reach leaves where it
-	 * stood ({@code compiler.RedefinedDefuns}): the name's binding in the run-time
-	 * function namespace, if a write made one, is gone again, so the compiled definition
-	 * answers from here on, as a definition does where a load runs its form.
+	 * What the top-level {@code defun}s of names a run-time write can reach leave behind
+	 * them ({@code compiler.RedefinedDefuns}): the bindings of the quoted names in the
+	 * run-time function namespace, if writes made any, are gone again, so the compiled
+	 * definitions answer from here on, as a definition does where a load runs its form.
 	 */
 	public static final String RESTORE_COMPILED_DEFINITION_INTERNAL = "%RESTORE-COMPILED-DEFINITION";
 
