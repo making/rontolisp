@@ -14,6 +14,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.compiler.EvalReferences;
+import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.MacroCallShapes;
@@ -3389,8 +3390,8 @@ public final class UserMacroExpander {
 					// only slot defaults and what the options hold are expressions.
 					List<LispVal> newParts = new ArrayList<>();
 					newParts.add(parts.get(0));
-					newParts.add(LispMacroExpander.mapStructureOptionForms(parts.get(1),
-							inner -> expandAll(inner, macroEval)));
+					newParts
+						.add(CallSiteWalk.mapStructureOptionForms(parts.get(1), inner -> expandAll(inner, macroEval)));
 					for (int i = 2; i < parts.size(); i++) {
 						if (parts.get(i) instanceof LispCons slotCons) {
 							List<LispVal> slotParts = slotCons.toList();

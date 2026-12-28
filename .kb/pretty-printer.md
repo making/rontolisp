@@ -337,6 +337,17 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
     registry, is one where a literal value names it, or beside a computed value where the program holds a
     folded `(find-package :keyword)` as a value, or gives an operator `:keyword` and calls `find-package`
     on a computed name. `(intern x :keyword)` and `(eq p (find-package :keyword))` change no byte.
+    Beside a computed value every package stays, spelled by the program or not: `find-package` of read text,
+    `list-all-packages` and `symbol-package` answer any. Without the unspelled built-in ones a small program
+    is some 120 bytes smaller, and no measured Worker computes one (2026-12-28).
+  - **A form the program evaluates** gives `*package*` a value by spelling it, in the program's data or in the
+    names `EvalReferences` quotes (`.kb/eval-runtime.md`), which is such an occurrence. That pass does not count
+    what a `compile` or a quoted `eval` or `load` reads, so those mean every package too. The rest is a form a
+    spliced system reads and evaluates (`clack::%load-file`): the packages the program defines stay
+    (`CurrentPackages.evaluated`), a built-in one goes unless a value names it. That the program spells its
+    name elsewhere says nothing of a form it does not hold; kept for that, hello-clack is 217 bytes bigger.
+    2026-12-28, raw / `gzip -9`: hello-clack 163,033 / 91,648 -> 161,781 / 90,806, hello-ningle
+    615,172 / 298,399 -> 614,479 / 297,857; six other clack programs 1.1 to 1.4 KB raw smaller.
   - **`%standard-name-p`** (`injectPrintStandardNames`, a 7.4 K table) is there only where such a package
     uses no `cl` AND the program can print a name no quoted datum spells: `intern`, a run-time read, or an
     operator that hands out names the implementation chose (`CurrentPackageScan.ANSWERS_NAMES`: a
@@ -357,6 +368,9 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   under a `KEYWORD` that only `symbol-package` or a computed string names. The interpreter's answer is
   exact. `'nil` read under a package using no `cl` is `cl`'s `nil` on every backend (the reader folds it
   ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints the package's own `NIL`.
+- **What a compile path still prints qualified:** under a built-in package that only a form a spliced system
+  reads makes current, a symbol the package inherits, imports or re-exports
+  (`UIOP/IMAGE:PRINT-CONDITION-BACKTRACE` under `UIOP`). It reads back as the same symbol.
 - **`print-unreadable-object :type t` follows the package**: `%pc-type-name` lowers, where a control can
   be in effect (`Ctx.printControls`, the interpreter's `printControlsInEffect`), to `%print-cased` of the
   type, so a `cl-user` class prints `#<COMMON-LISP-USER::HF-C>` under another package, a class of the

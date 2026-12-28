@@ -49,7 +49,7 @@ so all backends get it for free.
   `&optional`/`&key`/`&aux` default is an expression (`expandLambdaList`: `lambda`, `defun`,
   `defmethod`, a `defgeneric`'s `(:method ...)`, `flet`/`labels`, `destructuring-bind` with its
   nested patterns, a `restart-case` clause), and so are the forms in a `defstruct`'s options
-  (`LispMacroExpander.mapStructureOptionForms`: an `:include`'s initforms, a constructor's
+  (`CallSiteWalk.mapStructureOptionForms`: an `:include`'s initforms, a constructor's
   defaults, a printer's lambda expression). Kept verbatim, a user macro there compiles "undefined
   function" on JVM and both WASM (lisp-binary's `read-bytes` `&key` default, a quasiquote-2.0
   template). Pins: `UserMacroExpanderTest#lambdaListNamesStayButDefaultFormsExpand`,

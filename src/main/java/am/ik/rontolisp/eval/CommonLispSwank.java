@@ -46,7 +46,7 @@ import am.ik.rontolisp.LocatedCons;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceLocation;
-import am.ik.rontolisp.compiler.CallSiteWalk;
+import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReadException;

@@ -2374,8 +2374,12 @@ class JavaLoweringTest {
 				return tree.containsKey(resolved) ? new JavaFiles.Source(resolved, tree.get(resolved)) : null;
 			};
 			String name = file.substring(0, file.length() - ".java".length());
-			JavaLowering.lower(JavaParser.parse(source, file, name), source, file, beside, null, false, null, true,
-					census -> found.put(name, census));
+			List<LispVal> lowered = JavaLowering.lower(JavaParser.parse(source, file, name), source, file, beside, null,
+					false, null, true, census -> found.put(name, census));
+			// what a cleanup that suspends was left with is signalled again as the
+			// condition it is: no dispatch over what else a datum can be
+			assertThat(lowered.stream().map(LispVal::print).filter(form -> form.contains("(ERROR |"))).as(name)
+				.isEmpty();
 		}
 		assertThat(found.keySet()).containsExactly("Dies", "Groups", "Handing", "Hooks", "IdleWorkers", "Initialized",
 				"Launch", "Made", "MainDies", "Monitors", "Reflected", "Settings", "Sharing", "Timed", "Turns",

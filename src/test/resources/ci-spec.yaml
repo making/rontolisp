@@ -6724,6 +6724,7 @@ cases:
       (print (mapcar (lambda (ci-rto-c)
                        (handler-case (error ci-rto-c) (error (e) (princ-to-string e))))
                      '("50 ~ 60" "~/x/ ~~ ~%" "~a" "100~~~" "~10%" "~0&" "~(X~)" "~:%" "~" "")))
+      (print (handler-case (error (concatenate 'string "~a" " ~~~%")) (error (e) (princ-to-string e))))
       ;; To the function it is one.
       (print (handler-case (funcall #'error "~~ ~a") (error (e) (princ-to-string e))))
     expected: |
@@ -6735,6 +6736,7 @@ cases:
       "s~t"
       "p~"
       ("50 ~ 60" "~/x/ ~~ ~%" "~a" "100~~~" "~10%" "~0&" "~(X~)" "~:%" "~" "")
+      "~a ~~~%"
       "format: not enough arguments for directive ~a"
   - name: format-r-without-a-radix-spells-the-number
     source: |
@@ -41530,7 +41532,7 @@ cases:
       (prnr (with-standard-io-syntax (prin1-to-string (make-prnr-s :a #'car))))
       (prnr (with-standard-io-syntax (prin1-to-string (make-array '(1 1) :initial-element #'car))))
       (prnr (with-standard-io-syntax (format nil "~S" #'car)))
-      (prnr (with-standard-io-syntax (format nil (concatenate 'string "~" "S") #'car)))
+      (prnr (with-standard-io-syntax (format nil (car (list "~S")) #'car)))
       (prnr (with-standard-io-syntax (format nil "~W" #'car)))
       (prnr (with-standard-io-syntax (funcall #'prin1-to-string #'car)))
       (prnr (with-standard-io-syntax (write-to-string #'car :escape nil)))
@@ -43358,7 +43360,8 @@ cases:
                    (handler-case (signal (ci-rcd-id "x ~a") 3) (condition (c) (princ-to-string c)))
                    (handler-case (warn (ci-rcd-id "x ~a") 4) (warning (c) (princ-to-string c)))
                    (handler-case (error (format nil "~~a ~a" 5) 6) (error (c) (princ-to-string c)))
-                   (handler-case (error (concatenate 'string "a" "b")) (simple-error (c) (princ-to-string c)))))
+                   (handler-case (error (concatenate 'string "a" (ci-rcd-id "b")))
+                     (simple-error (c) (princ-to-string c)))))
       (print (handler-case (warn (ci-rcd-id 'ci-rcd-w) :v 2) (warning (c) (princ-to-string c))))
       (print (with-output-to-string (*error-output*) (warn (ci-rcd-id 'ci-rcd-w) :v 3)))
       (print (with-output-to-string (*error-output*) (apply #'warn (list "ctl ~a" 4))))
@@ -44385,6 +44388,9 @@ standalone:
       (defmacro thrice (x) `(* 3 ,x))
       (in-package :cl-user)
       (print (list (eval (read-from-string "(hn-twice 4)")) (eval (read-from-string "(hn-p::thrice 4)"))))
+      ;; The package a text makes current is the printer's, a built-in one too.
+      (defun hn-show () (prin1-to-string 'uiop:getenv))
+      (print (list (eval (read-from-string "(let ((*package* (find-package \"UIOP\"))) (hn-show))")) (hn-show)))
     stdout: |
       (T 1.0 T)
       (1 "1" 2.0)
@@ -44408,6 +44414,7 @@ standalone:
       (("a" "b") 2)
       (1 -1.0 NIL "hn")
       (8 12)
+      ("GETENV" "UIOP/OS:GETENV")
   - name: eval-reaches-a-macro-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which brings the whole table.
@@ -44425,6 +44432,9 @@ standalone:
       (print (eval '(multiple-value-list (values 1 2))))
       (print (eval '(case 1 (1 'one))))
       (print (eval '(prog1 1 2)))
+      ;; The package a form makes current is the printer's, a built-in one too.
+      (defun em-show () (prin1-to-string 'uiop:getenv))
+      (print (list (eval '(let ((*package* (find-package "UIOP"))) (em-show))) (em-show)))
       ;; A macro of the program, spelled bare in the package it is of.
       (defpackage :em-pkg (:use :cl))
       (in-package :em-pkg)
@@ -44442,6 +44452,7 @@ standalone:
       (1 2)
       ONE
       1
+      ("GETENV" "UIOP/OS:GETENV")
       (:M 1)
   - name: eval-reaches-what-a-macro-expands-to
     source: |
@@ -44523,6 +44534,9 @@ standalone:
       (print (rd "(funcall (compile nil '(lambda (x) (+ x 1))) 1)"))
       (defun rontolisp::%rd-own (x) (list :own x))
       (print (rd "(rontolisp::%rd-own 1)"))
+      ;; The package a form makes current is the printer's, a built-in one too.
+      (defun rd-show () (prin1-to-string 'uiop:getenv))
+      (print (list (rd "(let ((*package* (find-package \"UIOP\"))) (rd-show))") (rd-show)))
     stdout: |
       T
       1.0
@@ -44561,6 +44575,7 @@ standalone:
       ("a" "b")
       2
       (:OWN 1)
+      ("GETENV" "UIOP/OS:GETENV")
   - name: eval-of-a-stream-operator-reaches-a-gray-stream
     source: |
       ;; Standalone: the corpus names every operator as a value, which routes them all, and
@@ -45699,6 +45714,42 @@ standalone:
       SIMPLE-ERROR
     stderr: |
       Unhandled condition: CAR: The value #<SIMPLE-ERROR :FORMAT-CONTROL "first" :FORMAT-ARGUMENTS NIL> is not of type LIST
+    fails: true
+  - name: a-handler-signals-the-condition-it-holds-again
+    source: |
+      ;; Standalone: no datum here is computed but the conditions the handlers hold, so none
+      ;; takes the dispatch the corpus's do. A variable may be named ERROR.
+      (define-condition hsa-low (error) ((n :initarg :n :reader hsa-n))
+        (:report (lambda (error stream) (format stream "low ~a" (hsa-n error)))))
+      (defun hsa-show (error &optional (stream *standard-output*))
+        (format stream "~&~a: ~a~%" (type-of error) error))
+      (defun hsa-work (n)
+        (handler-case (if (evenp n) (error 'hsa-low :n n) (error "odd ~a" n))
+          (hsa-low (c) (print (list :low (hsa-n c))) (error c))
+          (simple-error (c) (print :odd) (cerror "go on" c))
+          (:no-error (c) (list c))))
+      (dolist (n '(1 2))
+        (handler-case (hsa-work n)
+          (error (error) (hsa-show error))))
+      (print (handler-case (handler-bind ((hsa-low (lambda (c) (signal c) (error c)))
+                                          (warning #'muffle-warning))
+                             (warn "w")
+                             (error 'hsa-low :n 7))
+               (error (c) (hsa-n c))))
+      (handler-bind ((error (lambda (error)
+                              (print (typep error '(or hsa-low warning)))
+                              (error error))))
+        (hsa-work 4))
+    stdout: |
+      :ODD
+      SIMPLE-ERROR: odd 1
+      (:LOW 2)
+      HSA-LOW: low 2
+      7
+      (:LOW 4)
+      T
+    stderr: |
+      Unhandled condition: low 4
     fails: true
   - name: uncaught-struct-accessor-report
     source: |

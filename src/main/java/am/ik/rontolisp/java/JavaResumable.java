@@ -97,6 +97,9 @@ import static am.ik.rontolisp.java.JavaForms.runtime;
  */
 final class JavaResumable {
 
+	/** The type that tells a signal its datum is a condition, signalled as it is. */
+	private static final LispSymbol CONDITION = new LispSymbol(LispNames.CONDITION_TYPE_INTERNAL_QUALIFIED);
+
 	/** What the lowering knows of a form that the form does not say. */
 	static final class Facts {
 
@@ -4272,7 +4275,7 @@ final class JavaResumable {
 		parts.subList(2, parts.size()).forEach(cleanup -> body.add(spine(cleanup)));
 		List<LispVal> ends = new ArrayList<>();
 		ends.add(cl("cond"));
-		ends.add(list(thrown, list(cl("error"), thrown)));
+		ends.add(list(thrown, list(cl("error"), list(cl("the"), CONDITION, thrown))));
 		for (Map.Entry<String, Integer> named : exits.entrySet()) {
 			ends.add(list(list(cl("eql"), exit, integer(named.getValue())),
 					list(cl("return-from"), new LispSymbol(named.getKey()), value)));

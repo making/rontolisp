@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispBigInteger;
 import am.ik.rontolisp.LispChar;
@@ -482,7 +483,7 @@ public final class PureBuiltinFolder {
 				if (parts.size() < 4) {
 					return form;
 				}
-				return rebuilt(cons, foldFrom(parts, 3, blocked));
+				return rebuilt(cons, readDatum(op, foldFrom(parts, 3, blocked), blocked, 3));
 			}
 			// A spec whose leading element is a name, or one whose elements are forms the
 			// fold has no reason to reach; skipping it whole is the conservative answer
@@ -580,6 +581,14 @@ public final class PureBuiltinFolder {
 				}
 				return rebuilt(cons, lookup);
 			}
+			// -- a format control only read -----------------------------------------
+			case LispNames.FORMAT:
+				return rebuilt(cons, readControl(op, foldFrom(parts, 1, blocked), blocked, 2));
+			case LispNames.ERROR, LispNames.WARN, LispNames.SIGNAL:
+				return rebuilt(cons, readDatum(op, foldFrom(parts, 1, blocked), blocked, 1));
+			case LispNames.CERROR:
+				return rebuilt(cons,
+						readDatum(op, readControl(op, foldFrom(parts, 1, blocked), blocked, 1), blocked, 2));
 			// -- loop ---------------------------------------------------------------
 			case LispNames.LOOP: {
 				// Clause keywords are atoms and expressions are walked, but a
@@ -624,6 +633,33 @@ public final class PureBuiltinFolder {
 				&& !blocked.contains(op.name()) && cons.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil
 						? stringOf(literalValue(arg.car(), blocked)) : literalValue(cons, blocked);
 		return value instanceof LispString str ? SourceProvenance.inherit(cons, new LispString(str.value())) : name;
+	}
+
+	/**
+	 * The parts of a call with the format control at an index as the plain literal it
+	 * folds to: the call reads a control and keeps none of it, and only a literal one is
+	 * lowered without the run-time renderer.
+	 */
+	private static List<LispVal> readControl(LispSymbol op, List<LispVal> parts, Set<String> blocked, int at) {
+		if (at < parts.size() && !blocked.contains(op.name()) && parts.get(at) instanceof LispCons control
+				&& strFreshValue(control) instanceof LispString text) {
+			parts.set(at, new LispString(text.value()));
+		}
+		return parts;
+	}
+
+	/**
+	 * {@link #readControl} for the datum of a signal, which with no argument after it is
+	 * the control of its text: a literal one there would ask for the arguments its
+	 * directives name ({@link ClosRegistry#datumText(String)}).
+	 */
+	private static List<LispVal> readDatum(LispSymbol op, List<LispVal> parts, Set<String> blocked, int at) {
+		LispVal datum = at < parts.size() ? parts.get(at) : null;
+		List<LispVal> read = readControl(op, parts, blocked, at);
+		if (at == read.size() - 1 && read.get(at) != datum && read.get(at) instanceof LispString text) {
+			read.set(at, new LispString(ClosRegistry.textControl(ClosRegistry.datumText(text.value()))));
+		}
+		return read;
 	}
 
 	/** What {@code string} answers for a literal string or symbol. */

@@ -268,7 +268,7 @@ backend's structures-by-value support."
     (error (e)
       (if (search "no foreign-call stub" (format nil "~a" e))
           (error "cffi: calling ~a: ~a" name e)
-          (error e)))))
+          (error (the rontolisp::%condition e))))))
 
 (defun foreign-funcall-type-and-args (args)
   "Split cffi's (type value ... type value rettype) into three values: the

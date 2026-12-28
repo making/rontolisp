@@ -30,7 +30,8 @@ class CurrentPackageScanTest {
 				  (let ((*package* (if x (load-time-value (quote :a)) (quote :b)))) (g)))
 				(defmacro m (x) (list 'let (list (list '*package* x))))
 				""");
-		assertThat(named).isEqualTo(new CurrentPackages(Set.of("APP", "KEYWORD", "LIB", "A", "B"), false, false));
+		assertThat(named)
+			.isEqualTo(new CurrentPackages(Set.of("APP", "KEYWORD", "LIB", "A", "B"), false, false, false));
 		for (String source : List.of("(setq *package* (f))", "(let ((*package* (find-package x))) (f))",
 				"(let (*package*) (f))", "(defun f (*package*) (g))", "(lambda (&key ((:p *package*) (f))) (g))",
 				"(flet ((f (*package*) (g))) (f (h)))", "(multiple-value-bind (a *package*) (f) (g))",
@@ -40,10 +41,28 @@ class CurrentPackageScanTest {
 				"(progv '(*package*) l (f))", "(set '*package* x)", "(setf (symbol-value '*package*) x)",
 				"(setf (values a *package*) (f))", "(setf (the t *package*) (f))", "(rotatef a *package*)",
 				"(shiftf *package* (f))", "(push x *package*)", "(pop *package*)", "(defparameter *package* (f))",
-				"(symbol-macrolet ((p *package*)) (setq p (f)))", "(define-symbol-macro p *package*)",
-				"(print *package*) (eval x)")) {
+				"(symbol-macrolet ((p *package*)) (setq p (f)))", "(define-symbol-macro p *package*)")) {
 			assertThat(scan(source).any()).as(source).isTrue();
 		}
+	}
+
+	@Test
+	void anEvaluatedFormMakesABuiltInPackageCurrentOnlyWhereTheProgramSpellsTheVariable() {
+		// In its data, or in the names EvalReferences quotes: those of the text it holds,
+		// all where it reads the forms. What a compile or a quoted form reads is not
+		// counted there.
+		for (String source : List.of("(eval '(setq *package* (f)))", "(eval (list 'setq (intern \"*PACKAGE*\") x))",
+				"(eval (read-from-string \"(let ((*package* (f))) (g))\"))", "(eval (read))", "(load x)",
+				"(funcall (compile nil (read)))", "(eval '(eval (read)))", "(eval '(load x))")) {
+			assertThat(scan(source).any()).as(source).isTrue();
+		}
+		for (String source : List.of("(print *package*) (eval x)", "(setq *package* :app) (eval '(f *print-base*))",
+				"(setq *package* :app) (%begin-system) (defun run (s) (eval (read s)) (load s)) (%end-system)")) {
+			CurrentPackages packages = scan(source);
+			assertThat(packages.any()).as(source).isFalse();
+			assertThat(packages.evaluated()).as(source).isTrue();
+		}
+		assertThat(scan("(setq *package* (find-package :app)) (print 'x)").evaluated()).isFalse();
 	}
 
 	@Test
@@ -225,7 +244,7 @@ class CurrentPackageScanTest {
 	}
 
 	private static CurrentPackages scan(String program) {
-		return CurrentPackageScan.of(LispReader.readAllFromString(program));
+		return CurrentPackageScan.of(EvalReferences.process(LispReader.readAllFromString(program)));
 	}
 
 }

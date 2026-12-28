@@ -23766,55 +23766,6 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Replaces the forms a {@code defstruct}'s options hold: the initforms of the slots
-	 * an {@code :include} overrides, the defaults of a {@code :constructor}'s lambda list
-	 * and a printer's lambda expression.
-	 * @param nameAndOptions the structure's name, or the list of it and its options
-	 * @param form what a form becomes
-	 * @return the name and options, themselves when no form changed
-	 */
-	public static LispVal mapStructureOptionForms(LispVal nameAndOptions,
-			java.util.function.UnaryOperator<LispVal> form) {
-		if (!(nameAndOptions instanceof LispCons cons) || !cons.isProperList()) {
-			return nameAndOptions;
-		}
-		List<LispVal> options = cons.toList();
-		for (int i = 1; i < options.size(); i++) {
-			if (!(options.get(i) instanceof LispCons option) || !option.isProperList()
-					|| !(option.car() instanceof LispSymbol key)) {
-				continue;
-			}
-			List<LispVal> parts = option.toList();
-			switch (key.name()) {
-				case ":INCLUDE" -> {
-					for (int j = 2; j < parts.size(); j++) {
-						if (parts.get(j) instanceof LispCons slot && slot.isProperList()
-								&& slot.cdr() instanceof LispCons) {
-							List<LispVal> slotParts = slot.toList();
-							slotParts.set(1, form.apply(slotParts.get(1)));
-							parts.set(j, LispCons.rebuiltList(slot, slotParts));
-						}
-					}
-				}
-				case ":CONSTRUCTOR" -> {
-					if (parts.size() > 2) {
-						parts.set(2, LambdaLists.mapDefaults(parts.get(2), false, form));
-					}
-				}
-				case ":PRINT-FUNCTION", ":PRINT-OBJECT" -> {
-					if (parts.size() > 1 && parts.get(1) instanceof LispCons) {
-						parts.set(1, form.apply(parts.get(1)));
-					}
-				}
-				default -> {
-				}
-			}
-			options.set(i, LispCons.rebuiltList(option, parts));
-		}
-		return LispCons.rebuiltList(cons, options);
-	}
-
-	/**
 	 * As {@link #expandDefstruct(LispCons, java.util.Map, ClosRegistry)}, with the oracle
 	 * that decides how a SYNTHESIZED name is spelled.
 	 *
@@ -30529,26 +30480,24 @@ public final class LispMacroExpander {
 	}
 
 	private static boolean mayCreateInstance(LispVal form, boolean handlersReadNoClass) {
+		return holdsInstance(form) || CallSiteWalk.anyCall(form, (call, head) -> {
+			boolean catching = handlersReadNoClass
+					&& (LispNames.HANDLER_CASE.equals(head.name()) || LispNames.IGNORE_ERRORS.equals(head.name()));
+			return !catching && constructsInstance(head.name(), call);
+		});
+	}
+
+	/**
+	 * Whether the form holds an instance literal, in quoted data too, or names a variable
+	 * whose initial value is one.
+	 */
+	private static boolean holdsInstance(LispVal form) {
 		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head) {
-				if (LispNames.isQuote(head.memberName())) {
-					// The quoted datum is data, not code: its conses name nothing that
-					// runs. A folded instance literal inside it (#P"..." or #S(...)) is a
-					// value the program holds, so that alone still counts.
-					return cons.cdr() instanceof LispCons datum && holdsInstanceLiteral(datum.car());
-				}
-				boolean catching = handlersReadNoClass
-						&& (LispNames.HANDLER_CASE.equals(head.name()) || LispNames.IGNORE_ERRORS.equals(head.name()));
-				if (!catching && constructsInstance(head.name(), cons)) {
-					return true;
-				}
-				// A clause head would read as a signal call with initargs.
-				List<LispVal> evaluated = catching ? evaluatedClauseForms(head.name(), cons) : null;
-				if (evaluated != null) {
-					return evaluated.stream().anyMatch(f -> mayCreateInstance(f, true));
-				}
+			if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.memberName())) {
+				// The quoted datum is data, not code: its symbols name no variable.
+				return cons.cdr() instanceof LispCons datum && holdsInstanceLiteral(datum.car());
 			}
-			if (mayCreateInstance(cons.car(), handlersReadNoClass)) {
+			if (holdsInstance(cons.car())) {
 				return true;
 			}
 			form = cons.cdr();
@@ -30567,13 +30516,12 @@ public final class LispMacroExpander {
 		}
 		if (form instanceof LispArray array) {
 			// A folded #S(...) literal may sit inside a #(...) vector literal, which is
-			// the one container the cons walk below cannot see through.
+			// the one container the cons walk above cannot see through.
 			for (LispVal element : array.data()) {
-				if (mayCreateInstance(element, handlersReadNoClass)) {
+				if (holdsInstance(element)) {
 					return true;
 				}
 			}
-			return false;
 		}
 		return false;
 	}
@@ -30609,40 +30557,25 @@ public final class LispMacroExpander {
 	 * can throw: each is headed {@code error}, {@code serious-condition},
 	 * {@code condition} or {@code t}, and nothing throws what is no error -- no
 	 * {@code signal}, no {@code warn}, no computed datum, a quoted datum naming a class
-	 * under {@code error}. Every built-in signals an {@code error}. Reads every cons, so
-	 * quoted data counts against it. Where no report is read either, a landing has
-	 * nothing to ask of what it caught.
+	 * under {@code error}. Every built-in signals an {@code error}. Quoted data is read
+	 * as the code it may be run as. Where no report is read either, a landing has nothing
+	 * to ask of what it caught.
 	 * @param program the top-level forms, with their classes registered
 	 * @param closRegistry the class registry
 	 * @return whether a landing needs no class
 	 */
 	public static boolean handlersTakeEveryThrow(List<LispVal> program, ClosRegistry closRegistry) {
-		return program.stream().allMatch(form -> throwsOnlyToAnyClause(form, closRegistry));
+		return program.stream().noneMatch(form -> throwsPastAnyClause(form, closRegistry));
 	}
 
-	private static boolean throwsOnlyToAnyClause(LispVal form, ClosRegistry closRegistry) {
-		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head) {
-				if (!throwTakenByAnyClause(head.name(), cons, closRegistry)) {
-					return false;
-				}
-				List<LispVal> evaluated = evaluatedClauseForms(head.memberName(), cons);
-				if (evaluated != null) {
-					return evaluated.stream().allMatch(f -> throwsOnlyToAnyClause(f, closRegistry));
-				}
-			}
-			if (!throwsOnlyToAnyClause(cons.car(), closRegistry)) {
-				return false;
-			}
-			form = cons.cdr();
-		}
-		return true;
+	private static boolean throwsPastAnyClause(LispVal form, ClosRegistry closRegistry) {
+		return CallSiteWalk.anyCall(form,
+				(call, head) -> LispNames.isQuote(head.name())
+						? call.cdr() instanceof LispCons datum && throwsPastAnyClause(datum.car(), closRegistry)
+						: !throwTakenByAnyClause(head.name(), call, closRegistry));
 	}
 
 	private static boolean throwTakenByAnyClause(String head, LispCons form, ClosRegistry closRegistry) {
-		if (!form.isProperList()) {
-			return true;
-		}
 		List<LispVal> parts = form.toList();
 		String member = LispSymbol.memberName(head);
 		switch (member) {
@@ -31099,47 +31032,8 @@ public final class LispMacroExpander {
 
 	private static boolean mayCreateCondition(LispVal form, ClosRegistry closRegistry, boolean multipleValues,
 			boolean holdOnly) {
-		// The cdr spine is walked in the loop, so a long list costs no stack.
-		while (true) {
-			if (form instanceof LispArray array) {
-				for (LispVal element : array.data()) {
-					if (mayCreateCondition(element, closRegistry, multipleValues, holdOnly)) {
-						return true;
-					}
-				}
-				return false;
-			}
-			if (!(form instanceof LispCons cons)) {
-				// A folded #S(...) literal is a struct instance -- #S reads defstruct
-				// types
-				// only -- so it can never be a condition.
-				return false;
-			}
-			if (cons.car() instanceof LispSymbol head) {
-				PackageRegistry.QualifiedName qn = head.qualifiedName();
-				String member = qn == null ? head.name() : qn.member();
-				if (LispNames.isQuote(head.name()) || LispNames.isQuote(member)) {
-					// Quoted data is data, not code: none of its heads names a signal
-					// site.
-					return false;
-				}
-				if (constructsCondition(head.name(), member, cons, closRegistry, multipleValues, holdOnly)) {
-					return true;
-				}
-				List<LispVal> evaluated = evaluatedClauseForms(member, cons);
-				if (evaluated != null) {
-					// Without the skip, a (error (e) ...) CLAUSE reads as a signal call
-					// with
-					// initargs and every handler-case routes reports.
-					return evaluated.stream()
-						.anyMatch(f -> mayCreateCondition(f, closRegistry, multipleValues, holdOnly));
-				}
-			}
-			if (mayCreateCondition(cons.car(), closRegistry, multipleValues, holdOnly)) {
-				return true;
-			}
-			form = cons.cdr();
-		}
+		return CallSiteWalk.anyCall(form, (call, head) -> constructsCondition(head.name(), head.unqualifiedName(), call,
+				closRegistry, multipleValues, holdOnly));
 	}
 
 	/**
@@ -38628,30 +38522,19 @@ public final class LispMacroExpander {
 	}
 
 	private static boolean reachesFormatRenderer(LispVal form) {
-		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head) {
-				List<LispVal> evaluated = evaluatedClauseForms(head.unqualifiedName(), cons);
-				if (evaluated != null) {
-					return evaluated.stream().anyMatch(LispMacroExpander::reachesFormatRenderer);
-				}
-				if (LispNames.FUNCTION.equals(head.name()) && cons.cdr() instanceof LispCons quoted
-						&& quoted.car() instanceof LispSymbol named && LispNames.FORMAT.equals(named.name())) {
-					return true;
-				}
-				if (LispNames.FORMAT.equals(head.name()) && formatUsesRenderer(cons)
-						|| LispNames.FORMATTER.equals(head.name())) {
-					return true;
-				}
-				if (signalRendersRuntimeControl(head, cons) || reportRendersRuntimeControl(head, cons)) {
-					return true;
-				}
+		return CallSiteWalk.anyCall(form, (call, head) -> {
+			if (LispNames.isQuote(head.name())) {
+				// Data may be run as code.
+				return call.cdr() instanceof LispCons datum && reachesFormatRenderer(datum.car());
 			}
-			if (reachesFormatRenderer(cons.car())) {
-				return true;
+			if (LispNames.FUNCTION.equals(head.name())) {
+				return call.cdr() instanceof LispCons name && name.car() instanceof LispSymbol named
+						&& LispNames.FORMAT.equals(named.name());
 			}
-			form = cons.cdr();
-		}
-		return false;
+			return LispNames.FORMAT.equals(head.name()) && formatUsesRenderer(call)
+					|| LispNames.FORMATTER.equals(head.name()) || signalRendersRuntimeControl(head, call)
+					|| reportRendersRuntimeControl(head, call);
+		});
 	}
 
 	/**
@@ -38698,7 +38581,7 @@ public final class LispMacroExpander {
 	private static boolean signalRendersRuntimeControl(LispSymbol head, LispCons cons) {
 		String member = head.unqualifiedName();
 		int datumIndex = signalDatumIndex(member);
-		if (datumIndex == 0 || LispNames.MAKE_CONDITION.equals(member) || !cons.isProperList()) {
+		if (datumIndex == 0 || LispNames.MAKE_CONDITION.equals(member)) {
 			return false;
 		}
 		List<LispVal> parts = cons.toList();
@@ -42789,8 +42672,10 @@ public final class LispMacroExpander {
 		}
 		LispVal held = heldCondition(datum);
 		if (held != null) {
-			return expandObjectSignal(internalName, held, closRegistry, signalHook, null, signalsHandlerCase,
-					ObjectDatum.KNOWN_CONDITION);
+			// The dispatch another datum brought has the condition arm already.
+			return closRegistry.dispatchesRuntimeDatum(opName)
+					? mvCall(runtimeSignalName(opName), held, LispNil.INSTANCE) : expandObjectSignal(internalName, held,
+							closRegistry, signalHook, null, signalsHandlerCase, ObjectDatum.KNOWN_CONDITION);
 		}
 		if (runtimeTypeDispatch) {
 			// Interpreter only: the datum is a runtime value. A SYMBOL value is a
@@ -47614,7 +47499,7 @@ public final class LispMacroExpander {
 				continue;
 			}
 			scan.inGeneratedErrorRuntime = isGeneratedErrorRuntimeDefun(form);
-			scan.walk(form, false);
+			scan.read(form);
 		}
 		if (scan.bail) {
 			return ConditionNarrowing.none();
@@ -47820,7 +47705,7 @@ public final class LispMacroExpander {
 		return false;
 	}
 
-	private static final class ConditionTagScan {
+	private static final class ConditionTagScan implements CallSiteWalk.Rewriter {
 
 		private final ClosRegistry closRegistry;
 
@@ -47913,192 +47798,165 @@ public final class LispMacroExpander {
 			this.closRegistry = closRegistry;
 		}
 
-		void walk(LispVal form, boolean asData) {
-			if (this.bail) {
-				return;
+		/** Reads a form in a code position. */
+		void read(LispVal form) {
+			CallSiteWalk.walk(form, this);
+		}
+
+		@Override
+		@Nullable public LispVal call(LispCons call, LispSymbol head) {
+			noteName(head, false);
+			// The walk takes the form apart unless its parts are read already.
+			return this.bail || readsParts(call, head) ? call : null;
+		}
+
+		/** Every symbol of a quoted datum, which a call may be handed. */
+		private void readData(LispVal datum) {
+			if (datum instanceof LispSymbol symbol) {
+				noteName(symbol, true);
 			}
-			switch (form) {
-				case LispSymbol sym -> {
-					// A keyword or an uninterned symbol spelled like an operator is not
-					// the operator: memberName would strip its marker.
-					if (sym.isKeyword() || sym.name().startsWith("#:")) {
-						return;
-					}
-					String member = sym.memberName();
-					if (asData && CONDITION_SIGNAL_FAMILY.contains(member) && !this.inGeneratedErrorRuntime) {
-						// 'error in data can be handed to funcall/mapcar/... with a
-						// computed datum later. The generated %error-runtime defuns are
-						// exempt: their (list 'error) / (member d '(error)) spellings
-						// are message data and dispatch keys by construction, and their
-						// %obj-new tags are still collected (each dispatched class IS
-						// constructible through them).
-						this.bail = true;
-					}
-					if ("SYMBOL-FUNCTION".equals(member) || "FDEFINITION".equals(member) || "EVAL".equals(member)) {
-						this.bail = true;
-					}
-					if (!asData) {
-						// #'open reaches the first-class wrapper, whose body opens.
-						noteSite(member);
-					}
-				}
-				case LispCons cons -> walkCons(cons, asData);
-				default -> {
-				}
+			for (LispVal rest = datum; rest instanceof LispCons cell && !this.bail; rest = cell.cdr()) {
+				readData(cell.car());
 			}
 		}
 
-		private void walkCons(LispCons cons, boolean asData) {
-			if (!(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
-				for (LispVal rest = cons; rest instanceof LispCons cell; rest = cell.cdr()) {
-					walk(cell.car(), asData);
-				}
+		private void noteName(LispSymbol symbol, boolean data) {
+			// A keyword or an uninterned symbol spelled like an operator is not the
+			// operator: memberName would strip its marker.
+			if (symbol.isKeyword() || symbol.name().startsWith("#:")) {
 				return;
 			}
-			List<LispVal> parts = cons.toList();
-			String member = op.memberName();
+			String member = symbol.memberName();
+			if (data && CONDITION_SIGNAL_FAMILY.contains(member) && !this.inGeneratedErrorRuntime) {
+				// 'error in data can be handed to funcall/mapcar/... with a computed
+				// datum later. The generated %error-runtime defuns are exempt: their
+				// (list 'error) / (member d '(error)) spellings are message data and
+				// dispatch keys by construction, and their %obj-new tags are still
+				// collected (each dispatched class IS constructible through them).
+				this.bail = true;
+			}
+			if ("SYMBOL-FUNCTION".equals(member) || "FDEFINITION".equals(member) || "EVAL".equals(member)) {
+				this.bail = true;
+			}
+			if (!data) {
+				noteSite(member);
+			}
+		}
+
+		/**
+		 * Reads a call whose parts are more than forms to read.
+		 * @return whether it was one
+		 */
+		private boolean readsParts(LispCons call, LispSymbol head) {
+			if (head.isKeyword() || head.name().startsWith("#:")) {
+				return false;
+			}
+			List<LispVal> parts = call.toList();
+			String member = head.memberName();
 			if (LispNames.QUOTE.equals(member)) {
-				walk(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE, true);
-				return;
-			}
-			if (asData) {
-				for (LispVal part : parts) {
-					walk(part, true);
-				}
-				return;
+				readData(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE);
+				return true;
 			}
 			if (LANDING_PAD_HEADS.contains(member)) {
 				this.hasLandingPad = true;
+				return false;
 			}
-			noteSite(member);
 			if (LispNames.FUNCTION.equals(member)) {
-				if (parts.size() > 1 && parts.get(1) instanceof LispSymbol named
-						&& CONDITION_SIGNAL_FAMILY.contains(named.memberName())) {
-					this.bail = true;
-					return;
+				if (parts.size() > 1 && parts.get(1) instanceof LispSymbol named) {
+					// #'open reaches the first-class wrapper, whose body opens.
+					noteName(named, false);
+					this.bail = this.bail || CONDITION_SIGNAL_FAMILY.contains(named.memberName());
 				}
-				walk(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE, false);
-				return;
+				return false;
 			}
 			if (LispNames.FUNCALL.equals(member) || LispNames.APPLY.equals(member)) {
-				String target = parts.size() > 1 && parts.get(1) instanceof LispCons head
-						&& head.car() instanceof LispSymbol headOp
-						&& (LispNames.FUNCTION.equals(headOp.name()) || LispNames.QUOTE.equals(headOp.name()))
-						&& head.cdr() instanceof LispCons headCell && headCell.car() instanceof LispSymbol named
-								? named.name() : null;
-				if (target != null && CONDITION_SIGNAL_FAMILY.contains(LispSymbol.memberName(target))) {
-					if (LispNames.APPLY.equals(member)) {
-						// The spread argument hides the datum.
-						this.bail = true;
-						return;
-					}
-					signalSite(LispSymbol.memberName(target),
-							parts.size() > 2 ? parts.subList(2, parts.size()) : List.of());
-					return;
+				String target = parts.size() > 1 && parts.get(1) instanceof LispCons designator
+						&& designator.car() instanceof LispSymbol designatorOp
+						&& (LispNames.FUNCTION.equals(designatorOp.name())
+								|| LispNames.QUOTE.equals(designatorOp.name()))
+						&& designator.cdr() instanceof LispCons nameCell && nameCell.car() instanceof LispSymbol named
+								? LispSymbol.memberName(named.name()) : null;
+				if (target == null || !CONDITION_SIGNAL_FAMILY.contains(target)) {
+					return false;
 				}
-				for (int i = 1; i < parts.size(); i++) {
-					walk(parts.get(i), false);
+				if (LispNames.APPLY.equals(member)) {
+					// The spread argument hides the datum.
+					this.bail = true;
 				}
-				return;
+				else {
+					signalSite(target, parts.subList(2, parts.size()));
+				}
+				return true;
 			}
 			if (CONDITION_SIGNAL_FAMILY.contains(member)) {
 				signalSite(member, parts.subList(1, parts.size()));
-				return;
+				return true;
 			}
-			if (LispNames.ASSERT.equals(member)) {
-				walk(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE, false);
-				if (parts.size() > 2) {
-					// A list of places, not a call of the first.
-					for (LispVal rest = parts.get(2); rest instanceof LispCons cell; rest = cell.cdr()) {
-						walk(cell.car(), false);
+			if (LispNames.ASSERT.equals(member) && signalDatum(member, call) != null) {
+				read(parts.get(1));
+				// A list of places, not a call of the first.
+				for (LispVal rest = parts.get(2); rest instanceof LispCons cell; rest = cell.cdr()) {
+					read(cell.car());
+				}
+				signalSite(LispNames.ERROR, parts.subList(signalDatumIndex(member), parts.size()));
+				return true;
+			}
+			if (LispNames.SETF.equals(member)) {
+				for (int i = 1; i + 1 < parts.size(); i += 2) {
+					if (isFunctionPlace(parts.get(i)) && !isFunctionValueForm(parts.get(i + 1))) {
+						// The store checks its value (setfSymbolFunction), a lowering
+						// after this scan.
+						this.tags.add("%class-SIMPLE-TYPE-ERROR");
 					}
 				}
-				if (signalDatum(member, cons) != null) {
-					signalSite(LispNames.ERROR, parts.subList(signalDatumIndex(member), parts.size()));
+				return false;
+			}
+			if (AssignedVariables.MODIFY_OPERATORS.contains(member)) {
+				// Any other modification of a function's place reads the place too.
+				this.bail = this.bail || parts.stream().anyMatch(ConditionTagScan::isFunctionPlace);
+				return false;
+			}
+			if (LispNames.TYPEP.equals(member) || LispNames.SUBTYPEP.equals(member)) {
+				// A quoted type is tested for: no call is handed its name.
+				for (LispVal part : parts.subList(1, parts.size())) {
+					if (!(part instanceof LispCons type && type.car() instanceof LispSymbol quote
+							&& LispNames.isQuote(quote.name()))) {
+						read(part);
+					}
 				}
-				return;
+				return true;
 			}
 			if (LispNames.CHECK_TYPE.equals(member) && parts.size() >= 3 && parts.size() <= 4) {
 				// Its signal (a simple-type-error over its rendered text control) exists
 				// only in the expression expansion, after this scan: scan that instead.
-				walk(expandCheckType(cons), false);
-				return;
+				read(expandCheckType(call));
+				return true;
 			}
-			if (LispNames.CASE.equals(member) || LispNames.ECASE.equals(member) || LispNames.CCASE.equals(member)
-					|| LispNames.TYPECASE.equals(member) || LispNames.ETYPECASE.equals(member)
-					|| LispNames.CTYPECASE.equals(member)) {
-				// A clause's keys / type-specifier head are compared, never called or
-				// funcalled -- only the subject and the clause bodies are code.
-				if (parts.size() > 1) {
-					walk(parts.get(1), false);
+			boolean changes = LispNames.CHANGE_CLASS.equals(member);
+			if ((LispNames.MAKE_INSTANCE.equals(member) || changes) && parts.size() > (changes ? 2 : 1)) {
+				if (changes) {
+					read(parts.get(1));
 				}
-				for (int i = 2; i < parts.size(); i++) {
-					if (parts.get(i) instanceof LispCons clause) {
-						for (LispVal body = clause.cdr(); body instanceof LispCons cell; body = cell.cdr()) {
-							walk(cell.car(), false);
-						}
-					}
-				}
-				return;
-			}
-			if (LispNames.HANDLER_CASE.equals(member) || LispNames.HANDLER_BIND.equals(member)) {
-				// A handler clause's HEAD is a type specifier (tested, not
-				// constructed) and its var list binds -- neither is a signal site:
-				// (handler-case body (error (e) use...)) / (handler-bind ((error fn))
-				// body).
-				if (LispNames.HANDLER_CASE.equals(member)) {
-					if (parts.size() > 1) {
-						walk(parts.get(1), false);
-					}
-					for (int i = 2; i < parts.size(); i++) {
-						if (parts.get(i) instanceof LispCons clause && clause.cdr() instanceof LispCons rest
-								&& rest.cdr() instanceof LispVal) {
-							for (LispVal body = rest.cdr(); body instanceof LispCons cell; body = cell.cdr()) {
-								walk(cell.car(), false);
-							}
-						}
-					}
-				}
-				else {
-					if (parts.size() > 1 && parts.get(1) instanceof LispCons bindings) {
-						for (LispVal rest = bindings; rest instanceof LispCons cell; rest = cell.cdr()) {
-							if (cell.car() instanceof LispCons binding && binding.cdr() instanceof LispCons fnCell) {
-								walk(fnCell.car(), false);
-							}
-						}
-					}
-					for (int i = 2; i < parts.size(); i++) {
-						walk(parts.get(i), false);
-					}
-				}
-				return;
-			}
-			if (LispNames.MAKE_INSTANCE.equals(member) || "CHANGE-CLASS".equals(member)) {
-				List<LispVal> args = parts.subList(LispNames.MAKE_INSTANCE.equals(member) ? 1 : 2, parts.size());
-				if (args.isEmpty()) {
-					return;
-				}
+				List<LispVal> args = parts.subList(changes ? 2 : 1, parts.size());
 				String className = quotedSymbolName(args.get(0));
 				if (className == null) {
 					// A computed class could be a condition class.
 					this.bail = true;
-					return;
+					return true;
 				}
 				ClosRegistry.ClassInfo info = this.closRegistry.findClass(className);
 				if (info != null && info.ancestors().contains("CONDITION")) {
 					this.tags.add(LispLayout.CLASS_TAG_PREFIX + info.name());
 					checkInitargs(args.subList(1, args.size()));
 				}
-				for (LispVal arg : args.subList(1, args.size())) {
-					walk(arg, false);
-				}
-				return;
+				args.subList(1, args.size()).forEach(this::read);
+				return true;
 			}
 			if (LispNames.OBJ_NEW.equals(member)) {
 				String tag = quotedSymbolName(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE);
 				if (tag == null) {
 					this.bail = true;
-					return;
+					return true;
 				}
 				if (tag.startsWith(LispLayout.CLASS_TAG_PREFIX)) {
 					this.tags.add(tag);
@@ -48114,14 +47972,16 @@ public final class LispMacroExpander {
 						}
 					}
 				}
-				for (LispVal arg : parts.subList(2, parts.size())) {
-					walk(arg, false);
-				}
-				return;
+				parts.subList(2, parts.size()).forEach(this::read);
+				return true;
 			}
-			for (LispVal part : parts) {
-				walk(part, false);
-			}
+			return false;
+		}
+
+		private static boolean isFunctionPlace(LispVal place) {
+			return place instanceof LispCons call && call.car() instanceof LispSymbol accessor
+					&& (LispNames.SYMBOL_FUNCTION.equals(accessor.memberName())
+							|| LispNames.FDEFINITION.equals(accessor.memberName()));
 		}
 
 		/**
@@ -48169,7 +48029,7 @@ public final class LispMacroExpander {
 				// holds (runtimeSignalDefuns, makeConditionRuntimeDefuns): both are
 				// scanned there. A signalling arm binds the :format-control it reads out
 				// of these arguments to a temporary, so they force the renderer here.
-				walk(datum, false);
+				read(datum);
 				if (args.size() > datumAt + 1 && !LispNames.MAKE_CONDITION.equals(member)
 						&& !isKnownStringDatum(datum)) {
 					this.rendererForced = true;
@@ -48180,7 +48040,7 @@ public final class LispMacroExpander {
 			// nested sites.
 			for (int i = 0; i < args.size(); i++) {
 				if (i != datumAt) {
-					walk(args.get(i), false);
+					read(args.get(i));
 				}
 			}
 		}
@@ -48477,31 +48337,10 @@ public final class LispMacroExpander {
 	}
 
 	private static boolean formBuildsSignalledInitargs(LispVal form, ClosRegistry closRegistry) {
-		if (!(form instanceof LispCons cons)) {
-			return false;
-		}
-		if (cons.car() instanceof LispSymbol head) {
-			if (LispNames.isQuote(head.name())) {
-				return false;
-			}
+		return CallSiteWalk.anyCall(form, (call, head) -> {
 			String member = head.unqualifiedName();
-			List<LispVal> evaluated = evaluatedClauseForms(member, cons);
-			if (evaluated != null) {
-				return evaluated.stream().anyMatch(sub -> formBuildsSignalledInitargs(sub, closRegistry));
-			}
-			if (!head.name().startsWith(":") && !LispNames.WARN.equals(member)
-					&& signalBuildsInitargs(cons, signalDatumIndex(member), closRegistry)) {
-				return true;
-			}
-		}
-		LispVal rest = cons;
-		while (rest instanceof LispCons link) {
-			if (formBuildsSignalledInitargs(link.car(), closRegistry)) {
-				return true;
-			}
-			rest = link.cdr();
-		}
-		return false;
+			return !LispNames.WARN.equals(member) && signalBuildsInitargs(call, signalDatumIndex(member), closRegistry);
+		});
 	}
 
 	private static boolean signalBuildsInitargs(LispCons signal, int at, ClosRegistry closRegistry) {
@@ -52689,28 +52528,10 @@ public final class LispMacroExpander {
 	 * the operators, or with {@code functionValues} a {@code #'} reference of one.
 	 */
 	private static boolean formContainsOperator(LispVal form, java.util.Set<String> operators, boolean functionValues) {
-		if (!(form instanceof LispCons cons)) {
-			return false;
-		}
-		if (cons.car() instanceof LispSymbol head) {
-			String name = head.name();
-			if (LispNames.isQuote(name)) {
-				return false;
-			}
-			if (!name.startsWith(":") && operators.contains(head.unqualifiedName())) {
-				return true;
-			}
-			if (functionValues && LispNames.FUNCTION.equals(name) && cons.cdr() instanceof LispCons fnCons
-					&& fnCons.car() instanceof LispSymbol fnSym && operators.contains(fnSym.unqualifiedName())) {
-				return true;
-			}
-		}
-		for (LispVal rest = cons; rest instanceof LispCons cell; rest = cell.cdr()) {
-			if (formContainsOperator(cell.car(), operators, functionValues)) {
-				return true;
-			}
-		}
-		return false;
+		return CallSiteWalk.anyCall(form,
+				(call, head) -> operators.contains(head.unqualifiedName()) || functionValues
+						&& LispNames.FUNCTION.equals(head.name()) && call.cdr() instanceof LispCons name
+						&& name.car() instanceof LispSymbol named && operators.contains(named.unqualifiedName()));
 	}
 
 	/**
@@ -52728,32 +52549,18 @@ public final class LispMacroExpander {
 	}
 
 	private static boolean formCanSignalDesignatorTypeError(LispVal form, ClosRegistry closRegistry) {
-		if (!(form instanceof LispCons cons)) {
-			return false;
-		}
-		if (cons.car() instanceof LispSymbol head) {
-			String name = head.name();
-			if (LispNames.isQuote(name)) {
+		return CallSiteWalk.anyCall(form, (call, head) -> {
+			String member = head.unqualifiedName();
+			LispVal datum = signalDatum(member, call);
+			if (datum == null) {
 				return false;
 			}
-			String member = head.unqualifiedName();
-			LispVal datum = name.startsWith(":") ? null : signalDatum(member, cons);
-			if (datum != null) {
-				LispVal named = datum instanceof LispCons mc && mc.car() instanceof LispSymbol mcOp
-						&& LispNames.MAKE_CONDITION.equals(mcOp.name()) && mc.cdr() instanceof LispCons mcArgs
-								? mcArgs.car() : datum;
-				LispSymbol type = quotedSymbol(named);
-				if (type != null && namesNoSignalledClass(type, LispNames.WARN.equals(member), closRegistry)) {
-					return true;
-				}
-			}
-		}
-		for (LispVal rest = cons; rest instanceof LispCons cell; rest = cell.cdr()) {
-			if (formCanSignalDesignatorTypeError(cell.car(), closRegistry)) {
-				return true;
-			}
-		}
-		return false;
+			LispVal named = datum instanceof LispCons mc && mc.car() instanceof LispSymbol mcOp
+					&& LispNames.MAKE_CONDITION.equals(mcOp.name()) && mc.cdr() instanceof LispCons mcArgs
+							? mcArgs.car() : datum;
+			LispSymbol type = quotedSymbol(named);
+			return type != null && namesNoSignalledClass(type, LispNames.WARN.equals(member), closRegistry);
+		});
 	}
 
 	/**
@@ -52761,29 +52568,16 @@ public final class LispMacroExpander {
 	 * warning. {@code ignore-errors} has none.
 	 */
 	private static boolean formCatchesWarning(LispVal form) {
-		if (!(form instanceof LispCons cons)) {
-			return false;
-		}
-		if (cons.car() instanceof LispSymbol head) {
-			String name = head.name();
-			if (LispNames.isQuote(name)) {
-				return false;
-			}
-			if (!name.startsWith(":") && LispNames.HANDLER_CASE.equals(head.unqualifiedName())
-					&& cons.cdr() instanceof LispCons protectedForm) {
+		return CallSiteWalk.anyCall(form, (call, head) -> {
+			if (LispNames.HANDLER_CASE.equals(head.unqualifiedName()) && call.cdr() instanceof LispCons protectedForm) {
 				for (LispVal rest = protectedForm.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
 					if (cell.car() instanceof LispCons clause && clauseTypeCanHoldWarning(clause.car())) {
 						return true;
 					}
 				}
 			}
-		}
-		for (LispVal rest = cons; rest instanceof LispCons cell; rest = cell.cdr()) {
-			if (formCatchesWarning(cell.car())) {
-				return true;
-			}
-		}
-		return false;
+			return false;
+		});
 	}
 
 	/**
@@ -61644,35 +61438,23 @@ public final class LispMacroExpander {
 	}
 
 	private static void collectRuntimeSignalSites(LispVal form, RuntimeSignalSites sites) {
-		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol op) {
-				if (LispNames.isQuote(op.name())) {
-					return;
-				}
-				String member = op.unqualifiedName();
-				String operator = switch (member) {
-					case LispNames.ERROR, LispNames.CERROR, LispNames.ASSERT -> LispNames.ERROR;
-					case LispNames.SIGNAL, LispNames.WARN, LispNames.MAKE_CONDITION -> member;
-					default -> null;
-				};
-				if (operator != null && cons.isProperList()) {
-					int datumIndex = signalDatumIndex(member);
-					List<LispVal> parts = cons.toList();
-					if (parts.size() > datumIndex && isRuntimeDatum(parts.get(datumIndex))) {
-						sites.operators().add(operator);
-						(parts.size() > datumIndex + 1 ? sites.withArguments() : sites.withoutArguments())
-							.add(operator);
-					}
-				}
-				List<LispVal> evaluated = evaluatedClauseForms(member, cons);
-				if (evaluated != null) {
-					evaluated.forEach(sub -> collectRuntimeSignalSites(sub, sites));
-					return;
+		CallSiteWalk.walk(form, (call, head) -> {
+			String member = head.unqualifiedName();
+			String operator = switch (member) {
+				case LispNames.ERROR, LispNames.CERROR, LispNames.ASSERT -> LispNames.ERROR;
+				case LispNames.SIGNAL, LispNames.WARN, LispNames.MAKE_CONDITION -> member;
+				default -> null;
+			};
+			if (operator != null) {
+				int datumIndex = signalDatumIndex(member);
+				List<LispVal> parts = call.toList();
+				if (parts.size() > datumIndex && isRuntimeDatum(parts.get(datumIndex))) {
+					sites.operators().add(operator);
+					(parts.size() > datumIndex + 1 ? sites.withArguments() : sites.withoutArguments()).add(operator);
 				}
 			}
-			collectRuntimeSignalSites(cons.car(), sites);
-			form = cons.cdr();
-		}
+			return null;
+		});
 	}
 
 	/**
@@ -61809,65 +61591,6 @@ public final class LispMacroExpander {
 		}
 	}
 
-	/**
-	 * The sub-forms of a clause-bearing form that are actually EVALUATED -- the protected
-	 * / dispatched expression plus every clause BODY (and, for {@code handler-bind}, the
-	 * handler expressions) -- or null when the operator carries no clauses.
-	 *
-	 * <p>
-	 * A clause HEAD is a type specifier or a key list, never a call, and reading one as a
-	 * call has now cost twice: {@code (handler-case b (error (e) use...))} parsed as
-	 * {@code (error <computed> ...)} and baked the whole per-class construction runtime
-	 * into every handler-case artifact, the same misread class as the tagbody-tag
-	 * {@code CONTINUE} that put every chipz program into restart mode. Every scan that
-	 * walks a program AS CODE shares this one skip so a third cannot repeat it.
-	 * @param member the operator's plain (package-stripped) name
-	 * @param cons the form
-	 * @return its evaluated sub-forms, or null when it is not a clause-bearing form
-	 */
-	@Nullable private static List<LispVal> evaluatedClauseForms(String member, LispCons cons) {
-		boolean handlerCase = LispNames.HANDLER_CASE.equals(member);
-		boolean caseFamily = handlerCase || LispNames.CASE.equals(member) || LispNames.ECASE.equals(member)
-				|| LispNames.CCASE.equals(member) || LispNames.TYPECASE.equals(member)
-				|| LispNames.ETYPECASE.equals(member) || LispNames.CTYPECASE.equals(member);
-		boolean handlerBind = LispNames.HANDLER_BIND.equals(member);
-		if (!(caseFamily || handlerBind) || !cons.isProperList()) {
-			return null;
-		}
-		List<LispVal> parts = cons.toList();
-		List<LispVal> evaluated = new java.util.ArrayList<>();
-		if (caseFamily) {
-			if (parts.size() > 1) {
-				evaluated.add(parts.get(1));
-			}
-			for (int i = 2; i < parts.size(); i++) {
-				if (!(parts.get(i) instanceof LispCons clause)) {
-					continue;
-				}
-				// handler-case: (type (var) body...); case family: (keys body...).
-				int bodyFrom = handlerCase ? 2 : 1;
-				List<LispVal> clauseParts = clause.isProperList() ? clause.toList() : List.of();
-				for (int j = bodyFrom; j < clauseParts.size(); j++) {
-					evaluated.add(clauseParts.get(j));
-				}
-			}
-			return evaluated;
-		}
-		// (handler-bind ((type handler)...) body...): the handler expressions and the
-		// body are code, the type heads are not.
-		if (parts.size() > 1 && parts.get(1) instanceof LispCons bindings) {
-			for (LispVal rest = bindings; rest instanceof LispCons cell; rest = cell.cdr()) {
-				if (cell.car() instanceof LispCons binding && binding.cdr() instanceof LispCons handlerCell) {
-					evaluated.add(handlerCell.car());
-				}
-			}
-		}
-		for (int i = 2; i < parts.size(); i++) {
-			evaluated.add(parts.get(i));
-		}
-		return evaluated;
-	}
-
 	/** Whether a signal datum takes the runtime condition-type dispatch path. */
 	private static boolean isRuntimeDatum(LispVal datum) {
 		if (datum instanceof LispString || quotedSymbol(datum) != null || isKnownStringDatum(datum)
@@ -61903,8 +61626,7 @@ public final class LispMacroExpander {
 		return datum instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.THE.equals(head.name()) && cons.cdr() instanceof LispCons type
 				&& type.car() instanceof LispSymbol name
-				&& PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.CONDITION_TYPE_INTERNAL)
-					.equals(name.name())
+				&& LispNames.CONDITION_TYPE_INTERNAL_QUALIFIED.equals(name.name())
 				&& type.cdr() instanceof LispCons form ? form.car() : null;
 	}
 

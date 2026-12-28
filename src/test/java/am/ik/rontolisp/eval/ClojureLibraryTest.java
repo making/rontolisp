@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,6 +24,7 @@ import am.ik.rontolisp.clojure.Clojure;
 import am.ik.rontolisp.clojure.ClojureArms;
 import am.ik.rontolisp.clojure.ClojureFiles;
 import am.ik.rontolisp.clojure.ClojureRunTime;
+import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -94,6 +96,26 @@ class ClojureLibraryTest {
 		if (rest instanceof LispSymbol symbol) {
 			out.add(symbol.name());
 		}
+	}
+
+	@Test
+	void aConditionTheLibrarySignalsIsMarkedAsOne() {
+		// a datum nothing says is a condition can name a class as well, so its signal
+		// brings every program throwing something the dispatch over its classes and the
+		// format renderer
+		List<String> unmarked = new ArrayList<>();
+		for (LispVal form : ClojureLibrary.forms()) {
+			CallSiteWalk.walk(form, (call, head) -> {
+				if (Set.of("ERROR", "SIGNAL", "WARN").contains(head.name()) && call.cdr() instanceof LispCons args
+						&& !(args.car() instanceof LispString)
+						&& !(args.car() instanceof LispCons datum && datum.print()
+							.matches("(?s)'.*|\\(CONCATENATE 'STRING .*|\\(THE RONTOLISP::%CONDITION .*"))) {
+					unmarked.add(call.print());
+				}
+				return null;
+			});
+		}
+		assertThat(unmarked).isEmpty();
 	}
 
 	@Test

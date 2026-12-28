@@ -3,6 +3,7 @@ package am.ik.rontolisp.compiler;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -10,9 +11,11 @@ import am.ik.rontolisp.CurrentPackages;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SymbolPrintTable;
+import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 
@@ -20,9 +23,17 @@ import am.ik.rontolisp.macro.SymbolCensus;
  * The packages a program can make current, read off what it gives {@code *package*}: the
  * printer's table ({@link PackageResolver#symbolPrintTable}) answers for those alone. A
  * literal value names its package. Every other way to give the variable a value -- a
- * computed one, a parameter, its name in quoted data ({@code progv}, {@code set}), an
- * evaluated form -- makes any package current: the scan knows a value and a reference,
- * and takes an occurrence that is neither for such a way.
+ * computed one, a parameter, its name in quoted data ({@code progv}, {@code set}, a form
+ * to evaluate) -- makes any package current: the scan knows a value and a reference, and
+ * takes an occurrence that is neither for such a way.
+ *
+ * <p>
+ * An evaluated form that gives the variable a value spells it: in the program's data, or
+ * in the names {@link EvalReferences} quotes for the text the program holds and for the
+ * forms it reads. What a {@code compile} or a quoted evaluator reads that pass does not
+ * count, so those make any package current too. It leaves out, on purpose, what a spliced
+ * system reads and evaluates: that can make a package the program defines current, and a
+ * built-in one is missed.
  *
  * <p>
  * {@code KEYWORD}, which no registry holds, is then current only in a program that holds
@@ -46,6 +57,9 @@ public final class CurrentPackageScan {
 			LispNames.UPGRADED_ARRAY_ELEMENT_TYPE, LispNames.UPGRADED_COMPLEX_PART_TYPE, LispNames.STREAM_ELEMENT_TYPE,
 			LispNames.HASH_TABLE_TEST, LispNames.READTABLE_VAR, LispNames.COPY_READTABLE, LispNames.READ_DELIMITED_LIST,
 			LispNames.READ_PRESERVING_WHITESPACE };
+
+	/** What evaluates the forms it is handed. */
+	private static final String[] EVALUATORS = { LispNames.EVAL, LispNames.LOAD };
 
 	private CurrentPackageScan() {
 	}
@@ -72,14 +86,25 @@ public final class CurrentPackageScan {
 	static CurrentPackages of(List<LispVal> program) {
 		SymbolCensus census = SymbolCensus.of(program);
 		Values values = new Values(census);
-		values.any |= census.holdsMember(LispNames.EVAL, LispNames.LOAD, LispNames.COMPILE);
+		List<LispVal> evaluating = census.formsHolding(0, EVALUATORS);
+		values.any |= census.holdsMember(LispNames.COMPILE)
+				|| evaluating.stream().anyMatch(CurrentPackageScan::quotesEvaluator);
 		boolean looksUp = census.holds(LispNames.FIND_PACKAGE);
 		if (values.any
 				&& census.formsHolding(0, KEYWORD_VALUE).stream().anyMatch(form -> holdsKeyword(form, looksUp))) {
 			values.named.add(CurrentPackages.KEYWORD);
 		}
-		return new CurrentPackages(values.named, values.any, RuntimeNameProducers.anyNameResolvable(census::holds)
-				|| RuntimeNameProducers.anySymbolBuilder(census) || census.holdsMember(ANSWERS_NAMES));
+		return new CurrentPackages(values.named, values.any, !evaluating.isEmpty(),
+				RuntimeNameProducers.anyNameResolvable(census::holds) || RuntimeNameProducers.anySymbolBuilder(census)
+						|| census.holdsMember(ANSWERS_NAMES));
+	}
+
+	// Whether the form's data evaluates what it may read itself.
+	private static boolean quotesEvaluator(LispVal form) {
+		return LispTrees.anyCons(form,
+				cell -> cell.car() instanceof LispSymbol head && LispNames.QUOTE.equals(head.name())
+						&& LispTrees.anyDatumNode(cell.cdr(), node -> node instanceof LispSymbol symbol
+								&& Stream.of(EVALUATORS).anyMatch(symbol.unqualifiedName()::equals)));
 	}
 
 	/**

@@ -144,6 +144,24 @@ class PureBuiltinFolderTest {
 			.print())
 			.isEqualTo("(PROGN (FIND-SYMBOL \"BAR\" P) (FIND-SYMBOL \"BAR\") (FIND-SYMBOL (STRING X) P)"
 					+ " (INTERN (STRING '#:BAR) P) (INTERN (%STR-FRESH \"BAR\") P))");
+		// Nor does a call keep its format control: the literal is lowered as one the
+		// program wrote whole, where a computed control takes the run-time renderer. An
+		// argument of the control may be kept, and so may a slot.
+		assertThat(folded("(progn (format s (concatenate 'string \"~a\" \"~%\") (subseq \"xy\" 1))"
+				+ " (error (concatenate 'string \"~a\" \"~a\") x (subseq \"xy\" 1)) (warn (subseq \"xy\" 1))"
+				+ " (signal (subseq \"xy\" 1)) (cerror (subseq \"xy\" 1) (subseq \"xy\" 0 1) x)"
+				+ " (assert p () (subseq \"xy\" 1)) (error 'e :format-control (subseq \"xy\" 1)))")
+			.print())
+			.isEqualTo("(PROGN (FORMAT S \"~a~%\" (%STR-FRESH \"y\")) (ERROR \"~a~a\" X (%STR-FRESH \"y\"))"
+					+ " (WARN \"y\") (SIGNAL \"y\") (CERROR \"y\" \"x\" X) (ASSERT P NIL \"y\")"
+					+ " (ERROR 'E :FORMAT-CONTROL (%STR-FRESH \"y\")))");
+		// With no argument after it a signal's is the text it reports, whatever its
+		// directives ask for, where a literal control signals the missing argument.
+		assertThat(folded("(progn (error (subseq \"-~a~~\" 1)) (cerror (subseq \"-~a\" 1) (subseq \"-~a\" 1))"
+				+ " (assert p () (subseq \"-~a\" 1)) (warn (subseq \"-a~~~%\" 1)) (error \"~a\"))")
+			.print())
+			.isEqualTo("(PROGN (ERROR \"~~a~~~~\") (CERROR \"~a\" \"~~a\") (ASSERT P NIL \"~~a\") (WARN \"a~~\n\")"
+					+ " (ERROR \"~a\"))");
 	}
 
 	@Test

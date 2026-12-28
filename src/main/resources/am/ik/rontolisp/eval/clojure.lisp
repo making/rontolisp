@@ -2477,22 +2477,24 @@
    the value's Clojure rendering, so a thrown string keeps its text."
   (if (rontolisp::%clojure-host-throwable-p x)
       (if (rontolisp::%clojure-twin-p x)
-          (error (rontolisp::%clojure-twin-of x))
+          (error (the rontolisp::%condition (rontolisp::%clojure-twin-of x)))
           (let ((text (java:call x "toString")))
             (error 'java:java-exception
                    :format-control (%text-control text)
                    :%java-exception-cause x)))
       (let ((e (rontolisp::%clojure-exception-of x)))
         (error
-         (or e
-             (c%e-new (if (null x)
-                          '("java.lang.NullPointerException"
-                            "java.lang.RuntimeException" "java.lang.Exception"
-                            "java.lang.Throwable")
-                          '("java.lang.ClassCastException"
-                            "java.lang.RuntimeException" "java.lang.Exception"
-                            "java.lang.Throwable"))
-                      (rontolisp::%clojure-str-of x "nil" nil) nil nil))))))
+         (the rontolisp::%condition
+              (or e
+                  (c%e-new (if (null x)
+                               '("java.lang.NullPointerException"
+                                 "java.lang.RuntimeException"
+                                 "java.lang.Exception" "java.lang.Throwable")
+                               '("java.lang.ClassCastException"
+                                 "java.lang.RuntimeException"
+                                 "java.lang.Exception" "java.lang.Throwable"))
+                           (rontolisp::%clojure-str-of x "nil" nil) nil
+                           nil)))))))
 
 (defun rontolisp::%clojure-ex-message (x)
   "ex-message and .getMessage: an exception's message (nil when it has none),
@@ -3141,10 +3143,11 @@
 (defun rontolisp::%clojure-class-descendants-refusal ()
   "descendants of a class keyword: the oracle's refusal."
   (error
-   (c%e-new '("java.lang.UnsupportedOperationException"
-              "java.lang.RuntimeException" "java.lang.Exception"
-              "java.lang.Throwable") "Can't get descendants of classes" nil
-            nil)))
+   (the rontolisp::%condition
+        (c%e-new '("java.lang.UnsupportedOperationException"
+                   "java.lang.RuntimeException" "java.lang.Exception"
+                   "java.lang.Throwable") "Can't get descendants of classes" nil
+                 nil))))
 
 ;;;; Host classes: isa?, parents and ancestors of a host class object.
 ;;
@@ -15584,9 +15587,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   (let ((failure (aref (aref cell 3) 2)))
     (if failure
         (error
-         (c%e-new '("java.lang.RuntimeException" "java.lang.Exception"
-                    "java.lang.Throwable") "Agent is failed, needs restart" nil
-                  failure)))))
+         (the rontolisp::%condition
+              (c%e-new '("java.lang.RuntimeException" "java.lang.Exception"
+                         "java.lang.Throwable") "Agent is failed, needs restart"
+                       nil failure))))))
 
 (defun rontolisp::%clojure-agent-send (agent action)
   "send and send-off: ACTION, a function of AGENT's value answering its next,
@@ -16338,7 +16342,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
               (setf (aref cell 0) nil))))
       (setq value (aref cell 1))
       (setq failure (aref cell 2)))
-    (if failure (error failure) value)))
+    (if failure (error (the rontolisp::%condition failure)) value)))
 
 (defun rontolisp::%clojure-force (x)
   "force: the value of the delay X, anything else itself. A program making no
@@ -17567,7 +17571,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
           (if (rontolisp::%clojure-host-is-a (java:java-exception-cause c)
                "java.util.concurrent.TimeoutException")
               default
-              (error c))))
+              (error (the rontolisp::%condition c)))))
       (rontolisp::%clojure-class-cast-exception-of
        "deref needs a number as its timeout" ms)))
 
@@ -17588,9 +17592,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   (handler-case (rontolisp::%future-force f)
     (error (c)
       (error
-       (c%e-new '("java.util.concurrent.ExecutionException"
-                  "java.lang.Exception" "java.lang.Throwable")
-                (rontolisp::%clojure-http-text c) nil c)))))
+       (the rontolisp::%condition
+            (c%e-new '("java.util.concurrent.ExecutionException"
+                       "java.lang.Exception" "java.lang.Throwable")
+                     (rontolisp::%clojure-http-text c) nil c))))))
 
 (defun rontolisp::%clojure-future-or-host-p (x no)
   "future?: T for a rontolisp future or a host Future, NO for anything else.
@@ -17667,7 +17672,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
    cell CELL when it signals, then signalling it again: the task still
    completes exceptionally, like the oracle's, while deref keeps the original
    condition to wrap."
-  (handler-case (funcall thunk) (error (c) (setf (aref cell 0) c) (error c))))
+  (handler-case (funcall thunk)
+    (error (c)
+      (setf (aref cell 0) c)
+      (error (the rontolisp::%condition c)))))
 
 (defun rontolisp::%clojure-future-clojure-get (f)
   "deref of the Clojure future F: its task's value, a failure the oracle's
@@ -17680,14 +17688,16 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
         ;; CancellationException, whatever the runner stored while the
         ;; interrupt arrived. Otherwise the stored condition is the failure.
         (if (rontolisp::%clojure-host-future-cancelled-p task)
-            (error e)
+            (error (the rontolisp::%condition e))
             (let ((failed (aref (car (cdr (cdr f))) 0)))
               (if failed
                   (error
-                   (c%e-new '("java.util.concurrent.ExecutionException"
-                              "java.lang.Exception" "java.lang.Throwable")
-                            (rontolisp::%clojure-http-text failed) nil failed))
-                  (error e))))))))
+                   (the rontolisp::%condition
+                        (c%e-new '("java.util.concurrent.ExecutionException"
+                                   "java.lang.Exception" "java.lang.Throwable")
+                                 (rontolisp::%clojure-http-text failed) nil
+                                 failed)))
+                  (error (the rontolisp::%condition e)))))))))
 
 (defun rontolisp::%clojure-future-clojure-get-within (f ms default)
   "deref of the Clojure future F within MS milliseconds, truncated like the
@@ -17698,14 +17708,16 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
     (handler-case (rontolisp::%clojure-host-future-get-within task ms default)
       (error (e)
         (if (rontolisp::%clojure-host-future-cancelled-p task)
-            (error e)
+            (error (the rontolisp::%condition e))
             (let ((failed (aref (car (cdr (cdr f))) 0)))
               (if failed
                   (error
-                   (c%e-new '("java.util.concurrent.ExecutionException"
-                              "java.lang.Exception" "java.lang.Throwable")
-                            (rontolisp::%clojure-http-text failed) nil failed))
-                  (error e))))))))
+                   (the rontolisp::%condition
+                        (c%e-new '("java.util.concurrent.ExecutionException"
+                                   "java.lang.Exception" "java.lang.Throwable")
+                                 (rontolisp::%clojure-http-text failed) nil
+                                 failed)))
+                  (error (the rontolisp::%condition e)))))))))
 
 (defun rontolisp::%clojure-promise-p (x)
   "Whether X is the (:C%PROMISE cell) wrapper a Clojure promise is."
@@ -23748,10 +23760,11 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   "The oracle's ex-info for a :body of no kind a request carries, spelled as
    its ->body-publisher spells it."
   (error
-   (rontolisp::%clojure-ex-info
-    (concatenate 'string "Don't know how to convert class "
-                 (rontolisp::%clojure-class-name-of body) "to body")
-    (rontolisp::%clojure-http-assoc nil (list "body" body)) nil)))
+   (the rontolisp::%condition
+        (rontolisp::%clojure-ex-info
+         (concatenate 'string "Don't know how to convert class "
+                      (rontolisp::%clojure-class-name-of body) "to body")
+         (rontolisp::%clojure-http-assoc nil (list "body" body)) nil))))
 
 (defun rontolisp::%clojure-http-octets-of (x)
   "The octets of what X reads as an InputStream -- a java.io.File's, those left
@@ -24136,16 +24149,19 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                     "java.net.http.HttpTimeoutException" "java.io.IOException"
                     "java.lang.Exception" "java.lang.Throwable")))
              (error
-              (c%e-new classes "HTTP connect timed out" nil
-                       (c%e-new classes "HTTP connect timed out" nil nil)))))
+              (the rontolisp::%condition
+                   (c%e-new classes "HTTP connect timed out" nil
+                    (c%e-new classes "HTTP connect timed out" nil nil))))))
           ((rontolisp::%clojure-http-says text
                                           '("request timed out"
                                             "CONNECTION-READ-TIMEOUT"
                                             "HTTP-RESPONSE-TIMEOUT"))
            (error
-            (c%e-new '("java.net.http.HttpTimeoutException"
-                       "java.io.IOException" "java.lang.Exception"
-                       "java.lang.Throwable") "request timed out" nil nil)))
+            (the rontolisp::%condition
+                 (c%e-new '("java.net.http.HttpTimeoutException"
+                            "java.io.IOException" "java.lang.Exception"
+                            "java.lang.Throwable") "request timed out" nil
+                          nil))))
           (t c))))
 
 ;; The exchange's steps are plain defuns answering the future of an async-lambda,
@@ -24230,8 +24246,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   "The java.io.EOFException the oracle throws for compressed data cut short:
    MESSAGE, nil for a gzip header or trailer cut short."
   (error
-   (c%e-new '("java.io.EOFException" "java.io.IOException" "java.lang.Exception"
-              "java.lang.Throwable") message nil nil)))
+   (the rontolisp::%condition
+        (c%e-new '("java.io.EOFException" "java.io.IOException"
+                   "java.lang.Exception" "java.lang.Throwable") message nil
+                 nil))))
 
 (defun rontolisp::%clojure-http-inflate-check (answer)
   "ANSWER, what a decoder's update answered: the octets, or the oracle's
@@ -24431,7 +24449,9 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
            (let ((message
                   (concatenate 'string "Exceptional status code: "
                                (princ-to-string status))))
-             (error (rontolisp::%clojure-ex-info message resp nil))))
+             (error
+              (the rontolisp::%condition
+                   (rontolisp::%clojure-ex-info message resp nil)))))
        resp))))
 
 (defun rontolisp::%clojure-http-call (f x)
@@ -29208,16 +29228,19 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
    end of a checked store's array: an exception of the program's runtime (like
    a message-less construction), so ex-message answers nil."
   (error
-   (c%e-new '("java.lang.ArrayIndexOutOfBoundsException"
-              "java.lang.IndexOutOfBoundsException" "java.lang.RuntimeException"
-              "java.lang.Exception" "java.lang.Throwable") nil nil nil)))
+   (the rontolisp::%condition
+        (c%e-new '("java.lang.ArrayIndexOutOfBoundsException"
+                   "java.lang.IndexOutOfBoundsException"
+                   "java.lang.RuntimeException" "java.lang.Exception"
+                   "java.lang.Throwable") nil nil nil))))
 
 (defun rontolisp::%clojure-array-nil ()
   "The oracle's NullPointerException with no message, of a checked store into
    nil: an exception of the program's runtime, so ex-message answers nil."
   (error
-   (c%e-new '("java.lang.NullPointerException" "java.lang.RuntimeException"
-              "java.lang.Exception" "java.lang.Throwable") nil nil nil)))
+   (the rontolisp::%condition
+        (c%e-new '("java.lang.NullPointerException" "java.lang.RuntimeException"
+                   "java.lang.Exception" "java.lang.Throwable") nil nil nil))))
 
 (defun rontolisp::%clojure-array-bounds (a at)
   "The index AT checked against the array A -- a byte array's octets, any

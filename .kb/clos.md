@@ -388,7 +388,7 @@ byte-identical.
   found by structural equality against a regenerated 2-arg dispatcher (a user defun of the name is
   never mistaken for it), renamed `%<name>--dispatch`; `%<name>--builtin` is a forwarder
   (`ShadowedBuiltins.forwarderDefun`); call sites and `#'name` are rewritten. The walk
-  (`compiler.CallSiteWalk`, shared with the Gray and socket rewrites) skips the generated defuns
+  (`macro.CallSiteWalk`, shared with the Gray and socket rewrites) skips the generated defuns
   (rewriting the forwarder's fallback would recurse), keeps the built-in's own calls in the prelude
   helpers its lowering routes a run-time argument through (`LOWERING_HELPERS`: `%make-hash-table-by-test`,
   `%make-array-et`, `%make-array-et-fp`; rewritten, a methoded `make-hash-table` with `:test` or

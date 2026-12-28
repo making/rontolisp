@@ -22,7 +22,7 @@ Preview 1 and the component fail alike ("The variable S is unbound", a wrong arg
 
 1. List the operators whose arguments hold a list of variables or a clause (`handler-case` and `restart-case`
    clauses: a type or a name, a lambda list, a body; `do`'s end clause; `prog`'s bindings; the stream and symbol
-   iterators' spec) and compare with what `UserMacroExpander.expandAll` and `compiler/CallSiteWalk` know: a macro
+   iterators' spec) and compare with what `UserMacroExpander.expandAll` and `macro/CallSiteWalk` know: a macro
    named like such a variable has the same question. One table of shapes for the three walks is worth measuring
    against more arms in each.
 2. Rows in ci-spec `flet-and-labels-local-functions`. Programs without such a list: byte-identical modules.
