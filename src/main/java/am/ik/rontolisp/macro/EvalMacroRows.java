@@ -84,7 +84,8 @@ public final class EvalMacroRows {
 			LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA,
 			LispNames.EVAL_MALFORMED, LispNames.EVAL_DOTTED, LispNames.EVAL_ORDERED_STORE,
 			LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE, LispNames.EVAL_SETF_FORM,
-			LispNames.EVAL_WRITTEN_SETF, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED);
+			LispNames.EVAL_WRITTEN_SETF, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED,
+			LispNames.EVAL_LOCAL_SETF_FORM, LispNames.EVAL_FUNCTION_NAMED_IN);
 
 	private static final Map<String, LispVal> DEFINITIONS = load();
 
@@ -228,10 +229,12 @@ public final class EvalMacroRows {
 	 * @param definesSetf whether a form can define a {@code (setf name)} function
 	 * @param namesFunctions whether a form can be a {@code function} of what is neither a
 	 * symbol nor a lambda expression ({@link #namesNoSymbol})
+	 * @param localSetf whether a form can bind a local {@code (setf name)} function
 	 */
 	public record Needs(boolean specialLet, boolean specialLambda, boolean malformed, boolean dotted,
 			boolean ordersStores, boolean declaredPlaces, boolean writesMacros, boolean restarts,
-			Set<String> storedPlaces, boolean storesAnywhere, boolean definesSetf, boolean namesFunctions) {
+			Set<String> storedPlaces, boolean storesAnywhere, boolean definesSetf, boolean namesFunctions,
+			boolean localSetf) {
 
 		private boolean storesIn(String operator) {
 			return this.storesAnywhere || this.storedPlaces.contains(operator);
@@ -512,6 +515,11 @@ public final class EvalMacroRows {
 		}
 		if (needs.namesFunctions()) {
 			queue.add(LispNames.EVAL_FUNCTION_NAMED);
+		}
+		if (needs.localSetf()) {
+			queue.add(LispNames.EVAL_LOCAL_SETF);
+			queue.add(LispNames.EVAL_LOCAL_SETF_FORM);
+			queue.add(LispNames.EVAL_FUNCTION_NAMED_IN);
 		}
 		if (needs.writesMacros() || operators.contains(LispNames.DEFMACRO)
 				|| operators.contains(LispNames.DEFINE_MODIFY_MACRO)

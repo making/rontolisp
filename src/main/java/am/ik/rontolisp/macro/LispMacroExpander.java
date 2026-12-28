@@ -7078,7 +7078,8 @@ public final class LispMacroExpander {
 		}
 		boolean written = definedNames.contains(LispNames.EVAL_WRITTEN_SETF);
 		boolean refused = definedNames.contains(LispNames.EVAL_NO_SETF);
-		if (places.isEmpty() && !written && !refused) {
+		boolean localSetf = definedNames.contains(LispNames.EVAL_LOCAL_SETF_FORM);
+		if (places.isEmpty() && !written && !refused && !localSetf) {
 			return List.of();
 		}
 		LispSymbol op = new LispSymbol("%EVAL-OP");
