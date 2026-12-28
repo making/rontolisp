@@ -141,28 +141,45 @@ public final class PackageResolver {
 	private boolean substitute = false;
 
 	/**
-	 * What the quoted nodes resolved so far became, under {@link #datumCopiesPackage}: a
-	 * {@code #n=} label is one object in every quote of its form, and a macro's constant
-	 * in every quote of its program (CLHS 2.4.8.15, 3.2.4.4). It lives while
-	 * {@link #datumCopiesHeld} is above zero: a call of {@link #resolve}, or a whole
-	 * program, since the compile path has flattened a top-level {@code progn} by then.
+	 * What the nodes a walk met so far became, under the package they were read in: a
+	 * name reads as another symbol under another package. A quoted {@code #n=} label is
+	 * one object in every quote of its form, and a macro's constant in every quote of its
+	 * program (CLHS 2.4.8.15, 3.2.4.4); one {@code load-time-value} occurrence spliced
+	 * into two places stays one form, which the compilers' hoist gives one slot (the one
+	 * form {@code LoadFormSubstituter} writes for an object a form holds twice is one
+	 * object). It lives while {@link #copiesHeld} is above zero: a call of
+	 * {@link #resolve}, or a whole program, since the compile path has flattened a
+	 * top-level {@code progn} by then.
 	 */
-	private final Map<LispVal, LispVal> datumCopies = new IdentityHashMap<>();
+	private static final class Copies {
 
-	private @Nullable String datumCopiesPackage;
+		private final Map<LispVal, LispVal> quoted = new IdentityHashMap<>();
 
-	private int datumCopiesHeld;
+		private final Map<LispCons, LispVal> loadTimeValues = new IdentityHashMap<>();
 
-	/**
-	 * What the {@code load-time-value} forms resolved so far became, under the same
-	 * package and lifetime as {@link #datumCopies}: one occurrence spliced into two
-	 * places stays one form, which the compilers' hoist gives one slot (the one form
-	 * {@code LoadFormSubstituter} writes for an object a form holds twice is one object,
-	 * CLHS 3.2.4.4).
-	 */
-	private final Map<LispCons, LispVal> loadTimeValueCopies = new IdentityHashMap<>();
+		private @Nullable String pkg;
 
-	private @Nullable String loadTimeValueCopiesPackage;
+		private Copies under(String current) {
+			if (!current.equals(this.pkg)) {
+				clear();
+				this.pkg = current;
+			}
+			return this;
+		}
+
+		private void clear() {
+			this.quoted.clear();
+			this.loadTimeValues.clear();
+		}
+
+	}
+
+	private final Copies resolvedCopies = new Copies();
+
+	/** Those of {@link #readImplementationNames}, whose copies are not resolved. */
+	private final Copies implementationReadCopies = new Copies();
+
+	private int copiesHeld;
 
 	/**
 	 * Whether a name this resolver mints while reading source joins the member table of
@@ -359,7 +376,7 @@ public final class PackageResolver {
 		this.wholeRead = wholeReadSymbols(program);
 		this.unlistedReads.clear();
 		this.inProgramResolution = true;
-		this.datumCopiesHeld++;
+		this.copiesHeld++;
 		try {
 			List<LispVal> out = new ArrayList<>(program.size());
 			for (LispVal form : program) {
@@ -1134,7 +1151,7 @@ public final class PackageResolver {
 	 * @return the resolved form
 	 */
 	public synchronized LispVal resolve(LispVal form) {
-		this.datumCopiesHeld++;
+		this.copiesHeld++;
 		try {
 			return resolveTopLevelForm(form);
 		}
@@ -1148,14 +1165,19 @@ public final class PackageResolver {
 	 * one program a form at a time on a resolver of its own.
 	 */
 	public synchronized void holdDatumCopies() {
-		this.datumCopiesHeld++;
+		this.copiesHeld++;
 	}
 
 	private void releaseDatumCopies() {
-		if (--this.datumCopiesHeld == 0) {
-			this.datumCopies.clear();
-			this.loadTimeValueCopies.clear();
+		if (--this.copiesHeld == 0) {
+			this.resolvedCopies.clear();
+			this.implementationReadCopies.clear();
 		}
+	}
+
+	/** The copies of the walk running now, for the current package. */
+	private Copies copies() {
+		return (this.implementationNamesOnly ? this.implementationReadCopies : this.resolvedCopies).under(current());
 	}
 
 	private LispVal resolveTopLevelForm(LispVal form) {
@@ -3626,17 +3648,12 @@ public final class PackageResolver {
 	}
 
 	private LispVal resolveCons(LispCons cons) {
-		if (this.datumCopiesHeld > 0 && !this.inMacroDefinition && !this.resolvingDatum && !this.probing
+		if (this.copiesHeld > 0 && !this.inMacroDefinition && !this.resolvingDatum && !this.probing
 				&& cons.car() instanceof LispSymbol head && LispNames.LOAD_TIME_VALUE.equals(operatorMember(head))) {
-			String current = current();
-			if (!current.equals(this.loadTimeValueCopiesPackage)) {
-				this.loadTimeValueCopies.clear();
-				this.loadTimeValueCopiesPackage = current;
-			}
-			LispVal known = this.loadTimeValueCopies.get(cons);
+			LispVal known = copies().loadTimeValues.get(cons);
 			if (known == null) {
 				known = resolveOperatorForm(cons);
-				this.loadTimeValueCopies.put(cons, known);
+				copies().loadTimeValues.put(cons, known);
 			}
 			return known;
 		}
@@ -4015,17 +4032,10 @@ public final class PackageResolver {
 	// the same object: rebuilding one used to make its (quote ...) form -- and every
 	// ancestor of that -- a fresh cons the provenance table has never seen.
 	private LispVal resolveQuotedData(LispVal datum) {
-		if (this.datumCopiesHeld == 0) {
+		if (this.copiesHeld == 0) {
 			return LispTrees.rewriteDatumSymbols(datum, this::resolveSymbol);
 		}
-		// A name reads as another symbol under another package: a copy is good for the
-		// package it was made under.
-		String current = current();
-		if (!current.equals(this.datumCopiesPackage)) {
-			this.datumCopies.clear();
-			this.datumCopiesPackage = current;
-		}
-		return LispTrees.rewriteDatumSymbols(datum, this::resolveSymbol, this.datumCopies);
+		return LispTrees.rewriteDatumSymbols(datum, this::resolveSymbol, copies().quoted);
 	}
 
 	private LispVal resolveSymbol(LispSymbol sym) {

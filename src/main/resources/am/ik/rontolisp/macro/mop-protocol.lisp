@@ -111,10 +111,10 @@
   t)
 
 (defmethod closer-mop:direct-slot-definition-class (class &rest initargs)
-  'standard-direct-slot-definition)
+  'closer-mop:standard-direct-slot-definition)
 
 (defmethod closer-mop:effective-slot-definition-class (class &rest initargs)
-  'standard-effective-slot-definition)
+  'closer-mop:standard-effective-slot-definition)
 
 ;; The system initarg fill, run INSIDE the initialization chain (the least
 ;; specific primary a user :around's call-next-method reaches): store each
@@ -144,13 +144,14 @@
         nil))
   class)
 
-(defmethod shared-initialize
-    ((slot standard-direct-slot-definition) slot-names &rest initargs)
+(defmethod shared-initialize ((slot closer-mop:standard-direct-slot-definition)
+                              slot-names &rest initargs)
   (%mop-fill-slots slot initargs slot-names)
   slot)
 
-(defmethod shared-initialize
-    ((slot standard-effective-slot-definition) slot-names &rest initargs)
+(defmethod shared-initialize ((slot
+                               closer-mop:standard-effective-slot-definition)
+                              slot-names &rest initargs)
   (%mop-fill-slots slot initargs slot-names)
   slot)
 

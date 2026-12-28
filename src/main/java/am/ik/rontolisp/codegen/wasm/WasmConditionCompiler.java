@@ -182,7 +182,7 @@ final class WasmConditionCompiler {
 			}
 			case LispNames.TYPEP -> {
 				return args.size() == 3
-						&& tryCompile(LispMacroExpander.expandTypep(cons, ctx.closRegistry, false), ctx, negated);
+						&& tryCompile(LispMacroExpander.expandTypep(cons, ctx.closRegistry), ctx, negated);
 			}
 			case LispNames.LET -> {
 				WasmExprCompiler.compileAsForm(cons, ctx, () -> WasmLetCompiler.compileTest(cons, ctx, negated));

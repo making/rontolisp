@@ -29731,7 +29731,7 @@ public final class LispMacroExpander {
 				call.add(new LispSymbol(keys.get(0)));
 				call.add(value);
 			}
-			clauses.add(listToCons(List.of(designatorTest(type, List.of(info.name())), listToCons(call))));
+			clauses.add(listToCons(List.of(designatorTest(type, info.name()), listToCons(call))));
 		}
 		LispVal fallback = rendered ? renderedDesignatorTypeError(type, false) : designatorTypeError(type, false);
 		return chainedDispatchDefuns(LispNames.MAKE_CONDITION_RUNTIME, List.of(type, args), clauses, fallback);
@@ -29765,7 +29765,7 @@ public final class LispMacroExpander {
 			}
 			String armName = MintedName.ARM.of(LispNames.CHANGE_CLASS_RUNTIME, n++);
 			armDefuns.add(changeClassArmDefun(armName, target, closRegistry));
-			clauses.add(listToCons(List.of(designatorTest(cls, List.of(target.name())), mvCall(armName, obj, args))));
+			clauses.add(listToCons(List.of(designatorTest(cls, target.name()), mvCall(armName, obj, args))));
 		}
 		LispVal fallback = listToCons(List.of(new LispSymbol(LispNames.ERROR),
 				new LispString(LispNames.CHANGE_CLASS + ": not a registered class")));
@@ -29773,7 +29773,7 @@ public final class LispMacroExpander {
 				chainedDispatchDefuns(LispNames.CHANGE_CLASS_RUNTIME, List.of(obj, cls, args), clauses, fallback));
 		// The public defun first normalizes a class-metaobject designator to its NAME
 		// (the spelling the arms match), like every other runtime designator dispatch.
-		LispVal normalize = metaobjectNameNormalization(cls, closRegistry, false);
+		LispVal normalize = metaobjectNameNormalization(cls, closRegistry);
 		if (normalize != null) {
 			List<LispVal> first = ((LispCons) defuns.get(0)).toList();
 			defuns.set(0, listToCons(
@@ -33992,12 +33992,12 @@ public final class LispMacroExpander {
 			return parseSpecializer(className, form, closRegistry);
 		}
 		if (spec instanceof LispSymbol specSym) {
-			String plainName = plainTypeName(specSym);
+			String standardName = specSym.standardTypeName();
 			// A metaclass name (class, standard-class) is a MOP seeding trigger, exactly
 			// like the same name as a type specifier (makeTypeTest).
 			closRegistry.ensureMopClassesSeededFor(specSym.name());
 			ClosRegistry.ClassInfo specClass = closRegistry.findClass(specSym.name());
-			if ("T".equals(plainName)) {
+			if ("T".equals(standardName)) {
 				return ClosRegistry.Specializer.DEFAULT;
 			}
 			if (specClass != null) {
@@ -34009,8 +34009,8 @@ public final class LispMacroExpander {
 				// struct name; the dispatcher tests the struct instance tag.
 				return new ClosRegistry.Specializer(ClosRegistry.SpecializerKind.TYPE, null, specSym.name());
 			}
-			if (isSupportedTypeSpecializer(plainName)) {
-				return new ClosRegistry.Specializer(ClosRegistry.SpecializerKind.TYPE, null, plainName);
+			if (isSupportedTypeSpecializer(standardName)) {
+				return new ClosRegistry.Specializer(ClosRegistry.SpecializerKind.TYPE, null, standardName);
 			}
 			throw new IllegalArgumentException(LispNames.DEFMETHOD + ": unknown specializer " + specSym.name()
 					+ " (a class must be defined by defclass before the method)");
@@ -34452,10 +34452,8 @@ public final class LispMacroExpander {
 			// the built-in class T by that value.
 			String name = className instanceof LispSymbol sym ? sym.name() : "T";
 			closRegistry.ensureMopClassesSeededFor(name);
-			String plain = plainName(name);
 			if (closRegistry.findClass(name) == null && closRegistry.findStructTag(name) == null
-					&& !ClosRegistry.BUILTIN_CLASS_NAMES.contains(plain)
-					&& !ClosRegistry.FIND_CLASS_ONLY_CLASS_NAMES.contains(plain)) {
+					&& !ClosRegistry.namesBuiltinClass(name)) {
 				throw new IllegalArgumentException(
 						LispNames.DEFMETHOD + ": there is no class named " + name + " in " + specCons.print());
 			}
@@ -37645,11 +37643,9 @@ public final class LispMacroExpander {
 			List<String> quotedOnlyNames = FIND_CLASS_QUOTED_ONLY_NAMES.stream().filter(quoted::contains).toList();
 			out.add(runtimeSubtypepDefun(closRegistry, intervals));
 			if (intervals) {
-				out.addAll(standardNamesAlone(
-						LispReader.readAllFromString(RUNTIME_SUBTYPEP_INTERVAL_SOURCE, Features.INTERPRETER),
-						closRegistry));
+				out.addAll(LispReader.readAllFromString(RUNTIME_SUBTYPEP_INTERVAL_SOURCE, Features.INTERPRETER));
 			}
-			out.addAll(runtimeSubtypepArrayDefuns(closRegistry, elementTypeResolver != null));
+			out.addAll(runtimeSubtypepArrayDefuns(elementTypeResolver != null));
 			out.addAll(0, subtypepDeftypeTableForms(closRegistry));
 			out.addAll(0, subtypepAncestorTableForms(closRegistry, streamNames, quotedOnlyNames));
 		}
@@ -37664,21 +37660,24 @@ public final class LispMacroExpander {
 			// The alias table is narrowed to the names the program SPELLS, and the probe
 			// runs before the defuns below join `out` (their own bodies would otherwise
 			// spell the very names they are gated on).
-			// The stream subtype names are narrowed the same way: a program that neither
-			// spells one nor can turn a stream into one keeps the bytes it had.
+			// The stream subtype names are narrowed the same way, to what the program
+			// spells or can turn a stream into.
 			java.util.Set<String> spelled = spelledSymbolNames(out);
 			RuntimeDeftypeTable deftypes = narrowedDeftypeAliases(closRegistry, spelled);
 			boolean resolvesDeftypes = !deftypes.aliases().isEmpty() || !deftypes.instances().isEmpty();
-			List<String> streamNames = runtimeStreamTypeNames(spelled);
-			out.add(runtimeTypepDefun(closRegistry, resolvesDeftypes, streamNames));
-			out.add(runtimeTypepCompoundDefun(closRegistry, deftypes.namesElementType()));
-			out.addAll(0, typepTagTableForms(closRegistry, streamNames));
+			// So are the other standard names with no arm of their own: unanswered, one
+			// would be taken for no type's.
+			java.util.Set<String> rare = new java.util.TreeSet<>(runtimeStreamTypeNames(spelled));
+			quotedSymbolNames(out).stream().filter(LispMacroExpander::isRareTypeName).forEach(rare::add);
+			out.add(runtimeTypepDefun(closRegistry, resolvesDeftypes, rare));
+			out.add(runtimeTypepCompoundDefun(deftypes.namesElementType()));
+			out.addAll(0, typepTagTableForms(closRegistry, rare));
 			if (resolvesDeftypes) {
 				// The user-deftype alias resolver the dispatch above normalizes its
 				// designator through, gated on the program registering one: without an
 				// alias the module must compile to the bytes it did before.
 				out.add(deftypeAliasDefun(!deftypes.instances().isEmpty()));
-				out.addAll(0, deftypeAliasTableForms(deftypes, closRegistry));
+				out.addAll(0, deftypeAliasTableForms(deftypes));
 			}
 		}
 		else if (readsSequenceTypesAtRunTime(program, census)) {
@@ -37687,7 +37686,7 @@ public final class LispMacroExpander {
 			RuntimeDeftypeTable deftypes = narrowedDeftypeAliases(closRegistry, spelledSymbolNames(out)).ofSequences();
 			if (!deftypes.aliases().isEmpty() || !deftypes.instances().isEmpty()) {
 				out.add(deftypeAliasDefun(!deftypes.instances().isEmpty()));
-				out.addAll(0, deftypeAliasTableForms(deftypes, closRegistry));
+				out.addAll(0, deftypeAliasTableForms(deftypes));
 			}
 		}
 		if (elementTypeResolver != null) {
@@ -43256,26 +43255,34 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the condition-type test of a {@code handler-case} clause: the ordinary
-	 * {@code makeTypeTest} (built-in type specifiers plus registered classes), falling
-	 * back to an exact instance-tag equality test for a type name the registry does not
-	 * know (e.g. a condition type defined later or in an unloaded library) instead of
-	 * rejecting the clause.
+	 * Builds the test by which a {@code handler-case}'s landing chooses a clause. A
+	 * condition that reaches a clause whose type mentions a type nobody defined, and that
+	 * is not of it by what it does define, is no condition the clause declines: testing
+	 * it signals ({@link #unknownTypeSignal}), from the landing, so to the handlers
+	 * outside the form.
 	 * @param value the (temp-bound) condition value form
 	 * @param typeSpec the clause's type specifier
 	 * @param closRegistry the class registry
 	 * @return a truthy test form
 	 */
 	public static LispVal makeHandlerTypeTest(LispVal value, LispVal typeSpec, ClosRegistry closRegistry) {
-		try {
-			return makeTypeTest(value, typeSpec, closRegistry);
-		}
-		catch (IllegalArgumentException unknownType) {
-			if (typeSpec instanceof LispSymbol sym) {
-				return objIs(value, List.of(LispLayout.CLASS_TAG_PREFIX + sym.name()));
-			}
-			throw unknownType;
-		}
+		LispVal test = makeTypeTest(value, typeSpec, closRegistry);
+		return typeSpec instanceof LispCons && signalsUnknownType(test)
+				? listToCons(List.of(new LispSymbol(LispNames.OR), test, unknownTypeSignal(typeSpec))) : test;
+	}
+
+	/**
+	 * Builds the test by which the walk of the handlers in effect at a signal finds a
+	 * {@code handler-case}'s clause: {@link #makeHandlerTypeTest}, but true where that
+	 * may signal, which is the landing's to do.
+	 * @param value the (temp-bound) condition value form
+	 * @param typeSpec the clause's type specifier
+	 * @param closRegistry the class registry
+	 * @return a truthy test form
+	 */
+	public static LispVal makeHandlerSearchTest(LispVal value, LispVal typeSpec, ClosRegistry closRegistry) {
+		LispVal test = makeTypeTest(value, typeSpec, closRegistry);
+		return signalsUnknownType(test) ? LispTrue.INSTANCE : test;
 	}
 
 	/**
@@ -49372,6 +49379,11 @@ public final class LispMacroExpander {
 		return makeTypeTest(value, typeSpec, EMPTY_CLOS_REGISTRY);
 	}
 
+	/**
+	 * Builds the test of a type specifier. One that names no type, or is none, is
+	 * {@link #unknownTypeSignal its signal}, in the place of its own test, so an
+	 * {@code or} or a {@code typecase} an earlier part of answers never reaches it.
+	 */
 	private static LispVal makeTypeTest(LispVal value, LispVal typeSpec, ClosRegistry closRegistry) {
 		if (typeSpec instanceof LispTrue
 				|| (typeSpec instanceof LispSymbol s && LispNames.OTHERWISE.equals(s.name()))) {
@@ -49384,22 +49396,26 @@ public final class LispMacroExpander {
 		if (typeSpec instanceof LispCons compound) {
 			return makeCompoundTypeTest(value, compound, closRegistry);
 		}
-		if (typeSpec instanceof LispInstance metaobject && isClassMetaobject(metaobject, closRegistry)
-				&& metaobject.slot(0) instanceof LispVal name
-				&& (name instanceof LispSymbol || name instanceof LispTrue)) {
+		if (typeSpec instanceof LispInstance metaobject && isClassMetaobject(metaobject, closRegistry)) {
+			if (closRegistry.isDynamicClassMetaobject(metaobject)) {
+				return closRegistry.dynamicClasses()
+						? makeIf(objIs(value, List.of(ClosRegistry.DYNAMIC_OBJECT_TAG)),
+								mvCall("%DYNAMIC-TYPEP", value, quoteOf(metaobject)), LispNil.INSTANCE)
+						: LispNil.INSTANCE;
+			}
 			// A class object (a #.(find-class 'name) clause key) designates the class its
-			// proper name does.
-			return makeTypeTest(value, name, closRegistry);
+			// proper name does. One no name finds is a type all the same, of no value.
+			LispVal name = metaobject.slot(0);
+			LispVal named = name instanceof LispSymbol || name instanceof LispTrue
+					? makeTypeTest(value, name, closRegistry) : LispNil.INSTANCE;
+			return signalsUnknownType(named) ? LispNil.INSTANCE : named;
 		}
 		if (!(typeSpec instanceof LispSymbol sym)) {
-			throw new IllegalArgumentException("Unsupported type specifier: " + typeSpec.print());
+			return unknownTypeSignal(typeSpec);
 		}
-		if (sym.qualifiedName() != null && closRegistry.isRegisteredType(sym.name())) {
-			// A package's own type, which a standard type's name does not make that type
-			// (coalton's Pathname, Vector and Symbol).
-			return java.util.Objects.requireNonNull(registeredTypeTest(value, sym.name(), closRegistry));
-		}
-		String name = plainTypeName(sym);
+		// A package's own type of a standard type's name is another type (coalton's
+		// Pathname, Vector and Symbol).
+		String name = sym.standardTypeName();
 		switch (name) {
 			case "BOOLEAN":
 				// (or (null value) (eq value t))
@@ -49457,9 +49473,10 @@ public final class LispMacroExpander {
 				// branch -- the slot-value accessor form, which works on struct
 				// instances.
 				return LispNil.INSTANCE;
-			case "LOGICAL-PATHNAME", "EXTENDED-CHAR":
+			case "LOGICAL-PATHNAME", "EXTENDED-CHAR", LispNames.BFLOAT16:
 				// No such value: a logical pathname is the flat pathname
-				// (.kb/pathnames.md) and base-char is every character.
+				// (.kb/pathnames.md), base-char is every character, and a bfloat16 is an
+				// array's element alone.
 				return LispNil.INSTANCE;
 			case "RESTART":
 				// A restart is its record, (%restart name invoker report interactive
@@ -49486,7 +49503,8 @@ public final class LispMacroExpander {
 				return makeStreamKindTest(value,
 						List.of(LispLayout.Kinds.STRING_INPUT, LispLayout.Kinds.STRING_OUTPUT));
 			case "BROADCAST-STREAM", "TWO-WAY-STREAM", "ECHO-STREAM", "CONCATENATED-STREAM":
-				// The composite streams are prelude Gray classes named %<CL-NAME>, so
+				// The composite streams (COMPOSITE_STREAM_NAMES) are prelude Gray classes
+				// named %<CL-NAME>, so
 				// the test is the class tag -- exact on all four backends, like
 				// synonym-stream's.
 				return objIs(value, List.of(LispLayout.CLASS_TAG_PREFIX + "%" + name));
@@ -49571,10 +49589,34 @@ public final class LispMacroExpander {
 				// the type is the program's, decided where the test runs.
 				return callOf(LispNames.TYPEP, value, quoteOf((LispVal) sym));
 			}
-			throw new IllegalArgumentException("Unsupported type specifier: " + sym.name());
+			return unknownTypeSignal(sym);
 		}
 		return callOf(pred, value);
 	}
+
+	/**
+	 * The {@code error} of testing a value against a type specifier no type has, where
+	 * the test runs, and a warning where a backend compiles it.
+	 */
+	private static LispVal unknownTypeSignal(LispVal typeSpec) {
+		return fmtCall(LispNames.COMPILE_WARNING_INTERNAL,
+				new LispString(UNKNOWN_TYPE_MESSAGE + typeSpec.print() + "; signals where a value is tested"),
+				unknownTypeError(quoteOf(typeSpec)));
+	}
+
+	/** The {@code error} of a specifier that names no type. */
+	private static LispVal unknownTypeError(LispVal spec) {
+		return fmtCall(LispNames.ERROR, new LispString(UNKNOWN_TYPE_MESSAGE + "~S"), spec);
+	}
+
+	/** Whether a type's test holds an {@link #unknownTypeSignal}. */
+	private static boolean signalsUnknownType(LispVal test) {
+		return LispTrees.anyCons(test,
+				cons -> cons.car() instanceof LispSymbol op && LispNames.COMPILE_WARNING_INTERNAL.equals(op.name()));
+	}
+
+	/** What the error of a type specifier no type has says ahead of it. */
+	private static final String UNKNOWN_TYPE_MESSAGE = "unknown type specifier: ";
 
 	/**
 	 * Builds the test of the type the registry's lookups find for a name, or null when
@@ -49582,10 +49624,8 @@ public final class LispMacroExpander {
 	 */
 	private static @Nullable LispVal registeredTypeTest(LispVal value, String typeName, ClosRegistry closRegistry) {
 		// A defclass/define-condition class (incl. the built-in condition hierarchy):
-		// instance-of by tag membership, like a class specializer. Use the REGISTERED
-		// class name for the tag enumeration -- findClass matches a bare spelling (a
-		// quoted 'name in a package resolves unqualified) against a package-qualified
-		// registration, and descendantTags needs the canonical key.
+		// instance-of by tag membership, like a class specializer. The tags are of the
+		// class the name finds, which an alias of it has another name than.
 		ClosRegistry.ClassInfo classInfo = closRegistry.findClass(typeName);
 		if (classInfo != null) {
 			return makeClassInstanceTest(value, classInfo.name(), closRegistry);
@@ -49969,11 +50009,9 @@ public final class LispMacroExpander {
 	private static LispVal makeCompoundTypeTest(LispVal value, LispCons spec, ClosRegistry closRegistry) {
 		List<LispVal> parts = spec.toList();
 		if (!(parts.get(0) instanceof LispSymbol head)) {
-			throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+			return unknownTypeSignal(spec);
 		}
-		// A package's own deftype keeps its whole name, as in makeTypeTest.
-		String headName = head.qualifiedName() != null && closRegistry.isRegisteredType(head.name()) ? head.name()
-				: plainTypeName(head);
+		String headName = head.standardTypeName();
 		switch (headName) {
 			case LispNames.OR, LispNames.AND: {
 				List<LispVal> tests = new java.util.ArrayList<>();
@@ -49985,7 +50023,7 @@ public final class LispMacroExpander {
 			}
 			case LispNames.NOT: {
 				if (parts.size() != 2) {
-					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+					return unknownTypeSignal(spec);
 				}
 				return makeNot(makeTypeTest(value, parts.get(1), closRegistry));
 			}
@@ -49998,14 +50036,14 @@ public final class LispMacroExpander {
 			}
 			case LispNames.EQL: {
 				if (parts.size() != 2) {
-					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+					return unknownTypeSignal(spec);
 				}
 				return listToCons(List.of(new LispSymbol(LispNames.EQL), value,
 						listToCons(List.of(ReaderSymbols.QUOTE, parts.get(1)))));
 			}
 			case "SATISFIES": {
 				if (parts.size() != 2 || !(parts.get(1) instanceof LispSymbol)) {
-					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+					return unknownTypeSignal(spec);
 				}
 				return listToCons(List.of(parts.get(1), value));
 			}
@@ -50094,7 +50132,7 @@ public final class LispMacroExpander {
 				// fell through to the ranged-numeric default below and were compiled as
 				// numeric BOUNDS, which evaluated `function` as a variable.
 				if (parts.size() > 3) {
-					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+					return unknownTypeSignal(spec);
 				}
 				List<LispVal> tests = new java.util.ArrayList<>();
 				tests.add(new LispSymbol(LispNames.AND));
@@ -50124,7 +50162,7 @@ public final class LispMacroExpander {
 				// (mod N) = (integer 0 (N)).
 				if (parts.size() != 2
 						|| !(parts.get(1) instanceof LispInteger || parts.get(1) instanceof LispBigInteger)) {
-					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+					return unknownTypeSignal(spec);
 				}
 				return listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.INTEGERP, value),
 						listToCons(List.of(new LispSymbol(LispNames.GE), value, new LispInteger(0))),
@@ -50151,7 +50189,7 @@ public final class LispMacroExpander {
 				// integer part satisfies (complex rational), like SBCL, because the
 				// part test itself is the ordinary one).
 				if (parts.size() > 2) {
-					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+					return unknownTypeSignal(spec);
 				}
 				LispVal isComplex = callOf(LispNames.COMPLEXP, value);
 				if (parts.size() == 1 || isWildcardTypeArgument(parts.get(1))) {
@@ -50177,7 +50215,7 @@ public final class LispMacroExpander {
 					if (parts.size() == 1 && closRegistry.findDeftype(head.name()) != null) {
 						return makeTypeTest(value, head, closRegistry);
 					}
-					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+					return unknownTypeSignal(spec);
 				}
 				if (!NUMERIC_TYPE_PREDICATES.contains(pred)) {
 					// A compound spelling of a NON-numeric atomic type -- (function (t)
@@ -50202,7 +50240,7 @@ public final class LispMacroExpander {
 					addRangeBoundTest(tests, value, parts.get(2), false);
 				}
 				if (parts.size() > 3) {
-					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
+					return unknownTypeSignal(spec);
 				}
 				return listToCons(tests);
 			}
@@ -50245,9 +50283,7 @@ public final class LispMacroExpander {
 	/**
 	 * Expands {@code (check-type ...)} with a class registry: the test is the literal
 	 * {@code typep}'s, so a class, a condition, a struct, a {@code deftype} and a
-	 * compound holding one are checked. A specifier the registry cannot resolve makes the
-	 * check a no-op -- the place is still evaluated -- rather than refusing the program;
-	 * {@code typecase}/{@code etypecase} stay strict.
+	 * compound holding one are checked, and one that names no type signals.
 	 * @param cons the check-type expression
 	 * @param closRegistry the class registry
 	 * @return the expanded expression
@@ -50315,16 +50351,8 @@ public final class LispMacroExpander {
 						formatMessagePieces(control + "~A.", List.of(var, expected)), errorCall));
 			}
 		}
-		LispVal test;
-		try {
-			test = makeTypeTest(var, closRegistry == EMPTY_CLOS_REGISTRY ? typeSpec : checkableTypeSpec(typeSpec),
-					closRegistry);
-		}
-		catch (IllegalArgumentException unsupportedType) {
-			// A specifier nothing defines: skip the assertion rather than failing to
-			// compile the whole program.
-			test = LispTrue.INSTANCE;
-		}
+		LispVal test = makeTypeTest(var, closRegistry == EMPTY_CLOS_REGISTRY ? typeSpec : checkableTypeSpec(typeSpec),
+				closRegistry);
 		if (!restartMode || !StoredPlaces.isSettable(parts.get(1))) {
 			return makeLet(CHECK_TYPE_VAR, place, makeIf(test, LispNil.INSTANCE, errorCall));
 		}
@@ -50371,7 +50399,7 @@ public final class LispMacroExpander {
 			};
 		}
 		if (spec instanceof LispCons compound && compound.isProperList() && compound.car() instanceof LispSymbol head
-				&& (LispNames.OR.equals(plainTypeName(head)) || LispNames.AND.equals(plainTypeName(head)))) {
+				&& (LispNames.OR.equals(head.standardTypeName()) || LispNames.AND.equals(head.standardTypeName()))) {
 			List<LispVal> widened = new java.util.ArrayList<>();
 			widened.add(head);
 			for (LispVal branch : compound.toList().subList(1, compound.toList().size())) {
@@ -51401,7 +51429,7 @@ public final class LispMacroExpander {
 							LispNames.HANDLER_BIND + " expects (type handler) bindings: " + cons.print());
 				}
 				List<LispVal> bp = bindingCons.toList();
-				LispVal test = analysisOnly ? LispTrue.INSTANCE : makeHandlerTypeTest(condVar, bp.get(0), closRegistry);
+				LispVal test = analysisOnly ? LispTrue.INSTANCE : makeTypeTest(condVar, bp.get(0), closRegistry);
 				LispVal testLambda = listToCons(
 						List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.<LispVal>of(condVar)), test));
 				LispVal handler = listToCons(List.of(
@@ -51469,7 +51497,7 @@ public final class LispMacroExpander {
 		List<LispVal> clusterParts = new java.util.ArrayList<>();
 		clusterParts.add(new LispSymbol(LispNames.LIST));
 		for (LispVal clauseType : clauseTypes) {
-			LispVal test = makeHandlerTypeTest(condVar, clauseType, closRegistry);
+			LispVal test = makeHandlerSearchTest(condVar, clauseType, closRegistry);
 			LispVal testLambda = listToCons(
 					List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.<LispVal>of(condVar)), test));
 			clusterParts.add(listToCons(List.of(new LispSymbol(LispNames.CONS), testLambda, LispNil.INSTANCE)));
@@ -58875,33 +58903,16 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (typep value 'type)} through the shared static type-test builder.
-	 * Lite: the type specifier must be a literal (quoted) type -- the same set
-	 * {@code typecase} supports plus the registered classes; a non-literal specifier is
-	 * rejected at expansion time.
+	 * Expands {@code (typep value 'type)} through the shared static type-test builder,
+	 * and one of a computed specifier into a call of the shared {@code %typep-runtime}
+	 * defun, which {@link #expandTopLevelDefinitions} injects with its data table once
+	 * per program. The interpreter hands over literal specifiers alone: it evaluates a
+	 * computed one first.
 	 * @param cons the typep expression
 	 * @param closRegistry the class registry for class-name type specifiers
 	 * @return the expanded expression
 	 */
 	public static LispVal expandTypep(LispCons cons, ClosRegistry closRegistry) {
-		return expandTypep(cons, closRegistry, true);
-	}
-
-	/**
-	 * Expands {@code (typep value spec)} like
-	 * {@link #expandTypep(LispCons, ClosRegistry)} but with the runtime-specifier
-	 * dispatch either inlined (the interpreter, which re-expands per call against the
-	 * live registry) or emitted as a call to the shared {@code %typep-runtime} defun (the
-	 * compilers: the inline dispatch grows with the number of registered classes and
-	 * overflowed the JVM's 16-bit branch offsets at cl-postgres scale;
-	 * {@link #expandTopLevelDefinitions} injects the defun and its data table once per
-	 * program).
-	 * @param cons the typep expression
-	 * @param closRegistry the class registry for class-name type specifiers
-	 * @param inlineRuntimeDispatch whether a computed specifier expands inline
-	 * @return the expanded expression
-	 */
-	public static LispVal expandTypep(LispCons cons, ClosRegistry closRegistry, boolean inlineRuntimeDispatch) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() == 4) {
 			return withEnvironmentEvaluated(parts, "__typep_a");
@@ -58909,49 +58920,27 @@ public final class LispMacroExpander {
 		if (parts.size() != 3) {
 			throw new IllegalArgumentException(LispNames.TYPEP + " expects a value and a quoted type specifier");
 		}
-		LispVal typeArg = parts.get(2);
-		LispVal spec;
-		if (typeArg instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
-				&& LispNames.QUOTE.equals(q.name()) && quoted.cdr() instanceof LispCons rest) {
-			spec = rest.car();
-		}
-		else if (typeArg instanceof LispSymbol sym && sym.name().startsWith(":")) {
-			spec = typeArg;
-		}
-		else if (inlineRuntimeDispatch) {
-			// A COMPUTED type specifier: dispatch on the runtime type NAME over every
-			// type name the registry knows plus the built-in names, each arm carrying
-			// the static test it would have compiled to (the runtime-slot-name dispatch
-			// precedent, .kb/clos.md). A name outside that set matches nothing.
-			return expandRuntimeTypep(parts.get(1), typeArg, closRegistry);
-		}
-		else {
-			return listToCons(List.of(new LispSymbol(LispNames.TYPEP_RUNTIME), parts.get(1), typeArg));
+		LispVal spec = literalTypeSpecifier(parts.get(2));
+		if (spec == null) {
+			return listToCons(List.of(new LispSymbol(LispNames.TYPEP_RUNTIME), parts.get(1), parts.get(2)));
 		}
 		LispSymbol temp = new LispSymbol("__typep" + ROTATEF_COUNTER.getAndIncrement());
-		LispVal test;
-		try {
-			test = makeTypeTest(temp, spec, closRegistry);
-		}
-		catch (IllegalArgumentException unsupportedType) {
-			// An unknown (user deftype) specifier: lite, matches nothing.
-			test = LispNil.INSTANCE;
-		}
-		return makeLet(temp.name(), parts.get(1), makeIf(test, LispTrue.INSTANCE, LispNil.INSTANCE));
+		return makeLet(temp.name(), parts.get(1),
+				makeIf(makeTypeTest(temp, spec, closRegistry), LispTrue.INSTANCE, LispNil.INSTANCE));
 	}
 
 	/**
 	 * The built-in type names a runtime {@code typep} specifier can hold as an ATOMIC
 	 * name, each testable by the shared static builder. A specifier that arrives as a
 	 * CONS is routed to {@link #RUNTIME_COMPOUND_TYPEP_SOURCE} instead, which reads the
-	 * head and the arguments out of the specifier VALUE.
+	 * head and the arguments out of the specifier VALUE. A standard name missing here is
+	 * {@link #isRareTypeName rare}, answered where the program quotes it.
 	 *
 	 * <p>
 	 * The three narrower float names sit here beside {@code float} because they name the
 	 * SAME type in rontolisp (there is one float format, see
 	 * {@link #canonicalSubtypeName}) -- and because a ranged {@code (double-float 0d0
-	 * 10d0)} specifier reaches the atomic dispatch through the compound default arm,
-	 * which would otherwise answer nil for a value that IS a double-float.
+	 * 10d0)} specifier reaches the atomic dispatch through the compound default arm.
 	 */
 	private static final List<String> RUNTIME_TYPEP_BUILTINS = List.of("NULL", "BOOLEAN", "KEYWORD", "SYMBOL",
 			"INTEGER", "FIXNUM", "BIGNUM", "BIT", "RATIONAL", "RATIO", "FLOAT", "SINGLE-FLOAT", "DOUBLE-FLOAT",
@@ -58962,15 +58951,9 @@ public final class LispMacroExpander {
 			"PACKAGE", "STREAM", "T");
 
 	/**
-	 * The stream SUBTYPE names a runtime {@code typep} specifier can hold, each tested by
-	 * the literal spelling's {@link #makeTypeTest} arm. Apart from
-	 * {@link #RUNTIME_TYPEP_BUILTINS} because every stream is an INSTANCE: on the compile
-	 * paths these names answer only through {@code %typep-runtime}'s instance branch
-	 * ({@link #typepTagTableForms} for the tag-decided ones, {@link #streamKindFallback}
-	 * for the two the {@code KIND} slot decides), so a non-instance arm per name would be
-	 * dead code. They are {@link #SUBTYPEP_PARENTS} edges below {@code STREAM}, joining
-	 * the runtime {@code subtypep} universe only where {@link #runtimeStreamTypeNames}
-	 * says so.
+	 * The stream SUBTYPE names, {@link #SUBTYPEP_PARENTS} edges below {@code STREAM}. A
+	 * runtime {@code typep} answers one, and it joins the runtime {@code subtypep}
+	 * universe, only where {@link #runtimeStreamTypeNames} says so.
 	 */
 	private static final List<String> RUNTIME_TYPEP_STREAM_NAMES = ClosRegistry.STREAM_CLASS_NAMES.subList(1,
 			ClosRegistry.STREAM_CLASS_NAMES.size());
@@ -58988,14 +58971,36 @@ public final class LispMacroExpander {
 		return RUNTIME_TYPEP_STREAM_NAMES.stream().filter(name -> designates || spelled.contains(name)).toList();
 	}
 
-	/** The stream names whose test reads the open stream's {@code KIND} slot. */
-	private static final List<String> RUNTIME_TYPEP_STREAM_KIND_NAMES = List.of("FILE-STREAM", "STRING-STREAM");
+	/**
+	 * Whether a name is a standard type's or one of rontolisp's own that the runtime
+	 * {@code typep} dispatch knows only where the program quotes it. The empty type is no
+	 * such name: its arm is always there.
+	 */
+	private static boolean isRareTypeName(String name) {
+		return !RUNTIME_TYPEP_BUILTINS.contains(name) && !"NIL".equals(name)
+				&& ClosRegistry.namesUnregisteredType(new LispSymbol(name).standardTypeName());
+	}
+
+	/**
+	 * The test of a {@link #isRareTypeName rare} name, nil where no value of the program
+	 * is of the type: a metaobject class it never seeded, or a composite stream's prelude
+	 * class it does not register.
+	 */
+	private static LispVal rareTypeTest(LispSymbol value, String name, ClosRegistry closRegistry) {
+		LispSymbol type = new LispSymbol(name);
+		String standard = type.standardTypeName();
+		boolean unregistered = ClosRegistry.isMopBaseClassName(standard)
+				|| ClosRegistry.isMethodMetaobjectClassName(standard)
+				|| COMPOSITE_STREAM_NAMES.contains(standard) && closRegistry.findClass("%" + standard) == null;
+		return unregistered ? LispNil.INSTANCE : makeTypeTest(value, type, EMPTY_CLOS_REGISTRY);
+	}
+
+	private static final List<String> COMPOSITE_STREAM_NAMES = List.of("BROADCAST-STREAM", "TWO-WAY-STREAM",
+			"ECHO-STREAM", "CONCATENATED-STREAM");
 
 	/**
 	 * The COMPOUND half of the runtime {@code typep} dispatch: an interpreter of a
-	 * specifier VALUE that arrived as a cons, written ONCE in Lisp so the inline
-	 * interpreter path and the compile paths' {@code %typep-compound-runtime} defun
-	 * cannot drift.
+	 * specifier VALUE that arrived as a cons.
 	 *
 	 * <p>
 	 * Every test it makes is the runtime twin of a {@link #makeCompoundTypeTest} arm --
@@ -59008,257 +59013,144 @@ public final class LispMacroExpander {
 	 * into a test at expansion time, this one carries the same decisions to run time.
 	 *
 	 * <p>
-	 * Four symbols are placeholders substituted by {@link #runtimeCompoundTypepBody}:
-	 * {@code %tpc-value}, {@code %tpc-spec}, the RECURSION operator {@code %typep-recur}
-	 * -- {@code typep} on the inline path (the interpreter re-expands it per call) and
-	 * {@code %typep-runtime} inside the defun -- and {@code %tpc-element}, an array
-	 * specifier's element type with a {@code deftype} it names resolved. The head is
-	 * matched by its {@code symbol-name}, the runtime spelling of {@link #plainTypeName},
-	 * which {@link #standardNamesAlone} keeps from a package's own type of a family's
-	 * name.
+	 * {@code %tpc-element} is a placeholder {@link #runtimeTypepCompoundDefun}
+	 * substitutes: an array specifier's element type with a {@code deftype} it names
+	 * resolved. A head and a {@code *} are {@code cl}'s symbols, which every other
+	 * package's of the name is apart from.
 	 *
 	 * <p>
 	 * The default arm recurses on the head symbol ALONE and then applies the range
 	 * bounds, which is what makes a compound spelling of a non-numeric atomic type
 	 * ({@code (hash-table ...)}) answer through its base predicate the way the static
 	 * builder's default arm does; the bounds are applied only to a numeric value, so a
-	 * non-numeric compound spelling ignores its arguments as it must.
+	 * non-numeric compound spelling ignores its arguments as it must. A head that is no
+	 * type's signals there.
 	 */
 	private static final String RUNTIME_COMPOUND_TYPEP_SOURCE = """
-			(let* ((%tpc-h (car %tpc-spec))
-			       (%tpc-a (cdr %tpc-spec))
-			       (%tpc-n (if (symbolp %tpc-h) (%symbol-name %tpc-h) ""))
-			       (%tpc-x (car %tpc-a))
-			       (%tpc-y (car (cdr %tpc-a)))
-			       (%tpc-xw (if (symbolp %tpc-x) (string= (%symbol-name %tpc-x) "*") nil))
-			       (%tpc-yw (if (symbolp %tpc-y) (string= (%symbol-name %tpc-y) "*") nil)))
-			  (cond
-			    ((string= %tpc-n "") nil)
-			    ((string= %tpc-n "OR")
-			     (dolist (%tpc-e %tpc-a nil)
-			       (if (%typep-recur %tpc-value %tpc-e) (return t) nil)))
-			    ((string= %tpc-n "AND")
-			     (dolist (%tpc-e %tpc-a t)
-			       (if (%typep-recur %tpc-value %tpc-e) nil (return nil))))
-			    ((string= %tpc-n "NOT")
-			     (if (%typep-recur %tpc-value %tpc-x) nil t))
-			    ((string= %tpc-n "MEMBER")
-			     (if (member %tpc-value %tpc-a) t nil))
-			    ((string= %tpc-n "EQL")
-			     (if (eql %tpc-value %tpc-x) t nil))
-			    ((string= %tpc-n "SATISFIES")
-			     (if (funcall %tpc-x %tpc-value) t nil))
-			    ((string= %tpc-n "CONS")
-			     (if (and (consp %tpc-value)
-			              (or (null %tpc-a) %tpc-xw (%typep-recur (car %tpc-value) %tpc-x))
-			              (or (null (cdr %tpc-a)) %tpc-yw (%typep-recur (cdr %tpc-value) %tpc-y)))
-			         t
-			         nil))
-			    ((or (string= %tpc-n "STRING") (string= %tpc-n "SIMPLE-STRING")
-			         (string= %tpc-n "BASE-STRING") (string= %tpc-n "SIMPLE-BASE-STRING"))
-			     (if (and (stringp %tpc-value)
-			              (if (or (string= %tpc-n "SIMPLE-STRING") (string= %tpc-n "SIMPLE-BASE-STRING"))
-			                  (%simple-array-p %tpc-value)
-			                  t)
-			              (or (null %tpc-a) %tpc-xw (eq (%string-dimension %tpc-value) %tpc-x)))
-			         t
-			         nil))
-			    ((string= %tpc-n "UNSIGNED-BYTE")
-			     (if (and (integerp %tpc-value)
-			              (>= %tpc-value 0)
-			              (or (null %tpc-a) %tpc-xw (<= %tpc-value (- (ash 1 %tpc-x) 1))))
-			         t
-			         nil))
-			    ((string= %tpc-n "MOD")
-			     (if (and (integerp %tpc-value) (>= %tpc-value 0) (< %tpc-value %tpc-x)) t nil))
-			    ((string= %tpc-n "SIGNED-BYTE")
-			     (if (and (integerp %tpc-value)
-			              (or (null %tpc-a) %tpc-xw
-			                  (and (>= %tpc-value (- 0 (ash 1 (- %tpc-x 1))))
-			                       (<= %tpc-value (- (ash 1 (- %tpc-x 1)) 1)))))
-			         t
-			         nil))
-			    ((string= %tpc-n "COMPLEX")
-			     (if (and (complexp %tpc-value)
-			              (or (null %tpc-a) %tpc-xw
-			                  (and (null (cdr %tpc-a))
-			                       (%typep-recur (realpart %tpc-value) %tpc-x)
-			                       (%typep-recur (imagpart %tpc-value) %tpc-x))))
-			         t
-			         nil))
-			    ((or (string= %tpc-n "ARRAY") (string= %tpc-n "SIMPLE-ARRAY")
-			         (string= %tpc-n "VECTOR") (string= %tpc-n "SIMPLE-VECTOR")
-			         (string= %tpc-n "BIT-VECTOR") (string= %tpc-n "SIMPLE-BIT-VECTOR"))
-			     (let* ((%tpc-sv (string= %tpc-n "SIMPLE-VECTOR"))
-			            (%tpc-sbv (string= %tpc-n "SIMPLE-BIT-VECTOR"))
-			            (%tpc-bv (or (string= %tpc-n "BIT-VECTOR") %tpc-sbv))
-			            (%tpc-sp (if (or %tpc-sv %tpc-sbv (string= %tpc-n "SIMPLE-ARRAY"))
-			                         (%simple-array-p %tpc-value)
-			                         t))
-			            (%tpc-et (if %tpc-bv 'bit (if %tpc-sv t (if (null %tpc-a) '* %tpc-element))))
-			            (%tpc-ew (if (symbolp %tpc-et) (string= (%symbol-name %tpc-et) "*") nil))
-			            (%tpc-ue (if (consp %tpc-et)
-			                         (if (and (symbolp (car %tpc-et))
-			                                  (string= (%symbol-name (car %tpc-et)) "UNSIGNED-BYTE")
-			                                  (consp (cdr %tpc-et))
-			                                  (null (cdr (cdr %tpc-et)))
-			                                  (member (car (cdr %tpc-et)) '(8 16 32)))
-			                             (list 'unsigned-byte (car (cdr %tpc-et)))
-			                             t)
-			                         (let ((%tpc-en (if (symbolp %tpc-et) (%symbol-name %tpc-et) "")))
-			                           (cond ((string= %tpc-en "CHARACTER") 'character)
-			                                 ((string= %tpc-en "BASE-CHAR") 'character)
-			                                 ((string= %tpc-en "STANDARD-CHAR") 'character)
-			                                 ((string= %tpc-en "SINGLE-FLOAT") 'single-float)
-			                                 ((string= %tpc-en "DOUBLE-FLOAT") 'double-float)
-			                                 ((string= %tpc-en "BFLOAT16") 'bfloat16)
-			                                 ((string= %tpc-en "BIT") 'bit)
-			                                 (t t)))))
-			            (%tpc-dm (if (or %tpc-sv (string= %tpc-n "VECTOR"))
-			                         (list (if %tpc-sv
-			                                   (if (null %tpc-a) '* %tpc-x)
-			                                   (if (null (cdr %tpc-a)) '* %tpc-y)))
-			                         (if %tpc-bv
-			                             (list (if (null %tpc-a) '* %tpc-x))
-			                             (if (null (cdr %tpc-a)) '* %tpc-y))))
-			            (%tpc-dw (if (symbolp %tpc-dm) (string= (%symbol-name %tpc-dm) "*") nil)))
-			       (if (and %tpc-sp
-			                (or (and (stringp %tpc-value)
-			                         (or %tpc-ew
-			                             (if (symbolp %tpc-ue)
-			                                 (string= (%symbol-name %tpc-ue) "CHARACTER")
-			                                 nil))
-			                         (cond (%tpc-dw t)
-			                               ((integerp %tpc-dm) (eq %tpc-dm 1))
-			                               ((and (consp %tpc-dm) (null (cdr %tpc-dm)))
-			                                (let ((%tpc-d (car %tpc-dm)))
-			                                  (if (if (symbolp %tpc-d) (string= (%symbol-name %tpc-d) "*") nil)
-			                                      t
-			                                      (eq (%string-dimension %tpc-value) %tpc-d))))
-			                               (t nil)))
-			                    (and (%arrayp %tpc-value)
-			                         (or %tpc-ew (equal (array-element-type %tpc-value) %tpc-ue))
-			                         (cond (%tpc-dw t)
-			                               ((integerp %tpc-dm) (eq (array-rank %tpc-value) %tpc-dm))
-			                               ((null %tpc-dm) (eq (array-rank %tpc-value) 0))
-			                               ((consp %tpc-dm)
-			                                (if (eq (array-rank %tpc-value) (length %tpc-dm))
-			                                    (do ((%tpc-i 0 (+ %tpc-i 1))
-			                                         (%tpc-tl %tpc-dm (cdr %tpc-tl)))
-			                                        ((null %tpc-tl) t)
-			                                      (let ((%tpc-d (car %tpc-tl)))
-			                                        (if (if (symbolp %tpc-d)
-			                                                (string= (%symbol-name %tpc-d) "*")
-			                                                nil)
-			                                            nil
-			                                            (if (eq (array-dimension %tpc-value %tpc-i) %tpc-d)
-			                                                nil
-			                                                (return nil)))))
-			                                    nil))
-			                               (t t)))))
+			(defun %typep-compound-runtime (%tpc-v %tpc-s)
+			  (let* ((%tpc-h (car %tpc-s))
+			         (%tpc-a (cdr %tpc-s))
+			         (%tpc-x (car %tpc-a))
+			         (%tpc-y (car (cdr %tpc-a)))
+			         (%tpc-xw (or (null %tpc-a) (eq %tpc-x '*)))
+			         (%tpc-yw (or (null (cdr %tpc-a)) (eq %tpc-y '*))))
+			    (cond
+			      ((eq %tpc-h 'or)
+			       (dolist (%tpc-e %tpc-a nil)
+			         (if (%typep-runtime %tpc-v %tpc-e) (return t) nil)))
+			      ((eq %tpc-h 'and)
+			       (dolist (%tpc-e %tpc-a t)
+			         (if (%typep-runtime %tpc-v %tpc-e) nil (return nil))))
+			      ((eq %tpc-h 'not)
+			       (if (%typep-runtime %tpc-v %tpc-x) nil t))
+			      ((eq %tpc-h 'member)
+			       (if (member %tpc-v %tpc-a) t nil))
+			      ((eq %tpc-h 'eql)
+			       (if (eql %tpc-v %tpc-x) t nil))
+			      ((eq %tpc-h 'satisfies)
+			       (if (funcall %tpc-x %tpc-v) t nil))
+			      ((eq %tpc-h 'cons)
+			       (if (and (consp %tpc-v)
+			                (or %tpc-xw (%typep-runtime (car %tpc-v) %tpc-x))
+			                (or %tpc-yw (%typep-runtime (cdr %tpc-v) %tpc-y)))
 			           t
-			           nil)))
-			    (t
-			     (if (and (%typep-recur %tpc-value %tpc-h)
-			              (or (not (numberp %tpc-value))
-			                  (and (or (null %tpc-a) %tpc-xw
-			                           (if (consp %tpc-x)
-			                               (> %tpc-value (car %tpc-x))
-			                               (>= %tpc-value %tpc-x)))
-			                       (or (null (cdr %tpc-a)) %tpc-yw
-			                           (if (consp %tpc-y)
-			                               (< %tpc-value (car %tpc-y))
-			                               (<= %tpc-value %tpc-y))))))
-			         t
-			         nil))))
+			           nil))
+			      ((member %tpc-h '(string simple-string base-string simple-base-string))
+			       (if (and (stringp %tpc-v)
+			                (if (member %tpc-h '(simple-string simple-base-string))
+			                    (%simple-array-p %tpc-v)
+			                    t)
+			                (or %tpc-xw (eq (%string-dimension %tpc-v) %tpc-x)))
+			           t
+			           nil))
+			      ((eq %tpc-h 'unsigned-byte)
+			       (if (and (integerp %tpc-v)
+			                (>= %tpc-v 0)
+			                (or %tpc-xw (<= %tpc-v (- (ash 1 %tpc-x) 1))))
+			           t
+			           nil))
+			      ((eq %tpc-h 'mod)
+			       (if (and (integerp %tpc-v) (>= %tpc-v 0) (< %tpc-v %tpc-x)) t nil))
+			      ((eq %tpc-h 'signed-byte)
+			       (if (and (integerp %tpc-v)
+			                (or %tpc-xw
+			                    (and (>= %tpc-v (- 0 (ash 1 (- %tpc-x 1))))
+			                         (<= %tpc-v (- (ash 1 (- %tpc-x 1)) 1)))))
+			           t
+			           nil))
+			      ((eq %tpc-h 'complex)
+			       (if (and (complexp %tpc-v)
+			                (or %tpc-xw
+			                    (and (null (cdr %tpc-a))
+			                         (%typep-runtime (realpart %tpc-v) %tpc-x)
+			                         (%typep-runtime (imagpart %tpc-v) %tpc-x))))
+			           t
+			           nil))
+			      ((member %tpc-h '(array simple-array vector simple-vector bit-vector simple-bit-vector))
+			       (let* ((%tpc-sv (eq %tpc-h 'simple-vector))
+			              (%tpc-bv (member %tpc-h '(bit-vector simple-bit-vector)))
+			              (%tpc-et (if %tpc-bv 'bit (if %tpc-sv t (if (null %tpc-a) '* %tpc-element))))
+			              (%tpc-ew (eq %tpc-et '*))
+			              (%tpc-ue (if (consp %tpc-et)
+			                           (if (and (eq (car %tpc-et) 'unsigned-byte)
+			                                    (consp (cdr %tpc-et))
+			                                    (null (cdr (cdr %tpc-et)))
+			                                    (member (car (cdr %tpc-et)) '(8 16 32)))
+			                               %tpc-et
+			                               t)
+			                           (cond ((member %tpc-et '(character base-char standard-char)) 'character)
+			                                 ((eq %tpc-et 'rontolisp:bfloat16) 'bfloat16)
+			                                 ((member %tpc-et '(single-float double-float bfloat16 bit)) %tpc-et)
+			                                 (t t))))
+			              (%tpc-dm (if (or %tpc-sv %tpc-bv)
+			                           (list (if %tpc-xw '* %tpc-x))
+			                           (let ((%tpc-d (if %tpc-yw '* %tpc-y)))
+			                             (if (eq %tpc-h 'vector) (list %tpc-d) %tpc-d))))
+			              (%tpc-dw (eq %tpc-dm '*)))
+			         (if (and (if (member %tpc-h '(simple-vector simple-bit-vector simple-array))
+			                      (%simple-array-p %tpc-v)
+			                      t)
+			                  (or (and (stringp %tpc-v)
+			                           (or %tpc-ew (eq %tpc-ue 'character))
+			                           (cond (%tpc-dw t)
+			                                 ((integerp %tpc-dm) (eq %tpc-dm 1))
+			                                 ((and (consp %tpc-dm) (null (cdr %tpc-dm)))
+			                                  (or (eq (car %tpc-dm) '*)
+			                                      (eq (%string-dimension %tpc-v) (car %tpc-dm))))
+			                                 (t nil)))
+			                      (and (%arrayp %tpc-v)
+			                           (or %tpc-ew (equal (array-element-type %tpc-v) %tpc-ue))
+			                           (cond (%tpc-dw t)
+			                                 ((integerp %tpc-dm) (eq (array-rank %tpc-v) %tpc-dm))
+			                                 ((null %tpc-dm) (eq (array-rank %tpc-v) 0))
+			                                 ((consp %tpc-dm)
+			                                  (if (eq (array-rank %tpc-v) (length %tpc-dm))
+			                                      (do ((%tpc-i 0 (+ %tpc-i 1))
+			                                           (%tpc-tl %tpc-dm (cdr %tpc-tl)))
+			                                          ((null %tpc-tl) t)
+			                                        (let ((%tpc-d (car %tpc-tl)))
+			                                          (if (or (eq %tpc-d '*)
+			                                                  (eq (array-dimension %tpc-v %tpc-i) %tpc-d))
+			                                              nil
+			                                              (return nil))))
+			                                      nil))
+			                                 (t t)))))
+			             t
+			             nil)))
+			      (t
+			       (if (and (%typep-runtime %tpc-v %tpc-h)
+			                (or (not (numberp %tpc-v))
+			                    (and (or %tpc-xw
+			                             (if (consp %tpc-x)
+			                                 (> %tpc-v (car %tpc-x))
+			                                 (>= %tpc-v %tpc-x)))
+			                         (or %tpc-yw
+			                             (if (consp %tpc-y)
+			                                 (< %tpc-v (car %tpc-y))
+			                                 (<= %tpc-v %tpc-y))))))
+			           t
+			           nil)))))
 			""";
-
-	/** The value placeholder of {@link #RUNTIME_COMPOUND_TYPEP_SOURCE}. */
-	private static final String COMPOUND_TYPEP_VALUE = "%TPC-VALUE";
-
-	/** The specifier placeholder of {@link #RUNTIME_COMPOUND_TYPEP_SOURCE}. */
-	private static final String COMPOUND_TYPEP_SPEC = "%TPC-SPEC";
-
-	/** The recursion-operator placeholder of {@link #RUNTIME_COMPOUND_TYPEP_SOURCE}. */
-	private static final String COMPOUND_TYPEP_RECUR = "%TYPEP-RECUR";
-
-	/** The element-type placeholder of {@link #RUNTIME_COMPOUND_TYPEP_SOURCE}. */
-	private static final String COMPOUND_TYPEP_ELEMENT = "%TPC-ELEMENT";
-
-	/** The element type as {@link #RUNTIME_COMPOUND_TYPEP_SOURCE} reads it. */
-	private static final LispSymbol COMPOUND_TYPEP_WRITTEN_ELEMENT = new LispSymbol("%TPC-X");
-
-	/**
-	 * Instantiates {@link #RUNTIME_COMPOUND_TYPEP_SOURCE} over one value form, one
-	 * specifier form and the operator its sub-specifier recursion calls.
-	 * @param value the value form (a temp-bound symbol or a defun parameter)
-	 * @param spec the specifier form, already known to be a cons at run time
-	 * @param recurOperator the {@code typep} spelling the recursion calls
-	 * @param element the element type of an array specifier, a form over
-	 * {@link #COMPOUND_TYPEP_WRITTEN_ELEMENT}
-	 * @param closRegistry the registry
-	 * @return the compound-dispatch body
-	 */
-	private static LispVal runtimeCompoundTypepBody(LispVal value, LispVal spec, String recurOperator, LispVal element,
-			ClosRegistry closRegistry) {
-		LispVal body = standardNamesAlone(
-				LispReader.readAllFromString(RUNTIME_COMPOUND_TYPEP_SOURCE, Features.INTERPRETER), closRegistry)
-			.get(0);
-		return substituteSymbols(body, java.util.Map.of(COMPOUND_TYPEP_VALUE, value, COMPOUND_TYPEP_SPEC, spec,
-				COMPOUND_TYPEP_RECUR, new LispSymbol(recurOperator), COMPOUND_TYPEP_ELEMENT, element));
-	}
-
-	/**
-	 * The forms of a runtime twin for a program with types of its own named as standard
-	 * ones the twin reads. It knows a standard type by the name of a specifier's symbol,
-	 * which the symbol of such a type shares, so each read of a name answers none for
-	 * those; any other program has the twin as written.
-	 * @param twin the twin's forms
-	 * @param closRegistry the registry
-	 * @return the forms
-	 */
-	private static List<LispVal> standardNamesAlone(List<LispVal> twin, ClosRegistry closRegistry) {
-		List<String> own = closRegistry.ownTypesNamedAsStandard();
-		if (own.isEmpty()) {
-			return twin;
-		}
-		java.util.Set<String> read = new java.util.HashSet<>();
-		twin.forEach(form -> collectStrings(form, read));
-		List<String> names = own.stream().filter(name -> read.contains(plainTypeName(name))).toList();
-		return names.isEmpty() ? twin
-				: twin.stream().map(form -> withoutNamesOf(form, quotedSymbolList(names))).toList();
-	}
-
-	private static void collectStrings(LispVal form, java.util.Set<String> strings) {
-		LispVal node = form;
-		for (; node instanceof LispCons cons; node = cons.cdr()) {
-			collectStrings(cons.car(), strings);
-		}
-		if (node instanceof LispString string) {
-			strings.add(string.value());
-		}
-	}
-
-	// (%symbol-name x) as (if (member x 'names) "" (%symbol-name x)), but where the name
-	// is compared with "*" alone.
-	private static LispVal withoutNamesOf(LispVal form, LispVal names) {
-		return LispTrees.rebuildSpine(form, node -> {
-			if (!(node instanceof LispCons cons)) {
-				return node;
-			}
-			if (cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons args) {
-				if (LispNames.isQuote(op.name())
-						|| (LispNames.STRING_EQ.equals(op.name()) && args.cdr() instanceof LispCons second
-								&& second.car() instanceof LispString literal && "*".equals(literal.value()))) {
-					return node;
-				}
-				if (LispNames.SYMBOL_NAME_RAW.equals(op.name())) {
-					return makeIf(mvCall(LispNames.MEMBER, args.car(), names), new LispString(""), node);
-				}
-			}
-			return null;
-		}, car -> withoutNamesOf(car, names));
-	}
 
 	/**
 	 * Builds the shared {@code (defun %typep-compound-runtime (v s) ...)} the compile
@@ -59267,158 +59159,31 @@ public final class LispMacroExpander {
 	 * the JVM's 16-bit branch offsets, which one wider {@code cond} would push back
 	 * toward. Injected under the same gate, and recursing back into
 	 * {@code %typep-runtime} so a sub-specifier reaches the atomic dispatch too.
-	 * @param closRegistry the complete registry
 	 * @param resolvesElementTypes whether an array specifier's element type goes through
 	 * the alias resolver
 	 * @return the defun form
 	 */
-	private static LispVal runtimeTypepCompoundDefun(ClosRegistry closRegistry, boolean resolvesElementTypes) {
-		LispSymbol v = new LispSymbol("%tpc_rv");
-		LispSymbol s = new LispSymbol("%tpc_rs");
-		LispVal element = resolvesElementTypes ? mvCall(LispNames.DEFTYPE_ALIAS_RUNTIME, COMPOUND_TYPEP_WRITTEN_ELEMENT)
-				: COMPOUND_TYPEP_WRITTEN_ELEMENT;
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.TYPEP_COMPOUND_RUNTIME),
-				listToCons(List.of(v, s)),
-				runtimeCompoundTypepBody(v, s, LispNames.TYPEP_RUNTIME, element, closRegistry)));
+	private static LispVal runtimeTypepCompoundDefun(boolean resolvesElementTypes) {
+		LispSymbol written = new LispSymbol("%TPC-X");
+		LispVal element = resolvesElementTypes ? mvCall(LispNames.DEFTYPE_ALIAS_RUNTIME, written) : written;
+		return substituteSymbols(
+				LispReader.readAllFromString(RUNTIME_COMPOUND_TYPEP_SOURCE, Features.INTERPRETER).get(0),
+				java.util.Map.of("%TPC-ELEMENT", element));
 	}
 
 	/**
-	 * The element type of an array specifier in the interpreter's inline dispatch: the
-	 * designator resolution {@link #expandRuntimeTypep} opens with, over the aliases that
-	 * decide one.
+	 * A runtime {@code typep} body behind the arm of a specifier that is a class made at
+	 * run time ({@code ClosRegistry.dynamicClasses}), which the metaobject normalization
+	 * would turn into a name nothing knows: its instances are the ones whose precedence
+	 * list holds it. The body itself when no such class can exist.
 	 */
-	private static LispVal interpretedElementType(ClosRegistry closRegistry) {
-		LispVal element = closRegistry.expandsDeftypeSpecifiers()
-				? callOf(LispNames.DEFTYPE_EXPAND_INTERNAL, COMPOUND_TYPEP_WRITTEN_ELEMENT)
-				: COMPOUND_TYPEP_WRITTEN_ELEMENT;
-		LispSymbol resolved = new LispSymbol("%tpc-ea");
-		LispVal alias = elementTypeAliasResolution(resolved, closRegistry);
-		return alias == null ? element : makeLet(resolved.name(), element, alias);
-	}
-
-	/**
-	 * Expands a {@code typep} whose type specifier is computed at run time: a
-	 * {@code cond} keyed on the specifier symbol, one arm per type the registry knows
-	 * (structs, classes and conditions -- matched by their canonical name, which is the
-	 * spelling a runtime specifier carries) plus one per built-in name, each arm holding
-	 * the very test the literal specifier would have compiled to. An unrecognized
-	 * specifier yields nil rather than signalling: this is the lite runtime-dispatch
-	 * model (see {@code .kb/clos.md}), not a real type table.
-	 */
-	private static LispVal expandRuntimeTypep(LispVal value, LispVal typeExpr, ClosRegistry closRegistry) {
-		String prefix = "__rtp" + ROTATEF_COUNTER.getAndIncrement();
-		LispSymbol v = new LispSymbol(prefix + "_v");
-		LispSymbol tn = new LispSymbol(prefix + "_t");
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		// A COMPOUND specifier first: it can match no type NAME, and the value it
-		// describes may well be an instance -- (typep obj '(or foo bar)) -- so the arm
-		// has to come before every name arm below. The recursion is `typep` itself,
-		// which the interpreter re-expands per call, so the two dispatch shapes run the
-		// same source (RUNTIME_COMPOUND_TYPEP_SOURCE).
-		clauses.add(listToCons(List.of(callOf(LispNames.CONSP, tn),
-				runtimeCompoundTypepBody(v, tn, LispNames.TYPEP, interpretedElementType(closRegistry), closRegistry))));
-		java.util.Set<String> seen = new java.util.HashSet<>();
-		for (LispLayout layout : closRegistry.layouts().values()) {
-			String typeName = layout.printName();
-			if (!seen.add(typeName)) {
-				continue;
-			}
-			LispVal test;
-			try {
-				test = makeTypeTest(v, new LispSymbol(typeName), closRegistry);
-			}
-			catch (IllegalArgumentException unsupported) {
-				continue;
-			}
-			clauses.add(listToCons(List.of(designatorTest(tn, typeDesignators(typeName, closRegistry)),
-					makeIf(test, LispTrue.INSTANCE, LispNil.INSTANCE))));
-		}
-		// tn = T accepts everything -- the name spelling, and the boolean t the built-in
-		// T class carries in its name slot, which is what (find-class 't) normalizes to.
-		clauses.add(listToCons(List.of(universalTypeMatchTest(tn), LispTrue.INSTANCE)));
-		for (String builtin : RUNTIME_TYPEP_BUILTINS) {
-			LispVal test;
-			try {
-				test = makeTypeTest(v, new LispSymbol(builtin), closRegistry);
-			}
-			catch (IllegalArgumentException unsupported) {
-				continue;
-			}
-			clauses.add(
-					listToCons(List.of(nameMatchTest(tn, builtin), makeIf(test, LispTrue.INSTANCE, LispNil.INSTANCE))));
-		}
-		// Last, so a name an arm above decides pays nothing for them.
-		for (String streamName : RUNTIME_TYPEP_STREAM_NAMES) {
-			clauses.add(listToCons(List.of(nameMatchTest(tn, streamName), makeIf(
-					makeTypeTest(v, new LispSymbol(streamName), closRegistry), LispTrue.INSTANCE, LispNil.INSTANCE))));
-		}
-		clauses.add(listToCons(List.of(LispTrue.INSTANCE, LispNil.INSTANCE)));
-		List<LispVal> condParts = new java.util.ArrayList<>();
-		condParts.add(new LispSymbol(LispNames.COND));
-		condParts.addAll(clauses);
-		LispVal body = listToCons(condParts);
-		List<LispVal> prologue = new java.util.ArrayList<>();
-		LispVal normalize = metaobjectNameNormalization(tn, closRegistry, true);
-		if (normalize != null) {
-			prologue.add(normalize);
-		}
-		// A compound designator headed by a parameterized deftype is expanded first,
-		// through the interpreter's evaluator, since its arguments decide the type.
-		if (closRegistry.expandsDeftypeSpecifiers()) {
-			prologue.add(listToCons(
-					List.of(new LispSymbol(LispNames.SETQ), tn, callOf(LispNames.DEFTYPE_EXPAND_INTERNAL, tn))));
-		}
-		// A designator naming a user deftype is rewritten to its expansion before the
-		// dispatch, so a name held in a VARIABLE decides what its literal spelling
-		// decides. It runs AFTER the metaobject normalization, which turns a class
-		// object into the name this reads.
-		LispVal alias = deftypeAliasResolution(tn, closRegistry);
-		if (alias != null) {
-			prologue.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), tn, alias)));
-		}
-		if (!prologue.isEmpty()) {
-			List<LispVal> prognParts = new java.util.ArrayList<>();
-			prognParts.add(new LispSymbol(LispNames.PROGN));
-			prognParts.addAll(prologue);
-			prognParts.add(body);
-			body = listToCons(prognParts);
-		}
-		return makeLet(v.name(), value, makeLet(tn.name(), typeExpr, withDynamicTypepArm(v, tn, closRegistry, body)));
-	}
-
-	/**
-	 * A runtime {@code typep} body with the arm for an instance of a class made at run
-	 * time ({@code ClosRegistry.dynamicClasses}) ahead of the metaobject normalization,
-	 * which would turn such a class into a name nothing knows: a type name or class
-	 * metaobject matches when the class is in the instance's precedence list; a compound
-	 * specifier keeps its own arm. The body itself when no such class can exist.
-	 */
-	private static LispVal withDynamicTypepArm(LispSymbol value, LispSymbol spec, ClosRegistry closRegistry,
+	private static LispVal withDynamicClassArm(LispSymbol value, LispSymbol spec, ClosRegistry closRegistry,
 			LispVal body) {
 		if (!closRegistry.dynamicClasses()) {
 			return body;
 		}
-		return makeIf(
-				listToCons(
-						List.of(new LispSymbol(LispNames.AND), objIs(value, List.of(ClosRegistry.DYNAMIC_OBJECT_TAG)),
-								callOf(LispNames.NOT, callOf(LispNames.CONSP, spec)))),
-				mvCall("%DYNAMIC-TYPEP", value, spec), body);
-	}
-
-	/** The runtime-specifier match of one standard type's name. */
-	private static LispVal nameMatchTest(LispSymbol runtimeName, String typeName) {
-		return listToCons(List.of(new LispSymbol(LispNames.EQUAL), runtimeName, quoteOf(typeName)));
-	}
-
-	/**
-	 * The runtime-specifier match of the UNIVERSAL type: the {@code T} name spelling, and
-	 * also the boolean {@code t} itself, which is the name slot of the built-in {@code T}
-	 * class -- so {@code (typep x (find-class 't))} accepts everything the way the quoted
-	 * spelling does.
-	 */
-	private static LispVal universalTypeMatchTest(LispSymbol runtimeName) {
-		return listToCons(List.of(new LispSymbol(LispNames.OR), nameMatchTest(runtimeName, "T"),
-				fmtCall(LispNames.EQ_GENERAL, runtimeName, LispTrue.INSTANCE)));
+		return makeIf(mvCall("%DYNAMIC-CLASS-P", spec), makeIf(objIs(value, List.of(ClosRegistry.DYNAMIC_OBJECT_TAG)),
+				mvCall("%DYNAMIC-TYPEP", value, spec), LispNil.INSTANCE), body);
 	}
 
 	/**
@@ -59513,14 +59278,15 @@ public final class LispMacroExpander {
 			LispNames.EQL, "SATISFIES");
 
 	/**
-	 * The package-stripped head name of a compound type specifier, or null when the
-	 * specifier is not a proper list headed by a symbol (nothing this file can decide).
+	 * The head of a compound type specifier as {@link LispSymbol#standardTypeName()}
+	 * reads it, or null when the specifier is not a proper list headed by a symbol
+	 * (nothing this file can decide).
 	 * @param spec the compound specifier
-	 * @return the plain head name, or null
+	 * @return the head's name, or null
 	 */
 	@Nullable private static String compoundTypeHead(LispCons spec) {
 		if (spec.isProperList() && spec.car() instanceof LispSymbol head) {
-			return plainTypeName(head);
+			return head.standardTypeName();
 		}
 		return null;
 	}
@@ -59910,10 +59676,11 @@ public final class LispMacroExpander {
 		SubtypepName(LispSymbol symbol, ClosRegistry registry) {
 			this.symbol = symbol;
 			this.registry = registry;
-			// A package's own type is not the one its bare member name is.
-			PackageRegistry.QualifiedName qn = symbol.qualifiedName();
-			this.canonical = qn != null && registry.isTypeName(qn.member()) && registry.isRegisteredType(symbol.name())
-					? key() : canonicalSubtypeName(plainTypeName(symbol));
+			// A package's own type is not the standard one of its member name.
+			String standard = symbol.standardTypeName();
+			this.canonical = symbol.qualifiedName() != null
+					&& (standard.equals(symbol.name()) || registry.isRegisteredType(symbol.name())) ? key()
+							: canonicalSubtypeName(standard);
 		}
 
 		ClosRegistry.@Nullable ClassInfo classInfo() {
@@ -60064,29 +59831,16 @@ public final class LispMacroExpander {
 	 * tables are keyed by.
 	 *
 	 * <p>
-	 * With no metaclass registered the COMPILE paths drop the preamble
-	 * ({@code liveRegistry} false): a compiled program's class set is fixed before the
-	 * emission, so no metaobject can exist there. The INTERPRETER cannot make that
-	 * inference -- it seeds the MOP classes LAZILY, and the very {@code (find-class 'c)}
-	 * producing the metaobject runs AFTER this expansion, so an unseeded registry does
-	 * NOT mean "no metaobject at run time". It falls back to the two base metaclass tags,
-	 * which are constants and the only tags a metaobject can carry while no user
-	 * metaclass is defined.
+	 * With no metaclass registered the preamble is dropped: a compiled program's class
+	 * set is fixed before the emission, so no metaobject can exist there.
 	 * @param var the variable holding the runtime type designator
 	 * @param closRegistry the class registry
-	 * @param liveRegistry whether the registry may still grow before the form is
-	 * evaluated (the interpreter), rather than being final (the compile paths)
 	 * @return the normalization form, or null when it is provably unnecessary
 	 */
-	@Nullable private static LispVal metaobjectNameNormalization(LispSymbol var, ClosRegistry closRegistry,
-			boolean liveRegistry) {
+	@Nullable private static LispVal metaobjectNameNormalization(LispSymbol var, ClosRegistry closRegistry) {
 		List<String> metaobjectTags = closRegistry.descendantTags(ClosRegistry.CLASS_NAME);
 		if (metaobjectTags.isEmpty()) {
-			if (!liveRegistry) {
-				return null;
-			}
-			metaobjectTags = List.of(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.STANDARD_CLASS_NAME,
-					LispLayout.CLASS_TAG_PREFIX + ClosRegistry.BUILT_IN_CLASS_NAME);
+			return null;
 		}
 		return makeIf(objIs(var, List.copyOf(metaobjectTags)),
 				listToCons(List.of(new LispSymbol(LispNames.SETQ), var, objRef(var, 0))), LispNil.INSTANCE);
@@ -60170,8 +59924,7 @@ public final class LispMacroExpander {
 		List<LispVal> condParts = new java.util.ArrayList<>();
 		condParts.add(new LispSymbol(LispNames.COND));
 		for (java.util.Map.Entry<String, LispVal> alias : elementTypeAliasExpansions(closRegistry).entrySet()) {
-			condParts
-				.add(listToCons(List.of(designatorTest(var, List.of(alias.getKey())), quotedValue(alias.getValue()))));
+			condParts.add(listToCons(List.of(designatorTest(var, alias.getKey()), quotedValue(alias.getValue()))));
 		}
 		for (ClosRegistry.DeftypeInstance instance : closRegistry.deftypeInstances()) {
 			int code = ArrayElementTypes.codeOf(resolveElementTypeAlias(instance.expansion(), closRegistry));
@@ -60201,31 +59954,25 @@ public final class LispMacroExpander {
 	 * decides every type differently from {@code nil}. The narrowing that DOES apply is a
 	 * different question -- which of these names the program can ever hold as a run-time
 	 * value -- and it is {@link #narrowedDeftypeAliases}, which every compile-path caller
-	 * goes through; this raw table is the interpreter's, which has no program to probe.
+	 * goes through.
 	 *
 	 * <p>
 	 * A name the dispatch already decides -- a built-in spelling, a registered class or a
 	 * struct -- is left out: the LITERAL path resolves a {@code deftype} only AFTER those
 	 * three, so normalizing it first would silently reorder the reading.
-	 * @param registry the registry holding the {@code deftype} expansions, or null
+	 * @param registry the registry holding the {@code deftype} expansions
+	 * @param spelled the names the program spells
 	 * @return alias name to its resolved type specifier, in registration order
 	 */
-	private static java.util.Map<String, LispVal> deftypeAliasExpansions(@Nullable ClosRegistry registry) {
-		return deftypeAliasExpansions(registry, null);
-	}
-
-	private static java.util.Map<String, LispVal> deftypeAliasExpansions(@Nullable ClosRegistry registry,
-			java.util.@Nullable Set<String> spelled) {
-		if (registry == null) {
-			return java.util.Map.of();
-		}
+	private static java.util.Map<String, LispVal> deftypeAliasExpansions(ClosRegistry registry,
+			java.util.Set<String> spelled) {
 		java.util.Map<String, LispVal> table = new java.util.LinkedHashMap<>();
 		for (String name : registry.deftypeNames()) {
 			if (RUNTIME_TYPEP_BUILTINS.contains(name) || registry.findClass(name) != null
 					|| registry.findStructTag(name) != null) {
 				continue;
 			}
-			if (spelled != null && typeDesignators(name, registry).stream().noneMatch(spelled::contains)) {
+			if (!spelled.contains(name)) {
 				continue;
 			}
 			LispVal spec = registry.findDeftype(name);
@@ -60330,18 +60077,14 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the {@code %deftype-alias-table%} data-table forms backing
-	 * {@link #deftypeAliasDefun}: each entry maps the {@link #typeDesignators} of one
-	 * registered {@code deftype} to the specifier it expands to. Pure quoted data,
-	 * emitted through {@link #chunkedTableForms}.
+	 * {@link #deftypeAliasDefun}: each entry maps the name of one registered
+	 * {@code deftype} to the specifier it expands to. Pure quoted data, emitted through
+	 * {@link #chunkedTableForms}.
 	 */
-	private static List<LispVal> deftypeAliasTableForms(RuntimeDeftypeTable deftypes, ClosRegistry closRegistry) {
+	private static List<LispVal> deftypeAliasTableForms(RuntimeDeftypeTable deftypes) {
 		List<LispVal> entries = new java.util.ArrayList<>();
 		for (java.util.Map.Entry<String, LispVal> alias : deftypes.aliases().entrySet()) {
-			List<LispVal> nameSyms = new java.util.ArrayList<>();
-			for (String name : typeDesignators(alias.getKey(), closRegistry)) {
-				nameSyms.add(new LispSymbol(name));
-			}
-			entries.add(listToCons(List.of(listToCons(nameSyms), alias.getValue())));
+			entries.add(listToCons(List.of(listToCons(List.of(new LispSymbol(alias.getKey()))), alias.getValue())));
 		}
 		// A compound instance is its own single key, matched by equal.
 		for (ClosRegistry.DeftypeInstance instance : deftypes.instances()) {
@@ -60369,9 +60112,8 @@ public final class LispMacroExpander {
 	 * designator symbol a runtime {@code typep} can be handed has to come from somewhere,
 	 * and that somewhere is a spelling in the program. The one shape it does not cover is
 	 * a name built at run time out of characters --
-	 * {@code (typep x (intern (read-line)))} -- which answers {@code nil} on the compile
-	 * paths exactly as it did before this item; the interpreter, which re-expands against
-	 * the live registry and has no program to probe, resolves it.
+	 * {@code (typep x (intern (read-line)))} -- which the compile paths take for no
+	 * type's; the interpreter, which has no program to probe, resolves it.
 	 * @param closRegistry the registry holding the {@code deftype} expansions
 	 * @param programSpellings {@link #spelledSymbolNames} of the expanded top-level
 	 * forms, taken BEFORE the table's own forms join them
@@ -60467,34 +60209,6 @@ public final class LispMacroExpander {
 						LispNil.INSTANCE)));
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.DEFTYPE_ALIAS_RUNTIME),
 				listToCons(List.of(x)), scan));
-	}
-
-	/**
-	 * The INTERPRETER's half of the same resolution: a {@code cond} over the designator
-	 * variable answering the expansion of the alias it names, and the variable itself
-	 * otherwise -- the value {@link LispNames#DEFTYPE_ALIAS_RUNTIME} answers on the
-	 * compile paths. The interpreter re-expands the runtime dispatch per call against the
-	 * live registry and has no injected defun to reach, so the table cannot be shared
-	 * with it; the arms cost nothing there because nothing is emitted, which is also why
-	 * this side carries EVERY registered alias where the compile paths carry only the
-	 * ones the program spells ({@link #narrowedDeftypeAliases}).
-	 * @param var the designator variable to resolve
-	 * @param closRegistry the registry holding the {@code deftype} expansions
-	 * @return the resolution expression, or null when the program registers no alias
-	 */
-	private static @Nullable LispVal deftypeAliasResolution(LispSymbol var, ClosRegistry closRegistry) {
-		java.util.Map<String, LispVal> aliases = deftypeAliasExpansions(closRegistry);
-		if (aliases.isEmpty()) {
-			return null;
-		}
-		List<LispVal> condParts = new java.util.ArrayList<>();
-		condParts.add(new LispSymbol(LispNames.COND));
-		for (java.util.Map.Entry<String, LispVal> alias : aliases.entrySet()) {
-			condParts.add(listToCons(List.of(designatorTest(var, typeDesignators(alias.getKey(), closRegistry)),
-					quotedValue(alias.getValue()))));
-		}
-		condParts.add(listToCons(List.of(LispTrue.INSTANCE, var)));
-		return listToCons(condParts);
 	}
 
 	/**
@@ -60736,32 +60450,24 @@ public final class LispMacroExpander {
 	 * enumerations. Change the two together.
 	 */
 	private static final String RUNTIME_SUBTYPEP_ARRAY_SOURCE = """
-			(defun %subtypep-array-star-p (%sts-x)
-			  (and %sts-x (symbolp %sts-x) (string= (%symbol-name %sts-x) "*")))
 			(defun %subtypep-array-element (%ste-e)
-			  (cond ((%subtypep-array-star-p %ste-e) :any)
-			        ((symbolp %ste-e)
-			         (let ((%ste-n (if %ste-e (%symbol-name %ste-e) "")))
-			           (cond ((or (string= %ste-n "CHARACTER") (string= %ste-n "BASE-CHAR")
-			                      (string= %ste-n "STANDARD-CHAR"))
-			                  :character)
-			                 ((string= %ste-n "SINGLE-FLOAT") :single)
-			                 ((string= %ste-n "DOUBLE-FLOAT") :double)
-			                 ((string= %ste-n "BFLOAT16") :half)
-			                 ((string= %ste-n "BIT") :bit)
-			                 (t t))))
-			        ((and (consp %ste-e) (symbolp (car %ste-e))
-			              (string= (%symbol-name (car %ste-e)) "UNSIGNED-BYTE")
+			  (cond ((eq %ste-e '*) :any)
+			        ((member %ste-e '(character base-char standard-char)) :character)
+			        ((eq %ste-e 'single-float) :single)
+			        ((eq %ste-e 'double-float) :double)
+			        ((member %ste-e '(bfloat16 rontolisp:bfloat16)) :half)
+			        ((eq %ste-e 'bit) :bit)
+			        ((and (consp %ste-e) (eq (car %ste-e) 'unsigned-byte)
 			              (consp (cdr %ste-e)) (null (cdr (cdr %ste-e)))
 			              (member (car (cdr %ste-e)) '(8 16 32)))
 			         (car (cdr %ste-e)))
 			        (t t)))
 			(defun %subtypep-array-size (%stz-s)
-			  (cond ((%subtypep-array-star-p %stz-s) :any)
+			  (cond ((eq %stz-s '*) :any)
 			        ((and (integerp %stz-s) (>= %stz-s 0)) %stz-s)
 			        (t :none)))
 			(defun %subtypep-array-dimensions (%std-d)
-			  (cond ((%subtypep-array-star-p %std-d) :any)
+			  (cond ((eq %std-d '*) :any)
 			        ((integerp %std-d)
 			         (if (and (>= %std-d 0) (<= %std-d 7))
 			             (let ((%std-out nil))
@@ -60777,36 +60483,28 @@ public final class LispMacroExpander {
 			                 (setq %std-out (cons %std-s %std-out))))))
 			        (t :none)))
 			(defun %subtypep-array-named (%stn-n)
-			  (cond ((string= %stn-n "ARRAY") (list :any :any nil))
-			        ((string= %stn-n "SIMPLE-ARRAY") (list :any :any t))
-			        ((string= %stn-n "VECTOR") (list :any (list :any) nil))
-			        ((string= %stn-n "SIMPLE-VECTOR") (list t (list :any) t))
-			        ((or (string= %stn-n "STRING") (string= %stn-n "BASE-STRING"))
-			         (list :character (list :any) nil))
-			        ((or (string= %stn-n "SIMPLE-STRING") (string= %stn-n "SIMPLE-BASE-STRING"))
-			         (list :character (list :any) t))
-			        ((string= %stn-n "BIT-VECTOR") (list :bit (list :any) nil))
-			        ((string= %stn-n "SIMPLE-BIT-VECTOR") (list :bit (list :any) t))
+			  (cond ((eq %stn-n 'array) (list :any :any nil))
+			        ((eq %stn-n 'simple-array) (list :any :any t))
+			        ((eq %stn-n 'vector) (list :any (list :any) nil))
+			        ((eq %stn-n 'simple-vector) (list t (list :any) t))
+			        ((member %stn-n '(string base-string)) (list :character (list :any) nil))
+			        ((member %stn-n '(simple-string simple-base-string)) (list :character (list :any) t))
+			        ((eq %stn-n 'bit-vector) (list :bit (list :any) nil))
+			        ((eq %stn-n 'simple-bit-vector) (list :bit (list :any) t))
 			        (t :none)))
-			(defun %subtypep-array-name (%stm-s)
-			  (if (member %stm-s '(array simple-array vector simple-vector string simple-string
-			                       base-string simple-base-string bit-vector simple-bit-vector))
-			      (%symbol-name %stm-s)
-			      ""))
 			(defun %subtypep-array (%sta-s)
 			  (if (not (consp %sta-s))
-			      (%subtypep-array-named (%subtypep-array-name %sta-s))
-			      (let* ((%sta-n (%subtypep-array-name (car %sta-s)))
+			      (%subtypep-array-named %sta-s)
+			      (let* ((%sta-n (car %sta-s))
 			             (%sta-named (%subtypep-array-named %sta-n))
 			             (%sta-r (cdr %sta-s)))
 			        (cond ((eq %sta-named :none) :none)
-			              ((or (string= %sta-n "ARRAY") (string= %sta-n "SIMPLE-ARRAY")
-			                   (string= %sta-n "VECTOR"))
+			              ((member %sta-n '(array simple-array vector))
 			               (if (and (consp %sta-r) (consp (cdr %sta-r)) (cdr (cdr %sta-r)))
 			                   :none
 			                   (let* ((%sta-e (if (consp %sta-r) (%subtypep-array-element %sta-element) :any))
 			                          (%sta-given (and (consp %sta-r) (consp (cdr %sta-r))))
-			                          (%sta-d (if (string= %sta-n "VECTOR")
+			                          (%sta-d (if (eq %sta-n 'vector)
 			                                      (let ((%sta-z (if %sta-given
 			                                                        (%subtypep-array-size (car (cdr %sta-r)))
 			                                                        :any)))
@@ -60840,10 +60538,9 @@ public final class LispMacroExpander {
 			                   (setq %sti-ok nil))
 			               (setq %sti-r (cdr %sti-r))))))))
 			(defun %subtypep-members-p (%stq-s)
-			  (and (consp %stq-s) (symbolp (car %stq-s))
-			       (or (string= (%symbol-name (car %stq-s)) "MEMBER")
-			           (and (string= (%symbol-name (car %stq-s)) "EQL")
-			                (consp (cdr %stq-s)) (null (cdr (cdr %stq-s)))))))
+			  (and (consp %stq-s)
+			       (or (eq (car %stq-s) 'member)
+			           (and (eq (car %stq-s) 'eql) (consp (cdr %stq-s)) (null (cdr (cdr %stq-s)))))))
 			(defun %subtypep-parts-rule (%str-a %str-b)
 			  (let ((%str-xb (if (consp %str-a) (assoc %str-b %subtypep-deftypes%) nil))
 			        (%str-xa (if (consp %str-b) (assoc %str-a %subtypep-deftypes%) nil)))
@@ -60882,11 +60579,10 @@ public final class LispMacroExpander {
 	 * The defuns of {@link #RUNTIME_SUBTYPEP_ARRAY_SOURCE}, an array specifier's element
 	 * type read through {@link #elementTypeAliasDefun} where the program has it.
 	 */
-	private static List<LispVal> runtimeSubtypepArrayDefuns(ClosRegistry closRegistry, boolean resolvesElementTypes) {
+	private static List<LispVal> runtimeSubtypepArrayDefuns(boolean resolvesElementTypes) {
 		LispVal written = callOf(LispNames.CAR, new LispSymbol("%STA-R"));
 		LispVal element = resolvesElementTypes ? mvCall(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, written) : written;
-		return standardNamesAlone(LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER),
-				closRegistry)
+		return LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER)
 			.stream()
 			.map(defun -> substituteSymbols(defun, java.util.Map.of("%STA-ELEMENT", element)))
 			.toList();
@@ -60903,22 +60599,20 @@ public final class LispMacroExpander {
 	private static final String RUNTIME_SUBTYPEP_INTERVAL_SOURCE = """
 			(defun %subtypep-interval-bound (%stb-b %stb-lower)
 			  (cond ((integerp %stb-b) %stb-b)
-			        ((and (symbolp %stb-b) (string= (%symbol-name %stb-b) "*")) nil)
+			        ((eq %stb-b '*) nil)
 			        ((and (consp %stb-b) (integerp (car %stb-b)) (null (cdr %stb-b)))
 			         (if %stb-lower (+ (car %stb-b) 1) (- (car %stb-b) 1)))
 			        (t :none)))
 			(defun %subtypep-interval (%sti-s)
-			  (let ((%sti-n (cond ((symbolp %sti-s) (%symbol-name %sti-s))
-			                      ((and (consp %sti-s) (symbolp (car %sti-s))) (%symbol-name (car %sti-s)))
-			                      (t ""))))
+			  (let ((%sti-n (if (consp %sti-s) (car %sti-s) %sti-s)))
 			    (cond ((symbolp %sti-s)
-			           (cond ((string= %sti-n "BIT") (cons 0 1))
-			                 ((string= %sti-n "FIXNUM") (cons -4611686018427387904 4611686018427387903))
-			                 ((string= %sti-n "UNSIGNED-BYTE") (cons 0 nil))
-			                 ((or (string= %sti-n "SIGNED-BYTE") (string= %sti-n "INTEGER")) (cons nil nil))
+			           (cond ((eq %sti-n 'bit) (cons 0 1))
+			                 ((eq %sti-n 'fixnum) (cons -4611686018427387904 4611686018427387903))
+			                 ((eq %sti-n 'unsigned-byte) (cons 0 nil))
+			                 ((member %sti-n '(signed-byte integer)) (cons nil nil))
 			                 (t :none)))
 			          ((not (consp %sti-s)) :none)
-			          ((string= %sti-n "AND")
+			          ((eq %sti-n 'and)
 			           (let ((%sti-lo nil) (%sti-hi nil) (%sti-r nil) (%sti-any nil))
 			             (dolist (%sti-e (cdr %sti-s) (if %sti-any (cons %sti-lo %sti-hi) :none))
 			               (setq %sti-r (%subtypep-interval %sti-e))
@@ -60930,20 +60624,19 @@ public final class LispMacroExpander {
 			                         (setq %sti-lo (if %sti-lo (max %sti-lo (car %sti-r)) (car %sti-r))))
 			                     (if (cdr %sti-r)
 			                         (setq %sti-hi (if %sti-hi (min %sti-hi (cdr %sti-r)) (cdr %sti-r)))))))))
-			          ((or (string= %sti-n "UNSIGNED-BYTE") (string= %sti-n "SIGNED-BYTE"))
+			          ((member %sti-n '(unsigned-byte signed-byte))
 			           (let ((%sti-b (if (consp (cdr %sti-s)) (car (cdr %sti-s)) '*)))
 			             (cond ((and (consp (cdr %sti-s)) (cdr (cdr %sti-s))) :none)
-			                   ((and (symbolp %sti-b) (string= (%symbol-name %sti-b) "*"))
-			                    (%subtypep-interval (car %sti-s)))
+			                   ((eq %sti-b '*) (%subtypep-interval (car %sti-s)))
 			                   ((not (and (integerp %sti-b) (> %sti-b 0))) :none)
-			                   ((string= %sti-n "UNSIGNED-BYTE") (cons 0 (- (ash 1 %sti-b) 1)))
+			                   ((eq %sti-n 'unsigned-byte) (cons 0 (- (ash 1 %sti-b) 1)))
 			                   (t (cons (- (ash 1 (- %sti-b 1))) (- (ash 1 (- %sti-b 1)) 1))))))
-			          ((string= %sti-n "MOD")
+			          ((eq %sti-n 'mod)
 			           (let ((%sti-b (if (consp (cdr %sti-s)) (car (cdr %sti-s)) nil)))
 			             (if (and (integerp %sti-b) (> %sti-b 0) (null (cdr (cdr %sti-s))))
 			                 (cons 0 (- %sti-b 1))
 			                 :none)))
-			          ((string= %sti-n "INTEGER")
+			          ((eq %sti-n 'integer)
 			           (let* ((%sti-r (cdr %sti-s))
 			                  (%sti-lo (if (consp %sti-r) (%subtypep-interval-bound (car %sti-r) t) nil))
 			                  (%sti-hi (if (and (consp %sti-r) (consp (cdr %sti-r)))
@@ -60955,7 +60648,7 @@ public final class LispMacroExpander {
 			                 (cons %sti-lo %sti-hi))))
 			          (t :none))))
 			(defun %subtypep-interval-covering (%stc-s)
-			  (if (and (consp %stc-s) (symbolp (car %stc-s)) (string= (%symbol-name (car %stc-s)) "OR"))
+			  (if (and (consp %stc-s) (eq (car %stc-s) 'or))
 			      (let ((%stc-lo 1) (%stc-hi 0) (%stc-any nil) (%stc-r nil))
 			        (dolist (%stc-e (cdr %stc-s) (if %stc-any (cons %stc-lo %stc-hi) (cons 1 0)))
 			          (setq %stc-r (%subtypep-interval-covering %stc-e))
@@ -61607,8 +61300,8 @@ public final class LispMacroExpander {
 					items, closRegistry, signalHook, ha, signalsHandlerCase), internalName, signalHook);
 			defuns.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(helperName),
 					listToCons(List.<LispVal>of(ha)), body)));
-			clauses.add(listToCons(List.of(designatorTest(d, classDesignators(info, closRegistry)),
-					listToCons(List.of(new LispSymbol(helperName), a)))));
+			clauses.add(listToCons(
+					List.of(designatorTest(d, info.name()), listToCons(List.of(new LispSymbol(helperName), a)))));
 		}
 		// The fallthrough: a datum that names no such class. A STRING one is a format
 		// control, and then the second argument is its format-argument list rather than
@@ -61632,7 +61325,7 @@ public final class LispMacroExpander {
 	/**
 	 * Whether the program contains a {@code typep} call with a computed (non-literal)
 	 * type specifier -- the condition under which the compile-path
-	 * {@link #expandTypep(LispCons, ClosRegistry, boolean)} emits a call to the shared
+	 * {@link #expandTypep(LispCons, ClosRegistry)} emits a call to the shared
 	 * {@code %typep-runtime} dispatch defun, which {@link #expandTopLevelDefinitions}
 	 * must then inject together with its data table. Quoted data is skipped.
 	 *
@@ -61668,7 +61361,7 @@ public final class LispMacroExpander {
 				if (LispNames.TYPEP.equals(member) && cons.isProperList()) {
 					List<LispVal> parts = cons.toList();
 					// (typep value spec environment) lowers to the call without it.
-					if ((parts.size() == 3 || parts.size() == 4) && isComputedTypepSpec(parts.get(2))) {
+					if ((parts.size() == 3 || parts.size() == 4) && !isLiteralTypeSpecifier(parts.get(2))) {
 						return true;
 					}
 				}
@@ -61687,7 +61380,7 @@ public final class LispMacroExpander {
 					// this
 					// scan runs, so the coerce site is what has to be counted here.
 					List<LispVal> parts = cons.toList();
-					if (parts.size() == 3 && isComputedTypepSpec(parts.get(2))) {
+					if (parts.size() == 3 && !isLiteralTypeSpecifier(parts.get(2))) {
 						return true;
 					}
 				}
@@ -61741,26 +61434,18 @@ public final class LispMacroExpander {
 		return false;
 	}
 
-	/** Whether a typep specifier argument takes the computed-specifier dispatch path. */
-	private static boolean isComputedTypepSpec(LispVal typeArg) {
-		if (typeArg instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
-				&& LispNames.QUOTE.equals(q.name()) && quoted.cdr() instanceof LispCons) {
-			return false;
-		}
-		return !(typeArg instanceof LispSymbol sym && sym.name().startsWith(":"));
-	}
-
 	/**
 	 * Builds the {@code %typep-tag-table%} data-table forms backing the shared
-	 * runtime-{@code typep} defun: each entry maps the {@link #typeDesignators} of the
-	 * registered classes and structs (plus the {@code standard-object} /
-	 * {@code structure-object} unions) to the instance tags those names accept. Pure
-	 * quoted data, emitted through {@link #chunkedTableForms}.
+	 * runtime-{@code typep} defun: each entry maps the names of the registered classes
+	 * and structs (plus the {@code standard-object} / {@code structure-object} unions) to
+	 * the instance tags those names accept, no tag for a name of no value of the program.
+	 * The table holds every type name the defun has no arm of, so a name it misses is no
+	 * type's. Pure quoted data, emitted through {@link #chunkedTableForms}.
 	 * @param closRegistry the complete registry
-	 * @param streamNames the {@link #RUNTIME_TYPEP_STREAM_NAMES} the program spells
+	 * @param rareNames the {@link #isRareTypeName rare} names the program can hold
 	 * @return the table forms
 	 */
-	private static List<LispVal> typepTagTableForms(ClosRegistry closRegistry, List<String> streamNames) {
+	private static List<LispVal> typepTagTableForms(ClosRegistry closRegistry, java.util.Set<String> rareNames) {
 		java.util.Map<List<String>, java.util.LinkedHashSet<String>> namesByTags = new java.util.LinkedHashMap<>();
 		java.util.Set<String> seen = new java.util.HashSet<>();
 		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
@@ -61770,13 +61455,13 @@ public final class LispMacroExpander {
 			List<String> tags = closRegistry.descendantTags(info.name());
 			java.util.LinkedHashSet<String> names = namesByTags.computeIfAbsent(tags,
 					k -> new java.util.LinkedHashSet<>());
-			names.addAll(typeDesignators(info.name(), closRegistry));
+			names.add(info.name());
 			// A (setf find-class) alias designates the same tags: a RUNTIME (typep x
 			// alias-name) must answer like the static test the compile-time resolution
 			// already gives a literal alias name.
 			for (ClosRegistry.ClassAlias alias : closRegistry.classAliases()) {
 				if (ClosRegistry.normalize(info.name()).equals(alias.target())) {
-					names.addAll(typeDesignators(alias.name(), closRegistry));
+					names.add(alias.name());
 				}
 			}
 		}
@@ -61793,55 +61478,23 @@ public final class LispMacroExpander {
 				}
 				if (seen.add(name)) {
 					List<String> tags = closRegistry.descendantStructTags(name);
-					namesByTags.computeIfAbsent(tags, k -> new java.util.LinkedHashSet<>())
-						.addAll(typeDesignators(name, closRegistry));
+					namesByTags.computeIfAbsent(tags, k -> new java.util.LinkedHashSet<>()).add(name);
 				}
 			}
 		}
 		namesByTags.computeIfAbsent(allClassTags, k -> new java.util.LinkedHashSet<>()).add("STANDARD-OBJECT");
 		namesByTags.computeIfAbsent(allStructTags, k -> new java.util.LinkedHashSet<>()).add("STRUCTURE-OBJECT");
-		// A funcallable instance is a function, as functionp answers a literal of either
-		// name; the instance branch asks this table alone.
-		List<String> funcallableTags = closRegistry.funcallableTags();
-		if (!funcallableTags.isEmpty()) {
-			namesByTags.computeIfAbsent(funcallableTags, k -> new java.util.LinkedHashSet<>())
-				.addAll(List.of("FUNCTION", "COMPILED-FUNCTION"));
-		}
-		// A pathname value is an instance too (the layout-only %PATHNAME tag), so a
-		// runtime (typep p 'pathname) answers through the same table; the non-instance
-		// branch needs no PATHNAME case because no other value is one.
 		namesByTags.computeIfAbsent(List.of(LispLayout.PATHNAME_TAG), k -> new java.util.LinkedHashSet<>())
 			.add("PATHNAME");
 		namesByTags.computeIfAbsent(List.of(LispLayout.READTABLE_TAG), k -> new java.util.LinkedHashSet<>())
 			.add("READTABLE");
 		namesByTags.computeIfAbsent(List.of(LispLayout.RANDOM_STATE_TAG), k -> new java.util.LinkedHashSet<>())
 			.add("RANDOM-STATE");
-		// Every stream is an INSTANCE now -- an open stream, a synonym stream and a Gray
-		// stream alike -- so a runtime (typep x 'stream) answers through this table for
-		// all three. The non-instance branch still carries a STREAM case in
-		// RUNTIME_TYPEP_BUILTINS, because the t designator is a stream too and is not an
-		// instance; the instance-first shape of this defun is why both halves exist.
-		List<String> streamTags = new java.util.ArrayList<>();
-		streamTags.add(LispLayout.STREAM_TAG);
-		streamTags.add(LispLayout.SYNONYM_STREAM_TAG);
-		streamTags.addAll(closRegistry.descendantTags(GRAY_FUNDAMENTAL_STREAM_CLASS));
-		namesByTags.computeIfAbsent(streamTags, k -> new java.util.LinkedHashSet<>()).add("STREAM");
-		// The stream subtypes a tag decides, each the literal arm's one tag: the synonym
-		// layout's, and a composite stream's prelude class -- only when the program
-		// registers that class, since no value carries the tag of one it does not.
-		for (String streamName : streamNames) {
-			String tag;
-			if ("SYNONYM-STREAM".equals(streamName)) {
-				tag = LispLayout.SYNONYM_STREAM_TAG;
+		for (String rare : rareNames) {
+			if (rareTypeTest(new LispSymbol("%tp_rv"), rare, closRegistry) instanceof LispNil
+					&& namesByTags.values().stream().noneMatch(names -> names.contains(rare))) {
+				namesByTags.computeIfAbsent(List.of(), k -> new java.util.LinkedHashSet<>()).add(rare);
 			}
-			else if (RUNTIME_TYPEP_STREAM_KIND_NAMES.contains(streamName)
-					|| closRegistry.findClass("%" + streamName) == null) {
-				continue;
-			}
-			else {
-				tag = LispLayout.CLASS_TAG_PREFIX + "%" + streamName;
-			}
-			namesByTags.computeIfAbsent(List.of(tag), k -> new java.util.LinkedHashSet<>()).add(streamName);
 		}
 		List<LispVal> entries = new java.util.ArrayList<>();
 		for (java.util.Map.Entry<List<String>, java.util.LinkedHashSet<String>> entry : namesByTags.entrySet()) {
@@ -61886,72 +61539,71 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the shared {@code (defun %typep-runtime (v tn) ...)} dispatch defun the
-	 * compile-path {@code typep} lowers a computed type specifier to. An instance answers
-	 * through the {@code %typep-tag-table%} data table (tag membership, the same test the
-	 * literal specifier compiles to); any other value answers through the built-in atomic
-	 * type names' value predicates. The defun's size is bounded by the built-in name
-	 * count -- the per-class data lives in the table, so it does not grow with the number
-	 * of registered classes (the inline dispatch overflowed the JVM's 16-bit branch
-	 * offsets at 165 registered classes).
+	 * compile-path {@code typep} lowers a computed type specifier to: an arm per built-in
+	 * atomic type name, holding the literal specifier's test, then the
+	 * {@code %typep-tag-table%} data table, whose hit answers by tag membership. A name
+	 * neither holds signals, as {@link #unknownTypeSignal} does. The defun's size is
+	 * bounded by the built-in name count -- the per-class data lives in the table, so it
+	 * does not grow with the number of registered classes (the inline dispatch overflowed
+	 * the JVM's 16-bit branch offsets at 165 registered classes).
 	 * @param closRegistry the complete registry
 	 * @param resolvesAliases whether the designator goes through the alias resolver
-	 * @param streamNames the {@link #RUNTIME_TYPEP_STREAM_NAMES} the program spells
+	 * @param rareNames the {@link #isRareTypeName rare} names the program can hold
 	 * @return the defun form
 	 */
 	private static LispVal runtimeTypepDefun(ClosRegistry closRegistry, boolean resolvesAliases,
-			List<String> streamNames) {
+			java.util.Set<String> rareNames) {
 		LispSymbol v = new LispSymbol("%tp_rv");
 		LispSymbol tn = new LispSymbol("%tp_rt");
-		LispSymbol tag = new LispSymbol("%tp_rtag");
 		LispSymbol entry = new LispSymbol("%tp_re");
-		// (dolist (e table <no-entry>) (if (member tn (car e)) (return (if (member tag
-		// (cdr e)) t nil)) nil))
-		LispVal tableScan = listToCons(List.of(new LispSymbol(LispNames.DOLIST),
-				listToCons(List.of(entry, new LispSymbol(LispNames.TYPEP_TAG_TABLE),
-						streamKindFallback(v, tn, streamNames))),
-				makeIf(mvCall(LispNames.MEMBER, tn, mvCall(LispNames.CAR, entry)),
-						listToCons(List.of(new LispSymbol(LispNames.RETURN),
-								makeIf(mvCall(LispNames.MEMBER, tag, mvCall(LispNames.CDR, entry)), LispTrue.INSTANCE,
-										LispNil.INSTANCE))),
-						LispNil.INSTANCE)));
-		LispVal instanceBranch = makeIf(
-				listToCons(List.of(new LispSymbol(LispNames.OR),
-						mvCall(LispNames.MEMBER, tn, quotedSymbolList(List.of("T", "ATOM"))),
-						fmtCall(LispNames.EQ_GENERAL, tn, LispTrue.INSTANCE))),
-				LispTrue.INSTANCE, makeLet(tag.name(), objTag(v), tableScan));
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		// A COMPOUND specifier goes to its own defun, and does so BEFORE the instance
-		// branch: an instance is a perfectly ordinary member of an (or foo bar), and the
-		// tag table only knows type NAMES.
-		clauses.add(listToCons(List.of(callOf(LispNames.CONSP, tn),
-				listToCons(List.of(new LispSymbol(LispNames.TYPEP_COMPOUND_RUNTIME), v, tn)))));
-		clauses.add(listToCons(List.of(callOf(LispNames.OBJ_P, v), instanceBranch)));
-		// tn = T accepts everything -- the name spelling, and the boolean t the built-in
-		// T class carries in its name slot (the metaobject normalization above leaves it
-		// as-is; the quoted-symbol T is what a plain runtime name spelling looks like).
-		clauses.add(listToCons(List.of(universalTypeMatchTest(tn), LispTrue.INSTANCE)));
-		for (String builtin : RUNTIME_TYPEP_BUILTINS) {
-			if ("STANDARD-OBJECT".equals(builtin) || "STRUCTURE-OBJECT".equals(builtin)) {
-				// v is not an instance here, so these are constant nil: fall through.
-				continue;
-			}
-			LispVal test;
-			try {
-				test = makeTypeTest(v, new LispSymbol(builtin), closRegistry);
-			}
-			catch (IllegalArgumentException unsupported) {
-				continue;
-			}
-			clauses.add(
-					listToCons(List.of(nameMatchTest(tn, builtin), makeIf(test, LispTrue.INSTANCE, LispNil.INSTANCE))));
-		}
-		clauses.add(listToCons(List.of(LispTrue.INSTANCE, LispNil.INSTANCE)));
 		List<LispVal> condParts = new java.util.ArrayList<>();
 		condParts.add(new LispSymbol(LispNames.COND));
-		condParts.addAll(clauses);
+		condParts
+			.add(listToCons(List.of(callOf(LispNames.CONSP, tn), mvCall(LispNames.TYPEP_COMPOUND_RUNTIME, v, tn))));
+		condParts.add(listToCons(List.of(callOf(LispNames.NULL, tn), LispNil.INSTANCE)));
+		condParts.add(listToCons(List.of(fmtCall(LispNames.EQ_GENERAL, tn, LispTrue.INSTANCE), LispTrue.INSTANCE)));
+		// The names of one test share its arm.
+		java.util.Map<String, RuntimeTypeArm> arms = new java.util.LinkedHashMap<>();
+		java.util.function.BiConsumer<String, LispVal> arm = (name, test) -> arms
+			.computeIfAbsent(test.print(), k -> new RuntimeTypeArm(test, new java.util.ArrayList<>()))
+			.names()
+			.add(designatorTest(tn, name));
+		for (String builtin : RUNTIME_TYPEP_BUILTINS) {
+			// The arm above is t's, and the two roots of the instances have a row.
+			if (!List.of("T", "STANDARD-OBJECT", "STRUCTURE-OBJECT").contains(builtin)) {
+				arm.accept(builtin, makeTypeTest(v, new LispSymbol(builtin), EMPTY_CLOS_REGISTRY));
+			}
+		}
+		for (String rare : rareNames) {
+			LispVal test = rareTypeTest(v, rare, closRegistry);
+			if (!(test instanceof LispNil)) {
+				arm.accept(rare, test);
+			}
+		}
+		for (RuntimeTypeArm each : arms.values()) {
+			condParts.add(listToCons(List.of(
+					each.names().size() == 1 ? each.names().get(0)
+							: new LispCons(new LispSymbol(LispNames.OR), listToCons(each.names())),
+					makeIf(each.test(), LispTrue.INSTANCE, LispNil.INSTANCE))));
+		}
+		// (dolist (e table <signal>) (if (member tn (car e)) (return (if (%obj-p v) (if
+		// (member (%obj-tag v) (cdr e)) t nil) nil)) nil))
+		LispVal member = makeIf(mvCall(LispNames.MEMBER, objTag(v), mvCall(LispNames.CDR, entry)), LispTrue.INSTANCE,
+				LispNil.INSTANCE);
+		if (closRegistry.dynamicClasses()) {
+			member = makeIf(objIs(v, List.of(ClosRegistry.DYNAMIC_OBJECT_TAG)), mvCall("%DYNAMIC-TYPEP", v, tn),
+					member);
+		}
+		condParts.add(listToCons(List.of(LispTrue.INSTANCE,
+				listToCons(List.of(new LispSymbol(LispNames.DOLIST),
+						listToCons(List.of(entry, new LispSymbol(LispNames.TYPEP_TAG_TABLE), unknownTypeError(tn))),
+						makeIf(mvCall(LispNames.MEMBER, tn, mvCall(LispNames.CAR, entry)),
+								listToCons(List.of(new LispSymbol(LispNames.RETURN),
+										makeIf(callOf(LispNames.OBJ_P, v), member, LispNil.INSTANCE))),
+								LispNil.INSTANCE))))));
 		List<LispVal> statements = new java.util.ArrayList<>();
 		statements.add(new LispSymbol(LispNames.PROGN));
-		LispVal normalize = metaobjectNameNormalization(tn, closRegistry, false);
+		LispVal normalize = metaobjectNameNormalization(tn, closRegistry);
 		if (normalize != null) {
 			statements.add(normalize);
 		}
@@ -61967,8 +61619,7 @@ public final class LispMacroExpander {
 		defun.add(new LispSymbol(LispNames.TYPEP_RUNTIME));
 		defun.add(listToCons(List.of(v, tn)));
 		if (closRegistry.dynamicClasses()) {
-			LispVal body = statements.size() == 2 ? statements.get(1) : listToCons(statements);
-			defun.add(withDynamicTypepArm(v, tn, closRegistry, body));
+			defun.add(withDynamicClassArm(v, tn, closRegistry, listToCons(statements)));
 		}
 		else {
 			defun.addAll(statements.subList(1, statements.size()));
@@ -61977,24 +61628,12 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The answer of {@code %typep-runtime}'s instance branch for a name the tag table
-	 * does not hold: the {@code KIND}-slot test of {@code file-stream} or
-	 * {@code string-stream} (no tag tells those from any other open stream), else nil. It
-	 * is the scan's result form, so a name the table holds never reaches it.
-	 * @param value the value variable
-	 * @param name the designator variable
-	 * @param streamNames the {@link #RUNTIME_TYPEP_STREAM_NAMES} the program spells
-	 * @return the fallback form, nil when the program spells neither name
+	 * One arm of {@code %typep-runtime}.
+	 *
+	 * @param test the type test
+	 * @param names the matches of the names it is the test of
 	 */
-	private static LispVal streamKindFallback(LispSymbol value, LispSymbol name, List<String> streamNames) {
-		LispVal fallback = LispNil.INSTANCE;
-		for (String streamName : RUNTIME_TYPEP_STREAM_KIND_NAMES.reversed()) {
-			if (streamNames.contains(streamName)) {
-				fallback = makeIf(nameMatchTest(name, streamName),
-						makeTypeTest(value, new LispSymbol(streamName), EMPTY_CLOS_REGISTRY), fallback);
-			}
-		}
-		return fallback;
+	private record RuntimeTypeArm(LispVal test, List<LispVal> names) {
 	}
 
 	/**
@@ -62022,8 +61661,8 @@ public final class LispMacroExpander {
 			}
 			// The class's own name comes FIRST: the generated %find-class memoizes (and
 			// names the metaobject) by (car (car entry)).
-			java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>(
-					typeDesignators(info.name(), closRegistry));
+			java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+			names.add(info.name());
 			names.add(LispLayout.CLASS_TAG_PREFIX + info.name());
 			// Every (setf find-class) alias of this class is just another name of the
 			// same entry, so the runtime %find-class memoizes ONE metaobject for the
@@ -62031,7 +61670,7 @@ public final class LispMacroExpander {
 			// (find-class 'target)) holds on the compiled backends too.
 			for (ClosRegistry.ClassAlias alias : closRegistry.classAliases()) {
 				if (ClosRegistry.normalize(info.name()).equals(alias.target())) {
-					names.addAll(typeDesignators(alias.name(), closRegistry));
+					names.add(alias.name());
 				}
 			}
 			List<LispVal> nameSyms = new java.util.ArrayList<>();
@@ -62624,8 +62263,8 @@ public final class LispMacroExpander {
 			if (closRegistry.generationOf(info) != null || !seen.add(info.name())) {
 				continue;
 			}
-			LispVal clause = listToCons(List.of(designatorTest(name, classDesignators(info, closRegistry)),
-					byGeneration(info, closRegistry, definition -> {
+			LispVal clause = listToCons(
+					List.of(designatorTest(name, info.name()), byGeneration(info, closRegistry, definition -> {
 						List<LispVal> unboundSlots = new java.util.ArrayList<>();
 						for (int i = 0; i < definition.slots().size(); i++) {
 							unboundSlots.add(objNew(ClosRegistry.UNBOUND_TAG, List.of()));
@@ -62912,7 +62551,6 @@ public final class LispMacroExpander {
 					&& !(closRegistry.gfProtocol() && GF_PROTOCOL_INSTANTIATED_CLASSES.contains(info.name()))) {
 				continue;
 			}
-			List<String> names = classDesignators(info, closRegistry);
 			java.util.Map<String, LispVal> defaults = closRegistry.defaultInitargs(info);
 			if (!defaults.isEmpty() || closRegistry.classGenerations(info.name())
 				.stream()
@@ -62920,8 +62558,8 @@ public final class LispMacroExpander {
 				// The defaulted initarg list (CLHS 7.1.3), the twin of
 				// expandMakeInstance's withDefaultInitargs: a thunk per default, called
 				// only when the call does not supply the initarg.
-				defaultClauses.add(
-						listToCons(List.of(designatorTest(name, names), byGeneration(info, closRegistry, definition -> {
+				defaultClauses.add(listToCons(
+						List.of(designatorTest(name, info.name()), byGeneration(info, closRegistry, definition -> {
 							List<LispVal> pairs = new java.util.ArrayList<>();
 							pairs.add(new LispSymbol(LispNames.LIST));
 							closRegistry.defaultInitargs(definition)
@@ -62972,7 +62610,7 @@ public final class LispMacroExpander {
 				arm = listToCons(List.of(new LispSymbol(LispNames.LET),
 						listToCons(List.of(listToCons(List.of(obj, construct)))), initCallOnObj, obj));
 			}
-			LispVal clause = listToCons(List.of(designatorTest(name, names), arm));
+			LispVal clause = listToCons(List.of(designatorTest(name, info.name()), arm));
 			clauses.add(clause);
 			if (allClasses) {
 				clauseNodes += consNodeCount(clause);
@@ -63056,8 +62694,9 @@ public final class LispMacroExpander {
 	private static boolean isMetaobjectClass(ClosRegistry.ClassInfo info) {
 		return info.ancestors().contains(ClosRegistry.STANDARD_CLASS_NAME)
 				|| info.ancestors().contains(ClosRegistry.normalize(ClosRegistry.FORWARD_REFERENCED_CLASS_NAME))
-				|| info.ancestors().contains(ClosRegistry.STANDARD_DIRECT_SLOT_DEFINITION_NAME)
-				|| info.ancestors().contains(ClosRegistry.STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME);
+				|| info.ancestors().contains(ClosRegistry.normalize(ClosRegistry.STANDARD_DIRECT_SLOT_DEFINITION_NAME))
+				|| info.ancestors()
+					.contains(ClosRegistry.normalize(ClosRegistry.STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME));
 	}
 
 	/**
@@ -63240,8 +62879,7 @@ public final class LispMacroExpander {
 			if (subs.isEmpty()) {
 				continue;
 			}
-			LispVal clause = listToCons(
-					List.of(designatorTest(name, classDesignators(info, closRegistry)), quotedSymbolList(subs)));
+			LispVal clause = listToCons(List.of(designatorTest(name, info.name()), quotedSymbolList(subs)));
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
 			if (clauseNodes >= 600) {
@@ -63322,7 +62960,7 @@ public final class LispMacroExpander {
 			defaults.forEach((initarg, form) -> rows
 				.add(mvCall(LispNames.LIST, initargForm(initarg), quoteOf(closRegistry.writtenForm(form)),
 						listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, form)))));
-			LispVal clause = listToCons(List.of(designatorTest(name, List.of(info.name())), listToCons(rows)));
+			LispVal clause = listToCons(List.of(designatorTest(name, info.name()), listToCons(rows)));
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
 			if (clauseNodes >= 600) {
@@ -63389,6 +63027,16 @@ public final class LispMacroExpander {
 				listToCons(List.of(name, metaobject)), push, metaobject));
 	}
 
+	/**
+	 * Whether an argument form is a type specifier written out rather than a computed
+	 * one.
+	 * @param arg the argument form
+	 * @return whether its value is known where it is written
+	 */
+	public static boolean isLiteralTypeSpecifier(LispVal arg) {
+		return literalTypeSpecifier(arg) != null;
+	}
+
 	/** The literal type specifier an argument form denotes, or null for a runtime one. */
 	@Nullable private static LispVal literalTypeSpecifier(LispVal arg) {
 		if (arg instanceof LispCons quoted && quoted.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
@@ -63407,18 +63055,18 @@ public final class LispMacroExpander {
 	/**
 	 * Expands a {@code subtypep} whose specifiers are not both literal into a runtime
 	 * dispatch over the compile-time type universe -- the built-in lattice (aliases
-	 * included) plus every registered class under both its qualified and plain spelling.
-	 * The generated form evaluates both specifiers once, answers the constant edges (a
-	 * nil sub or a {@code t} super), and otherwise tests the super against the sub's
-	 * precomputed ancestor list, scanned from the {@code %subtypep-ancestor-table%} data
-	 * table; each pair's answer comes from the same shared {@link #subtypep} the literal
-	 * fold uses, so a runtime name answers exactly like the quoted spelling. A COMPOUND
-	 * specifier on either side is routed to {@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE}
-	 * first, which reduces it to names the table can answer. Symbols outside the universe
-	 * (and non-symbols) answer nil. The per-name data lives in the table (a top-level
-	 * defvar of pure quoted data), so the defun stays a fixed size: the previous inline
-	 * clause-per-group shape grew past the JVM's 16-bit branch offsets at cl-postgres
-	 * scale (59 KB of bytecode at 165 registered classes).
+	 * included) plus every registered class. The generated form evaluates both specifiers
+	 * once, answers the constant edges (a nil sub or a {@code t} super), and otherwise
+	 * tests the super against the sub's precomputed ancestor list, scanned from the
+	 * {@code %subtypep-ancestor-table%} data table; each pair's answer comes from the
+	 * same shared {@link #subtypep} the literal fold uses, so a runtime name answers
+	 * exactly like the quoted spelling. A COMPOUND specifier on either side is routed to
+	 * {@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE} first, which reduces it to names the
+	 * table can answer. Symbols outside the universe (and non-symbols) answer nil. The
+	 * per-name data lives in the table (a top-level defvar of pure quoted data), so the
+	 * defun stays a fixed size: the previous inline clause-per-group shape grew past the
+	 * JVM's 16-bit branch offsets at cl-postgres scale (59 KB of bytecode at 165
+	 * registered classes).
 	 */
 	/**
 	 * The COMPOUND half of the runtime {@code subtypep} dispatch: the arm-for-arm mirror
@@ -63431,10 +63079,8 @@ public final class LispMacroExpander {
 	 * <p>
 	 * Three symbols are placeholders substituted by
 	 * {@link #runtimeCompoundSubtypepBody(LispVal, LispVal, String)}: {@code %stc-sub},
-	 * {@code %stc-sup} and the RECURSION operator {@code %subtypep-recur}. The head is
-	 * matched by its {@code symbol-name}, the runtime spelling of {@link #plainTypeName}:
-	 * a specifier read inside a user package carries the qualified symbol, and the member
-	 * name is what identifies the family.
+	 * {@code %stc-sup} and the RECURSION operator {@code %subtypep-recur}. A head is
+	 * {@code cl}'s symbol, whatever package its specifier was read in.
 	 *
 	 * <p>
 	 * The {@code (or)} guard on the sub side is not decoration: an empty {@code or} is
@@ -63447,18 +63093,15 @@ public final class LispMacroExpander {
 	private static final String RUNTIME_COMPOUND_SUBTYPEP_SOURCE = """
 			(cond
 			  ((if (consp %stc-sub) (equal %stc-sub %stc-sup) nil) t)
-			  ((if (consp %stc-sub)
-			       (let ((%stc-h (car %stc-sub))) (if (symbolp %stc-h) (string= (%symbol-name %stc-h) "OR") nil))
-			       nil)
+			  ((if (consp %stc-sub) (eq (car %stc-sub) 'or) nil)
 			   (if (null (cdr %stc-sub))
 			       nil
 			       (dolist (%stc-e (cdr %stc-sub) t)
 			         (if (%subtypep-recur %stc-e %stc-sup) nil (return nil)))))
 			  ((consp %stc-sup)
-			   (let* ((%stc-h (car %stc-sup))
-			          (%stc-n (if (symbolp %stc-h) (%symbol-name %stc-h) "")))
+			   (let ((%stc-h (car %stc-sup)))
 			     (cond
-			     ((string= %stc-n "OR")
+			     ((eq %stc-h 'or)
 			      (if (dolist (%stc-e (cdr %stc-sup) nil)
 			            (if (%subtypep-recur %stc-sub %stc-e) (return t) nil))
 			          t
@@ -63470,37 +63113,29 @@ public final class LispMacroExpander {
 			                (dolist (%stc-e %stc-p t)
 			                  (if (%subtypep-recur %stc-e %stc-sup) nil (return nil)))
 			                nil))))
-			     ((string= %stc-n "AND")
+			     ((eq %stc-h 'and)
 			      (dolist (%stc-e (cdr %stc-sup) t)
 			        (if (%subtypep-recur %stc-sub %stc-e) nil (return nil))))
-			     ((string= %stc-n "COMPLEX")
-			      (if (and (consp %stc-sub)
-			               (let ((%stc-sh (car %stc-sub)))
-			                 (and (symbolp %stc-sh) (string= (%symbol-name %stc-sh) "COMPLEX"))))
+			     ((eq %stc-h 'complex)
+			      (if (and (consp %stc-sub) (eq (car %stc-sub) 'complex))
 			          (let* ((%stc-sa (cdr %stc-sub))
 			                 (%stc-sb (cdr %stc-sup))
 			                 (%stc-sp (if (null %stc-sa) t (car %stc-sa)))
-			                 (%stc-yp (if (null %stc-sb) t (car %stc-sb)))
-			                 (%stc-sw (if (symbolp %stc-sp) (string= (%symbol-name %stc-sp) "*") nil))
-			                 (%stc-yw (if (symbolp %stc-yp) (string= (%symbol-name %stc-yp) "*") nil)))
+			                 (%stc-yp (if (null %stc-sb) t (car %stc-sb))))
 			            (if (or (and (consp %stc-sa) (cdr %stc-sa)) (and (consp %stc-sb) (cdr %stc-sb)))
 			                nil
-			                (if (or %stc-yw (eq %stc-yp t)) t
-			                    (if (or %stc-sw (eq %stc-sp t)) nil
+			                (if (or (eq %stc-yp '*) (eq %stc-yp t)) t
+			                    (if (or (eq %stc-sp '*) (eq %stc-sp t)) nil
 			                        (if (%subtypep-recur %stc-sp %stc-yp) t nil)))))
 			          nil))
 			     (t nil))))
 			  (t
-			   (let* ((%stc-h (car %stc-sub))
-			          (%stc-n (if (symbolp %stc-h) (%symbol-name %stc-h) "")))
+			   (let ((%stc-h (car %stc-sub)))
 			     (cond
-			       ((string= %stc-n "") nil)
-			       ((string= %stc-n "AND")
+			       ((eq %stc-h 'and)
 			        (dolist (%stc-e (cdr %stc-sub) nil)
 			          (if (%subtypep-recur %stc-e %stc-sup) (return t) nil)))
-			       ((or (string= %stc-n "NOT") (string= %stc-n "MEMBER")
-			            (string= %stc-n "EQL") (string= %stc-n "SATISFIES"))
-			        nil)
+			       ((member %stc-h '(nil not member eql satisfies)) nil)
 			       (t (%subtypep-recur %stc-h %stc-sup))))))
 			""";
 
@@ -63584,7 +63219,7 @@ public final class LispMacroExpander {
 		// class's name slot holds the boolean t, which the (eq b t) edge then answers.
 		List<LispVal> normalizations = new java.util.ArrayList<>();
 		for (LispSymbol var : List.of(a, b)) {
-			LispVal normalize = metaobjectNameNormalization(var, closRegistry, false);
+			LispVal normalize = metaobjectNameNormalization(var, closRegistry);
 			if (normalize != null) {
 				normalizations.add(normalize);
 			}
@@ -63720,7 +63355,7 @@ public final class LispMacroExpander {
 		}
 		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
 			if (closRegistry.generationOf(info) == null) {
-				names.addAll(typeDesignators(info.name(), closRegistry));
+				names.add(info.name());
 			}
 		}
 		// Every (setf find-class) alias is a type name too -- the static subtypep
@@ -63729,7 +63364,7 @@ public final class LispMacroExpander {
 		// 'alias
 		// 'target) with the target's own row.
 		for (ClosRegistry.ClassAlias alias : closRegistry.classAliases()) {
-			names.addAll(typeDesignators(alias.name(), closRegistry));
+			names.add(alias.name());
 		}
 		// Struct types (their :include ancestry + structure-object) and user deftype
 		// names (resolved through their expansion) answer through the same static
@@ -63738,8 +63373,7 @@ public final class LispMacroExpander {
 		names.add("STRUCTURE-OBJECT");
 		for (LispLayout layout : closRegistry.layouts().values()) {
 			if (layout.kind() == LispLayout.Kind.STRUCT) {
-				names.addAll(
-						typeDesignators(layout.tag().substring(LispLayout.STRUCT_TAG_PREFIX.length()), closRegistry));
+				names.add(layout.tag().substring(LispLayout.STRUCT_TAG_PREFIX.length()));
 			}
 		}
 		names.addAll(closRegistry.deftypeNames());
@@ -63748,36 +63382,12 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The names a run-time designator of a type carries: the registered one, its symbol's
+	 * Whether a run-time designator is the name a type is registered under, its symbol's
 	 * only spelling ({@code intern} answers it for the one-colon one too,
-	 * {@code .kb/symbol-runtime-api.md}), and the bare member name, which the registry's
-	 * lookups take for it, unless that is a type's own.
-	 * @param name the name a class, struct or {@code deftype} is registered under
-	 * @param closRegistry the registry
-	 * @return the names, the registered one first
+	 * {@code .kb/symbol-runtime-api.md}).
 	 */
-	private static List<String> typeDesignators(String name, ClosRegistry closRegistry) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null || closRegistry.isTypeName(qn.member()) ? List.of(name) : List.of(name, qn.member());
-	}
-
-	/**
-	 * {@link #typeDesignators} of a class, its member name where that finds the class.
-	 */
-	private static List<String> classDesignators(ClosRegistry.ClassInfo info, ClosRegistry closRegistry) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-		return qn != null && closRegistry.findClass(qn.member()) == info ? List.of(info.name(), qn.member())
-				: List.of(info.name());
-	}
-
-	/** Whether a run-time designator is one of the names, as a test form. */
-	private static LispVal designatorTest(LispSymbol designator, List<String> names) {
-		List<LispVal> tests = new java.util.ArrayList<>();
-		tests.add(new LispSymbol(LispNames.OR));
-		for (String name : names) {
-			tests.add(fmtCall(LispNames.EQ_GENERAL, designator, quoteOf(name)));
-		}
-		return tests.size() == 2 ? tests.get(1) : listToCons(tests);
+	private static LispVal designatorTest(LispSymbol designator, String name) {
+		return fmtCall(LispNames.EQ_GENERAL, designator, quoteOf(name));
 	}
 
 	/** Builds {@code '(name...)} from name strings. */

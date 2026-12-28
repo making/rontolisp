@@ -310,29 +310,29 @@ CPL per CLHS 4.3.5 (`computeCpl`; inconsistent local orders are an `IllegalArgum
 
 ## Name resolution gotcha
 `defclass`/specializer class names are package-resolved, the quoted name in `(make-instance 'dog)` too
-(`.kb/packages.md`, "Quoted data resolves against the current package"). `ClosRegistry.findClass` still falls
-back from the exact key to the plain member, then to a UNIQUE base-name match across packages, so under a
-package with no class `thing` the name takes another package's, where SBCL signals; a struct has no fallback.
-- **A type of exactly the spelled name -- a class, an alias, a struct, a deftype
-  (`ClosRegistry.isRegisteredType`) -- beats every tolerance**, in each lookup and in `makeTypeTest`
-  ahead of the standard names (cxml's `sax::standard-attribute` vs `hax:standard-attribute`).
-  `SubtypepName.namesAnotherTypeThan`: two registered types of one member are unrelated. ci-spec
-  `defclass-and-defstruct-of-one-name-in-two-packages`, `ClosRegistryTest`.
-- **A bare name that is a type's own designates that type alone** (`ClosRegistry.isTypeName`): a
-  registered type's, or a standard type's the registry holds no entry of
-  (`UNREGISTERED_TYPE_NAMES`). No lookup, table or dispatch hands it another package's type of the
-  member (coalton defines `Pathname`, `Vector`, `Symbol` classes). **A type name added to the lattice
-  joins that set**: `LispMacroExpanderTest#theRuntimeSubtypepTableAnswersEveryPairAsSubtypepDoes`.
-  ci-spec `a-type-named-as-a-standard-one-in-a-package-that-shadows-it`,
-  `make-load-form-literal-object`.
-- **A reader of a type's name that has no registry asks `LispSymbol.standardTypeName`**
-  (declarations, element types, result types, the constant folder, `ArgumentShapes`' pruned `typecase`
-  arms, intervals, array shapes), the member of `cl`'s and `rontolisp`'s symbols alone: any package's
-  member made the JVM cast an instance of a class named `float` to `Double`, pruned the arm of a
-  subclass's instance and masked the elements of a redefined `(unsigned-byte 8)`.
-- **The runtime twins read a specifier's symbol by its name** (`%symbol-name`), which a package's
-  type named as a standard one shares: a program with such a type gets those reads guarded
-  (`standardNamesAlone`), any other the twin as written.
+(`.kb/packages.md`, "Quoted data resolves against the current package").
+- **A type's name is one symbol**: `ClosRegistry`'s lookups, the run-time tables and dispatches and the
+  `#S` readers find a class, an alias, a struct or a deftype under the name it is registered under
+  (`normalize`: one colon or two) and under no other; a standard type is one under `cl`'s or
+  `rontolisp`'s symbol alone (`LispSymbol.standardTypeName`). No program needed the member to find
+  another package's: over the ci-spec corpus a lookup logging each such answer named closer-mop's six
+  slot-definition classes alone, which were seeded bare, and contextl one more, a name the resolver
+  had left bare ([packages.md](packages.md), "each walk keeps its own copies"; 2026-12-28). ci-spec
+  `defclass-and-defstruct-of-one-name-in-two-packages`,
+  `a-type-named-as-a-standard-one-in-a-package-that-shadows-it`, `ClosRegistryTest`.
+- **A name that is no type's signals where a value is tested, as SBCL 2.2.9 does**: `unknown type
+  specifier: X`, a `simple-error`, in `typep`, `typecase`, `check-type` and a handler clause
+  (`unknownTypeSignal`; literal, a `warning:` where it compiles, [compile-warnings.md](compile-warnings.md)),
+  so an earlier clause or `or` part answers first; a handler clause's comes from the landing, to the
+  handlers around the form. `make-instance` and `find-class` signal that there is no such class,
+  `make-condition` and `error` a `type-error`. `subtypep` answers NIL T (SBCL NIL NIL).
+- **A type name added to the lattice joins `UNREGISTERED_TYPE_NAMES`** where the registry holds no
+  entry of it, or it signals:
+  `LispMacroExpanderTest#theRuntimeSubtypepTableAnswersEveryPairAsSubtypepDoes`.
+- **A reader of a type's name that has no registry asks `standardTypeName`** too (declarations, element
+  types, result types, the constant folder, `ArgumentShapes`' pruned `typecase` arms, intervals, array
+  shapes): any package's member made the JVM cast an instance of a class named `float` to `Double`,
+  pruned the arm of a subclass's instance and masked the elements of a redefined `(unsigned-byte 8)`.
 - `cl-user` cannot shadow a type's name: its symbols and `cl`'s are both spelled bare.
 - A miss consults `classMissLoader` and retries once: the interpreter's loads gray.lisp for a Gray
   base-class name (`.kb/gray-streams.md`, "Interpreter dispatch"). A probe asking "is library X
@@ -551,11 +551,14 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
 
   CPU of 9 M such reads and writes of one class of 6 slots: wasm 2.88 -> 0.52 s, the JVM 4.19 -> 1.16;
   of 7.2 M over 40 classes of 8: 6.76 -> 1.13 and 8.14 -> 0.90.
-- `(typep x COMPUTED-SPEC)`: an unrecognized specifier, COMPOUND included, yields nil rather than
-  signalling. **A runtime specifier is matched by SPELLING**; the reverse fallback (a QUALIFIED
-  specifier against a plainly-registered class) is deliberately not emitted, since the only
-  plainly-registered classes are seeded `cl` names. **Trigger**: a plainly-registered class whose
-  name is not.
+- `(typep x COMPUTED-SPEC)` on the compile paths compares the specifier with the program's type names:
+  `RUNTIME_TYPEP_BUILTINS` by an arm each distinct test, a standard type out of it where the program
+  quotes its name (`isRareTypeName`), the rest by `%typep-tag-table%`, whose miss signals. So a name
+  built from characters of a standard type the program never quotes signals there; the interpreter
+  quotes value and specifier into the literal form (`resolveTypepSpecifier`). One name a type, an arm
+  a distinct test and no guard against another package's type: hello-clack 149,946 -> 148,253 B raw,
+  82,757 -> 81,889 gzip, hello-ningle 538,839 -> 533,928 / 269,709 -> 267,441 (`--no-wasi
+  --optimize=size`, 2026-12-28).
 - **The COMPILE paths must not inline that dispatch**: its size grows with the class count, and at
   cl-postgres scale (165 layouts) three sites overflowed the JVM's signed-16-bit branch offsets.
   `(%typep-runtime value spec)` over the CHUNKED `%typep-tag-table%` data table (48 entries per
@@ -577,15 +580,12 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   `setf-slot-value-with-a-runtime-slot-name`, `with-slots-write-through` and
   `slot-value-of-a-name-two-unrelated-classes-place-differently`.
 
-## A RUNTIME class designator: the name and the member name
+## A RUNTIME class designator is one name
 A generated table or dispatch compares symbols, and `intern` answers a class's own for either number
 of colons (`.kb/symbol-runtime-api.md`, "A symbol has one name"), so it holds the name as its
 definition spells it (`ClassInfo.name`, `ClassAlias.name`, `ClosRegistry.deftypeNames`: never the
-normalized key, which is no symbol of an exported name) and the bare member name where the registry's
-lookups take it, on the interpreter too: `typeDesignators` (`typep`, `subtypep`, a `deftype`,
-`find-class`: unless it is a type's own name), `classDesignators` (`make-instance`, `error`: where it
-finds this class). A struct's class, `make-condition`, `change-class` and an element type take the name
-alone. `designatorTest` spells the test, `(eq x 'NAME)`: the least of the forms for one name.
+normalized key, which is no symbol of an exported name). `designatorTest` spells the test,
+`(eq x 'NAME)`.
 
 **A SEEDED class registers under the symbol a program reads too** (`seedClass`), with one colon where its
 package exports it: `CLOSER-MOP:FUNCALLABLE-STANDARD-CLASS`, `JAVA:JAVA-EXCEPTION`, but
@@ -975,10 +975,8 @@ four backends, `eq` to each other.
   compiles -- but of `standard-method`, whose constructor joins alone (`makesMethods`: 8,558 -> 10,171
   raw where the protocol costs 170 KB, below). `funcallableTags()` is empty while every funcallable layout is seeded and the protocol is
   off. ci-spec: `clos-slot-options-and-metaobject-types`.
-- **Two traps from LAZY seeding**: (a) an EMPTY `descendantTags(STANDARD-CLASS)` means "no metaobject
-  can exist" on the compile paths but NOT in the interpreter, where the test's own `(find-class 'c)`
-  seeds AFTER the expansion — hence `liveRegistry`; (b) a type SPECIFIER naming a MOP base class is
-  itself a seeding trigger, or `(typep (find-class 'c) 'class)` as a first MOP form folds to nil.
+- **A trap from LAZY seeding**: a type SPECIFIER naming a MOP base class is itself a seeding trigger,
+  or `(typep (find-class 'c) 'class)` as a first MOP form folds to nil.
 - The built-in `T` class's name slot holds the boolean `t`, not the symbol, so the runtime `typep`
   universal-type arms match BOTH spellings (`universalTypeMatchTest`).
 - **Metaobject slot order is a `%obj-ref` index contract** shared with the closer-mop shim — append,
@@ -1143,10 +1141,8 @@ An instance of a `closer-mop:funcallable-standard-object` descendant IS a functi
 first), and its class a `subtypep` of both, `generic-function` included. Against SBCL 2.2.9 identical
 but for the printed instance and the condition an unset instance signals.
 - **Seeding is lazier than the MOP base's** (`ensureFuncallableClassesSeeded`,
-  `FUNCALLABLE_CLASS_SPELLINGS`, `seedMopClassesNamedBy`), under the names closer-mop exports. (The
-  slot-definition classes are seeded under bare ones:
-  `(find-class 'closer-mop:standard-direct-slot-definition)` answers on the interpreter and signals on
-  the compile paths.) **The closer-mop shim is no mention of them**: `namesFuncallableClass` skips its
+  `FUNCALLABLE_CLASS_SPELLINGS`, `seedMopClassesNamedBy`), under the names closer-mop exports, as the
+  slot-definition classes are. **The closer-mop shim is no mention of them**: `namesFuncallableClass` skips its
   `set-funcallable-instance-function`, which tests `%obj-p` and `functionp` because a type test of the
   class would seed it in the walk. The two classes' table rows cost a program that only loads the
   library 2,296-3,083 B raw / 471-528 B gzip of wasm (ci-spec `classes-made-at-run-time`,

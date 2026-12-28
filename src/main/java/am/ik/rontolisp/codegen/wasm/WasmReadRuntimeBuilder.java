@@ -5809,7 +5809,7 @@ final class WasmReadRuntimeBuilder {
 	}
 
 	// _rd_struct () -> value: cursor just past "#S(". Resolves the type in the baked
-	// directory (findStructTag's exact-then-member-fallback rule), applies the fold's
+	// directory (findStructTag's rule), applies the fold's
 	// slot rules (designators coerced like CLHS 2.4.8.13's (string slot), leftmost
 	// repeated slot wins, :allow-other-keys licensing unknown slots, an omitted slot
 	// takes its nil/baked constant-text initform or signals), and builds the
@@ -5936,7 +5936,8 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_SUB);
 		setLocal(w, MLEN);
 		end(w);
-		// directory search: pass 1 exact, pass 2 member fallback, pass 3 class hint
+		// directory search: pass 1 the struct, pass 2 a plain struct behind a qualifier,
+		// pass 3 class hint
 		block(w); // SEARCH: broken with ENT set on a match
 		// pass 1
 		i32(w, 0);
@@ -5994,35 +5995,38 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // pass 1 loop
 		end(w); // pass 1 block
-		// pass 2: a qualified spelling falls back to an unqualified entry
-		getLocal(w, QUAL);
-		ifVoid(w);
-		i32(w, 0);
-		setLocal(w, IDX);
-		block(w);
-		loop(w);
-		getLocal(w, IDX);
-		i32(w, ctx.structDirCount());
-		w.write(Instruction.I32_GE_S);
-		brIf(w, 1);
-		emitStructEntryAddr(w, ctx, IDX, ENT);
-		emitStructMemberMatch(w, ENT, MSTART, MLEN, TMPI);
-		ifVoid(w);
-		getLocal(w, ENT);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		w.write(Instruction.I32_EQZ);
-		brIf(w, 4); // labels: member if=0, loop=1, block=2, qual if=3, SEARCH=4
-		end(w);
-		getLocal(w, IDX);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, IDX);
-		br(w, 0);
-		end(w); // pass 2 loop
-		end(w); // pass 2 block
-		end(w); // if QUAL
+		if (ctx.readHome() < 0) {
+			// The program has no package but the standard ones, so the token was not
+			// read as a symbol: behind any qualifier it names cl-user's struct.
+			getLocal(w, QUAL);
+			ifVoid(w);
+			i32(w, 0);
+			setLocal(w, IDX);
+			block(w);
+			loop(w);
+			getLocal(w, IDX);
+			i32(w, ctx.structDirCount());
+			w.write(Instruction.I32_GE_S);
+			brIf(w, 1);
+			emitStructEntryAddr(w, ctx, IDX, ENT);
+			emitStructMemberMatch(w, ENT, MSTART, MLEN, TMPI);
+			ifVoid(w);
+			getLocal(w, ENT);
+			i32(w, 8);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.I32_LOAD, 0x02, 0x00);
+			w.write(Instruction.I32_EQZ);
+			brIf(w, 4); // labels: member if=0, loop=1, block=2, qual if=3, SEARCH=4
+			end(w);
+			getLocal(w, IDX);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, IDX);
+			br(w, 0);
+			end(w); // pass 2 loop
+			end(w); // pass 2 block
+			end(w); // if QUAL
+		}
 		// pass 3: a class of that member name -> the defstruct-only hint
 		i32(w, 0);
 		setLocal(w, IDX);

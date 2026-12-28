@@ -4056,22 +4056,6 @@ public final class LispEvaluator {
 					removeUserMacro(name);
 					return args.get(1);
 				}));
-		// The run-time typep dispatch expands a designator headed by a parameterized
-		// deftype through this before it reads the head (expandRuntimeTypep); a chain
-		// of such heads expands to its end, bounded like an alias chain.
-		this.globalEnv.defineFunction(LispNames.DEFTYPE_EXPAND_INTERNAL,
-				new LispFunction(LispNames.DEFTYPE_EXPAND_INTERNAL, args -> {
-					requireSingleArg(LispNames.DEFTYPE_EXPAND_INTERNAL, args);
-					LispVal spec = args.get(0);
-					for (int hop = 0; hop < 16 && spec instanceof LispCons compound; hop++) {
-						LispVal expansion = expandDeftypeSpecifier(compound);
-						if (expansion == null) {
-							break;
-						}
-						spec = expansion;
-					}
-					return spec;
-				}));
 		// The compile paths' setf-only-alias forwarder body reads the binding through
 		// this primitive; the interpreter serves it against the live environment so
 		// one program means the same thing on every backend.
@@ -6764,6 +6748,23 @@ public final class LispEvaluator {
 		rebuilt.add(new LispCons(ReaderSymbols.QUOTE, new LispCons(nameSym, LispNil.INSTANCE)));
 		rebuilt.addAll(parts.subList(3, parts.size()));
 		return (LispCons) LispCons.rebuiltList(cons, rebuilt);
+	}
+
+	/**
+	 * A {@code typep} of a COMPUTED type specifier as that of a literal one: the value
+	 * and the specifier evaluate here, in that order, and stand quoted in the form. One
+	 * whose specifier is literal already passes through untouched.
+	 */
+	private LispCons resolveTypepSpecifier(LispCons cons, Environment env) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() != 3 || LispMacroExpander.isLiteralTypeSpecifier(parts.get(2))) {
+			return cons;
+		}
+		LispVal value = eval(parts.get(1), env);
+		LispVal specifier = eval(parts.get(2), env);
+		return (LispCons) LispCons.rebuiltList(cons,
+				List.of(parts.get(0), new LispCons(ReaderSymbols.QUOTE, new LispCons(value, LispNil.INSTANCE)),
+						new LispCons(ReaderSymbols.QUOTE, new LispCons(specifier, LispNil.INSTANCE))));
 	}
 
 	/**
@@ -13405,13 +13406,15 @@ public final class LispEvaluator {
 				return modifyMacroExpansion(cons, env, LispMacroExpander::expandRotatef);
 			case LispNames.SHIFTF:
 				return modifyMacroExpansion(cons, env, LispMacroExpander::expandShiftf);
-			case LispNames.TYPEP:
-				seedMopClassesForTypepForm(cons);
-				ensureAsdfClassesFor(cons);
-				ensureGeomClassesFor(cons);
-				ensureObjcTypesFor(cons);
-				ensureUiopTypesFor(cons);
-				return LispMacroExpander.expandTypep(cons, this.closRegistry);
+			case LispNames.TYPEP: {
+				LispCons typep = resolveTypepSpecifier(cons, env);
+				seedMopClassesForTypepForm(typep);
+				ensureAsdfClassesFor(typep);
+				ensureGeomClassesFor(typep);
+				ensureObjcTypesFor(typep);
+				ensureUiopTypesFor(typep);
+				return LispMacroExpander.expandTypep(typep, this.closRegistry);
+			}
 			case LispNames.UPGRADED_COMPLEX_PART_TYPE:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandUpgradedComplexPartType);
 			case LispNames.PRINT_UNREADABLE_OBJECT:
@@ -20689,7 +20692,7 @@ public final class LispEvaluator {
 		testEnv.define(condTemp.name(), condition);
 		for (List<LispVal> clauseTypes : frames) {
 			for (LispVal typeSpec : clauseTypes) {
-				LispVal test = LispMacroExpander.makeHandlerTypeTest(condTemp, typeSpec, this.closRegistry);
+				LispVal test = LispMacroExpander.makeHandlerSearchTest(condTemp, typeSpec, this.closRegistry);
 				if (eval(test, testEnv) != LispNil.INSTANCE) {
 					return true;
 				}

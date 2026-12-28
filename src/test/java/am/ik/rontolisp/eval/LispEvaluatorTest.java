@@ -8284,17 +8284,16 @@ class LispEvaluatorTest {
 	@Test
 	void evalRuntimeTypepResolvesADeftypeAlias() {
 		// A typep DESIGNATOR held in a value resolves a user deftype the way its literal
-		// spelling does, on all four backends: the interpreter re-expands the runtime
-		// dispatch against the live registry, the compile paths normalize the designator
-		// through the injected %deftype-alias resolver first. Chains resolve
+		// spelling does, on all four backends: the interpreter tests the literal form of
+		// the value it holds, the compile paths normalize the designator through the
+		// injected %deftype-alias resolver first. Chains resolve
 		// (byte-buffer -> octet), an alias inside a COMPOUND specifier resolves through
 		// the compound recursion, and coerce -- whose computed result type ends in this
 		// very dispatch -- follows: an alias of a scalar type answers CLHS's "already of
 		// that type" identity, one of a SEQUENCE type takes its family arm. Every answer
 		// is SBCL 2.2.9's on this program (JvmLispCompilerTest /
 		// WasmLispCompilerIntegrationTest and the runtime-typep-deftype-alias ci-spec
-		// case run the same one), except the trailing unknown name, where the lite model
-		// answers nil rather than signalling.
+		// case run the same one).
 		assertThat(evalMulti("""
 				(deftype octet () '(unsigned-byte 8))
 				(deftype byte-buffer () 'octet)
@@ -8303,8 +8302,8 @@ class LispEvaluatorTest {
 				(list (tp 3 'octet) (tp 300 'octet) (tp 3 'byte-buffer) (tp "ab" 'str) (tp 3 'str)
 				      (tp 3 (list 'or 'octet 'null)) (tp "x" (list 'or 'octet 'null))
 				      (coerce 3 (car (list 'octet))) (coerce (list #\\a #\\b) (car (list 'str)))
-				      (typep 3 'octet) (tp 3 'no-such-type))
-				""").print()).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T NIL)");
+				      (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals)))
+				""").print()).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS)");
 		// A compound specifier headed by a PARAMETERIZED deftype is what the body
 		// computes for its arguments, literal or held in a value, through a chain
 		// (alist -> a plist instance); the typecase head used to be refused. The
@@ -8503,7 +8502,7 @@ class LispEvaluatorTest {
 				  (:method ((package package))
 				    (values (gethash package *package-suites*)))
 				  (:method (package-name)
-				    (check-type package-name string-designator)
+				    (check-type package-name (or string symbol))
 				    (let ((package (find-package package-name)))
 				      (unless package (error "No package '~A' found" package-name))
 				      (find-suite package))))

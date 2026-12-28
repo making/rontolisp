@@ -6,10 +6,9 @@ import java.util.List;
  * A Gray base class named before anything else in the program reached the Gray protocol,
  * shared by the backend suites. Each program's first Gray reference is a different use of
  * a base class NAME -- {@code find-class}, {@code subtypep}, {@code make-instance} with
- * {@code typep}, an unqualified superclass, a method specializer -- so no write, no
- * {@code defclass} over a qualified base class and no protocol definition comes first.
- * sbcl's answers ({@code sb-gray:} for {@code rontolisp:}; cl-user uses sb-gray there,
- * and on rontolisp an unqualified base-class name resolves by its member).
+ * {@code typep}, the superclass of a {@code defclass}, a method specializer -- so no
+ * write and no protocol definition comes first. sbcl's answers ({@code sb-gray:} for
+ * {@code rontolisp:}).
  */
 public final class GrayBaseClassNamedFirstFixture {
 
@@ -38,13 +37,14 @@ public final class GrayBaseClassNamedFirstFixture {
 			(print (typep (make-instance 'rontolisp:fundamental-character-output-stream)
 			              'rontolisp:fundamental-output-stream))
 			""", "T"), new Case("""
-			(defclass gbn-out (fundamental-character-output-stream) ((chars :initform nil :accessor gbn-chars)))
+			(defclass gbn-out (rontolisp:fundamental-character-output-stream)
+			  ((chars :initform nil :accessor gbn-chars)))
 			(defmethod rontolisp:stream-write-char ((s gbn-out) c) (push c (gbn-chars s)) c)
 			(let ((s (make-instance 'gbn-out)))
 			  (write-string "ok" s)
 			  (print (list (coerce (reverse (gbn-chars s)) 'string)
-			               (not (null (find-class 'fundamental-stream nil))))))
-			""", "(\"ok\" T)"), new Case("""
+			               (find-class 'fundamental-stream nil))))
+			""", "(\"ok\" NIL)"), new Case("""
 			(defgeneric gbn-kind (s))
 			(defmethod gbn-kind ((s rontolisp:fundamental-stream)) :gray)
 			(defmethod gbn-kind ((s t)) :other)

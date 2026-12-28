@@ -10358,11 +10358,11 @@ class WasmLispCompilerIntegrationTest {
 				  (let ((ty 'string)) (print (typep d ty)))
 				  (let ((ty 'standard-object)) (print (typep d ty)))
 				  (let ((ty 'structure-object)) (print (typep p ty)))
-				  (let ((ty 'no-such-type)) (print (typep 1 ty)))
+				  (let ((ty 'no-such-type)) (print (handler-case (typep 1 ty) (error () :signals))))
 				  (let ((ty t)) (print (typep 1 ty))))
 				(defun boom (ty) (error ty :code 42))
 				(print (handler-case (boom 'my-err) (my-err (c) (list :caught (my-err-code c)))))
-				""")).isEqualTo("T\nT\nT\nT\nNIL\nT\nT\nNIL\nT\n(:CAUGHT 42)");
+				""")).isEqualTo("T\nT\nT\nT\nNIL\nT\nT\n:SIGNALS\nT\n(:CAUGHT 42)");
 	}
 
 	// CLHS 3.2.4.4, the WASM half of JvmLispCompilerTest's pair: a literal object a
@@ -26420,8 +26420,8 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (tp 3 'octet) (tp 300 'octet) (tp 3 'byte-buffer) (tp "ab" 'str) (tp 3 'str)
 				             (tp 3 (list 'or 'octet 'null)) (tp "x" (list 'or 'octet 'null))
 				             (coerce 3 (car (list 'octet))) (coerce (list #\\a #\\b) (car (list 'str)))
-				             (typep 3 'octet) (tp 3 'no-such-type)))
-				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T NIL)");
+				             (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))))
+				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS)");
 	}
 
 	@Test

@@ -477,10 +477,10 @@ class LispMacroExpanderTest {
 	void theRuntimeSubtypepTableAnswersEveryPairAsSubtypepDoes() {
 		// The table resolves each name of its universe once and asks the name arm about
 		// every pair; subtypep resolves both names per call. Every kind of name the
-		// universe holds is here: a class reached only by an AMBIGUOUS member (two
-		// packages), a unique member, an alias, an :include chain, deftypes (one
-		// circular), the built-in lattice, a funcallable class, which is below function,
-		// and a package's own types named as lattice ones.
+		// universe holds is here: classes of one member in two packages, an alias, an
+		// :include chain, deftypes (one circular), the built-in lattice, a funcallable
+		// class, which is below function, and a package's own types named as lattice
+		// ones.
 		String source = """
 				(defclass pa::widget () ())
 				(defclass pb::widget () ())
@@ -510,8 +510,10 @@ class LispMacroExpanderTest {
 				rows.put(((LispSymbol) sub).name(), ancestors);
 			}
 		}
-		assertThat(rows.keySet()).contains("PA::WIDGET", "PB::WIDGET", "WIDGET", "GADGET", "PA::SOLO-ALIAS",
-				"SOLO-ALIAS", "PA::DERIVED", "BASE", "PA::EITHER", "PA::CIRCLE", "FIXNUM");
+		assertThat(rows.keySet())
+			.contains("PA::WIDGET", "PB::WIDGET", "PA::GADGET", "PA::SOLO-ALIAS", "PA::DERIVED", "PA::EITHER",
+					"PA::CIRCLE", "FIXNUM")
+			.doesNotContain("WIDGET", "GADGET", "SOLO-ALIAS", "DERIVED", "EITHER");
 		List<String> universe = List.copyOf(rows.keySet());
 		for (String name : universe) {
 			List<String> expected = universe.stream()
@@ -520,7 +522,7 @@ class LispMacroExpanderTest {
 				.toList();
 			assertThat(rows.get(name)).as(name).containsExactlyInAnyOrderElementsOf(expected);
 		}
-		assertThat(rows.get("GADGET")).contains("PA::WIDGET").doesNotContain("WIDGET", "PB::WIDGET");
+		assertThat(rows.get("PA::GADGET")).contains("PA::WIDGET").doesNotContain("PB::WIDGET");
 		assertThat(rows.get("PA::DERIVED")).contains("PA::BASE", "PA::EITHER", "STRUCTURE-OBJECT");
 		assertThat(rows.get("PA::CIRCLE")).containsExactly("PA::CIRCLE");
 		assertThat(rows.get("PA::CALLABLE")).contains("FUNCTION", "COMPILED-FUNCTION", "STANDARD-OBJECT");
@@ -541,14 +543,9 @@ class LispMacroExpanderTest {
 			.flatMap(entry -> ((LispCons) ((LispCons) entry).car()).toList().stream())
 			.map(LispSymbol.class::cast)
 			.toList();
-		List<String> membersOfPackages = names.stream()
-			.filter(name -> name.qualifiedName() != null)
-			.map(LispSymbol::unqualifiedName)
-			.toList();
-		assertThat(names).extracting(LispSymbol::name)
-			.contains("FIXNUM", "BFLOAT16")
-			.filteredOn(name -> !membersOfPackages.contains(name))
-			.allMatch(loader::isTypeName);
+		assertThat(names).extracting(LispSymbol::name).contains("FIXNUM", "BFLOAT16");
+		assertThat(names).allMatch(name -> ClosRegistry.namesUnregisteredType(name.standardTypeName())
+				|| loader.isRegisteredType(name.name()));
 	}
 
 	/**

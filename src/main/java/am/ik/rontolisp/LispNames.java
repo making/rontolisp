@@ -11671,8 +11671,8 @@ public final class LispNames {
 	/**
 	 * The instance-tag acceptance table backing {@link #TYPEP_RUNTIME}: an alist-like
 	 * constant, each entry {@code ((type-name...) tag...)} mapping every registered
-	 * class/struct type name (qualified and plain spellings) to the instance tags it
-	 * accepts. Emitted as a top-level {@code defvar} holding pure quoted data so the
+	 * class/struct type name to the instance tags it accepts. A name in no entry is no
+	 * type's. Emitted as a top-level {@code defvar} holding pure quoted data so the
 	 * dispatch defun stays small regardless of how many classes a program registers.
 	 */
 	public static final String TYPEP_TAG_TABLE = "%TYPEP-TAG-TABLE";
@@ -11680,11 +11680,11 @@ public final class LispNames {
 	/**
 	 * The user-{@code deftype} alias table backing {@link #DEFTYPE_ALIAS_RUNTIME}: an
 	 * alist-like constant, each entry {@code ((alias-name...) expansion)} mapping every
-	 * registered zero-parameter {@code deftype} name (qualified and plain spellings) to
-	 * the type specifier it expands to, alias chains already followed. Emitted as a
-	 * top-level {@code defvar} holding pure quoted data -- the shape the measurement
-	 * chose over one dispatch arm per alias, which cost 10% of a program that merely
-	 * loads alexandria ({@code .kb/array-literals.md}).
+	 * registered zero-parameter {@code deftype} name to the type specifier it expands to,
+	 * alias chains already followed. Emitted as a top-level {@code defvar} holding pure
+	 * quoted data -- the shape the measurement chose over one dispatch arm per alias,
+	 * which cost 10% of a program that merely loads alexandria
+	 * ({@code .kb/array-literals.md}).
 	 */
 	public static final String DEFTYPE_ALIAS_TABLE = "%DEFTYPE-ALIAS-TABLE";
 
@@ -11706,13 +11706,6 @@ public final class LispNames {
 	 * walk ({@code ClosRegistry.registerDeftypeInstance}). Matched by member name.
 	 */
 	public static final String DEFTYPE_INSTANCE_DECLARATION = "%DEFTYPE-INSTANCE";
-
-	/**
-	 * The interpreter's run-time expansion of a {@code typep} designator that is a
-	 * compound specifier headed by a parameterized {@code deftype}; any other designator
-	 * comes back unchanged.
-	 */
-	public static final String DEFTYPE_EXPAND_INTERNAL = "%DEFTYPE-EXPAND";
 
 	/** The {@code char-name} built-in function. */
 	public static final String CHAR_NAME = "CHAR-NAME";

@@ -3940,48 +3940,7 @@ final class JvmReadRuntimeBuilder {
 		a.iinc(4, 1);
 		a.goto_(p1loop);
 		a.labelBinding(p1end);
-		// pass 2: a qualified spelling falls back to an unqualified entry of the same
-		// member name (findStructTag's splitQualified fallback)
-		MethodCode.Label passClass = a.newLabel();
-		MethodCode.Label p2loop = a.newLabel();
-		MethodCode.Label p2next = a.newLabel();
-		MethodCode.Label p2end = a.newLabel();
-		a.aload(2);
-		a.ifnull(passClass);
-		a.loadConstant(0);
-		a.istore(4);
-		a.labelBinding(p2loop);
-		a.iload(4);
-		a.getstatic(this.rdStructs);
-		a.arraylength();
-		a.if_icmpge(p2end);
-		a.getstatic(this.rdStructs);
-		a.iload(4);
-		a.aaload();
-		a.astore(3);
-		a.aload(3);
-		a.loadConstant(1);
-		a.aaload();
-		a.aload(1);
-		a.invokevirtual(this.objectEquals);
-		a.ifeq(p2next);
-		a.aload(3);
-		a.loadConstant(2);
-		a.aaload();
-		a.ifnull(p2next);
-		a.aload(3);
-		a.loadConstant(0);
-		a.aaload();
-		a.checkcast(this.stringClass);
-		a.invokevirtual(this.stringLength);
-		a.ifne(p2next);
-		a.goto_(found);
-		a.labelBinding(p2next);
-		a.iinc(4, 1);
-		a.goto_(p2loop);
-		a.labelBinding(p2end);
-		a.labelBinding(passClass);
-		// pass 3: a class of that name exists -> the "#S reads defstruct types only"
+		// pass 2: a class of that name exists -> the "#S reads defstruct types only"
 		// hint, matching the fold's error
 		MethodCode.Label p3loop = a.newLabel();
 		MethodCode.Label p3next = a.newLabel();
