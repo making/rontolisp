@@ -42,8 +42,11 @@ class RedefinedDefunsTest {
 	}
 
 	private static String rewritten(String source, Set<String> celled) {
-		List<LispVal> out = rewrite(LispReader.readAllFromString(source), celled, Map.of());
-		return String.join(" ", out.stream().map(LispVal::print).toList());
+		return printed(rewrite(LispReader.readAllFromString(source), celled, Map.of()));
+	}
+
+	private static String printed(List<LispVal> program) {
+		return String.join(" ", program.stream().map(LispVal::print).toList());
 	}
 
 	@Test
@@ -126,9 +129,30 @@ class RedefinedDefunsTest {
 			.isEqualTo("(DEFUN |%F--def1| NIL 1) (%SET-SYMBOL-FUNCTION 'F #'|%F--def1|) (F)"
 					+ " (DEFUN |%F--def2| NIL 2) (%SET-SYMBOL-FUNCTION 'F #'|%F--def2|)"
 					+ " (FMAKUNBOUND 'F) (DEFUN F (&REST %SFW-ARGS) (APPLY (%FENV-FUNCTION 'F) %SFW-ARGS))");
-		// With a cell: the compiled definition answers again from there.
-		assertThat(rewritten("(defun f () 1) (f)", Set.of("F")))
-			.isEqualTo("(DEFUN F NIL 1) (%RESTORE-COMPILED-DEFINITION 'F) (F)");
+		// With a cell: the compiled definition answers again from there, once a form that
+		// can have written the name ran.
+		assertThat(rewritten("(defun f () 1) (f) (defun f () 2) (f)", Set.of("F")))
+			.isEqualTo("(DEFUN F NIL 1) (F) (DEFUN F NIL 2) (%RESTORE-COMPILED-DEFINITION 'F) (F)");
+		// Definitions with nothing that runs or reads a function between them do so
+		// together, behind the last of them.
+		assertThat(List.of("(defvar *v*)", "(defparameter *v* '(f g))", "(setq *v* *package*)", "(declaim (inline g))",
+				"(defvar *v* (make-hash-table :test 'equal))", "(push :v *features*)", "(setq *v* (lambda () (g)))",
+				"(if (eq *terminal-io* t) (setq *terminal-io* nil) nil)", "#'car"))
+			.allSatisfy(quiet -> {
+				String between = printed(LispReader.readAllFromString(quiet));
+				assertThat(rewritten(quiet + " (defun g () 1) (f) (defun f () 2) (defun g () 3) " + quiet
+						+ " (defun f () 4) " + quiet, Set.of("F", "G")))
+					.isEqualTo(between + " (DEFUN G NIL 1) (F) (DEFUN F NIL 2) (DEFUN G NIL 3) " + between
+							+ " (DEFUN F NIL 4) (%RESTORE-COMPILED-DEFINITION 'F 'G) " + between);
+			});
+		assertThat(List.of("(g)", "*v*", "(defvar *v* (g))", "(setq *v* #'g)", "(setq *v* 1 *w* (g))",
+				"(push (g) *features*)", "(make-array (g))", "(rontolisp:wasm-export 'h)"))
+			.allSatisfy(running -> {
+				String between = printed(LispReader.readAllFromString(running));
+				assertThat(rewritten(running + " (defun f () 1) " + running + " (defun g () 2)", Set.of("F", "G")))
+					.isEqualTo(between + " (DEFUN F NIL 1) (%RESTORE-COMPILED-DEFINITION 'F) " + between
+							+ " (DEFUN G NIL 2) (%RESTORE-COMPILED-DEFINITION 'G)");
+			});
 		// A later definition of a generic function binds the name again, wherever a
 		// write can have put it; with neither its mark goes.
 		String generic = "(defun g (x) x) (%generic-defined-again \"G\")";
@@ -136,28 +160,21 @@ class RedefinedDefunsTest {
 			.isEqualTo("(DEFUN |%G--def1| (X) X) (%SET-SYMBOL-FUNCTION 'G #'|%G--def1|)"
 					+ " (%SET-SYMBOL-FUNCTION 'G #'|%G--def1|) (FMAKUNBOUND 'G)"
 					+ " (DEFUN G (&REST %SFW-ARGS) (APPLY (%FENV-FUNCTION 'G) %SFW-ARGS))");
-		assertThat(rewritten(generic, Set.of("G")))
-			.isEqualTo("(DEFUN G (X) X) (%RESTORE-COMPILED-DEFINITION 'G) (%RESTORE-COMPILED-DEFINITION 'G)");
+		assertThat(rewritten("(g 1) " + generic + " (g 2) (%generic-defined-again \"G\")", Set.of("G"))).isEqualTo(
+				"(G 1) (DEFUN G (X) X) (%RESTORE-COMPILED-DEFINITION 'G) (G 2)" + " (%RESTORE-COMPILED-DEFINITION 'G)");
 		assertThat(rewritten(generic, Set.of())).isEqualTo("(DEFUN G (X) X)");
 		// A generic on a lowered built-in restores by the name a write spells.
-		List<LispVal> shadowed = LispReader.readAllFromString("(defun %d (x) x) (%generic-defined-again \"LENGTH\")");
-		assertThat(rewrite(shadowed, Set.of("%D"), Map.of("LENGTH", "%D")).stream().map(LispVal::print).toList())
-			.containsExactly("(DEFUN %D (X) X)", "(%RESTORE-COMPILED-DEFINITION 'LENGTH)",
-					"(%RESTORE-COMPILED-DEFINITION 'LENGTH)");
+		List<LispVal> shadowed = LispReader
+			.readAllFromString("(f) (defun %d (x) x) (%generic-defined-again \"LENGTH\")");
+		assertThat(printed(rewrite(shadowed, Set.of("%D"), Map.of("LENGTH", "%D"))))
+			.isEqualTo("(F) (DEFUN %D (X) X) (%RESTORE-COMPILED-DEFINITION 'LENGTH)");
 		// A name holding a generic function metaobject keeps it across a definition,
-		// which
-		// it cannot hold ahead of the table of them.
-		assertThat(
-				RedefinedDefuns
-					.rewrite(
-							LispReader
-								.readAllFromString("(defun g (x) x) (defvar %gf-metaobjects% nil) (defun g (x) x)"),
-							Set.of(), Set.of("G"), Map.of(), name -> true)
-					.stream()
-					.map(LispVal::print)
-					.toList())
-			.containsExactly("(DEFUN G (X) X)", "(%RESTORE-COMPILED-DEFINITION 'G)", "(DEFVAR %GF-METAOBJECTS% NIL)",
-					"(DEFUN G (X) X)", "(IF (%GF-INSTALLED-P 'G) NIL (%RESTORE-COMPILED-DEFINITION 'G))");
+		// which it cannot hold ahead of the table of them.
+		List<LispVal> metaobjects = LispReader
+			.readAllFromString("(f) (defun g (x) x) (defvar %gf-metaobjects% nil) (defun g (x) x)");
+		assertThat(printed(RedefinedDefuns.rewrite(metaobjects, Set.of(), Set.of("G"), Map.of(), name -> true)))
+			.isEqualTo("(F) (DEFUN G (X) X) (%RESTORE-COMPILED-DEFINITION 'G) (DEFVAR %GF-METAOBJECTS% NIL)"
+					+ " (DEFUN G (X) X) (IF (%GF-INSTALLED-P 'G) NIL (%RESTORE-COMPILED-DEFINITION 'G))");
 	}
 
 	@Test

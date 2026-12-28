@@ -12,6 +12,7 @@ import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -46,10 +47,14 @@ import am.ik.rontolisp.macro.WrittenPlaces;
  * the {@link #celledDefuns} keep their compiled definition and get a cell: a reference
  * reads it in constant time and takes the compiled definition while the program has
  * written nothing there ({@code .kb/symbol-runtime-api.md}, "A write through a computed
- * name"). Each {@code defun} form leaves {@code %restore-compiled-definition}: from where
- * it stands the compiled definition answers again, whatever a write did before it.
+ * name"). From where a {@code defun} form stands the compiled definition answers again,
+ * whatever a write did before it: a {@code %restore-compiled-definition} behind each run
+ * of definitions says so for all of their names ({@link Restores}).
  */
 public final class RedefinedDefuns {
+
+	/** The variables of {@code cl}'s, which hold a value in every program. */
+	private static final Set<String> STANDARD_VARIABLES = PackageRegistry.standardVariableNames();
 
 	private RedefinedDefuns() {
 	}
@@ -157,11 +162,12 @@ public final class RedefinedDefuns {
 	 * {@code names} the definition of an internal name and its installation
 	 * ({@link NestedDefunRedefinition#renameAndInstall}), with the forwarder of the name
 	 * joining the program; each of {@code celled} the {@code defun} and its
-	 * {@code %restore-compiled-definition}. The definitions a pass generated count, a
-	 * generic function's dispatcher and a slot accessor's among them. A name with a
-	 * forwarder already has that home, and a name no {@code defun} defines stays as it
-	 * is. A later definition of a generic function binds the name again, as the
-	 * interpreter's regenerated dispatcher does, unless the name holds its metaobject.
+	 * {@code %restore-compiled-definition}, shared with the definitions beside it
+	 * ({@link Restores}). The definitions a pass generated count, a generic function's
+	 * dispatcher and a slot accessor's among them. A name with a forwarder already has
+	 * that home, and a name no {@code defun} defines stays as it is. A later definition
+	 * of a generic function binds the name again, as the interpreter's regenerated
+	 * dispatcher does, unless the name holds its metaobject.
 	 * @param program the whole program, after every pass that can introduce a top-level
 	 * defun of its own
 	 * @param names the {@link #names} of the program
@@ -179,6 +185,7 @@ public final class RedefinedDefuns {
 		Set<String> forwarders = LispMacroExpander.symbolFunctionForwarderNames(program);
 		Map<String, Integer> moved = new LinkedHashMap<>();
 		List<LispVal> rewritten = new ArrayList<>(program.size());
+		Restores restores = new Restores(rewritten);
 		boolean changed = false;
 		// No name holds a metaobject ahead of the table of them, whose reader would find
 		// no table.
@@ -194,7 +201,7 @@ public final class RedefinedDefuns {
 			else if (name != null && celled.contains(name)) {
 				String spelled = generics.getOrDefault(name, name);
 				rewritten.add(form);
-				rewritten.add(restore(spelled, metaobjectsMade && metaobjects.test(spelled)));
+				restores.defined(spelled, metaobjectsMade && metaobjects.test(spelled));
 				changed = true;
 			}
 			else if (LispMacroExpander.genericDefinedAgainName(form) instanceof String generic) {
@@ -204,14 +211,18 @@ public final class RedefinedDefuns {
 						.add(NestedDefunRedefinition.install((LispCons) form, generic, moved.get(generic), metaobject));
 				}
 				else if (celled.contains(dispatchers.getOrDefault(generic, generic))) {
-					rewritten.add(restore(generic, metaobject));
+					restores.defined(generic, metaobject);
 				}
 				changed = true;
 			}
 			else {
+				if (name == null && !isQuiet(form)) {
+					restores.functionsRun();
+				}
 				rewritten.add(form);
 			}
 		}
+		restores.flush();
 		if (!changed) {
 			return program;
 		}
@@ -222,17 +233,145 @@ public final class RedefinedDefuns {
 		return rewritten;
 	}
 
+	/**
+	 * The names a {@code %restore-compiled-definition} form takes back what was written
+	 * of.
+	 * @param form the form
+	 * @return the names, in the order of their definitions
+	 */
+	public static List<String> restoredNames(LispCons form) {
+		List<String> names = new ArrayList<>();
+		for (LispVal rest = form.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			names.add(((LispSymbol) ((LispCons) ((LispCons) cell.car()).cdr()).car()).name());
+		}
+		return names;
+	}
+
+	/**
+	 * The {@code %restore-compiled-definition} forms of a program being rewritten. What a
+	 * write did ahead of a definition shows only where a function runs, or a name's
+	 * function is read: the definitions with nothing of the kind between them take back
+	 * what was written of all their names in one form, behind the last of them. The
+	 * definitions the program starts with, before a form that can have written a name,
+	 * have nothing to take back.
+	 */
+	private static final class Restores {
+
+		/** The most names of one form: a JVM method holds a call for each. */
+		private static final int NAMES = 1_000;
+
+		private final List<LispVal> program;
+
+		private final Set<String> due = new LinkedHashSet<>();
+
+		private int behind;
+
+		private boolean written;
+
+		private Restores(List<LispVal> program) {
+			this.program = program;
+		}
+
+		/**
+		 * The program's last form is a definition of the name.
+		 * @param name the name, as a write spells it
+		 * @param metaobject whether the name can hold a generic function metaobject,
+		 * which the definition then leaves there
+		 */
+		private void defined(String name, boolean metaobject) {
+			if (!this.written) {
+				return;
+			}
+			if (metaobject) {
+				this.program.add(NestedDefunRedefinition.unlessMetaobject(name, restore(Set.of(name)), true));
+				return;
+			}
+			this.due.add(name);
+			this.behind = this.program.size();
+			if (this.due.size() == NAMES) {
+				flush();
+			}
+		}
+
+		/** The program's next form can run a function, and write or read a name's. */
+		private void functionsRun() {
+			flush();
+			this.written = true;
+		}
+
+		private void flush() {
+			if (!this.due.isEmpty()) {
+				this.program.add(this.behind, restore(this.due));
+				this.due.clear();
+			}
+		}
+
+		private static LispVal restore(Set<String> names) {
+			LispCons form = new LispCons(new LispSymbol(LispNames.RESTORE_COMPILED_DEFINITION_INTERNAL),
+					LispNil.INSTANCE);
+			LispCons last = form;
+			for (String name : names) {
+				LispCons quoted = new LispCons(ReaderSymbols.QUOTE,
+						new LispCons(new LispSymbol(name), LispNil.INSTANCE));
+				LispCons next = new LispCons(quoted, LispNil.INSTANCE);
+				last.setCdr(next);
+				last = next;
+			}
+			return form;
+		}
+
+	}
+
+	/**
+	 * Whether a top-level form runs no function of the program's and reads and writes no
+	 * name's. A library has little else between its definitions: what the load of a file
+	 * sets and puts back, and variables that start as a constant, an empty table or a
+	 * stream of the process. An operator not named here counts as one that runs anything.
+	 */
+	private static boolean isQuiet(LispVal form) {
+		// #'car as a form of its own opens the gate of the function value, and goes
+		// (ToplevelStatements.pruneFunctionReferences).
+		return isQuietValue(form) || form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.FUNCTION.equals(head.name()) && cons.cdr() instanceof LispCons named
+				&& named.car() instanceof LispSymbol name && PackageRegistry.isStandardName(name.name());
+	}
+
+	private static boolean isQuietValue(LispVal form) {
+		if (ToplevelStatements.isConstant(form) || isBoundVariable(form)) {
+			return true;
+		}
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head) || !cons.isProperList()) {
+			return false;
+		}
+		List<LispVal> parts = cons.toList();
+		return switch (head.name()) {
+			case LispNames.DECLAIM, LispNames.LAMBDA -> true;
+			case LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT ->
+				parts.size() < 3 || isQuietValue(parts.get(2));
+			case LispNames.SETQ -> parts.size() == 3 && isQuietValue(parts.get(2));
+			case LispNames.PUSH, LispNames.PUSHNEW ->
+				parts.size() == 3 && isQuietValue(parts.get(1)) && isBoundVariable(parts.get(2));
+			case LispNames.POP -> parts.size() == 2 && isBoundVariable(parts.get(1));
+			case LispNames.APPEND, LispNames.CHECK_STREAM_INTERNAL, LispNames.EQ_GENERAL, LispNames.IF,
+					LispNames.MAKE_ARRAY, LispNames.MAKE_HASH_TABLE, LispNames.OBJ_NEW ->
+				parts.stream().skip(1).allMatch(RedefinedDefuns::isQuietValue);
+			default -> false;
+		};
+	}
+
+	/**
+	 * A variable that holds a value whatever ran, {@code cl}'s or the implementation's:
+	 * the read of another may fail, and what reports that runs functions.
+	 */
+	private static boolean isBoundVariable(LispVal form) {
+		return form instanceof LispSymbol variable
+				&& (STANDARD_VARIABLES.contains(variable.name()) || ImplementationNames.isInternal(variable.name()));
+	}
+
 	private static boolean isMetaobjectTable(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.DEFVAR.equals(head.name()) && cons.cdr() instanceof LispCons named
 				&& named.car() instanceof LispSymbol variable && LispNames.GF_METAOBJECTS_VAR.equals(variable.name());
-	}
-
-	private static LispVal restore(String name, boolean metaobject) {
-		LispVal quotedName = new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
-		LispVal restore = new LispCons(new LispSymbol(LispNames.RESTORE_COMPILED_DEFINITION_INTERNAL),
-				new LispCons(quotedName, LispNil.INSTANCE));
-		return NestedDefunRedefinition.unlessMetaobject(name, restore, metaobject);
 	}
 
 	/**

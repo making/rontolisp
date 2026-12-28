@@ -4,7 +4,6 @@ import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.FieldRefEntry;
 import java.lang.classfile.constantpool.MethodRefEntry;
 import java.util.List;
-import java.util.Objects;
 
 import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.ClosRegistry;
@@ -19,6 +18,7 @@ import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.DesignatorSpellings;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.OperatorFunctions;
+import am.ik.rontolisp.compiler.RedefinedDefuns;
 import am.ik.rontolisp.compiler.RuntimeFunctionNames;
 import org.jspecify.annotations.Nullable;
 import am.ik.jvm.ConstantPool;
@@ -839,19 +839,19 @@ final class JvmSymbolApiCompiler {
 	}
 
 	/**
-	 * {@code (%restore-compiled-definition name)}: what a top-level {@code defun} of a
-	 * name with a cell leaves where it stood: a binding a write made goes, so the
-	 * compiled definition answers from here on. One read of the cell where none did.
-	 * Answers nil.
+	 * {@code (%restore-compiled-definition 'name...)}: what the top-level {@code defun}s
+	 * of names with a cell leave behind them: the bindings writes made of them go, so the
+	 * compiled definitions answer from here on. One read of {@code _fenv} while the
+	 * program has written no name. Answers nil.
 	 */
 	static void compileRestoreCompiledDefinition(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		LispCons quote = (LispCons) ((LispCons) cons.cdr()).car();
-		String name = ((LispSymbol) ((LispCons) quote.cdr()).car()).name();
 		MethodCode.Label unwritten = ctx.body.newLabel();
-		ctx.body.getstatic(Objects.requireNonNull(ctx.namespaceCells.get(name)));
+		ctx.body.getstatic(evalField(ctx, className, "_fenv"));
 		ctx.body.ifnull(unwritten);
-		JvmEmitHelper.compileUnspelledLiteral(name, ctx);
-		ctx.body.invokestatic(JvmFunctionNamespace.restoreRef(ctx.cp, ctx.cp.classEntry(className)));
+		for (String name : RedefinedDefuns.restoredNames(cons)) {
+			JvmEmitHelper.compileUnspelledLiteral(name, ctx);
+			ctx.body.invokestatic(JvmFunctionNamespace.restoreRef(ctx.cp, ctx.cp.classEntry(className)));
+		}
 		ctx.body.labelBinding(unwritten);
 		ctx.body.aconst_null();
 	}

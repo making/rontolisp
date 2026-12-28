@@ -42,8 +42,8 @@ final class JvmFunctionNamespace {
 	static final String PUBLISH_NAME = "_fcPublish";
 
 	/**
-	 * {@code _fcRestore(name)}: the name's binding is gone, and its compiled definition
-	 * answers again.
+	 * {@code _fcRestore(name)}: the name's binding, if it has one, is gone, and its
+	 * compiled definition answers again.
 	 */
 	static final String RESTORE_NAME = "_fcRestore";
 
@@ -221,12 +221,15 @@ final class JvmFunctionNamespace {
 		a.getstatic(fenv);
 		a.astore(NODE);
 		MethodCode.Label loop = a.newLabel();
+		MethodCode.Label present = a.newLabel();
 		MethodCode.Label end = a.newLabel();
 		MethodCode.Label advance = a.newLabel();
 		MethodCode.Label headOfList = a.newLabel();
 		a.labelBinding(loop);
 		a.aload(NODE);
-		a.ifnull(end);
+		a.ifnonnull(present);
+		a.return_();
+		a.labelBinding(present);
 		// node[0] is the binding, whose [0] is the name
 		a.aload(NAME);
 		a.aload(NODE);
