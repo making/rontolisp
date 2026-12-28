@@ -423,7 +423,8 @@ interpreter's bindings always were this).
   a package walk's table does, which lists every one as an internal of `cl` (188 cells of hello-clack,
   10,439 raw / 3,262 `gzip -9`, 2026-12-25). Never a method body or a forwarder. A cell costs the
   module a publish row (15 B), a global (5 B) and, where a call goes through it, an entry (19 B and
-  up). A name assembled from computed pieces is the `RuntimeNameProducers`
+  up), or at the size levels none of the three (below). A name assembled from computed pieces is the
+  `RuntimeNameProducers`
   carve-out. A generic
   on a lowered built-in is reached through its dispatcher's cell, a literal write too
   (`namespaceCells`/`functionCells` hold both spellings; `.kb/clos.md`, "A user method on a BUILT-IN
@@ -463,17 +464,45 @@ interpreter's bindings always were this).
   while `_fenv` holds anything. A tail group with an uncelled member keeps real calls. Rejected:
   `bounceVisible` for every celled defun -- a check behind every call of every program holding
   `eval`.
-- **Rejected: one array of cells by funcId** (no per-name publish code): `fib 40` on wasmtime (direct
-  1.4 s) took 2.7 s through an array element, 1.9 s through a global -- the array reference pays the
-  collector's read barrier per call. An inline check at a self call instead of the entry gained
-  nothing.
+- **At the size levels the cells are the elements of one array**, null until the first binding, by the
+  functions' numbers (`WasmFunctionCells.numbered`, `optimize-dead-code-elimination.md`, "The numbers
+  of the function values"): `_fc_publish` stores under the number `_lookup` answers for the name, a
+  call by name is `ARGS; i32.const NUMBER; call F`, F one a lambda list shape, and `#'f` is
+  `i32.const NUMBER; call _fc_value`. F reads the element, applies its binding, and else calls the
+  function: over `_funcref` of the number through the dispatchers as it is emitted, in the finished
+  module first through the function table by the number (`WasmKeyedCallees.ByKey`).
+  - Decided in `narrowLadders`, over bodies emitted with globals (`am.ik.wasm.WasmReferences` counts
+    their reads and calls and replaces them), only for the cells and shapes counted to save bytes and
+    only where the array saves 64: a program of few cells is the same bytes. A cell without a number
+    `_lookup` answers keeps its row (of hello-ningle's 598: 3 forwarders, 2 internal names); a
+    forwarder's and a cell of a shape few functions have keep the global too.
+  - **Trap: a second table** (of `(ref null eq)`, the array's rival by bytes) is refused by the pooling
+    allocator of `wasmtime serve`: one table a module.
+  - **Trap: the type the table is called by.** A callee whose environment `WasmUnusedParams` dropped
+    is in its slot under a group's type, not the dispatcher's: cast to the latter, 266 of
+    hello-ningle's 303 functions of one parameter went over the value (`fib 38` 6.1 s for 3.1). Pinned
+    by `WasmKeyedCalleesTest#aCallByAKeyAloneGoesThroughTheTableAndElseOverAValueOfTheKey`.
+  - raw / `gzip -9`, 2026-12-29: hello-ningle's Worker 560,107 / 276,934 -> 538,991 / 269,884,
+    httpbin-ningle's 562,291 / 278,227 -> 541,068 / 270,596; `(print (eval (read)))` at size 338,300 /
+    179,674 -> 337,356 / 179,265; 36 ci-spec programs of `eval`, `load` and written names at size
+    4,663,518 / 2,459,446 -> 4,655,504 / 2,456,610, none larger; a module without cells (the other
+    size-report programs and Workers, spring-di, the Spring Workers) and every module of the default
+    level the same bytes.
+  - `fib 38` in a program holding `eval`, at size, wasmtime 51: 2.63-2.83 -> 3.09-3.18 s. 3,000 requests
+    of hello-ningle's Worker, node 24: 1.91-2.14 -> 2.02-2.24 s CPU; the first the same.
+- **Not at the speed levels**: `fib 40`, hand-written modules, every call through an entry, wasmtime 51 /
+  node 24, 2026-12-28: direct 1.2 / 0.67 s, a global 1.6 / 0.79, a table of cells 1.65-1.8 / 0.90, an
+  array element in the entry 2.0 / 0.90, F over the function table 2.3-2.7 / 1.6-1.8. An inline check at
+  a self call instead of the entry gained nothing.
 - Cost, `fib 38` in a program holding `eval`, every function celled: Graal 271-299 -> 383-402 ms, C2
   439-469 -> 479-486 ms, P1 963-989 -> 1128-1155 ms; class +0.2%, module +0.1%. Ci-spec corpus as one
   program, every function celled: classes +1.8%, module +1.4%, all lines correct on all four.
 - Pinned by ci-spec `a-defun-written-through-a-computed-name-answers-the-new-definition`, standalone
   `a-defun-written-through-a-name-held-as-a-value` (both SBCL-agreed),
   `a-write-of-the-name-of-a-method-on-a-lowered-built-in-reaches-every-reference` (interpreter's
-  answers; SBCL refuses the method); `RedefinedDefunsTest`.
+  answers; SBCL refuses the method); `RedefinedDefunsTest`; at the size level
+  `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo` and, for the
+  globals, `WasmTreeShakerTest#aFunctionAWriteByAComputedNameReachesHasNoGlobalAtTheSizeLevel`.
 
 ### A `(setf name)` function name
 `fdefinition`, `fboundp`, `fmakunbound` and `(setf (fdefinition ...))` take a `(setf name)` list as

@@ -7,7 +7,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -53,40 +55,77 @@ class WasmKeyedCalleesTest {
 	// first argument once in front of blocks that hand them on, as the arms' first reads
 	// once (WasmLadderArms).
 	private static byte[] module(boolean handing) {
+		return module(handing, false);
+	}
+
+	// With `byKey`, function 7 makes a value of a key and function 8, which the export 9
+	// calls, hands the dispatcher of one argument that value.
+	private static byte[] module(boolean handing, boolean byKey) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		new WasmWriter(out).write("\0asm")
-			.writeLittleEndian4(1)
-			.writeTypeSection(types -> types
+		new WasmWriter(out).write("\0asm").writeLittleEndian4(1).writeTypeSection(types -> {
+			types
 				.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))
 					.addField(false, w -> w.writeRefType(true, Type.EQ))))
 				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
-				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ, Type.EQ }))
-			.writeFunction(functions -> {
-				for (int type : new int[] { 1, 3, 2, 1, 2, 4, 4 }) {
-					functions.addFunction(type);
-				}
-			})
-			.writeExport(exports -> exports.addExport("one", ExternalKind.FUNCTION, 5)
-				.addExport("two", ExternalKind.FUNCTION, 6))
-			.writeCode(code -> {
-				// 0: environment + x; 1: -x; 2: x + y, its first parameter never read
-				code.addFunction(body(w -> sum(w, 0, 1)));
+				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ, Type.EQ });
+			if (byKey) {
+				types.addFunc(new Type[] { Type.I32 }, new Type[] { Type.EQ })
+					.addFunc(new Type[] { Type.EQ, Type.I32 }, new Type[] { Type.EQ });
+			}
+		}).writeFunction(functions -> {
+			for (int type : byKey ? new int[] { 1, 3, 2, 1, 2, 4, 4, 6, 7, 4 } : new int[] { 1, 3, 2, 1, 2, 4, 4 }) {
+				functions.addFunction(type);
+			}
+		}).writeExport(exports -> {
+			exports.addExport("one", ExternalKind.FUNCTION, 5).addExport("two", ExternalKind.FUNCTION, 6);
+			if (byKey) {
+				exports.addExport("number", ExternalKind.FUNCTION, 9);
+			}
+		}).writeCode(code -> {
+			// 0: environment + x; 1: -x; 2: x + y, its first parameter never read
+			code.addFunction(body(w -> sum(w, 0, 1)));
+			code.addFunction(body(w -> {
+				w.write(Instruction.I32_CONST, 0);
+				number(w, 0);
+				w.write(Instruction.I32_SUB);
+				box(w);
+			}));
+			code.addFunction(body(w -> sum(w, 1, 2)));
+			code.addFunction(one());
+			code.addFunction(two(handing));
+			code.addFunction(export(3, 1));
+			code.addFunction(export(4, 2));
+			if (byKey) {
+				code.addFunction(maker());
 				code.addFunction(body(w -> {
-					w.write(Instruction.I32_CONST, 0);
-					number(w, 0);
-					w.write(Instruction.I32_SUB);
-					box(w);
+					local(w, 1);
+					op(w, Instruction.CALL, 7);
+					local(w, 0);
+					op(w, Instruction.RETURN_CALL, 3);
 				}));
-				code.addFunction(body(w -> sum(w, 1, 2)));
-				code.addFunction(one());
-				code.addFunction(two(handing));
-				code.addFunction(export(3, 1));
-				code.addFunction(export(4, 2));
-			});
+				code.addFunction(body(w -> {
+					local(w, 1);
+					box(w);
+					local(w, 0);
+					op(w, Instruction.CALL, 8);
+					unbox(w);
+				}));
+			}
+		});
 		return out.toByteArray();
+	}
+
+	// key -> a function value of it, whose environment is null
+	private static byte[] maker() {
+		return body(w -> {
+			local(w, 0);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW, 0);
+		});
 	}
 
 	// The dispatcher of one argument. Keys 0..39: the environment and the argument
@@ -211,9 +250,7 @@ class WasmKeyedCalleesTest {
 				box(w);
 			}
 			op(w, Instruction.CALL, dispatcher);
-			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			w.writeHeapType(Type.I31);
-			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+			unbox(w);
 		});
 	}
 
@@ -239,6 +276,10 @@ class WasmKeyedCalleesTest {
 
 	private static void number(WasmWriter w, int local) {
 		local(w, local);
+		unbox(w);
+	}
+
+	private static void unbox(WasmWriter w) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(Type.I31);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
@@ -467,6 +508,83 @@ class WasmKeyedCalleesTest {
 		}
 	}
 
+	@Test
+	void aCallByAKeyAloneGoesThroughTheTableAndElseOverAValueOfTheKey() throws Exception {
+		// The functions of keys 40 and 41 are of the dispatcher's type, called behind a
+		// null environment; what the table does not answer, an arm that stayed and the
+		// other dispatcher's keys, goes on through a value of the key.
+		byte[] module = module(false, true);
+		validate(module);
+		Map<Integer, Integer> callees = new HashMap<>();
+		for (int key = 0; key < KEYS - 1; key++) {
+			callees.put(key, key < RUN ? 0 : key == RUN ? 1 : key < RUN + 3 ? -1 : 2);
+		}
+
+		byte[] tabled = WasmKeyedCallees.table(module, new int[] { 3, 4 }, new int[0], upTo(KEYS),
+				List.of(new WasmKeyedCallees.ByKey(8, callees)), 7);
+
+		validate(tabled);
+		ByteArrayOutputStream expected = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(expected);
+		w.write(0, Instruction.BLOCK, 0x70, Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ);
+		local(w, 0);
+		local(w, 1);
+		w.write(0x25, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL, 1, 0, 0x70, 1);
+		op(w, Instruction.RETURN_CALL_REF, 1);
+		w.write(Instruction.END, Instruction.DROP);
+		local(w, 1);
+		op(w, Instruction.CALL, 7);
+		local(w, 0);
+		op(w, Instruction.RETURN_CALL, 3);
+		w.write(Instruction.END);
+		assertThat(entry(tabled, 8)).isEqualTo(expected.toByteArray());
+		for (int key : new int[] { RUN, RUN + 1, RUN + 2, RUN + 3, KEYS - 2 }) {
+			@Nullable String answer = invoke(module, "number", key, 5);
+			if (answer != null) {
+				assertThat(invoke(tabled, "number", key, 5)).as("key %d", key).isEqualTo(answer);
+			}
+		}
+
+		// A group's functions, which take what the call passes alone: called over it, and
+		// what the call hands the value of a key of another type to answers -5.
+		int shapes = 12;
+		byte[] rest = grouped(shapes, false, true);
+		validate(rest);
+		Map<Integer, Integer> variadic = new HashMap<>();
+		for (int key = 0; key < shapes; key++) {
+			variadic.put(key, key);
+		}
+		variadic.put(shapes + 1, shapes);
+
+		byte[] typed = WasmKeyedCallees.table(rest, new int[] { shapes + 1, shapes + 2 }, new int[0], upTo(shapes + 3),
+				List.of(new WasmKeyedCallees.ByKey(shapes + 7, variadic)), shapes + 5);
+
+		validate(typed);
+		for (int[] answer : new int[][] { { 0, 1005 }, { 7, 1075 }, { shapes + 1, -5 } }) {
+			@Nullable String was = invoke(rest, "number", answer[0], 5);
+			if (was != null) {
+				assertThat(was).isEqualTo("-5");
+				assertThat(invoke(typed, "number", answer[0], 5)).as("key %d", answer[0])
+					.isEqualTo(Integer.toString(answer[1]));
+			}
+		}
+		// Where no function of the group is known to be its key's own and to read the
+		// first parameter it has, that may be an environment: called over the value.
+		variadic.replaceAll((key, callee) -> -1);
+		assertThat(entry(WasmKeyedCallees.table(rest, new int[] { shapes + 1, shapes + 2 }, new int[0],
+				upTo(shapes + 3), List.of(new WasmKeyedCallees.ByKey(shapes + 7, variadic)), shapes + 5), shapes + 7))
+			.isEqualTo(entry(rest, shapes + 7));
+	}
+
+	private static byte[] entry(byte[] module, int function) {
+		return WasmSections
+			.parseCodeEntries(
+					Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(module), 10)).payload())
+			.get(function);
+	}
+
 	private static BitSet upTo(int keys) {
 		BitSet handed = new BitSet();
 		handed.set(0, keys);
@@ -478,6 +596,13 @@ class WasmKeyedCalleesTest {
 	// (environment, struct or argument); then the two dispatchers and the two exports.
 	// With `handing`, blocks of type 5, behind another, hand two values in.
 	private static byte[] grouped(int shapes, boolean handing) {
+		return grouped(shapes, handing, false);
+	}
+
+	// With `byKey`, function shapes + 5 makes a value of a key, shapes + 6 answers -5 for
+	// one in a pair, and shapes + 7 hands it that and its own two parameters, for the
+	// export behind it.
+	private static byte[] grouped(int shapes, boolean handing, boolean byKey) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm").writeLittleEndian4(1).writeTypeSection(types -> {
 			types
@@ -490,6 +615,10 @@ class WasmKeyedCalleesTest {
 				types.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ })
 					.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ, Type.EQ });
 			}
+			if (byKey) {
+				types.addFunc(new Type[] { Type.I32 }, new Type[] { Type.EQ })
+					.addFunc(new Type[] { Type.EQ, Type.EQ, Type.I32 }, new Type[] { Type.EQ });
+			}
 		}).writeFunction(functions -> {
 			for (int f = 0; f <= shapes + 1; f++) {
 				functions.addFunction(1);
@@ -497,28 +626,65 @@ class WasmKeyedCalleesTest {
 			functions.addFunction(2);
 			functions.addFunction(3);
 			functions.addFunction(3);
-		})
-			.writeExport(exports -> exports.addExport("one", ExternalKind.FUNCTION, shapes + 3)
-				.addExport("two", ExternalKind.FUNCTION, shapes + 4))
-			.writeCode(code -> {
-				for (int f = 0; f < shapes; f++) {
-					int own = f;
-					code.addFunction(body(w -> listed(w, own)));
-				}
-				// 0 for a struct and 1 for a fixnum, plus the environment
+			if (byKey) {
+				functions.addFunction(4);
+				functions.addFunction(2);
+				functions.addFunction(5);
+				functions.addFunction(3);
+			}
+		}).writeExport(exports -> {
+			exports.addExport("one", ExternalKind.FUNCTION, shapes + 3)
+				.addExport("two", ExternalKind.FUNCTION, shapes + 4);
+			if (byKey) {
+				exports.addExport("number", ExternalKind.FUNCTION, shapes + 8);
+			}
+		}).writeCode(code -> {
+			for (int f = 0; f < shapes; f++) {
+				int own = f;
+				code.addFunction(body(w -> listed(w, own)));
+			}
+			// 0 for a struct and 1 for a fixnum, plus the environment
+			code.addFunction(body(w -> {
+				number(w, 0);
+				local(w, 1);
+				w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+				w.writeHeapType(Type.I31);
+				w.write(Instruction.I32_ADD);
+				box(w);
+			}));
+			code.addFunction(binding(shapes, 1, handing));
+			code.addFunction(binding(shapes, 2, handing));
+			code.addFunction(export(shapes + 1, 1));
+			code.addFunction(export(shapes + 2, 2));
+			if (byKey) {
+				code.addFunction(maker());
 				code.addFunction(body(w -> {
-					number(w, 0);
-					local(w, 1);
-					w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-					w.writeHeapType(Type.I31);
-					w.write(Instruction.I32_ADD);
+					w.write(Instruction.I32_CONST, 0x7B);
 					box(w);
 				}));
-				code.addFunction(binding(shapes, 1, handing));
-				code.addFunction(binding(shapes, 2, handing));
-				code.addFunction(export(shapes + 1, 1));
-				code.addFunction(export(shapes + 2, 2));
-			});
+				code.addFunction(body(w -> {
+					w.write(Instruction.I32_CONST, 0);
+					local(w, 2);
+					op(w, Instruction.CALL, shapes + 5);
+					w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW, 0);
+					local(w, 0);
+					local(w, 1);
+					op(w, Instruction.RETURN_CALL, shapes + 6);
+				}));
+				code.addFunction(body(w -> {
+					w.write(Instruction.I32_CONST);
+					w.writeSignedLeb128(1000);
+					box(w);
+					w.write(Instruction.I32_CONST, 0);
+					local(w, 1);
+					box(w);
+					w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW, 0);
+					local(w, 0);
+					op(w, Instruction.CALL, shapes + 7);
+					unbox(w);
+				}));
+			}
+		});
 		return out.toByteArray();
 	}
 

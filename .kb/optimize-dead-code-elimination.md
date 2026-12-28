@@ -3029,12 +3029,14 @@ their own, and no program sees a number (`#<function NAME>`).
     (`WasmLambdaCompiler.emitClosureValue`), a shared `#'f` box
     (`WasmQuoteCompiler.compileSharedFunctionBox`), an async body's resume function
     (`WasmAsyncEmit`, packed with its state in one of two places), the shape in front of
-    `_arity_chk` (`WasmApplyCompiler`, `WasmArityBundler`, `eval`'s `CountChecks`);
+    `_arity_chk` (`WasmApplyCompiler`, `WasmArityBundler`, `eval`'s `CountChecks`), what a reference to a
+    function with a numbered cell pushes and the entry of one (`WasmFunctionCells.numbered`);
   - a body `numberValues` builds again: the ladders and their pages, `_arity_message`,
     `_uc_frame_p`, `_funcref` (its array's length), `_lookup`, `_fun_name`;
   - data `numberValues` writes again: the names those two read (`_lookup`'s answer is all a value
     made by name at run time reads: `eval`, `symbol-function`);
-  - the set `shakeCore`'s `valueDispatchers` hands `WasmKeyedCallees`.
+  - the set `shakeCore`'s `valueDispatchers` hands `WasmKeyedCallees`, and the callees by number of
+    each call by a number alone (`ByKey`).
 
   The start-up image holds its functions as forms, by their place among the makers.
 - **A late constant** (`am.ik.wasm.WasmLateConstants`): an `i32.const` in a LEB a byte longer than
@@ -3248,6 +3250,12 @@ and 2,990 arms, 29 functions of 94,627 B), all compiled at the dispatcher's firs
   such a function (`takesNoMore`): made one, it takes a value off an empty stack, an
   invalid module -- four of the Java examples at size, and no Worker, component or
   ci-spec program, so a change here is checked by `wasm-tools validate` over them all.
+- **A call by a number alone** (`ByKey`: a call by name of a function with a numbered cell,
+  [symbol-runtime-api.md](symbol-runtime-api.md), "A write through a computed name") is made through
+  the slot too, in front of the value it makes for a dispatcher: by the type most of its numbers'
+  functions are of. A group's is one whose functions take what the call passes and no environment,
+  which a callee that is its number's own and reads its first parameter says for all of them (their
+  arms push the same).
 - **The keys a dispatcher is handed are the numbers of the values a kept function makes**
   (`NarrowedLadders.values`, from 0: "The numbers of the function values"): a key is its
   slot, and any other key would read an arm's.

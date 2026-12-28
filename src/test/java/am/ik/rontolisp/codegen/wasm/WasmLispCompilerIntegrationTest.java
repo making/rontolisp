@@ -5203,6 +5203,36 @@ class WasmLispCompilerIntegrationTest {
 						+ " (print (list (funcall (read-from-string \"reverse\") '(1 2)) (funcall (intern \"HIDDEN\" :tab) 2)"
 						+ " (funcall (intern \"TWICE\" :tab) 2) #'shown (lambda (x) x)))"
 						+ " (print (handler-case (funcall (intern \"SHOWN\" :tab)) (error (e) (format nil \"~a\" e))))",
+				// What a write by a computed name reaches is read off a cell, at the size
+				// level an element of one array by the function's number
+				// (WasmFunctionCells.numbered): calls of two shapes, a function's value,
+				// the name it is undefined under, a definition that comes back.
+				"""
+						(defmacro several (names lambda-list &rest body)
+						  `(progn ,@(mapcar (lambda (name) `(defun ,name ,lambda-list (list ',name ,@body))) names)))
+						(several (a1 a2 a3 a4 a5 a6 a7 a8) (x) x)
+						(several (b1 b2 b3 b4 b5 b6 b7 b8) (x &optional (y 5) &rest z) x y z)
+						(defun (setf part) (value x) (list :part value x))
+						(defun all ()
+						  (list (a1 1) (a2 2) (a3 3) (a4 4) (a5 5) (a6 6) (a7 7) (a8 8)
+						        (b1 1) (b2 1 2) (b3 1 2 3) (b4 1) (b5 1) (b6 1) (b7 1) (b8 1 2 3 4)))
+						(defun named (name) (intern (string-upcase name)))
+						(defmacro reported (form)
+						  `(handler-case ,form (undefined-function (c) (list :undefined (cell-error-name c)))))
+						(setf (symbol-function (named "a1")) (lambda (x) (list :new x)))
+						(setf (symbol-function (named "b2")) (lambda (&rest r) (list :new r)))
+						(setf (symbol-function (named "late")) (lambda (x) (list :early x)))
+						(print (all))
+						(print (list (mapcar #'a1 '(1 2)) (funcall #'b2 3) (eq #'a2 (symbol-function (named "a2")))))
+						(print (late 1))
+						(defun late (x) (list 'late x))
+						(print (late 1))
+						(fmakunbound (named "a3"))
+						(fmakunbound (list 'setf (car (list 'part))))
+						(print (list (reported (a3 1)) (reported #'a3) (reported #'(setf part)) (fboundp 'a3) (fboundp 'a4)))
+						(eval '(defun a3 (x) (list :evaluated x)))
+						(print (all))
+						""",
 				// The type-test fold (am.ik.wasm.WasmRefTypeFolder) decides the generic
 				// arithmetic's float/ratio/bignum arms from what the program can
 				// construct; a wrongly-folded arm answers WRONG, not with a trap. Every
