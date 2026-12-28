@@ -27097,8 +27097,13 @@ public final class LispMacroExpander {
 				own.initformSupplied() ? own.initform() : inherited.initform(),
 				own.initformSupplied() || inherited.initformSupplied(), List.copyOf(initargs),
 				own.initargSupplied() || inherited.initargSupplied(), List.copyOf(readers), List.copyOf(accessors),
-				"T".equals(own.type()) ? inherited.type() : own.type(), List.copyOf(writers), own.sharedCellVar(),
-				own.sharedCellInitform(), null);
+				isDefaultSlotType(own.type()) ? inherited.type() : own.type(), List.copyOf(writers),
+				own.sharedCellVar(), own.sharedCellInitform(), null);
+	}
+
+	/** Whether a slot specifier wrote no {@code :type} (the default {@code t}). */
+	private static boolean isDefaultSlotType(LispVal type) {
+		return type instanceof LispSymbol sym && "T".equals(sym.unqualifiedName());
 	}
 
 	/**
@@ -27386,7 +27391,7 @@ public final class LispMacroExpander {
 		LispVal initform = unboundMarker();
 		boolean initformSupplied = false;
 		List<String> initargs = new java.util.ArrayList<>();
-		String type = "T";
+		LispVal type = new LispSymbol("T");
 		List<String> readers = new java.util.ArrayList<>();
 		List<String> accessors = new java.util.ArrayList<>();
 		List<String> writers = new java.util.ArrayList<>();
@@ -27452,11 +27457,9 @@ public final class LispMacroExpander {
 					case ":TYPE" -> {
 						// Recorded for introspection only (the slot definitions; JSON
 						// serializers disambiguate a nil value by declared type); still a
-						// no-op for checking, like declare/the. A compound specifier is
-						// kept as t (lite) there; a driver call carries it as written.
-						if (optValue instanceof LispSymbol typeSym) {
-							type = plainTypeName(typeSym);
-						}
+						// no-op for checking, like declare/the. The specifier is kept as
+						// read -- its package and a compound form included.
+						type = optValue;
 						writtenType = optValue;
 					}
 					default -> {
@@ -62231,7 +62234,7 @@ public final class LispMacroExpander {
 		List<LispVal> row = new java.util.ArrayList<>(
 				List.of(new LispSymbol(slot.name()), ClosRegistry.symbolList(slot.initargs()),
 						slot.initformSupplied() ? closRegistry.writtenForm(slot.initform()) : LispNil.INSTANCE,
-						new LispSymbol(slot.type()), ClosRegistry.symbolList(readerNames)));
+						slot.type(), ClosRegistry.symbolList(readerNames)));
 		if (slot.sharedCellVar() != null) {
 			row.add(ClosRegistry.slotAllocation(slot));
 		}

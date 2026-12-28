@@ -1699,7 +1699,7 @@ public final class ClosRegistry {
 			LispVal initform = SLOT_DEFINITION_NAME.equals(name) && "TYPE".equals(slotName) ? LispTrue.INSTANCE
 					: LispNil.INSTANCE;
 			SlotSpec spec = new SlotSpec(slotName, slotName, initform, true, List.of(":" + slotName), true, List.of(),
-					List.of(), "T");
+					List.of(), new LispSymbol("T"));
 			slots.add(spec);
 			directSlots.add(spec);
 		}
@@ -1748,8 +1748,9 @@ public final class ClosRegistry {
 	 * package-stripped base name, the {@code :initform} expression AST, the
 	 * {@code :initarg} names (default: the slot-name keyword), the
 	 * {@code :reader}/{@code :accessor} function names declared on it, and the declared
-	 * {@code :type} (plain name; {@code "t"} when omitted -- still a no-op for checking,
-	 * but introspectable so serializers can disambiguate a nil value by declared type).
+	 * {@code :type} (the specifier as read, its package kept and a compound specifier as
+	 * is; the symbol {@code t} when omitted -- still a no-op for checking, but
+	 * introspectable so serializers can disambiguate a nil value by declared type).
 	 *
 	 * @param name the canonical slot symbol name
 	 * @param baseName the package-stripped slot name (constructor keywords use it)
@@ -1768,7 +1769,7 @@ public final class ClosRegistry {
 	 * re-fill after a {@code :before} hook) only ever fills DECLARED initargs
 	 * @param readers the {@code :reader} function names
 	 * @param accessors the {@code :accessor} function names (also setf places)
-	 * @param type the package-stripped {@code :type} option name ({@code "t"} if none)
+	 * @param type the declared {@code :type} specifier as read ({@code t} if none)
 	 * @param writers the {@code :writer} generic names, internal form: a
 	 * {@code (setf place)} writer is stored as its mangled {@code %setf-place} name (and
 	 * registers the place as a setf function), a symbol writer as itself -- both take the
@@ -1785,7 +1786,7 @@ public final class ClosRegistry {
 	 * knows only the initform
 	 */
 	public record SlotSpec(String name, String baseName, LispVal initform, boolean initformSupplied,
-			List<String> initargs, boolean initargSupplied, List<String> readers, List<String> accessors, String type,
+			List<String> initargs, boolean initargSupplied, List<String> readers, List<String> accessors, LispVal type,
 			List<String> writers, @Nullable String sharedCellVar, @Nullable LispVal sharedCellInitform,
 			@Nullable LispVal defaultInitarg) {
 
@@ -1829,10 +1830,10 @@ public final class ClosRegistry {
 		 * @param initargSupplied whether the source wrote an {@code :initarg}
 		 * @param readers the {@code :reader} function names
 		 * @param accessors the {@code :accessor} function names
-		 * @param type the package-stripped {@code :type} option name
+		 * @param type the declared {@code :type} specifier as read
 		 */
 		public SlotSpec(String name, String baseName, LispVal initform, boolean initformSupplied, List<String> initargs,
-				boolean initargSupplied, List<String> readers, List<String> accessors, String type) {
+				boolean initargSupplied, List<String> readers, List<String> accessors, LispVal type) {
 			this(name, baseName, initform, initformSupplied, initargs, initargSupplied, readers, accessors, type,
 					List.of(), null, null, null);
 		}
@@ -4675,7 +4676,7 @@ public final class ClosRegistry {
 		return newSeededInstance(
 				direct ? STANDARD_DIRECT_SLOT_DEFINITION_NAME : STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME,
 				new LispSymbol(slot.name()), initargs,
-				slot.initformSupplied() ? writtenForm(slot.initform()) : LispNil.INSTANCE, new LispSymbol(slot.type()),
+				slot.initformSupplied() ? writtenForm(slot.initform()) : LispNil.INSTANCE, slot.type(),
 				symbolList(readerNames), LispNil.INSTANCE, direct ? slotWriters(slot) : LispNil.INSTANCE,
 				slotAllocation(slot));
 	}

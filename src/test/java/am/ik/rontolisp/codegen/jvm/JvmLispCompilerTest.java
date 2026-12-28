@@ -789,6 +789,24 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun(program))
 			.isEqualTo("(T NIL CMM-P T (NAME AGE) (T INTEGER) ((:NAME) (:AGE)) (NAME AGE) "
 					+ "((AGE ZIP) (3 NIL) (NIL ((SETF Q-ZIP) SET-ZIP)) (NIL NIL NIL) ((:NAME) (:AGE)) (T NIL T NIL T T NIL) ((:CLASS :INSTANCE) (:CLASS :INSTANCE) :INSTANCE)))");
+		// A slot's :type is the type specifier as read, package kept: the type name's
+		// own package and a compound specifier answer as SBCL 2.2.9 does.
+		assertThat(compileAndRun("""
+				(asdf:load-system "closer-mop")
+				(defpackage :lib (:use :cl) (:intern #:t1))
+				(defpackage :app (:use :cl) (:import-from :lib #:t1))
+				(in-package :app)
+				(deftype t1 () 'integer)
+				(deftype t2 () 'integer)
+				(defclass c1 () ((s1 :type t1) (s2 :type t2) (s3 :type (or t2 null)) (s4 :type integer)))
+				(print (mapcar (lambda (slot)
+				                 (let ((type (closer-mop:slot-definition-type slot)))
+				                   (list (closer-mop:slot-definition-name slot) type
+				                         (eq type 't1) (eq type 't2)
+				                         (and (symbolp type) (package-name (symbol-package type))))))
+				               (closer-mop:class-direct-slots (find-class 'c1))))
+				""")).isEqualTo("((S1 T1 T NIL \"LIB\") (S2 T2 NIL T \"APP\") "
+				+ "(S3 (OR T2 NULL) NIL NIL NIL) (S4 INTEGER NIL NIL \"COMMON-LISP\"))");
 	}
 
 	@Test
