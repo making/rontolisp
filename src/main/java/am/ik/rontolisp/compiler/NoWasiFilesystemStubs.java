@@ -1,6 +1,7 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
@@ -8,10 +9,12 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Lowers the file-opening forms to call-time error stubs on a {@code --no-wasi} module,
@@ -58,6 +61,8 @@ public final class NoWasiFilesystemStubs {
 
 	private static final String STUB_SUFFIX = " requires WASI; a --no-wasi module has no filesystem";
 
+	private static final String IF_DOES_NOT_EXIST_KEYWORD = ":IF-DOES-NOT-EXIST";
+
 	/**
 	 * Rewrites every reachable file-opening form to its call-time stub.
 	 * @param program the resolved, flattened top-level forms
@@ -67,6 +72,63 @@ public final class NoWasiFilesystemStubs {
 		boolean userOpen = definesOpen(program);
 		return SymbolCensus.of(program)
 			.rewrite(program, form -> rewriteForm(form, userOpen), LispNames.WITH_OPEN_FILE, LispNames.OPEN);
+	}
+
+	/**
+	 * The program with the bodies of its {@code with-open-file} forms left out. No open
+	 * of the module succeeds, so none runs, and what such a body alone names is not the
+	 * program's: the front end asks ahead of its splices, which take in what the program
+	 * names -- a library's reader for clack's {@code (read in nil eof)}, whose own
+	 * {@code read} would hold the funcall-dispatch gate open past {@link #rewrite}. The
+	 * form itself stays, which that rewrite and the build's load-path warning
+	 * ({@link NoWasiLoadPathRefusals}) still read, and so does the body of an open that
+	 * may answer nil for a missing file, which a start-up run at compile time runs.
+	 * Packages are unresolved there: a bare name the package of its form reads as another
+	 * symbol is no such form.
+	 * @param program the top-level forms, user macros expanded
+	 * @return the rewritten program (the same list when nothing matched)
+	 */
+	public static List<LispVal> withoutBodies(List<LispVal> program) {
+		BitSet opening = SymbolCensus.of(program).placesHolding(LispNames.WITH_OPEN_FILE);
+		if (opening.isEmpty()) {
+			return program;
+		}
+		PackageResolver packages = new PackageResolver();
+		List<LispVal> out = new ArrayList<>(program);
+		for (int i = 0; i < opening.length(); i++) {
+			LispVal form = program.get(i);
+			packages.followReadPackageDirective(form);
+			if (opening.get(i) && !packages.currentPackageRereadsClName(LispNames.WITH_OPEN_FILE)) {
+				out.set(i, CallSiteWalk.walk(form, (cons, head) -> {
+					LispCons spec = openingSpec(cons, head);
+					return spec == null || mayAnswerNil(spec) ? null
+							: SourceProvenance.inherit(cons, listToCons(List.of(head, spec)));
+				}));
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Whether the open of a {@code (var path opts...)} may answer nil for a file that is
+	 * not there: its options hold an {@code :if-does-not-exist}, or a key that is no
+	 * literal.
+	 */
+	private static boolean mayAnswerNil(LispCons spec) {
+		List<LispVal> parts = spec.isProperList() ? spec.toList() : List.of();
+		for (int i = 2; i < parts.size(); i += 2) {
+			if (!(parts.get(i) instanceof LispSymbol key && key.isKeyword())
+					|| IF_DOES_NOT_EXIST_KEYWORD.equals(key.name())) {
+				return true;
+			}
+		}
+		return parts.isEmpty();
+	}
+
+	/** The {@code (var path opts...)} of a {@code with-open-file} form, or null. */
+	private static @Nullable LispCons openingSpec(LispCons cons, LispSymbol head) {
+		return LispNames.WITH_OPEN_FILE.equals(head.name()) && cons.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispCons spec && spec.cdr() instanceof LispCons ? spec : null;
 	}
 
 	/** Whether the program defines its own {@code (defun open ...)}. */
@@ -83,8 +145,7 @@ public final class NoWasiFilesystemStubs {
 
 	private static LispVal rewriteForm(LispVal val, boolean userOpen) {
 		return CallSiteWalk.walk(val, (cons, head) -> {
-			if (LispNames.WITH_OPEN_FILE.equals(head.name()) && cons.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispCons spec && spec.cdr() instanceof LispCons pathCell) {
+			if (openingSpec(cons, head) instanceof LispCons spec && spec.cdr() instanceof LispCons pathCell) {
 				// (with-open-file (var PATH opts...) body...) -> (progn PATH' (error
 				// ...)). The real form computes PATH, then opens -- which here can only
 				// fail -- so the body and the option values never run.

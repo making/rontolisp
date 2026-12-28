@@ -358,6 +358,28 @@ parameter; `open` left alone when the program defines its own `(defun open ...)`
 the `read`+`eval` inside clack's dead `%load-file` no longer drags the reader+eval runtimes into
 every Worker module (`.kb/optimize-dead-code-elimination.md`). WASM `--no-wasi` only.
 
+**The front end leaves the bodies out ahead of its splices** (`withoutBodies`, in `CompileFrontend.expand`
+right behind user-macro expansion). The splices take in what the program names: for the `(read in nil eof)`
+of that body the prelude brought its `read`, `%rd-feature` and `%read-from-string-full`, and
+`EvalReferences` a `#'read-from-string`, all of which name `read` past the rewrite. They held the
+funcall-dispatch gate open and `DeadTypeBranchPruner` declined, so clack's whole file loader stayed.
+
+- The `with-open-file` form stays without its body: the load-path warning and the rewrite read it.
+- **An open that may answer nil keeps its body** (`:if-does-not-exist`, or a key that is no literal): the
+  start-up run at compile time answers it nil and runs the body (`.kb/startup-image.md`; `localtime.lisp`).
+- Packages are unresolved there: `PackageResolver.currentPackageRereadsClName` tells a package's own
+  `with-open-file` apart.
+- Pinned by `NoWasiFilesystemStubsTest#withOpenFileKeepsItsPathAndDropsTheBodyItCouldNeverRun`.
+
+Raw / gzip -9, `--optimize=size`, 2026-12-28:
+
+| Worker | before | after |
+| --- | --- | --- |
+| hello-clack | 155,717 / 87,423 | 150,111 / 83,000 |
+| httpbin-clack | 160,928 / 90,463 | 155,581 / 86,109 |
+| hello-ningle | 588,919 / 287,393 | 583,648 / 286,131 |
+| httpbin (no such form) | 72,648 / 37,719 | the same bytes |
+
 **Non-call `open` positions** (measured 2026-12-22): `CallSiteWalk` already excludes binding
 lists and lambda lists, so `(let ((open nil)) ...)` and `(defun f (open) ...)` keep their binding
 and `(open ...)` inside them still stubs. Pinned by

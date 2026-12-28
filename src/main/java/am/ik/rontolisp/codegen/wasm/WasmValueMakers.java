@@ -47,6 +47,8 @@ final class WasmValueMakers {
 
 	private final Set<Integer> evaluators = new HashSet<>();
 
+	private final Map<Integer, Set<Integer>> reporters = new HashMap<>();
+
 	private Set<String> walked = Set.of();
 
 	private Set<Integer> tableReaders = Set.of();
@@ -82,6 +84,39 @@ final class WasmValueMakers {
 	 */
 	void note(int funcId) {
 		this.makers.computeIfAbsent(funcId, k -> new HashSet<>()).add(this.unit);
+	}
+
+	/**
+	 * Records that the open unit checks a count of arguments in the name of
+	 * {@code funcId}'s function: the shape it checks by carries the funcId, whether or
+	 * not anything makes that function's value.
+	 * @param funcId the funcId a wrong count's report is to name
+	 */
+	void noteReported(int funcId) {
+		this.reporters.computeIfAbsent(funcId, k -> new HashSet<>()).add(this.unit);
+	}
+
+	/**
+	 * The functions some unit checks a count in the name of.
+	 * @return their funcIds
+	 */
+	Set<Integer> reported() {
+		return this.reporters.keySet();
+	}
+
+	/**
+	 * The functions a function that is left checks a count in the name of.
+	 * @param kept the functions left, by module index
+	 * @return their funcIds
+	 */
+	Set<Integer> reported(IntPredicate kept) {
+		Set<Integer> reported = new HashSet<>();
+		this.reporters.forEach((funcId, units) -> {
+			if (units.stream().anyMatch(unit -> unit == UNATTRIBUTED || kept.test(unit))) {
+				reported.add(funcId);
+			}
+		});
+		return reported;
 	}
 
 	/**

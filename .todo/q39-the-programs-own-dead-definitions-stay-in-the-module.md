@@ -19,6 +19,11 @@ Measured 2026-12-27, raw / `gzip -9`:
 
 The Workers and `java/spring-di` are the same bytes either way.
 
+The last two on 2026-12-28, now that `_eval` goes where nothing reached evaluates: `(defun nobody (x) (load x))
+(defun h (x) x (* x 10)) (print (funcall (car (list 'h)) 3))` 196,220 / 99,975 (1,038 / 691 without NOBODY), the
+`--no-wasi` one 130,229 / 83,323 (4,138 / 2,204 without DEAD). What is left there is the printer the front end's gates
+bring in for the dead form.
+
 ## Plan
 
 1. Compile what is dead for what it says and ship the module without it. Two ways, each to be measured on

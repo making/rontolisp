@@ -105,7 +105,7 @@ final class WasmApplyCompiler {
 									|| fi.declaredArity() != null)
 							&& fi.funcId() < WasmRuntimeBuilder.ARITY_MAX_NAMED_FUNC_ID;
 					if (named) {
-						ctx.arityNamedCallees.add(fi.funcId());
+						ctx.valueMakers.noteReported(fi.funcId());
 					}
 					WasmRuntimeBuilder.emitArityShape(ctx.writer, required, fi.variadic(), named ? fi.funcId() : -1,
 							ctx.lateFuncIds);

@@ -5948,9 +5948,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Whether the finished module's function values are numbered from 0 once the ones
 		// nothing makes are gone (narrowLadders).
 		final boolean numbersValues = this.optimize.eliminatesDeadCode() && !this.rawCoreForTest;
-		// The built-in callees a guarded literal apply baked its funcId in for (see
-		// Ctx.arityNamedCallees), read below by the report.
-		Set<Integer> arityNamedCallees = new HashSet<>();
 		// Every literal spelling Pass 2 emits as a runtime value (see
 		// Ctx.spelledLiterals). Filled while the bodies are emitted, read below by the
 		// dispatch gate's name probes.
@@ -6101,7 +6098,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			.valueFuncIds(valueFuncIds)
 			.valueMakers(valueMakers)
 			.lateFuncIds(numbersValues)
-			.arityNamedCallees(arityNamedCallees)
 			.spelledLiterals(spelledLiterals)
 			.userSpelledLiterals(userSpelledLiterals)
 			.nextFuncId(nextFuncId)
@@ -7716,9 +7712,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// `unreachable` it was -- so a module that reports nothing is byte-identical,
 		// down to the five interned message pieces this does not add.
 		SortedMap<Integer, String> arityNamedFuncIds = this.emitsArityMessage
-				? arityOperatorFuncIds(defuns, dispatchableFuncIds, arityNamedCallees) : new TreeMap<>();
+				? arityOperatorFuncIds(defuns, dispatchableFuncIds, valueMakers.reported()) : new TreeMap<>();
 		SortedMap<Integer, DeclaredArityReport> arityDeclaredFuncIds = this.emitsArityMessage
-				? declaredArityFuncIds(functions, lambdaDecls, dispatchableFuncIds, arityNamedCallees)
+				? declaredArityFuncIds(functions, lambdaDecls, dispatchableFuncIds, valueMakers.reported())
 				: new TreeMap<>();
 		// The operator the eval runtime counts itself with no callee behind it (eval)
 		// gets an id of its own, which only the report's opening reads.
@@ -8255,6 +8251,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// The shape the arm that checks its own count reports through: eval, which no
 			// wrapper backs, named by the id the report reserved.
 			Map<String, Integer> countedIds = new HashMap<>();
+			int asking = valueMakers.enter(FUNC_EVAL);
 			for (String operator : WasmEvalRuntimeBuilder.SELF_COUNTED_OPERATORS) {
 				int funcId = -1;
 				for (Map.Entry<Integer, String> named : arityNamedFuncIds.entrySet()) {
@@ -8268,7 +8265,11 @@ public final class WasmLispCompiler implements LispCompiler {
 					}
 				}
 				countedIds.put(operator, funcId);
+				if (funcId >= 0) {
+					valueMakers.noteReported(funcId);
+				}
 			}
+			valueMakers.open(asking);
 			WasmEvalRuntimeBuilder.CountChecks counts = new WasmEvalRuntimeBuilder.CountChecks(arityChkIndex,
 					countedIds, numbersValues);
 			envLookupBody = WasmEvalRuntimeBuilder
@@ -11729,6 +11730,21 @@ public final class WasmLispCompiler implements LispCompiler {
 			SortedMap<Integer, StringTable.StringEntry> funNames, WasmFunctionNames.Emitted nameRows,
 			java.util.function.@Nullable IntFunction<byte[]> funcref,
 			java.util.function.Supplier<byte[]> otherSpellingIntern, int dataBase) {
+
+		/**
+		 * These tables in a module where a wrong count's shape can name only some
+		 * callees.
+		 * @param carried the funcIds one can carry
+		 * @return the tables, whose report names no other callee
+		 */
+		ValueTables reporting(Set<Integer> carried) {
+			Set<Integer> named = new java.util.TreeSet<>(this.reported);
+			named.retainAll(carried);
+			return new ValueTables(this.funcIds, this.defuns, named,
+					this.report != null ? this.report.over(named) : null, this.frames, this.funNames, this.nameRows,
+					this.funcref, this.otherSpellingIntern, this.dataBase);
+		}
+
 	}
 
 	/**
@@ -11783,7 +11799,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<RegistryRow> registryRows, RowSpellings rowSpellings, List<DefunDecl> defuns,
 			List<LambdaInfo> lambdaDecls, StringTable stringTable, ValueTables tables,
 			Map<Integer, byte[]> unevaluated) {
-		if (ladders.isEmpty() && registryRows.isEmpty() && unevaluated.isEmpty()) {
+		if (ladders.isEmpty() && registryRows.isEmpty() && unevaluated.isEmpty() && tables.reported().isEmpty()) {
 			Map<Integer, byte[]> rebuilt = new HashMap<>();
 			if (rowSpellings.holdsTakingOther(valueMakers, unit -> true)) {
 				rebuilt.put(FUNC_INTERN_SYM, tables.otherSpellingIntern().get());
@@ -11880,7 +11896,12 @@ public final class WasmLispCompiler implements LispCompiler {
 				routes.add(ladder.arity());
 			}
 		}
-		WasmFunctionNames names = names(live, deadRows, reachedFunctions.contains(FUNC_FUN_NAME), tables);
+		// The shape of a wrong count carries a value left, or a callee some function left
+		// checks a count in the name of: the report names no other.
+		Set<Integer> carried = valueMakers.reported(reachedFunctions::contains);
+		carried.addAll(live);
+		ValueTables left = tables.reporting(carried);
+		WasmFunctionNames names = names(live, deadRows, reachedFunctions.contains(FUNC_FUN_NAME), left);
 		WasmValueNumbers numbers = names.numbers();
 		// The numbers left are what the size levels' table is indexed by.
 		boolean tabled = this.optimize.prefersSizeOverSpeed() && am.ik.wasm.WasmKeyedCallees.fits(live.size());
@@ -11907,9 +11928,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			throw new IllegalStateException("a narrowed dispatch ladder interned a string the full one did not");
 		}
 		if (otherSpellings) {
-			rebuilt.put(FUNC_INTERN_SYM, tables.otherSpellingIntern().get());
+			rebuilt.put(FUNC_INTERN_SYM, left.otherSpellingIntern().get());
 		}
-		return numberValues(coreModule, live, rebuilt, names, stringTable, tables, tabled);
+		return numberValues(coreModule, live, rebuilt, names, stringTable, left, tabled);
 	}
 
 	// The names of the functions left, and with them the numbers of the values left: the
@@ -15677,14 +15698,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean namesArityOperators;
 
 		/**
-		 * The built-in callees a guarded literal {@code (apply #'f ... list)} baked its
-		 * funcId into the shape for: the report names their operator even when nothing
-		 * makes them dispatchable. One mutable set shared by every {@code Ctx}, like
-		 * {@link #valueFuncIds}.
-		 */
-		Set<Integer> arityNamedCallees = new HashSet<>();
-
-		/**
 		 * The number of emitted defun bodies -- the defuns LIST size, one module function
 		 * per definition. NOT {@link #functions}{@code .size()}: that map holds one entry
 		 * per NAME, so a redefined defun (fast-http redefines 11 struct readers) makes it
@@ -16360,7 +16373,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.extraDispatchFuncBase = builder.extraDispatchFuncBase;
 			this.arityChkFuncIndex = builder.arityChkFuncIndex;
 			this.namesArityOperators = builder.namesArityOperators;
-			this.arityNamedCallees = builder.arityNamedCallees;
 			this.litStageFuncIndex = builder.litStageFuncIndex;
 			this.undefinedFunctionFuncIndex = builder.undefinedFunctionFuncIndex;
 			this.symfuncrefFuncIndex = builder.symfuncrefFuncIndex;
@@ -16600,8 +16612,6 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private boolean namesArityOperators;
 
-			private Set<Integer> arityNamedCallees = new HashSet<>();
-
 			private int litStageFuncIndex = -1;
 
 			private int undefinedFunctionFuncIndex = -1;
@@ -16799,7 +16809,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.extraDispatchFuncBase = proto.extraDispatchFuncBase;
 				this.arityChkFuncIndex = proto.arityChkFuncIndex;
 				this.namesArityOperators = proto.namesArityOperators;
-				this.arityNamedCallees = proto.arityNamedCallees;
 				this.litStageFuncIndex = proto.litStageFuncIndex;
 				this.undefinedFunctionFuncIndex = proto.undefinedFunctionFuncIndex;
 				this.functionCells = proto.functionCells;
@@ -17273,11 +17282,6 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder namesArityOperators(boolean namesArityOperators) {
 				this.namesArityOperators = namesArityOperators;
-				return this;
-			}
-
-			Builder arityNamedCallees(Set<Integer> arityNamedCallees) {
-				this.arityNamedCallees = arityNamedCallees;
 				return this;
 			}
 
