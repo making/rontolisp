@@ -474,9 +474,9 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   | httpbin-clack | 167,036 / 93,493 | 166,982 / 93,584 |
   | spring-di | 1,033,206 / 625,236 | 1,033,099 / 625,011 |
 
-  Of 669 ci-spec programs at `--optimize`, the 450 that spell a condition's operator and every fifth
-  of the rest, 415 are smaller and none larger, 49,841,128 -> 49,701,623 B raw, 104,336 of it the
-  data pack's floor.
+  Of 888 of the 1,545 ci-spec programs at `--optimize`, the 450 that spell a condition's operator
+  among them, 498 are smaller and none larger, 56,180,774 -> 56,033,487 B raw, most of it the data
+  pack's floor; of the other 35 modules of `size-report/measure.sh` 22 are, and none larger.
 - **wasm-GC's "handlers ran" payload** is a cons opening on nil (`WasmErrorCompiler.emitSaysHandlersRan`):
   the initarg list is a cons too, opening on its type.
 - **Deliberate differences**:
