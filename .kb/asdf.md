@@ -1039,9 +1039,14 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   - **The one hook that is not cosmetic**: rove sets `*last-suite-report*` only in `call-with-suite`,
     which **`rove:run-suite` does not** reach; the prologue's `(defmethod rove:invoke-reporter :after
     ...)` sets it (`invoke-reporter` is the funnel EVERY entry point crosses). Without it the runner
-    re-runs the tests (`RoveTestCommandE2eTest`'s `containsOnlyOnce("Summary:")`). The prologue also
-    REPLACES `rove:run-suite` (same specializer), since rove's hard-codes `:spec` and `-r dot` would
-    silently do nothing.
+    re-runs the tests (`RoveTestCommandE2eTest`'s `containsOnlyOnce("Summary:")`). An `:around` on
+    `rove:run-suite` hands it `*default-reporter*`, since rove's method hard-codes `:spec` and `-r dot`
+    would silently do nothing; not a replacement, which would drop what a release adds to the method
+    (snapshots, suite collection).
+  - **No report depends on who runs the tests**: from the 2026-12-26 dist on, `*default-reporter*` is
+    `:auto`, which only `rove:run` resolves (`:quiet` under `CLAUDECODE=1` and other agents' variables)
+    and which names no reporter anywhere else; without `-r` the prologue puts `:spec` in its place.
+    Pinned over a copy of the vendored rove with that default (`RoveTestCommandE2eTest.environmentRove`).
   - **Deliberate divergences from `rove.ros`**: failure exits **1**, not `-1` (the 8-bit mask makes 255);
     no `COVERAGE`; stdout NOT swallowed (on the `run-suite` path that would swallow the REPORT — **if rove
     ever moves the `*standard-output*` rebinding into `run-suite-tests`, the swallow becomes safe**); a
