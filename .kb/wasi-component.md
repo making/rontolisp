@@ -211,7 +211,10 @@ The names alone were 3,180 octets of http-handler and are 99.
   then waits where it is** (`AHEAD_MOST`): 60,000,000 octets written at once to a client taking
   12,000,000 a second made a request beside it 2.95 s late (4.43 waiting in the wrapper), and none
   once 16 MiB were left; peak RSS 101 MB for 33. A caller that awaits the writer's answer holds
-  neither (Clack's writer answers the future: `.kb/http-server.md`).
+  neither (Clack's writer answers the future: `.kb/http-server.md`). **Trap**: a client that takes
+  nothing until that caller is done waits for ever unless the sockets hold the rest. On loopback they
+  hold 2.6 to 5.5 MB by default (2026-12-28), so 20,000,000 octets and one more call hung 2 of 51 runs,
+  and each of 3 under a 512 KB `tcp_wmem`/`tcp_rmem`; 16,000,000 hung none of 62 and 38.
 - **Not taken: Java's `write0` as a wait of a coroutine** (measured 2026-12-23, components at
   `--optimize`, raw / gzip): every method that reaches a write becomes one, +5,070 / +1,520
   (hello-config) to +15,834 / +3,846 (guestbook), spin-postgres +89,865 / +19,252 (8.5%), and
