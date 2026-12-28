@@ -6204,6 +6204,12 @@ public final class WasmLispCompiler implements LispCompiler {
 				: null;
 		ctxBuilder.fdlibmUsed(fdlibmUsed).complexBlock(complexBlock);
 
+		// The names of the cells behind one another, in the order of their definitions,
+		// ahead of what interns some of them alone: a %restore-compiled-definition names
+		// the ones it takes by the stretch they fill. For good, as _fc_publish's rows
+		// intern them.
+		functionCellGlobals.keySet().forEach(stringTable::addString);
+
 		// Passes 2a-2c emit function BODIES, and a body is the only consumer of a string
 		// it interns (an i32.const the tree shaker can see). Everything interned outside
 		// this window ends up somewhere the shaker cannot follow -- a word in the

@@ -1,5 +1,6 @@
 package am.ik.rontolisp.codegen.wasm;
 
+import java.util.Comparator;
 import java.util.List;
 
 import am.ik.rontolisp.ClosRegistry;
@@ -15,6 +16,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.OperatorFunctions;
+import am.ik.rontolisp.compiler.RedefinedDefuns;
 import am.ik.rontolisp.compiler.RuntimeFunctionNames;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -463,27 +465,41 @@ final class WasmSymbolApiCompiler {
 	}
 
 	/**
-	 * {@code (%restore-compiled-definition name)}: what a top-level {@code defun} of a
-	 * name with a cell leaves where it stood: a binding a write made goes, so the
-	 * compiled definition answers from here on ({@link WasmFunctionCells}). One read of
-	 * the cell where none did. Answers nil.
+	 * {@code (%restore-compiled-definition 'name...)}: what the top-level {@code defun}s
+	 * of names with a cell leave behind them: the bindings writes made of them go, so the
+	 * compiled definitions answer from here on ({@link WasmFunctionCells}). A call for
+	 * each stretch of static data the names fill: one, where nothing else interned any of
+	 * them first. Answers nil.
 	 */
 	static void compileRestoreCompiledDefinition(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		LispCons quote = (LispCons) ((LispCons) cons.cdr()).car();
-		String name = ((LispSymbol) ((LispCons) quote.cdr()).car()).name();
-		ctx.writer.write(Instruction.GET_GLOBAL);
-		ctx.writer.writeUnsignedLeb128(java.util.Objects.requireNonNull(ctx.functionCells.get(name)));
-		ctx.writer.write(Instruction.REF_IS_NULL);
-		ctx.writer.write(Instruction.I32_EQZ);
-		ctx.writer.write(Instruction.IF, 0x40);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(ctx.stringTable.addString(name).offset());
+		List<WasmLispCompiler.StringTable.StringEntry> names = RedefinedDefuns.restoredNames(cons)
+			.stream()
+			.map(ctx.stringTable::addString)
+			.sorted(Comparator.comparingInt(WasmLispCompiler.StringTable.StringEntry::offset))
+			.toList();
+		int from = 0;
+		int end = 0;
+		for (WasmLispCompiler.StringTable.StringEntry name : names) {
+			if (name.offset() != end) {
+				restoreCompiledDefinitions(from, end, ctx);
+				from = name.offset();
+			}
+			// The empty name lies at the address of what follows it.
+			end = name.offset() + Math.max(1, name.length());
+		}
+		restoreCompiledDefinitions(from, end, ctx);
 		emitNil(ctx);
-		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(ctx.functionCellRestore);
-		ctx.writer.write(Instruction.DROP);
-		ctx.writer.write(Instruction.END);
-		emitNil(ctx);
+	}
+
+	private static void restoreCompiledDefinitions(int from, int end, WasmLispCompiler.Ctx ctx) {
+		if (from < end) {
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(from);
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(end - from);
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(ctx.functionCellRestore);
+		}
 	}
 
 	/**

@@ -171,8 +171,10 @@ final class WasmFunctionCells {
 		if (this.globals.isEmpty()) {
 			return;
 		}
-		// _fc_restore, and each segment of _fc_publish: (off, binding) -> nil
-		for (int i = 0; i <= this.publishSegments; i++) {
+		// _fc_restore: (from, length) -> ()
+		type.accept(WasmLispCompiler.TYPE_WRITE_STR);
+		// each segment of _fc_publish: (off, binding) -> nil
+		for (int i = 0; i < this.publishSegments; i++) {
 			type.accept(WasmLispCompiler.TYPE_ENV_LOOKUP);
 		}
 		for (Shape shape : this.shapes) {
@@ -214,33 +216,33 @@ final class WasmFunctionCells {
 	}
 
 	/**
-	 * {@code _fc_restore(off, _)}: the name's binding is gone from the alist and from its
-	 * cell, so its compiled definition answers again.
+	 * {@code _fc_restore(from, length)}: the bindings of the names in the {@code length}
+	 * bytes of static data from {@code from} on leave the alist and their cells, so the
+	 * compiled definitions answer again. Names that lie one behind another need no table
+	 * this way, and nothing written ends it at once.
 	 */
 	private byte[] restoreBody() {
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
-		final int OFF = 0, NODE = 2, PREVIOUS = 3, NAME = 4;
+		final int FROM = 0, LENGTH = 1, OFF = 2, NODE = 3, PREVIOUS = 4, NAME = 5;
+		w.write(2);
 		w.write(1);
+		w.write(Type.I32);
 		w.write(3);
 		w.writeRefType(true, Type.EQ);
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_FENV);
 		set(w, NODE);
-		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
 		get(w, NODE);
 		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
 		// name = car(car(node))
 		get(w, NODE);
 		consField(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(0);
+		consField(w, 0);
 		set(w, NAME);
 		get(w, NAME);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -252,14 +254,27 @@ final class WasmFunctionCells {
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
 		w.writeUnsignedLeb128(0);
-		get(w, OFF);
-		w.write(Instruction.I32_EQ);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(OFF);
+		get(w, FROM);
+		w.write(Instruction.I32_SUB);
+		get(w, LENGTH);
+		w.write(Instruction.I32_LT_U);
 		w.write(Instruction.IF, 0x40);
+		get(w, OFF);
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(publishIndex());
+		w.write(Instruction.DROP);
+		// node = cdr(node), which the node before it is linked to
+		get(w, NODE);
+		consField(w, 1);
+		set(w, NODE);
 		get(w, PREVIOUS);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		get(w, NODE);
-		consField(w, 1);
 		w.write(Instruction.SET_GLOBAL);
 		w.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_FENV);
 		w.write(Instruction.ELSE);
@@ -267,13 +282,12 @@ final class WasmFunctionCells {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
 		get(w, NODE);
-		consField(w, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(1);
 		w.write(Instruction.END);
 		w.write(Instruction.BR);
-		w.writeUnsignedLeb128(3);
+		w.writeUnsignedLeb128(2);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 		get(w, NODE);
@@ -284,12 +298,6 @@ final class WasmFunctionCells {
 		w.write(Instruction.BR);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.END);
-		w.write(Instruction.END);
-		get(w, OFF);
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ);
-		w.write(Instruction.RETURN_CALL);
-		w.writeUnsignedLeb128(publishIndex());
 		w.write(Instruction.END);
 		return out.toByteArray();
 	}
