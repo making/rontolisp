@@ -495,8 +495,7 @@ final class WasmSymbolApiCompiler {
 		if (from < end) {
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(from);
-			ctx.writer.write(Instruction.I32_CONST);
-			ctx.writer.writeSignedLeb128(end - from);
+			WasmEmitHelper.number(ctx, end - from);
 			ctx.writer.write(Instruction.CALL);
 			ctx.writer.writeUnsignedLeb128(ctx.functionCellRestore);
 		}
