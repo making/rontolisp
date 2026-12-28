@@ -204,7 +204,19 @@ segment as one active segment per surviving run, **each at the address it alread
   `spring-di` at size 1,799,875 -> 1,799,615, the size report's `zlib` -32 (optimize and size),
   `httpbin` -55, `httpbin-component` -47; the other Java Workers, the size report's other rows
   and the ci-spec corpus as one program (optimize, size) the same bytes. Pinned:
-  `WasmTreeShakerTest#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`.
+  `WasmTreeShakerTest#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`, which pins the next as well.
+- **Nor is a number** (2026-12-28): what an order comparison, a product, a quotient, a mask, a shift
+  or a rotate takes (`WasmSections.takesNumber`), and one handed to a call that is written as a number
+  (`WasmEmitHelper.number`: the shape `_arr_check_rank` takes, a class run's span). An address is
+  added to, subtracted from or told equal; no emitter orders one against a table's. The shape is
+  `given | operatorId << 8`, an address in any small module: 8,703 held 13 dead bytes of the httpbin
+  Worker, and a dead report of 95 once the strings before it were 40 bytes fewer, so a module of 327 B
+  less code and data was 50 larger. **An emitter that hands a call a number of 256 and up says so by
+  `WasmEmitHelper.number`**: what the number holds changes with every string before it. Only there:
+  it is longer until `shorten`, and the inliner moves no body over 64 B (a span in front of its
+  `i32.lt_u` written so kept three programs of 669 from a move). Left in spring-di: 12 ranges, 260 B,
+  held by a literal's length (`_lit_init`), an operand of `add` or `sub`, or a number handed to a
+  call; none in the other programs of `error-handling.md`'s table.
 - **A cut of fewer bytes than the segment it would open costs is written as zeros**
   (`rebuildDataSection`, 2026-12-22): the run before it goes on through the cut, by the exact
   bytes of the two shapes (flags, address, length: 6-8 B a segment; a tie splits). The memory
@@ -3027,7 +3039,8 @@ their own, and no program sees a number (`#<function NAME>`).
   **Trap: a number counted from 0 is the address of a cell or of a string**, which the shake keeps
   for any body that could address it: numbers resolved to their short form in front of it kept the
   Workers' `__ronto_seed_random`. So `resolve` leaves them long, the shake's scan takes a long one
-  for no address (`WasmSections.scanInstr`), and `shorten` follows the shake.
+  for no address (`WasmSections.scanInstr`), and `shorten` follows the shake. A number known from
+  the start is told so too (`writeNumber`), in two bytes more: by them `resolve` maps it to nothing.
 - **A report's shape has sixteen bits for the number** (`ARITY_MAX_NAMED_FUNC_ID`): where the
   values and the functions a report names are more, the latter come first, and a name's place is no
   longer its function's number.

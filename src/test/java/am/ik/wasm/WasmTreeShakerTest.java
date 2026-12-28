@@ -124,7 +124,9 @@ class WasmTreeShakerTest {
 		// constant boxed at once (ref.i31) is a value, no address: it pins nothing even
 		// under observation -- a dispatch's fixnum held the 808 dead bytes of a packed
 		// literal of `mvcfn`'s Worker the day its strings moved 32 bytes. Nor does a
-		// number of something the module holds, a late constant until shorten.
+		// number of something the module holds, a late constant until shorten, one known
+		// from the start (the shape `aref` checks its array for held a 95 B report in
+		// `httpbin`'s), or one an address is never computed with.
 		byte[] unrelated = bodyCiting(100); // live, and equal to the blob's base by
 											// chance
 		byte[] reader = bodyCiting(100);
@@ -141,10 +143,23 @@ class WasmTreeShakerTest {
 		assertThat(dataSectionText(WasmTreeShaker.shake(module(bodyBoxing(100), reader, false), List.of(), observed)))
 			.as("observation: the same constant boxed as a fixnum pins nothing")
 			.doesNotContain("ABCD");
-		assertThat(
-				dataSectionText(WasmTreeShaker.shake(module(bodyNumbering(100), reader, false), List.of(), observed)))
+		assertThat(dataSectionText(WasmTreeShaker
+			.shake(module(bodyPushing(w -> WasmLateConstants.write(w, 100)), reader, false), List.of(), observed)))
 			.as("observation: a number the compiler gives last pins nothing")
 			.doesNotContain("ABCD");
+		assertThat(dataSectionText(WasmTreeShaker.shake(
+				module(bodyPushing(w -> WasmLateConstants.writeNumber(w, 100)), reader, false), List.of(), observed)))
+			.as("observation: nor does one written as a number")
+			.doesNotContain("ABCD");
+		for (int op : new int[] { Instruction.I32_EQ, Instruction.I32_ADD, Instruction.I32_SUB, Instruction.I32_LT_S,
+				Instruction.I32_GE_U, Instruction.I32_MUL, Instruction.I32_REM_U, Instruction.I32_AND,
+				Instruction.I32_SHL, Instruction.I32_ROTR }) {
+			boolean ofAnAddress = op == Instruction.I32_EQ || op == Instruction.I32_ADD || op == Instruction.I32_SUB;
+			assertThat(dataSectionText(WasmTreeShaker.shake(module(bodyPushing(
+					w -> w.write(Instruction.I32_CONST, 1, Instruction.I32_CONST).writeSignedLeb128(100).write(op)),
+					reader, false), List.of(), observed))
+				.contains("ABCD")).as("observation: the operand of 0x%x", op).isEqualTo(ofAnAddress);
+		}
 		// A global initialized with it does while a surviving body reads the global.
 		java.util.function.Consumer<GlobalDef> initialized = globals -> globals.addGlobal(Type.I32, Mutability.CONST,
 				w -> w.write(Instruction.I32_CONST).writeSignedLeb128(100));
@@ -184,11 +199,11 @@ class WasmTreeShakerTest {
 		return body.toByteArray();
 	}
 
-	private static byte[] bodyNumbering(int number) {
+	private static byte[] bodyPushing(java.util.function.Consumer<WasmWriter> push) {
 		ByteArrayOutputStream body = new ByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		w.write(0); // no locals
-		WasmLateConstants.write(w, number);
+		push.accept(w);
 		w.write(Instruction.DROP);
 		w.write(Instruction.END);
 		return body.toByteArray();

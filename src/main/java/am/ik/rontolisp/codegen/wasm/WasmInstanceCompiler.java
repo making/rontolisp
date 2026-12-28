@@ -584,7 +584,7 @@ final class WasmInstanceCompiler {
 				getLocal(ctx, objSlot);
 				i32Const(ctx, run.start());
 				if (run.span() > 0) {
-					i32Const(ctx, run.span());
+					WasmEmitHelper.number(ctx, run.span());
 				}
 				ctx.writer.write(Instruction.CALL);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE
