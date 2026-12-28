@@ -122,6 +122,7 @@ final class WasmEvalRuntimeBuilder {
 	 * {@code (setf name)} functions
 	 * @param namesFunctions whether a {@code function} asks for the form of what it names
 	 * ({@link LispNames#EVAL_FUNCTION_NAMED})
+	 * @param localSetf whether a form can bind a local {@code (setf name)} function
 	 * @param dispatched the built-ins the program defines a method on
 	 * ({@code ShadowedBuiltins.runTimeNames}): a call of one reaches the registry, past
 	 * any arm of its name
@@ -130,10 +131,10 @@ final class WasmEvalRuntimeBuilder {
 			boolean macroPlaces, boolean specialLet, boolean specialLambda, boolean defunLambda, boolean malformed,
 			int dotted, int listEnd, boolean orderedStores, boolean localFunctions, boolean localMacros,
 			boolean symbolMacros, boolean globalSymbolMacros, boolean setfForms, boolean namesFunctions,
-			java.util.Set<String> dispatched) {
+			boolean localSetf, java.util.Set<String> dispatched) {
 
 		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, -1, -1,
-				false, false, false, false, false, false, false, java.util.Set.of());
+				false, false, false, false, false, false, false, false, java.util.Set.of());
 
 		/**
 		 * What the arm answering {@code op} without asking the registry compares the
@@ -1373,7 +1374,10 @@ final class WasmEvalRuntimeBuilder {
 		}
 		// non-symbol designator (a lambda form): evaluate it, or the form of the function
 		// it names
-		if (hooks.namesFunctions()) {
+		if (hooks.localSetf()) {
+			emitCallRegistered(w, off.of(LispNames.EVAL_FUNCTION_NAMED_IN), identityHash, ACC, ENV);
+		}
+		else if (hooks.namesFunctions()) {
 			emitCallRegistered(w, off.of(LispNames.EVAL_FUNCTION_NAMED), identityHash, ACC);
 		}
 		else {
@@ -2651,7 +2655,11 @@ final class WasmEvalRuntimeBuilder {
 			emitStoreFormReturn(w, off.of(LispNames.EVAL_MACRO_PLACE), identityHash, FIELD, ENV, TARGET, PLACE, VALUE,
 					ENV);
 		}
-		if (hooks.setfForms()) {
+		if (hooks.localSetf()) {
+			emitStoreFormReturn(w, off.of(LispNames.EVAL_LOCAL_SETF_FORM), identityHash, FIELD, ENV, TARGET, OP, TMP,
+					VALUE, ENV);
+		}
+		else if (hooks.setfForms()) {
 			emitStoreFormReturn(w, off.of(LispNames.EVAL_SETF_FORM), identityHash, FIELD, ENV, TARGET, OP, TMP, VALUE);
 		}
 

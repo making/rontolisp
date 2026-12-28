@@ -72,10 +72,11 @@ Consequences that must hold:
   (`LispMacroExpander.definesFunction`): a package's own `compile` must not drop `cl:compile`.
   ci-spec `a-package-of-its-own-compile-keeps-cls`.
 
-**`quote` is the one name that stays `cl`'s** in such a package (a `:shadow` still wins): the passes
-ahead of the resolver spell it bare wherever they run. Cost: a package's own function `quote`, and
-`pkg::quote` is another symbol than the token (`(cl:let ((pkg::quote 6)) quote)` finds no binding).
-`in-package` and `defpackage` likewise go by member name: a bare `(in-package :x)` works there, where
+**`quote` is no exception**: the token is the package's own, `(quote x)` in form position included
+(SBCL 2.2.9), and `cl`'s is what `'x` and a backquote hold, the reader's symbol. So a pass ahead of the
+resolver writes `ReaderSymbols.QUOTE`, never a new symbol of that name, and one that tells a quote by
+its head's member name asks `LispNames.isQuote(LispSymbol)`, bare or `cl:`-qualified: `P::QUOTE` is a
+call. `in-package` and `defpackage` do go by member name: a bare `(in-package :x)` works there, where
 SBCL calls an undefined function. A package function (`export`, `shadow`) does not: "Directives
 consumed at read/compile time".
 
@@ -477,6 +478,12 @@ same, so it runs three times: where `LoadInliner` reads a form (its own passes m
   `LispSymbol.unqualifiedName()` takes `P::BOUNDP` for `boundp`.
 - It follows the literal directives in order (`followReadPackageDirective`). A used package it has no
   definition of (a macro's, a WIT interface's) reads as `cl` there, and an import from one is skipped.
+- **What a call ahead of a form does to the packages it learns from the macro pass**: a macro may
+  expand to `(in-package :cl-user)` in a package without `cl`, where the `defmacro` behind it was read
+  as `P::DEFMACRO`. `readAhead` keeps the form as the source spells it, and the macro-time pass takes
+  that one at the form's turn when a name in it reads otherwise in its own resolver (`asReadIn`). The
+  passes ahead of the macros still see the first reading: a `load` or `require` behind such a call is
+  none to `LoadInliner` and stays a run-time call.
 - What relies on it: the splices of json, url, linalg, vec, torch, tokenizer, safetensors, gguf, geom, metal,
   scene, appkit, objc, ffi, usocket, the async / fetch / socket / TLS bridges of the component target, and
   `load-system` / `quickload` in a package that uses `asdf` / `ql`.
@@ -487,7 +494,9 @@ Pinned by ci-spec `a-library-spliced-by-name-however-a-package-reaches-it`,
 `PackageResolverTest#theCompilePathsReadKnowsTheLiteralPackagesAheadOfAToken`,
 `JvmLispCompilerTest#compileAndRunBuiltinNicknamesTriggerLibrarySplice` (`use-package` in `cl-user`, a
 definition of the program's own under a library's name),
-`LoadInlinerTest#inlineDefsystemIsConsumedAndRegisteredForALaterLoadSystem`.
+`LoadInlinerTest#inlineDefsystemIsConsumedAndRegisteredForALaterLoadSystem`,
+`UserMacroExpanderTest#aPackageDirectiveAMacroExpandsToGovernsTheFormsAfterIt`, ci-spec
+`export-and-unexport`.
 
 ## `in-package` that is not a top-level form
 Switches when it runs, on every backend. Interpreter: `rareOperatorExpansion` -> `resolve`

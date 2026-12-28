@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
 
@@ -59,7 +60,7 @@ final class NoGcInternalForms {
 				case LispNames.STRING_CONCAT -> {
 					List<LispVal> rewritten = new ArrayList<>();
 					rewritten.add(new LispSymbol(LispNames.CONCATENATE));
-					rewritten.add(list(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.STRING)));
+					rewritten.add(list(ReaderSymbols.QUOTE, new LispSymbol(LispNames.STRING)));
 					for (LispVal part : parts.subList(1, parts.size())) {
 						rewritten.add(normalize(part, exact));
 					}

@@ -2464,13 +2464,13 @@ class RontoLispCliTest {
 		// back in. In one that does not use cl, or shadows a name of it, a lowering's
 		// IF and a nil the source spelled cl:nil would be the package's own symbols:
 		// the form is not lowered, and nil and the reader's own list print cl:
-		// qualified -- and a list of two a quote of the source's heads prints whole,
-		// since the abbreviation is the reader's own quote. In a package that reads
-		// cl's names the lowering stands, and an internal name it quotes ('%readtable
-		// under with-standard-io-syntax) prints cl:: qualified, the instance type and
-		// not the package's symbol. A cl-user symbol whose name has no bare spelling
-		// (the empty name, a name holding a colon) prints as a bare one does, and is
-		// spelled with its package there: bare, it read back as the package's own.
+		// qualified, where the abbreviation 'x stays the reader's own quote. In a
+		// package that reads cl's names the lowering stands, and an internal name it
+		// quotes ('%readtable under with-standard-io-syntax) prints cl:: qualified, the
+		// instance type and not the package's symbol. A cl-user symbol whose name has no
+		// bare spelling (the empty name, a name holding a colon) prints as a bare one
+		// does, and is spelled with its package there: bare, it read back as the
+		// package's own.
 		String sections = """
 				(defpackage :a99nocl (:use))
 				(in-package :a99nocl)
@@ -2478,6 +2478,8 @@ class RontoLispCliTest {
 				(cl:print (f 1))
 				(cl:print (cl:let ((quote 6)) quote))
 				(cl:print (cl:eq (cl:car '(quote x)) 'quote))
+				(cl:defun quote (x) (cl:list :mine x '(quote x) ''x 'cl:quote))
+				(cl:print (quote 7))
 				(cl:in-package :cl-user)
 				(defpackage :a99io (:use :cl))
 				(in-package :a99io)
@@ -2492,13 +2494,15 @@ class RontoLispCliTest {
 				(print (when 6 7))
 				""";
 		String sectionsRan = runCli("", "-e", sections);
-		assertThat(sectionsRan).contains("(1 COMMON-LISP:NIL (A 1) :Y)\n6\nCOMMON-LISP:T\n")
+		assertThat(sectionsRan)
+			.contains("(1 COMMON-LISP:NIL (A 1) :Y)\n6\nCOMMON-LISP:T\n(:MINE 7 (QUOTE X) 'X COMMON-LISP:QUOTE)\n")
 			.contains("((:MINE 1) 3 5)")
 			.contains("(COMMON-LISP-USER::|| COMMON-LISP-USER::|a:b|)");
 		String sectionsDump = runCli("", "-e", sections, "--dump-ir");
 		assertThat(sectionsDump).contains("(CL:LIST X CL:NIL (CL:LIST 'A X) (CL:IF (CL:AND X CL:T) :Y :N))")
-			.contains("(CL:LET ((QUOTE 6)) QUOTE)")
-			.contains("(CL:EQ (CL:CAR '(QUOTE X)) 'QUOTE)")
+			.contains("(CL:LET ((A99NOCL::QUOTE 6)) A99NOCL::QUOTE)")
+			.contains("(CL:EQ (CL:CAR '(A99NOCL::QUOTE X)) 'A99NOCL::QUOTE)")
+			.contains("(CL:LIST :MINE X '(A99NOCL::QUOTE X) ''X 'CL:QUOTE)")
 			.contains("(%OBJ-NEW 'CL::%READTABLE ")
 			.contains("(PRINT (LIST 'COMMON-LISP-USER::|| 'COMMON-LISP-USER::|a:b|))")
 			.contains("(PRINT (LIST (A99SH::IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")

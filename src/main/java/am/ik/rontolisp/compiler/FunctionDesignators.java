@@ -21,6 +21,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -604,7 +605,7 @@ public final class FunctionDesignators {
 	}
 
 	private static LispCons quoted(LispVal datum) {
-		return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(datum, LispNil.INSTANCE));
+		return new LispCons(ReaderSymbols.QUOTE, new LispCons(datum, LispNil.INSTANCE));
 	}
 
 	// The symbol of a one-element argument list (quote name), or null.

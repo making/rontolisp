@@ -22,6 +22,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 
 /**
  * Compiles {@code (handler-case expr (type ([var]) body...)... [(:no-error ([var])
@@ -736,7 +737,7 @@ final class JvmHandlerCaseCompiler {
 			ctx.body.goto_(joins);
 			ctx.body.labelBinding(skip);
 		}
-		LispVal quotedTag = new LispCons(new LispSymbol(LispNames.QUOTE),
+		LispVal quotedTag = new LispCons(ReaderSymbols.QUOTE,
 				new LispCons(new LispSymbol(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-ERROR"), LispNil.INSTANCE));
 		LispVal instance = new LispCons(new LispSymbol(LispNames.OBJ_NEW),
 				new LispCons(quotedTag, new LispCons(LispMacroExpander.textControlForm(msgVar),
@@ -811,8 +812,9 @@ final class JvmHandlerCaseCompiler {
 			placeSlot = ctx.allocTemp();
 			emitSetfPlace(nameSlot, placeSlot, ctx);
 			String placeVar = "__hc_place$" + placeSlot;
-			nameForm = form(new LispSymbol(LispNames.IF), new LispSymbol(placeVar), form(new LispSymbol(LispNames.LIST),
-					form(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.SETF)), new LispSymbol(placeVar)),
+			nameForm = form(
+					new LispSymbol(LispNames.IF), new LispSymbol(placeVar), form(new LispSymbol(LispNames.LIST),
+							form(ReaderSymbols.QUOTE, new LispSymbol(LispNames.SETF)), new LispSymbol(placeVar)),
 					nameForm);
 			ctx.locals.put(placeVar, placeSlot);
 		}

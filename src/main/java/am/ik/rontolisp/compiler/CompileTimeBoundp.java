@@ -451,8 +451,7 @@ public final class CompileTimeBoundp {
 	 */
 	private static @Nullable LispVal decide(LispVal arg, State state, boolean deferred) {
 		LispVal datum = arg instanceof LispCons quote && quote.car() instanceof LispSymbol head
-				&& LispNames.QUOTE.equals(head.unqualifiedName()) && quote.cdr() instanceof LispCons cell ? cell.car()
-						: arg;
+				&& LispNames.isQuote(head) && quote.cdr() instanceof LispCons cell ? cell.car() : arg;
 		// nil, t and every keyword are bound to themselves on every backend.
 		if (datum instanceof LispNil || datum instanceof LispTrue) {
 			return LispTrue.INSTANCE;

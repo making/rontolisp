@@ -5,6 +5,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.VersionInfo;
 
 /**
@@ -18,8 +19,7 @@ final class WasmVersionCompiler {
 	}
 
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		LispVal quoteForm = new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(VersionInfo.plist(), LispNil.INSTANCE));
+		LispVal quoteForm = new LispCons(ReaderSymbols.QUOTE, new LispCons(VersionInfo.plist(), LispNil.INSTANCE));
 		WasmExprCompiler.compileExpr(quoteForm, ctx);
 	}
 

@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -66,7 +67,7 @@ public final class CompiledTemplates {
 		List<LispVal> holes = new ArrayList<>();
 		LispVal[] split = split(definition, holes, new java.util.HashMap<>());
 		LispVal factory = list(symbol(LispNames.FUNCTION), list(symbol(LispNames.LAMBDA), properList(holes), split[1]));
-		return list(symbol(LispNames.REGISTER_COMPILED_TEMPLATE), list(symbol(LispNames.QUOTE), split[0]), factory);
+		return list(symbol(LispNames.REGISTER_COMPILED_TEMPLATE), list(ReaderSymbols.QUOTE, split[0]), factory);
 	}
 
 	/**
@@ -132,7 +133,7 @@ public final class CompiledTemplates {
 			return null;
 		}
 		String member = op.memberName();
-		if (LispNames.isQuote(member)) {
+		if (LispNames.isQuote(op)) {
 			return rest.car();
 		}
 		if (LispNames.FUNCTION.equals(member) && !(rest.car() instanceof LispSymbol)

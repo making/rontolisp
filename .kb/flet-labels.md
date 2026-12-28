@@ -37,7 +37,8 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
   clause. Pin: ci-spec `flet-and-labels-local-functions`.
 - Wiring: `expandBuiltinMacro` + evaluator + Jvm/WasmExprCompiler + `NoGcWasmCompiler.expandMacro`
   + `FreeVarAnalyzer` (both walks) + a `UserMacroExpander.expandAll` case.
-- **A `(setf place)` local** (`localFunctionKey`) is keyed `%setf-PLACE`, its block named `PLACE`.
+- **A `(setf place)` local** (`localFunctionKey`) is keyed `%setf-PLACE`, its block named `PLACE`. The compiled
+  `eval`'s rows key one in `%eval-functions` the same way ([eval-runtime.md](eval-runtime.md)).
   `rewriteStore` turns a `(setf (place args) v)` naming it into `setfFunctionCall` with the
   writer's variable, so the order is the global one's. A place whose head is only a local READER keeps
   its head: it writes through the global `(setf place)`, as SBCL's does. Consumers: eclector's

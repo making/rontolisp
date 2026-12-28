@@ -60,6 +60,7 @@ import am.ik.rontolisp.LispStream;
 import am.ik.rontolisp.LispRatio;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispStructLiteral;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.StructLiteralFolder;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
@@ -1539,7 +1540,7 @@ public final class LispEvaluator {
 			return null;
 		}
 		List<LispVal> parts = deftype.toList();
-		LispVal quotedStar = consListOf(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("*")));
+		LispVal quotedStar = consListOf(List.of(ReaderSymbols.QUOTE, new LispSymbol("*")));
 		List<LispVal> lambdaList = new ArrayList<>();
 		boolean defaulted = false;
 		LispVal cur = parts.get(2);
@@ -1571,7 +1572,7 @@ public final class LispEvaluator {
 		lambda.addAll(parts.subList(3, parts.size()));
 		LispVal call = consListOf(List.of(new LispSymbol(LispNames.APPLY),
 				consListOf(List.of(new LispSymbol(LispNames.FUNCTION), consListOf(lambda))),
-				consListOf(List.of(new LispSymbol(LispNames.QUOTE), specifier.cdr()))));
+				consListOf(List.of(ReaderSymbols.QUOTE, specifier.cdr()))));
 		try {
 			LispVal spec = withoutDebugger(() -> eval(call, this.globalEnv));
 			return spec instanceof LispSymbol || spec instanceof LispCons || spec instanceof LispNil
@@ -6447,7 +6448,7 @@ public final class LispEvaluator {
 		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() == 3 && parts.get(2) instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
-				&& LispNames.QUOTE.equals(head.unqualifiedName()) && quoted.cdr() instanceof LispCons specCell) {
+				&& LispNames.isQuote(head) && quoted.cdr() instanceof LispCons specCell) {
 			seedMopClassesForTypeSpecifier(specCell.car());
 		}
 	}
@@ -6465,7 +6466,7 @@ public final class LispEvaluator {
 			switch (specifier) {
 				case LispSymbol sym -> this.closRegistry.ensureMopClassesSeededFor(sym.name());
 				case LispCons cons -> {
-					if (!(cons.car() instanceof LispSymbol head) || !LispNames.QUOTE.equals(head.unqualifiedName())) {
+					if (!(cons.car() instanceof LispSymbol head) || !LispNames.isQuote(head)) {
 						seedMopClassesForTypeSpecifier(cons.car());
 						specifier = cons.cdr();
 						continue;
@@ -6760,7 +6761,7 @@ public final class LispEvaluator {
 		List<LispVal> rebuilt = new java.util.ArrayList<>();
 		rebuilt.add(parts.get(0));
 		rebuilt.add(instance);
-		rebuilt.add(new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(nameSym, LispNil.INSTANCE)));
+		rebuilt.add(new LispCons(ReaderSymbols.QUOTE, new LispCons(nameSym, LispNil.INSTANCE)));
 		rebuilt.addAll(parts.subList(3, parts.size()));
 		return (LispCons) LispCons.rebuiltList(cons, rebuilt);
 	}
@@ -7219,7 +7220,7 @@ public final class LispEvaluator {
 			// evaluating the construction code embeds the value itself.
 			requireReadEvalEnabled();
 			LispVal value = readTimeValue(cons, datumCons.car(), values);
-			return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
+			return new LispCons(ReaderSymbols.QUOTE, new LispCons(value, LispNil.INSTANCE));
 		}
 		if (inCode && cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())
 				&& cons.cdr() instanceof LispCons datumCell && datumCell.cdr() instanceof LispNil) {
@@ -9367,7 +9368,7 @@ public final class LispEvaluator {
 		}
 		if (this.signalledInterrupts.remove(Thread.currentThread())) {
 			eval(new LispCons(new LispSymbol(LispNames.SIGNAL), new LispCons(
-					new LispCons(new LispSymbol(LispNames.QUOTE),
+					new LispCons(ReaderSymbols.QUOTE,
 							new LispCons(new LispSymbol(LispNames.INTERACTIVE_INTERRUPT_QUALIFIED), LispNil.INSTANCE)),
 					LispNil.INSTANCE)), this.globalEnv);
 			throw new LispExitSignal(SIGINT_STATUS);
@@ -10086,8 +10087,8 @@ public final class LispEvaluator {
 				@Override
 				public LispVal constant(LispVal value) {
 					LispFunction thunk = new LispFunction("clojure-constant", ignored -> value);
-					return consList(List.of(new LispSymbol(LispNames.FUNCALL),
-							consList(List.of(new LispSymbol(LispNames.QUOTE), thunk))));
+					return consList(
+							List.of(new LispSymbol(LispNames.FUNCALL), consList(List.of(ReaderSymbols.QUOTE, thunk))));
 				}
 			});
 		}
@@ -11009,8 +11010,7 @@ public final class LispEvaluator {
 
 	// Quoted data is left out: it binds nothing, and may be circular.
 	private static boolean mentionsTerminal(LispVal form) {
-		if (form instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
-				&& LispNames.isQuote(head.unqualifiedName())) {
+		if (form instanceof LispCons quoted && quoted.car() instanceof LispSymbol head && LispNames.isQuote(head)) {
 			return false;
 		}
 		LispVal rest = form;
@@ -11247,7 +11247,7 @@ public final class LispEvaluator {
 	}
 
 	private static LispVal quoteValue(LispVal value) {
-		return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
+		return new LispCons(ReaderSymbols.QUOTE, new LispCons(value, LispNil.INSTANCE));
 	}
 
 	/**
@@ -11867,7 +11867,7 @@ public final class LispEvaluator {
 			List<LispVal> made = new ArrayList<>();
 			made.add(eval(
 					consListOf(List.of(new LispSymbol(LispNames.FIND_CLASS),
-							consListOf(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("STANDARD-METHOD"))))),
+							consListOf(List.of(ReaderSymbols.QUOTE, new LispSymbol("STANDARD-METHOD"))))),
 					this.globalEnv));
 			made.addAll(args);
 			LispVal method = applyGlobal(this.globalEnv.lookupFunction(GF_STATIC_METAOBJECT), made);
@@ -16146,8 +16146,7 @@ public final class LispEvaluator {
 			// A built-in macro has no expander object to share; the alias rewrites its
 			// call into the target's (rutils' (abbr :+ incf)).
 			LispSymbol args = new LispSymbol("__alias_args");
-			LispVal quoted = new LispCons(new LispSymbol(LispNames.QUOTE),
-					new LispCons(new LispSymbol(target), LispNil.INSTANCE));
+			LispVal quoted = new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(target), LispNil.INSTANCE));
 			LispVal body = new LispCons(new LispSymbol(LispNames.CONS),
 					new LispCons(quoted, new LispCons(args, LispNil.INSTANCE)));
 			LispVal params = new LispCons(new LispSymbol(LispNames.LAMBDA_REST), new LispCons(args, LispNil.INSTANCE));
@@ -16838,7 +16837,7 @@ public final class LispEvaluator {
 	}
 
 	private static LispVal quoteForm(LispVal v) {
-		return consList(List.of(new LispSymbol(LispNames.QUOTE), v));
+		return consList(List.of(ReaderSymbols.QUOTE, v));
 	}
 
 	// (op 'arg... 'k1 'v1 ...): the fixed arguments, then the plist's elements, each
@@ -18066,7 +18065,7 @@ public final class LispEvaluator {
 	 */
 	// (quote value) -- how an already-evaluated value is handed back to the evaluator.
 	private static LispVal quotedValue(LispVal value) {
-		return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
+		return new LispCons(ReaderSymbols.QUOTE, new LispCons(value, LispNil.INSTANCE));
 	}
 
 	// A time %file-set-times is given: nanoseconds since 1970 as a long, nil (leave it)
@@ -18121,8 +18120,7 @@ public final class LispEvaluator {
 					|| a instanceof LispRatio || a instanceof LispDouble || a instanceof LispChar
 					|| a instanceof LispNil || a instanceof LispTrue
 					|| (i != datumIndex && a instanceof LispSymbol sym && sym.isKeyword());
-			LispVal wrapped = selfEvaluating ? a
-					: new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(a, LispNil.INSTANCE));
+			LispVal wrapped = selfEvaluating ? a : new LispCons(ReaderSymbols.QUOTE, new LispCons(a, LispNil.INSTANCE));
 			form = new LispCons(wrapped, form);
 		}
 		return new LispCons(new LispSymbol(opName), form);
@@ -19281,7 +19279,7 @@ public final class LispEvaluator {
 		}
 		if (parts.size() >= 4 && parts.get(1) instanceof LispSymbol nameSym
 				&& this.closRegistry.findDeftype(nameSym.name()) == null) {
-			LispVal quotedStar = consListOf(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("*")));
+			LispVal quotedStar = consListOf(List.of(ReaderSymbols.QUOTE, new LispSymbol("*")));
 			List<LispVal> bindings = new java.util.ArrayList<>();
 			LispVal cur = parts.get(2);
 			while (cur instanceof LispCons c) {
@@ -21194,7 +21192,7 @@ public final class LispEvaluator {
 		}
 		// Declined. The value is already evaluated, so the expansion runs over a quote
 		// of it rather than over the original form.
-		LispVal quoted = new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
+		LispVal quoted = new LispCons(ReaderSymbols.QUOTE, new LispCons(value, LispNil.INSTANCE));
 		LispVal rebuilt = new LispCons(new LispSymbol(LispNames.COERCE),
 				new LispCons(quoted, new LispCons(parts.get(2), LispNil.INSTANCE)));
 		return eval(LispMacroExpander.expandCoerce((LispCons) rebuilt, true, false, LispNames.CHARACTER::equals, true),

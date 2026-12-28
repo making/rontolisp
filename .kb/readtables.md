@@ -263,7 +263,7 @@ honored or signalled, never misread.**
   away, so the pass had `Unknown variable COLOR-NAME` for a program read with `in-readtable`.
   `LoadInliner` records the form, the text and offsets and the features it was read with, when the
   image's reader-macro count moved during the read and no system is splicing; `UserMacroExpander`
-  keeps the form whole through its flatten (`%read-again` placeholder) and reads the text again with
+  reads the text again at the form's turn, before it takes the members the flatten split it into, with
   its evaluator's readtable. The image's read stands when this one runs no reader macro function or
   ends elsewhere (a readtable this pass holds otherwise, e.g. one a spliced `defvar` made that the
   image evaluated and this pass parks). A spliced system's forms are not read again: a system is

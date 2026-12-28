@@ -9,6 +9,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 
 /**
  * A {@code defmacro} as the definition a compiled {@code eval} calls to expand a form
@@ -138,7 +139,7 @@ final class MacroRow {
 	}
 
 	private static LispVal quote(LispVal datum) {
-		return list(new LispSymbol(LispNames.QUOTE), datum);
+		return list(ReaderSymbols.QUOTE, datum);
 	}
 
 	private static List<LispVal> list(LispVal cursor) {

@@ -144,8 +144,7 @@ public final class ToplevelStatements {
 			// A keyword evaluates to itself; any other symbol may be unbound, and
 			// signalling that is an effect.
 			case LispSymbol sym -> sym.isKeyword();
-			case LispCons cons ->
-				cons.car() instanceof LispSymbol op && LispNames.isQuote(op.unqualifiedName()) && cons.isProperList();
+			case LispCons cons -> cons.car() instanceof LispSymbol op && LispNames.isQuote(op) && cons.isProperList();
 			default -> false;
 		};
 	}

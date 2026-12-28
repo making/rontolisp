@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
@@ -185,7 +186,7 @@ public final class StreamDesignators {
 				new LispCons(new LispInteger(LispLayout.Abilities.ofKind(kind)), LispNil.INSTANCE))));
 		return new LispCons(new LispSymbol(LispNames.OBJ_NEW),
 				new LispCons(
-						new LispCons(new LispSymbol(LispNames.QUOTE),
+						new LispCons(ReaderSymbols.QUOTE,
 								new LispCons(new LispSymbol(LispLayout.STREAM_TAG), LispNil.INSTANCE)),
 						new LispCons(handle, new LispCons(new LispSymbol(kind), cells))));
 	}
@@ -349,7 +350,7 @@ public final class StreamDesignators {
 		}
 		LispSymbol var = new LispSymbol(STREAM_ARG_VAR);
 		LispVal tagTest = list(new LispSymbol(LispNames.OBJ_IS), var,
-				list(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispLayout.STREAM_TAG)));
+				list(ReaderSymbols.QUOTE, new LispSymbol(LispLayout.STREAM_TAG)));
 		LispVal unwrap = list(new LispSymbol(LispNames.IF), tagTest,
 				list(new LispSymbol(LispNames.OBJ_REF), var, new LispInteger(0)), var);
 		LispVal binding = list(list(var, designator));

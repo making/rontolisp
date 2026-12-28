@@ -7,6 +7,7 @@ import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.ArgumentOrder;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -465,8 +466,7 @@ final class WasmHashTableCompiler {
 	// (quote NAME): the answer hash-table-test hands back is a SYMBOL, so it is compiled
 	// as quoted data rather than as a variable reference to it.
 	private static LispVal quotedSymbol(String name) {
-		return new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(new LispSymbol(name), am.ik.rontolisp.LispNil.INSTANCE));
+		return new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), am.ik.rontolisp.LispNil.INSTANCE));
 	}
 
 	private static int setTemp(WasmLispCompiler.Ctx ctx) {

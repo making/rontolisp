@@ -23,6 +23,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import org.jspecify.annotations.Nullable;
 
@@ -282,7 +283,7 @@ public final class PureBuiltinFolder {
 	 */
 	private static LispVal foldedLiteral(LispVal value) {
 		if (value instanceof LispSymbol sym && !sym.isKeyword()) {
-			return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(sym, LispNil.INSTANCE));
+			return new LispCons(ReaderSymbols.QUOTE, new LispCons(sym, LispNil.INSTANCE));
 		}
 		if (value instanceof LispString str && str.foldFresh()) {
 			// A fresh-string producer's value: the constant is baked, but each

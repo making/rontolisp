@@ -186,47 +186,52 @@ class UserMacroExpanderTest {
 		// The call itself, or an argument of it. A package's own macro under a package
 		// function's name is no directive. An expansion's directive is cl's there, and
 		// in a package that uses no cl, whether it or the code before it changes how the
-		// package reads the operator.
-		List<LispVal> emitted = UserMacroExpander.expand(LispReader.readAllFromString("""
-				(defpackage :ume-shapes (:use :cl) (:export #:area #:side))
-				(defmacro define (name) `(defpackage ,name (:use :cl)))
-				(defmacro enter (name) `(in-package ,name))
-				(define :ume-directive)
-				(enter :ume-directive)
-				(defmacro here () ''x)
-				(print (here))
-				(defmacro hide (name) `(shadow ',name))
-				(hide #:area)
-				(use-package :ume-shapes)
-				(print (list 'area 'side))
-				(defmacro inner () ''(ume-shapes::radius))
-				(import (inner))
-				(print 'radius)
-				(defpackage :ume-own-export (:use :cl) (:shadow #:export))
-				(in-package :ume-own-export)
-				(defmacro export (names) `(print ,names))
-				(export 'y)
-				(in-package :cl-user)
-				(defmacro take (name) `(progn (import ',name) (export ',name)))
-				(defmacro use (name)
-				  `(eval-when (:compile-toplevel :load-toplevel :execute) (use-package ,name)))
-				(defmacro leave (name) (export (intern "LEFT")) `(unuse-package ,name))
-				(in-package :ume-own-export)
-				(cl-user::take ume-shapes:area)
-				(defpackage :ume-no-cl (:use))
-				(in-package :ume-no-cl)
-				(cl-user::take ume-shapes:side)
-				(cl-user::use :cl)
-				(defmacro there () ''z)
-				(print (list (there) 'ume-own-export:area 'ume-no-cl:side))
-				(cl-user::leave :cl)
-				(cl:print 'car)
-				"""));
+		// package reads the operator. The compile paths' read, which runs ahead of the
+		// macros, takes the names of the forms after one for another package's.
+		List<LispVal> emitted = UserMacroExpander
+			.expand(ImplementationNameRead.readAhead(LispReader.readAllFromString("""
+					(defpackage :ume-shapes (:use :cl) (:export #:area #:side))
+					(defmacro define (name) `(defpackage ,name (:use :cl)))
+					(defmacro enter (name) `(in-package ,name))
+					(define :ume-directive)
+					(enter :ume-directive)
+					(defmacro here () ''x)
+					(print (here))
+					(defmacro hide (name) `(shadow ',name))
+					(hide #:area)
+					(use-package :ume-shapes)
+					(print (list 'area 'side))
+					(defmacro inner () ''(ume-shapes::radius))
+					(import (inner))
+					(print 'radius)
+					(defpackage :ume-own-export (:use :cl) (:shadow #:export))
+					(in-package :ume-own-export)
+					(defmacro export (names) `(print ,names))
+					(export 'y)
+					(in-package :cl-user)
+					(defmacro take (name) `(progn (import ',name) (export ',name)))
+					(defmacro use (name)
+					  `(eval-when (:compile-toplevel :load-toplevel :execute) (use-package ,name)))
+					(defmacro leave (name) (export (intern "LEFT")) `(unuse-package ,name))
+					(in-package :ume-own-export)
+					(cl-user::take ume-shapes:area)
+					(defpackage :ume-no-cl (:use))
+					(in-package :ume-no-cl)
+					(cl-user::take ume-shapes:side)
+					(cl-user::use :cl)
+					(defmacro there () ''z)
+					(print (list (there) 'ume-own-export:area 'ume-no-cl:side))
+					(cl-user::leave :cl)
+					(cl:print 'car)
+					(cl-user::enter :cl-user)
+					(progn (defmacro back () ''w) (print (list (back) 'car)))
+					""")));
 		List<LispVal> resolved = new am.ik.rontolisp.PackageResolver().resolveProgram(emitted);
 		assertThat(resolved.stream().map(LispVal::print).toList())
 			.contains("(PRINT 'UME-DIRECTIVE::X)", "(PRINT (LIST 'UME-DIRECTIVE::AREA 'UME-SHAPES:SIDE))",
 					"(PRINT 'UME-SHAPES::RADIUS)", "(PRINT 'UME-OWN-EXPORT::Y)",
-					"(PRINT (LIST 'UME-NO-CL::Z 'UME-SHAPES:AREA 'UME-SHAPES:SIDE))", "(PRINT 'UME-NO-CL::CAR)")
+					"(PRINT (LIST 'UME-NO-CL::Z 'UME-SHAPES:AREA 'UME-SHAPES:SIDE))", "(PRINT 'UME-NO-CL::CAR)",
+					"(PRINT (LIST 'W 'CAR))")
 			.noneMatch(form -> form.startsWith("(UME-"));
 	}
 

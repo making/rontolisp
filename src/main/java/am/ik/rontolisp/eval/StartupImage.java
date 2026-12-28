@@ -50,6 +50,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
@@ -1917,7 +1918,7 @@ public final class StartupImage {
 	}
 
 	private static boolean isQuote(LispVal form) {
-		return LispNames.QUOTE.equals(member(form));
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && LispNames.isQuote(head);
 	}
 
 	// --- the run -----------------------------------------------------------------------
@@ -3759,7 +3760,7 @@ public final class StartupImage {
 						}
 						else if (!single && (which || !left.isEmpty())) {
 							// a list keeps its place: which answers the index of a list
-							items.add(list(new LispSymbol(LispNames.QUOTE), toList(left)));
+							items.add(list(ReaderSymbols.QUOTE, toList(left)));
 						}
 					}
 					if (!any) {
@@ -6325,7 +6326,7 @@ public final class StartupImage {
 	// --- forms -------------------------------------------------------------------------
 
 	private static LispVal quoted(LispVal value) {
-		return list(new LispSymbol(LispNames.QUOTE), value);
+		return list(ReaderSymbols.QUOTE, value);
 	}
 
 	private static LispVal list(LispVal... items) {

@@ -45,6 +45,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.LocatedCons;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceLocation;
 import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -648,7 +649,7 @@ public final class CommonLispSwank implements SwankLisp {
 	}
 
 	private static LispVal quoted(LispVal value) {
-		return list(new LispSymbol(LispNames.QUOTE), value);
+		return list(ReaderSymbols.QUOTE, value);
 	}
 
 	/** A form with each backreference symbol made the form it stands for. */

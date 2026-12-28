@@ -42,6 +42,18 @@ public final class LispNames {
 		return QUOTE.equals(name) || UNSPELLED_QUOTE.equals(name);
 	}
 
+	/**
+	 * {@link #isQuote(String)} of a form's head, which ahead of the resolution may be
+	 * {@code cl}'s spelled with its package. The {@code quote} of another package is a
+	 * name like any other.
+	 * @param head the form's head
+	 * @return whether the form quotes its argument
+	 */
+	public static boolean isQuote(LispSymbol head) {
+		PackageRegistry.QualifiedName parts = head.qualifiedName();
+		return isQuote(parts == null ? head.name() : CL_PKG.equals(parts.pkg()) ? parts.member() : null);
+	}
+
 	/** The {@code if} special form. */
 	public static final String IF = "IF";
 
@@ -301,6 +313,28 @@ public final class LispNames {
 	 * is no symbol: its presence makes {@code _eval} ask it.
 	 */
 	public static final String EVAL_FUNCTION_NAMED = "%EVAL-FUNCTION-NAMED";
+
+	/**
+	 * The {@code (setf name)} function a form's environment binds, under the symbol its
+	 * local definition has ({@code %setf-NAME}), nil where none is: {@code (op env)}. Its
+	 * presence adds the environment lookup to a store in a place and to a
+	 * {@code function} naming one.
+	 */
+	public static final String EVAL_LOCAL_SETF = "%EVAL-LOCAL-SETF";
+
+	/**
+	 * What {@code _store} asks for a place no arm and no place row holds where
+	 * {@link #EVAL_LOCAL_SETF} is carried: {@code (op args value env)} answers the call
+	 * of a local {@code (setf op)} function, else what {@link #EVAL_SETF_FORM} answers.
+	 */
+	public static final String EVAL_LOCAL_SETF_FORM = "%EVAL-LOCAL-SETF-FORM";
+
+	/**
+	 * The form of the function an eval'd {@code (function name)} answers for a name that
+	 * is no symbol in the form's environment, a local {@code (setf name)} function first:
+	 * {@code (name env)}.
+	 */
+	public static final String EVAL_FUNCTION_NAMED_IN = "%EVAL-FUNCTION-NAMED-IN";
 
 	/**
 	 * What a form expands to through a macro function written when the program ran

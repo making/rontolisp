@@ -4604,18 +4604,19 @@ cases:
       ;; keyword, which compares by name, a definition, a call ahead of it. Data spelled
       ;; cl: stays cl's under eval and compile, and a name the package never defines is
       ;; undefined, not cl's. T and NIL too, but where the package reads cl's: one it
-      ;; imports, or inherits from cl, or another package exporting its own. SBCL agrees,
-      ;; printing under cl-user where it would qualify COMMON-LISP:NIL.
+      ;; imports, or inherits from cl, or another package exporting its own. QUOTE too, at
+      ;; the head of a form as well: 'x is cl's. SBCL agrees, printing under cl-user where
+      ;; it would qualify COMMON-LISP:NIL.
       (defpackage :ci-nocl (:use) (:export #:rest))
       (defpackage :ci-nocl-own (:use) (:export #:nil))
       (defpackage :ci-nocl-heir (:use :ci-nocl-own) (:import-from :cl #:t))
-      (defpackage :ci-nocl-shadow (:use :cl) (:shadow #:t))
+      (defpackage :ci-nocl-shadow (:use :cl) (:shadow #:t #:quote))
       (cl:in-package :ci-nocl)
       (cl:print (cl:let ((caar 1)) caar))
       (cl:defun ci-parameter (second) second)
       (cl:print (ci-parameter 2))
       (cl:print (cl:multiple-value-bind (second minute hour) (cl:values 3 4 5) (cl:list hour minute second)))
-      (cl:print (cl:let ((quote 6) (function 7)) (cl:list quote function)))
+      (cl:print (cl:let ((quote 6) (function 7)) (cl:list quote ci-nocl::quote function)))
       (cl:defparameter *loops* (cl:list (cl:loop while cl:nil) (cl:loop for x in '(8) when x collect x)
                                         (cl:loop for i from 1 to 3 if (cl:oddp i) count i)))
       (cl:defun ci-ahead (x) (second x))
@@ -4638,11 +4639,19 @@ cases:
       (cl:defun nil (t) (cl:list :nil t))
       (cl:print (cl:list (nil 25) (cl:let ((t 26)) t) 't (cl:eq 'nil cl:nil) (cl:eq () cl:nil)))
       (cl:defparameter *t-and-nil* (cl:list 'nil (cl:package-name (cl:symbol-package 't)) '(cl:nil cl:t . ())))
+      (cl:defun quote (x cl:&optional (y :none)) (cl:list :quoted x y))
+      (cl:defmacro ci-quoting (x) `(cl:list (quote ,x) ',x (cl:quote ,x)))
+      (cl:defparameter *quote*
+        (cl:list (quote 27 28) (quote 29) (cl:eval '(quote 30)) (cl:eval (cl:read-from-string "(quote 31)"))
+                 (ci-quoting 32) (cl:flet ((quote (x) (cl:list :local x))) (quote 33)) (cl:macrolet ((quote (x) x)) (quote 34))
+                 (cl:eq 'quote 'ci-nocl::quote) (cl:eq 'quote 'cl:quote) '(quote x) ''x))
       (cl:in-package :ci-nocl-heir)
       (cl:defparameter *heir* (cl:list 'nil (cl:eq 'nil 'ci-nocl-own:nil) (cl:eq 't cl:t)))
       (cl:in-package :ci-nocl-shadow)
       (defparameter *shadowed* (list (eq 't cl:t) (package-name (symbol-package 't)) (eq 'nil cl:nil)
                                      (eq 'cl-user::nil nil) (eq 'ci-nocl-shadow::nil nil) (eq 'ci-nocl-heir::t cl:t)))
+      (defun quote (x) (list :quoted x))
+      (defparameter *shadowed-quote* (list (quote 35) (eq 'quote 'cl:quote) (mapcar #'quote '(36 37)) '(quote x) ''x))
       (cl:in-package :cl-user)
       (print ci-nocl::*loops*)
       (print ci-nocl::*identity*)
@@ -4652,11 +4661,13 @@ cases:
       (print ci-nocl::*t-and-nil*)
       (print ci-nocl-heir::*heir*)
       (print ci-nocl-shadow::*shadowed*)
+      (print ci-nocl::*quote*)
+      (print ci-nocl-shadow::*shadowed-quote*)
     expected: |
       1
       2
       (5 4 3)
-      (6 7)
+      (6 6 7)
       ((:OWN 9) (:OWN 10) (:OWN 11) 13)
       (14 Y 15 (:MIN 16) (:REST 17))
       ((:NIL 25) 26 T COMMON-LISP:NIL COMMON-LISP:T)
@@ -4668,6 +4679,8 @@ cases:
       (CI-NOCL::NIL "CI-NOCL" (NIL T))
       (CI-NOCL-OWN:NIL T T)
       (NIL "CI-NOCL-SHADOW" T T T T)
+      ((:QUOTED 27 28) (:QUOTED 29 :NONE) (:QUOTED 30 :NONE) (:QUOTED 31 :NONE) ((:QUOTED 32 :NONE) 32 32) (:LOCAL 33) 34 T NIL (CI-NOCL::QUOTE CI-NOCL::X) 'CI-NOCL::X)
+      ((:QUOTED 35) NIL ((:QUOTED 36) (:QUOTED 37)) (CI-NOCL-SHADOW::QUOTE CI-NOCL-SHADOW::X) 'CI-NOCL-SHADOW::X)
   - name: a-bare-symbol-prints-qualified-where-the-package-reads-another
     source: |
       ;; A cl symbol and a cl-user one under a package reading that name as something
@@ -4686,7 +4699,7 @@ cases:
                    (package-nicknames :cl) (package-nicknames :cl-user)))
       (print (list 'car 'cl:car nil t 'csq-home-symbol))
       (cl:in-package :csq-none)
-      (cl:print (cl:list 'car 'cl:car cl:nil cl:t 'cons))
+      (cl:print (cl:list 'car 'cl:car cl:nil cl:t 'cons 'quote 'cl:quote '(quote x) ''x))
       (cl:print cl:nil)
       (cl:print 'cl-user::csq-home-symbol)
       (cl:print (cl-user::csq-symbol))
@@ -4725,7 +4738,7 @@ cases:
       (dolist (package (list (find-package :keyword) (find-package :csq-plain)))
         (csq-under package (list (read-from-string "cddr") (intern "CSQ-UNSPELLED"))))
       ;; A package made at run time reads what it uses and holds.
-      (csq-under (make-package "CSQ-MADE-NONE" :use nil) '(car csq-home-symbol :kw nil t csq-none::car))
+      (csq-under (make-package "CSQ-MADE-NONE" :use nil) '(car csq-home-symbol :kw nil t quote csq-none::quote))
       (let ((made (make-package "CSQ-MADE" :use '(:cl))))
         (csq-under made '(car cdr csq-home-symbol nil csq-none::car))
         (shadow "CDR" made)
@@ -4746,7 +4759,7 @@ cases:
     expected: |
       ("COMMON-LISP" "COMMON-LISP-USER" "COMMON-LISP" ("CL") ("CL-USER"))
       (CAR CAR NIL T CSQ-HOME-SYMBOL)
-      (CAR COMMON-LISP:CAR COMMON-LISP:NIL COMMON-LISP:T CONS)
+      (CAR COMMON-LISP:CAR COMMON-LISP:NIL COMMON-LISP:T CONS QUOTE COMMON-LISP:QUOTE (QUOTE X) 'X)
       COMMON-LISP:NIL
       COMMON-LISP-USER::CSQ-HOME-SYMBOL
       COMMON-LISP-USER::CSQ-HOME-SYMBOL
@@ -4772,7 +4785,7 @@ cases:
       (COMMON-LISP:SYMBOL #S(COMMON-LISP-USER::CSQ-HOME-STRUCT :A COMMON-LISP:CAR) #<COMMON-LISP-USER::CSQ-HOME-CLASS COMMON-LISP-USER::CSQ-HOME-CLASS>)
       (COMMON-LISP:CDDR COMMON-LISP-USER::CSQ-UNSPELLED)
       (CDDR COMMON-LISP-USER::CSQ-UNSPELLED)
-      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T CSQ-NONE::CAR)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T COMMON-LISP:QUOTE CSQ-NONE::QUOTE)
       (CAR CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL NIL CSQ-NONE::CAR)
       (COMMON-LISP:CDR CSQ-HOME-SYMBOL CAR)
       (CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
@@ -5278,6 +5291,14 @@ cases:
       (defun ci-mexp-d () :by-an-expansion)
       (cl:in-package :cl-user)
       (print (ci-mexp-in::ci-mexp-d))
+      ;; Out of a package that reads none of cl's names as well.
+      (defpackage :ci-mexp-no-cl (:use))
+      (in-package :ci-mexp-no-cl)
+      (cl-user::ci-mexp-select)
+      (defmacro ci-mexp-name (x) `(list ',x (eq 'quote 'cl:quote) nil))
+      (progn (defun ci-mexp-e () (ci-mexp-name (quote car))))
+      (in-package :cl-user)
+      (print (ci-mexp-in::ci-mexp-e))
     expected: |
       42
       3
@@ -5286,6 +5307,7 @@ cases:
       :BY-PROGN
       :BY-A-READ-TIME-TAIL
       :BY-AN-EXPANSION
+      ('CAR T NIL)
   # export grants ACCESSIBILITY and never re-keys the symbol: a defun/defvar/setf-function
   # made BEFORE the export is reachable through the external spelling afterwards. The
   # everyday CL file shape -- define, then export at the end.
@@ -42507,6 +42529,26 @@ cases:
       (print (mapcar (lambda (form) (handler-case (eval form) (undefined-function (c) (cell-error-name c))))
                      '((setf (em-nosuch em-list) 9) (let ((p (make-em-point))) (setf (em-point-y p) 3))
                        (function (setf em-nosuch)) (function nil))))
+      ;; a flet or labels (setf name) function a form's environment binds
+      (defvar *em-cell* (list 1 2))
+      (print (eval '(flet ((f (c) (car c)) ((setf f) (v c) (setf (car c) v)))
+                      (setf (f *em-cell*) 7) (f *em-cell*))))
+      (print (eval '(flet ((f (c) (car c)) ((setf f) (v c) (setf (car c) v)))
+                      (incf (f *em-cell*))
+                      (list (f *em-cell*) (funcall #'(setf f) 9 *em-cell*) (f *em-cell*)))))
+      (print (eval '(labels ((f (c) (car c)) ((setf f) (v c) (setf (car c) v)))
+                      (list (setf (f *em-cell*) 3) (f *em-cell*)))))
+      (print (eval '(flet ((f (c) (car c)) ((setf f) (v c) (setf (car c) v)))
+                      (let ((k 0))
+                        (handler-bind ((type-error
+                                        (lambda (c) (declare (ignore c))
+                                          (incf k) (store-value (if (= k 1) 12 "s")))))
+                          (check-type (f *em-cell*) string)
+                          (list (f *em-cell*) k))))))
+      ;; a local reader alone stores through the global (setf name) function
+      (defun (setf em-reader) (v c) (setf (car c) v))
+      (print (eval '(flet ((em-reader (c) (car c)))
+                      (setf (em-reader *em-cell*) 4) (em-reader *em-cell*))))
     expected: |
       (1 1)
       (NIL NIL 1)
@@ -42630,6 +42672,11 @@ cases:
       ((6 6 7 1) (6 6 (1 2 7)))
       (8 9 (0 9) 0 5 (0 9))
       ((SETF EM-NOSUCH) (SETF EM-POINT-Y) (SETF EM-NOSUCH) NIL)
+      7
+      (8 9 9)
+      (3 3)
+      ("s" 2)
+      4
   - name: eval-runs-the-keyword-clauses-of-loop
     sbcl: 'harness: short-float 1.5 is a double under the driver''s *read-default-float-format*'
     source: |
