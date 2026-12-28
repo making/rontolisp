@@ -1,7 +1,10 @@
 package am.ik.rontolisp.eval;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -23,7 +26,10 @@ import org.jspecify.annotations.Nullable;
  * implementation's. Every other token stays as it is spelled, for the resolution.
  * <p>
  * It follows the package directives of the forms it is given, so a package only the run
- * time makes is not known to it, and one a macro makes is once the macro is expanded.
+ * time makes is not known to it, and what a macro does to the packages is once the macro
+ * is expanded. Ahead of the macros it keeps the form as the source spells it beside the
+ * one it made of it ({@link #readAhead}), for the macro-time pass to take where the
+ * macros in front of the form changed what it reads as ({@link #asReadIn}).
  */
 public final class ImplementationNameRead {
 
@@ -35,24 +41,78 @@ public final class ImplementationNameRead {
 	@Nullable private PackageResolver packages;
 
 	/**
+	 * Per form {@link #readAhead} made, by identity, the form it was given: on this
+	 * thread, for one compile.
+	 */
+	private static final ThreadLocal<Map<LispVal, LispVal>> AHEAD = ThreadLocal.withInitial(IdentityHashMap::new);
+
+	/** Forgets what {@link #readAhead} kept on this thread. */
+	public static void clear() {
+		AHEAD.remove();
+	}
+
+	/**
 	 * Reads a whole program.
 	 * @param program the top-level forms
 	 * @return the program, the same list when every token of it stays
 	 */
 	public static List<LispVal> read(List<LispVal> program) {
+		ImplementationNameRead read = new ImplementationNameRead();
+		return read.read(program, read::read);
+	}
+
+	/**
+	 * Reads a whole program whose macros are not expanded yet, as {@link #readAhead}
+	 * reads each form.
+	 * @param program the top-level forms
+	 * @return the program, the same list when every token of it stays
+	 */
+	public static List<LispVal> readAhead(List<LispVal> program) {
+		ImplementationNameRead read = new ImplementationNameRead();
+		return read.read(program, read::readAhead);
+	}
+
+	private List<LispVal> read(List<LispVal> program, UnaryOperator<LispVal> reading) {
 		if (program.stream().noneMatch(PackageResolver::isReadPackageDirective)) {
 			return program;
 		}
-		ImplementationNameRead read = new ImplementationNameRead();
 		List<LispVal> out = new ArrayList<>(program.size());
 		boolean changed = false;
 		for (LispVal form : program) {
-			LispVal named = read.read(form);
+			LispVal named = reading.apply(form);
 			changed |= named != form;
 			out.add(named);
-			read.follow(named);
+			follow(named);
 		}
 		return changed ? out : program;
+	}
+
+	/**
+	 * {@link #read(LispVal)} of a form that macros not expanded yet stand in front of:
+	 * the form as read is kept for {@link #asReadIn}.
+	 * @param form the form as read
+	 * @return the form, itself when every token of it stays
+	 */
+	public LispVal readAhead(LispVal form) {
+		LispVal named = read(form);
+		if (named != form) {
+			AHEAD.get().put(named, form);
+		}
+		return named;
+	}
+
+	/**
+	 * A top-level form at its turn, the macros in front of it expanded.
+	 * @param form the form as {@link #readAhead} gave it
+	 * @param packages the packages as they are now
+	 * @return the form, or the source's spelling of it where one of its names reads
+	 * otherwise now
+	 */
+	static LispVal asReadIn(LispVal form, PackageResolver packages) {
+		LispVal source = AHEAD.get().get(form);
+		return source == null
+				|| packages.readImplementationNames(packages.readLocalNicknames(source)).print().equals(form.print())
+						? form : source;
 	}
 
 	/**

@@ -479,6 +479,12 @@ same, so it runs three times: where `LoadInliner` reads a form (its own passes m
   `LispSymbol.unqualifiedName()` takes `P::BOUNDP` for `boundp`.
 - It follows the literal directives in order (`followReadPackageDirective`). A used package it has no
   definition of (a macro's, a WIT interface's) reads as `cl` there, and an import from one is skipped.
+- **What a call ahead of a form does to the packages it learns from the macro pass**: a macro may
+  expand to `(in-package :cl-user)` in a package without `cl`, where the `defmacro` behind it was read
+  as `P::DEFMACRO`. `readAhead` keeps the form as the source spells it, and the macro-time pass takes
+  that one at the form's turn when a name in it reads otherwise in its own resolver (`asReadIn`). The
+  passes ahead of the macros still see the first reading: a `load` or `require` behind such a call is
+  none to `LoadInliner` and stays a run-time call.
 - What relies on it: the splices of json, url, linalg, vec, torch, tokenizer, safetensors, gguf, geom, metal,
   scene, appkit, objc, ffi, usocket, the async / fetch / socket / TLS bridges of the component target, and
   `load-system` / `quickload` in a package that uses `asdf` / `ql`.
@@ -489,7 +495,9 @@ Pinned by ci-spec `a-library-spliced-by-name-however-a-package-reaches-it`,
 `PackageResolverTest#theCompilePathsReadKnowsTheLiteralPackagesAheadOfAToken`,
 `JvmLispCompilerTest#compileAndRunBuiltinNicknamesTriggerLibrarySplice` (`use-package` in `cl-user`, a
 definition of the program's own under a library's name),
-`LoadInlinerTest#inlineDefsystemIsConsumedAndRegisteredForALaterLoadSystem`.
+`LoadInlinerTest#inlineDefsystemIsConsumedAndRegisteredForALaterLoadSystem`,
+`UserMacroExpanderTest#aPackageDirectiveAMacroExpandsToGovernsTheFormsAfterIt`, ci-spec
+`export-and-unexport`.
 
 ## `in-package` that is not a top-level form
 Switches when it runs, on every backend. Interpreter: `rareOperatorExpansion` -> `resolve`

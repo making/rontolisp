@@ -5291,6 +5291,14 @@ cases:
       (defun ci-mexp-d () :by-an-expansion)
       (cl:in-package :cl-user)
       (print (ci-mexp-in::ci-mexp-d))
+      ;; Out of a package that reads none of cl's names as well.
+      (defpackage :ci-mexp-no-cl (:use))
+      (in-package :ci-mexp-no-cl)
+      (cl-user::ci-mexp-select)
+      (defmacro ci-mexp-name (x) `(list ',x (eq 'quote 'cl:quote) nil))
+      (progn (defun ci-mexp-e () (ci-mexp-name (quote car))))
+      (in-package :cl-user)
+      (print (ci-mexp-in::ci-mexp-e))
     expected: |
       42
       3
@@ -5299,6 +5307,7 @@ cases:
       :BY-PROGN
       :BY-A-READ-TIME-TAIL
       :BY-AN-EXPANSION
+      ('CAR T NIL)
   # export grants ACCESSIBILITY and never re-keys the symbol: a defun/defvar/setf-function
   # made BEFORE the export is reachable through the external spelling afterwards. The
   # everyday CL file shape -- define, then export at the end.

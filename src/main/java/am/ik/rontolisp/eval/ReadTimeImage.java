@@ -165,7 +165,8 @@ public final class ReadTimeImage {
 				continue;
 			}
 			try {
-				CompileWarnings.discarding(() -> this.session.acceptTopLevel(form));
+				CompileWarnings.discarding(() -> this.session
+					.acceptTopLevel(ImplementationNameRead.asReadIn(form, this.session.macroEval.packageResolver())));
 			}
 			catch (RuntimeException ex) {
 				// The macro-time pass meets the same form after the passes before it

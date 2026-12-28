@@ -65229,10 +65229,15 @@ public final class LispMacroExpander {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>();
+		List<Integer> ends = new java.util.ArrayList<>(program.size());
 		boolean compileTimeToo = spliced != null && stood != null && spliced.evaluatedAtCompileTime(stood);
 		List<LispVal> notinline = spliced == null || stood == null ? List.of() : spliced.notinlineDeclarations(stood);
 		for (LispVal form : program) {
 			flattenTopLevelInto(form, out, compileTimeToo, notinline, spliced);
+			ends.add(out.size());
+		}
+		if (spliced != null && stood == null) {
+			spliced.endingAt(ends);
 		}
 		return out;
 	}
