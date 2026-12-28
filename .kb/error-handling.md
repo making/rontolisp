@@ -436,7 +436,12 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   fallback. A literal `:report` string and a `(%text-control v)` control with no arguments are plain
   messages.
 - **Where it is read**: interpreter, `LispEvalException.getMessage` (once). JVM,
-  `RontoSignal.getMessage`, once. wasm-GC, the entry pad.
+  `RontoSignal.getMessage`, once. wasm-GC, the entry pad, of an `error` alone: a `signal` is thrown
+  only at a `handler-case` that takes it.
+- **A text nothing reads is not built** (`ClosRegistry.readsErrorText`, `readsSignalText`, off
+  `SignalMessages`): the message operand is nil, and where no error's text is read -- a wasm module
+  outside EH mode, or whose output is a sink -- there is no `%signal-text`. Its literals were in the
+  data image even where the shake dropped the function, which is what a packed module is made of.
 - **`RontoSignal`, not the entry handler alone**: `getMessage` is what an embedder, a thread's
   default handler and `RontoHttpServer` read. `_signalNew` builds it; the `MethodHandle` names
   `_signalText` (`JvmSignalThrow`), and `am.ik.jvm.JvmClassSplitter` reads a handle as a call of its
@@ -444,29 +449,30 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   "What travels") only where such a site compiled.
 - **The failing report** is text: `Unhandled condition: #<error printing a C: <what failed>>`, SBCL's
   words, on all four. `%signal-text` holds one `handler-case`; a raw failure's classes stay in its
-  narrowing (`withRawFailures`). `princ` of the same condition still signals, as on SBCL. Outside EH
-  mode nothing reads the text, so `%signal-text` carries no guard (`SignalMessages.LAZY`).
-- **The cons arm** has three shapes (`LispMacroExpander.SignalFallbackArm`, chosen by
-  `signalFallbackArm`): the `~s` arm where a site builds a `(type initarg ...)` list
-  (`signalledInitargs`; the scan matches the site's `suppliedFormatControl`: literal initarg
-  pairs and a `FORMAT-CONTROL` slot, so a report-less class without the slot given
-  `:format-control` still lists its initargs on JVM/wasm like the interpreter), or a
-  runtime helper (`isGeneratedErrorRuntimeDefun`), `signalCanSignalTypeError` or `--dynamic`
-  may; the plain `Condition of type C was signalled.` where only a non-literal supplied
-  `:format-control` can hold a cons at run time (an invalid control reaches `%signal-text`
-  as its raw value); none where every fallback is a string or NIL. A program whose scan
-  found no signal site keeps the plain arm byte-identical (`signalFallbackArm`): its
-  `%signal-text` is dead, but its literal globals still sit in the data image. **Trap**:
-  that guard does not cover a program whose only site is one the CLI's compiled program
-  adds (`httpbin` Worker: a site allows `NONE`, the defun is shaken, and its two literal
-  strings gone from the packed image grew the raw module 72,757 -> 72,762, gzip
-  37,885 -> 37,866): what decides the packed size is the dead literals' presence in the
-  image, not live code. Measured 2026-12-28, Preview 1 `--optimize`, raw / gzip -9:
-  `examples/console/error-handling.lisp` 20,507 / 10,234 -> 20,366 / 10,166; ci-spec
-  `a-handler-signals-the-condition-it-holds-again` 28,230 / 13,228 -> 28,181 / 13,192;
-  spring-di `--optimize=size` 1,033,206 / 625,236 -> 1,033,099 / 625,011; hello-clack,
-  hello-ningle and httpbin-clack Workers unchanged. Pin:
-  `LispMacroExpanderTest#signalTextKeepsOnlyTheFallbackShapesItsSitesBuild`.
+  narrowing (`withRawFailures`). `princ` of the same condition still signals, as on SBCL.
+- **`%signal-text` has the arm its sites need** (`LispMacroExpander.signalFallbackArm`, over the
+  program and the reports): `Condition (C :A 1) was signalled.`, which takes the printer, where one
+  hands it the `(type initarg ...)` list -- a class that reports nothing, with no `:format-control`
+  a slot of its takes; an unknown class; a generated dispatch over such classes; a datum that may be
+  no condition's (`signalCanSignalTypeError`); `--dynamic`. `Condition of type C was signalled.`
+  where a written `:format-control` may be no string, whose value is the fallback. Neither
+  otherwise. A made condition counts for its control: a `reader-error` takes over that of the
+  `simple-error` signalled under its read.
+- **A site the scan did not find hands over no list**: where it found none,
+  `ClosRegistry.listsSignalledInitargs` is false and a site renders the list itself.
+- Measured 2026-12-28 (raw / gzip -9, the last five at `--optimize=size`), with the shake's change
+  of the same day (`optimize-dead-code-elimination.md`, "a number"), which the httpbin Worker needs:
+  the arms alone made it 5 to 50 B larger.
+
+  | program | before | after |
+  | --- | --- | --- |
+  | `examples/console/error-handling.lisp` | 20,507 / 10,234 | 20,366 / 10,166 |
+  | ci-spec `a-handler-signals-the-condition-it-holds-again` | 28,230 / 13,228 | 28,172 / 13,183 |
+  | hello-clack | 161,766 / 90,752 | 161,639 / 90,645 |
+  | hello-ningle | 614,399 / 297,756 | 613,783 / 297,554 |
+  | httpbin | 72,757 / 37,885 | 72,738 / 37,820 |
+  | httpbin-clack | 167,036 / 93,493 | 166,982 / 93,584 |
+  | spring-di | 1,033,206 / 625,236 | 1,033,099 / 625,011 |
 - **wasm-GC's "handlers ran" payload** is a cons opening on nil (`WasmErrorCompiler.emitSaysHandlersRan`):
   the initarg list is a cons too, opening on its type.
 - **Deliberate differences**:
@@ -478,11 +484,13 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   - The object arm `(error c)` still evaluates its fallback at the site.
 - Pinned: ci-spec `a-signal-renders-no-report`, `standalone:` `uncaught-failing-report-is-the-report`,
   `uncaught-initargs-past-the-handler-bind-handlers`; `JvmClassSplitterTest`,
-  `JvmLispCompilerTest#anUncaughtConditionReportsOneLineAndRethrowsWithoutATrace`.
+  `JvmLispCompilerTest#anUncaughtConditionReportsOneLineAndRethrowsWithoutATrace`,
+  `LispMacroExpanderTest#aSignalCarriesItsTextOnlyToAReader`.
 
 ## A module with nowhere to report
 Under `--no-wasi` standard error is a sink (unless `--host-output`: `WasmLispCompiler`'s `outputSink`
-gates the pad, `entryReportOnly` and `unreadReports`), so `_start` lands on a plain trap. Where no
+gates the pad, `entryReportOnly` and `unreadReports`), so `_start` lands on a plain trap and a signal
+carries no text (`SignalMessages.HANDLED`). Where no
 program code can hold a condition either (`mayHoldConditions`, and not `--dynamic`, restart mode, P1
 futures or a data evaluator), no report is read at all (`Ctx.unreadReports`): a throw carries its
 class and no text (`WasmRuntimeBuilder.emitUnreadThrow`, `buildUnreadThrowBody`), `SignalMessages`

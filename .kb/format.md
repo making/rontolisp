@@ -337,12 +337,12 @@ missing: `(error "~d arg~:p" n)` in a program with no `handler-case` compiled to
 undefined `%fmt-render` (`JvmLispCompilerTest.anUncaughtErrorWhoseLiteralControlOnlyTheRendererCanLowerReportsItsMessage`,
 `WasmLispCompilerIntegrationTest.warnWithALiteralControlOnlyTheRendererCanLowerRendersIt`). (e) The
 registry's condition `:report`s are scanned beside the program, as `mayCreateInstances` and
-`mayCreateComplex` scan them: a typed signal of a class with a report of its own inlines that
+`mayCreateComplex` scan them: a `warn` of a class with a report of its own inlines that
 report at the site (`expandTypedSignal`), and `define-condition` left it in the registry. Only the
-routed report runtime carried it into the scan before, so under `SignalMessages.LAZY` (wasm-GC
+routed report runtime carries it into the scan otherwise, so under `SignalMessages.LAZY` (wasm-GC
 outside EH mode) `uiop:not-implemented-error`'s `(apply #'format ...)` report compiled to a call
-of an undefined `%fmt-render` and warned; the run itself was the silent trap every uncaught signal
-is there (`WasmLispCompilerIntegrationTest.anUncaughtConditionOutsideEhModeStaysSilent`, now under
+of an undefined `%fmt-render` and warned
+(`WasmLispCompilerIntegrationTest.anUncaughtConditionOutsideEhModeStaysSilent`, under
 `UndefinedWarnings.forbid`). The cost, measured 2026-10-23: the dead-code pass drops the renderer
 such a module never reaches, but the `*print-pretty*` initialization it spells stays (+48 B on
 `(uiop:chdir "/tmp")`, +171 B on a two-form toy). A program with no way in carries

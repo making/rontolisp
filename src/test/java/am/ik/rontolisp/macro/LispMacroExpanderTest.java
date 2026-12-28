@@ -1403,37 +1403,73 @@ class LispMacroExpanderTest {
 					.toList());
 	}
 
-	/** The emitted {@code %SIGNAL-TEXT} defun, printed. */
-	private static String signalTextOf(String source) {
+	/** A program's expansion, then that of its last form, a signal, each form printed. */
+	private static List<String> expandedSignal(SignalMessages messages, String source) {
 		ClosRegistry registry = new ClosRegistry();
-		for (LispVal form : LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(source),
-				new HashMap<>(), registry)) {
-			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.DEFUN.equals(op.name()) && cons.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispSymbol name && LispNames.SIGNAL_TEXT_INTERNAL.equals(name.name())) {
-				return form.print();
-			}
-		}
-		throw new AssertionError("no %SIGNAL-TEXT defun");
+		List<LispVal> program = LispReader.readAllFromString(source);
+		List<String> printed = LispMacroExpander
+			.expandTopLevelDefinitions(program, new HashMap<>(), registry, null, false, messages, null)
+			.stream()
+			.map(LispVal::print)
+			.collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+		LispCons call = (LispCons) program.getLast();
+		printed.add((new LispSymbol(LispNames.SIGNAL).equals(call.car())
+				? LispMacroExpander.expandSignalMacro(call, registry) : LispMacroExpander.expandError(call, registry))
+			.print());
+		return printed;
+	}
+
+	/** What {@code %signal-text} has for a value that is neither a string nor nil. */
+	private static String signalTextArm(SignalMessages messages, String source) {
+		return expandedSignal(messages, source).stream()
+			.filter(form -> form.startsWith("(DEFUN " + LispNames.SIGNAL_TEXT_INTERNAL))
+			.map(form -> form.contains("%PRIN1-PIECE") ? "list" : form.contains("CONSP") ? "type" : "none")
+			.collect(java.util.stream.Collectors.joining());
 	}
 
 	@Test
-	void signalTextKeepsOnlyTheFallbackShapesItsSitesBuild() {
-		// No site can hand %signal-text a cons: no consp test and no second type name.
-		assertThat(signalTextOf("(error 'simple-error :format-control \"boom\")")).doesNotContain("CONSP")
-			.doesNotContain("Condition of type");
-		// A typed signal of a report-less class builds the initarg list cons.
-		assertThat(signalTextOf("(define-condition q (error) ()) (error 'q :n 1)")).contains("CONSP")
-			.contains("Condition ")
-			.contains("%PRIN1-PIECE");
-		// A supplied :format-control over a variable may hold any value at run time.
-		assertThat(signalTextOf("(defvar *v* \"x\") (error 'simple-error :format-control *v*)"))
-			.contains("Condition of type")
-			.doesNotContain("%PRIN1-PIECE");
-		// A class without a format-control slot still builds its initarg list, however
-		// the call spelled the unknown keyword.
-		assertThat(signalTextOf("(define-condition q (error) ()) (error 'q :format-control \"x\")"))
-			.contains("%PRIN1-PIECE");
+	void aSignalCarriesItsTextOnlyToAReader() {
+		String q = "(define-condition q (error) ((n :initarg :n))) (defvar *q* (make-condition 'q)) ";
+		String error = "(error 'q :n 1)";
+		String signal = "(signal 'q :n 1)";
+		for (SignalMessages messages : SignalMessages.values()) {
+			boolean errors = messages.readsErrorText();
+			boolean signals = messages.readsSignalText();
+			assertThat(expandedSignal(messages, q + error).getLast().contains("(LIST 'Q :N ")).as("%s", messages)
+				.isEqualTo(errors);
+			assertThat(expandedSignal(messages, q + signal).getLast().contains("(LIST 'Q :N ")).as("%s", messages)
+				.isEqualTo(signals);
+			assertThat(String.join("", expandedSignal(messages, q + "(error *q*)")).contains("\"Condition of type \""))
+				.as("%s", messages)
+				.isEqualTo(errors);
+			assertThat(signalTextArm(messages, q + error)).as("%s", messages).isEqualTo(errors ? "list" : "");
+			assertThat(signalTextArm(messages, q + signal)).as("%s", messages)
+				.isEqualTo(signals ? "list" : errors ? "none" : "");
+		}
+		String control = "(define-condition q (error) ((format-control :initarg :format-control))) (defvar *v* 1) ";
+		Map<String, String> arms = new java.util.LinkedHashMap<>();
+		arms.put("(error 'simple-error :format-control \"boom\")", "none");
+		arms.put("(error 'simple-error :format-control (format nil \"~a\" 1))", "none");
+		arms.put("(error 'unbound-slot :name 'x)", "none");
+		arms.put(control + "(error (make-condition 'q :format-control \"boom\"))", "none");
+		arms.put(control + "(error 'q :format-control *v*)", "type");
+		arms.put(control + "(error (make-condition 'q :format-control *v*))", "type");
+		// A class without the slot reports what it was passed, a control or not.
+		arms.put(q + "(error 'q :format-control \"boom\")", "list");
+		arms.put(q + "(define-condition r (error) () (:report (lambda (c s) (error 'q :n c)))) (error 'r)", "list");
+		// A computed datum names a class the program quotes, and a datum may name none.
+		arms.put(q + "(error (if *q* 'q nil) :n 1)", "list");
+		arms.put("(define-condition q (error) () (:report \"r\")) (defvar *q* 1) (error (if *q* 'q nil))", "none");
+		arms.put("(error 'integer)", "list");
+		arms.forEach((source, arm) -> assertThat(signalTextArm(SignalMessages.ERRORS_RENDERED, source)).as(source)
+			.isEqualTo(arm));
+		// A signal the scan of the program did not see says it itself.
+		ClosRegistry registry = new ClosRegistry();
+		LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(q + "(error \"boom\")"),
+				new HashMap<>(), registry);
+		assertThat(
+				LispMacroExpander.expandError((LispCons) LispReader.readAllFromString(error).get(0), registry).print())
+			.contains("\"Condition \"", "%PRIN1-PIECE");
 	}
 
 	@Test

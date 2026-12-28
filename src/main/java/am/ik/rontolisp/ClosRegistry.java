@@ -2882,6 +2882,14 @@ public final class ClosRegistry {
 	 */
 	private boolean routesConditionReports;
 
+	/** What reads the text of a signal nothing caught (see {@link #readsErrorText()}). */
+	private boolean readsErrorText = true;
+
+	private boolean readsSignalText = true;
+
+	/** See {@link #listsSignalledInitargs()}. */
+	private boolean listsSignalledInitargs = true;
+
 	private Set<String> runtimeSignalOperators = Set.of();
 
 	private Set<String> renderedSignalOperators = Set.of();
@@ -4304,6 +4312,55 @@ public final class ClosRegistry {
 	public void setRoutesConditionReports(boolean routes, boolean prints) {
 		this.routesConditionReports = routes;
 		this.printsConditionReports = routes && prints;
+	}
+
+	/**
+	 * Whether something reads the text of an {@code error} nothing caught, which
+	 * {@code %signal-text} answers over what the signal carried. Where nothing does, no
+	 * signal carries any and the artifact has no {@code %signal-text}. A program fact,
+	 * here for the reason {@link #routesConditionReports()} is.
+	 * @return whether an error's text is read
+	 */
+	public boolean readsErrorText() {
+		return this.readsErrorText;
+	}
+
+	/**
+	 * As {@link #readsErrorText()}, of a {@code signal}: a host exception answers it to
+	 * whoever asks, while a wasm-GC module throws a {@code signal} only at a
+	 * {@code handler-case} that takes it.
+	 * @return whether a {@code signal}'s text is read
+	 */
+	public boolean readsSignalText() {
+		return this.readsSignalText;
+	}
+
+	/**
+	 * Records what {@link #readsErrorText()} and {@link #readsSignalText()} answer.
+	 * @param errors whether an error's text is read
+	 * @param signals whether a {@code signal}'s is
+	 */
+	public void setReadsSignalTexts(boolean errors, boolean signals) {
+		this.readsErrorText = errors;
+		this.readsSignalText = signals;
+	}
+
+	/**
+	 * Whether {@code %signal-text} renders the {@code (type initarg value ...)} list of a
+	 * signal whose class reports nothing. It does where a scan of the program found a
+	 * signal that hands it one; a signal the scan did not find hands it a text.
+	 * @return whether a signal may carry the list
+	 */
+	public boolean listsSignalledInitargs() {
+		return this.listsSignalledInitargs;
+	}
+
+	/**
+	 * Records what {@link #listsSignalledInitargs()} answers.
+	 * @param lists whether {@code %signal-text} renders the list
+	 */
+	public void setListsSignalledInitargs(boolean lists) {
+		this.listsSignalledInitargs = lists;
 	}
 
 	private String textWriter = LispNames.WRITE_STRING;

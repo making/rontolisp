@@ -4152,7 +4152,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every condition that escapes, so the gate goes back to the broad answer: the
 		// report machinery it injects has ONE call site there, not one per signal. When
 		// that pad is the ONLY holder (ENTRY_REPORT), the printing operators keep the
-		// narrow answer: no program code can hand them a condition.
+		// narrow answer: no program code can hand them a condition. Where the output is a
+		// sink the handlers are the only holders (HANDLED), and no signal carries a text.
+		SignalMessages signalMessages = SignalMessages.LAZY;
+		if (entryReportOnly) {
+			signalMessages = SignalMessages.ENTRY_REPORT;
+		}
+		else if (reportsUncaught) {
+			signalMessages = outputSink ? SignalMessages.HANDLED : SignalMessages.ERRORS_RENDERED;
+		}
 		// The dispatch narrower drops generic-function branches no call site can select
 		// (compiler/GenericDispatchNarrowing); only an optimizing, early-bound compile
 		// may narrow -- under --dynamic any name resolves at run time.
@@ -4175,9 +4183,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// no special is bound around their awaits.
 		program = am.ik.rontolisp.compiler.CatchTagChecks.process(program, this.asyncMode);
 		program = LispMacroExpander.expandTopLevelDefinitions(program, structAccessors, closRegistry,
-				packageResolver::internedSpelling, this.dynamic,
-				entryReportOnly ? SignalMessages.ENTRY_REPORT
-						: reportsUncaught ? SignalMessages.RENDERED : SignalMessages.LAZY,
+				packageResolver::internedSpelling, this.dynamic, signalMessages,
 				this.optimize.eliminatesDeadCode() && !this.dynamic
 						? new am.ik.rontolisp.compiler.GenericDispatchNarrowing() : null);
 		if (this.unreadReports && closRegistry.routesConditionReports()) {
