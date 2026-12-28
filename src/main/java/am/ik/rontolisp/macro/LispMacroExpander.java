@@ -39200,24 +39200,37 @@ public final class LispMacroExpander {
 		return false;
 	}
 
-	private static boolean definesMethodsOrGenerics(LispVal form) {
-		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol op) {
-				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
-					return false;
-				}
-				if ((LispNames.DEFMETHOD.equals(member) || LispNames.DEFGENERIC.equals(member))
-						&& isMethodDefinitionShape(cons, LispNames.DEFMETHOD.equals(member))) {
-					return true;
-				}
-			}
-			if (definesMethodsOrGenerics(cons.car())) {
-				return true;
-			}
-			form = cons.cdr();
+	/**
+	 * Whether the list is a {@code defmethod} or {@code defgeneric} where it stands as
+	 * code.
+	 */
+	private static boolean isMethodDefinition(LispCons cons) {
+		if (!(cons.car() instanceof LispSymbol op)) {
+			return false;
 		}
-		return false;
+		String member = op.unqualifiedName();
+		boolean method = LispNames.DEFMETHOD.equals(member);
+		return (method || LispNames.DEFGENERIC.equals(member)) && isMethodDefinitionShape(cons, method);
+	}
+
+	// A variable of the definer's name may head a lambda list or a binding, and stand
+	// ahead of anything in an argument list.
+	private static boolean definesMethodsOrGenerics(LispVal form) {
+		return LispTrees.anyCons(form, LispMacroExpander::isMethodDefinition)
+				&& CallSiteWalk.anyCall(form, (call, head) -> isMethodDefinition(call));
+	}
+
+	/** The {@code defmethod}s and {@code defgeneric}s of a form, by identity. */
+	private static java.util.Set<LispCons> methodDefinitionsIn(LispVal form) {
+		java.util.Set<LispCons> definitions = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		CallSiteWalk.walk(form, (call, head) -> {
+			if (!isMethodDefinition(call)) {
+				return null;
+			}
+			definitions.add(call);
+			return call;
+		});
+		return definitions;
 	}
 
 	/**
@@ -39245,14 +39258,15 @@ public final class LispMacroExpander {
 		List<LispVal> hoisted = new java.util.ArrayList<>();
 		java.util.Set<String> registeredBefore = new java.util.HashSet<>();
 		closRegistry.generics().values().forEach(info -> registeredBefore.add(ClosRegistry.normalize(info.name())));
+		java.util.Set<LispCons> definitions = methodDefinitionsIn(form);
 		LispVal rebuilt;
 		if (isLetWithNestedMethodDefinition(form)) {
 			List<LispVal> parts = form.toList();
 			List<LispVal> body = new java.util.ArrayList<>(parts.subList(0, 2));
 			for (LispVal rawBodyForm : parts.subList(2, parts.size())) {
 				if (!isNamedForm(rawBodyForm, LispNames.DEFMETHOD)) {
-					body.add(rewriteNestedDefmethods(rawBodyForm, closRegistry, generics, structAccessors, hoisted,
-							false));
+					body.add(rewriteNestedDefmethods(rawBodyForm, definitions, closRegistry, generics, structAccessors,
+							hoisted, false));
 					continue;
 				}
 				body.add(expandNestedDefmethod((LispCons) rawBodyForm, closRegistry, structAccessors, generics, hoisted,
@@ -39261,7 +39275,8 @@ public final class LispMacroExpander {
 			rebuilt = listToCons(body);
 		}
 		else {
-			rebuilt = rewriteNestedDefmethods(form, closRegistry, generics, structAccessors, hoisted, false);
+			rebuilt = rewriteNestedDefmethods(form, definitions, closRegistry, generics, structAccessors, hoisted,
+					false);
 		}
 		// A synthesized system default (the instance-initialization or print-object
 		// default primary) is position-independent: it closes over nothing, so it is
@@ -39407,8 +39422,9 @@ public final class LispMacroExpander {
 	// or needed. A synthesized system default the expansion carries is hoisted to top
 	// level instead (see splitNestedMethodExpansion). The method-body defun inside
 	// compiles to a global-closure setq exactly like the direct-member case.
-	private static LispVal rewriteNestedDefmethods(LispVal form, ClosRegistry closRegistry, List<String> generics,
-			java.util.Map<String, Integer> structAccessors, List<LispVal> hoisted, boolean valueUsed) {
+	private static LispVal rewriteNestedDefmethods(LispVal form, java.util.Set<LispCons> definitions,
+			ClosRegistry closRegistry, List<String> generics, java.util.Map<String, Integer> structAccessors,
+			List<LispVal> hoisted, boolean valueUsed) {
 		int bodyStart = effectBodyStart(form);
 		// The last body form is the value, but for an iteration's or a tagbody's.
 		int last = bodyStart < 0 || isNamedForm(form, LispNames.TAGBODY) || isNamedForm(form, LispNames.DOLIST)
@@ -39425,24 +39441,24 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(member)) {
 					return node;
 				}
-				try {
-					if (LispNames.DEFMETHOD.equals(member) && isMethodDefinitionShape(cons, true)) {
-						return expandNestedDefmethod(cons, closRegistry, structAccessors, generics, hoisted, valueUsed);
+				if (definitions.contains(cons)) {
+					try {
+						return LispNames.DEFMETHOD.equals(member)
+								? expandNestedDefmethod(cons, closRegistry, structAccessors, generics, hoisted,
+										valueUsed)
+								: expandNestedDefgeneric(cons, closRegistry, generics, structAccessors, hoisted,
+										valueUsed);
 					}
-					if (LispNames.DEFGENERIC.equals(member) && isMethodDefinitionShape(cons, false)) {
-						return expandNestedDefgeneric(cons, closRegistry, generics, structAccessors, hoisted,
-								valueUsed);
+					catch (RuntimeException ex) {
+						throw SourceProvenance.noteFailure(cons, ex);
 					}
-				}
-				catch (RuntimeException ex) {
-					throw SourceProvenance.noteFailure(cons, ex);
 				}
 			}
 			return null;
 		}, car -> {
 			int at = index[0]++;
 			boolean used = bodyStart < 0 || at < bodyStart || at == last && lastUsed;
-			return rewriteNestedDefmethods(car, closRegistry, generics, structAccessors, hoisted, used);
+			return rewriteNestedDefmethods(car, definitions, closRegistry, generics, structAccessors, hoisted, used);
 		}, (cell, car, cdr) -> new LispCons(car, cdr));
 	}
 
@@ -56285,7 +56301,7 @@ public final class LispMacroExpander {
 		/** Variables: nothing in it is a form. */
 		NAMES,
 
-		/** A list of forms: a {@code cond} clause. */
+		/** A list of forms: a {@code cond} clause, an {@code assert}'s places. */
 		FORMS,
 
 		/** {@code (name form...)}: a {@code case} clause, a {@code dolist}'s header. */
@@ -56320,6 +56336,8 @@ public final class LispMacroExpander {
 			case LispNames.HANDLER_CASE, LispNames.RESTART_CASE -> index > 1 ? ExitPart.DEFINITION : ExitPart.FORM;
 			case LispNames.CASE, LispNames.ECASE, LispNames.CCASE -> index > 1 ? ExitPart.ENTRY : ExitPart.FORM;
 			case LispNames.COND -> index > 0 ? ExitPart.FORMS : ExitPart.FORM;
+			case LispNames.ASSERT -> index == 2 ? ExitPart.FORMS : ExitPart.FORM;
+			case LispNames.PRINT_UNREADABLE_OBJECT -> index == 1 ? ExitPart.FORMS : ExitPart.FORM;
 			case LispNames.LOOP ->
 				index > 1 && parts.get(index - 1) instanceof LispSymbol keyword && keyword.isLoopDataKeyword()
 						? ExitPart.NAMES : ExitPart.FORM;
@@ -58914,42 +58932,32 @@ public final class LispMacroExpander {
 	}
 
 	private static LispVal hoistLoadTimeValues(LispVal form, LoadTimeSlots slots) {
-		return LispTrees.rebuildSpine(form, node -> hoistedWhole(node, slots), car -> hoistLoadTimeValues(car, slots));
+		return CallSiteWalk.walk(form, (call, head) -> hoistedLoadTimeValue(call, head, slots));
 	}
 
 	/**
-	 * What {@link #hoistLoadTimeValues(LispVal, LoadTimeSlots)} makes of a node it does
-	 * not split into car and cdr, or {@code null} for an ordinary cell of a list's spine.
+	 * What reads a {@code load-time-value} form's slot, or {@code null} for any other
+	 * form and one not worth a slot.
 	 */
-	private static @Nullable LispVal hoistedWhole(LispVal form, LoadTimeSlots slots) {
-		if (!(form instanceof LispCons cons)) {
-			return form;
+	private static @Nullable LispVal hoistedLoadTimeValue(LispCons form, LispSymbol head, LoadTimeSlots slots) {
+		if (!LispNames.LOAD_TIME_VALUE.equals(head.unqualifiedName()) || !(form.cdr() instanceof LispCons rest)
+				|| !worthHoistingLoadTimeValue(rest.car())) {
+			return null;
 		}
-		if (cons.car() instanceof LispSymbol op) {
-			String name = op.unqualifiedName();
-			if (LispNames.isQuote(name)) {
-				// Quoted data is not code: a (load-time-value ...) inside it is a datum.
-				return form;
-			}
-			if (LispNames.LOAD_TIME_VALUE.equals(name) && cons.cdr() instanceof LispCons rest
-					&& worthHoistingLoadTimeValue(rest.car())) {
-				LoadTimeSlots.Slot slot = slots.byOccurrence.get(cons);
-				if (slot == null) {
-					LispVal value = hoistLoadTimeValues(rest.car(), slots);
-					slot = new LoadTimeSlots.Slot(new LispInteger(slots.count++), value);
-					slots.byOccurrence.put(cons, slot);
-				}
-				// Each place it stands gets its own read: one form in two places would
-				// be one node to the passes that key a node by identity (a tail mark).
-				LispSymbol vector = new LispSymbol(LispNames.LOAD_TIME_VALUE_SLOTS);
-				LispVal read = listToCons(List.of(new LispSymbol(LispNames.AREF), vector, slot.index()));
-				LispVal fill = listToCons(List.of(new LispSymbol(LispNames.ASET), vector, slot.index(),
-						listToCons(List.of(new LispSymbol(LispNames.LIST), slot.value()))));
-				return listToCons(List.of(new LispSymbol(LispNames.CAR),
-						listToCons(List.of(new LispSymbol(LispNames.OR), read, fill))));
-			}
+		LoadTimeSlots.Slot slot = slots.byOccurrence.get(form);
+		if (slot == null) {
+			LispVal value = hoistLoadTimeValues(rest.car(), slots);
+			slot = new LoadTimeSlots.Slot(new LispInteger(slots.count++), value);
+			slots.byOccurrence.put(form, slot);
 		}
-		return null;
+		// Each place it stands gets its own read: one form in two places would be one
+		// node to the passes that key a node by identity (a tail mark).
+		LispSymbol vector = new LispSymbol(LispNames.LOAD_TIME_VALUE_SLOTS);
+		LispVal read = listToCons(List.of(new LispSymbol(LispNames.AREF), vector, slot.index()));
+		LispVal fill = listToCons(List.of(new LispSymbol(LispNames.ASET), vector, slot.index(),
+				listToCons(List.of(new LispSymbol(LispNames.LIST), slot.value()))));
+		return listToCons(
+				List.of(new LispSymbol(LispNames.CAR), listToCons(List.of(new LispSymbol(LispNames.OR), read, fill))));
 	}
 
 	/**
@@ -65043,37 +65051,29 @@ public final class LispMacroExpander {
 	 * definitions are left alone, as is a list that only starts with one of the names.
 	 */
 	private static LispVal substituteSymbolMacrolets(LispVal form) {
-		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
-			return form;
-		}
-		List<LispVal> parts = cons.toList();
-		switch (cons.car() instanceof LispSymbol op ? op.name() : "") {
-			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DEFMACRO,
-					LispNames.DEFINE_COMPILER_MACRO -> {
-				return form;
-			}
-			case LispNames.SYMBOL_MACROLET -> {
-				if (parts.size() > 2 && bindsPairs(parts.get(1))) {
-					return substituteSymbolMacrolets(SourceProvenance.inherit(cons, expandSymbolMacrolet(cons)));
-				}
-			}
-			case LispNames.WITH_ACCESSORS -> {
-				if (parts.size() > 3 && bindsPairs(parts.get(1))) {
-					return substituteSymbolMacrolets(SourceProvenance.inherit(cons, expandWithAccessors(cons)));
-				}
-			}
-			default -> {
-			}
-		}
-		List<LispVal> out = new java.util.ArrayList<>(parts.size());
-		boolean changed = false;
-		for (LispVal part : parts) {
-			LispVal substituted = substituteSymbolMacrolets(part);
-			changed = changed || substituted != part;
-			out.add(substituted);
-		}
-		return changed ? rebuilt(cons, out) : form;
+		return CallSiteWalk.walk(form, SYMBOL_MACROLET_SUBSTITUTION);
 	}
+
+	private static final CallSiteWalk.Rewriter SYMBOL_MACROLET_SUBSTITUTION = new CallSiteWalk.Rewriter() {
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			boolean symbols = LispNames.SYMBOL_MACROLET.equals(head.name());
+			if (!symbols && !LispNames.WITH_ACCESSORS.equals(head.name())) {
+				return null;
+			}
+			List<LispVal> parts = form.toList();
+			return parts.size() > (symbols ? 2 : 3) && bindsPairs(parts.get(1)) ? substituteSymbolMacrolets(
+					SourceProvenance.inherit(form, symbols ? expandSymbolMacrolet(form) : expandWithAccessors(form)))
+					: null;
+		}
+
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return SourceProvenance.inherit(original, rebuilt);
+		}
+
+	};
 
 	/**
 	 * Whether the form is a list of {@code (name form)} pairs, the empty one included.
