@@ -5391,10 +5391,15 @@ class LispEvaluatorTest {
 
 	@Test
 	void evalImproperCallFormSignalsError() {
-		assertThatThrownBy(() -> eval("(+ 1 . 2)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("Improper list in call position");
-		assertThatThrownBy(() -> eval("(print (list 1 . 2))")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("Improper list in call position");
+		for (String form : List.of("(+ 1 . 2)", "(print (list 1 . 2))", "(quote 1 . 2)", "(case 1 (1 3) . 2)",
+				"(function (lambda (x) . 2))", "(setf (values x . 2) 3)", "(push 1 (getf (car . 2) 3))")) {
+			assertThatThrownBy(() -> eval(form)).as(form)
+				.isInstanceOf(LispEvalException.class)
+				.hasMessageContaining("Improper list in call position");
+			assertThat(eval("(handler-case " + form
+					+ " (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))")
+				.print()).as(form).isEqualTo("(2 LIST)");
+		}
 	}
 
 	@Test
@@ -8738,7 +8743,7 @@ class LispEvaluatorTest {
 		assertThatThrownBy(() -> eval("(flet ((if (x) x)) 1)")).isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("special operator");
 		assertThatThrownBy(() -> eval("(labels (f () 1) 2)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("definition must be");
+			.hasMessageContaining("malformed binding or clause");
 	}
 
 	@Test

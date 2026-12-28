@@ -126,7 +126,8 @@ public final class ToplevelStatements {
 
 	/**
 	 * Whether the form evaluates to a constant with no other effect: a self-evaluating
-	 * literal, {@code nil}/{@code t}, a keyword, or a {@code (quote ...)} of anything.
+	 * literal, {@code nil}/{@code t}, a keyword, or a {@code (quote ...)} of anything,
+	 * but for a dotted one, which is an error.
 	 * @param form a top-level form
 	 * @return {@code true} when emitting the form could only push a value nobody reads
 	 */
@@ -143,7 +144,8 @@ public final class ToplevelStatements {
 			// A keyword evaluates to itself; any other symbol may be unbound, and
 			// signalling that is an effect.
 			case LispSymbol sym -> sym.isKeyword();
-			case LispCons cons -> cons.car() instanceof LispSymbol op && LispNames.isQuote(op.unqualifiedName());
+			case LispCons cons ->
+				cons.car() instanceof LispSymbol op && LispNames.isQuote(op.unqualifiedName()) && cons.isProperList();
 			default -> false;
 		};
 	}

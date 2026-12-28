@@ -955,6 +955,42 @@ final class JvmEvalRuntimeBuilder {
 		a.labelBinding(none);
 	}
 
+	/** Leaves in the slot the atom that ends the list it holds. */
+	private void listEnd(MethodCode a, int slot) {
+		MethodCode.Label loop = a.newLabel();
+		MethodCode.Label end = a.newLabel();
+		a.labelBinding(loop);
+		a.aload(slot);
+		a.instanceOf(this.k.objectArrayClass());
+		a.ifeq(end);
+		cdr(a, slot);
+		a.astore(slot);
+		a.goto_(loop);
+		a.labelBinding(end);
+	}
+
+	/**
+	 * Returns the value of what {@link LispNames#EVAL_DOTTED} answers for a form whose
+	 * tail is an atom; falls through for any other and in a program whose forms are never
+	 * one.
+	 */
+	private void dottedReturn(MethodCode a, int formSlot, int envSlot, int restSlot, int endSlot) {
+		if (!carries(LispNames.EVAL_DOTTED)) {
+			return;
+		}
+		MethodCode.Label proper = a.newLabel();
+		a.aload(restSlot);
+		a.astore(endSlot);
+		listEnd(a, endSlot);
+		a.aload(endSlot);
+		a.ifnull(proper);
+		callRegistered(a, LispNames.EVAL_DOTTED, endSlot, formSlot, envSlot);
+		a.aload(envSlot);
+		a.invokestatic(this.k.evalRef());
+		a.areturn();
+		a.labelBinding(proper);
+	}
+
 	/**
 	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form too short for the
 	 * arm of its operator, or a {@code function} with a second argument; falls through
@@ -973,14 +1009,6 @@ final class JvmEvalRuntimeBuilder {
 		jumpIfOperator(a, opSlot, EvalMacroRows.ARMS_READING_ONE, malformed);
 		a.goto_(fits);
 		a.labelBinding(some);
-		// A dotted form's tail is no cons to take a cdr of: the malformed table reports
-		// the count it cannot have.
-		a.aload(restSlot);
-		a.instanceOf(this.k.objectArrayClass());
-		MethodCode.Label cons = a.newLabel();
-		a.ifne(cons);
-		a.goto_(malformed);
-		a.labelBinding(cons);
 		cdr(a, restSlot);
 		a.ifnonnull(several);
 		jumpIfOperator(a, opSlot, EvalMacroRows.ARMS_READING_TWO, malformed);
@@ -1020,8 +1048,7 @@ final class JvmEvalRuntimeBuilder {
 
 	/**
 	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form where a slot that
-	 * has to hold a list that is not empty does not; falls through in a program whose
-	 * forms never are one.
+	 * has to hold a cons does not; falls through in a program whose forms never are one.
 	 */
 	private void noConsReturn(MethodCode a, int formSlot, int slot, int tmpSlot) {
 		if (!carries(LispNames.EVAL_MALFORMED)) {
@@ -1034,6 +1061,29 @@ final class JvmEvalRuntimeBuilder {
 		callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, formSlot);
 		a.areturn();
 		a.labelBinding(cons);
+	}
+
+	/**
+	 * {@link #noConsReturn} for a slot that has to hold a proper list that is not empty:
+	 * a clause, or what follows a name in its binding.
+	 */
+	private void noClauseReturn(MethodCode a, int formSlot, int slot, int tmpSlot) {
+		if (!carries(LispNames.EVAL_MALFORMED)) {
+			return;
+		}
+		MethodCode.Label none = a.newLabel();
+		MethodCode.Label clause = a.newLabel();
+		a.aload(slot);
+		a.ifnull(none);
+		a.aload(slot);
+		a.astore(tmpSlot);
+		listEnd(a, tmpSlot);
+		a.aload(tmpSlot);
+		a.ifnull(clause);
+		a.labelBinding(none);
+		callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, formSlot);
+		a.areturn();
+		a.labelBinding(clause);
 	}
 
 	private void jumpIfOperator(MethodCode a, int opSlot, List<String> operators, MethodCode.Label target) {
@@ -2394,6 +2444,7 @@ final class JvmEvalRuntimeBuilder {
 		a.astore(OP);
 		cdr(a, VAL);
 		a.astore(REST);
+		dottedReturn(a, VAL, ENV, REST, TMP);
 
 		// non-symbol operator (inline lambda): evaluate it, then apply
 		MethodCode.Label symOp = a.newLabel();
@@ -2517,7 +2568,7 @@ final class JvmEvalRuntimeBuilder {
 		a.astore(NEWCELL); // (value), or nil for (name)
 		a.aload(NEWCELL);
 		a.ifnull(bound);
-		noConsReturn(a, VAL, NEWCELL, TMP);
+		noClauseReturn(a, VAL, NEWCELL, TMP);
 		evalCar(a, NEWCELL, ENV);
 		a.astore(NEWCELL); // value evaluated in the outer env
 		a.labelBinding(bound);
@@ -2679,7 +2730,7 @@ final class JvmEvalRuntimeBuilder {
 		a.ifnull(condEnd);
 		car(a, BINDCUR);
 		a.astore(TMP); // clause
-		noConsReturn(a, VAL, TMP, ACC);
+		noClauseReturn(a, VAL, TMP, ACC);
 		evalCar(a, TMP, ENV);
 		a.astore(ACC); // test value
 		MethodCode.Label nextClause = a.newLabel();

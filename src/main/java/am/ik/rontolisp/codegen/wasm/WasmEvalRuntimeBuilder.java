@@ -108,6 +108,10 @@ final class WasmEvalRuntimeBuilder {
 	 * expression
 	 * @param malformed whether a form or a place can be one no arm reads, which is then
 	 * reported ({@link LispNames#EVAL_MALFORMED})
+	 * @param dotted the function index of {@link LispNames#EVAL_DOTTED}, -1 where no form
+	 * can be a dotted list
+	 * @param listEnd the function index of {@link LispNames#EVAL_TAIL}, -1 where the
+	 * program carries none
 	 * @param orderedStores whether a {@code setf} asks for the form that evaluates its
 	 * place's arguments first ({@link LispNames#EVAL_ORDERED_STORE})
 	 * @param localFunctions whether {@code flet} or {@code labels} can bind a name
@@ -125,12 +129,12 @@ final class WasmEvalRuntimeBuilder {
 	 */
 	record EvalHooks(int valueChannel, boolean runTimeMacros, boolean expansion, boolean placeExpansion,
 			boolean macroPlaces, boolean specialLet, boolean specialLambda, boolean defunLambda, boolean malformed,
-			boolean orderedStores, boolean localFunctions, boolean localMacros, boolean symbolMacros,
-			boolean globalSymbolMacros, boolean setfForms, boolean namesFunctions, boolean localSetf,
-			java.util.Set<String> dispatched) {
+			int dotted, int listEnd, boolean orderedStores, boolean localFunctions, boolean localMacros,
+			boolean symbolMacros, boolean globalSymbolMacros, boolean setfForms, boolean namesFunctions,
+			boolean localSetf, java.util.Set<String> dispatched) {
 
-		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, false,
-				false, false, false, false, false, false, false, java.util.Set.of());
+		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, -1, -1,
+				false, false, false, false, false, false, false, false, java.util.Set.of());
 
 		/**
 		 * What the arm answering {@code op} without asking the registry compares the
@@ -197,6 +201,58 @@ final class WasmEvalRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
 	}
 
+	/** Calls the compiled function at {@code index}, which closes over nothing. */
+	private static void emitCallDefined(WasmWriter w, int index, int... args) {
+		emitNull(w);
+		for (int arg : args) {
+			getLocal(w, arg);
+		}
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(index);
+	}
+
+	/** Leaves on the stack the atom that ends the list in a slot. */
+	private static void emitListEnd(WasmWriter w, EvalHooks hooks, int listSlot, int tmpSlot) {
+		if (hooks.listEnd() >= 0) {
+			emitCallDefined(w, hooks.listEnd(), listSlot);
+			return;
+		}
+		getLocal(w, listSlot);
+		setLocal(w, tmpSlot);
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, tmpSlot);
+		refTest(w, WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.IF, 0x40);
+		emitCdrOf(w, tmpSlot);
+		setLocal(w, tmpSlot);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		getLocal(w, tmpSlot);
+	}
+
+	/**
+	 * Returns the value of what {@link LispNames#EVAL_DOTTED} answers for a form whose
+	 * tail is an atom; falls through for any other and in a program whose forms are never
+	 * one.
+	 */
+	private static void emitDottedReturn(WasmWriter w, EvalHooks hooks, int formSlot, int envSlot, int restSlot,
+			int tmpSlot) {
+		if (hooks.dotted() < 0) {
+			return;
+		}
+		emitListEnd(w, hooks, restSlot, tmpSlot);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		emitCallDefined(w, hooks.dotted(), formSlot, envSlot);
+		getLocal(w, envSlot);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+	}
+
 	/**
 	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form too short for the
 	 * arm of its operator, or a {@code function} with a second argument; falls through
@@ -214,24 +270,16 @@ final class WasmEvalRuntimeBuilder {
 		}
 		w.write(Instruction.BR, 2);
 		w.write(Instruction.END);
-		// A dotted form's tail is no cons to take a cdr of: the malformed table reports
-		// the count it cannot have.
-		getLocal(w, restSlot);
-		refTest(w, WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.IF, 0x40);
 		emitCdrOf(w, restSlot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		for (String operator : EvalMacroRows.ARMS_READING_TWO) {
-			emitBranchIfOperator(w, offSlot, off.of(operator), 2);
+			emitBranchIfOperator(w, offSlot, off.of(operator), 1);
 		}
-		w.write(Instruction.BR, 3);
+		w.write(Instruction.BR, 2);
 		w.write(Instruction.END);
 		emitBranchIfOperator(w, offSlot, off.of(LispNames.FUNCTION), 0);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.ELSE);
 		w.write(Instruction.BR, 1);
-		w.write(Instruction.END);
 		w.write(Instruction.END);
 		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
 		w.write(Instruction.RETURN);
@@ -271,8 +319,7 @@ final class WasmEvalRuntimeBuilder {
 
 	/**
 	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form where a slot that
-	 * has to hold a list that is not empty does not; falls through in a program whose
-	 * forms never are one.
+	 * has to hold a cons does not; falls through in a program whose forms never are one.
 	 */
 	private static void emitNoConsReturn(WasmWriter w, SpecialFormOffsets off, EvalHooks hooks, boolean identityHash,
 			int formSlot, int slot) {
@@ -282,6 +329,27 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, slot);
 		refTest(w, WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+	}
+
+	/**
+	 * {@link #emitNoConsReturn} for a slot that has to hold a proper list that is not
+	 * empty: a clause, or what follows a name in its binding.
+	 */
+	private static void emitNoClauseReturn(WasmWriter w, SpecialFormOffsets off, EvalHooks hooks, boolean identityHash,
+			int formSlot, int slot, int tmpSlot) {
+		if (!hooks.malformed()) {
+			return;
+		}
+		// Nil is no clause, and what ends in anything else none either.
+		getLocal(w, slot);
+		w.write(Instruction.REF_IS_NULL);
+		emitListEnd(w, hooks, slot, tmpSlot);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF, 0x40);
 		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
 		w.write(Instruction.RETURN);
@@ -1076,6 +1144,7 @@ final class WasmEvalRuntimeBuilder {
 		setLocal(w, OP);
 		emitCdrOf(w, VAL);
 		setLocal(w, REST);
+		emitDottedReturn(w, hooks, VAL, ENV, REST, TMP);
 
 		getLocal(w, OP);
 		refTest(w, WasmLispCompiler.TYPE_STRING);
@@ -1175,7 +1244,7 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
-		emitNoConsReturn(w, off, hooks, identityHash, VAL, NEWCELL);
+		emitNoClauseReturn(w, off, hooks, identityHash, VAL, NEWCELL, TMP);
 		emitEvalCar(w, NEWCELL, ENV);
 		setLocal(w, NEWCELL);
 		w.write(Instruction.END);
@@ -1335,7 +1404,7 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.END);
 		emitCarOf(w, BINDCUR);
 		setLocal(w, TMP); // clause
-		emitNoConsReturn(w, off, hooks, identityHash, VAL, TMP);
+		emitNoClauseReturn(w, off, hooks, identityHash, VAL, TMP, BODY);
 		emitEvalCar(w, TMP, ENV);
 		setLocal(w, ACC); // test value
 		getLocal(w, ACC);

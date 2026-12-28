@@ -9311,8 +9311,11 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void improperCallFormFails() {
-		assertThatThrownBy(() -> compileAndRun("(+ 1 . 2)")).isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("Improper list in call position");
+		for (String form : List.of("(+ 1 . 2)", "(quote 1 . 2)", "(function (lambda (x) . 1))",
+				"(defun f (x) x . 1)")) {
+			assertThatThrownBy(() -> compileAndRun(form)).as(form)
+				.hasMessageContaining("Improper list in call position");
+		}
 	}
 
 	@Test

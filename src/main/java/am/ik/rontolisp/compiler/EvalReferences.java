@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
@@ -339,10 +340,10 @@ public final class EvalReferences {
 		EvalMacroRows.Needs needs = new EvalMacroRows.Needs(
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
-				readForms || user.malformed, readForms || user.ordersStores, readForms || user.declaredPlaces,
-				writesMacroFunctions(program), LispMacroExpander.usesRestartSystem(program), user.storedPlaces,
-				readForms || user.storesAnywhere, readForms || user.definesSetf, readForms || user.namesFunctions,
-				readForms || user.localSetf);
+				readForms || user.malformed, readForms || user.holdsDotted(library, macros.names()),
+				readForms || user.ordersStores, readForms || user.declaredPlaces, writesMacroFunctions(program),
+				LispMacroExpander.usesRestartSystem(program), user.storedPlaces, readForms || user.storesAnywhere,
+				readForms || user.definesSetf, readForms || user.namesFunctions, readForms || user.localSetf);
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
@@ -780,6 +781,30 @@ public final class EvalReferences {
 		 */
 		boolean malformed;
 
+		/** Whether it holds a dotted list one of its operators heads. */
+		private boolean dotted;
+
+		/**
+		 * The other heads of the dotted lists of the forms evaluated where they stand:
+		 * each calls a function unless a form binds the name, as a pattern does.
+		 */
+		private final Set<String> dottedInForms = new TreeSet<>();
+
+		/** Those of the rest of its dotted lists, mostly a table's keys. */
+		private final Set<String> dottedInData = new TreeSet<>();
+
+		/**
+		 * Those of them a call of an operator that is not {@code cl}'s is handed, by the
+		 * operator: evaluated unless it is a macro.
+		 */
+		private final Map<String, Set<String>> dottedInCalls = new TreeMap<>();
+
+		/** The operator of the call being walked for {@link #dottedInCalls}. */
+		private @Nullable String handedTo;
+
+		/** The functions the code defines. */
+		private final Set<String> definedFunctions = new TreeSet<>();
+
 		/**
 		 * Whether it holds a store {@link EvalMacroRows#storesOutOfOrder}, or a
 		 * {@code setf} apart from what it stores.
@@ -914,7 +939,8 @@ public final class EvalReferences {
 			if (evaluated != null) {
 				this.evaluates = true;
 				if (evaluated instanceof LispCons whole) {
-					judge(whole);
+					judge(whole, true);
+					this.dotted = this.dotted || !whole.isProperList();
 				}
 				datum(evaluated, false);
 				return;
@@ -923,6 +949,9 @@ public final class EvalReferences {
 					&& definition.cdr() instanceof LispCons rest) {
 				String name = standardName(definer);
 				definedSpecial(name, rest);
+				if (LispNames.DEFUN.equals(name) && rest.car() instanceof LispSymbol function) {
+					this.definedFunctions.add(function.name());
+				}
 				if (LispNames.DECLAIM.equals(name)) {
 					for (LispVal cursor = rest; cursor instanceof LispCons cons; cursor = cons.cdr()) {
 						if (cons.car() instanceof LispCons clause && clause.car() instanceof LispSymbol specifier
@@ -943,7 +972,12 @@ public final class EvalReferences {
 				cursor = bindings;
 			}
 			if (listed(form) instanceof LispCons elements && quoted(elements.car()) instanceof LispSymbol operator) {
-				judge(new LispCons(operator, elements.cdr()));
+				judge(new LispCons(operator, elements.cdr()), false);
+			}
+			else if (lastConsed(form) != null
+					&& quoted(((LispCons) ((LispCons) form).cdr()).car()) instanceof LispSymbol operator
+					&& !this.ofSystem && endsInAtom(form)) {
+				judgeDotted(operator, false);
 			}
 			while (cursor instanceof LispCons cons) {
 				if (cons.car() instanceof LispSymbol head) {
@@ -1081,6 +1115,30 @@ public final class EvalReferences {
 					&& LispNames.LIST.equals(standardName(operator)) ? call.cdr() : null;
 		}
 
+		/** The last argument of a call of {@code cons} or {@code list*}, or null. */
+		private static @Nullable LispVal lastConsed(LispVal form) {
+			if (!(form instanceof LispCons call && call.car() instanceof LispSymbol operator
+					&& call.cdr() instanceof LispCons arguments)) {
+				return null;
+			}
+			String name = standardName(operator);
+			return (LispNames.CONS.equals(name) || LispNames.LIST_STAR.equals(name)) && arguments.isProperList()
+					? arguments.toList().getLast() : null;
+		}
+
+		/** Whether the value of a form is spelled as an atom or a dotted list. */
+		private static boolean endsInAtom(LispVal form) {
+			LispVal last = lastConsed(form);
+			if (last != null) {
+				return endsInAtom(last);
+			}
+			LispVal datum = quoted(form);
+			if (datum == null) {
+				return !(form instanceof LispCons || form instanceof LispSymbol || form instanceof LispNil);
+			}
+			return datum instanceof LispCons list ? !list.isProperList() : !(datum instanceof LispNil);
+		}
+
 		/** The datum of a {@code quote}, or null for any other form. */
 		private static @Nullable LispVal quoted(LispVal form) {
 			return form instanceof LispCons quote && quote.car() instanceof LispSymbol operator
@@ -1182,6 +1240,10 @@ public final class EvalReferences {
 		 * name and a keyword are no operator's.
 		 */
 		private void holdTokens(String text) {
+			for (LispVal form : EvalMacroRows.heldForms(text)) {
+				this.dotted = this.dotted || form instanceof LispCons whole && !whole.isProperList();
+				judgeRead(form, true);
+			}
 			for (String token : text.split(TOKEN_ENDS)) {
 				String upper = token.toUpperCase(Locale.ROOT);
 				nameIn(upper);
@@ -1198,6 +1260,22 @@ public final class EvalReferences {
 					}
 				}
 				hold(upper);
+			}
+		}
+
+		/**
+		 * Judges every list of a form read out of a text.
+		 * @param evaluated whether it stands outside the form's quoted data
+		 */
+		private void judgeRead(LispVal form, boolean evaluated) {
+			if (!(form instanceof LispCons list)) {
+				return;
+			}
+			judge(list, evaluated);
+			boolean inForms = evaluated
+					&& !(list.car() instanceof LispSymbol operator && LispNames.QUOTE.equals(standardName(operator)));
+			for (LispVal cursor = list; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				judgeRead(cell.car(), inForms);
 			}
 		}
 
@@ -1322,6 +1400,9 @@ public final class EvalReferences {
 				if (LispNames.QUOTE.equals(name)) {
 					// 'f in a form is the function its funcall or mapcar is handed.
 					datum(rest.car());
+					if (!list.isProperList()) {
+						judge(list, !anywhere);
+					}
 					return;
 				}
 				if (LispNames.SETF.equals(name) && rest.car() instanceof LispSymbol && rest.cdr() instanceof LispNil) {
@@ -1330,11 +1411,16 @@ public final class EvalReferences {
 					return;
 				}
 				if (!anywhere && !this.ofSystem && callsWhatItIsHanded(name)) {
+					if (!list.isProperList()) {
+						judge(list, true);
+					}
+					this.handedTo = head.name();
 					list(list, true);
+					this.handedTo = null;
 					return;
 				}
 			}
-			judge(list);
+			judge(list, !anywhere);
 			LispVal cursor = list;
 			while (cursor instanceof LispCons cell) {
 				cursor = cell.cdr();
@@ -1358,9 +1444,16 @@ public final class EvalReferences {
 			}
 		}
 
-		/** Counts what a form of the program's own asks of {@code _eval} by its shape. */
-		private void judge(LispCons form) {
+		/**
+		 * Counts what a form of the program's own asks of {@code _eval} by its shape.
+		 * @param evaluated whether it is, or stands in, a form evaluated where it stands
+		 */
+		private void judge(LispCons form, boolean evaluated) {
 			if (this.ofSystem) {
+				return;
+			}
+			if (!form.isProperList()) {
+				judgeDotted(form.car(), evaluated);
 				return;
 			}
 			this.malformed = this.malformed || MacroCallShapes.malformed(form) != null;
@@ -1368,6 +1461,57 @@ public final class EvalReferences {
 			this.declaredPlaces = this.declaredPlaces || EvalMacroRows.storesInDeclaredPlace(form);
 			this.namesFunctions = this.namesFunctions || EvalMacroRows.namesNoSymbol(form);
 			EvalMacroRows.storedPlaces(form, this.storedPlaces);
+		}
+
+		/** Counts a dotted list by its head. */
+		private void judgeDotted(LispVal head, boolean evaluated) {
+			String called;
+			if (head instanceof LispSymbol operator) {
+				String name = standardName(operator);
+				if (name != null && (EvalMacroRows.runs(name) || BuiltinCallArity.of(name) != null)) {
+					this.dotted = true;
+					return;
+				}
+				called = operator.name();
+			}
+			else if (head instanceof LispNil) {
+				called = head.print();
+			}
+			else if (head instanceof LispCons lambda && lambda.car() instanceof LispSymbol operator
+					&& LispNames.LAMBDA.equals(standardName(operator))) {
+				called = LispNames.LAMBDA;
+			}
+			else {
+				return;
+			}
+			if (evaluated) {
+				this.dottedInForms.add(called);
+				return;
+			}
+			this.dottedInData.add(called);
+			if (this.handedTo != null) {
+				this.dottedInCalls.computeIfAbsent(this.handedTo, operator -> new TreeSet<>()).add(called);
+			}
+		}
+
+		/**
+		 * Whether a form the program evaluates can be a dotted list.
+		 * @param library the scan of the spliced systems
+		 * @param macros the names of the program's macros
+		 */
+		boolean holdsDotted(Scan library, Set<String> macros) {
+			return this.dotted || namesOperator(this.dottedInForms)
+					|| this.dottedInCalls.entrySet()
+						.stream()
+						.anyMatch(call -> !macros.contains(call.getKey()) && namesOperator(call.getValue()))
+					|| this.dottedInData.stream()
+						.anyMatch(name -> this.definedFunctions.contains(name)
+								|| library.definedFunctions.contains(name) || macros.contains(name));
+		}
+
+		private boolean namesOperator(Set<String> heads) {
+			return heads.stream()
+				.anyMatch(name -> !this.boundInData.contains(name) && !this.parametersInData.contains(name));
 		}
 
 		/** Counts a symbol among others of the program's data, and what follows it. */
