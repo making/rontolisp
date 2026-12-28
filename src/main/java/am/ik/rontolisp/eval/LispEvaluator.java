@@ -2033,14 +2033,14 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The current package's name, UPCASED as Common Lisp prints it -- the value of
-	 * {@code *package*} named rather than printed. The REPL prompt reads it before every
-	 * line so that an {@code (in-package ...)} typed at one prompt is visible at the
-	 * next, the way {@code CL-USER>} names the package in any Common Lisp REPL.
-	 * @return the current package name, upcased
+	 * The current package's name as written -- the value of {@code *package*} named
+	 * rather than printed. The REPL prompt reads it before every line so that an
+	 * {@code (in-package ...)} typed at one prompt is visible at the next, the way
+	 * {@code CL-USER>} names the package in any Common Lisp REPL.
+	 * @return the current package name
 	 */
 	public String currentPackageName() {
-		return this.packageResolver.currentPackageName().toUpperCase(java.util.Locale.ROOT);
+		return this.packageResolver.currentPackageName();
 	}
 
 	/**
@@ -7323,20 +7323,11 @@ public final class LispEvaluator {
 	 * it into its build image.
 	 */
 	/**
-	 * Implements {@code ql:quickload}: downloads the named system (and its transitive
-	 * dependencies) from the installed dists into the local cache, adds the extracted
-	 * {@code .asd} directories to the system search path, and then loads it through
-	 * {@link #loadSystem} -- so quickload is {@code asdf:load-system} with an
-	 * auto-download step in front.
+	 * Implements {@code ql:quickload}: {@link #loadSystem}, where what the search does
+	 * not find -- the named system or one it depends on -- is downloaded from the
+	 * installed dists first ({@link #locateAsd}).
 	 */
 	private void quickload(String name) {
-		// A built-in system ("usocket") is satisfied by the embedded library: no
-		// download, no cache, no DistClient.
-		if (BuiltinSystems.isBuiltin(name)) {
-			loadSystem(name);
-			return;
-		}
-		downloadQuicklisp(name);
 		this.quickloadDepth++;
 		try {
 			loadSystem(name);
@@ -17542,15 +17533,16 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The runtime "package value" of a canonical package name: the upcased name as a
+	 * The runtime "package value" of a canonical package name: the name as written as a
 	 * keyword. See {@code find-package}.
 	 */
 	private static LispSymbol packageKeyword(String canonicalName) {
-		LispSymbol known = PACKAGE_KEYWORDS.get(canonicalName);
+		String name = "keyword".equals(canonicalName) ? "KEYWORD" : canonicalName;
+		LispSymbol known = PACKAGE_KEYWORDS.get(name);
 		if (known == null) {
-			known = new LispSymbol(":" + canonicalName.toUpperCase(java.util.Locale.ROOT));
+			known = new LispSymbol(":" + name);
 			if (PACKAGE_KEYWORDS.size() < PACKAGE_KEYWORD_LIMIT) {
-				PACKAGE_KEYWORDS.put(canonicalName, known);
+				PACKAGE_KEYWORDS.put(name, known);
 			}
 		}
 		return known;
@@ -17577,11 +17569,11 @@ public final class LispEvaluator {
 		return result;
 	}
 
-	/** The UPCASED canonical name of the {@link #existingPackage}. */
+	/** The canonical name of the {@link #existingPackage}. */
 	private String packageName(String operator, LispVal designator) {
 		String name = existingPackage(operator, designator);
-		return java.util.Objects.requireNonNullElse(this.packageResolver.findPackageName(name), name)
-			.toUpperCase(java.util.Locale.ROOT);
+		String found = java.util.Objects.requireNonNullElse(this.packageResolver.findPackageName(name), name);
+		return "keyword".equals(found) ? "KEYWORD" : found;
 	}
 
 	/**
@@ -17785,8 +17777,7 @@ public final class LispEvaluator {
 		if (name.isEmpty()) {
 			return LispNil.INSTANCE;
 		}
-		return message.startsWith(NO_SUCH_PACKAGE) ? new LispString(name)
-				: packageKeyword(name.toUpperCase(java.util.Locale.ROOT));
+		return message.startsWith(NO_SUCH_PACKAGE) ? new LispString(name) : packageKeyword(name);
 	}
 
 	/**

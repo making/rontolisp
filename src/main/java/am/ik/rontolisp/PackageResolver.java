@@ -447,7 +447,7 @@ public final class PackageResolver {
 	 */
 	public synchronized boolean readsClNamesAsClUserDoes() {
 		String pkg = current();
-		if (LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(pkg)))) {
+		if (LispNames.CL_USER_PKG.equals(this.registry.canonicalName(pkg))) {
 			return true;
 		}
 		String found = findPackageName(pkg);
@@ -461,7 +461,7 @@ public final class PackageResolver {
 	 * @return whether it is
 	 */
 	public synchronized boolean inClUser() {
-		return LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(current())));
+		return LispNames.CL_USER_PKG.equals(this.registry.canonicalName(current()));
 	}
 
 	private static final LispSymbol CL_NIL_SPELLED = new LispSymbol(LispNames.CL_PKG + ":NIL");
@@ -622,7 +622,7 @@ public final class PackageResolver {
 	}
 
 	private boolean definedInClUser(InternalDefinition definition) {
-		return LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(definition.pkg())));
+		return LispNames.CL_USER_PKG.equals(this.registry.canonicalName(definition.pkg()));
 	}
 
 	/**
@@ -823,8 +823,7 @@ public final class PackageResolver {
 			return false;
 		}
 		String pkg = current();
-		return packages.stream()
-			.anyMatch(spelled -> registeredPackageName(this.registry.canonicalName(spelled)).equals(pkg));
+		return packages.stream().anyMatch(spelled -> this.registry.canonicalName(spelled).equals(pkg));
 	}
 
 	/**
@@ -853,19 +852,27 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * The upcased names of the packages the last resolved program defined, the ones a
-	 * compiled {@code delete-package} may delete: every registered package but the
-	 * built-in and pre-seeded ones, which the interpreter refuses to delete too.
+	 * The names of the packages the last resolved program defined, the ones a compiled
+	 * {@code delete-package} may delete: every registered package but the built-in and
+	 * pre-seeded ones, which the interpreter refuses to delete too.
 	 * @return the names, sorted
 	 */
 	public synchronized List<String> programPackageNames() {
 		Set<String> names = new java.util.TreeSet<>();
 		for (String canonical : this.registry.designatorTable().values()) {
 			if (!PackageRegistry.isBuiltinPackageName(canonical)) {
-				names.add(canonical.toUpperCase(java.util.Locale.ROOT));
+				names.add(packageKeywordName(canonical));
 			}
 		}
 		return List.copyOf(names);
+	}
+
+	/**
+	 * The name a package's value keyword carries: the registered name as written, and
+	 * {@code KEYWORD} for the pseudo-package.
+	 */
+	private static String packageKeywordName(String canonical) {
+		return "keyword".equals(canonical) ? "KEYWORD" : canonical;
 	}
 
 	/**
@@ -1363,7 +1370,7 @@ public final class PackageResolver {
 		if (this.inProgramResolution) {
 			return nicknameEntry(pkg, nickname, this.registry.localNicknames(pkg).get(nickname));
 		}
-		return quotedSymbol(":" + pkg.toUpperCase(java.util.Locale.ROOT));
+		return quotedSymbol(":" + packageKeywordName(pkg));
 	}
 
 	/**
@@ -1401,12 +1408,8 @@ public final class PackageResolver {
 	 */
 	private static LispVal nicknameEntry(String pkg, String nickname, @Nullable String target) {
 		return new LispCons(new LispSymbol(LispNames.LOCAL_NICKNAME_PUT_INTERNAL),
-				new LispCons(new LispString(pkg.toUpperCase(java.util.Locale.ROOT)),
-						new LispCons(new LispString(nickname),
-								new LispCons(
-										target == null ? LispNil.INSTANCE
-												: new LispString(target.toUpperCase(java.util.Locale.ROOT)),
-										LispNil.INSTANCE))));
+				new LispCons(new LispString(packageKeywordName(pkg)), new LispCons(new LispString(nickname),
+						new LispCons(target == null ? LispNil.INSTANCE : new LispString(target), LispNil.INSTANCE))));
 	}
 
 	/**
@@ -1418,11 +1421,12 @@ public final class PackageResolver {
 		LispVal rows = LispNil.INSTANCE;
 		List<Map.Entry<String, String>> entries = new ArrayList<>(table.entrySet());
 		for (int i = entries.size() - 1; i >= 0; i--) {
-			rows = new LispCons(new LispCons(new LispString(entries.get(i).getKey()),
-					new LispString(entries.get(i).getValue().toUpperCase(java.util.Locale.ROOT))), rows);
+			rows = new LispCons(
+					new LispCons(new LispString(entries.get(i).getKey()), new LispString(entries.get(i).getValue())),
+					rows);
 		}
 		return new LispCons(new LispSymbol(LispNames.LOCAL_NICKNAME_DEFINE_INTERNAL),
-				new LispCons(new LispString(pkg.toUpperCase(java.util.Locale.ROOT)),
+				new LispCons(new LispString(packageKeywordName(pkg)),
 						new LispCons(
 								new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(rows, LispNil.INSTANCE)),
 								LispNil.INSTANCE)));
@@ -2261,8 +2265,7 @@ public final class PackageResolver {
 			return false;
 		}
 		String member = operatorMember(op);
-		LispPackage read = this.registry
-			.find(written == null ? current() : registeredPackageName(this.registry.canonicalName(written.pkg())));
+		LispPackage read = this.registry.find(written == null ? current() : this.registry.canonicalName(written.pkg()));
 		if (read != null && read.shadows(member) && !read.imports().containsKey(member)) {
 			// cl-user's own is spelled like cl's.
 			return true;
@@ -2313,8 +2316,7 @@ public final class PackageResolver {
 	 * @param name the package name (any case, nickname allowed)
 	 */
 	public synchronized void setCurrentPackage(String name) {
-		String canonical = registeredPackageName(
-				this.registry.canonicalName(PackageRegistry.canonicalBuiltinName(name)));
+		String canonical = this.registry.canonicalName(PackageRegistry.canonicalBuiltinName(name));
 		setCurrent(canonical);
 	}
 
@@ -2485,26 +2487,11 @@ public final class PackageResolver {
 	 * package resolve package-locally (see {@link #resolveUnqualified}).
 	 * {@code :shadowing-import-from} (and any other clause) is an error.
 	 */
-	// The registered spelling of a package name: the exact spelling when registered,
-	// else its lowercase twin when THAT is registered (an internal lowercase-authored
-	// registration -- a shim leaf-module package -- referenced from upcase-read
-	// source), else the exact spelling (the caller's not-found error names it).
-	private String registeredPackageName(String name) {
-		if (this.registry.contains(name)) {
-			return name;
-		}
-		String lower = name.toLowerCase(java.util.Locale.ROOT);
-		if (!lower.equals(name) && this.registry.contains(lower)) {
-			return lower;
-		}
-		return name;
-	}
-
 	// The package a designator the program spelled names: the current package's own
 	// nickname first, as find-package reads one, else the registered spelling.
 	private String designatedPackage(String designator) {
 		String local = this.registry.localNicknames(current()).get(designator);
-		return local != null ? local : registeredPackageName(this.registry.canonicalName(designator));
+		return local != null ? local : this.registry.canonicalName(designator);
 	}
 
 	// Whether the named package provides (owns or exports) the given symbol name --
@@ -2543,7 +2530,7 @@ public final class PackageResolver {
 			// Left to the run below.
 		}
 		if (value != null && name != null && !this.programDeletesPackages) {
-			LispVal pkg = new LispSymbol(":" + name.toUpperCase(java.util.Locale.ROOT));
+			LispVal pkg = new LispSymbol(":" + packageKeywordName(name));
 			// A definition with local nicknames is the table entry that carries them.
 			return SourceProvenance.inherit(cons,
 					value instanceof LispSymbol ? value : new LispCons(new LispSymbol(LispNames.PROGN),
@@ -2850,7 +2837,7 @@ public final class PackageResolver {
 		}
 		// The value is the package, which at run time is its keyword -- the same object
 		// make-package and find-package answer, so the three compare eq.
-		return new LispSymbol(":" + name.toUpperCase(java.util.Locale.ROOT));
+		return new LispSymbol(":" + packageKeywordName(name));
 	}
 
 	/**
@@ -3078,8 +3065,7 @@ public final class PackageResolver {
 			throw new RuntimePackageException("No such package: " + scope, scope);
 		}
 		Map<String, String> out = new java.util.LinkedHashMap<>();
-		this.registry.localNicknames(pkg)
-			.forEach((nick, target) -> out.put(nick, target.toUpperCase(java.util.Locale.ROOT)));
+		this.registry.localNicknames(pkg).forEach(out::put);
 		return out;
 	}
 
@@ -3403,7 +3389,7 @@ public final class PackageResolver {
 		if (pkg == null) {
 			throw new RuntimePackageException("DELETE-PACKAGE: no such package: " + designator, designator);
 		}
-		String canonical = registeredPackageName(pkg);
+		String canonical = pkg;
 		if (!this.registry.isRuntimePackage(canonical)) {
 			throw new RuntimePackageException("DELETE-PACKAGE: cannot delete read/compile-time package: "
 					+ canonical.toUpperCase(java.util.Locale.ROOT), designator);
@@ -3429,7 +3415,7 @@ public final class PackageResolver {
 		if (pkg == null) {
 			throw new RuntimePackageException("RENAME-PACKAGE: no such package: " + designator, designator);
 		}
-		String canonical = registeredPackageName(pkg);
+		String canonical = pkg;
 		if (!this.registry.isRuntimePackage(canonical)) {
 			throw new RuntimePackageException("RENAME-PACKAGE: cannot rename read/compile-time package: "
 					+ canonical.toUpperCase(java.util.Locale.ROOT), designator);
@@ -3466,7 +3452,7 @@ public final class PackageResolver {
 		if (pkg == null) {
 			throw new RuntimePackageException("PACKAGE-NICKNAMES: no such package: " + designator, designator);
 		}
-		return this.registry.nicknamesFor(registeredPackageName(pkg));
+		return this.registry.nicknamesFor(pkg);
 	}
 
 	/**
@@ -3740,8 +3726,7 @@ public final class PackageResolver {
 			boolean saved = this.inMacroDefinition;
 			this.inMacroDefinition = true;
 			try {
-				return SourceProvenance.inherit(cons,
-						LispCons.rebuilt(cons, resolveForm(cons.car()), resolveForm(cons.cdr())));
+				return resolveElements(cons, resolveForm(cons.car()));
 			}
 			finally {
 				this.inMacroDefinition = saved;
@@ -3755,13 +3740,14 @@ public final class PackageResolver {
 			this.inMacroDefinition = true;
 			LispVal defs;
 			try {
-				defs = resolveForm(defsCell.car());
+				defs = NamePositions.map(defsCell.car(), NamePositions.Kind.FUNCTIONS, this::resolveForm);
 			}
 			finally {
 				this.inMacroDefinition = saved;
 			}
-			return SourceProvenance.inherit(cons, LispCons.rebuilt(cons, resolveForm(cons.car()),
-					LispCons.rebuilt(defsCell, defs, resolveForm(defsCell.cdr()))));
+			return SourceProvenance.inherit(cons,
+					LispCons.rebuilt(cons, resolveForm(cons.car()), LispCons.rebuilt(defsCell, defs,
+							NamePositions.map(defsCell.cdr(), NamePositions.Kind.LIST, this::resolveForm))));
 		}
 		if (cons.car() instanceof LispSymbol caseOp && (LispNames.CASE.equals(operatorMember(caseOp))
 				|| LispNames.ECASE.equals(operatorMember(caseOp)) || LispNames.CCASE.equals(operatorMember(caseOp)))
@@ -3825,8 +3811,8 @@ public final class PackageResolver {
 				boolean deletable = this.programDeletesPackages && found != null && !"keyword".equals(found)
 						&& !PackageRegistry.isBuiltinPackageName(found);
 				if (found != null ? !deletable : !mutable) {
-					return SourceProvenance.inherit(cons, found == null ? LispNil.INSTANCE
-							: quotedSymbol(":" + found.toUpperCase(java.util.Locale.ROOT)));
+					return SourceProvenance.inherit(cons,
+							found == null ? LispNil.INSTANCE : quotedSymbol(":" + packageKeywordName(found)));
 				}
 			}
 		}
@@ -3879,6 +3865,20 @@ public final class PackageResolver {
 				}
 			}
 		}
+		return resolveElements(cons, car);
+	}
+
+	/**
+	 * Resolves the arguments of a form one by one. A list among them that is no form -- a
+	 * lambda list, a binding, a clause -- resolves name by name and form by form: headed
+	 * by a variable named like an operator, it is no form of that operator.
+	 * @param cons the form
+	 * @param car its operator, resolved
+	 * @return the resolved form
+	 */
+	private LispVal resolveElements(LispCons cons, LispVal car) {
+		String operator = cons.car() instanceof LispSymbol head && NamePositions.heldBy(operatorMember(head))
+				? operatorMember(head) : null;
 		// Walk the argument tail ELEMENT-WISE, never re-reading a tail as a form of its
 		// own: a variable named `quote` followed by exactly one argument -- s-sql's
 		// :copy op binds a `quote` group, so its body has (when quote (sql-expand
@@ -3888,8 +3888,11 @@ public final class PackageResolver {
 		boolean changed = car != cons.car();
 		LispVal tail = cons.cdr();
 		while (tail instanceof LispCons tailCons) {
-			LispVal element = resolveForm(tailCons.car());
-			changed |= element != tailCons.car();
+			LispVal part = tailCons.car();
+			LispVal element = operator != null && part instanceof LispCons
+					? NamePositions.map(part, NamePositions.at(operator, cons, rest.size() + 1), this::resolveForm)
+					: resolveForm(part);
+			changed |= element != part;
 			rest.add(element);
 			tail = tailCons.cdr();
 		}
@@ -4173,7 +4176,7 @@ public final class PackageResolver {
 			// |a:b|: a bare token whose name holds a colon
 			return resolveUnqualified(qn.member());
 		}
-		String pkg = registeredPackageName(this.registry.canonicalName(qn.pkg()));
+		String pkg = this.registry.canonicalName(qn.pkg());
 		String member = qn.member();
 		if (!this.registry.contains(pkg)) {
 			throw new LispPackageException("No such package: " + pkg);
@@ -4559,7 +4562,7 @@ public final class PackageResolver {
 	 */
 	private void noteUnlistedRead(String pkg, String name) {
 		Map<String, Set<String>> listed = this.wholeRead;
-		String home = registeredPackageName(this.registry.canonicalName(pkg));
+		String home = this.registry.canonicalName(pkg);
 		if (listed == null || isWrittenByAPass(name) || PackageRegistry.isBuiltinPackageName(home)
 				|| this.unlistedReads.containsKey(home) || !this.registry.contains(home)
 				|| this.registry.get(home).owns(name) || PackageRegistry.isClMemberName(name) && packageUsesCl(home)) {
@@ -4761,7 +4764,7 @@ public final class PackageResolver {
 			return read.startsWith(":") ? read : internSpelling(read, true);
 		}
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		if (qn != null && !this.registry.contains(registeredPackageName(this.registry.canonicalName(qn.pkg())))) {
+		if (qn != null && !this.registry.contains(this.registry.canonicalName(qn.pkg()))) {
 			return name;
 		}
 		return internSpelling(name, true);
@@ -4788,7 +4791,7 @@ public final class PackageResolver {
 			member = true;
 		}
 		if (qn != null) {
-			String pkg = registeredPackageName(this.registry.canonicalName(qn.pkg()));
+			String pkg = this.registry.canonicalName(qn.pkg());
 			if (this.registry.contains(pkg)) {
 				try {
 					LispVal resolved = resolveQualified(qn);
@@ -4845,7 +4848,7 @@ public final class PackageResolver {
 		if (home == null) {
 			return;
 		}
-		String pkg = registeredPackageName(this.registry.canonicalName(home));
+		String pkg = this.registry.canonicalName(home);
 		if (!this.registry.contains(pkg)) {
 			return;
 		}
@@ -5465,7 +5468,7 @@ public final class PackageResolver {
 				continue;
 			}
 			LispPackage p = this.registry.get(canonical);
-			String upper = canonical.toUpperCase(java.util.Locale.ROOT);
+			String upper = packageKeywordName(canonical);
 			boolean usesCl = standardNames && p.useList().contains(LispNames.CL_PKG);
 			List<String> uses = new ArrayList<>();
 			List<Map<String, String>> inherited = new ArrayList<>();
@@ -5545,18 +5548,15 @@ public final class PackageResolver {
 			}
 			boolean usesTravel = column == null;
 			if (!present.isEmpty() || usesTravel && !uses.isEmpty() || whole) {
-				rows.put(upper,
-						new AccessRow(upper, PackageRegistry.isBuiltinPackageName(canonical), List.copyOf(present),
-								usesTravel ? uses.stream().map(used -> used.toUpperCase(java.util.Locale.ROOT)).toList()
-										: List.of(),
-								List.of(), whole));
+				rows.put(upper, new AccessRow(upper, PackageRegistry.isBuiltinPackageName(canonical),
+						List.copyOf(present), usesTravel ? List.copyOf(uses) : List.of(), List.of(), whole));
 				if (usesTravel) {
 					exporters.addAll(uses);
 				}
 			}
 		}
 		for (String used : exporters) {
-			String upper = used.toUpperCase(java.util.Locale.ROOT);
+			String upper = packageKeywordName(used);
 			List<List<String>> exports = new ArrayList<>();
 			exportRows.computeIfAbsent(used, this::exportRow)
 				.exports()
@@ -5740,17 +5740,12 @@ public final class PackageResolver {
 		if (designator.isEmpty()) {
 			return null;
 		}
-		if ("KEYWORD".equalsIgnoreCase(designator)) {
+		if ("KEYWORD".equals(designator) || "keyword".equals(designator)) {
 			return "keyword";
 		}
-		String canonical = registeredPackageName(
-				this.registry.canonicalName(PackageRegistry.canonicalBuiltinName(designator)));
+		String canonical = this.registry.canonicalName(PackageRegistry.canonicalBuiltinName(designator));
 		if (this.registry.contains(canonical)) {
 			return this.registry.canonicalName(canonical);
-		}
-		String lower = designator.toLowerCase(java.util.Locale.ROOT);
-		if (!lower.equals(designator)) {
-			return findGlobalPackageName(lower);
 		}
 		return null;
 	}
@@ -5771,16 +5766,8 @@ public final class PackageResolver {
 		// The keyword pseudo-package is not a registration (its "symbols" are the
 		// keywords), so findPackageName special-cases it and so must this table.
 		designators.put("keyword", "keyword");
-		designators.forEach((designator, canonical) -> {
-			// findPackageName matches a designator against the registered spelling either
-			// verbatim or after lowercasing it -- never the other way round, which is why
-			// a built-in (registered lowercase) answers to both cases while a user
-			// defpackage (registered as the reader upcased it) answers only to its own.
-			// Both accepted spellings go in so the lookup can stay a verbatim match.
-			String value = canonical.toUpperCase(java.util.Locale.ROOT);
-			table.put(designator, value);
-			table.put(designator.toUpperCase(java.util.Locale.ROOT), value);
-		});
+		designators.put("KEYWORD", "keyword");
+		designators.forEach((designator, canonical) -> table.put(designator, packageKeywordName(canonical)));
 		return table;
 	}
 
@@ -5801,11 +5788,9 @@ public final class PackageResolver {
 			LispPackage pkg = this.registry.get(canonical);
 			List<String> used = new ArrayList<>();
 			if (pkg != null) {
-				for (String use : pkg.useList()) {
-					used.add(use.toUpperCase(java.util.Locale.ROOT));
-				}
+				used.addAll(pkg.useList());
 			}
-			table.put(canonical.toUpperCase(java.util.Locale.ROOT), List.copyOf(used));
+			table.put(packageKeywordName(canonical), List.copyOf(used));
 		}
 		table.putIfAbsent("KEYWORD", List.of());
 		return table;
@@ -5847,7 +5832,7 @@ public final class PackageResolver {
 	public synchronized java.util.List<BakedPackage> runtimeBakedPackages() {
 		java.util.List<BakedPackage> out = new java.util.ArrayList<>();
 		for (String canonical : new java.util.TreeSet<>(this.registry.designatorTable().values())) {
-			String upcased = canonical.toUpperCase(java.util.Locale.ROOT);
+			String name = packageKeywordName(canonical);
 			java.util.List<String> used = new java.util.ArrayList<>();
 			LispPackage pkg = null;
 			try {
@@ -5858,9 +5843,7 @@ public final class PackageResolver {
 				// canonical names), but stay total: the entry keeps empty lists.
 			}
 			if (pkg != null) {
-				for (String use : pkg.useList()) {
-					used.add(use.toUpperCase(java.util.Locale.ROOT));
-				}
+				used.addAll(pkg.useList());
 			}
 			java.util.List<LispSymbol> accessible;
 			java.util.List<LispSymbol> externals;
@@ -5886,10 +5869,10 @@ public final class PackageResolver {
 					: this.registry.nicknamesFor(canonical);
 			java.util.List<java.util.List<String>> imports = new java.util.ArrayList<>();
 			if (pkg != null) {
-				new java.util.TreeMap<>(pkg.imports()).forEach((member, home) -> imports
-					.add(java.util.List.of(member, home.toUpperCase(java.util.Locale.ROOT))));
+				new java.util.TreeMap<>(pkg.imports())
+					.forEach((member, home) -> imports.add(java.util.List.of(member, home)));
 			}
-			out.add(new BakedPackage(upcased, java.util.List.copyOf(used), nicknames, accessible, externals,
+			out.add(new BakedPackage(name, java.util.List.copyOf(used), nicknames, accessible, externals,
 					java.util.List.copyOf(imports), java.util.List.copyOf(shadows),
 					this.registry.isImagePackage(canonical)));
 		}
@@ -5916,7 +5899,7 @@ public final class PackageResolver {
 		}
 		// A symbol unintern took out of its home package has none (CL's symbol-package
 		// nil), until an intern of the name homes it again.
-		String registered = registeredPackageName(this.registry.canonicalName(home));
+		String registered = this.registry.canonicalName(home);
 		if (this.registry.isUnhomed(registered, LispSymbol.memberName(symbolName))) {
 			return null;
 		}
@@ -6204,7 +6187,7 @@ public final class PackageResolver {
 			List<String> reachable = new ArrayList<>();
 			for (String pkg : new java.util.TreeSet<>(this.registry.designatorTable().values())) {
 				LispPackage registered = this.registry.get(pkg);
-				String key = pkg.toUpperCase(java.util.Locale.ROOT);
+				String key = pkg;
 				if (registered == null || !packages.canBe(pkg)) {
 					continue;
 				}
@@ -6230,8 +6213,8 @@ public final class PackageResolver {
 						row.add(used);
 					}
 				}
-				String key = pkg.toUpperCase(java.util.Locale.ROOT);
-				if (row.size() > 1 || !pkg.equals(key)) {
+				String key = pkg;
+				if (row.size() > 1) {
 					rows.put(key, List.copyOf(row));
 				}
 				setCurrent(pkg);

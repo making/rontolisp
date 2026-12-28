@@ -1027,6 +1027,13 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   prints package-qualified (`MY-APP/MAIN:ADD`) — **flip `RoveE2eTest`'s expected lines to the SBCL
   spellings when that lands.** Non-goals: `deftest`'s `:compile-at :run-time` interpreter-only;
   `:style :none` compiled needs `rove/reporter/none` loaded; a raw wasm TRAP ends the run.
+- **Two roves say 0.10.0**: the vendored one (dist 2026-01-01, 68 KB of Lisp) and the 2026-12-26
+  dist's (292 KB: quiet and jsonl reporters, snapshots). Only `MavenBuildE2eTest` meets the dist's, on
+  the interpreter; `rontolisp test my-app/tests` with it reports the same on all four (by hand,
+  2026-12-28). It needs `(ql:quickload "app/tests")` of a local system (`.kb/dists.md`), a cased name
+  template (`.kb/library-defun-pruning.md`) and a wide function with a rest list
+  (`.kb/wasm-callable-arity.md`). Its text differs: failures as `pkg::name` in lower case, `left:` /
+  `right:`. Vendoring it moves every expected report (rove's, jose's, ...) and the test tree by 4x.
 - **The examples are rove's first consumer** (`examples/console/roman.lisp`,
   `cloudflare-workers/httpbin/check.lisp`, `browser/minesweeper/minesweeper-core-test.lisp`): single
   file, `(asdf:load-system :rove)` + `(uiop:quit (if (run-suite *package*) 0 1))`, the VENDORED route so
@@ -1035,13 +1042,22 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
 - **`rontolisp test` — the CLI runner.** `TestCommand` (`cli`) is a SOURCE GENERATOR, not a mode: ONE
   program (rove prologue + target + verdict epilogue) through the ordinary pipeline, so `-o` compiles the
   SAME program with the identical exit contract (hence parsed by `CliOptions`, unlike `format`).
-  **Upstream `roswell/rove.ros` is the spec** (quicklisp cache; NOT vendored).
+  **Upstream `roswell/rove.ros` is the spec** (quicklisp cache; NOT vendored). The 2026-12-26 dist
+  moves it to `rove/cli`, whose own options (marks, shards, bail, JSON lines; exit 2 for a load error)
+  are not followed.
   - **The one hook that is not cosmetic**: rove sets `*last-suite-report*` only in `call-with-suite`,
-    which **`rove:run-suite` does not** reach; the prologue's `(defmethod rove:invoke-reporter :after
+    which **`rove:run-suite` does not** reach; the prologue's `(defmethod rove:invoke-reporter :around
     ...)` sets it (`invoke-reporter` is the funnel EVERY entry point crosses). Without it the runner
-    re-runs the tests (`RoveTestCommandE2eTest`'s `containsOnlyOnce("Summary:")`). The prologue also
-    REPLACES `rove:run-suite` (same specializer), since rove's hard-codes `:spec` and `-r dot` would
-    silently do nothing.
+    re-runs the tests (`RoveTestCommandE2eTest`'s `containsOnlyOnce("Summary:")`). The verdict is of
+    every run it saw, not the last (a red suite before a green one exited 0 until 2026-12-28), but a
+    run inside a run: that is a test's own subject. An `:around` on
+    `rove:run-suite` hands it `*default-reporter*`, since rove's method hard-codes `:spec` and `-r dot`
+    would silently do nothing; not a replacement, which would drop what a release adds to the method
+    (snapshots, suite collection).
+  - **No report depends on who runs the tests**: from the 2026-12-26 dist on, `*default-reporter*` is
+    `:auto`, which only `rove:run` resolves (`:quiet` under `CLAUDECODE=1` and other agents' variables)
+    and which names no reporter anywhere else; without `-r` the prologue puts `:spec` in its place.
+    Pinned over a copy of the vendored rove with that default (`RoveTestCommandE2eTest.environmentRove`).
   - **Deliberate divergences from `rove.ros`**: failure exits **1**, not `-1` (the 8-bit mask makes 255);
     no `COVERAGE`; stdout NOT swallowed (on the `run-suite` path that would swallow the REPORT — **if rove
     ever moves the `*standard-output*` rebinding into `run-suite-tests`, the swallow becomes safe**); a

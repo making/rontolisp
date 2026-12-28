@@ -14,7 +14,7 @@ layout and limitations.
 
 | Function | Example | Result |
 |----------|---------|--------|
-| `ql:quickload` | `(ql:quickload "split-sequence")` | download a system (and its dependencies) from the installed dists, cache it under `~/.rontolisp/<dist>`, and load it; returns the list of loaded system names |
+| `ql:quickload` | `(ql:quickload "split-sequence")` | load a system, downloading what the system search does not find (it or a dependency) from the installed dists into a cache under `~/.rontolisp/<dist>`; returns the list of loaded system names |
 | `ql-dist:install-dist` | `(ql-dist:install-dist "ultralisp")` | add a Quicklisp-format distribution (a known name or a distinfo URL) to the dists `quickload` searches; returns the dist name |
 | `ql:update-dist` | `(ql:update-dist "ultralisp")` | drop a dist's cached indexes so the next `quickload` sees its newest releases; returns the dist name |
 

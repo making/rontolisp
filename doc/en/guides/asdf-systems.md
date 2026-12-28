@@ -89,7 +89,8 @@ directory, so sibling systems in one registry directory find each other.
 To skip the manual download, [`ql:quickload`](../reference/functions/ql-quickload.md)
 fetches a system (and its dependencies) from the real
 [Quicklisp](https://www.quicklisp.org/) distribution and then loads it through
-exactly the machinery above:
+exactly the machinery above. What the search already finds, such as your own project,
+is loaded from there, and only what it lacks is downloaded:
 
 ```console
 $ rontolisp

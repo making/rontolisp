@@ -1473,6 +1473,13 @@ class PackageResolverTest {
 			.isEqualTo("(DEFUN RP::USE-Q (QUOTE) (RP::MY-FN (CAR QUOTE)))");
 		// A genuine (quote DATUM) element keeps the data exemption.
 		assertThat(resolve(resolver, "(my-fn 'some-list)")).isEqualTo("(RP::MY-FN 'RP::SOME-LIST)");
+		// Nor is a list a variable named like an operator the resolver lowers heads.
+		assertThat(resolve(resolver,
+				"(defun f (defpackage &optional (in-package \"A\")) (let ((find-package \"A\") (defstruct 1))"
+						+ " (cond (defstruct (list defpackage in-package find-package)))))"))
+			.isEqualTo(
+					"(DEFUN RP::F (DEFPACKAGE &OPTIONAL (IN-PACKAGE \"A\")) (LET ((FIND-PACKAGE \"A\") (DEFSTRUCT 1))"
+							+ " (COND (DEFSTRUCT (LIST DEFPACKAGE IN-PACKAGE FIND-PACKAGE)))))");
 	}
 
 	@Test

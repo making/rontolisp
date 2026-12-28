@@ -84,7 +84,8 @@ rontolisp app/run.lisp --system-path registry/base -o app.wasm     # WASM
 手動ダウンロードを省くには、[`ql:quickload`](../reference/functions/ql-quickload.md)
 を使います。システム (とその依存) を本物の
 [Quicklisp](https://www.quicklisp.org/) ディストリビューションから取得し、上記の
-仕組みでそのままロードします:
+仕組みでそのままロードします。自分のプロジェクトなど、検索で見つかるシステムはそこから
+ロードし、足りないものだけをダウンロードします:
 
 ```console
 $ rontolisp

@@ -4387,9 +4387,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				|| LispMacroExpander.runsFormsAtRunTime(program);
 		this.usesReadLinePairs = programUsesSymbol(program, LispNames.READ_LINE_PAIR_INTERNAL)
 				|| (LispMacroExpander.declaresMvSpill(program) && namesReadLine);
-		// Take the arguments of too-wide fixed-arity defuns as one rest list so
-		// real-library signatures compile despite the MAX_CALLABLE_ARITY type limit;
-		// such a defun checks its count itself, through _arity_chk where one is built.
+		// Take the arguments of too-wide defuns as one rest list so real-library
+		// signatures compile despite the MAX_CALLABLE_ARITY type limit; such a defun
+		// checks its count itself, through _arity_chk where one is built.
 		List<LispVal> bundled = WasmArityBundler.bundle(program);
 		boolean bundlesWideDefuns = bundled != program;
 		program = bundled;

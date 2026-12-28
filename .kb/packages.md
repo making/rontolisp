@@ -11,6 +11,19 @@ live table on every backend; "Runtime tier" below).
 internal -- canonical forms re-resolve to themselves. `*package*` stays the bare cl variable, read at
 RUN time. `(in-package P)` is consumed and replaced by `(setq *package* :P)`.
 
+**A package's name is kept as written** (2026-12-28): `(defpackage "low" (:use :cl))` registers
+`low`; `(in-package "low")`, `*package*`, `symbol-package`, `find-package` and the symbol spelling
+`low::a` all carry `:|low|`/`low` on every backend, and `(find-package "LOW")` is nil (SBCL agrees).
+The package value keyword is the canonical name verbatim (`KEYWORD` for the pseudo-package); the
+built-in and seeded packages are uppercase already. Lookups are exact (the old lower-twin fallback of
+`findGlobalPackageName`/`registeredPackageName` is gone). Census (2026-12-28): of 3,208 files under
+`src/test/resources`, `examples`, `src/main/resources`, no library spells a package designator as a
+string differing in case from another spelling of it; the only lowercase package string designator
+is `"no-such-pkg"` (ci-spec). Keeping the name as written therefore splits nothing, so no library
+needs upcasing; `make-package`/`rename-package` still upcase their names on all four (existing
+runtime-tier rule, not changed). Pinned by ci-spec
+`a-package-named-in-lower-case-keeps-its-spelling`.
+
 `LispEvaluator.evalTopLevel` takes a literal `progn`/`eval-when` holding an `in-package` member by
 member (`membersAroundInPackage`), so later members resolve in the selected package, as on the
 compile paths (SBCL reads the whole form first).

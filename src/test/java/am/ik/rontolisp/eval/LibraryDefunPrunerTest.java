@@ -824,6 +824,16 @@ class LibraryDefunPrunerTest {
 						  (funcall (symbol-function (intern (format nil "MAKE-~a-OP" name)))))
 						"""));
 		assertThat(formatHeads).contains("DEFSTRUCT =-OP").doesNotContain("DEFSTRUCT UNRELATED-THING");
+		// The whole of it put in one case, a quoted symbol among its pieces: rove's
+		// reporter class.
+		List<String> casedHeads = systemSurvivingHeads("(asdf:load-system :demo) (print (demo:used :spec))",
+				demoSystem("""
+						(defclass spec-reporter () ())
+						(defclass spec-other () ())
+						(defun used (style)
+						  (make-instance (intern (string-upcase (format nil "~a-~A" style '#:reporter)) :demo)))
+						"""));
+		assertThat(casedHeads).contains("DEFCLASS SPEC-REPORTER").doesNotContain("DEFCLASS SPEC-OTHER");
 		// A piece is read through the let that names it, a substituted character as
 		// either
 		// one (lack's find-middleware), unless the variable or its characters may change.

@@ -3,6 +3,8 @@ package am.ik.rontolisp.eval;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
@@ -215,6 +217,25 @@ public final class DistTestSupport {
 						""")), deep, tarGz(Map.of(//
 						"deep-1.0/deep.asd", "(defsystem \"deep\" :components ((:file \"deep\")))", //
 						"deep-1.0/deep.lisp", "(defun deep-seven () 7)"))));
+	}
+
+	/**
+	 * Writes a project no dist lists: {@code app}, which {@code :depends-on} the
+	 * {@code mylib} of {@link #secondaryDependencyDist} ({@code app-answer}, 42), and
+	 * {@code app/model}, which depends on nothing outside it ({@code app-seven}, 7).
+	 * @param dir the project directory
+	 * @return the directory
+	 * @throws IOException if it cannot be written
+	 */
+	public static Path localProject(Path dir) throws IOException {
+		Files.createDirectories(dir);
+		Files.writeString(dir.resolve("app.asd"), """
+				(defsystem "app" :depends-on ("mylib") :components ((:file "app")))
+				(defsystem "app/model" :components ((:file "model")))
+				""");
+		Files.writeString(dir.resolve("app.lisp"), "(defun app-answer () (mylib-answer))");
+		Files.writeString(dir.resolve("model.lisp"), "(defun app-seven () 7)");
+		return dir;
 	}
 
 	/**
