@@ -79,7 +79,8 @@ file, "What follows it").
 Both shakers are name reachability, so neither can see a clause dead because of what the CALLER
 passed. `compiler/DeadTypeBranchPruner` DELETES such a clause from the AST before Pass 1. Gated on
 `eliminatesDeadCode()`; on wasm it runs **after** `NoWasiFilesystemStubs`, which closes the
-funcall-dispatch gate on a clack Worker -- the pruner declines while the gate is open. Shares
+funcall-dispatch gate on a clack Worker (its front-end half included, `.kb/wasm-export-no-wasi.md`) -- the
+pruner declines while the gate is open. Shares
 `ArgumentShapes.maySatisfy` with the `--no-wasi` build warning (`.kb/wasm-export-no-wasi.md`).
 Pinned by `DeadTypeBranchPrunerTest`.
 

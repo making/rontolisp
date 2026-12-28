@@ -3,6 +3,8 @@ package am.ik.rontolisp.compiler;
 import java.util.List;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +24,29 @@ class NoWasiFilesystemStubsTest {
 	void withOpenFileKeepsItsPathAndDropsTheBodyItCouldNeverRun() {
 		String out = rewrite("(with-open-file (s (path-for x) :direction :input) (read-line s))");
 		assertThat(out).contains("(PATH-FOR X)").contains("has no filesystem").doesNotContain("READ-LINE");
+		// The front end leaves the body out ahead of its splices and keeps the form. An
+		// open that may answer nil keeps its body, which a start-up run at compile time
+		// runs, and a package's own operator of that name is another one.
+		assertThat(printed(NoWasiFilesystemStubs.withoutBodies(LispReader.readAllFromString("""
+				(with-open-file (s (path-for x) :direction :input) (read-line s))
+				(with-open-file (s "zone" :if-does-not-exist nil) (read-char s))
+				(defpackage :own (:use :cl) (:shadow #:with-open-file))
+				(in-package :own)
+				(with-open-file (s "own") (read-byte s))
+				""")))).contains("(WITH-OPEN-FILE (S (PATH-FOR X) :DIRECTION :INPUT))")
+			.contains("(READ-CHAR S)")
+			.contains("(READ-BYTE S)");
+		// So nothing of a reader comes into the program for clack's file loader, and
+		// nothing in it evaluates; with WASI the loader reads and evaluates.
+		String loader = """
+				(defun load-it (file) (with-open-file (in file) (eval (read in nil))))
+				(rontolisp:wasm-export 'load-it :params '(:string) :returns :s-expr)
+				""";
+		assertThat(
+				RuntimeNameProducers.anyNameResolvable(CompileFrontendAccess.corpus(loader, Features.WASM, true, true)))
+			.isFalse();
+		assertThat(RuntimeNameProducers
+			.anyNameResolvable(CompileFrontendAccess.corpus(loader, Features.WASM, true, false))).isTrue();
 	}
 
 	@Test
@@ -70,9 +95,12 @@ class NoWasiFilesystemStubsTest {
 	}
 
 	private static String rewrite(String source) {
-		List<LispVal> out = NoWasiFilesystemStubs.rewrite(LispReader.readAllFromString(source));
+		return printed(NoWasiFilesystemStubs.rewrite(LispReader.readAllFromString(source)));
+	}
+
+	private static String printed(List<LispVal> program) {
 		StringBuilder sb = new StringBuilder();
-		for (LispVal form : out) {
+		for (LispVal form : program) {
 			sb.append(form.print()).append('\n');
 		}
 		return sb.toString();

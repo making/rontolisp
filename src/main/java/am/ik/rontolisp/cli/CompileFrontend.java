@@ -18,6 +18,7 @@ import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.FunctionDesignators;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.JavaClassLookup;
+import am.ik.rontolisp.compiler.NoWasiFilesystemStubs;
 import am.ik.rontolisp.compiler.RuntimeNameProducers;
 import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.compiler.WitExportDirective;
@@ -1189,6 +1190,12 @@ final class CompileFrontend {
 		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
 				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
 		expanded = ImplementationNameRead.read(expanded);
+		if (wasm && noWasi && !noGc) {
+			// A module without WASI opens no file: what the body of a with-open-file
+			// alone
+			// names is not spliced for it, nor kept (NoWasiFilesystemStubs).
+			expanded = NoWasiFilesystemStubs.withoutBodies(expanded);
+		}
 		// A one-argument intern / find-symbol of the user program, its macros included,
 		// reads *package* (CurrentPackageIntern): right after user-macro expansion,
 		// before any library splice, whose own one-argument interns take a canonical
