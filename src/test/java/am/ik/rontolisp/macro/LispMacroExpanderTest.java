@@ -1400,6 +1400,39 @@ class LispMacroExpanderTest {
 					.toList());
 	}
 
+	/** The emitted {@code %SIGNAL-TEXT} defun, printed. */
+	private static String signalTextOf(String source) {
+		ClosRegistry registry = new ClosRegistry();
+		for (LispVal form : LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(source),
+				new HashMap<>(), registry)) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+					&& LispNames.DEFUN.equals(op.name()) && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name && LispNames.SIGNAL_TEXT_INTERNAL.equals(name.name())) {
+				return form.print();
+			}
+		}
+		throw new AssertionError("no %SIGNAL-TEXT defun");
+	}
+
+	@Test
+	void signalTextKeepsOnlyTheFallbackShapesItsSitesBuild() {
+		// No site can hand %signal-text a cons: no consp test and no second type name.
+		assertThat(signalTextOf("(error 'simple-error :format-control \"boom\")")).doesNotContain("CONSP")
+			.doesNotContain("Condition of type");
+		// A typed signal of a report-less class builds the initarg list cons.
+		assertThat(signalTextOf("(define-condition q (error) ()) (error 'q :n 1)")).contains("CONSP")
+			.contains("Condition ")
+			.contains("%PRIN1-PIECE");
+		// A supplied :format-control over a variable may hold any value at run time.
+		assertThat(signalTextOf("(defvar *v* \"x\") (error 'simple-error :format-control *v*)"))
+			.contains("Condition of type")
+			.doesNotContain("%PRIN1-PIECE");
+		// A class without a format-control slot still builds its initarg list, however
+		// the call spelled the unknown keyword.
+		assertThat(signalTextOf("(define-condition q (error) ()) (error 'q :format-control \"x\")"))
+			.contains("%PRIN1-PIECE");
+	}
+
 	@Test
 	void theRendererFreeReportServesAControlWhoseOnlyDirectiveIsADoubledTilde() {
 		// A rendered message reaches format-control as its text control (every ~
