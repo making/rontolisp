@@ -164,8 +164,24 @@ tag, and nothing is published before everything passed.
   release is ever half out. The limits per organisation and month (hard after a grace of 30
   days) count publish operations too: 7 at the 90th percentile, beside 1,167 files and 78 MB
   (central.sonatype.org, "Maven Central Publishing Limits", 2026-12-28). A release is one
-  operation, 342 files and 59 MB, 19 of them the exec jar; a deployment a project would be 14
-  operations. The script refuses a reactor that misses a project with the publishing plugin.
+  operation, 336 files and 34.0 MB; a deployment a project would be 14 operations. The script
+  refuses a reactor that misses a project with the publishing plugin.
+- **The size is the limit that binds**: 80 MB a month for the organisation (the Usage Center,
+  2026-12-28), its other projects included. The core is 30.5 of the 34.0: the jar 17.1 (13.6 on
+  2026-11-25), the sources 12.9, the javadoc 0.4. Two things stay out:
+  - The executable jar, 18.9 MB: only GitHub's releases carry it. `maven-shade-plugin`'s
+    `outputFile` attaches nothing, so no deploy has it. Nor has a snapshot's, which would offer
+    what its release lacks; nothing here names an `exec` classifier. The dependency-reduced pom
+    is still written (3.6.2, against the parameter's documentation) and is the one published,
+    without a dependency; without JLine the jar's REPL is a plain prompt.
+  - The implementation's javadoc: 9.0 MB for every package, 2.0 of them `-use` pages. The `sign`
+    profile's `<subpackages>` names the packages a Java program does: `am.ik.rontolisp.runtime`
+    (`doc/en/guides/jvm-library.md`, `java:handle`, `java:view`) and `am.ik.rontolisp.cli`
+    (`JvmSourceCompiler` in `doc/en/compiling/warnings.md`; the Maven plugin compiles through it
+    and `WasmSourceCompiler`). An option's type elsewhere, `OptimizeLevel`, is named in full and
+    has no page.
+- Measured and not taken (2026-12-28): the resources the sources jar repeats from the jar, 3.0 MB;
+  the classes' local variable tables, 1.9 MB.
 - **The tag's workflows are the ones of its own commit**: nothing older than `release.yaml` can be
   released, and a fix of a workflow needs a new commit, not a re-run.
 - **A release's job names no `target_commitish`**: GITHUB_TOKEN is refused one whose workflows
