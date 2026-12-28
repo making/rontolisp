@@ -44,19 +44,15 @@ carried, `:as` renaming, arity match, void returns), see the
 
 Two behavioral notes on the wasm-GC value model:
 
-- **Parameter limit.** A function (`defun` or `lambda`) may take at most
-  **ten parameters** (the interpreter and JVM backends have no such limit).
-  A fixed-arity `defun` past the limit is rewritten automatically to take its
-  arguments as one `&rest` list and check their count itself — so wide
+- **Parameter limit.** A WebAssembly function takes at most **ten
+  parameters**, the rest list of a variadic one included (the interpreter
+  and JVM backends have no such limit). A `defun`, `lambda` or
+  `flet`/`labels` local past the limit is rewritten automatically to take
+  its arguments as one `&rest` list and check their count itself — so wide
   library signatures compile unchanged, and the function is an ordinary
   value: `#'name`, `funcall`, `apply` and `eval` all reach it, and a wrong
-  argument count signals the interpreter's `program-error`. A `lambda`,
-  `flet`/`labels` local, or nested `defun` past the limit is rewritten the
-  same way, so its `funcall`, `apply` and local callers reach it too. A
-  variadic function past the limit still errors — bundle those arguments
-  into a list yourself. The rest list of a variadic function counts as one
-  parameter, so a `&rest` function may declare at most nine required
-  parameters while accepting any number of arguments.
+  argument count signals the interpreter's `program-error`. Each call of
+  such a function conses its argument list.
 - **Float printing.** Floats print byte-identically on every backend: the
   shortest decimal that reads back as the same value (`(print 1.21)` prints
   `1.21`, `(print (* 1.5 (expt 10.0 12)))` prints `1.5e12`), with `Infinity`,

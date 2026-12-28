@@ -26501,8 +26501,26 @@ class WasmLispCompilerIntegrationTest {
 				(defun outer () (defun inner (a b c d e f g h i j k) k) (inner 1 2 3 4 5 6 7 8 9 10 11))
 				(print (outer))
 				""")).isEqualTo("11");
+		// What follows the required parameters is one more parameter, the rest list, so
+		// ten of them are past the limit already.
+		assertThat(compileAndRun("""
+				(defun wide (a b c d e f g h i j k &optional (l (+ a k)) (m nil m-p)) (list a k l m m-p))
+				(print (wide 1 2 3 4 5 6 7 8 9 10 11))
+				(print (apply #'wide 1 2 (list 3 4 5 6 7 8 9 10 11 12 13)))
+				(print (handler-case (wide 1 2) (program-error (c) (princ-to-string c))))
+				(print (handler-case (wide 1 2 3 4 5 6 7 8 9 10 11 12 13 14) (program-error (c) (princ-to-string c))))
+				(print (funcall (lambda (a b c d e f g h i j &rest more) (list a j more)) 1 2 3 4 5 6 7 8 9 10 11 12))
+				(print (flet ((fw (a b c d e f g h i j &key k) (list a j k))) (fw 1 2 3 4 5 6 7 8 9 10 :k 11)))
+				""")).isEqualTo("""
+				(1 11 12 NIL NIL)
+				(1 11 12 13 T)
+				"Function expects at least 11 arguments, got 2"
+				"Function expects at most 13 arguments, got 14"
+				(1 10 (11 12))
+				(1 10 11)""");
 		// A local call past the extra dispatcher tier takes the apply route, as a funcall
-		// does: sixteen arguments to a flet clause, a labels clause and a recursive one.
+		// does: sixteen arguments to a flet clause, a labels clause, a recursive one and
+		// a nested defun.
 		assertThat(compileAndRun(
 				"""
 						(print (flet ((fw (a b c d e f g h i j k l m n o p) (list p a))) (fw 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)))
@@ -26512,8 +26530,10 @@ class WasmLispCompilerIntegrationTest {
 						(print (flet ((fm (s) (princ 1 s) (princ 2 s) (princ 3 s) (princ 4 s) (princ 5 s) (princ 6 s)
 						                      (princ 7 s) (princ 8 s) (princ 9 s) (princ 0 s) (princ 1 s) 12))
 						         (fm (make-string-output-stream))))
+						(defun outer () (defun inner (a &rest r) (list a (length r))) (inner 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16))
+						(print (outer))
 						"""))
-			.isEqualTo("(16 1)\n(15 1)\n12");
+			.isEqualTo("(16 1)\n(15 1)\n12\n(1 15)");
 	}
 
 	@Test

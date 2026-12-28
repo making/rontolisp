@@ -1027,6 +1027,13 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   prints package-qualified (`MY-APP/MAIN:ADD`) — **flip `RoveE2eTest`'s expected lines to the SBCL
   spellings when that lands.** Non-goals: `deftest`'s `:compile-at :run-time` interpreter-only;
   `:style :none` compiled needs `rove/reporter/none` loaded; a raw wasm TRAP ends the run.
+- **Two roves say 0.10.0**: the vendored one (dist 2026-01-01, 68 KB of Lisp) and the 2026-12-26
+  dist's (292 KB: quiet and jsonl reporters, snapshots). Only `MavenBuildE2eTest` meets the dist's, on
+  the interpreter; `rontolisp test my-app/tests` with it reports the same on all four (by hand,
+  2026-12-28). It needs `(ql:quickload "app/tests")` of a local system (`.kb/dists.md`), a cased name
+  template (`.kb/library-defun-pruning.md`) and a wide function with a rest list
+  (`.kb/wasm-callable-arity.md`). Its text differs: failures as `pkg::name` in lower case, `left:` /
+  `right:`. Vendoring it moves every expected report (rove's, jose's, ...) and the test tree by 4x.
 - **The examples are rove's first consumer** (`examples/console/roman.lisp`,
   `cloudflare-workers/httpbin/check.lisp`, `browser/minesweeper/minesweeper-core-test.lisp`): single
   file, `(asdf:load-system :rove)` + `(uiop:quit (if (run-suite *package*) 0 1))`, the VENDORED route so

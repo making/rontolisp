@@ -9,9 +9,12 @@ capped at `MAX_EXTRA_CALL_ARITY` = 4), and no program may observe either.** Fixe
 dispatchers are `FUNC_DISPATCH_BASE + 0..10`. Rewrites happen at AST level in
 `WasmArityBundler`, before the apply-runtime scan.
 
-- DEFUN >10 params (fixed arity): rewritten to `(&rest %arity-bundle)`, its parameters bound
-  by `nth` in a `let*` whose first init checks `(length %arity-bundle)` and signals the
-  interpreter's `program-error` (`Function expects 11 arguments, got 12`) -- concatenated,
+- DEFUN >10 params, the rest list counted (so ten required ones and an `&optional`, `&rest`
+  or `&key` are past it; refused until 2026-12-28, rove's `%okng-record` with 11 + 3): rewritten
+  to `(&rest %arity-bundle)`, its parameters bound by `nth` (the rest list by `nthcdr`) in a
+  `let*` whose first init checks `(length %arity-bundle)` and signals the interpreter's
+  `program-error` (`Function expects 11 arguments, got 12`, `at least 11` with a rest list; the
+  check form carries `-n - 1` for "at least n") -- concatenated,
   not formatted: a `:format-arguments` list needs the format runtime, which a program that
   formats nothing lacks (the report then printed `got ~D`). Call sites are untouched: every
   path packs a variadic callee's rest list, so `#'f`, `funcall`, `apply` and the compiled
@@ -26,7 +29,8 @@ dispatchers are `FUNC_DISPATCH_BASE + 0..10`. Rewrites happen at AST level in
 - Past that: spread -- `(funcall f a1 .. a15)` -> `(apply f (list ...))`, which `_apply`
   hands to `FUNC_DISPATCH_SPREAD` (`WasmArityBundler.spreadOverArityFuncalls`).
   A direct call of a `flet`/`labels` name in scope (lowered to a funcall only in Pass 2, after
-  this scan) spreads the same way: `(f a1 .. a16)` -> `(apply #'f (list ...))`. The walk is
+  this scan) spreads the same way: `(f a1 .. a16)` -> `(apply #'f (list ...))`, and so does one of
+  a nested `defun` (a trap until 2026-12-28). The walk is
   scoped: a clause `(name params . body)` is a definition, never a call (a scope-blind walk
   rewrote clsql's `fmt` clause, 22 elements, into an apply of an undefined global), and `flet`
   clauses do not see their own names. Pin: `WasmLispCompilerIntegrationTest#compileLambdaPastTheCallableLimitBundlesLikeAWideDefun`
@@ -38,11 +42,13 @@ dispatchers are `FUNC_DISPATCH_BASE + 0..10`. Rewrites happen at AST level in
 
 - A callee with `&optional` takes each optional as a wasm parameter of its own, plus the rest
   list, within `LambdaLists.MAX_PHYSICAL_PARAMS` (10, which `MAX_CALLABLE_ARITY` may not
-  undercut: `WasmLispCompiler`'s static check); optionals past it ride the rest list, so a
-  lambda list never needs the bundler ([lambda-lists.md](lambda-lists.md), "Optional
+  undercut: `WasmLispCompiler`'s static check); optionals past it ride the rest list, so they
+  never take a function past the limit ([lambda-lists.md](lambda-lists.md), "Optional
   arguments travel as parameters").
-- LAMBDA >10 plain params (a value, a `flet`/`labels` clause, a non-top-level `defun`,
-  which Pass 2 lowers to a closure): rewritten like a defun (`WasmArityBundler.bundleLambdas`,
+- LAMBDA >10 params (a value, a `flet`/`labels` clause, a non-top-level `defun`,
+  which Pass 2 lowers to a closure): rewritten like a defun (a clause's own lambda-list keywords
+  are expanded there: `LambdaLists.desugarProgram` leaves them to the clause's lowering;
+  `WasmArityBundler.bundleLambdas`,
   2026-10-13, f83 -- dynaload's 11-20-arity `IFn` invokes are reify method lambdas of this
   shape). Callers already pack a variadic callee's rest list, so no call site is rewritten;
   a `lambda` in call position stays inlined (it never becomes a function). A body-declared
@@ -78,8 +84,7 @@ dispatchers are `FUNC_DISPATCH_BASE + 0..10`. Rewrites happen at AST level in
   `compileFuncallEitherSideOfTheDerivedArityCeilingAnswersTheSame` (the `freshCtx` pin),
   `compileMapcarOverMoreListsThanTheFixedDispatcherBlockWorks`,
   `compileLambdaPastTheCallableLimitBundlesLikeAWideDefun`
-- `WasmLispCompilerTest.aFuncallPastTheFixedDispatcherBlockCostsALadderAndNotTheSpreadDispatcher`,
-  `aLambdaPastTheCallableLimitCompilesWhileAVariadicOnePastItStillRefuses`
+- `WasmLispCompilerTest.aFuncallPastTheFixedDispatcherBlockCostsALadderAndNotTheSpreadDispatcher`
 - ci-spec `fill-and-over-arity-funcall`, `lambdas-past-ten-parameters-bundle-like-wide-defuns`,
   `eval-inline-operators-check-their-argument-count`
   (the rest-bundled defun through `eval` and `#'`); `ChipzE2eTest`.
