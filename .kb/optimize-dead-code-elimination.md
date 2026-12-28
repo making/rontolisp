@@ -1187,7 +1187,7 @@ few percent either way), keeping PACKED layout records (and intern rows, while t
 had rows: [symbol-runtime-api.md](symbol-runtime-api.md)): WIDE grew modules under
 `MIN_SAVING` (hello-java +183 B, Calc +181, httpbin +2,767, httpbin component core +2,612) and
 was 4,997 B larger than PACKED on rest-controller `Application` even packed. Not where it saves
-under `MIN_SAVING` (16 KiB).
+under `MIN_SAVING` (below).
 
 Measured 2026-12-07: spring-di Preview 1 5,770,038 -> 4,685,025 B (gzip 1,540,235 -> 1,578,234),
 `--optimize=size` 4,652,683 -> 3,567,557 (gzip 1,233,161 -> 1,270,928), the component 5,749,697 ->
@@ -1210,14 +1210,16 @@ their data indices renumbered, the decoder's own index, the memory read back, a 
 left active, the module left alone under the saving), `WasmTreeShakerCorpusTest`,
 `JavaSpecE2eTest`.
 
-**The saving floor lowered 16 KiB -> 1 KiB (2026-12-22).** `DataPackSegments.MIN_SAVING`
-counted the decoder in `after`, so packing below it never grows raw; the 16 KiB floor made a
-module whose data SHRANK stop packing: compact character tables (.todo/269) moved httpbin's
-saving to 13.6 KiB, it stayed unpacked, and raw grew 146,879 -> 160,261 B (+13,382). At
-1 KiB it packs again: httpbin 144,003 B raw / 60,204 gzip (base 146,879 / 62,823), its
-component core the same; Workers under the old floor now pack where they save (numbers in the
-.todo/269 commit). `WasmDataPackTest`'s floor assertion still holds (its module saves far more
-than 1 KiB); a module whose saving is negative stays unpacked.
+**The saving floor: 256 B (2026-12-28; 16 KiB at first, 1 KiB from 2026-12-22).**
+`DataPackSegments.MIN_SAVING` counts the decoder, so packing never grows raw. **Trap: under a
+floor a module whose data SHRINKS stops packing and is larger by as much**: at 16 KiB, compact
+character tables left httpbin 13.6 KiB to save, unpacked, 146,879 -> 160,261 B raw; at 1 KiB, some
+40 dead bytes less left four of 669 ci-spec programs 1,010 to 1,015 to save, and 762 to 918 B
+larger. What a floor is for is gzip: the decoder and a stream no compressor gains on are 170 to 270 B of it in a
+small module, for 33 to 48 B raw where that is 4.7 KB and 480 to 730 where it is 10 to 13. So 256:
+of those 669 at `--optimize` 144 are smaller, 104,336 B raw together for 39,211 of gzip -9, none
+larger; the Workers and spring-di were over 1 KiB. A test that looks for a text in a module reads it
+through `UnpackedData.of`, or passes for the packing.
 
 **The Worker's data packed (2026-12-18)** -- raw / `gzip -9 -n` (B). Every non-served target
 packs its initial memory with `WasmDataPack`, a `--no-wasi` module (a Worker) included, and a
