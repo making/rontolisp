@@ -446,8 +446,23 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   words, on all four. `%signal-text` holds one `handler-case`; a raw failure's classes stay in its
   narrowing (`withRawFailures`). `princ` of the same condition still signals, as on SBCL. Outside EH
   mode nothing reads the text, so `%signal-text` carries no guard (`SignalMessages.LAZY`).
-- **The `~s` arm**: the fallback list is rendered once per program, in `%signal-text`;
-  `buildsSignalledInitargs` keeps it out where every signal reports.
+- **The cons arm** has three shapes (`LispMacroExpander.SignalFallbackArm`, chosen by
+  `signalFallbackArm`): the `~s` arm where a site builds a `(type initarg ...)` list
+  (`signalledInitargs`; the scan matches the site's `suppliedFormatControl`: literal initarg
+  pairs and a `FORMAT-CONTROL` slot, so a report-less class without the slot given
+  `:format-control` still lists its initargs on JVM/wasm like the interpreter), or a
+  runtime helper (`isGeneratedErrorRuntimeDefun`), `signalCanSignalTypeError` or `--dynamic`
+  may; the plain `Condition of type C was signalled.` where only a non-literal supplied
+  `:format-control` can hold a cons at run time (an invalid control reaches `%signal-text`
+  as its raw value); none where every fallback is a string or NIL. A program with no signal
+  site keeps the plain arm byte-identical: its `%signal-text` is dead, but its literal
+  globals still sit in the data image (httpbin's packed image grew 5 B when they went).
+  Measured 2026-12-28, Preview 1 `--optimize`, raw / gzip -9: `examples/console/error-handling.lisp`
+  20,507 / 10,234 -> 20,366 / 10,166; ci-spec
+  `a-handler-signals-the-condition-it-holds-again` 28,230 / 13,228 -> 28,181 / 13,192;
+  spring-di `--optimize=size` 1,033,206 / 625,236 -> 1,033,099 / 625,011; hello-clack,
+  hello-ningle and httpbin-clack Workers unchanged. Pin:
+  `LispMacroExpanderTest#signalTextKeepsOnlyTheFallbackShapesItsSitesBuild`.
 - **wasm-GC's "handlers ran" payload** is a cons opening on nil (`WasmErrorCompiler.emitSaysHandlersRan`):
   the initarg list is a cons too, opening on its type.
 - **Deliberate differences**:
