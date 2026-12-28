@@ -41,7 +41,13 @@ class ProveE2eTest extends AsdfLibraryE2eSupport {
 
 	@Override
 	protected String exercise() {
-		return "(asdf:test-system :prove-test)";
+		// The reporter writes the duration of an assertion past half of the threshold (75
+		// ms) behind it, and the test file compares such reports: no assertion is slow.
+		return """
+				(asdf:load-system :prove)
+				(setf prove:*default-slow-threshold* 1000000)
+				(asdf:test-system :prove-test)
+				""";
 	}
 
 	@Override
@@ -56,14 +62,14 @@ class ProveE2eTest extends AsdfLibraryE2eSupport {
 
 	/**
 	 * Takes out what differs between two runs or two implementations and says nothing of
-	 * the behavior: the reporter's colors and durations, where the test file lives, and
-	 * how a condition object prints beyond its class.
+	 * the behavior: the reporter's colors and the duration its summary ends with, where
+	 * the test file lives, and how a condition object prints beyond its class.
 	 */
 	@Override
 	protected String normalizeLine(String line) {
 		// A line reaches here trimmed, its leading ESC with it.
 		return line.replaceAll("\u001b?\\[[0-9;]*m", "")
-			.replaceAll(" ?\\(\\d+ms\\)", "")
+			.replaceFirst(" \\(\\d+ms\\)$", "")
 			.stripTrailing()
 			.replaceFirst("Running a test file '.*/t/", "Running a test file 't/")
 			.replaceFirst("#<SIMPLE-ERROR [^>]*>", "#<SIMPLE-ERROR>");

@@ -34,7 +34,7 @@ the command line itself was wrong.
 
 | Option | Meaning |
 | --- | --- |
-| `-r`, `--reporter spec\|dot\|none` | rove's reporter style, `spec` by default |
+| `-r`, `--reporter spec\|dot\|none` | rove's reporter style. The default is `spec` in every environment, although rove itself (from the Quicklisp dist of 2026-12-26 on) reports briefly when a coding agent runs the tests |
 | `--disable-colors`, `--color` | Force the ANSI colors off / on. The default follows the destination: a terminal gets them, a pipe does not |
 | `--system-path DIRS` | Directories searched for `NAME.asd` (like `PATH`) |
 | `--dist DISTS` | Dists `ql:quickload` may download from beside quicklisp, e.g. `ultralisp` (see the [Systems guide](asdf-systems.md#adding-a-dist-ultralisp)) |

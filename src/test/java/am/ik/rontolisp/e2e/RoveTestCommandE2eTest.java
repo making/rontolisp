@@ -8,8 +8,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.testsupport.WasmtimeSupport;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -52,40 +54,77 @@ class RoveTestCommandE2eTest {
 
 	private static final String CLASSPATH = System.getProperty("java.class.path");
 
+	private static final Path RESOURCES = Path.of("src", "test", "resources").toAbsolutePath();
+
 	/** rove + its two real-source dependencies, vendored beside cl-ppcre. */
-	private static final String SYSTEM_PATH = String.join(File.pathSeparator,
-			Path.of("src", "test", "resources", "rove").toAbsolutePath().toString(),
-			Path.of("src", "test", "resources", "dissect").toAbsolutePath().toString(),
-			Path.of("src", "test", "resources", "cl-ppcre").toAbsolutePath().toString());
+	private static final String SYSTEM_PATH = systemPath(RESOURCES.resolve("rove"));
 
 	/** The two-shape demo project {@link RoveE2eTest} drives, for the system targets. */
-	private static final String DEMO_SYSTEM_PATH = Path.of("src", "test", "resources", "rove-demo").toAbsolutePath()
-			+ File.pathSeparator + SYSTEM_PATH;
+	private static final String DEMO = RESOURCES.resolve("rove-demo") + File.pathSeparator;
+
+	/** What makes the rove of {@link #environmentRove} pick another reporter. */
+	private static final String AGENT_VARIABLE = "CLAUDECODE";
 
 	private static final boolean DOCKER_AVAILABLE = WasmtimeSupport.DOCKER_AVAILABLE;
 
 	private static final long TIMEOUT_MINUTES = 10;
 
+	/**
+	 * The vendored rove with the default reporter of the releases since 2026-12:
+	 * {@code :auto}, which {@code rove:run} resolves from the environment and which names
+	 * no reporter anywhere else. Those releases report briefly to a coding agent; the dot
+	 * reporter stands for that here.
+	 */
+	@TempDir
+	static Path environmentRove;
+
 	@TempDir
 	Path workDir;
 
+	@BeforeAll
+	static void editTheDefaultReporter() throws IOException {
+		Path rove = RESOURCES.resolve("rove");
+		try (Stream<Path> files = Files.walk(rove)) {
+			for (Path file : files.filter(Files::isRegularFile).toList()) {
+				Path copy = environmentRove.resolve(rove.relativize(file).toString());
+				Files.createDirectories(copy.getParent());
+				Files.copy(file, copy);
+			}
+		}
+		Path main = environmentRove.resolve("main.lisp");
+		String source = Files.readString(main);
+		source = replaceOnce(source, "\n      :spec))", "\n      :auto))");
+		source = replaceOnce(source, "(with-local-envs env\n    (with-reporter style",
+				"(with-local-envs env\n    (with-reporter (cond ((not (eq style :auto)) style) ((uiop:getenv \""
+						+ AGENT_VARIABLE + "\") :dot) (t :spec))");
+		source = replaceOnce(source, "(use-reporter *default-reporter*)", "(use-reporter :spec)");
+		Files.writeString(main, source);
+	}
+
+	private static String replaceOnce(String source, String from, String to) {
+		assertThat(source).containsOnlyOnce(from);
+		return source.replace(from, to);
+	}
+
 	@Test
 	void theInterpreterExitsWithTheVerdict() throws Exception {
-		Result red = test(fixture("red.lisp", 2));
-		assertThat(red.exit()).as("%s", red).isEqualTo(1);
-		// Exactly one report: the file ran its own suite and the runner read the verdict
-		// off it rather than running the tests a second time.
-		assertThat(red.out()).containsOnlyOnce("Summary:").contains("1 test failed.");
+		for (Path rove : List.of(RESOURCES.resolve("rove"), environmentRove)) {
+			Result red = target(fixture("red.lisp", 2).toString(), systemPath(rove));
+			assertThat(red.exit()).as("%s", red).isEqualTo(1);
+			// Exactly one report: the file ran its own suite and the runner read the
+			// verdict off it rather than running the tests a second time.
+			assertThat(red.out()).containsOnlyOnce("Summary:").contains(";; testing", "1 test failed.");
 
-		Result green = test(fixture("green.lisp", 1));
-		assertThat(green.exit()).as("%s", green).isZero();
-		assertThat(green.out()).containsOnlyOnce("Summary:").contains("All 1 test passed.");
+			Result green = target(fixture("green.lisp", 1).toString(), systemPath(rove));
+			assertThat(green.exit()).as("%s", green).isZero();
+			assertThat(green.out()).containsOnlyOnce("Summary:").contains(";; testing", "All 1 test passed.");
+		}
 	}
 
 	@Test
 	void theReporterOptionReachesTheSuiteTheFileRunsItself() throws Exception {
 		// rove:run reads *default-reporter*, but run-suite's own method hard-codes :spec,
-		// so without the runner's replacement -r would silently do nothing for exactly
+		// so without the runner's :around method -r would silently do nothing for exactly
 		// the shape this command is for.
 		Result dot = test(fixture("dot.lisp", 2), "-r", "dot");
 		assertThat(dot.exit()).as("%s", dot).isEqualTo(1);
@@ -116,16 +155,17 @@ class RoveTestCommandE2eTest {
 	@Test
 	void aSystemTargetIsTestedAndAnAsdNamesItsOwnSystem() throws Exception {
 		// asdf:test-system, then rove:run for a system declaring no :perform (test-op).
-		Result system = target("my-plain/tests", DEMO_SYSTEM_PATH);
-		assertThat(system.exit()).as("%s", system).isZero();
-		assertThat(system.out()).contains("All 1 test passed.");
+		// The report is spec's whoever runs the tests (see environmentRove).
+		for (Path rove : List.of(RESOURCES.resolve("rove"), environmentRove)) {
+			Result system = target("my-plain/tests", DEMO + systemPath(rove));
+			assertThat(system.exit()).as("%s", system).isZero();
+			assertThat(system.out()).contains(";; testing", "All 1 test passed.");
+		}
 
 		// A .asd is the system it is NAMED after (rove.ros's rule), which here holds the
 		// code under test and no suite at all -- so it is the no-test failure, not a
 		// vacuous pass.
-		Result asd = target(
-				Path.of("src", "test", "resources", "rove-demo", "my-plain.asd").toAbsolutePath().toString(),
-				SYSTEM_PATH);
+		Result asd = target(RESOURCES.resolve("rove-demo").resolve("my-plain.asd").toString(), SYSTEM_PATH);
 		assertThat(asd.exit()).as("%s", asd).isEqualTo(1);
 		assertThat(asd.err()).contains("no tests were run");
 	}
@@ -184,6 +224,11 @@ class RoveTestCommandE2eTest {
 		return file;
 	}
 
+	private static String systemPath(Path rove) {
+		return String.join(File.pathSeparator, rove.toString(), RESOURCES.resolve("dissect").toString(),
+				RESOURCES.resolve("cl-ppcre").toString());
+	}
+
 	/** Compiles a fixture through {@code rontolisp test -o}, answering the artifact. */
 	private Path compile(String name, int expected, String output, String... flags) throws Exception {
 		List<String> args = new ArrayList<>(List.of("-o", output));
@@ -237,9 +282,10 @@ class RoveTestCommandE2eTest {
 
 	private Result run(List<String> command) throws Exception {
 		Path errFile = Files.createTempFile(this.workDir, "stderr", ".log");
-		Process process = new ProcessBuilder(command).directory(this.workDir.toFile())
-			.redirectError(errFile.toFile())
-			.start();
+		ProcessBuilder builder = new ProcessBuilder(command).directory(this.workDir.toFile())
+			.redirectError(errFile.toFile());
+		builder.environment().put(AGENT_VARIABLE, "1");
+		Process process = builder.start();
 		String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 		if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
 			process.destroyForcibly();

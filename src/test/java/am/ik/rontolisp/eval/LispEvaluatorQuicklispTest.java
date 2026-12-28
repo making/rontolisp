@@ -1,9 +1,11 @@
 package am.ik.rontolisp.eval;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import am.ik.rontolisp.LispVal;
@@ -26,10 +28,11 @@ class LispEvaluatorQuicklispTest {
 
 	private static final String FRESH_URL = "http://fake.ultralisp/archive/fresh-1.0.tar.gz";
 
-	private String run(String source, DistClient client) {
+	private String run(String source, DistClient client, String... systemPath) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
 		evaluator.setDistClient(client);
+		evaluator.setSystemPath(List.of(systemPath));
 		for (LispVal expr : LispReader.readAllFromString(source)) {
 			evaluator.eval(expr);
 		}
@@ -37,13 +40,20 @@ class LispEvaluatorQuicklispTest {
 	}
 
 	@Test
-	void quickloadDownloadsAndLoadsASystem(@TempDir Path base) {
-		// Including a dependency the dist index never names (a secondary system's).
-		DistClient client = new DistClient(base, DistTestSupport.secondaryDependencyDist());
+	void quickloadDownloadsWhatTheSearchDoesNotFind(@TempDir Path base) throws IOException {
+		// A project of its own on the system path, which no dist lists: nothing of it is
+		// asked of the dists but what it lacks, including a dependency the dist index
+		// never names (a secondary system's).
+		DistTestSupport.RecordingDownloader dist = DistTestSupport.secondaryDependencyDist();
+		Path project = DistTestSupport.localProject(base.resolve("project"));
 
-		String output = run("(ql:quickload \"mylib\") (print (mylib-answer))", client);
+		assertThat(
+				run("(ql:quickload \"app/model\") (print (app-seven))", new DistClient(base, dist), project.toString()))
+			.contains("7");
+		assertThat(dist.hits).isEmpty();
 
-		assertThat(output).contains("42");
+		assertThat(run("(ql:quickload \"app\") (print (app-answer))", new DistClient(base, dist), project.toString()))
+			.contains("42");
 	}
 
 	@Test

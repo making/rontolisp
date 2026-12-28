@@ -331,7 +331,13 @@ final class TestCommand {
 			out.append("(asdf:load-system \"rove/reporter/none\")\n");
 		}
 		out.append("(setf rove:*enable-colors* ").append(colors ? "t" : "nil").append(")\n");
-		if (!reporter.isEmpty()) {
+		if (reporter.isEmpty()) {
+			out.append(";; A rove whose default is :auto picks the reporter from the environment (a brief\n");
+			out.append(";; one under a coding agent): here the same tests report the same everywhere.\n");
+			out.append("(when (eq rove:*default-reporter* :auto)\n");
+			out.append("  (setf rove:*default-reporter* :spec))\n");
+		}
+		else {
 			out.append("(setf rove:*default-reporter* :").append(reporter).append(")\n");
 		}
 		out.append(";; rove records *last-suite-report* in call-with-suite, which only rove:run and\n");
@@ -342,11 +348,9 @@ final class TestCommand {
 		out.append("  (declare (ignore function))\n");
 		out.append("  (setf rove/core/suite:*last-suite-report* (rove/core/stats:stats-results reporter)))\n");
 		out.append(";; rove:run reads *default-reporter*, but run-suite's own method hard-codes :spec,\n");
-		out.append(";; so -r would silently do nothing for the single-file shape. Same body, same\n");
-		out.append(";; specializer -- CL redefinition semantics replace the method -- with the default\n");
-		out.append(";; every other entry point already has.\n");
-		out.append("(defmethod rove:run-suite (suite &key (style rove:*default-reporter*))\n");
-		out.append("  (rove:with-reporter style (rove:run-suite-tests suite)))\n");
+		out.append(";; so -r would silently do nothing for the single-file shape.\n");
+		out.append("(defmethod rove:run-suite :around (suite &key (style rove:*default-reporter*))\n");
+		out.append("  (call-next-method suite :style style))\n");
 		return out;
 	}
 

@@ -85,7 +85,9 @@ class MavenBuildE2eTest {
 		Files.writeString(test, Files.readString(test).replace("6", "7"));
 		ProcessResult failed = runAllowingFailure(this.project, ready.maven("-o", "test"));
 		assertThat(failed.status()).isNotZero();
-		assertThat(failed.output()).contains("rontolisp test on the interpreter: failed: SCALE-BY-DOUBLES");
+		// rove spells the name, with its package since the 2026-12-26 dist.
+		assertThat(failed.output())
+			.containsPattern("rontolisp test on the interpreter: failed: (?i:(scale-test::)?scale-by-doubles)");
 	}
 
 	private void writeProject(String version, Map<String, String> plugins) throws Exception {

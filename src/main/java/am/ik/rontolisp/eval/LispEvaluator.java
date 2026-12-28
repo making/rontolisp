@@ -7323,20 +7323,11 @@ public final class LispEvaluator {
 	 * it into its build image.
 	 */
 	/**
-	 * Implements {@code ql:quickload}: downloads the named system (and its transitive
-	 * dependencies) from the installed dists into the local cache, adds the extracted
-	 * {@code .asd} directories to the system search path, and then loads it through
-	 * {@link #loadSystem} -- so quickload is {@code asdf:load-system} with an
-	 * auto-download step in front.
+	 * Implements {@code ql:quickload}: {@link #loadSystem}, where what the search does
+	 * not find -- the named system or one it depends on -- is downloaded from the
+	 * installed dists first ({@link #locateAsd}).
 	 */
 	private void quickload(String name) {
-		// A built-in system ("usocket") is satisfied by the embedded library: no
-		// download, no cache, no DistClient.
-		if (BuiltinSystems.isBuiltin(name)) {
-			loadSystem(name);
-			return;
-		}
-		downloadQuicklisp(name);
 		this.quickloadDepth++;
 		try {
 			loadSystem(name);

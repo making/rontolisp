@@ -658,10 +658,12 @@ class LoadInlinerTest {
 
 	@Test
 	void quickloadProgramCompilesAndRunsOnJvm(@TempDir Path home) throws Exception {
-		// Including a dependency the dist index never names (a secondary system's).
+		// A project of its own on the system path, which no dist lists: what it lacks is
+		// downloaded, including a dependency the dist index never names (a secondary
+		// system's).
 		List<LispVal> program = LoadInliner.inline(
-				LispReader.readAllFromString("(ql:quickload \"mylib\") (print (mylib-answer))"),
-				SourceLoader.fileSystem(), null, List.of(), Features.JVM,
+				LispReader.readAllFromString("(ql:quickload \"app\") (print (app-answer))"), SourceLoader.fileSystem(),
+				null, List.of(DistTestSupport.localProject(home.resolve("project")).toString()), Features.JVM,
 				new DistClient(home, DistTestSupport.secondaryDependencyDist()));
 		byte[] classBytes = new JvmLispCompiler("TestQuickload").compile(program);
 		assertThat(runMain(classBytes, "TestQuickload")).isEqualTo("42");
