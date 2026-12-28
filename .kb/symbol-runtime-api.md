@@ -452,9 +452,10 @@ interpreter's bindings always were this).
   so the cells' names are interned one behind another ahead of every body; a name another reader
   interned first is a stretch of its own, which costs bytes, not correctness. JVM: one read of
   `_fenv`, then a call a name. Against a check behind each definition (14 B, and a reader of the
-  cell that nothing else reads): hello-ningle, 1,295 definitions, 26 forms, 41 stretches and 184
-  publish rows less, 614,510 / 297,845 -> 594,171 / 289,375 raw / `gzip -9`; `(print (eval (read)))`
-  687,527 / 238,070 -> 682,908 / 236,101 on P1, its JVM classes 1,520,633 -> 1,517,614 (2026-12-28).
+  cell that nothing else reads), with the returns of `_fc_publish`: hello-ningle, 1,295 definitions,
+  26 forms, 41 stretches and 184 publish rows less, 613,797 / 297,512 -> 588,933 / 287,440 raw /
+  `gzip -9`; `(print (eval (read)))` 688,260 / 238,187 -> 682,025 / 235,844 on P1, its JVM classes
+  1,520,633 -> 1,517,614 (2026-12-28).
 - **Tail calls stay proper through a replaced name** (ci-spec `cwn-loop`, and a tail-recursive defun
   under a wrapper, 200,000 deep; the JVM overflowed past ~30,000). Wasm-GC `return_call`s. JVM: a
   tail call whose answer reaches a check takes `_nt$name`, whose replaced arm answers a bounce; the
