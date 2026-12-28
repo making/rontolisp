@@ -884,6 +884,20 @@ class WasmTreeShakerTest {
 				.isEqualTo(Module.parse(compileSpliced(variable + producing)).definedFunctionCount());
 			assertThat(unread.length).as(producer).isLessThan(run.length / 2);
 		}
+		// No form is evaluated then, nor by a program that only sets a variable of a
+		// computed name: _apply and _store lose their calls of the evaluator, which goes
+		// with the names it alone compares with.
+		String computed = "(defvar *v* 1) (set (car (list '*v*)) 2) (print (symbol-value (car (list '*v*)))) ";
+		for (String program : List.of(live, computed)) {
+			String evaluating = "(defun nobody (x) (eval x)) " + program;
+			byte[] unevaluated = compile(evaluating, false, OptimizeLevel.DEFAULT);
+			Module.parse(unevaluated).assertWellFormed();
+			assertThat(contains(unevaluated, "UNLESS")).as(program).isFalse();
+			assertThat(contains(compile(evaluating + "(print (nobody '(list 1)))", false, OptimizeLevel.DEFAULT),
+					"UNLESS"))
+				.as(program)
+				.isTrue();
+		}
 		String reactor = "(defvar *f* (lambda (x) (+ x 1))) (defun e (x) (funcall *f* x)) "
 				+ "(rontolisp:wasm-export 'e :as \"e\" :params '(:s32) :returns :s32)";
 		assertThat(compile(defs + reactor, true, OptimizeLevel.SIZE).length)
@@ -918,14 +932,20 @@ class WasmTreeShakerTest {
 		WasmTreeShaker.ValueCalls valueCalls = new WasmTreeShaker.ValueCalls(java.util.Set.of(1),
 				java.util.Map.of(2, 7, 3, 8), java.util.Map.of(4, java.util.Set.of(8), 2, java.util.Set.of(8)),
 				java.util.Set.of());
-		assertThat(WasmTreeShaker.valueReach(callModule(calls, false), valueCalls).made()).isEmpty();
-		assertThat(WasmTreeShaker.valueReach(callModule(calls, false), valueCalls).reached()).containsExactly(0, 1);
-		assertThat(WasmTreeShaker.valueReach(callModule(calls, true), valueCalls).made()).containsExactly(8);
-		WasmTreeShaker.ValueReach taken = WasmTreeShaker.valueReach(callModule(calls, false),
-				new WasmTreeShaker.ValueCalls(valueCalls.dispatchers(), valueCalls.targetValues(), valueCalls.makers(),
-						java.util.Set.of(7)));
+		byte[] module = callModule(calls, false);
+		assertThat(WasmTreeShaker.valueReach(module, java.util.Map.of(), valueCalls).made()).isEmpty();
+		assertThat(WasmTreeShaker.valueReach(module, java.util.Map.of(), valueCalls).reached()).containsExactly(0, 1);
+		assertThat(WasmTreeShaker.valueReach(callModule(calls, true), java.util.Map.of(), valueCalls).made())
+			.containsExactly(8);
+		WasmTreeShaker.ValueCalls making = new WasmTreeShaker.ValueCalls(valueCalls.dispatchers(),
+				valueCalls.targetValues(), valueCalls.makers(), java.util.Set.of(7));
+		WasmTreeShaker.ValueReach taken = WasmTreeShaker.valueReach(module, java.util.Map.of(), making);
 		assertThat(taken.made()).containsExactlyInAnyOrder(7, 8);
 		assertThat(taken.reached()).containsExactlyInAnyOrder(0, 1, 2, 3);
+		// A dispatcher that is to be a body without arms calls nothing, whatever is made.
+		byte[] armless = { 0, (byte) Instruction.END };
+		assertThat(WasmTreeShaker.valueReach(module, java.util.Map.of(1, armless), making).reached()).containsExactly(0,
+				1);
 	}
 
 	// Void functions whose bodies only call: function 0 is exported, and the last one

@@ -3727,9 +3727,30 @@ wasm only. The scan that turns the gate off is syntactic: the wrapper of `read`,
 nothing calls, spell an evaluator too. So the rows of the names nothing spells are credited, not to
 `_lookup`, but to `WasmLispCompiler.nameProducers`: `_read_expr`, through which every `read`, `load`,
 `#.` and `:s-expr` boundary reads; each unit that evaluates a form (`WasmEvalCompiler` notes it);
-the `~/name/` arm. **`_eval` reached is no sign of one**: `_start` mirrors its variables through
-`_store`, which evaluates the subforms of a place and is given symbols. A new way to take a name out
-of data joins `nameProducers`.
+the `~/name/` arm. A new way to take a name out of data joins `nameProducers`.
+
+**`_eval` goes where nothing the module reaches calls it** (`narrowLadders`, 2026-12-28). `_apply` calls it
+for an interpreted closure and `_store` for a place that is no variable; `_eval` alone makes the one and hands
+on the other. So `valueReach` reads those two first as the bodies they have without it. Where `_eval` is not
+reached then, they and the ladders are written so, and the names it compares with may be cut
+(`StringTable.releaseEvaluatorNames`; in a module that evaluates, a name cut from packed data is a run of zeros,
+1 or 2 B more). Where it is, the module is what it would be otherwise. **Nothing but `_eval` may make a
+closure numbered -1, or hand `_store` a place that is no symbol or is a constant's** (`%set-mirror` traps on
+those). This takes the evaluator out of every program that only asks for a variable or a function by a
+computed name. Raw / gzip -9:
+
+| program | before | after |
+| --- | --- | --- |
+| hello-clack | 161,642 / 90,722 | 157,588 / 89,157 |
+| httpbin-clack | 166,992 / 93,516 | 162,785 / 92,136 |
+| hello-ningle, httpbin, spring-di | an evaluator runs, or the module has none | the same bytes |
+| P1, `fmakunbound` through an `intern`ed name | 5,289 / 2,895 | 2,634 / 1,624 |
+| P1, a dead `(eval x)` beside a `funcall` (1,038 / 691 without it) | 1,744 / 1,092 | 1,067 / 712 |
+| P1, a dead `(eval (read))` beside it | 682,193 / 235,820 | 202,686 / 104,486 |
+| the same with `--optimize=size` | 341,194 / 180,007 | 134,222 / 86,538 |
+
+Of 210 ci-spec programs that evaluate, read, load or use the symbol API, 37 are smaller and none larger.
+Pinned by `WasmTreeShakerTest#aNameOnlyAFunctionNothingReachesSpellsHasNoCaseAndNoRow`.
 
 **A name of the baked package table is made by whoever takes a symbol out of it**, a walk or a lookup of
 a computed name (`RuntimeNameProducers.tableReaders`): the callers of the decoder, `%split-packed`, and
