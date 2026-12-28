@@ -454,11 +454,15 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   runtime helper (`isGeneratedErrorRuntimeDefun`), `signalCanSignalTypeError` or `--dynamic`
   may; the plain `Condition of type C was signalled.` where only a non-literal supplied
   `:format-control` can hold a cons at run time (an invalid control reaches `%signal-text`
-  as its raw value); none where every fallback is a string or NIL. A program with no signal
-  site keeps the plain arm byte-identical: its `%signal-text` is dead, but its literal
-  globals still sit in the data image (httpbin's packed image grew 5 B when they went).
-  Measured 2026-12-28, Preview 1 `--optimize`, raw / gzip -9: `examples/console/error-handling.lisp`
-  20,507 / 10,234 -> 20,366 / 10,166; ci-spec
+  as its raw value); none where every fallback is a string or NIL. A program whose scan
+  found no signal site keeps the plain arm byte-identical (`signalFallbackArm`): its
+  `%signal-text` is dead, but its literal globals still sit in the data image. **Trap**:
+  that guard does not cover a program whose only site is one the CLI's compiled program
+  adds (`httpbin` Worker: a site allows `NONE`, the defun is shaken, and its two literal
+  strings gone from the packed image grew the raw module 72,757 -> 72,762, gzip
+  37,885 -> 37,866): what decides the packed size is the dead literals' presence in the
+  image, not live code. Measured 2026-12-28, Preview 1 `--optimize`, raw / gzip -9:
+  `examples/console/error-handling.lisp` 20,507 / 10,234 -> 20,366 / 10,166; ci-spec
   `a-handler-signals-the-condition-it-holds-again` 28,230 / 13,228 -> 28,181 / 13,192;
   spring-di `--optimize=size` 1,033,206 / 625,236 -> 1,033,099 / 625,011; hello-clack,
   hello-ningle and httpbin-clack Workers unchanged. Pin:
