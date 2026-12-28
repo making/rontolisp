@@ -1977,7 +1977,12 @@ final class JvmEvalRuntimeBuilder {
 		// macro call, and the place's (setf name) function, when the program defines one.
 		storeFormReturn(a, LispNames.EVAL_PLACE_EXPANSION, FIELD, ENV, TMP, OP, ARGS, VALUE);
 		storeFormReturn(a, LispNames.EVAL_MACRO_PLACE, FIELD, ENV, TMP, PLACE, VALUE, ENV);
-		storeFormReturn(a, LispNames.EVAL_SETF_FORM, FIELD, ENV, TMP, OP, ARGS, VALUE);
+		if (carries(LispNames.EVAL_LOCAL_SETF_FORM)) {
+			storeFormReturn(a, LispNames.EVAL_LOCAL_SETF_FORM, FIELD, ENV, TMP, OP, ARGS, VALUE, ENV);
+		}
+		else {
+			storeFormReturn(a, LispNames.EVAL_SETF_FORM, FIELD, ENV, TMP, OP, ARGS, VALUE);
+		}
 
 		// store: if a target was resolved and is a cons, set car (FIELD 0) or cdr (FIELD
 		// 1)
@@ -2640,7 +2645,10 @@ final class JvmEvalRuntimeBuilder {
 		}
 		// non-symbol designator (a lambda form): evaluate it, or the form of the function
 		// it names
-		if (carries(LispNames.EVAL_FUNCTION_NAMED)) {
+		if (carries(LispNames.EVAL_LOCAL_SETF)) {
+			callRegistered(a, LispNames.EVAL_FUNCTION_NAMED_IN, TMP, ACC, ENV);
+		}
+		else if (carries(LispNames.EVAL_FUNCTION_NAMED)) {
 			callRegistered(a, LispNames.EVAL_FUNCTION_NAMED, TMP, ACC);
 		}
 		else {

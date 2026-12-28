@@ -8183,7 +8183,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO),
 					functions.containsKey(LispNames.EVAL_SETF_FORM),
-					functions.containsKey(LispNames.EVAL_FUNCTION_NAMED), runTimeDispatchers.keySet());
+					functions.containsKey(LispNames.EVAL_FUNCTION_NAMED),
+					functions.containsKey(LispNames.EVAL_LOCAL_SETF_FORM), runTimeDispatchers.keySet());
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
 			}
@@ -8201,6 +8202,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			if (evalHooks.namesFunctions()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_FUNCTION_NAMED);
+			}
+			if (evalHooks.localSetf()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_SETF_FORM);
+				offsetsBuilder.add(stringTable, LispNames.EVAL_FUNCTION_NAMED_IN);
 			}
 			if (evalHooks.runTimeMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_RUN_TIME_MACRO);

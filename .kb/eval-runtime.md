@@ -377,6 +377,12 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   - **Trap: `fboundp` or `fdefinition` of a variable in a library definition** makes `RuntimeFunctionNames` give every
     `%setf-` function a registry row and generate every structure writer. `%eval-written-setf` spells
     `(fboundp (%setf-function-symbol op))`, whose value `RuntimeFunctionNames.SYMBOL_VALUED` knows for a symbol.
+  - **A local `(setf NAME)` function** (`flet`/`labels` of the form, 2026-12-28, agrees with SBCL 2.2.9; ci-spec
+    `eval-expands-the-built-in-macros`): the rows key it in `%eval-functions` by `%setf-NAME` (`%eval-local-key`, the
+    symbol an eval'd `defun` binds), and `%eval-local-setf-form` (`_store`) and `%eval-function-named-in` (`function`)
+    look there first; a local reader alone stores through the global function. Carried only where the data binds one
+    (`EvalMacroRows.Needs.localSetf`, also readers of forms): the five Workers and `eval-defun-then-call` are
+    byte-identical, `(print (eval (read)))` 687,552 -> 688,311 raw / 237,837 -> 238,120 `gzip -9`.
 - **The places of other places** (2026-12-27, same case): `values`, `ldb`, `mask-field`, `subseq`, `(apply #'aref ...)`,
   `fill-pointer`, `find-class`, `compiler-macro-function`, `class-name`, `documentation` and an array of any rank are place
   rows carried only where a form stores in one (`EvalMacroRows.STORED_PLACES`): spelling `subseq` is no reason. A place whose

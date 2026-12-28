@@ -42463,6 +42463,26 @@ cases:
       (print (mapcar (lambda (form) (handler-case (eval form) (undefined-function (c) (cell-error-name c))))
                      '((setf (em-nosuch em-list) 9) (let ((p (make-em-point))) (setf (em-point-y p) 3))
                        (function (setf em-nosuch)) (function nil))))
+      ;; a flet or labels (setf name) function a form's environment binds
+      (defvar *em-cell* (list 1 2))
+      (print (eval '(flet ((f (c) (car c)) ((setf f) (v c) (setf (car c) v)))
+                      (setf (f *em-cell*) 7) (f *em-cell*))))
+      (print (eval '(flet ((f (c) (car c)) ((setf f) (v c) (setf (car c) v)))
+                      (incf (f *em-cell*))
+                      (list (f *em-cell*) (funcall #'(setf f) 9 *em-cell*) (f *em-cell*)))))
+      (print (eval '(labels ((f (c) (car c)) ((setf f) (v c) (setf (car c) v)))
+                      (list (setf (f *em-cell*) 3) (f *em-cell*)))))
+      (print (eval '(flet ((f (c) (car c)) ((setf f) (v c) (setf (car c) v)))
+                      (let ((k 0))
+                        (handler-bind ((type-error
+                                        (lambda (c) (declare (ignore c))
+                                          (incf k) (store-value (if (= k 1) 12 "s")))))
+                          (check-type (f *em-cell*) string)
+                          (list (f *em-cell*) k))))))
+      ;; a local reader alone stores through the global (setf name) function
+      (defun (setf em-reader) (v c) (setf (car c) v))
+      (print (eval '(flet ((em-reader (c) (car c)))
+                      (setf (em-reader *em-cell*) 4) (em-reader *em-cell*))))
     expected: |
       (1 1)
       (NIL NIL 1)
@@ -42586,6 +42606,11 @@ cases:
       ((6 6 7 1) (6 6 (1 2 7)))
       (8 9 (0 9) 0 5 (0 9))
       ((SETF EM-NOSUCH) (SETF EM-POINT-Y) (SETF EM-NOSUCH) NIL)
+      7
+      (8 9 9)
+      (3 3)
+      ("s" 2)
+      4
   - name: eval-runs-the-keyword-clauses-of-loop
     sbcl: 'harness: short-float 1.5 is a double under the driver''s *read-default-float-format*'
     source: |

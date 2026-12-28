@@ -341,7 +341,8 @@ public final class EvalReferences {
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
 				readForms || user.malformed, readForms || user.ordersStores, readForms || user.declaredPlaces,
 				writesMacroFunctions(program), LispMacroExpander.usesRestartSystem(program), user.storedPlaces,
-				readForms || user.storesAnywhere, readForms || user.definesSetf, readForms || user.namesFunctions);
+				readForms || user.storesAnywhere, readForms || user.definesSetf, readForms || user.namesFunctions,
+				readForms || user.localSetf);
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
@@ -802,6 +803,9 @@ public final class EvalReferences {
 		/** Whether it holds one {@link EvalMacroRows#namesNoSymbol}. */
 		boolean namesFunctions;
 
+		/** Whether its data binds a local {@code (setf name)} function. */
+		boolean localSetf;
+
 		/** The names the program defines, or proclaims, special. */
 		final Set<String> declaredSpecial = new TreeSet<>();
 
@@ -1236,6 +1240,8 @@ public final class EvalReferences {
 			}
 			if (this.held.contains(LispNames.SETF)) {
 				storesUnseen();
+				this.localSetf = this.held.contains(LispNames.FLET) || this.held.contains(LispNames.LABELS)
+						|| this.localSetf;
 			}
 			this.declaredPlaces = this.declaredPlaces || this.held.contains(LispNames.THE);
 			this.namesFunctions = this.namesFunctions || this.held.contains(LispNames.FUNCTION);
@@ -1463,7 +1469,25 @@ public final class EvalReferences {
 			if (inLambda != null) {
 				this.makesFunctions = true;
 				boundNames(inLambda, arguments, this.parametersInData);
+				if (!this.ofSystem && (LispNames.FLET.equals(operator) || LispNames.LABELS.equals(operator))
+						&& definesSetfFunction(arguments.car())) {
+					this.localSetf = true;
+				}
 			}
+		}
+
+		/**
+		 * Whether one of an {@code flet}'s or {@code labels}' definitions names a
+		 * {@code (setf name)} function.
+		 */
+		private static boolean definesSetfFunction(LispVal definitions) {
+			for (LispVal cursor = definitions; cursor instanceof LispCons cons; cursor = cons.cdr()) {
+				if (cons.car() instanceof LispCons definition && definition.car() instanceof LispCons name
+						&& name.car() instanceof LispSymbol head && LispNames.SETF.equals(standardName(head))) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/** Default forms count with the names of a lambda list. */

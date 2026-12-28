@@ -2035,8 +2035,14 @@
      (cons (if (consp name) (cadr name) name) (cdr definition)))))
 
 ;; The key a local function or macro has in its alist. _eval's lookup compares symbols,
-;; and nil, which names one as any symbol does, is none to it.
-(defun %eval-local-key (name) (if name name '%eval-nil))
+;; and nil, which names one as any symbol does, is none to it. A (setf NAME) function is
+;; keyed by %setf-NAME, the symbol an eval'd defun binds it to, which a store and
+;; #'(setf NAME) ask by name.
+(defun %eval-local-key (name)
+  (cond ((null name) '%eval-nil)
+        ((consp name)
+         (if (cadr name) (%setf-function-symbol (cadr name)) '%eval-nil))
+        (t name)))
 
 ;; A local function hides a local macro of its name; _eval asks for the macro first.
 (defun %eval-unshadowed-macros (definitions env)
@@ -2958,3 +2964,27 @@
                 (cadr name) (symbolp (cadr name)))
            `',(%eval-setf-function (cadr name)))
           (t (%program-error report)))))
+
+;; The (setf NAME) function a form's environment binds, under the key %setf-NAME its
+;; local definition has; nil where none is.
+(defun %eval-local-setf (op env)
+  (cdr (assoc (%setf-function-symbol op) (%eval-functions-of env))))
+
+;; What stores VALUE in the place (OP . ARGS) where ENV binds a local (setf OP)
+;; function: the call of it, value first. Where none is bound, what %eval-setf-form
+;; answers.
+(defun %eval-local-setf-form (op args value env)
+  (let ((fn (%eval-local-setf op env)))
+    (if fn
+        (cons 'funcall (cons (list 'quote fn) (cons (list 'quote value) args)))
+        (%eval-setf-form op args value))))
+
+;; What (function NAME) evaluates for a NAME that is no symbol, in the environment the
+;; form stands in: a local (setf NAME) function first, then what %eval-function-named
+;; answers.
+(defun %eval-function-named-in (name env)
+  (let ((local
+         (if (and (consp name) (eq (car name) 'setf) (consp (cdr name))
+                  (null (cddr name)) (symbolp (cadr name)))
+             (%eval-local-setf (cadr name) env))))
+    (if local (list 'quote local) (%eval-function-named name))))
