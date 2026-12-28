@@ -1042,11 +1042,15 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
 - **`rontolisp test` — the CLI runner.** `TestCommand` (`cli`) is a SOURCE GENERATOR, not a mode: ONE
   program (rove prologue + target + verdict epilogue) through the ordinary pipeline, so `-o` compiles the
   SAME program with the identical exit contract (hence parsed by `CliOptions`, unlike `format`).
-  **Upstream `roswell/rove.ros` is the spec** (quicklisp cache; NOT vendored).
+  **Upstream `roswell/rove.ros` is the spec** (quicklisp cache; NOT vendored). The 2026-12-26 dist
+  moves it to `rove/cli`, whose own options (marks, shards, bail, JSON lines; exit 2 for a load error)
+  are not followed.
   - **The one hook that is not cosmetic**: rove sets `*last-suite-report*` only in `call-with-suite`,
-    which **`rove:run-suite` does not** reach; the prologue's `(defmethod rove:invoke-reporter :after
+    which **`rove:run-suite` does not** reach; the prologue's `(defmethod rove:invoke-reporter :around
     ...)` sets it (`invoke-reporter` is the funnel EVERY entry point crosses). Without it the runner
-    re-runs the tests (`RoveTestCommandE2eTest`'s `containsOnlyOnce("Summary:")`). An `:around` on
+    re-runs the tests (`RoveTestCommandE2eTest`'s `containsOnlyOnce("Summary:")`). The verdict is of
+    every run it saw, not the last (a red suite before a green one exited 0 until 2026-12-28), but a
+    run inside a run: that is a test's own subject. An `:around` on
     `rove:run-suite` hands it `*default-reporter*`, since rove's method hard-codes `:spec` and `-r dot`
     would silently do nothing; not a replacement, which would drop what a release adds to the method
     (snapshots, suite collection).

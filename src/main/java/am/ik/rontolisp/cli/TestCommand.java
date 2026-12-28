@@ -37,11 +37,12 @@ import org.jspecify.annotations.Nullable;
  * {@code .kb/asdf.md}: exit 1 rather than {@code -1} (which the 8-bit mask turns into
  * 255), no {@code COVERAGE} arm (sb-cover is a non-goal), the target's own output is NOT
  * swallowed into a broadcast stream, and -- the one that is not cosmetic -- an
- * {@code invoke-reporter :after} method makes {@code *last-suite-report*} carry the
- * verdict of EVERY entry point. rove sets it in {@code call-with-suite} only, which
+ * {@code invoke-reporter :around} method keeps the results of EVERY run, whatever its
+ * entry point. rove records the last one's, in {@code call-with-suite} only, which
  * {@code rove:run-suite} (the README FAQ shape a single test file ends with) never
  * reaches, so without the hook a file that runs its own suite leaves no trace to read and
- * the runner would have to run its tests a second time.
+ * the runner would have to run its tests a second time, and a suite that fails before one
+ * that passes would exit 0.
  * <p>
  * A Clojure project -- a {@code deps.edn} in the working directory and no target, a
  * {@code -A} selection, or a {@code .clj}/{@code .cljc} target -- gets a generated
@@ -343,10 +344,17 @@ final class TestCommand {
 		out.append(";; rove records *last-suite-report* in call-with-suite, which only rove:run and\n");
 		out.append(";; rove:run-tests reach -- a file ending in (rove:run-suite *package*) leaves no\n");
 		out.append(";; trace. Every entry point does go through invoke-reporter, whose argument IS the\n");
-		out.append(";; stats object, so this is where the runner reads the verdict of any of them.\n");
-		out.append("(defmethod rove:invoke-reporter :after (reporter function)\n");
+		out.append(";; stats object, so this is where the runner reads the verdict of any of them:\n");
+		out.append(";; every run the target makes counts, one a test makes is that test's to judge.\n");
+		out.append("(defvar *rontolisp-test-results* nil)\n");
+		out.append("(defvar *rontolisp-test-running* nil)\n");
+		out.append("(defmethod rove:invoke-reporter :around (reporter function)\n");
 		out.append("  (declare (ignore function))\n");
-		out.append("  (setf rove/core/suite:*last-suite-report* (rove/core/stats:stats-results reporter)))\n");
+		out.append("  (multiple-value-prog1 (let ((*rontolisp-test-running* t)) (call-next-method))\n");
+		out.append("    (setf rove/core/suite:*last-suite-report* (rove/core/stats:stats-results reporter))\n");
+		out.append("    (unless *rontolisp-test-running*\n");
+		out.append("      (setf *rontolisp-test-results*\n");
+		out.append("            (append *rontolisp-test-results* rove/core/suite:*last-suite-report*)))))\n");
 		out.append(";; rove:run reads *default-reporter*, but run-suite's own method hard-codes :spec,\n");
 		out.append(";; so -r would silently do nothing for the single-file shape.\n");
 		out.append("(defmethod rove:run-suite :around (suite &key (style rove:*default-reporter*))\n");
@@ -355,7 +363,7 @@ final class TestCommand {
 	}
 
 	/**
-	 * The verdict: every result in the report passed, or exit 1. Running NO test is a
+	 * The verdict: every result of every run passed, or exit 1. Running NO test is a
 	 * failure of its own rather than a vacuous pass -- a target that stopped registering
 	 * its tests (a renamed package, a system name that no longer matches) would otherwise
 	 * report the green the whole command exists to stop reporting. It is counted rather
@@ -364,7 +372,7 @@ final class TestCommand {
 	 */
 	private static String epilogue(StringBuilder out, String target) {
 		out.append("(let ((tests 0))\n");
-		out.append("  (dolist (result rove/core/suite:*last-suite-report*)\n");
+		out.append("  (dolist (result *rontolisp-test-results*)\n");
 		out.append("    (setf tests (+ tests (length (rove:passed-tests result))\n");
 		out.append("                   (length (rove:failed-tests result))\n");
 		out.append("                   (length (rove:pending-tests result)))))\n");
@@ -375,7 +383,7 @@ final class TestCommand {
 			.append(string(target))
 			.append(")\n");
 		out.append("         (uiop:quit 1))\n");
-		out.append("        ((every #'rove:passedp rove/core/suite:*last-suite-report*) (uiop:quit 0))\n");
+		out.append("        ((every #'rove:passedp *rontolisp-test-results*) (uiop:quit 0))\n");
 		out.append("        (t (uiop:quit 1))))\n");
 		return out.toString();
 	}
