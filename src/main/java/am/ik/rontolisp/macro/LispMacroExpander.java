@@ -18403,8 +18403,7 @@ public final class LispMacroExpander {
 		}
 		LispVal name = parts.get(1);
 		String pkg = literalPackageDesignator(parts.get(2));
-		if (pkg != null && !packageTable.isEmpty() && !packageTable.containsKey(pkg)
-				&& !packageTable.containsKey(pkg.toUpperCase(java.util.Locale.ROOT))) {
+		if (pkg != null && !packageTable.isEmpty() && !packageTable.containsKey(pkg)) {
 			// No such package: a call-time package-error, as intern's. (An empty table
 			// means the caller has none -- keep the pre-table behavior rather than
 			// folding everything away.) When the program can create packages, the
@@ -18811,8 +18810,7 @@ public final class LispMacroExpander {
 			return runtimeMemberLookup(listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), parts.get(2))),
 					LispNames.RUNTIME_MEMBER_STATUS_INTERNAL, name, built);
 		}
-		if (!packageTable.isEmpty() && !packageTable.containsKey(pkg)
-				&& !packageTable.containsKey(pkg.toUpperCase(java.util.Locale.ROOT))) {
+		if (!packageTable.isEmpty() && !packageTable.containsKey(pkg)) {
 			if (!runtimeMutation) {
 				return LispNil.INSTANCE;
 			}
@@ -20716,9 +20714,6 @@ public final class LispMacroExpander {
 		String literal = literalPackageDesignator(designatorForm);
 		if (literal != null) {
 			String canonical = packageTable.get(literal);
-			if (canonical == null) {
-				canonical = packageTable.get(literal.toUpperCase(java.util.Locale.ROOT));
-			}
 			if (canonical != null && (!runtimeMutation || LispNames.PACKAGE_USE_LIST.equals(member))) {
 				// A literal use-list of a read/compile-time package is complete --
 				// runtime packages cannot rewrite it. A used-by-list is not: runtime
@@ -21714,8 +21709,7 @@ public final class LispMacroExpander {
 			return true;
 		}
 		String literal = literalPackageDesignator(operand, quoted);
-		return literal != null && (packageTable.containsKey(literal)
-				|| packageTable.containsKey(literal.toUpperCase(java.util.Locale.ROOT)));
+		return literal != null && packageTable.containsKey(literal);
 	}
 
 	/** {@link #namesExistingPackage} of a designator or a quoted list of them. */
@@ -22111,8 +22105,7 @@ public final class LispMacroExpander {
 			return computedPackageLookup(name, parts.get(2), runtimeMutation, LispNames.RUNTIME_MEMBER_INTERN_INTERNAL,
 					definedFunction, access);
 		}
-		if (!packageTable.isEmpty() && !packageTable.containsKey(pkg)
-				&& !packageTable.containsKey(pkg.toUpperCase(java.util.Locale.ROOT))) {
+		if (!packageTable.isEmpty() && !packageTable.containsKey(pkg)) {
 			// No such package: a call-time package-error, as find-symbol's. (An empty
 			// table means the caller has none -- treat the package as known.) When the
 			// program can create packages, a runtime package of that name interns

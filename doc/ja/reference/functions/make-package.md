@@ -3,7 +3,7 @@
 `(make-package name &key :use :nicknames)`
 
 実行時にパッケージを作成し、それを返す -- [`find-package`](find-package.md)
-と同じ、大文字正規名のキーワードである。名前とニックネームはリーダーが
+と同じパッケージ値の形の、大文字正規名のキーワードである。名前とニックネームはリーダーが
 ソースを大文字化するのと同様に大文字化されるため、`:my-pkg` と `"MY-PKG"`
 は同じパッケージを指す。各 `:use` 項目はプログラムが既知のパッケージ
 (組込みまたは [`defpackage`](../special-forms/defpackage.md) によるもの)を
