@@ -406,8 +406,10 @@ sourceDigest=${rontolisp.source.digest}
 							<goal>shade</goal>
 						</goals>
 						<configuration>
-							<shadedArtifactAttached>true</shadedArtifactAttached>
-							<shadedClassifierName>exec</shadedClassifierName>
+							<!-- The executable jar goes out on GitHub's releases and is no artifact
+							     of the project: outputFile attaches nothing, so nothing installs
+							     or deploys it (.kb/session-workflow.md, "Cutting a release"). -->
+							<outputFile>${project.build.directory}/${project.build.finalName}-exec.jar</outputFile>
 							<transformers>
 								<transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
 									<mainClass>am.ik.rontolisp.cli.RontoLispCli</mainClass>
@@ -906,6 +908,14 @@ sourceDigest=${rontolisp.source.digest}
 						<groupId>org.apache.maven.plugins</groupId>
 						<artifactId>maven-javadoc-plugin</artifactId>
 						<version>3.12.0</version>
+						<!-- The packages a Java program names: the types a compiled class hands
+						     out, and the compilers. The others are the implementation and made
+						     the javadoc 9 MB, and Maven Central counts what an organisation
+						     releases in a month (.kb/session-workflow.md, "Cutting a release"). -->
+						<configuration>
+							<subpackages>am.ik.rontolisp.runtime:am.ik.rontolisp.cli</subpackages>
+							<use>false</use>
+						</configuration>
 						<executions>
 							<execution>
 								<id>attach-javadocs</id>
