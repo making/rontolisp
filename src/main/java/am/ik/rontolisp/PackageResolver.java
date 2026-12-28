@@ -6188,7 +6188,7 @@ public final class PackageResolver {
 			.filter(name -> !PackageRegistry.isClMemberName(name))
 			.toList();
 		java.util.Set<String> clUserSymbolSet = java.util.Set.copyOf(clUserSymbols);
-		boolean runtimePackages = packages.any() && this.runtimePackagesMutable;
+		boolean runtimePackages = (packages.any() || packages.evaluated()) && this.runtimePackagesMutable;
 		List<String> clPackages = new ArrayList<>();
 		List<String> noClPackages = new ArrayList<>();
 		if (packages.named().contains(CurrentPackages.KEYWORD)) {
@@ -6205,8 +6205,7 @@ public final class PackageResolver {
 			for (String pkg : new java.util.TreeSet<>(this.registry.designatorTable().values())) {
 				LispPackage registered = this.registry.get(pkg);
 				String key = pkg.toUpperCase(java.util.Locale.ROOT);
-				boolean named = packages.named().contains(key);
-				if (registered == null || !named && !packages.any() && !LispNames.CL_USER_PKG.equals(key)) {
+				if (registered == null || !packages.canBe(pkg)) {
 					continue;
 				}
 				reachable.add(pkg);
@@ -6214,7 +6213,7 @@ public final class PackageResolver {
 				if (readsStandardNames(pkg, registered)) {
 					clPackages.add(key);
 				}
-				else if (named || !PackageRegistry.isBuiltinPackageName(pkg)) {
+				else if (packages.named().contains(key) || !PackageRegistry.isBuiltinPackageName(pkg)) {
 					noClPackages.add(key);
 				}
 			}

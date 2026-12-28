@@ -447,6 +447,7 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   standard function the prelude defines (`LispPreludeLibrary.standardFunctions`) but those of
   `NOT_REFERENCED_FOR_READ_FORMS`; an ASDF system's forms do not count for this, so a library's feature probe does not
   grow every program using it. Pinned standalone by `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+  The printer's `CurrentPackageScan` takes `*package*` among them for a package made current.
 - **Text the program holds is its data, not such a form** (`Scan.held`, 2026-12-24). A `(read-from-string "literal")`
   in code position with no keyword argument names the tokens of the literal, and an `intern`, `find-symbol` or
   `make-symbol` of a literal that name (`RuntimeNameProducers.anySymbolBuilderOfUnseenName`); where every reader and

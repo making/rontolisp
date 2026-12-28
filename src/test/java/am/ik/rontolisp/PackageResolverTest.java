@@ -1657,11 +1657,11 @@ class PackageResolverTest {
 				(print 'spa-lib:fn)
 				(in-package :cl-user)
 				(defstruct spa-struct a)
-				(print (list 'spa-quoted 'car))
+				(print (list 'spa-quoted 'car 'uiop:getenv 'closer-mop:class-slots))
 				(defun spa-code (spa-variable) spa-variable)
 				"""));
 		SymbolPrintTable table = resolver.symbolPrintTable(resolved,
-				new CurrentPackages(Set.of(CurrentPackages.KEYWORD), true, false));
+				new CurrentPackages(Set.of(CurrentPackages.KEYWORD), true, false, false));
 		// The bare half: what the program can print of cl-user's and of cl's, and per
 		// package what differs from the rule.
 		assertThat(table.clUserSymbols()).containsExactly("SPA-STRUCT", "SPA-QUOTED");
@@ -1682,13 +1682,19 @@ class PackageResolverTest {
 		// it does not spell, the table of the standard names in the place of the spelled
 		// ones, and what a package imports of them.
 		SymbolPrintTable named = resolver.symbolPrintTable(resolved,
-				new CurrentPackages(Set.of("SPA-NONE", "SPA-VIA"), false, true));
+				new CurrentPackages(Set.of("SPA-NONE", "SPA-VIA"), false, false, true));
 		assertThat(named.noClPackages()).containsExactly("SPA-NONE", "SPA-VIA");
 		assertThat(named.bareExtra()).containsEntry("SPA-NONE", List.of("CONS"));
 		assertThat(named.standardNames()).isTrue();
 		assertThat(named.standardSymbols()).isEmpty();
 		assertThat(named.rows()).containsOnlyKeys("SPA-VIA");
 		assertThat(named.extra()).isEmpty();
+		// An evaluated form can enter any package the program defines, and a built-in one
+		// a value names.
+		SymbolPrintTable evaluated = resolver.symbolPrintTable(resolved,
+				new CurrentPackages(Set.of("UIOP"), false, true, false));
+		assertThat(evaluated.extra()).containsOnlyKeys("SPA-APP", "SPA-APP2", "UIOP");
+		assertThat(table.extra()).containsKeys("UIOP", "CLOSER-COMMON-LISP");
 	}
 
 	@Test

@@ -44388,6 +44388,9 @@ standalone:
       (defmacro thrice (x) `(* 3 ,x))
       (in-package :cl-user)
       (print (list (eval (read-from-string "(hn-twice 4)")) (eval (read-from-string "(hn-p::thrice 4)"))))
+      ;; The package a text makes current is the printer's, a built-in one too.
+      (defun hn-show () (prin1-to-string 'uiop:getenv))
+      (print (list (eval (read-from-string "(let ((*package* (find-package \"UIOP\"))) (hn-show))")) (hn-show)))
     stdout: |
       (T 1.0 T)
       (1 "1" 2.0)
@@ -44411,6 +44414,7 @@ standalone:
       (("a" "b") 2)
       (1 -1.0 NIL "hn")
       (8 12)
+      ("GETENV" "UIOP/OS:GETENV")
   - name: eval-reaches-a-macro-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which brings the whole table.
@@ -44428,6 +44432,9 @@ standalone:
       (print (eval '(multiple-value-list (values 1 2))))
       (print (eval '(case 1 (1 'one))))
       (print (eval '(prog1 1 2)))
+      ;; The package a form makes current is the printer's, a built-in one too.
+      (defun em-show () (prin1-to-string 'uiop:getenv))
+      (print (list (eval '(let ((*package* (find-package "UIOP"))) (em-show))) (em-show)))
       ;; A macro of the program, spelled bare in the package it is of.
       (defpackage :em-pkg (:use :cl))
       (in-package :em-pkg)
@@ -44445,6 +44452,7 @@ standalone:
       (1 2)
       ONE
       1
+      ("GETENV" "UIOP/OS:GETENV")
       (:M 1)
   - name: eval-reaches-what-a-macro-expands-to
     source: |
@@ -44526,6 +44534,9 @@ standalone:
       (print (rd "(funcall (compile nil '(lambda (x) (+ x 1))) 1)"))
       (defun rontolisp::%rd-own (x) (list :own x))
       (print (rd "(rontolisp::%rd-own 1)"))
+      ;; The package a form makes current is the printer's, a built-in one too.
+      (defun rd-show () (prin1-to-string 'uiop:getenv))
+      (print (list (rd "(let ((*package* (find-package \"UIOP\"))) (rd-show))") (rd-show)))
     stdout: |
       T
       1.0
@@ -44564,6 +44575,7 @@ standalone:
       ("a" "b")
       2
       (:OWN 1)
+      ("GETENV" "UIOP/OS:GETENV")
   - name: eval-of-a-stream-operator-reaches-a-gray-stream
     source: |
       ;; Standalone: the corpus names every operator as a value, which routes them all, and
