@@ -72,10 +72,9 @@ final class MacroexpandAll {
 					return macrolet(form);
 				case LispNames.SYMBOL_MACROLET:
 					return symbolMacrolet(form);
-				case LispNames.FLET:
-					return localFunctions(form, false);
-				case LispNames.LABELS:
-					return localFunctions(form, true);
+				case LispNames.LAMBDA, LispNames.FLET, LispNames.LABELS:
+					// lambda is a macro too, of the function form that holds it.
+					return null;
 				default:
 					break;
 			}
@@ -84,6 +83,18 @@ final class MacroexpandAll {
 				return null;
 			}
 			return walk(expanded);
+		}
+
+		// A local function shadows a macro of its name.
+		@Override
+		public CallSiteWalk.Rewriter binding(List<LispVal> names) {
+			Set<String> functions = new HashSet<>(this.functions);
+			for (LispVal name : names) {
+				if (name instanceof LispSymbol symbol) {
+					functions.add(symbol.name());
+				}
+			}
+			return new Expander(this.evaluator, functions);
 		}
 
 		// #'name stays; #'(lambda ...) is code.
@@ -160,41 +171,6 @@ final class MacroexpandAll {
 				}
 			}
 			return walk(LispMacroExpander.substituteGlobalSymbolMacros(list(body), macros));
-		}
-
-		// (flet ((name lambda-list body...)...) body...): the names shadow a macro of
-		// theirs in the body -- and, for labels, in the definitions too.
-		private @Nullable LispVal localFunctions(LispCons form, boolean labels) {
-			List<LispVal> parts = form.toList();
-			if (parts.size() < 2 || !(parts.get(1) instanceof LispCons definitions) || !definitions.isProperList()) {
-				return null;
-			}
-			Set<String> functions = new HashSet<>(this.functions);
-			for (LispVal definition : definitions.toList()) {
-				if (definition instanceof LispCons cons && cons.car() instanceof LispSymbol name) {
-					functions.add(name.name());
-				}
-			}
-			Expander inner = new Expander(this.evaluator, Set.copyOf(functions));
-			Expander outer = labels ? inner : this;
-			List<LispVal> walked = new ArrayList<>();
-			for (LispVal definition : definitions.toList()) {
-				if (definition instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol
-						&& cons.cdr() instanceof LispCons rest) {
-					LispVal lambda = outer.walk(new LispCons(new LispSymbol(LispNames.LAMBDA), rest));
-					walked.add(LispCons.rebuilt(cons, cons.car(), ((LispCons) lambda).cdr()));
-				}
-				else {
-					walked.add(definition);
-				}
-			}
-			List<LispVal> out = new ArrayList<>();
-			out.add(parts.get(0));
-			out.add(LispCons.rebuiltList(definitions, walked));
-			for (LispVal member : parts.subList(2, parts.size())) {
-				out.add(inner.walk(member));
-			}
-			return LispCons.rebuiltList(form, out);
 		}
 
 		private static LispVal list(List<LispVal> elements) {

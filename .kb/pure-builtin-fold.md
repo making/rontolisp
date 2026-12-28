@@ -148,7 +148,7 @@ interpreter's are `equalp` (ci-spec `fold-check-seq` uses `equalp` precisely bec
 ## The three things that make it safe
 **1. Only an EVALUATED position folds.** `PureBuiltinFolder.foldForm` classifies the positions of
 every surface form that HAS non-evaluated ones; the case list mirrors
-`UserMacroExpander.expandAllLocated`. Non-obvious shapes: `(let ((max 3)) ...)`, `(cond (max 3))`,
+`CallSiteWalk`. Non-obvious shapes: `(let ((max 3)) ...)`, `(cond (max 3))`,
 `(do ((i 0)) (max 3))`, `(defstruct box (length 0))`, `(defun f (&optional (max 9)) ...)`,
 `(case x ((min 2) ...))`. `cond` clauses and a `do` termination clause are LISTS OF FORMS, not
 forms, and have their own branch. A `setf`-family PLACE is not a call: `setf`/`psetf`/`setq`/`psetq`

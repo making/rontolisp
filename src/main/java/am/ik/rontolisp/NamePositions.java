@@ -186,7 +186,7 @@ final class NamePositions {
 		}
 		PackageRegistry.QualifiedName name = keyword.qualifiedName();
 		return switch (name == null ? keyword.name() : name.member()) {
-			case "FOR", "AS", "WITH" -> true;
+			case "FOR", "AS", "WITH", "AND" -> true;
 			default -> false;
 		};
 	}

@@ -1484,6 +1484,9 @@ class PackageResolverTest {
 			.isEqualTo(
 					"(DEFUN RP::F (DEFPACKAGE &OPTIONAL (IN-PACKAGE \"A\")) (LET ((FIND-PACKAGE \"A\") (DEFSTRUCT 1))"
 							+ " (COND (DEFSTRUCT (LIST DEFPACKAGE IN-PACKAGE FIND-PACKAGE)))))");
+		assertThat(resolve(resolver, "(loop for a = 1 and (in-package b) in l collect (list a in-package b))"))
+			.isEqualTo("(LOOP RP::FOR RP::A = 1 AND (IN-PACKAGE RP::B) RP::IN RP::L RP::COLLECT"
+					+ " (LIST RP::A IN-PACKAGE RP::B))");
 	}
 
 	@Test

@@ -14,7 +14,7 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
 - **A spec list is no call**: `print-unreadable-object`'s `(object stream ...)` and the lock macros'
   `(mutex)` are expressions element by element, the head included -- a call's walk keeps a head, so
   `(with-slots (inner) w (print-unreadable-object (inner s) ...))` left `inner` unsubstituted. The
-  macro-expansion walk (`UserMacroExpander.expandAllLocated`) and `CallSiteWalk` know the same shapes,
+  macro-expansion walk (`UserMacroExpander.expandAllLocated`) reads the same shapes from `CallSiteWalk`,
   with the `(var form...)` ones (`with-open-file`, `do-symbols`, `with-hash-table-iterator`,
   `with-simple-restart`, `pprint-logical-block` ...), `with-slots`/`with-accessors` entries, `the`'s
   type and `handler-case`/`handler-bind` clauses as data: walked as calls, a variable named like a
@@ -96,7 +96,7 @@ is never referenced, only stored into by one macro and read by a later one).
 - A definition's data stays verbatim, its expressions do not (2026-11-05, fset's `increment-atomic-series`
   in a `:initform`, `Cannot compile symbol`): a `defclass` or `define-condition` slot's `:initform`, a
   `:default-initargs` value, a `:report` that is a cons, and a `defstruct` slot's default.
-  `UserMacroExpander.expandAll`'s `define-condition` arm reads the slot list as `defclass`'s, so a slot
+  `CallSiteWalk` reads a `define-condition`'s slot list as `defclass`'s, so a slot
   named like a macro is no call (fset's `(map :initarg :map)`).
 - The walk knows a form that holds an expression where a call's head would be: `assert`'s places, datum and
   arguments and `check-type`'s string (sento's `(assert ... (format t "~a" (name act:*self*)))`, `Cannot

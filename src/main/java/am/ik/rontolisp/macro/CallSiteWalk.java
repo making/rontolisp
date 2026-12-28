@@ -14,6 +14,7 @@ import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.UiopExports;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -21,11 +22,11 @@ import org.jspecify.annotations.Nullable;
  * each list in a CODE position and keeps the positions that are not code -- a binding's
  * variable, a lambda list's names (its default forms are code), a {@code case} key, a
  * {@code handler-case} clause's type and variable, a slot specification, a declaration, a
- * type, a {@code loop} destructuring pattern, quoted data. A lexical variable may be
- * named like a function ({@code close}, {@code listen}, {@code read-line}: CLHS
- * 11.1.2.1.2.1 allows binding any {@code cl} symbol that is not a variable), so
- * {@code (let ((close s)) ...)} holds a binding, not a call of {@code close}, and
- * {@code (case k (close 1))} a key.
+ * type, a {@code loop} destructuring pattern, the name in a {@code with-} macro's list,
+ * quoted data. A lexical variable may be named like a function ({@code close},
+ * {@code listen}, {@code read-line}: CLHS 11.1.2.1.2.1 allows binding any {@code cl}
+ * symbol that is not a variable), so {@code (let ((close s)) ...)} holds a binding, not a
+ * call of {@code close}, and {@code (case k (close 1))} a key.
  *
  * <p>
  * The walk runs on the forms the CLI front end hands the backends, where the built-in
@@ -50,6 +51,29 @@ public final class CallSiteWalk {
 		 * @return the replacement, or null
 		 */
 		@Nullable LispVal call(LispCons form, LispSymbol head);
+
+		/**
+		 * The replacement of any other list in a code position -- one no symbol heads
+		 * ({@code nil} and {@code t} are none, and name a local function all the same),
+		 * or one with a dotted tail -- or null to walk what it holds.
+		 * @param form the list
+		 * @return the replacement, or null
+		 */
+		default @Nullable LispVal other(LispCons form) {
+			return null;
+		}
+
+		/**
+		 * The rewriter where the form being walked binds functions or local macros: in
+		 * the body of a {@code flet}, a {@code labels} (its definitions too), a
+		 * {@code macrolet} or an iterator macro, whose list names a local macro.
+		 * @param names the function names as written, a {@code (setf name)}, {@code nil}
+		 * or {@code t} among them
+		 * @return the rewriter where they are bound
+		 */
+		default Rewriter binding(List<LispVal> names) {
+			return this;
+		}
 
 		/**
 		 * The rewriter of a function body nested in the form being walked.
@@ -97,18 +121,27 @@ public final class CallSiteWalk {
 			}
 			return form;
 		}
-		if (cons.car() instanceof LispSymbol head && cons.isProperList()) {
-			LispVal replaced = rewriter.call(cons, head);
-			if (replaced != null) {
-				return replaced;
-			}
-			LispVal shaped = byShape(cons, standardName(head), rewriter);
-			if (shaped != null) {
-				return shaped;
-			}
+		LispVal replaced = cons.car() instanceof LispSymbol head && cons.isProperList() ? rewriter.call(cons, head)
+				: rewriter.other(cons);
+		return replaced != null ? replaced : parts(cons, rewriter);
+	}
+
+	/**
+	 * Walks what a list in a code position holds, without offering the rewriter the list
+	 * itself: by its shape for a binding or definition form, element by element for
+	 * anything else. What a walk that has looked at the form itself goes on with.
+	 * @param form the list
+	 * @param rewriter the rewrite
+	 * @return the rewritten form, or {@code form} itself when nothing changed
+	 */
+	public static LispVal parts(LispCons form, Rewriter rewriter) {
+		LispVal shaped = form.car() instanceof LispSymbol head && form.isProperList()
+				? byShape(form, standardName(head), rewriter) : null;
+		if (shaped != null) {
+			return shaped;
 		}
-		LispVal operator = cons.car() instanceof LispSymbol ? cons.car() : walk(cons.car(), rewriter);
-		return changed(cons, LispCons.rebuilt(cons, operator, arguments(cons.cdr(), rewriter)), rewriter);
+		LispVal operator = form.car() instanceof LispSymbol ? form.car() : walk(form.car(), rewriter);
+		return changed(form, LispCons.rebuilt(form, operator, arguments(form.cdr(), rewriter)), rewriter);
 	}
 
 	private static LispVal changed(LispCons original, LispVal walked, Rewriter rewriter) {
@@ -225,8 +258,14 @@ public final class CallSiteWalk {
 			return null;
 		}
 		return switch (op) {
-			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DEFMACRO, LispNames.DECLARE -> cons;
-			case LispNames.MACROLET -> keepThenWalk(cons, parts, 2, rewriter);
+			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DEFMACRO, LispNames.DEFPACKAGE,
+					LispNames.DECLARE, LispNames.DECLAIM ->
+				cons;
+			case LispNames.MACROLET -> {
+				List<LispVal> out = new ArrayList<>(parts);
+				walkFrom(out, parts, 2, rewriter.binding(definedNames(parts.get(1))));
+				yield rebuilt(cons, out, rewriter);
+			}
 			case LispNames.DEFUN, LispNames.ASYNC_DEFUN_QUALIFIED, LispNames.DEFTYPE, LispNames.DEFINE_COMPILER_MACRO,
 					LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_SETF_EXPANDER ->
 				function(cons, parts, 2, rewriter.body(op));
@@ -239,9 +278,14 @@ public final class CallSiteWalk {
 			case LispNames.DEFMETHOD -> function(cons, parts, lambdaListAfterQualifiers(parts, 2), rewriter.body(op));
 			case LispNames.FLET, LispNames.LABELS -> {
 				List<LispVal> out = new ArrayList<>(parts);
-				out.set(1, mapList(parts.get(1), def -> def instanceof LispCons defCons && defCons.isProperList()
-						? function(defCons, defCons.toList(), 1, rewriter.body(op)) : def, rewriter));
-				walkFrom(out, parts, 2, rewriter);
+				Rewriter inner = rewriter.binding(definedNames(parts.get(1)));
+				Rewriter definitions = LispNames.LABELS.equals(op) ? inner : rewriter;
+				out.set(1,
+						mapList(parts.get(1),
+								def -> def instanceof LispCons defCons && defCons.isProperList()
+										? function(defCons, defCons.toList(), 1, definitions.body(op)) : def,
+								rewriter));
+				walkFrom(out, parts, 2, inner);
 				yield rebuilt(cons, out, rewriter);
 			}
 			case LispNames.LET, LispNames.LET_STAR, LispNames.PROG, LispNames.PROG_STAR, LispNames.SYMBOL_MACROLET,
@@ -250,17 +294,23 @@ public final class CallSiteWalk {
 			case LispNames.DO, LispNames.DO_STAR -> withBindings(cons, parts, rewriter, 2);
 			case LispNames.DOLIST, LispNames.DOTIMES, LispNames.DO_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS,
 					LispNames.DO_ALL_SYMBOLS, LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM,
-					LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_INPUT_FROM_STRING,
-					LispNames.WITH_HASH_TABLE_ITERATOR, LispNames.WITH_PACKAGE_ITERATOR, LispNames.WITH_SIMPLE_RESTART,
-					LispNames.PPRINT_LOGICAL_BLOCK ->
+					LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_SIMPLE_RESTART,
+					LispNames.PPRINT_LOGICAL_BLOCK, LispNames.USOCKET_WITH_CONNECTED_SOCKET_QUALIFIED,
+					LispNames.USOCKET_WITH_SERVER_SOCKET_QUALIFIED, LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED ->
 				specThenWalk(cons, parts, 1, rewriter);
+			// (with-client-socket (socket stream host port ...) body...)
+			case LispNames.USOCKET_WITH_CLIENT_SOCKET_QUALIFIED -> specThenWalk(cons, parts, 2, rewriter);
+			// The name of the spec is a local macro's in the body.
+			case LispNames.WITH_HASH_TABLE_ITERATOR, LispNames.WITH_PACKAGE_ITERATOR -> specThenWalk(cons, parts, 1,
+					rewriter, parts.get(1) instanceof LispCons spec ? rewriter.binding(List.of(spec.car())) : rewriter);
 			// (print-unreadable-object (object stream &key ...) body...): every
 			// element of the spec is a form, its head included.
-			case LispNames.PRINT_UNREADABLE_OBJECT, LispNames.WITH_MUTEX_QUALIFIED, LispNames.WITH_LOCK_HELD_QUALIFIED,
-					LispNames.WITH_RECURSIVE_LOCK_HELD_QUALIFIED ->
+			case LispNames.PRINT_UNREADABLE_OBJECT, LispNames.WITH_COMPILATION_UNIT, LispNames.WITH_MUTEX_QUALIFIED,
+					LispNames.WITH_LOCK_HELD_QUALIFIED, LispNames.WITH_RECURSIVE_LOCK_HELD_QUALIFIED ->
 				specThenWalk(cons, parts, 0, rewriter);
+			// (eval-when (situation...) form...), (the type form) and names.
 			case LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_SETQ, LispNames.WITH_SLOTS,
-					LispNames.WITH_ACCESSORS, LispNames.THE ->
+					LispNames.WITH_ACCESSORS, LispNames.THE, LispNames.EVAL_WHEN ->
 				keepThenWalk(cons, parts, 2, rewriter);
 			case LispNames.DESTRUCTURING_BIND -> {
 				List<LispVal> out = new ArrayList<>(parts);
@@ -315,8 +365,10 @@ public final class CallSiteWalk {
 					yield cons;
 				}
 				List<LispVal> out = new ArrayList<>(parts);
-				out.set(3, mapList(parts.get(3), slot -> slot(slot, 1, rewriter), rewriter));
-				walkFrom(out, parts, 4, rewriter);
+				out.set(3, mapList(parts.get(3), slot -> slot(slot, false, rewriter), rewriter));
+				for (int i = 4; i < parts.size(); i++) {
+					out.set(i, classOption(parts.get(i), rewriter));
+				}
 				yield rebuilt(cons, out, rewriter);
 			}
 			case LispNames.DEFSTRUCT -> {
@@ -325,7 +377,7 @@ public final class CallSiteWalk {
 				out.set(1, mapStructureOptionForms(parts.get(1), form -> walk(form, body)));
 				int slotsFrom = parts.size() > 2 && parts.get(2) instanceof LispString ? 3 : 2;
 				for (int i = slotsFrom; i < parts.size(); i++) {
-					out.set(i, slot(parts.get(i), 2, rewriter));
+					out.set(i, slot(parts.get(i), true, rewriter));
 				}
 				yield rebuilt(cons, out, rewriter);
 			}
@@ -344,25 +396,64 @@ public final class CallSiteWalk {
 				yield rebuilt(cons, out, rewriter);
 			}
 			case LispNames.LOOP -> {
-				// A destructuring pattern after for / as / with is a tree of variables;
-				// loop keywords are compared by name, whatever their package.
+				// A list in a variable or type position is data: a destructuring pattern
+				// is a tree of variables.
 				List<LispVal> out = new ArrayList<>(parts.size());
 				out.add(parts.get(0));
 				for (int i = 1; i < parts.size(); i++) {
-					boolean pattern = parts.get(i) instanceof LispCons && parts.get(i - 1) instanceof LispSymbol key
-							&& isLoopBindingKeyword(key);
-					out.add(pattern ? parts.get(i) : walk(parts.get(i), rewriter));
+					boolean data = parts.get(i) instanceof LispCons && parts.get(i - 1) instanceof LispSymbol key
+							&& key.isLoopDataKeyword();
+					out.add(data ? parts.get(i) : walk(parts.get(i), rewriter));
 				}
 				yield rebuilt(cons, out, rewriter);
 			}
+			default -> op.startsWith(LispNames.UIOP_PKG) ? byUiopShape(cons, parts, rewriter) : null;
+		};
+	}
+
+	// The macros of uiop that hold a list which is no call.
+	private static @Nullable LispVal byUiopShape(LispCons cons, List<LispVal> parts, Rewriter rewriter) {
+		PackageRegistry.QualifiedName name = cons.car() instanceof LispSymbol op ? op.qualifiedName() : null;
+		if (name == null || !UiopExports.denotes(name.pkg(), name.member(), name.member())) {
+			return null;
+		}
+		return switch (name.member()) {
+			// (operator (variable form...) body...)
+			case LispNames.WITH_INPUT, LispNames.WITH_OUTPUT, LispNames.WITH_INPUT_FILE, LispNames.WITH_OUTPUT_FILE,
+					LispNames.WITH_NULL_INPUT, LispNames.WITH_NULL_OUTPUT, LispNames.WITH_STAGING_PATHNAME,
+					LispNames.WITH_ENOUGH_PATHNAME ->
+				specThenWalk(cons, parts, 1, rewriter);
+			// (operator (form...) body...)
+			case LispNames.WITH_TEMPORARY_FILE, LispNames.WITH_SAFE_IO_SYNTAX, LispNames.WITH_PATHNAME_DEFAULTS,
+					LispNames.WITH_CURRENT_DIRECTORY, LispNames.WITH_MUFFLED_CONDITIONS, LispNames.WITH_DEPRECATION ->
+				specThenWalk(cons, parts, 0, rewriter);
+			// The bindings, or one of them without the list around it.
+			case LispNames.IF_LET, LispNames.WHEN_LET, LispNames.WHEN_LET_STAR ->
+				parts.get(1) instanceof LispCons bindings && bindings.car() instanceof LispSymbol
+						? specThenWalk(cons, parts, 1, rewriter) : withBindings(cons, parts, rewriter, -1);
+			case LispNames.OS_COND -> clauses(cons, parts, 0, rewriter);
+			// (while-collecting (function...) body...)
+			case LispNames.WHILE_COLLECTING ->
+				keepThenWalk(cons, parts, 2, parts.get(1) instanceof LispCons names && names.isProperList()
+						? rewriter.binding(names.toList()) : rewriter);
 			default -> null;
 		};
 	}
 
-	private static boolean isLoopBindingKeyword(LispSymbol key) {
-		PackageRegistry.QualifiedName qn = key.qualifiedName();
-		String name = qn == null ? key.name() : qn.member();
-		return "FOR".equals(name) || "AS".equals(name) || "WITH".equals(name);
+	/**
+	 * The names a {@code flet}, {@code labels} or {@code macrolet} defines, as
+	 * {@link Rewriter#binding} takes them.
+	 * @param definitions the list of definitions
+	 * @return the names
+	 */
+	public static List<LispVal> definedNames(LispVal definitions) {
+		List<LispVal> names = new ArrayList<>();
+		for (LispVal cur = definitions; cur instanceof LispCons cell; cur = cell.cdr()) {
+			if (cell.car() instanceof LispCons definition) {
+				names.add(definition.car());
+			}
+		}
+		return names;
 	}
 
 	// (definer [name] lambda-list body...) with the lambda list at lambdaListAt: the
@@ -430,26 +521,54 @@ public final class CallSiteWalk {
 		return rebuilt(cons, out, rewriter);
 	}
 
-	// A slot specification: the name is data, positional elements up to optionsAt are
-	// forms (defstruct's initform), and from there keywords alternate with value forms.
-	private static LispVal slot(LispVal slot, int optionsAt, Rewriter rewriter) {
+	// A slot specification: data but for the initform, a structure's second element and
+	// what follows a class's :initform.
+	private static LispVal slot(LispVal slot, boolean structure, Rewriter rewriter) {
 		if (!(slot instanceof LispCons cons) || !cons.isProperList()) {
 			return slot;
 		}
 		List<LispVal> parts = cons.toList();
 		List<LispVal> out = new ArrayList<>(parts);
-		for (int i = 1; i < parts.size(); i++) {
-			boolean keyword = i >= optionsAt && (i - optionsAt) % 2 == 0;
-			out.set(i, keyword ? parts.get(i) : walk(parts.get(i), rewriter));
+		for (int i = structure ? 1 : 2; i < parts.size(); i += 2) {
+			if (structure ? i == 1 : parts.get(i - 1) instanceof LispSymbol key && ":INITFORM".equals(key.name())) {
+				out.set(i, walk(parts.get(i), rewriter));
+			}
+		}
+		return rebuilt(cons, out, rewriter);
+	}
+
+	// (:default-initargs name form...) and the lambda expression of a (:report ...): any
+	// other option of a class is data.
+	private static LispVal classOption(LispVal option, Rewriter rewriter) {
+		if (!(option instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol key)) {
+			return option;
+		}
+		List<LispVal> parts = cons.toList();
+		List<LispVal> out = new ArrayList<>(parts);
+		switch (key.name()) {
+			case ":DEFAULT-INITARGS" -> {
+				for (int i = 2; i < parts.size(); i += 2) {
+					out.set(i, walk(parts.get(i), rewriter));
+				}
+			}
+			case ":REPORT" -> {
+				if (parts.size() > 1 && parts.get(1) instanceof LispCons) {
+					out.set(1, walk(parts.get(1), rewriter));
+				}
+			}
+			default -> {
+			}
 		}
 		return rebuilt(cons, out, rewriter);
 	}
 
 	// A place names its setf expansion, not a call: (setf (gethash k h) v) keeps the
-	// head, and only the place's argument forms evaluate.
+	// head, and only the place's argument forms evaluate. (the type place)'s type is
+	// data.
 	private static LispVal place(LispVal place, Rewriter rewriter) {
-		if (place instanceof LispCons cons && cons.car() instanceof LispSymbol && cons.isProperList()) {
-			return changed(cons, LispCons.rebuilt(cons, cons.car(), arguments(cons.cdr(), rewriter)), rewriter);
+		if (place instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()) {
+			return LispNames.THE.equals(standardName(head)) ? keepThenWalk(cons, cons.toList(), 2, rewriter)
+					: changed(cons, LispCons.rebuilt(cons, head, arguments(cons.cdr(), rewriter)), rewriter);
 		}
 		return walk(place, rewriter);
 	}
@@ -472,9 +591,14 @@ public final class CallSiteWalk {
 
 	// (op (data... form...) body...): the spec's first keep elements are data.
 	private static LispVal specThenWalk(LispCons cons, List<LispVal> parts, int keep, Rewriter rewriter) {
+		return specThenWalk(cons, parts, keep, rewriter, rewriter);
+	}
+
+	private static LispVal specThenWalk(LispCons cons, List<LispVal> parts, int keep, Rewriter rewriter,
+			Rewriter body) {
 		List<LispVal> out = new ArrayList<>(parts);
 		out.set(1, clause(parts.get(1), keep, rewriter));
-		walkFrom(out, parts, 2, rewriter);
+		walkFrom(out, parts, 2, body);
 		return rebuilt(cons, out, rewriter);
 	}
 

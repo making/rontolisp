@@ -3300,122 +3300,6 @@ public final class UserMacroExpander {
 			switch (sym.name()) {
 				case LispNames.LET, LispNames.LET_STAR:
 					return rebuildBinder(cons, parts, expandBindings(parts.get(1), macroEval), macroEval, topLevel);
-				case LispNames.DO, LispNames.DO_STAR:
-					// (do ((var init step)...) (end result...) body...): binding names
-					// stay, init/step/end/result and the body are expressions. The end
-					// clause is no call, whatever variable its test reads.
-					return parts.size() < 3
-							? rebuild(cons, parts, 2, macroEval, expandBindings(parts.get(1), macroEval))
-							: rebuild(cons, parts, 3, macroEval, expandBindings(parts.get(1), macroEval),
-									expandClause(parts.get(2), 0, macroEval));
-				case LispNames.PROG, LispNames.PROG_STAR:
-					return rebuild(cons, parts, 2, macroEval, expandBindings(parts.get(1), macroEval));
-				case LispNames.COND: {
-					// Nor is a clause.
-					LispVal[] clauses = new LispVal[parts.size() - 1];
-					for (int i = 1; i < parts.size(); i++) {
-						clauses[i - 1] = expandClause(parts.get(i), 0, macroEval);
-					}
-					return rebuild(cons, parts, parts.size(), macroEval, clauses);
-				}
-				case LispNames.LAMBDA, LispNames.ASYNC_LAMBDA_QUALIFIED:
-					return rebuild(cons, parts, 2, macroEval, expandLambdaList(parts.get(1), false, macroEval));
-				case LispNames.DEFUN, LispNames.ASYNC_DEFUN_QUALIFIED:
-					return rebuild(cons, parts, 3, macroEval, parts.get(1),
-							expandLambdaList(parts.get(2), false, macroEval));
-				case LispNames.DEFMETHOD: {
-					// (defmethod name [qualifier] (params...) body...): the name,
-					// optional
-					// qualifier, and lambda list (specializers included) stay, the body
-					// is
-					// expressions. A malformed form is left for the expansion to report.
-					if (parts.size() < 3) {
-						return cons;
-					}
-					// Atoms after the name are qualifiers, so the lambda list (and body)
-					// shift past them.
-					int llIndex = am.ik.rontolisp.macro.MethodCombinations.methodLambdaListIndex(parts);
-					if (parts.size() <= llIndex) {
-						return cons;
-					}
-					LispVal[] kept = new LispVal[llIndex];
-					for (int k = 1; k <= llIndex; k++) {
-						kept[k - 1] = parts.get(k);
-					}
-					kept[llIndex - 1] = expandLambdaList(parts.get(llIndex), false, macroEval);
-					return rebuild(cons, parts, llIndex + 1, macroEval, kept);
-				}
-				case LispNames.DEFGENERIC: {
-					// (defgeneric name (params...) options...): names, lambda lists, and
-					// options are data, EXCEPT an inline (:method ...) clause's body,
-					// which is expressions -- a macrolet-local macro called there (jzon's
-					// %coerced-fields-slots) must expand away like a defmethod body.
-					List<LispVal> newParts = new ArrayList<>(parts);
-					for (int i = 3; i < parts.size(); i++) {
-						if (parts.get(i) instanceof LispCons opt && opt.isProperList()
-								&& opt.car() instanceof LispSymbol key && ":METHOD".equals(key.name())) {
-							List<LispVal> mp = opt.toList();
-							// (:method [qualifier] (lambda-list) body...)
-							int llIndex = mp.size() > 1 && mp.get(1) instanceof LispSymbol ? 2 : 1;
-							if (mp.size() > llIndex + 1) {
-								List<LispVal> newMethod = new ArrayList<>(mp.subList(0, llIndex + 1));
-								newMethod.set(llIndex, expandLambdaList(mp.get(llIndex), false, macroEval));
-								for (int j = llIndex + 1; j < mp.size(); j++) {
-									newMethod.add(expandAll(mp.get(j), macroEval));
-								}
-								newParts.set(i, properList(newMethod));
-							}
-						}
-					}
-					return properList(newParts);
-				}
-				case LispNames.DEFCLASS: {
-					// (defclass name (super) ((slot options...)...) options...): names
-					// and options stay, only :initform values are expressions.
-					if (parts.size() < 4 || !(parts.get(3) instanceof LispCons slotsCons)) {
-						return cons;
-					}
-					List<LispVal> newParts = new ArrayList<>(parts);
-					newParts.set(3, expandSlotInitforms(slotsCons, macroEval));
-					return properList(newParts);
-				}
-				case LispNames.DEFINE_CONDITION: {
-					// (define-condition name (super) ((slot options...)...) options...):
-					// the slots as defclass's, a slot named like a macro included; an
-					// option holds expressions, the :report lambda among them.
-					if (parts.size() < 4 || !(parts.get(3) instanceof LispCons slotsCons)) {
-						return cons;
-					}
-					List<LispVal> newParts = new ArrayList<>(parts);
-					newParts.set(3, expandSlotInitforms(slotsCons, macroEval));
-					for (int i = 4; i < parts.size(); i++) {
-						newParts.set(i, expandAll(parts.get(i), macroEval));
-					}
-					return properList(newParts);
-				}
-				case LispNames.DEFSTRUCT: {
-					// (defstruct name (slot default)...): the struct and slot names stay,
-					// only slot defaults and what the options hold are expressions.
-					List<LispVal> newParts = new ArrayList<>();
-					newParts.add(parts.get(0));
-					newParts
-						.add(CallSiteWalk.mapStructureOptionForms(parts.get(1), inner -> expandAll(inner, macroEval)));
-					for (int i = 2; i < parts.size(); i++) {
-						if (parts.get(i) instanceof LispCons slotCons) {
-							List<LispVal> slotParts = slotCons.toList();
-							List<LispVal> newSlot = new ArrayList<>();
-							newSlot.add(slotParts.get(0));
-							for (int j = 1; j < slotParts.size(); j++) {
-								newSlot.add(expandAll(slotParts.get(j), macroEval));
-							}
-							newParts.add(properList(newSlot));
-						}
-						else {
-							newParts.add(parts.get(i));
-						}
-					}
-					return properList(newParts);
-				}
 				case LispNames.FLET, LispNames.LABELS: {
 					// (flet ((name lambda-list body...)...) body...): the definition
 					// names and lambda lists stay, definition bodies and the body are
@@ -3431,7 +3315,8 @@ public final class UserMacroExpander {
 					// A local function shadows a macro of its name in the body, and for
 					// labels in the definitions too.
 					java.util.Set<String> shadowed = macroEval.shadowedMacros();
-					java.util.Set<String> inner = withShadowedMacros(shadowed, defsCons, macroEval);
+					java.util.Set<String> inner = withShadowedMacros(shadowed, CallSiteWalk.definedNames(defsCons),
+							macroEval);
 					macroEval.shadowedMacros(LispNames.LABELS.equals(sym.name()) ? inner : shadowed);
 					try {
 						for (LispVal def : defsCons.toList()) {
@@ -3522,19 +3407,6 @@ public final class UserMacroExpander {
 					}
 					return expandAll(substituted, macroEval, topLevel);
 				}
-				case LispNames.EVAL_WHEN: {
-					// The situation list is data, a member named like a macro included.
-					// One at top level took its members above.
-					return parts.size() < 2 ? cons : rebuild(cons, parts, 2, macroEval, parts.get(1));
-				}
-				case LispNames.MULTIPLE_VALUE_BIND: {
-					// (multiple-value-bind (vars...) values-form body...): the variable
-					// list stays, the values form and the body are expressions.
-					if (parts.size() < 2) {
-						return cons; // malformed; the expansion reports it
-					}
-					return rebuild(cons, parts, 2, macroEval, parts.get(1));
-				}
 				case LispNames.MULTIPLE_VALUE_SETQ: {
 					// (multiple-value-setq (vars...) values-form): the variable list
 					// stays,
@@ -3552,92 +3424,17 @@ public final class UserMacroExpander {
 					}
 					return rebuild(cons, parts, 2, macroEval, parts.get(1));
 				}
-				case LispNames.DESTRUCTURING_BIND: {
-					// (destructuring-bind pattern form body...): the pattern's names
-					// stay (like a lambda list), its defaults, the form and the body are
-					// expressions.
-					if (parts.size() < 2) {
-						return cons; // malformed; the expansion reports it
-					}
-					return rebuild(cons, parts, 2, macroEval, expandLambdaList(parts.get(1), true, macroEval));
-				}
-				case LispNames.LOOP: {
-					// (loop clause...): clause keywords and expressions are walked, but a
-					// destructuring pattern is data -- an improper or cons-headed element
-					// (`for ((x . y) . rest) on args`) must survive verbatim, where the
-					// generic walk would reject it as a call form, and so must a list in
-					// a
-					// variable or type position, whose head may name a macro:
-					// parenscript's
-					// `for (var p) = ...` beside its own (defmacro var ...).
-					List<LispVal> newParts = new ArrayList<>();
-					newParts.add(parts.get(0));
-					for (int i = 1; i < parts.size(); i++) {
-						LispVal part = parts.get(i);
-						boolean pattern = part instanceof LispCons pc && (!pc.isProperList()
-								|| !(pc.car() instanceof LispSymbol)
-								|| parts.get(i - 1) instanceof LispSymbol keyword && keyword.isLoopDataKeyword());
-						newParts.add(pattern ? part : expandAll(part, macroEval));
-					}
-					return properList(newParts);
-				}
-				case LispNames.DOLIST, LispNames.DOTIMES: {
-					// (dolist (var listform result) body...): var stays.
-					LispVal spec = parts.get(1);
-					if (spec instanceof LispCons specCons) {
-						List<LispVal> specParts = specCons.toList();
-						List<LispVal> newSpec = new ArrayList<>();
-						newSpec.add(specParts.get(0));
-						for (int i = 1; i < specParts.size(); i++) {
-							newSpec.add(expandAll(specParts.get(i), macroEval));
-						}
-						spec = properList(newSpec);
-					}
-					return rebuild(cons, parts, 2, macroEval, spec);
-				}
-				case LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM, LispNames.WITH_OUTPUT_TO_STRING,
-						LispNames.WITH_INPUT_FROM_STRING, LispNames.DO_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS,
-						LispNames.DO_ALL_SYMBOLS, LispNames.WITH_HASH_TABLE_ITERATOR, LispNames.WITH_PACKAGE_ITERATOR,
-						LispNames.WITH_SIMPLE_RESTART, LispNames.PPRINT_LOGICAL_BLOCK:
-					// (operator (name form...) body...): the name (a variable, a
-					// restart's) stays, its forms and the body are expressions -- the
-					// spec is no call of a macro named like the variable.
-					return expandSpecForm(cons, parts, 1, macroEval);
-				case LispNames.PRINT_UNREADABLE_OBJECT, LispNames.WITH_MUTEX_QUALIFIED,
-						LispNames.WITH_LOCK_HELD_QUALIFIED, LispNames.WITH_RECURSIVE_LOCK_HELD_QUALIFIED:
-					// (print-unreadable-object (object stream &key ...) body...): every
-					// element of the spec is an expression, its head included -- an
-					// object form named like a function with a compiler macro is a
-					// variable, not that call (petalisp's range printer).
-					return expandSpecForm(cons, parts, 0, macroEval);
-				case LispNames.WITH_SLOTS, LispNames.WITH_ACCESSORS, LispNames.THE:
-					// (with-slots (entry...) instance body...), (the type form):
-					// the entries and the type are data. A variable of a user setf place
-					// becomes the symbol macro it is, which the walk reads.
-					if (LispNames.WITH_ACCESSORS.equals(sym.name()) && namesUserAccessor(parts, macroEval)
+				case LispNames.WITH_ACCESSORS:
+					// A variable of a user setf place becomes the symbol macro it is,
+					// which the walk reads.
+					if (namesUserAccessor(parts, macroEval)
 							&& LispMacroExpander.expandSlotVariablesForWalker(cons) instanceof LispVal slots) {
 						return expandAll(slots, macroEval);
 					}
-					return parts.size() < 2 ? cons : rebuild(cons, parts, 2, macroEval, parts.get(1));
-				case LispNames.HANDLER_CASE, LispNames.RESTART_CASE: {
-					// (handler-case form (type ([var]) body...)...): a clause's type (a
-					// restart's name) and its lambda list's names are data, its body
-					// expressions.
-					LispVal noError = LispNames.HANDLER_CASE.equals(sym.name())
-							? LispMacroExpander.expandNoErrorLambdaList(cons) : null;
-					return noError != null ? expandAll(noError, macroEval) : expandClauses(cons, parts, macroEval);
-				}
-				case LispNames.HANDLER_BIND, LispNames.RESTART_BIND: {
-					// (handler-bind ((type handler)...) body...): a binding's type (a
-					// restart's name) is data, the rest of it expressions.
-					if (parts.size() < 2 || !(parts.get(1) instanceof LispCons bindings) || !bindings.isProperList()) {
-						return rebuild(cons, parts, 1, macroEval);
-					}
-					List<LispVal> newBindings = new ArrayList<>();
-					for (LispVal binding : bindings.toList()) {
-						newBindings.add(expandClause(binding, 1, macroEval));
-					}
-					return rebuild(cons, parts, 2, macroEval, LispCons.rebuiltList(bindings, newBindings));
+					return expandParts(cons, macroEval);
+				case LispNames.HANDLER_CASE: {
+					LispVal noError = LispMacroExpander.expandNoErrorLambdaList(cons);
+					return noError != null ? expandAll(noError, macroEval) : expandParts(cons, macroEval);
 				}
 				case LispNames.MACROEXPAND, LispNames.MACROEXPAND_1: {
 					// Fold a literal quoted argument to its expansion at compile time
@@ -3795,19 +3592,57 @@ public final class UserMacroExpander {
 					if (modification != null) {
 						return SourceProvenance.inherit(cons, expandAll(modification, macroEval));
 					}
-					// Every other operator: the head stays, all arguments are walked.
-					return rebuild(cons, parts, 1, macroEval);
+					return expandParts(cons, macroEval);
 				}
 			}
 		}
-		// Non-symbol head, e.g. ((lambda (x) ...) arg...): walk every element.
+		// Non-symbol head, e.g. ((lambda (x) ...) arg...).
 		requireProperCallForm(cons);
-		List<LispVal> parts = cons.toList();
-		List<LispVal> newParts = new ArrayList<>();
-		for (LispVal part : parts) {
-			newParts.add(expandAll(part, macroEval));
+		return expandParts(cons, macroEval);
+	}
+
+	/** Walks what a form holds by the shape every call-site walk knows. */
+	private static LispVal expandParts(LispCons form, LispEvaluator macroEval) {
+		return CallSiteWalk.parts(form, new Parts(form, macroEval.shadowedMacros(), macroEval));
+	}
+
+	/**
+	 * The rewriter of {@link #expandParts}: each part that is code expands on its own.
+	 *
+	 * @param form the form walked
+	 * @param shadowed the macros a local function shadows where the part stands
+	 * @param macroEval the macro-time evaluator
+	 */
+	private record Parts(LispCons form, java.util.Set<String> shadowed,
+			LispEvaluator macroEval) implements CallSiteWalk.Rewriter {
+
+		@Override
+		public LispVal call(LispCons part, LispSymbol head) {
+			return other(part);
 		}
-		return LispCons.rebuiltList(cons, newParts);
+
+		@Override
+		public LispVal other(LispCons part) {
+			java.util.Set<String> outer = this.macroEval.shadowedMacros();
+			this.macroEval.shadowedMacros(this.shadowed);
+			try {
+				return expandAll(part, this.macroEval);
+			}
+			finally {
+				this.macroEval.shadowedMacros(outer);
+			}
+		}
+
+		@Override
+		public CallSiteWalk.Rewriter binding(List<LispVal> names) {
+			return new Parts(this.form, withShadowedMacros(this.shadowed, names, this.macroEval), this.macroEval);
+		}
+
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return original == this.form ? rebuilt : SourceProvenance.inherit(original, rebuilt);
+		}
+
 	}
 
 	/**
@@ -4168,16 +4003,15 @@ public final class UserMacroExpander {
 		return macroEval.isUserMacro(name) && !macroEval.shadowedMacros().contains(name);
 	}
 
-	// The shadowed macros plus those the flet/labels definitions name, the same set when
-	// they name none: a compiler macro counts and so does a setf expander, and a
-	// (setf name) writer shadows nothing.
-	private static java.util.Set<String> withShadowedMacros(java.util.Set<String> shadowed, LispCons defs,
+	// The shadowed macros plus those of the functions bound, the same set when they name
+	// none: a compiler macro counts and so does a setf expander, and a (setf name) writer
+	// shadows nothing.
+	private static java.util.Set<String> withShadowedMacros(java.util.Set<String> shadowed, List<LispVal> functions,
 			LispEvaluator macroEval) {
 		java.util.Set<String> names = null;
-		for (LispVal def : defs.toList()) {
-			if (def instanceof LispCons defCons && defCons.car() instanceof LispSymbol sym
-					&& (macroEval.isUserMacro(sym.name()) || macroEval.hasCompilerMacro(sym.name())
-							|| macroEval.hasSetfExpander(sym.name()))) {
+		for (LispVal function : functions) {
+			if (function instanceof LispSymbol sym && (macroEval.isUserMacro(sym.name())
+					|| macroEval.hasCompilerMacro(sym.name()) || macroEval.hasSetfExpander(sym.name()))) {
 				names = names != null ? names : new java.util.HashSet<>(shadowed);
 				names.add(sym.name());
 			}
@@ -4210,31 +4044,6 @@ public final class UserMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (operator (data... form...) body...)}: the spec's first {@code keep}
-	 * elements are data, the rest of it and the body expressions. A malformed spec is
-	 * left for the expansion to report.
-	 */
-	private static LispVal expandSpecForm(LispCons cons, List<LispVal> parts, int keep, LispEvaluator macroEval) {
-		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons)) {
-			return cons;
-		}
-		return rebuild(cons, parts, 2, macroEval, expandClause(parts.get(1), keep, macroEval));
-	}
-
-	/** Expands {@code (operator form (name lambda-list form...)...)}. */
-	private static LispVal expandClauses(LispCons cons, List<LispVal> parts, LispEvaluator macroEval) {
-		List<LispVal> newParts = new ArrayList<>(parts.size());
-		newParts.add(parts.get(0));
-		if (parts.size() > 1) {
-			newParts.add(expandAll(parts.get(1), macroEval));
-		}
-		for (int i = 2; i < parts.size(); i++) {
-			newParts.add(expandFunctionClause(parts.get(i), macroEval));
-		}
-		return LispCons.rebuiltList(cons, newParts);
-	}
-
-	/**
 	 * Expands a {@code (name lambda-list form...)} clause, whose name (a
 	 * {@code handler-case}'s type) and lambda list's names are data.
 	 */
@@ -4244,49 +4053,6 @@ public final class UserMacroExpander {
 		}
 		List<LispVal> parts = cons.toList();
 		return rebuild(cons, parts, 2, macroEval, expandLambdaList(parts.get(1), false, macroEval));
-	}
-
-	/**
-	 * A list whose first {@code keep} elements are data and whose rest are expressions;
-	 * anything that is not a proper list is data.
-	 */
-	private static LispVal expandClause(LispVal clause, int keep, LispEvaluator macroEval) {
-		if (!(clause instanceof LispCons cons) || !cons.isProperList()) {
-			return clause;
-		}
-		List<LispVal> parts = cons.toList();
-		List<LispVal> newParts = new ArrayList<>(parts);
-		for (int i = keep; i < parts.size(); i++) {
-			newParts.set(i, expandAll(parts.get(i), macroEval));
-		}
-		return SourceProvenance.inherit(cons, LispCons.rebuiltList(cons, newParts));
-	}
-
-	/**
-	 * Expands the {@code :initform} values of a {@code defclass} or
-	 * {@code define-condition} slot list, the one place in it holding expressions.
-	 */
-	private static LispVal expandSlotInitforms(LispCons slots, LispEvaluator macroEval) {
-		List<LispVal> newSlots = new ArrayList<>();
-		for (LispVal slot : slots.toList()) {
-			if (slot instanceof LispCons slotCons && slotCons.isProperList()) {
-				List<LispVal> slotParts = slotCons.toList();
-				List<LispVal> newSlot = new ArrayList<>();
-				newSlot.add(slotParts.get(0));
-				for (int i = 1; i < slotParts.size(); i += 2) {
-					newSlot.add(slotParts.get(i));
-					if (i + 1 < slotParts.size()) {
-						boolean initform = slotParts.get(i) instanceof LispSymbol key && ":INITFORM".equals(key.name());
-						newSlot.add(initform ? expandAll(slotParts.get(i + 1), macroEval) : slotParts.get(i + 1));
-					}
-				}
-				newSlots.add(properList(newSlot));
-			}
-			else {
-				newSlots.add(slot);
-			}
-		}
-		return properList(newSlots);
 	}
 
 	/**

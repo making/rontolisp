@@ -186,7 +186,8 @@ class WasmSocketsRewriteTest {
 			.doesNotContain("%IO-");
 		assertThat(rewriteInDefun("(case s (close 1) ((listen) 2))")).doesNotContain("%IO-");
 		assertThat(rewriteInDefun(
-				"(dolist (close seq) (symbol-macrolet ((listen close)) (loop for (read-char) in seq collect listen)))"))
+				"(dolist (close seq) (symbol-macrolet ((listen close)) (loop for (read-char) in seq and (close) in seq"
+						+ " collect listen)))"))
 			.doesNotContain("%IO-");
 	}
 

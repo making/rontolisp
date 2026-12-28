@@ -217,7 +217,7 @@ public final class CurrentPackageScan {
 				case LispNames.LOOP, LispNames.POP, LispNames.INCF, LispNames.DECF, LispNames.REMF, LispNames.ROTATEF,
 						LispNames.SHIFTF, LispNames.DEFINE_SYMBOL_MACRO ->
 					this.any |= parts.stream().anyMatch(CurrentPackageScan::isVariable);
-				case LispNames.DECLARE, LispNames.DEFMACRO, LispNames.DEFINE_COMPILER_MACRO -> {
+				case LispNames.DECLARE, LispNames.DECLAIM, LispNames.DEFMACRO, LispNames.DEFINE_COMPILER_MACRO -> {
 					// Nothing of it runs in the compiled program.
 					this.known += occurrences(form);
 					return form;

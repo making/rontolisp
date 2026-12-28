@@ -13158,7 +13158,8 @@ cases:
                 ,expression)))
           `',(reverse *ci-mxa-seen*)))
       (print (list (ci-mxa-vars (+ i 1) i j) (ci-mxa-vars (* j (let ((i 2)) i)) i j)
-                   (ci-mxa-vars (list j i) i j)))
+                   (ci-mxa-vars (list j i) i j) (ci-mxa-vars (mapcar (lambda (x) (+ x i)) j) i j)
+                   (ci-mxa-vars (flet ((i (x) x)) (i j)) i j)))
     expected: |
       #:G1
       #:|ci2|
@@ -13170,7 +13171,7 @@ cases:
       (+ 41 1)
       (+ 1 2)
       (T T T T)
-      ((I) (J) (J I))
+      ((I) (J) (J I) (I J) (J))
   # JSON: the Lisp-source library (json.lisp) is spliced by the compile path and
   # loaded lazily by the interpreter; on the wasm-GC backends its entry points call
   # the native codec (json-codec-edges below). The value mapping matches
@@ -17552,6 +17553,40 @@ cases:
                  (let ((ci-n 0))
                    (multiple-value-setq (ci-m ci-n) (floor 7 2))
                    (ci-m (list ci-m ci-n))))))
+      ;; Nor is a clause, or the list that names a stream, a restart or an iterator.
+      (define-condition ci-v (error) ())
+      (print
+       (flet ((ci-v (x) (list :v x)))
+         (list (with-output-to-string (ci-v) (princ (ci-v 1) ci-v))
+               (with-input-from-string (ci-v "xyz") (ci-v (read-char ci-v)))
+               (with-open-stream (ci-v (make-string-input-stream "ab")) (ci-v (read-char ci-v)))
+               (let ((ci-v 2))
+                 (with-output-to-string (s) (print-unreadable-object (ci-v s) (princ (ci-v ci-v) s))))
+               (prog ((ci-v 3) y) (setq y (ci-v ci-v)) (return y))
+               (prog* (ci-v (y 4)) (return (ci-v (list ci-v y))))
+               (do ((ci-v nil t)) (ci-v (ci-v 5)))
+               (do* ((i 0 (+ i 1)) (ci-v nil (> i 5))) (ci-v (ci-v i)))
+               (loop for a = 7 and (ci-v b) in '((8 9)) collect (ci-v (list a ci-v b))))))
+      (print
+       (flet ((ci-v (x) (list :v x)))
+         (list (handler-case (error 'ci-v) (ci-v (ci-v) (ci-v (typep ci-v 'ci-v))))
+               (handler-case (values 1 2) (error () 0) (:no-error (ci-v y) (ci-v (+ ci-v y))))
+               (block b
+                 (handler-bind ((ci-v (lambda (ci-v) (return-from b (ci-v (typep ci-v 'ci-v))))))
+                   (error 'ci-v)))
+               (restart-case (invoke-restart 'ci-v 3) (ci-v (ci-v) :report ci-v (ci-v ci-v)))
+               (block b (restart-bind ((ci-v (lambda (ci-v) (return-from b (ci-v ci-v))))) (invoke-restart 'ci-v 4)))
+               (multiple-value-list (with-simple-restart (ci-v "~a" (ci-v 5)) (invoke-restart 'ci-v))))))
+      (defpackage :ci-v-symbols (:use) (:export "A"))
+      (deftype ci-m (n) `(integer 0 ,n))
+      (print
+       (let ((h (make-hash-table)) (r nil))
+         (setf (gethash :k h) 1)
+         (flet ((ci-m (x) (list :m x)))
+           (do-external-symbols (ci-m :ci-v-symbols) (push (ci-m (symbol-name ci-m)) r))
+           (defmethod ci-m-method ((ci-m integer)) (ci-m ci-m))
+           (list r (with-hash-table-iterator (ci-m h) (multiple-value-list (ci-m))) (ci-m-method 2)
+                 (ci-m (the (ci-m 9) 3))))))
       ;; A local function shadows a macro of its name, and a macrolet shadows it in turn.
       (defmacro ci-shadowed (x) `(list :macro ,x))
       (print (flet ((ci-shadowed (x) (list :flet x))) (ci-shadowed 1)))
@@ -17559,6 +17594,11 @@ cases:
       (print (flet ((ci-shadowed (x) (ci-shadowed (list :inner x)))) (ci-shadowed 3)))
       (print (flet ((ci-shadowed (x) (list :outer x)))
                (macrolet ((ci-shadowed (x) `(list :inner-macro ,x))) (ci-shadowed 4))))
+      (print (let ((h (make-hash-table)))
+               (setf (gethash :k h) 1)
+               (with-hash-table-iterator (ci-shadowed h) (multiple-value-list (ci-shadowed)))))
+      (defclass ci-default-initargs () ((a :initarg :a :reader ci-default-a)) (:default-initargs :a (ci-shadowed 7)))
+      (print (ci-default-a (make-instance 'ci-default-initargs)))
       (defmacro ci-mentions (y) `(ci-shadowed ,y))
       (print (flet ((ci-shadowed (x) (list :flet x))) (ci-mentions 5)))
       (print (flet ((ci-other (x) (ci-shadowed x))) (ci-other 6)))
@@ -17607,10 +17647,15 @@ cases:
       (2 4)
       (:WROTE 2 1)
       (:FLET (3 1))
+      ("(V 1)" (:V #\x) (:V #\a) "#<(V 2)>" (:V 3) (:V (NIL 4)) (:V 5) (:V 6) ((:V (7 8 9))))
+      ((:V T) (:V 3) (:V T) (:V 3) (:V 4) (NIL T))
+      (((:M "A")) (T :K 1) (:M 2) (:M 3))
       (:FLET 1)
       :DONE
       (:MACRO (:INNER 3))
       (:INNER-MACRO 4)
+      (T :K 1)
+      (:MACRO 7)
       (:FLET 5)
       (:MACRO 6)
       (A B B 2 3)
@@ -27615,6 +27660,14 @@ cases:
       (print (list (multiple-value-list (uiop:with-muffled-conditions ('(warning)) (warn "quiet") (floor 7 2)))
                    (multiple-value-list (uiop:with-safe-io-syntax () (floor 7 2)))
                    (multiple-value-list (uiop:with-input (s "ab") (values (read-char s) (read-char s))))))
+      ;; The list that names a variable is no call of a local function of the name.
+      (print
+       (flet ((ci-v (x) (list :v x)))
+         (list (uiop:with-input (ci-v "ab") (ci-v (read-char ci-v)))
+               (uiop:if-let (ci-v 1) (ci-v ci-v))
+               (uiop:when-let ((ci-v 2) (b 3)) (ci-v (list ci-v b)))
+               (let ((ci-v '(error))) (uiop:with-muffled-conditions (ci-v) (ci-v 4)))
+               (uiop:while-collecting (ci-v) (ci-v 6)))))
     expected: |
       "abc"
       (T T T)
@@ -27629,6 +27682,7 @@ cases:
       (0 T CHARACTER)
       :SW-DONE
       ((3 1) (3 1) (#\a #\b))
+      ((:V #\a) (:V 1) (:V (2 3)) (:V 4) (6))
   - name: uiop-os-host-identity
     sbcl: 'extension: uiop host identity derives from rontolisp''s *features*, getenv override, no chdir/hostname'
     source: |

@@ -8702,6 +8702,12 @@ class LispEvaluatorTest {
 		assertThat(eval("(flet ((k (x) (* x 10))) (case 2 ((1 2) (k 3)) (t 'other)))")).isEqualTo(new LispInteger(30));
 		assertThat(eval("(flet ((k (x) x)) (car '(k 1)))").print()).isEqualTo("K");
 		assertThat(eval("(flet ((k (x) x)) (let ((k 5)) (k k)))")).isEqualTo(new LispInteger(5));
+		// Nor is a clause, or the list that names a macro's variable.
+		assertThat(eval("(flet ((k (x) (list x))) (list (with-output-to-string (k) (princ 1 k))"
+				+ " (prog ((k 2)) (return (k k))) (do ((k nil t)) (k (k 3)))"
+				+ " (handler-case (error \"x\") (error (k) (k (stringp (princ-to-string k)))))"
+				+ " (restart-case (invoke-restart 'k 4) (k (k) :report k (k k)))))")
+			.print()).isEqualTo("(\"1\" (2) (3) (T) (4))");
 	}
 
 	@Test

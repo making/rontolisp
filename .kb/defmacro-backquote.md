@@ -43,10 +43,10 @@ so all backends get it for free.
   built-in switch.
 - Compile path: `eval.UserMacroExpander.expand`, in `RontoLispCli.compileToFile` after
   `LoadInliner`, before the compilers. It evals `defmacro`s into a macro-time `LispEvaluator`,
-  registers top-level `defun`s, expands every call site with a structure-aware walker (skips
-  `quote`, `let`/`do` binding names, `lambda`/`defun` params, `case`-family keys,
-  `dolist`/`dotimes` vars), and drops the definitions. A lambda list's NAMES stay but an
-  `&optional`/`&key`/`&aux` default is an expression (`expandLambdaList`: `lambda`, `defun`,
+  registers top-level `defun`s, expands every call site in a code position (`expandParts`, by the shapes of
+  `CallSiteWalk`, [lisp2-namespaces.md](lisp2-namespaces.md); an operator with more to do has its own arm in
+  `expandSubforms`), and drops the definitions. A lambda list's NAMES stay but an
+  `&optional`/`&key`/`&aux` default is an expression (`lambda`, `defun`,
   `defmethod`, a `defgeneric`'s `(:method ...)`, `flet`/`labels`, `destructuring-bind` with its
   nested patterns, a `restart-case` clause), and so are the forms in a `defstruct`'s options
   (`CallSiteWalk.mapStructureOptionForms`: an `:include`'s initforms, a constructor's
@@ -100,8 +100,8 @@ backends (`RETURN-FROM: no enclosing block`); SBCL answers. ci-spec `eval-binds-
 
 ## `destructuring-bind` + macro lambda lists (shared machinery)
 `LispMacroExpander.expandDestructuringBind` (`CL_MACROS`; wired into the evaluator, all three
-compilers, `FreeVarAnalyzer`, and the `rewriteLocalCalls`/`UserMacroExpander.expandAll`
-pattern-keeping cases) turns the pattern into a `let*` of car/cdr chains over `__db<N>_whole`.
+compilers and `FreeVarAnalyzer`; `CallSiteWalk` keeps the pattern) turns the pattern into a `let*` of
+car/cdr chains over `__db<N>_whole`.
 Keyword-free patterns reuse `destructurePairs` (shared with `loop`); a keyword-using pattern
 binds the required prefix positionally then calls `LambdaLists.appendTailBindings` (incl. the
 unknown-`&key` check as a `__ll_check` throwaway) over `__db<N>_r<i>`. Nested sub-patterns

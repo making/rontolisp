@@ -5,15 +5,18 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
 `FreeVarAnalyzer.findCapturedVars` boxes the vars and mutual recursion works on all four backends.
 
 - `rewriteLocalCalls` (Lisp-2): only call position `(f ...)` -> `(funcall var ...)` and `#'f` ->
-  `var`; a bare `f` stays a variable. Shape-awareness mirrors `UserMacroExpander.expandAll`.
-  Nested definitions shadow: flet defs walked with the outer map, labels defs with the shadowed one.
-- `loop` clauses are walked, but a list after `for`/`as`/`with`/`and`/`using`/`of-type`/`into`
-  is data (`LispSymbol.isLoopDataKeyword`, shared with `UserMacroExpander`'s walk), so a
-  destructuring pattern whose head names a local function or a macro stays a pattern (since
-  2026-10-31; parenscript's `for (var p) = ...` beside its `(defmacro var ...)` compiled
-  `var` as `defparameter`). ci-spec `loop-parallel-and-destructuring`.
-- **Ordering trap: the improper-list test runs BEFORE the non-symbol-head test.** That branch
-  rebuilds from `cons.toList()` and DROPS an improper tail. An improper list is never a call form.
+  `var`; a bare `f` stays a variable. Its rewriter (`LocalCalls`) holds what is about local functions;
+  which list is code, and where an inner definition or an iterator's name shadows (`Rewriter.binding`), is
+  `CallSiteWalk`'s ([lisp2-namespaces.md](lisp2-namespaces.md)).
+- **A list a local's name heads is no call where it is no form**: a list of variables, a clause, the spec of
+  a `with-` or `do-` macro, a type. Until 2026-12-29 the walk had arms of its own and took any list it had no
+  arm for as code: of 165 shapes probed against SBCL 2.2.9, 41 failed for it on the interpreter and 33 on each
+  compile path (`with-output-to-string`, `prog`, `do`'s end clause, `handler-case`, `restart-case`,
+  `do-symbols`, `defmethod` ...). Pin: ci-spec `flet-and-labels-local-functions`, `uiop-utility-helpers`.
+- A list after `loop`'s `for`/`as`/`with`/`and`/`using`/`of-type`/`into` is data
+  (`LispSymbol.isLoopDataKeyword`; parenscript's `for (var p) = ...` beside its `(defmacro var ...)`
+  compiled `var` as `defparameter`). ci-spec `loop-parallel-and-destructuring`.
+- An improper list is never a call form, and a rebuild from `cons.toList()` DROPS its tail: it is data.
 - **A local no surviving reference names is dropped, binding and all** -- unconditional, every
   backend, reachability computed on the REWRITTEN forms. Needed because the labels lowering
   constructs every closure up front (`ConstantCaseArmPruner`, `.kb/library-defun-pruning.md`).
@@ -27,10 +30,7 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
 - **`nil`, `t` and a keyword name local functions** (CLHS 11.1.2.1.2.1; ANSI `flet.45`-`.48`,
   `labels.22`/`.23`): `localFunctionKey` keys `LispNil`/`LispTrue` by their print names, a call head
   `(nil)`/`(t)` is rewritten like a symbol's, and `blockName` takes `t` on both sides. **Trap: a
-  `cond` clause is no call** -- `rewriteLocalCalls` walks each clause's elements, so `(cond (t ...))`
-  under an flet of `t` keeps its clause (before, any clause headed by a local's name became a
-  `funcall`). Other clause-shaped operators (`handler-case`, `do`'s end clause) still read a clause
-  headed by a local's name as a call.
+  `cond` clause is no call**: `(cond (t ...))` under an flet of `t` keeps its clause.
 - **`macrolet` of `nil` / `t`** (ANSI `macrolet.15`): `UserMacroExpander.macroletName` keys them
   `NIL` / `T` (the compile walk and the interpreter's `evalMacrolet`), and `constantHeadedMacroCall`
   reads a call `(nil ...)` as that macro's when one is active. A `case` clause `(t ...)` stays a
@@ -39,7 +39,7 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
   + `FreeVarAnalyzer` (both walks) + a `UserMacroExpander.expandAll` case.
 - **A `(setf place)` local** (`localFunctionKey`) is keyed `%setf-PLACE`, its block named `PLACE`. The compiled
   `eval`'s rows key one in `%eval-functions` the same way ([eval-runtime.md](eval-runtime.md)).
-  `rewriteStore` turns a `(setf (place args) v)` naming it into `setfFunctionCall` with the
+  `LocalCalls.store` turns a `(setf (place args) v)` naming it into `setfFunctionCall` with the
   writer's variable, so the order is the global one's. A place whose head is only a local READER keeps
   its head: it writes through the global `(setf place)`, as SBCL's does. Consumers: eclector's
   `set-standard-syntax-types`, pngload's `decode.lisp`. Pin: ci-spec `flet-and-labels-local-functions`.
@@ -49,7 +49,7 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
     that names one.
   - **The place of `check-type`, `assert`, `ccase` or `ctypecase`**, which are expanded behind the walk: it
     leaves the store beside the place, `(%place (funcall f x) (lambda (value) store))`, where the place is marked,
-    `(%place (f x))` (`rewriteStoredPlace`; [user-setf-places.md](user-setf-places.md)).
+    `(%place (f x))` (`LocalCalls.storedPlace`; [user-setf-places.md](user-setf-places.md)).
     `compiler/CorrectablePlaces` marks it in the program text, in restart mode, before any `flet` is
     expanded: `FreeVarAnalyzer` expands one on its own and does not know the mode. The interpreter marks
     the form it is about to expand in either mode, since the body may load the restart runtime and the
@@ -57,8 +57,11 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
     `(setf name)`, undefined or not, as in SBCL 2.2.9. Pin: ci-spec `correctable-operators-store-value-restart`.
   - A program without such a place keeps its bytes (2026-12-28: hello-clack, httpbin, hello-ningle, spring-di and
     the ci-spec corpus without the pinning case).
-- **A list of variables headed by a local's name is no call** either: `multiple-value-bind`,
-  `multiple-value-setq`, `with-slots`, `with-accessors`.
+- A definition's or a `restart-case` clause's option that NAMES a local function (`:report f`,
+  `:interactive f`, `:print-function f`) takes a lambda expression calling the variable instead: `#'f` is
+  resolved behind the walk, where no local function has a name.
+- A `load-time-value` inside sees the local function on all four backends; SBCL evaluates it in the null
+  lexical environment.
 - **A call only a macro's expansion spells is rewritten too, on every backend.** The compile
   path expands user macros first. The interpreter's `flet`/`labels` arm does the same walk
   (`preExpandLocalMacros`) when the tree heads a form with a user macro, `macrolet` or an accessor

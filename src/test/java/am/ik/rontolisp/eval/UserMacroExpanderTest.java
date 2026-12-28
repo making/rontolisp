@@ -325,11 +325,21 @@ class UserMacroExpanderTest {
 				(print (prog ((m (m 2)) (pop 3)) (return (list m pop))))
 				(defun f (defsetf m) (cond (m (m 3)) (defsetf)))
 				(defun g (define-symbol-macro m) (do ((n m (m n))) (m (m 4)) (print define-symbol-macro)))
+				(usocket:with-client-socket (m stream (m 5) 80) (list m stream (m 6)))
+				(uiop:with-output (m (m 7)) (princ (m 8) m))
+				(with-hash-table-iterator (m (m 9)) (list (m)))
+				(defclass c () ((m :initform (m 10) :type (m 11))) (:default-initargs :m (m 12)))
+				(loop for x of-type (m 13) in (m 14) and (m y) in (m 15) collect (m 16))
 				""")).isEqualTo("""
 				(PRINT (LET ((M (+ 1 1))) M))
 				(PRINT (PROG ((M (+ 2 1)) (POP 3)) (RETURN (LIST M POP))))
 				(DEFUN F (DEFSETF M) (COND (M (+ 3 1)) (DEFSETF)))
-				(DEFUN G (DEFINE-SYMBOL-MACRO M) (DO ((N M (+ N 1))) (M (+ 4 1)) (PRINT DEFINE-SYMBOL-MACRO)))""");
+				(DEFUN G (DEFINE-SYMBOL-MACRO M) (DO ((N M (+ N 1))) (M (+ 4 1)) (PRINT DEFINE-SYMBOL-MACRO)))
+				(USOCKET:WITH-CLIENT-SOCKET (M STREAM (+ 5 1) 80) (LIST M STREAM (+ 6 1)))
+				(UIOP/STREAM:WITH-OUTPUT (M (+ 7 1)) (PRINC (+ 8 1) M))
+				(WITH-HASH-TABLE-ITERATOR (M (+ 9 1)) (LIST (M)))
+				(DEFCLASS C NIL ((M :INITFORM (+ 10 1) :TYPE (M 11))) (:DEFAULT-INITARGS :M (+ 12 1)))
+				(LOOP FOR X OF-TYPE (M 13) IN (+ 14 1) AND (M Y) IN (+ 15 1) COLLECT (+ 16 1))""");
 	}
 
 	@Test

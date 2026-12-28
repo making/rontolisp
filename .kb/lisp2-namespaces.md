@@ -106,15 +106,25 @@ symbol-function unexport unuse-package use-package`; JVM, P1 and component ident
 CLHS 11.1.2.1.2.1 lets a program lexically bind any `cl` symbol that is not a variable, so
 `(let ((close s)) close)` and `(dolist (read-line l) ...)` are legal and must not meet the
 function. The front-end passes that rewrite CALL sites (`ShadowedBuiltins`, `GrayStreamsLibrary`,
-`WasmSocketsRewrite`, `JsonLibrary`, `CompileTimeBoundp`, `CompileTimePathnameFolder`, `UnreadCharLibrary`) all walk through
-`macro.CallSiteWalk`, which offers a rewriter only the
+`WasmSocketsRewrite`, `JsonLibrary`, `CompileTimeBoundp`, `CompileTimePathnameFolder`, `UnreadCharLibrary`), the
+macro expander (`UserMacroExpander.expandParts`), the `flet`/`labels` rewrite and `macroexpand-all` all walk
+through `macro.CallSiteWalk`, which offers a rewriter only the
 lists in code positions and keeps a binding's variable, a lambda list's names, a `case` key, a
-`handler-case` clause head, a `cond` clause (every element a form), a `loop` destructuring
-pattern after `for`/`as`/`with`, a slot spec's name and options, `declare`, `the`'s type, a
+`handler-case` clause head, a `cond` clause (every element a form), a `loop` list in a variable or type
+position, a slot spec but for its initform, a class option but for `:default-initargs` and a `:report` lambda,
+the name in the spec of a `with-` macro (`cl`'s, `usocket`'s, `uiop`'s), `declare`, `the`'s type, a
 setf place's head, quoted data and `defmacro`. The walk sees the built-in macros unexpanded,
 so their shapes are in it too; a new rewrite of call heads walks through it rather than its
 own copy, and a scan of the program for the calls of an operator through its `anyCall`
 ([error-handling.md](error-handling.md)).
+
+**One table, not an arm in each walk** (2026-12-29). The macro expander and the `flet` rewrite had their own,
+and each lacked what another knew: a macro named like the variable of a `usocket`/`uiop` spec or like an
+iterator, or in `:default-initargs`, was expanded or left wrongly on the compile paths. A walk with a scope of
+functions gets it from `Rewriter.binding` (`flet`, `labels`, `macrolet`, the iterators, `while-collecting`), and
+goes into a form it looked at itself through `CallSiteWalk.parts`. Moving both left the wasm modules of 1,245
+ci-spec cases, the classes of 233 (line tables included) and every Worker measured byte-identical. **Trap**: a
+rewriter's hook must not be named like a static import of an implementor (`list`), which it hides.
 
 **A default form is code wherever its lambda list stands** (`LambdaLists.mapDefaults`): a
 function's, a `destructuring-bind` pattern's at any depth, a `restart-case` clause's, a
