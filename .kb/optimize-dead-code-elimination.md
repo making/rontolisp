@@ -3751,7 +3751,8 @@ computed name. Raw / gzip -9:
 | the same with `--optimize=size` | 341,194 / 180,007 | 134,222 / 86,538 |
 
 Of 210 ci-spec programs that evaluate, read, load or use the symbol API, 37 are smaller and none larger.
-Pinned by `WasmTreeShakerTest#aNameOnlyAFunctionNothingReachesSpellsHasNoCaseAndNoRow`.
+The last two are 196,205 / 99,952 and 131,734 / 84,324 since a wrong count's report names only what is left
+([error-handling.md](error-handling.md), "wasm-GC"). Pinned by `WasmTreeShakerTest#aNameOnlyAFunctionNothingReachesSpellsHasNoCaseAndNoRow`.
 
 **A name of the baked package table is made by whoever takes a symbol out of it**, a walk or a lookup of
 a computed name (`RuntimeNameProducers.tableReaders`): the callers of the decoder, `%split-packed`, and
@@ -3798,8 +3799,8 @@ Spring, Spring Boot and `postmodern-dao` are the same bytes; the ci-spec's cases
 evaluator runs, 5,604,654 -> 5,604,532 (`--optimize=size` 2,407,060 -> 2,406,874).
 
 Left: the front end's gates read the program's dead function too, so its module still carries the printer
-of conditions, instances and print variables, where 1,038 (the dead `(load x)`) and 5,149 B would do. A
-system's goes ahead of them ([library-defun-pruning.md](library-defun-pruning.md), "The pass ahead").
+of conditions, instances and print variables: 196,220 B for the dead `(load x)` and 130,229 for the `eval`
+beside a printed vector, where 1,038 and 4,138 would do (2026-12-28). A system's goes ahead of them ([library-defun-pruning.md](library-defun-pruning.md), "The pass ahead").
 
 ### What a `funcall` brought into a small module
 One `funcall` of a function in a `defvar` once took a `--no-wasi --optimize=size` filter from 9 KB to
