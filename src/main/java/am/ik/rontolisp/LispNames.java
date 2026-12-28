@@ -212,6 +212,16 @@ public final class LispNames {
 	public static final String EVAL_MALFORMED = "%EVAL-MALFORMED";
 
 	/**
+	 * What an eval'd dotted list evaluates in its place, {@code (form env)}: the
+	 * expansion of a macro whose lambda list takes it (CLHS 3.4.4), or the
+	 * {@code type-error} of its tail. A program without it reads past the form.
+	 */
+	public static final String EVAL_DOTTED = "%EVAL-DOTTED";
+
+	/** The atom a list ends in: {@code (list)}. */
+	public static final String EVAL_TAIL = "%EVAL-TAIL";
+
+	/**
 	 * The value of the lexical binding an eval'd form gives a name that is special in it:
 	 * the lookup of a variable ends there and answers no binding.
 	 */

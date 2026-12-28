@@ -8177,6 +8177,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
 					functions.containsKey(LispNames.EVAL_SPECIAL_LAMBDA),
 					functions.containsKey(LispNames.EVAL_DEFUN_LAMBDA), functions.containsKey(LispNames.EVAL_MALFORMED),
+					evalRuntimeIndex(functions, LispNames.EVAL_DOTTED, 2),
+					evalRuntimeIndex(functions, LispNames.EVAL_TAIL, 1),
 					functions.containsKey(LispNames.EVAL_ORDERED_STORE),
 					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
@@ -8256,8 +8258,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			envLookupBody = WasmEvalRuntimeBuilder
 				.buildEnvLookupBody(evalHooks.specialLet() ? offsets.of(LispNames.EVAL_SPECIAL_MARK) : -1);
 			evalBody = WasmEvalRuntimeBuilder.buildEvalBody(offsets, counts,
-					evalRunsForms ? globalAccessIndex(functions) : -1, evalForwarders, this.usesIdentityHashTables,
-					symfuncrefFuncIndex(), unboundReport, evalHooks);
+					evalRunsForms ? evalRuntimeIndex(functions, LispNames.GLOBAL_ACCESS_RUNTIME, 4) : -1,
+					evalForwarders, this.usesIdentityHashTables, symfuncrefFuncIndex(), unboundReport, evalHooks);
 			storeBody = WasmEvalRuntimeBuilder.buildStoreBody(offsets, this.usesIdentityHashTables, evalHooks);
 		}
 		else {
@@ -13985,18 +13987,17 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
-	 * The function index of the shared accessor {@link LispNames#GLOBAL_ACCESS_RUNTIME}
-	 * the eval runtime reaches a variable by name through, or -1 when the module does not
-	 * carry it.
+	 * The function index of a definition the eval runtime calls with {@code params}
+	 * arguments, as {@link LispNames#GLOBAL_ACCESS_RUNTIME} it reaches a variable by name
+	 * through, or -1 when the module does not carry it.
 	 */
-	private static int globalAccessIndex(Map<String, WasmFunctionInfo> functions) {
-		WasmFunctionInfo fi = functions.get(LispNames.GLOBAL_ACCESS_RUNTIME);
+	private static int evalRuntimeIndex(Map<String, WasmFunctionInfo> functions, String name, int params) {
+		WasmFunctionInfo fi = functions.get(name);
 		if (fi == null) {
 			return -1;
 		}
-		if (fi.paramCount() != 4 || fi.variadic() || fi.optionals() != 0) {
-			throw new IllegalStateException(
-					LispNames.GLOBAL_ACCESS_RUNTIME + " is not the accessor the eval runtime calls");
+		if (fi.paramCount() != params || fi.variadic() || fi.optionals() != 0) {
+			throw new IllegalStateException(name + " is not the function the eval runtime calls");
 		}
 		return fi.funcIndex();
 	}

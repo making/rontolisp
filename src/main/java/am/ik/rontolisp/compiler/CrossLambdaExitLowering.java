@@ -217,7 +217,9 @@ public final class CrossLambdaExitLowering {
 		 * structurally.
 		 */
 		private @Nullable LispVal transformSpecial(LispCons cons, int lambdaDepth) {
-			if (cons.car() instanceof LispSymbol op) {
+			// A dotted list is a form of no operator, and rebuilt as one it would lose
+			// the tail the backend refuses it for.
+			if (cons.car() instanceof LispSymbol op && cons.isProperList()) {
 				switch (op.name()) {
 					case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE -> {
 						return cons;

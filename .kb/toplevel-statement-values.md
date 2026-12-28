@@ -8,7 +8,7 @@ backends:
 
 - **the form IS a constant** -- `'CHIPZ` (what `PackageResolver` leaves for `defpackage` and the
   `%push-package` marker), `nil` (an unselected `eval-when`, a `declaim`), a stray docstring, a
-  keyword: `ToplevelStatements.prune` deletes the form. (`in-package` leaves
+  keyword: `ToplevelStatements.prune` deletes the form, but a dotted `quote`, which the backend refuses. (`in-package` leaves
   `(setq *package* :CHIPZ)`, dropped wholesale by `LispMacroExpander.injectMvSpillGlobal` when
   nothing reads `*package*` -- [[packages]].)
 - **name-valued definer** -- `defvar`/`defparameter`/`defconstant`: the top-level emitter OFFERS

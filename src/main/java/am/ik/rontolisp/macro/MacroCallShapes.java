@@ -54,7 +54,7 @@ public final class MacroCallShapes {
 
 	/**
 	 * What the places, bindings, clauses or definitions among an operator's arguments
-	 * are.
+	 * are. A dotted list is no binding, clause or definition.
 	 */
 	public enum Pieces {
 
@@ -111,16 +111,14 @@ public final class MacroCallShapes {
 			LispVal first = arguments instanceof LispCons cell ? cell.car() : LispNil.INSTANCE;
 			LispVal rest = arguments instanceof LispCons cell ? cell.cdr() : LispNil.INSTANCE;
 			return switch (this) {
-				case ITERATION ->
-					first instanceof LispCons cell && cell.cdr() instanceof LispCons && isVariable(cell.car());
+				case ITERATION -> isDefinition(first) && isVariable(((LispCons) first).car());
 				case VARIABLES -> every(first, Pieces::isVariable);
 				case BINDINGS -> every(first, Pieces::isBinding);
 				case STEPPED_BINDINGS ->
 					every(first, Pieces::isBinding) && (!(rest instanceof LispCons cell) || isList(cell.car()));
-				case DEFINITIONS ->
-					every(first, piece -> piece instanceof LispCons cell && cell.cdr() instanceof LispCons);
-				case KEYED_CLAUSES -> every(rest, LispCons.class::isInstance);
-				case CLAUSES -> every(arguments, LispCons.class::isInstance);
+				case DEFINITIONS -> every(first, Pieces::isDefinition);
+				case KEYED_CLAUSES -> every(rest, Pieces::isClause);
+				case CLAUSES -> every(arguments, Pieces::isClause);
 				case ASSIGNMENTS -> everyOther(arguments, Pieces::isVariable);
 				case STORES -> everyOther(arguments, Pieces::isPlace);
 				case FIRST_PLACE -> isPlace(first);
@@ -161,11 +159,19 @@ public final class MacroCallShapes {
 		}
 
 		private static boolean isBinding(LispVal form) {
-			return form instanceof LispCons cell ? isVariable(cell.car()) && isList(cell.cdr()) : isVariable(form);
+			return form instanceof LispCons cell ? isVariable(cell.car()) && cell.isProperList() : isVariable(form);
+		}
+
+		private static boolean isDefinition(LispVal form) {
+			return isClause(form) && ((LispCons) form).cdr() instanceof LispCons;
+		}
+
+		private static boolean isClause(LispVal form) {
+			return form instanceof LispCons cell && cell.isProperList();
 		}
 
 		private static boolean isList(LispVal form) {
-			return form instanceof LispCons || form instanceof LispNil;
+			return form instanceof LispNil || isClause(form);
 		}
 
 	}

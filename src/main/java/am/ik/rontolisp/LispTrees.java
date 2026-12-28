@@ -224,6 +224,19 @@ public final class LispTrees {
 	}
 
 	/**
+	 * The atom that ends a list.
+	 * @param list a list, dotted or not, or an atom, which ends itself
+	 * @return nil for a proper list
+	 */
+	public static LispVal listEnd(LispVal list) {
+		LispVal end = list;
+		while (end instanceof LispCons cell) {
+			end = cell.cdr();
+		}
+		return end;
+	}
+
+	/**
 	 * Whether a form that is no cons holds other values: a vector, a structure -- as read
 	 * or folded -- or a wrapped circle. It evaluates to itself, so what it holds is data
 	 * of the program as what a {@code quote} holds is.

@@ -33090,8 +33090,32 @@ cases:
                 (multiple-value-bind 1 2 3) (multiple-value-setq (5) 1) (flet ((f)) 1) (labels (f) 1) (macrolet ((m)) 1)
                 (symbol-macrolet (x) 1) (case 1 2) (ecase 1 2) (typecase 1 2) (etypecase 1 nil) (cond nil) (cond 1)
                 (handler-case 1 5) (handler-bind 5 1) (setq 5 6) (setq nil 1) (setq t 1) (setq (car *ev-place*) 5)
-                (psetq 5 6) (setf t 1) (function 5) (function (car cdr)))))
+                (psetq 5 6) (setf t 1) (function 5) (function (car cdr))
+                ;; A dotted one is none either.
+                (let ((x 1) . y) 1) (let ((x 1 . 2)) x) (cond (t . 1)) (cond (t 1 . 2)) (case 1 (1 . 2)) (case 1 (1 2 . 3))
+                (typecase 1 (integer . 2)) (do () (t . 1)) (do ((x 1 . 2)) (t)) (dolist (x nil . 3) 1)
+                (flet ((f () . 1)) (f)) (handler-case (error "x") (error (c) . 1)))))
       (print (list *ev-place* (eval '(let ((c 0)) (cond ((setq c 1) (setq c (+ c 1)) c)))) (eval '(case 1 (1)))))
+      ;; A dotted list is a form of no operator: a type-error of its tail, nothing evaluated.
+      (dolist (form '((let () . 1) (if 1 2 . 3) (progn (pop *ev-place*) . 2) (car . 1) (ev-one *ev-place* . *ev-place*)
+                      (and nil . 2) (cond (t 1) . 2) (push 1 *ev-place* . 2) (case 1 (1 2) . 3) (loop . 1)
+                      (rotatef . 1) (quote . 1) (quote 1 . 2) (function (lambda (x) . 1)) (ev-none . 1)
+                      ((lambda (x) x) 1 . 2) (nil . 1)))
+        (print (handler-case (eval form)
+                 (type-error (c) (list (type-error-datum c) (type-error-expected-type c) (princ-to-string c))))))
+      ;; So is a dotted place, whose report names what met the tail.
+      (print (mapcar (lambda (form)
+                       (handler-case (eval form)
+                         (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+                     '((setf (car . 1) 2) (setf (values . 1) 2) (push 1 (car *ev-place* . 2)) (incf (values . 1)))))
+      (print *ev-place*)
+      ;; A macro takes one its lambda list matches (CLHS 3.4.4).
+      (defmacro ev-tail (&rest tail) (list 'quote tail))
+      (defmacro ev-pair (a . b) `'(,b ,a))
+      (print (list (eval '(ev-tail 1 . 2)) (eval '(ev-tail . 1)) (eval '(ev-pair 1 . 2))
+                   (eval '(macrolet ((m (a . b) (list 'quote (cons b a)))) (m 1 . 2)))
+                   (eval '(progn (defmacro ev-run-tail (&rest tail) (list 'quote tail)) (ev-run-tail 1 . 2)))
+                   (handler-case (eval '(macrolet ((m (a) a)) (m 1 . 2))) (program-error () :program-error))))
       ;; A program with such a form in its code runs, up to the form.
       (print (remove :program-error
                      (mapcar (lambda (fn) (handler-case (funcall fn) (program-error () :program-error)))
@@ -33151,6 +33175,26 @@ cases:
       "DOLIST: malformed binding or clause"
       NIL
       ((1 2) 2 NIL)
+      (1 LIST "Improper list in call position: (LET NIL . 1)")
+      (3 LIST "Improper list in call position: (IF 1 2 . 3)")
+      (2 LIST "Improper list in call position: (PROGN (POP *EV-PLACE*) . 2)")
+      (1 LIST "Improper list in call position: (CAR . 1)")
+      (*EV-PLACE* LIST "Improper list in call position: (EV-ONE *EV-PLACE* . *EV-PLACE*)")
+      (2 LIST "Improper list in call position: (AND NIL . 2)")
+      (2 LIST "Improper list in call position: (COND (T 1) . 2)")
+      (2 LIST "Improper list in call position: (PUSH 1 *EV-PLACE* . 2)")
+      (3 LIST "Improper list in call position: (CASE 1 (1 2) . 3)")
+      (1 LIST "Improper list in call position: (LOOP . 1)")
+      (1 LIST "Improper list in call position: (ROTATEF . 1)")
+      (1 LIST "Improper list in call position: (QUOTE . 1)")
+      (2 LIST "Improper list in call position: (QUOTE 1 . 2)")
+      (1 LIST "Improper list in call position: (LAMBDA (X) . 1)")
+      (1 LIST "Improper list in call position: (EV-NONE . 1)")
+      (2 LIST "Improper list in call position: ((LAMBDA (X) X) 1 . 2)")
+      (1 LIST "Improper list in call position: (NIL . 1)")
+      ((1 LIST) (1 LIST) (2 LIST) (1 LIST))
+      (1 2)
+      ((1 . 2) 1 (2 1) (2 . 1) (1 . 2) :PROGRAM-ERROR)
       NIL
       1
       "CHECK-TYPE expects at least 2 arguments, got 1"
@@ -44454,6 +44498,9 @@ standalone:
       (print (eval (read-from-string "(handler-case (signal 'file-error :pathname \"p\") (file-error (c) (file-error-pathname c)))")))
       (print (hn-report (lambda () (eval (read-from-string "(error 'hn-no-such-condition)")))))
       (print (hn-report (lambda () (eval (read-from-string "(in-package)")))))
+      (print (hn-report (lambda () (eval (read-from-string "(let)")))))
+      (print (hn-report (lambda () (eval (read-from-string "(push 1)")))))
+      (print (hn-report (lambda () (eval (read-from-string "(progn 1 . 2)")))))
       (print (eval (read-from-string "(list (string< \"a\" \"b\") (char-lessp #\\a #\\B) (digit-char 7) (subst 1 2 '(1 2 3)))")))
       (print (eval (read-from-string "(list (type-of 1) (logcount 7) (boole boole-and 6 3) (class-name (find-class 'integer)))")))
       (print (eval (read-from-string "(list (sort (list \"b\" \"a\") #'string<) (funcall (compile nil '(lambda (x) (+ x 1))) 1))")))
@@ -44489,6 +44536,9 @@ standalone:
       "p"
       "The value HN-NO-SUCH-CONDITION is not of type CONDITION"
       "IN-PACKAGE expects 1 argument, got 0"
+      "LET expects at least 1 argument, got 0"
+      "PUSH expects 2 arguments, got 1"
+      "Improper list in call position: (PROGN 1 . 2)"
       (0 T #\7 (1 1 3))
       (INTEGER 3 2 INTEGER)
       (("a" "b") 2)

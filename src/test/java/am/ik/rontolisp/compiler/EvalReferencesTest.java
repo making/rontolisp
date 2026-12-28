@@ -394,6 +394,16 @@ class EvalReferencesTest {
 			assertThat(definitions("(eval '" + form + ")")).as(form).doesNotContain(LispNames.EVAL_MALFORMED);
 		}
 		assertThat(definitions("(eval (list 'push x 'y))")).doesNotContain(LispNames.EVAL_MALFORMED);
+		assertThat(definitions("(eval (read-from-string \"(push 1)\"))")).contains(LispNames.EVAL_MALFORMED);
+		for (String program : List.of("(eval '(progn 1 . 2))", "(eval '(f (g . 1)))", "(eval (cons 'progn 1))",
+				"(defun f (x) x) (g '(f . 1)) (eval form)", "(eval (read-from-string \"(let () . 1)\"))")) {
+			assertThat(definitions(program)).as(program).contains(LispNames.EVAL_DOTTED);
+		}
+		for (String program : List.of("(eval '(assoc 'a '((a . 1))))", "(eval '(destructuring-bind (a . b) x a))",
+				"(eval '(cdr '(k . 1))) (print '(1 . 2))", "(eval (cons 'progn forms))",
+				"(eval (read-from-string \"(cdr '(1 . 2))\"))", "(eval (read-from-string \"'#1=(k . #1#)\"))")) {
+			assertThat(definitions(program)).as(program).doesNotContain(LispNames.EVAL_DOTTED);
+		}
 	}
 
 	@Test
