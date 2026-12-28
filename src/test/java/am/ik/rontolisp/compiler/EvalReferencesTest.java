@@ -380,8 +380,14 @@ class EvalReferencesTest {
 	void theArgumentsOfAFormAreCountedOnlyWhereOneCanHaveAWrongCount() {
 		for (String form : List.of("(push 1)", "(f (pop))", "(setq x)", "(let)", "(push 1 2)",
 				"(setf (car x) 1 5 2)")) {
-			assertThat(definitions("(eval '" + form + ")")).as(form).contains(LispNames.EVAL_MALFORMED);
+			// The run-time packages come with a form that can make one, not with the
+			// check.
+			assertThat(definitions("(eval '" + form + ")")).as(form)
+				.contains(LispNames.EVAL_MALFORMED)
+				.doesNotContain("%EVAL-ROW-DEFPACKAGE", "%EVAL-ROW-IN-PACKAGE");
 		}
+		assertThat(definitions("(eval '(push 1)) (eval '(defpackage :p))")).contains(LispNames.EVAL_MALFORMED,
+				"%EVAL-ROW-DEFPACKAGE");
 		assertThat(definitions("(eval (list 'push x))")).contains(LispNames.EVAL_MALFORMED);
 		for (String form : List.of("(push 1 x)", "(setf (car x) 1 (setf f) 2)", "(function (setf f))",
 				"(let () (pop x))", "(cond (x (incf y 2)))")) {
@@ -407,7 +413,7 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval (read))")).contains(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION,
 				LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA,
 				LispNames.EVAL_MALFORMED, LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_ROW_FLET,
-				"%EVAL-ROW-HANDLER-CASE");
+				"%EVAL-ROW-HANDLER-CASE", "%EVAL-ROW-DEFPACKAGE", "%EVAL-ROW-IN-PACKAGE");
 		// Sorted, whatever the process: a Set.copyOf iterates in an order of its own.
 		assertThat(definitions("(eval (read))")).filteredOn(name -> name.startsWith("%EVAL-SCOPED-"))
 			.containsExactly("%EVAL-SCOPED-DOLIST", "%EVAL-SCOPED-LET*", "%EVAL-SCOPED-LOCALLY");

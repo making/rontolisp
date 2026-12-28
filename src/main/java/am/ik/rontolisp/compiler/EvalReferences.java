@@ -80,17 +80,6 @@ import org.jspecify.annotations.Nullable;
 public final class EvalReferences {
 
 	/**
-	 * The directives {@code _eval} answers nil for instead of reporting an undefined
-	 * function: a file a run-time {@code load} reads may start with them, and packages
-	 * are resolved when a program compiles, so they have nothing to do. A program
-	 * carrying a directive's row (a package directive's,
-	 * {@code EvalMacroRows.DIRECTIVES}, or {@code declaim}'s, which makes a
-	 * {@code special} proclamation's names special) runs that instead.
-	 */
-	public static final List<String> UNPROCESSED_DIRECTIVES = List.of(LispNames.IN_PACKAGE, LispNames.DEFPACKAGE,
-			LispNames.DECLAIM);
-
-	/**
 	 * What a form read at run time cannot reach unless the program names it.
 	 * {@code sleep}: under {@code --component} its wrapper puts the whole module in async
 	 * mode. {@code load}: a reference keeps every library definition from the pruner, so
@@ -332,18 +321,9 @@ public final class EvalReferences {
 		}
 		Set<String> spelled = new TreeSet<>(user.spelled);
 		spelled.addAll(library.spelled);
-		Set<String> rowOperators = spelled;
-		if (readForms) {
-			rowOperators = new TreeSet<>(EvalMacroRows.operators());
-			for (String directive : EvalMacroRows.DIRECTIVES) {
-				if (spelled.contains(directive)) {
-					rowOperators.add(directive);
-				}
-			}
-		}
 		List<LispVal> macroRows = new ArrayList<>();
 		Map<String, String> macroRowNames = macroRows(macros, readForms, userForms, user, macroRows);
-		rowOperators = new TreeSet<>(rowOperators);
+		Set<String> rowOperators = new TreeSet<>(readForms ? EvalMacroRows.operators() : spelled);
 		rowOperators.addAll(user.spelled);
 		if (user.symbols.contains(LispNames.DEFUN) || library.symbols.contains(LispNames.DEFUN)) {
 			rowOperators.add(LispNames.DEFUN);

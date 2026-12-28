@@ -52,7 +52,6 @@ import am.ik.rontolisp.compiler.UncaughtReport;
 import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
 import am.ik.rontolisp.compiler.MarkerColonNames;
-import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.ToplevelStatements;
 import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
@@ -8164,9 +8163,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				.add(stringTable, LispNames.NTH)
 				.add(stringTable, LispNames.SETF)
 				.add(stringTable, LispNames.FUNCTION);
-			for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
-				offsetsBuilder.add(stringTable, directive);
-			}
 			List<String> evalForwarders = new ArrayList<>(fenvForwarders);
 			java.util.Collections.sort(evalForwarders);
 			for (String forwarded : evalForwarders) {
@@ -8187,8 +8183,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO),
 					functions.containsKey(LispNames.EVAL_SETF_FORM),
-					functions.containsKey(LispNames.EVAL_FUNCTION_NAMED), evalDirectiveRows(functions.keySet()),
-					runTimeDispatchers.keySet());
+					functions.containsKey(LispNames.EVAL_FUNCTION_NAMED), runTimeDispatchers.keySet());
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
 			}
@@ -12816,20 +12811,6 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param symbolBuilders whether the program contains a symbol builder
 	 * @return {@code true} when at least one defun name is reachable as a designator
 	 */
-	/**
-	 * The directives whose run-time macro rows the program carries instead of
-	 * {@code _eval}'s nil arm ({@link EvalReferences#UNPROCESSED_DIRECTIVES}).
-	 */
-	private static Set<String> evalDirectiveRows(Set<String> functions) {
-		Set<String> rows = new java.util.TreeSet<>();
-		for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
-			if (functions.contains(am.ik.rontolisp.macro.EvalMacroRows.rowName(directive))) {
-				rows.add(directive);
-			}
-		}
-		return rows;
-	}
-
 	private static boolean anyDefunNameSpelled(List<DefunDecl> defuns, Set<String> dispatchedNames,
 			Set<String> spelledLiterals, boolean symbolBuilders) {
 		boolean setfNamesBuilt = definesSetfNameMapper(defuns);

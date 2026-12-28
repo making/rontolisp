@@ -44375,6 +44375,7 @@ standalone:
       (print (eval (read-from-string "(cell-error-name (make-condition 'unbound-variable :name 'x))")))
       (print (eval (read-from-string "(handler-case (signal 'file-error :pathname \"p\") (file-error (c) (file-error-pathname c)))")))
       (print (hn-report (lambda () (eval (read-from-string "(error 'hn-no-such-condition)")))))
+      (print (hn-report (lambda () (eval (read-from-string "(in-package)")))))
       (print (eval (read-from-string "(list (string< \"a\" \"b\") (char-lessp #\\a #\\B) (digit-char 7) (subst 1 2 '(1 2 3)))")))
       (print (eval (read-from-string "(list (type-of 1) (logcount 7) (boole boole-and 6 3) (class-name (find-class 'integer)))")))
       (print (eval (read-from-string "(list (sort (list \"b\" \"a\") #'string<) (funcall (compile nil '(lambda (x) (+ x 1))) 1))")))
@@ -44409,6 +44410,7 @@ standalone:
       X
       "p"
       "The value HN-NO-SUCH-CONDITION is not of type CONDITION"
+      "IN-PACKAGE expects 1 argument, got 0"
       (0 T #\7 (1 1 3))
       (INTEGER 3 2 INTEGER)
       (("a" "b") 2)
@@ -44537,6 +44539,12 @@ standalone:
       ;; The package a form makes current is the printer's, a built-in one too.
       (defun rd-show () (prin1-to-string 'uiop:getenv))
       (print (list (rd "(let ((*package* (find-package \"UIOP\"))) (rd-show))") (rd-show)))
+      ;; A form makes a package, and makes it current.
+      (dolist (form '("(defpackage :rd-zz (:use :cl) (:export :twice))" "(in-package :rd-zz)"
+                      "(defun twice (x) (* 2 x))" "(list (package-name *package*) 'twice (twice 4))"
+                      "(in-package :cl-user)" "(rd-zz:twice 5)"))
+        (print (rd form)))
+      (print (list (rdc "(in-package :rd-none)") (rdc "(in-package)") (rdc "(defpackage)")))
     stdout: |
       T
       1.0
@@ -44576,6 +44584,13 @@ standalone:
       2
       (:OWN 1)
       ("GETENV" "UIOP/OS:GETENV")
+      :RD-ZZ
+      :RD-ZZ
+      TWICE
+      ("RD-ZZ" TWICE 8)
+      :CL-USER
+      10
+      ("No such package: RD-NONE" "IN-PACKAGE expects 1 argument, got 0" "DEFPACKAGE expects at least 1 argument, got 0")
   - name: eval-of-a-stream-operator-reaches-a-gray-stream
     source: |
       ;; Standalone: the corpus names every operator as a value, which routes them all, and
