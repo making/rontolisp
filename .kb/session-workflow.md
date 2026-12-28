@@ -99,12 +99,17 @@ keyvalue module's job, its two dependencies installed from the checkout, and so 
 `servlet-httpserver-spring-boot` (2026-12-13, `servlet-httpserver` installed from the checkout; not yet observed either), and `servlet-httpserver-spring-boot-starter-webmvc` (2026-12-14, both installed; `verify` in the place of the tests). Chosen over steps in `ci.yaml` `deploy:` because a
 change to one module runs only its workflow, each deploys after its own tests, and the move to
 repositories of their own (`.todo/l07`) takes the workflow file whole; the Vault, JDK and settings
-steps are repeated four times for that. The pom does the rest: the sources and javadoc jars are
-bound to `package`, `-Psign` binds `gpg:sign` to `verify`, so the job runs one lifecycle
-(`-Psign deploy`). `ci.yaml`'s goal list (`javadoc:jar source:jar package gpg:sign deploy`) cannot
-be reused: with `jar-no-fork` bound -- the sources jar the examples compile from -- the second
-lifecycle attaches it again and `maven-source-plugin` 3.3.1 fails (`We have duplicated artifacts
-attached`). Locally `-Psign -Dgpg.skip install` is that job minus the signature and the upload.
+steps are repeated four times for that. The pom does the rest, in one lifecycle (`-Psign deploy`):
+the sources and javadoc jars are bound to `package` (the core and the Maven plugin bind them in
+the `sign` profile, as no other build of theirs makes them), and `-Psign` binds `gpg:sign` to
+`verify`. Locally `-Psign -Dgpg.skip install` is that job minus the signature and the upload.
+
+**Never name goals before `deploy`** (`package gpg:sign deploy`): `deploy` is a second lifecycle, which
+builds the core's jar and exec jar again after they were signed (`version.properties` carries the
+time of the build). Measured 2026-12-28 on the list `ci.yaml` had: the `.asc` of neither jar verified
+against what was uploaded. A snapshot is never checked; Central refuses a release for it. With
+`jar-no-fork` bound the second lifecycle fails outright (`We have duplicated artifacts attached`).
+
 No order is enforced between the four: the keyvalue job installs its two dependencies from the
 checkout, and the snapshot upload looks at no dependency.
 

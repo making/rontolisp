@@ -58,8 +58,7 @@
 	<scm>
 		<url>https://github.com/making/rontolisp</url>
 		<connection>scm:git:git@github.com:making/rontolisp.git</connection>
-		<developerConnection>scm:git:git@github.com:making/rontolisp.git
-		</developerConnection>
+		<developerConnection>scm:git:git@github.com:making/rontolisp.git</developerConnection>
 	</scm>
 	<url>https://github.com/making/rontolisp</url>
 
@@ -876,6 +875,57 @@ sourceDigest=${rontolisp.source.digest}
 										<echo message="Serve it: cd web/dist &amp;&amp; jwebserver -p 8000"/>
 									</target>
 								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<!-- What Maven Central requires beside the jar: the sources, the javadoc and the
+		     signatures, made by the deploy with the key it imports (-Psign deploy
+		     -Dgpg.passphrase=...). One lifecycle signs what it deploys: goals named one by
+		     one before `deploy` sign jars that `deploy` then builds again. -->
+		<profile>
+			<id>sign</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-source-plugin</artifactId>
+						<version>3.3.1</version>
+						<executions>
+							<execution>
+								<id>attach-sources</id>
+								<goals>
+									<goal>jar-no-fork</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-javadoc-plugin</artifactId>
+						<version>3.12.0</version>
+						<executions>
+							<execution>
+								<id>attach-javadocs</id>
+								<goals>
+									<goal>jar</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-gpg-plugin</artifactId>
+						<version>3.0.1</version>
+						<executions>
+							<execution>
+								<id>sign-artifacts</id>
+								<phase>verify</phase>
+								<goals>
+									<goal>sign</goal>
+								</goals>
 							</execution>
 						</executions>
 					</plugin>

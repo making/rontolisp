@@ -999,7 +999,8 @@ jobs:
               "password": "${{ steps.secrets.outputs.KAGAMI_PUBLISH_TOKEN }}"
           }]
     # On the wrapper's Maven like every other job, not the runner's /usr/bin/mvn: a
-    # runner image update must not change the Maven that publishes.
+    # runner image update must not change the Maven that publishes. -Psign attaches the
+    # sources and the javadoc and signs them all, in the lifecycle that deploys them.
     - name: Deploy
       env:
         # An empty value means publish directly to Maven Central instead of Kagami.
@@ -1010,17 +1011,8 @@ jobs:
         if [ -z "${KAGAMI_URL:-}" ]; then
           unset KAGAMI_URL
         fi
-        set -e
-        ./mvnw -V \
-            generate-sources \
-            javadoc:jar \
-            source:jar \
-            package \
-            org.apache.maven.plugins:maven-gpg-plugin:3.0.1:sign \
-            deploy \
-            --no-transfer-progress \
-            -Dgpg.passphrase=${GPG_PASSPHRASE} \
-            -DskipTests=true
+        ./mvnw -V --no-transfer-progress -Psign deploy \
+            -Dgpg.passphrase="$GPG_PASSPHRASE" -DskipTests
     # The SHA-256 of each binary `release` publishes, as a resource of the plugin
     # (`CompilerBinary.PUBLISHED`, .kb/jvm-export.md): a platform whose build failed
     # has none, and the plugin downloads no binary for it.
@@ -1054,17 +1046,9 @@ jobs:
         if [ -z "${KAGAMI_URL:-}" ]; then
           unset KAGAMI_URL
         fi
-        set -e
-        ./mvnw -V -f rontolisp-maven-plugin/pom.xml \
+        ./mvnw -V --no-transfer-progress -f rontolisp-maven-plugin/pom.xml -Psign deploy \
             -Drontolisp.compilerDigests="$RUNNER_TEMP/compiler-digests" \
-            javadoc:jar \
-            source:jar \
-            package \
-            org.apache.maven.plugins:maven-gpg-plugin:3.0.1:sign \
-            deploy \
-            --no-transfer-progress \
-            -Dgpg.passphrase=${GPG_PASSPHRASE} \
-            -DskipTests=true
+            -Dgpg.passphrase="$GPG_PASSPHRASE" -DskipTests
     - name: Revoke token
       if: always()
       run: |
