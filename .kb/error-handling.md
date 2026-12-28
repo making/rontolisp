@@ -349,9 +349,11 @@ is IMPOSSIBILITY-based.
   hold in any other one. Not a `warn`'s datum, which has to be a warning.
   - Preview 1, raw / gzip -9 (2026-12-28), the variable unmarked -> marked: `(car 5)` caught, signalled again
     and printed 13,996 / 7,158 -> 10,934 / 5,208; `parse-integer` of a bad text 19,652 / 9,855 ->
-    16,391 / 7,702; `examples/clojure/macros.clj` 364,021 / 106,651 -> 335,640 / 98,672.
-  - Of the 442 signals of a computed datum in 279 Quicklisp projects 33 are of a handler's variable, in 18
-    projects, the only kind in 7.
+    16,391 / 7,702; `examples/clojure/macros.clj` 364,021 / 106,651 -> 335,640 / 98,672, with
+    `--optimize=size` 149,560 / 78,089 -> 139,972 / 71,571.
+  - Few programs have it: one of the size report's rows and the programs of `examples.yaml`
+    (`examples/jvm/cffi-sqlite.lisp`, through the cffi shim). Of the 442 signals of a computed datum in 279
+    Quicklisp projects 33 are of a handler's variable, in 18 projects, the only kind in 7.
   - Pins: `HeldConditionsTest`, `ClojureLibraryTest#aConditionTheLibrarySignalsIsMarkedAsOne`, ci-spec
     `a-handler-signals-the-condition-it-holds-again`.
 - **A type that is tested for is no designator**: `error` in the quoted type of a `typep` or a `subtypep`
@@ -387,7 +389,8 @@ is IMPOSSIBILITY-based.
   2026-12-28). Of the 35 rows of the size report 13 compiled the dispatch, 11 of them for such a name alone,
   in lack's backtrace printer; of the 180 programs of `examples.yaml` 29, 8 for a name alone. The Workers
   keep the bytes they had but for some tens (hello-clack 164,620 -> 164,612, spring-di the same): the tree
-  shaker had dropped a dispatch nothing calls. Pin: `LispMacroExpanderTest#aNameThatIsNoCallIsScannedAsAnyOther`.
+  shaker had dropped a dispatch nothing calls. No row grows with the pack off; with it (`WasmDataPack`) a row
+  may by some tens (dog-fetcher +76). Pin: `LispMacroExpanderTest#aNameThatIsNoCallIsScannedAsAnyOther`.
 
 ## The routing gate asks whether a condition can be NAMED
 `mayCreateConditions` cannot prove the body will not signal -- the handler prologue synthesizes a
