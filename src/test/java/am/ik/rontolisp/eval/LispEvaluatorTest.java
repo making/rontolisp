@@ -8453,23 +8453,6 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void evalCaseKeyListSymbolsResolveLikeQuotedData() {
-		// A clause KEY LIST's symbols must resolve against the reading package like a
-		// lone-symbol key does, or a key never matches an imported symbol: sxql's
-		// define-op dispatches (ecase struct-type ((unary-op ...) ...)) at macro
-		// time where struct-type holds SXQL/SQL-TYPE:UNARY-OP.
-		assertThat(evalMulti("""
-				(defpackage #:ckl-home (:use #:cl) (:export #:aa #:bb))
-				(defpackage #:ckl-user (:use #:cl) (:import-from #:ckl-home #:aa #:bb))
-				(in-package #:ckl-user)
-				(defmacro ckl-m (x)
-				  `(quote ,(ecase x ((aa) 1) ((bb) 2))))
-				(in-package #:cl-user)
-				(list (ckl-user::ckl-m ckl-home:aa) (ckl-user::ckl-m ckl-home:bb))
-				""").print()).isEqualTo("(1 2)");
-	}
-
-	@Test
 	void evalSubtypepWalksStructIncludeChainsAndDeftypes() {
 		// subtypep answers struct :include ancestry (sxql's (subtypep type
 		// 'multiple-allowed-clause) gates whether a second where/join clause merges
@@ -25322,15 +25305,6 @@ class LispEvaluatorTest {
 				  (funcall #'rontolisp:widen-float-bits bits :float16 dst)
 				  (aref dst 0))
 				""").print()).isEqualTo("1.0");
-	}
-
-	@Test
-	void ecaseMatchesAPackageQualifiedClauseKeyAgainstQuotedData() {
-		assertThat(evalMulti("""
-				(defpackage #:casepkg (:use #:cl))
-				(in-package #:casepkg)
-				(ecase 'toplevel (toplevel :matched) (:other :no))
-				""").print()).isEqualTo(":MATCHED");
 	}
 
 	@Test

@@ -1543,7 +1543,7 @@ final class ConstantCaseArmPruner {
 
 		private static boolean isCaseDefaultHead(LispVal head) {
 			return head instanceof LispTrue || head instanceof LispSymbol sym
-					&& ("T".equals(sym.name()) || LispNames.OTHERWISE.equals(sym.memberName()));
+					&& ("T".equals(sym.name()) || LispNames.OTHERWISE.equals(sym.name()));
 		}
 
 		/** The eql-comparable constants of one case-clause head (a key or a key list). */

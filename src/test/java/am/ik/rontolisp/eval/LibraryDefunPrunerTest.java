@@ -1054,6 +1054,16 @@ class LibraryDefunPrunerTest {
 				"""));
 		assertThat(memberNames(program)).contains("MAKE-FAST").doesNotContain("MAKE-SLOW");
 		assertThat(survivingPrintOf(program, "MAKE-THING")).contains(":FAST").contains("ERROR").doesNotContain(":SLOW");
+		// The otherwise of a package using no cl is a key like any other, so KIND
+		// answers nil too and its caller's arm of nil stays.
+		assertThat(survivingPrintOf(systemPruned("(asdf:load-system :demo) (print (demo:used 'demo::fast))",
+				Map.of("demo.asd", "(defsystem :demo :components ((:file \"demo\")))", "demo.lisp", """
+						(defpackage :demo (:use) (:export :used))
+						(in-package :demo)
+						(cl:defun kind (format) (cl:case format (slow 1) (otherwise 2)))
+						(cl:defun used (format) (cl:case (kind format) (2 :two) ((cl:nil) :none)))
+						""")), "USED"))
+			.contains(":NONE");
 	}
 
 	@Test

@@ -900,19 +900,7 @@ public final class LispMacroExpander {
 	private static LispVal makeCaseEq(LispVal var, LispVal key) {
 		// case keys are compared with eql (the Common Lisp default), so numeric keys
 		// match by value.
-		LispVal quoted = listToCons(List.of(ReaderSymbols.QUOTE, key));
-		LispVal test = listToCons(List.of(new LispSymbol(LispNames.EQL), var, quoted));
-		// A bare symbol key is package-qualified by the resolver, while quoted data
-		// (the usual source of the runtime value) is not; symbols compare by name, so
-		// the qualified key alone would never match. Accept the plain spelling too.
-		if (key instanceof LispSymbol keySym && keySym.qualifiedName() != null && !keySym.name().startsWith(":")) {
-			PackageRegistry.QualifiedName qn = keySym.qualifiedName();
-			LispVal plainQuoted = listToCons(
-					List.of(ReaderSymbols.QUOTE, new LispSymbol(java.util.Objects.requireNonNull(qn).member())));
-			LispVal plainTest = listToCons(List.of(new LispSymbol(LispNames.EQL), var, plainQuoted));
-			return listToCons(List.of(new LispSymbol(LispNames.OR), test, plainTest));
-		}
-		return test;
+		return listToCons(List.of(new LispSymbol(LispNames.EQL), var, listToCons(List.of(ReaderSymbols.QUOTE, key))));
 	}
 
 	/**

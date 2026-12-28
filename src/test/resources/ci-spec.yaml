@@ -3866,6 +3866,15 @@ cases:
       (print (typecase nil (nil :nil-clause) (null :null-clause) (t :other)))
       (print (handler-case (ecase nil (nil :matched)) (error (e) :ecase-signalled)))
       (print (handler-case (etypecase nil (nil :matched)) (error (e) :etypecase-signalled)))
+      ;; A key is the symbol its package reads, which cl-user's of that name is not.
+      (defpackage :ci-case (:use :cl))
+      (in-package :ci-case)
+      (print (list (case 'foo (foo :own) (t :other))
+                   (case 'cl-user::foo (foo :own) (t :other))
+                   (case 'cl-user::foo ((foo bar) :own) (cl-user::foo :user))
+                   (ecase 'foo ((bar foo) :own) (cl-user::foo :user))
+                   (handler-case (ecase 'cl-user::bar (bar :own)) (error () :signalled))))
+      (in-package :cl-user)
     expected: |
       TWO
       SMALL
@@ -3876,6 +3885,7 @@ cases:
       :NULL-CLAUSE
       :ECASE-SIGNALLED
       :ETYPECASE-SIGNALLED
+      (:OWN :OTHER :USER :OWN :SIGNALLED)
   - name: type-conversion-float
     sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
@@ -4622,7 +4632,8 @@ cases:
       (cl:defun ci-ahead (x) (second x))
       (cl:defun second (x) (cl:list :own x))
       (cl:print (cl:list (ci-ahead 9) (cl:funcall #'second 10) (cl:funcall 'second 11) (cl:second '(12 13))))
-      (cl:defparameter *identity* (cl:list (cl:eq 'second 'cl:second) (cl:package-name (cl:symbol-package 'second))))
+      (cl:defparameter *identity* (cl:list (cl:eq 'second 'cl:second) (cl:package-name (cl:symbol-package 'second))
+                                           (cl:case 'cl:second (second :own) (cl:second :cl))))
       (cl:defvar list 14)
       (cl:defmacro when (x) (cl:list 'cl:quote x))
       (cl:defstruct caar a)
@@ -4672,7 +4683,7 @@ cases:
       (14 Y 15 (:MIN 16) (:REST 17))
       ((:NIL 25) 26 T COMMON-LISP:NIL COMMON-LISP:T)
       (NIL (8) 2)
-      (NIL "CI-NOCL")
+      (NIL "CI-NOCL" :CL)
       (18 NIL 20)
       (NIL T)
       ((:OWN 22) (:REST 23) 24 CI-NOCL::LIST)

@@ -543,6 +543,15 @@ it reads as the current package's (`'#.(vector 'cl-user::foo)` under `P` holds `
 `#.` built with fill pointer/displacement/`:adjustable` is left alone. A real intern table removes
 the question.
 
+**A `case`/`ecase`/`ccase` key is such a datum** (`resolveCaseKeys`) and `eql` is the whole test
+(`LispMacroExpander.makeCaseEq`; SBCL agrees): under `P` a key `foo` is not `cl-user::foo`; where `P` uses
+no `cl`, its `car` is not `cl:car` and its `otherwise` no default clause. A lowering or Java that hands
+Lisp of a package a symbol to dispatch on spells it as the keys read. None does (2026-12-28): one `case`
+of the bundled Lisp has symbol keys, all `cl`'s (`closer-mop::%built-in-prototype`), and the front ends
+build theirs over integers and Scheme's mangled names. Pinned by ci-spec `case`,
+`a-standard-name-read-in-a-package-using-no-cl-is-its-own`, `sxql-enablement-language-group` (a key list
+as a macro runs), `LibraryDefunPrunerTest#aCaseArmNoCallerConstantCanReachIsFoldedAndItsTreeWithIt`.
+
 A `cl` symbol quoted in a package without `cl` is the package's own; a quoted `*package*` is the
 SYMBOL. ONE exemption (`inHostFacingData`): a `wasm-import`/`wasm-export` directive's options, while
 its quoted NAME is resolved like a defun name (`resolveWasmDirective`, `.kb/wasm-import.md`).
