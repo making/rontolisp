@@ -305,7 +305,8 @@ final class WasmFunctionCells {
 	/**
 	 * One segment of {@code _fc_publish(off, binding)}: the cell of the name at
 	 * {@code off}, if it has one, holds the binding. Run only when a binding is made or
-	 * dropped.
+	 * dropped, so the rows behind the one that matched run too: a return in each took a
+	 * quarter of its bytes.
 	 * @param rows the segment's offsets, each with its global
 	 * @param next the next segment's index, or -1 at the last
 	 */
@@ -323,9 +324,6 @@ final class WasmFunctionCells {
 			get(w, BINDING);
 			w.write(Instruction.SET_GLOBAL);
 			w.writeUnsignedLeb128(row.getValue());
-			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ);
-			w.write(Instruction.RETURN);
 			w.write(Instruction.END);
 		}
 		if (next >= 0) {

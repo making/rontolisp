@@ -422,14 +422,16 @@ interpreter's bindings always were this).
   implementation name (`ImplementationNames`) only where the program's own values spell it, not where
   a package walk's table does, which lists every one as an internal of `cl` (188 cells of hello-clack,
   10,439 raw / 3,262 `gzip -9`, 2026-12-25). Never a method body or a forwarder. A cell costs the
-  module a publish row (20 B), a global (5 B) and, where a call goes through it, an entry (19 B and
+  module a publish row (15 B), a global (5 B) and, where a call goes through it, an entry (19 B and
   up). A name assembled from computed pieces is the `RuntimeNameProducers`
   carve-out. A generic
   on a lowered built-in is reached through its dispatcher's cell, a literal write too
   (`namespaceCells`/`functionCells` hold both spellings; `.kb/clos.md`, "A user method on a BUILT-IN
   name").
 - **The cell** holds nil while `_fenv`/`GLOBAL_FENV` has no binding of the name, the binding once it
-  has: the alist stays what the program wrote, and only MAKING a binding publishes (once per name).
+  has: the alist stays what the program wrote, and only MAKING a binding publishes (once per name), so
+  wasm's `_fc_publish` runs every row: a return in each was 4,609 raw / 1,421 `gzip -9` of
+  hello-ningle (830 rows, 2026-12-28).
   JVM `_fc$name` is volatile only where another thread runs Lisp (`lispOnOtherThreads`).
 - **The read**: a call by name goes through the function's named entry: the function while the cell
   is nil, else `_apply` of the binding. A function value keeps its code, so a wrapper's `old` runs the
