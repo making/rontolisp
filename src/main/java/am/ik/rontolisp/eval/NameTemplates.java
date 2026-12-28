@@ -32,7 +32,10 @@ import am.ik.rontolisp.macro.SymbolCensus;
  * another value, and one with some of its characters replaced as either character: lack's
  * {@code (format nil "*~A*" (substitute-if #\- .. package-name))} over
  * {@code "LACK/MIDDLEWARE/..."} spells a {@code *LACK-MIDDLEWARE-...*}, not every name
- * between two stars. A function such a string is handed to is taken not to write into it.
+ * between two stars. A string put in one case is read in that case: rove's
+ * {@code (string-upcase (format nil "~A-~A" style '#:reporter))} spells some
+ * {@code ...-REPORTER}. A function such a string is handed to is taken not to write into
+ * it.
  */
 final class NameTemplates {
 
@@ -158,12 +161,10 @@ final class NameTemplates {
 	}
 
 	private static @Nullable Pattern template(LispCons call, Map<String, List<String>> variables) {
-		if (!(call.cdr() instanceof LispCons arguments) || !(arguments.car() instanceof LispCons assembly)
-				|| !(assembly.car() instanceof LispSymbol op) || !LispNames.CONCATENATE.equals(op.unqualifiedName())
-						&& !LispNames.FORMAT.equals(op.unqualifiedName())) {
+		if (!(call.cdr() instanceof LispCons arguments) || !isAssembly(arguments.car())) {
 			return null;
 		}
-		List<String> text = text(assembly, variables);
+		List<String> text = text(arguments.car(), variables);
 		if (text == null) {
 			return null;
 		}
@@ -174,10 +175,25 @@ final class NameTemplates {
 				continue;
 			}
 			regex.append("(?:");
-			characters.codePoints().forEach(c -> regex.append(Pattern.quote(Character.toString(c))).append('|'));
+			characters.codePoints()
+				.distinct()
+				.forEach(c -> regex.append(Pattern.quote(Character.toString(c))).append('|'));
 			regex.setCharAt(regex.length() - 1, ')');
 		}
 		return Pattern.compile(regex.toString(), Pattern.DOTALL);
+	}
+
+	/** Whether the form puts a string together, in whatever case it is then written. */
+	private static boolean isAssembly(LispVal form) {
+		if (!(form instanceof LispCons call) || !(call.car() instanceof LispSymbol op)) {
+			return false;
+		}
+		return switch (op.unqualifiedName()) {
+			case LispNames.CONCATENATE, LispNames.FORMAT -> true;
+			case LispNames.STRING_UPCASE, LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE ->
+				call.cdr() instanceof LispCons arguments && isAssembly(arguments.car());
+			default -> false;
+		};
 	}
 
 	/**
@@ -186,9 +202,7 @@ final class NameTemplates {
 	 */
 	private static @Nullable List<String> text(LispVal form, Map<String, List<String>> variables) {
 		if (form instanceof LispString string) {
-			List<String> text = new ArrayList<>();
-			string.value().codePoints().forEach(c -> text.add(Character.toString(c)));
-			return text;
+			return characters(string.value());
 		}
 		if (form instanceof LispSymbol variable) {
 			return variables.get(variable.name());
@@ -215,13 +229,51 @@ final class NameTemplates {
 				String character = Character.toString(put.codePoint());
 				yield text.stream().map(at -> at.equals(HOLE) ? at : at + character).toList();
 			}
+			case LispNames.STRING_UPCASE, LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE -> {
+				List<String> text = parts.size() > 1 ? text(parts.get(1), variables) : null;
+				if (text == null) {
+					yield null;
+				}
+				boolean upper = !LispNames.STRING_DOWNCASE.equals(op.unqualifiedName());
+				boolean lower = !LispNames.STRING_UPCASE.equals(op.unqualifiedName());
+				// The bounds leave the characters outside them as they are.
+				yield inCase(text, upper, lower, parts.size() > 2);
+			}
 			default -> null;
 		};
+	}
+
+	/** The text with each character in the cases asked for: its own, upper and lower. */
+	private static List<String> inCase(List<String> text, boolean upper, boolean lower, boolean own) {
+		return text.stream().map(at -> {
+			StringBuilder characters = new StringBuilder(own ? at : "");
+			at.codePoints().forEach(c -> {
+				if (upper) {
+					characters.appendCodePoint(Character.toUpperCase(c));
+				}
+				if (lower) {
+					characters.appendCodePoint(Character.toLowerCase(c));
+				}
+			});
+			return characters.toString();
+		}).toList();
 	}
 
 	private static List<String> textOrHole(LispVal piece, Map<String, List<String>> variables) {
 		List<String> text = text(piece, variables);
 		return text != null ? text : List.of(HOLE);
+	}
+
+	/** What {@code ~A} writes: a symbol's name, in the case {@code *print-case*} says. */
+	private static List<String> printed(LispVal argument, Map<String, List<String>> variables) {
+		LispVal datum = argument instanceof LispCons quoted && quoted.car() instanceof LispSymbol op
+				&& LispNames.isQuote(op.name()) && quoted.cdr() instanceof LispCons cell ? cell.car() : argument;
+		return datum instanceof LispSymbol symbol && (datum != argument || symbol.isKeyword())
+				? inCase(characters(symbol.memberName()), true, true, true) : textOrHole(argument, variables);
+	}
+
+	private static List<String> characters(String string) {
+		return string.codePoints().mapToObj(Character::toString).toList();
 	}
 
 	private static @Nullable List<String> known(List<String> text) {
@@ -259,7 +311,7 @@ final class NameTemplates {
 				text.add("~");
 			}
 			else if (j == i + 1 && (directive == 'A' || directive == 'a') && argument < arguments.size()) {
-				text.addAll(textOrHole(arguments.get(argument++), variables));
+				text.addAll(printed(arguments.get(argument++), variables));
 			}
 			else {
 				text.add(HOLE);

@@ -283,7 +283,11 @@ macro expanded there, so:
   through the `let` naming it (the variable neither assigned nor bound again nor special,
   `ChangedVariables`, and no form of the scope writes into a sequence or a place) and a `substitute` of
   a literal character as either character: lack's `find-middleware` keeps `*LACK-MIDDLEWARE-...*`, not
-  every third-party `*...*`. **Trap: a function handed the string is taken not to write into it.**
+  every third-party `*...*`. A quoted symbol or keyword under `~A` is its name, and a
+  `string-upcase`/`-downcase`/`-capitalize` around the assembly puts the pieces in that case (2026-12-28):
+  rove's `(intern (string-upcase (format nil "~A-~A" style '#:reporter)))` keeps `...-REPORTER`; it was no
+  template before, and the classes were gone at run time. **Trap: a function handed the string is taken
+  not to write into it.**
 - **Re-evaluation triggers**: a whole forged name staged through a variable
   (`(let ((n (concatenate ..))) (intern n))`) is no template; a string-assembly other than `concatenate`/`format nil` (`uiop:strcat`) needs
   its own arm; the `let`-over-`defmethod` root is the residual anchor on the cl-ppcre
