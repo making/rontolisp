@@ -2,7 +2,7 @@
 
 **Invariant: `eval/DistClient` is the ONLY thing that downloads a system, and it downloads
 from a LIST of Quicklisp-format distributions rather than from Quicklisp.**
-`LispEvaluator.quickload` and `LoadInliner.downloadQuicklisp` (`Ctx.dists`) call
+`LispEvaluator.locateAsd` and `LoadInliner.locateAsd` (`Ctx.dists`) call
 `ensureAvailable(system)` for `.asd` directories; the rest is `.kb/asdf.md`.
 
 Format, not vendor: distinfo (`name:`, `system-index-url:`, `release-index-url:`) ->
@@ -20,16 +20,22 @@ Format, not vendor: distinfo (`name:`, `system-index-url:`, `release-index-url:`
   Quicklisp installs first UNLESS the spec list names it (`distNameOrNull`) — the whole
   ordering API. No `ql-dist:preference`.
 
-## A dependency the index does not name
-`systems.txt` names a dependency by its PRIMARY system (cl-smtp's `frugal-uuid/non-frugal` is
-listed as `frugal-uuid`), so `collectProjects` misses what a secondary system needs
-(`ironclad/prngs`). Quicklisp's client installs such a system when ASDF reports it missing; here
-`LispEvaluator.locateAsd` / `LoadInliner.locateAsd` catch `AsdfSystems.SystemNotFoundException`
-WHILE A `ql:quickload` LOADS (`quickloadDepth`), `ensureAvailable` the name and locate again. A
-plain `asdf:load-system` never downloads. Pinned by the `secondaryDependencyDist` fixture
-(`LispEvaluatorQuicklispTest.quickloadDownloadsAndLoadsASystem`,
-`LoadInlinerTest.quickloadProgramCompilesAndRunsOnJvm`). Not over-approximated in
-`collectProjects` (every `P/...` entry's deps): that downloads each primary's test frameworks.
+## What is downloaded: what the search does not find
+**`ql:quickload` is `asdf:load-system` with `quickloadDepth` up**, and only then do the two
+`locateAsd` answer a missing `.asd` by `ensureAvailable` of the name and a second search. A plain
+`asdf:load-system` never downloads. So, as with Quicklisp's client:
+- a system the search finds needs no dist: a project of its own, listed in none (rove's
+  `run-system` quickloads the test system it runs, from the 2026-12-26 dist on), and with
+  everything on the search path no request at all;
+- a dependency the index does not name is found when the load first asks: `systems.txt` names one
+  by its PRIMARY system (cl-smtp's `frugal-uuid/non-frugal` is listed as `frugal-uuid`), so
+  `collectProjects` misses what a secondary system needs (`ironclad/prngs`). Not
+  over-approximated there (every `P/...` entry's deps): that downloads each primary's test
+  frameworks.
+
+Pinned over the `secondaryDependencyDist` and `localProject` fixtures by
+`LispEvaluatorQuicklispTest.quickloadDownloadsWhatTheSearchDoesNotFind` and
+`LoadInlinerTest.quickloadProgramCompilesAndRunsOnJvm`.
 
 ## What a release contributes
 - **Only the `.asd` files its dist index NAMES** (`releases.txt`'s trailing `file...`

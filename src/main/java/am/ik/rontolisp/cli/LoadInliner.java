@@ -744,16 +744,9 @@ public final class LoadInliner {
 			List<String> quickloadNames = quickloadNames(form);
 			if (quickloadNames != null) {
 				for (String name : quickloadNames) {
-					// Download the system (and its dependencies) into the cache, register
-					// the extracted .asd directories on the search path, then splice it
-					// in
-					// exactly like asdf:load-system -- so the JVM/WASM compilers see the
-					// component files natively and the runtime never fetches. A built-in
-					// system (e.g. "usocket") skips the download; spliceSystem satisfies
-					// it from the embedded library.
-					if (!BuiltinSystems.isBuiltin(name)) {
-						downloadQuicklisp(name, ctx);
-					}
+					// Splice the system exactly like asdf:load-system, downloading what
+					// the search does not find (locateAsd) -- so the JVM/WASM compilers
+					// see the component files natively and the runtime never fetches.
 					ctx.quickloadDepth().incrementAndGet();
 					try {
 						spliceSystem(name, out, ctx, baseDir);
