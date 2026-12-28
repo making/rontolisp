@@ -28,9 +28,7 @@ final class JvmApplyCompiler {
 		// PHYSICAL direct call: the runtime argument list is built once, the required
 		// parameters are car/cdr-walked out of it and a variadic target's trailing
 		// rest parameter takes the remaining tail verbatim (a plain direct call would
-		// re-bundle it). This bypasses _apply, whose per-arity dispatch stops at
-		// MAX_CALLABLE_ARITY (a variadic CLOS dispatcher forwarding 8+ apply
-		// arguments silently yielded nil there).
+		// re-bundle it). This bypasses _apply and its dispatch over every function.
 		String target = n >= 3 ? am.ik.rontolisp.macro.LispMacroExpander.applyLiteralTargetName(args.get(1)) : null;
 		if (target != null) {
 			JvmLispCompiler.FunctionInfo fi = ctx.functions.get(target);

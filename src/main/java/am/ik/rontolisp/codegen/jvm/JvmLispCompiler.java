@@ -31,6 +31,7 @@ import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.RuntimeNameProducers;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.macro.CompiledAheadSite;
+import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispAsync;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
@@ -2765,9 +2766,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (usesEval) {
-			// The entry, which the eval runtime finds by name, then the segments of its
-			// name dispatch, which only it and the macro table call.
-			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames);
+			// The entry, which the eval runtime finds by name, then what finds the
+			// function's name, which only it and the macro table call.
+			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, true);
 			for (int i = 0; i < evalSetfRuntime.size(); i++) {
 				inject(evalSetfRuntime.get(i), defuns, injectedForms, specialVars);
 				if (i > 0) {
@@ -3044,11 +3045,6 @@ public final class JvmLispCompiler implements LispCompiler {
 			am.ik.rontolisp.DeclaredArityReport declared = am.ik.rontolisp.DeclaredArityReport.of(defun.bodyExprs);
 			if (declared != null) {
 				arityOperators.declare(defun.name, declared);
-			}
-		}
-		if (usesEval) {
-			for (int arity = 0; arity <= JvmEvalRuntimeBuilder.MAX_CALLABLE_ARITY; arity++) {
-				indirectCallArities.add(arity);
 			}
 		}
 		// _async_run applies the body thunk through the arity-0 dispatcher and _await
@@ -4347,11 +4343,6 @@ public final class JvmLispCompiler implements LispCompiler {
 			MethodRefEntry storeRef = cp.methodRef(thisClass, storeName, storeDesc);
 			MethodRefEntry envLookupRef = cp.methodRef(thisClass, envLookupName, envLookupDesc);
 			MethodRefEntry lookupRef = cp.methodRef(thisClass, lookupName, lookupDesc);
-			MethodRefEntry[] invoke = new MethodRefEntry[JvmEvalRuntimeBuilder.MAX_CALLABLE_ARITY + 1];
-			for (int n = 0; n <= JvmEvalRuntimeBuilder.MAX_CALLABLE_ARITY; n++) {
-				invoke[n] = cp.methodRef(thisClass, JvmRuntimeBuilder.dispatcherName(n, false),
-						JvmRuntimeBuilder.dispatcherDesc(n, false));
-			}
 			// _invoke_v(funcval, argList, depth): the spread dispatcher _apply hands the
 			// whole argument list to (see JvmRuntimeBuilder.buildDispatchMethods).
 			MethodRefEntry invokeSpread = cp.methodRef(thisClass, JvmRuntimeBuilder.dispatcherName(0, true),
@@ -4367,7 +4358,6 @@ public final class JvmLispCompiler implements LispCompiler {
 				.stringClass(stringClass)
 				.integerValueOf(integerValueOf)
 				.integerValue(integerValue)
-				.longValueOf(longValueOf)
 				.longValue(longValue)
 				.stringCharAt(stringCharAt)
 				.stringLength(stringLengthRef)
@@ -4385,7 +4375,6 @@ public final class JvmLispCompiler implements LispCompiler {
 				.notFnRef(cp.methodRef(thisClass, JvmRuntimeBuilder.NOT_FN_NAME, JvmRuntimeBuilder.NOT_FN_DESC))
 				.genvField(genvField)
 				.fenvField(fenvField)
-				.invoke(invoke)
 				.invokeSpread(invokeSpread)
 				.functions(functions)
 				// _arityChk comes with _apply (reportsCount below), and only then does
@@ -7444,11 +7433,12 @@ public final class JvmLispCompiler implements LispCompiler {
 	/**
 	 * The names a run can hand {@code _lookup} though no constant of the program spells
 	 * them: every one under late binding, and under a data evaluator every one the
-	 * program can know ({@link DesignatorSpellings#arrivesUnspelled}).
+	 * program can know ({@link DesignatorSpellings#arrivesUnspelled}) and what the eval
+	 * runtime itself asks for ({@link EvalMacroRows#ENTRIES}).
 	 */
 	private Predicate<String> arrivesUnspelled(boolean anyNameResolvable) {
-		return name -> this.dynamic
-				|| anyNameResolvable && DesignatorSpellings.arrivesUnspelled(name, this.writtenInternals);
+		return name -> this.dynamic || anyNameResolvable && (EvalMacroRows.ENTRIES.contains(name)
+				|| DesignatorSpellings.arrivesUnspelled(name, this.writtenInternals));
 	}
 
 	/**

@@ -512,6 +512,12 @@ final class WasmSymbolApiCompiler {
 	 */
 	static void compileSetfFunctionSymbol(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> parts = requireArgs(cons, LispNames.SETF_FUNCTION_SYMBOL_INTERNAL);
+		LispVal shared = ctx.functions.containsKey(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME)
+				? LispMacroExpander.sharedSetfFunctionSymbol(cons) : null;
+		if (shared != null) {
+			WasmExprCompiler.compileExpr(shared, ctx);
+			return;
+		}
 		byte[] prefix = ClosRegistry.SETF_FUNCTION_PREFIX.getBytes(java.nio.charset.StandardCharsets.UTF_8);
 		int frame = ctx.placesTakeOther ? 1 : 0;
 		// The place's bytes after the prefix (_str_to_mem grows the memory to hold

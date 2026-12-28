@@ -65,6 +65,7 @@ import am.ik.rontolisp.compiler.ConcatenateForms;
 import am.ik.rontolisp.compiler.MutableStringProducers;
 import am.ik.rontolisp.compiler.CrossLambdaExitLowering;
 import am.ik.rontolisp.compiler.DesignatorSpellings;
+import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.FetchResponseShape;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.rontolisp.compiler.FunctionNameUses;
@@ -5452,15 +5453,23 @@ public final class WasmLispCompiler implements LispCompiler {
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (evalRunsForms) {
-			// The entry, which the eval runtime finds by name, then the segments of its
-			// name dispatch, which only it and the macro table call.
-			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames);
+			// The entry, which the eval runtime finds by name, then what finds the
+			// function's name, which only it and the macro table call.
+			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, usesIntern);
 			for (int i = 0; i < evalSetfRuntime.size(); i++) {
 				inject(evalSetfRuntime.get(i), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 				if (i > 0) {
 					callOnlyRuntimes.add(defuns.getLast().name);
 				}
 			}
+		}
+		// The symbol a (setf name) function is stored under, made by one function where
+		// the program makes two: the evaluator's defun makes one.
+		if (usesIntern && LispMacroExpander.setfFunctionSymbolSites(program)
+				+ LispMacroExpander.setfFunctionSymbolSites(injectedForms) + (evalRunsForms ? 1 : 0) >= 2) {
+			inject(LispMacroExpander.setfFunctionSymbolWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
+					specialVars);
+			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		// The specials only a binding or an assignment gives a value
 		// (SpecialVarCollector.collectValueless): _start seeds their module global with
@@ -7999,7 +8008,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// differ in bytes (the wit-import byte-identity pins).
 		List<RegistryRow> registryRows = new ArrayList<>();
 		final RowSpellings rowSpellings = new RowSpellings(this.dynamic || nameResolvable, arrivesUnspelled,
-				nameProducers(functions, valueMakers), symbolBuilders,
+				nameProducers(functions), symbolBuilders,
 				(this.dynamic || nameResolvable || symbolBuilders) && settled.nameAsGiven.get(),
 				definesSetfNameMapper(defuns), spelledLiterals, this.writtenInternals, runTimeDispatchers);
 		int registryStart = -1;
@@ -8064,23 +8073,25 @@ public final class WasmLispCompiler implements LispCompiler {
 		// nameLen} row per defun whose funcId MATERIALIZES as a callable value
 		// (valueFuncIds) -- printing names VALUES, never call targets -- EXCEPT that
 		// a runtime-resolved designator boxes a funcId no compile-time gate can
-		// predict: when the program boxes (usesRuntimeFunctionBox) the
-		// table covers every DISPATCHABLE defun instead, so the boxed value prints
-		// its registered name. The number is the funcId here (a defun's index);
-		// narrowLadders tells the names of the values left again, over the numbers
-		// those are given (WasmFunctionNames). _fun_name alone reads the table, and each
-		// name nothing else reads joins the droppable ranges DECIDED BY IT (see
-		// addFunName and shakeableRanges): it reaches the names only through words inside
-		// the table, a citation the constant scan cannot follow, so table and names live
-		// and fall together with _fun_name (.kb/optimize-dead-code-elimination.md). A
-		// hello-shaped program whose internal #'identity/#'eql values are
-		// dead-code-eliminated keeps NEITHER. The placement
-		// is unaligned (appendUnaligned): an alignment pad here
-		// would charge a quoted u16/u8 vector's next element for the pad it shifts,
-		// breaking the per-element cost pin
+		// predict: when the program boxes (usesRuntimeFunctionBox) or can evaluate a
+		// (function name), the table covers every DISPATCHABLE defun instead, so the
+		// boxed value prints its registered name. The number is the funcId here (a
+		// defun's index); narrowLadders tells the names of the values left again, over
+		// the numbers those are given (WasmFunctionNames). _fun_name alone reads the
+		// table, and each name nothing else reads joins the droppable ranges DECIDED BY
+		// IT (see addFunName and shakeableRanges): it reaches the names only through
+		// words
+		// inside the table, a citation the constant scan cannot follow, so table and
+		// names live and fall together with _fun_name
+		// (.kb/optimize-dead-code-elimination.md). A hello-shaped program whose internal
+		// #'identity/#'eql values are dead-code-eliminated keeps NEITHER. The placement
+		// is unaligned (appendUnaligned): an alignment pad here would charge a quoted
+		// u16/u8 vector's next element for the pad it shifts, breaking the per-element
+		// cost pin
 		// (WasmLispCompilerTest#anElementOfALiteralTableOrAVectorCallCostsItsOwnBytes).
 		SortedMap<Integer, StringTable.StringEntry> funNames = new TreeMap<>();
-		Set<Integer> funNameIds = runtimeFunctionBox ? dispatchableFuncIds : valueFuncIds;
+		Set<Integer> funNameIds = runtimeFunctionBox || usesEval && settled.functionFormRun.get() ? dispatchableFuncIds
+				: valueFuncIds;
 		for (int i = 0; i < defuns.size(); i++) {
 			if (funNameIds.contains(i)) {
 				// funcId == defun index
@@ -8129,7 +8140,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				: null;
 		List<Integer> lambdaListKeywordOffsets = new ArrayList<>();
 		WasmEvalRuntimeBuilder.EvalHooks evalHooks = WasmEvalRuntimeBuilder.EvalHooks.NONE;
-		if (usesEval) {
+		if (evalRunsForms) {
 			for (String keyword : ClConstants.LAMBDA_LIST_KEYWORD_NAMES) {
 				lambdaListKeywordOffsets.add(stringTable.addEvaluatorName(keyword).offset());
 			}
@@ -8150,14 +8161,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				.add(stringTable, LispNames.SETQ)
 				.add(stringTable, LispNames.EVAL)
 				.add(stringTable, LispNames.FUNCALL)
-				.add(stringTable, LispNames.LIST)
-				.add(stringTable, LispNames.ADD)
-				.add(stringTable, LispNames.SUB)
-				.add(stringTable, LispNames.MUL)
-				.add(stringTable, LispNames.DIV)
 				.add(stringTable, "T")
 				.add(stringTable, LispNames.FIRST)
-				.add(stringTable, LispNames.REST)
 				.add(stringTable, LispNames.SECOND)
 				.add(stringTable, LispNames.THIRD)
 				.add(stringTable, LispNames.FOURTH)
@@ -8175,25 +8180,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			for (String forwarded : evalForwarders) {
 				offsetsBuilder.add(stringTable, forwarded);
 			}
-			evalHooks = new WasmEvalRuntimeBuilder.EvalHooks(
-					evalRunsForms ? globalIndices.getOrDefault(LispNames.MV_SPILL, -1) : -1,
-					functions.containsKey(LispNames.EVAL_RUN_TIME_MACRO),
-					functions.containsKey(LispNames.EVAL_EXPANSION),
-					functions.containsKey(LispNames.EVAL_PLACE_EXPANSION),
-					functions.containsKey(LispNames.EVAL_MACRO_PLACE),
-					functions.containsKey(LispNames.EVAL_SPECIAL_LET),
-					functions.containsKey(LispNames.EVAL_SPECIAL_LAMBDA),
-					functions.containsKey(LispNames.EVAL_DEFUN_LAMBDA), functions.containsKey(LispNames.EVAL_MALFORMED),
-					evalRuntimeIndex(functions, LispNames.EVAL_DOTTED, 2),
-					evalRuntimeIndex(functions, LispNames.EVAL_TAIL, 1),
-					functions.containsKey(LispNames.EVAL_ORDERED_STORE),
-					functions.containsKey(LispNames.EVAL_ROW_FLET) || functions.containsKey(LispNames.EVAL_ROW_LABELS),
-					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
-					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
-					functions.containsKey(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO),
-					functions.containsKey(LispNames.EVAL_SETF_FORM),
-					functions.containsKey(LispNames.EVAL_FUNCTION_NAMED),
-					functions.containsKey(LispNames.EVAL_LOCAL_SETF_FORM), runTimeDispatchers.keySet());
+			evalHooks = new WasmEvalRuntimeBuilder.EvalHooks(globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
+					evalRuntimeIndices(functions));
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
 			}
@@ -8206,43 +8194,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (evalHooks.globalSymbolMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_GLOBAL_SYMBOL_MACROS);
 			}
-			if (evalHooks.setfForms()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_SETF_FORM);
-			}
-			if (evalHooks.namesFunctions()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_FUNCTION_NAMED);
-			}
-			if (evalHooks.localSetf()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_SETF_FORM);
-				offsetsBuilder.add(stringTable, LispNames.EVAL_FUNCTION_NAMED_IN);
-			}
-			if (evalHooks.runTimeMacros()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_RUN_TIME_MACRO);
-			}
-			if (evalHooks.expansion()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_EXPANSION);
-			}
-			if (evalHooks.placeExpansion()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_PLACE_EXPANSION);
-			}
-			if (evalHooks.macroPlaces()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_MACRO_PLACE);
-			}
-			if (evalHooks.specialLet()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LET);
+			if (evalHooks.carries(LispNames.EVAL_SPECIAL_LET)) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_MARK);
-			}
-			if (evalHooks.specialLambda()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_SPECIAL_LAMBDA);
-			}
-			if (evalHooks.defunLambda()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_DEFUN_LAMBDA);
-			}
-			if (evalHooks.malformed()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_MALFORMED);
-			}
-			if (evalHooks.orderedStores()) {
-				offsetsBuilder.add(stringTable, LispNames.EVAL_ORDERED_STORE);
 			}
 			if (evalHooks.localFunctions()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_FUNCTIONS);
@@ -8272,23 +8225,26 @@ public final class WasmLispCompiler implements LispCompiler {
 			valueMakers.open(asking);
 			WasmEvalRuntimeBuilder.CountChecks counts = new WasmEvalRuntimeBuilder.CountChecks(arityChkIndex,
 					countedIds, numbersValues);
-			envLookupBody = WasmEvalRuntimeBuilder
-				.buildEnvLookupBody(evalHooks.specialLet() ? offsets.of(LispNames.EVAL_SPECIAL_MARK) : -1);
+			envLookupBody = WasmEvalRuntimeBuilder.buildEnvLookupBody(true,
+					evalHooks.carries(LispNames.EVAL_SPECIAL_LET) ? offsets.of(LispNames.EVAL_SPECIAL_MARK) : -1);
 			evalBody = WasmEvalRuntimeBuilder.buildEvalBody(offsets, counts,
-					evalRunsForms ? evalRuntimeIndex(functions, LispNames.GLOBAL_ACCESS_RUNTIME, 4) : -1,
-					evalForwarders, this.usesIdentityHashTables, symfuncrefFuncIndex(), unboundReport, evalHooks);
+					evalRuntimeIndex(functions, LispNames.GLOBAL_ACCESS_RUNTIME, 4), evalForwarders,
+					this.usesIdentityHashTables, symfuncrefFuncIndex(), unboundReport, evalHooks);
 			storeBody = WasmEvalRuntimeBuilder.buildStoreBody(offsets, this.usesIdentityHashTables, evalHooks);
 		}
 		else {
-			envLookupBody = WasmEvalRuntimeBuilder.buildEnvLookupStub();
+			// The mirror of the globals alone.
+			envLookupBody = usesEval ? WasmEvalRuntimeBuilder.buildEnvLookupBody(false, -1)
+					: WasmEvalRuntimeBuilder.buildEnvLookupStub();
 			evalBody = WasmEvalRuntimeBuilder.buildEvalStub();
-			storeBody = WasmEvalRuntimeBuilder.buildStoreStub();
+			storeBody = usesEval ? WasmEvalRuntimeBuilder.buildVariableStoreBody(this.usesIdentityHashTables)
+					: WasmEvalRuntimeBuilder.buildStoreStub();
 		}
 		// _apply exists whenever the apply runtime does; without the _eval interpreter
 		// its body skips the $fenv and interpreted-closure arms (nothing can create
 		// either without _eval/_store).
 		applyBody = appliesAtRunTime
-				? WasmEvalRuntimeBuilder.buildApplyBody(usesEval, arityChkIndex, lambdaListKeywordOffsets,
+				? WasmEvalRuntimeBuilder.buildApplyBody(evalRunsForms, arityChkIndex, lambdaListKeywordOffsets,
 						this.usesIdentityHashTables, evalHooks.valueChannel())
 				: WasmEvalRuntimeBuilder.buildApplyStub();
 
@@ -11357,7 +11313,7 @@ public final class WasmLispCompiler implements LispCompiler {
 							this.emitsFuncref ? size -> WasmEvalRuntimeBuilder.buildFuncrefBody(size,
 									quoteGlobals.funcBoxTableIndex(), this.usesIdentityHashTables) : null,
 							() -> internSym.apply(true), dataBase),
-					!usesEval ? Map.of()
+					!evalRunsForms ? Map.of()
 							: Map.of(FUNC_APPLY,
 									WasmEvalRuntimeBuilder.buildApplyBody(false, arityChkIndex, List.of(),
 											this.usesIdentityHashTables, -1),
@@ -13226,17 +13182,16 @@ public final class WasmLispCompiler implements LispCompiler {
 	/**
 	 * The functions that hand on a name no constant spells ({@link #arrivesUnspelled}):
 	 * {@code _read_expr}, which every {@code read}, {@code load} and {@code :s-expr}
-	 * boundary reads its data through, those that evaluate a form, and the
-	 * {@code ~/name/} arm of a run-time {@code format}. A program spells {@code read} or
-	 * {@code eval} in functions nothing calls -- a wrapper, a library's -- and those give
-	 * no name. Under late binding {@code _lookup} itself.
+	 * boundary reads its data through, {@code _eval}, and the {@code ~/name/} arm of a
+	 * run-time {@code format}. A program spells {@code read} or {@code eval} in functions
+	 * nothing calls -- a wrapper, a library's -- and those give no name. Under late
+	 * binding {@code _lookup} itself.
 	 */
-	private Set<Integer> nameProducers(Map<String, WasmFunctionInfo> functions, WasmValueMakers valueMakers) {
+	private Set<Integer> nameProducers(Map<String, WasmFunctionInfo> functions) {
 		if (this.dynamic) {
 			return Set.of(FUNC_LOOKUP);
 		}
-		Set<Integer> producers = new HashSet<>(valueMakers.evaluators());
-		producers.add(FUNC_READ_EXPR);
+		Set<Integer> producers = new HashSet<>(Set.of(FUNC_READ_EXPR, FUNC_EVAL));
 		if (functions.get(FormatRenderer.FUNCTION_DESIGNATOR) instanceof WasmFunctionInfo named) {
 			producers.add(named.funcIndex());
 		}
@@ -13490,6 +13445,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		/** {@link LispMacroExpander#usesRuntimeFunctionBox}. */
 		final Asked<Boolean> runtimeFunctionBox;
 
+		/** {@link EvalReferences#evaluates} of {@code function}. */
+		final Asked<Boolean> functionFormRun;
+
 		/** {@link LispMacroExpander#appliesArrayAccessor}. */
 		final Asked<Boolean> arrayAccessorApplied;
 
@@ -13570,6 +13528,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.nameAsGiven = asked(() -> RuntimeNameProducers.anyNameAsGiven(program));
 			this.typeErrorSignalled = asked(() -> LispMacroExpander.signalCanSignalTypeError(program, closRegistry));
 			this.runtimeFunctionBox = asked(() -> LispMacroExpander.usesRuntimeFunctionBox(program));
+			this.functionFormRun = asked(() -> EvalReferences.evaluates(program, LispNames.FUNCTION));
 			this.arrayAccessorApplied = asked(() -> (uses(LispNames.AREF) || uses(LispNames.SVREF))
 					&& LispMacroExpander.appliesArrayAccessor(program));
 			this.arrayElementTypes = asked(() -> LispMacroExpander.makeArrayElementTypeCodes(program, closRegistry));
@@ -14048,6 +14007,27 @@ public final class WasmLispCompiler implements LispCompiler {
 		LambdaLists.NativeForm nf = LambdaLists.toNative(lambdaParts.get(1), lambdaParts.subList(2, lambdaParts.size()),
 				LambdaLists.MAX_PHYSICAL_PARAMS, funcName, specials);
 		return new DefunDecl(funcName, nf.paramNames(), nf.variadic(), nf.optionals(), nf.body());
+	}
+
+	/**
+	 * What the module carries of the run-time macro table and of the runtimes made beside
+	 * it, by name with the index {@code _eval} and {@code _store} call it at.
+	 */
+	private static Map<String, Integer> evalRuntimeIndices(Map<String, WasmFunctionInfo> functions) {
+		Map<String, Integer> carried = new HashMap<>();
+		WasmEvalRuntimeBuilder.HOOK_PARAMS.forEach((name, params) -> {
+			int index = evalRuntimeIndex(functions, name, params);
+			if (index >= 0) {
+				carried.put(name, index);
+			}
+		});
+		for (String row : WasmEvalRuntimeBuilder.BINDING_ROWS) {
+			WasmFunctionInfo fi = functions.get(row);
+			if (fi != null) {
+				carried.put(row, fi.funcIndex());
+			}
+		}
+		return carried;
 	}
 
 	/**

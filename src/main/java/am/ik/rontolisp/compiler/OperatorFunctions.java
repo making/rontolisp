@@ -79,7 +79,8 @@ public final class OperatorFunctions {
 	 */
 	public static @Nullable LispVal throughVariable(LispCons call, boolean helperDefined) {
 		if (!helperDefined || !(call.cdr() instanceof LispCons args) || !(args.cdr() instanceof LispNil)
-				|| !(args.car() instanceof LispCons operand) || operand.car() instanceof LispSymbol head
+				|| !(args.car() instanceof LispCons operand) || namesNoOperator(operand)
+				|| operand.car() instanceof LispSymbol head
 						&& (LispNames.isQuote(head.name()) || LispNames.FUNCTION.equals(head.name()))) {
 			return null;
 		}
@@ -118,7 +119,8 @@ public final class OperatorFunctions {
 			if (LispNames.OPERATOR_FUNCTION_INTERNAL.equals(op) || LispNames.COMPILE.equals(op)) {
 				return true;
 			}
-			if (ASKING_OPERATORS.contains(op) && cons.cdr() instanceof LispCons arg && !isQuotedSymbol(arg.car())) {
+			if (ASKING_OPERATORS.contains(op) && cons.cdr() instanceof LispCons arg && !isQuotedSymbol(arg.car())
+					&& !namesNoOperator(arg.car())) {
 				return true;
 			}
 		}
@@ -130,6 +132,14 @@ public final class OperatorFunctions {
 			rest = cell.cdr();
 		}
 		return false;
+	}
+
+	/**
+	 * Whether the form makes the symbol a {@code (setf place)} function is stored under.
+	 */
+	private static boolean namesNoOperator(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.SETF_FUNCTION_SYMBOL_INTERNAL.equals(head.name());
 	}
 
 	private static boolean isQuotedSymbol(LispVal form) {

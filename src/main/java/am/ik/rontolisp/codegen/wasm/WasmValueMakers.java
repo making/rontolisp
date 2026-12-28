@@ -45,8 +45,6 @@ final class WasmValueMakers {
 
 	private final Map<String, Set<Integer>> testers = new HashMap<>();
 
-	private final Set<Integer> evaluators = new HashSet<>();
-
 	private final Map<Integer, Set<Integer>> reporters = new HashMap<>();
 
 	private Set<String> walked = Set.of();
@@ -144,23 +142,6 @@ final class WasmValueMakers {
 	 */
 	void noteTested(String name) {
 		this.testers.computeIfAbsent(name, k -> new HashSet<>()).add(this.unit);
-	}
-
-	/**
-	 * Records that the open unit evaluates a form: the call of {@code _eval} a program
-	 * writes, where {@code _store}'s own is of a variable's name alone.
-	 */
-	void noteEvaluation() {
-		this.evaluators.add(this.unit);
-	}
-
-	/**
-	 * The functions that evaluate a form.
-	 * @return the functions whose bodies hold an {@code eval} ({@link #UNATTRIBUTED} for
-	 * one outside any unit)
-	 */
-	Set<Integer> evaluators() {
-		return this.evaluators;
 	}
 
 	/**

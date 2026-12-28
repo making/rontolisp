@@ -340,8 +340,8 @@ byte writer and the pool's own storage. Per-slice history lives in git history.
   `DISPATCH_SEGMENT_BUDGET`, 6000 bytes for HotSpot's HugeMethodLimit
   ([hot-path-method-size.md](hot-path-method-size.md)); the branch reach sets no bound there
   (a far branch is written `goto_w`).
-  The per-arity family stops at `MAX_CALLABLE_ARITY` (7); `_apply` used to fall off that ladder
-  and silently answer nil for an 8+-argument `apply` through a COMPUTED designator.
+  A class holds the per-arity dispatchers its own calls ask for, `_eval` none (2026-12-28); `_apply` goes through
+  `_invoke_v` alone. Over a per-arity ladder it answered nil for an 8+-argument `apply` through a COMPUTED designator.
 - `_lookup` (60 KB) is split by `JvmEvalRuntimeBuilder.buildLookupSegments` (`_lookup$1`, ...).
 - The top level is chunked (`_top$0`, ..., `chunkCodeBudget` 24,000 bytes, `JvmLispCompiler`
   Pass 2b) but only BETWEEN forms, so injected data tables emit as `defvar`/`setq`-append forms

@@ -463,9 +463,10 @@ public final class EvalReferences {
 	}
 
 	/**
-	 * Whether a program carries the run-time row of an operator ({@link #process}).
+	 * Whether a program can evaluate a form of an operator: whether it carries its
+	 * run-time row ({@link #process}), or reaches the arm of {@code _eval} for it.
 	 * @param program the program after user-macro expansion
-	 * @param operator an operator {@link EvalMacroRows} holds
+	 * @param operator the operator
 	 * @return whether a form it evaluates can be headed by the operator
 	 */
 	public static boolean evaluates(List<LispVal> program, String operator) {
@@ -475,7 +476,8 @@ public final class EvalReferences {
 		scan(program, user, library, userForms);
 		return readForms(user, SymbolCensus.of(userForms), program)
 				|| (user.evaluates || library.evaluates || user.compiles || library.compiles)
-						&& (user.spelled.contains(operator) || library.spelled.contains(operator));
+						&& Stream.of(user.spelled, library.spelled, user.symbols, library.symbols)
+							.anyMatch(names -> names.contains(operator));
 	}
 
 	/**

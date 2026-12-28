@@ -76,15 +76,15 @@ public final class EvalMacroRows {
 	private static final String SOFT_PREFIX = "%EVAL-SOFT-";
 
 	/**
-	 * What {@code _eval} and {@code _store} call through the registry: the dispatches
-	 * over the table and the functions of it their own arms ask. The runtime holds these
-	 * names itself, so no form of a program that carries one spells it.
+	 * What {@code _eval} and {@code _store} call, on the JVM through the registry: the
+	 * dispatches over the table and the functions of it their own arms ask. The runtime
+	 * holds these names itself, so no form of a program that carries one spells it.
 	 */
 	public static final List<String> ENTRIES = List.of(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION,
 			LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA,
 			LispNames.EVAL_MALFORMED, LispNames.EVAL_DOTTED, LispNames.EVAL_ORDERED_STORE,
 			LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE, LispNames.EVAL_SETF_FORM,
-			LispNames.EVAL_WRITTEN_SETF, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED,
+			LispNames.EVAL_SETF_NAME, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED,
 			LispNames.EVAL_LOCAL_SETF_FORM, LispNames.EVAL_FUNCTION_NAMED_IN);
 
 	private static final Map<String, LispVal> DEFINITIONS = load();
@@ -510,7 +510,7 @@ public final class EvalMacroRows {
 		if (stores && needs.storesByFunction() || needs.namesFunctions()) {
 			queue.add(LispNames.EVAL_NO_SETF);
 			if (needs.definesSetf()) {
-				queue.add(LispNames.EVAL_WRITTEN_SETF);
+				queue.add(LispNames.EVAL_SETF_NAME);
 			}
 		}
 		if (needs.namesFunctions()) {

@@ -2882,7 +2882,7 @@
   (let ((name (cadr (car args))))
     `(apply ',(if (member name '(aref svref bit sbit))
                   #'%eval-store-aref
-                  (%eval-setf-function name)) ',value ,@(cdr args))))
+                  (%eval-setf-name name)) ',value ,@(cdr args))))
 
 (defun %eval-place-fill-pointer (args value)
   `(%eval-store-fill-pointer ,(car args) ',value))
@@ -2960,12 +2960,13 @@
 
 ;; ---- (setf name) functions ----
 
-;; What %eval-setf-function (LispMacroExpander.evalSetfRuntime) asks first where a form can
-;; define one, and what it answers for a name that has none.
-(defun %eval-written-setf (op)
+;; The symbol a call of the (setf OP) function names it by, where a form can define one.
+;; A program none can has the finder LispMacroExpander.evalSetfRuntime makes, over the
+;; functions it defines.
+(defun %eval-setf-name (op)
   (if (fboundp (%setf-function-symbol op))
-      (symbol-function (%setf-function-symbol op))
-      nil))
+      (%setf-function-symbol op)
+      (%eval-no-setf op)))
 
 (defun %eval-no-setf (op) (%undefined-setf-function op))
 
@@ -2978,7 +2979,7 @@
           ((eq (car name) 'lambda) name)
           ((and (eq (car name) 'setf) (consp (cdr name)) (null (cddr name))
                 (cadr name) (symbolp (cadr name)))
-           `',(%eval-setf-function (cadr name)))
+           (list 'function (%eval-setf-name (cadr name))))
           (t (%program-error report)))))
 
 ;; The (setf NAME) function a form's environment binds, under the key %setf-NAME its

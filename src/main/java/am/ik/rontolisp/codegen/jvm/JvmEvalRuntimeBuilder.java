@@ -72,8 +72,6 @@ final class JvmEvalRuntimeBuilder {
 
 		private final MethodRefEntry integerValue;
 
-		private final MethodRefEntry longValueOf;
-
 		private final MethodRefEntry longValue;
 
 		private final MethodRefEntry stringCharAt;
@@ -101,8 +99,6 @@ final class JvmEvalRuntimeBuilder {
 		private final FieldRefEntry genvField;
 
 		private final FieldRefEntry fenvField;
-
-		private final MethodRefEntry[] invoke;
 
 		private final MethodRefEntry invokeSpread;
 
@@ -132,7 +128,6 @@ final class JvmEvalRuntimeBuilder {
 			this.stringClass = Objects.requireNonNull(b.stringClass);
 			this.integerValueOf = Objects.requireNonNull(b.integerValueOf);
 			this.integerValue = Objects.requireNonNull(b.integerValue);
-			this.longValueOf = Objects.requireNonNull(b.longValueOf);
 			this.longValue = Objects.requireNonNull(b.longValue);
 			this.stringCharAt = Objects.requireNonNull(b.stringCharAt);
 			this.stringLength = Objects.requireNonNull(b.stringLength);
@@ -147,7 +142,6 @@ final class JvmEvalRuntimeBuilder {
 			this.notFnRef = Objects.requireNonNull(b.notFnRef);
 			this.genvField = Objects.requireNonNull(b.genvField);
 			this.fenvField = Objects.requireNonNull(b.fenvField);
-			this.invoke = Objects.requireNonNull(b.invoke);
 			this.invokeSpread = Objects.requireNonNull(b.invokeSpread);
 			this.functions = Objects.requireNonNull(b.functions);
 			this.arityChkRef = b.arityChkRef;
@@ -193,10 +187,6 @@ final class JvmEvalRuntimeBuilder {
 
 		MethodRefEntry integerValue() {
 			return this.integerValue;
-		}
-
-		MethodRefEntry longValueOf() {
-			return this.longValueOf;
 		}
 
 		MethodRefEntry longValue() {
@@ -255,10 +245,6 @@ final class JvmEvalRuntimeBuilder {
 
 		FieldRefEntry fenvField() {
 			return this.fenvField;
-		}
-
-		MethodRefEntry[] invoke() {
-			return this.invoke;
 		}
 
 		MethodRefEntry invokeSpread() {
@@ -350,8 +336,6 @@ final class JvmEvalRuntimeBuilder {
 
 			private @Nullable MethodRefEntry integerValue;
 
-			private @Nullable MethodRefEntry longValueOf;
-
 			private @Nullable MethodRefEntry longValue;
 
 			private @Nullable MethodRefEntry stringCharAt;
@@ -379,8 +363,6 @@ final class JvmEvalRuntimeBuilder {
 			private @Nullable FieldRefEntry genvField;
 
 			private @Nullable FieldRefEntry fenvField;
-
-			private MethodRefEntry @Nullable [] invoke;
 
 			private @Nullable MethodRefEntry invokeSpread;
 
@@ -455,11 +437,6 @@ final class JvmEvalRuntimeBuilder {
 				return this;
 			}
 
-			Builder longValueOf(MethodRefEntry m) {
-				this.longValueOf = m;
-				return this;
-			}
-
 			Builder longValue(MethodRefEntry m) {
 				this.longValue = m;
 				return this;
@@ -530,11 +507,6 @@ final class JvmEvalRuntimeBuilder {
 				return this;
 			}
 
-			Builder invoke(MethodRefEntry[] invoke) {
-				this.invoke = invoke;
-				return this;
-			}
-
 			Builder invokeSpread(MethodRefEntry invokeSpread) {
 				this.invokeSpread = invokeSpread;
 				return this;
@@ -577,9 +549,6 @@ final class JvmEvalRuntimeBuilder {
 		}
 
 	}
-
-	/** Maximum callable arity, matching the WASM backend. */
-	static final int MAX_CALLABLE_ARITY = 7;
 
 	private final Map<String, StringEntry> stringCache = new HashMap<>();
 
@@ -1793,11 +1762,9 @@ final class JvmEvalRuntimeBuilder {
 		// compiled closure: one call, any argument count. The SPREAD dispatcher takes
 		// the list whole and each case reads its target's required parameters out of it,
 		// handing a variadic target the remaining tail; its _arityChk judges the count
-		// and the list's properness. The per-arity dispatchers cannot serve apply -- they
-		// take one JVM parameter per Lisp argument, so they stop at MAX_CALLABLE_ARITY,
-		// and an apply past it used to fall off the ladder and answer nil. (A length walk
-		// here, left over from that ladder, cast every cell and raised a type-error on
-		// an improper list before the dispatcher could report it.)
+		// and the list's properness. The per-arity dispatchers cannot serve apply: each
+		// takes one JVM parameter per Lisp argument, and the class holds those the
+		// program's calls ask for.
 		a.labelBinding(compiled);
 		a.aload(FN);
 		a.aload(ARGLIST);
@@ -2993,117 +2960,10 @@ final class JvmEvalRuntimeBuilder {
 		a.areturn();
 		a.labelBinding(n);
 
-		// mapcar, mapc, reduce, first ... tenth, rest and nth have no arm: their
-		// registered wrappers take every shape (mapcar over several lists, reduce with
-		// :from-end), report a wrong count naming the operator and signal the
-		// interpreter's type-error on a non-list, where the arms this replaced answered
-		// one list only, took a :from-end for the initial value, dropped a surplus
-		// argument and threw a NullPointerException on (first nil).
-
-		// The two arms below answer the built-in without asking the registry: a name the
-		// program defines a method on goes to its dispatcher instead, every argument with
-		// it.
-		for (String armed : List.of(LispNames.LIST, LispNames.ADD, LispNames.SUB, LispNames.MUL, LispNames.DIV)) {
-			if (carries(LispMacroExpander.shadowedDispatcherName(armed))) {
-				n = special(a, OP, armed);
-				a.goto_(registryApply);
-				a.labelBinding(n);
-			}
-		}
-
-		// ---- list (variadic) ----
-		n = special(a, OP, LispNames.LIST);
-		buildArgList(a, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP);
-		a.aload(ARGHEAD);
-		a.areturn();
-		a.labelBinding(n);
-
-		// ---- variadic + - * / : left-fold through the wrapper's two-argument call ----
-		MethodCode.Label arith = a.newLabel();
-		MethodCode.Label notArith = a.newLabel();
-		for (String opName : new String[] { LispNames.ADD, LispNames.SUB, LispNames.MUL, LispNames.DIV }) {
-			a.aload(OP);
-			ldcStr(a, opName);
-			a.invokevirtual(this.k.objectEquals());
-			a.ifne(arith);
-		}
-		a.goto_(notArith);
-		a.labelBinding(arith);
-		// no argument: the wrapper answers the identity ((+) is 0) or reports the count
-		// ((-) expects at least 1 argument)
-		a.aload(REST);
-		a.ifnull(registryApply);
-		a.aload(OP);
-		a.invokestatic(this.k.lookupRef());
-		a.astore(TMP);
-		a.loadConstant(1);
-		a.anewarray(this.k.objectClass());
-		a.dup();
-		a.loadConstant(0);
-		a.aload(TMP);
-		a.checkcast(this.k.objectArrayClass());
-		a.loadConstant(0);
-		a.aaload();
-		a.aastore();
-		a.astore(FN);
-		evalCar(a, REST, ENV);
-		a.astore(ACC);
-		cdr(a, REST);
-		a.astore(REST);
-		// single argument: (- x) negates and (/ x) takes the reciprocal, by seeding
-		// the fold with the identity element (0 - x, 1 / x)
-		MethodCode.Label notUnary = a.newLabel();
-		MethodCode.Label unaryDiv = a.newLabel();
-		a.aload(REST);
-		a.ifnonnull(notUnary);
-		a.aload(OP);
-		ldcStr(a, LispNames.SUB);
-		a.invokevirtual(this.k.objectEquals());
-		a.ifeq(unaryDiv);
-		a.aload(FN);
-		a.lconst_0();
-		a.invokestatic(this.k.longValueOf());
-		a.aload(ACC);
-		a.iconst_0();
-		a.invokestatic(this.k.invoke()[2]);
-		a.astore(ACC);
-		a.goto_(notUnary);
-		a.labelBinding(unaryDiv);
-		a.aload(OP);
-		ldcStr(a, LispNames.DIV);
-		a.invokevirtual(this.k.objectEquals());
-		a.ifeq(notUnary);
-		a.aload(FN);
-		a.lconst_1();
-		a.invokestatic(this.k.longValueOf());
-		a.aload(ACC);
-		a.iconst_0();
-		a.invokestatic(this.k.invoke()[2]);
-		a.astore(ACC);
-		a.labelBinding(notUnary);
-		MethodCode.Label foldLoop = a.newLabel();
-		MethodCode.Label foldEnd = a.newLabel();
-		a.labelBinding(foldLoop);
-		a.aload(REST);
-		a.ifnull(foldEnd);
-		a.aload(FN);
-		a.aload(ACC);
-		evalCar(a, REST, ENV);
-		a.iconst_0();
-		a.invokestatic(this.k.invoke()[2]);
-		a.astore(ACC);
-		cdr(a, REST);
-		a.astore(REST);
-		a.goto_(foldLoop);
-		a.labelBinding(foldEnd);
-		clearValues(a);
-		a.aload(ACC);
-		a.areturn();
-		a.labelBinding(notArith);
-
-		// `= < > <= >= /=` have no arm of their own: the wrappers take any count
-		// ((a &optional b &rest r)), so the registry path below reports their count
-		// naming the operator, the same as any other registered function.
+		// No other function has an arm: its registered wrapper takes every shape (mapcar
+		// over several lists, reduce with :from-end, any count of + and =), reports a
+		// wrong count naming the operator and signals the interpreter's type-error on an
+		// argument of another type.
 
 		// ---- generic named application ----
 		// Lisp-2: the operator resolves in the function namespace only. Variable

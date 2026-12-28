@@ -3727,7 +3727,7 @@ Debug: `-Drontolisp.debug.dispatchgate=true` adds `made <value> by [<functions>]
 wasm only. The scan that turns the gate off is syntactic: the wrapper of `read`, a library function
 nothing calls, spell an evaluator too. So the rows of the names nothing spells are credited, not to
 `_lookup`, but to `WasmLispCompiler.nameProducers`: `_read_expr`, through which every `read`, `load`,
-`#.` and `:s-expr` boundary reads; each unit that evaluates a form (`WasmEvalCompiler` notes it);
+`#.` and `:s-expr` boundary reads; `_eval`, reached exactly where a reached unit evaluates a form;
 the `~/name/` arm. A new way to take a name out of data joins `nameProducers`.
 
 **`_eval` goes where nothing the module reaches calls it** (`narrowLadders`, 2026-12-28). `_apply` calls it
@@ -3738,7 +3738,8 @@ reached then, they and the ladders are written so, and the names it compares wit
 1 or 2 B more). Where it is, the module is what it would be otherwise. **Nothing but `_eval` may make a
 closure numbered -1, or hand `_store` a place that is no symbol or is a constant's** (`%set-mirror` traps on
 those). This takes the evaluator out of every program that only asks for a variable or a function by a
-computed name. Raw / gzip -9:
+computed name; one with no `eval`, no `load` and no late binding is written without it, and without the names it
+compares with, from the start (`evalRunsForms`). Raw / gzip -9:
 
 | program | before | after |
 | --- | --- | --- |

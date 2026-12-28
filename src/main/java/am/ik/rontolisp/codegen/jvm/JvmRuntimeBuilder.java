@@ -183,12 +183,12 @@ final class JvmRuntimeBuilder {
 	 *
 	 * <p>
 	 * It exists because {@code _apply} cannot be expressed with the per-arity
-	 * dispatchers. Those take one JVM parameter per Lisp argument, so they stop at
-	 * {@link JvmEvalRuntimeBuilder#MAX_CALLABLE_ARITY} -- and an {@code apply} whose
-	 * designator is COMPUTED has to go through them, so
+	 * dispatchers. Those take one JVM parameter per Lisp argument, and the class holds
+	 * one for each count the program's calls have, where an {@code apply} whose
+	 * designator is COMPUTED hands on a list of any length:
 	 * {@code (apply (scheme-constructor s) :scheme s :userinfo u ... )} (quri's
 	 * {@code uri}: fourteen arguments into a {@code &key} constructor) silently answered
-	 * nil. A spread dispatcher has no such ceiling: each case car/cdr-walks its required
+	 * nil. A spread dispatcher has no ceiling: each case car/cdr-walks its required
 	 * parameters out of the list and hands a variadic target the remaining TAIL verbatim,
 	 * which is the callee's physical rest parameter. It is also cheaper than raising the
 	 * per-arity ceiling would be -- one case per function, not one per (function, arity)

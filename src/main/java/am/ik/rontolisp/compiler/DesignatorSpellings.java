@@ -13,7 +13,6 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
-import am.ik.rontolisp.macro.EvalMacroRows;
 
 /**
  * The literal spellings a compiled program can hold that still RESOLVE a function name at
@@ -205,9 +204,8 @@ public final class DesignatorSpellings {
 	 * can ask for a function whose name none of its constants spells. No program is told
 	 * of a function the bundled Lisp keeps to itself
 	 * ({@link ImplementationNames#isInternal}) or of one the compiler made
-	 * ({@link MintedName}), so such a name arrives where a constant holds it, or where
-	 * the eval runtime asks for it ({@link EvalMacroRows#ENTRIES}) -- unless it is a
-	 * function of the program's own, whose source writes the name: one in a built-in
+	 * ({@link MintedName}), so such a name arrives where a constant holds it -- unless it
+	 * is a function of the program's own, whose source writes the name: one in a built-in
 	 * package, or one a language keeping the case of names spells as the compiler does.
 	 * (A bare internal name is never the program's, which may not define one in
 	 * {@code cl-user}.)
@@ -219,7 +217,7 @@ public final class DesignatorSpellings {
 		if (MintedName.isMinted(name)) {
 			return writtenInternals.contains(LispSymbol.memberName(name));
 		}
-		if (!ImplementationNames.isInternal(name) || EvalMacroRows.ENTRIES.contains(name)) {
+		if (!ImplementationNames.isInternal(name)) {
 			return true;
 		}
 		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);

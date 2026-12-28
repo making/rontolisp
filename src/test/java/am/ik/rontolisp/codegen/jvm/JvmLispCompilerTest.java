@@ -15749,22 +15749,20 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void anEvaldSetfFindsItsSetfFunctionThroughSegmentsTheJitCompiles() throws Exception {
-		// An eval'd place no table row holds calls the (setf name) function it names,
-		// found over every one the program defines: one chain over dexador's 451 was a
-		// method past the 64 KB limit (159 bytes an arm, 2026-11-06).
+	void anEvaldSetfFindsItsSetfFunctionByTheSymbolThatNamesIt() throws Exception {
+		// An eval'd place no table row holds calls the (setf name) function it names. An
+		// arm for each one the program defines was a method past the 64 KB limit over
+		// dexador's 451 (159 bytes an arm, 2026-11-06).
 		String source = IntStream.range(0, 500)
 			.mapToObj(i -> "(defun (setf esf-" + i + ") (v c) (setf (car c) (list " + i + " v)))")
 			.collect(joining("\n", "", "\n"))
 				+ "(print (eval '(let ((c (list 0 0))) (setf (esf-0 c) :a) (setf (esf-499 (cdr c)) :z) c)))\n";
 		byte[] classBytes = compile(source);
-		List<String> segments = declaredMethodNames(classBytes).stream()
+		List<String> finders = declaredMethodNames(classBytes).stream()
 			.filter(m -> m.startsWith("$pctEVAL-SETF-"))
 			.toList();
-		assertThat(segments).hasSizeGreaterThan(2);
-		for (String segment : segments) {
-			assertThat(codeLengthOf(classBytes, segment)).as(segment).isLessThan(8_000);
-		}
+		assertThat(finders).isNotEmpty();
+		assertThat(finders.stream().mapToInt(finder -> codeLengthOf(classBytes, finder)).sum()).isLessThan(500);
 		assertThat(compileAndRun(source)).isEqualTo("((0 :A) (499 :Z))");
 	}
 

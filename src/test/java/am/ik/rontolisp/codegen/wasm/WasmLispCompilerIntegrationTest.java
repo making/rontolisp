@@ -16703,6 +16703,8 @@ class WasmLispCompilerIntegrationTest {
 				(defun rrd-run (code) (funcall (coerce `(lambda () ,@code) 'function)))
 				(print (rrd-run '((+ 1 1))))
 				""")).isEqualTo("2");
+		// The evaluator resolves the name of the (function name) this one hands it.
+		assertThat(compileAndRun("(print (eval '(function car)))")).isEqualTo("#<function CAR>");
 	}
 
 	@Test

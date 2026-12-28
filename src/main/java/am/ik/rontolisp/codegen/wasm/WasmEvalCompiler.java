@@ -22,7 +22,6 @@ final class WasmEvalCompiler {
 		if (parts.size() != 2) {
 			throw new UnsupportedOperationException("eval expects 1 argument, got " + (parts.size() - 1));
 		}
-		ctx.valueMakers.noteEvaluation();
 		WasmExprCompiler.compileExpr(parts.get(1), ctx);
 		// env = ref.null eq (empty/global lexical environment)
 		ctx.writer.write(Instruction.REF_NULL);

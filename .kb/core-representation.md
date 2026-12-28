@@ -326,7 +326,8 @@ reference for the SHAPE only.
   `hashTableEnd`. A program with no such name has no byte of the rows, and the miss branch falls
   straight to `#<lambda>`. The rows cover
   `valueFuncIds`, or `dispatchableFuncIds` when the program boxes a run-time
-  resolution (`usesRuntimeFunctionBox`, above) -- the one case a funcId the gate did
+  resolution (`usesRuntimeFunctionBox`, above) or can evaluate a `(function name)`
+  (`EvalReferences.evaluates`; `(eval '#'car)` printed `#<lambda>` before 2026-12-28) -- the cases a funcId the gate did
   not see materialized still reaches the printer; of them a numbered module keeps the values a kept
   function makes.
 - **Consequence for the acceleration guards**: an exported shim defun and the native kernel

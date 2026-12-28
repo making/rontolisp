@@ -86,7 +86,7 @@ dispatchers are `FUNC_DISPATCH_BASE + 0..10`. Rewrites happen at AST level in
   `compileLambdaPastTheCallableLimitBundlesLikeAWideDefun`
 - `WasmLispCompilerTest.aFuncallPastTheFixedDispatcherBlockCostsALadderAndNotTheSpreadDispatcher`
 - ci-spec `fill-and-over-arity-funcall`, `lambdas-past-ten-parameters-bundle-like-wide-defuns`,
-  `eval-inline-operators-check-their-argument-count`
+  `eval-checks-the-count-of-the-operators-it-used-to-inline`
   (the rest-bundled defun through `eval` and `#'`); `ChipzE2eTest`.
 - clojure-spec `a-fn-past-ten-parameters-answers-through-every-call-shape`,
   `a-reify-invoke-past-ten-parameters-answers` (dynaload's shape).

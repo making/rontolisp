@@ -205,6 +205,31 @@ persistent top-level env (`GLOBAL_ENV` wasm global / `_genv` JVM field), with
 `setq`/`setf` delegating to `_store`. Emitted only when `programUsesEval`; WASM keeps
 stubs to hold fixed function indices, JVM needs none.
 
+**An arm of wasm's `_eval` or `_store` ends in an exit they share, not in a return of its own** (2026-12-28): nil, a form
+evaluated in the tail (`return_call`, no stack), a sequence, the application, the form itself, the malformed report; in
+`_store` the car or the cdr of a cons, the form that stores, no place. What they ask of the macro table they call by
+index (`EvalHooks`; `HOOK_PARAMS` states the counts), so no name of `EvalMacroRows.ENTRIES` has a registry row on wasm. A
+program that only asks for the mirror gets the store of a variable and a lookup that takes every name for a symbol: only an
+evaluated form can bind anything else (`_set_symbol_function`, `_fmakunbound` and `progv` check). Bodies in B, `hello-ningle`:
+`_eval` 2,666 -> 1,655, `_store` 1,181 -> 599; `(print (eval (read)))` 3,698 -> 2,267 and 1,481 -> 756.
+
+With the lookup of a `(setf name)` function and the arms of `list` and `+ - * /` gone (below), raw / gzip -9:
+
+| program | before | after |
+| --- | --- | --- |
+| hello-ningle | 583,648 / 286,131 | 560,123 / 277,006 |
+| hello-clack | 150,111 / 83,000 | 150,092 / 83,000 |
+| httpbin-clack | 155,581 / 86,109 | 155,573 / 86,147 |
+| httpbin, spring-di | no evaluator | the same bytes |
+| P1, `(print (eval (read)))` | 682,026 / 235,756 | 678,562 / 234,788 |
+| the same with `--optimize=size` | 341,134 / 180,551 | 338,293 / 179,679 |
+| P1, eight evaluated assignments | 687,676 / 238,046 | 683,785 / 236,808 |
+| the same with `--optimize=size` | 344,267 / 182,404 | 341,036 / 180,722 |
+
+Of the 215 ci-spec programs that evaluate, read or load, 134 are smaller at `--optimize` and none larger; at
+`--optimize=size` 132 are smaller and two, which only ask for the mirror, larger by 2 and 19 B: 14 B less code, and the
+addresses of their packed data moved ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The encoder").
+
 ## What a form that is no call answers, and what no binding answers
 
 **Invariant: `_eval` agrees with the interpreter and SBCL 2.2.9 on the three below (2026-11-05, ci-spec
@@ -239,9 +264,10 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 
 - `eval-macros.lisp` holds one `%eval-row-NAME (args env)` per operator, answering the form it expands to, and
   `EvalMacroRows` generates `%eval-expansion (op form env)`, a `%symbol-is` chain the compilers search
-  (`NameDispatch`), answering the form itself for a name no row holds. `_eval` calls it through `_lookup`/`_apply`
-  (no bounce or signature to know about) and evaluates the answer in the form's environment. What the runtime calls so
-  is in `EvalMacroRows.ENTRIES`: a name missing there has no row and is an undefined function. A form re-expands every
+  (`NameDispatch`), answering the form itself for a name no row holds. The JVM's `_eval` calls it through
+  `_lookup`/`_apply` (no bounce or signature to know about), wasm's by its index, and evaluates the answer in the form's
+  environment. What the runtime calls so is in `EvalMacroRows.ENTRIES`: on the JVM a name missing there has no row and is an
+  undefined function. A form re-expands every
   time it runs. `%eval-place-NAME (args value)` is the same for `_store`, reached where no place arm matched, and
   `dotimes` is a row: its arm is gone from both backends.
 - **The subforms of a stored place run once each, ahead of the value** (CLHS 5.1.1.1). `_store` is handed a value, so
@@ -353,13 +379,16 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   is `car`'s type-error, and one where the lambda list has `nil` counts as no element, the interpreter's `program-error`
   (ANSI `destructuring-bind.error.10`).
 - **`(setf name)` functions:** `%eval-setf-form` (`LispMacroExpander.evalSetfRuntime`) answers the call of the function
-  `%eval-setf-function` finds over the final `%setf-` definitions, and `_store` asks it after the place rows, so
+  `%eval-setf-name` finds, and `_store` asks it after the place rows, so
   `with-accessors` and any eval'd `(setf (accessor x) v)` of a `defclass` accessor or a `(defun (setf f) ...)` assign.
-  The finder is `segmentedNameDispatch`'s (128 arms a
-  segment, `%eval-setf-function-1` ...), each arm only `#'(setf f)`: one chain that built the call form in every arm cost 159
-  bytes an arm on the JVM, and dexador's 451 setf functions made a method past the 64 KB limit, refusing every dexador
-  program on the JVM (2026-11-06; segments of 4.5 KB now). Pinned by
-  `JvmLispCompilerTest#anEvaldSetfFindsItsSetfFunctionThroughSegmentsTheJitCompiles`.
+  The finder is a lookup (2026-12-28): `%setf-NAME`, the symbol the function is stored under, where that is `fboundp`. An arm
+  for each `(setf name)` function was what made each a value; with the lookup the registry row does, and
+  `WasmLispCompiler.nameProducers` keeps that wherever a name can come out of data. `hello-ningle` lost none of its 255:
+  the 61 values gone were the segments, bodies of methods the compiler names (`%setf-PKG:%NAME--mN`, which no
+  form can ask for) and what those alone reached. A module without `_intern` makes no symbol, so it keeps
+  the arms (`segmentedNameDispatch`), each now the quoted symbol; its programs are small. On the JVM one chain of arms was
+  159 bytes an arm, past the 64 KB limit over dexador's 451 (2026-11-06). Pinned by
+  `JvmLispCompilerTest#anEvaldSetfFindsItsSetfFunctionByTheSymbolThatNamesIt`.
   An eval'd `(defun (setf name) ...)` binds `%setf-name` (both `defun` arms; wasm's
   `emitSetfFunctionSymbol` is `%setf-function-symbol`'s build), the symbol a computed `fdefinition` /
   `fboundp` of the list probes. Until 2026-11-07 it bound the list, which no lookup compares:
@@ -368,15 +397,15 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **A place nothing stores in is the undefined function `(setf name)`, and `#'(setf f)` is a function** (2026-12-27, agrees
   with SBCL 2.2.9; ANSI `fdefinition.5`; ci-spec `eval-expands-the-built-in-macros`). Before, an eval'd store in one
   assigned nothing in silence, and `(eval '#'(setf f))` was a null dereference on the JVM and a trap on wasm. The finder
-  asks what defined the function: `%eval-written-setf` (a `(defun (setf f) ...)` or `(setf fdefinition)` that ran, looked
-  up by `%setf-NAME`), then the compiled definitions, then `%eval-no-setf`, which signals. A structure accessor's writer is
+  ends in `%eval-no-setf`, which signals. A structure accessor's writer is
   generated only when asked for (`referencedStructWriterDefuns`): with `%eval-no-setf` in the program, by the accessors its
   data and its strings spell. `%eval-function-named` answers the `function` of anything but a symbol: `nil` is undefined, a
   number a `program-error`. Each is carried only where a form can need it (`EvalMacroRows.Needs.storedPlaces`,
   `storesAnywhere`, `definesSetf`, `namesFunctions`): an operator the program's own definitions give a writer asks for none.
   - **Trap: `fboundp` or `fdefinition` of a variable in a library definition** makes `RuntimeFunctionNames` give every
-    `%setf-` function a registry row and generate every structure writer. `%eval-written-setf` spells
-    `(fboundp (%setf-function-symbol op))`, whose value `RuntimeFunctionNames.SYMBOL_VALUED` knows for a symbol.
+    `%setf-` function a registry row and generate every structure writer. The finder spells
+    `(fboundp (%setf-function-symbol op))`, whose value `RuntimeFunctionNames.SYMBOL_VALUED` knows for a symbol; no
+    operator is named so (`OperatorFunctions.namesNoOperator`), so it brings no function for the operators either.
   - **A local `(setf NAME)` function** (`flet`/`labels` of the form, 2026-12-28, agrees with SBCL 2.2.9; ci-spec
     `eval-expands-the-built-in-macros`): the rows key it in `%eval-functions` by `%setf-NAME` (`%eval-local-key`, the
     symbol an eval'd `defun` binds), and `%eval-local-setf-form` (`_store`) and `%eval-function-named-in` (`function`)
@@ -613,7 +642,7 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
 
 **Invariant: a wrong argument count inside a compiled `eval` is the interpreter's `program-error`,
 with its text, on both backends** (2026-09-26). Pinned by ci-spec
-`eval-wrong-arity-signals-program-error`, `eval-inline-operators-check-their-argument-count`,
+`eval-wrong-arity-signals-program-error`,
 `eval-reports-a-wrong-argument-count-as-the-interpreter-does`,
 `eval-checks-the-count-of-the-operators-it-used-to-inline`, `LispEvaluatorTest.theListAccessorsFuncallAndReduceReportAWrongArgumentCount`.
 
@@ -733,8 +762,12 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   `handler-case`. A program without `eval` is unchanged.
 - **The inline operators** (2026-09-26). An `_eval` arm handles only the call shape it is written
   for and hands any other to the generic application, whose registered wrapper reports the count
-  naming the operator: `funcall` with no argument, `+ - * /` with none (`(+)` is 0 through the
-  wrapper, `(-)` reports). `mapcar`/`mapc`, `reduce`, `first` ... `tenth`, `rest` and `nth` have
+  naming the operator: `funcall` with no argument. **`list` and `+ - * /` have no arm** (2026-12-28; the wrappers
+  take any count): the arithmetic arm answered `A` for `(+ 'a)`, whose type the wrapper checks, and called
+  `_invoke_1` and `_invoke_2`, which with the rest of `_invoke_0` ... `_invoke_7` every evaluating class carried. Nothing in
+  the JVM's evaluator calls a dispatcher of a fixed arity now, so a class has those its own calls ask for:
+  `(print (eval (read)))` 1,471,475 -> 1,396,678 B of classes, 500 setf functions 541,445 -> 488,723.
+  `mapcar`/`mapc`, `reduce`, `first` ... `tenth`, `rest` and `nth` have
   NO arm any more: the arms walked one list only (`(mapcar #'+ '(1 2) '(10 20))` answered
   `(1 2)`), took a `:from-end` for the initial value, dropped a surplus argument, and threw a
   NullPointerException on `(first nil)` / `(reduce #'+ nil)` (a trap on wasm). What that needed:

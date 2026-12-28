@@ -283,28 +283,23 @@ public final class LispNames {
 
 	/**
 	 * What an eval'd assignment of a place no table row holds evaluates:
-	 * {@code (op args value)} answers the form that calls the {@code (setf name)}
-	 * function {@link #EVAL_SETF_FUNCTION} finds for the place, nil for a name none is
-	 * for.
+	 * {@code (op args value)} answers the call of the {@code (setf name)} function
+	 * {@link #EVAL_SETF_NAME} finds for the place, nil for a name none is for.
 	 */
 	public static final String EVAL_SETF_FORM = "%EVAL-SETF-FORM";
 
 	/**
-	 * The dispatch over the program's {@code (setf name)} functions, generated from the
-	 * final set and cut into segments: {@code (op)} answers the one a place names, nil
-	 * for a name none is for.
+	 * The name of the {@code (setf name)} function an eval'd form uses: {@code (op)}
+	 * answers the symbol the one a place names is called by, and for a name none is for
+	 * what {@link #EVAL_NO_SETF} answers, nil without it. The table's own where a form
+	 * can define such a function, else made for the program
+	 * ({@code LispMacroExpander.evalSetfRuntime}).
 	 */
-	public static final String EVAL_SETF_FUNCTION = "%EVAL-SETF-FUNCTION";
-
-	/**
-	 * The {@code (setf name)} function a form the program evaluated defined, nil for
-	 * none: its presence makes {@link #EVAL_SETF_FUNCTION} ask it first.
-	 */
-	public static final String EVAL_WRITTEN_SETF = "%EVAL-WRITTEN-SETF";
+	public static final String EVAL_SETF_NAME = "%EVAL-SETF-NAME";
 
 	/**
 	 * The signal of a {@code (setf name)} function there is none of: its presence makes
-	 * {@link #EVAL_SETF_FUNCTION} end in it.
+	 * {@link #EVAL_SETF_NAME} end in it.
 	 */
 	public static final String EVAL_NO_SETF = "%EVAL-NO-SETF";
 
@@ -11823,6 +11818,12 @@ public final class LispNames {
 	 * spelling, interned on wasm, where symbols compare by string-table offset.
 	 */
 	public static final String SETF_FUNCTION_SYMBOL_INTERNAL = "%SETF-FUNCTION-SYMBOL";
+
+	/**
+	 * The shared body of {@link #SETF_FUNCTION_SYMBOL_INTERNAL}, injected on wasm once a
+	 * program spells two of them ({@code LispMacroExpander.setfFunctionSymbolWrapper}).
+	 */
+	public static final String SETF_FUNCTION_SYMBOL_RUNTIME = "%SETF-FUNCTION-SYMBOL-RUNTIME";
 
 	/**
 	 * {@code (%undefined-setf-function place)}: signals the {@code undefined-function} a

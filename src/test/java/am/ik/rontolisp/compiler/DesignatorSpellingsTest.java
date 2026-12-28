@@ -121,13 +121,13 @@ class DesignatorSpellingsTest {
 
 	@Test
 	void aProgramThatReadsNamesAsksForTheFunctionsItIsToldOf() {
-		// The program's own, the documented ones, and those the eval runtime calls. The
-		// reader upcases what a program writes, so none of these is the compiler's.
-		assertThat(List.of("FN", "%FN", "PKG::%FN", "%MAKE-FN", "PKG::%FN--M0", "%FN--NEW", "CAR",
-				"RONTOLISP:JSON-PARSE", "%EVAL-EXPANSION"))
+		// The program's own and the documented ones. The reader upcases what a program
+		// writes, so none of these is the compiler's.
+		assertThat(
+				List.of("FN", "%FN", "PKG::%FN", "%MAKE-FN", "PKG::%FN--M0", "%FN--NEW", "CAR", "RONTOLISP:JSON-PARSE"))
 			.allMatch(name -> DesignatorSpellings.arrivesUnspelled(name, Set.of()));
-		// The bundled Lisp's own.
-		assertThat(List.of("%SUBTYPEP-RUNTIME", "RONTOLISP::%JSON-PARSE", "%RD-FIRST-E"))
+		// The bundled Lisp's own, those the eval runtime calls among them.
+		assertThat(List.of("%SUBTYPEP-RUNTIME", "RONTOLISP::%JSON-PARSE", "%RD-FIRST-E", "%EVAL-EXPANSION"))
 			.noneMatch(name -> DesignatorSpellings.arrivesUnspelled(name, Set.of()));
 		// What the compiler makes of a name: a method's body, a class's constructor, the
 		// parts of a shared dispatch. A report calls each by the name it was made of.

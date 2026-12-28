@@ -93,56 +93,73 @@ final class WasmEvalRuntimeBuilder {
 	}
 
 	/**
+	 * The definitions the arms call where the module carries them, each with the count of
+	 * its parameters.
+	 */
+	static final Map<String, Integer> HOOK_PARAMS = Map.ofEntries(Map.entry(LispNames.EVAL_RUN_TIME_MACRO, 3),
+			Map.entry(LispNames.EVAL_EXPANSION, 3), Map.entry(LispNames.EVAL_PLACE_EXPANSION, 3),
+			Map.entry(LispNames.EVAL_MACRO_PLACE, 3), Map.entry(LispNames.EVAL_SPECIAL_LET, 1),
+			Map.entry(LispNames.EVAL_SPECIAL_LAMBDA, 1), Map.entry(LispNames.EVAL_DEFUN_LAMBDA, 1),
+			Map.entry(LispNames.EVAL_MALFORMED, 1), Map.entry(LispNames.EVAL_DOTTED, 2),
+			Map.entry(LispNames.EVAL_TAIL, 1), Map.entry(LispNames.EVAL_ORDERED_STORE, 2),
+			Map.entry(LispNames.EVAL_SETF_FORM, 3), Map.entry(LispNames.EVAL_LOCAL_SETF_FORM, 4),
+			Map.entry(LispNames.EVAL_FUNCTION_NAMED, 1), Map.entry(LispNames.EVAL_FUNCTION_NAMED_IN, 2),
+			Map.entry(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME, 1));
+
+	/** The rows that say a form can bind a name some arm then looks for. */
+	static final List<String> BINDING_ROWS = List.of(LispNames.EVAL_ROW_FLET, LispNames.EVAL_ROW_LABELS,
+			LispNames.EVAL_ROW_MACROLET, LispNames.EVAL_ROW_SYMBOL_MACROLET, LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO);
+
+	/**
 	 * What {@code _eval} and {@code _store} reach beyond their own arms.
 	 *
 	 * @param valueChannel the global of the {@code %mv-spill} channel, or -1 when the
 	 * program runs no form through eval or nothing can read it
-	 * @param runTimeMacros whether the program can write a macro function when it runs
-	 * @param expansion whether the module carries the run-time macro table's dispatch
-	 * @param placeExpansion whether it carries the dispatch over the places
-	 * {@code _store} has no arm for
-	 * @param macroPlaces whether an eval'd assignment can name a macro call as its place
-	 * @param specialLet whether an eval'd {@code let} asks if it binds a special
-	 * @param specialLambda whether an eval'd {@code lambda} asks if a parameter is one
-	 * @param defunLambda whether an eval'd {@code defun} asks for its function's lambda
-	 * expression
-	 * @param malformed whether a form or a place can be one no arm reads, which is then
-	 * reported ({@link LispNames#EVAL_MALFORMED})
-	 * @param dotted the function index of {@link LispNames#EVAL_DOTTED}, -1 where no form
-	 * can be a dotted list
-	 * @param listEnd the function index of {@link LispNames#EVAL_TAIL}, -1 where the
-	 * program carries none
-	 * @param orderedStores whether a {@code setf} asks for the form that evaluates its
-	 * place's arguments first ({@link LispNames#EVAL_ORDERED_STORE})
-	 * @param localFunctions whether {@code flet} or {@code labels} can bind a name
-	 * @param localMacros whether {@code macrolet} can bind a name
-	 * @param symbolMacros whether a lexical binding can hold a symbol macro
-	 * @param globalSymbolMacros whether {@code define-symbol-macro} can define a name
-	 * @param setfForms whether the module carries the dispatch over the program's
-	 * {@code (setf name)} functions
-	 * @param namesFunctions whether a {@code function} asks for the form of what it names
-	 * ({@link LispNames#EVAL_FUNCTION_NAMED})
-	 * @param localSetf whether a form can bind a local {@code (setf name)} function
-	 * @param dispatched the built-ins the program defines a method on
-	 * ({@code ShadowedBuiltins.runTimeNames}): a call of one reaches the registry, past
-	 * any arm of its name
+	 * @param carried the definitions of the run-time macro table and of the runtimes made
+	 * beside it the program carries, by name with their function indexes: an arm of a
+	 * form only one of them gives a meaning stands where the program has it
 	 */
-	record EvalHooks(int valueChannel, boolean runTimeMacros, boolean expansion, boolean placeExpansion,
-			boolean macroPlaces, boolean specialLet, boolean specialLambda, boolean defunLambda, boolean malformed,
-			int dotted, int listEnd, boolean orderedStores, boolean localFunctions, boolean localMacros,
-			boolean symbolMacros, boolean globalSymbolMacros, boolean setfForms, boolean namesFunctions,
-			boolean localSetf, java.util.Set<String> dispatched) {
+	record EvalHooks(int valueChannel, Map<String, Integer> carried) {
 
-		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, -1, -1,
-				false, false, false, false, false, false, false, false, java.util.Set.of());
+		static final EvalHooks NONE = new EvalHooks(-1, Map.of());
 
-		/**
-		 * What the arm answering {@code op} without asking the registry compares the
-		 * operator with: its offset, or -1, no offset at all, where the program defines a
-		 * method on it.
-		 */
-		int armOffset(SpecialFormOffsets off, String op) {
-			return this.dispatched.contains(op) ? -1 : off.of(op);
+		EvalHooks {
+			carried = Map.copyOf(carried);
+		}
+
+		/** Whether the program carries the definition. */
+		boolean carries(String name) {
+			return this.carried.containsKey(name);
+		}
+
+		/** Whether a form or a place can be one no arm reads, which is then reported. */
+		boolean malformed() {
+			return carries(LispNames.EVAL_MALFORMED);
+		}
+
+		/** Whether {@code flet} or {@code labels} can bind a name. */
+		boolean localFunctions() {
+			return carries(LispNames.EVAL_ROW_FLET) || carries(LispNames.EVAL_ROW_LABELS);
+		}
+
+		/** Whether {@code macrolet} can bind a name. */
+		boolean localMacros() {
+			return carries(LispNames.EVAL_ROW_MACROLET);
+		}
+
+		/** Whether a lexical binding can hold a symbol macro. */
+		boolean symbolMacros() {
+			return carries(LispNames.EVAL_ROW_SYMBOL_MACROLET);
+		}
+
+		/** Whether {@code define-symbol-macro} can define a name. */
+		boolean globalSymbolMacros() {
+			return carries(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO);
+		}
+
+		/** Calls a carried definition with the values of {@code args}. */
+		void emitCall(WasmWriter w, String name, int... args) {
+			emitCallDefined(w, java.util.Objects.requireNonNull(this.carried.get(name), name), args);
 		}
 
 	}
@@ -179,28 +196,6 @@ final class WasmEvalRuntimeBuilder {
 		}
 	}
 
-	/**
-	 * Calls the compiled function named by the string-table offset through the registry,
-	 * as a form of the program would, with the values of {@code args}; its answer is left
-	 * on the stack.
-	 */
-	private static void emitCallRegistered(WasmWriter w, int nameOffset, boolean identityHash, int... args) {
-		i32(w, nameOffset);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		emitNull(w);
-		WasmEmitHelper.emitNewClosure(w, identityHash);
-		for (int arg : args) {
-			getLocal(w, arg);
-		}
-		emitNull(w);
-		for (int i = 0; i < args.length; i++) {
-			WasmEmitHelper.emitNewCons(w, identityHash);
-		}
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-	}
-
 	/** Calls the compiled function at {@code index}, which closes over nothing. */
 	private static void emitCallDefined(WasmWriter w, int index, int... args) {
 		emitNull(w);
@@ -213,8 +208,8 @@ final class WasmEvalRuntimeBuilder {
 
 	/** Leaves on the stack the atom that ends the list in a slot. */
 	private static void emitListEnd(WasmWriter w, EvalHooks hooks, int listSlot, int tmpSlot) {
-		if (hooks.listEnd() >= 0) {
-			emitCallDefined(w, hooks.listEnd(), listSlot);
+		if (hooks.carries(LispNames.EVAL_TAIL)) {
+			hooks.emitCall(w, LispNames.EVAL_TAIL, listSlot);
 			return;
 		}
 		getLocal(w, listSlot);
@@ -232,187 +227,87 @@ final class WasmEvalRuntimeBuilder {
 	}
 
 	/**
-	 * Returns the value of what {@link LispNames#EVAL_DOTTED} answers for a form whose
-	 * tail is an atom; falls through for any other and in a program whose forms are never
-	 * one.
+	 * Branches to {@code malformed}, a label counted from here, for a form too short for
+	 * the arm of its operator, or a {@code function} with a second argument; falls
+	 * through for any other.
 	 */
-	private static void emitDottedReturn(WasmWriter w, EvalHooks hooks, int formSlot, int envSlot, int restSlot,
-			int tmpSlot) {
-		if (hooks.dotted() < 0) {
-			return;
-		}
-		emitListEnd(w, hooks, restSlot, tmpSlot);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitCallDefined(w, hooks.dotted(), formSlot, envSlot);
-		getLocal(w, envSlot);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-	}
-
-	/**
-	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form too short for the
-	 * arm of its operator, or a {@code function} with a second argument; falls through
-	 * for any other.
-	 */
-	private static void emitMalformedReturn(WasmWriter w, SpecialFormOffsets off, boolean identityHash, int formSlot,
-			int offSlot, int restSlot) {
+	private static void emitMalformedBranches(WasmWriter w, SpecialFormOffsets off, int offSlot, int restSlot,
+			int malformed) {
 		w.write(Instruction.BLOCK, 0x40); // the form fits
-		w.write(Instruction.BLOCK, 0x40); // it does not
 		getLocal(w, restSlot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		for (String operator : EvalMacroRows.ARMS_READING_ONE) {
-			emitBranchIfOperator(w, offSlot, off.of(operator), 1);
+			emitBranchIfOperator(w, offSlot, off.of(operator), malformed + 2);
 		}
-		w.write(Instruction.BR, 2);
+		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
 		emitCdrOf(w, restSlot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
 		for (String operator : EvalMacroRows.ARMS_READING_TWO) {
-			emitBranchIfOperator(w, offSlot, off.of(operator), 1);
+			emitBranchIfOperator(w, offSlot, off.of(operator), malformed + 2);
 		}
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		emitBranchIfOperator(w, offSlot, off.of(LispNames.FUNCTION), 0);
 		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
-		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
-		w.write(Instruction.RETURN);
+		emitBranchIfOperator(w, offSlot, off.of(LispNames.FUNCTION), malformed + 1);
 		w.write(Instruction.END);
 	}
 
-	private static void emitBranchIfOperator(WasmWriter w, int offSlot, int offset, int depth) {
+	private static void emitBranchIfOperator(WasmWriter w, int offSlot, int offset, int label) {
 		getLocal(w, offSlot);
 		i32(w, offset);
 		w.write(Instruction.I32_EQ);
-		w.write(Instruction.BR_IF, depth);
+		w.write(Instruction.BR_IF, label);
 	}
 
 	/**
-	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form that binds or
-	 * assigns what a slot holds, where that is no variable.
+	 * Branches to {@code malformed} where a slot that has to name what a form binds or
+	 * assigns holds no variable.
 	 */
-	private static void emitNoVariableReturn(WasmWriter w, SpecialFormOffsets off, boolean identityHash, int formSlot,
-			int nameSlot) {
-		w.write(Instruction.BLOCK, 0x40); // it is one
-		w.write(Instruction.BLOCK, 0x40); // it is none
+	private static void emitNoVariableBranch(WasmWriter w, SpecialFormOffsets off, int nameSlot, int malformed) {
 		getLocal(w, nameSlot);
 		refTest(w, WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, 0);
+		w.write(Instruction.BR_IF, malformed);
 		getLocal(w, nameSlot);
 		refCast(w, WasmLispCompiler.TYPE_STRING);
 		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
 		i32(w, off.of("T"));
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.BR_IF, 1);
-		w.write(Instruction.END);
-		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.BR_IF, malformed);
 	}
 
 	/**
-	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form where a slot that
-	 * has to hold a cons does not; falls through in a program whose forms never are one.
+	 * Branches to {@code malformed} where a slot that has to hold a proper list that is
+	 * not empty does not: a clause, or what follows a name in its binding. Nil is no
+	 * clause, and what ends in anything else none either.
 	 */
-	private static void emitNoConsReturn(WasmWriter w, SpecialFormOffsets off, EvalHooks hooks, boolean identityHash,
-			int formSlot, int slot) {
-		if (!hooks.malformed()) {
-			return;
-		}
-		getLocal(w, slot);
-		refTest(w, WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-	}
-
-	/**
-	 * {@link #emitNoConsReturn} for a slot that has to hold a proper list that is not
-	 * empty: a clause, or what follows a name in its binding.
-	 */
-	private static void emitNoClauseReturn(WasmWriter w, SpecialFormOffsets off, EvalHooks hooks, boolean identityHash,
-			int formSlot, int slot, int tmpSlot) {
-		if (!hooks.malformed()) {
-			return;
-		}
-		// Nil is no clause, and what ends in anything else none either.
+	private static void emitNoClauseBranch(WasmWriter w, EvalHooks hooks, int slot, int tmpSlot, int malformed) {
 		getLocal(w, slot);
 		w.write(Instruction.REF_IS_NULL);
 		emitListEnd(w, hooks, slot, tmpSlot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, formSlot);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-	}
-
-	/** Returns the value stored nowhere, or signals where the program reports it. */
-	private static void emitNoPlaceReturn(WasmWriter w, SpecialFormOffsets off, EvalHooks hooks, boolean identityHash,
-			int placeSlot, int valueSlot) {
-		if (hooks.malformed()) {
-			emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, placeSlot);
-		}
-		else {
-			getLocal(w, valueSlot);
-		}
-		w.write(Instruction.RETURN);
+		w.write(Instruction.BR_IF, malformed);
 	}
 
 	/**
-	 * Returns the value of the storing form the run-time function named by the
-	 * string-table offset answers for a place {@code _store} resolved no target of; falls
-	 * through where it answers nil.
+	 * Evaluates what the run-time expansion function {@code name} answers for the form in
+	 * {@code formSlot}, through the label {@code eval}; falls through where it answers
+	 * the form itself.
 	 */
-	private static void emitStoreFormReturn(WasmWriter w, int nameOffset, boolean identityHash, int fieldSlot,
-			int envSlot, int formSlot, int... argSlots) {
-		getLocal(w, fieldSlot);
-		i32(w, -1);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		emitCallRegistered(w, nameOffset, identityHash, argSlots);
-		setLocal(w, formSlot);
-		getLocal(w, formSlot);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, formSlot);
-		getLocal(w, envSlot);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-	}
-
-	/**
-	 * Returns the value of what the run-time expansion function named by the string-table
-	 * offset answers for the form in {@code formSlot}, evaluated in its environment;
-	 * falls through where it answers the form itself.
-	 */
-	private static void emitExpansionReturn(WasmWriter w, int nameOffset, boolean identityHash, int opSlot,
-			int formSlot, int envSlot, int expansionSlot) {
-		emitCallRegistered(w, nameOffset, identityHash, opSlot, formSlot, envSlot);
-		setLocal(w, expansionSlot);
-		getLocal(w, expansionSlot);
+	private static void emitExpansionBranch(WasmWriter w, EvalHooks hooks, String name, int opSlot, int formSlot,
+			int envSlot, int expansionSlot, int eval) {
+		hooks.emitCall(w, name, opSlot, formSlot, envSlot);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(expansionSlot);
 		getLocal(w, formSlot);
 		w.write(Instruction.REF_EQ);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, expansionSlot);
-		getLocal(w, envSlot);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-		w.write(Instruction.RETURN);
+		w.write(Instruction.BR, eval + 1);
 		w.write(Instruction.END);
 	}
 
@@ -508,11 +403,6 @@ final class WasmEvalRuntimeBuilder {
 		w.writeUnsignedLeb128(field);
 	}
 
-	private static void structNew(WasmWriter w, int type) {
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
-		w.writeUnsignedLeb128(type);
-	}
-
 	/**
 	 * Returns what {@code _apply} answers for the operator SYMBOL in {@code opSlot} and
 	 * no argument: its namespace probe reports the name undefined (a trap outside EH
@@ -521,24 +411,13 @@ final class WasmEvalRuntimeBuilder {
 	private static void emitUndefinedOperatorReturn(WasmWriter w, int opSlot) {
 		getLocal(w, opSlot);
 		emitNull(w);
-		w.write(Instruction.CALL);
+		w.write(Instruction.RETURN_CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-		w.write(Instruction.RETURN);
 	}
 
 	private static void emitNull(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ);
-	}
-
-	/** Boxes the i32 on the stack into an i31ref (the integer value representation). */
-	private static void i31New(WasmWriter w) {
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-	}
-
-	/** Unboxes the i31ref on the stack into a signed i32. */
-	private static void i31GetS(WasmWriter w) {
-		WasmEmitHelper.castI31GetS(w);
 	}
 
 	/** Emits {@code (car (ref.cast cons (local.get slot)))} onto the stack. */
@@ -555,10 +434,17 @@ final class WasmEvalRuntimeBuilder {
 	 * ({@code WasmSymbolApiCompiler.compileSetfFunctionSymbol}). Clobbers {@code tmpSlot}
 	 * and the i32 locals {@code addrSlot} and {@code lenSlot}.
 	 */
-	private static void emitSetfFunctionSymbol(WasmWriter w, int nameSlot, int tmpSlot, int addrSlot, int lenSlot) {
-		byte[] prefix = ClosRegistry.SETF_FUNCTION_PREFIX.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+	private static void emitSetfFunctionSymbol(WasmWriter w, EvalHooks hooks, int nameSlot, int tmpSlot, int addrSlot,
+			int lenSlot) {
 		emitCdrOf(w, nameSlot);
 		setLocal(w, tmpSlot);
+		if (hooks.carries(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME)) {
+			emitCarOf(w, tmpSlot);
+			setLocal(w, tmpSlot);
+			hooks.emitCall(w, LispNames.SETF_FUNCTION_SYMBOL_RUNTIME, tmpSlot);
+			return;
+		}
+		byte[] prefix = ClosRegistry.SETF_FUNCTION_PREFIX.getBytes(java.nio.charset.StandardCharsets.UTF_8);
 		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
 		w.write(Instruction.I32_LOAD, 0x02, 0x00);
 		setLocal(w, addrSlot);
@@ -621,35 +507,20 @@ final class WasmEvalRuntimeBuilder {
 	 */
 	private static void emitFunctionLookupReturn(WasmWriter w, int nameSlot, int offSlot, int tmpSlot, int numberSlot,
 			boolean identityHash, int funcrefFuncIndex) {
+		w.write(Instruction.BLOCK, 0x40); // the name is undefined
 		// runtime defun binding in $fenv?
-		getLocal(w, offSlot);
-		emitGetGlobalFenv(w);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
-		setLocal(w, tmpSlot);
-		getLocal(w, tmpSlot);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitCdrOf(w, tmpSlot);
-		setLocal(w, tmpSlot);
-		getLocal(w, tmpSlot);
+		emitEnvLookup(w, offSlot, () -> emitGetGlobalFenv(w), tmpSlot);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
-		emitUndefinedOperatorReturn(w, nameSlot);
-		w.write(Instruction.END);
-		getLocal(w, tmpSlot);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
 		// compiled registry?
 		getLocal(w, offSlot);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		setLocal(w, numberSlot);
-		getLocal(w, numberSlot);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(numberSlot);
 		i32(w, 0);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.I32_LT_S);
+		w.write(Instruction.BR_IF, 1);
 		getLocal(w, numberSlot);
 		if (funcrefFuncIndex >= 0) {
 			// The canonical box for the resolved funcId: what eval'd code resolves
@@ -664,27 +535,12 @@ final class WasmEvalRuntimeBuilder {
 		}
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
-		emitUndefinedOperatorReturn(w, nameSlot);
-	}
-
-	/**
-	 * Emits {@code binding = _env_lookup(off, $genv); if (binding != null) return
-	 * cdr(binding);} using {@code tmpSlot} for the binding. Used to consult the global
-	 * environment after a lexical lookup misses.
-	 */
-	private static void emitGlobalLookupReturn(WasmWriter w, int offSlot, int tmpSlot) {
-		getLocal(w, offSlot);
-		emitGetGlobalEnv(w);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
-		setLocal(w, tmpSlot);
-		getLocal(w, tmpSlot);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
 		emitCdrOf(w, tmpSlot);
+		// fmakunbound's tombstone (a nil cell): the name is undefined
+		w.write(Instruction.BR_ON_NULL, 0);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
+		emitUndefinedOperatorReturn(w, nameSlot);
 	}
 
 	/**
@@ -878,11 +734,13 @@ final class WasmEvalRuntimeBuilder {
 	 * Walks the environment association list and returns the first binding cell
 	 * {@code cons(name, value)} whose name symbol has string offset {@code off}, or
 	 * {@code null} if the symbol is unbound.
+	 * @param evaluates whether the program runs forms through eval, which can bind what
+	 * is no symbol: every other environment holds symbols alone
 	 * @param specialMark the interned offset of {@link LispNames#EVAL_SPECIAL_MARK},
 	 * whose binding ends the walk, or -1 where no eval'd form binds a special
 	 * @return the encoded function body
 	 */
-	static byte[] buildEnvLookupBody(int specialMark) {
+	static byte[] buildEnvLookupBody(boolean evaluates, int specialMark) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -893,27 +751,25 @@ final class WasmEvalRuntimeBuilder {
 
 		final int OFF = 0, ENV = 1, PAIR = 2, NAME = 3;
 
+		w.write(Instruction.BLOCK, 0x40); // no binding
 		w.write(Instruction.LOOP, 0x40);
 
-		// if env is null: return null
-		getLocal(w, ENV);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
 		// pair = car(env); name = car(pair)
-		emitCarOf(w, ENV);
+		getLocal(w, ENV);
+		w.write(Instruction.BR_ON_NULL, 1);
+		refCast(w, WasmLispCompiler.TYPE_CONS);
+		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
 		setLocal(w, PAIR);
 		emitCarOf(w, PAIR);
-		setLocal(w, NAME);
+		if (evaluates) {
+			setLocal(w, NAME);
+			getLocal(w, NAME);
+			refTest(w, WasmLispCompiler.TYPE_STRING);
+			w.write(Instruction.IF, 0x40);
+			getLocal(w, NAME);
+		}
 
-		// if name is a string symbol with offset == off: return pair
-		getLocal(w, NAME);
-		refTest(w, WasmLispCompiler.TYPE_STRING);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, NAME);
+		// if name is the symbol with offset == off: return pair
 		refCast(w, WasmLispCompiler.TYPE_STRING);
 		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
 		getLocal(w, OFF);
@@ -931,24 +787,24 @@ final class WasmEvalRuntimeBuilder {
 			structGet(w, WasmLispCompiler.TYPE_STRING, 0);
 			i32(w, specialMark);
 			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, 0x40);
-			emitNull(w);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
+			w.write(Instruction.BR_IF, 4);
 			w.write(Instruction.END);
 		}
 		getLocal(w, PAIR);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
-		w.write(Instruction.END);
+		if (evaluates) {
+			w.write(Instruction.END);
+		}
 
 		// env = cdr(env); continue
 		emitCdrOf(w, ENV);
 		setLocal(w, ENV);
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
+		w.write(Instruction.END);
 
-		emitNull(w); // unreachable, satisfies the result type
+		emitNull(w);
 		w.write(Instruction.END); // function
 		return body.toByteArray();
 	}
@@ -962,16 +818,15 @@ final class WasmEvalRuntimeBuilder {
 	 * <p>
 	 * Supported: self-evaluating atoms (integers, floats, strings, closures, nil);
 	 * variable references resolved against the lexical environment then the global
-	 * variable environment (Lisp-2: never the function namespace; an unbound symbol
-	 * evaluates to itself); the special forms {@code quote}, {@code if}, {@code progn},
-	 * {@code let}, {@code lambda}, {@code defun}, {@code function} ({@code #'}),
-	 * {@code symbol-function}, {@code cond}, {@code and}, {@code or}, {@code when},
-	 * {@code unless}, {@code while}, {@code setq}, {@code setf}, {@code eval} (nested),
-	 * {@code funcall} and {@code list}; variadic {@code + - * /}; chained
-	 * {@code = < > <= >= /=}; {@code car}/{@code cdr} compositions such as {@code cadr};
-	 * application of any registered function (built-in wrappers and user defuns) as well
-	 * as interpreted closures produced by {@code lambda}; and what the run-time macro
-	 * table expands ({@code eval-macros.lisp}).
+	 * variable environment (Lisp-2: never the function namespace); the special forms
+	 * {@code quote}, {@code if}, {@code progn}, {@code let}, {@code lambda},
+	 * {@code defun}, {@code function} ({@code #'}), {@code cond}, {@code and},
+	 * {@code or}, {@code when}, {@code unless}, {@code while}, {@code setq},
+	 * {@code setf}, {@code eval} (nested) and {@code funcall}; {@code car}/{@code cdr}
+	 * compositions such as {@code cadr}; application of any registered function (built-in
+	 * wrappers and user defuns) as well as interpreted closures produced by
+	 * {@code lambda}; and what the run-time macro table expands
+	 * ({@code eval-macros.lisp}).
 	 * @param off the string-table offsets of the special-form symbols
 	 * @param counts what the arms that check their own argument count report through
 	 * @param globalAccessIndex the function index of the shared accessor
@@ -999,17 +854,36 @@ final class WasmEvalRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 
 		// params: 0 = VAL (form), 1 = ENV
-		// ref locals: 2..13, i32 locals: 14..19
+		// ref locals: 2..11, i32 locals: 12..16
 		w.write(2);
-		w.write(12);
+		w.write(10);
 		w.writeRefType(true, Type.EQ);
-		w.write(6);
+		w.write(5);
 		w.write(Type.I32);
 
 		final int VAL = 0, ENV = 1, REST = 2, TMP = 3, OP = 4, ARGHEAD = 5, ARGTAIL = 6, NEWCELL = 7, ACC = 8, FN = 9,
-				BODY = 10, BINDCUR = 11, ELEM = 12;
-		final int OFF = 14, LEN = 15, ADDR = 16, ARITY = 17, IDX = 18, CH = 19;
+				BINDCUR = 10, ELEM = 11;
+		final int OFF = 12, LEN = 13, ADDR = 14, IDX = 15, CH = 16;
 		final int CHANNEL = hooks.valueChannel();
+
+		// What several arms end in stands once, behind the arms: an arm leaves the
+		// operands where the exit reads them and branches out of its block. The labels,
+		// counted from outside every other block.
+		final int NIL = 0; // nil, and no other value
+		final int EVAL = 1; // the value of the form on the stack
+		final int PROGN = 2; // the values of the last of the forms in REST
+		final int APPLY = 3; // FN's of the values of the forms in REST
+		final int SELF = 4; // the form
+		final int MALFORMED = 5; // the report of a form no arm reads
+		if (hooks.malformed()) {
+			w.write(Instruction.BLOCK, 0x40);
+		}
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.BLOCK);
+		w.writeRefType(true, Type.EQ);
+		w.write(Instruction.BLOCK, 0x40);
 
 		// A form answers its own values and no older ones: every evaluation starts with
 		// the channel empty, the arms that answer one value after evaluating something
@@ -1019,10 +893,7 @@ final class WasmEvalRuntimeBuilder {
 		// --- 1. nil is self-evaluating ---
 		getLocal(w, VAL);
 		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, VAL);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		w.write(Instruction.BR_IF, SELF);
 
 		// --- 2. strings: string literal (self-eval) or symbol (variable reference) ---
 		getLocal(w, VAL);
@@ -1035,18 +906,45 @@ final class WasmEvalRuntimeBuilder {
 		// A leading quote marks a string literal (self-evaluating); else it is a symbol
 		// (variable reference). OFF stays the field-0 id for _env_lookup.
 		strByteAt(w, VAL, () -> i32(w, 0));
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(CH);
 		i32(w, 0x22);
 		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, VAL);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		w.write(Instruction.BR_IF, SELF + 1);
 		// symbol: look up in the lexical environment
-		getLocal(w, OFF);
-		getLocal(w, ENV);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
-		setLocal(w, TMP);
+		emitEnvLookup(w, OFF, () -> getLocal(w, ENV), TMP);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.IF, 0x40);
+		// not bound lexically: a special answers its variable (the active binding),
+		// never the mirror, which no binding's restore touches; REST holds the miss
+		// sentinel, a fresh cons nothing else can hold. Then the global environment.
+		// Lisp-2: a bare symbol resolves the variable namespace only, never the
+		// function registry.
+		if (globalAccessIndex >= 0) {
+			emitNull(w);
+			emitNull(w);
+			WasmEmitHelper.emitNewCons(w, identityHash);
+			setLocal(w, REST);
+			emitNull(w);
+			getLocal(w, VAL);
+			getLocal(w, REST);
+			emitNull(w);
+			emitNull(w);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(globalAccessIndex);
+			w.write(Instruction.TEE_LOCAL);
+			w.writeUnsignedLeb128(TMP);
+			getLocal(w, REST);
+			w.write(Instruction.REF_EQ);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, 0x40);
+			getLocal(w, TMP);
+			w.write(Instruction.RETURN);
+			w.write(Instruction.END);
+		}
+		emitEnvLookup(w, OFF, () -> emitGetGlobalEnv(w), TMP);
+		w.write(Instruction.DROP);
+		w.write(Instruction.END);
 		getLocal(w, TMP);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
@@ -1057,10 +955,7 @@ final class WasmEvalRuntimeBuilder {
 			setLocal(w, ACC);
 			emitOpenSymbolMacro(w, ACC, off.of(LispNames.EVAL_SYMBOL_MACRO));
 			emitCdrOf(w, ACC);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-			w.write(Instruction.RETURN);
+			w.write(Instruction.BR, EVAL + 5);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
@@ -1068,58 +963,21 @@ final class WasmEvalRuntimeBuilder {
 		emitCdrOf(w, TMP);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
-		// not bound lexically: a special answers its variable (the active binding),
-		// never the mirror, which no binding's restore touches; REST holds the miss
-		// sentinel, a fresh cons nothing else can hold. Then the global environment.
-		// Lisp-2: a bare symbol resolves the variable namespace only, never the
-		// function registry. t and a keyword are their own value; any other unbound
-		// symbol signals the unbound-variable.
-		if (globalAccessIndex >= 0) {
-			emitNull(w);
-			emitNull(w);
-			WasmEmitHelper.emitNewCons(w, identityHash);
-			setLocal(w, REST);
-			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ);
-			getLocal(w, VAL);
-			getLocal(w, REST);
-			emitNull(w);
-			emitNull(w);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(globalAccessIndex);
-			setLocal(w, TMP);
-			getLocal(w, TMP);
-			getLocal(w, REST);
-			w.write(Instruction.REF_EQ);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			getLocal(w, TMP);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-		}
-		emitGlobalLookupReturn(w, OFF, TMP);
+		// t and a keyword are their own value; any other unbound symbol signals the
+		// unbound-variable.
 		getLocal(w, OFF);
 		i32(w, off.of("T"));
 		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, VAL);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		strByteAt(w, VAL, () -> i32(w, 0));
+		w.write(Instruction.BR_IF, SELF + 1);
+		getLocal(w, CH);
 		i32(w, ':');
 		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, VAL);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		w.write(Instruction.BR_IF, SELF + 1);
 		// A global symbol macro: what no variable holds.
 		if (hooks.globalSymbolMacros()) {
 			emitOpenGlobalSymbolMacro(w, OFF, TMP, off.of(LispNames.EVAL_GLOBAL_SYMBOL_MACROS));
 			emitCdrOf(w, TMP);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-			w.write(Instruction.RETURN);
+			w.write(Instruction.BR, EVAL + 3);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 		}
@@ -1134,17 +992,23 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, VAL);
 		refTest(w, WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, VAL);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		w.write(Instruction.BR_IF, SELF);
 
 		// --- 4. cons: special form or application ---
 		emitCarOf(w, VAL);
 		setLocal(w, OP);
 		emitCdrOf(w, VAL);
 		setLocal(w, REST);
-		emitDottedReturn(w, hooks, VAL, ENV, REST, TMP);
+		// A form whose tail is an atom.
+		if (hooks.carries(LispNames.EVAL_DOTTED)) {
+			emitListEnd(w, hooks, REST, TMP);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, 0x40);
+			hooks.emitCall(w, LispNames.EVAL_DOTTED, VAL, ENV);
+			w.write(Instruction.BR, EVAL + 1);
+			w.write(Instruction.END);
+		}
 
 		getLocal(w, OP);
 		refTest(w, WasmLispCompiler.TYPE_STRING);
@@ -1153,13 +1017,11 @@ final class WasmEvalRuntimeBuilder {
 		refCast(w, WasmLispCompiler.TYPE_STRING);
 		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
 		setLocal(w, OFF);
-		getLocal(w, OP);
-		refCast(w, WasmLispCompiler.TYPE_STRING);
-		structGet(w, WasmLispCompiler.TYPE_STRING, 1);
-		setLocal(w, LEN);
 
+		// From here on a label is one further out, and in an arm's if two.
+		final int IN = 1, ARM = 2;
 		if (hooks.malformed()) {
-			emitMalformedReturn(w, off, identityHash, VAL, OFF, REST);
+			emitMalformedBranches(w, off, OFF, REST, MALFORMED + IN);
 		}
 
 		// ---- quote ----
@@ -1171,125 +1033,97 @@ final class WasmEvalRuntimeBuilder {
 		// ---- if ----
 		openSpecial(w, OFF, off.of(LispNames.IF));
 		emitEvalCar(w, REST, ENV);
+		emitAdvance(w, REST);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
-		emitCdrOf(w, REST);
-		setLocal(w, REST);
-		emitCdrOf(w, REST);
-		setLocal(w, REST);
+		emitAdvance(w, REST);
 		getLocal(w, REST);
 		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		emitClearValues(w, CHANNEL);
-		emitNull(w);
-		w.write(Instruction.RETURN);
+		w.write(Instruction.BR_IF, NIL + ARM + 1);
 		w.write(Instruction.END);
-		emitEvalCar(w, REST, ENV);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.ELSE);
-		emitCdrOf(w, REST);
-		setLocal(w, REST);
-		emitEvalCar(w, REST, ENV);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		emitCarOf(w, REST);
+		w.write(Instruction.BR, EVAL + ARM);
 		w.write(Instruction.END);
 
 		// ---- progn ----
-		openSpecial(w, OFF, off.of(LispNames.PROGN));
-		emitPrognLoop(w, REST, ENV, TMP);
-		getLocal(w, TMP);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		emitBranchIfOperator(w, OFF, off.of(LispNames.PROGN), PROGN + IN);
 
 		// ---- let ----
 		openSpecial(w, OFF, off.of(LispNames.LET));
 		// A name bound or declared special here binds by name: its expansion answers the
 		// form that does, nil for any other let.
-		if (hooks.specialLet()) {
-			emitCallRegistered(w, off.of(LispNames.EVAL_SPECIAL_LET), identityHash, REST);
-			setLocal(w, ACC);
-			getLocal(w, ACC);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			getLocal(w, ACC);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
+		if (hooks.carries(LispNames.EVAL_SPECIAL_LET)) {
+			hooks.emitCall(w, LispNames.EVAL_SPECIAL_LET, REST);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL + ARM);
 		}
-		emitCdrOf(w, REST);
-		setLocal(w, BODY);
 		emitCarOf(w, REST);
 		setLocal(w, BINDCUR);
+		emitAdvance(w, REST);
 		getLocal(w, ENV);
 		setLocal(w, ELEM); // ELEM = newEnv accumulator
-		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
 		getLocal(w, BINDCUR);
 		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.BR_IF, 1);
-		emitNoConsReturn(w, off, hooks, identityHash, VAL, BINDCUR);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		if (hooks.malformed()) {
+			getLocal(w, BINDCUR);
+			refTest(w, WasmLispCompiler.TYPE_CONS);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.BR_IF, MALFORMED + ARM + 2);
+		}
 		emitCarOf(w, BINDCUR);
-		setLocal(w, TMP); // name, (name) or (name value)
-		getLocal(w, TMP);
+		setLocal(w, ARGHEAD); // name, (name) or (name value)
+		emitNull(w);
+		setLocal(w, NEWCELL);
+		getLocal(w, ARGHEAD);
 		refTest(w, WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.IF, 0x40);
-		emitCarOf(w, TMP);
-		setLocal(w, ARGHEAD);
-		emitCdrOf(w, TMP);
+		emitCdrOf(w, ARGHEAD);
 		setLocal(w, NEWCELL);
+		emitCarOf(w, ARGHEAD);
+		setLocal(w, ARGHEAD);
 		getLocal(w, NEWCELL);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
-		emitNoClauseReturn(w, off, hooks, identityHash, VAL, NEWCELL, TMP);
+		if (hooks.malformed()) {
+			emitNoClauseBranch(w, hooks, NEWCELL, TMP, MALFORMED + ARM + 4);
+		}
 		emitEvalCar(w, NEWCELL, ENV);
 		setLocal(w, NEWCELL);
 		w.write(Instruction.END);
-		w.write(Instruction.ELSE);
-		getLocal(w, TMP);
-		setLocal(w, ARGHEAD);
-		emitNull(w);
-		setLocal(w, NEWCELL);
 		w.write(Instruction.END);
 		if (hooks.malformed()) {
-			emitNoVariableReturn(w, off, identityHash, VAL, ARGHEAD);
+			emitNoVariableBranch(w, off, ARGHEAD, MALFORMED + ARM + 2);
 		}
 		getLocal(w, ARGHEAD);
 		getLocal(w, NEWCELL);
 		WasmEmitHelper.emitNewCons(w, identityHash);
-		setLocal(w, TMP);
-		getLocal(w, TMP);
 		getLocal(w, ELEM);
 		WasmEmitHelper.emitNewCons(w, identityHash);
 		setLocal(w, ELEM);
-		emitCdrOf(w, BINDCUR);
-		setLocal(w, BINDCUR);
-		w.write(Instruction.BR, 0);
+		emitAdvance(w, BINDCUR);
+		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		getLocal(w, BODY);
-		setLocal(w, REST);
+		getLocal(w, ELEM);
+		setLocal(w, ENV);
 		emitClearValues(w, CHANNEL);
-		emitPrognLoop(w, REST, ELEM, TMP);
-		getLocal(w, TMP);
-		w.write(Instruction.RETURN);
+		w.write(Instruction.BR, PROGN + ARM);
 		w.write(Instruction.END);
 
 		// ---- lambda ----
 		openSpecial(w, OFF, off.of(LispNames.LAMBDA));
-		if (hooks.specialLambda()) {
-			emitCallRegistered(w, off.of(LispNames.EVAL_SPECIAL_LAMBDA), identityHash, REST);
-			setLocal(w, REST);
+		i32(w, -1);
+		if (hooks.carries(LispNames.EVAL_SPECIAL_LAMBDA)) {
+			hooks.emitCall(w, LispNames.EVAL_SPECIAL_LAMBDA, REST);
 		}
-		getLocal(w, REST);
+		else {
+			getLocal(w, REST);
+		}
 		getLocal(w, ENV);
 		WasmEmitHelper.emitNewCons(w, identityHash);
-		setLocal(w, TMP);
-		i32(w, -1);
-		getLocal(w, TMP);
 		WasmEmitHelper.emitNewClosure(w, identityHash);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
@@ -1302,15 +1136,15 @@ final class WasmEvalRuntimeBuilder {
 		// The binding's name: a (setf place) function is stored under its writer's
 		// symbol, "%setf-" + place, as every other lookup of such a name spells it.
 		getLocal(w, ACC);
-		setLocal(w, OP);
-		getLocal(w, ACC);
 		refTest(w, WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.IF, 0x40);
-		emitSetfFunctionSymbol(w, ACC, TMP, ADDR, LEN);
-		setLocal(w, OP);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ);
+		emitSetfFunctionSymbol(w, hooks, ACC, TMP, ADDR, LEN);
+		w.write(Instruction.ELSE);
+		getLocal(w, ACC);
 		w.write(Instruction.END);
-		if (hooks.defunLambda()) {
-			emitCallRegistered(w, off.of(LispNames.EVAL_DEFUN_LAMBDA), identityHash, REST);
+		if (hooks.carries(LispNames.EVAL_DEFUN_LAMBDA)) {
+			hooks.emitCall(w, LispNames.EVAL_DEFUN_LAMBDA, REST);
 		}
 		else {
 			// lambdaForm = cons("lambda", cdr(REST))
@@ -1320,16 +1154,11 @@ final class WasmEvalRuntimeBuilder {
 			emitCdrOf(w, REST);
 			WasmEmitHelper.emitNewCons(w, identityHash);
 		}
-		setLocal(w, TMP);
 		// value = eval(lambdaForm, ENV)
-		getLocal(w, TMP);
 		getLocal(w, ENV);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-		setLocal(w, NEWCELL);
 		// install into the function namespace (Lisp-2): $fenv, not $genv
-		getLocal(w, OP);
-		getLocal(w, NEWCELL);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_SET_SYMBOL_FUNCTION);
 		w.write(Instruction.DROP);
@@ -1348,15 +1177,15 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, ACC);
 		refCast(w, WasmLispCompiler.TYPE_STRING);
 		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
-		setLocal(w, IDX);
+		setLocal(w, OFF);
 		if (hooks.localFunctions()) {
-			emitOpenLocalFunction(w, IDX, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
+			emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
 			emitCdrOf(w, TMP);
 			w.write(Instruction.RETURN);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 		}
-		emitFunctionLookupReturn(w, ACC, IDX, TMP, ADDR, identityHash, funcrefFuncIndex);
+		emitFunctionLookupReturn(w, ACC, OFF, TMP, ADDR, identityHash, funcrefFuncIndex);
 		w.write(Instruction.END);
 		if (hooks.localFunctions()) {
 			// #'nil of a local function named nil.
@@ -1364,8 +1193,8 @@ final class WasmEvalRuntimeBuilder {
 			w.write(Instruction.REF_IS_NULL);
 			w.write(Instruction.IF, 0x40);
 			i32(w, off.of(LispNames.EVAL_LOCAL_NIL));
-			setLocal(w, IDX);
-			emitOpenLocalFunction(w, IDX, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
+			setLocal(w, OFF);
+			emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
 			emitCdrOf(w, TMP);
 			w.write(Instruction.RETURN);
 			w.write(Instruction.END);
@@ -1374,271 +1203,167 @@ final class WasmEvalRuntimeBuilder {
 		}
 		// non-symbol designator (a lambda form): evaluate it, or the form of the function
 		// it names
-		if (hooks.localSetf()) {
-			emitCallRegistered(w, off.of(LispNames.EVAL_FUNCTION_NAMED_IN), identityHash, ACC, ENV);
+		if (hooks.carries(LispNames.EVAL_FUNCTION_NAMED_IN)) {
+			hooks.emitCall(w, LispNames.EVAL_FUNCTION_NAMED_IN, ACC, ENV);
 		}
-		else if (hooks.namesFunctions()) {
-			emitCallRegistered(w, off.of(LispNames.EVAL_FUNCTION_NAMED), identityHash, ACC);
+		else if (hooks.carries(LispNames.EVAL_FUNCTION_NAMED)) {
+			hooks.emitCall(w, LispNames.EVAL_FUNCTION_NAMED, ACC);
 		}
 		else {
 			getLocal(w, ACC);
 		}
-		getLocal(w, ENV);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-		w.write(Instruction.RETURN);
+		w.write(Instruction.BR, EVAL + ARM);
 		w.write(Instruction.END);
 
 		// ---- cond ----
 		openSpecial(w, OFF, off.of(LispNames.COND));
-		getLocal(w, REST);
-		setLocal(w, BINDCUR);
-		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, BINDCUR);
+		getLocal(w, REST);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.BR_IF, NIL + ARM + 1);
+		emitCarOf(w, REST);
+		setLocal(w, TMP); // clause
+		if (hooks.malformed()) {
+			emitNoClauseBranch(w, hooks, TMP, ELEM, MALFORMED + ARM + 1);
+		}
+		emitEvalCar(w, TMP, ENV);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(ACC); // test value
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.IF, 0x40);
-		emitClearValues(w, CHANNEL);
-		emitNull(w);
-		w.write(Instruction.RETURN);
+		emitAdvance(w, REST);
+		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
-		emitCarOf(w, BINDCUR);
-		setLocal(w, TMP); // clause
-		emitNoClauseReturn(w, off, hooks, identityHash, VAL, TMP, BODY);
-		emitEvalCar(w, TMP, ENV);
-		setLocal(w, ACC); // test value
-		getLocal(w, ACC);
+		w.write(Instruction.END);
+		emitCdrOf(w, TMP);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(REST);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitCdrOf(w, TMP);
-		setLocal(w, BODY);
-		getLocal(w, BODY);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.BR_IF, PROGN + ARM);
 		emitClearValues(w, CHANNEL);
 		getLocal(w, ACC);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		getLocal(w, BODY);
-		setLocal(w, REST);
-		emitPrognLoop(w, REST, ENV, TMP);
-		getLocal(w, TMP);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		emitCdrOf(w, BINDCUR);
-		setLocal(w, BINDCUR);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		emitNull(w);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 
-		// ---- and ----
-		openSpecial(w, OFF, off.of(LispNames.AND));
-		getLocal(w, REST);
-		w.write(Instruction.REF_IS_NULL);
+		// ---- and, or: ACC is the last value, t to start an and with; one that is nil in
+		// an and and one that is not in an or ends the walk ----
+		openEither(w, OFF, off.of(LispNames.AND), off.of(LispNames.OR));
+		emitIsOperator(w, OFF, off.of(LispNames.AND));
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(IDX);
 		w.write(Instruction.IF, 0x40);
 		i32(w, off.of("T"));
 		i32(w, 1);
 		WasmEmitHelper.emitStrBuildCall(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		getLocal(w, REST);
-		setLocal(w, BINDCUR);
-		emitNull(w);
 		setLocal(w, ACC);
-		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.END);
 		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, BINDCUR);
+		getLocal(w, REST);
 		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		emitEvalCar(w, REST, ENV);
+		setLocal(w, ACC);
+		emitAdvance(w, REST);
+		getLocal(w, ACC);
+		w.write(Instruction.REF_IS_NULL);
+		getLocal(w, IDX);
+		w.write(Instruction.I32_NE);
 		w.write(Instruction.BR_IF, 1);
-		emitEvalCar(w, BINDCUR, ENV);
-		setLocal(w, ACC);
-		getLocal(w, ACC);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		emitClearUnlessLast(w, BINDCUR, CHANNEL);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		emitCdrOf(w, BINDCUR);
-		setLocal(w, BINDCUR);
-		w.write(Instruction.BR, 0);
+		// Only the last form passes its values on.
+		if (CHANNEL >= 0) {
+			getLocal(w, REST);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, 0x40);
+			emitClearValues(w, CHANNEL);
+			w.write(Instruction.END);
+		}
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 		getLocal(w, ACC);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 
-		// ---- or ----
-		openSpecial(w, OFF, off.of(LispNames.OR));
-		getLocal(w, REST);
-		setLocal(w, BINDCUR);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, BINDCUR);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		emitEvalCar(w, BINDCUR, ENV);
-		setLocal(w, ACC);
-		getLocal(w, ACC);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitClearUnlessLast(w, BINDCUR, CHANNEL);
-		getLocal(w, ACC);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		emitCdrOf(w, BINDCUR);
-		setLocal(w, BINDCUR);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
-		// ---- when ----
-		openSpecial(w, OFF, off.of(LispNames.WHEN));
+		// ---- when, unless ----
+		openEither(w, OFF, off.of(LispNames.WHEN), off.of(LispNames.UNLESS));
 		emitEvalCar(w, REST, ENV);
-		// The nil of a false test and of an empty body.
+		emitAdvance(w, REST);
+		// The nil of a test and of an empty body.
 		emitClearValues(w, CHANNEL);
 		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		emitCdrOf(w, REST);
-		setLocal(w, REST);
-		emitPrognLoop(w, REST, ENV, TMP);
-		getLocal(w, TMP);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
-		// ---- unless ----
-		openSpecial(w, OFF, off.of(LispNames.UNLESS));
-		emitEvalCar(w, REST, ENV);
-		emitClearValues(w, CHANNEL);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		emitCdrOf(w, REST);
-		setLocal(w, REST);
-		emitPrognLoop(w, REST, ENV, TMP);
-		getLocal(w, TMP);
-		w.write(Instruction.RETURN);
+		emitIsOperator(w, OFF, off.of(LispNames.WHEN));
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.BR_IF, NIL + ARM);
+		w.write(Instruction.BR, PROGN + ARM);
 		w.write(Instruction.END);
 
 		// ---- while: (while test body...) -> evaluate body while test is non-nil ----
 		openSpecial(w, OFF, off.of(LispNames.WHILE));
-		emitCarOf(w, REST);
-		setLocal(w, FN); // FN = test form
-		emitCdrOf(w, REST);
-		setLocal(w, BODY); // BODY = body list
-		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, FN);
-		getLocal(w, ENV);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
+		emitEvalCar(w, REST, ENV);
 		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.BR_IF, 1); // test nil -> exit
-		getLocal(w, BODY);
-		setLocal(w, REST);
-		emitPrognLoop(w, REST, ENV, TMP);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END); // loop
-		w.write(Instruction.END); // block
-		emitClearValues(w, CHANNEL);
-		emitNull(w);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
-		// ---- setq, setf: assign each pair in order via _store ----
-		getLocal(w, OFF);
-		i32(w, off.of(LispNames.SETQ));
-		w.write(Instruction.I32_EQ);
-		getLocal(w, OFF);
-		i32(w, off.of(LispNames.SETF));
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_OR);
-		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.BR_IF, NIL + ARM + 1); // test nil -> exit
 		getLocal(w, REST);
 		setLocal(w, BINDCUR);
-		if (hooks.malformed()) {
-			w.write(Instruction.BLOCK, 0x40);
-			w.write(Instruction.LOOP, 0x40);
-			getLocal(w, BINDCUR);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.BR_IF, 1);
-			emitCarOf(w, BINDCUR);
-			setLocal(w, TMP);
-			emitCdrOf(w, BINDCUR);
-			setLocal(w, BINDCUR);
-			getLocal(w, BINDCUR);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.IF, 0x40);
-			emitCallRegistered(w, off.of(LispNames.EVAL_MALFORMED), identityHash, VAL);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-			getLocal(w, OFF);
-			i32(w, off.of(LispNames.SETQ));
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, 0x40);
-			emitNoVariableReturn(w, off, identityHash, VAL, TMP);
-			w.write(Instruction.END);
-			emitCdrOf(w, BINDCUR);
-			setLocal(w, BINDCUR);
-			w.write(Instruction.BR, 0);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
-			getLocal(w, REST);
-			setLocal(w, BINDCUR);
-		}
-		if (hooks.orderedStores()) {
-			emitCallRegistered(w, off.of(LispNames.EVAL_ORDERED_STORE), identityHash, VAL, ENV);
-			setLocal(w, TMP);
-			getLocal(w, TMP);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			getLocal(w, TMP);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-		}
-		emitNull(w);
-		setLocal(w, ACC);
-		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
+		emitAdvance(w, BINDCUR);
 		getLocal(w, BINDCUR);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.BR_IF, 1);
-		// place = car(bindcur) (a symbol); value = eval(cadr(bindcur))
-		emitCarOf(w, BINDCUR);
-		emitCdrOf(w, BINDCUR);
-		setLocal(w, NEWCELL);
-		emitEvalCar(w, NEWCELL, ENV);
-		emitGlobalVariableStoreOfPair(w, globalAccessIndex, BODY, ELEM, ENV);
+		emitEvalCar(w, BINDCUR, ENV);
+		w.write(Instruction.DROP);
+		w.write(Instruction.BR, 0);
+		w.write(Instruction.END); // forms
+		w.write(Instruction.END); // tests
+		w.write(Instruction.UNREACHABLE);
+		w.write(Instruction.END);
+
+		// ---- setq, setf: assign each pair in order via _store ----
+		openEither(w, OFF, off.of(LispNames.SETQ), off.of(LispNames.SETF));
+		if (hooks.malformed()) {
+			getLocal(w, REST);
+			setLocal(w, BINDCUR);
+			w.write(Instruction.LOOP, 0x40);
+			getLocal(w, BINDCUR);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, 0x40);
+			emitCarOf(w, BINDCUR);
+			setLocal(w, TMP);
+			emitAdvance(w, BINDCUR);
+			getLocal(w, BINDCUR);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.BR_IF, MALFORMED + ARM + 2);
+			openSpecial(w, OFF, off.of(LispNames.SETQ));
+			emitNoVariableBranch(w, off, TMP, MALFORMED + ARM + 3);
+			w.write(Instruction.END);
+			emitAdvance(w, BINDCUR);
+			w.write(Instruction.BR, 1);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+		}
+		if (hooks.carries(LispNames.EVAL_ORDERED_STORE)) {
+			hooks.emitCall(w, LispNames.EVAL_ORDERED_STORE, VAL, ENV);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL + ARM);
+		}
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, REST);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		// place = car(rest) (a symbol); value = eval(cadr(rest))
+		emitCarOf(w, REST);
+		emitAdvance(w, REST);
+		emitEvalCar(w, REST, ENV);
+		emitAdvance(w, REST);
+		emitGlobalVariableStoreOfPair(w, globalAccessIndex, TMP, ELEM, ENV);
 		getLocal(w, ENV);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STORE);
 		setLocal(w, ACC);
-		emitCdrOf(w, BINDCUR);
-		setLocal(w, BINDCUR);
-		emitCdrOf(w, BINDCUR);
-		setLocal(w, BINDCUR);
-		w.write(Instruction.BR, 0);
+		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 		emitClearValues(w, CHANNEL);
@@ -1649,23 +1374,26 @@ final class WasmEvalRuntimeBuilder {
 		// ---- eval (nested): evaluate the argument, then evaluate its result ----
 		// No wrapper backs eval, so the arm reports a wrong count itself.
 		openSpecial(w, OFF, off.of(LispNames.EVAL));
-		emitArgCountIs(w, REST, TMP, 1);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.BLOCK, 0x40); // one argument
+		w.write(Instruction.BLOCK, 0x40); // none, or more
+		getLocal(w, REST);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.BR_IF, 0);
+		emitCdrOf(w, REST);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.BR_IF, 1);
+		w.write(Instruction.END);
 		emitCountReport(w, counts, LispNames.EVAL, REST);
 		w.write(Instruction.END);
 		emitEvalCar(w, REST, ENV);
 		emitNull(w);
-		w.write(Instruction.CALL);
+		w.write(Instruction.RETURN_CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 
 		// ---- funcall: (funcall fn arg...) ----
 		// (funcall) goes on to the generic application, whose wrapper reports the count.
-		getLocal(w, OFF);
-		i32(w, off.of(LispNames.FUNCALL));
-		w.write(Instruction.I32_EQ);
+		emitIsOperator(w, OFF, off.of(LispNames.FUNCALL));
 		getLocal(w, REST);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
@@ -1673,198 +1401,44 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.IF, 0x40);
 		emitEvalCar(w, REST, ENV);
 		setLocal(w, FN);
-		emitCdrOf(w, REST);
-		setLocal(w, REST);
-		emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
-		// What an argument published is no value of the call.
-		emitClearValues(w, CHANNEL);
-		getLocal(w, FN);
-		getLocal(w, ARGHEAD);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-		w.write(Instruction.RETURN);
+		emitAdvance(w, REST);
+		w.write(Instruction.BR, APPLY + ARM);
 		w.write(Instruction.END);
 
-		// mapcar, mapc, reduce, first ... tenth, rest and nth have no arm: their
-		// registered wrappers take every shape (mapcar over several lists, reduce with
-		// :from-end), report a wrong count naming the operator and signal the
-		// interpreter's type-error on a non-list, where the arms this replaced answered
-		// one list only, took a :from-end for the initial value, dropped a surplus
-		// argument and trapped on (first nil).
-
-		// ---- list (variadic) ----
-		openSpecial(w, OFF, hooks.armOffset(off, LispNames.LIST));
-		emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
-		emitClearValues(w, CHANNEL);
-		getLocal(w, ARGHEAD);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
-		// ---- variadic + - * / : left-fold through the wrapper's two-argument call ----
-		getLocal(w, OFF);
-		i32(w, hooks.armOffset(off, LispNames.ADD));
-		w.write(Instruction.I32_EQ);
-		getLocal(w, OFF);
-		i32(w, hooks.armOffset(off, LispNames.SUB));
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_OR);
-		getLocal(w, OFF);
-		i32(w, hooks.armOffset(off, LispNames.MUL));
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_OR);
-		getLocal(w, OFF);
-		i32(w, hooks.armOffset(off, LispNames.DIV));
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_OR);
-		// no argument: the wrapper answers the identity ((+) is 0) or reports the count
-		// ((-) expects at least 1 argument)
-		getLocal(w, REST);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, OFF);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		emitNull(w);
-		WasmEmitHelper.emitNewClosure(w, identityHash);
-		setLocal(w, FN);
-		emitEvalCar(w, REST, ENV);
-		setLocal(w, ACC);
-		emitCdrOf(w, REST);
-		setLocal(w, REST);
-		// single argument: (- x) negates and (/ x) takes the reciprocal, by seeding
-		// the fold with the identity element (0 - x, 1 / x)
-		getLocal(w, REST);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, OFF);
-		i32(w, off.of(LispNames.SUB));
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, FN);
-		i32(w, 0);
-		i31New(w);
-		getLocal(w, ACC);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_DISPATCH_BASE + 2);
-		setLocal(w, ACC);
-		w.write(Instruction.END);
-		getLocal(w, OFF);
-		i32(w, off.of(LispNames.DIV));
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, FN);
-		i32(w, 1);
-		i31New(w);
-		getLocal(w, ACC);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_DISPATCH_BASE + 2);
-		setLocal(w, ACC);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, REST);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.BR_IF, 1);
-		getLocal(w, FN);
-		getLocal(w, ACC);
-		emitEvalCar(w, REST, ENV);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_DISPATCH_BASE + 2);
-		setLocal(w, ACC);
-		emitCdrOf(w, REST);
-		setLocal(w, REST);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		emitClearValues(w, CHANNEL);
-		getLocal(w, ACC);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-
-		// `= < > <= >= /=` have no arm of their own: the wrappers take any count
-		// ((a &optional b &rest r)), so the registry path below reports their count
-		// naming the operator, the same as any other registered function.
+		// No other function has an arm: its registered wrapper takes every shape (mapcar
+		// over several lists, reduce with :from-end, any count of + and =), reports a
+		// wrong count naming the operator and signals the interpreter's type-error on an
+		// argument of another type.
 
 		// ---- generic named application ----
 		// Lisp-2: the operator resolves in the function namespace only. Variable
 		// bindings (lexical or global) never shadow a function. A local function of flet
 		// or labels comes before every global one, and a local macro before those: flet
 		// and labels take a name they bind out of the macros' alist.
-		if (hooks.localMacros()) {
-			emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_MACROS));
-			emitCdrOf(w, TMP);
-			setLocal(w, FN);
-			getLocal(w, FN);
-			getLocal(w, VAL);
-			emitNull(w);
-			WasmEmitHelper.emitNewCons(w, identityHash);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
-		}
-		if (hooks.localFunctions()) {
-			emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
-			emitCdrOf(w, TMP);
-			setLocal(w, FN);
-			emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
-			emitClearValues(w, CHANNEL);
-			getLocal(w, FN);
-			getLocal(w, ARGHEAD);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
-		}
+		emitLocalOperatorBranches(w, hooks, off, OFF, ENV, TMP, FN, VAL, identityHash, EVAL + IN, APPLY + IN);
 		// A macro written when the program ran, ahead of every global function: what the
 		// form expands to, or the form itself.
-		if (hooks.runTimeMacros()) {
-			emitExpansionReturn(w, off.of(LispNames.EVAL_RUN_TIME_MACRO), identityHash, OP, VAL, ENV, ACC);
+		if (hooks.carries(LispNames.EVAL_RUN_TIME_MACRO)) {
+			emitExpansionBranch(w, hooks, LispNames.EVAL_RUN_TIME_MACRO, OP, VAL, ENV, ACC, EVAL + IN);
 		}
+		w.write(Instruction.BLOCK, 0x40); // the name is undefined
 		// (a) operator defined at runtime via defun (the $fenv function namespace)
-		getLocal(w, OFF);
-		emitGetGlobalFenv(w);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
-		setLocal(w, TMP);
-		getLocal(w, TMP);
+		emitEnvLookup(w, OFF, () -> emitGetGlobalFenv(w), TMP);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		emitCdrOf(w, TMP);
-		setLocal(w, FN);
 		// fmakunbound's tombstone (a nil cell): the name is undefined
-		getLocal(w, FN);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(FN);
 		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		emitUndefinedOperatorReturn(w, OP);
-		w.write(Instruction.END);
-		emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
-		// What an argument published is no value of the call.
-		emitClearValues(w, CHANNEL);
-		getLocal(w, FN);
-		getLocal(w, ARGHEAD);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-		w.write(Instruction.RETURN);
+		w.write(Instruction.BR_IF, 1);
+		w.write(Instruction.BR, APPLY + IN + 2);
 		w.write(Instruction.END);
 		// A name only (setf (symbol-function 'n) ...) binds, before the setf ran: its
 		// forwarder defun is in no registry, and it is undefined until then.
 		for (String forwarded : fenvForwarders) {
-			getLocal(w, OFF);
-			i32(w, off.of(forwarded));
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, 0x40);
-			emitUndefinedOperatorReturn(w, OP);
-			w.write(Instruction.END);
+			emitBranchIfOperator(w, OFF, off.of(forwarded), 0);
 		}
 		// (b) registered function -> evaluate every argument form, then apply. The count
 		// is the spread dispatcher's to judge -- its case measures the list against the
@@ -1874,8 +1448,8 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, OFF);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		setLocal(w, ADDR);
-		getLocal(w, ADDR);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(ADDR);
 		i32(w, 0);
 		w.write(Instruction.I32_GE_S);
 		w.write(Instruction.IF, 0x40);
@@ -1883,22 +1457,24 @@ final class WasmEvalRuntimeBuilder {
 		emitNull(w);
 		WasmEmitHelper.emitNewClosure(w, identityHash);
 		setLocal(w, FN);
-		emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
-		// What an argument published is no value of the call.
-		emitClearValues(w, CHANNEL);
-		getLocal(w, FN);
-		getLocal(w, ARGHEAD);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-		w.write(Instruction.RETURN);
+		w.write(Instruction.BR, APPLY + IN + 2);
 		w.write(Instruction.END);
 		// (c) car/cdr composition such as cadr (operator matches c[ad]+r)
-		emitCarCdrComposition(w, OP, LEN, REST, ENV, ACC, IDX, CH, ARITY, CHANNEL);
+		w.write(Instruction.BLOCK, 0x40); // it is none
+		emitUnlessCarCdrBranch(w, OP, LEN, IDX, CH, 0);
+		emitEvalCar(w, REST, ENV);
+		setLocal(w, ACC);
+		emitCarCdrs(w, OP, LEN, IDX, ACC, 1);
+		emitClearValues(w, CHANNEL);
+		getLocal(w, ACC);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
 		// (d) A built-in macro the run-time table holds: what it expands to, evaluated
 		// where the form stands. The table answers the form itself for any other name.
-		if (hooks.expansion()) {
-			emitExpansionReturn(w, off.of(LispNames.EVAL_EXPANSION), identityHash, OP, VAL, ENV, ACC);
+		if (hooks.carries(LispNames.EVAL_EXPANSION)) {
+			emitExpansionBranch(w, hooks, LispNames.EVAL_EXPANSION, OP, VAL, ENV, ACC, EVAL + IN + 1);
 		}
+		w.write(Instruction.END);
 		// (e) An operator no namespace answers: _apply's symbol probe reports it by name,
 		// before any argument is evaluated.
 		emitUndefinedOperatorReturn(w, OP);
@@ -1912,37 +1488,7 @@ final class WasmEvalRuntimeBuilder {
 			w.write(Instruction.IF, 0x40);
 			i32(w, off.of(LispNames.EVAL_LOCAL_NIL));
 			setLocal(w, OFF);
-			if (hooks.localMacros()) {
-				emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_MACROS));
-				emitCdrOf(w, TMP);
-				setLocal(w, FN);
-				getLocal(w, FN);
-				getLocal(w, VAL);
-				emitNull(w);
-				WasmEmitHelper.emitNewCons(w, identityHash);
-				w.write(Instruction.CALL);
-				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-				getLocal(w, ENV);
-				w.write(Instruction.CALL);
-				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
-				w.write(Instruction.RETURN);
-				w.write(Instruction.END);
-				w.write(Instruction.END);
-			}
-			if (hooks.localFunctions()) {
-				emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
-				emitCdrOf(w, TMP);
-				setLocal(w, FN);
-				emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
-				emitClearValues(w, CHANNEL);
-				getLocal(w, FN);
-				getLocal(w, ARGHEAD);
-				w.write(Instruction.CALL);
-				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-				w.write(Instruction.RETURN);
-				w.write(Instruction.END);
-				w.write(Instruction.END);
-			}
+			emitLocalOperatorBranches(w, hooks, off, OFF, ENV, TMP, FN, VAL, identityHash, EVAL + ARM, APPLY + ARM);
 			w.write(Instruction.END);
 		}
 		// operator is not a symbol (e.g. an inline lambda): evaluate it to a function
@@ -1951,19 +1497,66 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
 		setLocal(w, FN);
-		emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
+		w.write(Instruction.BR, APPLY + IN);
+		w.write(Instruction.END); // symbol-vs-non-symbol if/else
+
+		w.write(Instruction.END); // NIL
+		emitClearValues(w, CHANNEL);
+		emitNull(w);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END); // EVAL
+		getLocal(w, ENV);
+		w.write(Instruction.RETURN_CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
+		w.write(Instruction.END); // PROGN
+		emitPrognLoop(w, REST, ENV, TMP);
+		getLocal(w, TMP);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END); // APPLY
+		emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, identityHash);
 		// What an argument published is no value of the call.
 		emitClearValues(w, CHANNEL);
 		getLocal(w, FN);
 		getLocal(w, ARGHEAD);
-		w.write(Instruction.CALL);
+		w.write(Instruction.RETURN_CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END); // symbol-vs-non-symbol if/else
-
-		emitNull(w); // unreachable, satisfies result type
+		w.write(Instruction.END); // SELF
+		getLocal(w, VAL);
+		if (hooks.malformed()) {
+			w.write(Instruction.RETURN);
+			w.write(Instruction.END); // MALFORMED
+			hooks.emitCall(w, LispNames.EVAL_MALFORMED, VAL);
+		}
 		w.write(Instruction.END); // function
 		return body.toByteArray();
+	}
+
+	/**
+	 * Branches for an operator a form around the call binds: with the form its macro
+	 * answers to {@code eval}, with its function in {@code fnSlot} to {@code apply}.
+	 */
+	private static void emitLocalOperatorBranches(WasmWriter w, EvalHooks hooks, SpecialFormOffsets off, int offSlot,
+			int envSlot, int tmpSlot, int fnSlot, int formSlot, boolean identityHash, int eval, int apply) {
+		if (hooks.localMacros()) {
+			emitOpenLocalFunction(w, offSlot, envSlot, tmpSlot, off.of(LispNames.EVAL_LOCAL_MACROS));
+			emitCdrOf(w, tmpSlot);
+			getLocal(w, formSlot);
+			emitNull(w);
+			WasmEmitHelper.emitNewCons(w, identityHash);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
+			w.write(Instruction.BR, eval + 2);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+		}
+		if (hooks.localFunctions()) {
+			emitOpenLocalFunction(w, offSlot, envSlot, tmpSlot, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
+			emitCdrOf(w, tmpSlot);
+			setLocal(w, fnSlot);
+			w.write(Instruction.BR, apply + 2);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+		}
 	}
 
 	/**
@@ -2014,60 +1607,44 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.UNREACHABLE);
 	}
 
-	/**
-	 * Pushes 1 when the argument-form list in {@code restSlot} holds exactly
-	 * {@code count} forms, else 0. Clobbers {@code cursorSlot}.
-	 */
-	private static void emitArgCountIs(WasmWriter w, int restSlot, int cursorSlot, int count) {
-		w.write(Instruction.BLOCK, Type.I32);
-		getLocal(w, restSlot);
-		setLocal(w, cursorSlot);
-		for (int i = 0; i < count; i++) {
-			getLocal(w, cursorSlot);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.IF, 0x40);
-			i32(w, 0);
-			w.write(Instruction.BR, 1);
-			w.write(Instruction.END);
-			emitCdrOf(w, cursorSlot);
-			setLocal(w, cursorSlot);
-		}
-		getLocal(w, cursorSlot);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.END);
-	}
-
-	/**
-	 * Emits {@code getLocal(off); i32(target); i32.eq; if (void)} opening a special-form
-	 * branch.
-	 */
-	private static void openSpecial(WasmWriter w, int offSlot, int target) {
+	/** Pushes whether the operator at {@code offSlot} is the one at {@code target}. */
+	private static void emitIsOperator(WasmWriter w, int offSlot, int target) {
 		getLocal(w, offSlot);
 		i32(w, target);
 		w.write(Instruction.I32_EQ);
+	}
+
+	/** Opens the {@code if} of a special form's arm. */
+	private static void openSpecial(WasmWriter w, int offSlot, int target) {
+		emitIsOperator(w, offSlot, target);
 		w.write(Instruction.IF, 0x40);
 	}
 
-	/**
-	 * Appends the cons cell in {@code cellSlot} to the list whose head/tail are tracked
-	 * in {@code headSlot}/{@code tailSlot}.
-	 */
-	private static void emitAppendCell(WasmWriter w, int cellSlot, int headSlot, int tailSlot) {
-		getLocal(w, headSlot);
-		w.write(Instruction.REF_IS_NULL);
+	/** Opens the {@code if} of the arm two special forms share. */
+	private static void openEither(WasmWriter w, int offSlot, int target, int other) {
+		emitIsOperator(w, offSlot, target);
+		emitIsOperator(w, offSlot, other);
+		w.write(Instruction.I32_OR);
 		w.write(Instruction.IF, 0x40);
-		getLocal(w, cellSlot);
-		setLocal(w, headSlot);
-		getLocal(w, cellSlot);
-		setLocal(w, tailSlot);
-		w.write(Instruction.ELSE);
-		getLocal(w, tailSlot);
-		refCast(w, WasmLispCompiler.TYPE_CONS);
-		getLocal(w, cellSlot);
-		structSet(w, WasmLispCompiler.TYPE_CONS, 1);
-		getLocal(w, cellSlot);
-		setLocal(w, tailSlot);
-		w.write(Instruction.END);
+	}
+
+	/** Moves the slot to the cdr of the list it holds. */
+	private static void emitAdvance(WasmWriter w, int slot) {
+		emitCdrOf(w, slot);
+		setLocal(w, slot);
+	}
+
+	/**
+	 * Looks the name at {@code offSlot} up in the alist {@code env} pushes: the binding,
+	 * or null, on the stack and in {@code tmpSlot}.
+	 */
+	private static void emitEnvLookup(WasmWriter w, int offSlot, Runnable env, int tmpSlot) {
+		getLocal(w, offSlot);
+		env.run();
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(tmpSlot);
 	}
 
 	// Pushes the unsigned content byte arr[idx] of the string value in strValSlot, where
@@ -2084,117 +1661,85 @@ final class WasmEvalRuntimeBuilder {
 	}
 
 	/**
-	 * Emits handling for {@code car}/{@code cdr} composition operators ({@code c[ad]+r},
-	 * e.g. {@code cadr}). When the operator name in {@code strValSlot} (length
-	 * {@code lenSlot}) matches the pattern, evaluates the single argument and applies the
-	 * car/cdr operations from right to left, then returns. Otherwise falls through.
-	 * Clobbers the supplied scratch locals.
+	 * Branches to {@code none} unless the operator in {@code strValSlot} is {@code car},
+	 * {@code cdr} or a composition of them ({@code c[ad]+r}, e.g. {@code cadr}), whose
+	 * name's length it leaves in {@code lenSlot}. Clobbers the other slots.
 	 */
-	private static void emitCarCdrComposition(WasmWriter w, int strValSlot, int lenSlot, int restSlot, int envSlot,
-			int accSlot, int idxSlot, int chSlot, int validSlot, int valueChannel) {
-		// first/last byte check: len>=3 && arr[0]=='C' && arr[len-1]=='R'
-		getLocal(w, lenSlot);
+	private static void emitUnlessCarCdrBranch(WasmWriter w, int strValSlot, int lenSlot, int idxSlot, int chSlot,
+			int none) {
+		getLocal(w, strValSlot);
+		refCast(w, WasmLispCompiler.TYPE_STRING);
+		structGet(w, WasmLispCompiler.TYPE_STRING, 1);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(lenSlot);
 		i32(w, 3);
-		w.write(Instruction.I32_GE_S);
-		strByteAt(w, strValSlot, () -> i32(w, 0));
-		i32(w, 0x43);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_AND);
-		strByteAt(w, strValSlot, () -> {
-			getLocal(w, lenSlot);
-			i32(w, 1);
-			w.write(Instruction.I32_SUB);
-		});
-		i32(w, 0x52);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.IF, 0x40);
-		// scan middle bytes: valid = all in {'A','D'}
-		i32(w, 1);
-		setLocal(w, validSlot);
-		i32(w, 1);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, idxSlot);
-		getLocal(w, lenSlot);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.BR_IF, 1);
-		strByteAt(w, strValSlot, () -> getLocal(w, idxSlot));
-		setLocal(w, chSlot);
-		getLocal(w, chSlot);
-		i32(w, 0x41);
-		w.write(Instruction.I32_NE);
-		getLocal(w, chSlot);
-		i32(w, 0x44);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		setLocal(w, validSlot);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		getLocal(w, idxSlot);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		// if valid: eval arg and apply car/cdr from right to left
-		getLocal(w, validSlot);
-		w.write(Instruction.IF, 0x40);
-		emitEvalCar(w, restSlot, envSlot);
-		setLocal(w, accSlot);
-		getLocal(w, lenSlot);
-		i32(w, 2);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, idxSlot);
-		i32(w, 1);
 		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.BR_IF, 1);
-		strByteAt(w, strValSlot, () -> getLocal(w, idxSlot));
-		i32(w, 0x41);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		emitCarOf(w, accSlot);
-		setLocal(w, accSlot);
-		w.write(Instruction.ELSE);
-		emitCdrOf(w, accSlot);
-		setLocal(w, accSlot);
-		w.write(Instruction.END);
-		getLocal(w, idxSlot);
+		w.write(Instruction.BR_IF, none);
+		strByteAt(w, strValSlot, () -> i32(w, 0));
+		i32(w, 'C');
+		w.write(Instruction.I32_NE);
+		w.write(Instruction.BR_IF, none);
+		getLocal(w, lenSlot);
 		i32(w, 1);
 		w.write(Instruction.I32_SUB);
 		setLocal(w, idxSlot);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		emitClearValues(w, valueChannel);
-		getLocal(w, accSlot);
-		w.write(Instruction.RETURN);
+		strByteAt(w, strValSlot, () -> getLocal(w, idxSlot));
+		i32(w, 'R');
+		w.write(Instruction.I32_NE);
+		w.write(Instruction.BR_IF, none);
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, idxSlot);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(idxSlot);
+		w.write(Instruction.IF, 0x40);
+		strByteAt(w, strValSlot, () -> getLocal(w, idxSlot));
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(chSlot);
+		i32(w, 'A');
+		w.write(Instruction.I32_NE);
+		getLocal(w, chSlot);
+		i32(w, 'D');
+		w.write(Instruction.I32_NE);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.BR_IF, none + 2);
+		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 	}
 
 	/**
-	 * Empties the channel when the form {@code cursorSlot} stands at is not the last:
-	 * only the last form of an {@code and} or an {@code or} passes its values on.
+	 * Takes the car or the cdr of the value in {@code valueSlot} for each letter of a
+	 * {@code c[ad]+r} name, from the last down to the one at {@code first}.
 	 */
-	private static void emitClearUnlessLast(WasmWriter w, int cursorSlot, int valueChannel) {
-		if (valueChannel >= 0) {
-			emitCdrOf(w, cursorSlot);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			emitClearValues(w, valueChannel);
-			w.write(Instruction.END);
-		}
+	private static void emitCarCdrs(WasmWriter w, int strValSlot, int lenSlot, int idxSlot, int valueSlot, int first) {
+		getLocal(w, lenSlot);
+		i32(w, 2);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, idxSlot);
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, idxSlot);
+		i32(w, first);
+		w.write(Instruction.I32_GE_S);
+		w.write(Instruction.IF, 0x40);
+		strByteAt(w, strValSlot, () -> getLocal(w, idxSlot));
+		i32(w, 'A');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ);
+		emitCarOf(w, valueSlot);
+		w.write(Instruction.ELSE);
+		emitCdrOf(w, valueSlot);
+		w.write(Instruction.END);
+		setLocal(w, valueSlot);
+		getLocal(w, idxSlot);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, idxSlot);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
 	}
 
 	/**
@@ -2223,47 +1768,37 @@ final class WasmEvalRuntimeBuilder {
 	 * Emits a loop that evaluates each form in the list at {@code restSlot} (in the
 	 * environment at {@code envSlot}) and links the results into a fresh proper list
 	 * whose head is left in {@code headSlot}. Consumes {@code restSlot} and clobbers
-	 * {@code tailSlot}, {@code cellSlot} and {@code tmpSlot}.
+	 * {@code tailSlot} and {@code cellSlot}.
 	 */
 	private static void emitBuildArgList(WasmWriter w, int restSlot, int envSlot, int headSlot, int tailSlot,
-			int cellSlot, int tmpSlot, boolean identityHash) {
+			int cellSlot, boolean identityHash) {
+		// The list grows behind a cell of its own.
 		emitNull(w);
-		setLocal(w, headSlot);
 		emitNull(w);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(headSlot);
 		setLocal(w, tailSlot);
-		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
 		getLocal(w, restSlot);
 		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.BR_IF, 1);
-		// v = eval(car rest); cell = cons(v, null)
-		emitEvalCar(w, restSlot, envSlot);
-		setLocal(w, tmpSlot);
-		getLocal(w, tmpSlot);
-		emitNull(w);
-		WasmEmitHelper.emitNewCons(w, identityHash);
-		setLocal(w, cellSlot);
-		// append cell
-		getLocal(w, headSlot);
-		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
-		getLocal(w, cellSlot);
-		setLocal(w, headSlot);
-		getLocal(w, cellSlot);
-		setLocal(w, tailSlot);
-		w.write(Instruction.ELSE);
 		getLocal(w, tailSlot);
 		refCast(w, WasmLispCompiler.TYPE_CONS);
-		getLocal(w, cellSlot);
+		emitEvalCar(w, restSlot, envSlot);
+		emitNull(w);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(cellSlot);
 		structSet(w, WasmLispCompiler.TYPE_CONS, 1);
 		getLocal(w, cellSlot);
 		setLocal(w, tailSlot);
-		w.write(Instruction.END); // if
-		emitCdrOf(w, restSlot);
-		setLocal(w, restSlot);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END); // loop
-		w.write(Instruction.END); // block
+		emitAdvance(w, restSlot);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		emitAdvance(w, headSlot);
 	}
 
 	// === _apply: (fn, argList) -> value ===
@@ -2491,17 +2026,22 @@ final class WasmEvalRuntimeBuilder {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: 0 = PLACE, 1 = VALUE, 2 = ENV
-		final int PLACE = 0, VALUE = 1, TMP = 3, OFF = 4;
-		w.write(2);
-		w.write(1);
-		w.writeRefType(true, Type.EQ);
-		w.write(1);
-		w.write(Type.I32);
+		final int PLACE = 0, VALUE = 1;
+		w.write(0);
+		w.write(Instruction.BLOCK, 0x40); // the variable has no binding
 		getLocal(w, PLACE);
 		refCast(w, WasmLispCompiler.TYPE_STRING);
 		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
-		setLocal(w, OFF);
-		emitStoreToBindingIfFound(w, OFF, -1, VALUE, TMP, true);
+		emitGetGlobalEnv(w);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
+		w.write(Instruction.BR_ON_NULL, 0);
+		refCast(w, WasmLispCompiler.TYPE_CONS);
+		getLocal(w, VALUE);
+		structSet(w, WasmLispCompiler.TYPE_CONS, 1);
+		getLocal(w, VALUE);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
 		emitBindGlobal(w, PLACE, VALUE, identityHash);
 		w.write(Instruction.END); // function
 		return body.toByteArray();
@@ -2547,8 +2087,17 @@ final class WasmEvalRuntimeBuilder {
 		w.write(5);
 		w.write(Type.I32);
 
-		final int PLACE = 0, VALUE = 1, ENV = 2, OP = 3, TMP = 4, TARGET = 5;
+		final int PLACE = 0, VALUE = 1, ENV = 2, OP = 3, ARGS = 4, TARGET = 5;
 		final int OFF = 6, LEN = 7, IDX = 8, FIELD = 9, CH = 10;
+
+		// Where the arms branch to, counted from outside every other block.
+		final int STORE = 0; // the car or the cdr (FIELD) of the cons in TARGET
+		final int EVAL = 1; // the value of the storing form on the stack
+		final int NO_PLACE = 2; // the value stored nowhere, or the report of it
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.BLOCK);
+		w.writeRefType(true, Type.EQ);
+		w.write(Instruction.BLOCK, 0x40);
 
 		// --- symbol place: variable assignment ---
 		getLocal(w, PLACE);
@@ -2559,51 +2108,43 @@ final class WasmEvalRuntimeBuilder {
 		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
 		setLocal(w, OFF);
 		if (hooks.malformed()) {
-			getLocal(w, OFF);
-			i32(w, off.of("T"));
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, 0x40);
-			emitNoPlaceReturn(w, off, hooks, identityHash, PLACE, VALUE);
-			w.write(Instruction.END);
+			emitBranchIfOperator(w, OFF, off.of("T"), NO_PLACE + 1);
 		}
+		// lexical binding?
+		emitEnvLookup(w, OFF, () -> getLocal(w, ENV), TARGET);
 		// A symbol macro's binding assigns its expansion, a place like any other.
 		if (hooks.symbolMacros()) {
-			getLocal(w, OFF);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
-			setLocal(w, TMP);
-			getLocal(w, TMP);
 			w.write(Instruction.REF_IS_NULL);
 			w.write(Instruction.I32_EQZ);
 			w.write(Instruction.IF, 0x40);
-			emitCdrOf(w, TMP);
-			setLocal(w, TARGET);
-			emitOpenSymbolMacro(w, TARGET, off.of(LispNames.EVAL_SYMBOL_MACRO));
 			emitCdrOf(w, TARGET);
-			getLocal(w, VALUE);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STORE);
-			w.write(Instruction.RETURN);
+			setLocal(w, ARGS);
+			emitOpenSymbolMacro(w, ARGS, off.of(LispNames.EVAL_SYMBOL_MACRO));
+			emitStoreExpansionReturn(w, ARGS, VALUE, ENV);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
+			getLocal(w, TARGET);
 		}
-		// lexical binding?
-		emitStoreToBindingIfFound(w, OFF, ENV, VALUE, TMP, false);
 		// global binding?
-		emitStoreToBindingIfFound(w, OFF, ENV, VALUE, TMP, true);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.IF, 0x40);
+		emitEnvLookup(w, OFF, () -> emitGetGlobalEnv(w), TARGET);
+		w.write(Instruction.DROP);
+		w.write(Instruction.END);
+		getLocal(w, TARGET);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		i32(w, 1);
+		setLocal(w, FIELD);
+		w.write(Instruction.BR, STORE + 2);
+		w.write(Instruction.END);
 		// A global symbol macro: what no variable holds.
 		if (hooks.globalSymbolMacros()) {
-			emitOpenGlobalSymbolMacro(w, OFF, TMP, off.of(LispNames.EVAL_GLOBAL_SYMBOL_MACROS));
-			emitCdrOf(w, TMP);
-			getLocal(w, VALUE);
-			getLocal(w, ENV);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STORE);
-			w.write(Instruction.RETURN);
+			emitOpenGlobalSymbolMacro(w, OFF, ARGS, off.of(LispNames.EVAL_GLOBAL_SYMBOL_MACROS));
+			emitStoreExpansionReturn(w, ARGS, VALUE, ENV);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 		}
@@ -2615,170 +2156,132 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, PLACE);
 		refTest(w, WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitNoPlaceReturn(w, off, hooks, identityHash, PLACE, VALUE);
-		w.write(Instruction.END);
+		w.write(Instruction.BR_IF, NO_PLACE);
 		emitCarOf(w, PLACE);
-		setLocal(w, OP);
-		getLocal(w, OP);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(OP);
 		refTest(w, WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitNoPlaceReturn(w, off, hooks, identityHash, PLACE, VALUE);
-		w.write(Instruction.END);
+		w.write(Instruction.BR_IF, NO_PLACE);
 		getLocal(w, OP);
 		refCast(w, WasmLispCompiler.TYPE_STRING);
 		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
 		setLocal(w, OFF);
-		getLocal(w, OP);
-		refCast(w, WasmLispCompiler.TYPE_STRING);
-		structGet(w, WasmLispCompiler.TYPE_STRING, 1);
-		setLocal(w, LEN);
 		emitCdrOf(w, PLACE);
-		setLocal(w, TMP); // args
-		// FIELD = -1 means "no target resolved"
-		i32(w, -1);
-		setLocal(w, FIELD);
+		setLocal(w, ARGS);
 
-		// nth: walk n cdrs, set car
+		// nth, first ... tenth: the car after IDX cdrs. A list too short for nth has
+		// nothing stored in it (CH); one too short for the others traps.
+		w.write(Instruction.BLOCK, 0x40);
+		for (int i = 0; i < POSITIONS.size(); i++) {
+			if (i > 0) {
+				i32(w, i);
+				setLocal(w, IDX);
+			}
+			emitBranchIfOperator(w, OFF, off.of(POSITIONS.get(i)), 0);
+		}
 		openSpecial(w, OFF, off.of(LispNames.NTH));
-		emitEvalCar(w, TMP, ENV);
+		emitEvalCar(w, ARGS, ENV);
 		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, IDX);
-		emitCdrOf(w, TMP);
-		setLocal(w, TMP);
-		emitEvalCar(w, TMP, ENV);
-		setLocal(w, TARGET);
-		emitWalkCdrs(w, TARGET, IDX);
-		i32(w, 0);
-		setLocal(w, FIELD);
+		emitAdvance(w, ARGS);
+		i32(w, 1);
+		setLocal(w, CH);
+		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
 
-		// first/second/third/fourth/fifth/sixth/seventh/eighth/ninth/tenth: k cdrs, set
-		// car
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.FIRST), TMP, ENV, TARGET, FIELD, 0);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.SECOND), TMP, ENV, TARGET, FIELD, 1);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.THIRD), TMP, ENV, TARGET, FIELD, 2);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.FOURTH), TMP, ENV, TARGET, FIELD, 3);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.FIFTH), TMP, ENV, TARGET, FIELD, 4);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.SIXTH), TMP, ENV, TARGET, FIELD, 5);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.SEVENTH), TMP, ENV, TARGET, FIELD, 6);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.EIGHTH), TMP, ENV, TARGET, FIELD, 7);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.NINTH), TMP, ENV, TARGET, FIELD, 8);
-		emitFixedAccessorTarget(w, OFF, off.of(LispNames.TENTH), TMP, ENV, TARGET, FIELD, 9);
-
-		// car/cdr and c[ad]+r compositions (only if no named accessor matched)
-		getLocal(w, FIELD);
-		i32(w, -1);
+		// car/cdr and c[ad]+r compositions
+		w.write(Instruction.BLOCK, 0x40); // it is none
+		emitUnlessCarCdrBranch(w, OP, LEN, IDX, CH, 0);
+		emitEvalCar(w, ARGS, ENV);
+		setLocal(w, TARGET);
+		emitCarCdrs(w, OP, LEN, IDX, TARGET, 2);
+		strByteAt(w, OP, () -> i32(w, 1));
+		i32(w, 'D');
 		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		emitCarCdrStoreTarget(w, OP, LEN, TMP, ENV, TARGET, FIELD, IDX, CH);
+		setLocal(w, FIELD);
+		w.write(Instruction.BR, STORE + 2);
 		w.write(Instruction.END);
 
 		// A place with no arm above: the run-time expansion, when the program spelled one
 		// a form can reach, answers the form that stores it; then the expansion of a
 		// macro call, and the place's (setf name) function, when the program defines one.
-		if (hooks.placeExpansion()) {
-			emitStoreFormReturn(w, off.of(LispNames.EVAL_PLACE_EXPANSION), identityHash, FIELD, ENV, TARGET, OP, TMP,
-					VALUE);
+		if (hooks.carries(LispNames.EVAL_PLACE_EXPANSION)) {
+			hooks.emitCall(w, LispNames.EVAL_PLACE_EXPANSION, OP, ARGS, VALUE);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL + 1);
 		}
-		if (hooks.macroPlaces()) {
-			emitStoreFormReturn(w, off.of(LispNames.EVAL_MACRO_PLACE), identityHash, FIELD, ENV, TARGET, PLACE, VALUE,
-					ENV);
+		if (hooks.carries(LispNames.EVAL_MACRO_PLACE)) {
+			hooks.emitCall(w, LispNames.EVAL_MACRO_PLACE, PLACE, VALUE, ENV);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL + 1);
 		}
-		if (hooks.localSetf()) {
-			emitStoreFormReturn(w, off.of(LispNames.EVAL_LOCAL_SETF_FORM), identityHash, FIELD, ENV, TARGET, OP, TMP,
-					VALUE, ENV);
+		if (hooks.carries(LispNames.EVAL_LOCAL_SETF_FORM)) {
+			hooks.emitCall(w, LispNames.EVAL_LOCAL_SETF_FORM, OP, ARGS, VALUE, ENV);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL + 1);
 		}
-		else if (hooks.setfForms()) {
-			emitStoreFormReturn(w, off.of(LispNames.EVAL_SETF_FORM), identityHash, FIELD, ENV, TARGET, OP, TMP, VALUE);
+		else if (hooks.carries(LispNames.EVAL_SETF_FORM)) {
+			hooks.emitCall(w, LispNames.EVAL_SETF_FORM, OP, ARGS, VALUE);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL + 1);
 		}
+		getLocal(w, VALUE);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+		emitEvalCar(w, ARGS, ENV);
+		setLocal(w, TARGET);
+		emitWalkCdrs(w, TARGET, IDX, CH);
 
-		// store: if a target was resolved and is a cons, set car (FIELD 0) or cdr (FIELD
-		// 1)
-		getLocal(w, FIELD);
-		i32(w, -1);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.END); // STORE
 		getLocal(w, TARGET);
 		refTest(w, WasmLispCompiler.TYPE_CONS);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, FIELD);
-		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, TARGET);
 		refCast(w, WasmLispCompiler.TYPE_CONS);
 		getLocal(w, VALUE);
-		structSet(w, WasmLispCompiler.TYPE_CONS, 0);
+		structSet(w, WasmLispCompiler.TYPE_CONS, 1);
 		w.write(Instruction.ELSE);
 		getLocal(w, TARGET);
 		refCast(w, WasmLispCompiler.TYPE_CONS);
 		getLocal(w, VALUE);
-		structSet(w, WasmLispCompiler.TYPE_CONS, 1);
+		structSet(w, WasmLispCompiler.TYPE_CONS, 0);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		w.write(Instruction.END);
-
 		getLocal(w, VALUE);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END); // EVAL
+		getLocal(w, ENV);
+		w.write(Instruction.RETURN_CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
+		w.write(Instruction.END); // NO_PLACE
+		if (hooks.malformed()) {
+			hooks.emitCall(w, LispNames.EVAL_MALFORMED, PLACE);
+		}
+		else {
+			getLocal(w, VALUE);
+		}
 		w.write(Instruction.END); // function
 		return body.toByteArray();
 	}
 
-	/**
-	 * Emits {@code binding = _env_lookup(off, env-or-global); if (binding != null) {
-	 * binding.cdr = value; return value; }}. Used by {@code _store} for the lexical
-	 * ({@code global == false}) and global ({@code global == true}) environments.
-	 */
-	private static void emitStoreToBindingIfFound(WasmWriter w, int offSlot, int envSlot, int valueSlot, int tmpSlot,
-			boolean global) {
-		getLocal(w, offSlot);
-		if (global) {
-			emitGetGlobalEnv(w);
-		}
-		else {
-			getLocal(w, envSlot);
-		}
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
-		setLocal(w, tmpSlot);
-		getLocal(w, tmpSlot);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, tmpSlot);
-		refCast(w, WasmLispCompiler.TYPE_CONS);
+	/** The accessors of an element at a fixed place, from the first. */
+	private static final List<String> POSITIONS = List.of(LispNames.FIRST, LispNames.SECOND, LispNames.THIRD,
+			LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH, LispNames.SEVENTH, LispNames.EIGHTH, LispNames.NINTH,
+			LispNames.TENTH);
+
+	/** Stores in the place that is the cdr of a symbol macro's binding. */
+	private static void emitStoreExpansionReturn(WasmWriter w, int bindingSlot, int valueSlot, int envSlot) {
+		emitCdrOf(w, bindingSlot);
 		getLocal(w, valueSlot);
-		structSet(w, WasmLispCompiler.TYPE_CONS, 1);
-		getLocal(w, valueSlot);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		getLocal(w, envSlot);
+		w.write(Instruction.RETURN_CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STORE);
 	}
 
 	/**
-	 * Emits the {@code _store} handling of a fixed numbered accessor (e.g.
-	 * {@code second}): if the operator at {@code offSlot} equals {@code target},
-	 * evaluates the single argument, walks {@code cdrCount} cdrs into {@code targetSlot}
-	 * and sets {@code fieldSlot} to 0 (car).
+	 * Replaces {@code targetSlot} with its cdr {@code idxSlot} times. A list that ends
+	 * before leaves nil there where {@code lenientSlot} is not 0.
 	 */
-	private static void emitFixedAccessorTarget(WasmWriter w, int offSlot, int target, int argsSlot, int envSlot,
-			int targetSlot, int fieldSlot, int cdrCount) {
-		openSpecial(w, offSlot, target);
-		emitEvalCar(w, argsSlot, envSlot);
-		setLocal(w, targetSlot);
-		for (int i = 0; i < cdrCount; i++) {
-			emitCdrOf(w, targetSlot);
-			setLocal(w, targetSlot);
-		}
-		i32(w, 0);
-		setLocal(w, fieldSlot);
-		w.write(Instruction.END);
-	}
-
-	/**
-	 * Emits a loop that replaces {@code targetSlot} with its cdr {@code idxSlot} times
-	 * (stopping at nil).
-	 */
-	private static void emitWalkCdrs(WasmWriter w, int targetSlot, int idxSlot) {
+	private static void emitWalkCdrs(WasmWriter w, int targetSlot, int idxSlot, int lenientSlot) {
 		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
 		getLocal(w, idxSlot);
@@ -2787,9 +2290,10 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.BR_IF, 1);
 		getLocal(w, targetSlot);
 		w.write(Instruction.REF_IS_NULL);
+		getLocal(w, lenientSlot);
+		w.write(Instruction.I32_AND);
 		w.write(Instruction.BR_IF, 1);
-		emitCdrOf(w, targetSlot);
-		setLocal(w, targetSlot);
+		emitAdvance(w, targetSlot);
 		getLocal(w, idxSlot);
 		i32(w, 1);
 		w.write(Instruction.I32_SUB);
@@ -2797,112 +2301,6 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-	}
-
-	/**
-	 * Emits the {@code _store} handling of {@code car}/{@code cdr} and the
-	 * {@code c[ad]+r} compositions (e.g. {@code cadr}). When the operator name in
-	 * {@code strValSlot} (length {@code
-	 * lenSlot}) matches the pattern, evaluates the single argument, applies the inner
-	 * operations into {@code targetSlot}, and sets {@code fieldSlot} to 0 (the outer op
-	 * is {@code a}) or 1 (it is {@code d}). Otherwise leaves {@code fieldSlot} unchanged.
-	 */
-	private static void emitCarCdrStoreTarget(WasmWriter w, int strValSlot, int lenSlot, int argsSlot, int envSlot,
-			int targetSlot, int fieldSlot, int idxSlot, int validSlot) {
-		// first/last byte check: len>=3 && arr[0]=='C' && arr[len-1]=='R'
-		getLocal(w, lenSlot);
-		i32(w, 3);
-		w.write(Instruction.I32_GE_S);
-		strByteAt(w, strValSlot, () -> i32(w, 0));
-		i32(w, 0x43);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_AND);
-		strByteAt(w, strValSlot, () -> {
-			getLocal(w, lenSlot);
-			i32(w, 1);
-			w.write(Instruction.I32_SUB);
-		});
-		i32(w, 0x52);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.IF, 0x40);
-		// scan middle bytes: valid = all in {'A','D'}
-		i32(w, 1);
-		setLocal(w, validSlot);
-		i32(w, 1);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, idxSlot);
-		getLocal(w, lenSlot);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.BR_IF, 1);
-		strByteAt(w, strValSlot, () -> getLocal(w, idxSlot));
-		i32(w, 0x41);
-		w.write(Instruction.I32_NE);
-		strByteAt(w, strValSlot, () -> getLocal(w, idxSlot));
-		i32(w, 0x44);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		setLocal(w, validSlot);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		getLocal(w, idxSlot);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		// if valid: build target and field
-		getLocal(w, validSlot);
-		w.write(Instruction.IF, 0x40);
-		emitEvalCar(w, argsSlot, envSlot);
-		setLocal(w, targetSlot);
-		// apply inner ops (indices len-2 down to 2)
-		getLocal(w, lenSlot);
-		i32(w, 2);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, idxSlot);
-		i32(w, 2);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.BR_IF, 1);
-		strByteAt(w, strValSlot, () -> getLocal(w, idxSlot));
-		i32(w, 0x41);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		emitCarOf(w, targetSlot);
-		setLocal(w, targetSlot);
-		w.write(Instruction.ELSE);
-		emitCdrOf(w, targetSlot);
-		setLocal(w, targetSlot);
-		w.write(Instruction.END);
-		getLocal(w, idxSlot);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		// field = (arr[1] == 'D') ? 1 : 0
-		i32(w, 0);
-		setLocal(w, fieldSlot);
-		strByteAt(w, strValSlot, () -> i32(w, 1));
-		i32(w, 0x44);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 1);
-		setLocal(w, fieldSlot);
-		w.write(Instruction.END);
-		w.write(Instruction.END); // end valid-if
-		w.write(Instruction.END); // end first/last-if
 	}
 
 }

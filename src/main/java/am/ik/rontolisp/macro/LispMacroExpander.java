@@ -7045,53 +7045,93 @@ public final class LispMacroExpander {
 
 	/**
 	 * {@link LispNames#EVAL_SETF_FORM}: what an eval'd assignment of a place no table row
-	 * holds evaluates, the compile-time call of the {@code (setf name)} function
-	 * {@link LispNames#EVAL_SETF_FUNCTION} finds for the place's name, the new value
-	 * first. That dispatch over the program's {@code (setf name)} functions is segmented
-	 * ({@link #segmentedNameDispatch}), its arms answering only the function: one chain
-	 * building the call form in every arm was 159 bytes an arm on the JVM, and dexador's
-	 * 451 functions overflowed the 64 KB method limit (2026-11-06). Where the program
-	 * carries them, {@link LispNames#EVAL_WRITTEN_SETF} is asked ahead of it and
-	 * {@link LispNames#EVAL_NO_SETF} answers its miss.
+	 * holds evaluates, the call of the {@code (setf name)} function
+	 * {@link LispNames#EVAL_SETF_NAME} answers the name of, the new value first. And that
+	 * finder, where the table did not bring the one a form's own definitions ask for: the
+	 * symbol the function is stored under where it is fbound, and
+	 * {@link LispNames#EVAL_NO_SETF} on a miss where the program carries it. A module
+	 * that makes no symbol at run time compares the place with those of the program's
+	 * functions instead ({@link #segmentedNameDispatch}).
 	 * @param definedNames every name the program defines
-	 * @return the definitions, wrapper-shaped, the entry first; none when the program
-	 * defines no such function and none of the two
+	 * @param makesSymbols whether the module can make a symbol at run time
+	 * @return the definitions, wrapper-shaped, the entry first; none when no form of the
+	 * program can store by such a function
 	 */
-	public static List<LispVal> evalSetfRuntime(java.util.Collection<String> definedNames) {
+	public static List<LispVal> evalSetfRuntime(java.util.Collection<String> definedNames, boolean makesSymbols) {
 		List<String> places = new ArrayList<>();
 		for (String name : new java.util.TreeSet<>(definedNames)) {
-			if (name.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX)) {
+			if (name.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX) && !MintedName.isMinted(name)) {
 				places.add(name.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()));
 			}
 		}
-		boolean written = definedNames.contains(LispNames.EVAL_WRITTEN_SETF);
+		boolean carried = definedNames.contains(LispNames.EVAL_SETF_NAME);
 		boolean refused = definedNames.contains(LispNames.EVAL_NO_SETF);
-		boolean localSetf = definedNames.contains(LispNames.EVAL_LOCAL_SETF_FORM);
-		if (places.isEmpty() && !written && !refused && !localSetf) {
+		if (places.isEmpty() && !carried && !refused && !definedNames.contains(LispNames.EVAL_LOCAL_SETF_FORM)) {
 			return List.of();
 		}
 		LispSymbol op = new LispSymbol("%EVAL-OP");
 		LispSymbol args = new LispSymbol("%EVAL-ARGS");
 		LispSymbol value = new LispSymbol("%EVAL-VALUE");
-		LispSymbol function = new LispSymbol("%EVAL-SETF-FN");
-		LispVal quoteSymbol = quoteOf(ReaderSymbols.QUOTE);
-		LispVal call = callOf(LispNames.CONS, quoteOf(LispNames.FUNCALL),
-				callOf(LispNames.CONS, callOf(LispNames.LIST, quoteSymbol, function),
-						callOf(LispNames.CONS, callOf(LispNames.LIST, quoteSymbol, value), args)));
+		LispSymbol name = new LispSymbol("%EVAL-NAME");
+		LispVal find = callOf(LispNames.EVAL_SETF_NAME, op);
+		LispVal valueAndArgs = callOf(LispNames.CONS, callOf(LispNames.LIST, quoteOf(ReaderSymbols.QUOTE), value),
+				args);
 		List<LispVal> out = new ArrayList<>();
-		out.add(runtimeDefinition(LispNames.EVAL_SETF_FORM, List.of(op, args, value), makeLet(function.name(),
-				callOf(LispNames.EVAL_SETF_FUNCTION, op), makeIf(function, call, LispNil.INSTANCE))));
-		String compiled = LispNames.EVAL_SETF_FUNCTION;
-		if (written) {
-			compiled += "-0";
-			out.add(runtimeDefinition(LispNames.EVAL_SETF_FUNCTION, List.of(op), makeLet(function.name(),
-					callOf(LispNames.EVAL_WRITTEN_SETF, op), makeIf(function, function, callOf(compiled, op)))));
+		out.add(runtimeDefinition(LispNames.EVAL_SETF_FORM, List.of(op, args, value),
+				refused ? callOf(LispNames.CONS, find, valueAndArgs) : makeLet(name.name(), find,
+						makeIf(name, callOf(LispNames.CONS, name, valueAndArgs), LispNil.INSTANCE))));
+		if (carried) {
+			return out;
 		}
-		out.addAll(segmentedNameDispatch(compiled, List.of(op), places,
-				place -> listToCons(
-						List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(setfFunctionName(place.name())))),
-				refused ? callOf(LispNames.EVAL_NO_SETF, op) : LispNil.INSTANCE));
+		LispVal miss = refused ? callOf(LispNames.EVAL_NO_SETF, op) : LispNil.INSTANCE;
+		if (makesSymbols) {
+			LispVal symbol = callOf(LispNames.SETF_FUNCTION_SYMBOL_INTERNAL, op);
+			out.add(runtimeDefinition(LispNames.EVAL_SETF_NAME, List.of(op),
+					makeIf(callOf(LispNames.FBOUNDP, symbol), symbol, miss)));
+		}
+		else {
+			out.addAll(segmentedNameDispatch(LispNames.EVAL_SETF_NAME, List.of(op), places,
+					place -> quoteOf(setfFunctionName(place.name())), miss));
+		}
 		return out;
+	}
+
+	/**
+	 * The operand a {@link LispNames#SETF_FUNCTION_SYMBOL_INTERNAL} builds where it
+	 * stands: that of the shared function's own.
+	 */
+	private static final String SETF_FUNCTION_PLACE_VAR = "__setf_function_place";
+
+	/**
+	 * Builds the shared {@link LispNames#SETF_FUNCTION_SYMBOL_RUNTIME} defun, which the
+	 * sites of a program making two such symbols or more call.
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal setfFunctionSymbolWrapper() {
+		LispSymbol place = new LispSymbol(SETF_FUNCTION_PLACE_VAR);
+		return runtimeDefinition(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME, List.of(place),
+				callOf(LispNames.SETF_FUNCTION_SYMBOL_INTERNAL, place));
+	}
+
+	/**
+	 * The call of {@link #setfFunctionSymbolWrapper()} a site is.
+	 * @param cons the {@link LispNames#SETF_FUNCTION_SYMBOL_INTERNAL} call
+	 * @return the call, or null for the helper's own
+	 */
+	public static @Nullable LispVal sharedSetfFunctionSymbol(LispCons cons) {
+		LispVal place = ((LispCons) cons.cdr()).car();
+		return place instanceof LispSymbol symbol && SETF_FUNCTION_PLACE_VAR.equals(symbol.name()) ? null
+				: callOf(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME, place);
+	}
+
+	/**
+	 * How many {@link LispNames#SETF_FUNCTION_SYMBOL_INTERNAL} calls the forms spell.
+	 * @param forms the forms
+	 * @return the number of them
+	 */
+	public static int setfFunctionSymbolSites(List<LispVal> forms) {
+		return countSites(forms, cons -> cons.car() instanceof LispSymbol head
+				&& LispNames.SETF_FUNCTION_SYMBOL_INTERNAL.equals(head.name()));
 	}
 
 	/**
