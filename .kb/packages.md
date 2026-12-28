@@ -73,7 +73,8 @@ Consequences that must hold:
   ci-spec `a-package-of-its-own-compile-keeps-cls`.
 
 **`quote` is the one name that stays `cl`'s** in such a package (a `:shadow` still wins): the passes
-ahead of the resolver spell it bare wherever they run. Cost: a package's own function `quote`.
+ahead of the resolver spell it bare wherever they run. Cost: a package's own function `quote`, and
+`pkg::quote` is another symbol than the token (`(cl:let ((pkg::quote 6)) quote)` finds no binding).
 `in-package` and `defpackage` likewise go by member name: a bare `(in-package :x)` works there, where
 SBCL calls an undefined function. A package function (`export`, `shadow`) does not: "Directives
 consumed at read/compile time".
