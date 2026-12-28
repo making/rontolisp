@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
 
@@ -159,8 +160,7 @@ public final class NestedDefunRedefinition {
 		if (!metaobject) {
 			return form;
 		}
-		LispVal quotedName = new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(new LispSymbol(name), LispNil.INSTANCE));
+		LispVal quotedName = new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
 		LispVal installed = new LispCons(new LispSymbol(LispNames.GF_INSTALLED_P_INTERNAL),
 				new LispCons(quotedName, LispNil.INSTANCE));
 		return new LispCons(new LispSymbol(LispNames.IF),
@@ -233,8 +233,7 @@ public final class NestedDefunRedefinition {
 	private static LispCons installFunctionValue(String name, String internal) {
 		LispVal functionForm = new LispCons(new LispSymbol(LispNames.FUNCTION),
 				new LispCons(new LispSymbol(internal), LispNil.INSTANCE));
-		LispVal quotedName = new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(new LispSymbol(name), LispNil.INSTANCE));
+		LispVal quotedName = new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
 		return new LispCons(new LispSymbol(LispNames.SET_SYMBOL_FUNCTION_INTERNAL),
 				new LispCons(quotedName, new LispCons(functionForm, LispNil.INSTANCE)));
 	}

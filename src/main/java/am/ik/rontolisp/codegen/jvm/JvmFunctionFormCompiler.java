@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.FunctionDesignators;
@@ -219,8 +220,8 @@ final class JvmFunctionFormCompiler {
 			// built-in whose wrapper a class before a fragment holds, which the
 			// fragment did not generate.
 			JvmExprCompiler.compileExpr(
-					new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(new LispSymbol(name), LispNil.INSTANCE)),
-					ctx, className);
+					new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE)), ctx,
+					className);
 			int symSlot = ctx.allocTemp();
 			ctx.body.astore(symSlot);
 			emitResolvedFunction(symSlot, null, ctx, className);

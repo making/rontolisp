@@ -18,6 +18,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
@@ -7856,7 +7857,7 @@ public final class LispPreludeLibrary {
 	 */
 	static LispVal defaultMethodMarker(String name) {
 		return listOf(new LispSymbol(LispMacroExpander.PRELUDE_DEFUN_MARKER),
-				listOf(new LispSymbol(LispNames.QUOTE), new LispSymbol(name)));
+				listOf(ReaderSymbols.QUOTE, new LispSymbol(name)));
 	}
 
 	private static void collectMethodedNames(LispVal form, boolean canonical, java.util.Set<String> names) {

@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 
@@ -604,8 +605,7 @@ final class WasmHandlerCaseCompiler {
 	 */
 	static LispVal payloadConditionRuntime(boolean unreadReports) {
 		LispSymbol payload = new LispSymbol("__payload");
-		LispVal quotedClass = list(new LispSymbol(LispNames.QUOTE),
-				new LispSymbol(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-ERROR"));
+		LispVal quotedClass = list(ReaderSymbols.QUOTE, new LispSymbol(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-ERROR"));
 		LispVal control = unreadReports ? LispNil.INSTANCE
 				: LispMacroExpander.textControlForm(list(new LispSymbol(LispNames.CDR), payload));
 		return list(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.PAYLOAD_CONDITION_INTERNAL),

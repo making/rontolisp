@@ -22,6 +22,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.WitImportDirective;
@@ -282,6 +283,7 @@ public final class LoadInliner {
 			@Nullable String entryFile) {
 		List<LispVal> result = new ArrayList<>();
 		ReaderMacroReads.clear();
+		ImplementationNameRead.clear();
 		// The system registry and the loaded set are insertion-ordered: the baked
 		// %asdf-registry% (AsdfRuntimeLibrary) is emitted from them, and the emitted
 		// program must be deterministic (.kb/emitted-output-determinism.md).
@@ -558,7 +560,7 @@ public final class LoadInliner {
 			ReadTimeImage image = reading.image;
 			if (image == null) {
 				LispVal form = forms.next(null, reading.pushed());
-				return form == null ? null : reading.names.read(form);
+				return form == null ? null : reading.names.readAhead(form);
 			}
 			ReadSyntax syntax = image.syntax(out);
 			int calls = image.readerMacroCalls();
@@ -567,7 +569,7 @@ public final class LoadInliner {
 			if (form == null) {
 				return null;
 			}
-			form = reading.names.read(form);
+			form = reading.names.readAhead(form);
 			// A form of the program's own a reader macro function read: the macro-time
 			// pass reads it again, for what the read leaves in the compiling image
 			// (ReaderMacroReads). A system's forms are loaded, not read again.
@@ -1619,7 +1621,7 @@ public final class LoadInliner {
 	}
 
 	private static LispVal quotedSymbol(String name) {
-		return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(new LispSymbol(name), LispNil.INSTANCE));
+		return new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
 	}
 
 	/**

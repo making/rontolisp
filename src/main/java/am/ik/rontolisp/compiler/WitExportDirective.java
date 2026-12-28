@@ -14,6 +14,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.wit.WitDocument;
 import am.ik.wit.WitFunc;
 import am.ik.wit.WitItem;
@@ -2156,7 +2157,7 @@ public final class WitExportDirective {
 	}
 
 	private static LispVal quote(LispVal value) {
-		return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
+		return new LispCons(ReaderSymbols.QUOTE, new LispCons(value, LispNil.INSTANCE));
 	}
 
 	private static LispVal list(List<LispVal> elements) {

@@ -69,12 +69,4 @@ public final class ReaderMacroReads {
 		return ORIGINS.get().get(form);
 	}
 
-	/**
-	 * Whether this thread has recorded any form.
-	 * @return whether it has
-	 */
-	static boolean any() {
-		return !ORIGINS.get().isEmpty();
-	}
-
 }

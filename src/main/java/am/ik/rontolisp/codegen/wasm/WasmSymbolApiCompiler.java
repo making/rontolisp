@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.OperatorFunctions;
 import am.ik.rontolisp.compiler.RuntimeFunctionNames;
 import am.ik.wasm.Instruction;
@@ -575,8 +576,8 @@ final class WasmSymbolApiCompiler {
 	 */
 	static void compileUndefinedSetfFunction(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> parts = requireArgs(cons, LispNames.UNDEFINED_SETF_FUNCTION_INTERNAL);
-		LispVal name = list(new LispSymbol(LispNames.LIST),
-				list(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.SETF)), parts.get(1));
+		LispVal name = list(new LispSymbol(LispNames.LIST), list(ReaderSymbols.QUOTE, new LispSymbol(LispNames.SETF)),
+				parts.get(1));
 		if (ctx.undefinedFunctionFuncIndex >= 0) {
 			WasmExprCompiler.compileExpr(name, ctx);
 			ctx.writer.write(Instruction.CALL);
@@ -585,7 +586,7 @@ final class WasmSymbolApiCompiler {
 		}
 		WasmExprCompiler.compileExpr(list(new LispSymbol(LispNames.ERROR),
 				LispMacroExpander.textControlForm(list(new LispSymbol(LispNames.CONCATENATE),
-						list(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.STRING)),
+						list(ReaderSymbols.QUOTE, new LispSymbol(LispNames.STRING)),
 						new LispString(ClosRegistry.UNDEFINED_FUNCTION_MESSAGE_PREFIX),
 						list(new LispSymbol(LispNames.PRINC_TO_STRING), name),
 						new LispString(ClosRegistry.UNDEFINED_FUNCTION_MESSAGE_SUFFIX)))),

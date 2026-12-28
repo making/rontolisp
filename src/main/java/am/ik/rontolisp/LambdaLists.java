@@ -1498,7 +1498,7 @@ public final class LambdaLists {
 
 	// A keyword evaluates to itself; any other keyword NAME is passed quoted.
 	private static LispVal quotedUnlessKeyword(LispSymbol keyword) {
-		return keyword.isKeyword() ? keyword : list(new LispSymbol(LispNames.QUOTE), keyword);
+		return keyword.isKeyword() ? keyword : list(ReaderSymbols.QUOTE, keyword);
 	}
 
 	// The all-uppercase spelling of a keyword whose name has lowercase letters, or null
@@ -1525,7 +1525,7 @@ public final class LambdaLists {
 			}
 		}
 		LispVal knownList = known.isEmpty() ? LispNil.INSTANCE
-				: list(new LispSymbol(LispNames.QUOTE), list(known.toArray(LispVal[]::new)));
+				: list(ReaderSymbols.QUOTE, list(known.toArray(LispVal[]::new)));
 		return list(new LispSymbol(LispNames.LL_CHECK_KEYS), source, knownList);
 	}
 

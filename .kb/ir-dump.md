@@ -272,11 +272,9 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   consumer's runs after it, and a symbol a pass wrote is told from a token only by identity
   (`ReaderSymbols`), which printing loses. So: under a package that does not use `cl` or
   shadows a name of it, the form is NOT lowered (a lowering's `IF` read back as the package's
-  own: `(when 2 3)` under a package shadowing `if` called the program's `if`),
-  `spellingClNames` spells `CL:NIL`, `CL:T` and the reader's symbols `CL:LIST`, and a list of two a
-  token `quote` or `function` heads prints whole, `(QUOTE 6)` (`readBack`'s `tokensAreCls`): `'6` is the
-  reader's own `quote`, and `PKG::QUOTE` is not what the token reads as without `cl`
-  ([packages.md](packages.md)); under any other package of the program's the lowering stands and
+  own: `(when 2 3)` under a package shadowing `if` called the program's `if`) and
+  `spellingClNames` spells `CL:NIL`, `CL:T` and the reader's symbols `CL:LIST`; under any other
+  package of the program's the lowering stands and
   `qualifyingWrittenInternals` spells an internal name it QUOTES `CL::` (`'%READTABLE` under
   `with-standard-io-syntax` read as the package's symbol: `unknown instance type
   CI-APP/TESTS::%READTABLE`; in operator position the name resolves to the implementation's

@@ -16,6 +16,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 
 /**
  * The one home of the {@code concatenate} contract: the result-type designator normalizer
@@ -339,7 +340,7 @@ public final class ConcatenateForms {
 				// The list family, whose result must be empty.
 				LispCons listCall = new LispCons(cons.car(),
 						new LispCons(
-								new LispCons(new LispSymbol(LispNames.QUOTE),
+								new LispCons(ReaderSymbols.QUOTE,
 										new LispCons(new LispSymbol(LispNames.LIST), LispNil.INSTANCE)),
 								((LispCons) cons.cdr()).cdr()));
 				return LispMacroExpander.checkedListResult(expand(listCall, normalizeArguments, closRegistry), "NULL");
@@ -456,7 +457,7 @@ public final class ConcatenateForms {
 	}
 
 	private static LispVal quoted(LispVal datum) {
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), datum));
+		return listToCons(List.of(ReaderSymbols.QUOTE, datum));
 	}
 
 	private static LispSymbol simpleHead(LispSymbol head) {
@@ -513,7 +514,7 @@ public final class ConcatenateForms {
 
 	private static LispVal mapTo(List<LispVal> parts, String type) {
 		List<LispVal> call = new java.util.ArrayList<>(parts);
-		call.set(1, listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(type))));
+		call.set(1, listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(type))));
 		return listToCons(call);
 	}
 
@@ -774,8 +775,8 @@ public final class ConcatenateForms {
 	}
 
 	private static LispVal coerceCall(LispVal value, LispVal type) {
-		return listToCons(List.of(new LispSymbol(LispNames.COERCE), value,
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), type))));
+		return listToCons(
+				List.of(new LispSymbol(LispNames.COERCE), value, listToCons(List.of(ReaderSymbols.QUOTE, type))));
 	}
 
 	private static LispVal concatCall(LispVal a, LispVal b) {

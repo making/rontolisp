@@ -11,6 +11,7 @@ import java.util.function.Predicate;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.compiler.EvalReferences;
@@ -56,21 +57,6 @@ import org.jspecify.annotations.Nullable;
  * does not use this pass; it expands user macros natively at evaluation time.
  */
 public final class UserMacroExpander {
-
-	/**
-	 * The head of the placeholder a form a reader macro function read stands under until
-	 * its turn ({@link Session#readAgain}); only {@link #expand} makes and meets one.
-	 */
-	private static final String REREAD_MARKER = "%READ-AGAIN";
-
-	/**
-	 * A form a reader macro function read in the read-time image, and where.
-	 *
-	 * @param form the form as that read answered it
-	 * @param origin where it was read
-	 */
-	private record Reread(LispVal form, ReaderMacroReads.Origin origin) {
-	}
 
 	private UserMacroExpander() {
 	}
@@ -145,8 +131,7 @@ public final class UserMacroExpander {
 		// runs them too (Session#accept). So is the notinline a locally declares, which
 		// its members expand no compiler macro under.
 		SplicedForms spliced = new SplicedForms();
-		List<LispVal> asRead = program;
-		program = LispMacroExpander.flattenTopLevel(program, spliced);
+		List<LispVal> flat = LispMacroExpander.flattenTopLevel(program, spliced);
 		// Also activate for macroexpand/macroexpand-1 calls: their literal quoted
 		// arguments are folded to the expansion here, even when no macro is defined.
 		// Read-eval markers ((%read-eval datum), the shape the marker-mode reader wraps
@@ -157,10 +142,9 @@ public final class UserMacroExpander {
 		// program read"). So does an eval-when evaluating a member at compile time, as
 		// compile-file does: what it makes -- a package -- is there for the forms after
 		// it.
-		boolean asksWhatWasRead = LispPreludeLibrary.asksWhatWasRead(program);
+		boolean asksWhatWasRead = LispPreludeLibrary.asksWhatWasRead(flat);
 		// What activates the pass, each a walk of the program that reads it alone: asked
 		// together where the threads pay, and answered as asking one after another.
-		final List<LispVal> flat = program;
 		if (!spliced.anyEvaluatedAtCompileTime() && !am.ik.rontolisp.compiler.ParallelScans.anyYes(flat.size(),
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFMACRO)),
 				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_COMPILER_MACRO)),
@@ -183,7 +167,7 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(CompiledAheadForms::spellsCandidate),
 				() -> flat.stream().anyMatch(UserMacroExpander::holdsMalformedForm),
 				() -> holdsComputedPackageCallInSystem(flat))) {
-			return program;
+			return flat;
 		}
 		Session session = new Session(flat, features);
 		if (carrying) {
@@ -194,37 +178,22 @@ public final class UserMacroExpander {
 		// The forms in front of the program's own first form are the libraries the
 		// compile path spliced there: implementation source, read without recording.
 		session.programHead = programHead;
-		session.implementationPrefix = programHead != null && program.stream().anyMatch(form -> form == programHead);
-		// A form of the program's own that a reader macro function read in the
-		// read-time image is read again here, at its turn, and stands whole until then:
-		// the flatten would have split what the read answered (ReaderMacroReads).
-		java.util.Map<LispVal, Reread> rereads = new java.util.IdentityHashMap<>();
-		if (ReaderMacroReads.any()) {
-			List<LispVal> marked = new ArrayList<>(asRead.size());
-			for (LispVal form : asRead) {
-				ReaderMacroReads.Origin origin = ReaderMacroReads.originOf(form);
-				if (origin == null) {
-					marked.add(form);
-					continue;
-				}
-				LispCons marker = new LispCons(new LispSymbol(REREAD_MARKER), LispNil.INSTANCE);
-				rereads.put(marker, new Reread(form, origin));
-				marked.add(marker);
-			}
-			ReaderMacroReads.clear();
-			if (!rereads.isEmpty()) {
-				spliced = new SplicedForms();
-				program = LispMacroExpander.flattenTopLevel(marked, spliced);
-			}
-		}
-		for (LispVal rawForm : program) {
-			Reread reread = rereads.get(rawForm);
-			if (reread != null) {
-				session.acceptTopLevel(session.readAgain(reread));
+		session.implementationPrefix = programHead != null && flat.stream().anyMatch(form -> form == programHead);
+		// Each form as it reads at its turn: by the members the flatten split it into, or
+		// whole where this evaluator reads it otherwise than the read ahead did.
+		for (int i = 0; i < program.size(); i++) {
+			LispVal form = program.get(i);
+			LispVal read = session.readAtItsTurn(form);
+			if (read != form) {
+				session.acceptTopLevel(read);
 				continue;
 			}
-			session.accept(rawForm, spliced);
+			for (LispVal member : spliced.membersOf(flat, i)) {
+				session.accept(member, spliced);
+			}
 		}
+		ReaderMacroReads.clear();
+		ImplementationNameRead.clear();
 		List<LispVal> expanded = session.finish();
 		if (!session.macroDefinitions.isEmpty()) {
 			rows.accept(session.macroRows());
@@ -561,6 +530,20 @@ public final class UserMacroExpander {
 		}
 
 		/**
+		 * A form of the program as it reads at its turn, in this evaluator.
+		 * @param form the form as the compile path read it ahead of the macros
+		 * @return what this evaluator reads where a reader macro function read the form
+		 * ({@link #readAgain}), the source's spelling where the macros in front of it
+		 * changed what its names read as ({@link ImplementationNameRead#asReadIn}), else
+		 * the form
+		 */
+		private LispVal readAtItsTurn(LispVal form) {
+			ReaderMacroReads.Origin origin = ReaderMacroReads.originOf(form);
+			LispVal read = origin == null ? form : readAgain(form, origin);
+			return read != form ? read : ImplementationNameRead.asReadIn(form, this.macroEval.packageResolver());
+		}
+
+		/**
 		 * Reads again, in this evaluator and at its turn, a form a reader macro function
 		 * read in the read-time image, so this evaluator holds what the read leaves
 		 * behind -- coalton's global environment after a {@code coalton-toplevel} -- for
@@ -569,28 +552,28 @@ public final class UserMacroExpander {
 		 * function running or the read ending elsewhere: a readtable this pass holds
 		 * otherwise (a spliced system's {@code defvar} the image evaluated and this pass
 		 * parks) must not change the program.
-		 * @param reread the form and where it was read
+		 * @param read the form as the image's read answered it
+		 * @param origin where it was read
 		 * @return the form this read answers, or the image's
 		 */
-		LispVal readAgain(Reread reread) {
-			ReaderMacroReads.Origin origin = reread.origin();
+		private LispVal readAgain(LispVal read, ReaderMacroReads.Origin origin) {
 			int[] calls = { 0 };
 			am.ik.rontolisp.reader.ReadSyntax syntax = this.macroEval.currentReadSyntax(result -> {
 				calls[0]++;
 				return ReadTimeImage.compilable(result);
 			});
 			if (syntax == null) {
-				return reread.form();
+				return read;
 			}
 			try {
 				SourceLanguage.Forms forms = SourceLanguage
 					.readFormsFrom(origin.source(), origin.features(), origin.file(), origin.start())
 					.readingTOrNil(this.macroEval.packageResolver()::readsClTOrNil);
 				LispVal form = forms.next(syntax);
-				return form != null && calls[0] > 0 && forms.position() == origin.end() ? form : reread.form();
+				return form != null && calls[0] > 0 && forms.position() == origin.end() ? form : read;
 			}
 			catch (RuntimeException ex) {
-				return reread.form();
+				return read;
 			}
 		}
 
@@ -746,8 +729,7 @@ public final class UserMacroExpander {
 				LispVal folded = macroEval.foldDeftype(deftype);
 				if (folded != null && deftype.toList().get(1) instanceof LispSymbol typeName) {
 					emit(requalifyShadowedClNames(properList(List.of(new LispSymbol(LispNames.DEFTYPE), typeName,
-							LispNil.INSTANCE, properList(List.of(new LispSymbol(LispNames.QUOTE), folded)))),
-							macroEval));
+							LispNil.INSTANCE, properList(List.of(ReaderSymbols.QUOTE, folded)))), macroEval));
 					// Behind what it was folded to: read in order, the definition as
 					// written is the one that stands.
 					consumedAsRead(form, macroEval);
@@ -1583,7 +1565,7 @@ public final class UserMacroExpander {
 				result
 					.add(requalifyShadowedClNames(
 							properList(List.of(new LispSymbol(LispNames.DEFTYPE), new LispSymbol(name),
-									LispNil.INSTANCE, properList(List.of(new LispSymbol(LispNames.QUOTE), expansion)))),
+									LispNil.INSTANCE, properList(List.of(ReaderSymbols.QUOTE, expansion)))),
 							macroEval));
 			}
 		}
@@ -1671,15 +1653,17 @@ public final class UserMacroExpander {
 	 * own where it uses no {@code cl} -- only a {@code cl} symbol the expansion resolved
 	 * from a {@code cl:} spelling, or before the package took the name, is spelled bare
 	 * there -- or, for a {@code cl-user} symbol a macro of that package names, its own
-	 * symbol of the name. A qualifier may be a nickname of the package's own. A quoted
-	 * datum is walked too, since the compilers' resolution pass resolves its symbols as
-	 * well; an {@code %unspelled-quote} datum is not.
+	 * symbol of the name. {@code cl}'s {@code quote} becomes the reader's own, which
+	 * every pass matches by its bare name. A qualifier may be a nickname of the package's
+	 * own. A quoted datum is walked too, since the compilers' resolution pass resolves
+	 * its symbols as well; an {@code %unspelled-quote} datum is not.
 	 */
 	static LispVal requalifyShadowedClNames(LispVal form, LispEvaluator macroEval) {
 		return LispTrees.rebuildSpine(form, node -> switch (node) {
 			case LispSymbol sym -> {
 				String emitted = macroEval.emittedSpelling(sym);
-				yield emitted.equals(sym.name()) ? sym : new LispSymbol(emitted);
+				yield emitted.equals(sym.name()) ? sym
+						: LispNames.QUOTE.equals(sym.name()) ? ReaderSymbols.QUOTE : new LispSymbol(emitted);
 			}
 			case LispCons cons when cons.car() instanceof LispSymbol op && LispNames.isQuote(op.name())
 					&& !LispNames.QUOTE.equals(op.name()) ->
@@ -2060,7 +2044,7 @@ public final class UserMacroExpander {
 		}
 		// Spelled out: the section's package may have an export of its own.
 		return properList(List.of(new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, LispNames.EXPORT)),
-				properList(List.of(new LispSymbol(LispNames.QUOTE), properList(entries)))));
+				properList(List.of(ReaderSymbols.QUOTE, properList(entries)))));
 	}
 
 	/**
@@ -3043,7 +3027,7 @@ public final class UserMacroExpander {
 			this.macroEval.evalResolved(replay);
 			if (isMethodCombinationDefinition(definition)) {
 				this.replaced.accept(definition);
-				return properList(List.of(new LispSymbol(LispNames.QUOTE), name));
+				return properList(List.of(ReaderSymbols.QUOTE, name));
 			}
 			consumed(replay, this.macroEval);
 			return definition;
@@ -3264,7 +3248,7 @@ public final class UserMacroExpander {
 						&& macroEval.isUserMacro(name.name())) {
 					// A defmacro below the top level registerNestedDefinitions defined:
 					// the form answers its name.
-					return SourceProvenance.inherit(cons, properList(List.of(new LispSymbol(LispNames.QUOTE), name)));
+					return SourceProvenance.inherit(cons, properList(List.of(ReaderSymbols.QUOTE, name)));
 				}
 			}
 			if (!topLevel && isSetfDefinition(cons) && cons.cdr() instanceof LispCons nameCell) {
@@ -3273,8 +3257,7 @@ public final class UserMacroExpander {
 					macroEval.evalResolved(cons);
 					consumed(cons, macroEval);
 				}
-				return SourceProvenance.inherit(cons,
-						properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car())));
+				return SourceProvenance.inherit(cons, properList(List.of(ReaderSymbols.QUOTE, nameCell.car())));
 			}
 			if (LispNames.isQuote(sym.name()) || LispNames.DEFMACRO.equals(sym.name())
 					|| LispNames.DECLARE.equals(sym.name()) || LispNames.DECLAIM.equals(sym.name())
@@ -3679,7 +3662,7 @@ public final class UserMacroExpander {
 						// the fold answers what the interpreter answers -- and a literal
 						// values form is exactly what a consumer's lowering recognizes.
 						return properList(List.of(new LispSymbol(LispNames.VALUES),
-								properList(List.of(new LispSymbol(LispNames.QUOTE), expanded)),
+								properList(List.of(ReaderSymbols.QUOTE, expanded)),
 								expanded == target ? LispNil.INSTANCE : LispTrue.INSTANCE));
 					}
 					return rebuild(cons, parts, 1, macroEval);
@@ -3694,8 +3677,7 @@ public final class UserMacroExpander {
 						List<LispVal> five = macroEval.setfExpansionValues(datum.car(), LispNil.INSTANCE);
 						if (five != null) {
 							List<LispVal> values = new ArrayList<>(List.of(new LispSymbol(LispNames.VALUES)));
-							five.forEach(
-									value -> values.add(properList(List.of(new LispSymbol(LispNames.QUOTE), value))));
+							five.forEach(value -> values.add(properList(List.of(ReaderSymbols.QUOTE, value))));
 							return properList(values);
 						}
 					}

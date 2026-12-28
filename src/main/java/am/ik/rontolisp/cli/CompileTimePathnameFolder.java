@@ -21,6 +21,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.compiler.OpenModes;
@@ -534,8 +535,7 @@ final class CompileTimePathnameFolder {
 		}
 		List<LispVal> concat = new ArrayList<>(chunks.size() + 2);
 		concat.add(new LispSymbol(LispNames.CONCATENATE));
-		concat.add(new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(new LispSymbol(LispNames.STRING), LispNil.INSTANCE)));
+		concat.add(new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(LispNames.STRING), LispNil.INSTANCE)));
 		for (String chunk : chunks) {
 			concat.add(new LispString(chunk));
 		}

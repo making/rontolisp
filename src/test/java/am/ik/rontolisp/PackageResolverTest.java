@@ -241,9 +241,13 @@ class PackageResolverTest {
 		// t and nil too, where nothing makes cl's accessible; () and cl:nil are cl's.
 		assertThat(resolve(resolver, "'(t nil cl:nil cl:t ())")).isEqualTo("'(RONTOLISP::T RONTOLISP::NIL NIL T NIL)");
 		assertThat(resolve(resolver, "(cl:let ((t 1)) t)")).isEqualTo("(LET ((RONTOLISP::T 1)) RONTOLISP::T)");
-		// The one exception: (quote x) is the special form here in any package, so a
-		// variable of that name has to be one symbol with it.
-		assertThat(resolve(resolver, "(cl:let ((quote 1)) quote)")).isEqualTo("(LET ('1) QUOTE)");
+		// quote is no exception, at the head of a form either: the operator is cl's
+		// symbol, which the reader writes for 'x.
+		assertThat(resolve(resolver, "(cl:let ((quote 1)) quote)"))
+			.isEqualTo("(LET ((RONTOLISP::QUOTE 1)) RONTOLISP::QUOTE)");
+		assertThat(resolve(resolver, "(cl:list 'quote 'cl:quote '(quote x) ''x (quote x) (cl:quote x) `(quote ,x))"))
+			.isEqualTo("(LIST 'RONTOLISP::QUOTE 'QUOTE '(RONTOLISP::QUOTE RONTOLISP::X) ''RONTOLISP::X"
+					+ " (RONTOLISP::QUOTE RONTOLISP::X) 'RONTOLISP::X (LIST 'RONTOLISP::QUOTE RONTOLISP::X))");
 		// What makes cl's t or nil accessible, spelled with a qualifier too: a use of cl
 		// (cl-user::nil, a cl-using package's), an import, a re-export; a shadow or
 		// another
@@ -1622,7 +1626,7 @@ class PackageResolverTest {
 		assertThat(resolver.bareSymbolPrefix("NIL")).isEqualTo(cl);
 		assertThat(resolver.bareSymbolPrefix("FOO")).isEqualTo(clUser);
 		assertThat(resolver.bareSymbolPrefix("CONS")).isNull();
-		assertThat(resolver.bareSymbolPrefix("QUOTE")).isNull();
+		assertThat(resolver.bareSymbolPrefix("QUOTE")).isEqualTo(cl);
 		assertThat(resolver.bareSymbolPrefix("&OPTIONAL")).isNull();
 		// An instance's tag is what the type name is peeled off of, no symbol of a home,
 		// and a spelling holding a qualifier is not a bare one.

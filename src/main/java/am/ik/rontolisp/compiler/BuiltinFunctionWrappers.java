@@ -19,6 +19,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.NativeCallShapes;
@@ -2948,7 +2949,7 @@ public final class BuiltinFunctionWrappers {
 	// (make-array (length l) :element-type '(unsigned-byte BITS))
 	private static LispVal makeIntVectorAlloc(LispSymbol list, int bits) {
 		return listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY), callV(LispNames.LENGTH, list),
-				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD), listToCons(List.of(new LispSymbol(LispNames.QUOTE),
+				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD), listToCons(List.of(ReaderSymbols.QUOTE,
 						listToCons(List.of(new LispSymbol(LispNames.UNSIGNED_BYTE), new LispInteger(bits)))))));
 	}
 
@@ -3007,7 +3008,7 @@ public final class BuiltinFunctionWrappers {
 	private static LispVal makeFloatVectorAlloc(LispSymbol list, int elementTypeCode) {
 		return listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY), callV(LispNames.LENGTH, list),
 				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), ArrayElementTypes.valueOf(elementTypeCode)))));
+				listToCons(List.of(ReaderSymbols.QUOTE, ArrayElementTypes.valueOf(elementTypeCode)))));
 	}
 
 	// The packed FLOAT members of the closed element-type code space, in the order a
@@ -3094,13 +3095,13 @@ public final class BuiltinFunctionWrappers {
 	private static LispVal coerceChecked(LispVal value, String type, String operator) {
 		return listToCons(
 				List.of(new LispSymbol(LispNames.COERCE), LispMacroExpander.checkedSequenceOf(value, operator),
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(type)))));
+						listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(type)))));
 	}
 
 	// (coerce <var> '<type>)
 	private static LispVal coerceTo(String var, String type) {
 		return listToCons(List.of(new LispSymbol(LispNames.COERCE), new LispSymbol(var),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(type)))));
+				listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(type)))));
 	}
 
 	// (member x '(name...))
@@ -3109,7 +3110,7 @@ public final class BuiltinFunctionWrappers {
 		for (String name : names) {
 			symbols.add(new LispSymbol(name));
 		}
-		return callV(LispNames.MEMBER, x, listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(symbols))));
+		return callV(LispNames.MEMBER, x, listToCons(List.of(ReaderSymbols.QUOTE, listToCons(symbols))));
 	}
 
 	/**

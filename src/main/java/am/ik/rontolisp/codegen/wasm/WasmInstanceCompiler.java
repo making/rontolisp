@@ -14,6 +14,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.InstanceGateRefusal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -992,8 +993,7 @@ final class WasmInstanceCompiler {
 		}
 		List<LispVal> tags = new java.util.ArrayList<>();
 		for (String tag : quotedTags(clauses.get(at), LispNames.OBJ_WHICH)) {
-			tags.add(
-					new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(new LispSymbol(tag), LispNil.INSTANCE)));
+			tags.add(new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(tag), LispNil.INSTANCE)));
 		}
 		emitIsI32(ctx, objSlot, tags);
 		ctx.writer.write(Instruction.IF);

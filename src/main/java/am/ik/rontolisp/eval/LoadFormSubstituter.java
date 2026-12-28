@@ -141,8 +141,8 @@ final class LoadFormSubstituter {
 			if (!(form instanceof LispCons cons)) {
 				return form;
 			}
-			if (cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(memberName(op.name()))
-					&& cons.cdr() instanceof LispCons rest && rest.cdr() instanceof LispNil) {
+			if (cons.car() instanceof LispSymbol op && LispNames.isQuote(op) && cons.cdr() instanceof LispCons rest
+					&& rest.cdr() instanceof LispNil) {
 				LispVal rebuilt = quotedConstant(rest.car());
 				return rebuilt == null ? form : rebuilt;
 			}
@@ -371,9 +371,8 @@ final class LoadFormSubstituter {
 
 	/** What a {@code (quote datum)} form quotes, or null for any other form. */
 	private static @Nullable LispVal quotedDatum(LispVal form) {
-		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.QUOTE.equals(memberName(op.name())) && cons.cdr() instanceof LispCons rest
-				&& rest.cdr() instanceof LispNil ? rest.car() : null;
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.isQuote(op)
+				&& cons.cdr() instanceof LispCons rest && rest.cdr() instanceof LispNil ? rest.car() : null;
 	}
 
 	private static LispVal quoted(LispVal datum) {

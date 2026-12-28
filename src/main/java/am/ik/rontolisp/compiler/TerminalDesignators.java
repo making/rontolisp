@@ -218,9 +218,8 @@ public final class TerminalDesignators {
 	}
 
 	private static boolean isQuotedVariable(LispVal form) {
-		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& LispNames.isQuote(head.unqualifiedName()) && cons.cdr() instanceof LispCons quoted
-				&& isVariable(quoted.car());
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && LispNames.isQuote(head)
+				&& cons.cdr() instanceof LispCons quoted && isVariable(quoted.car());
 	}
 
 	private static boolean isVariable(LispVal form) {

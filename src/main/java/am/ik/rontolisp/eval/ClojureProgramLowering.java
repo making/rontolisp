@@ -14,6 +14,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.clojure.Clojure;
 import am.ik.rontolisp.clojure.ClojureRunTime;
 import am.ik.rontolisp.clojure.ClojureTopLevel;
@@ -161,7 +162,7 @@ public final class ClojureProgramLowering {
 				}
 				// an atom no datum spells the way the lowering takes it (a symbol of no
 				// namespace the lowering knows) stands as itself
-				return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
+				return new LispCons(ReaderSymbols.QUOTE, new LispCons(value, LispNil.INSTANCE));
 			}
 		});
 		List<Entry> out = new ArrayList<>(lowered.size());

@@ -13846,7 +13846,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		List<LispVal> parts = cons.toList();
 		String member = LispSymbol.memberName(name);
-		if (LispNames.isQuote(member) || member.equals(LispNames.FUNCTION)) {
+		if (LispNames.isQuote(head) || member.equals(LispNames.FUNCTION)) {
 			// A quoted or #'-taken symbol is a DESIGNATOR: the program can funcall it,
 			// so it is read exactly like an operator.
 			return charvecFreeData(cons.cdr(), defined);

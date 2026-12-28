@@ -732,7 +732,8 @@ public final class LibraryDefunPruner {
 			if (designator instanceof LispString name) {
 				return name.value();
 			}
-			if (designator instanceof LispCons quote && LispNames.isQuote(memberName(quote))) {
+			if (designator instanceof LispCons quote && quote.car() instanceof LispSymbol head
+					&& LispNames.isQuote(head)) {
 				return car(quote.cdr()) instanceof LispSymbol name ? name.memberName() : null;
 			}
 			return designator instanceof LispSymbol name && name.isKeyword() ? name.memberName() : null;

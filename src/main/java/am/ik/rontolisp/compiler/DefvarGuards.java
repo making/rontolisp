@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
@@ -142,7 +143,7 @@ public final class DefvarGuards {
 	public static LispVal guardedStore(LispCons defvar) {
 		List<LispVal> parts = defvar.toList();
 		LispVal name = parts.get(1);
-		LispVal probe = list(new LispSymbol(LispNames.GLOBAL_BOUNDP), list(new LispSymbol(LispNames.QUOTE), name));
+		LispVal probe = list(new LispSymbol(LispNames.GLOBAL_BOUNDP), list(ReaderSymbols.QUOTE, name));
 		LispVal store = list(new LispSymbol(LispNames.SETQ), name, parts.get(2));
 		LispVal guarded = list(new LispSymbol(LispNames.IF), probe, LispNil.INSTANCE, store);
 		SourceProvenance.inheritWhenCompiling(defvar, store);

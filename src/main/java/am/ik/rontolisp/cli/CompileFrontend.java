@@ -946,8 +946,9 @@ final class CompileFrontend {
 		// below that matches one by its spelling sees that spelling, however the current
 		// package gets at it, and none takes a package's own symbol or nickname for it.
 		// The load inliner read the Common Lisp source it took so already; again once the
-		// macros are expanded, which may have made the packages.
-		loaded = ImplementationNameRead.read(loaded);
+		// macros are expanded, which may have made the packages, and selected another one
+		// for the forms behind them (ImplementationNameRead.asReadIn).
+		loaded = ImplementationNameRead.readAhead(loaded);
 		// Expand the (rontolisp:async (defun ...)) wrapper before anything scans for
 		// definitions: HttpLibrary's handler reachability, WitExportInliner's defun
 		// checks and the library pruner all recognize async-defun, never the sugar.

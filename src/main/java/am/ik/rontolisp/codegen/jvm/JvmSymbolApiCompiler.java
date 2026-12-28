@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.DesignatorSpellings;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.OperatorFunctions;
@@ -1115,8 +1116,9 @@ final class JvmSymbolApiCompiler {
 			ctx.body.getstatic(cell);
 			return;
 		}
-		JvmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(new LispSymbol(name), am.ik.rontolisp.LispNil.INSTANCE)), ctx, className);
+		JvmExprCompiler.compileExpr(
+				new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), am.ik.rontolisp.LispNil.INSTANCE)),
+				ctx, className);
 		ctx.body.getstatic(evalField(ctx, className, "_fenv"));
 		ctx.body.invokestatic(envLookupRef(ctx, className));
 	}

@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 
 /**
  * {@code define-method-combination} (CLHS 7.6.6.4): the lambda its form becomes, which an
@@ -189,7 +190,7 @@ public final class MethodCombinations {
 		}
 		if (cons.car() instanceof LispSymbol head) {
 			String member = memberOf(head);
-			if (LispNames.isQuote(member)) {
+			if (LispNames.isQuote(head)) {
 				return form;
 			}
 			if (LispNames.CALL_METHOD.equals(member) && cons.cdr() instanceof LispCons args) {
@@ -354,7 +355,7 @@ public final class MethodCombinations {
 	}
 
 	private static LispVal quoted(LispVal value) {
-		return list(new LispSymbol(LispNames.QUOTE), value);
+		return list(ReaderSymbols.QUOTE, value);
 	}
 
 	/** The body without its documentation string; a last string is its value. */
@@ -447,8 +448,7 @@ public final class MethodCombinations {
 				tests.add(selector instanceof LispSymbol predicate && !isStar(predicate)
 						? list(new LispSymbol(LispNames.FUNCALL), list(new LispSymbol(LispNames.FUNCTION), predicate),
 								qualifiers)
-						: list(new LispSymbol(QUALIFIERS_MATCH), list(new LispSymbol(LispNames.QUOTE), selector),
-								qualifiers));
+						: list(new LispSymbol(QUALIFIERS_MATCH), list(ReaderSymbols.QUOTE, selector), qualifiers));
 			}
 			return toList(tests);
 		}
