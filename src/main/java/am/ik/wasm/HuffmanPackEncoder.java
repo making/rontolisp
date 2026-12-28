@@ -33,8 +33,9 @@ import static am.ik.wasm.HuffmanPackFormat.slotBits;
  * The matches of every place are found once ({@link Matches}) and a greedy parse makes
  * the first tokens of them. Then, a few rounds long, the tokens are cut into blocks
  * ({@link Cuts}) and each block's bytes are parsed again by what its own symbols cost
- * ({@link Parser}), a later round keeping more ways to a place. The smallest round is
- * written.
+ * ({@link Parser}), a later round keeping more ways to a place and the last one cutting
+ * between any two tokens. The smallest round is written, so one more makes no stream
+ * longer.
  * <p>
  * A block is parsed for itself: its costs are its own and it starts with no distance
  * kept, as it is decoded, so the bits a parse counts are the bits written, and the blocks
@@ -47,7 +48,10 @@ final class HuffmanPackEncoder {
 	private static final int SMALL_IMAGE = 1 << 16;
 
 	/** The ways each round's parses keep to a place at the most. */
-	private static final int[] WAYS = { 1, 4, 8 };
+	private static final int[] WAYS = { 1, 4, 8, 16 };
+
+	/** The first round that chooses the lengths of its codes with their header. */
+	private static final int HEADER_ROUND = 2;
 
 	/** A match this long is taken whole: the places inside it are not weighed. */
 	private static final int NICE_MATCH = 128;
@@ -108,7 +112,7 @@ final class HuffmanPackEncoder {
 	/** The tokens cut into blocks, and each block's bytes parsed again. */
 	private static List<Block> round(byte[] image, Matches matches, Tokens tokens, int distances, int round,
 			int threads) {
-		int[] cuts = new Cuts(tokens, distances).cut(threads);
+		int[] cuts = new Cuts(tokens, distances).cut(threads, round == WAYS.length - 1);
 		int count = cuts.length - 1;
 		// each block's symbols, and where its bytes begin
 		Counts[] counts = new Counts[count];
@@ -133,23 +137,22 @@ final class HuffmanPackEncoder {
 	 * by the shares its symbols had among the tokens before and of one more by the
 	 * lengths that one's codes have. A parse goes on using what the tokens before used:
 	 * in the first round, whose tokens are the greedy ones, it is also done by the shares
-	 * of the blocks beside and with every symbol alike. The last round's lengths are
-	 * chosen with their header.
+	 * of the blocks beside and with every symbol alike.
 	 */
 	private static Block parsed(Parser parser, int from, int to, Counts[] counts, int b, int round) {
-		boolean last = round == WAYS.length - 1;
+		boolean header = round >= HEADER_ROUND;
 		int distances = counts[b].distance.length;
-		Block best = new Block(parser.parse(from, to, Prices.ofShares(counts[b])), distances, last);
+		Block best = new Block(parser.parse(from, to, Prices.ofShares(counts[b])), distances, header);
 		if (round == 0) {
-			best = best.orSmaller(new Block(parser.parse(from, to, Prices.alike(distances)), distances, last));
+			best = best.orSmaller(new Block(parser.parse(from, to, Prices.alike(distances)), distances, header));
 			for (int beside : new int[] { b - 1, b + 1 }) {
 				if (beside >= 0 && beside < counts.length) {
-					best = best
-						.orSmaller(new Block(parser.parse(from, to, Prices.ofShares(counts[beside])), distances, last));
+					best = best.orSmaller(
+							new Block(parser.parse(from, to, Prices.ofShares(counts[beside])), distances, header));
 				}
 			}
 		}
-		return best.orSmaller(new Block(parser.parse(from, to, Prices.ofLengths(best.lengths)), distances, last));
+		return best.orSmaller(new Block(parser.parse(from, to, Prices.ofLengths(best.lengths)), distances, header));
 	}
 
 	/** The tokens of a block, the lengths of its codes and the bits it takes. */
@@ -917,7 +920,8 @@ final class HuffmanPackEncoder {
 	/**
 	 * Where the blocks begin: the cheapest path over the cuts every {@link #UNIT} tokens,
 	 * a block's bits estimated as its tokens' shares take and, by a linear fit to the
-	 * headers of a Spring Boot image's blocks, what its codes' lengths do.
+	 * headers of a Spring Boot image's blocks, what its codes' lengths do. A cut may then
+	 * be moved to the token where the two blocks beside it take the fewest.
 	 */
 	private static final class Cuts {
 
@@ -997,8 +1001,12 @@ final class HuffmanPackEncoder {
 			}
 		}
 
-		/** The blocks' bounds in tokens, from 0 to the count of them. */
-		int[] cut(int threads) {
+		/**
+		 * The blocks' bounds in tokens, from 0 to the count of them.
+		 * @param threads the threads to share the work among
+		 * @param moved whether a cut may stand between any two tokens
+		 */
+		int[] cut(int threads, boolean moved) {
 			int units = this.plain.length;
 			int[][] bits = new int[units][];
 			AtomicInteger next = new AtomicInteger();
@@ -1027,10 +1035,38 @@ final class HuffmanPackEncoder {
 			for (int u = units; u > 0; u = from[u]) {
 				cuts[blocks--] = Math.min(this.count, u * UNIT);
 			}
+			if (moved) {
+				move(cuts);
+			}
 			return cuts;
 		}
 
-		/** A run of units that grows by one at a time. */
+		/** Each cut in turn, by a unit at the most and no block longer than it may be. */
+		private void move(int[] cuts) {
+			Run left = new Run();
+			Run right = new Run();
+			for (int b = 1; b < cuts.length - 1; b++) {
+				int first = Math.max(Math.max(cuts[b - 1] + 1, cuts[b] - UNIT), cuts[b + 1] - MAX_BLOCK);
+				int last = Math.min(Math.min(cuts[b + 1] - 1, cuts[b] + UNIT), cuts[b - 1] + MAX_BLOCK);
+				left.start();
+				left.grow(cuts[b - 1], first);
+				right.start();
+				right.grow(first, cuts[b + 1]);
+				int least = left.bits() + right.bits();
+				cuts[b] = first;
+				for (int i = first; i < last; i++) {
+					left.count(i, 1);
+					right.count(i, -1);
+					int bits = left.bits() + right.bits();
+					if (bits < least) {
+						least = bits;
+						cuts[b] = i + 1;
+					}
+				}
+			}
+		}
+
+		/** A run of tokens that grows, or shrinks, by one at a time. */
 		private final class Run {
 
 			// a symbol's count behind that of the one before it, none before the first
@@ -1038,56 +1074,69 @@ final class HuffmanPackEncoder {
 
 			private final int[] fars = new int[Cuts.this.distances + 2];
 
+			private int tokens;
+
+			private int farCount;
+
 			private int logs;
 
 			private int header;
 
-			private int farCount;
-
 			/** The bits of the blocks that begin at a unit: of one unit, of two, on. */
 			int[] bits(int unit) {
-				Arrays.fill(this.mains, 0);
-				Arrays.fill(this.fars, 0);
-				this.logs = 0;
-				this.header = PER_BLOCK;
-				this.farCount = 0;
+				start();
 				int start = unit * UNIT;
 				int[] bits = new int[Math.min(MAX_BLOCK / UNIT, Cuts.this.plain.length - unit)];
 				int plain = 0;
 				for (int k = 0; k < bits.length; k++) {
-					int to = Math.min(Cuts.this.count, start + (k + 1) * UNIT);
-					grow(start + k * UNIT, to);
+					grow(start + k * UNIT, Math.min(Cuts.this.count, start + (k + 1) * UNIT));
 					plain += Cuts.this.plain[unit + k];
-					int codes = to - start + this.farCount;
-					bits[k] = X_LOG[to - start] + X_LOG[this.farCount] - this.logs + (plain << FRACTION) + this.header
-							+ PER_CODE * codes;
+					bits[k] = bits() + (plain << FRACTION);
 				}
 				return bits;
 			}
 
-			private void grow(int from, int to) {
+			void start() {
+				Arrays.fill(this.mains, 0);
+				Arrays.fill(this.fars, 0);
+				this.tokens = 0;
+				this.farCount = 0;
+				this.logs = 0;
+				this.header = PER_BLOCK;
+			}
+
+			/** The bits of a block of these tokens but for the plain ones. */
+			int bits() {
+				return X_LOG[this.tokens] + X_LOG[this.farCount] - this.logs + this.header
+						+ PER_CODE * (this.tokens + this.farCount);
+			}
+
+			void grow(int from, int to) {
 				for (int i = from; i < to; i++) {
-					int s = Cuts.this.main[i] + 1;
-					int count = this.mains[s]++;
-					this.logs += X_LOG[count + 1] - X_LOG[count];
-					if (count == 0) {
-						this.header += PER_SYMBOL + PER_RUN * runs(this.mains, s);
-					}
-					if (Cuts.this.far[i] >= 0) {
-						int f = Cuts.this.far[i] + 1;
-						int farCount = this.fars[f]++;
-						this.logs += X_LOG[farCount + 1] - X_LOG[farCount];
-						this.farCount++;
-						if (farCount == 0) {
-							this.header += PER_DISTANCE + PER_DISTANCE_RUN * runs(this.fars, f);
-						}
-					}
+					count(i, 1);
 				}
 			}
 
-			/** The runs a new symbol makes: one begun, one grown, or two made one. */
-			private static int runs(int[] counts, int s) {
-				return 1 - (counts[s - 1] > 0 ? 1 : 0) - (counts[s + 1] > 0 ? 1 : 0);
+			/** The token {@code i} one time more, or by -1 one time less. */
+			void count(int i, int by) {
+				this.tokens += by;
+				count(this.mains, Cuts.this.main[i] + 1, by, PER_SYMBOL, PER_RUN);
+				if (Cuts.this.far[i] >= 0) {
+					this.farCount += by;
+					count(this.fars, Cuts.this.far[i] + 1, by, PER_DISTANCE, PER_DISTANCE_RUN);
+				}
+			}
+
+			private void count(int[] counts, int s, int by, int perSymbol, int perRun) {
+				int before = counts[s];
+				int after = before + by;
+				counts[s] = after;
+				this.logs += X_LOG[after] - X_LOG[before];
+				if (before == 0 || after == 0) {
+					// a run of its own, one longer, or two made one
+					int runs = 1 - (counts[s - 1] > 0 ? 1 : 0) - (counts[s + 1] > 0 ? 1 : 0);
+					this.header += by * (perSymbol + perRun * runs);
+				}
 			}
 
 		}

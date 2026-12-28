@@ -264,6 +264,18 @@ class WasmDataPackTest {
 				.isBetween(size - 32, size + 32);
 		}
 		huffmanRoundTrip(table);
+		// Eight parts of random bytes, each over 32 values of its own: five bits a byte
+		// and a header each, whatever byte a part begins at.
+		for (int first = 1280; first <= 1280 + 64; first += 16) {
+			byte[] parts = new byte[8 * 1280 + 64 + HuffmanPackFormat.TAIL];
+			for (int i = 0; i < parts.length; i++) {
+				int part = Math.min(7, Math.max(0, i - first + 1280) / 1280);
+				parts[i] = (byte) (random.nextInt(32) + 32 * part);
+			}
+			assertThat(java.util.Objects.requireNonNull(HuffmanPackEncoder.compress(parts)).stream().length)
+				.as("the first part of %d bytes", first)
+				.isLessThan(6680);
+		}
 	}
 
 	private static byte[] pack(byte[] module, String mode) {

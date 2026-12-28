@@ -1391,13 +1391,14 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   338,984): every place's matches once (`Matches`: the places of the same first two bytes in a
   tree ordered by what follows, a nearer place always above a farther one, so the walk to a
   place's own meets the nearest place of every longer match; 13 nodes and 2.0 matches a
-  place), a greedy parse, then three rounds of cutting the tokens into blocks (`Cuts`: the
-  cheapest path over the cuts every 64 tokens, a block weighed by its symbols' entropy and a
-  linear fit of its header) and parsing each block's bytes by the prices of its own symbols
-  (`Parser`), with no distance kept at its start, as it is decoded. The first round parses from
-  four starts, the last chooses the code lengths with their header (`Steps`); the smallest
-  round is kept. The format and the decoder are as they were, and as fast: 181 blocks and
-  668,423 tokens where there were 204 and 669,128. What a part is worth, the stream without it:
+  place), a greedy parse, then three rounds (a fourth below) of cutting the tokens into blocks
+  (`Cuts`: the cheapest path over the cuts every 64 tokens, a block weighed by its symbols'
+  entropy and a linear fit of its header) and parsing each block's bytes by the prices of its own
+  symbols (`Parser`), with no distance kept at its start, as it is decoded. The first round parses
+  from four starts, from the third on the code lengths are chosen with their header (`Steps`); the
+  smallest round is kept. The format and the decoder are as they were, and as fast: 181 blocks and
+  668,423 tokens where there were 204 and 669,128. What a part is worth, the stream of the three
+  rounds without it:
 
   | left out or changed | Boot | rest-controller |
   | --- | ---: | ---: |
@@ -1421,7 +1422,40 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   `WasmDataPackTest#theSearchFindsTheMatchesThatPay`). The two images are now 824,896 and
   825,272 B; the first with 50 octets near one place changed at random, six times, 82 to 633 B
   more (295 to 5,489 before). What is left is each block's own chance: a module 0.1% smaller or
-  larger says nothing of a change to the code.
+  larger says nothing of a change to the code. The two names and their lengths that "Nor is a
+  number" (above) cuts from hello-mvcfn's Worker, 20 of the image's 618,994 octets now zeros and
+  the code its size, made it 110 B larger, and rest-controller's 39.
+- **A fourth round, of 16 ways, its cuts moved to any token** (`Cuts.move`, 2026-12-29: each in
+  turn, by 64 tokens at the most, to where the two blocks beside it weigh the least). The rounds
+  before it are what they were and the smallest is kept, so **no stream is longer**. Of 502 images
+  of Workers and of ci-spec's cases at `size`, many of them one program's on several trees, 498
+  are packed smaller and 4 the same, -0.44% in all. Fourth rounds against none, the stream's bytes
+  (124 of those images, and Spring's four):
+
+  | the fourth round | 124 images | larger | hello-mvcfn | rest-controller | spring-di | Boot | CPU |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 16 ways, its cuts moved | -0.48% | 0 | -562 | -924 | -585 | -1,999 | +40% |
+  | 16 ways | -0.29% | 0 | -340 | -472 | -306 | -1,190 | +40% |
+  | 8 ways, its cuts moved | -0.27% | 0 | -368 | -722 | -428 | -1,342 | +25% |
+  | 16 ways, the cuts of every round moved | -0.48% | 2 | -608 | -917 | -606 | -1,605 | +40% |
+  | none, the cuts of the three moved | -0.18% | 11 | -298 | -423 | -275 | -387 | the same |
+
+  Boot's image in a fresh JVM at load 8: 6.2 -> 9.0 s by the wall, 55 -> 77 of CPU, of a build of
+  220 to 250; 174 blocks and 647,269 tokens to decode -> 176 and 649,714. Pin:
+  `WasmDataPackTest#theSearchFindsTheMatchesThatPay` (eight parts of 32 symbols each, from any
+  token on).
+
+  Workers and spring-di at `size`, merged with `d116e5dde`, raw / `gzip -9 -n`:
+
+  | module | three rounds | four |
+  | --- | ---: | ---: |
+  | hello-mvcfn's Worker over the real Spring | 462,687 / 316,413 | 462,125 / 315,850 |
+  | rest-controller's | 1,258,597 / 785,706 | 1,257,673 / 784,694 |
+  | spring-boot-webmvc's | 2,774,423 / 1,785,164 | 2,772,424 / 1,783,655 |
+  | hello-clack's | 150,092 / 83,000 | 149,946 / 82,757 |
+  | hello-ningle's | 560,122 / 277,025 | 559,909 / 276,826 |
+  | httpbin's, without Clack | 72,648 / 37,719 | 72,587 / 37,744 |
+  | spring-di | 1,032,985 / 624,923 | 1,032,400 / 624,330 |
 - **Its time**: a round's blocks are parsed side by side on up to 8 threads, the matches and the
   cuts too, and the stream is the same whatever the threads (`WasmDataPackTest` asks 1, 3 and
   7). Boot's image in a fresh JVM, the encoder before and this one five times in turn at load
