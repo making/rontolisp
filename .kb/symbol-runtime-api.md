@@ -454,7 +454,7 @@ interpreter's bindings always were this).
   `_fenv`, then a call a name. Against a check behind each definition (14 B, and a reader of the
   cell that nothing else reads): hello-ningle, 1,295 definitions, 26 forms, 41 stretches and 184
   publish rows less, 614,510 / 297,845 -> 594,171 / 289,375 raw / `gzip -9`; `(print (eval (read)))`
-  687,527 / 238,070 -> 682,908 / 236,101 (P1, 2026-12-28).
+  687,527 / 238,070 -> 682,908 / 236,101 on P1, its JVM classes 1,520,633 -> 1,517,614 (2026-12-28).
 - **Tail calls stay proper through a replaced name** (ci-spec `cwn-loop`, and a tail-recursive defun
   under a wrapper, 200,000 deep; the JVM overflowed past ~30,000). Wasm-GC `return_call`s. JVM: a
   tail call whose answer reaches a check takes `_nt$name`, whose replaced arm answers a bounce; the
