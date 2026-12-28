@@ -1330,10 +1330,12 @@ public final class WasmTreeShaker {
 	 * rebuilds the dispatchers without it, since a {@code call} left in a body would keep
 	 * its target whatever this says.
 	 * @param module a core WASM module
+	 * @param replaced code entries to read in place of the module's own, by module
+	 * function index
 	 * @param calls the value edges and their makers
 	 * @return the made values and the reached functions
 	 */
-	public static ValueReach valueReach(byte[] module, ValueCalls calls) {
+	public static ValueReach valueReach(byte[] module, Map<Integer, byte[]> replaced, ValueCalls calls) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
 		int numImportedFuncs = 0;
@@ -1377,7 +1379,7 @@ public final class WasmTreeShaker {
 				continue;
 			}
 			boolean dispatcher = calls.dispatchers().contains(fn);
-			for (Ref r : WasmSections.scanBody(bodies.get(defIndex))) {
+			for (Ref r : WasmSections.scanBody(replaced.getOrDefault(fn, bodies.get(defIndex)))) {
 				if (r.kind() != RefKind.FUNC) {
 					continue;
 				}

@@ -80,7 +80,7 @@ final class WasmEvalRuntimeBuilder {
 			 * @return this builder for chaining
 			 */
 			Builder add(WasmLispCompiler.StringTable stringTable, String symbol) {
-				this.offsets.put(symbol, stringTable.addString(symbol).offset());
+				this.offsets.put(symbol, stringTable.addEvaluatorName(symbol).offset());
 				return this;
 			}
 
@@ -2482,6 +2482,45 @@ final class WasmEvalRuntimeBuilder {
 	// === _store: (place, value, env) -> value ===
 
 	/**
+	 * Builds {@code _store} for a module that never runs {@code _eval}: its place is a
+	 * variable's name, which no symbol macro is bound to.
+	 * @param identityHash whether conses carry an identity hash
+	 * @return the encoded function body
+	 */
+	static byte[] buildVariableStoreBody(boolean identityHash) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		// params: 0 = PLACE, 1 = VALUE, 2 = ENV
+		final int PLACE = 0, VALUE = 1, TMP = 3, OFF = 4;
+		w.write(2);
+		w.write(1);
+		w.writeRefType(true, Type.EQ);
+		w.write(1);
+		w.write(Type.I32);
+		getLocal(w, PLACE);
+		refCast(w, WasmLispCompiler.TYPE_STRING);
+		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
+		setLocal(w, OFF);
+		emitStoreToBindingIfFound(w, OFF, -1, VALUE, TMP, true);
+		emitBindGlobal(w, PLACE, VALUE, identityHash);
+		w.write(Instruction.END); // function
+		return body.toByteArray();
+	}
+
+	/** Prepends a binding to the global environment and returns the value. */
+	private static void emitBindGlobal(WasmWriter w, int placeSlot, int valueSlot, boolean identityHash) {
+		getLocal(w, placeSlot);
+		getLocal(w, valueSlot);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		emitGetGlobalEnv(w);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		w.write(Instruction.SET_GLOBAL);
+		w.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_ENV);
+		getLocal(w, valueSlot);
+		w.write(Instruction.RETURN);
+	}
+
+	/**
 	 * Builds {@code _store}:
 	 * {@code ((ref null eq) place, (ref null eq) value, (ref null eq)
 	 * env) -> (ref null eq)}, the assignment primitive of {@code setq} and {@code setf}.
@@ -2569,15 +2608,7 @@ final class WasmEvalRuntimeBuilder {
 			w.write(Instruction.END);
 		}
 		// not bound anywhere: prepend a new binding to the global environment
-		getLocal(w, PLACE);
-		getLocal(w, VALUE);
-		WasmEmitHelper.emitNewCons(w, identityHash);
-		emitGetGlobalEnv(w);
-		WasmEmitHelper.emitNewCons(w, identityHash);
-		w.write(Instruction.SET_GLOBAL);
-		w.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_ENV);
-		getLocal(w, VALUE);
-		w.write(Instruction.RETURN);
+		emitBindGlobal(w, PLACE, VALUE, identityHash);
 		w.write(Instruction.END); // end symbol-if
 
 		// --- accessor place: (op arg...) ---

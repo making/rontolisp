@@ -7836,7 +7836,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		final WasmRuntimeBuilder.@Nullable NotFunctionReport ladderNotFunction = notFunctionReport;
 		final int ladderArityChkIndex = arityChkIndex;
 		final int ladderNumDefuns = numDefuns;
-		final boolean ladderUsesEval = usesEval;
 		final boolean ladderProbesNamespace = writesFunctionNamespace;
 		final int ladderRawSentinel = rawSentinelGlobalIndex;
 		// A funcallable instance is called through the function installed in it: only a
@@ -7849,9 +7848,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// table by funcId"): the ladders are built, and the shake run, for that table.
 		final boolean tablesCallees = this.optimize.prefersSizeOverSpeed()
 				&& am.ik.wasm.WasmKeyedCallees.fits(dispatchableFuncIds.size());
-		LadderBuilder ladderBuilder = (ladder, dispatchable, maxPages, routes, tabled, central,
+		LadderBuilder ladderBuilder = (ladder, dispatchable, maxPages, routes, tabled, central, evaluates,
 				numbers) -> WasmRuntimeBuilder.buildDispatch(ladder.arity(), defuns, lambdaDecls, ladderNumDefuns,
-						stringTable, ladderUsesEval, ladderProbesNamespace, ladderUserFuncBase, ladder.spread(),
+						stringTable, evaluates, ladderProbesNamespace, ladderUserFuncBase, ladder.spread(),
 						dispatchable, ladder.pageBase(),
 						ladderArityReport == null ? null : ladderArityReport.numbered(numbers), ladderArityChkIndex,
 						this.optimize.prefersSizeOverSpeed(), ladderNotFunction, this.usesIdentityHashTables,
@@ -7866,7 +7865,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				Ladder ladder = new Ladder(FUNC_DISPATCH_BASE + arity, arity, false,
 						dispatchPageFuncBase + dispatchPageBodies.size(), 0);
 				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
-						tablesCallees, false, WasmValueNumbers.FUNC_IDS);
+						tablesCallees, false, usesEval, WasmValueNumbers.FUNC_IDS);
 				List<byte[]> pages = pageSlots(built, ladderPages);
 				ladders.add(ladder.withPages(pages.size()));
 				dispatchBodies.add(built.body());
@@ -7892,7 +7891,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			Ladder ladder = new Ladder(FUNC_DISPATCH_SPREAD, 0, true, dispatchPageFuncBase + dispatchPageBodies.size(),
 					0);
 			WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
-					tablesCallees, false, WasmValueNumbers.FUNC_IDS);
+					tablesCallees, false, usesEval, WasmValueNumbers.FUNC_IDS);
 			List<byte[]> pages = pageSlots(built, ladderPages);
 			ladders.add(ladder.withPages(pages.size()));
 			dispatchBodies.add(built.body());
@@ -7923,7 +7922,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				Ladder ladder = new Ladder(extraDispatchFuncBase() + (arity - MAX_CALLABLE_ARITY - 1), arity, false,
 						dispatchPageFuncBase + dispatchPageBodies.size(), 0);
 				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
-						tablesCallees, false, WasmValueNumbers.FUNC_IDS);
+						tablesCallees, false, usesEval, WasmValueNumbers.FUNC_IDS);
 				List<byte[]> pages = pageSlots(built, ladderPages);
 				ladders.add(ladder.withPages(pages.size()));
 				extraDispatchBodies.add(built.body());
@@ -8136,7 +8135,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		WasmEvalRuntimeBuilder.EvalHooks evalHooks = WasmEvalRuntimeBuilder.EvalHooks.NONE;
 		if (usesEval) {
 			for (String keyword : ClConstants.LAMBDA_LIST_KEYWORD_NAMES) {
-				lambdaListKeywordOffsets.add(stringTable.addString(keyword).offset());
+				lambdaListKeywordOffsets.add(stringTable.addEvaluatorName(keyword).offset());
 			}
 			WasmEvalRuntimeBuilder.SpecialFormOffsets.Builder offsetsBuilder = WasmEvalRuntimeBuilder.SpecialFormOffsets
 				.builder()
@@ -11356,7 +11355,13 @@ public final class WasmLispCompiler implements LispCompiler {
 							funNames, emittedRows,
 							this.emitsFuncref ? size -> WasmEvalRuntimeBuilder.buildFuncrefBody(size,
 									quoteGlobals.funcBoxTableIndex(), this.usesIdentityHashTables) : null,
-							() -> internSym.apply(true), dataBase));
+							() -> internSym.apply(true), dataBase),
+					!usesEval ? Map.of()
+							: Map.of(FUNC_APPLY,
+									WasmEvalRuntimeBuilder.buildApplyBody(false, arityChkIndex, List.of(),
+											this.usesIdentityHashTables, -1),
+									FUNC_STORE,
+									WasmEvalRuntimeBuilder.buildVariableStoreBody(this.usesIdentityHashTables)));
 			coreModule = narrowed.module();
 			functionNames = narrowed.names();
 			printedNames = narrowed.printed();
@@ -11608,10 +11613,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * @param tabled whether the finished module tables the callees of a fixed count
 		 * @param central whether the per-arity ones hand the spread one every call their
 		 * table does not answer
+		 * @param evaluates whether a value can be an interpreted closure
 		 * @param numbers the number each function has as a value
 		 */
 		WasmRuntimeBuilder.DispatchFunctions build(Ladder ladder, Set<Integer> dispatchable, int maxPages,
-				java.util.@Nullable SortedSet<Integer> routes, boolean tabled, boolean central,
+				java.util.@Nullable SortedSet<Integer> routes, boolean tabled, boolean central, boolean evaluates,
 				WasmValueNumbers numbers);
 
 	}
@@ -11761,13 +11767,23 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * A rebuilt ladder takes the page slots it was given, which are as many as its
 	 * numbers can need; a slot it leaves over gets an {@code unreachable} body, which the
 	 * shake drops. Every other index, type and section is untouched.
+	 *
+	 * <p>
+	 * {@code _apply} calls {@code _eval} for an interpreted closure and {@code _store}
+	 * for a place that is no variable. {@code _eval} alone makes the one and hands on the
+	 * other, so where no other function the module reaches calls it, those two do not
+	 * either: they and the ladders are rebuilt without it, and the shake drops it with
+	 * what its table of macros reaches.
+	 * @param unevaluated the bodies those two take in a module that evaluates no form, by
+	 * function; empty where the module has no {@code _eval}
 	 * @return the module, its functions' names and the numbers
 	 */
 	private NarrowedLadders narrowLadders(byte[] coreModule, List<Ladder> ladders, LadderBuilder ladderBuilder,
 			Set<Integer> dispatchable, WasmValueMakers valueMakers, Set<Integer> registryFuncIds,
 			List<RegistryRow> registryRows, RowSpellings rowSpellings, List<DefunDecl> defuns,
-			List<LambdaInfo> lambdaDecls, StringTable stringTable, ValueTables tables) {
-		if (ladders.isEmpty() && registryRows.isEmpty()) {
+			List<LambdaInfo> lambdaDecls, StringTable stringTable, ValueTables tables,
+			Map<Integer, byte[]> unevaluated) {
+		if (ladders.isEmpty() && registryRows.isEmpty() && unevaluated.isEmpty()) {
 			Map<Integer, byte[]> rebuilt = new HashMap<>();
 			if (rowSpellings.holdsTakingOther(valueMakers, unit -> true)) {
 				rebuilt.put(FUNC_INTERN_SYM, tables.otherSpellingIntern().get());
@@ -11823,15 +11839,26 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 			}
 		}
-		am.ik.wasm.WasmTreeShaker.ValueReach reach = am.ik.wasm.WasmTreeShaker.valueReach(coreModule,
-				new am.ik.wasm.WasmTreeShaker.ValueCalls(dispatchers, targetValues, makers, alwaysMade));
+		am.ik.wasm.WasmTreeShaker.ValueCalls calls = new am.ik.wasm.WasmTreeShaker.ValueCalls(dispatchers, targetValues,
+				makers, alwaysMade);
+		Map<Integer, byte[]> rebuilt = new HashMap<>(unevaluated);
+		am.ik.wasm.WasmTreeShaker.ValueReach reach = am.ik.wasm.WasmTreeShaker.valueReach(coreModule, rebuilt, calls);
+		boolean evaluates = !unevaluated.isEmpty() && reach.reached().contains(FUNC_EVAL);
+		if (evaluates) {
+			rebuilt.clear();
+			reach = am.ik.wasm.WasmTreeShaker.valueReach(coreModule, rebuilt, calls);
+		}
+		else {
+			stringTable.releaseEvaluatorNames();
+		}
+		Set<Integer> reachedFunctions = reach.reached();
 		java.util.BitSet deadRows = new java.util.BitSet();
-		boolean otherSpellings = rowSpellings.holdsTakingOther(valueMakers, reach.reached()::contains);
+		boolean otherSpellings = rowSpellings.holdsTakingOther(valueMakers, reachedFunctions::contains);
 		for (int row = 0; row < registryRows.size(); row++) {
-			boolean hit = reach.reached().contains(FUNC_LOOKUP)
+			boolean hit = reachedFunctions.contains(FUNC_LOOKUP)
 					&& rowSpellings.askers(registryRows.get(row).name(), valueMakers)
 						.stream()
-						.anyMatch(unit -> unit == WasmValueMakers.UNATTRIBUTED || reach.reached().contains(unit));
+						.anyMatch(unit -> unit == WasmValueMakers.UNATTRIBUTED || reachedFunctions.contains(unit));
 			deadRows.set(row, !hit);
 			otherSpellings |= hit && rowSpellings.takesOther(registryRows.get(row));
 		}
@@ -11847,13 +11874,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		java.util.SortedSet<Integer> routes = new java.util.TreeSet<>();
 		boolean applies = false;
 		for (Ladder ladder : ladders) {
-			boolean reached = reach.reached().contains(ladder.funcIndex());
+			boolean reached = reachedFunctions.contains(ladder.funcIndex());
 			applies |= ladder.spread() && reached;
 			if (!ladder.spread() && ladder.arity() <= MAX_CALLABLE_ARITY && reached) {
 				routes.add(ladder.arity());
 			}
 		}
-		WasmFunctionNames names = names(live, deadRows, reach.reached().contains(FUNC_FUN_NAME), tables);
+		WasmFunctionNames names = names(live, deadRows, reachedFunctions.contains(FUNC_FUN_NAME), tables);
 		WasmValueNumbers numbers = names.numbers();
 		// The numbers left are what the size levels' table is indexed by.
 		boolean tabled = this.optimize.prefersSizeOverSpeed() && am.ik.wasm.WasmKeyedCallees.fits(live.size());
@@ -11862,10 +11889,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// none runs, that hand-over would bring all of them back.
 		boolean central = tabled && applies && !routes.isEmpty();
 		int interned = stringTable.entries().size();
-		Map<Integer, byte[]> rebuilt = new HashMap<>();
 		for (Ladder ladder : ladders) {
 			WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, live, ladder.pages(),
-					ladder.spread() && !routes.isEmpty() ? routes : null, tabled, central, numbers);
+					ladder.spread() && !routes.isEmpty() ? routes : null, tabled, central, evaluates, numbers);
 			if (built.pages().size() > ladder.pages()) {
 				throw new IllegalStateException(
 						"a narrowed dispatch ladder takes " + built.pages().size() + " pages of " + ladder.pages());
@@ -18337,6 +18363,30 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 
+		/** The names only {@link #addEvaluatorName} keeps from being candidates. */
+		private final Set<String> evaluatorNames = new LinkedHashSet<>();
+
+		/**
+		 * Interns a name a body of the eval runtime compares with. It is no candidate
+		 * before {@link #releaseEvaluatorNames}: one a live evaluator does not ask for
+		 * would leave zeros between the names it does.
+		 * @param s the name
+		 * @return its entry
+		 */
+		StringEntry addEvaluatorName(String s) {
+			boolean own = !this.cache.containsKey(s) || this.shakeable.contains(s) || this.evaluatorNames.contains(s);
+			StringEntry entry = addString(s);
+			if (own) {
+				this.evaluatorNames.add(s);
+			}
+			return entry;
+		}
+
+		/** Makes the eval runtime's names candidates: the module evaluates no form. */
+		void releaseEvaluatorNames() {
+			this.shakeable.addAll(this.evaluatorNames);
+		}
+
 		/**
 		 * Interns a string that is the TAIL of another as a VIEW into that string's
 		 * bytes, rather than a second copy of them. The one structural pair worth it is
@@ -18404,6 +18454,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			StringEntry existing = this.cache.get(s);
 			if (!this.attributing) {
 				this.shakeable.remove(s);
+				this.evaluatorNames.remove(s);
 				if (existing != null) {
 					this.funNameClaimable.remove(existing);
 				}
