@@ -390,7 +390,10 @@ is IMPOSSIBILITY-based.
   in lack's backtrace printer; of the 180 programs of `examples.yaml` 29, 8 for a name alone. The Workers
   keep the bytes they had but for some tens (hello-clack 164,620 -> 164,612, spring-di the same): the tree
   shaker had dropped a dispatch nothing calls. No row grows with the pack off; with it (`WasmDataPack`) a row
-  may by some tens (dog-fetcher +76). Pin: `LispMacroExpanderTest#aNameThatIsNoCallIsScannedAsAnyOther`.
+  may by some tens (dog-fetcher +76). Of the 165 programs of `examples.yaml` that compile to a module 23 are
+  smaller, `examples/llm/checkpoint-tokenizer-check.lisp` by 58 KB with the pack off, and
+  `examples/console/error-handling.lisp` is 83 B larger: its clause `(error 'c)` of a `typecase`, read as a
+  signal, chose the shorter text of `signalTextDefun`. Pin: `LispMacroExpanderTest#aNameThatIsNoCallIsScannedAsAnyOther`.
 
 ## The routing gate asks whether a condition can be NAMED
 `mayCreateConditions` cannot prove the body will not signal -- the handler prologue synthesizes a
