@@ -5,6 +5,7 @@ import java.util.List;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -137,7 +138,9 @@ final class WasmReturnFromCompiler {
 			return false;
 		}
 		if (cons.car() instanceof am.ik.rontolisp.LispSymbol head && LispNames.RETURN_FROM.equals(head.name())
-				&& cons.cdr() instanceof LispCons rest && LispMacroExpander.blockName(rest.car()) != null) {
+				&& cons.cdr() instanceof LispCons rest
+				&& (rest.car() instanceof am.ik.rontolisp.LispSymbol || rest.car() instanceof LispTrue)
+				&& LispMacroExpander.blockName(rest.car()) != null) {
 			return true;
 		}
 		LispVal rest = cons;

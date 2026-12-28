@@ -124,28 +124,18 @@
         (t (cdr place))))
 
 ;; The arguments of FORM, whose operator takes MIN to MAX of them, any number past MIN
-;; where MAX is nil: a program-error for another count (MacroCallShapes), a dotted tail
-;; included ("got a non-list", as SBCL's arg-count error).
+;; where MAX is nil: a program-error for another count (MacroCallShapes).
 (defun %eval-counted (form min max)
-  (let ((args (cdr form)) (got 0))
-    (loop
-      (cond ((null args) (return))
-            ((consp args) (setq got (+ got 1) args (cdr args)))
-            (t
-             (setq got nil)
-             (return))))
-    (cond ((null got)
-           ;; A variadic operator whose row reads its own option list (defpackage) gets
-           ;; the dotted tail, which its clause check reports as a type-error of LIST.
-           (if (and (null max) (eql (car form) 'defpackage))
-               (cdr form)
-               (%eval-miscounted form (if (eql min max) "" "at least ") min
-                                 "a non-list")))
-          ((< got min)
+  (let ((got (%eval-argument-count form)))
+    (cond ((or (stringp got) (< got min))
            (%eval-miscounted form (if (eql min max) "" "at least ") min got))
           ((and max (> got max))
            (%eval-miscounted form (if (eql min max) "" "at most ") max got))
           (t (cdr form)))))
+
+;; How many arguments FORM has, or what its report says of a dotted list of them.
+(defun %eval-argument-count (form)
+  (if (cdr (last form)) "a non-list" (length (cdr form))))
 
 (defun %eval-miscounted (form bound limit got)
   (%program-error
@@ -154,22 +144,12 @@
 
 ;; The same of an operator taking them in pairs.
 (defun %eval-paired (form)
-  (let ((args (cdr form)) (got 0))
-    (loop
-      (cond ((null args) (return))
-            ((consp args) (setq got (+ got 1) args (cdr args)))
-            (t
-             (setq got nil)
-             (return))))
-    (cond ((null got)
-           (%program-error
-            (format nil "~A expects an even number of arguments, got a non-list"
-                    (symbol-name (car form)))))
-          ((oddp got)
-           (%program-error
-            (format nil "~A expects an even number of arguments, got ~A"
-                    (symbol-name (car form)) got)))
-          (t (cdr form)))))
+  (let ((got (%eval-argument-count form)))
+    (if (or (stringp got) (oddp got))
+        (%program-error
+         (format nil "~A expects an even number of arguments, got ~A"
+                 (symbol-name (car form)) got))
+        (cdr form))))
 
 ;; ARGS, the arguments of FORM, where PIECES, the predicate over those of its operator
 ;; (MacroCallShapes.Pieces), answers true of them.
@@ -1757,24 +1737,15 @@
   nil)
 
 ;; A package made at run time, and one made current: %defpackage-run and
-;; %in-package-run (LispPreludeLibrary) on the run-time package table. Only a program
-;; whose data spells the operator carries its row.
+;; %in-package-run (LispPreludeLibrary) on the run-time package table. Each row judges
+;; its own arguments, in a program that judges no other form's too.
 (defun %eval-row-defpackage (args env) `(%defpackage-run ',args))
 
-;; The form's argument list, whose one argument it is: a program-error for any other
-;; count or a dotted one (the row's caller may hand ARGS uncounted).
 (defun %eval-row-in-package (args env)
-  (let ((rest args) (got 0))
-    (loop
-      (cond ((null rest) (return))
-            ((consp rest) (setq got (+ got 1) rest (cdr rest)))
-            (t
-             (setq got nil)
-             (return))))
-    (cond ((eql got 1) `(%in-package-run ',(car args)))
-          ((null got)
-           (%program-error "IN-PACKAGE expects 1 argument, got a non-list"))
-          (t (%eval-miscounted (cons 'in-package args) 1 1 got)))))
+  (let ((got (%eval-argument-count (cons 'in-package args))))
+    (if (eql got 1)
+        `(%in-package-run ',(car args))
+        (%eval-miscounted '(in-package) "" 1 got))))
 
 (defun %eval-define (name thunk always special)
   (if (and special (not (member name %eval-specials%)))
@@ -2396,22 +2367,20 @@
 ;; ---- non-local exits ----
 
 ;; The enclosing exit point of KIND serving NAME, innermost first: a binding of
-;; %eval-exit holds (block NAME) or (tagbody TAGS), fresh per evaluation, and its
+;; %eval-exit holds (block (NAME)) or (tagbody TAGS), fresh per evaluation, and its
 ;; identity is the catch tag.
 (defun %eval-find-exit (kind name env)
   (let ((tail env) (found nil))
     (while (and tail (not found))
       (let ((binding (car tail)))
-        (if (and (eq (car binding) '%eval-exit) (eq (car (cdr binding)) kind))
-            (if (if (eq kind 'block)
-                    (eq (cadr (cdr binding)) name)
-                    (member name (cadr (cdr binding))))
-                (setq found (cdr binding)))))
+        (if (and (eq (car binding) '%eval-exit) (eq (cadr binding) kind)
+                 (member name (caddr binding)))
+            (setq found (cdr binding))))
       (setq tail (cdr tail)))
     found))
 
 (defun %eval-row-block (args env)
-  `(let ((%eval-exit (list 'block ',(car args))))
+  `(let ((%eval-exit (list 'block '(,(car args)))))
      (%eval-catch %eval-exit (lambda () ,@(cdr args)))))
 
 (defun %eval-row-return-from (args env)

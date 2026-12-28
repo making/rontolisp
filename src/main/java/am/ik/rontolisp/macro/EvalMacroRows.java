@@ -367,33 +367,16 @@ public final class EvalMacroRows {
 	}
 
 	/**
-	 * The package directives the table holds. A row of one reaches the whole package
-	 * table, so only a program spelling the directive carries it: in a form read at run
-	 * time, one answers nil ({@code EvalReferences.UNPROCESSED_DIRECTIVES}).
-	 */
-	public static final Set<String> DIRECTIVES = Set.of(LispNames.DEFPACKAGE, LispNames.IN_PACKAGE);
-
-	/**
-	 * Every operator the table holds, for a program whose forms can name anything, but
-	 * the {@link #DIRECTIVES}, {@code defun} and every {@link #loopWordWalk walk}.
+	 * Every operator the table holds, for a program whose forms can name anything,
+	 * {@code defun} and every {@link #loopWordWalk walk} among them.
 	 * @return the operators
 	 */
 	public static Set<String> operators() {
 		Set<String> all = new TreeSet<>(ROW_OPERATORS);
 		all.addAll(PLACE_OPERATORS);
-		all.removeAll(DIRECTIVES);
 		all.add(LispNames.DEFUN);
 		all.addAll(LOOP_WORD_WALKS.values());
 		return all;
-	}
-
-	/**
-	 * The name of the row of an operator.
-	 * @param operator the operator's name
-	 * @return the name of the definition holding its row
-	 */
-	public static String rowName(String operator) {
-		return ROW_PREFIX + operator;
 	}
 
 	/**
@@ -682,9 +665,14 @@ public final class EvalMacroRows {
 		return pieces == null ? null : pieces.predicate();
 	}
 
-	/** The arguments of a form of {@code operator}, or the signal its count makes. */
+	/**
+	 * The arguments of a form of {@code operator}, or the signal its count makes. The row
+	 * of a package directive judges its own ({@code eval-macros.lisp}): a dotted
+	 * {@code defpackage} is a type-error there.
+	 */
 	private static LispVal countedArguments(String operator, LispSymbol form) {
-		MacroCallShapes.Shape shape = MacroCallShapes.of(operator);
+		MacroCallShapes.Shape shape = LispNames.DEFPACKAGE.equals(operator) || LispNames.IN_PACKAGE.equals(operator)
+				? null : MacroCallShapes.of(operator);
 		if (shape == null) {
 			return list(new LispSymbol(LispNames.CDR), form);
 		}

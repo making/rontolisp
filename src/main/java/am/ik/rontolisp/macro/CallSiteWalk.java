@@ -227,7 +227,14 @@ public final class CallSiteWalk {
 		return switch (op) {
 			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DEFMACRO, LispNames.DECLARE -> cons;
 			case LispNames.MACROLET -> keepThenWalk(cons, parts, 2, rewriter);
-			case LispNames.DEFUN, LispNames.ASYNC_DEFUN_QUALIFIED -> function(cons, parts, 2, rewriter.body(op));
+			case LispNames.DEFUN, LispNames.ASYNC_DEFUN_QUALIFIED, LispNames.DEFTYPE, LispNames.DEFINE_COMPILER_MACRO,
+					LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_SETF_EXPANDER ->
+				function(cons, parts, 2, rewriter.body(op));
+			// (definer name lambda-list (variable...) form...), a method group a
+			// variable too, or a short form of names.
+			case LispNames.DEFSETF, LispNames.DEFINE_METHOD_COMBINATION ->
+				parts.size() < 4 || parts.get(2) instanceof LispSymbol ? null
+						: function(cons, parts, 2, 4, rewriter.body(op));
 			case LispNames.LAMBDA, LispNames.ASYNC_LAMBDA_QUALIFIED -> function(cons, parts, 1, rewriter.body(op));
 			case LispNames.DEFMETHOD -> function(cons, parts, lambdaListAfterQualifiers(parts, 2), rewriter.body(op));
 			case LispNames.FLET, LispNames.LABELS -> {
@@ -361,12 +368,16 @@ public final class CallSiteWalk {
 	// (definer [name] lambda-list body...) with the lambda list at lambdaListAt: the
 	// lambda list's default forms and the body are walked under the body's rewriter.
 	private static LispVal function(LispCons cons, List<LispVal> parts, int lambdaListAt, Rewriter body) {
+		return function(cons, parts, lambdaListAt, lambdaListAt + 1, body);
+	}
+
+	private static LispVal function(LispCons cons, List<LispVal> parts, int lambdaListAt, int bodyAt, Rewriter body) {
 		if (lambdaListAt >= parts.size()) {
 			return cons;
 		}
 		List<LispVal> out = new ArrayList<>(parts);
 		out.set(lambdaListAt, mapList(parts.get(lambdaListAt), param -> clause(param, 1, body), body));
-		walkFrom(out, parts, lambdaListAt + 1, body);
+		walkFrom(out, parts, bodyAt, body);
 		return rebuilt(cons, out, body);
 	}
 

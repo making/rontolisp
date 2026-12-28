@@ -13,7 +13,7 @@ Quicklisp ディストリビューションからシステムをローカルキ�
 
 | 関数 | 例 | 結果 |
 |----------|---------|--------|
-| `ql:quickload` | `(ql:quickload "split-sequence")` | 追加済みの dist からシステム (とその依存) をダウンロードし、`~/.rontolisp/<dist>` にキャッシュしてロードする。ロードしたシステム名のリストを返す |
+| `ql:quickload` | `(ql:quickload "split-sequence")` | システムをロードする。システムの検索で見つからないもの (システム自身やその依存) は、追加済みの dist から `~/.rontolisp/<dist>` のキャッシュにダウンロードする。ロードしたシステム名のリストを返す |
 | `ql-dist:install-dist` | `(ql-dist:install-dist "ultralisp")` | Quicklisp 形式のディストリビューション (既知の名前か distinfo URL) を `quickload` の検索対象に加える。dist 名を返す |
 | `ql:update-dist` | `(ql:update-dist "ultralisp")` | dist のキャッシュ済み index を破棄し、次の `quickload` が最新のリリースを見えるようにする。dist 名を返す |
 

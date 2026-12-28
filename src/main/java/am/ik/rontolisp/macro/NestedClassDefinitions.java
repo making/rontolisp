@@ -80,6 +80,9 @@ final class NestedClassDefinitions {
 
 	private final Map<LispVal, LispVal> closedForms = new IdentityHashMap<>();
 
+	/** The class definitions below the top-level form being walked, by identity. */
+	private final Set<LispCons> definitions = Collections.newSetFromMap(new IdentityHashMap<>());
+
 	private int cells;
 
 	private NestedClassDefinitions() {
@@ -181,7 +184,7 @@ final class NestedClassDefinitions {
 		for (int i = 0; i < program.size(); i++) {
 			LispVal form = program.get(i);
 			int before = state.hoisted.size();
-			LispVal rewritten = definers.get(i) && walksBelow(form) && holdsClassDefinition(form)
+			LispVal rewritten = definers.get(i) && walksBelow(form) && state.findsClassDefinitions(form)
 					? state.walk(form, Scope.TOP_LEVEL, false) : form;
 			if (rewritten == form) {
 				if (out != null) {
@@ -250,11 +253,28 @@ final class NestedClassDefinitions {
 	}
 
 	/**
-	 * Whether a class definition stands anywhere in the form, quoted data included: what
-	 * the walk looks below at all, which skips the quoted data itself.
+	 * Finds the class definitions of a top-level form that are code: a lambda list or a
+	 * binding headed by a variable named like a definer is none.
+	 * @param form the form
+	 * @return whether there is one
 	 */
-	private static boolean holdsClassDefinition(LispVal form) {
-		return LispTrees.anyCons(form, NestedClassDefinitions::isClassDefinition);
+	private boolean findsClassDefinitions(LispVal form) {
+		this.definitions.clear();
+		if (LispTrees.anyCons(form, NestedClassDefinitions::isClassDefinition)) {
+			CallSiteWalk.walk(form, (call, head) -> {
+				if (!isClassDefinition(call)) {
+					return null;
+				}
+				this.definitions.add(call);
+				return call;
+			});
+		}
+		return !this.definitions.isEmpty();
+	}
+
+	/** Whether one of them stands anywhere in the form: what the walk looks below. */
+	private boolean holdsClassDefinition(LispVal form) {
+		return LispTrees.anyCons(form, this.definitions::contains);
 	}
 
 	/**
@@ -347,7 +367,7 @@ final class NestedClassDefinitions {
 		if (!(form instanceof LispCons cons) || !cons.isProperList() || !holdsClassDefinition(form)) {
 			return form;
 		}
-		if (isClassDefinition(cons)) {
+		if (this.definitions.contains(cons)) {
 			return hoist(cons, scope, used);
 		}
 		List<LispVal> parts = cons.toList();

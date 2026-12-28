@@ -128,6 +128,39 @@ line. A structure's options are walked under `Rewriter.body("DEFSTRUCT")`, which
 it again cost a program with one 448 B of P1 (22,792 -> 23,240). Pinned by ci-spec
 `clos-methods-take-effect-where-their-forms-run` and `CurrentPackageScanTest`.
 
+**A list a variable heads is no form of the operator it is named like, on any pass.** A lambda list, a
+binding, a `cond` clause, `do`'s end clause, an `assert`'s places, the spec of `print-unreadable-object`
+and the rest of an argument list start with a name. A pass that looks for the forms of an operator asks for
+the mention first (`LispTrees.anyCons`), then has `CallSiteWalk` collect the forms by identity: the nested
+class and method definitions, the `load-time-value` slots, `symbol-macrolet`, the macro pass's nested
+definitions. `PackageResolver`, below `macro`, reads the lists by its own table (`NamePositions`), or it
+switches the package on `((in-package x))` and folds the binding `(find-package "CL")`. Before 2026-12-28,
+96 of the 239 operators' names were refused, or answered wrongly, as the variable of 36 shapes, eight of them
+as a plain parameter. Two are left, `require` and `provide` in the binding list of a USER macro's call, which
+`NestedModuleCalls` reads ahead of the expansion. Pin: ci-spec
+`lambda-captures-variable-shadowing-function-name`,
+`LispMacroExpanderTest#aNameThatIsNoCallIsScannedAsAnyOther`,
+`UserMacroExpanderTest#bindingNamesAreNotMistakenForMacroCalls`,
+`PackageResolverTest#variableNamedQuoteDoesNotSwallowTheFollowingArgument`.
+
+**Such a variable still brings what a scan by name brings**: a parameter named `load` makes a 672 B program
+227,917 B (`find-method` 173,575, `apropos` 34,013). Renaming every lexical variable of an operator's name
+apart, once, ahead of the scans was measured (2026-12-28, prototype, `--optimize=size`, raw / gzip -9) and not
+made: the libraries the Workers and the size report load gain nothing by it.
+
+| program | before | renamed |
+|---|---|---|
+| hello-clack | 163,003 / 91,643 | 163,001 / 91,666 |
+| hello-ningle | 615,286 / 298,535 | 615,230 / 298,230 |
+| httpbin-ningle | 617,671 / 299,808 | 617,521 / 299,569 |
+| httpbin | 72,757 / 37,885 | 72,746 / 37,901 |
+| dog-fetcher | 175,761 / 98,926 | 175,741 / 98,975 |
+| spring-di | 1,033,206 / 625,236 | 1,033,162 / 625,090 |
+| zlib | 48,528 / 25,584 | 48,519 / 25,575 |
+
+A renaming has to keep the spelling of a `&key` parameter, a `with-slots` entry, a BOA constructor's
+parameter, an export's parameter, and what `assert` and `check-type` report.
+
 Until 2026-10-24 each pass had its own walk, and they had drifted: the socket rewrite knew no
 binding form at all, so a `--component` program splicing socket I/O (any program reading stdin
 and sleeping, or taking `#'read-line` and `#'sleep`) failed `(let ((close s)) ...)` with

@@ -294,14 +294,18 @@ class UserMacroExpanderTest {
 	void bindingNamesAreNotMistakenForMacroCalls() {
 		// A let binding (m 1) binds the variable m; it is not a call of the macro m, nor
 		// a
-		// prog's (pop 3) a pop of no place.
+		// prog's (pop 3) a pop of no place, nor what a variable heads a definition.
 		assertThat(expand("""
 				(defmacro m (x) `(+ ,x 1))
 				(print (let ((m (m 1))) m))
 				(print (prog ((m (m 2)) (pop 3)) (return (list m pop))))
+				(defun f (defsetf m) (cond (m (m 3)) (defsetf)))
+				(defun g (define-symbol-macro m) (do ((n m (m n))) (m (m 4)) (print define-symbol-macro)))
 				""")).isEqualTo("""
 				(PRINT (LET ((M (+ 1 1))) M))
-				(PRINT (PROG ((M (+ 2 1)) (POP 3)) (RETURN (LIST M POP))))""");
+				(PRINT (PROG ((M (+ 2 1)) (POP 3)) (RETURN (LIST M POP))))
+				(DEFUN F (DEFSETF M) (COND (M (+ 3 1)) (DEFSETF)))
+				(DEFUN G (DEFINE-SYMBOL-MACRO M) (DO ((N M (+ N 1))) (M (+ 4 1)) (PRINT DEFINE-SYMBOL-MACRO)))""");
 	}
 
 	@Test

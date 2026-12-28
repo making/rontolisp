@@ -922,10 +922,11 @@ reads the spliced defun); a program without it is byte-identical, make-package/r
 included (measured 2026-12-03: examples/console, a make-package + do-symbols program, a run-time `load`
 and read+eval program, P1 and component).
 
-**`eval` of `defpackage` / `in-package`**: rows in `eval-macros.lisp` (`EvalMacroRows.DIRECTIVES`) call
-`%defpackage-run` / `%in-package-run`; the `_eval` nil arm of `UNPROCESSED_DIRECTIVES` yields to a
-carried row. A directive row comes only with a program whose data spells it, never with "any form"
-(`readForms`): it reaches the package table, so a run-time `load`ed file's directives still answer nil.
+**`eval` of `defpackage` / `in-package`**: rows in `eval-macros.lisp` call `%defpackage-run` /
+`%in-package-run`. A program carries them where its data spells the directive or it evaluates a form it
+reads, so a run-time `load`ed file's directives run (`.kb/eval-runtime.md`, "Package directives", for
+the price). Such a program opens no `leavesClUser` gate (`.kb/symbol-runtime-api.md`): its one-argument
+`intern` homes in `cl-user` under a package a form it read made current.
 `%defpackage-run` parses and validates as `validateDefpackageShape` (program-error), then: a hidden
 row comes back; a live read/compile-time package is answered as is; anything else becomes (or grows)
 a runtime package via `make-package`, `%runtime-member-op` and `%runtime-export`, CLHS order (shadow, shadowing-import,

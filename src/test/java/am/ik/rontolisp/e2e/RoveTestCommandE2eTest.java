@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -34,7 +35,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * The target is the shape rove's README FAQ teaches and the one this command exists for:
  * a single file that ends in {@code (run-suite *package*)}, with no {@code uiop:quit} of
  * its own. rove records {@code *last-suite-report*} in {@code call-with-suite}, which
- * that entry point never reaches, so the runner's {@code invoke-reporter :after} hook is
+ * that entry point never reaches, so the runner's {@code invoke-reporter :around} hook is
  * what the verdict is read through -- and the "exactly once" assertion below is what
  * proves the runner did not simply re-run the suite to obtain one.
  *
@@ -118,6 +119,24 @@ class RoveTestCommandE2eTest {
 			Result green = target(fixture("green.lisp", 1).toString(), systemPath(rove));
 			assertThat(green.exit()).as("%s", green).isZero();
 			assertThat(green.out()).containsOnlyOnce("Summary:").contains(";; testing", "All 1 test passed.");
+
+			// The verdict is of every suite the file runs, not of the last. A suite a
+			// test runs is that test's to judge.
+			Path both = fixture("both.lisp", 2);
+			Files.writeString(both, """
+					(defpackage #:rove-cli-demo-2
+					  (:use #:cl
+					        #:rove))
+					(in-package #:rove-cli-demo-2)
+
+					(deftest runs-the-red-suite
+					  (ok (not (run-suite :rove-cli-demo))))
+
+					(run-suite *package*)
+					""", StandardOpenOption.APPEND);
+			assertThat(target(both.toString(), systemPath(rove))).extracting(Result::exit).isEqualTo(1);
+			Files.writeString(both, Files.readString(both).replaceFirst("\\(run-suite \\*package\\*\\)", ""));
+			assertThat(target(both.toString(), systemPath(rove))).extracting(Result::exit).isEqualTo(0);
 		}
 	}
 

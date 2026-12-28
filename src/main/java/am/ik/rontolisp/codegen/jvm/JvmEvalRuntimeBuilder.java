@@ -15,7 +15,6 @@ import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispNames;
-import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.jvm.ConstantPool;
@@ -2431,17 +2430,6 @@ final class JvmEvalRuntimeBuilder {
 		car(a, REST);
 		a.areturn();
 		a.labelBinding(n);
-
-		for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
-			// A program whose forms run the directive has its row instead.
-			if (carries(EvalMacroRows.rowName(directive))) {
-				continue;
-			}
-			n = special(a, OP, directive);
-			a.aconst_null();
-			a.areturn();
-			a.labelBinding(n);
-		}
 
 		// ---- if ----
 		n = special(a, OP, LispNames.IF);

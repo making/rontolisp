@@ -7,7 +7,6 @@ import java.util.Map;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispNames;
-import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -119,8 +118,6 @@ final class WasmEvalRuntimeBuilder {
 	 * {@code (setf name)} functions
 	 * @param namesFunctions whether a {@code function} asks for the form of what it names
 	 * ({@link LispNames#EVAL_FUNCTION_NAMED})
-	 * @param directiveRows the package directives whose rows the run-time macro table
-	 * holds, which their nil arms then leave to
 	 * @param dispatched the built-ins the program defines a method on
 	 * ({@code ShadowedBuiltins.runTimeNames}): a call of one reaches the registry, past
 	 * any arm of its name
@@ -128,11 +125,10 @@ final class WasmEvalRuntimeBuilder {
 	record EvalHooks(int valueChannel, boolean runTimeMacros, boolean expansion, boolean placeExpansion,
 			boolean macroPlaces, boolean specialLet, boolean specialLambda, boolean defunLambda, boolean malformed,
 			boolean orderedStores, boolean localFunctions, boolean localMacros, boolean symbolMacros,
-			boolean globalSymbolMacros, boolean setfForms, boolean namesFunctions, java.util.Set<String> directiveRows,
-			java.util.Set<String> dispatched) {
+			boolean globalSymbolMacros, boolean setfForms, boolean namesFunctions, java.util.Set<String> dispatched) {
 
 		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false, false,
-				false, false, false, false, false, false, java.util.Set.of(), java.util.Set.of());
+				false, false, false, false, false, false, java.util.Set.of());
 
 		/**
 		 * What the arm answering {@code op} without asking the registry compares the
@@ -1100,17 +1096,6 @@ final class WasmEvalRuntimeBuilder {
 		emitCarOf(w, REST);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
-
-		for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
-			// A program whose forms run the directive has its row instead.
-			if (hooks.directiveRows().contains(directive)) {
-				continue;
-			}
-			openSpecial(w, OFF, off.of(directive));
-			emitNull(w);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END);
-		}
 
 		// ---- if ----
 		openSpecial(w, OFF, off.of(LispNames.IF));

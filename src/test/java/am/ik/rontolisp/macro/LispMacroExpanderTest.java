@@ -1355,7 +1355,8 @@ class LispMacroExpanderTest {
 	void aNameThatIsNoCallIsScannedAsAnyOther() {
 		// CLHS 11.1.2.1.2.1 lets a program bind error or warn, and a slot, a case key or
 		// a block is named as it likes: none signals, so none brings the run-time
-		// dispatch, the report runtime or the format renderer.
+		// dispatch, the report runtime or the format renderer -- nor defines or hoists
+		// what the list it heads would.
 		for (String around : List.of("(defun f (NAME where s) (format s \"~a: ~a~%\" where NAME)) (f 1 2 t)",
 				"(defun f (x &optional (NAME x where)) (list NAME x)) (f 1)",
 				"(defun f (NAME x) (if NAME (g NAME x 1) (g x NAME))) (f nil 1)",
@@ -1365,6 +1366,7 @@ class LispMacroExpanderTest {
 				"(defun f (x) (destructuring-bind (NAME y &rest z) x (list NAME y z))) (f '(1 2 3))",
 				"(defun f (x) (dolist (NAME x) (print NAME))) (f nil)",
 				"(defun f (x) (loop for (NAME y) in x collect NAME)) (f nil)",
+				"(defun f (x) (loop for NAME = (car x) then (cdr x) while NAME collect NAME)) (f nil)",
 				"(defun f (x) (flet ((g (NAME y) (list NAME y))) (g x 1))) (f nil)",
 				"(defun f (x) (case x ((NAME y) 1) (NAME 2) (t 3))) (f nil)",
 				"(defun f (x) (block NAME (return-from NAME x))) (f nil)",
@@ -1375,7 +1377,8 @@ class LispMacroExpanderTest {
 				"(define-condition c (error) ((NAME :initarg :NAME :reader c-e))"
 						+ " (:report (lambda (NAME s) (princ (c-e NAME) s)))) (error 'c :NAME 1)")) {
 			for (String name : List.of("error", "signal", "warn", "cerror", "assert", "make-condition", "handler-case",
-					"ignore-errors", "check-type", "format", "read-char")) {
+					"ignore-errors", "check-type", "format", "read-char", "load-time-value", "defstruct", "defmethod",
+					"defgeneric")) {
 				assertThat(scansOf(LispReader.readAllFromString(around.replace("NAME", name))))
 					.as(name + " in " + around)
 					.isEqualTo(scansOf(LispReader.readAllFromString(around.replace("NAME", "it"))));

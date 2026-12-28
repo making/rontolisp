@@ -223,10 +223,8 @@ stubs to hold fixed function indices, JVM needs none.
   `_apply`'s symbol probe (on wasm the spread dispatcher's), the path fmakunbound's tombstone already took;
   so does `#'name` and
   `symbol-function` of one, and of a retired one. Before, each answered NIL, which is why
-  `(eval '(typep 1 'integer))` was NIL. `EvalReferences.UNPROCESSED_DIRECTIVES` (`in-package`,
-  `defpackage`, `declaim`) stay NIL on purpose where no row of theirs is carried: a file a runtime `load`
-  reads may hold them. `declaim` is an ordinary row (carried by every program reading forms), the package
-  directives only where the program's data spells them.
+  `(eval '(typep 1 'integer))` was NIL. The directives a file a runtime `load` reads may start with
+  (`in-package`, `defpackage`, `declaim`) are rows like any macro, with no arm of `_eval`.
 - **What the corpus relied on (measured 2026-11-05, before signalling).** Baseline jar against the change:
   every ci-spec case that can reach `_eval`, alone on JVM and P1 and the component; the library E2E classes
   whose sources call `eval` (Alexandria, clsql, cl-who, esrap, ironclad, iterate, trivia, contextl). The
@@ -262,10 +260,18 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   `%eval-functions`, which the operator path and `#'name` look a name up in first (only where a row exists). `_eval`'s
   `defun` takes its lambda expression from `%eval-defun-lambda`, which makes the function's block, where the data spells
   `defun` and `return-from`.
-- **Package directives** (`EvalMacroRows.DIRECTIVES`: `defpackage`, `in-package`) are rows only for a program whose
-  data spells them, never for a form read at run time (`readForms`): their rows reach the package table. A carried
-  row replaces the directive's nil arm on both backends (`EvalHooks.directiveRows`, `JvmEvalRuntimeBuilder.carries`).
-  `.kb/packages.md`, "Run-time packages on the compile paths".
+- **Package directives** (`defpackage`, `in-package`) are ordinary rows: carried where the program's data spells them
+  and by every program evaluating a form it reads, a runtime `load` included. They reach the run-time package table,
+  whose price is nearly all `defpackage`'s: `(print (eval (read)))` on P1, raw / `gzip -9`, 669,144 / 232,183 with
+  neither, 687,217 / 237,662 with `defpackage`, 687,553 / 237,842 with both (2026-12-28). `.kb/packages.md`, "Run-time
+  packages on the compile paths". Each row judges its own arguments, not the dispatch: a form held as text is not judged
+  ("Argument counts"), and `(eval (read-from-string "(in-package)"))` was a `package-error` naming NIL (ci-spec
+  `eval-names-what-the-text-the-program-holds-spells`).
+- **A helper's quoted symbol brings the row of what it names, compared with or not** (the next bullet). `%eval-counted`
+  compared an operator with `'defpackage`, so every program judging argument counts had the run-time packages:
+  ci-spec `eval-defun-then-call` 316,697 / 115,043 -> 180,547 / 58,706 without. What differs per operator is generated
+  into the dispatch (`EvalMacroRows.countedArguments`), and `%eval-find-exit` compares kinds without naming one.
+  `EvalReferencesTest#theArgumentsOfAFormAreCountedOnlyWhereOneCanHaveAWrongCount`.
 - **Selection.** `EvalReferences` counts the rows a program's data spells; a quoted symbol in a selected row brings
   that row (`EvalMacroRows.walk`), and the gated operators it quotes (`typep`) go through the one reference pass.
   `%eval-soft-*` definitions are not followed for quoted data, so `(dolist (x l) x)` carries no `block` and stays out of
@@ -298,8 +304,7 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
     stands elsewhere (`(append '(let) ...)`); a spliced system's does not count. A program that starts to carry them grows
     by 21 KB of wasm, the dynamic-binding machinery among it; one that reads forms has them.
   `declaim`'s row (`%eval-proclaim-specials`) registers a `special` proclamation's names and answers nil; any other
-  specifier is ignored. It replaces the directive's nil arm on both backends like the package directives' rows
-  (ANSI `declaim.11`; ci-spec `eval-expands-the-built-in-macros`).
+  specifier is ignored (ANSI `declaim.11`; ci-spec `eval-expands-the-built-in-macros`).
 - **Values** (`.kb/multiple-values.md`). The channel is what a consumer reads of an eval'd form, so `_eval` empties it on
   entry, after a call's arguments, and on every arm that answers one value after evaluating something else (`if` with
   no else, `when`/`unless` of an empty body, `cond`, an `and`/`or` stopping before its last form, `while`,

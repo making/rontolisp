@@ -176,8 +176,7 @@ nicknames read first.
   the first read decodes the tables (about 1 s on wasm). No per-package memo: nothing reads that much.
 - Limits: a qualifier naming no package keeps the spelling, and a single colon on an internal name
   interns as `::` does, on all four, where SBCL signals; `t` and `nil` read ahead of any package
-  (`.kb/pretty-printer.md`). A run-time `load`'s package directives stay unprocessed
-  (`EvalReferences.UNPROCESSED_DIRECTIVES`), so a file reads in the package current when `load` runs.
+  (`.kb/pretty-printer.md`).
 
 Pinned by ci-spec `a-run-time-read-interns-in-the-current-package` (SBCL-checked),
 `a-run-time-read-in-a-cl-user-that-uses-a-package`,
