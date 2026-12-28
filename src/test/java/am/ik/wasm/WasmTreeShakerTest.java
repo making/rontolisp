@@ -842,6 +842,17 @@ class WasmTreeShakerTest {
 		assertThat(contains(compile(printed, false, OptimizeLevel.DEFAULT), "ONLY-NAMED")).isFalse();
 		assertThat(contains(compile(printed + "(print (nobody))", false, OptimizeLevel.DEFAULT), "ONLY-NAMED"))
 			.isTrue();
+		// Nor does a wrong count's report name a built-in such a function alone holds, as
+		// a value or as the callee of a literal apply.
+		String reporting = "(defun h (x) x (* x 10)) (print (handler-case (funcall (car (list #'h))) (error (e) 1))) ";
+		String naming = "(defun nobody (x) (list #'revappend (apply #'endp x))) ";
+		byte[] unnamed = compile(naming + reporting, false, OptimizeLevel.DEFAULT);
+		Module.parse(unnamed).assertWellFormed();
+		assertThat(Module.parse(unnamed).definedFunctionCount())
+			.isEqualTo(Module.parse(compile(reporting, false, OptimizeLevel.DEFAULT)).definedFunctionCount());
+		assertThat(contains(unnamed, "\"Function\"")).isTrue();
+		assertThat(contains(unnamed, "REVAPPEND")).isFalse();
+		assertThat(contains(unnamed, "ENDP")).isFalse();
 	}
 
 	@Test

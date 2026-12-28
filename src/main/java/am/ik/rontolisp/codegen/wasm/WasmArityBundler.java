@@ -645,7 +645,7 @@ final class WasmArityBundler {
 			if (declaring != null && declaring.declaredArity() != null && ctx.namesArityOperators
 					&& declaring.funcId() < WasmRuntimeBuilder.ARITY_MAX_NAMED_FUNC_ID) {
 				named = declaring.funcId();
-				ctx.arityNamedCallees.add(named);
+				ctx.valueMakers.noteReported(named);
 			}
 			else if (declaring == null && parts.size() == 3 && ctx.enclosingLambdaFuncId >= 0 && ctx.namesArityOperators
 					&& ctx.enclosingLambdaFuncId < WasmRuntimeBuilder.ARITY_MAX_NAMED_FUNC_ID) {
@@ -653,7 +653,7 @@ final class WasmArityBundler {
 				// declares one) spells the refusal, like the miss arm of a dispatcher
 				// would for an unbundled one
 				named = ctx.enclosingLambdaFuncId;
-				ctx.arityNamedCallees.add(named);
+				ctx.valueMakers.noteReported(named);
 			}
 			WasmRuntimeBuilder.emitArityShape(ctx.writer, required, atLeast, named, ctx.lateFuncIds);
 			ctx.writer.write(Instruction.CALL);

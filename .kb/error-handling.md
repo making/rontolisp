@@ -2402,9 +2402,14 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
     (`WasmRuntimeBuilder.arityShape`; [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
     "The numbers of the function values"); one
     shared `_arity_message(shape, got) -> string` (`WasmLispCompiler.emitsArityMessage`) selects the
-    operator with `emitCaseSelector`. The named set is only catalog defuns that are DISPATCHABLE or a
-    guarded `apply`'s callee (`Ctx.arityNamedCallees`, forwarded by `WasmAsyncEmit.freshCtx` with
-    `namesArityOperators`): wasm injects every wrapper and shakes most. Inlining the selection per
+    operator with `emitCaseSelector`. The named set is only catalog defuns that are DISPATCHABLE or the
+    callee a guarded `apply` checks for (`WasmValueMakers.noteReported`, by the function that checks): wasm
+    injects every wrapper and shakes most. **Above `off` the body is built again once the values left are
+    known, over what a shape can still carry** (`ValueTables.reporting`): a value left, a callee some
+    function left checks for, `eval` while `_eval` is there. A gate open for dead code makes every wrapper
+    dispatchable, and each name was a case and a string. A shape made elsewhere must be noted, or its
+    report reads `Function`. Of 309 ci-spec programs 43 are smaller, by 23 to 5,082 B, none larger;
+    hello-clack 157,588 -> 155,717 raw, 89,157 -> 87,423 gzip -9 (2026-12-28). Inlining the selection per
     dispatcher was rejected (one copy per arity).
 - **A report the function DECLARES**. **Invariant: a function whose body opens with `(declare
   (%arity-report prefix suffix))` (`DeclaredArityReport`; a docstring, other declarations and a defun's

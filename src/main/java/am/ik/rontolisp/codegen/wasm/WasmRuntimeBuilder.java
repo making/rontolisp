@@ -3327,14 +3327,35 @@ final class WasmRuntimeBuilder {
 		}
 
 		/**
+		 * This report in a module where a shape names only some of its callees.
+		 * @param carried the funcIds a shape can carry
+		 * @return the report, naming no other callee
+		 */
+		ArityReport over(Set<Integer> carried) {
+			return naming(only(this.namedFuncIds, carried), only(this.declaredFuncIds, carried),
+					only(this.unbackedOperators, carried));
+		}
+
+		private static <T> SortedMap<Integer, T> only(SortedMap<Integer, T> byId, Set<Integer> carried) {
+			SortedMap<Integer, T> left = new TreeMap<>(byId);
+			left.keySet().retainAll(carried);
+			return left;
+		}
+
+		/**
 		 * This report in a module whose function values have other numbers.
 		 * @param numbers the numbers
 		 * @return the report, naming a callee by its number
 		 */
 		ArityReport numbered(WasmValueNumbers numbers) {
+			return naming(numbered(this.namedFuncIds, numbers), numbered(this.declaredFuncIds, numbers),
+					numbered(this.unbackedOperators, numbers));
+		}
+
+		private ArityReport naming(SortedMap<Integer, String> named, SortedMap<Integer, DeclaredArityReport> declared,
+				SortedMap<Integer, String> unbacked) {
 			ArityReport report = new ArityReport(this.stringTable, this.layoutAddress, this.instanceTypeIndex,
-					this.slotCapacity, this.formatControlSlot, this.identityHash, numbered(this.namedFuncIds, numbers),
-					numbered(this.declaredFuncIds, numbers), numbered(this.unbackedOperators, numbers),
+					this.slotCapacity, this.formatControlSlot, this.identityHash, named, declared, unbacked,
 					this.messageIndex, this.unread);
 			report.sharedAt(this.sharedIndex);
 			return report;
