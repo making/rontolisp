@@ -5690,7 +5690,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		for (String name : celledDefuns) {
 			functionCellGlobals.putIfAbsent(name, functionCellGlobalBase + functionCellGlobals.size());
 		}
-		final int functionCellGlobalCount = functionCellGlobals.size();
+		// At the size levels the cells of the functions can end as the elements of one
+		// array, which one more global holds (WasmFunctionCells.numbered).
+		final boolean numbersCells = this.optimize.prefersSizeOverSpeed() && this.emitsFuncref && !this.rawCoreForTest
+				&& !fenvForwarders.containsAll(celledDefuns);
+		final int cellArrayGlobal = functionCellGlobalBase + functionCellGlobals.size();
+		final int functionCellGlobalCount = functionCellGlobals.size() + (numbersCells ? 1 : 0);
 		shadowedDispatchers.forEach((generic, dispatcher) -> {
 			Integer global = functionCellGlobals.get(dispatcher);
 			if (global != null) {
@@ -5925,7 +5930,10 @@ public final class WasmLispCompiler implements LispCompiler {
 						new int[] { positional - defun.optionals, defun.optionals, defun.variadic ? 1 : 0 });
 			}
 		}
-		this.functionCells = WasmFunctionCells.of(functionCellsBase(), functionCellGlobals, celledShapes);
+		final int[] cellTypes = { -1, -1 };
+		this.functionCells = WasmFunctionCells.of(functionCellsBase(), functionCellGlobals, celledShapes,
+				!numbersCells ? null : new WasmFunctionCells.Numbering(cellArrayGlobal, symfuncrefFuncIndex(),
+						FUNC_DISPATCH_BASE, this::undefinedFunctionFuncIndex, () -> cellTypes[0], () -> cellTypes[1]));
 		for (int i = 0; i < defuns.size(); i++) {
 			DefunDecl defun = defuns.get(i);
 			int funcId = nextFuncId[0]++;
@@ -8120,6 +8128,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// appended for it, last of all.
 		final boolean appendsVoidType = literalGlobals && this.component && !this.noWasi;
 		final int litInitType = appendsVoidType ? voidTypeIndex : TYPE_START;
+		cellTypes[0] = funcrefTypeIndex;
+		cellTypes[1] = voidTypeIndex + (appendsVoidType ? 1 : 0);
 		final byte[] funcrefBody;
 		if (this.emitsFuncref) {
 			funcrefBody = WasmEvalRuntimeBuilder.buildFuncrefBody(defuns.size(), quoteGlobals.funcBoxTableIndex(),
@@ -9361,6 +9371,20 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (appendsVoidType) {
 					types.addFunc(new Type[0], new Type[0]);
 				}
+				// The calls of a function by its number (WasmFunctionCells), a shape's
+				// parameters between the environment and the number: the last of all.
+				for (int count : this.functionCells.callParams()) {
+					types.add(w -> {
+						w.write(Type.FUNC);
+						w.write(count + 2);
+						for (int i = 0; i <= count; i++) {
+							w.writeRefType(true, Type.EQ);
+						}
+						w.write(Type.I32);
+						w.write(1);
+						w.writeRefType(true, Type.EQ);
+					});
+				}
 			})
 			// Import section
 			.writeImportSection(imports -> {
@@ -10326,11 +10350,22 @@ public final class WasmLispCompiler implements LispCompiler {
 				// (WasmFunctionCells), each published when the program makes the name's
 				// binding.
 				for (int i = 0; i < functionCellGlobalCount; i++) {
+					boolean array = numbersCells && i == functionCellGlobalCount - 1;
 					gs.add(g -> {
-						g.writeRefType(true, Type.EQ);
+						if (array) {
+							g.writeRefType(true, TYPE_HASH_BUCKETS);
+						}
+						else {
+							g.writeRefType(true, Type.EQ);
+						}
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
-						g.writeHeapType(Type.EQ);
+						if (array) {
+							g.writeHeapType(TYPE_HASH_BUCKETS);
+						}
+						else {
+							g.writeHeapType(Type.EQ);
+						}
 						g.write(Instruction.END);
 					});
 				}
@@ -11300,6 +11335,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		List<StringTable.StringEntry> printedNames = List.of();
 		java.util.BitSet valueNumbers = new java.util.BitSet();
 		boolean tablesValues = false;
+		List<am.ik.wasm.WasmKeyedCallees.ByKey> callsByNumber = List.of();
 		// Before the injection below, whose renumbering a rebuilt ladder body would miss.
 		if (numbersValues) {
 			SortedMap<Integer, Object> reported = new TreeMap<>(arityNamedFuncIds);
@@ -11312,7 +11348,8 @@ public final class WasmLispCompiler implements LispCompiler {
 							funNames, emittedRows,
 							this.emitsFuncref ? size -> WasmEvalRuntimeBuilder.buildFuncrefBody(size,
 									quoteGlobals.funcBoxTableIndex(), this.usesIdentityHashTables) : null,
-							() -> internSym.apply(true), dataBase),
+							() -> internSym.apply(true), dataBase, functionCellRows,
+							name -> Objects.requireNonNull(functions.get(name))),
 					!evalRunsForms ? Map.of()
 							: Map.of(FUNC_APPLY,
 									WasmEvalRuntimeBuilder.buildApplyBody(false, arityChkIndex, List.of(),
@@ -11324,6 +11361,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			printedNames = narrowed.printed();
 			valueNumbers = narrowed.values();
 			tablesValues = narrowed.tabled();
+			callsByNumber = narrowed.byKey();
 		}
 		// Resolve (rontolisp:wasm-import ...) directives: prepend the host imports and
 		// renumber every function reference (incl. the placeholder call indices). Must
@@ -11403,7 +11441,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
-						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers),
+						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers,
+								callsByNumber, symfuncrefFuncIndex()),
 						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
 						siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 			}
@@ -11499,8 +11538,9 @@ public final class WasmLispCompiler implements LispCompiler {
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
-					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers), classifiers,
-					searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
+					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers,
+							callsByNumber, symfuncrefFuncIndex()),
+					classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
 					siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 		}
 		if (funcSizeNames != null) {
@@ -11537,14 +11577,21 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param callers the per-arity dispatchers, each calling the callees of its own count
 	 * @param readers the spread dispatcher, which calls none through the table
 	 * @param values the numbers of the values the module can make
+	 * @param byKey the functions that call one by its number
+	 * @param funcref {@code _funcref}, whose value for a number they hand a dispatcher,
+	 * or -1 where the module has none
 	 */
-	private record ValueDispatchers(int[] callers, int[] readers, java.util.BitSet values) {
+	private record ValueDispatchers(int[] callers, int[] readers, java.util.BitSet values,
+			List<am.ik.wasm.WasmKeyedCallees.ByKey> byKey, int funcref) {
 	}
 
-	private static ValueDispatchers valueDispatchers(List<Ladder> ladders, int importShift, java.util.BitSet values) {
+	private static ValueDispatchers valueDispatchers(List<Ladder> ladders, int importShift, java.util.BitSet values,
+			List<am.ik.wasm.WasmKeyedCallees.ByKey> byKey, int funcref) {
 		return new ValueDispatchers(
 				ladders.stream().filter(l -> !l.spread()).mapToInt(l -> l.funcIndex() + importShift).toArray(),
-				ladders.stream().filter(Ladder::spread).mapToInt(l -> l.funcIndex() + importShift).toArray(), values);
+				ladders.stream().filter(Ladder::spread).mapToInt(l -> l.funcIndex() + importShift).toArray(), values,
+				byKey.stream().map(caller -> caller.moved(f -> f + importShift)).toList(),
+				funcref < 0 ? -1 : funcref + importShift);
 	}
 
 	// The page slots of a ladder: the pages it was built in, and as many as it can need
@@ -11685,7 +11732,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			WasmRuntimeBuilder.@Nullable ArityReport report, WasmUncaughtLocations.@Nullable Module frames,
 			SortedMap<Integer, StringTable.StringEntry> funNames, WasmFunctionNames.Emitted nameRows,
 			java.util.function.@Nullable IntFunction<byte[]> funcref,
-			java.util.function.Supplier<byte[]> otherSpellingIntern, int dataBase) {
+			java.util.function.Supplier<byte[]> otherSpellingIntern, int dataBase, Map<Integer, Integer> cellRows,
+			java.util.function.Function<String, WasmFunctionInfo> functions) {
 
 		/**
 		 * These tables in a module where a wrong count's shape can name only some
@@ -11698,7 +11746,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			named.retainAll(carried);
 			return new ValueTables(this.funcIds, this.defuns, named,
 					this.report != null ? this.report.over(named) : null, this.frames, this.funNames, this.nameRows,
-					this.funcref, this.otherSpellingIntern, this.dataBase);
+					this.funcref, this.otherSpellingIntern, this.dataBase, this.cellRows, this.functions);
 		}
 
 	}
@@ -11712,9 +11760,15 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param printed the ones {@code _fun_name} does
 	 * @param values the numbers of the values the ladders are over
 	 * @param tabled whether a table their number indexes can hold them
+	 * @param byKey the functions that call one of them by its number
 	 */
 	private record NarrowedLadders(byte[] module, WasmFunctionNames names, List<StringTable.StringEntry> printed,
-			java.util.BitSet values, boolean tabled) {
+			java.util.BitSet values, boolean tabled, List<am.ik.wasm.WasmKeyedCallees.ByKey> byKey) {
+
+		NarrowedLadders callingByKey(List<am.ik.wasm.WasmKeyedCallees.ByKey> callers) {
+			return new NarrowedLadders(this.module, this.names, this.printed, this.values, this.tabled, callers);
+		}
+
 	}
 
 	/**
@@ -11879,6 +11933,15 @@ public final class WasmLispCompiler implements LispCompiler {
 						page < built.pages().size() ? built.pages().get(page) : UNREACHABLE_BODY);
 			}
 		}
+		// The cells that are fewer bytes as the elements of one array
+		// (WasmFunctionCells.numbered).
+		WasmFunctionCells.@Nullable Numbered cells = tabled
+				? numberedCells(coreModule, tables, live, registryRows, deadRows, reachedFunctions, numbers) : null;
+		if (cells != null) {
+			coreModule = am.ik.wasm.WasmReferences.replace(coreModule, symfuncrefFuncIndex(), cells.values(),
+					cells.reads(), cells.sites());
+			rebuilt.putAll(cells.bodies());
+		}
 		if (stringTable.entries().size() != interned) {
 			// The data section is written: a string new here would have no bytes.
 			throw new IllegalStateException("a narrowed dispatch ladder interned a string the full one did not");
@@ -11886,7 +11949,28 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (otherSpellings) {
 			rebuilt.put(FUNC_INTERN_SYM, left.otherSpellingIntern().get());
 		}
-		return numberValues(coreModule, live, rebuilt, names, stringTable, left, tabled);
+		NarrowedLadders narrowed = numberValues(coreModule, live, rebuilt, names, stringTable, left, tabled);
+		return cells != null ? narrowed.callingByKey(cells.callers()) : narrowed;
+	}
+
+	private WasmFunctionCells.@Nullable Numbered numberedCells(byte[] coreModule, ValueTables tables, Set<Integer> live,
+			List<RegistryRow> registryRows, java.util.BitSet deadRows, Set<Integer> reached, WasmValueNumbers numbers) {
+		if (!this.functionCells.canNumber()) {
+			return null;
+		}
+		Map<Integer, Integer> named = new HashMap<>();
+		for (int row = 0; row < registryRows.size(); row++) {
+			if (!deadRows.get(row)) {
+				RegistryRow kept = registryRows.get(row);
+				named.merge(kept.entry().offset(), kept.funcId(), (one, other) -> one.equals(other) ? one : -1);
+			}
+		}
+		int globals = 1 + tables.cellRows().values().stream().mapToInt(Integer::intValue).max().orElse(-1);
+		return this.functionCells.numbered(new WasmFunctionCells.Finished(tables.cellRows(),
+				name -> tables.functions().apply(name).funcIndex(), name -> tables.functions().apply(name).funcId(),
+				live::contains, offset -> named.getOrDefault(offset, -1), reached::contains,
+				am.ik.wasm.WasmReferences.count(coreModule, globals, symfuncrefFuncIndex(), reached::contains),
+				numbers));
 	}
 
 	// The names of the functions left, and with them the numbers of the values left: the
@@ -11948,7 +12032,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		live.forEach(funcId -> values.set(numbers.of(funcId)));
 		byte[] module = am.ik.wasm.WasmLateConstants.resolve(coreModule, bodies, numbers);
 		return new NarrowedLadders(am.ik.wasm.WasmSections.overwriteData(module, STRING_DATA_SEGMENT, data), names,
-				List.copyOf(printed(live, tables).values()), values, tabled);
+				List.copyOf(printed(live, tables).values()), values, tabled, List.of());
 	}
 
 	/**
@@ -11985,7 +12069,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/** A body that only traps: valid under every function type. */
-	private static final byte[] UNREACHABLE_BODY = { 0, Instruction.UNREACHABLE, Instruction.END };
+	static final byte[] UNREACHABLE_BODY = { 0, Instruction.UNREACHABLE, Instruction.END };
 
 	// The import-slot ordinal of a $sched builtin field.
 	private static int schedOrdinal(Map<String, Integer> importSlotIndex, String field) {
@@ -12440,7 +12524,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			// of functions"). An indirect call where a branch and a direct one stood, so
 			// not at the speed level; and behind the passes that read no table.
 			shaken = am.ik.wasm.WasmKeyedCallees.table(shaken, finished(dispatchers.callers(), finalRemap),
-					finished(dispatchers.readers(), finalRemap), dispatchers.values());
+					finished(dispatchers.readers(), finalRemap), dispatchers.values(),
+					finishedCallers(dispatchers.byKey(), finalRemap), finished(dispatchers.funcref(), finalRemap));
 			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
 			// Then the arms of the dispatches left as branches that are the same but for
 			// a function, one naming it by that table
@@ -12567,15 +12652,20 @@ public final class WasmLispCompiler implements LispCompiler {
 		return Arrays.stream(functions).map(f -> finished(f, remap)).filter(f -> f >= 0).toArray();
 	}
 
+	private static List<am.ik.wasm.WasmKeyedCallees.ByKey> finishedCallers(
+			List<am.ik.wasm.WasmKeyedCallees.ByKey> callers, int @Nullable [] remap) {
+		return callers.stream().map(caller -> caller.moved(f -> finished(f, remap))).toList();
+	}
+
 	private static java.util.BitSet finished(java.util.BitSet functions, int @Nullable [] remap) {
 		java.util.BitSet now = new java.util.BitSet();
 		Arrays.stream(finished(functions.stream().toArray(), remap)).forEach(now::set);
 		return now;
 	}
 
-	// One of them, -1 where the shake dropped it.
+	// One of them, -1 where the shake dropped it or there was none.
 	private static int finished(int function, int @Nullable [] remap) {
-		return remap == null ? function : function < remap.length ? remap[function] : -1;
+		return remap == null || function < 0 ? function : function < remap.length ? remap[function] : -1;
 	}
 
 	/**

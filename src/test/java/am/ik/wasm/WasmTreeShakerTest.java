@@ -918,6 +918,31 @@ class WasmTreeShakerTest {
 	}
 
 	@Test
+	void aFunctionAWriteByAComputedNameReachesHasNoGlobalAtTheSizeLevel() {
+		// Its cell is the element of one array its number indexes; at the speed level it
+		// stays a global a function, which a call reads faster.
+		for (OptimizeLevel level : List.of(OptimizeLevel.SIZE, OptimizeLevel.DEFAULT)) {
+			int[] globals = new int[2];
+			for (int i = 0; i < 2; i++) {
+				List<String> names = java.util.stream.IntStream.range(0, 20 * (i + 1)).mapToObj(k -> "g" + k).toList();
+				StringBuilder program = new StringBuilder();
+				for (int k = 0; k < names.size(); k++) {
+					program.append("(defun g%d (x) (if x (* x %d) (list x))) ".formatted(k, k));
+				}
+				program.append("(dolist (name '(").append(String.join(" ", names)).append("""
+						)) (let ((old (symbol-function name)))
+						     (setf (symbol-function name) (lambda (x) (- (funcall old x))))))
+						(print (+""");
+				names.forEach(name -> program.append(" (").append(name).append(" 3)"));
+				byte[] module = compile(program.append("))").toString(), false, level);
+				Module.parse(module).assertWellFormed();
+				globals[i] = globalCount(module);
+			}
+			assertThat(globals[1] - globals[0]).as(level.spelling()).isEqualTo(level == OptimizeLevel.SIZE ? 0 : 20);
+		}
+	}
+
+	@Test
 	void aMapVariableReadAsAComputedConversionMakesNoConcatenateValue() {
 		// (ecase map (:a 0)) reads as a (map <computed type> ...) call to the scan that
 		// opens #'concatenate's wrapper gate in a program spelling a packed element type,

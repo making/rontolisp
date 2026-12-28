@@ -70,6 +70,11 @@ import org.jspecify.annotations.Nullable;
  * function something other than a call names (an export, the start, a declared segment, a
  * global) and one that stands in a slot already keep their type.
  * <p>
+ * <b>A call by a key alone.</b> A function that is handed a key makes a value of it for a
+ * ladder to take apart; the key's slot has the function without either ({@link ByKey}).
+ * It is called there where it is of the type most of those keys' functions are of, and
+ * the rest goes on over the value.
+ * <p>
  * <b>The slots.</b> A key is its own slot: whoever numbers the functions numbers the ones
  * a ladder is handed from 0. A module has one table of at most
  * {@link WasmTabledArms#MAX_SLOTS} slots, {@link #KEYED_SLOTS} of them the keys' and the
@@ -192,6 +197,47 @@ public final class WasmKeyedCallees {
 	 * found, the module already holds a table, or it would not be smaller
 	 */
 	public static byte[] table(byte[] module, int[] callers, int[] readers, BitSet handed) {
+		return table(module, callers, readers, handed, List.of(), -1);
+	}
+
+	/**
+	 * A function that calls others by their keys alone: its body ends in what makes a
+	 * value of the key it was handed and tail-calls a function over it and its own
+	 * parameters, for the same as a call of the key's function over those would be.
+	 *
+	 * @param function the function
+	 * @param callees the function of each key it is handed
+	 */
+	public record ByKey(int function, Map<Integer, Integer> callees) {
+
+		/**
+		 * The same over functions with other indices.
+		 * @param moved a function's index for the one it had
+		 * @return the same with those
+		 */
+		public ByKey moved(java.util.function.IntUnaryOperator moved) {
+			Map<Integer, Integer> now = new TreeMap<>();
+			this.callees.forEach((key, callee) -> now.put(key, moved.applyAsInt(callee)));
+			return new ByKey(moved.applyAsInt(this.function), now);
+		}
+
+	}
+
+	/**
+	 * Tables the callees as {@link #table(byte[], int[], int[], BitSet)} does, and has
+	 * the functions that are called by a key alone called through the table, in front of
+	 * what makes a value of it.
+	 * @param module a core WASM module
+	 * @param callers the functions holding a ladder whose arms call
+	 * @param readers the functions holding one that calls none through the table
+	 * @param handed the keys a ladder is handed
+	 * @param byKey the functions that call by a key, whose callees never read the
+	 * environment, a parameter of theirs in front of the ones passed
+	 * @param maker the function that makes a value of a key, whose environment is null
+	 * @return the module
+	 */
+	public static byte[] table(byte[] module, int[] callers, int[] readers, BitSet handed, List<ByKey> byKey,
+			int maker) {
 		int keys = handed.length();
 		if (callers.length == 0 || !fits(keys)) {
 			return module;
@@ -420,6 +466,33 @@ public final class WasmKeyedCallees {
 		if (rewritten.isEmpty()) {
 			return module;
 		}
+		for (ByKey caller : byKey) {
+			int def = caller.function() - numImports;
+			if (def < 0 || def >= entries.size() || rewritten.containsKey(def)) {
+				continue;
+			}
+			// How many of its keys' functions are of each type, and the types of the ones
+			// that read their first parameter: that is no environment, in none of a
+			// group then, whose arms all push the same.
+			Map<Integer, Integer> byType = new TreeMap<>();
+			BitSet without = new BitSet();
+			caller.callees().forEach((key, callee) -> {
+				if (key < keys && slot[key] >= 0) {
+					int type = slot[key] < functionsBefore ? retyped[slot[key]]
+							: addedTypes.get(slot[key] - functionsBefore);
+					byType.merge(type, 1, Integer::sum);
+					if (slot[key] == callee
+							&& (types.func(funcType[callee]).params().isEmpty() || !ignoresFirst.test(callee))) {
+						without.set(type);
+					}
+				}
+			});
+			byte @Nullable [] out = byKey(entries.get(def), types.func(funcType[caller.function()]), types, maker,
+					ladders, groups, byType, without);
+			if (out != null) {
+				rewritten.put(def, out);
+			}
+		}
 
 		// A function no ladder calls stands in the slots no key has a function for, where
 		// they are few: its type is none a ladder casts to or tests.
@@ -518,6 +591,91 @@ public final class WasmKeyedCallees {
 		}
 		byte[] out = WasmSections.assemble(rebuilt);
 		return out.length < module.length ? out : module;
+	}
+
+	// The entry of a function that calls by a key with the function the key's slot holds
+	// called in front of its end, where that is one of the type most of its keys' are of:
+	// a group's whose functions take what it passes alone, or the type of the ladder it
+	// tail-calls, behind the null environment. Null where its end is no such.
+	private static byte @Nullable [] byKey(byte[] entry, FuncType own, TypeSection types, int maker,
+			List<Ladder> ladders, List<Group> groups, Map<Integer, Integer> byType, BitSet without) {
+		Body body = WasmCodeModel.decode(entry, types);
+		List<Instr> code = body.code();
+		int call = code.size() - 2;
+		int made = call;
+		while (made > 0 && !(code.get(made).op == Instruction.CALL && code.get(made).a == maker)) {
+			if (code.get(made).op == Instruction.END) {
+				return null;
+			}
+			made--;
+		}
+		if (made < 1 || code.get(call).op != Instruction.RETURN_CALL
+				|| code.get(made - 1).op != Instruction.GET_LOCAL) {
+			return null;
+		}
+		int arguments = call;
+		while (code.get(arguments - 1).op == Instruction.GET_LOCAL) {
+			arguments--;
+		}
+		List<ValType> passed = new ArrayList<>();
+		for (int i = arguments; i < call; i++) {
+			int local = (int) code.get(i).a;
+			passed.add(local < own.params().size() ? own.params().get(local)
+					: body.locals().get(local - own.params().size()));
+		}
+		int type = -1;
+		int most = 0;
+		for (Map.Entry<Integer, Integer> e : byType.entrySet()) {
+			int candidate = e.getKey();
+			boolean takes = candidate >= types.count()
+					? without.get(candidate)
+							&& types.func(groups.get(candidate - types.count()).calleeType).params().equals(passed)
+					: ladders.stream()
+						.anyMatch(l -> l.calls && l.type == candidate && l.function == code.get(call).a
+								&& l.params == passed.size() + 1);
+			if (takes && e.getValue() > most) {
+				type = candidate;
+				most = e.getValue();
+			}
+		}
+		if (type < 0) {
+			return null;
+		}
+		int from = made - 1;
+		if (from > 0 && code.get(from - 1).op == Instruction.REF_NULL) {
+			from--;
+		}
+		int start = code.get(from).start;
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+		out.write(entry, 0, start);
+		out.write(Instruction.BLOCK);
+		out.write(0x70);
+		if (type < types.count()) {
+			out.write(Instruction.REF_NULL);
+			WasmSections.writeS(out, types.func(type).params().get(0).heap());
+		}
+		out.write(entry, code.get(arguments).start, code.get(call).start - code.get(arguments).start);
+		out.write(entry, code.get(made - 1).start, code.get(made).start - code.get(made - 1).start);
+		calledThroughTable(out, type);
+		out.write(entry, start, entry.length - start);
+		return out.toByteArray();
+	}
+
+	// With the arguments and the key on the stack in a block of a funcref: the function
+	// the key's slot holds, called where it is of the type.
+	private static void calledThroughTable(ByteArrayOutputStream out, int type) {
+		out.write(TABLE_GET);
+		out.write(0x00);
+		out.write(Instruction.GC_PREFIX);
+		out.write(Instruction.BR_ON_CAST_FAIL);
+		out.write(0x01); // from a nullable reference to one that is not
+		out.write(0x00);
+		out.write(0x70);
+		WasmSections.writeS(out, type);
+		out.write(Instruction.RETURN_CALL_REF);
+		WasmSections.writeU(out, type);
+		out.write(Instruction.END);
+		out.write(Instruction.DROP);
 	}
 
 	// The type section with a type a group behind its own: the type its functions had, in
@@ -1622,18 +1780,7 @@ public final class WasmKeyedCallees {
 				}
 				out.write(Instruction.GET_LOCAL);
 				WasmSections.writeU(out, this.keyLocal);
-				out.write(TABLE_GET);
-				out.write(0x00);
-				out.write(Instruction.GC_PREFIX);
-				out.write(Instruction.BR_ON_CAST_FAIL);
-				out.write(0x01); // from a nullable reference to one that is not
-				out.write(0x00);
-				out.write(0x70);
-				WasmSections.writeS(out, this.type);
-				out.write(Instruction.RETURN_CALL_REF);
-				WasmSections.writeU(out, this.type);
-				out.write(Instruction.END);
-				out.write(Instruction.DROP);
+				calledThroughTable(out, this.type);
 			}
 			Instr outermost = this.code.get(this.first);
 			out.write(this.entry, producer.start, outermost.start - producer.start);
