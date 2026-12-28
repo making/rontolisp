@@ -43927,6 +43927,17 @@ cases:
       ((A) #\b "c")
       ((NIL :EOF))
       (T T T)
+  - name: a-package-named-in-lower-case-keeps-its-spelling
+    source: |
+      ;; A package name is a string, kept as written: "low" and "LOW" are two names.
+      (defpackage "low" (:use :cl))
+      (in-package "low")
+      (print (list (package-name *package*) (package-name (symbol-package 'a))
+                   (eq *package* (find-package "low")) (eq (symbol-package 'a) (find-package "low"))
+                   (package-name (find-package :|low|)) (find-package "LOW")))
+      (in-package "CL-USER")
+    expected: |
+      ("low" "low" T T "low" NIL)
 standalone:
   - name: a-format-of-tilde-a-under-a-package-spells-no-qualifier
     source: |
@@ -48916,14 +48927,3 @@ standalone:
       "cl+ssl:make-ssl-client-stream: :hostname is required (the name the server certificate is verified against, and the SNI sent)"
       "cl+ssl:use-certificate-chain-file: client certificates are not supported (rontolisp:tls-upgrade has no client-identity support)"
       "cl+ssl:make-context: :verify-location has no backing here; point the javax.net.ssl.trustStore system properties at your trust store instead (they are re-read on every connection)"
-  - name: a-package-named-in-lower-case-keeps-its-spelling
-    source: |
-      ;; A package name is a string, kept as written: "low" and "LOW" are two names.
-      (defpackage "low" (:use :cl))
-      (in-package "low")
-      (print (list (package-name *package*) (package-name (symbol-package 'a))
-                   (eq *package* (find-package "low")) (eq (symbol-package 'a) (find-package "low"))
-                   (package-name (find-package :|low|)) (find-package "LOW")))
-      (in-package "CL-USER")
-    stdout: |
-      ("low" "low" T T "low" NIL)
