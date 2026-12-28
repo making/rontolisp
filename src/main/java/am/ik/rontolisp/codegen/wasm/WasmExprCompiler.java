@@ -606,13 +606,20 @@ final class WasmExprCompiler {
 		}
 	}
 
+	/**
+	 * Refuses a dotted list where a form stands: the {@code toList()} walks would drop
+	 * its tail, which is meaningful only as data.
+	 * @param form the form
+	 */
+	static void requireProperList(LispCons form) {
+		if (!form.isProperList()) {
+			throw new UnsupportedOperationException("Improper list in call position: " + form.print());
+		}
+	}
+
 	private static void compileConsLocated(LispCons cons, WasmLispCompiler.Ctx ctx, boolean tail) {
 		LispVal head = cons.car();
-		// A dotted tail is only meaningful as data (inside quote); in call position it
-		// would otherwise be silently dropped by the toList() walks below.
-		if (!(head instanceof LispSymbol qhead && LispNames.QUOTE.equals(qhead.name())) && !cons.isProperList()) {
-			throw new UnsupportedOperationException("Improper list in call position: " + cons.print());
-		}
+		requireProperList(cons);
 		if (ctx.asyncResume != null) {
 			// A strict call with an await somewhere in its arguments hoists them into
 			// a let* so the await lands at a spine position (WasmAwaitNormalizer).

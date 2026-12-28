@@ -42,6 +42,7 @@ import am.ik.rontolisp.LispLambda;
 import am.ik.rontolisp.macro.AssignedVariables;
 import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.DynamicClasses;
+import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.GenericFunctions;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -12135,15 +12136,16 @@ public final class LispEvaluator {
 						else {
 							called = null;
 							noteCell = null;
-							// A dotted tail is only meaningful as data (inside quote); in
-							// call position it would otherwise be silently dropped by the
+							// A dotted tail is only meaningful as data (evalQuote) and to
+							// a macro whose lambda list takes one (CLHS 3.4.4); in call
+							// position it would otherwise be silently dropped by the
 							// toList() walks below. The walk also answers the argument
 							// count, so the fall-through function call below allocates
 							// its argument list exactly sized instead of walking again.
 							properLength = head instanceof LispSymbol qs && LispNames.QUOTE.equals(qs.name()) ? 1
 									: cons.properLength();
 							if (properLength < 0) {
-								throw new LispEvalException("Improper list in call position: " + cons.print());
+								refuseDotted(cons);
 							}
 						}
 						LispVal function;
@@ -13127,6 +13129,7 @@ public final class LispEvaluator {
 			case LispNames.ASYNC_LAMBDA_QUALIFIED:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandAsyncLambda);
 			case LispNames.CCASE: {
+				refuseMisshapen(cons);
 				LispVal userPlace = userPlaceExpansion(cons, env);
 				return userPlace != null ? userPlace : LispMacroExpander.expandCcase(cons, this.restartRuntimeLoaded);
 			}
@@ -13296,18 +13299,21 @@ public final class LispEvaluator {
 			case LispNames.PSETF:
 				return modifyMacroExpansion(cons, env, LispMacroExpander::expandPsetf);
 			case LispNames.TYPECASE:
+				refuseMisshapen(cons);
 				ensureAsdfClassesFor(cons);
 				ensureGeomClassesFor(cons);
 				ensureObjcTypesFor(cons);
 				ensureUiopTypesFor(cons);
 				return LispMacroExpander.expandTypecase(cons, this.closRegistry);
 			case LispNames.ETYPECASE:
+				refuseMisshapen(cons);
 				ensureAsdfClassesFor(cons);
 				ensureGeomClassesFor(cons);
 				ensureObjcTypesFor(cons);
 				ensureUiopTypesFor(cons);
 				return LispMacroExpander.expandEtypecase(cons, this.closRegistry);
 			case LispNames.CTYPECASE: {
+				refuseMisshapen(cons);
 				LispVal userPlace = userPlaceExpansion(cons, env);
 				if (userPlace != null) {
 					return userPlace;
@@ -13371,9 +13377,15 @@ public final class LispEvaluator {
 			case LispNames.WITH_STANDARD_IO_SYNTAX:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithStandardIoSyntax);
 			case LispNames.FLET:
-				return expandedPerSite(cons, () -> LispMacroExpander.expandFlet(preExpandLocalMacros(cons, env)));
+				return expandedPerSite(cons, () -> {
+					refuseMisshapen(cons);
+					return LispMacroExpander.expandFlet(preExpandLocalMacros(cons, env));
+				});
 			case LispNames.LABELS:
-				return expandedPerSite(cons, () -> LispMacroExpander.expandLabels(preExpandLocalMacros(cons, env)));
+				return expandedPerSite(cons, () -> {
+					refuseMisshapen(cons);
+					return LispMacroExpander.expandLabels(preExpandLocalMacros(cons, env));
+				});
 			case LispNames.MULTIPLE_VALUE_BIND:
 				return multipleValueConsumerExpansion(cons, env, LispMacroExpander::expandMultipleValueBind);
 			case LispNames.MULTIPLE_VALUE_LIST:
@@ -13852,13 +13864,40 @@ public final class LispEvaluator {
 
 	/**
 	 * Signals the {@code program-error} of a form with a place, a binding, a clause or a
-	 * local definition that is none.
+	 * local definition that is none, or the {@code type-error} of a dotted place.
 	 * @param cons the form
 	 */
-	private static void refuseMisshapen(LispCons cons) {
+	private void refuseMisshapen(LispCons cons) {
 		String misshapen = MacroCallShapes.misshapen(cons);
 		if (misshapen != null) {
 			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, misshapen);
+		}
+		refuseDottedPlaces(cons);
+	}
+
+	private void refuseDottedPlaces(LispCons cons) {
+		if (cons.car() instanceof LispSymbol operator && EvalMacroRows.stores(operator.name())) {
+			AssignedVariables.places(operator.name(), cons.toList()).forEach(this::refuseDottedPlace);
+		}
+	}
+
+	private void refuseDottedPlace(LispVal place) {
+		if (place instanceof LispCons access) {
+			if (!access.isProperList()) {
+				refuseDotted(access);
+			}
+			LispMacroExpander.subplaces(access).forEach(this::refuseDottedPlace);
+		}
+	}
+
+	/**
+	 * Signals the {@code type-error} of a dotted list evaluated as a form, unless a macro
+	 * of the program's heads it.
+	 * @param form the list
+	 */
+	private void refuseDotted(LispCons form) {
+		if (!(form.car() instanceof LispSymbol macro && this.userMacros.containsKey(macro.name()))) {
+			throw OperandTypeException.dottedForm(form);
 		}
 	}
 
@@ -16329,8 +16368,9 @@ public final class LispEvaluator {
 		if (kept != null) {
 			return kept;
 		}
-		ensurePreludeSetfPlacesLoaded(cons);
 		MacroPlaces placed = expandUserMacroPlaces(cons, env);
+		refuseDottedPlaces(placed.form());
+		ensurePreludeSetfPlacesLoaded(cons);
 		RunScope scope = new RunScope(env);
 		LispVal expansion = expandSetf(placed.form(), new UserPlaces(this, scope));
 		if (placed.perScope() || scope.perScope || LispMacroExpander.isSetfFindClassForm(placed.form())) {
@@ -16891,7 +16931,9 @@ public final class LispEvaluator {
 	private LispVal expandMacroCall(String name, UserMacro macro, LispCons form, @Nullable Environment site) {
 		LispVal exposedArgs = macro.expander() != null ? LispNil.INSTANCE : LispTrees.exposeCircles(form.cdr());
 		List<LispVal> args = exposedArgs instanceof LispCons argCons ? argCons.toList() : List.of();
-		if (args.size() < macro.required().size() || (macro.rest() == null && args.size() > macro.required().size())) {
+		LispVal restList = LispTrees.listEnd(exposedArgs);
+		if (args.size() < macro.required().size() || (macro.rest() == null
+				&& (args.size() > macro.required().size() || !(restList instanceof LispNil)))) {
 			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 					"Macro " + name + " expects " + (macro.rest() == null ? String.valueOf(macro.required().size())
 							: "at least " + macro.required().size()) + " arguments, got " + args.size());
@@ -16916,7 +16958,6 @@ public final class LispEvaluator {
 					dynamicParams);
 		}
 		if (macro.rest() != null) {
-			LispVal restList = LispNil.INSTANCE;
 			for (int i = args.size() - 1; i >= macro.required().size(); i--) {
 				restList = new LispCons(args.get(i), restList);
 			}
@@ -19035,6 +19076,9 @@ public final class LispEvaluator {
 	}
 
 	private LispVal evalQuote(LispCons cons) {
+		if (!(cons.cdr() instanceof LispCons datum && datum.cdr() instanceof LispNil) && !cons.isProperList()) {
+			throw OperandTypeException.dottedForm(cons);
+		}
 		LispCons rest = (LispCons) cons.cdr();
 		// Hands the datum back AS IS, and must: at run time a (quote <value>) form is
 		// also how a LIVE value is spliced back into a form for re-evaluation
@@ -19512,19 +19556,19 @@ public final class LispEvaluator {
 				return null;
 			}
 			bindings = LispMacroExpander.normalizeBindingList(bindingsCell.car());
-			if (!(bindings instanceof LispNil) && !(bindings instanceof LispCons)) {
-				refuseMisshapen(cons);
-				return null;
-			}
 			declared = declaredSpecials(bindingsCell.cdr(), false);
-			for (LispVal entry = bindings; entry instanceof LispCons cell; entry = cell.cdr()) {
+			LispVal entry = bindings;
+			for (; entry instanceof LispCons cell; entry = cell.cdr()) {
 				if (!(cell.car() instanceof LispCons pair) || !(pair.car() instanceof LispSymbol name)
-						|| !(pair.cdr() instanceof LispCons)) {
+						|| !(pair.cdr() instanceof LispCons init && init.cdr() instanceof LispNil)) {
 					return null;
 				}
 				if (isSpecial(name) || declared.contains(name.name())) {
 					return null;
 				}
+			}
+			if (!(entry instanceof LispNil)) {
+				return null;
 			}
 			if (cons.car() instanceof LispSymbol head && mayNote(head)) {
 				head.evaluatorNote(new LetNote(this.noteOwner, epoch, cons, bindings, declared));
@@ -19620,6 +19664,7 @@ public final class LispEvaluator {
 	 */
 	private LispVal evalLetIn(LispCons cons, Environment env,
 			@org.jspecify.annotations.Nullable TagbodyLabels tagbodyLabels) {
+		refuseMisshapen(cons);
 		List<LispVal> parts = cons.toList();
 		Environment letEnv = new Environment(env);
 		// parts.get(1) is the bindings list: ((x 1) (y 2)); a bare symbol entry is
@@ -20768,6 +20813,9 @@ public final class LispEvaluator {
 	 * list desugared ({@link #evalLambdaForm}).
 	 */
 	private LambdaLists.Expanded lambdaShape(LispCons cons, @Nullable String functionName) {
+		if (!cons.isProperList()) {
+			throw OperandTypeException.dottedForm(cons);
+		}
 		checkAwaitPlacement(cons);
 		List<LispVal> parts = cons.toList();
 		// No lite return-from rewrite (and no block wrap): CL lambdas establish no

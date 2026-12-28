@@ -298,7 +298,7 @@ final class BodyCompiler {
 			return new CompiledForms.CallClosure(this.ev, form(head, scope, null), arguments(cons, scope), here);
 		}
 		String name = symbol.name();
-		int length = LispNames.QUOTE.equals(name) ? 1 : cons.properLength();
+		int length = cons.properLength();
 		if (length < 0) {
 			// the walk reports the dotted call
 			return pending(cons, scope, here);
@@ -563,9 +563,10 @@ final class BodyCompiler {
 		Set<String> declared = SpecialDeclarations.inScope(bindingsCell.cdr(), false);
 		List<LispSymbol> bound = new ArrayList<>();
 		List<LispVal> inits = new ArrayList<>();
-		for (LispVal entry = bindings; entry instanceof LispCons cell; entry = cell.cdr()) {
+		LispVal entry = bindings;
+		for (; entry instanceof LispCons cell; entry = cell.cdr()) {
 			if (!(cell.car() instanceof LispCons pair) || !(pair.car() instanceof LispSymbol name)
-					|| !(pair.cdr() instanceof LispCons init)) {
+					|| !(pair.cdr() instanceof LispCons init && init.cdr() instanceof LispNil)) {
 				return pending(cons, scope, here);
 			}
 			if (this.ev.isSpecial(name) || declared.contains(name.name())) {
@@ -573,6 +574,9 @@ final class BodyCompiler {
 			}
 			bound.add(name);
 			inits.add(init.car());
+		}
+		if (!(entry instanceof LispNil)) {
+			return pending(cons, scope, here);
 		}
 		List<String> names = new ArrayList<>();
 		boolean distinct = true;

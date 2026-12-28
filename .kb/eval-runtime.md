@@ -647,15 +647,16 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   each row takes its arguments through `%eval-counted` / `%eval-paired`; `_eval`'s own arms and a store in no place go
   to `%eval-malformed`. `quote`, `if` and `return` keep dropping a surplus, as on every backend. Carried only where
   a form of the program's data has a wrong count, one is built with it (`(list 'push x)`), or a form is read at run
-  time (`EvalReferences.Scan.malformed`). Not judged: a form in text a string literal holds, whose names alone are
-  read (`compiler` reads no source).
+  time (`EvalReferences.Scan.malformed`). The text of a literal `read-from-string` is read for its forms
+  (`EvalMacroRows.heldForms`), and each is judged as one of the data.
   - **So is a form of the right count with a place, a binding, a clause, a local definition or an assigned variable that is
     none** (2026-12-27, same case: `(pop 5)`, `(dolist (x) 1)`, `(cond ())`, `(let ((t 1)) 1)`, `(setq 5 6)`).
     `MacroCallShapes.Pieces` says what each operator's are: the interpreter asks it where it expands the form or where an
     arm failed on it (`rawEvaluationFailure`), a row through the predicate of the kind (`%eval-shaped`), and the arms of
     `let`, `cond`, `setq` and `setf` test the piece in hand. They dropped it, or were a null dereference on the JVM and a
-    trap on wasm. Not judged: a lambda list, a surplus init form (`(let ((x 1 2)) x)`), a `go` or `return-from` to nowhere
-    (a `simple-error` everywhere).
+    trap on wasm. A dotted clause, binding `(name value)`, definition or iteration head is none either. Not judged: a lambda
+    list, a surplus init form (`(let ((x 1 2)) x)`), a `go` or `return-from` to nowhere (a `simple-error` everywhere), the
+    name of a definition (`(defun (setf) (x) x)` is a null dereference on the JVM and a trap on wasm).
   - **In code the user-macro walk replaces it by its signal** (`UserMacroExpander.malformedForm`, ahead of every pass that
     walks a form by its shape), so `(defun f () (when))` compiles with a warning and `f` signals, as in SBCL. Before, the
     first such pass failed the compile with its own text. The walk runs in a program that holds one, code or data. A
@@ -667,6 +668,32 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
     and spring-di are the same bytes, and so are 245 of 249 artifacts of the ci-spec programs that evaluate forms. One
     that reads a form of unseen text: 781,802 -> 784,460 / 233,701 -> 234,695 (JVM +8.6 KB of 1.57 MB); a miscounted
     form in the data +1,414 B, a store whose order shows +2,515, one through a `the` +1,409, a `psetf` of places +769.
+- **A dotted list evaluated as a form is a `type-error` of `LIST` whose datum is the tail, nothing evaluated**, reported as
+  `Improper list in call position: FORM` (2026-12-28, the same ci-spec case, `LispEvaluatorTest.evalImproperCallFormSignalsError`).
+  One class for every operator: SBCL 2.2.9 signals it for 194 of 265 such forms, and for 64 the `program-error` of the lambda
+  list of its own macro (`(push . 1)`, `(return 1 . 2)`). Two exceptions: a package directive ([packages.md](packages.md)), and a
+  macro of the program's, a `macrolet`'s or a run-time one, which takes a dotted call its lambda list matches (CLHS 3.4.4), in
+  compiled code too.
+  - `_eval` asks for the tail of a cons form before any arm (`%eval-tail`) and evaluates what `%eval-dotted` answers. Where a
+    macro can take the form, the rows of the built-ins stand behind `(if (%eval-tail form) form ...)`: no row and no arm
+    sees a dotted form.
+  - Gate (`EvalReferences.Scan.holdsDotted`): a form is read at run time, or a dotted list of the data has a head that is an
+    operator or a built-in function, or stands in a form evaluated where it stands and no form binds its head (a
+    destructuring pattern), or calls a function or macro of the program's; `(cons 'f 1)` is one. No other program holds the
+    test or the functions.
+  - A dotted place signals the same condition, but the compiled report names what met the tail (`CDR: The value 1 is not of
+    type LIST`): `storesOutOfOrder` answers true for one, so the rewriting for the ordered store signals and `_eval` holds no
+    test of places.
+  - In code the compilers refuse one with that text, a `quote`, a function body and a `setf` place among them
+    (`JvmLispCompilerTest.compileImproperCallFormFails`). **Trap: `LispCons.rebuiltList` makes a proper list of a dotted
+    original**, so a pass that walks a form by its elements leaves a dotted one as it is
+    (`CrossLambdaExitLowering.transformSpecial`): `(block nil 1 . 2)` compiled without its tail. `(defstruct s a . 1)` still does.
+  - Size, raw / gzip -9: `(print (eval (read)))` 687,564 / 237,940 -> 687,553 / 238,097, ci-spec `eval-defun-then-call` 180,547
+    / 58,706 -> 180,464 / 58,638; the Workers and spring-di are the same bytes. **Trap: `eq` of two values of unknown type is
+    74 B inline where numbers and characters are boxed; `(and (consp a) (eq a b))` is a `ref.eq`.** `(cdr (last x))` is 100 B, a
+    function calling itself on the cdr 26.
+  - Not one answer yet: a dotted lambda list (taken by the interpreter, an `ENDP` type-error compiled) and a dotted call its
+    macro's lambda list does not match (a `program-error` in the interpreter, a type-error compiled).
 - **`apply` is a catalog wrapper** (`BuiltinFunctionWrappers.applyWrapper`, `(f a &rest r)`), so
   `eval` reaches it through the registry like any name and the report says `APPLY expects at least
   2 arguments`; it also made `#'apply` compile. It refuses a last argument that is no proper list

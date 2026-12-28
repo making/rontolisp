@@ -2877,7 +2877,7 @@ public final class PackageResolver {
 			if (clauseCons.properLength() < 0) {
 				throw LispPackageException.notAList(
 						LispNames.DEFPACKAGE + " clause " + option + " must be a proper list",
-						improperTail(clauseCons));
+						LispTrees.listEnd(clauseCons));
 			}
 			List<LispVal> args = clauseCons.toList();
 			switch (option) {
@@ -2907,15 +2907,6 @@ public final class PackageResolver {
 						+ pair[1] + " must be disjoint but have common elements " + common);
 			}
 		}
-	}
-
-	// The value that ends an improper list.
-	private static LispVal improperTail(LispCons cons) {
-		LispVal current = cons;
-		while (current instanceof LispCons cell) {
-			current = cell.cdr();
-		}
-		return current;
 	}
 
 	// The symbol names of one clause (from argument index `from`), keyed by option.
@@ -3744,9 +3735,10 @@ public final class PackageResolver {
 					LispCons.rebuilt(cons, resolveForm(cons.car()), LispCons.rebuilt(defsCell, defs,
 							NamePositions.map(defsCell.cdr(), NamePositions.Kind.LIST, this::resolveForm))));
 		}
-		if (cons.car() instanceof LispSymbol caseOp && (LispNames.CASE.equals(operatorMember(caseOp))
-				|| LispNames.ECASE.equals(operatorMember(caseOp)) || LispNames.CCASE.equals(operatorMember(caseOp)))
-				&& cons.cdr() instanceof LispCons caseRest) {
+		if (cons.car() instanceof LispSymbol caseOp
+				&& (LispNames.CASE.equals(operatorMember(caseOp)) || LispNames.ECASE.equals(operatorMember(caseOp))
+						|| LispNames.CCASE.equals(operatorMember(caseOp)))
+				&& cons.cdr() instanceof LispCons caseRest && cons.isProperList()) {
 			// (case KEYFORM (KEYS body...)...): the KEYS are unevaluated data. A clause
 			// head spelled `quote` is a KEY like any other -- NOT the quote special form
 			// -- so the clause body must still resolve as code (s-sql's
@@ -3762,7 +3754,7 @@ public final class PackageResolver {
 			resolvedParts.add(resolveForm(caseRest.car()));
 			LispVal clauses = caseRest.cdr();
 			while (clauses instanceof LispCons clauseCell) {
-				if (clauseCell.car() instanceof LispCons clauseCons) {
+				if (clauseCell.car() instanceof LispCons clauseCons && clauseCons.isProperList()) {
 					List<LispVal> newClause = new ArrayList<>();
 					LispVal key = clauseCons.car();
 					newClause.add(resolveCaseKeys(key));

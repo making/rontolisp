@@ -19,14 +19,18 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 
@@ -58,9 +62,15 @@ public final class EvalMacroRows {
 
 	private static final String COUNTED = "%EVAL-COUNTED";
 
+	private static final String MISCOUNTED = "%EVAL-MISCOUNTED";
+
 	private static final String SHAPED = "%EVAL-SHAPED";
 
 	private static final String PAIRED = "%EVAL-PAIRED";
+
+	private static final String EXPAND_ONCE = "%EVAL-EXPAND-ONCE";
+
+	private static final String IMPROPER = "%EVAL-IMPROPER";
 
 	private static final String SOFT_PREFIX = "%EVAL-SOFT-";
 
@@ -71,9 +81,9 @@ public final class EvalMacroRows {
 	 */
 	public static final List<String> ENTRIES = List.of(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION,
 			LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA,
-			LispNames.EVAL_MALFORMED, LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_RUN_TIME_MACRO,
-			LispNames.EVAL_MACRO_PLACE, LispNames.EVAL_SETF_FORM, LispNames.EVAL_WRITTEN_SETF, LispNames.EVAL_NO_SETF,
-			LispNames.EVAL_FUNCTION_NAMED);
+			LispNames.EVAL_MALFORMED, LispNames.EVAL_DOTTED, LispNames.EVAL_ORDERED_STORE,
+			LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE, LispNames.EVAL_SETF_FORM,
+			LispNames.EVAL_WRITTEN_SETF, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED);
 
 	private static final Map<String, LispVal> DEFINITIONS = load();
 
@@ -102,6 +112,10 @@ public final class EvalMacroRows {
 
 	/** Those of them that read a second one. */
 	public static final List<String> ARMS_READING_TWO = List.of(LispNames.IF, LispNames.DEFUN);
+
+	/** The operators of {@code _eval}'s own arms that take any number of arguments. */
+	private static final Set<String> VARIADIC_ARMS = Set.of(LispNames.PROGN, LispNames.COND, LispNames.AND,
+			LispNames.OR);
 
 	/** The operators that store in a place, which a call of a macro can be. */
 	private static final Set<String> STORING_OPERATORS = Set.of(LispNames.SETF, LispNames.PSETF, LispNames.PUSH,
@@ -196,6 +210,8 @@ public final class EvalMacroRows {
 	 * special, which a {@code let} around its body then binds
 	 * @param malformed whether a form can have arguments its operator does not take,
 	 * which is then a {@code program-error} ({@link MacroCallShapes})
+	 * @param dotted whether a form can be a dotted list, which is a {@code type-error}
+	 * for every operator but a macro
 	 * @param ordersStores whether a {@code setf} can tell that its value is evaluated
 	 * ahead of the arguments of its place ({@link #storesOutOfOrder})
 	 * @param declaredPlaces whether a form stores in a place inside a {@code the}, whose
@@ -212,9 +228,9 @@ public final class EvalMacroRows {
 	 * @param namesFunctions whether a form can be a {@code function} of what is neither a
 	 * symbol nor a lambda expression ({@link #namesNoSymbol})
 	 */
-	public record Needs(boolean specialLet, boolean specialLambda, boolean malformed, boolean ordersStores,
-			boolean declaredPlaces, boolean writesMacros, boolean restarts, Set<String> storedPlaces,
-			boolean storesAnywhere, boolean definesSetf, boolean namesFunctions) {
+	public record Needs(boolean specialLet, boolean specialLambda, boolean malformed, boolean dotted,
+			boolean ordersStores, boolean declaredPlaces, boolean writesMacros, boolean restarts,
+			Set<String> storedPlaces, boolean storesAnywhere, boolean definesSetf, boolean namesFunctions) {
 
 		private boolean storesIn(String operator) {
 			return this.storesAnywhere || this.storedPlaces.contains(operator);
@@ -293,7 +309,8 @@ public final class EvalMacroRows {
 
 	/**
 	 * Whether evaluating the value of a {@code setf} form ahead of the arguments of its
-	 * place, as {@code _eval} does, can show: CLHS 5.1.1.1 has the arguments first.
+	 * place, as {@code _eval} does, can show: CLHS 5.1.1.1 has the arguments first. A
+	 * dotted place shows too, as the type-error the reordering makes of its arguments.
 	 * @param form the form
 	 * @return whether the order can show
 	 */
@@ -303,6 +320,9 @@ public final class EvalMacroRows {
 		}
 		for (LispVal rest = form.cdr(); rest instanceof LispCons place
 				&& place.cdr() instanceof LispCons value; rest = value.cdr()) {
+			if (isDotted(place.car())) {
+				return true;
+			}
 			LispVal arguments = place.car() instanceof LispCons access ? access.cdr() : LispNil.INSTANCE;
 			boolean valueStores = !LispMacroExpander.storesNothing(value.car());
 			boolean valueVaries = !LispMacroExpander.isOrderFreeConstant(value.car());
@@ -314,6 +334,12 @@ public final class EvalMacroRows {
 			}
 		}
 		return false;
+	}
+
+	/** Whether a place, or one a store into it goes back through, is a dotted list. */
+	private static boolean isDotted(LispVal place) {
+		return place instanceof LispCons access && (!access.isProperList()
+				|| LispMacroExpander.subplaces(access).stream().anyMatch(EvalMacroRows::isDotted));
 	}
 
 	/**
@@ -357,6 +383,30 @@ public final class EvalMacroRows {
 	}
 
 	/**
+	 * Whether {@code name} is a macro or a special operator {@code _eval} runs, by an arm
+	 * or a row.
+	 * @param name a standard operator's name
+	 * @return true for one that is no function
+	 */
+	public static boolean runs(String name) {
+		return ROW_OPERATORS.contains(name) || VARIADIC_ARMS.contains(name) || MacroCallShapes.of(name) != null;
+	}
+
+	/**
+	 * The forms a text the program holds is read as, up to the first that cannot be, each
+	 * a tree ({@link LispTrees#shieldCircles}).
+	 * @param text the text a {@code read-from-string} takes
+	 * @return the forms
+	 */
+	public static List<LispVal> heldForms(String text) {
+		return LispReader.readPrefixFromString(text, Features.INTERPRETER, null)
+			.forms()
+			.stream()
+			.map(LispTrees::shieldCircles)
+			.toList();
+	}
+
+	/**
 	 * Whether a form headed by {@code name} stores in a place, by a row or, for
 	 * {@code setf}, by {@code _eval} itself.
 	 * @param name a standard operator's name
@@ -387,7 +437,8 @@ public final class EvalMacroRows {
 	 */
 	public static boolean defines(String name) {
 		return DEFINITIONS.containsKey(name) || LispNames.EVAL_EXPANSION.equals(name)
-				|| LispNames.EVAL_PLACE_EXPANSION.equals(name) || LispNames.EVAL_GLOBAL_EXPANSION.equals(name);
+				|| LispNames.EVAL_PLACE_EXPANSION.equals(name) || LispNames.EVAL_GLOBAL_EXPANSION.equals(name)
+				|| LispNames.EVAL_DOTTED.equals(name);
 	}
 
 	/**
@@ -436,6 +487,9 @@ public final class EvalMacroRows {
 		if (needs.malformed()) {
 			queue.add(LispNames.EVAL_MALFORMED);
 		}
+		if (needs.dotted()) {
+			queue.add(IMPROPER);
+		}
 		boolean writesExpanders = operators.contains(LispNames.DEFSETF)
 				|| operators.contains(LispNames.DEFINE_SETF_EXPANDER);
 		if (writesExpanders) {
@@ -472,8 +526,13 @@ public final class EvalMacroRows {
 		if (selected.contains(PLACE_PREFIX + LispNames.APPLY) || needs.storesIn(ANY_AREF)) {
 			standIns.putAll(RANK_STAND_INS);
 		}
-		boolean macroPlaces = stores && (!userRows.isEmpty() || selected.contains(LispNames.EVAL_RUN_TIME_MACRO)
-				|| selected.contains(LispNames.EVAL_ROW_MACROLET) || needs.declaredPlaces());
+		boolean macros = !userRows.isEmpty() || selected.contains(LispNames.EVAL_RUN_TIME_MACRO)
+				|| selected.contains(LispNames.EVAL_ROW_MACROLET);
+		if (needs.dotted() && macros) {
+			queue.add(EXPAND_ONCE);
+			drain(queue, selected, quoted);
+		}
+		boolean macroPlaces = stores && (macros || needs.declaredPlaces());
 		if (macroPlaces) {
 			queue.add(LispNames.EVAL_MACRO_PLACE);
 			if (UPDATING_OPERATORS.stream().anyMatch(name -> selected.contains(ROW_PREFIX + name))) {
@@ -525,15 +584,18 @@ public final class EvalMacroRows {
 		}
 		LispVal macroDispatch = null;
 		if (!userRows.isEmpty()) {
-			macroDispatch = expansion(rows, userRows, macroPlaces, needs.malformed());
+			macroDispatch = expansion(rows, userRows, macroPlaces, needs.malformed(), needs.dotted());
 		}
 		else if (!rows.isEmpty()) {
-			forms.add(expansion(rows, userRows, macroPlaces, needs.malformed()));
+			forms.add(expansion(rows, userRows, macroPlaces, needs.malformed(), needs.dotted() && macros));
+		}
+		if (needs.dotted()) {
+			forms.add(dotted(macros, rows));
 		}
 		if (ordersStores || storesValues) {
 			forms.add(orderedStore(ordersStores, macroPlaces && ordersStores, writesExpanders, storesValues));
 		}
-		if (macroPlaces) {
+		if (selected.contains(EXPAND_ONCE)) {
 			forms.add(globalExpansion(selected.contains(LispNames.EVAL_RUN_TIME_MACRO),
 					!rows.isEmpty() || !userRows.isEmpty()));
 		}
@@ -599,29 +661,78 @@ public final class EvalMacroRows {
 
 	/**
 	 * {@code (defun %eval-expansion (op form env) (if (%symbol-is op 'NAME) (row (cdr
-	 * form) env) ... form))}. A chain the compilers turn into a search.
+	 * form) env) ... form))}. A chain the compilers turn into a search. Where a dotted
+	 * form reaches it, asked for a macro's, the rows of the built-ins are behind
+	 * {@code (if (%eval-tail form) form ...)}.
 	 * @param builtIns the definition holding the row of each built-in
 	 * @param macroPlaces whether a place can be a macro call, which the rows that read
 	 * and store one are handed expanded
 	 * @param counted whether the arguments of a built-in are judged
+	 * @param dottedMacros whether a dotted form is asked for a macro's expansion
 	 */
 	private static LispVal expansion(Map<String, String> builtIns, Map<String, String> userRows, boolean macroPlaces,
-			boolean counted) {
+			boolean counted, boolean dottedMacros) {
 		LispSymbol op = new LispSymbol("%EVAL-OP");
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
 		Map<String, String> rows = new LinkedHashMap<>(userRows);
 		builtIns.forEach(rows::putIfAbsent);
-		LispVal chain = LispMacroExpander.nameChain(op, List.copyOf(rows.keySet()), (name) -> {
+		Function<LispSymbol, LispVal> row = name -> {
 			LispVal arguments = counted && !userRows.containsKey(name.name()) ? judgedArguments(name.name(), form)
 					: list(new LispSymbol(LispNames.CDR), form);
 			return list(new LispSymbol(Objects.requireNonNull(rows.get(name.name()))),
 					macroPlaces && UPDATING_OPERATORS.contains(name.name())
 							? list(new LispSymbol(EXPAND_PLACES), arguments, env) : arguments,
 					env);
-		}, form);
+		};
+		LispVal chain;
+		if (dottedMacros) {
+			List<String> others = rows.keySet().stream().filter(name -> !userRows.containsKey(name)).toList();
+			chain = LispMacroExpander.nameChain(op, List.copyOf(userRows.keySet()), row,
+					list(new LispSymbol(LispNames.IF), list(new LispSymbol(LispNames.EVAL_TAIL), form), form,
+							LispMacroExpander.nameChain(op, others, row, form)));
+		}
+		else {
+			chain = LispMacroExpander.nameChain(op, List.copyOf(rows.keySet()), row, form);
+		}
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_EXPANSION), list(op, form, env),
 				chain);
+	}
+
+	/**
+	 * {@link LispNames#EVAL_DOTTED}: what a macro makes of a dotted form of its, the
+	 * answer of a package directive's own check, and the signal of any other form.
+	 * @param macros whether a form can be a call of a macro of the program's or of a form
+	 * it evaluates
+	 * @param rows the definition holding the row of each built-in
+	 */
+	private static LispVal dotted(boolean macros, Map<String, String> rows) {
+		LispSymbol form = new LispSymbol("%EVAL-FORM");
+		LispSymbol env = new LispSymbol("%EVAL-ENV");
+		LispSymbol written = new LispSymbol("%EVAL-WRITTEN");
+		LispVal operator = list(new LispSymbol(LispNames.CAR), form);
+		LispVal body = list(new LispSymbol(IMPROPER), form);
+		if (rows.containsKey(LispNames.IN_PACKAGE)) {
+			body = list(new LispSymbol(LispNames.IF),
+					list(new LispSymbol(LispNames.EQ_GENERAL), operator,
+							list(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.IN_PACKAGE))),
+					list(new LispSymbol(MISCOUNTED), form, new LispString(""), new LispInteger(1),
+							new LispString("a non-list")),
+					body);
+		}
+		String definer = rows.get(LispNames.DEFPACKAGE);
+		if (definer != null) {
+			body = list(new LispSymbol(LispNames.IF),
+					list(new LispSymbol(LispNames.EQ_GENERAL), operator,
+							list(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.DEFPACKAGE))),
+					list(new LispSymbol(definer), list(new LispSymbol(LispNames.CDR), form), env), body);
+		}
+		if (macros) {
+			body = list(new LispSymbol(LispNames.LET),
+					list(list(written, list(new LispSymbol(EXPAND_ONCE), form, env))),
+					list(new LispSymbol(LispNames.IF), isForm(written, form), body, written));
+		}
+		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_DOTTED), list(form, env), body);
 	}
 
 	/**
@@ -693,9 +804,7 @@ public final class EvalMacroRows {
 		LispVal expansion = table ? list(new LispSymbol(LispNames.EVAL_EXPANSION), op, form, env) : form;
 		LispVal body = runTimeMacros ? list(new LispSymbol(LispNames.LET),
 				list(list(written, list(new LispSymbol(LispNames.EVAL_RUN_TIME_MACRO), op, form, env))),
-				list(new LispSymbol(LispNames.IF), list(new LispSymbol(LispNames.EQ_GENERAL), written, form), expansion,
-						written))
-				: expansion;
+				list(new LispSymbol(LispNames.IF), isForm(written, form), expansion, written)) : expansion;
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_GLOBAL_EXPANSION),
 				list(op, form, env), body);
 	}
@@ -712,6 +821,15 @@ public final class EvalMacroRows {
 				(name) -> list(new LispSymbol(PLACE_PREFIX + name.name()), args, value), LispNil.INSTANCE);
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_PLACE_EXPANSION),
 				list(op, args, value), chain);
+	}
+
+	/**
+	 * Whether an expansion is the form itself, a list: asked as a cons, which compares by
+	 * identity alone.
+	 */
+	private static LispVal isForm(LispSymbol expansion, LispSymbol form) {
+		return list(new LispSymbol(LispNames.AND), list(new LispSymbol(LispNames.CONSP), expansion),
+				list(new LispSymbol(LispNames.EQ_GENERAL), expansion, form));
 	}
 
 	private static LispVal list(LispVal... elements) {

@@ -582,15 +582,22 @@ final class JvmExprCompiler {
 		}
 	}
 
+	/**
+	 * Refuses a dotted list where a form stands: the {@code toList()} walks would drop
+	 * its tail, which is meaningful only as data.
+	 * @param form the form
+	 */
+	static void requireProperList(LispCons form) {
+		if (!form.isProperList()) {
+			throw new UnsupportedOperationException("Improper list in call position: " + form.print());
+		}
+	}
+
 	private static void compileConsLocated(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		JvmBodyOutliner.@Nullable Tail tail = ctx.tailBody;
 		ctx.tailBody = null;
 		LispVal head = cons.car();
-		// A dotted tail is only meaningful as data (inside quote); in call position it
-		// would otherwise be silently dropped by the toList() walks below.
-		if (!(head instanceof LispSymbol qhead && LispNames.QUOTE.equals(qhead.name())) && !cons.isProperList()) {
-			throw new UnsupportedOperationException("Improper list in call position: " + cons.print());
-		}
+		requireProperList(cons);
 		if (head instanceof LispSymbol sym) {
 			if (LispNames.RUN_TOP_GROUP.equals(sym.name())) {
 				// A top-level group's forms, run where this thunk body stands: Pass 2b

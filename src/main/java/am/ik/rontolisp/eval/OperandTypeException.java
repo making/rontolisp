@@ -5,6 +5,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -152,6 +153,17 @@ final class OperandTypeException extends LispEvalException {
 	 */
 	static OperandTypeException reported(String report, String operator, LispVal datum, java.util.List<?> type) {
 		return new OperandTypeException(report, datum, OperandTypes.Kind.INTEGER, operator, typeValue(type));
+	}
+
+	/**
+	 * The error of a dotted list evaluated as a form: the atom that ends it is no list.
+	 * No operator's operand, so the built-in seam leaves it as it is.
+	 * @param form the list
+	 * @return the exception to throw
+	 */
+	static OperandTypeException dottedForm(LispCons form) {
+		return new OperandTypeException("Improper list in call position: " + form.print(), LispTrees.listEnd(form),
+				OperandTypes.Kind.LIST, "", null);
 	}
 
 	/**
