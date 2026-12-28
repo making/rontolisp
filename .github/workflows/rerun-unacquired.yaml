@@ -10,6 +10,7 @@ on:
     workflows:
     - Java CI with Maven
     - lispresen native executables
+    - Release
     types:
     - completed
 

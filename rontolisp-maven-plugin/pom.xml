@@ -18,8 +18,8 @@
 		  ../mvnw -f rontolisp-maven-plugin/pom.xml install
 
 		It depends on the rontolisp artifact by coordinates, so a SNAPSHOT build
-		needs `../mvnw install -DskipTests` first. Its version tracks the
-		rontolisp it embeds: the release scripts bump both.
+		needs `../mvnw install -DskipTests` first. Its version is the one of
+		the rontolisp it embeds.
 	-->
 
 	<groupId>am.ik.rontolisp</groupId>

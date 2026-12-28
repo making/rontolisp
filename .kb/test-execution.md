@@ -85,10 +85,10 @@ the shards still save under separate lineages (`wasmtime-modules-*`, `test-e2e` 
 shards install OpenBLAS and the same pinned wasmtime, because each owns classes needing them.
 The module cache accumulates earlier trees' modules through that restore-key and once evicted
 every other cache from the repository's 10 GB budget, so both shards trim the directory to the
-newest 3 GiB before the save, and `native-stubs` does not cache its Rust build. `release` and
-`examples` chain through the native binary's jobs (`native-image` builds, `native-image-verify`
-tests, both `fail-fast: false`, so a failed verify re-runs without a rebuild); both shards run
-on pull requests; `examples` never runs on a PR.
+newest 3 GiB before the save, and `native-stubs` does not cache its Rust build. `exec-jar`,
+`release` and `examples` chain through the native binary's jobs (`native-image` builds,
+`native-image-verify` tests, both `fail-fast: false`, so a failed verify re-runs without a
+rebuild); both shards run on pull requests; `examples` never runs on a PR, nor on a release's tag.
 
 **A runner out of memory leaves no report.** The log ends in `Killed` (the `/bin/sh -c`
 surefire wraps a fork in, its fork SIGKILLed) and, milliseconds later, `The runner has

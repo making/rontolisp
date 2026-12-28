@@ -84,7 +84,7 @@ jobs:
       run: ./mvnw -V --no-transfer-progress -f servlet-httpserver-keyvalue/pom.xml test
 
   # Publishes to Maven Central once the job above passed, on a push and not on a pull
-  # request: a SNAPSHOT to the snapshot repository, a release by a version change only. The
+  # request: a SNAPSHOT to the snapshot repository (a release is release.yaml's). The
   # job is this workflow's own, so the module's move to a repository of its own takes it
   # along; ci.yaml's deploy job is the model (.kb/session-workflow.md, "The deploy job").
   deploy:

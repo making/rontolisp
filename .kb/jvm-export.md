@@ -322,17 +322,17 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     carries** (`CompilerBinary.PUBLISHED`, `compiler-binaries.sha256` in `sha256sum`'s
     lines): `native-image` uploads each binary's digest (`compiler-digest-<asset>`),
     `deploy` waits for `native-image` (any result) and writes them into the plugin through
-    `-Drontolisp.compilerDigests`. The trust is the build's repositories' (checksums,
-    signature), not the release server's, so `binaryReleases` may name a repository
-    manager's proxy of the releases. A plugin built anywhere else carries none and
-    downloads nothing (a named `<binary>` still compiles). The digest is taken once, at
-    download (Java's SHA-256, 252 MB: 1.2-1.5 s at load 60; `sha256sum` 0.7 s), not at each
-    use: the cache is trusted as `~/.m2` is. `.release` notes the file's `sha256` in the
-    place of its build, and a file of another build is no longer kept for that build's
-    plugin (it could not check it). Checked by hand (2026-12-22, `examples/java/yavi`,
-    `engine=binary`, a local server, a plugin packaged with a stand-in's digest): the
-    published file kept and compiling the four executions; one line appended, not run, the
-    JVM compiling, one request for the four.
+    `-Drontolisp.compilerDigests`; a release's `central` job needs all three. The trust is
+    the build's repositories' (checksums, signature), not the release server's, so
+    `binaryReleases` may name a repository manager's proxy of the releases. A plugin built
+    anywhere else carries none and downloads nothing (a named `<binary>` still compiles). The
+    digest is taken once, at download (Java's SHA-256, 252 MB: 1.2-1.5 s at load 60;
+    `sha256sum` 0.7 s), not at each use: the cache is trusted as `~/.m2` is. `.release` notes
+    the file's `sha256` in the place of its build, and a file of another build is no longer
+    kept for that build's plugin (it could not check it). Checked by hand (2026-12-22,
+    `examples/java/yavi`, `engine=binary`, a local server, a plugin packaged with a stand-in's
+    digest): the published file kept and compiling the four executions; one line appended, not
+    run, the JVM compiling, one request for the four.
   - **Not published to Maven Central** (measured 2026-12-22): three binaries are 750 MB a
     deploy (a third of it compressed); the Central Portal takes a bundle of 1 GB, and its
     monthly limits per organisation are set at the 90th percentile of publishers (78 MB of

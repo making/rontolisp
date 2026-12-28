@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+		 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<!--
+		Every project of this repository that Maven Central holds, as one reactor: the
+		release workflow deploys through it, so that a release is one deployment, which
+		Central validates and publishes as a whole or not at all. It is never published
+		itself, and nothing else builds through it: each project has its own build.
+	-->
+
+	<groupId>am.ik.rontolisp</groupId>
+	<artifactId>rontolisp-release</artifactId>
+	<version>0.1.0-SNAPSHOT</version>
+	<packaging>pom</packaging>
+
+	<properties>
+		<maven.install.skip>true</maven.install.skip>
+		<maven.deploy.skip>true</maven.deploy.skip>
+	</properties>
+
+	<modules>
+		<module>../..</module>
+		<module>../../rontolisp-maven-plugin</module>
+		<module>../../rontolisp-java-wit</module>
+		<module>../../rontolisp-java-wasi-config</module>
+		<module>../../rontolisp-java-wasi-blobstore</module>
+		<module>../../rontolisp-java-wasi-keyvalue</module>
+		<module>../../servlet-httpserver</module>
+		<module>../../servlet-httpserver-blobstore</module>
+		<module>../../servlet-httpserver-keyvalue</module>
+		<module>../../servlet-httpserver-spring-boot</module>
+		<module>../../servlet-httpserver-spring-boot-starter-webmvc</module>
+		<module>../../webmvc-fn-lite</module>
+		<module>../../jdbc-postgresql</module>
+		<module>../../jdbc-spin-postgres</module>
+	</modules>
+</project>

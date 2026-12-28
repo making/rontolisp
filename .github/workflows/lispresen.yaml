@@ -2,9 +2,10 @@ name: lispresen native executables
 
 # Builds lispresen as a native executable (`cli.lisp --native`) on each release platform,
 # requires each to render examples/intro.lisp to the golden HTML and PNG, and publishes them
-# on a prerelease of their own, `lispresen-<version>`. rontolisp is not built here: each
-# platform compiles with the rontolisp binary the `<version>` release holds at that moment
-# (ci.yaml publishes it; it carries that platform's --native pair, .kb/native-output.md).
+# on a release of their own, `lispresen-<version>`: a prerelease for the snapshot. rontolisp
+# is not built here: each platform compiles with the rontolisp binary the `<version>` release
+# holds at that moment (ci.yaml publishes the snapshot's, release.yaml a release's; it carries
+# that platform's --native pair, .kb/native-output.md).
 on:
   push:
     branches:
@@ -14,11 +15,15 @@ on:
     - .github/workflows/lispresen.yaml
     - .github/scripts/move-snapshot-tag.sh
   workflow_dispatch: {}
+  # By release.yaml, once the release whose binaries this downloads is out.
+  workflow_call: {}
 
 # One run at a time, never cancelled: a run cancelled while uploading would leave the
-# release with an asset missing. A newer push waits and then publishes over this one.
+# release with an asset missing. A newer push waits and then publishes over this one. A tag's
+# run writes a release of its own, and in a group of its own no push takes its place in the
+# queue.
 concurrency:
-  group: lispresen-release
+  group: lispresen-release${{ github.ref_type == 'tag' && format('-{0}', github.ref_name) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -116,13 +121,15 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: .github/scripts/move-snapshot-tag.sh "$TAG"
-    # make_latest: false, so a lispresen release never takes "Latest" from rontolisp's.
+    # make_latest: false, so a lispresen release never takes "Latest" from rontolisp's. Only the
+    # snapshot names its commit: a release's tag was pushed with it, and GITHUB_TOKEN is refused
+    # a commit whose workflows are not those of develop's tip.
     - name: Create release
       if: steps.tag.outputs.publish != 'false'
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ env.TAG }}
-        target_commitish: ${{ github.sha }}
+        target_commitish: ${{ needs.version.outputs.is_snapshot == 'true' && github.sha || '' }}
         prerelease: ${{ needs.version.outputs.is_snapshot }}
         make_latest: false
         name: ${{ needs.version.outputs.is_snapshot == 'true' && format('lispresen {0} (snapshot)', needs.version.outputs.version) || format('lispresen {0}', needs.version.outputs.version) }}

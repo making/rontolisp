@@ -1,4 +1,4 @@
-# Session workflow: builds outside the reactor, the deploy job, the snapshot tag, long runs, shared `develop`, after-task checks
+# Session workflow: builds outside the reactor, the deploy job, cutting a release, the snapshot tag, long runs, shared `develop`, after-task checks
 
 ## Builds outside the root reactor
 
@@ -128,6 +128,66 @@ not (`cannot read WIT wit/keyvalue.wit beside a file of a jar`) until l35 read a
 --java-snapshots` alone, its pom bringing the container, `rontolisp-java-api` and the Servlet API, compiles
 `examples/java/guestbook` as a component importing `wasi:keyvalue/store@0.2.0-draft2` (2026-11-22, the
 `20261122.093224-1` jar).
+
+## Cutting a release
+
+A release's version is its date in Japan, `YYYYMMDD`, about one a month, and every project goes out
+under it. develop keeps its SNAPSHOT version: a release is a commit on top of one of develop's
+that only its tags reach.
+
+Before the first one, Vault's role `cicd` has to accept a tag's run beside the branches'
+(`bound_claims`, `sub`): `repo:making@106908/rontolisp@1472673073:ref:refs/tags/*`.
+
+1. Pick a commit of develop whose CI is green.
+2. `.github/scripts/cut-release.sh [YYYYMMDD [COMMIT]]` (default: today, `origin/develop`), from any
+   checkout: it writes the commit and the tags `YYYYMMDD` and `lispresen-YYYYMMDD` into the
+   repository, touches no working tree, pushes nothing and prints the push.
+3. Push both tags as printed, with a user's credentials: a tag GITHUB_TOKEN pushes starts no
+   workflow, and more than three tags in one push start none (never `--tags`).
+4. Watch the `Release` run (`gh run list --workflow release.yaml`), two to four hours. Its first job,
+   `check`, fails within a minute where Vault refuses the tag.
+5. A job failed for a reason outside the tree: `gh run rerun <id> --failed`, never the whole run
+   (binaries built again have other digests than the published plugin carries).
+6. The tree is at fault: while `central` has not passed nothing is public, so delete both tags on
+   origin and here, fix develop and cut the same date again. Once it passed the version is
+   final, and the fix is a release of a later date. The script refuses a date whose tags exist.
+7. `release` alone is refused: `gh run download <id> -p 'rontolisp-*'`, `gh release create YYYYMMDD
+   --verify-tag` with the four files, then `gh workflow run lispresen.yaml --ref YYYYMMDD`.
+
+`release.yaml`: `check`, then `ci` (all of `ci.yaml` but what publishes a snapshot) and `modules` (the
+tests of the other twelve projects), then `central`, `release` (the GitHub release, "Latest"),
+`lispresen` (`lispresen.yaml`, which downloads that release's binaries). Nothing else runs on a
+tag, and nothing is published before everything passed.
+
+- **One deployment holds every project of Maven Central**, through the reactor
+  `.github/release/pom.xml`: Central validates and publishes a deployment as a whole, so no
+  release is ever half out. The limits per organisation and month (hard after a grace of 30
+  days) count publish operations too: 7 at the 90th percentile, beside 1,167 files and 78 MB
+  (central.sonatype.org, "Maven Central Publishing Limits", 2026-12-28). A release is one
+  operation, 342 files and 59 MB, 19 of them the exec jar; a deployment a project would be 14
+  operations. The script refuses a reactor that misses a project with the publishing plugin.
+- **The tag's workflows are the ones of its own commit**: nothing older than `release.yaml` can be
+  released, and a fix of a workflow needs a new commit, not a re-run.
+- **A release's job names no `target_commitish`**: GITHUB_TOKEN is refused one whose workflows
+  differ from the default branch's tip (GitHub's REST reference, "Create a release"), and
+  develop moves while the run lasts. With the tag there GitHub ignores it anyway.
+- **A test takes this repository's modules from the checkout.** On a release's commit their version
+  is in no repository yet: a leg that leaves one to the deployed SNAPSHOT passes on develop and
+  fails here. `MavenBuildE2eTest`'s three legs on the checkout's examples pass on a cut commit
+  (2026-12-28).
+- **The assets' names carry no version** (`rontolisp-exec.jar` too), so
+  `releases/latest/download/<asset>` is always the newest release's and no document names a
+  version to edit each month. It answers 404 until the first release, so the install commands
+  still name the snapshot (`.todo/q64`). lispresen's release is never "Latest".
+- What the script rewrites: every pom, and elsewhere `target/rontolisp-<version>-exec.jar` and
+  `am.ik.*:<artifact>:<version>`. The snapshot's own URLs, lispresen's golden deck and what was
+  measured stay.
+- Checked 2026-12-28 without publishing, on a commit the script cut: `-f .github/release/pom.xml
+  -Psign deploy` with a throwaway key against a local stand-in for the Portal, in a network
+  namespace with loopback only (`unshare -rn`): one bundle, each of the 14 projects with its
+  jar, sources, javadoc and pom, every signature and checksum right, every pom with what
+  Central requires; again with every component published, it uploaded nothing and passed
+  (`-DignorePublishedComponents=true`). Not observed: a run on GitHub, Vault, Kagami, Central.
 
 ## The snapshot tag
 

@@ -131,10 +131,11 @@ ETXTBSY while the previous output still runs). No `.wasm` or `.cwasm` touches di
   rebuild) downloads both back (the pair to the same place, newer than its sources so
   nothing rebuilds it; the binary's execute bit restored) and runs `NativeOutputE2eTest`,
   `NativeToolchainTest` and `FetchSpecE2eTest` against the binary (`-Drontolisp.binary`;
-  `required` turns their skips into failures); `release` waits for it and merges the pairs into
+  `required` turns their skips into failures); `exec-jar` waits for it, merges the pairs into
   `rontolisp-native/target/resources` and checks the exec jar lists each `rlrun` and
-  `rlrun-net`. Every platform ships both stubs since 2026-09-25 ("The network runner"). A pull
-  request's binary carries its own pair only; its cross-target tests skip.
+  `rlrun-net`; `release` (a snapshot's; a tag's is `release.yaml`'s) publishes both. Every
+  platform ships both stubs since 2026-09-25 ("The network runner"). A pull request's binary
+  carries its own pair only; its cross-target tests skip.
 - **The crates' notices** (since 2026-11-18): beside each platform's binaries `build.sh` writes
   `runner-notices.txt` (the crates of `rlrun-net`, a superset of `rlrun`'s: what every output
   links) and, with the shim, `shim-notices.txt`, from `cargo tree --locked -e
@@ -153,7 +154,8 @@ ETXTBSY while the previous output still runs). No `.wasm` or `.cwasm` touches di
   release of the pushed commit), compiles `lispresen/cli.lisp --native`, requires
   `lispresen/check.sh --exe` to match the golden deck and image, and publishes
   `lispresen-<os>-<arch>` on the prerelease `lispresen-<version>` (its own tag, moved in place
-  like `release`'s, never "Latest"). Renaming the release assets or its tag breaks it.
+  like `release`'s, never "Latest"); a release's tag runs it last, from `release.yaml`. Renaming
+  the release assets or its tag breaks it.
 - **Cache**: `dlopen` needs a file. The shim is extracted to
   `<cache>/native/<sha256 16 hex>/<lib>` via temp file + atomic move; a file of the right
   size there is reused. `<cache>` = `-Drontolisp.native.cache`, else an absolute

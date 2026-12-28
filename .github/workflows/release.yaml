@@ -1,0 +1,242 @@
+name: Release
+
+# Releases the version a tag YYYYMMDD names: the push of the tags
+# .github/scripts/cut-release.sh made starts it (.kb/session-workflow.md, "Cutting a
+# release"). Everything is built and tested before anything is published, and what cannot be
+# taken back is published at once: every project of Maven Central in one deployment, then
+# the GitHub release with the binaries the Maven plugin names, then lispresen's.
+#
+# Nothing else runs on a tag: snapshots are published by ci.yaml, lispresen.yaml and the
+# modules' own workflows, from develop.
+on:
+  push:
+    tags:
+    - '20[0-9][0-9][01][0-9][0-3][0-9]'
+
+permissions:
+  contents: read
+
+jobs:
+  # What would otherwise stop the release hours later: a tag that is no release commit, and
+  # credentials Vault does not give a tag.
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+    - name: Check the version
+      run: |
+        for pom in .github/release/pom.xml $(sed -n 's|.*<module>\(.*\)</module>.*|.github/release/\1/pom.xml|p' .github/release/pom.xml); do
+          version=$(awk -F '[<>]' '/<version>/ { print $3; exit }' "$pom")
+          [[ $version == "$GITHUB_REF_NAME" ]] \
+            || { echo "::error::$pom is of the version $version, not $GITHUB_REF_NAME"; exit 1; }
+        done
+    - name: Check the credentials
+      uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+      with:
+        exportEnv: false
+        method: jwt
+        url: ${{ secrets.VAULT_ADDR }}
+        role: cicd
+        secrets: |
+          kv/data/cicd/maven_central username | MAVEN_CENTRAL_USERNAME ;
+          kv/data/cicd/gpg passphrase | GPG_PASSPHRASE ;
+
+  # The suite, the native binaries and their verification, the executable jar and the
+  # plugin's tests. ci.yaml publishes nothing on a tag.
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yaml
+    permissions:
+      id-token: write
+      contents: write
+      actions: write
+    secrets: inherit
+
+  # The tests of the projects outside the core's reactor, whose workflows run only on a
+  # change of their own. The plugin's are ci.yaml's.
+  modules:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up JDK 25
+      uses: actions/setup-java@v6
+      with:
+        java-version: '25'
+        distribution: 'liberica'
+        cache: maven
+    - name: Import Secrets
+      id: secrets
+      # Without the URL the build resolves from Maven Central directly.
+      continue-on-error: true
+      uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+      with:
+        method: jwt
+        url: ${{ secrets.VAULT_ADDR }}
+        role: cicd
+        secrets: |
+          kv/data/cicd/kagami url | KAGAMI_URL ;
+    - name: Route Maven Central through Kagami
+      if: steps.secrets.outputs.KAGAMI_URL != ''
+      env:
+        KAGAMI_URL: ${{ steps.secrets.outputs.KAGAMI_URL }}
+      run: |
+        mkdir -p "$HOME/.m2"
+        cat > "$HOME/.m2/settings.xml" <<EOF
+        <settings>
+          <mirrors>
+            <mirror>
+              <id>kagami-central</id>
+              <name>Kagami Maven Central mirror</name>
+              <url>${KAGAMI_URL%/}/artifacts/central</url>
+              <mirrorOf>central</mirrorOf>
+            </mirror>
+          </mirrors>
+        </settings>
+        EOF
+        echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
+    - name: Test
+      run: |
+        ./mvnw -V --no-transfer-progress -f .github/release/pom.xml verify \
+            -pl '!am.ik.rontolisp:rontolisp,!am.ik.rontolisp:rontolisp-maven-plugin'
+
+  central:
+    needs: [ci, modules]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+    # The credentials, the settings and the server ids are those of ci.yaml's deploy job.
+    - name: Import Secrets
+      id: secrets
+      uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+      with:
+        exportToken: true
+        method: jwt
+        url: ${{ secrets.VAULT_ADDR }}
+        role: cicd
+        secrets: |
+          kv/data/cicd/maven_central username | MAVEN_CENTRAL_USERNAME ;
+          kv/data/cicd/maven_central password | MAVEN_CENTRAL_PASSWORD ;
+          kv/data/cicd/kagami url | KAGAMI_URL ;
+          kv/data/cicd/kagami token | KAGAMI_PUBLISH_TOKEN ;
+          kv/data/cicd/gpg secring | GPG_SECRING ;
+          kv/data/cicd/gpg passphrase | GPG_PASSPHRASE ;
+    - name: Set up JDK 25
+      uses: actions/setup-java@v6
+      with:
+        java-version: '25'
+        distribution: 'liberica'
+        cache: maven
+        gpg-private-key: ${{ steps.secrets.outputs.GPG_SECRING }}
+        gpg-passphrase: ${{ steps.secrets.outputs.GPG_PASSPHRASE }}
+    - name: Route Maven Central through Kagami
+      id: kagami
+      env:
+        KAGAMI_URL: ${{ steps.secrets.outputs.KAGAMI_URL }}
+      run: |
+        # An empty URL means publishing, and resolving, directly to Maven Central.
+        if [ -z "${KAGAMI_URL:-}" ]; then
+          echo 'mirrors=[]' >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        printf 'mirrors=[{"id":"kagami-central","name":"Kagami Maven Central mirror","url":"%s/artifacts/central","mirrorOf":"central"}]\n' \
+          "${KAGAMI_URL%/}" >> "$GITHUB_OUTPUT"
+        echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
+    - name: Generates Maven Settings
+      uses: s4u/maven-settings-action@894661b3ddae382f1ae8edbeab60987e08cf0788 # v4.0.0
+      with:
+        mirrors: ${{ steps.kagami.outputs.mirrors }}
+        servers: |
+          [{
+              "id": "sonatype-central",
+              "username": "${{ steps.secrets.outputs.MAVEN_CENTRAL_USERNAME }}",
+              "password": "${{ steps.secrets.outputs.MAVEN_CENTRAL_PASSWORD }}"
+          }, {
+              "id": "kagami",
+              "username": "ci",
+              "password": "${{ steps.secrets.outputs.KAGAMI_PUBLISH_TOKEN }}"
+          }]
+    # The binaries the plugin may download from this release (`CompilerBinary.PUBLISHED`,
+    # .kb/jvm-export.md): none may be missing, as the plugin is published only once.
+    - name: Download the binaries' digests
+      uses: actions/download-artifact@v8
+      with:
+        pattern: compiler-digest-*
+        path: compiler-digests
+        merge-multiple: true
+    - name: Write the digests for the plugin
+      run: |
+        digests="$RUNNER_TEMP/compiler-digests/am/ik/rontolisp/maven/compiler-binaries.sha256"
+        mkdir -p "$(dirname "$digests")"
+        cd compiler-digests
+        cat rontolisp-linux-amd64.sha256 rontolisp-linux-arm64.sha256 rontolisp-darwin-arm64.sha256 > "$digests"
+        cat "$digests"
+    # One deployment holds every project, and Maven Central publishes all of it or, when it
+    # refuses one file, none. A re-run after it was published deploys nothing.
+    - name: Deploy
+      env:
+        # An empty value means publish directly to Maven Central instead of Kagami.
+        KAGAMI_URL: ${{ steps.secrets.outputs.KAGAMI_URL }}
+      run: |
+        # An empty variable would activate the publish-via-kagami profile with an empty
+        # base URL, so remove it instead.
+        if [ -z "${KAGAMI_URL:-}" ]; then
+          unset KAGAMI_URL
+        fi
+        ./mvnw -V --no-transfer-progress -f .github/release/pom.xml -Psign deploy \
+            -DdeploymentName="rontolisp-$GITHUB_REF_NAME" \
+            -DignorePublishedComponents=true \
+            -Drontolisp.compilerDigests="$RUNNER_TEMP/compiler-digests" \
+            -Dgpg.passphrase="$GPG_PASSPHRASE" \
+            -DskipTests
+    - name: Revoke token
+      if: always()
+      run: |
+        curl -X POST -s -H "X-Vault-Token: ${VAULT_TOKEN}" ${{ secrets.VAULT_ADDR }}/v1/auth/token/revoke-self || true
+
+  # The assets' names carry no version, so releases/latest/download/<asset> is the newest
+  # release's. No target_commitish: the tag was pushed with its commit, and GITHUB_TOKEN is
+  # refused a commit whose workflows are not those of develop's tip.
+  release:
+    needs: central
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Download the binaries and the executable jar
+      uses: actions/download-artifact@v8
+      with:
+        pattern: rontolisp-*
+        path: artifacts
+        merge-multiple: true
+    - name: Create release
+      uses: softprops/action-gh-release@v3
+      with:
+        make_latest: true
+        # The published plugin runs no binary of other bytes than this run built.
+        overwrite_files: false
+        fail_on_unmatched_files: true
+        body: |
+          rontolisp ${{ github.ref_name }}: the native binaries, and `rontolisp-exec.jar` for any platform with Java 25. The libraries and the Maven plugin are on [Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp/${{ github.ref_name }}) at the version `${{ github.ref_name }}`; lispresen is the release [lispresen-${{ github.ref_name }}](https://github.com/${{ github.repository }}/releases/tag/lispresen-${{ github.ref_name }}).
+        files: |
+          artifacts/rontolisp-linux-amd64
+          artifacts/rontolisp-linux-arm64
+          artifacts/rontolisp-darwin-arm64
+          artifacts/rontolisp-exec.jar
+
+  # Built with the binaries of the release above.
+  lispresen:
+    needs: release
+    uses: ./.github/workflows/lispresen.yaml
+    permissions:
+      contents: write
+      actions: write

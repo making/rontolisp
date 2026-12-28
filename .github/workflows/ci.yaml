@@ -46,6 +46,8 @@ on:
   # that: runner speed varies by up to 1.4x between runs, which is larger than most of
   # the effects being measured, and `gh run rerun` refuses these runs.
   workflow_dispatch: {}
+  # By release.yaml, on a tag: every job but the ones that publish a snapshot.
+  workflow_call: {}
 jobs:
   # The suite split into two jobs by scope: `test-e2e` runs the
   # `am.ik.rontolisp.e2e.*` classes (subprocess-spawning, wasmtime compiles,
@@ -454,7 +456,7 @@ jobs:
       env:
         RLNATIVE_REQUIRE_QEMU: ${{ runner.os == 'Linux' && '1' || '' }}
       run: ./build.sh --test
-    # The verify job tests against this pair; the release job folds every platform's
+    # The verify job tests against this pair; the exec-jar job folds every platform's
     # pair into the executable jar.
     - name: Upload the --native pair
       uses: actions/upload-artifact@v7
@@ -622,16 +624,15 @@ jobs:
           -Drontolisp.binary="$PWD/target/rontolisp" \
           -Drontolisp.native.required=true \
           test
-  release:
-    # The verify, not only the build: a binary that fails it is not published.
+  # The executable jar a release carries, built once every binary passed its verify: what is
+  # published is made of the artifacts from here on.
+  exec-jar:
     needs: [native-image, native-image-verify]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
-      contents: write
-      # move-snapshot-tag.sh dispatches a run of the tip when a workflow change overtook this one
-      actions: write
+      contents: read
     steps:
     - uses: actions/checkout@v7
     - name: Set up GraalVM 25
@@ -671,22 +672,6 @@ jobs:
         </settings>
         EOF
         echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
-    - name: Extract version
-      id: version
-      run: |
-        VERSION=$(./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout)
-        if [[ "$VERSION" == *-SNAPSHOT ]]; then
-          IS_SNAPSHOT=true
-        else
-          IS_SNAPSHOT=false
-        fi
-        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-        echo "is_snapshot=$IS_SNAPSHOT" >> "$GITHUB_OUTPUT"
-    - name: Download the native binaries
-      uses: actions/download-artifact@v8
-      with:
-        pattern: rontolisp-*
-        path: artifacts
     # Every platform's --native pair goes into the executable jar, which runs on any
     # of them (~11 MB compressed for the three; .kb/native-output.md, "The Java side").
     # The Maven Central jar (the deploy job) carries none.
@@ -700,14 +685,46 @@ jobs:
       run: |
         set -e
         ./mvnw -V --no-transfer-progress -Drontolisp.native.required=true -DskipTests clean package
+        mv target/rontolisp-*-exec.jar target/rontolisp-exec.jar
         for platform in linux-x86_64 linux-aarch64 macos-aarch64; do
           for stub in rlrun rlrun-net runner-notices.txt; do
-            unzip -l target/rontolisp-*-exec.jar | grep -q "am/ik/rontolisp/native/$platform/$stub\$" \
+            unzip -l target/rontolisp-exec.jar | grep -q "am/ik/rontolisp/native/$platform/$stub\$" \
               || { echo "the executable jar has no --native $stub for $platform" >&2; exit 1; }
           done
         done
-        unzip -l target/rontolisp-*-exec.jar | grep -q 'META-INF/THIRD-PARTY-NOTICES.txt$' \
+        unzip -l target/rontolisp-exec.jar | grep -q 'META-INF/THIRD-PARTY-NOTICES.txt$' \
           || { echo "the executable jar has no third-party notices" >&2; exit 1; }
+    - name: Upload the executable JAR
+      uses: actions/upload-artifact@v7
+      with:
+        name: rontolisp-exec-jar
+        path: target/rontolisp-exec.jar
+  # The snapshot's release. A tag's is release.yaml's.
+  release:
+    needs: exec-jar
+    if: github.event_name != 'pull_request' && github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # move-snapshot-tag.sh dispatches a run of the tip when a workflow change overtook this one
+      actions: write
+    steps:
+    - uses: actions/checkout@v7
+    - name: Download the native binaries and the executable JAR
+      uses: actions/download-artifact@v8
+      with:
+        pattern: rontolisp-*
+        path: artifacts
+        merge-multiple: true
+    # The jar goes out under two names: the one the binaries follow, which no version
+    # changes, and the versioned one that links already name.
+    - name: Extract version
+      id: version
+      run: |
+        VERSION=$(awk -F '[<>]' '/<version>/ { print $3; exit }' pom.xml)
+        [[ "$VERSION" == *-SNAPSHOT ]] || { echo "::error::not a snapshot: $VERSION"; exit 1; }
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        cp artifacts/rontolisp-exec.jar "artifacts/rontolisp-$VERSION-exec.jar"
     # Move the snapshot tag onto this commit and leave the release itself alone, so
     # the action below UPDATES it in place (it overwrites the assets) instead of the
     # release being recreated from scratch.
@@ -727,7 +744,6 @@ jobs:
     # of the tip; one older than the tag's commit publishes nothing either (the script).
     - name: Move the snapshot tag to this commit
       id: tag
-      if: steps.version.outputs.is_snapshot == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
       run: .github/scripts/move-snapshot-tag.sh "${{ steps.version.outputs.version }}"
@@ -737,18 +753,19 @@ jobs:
       with:
         tag_name: ${{ steps.version.outputs.version }}
         target_commitish: ${{ github.sha }}
-        prerelease: ${{ steps.version.outputs.is_snapshot }}
-        name: ${{ steps.version.outputs.is_snapshot == 'true' && format('{0} (snapshot)', steps.version.outputs.version) || steps.version.outputs.version }}
+        prerelease: true
+        name: ${{ steps.version.outputs.version }} (snapshot)
         files: |
-          artifacts/rontolisp-linux-amd64/rontolisp-linux-amd64
-          artifacts/rontolisp-linux-arm64/rontolisp-linux-arm64
-          artifacts/rontolisp-darwin-arm64/rontolisp-darwin-arm64
-          target/rontolisp-${{ steps.version.outputs.version }}-exec.jar
+          artifacts/rontolisp-linux-amd64
+          artifacts/rontolisp-linux-arm64
+          artifacts/rontolisp-darwin-arm64
+          artifacts/rontolisp-exec.jar
+          artifacts/rontolisp-${{ steps.version.outputs.version }}-exec.jar
   # Every example in examples/examples.yaml, on every backend it declares. It runs
   # AFTER `release` on purpose: the suite is long and a red example must not hold the
   # binary back -- by the time this starts, the release assets are already published.
-  # `release` is itself guarded on `event_name != 'pull_request'`, so this is skipped
-  # on PRs, which is the accepted trade for that ordering.
+  # `release` is itself skipped on PRs and on a release's tag, so this is too, which is the
+  # accepted trade for that ordering.
   #
   # Nothing ran this suite before: the `test-*` jobs run `clean test`, where no exec jar
   # exists so the class aborts, and `native-image-verify` runs only CiSpecE2eTest -- which is
@@ -931,11 +948,12 @@ jobs:
     - name: Test the plugin
       run: ./mvnw -V --no-transfer-progress -f rontolisp-maven-plugin/pom.xml -Drontolisp.plugin.e2e=true test
 
+  # The snapshots of the core and of the Maven plugin. A tag's version is release.yaml's.
   deploy:
     # native-image for the binaries' digests the plugin carries; a failed build of a
     # binary publishes no digest of it, and holds back no deploy.
     needs: [test-e2e, test-rest, native-image]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.test-e2e.result == 'success' && needs.test-rest.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref_type != 'tag' && needs.test-e2e.result == 'success' && needs.test-rest.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
