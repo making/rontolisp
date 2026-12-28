@@ -396,6 +396,10 @@ public final class FreeVarAnalyzer {
 						case LispNames.PPRINT_LOGICAL_BLOCK ->
 							collectFreeVars(LispMacroExpander.expandPprintLogicalBlock(cons), boundVars, knownFunctions,
 									globals, specialNames, freeVars);
+						// Nor would the object of this one's (object stream ...).
+						case LispNames.PRINT_UNREADABLE_OBJECT ->
+							collectFreeVars(LispMacroExpander.expandPrintUnreadableObject(cons), boundVars,
+									knownFunctions, globals, specialNames, freeVars);
 						// handler-case binds each clause's condition variable; the
 						// default
 						// walk would misread it as a free reference (and the clause type
@@ -831,6 +835,8 @@ public final class FreeVarAnalyzer {
 				// Expand before walking (same reason as collectFreeVars).
 				case LispNames.PPRINT_LOGICAL_BLOCK ->
 					acc.add(reach(LispMacroExpander.expandPprintLogicalBlock(cons), insideLambda, memo));
+				case LispNames.PRINT_UNREADABLE_OBJECT ->
+					acc.add(reach(LispMacroExpander.expandPrintUnreadableObject(cons), insideLambda, memo));
 				// Expand before walking: the restart expansions introduce lambdas
 				// (restart invokers, handler type tests) whose captures of USER
 				// locals the surface form cannot show.

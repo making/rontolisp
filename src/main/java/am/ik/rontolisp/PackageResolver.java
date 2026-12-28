@@ -3726,8 +3726,7 @@ public final class PackageResolver {
 			boolean saved = this.inMacroDefinition;
 			this.inMacroDefinition = true;
 			try {
-				return SourceProvenance.inherit(cons,
-						LispCons.rebuilt(cons, resolveForm(cons.car()), resolveForm(cons.cdr())));
+				return resolveElements(cons, resolveForm(cons.car()));
 			}
 			finally {
 				this.inMacroDefinition = saved;
@@ -3741,13 +3740,14 @@ public final class PackageResolver {
 			this.inMacroDefinition = true;
 			LispVal defs;
 			try {
-				defs = resolveForm(defsCell.car());
+				defs = NamePositions.map(defsCell.car(), NamePositions.Kind.FUNCTIONS, this::resolveForm);
 			}
 			finally {
 				this.inMacroDefinition = saved;
 			}
-			return SourceProvenance.inherit(cons, LispCons.rebuilt(cons, resolveForm(cons.car()),
-					LispCons.rebuilt(defsCell, defs, resolveForm(defsCell.cdr()))));
+			return SourceProvenance.inherit(cons,
+					LispCons.rebuilt(cons, resolveForm(cons.car()), LispCons.rebuilt(defsCell, defs,
+							NamePositions.map(defsCell.cdr(), NamePositions.Kind.LIST, this::resolveForm))));
 		}
 		if (cons.car() instanceof LispSymbol caseOp && (LispNames.CASE.equals(operatorMember(caseOp))
 				|| LispNames.ECASE.equals(operatorMember(caseOp)) || LispNames.CCASE.equals(operatorMember(caseOp)))
@@ -3865,6 +3865,20 @@ public final class PackageResolver {
 				}
 			}
 		}
+		return resolveElements(cons, car);
+	}
+
+	/**
+	 * Resolves the arguments of a form one by one. A list among them that is no form -- a
+	 * lambda list, a binding, a clause -- resolves name by name and form by form: headed
+	 * by a variable named like an operator, it is no form of that operator.
+	 * @param cons the form
+	 * @param car its operator, resolved
+	 * @return the resolved form
+	 */
+	private LispVal resolveElements(LispCons cons, LispVal car) {
+		String operator = cons.car() instanceof LispSymbol head && NamePositions.heldBy(operatorMember(head))
+				? operatorMember(head) : null;
 		// Walk the argument tail ELEMENT-WISE, never re-reading a tail as a form of its
 		// own: a variable named `quote` followed by exactly one argument -- s-sql's
 		// :copy op binds a `quote` group, so its body has (when quote (sql-expand
@@ -3874,8 +3888,11 @@ public final class PackageResolver {
 		boolean changed = car != cons.car();
 		LispVal tail = cons.cdr();
 		while (tail instanceof LispCons tailCons) {
-			LispVal element = resolveForm(tailCons.car());
-			changed |= element != tailCons.car();
+			LispVal part = tailCons.car();
+			LispVal element = operator != null && part instanceof LispCons
+					? NamePositions.map(part, NamePositions.at(operator, cons, rest.size() + 1), this::resolveForm)
+					: resolveForm(part);
+			changed |= element != part;
 			rest.add(element);
 			tail = tailCons.cdr();
 		}
