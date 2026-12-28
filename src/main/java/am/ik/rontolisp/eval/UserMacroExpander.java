@@ -700,12 +700,7 @@ public final class UserMacroExpander {
 			// its template symbols resolve against P) and is kept verbatim for the
 			// compilers' own resolution pass (which tracks the same state itself).
 			if (isPackageDirective(form) && !macroEval.packageResolver().callsOwnFunction(form)) {
-				// One the resolver could not consume -- an export from a package the
-				// program is yet to make -- is a call, which the compile image runs where
-				// it runs any other form of the position: at compile time in a
-				// compile-time eval-when, and in a system it loads.
-				runUnconsumedDirective(resolveTopLevel(form, false), compileTime);
-				emit(form);
+				acceptDirective(form, compileTime);
 				return;
 			}
 			// Resolve through the same resolver so macro CALL SITES match the
@@ -879,13 +874,30 @@ public final class UserMacroExpander {
 
 		private void acceptExpansionMember(LispVal member, boolean compileTime) {
 			if (isPackageDirective(member)) {
-				runUnconsumedDirective(resolveTopLevel(member, false), compileTime);
-				if (!this.shallow) {
-					emit(requalifyShadowedClNames(member, this.macroEval));
-				}
+				acceptDirective(requalifyShadowedClNames(member, this.macroEval), compileTime);
 			}
 			else {
 				acceptExpansion(member, member, member, compileTime, true);
+			}
+		}
+
+		/**
+		 * Takes a package directive, one spelling for this pass's resolver and the
+		 * compilers', which read it in the packages as they are ahead of it: what code
+		 * did to them goes first, and an expansion's directive is spelled before it runs,
+		 * for it may change how the package reads its own operator, as
+		 * {@code (use-package :cl)} does. One the resolver could not consume -- an export
+		 * from a package the program is yet to make -- is a call, which the compile image
+		 * runs where it runs any other form of the position: at compile time in a
+		 * compile-time {@code eval-when}, and in a system it loads.
+		 * @param form the directive as the current package reads it
+		 * @param compileTime whether an {@code eval-when} evaluates it at compile time
+		 */
+		private void acceptDirective(LispVal form, boolean compileTime) {
+			emitPackages();
+			runUnconsumedDirective(resolveTopLevel(form, false), compileTime);
+			if (!this.shallow) {
+				emit(form);
 			}
 		}
 
@@ -1183,10 +1195,12 @@ public final class UserMacroExpander {
 					continue;
 				}
 				// A directive kept at top level makes its package for the compilers'
-				// resolver too: it is no package only this pass saw.
-				boolean keptDirective = loadTime && isPackageDirective(member);
-				if (keptDirective) {
-					notePackages(false);
+				// resolver too: it is no package only this pass saw. Spelled before it
+				// runs, as in acceptDirective.
+				LispVal keptDirective = null;
+				if (loadTime && isPackageDirective(member)) {
+					emitPackages();
+					keptDirective = requalifyShadowedClNames(member, macroEval);
 				}
 				if (evaluated) {
 					evalAtCompileTime(member);
@@ -1197,7 +1211,7 @@ public final class UserMacroExpander {
 				else {
 					registerMacroTimeDefinitions(member, macroEval);
 				}
-				if (keptDirective) {
+				if (keptDirective != null) {
 					notePackages(true);
 				}
 				if (loadTime) {
@@ -1205,7 +1219,7 @@ public final class UserMacroExpander {
 				}
 				this.templateCaptures.clear();
 				if (loadTime && !this.shallow) {
-					emit(emitted(foldMacroFboundp(member, macroEval)));
+					emit(keptDirective != null ? keptDirective : emitted(foldMacroFboundp(member, macroEval)));
 				}
 			}
 		}

@@ -562,7 +562,13 @@ macro pass and the read ahead (`ImplementationNameRead`):
   macro `names` called an undefined function on the compile paths).
 - **The operator is `cl`'s where it is read** (`callsOwnFunction`). A package that shadows or inherits another
   `export`, or uses no `cl`, calls that function, or expands that macro; matched by member name it lost the call.
-  In a datum (`resolveDatum`) a bare operator is `cl`'s.
+  In a datum (`resolveDatum`) a bare operator is `cl`'s, and so is an expansion's.
+- **An expansion's directive has one spelling for both resolvers, made before it runs**
+  (`requalifyShadowedClNames`, `UserMacroExpander.Session.acceptDirective`, `processExpandedEvalWhen`). Read as it
+  stands, its bare `IMPORT` is the package's own where no `cl` is used (cl-reexport under `(:use)`); spelled after
+  it ran, so is the `USE-PACKAGE` of `(use-package :cl)`. What code did to the packages is emitted ahead of it, or
+  the marker holds what the directive does too. `ClReexportE2eTest`,
+  `UserMacroExpanderTest#aPackageDirectiveAMacroExpandsToGovernsTheFormsAfterIt`.
 
 A directive in a `progn` or `eval-when` of the source governs the members after it on the compile paths; SBCL and
 the interpreter read the form whole. ci-spec `use-package`, `unuse-package`, `export-and-unexport`,
@@ -1312,9 +1318,9 @@ cl-environments' computed re-export of every `cl` external (generic-cl's `:mix` 
 - **Mechanism**: `UserMacroExpander.Session` watches the macro-time registry's records
   (`PackageRegistry.modifications`). Changes during a top-level form's directive resolution
   (`resolveTopLevel`) the compilers' resolver makes itself; anything else was code. Each such package
-  goes, as the image holds it then, into an `(%image-packages ROW...)` marker in front of the NEXT
-  emitted form, so the form whose expansion made it can name it; `applyImagePackages` takes the row
-  over, `spellsExternal` included.
+  goes, as the image holds it then (before a directive runs), into an `(%image-packages ROW...)` marker
+  in front of the NEXT emitted form, so the form whose expansion made it can name it;
+  `applyImagePackages` takes the row over, `spellsExternal` included.
 - **The program's `make-package` of it answers it once**: its `%baked-packages%` entry carries a
   trailing `t`; the prelude's `make-package` of that name drops the flag and answers it; a second call
   signals. (In SBCL the fresh image's load runs the library's own `make-package` first.) The
