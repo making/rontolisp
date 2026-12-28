@@ -102,11 +102,12 @@ printed from a package that reads its name as another symbol prints as
 `COMMON-LISP:name`, a `cl-user` symbol outside `cl-user` as
 `COMMON-LISP-USER::name`. Nothing but a keyword is accessible in `KEYWORD`, so
 binding `*package*` to `(find-package :keyword)` prints every other symbol in full.
-Two gaps on the compile paths: a `cl-user` symbol interned under a computed name,
-which no form of the program spells, prints bare under a package that uses `cl`;
-and under a built-in package that only a file loaded by a library makes current
-(Clack's application file), a symbol the package inherits, imports or re-exports
-keeps its qualifier.
+Two gaps on the compile paths. Of the symbols no form of the program spells (interned
+under a computed name, or spelled only in text the program reads), a `cl-user` one
+prints bare under a package that uses `cl`, and one the package imports keeps its
+qualifier. And under a built-in package that only a file loaded by a library makes
+current (Clack's application file), a symbol the package inherits, imports or
+re-exports keeps its qualifier.
 
 ## User-defined packages (`defpackage`)
 

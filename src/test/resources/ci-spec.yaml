@@ -44654,6 +44654,8 @@ standalone:
       (print (eval '(multiple-value-list (values 1 2))))
       (print (eval '(case 1 (1 'one))))
       (print (eval '(prog1 1 2)))
+      (print (eval '(loop for s being the external-symbols of "COMMON-LISP" thereis (eq s 'car))))
+      (print (eval '(loop for s being the present-symbols of "COMMON-LISP" thereis (eq s 'car))))
       ;; The package a form makes current is the printer's, a built-in one too.
       (defun em-show () (prin1-to-string 'uiop:getenv))
       (print (list (eval '(let ((*package* (find-package "UIOP"))) (em-show))) (em-show)))
@@ -44674,6 +44676,8 @@ standalone:
       (1 2)
       ONE
       1
+      T
+      T
       ("GETENV" "UIOP/OS:GETENV")
       (:M 1)
   - name: eval-reaches-what-a-macro-expands-to
@@ -44686,8 +44690,6 @@ standalone:
       (print (eval `(block b (return-from b ,(+ 1 1)))))
       (print (funcall (compile nil '(lambda () (let* ((a 1) (b a)) (dotimes (i 2 b)))))))
       (print (eval '(loop for x across (vector 1 2) collect x)))
-      (print (eval '(loop for s being the external-symbols of "COMMON-LISP" thereis (eq s 'car))))
-      (print (eval '(loop for s being the present-symbols of "COMMON-LISP" thereis (eq s 'car))))
       (print (eval (list 'loop 'for 'x 'in ''(1 2) 'collect 'x)))
       (print (eval '(restart-case (invoke-restart 'r) (r () 1))))
       (print (multiple-value-list (eval '(with-simple-restart (w "x ~a" 1) (invoke-restart 'w)))))
@@ -44696,6 +44698,14 @@ standalone:
       (print (eval '(with-slots (x) em-wa (setf x 2) x)))
       (print (eval '(with-accessors ((a em-wa-x)) em-wa (setf a 3) a)))
       (print (eval '(macrolet ((m () 1)) (m))))
+      ;; The package an in-package makes current is the printer's: no other form here
+      ;; spells the variable.
+      (defpackage :em-lib (:use :cl) (:export #:out))
+      (defpackage :em-app (:use :cl) (:import-from :em-lib #:out))
+      (defun em-show () (print '(em-app::own em-lib:out car mine)))
+      (em-show)
+      (eval '(in-package :em-app))
+      (cl-user::em-show)
     stdout: |
       1
       I
@@ -44704,14 +44714,14 @@ standalone:
       2
       1
       (1 2)
-      T
-      T
       (1 2)
       1
       (NIL T)
       2
       3
       1
+      (EM-APP::OWN EM-LIB:OUT CAR MINE)
+      (OWN OUT CAR COMMON-LISP-USER::MINE)
   - name: eval-reaches-every-standard-name-from-a-form-read-at-run-time
     source: |
       ;; Standalone: no gate can see what these forms name.

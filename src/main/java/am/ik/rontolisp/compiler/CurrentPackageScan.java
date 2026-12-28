@@ -1,5 +1,6 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -8,11 +9,15 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.CurrentPackages;
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SymbolPrintTable;
 import am.ik.rontolisp.macro.CallSiteWalk;
@@ -30,10 +35,11 @@ import am.ik.rontolisp.macro.SymbolCensus;
  * <p>
  * An evaluated form that gives the variable a value spells it: in the program's data, or
  * in the names {@link EvalReferences} quotes for the text the program holds and for the
- * forms it reads. What a {@code compile} or a quoted evaluator reads that pass does not
- * count, so those make any package current too. It leaves out, on purpose, what a spliced
- * system reads and evaluates: that can make a package the program defines current, and a
- * built-in one is missed.
+ * forms it reads. So does an evaluated {@code in-package}, whose literal name is a
+ * literal value ({@link #directives}). What a {@code compile} or a quoted evaluator reads
+ * that pass does not count, so those make any package current too. It leaves out, on
+ * purpose, what a spliced system reads and evaluates: that can make a package the program
+ * defines current, and a built-in one is missed.
  *
  * <p>
  * {@code KEYWORD}, which no registry holds, is then current only in a program that holds
@@ -97,6 +103,46 @@ public final class CurrentPackageScan {
 		return new CurrentPackages(values.named, values.any, !evaluating.isEmpty(),
 				RuntimeNameProducers.anyNameResolvable(census::holds) || RuntimeNameProducers.anySymbolBuilder(census)
 						|| census.holdsMember(ANSWERS_NAMES));
+	}
+
+	/**
+	 * The {@code in-package} forms a program can evaluate out of a datum, for {@link #of}
+	 * to find in its data: each over the name of its package, a string, and the operator
+	 * alone where the datum spells it apart from a literal name, as what builds a form
+	 * does.
+	 * @param datum the datum
+	 * @return the forms
+	 */
+	static List<LispVal> directives(LispVal datum) {
+		List<LispVal> directives = new ArrayList<>();
+		LispTrees.anyDatumNode(datum, node -> {
+			if (node instanceof LispCons cell) {
+				if (isInPackage(cell.car())) {
+					String name = cell.cdr() instanceof LispCons arguments && arguments.cdr() instanceof LispNil
+							? packageName(arguments.car()) : null;
+					directives.add(name == null ? cell.car()
+							: new LispCons(cell.car(), new LispCons(new LispString(name), LispNil.INSTANCE)));
+				}
+				if (isInPackage(cell.cdr())) {
+					directives.add(cell.cdr());
+				}
+			}
+			return false;
+		});
+		return directives;
+	}
+
+	private static @Nullable String packageName(LispVal designator) {
+		return switch (designator) {
+			case LispString string -> string.value();
+			case LispSymbol symbol -> symbol.memberName();
+			default -> null;
+		};
+	}
+
+	private static boolean isInPackage(LispVal value) {
+		return value instanceof LispSymbol symbol
+				&& LispMacroExpander.spellsClName(symbol.name(), LispNames.IN_PACKAGE);
 	}
 
 	// Whether the form's data evaluates what it may read itself.
@@ -164,7 +210,27 @@ public final class CurrentPackageScan {
 
 		private Values(SymbolCensus census) {
 			for (LispVal form : census.formsHolding(0, LispNames.PACKAGE_VAR)) {
-				scan(form);
+				// The value an evaluated in-package gives is the one the form names.
+				if (!LispMacroExpander.isDefunOf(form, LispNames.IN_PACKAGE_RUN_INTERNAL)) {
+					scan(form);
+				}
+			}
+			if (census.holds(LispNames.IN_PACKAGE_RUN_INTERNAL)) {
+				for (LispVal form : census.formsHolding(0, LispNames.IN_PACKAGE)) {
+					if (!ImplementationNames.isInternalDefun(form)) {
+						directives(form).forEach(this::enter);
+					}
+				}
+			}
+		}
+
+		private void enter(LispVal directive) {
+			if (directive instanceof LispCons form && form.cdr() instanceof LispCons arguments
+					&& arguments.car() instanceof LispString name) {
+				this.named.add(PackageRegistry.canonicalBuiltinName(name.value()));
+			}
+			else {
+				this.any = true;
 			}
 		}
 

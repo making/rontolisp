@@ -2158,6 +2158,9 @@ class LispMacroExpanderTest {
 		assertThat(LispMacroExpander.printsUnderAPackage(LispReader.readAllFromString("(setq *package* :APP)")))
 			.isTrue();
 		assertThat(LispMacroExpander.printsUnderAPackage(LispReader.readAllFromString("(print *package*)"))).isTrue();
+		// So does the row of an evaluated in-package, behind which what assigns it comes.
+		assertThat(LispMacroExpander.printsUnderAPackage(LispReader
+			.readAllFromString("(defun %eval-row-in-package (args env) (list '%in-package-run (car args)))"))).isTrue();
 		assertThat(LispMacroExpander.printsUnderAPackage(LispReader.readAllFromString("(setq *package* :CL-USER)")))
 			.isFalse();
 		assertThat(LispMacroExpander.printsUnderAPackage(LispReader.readAllFromString("(print 'x)"))).isFalse();

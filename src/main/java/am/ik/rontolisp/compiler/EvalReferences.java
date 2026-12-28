@@ -66,8 +66,10 @@ import org.jspecify.annotations.Nullable;
  * using the library, and most such definitions are pruned later. Text the program holds
  * is no such form: a {@code read-from-string} of a string literal reads the names the
  * literal spells, and {@code intern}, {@code find-symbol} and {@code make-symbol} of one
- * build that name, so those names count as the program's data ({@link Scan#held}). What
- * {@code uiop} evaluates counts as what {@code eval} does.</li>
+ * build that name, so those names count as the program's data ({@link Scan#held}). The
+ * printer's gates, which no operator or variable answers, find what such a text prints
+ * and makes current quoted beside them: {@code prin1} and its {@code in-package} forms.
+ * What {@code uiop} evaluates counts as what {@code eval} does.</li>
  * <li>A program that can turn a string into a name at run time
  * ({@link RuntimeNameProducers}) references the gated built-ins its strings spell: a
  * string that is the name as {@code intern} takes it, case and all, and each token, case
@@ -382,6 +384,9 @@ public final class EvalReferences {
 					named.add(name);
 				}
 			}
+			if (user.printsHeld) {
+				named.add(LispNames.PRIN1);
+			}
 		}
 		if (operators.isEmpty() && rows.forms().isEmpty() && rows.macroDispatch() == null && named.isEmpty()) {
 			return program;
@@ -390,11 +395,12 @@ public final class EvalReferences {
 		for (String operator : operators) {
 			out.add(form(LispNames.FUNCTION, new LispSymbol(operator)));
 		}
-		if (!named.isEmpty()) {
+		if (!named.isEmpty() || !user.heldDirectives.isEmpty()) {
 			List<LispVal> names = new ArrayList<>();
 			for (String name : named) {
 				names.add(new LispSymbol(name));
 			}
+			names.addAll(user.heldDirectives);
 			out.add(form(LispNames.QUOTE, list(names)));
 		}
 		out.addAll(rows.forms());
@@ -495,6 +501,8 @@ public final class EvalReferences {
 		}
 		if (any || !user.evaluates) {
 			user.held.clear();
+			user.printsHeld = false;
+			user.heldDirectives.clear();
 		}
 		user.spellHeld();
 		return any;
@@ -757,6 +765,15 @@ public final class EvalReferences {
 		 * evaluate comes from text the compile does not read ({@link #readForms}).
 		 */
 		final Set<String> held = new TreeSet<>();
+
+		/**
+		 * Whether a form of such a text prints as {@code prin1} does
+		 * ({@link LispMacroExpander#reachesPrin1FromTheSurface}).
+		 */
+		boolean printsHeld;
+
+		/** The {@link CurrentPackageScan#directives} of the forms of such a text. */
+		final List<LispVal> heldDirectives = new ArrayList<>();
 
 		/** The names the forms of the data headed by a {@link #LET_BINDERS} bind. */
 		final Set<String> boundInData = new TreeSet<>();
@@ -1242,9 +1259,12 @@ public final class EvalReferences {
 		 * name and a keyword are no operator's.
 		 */
 		private void holdTokens(String text) {
-			for (LispVal form : EvalMacroRows.heldForms(text)) {
+			List<LispVal> forms = EvalMacroRows.heldForms(text);
+			this.printsHeld = this.printsHeld || LispMacroExpander.reachesPrin1FromTheSurface(forms);
+			for (LispVal form : forms) {
 				this.dotted = this.dotted || form instanceof LispCons whole && !whole.isProperList();
 				judgeRead(form, true);
+				this.heldDirectives.addAll(CurrentPackageScan.directives(form));
 			}
 			for (String token : text.split(TOKEN_ENDS)) {
 				String upper = token.toUpperCase(Locale.ROOT);
