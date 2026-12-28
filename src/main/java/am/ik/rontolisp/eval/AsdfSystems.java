@@ -2204,8 +2204,8 @@ public final class AsdfSystems {
 		if (parameter instanceof LispString || parameter instanceof LispNil) {
 			return new SourceRegistryCall(false, parameter);
 		}
-		if (parameter instanceof LispCons quoted && quoted.car() instanceof LispSymbol quote
-				&& LispNames.QUOTE.equals(memberName(quote)) && quoted.cdr() instanceof LispCons datum) {
+		if (parameter instanceof LispCons quoted && quoted.car() instanceof LispSymbol quote && LispNames.isQuote(quote)
+				&& quoted.cdr() instanceof LispCons datum) {
 			return new SourceRegistryCall(false, datum.car());
 		}
 		return null;

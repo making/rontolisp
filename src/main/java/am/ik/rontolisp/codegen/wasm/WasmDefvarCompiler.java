@@ -7,6 +7,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.DefvarGuards;
 import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.wasm.Instruction;
@@ -91,8 +92,7 @@ final class WasmDefvarCompiler {
 		}
 		// defvar returns the variable name symbol -- unless the caller is dropping it.
 		if (emitName) {
-			WasmExprCompiler
-				.compileExpr(new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(name, LispNil.INSTANCE)), ctx);
+			WasmExprCompiler.compileExpr(new LispCons(ReaderSymbols.QUOTE, new LispCons(name, LispNil.INSTANCE)), ctx);
 		}
 	}
 

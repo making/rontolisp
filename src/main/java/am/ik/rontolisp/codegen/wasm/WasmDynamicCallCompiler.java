@@ -5,6 +5,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 
@@ -47,8 +48,7 @@ final class WasmDynamicCallCompiler {
 	/** Compiles an unresolved variable reference {@code name} as a late-bound lookup. */
 	static void compileVarRef(String name, WasmLispCompiler.Ctx ctx) {
 		// (quote name): the runtime _eval resolves the variable namespace only
-		LispVal quoteForm = new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(new LispSymbol(name), LispNil.INSTANCE));
+		LispVal quoteForm = new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
 		compileEvalForm(quoteForm, ctx);
 	}
 
@@ -60,7 +60,7 @@ final class WasmDynamicCallCompiler {
 		// '(function name) is passed unevaluated, so quote the whole form
 		LispVal functionForm = new LispCons(new LispSymbol(LispNames.FUNCTION),
 				new LispCons(new LispSymbol(name), LispNil.INSTANCE));
-		LispVal quoteForm = new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(functionForm, LispNil.INSTANCE));
+		LispVal quoteForm = new LispCons(ReaderSymbols.QUOTE, new LispCons(functionForm, LispNil.INSTANCE));
 		compileEvalForm(quoteForm, ctx);
 	}
 

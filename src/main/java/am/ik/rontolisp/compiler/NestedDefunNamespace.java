@@ -14,6 +14,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.MintedName;
+import am.ik.rontolisp.ReaderSymbols;
 
 /**
  * The functions a {@code defun} below the top level defines whose home is the run-time
@@ -114,7 +115,7 @@ public final class NestedDefunNamespace {
 	 * @return the installation form
 	 */
 	public static LispVal install(UncaughtReport.NestedDefun nested) {
-		LispVal quotedName = new LispCons(new LispSymbol(LispNames.QUOTE),
+		LispVal quotedName = new LispCons(ReaderSymbols.QUOTE,
 				new LispCons(new LispSymbol(nested.name()), LispNil.INSTANCE));
 		return new LispCons(new LispSymbol(LispNames.SET_SYMBOL_FUNCTION_INTERNAL),
 				new LispCons(quotedName, new LispCons(nested.lambda(), LispNil.INSTANCE)));

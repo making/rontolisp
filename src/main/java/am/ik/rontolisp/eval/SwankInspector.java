@@ -43,6 +43,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.ReaderSymbols;
 
 /**
  * One editor's inspector, as SWANK's with the {@code swank-fancy-inspector} contrib: a
@@ -365,8 +366,8 @@ public final class SwankInspector {
 	public synchronized String eval(String code) {
 		LispVal form = this.lisp.readResolved(code);
 		LispVal bound = list(new LispSymbol("LET"),
-				list(list(new LispSymbol("*"), list(new LispSymbol(LispNames.QUOTE), current().object)),
-						list(new LispSymbol("-"), list(new LispSymbol(LispNames.QUOTE), form))),
+				list(list(new LispSymbol("*"), list(ReaderSymbols.QUOTE, current().object)),
+						list(new LispSymbol("-"), list(ReaderSymbols.QUOTE, form))),
 				form);
 		return this.lisp.print(this.evaluator.eval(bound));
 	}

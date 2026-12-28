@@ -2356,14 +2356,13 @@ public final class PackageRegistry {
 	/**
 	 * Returns whether the name is {@code cl}'s whatever package reads it, one that uses
 	 * no {@code cl} included: an implementation-internal name, which expansions inject
-	 * into whatever package they run in; a lambda-list keyword, which their lambda lists
-	 * spell; and {@code quote}, the special form to the resolver in every package, so
-	 * that a variable named {@code quote} is one symbol with it.
+	 * into whatever package they run in, or a lambda-list keyword, which their lambda
+	 * lists spell.
 	 * @param name the bare symbol name
 	 * @return whether no package reads the name as a symbol of its own by default
 	 */
 	public static boolean readsClInEveryPackage(String name) {
-		return isClInternal(name) || isClLambdaListKeyword(name) || LispNames.QUOTE.equals(name);
+		return isClInternal(name) || isClLambdaListKeyword(name);
 	}
 
 	/**

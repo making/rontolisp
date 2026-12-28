@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.WrittenPlaces;
@@ -228,8 +229,7 @@ public final class RedefinedDefuns {
 	}
 
 	private static LispVal restore(String name, boolean metaobject) {
-		LispVal quotedName = new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(new LispSymbol(name), LispNil.INSTANCE));
+		LispVal quotedName = new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
 		LispVal restore = new LispCons(new LispSymbol(LispNames.RESTORE_COMPILED_DEFINITION_INTERNAL),
 				new LispCons(quotedName, LispNil.INSTANCE));
 		return NestedDefunRedefinition.unlessMetaobject(name, restore, metaobject);
@@ -249,7 +249,7 @@ public final class RedefinedDefuns {
 		}
 		if (cons.car() instanceof LispSymbol head) {
 			String op = head.unqualifiedName();
-			if (LispNames.isQuote(op) || LispNames.FUNCTION.equals(op)) {
+			if (LispNames.isQuote(head) || LispNames.FUNCTION.equals(op)) {
 				return namesFmakunbound(cons.cdr());
 			}
 			if (WrittenPlaces.of(op, cons).stream().anyMatch(RedefinedDefuns::isComputedPlace)
@@ -297,7 +297,7 @@ public final class RedefinedDefuns {
 		while (node instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head) {
 				String op = head.unqualifiedName();
-				if (LispNames.isQuote(op)) {
+				if (LispNames.isQuote(head)) {
 					return;
 				}
 				collectWrite(op, cons, standardCompile, written, retired);
@@ -349,9 +349,8 @@ public final class RedefinedDefuns {
 	}
 
 	private static @Nullable String literalName(LispVal arg) {
-		return arg instanceof LispCons quote && quote.car() instanceof LispSymbol head
-				&& LispNames.isQuote(head.unqualifiedName()) && quote.cdr() instanceof LispCons datum
-						? functionName(datum.car()) : null;
+		return arg instanceof LispCons quote && quote.car() instanceof LispSymbol head && LispNames.isQuote(head)
+				&& quote.cdr() instanceof LispCons datum ? functionName(datum.car()) : null;
 	}
 
 	private static @Nullable String topLevelDefunName(LispVal form) {

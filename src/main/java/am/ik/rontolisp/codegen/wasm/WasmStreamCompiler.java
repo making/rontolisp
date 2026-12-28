@@ -7,6 +7,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.wasm.Instruction;
 
@@ -97,7 +98,7 @@ final class WasmStreamCompiler {
 	}
 
 	private static LispVal quote(LispVal value) {
-		return list(new LispSymbol(LispNames.QUOTE), value);
+		return list(ReaderSymbols.QUOTE, value);
 	}
 
 	private static LispVal list(LispVal... elements) {

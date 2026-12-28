@@ -11,6 +11,7 @@ import java.util.function.Predicate;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.compiler.EvalReferences;
@@ -746,8 +747,7 @@ public final class UserMacroExpander {
 				LispVal folded = macroEval.foldDeftype(deftype);
 				if (folded != null && deftype.toList().get(1) instanceof LispSymbol typeName) {
 					emit(requalifyShadowedClNames(properList(List.of(new LispSymbol(LispNames.DEFTYPE), typeName,
-							LispNil.INSTANCE, properList(List.of(new LispSymbol(LispNames.QUOTE), folded)))),
-							macroEval));
+							LispNil.INSTANCE, properList(List.of(ReaderSymbols.QUOTE, folded)))), macroEval));
 					// Behind what it was folded to: read in order, the definition as
 					// written is the one that stands.
 					consumedAsRead(form, macroEval);
@@ -1583,7 +1583,7 @@ public final class UserMacroExpander {
 				result
 					.add(requalifyShadowedClNames(
 							properList(List.of(new LispSymbol(LispNames.DEFTYPE), new LispSymbol(name),
-									LispNil.INSTANCE, properList(List.of(new LispSymbol(LispNames.QUOTE), expansion)))),
+									LispNil.INSTANCE, properList(List.of(ReaderSymbols.QUOTE, expansion)))),
 							macroEval));
 			}
 		}
@@ -1671,15 +1671,17 @@ public final class UserMacroExpander {
 	 * own where it uses no {@code cl} -- only a {@code cl} symbol the expansion resolved
 	 * from a {@code cl:} spelling, or before the package took the name, is spelled bare
 	 * there -- or, for a {@code cl-user} symbol a macro of that package names, its own
-	 * symbol of the name. A qualifier may be a nickname of the package's own. A quoted
-	 * datum is walked too, since the compilers' resolution pass resolves its symbols as
-	 * well; an {@code %unspelled-quote} datum is not.
+	 * symbol of the name. {@code cl}'s {@code quote} becomes the reader's own, which
+	 * every pass matches by its bare name. A qualifier may be a nickname of the package's
+	 * own. A quoted datum is walked too, since the compilers' resolution pass resolves
+	 * its symbols as well; an {@code %unspelled-quote} datum is not.
 	 */
 	static LispVal requalifyShadowedClNames(LispVal form, LispEvaluator macroEval) {
 		return LispTrees.rebuildSpine(form, node -> switch (node) {
 			case LispSymbol sym -> {
 				String emitted = macroEval.emittedSpelling(sym);
-				yield emitted.equals(sym.name()) ? sym : new LispSymbol(emitted);
+				yield emitted.equals(sym.name()) ? sym
+						: LispNames.QUOTE.equals(sym.name()) ? ReaderSymbols.QUOTE : new LispSymbol(emitted);
 			}
 			case LispCons cons when cons.car() instanceof LispSymbol op && LispNames.isQuote(op.name())
 					&& !LispNames.QUOTE.equals(op.name()) ->
@@ -2060,7 +2062,7 @@ public final class UserMacroExpander {
 		}
 		// Spelled out: the section's package may have an export of its own.
 		return properList(List.of(new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, LispNames.EXPORT)),
-				properList(List.of(new LispSymbol(LispNames.QUOTE), properList(entries)))));
+				properList(List.of(ReaderSymbols.QUOTE, properList(entries)))));
 	}
 
 	/**
@@ -3043,7 +3045,7 @@ public final class UserMacroExpander {
 			this.macroEval.evalResolved(replay);
 			if (isMethodCombinationDefinition(definition)) {
 				this.replaced.accept(definition);
-				return properList(List.of(new LispSymbol(LispNames.QUOTE), name));
+				return properList(List.of(ReaderSymbols.QUOTE, name));
 			}
 			consumed(replay, this.macroEval);
 			return definition;
@@ -3264,7 +3266,7 @@ public final class UserMacroExpander {
 						&& macroEval.isUserMacro(name.name())) {
 					// A defmacro below the top level registerNestedDefinitions defined:
 					// the form answers its name.
-					return SourceProvenance.inherit(cons, properList(List.of(new LispSymbol(LispNames.QUOTE), name)));
+					return SourceProvenance.inherit(cons, properList(List.of(ReaderSymbols.QUOTE, name)));
 				}
 			}
 			if (!topLevel && isSetfDefinition(cons) && cons.cdr() instanceof LispCons nameCell) {
@@ -3273,8 +3275,7 @@ public final class UserMacroExpander {
 					macroEval.evalResolved(cons);
 					consumed(cons, macroEval);
 				}
-				return SourceProvenance.inherit(cons,
-						properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car())));
+				return SourceProvenance.inherit(cons, properList(List.of(ReaderSymbols.QUOTE, nameCell.car())));
 			}
 			if (LispNames.isQuote(sym.name()) || LispNames.DEFMACRO.equals(sym.name())
 					|| LispNames.DECLARE.equals(sym.name()) || LispNames.DECLAIM.equals(sym.name())
@@ -3679,7 +3680,7 @@ public final class UserMacroExpander {
 						// the fold answers what the interpreter answers -- and a literal
 						// values form is exactly what a consumer's lowering recognizes.
 						return properList(List.of(new LispSymbol(LispNames.VALUES),
-								properList(List.of(new LispSymbol(LispNames.QUOTE), expanded)),
+								properList(List.of(ReaderSymbols.QUOTE, expanded)),
 								expanded == target ? LispNil.INSTANCE : LispTrue.INSTANCE));
 					}
 					return rebuild(cons, parts, 1, macroEval);
@@ -3694,8 +3695,7 @@ public final class UserMacroExpander {
 						List<LispVal> five = macroEval.setfExpansionValues(datum.car(), LispNil.INSTANCE);
 						if (five != null) {
 							List<LispVal> values = new ArrayList<>(List.of(new LispSymbol(LispNames.VALUES)));
-							five.forEach(
-									value -> values.add(properList(List.of(new LispSymbol(LispNames.QUOTE), value))));
+							five.forEach(value -> values.add(properList(List.of(ReaderSymbols.QUOTE, value))));
 							return properList(values);
 						}
 					}

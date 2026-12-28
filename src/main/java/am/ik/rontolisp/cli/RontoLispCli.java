@@ -1156,7 +1156,7 @@ public final class RontoLispCli {
 			if (consumed != null) {
 				LispVal spelled = readsCl ? consumed : PackageResolver.spellingClNames(consumed);
 				LispVal definition = ownPackage ? spellingFramedClUserNames(spelled) : spelled;
-				this.out.println(THE_INTERPRETERS + readBack(definition, readsCl));
+				this.out.println(THE_INTERPRETERS + readBack(definition));
 				continue;
 			}
 			boolean macroTable = macroTables.test(form);
@@ -1166,7 +1166,7 @@ public final class RontoLispCli {
 			if (sharing.defines(form)) {
 				// no form of the program: read where it stands, by every reader
 				LispVal table = readsCl ? form : PackageResolver.spellingClNames(form);
-				this.out.println(readBack(ownPackage ? spellingFramedClUserNames(table) : table, readsCl));
+				this.out.println(readBack(ownPackage ? spellingFramedClUserNames(table) : table));
 				continue;
 			}
 			// A (%struct-definition (defstruct ...)) marker is compile-path bookkeeping
@@ -1205,15 +1205,15 @@ public final class RontoLispCli {
 			LispVal compiled = verbatimCalls ? CurrentPackageIntern.spellingVerbatimCalls(printed,
 					ownPackage ? HOME_SPELLING : BARE_HOME_SPELLING) : printed;
 			if (compiled == printed) {
-				this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + readBack(printed, readsCl));
+				this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + readBack(printed));
 				continue;
 			}
 			// The form holds such a call: a compile reads it spelled verbatim, and the
 			// interpreter, whose own call reads the current package as the source's
 			// did, the form as it stands.
-			this.out.println(NOT_THE_INTERPRETERS + readBack(compiled, readsCl));
+			this.out.println(NOT_THE_INTERPRETERS + readBack(compiled));
 			if (!guarded) {
-				this.out.println(THE_INTERPRETERS + readBack(printed, readsCl));
+				this.out.println(THE_INTERPRETERS + readBack(printed));
 			}
 		}
 		this.out.flush();
@@ -1231,10 +1231,9 @@ public final class RontoLispCli {
 
 	// A form as the reader reads it back: no depth cap, a lone surrogate spelled, and a
 	// node its literal data reaches twice under a #n= label, so shared structure reads
-	// back shared and a circle closes. In a package that reads cl's names otherwise a
-	// (quote 6) the source spells -- a binding, a datum -- prints whole: '6 is cl's.
-	private static String readBack(LispVal form, boolean readsCl) {
-		return RenderCycleGuard.readBack(form::print, ReadBackLabels.of(form), readsCl);
+	// back shared and a circle closes.
+	private static String readBack(LispVal form) {
+		return RenderCycleGuard.readBack(form::print, ReadBackLabels.of(form));
 	}
 
 	// A cl-user symbol whose name has no bare spelling -- the empty name, a name holding

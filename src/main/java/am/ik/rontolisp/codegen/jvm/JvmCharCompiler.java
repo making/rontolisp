@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -173,7 +174,7 @@ final class JvmCharCompiler {
 		// rewritten call is recognisable by its argument no longer reading as nil.
 		LispVal token = op instanceof LispSymbol symbol
 				? new LispCons(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispCons(symbol, LispNil.INSTANCE))
-				: new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(LispNil.INSTANCE, LispNil.INSTANCE));
+				: new LispCons(ReaderSymbols.QUOTE, new LispCons(LispNil.INSTANCE, LispNil.INSTANCE));
 		LispVal tail = new LispCons(token, LispNil.INSTANCE);
 		for (int k = 3; k >= 0; k--) {
 			tail = new LispCons(parts.get(k), tail);

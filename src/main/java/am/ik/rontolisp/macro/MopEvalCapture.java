@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReaderSymbols;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -57,7 +58,7 @@ public final class MopEvalCapture {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				if (LispNames.DEFMETHOD.equals(member)) {
@@ -98,7 +99,7 @@ public final class MopEvalCapture {
 		}
 		if (cons.car() instanceof LispSymbol op) {
 			String member = op.unqualifiedName();
-			if (LispNames.isQuote(member)) {
+			if (LispNames.isQuote(op)) {
 				return form;
 			}
 			if (LispNames.DEFMETHOD.equals(member) && cons.isProperList()) {
@@ -147,7 +148,7 @@ public final class MopEvalCapture {
 				&& LispNames.CLASS_NAME.equals(classNameSym.unqualifiedName())
 				&& eqlForm.toList().get(1) instanceof LispInstance inst && closRegistry.isClassMetaobject(inst)) {
 			return properList(List.of(pair.get(0), properList(List.of(new LispSymbol(LispNames.EQL),
-					properList(List.of(new LispSymbol(LispNames.QUOTE), metaobjectName(inst)))))));
+					properList(List.of(ReaderSymbols.QUOTE, metaobjectName(inst)))))));
 		}
 		return param;
 	}
@@ -155,7 +156,7 @@ public final class MopEvalCapture {
 	// (find-class 'name): the metaobject's static reference in an expression position.
 	private static LispVal findClassForm(LispInstance metaobject) {
 		return properList(List.of(new LispSymbol(LispNames.FIND_CLASS),
-				properList(List.of(new LispSymbol(LispNames.QUOTE), metaobjectName(metaobject)))));
+				properList(List.of(ReaderSymbols.QUOTE, metaobjectName(metaobject)))));
 	}
 
 	// The metaobject's name slot (index 0 of the seeded %obj-ref contract).

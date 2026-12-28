@@ -546,7 +546,7 @@ public final class LispMacroExpander {
 	}
 
 	private static LispVal quoteOf(LispVal datum) {
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), datum));
+		return listToCons(List.of(ReaderSymbols.QUOTE, datum));
 	}
 
 	/** {@code #'(lambda . llAndBody)}. */
@@ -900,15 +900,15 @@ public final class LispMacroExpander {
 	private static LispVal makeCaseEq(LispVal var, LispVal key) {
 		// case keys are compared with eql (the Common Lisp default), so numeric keys
 		// match by value.
-		LispVal quoted = listToCons(List.of(new LispSymbol(LispNames.QUOTE), key));
+		LispVal quoted = listToCons(List.of(ReaderSymbols.QUOTE, key));
 		LispVal test = listToCons(List.of(new LispSymbol(LispNames.EQL), var, quoted));
 		// A bare symbol key is package-qualified by the resolver, while quoted data
 		// (the usual source of the runtime value) is not; symbols compare by name, so
 		// the qualified key alone would never match. Accept the plain spelling too.
 		if (key instanceof LispSymbol keySym && keySym.qualifiedName() != null && !keySym.name().startsWith(":")) {
 			PackageRegistry.QualifiedName qn = keySym.qualifiedName();
-			LispVal plainQuoted = listToCons(List.of(new LispSymbol(LispNames.QUOTE),
-					new LispSymbol(java.util.Objects.requireNonNull(qn).member())));
+			LispVal plainQuoted = listToCons(
+					List.of(ReaderSymbols.QUOTE, new LispSymbol(java.util.Objects.requireNonNull(qn).member())));
 			LispVal plainTest = listToCons(List.of(new LispSymbol(LispNames.EQL), var, plainQuoted));
 			return listToCons(List.of(new LispSymbol(LispNames.OR), test, plainTest));
 		}
@@ -2517,8 +2517,7 @@ public final class LispMacroExpander {
 				// (mapcar #'car (%package-iterator-entries pkg '(:internal :external)))
 				universe = call(LispNames.MAPCAR,
 						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.CAR))),
-						call(LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL, pkg, listToCons(List.of(
-								new LispSymbol(LispNames.QUOTE),
+						call(LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL, pkg, listToCons(List.of(ReaderSymbols.QUOTE,
 								listToCons(List.of(new LispSymbol(":INTERNAL"), new LispSymbol(":EXTERNAL")))))));
 			}
 			else {
@@ -3716,7 +3715,7 @@ public final class LispMacroExpander {
 	/** Builds a {@code (coerce expr 'type)} form. */
 	private static LispVal coerceTo(LispVal expr, String type) {
 		return listToCons(List.of(new LispSymbol(LispNames.COERCE), expr,
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(type)))));
+				listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(type)))));
 	}
 
 	/**
@@ -5214,7 +5213,7 @@ public final class LispMacroExpander {
 								"setf " + LispNames.CLASS_NAME + " expects one argument: " + cons.print());
 					}
 					LispVal slotPlace = listToCons(List.of(new LispSymbol(LispNames.SLOT_VALUE), placeParts.get(1),
-							listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("NAME")))));
+							listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol("NAME")))));
 					yield expandSetf(listToCons(List.of(new LispSymbol(LispNames.SETF), slotPlace, value)),
 							structAccessors, closRegistry);
 				}
@@ -7083,7 +7082,7 @@ public final class LispMacroExpander {
 		LispSymbol args = new LispSymbol("%EVAL-ARGS");
 		LispSymbol value = new LispSymbol("%EVAL-VALUE");
 		LispSymbol function = new LispSymbol("%EVAL-SETF-FN");
-		LispVal quoteSymbol = quoteOf(LispNames.QUOTE);
+		LispVal quoteSymbol = quoteOf(ReaderSymbols.QUOTE);
 		LispVal call = callOf(LispNames.CONS, quoteOf(LispNames.FUNCALL),
 				callOf(LispNames.CONS, callOf(LispNames.LIST, quoteSymbol, function),
 						callOf(LispNames.CONS, callOf(LispNames.LIST, quoteSymbol, value), args)));
@@ -8758,8 +8757,8 @@ public final class LispMacroExpander {
 		LispVal charAt = mvCall(LispNames.CHAR, str, i);
 		LispVal advance = piSetq(i, mvCall(LispNames.ADD, i, new LispInteger(1)));
 		LispVal atWhitespace = mvCall(LispNames.MEMBER, charAt,
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(List.of(new LispChar(' '),
-						new LispChar('\t'), new LispChar('\n'), new LispChar('\r'), new LispChar((char) 12))))));
+				listToCons(List.of(ReaderSymbols.QUOTE, listToCons(List.of(new LispChar(' '), new LispChar('\t'),
+						new LispChar('\n'), new LispChar('\r'), new LispChar((char) 12))))));
 		LispVal pastEnd = mvCall(LispNames.GE, i, end);
 		LispVal skipWhitespace = piDo(mvCall(LispNames.OR, pastEnd, makeNot(atWhitespace)), advance);
 		// (if (< i end) (if (eql c #\+) advance (if (eql c #\-) (sign -1; advance))))
@@ -9382,8 +9381,7 @@ public final class LispMacroExpander {
 			LispVal integerOrNil = listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NULL, count),
 					callOf(LispNames.INTEGERP, count)));
 			LispVal signal = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), count,
-					operator == null ? LispNil.INSTANCE : callOf(LispNames.QUOTE, new LispSymbol(operator)),
-					callOf(LispNames.QUOTE, new LispSymbol("INTEGER"))));
+					operator == null ? LispNil.INSTANCE : quoteOf(operator), quoteOf("INTEGER")));
 			return makeIf(integerOrNil, LispNil.INSTANCE, signal);
 		}
 
@@ -11966,7 +11964,7 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		LispSymbol n = new LispSymbol("__ckc");
 		return makeLet(n.name(), parts.get(1), countOrTypeError(n, parts.get(2),
-				callOf(LispNames.QUOTE, listToCons(List.of(new LispSymbol("INTEGER"), new LispInteger(0))))));
+				quoteOf(listToCons(List.of(new LispSymbol("INTEGER"), new LispInteger(0))))));
 	}
 
 	/**
@@ -12342,7 +12340,7 @@ public final class LispMacroExpander {
 				openGetf(plist, LispNames.DIRECTION_KEYWORD, new LispSymbol(LispNames.INPUT_KEYWORD)),
 				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD),
 				openGetf(plist, LispNames.ELEMENT_TYPE_KEYWORD,
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.CHARACTER_TYPE)))),
+						listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(LispNames.CHARACTER_TYPE)))),
 				new LispSymbol(":IF-EXISTS"), openGetf(plist, ":IF-EXISTS", new LispSymbol(":SUPERSEDE")),
 				new LispSymbol(":IF-DOES-NOT-EXIST"),
 				// CL's default depends on the DIRECTION and :if-exists: an output open
@@ -12369,7 +12367,7 @@ public final class LispMacroExpander {
 				new LispSymbol(LispNames.AND), creates,
 				listToCons(List.of(new LispSymbol(LispNames.NOT), listToCons(List.of(new LispSymbol(LispNames.MEMBER),
 						openGetf(plist, ":IF-EXISTS", new LispSymbol(":SUPERSEDE")),
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE),
+						listToCons(List.of(ReaderSymbols.QUOTE,
 								listToCons(List.of(new LispSymbol(":APPEND"), new LispSymbol(":OVERWRITE"))))))))))),
 				new LispSymbol(":CREATE"), new LispSymbol(":ERROR")));
 		if (!admission.probe()) {
@@ -13087,7 +13085,7 @@ public final class LispMacroExpander {
 	 * {@link #literalElementType}'s octet spellings.
 	 */
 	private static LispVal binaryElementTypeTest(LispVal var) {
-		LispVal unsized = listToCons(List.of(new LispSymbol(LispNames.QUOTE),
+		LispVal unsized = listToCons(List.of(ReaderSymbols.QUOTE,
 				listToCons(List.of(new LispSymbol(LispNames.UNSIGNED_BYTE), new LispSymbol("*")))));
 		return listToCons(List.of(new LispSymbol(LispNames.OR), eqQuotedSymbol(var, LispNames.UNSIGNED_BYTE),
 				listToCons(List.of(new LispSymbol(LispNames.EQUAL), var, unsignedByte8Literal())),
@@ -13100,7 +13098,7 @@ public final class LispMacroExpander {
 
 	private static LispVal eqQuotedSymbol(LispVal var, String name) {
 		return listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL), var,
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(name)))));
+				listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(name)))));
 	}
 
 	/**
@@ -14008,7 +14006,7 @@ public final class LispMacroExpander {
 		LispVal operator = quoteOf(LispNames.GET_OUTPUT_STREAM_STRING);
 		LispVal refusal = makeIf(callOf(LispNames.STREAMP, stream),
 				listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), stream, operator,
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), stringOutputStreamType())))),
+						listToCons(List.of(ReaderSymbols.QUOTE, stringOutputStreamType())))),
 				listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), stream, operator,
 						quoteOf("STREAM"))));
 		// A closed string output stream keeps its kind but has nothing left to answer
@@ -14962,7 +14960,7 @@ public final class LispMacroExpander {
 	 * every backend has always compiled, byte for byte.
 	 */
 	private static LispVal elementTypeLiteral(StreamElementType elementType) {
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), elementType.spec()));
+		return listToCons(List.of(ReaderSymbols.QUOTE, elementType.spec()));
 	}
 
 	/**
@@ -15501,7 +15499,7 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal unsignedByte8Literal() {
 		LispVal spec = listToCons(List.of(new LispSymbol(LispNames.UNSIGNED_BYTE), new LispInteger(8)));
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), spec));
+		return listToCons(List.of(ReaderSymbols.QUOTE, spec));
 	}
 
 	/**
@@ -16599,7 +16597,7 @@ public final class LispMacroExpander {
 		}
 		LispSymbol c = new LispSymbol("__cp");
 		LispVal quoteForm = fmtCall(LispNames.AND, callOf(LispNames.CONSP, c),
-				fmtCall(LispNames.EQ_GENERAL, callOf(LispNames.CAR, c), quoteOf(LispNames.QUOTE)));
+				fmtCall(LispNames.EQ_GENERAL, callOf(LispNames.CAR, c), quoteOf(ReaderSymbols.QUOTE)));
 		List<LispVal> tests = new java.util.ArrayList<>(
 				List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NUMBERP, c), callOf(LispNames.STRINGP, c),
 						callOf(LispNames.CHARACTERP, c), callOf(LispNames.KEYWORDP, c),
@@ -16725,7 +16723,7 @@ public final class LispMacroExpander {
 
 	/** Builds a {@code (quote name)} form for the given symbol name. */
 	private static LispVal quoteOf(String name) {
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(name)));
+		return listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(name)));
 	}
 
 	/**
@@ -16743,7 +16741,7 @@ public final class LispMacroExpander {
 
 	/** Builds a {@code (quote value)} form around an already-built datum. */
 	private static LispVal quotedValue(LispVal value) {
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), value));
+		return listToCons(List.of(ReaderSymbols.QUOTE, value));
 	}
 
 	/**
@@ -19647,7 +19645,7 @@ public final class LispMacroExpander {
 					columns || standardColumn));
 			out.add(listToCons(
 					List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_ACCESS_TABLE_INTERNAL),
-							listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(table))))));
+							listToCons(List.of(ReaderSymbols.QUOTE, listToCons(table))))));
 			boolean uses = served.stream().anyMatch(name -> !requireRow(rows, name).uses().isEmpty());
 			out.addAll(
 					LispReader.readAllFromString(
@@ -19830,7 +19828,7 @@ public final class LispMacroExpander {
 	private static LispVal quotedKeywords(java.util.Collection<String> names) {
 		List<LispVal> keywords = new java.util.ArrayList<>();
 		names.forEach(name -> keywords.add(new LispSymbol(":" + name)));
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(keywords)));
+		return listToCons(List.of(ReaderSymbols.QUOTE, consList(keywords)));
 	}
 
 	/**
@@ -20624,7 +20622,7 @@ public final class LispMacroExpander {
 		List<LispVal> entries = new java.util.ArrayList<>(table.size());
 		table.forEach((designator, canonical) -> entries
 			.add(new LispCons(new LispString(designator), new LispSymbol(":" + canonical))));
-		LispVal quotedTable = listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(entries)));
+		LispVal quotedTable = listToCons(List.of(ReaderSymbols.QUOTE, listToCons(entries)));
 		LispVal lookup = listToCons(List.of(new LispSymbol(LispNames.ASSOC), key, quotedTable, new LispSymbol(":TEST"),
 				listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))));
 		return listToCons(List.of(new LispSymbol(LispNames.CDR), lookup));
@@ -20738,7 +20736,7 @@ public final class LispMacroExpander {
 		LispVal lookup = listToCons(List
 			.of(new LispSymbol(LispNames.CDR), listToCons(List.of(new LispSymbol(LispNames.ASSOC),
 					listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), packageVar)),
-					listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))), new LispSymbol(":TEST"),
+					listToCons(List.of(ReaderSymbols.QUOTE, listToCons(rows))), new LispSymbol(":TEST"),
 					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))))));
 		// The wrapper of a query no form spells is compiled without the prelude's signal.
 		LispVal signal = definedFunction.test(LispNames.NO_SUCH_PACKAGE_INTERNAL)
@@ -20982,7 +20980,7 @@ public final class LispMacroExpander {
 			}
 			entries.add(listToCons(entry));
 		}
-		LispVal table = listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(entries)));
+		LispVal table = listToCons(List.of(ReaderSymbols.QUOTE, consList(entries)));
 		LispVal defvar = listToCons(
 				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_PACKAGES_INTERNAL), table));
 		List<LispVal> out = new java.util.ArrayList<>(program.size() + 2);
@@ -20995,7 +20993,7 @@ public final class LispMacroExpander {
 			}
 			out.add(listToCons(
 					List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.PROGRAM_PACKAGES_INTERNAL),
-							listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(names))))));
+							listToCons(List.of(ReaderSymbols.QUOTE, consList(names))))));
 		}
 		// symbol-package's splice of the standard names gives way to cl's row.
 		boolean row = columns.externals(STANDARD_PACKAGE_ROW)
@@ -21323,11 +21321,11 @@ public final class LispMacroExpander {
 
 	/**
 	 * What a name in none of the program's {@code cl-user} symbols prints in front where
-	 * a package using no {@code cl} can be current. {@code quote} and the lambda-list
-	 * keywords are {@code cl}'s in every package a read can make current, which
-	 * {@code KEYWORD} is not. A name the program does not spell is told a standard one by
-	 * the table of them, else by {@code cl}'s externals where the run-time packages
-	 * brought them. With neither it prints bare.
+	 * a package using no {@code cl} can be current. The lambda-list keywords are
+	 * {@code cl}'s in every package a read can make current, which {@code KEYWORD} is
+	 * not. A name the program does not spell is told a standard one by the table of them,
+	 * else by {@code cl}'s externals where the run-time packages brought them. With
+	 * neither it prints bare.
 	 */
 	private static LispVal standardPrefix(am.ik.rontolisp.SymbolPrintTable table, LispSymbol nameVar, LispSymbol curVar,
 			LispVal stringEq, boolean namesTable, boolean externals) {
@@ -21336,7 +21334,6 @@ public final class LispMacroExpander {
 		boolean others = table.runtimePackages() || table.noClPackages().size() > (keyword ? 1 : 0);
 		boolean everyName = namesTable || externals;
 		List<String> everywhere = new java.util.ArrayList<>(am.ik.rontolisp.ClConstants.LAMBDA_LIST_KEYWORD_NAMES);
-		everywhere.add(LispNames.QUOTE);
 		List<String> spelled = new java.util.ArrayList<>(table.standardSymbols());
 		if (!everyName) {
 			everywhere.retainAll(spelled);
@@ -21481,7 +21478,7 @@ public final class LispMacroExpander {
 		for (String name : reversed) {
 			list = new LispCons(new LispSymbol(":" + name), list);
 		}
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), list));
+		return listToCons(List.of(ReaderSymbols.QUOTE, list));
 	}
 
 	/** The package-to-USERS table: the inverse of the package-to-use-list one. */
@@ -23132,8 +23129,7 @@ public final class LispMacroExpander {
 	 * @return the checked form
 	 */
 	static LispVal checkListOf(LispVal form, String operator) {
-		return listToCons(List.of(new LispSymbol(LispNames.CHECK_LIST_INTERNAL), form,
-				callOf(LispNames.QUOTE, new LispSymbol(operator))));
+		return listToCons(List.of(new LispSymbol(LispNames.CHECK_LIST_INTERNAL), form, quoteOf(operator)));
 	}
 
 	/**
@@ -23157,8 +23153,7 @@ public final class LispMacroExpander {
 	 */
 	static LispVal sequenceTypeErrorOf(LispVal form, @Nullable String operator) {
 		return listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), form,
-				operator == null ? LispNil.INSTANCE : callOf(LispNames.QUOTE, new LispSymbol(operator)),
-				callOf(LispNames.QUOTE, new LispSymbol("SEQUENCE"))));
+				operator == null ? LispNil.INSTANCE : quoteOf(operator), quoteOf("SEQUENCE")));
 	}
 
 	/**
@@ -23178,7 +23173,7 @@ public final class LispMacroExpander {
 			return form;
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.CHECK_SEQUENCE_INTERNAL), form,
-				operator == null ? LispNil.INSTANCE : callOf(LispNames.QUOTE, new LispSymbol(operator))));
+				operator == null ? LispNil.INSTANCE : quoteOf(operator)));
 	}
 
 	/**
@@ -23250,8 +23245,8 @@ public final class LispMacroExpander {
 		LispSymbol v = new LispSymbol("__sqc");
 		LispVal sequencep = listToCons(
 				List.of(new LispSymbol(LispNames.OR), callOf(LispNames.LISTP, v), callOf(LispNames.VECTORP, v)));
-		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), v, parts.get(2),
-				callOf(LispNames.QUOTE, new LispSymbol("SEQUENCE"))));
+		LispVal signal = listToCons(
+				List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), v, parts.get(2), quoteOf("SEQUENCE")));
 		return makeLet(v.name(), parts.get(1), makeIf(sequencep, v, signal));
 	}
 
@@ -23278,8 +23273,8 @@ public final class LispMacroExpander {
 		LispSymbol op = new LispSymbol("%csr_op");
 		LispVal sequencep = listToCons(
 				List.of(new LispSymbol(LispNames.OR), callOf(LispNames.LISTP, x), callOf(LispNames.VECTORP, x)));
-		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), x, op,
-				callOf(LispNames.QUOTE, new LispSymbol("SEQUENCE"))));
+		LispVal signal = listToCons(
+				List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), x, op, quoteOf("SEQUENCE")));
 		LispVal lambda = listToCons(
 				List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(x, op)), makeIf(sequencep, x, signal)));
 		return listToCons(
@@ -23433,9 +23428,8 @@ public final class LispMacroExpander {
 	private static final String CHECK_STREAM_DESIGNATOR_VAR = "%cst_d";
 
 	private static LispVal notAStream() {
-		return listToCons(
-				List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), new LispSymbol(CHECK_STREAM_VALUE_VAR),
-						new LispSymbol(CHECK_STREAM_OPERATOR_VAR), callOf(LispNames.QUOTE, new LispSymbol("STREAM"))));
+		return listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL),
+				new LispSymbol(CHECK_STREAM_VALUE_VAR), new LispSymbol(CHECK_STREAM_OPERATOR_VAR), quoteOf("STREAM")));
 	}
 
 	private static LispVal directionRefusal(LispSymbol stream, LispSymbol operator, String predicate,
@@ -23445,7 +23439,7 @@ public final class LispMacroExpander {
 					new LispString("The value #<STREAM> is not of type (SATISFIES " + predicate + ")"));
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), stream, operator,
-				callOf(LispNames.QUOTE, listToCons(List.of(new LispSymbol("SATISFIES"), new LispSymbol(predicate))))));
+				quoteOf(listToCons(List.of(new LispSymbol("SATISFIES"), new LispSymbol(predicate))))));
 	}
 
 	private static LispVal checkStreamDefinition(LispVal lambdaList, LispVal body) {
@@ -24486,7 +24480,7 @@ public final class LispMacroExpander {
 		List<LispVal> contents = new java.util.ArrayList<>();
 		contents.add(new LispSymbol(LispNames.LIST));
 		contents.addAll(values);
-		LispVal elementType = listToCons(List.of(new LispSymbol(LispNames.QUOTE),
+		LispVal elementType = listToCons(List.of(ReaderSymbols.QUOTE,
 				listToCons(List.of(new LispSymbol(LispNames.UNSIGNED_BYTE), new LispInteger(elementBits)))));
 		return listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY), new LispInteger(values.size()),
 				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD), elementType,
@@ -26518,7 +26512,7 @@ public final class LispMacroExpander {
 
 	/** Builds a {@code (quote datum)} form around an arbitrary value. */
 	private static LispVal quotedData(LispVal datum) {
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), datum));
+		return listToCons(List.of(ReaderSymbols.QUOTE, datum));
 	}
 
 	/**
@@ -29240,7 +29234,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				if (cons.isProperList() && writesRuntimeSlotPlace(member, cons.toList(), closRegistry)) {
@@ -29313,7 +29307,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				if ((LispNames.SLOT_VALUE.equals(member) || LispNames.SLOT_BOUNDP.equals(member))
@@ -30493,7 +30487,7 @@ public final class LispMacroExpander {
 	 */
 	private static boolean holdsInstance(LispVal form) {
 		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.memberName())) {
+			if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head)) {
 				// The quoted datum is data, not code: its symbols name no variable.
 				return cons.cdr() instanceof LispCons datum && holdsInstanceLiteral(datum.car());
 			}
@@ -31409,7 +31403,7 @@ public final class LispMacroExpander {
 					throw new IllegalArgumentException(
 							LispNames.WITH_SLOTS + " expects slot names or (var slot) pairs: " + cons.print());
 				}
-				LispVal quotedSlot = listToCons(List.of(new LispSymbol(LispNames.QUOTE), slot));
+				LispVal quotedSlot = listToCons(List.of(ReaderSymbols.QUOTE, slot));
 				LispVal read = listToCons(List.of(new LispSymbol(LispNames.SLOT_VALUE), obj, quotedSlot));
 				substitutions.put(var.name(), read);
 				letBindings.add(listToCons(List.of(var, boundOrNil(obj, quotedSlot, read))));
@@ -34470,8 +34464,8 @@ public final class LispMacroExpander {
 
 	/** {@code (find-class 'name)}. */
 	private static LispVal findClassForm(LispVal className) {
-		return listToCons(List.of(new LispSymbol(LispNames.FIND_CLASS),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), className))));
+		return listToCons(
+				List.of(new LispSymbol(LispNames.FIND_CLASS), listToCons(List.of(ReaderSymbols.QUOTE, className))));
 	}
 
 	/**
@@ -36173,8 +36167,7 @@ public final class LispMacroExpander {
 		LispSymbol arg = new LispSymbol("%nam_arg");
 		LispVal classOf = listToCons(List.of(new LispSymbol(LispNames.CLASS_DESIGNATOR_INTERNAL), arg));
 		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE),
-						new LispSymbol(ClosRegistry.NO_APPLICABLE_ERROR_CLASS_NAME))),
+				listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(ClosRegistry.NO_APPLICABLE_ERROR_CLASS_NAME))),
 				new LispSymbol(":" + ClosRegistry.NO_APPLICABLE_ERROR_OPERATION_SLOT), tail,
 				new LispSymbol(":" + ClosRegistry.NO_APPLICABLE_ERROR_DATUM_CLASS_SLOT), classOf));
 		return listToCons(
@@ -36271,8 +36264,7 @@ public final class LispMacroExpander {
 			return callOf(LispNames.NULL, arg);
 		}
 		if (value instanceof LispSymbol || value instanceof LispTrue) {
-			LispVal literal = value instanceof LispSymbol ? listToCons(List.of(new LispSymbol(LispNames.QUOTE), value))
-					: value;
+			LispVal literal = value instanceof LispSymbol ? listToCons(List.of(ReaderSymbols.QUOTE, value)) : value;
 			return listToCons(List.of(new LispSymbol(LispNames.EQUAL), arg, literal));
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.EQL), arg, value));
@@ -36607,7 +36599,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				if (LispNames.COERCE.equals(member) && cons.cdr() instanceof LispCons rest
@@ -36684,7 +36676,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				if (LispNames.FUNCTION.equals(member) && cons.cdr() instanceof LispCons rest
@@ -36716,7 +36708,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				if (functionName.equals(member)) {
@@ -38911,7 +38903,7 @@ public final class LispMacroExpander {
 						mvCall(LispNames.LIST, unspelledQuoteOf(slotNameSpelling(slot.name())), value)));
 			}
 			LispVal names = discarded.isEmpty() ? LispNil.INSTANCE
-					: listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(discarded)));
+					: listToCons(List.of(ReaderSymbols.QUOTE, listToCons(discarded)));
 			body.add(makeLet(plist.name(), values.size() == 1 ? LispNil.INSTANCE : listToCons(values), makeProgn(List
 				.of(become, mvCall(LispNames.UPDATE_INSTANCE_FOR_REDEFINED_CLASS, instance, added, names, plist)))));
 		}
@@ -39438,7 +39430,7 @@ public final class LispMacroExpander {
 			}
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return node;
 				}
 				if (definitions.contains(cons)) {
@@ -39606,7 +39598,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				if (LispNames.SETF.equals(member) && cons.isProperList()) {
@@ -39642,7 +39634,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				for (LispVal place : WrittenPlaces.of(member, cons)) {
@@ -39679,7 +39671,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				for (LispVal written : WrittenPlaces.of(member, cons)) {
@@ -39757,7 +39749,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				if (cons.isProperList() && writesSymbolValuePlace(member, cons.toList(), modifyMacros)) {
@@ -39844,7 +39836,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return;
 				}
 				for (LispVal written : WrittenPlaces.of(member, cons)) {
@@ -39973,7 +39965,7 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
-				if (LispNames.isQuote(member)) {
+				if (LispNames.isQuote(op)) {
 					return false;
 				}
 				boolean pairs = LispNames.SETF.equals(member) || LispNames.PSETF.equals(member);
@@ -42532,10 +42524,10 @@ public final class LispMacroExpander {
 		if (datum instanceof LispCons mc && mc.car() instanceof LispSymbol mcOp
 				&& LispNames.MAKE_CONDITION.equals(mcOp.name()) && mc.cdr() instanceof LispCons mcArgs
 				&& quotedSymbol(mcArgs.car()) instanceof LispSymbol typeSym) {
-			designator = listToCons(List.of(new LispSymbol(LispNames.QUOTE), typeSym));
+			designator = listToCons(List.of(ReaderSymbols.QUOTE, typeSym));
 		}
 		else if (quotedSymbol(datum) instanceof LispSymbol typeSym) {
-			designator = listToCons(List.of(new LispSymbol(LispNames.QUOTE), typeSym));
+			designator = listToCons(List.of(ReaderSymbols.QUOTE, typeSym));
 		}
 		else if (datum instanceof LispString) {
 			designator = LispNil.INSTANCE;
@@ -43157,7 +43149,7 @@ public final class LispMacroExpander {
 	 */
 	private static LispSymbol signalledInitargs(LispSymbol typeSym, List<LispVal> items, List<LispVal> bindings,
 			@Nullable LispSymbol passedInitargs) {
-		LispVal quotedType = listToCons(List.of(new LispSymbol(LispNames.QUOTE), typeSym));
+		LispVal quotedType = listToCons(List.of(ReaderSymbols.QUOTE, typeSym));
 		LispVal msgList;
 		if (passedInitargs != null) {
 			// The initargs as the call passed them, not the slot reads: a slot the call
@@ -43699,8 +43691,8 @@ public final class LispMacroExpander {
 			return answer != null ? answer : operand;
 		}
 		LispSymbol v = new LispSymbol("__one");
-		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), v,
-				callOf(LispNames.QUOTE, new LispSymbol(operator)), callOf(LispNames.QUOTE, new LispSymbol(kind))));
+		LispVal signal = listToCons(
+				List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), v, quoteOf(operator), quoteOf(kind)));
 		return makeLet(v.name(), operand, makeIf(callOf(predicate, v), answer != null ? answer : v, signal));
 	}
 
@@ -43979,8 +43971,8 @@ public final class LispMacroExpander {
 	 * @return the signalling form
 	 */
 	static LispVal arrayTypeErrorOf(LispVal form, String operator) {
-		return listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), form,
-				callOf(LispNames.QUOTE, new LispSymbol(operator)), callOf(LispNames.QUOTE, new LispSymbol("ARRAY"))));
+		return listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), form, quoteOf(operator),
+				quoteOf("ARRAY")));
 	}
 
 	/**
@@ -44794,13 +44786,13 @@ public final class LispMacroExpander {
 		for (String name : names) {
 			symbols.add(new LispSymbol(name));
 		}
-		return mvCall(LispNames.MEMBER, sym, listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(symbols))));
+		return mvCall(LispNames.MEMBER, sym, listToCons(List.of(ReaderSymbols.QUOTE, listToCons(symbols))));
 	}
 
 	/** {@code (map 'list #'identity x)} -- a string's characters as a list. */
 	private static LispVal coerceStringToList(LispSymbol x) {
 		return listToCons(List.of(new LispSymbol(LispNames.MAP),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("LIST"))),
+				listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol("LIST"))),
 				listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.IDENTITY))), x));
 	}
 
@@ -45390,7 +45382,7 @@ public final class LispMacroExpander {
 		return filledFromList(list,
 				listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY), callOf(LispNames.LENGTH, list),
 						new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD),
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.BIT))))));
+						listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(LispNames.BIT))))));
 	}
 
 	/**
@@ -46129,7 +46121,7 @@ public final class LispMacroExpander {
 				// The list family, whose result must be empty: (map 'null fn seq...)
 				// walks as a list and signals when the walk produced an element.
 				List<LispVal> mapList = new java.util.ArrayList<>(parts);
-				mapList.set(1, listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("LIST"))));
+				mapList.set(1, listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol("LIST"))));
 				return checkedListResult(listToCons(mapList), resultType);
 			}
 		}
@@ -46140,9 +46132,9 @@ public final class LispMacroExpander {
 		// vector-family compound spelling a bit element ((vector bit), ...).
 		if (isBitVectorResultType(resultTypeForm, resultType)) {
 			List<LispVal> mapList = new java.util.ArrayList<>(parts);
-			mapList.set(1, listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("LIST"))));
+			mapList.set(1, listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol("LIST"))));
 			return listToCons(List.of(new LispSymbol(LispNames.COERCE), listToCons(mapList),
-					listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("BIT-VECTOR")))));
+					listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol("BIT-VECTOR")))));
 		}
 		if (resultType == null) {
 			// A compound designator with no packed representation -- (vector t),
@@ -46156,9 +46148,9 @@ public final class LispMacroExpander {
 			// as a coerce FORM (not pre-expanded) so the compilers re-enter it through
 			// their coerce case, where the shared-conversion routing lives.
 			List<LispVal> mapList = new java.util.ArrayList<>(parts);
-			mapList.set(1, listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("LIST"))));
+			mapList.set(1, listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol("LIST"))));
 			return listToCons(List.of(new LispSymbol(LispNames.COERCE), listToCons(mapList),
-					listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("VECTOR")))));
+					listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol("VECTOR")))));
 		}
 		if (resultType == null && !nilResult) {
 			// A COMPUTED result type -- mito's (map (type-of value) #'f value) -- or a
@@ -46170,7 +46162,7 @@ public final class LispMacroExpander {
 			LispSymbol typeVar = new LispSymbol("__map_t" + MV_COUNTER.getAndIncrement());
 			LispSymbol collected = new LispSymbol(SEQ_RES_VAR);
 			List<LispVal> mapList = new java.util.ArrayList<>(parts);
-			mapList.set(1, listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("LIST"))));
+			mapList.set(1, listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol("LIST"))));
 			LispVal sequence = listToCons(List.of(new LispSymbol(LispNames.LIST_AS_SEQUENCE_INTERNAL), collected,
 					typeVar, quoteOf(LispNames.MAP)));
 			return makeLet(typeVar.name(), resultTypeForm,
@@ -47869,7 +47861,7 @@ public final class LispMacroExpander {
 			}
 			List<LispVal> parts = call.toList();
 			String member = head.memberName();
-			if (LispNames.QUOTE.equals(member)) {
+			if (LispNames.QUOTE.equals(member) && LispNames.isQuote(head)) {
 				readData(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE);
 				return true;
 			}
@@ -48885,7 +48877,7 @@ public final class LispMacroExpander {
 		// (let ((%WPI-NAME (list (%package-iterator-entries PKGS '(TYPES...))))) ...)
 		LispSymbol cursor = new LispSymbol(LispSymbol.derivedName(WITH_PACKAGE_ITERATOR_CURSOR_PREFIX, name.name()));
 		LispVal entries = listToCons(List.of(new LispSymbol(LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL), spec.get(1),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(new java.util.ArrayList<>(types))))));
+				listToCons(List.of(ReaderSymbols.QUOTE, listToCons(new java.util.ArrayList<>(types))))));
 		LispVal cell = listToCons(List.of(new LispSymbol(LispNames.LIST), entries));
 		// (flet ((NAME () (if (car cursor) (let ((%wpi-e (car (car cursor)))) (rplaca
 		// cursor (cdr (car cursor))) (values t (car e) (car (cdr e)) (car (cdr (cdr
@@ -49820,7 +49812,7 @@ public final class LispMacroExpander {
 					? listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL),
 							callOf(LispNames.ARRAY_ELEMENT_TYPE, value), LispTrue.INSTANCE))
 					: listToCons(List.of(new LispSymbol(LispNames.EQUAL), callOf(LispNames.ARRAY_ELEMENT_TYPE, value),
-							listToCons(List.of(new LispSymbol(LispNames.QUOTE), expectedElement)))));
+							listToCons(List.of(ReaderSymbols.QUOTE, expectedElement)))));
 		}
 		if (dims.allLiteral()) {
 			// Every dimension known: one array-dimensions read against the literal list
@@ -49831,9 +49823,8 @@ public final class LispMacroExpander {
 				literal.add(new LispInteger(java.util.Objects.requireNonNull(size)));
 			}
 			LispVal literalDims = literal.isEmpty() ? LispNil.INSTANCE : listToCons(literal);
-			arrayTests
-				.add(listToCons(List.of(new LispSymbol(LispNames.EQUAL), callOf(LispNames.ARRAY_DIMENSIONS, value),
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), literalDims)))));
+			arrayTests.add(listToCons(List.of(new LispSymbol(LispNames.EQUAL),
+					callOf(LispNames.ARRAY_DIMENSIONS, value), listToCons(List.of(ReaderSymbols.QUOTE, literalDims)))));
 		}
 		else if (dims.rank() >= 0) {
 			arrayTests.add(listToCons(List.of(new LispSymbol(LispNames.EQ), callOf(LispNames.ARRAY_RANK, value),
@@ -49892,14 +49883,14 @@ public final class LispMacroExpander {
 				// truthy tail on a hit.
 				LispVal items = listToCons(parts.subList(1, parts.size()));
 				return listToCons(List.of(new LispSymbol(LispNames.MEMBER), value,
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), items))));
+						listToCons(List.of(ReaderSymbols.QUOTE, items))));
 			}
 			case LispNames.EQL: {
 				if (parts.size() != 2) {
 					throw new IllegalArgumentException("Unsupported type specifier: " + spec.print());
 				}
 				return listToCons(List.of(new LispSymbol(LispNames.EQL), value,
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), parts.get(1)))));
+						listToCons(List.of(ReaderSymbols.QUOTE, parts.get(1)))));
 			}
 			case "SATISFIES": {
 				if (parts.size() != 2 || !(parts.get(1) instanceof LispSymbol)) {
@@ -50827,7 +50818,7 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException(LispNames.HASH_TABLE_TEST + " expects one hash table: " + cons.print());
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.PROGN), parts.get(1),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.EQUAL)))));
+				listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(LispNames.EQUAL)))));
 	}
 
 	/**
@@ -50875,8 +50866,8 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal internKeywordForm(LispVal nameForm) {
 		LispVal concat = listToCons(List.of(new LispSymbol(LispNames.CONCATENATE),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.STRING))),
-				new LispString(":"), nameForm));
+				listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(LispNames.STRING))), new LispString(":"),
+				nameForm));
 		return internOfSpelling(concat);
 	}
 
@@ -51020,7 +51011,7 @@ public final class LispMacroExpander {
 		builderArgs.add(new LispSymbol(restVar != null ? LispNames.LIST_STAR : LispNames.LIST));
 		builderArgs.add(quoteOf(LispNames.MODIFY_INTERNAL));
 		builderArgs.add(place);
-		builderArgs.add(callOf(LispNames.QUOTE, callOf(LispNames.QUOTE, function)));
+		builderArgs.add(quoteOf(quoteOf(function)));
 		builderArgs.addAll(positional);
 		if (restVar != null) {
 			builderArgs.add(restVar);
@@ -51122,7 +51113,7 @@ public final class LispMacroExpander {
 					listToCons(List.<LispVal>of(argsVar)), listToCons(List.of(new LispSymbol(LispNames.THROW), tagVar,
 							listToCons(List.of(new LispSymbol(LispNames.CONS), new LispInteger(i), argsVar))))));
 			clusterParts.add(listToCons(List.of(new LispSymbol(LispNames.LIST), quoteOf(LispNames.RESTART_RECORD_TAG),
-					listToCons(List.of(new LispSymbol(LispNames.QUOTE), clause.name())), invoker, clause.report(),
+					listToCons(List.of(ReaderSymbols.QUOTE, clause.name())), invoker, clause.report(),
 					clause.interactive(), clause.test())));
 		}
 		LispVal push = listToCons(List.of(new LispSymbol(LispNames.SETQ), clustersVar,
@@ -51545,7 +51536,7 @@ public final class LispMacroExpander {
 								arityDispatchedCall(fnVar, argsVar))));
 				clusterParts
 					.add(listToCons(List.of(new LispSymbol(LispNames.LIST), quoteOf(LispNames.RESTART_RECORD_TAG),
-							listToCons(List.of(new LispSymbol(LispNames.QUOTE), bindingCons.car())), invoker, report,
+							listToCons(List.of(ReaderSymbols.QUOTE, bindingCons.car())), invoker, report,
 							LispNil.INSTANCE, LispNil.INSTANCE)));
 			}
 		}
@@ -52510,8 +52501,8 @@ public final class LispMacroExpander {
 	 * @return the defun
 	 */
 	public static LispVal interruptPollDefun() {
-		LispVal signal = callOf(LispNames.SIGNAL, listToCons(
-				List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.INTERACTIVE_INTERRUPT_QUALIFIED))));
+		LispVal signal = callOf(LispNames.SIGNAL,
+				listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(LispNames.INTERACTIVE_INTERRUPT_QUALIFIED))));
 		LispVal exit = callOf(LispNames.HOST_EXIT, new LispInteger(SIGINT_STATUS));
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.INTERRUPT_POLL_INTERNAL),
 				LispNil.INSTANCE, makeIf(listToCons(List.of(new LispSymbol(LispNames.INTERRUPT_TAKE_INTERNAL))),
@@ -54129,7 +54120,7 @@ public final class LispMacroExpander {
 			return memberOfTypeNames(et, ArrayElementTypes.CHARACTER_SPELLINGS.toArray(new String[0]));
 		}
 		LispVal spec = ArrayElementTypes.valueOf(code);
-		LispVal quoted = listToCons(List.of(new LispSymbol(LispNames.QUOTE), spec));
+		LispVal quoted = listToCons(List.of(ReaderSymbols.QUOTE, spec));
 		return mvCall(spec instanceof LispCons ? LispNames.EQUAL : LispNames.EQ_GENERAL, et, quoted);
 	}
 
@@ -54140,7 +54131,7 @@ public final class LispMacroExpander {
 		call.add(size);
 		if (elementTypeSpec != null) {
 			call.add(new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD));
-			call.add(listToCons(List.of(new LispSymbol(LispNames.QUOTE), elementTypeSpec)));
+			call.add(listToCons(List.of(ReaderSymbols.QUOTE, elementTypeSpec)));
 		}
 		call.addAll(others);
 		return listToCons(call);
@@ -54461,7 +54452,7 @@ public final class LispMacroExpander {
 		// operator token, so the site is the pre-check shape (two lets, a call, a setq).
 		String head = scharSetPlace(cons);
 		String operator = scharSetOperator(cons);
-		LispVal operatorArg = operator == null ? LispNil.INSTANCE : callOf(LispNames.QUOTE, new LispSymbol(operator));
+		LispVal operatorArg = operator == null ? LispNil.INSTANCE : quoteOf(operator);
 		LispVal write = fmtCall(LispNames.SCHAR_SET_RUNTIME, var, idxVar, chVar, operatorArg);
 		if (var != parts.get(1)) {
 			// A string no variable holds: a mutable one is written in place, as CL
@@ -54533,7 +54524,7 @@ public final class LispMacroExpander {
 		List<LispVal> parts = new java.util.ArrayList<>(
 				List.of(new LispSymbol(LispNames.SCHAR_SET), string, index, value));
 		if (head != null) {
-			parts.add(callOf(LispNames.QUOTE, new LispSymbol(head)));
+			parts.add(quoteOf(head));
 		}
 		return listToCons(parts);
 	}
@@ -54584,8 +54575,8 @@ public final class LispMacroExpander {
 	 * {@code %schar-set}'s expansion.
 	 */
 	private static LispVal checkOf(String check, LispVal form, @Nullable String operator) {
-		return listToCons(List.of(new LispSymbol(check), form,
-				operator == null ? LispNil.INSTANCE : callOf(LispNames.QUOTE, new LispSymbol(operator))));
+		return listToCons(
+				List.of(new LispSymbol(check), form, operator == null ? LispNil.INSTANCE : quoteOf(operator)));
 	}
 
 	/**
@@ -56037,8 +56028,8 @@ public final class LispMacroExpander {
 					}
 					// Bound once: WASM builds a symbol literal at each occurrence.
 					LispSymbol s = new LispSymbol(prefix + "_s");
-					bindings.add(new MvBinding(s, listToCons(
-							List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.GETHASH_ABSENT)))));
+					bindings.add(new MvBinding(s,
+							listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(LispNames.GETHASH_ABSENT)))));
 					LispSymbol v = new LispSymbol(prefix + "_v");
 					bindings.add(new MvBinding(v, listToCons(List.of(new LispSymbol(LispNames.GETHASH), k, h, s))));
 					LispVal missing = mvCall(LispNames.EQ_GENERAL, v, s);
@@ -58468,9 +58459,8 @@ public final class LispMacroExpander {
 
 	/** Builds {@code (if (test v) nil (%operand-type-error v 'scale-float 'kind))}. */
 	private static LispVal scaleFloatCheck(String test, LispSymbol v, String kind) {
-		LispVal signal = mvCall(LispNames.OPERAND_TYPE_ERROR_INTERNAL, v,
-				mvCall(LispNames.QUOTE, new LispSymbol(LispNames.SCALE_FLOAT)),
-				mvCall(LispNames.QUOTE, new LispSymbol(kind)));
+		LispVal signal = mvCall(LispNames.OPERAND_TYPE_ERROR_INTERNAL, v, quoteOf(LispNames.SCALE_FLOAT),
+				quoteOf(kind));
 		return makeIf(mvCall(test, v), LispNil.INSTANCE, signal);
 	}
 
@@ -62008,7 +61998,7 @@ public final class LispMacroExpander {
 		final int chunkSize = 48;
 		List<LispVal> forms = new java.util.ArrayList<>();
 		for (int start = 0; start == 0 || start < entries.size(); start += chunkSize) {
-			LispVal chunk = listToCons(List.of(new LispSymbol(LispNames.QUOTE),
+			LispVal chunk = listToCons(List.of(ReaderSymbols.QUOTE,
 					listToCons(entries.subList(start, Math.min(start + chunkSize, entries.size())))));
 			if (start == 0) {
 				forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(varName), chunk)));
@@ -62256,7 +62246,7 @@ public final class LispMacroExpander {
 		for (int i = 0; i <= entries.size(); i++) {
 			boolean flush = i == entries.size() || (!chunk.isEmpty() && chunkNodes >= nodeBudget);
 			if (flush && (!chunk.isEmpty() || first)) {
-				LispVal data = listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(chunk)));
+				LispVal data = listToCons(List.of(ReaderSymbols.QUOTE, listToCons(chunk)));
 				if (first) {
 					forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(varName), data)));
 					first = false;
@@ -62577,10 +62567,9 @@ public final class LispMacroExpander {
 			(ClosRegistry.STANDARD_METACLASS_ROOT_NAMES.contains(name) ? standardRootSyms : builtinSyms)
 				.add(new LispSymbol(name));
 		}
-		LispVal builtinList = listToCons(
-				List.of(new LispSymbol(LispNames.QUOTE), listToCons(java.util.List.copyOf(builtinSyms))));
+		LispVal builtinList = listToCons(List.of(ReaderSymbols.QUOTE, listToCons(java.util.List.copyOf(builtinSyms))));
 		LispVal standardRootList = listToCons(
-				List.of(new LispSymbol(LispNames.QUOTE), listToCons(java.util.List.copyOf(standardRootSyms))));
+				List.of(ReaderSymbols.QUOTE, listToCons(java.util.List.copyOf(standardRootSyms))));
 		LispVal syntheticEntry = mvCall(LispNames.CONS, mvCall(LispNames.CONS, sym, LispNil.INSTANCE),
 				LispNil.INSTANCE);
 		LispVal standardRootEntry = mvCall(LispNames.CONS, mvCall(LispNames.CONS, sym, LispNil.INSTANCE),
@@ -63924,7 +63913,7 @@ public final class LispMacroExpander {
 		for (String name : names) {
 			syms.add(new LispSymbol(name));
 		}
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(syms)));
+		return listToCons(List.of(ReaderSymbols.QUOTE, listToCons(syms)));
 	}
 
 	/**
@@ -64911,7 +64900,7 @@ public final class LispMacroExpander {
 		for (int i = names.size() - 1; i >= 0; i--) {
 			list = new LispCons(new LispSymbol(":" + names.get(i).toUpperCase(java.util.Locale.ROOT)), list);
 		}
-		return listToCons(List.of(new LispSymbol(LispNames.QUOTE), list));
+		return listToCons(List.of(ReaderSymbols.QUOTE, list));
 	}
 
 	/**
@@ -65430,7 +65419,7 @@ public final class LispMacroExpander {
 			LispCons definer = classDefinerInitializer(cons);
 			if (definer != null) {
 				flattenTopLevelInto(splicedPart(cons, definer), out, compileTimeToo, notinline, spliced);
-				LispVal quotedName = listToCons(List.of(new LispSymbol(LispNames.QUOTE), definer.toList().get(1)));
+				LispVal quotedName = listToCons(List.of(ReaderSymbols.QUOTE, definer.toList().get(1)));
 				List<LispVal> parts = new java.util.ArrayList<>(cons.toList());
 				parts.set(2, LispNames.DEFCLASS.equals(clOperatorSpelling(((LispSymbol) definer.car()).name()))
 						? listToCons(List.of(ReaderSymbols.FIND_CLASS, quotedName)) : quotedName);

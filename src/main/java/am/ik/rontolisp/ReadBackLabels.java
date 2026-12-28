@@ -86,8 +86,8 @@ public final class ReadBackLabels {
 	 * @return the datum, or {@code null} when the cons is no quote of one datum
 	 */
 	public static @Nullable LispVal quotedDatum(LispCons cell) {
-		return cell.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.unqualifiedName())
-				&& cell.cdr() instanceof LispCons held && held.cdr() instanceof LispNil ? held.car() : null;
+		return cell.car() instanceof LispSymbol op && LispNames.isQuote(op) && cell.cdr() instanceof LispCons held
+				&& held.cdr() instanceof LispNil ? held.car() : null;
 	}
 
 	// A (load-time-value form) is evaluated once, and the form two places of a program

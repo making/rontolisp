@@ -7,6 +7,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.DefvarGuards;
 
 /**
@@ -57,8 +58,8 @@ final class JvmDefvarCompiler {
 					ctx.definedGlobals.add(name.name());
 					if (emitName) {
 						JvmExprCompiler.compileExpr(
-								new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(name, LispNil.INSTANCE)),
-								ctx, className);
+								new LispCons(ReaderSymbols.QUOTE, new LispCons(name, LispNil.INSTANCE)), ctx,
+								className);
 					}
 					return;
 				}
@@ -91,8 +92,7 @@ final class JvmDefvarCompiler {
 		}
 		// defvar returns the variable name symbol -- unless the caller is dropping it.
 		if (emitName) {
-			JvmExprCompiler.compileExpr(
-					new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(name, LispNil.INSTANCE)), ctx,
+			JvmExprCompiler.compileExpr(new LispCons(ReaderSymbols.QUOTE, new LispCons(name, LispNil.INSTANCE)), ctx,
 					className);
 		}
 	}

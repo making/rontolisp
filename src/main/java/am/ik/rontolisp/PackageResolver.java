@@ -477,7 +477,7 @@ public final class PackageResolver {
 	 * {@code list}, a rewrite's {@code let}), which the resolver knows by identity and a
 	 * reader of the printed form cannot. A quote or {@code #'} the reader wrote stays, to
 	 * be abbreviated: the reader writes its own again
-	 * ({@link RenderCycleGuard#readBack(Supplier, ReadBackLabels, boolean)}).
+	 * ({@link RenderCycleGuard#readBack(Supplier, ReadBackLabels)}).
 	 * @param form the form
 	 * @return the form, rebuilt where a spelling changes
 	 */
@@ -907,10 +907,10 @@ public final class PackageResolver {
 			return;
 		}
 		if (cons.car() instanceof LispSymbol head) {
-			String member = operatorMember(head);
-			if (LispNames.QUOTE.equals(member)) {
+			if (LispNames.isQuote(head)) {
 				return;
 			}
+			String member = operatorMember(head);
 			if (LispNames.DEFPACKAGE.equals(member) || LispNames.DEFINE_PACKAGE.equals(member)) {
 				collectClauseNicknames(cons, literal);
 				return;
@@ -1038,8 +1038,7 @@ public final class PackageResolver {
 				}
 				case LispCons cons -> {
 					boolean quoteHead = cons.car() instanceof LispSymbol head
-							&& (LispNames.QUOTE.equals(operatorMember(head))
-									|| LispNames.DEFPACKAGE.equals(operatorMember(head)));
+							&& (LispNames.isQuote(head) || LispNames.DEFPACKAGE.equals(operatorMember(head)));
 					if (anySymbol(cons.car(), inQuote, test)) {
 						return true;
 					}
@@ -1421,10 +1420,8 @@ public final class PackageResolver {
 					rows);
 		}
 		return new LispCons(new LispSymbol(LispNames.LOCAL_NICKNAME_DEFINE_INTERNAL),
-				new LispCons(new LispString(packageKeywordName(pkg)),
-						new LispCons(
-								new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(rows, LispNil.INSTANCE)),
-								LispNil.INSTANCE)));
+				new LispCons(new LispString(packageKeywordName(pkg)), new LispCons(
+						new LispCons(ReaderSymbols.QUOTE, new LispCons(rows, LispNil.INSTANCE)), LispNil.INSTANCE)));
 	}
 
 	/**
@@ -2083,7 +2080,7 @@ public final class PackageResolver {
 				// The elements of a QUOTED list are data: a bare symbol names a package
 				// there, so re-wrap it as the quoted shape literalDesignator accepts.
 				String name = literalDesignator(element instanceof LispSymbol sym && !sym.isKeyword()
-						? new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(sym, LispNil.INSTANCE)) : element);
+						? new LispCons(ReaderSymbols.QUOTE, new LispCons(sym, LispNil.INSTANCE)) : element);
 				if (name == null) {
 					return null;
 				}
@@ -2536,9 +2533,10 @@ public final class PackageResolver {
 			data.add(definitionDatum(part));
 		}
 		return SourceProvenance.inherit(cons,
-				new LispCons(new LispSymbol(LispNames.DEFPACKAGE_RUN_INTERNAL), new LispCons(
-						new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(properList(data), LispNil.INSTANCE)),
-						LispNil.INSTANCE)));
+				new LispCons(new LispSymbol(LispNames.DEFPACKAGE_RUN_INTERNAL),
+						new LispCons(
+								new LispCons(ReaderSymbols.QUOTE, new LispCons(properList(data), LispNil.INSTANCE)),
+								LispNil.INSTANCE)));
 	}
 
 	// A defpackage's name or option as %defpackage-run reads it: every designator a
@@ -3654,16 +3652,42 @@ public final class PackageResolver {
 		return resolveOperatorForm(cons);
 	}
 
+	/**
+	 * Whether a form's head is {@code cl}'s {@code quote} here: the reader's own, or a
+	 * token that reads as it. In a package that shadows the name or uses no {@code cl} a
+	 * token {@code quote} is the package's symbol, and the form a call of it.
+	 */
+	private boolean readsAsClQuote(LispSymbol head) {
+		if (head == ReaderSymbols.QUOTE) {
+			return true;
+		}
+		if (!LispNames.QUOTE.equals(operatorMember(head))) {
+			return false;
+		}
+		boolean savedProbing = this.probing;
+		this.probing = true;
+		try {
+			return resolveSymbolName(head) instanceof LispSymbol read && LispNames.QUOTE.equals(read.name());
+		}
+		catch (LispPackageException ex) {
+			// The resolution of the symbol reports it.
+			return false;
+		}
+		finally {
+			this.probing = savedProbing;
+		}
+	}
+
 	private LispVal resolveOperatorForm(LispCons cons) {
-		if (cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(operatorMember(op))
-				&& cons.cdr() instanceof LispCons datumCons && datumCons.cdr() instanceof LispNil) {
+		if (cons.car() instanceof LispSymbol op && readsAsClQuote(op) && cons.cdr() instanceof LispCons datumCons
+				&& datumCons.cdr() instanceof LispNil) {
 			// Only the well-formed (quote DATUM) shape is the special form; a
 			// one-element (quote) or longer list is data in some other position -- a
 			// lambda list or let binding whose variable is NAMED quote (s-sql's :copy
 			// op binds a `quote` group via split-on-keywords) -- and falls through to
 			// the generic walk.
 			LispVal datum = datumCons.car();
-			// (quote DATUM): the operator is exempt, and every SYMBOL inside the datum
+			// (quote DATUM): the operator is cl's, and every SYMBOL inside the datum
 			// resolves against the current package -- exactly what Common Lisp's reader
 			// does when it interns the datum's symbols at read time. That covers the
 			// backquote templates of a defmacro/macrolet (the reader has already
@@ -3685,7 +3709,7 @@ public final class PackageResolver {
 				return cons;
 			}
 			return SourceProvenance.inherit(cons,
-					new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(datum, LispNil.INSTANCE)));
+					new LispCons(ReaderSymbols.QUOTE, new LispCons(datum, LispNil.INSTANCE)));
 		}
 		if (cons.car() instanceof LispSymbol rawOp && LispNames.DEFPACKAGE.equals(operatorMember(rawOp))) {
 			// resolveCons only sees non-top-level forms (resolve() consumes the
@@ -3974,10 +3998,10 @@ public final class PackageResolver {
 				LispVal nameArg = nameCell.car();
 				LispVal resolvedName;
 				if (nameArg instanceof LispCons quoted && quoted.car() instanceof LispSymbol quoteOp
-						&& LispNames.QUOTE.equals(operatorMember(quoteOp)) && quoted.cdr() instanceof LispCons datumCell
+						&& readsAsClQuote(quoteOp) && quoted.cdr() instanceof LispCons datumCell
 						&& datumCell.car() instanceof LispSymbol nameSym && !nameSym.isKeyword()) {
-					resolvedName = SourceProvenance.inherit(quoted, new LispCons(new LispSymbol(LispNames.QUOTE),
-							new LispCons(resolveSymbol(nameSym), LispNil.INSTANCE)));
+					resolvedName = SourceProvenance.inherit(quoted,
+							new LispCons(ReaderSymbols.QUOTE, new LispCons(resolveSymbol(nameSym), LispNil.INSTANCE)));
 				}
 				else {
 					resolvedName = resolveForm(nameArg);
@@ -5945,7 +5969,7 @@ public final class PackageResolver {
 	}
 
 	private static LispVal quotedSymbol(String name) {
-		return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(new LispSymbol(name), LispNil.INSTANCE));
+		return new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
 	}
 
 	/**

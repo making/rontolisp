@@ -21,6 +21,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.codegen.jvm.JvmLinkage;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.eval.ClojureProgramLowering;
@@ -519,9 +520,8 @@ public final class JvmRunTimeLowering {
 				}
 			}
 			if (DEFINERS.contains(name) && cons.cdr() instanceof LispCons rest) {
-				return list(new LispSymbol(LispNames.PROGN), form,
-						list(new LispSymbol(LispNames.RUN_TIME_ANSWER_QUALIFIED),
-								list(new LispSymbol(LispNames.QUOTE), rest.car())));
+				return list(new LispSymbol(LispNames.PROGN), form, list(
+						new LispSymbol(LispNames.RUN_TIME_ANSWER_QUALIFIED), list(ReaderSymbols.QUOTE, rest.car())));
 			}
 		}
 		return list(new LispSymbol(LispNames.RUN_TIME_ANSWER_QUALIFIED), form);

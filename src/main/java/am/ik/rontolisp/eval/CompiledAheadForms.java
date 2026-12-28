@@ -26,6 +26,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceLocation;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.CompileWarnings;
@@ -526,7 +527,7 @@ public final class CompiledAheadForms {
 		else if (!macroEval.isUserMacro(name.name())) {
 			return null;
 		}
-		LispVal quoted = list(new LispSymbol(LispNames.QUOTE), name);
+		LispVal quoted = list(ReaderSymbols.QUOTE, name);
 		LispVal function = canBeEvaluated(name.name()) ? nestedMacroFunction(definition, rest, name, macroEval) : null;
 		return SourceProvenance.inherit(definition, function == null ? quoted : list(new LispSymbol(LispNames.PROGN),
 				list(new LispSymbol(LispNames.SET_MACRO_FUNCTION), quoted, function), quoted));

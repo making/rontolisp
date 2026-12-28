@@ -51,11 +51,6 @@ public final class RenderCycleGuard {
 		/** The labels of the form {@link RenderCycleGuard#readBack} renders, if any. */
 		private @Nullable ReadBackLabels labels;
 
-		/**
-		 * Whether a list a token {@code quote} or {@code function} heads prints whole.
-		 */
-		private boolean tokensWhole;
-
 	}
 
 	private RenderCycleGuard() {
@@ -103,7 +98,7 @@ public final class RenderCycleGuard {
 	 * @return what it answered
 	 */
 	public static <T> T readBack(Supplier<T> render) {
-		return readBack(render, null, true);
+		return readBack(render, null);
 	}
 
 	/**
@@ -115,22 +110,16 @@ public final class RenderCycleGuard {
 	 * @param render the rendering
 	 * @param labels the form's labels, or {@code null} to print every node where it is
 	 * reached
-	 * @param tokensAreCls whether a token {@code quote} or {@code function} is
-	 * {@code cl}'s where the text is read. The abbreviation of a list of two one heads
-	 * reads back as {@code cl}'s ({@link ReaderSymbols}), so where the token is another
-	 * symbol only a list the reader itself wrote so is abbreviated
 	 * @return what it answered
 	 */
-	public static <T> T readBack(Supplier<T> render, @Nullable ReadBackLabels labels, boolean tokensAreCls) {
+	public static <T> T readBack(Supplier<T> render, @Nullable ReadBackLabels labels) {
 		RenderPath rp = RENDER_PATH.get();
 		int cap = rp.cap;
 		boolean readBack = rp.readBack;
 		ReadBackLabels outer = rp.labels;
-		boolean tokensWhole = rp.tokensWhole;
 		rp.cap = Integer.MAX_VALUE;
 		rp.readBack = true;
 		rp.labels = labels;
-		rp.tokensWhole = !tokensAreCls;
 		try {
 			return render.get();
 		}
@@ -138,23 +127,13 @@ public final class RenderCycleGuard {
 			rp.cap = cap;
 			rp.readBack = readBack;
 			rp.labels = outer;
-			rp.tokensWhole = tokensWhole;
 		}
-	}
-
-	/**
-	 * Whether a list of two the symbol heads may print as the reader's abbreviation.
-	 * @param head a {@code quote} or a {@code function}
-	 * @return whether the abbreviation reads back as the symbol
-	 */
-	static boolean abbreviates(LispSymbol head) {
-		return !RENDER_PATH.get().tokensWhole || ReaderSymbols.contains(head);
 	}
 
 	/**
 	 * The labels of the form the current thread renders to be read back.
 	 * @return the labels, or {@code null} outside
-	 * {@link #readBack(Supplier, ReadBackLabels, boolean)}
+	 * {@link #readBack(Supplier, ReadBackLabels)}
 	 */
 	static @Nullable ReadBackLabels labels() {
 		return RENDER_PATH.get().labels;

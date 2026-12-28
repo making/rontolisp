@@ -12,6 +12,7 @@ import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.DefinedCallArity;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 
@@ -251,8 +252,8 @@ final class WasmFunctionCallCompiler {
 			String place = ClosRegistry.setfPlaceOfFunctionName(name);
 			LispVal designator = place == null ? new LispSymbol(name) : new LispCons(new LispSymbol(LispNames.SETF),
 					new LispCons(new LispSymbol(place), LispNil.INSTANCE));
-			WasmExprCompiler.compileExpr(
-					new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(designator, LispNil.INSTANCE)), ctx);
+			WasmExprCompiler.compileExpr(new LispCons(ReaderSymbols.QUOTE, new LispCons(designator, LispNil.INSTANCE)),
+					ctx);
 			ctx.writer.write(Instruction.CALL);
 			ctx.writer.writeUnsignedLeb128(ctx.undefinedFunctionFuncIndex);
 			return;

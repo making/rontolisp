@@ -277,7 +277,7 @@ public final class ClConstants {
 			return null;
 		}
 		if (LispNames.LAMBDA_LIST_KEYWORDS.equals(member)) {
-			return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(got, LispNil.INSTANCE));
+			return new LispCons(ReaderSymbols.QUOTE, new LispCons(got, LispNil.INSTANCE));
 		}
 		return got;
 	}

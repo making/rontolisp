@@ -24,6 +24,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.reader.Features;
@@ -1010,7 +1011,7 @@ public final class AsdfRuntimeLibrary {
 			}
 		}
 		return list(new LispSymbol(LispNames.DEFVAR), new LispSymbol("%ASDF-REGISTRY%"),
-				list(new LispSymbol(LispNames.QUOTE), list(entries.toArray(LispVal[]::new))));
+				list(ReaderSymbols.QUOTE, list(entries.toArray(LispVal[]::new))));
 	}
 
 	/**
@@ -1039,7 +1040,7 @@ public final class AsdfRuntimeLibrary {
 			for (String edge : system.testOpEdges()) {
 				edges.add(new LispString(edge));
 			}
-			cond.add(list(keyTest(system), list(new LispSymbol(LispNames.QUOTE), list(edges.toArray(LispVal[]::new)))));
+			cond.add(list(keyTest(system), list(ReaderSymbols.QUOTE, list(edges.toArray(LispVal[]::new)))));
 		}
 		cond.add(list(LispTrue.INSTANCE, LispNil.INSTANCE));
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol("%ASDF-TEST-OP-EDGES"),
@@ -1120,8 +1121,8 @@ public final class AsdfRuntimeLibrary {
 	}
 
 	private static LispVal namesDefvar(String variable, List<String> names) {
-		return list(new LispSymbol(LispNames.DEFVAR), new LispSymbol(variable), list(new LispSymbol(LispNames.QUOTE),
-				list(names.stream().map(LispString::new).toArray(LispVal[]::new))));
+		return list(new LispSymbol(LispNames.DEFVAR), new LispSymbol(variable),
+				list(ReaderSymbols.QUOTE, list(names.stream().map(LispString::new).toArray(LispVal[]::new))));
 	}
 
 	// The marks' half of the seam (AsdfRegistryMarks). A system not registered yet is one

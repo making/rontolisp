@@ -27,6 +27,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 
@@ -635,7 +636,7 @@ public final class EvalMacroRows {
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
 		LispVal pairs = list(new LispSymbol(LispNames.CDR), form);
-		LispVal store = list(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.SETF));
+		LispVal store = list(ReaderSymbols.QUOTE, new LispSymbol(LispNames.SETF));
 		LispVal ordered = !ordersStores ? list(new LispSymbol(VALUES_STORES), pairs) : list(
 				new LispSymbol(ORDERED_PAIRS), macroPlaces ? list(new LispSymbol(EXPAND_PAIRS), pairs, env) : pairs);
 		if (ordersStores && storesValues) {

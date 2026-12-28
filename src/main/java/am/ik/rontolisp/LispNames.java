@@ -42,6 +42,18 @@ public final class LispNames {
 		return QUOTE.equals(name) || UNSPELLED_QUOTE.equals(name);
 	}
 
+	/**
+	 * {@link #isQuote(String)} of a form's head, which ahead of the resolution may be
+	 * {@code cl}'s spelled with its package. The {@code quote} of another package is a
+	 * name like any other.
+	 * @param head the form's head
+	 * @return whether the form quotes its argument
+	 */
+	public static boolean isQuote(LispSymbol head) {
+		PackageRegistry.QualifiedName parts = head.qualifiedName();
+		return isQuote(parts == null ? head.name() : CL_PKG.equals(parts.pkg()) ? parts.member() : null);
+	}
+
 	/** The {@code if} special form. */
 	public static final String IF = "IF";
 
