@@ -87,11 +87,10 @@ public final class BakedSymbolAccess {
 	 * The row name of a literal package designator ({@code (string (find-package pkg))}),
 	 * or null when no package answers to it.
 	 * @param pkg the literal package designator
-	 * @return the upcased canonical name, or null
+	 * @return the canonical name, or null
 	 */
 	@Nullable String rowName(String pkg) {
-		String canonical = this.resolver == null ? null : this.resolver.findGlobalPackageName(pkg);
-		return canonical == null ? null : canonical.toUpperCase(java.util.Locale.ROOT);
+		return this.resolver == null ? null : this.resolver.findGlobalPackageName(pkg);
 	}
 
 	/**
@@ -100,12 +99,11 @@ public final class BakedSymbolAccess {
 	 * {@code PKG::NAME} -- exact for a literal name, which the registry answers at
 	 * compile time -- or null.
 	 * @param pkg the literal package designator
-	 * @return the upcased canonical name, or null
+	 * @return the canonical name, or null
 	 */
 	@Nullable String programPackage(String pkg) {
 		String canonical = this.resolver == null ? null : this.resolver.findGlobalPackageName(pkg);
-		return canonical == null || am.ik.rontolisp.PackageRegistry.isBuiltinPackageName(canonical) ? null
-				: canonical.toUpperCase(java.util.Locale.ROOT);
+		return canonical == null || am.ik.rontolisp.PackageRegistry.isBuiltinPackageName(canonical) ? null : canonical;
 	}
 
 	/**
@@ -114,7 +112,7 @@ public final class BakedSymbolAccess {
 	 * import, a use), so a name the build spells {@code PKG::NAME} is one it does not
 	 * export. A row a site the scan missed left behind keeps the external build.
 	 * @param pkg the literal package designator
-	 * @return the upcased canonical name, or null
+	 * @return the canonical name, or null
 	 */
 	@Nullable String internalBuild(String pkg) {
 		String row = programPackage(pkg);

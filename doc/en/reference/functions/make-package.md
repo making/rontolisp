@@ -3,7 +3,7 @@
 `(make-package name &key :use :nicknames)`
 
 Creates a package at run time and returns it -- the upcased canonical name as a
-keyword, like [`find-package`](find-package.md). The name and nicknames are
+keyword, in [`find-package`](find-package.md)'s package-value shape. The name and nicknames are
 upcased the way the reader upcases source, so `:my-pkg` and `"MY-PKG"` name the
 same package. Each `:use` entry must name a package the program already knows (a
 built-in or a [`defpackage`](../special-forms/defpackage.md) product); the new

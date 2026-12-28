@@ -43927,6 +43927,17 @@ cases:
       ((A) #\b "c")
       ((NIL :EOF))
       (T T T)
+  - name: a-package-named-in-lower-case-keeps-its-spelling
+    source: |
+      ;; A package name is a string, kept as written: "low" and "LOW" are two names.
+      (defpackage "low" (:use :cl))
+      (in-package "low")
+      (print (list (package-name *package*) (package-name (symbol-package 'a))
+                   (eq *package* (find-package "low")) (eq (symbol-package 'a) (find-package "low"))
+                   (package-name (find-package :|low|)) (find-package "LOW")))
+      (in-package "CL-USER")
+    expected: |
+      ("low" "low" T T "low" NIL)
 standalone:
   - name: a-format-of-tilde-a-under-a-package-spells-no-qualifier
     source: |
