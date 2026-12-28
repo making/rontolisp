@@ -81,7 +81,8 @@ final class WasmErrorCompiler {
 	 * when the instance reports nothing. A program with NO report renderer
 	 * ({@code routesConditionReports} off) constructs no condition at a source site, so
 	 * the only {@code %error-cond} is the {@code %program-error} lowering's, whose
-	 * message rides the cdr exactly as a plain {@code %error}'s does.
+	 * message rides the cdr exactly as a plain {@code %error}'s does. A module with no
+	 * such pad ({@link am.ik.rontolisp.ClosRegistry#readsErrorText()}) carries nil.
 	 */
 	static void compileCond(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		if (!ctx.ehMode) {
@@ -93,7 +94,7 @@ final class WasmErrorCompiler {
 		LispVal text = !ctx.closRegistry.routesConditionReports() ? parts.get(2)
 				: LispMacroExpander.conditionReportFallback(parts.get(2));
 		emitThrowPayload(ctx, LispMacroExpander.handlersRan(parts), () -> {
-			if (text != null && ctx.unreadReports) {
+			if (text != null && !ctx.closRegistry.readsErrorText()) {
 				emitUnreadMessage(text, ctx);
 			}
 			else if (text != null) {

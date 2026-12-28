@@ -87,10 +87,15 @@ class WasmWriterEncodingTest {
 		// 5 fits a byte and 70,000 three; the byte more says that the value is to come.
 		assertThat(enc(w -> WasmLateConstants.write(w, 5))).containsExactly(0x41, 0x85, 0x00);
 		assertThat(enc(w -> WasmLateConstants.write(w, 70_000))).containsExactly(0x41, 0xF0, 0xA2, 0x84, 0x00);
+		// Two bytes more, where a LEB has them, are a number known already.
+		assertThat(enc(w -> WasmLateConstants.writeNumber(w, 5))).containsExactly(0x41, 0x85, 0x80, 0x00);
+		assertThat(enc(w -> WasmLateConstants.writeNumber(w, 1 << 27))).containsExactly(0x41, 0x80, 0x80, 0x80, 0xC0,
+				0x00);
 		// 70,000 becomes 3 and 5 becomes 200, and what shifts the number, adds to it or
 		// sets bits beside it is computed with it. A constant that is not one stays, as
 		// does the arithmetic that is not on one, and a body without one is the bytes it
-		// was.
+		// was. A number known already is the one it was, a byte longer than it needs
+		// until all are shortened.
 		byte[] none = enc(w -> w.write(0, Instruction.I32_CONST, 5, Instruction.I32_CONST, 1, Instruction.I32_ADD,
 				Instruction.DROP, Instruction.END));
 		byte[] some = enc(w -> {
@@ -103,7 +108,9 @@ class WasmWriterEncodingTest {
 			w.write(Instruction.I32_CONST, 16, Instruction.I32_SHL, Instruction.I32_CONST, 0x85, 0x80, 0x04,
 					Instruction.I32_ADD, Instruction.DROP);
 			WasmLateConstants.write(w, 70_000);
-			w.write(Instruction.I32_CONST, 0x80, 0x80, 0x20, Instruction.I32_OR, Instruction.END);
+			w.write(Instruction.I32_CONST, 0x80, 0x80, 0x20, Instruction.I32_OR, Instruction.DROP);
+			WasmLateConstants.writeNumber(w, 5);
+			w.write(Instruction.I32_CONST, 1, Instruction.I32_ADD, Instruction.END);
 		});
 		byte[] module = enc(w -> w.write("\0asm")
 			.writeLittleEndian4(1)
@@ -115,11 +122,13 @@ class WasmWriterEncodingTest {
 		byte[] given = { 0, Instruction.I32_CONST, (byte) 0x83, 0, Instruction.DROP, Instruction.I32_CONST, (byte) 0xC8,
 				(byte) 0x81, 0, Instruction.I32_CONST, 5, Instruction.I32_SUB, Instruction.DROP, Instruction.I32_CONST,
 				(byte) 0x85, (byte) 0x80, (byte) 0x90, 0, Instruction.DROP, Instruction.I32_CONST, (byte) 0x83,
-				(byte) 0x80, (byte) 0xA0, 0, Instruction.END };
+				(byte) 0x80, (byte) 0xA0, 0, Instruction.DROP, Instruction.I32_CONST, (byte) 0x85, 0,
+				Instruction.I32_CONST, 1, Instruction.I32_ADD, Instruction.END };
 		assertThat(bodies(resolved)).containsExactly(none, given, given);
 		byte[] shortened = { 0, Instruction.I32_CONST, 3, Instruction.DROP, Instruction.I32_CONST, (byte) 0xC8, 0x01,
 				Instruction.I32_CONST, 5, Instruction.I32_SUB, Instruction.DROP, Instruction.I32_CONST, (byte) 0x85,
 				(byte) 0x80, 0x10, Instruction.DROP, Instruction.I32_CONST, (byte) 0x83, (byte) 0x80, 0x20,
+				Instruction.DROP, Instruction.I32_CONST, 5, Instruction.I32_CONST, 1, Instruction.I32_ADD,
 				Instruction.END };
 		assertThat(bodies(WasmLateConstants.shorten(resolved))).containsExactly(none, shortened, shortened);
 	}

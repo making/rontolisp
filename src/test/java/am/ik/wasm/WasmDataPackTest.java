@@ -37,7 +37,8 @@ class WasmDataPackTest {
 	@ParameterizedTest(name = "mode={0}")
 	@ValueSource(strings = { "lz4", "huffman", "size" })
 	void theStartFunctionWritesTheMemoryBackAndThePassiveSegmentsAreRenumbered(String mode) throws Exception {
-		byte[] text = "(defun f (x) (* x 2)) ".repeat(1200).getBytes(StandardCharsets.US_ASCII);
+		String line = "(defun f (x) (* x 2)) ";
+		byte[] text = line.repeat(1200).getBytes(StandardCharsets.US_ASCII);
 		byte[] noise = new byte[END - NOISE_AT];
 		new Random(7).nextBytes(noise);
 		byte[] module = module(List.of(active(TEXT_AT, text), active(NOISE_AT, noise),
@@ -62,14 +63,23 @@ class WasmDataPackTest {
 		if (mode.equals("lz4")) {
 			// The text a test looks for in a packed module (UnpackedData): a run no
 			// literal of the stream holds.
-			assertThat(new String(UnpackedData.of(packed), StandardCharsets.ISO_8859_1))
-				.contains("(defun f (x) (* x 2)) ".repeat(1000));
+			assertThat(new String(UnpackedData.of(packed), StandardCharsets.ISO_8859_1)).contains(line.repeat(1000));
 		}
 		// What a function reads once the start function ran: the same hash of the span.
 		assertThat(invoke(packed)).isEqualTo(invoke(module)).isNotEmpty();
 		// Less to gain than the decoder costs: the module as it was.
 		byte[] small = module(List.of(active(NOISE_AT, noise), passive(new byte[0])));
 		assertThat(pack(small, mode)).isSameAs(small);
+		// A line more at a time, the first pack saves the least one is made for: what a
+		// module is larger by once its data shrinks to under it.
+		int lines = 0;
+		do {
+			byte[] grown = line.repeat(++lines).getBytes(StandardCharsets.US_ASCII);
+			small = module(List.of(active(TEXT_AT, grown), passive(new byte[0]), passive(new byte[0])));
+			packed = pack(small, mode);
+		}
+		while (packed == small && lines < 100);
+		assertThat(small.length - packed.length).isBetween(256, 256 + line.length());
 	}
 
 	@Test

@@ -19,11 +19,11 @@ import org.jspecify.annotations.Nullable;
 final class DataPackSegments {
 
 	/**
-	 * The least a pack must save (raw bytes, decoder included). A floor of 16 KiB made
-	 * any shrink of the data that left a module just under it stop packing and grow the
-	 * module by the whole unpacked image (httpbin 2026-12-22).
+	 * The least a pack must save (raw bytes, decoder included): what the decoder and a
+	 * stream no compressor gains on make a small module larger under gzip. A module whose
+	 * data shrinks to just under it stops packing and is larger by as much, so no higher.
 	 */
-	static final int MIN_SAVING = 1024;
+	static final int MIN_SAVING = 256;
 
 	/** A gap of this many bytes between active segments splits them into runs. */
 	static final int CLUSTER_GAP = 65536;

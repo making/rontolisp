@@ -15,6 +15,7 @@ import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
+import am.ik.wasm.UnpackedData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -1841,7 +1842,7 @@ class WasmLispCompilerTest {
 				.isEqualTo(-1);
 		}
 		byte[] trig = compile("(print (sin (float (length (list 1 2)))))");
-		assertThat(WasmModuleInspector.dataAddressOf(trig, Arrays.copyOf(WasmFdlibmRuntimeBuilder.tables(), 16)))
+		assertThat(indexOf(UnpackedData.of(trig), Arrays.copyOf(WasmFdlibmRuntimeBuilder.tables(), 16)))
 			.as("a reachable sin keeps its tables")
 			.isPositive();
 	}
@@ -2020,7 +2021,8 @@ class WasmLispCompilerTest {
 	}
 
 	/** How many times the module's bytes spell {@code text}. */
-	private static int occurrences(byte[] module, String text) {
+	private static int occurrences(byte[] packed, String text) {
+		byte[] module = UnpackedData.of(packed);
 		byte[] needle = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
 		int count = 0;
 		outer: for (int i = 0; i + needle.length <= module.length; i++) {

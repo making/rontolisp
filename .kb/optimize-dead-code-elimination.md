@@ -204,7 +204,19 @@ segment as one active segment per surviving run, **each at the address it alread
   `spring-di` at size 1,799,875 -> 1,799,615, the size report's `zlib` -32 (optimize and size),
   `httpbin` -55, `httpbin-component` -47; the other Java Workers, the size report's other rows
   and the ci-spec corpus as one program (optimize, size) the same bytes. Pinned:
-  `WasmTreeShakerTest#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`.
+  `WasmTreeShakerTest#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`, which pins the next as well.
+- **Nor is a number** (2026-12-28): what an order comparison, a product, a quotient, a mask, a shift
+  or a rotate takes (`WasmSections.takesNumber`), and one handed to a call that is written as a number
+  (`WasmEmitHelper.number`: the shape `_arr_check_rank` takes, a class run's span). An address is
+  added to, subtracted from or told equal; no emitter orders one against a table's. The shape is
+  `given | operatorId << 8`, an address in any small module: 8,703 held 13 dead bytes of the httpbin
+  Worker, and a dead report of 95 once the strings before it were 40 bytes fewer, so a module of 327 B
+  less code and data was 50 larger. **An emitter that hands a call a number of 256 and up says so by
+  `WasmEmitHelper.number`**: what the number holds changes with every string before it. Only there:
+  it is longer until `shorten`, and the inliner moves no body over 64 B (a span in front of its
+  `i32.lt_u` written so kept three programs of 669 from a move). Left in spring-di: 12 ranges, 260 B,
+  held by a literal's length (`_lit_init`), an operand of `add` or `sub`, or a number handed to a
+  call; none in the other programs of `error-handling.md`'s table.
 - **A cut of fewer bytes than the segment it would open costs is written as zeros**
   (`rebuildDataSection`, 2026-12-22): the run before it goes on through the cut, by the exact
   bytes of the two shapes (flags, address, length: 6-8 B a segment; a tie splits). The memory
@@ -1175,7 +1187,7 @@ few percent either way), keeping PACKED layout records (and intern rows, while t
 had rows: [symbol-runtime-api.md](symbol-runtime-api.md)): WIDE grew modules under
 `MIN_SAVING` (hello-java +183 B, Calc +181, httpbin +2,767, httpbin component core +2,612) and
 was 4,997 B larger than PACKED on rest-controller `Application` even packed. Not where it saves
-under `MIN_SAVING` (16 KiB).
+under `MIN_SAVING` (below).
 
 Measured 2026-12-07: spring-di Preview 1 5,770,038 -> 4,685,025 B (gzip 1,540,235 -> 1,578,234),
 `--optimize=size` 4,652,683 -> 3,567,557 (gzip 1,233,161 -> 1,270,928), the component 5,749,697 ->
@@ -1198,14 +1210,16 @@ their data indices renumbered, the decoder's own index, the memory read back, a 
 left active, the module left alone under the saving), `WasmTreeShakerCorpusTest`,
 `JavaSpecE2eTest`.
 
-**The saving floor lowered 16 KiB -> 1 KiB (2026-12-22).** `DataPackSegments.MIN_SAVING`
-counted the decoder in `after`, so packing below it never grows raw; the 16 KiB floor made a
-module whose data SHRANK stop packing: compact character tables (.todo/269) moved httpbin's
-saving to 13.6 KiB, it stayed unpacked, and raw grew 146,879 -> 160,261 B (+13,382). At
-1 KiB it packs again: httpbin 144,003 B raw / 60,204 gzip (base 146,879 / 62,823), its
-component core the same; Workers under the old floor now pack where they save (numbers in the
-.todo/269 commit). `WasmDataPackTest`'s floor assertion still holds (its module saves far more
-than 1 KiB); a module whose saving is negative stays unpacked.
+**The saving floor: 256 B (2026-12-28; 16 KiB at first, 1 KiB from 2026-12-22).**
+`DataPackSegments.MIN_SAVING` counts the decoder, so packing never grows raw. **Trap: under a
+floor a module whose data SHRINKS stops packing and is larger by as much**: at 16 KiB, compact
+character tables left httpbin 13.6 KiB to save, unpacked, 146,879 -> 160,261 B raw; at 1 KiB, some
+40 dead bytes less left four of 669 ci-spec programs 1,010 to 1,015 to save, and 762 to 918 B
+larger. What a floor is for is gzip: the decoder and a stream no compressor gains on are 170 to 270 B of it in a
+small module, for 33 to 48 B raw where that is 4.7 KB and 480 to 730 where it is 10 to 13. So 256:
+of those 669 at `--optimize` 144 are smaller, 104,336 B raw together for 39,211 of gzip -9, none
+larger; the Workers and spring-di were over 1 KiB. A test that looks for a text in a module reads it
+through `UnpackedData.of`, or passes for the packing.
 
 **The Worker's data packed (2026-12-18)** -- raw / `gzip -9 -n` (B). Every non-served target
 packs its initial memory with `WasmDataPack`, a `--no-wasi` module (a Worker) included, and a
@@ -3027,7 +3041,8 @@ their own, and no program sees a number (`#<function NAME>`).
   **Trap: a number counted from 0 is the address of a cell or of a string**, which the shake keeps
   for any body that could address it: numbers resolved to their short form in front of it kept the
   Workers' `__ronto_seed_random`. So `resolve` leaves them long, the shake's scan takes a long one
-  for no address (`WasmSections.scanInstr`), and `shorten` follows the shake.
+  for no address (`WasmSections.scanInstr`), and `shorten` follows the shake. A number known from
+  the start is told so too (`writeNumber`), in two bytes more: by them `resolve` maps it to nothing.
 - **A report's shape has sixteen bits for the number** (`ARITY_MAX_NAMED_FUNC_ID`): where the
   values and the functions a report names are more, the latter come first, and a name's place is no
   longer its function's number.

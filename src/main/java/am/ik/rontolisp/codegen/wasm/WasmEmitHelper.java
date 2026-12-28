@@ -9,6 +9,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
+import am.ik.wasm.WasmLateConstants;
 import am.ik.wasm.WasmWriter;
 import org.jspecify.annotations.Nullable;
 
@@ -19,6 +20,23 @@ import org.jspecify.annotations.Nullable;
 final class WasmEmitHelper {
 
 	private WasmEmitHelper() {
+	}
+
+	/**
+	 * Pushes a number that is no address, for a call or a comparison: as any other
+	 * constant, it would keep the dead string whose bytes it happens to name
+	 * ({@link am.ik.wasm.WasmTreeShaker.DroppableDataRange}). One boxed at once is told
+	 * from an address by that.
+	 * @param ctx the compile context
+	 * @param value the number
+	 */
+	static void number(WasmLispCompiler.Ctx ctx, int value) {
+		if (ctx.lateFuncIds) {
+			WasmLateConstants.writeNumber(ctx.writer, value);
+			return;
+		}
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(value);
 	}
 
 	/**

@@ -12,6 +12,7 @@ import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
+import am.ik.wasm.UnpackedData;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,7 +36,7 @@ class WasmExportCompilerTest {
 	}
 
 	private static boolean containsAscii(byte[] bytes, String needle) {
-		return new String(bytes, StandardCharsets.ISO_8859_1).contains(needle);
+		return new String(UnpackedData.of(bytes), StandardCharsets.ISO_8859_1).contains(needle);
 	}
 
 	// A wasm name is length-prefixed, so an EXPORT of `name` is the LEB128 length byte
