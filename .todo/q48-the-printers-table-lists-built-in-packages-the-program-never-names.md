@@ -25,8 +25,13 @@ that can be current", "What a compile path still prints bare").
 
 ## Plan
 
-1. Say what names a package: its name or a nickname as a keyword, a symbol or a string of the program, and the
-   home of an occurring symbol where the program calls `symbol-package`. What is named stays in the table.
-2. If the rest may go, leave it out and write it down beside `KEYWORD`'s exception; else close this with the
-   reason.
+The first plan kept what the program spells (a package's name as a keyword, a symbol or a string). Measured
+2026-12-28: every Worker of the kind is one for an `eval` alone, and what it spells says nothing of a form it
+does not hold. An evaluated form that changes the package spells `*package*`, in the program's data or in the names
+`EvalReferences` quotes, and that alone already means every package. So:
+
+1. An `eval` or a `load` means the packages the program defines; a built-in one stays where a value names it. A
+   `compile`, and an `eval` or `load` in quoted data, whose reads `EvalReferences` does not count, still mean every
+   package.
+2. A computed value keeps meaning every package (`.kb/pretty-printer.md`, "The packages that can be current").
 3. No program may grow; the output of the ci-spec corpus and its standalone cases stays.
