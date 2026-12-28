@@ -48,6 +48,7 @@ final class WasmLambdaCompiler {
 			emitClosureValue(registered.funcId(), registered.freeVars(), ctx);
 			return;
 		}
+		WasmExprCompiler.requireProperList(cons);
 		List<LispVal> parts = cons.toList();
 		LambdaLists.NativeForm nf = LambdaLists.toNative(parts.get(1), parts.subList(2, parts.size()),
 				LambdaLists.MAX_PHYSICAL_PARAMS, ctx.specialVars);

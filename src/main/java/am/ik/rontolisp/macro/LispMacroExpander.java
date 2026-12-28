@@ -4937,8 +4937,11 @@ public final class LispMacroExpander {
 		LispVal value = parts.get(2);
 		// (setf (the TYPE place) val) -> (setf place val): the declaration is a no-op.
 		while (place instanceof LispCons theCons && theCons.car() instanceof LispSymbol theSym
-				&& LispNames.THE.equals(plainTypeName(theSym)) && theCons.toList().size() == 3) {
+				&& LispNames.THE.equals(plainTypeName(theSym)) && theCons.properLength() == 3) {
 			place = theCons.toList().get(2);
+		}
+		if (place instanceof LispCons access) {
+			requireProperList(access);
 		}
 		// (setf x val) -> (setq x val)
 		if (place instanceof LispSymbol) {
@@ -23711,6 +23714,7 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandDefun(LispCons cons) {
+		requireProperList(cons);
 		List<LispVal> parts = cons.toList();
 		LispVal name = parts.get(1);
 		LispVal params = parts.get(2);
@@ -65629,6 +65633,13 @@ public final class LispMacroExpander {
 	private static LispVal splicedPart(LispCons wrapper, LispVal part) {
 		SourceProvenance.inheritWhenCompiling(wrapper, part);
 		return part;
+	}
+
+	/** Refuses a dotted form, whose tail an expansion walking its elements would drop. */
+	private static void requireProperList(LispCons form) {
+		if (!form.isProperList()) {
+			throw new IllegalArgumentException("Improper list in call position: " + form.print());
+		}
 	}
 
 	private static LispCons listToCons(List<LispVal> elements) {

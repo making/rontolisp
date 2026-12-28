@@ -7032,10 +7032,12 @@ class WasmLispCompilerIntegrationTest {
 		// --, in chunks an application awaits, of more than a writer may be ahead by, or
 		// in chunks that other request writes and ends, whose task is long over when the
 		// client takes them (asked until it comes to the instance that has the client:
-		// the host drops an idle one after a second). A client that leaves ends the write
-		// under way, and the ones after it write nothing: a stream.write of an end whose
-		// reader has gone traps, which would take down the instance and the request
-		// waiting for it.
+		// the host drops an idle one after a second). That request writes no more than a
+		// writer may be ahead by: past 16 MiB its last call waits for the client, which
+		// takes nothing before the request is answered, so what the sockets happen to
+		// hold would decide. A client that leaves ends the write under way, and the ones
+		// after it write nothing: a stream.write of an end whose reader has gone traps,
+		// which would take down the instance and the request waiting for it.
 		byte[] componentBytes = compileServeComponent("""
 				(defvar *body*
 				  (let ((s "0123456789abcdef-"))
@@ -7073,7 +7075,7 @@ class WasmLispCompilerIntegrationTest {
 				           (let ((writer *live*))
 				             (setq *live* nil)
 				             (when writer
-				               (funcall writer (make-array 20000000 :element-type '(unsigned-byte 8)))
+				               (funcall writer (make-array 16000000 :element-type '(unsigned-byte 8)))
 				               (funcall writer "end" :close t))
 				             (list 200 nil (list (if writer "told" "nobody")))))
 				          (t (list 200 nil (list "after"))))))
@@ -7101,7 +7103,7 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(result.getExitCode()).as("wasmtime serve large response; log: %s", result.getStderr()).isZero();
 		assertThat(result.getStdout()).as("stderr: %s", result.getStderr())
 			.isEqualTo("whole\nchunks\nafter\n20000000\nafter\n16000000\nafter\n40000000\nfilled\n"
-					+ "x told\n20000003\n1000\nafter\n0\n");
+					+ "x told\n16000003\n1000\nafter\n0\n");
 	}
 
 	@Test
@@ -9309,8 +9311,11 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void improperCallFormFails() {
-		assertThatThrownBy(() -> compileAndRun("(+ 1 . 2)")).isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("Improper list in call position");
+		for (String form : List.of("(+ 1 . 2)", "(quote 1 . 2)", "(function (lambda (x) . 1))",
+				"(defun f (x) x . 1)")) {
+			assertThatThrownBy(() -> compileAndRun(form)).as(form)
+				.hasMessageContaining("Improper list in call position");
+		}
 	}
 
 	@Test

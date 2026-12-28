@@ -294,7 +294,7 @@ public sealed class LispCons implements LispVal permits LocatedCons, DispatchCha
 			return null;
 		}
 		if (sym.name().equals(LispNames.QUOTE)) {
-			return "'";
+			return RenderCycleGuard.abbreviates(sym) ? "'" : null;
 		}
 		// The reader's marker of a read-time evaluation, in a text it reads back: #.form
 		// is what it read the marker from.
@@ -302,7 +302,7 @@ public sealed class LispCons implements LispVal permits LocatedCons, DispatchCha
 			return "#.";
 		}
 		if (sym.name().equals(LispNames.FUNCTION)) {
-			return "#'";
+			return RenderCycleGuard.abbreviates(sym) ? "#'" : null;
 		}
 		return null;
 	}

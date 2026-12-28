@@ -126,16 +126,12 @@
 ;; The arguments of FORM, whose operator takes MIN to MAX of them, any number past MIN
 ;; where MAX is nil: a program-error for another count (MacroCallShapes).
 (defun %eval-counted (form min max)
-  (let ((got (%eval-argument-count form)))
-    (cond ((or (stringp got) (< got min))
+  (let ((got (length (cdr form))))
+    (cond ((< got min)
            (%eval-miscounted form (if (eql min max) "" "at least ") min got))
           ((and max (> got max))
            (%eval-miscounted form (if (eql min max) "" "at most ") max got))
           (t (cdr form)))))
-
-;; How many arguments FORM has, or what its report says of a dotted list of them.
-(defun %eval-argument-count (form)
-  (if (cdr (last form)) "a non-list" (length (cdr form))))
 
 (defun %eval-miscounted (form bound limit got)
   (%program-error
@@ -144,8 +140,8 @@
 
 ;; The same of an operator taking them in pairs.
 (defun %eval-paired (form)
-  (let ((got (%eval-argument-count form)))
-    (if (or (stringp got) (oddp got))
+  (let ((got (length (cdr form))))
+    (if (oddp got)
         (%program-error
          (format nil "~A expects an even number of arguments, got ~A"
                  (symbol-name (car form)) got))
@@ -160,29 +156,37 @@
   (%program-error
    (format nil "~A: malformed binding or clause" (symbol-name op))))
 
+;; The atom that ends LIST.
+(defun %eval-tail (list) (if (consp list) (%eval-tail (cdr list)) list))
+
+;; A clause, a binding with a value or a definition is a list, and no dotted one.
+(defun %eval-clause-p (piece) (and (consp piece) (not (%eval-tail piece))))
+
+(defun %eval-definition-p (piece)
+  (and (%eval-clause-p piece) (consp (cdr piece))))
+
 (defun %eval-iteration-p (args)
   (let ((head (car args)))
-    (and (consp head) (consp (cdr head)) (%eval-variable-p (car head)))))
+    (and (%eval-definition-p head) (%eval-variable-p (car head)))))
 
 (defun %eval-variables-p (args)
   (%eval-every-piece-p #'%eval-variable-p (car args)))
 
 (defun %eval-bindings-p (args)
   (%eval-every-piece-p (lambda (piece)
-                         (if (consp piece)
-                             (and (listp (cdr piece))
-                                  (%eval-variable-p (car piece)))
-                             (%eval-variable-p piece))) (car args)))
-
-(defun %eval-stepped-bindings-p (args)
-  (and (listp (cadr args)) (%eval-bindings-p args)))
-
-(defun %eval-definitions-p (args)
-  (%eval-every-piece-p (lambda (piece) (and (consp piece) (consp (cdr piece))))
+                         (%eval-variable-p
+                          (if (%eval-clause-p piece) (car piece) piece)))
                        (car args)))
 
+(defun %eval-stepped-bindings-p (args)
+  (and (or (null (cadr args)) (%eval-clause-p (cadr args)))
+       (%eval-bindings-p args)))
+
+(defun %eval-definitions-p (args)
+  (%eval-every-piece-p #'%eval-definition-p (car args)))
+
 (defun %eval-keyed-clauses-p (args)
-  (%eval-every-piece-p (lambda (piece) (consp piece)) (cdr args)))
+  (%eval-every-piece-p #'%eval-clause-p (cdr args)))
 
 (defun %eval-assignments-p (args)
   (or (null args)
@@ -221,6 +225,15 @@
           ((eq op 'function) (%eval-counted form 1 1))
           (t (%eval-counted form (if (member op '(if defun)) 2 1) nil)))
     (%eval-misshapen op)))
+
+;; What _eval answers for a dotted FORM no macro takes (EvalMacroRows.dotted).
+(defun %eval-improper (form)
+  (error 'type-error
+         :datum (%eval-tail form)
+         :expected-type 'list
+         :format-control (%text-control
+                          (format nil "Improper list in call position: ~S"
+                                  form))))
 
 ;; (let ((%eval-place (list args...))) FORM) over PLACES read back through %eval-once-place,
 ;; FORM built by BUILD from those places.
@@ -1742,10 +1755,9 @@
 (defun %eval-row-defpackage (args env) `(%defpackage-run ',args))
 
 (defun %eval-row-in-package (args env)
-  (let ((got (%eval-argument-count (cons 'in-package args))))
-    (if (eql got 1)
-        `(%in-package-run ',(car args))
-        (%eval-miscounted '(in-package) "" 1 got))))
+  (if (eql (length args) 1)
+      `(%in-package-run ',(car args))
+      (%eval-miscounted '(in-package) "" 1 (length args))))
 
 (defun %eval-define (name thunk always special)
   (if (and special (not (member name %eval-specials%)))
@@ -2183,10 +2195,12 @@
 ;; ---- places that are macro calls ----
 
 ;; The form storing VALUE in PLACE where a macro heads it, nil where none does: its
-;; expansion is the place (CLHS 5.1.2.7).
+;; expansion is the place (CLHS 5.1.2.7). The consp makes the eq one of two conses.
 (defun %eval-macro-place (place value env)
   (let ((expansion (%eval-expand-once place env)))
-    (if (eq expansion place) nil `(setf ,expansion ',value))))
+    (if (and (consp expansion) (eq expansion place))
+        nil
+        `(setf ,expansion ',value))))
 
 ;; What one macroexpansion makes of FORM where it stands, FORM itself for no macro: a
 ;; macro the environment binds, a function it binds shadowing a global one.
@@ -2211,7 +2225,9 @@
 
 (defun %eval-expand-place (form env)
   (let ((expansion (%eval-expand-once form env)))
-    (if (eq expansion form) form (%eval-expand-place expansion env))))
+    (if (or (atom expansion) (eq expansion form))
+        expansion
+        (%eval-expand-place expansion env))))
 
 ;; ---- setf expanders defined at run time ----
 

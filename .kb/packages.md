@@ -73,7 +73,8 @@ Consequences that must hold:
   ci-spec `a-package-of-its-own-compile-keeps-cls`.
 
 **`quote` is the one name that stays `cl`'s** in such a package (a `:shadow` still wins): the passes
-ahead of the resolver spell it bare wherever they run. Cost: a package's own function `quote`.
+ahead of the resolver spell it bare wherever they run. Cost: a package's own function `quote`, and
+`pkg::quote` is another symbol than the token (`(cl:let ((pkg::quote 6)) quote)` finds no binding).
 `in-package` and `defpackage` likewise go by member name: a bare `(in-package :x)` works there, where
 SBCL calls an undefined function. A package function (`export`, `shadow`) does not: "Directives
 consumed at read/compile time".
@@ -333,10 +334,9 @@ CHARACTERS (`#\H`, CLHS glossary). `:documentation`/`:size` ignored.
   `program-error`, and so is `(:size . 1)` / `(:size 1 . 2)` (SBCL's program-error there).
   `(:import-from)`/`(:shadowing-import-from)` with no package is a `package-error` of package `nil`
   (SBCL: package `"NIL"`). Pinned by ci-spec `a-package-directive-below-the-top-level-or-handed-to-eval`.
-  The compiled `_eval` malformed check must not take the cdr of a dotted tail (`%eval-counted` /
-  `%eval-paired` count in a loop and answer "got a non-list", the JVM and WASM `malformedReturn`
-  tests the cons type first): before, a program carrying a malformed quoted form made
-  `(eval '(in-package . :cl-user))` a raw type-error on the JVM and a cast trap on WASM.
+  A compiled `_eval` hands a dotted directive to `%eval-dotted`, which answers for the two by name
+  ([eval-runtime.md](eval-runtime.md), "Argument counts"); the row of `defpackage` alone sees a dotted
+  argument list.
 - **A missing `:import-from` member is refused only for a SEALED source** (`PackageRegistry.sealed`:
   made by `defpackage`/`make-package`, never read into since). Once source minted a name in it
   (`PackageResolver.mint`; skipped under `exactCase` and for printer/helper probes) the check is off,
@@ -562,7 +562,13 @@ macro pass and the read ahead (`ImplementationNameRead`):
   macro `names` called an undefined function on the compile paths).
 - **The operator is `cl`'s where it is read** (`callsOwnFunction`). A package that shadows or inherits another
   `export`, or uses no `cl`, calls that function, or expands that macro; matched by member name it lost the call.
-  In a datum (`resolveDatum`) a bare operator is `cl`'s.
+  In a datum (`resolveDatum`) a bare operator is `cl`'s, and so is an expansion's.
+- **An expansion's directive has one spelling for both resolvers, made before it runs**
+  (`requalifyShadowedClNames`, `UserMacroExpander.Session.acceptDirective`, `processExpandedEvalWhen`). Read as it
+  stands, its bare `IMPORT` is the package's own where no `cl` is used (cl-reexport under `(:use)`); spelled after
+  it ran, so is the `USE-PACKAGE` of `(use-package :cl)`. What code did to the packages is emitted ahead of it, or
+  the marker holds what the directive does too. `ClReexportE2eTest`,
+  `UserMacroExpanderTest#aPackageDirectiveAMacroExpandsToGovernsTheFormsAfterIt`.
 
 A directive in a `progn` or `eval-when` of the source governs the members after it on the compile paths; SBCL and
 the interpreter read the form whole. ci-spec `use-package`, `unuse-package`, `export-and-unexport`,
@@ -1312,9 +1318,9 @@ cl-environments' computed re-export of every `cl` external (generic-cl's `:mix` 
 - **Mechanism**: `UserMacroExpander.Session` watches the macro-time registry's records
   (`PackageRegistry.modifications`). Changes during a top-level form's directive resolution
   (`resolveTopLevel`) the compilers' resolver makes itself; anything else was code. Each such package
-  goes, as the image holds it then, into an `(%image-packages ROW...)` marker in front of the NEXT
-  emitted form, so the form whose expansion made it can name it; `applyImagePackages` takes the row
-  over, `spellsExternal` included.
+  goes, as the image holds it then (before a directive runs), into an `(%image-packages ROW...)` marker
+  in front of the NEXT emitted form, so the form whose expansion made it can name it;
+  `applyImagePackages` takes the row over, `spellsExternal` included.
 - **The program's `make-package` of it answers it once**: its `%baked-packages%` entry carries a
   trailing `t`; the prelude's `make-package` of that name drops the flag and answers it; a second call
   signals. (In SBCL the fresh image's load runs the library's own `make-package` first.) The

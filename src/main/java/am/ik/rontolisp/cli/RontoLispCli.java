@@ -1145,6 +1145,7 @@ public final class RontoLispCli {
 			LispVal form = forms.get(i);
 			// (asked before the form is followed: an in-package is read where it stands)
 			boolean ownPackage = !sections.inClUser();
+			boolean readsCl = sections.readsClNamesAsClUserDoes();
 			// A definition the macro pass consumed -- a defmacro, a compiler macro, a
 			// parameterized deftype -- is the interpreter's alone, and says so to the
 			// reader: a compile holds it in the tables it reads instead, the interpreter
@@ -1153,9 +1154,9 @@ public final class RontoLispCli {
 			// its own.
 			LispVal consumed = ConsumedDefinitions.carried(form);
 			if (consumed != null) {
-				LispVal spelled = sections.readsClNamesAsClUserDoes() ? consumed : sections.spellingClNames(consumed);
+				LispVal spelled = readsCl ? consumed : PackageResolver.spellingClNames(consumed);
 				LispVal definition = ownPackage ? spellingFramedClUserNames(spelled) : spelled;
-				this.out.println(THE_INTERPRETERS + readBack(definition));
+				this.out.println(THE_INTERPRETERS + readBack(definition, readsCl));
 				continue;
 			}
 			boolean macroTable = macroTables.test(form);
@@ -1164,8 +1165,8 @@ public final class RontoLispCli {
 			}
 			if (sharing.defines(form)) {
 				// no form of the program: read where it stands, by every reader
-				LispVal table = sections.readsClNamesAsClUserDoes() ? form : sections.spellingClNames(form);
-				this.out.println(readBack(ownPackage ? spellingFramedClUserNames(table) : table));
+				LispVal table = readsCl ? form : PackageResolver.spellingClNames(form);
+				this.out.println(readBack(ownPackage ? spellingFramedClUserNames(table) : table, readsCl));
 				continue;
 			}
 			// A (%struct-definition (defstruct ...)) marker is compile-path bookkeeping
@@ -1176,11 +1177,11 @@ public final class RontoLispCli {
 			LispVal written = LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload
 					: form;
 			LispVal lowered;
-			if (!sections.readsClNamesAsClUserDoes()) {
+			if (!readsCl) {
 				// A package that does not use cl, or shadows a name of it: a lowering's
 				// IF would be the package's own symbol there, so the form prints as it
 				// is written, and what the source did not spell cl:-qualified.
-				lowered = sections.spellingClNames(written);
+				lowered = PackageResolver.spellingClNames(written);
 			}
 			else {
 				// Lowered as a consumer lowers it, after resolution: cl's names bare.
@@ -1204,15 +1205,15 @@ public final class RontoLispCli {
 			LispVal compiled = verbatimCalls ? CurrentPackageIntern.spellingVerbatimCalls(printed,
 					ownPackage ? HOME_SPELLING : BARE_HOME_SPELLING) : printed;
 			if (compiled == printed) {
-				this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + readBack(printed));
+				this.out.println((guarded ? NOT_THE_INTERPRETERS : "") + readBack(printed, readsCl));
 				continue;
 			}
 			// The form holds such a call: a compile reads it spelled verbatim, and the
 			// interpreter, whose own call reads the current package as the source's
 			// did, the form as it stands.
-			this.out.println(NOT_THE_INTERPRETERS + readBack(compiled));
+			this.out.println(NOT_THE_INTERPRETERS + readBack(compiled, readsCl));
 			if (!guarded) {
-				this.out.println(THE_INTERPRETERS + readBack(printed));
+				this.out.println(THE_INTERPRETERS + readBack(printed, readsCl));
 			}
 		}
 		this.out.flush();
@@ -1230,9 +1231,10 @@ public final class RontoLispCli {
 
 	// A form as the reader reads it back: no depth cap, a lone surrogate spelled, and a
 	// node its literal data reaches twice under a #n= label, so shared structure reads
-	// back shared and a circle closes.
-	private static String readBack(LispVal form) {
-		return RenderCycleGuard.readBack(form::print, ReadBackLabels.of(form));
+	// back shared and a circle closes. In a package that reads cl's names otherwise a
+	// (quote 6) the source spells -- a binding, a datum -- prints whole: '6 is cl's.
+	private static String readBack(LispVal form, boolean readsCl) {
+		return RenderCycleGuard.readBack(form::print, ReadBackLabels.of(form), readsCl);
 	}
 
 	// A cl-user symbol whose name has no bare spelling -- the empty name, a name holding

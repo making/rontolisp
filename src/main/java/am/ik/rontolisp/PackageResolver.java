@@ -476,19 +476,18 @@ public final class PackageResolver {
 	 * symbols the reader or a rewrite wrote ({@link ReaderSymbols}: a backquote's
 	 * {@code list}, a rewrite's {@code let}), which the resolver knows by identity and a
 	 * reader of the printed form cannot. A quote or {@code #'} the reader wrote stays, to
-	 * be abbreviated: the reader writes its own again. The package's own {@code quote}
-	 * heading a list of two is spelled with its package, or it prints as that
-	 * abbreviation.
+	 * be abbreviated: the reader writes its own again
+	 * ({@link RenderCycleGuard#readBack(Supplier, ReadBackLabels, boolean)}).
 	 * @param form the form
 	 * @return the form, rebuilt where a spelling changes
 	 */
-	public synchronized LispVal spellingClNames(LispVal form) {
-		return spellingClNames(form, current(), new IdentityHashMap<>());
+	public static LispVal spellingClNames(LispVal form) {
+		return spellingClNames(form, new IdentityHashMap<>());
 	}
 
 	// (A cell two places of the form share is rebuilt once: a load-time-value form in two
 	// places is one evaluation, and stays one cell.)
-	private static LispVal spellingClNames(LispVal form, String pkg, Map<LispCons, LispVal> rebuilds) {
+	private static LispVal spellingClNames(LispVal form, Map<LispCons, LispVal> rebuilds) {
 		if (form instanceof LispNil) {
 			return CL_NIL_SPELLED;
 		}
@@ -505,22 +504,18 @@ public final class PackageResolver {
 		if (known != null) {
 			return known;
 		}
-		boolean pair = cons.cdr() instanceof LispCons only && only.cdr() instanceof LispNil;
-		boolean abbreviated = pair && (cons.car() == ReaderSymbols.QUOTE || cons.car() == ReaderSymbols.FUNCTION);
-		boolean ownQuote = pair && !abbreviated && cons.car() instanceof LispSymbol head
-				&& (LispNames.QUOTE.equals(head.name()) || LispNames.FUNCTION.equals(head.name()));
+		boolean abbreviated = (cons.car() == ReaderSymbols.QUOTE || cons.car() == ReaderSymbols.FUNCTION)
+				&& cons.cdr() instanceof LispCons only && only.cdr() instanceof LispNil;
 		List<LispVal> elements = new ArrayList<>();
 		LispVal tail = cons;
 		boolean changed = false;
 		for (boolean first = true; tail instanceof LispCons cell; tail = cell.cdr(), first = false) {
-			LispVal element = !first ? spellingClNames(cell.car(), pkg, rebuilds) : abbreviated ? cell.car()
-					: ownQuote ? new LispSymbol(PackageRegistry.qualifyInternal(pkg, ((LispSymbol) cell.car()).name()))
-							: spellingClNames(cell.car(), pkg, rebuilds);
+			LispVal element = first && abbreviated ? cell.car() : spellingClNames(cell.car(), rebuilds);
 			changed |= element != cell.car();
 			elements.add(element);
 		}
 		// A dotted tail is an element too; the end of a proper list is structure.
-		LispVal end = tail instanceof LispNil ? tail : spellingClNames(tail, pkg, rebuilds);
+		LispVal end = tail instanceof LispNil ? tail : spellingClNames(tail, rebuilds);
 		LispVal rebuilt = form;
 		if (changed || end != tail) {
 			rebuilt = end;
@@ -2882,7 +2877,7 @@ public final class PackageResolver {
 			if (clauseCons.properLength() < 0) {
 				throw LispPackageException.notAList(
 						LispNames.DEFPACKAGE + " clause " + option + " must be a proper list",
-						improperTail(clauseCons));
+						LispTrees.listEnd(clauseCons));
 			}
 			List<LispVal> args = clauseCons.toList();
 			switch (option) {
@@ -2912,15 +2907,6 @@ public final class PackageResolver {
 						+ pair[1] + " must be disjoint but have common elements " + common);
 			}
 		}
-	}
-
-	// The value that ends an improper list.
-	private static LispVal improperTail(LispCons cons) {
-		LispVal current = cons;
-		while (current instanceof LispCons cell) {
-			current = cell.cdr();
-		}
-		return current;
 	}
 
 	// The symbol names of one clause (from argument index `from`), keyed by option.
@@ -3749,9 +3735,10 @@ public final class PackageResolver {
 					LispCons.rebuilt(cons, resolveForm(cons.car()), LispCons.rebuilt(defsCell, defs,
 							NamePositions.map(defsCell.cdr(), NamePositions.Kind.LIST, this::resolveForm))));
 		}
-		if (cons.car() instanceof LispSymbol caseOp && (LispNames.CASE.equals(operatorMember(caseOp))
-				|| LispNames.ECASE.equals(operatorMember(caseOp)) || LispNames.CCASE.equals(operatorMember(caseOp)))
-				&& cons.cdr() instanceof LispCons caseRest) {
+		if (cons.car() instanceof LispSymbol caseOp
+				&& (LispNames.CASE.equals(operatorMember(caseOp)) || LispNames.ECASE.equals(operatorMember(caseOp))
+						|| LispNames.CCASE.equals(operatorMember(caseOp)))
+				&& cons.cdr() instanceof LispCons caseRest && cons.isProperList()) {
 			// (case KEYFORM (KEYS body...)...): the KEYS are unevaluated data. A clause
 			// head spelled `quote` is a KEY like any other -- NOT the quote special form
 			// -- so the clause body must still resolve as code (s-sql's
@@ -3767,7 +3754,7 @@ public final class PackageResolver {
 			resolvedParts.add(resolveForm(caseRest.car()));
 			LispVal clauses = caseRest.cdr();
 			while (clauses instanceof LispCons clauseCell) {
-				if (clauseCell.car() instanceof LispCons clauseCons) {
+				if (clauseCell.car() instanceof LispCons clauseCons && clauseCons.isProperList()) {
 					List<LispVal> newClause = new ArrayList<>();
 					LispVal key = clauseCons.car();
 					newClause.add(resolveCaseKeys(key));
