@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 
 import am.ik.rontolisp.cli.RontoLispCli;
 import am.ik.rontolisp.testsupport.HostWasmtime;
+import am.ik.rontolisp.testsupport.NativeBinary;
 import am.ik.rontolisp.testsupport.YamlResources;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -353,7 +354,7 @@ class NativeOutputE2eTest {
 				.run(args.toArray(String[]::new));
 			return;
 		}
-		args.addFirst(Path.of(BINARY).toAbsolutePath().toString());
+		args.addAll(0, NativeBinary.command(Path.of(BINARY)));
 		Run run = exec(Objects.requireNonNull(src.toAbsolutePath().getParent()), args);
 		if (run.exit() != 0) {
 			// The binary reports the in-process exception on stderr; raise it as one so

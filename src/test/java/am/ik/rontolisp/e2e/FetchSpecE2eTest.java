@@ -35,6 +35,7 @@ import java.util.zip.Deflater;
 import am.ik.rontolisp.cli.RontoLispCli;
 import am.ik.rontolisp.testsupport.HostWasmtime;
 import am.ik.rontolisp.testsupport.InflateCases;
+import am.ik.rontolisp.testsupport.NativeBinary;
 import am.ik.rontolisp.testsupport.YamlResources;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -348,6 +349,19 @@ class FetchSpecE2eTest {
 	private static final @Nullable String BINARY = System.getProperty("rontolisp.binary");
 
 	/**
+	 * The megabytes a leg's process of the binary is told the machine has
+	 * ({@link NativeBinary}), a heap of 1 GB: a served program's legs, up to seven of the
+	 * binary, run at once.
+	 */
+	private static final int LEG_MEMORY = 1280;
+
+	/**
+	 * The same where the leg compiles what the profile of an example's pom brings: a heap
+	 * of 4 GB, in which Spring Boot compiles as fast as in 8.
+	 */
+	private static final int PROFILE_LEG_MEMORY = 5120;
+
+	/**
 	 * sluice-wicket-runtime-wasi, a host of {@code wasi:keyvalue@0.2.0-draft2}, or
 	 * {@code null}: the component legs that need it are skipped (wasmtime 51's
 	 * {@code serve -S keyvalue} links the first draft only, and refuses the component).
@@ -599,6 +613,11 @@ class FetchSpecE2eTest {
 		/** How long a leg may take to say where it listens. */
 		int startLimit() {
 			return Objects.requireNonNullElse(this.startSeconds, 120);
+		}
+
+		/** The memory a leg's process of the binary is told of. */
+		int legMemory() {
+			return (this.profile != null) ? PROFILE_LEG_MEMORY : LEG_MEMORY;
 		}
 
 	}
@@ -1703,8 +1722,8 @@ class FetchSpecE2eTest {
 			}
 		}
 		else if (leg.equals(Leg.INTERPRETER.key())) {
-			command.addAll((BINARY != null) ? List.of(Path.of(BINARY).toAbsolutePath().toString()) : List.of(launcher,
-					"-cp", System.getProperty("java.class.path"), "am.ik.rontolisp.cli.RontoLispCli"));
+			command.addAll((BINARY != null) ? NativeBinary.command(Path.of(BINARY), program.legMemory()) : List
+				.of(launcher, "-cp", System.getProperty("java.class.path"), "am.ik.rontolisp.cli.RontoLispCli"));
 			command.addAll(options);
 			command.add(source.toString());
 		}
@@ -2213,8 +2232,9 @@ class FetchSpecE2eTest {
 
 	private static String interpret(Path source) throws Exception {
 		if (BINARY != null) {
-			return exec(Objects.requireNonNull(source.getParent()),
-					List.of(Path.of(BINARY).toAbsolutePath().toString(), source.toString()));
+			List<String> command = new ArrayList<>(NativeBinary.command(Path.of(BINARY), LEG_MEMORY));
+			command.add(source.toString());
+			return exec(Objects.requireNonNull(source.getParent()), command);
 		}
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new RontoLispCli(new ByteArrayInputStream(new byte[0]), new PrintStream(out, true, StandardCharsets.UTF_8))
@@ -2235,19 +2255,20 @@ class FetchSpecE2eTest {
 
 	/**
 	 * How a leg compiles: {@code apart}, by a process of its own where no binary is
-	 * named, a JVM with its own heap; within {@code seconds}; with the system properties
-	 * {@code properties} ({@code -Dname=value}), which only a process of its own takes,
-	 * as it does {@code buildClock}, its {@code SOURCE_DATE_EPOCH}.
+	 * named, a JVM with its own heap; within {@code seconds}; the binary told of
+	 * {@code memory} megabytes; with the system properties {@code properties}
+	 * ({@code -Dname=value}), which only a process of its own takes, as it does
+	 * {@code buildClock}, its {@code SOURCE_DATE_EPOCH}.
 	 */
-	private record Compile(boolean apart, int seconds, List<String> properties, @Nullable Long buildClock) {
+	private record Compile(boolean apart, int seconds, int memory, List<String> properties, @Nullable Long buildClock) {
 
-		static final Compile IN_PROCESS = new Compile(false, 300, List.of(), null);
+		static final Compile IN_PROCESS = new Compile(false, 300, LEG_MEMORY, List.of(), null);
 
 		static Compile of(Served program, String leg) {
 			boolean started = oneThread(leg) && Boolean.TRUE.equals(program.startupImage());
 			List<String> properties = started ? List.of("-Drontolisp.startup-image=true") : List.of();
-			return new Compile(program.profile() != null || !properties.isEmpty(), program.compileLimit(), properties,
-					started ? program.buildClock() : null);
+			return new Compile(program.profile() != null || !properties.isEmpty(), program.compileLimit(),
+					program.legMemory(), properties, started ? program.buildClock() : null);
 		}
 
 	}
@@ -2263,7 +2284,7 @@ class FetchSpecE2eTest {
 		}
 		List<String> launch = new ArrayList<>();
 		if (BINARY != null) {
-			launch.add(Path.of(BINARY).toAbsolutePath().toString());
+			launch.addAll(NativeBinary.command(Path.of(BINARY), how.memory()));
 			launch.addAll(how.properties());
 		}
 		else {

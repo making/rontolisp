@@ -95,7 +95,10 @@ The corpus runs on each backend TWICE -- default and `--simd`, so the leg is `<B
 because `--simd` changes the packed-array REPRESENTATION and a matrix counting only backends misses
 half of every accelerated primitive (`.kb/vec.md`, "The E2E `--simd` axis").
 
-### What a leg costs (per-command timeout 300 s)
+### What a leg costs (per-command timeout 600 s)
+
+The dearest command is the corpus's compile to wasm. 2026-12-29: 100 s on CI's Linux runner, 184 s
+on its macOS one, 254 s on 4 processors of the development machine beside `FetchSpecE2eTest`.
 
 A leg's cost is dominated by a few cases, not the corpus as a whole: `runtime-package-api`
 once owned most of every compiled leg (a quadratic dedup in the package walk, since fixed --

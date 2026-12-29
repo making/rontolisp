@@ -99,6 +99,44 @@ The known case: a generated dispatch grew a module eightfold in wasmtime's peak
 at once (4.4 + 7.2 GB) beside `ClPostgresE2eTest`'s CLI JVMs. Surefire's class order differs
 run to run, so **a single green run says nothing about the margin**.
 
+### The binary's memory in a test
+
+**A test starts the native binary through `testsupport/NativeBinary`**, which tells it how
+much memory the machine has (`-XX:MaxRAM=`) and so bounds its heap, 80% of that: 2 GB, or 1
+GB for a leg of `FetchSpecE2eTest`, whose served programs compile up to seven legs at once
+(4 GB where a pom's profile brings Spring). The binary's own bound is 80% of the machine,
+one process's share, and G1 grows into what it is offered. Not `-Xmx`, which turns the
+compile's heap floor off ([startup-image.md](startup-image.md)); both collectors take
+`-XX:MaxRAM=`. A process past its bound fails its own leg with an `OutOfMemoryError`.
+
+Without it CI's Linux `native-image-verify` died four times on 2026-12-29, 53 to 70 s after
+`FetchSpecE2eTest` started beside the corpus in the three that left a log (memory available
+14.0, 11.9, 9.3, 7.2 GB, then nothing). Reproduced in a cgroup of 16 GB without swap, 4
+processors, 2 forks (`systemd-run --user --scope -p MemoryMax=16G -p MemorySwapMax=0 -p
+OOMPolicy=continue` around `taskset` and the job's command):
+
+| 2026-12-29 | no bound | bounded |
+| --- | --- | --- |
+| the job, the cgroup's peak | OOM-killed 131 s into `CiSpecE2eTest` and `FetchSpecE2eTest` | 9,931 MB, its six classes green (15,246 tests) |
+| `FetchSpecE2eTest`'s `servlet` and `guestbook` alone | 16,384 MB, OOM-killed | 4,440 MB |
+| `guestbook`'s six compiles at once, RSS each | 0.8 to 5.6 GB, 17.6 s, 68 CPU s | 0.7 to 1.0 GB, 17.4 s, 66 CPU s |
+| the corpus to wasm | 8.1 GB, 149 s, 175 CPU s | 2.3 GB, 154 s, 233 CPU s |
+| the corpus to a class | 6.6 GB, 101 s, 104 CPU s | 1.7 GB, 100 s, 126 CPU s |
+| `rest-controller`'s closed Worker, 4 GB | 6.5 GB, 104 s, 250 CPU s | 3.3 GB, 103 s, 258 CPU s |
+
+The same bytes either way; half of each bound still compiles (`guestbook` in 512 MB, the
+corpus in 1 GB at 162 s). The bounded peak is the fetch corpus's legs, each 2.1 to 2.9 GB for
+ten seconds over a 16 MiB body; the corpus's compile at its own peak beside them makes 11 GB.
+The build's profile is not the reason: the tree's binary without one grows alike. The serial
+collector (macOS) grows less: the corpus 2.9 GB to wasm and 1.9 GB to a class, bounded 2.2 and
+1.6 in the same times. The job was near the limit before (the binary of 2026-12-22 took 10.7
+GB for `servlet` and `guestbook` alone), and nothing showed a week's growth: a `native-image`
+build that fails on one platform skips `native-image-verify` on all three, and macOS's failed
+on every run from 2026-12-23 on.
+
+`ExamplesE2eTest` starts the binary unbounded: its legs run one after another with nothing
+beside them.
+
 The NEXT split, decided, not built: when a shard fills its runner again, split `test-rest` by
 package -- the `codegen.*` wasmtime-compile owners versus everything else -- as a third scope
 value on the same profile mechanism. Class-name-hash sharding is rejected (surefire ordering
