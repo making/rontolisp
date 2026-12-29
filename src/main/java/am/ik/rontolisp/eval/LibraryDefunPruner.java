@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -46,19 +47,21 @@ import am.ik.rontolisp.PackageResolver;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The compile-path library tree-shaker: an AST-level pre-pass that drops the spliced
- * definitions no live form of the program reaches. Two sources are in scope: what a
- * pre-pass splices of rontolisp's own Lisp, known by name ({@link BundledDefinitions});
- * and an ASDF system, a built-in one's shim included, that {@code LoadInliner} spliced
- * and marks with {@code %begin-system} brackets. What the program defines itself stays:
- * the compile checks it, reached or not. The splices are <em>whole</em> (linalg.lisp
- * alone is ~100 defuns of which a typical program calls a handful; cl-ppcre is ~300
- * definitions), and the {@code --optimize} bytecode shakers can only trim after the
- * complete class/module has been serialized once -- and cannot reach a dead Lisp defun at
- * all, since every one of them is reachable from the funcall dispatcher. That is how the
- * ci-spec corpus class approached the JVM 65535 constant-pool ceiling
- * ({@code .kb/library-defun-pruning.md}). Pruning before Pass 1 keeps the pool (and the
- * un-optimized artifact) small for every program.
+ * The compile-path tree-shaker: an AST-level pre-pass that drops the definitions no live
+ * form of the program reaches. Three sources are in scope: what a pre-pass splices of
+ * rontolisp's own Lisp, known by name ({@link BundledDefinitions}); an ASDF system, a
+ * built-in one's shim included, that {@code LoadInliner} spliced and marks with
+ * {@code %begin-system} brackets; and what the program defines itself
+ * ({@link OwnDefinitions}). The last goes from the program that ships alone
+ * ({@link Pruned#live}): what a dead definition of the source has to say, an error or a
+ * warning, a compile of the whole one says ({@link Pruned#whole}). The splices are
+ * <em>whole</em> (linalg.lisp alone is ~100 defuns of which a typical program calls a
+ * handful; cl-ppcre is ~300 definitions), and the {@code --optimize} bytecode shakers can
+ * only trim after the complete class/module has been serialized once -- and cannot reach
+ * a dead Lisp defun at all, since every one of them is reachable from the funcall
+ * dispatcher. That is how the ci-spec corpus class approached the JVM 65535 constant-pool
+ * ceiling ({@code .kb/library-defun-pruning.md}). Pruning before Pass 1 keeps the pool
+ * (and the un-optimized artifact) small for every program.
  *
  * <p>
  * Reachability is deliberately over-approximate ("carve-out" semantics):
@@ -80,15 +83,18 @@ import org.jspecify.annotations.Nullable;
  * <li>a class is also referenced by a symbol that is no class's name and has its member,
  * the way {@link ClosRegistry#findClass} finds one named without its package; not in
  * rontolisp's own Lisp, which names a class in full;</li>
- * <li>a shim's definition is also referenced by a walk of a package that hands out its
- * name ({@code do-external-symbols}; {@link PackageWalks});</li>
- * <li>the fixpoint starts from every top-level form that is no candidate, the program's
- * own definitions among them, and follows references transitively through the kept
- * definitions;</li>
+ * <li>a shim's definition and one of the program's are also referenced by a walk of a
+ * package that hands out its name ({@code do-external-symbols};
+ * {@link PackageWalks});</li>
+ * <li>the fixpoint starts from every top-level form that is no candidate and follows
+ * references transitively through the kept definitions;</li>
  * <li>a reference a later expansion or a backend makes out of thin air is an edge of the
  * name that makes it ({@code LATE_CALLEES}: {@code (setf (vec:aref ...))} calls
  * {@code vec:aset}, usocket's {@code with-*} built-in macros the shim's functions, a
  * {@code (:metaclass ...)} option the metaobject protocol's generics);</li>
+ * <li>the program's own definitions are candidates under the third-party rules, all of
+ * them roots once a live form can make a name out of data
+ * ({@link OwnDefinitions#arriveFrom});</li>
  * <li>the pass bails (prunes nothing) when a live form names a runtime
  * {@code load}/{@code require} -- loaded code can call anything by name. The CLI
  * additionally skips the pass under {@code --dynamic} (late binding can resolve any name
@@ -118,34 +124,51 @@ public final class LibraryDefunPruner {
 	}
 
 	/**
-	 * Drops the library definitions unreachable from the program. Returns the program
-	 * unchanged when nothing can be pruned (no library definitions present, or a live
-	 * form names {@code load} or {@code require}).
+	 * A pruned program.
+	 *
+	 * @param whole the top-level forms without the library definitions nothing reaches,
+	 * each definition of the program's own taken for live
+	 * @param live those without the program's own dead definitions either, and what only
+	 * they reach; {@code null} where it has none
+	 */
+	public record Pruned(List<LispVal> whole, @Nullable List<LispVal> live) {
+
+		/** The program without anything dead, its own definitions included. */
+		public List<LispVal> reached() {
+			return this.live != null ? this.live : this.whole;
+		}
+
+	}
+
+	/**
+	 * Drops the definitions unreachable from the program. Both of the answer's programs
+	 * are the program unchanged when nothing can be pruned (no definition, or a live form
+	 * names {@code load} or {@code require}).
 	 * @param program the top-level forms, after load inlining, user-macro expansion and
 	 * every library splice pre-pass
-	 * @return the program with unreachable library definitions removed
+	 * @return the program with unreachable definitions removed
 	 */
-	public static List<LispVal> prune(List<LispVal> program) {
+	public static Pruned prune(List<LispVal> program) {
 		return prune(program, null);
 	}
 
 	/**
-	 * What nothing live reaches of the systems a program loads, dropped ahead of the
-	 * library splices: each splices what the program names, and an evaluator's references
-	 * are every function there is, so a dead definition would put them in the program as
-	 * roots. The bundled libraries' definitions are {@link #prune}'s, and so is what this
-	 * cannot judge: a shim, whose definitions the splices look for, and a
-	 * {@code defstruct}.
+	 * What nothing live reaches of the program and of the systems it loads, dropped ahead
+	 * of the library splices: each splices what the program names, and an evaluator's
+	 * references are every function there is, so a dead definition would put them in the
+	 * program as roots. The bundled libraries' definitions are {@link #prune(List)}'s,
+	 * and so is what this cannot judge: a shim, whose definitions the splices look for,
+	 * and a system's {@code defstruct}.
 	 * @param program the top-level forms, after load inlining and user-macro expansion
 	 * @param macros the macros the expansion consumed: an evaluator can run one, and what
 	 * its expander calls is spelled nowhere else
 	 * @return the program without them, its system brackets kept
 	 */
-	public static List<LispVal> pruneAhead(List<LispVal> program, UserMacroRows macros) {
+	public static Pruned pruneAhead(List<LispVal> program, UserMacroRows macros) {
 		return prune(program, macros);
 	}
 
-	private static List<LispVal> prune(List<LispVal> program, @Nullable UserMacroRows macros) {
+	private static Pruned prune(List<LispVal> program, @Nullable UserMacroRows macros) {
 		boolean ahead = macros != null;
 		// A macro-produced top-level (progn (defun ...) ...) hides its definitions from
 		// this pass -- definitionName returns null for a progn, so the whole block is a
@@ -156,10 +179,11 @@ public final class LibraryDefunPruner {
 		List<LispVal> forms = flattened;
 		Provenance provenance = Provenance.scan(forms);
 		Predicate<String> bundled = ahead ? name -> false : BundledDefinitions::defines;
-		if (!provenance.hasSystems() && !hasBundledDefinition(forms, bundled) && !hasBundledDefstruct(forms)) {
-			// Nothing this pass could remove (the common case: a program that splices no
-			// library at all). Return the caller's list, not the flattened copy.
-			return program;
+		if (!provenance.hasSystems() && !hasBundledDefinition(forms, bundled) && !hasBundledDefstruct(forms)
+				&& forms.stream().noneMatch(OwnDefinitions::isDefinition)) {
+			// Nothing this pass could remove. Return the caller's list, not the flattened
+			// copy.
+			return new Pruned(program, null);
 		}
 		// A runtime load/require (a non-literal one the LoadInliner could not inline)
 		// can call any function by name, so reachability is unknowable: keep everything
@@ -179,7 +203,7 @@ public final class LibraryDefunPruner {
 			resolved = resolved.subList(0, forms.size());
 		}
 		catch (LispPackageException ex) {
-			return whole;
+			return new Pruned(whole, null);
 		}
 		// A BUNDLED library's defstruct is expanded into its generated defuns HERE,
 		// before reachability, so each one prunes individually -- as a whole form it
@@ -220,13 +244,16 @@ public final class LibraryDefunPruner {
 		Map<String, List<String>> classesByMember = new HashMap<>();
 		Set<String> protocolHeads = ahead ? Set.of() : BundledDefinitions.protocolHeads(resolved);
 		List<LispVal> analyzed = resolved;
-		// The forms the third-party rules cover.
 		Provenance origins = provenance;
-		IntPredicate traced = i -> origins.isPrunableSystem(i) && !(ahead && origins.isShim(i));
+		OwnDefinitions ownDefinitions = OwnDefinitions.of(resolved,
+				i -> !origins.isMarker(i) && !origins.insideSystem(i), bundled);
+		// The forms the third-party rules cover: a system's, and the program's own.
+		IntPredicate traced = i -> origins.isPrunableSystem(i) && !(ahead && origins.isShim(i))
+				|| ownDefinitions.holds(i);
 		Candidates closCandidates = Candidates.collect(resolved,
 				i -> traced.test(i)
 						|| !protocolHeads.isEmpty() && protocolHeads.contains(BundledDefinitions.head(analyzed.get(i))),
-				ahead);
+				i -> ahead || ownDefinitions.holds(i), ahead);
 		for (int i = 0; i < resolved.size(); i++) {
 			List<String> keys;
 			String name = BundledDefinitions.definitionName(resolved.get(i));
@@ -265,6 +292,10 @@ public final class LibraryDefunPruner {
 					if (keys == null) {
 						continue;
 					}
+					if (ownDefinitions.holds(i)) {
+						keys = Stream.concat(keys.stream(), OwnDefinitions.writerNames(resolved.get(i)).stream())
+							.toList();
+					}
 					thirdParty.addAll(keys);
 				}
 			}
@@ -279,7 +310,7 @@ public final class LibraryDefunPruner {
 			}
 		}
 		if (defsByName.isEmpty() && closCandidates.methodGates().isEmpty()) {
-			return whole;
+			return new Pruned(whole, null);
 		}
 		Set<String> exact = new HashSet<>(defsByName.keySet());
 		for (MethodGates gates : closCandidates.methodGates().values()) {
@@ -287,10 +318,13 @@ public final class LibraryDefunPruner {
 			thirdParty.addAll(gates.genericNames());
 		}
 		Prunable prunable = Prunable.of(exact, bundled, thirdParty, classesByMember, NameTemplates.of(resolved));
-		// A candidate outside a third-party system is rontolisp's own Lisp.
+		// A candidate outside a third-party system is rontolisp's own Lisp, or the
+		// program's.
 		Prunable inOwnLisp = prunable.withClassesNamedInFull();
-		IntFunction<Prunable> namesAt = i -> origins.isShim(i) || !origins.isPrunableSystem(i)
-				&& (keysByIndex.containsKey(i) || closCandidates.methodGates().containsKey(i)) ? inOwnLisp : prunable;
+		IntFunction<Prunable> namesAt = i -> origins.isShim(i)
+				|| !origins.isPrunableSystem(i) && !ownDefinitions.holds(i)
+						&& (keysByIndex.containsKey(i) || closCandidates.methodGates().containsKey(i)) ? inOwnLisp
+								: prunable;
 		// Fixpoint from the roots (every top-level form that is not a prunable
 		// definition): a definition is kept iff its name is referenced from a kept form,
 		// transitively; a defmethod is kept iff its gates are satisfied (see
@@ -385,13 +419,33 @@ public final class LibraryDefunPruner {
 		// The live forms' facts are read once and grow as forms go live (rootSynthesized)
 		LispPreludeLibrary.Spellings spelled = LispPreludeLibrary.Spellings.among(SymbolCensus.of(resolved), true);
 		LateHelpers helpers = LateHelpers.of(resolved, defsByName.keySet());
-		PackageWalks walks = new PackageWalks(ahead ? Set.of()
-				: keysByIndex.entrySet()
-					.stream()
-					.filter(definition -> origins.isShim(definition.getKey()))
-					.flatMap(definition -> definition.getValue().stream())
-					.collect(Collectors.toSet()),
-				resolver);
+		PackageWalks walks = new PackageWalks(keysByIndex.entrySet()
+			.stream()
+			.filter(definition -> origins.isShim(definition.getKey()) || ownDefinitions.holds(definition.getKey()))
+			.flatMap(definition -> definition.getValue().stream())
+			.collect(Collectors.toSet()), resolver);
+		List<LispVal> stood = forms;
+		Supplier<List<LispVal>> surviving = () -> {
+			List<LispVal> out = new ArrayList<>(stood.size());
+			boolean rewritten = survivors(stood, analyzed, origins, ahead, keysByIndex, live, closCandidates,
+					keptMethods, traced, allArms, out);
+			return out.size() != stood.size() || rewritten ? out : ahead || stood == flattened ? program : stood;
+		};
+		// Every definition of the program a root, its methods whatever they specialize
+		// on.
+		Runnable rootOwn = () -> ownDefinitions.forEach(index -> {
+			for (String key : keysByIndex.getOrDefault(index, List.of())) {
+				if (live.add(key)) {
+					queue.add(key);
+				}
+			}
+			if (closCandidates.methodGates().containsKey(index) && keptMethods.add(index)) {
+				enqueueReferences(analyzed.get(index), prunable, live, queue, Set.of());
+			}
+		});
+		// Two answers of one walk: what is reached without the program's own dead
+		// definitions, then what with them.
+		List<LispVal> reached = null;
 		boolean[] walkedLive = new boolean[resolved.size()];
 		boolean grows = true;
 		while (grows) {
@@ -444,16 +498,49 @@ public final class LibraryDefunPruner {
 			}
 			spelled.add(newForms);
 			if (spelled.spellsMember(LispNames.LOAD, LispNames.REQUIRE)) {
-				return whole;
+				return new Pruned(whole, reached);
 			}
 			grows = !ahead && rootSynthesized(newForms, live, queue, rooted, spelled, helpers);
-			for (String name : walks.reachedBy(newForms)) {
+			Set<String> arriving = walks.reachedBy(newForms);
+			Set<String> literals = new HashSet<>();
+			if (ownDefinitions.arriveFrom(newForms, literals, ahead)) {
+				rootOwn.run();
+				grows = true;
+			}
+			for (String literal : literals) {
+				addAll(prunable.thirdPartyByMember().get(LispSymbol.memberName(literal)), arriving);
+			}
+			for (String name : arriving) {
 				if (live.add(name)) {
 					queue.add(name);
 				}
 			}
 			grows |= !queue.isEmpty();
+			if (!grows && reached == null && ownDefinitions
+				.anyIndex(index -> isDead(index, keysByIndex, live, closCandidates, keptMethods))) {
+				reached = surviving.get();
+				rootOwn.run();
+				grows = true;
+			}
 		}
+		return new Pruned(surviving.get(), reached);
+	}
+
+	private static boolean isDead(int index, Map<Integer, List<String>> keysByIndex, Set<String> live,
+			Candidates closCandidates, Set<Integer> keptMethods) {
+		List<String> keys = keysByIndex.get(index);
+		return keys != null ? keys.stream().noneMatch(live::contains)
+				: closCandidates.methodGates().containsKey(index) && !keptMethods.contains(index);
+	}
+
+	/**
+	 * Adds the forms of the program that stay, given what is live.
+	 * @param out receives them
+	 * @return whether one of them is not the form that stood there
+	 */
+	private static boolean survivors(List<LispVal> forms, List<LispVal> resolved, Provenance provenance, boolean ahead,
+			Map<Integer, List<String>> keysByIndex, Set<String> live, Candidates closCandidates,
+			Set<Integer> keptMethods, IntPredicate traced, List<GatedArm> allArms, List<LispVal> out) {
 		// An arm still closed at the end never runs (no instantiator of its head is
 		// live): delete it from its surviving form, because its body may name pruned
 		// definitions that would no longer compile.
@@ -464,7 +551,6 @@ public final class LibraryDefunPruner {
 			}
 		}
 		boolean rewritten = false;
-		List<LispVal> out = new ArrayList<>(forms.size());
 		for (int i = 0; i < forms.size(); i++) {
 			if (provenance.isMarker(i)) {
 				if (ahead) {
@@ -472,8 +558,7 @@ public final class LibraryDefunPruner {
 				}
 				continue;
 			}
-			List<String> keys = keysByIndex.get(i);
-			if (keys != null && keys.stream().noneMatch(live::contains)) {
+			if (isDead(i, keysByIndex, live, closCandidates, keptMethods)) {
 				// A DROPPED third-party defstruct leaves its %struct-definition marker
 				// behind (no generated defuns -- the struct is dead): the compilers'
 				// re-resolution replays the pruned program in a fresh registry, and the
@@ -491,9 +576,6 @@ public final class LibraryDefunPruner {
 				}
 				continue;
 			}
-			if (closCandidates.methodGates().containsKey(i) && !keptMethods.contains(i)) {
-				continue;
-			}
 			List<LispCons> closedArms = closedArmsByForm.get(i);
 			if (closedArms == null) {
 				out.add(forms.get(i));
@@ -505,10 +587,7 @@ public final class LibraryDefunPruner {
 				rewritten = true;
 			}
 		}
-		if (out.size() == forms.size() && !rewritten) {
-			return ahead || forms == flattened ? program : forms;
-		}
-		return out;
+		return rewritten;
 	}
 
 	/**
@@ -1326,11 +1405,13 @@ public final class LibraryDefunPruner {
 
 		/**
 		 * @param owned whether the form at an index is a candidate
+		 * @param unseen whether a call of a library's generic is not to be asked for
+		 * where the method at an index is defined on one
 		 * @param ahead whether the libraries are still to be spliced: the generics of
 		 * theirs a method is defined on are called from there, and a {@code defstruct}
 		 * stays
 		 */
-		static Candidates collect(List<LispVal> resolved, IntPredicate owned, boolean ahead) {
+		static Candidates collect(List<LispVal> resolved, IntPredicate owned, IntPredicate unseen, boolean ahead) {
 			Map<Integer, List<String>> keyedNames = new HashMap<>();
 			Map<Integer, MethodGates> methodGates = new HashMap<>();
 			// A program that ENUMERATES subclasses can reach a class no name ever
@@ -1415,7 +1496,7 @@ public final class LibraryDefunPruner {
 					continue;
 				}
 				boolean clProtocolName = PackageRegistry.isClSymbol(LispSymbol.memberName(generic))
-						|| ahead && isLibraryGeneric(generic);
+						|| unseen.test(i) && isLibraryGeneric(generic);
 				List<String> genericGate = clProtocolName ? List.of() : PackageRegistry.spellings(generic);
 				// The specializer gate needs the generic's method set to be closed: it
 				// holds for a generic the trees own (its defgeneric is a candidate, so a
@@ -1803,7 +1884,11 @@ public final class LibraryDefunPruner {
 					if (METACLASS_OPTION.equals(name)) {
 						out.addAll(MetaobjectGenerics.NAMES);
 					}
-					List<String> classes = prunable.classesByMember().get(sym.unqualifiedName());
+					// The tag of an instance names its class, in the creation form a
+					// make-load-form answered.
+					String tagged = LispLayout.printNameOfTag(name);
+					List<String> classes = prunable.classesByMember()
+						.get(tagged != null ? LispSymbol.memberName(tagged) : sym.unqualifiedName());
 					if (classes != null && !classes.contains(name)) {
 						out.addAll(classes);
 					}

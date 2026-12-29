@@ -534,8 +534,11 @@ class LispPreludeLibraryTest {
 		// the first line is answered with two pieces pulled -- reading lines across
 		// pieces by the read-line rule of every stream here (an LF ends a line, one CR
 		// before it or before the end dropped), stepping back on unread-char, handing
-		// the rest over at once, and closing once
+		// the rest over at once, and closing once. A test of its type is what a reader of
+		// any other text asks first, before the function that makes one is ever called.
 		LispEvaluator evaluator = new LispEvaluator(new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
+		assertThat(evaluator.eval(LispReader.readFromString("(typep \"text\" 'rontolisp::%text-pull-stream)")).print())
+			.isEqualTo("NIL");
 		String program = """
 				(let* ((pieces (list "one" (string #\\Return) (format nil "~%two") "" (format nil "~C~%" #\\Return)
 				                     "x" "three" (string #\\Return)))

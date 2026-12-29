@@ -314,14 +314,20 @@ The source is unchanged — `wasm-export` works identically on both value models
 — and the resulting module also drops the wasm-GC engine requirement.
 
 Independently of the level (and on every output mode, `--component`
-included), compilation always tree-shakes the libraries it splices in: the
-bundled Lisp-source ones (`linalg:`, `vec:`, JSON, URL, `equalp`/`string<`) and
-every system loaded with
+included), compilation always tree-shakes the program: your own definitions, a
+`load`ed file's included, and the libraries it splices in -- the bundled
+Lisp-source ones (`linalg:`, `vec:`, JSON, URL, `equalp`/`string<`) and every
+system loaded with
 [`asdf:load-system` / `ql:quickload`](../guides/asdf-systems.md). A function,
-variable or constant your program never mentions -- by name anywhere in the
+variable or constant that no reachable code mentions -- by name anywhere in the
 source, including quoted symbols and string literals -- is not compiled into the
-module. Your own code is never pruned, and neither is anything a `load`/`require`
-splices in: only a library that came from a system is subject to it.
+module.
+
+Your own unreachable definitions are still checked: the compile reports their
+errors and warnings as if they were called. One stays when its form does
+something as it is loaded (a `defvar` whose value prints), and all of them stay
+when the program can make a name as it runs (`eval`, `read`, `intern` of a
+computed string).
 
 Classes, generic functions, methods, conditions and structures are pruned by
 the same rule: a class nothing references leaves together with its methods,
@@ -333,7 +339,7 @@ on the standard protocol names (`initialize-instance`, `print-object`,
 The one consequence: a library function whose name is only assembled at runtime
 from computed strings and called through `eval`/`apply` signals the usual
 "undefined function" error. Compile with `--no-prune` (or `--dynamic`) to keep
-every library definition in that case.
+every definition in that case.
 
 The flag takes an optional level. `--optimize` and `--optimize=default` are the
 same thing — everything above, and what an absent flag already selects — and the

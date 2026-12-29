@@ -3879,9 +3879,10 @@ a dead evaluator: the clack Workers, hello-ningle, httpbin, spring-di, rest-cont
 Spring, Spring Boot and `postmodern-dao` are the same bytes; the ci-spec's cases as one program, whose
 evaluator runs, 5,604,654 -> 5,604,532 (`--optimize=size` 2,407,060 -> 2,406,874).
 
-Left: the front end's gates read the program's dead function too, so its module still carries the printer
-of conditions, instances and print variables: 196,220 B for the dead `(load x)` and 130,229 for the `eval`
-beside a printed vector, where 1,038 and 4,138 would do (2026-12-28). A system's goes ahead of them ([library-defun-pruning.md](library-defun-pruning.md), "The pass ahead").
+The front end's gates read what is in the program, and that puts the printer of conditions, instances and
+print variables into it, so a dead definition of the program, as a system's, goes ahead of them: the dead
+`(load x)` is 1,038 B, not 196,080, and the `eval` beside a printed vector 4,138, not 129,585
+([library-defun-pruning.md](library-defun-pruning.md), Part 3 and "The pass ahead").
 
 ### What a `funcall` brought into a small module
 One `funcall` of a function in a `defvar` once took a `--no-wasi --optimize=size` filter from 9 KB to

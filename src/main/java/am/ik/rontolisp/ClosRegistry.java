@@ -2955,11 +2955,12 @@ public final class ClosRegistry {
 
 	/**
 	 * Installs the loader {@link #findClass} consults on a miss, before answering null.
-	 * The interpreter loads gray.lisp on first use, so a Gray base class NAMED as data
-	 * ({@code (find-class 'rontolisp:fundamental-stream)}, a {@code subtypep} or
-	 * {@code typep} specifier) before any write, {@code defclass} or protocol definition
-	 * loaded it would otherwise be unknown; the compile paths splice the library ahead of
-	 * expansion for any program naming one and install none.
+	 * The interpreter loads its libraries on first use, so a type of one NAMED as data
+	 * ({@code (find-class 'rontolisp:fundamental-stream)}, a handler clause, a
+	 * {@code subtypep} or {@code typep} specifier) before any of its functions was
+	 * resolved would otherwise be unknown; the compile paths splice a library ahead of
+	 * expansion for any program naming one and install none. A type test asks for a class
+	 * first, so the name of a struct or a {@code deftype} reaches the loader too.
 	 * @param loader receives the name as spelled; loads what defines it and answers
 	 * whether the lookup should be repeated
 	 */
@@ -4457,12 +4458,12 @@ public final class ClosRegistry {
 	 * @return the class, or null
 	 */
 	@Nullable public ClassInfo findClass(String name) {
-		ClassInfo found = lookupClass(name);
+		ClassInfo found = findRegisteredClass(name);
 		java.util.function.Predicate<String> loader = this.classMissLoader;
 		if (found == null && loader != null && loader.test(name)) {
 			// One repeat, never a recursion: a lookup made while the library loads
 			// misses through the loader again and answers null by itself.
-			found = lookupClass(name);
+			found = findRegisteredClass(name);
 		}
 		return found;
 	}
@@ -4509,7 +4510,15 @@ public final class ClosRegistry {
 		return BUILTIN_CLASS_NAMES.contains(member) || FIND_CLASS_ONLY_CLASS_NAMES.contains(member);
 	}
 
-	@Nullable private ClassInfo lookupClass(String name) {
+	/**
+	 * Looks up a class by name as {@link #findClass} does, the class-miss loader not
+	 * asked. It is what the definition of a class asks of its own name: a program may
+	 * carry the definitions of a library, and the loader would load the library again
+	 * over them.
+	 * @param name the class name as spelled
+	 * @return the class registered by now, or null
+	 */
+	@Nullable public ClassInfo findRegisteredClass(String name) {
 		String key = normalize(name);
 		ClassInfo own = this.classes.get(key);
 		if (own != null) {

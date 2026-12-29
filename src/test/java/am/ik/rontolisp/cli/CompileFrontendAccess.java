@@ -102,6 +102,11 @@ public final class CompileFrontendAccess {
 	 */
 	public static List<LispVal> corpus(String source, Features features, boolean wasm, boolean noWasi,
 			@Nullable String entryFile) {
+		return expandCorpus(source, features, wasm, noWasi, entryFile).program();
+	}
+
+	private static CompileFrontend.Result expandCorpus(String source, Features features, boolean wasm, boolean noWasi,
+			@Nullable String entryFile) {
 		// The read is the CLI's (LoadInliner.inlineSource): #. in the corpus rides the
 		// marker read (resolved in UserMacroExpander), and a case that installs a
 		// readtable at compile time is read with it, so neither decision can drift
@@ -112,10 +117,18 @@ public final class CompileFrontendAccess {
 		List<LispVal> loaded = LoadInliner.inlineSource(source, path -> {
 			throw new FileNotFoundException(path);
 		}, null, List.of(), features, DistClient.createDefault(), SourceStandards.DEFAULT, entryFile);
-		return CompileFrontend
-			.expand(new CompileFrontend.Loaded(loaded, features),
-					CompileFrontend.Options.builder().wasm(wasm).noWasi(noWasi).build())
-			.program();
+		return CompileFrontend.expand(new CompileFrontend.Loaded(loaded, features),
+				CompileFrontend.Options.builder().wasm(wasm).noWasi(noWasi).build());
+	}
+
+	/**
+	 * Compiles the program that ships, and the whole one first where a definition of the
+	 * source is dead ({@link CheckedCompile}).
+	 */
+	private static <T> T compile(CompileFrontend.Result frontend, Function<List<LispVal>, T> backend) {
+		List<LispVal> whole = frontend.whole();
+		return whole == null ? backend.apply(frontend.program())
+				: CheckedCompile.inTurn(() -> backend.apply(frontend.program()), () -> backend.apply(whole));
 	}
 
 	/**
@@ -151,7 +164,8 @@ public final class CompileFrontendAccess {
 	 */
 	public static <T> T compileCorpus(String source, Features features, boolean wasm, boolean noWasi,
 			@Nullable String entryFile, Function<List<LispVal>, T> backend) {
-		return CompiledAheadForms.compiling(() -> backend.apply(corpus(source, features, wasm, noWasi, entryFile)));
+		return CompiledAheadForms
+			.compiling(() -> compile(expandCorpus(source, features, wasm, noWasi, entryFile), backend));
 	}
 
 	/**
@@ -202,7 +216,7 @@ public final class CompileFrontendAccess {
 	 */
 	public static byte[] compileComponent(WasmLispCompiler compiler, String source) {
 		return UndefinedWarnings.forbid(source, () -> CompiledAheadForms
-			.compiling(() -> compiler.compile(withSystemPath(source, List.of(), true, true).forms())));
+			.compiling(() -> compile(expandWithSystemPath(source, List.of(), true, true), compiler::compile)));
 	}
 
 	/**
@@ -374,16 +388,21 @@ public final class CompileFrontendAccess {
 	 * @return the expanded program and the feature set it was read with
 	 */
 	public static Program withSystemPath(String source, List<String> systemPath, boolean wasm, boolean component) {
+		CompileFrontend.Result result = expandWithSystemPath(source, systemPath, wasm, component);
+		return new Program(result.program(), result.features());
+	}
+
+	private static CompileFrontend.Result expandWithSystemPath(String source, List<String> systemPath, boolean wasm,
+			boolean component) {
 		// DistClient.createDefault mirrors the CLI's default (Quicklisp, cached under
 		// ~/.rontolisp) and touches neither network nor disk unless the program actually
 		// ql:quickloads something -- a vendored system resolves against systemPath.
-		CompileFrontend.Result result = CompileFrontend.run(CompileFrontend.Request.builder()
+		return CompileFrontend.run(CompileFrontend.Request.builder()
 			.source(source)
 			.systemPath(systemPath)
 			.dists(DistClient.createDefault(List.of()))
 			.options(CompileFrontend.Options.builder().wasm(wasm).component(component).build())
 			.build());
-		return new Program(result.program(), result.features());
 	}
 
 	/**

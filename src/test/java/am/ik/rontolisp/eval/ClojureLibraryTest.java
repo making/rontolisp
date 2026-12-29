@@ -814,12 +814,14 @@ class ClojureLibraryTest {
 				"RONTOLISP::%CLOJURE-DECIMAL-DIGIT", "RONTOLISP::%CLOJURE-HEX-DIGIT");
 		List<LispVal> plain = Clojure.read("(prn (byte-array 2) (parse-uuid \"1-1-1-1-1\"))", null);
 		assertThat(LibraryDefunPruner.prune(ClojureLibrary.process(plain, false))
+			.whole()
 			.stream()
 			.map(LispVal::print)
 			.flatMap(text -> names.stream().filter(text::contains))
 			.toList()).isEmpty();
 		String kept = LibraryDefunPruner
 			.prune(ClojureLibrary.process(Clojure.read("(prn (parse-long \"12\") (int-array [1]))", null), false))
+			.whole()
 			.stream()
 			.map(LispVal::print)
 			.collect(Collectors.joining("\n"));
@@ -839,12 +841,14 @@ class ClojureLibraryTest {
 				"RONTOLISP::%CLOJURE-CREATE-WITH-CHECK");
 		List<LispVal> plain = Clojure.read("(prn (range 3) (into-array [1]))", null);
 		assertThat(LibraryDefunPruner.prune(ClojureLibrary.process(plain, false))
+			.whole()
 			.stream()
 			.map(LispVal::print)
 			.flatMap(text -> names.stream().filter(text::contains))
 			.toList()).isEmpty();
 		String kept = LibraryDefunPruner
 			.prune(ClojureLibrary.process(Clojure.read("(prn (take 1 (range)) (map range [[1]]))", null), false))
+			.whole()
 			.stream()
 			.map(LispVal::print)
 			.collect(Collectors.joining("\n"));
@@ -854,6 +858,7 @@ class ClojureLibraryTest {
 		String checked = LibraryDefunPruner.prune(ClojureLibrary.process(
 				Clojure.read("(prn (clojure.lang.PersistentArrayMap/createWithCheck (object-array [1])))", null),
 				false))
+			.whole()
 			.stream()
 			.map(LispVal::print)
 			.collect(Collectors.joining("\n"));

@@ -75,8 +75,10 @@ class SafetensorsLibraryTest {
 
 	@Test
 	void theSplicedDefinitionsArePrunable() {
-		List<LispVal> pruned = LibraryDefunPruner.prune(CheckpointLibrary
-			.process(LispReader.readAllFromString("(print (checkpoint:make-tensor 3 'single-float))")));
+		List<LispVal> pruned = LibraryDefunPruner
+			.prune(CheckpointLibrary
+				.process(LispReader.readAllFromString("(print (checkpoint:make-tensor 3 'single-float))")))
+			.whole();
 		List<String> names = definitionNames(pruned);
 		assertThat(names).contains("CHECKPOINT:MAKE-TENSOR");
 		assertThat(names).doesNotContain("CHECKPOINT:STAGE-FLOAT-BITS", "CHECKPOINT:SKIP-BYTES");

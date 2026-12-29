@@ -135,6 +135,18 @@ class RontoLispCliStreamsTest {
 			assertThat(compiled[0]).as(name).isEqualTo("0");
 			assertThat(compiled[2].lines().filter(line -> line.contains("warning:")).count()).as(name).isEqualTo(12);
 			assertThat(output).as(name).exists();
+
+			// G, H and K, which nothing calls, say so and are not in what is written: it
+			// is what the program without them gives.
+			if (!name.endsWith(".jar")) {
+				Path reached = Files.createDirectories(this.tempDir.resolve("reached")).resolve(name);
+				Files.writeString(file,
+						WRONG_COUNTS.replaceFirst("(?s)\\(defun g .*\\(check-type", "\n".repeat(7) + "(check-type"));
+				String[] without = runReporting(file.toString(), "-o", reached.toString());
+				assertThat(without[2].lines().filter(line -> line.contains("warning:")).count()).as(name).isEqualTo(7);
+				assertThat(output).as(name).hasSameBinaryContentAs(reached);
+				Files.writeString(file, WRONG_COUNTS);
+			}
 		}
 	}
 

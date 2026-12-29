@@ -27,11 +27,12 @@ program that calls none. Nothing else here may do I/O.
 | JVM kernels | `codegen/jvm/JvmGeomKernelCompiler` (call site) + `JvmGeomTemplate` (bridge) + `JvmGeomRuntimeBuilder` (injection), gated in `JvmLispCompiler` on `gateMembers()`, one `JvmExprCompiler.compileCons` case |
 | docs | `doc/{en,ja}/guides/solid-modeling.md`, 63 pages under `reference/functions/geom-*.md` |
 
-- **Trap -- the class-mention trigger is not optional.** The lazy load fires on FUNCTION resolution,
-  but a `defmethod` specializer, `typep`, `typecase`, `make-instance` or a `defclass` superclass can
-  name `geom:solid` without calling any geom function and would quietly answer `nil`. That is
-  `GeomLibrary.mentionsGeomClass` / `LispEvaluator.ensureGeomClassesFor`; a new geom class must be
-  added to `GeomLibrary.CLASS_NAMES`. The compile path needs no equivalent.
+- **A class can be named first.** The lazy load fires on FUNCTION resolution, but a `defmethod`
+  specializer, `typep`, `typecase`, a handler clause, `make-instance` or a `defclass` superclass can
+  name `geom:solid` without calling any geom function. A type lookup that misses loads the library
+  whatever the class (`classMissLoader`, [clos.md](clos.md)); `GeomLibrary.mentionsGeomClass` /
+  `LispEvaluator.ensureGeomClassesFor` load it ahead of the form for the four classes of
+  `GeomLibrary.CLASS_NAMES`. The compile path needs no equivalent.
 
 ## The type model
 

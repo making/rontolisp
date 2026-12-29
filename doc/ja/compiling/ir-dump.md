@@ -189,3 +189,6 @@ $ rontolisp Calc.java -o calc.wasm --no-wasi --dump-ir
 `rontolisp Calc.java --dump-ir` は `.class` のコンパイルと同じく拒否されます。`main` の
 ないクラスは、ホストが呼び出す場合にしかプログラムにならないためです。コンパイルの拒否は
 ダンプでも同じです（たとえば `-o out.class` と `--host-fetch` の組み合わせ）。
+
+ダンプには、あなた自身の到達しない定義も含まれます。コンパイルはそれらを検査し、出力には
+含めません（[ツリーシェイキング](wasm.md#optimize-tree-shaking)）。

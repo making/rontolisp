@@ -30,6 +30,11 @@ none). User doc: `doc/*/compiling/warnings.md`. Pinned by `CompileWarningsTest`,
   (`cli/ForkedCompile`): its lines are judged there by the forking thread's dependency test
   (`CompileWarnings.fork`) and positions (`SourceProvenance.fork`), and printed and counted
   where released.
+- **A program with dead definitions of its own is compiled twice, one for what it says**
+  (`cli/CheckedCompile`, `.kb/library-defun-pruning.md`, Part 3): the whole program's lines are
+  released, and of the shipped one's an undefined function the whole one does not name at that place
+  -- a definition the tree-shaker dropped and a call reaches. By place and name, not by line: what the
+  call compiled as differs where the program no longer evaluates.
 - **Counting is always on inside `CompileDiagnostics.recording(dists, ...)`** (CLI and
   `JvmSourceCompiler`); only `CompileDiagnostics.failOnWarnings(flag)` -- after the backend,
   before any write -- depends on the option. It throws `cli/WarningsAsErrorsException`, which
@@ -67,7 +72,7 @@ none). User doc: `doc/*/compiling/warnings.md`. Pinned by `CompileWarningsTest`,
   warnings printed with NO position at all.
 - **Only compiled code warns**: a system's `defun` the tree-shaker drops is never compiled, so
   a wrong call inside it says nothing (`.kb/library-defun-pruning.md`). The program's own are all
-  compiled, reached or not.
+  compiled, the dead ones for what they say.
 - **Not counted**: the macro-time evaluator's own `warning: skipping macro-time evaluation` line
   (a `defvar` init form that failed at compile time -- no program defect).
 

@@ -129,16 +129,20 @@ final class CompileFrontend {
 	 * ({@link LispPreludeLibrary#compiledBackendsOwn})
 	 * @param writtenInternals {@link RuntimeNameProducers#writtenInternals} of the
 	 * program's own source, which a backend cannot tell from the libraries spliced here
+	 * @param whole where {@code program} is without definitions of the source nothing
+	 * live names, the program with them: what a compile says of the source, an error or a
+	 * warning, is what it says of this one ({@link CheckedCompile}); {@code null} where
+	 * nothing of the source is dead
 	 */
 	record Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
 			@Nullable String runTimeImage, boolean lowered, @Nullable List<LispVal> startupLeft,
-			Set<String> preludeFunctions, Set<String> writtenInternals) {
+			Set<String> preludeFunctions, Set<String> writtenInternals, @Nullable List<LispVal> whole) {
 
 		Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
 				boolean lowered, @Nullable List<LispVal> startupLeft, Set<String> preludeFunctions,
 				Set<String> writtenInternals) {
 			this(program, serve, witWorld, reactor, features, null, lowered, startupLeft, preludeFunctions,
-					writtenInternals);
+					writtenInternals, null);
 		}
 
 		/**
@@ -148,7 +152,7 @@ final class CompileFrontend {
 		 */
 		Result lowersAtRunTime(String image) {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, image, this.lowered,
-					this.startupLeft, this.preludeFunctions, this.writtenInternals);
+					this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole);
 		}
 
 		/**
@@ -157,7 +161,17 @@ final class CompileFrontend {
 		 */
 		Result ofLoweredSource() {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
-					true, this.startupLeft, this.preludeFunctions, this.writtenInternals);
+					true, this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole);
+		}
+
+		/**
+		 * This result for a program that was more before what nothing live names went.
+		 * @param whole the program with it
+		 * @return the result
+		 */
+		Result of(List<LispVal> whole) {
+			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
+					this.lowered, this.startupLeft, this.preludeFunctions, this.writtenInternals, whole);
 		}
 
 	}
@@ -942,7 +956,7 @@ final class CompileFrontend {
 		HostBoundary boundary = options.hostBoundary();
 		boolean reentrant = options.reentrant();
 		boolean noPrune = options.noPrune();
-		WitExportDirective.Backend witBackend = witBackend(wasm, noGc, component);
+		WitExportDirective.Backend witBackend = witBackend(options);
 		// The implementation's names read first of all, what a reader does: every pass
 		// below that matches one by its spelling sees that spelling, however the current
 		// package gets at it, and none takes a package's own symbol or nickname for it.
@@ -1048,8 +1062,7 @@ final class CompileFrontend {
 		// .kb/wasm-export-no-wasi.md). wit-import/wit-export lowering keeps the real
 		// backend -- a USER wit-import under --no-wasi is rejected by the compiler,
 		// with a message naming both sides.
-		WitExportDirective.Backend spliceBackend = component && noWasi ? WitExportDirective.Backend.WASM_GC
-				: witBackend;
+		WitExportDirective.Backend spliceBackend = spliceBackend(options);
 		// serve + rontolisp:wit-export is an error (a serve component's only export is
 		// wasi:http/handler); the check fires below on the macro-expanded program.
 		// Splicing http.lisp's %serve-handle wasm-export first would surface as a
@@ -1204,13 +1217,84 @@ final class CompileFrontend {
 		if (leavesClUser) {
 			expanded = CurrentPackageIntern.rewrite(expanded);
 		}
-		UserMacroRows macroRows = new RewrittenRows(macros[0], leavesClUser);
-		// What the systems the program loads define and it never reaches goes ahead of
-		// the splices, each of which takes what the program names
-		// (LibraryDefunPruner.pruneAhead). A WIT world's exports are named below only.
-		if (!dynamic && !noPrune && !WitExportInliner.usesWitExport(expanded)) {
-			expanded = LibraryDefunPruner.pruneAhead(expanded, macroRows);
+		Expanded unspliced = new Expanded(expanded, new RewrittenRows(macros[0], leavesClUser), serve, objcHost,
+				writtenInternals);
+		if (dynamic || noPrune) {
+			Spliced spliced = splice(unspliced, input, options);
+			return finish(spliced, LibraryDefunPruner.stripSystemMarkers(spliced.program()), unspliced, input, options);
 		}
+		// What the program and the systems it loads define and nothing reaches goes ahead
+		// of the splices, each of which takes what the program names
+		// (LibraryDefunPruner.pruneAhead). A WIT world's exports are named below only.
+		LibraryDefunPruner.Pruned ahead = WitExportInliner.usesWitExport(expanded)
+				? new LibraryDefunPruner.Pruned(expanded, null)
+				: LibraryDefunPruner.pruneAhead(expanded, unspliced.macros());
+		Expanded source = unspliced.with(ahead.whole());
+		Spliced spliced = splice(source, input, options);
+		LibraryDefunPruner.Pruned pruned = LibraryDefunPruner.prune(spliced.program());
+		Result whole = finish(spliced, pruned.whole(), source, input, options);
+		if (ahead.live() == null && pruned.live() == null || input.linked() != null || input.lowersAtRunTime()
+				|| options.carriesConsumedDefinitions()) {
+			return whole;
+		}
+		// The definitions of the source itself nothing live names are not in the program
+		// that ships: a second one, since only a compile of the whole program says what a
+		// dead definition has to say (CheckedCompile). What this half of the front end
+		// says of the one, it said of the other.
+		CompileWarnings.Held said = CompileWarnings.hold();
+		try (said) {
+			Spliced without = spliced;
+			if (ahead.live() != null) {
+				without = splice(source.with(ahead.live()), input, options);
+				pruned = LibraryDefunPruner.prune(without.program());
+			}
+			return finish(without, pruned.reached(), source, input, options).of(whole.program());
+		}
+	}
+
+	/**
+	 * A program between the expansion of its macros and the splices of the libraries.
+	 *
+	 * @param forms the top-level forms
+	 * @param macros the macros the expansion consumed
+	 * @param serve whether the program is a {@code rontolisp:http-handler} component
+	 * @param objcHost whether the output's host answers the {@code objc} primitives
+	 * @param writtenInternals {@link Result#writtenInternals}
+	 */
+	private record Expanded(List<LispVal> forms, UserMacroRows macros, boolean serve, boolean objcHost,
+			Set<String> writtenInternals) {
+
+		Expanded with(List<LispVal> forms) {
+			return new Expanded(forms, this.macros, this.serve, this.objcHost, this.writtenInternals);
+		}
+
+	}
+
+	/**
+	 * A program with the libraries it names spliced, before the tree-shaker.
+	 *
+	 * @param program the top-level forms
+	 * @param witWorld {@link Result#witWorld}
+	 * @param reactor {@link Result#reactor}
+	 * @param preludeFunctions {@link Result#preludeFunctions}
+	 */
+	private record Spliced(List<LispVal> program, boolean witWorld, boolean reactor, Set<String> preludeFunctions) {
+	}
+
+	/**
+	 * The part of {@link #expand}'s order from the expansion of the macros to the
+	 * tree-shaker.
+	 */
+	private static Spliced splice(Expanded source, Loaded input, Options options) {
+		List<LispVal> expanded = source.forms();
+		Features features = input.features();
+		String baseDir = options.baseDir();
+		boolean wasm = options.wasm();
+		boolean dynamic = options.dynamic();
+		boolean noWasi = options.noWasi();
+		boolean noGc = options.noGc();
+		WitExportDirective.Backend witBackend = witBackend(options);
+		WitExportDirective.Backend spliceBackend = spliceBackend(options);
 		// RegexLibrary right OUTSIDE the front ends' libraries too: the engine is named
 		// only by clojure.lisp and java.lisp. UriLibrary beside it: java.net.URI's rules
 		// are named only by clojure.lisp and a lowered Java program.
@@ -1220,18 +1304,17 @@ final class CompileFrontend {
 			.process(
 					UnicodeNormalizationLibrary
 						.process(
-								UriLibrary
-									.process(
-											RegexLibrary.process(ClojureLibrary.process(
-													SchemeLibrary.process(StarlarkLibrary.process(JavaLibrary.process(
-															noGc ? expanded
-																	: EvalReferences.process(
-																			FunctionDesignators.referenceForSplices(
-																					expanded),
-																			macroRows,
-																			LispPreludeLibrary.standardFunctions()),
-															features)), features, input.standards()),
-													!wasm, input.lowersAtRunTime(), input.linked())))),
+								UriLibrary.process(
+										RegexLibrary.process(ClojureLibrary.process(
+												SchemeLibrary.process(StarlarkLibrary.process(JavaLibrary.process(
+														noGc ? expanded
+																: EvalReferences.process(
+																		FunctionDesignators.referenceForSplices(
+																				expanded),
+																		source.macros(),
+																		LispPreludeLibrary.standardFunctions()),
+														features)), features, input.standards()),
+												!wasm, input.lowersAtRunTime(), input.linked())))),
 					witBackend);
 		List<LispVal> macos = ObjcLibrary.process(AppKitLibrary.process(JsonLibrary.process(
 				LinalgLibrary.process(GeomLibrary
@@ -1244,8 +1327,9 @@ final class CompileFrontend {
 		// named only through the prelude's universal time codec, so it keys on the
 		// codec's surface names, and the prelude then supplies what the zone reader is
 		// written over.
-		List<LispVal> zoned = LocalTimeLibrary.process(UrlLibrary.process(ObjcNativeLibrary.process(macos, objcHost)),
-				spliceBackend, noWasi, options.runnerFetchAndZone());
+		List<LispVal> zoned = LocalTimeLibrary.process(
+				UrlLibrary.process(ObjcNativeLibrary.process(macos, source.objcHost())), spliceBackend, noWasi,
+				options.runnerFetchAndZone());
 		// PrettyPrinterLibrary right OUTSIDE the prelude, whose pprint-newline family
 		// names it, and inside the Gray rewrite, which must reach its writes.
 		// TerminalDesignators on both sides of the two: its streams are ahead of the
@@ -1298,14 +1382,25 @@ final class CompileFrontend {
 		// cannot see stays in the artifact. Packages are still unresolved here, so only
 		// the "unbound" direction is decided; the compilers run the pass again once the
 		// spellings are canonical.
-		program = CompileTimeBoundp.fold(program, dynamic, false);
-		// Drop spliced library definitions unreachable from the user program (the AST
-		// tree-shaker; see LibraryDefunPruner). Skipped under --dynamic (late binding
-		// can resolve any name at runtime) and --no-prune (the explicit escape hatch) --
-		// but the ASDF provenance markers the pruner reads are dropped either way, so
-		// those two flags emit the artifact they emitted before the markers existed.
-		program = (!dynamic && !noPrune) ? LibraryDefunPruner.prune(program)
-				: LibraryDefunPruner.stripSystemMarkers(program);
+		// Then the tree-shaker drops what the program defines or a splice did and nothing
+		// live reaches (LibraryDefunPruner, expand above). Skipped under --dynamic (late
+		// binding can resolve any name at runtime) and --no-prune (the explicit escape
+		// hatch) -- but the ASDF provenance markers the pruner reads are dropped either
+		// way, so those two flags emit the artifact they emitted before the markers
+		// existed.
+		return new Spliced(CompileTimeBoundp.fold(program, dynamic, false), witWorld, reactor, preludeFunctions);
+	}
+
+	/**
+	 * The end of {@link #expand}'s order, behind the tree-shaker.
+	 */
+	private static Result finish(Spliced spliced, List<LispVal> program, Expanded source, Loaded input,
+			Options options) {
+		Features features = input.features();
+		boolean wasm = options.wasm();
+		boolean component = options.component();
+		boolean noWasi = options.noWasi();
+		WitExportDirective.Backend spliceBackend = spliceBackend(options);
 		// --optimize=closed on a --no-wasi module or a component: the start-up of a Java
 		// program -- its top-level forms, its static initialization, main -- runs here,
 		// and the module starts from the heap it left (eval/StartupImage), at the level
@@ -1376,8 +1471,9 @@ final class CompileFrontend {
 		SymbolCensus.forget();
 		// A program holding a lowered Java program's run time is one, whatever its entry
 		// language; the scalar backend alone asks.
-		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program), startupLeft,
-				preludeFunctions, writtenInternals);
+		return new Result(program, source.serve(), spliced.witWorld(), spliced.reactor(), features,
+				options.noGc() && JavaLibrary.runs(program), startupLeft, spliced.preludeFunctions(),
+				source.writtenInternals());
 	}
 
 	/**
@@ -1497,14 +1593,20 @@ final class CompileFrontend {
 	// contract but exports nothing, like the interpreter. wit-export treats WASM_GC and
 	// WASM_COMPONENT identically; wit-import lowers them differently (Preview 1 core
 	// imports vs the canonical-ABI lower).
-	private static WitExportDirective.Backend witBackend(boolean wasm, boolean noGc, boolean component) {
-		if (!wasm) {
+	private static WitExportDirective.Backend witBackend(Options options) {
+		boolean component = options.component();
+		if (!options.wasm()) {
 			return WitExportDirective.Backend.OTHER;
 		}
-		if (noGc) {
+		if (options.noGc()) {
 			return component ? WitExportDirective.Backend.WASM_NO_GC_COMPONENT : WitExportDirective.Backend.WASM_NO_GC;
 		}
 		return component ? WitExportDirective.Backend.WASM_COMPONENT : WitExportDirective.Backend.WASM_GC;
+	}
+
+	/** The backend the libraries over a component's WASI surface are spliced for. */
+	private static WitExportDirective.Backend spliceBackend(Options options) {
+		return options.component() && options.noWasi() ? WitExportDirective.Backend.WASM_GC : witBackend(options);
 	}
 
 	/**

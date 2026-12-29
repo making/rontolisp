@@ -29101,7 +29101,7 @@ public final class LispMacroExpander {
 					List.of(objIs(v, List.of(LispLayout.SYNONYM_STREAM_TAG)), unspelledQuoteOf("SYNONYM-STREAM"))));
 		}
 		for (String name : ClosRegistry.COMPOSITE_STREAM_CLASS_NAMES) {
-			if (closRegistry.findClass("%" + name) != null) {
+			if (closRegistry.findClassExactly("%" + name) != null) {
 				clauses.add(listToCons(
 						List.of(objIs(v, List.of(ClosRegistry.compositeStreamTag(name))), unspelledQuoteOf(name))));
 			}
@@ -59052,7 +59052,7 @@ public final class LispMacroExpander {
 		String standard = type.standardTypeName();
 		boolean unregistered = ClosRegistry.isMopBaseClassName(standard)
 				|| ClosRegistry.isMethodMetaobjectClassName(standard)
-				|| COMPOSITE_STREAM_NAMES.contains(standard) && closRegistry.findClass("%" + standard) == null;
+				|| COMPOSITE_STREAM_NAMES.contains(standard) && closRegistry.findClassExactly("%" + standard) == null;
 		return unregistered ? LispNil.INSTANCE : makeTypeTest(value, type, EMPTY_CLOS_REGISTRY);
 	}
 

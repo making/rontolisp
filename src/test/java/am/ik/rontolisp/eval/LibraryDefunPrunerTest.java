@@ -26,7 +26,7 @@ class LibraryDefunPrunerTest {
 
 	// Mirror the CLI compile-path splice chain (RontoLispCli.compileToFile), then prune.
 	private static List<LispVal> spliceAndPrune(String source) {
-		return LibraryDefunPruner.prune(splice(source));
+		return LibraryDefunPruner.prune(splice(source)).whole();
 	}
 
 	private static List<LispVal> splice(String source) {
@@ -37,9 +37,11 @@ class LibraryDefunPrunerTest {
 	// The geom nesting CompileFrontend uses: GeomLibrary INSIDE LinalgLibrary (the
 	// spliced geom bodies reference linalg:) and JsonLibrary outside both.
 	private static List<String> geomSurvivingNames(String source) {
-		return definedNames(LibraryDefunPruner.prune(VecLibrary
-			.process(LispPreludeLibrary.process(UrlLibrary.process(JsonLibrary.process(LinalgLibrary.process(GeomLibrary
-				.process(TorchLibrary.process(UserMacroExpander.expand(LispReader.readAllFromString(source)))))))))));
+		return definedNames(LibraryDefunPruner
+			.prune(VecLibrary.process(LispPreludeLibrary
+				.process(UrlLibrary.process(JsonLibrary.process(LinalgLibrary.process(GeomLibrary
+					.process(TorchLibrary.process(UserMacroExpander.expand(LispReader.readAllFromString(source))))))))))
+			.whole());
 	}
 
 	private static List<String> definedNames(List<LispVal> program) {
@@ -86,7 +88,7 @@ class LibraryDefunPrunerTest {
 	}
 
 	private static List<String> systemDefinedNames(String source, Map<String, String> files) {
-		return memberNames(LibraryDefunPruner.prune(UserMacroExpander.expand(spliceSystem(source, files))));
+		return memberNames(LibraryDefunPruner.prune(UserMacroExpander.expand(spliceSystem(source, files))).whole());
 	}
 
 	// A one-file system named "demo" exporting USED; the caller supplies its body.
@@ -220,7 +222,7 @@ class LibraryDefunPrunerTest {
 	void aResidualRuntimeLoadKeepsEverything() {
 		String source = "(print (linalg:shape (linalg:zeros '(2)))) (load (concatenate 'string \"x\" \".lisp\"))";
 		List<LispVal> spliced = splice(source);
-		assertThat(LibraryDefunPruner.prune(spliced)).isSameAs(spliced);
+		assertThat(LibraryDefunPruner.prune(spliced).whole()).isSameAs(spliced);
 	}
 
 	@Test
@@ -252,14 +254,14 @@ class LibraryDefunPrunerTest {
 		List<LispVal> spliced = HttpLibrary.process(
 				LispReader.readAllFromString("(print (rontolisp:await (rontolisp:fetch \"http://example.com\")))"),
 				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, false);
-		List<String> names = definedNames(LibraryDefunPruner.prune(spliced));
+		List<String> names = definedNames(LibraryDefunPruner.prune(spliced).whole());
 		assertThat(names).contains("RONTOLISP:FETCH", "%HTTP-BODY-VALUE", "%HTTP-WRITE-BODY", "%FETCH-SEND");
 	}
 
 	@Test
 	void aProgramWithoutLibrariesIsReturnedUnchanged() {
 		List<LispVal> program = LispReader.readAllFromString("(defun f (x) (+ x 1)) (print (f 2))");
-		assertThat(LibraryDefunPruner.prune(program)).isSameAs(program);
+		assertThat(LibraryDefunPruner.prune(program).whole()).isSameAs(program);
 	}
 
 	@Test
@@ -280,7 +282,7 @@ class LibraryDefunPrunerTest {
 	void survivingFormsKeepTheirOrderAndPrinting() {
 		String source = "(print (linalg:to-list (linalg:zeros '(2))))";
 		List<LispVal> spliced = splice(source);
-		List<LispVal> pruned = LibraryDefunPruner.prune(spliced);
+		List<LispVal> pruned = LibraryDefunPruner.prune(spliced).whole();
 		assertThat(pruned.size()).isLessThan(spliced.size());
 		// pruned is a subsequence of spliced: same objects, same relative order
 		int j = 0;
@@ -409,14 +411,65 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void theUsersOwnDefinitionsAreNeverPrunedEvenWhenUnreachable() {
-		// The entry program is the root set: only what LoadInliner spliced is prunable.
-		List<String> names = systemDefinedNames("""
-				(asdf:load-system :demo)
-				(defun unreferenced-user-function () 1)
-				(print (demo:used))
-				""", demoSystem("(defun used () 1)\n(defun unused () 2)"));
-		assertThat(names).contains("UNREFERENCED-USER-FUNCTION").doesNotContain("UNUSED");
+	void theProgramsOwnDeadDefinitionsGoUnlessTheirFormSaysSomethingOrALiveFormMakesNames() {
+		// What runs as the form of a dead definition stands: the value of a variable or
+		// of a slot the instances share, the object of an EQL specializer, the refusal
+		// of a method its generic function does not take. All else a dead one has to say
+		// a compile of the whole program says (RontoLispCliStreamsTest). And whatever a
+		// live form can reach by a name it makes out of data stays: the program calls its
+		// own functions so. What only a dead form makes reaches nothing.
+		String definitions = """
+				(defvar *count* 0)
+				(defvar *counted* (incf *count*))
+				(defparameter *unread* (list 1 2))
+				(defstruct vertex x)
+				(defclass shape () ())
+				(defclass counting () ((n :allocation :class :initform (incf *count*))))
+				(defgeneric area (shape))
+				(defmethod area ((shape shape)) (vertex-x (make-vertex :x 1)))
+				(defgeneric narrow (x))
+				(defmethod narrow (x y) (list x y))
+				(defmethod keyed ((key (eql (incf *count*)))) key)
+				(defmethod print-object ((shape shape) stream) (princ "shape" stream))
+				(define-condition unmet (error) ())
+				(defun dead (x) (area (make-instance 'shape)) (error 'unmet) (eval (read)) (load x))
+				(defun |small| () 1)
+				(defun live () 2)
+				""";
+		String[] alwaysThere = { "DEFVAR *COUNT*", "DEFVAR *COUNTED*", "DEFCLASS COUNTING", "DEFGENERIC NARROW",
+				"DEFMETHOD NARROW", "DEFMETHOD KEYED" };
+		Function<String, List<String>> surviving = entry -> survivingHeads(
+				CompileFrontendAccess.withSystemPath(definitions + entry, List.of(), true, false).forms())
+			.stream()
+			.filter(head -> head.matches("DEF.* (\\*COUNT\\*|\\*COUNTED\\*|\\*UNREAD\\*|VERTEX|SHAPE|COUNTING|AREA"
+					+ "|NARROW|KEYED|PRINT-OBJECT|UNMET|DEAD|small|LIVE)"))
+			.toList();
+		assertThat(surviving.apply("(print (live))")).contains(alwaysThere)
+			.contains("DEFUN LIVE")
+			.hasSize(alwaysThere.length + 1);
+		assertThat(surviving.apply("(print (funcall (intern \"small\")))")).contains(alwaysThere)
+			.contains("DEFUN small")
+			.hasSize(alwaysThere.length + 1);
+		assertThat(surviving.apply("(area (make-instance 'shape))")).contains(alwaysThere)
+			.contains("DEFSTRUCT VERTEX", "DEFCLASS SHAPE", "DEFGENERIC AREA", "DEFMETHOD AREA",
+					"DEFMETHOD PRINT-OBJECT")
+			.hasSize(alwaysThere.length + 5);
+		assertThat(surviving.apply("(print (list #(1 (|small|)) #S(VERTEX :X LIVE)))")).contains(alwaysThere)
+			.contains("DEFSTRUCT VERTEX", "DEFUN small", "DEFUN LIVE")
+			.hasSize(alwaysThere.length + 3);
+		for (String entry : List.of("(funcall (intern (string-upcase (read-line))))", "(funcall (read))",
+				"(do-symbols (s) (when (fboundp s) (funcall s)))",
+				"(mapcar #'funcall (package-shadowing-symbols :cl-user))",
+				"(format t (concatenate 'string \"~/sma\" \"ll/\") 1)",
+				"(loop :for s :being :the :symbols :do (when (fboundp s) (funcall s)))",
+				"(defun total (l) (length l)) (rontolisp:wasm-export 'total :params '(:s-expr) :returns :int)")) {
+			assertThat(surviving.apply(entry)).as(entry)
+				.contains(alwaysThere)
+				.contains("DEFPARAMETER *UNREAD*", "DEFSTRUCT VERTEX", "DEFCLASS SHAPE", "DEFGENERIC AREA",
+						"DEFMETHOD AREA", "DEFMETHOD PRINT-OBJECT", "DEFINE-CONDITION UNMET", "DEFUN DEAD",
+						"DEFUN small", "DEFUN LIVE")
+				.hasSize(alwaysThere.length + 10);
+		}
 	}
 
 	@Test
@@ -433,7 +486,8 @@ class LibraryDefunPrunerTest {
 				LibraryDefunPruner.prune(UserMacroExpander.expand(spliceSystem("(asdf:load-system :demo) (print 1)",
 						Map.of("demo.asd", "(defsystem :demo :components ((:file \"demo\")))", "demo.lisp",
 								"(defpackage :demo (:use :cl) (:export :exported-but-dead))\n(in-package :demo)\n"
-										+ "(defun exported-but-dead () 1)")))));
+										+ "(defun exported-but-dead () 1)"))))
+					.whole());
 		assertThat(names).doesNotContain("EXPORTED-BUT-DEAD");
 	}
 
@@ -504,7 +558,7 @@ class LibraryDefunPrunerTest {
 	}
 
 	private static List<String> systemSurvivingHeads(String source, Map<String, String> files) {
-		return survivingHeads(LibraryDefunPruner.prune(UserMacroExpander.expand(spliceSystem(source, files))));
+		return survivingHeads(LibraryDefunPruner.prune(UserMacroExpander.expand(spliceSystem(source, files))).whole());
 	}
 
 	// --- a class header is not a call site (the Lisp-2 namespaces) ---------------------
@@ -994,7 +1048,8 @@ class LibraryDefunPrunerTest {
 		List<String> names = memberNames(LibraryDefunPruner.prune(UserMacroExpander
 			.expand(UsocketLibrary.process(GrayStreamsLibrary.process(LispPreludeLibrary.process(LoadInliner.inline(
 					LispReader.readAllFromString("(asdf:load-system :cl-ppcre) (print (cl-ppcre:scan \"a\" \"a\"))"),
-					SourceLoader.fileSystem(), null, List.of("src/test/resources/cl-ppcre"))))))));
+					SourceLoader.fileSystem(), null, List.of("src/test/resources/cl-ppcre")))))))
+			.whole());
 		// scan itself is a defgeneric, so the defuns on its path are what this asserts.
 		assertThat(names).contains("CREATE-SCANNER-AUX", "PARSE-STRING")
 			.doesNotContain("CHARMAP-CONTENTS", "STRING-LIST-TO-SIMPLE-STRING");
@@ -1034,7 +1089,7 @@ class LibraryDefunPrunerTest {
 	}
 
 	private static List<LispVal> systemPruned(String source, Map<String, String> files) {
-		return LibraryDefunPruner.prune(UserMacroExpander.expand(spliceSystem(source, files)));
+		return LibraryDefunPruner.prune(UserMacroExpander.expand(spliceSystem(source, files))).whole();
 	}
 
 	@Test
@@ -1354,7 +1409,7 @@ class LibraryDefunPrunerTest {
 		List<LispVal> program = LibraryDefunPruner.prune(LispReader.readAllFromString("""
 				(defstruct (torch::rec (:%intern-package "TORCH")) a b c d e f)
 				(print (torch::rec-b (car (list 1))))
-				"""));
+				""")).whole();
 		assertThat(definedNames(program)).contains("TORCH::REC-B")
 			.doesNotContain("TORCH::MAKE-REC", "TORCH::REC-P", "TORCH::COPY-REC", "TORCH::REC-A", "TORCH::REC-C",
 					"TORCH::REC-D", "TORCH::REC-E", "TORCH::REC-F");
@@ -1367,11 +1422,13 @@ class LibraryDefunPrunerTest {
 		// and is this pass's own bookkeeping: it must not count as a reference to what
 		// it spells, or the expansion would anchor exactly the defuns it made prunable
 		// (a custom predicate/copier name is spelled verbatim in the payload).
-		List<LispVal> program = LibraryDefunPruner.prune(LispReader.readAllFromString(
-				"""
-						(defstruct (torch::rec (:%intern-package "TORCH") (:predicate torch::recp) (:copier torch::clone-rec)) a)
-						(print (torch::rec-a (car (list 1))))
-						"""));
+		List<LispVal> program = LibraryDefunPruner
+			.prune(LispReader.readAllFromString(
+					"""
+							(defstruct (torch::rec (:%intern-package "TORCH") (:predicate torch::recp) (:copier torch::clone-rec)) a)
+							(print (torch::rec-a (car (list 1))))
+							"""))
+			.whole();
 		assertThat(definedNames(program)).contains("TORCH::REC-A")
 			.doesNotContain("TORCH::RECP", "TORCH::CLONE-REC", "TORCH::MAKE-REC");
 	}
@@ -1384,7 +1441,7 @@ class LibraryDefunPrunerTest {
 				(defstruct (torch::base (:%intern-package "TORCH")) x y)
 				(defstruct (torch::child (:%intern-package "TORCH") (:include torch::base)) z)
 				(print (torch::child-x (car (list 1))))
-				"""));
+				""")).whole();
 		assertThat(definedNames(program)).contains("TORCH::CHILD-X")
 			.doesNotContain("TORCH::BASE-X", "TORCH::BASE-Y", "TORCH::CHILD-Y", "TORCH::CHILD-Z", "TORCH::MAKE-BASE",
 					"TORCH::MAKE-CHILD", "TORCH::BASE-P", "TORCH::CHILD-P");
@@ -1402,7 +1459,7 @@ class LibraryDefunPrunerTest {
 				(let ((r (torch::make-regs :a 1 :b 2)))
 				  (setf (torch::regs-a r) 3)
 				  (print (torch::regs-a r)))
-				"""));
+				""")).whole();
 		assertThat(definedNames(program)).contains("TORCH::MAKE-REGS", "TORCH::REGS-A", "%setf-TORCH::REGS-A")
 			.doesNotContain("TORCH::REGS-B", "%setf-TORCH::REGS-B", "TORCH::COPY-REGS");
 	}
@@ -1421,7 +1478,7 @@ class LibraryDefunPrunerTest {
 					     (:print-object (lambda (r s) (write-string (torch::gone-a r) s))))
 				  a)
 				(print (torch::make-kept :a 1))
-				"""));
+				""")).whole();
 		assertThat(definedNames(program)).contains("TORCH::MAKE-KEPT", "TORCH::KEPT-A")
 			.doesNotContain("TORCH::MAKE-GONE", "TORCH::GONE-A");
 		assertThat(survivingHeads(program)).contains("DEFMETHOD PRINT-OBJECT");
@@ -1434,24 +1491,31 @@ class LibraryDefunPrunerTest {
 		// lowered Scheme program that never delays keeps only the predicate its printer
 		// tests, and one that delays keeps the constructor too.
 		List<String> printing = definedNames(LibraryDefunPruner
-			.prune(SchemeLibrary.process(LispReader.readAllFromString("(rontolisp::%scheme-display (car (list 1)))"))));
+			.prune(SchemeLibrary.process(LispReader.readAllFromString("(rontolisp::%scheme-display (car (list 1)))")))
+			.whole());
 		assertThat(printing).contains("RONTOLISP::%SCHEME-PROMISE-P")
 			.doesNotContain("RONTOLISP::%SCHEME-NEW-PROMISE", "RONTOLISP::%SCHEME-PROMISE-BOX",
 					"RONTOLISP::%SCHEME-TEST-AND-SET-LOCK");
-		List<String> delaying = definedNames(LibraryDefunPruner.prune(SchemeLibrary.process(LispReader
-			.readAllFromString("(rontolisp::%scheme-force (rontolisp::%scheme-delay 0 (lambda () 1)))"))));
+		List<String> delaying = definedNames(
+				LibraryDefunPruner
+					.prune(SchemeLibrary.process(LispReader
+						.readAllFromString("(rontolisp::%scheme-force (rontolisp::%scheme-delay 0 (lambda () 1)))")))
+					.whole());
 		assertThat(delaying).contains("RONTOLISP::%SCHEME-NEW-PROMISE", "RONTOLISP::%SCHEME-PROMISE-BOX");
 		// java.lisp's carrier and monitor: a program that enters no monitor carries none
 		// of them, one that enters one keeps the slots the entry and the exit read.
-		List<String> converting = definedNames(LibraryDefunPruner.prune(JavaLibrary
-			.process(LispReader.readAllFromString("(print (rontolisp::%java-lisp-string \"a\"))"), Features.WASM)));
+		List<String> converting = definedNames(LibraryDefunPruner
+			.prune(JavaLibrary.process(LispReader.readAllFromString("(print (rontolisp::%java-lisp-string \"a\"))"),
+					Features.WASM))
+			.whole());
 		assertThat(converting).noneMatch(
 				(name) -> name.startsWith("RONTOLISP::%JAVA-CARRIER-") || name.startsWith("RONTOLISP::%JAVA-MONITOR-"));
 		List<String> entering = definedNames(
 				LibraryDefunPruner.prune(JavaLibrary.process(
 						LispReader.readAllFromString(
 								"(rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter (list 1)))"),
-						Features.WASM)));
+						Features.WASM))
+					.whole());
 		assertThat(entering)
 			.contains("RONTOLISP::%JAVA-MONITOR-NEW", "RONTOLISP::%JAVA-MONITOR-OWNER", "RONTOLISP::%JAVA-CARRIER-NEW",
 					"RONTOLISP::%JAVA-CARRIER-HOLDS")
@@ -1460,26 +1524,30 @@ class LibraryDefunPrunerTest {
 		// threads are a list of their own, the hosts' are in the monitor
 		String waits = "(rontolisp::%java-monitor-wait (list 1) 1)";
 		assertThat(definedNames(
-				LibraryDefunPruner.prune(JavaLibrary.process(LispReader.readAllFromString(waits), Features.WASM))))
+				LibraryDefunPruner.prune(JavaLibrary.process(LispReader.readAllFromString(waits), Features.WASM))
+					.whole()))
 			.contains("RONTOLISP::%JAVA-WAITS-ON", "RONTOLISP::%JAVA-CARRIER-INTERRUPTED")
 			.noneMatch((name) -> name.startsWith("RONTOLISP::%JAVA-MONITOR-") && !name.endsWith("-WAIT"))
 			.doesNotContain("RONTOLISP::%JAVA-CARRIER-HOLDS", "RONTOLISP::%JAVA-CARRIER-MONITOR");
 		assertThat(definedNames(
-				LibraryDefunPruner.prune(JavaLibrary.process(LispReader.readAllFromString(waits), Features.JVM))))
+				LibraryDefunPruner.prune(JavaLibrary.process(LispReader.readAllFromString(waits), Features.JVM))
+					.whole()))
 			.contains("RONTOLISP::%JAVA-MONITOR-OWNED", "RONTOLISP::%JAVA-MONITOR-WAITERS");
 	}
 
 	@Test
 	void theSchemeEvaluatorAndItsProcedureTableFollowOnlyAProgramThatEvals() {
 		List<String> printing = definedNames(LibraryDefunPruner
-			.prune(SchemeLibrary.process(LispReader.readAllFromString("(rontolisp::%scheme-display (car (list 1)))"))));
+			.prune(SchemeLibrary.process(LispReader.readAllFromString("(rontolisp::%scheme-display (car (list 1)))")))
+			.whole());
 		assertThat(printing).doesNotContain("RONTOLISP::%SCHEME-EVAL", "RONTOLISP::%SCHEME-BUILTIN",
 				"RONTOLISP::%SCHEME-LIBRARY-P");
 		// The table a compiled program carries holds the procedures the program SPELLS
 		// -- as a symbol anywhere, quoted data included, or inside a string literal --
 		// never the whole table, which reaches every helper there is.
 		List<LispVal> evaluating = LibraryDefunPruner.prune(SchemeLibrary.process(LispReader.readAllFromString(
-				"(rontolisp::%scheme-eval-in '(|s%+| 1 2) '|#[environment]|) (rontolisp::%scheme-string->symbol \"vector-ref\")")));
+				"(rontolisp::%scheme-eval-in '(|s%+| 1 2) '|#[environment]|) (rontolisp::%scheme-string->symbol \"vector-ref\")")))
+			.whole();
 		assertThat(definedNames(evaluating)).contains("RONTOLISP::%SCHEME-EVAL", "RONTOLISP::%SCHEME-BUILTIN");
 		String table = survivingPrintOf(evaluating, "%SCHEME-BUILTIN");
 		assertThat(table).contains("((|s%+|) #'+)", "((|vector-ref|) ").doesNotContain("(|car|)", "(|display|)");
@@ -1490,16 +1558,16 @@ class LibraryDefunPrunerTest {
 		// A program that cannot make a bytevector keeps its printer byte for byte: no
 		// #u8( arm, no (unsigned-byte 8) test. One that can -- a constructor, a literal,
 		// or read, whose reader knows #u8( -- gets both.
-		String plain = survivingPrintOf(
-				LibraryDefunPruner.prune(SchemeLibrary
-					.process(LispReader.readAllFromString("(rontolisp::%scheme-display (list 1 (vector 2)))"))),
-				"%SCHEME-PRINT-DATUM");
+		String plain = survivingPrintOf(LibraryDefunPruner
+			.prune(SchemeLibrary
+				.process(LispReader.readAllFromString("(rontolisp::%scheme-display (list 1 (vector 2)))")))
+			.whole(), "%SCHEME-PRINT-DATUM");
 		assertThat(plain).contains("#(").doesNotContain("#u8(");
 		for (String program : List.of("(rontolisp::%scheme-display (rontolisp::%scheme-bytevector (list 1)))",
 				"(rontolisp::%scheme-display #8@(1 2))", "(rontolisp::%scheme-display (rontolisp::%scheme-read))",
 				"(rontolisp::%scheme-display (rontolisp::%scheme-string->utf8 \"a\"))")) {
 			String printer = survivingPrintOf(
-					LibraryDefunPruner.prune(SchemeLibrary.process(LispReader.readAllFromString(program))),
+					LibraryDefunPruner.prune(SchemeLibrary.process(LispReader.readAllFromString(program))).whole(),
 					"%SCHEME-PRINT-DATUM");
 			assertThat(printer).as(program).contains("#u8(");
 		}
@@ -1510,8 +1578,10 @@ class LibraryDefunPrunerTest {
 		// (read) on standard input keeps the one stream-keyed pushback cell and no port
 		// record at all -- not even the layout; a port procedure (a current port
 		// included) switches the reader to the port's own state.
-		List<LispVal> reader = LibraryDefunPruner.prune(SchemeLibrary
-			.process(LispReader.readAllFromString("(rontolisp::%scheme-display (rontolisp::%scheme-read))")));
+		List<LispVal> reader = LibraryDefunPruner
+			.prune(SchemeLibrary
+				.process(LispReader.readAllFromString("(rontolisp::%scheme-display (rontolisp::%scheme-read))")))
+			.whole();
 		assertThat(survivingPrintOf(reader, "%SCHEME-NEXT-CHAR")).contains("%SCHEME-PUSHBACK-CHARS")
 			.doesNotContain("%SCHEME-READING-PORT");
 		assertThat(reader.toString()).doesNotContain("%SCHEME-PORT");
@@ -1519,7 +1589,8 @@ class LibraryDefunPrunerTest {
 				"(rontolisp::%scheme-display (rontolisp::%scheme-read-from (rontolisp::%scheme-open-input-string \"1\")))",
 				"(rontolisp::%scheme-display (rontolisp::%scheme-current-port 0)) (rontolisp::%scheme-read)")) {
 			List<LispVal> pruned = LibraryDefunPruner
-				.prune(SchemeLibrary.process(LispReader.readAllFromString(program)));
+				.prune(SchemeLibrary.process(LispReader.readAllFromString(program)))
+				.whole();
 			assertThat(survivingPrintOf(pruned, "%SCHEME-NEXT-CHAR")).as(program)
 				.contains("%SCHEME-READING-PORT")
 				.doesNotContain("%SCHEME-PUSHBACK-CHARS");
@@ -1531,16 +1602,19 @@ class LibraryDefunPrunerTest {
 	void theFileSectionFollowsOnlyAProgramThatUsesAFileProcedure() {
 		// A string or bytevector port program gets the port section with no file arm:
 		// closing a port only marks it, and the binary procedures know no file stream.
-		List<LispVal> ports = LibraryDefunPruner.prune(SchemeLibrary.process(LispReader.readAllFromString(
-				"(rontolisp::%scheme-close-port \"close-port\" (rontolisp::%scheme-open-input-string \"1\") :any)"
-						+ " (rontolisp::%scheme-read-u8 (rontolisp::%scheme-open-input-bytevector nil) t)")));
+		List<LispVal> ports = LibraryDefunPruner
+			.prune(SchemeLibrary.process(LispReader.readAllFromString(
+					"(rontolisp::%scheme-close-port \"close-port\" (rontolisp::%scheme-open-input-string \"1\") :any)"
+							+ " (rontolisp::%scheme-read-u8 (rontolisp::%scheme-open-input-bytevector nil) t)")))
+			.whole();
 		assertThat(survivingPrintOf(ports, "%SCHEME-CLOSE-PORT")).isNotEmpty().doesNotContain("%SCHEME-RELEASE-PORT");
 		assertThat(survivingPrintOf(ports, "%SCHEME-READ-U8")).isNotEmpty().doesNotContain("%SCHEME-FILE-READ-U8");
 		assertThat(ports.toString()).doesNotContain("%SCHEME-FILE-ERROR-CONDITION");
 		// A file opener turns on the file arms and the port section it builds on.
 		List<LispVal> files = LibraryDefunPruner.prune(SchemeLibrary.process(LispReader
 			.readAllFromString("(rontolisp::%scheme-read-u8 (rontolisp::%scheme-open-binary-input-file \"f\") t)"
-					+ " (rontolisp::%scheme-close-port \"close-port\" (rontolisp::%scheme-open-input-string \"1\") :any)")));
+					+ " (rontolisp::%scheme-close-port \"close-port\" (rontolisp::%scheme-open-input-string \"1\") :any)")))
+			.whole();
 		assertThat(survivingPrintOf(files, "%SCHEME-CLOSE-PORT")).contains("%SCHEME-RELEASE-PORT");
 		assertThat(survivingPrintOf(files, "%SCHEME-READ-U8")).contains("%SCHEME-FILE-READ-U8");
 		assertThat(files.toString()).contains("%SCHEME-FILE-ERROR-CONDITION");
@@ -1555,7 +1629,7 @@ class LibraryDefunPrunerTest {
 				(defstruct point x y)
 				(defstruct torch::rec a)
 				(print (point-x (make-point :x 1 :y 2)))
-				"""));
+				""")).whole();
 		assertThat(survivingHeads(program)).contains("DEFSTRUCT POINT");
 		assertThat(program.stream().filter(LibraryDefunPrunerTest::isStructDefinitionMarker)).hasSize(1);
 	}
@@ -1593,7 +1667,8 @@ class LibraryDefunPrunerTest {
 						(defun libfn () 1)
 						""");
 		List<LispVal> pruned = LibraryDefunPruner
-			.prune(UserMacroExpander.expand(spliceSystem("(asdf:load-system :demo) (print (demo:used))", files)));
+			.prune(UserMacroExpander.expand(spliceSystem("(asdf:load-system :demo) (print (demo:used))", files)))
+			.whole();
 		assertThat(pruned.stream().filter(LibraryDefunPrunerTest::isStructDefinitionMarker)).hasSize(1);
 		// The compiler's re-resolution over the pruned program must answer the import:
 		// a sealed QURI.URI-like source with the slot name minted by the marker's

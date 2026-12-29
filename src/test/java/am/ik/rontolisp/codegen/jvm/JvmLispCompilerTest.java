@@ -116,6 +116,11 @@ class JvmLispCompilerTest {
 				lispCode);
 	}
 
+	// The class of the whole program, what nothing reads or calls included.
+	private static byte[] compileWhole(String lispCode) {
+		return CompileFrontendAccess.compile(new JvmSourceCompiler("Test").noPrune(true), lispCode).classBytes();
+	}
+
 	private String run(byte[] classBytes, Map<String, byte[]> travelling, String stdin) throws Exception {
 		Path classFile = tempDir.resolve("Test.class");
 		Files.write(classFile, classBytes);
@@ -4100,7 +4105,7 @@ class JvmLispCompilerTest {
 		sb.append("(print (list (length *k3500*) (length *k2500*) (svref *k6000* 5999) (svref *k12000* 11999)"
 				+ " (length (k-all)) (svref (k-all) 11999)))\n");
 		String forms = sb.toString();
-		byte[] classBytes = compile(forms);
+		byte[] classBytes = compileWhole(forms);
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			sizes.put(method.methodName().stringValue(),
@@ -9888,9 +9893,9 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileAndRunAGrayBaseClassNamedFirstIsKnown() throws Exception {
-		// The JVM twin of LispEvaluatorTest#aGrayBaseClassNamedFirstIsKnown.
-		for (am.ik.rontolisp.GrayBaseClassNamedFirstFixture.Case c : am.ik.rontolisp.GrayBaseClassNamedFirstFixture.CASES) {
+	void compileAndRunALibraryTypeNamedFirstIsKnown() throws Exception {
+		// The JVM twin of LispEvaluatorTest#aLibraryTypeNamedFirstIsKnown.
+		for (am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case c : am.ik.rontolisp.LibraryTypeNamedFirstFixture.CASES) {
 			assertThat(compileAndRun(c.program())).as(c.program()).isEqualTo(c.expected());
 		}
 	}
@@ -15706,7 +15711,7 @@ class JvmLispCompilerTest {
 		// accessor, cut into segments the JIT still compiles. Each site used to spell the
 		// 300-arm dispatch inline, ~10 KB, so the eight-site defun and top-level form
 		// overflowed the 64 KB method limit (.kb/dynamic-special-variables.md).
-		byte[] classBytes = compile(am.ik.rontolisp.SymbolValueSiteFixture.SOURCE);
+		byte[] classBytes = compileWhole(am.ik.rontolisp.SymbolValueSiteFixture.SOURCE);
 		String entry = "$pctSYMBOL-VALUE-DYNAMIC";
 		String dispatch = "$pctGLOBAL-ACCESS";
 		assertThat(codeLengthOf(classBytes, "SVS-EIGHT")).isLessThan(500);
@@ -15730,7 +15735,7 @@ class JvmLispCompilerTest {
 		// 300 specials, so the four-site top-level form overflowed the 64 KB method
 		// limit (.kb/dynamic-special-variables.md). A computed set's name is checked to
 		// be a symbol at its site (compiler/OperandArgumentChecks), ~20 bytes each.
-		byte[] classBytes = compile(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE);
+		byte[] classBytes = compileWhole(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE);
 		assertThat(codeLengthOf(classBytes, "PVS-FOUR")).isLessThan(1_000);
 		assertThat(ownCallsIn(classBytes, "PVS-FOUR", "$pctPROGV-BIND")).isEqualTo(4);
 		assertThat(codeLengthOf(classBytes, "PVS-SET-FOUR")).isLessThan(400);
@@ -15865,7 +15870,7 @@ class JvmLispCompilerTest {
 				"(java:call (java:new \"java.lang.Thread\" (lambda (m) (print (bound)))) \"run\")");
 		entries.put("a java:proxy",
 				"(java:call (java:proxy \"java.lang.Runnable\" (lambda (m) (print (bound)))) \"run\")");
-		entries.put("the java: bridge", "(defun poke (o) (java:call o \"frobnicate\")) (print (bound))");
+		entries.put("the java: bridge", "(defun poke (o) (java:call o \"frobnicate\")) (print (list #'poke (bound)))");
 		entries.put("an ffi: upcall", "(print (list (ffi:size :int) (bound)))");
 		for (Map.Entry<String, String> entry : entries.entrySet()) {
 			byte[] classBytes = compile(binding + entry.getValue());
@@ -17540,7 +17545,7 @@ class JvmLispCompilerTest {
 		// rolled back -- the shared read of k with them -- and k read again after it.
 		byte[] fast = compile(INT_FUSION_PROGRAM);
 		byte[] small = compile(INT_FUSION_PROGRAM, OptimizeLevel.SIZE);
-		byte[] celled = compile("(defun eval-it (x) (eval x))\n" + INT_FUSION_PROGRAM);
+		byte[] celled = compileWhole("(defun eval-it (x) (eval x))\n" + INT_FUSION_PROGRAM);
 		assertThat(small).isNotEqualTo(fast);
 		assertThat(declaredMethodNames(fast)).anyMatch(name -> name.startsWith("_fx$"));
 		assertThat(declaredMethodNames(small)).noneMatch(name -> name.startsWith("_fx$"));

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.ArrayElementTypes;
+import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispLayout;
@@ -7670,6 +7671,42 @@ public final class LispPreludeLibrary {
 	public static boolean isPreludeFunction(String name) {
 		String key = member(name);
 		return SOURCES.containsKey(key) && name.equals(definedName(key));
+	}
+
+	/**
+	 * The prelude function whose entry defines a class: what the interpreter loads for a
+	 * lookup of the class made before a call of the function was resolved.
+	 * @param className the class name as spelled
+	 * @return the function's name, or null when no entry defines the class
+	 */
+	static @Nullable String functionDefinedWithClass(String className) {
+		// Such a class is internal: a name without the % reads no entry.
+		return LispSymbol.memberName(className).startsWith("%")
+				? Classes.FUNCTIONS.get(ClosRegistry.normalize(className)) : null;
+	}
+
+	/** The classes the entries define, read with the first name asked. */
+	private static final class Classes {
+
+		/** Per class, by its normalized name, the function of the entry defining it. */
+		private static final Map<String, String> FUNCTIONS = functions();
+
+		private static Map<String, String> functions() {
+			Map<String, String> functions = new LinkedHashMap<>();
+			SOURCES.forEach((entry, source) -> {
+				if (source.contains("(defclass ")) {
+					for (LispVal form : formsFor(entry)) {
+						if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+								&& LispNames.DEFCLASS.equals(op.name()) && cons.cdr() instanceof LispCons rest
+								&& rest.car() instanceof LispSymbol name) {
+							functions.put(ClosRegistry.normalize(name.name()), definedName(entry));
+						}
+					}
+				}
+			});
+			return Map.copyOf(functions);
+		}
+
 	}
 
 	/**

@@ -337,7 +337,7 @@ public class WasmMojo extends AbstractMojo {
 	@Parameter(property = "rontolisp.dynamic", defaultValue = "false")
 	private boolean dynamic;
 
-	/** {@code --no-prune}: keep every spliced library definition. */
+	/** {@code --no-prune}: keep every definition, reachable or not. */
 	@Parameter(property = "rontolisp.noPrune", defaultValue = "false")
 	private boolean noPrune;
 

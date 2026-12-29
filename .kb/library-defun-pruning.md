@@ -1,23 +1,24 @@
 # Library defun pruning (AST tree-shaking) + constant-pool deduplication
 
 1. **`LibraryDefunPruner`** (`am.ik.rontolisp.eval`): an AST-level pre-pass dropping the
-   library definitions no live form reaches -- the bundled libraries' and a system's, a shim
-   included -- before the compilers' Pass 1. The library pre-passes splice each library WHOLE, the
-   `--optimize` shakers can only trim after a full serialization, and the gates between read what
-   is still there. The program's own definitions all stay (Part 3).
+   definitions no live form reaches -- the bundled libraries', a system's, a shim included, and
+   the program's (Part 3) -- before the compilers' Pass 1. The library pre-passes splice each
+   library WHOLE, the `--optimize` shakers can only trim after a full serialization, and the gates
+   between read what is still there.
 2. **`ConstantPool` deduplication** (`am.ik.jvm`): the pool builder returns the existing entry
    when an identical constant is added again.
 
 ## Where it runs, and what is prunable
 **Twice.** `pruneAhead(program, macroRows)` right behind the macro pass, for the third-party
-systems' definitions ("The pass ahead" below), and `prune(program)` at the END of the
+systems' definitions and the program's ("The pass ahead" below), and `prune(program)` at the END of the
 compile-path splice chain:
 `RontoLispCli.compileToFile` (skipped under `--dynamic` and `--no-prune`, both flags of
 `CliOptionTable`) and `RontoPlayground.compileJvm`/`compileWasm`
 (the same `CompileFrontend.expand`, through `cli/PlaygroundFrontend`).
 NOT the interpreter. A TEST reaches the pruned program through `CompileFrontend.expand` like
-everything else (`.kb/architecture.md`, "Package rules"), so a backend test about a library's
-definition needs a program that uses it.
+everything else (`.kb/architecture.md`, "Package rules"), so a backend test that reads a definition
+out of the artifact, a library's or its program's own, needs a program that uses it (`'f` is
+enough), or `noPrune(true)`.
 
 - **Part 1 — rontolisp's own libraries**: top-level `defun`/`defparameter`/`defvar`/
   `defconstant` whose name is defined by linalg, torch, vec, json (+ its `#'` wrapper defuns),
@@ -61,21 +62,47 @@ definition needs a program that uses it.
   +17,000 B.
 - **Part 2 — a system's tree, a built-in system's shim included**: the same four kinds, and the
   CLOS kinds below, for every form `LoadInliner` spliced for a system.
-- **Part 3 — the program's own definitions stay, reached or not**, a `load`ed file's too. What a dead
-  one says is no matter of reachability, and only compiling it tells:
-  - a compile error (`await` in a plain `defun`, a guest stream on Preview 1, a `defun` redefined
-    inside another that is also a global or an export), and a warning, so `--warnings-as-errors`;
-  - a refusal where the form stands: a `defmethod` whose lambda list its generic does not take, or on
-    an unknown class, ends the program (ci-spec `uncaught-defmethod-lambda-list-refusal`);
-  - a function a package walk calls (`JvmLispCompilerTest#compileAndRunASymbolAPackageWalkProducesCallsItsFunction`),
-    one a front end makes for a splice behind the pass (`C%E-NEW`, `ClojureProjectNamespacesTest`), a
-    method on what the metaobject runtime calls.
+- **Part 3 — the program's own definitions**, a `load`ed file's too, under the third-party rules
+  (`OwnDefinitions`). Only compiling a dead one tells what it says (an error: `await` in a plain
+  `defun`, a guest stream on Preview 1; a warning, so `--warnings-as-errors`), so there are two
+  compiles where one is dead: of the program without them, which ships, and of the whole one
+  (`CompileFrontend.Result.whole`), whose errors and warnings are the program's
+  (`cli/CheckedCompile`, at once on two threads; `Builder.checks` ends it before the shakers). One
+  walk answers both programs (`Pruned.live`, then on with every own definition a root:
+  `Pruned.whole`), so a program without a dead one costs what it cost.
+  - **What stays is what does something where it stands**: a `defvar`/`defparameter`/`defconstant`
+    whose value is not provably silent, a class with such an `:initform` in a shared slot, a method on
+    an `(eql FORM)` of one; and every definition of a generic function one definition of which is
+    refused as it runs (a lambda list not congruent: ci-spec `uncaught-defmethod-lambda-list-refusal`)
+    or that names a `:generic-function-class` or a `:method-class`.
+  - **All of them stay where a live form makes a name of data** (`arriveFrom`: `eval`, a reader,
+    `intern` of a string this compile does not see, a `~/name/` control or a piece of one
+    (`FormatRenderer.mayCallByName`: a backend folds a `concatenate` of literals behind this pass), an
+    `:s-expr` boundary; ahead of the splices also what walks a package, and
+    `package-shadowing-symbols`), and in a program holding a lowered language's names, whose lowering
+    writes names behind this pass (`C%E-NEW`, `ClojureProjectNamespacesTest`). `--dump-ir` prints the
+    whole program.
+  - **An instance's tag names its type** (`'|%class-P|`, `'|%struct-S|`: what a `make-load-form`
+    answered): without that edge a literal of a class nothing else names had an unknown type.
+  - Worth (2026-12-29, raw / gzip -9): nothing on a clack, ningle, httpbin or Spring Worker or
+    `java/spring-di` (the same bytes); of the ci-spec's 751 cases with a definition, each alone, 16
+    change: P1 711,566 -> 654,176, `--no-wasi --optimize=size` 453,181 -> 419,911, JVM 2,086,730 -> 1,597,640.
 
-  Dropped under the third-party rules, they cost some 20 tests and 5 ci-spec cases (2026-12-27). Worth: nothing
-  on any Worker or `java/spring-di` (the same bytes); 15-23 % where a `load`ed helper file is mostly dead,
-  deep-learning ch05 `train-neuralnet` 131,312 / 48,118 -> 109,116 / 41,558, ch06
-  `batch-norm-gradient-check` 103,257 / 37,091 -> 86,737 / 32,720, ch07 `gradient-check` 124,357 / 46,037 ->
-  95,696 / 34,765, ch08 `train-deepnet` 168,844 / 57,071 -> 143,966 / 52,447.
+    | program | whole | shipped |
+    |---|---|---|
+    | deep-learning ch05 `train-neuralnet` | 130,884 / 47,918 | 108,661 / 41,367 |
+    | ch06 `batch-norm-gradient-check` | 103,252 / 37,084 | 86,732 / 32,717 |
+    | ch07 `gradient-check` | 124,051 / 45,906 | 95,691 / 34,761 |
+    | ch08 `train-deepnet` | 168,443 / 56,835 | 143,590 / 52,244 |
+    | P1, a dead `(load x)` beside a `funcall` | 196,080 / 99,877 | 1,038 / 691 |
+    | `--no-wasi --optimize=size`, a dead `eval` of a `read` form | 129,585 / 82,602 | 4,138 / 2,204 |
+
+    `defmacro-user-macros` grows 4 B and `reader-features-own-push-is-visible` 1: the same code, whose
+    data pack compresses the shifted string offsets otherwise.
+  - **Two compiles, not a mark one compile skips**: ch08 cold takes 8.2 s as one program, 8.4 s as two
+    (78 -> 84 s of CPU), 7.7 s as the live one alone, so a mark saves 0.7 s at most; and it would have to
+    be read by every splice's gate: dropped behind the splices only, the last two rows stay at
+    196,080 and 129,585.
 - **What a vector and a `#S(...)` literal hold**, and the type of the latter, are references as a
   quoted list's elements are (`(funcall (aref #(f) 0) 1)`, `collectDatumReferences`).
 - **A class is referenced by its member too**: `ClosRegistry.findClass` finds the one class of a member
@@ -85,7 +112,7 @@ definition needs a program that uses it.
   Not in rontolisp's own Lisp (`withClassesNamedInFull`), where such a symbol is a variable (all 635 read
   2026-12-27) **and a class must be named in full**: counted there, they kept 890 B of hello-ningle.
   Pins: `#aBuiltinSystemSplicedAsADependencyPrunesToWhatTheProgramReaches`,
-  `WasmLispCompilerIntegrationTest#aGrayBaseClassNamedFirstIsKnown`.
+  `WasmLispCompilerIntegrationTest#aLibraryTypeNamedFirstIsKnown`.
 - **A walk of a package's symbols is a reference to each shim's definition it hands out**
   (`PackageWalks`: `do-symbols`, `do-external-symbols`, `loop`'s `being the symbols`), and to every
   shim's where it says no package this compile knows. Without it a walk of `:bordeaux-threads` answered
@@ -220,8 +247,8 @@ third-party pruning rather than guess.
 
 ## The pass ahead
 `EvalReferences.process` roots what an evaluator may name, wherever the evaluator stands: a dead
-function of a system that reads and evaluates kept every wrapper it lists. `pruneAhead` drops the
-third-party definitions no live form reaches before it asks. No library is spliced and no built-in
+function of a system or of the program that reads and evaluates kept every wrapper it lists.
+`pruneAhead` drops the third-party and own definitions no live form reaches before it asks. No library is spliced and no built-in
 macro expanded there, so:
 - what the expander of a macro calls is spelled in no form: `EvalReferences.macroRows` hands the
   rows it would add, live from the first live form that can run one (`runsForms`: an evaluator, or

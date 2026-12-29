@@ -1,8 +1,10 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -204,6 +206,28 @@ public final class CompileWarnings {
 			this.lines.forEach(CompileWarnings::print);
 		}
 
+		/**
+		 * Prints and counts the undefined functions among what was held that another
+		 * compile did not find undefined at the same place.
+		 * @param said the other compile's lines
+		 */
+		public void releaseUndefinedFunctionsBeside(Held said) {
+			Set<String> known = new HashSet<>();
+			said.lines.keySet().forEach(line -> known.add(undefinedFunction(line)));
+			this.lines.forEach((line, counts) -> {
+				String undefined = undefinedFunction(line);
+				if (!undefined.isEmpty() && !known.contains(undefined)) {
+					print(line, counts);
+				}
+			});
+		}
+
+		/** The place and the name an undefined function's line gives; else empty. */
+		private static String undefinedFunction(String line) {
+			int end = line.indexOf(UNDEFINED);
+			return end >= 0 && line.contains(THE_FUNCTION) ? line.substring(0, end) : "";
+		}
+
 	}
 
 	/**
@@ -296,9 +320,13 @@ public final class CompileWarnings {
 	 * @param consequence what the backend compiled it as
 	 */
 	public static void warnUndefinedFunction(@Nullable LispVal subject, String name, String consequence) {
-		warn(subject, "the function " + ClosRegistry.functionNameForReport(name) + " is undefined; " + consequence
+		warn(subject, THE_FUNCTION + ClosRegistry.functionNameForReport(name) + UNDEFINED + consequence
 				+ PackageRegistry.standardNameAdvice(name));
 	}
+
+	private static final String THE_FUNCTION = "the function ";
+
+	private static final String UNDEFINED = " is undefined; ";
 
 	/**
 	 * Warns about a read of a variable nothing defines or assigns, which the backend
