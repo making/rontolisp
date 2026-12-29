@@ -200,6 +200,23 @@ class RontoLispCliStreamsTest {
 		assertThat(output).exists();
 	}
 
+	@Test
+	void noGcPrintsTheReportOfAMalformedFormAtItsPosition() throws Exception {
+		// A malformed form in a --no-gc function is the program-error the walk replaced
+		// it with: its report is printed where the form stands, and the call traps.
+		Path file = this.tempDir.resolve("malformed.lisp");
+		Files.writeString(file, """
+				(defun f (n) (+ n (when)))
+				(rontolisp:wasm-export 'f :params '(:int) :returns :int)
+				""");
+		Path output = this.tempDir.resolve("malformed.wasm");
+		String[] result = runReporting(file.toString(), "-o", output.toString(), "--no-gc");
+		assertThat(result[0]).isEqualTo("0");
+		assertThat(result[2].lines().toList()).containsExactly(file
+				+ ":1:19: warning: WHEN expects at least 1 argument, got 0; compiled as a call-time program-error");
+		assertThat(output).exists();
+	}
+
 	// A program deeper than the 1 MiB linux-x64 gives a process's first thread, and well
 	// inside the stack the CLI hands the interpreter. cl-mustache's spec suite is the
 	// real-world specimen (~800 KiB down); this is the same shape in two lines.

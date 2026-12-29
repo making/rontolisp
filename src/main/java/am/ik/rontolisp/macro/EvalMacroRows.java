@@ -203,9 +203,13 @@ public final class EvalMacroRows {
 
 	private static final String EXPAND_PLACES = "%EVAL-EXPAND-PLACES";
 
+	private static final String EXPAND_PLACES_SM = "%EVAL-EXPAND-PLACES-SM";
+
 	private static final String EXPAND_PAIRS = "%EVAL-EXPAND-PAIRS";
 
 	private static final String ORDERED_PAIRS = "%EVAL-ORDERED-PAIRS";
+
+	private static final String ORDERED_PAIRS_ENV = "%EVAL-ORDERED-PAIRS-ENV";
 
 	private static final String WRITTEN_STORES = "%EVAL-WRITTEN-STORES";
 
@@ -563,6 +567,11 @@ public final class EvalMacroRows {
 		if (ordersStores) {
 			queue.add(ORDERED_PAIRS);
 		}
+		boolean symbolMacros = operators.contains(LispNames.SYMBOL_MACROLET)
+				|| operators.contains(LispNames.DEFINE_SYMBOL_MACRO);
+		if (ordersStores && symbolMacros) {
+			queue.add(ORDERED_PAIRS_ENV);
+		}
 		boolean storesValues = stores && needs.storedPlaces().contains(LispNames.VALUES);
 		if (storesValues) {
 			queue.add(VALUES_STORES);
@@ -628,6 +637,11 @@ public final class EvalMacroRows {
 			}
 			drain(queue, selected, quoted);
 		}
+		if (stores && symbolMacros && (selected.contains(ROW_PREFIX + LispNames.PSETF)
+				|| UPDATING_OPERATORS.stream().anyMatch(name -> selected.contains(ROW_PREFIX + name)))) {
+			queue.add(EXPAND_PLACES_SM);
+			drain(queue, selected, quoted);
+		}
 		if (selected.contains(LispNames.EVAL_SPECIAL_LET)) {
 			for (String operator : SCOPED_OPERATORS) {
 				if (selected.contains(ROW_PREFIX + operator)) {
@@ -669,16 +683,18 @@ public final class EvalMacroRows {
 		}
 		LispVal macroDispatch = null;
 		if (!userRows.isEmpty()) {
-			macroDispatch = expansion(rows, userRows, macroPlaces, needs.malformed(), needs.dotted());
+			macroDispatch = expansion(rows, userRows, macroPlaces, symbolMacros, needs.malformed(), needs.dotted());
 		}
 		else if (!rows.isEmpty()) {
-			forms.add(expansion(rows, userRows, macroPlaces, needs.malformed(), needs.dotted() && macros));
+			forms
+				.add(expansion(rows, userRows, macroPlaces, symbolMacros, needs.malformed(), needs.dotted() && macros));
 		}
 		if (needs.dotted()) {
 			forms.add(dotted(macros, rows));
 		}
 		if (ordersStores || storesValues) {
-			forms.add(orderedStore(ordersStores, macroPlaces && ordersStores, writesExpanders, storesValues));
+			forms.add(orderedStore(ordersStores, macroPlaces && ordersStores, writesExpanders, storesValues,
+					symbolMacros));
 		}
 		if (selected.contains(EXPAND_ONCE)) {
 			forms.add(globalExpansion(selected.contains(LispNames.EVAL_RUN_TIME_MACRO),
@@ -766,11 +782,13 @@ public final class EvalMacroRows {
 	 * @param builtIns the definition holding the row of each built-in
 	 * @param macroPlaces whether a place can be a macro call, which the rows that read
 	 * and store one are handed expanded
+	 * @param symbolMacros whether a place can be a symbol macro, which those rows are
+	 * handed expanded too
 	 * @param counted whether the arguments of a built-in are judged
 	 * @param dottedMacros whether a dotted form is asked for a macro's expansion
 	 */
 	private static LispVal expansion(Map<String, String> builtIns, Map<String, UserRow> userRows, boolean macroPlaces,
-			boolean counted, boolean dottedMacros) {
+			boolean symbolMacros, boolean counted, boolean dottedMacros) {
 		LispSymbol op = new LispSymbol("%EVAL-OP");
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
@@ -782,10 +800,14 @@ public final class EvalMacroRows {
 			boolean judged = userRow == null ? counted : dottedMacros;
 			LispVal arguments = !judged ? list(new LispSymbol(LispNames.CDR), form)
 					: userRow == null ? judgedArguments(name.name(), form) : spreadArguments(userRow, form);
-			return list(new LispSymbol(Objects.requireNonNull(rows.get(name.name()))),
-					macroPlaces && UPDATING_OPERATORS.contains(name.name())
-							? list(new LispSymbol(EXPAND_PLACES), arguments, env) : arguments,
-					env);
+			LispVal passed = arguments;
+			if (UPDATING_OPERATORS.contains(name.name()) && (macroPlaces || symbolMacros)) {
+				passed = list(new LispSymbol(symbolMacros ? EXPAND_PLACES_SM : EXPAND_PLACES), passed, env);
+			}
+			else if (symbolMacros && LispNames.PSETF.equals(name.name())) {
+				passed = list(new LispSymbol(EXPAND_PLACES_SM), passed, env);
+			}
+			return list(new LispSymbol(Objects.requireNonNull(rows.get(name.name()))), passed, env);
 		};
 		LispVal chain;
 		if (dottedMacros) {
@@ -844,19 +866,24 @@ public final class EvalMacroRows {
 	 * then {@code %eval-values-stores} where one can store in a {@code (values ...)}.
 	 */
 	private static LispVal orderedStore(boolean ordersStores, boolean macroPlaces, boolean writesExpanders,
-			boolean storesValues) {
+			boolean storesValues, boolean symbolMacros) {
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
 		LispVal pairs = list(new LispSymbol(LispNames.CDR), form);
 		LispVal store = list(ReaderSymbols.QUOTE, new LispSymbol(LispNames.SETF));
-		LispVal ordered = !ordersStores ? list(new LispSymbol(VALUES_STORES), pairs) : list(
-				new LispSymbol(ORDERED_PAIRS), macroPlaces ? list(new LispSymbol(EXPAND_PAIRS), pairs, env) : pairs);
+		LispVal expandedPairs = macroPlaces ? list(new LispSymbol(EXPAND_PAIRS), pairs, env) : pairs;
+		LispVal orderedPairs = symbolMacros ? list(new LispSymbol(ORDERED_PAIRS_ENV), expandedPairs, env)
+				: list(new LispSymbol(ORDERED_PAIRS), expandedPairs);
+		LispVal ordered = !ordersStores ? list(new LispSymbol(VALUES_STORES), pairs) : orderedPairs;
 		if (ordersStores && storesValues) {
 			ordered = list(new LispSymbol(LispNames.OR), list(new LispSymbol(VALUES_STORES), pairs), ordered);
 		}
+		LispVal stores = symbolMacros
+				? list(new LispSymbol(LispNames.MEMBER), list(new LispSymbol(LispNames.CAR), form),
+						list(ReaderSymbols.QUOTE, list(new LispSymbol(LispNames.SETF), new LispSymbol(LispNames.SETQ))))
+				: list(new LispSymbol(LispNames.EQ_GENERAL), list(new LispSymbol(LispNames.CAR), form), store);
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_ORDERED_STORE), list(form, env),
-				list(new LispSymbol(LispNames.IF),
-						list(new LispSymbol(LispNames.EQ_GENERAL), list(new LispSymbol(LispNames.CAR), form), store),
+				list(new LispSymbol(LispNames.IF), stores,
 						writesExpanders ? list(new LispSymbol(LispNames.OR),
 								list(new LispSymbol(WRITTEN_STORES), pairs, env), ordered) : ordered,
 						LispNil.INSTANCE));

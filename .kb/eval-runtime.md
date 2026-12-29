@@ -302,7 +302,13 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   where the order can show `_eval`'s `setf` evaluates what `%eval-ordered-store (form env)` answers instead, the arguments
   bound around each store (`%eval-with-places`); `psetf` binds each value behind the arguments of its place. Carried where
   the data holds such a store (`EvalMacroRows.storesOutOfOrder`), a `setf` apart from what it stores or text naming one,
-  and for a form read at run time. Left: a symbol macro's place still runs after the value (`_store` expands it). A
+  and for a form read at run time. A symbol macro's place expands through `%eval-symbol-macro-place` before the
+  ordering test (`%eval-ordered-pairs-env`, gated on the `symbol-macrolet`/`define-symbol-macro` rows) and an
+  updating row's place through `%eval-expand-places-sm` (`EvalMacroRows.expansion`, `PSETF` included; other rows
+  unchanged, so a program spelling no symbol macro stays byte-identical): the expansion's arguments run once, ahead
+  of the value, under `setf`, `setq`, `incf` and `psetf`, as the interpreter has them. Cost: `(print (eval
+  (read)))` 679,041 / 235,431 -> 679,779 / 235,578 wasm raw / gzip -9; a program whose data spells
+  `symbol-macrolet` +1.6 to +4.4 KB. ci-spec `eval-binds-macros-in-its-environment`. A
   place's `default` runs for its effect (`%eval-past-default`).
 - **A row expands to closures, not to arms.** `(block b . body)` is `(%eval-catch tag (lambda () . body))`, so what
   an arm cannot do in bytecode is an ordinary Lisp helper over the compiled operator: `%eval-handler-case`,
@@ -330,7 +336,10 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   that row (`EvalMacroRows.walk`), and the gated operators it quotes (`typep`) go through the one reference pass.
   `%eval-soft-*` definitions are not followed for quoted data, so `(dolist (x l) x)` carries no `block` and stays out of
   wasm EH mode, which `catch` forces; it blocks only a body spelling `return`, whose row the program then has. `compile`
-  and `coerce` count as evaluating for selection only: they say nothing about a form read at run time. `LibraryDefunPruner`
+  and `coerce` count as evaluating for selection only: they say nothing about a form read at run time, but a
+  `read-from-string` of a literal beside a `compile` names what the literal spells as spelled data like an `eval`
+  (`EvalReferences.readForms`; ci-spec `character-and-compile-of-a-name`), so `(compile nil (read-from-string
+  "(lambda () (dolist (x l) x))"))` carries the `dolist` row. `LibraryDefunPruner`
   roots the table when `eval`, `compile` or `coerce` is live, so a library's dead `eval` does not keep it.
 - **`formatter`** is a row over the compiled helper `%eval-formatter`: `_eval`'s `lambda` takes no lambda-list
   keyword, so the `&rest` function cannot be built in `_eval`. ci-spec `eval-of-a-formatter`.
