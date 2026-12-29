@@ -39,12 +39,13 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   at the top level (`TOP_LEVEL_ONLY`: `defpackage`, `require`, the ASDF/Quicklisp directives,
   `define-symbol-macro`, `deftype` -- a nested one is hoisted only when its expansion is literal
   ([declarations-type-checks.md](declarations-type-checks.md)) --, the
-  setf/compiler-macro/modify-macro/method-combination definers).
+  setf/compiler-macro/method-combination definers) or a macro definition the walk could not make
+  (`MACRO_DEFINERS`: `(eval '(defmacro car (x) x))` signals when it runs).
 - **What a site defines is a definition below the top level**: a class or a condition is
   hoisted ([clos.md](clos.md)), a structure too ([defstruct.md](defstruct.md)), a generic or a
-  method takes the closure-over-let path, and a `defmacro` in a site's form is defined for the
-  walk of the forms after it (as the interpreter's `eval` of it serves the forms it runs after)
-  and answers its name. A `defmacro` below the top level anywhere else registers at macro time too
+  method takes the closure-over-let path, and a `defmacro` or a `define-modify-macro` in a site's
+  form is defined for the walk of the forms after it (as the interpreter's `eval` of it serves the
+  forms it runs after) and answers its name. One below the top level anywhere else registers at macro time too
   ([defmacro-backquote.md](defmacro-backquote.md), "A `defmacro` below the top level").
 - Interpreter-side walks (`LispEvaluator.expandAllInterpreted`: a definition's macrolet
   pre-expansion, method combinations) compile nothing ahead; a program with no candidate keeps
@@ -130,7 +131,8 @@ interpreter's does, on all four backends** -- before, `_eval` answered `undefine
 operator never answers nil; measured 2026-12-06 on `(eval (list 'm 1))`, `--dynamic`, and a reference-gated built-in, all
 signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
 
-- **Row, not a second macro table.** `UserMacroExpander.Session` keeps each top-level `defmacro` (`recordMacroDefinition`,
+- **Row, not a second macro table.** `UserMacroExpander.Session` keeps each top-level `defmacro`, the one a
+  `define-modify-macro` expands to among them (`recordMacroDefinition`,
   the program's own forms only, no `implementationPrefix`) and hands `EvalReferences.process` a `UserMacroRows`;
   `MacroRow.definition` writes `(defun |%M--row| (args env) ...)`: `&whole` bound to `(cons 'name args)`,
   `&environment` to nil, the rest of the lambda list a `destructuring-bind` over `args`, the body in `(block name ...)`.
@@ -155,6 +157,9 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   the 246 example programs compile to byte-identical `.class` files and `.wasm` with the same logs (180 compile, the rest
   need a download and fail alike). ANSI JVM, passing counts against the checked-in `results/jvm.md` (same suite
   revision): `cons` 1,626 -> 1,794, `arrays` 1,265 -> 1,332.
+- **Trap: what a `define-modify-macro` expands to is `CL-USER::%MODIFY` in the code of another package**, no name of
+  `cl`'s: `EvalReferences.standardName` counts it as the operator, or the program carries no row of it. A name of
+  `PackageRegistry.CL_INTERNALS` would read bare everywhere and cost every program that links `cl`'s symbol table.
 - **Corpus contract** (`UndefinedWarnings.forbid`): the ci-spec program compiles with no undefined-function warning, and
   one a source-spelled variable excuses is only the variable's. So a ci-spec case never calls directly a function
   only an `eval` defines (`(uem-t1)` warned): it calls it by name (`(mapcar #'funcall '(uem-t1 ...))`). The row's
@@ -167,7 +172,7 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
 **Invariant: a macro function written at run time expands the calls in the forms evaluated after it, on all four
 backends, until `fmakunbound` or a `(setf symbol-function)` of the name.** One table, `%macro-function-writes%` (name to
 function, nil once unbound), for every writer: a run-time `(setf macro-function)`, an eval'd `defmacro` /
-`define-modify-macro` (rows), a `defmacro` below the top level. ci-spec `eval-and-compile-run-the-macros-of-the-program`,
+`define-modify-macro` (rows), either below the top level. ci-spec `eval-and-compile-run-the-macros-of-the-program`,
 `setf-macro-function-at-run-time`; measured on the ANSI suite, JVM passing names: `eval-and-compile` 243 -> 276
 (interpreter 262), `data-and-control-flow` 1,313 -> 1,319.
 
@@ -175,10 +180,10 @@ function, nil once unbound), for every writer: a run-time `(setf macro-function)
   (op form env)`, `%eval-expansion`'s protocol: the form itself for no macro). The program's compile-time macros keep
   their place on the miss path, so a macro written over one wins, and a function of the name loses to a macro written
   over it. Kept as the interpreter has it: a `defun` evaluated after the macro leaves the macro (CL replaces it).
-- **A `defmacro` below the top level** (`CompiledAheadForms.defineNestedMacro`) is `(progn (%set-macro-function 'name
-  #'(lambda (form env) ...)) 'name)` where `EvalReferences.EvaluatedNames` says an evaluated form can name the macro (data
-  spells it, or the program reads forms), else its quoted name as before. The function closes over the bindings around it;
-  one the walk or a compile cannot make is left out as a site is.
+- **A `defmacro` or a `define-modify-macro` below the top level** (`CompiledAheadForms.defineNestedMacro`) is
+  `(progn (%set-macro-function 'name #'(lambda (form env) ...)) 'name)` where `EvalReferences.EvaluatedNames` says an
+  evaluated form can name the macro (data spells it, or the program reads forms), else its quoted name as before. The
+  function closes over the bindings around it; one the walk or a compile cannot make is left out as a site is.
 - **`macro-function`, `macroexpand` and `macroexpand-1` read the table in such a program only**: the prelude's
   `MACRO_WRITES_SOURCES` variant (`Variant`) of `%macro-fn` and the two. There the function of a macro only the compile
   knew is a forwarder, a fresh one per ask as the interpreter's: handed a form of another name (what an alias calls it
@@ -419,6 +424,10 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   data and its strings spell. `%eval-function-named` answers the `function` of anything but a symbol: `nil` is undefined, a
   number a `program-error`. Each is carried only where a form can need it (`EvalMacroRows.Needs.storedPlaces`,
   `storesAnywhere`, `definesSetf`, `namesFunctions`): an operator the program's own definitions give a writer asks for none.
+  `storesAnywhere` is a storing operator apart from its place, as `(list 'incf place)` and the template of a macro spell it:
+  it can store in every place the data spells, a `(the type place)` too (`EvalReferencesTest#aPlaceIsAMacroCallOnlyWhereAFormCanStoreInOne`).
+  Counted for `setf` alone, `(eval (list 'incf '(ldb (byte 4 4) w)))` was `undefined-function`, or stored nothing where the
+  program had a macro.
   - **Trap: `fboundp` or `fdefinition` of a variable in a library definition** makes `RuntimeFunctionNames` give every
     `%setf-` function a registry row and generate every structure writer. The finder spells
     `(fboundp (%setf-function-symbol op))`, whose value `RuntimeFunctionNames.SYMBOL_VALUED` knows for a symbol; no

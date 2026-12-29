@@ -495,6 +495,24 @@ class UserMacroExpanderTest {
 		assertThat(expand(closed + "(eval '(other 1))")).startsWith("(DEFUN DEFINE NIL 'NESTED)\n(PRINT (* 3 5))");
 		assertThat(expand(closed + "(eval (list 'nested 1))")).startsWith(
 				"(DEFUN DEFINE NIL (PROGN (%SET-MACRO-FUNCTION 'NESTED #'(LAMBDA (%EVAL-USER-FORM %EVAL-USER-ENV)");
+		// A define-modify-macro is the defmacro it expands to.
+		String modify = "(defun define () (define-modify-macro nested (x) +)) (setq v 1) (nested v 5)";
+		assertThat(expand(modify)).isEqualTo("(DEFUN DEFINE NIL 'NESTED)\n(SETQ V 1)\n(SETF V (+ V 5))");
+		assertThat(expand(modify + "(eval (list 'nested 1))")).startsWith(
+				"(DEFUN DEFINE NIL (PROGN (%SET-MACRO-FUNCTION 'NESTED #'(LAMBDA (%EVAL-USER-FORM %EVAL-USER-ENV)");
+		// One a macro of the program built is defined where the walk meets it, over the
+		// definition the program had; one it only moved keeps the let around it.
+		assertThat(expand("""
+				(defmacro built () 1)
+				(defmacro define-built (value) `(defmacro built () ,value))
+				(defmacro moved (form) `(progn (print :moved) ,(copy-tree form)))
+				(when t (define-built 2))
+				(let ((n 3)) (print n) (moved (defmacro closed () n)))
+				(print (list (built) (closed)))
+				""")).isEqualTo("""
+				(WHEN T 'BUILT)
+				(LET ((N 3)) (PRINT N) (PROGN (PRINT :MOVED) 'CLOSED))
+				(PRINT (LIST 2 3))""");
 	}
 
 	@Test

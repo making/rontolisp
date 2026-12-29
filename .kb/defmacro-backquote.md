@@ -261,7 +261,9 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
 - **A `defmacro` below the top level** (a function body, a `let` -- ANSI `defmacro.1`-`.19`'s test
   bodies) registers the same way and answers its quoted name (`registerNestedDefinitions`), replayed
   inside the `let`s around it with each binding whose init is a constant and that the body never
-  assigns. Decided 2026-12-04 over lowering it to the run-time `(setf macro-function)` path:
+  assigns, and inside the `macrolet`s, which its expander can call. A `define-modify-macro` is the
+  `defmacro` it expands to (`asDefmacro`).
+  Decided 2026-12-04 over lowering it to the run-time `(setf macro-function)` path:
   - The compiled `eval` runs a literal form compiled ahead with the compile-time macros
     ([eval-runtime.md](eval-runtime.md), "Literal forms compiled ahead"), and a literal
     `macroexpand-1` folds at compile time; a run-time-only macro would reach neither. Where a form built at run
@@ -276,7 +278,15 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   - Measured (2026-12-04, ANSI `eval-and-compile`): `defmacro.1`-`.21` no longer refused; `.4` and
     `.15` pass on wasm and the JVM, the rest end in `_eval`'s undefined function (backquoted or
     `mapcar`'d `eval`).
-  - Pin: ci-spec `defmacro-user-macros` (its last two lines).
+  - One a macro built stands in no form the registration reads: the walk defines it where it meets it, over
+    a definition the program had and without the `let`s around it. `CompiledAheadForms.registeredMacros` tells the two
+    apart by the macro's name, so one a macro only moved or copied keeps its `let`s.
+  - The interpreter's walk (`expandAllInterpreted`: a form that holds a `macrolet`) leaves the definition, a `defsetf`
+    too, to run where it stands, the calls of the local macros in a macro's expander expanded (`interpretedDefinition`).
+    Answering the name where the macro existed lost the redefinition, and a `defsetf` evaluated as the walk met it lost
+    the `let` it closes over.
+  - Pins: ci-spec `defmacro-user-macros` (its last lines), `eval-and-compile-run-the-macros-of-the-program`;
+    `UserMacroExpanderTest#aDefmacroBelowTheTopLevelRunsOnlyWhereAnEvaluatedFormCanNameItsMacro`.
 - **A `defmacro` a macro EXPANDS to is consumed wherever it lands**
   (`stripDefmacroDefinitions`): directly, inside the `progn` the macro wrapped around it
   (recursing through `progn`/`eval-when`, dropping an emptied wrapper, mirroring

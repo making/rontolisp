@@ -110,7 +110,7 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
     `defsetf`, `define-setf-expander` as read; what an expansion made of one, a top-level
     `(setf (macro-function ...))`, a `let`/`flet` of macro definitions, `define-symbol-macro`,
     a `defmacro` in an expanded `eval-when`, a definition below the top level with the constant
-    `let*`s it is replayed in, and one a form handed to `eval` defines -- each resolved, so
+    `let*`s and `macrolet`s it is replayed in, and one a form handed to `eval` defines -- each resolved, so
     spelled for the package current WHERE IT WAS CONSUMED (`requalifyShadowedClNames` then: an
     `in-package` may stand between it and the next emitted form). A parameterized `deftype`
     follows its folded form, and stands where the forms are read in order. Not carried: the
