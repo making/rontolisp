@@ -868,7 +868,8 @@ such interface, as such a type alone brings in none, it is declared in the inter
 it. An
 imported `async func` handed a stream is [started](#a-call-started); every other one waits. The
 class is named after the file, or after the world when printed. The file compiles
-unchanged, so the exports can be filled in one at a time.
+unchanged, with the command in the comment at its top, so the exports can be filled in one
+at a time.
 
 The annotations name the WIT from the Java file's directory, so the WIT goes below it: a
 path climbing above it is refused when the program compiles, and the generator warns.
