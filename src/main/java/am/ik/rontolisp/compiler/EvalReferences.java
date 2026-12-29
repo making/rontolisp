@@ -1479,8 +1479,7 @@ public final class EvalReferences {
 				return;
 			}
 			MacroCallShapes.Problem problem = MacroCallShapes.malformed(form);
-			// A dotted list fails where _eval takes the rest of it, a type-error already.
-			this.malformed = this.malformed || problem != null && problem.datum() == null;
+			this.malformed = this.malformed || problem != null && !problem.met();
 			asks(form);
 		}
 

@@ -4,6 +4,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -691,6 +692,11 @@ public final class UserMacroExpander {
 			// P-qualified).
 			LispVal resolved = resolveTopLevel(form, this.implementationPrefix);
 			markDeclaredNotinline(spliced.notinlineDeclarations(rawForm), resolved);
+			LispVal malformed = malformedDefinition(resolved);
+			if (malformed != null) {
+				emit(malformed);
+				return;
+			}
 			if (isOperator(resolved, LispNames.DEFMACRO)) {
 				macroEval.evalResolved(resolved);
 				recordMacroDefinition(resolved);
@@ -720,11 +726,6 @@ public final class UserMacroExpander {
 				return;
 			}
 			if (isOperator(resolved, LispNames.DEFTYPE) && resolved instanceof LispCons deftype) {
-				LispVal malformed = malformedForm(deftype);
-				if (malformed != null) {
-					emit(malformed);
-					return;
-				}
 				// A PARAMETERIZED deftype is folded here, the one pass with an evaluator:
 				// its body runs with each parameter defaulted (to * unless the lambda
 				// list says otherwise) and the result replaces the form as the equivalent
@@ -3022,6 +3023,10 @@ public final class UserMacroExpander {
 		}
 
 		private LispVal registered(LispCons definition, LispVal name) {
+			if (malformedDefinition(definition) != null) {
+				// Left for the walk, which answers the signal of its condition.
+				return definition;
+			}
 			LispVal replay = definition;
 			for (int k = this.lets.size() - 1; k >= 0; k--) {
 				replay = properList(List.of(new LispSymbol(LispNames.LET_STAR), this.lets.get(k), replay));
@@ -3238,6 +3243,16 @@ public final class UserMacroExpander {
 	}
 
 	/**
+	 * {@link #malformedForm} of a definition this pass evaluates or folds, or null for
+	 * any other form.
+	 */
+	private static @Nullable LispVal malformedDefinition(LispVal form) {
+		return form instanceof LispCons definition && definition.isProperList() && (isOperator(form, LispNames.DEFMACRO)
+				|| isOperator(form, LispNames.DEFTYPE) || isExpansionTimeDefinition(form)) ? malformedForm(definition)
+						: null;
+	}
+
+	/**
 	 * The signal of a malformed form's condition, which the compile paths warn about.
 	 * @param form the form, whose position the signal inherits
 	 * @param problem what is wrong with it
@@ -3250,7 +3265,8 @@ public final class UserMacroExpander {
 		LispVal signal = problem.datum() instanceof LispVal datum
 				? properList(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL),
 						properList(List.of(ReaderSymbols.QUOTE, datum)), LispNil.INSTANCE,
-						properList(List.of(ReaderSymbols.QUOTE, new LispSymbol("LIST")))))
+						properList(List.of(ReaderSymbols.QUOTE,
+								new LispSymbol(Objects.requireNonNull(problem.expected()))))))
 				: properList(
 						List.of(new LispSymbol(LispNames.ERROR), new LispString("~A"), new LispString(problem.text())));
 		return SourceProvenance.inherit(form, properList(List.of(new LispSymbol(LispNames.COMPILE_WARNING_INTERNAL),
@@ -3282,6 +3298,10 @@ public final class UserMacroExpander {
 	private static LispVal expandSubforms(LispCons cons, LispEvaluator macroEval, boolean topLevel) {
 		if (cons.car() instanceof LispSymbol sym) {
 			CompiledAheadForms ahead = macroEval.compiledAheadForms();
+			LispVal malformedDefinition = topLevel ? null : malformedDefinition(cons);
+			if (malformedDefinition != null) {
+				return malformedDefinition;
+			}
 			if (!topLevel && LispNames.DEFMACRO.equals(sym.name())) {
 				LispVal defined = ahead != null ? ahead.defineNestedMacro(cons, macroEval) : null;
 				if (defined != null) {
@@ -3322,6 +3342,11 @@ public final class UserMacroExpander {
 			}
 			macroEval.markNotinlineCalls(cons);
 			List<LispVal> parts = cons.toList();
+			if (LispNames.FUNCTION.equals(sym.name()) && parts.size() == 2 && parts.get(1) instanceof LispCons
+					&& !isOperator(parts.get(1), LispNames.LAMBDA)) {
+				// A (setf name), or what names no function: no form.
+				return cons;
+			}
 			// A literal form handed to eval or compile that the compiled eval cannot run
 			// is compiled with the program (CompiledAheadForms).
 			if (ahead != null && (LispNames.EVAL.equals(sym.name()) || LispNames.COMPILE.equals(sym.name()))) {

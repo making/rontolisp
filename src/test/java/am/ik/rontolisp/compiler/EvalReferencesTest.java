@@ -389,7 +389,9 @@ class EvalReferencesTest {
 	void theArgumentsOfAFormAreCountedOnlyWhereOneCanHaveAWrongCount() {
 		for (String form : List.of("(push 1)", "(f (pop))", "(setq x)", "(let)", "(push 1 2)", "(setf (car x) 1 5 2)",
 				"(lambda (5) x)", "(f (lambda (x . y) x))", "(defun (setf) (x) x)", "(flet ((f (5) 1)) (f 1))",
-				"(block 5 1)", "(let ((x 1)) (declare (special 5)) x)")) {
+				"(block 5 1)", "(let ((x 1)) (declare (special 5)) x)", "(eval-when 5 1)", "(with-slots (5) x 1)",
+				// A type-error _eval does not meet as it is.
+				"(assert x 5)", "(formatter 5)")) {
 			// The run-time packages come with a form that can make one, not with the
 			// check.
 			assertThat(definitions("(eval '" + form + ")")).as(form)
@@ -405,7 +407,7 @@ class EvalReferencesTest {
 				"(macrolet ((m (a (b) . c) a)) (m 1 (2)))", "(destructuring-bind (a . b) x a)",
 				"(with-simple-restart (nil \"x\") (block nil 1))",
 				// A type-error as it is.
-				"(case x ((1 . 2) 3))")) {
+				"(case x ((1 . 2) 3))", "(with-slots (a . b) x 1)")) {
 			assertThat(definitions("(eval '" + form + ")")).as(form).doesNotContain(LispNames.EVAL_MALFORMED);
 		}
 		// What the program's code makes the pieces of a form of is not seen.

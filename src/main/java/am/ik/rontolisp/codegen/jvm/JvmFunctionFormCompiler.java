@@ -13,6 +13,7 @@ import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
@@ -56,6 +57,10 @@ final class JvmFunctionFormCompiler {
 		}
 		if (designator instanceof LispSymbol sym) {
 			compileNamed(sym.name(), ctx, className);
+			return;
+		}
+		if (designator instanceof LispNil || designator instanceof LispTrue) {
+			compileNamed(designator.print(), ctx, className);
 			return;
 		}
 		throw new UnsupportedOperationException("Cannot compile: " + cons.print());

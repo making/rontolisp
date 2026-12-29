@@ -688,27 +688,44 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   writer. `(list 'setf x)` is the name of a function.
   - **So is a form of the right count with a place, a binding, a clause, a name, a lambda list, a declaration or a definition
     that is none** (2026-12-29, same case: `(pop 5)`, `(dolist (x) 1)`, `(cond ())`, `(let ((:k 1)) 1)`, `(block 5 1)`,
-    `(lambda (x . y) x)`, `(flet ((5 () 1)) 1)`). `MacroCallShapes.Pieces` says what each operator's are: the interpreter asks
+    `(lambda (x . y) x)`, `(flet ((5 () 1)) 1)`, `(eval-when 5 1)`, `(with-slots (5) x 1)`, `(with-output-to-string (s nil
+    :none 1) 1)`). `MacroCallShapes.Pieces` says what each operator's are: the interpreter asks
     it where it expands the form or where an arm failed on it (`rawEvaluationFailure`), a row through the predicate of the
     kind (`%eval-shaped`), and the arms of `let`, `cond`, `setq`, `setf`, `lambda` and `defun` through one of
     `LispNames.EVAL_BINDINGS_P` ... `EVAL_DEFINED_NAME` before they evaluate a piece.
-  - **Class**: a `program-error`, but a `simple-error` (`Malformed name: X`) for the name of a global definition and a
-    `type-error` of `LIST` whose datum is the tail for dotted `case` keys and a dotted `declare` or `declaim` specifier. That
-    is SBCL 2.2.9's, except for `cond`, `restart-case`, `restart-bind`, `define-symbol-macro` and a macro lambda list that is
-    no list, a `type-error` there: they answer as their malformed neighbours do. A dotted list needs no test in `_eval`,
-    which meets the tail (`MAPCAR: The value 2 is not of type LIST`), so it marks no program (`Problem.datum`).
+  - **Class**: a `program-error`, but
+    - a `simple-error` for the name of a global definition (`Malformed name: X`), an entry of `with-slots` or
+      `with-accessors`, the pieces of a `defsetf`, and nil or t among the symbols of a `progv`;
+    - a `type-error` of `LIST` whose datum is the tail for dotted `case` keys, a dotted `declare` or `declaim` specifier, the
+      slots or accessors and the places of an `assert`; one of `STRING` for a `formatter`.
+
+    That is SBCL 2.2.9's, except for `cond`, `restart-case`, `restart-bind`, `define-symbol-macro`, a `handler-case` clause of
+    two variables and a macro lambda list that is no list: they answer as their malformed neighbours do. A dotted list needs no
+    test in `_eval`, which meets the tail (`MAPCAR: The value 2 is not of type LIST`), so it marks no program (`Problem.met`);
+    the places of an `assert` it does not take apart and a `formatter`'s operand do.
   - A lambda list is variables, with lists past a keyword whose parameters have a default; a macro's holds patterns (nil among
     them, `(&optional () b)`) and can end in a variable. Not judged deeper: `_eval`'s `lambda` parses no keyword (documented),
     so `(lambda (&optional (5 1)) 1)` and `(lambda (&rest) 1)` are functions compiled, a `program-error` interpreted. Nor
-    are a surplus init form (`(let ((x 1 2)) x)`) and a `go` or `return-from` to nowhere (a `simple-error` everywhere).
+    are a surplus init form (`(let ((x 1 2)) x)`), a situation `eval-when` does not know, and a `go` or `return-from` to nowhere
+    (a `simple-error` everywhere).
+  - **What names a function**: `_eval`'s `function` and `%eval-setf-name` take `(setf nil)` and `(setf t)` as names, undefined
+    unless a local function binds them (`%eval-local-key`), and a string as none. The lookup of a name reads a string as it does
+    a symbol (one type on both backends), so where it misses it asks `%eval-function-named` which it was.
+  - Of 692 malformed forms, 44 differ among the backends (2026-12-29): 32 definers `_eval` does not have, 11 keywords in the
+    lambda list of its `lambda`, and a `:no-error` clause of more variables than values
+    ([multiple-values.md](multiple-values.md)).
   - Size of the names, lambda lists and declarations, wasm raw / gzip -9 (2026-12-29): `(print (eval (read)))` 676,349 /
     234,943 -> 677,457 / 234,928, ci-spec `eval-defun-then-call` 177,666 / 58,083 -> 176,896 / 57,801; the Workers and
     spring-di are the same bytes. `%eval-shaped` takes the predicate's answer: handing it the predicate (`#'`) costs more.
+    Of the slots, options, situations, handlers and `defsetf`s: 677,457 / 234,928 -> 678,683 / 235,375, the case 176,881 /
+    57,800, the rest again the same. **A `member` of unknown types is 113 B inline**, `find` a call: the options' predicate is 272
+    -> 133 B by it.
   - **In code the user-macro walk replaces it by its signal** (`UserMacroExpander.malformedForm`, ahead of every pass that
     walks a form by its shape), so `(defun f () (when))` compiles with a warning and `f` signals, as in SBCL; a top-level
-    `(defvar 5 1)` too, while a definer the walk consumes (`(defmacro m (5) 1)`, `(defsetf 5 6)`) fails the compile. The walk
-    runs in a program that holds one, code or data. A `function` of a wrong count and a `(setf x)` are the compilers': the
-    walk meets the type specifier and the function name spelled so.
+    `(defvar 5 1)` too, and a definition the walk evaluates or folds, wherever it stands (`(defmacro m (5) 1)`, `(defsetf 5 6)`;
+    `malformedDefinition`, ahead of the replay of the ones below the top level). The walk
+    runs in a program that holds one, code or data. A `function` of a wrong count or of no name and a `(setf x)` are the
+    compilers' (`BuiltinCallArity.wrongCountSignal`): the walk meets the type specifier and the function name spelled so.
   - **Trap: a `%program-error` of a literal string in a library definition is a compile-time warning**
     (`compiled as a call-time program-error`) in every program carrying it: the text goes through a variable.
   - Cost of this and of the stores in order ("The built-in macros"), wasm raw / gzip -9 (2026-12-25): the five Workers

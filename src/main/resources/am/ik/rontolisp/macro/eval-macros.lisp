@@ -177,6 +177,26 @@
 (defun %eval-iteration-p (args)
   (and (%eval-definition-p (car args)) (%eval-variable-name-p (car args))))
 
+(defun %eval-input-string-p (args)
+  (and (%eval-iteration-p args)
+       (%eval-options-p (car args) '(:index :start :end))))
+
+(defun %eval-output-string-p (args)
+  (and (%eval-spec-p args) (%eval-options-p (car args) '(:element-type))))
+
+(defun %eval-printed-object-p (args)
+  (and (%eval-definition-p (car args))
+       (%eval-options-p (car args) '(:type :identity))))
+
+;; Whether what follows two elements of SPEC is pairs of one of KEYS and a form.
+(defun %eval-options-p (spec keys)
+  (let ((options (cddr spec)))
+    (or (null options)
+        (and (%eval-definition-p options) (find (car options) keys)
+             (%eval-options-p options keys)))))
+
+(defun %eval-situations-p (args) (not (%eval-tail (car args))))
+
 (defun %eval-variables-p (args)
   (%eval-every-piece-p #'%eval-variable-p (car args)))
 
@@ -187,11 +207,44 @@
                        (car args)))
 
 (defun %eval-stepped-bindings-p (args)
-  (and (or (null (cadr args)) (%eval-clause-p (cadr args)))
-       (%eval-bindings-p args)))
+  (and (not (%eval-tail (cadr args))) (%eval-bindings-p args)))
 
 (defun %eval-definitions-p (args)
   (%eval-every-piece-p #'%eval-definition-p (car args)))
+
+(defun %eval-expansions-p (args)
+  (%eval-every-piece-p #'%eval-expansion-p (car args)))
+
+;; A definition with nothing behind what its name names.
+(defun %eval-expansion-p (piece)
+  (and (%eval-definition-p piece) (not (%eval-definition-p (cdr piece)))))
+
+(defun %eval-slots-p (args) (%eval-entries-p #'%eval-slot-p args))
+
+(defun %eval-accessors-p (args) (%eval-entries-p #'%eval-accessor-p args))
+
+;; The entries of a with-slots or a with-accessors, whose variables are judged behind them.
+(defun %eval-entries-p (test args)
+  (%eval-whole-p (car args))
+  (%eval-every-piece-p test (car args))
+  (%eval-bindings-p args))
+
+(defun %eval-slot-p (entry)
+  (or (%eval-symbol-p entry)
+      (and (%eval-accessor-p entry)
+           (or (%eval-every-piece-p #'%eval-symbol-p entry)
+               (%eval-ill-formed "slot entry" entry)))))
+
+(defun %eval-accessor-p (entry)
+  (or (%eval-expansion-p entry) (%eval-ill-formed "slot entry" entry)))
+
+;; T for a list, the type-error of what ends any other.
+(defun %eval-whole-p (list) (null (car (%eval-tail list))))
+
+(defun %eval-corrected-places-p (args) (%eval-whole-p (cadr args)))
+
+(defun %eval-control-p (args)
+  (if (stringp (car args)) t (%operand-type-error (car args) nil 'string)))
 
 (defun %eval-namings-p (args) (%eval-every-piece-p #'%eval-naming-p (car args)))
 
@@ -210,7 +263,12 @@
   (%eval-every-piece-p #'%eval-clause-p (cdr args)))
 
 (defun %eval-handlers-p (args)
-  (%eval-every-piece-p #'%eval-definition-p (cdr args)))
+  (%eval-every-piece-p #'%eval-handler-p (cdr args)))
+
+;; A handler takes the condition alone.
+(defun %eval-handler-p (clause)
+  (and (%eval-definition-p clause)
+       (if (%eval-definition-p (cadr clause)) (%eval-no-error-p clause) t)))
 
 (defun %eval-restarts-p (args) (%eval-lambda-namings-p (cdr args) nil))
 
@@ -227,7 +285,11 @@
   (if (%eval-variable-p (car args)) t (%eval-misnamed (car args))))
 
 (defun %eval-defined-symbol-p (args)
-  (if (%eval-symbol-p (car args)) t (%eval-misnamed (car args))))
+  (if (%eval-definable-p (car args)) t (%eval-misnamed (car args))))
+
+;; A symbol, but for the constants nil and t.
+(defun %eval-definable-p (form)
+  (and (not (eq form t)) form (%eval-symbol-p form)))
 
 (defun %eval-defined-macro-p (args)
   (and (%eval-defined-symbol-p args) (%eval-lambda-list (cadr args) t)))
@@ -236,9 +298,13 @@
   (%eval-defined-macro-p (cons (%eval-function-name (car args)) (cdr args))))
 
 (defun %eval-defined-store-p (args)
-  (if (%eval-symbol-p (cadr args))
-      (%eval-defined-symbol-p args)
-      (%eval-defined-macro-p args)))
+  (%eval-defined-symbol-p args)
+  (let ((update (cadr args)) (stores (cddr args)))
+    (cond ((and update (%eval-symbol-p update)) t)
+          ((and stores (listp (car stores)) (listp update))
+           (%eval-lambda-list update t)
+           (%eval-lambda-list (car stores) nil))
+          (t (%eval-ill-formed "defsetf" args)))))
 
 (defun %eval-pattern-p (args) (%eval-lambda-list (car args) t))
 
@@ -252,13 +318,14 @@
       name))
 
 ;; The name of a global definition is a simple-error's.
-(defun %eval-misnamed (name) (error "Malformed name: ~S" name))
+(defun %eval-misnamed (name) (%eval-ill-formed "name" name))
+
+(defun %eval-ill-formed (kind piece) (error "Malformed ~A: ~S" kind piece))
 
 ;; The symbol _eval binds a defun of NAME to.
 (defun %eval-defined-name (name)
   (let ((symbol (%eval-function-name name)))
-    (cond ((not (and symbol (%eval-symbol-p symbol) (not (eq symbol t))))
-           (%eval-misnamed name))
+    (cond ((not (%eval-definable-p symbol)) (%eval-misnamed name))
           ((consp name) (%setf-function-symbol symbol))
           (t name))))
 
@@ -323,7 +390,7 @@
       (null pieces)))
 
 (defun %eval-variable-p (form)
-  (and form (%eval-symbol-p form) (not (keywordp form)) (not (eq form t))))
+  (and (not (keywordp form)) (%eval-definable-p form)))
 
 ;; What _eval answers for a form its own arms do not take the count or the shape of, and
 ;; _store for a place that is none. A literal %program-error is a compile-time warning, so
@@ -2167,8 +2234,7 @@
 ;; #'(setf NAME) ask by name.
 (defun %eval-local-key (name)
   (cond ((null name) '%eval-nil)
-        ((consp name)
-         (if (cadr name) (%setf-function-symbol (cadr name)) '%eval-nil))
+        ((consp name) (%setf-function-symbol (%eval-local-key (cadr name))))
         (t name)))
 
 ;; A local function hides a local macro of its name; _eval asks for the macro first.
@@ -2604,12 +2670,13 @@
 ;; ---- conditions ----
 
 (defun %eval-row-handler-case (args env)
-  (let ((clauses
-         (remove-if (lambda (clause) (eq (car clause) :no-error)) (cdr args)))
+  (let ((clauses (remove-if #'%eval-no-error-p (cdr args)))
         (no-error (assoc :no-error (cdr args))))
     `(%eval-handler-case (lambda () ,(car args))
                          (list ,@(mapcar #'%eval-handler-clause clauses))
                          ,(if no-error (cons 'lambda (cdr no-error)) nil))))
+
+(defun %eval-no-error-p (clause) (eq (car clause) :no-error))
 
 (defun %eval-handler-clause (clause)
   `(cons ',(car clause)
@@ -3077,28 +3144,32 @@
 ;; A program none can has the finder LispMacroExpander.evalSetfRuntime makes, over the
 ;; functions it defines.
 (defun %eval-setf-name (op)
-  (if (fboundp (%setf-function-symbol op))
+  (if (and op (fboundp (%setf-function-symbol op)))
       (%setf-function-symbol op)
       (%eval-no-setf op)))
 
 (defun %eval-no-setf (op) (%undefined-setf-function op))
 
-;; What a (function NAME) evaluates for a NAME that is no symbol. A literal %program-error is
+;; What a (function NAME) evaluates for a NAME that is no symbol: a symbol, which _eval asks
+;; for where it found no function of the name, stands for itself. A literal %program-error is
 ;; a compile-time warning, so the report is a variable.
 (defun %eval-function-named (name)
   (let ((report "function expects a function name or lambda expression"))
     (cond ((null name) (symbol-function name))
+          ((%eval-symbol-p name) name)
           ((atom name) (%program-error report))
           ((eq (car name) 'lambda) name)
           ((and (eq (car name) 'setf) (consp (cdr name)) (null (cddr name))
-                (cadr name) (symbolp (cadr name)))
+                (%eval-symbol-p (cadr name)))
            (list 'function (%eval-setf-name (cadr name))))
           (t (%program-error report)))))
 
 ;; The (setf NAME) function a form's environment binds, under the key %setf-NAME its
 ;; local definition has; nil where none is.
 (defun %eval-local-setf (op env)
-  (cdr (assoc (%setf-function-symbol op) (%eval-functions-of env))))
+  (cdr
+   (assoc (%setf-function-symbol (%eval-local-key op))
+          (%eval-functions-of env))))
 
 ;; What stores VALUE in the place (OP . ARGS) where ENV binds a local (setf OP)
 ;; function: the call of it, value first. Where none is bound, what %eval-setf-form
@@ -3115,6 +3186,6 @@
 (defun %eval-function-named-in (name env)
   (let ((local
          (if (and (consp name) (eq (car name) 'setf) (consp (cdr name))
-                  (null (cddr name)) (symbolp (cadr name)))
+                  (null (cddr name)) (%eval-symbol-p (cadr name)))
              (%eval-local-setf (cadr name) env))))
     (if local (list 'quote local) (%eval-function-named name))))

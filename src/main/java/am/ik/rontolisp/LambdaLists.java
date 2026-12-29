@@ -1162,11 +1162,30 @@ public final class LambdaLists {
 	 */
 	public static @Nullable LispSymbol setfFunctionPlaceName(LispVal nameForm) {
 		if (nameForm instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.SETF.equals(op.name())
-				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol place
-				&& rest.cdr() instanceof LispNil) {
-			return place;
+				&& cons.cdr() instanceof LispCons rest && rest.cdr() instanceof LispNil) {
+			return switch (rest.car()) {
+				case LispSymbol place -> place;
+				case LispNil nil -> new LispSymbol(nil.print());
+				case LispTrue t -> new LispSymbol(t.print());
+				default -> null;
+			};
 		}
 		return null;
+	}
+
+	/**
+	 * What a {@code function} form reports of an operand that is neither a function name
+	 * nor a lambda expression, or null for one that is.
+	 * @param designator the operand
+	 * @return the {@code program-error}'s text, or {@code null}
+	 */
+	public static @Nullable String functionProblem(LispVal designator) {
+		return designator instanceof LispSymbol || designator instanceof LispNil || designator instanceof LispTrue
+				|| designator instanceof LispCons lambdaForm && lambdaForm.car() instanceof LispSymbol op
+						&& LispNames.LAMBDA.equals(op.name())
+				|| setfFunctionPlaceName(designator) != null ? null
+						: LispNames.FUNCTION + " expects a function name or lambda expression, got "
+								+ designator.print();
 	}
 
 	private static @Nullable LispVal defunBlockName(LispVal nameForm) {

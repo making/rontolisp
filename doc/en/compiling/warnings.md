@@ -8,7 +8,8 @@ line on standard error, at the position of the form:
   `program-error` when it runs (see [`defun`](../reference/special-forms/defun.md))
 - a standard macro or special form with arguments it does not take, as in `(when)`,
   `(pop 5)` or `(lambda (5) 1)`, which signals `program-error` when it runs, or
-  `simple-error` for the name of a global definition, as in `(defvar 5 1)`
+  `simple-error` for the name of a global definition, as in `(defvar 5 1)`, and
+  `type-error` for some others, as in `(formatter 5)`
 - a call to a function the program never defines, or a reference to one (`#'name`, or a
   quoted name passed as a function, as in `(funcall 'name ...)`)
 - a `defun` of a `COMMON-LISP` function whose call sites compile to the standard

@@ -891,6 +891,11 @@ final class JvmSymbolApiCompiler {
 		ctx.body.new_(runtimeEx).dup();
 		JvmEmitHelper.compileStringLiteral(
 				ClosRegistry.UNDEFINED_FUNCTION_MESSAGE_PREFIX + ClosRegistry.SETF_FUNCTION_NAME_OPEN, ctx);
+		MethodCode.Label named = ctx.body.newLabel();
+		ctx.body.aload(placeSlot).ifnonnull(named);
+		JvmEmitHelper.compileStringLiteral("NIL", ctx);
+		ctx.body.astore(placeSlot);
+		ctx.body.labelBinding(named);
 		ctx.body.aload(placeSlot).checkcast(ctx.stringClass).invokevirtual(concat);
 		JvmEmitHelper.compileStringLiteral(")" + ClosRegistry.UNDEFINED_FUNCTION_MESSAGE_SUFFIX, ctx);
 		ctx.body.invokevirtual(concat);

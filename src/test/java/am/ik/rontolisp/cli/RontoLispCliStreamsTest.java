@@ -93,9 +93,11 @@ class RontoLispCliStreamsTest {
 			        (format nil "abc~")))
 			(defun h (x)
 			  (list x (let ((a 1) 2) a)))
+			(defun k () (defsetf 5 6))
 			(check-type 1)
 			(defvar 5 1)
 			(deftype 5 () 1)
+			(defmacro 5 () 1)
 			(case 1 ((1 . 2) 3))
 			""";
 
@@ -118,18 +120,20 @@ class RontoLispCliStreamsTest {
 						file + ":8:9: warning: format: not enough arguments for directive ~a; checked when the call runs",
 						file + ":9:9: warning: format: control string ends with ~; checked when the call runs",
 						file + ":11:11: warning: LET: malformed binding or clause; compiled as a call-time program-error",
-						file + ":12:1: warning: CHECK-TYPE expects at least 2 arguments, got 1; compiled as a call-time program-error",
-						file + ":13:1: warning: Malformed name: 5; compiled as a call-time error",
+						file + ":12:13: warning: Malformed name: 5; compiled as a call-time error",
+						file + ":13:1: warning: CHECK-TYPE expects at least 2 arguments, got 1; compiled as a call-time program-error",
 						file + ":14:1: warning: Malformed name: 5; compiled as a call-time error",
-						file + ":15:1: warning: The value 2 is not of type LIST; compiled as a call-time error",
-						"error: 10 warnings about the program's source, treated as errors (--warnings-as-errors)");
+						file + ":15:1: warning: Malformed name: 5; compiled as a call-time error",
+						file + ":16:1: warning: Malformed name: 5; compiled as a call-time error",
+						file + ":17:1: warning: The value 2 is not of type LIST; compiled as a call-time error",
+						"error: 12 warnings about the program's source, treated as errors (--warnings-as-errors)");
 			assertThat(output).as(name).doesNotExist();
 
 			// Without the option the same program compiles: each call signals when it
 			// runs, and the warnings are only printed.
 			String[] compiled = runReporting(file.toString(), "-o", output.toString());
 			assertThat(compiled[0]).as(name).isEqualTo("0");
-			assertThat(compiled[2].lines().filter(line -> line.contains("warning:")).count()).as(name).isEqualTo(10);
+			assertThat(compiled[2].lines().filter(line -> line.contains("warning:")).count()).as(name).isEqualTo(12);
 			assertThat(output).as(name).exists();
 		}
 	}
@@ -1162,7 +1166,7 @@ class RontoLispCliStreamsTest {
 		// a read of a variable nothing defines.
 		Path file = this.tempDir.resolve("warn.lisp");
 		Files.writeString(file, """
-				(defun ref () #'no-such-ref)
+				(defun ref () (list #'no-such-ref #'nil))
 				(defun call (x)
 				  (funcall 'no-such-call x))
 				(print (list (ignore-errors (ref)) (ignore-errors (call 1))))
@@ -1190,7 +1194,8 @@ class RontoLispCliStreamsTest {
 				.filter(line -> line.contains("warning: "))
 				.map(line -> line.substring(line.lastIndexOf('/') + 1))).as(output)
 				.containsExactly(
-						"warn.lisp:1:15: warning: the function NO-SUCH-REF is undefined; compiled as a run-time error",
+						"warn.lisp:1:21: warning: the function NO-SUCH-REF is undefined; compiled as a run-time error",
+						"warn.lisp:1:35: warning: the function NIL is undefined; compiled as a run-time error",
 						"warn.lisp:3:12: warning: the function NO-SUCH-CALL is undefined; looked up when the call runs",
 						// A package's own symbol spelled like a standard name says what
 						// to write.
