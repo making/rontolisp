@@ -1165,16 +1165,105 @@ final class JvmBulkRuntimeBuilder {
 		MethodCode.Label boxedDst = a.newLabel();
 		MethodCode.Label boxedSrc = a.newLabel();
 		MethodCode.Label done = a.newLabel();
-		a.aload(0).invokestatic(this.vector).astore(5);
-		a.aload(5).ifnull(nil);
-		a.aload(1).invokestatic(this.vector).astore(6);
-		a.aload(6).ifnull(nil);
-		a.aload(0).aload(1).if_acmpeq(nil);
+		MethodCode.Label general = a.newLabel();
+		MethodCode.Label packedOctets = a.newLabel();
+		MethodCode.Label packedWide = a.newLabel();
+		ClassEntry byteArrayClass = this.cp.classEntry("[B");
 		for (int slot = 2; slot < 5; slot++) {
 			a.aload(slot).instanceOf(this.longClass).ifeq(nil);
 			emitUnbox(a, slot, 7 + slot);
 			a.iload(7 + slot).iflt(nil);
 		}
+		a.aload(0).aload(1).if_acmpeq(nil);
+		// The bare packed integer vectors of the JVM representation (_ivMake:
+		// byte[] for width 8, long[]{width, e0, ...} for 16/32): two of the SAME width
+		// copy with one System.arraycopy. Anything else falls through to the general
+		// shapes below.
+		a.aload(0).instanceOf(byteArrayClass).ifne(packedOctets);
+		a.aload(0).instanceOf(this.longArrayClass).ifne(packedWide);
+		a.goto_(general);
+		a.labelBinding(packedOctets);
+		a.aload(1).instanceOf(byteArrayClass).ifeq(general);
+		a.iload(9)
+			.i2l()
+			.iload(11)
+			.i2l()
+			.ladd()
+			.aload(0)
+			.checkcast(byteArrayClass)
+			.arraylength()
+			.i2l()
+			.lcmp()
+			.ifgt(general);
+		a.iload(10)
+			.i2l()
+			.iload(11)
+			.i2l()
+			.ladd()
+			.aload(1)
+			.checkcast(byteArrayClass)
+			.arraylength()
+			.i2l()
+			.lcmp()
+			.ifgt(general);
+		a.aload(1)
+			.checkcast(byteArrayClass)
+			.iload(10)
+			.aload(0)
+			.checkcast(byteArrayClass)
+			.iload(9)
+			.iload(11)
+			.invokestatic(this.arraycopy);
+		a.goto_(done);
+		a.labelBinding(packedWide);
+		a.aload(1).instanceOf(this.longArrayClass).ifeq(general);
+		a.aload(0).checkcast(this.longArrayClass).loadConstant(0).laload();
+		a.aload(1).checkcast(this.longArrayClass).loadConstant(0).laload();
+		a.lcmp().ifne(general);
+		a.iload(9)
+			.i2l()
+			.iload(11)
+			.i2l()
+			.ladd()
+			.aload(0)
+			.checkcast(this.longArrayClass)
+			.arraylength()
+			.loadConstant(1)
+			.isub()
+			.i2l()
+			.lcmp()
+			.ifgt(general);
+		a.iload(10)
+			.i2l()
+			.iload(11)
+			.i2l()
+			.ladd()
+			.aload(1)
+			.checkcast(this.longArrayClass)
+			.arraylength()
+			.loadConstant(1)
+			.isub()
+			.i2l()
+			.lcmp()
+			.ifgt(general);
+		a.aload(1)
+			.checkcast(this.longArrayClass)
+			.iload(10)
+			.loadConstant(1)
+			.iadd()
+			.aload(0)
+			.checkcast(this.longArrayClass)
+			.iload(9)
+			.loadConstant(1)
+			.iadd()
+			.iload(11)
+			.invokestatic(this.arraycopy);
+		a.goto_(done);
+		a.labelBinding(general);
+		a.aload(0).invokestatic(this.vector).astore(5);
+		a.aload(5).ifnull(nil);
+		a.aload(1).invokestatic(this.vector).astore(6);
+		a.aload(6).ifnull(nil);
 		a.aload(0).checkcast(this.listClass).astore(7);
 		a.aload(1).checkcast(this.listClass).astore(8);
 		a.aload(5).arraylength().loadConstant(6).if_icmpne(boxedDst);

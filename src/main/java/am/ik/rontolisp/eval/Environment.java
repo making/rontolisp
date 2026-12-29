@@ -3127,6 +3127,41 @@ public final class Environment implements Scope {
 		return new LispString(sb.toString());
 	}
 
+	/**
+	 * The direct copy path of a packed unsigned-integer concatenate: the concatenation of
+	 * {@code seqs} when every argument is already a {@link LispIntVector} of
+	 * {@code width}, else null (the caller walks the elements instead, with that route's
+	 * type errors). The result is freshly allocated once and each argument copied in with
+	 * {@link LispIntVector#copy}.
+	 * @param seqs the sequence arguments
+	 * @param width the result's element width in bits
+	 * @return the concatenated vector, or null when an argument is not a packed vector of
+	 * that width
+	 */
+	private static @Nullable LispIntVector packedIntConcat(List<LispVal> seqs, int width) {
+		if (width != 8 && width != 16 && width != 32) {
+			return null;
+		}
+		long total = 0;
+		for (LispVal seq : seqs) {
+			if (!(seq instanceof LispIntVector vector) || vector.width() != width) {
+				return null;
+			}
+			total += vector.length();
+			if (total > Integer.MAX_VALUE) {
+				return null;
+			}
+		}
+		LispIntVector out = LispIntVector.zeros(width, (int) total);
+		int pos = 0;
+		for (LispVal seq : seqs) {
+			LispIntVector vector = (LispIntVector) seq;
+			LispIntVector.copy(vector, 0, out, pos, vector.length());
+			pos += vector.length();
+		}
+		return out;
+	}
+
 	private static int packedIntElementWidth(@Nullable LispVal elementType) {
 		return LispNames.unsignedByteWidth(elementType);
 	}
@@ -7449,6 +7484,29 @@ public final class Environment implements Scope {
 			appendSequenceElements(args.get(0), elements);
 			return packedIntVector(LispNames.SEQ_INT_VECTOR, width, elements);
 		}));
+		// %seq-int-vector-concat: one list of sequences as a packed (unsigned-byte
+		// 8|16|32) vector, the literal concatenate lowering's helper. The direct copy
+		// path
+		// runs when every sequence is already a packed vector of the width; anything else
+		// walks the elements as %seq-int-vector does.
+		env.defineFunction(LispNames.SEQ_INT_VECTOR_CONCAT, new LispFunction(LispNames.SEQ_INT_VECTOR_CONCAT, args -> {
+			requireArgCount(LispNames.SEQ_INT_VECTOR_CONCAT, args, 2);
+			int width = (int) asLong(args.get(1));
+			if (width != 8 && width != 16 && width != 32) {
+				throw new LispEvalException(LispNames.SEQ_INT_VECTOR_CONCAT + ": unsupported element width " + width);
+			}
+			List<LispVal> seqs = new ArrayList<>();
+			appendSequenceElements(args.get(0), seqs);
+			LispIntVector direct = packedIntConcat(seqs, width);
+			if (direct != null) {
+				return direct;
+			}
+			List<LispVal> elements = new ArrayList<>();
+			for (LispVal seq : seqs) {
+				appendSequenceElements(seq, elements);
+			}
+			return packedIntVector(LispNames.SEQ_INT_VECTOR_CONCAT, width, elements);
+		}));
 		// %seq-float-vector: one sequence of reals as a packed float array of the width
 		// an ArrayElementTypes code names -- the float twin of %seq-int-vector, called
 		// from the same two lowerings (concatenate's vector family and coerce) and
@@ -9376,6 +9434,16 @@ public final class Environment implements Scope {
 				return new LispString(sb.toString());
 			}
 			// The list / vector families walk elements, so any sequence argument works.
+			// A packed integer vector result with every argument already a packed vector
+			// of
+			// that width is allocated once and copied argument by argument.
+			if (spec != null && spec.family() == ConcatenateForms.ResultFamily.VECTOR && spec.intWidth() != 0) {
+				LispIntVector direct = packedIntConcat(rest, spec.intWidth());
+				if (direct != null) {
+					checkSequenceLength(direct.length(), spec.length());
+					return direct;
+				}
+			}
 			List<LispVal> elements = new ArrayList<>();
 			for (LispVal arg : rest) {
 				appendSequenceElements(arg, elements);
