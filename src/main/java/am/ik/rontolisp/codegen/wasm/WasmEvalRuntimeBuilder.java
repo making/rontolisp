@@ -100,11 +100,13 @@ final class WasmEvalRuntimeBuilder {
 			Map.entry(LispNames.EVAL_EXPANSION, 3), Map.entry(LispNames.EVAL_PLACE_EXPANSION, 3),
 			Map.entry(LispNames.EVAL_MACRO_PLACE, 3), Map.entry(LispNames.EVAL_SPECIAL_LET, 1),
 			Map.entry(LispNames.EVAL_SPECIAL_LAMBDA, 1), Map.entry(LispNames.EVAL_DEFUN_LAMBDA, 1),
-			Map.entry(LispNames.EVAL_MALFORMED, 1), Map.entry(LispNames.EVAL_DOTTED, 2),
-			Map.entry(LispNames.EVAL_TAIL, 1), Map.entry(LispNames.EVAL_ORDERED_STORE, 2),
-			Map.entry(LispNames.EVAL_SETF_FORM, 3), Map.entry(LispNames.EVAL_LOCAL_SETF_FORM, 4),
-			Map.entry(LispNames.EVAL_FUNCTION_NAMED, 1), Map.entry(LispNames.EVAL_FUNCTION_NAMED_IN, 2),
-			Map.entry(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME, 1));
+			Map.entry(LispNames.EVAL_MALFORMED, 1), Map.entry(LispNames.EVAL_BINDINGS_P, 1),
+			Map.entry(LispNames.EVAL_KEYED_CLAUSES_P, 1), Map.entry(LispNames.EVAL_PAIRS_P, 1),
+			Map.entry(LispNames.EVAL_JUDGED_LAMBDA, 1), Map.entry(LispNames.EVAL_DEFINED_NAME, 1),
+			Map.entry(LispNames.EVAL_DOTTED, 2), Map.entry(LispNames.EVAL_TAIL, 1),
+			Map.entry(LispNames.EVAL_ORDERED_STORE, 2), Map.entry(LispNames.EVAL_SETF_FORM, 3),
+			Map.entry(LispNames.EVAL_LOCAL_SETF_FORM, 4), Map.entry(LispNames.EVAL_FUNCTION_NAMED, 1),
+			Map.entry(LispNames.EVAL_FUNCTION_NAMED_IN, 2), Map.entry(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME, 1));
 
 	/** The rows that say a form can bind a name some arm then looks for. */
 	static final List<String> BINDING_ROWS = List.of(LispNames.EVAL_ROW_FLET, LispNames.EVAL_ROW_LABELS,
@@ -262,34 +264,15 @@ final class WasmEvalRuntimeBuilder {
 	}
 
 	/**
-	 * Branches to {@code malformed} where a slot that has to name what a form binds or
-	 * assigns holds no variable.
+	 * Branches to {@code malformed} where the predicate answers nil for what a slot
+	 * holds; emits nothing in a program whose forms are never malformed.
 	 */
-	private static void emitNoVariableBranch(WasmWriter w, SpecialFormOffsets off, int nameSlot, int malformed) {
-		getLocal(w, nameSlot);
-		refTest(w, WasmLispCompiler.TYPE_STRING);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, malformed);
-		getLocal(w, nameSlot);
-		refCast(w, WasmLispCompiler.TYPE_STRING);
-		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
-		i32(w, off.of("T"));
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.BR_IF, malformed);
-	}
-
-	/**
-	 * Branches to {@code malformed} where a slot that has to hold a proper list that is
-	 * not empty does not: a clause, or what follows a name in its binding. Nil is no
-	 * clause, and what ends in anything else none either.
-	 */
-	private static void emitNoClauseBranch(WasmWriter w, EvalHooks hooks, int slot, int tmpSlot, int malformed) {
-		getLocal(w, slot);
-		w.write(Instruction.REF_IS_NULL);
-		emitListEnd(w, hooks, slot, tmpSlot);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.BR_IF, malformed);
+	private static void emitJudged(WasmWriter w, EvalHooks hooks, String predicate, int slot, int malformed) {
+		if (hooks.malformed()) {
+			hooks.emitCall(w, predicate, slot);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.BR_IF, malformed);
+		}
 	}
 
 	/**
@@ -1050,6 +1033,7 @@ final class WasmEvalRuntimeBuilder {
 
 		// ---- let ----
 		openSpecial(w, OFF, off.of(LispNames.LET));
+		emitJudged(w, hooks, LispNames.EVAL_BINDINGS_P, REST, MALFORMED + ARM);
 		// A name bound or declared special here binds by name: its expansion answers the
 		// form that does, nil for any other let.
 		if (hooks.carries(LispNames.EVAL_SPECIAL_LET)) {
@@ -1066,12 +1050,6 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
-		if (hooks.malformed()) {
-			getLocal(w, BINDCUR);
-			refTest(w, WasmLispCompiler.TYPE_CONS);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.BR_IF, MALFORMED + ARM + 2);
-		}
 		emitCarOf(w, BINDCUR);
 		setLocal(w, ARGHEAD); // name, (name) or (name value)
 		emitNull(w);
@@ -1087,16 +1065,10 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
-		if (hooks.malformed()) {
-			emitNoClauseBranch(w, hooks, NEWCELL, TMP, MALFORMED + ARM + 4);
-		}
 		emitEvalCar(w, NEWCELL, ENV);
 		setLocal(w, NEWCELL);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		if (hooks.malformed()) {
-			emitNoVariableBranch(w, off, ARGHEAD, MALFORMED + ARM + 2);
-		}
 		getLocal(w, ARGHEAD);
 		getLocal(w, NEWCELL);
 		WasmEmitHelper.emitNewCons(w, identityHash);
@@ -1115,6 +1087,10 @@ final class WasmEvalRuntimeBuilder {
 
 		// ---- lambda ----
 		openSpecial(w, OFF, off.of(LispNames.LAMBDA));
+		if (hooks.malformed()) {
+			hooks.emitCall(w, LispNames.EVAL_JUDGED_LAMBDA, REST);
+			w.write(Instruction.DROP);
+		}
 		i32(w, -1);
 		if (hooks.carries(LispNames.EVAL_SPECIAL_LAMBDA)) {
 			hooks.emitCall(w, LispNames.EVAL_SPECIAL_LAMBDA, REST);
@@ -1135,14 +1111,19 @@ final class WasmEvalRuntimeBuilder {
 		setLocal(w, ACC);
 		// The binding's name: a (setf place) function is stored under its writer's
 		// symbol, "%setf-" + place, as every other lookup of such a name spells it.
-		getLocal(w, ACC);
-		refTest(w, WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.IF);
-		w.writeRefType(true, Type.EQ);
-		emitSetfFunctionSymbol(w, hooks, ACC, TMP, ADDR, LEN);
-		w.write(Instruction.ELSE);
-		getLocal(w, ACC);
-		w.write(Instruction.END);
+		if (hooks.malformed()) {
+			hooks.emitCall(w, LispNames.EVAL_DEFINED_NAME, ACC);
+		}
+		else {
+			getLocal(w, ACC);
+			refTest(w, WasmLispCompiler.TYPE_CONS);
+			w.write(Instruction.IF);
+			w.writeRefType(true, Type.EQ);
+			emitSetfFunctionSymbol(w, hooks, ACC, TMP, ADDR, LEN);
+			w.write(Instruction.ELSE);
+			getLocal(w, ACC);
+			w.write(Instruction.END);
+		}
 		if (hooks.carries(LispNames.EVAL_DEFUN_LAMBDA)) {
 			hooks.emitCall(w, LispNames.EVAL_DEFUN_LAMBDA, REST);
 		}
@@ -1217,15 +1198,13 @@ final class WasmEvalRuntimeBuilder {
 
 		// ---- cond ----
 		openSpecial(w, OFF, off.of(LispNames.COND));
+		emitJudged(w, hooks, LispNames.EVAL_KEYED_CLAUSES_P, VAL, MALFORMED + ARM);
 		w.write(Instruction.LOOP, 0x40);
 		getLocal(w, REST);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.BR_IF, NIL + ARM + 1);
 		emitCarOf(w, REST);
 		setLocal(w, TMP); // clause
-		if (hooks.malformed()) {
-			emitNoClauseBranch(w, hooks, TMP, ELEM, MALFORMED + ARM + 1);
-		}
 		emitEvalCar(w, TMP, ENV);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(ACC); // test value
@@ -1322,28 +1301,7 @@ final class WasmEvalRuntimeBuilder {
 
 		// ---- setq, setf: assign each pair in order via _store ----
 		openEither(w, OFF, off.of(LispNames.SETQ), off.of(LispNames.SETF));
-		if (hooks.malformed()) {
-			getLocal(w, REST);
-			setLocal(w, BINDCUR);
-			w.write(Instruction.LOOP, 0x40);
-			getLocal(w, BINDCUR);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			emitCarOf(w, BINDCUR);
-			setLocal(w, TMP);
-			emitAdvance(w, BINDCUR);
-			getLocal(w, BINDCUR);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.BR_IF, MALFORMED + ARM + 2);
-			openSpecial(w, OFF, off.of(LispNames.SETQ));
-			emitNoVariableBranch(w, off, TMP, MALFORMED + ARM + 3);
-			w.write(Instruction.END);
-			emitAdvance(w, BINDCUR);
-			w.write(Instruction.BR, 1);
-			w.write(Instruction.END);
-			w.write(Instruction.END);
-		}
+		emitJudged(w, hooks, LispNames.EVAL_PAIRS_P, VAL, MALFORMED + ARM);
 		if (hooks.carries(LispNames.EVAL_ORDERED_STORE)) {
 			hooks.emitCall(w, LispNames.EVAL_ORDERED_STORE, VAL, ENV);
 			w.write(Instruction.BR_ON_NON_NULL, EVAL + ARM);

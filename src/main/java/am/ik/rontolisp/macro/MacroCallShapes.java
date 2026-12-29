@@ -2,6 +2,7 @@ package am.ik.rontolisp.macro;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
@@ -9,16 +10,21 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.SpecialDeclarations;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The argument counts of the macros and special operators a form handed to {@code eval}
  * can name, as the syntax line of each in the CLHS dictionary has them: a form with any
  * other count is a {@code program-error} worded as a function's
- * ({@code PUSH expects 2 arguments, got 1}), its arguments unevaluated. The interpreter
- * judges a form by this table as it expands it, the compiled backends where they compile
- * it ({@code compiler.BuiltinCallArity}), and a compiled {@code _eval} through
+ * ({@code PUSH expects 2 arguments, got 1}), its arguments unevaluated. So is a form of
+ * the right count with an argument that is not what its operator takes there
+ * ({@link Pieces}). The interpreter judges a form by this table as it expands it, the
+ * compiled backends where they compile it ({@code eval.UserMacroExpander},
+ * {@code compiler.BuiltinCallArity}), and a compiled {@code _eval} through
  * {@link EvalMacroRows}.
  *
  * <p>
@@ -53,23 +59,69 @@ public final class MacroCallShapes {
 	}
 
 	/**
-	 * What the places, bindings, clauses or definitions among an operator's arguments
-	 * are. A dotted list is no binding, clause or definition.
+	 * What is wrong with a form: the condition it signals.
+	 *
+	 * @param className the condition's class: a {@code program-error}, but for the name a
+	 * global definition is given, whose {@code simple-error} is SBCL's, and a dotted list
+	 * among the keys of a {@code case} or in a declaration, a {@code type-error}
+	 * @param text the report
+	 * @param datum what is no list, of a {@code type-error}, else null
+	 */
+	public record Problem(String className, String text, @Nullable LispVal datum) {
+
+		private static Problem program(String text) {
+			return new Problem(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, text, null);
+		}
+
+		private static Problem dotted(LispVal end) {
+			return new Problem(ClosRegistry.TYPE_ERROR_CLASS_NAME, "The value " + end.print() + " is not of type LIST",
+					end);
+		}
+
+	}
+
+	/** The operators whose last arguments are a body that declarations can head. */
+	private static final Set<String> DECLARING = Set.of(LispNames.DEFUN, LispNames.DESTRUCTURING_BIND, LispNames.DO,
+			LispNames.DO_ALL_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS, LispNames.DO_STAR, LispNames.DO_SYMBOLS,
+			LispNames.DOLIST, LispNames.DOTIMES, LispNames.FLET, LispNames.LABELS, LispNames.LAMBDA, LispNames.LET,
+			LispNames.LET_STAR, LispNames.LOCALLY, LispNames.MACROLET, LispNames.MULTIPLE_VALUE_BIND, LispNames.PROG,
+			LispNames.PROG_STAR, LispNames.SYMBOL_MACROLET, LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OPEN_FILE,
+			LispNames.WITH_OPEN_STREAM, LispNames.WITH_OUTPUT_TO_STRING);
+
+	/**
+	 * What the names, places, bindings, clauses, lambda lists or definitions among an
+	 * operator's arguments are. A dotted list is no binding, clause or definition.
 	 */
 	public enum Pieces {
 
-		/** The first argument is {@code (variable form [result])}. */
+		/** The first argument is {@code (variable ...)}. */
+		SPEC("%EVAL-SPEC-P"),
+		/** The first argument is {@code (variable form ...)}. */
 		ITERATION("%EVAL-ITERATION-P"),
 		/** The first argument lists variables. */
 		VARIABLES("%EVAL-VARIABLES-P"),
 		/** The first argument lists variables and lists headed by one. */
-		BINDINGS("%EVAL-BINDINGS-P"),
+		BINDINGS(LispNames.EVAL_BINDINGS_P),
 		/** The same, and the second argument is a list. */
 		STEPPED_BINDINGS("%EVAL-STEPPED-BINDINGS-P"),
 		/** The first argument lists lists of a name and what it names. */
 		DEFINITIONS("%EVAL-DEFINITIONS-P"),
+		/** The same, the name a symbol. */
+		NAMINGS("%EVAL-NAMINGS-P"),
+		/** The first argument is a list of a symbol and what it names. */
+		NAMED_SPEC("%EVAL-NAMED-SPEC-P"),
+		/** The first argument lists functions, the name and the lambda list of each. */
+		FUNCTIONS("%EVAL-FUNCTIONS-P"),
+		/** The first argument lists macros. */
+		MACROS("%EVAL-MACROS-P"),
 		/** Every argument past the first is a clause, a list that is not empty. */
-		KEYED_CLAUSES("%EVAL-KEYED-CLAUSES-P"),
+		KEYED_CLAUSES(LispNames.EVAL_KEYED_CLAUSES_P),
+		/** The same, each headed by a key or a list of them. */
+		CASES(LispNames.EVAL_KEYED_CLAUSES_P),
+		/** Every argument past the first is {@code (type lambda-list ...)}. */
+		HANDLERS("%EVAL-HANDLERS-P"),
+		/** Every argument past the first is {@code (symbol lambda-list ...)}. */
+		RESTARTS("%EVAL-RESTARTS-P"),
 		/** Every argument is a clause. */
 		CLAUSES(null),
 		/** Every other argument is a variable. */
@@ -83,7 +135,32 @@ public final class MacroCallShapes {
 		/** Every argument is a place. */
 		PLACES("%EVAL-PLACES-P", true),
 		/** Every argument but the last is a place. */
-		SHIFTED_PLACES("%EVAL-SHIFTED-PLACES-P", true);
+		SHIFTED_PLACES("%EVAL-SHIFTED-PLACES-P", true),
+		/** The first argument is a symbol. */
+		NAME("%EVAL-NAME-P"),
+		/** The first argument is a variable. */
+		VARIABLE("%EVAL-VARIABLE-NAME-P"),
+		/** The first argument is the variable a global definition defines. */
+		DEFINED_VARIABLE("%EVAL-DEFINED-VARIABLE-P"),
+		/**
+		 * The first argument is the name of the function a global definition defines, the
+		 * second its lambda list.
+		 */
+		DEFINED_FUNCTION(null),
+		/** The first argument is the symbol of a macro, the second its lambda list. */
+		DEFINED_MACRO("%EVAL-DEFINED-MACRO-P"),
+		/** The same, the name a function's. */
+		DEFINED_COMPILER_MACRO("%EVAL-DEFINED-COMPILER-MACRO-P"),
+		/**
+		 * The first argument is a symbol, the second another or a macro's lambda list.
+		 */
+		DEFINED_STORE("%EVAL-DEFINED-STORE-P"),
+		/** The first argument is the name of a structure or a list headed by it. */
+		DEFINED_STRUCT(null),
+		/** The first argument is a lambda list. */
+		LAMBDA_LIST(null),
+		/** The first argument is the lambda list of a macro. */
+		PATTERN("%EVAL-PATTERN-P");
 
 		private final @Nullable String predicate;
 
@@ -100,29 +177,37 @@ public final class MacroCallShapes {
 
 		/**
 		 * {@return the predicate of {@code eval-macros.lisp} over the arguments, or null
-		 * for an operator {@code _eval} has an arm for}
+		 * for an operator {@code _eval} has an arm for or whose expansion is judged}
 		 */
 		@Nullable String predicate() {
 			return this.predicate;
 		}
 
-		private boolean fits(LispCons form) {
+		private @Nullable Problem problem(LispCons form) {
 			LispVal arguments = form.cdr();
 			LispVal first = arguments instanceof LispCons cell ? cell.car() : LispNil.INSTANCE;
 			LispVal rest = arguments instanceof LispCons cell ? cell.cdr() : LispNil.INSTANCE;
-			return switch (this) {
+			LispVal second = rest instanceof LispCons cell ? cell.car() : LispNil.INSTANCE;
+			boolean fits = switch (this) {
+				case SPEC -> isClause(first) && isVariable(((LispCons) first).car());
 				case ITERATION -> isDefinition(first) && isVariable(((LispCons) first).car());
 				case VARIABLES -> every(first, Pieces::isVariable);
 				case BINDINGS -> every(first, Pieces::isBinding);
-				case STEPPED_BINDINGS ->
-					every(first, Pieces::isBinding) && (!(rest instanceof LispCons cell) || isList(cell.car()));
+				case STEPPED_BINDINGS -> every(first, Pieces::isBinding) && isList(second);
 				case DEFINITIONS -> every(first, Pieces::isDefinition);
-				case KEYED_CLAUSES -> every(rest, Pieces::isClause);
+				case NAMINGS -> every(first, Pieces::isNaming);
+				case NAMED_SPEC -> isNaming(first);
+				case FUNCTIONS ->
+					every(first, piece -> isDefinition(piece) && isSymbol(functionName(((LispCons) piece).car())));
+				case MACROS -> true;
+				case CASES, KEYED_CLAUSES -> every(rest, Pieces::isClause);
+				case HANDLERS -> every(rest, Pieces::isDefinition);
+				case RESTARTS -> true;
 				case CLAUSES -> every(arguments, Pieces::isClause);
 				case ASSIGNMENTS -> everyOther(arguments, Pieces::isVariable);
 				case STORES -> everyOther(arguments, Pieces::isPlace);
 				case FIRST_PLACE -> isPlace(first);
-				case SECOND_PLACE -> rest instanceof LispCons cell && isPlace(cell.car());
+				case SECOND_PLACE -> isPlace(second);
 				case PLACES -> every(arguments, Pieces::isPlace);
 				case SHIFTED_PLACES -> {
 					LispVal cursor = arguments;
@@ -131,7 +216,118 @@ public final class MacroCallShapes {
 					}
 					yield !(cursor instanceof LispCons cell && cell.cdr() instanceof LispCons);
 				}
+				case NAME -> isSymbol(first);
+				case VARIABLE -> isVariable(first);
+				case DEFINED_VARIABLE, DEFINED_FUNCTION, DEFINED_MACRO, DEFINED_COMPILER_MACRO, DEFINED_STORE,
+						DEFINED_STRUCT, LAMBDA_LIST, PATTERN ->
+					true;
 			};
+			if (!fits) {
+				return misshapen(form);
+			}
+			return switch (this) {
+				case DEFINED_VARIABLE -> isVariable(first) ? null : misnamed(first);
+				case DEFINED_FUNCTION ->
+					functionName(first) instanceof LispSymbol ? lambdaList(second, false) : misnamed(first);
+				case DEFINED_MACRO -> isSymbol(first) ? lambdaList(second, true) : misnamed(first);
+				case DEFINED_COMPILER_MACRO ->
+					isSymbol(functionName(first)) ? lambdaList(second, true) : misnamed(first);
+				case DEFINED_STORE ->
+					!isSymbol(first) ? misnamed(first) : isSymbol(second) ? null : lambdaList(second, true);
+				case DEFINED_STRUCT ->
+					isSymbol(first) || isClause(first) && isSymbol(((LispCons) first).car()) ? null : misnamed(first);
+				case LAMBDA_LIST -> lambdaList(first, false);
+				case PATTERN -> lambdaList(first, true);
+				case CASES -> dottedKeys(rest);
+				case FUNCTIONS -> lambdaLists(form, first, piece -> true, false);
+				case MACROS -> lambdaLists(form, first, Pieces::isNaming, true);
+				case HANDLERS -> lambdaLists(form, rest, piece -> true, false);
+				case RESTARTS -> lambdaLists(form, rest, Pieces::isNaming, false);
+				default -> null;
+			};
+		}
+
+		private Problem misshapen(LispCons form) {
+			return this.places ? Problem.program(LispMacroExpander.NO_PLACE_MESSAGE)
+					: misshapen(((LispSymbol) form.car()).name());
+		}
+
+		private static Problem misshapen(String operator) {
+			return Problem.program(operator + ": malformed binding or clause");
+		}
+
+		private static Problem misnamed(LispVal name) {
+			return new Problem(ClosRegistry.SIMPLE_ERROR_CLASS_NAME, "Malformed name: " + name.print(), null);
+		}
+
+		private static @Nullable Problem lambdaList(LispVal list, boolean macro) {
+			return (list instanceof LispCons || list instanceof LispNil) && isLambdaList(list, macro) ? null
+					: Problem.program("Malformed lambda list: " + list.print());
+		}
+
+		/** What is wrong with definitions, the lambda list the second element of each. */
+		private @Nullable Problem lambdaLists(LispCons form, LispVal definitions, Predicate<LispVal> test,
+				boolean macro) {
+			LispVal cursor = definitions;
+			while (cursor instanceof LispCons cell && test.test(cell.car())) {
+				LispCons function = (LispCons) ((LispCons) cell.car()).cdr();
+				Problem problem = lambdaList(function.car(), macro);
+				if (problem == null && this == FUNCTIONS) {
+					problem = body(function.cdr(), ((LispSymbol) form.car()).name());
+				}
+				if (problem != null) {
+					return problem;
+				}
+				cursor = cell.cdr();
+			}
+			return cursor instanceof LispNil ? null : misshapen(form);
+		}
+
+		/** What is wrong with the keys of a {@code case}'s clauses. */
+		private static @Nullable Problem dottedKeys(LispVal clauses) {
+			for (LispVal cursor = clauses; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				if (((LispCons) cell.car()).car() instanceof LispCons keys && !keys.isProperList()) {
+					return Problem.dotted(LispTrees.listEnd(keys));
+				}
+			}
+			return null;
+		}
+
+		/** What is wrong with the declarations among the forms of a body. */
+		private static @Nullable Problem body(LispVal forms, String operator) {
+			Problem problem = null;
+			for (LispVal cursor = forms; problem == null && cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				if (SpecialDeclarations.isDeclaration(cell.car())) {
+					problem = declared(((LispCons) cell.car()).cdr(), operator);
+				}
+			}
+			return problem;
+		}
+
+		/**
+		 * What is wrong with the specifiers of a declaration, of which a {@code special}
+		 * one alone is read.
+		 * @param operator the operator that binds the names, or null for a
+		 * {@code declaim}, which passes over what is no variable
+		 */
+		private static @Nullable Problem declared(LispVal specifiers, @Nullable String operator) {
+			LispVal cursor = specifiers;
+			for (; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				if (cell.car() instanceof LispCons specifier && specifier.car() instanceof LispSymbol identifier
+						&& LispNames.SPECIAL.equals(identifier.name())) {
+					LispVal names = specifier.cdr();
+					while (names instanceof LispCons name && (operator == null || isVariable(name.car()))) {
+						names = name.cdr();
+					}
+					if (operator != null && names instanceof LispCons) {
+						return misshapen(operator);
+					}
+					if (!(names instanceof LispNil)) {
+						return Problem.dotted(names);
+					}
+				}
+			}
+			return cursor instanceof LispNil ? null : Problem.dotted(cursor);
 		}
 
 		private static boolean every(LispVal pieces, Predicate<LispVal> test) {
@@ -151,7 +347,11 @@ public final class MacroCallShapes {
 		}
 
 		private static boolean isVariable(LispVal form) {
-			return form instanceof LispSymbol;
+			return form instanceof LispSymbol symbol && !symbol.isKeyword();
+		}
+
+		private static boolean isSymbol(LispVal form) {
+			return form instanceof LispSymbol || form instanceof LispNil || form instanceof LispTrue;
 		}
 
 		private static boolean isPlace(LispVal form) {
@@ -166,12 +366,46 @@ public final class MacroCallShapes {
 			return isClause(form) && ((LispCons) form).cdr() instanceof LispCons;
 		}
 
+		private static boolean isNaming(LispVal form) {
+			return isDefinition(form) && isSymbol(((LispCons) form).car());
+		}
+
 		private static boolean isClause(LispVal form) {
 			return form instanceof LispCons cell && cell.isProperList();
 		}
 
 		private static boolean isList(LispVal form) {
 			return form instanceof LispNil || isClause(form);
+		}
+
+		/** The symbol of a {@code (setf symbol)}, any other name itself. */
+		private static LispVal functionName(LispVal name) {
+			return name instanceof LispCons setf && setf.car() instanceof LispSymbol operator
+					&& LispNames.SETF.equals(operator.name()) && setf.cdr() instanceof LispCons place
+					&& place.cdr() instanceof LispNil && isSymbol(place.car()) ? place.car() : name;
+		}
+
+		/**
+		 * Whether a list is one of variables, with lists among them past a lambda-list
+		 * keyword whose parameters can have a default. A macro's holds lambda lists for
+		 * parameters too, and can end in a variable.
+		 */
+		private static boolean isLambdaList(LispVal list, boolean macro) {
+			boolean defaults = false;
+			LispVal cursor = list;
+			for (; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				LispVal parameter = cell.car();
+				if (!isVariable(parameter) && !(defaults && parameter instanceof LispCons)
+						&& !(macro && (parameter instanceof LispNil || parameter instanceof LispCons)
+								&& isLambdaList(parameter, true))) {
+					return false;
+				}
+				defaults = defaults
+						|| parameter instanceof LispSymbol keyword && (LispNames.LAMBDA_OPTIONAL.equals(keyword.name())
+								|| LispNames.LAMBDA_KEY.equals(keyword.name())
+								|| LispNames.LAMBDA_AUX.equals(keyword.name()));
+			}
+			return cursor instanceof LispNil || macro && isVariable(cursor);
 		}
 
 	}
@@ -186,20 +420,22 @@ public final class MacroCallShapes {
 	}
 
 	/**
-	 * What is wrong with a form whose count its operator takes: a place, a binding, a
-	 * clause or a local definition that is none.
+	 * What is wrong with a form whose count its operator takes: a name, a place, a
+	 * binding, a clause, a lambda list, a declaration or a definition that is none.
 	 * @param form the form
-	 * @return the report, or null for a form of the right shape
+	 * @return the problem, or null for a form of the right shape
 	 */
-	public static @Nullable String misshapen(LispCons form) {
+	public static @Nullable Problem misshapen(LispCons form) {
 		if (!(form.car() instanceof LispSymbol operator)) {
 			return null;
 		}
-		Pieces pieces = PIECES.get(operator.name());
-		if (pieces == null || pieces.fits(form)) {
-			return null;
+		String name = operator.name();
+		Pieces pieces = PIECES.get(name);
+		Problem problem = pieces == null ? null : pieces.problem(form);
+		if (problem == null && DECLARING.contains(name) && form.cdr() instanceof LispCons first) {
+			problem = Pieces.body(LispNames.LOCALLY.equals(name) ? first : first.cdr(), name);
 		}
-		return pieces.places ? LispMacroExpander.NO_PLACE_MESSAGE : operator.name() + ": malformed binding or clause";
+		return LispNames.DECLAIM.equals(name) ? Pieces.declared(form.cdr(), null) : problem;
 	}
 
 	/**
@@ -233,24 +469,33 @@ public final class MacroCallShapes {
 	/**
 	 * What is wrong with a form's arguments, of whichever kind.
 	 * @param form the form
-	 * @return the report, or null for a form its operator takes and one of an operator
+	 * @return the problem, or null for a form its operator takes and one of an operator
 	 * with no row
 	 */
-	public static @Nullable String malformed(LispCons form) {
+	public static @Nullable Problem malformed(LispCons form) {
 		String problem = problem(form);
-		return problem == null ? misshapen(form) : problem;
+		return problem == null ? misshapen(form) : Problem.program(problem);
 	}
 
 	private static Map<String, Pieces> buildPieces() {
 		Map<String, Pieces> pieces = new HashMap<>();
-		pieces(pieces, Pieces.ITERATION, LispNames.DOLIST, LispNames.DOTIMES);
+		pieces(pieces, Pieces.SPEC, LispNames.DO_ALL_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS, LispNames.DO_SYMBOLS,
+				LispNames.WITH_OUTPUT_TO_STRING);
+		pieces(pieces, Pieces.ITERATION, LispNames.DOLIST, LispNames.DOTIMES, LispNames.WITH_INPUT_FROM_STRING,
+				LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM);
 		pieces(pieces, Pieces.VARIABLES, LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_SETQ);
 		pieces(pieces, Pieces.BINDINGS, LispNames.LET, LispNames.LET_STAR, LispNames.PROG, LispNames.PROG_STAR);
 		pieces(pieces, Pieces.STEPPED_BINDINGS, LispNames.DO, LispNames.DO_STAR);
-		pieces(pieces, Pieces.DEFINITIONS, LispNames.FLET, LispNames.HANDLER_BIND, LispNames.LABELS, LispNames.MACROLET,
-				LispNames.SYMBOL_MACROLET);
-		pieces(pieces, Pieces.KEYED_CLAUSES, LispNames.CASE, LispNames.CCASE, LispNames.ECASE, LispNames.HANDLER_CASE,
-				LispNames.TYPECASE, LispNames.CTYPECASE, LispNames.ETYPECASE);
+		pieces(pieces, Pieces.DEFINITIONS, LispNames.HANDLER_BIND, LispNames.SYMBOL_MACROLET);
+		pieces(pieces, Pieces.NAMINGS, LispNames.RESTART_BIND);
+		pieces(pieces, Pieces.NAMED_SPEC, LispNames.WITH_HASH_TABLE_ITERATOR, LispNames.WITH_PACKAGE_ITERATOR,
+				LispNames.WITH_SIMPLE_RESTART);
+		pieces(pieces, Pieces.FUNCTIONS, LispNames.FLET, LispNames.LABELS);
+		pieces(pieces, Pieces.MACROS, LispNames.MACROLET);
+		pieces(pieces, Pieces.CASES, LispNames.CASE, LispNames.CCASE, LispNames.ECASE);
+		pieces(pieces, Pieces.KEYED_CLAUSES, LispNames.CTYPECASE, LispNames.ETYPECASE, LispNames.TYPECASE);
+		pieces(pieces, Pieces.HANDLERS, LispNames.HANDLER_CASE);
+		pieces(pieces, Pieces.RESTARTS, LispNames.RESTART_CASE);
 		pieces(pieces, Pieces.CLAUSES, LispNames.COND);
 		pieces(pieces, Pieces.ASSIGNMENTS, LispNames.PSETQ, LispNames.SETQ);
 		pieces(pieces, Pieces.STORES, LispNames.PSETF, LispNames.SETF);
@@ -258,6 +503,17 @@ public final class MacroCallShapes {
 		pieces(pieces, Pieces.SECOND_PLACE, LispNames.PUSH, LispNames.PUSHNEW);
 		pieces(pieces, Pieces.PLACES, LispNames.ROTATEF);
 		pieces(pieces, Pieces.SHIFTED_PLACES, LispNames.SHIFTF);
+		pieces(pieces, Pieces.NAME, LispNames.BLOCK, LispNames.RETURN_FROM);
+		pieces(pieces, Pieces.VARIABLE, LispNames.DEFINE_SYMBOL_MACRO);
+		pieces(pieces, Pieces.DEFINED_VARIABLE, LispNames.DEFCONSTANT, LispNames.DEFPARAMETER, LispNames.DEFVAR);
+		pieces(pieces, Pieces.DEFINED_FUNCTION, LispNames.DEFGENERIC, LispNames.DEFUN);
+		pieces(pieces, Pieces.DEFINED_MACRO, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_SETF_EXPANDER,
+				LispNames.DEFMACRO, LispNames.DEFTYPE);
+		pieces(pieces, Pieces.DEFINED_COMPILER_MACRO, LispNames.DEFINE_COMPILER_MACRO);
+		pieces(pieces, Pieces.DEFINED_STORE, LispNames.DEFSETF);
+		pieces(pieces, Pieces.DEFINED_STRUCT, LispNames.DEFSTRUCT);
+		pieces(pieces, Pieces.LAMBDA_LIST, LispNames.LAMBDA);
+		pieces(pieces, Pieces.PATTERN, LispNames.DESTRUCTURING_BIND);
 		return Map.copyOf(pieces);
 	}
 

@@ -6,8 +6,9 @@
 
 - 呼び出し先が認めない引数の個数やキーワード引数での呼び出し。実行時に `program-error` を
   通知します ([`defun`](../reference/special-forms/defun.md) を参照)
-- `(when)`、`(pop 5)`、`(dolist (x) x)` のように、取れない引数を与えた標準のマクロや特殊形式。
-  実行時に `program-error` を通知します
+- `(when)`、`(pop 5)`、`(lambda (5) 1)` のように、取れない引数を与えた標準のマクロや特殊形式。
+  実行時に `program-error` を通知します。`(defvar 5 1)` のように大域的な定義の名前が不正な
+  場合は `simple-error` です
 - プログラムがどこでも定義しない関数の呼び出しと参照 (`#'name`、および `(funcall 'name ...)`
   のように関数として渡すクオートされた名前)
 - 呼び出し箇所が結局標準の演算子にコンパイルされる `COMMON-LISP` 関数の `defun`

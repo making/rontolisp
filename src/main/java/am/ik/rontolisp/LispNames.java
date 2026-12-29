@@ -212,6 +212,31 @@ public final class LispNames {
 	public static final String EVAL_MALFORMED = "%EVAL-MALFORMED";
 
 	/**
+	 * Whether the {@code let} of an eval'd {@code (let bindings ...)}, asked with what is
+	 * behind the operator, lists bindings. A program carrying {@link #EVAL_MALFORMED}
+	 * carries this one and the four below.
+	 */
+	public static final String EVAL_BINDINGS_P = "%EVAL-BINDINGS-P";
+
+	/** Whether what is behind the operator of an eval'd {@code cond} are clauses. */
+	public static final String EVAL_KEYED_CLAUSES_P = "%EVAL-KEYED-CLAUSES-P";
+
+	/** Whether an eval'd {@code setq} or {@code setf} stores in variables or places. */
+	public static final String EVAL_PAIRS_P = "%EVAL-PAIRS-P";
+
+	/**
+	 * What is behind the operator of an eval'd {@code lambda}, a {@code program-error}
+	 * where that starts with no lambda list.
+	 */
+	public static final String EVAL_JUDGED_LAMBDA = "%EVAL-JUDGED-LAMBDA";
+
+	/**
+	 * The symbol an eval'd {@code defun} of a name binds, an error for what names no
+	 * function.
+	 */
+	public static final String EVAL_DEFINED_NAME = "%EVAL-DEFINED-NAME";
+
+	/**
 	 * What an eval'd dotted list evaluates in its place, {@code (form env)}: the
 	 * expansion of a macro whose lambda list takes it (CLHS 3.4.4), or the
 	 * {@code type-error} of its tail. A program without it reads past the form.

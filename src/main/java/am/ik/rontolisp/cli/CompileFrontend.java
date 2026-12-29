@@ -1530,6 +1530,11 @@ final class CompileFrontend {
 		}
 
 		@Override
+		public int tailAfter(String name) {
+			return this.rows.tailAfter(name);
+		}
+
+		@Override
 		public LispVal trailing(LispVal form) {
 			return this.rows.trailing(form);
 		}

@@ -94,6 +94,9 @@ class RontoLispCliStreamsTest {
 			(defun h (x)
 			  (list x (let ((a 1) 2) a)))
 			(check-type 1)
+			(defvar 5 1)
+			(deftype 5 () 1)
+			(case 1 ((1 . 2) 3))
 			""";
 
 	@Test
@@ -105,7 +108,8 @@ class RontoLispCliStreamsTest {
 			String[] failed = runReporting(file.toString(), "-o", output.toString(), "--warnings-as-errors");
 			assertThat(failed[0]).as(name).isEqualTo("1");
 			// Every warning, a user function's, a built-in's, a literal format control's,
-			// a malformed special form's and a top-level macro call's, then the failure.
+			// a malformed special form's, a top-level macro call's, a misnamed
+			// definition's and a dotted key list's, then the failure.
 			assertThat(failed[2].lines().toList()).as(name)
 				.containsExactly(file
 						+ ":3:9: warning: Function expects 2 arguments, got 1; compiled as a call-time program-error",
@@ -115,14 +119,17 @@ class RontoLispCliStreamsTest {
 						file + ":9:9: warning: format: control string ends with ~; checked when the call runs",
 						file + ":11:11: warning: LET: malformed binding or clause; compiled as a call-time program-error",
 						file + ":12:1: warning: CHECK-TYPE expects at least 2 arguments, got 1; compiled as a call-time program-error",
-						"error: 7 warnings about the program's source, treated as errors (--warnings-as-errors)");
+						file + ":13:1: warning: Malformed name: 5; compiled as a call-time error",
+						file + ":14:1: warning: Malformed name: 5; compiled as a call-time error",
+						file + ":15:1: warning: The value 2 is not of type LIST; compiled as a call-time error",
+						"error: 10 warnings about the program's source, treated as errors (--warnings-as-errors)");
 			assertThat(output).as(name).doesNotExist();
 
 			// Without the option the same program compiles: each call signals when it
 			// runs, and the warnings are only printed.
 			String[] compiled = runReporting(file.toString(), "-o", output.toString());
 			assertThat(compiled[0]).as(name).isEqualTo("0");
-			assertThat(compiled[2].lines().filter(line -> line.contains("warning:")).count()).as(name).isEqualTo(7);
+			assertThat(compiled[2].lines().filter(line -> line.contains("warning:")).count()).as(name).isEqualTo(10);
 			assertThat(output).as(name).exists();
 		}
 	}

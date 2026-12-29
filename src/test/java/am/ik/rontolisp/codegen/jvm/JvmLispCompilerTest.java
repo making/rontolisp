@@ -8538,7 +8538,7 @@ class JvmLispCompilerTest {
 	void compileImproperCallFormFails() {
 		for (String form : List.of("(+ 1 . 2)", "(print (list 1 . 2))", "(quote 1 . 2)", "(quote . 1)",
 				"(function (lambda (x) . 1))", "(defun f (x) x . 1)", "(block nil 1 . 2)", "(setf (car . 1) 2)",
-				"(setf (values . 1) 2)")) {
+				"(setf (values . 1) 2)", "(defstruct s a . 1)")) {
 			assertThatThrownBy(() -> compileAndRun(form)).as(form)
 				.hasMessageContaining("Improper list in call position");
 		}

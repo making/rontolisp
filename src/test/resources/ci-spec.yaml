@@ -33180,6 +33180,43 @@ cases:
                    (eval '(macrolet ((m (a . b) (list 'quote (cons b a)))) (m 1 . 2)))
                    (eval '(progn (defmacro ev-run-tail (&rest tail) (list 'quote tail)) (ev-run-tail 1 . 2)))
                    (handler-case (eval '(macrolet ((m (a) a)) (m 1 . 2))) (program-error () :program-error))))
+      ;; A lambda list, the name of a local function, macro or block, the list a macro binds a
+      ;; variable with and a dotted call no lambda list matches are a program-error too.
+      (defmacro ev-twice (x) `(list ,x ,x))
+      (defmacro ev-opt (x &optional y) `(list ,x ,y))
+      (defmacro ev-rest (x &rest y) `(list ,x ',y))
+      (print (remove-if
+              (lambda (form) (handler-case (progn (eval form) nil) (program-error () t)))
+              '((lambda 5) (lambda x x) (lambda (x . y) x) (lambda (5) 1) (lambda ((x)) 1) (lambda (nil) 1) (lambda (:k) 1)
+                (lambda ("x") 1) ((lambda (5) 1) 2) (function (lambda (x . y) x)) (defun ev-none 5) (defun ev-none (x . y) x)
+                (flet ((f x x)) 1) (flet ((f (5) 1)) 1) (labels ((f (x . y) x)) 1) (macrolet ((m (5) 1)) 1)
+                (macrolet ((m 5 1)) 1) (defmacro ev-none (a . 5) 1) (destructuring-bind (a . 5) '(1 . 5) a)
+                (destructuring-bind 5 '(1) 1) (handler-case 1 (error x 1)) (handler-case 1 (error))
+                (flet ((5 () 1)) 1) (flet (("f" () 1)) 1) (labels (((setf) () 1)) 1) (macrolet ((5 () 1)) 1) (block 5 1)
+                (block (a) 1) (return-from 5 1) (define-symbol-macro 5 1) (restart-bind ((5 (lambda () 1))) 1)
+                (restart-case 1 (r . 1)) (restart-case 1 (5 () 1)) (with-simple-restart r 1) (cond (t 1) ()) (cond (t 1) 5)
+                (with-output-to-string (s . 1) 1) (with-output-to-string (5) 1) (with-input-from-string (s . "a") 1)
+                (with-open-stream (s) 1) (let ((:k 1)) 1) (let ("x") 1) (setq :k 1) (setf "x" 1)
+                (ev-twice 1 . 2) (ev-twice . 1) (ev-opt 1 . 2) (ev-opt 1 2 . 3) (ev-rest . 1))))
+      ;; The name of a global definition is a simple-error's, nothing evaluated.
+      (dolist (form '((defun 5 ()) (defun nil ()) (defun "f" ()) (defun (setf) (x)) (defun (setf 5) (x)) (defun (car x) (x))
+                      (defun (5 . 6) (x)) (defvar 5) (defvar 5 (pop *ev-place*)) (defparameter (a) (pop *ev-place*))
+                      (defconstant "c" 1) (define-compiler-macro 5 () 1) (defsetf 5 6)))
+        (print (handler-case (eval form)
+                 (program-error () :program-error)
+                 (simple-error (c) (princ-to-string c)))))
+      ;; A dotted list among a case's keys or a declaration's names is a type-error of its tail.
+      (print (mapcar (lambda (form)
+                       (handler-case (eval form)
+                         (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+                     '((case 1 ((1 . 2) 3)) (let ((x 1)) (declare (special . x)) 1) (declaim (special . 1)))))
+      (print *ev-place*)
+      ;; An empty pattern, nil for a block's or a restart's name and a (setf name) are none of these.
+      (print (mapcar #'eval
+                     '((destructuring-bind (&optional () b) '(nil 1) b) (block nil 2) (with-simple-restart (nil "x") 3)
+                       (restart-case 4 (nil () 5)) (macrolet ((m (a (b) . c) (list 'quote (list a b c)))) (m 5 (6) . 7))
+                       (functionp (lambda (x &optional (y 6) &key ((:k z) 7)) (list x y z)))
+                       (flet (((setf ev-f) (v) v)) (setf (ev-f) 8)) (let ((x 9)) (declare (type integer x) (special)) x))))
       ;; A program with such a form in its code runs, up to the form.
       (print (remove :program-error
                      (mapcar (lambda (fn) (handler-case (funcall fn) (program-error () :program-error)))
@@ -33188,7 +33225,15 @@ cases:
                                    (lambda () (nth-value 1)) (lambda () (lambda)) (lambda () (block)) (lambda () (push 1 2))
                                    (lambda () (pop 5)) (lambda () (check-type 1)) (lambda () (assert))
                                    (lambda () (dolist (x) 1)) (lambda () (let (5) 1)) (lambda () (cond nil))
-                                   (lambda () (setq 5 6)) (lambda () (flet ((f)) 1)) (lambda () (case 1 2))))))
+                                   (lambda () (setq 5 6)) (lambda () (flet ((f)) 1)) (lambda () (case 1 2))
+                                   (lambda () (lambda (x . y) x)) (lambda () (funcall (lambda (5) 1) 2))
+                                   (lambda () #'(lambda (x . y) x)) (lambda () ((lambda (x . y) x) 1))
+                                   (lambda () (flet ((f (5) 1)) (f 1))) (lambda () (block 5 1)) (lambda () (cond (t 1) ()))))))
+      (print (mapcar (lambda (fn) (handler-case (funcall fn)
+                                    (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))
+                                    (simple-error (c) (princ-to-string c))))
+                     (list (lambda () (defstruct 5)) (lambda () (defvar 5 1)) (lambda () (deftype 5 () 1))
+                           (lambda () (case 1 ((1 . 2) 3))) (lambda () (let ((x 1)) (declare (special . x)) x)))))
       (defun ev-malformed (x) (print x) (check-type x))
       (print (handler-case (ev-malformed 1) (program-error (c) (princ-to-string c))))
     expected: |
@@ -33260,6 +33305,24 @@ cases:
       (1 2)
       ((1 . 2) 1 (2 1) (2 . 1) (1 . 2) :PROGRAM-ERROR)
       NIL
+      "Malformed name: 5"
+      "Malformed name: NIL"
+      "Malformed name: \"f\""
+      "Malformed name: (SETF)"
+      "Malformed name: (SETF 5)"
+      "Malformed name: (CAR X)"
+      "Malformed name: (5 . 6)"
+      "Malformed name: 5"
+      "Malformed name: 5"
+      "Malformed name: (A)"
+      "Malformed name: \"c\""
+      "Malformed name: 5"
+      "Malformed name: 5"
+      ((2 LIST) (X LIST) (1 LIST))
+      (1 2)
+      (1 2 3 4 (5 6 7) T 8 9)
+      NIL
+      ("Malformed name: 5" "Malformed name: 5" "Malformed name: 5" (2 LIST) (X LIST))
       1
       "CHECK-TYPE expects at least 2 arguments, got 1"
   # No function but funcall has an arm in the compiled eval (.kb/eval-runtime.md,

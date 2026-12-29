@@ -193,9 +193,10 @@ final class WasmCharCompiler {
 			WasmOperandTypes.emitLanding(ctx.writer, landing);
 			return;
 		}
-		if (OperandTypes.reportedOperator(form.operator()) == null
-				&& OperandTypes.siteOperators().contains(form.operator())) {
-			WasmOperandTypes.emitTypeError(ctx, slot, landing, WasmOperandTypes.siteOperatorId(ctx, form.operator()));
+		String operator = form.operator();
+		if (operator != null && OperandTypes.reportedOperator(operator) == null
+				&& OperandTypes.siteOperators().contains(operator)) {
+			WasmOperandTypes.emitTypeError(ctx, slot, landing, WasmOperandTypes.siteOperatorId(ctx, operator));
 			return;
 		}
 		WasmOperandTypes.withOperator(ctx, form.operator(), () -> WasmOperandTypes.emitTypeError(ctx, slot, landing));

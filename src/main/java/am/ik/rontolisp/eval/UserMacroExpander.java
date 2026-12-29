@@ -720,6 +720,11 @@ public final class UserMacroExpander {
 				return;
 			}
 			if (isOperator(resolved, LispNames.DEFTYPE) && resolved instanceof LispCons deftype) {
+				LispVal malformed = malformedForm(deftype);
+				if (malformed != null) {
+					emit(malformed);
+					return;
+				}
 				// A PARAMETERIZED deftype is folded here, the one pass with an evaluator:
 				// its body runs with each parameter defaulted (to * unless the lambda
 				// list says otherwise) and the result replaces the form as the equivalent
@@ -1020,6 +1025,13 @@ public final class UserMacroExpander {
 					LispCons definition = Session.this.macroDefinitions.get(name);
 					return definition == null ? null
 							: settled(emitted(expand(MacroRow.definition(definition, name, rowName))));
+				}
+
+				@Override
+				public int tailAfter(String name) {
+					LispCons definition = Session.this.macroDefinitions.get(name);
+					return definition == null ? -1
+							: MacroRow.tailAfter(((LispCons) ((LispCons) definition.cdr()).cdr()).car());
 				}
 
 				@Override
@@ -3201,17 +3213,48 @@ public final class UserMacroExpander {
 
 	/**
 	 * The signal a macro or special form with arguments it does not take is replaced by,
-	 * so the program compiles and the form is a {@code program-error} where it runs
+	 * so the program compiles and the form signals where it runs
 	 * ({@link MacroCallShapes}), or null for any other form. A {@code function} and a
 	 * {@code (setf name)} are left to the compilers: the walk meets the type specifier
-	 * and the function name spelled as they are too.
+	 * and the function name spelled as they are too. The lambda expression a
+	 * {@code function} names or a call is headed by is the whole form's.
 	 */
 	private static @Nullable LispVal malformedForm(LispCons form) {
-		if (isOperator(form, LispNames.FUNCTION) || isOperator(form, LispNames.SETF) && form.properLength() == 2) {
+		LispCons judged = form;
+		if (isOperator(form, LispNames.FUNCTION)) {
+			if (!(form.cdr() instanceof LispCons named && isOperator(named.car(), LispNames.LAMBDA))) {
+				return null;
+			}
+			judged = (LispCons) named.car();
+		}
+		else if (isOperator(form.car(), LispNames.LAMBDA)) {
+			judged = (LispCons) form.car();
+		}
+		if (isOperator(judged, LispNames.SETF) && judged.properLength() == 2) {
 			return null;
 		}
-		String problem = MacroCallShapes.malformed(form);
-		return problem == null ? null : LispMacroExpander.programErrorForm(form, problem);
+		MacroCallShapes.Problem problem = MacroCallShapes.malformed(judged);
+		return problem == null ? null : problemForm(form, problem);
+	}
+
+	/**
+	 * The signal of a malformed form's condition, which the compile paths warn about.
+	 * @param form the form, whose position the signal inherits
+	 * @param problem what is wrong with it
+	 * @return the signalling form
+	 */
+	private static LispVal problemForm(LispCons form, MacroCallShapes.Problem problem) {
+		if (ClosRegistry.PROGRAM_ERROR_CLASS_NAME.equals(problem.className())) {
+			return LispMacroExpander.programErrorForm(form, problem.text());
+		}
+		LispVal signal = problem.datum() instanceof LispVal datum
+				? properList(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL),
+						properList(List.of(ReaderSymbols.QUOTE, datum)), LispNil.INSTANCE,
+						properList(List.of(ReaderSymbols.QUOTE, new LispSymbol("LIST")))))
+				: properList(
+						List.of(new LispSymbol(LispNames.ERROR), new LispString("~A"), new LispString(problem.text())));
+		return SourceProvenance.inherit(form, properList(List.of(new LispSymbol(LispNames.COMPILE_WARNING_INTERNAL),
+				new LispString(problem.text() + "; compiled as a call-time error"), signal)));
 	}
 
 	/**
@@ -3598,7 +3641,8 @@ public final class UserMacroExpander {
 		}
 		// Non-symbol head, e.g. ((lambda (x) ...) arg...).
 		requireProperCallForm(cons);
-		return expandParts(cons, macroEval);
+		LispVal malformed = malformedForm(cons);
+		return malformed != null ? malformed : expandParts(cons, macroEval);
 	}
 
 	/** Walks what a form holds by the shape every call-site walk knows. */

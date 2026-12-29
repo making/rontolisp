@@ -73,6 +73,8 @@ public final class EvalMacroRows {
 
 	private static final String IMPROPER = "%EVAL-IMPROPER";
 
+	private static final String SPREAD = "%EVAL-SPREAD";
+
 	private static final String SOFT_PREFIX = "%EVAL-SOFT-";
 
 	/**
@@ -82,9 +84,10 @@ public final class EvalMacroRows {
 	 */
 	public static final List<String> ENTRIES = List.of(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION,
 			LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA,
-			LispNames.EVAL_MALFORMED, LispNames.EVAL_DOTTED, LispNames.EVAL_ORDERED_STORE,
-			LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE, LispNames.EVAL_SETF_FORM,
-			LispNames.EVAL_SETF_NAME, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED,
+			LispNames.EVAL_MALFORMED, LispNames.EVAL_BINDINGS_P, LispNames.EVAL_KEYED_CLAUSES_P, LispNames.EVAL_PAIRS_P,
+			LispNames.EVAL_JUDGED_LAMBDA, LispNames.EVAL_DEFINED_NAME, LispNames.EVAL_DOTTED,
+			LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE,
+			LispNames.EVAL_SETF_FORM, LispNames.EVAL_SETF_NAME, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED,
 			LispNames.EVAL_LOCAL_SETF_FORM, LispNames.EVAL_FUNCTION_NAMED_IN);
 
 	private static final Map<String, LispVal> DEFINITIONS = load();
@@ -446,15 +449,24 @@ public final class EvalMacroRows {
 	}
 
 	/**
+	 * The row of a macro of the program's.
+	 *
+	 * @param definition the name of the definition holding it: {@code (row args env)}
+	 * answers the expansion
+	 * @param tailAfter {@link UserMacroRows#tailAfter}
+	 */
+	public record UserRow(String definition, int tailAfter) {
+	}
+
+	/**
 	 * The rows of {@code operators}, what they need, and the dispatches over them, with
 	 * the rows of the program's own macros in the dispatch ahead of the built-ins'.
 	 * @param operators the operators a program's forms spell, {@code defun} among them
 	 * @param needs what the forms ask of {@code _eval} beside them
-	 * @param userRows the macros whose rows the program carries, by name, with the name
-	 * of the definition holding each row ({@code (row args env)} answers the expansion)
+	 * @param userRows the macros whose rows the program carries, by name
 	 * @return the selection, empty when nothing is selected
 	 */
-	public static Selection select(Collection<String> operators, Needs needs, Map<String, String> userRows) {
+	public static Selection select(Collection<String> operators, Needs needs, Map<String, UserRow> userRows) {
 		Set<String> selected = new LinkedHashSet<>();
 		Set<String> quoted = new TreeSet<>();
 		Deque<String> queue = new ArrayDeque<>();
@@ -489,10 +501,14 @@ public final class EvalMacroRows {
 			queue.add(LispNames.EVAL_DEFUN_LAMBDA);
 		}
 		if (needs.malformed()) {
-			queue.add(LispNames.EVAL_MALFORMED);
+			queue.addAll(List.of(LispNames.EVAL_MALFORMED, LispNames.EVAL_BINDINGS_P, LispNames.EVAL_KEYED_CLAUSES_P,
+					LispNames.EVAL_PAIRS_P, LispNames.EVAL_JUDGED_LAMBDA, LispNames.EVAL_DEFINED_NAME));
 		}
 		if (needs.dotted()) {
 			queue.add(IMPROPER);
+			if (!userRows.isEmpty()) {
+				queue.add(SPREAD);
+			}
 		}
 		boolean writesExpanders = operators.contains(LispNames.DEFSETF)
 				|| operators.contains(LispNames.DEFINE_SETF_EXPANDER);
@@ -679,16 +695,19 @@ public final class EvalMacroRows {
 	 * @param counted whether the arguments of a built-in are judged
 	 * @param dottedMacros whether a dotted form is asked for a macro's expansion
 	 */
-	private static LispVal expansion(Map<String, String> builtIns, Map<String, String> userRows, boolean macroPlaces,
+	private static LispVal expansion(Map<String, String> builtIns, Map<String, UserRow> userRows, boolean macroPlaces,
 			boolean counted, boolean dottedMacros) {
 		LispSymbol op = new LispSymbol("%EVAL-OP");
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
-		Map<String, String> rows = new LinkedHashMap<>(userRows);
+		Map<String, String> rows = new LinkedHashMap<>();
+		userRows.forEach((name, row) -> rows.put(name, row.definition()));
 		builtIns.forEach(rows::putIfAbsent);
 		Function<LispSymbol, LispVal> row = name -> {
-			LispVal arguments = counted && !userRows.containsKey(name.name()) ? judgedArguments(name.name(), form)
-					: list(new LispSymbol(LispNames.CDR), form);
+			UserRow userRow = userRows.get(name.name());
+			boolean judged = userRow == null ? counted : dottedMacros;
+			LispVal arguments = !judged ? list(new LispSymbol(LispNames.CDR), form)
+					: userRow == null ? judgedArguments(name.name(), form) : spreadArguments(userRow, form);
 			return list(new LispSymbol(Objects.requireNonNull(rows.get(name.name()))),
 					macroPlaces && UPDATING_OPERATORS.contains(name.name())
 							? list(new LispSymbol(EXPAND_PLACES), arguments, env) : arguments,
@@ -776,8 +795,14 @@ public final class EvalMacroRows {
 	private static LispVal judgedArguments(String operator, LispSymbol form) {
 		String predicate = piecesPredicate(operator);
 		LispVal arguments = countedArguments(operator, form);
-		return predicate == null ? arguments : list(new LispSymbol(SHAPED), form, arguments,
-				list(new LispSymbol(LispNames.FUNCTION), new LispSymbol(predicate)));
+		return predicate == null ? arguments
+				: list(new LispSymbol(SHAPED), form, list(new LispSymbol(predicate), arguments));
+	}
+
+	/** The arguments of a call of a macro of the program's, a dotted one judged. */
+	private static LispVal spreadArguments(UserRow row, LispSymbol form) {
+		return list(new LispSymbol(SPREAD), form,
+				row.tailAfter() < 0 ? LispNil.INSTANCE : new LispInteger(row.tailAfter()));
 	}
 
 	private static @Nullable String piecesPredicate(String operator) {

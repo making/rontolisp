@@ -21,6 +21,7 @@ import am.ik.rontolisp.LocatedCons;
 import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.MacroCallShapes;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -552,7 +553,9 @@ final class BodyCompiler {
 	 * any other shape the walk's.
 	 */
 	private CompiledForm let(LispCons cons, Layout scope, @Nullable LocatedCons here) {
-		if (!(cons.cdr() instanceof LispCons bindingsCell)) {
+		if (!(cons.cdr() instanceof LispCons bindingsCell) || bindingsCell.cdr() instanceof LispCons body
+				&& SpecialDeclarations.isDeclaration(body.car()) && MacroCallShapes.misshapen(cons) != null) {
+			// the walk reports it
 			return pending(cons, scope, here);
 		}
 		int epoch = this.ev.specialEpoch();
@@ -565,7 +568,7 @@ final class BodyCompiler {
 		List<LispVal> inits = new ArrayList<>();
 		LispVal entry = bindings;
 		for (; entry instanceof LispCons cell; entry = cell.cdr()) {
-			if (!(cell.car() instanceof LispCons pair) || !(pair.car() instanceof LispSymbol name)
+			if (!(cell.car() instanceof LispCons pair) || !(pair.car() instanceof LispSymbol name) || name.isKeyword()
 					|| !(pair.cdr() instanceof LispCons init && init.cdr() instanceof LispNil)) {
 				return pending(cons, scope, here);
 			}
@@ -707,7 +710,7 @@ final class BodyCompiler {
 		for (int i = 0; i < pairs; i++) {
 			LispCons nameCell = (LispCons) cell;
 			LispCons valueCell = (LispCons) nameCell.cdr();
-			if (!(nameCell.car() instanceof LispSymbol target)) {
+			if (!(nameCell.car() instanceof LispSymbol target) || target.isKeyword()) {
 				return pending(cons, scope, here);
 			}
 			targets[i] = target;

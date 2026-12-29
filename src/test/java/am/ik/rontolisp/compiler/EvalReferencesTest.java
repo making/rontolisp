@@ -281,6 +281,10 @@ class EvalReferencesTest {
 					.get(0);
 			}
 
+			public int tailAfter(String name) {
+				return -1;
+			}
+
 			public LispVal trailing(LispVal form) {
 				return form;
 			}
@@ -378,8 +382,9 @@ class EvalReferencesTest {
 
 	@Test
 	void theArgumentsOfAFormAreCountedOnlyWhereOneCanHaveAWrongCount() {
-		for (String form : List.of("(push 1)", "(f (pop))", "(setq x)", "(let)", "(push 1 2)",
-				"(setf (car x) 1 5 2)")) {
+		for (String form : List.of("(push 1)", "(f (pop))", "(setq x)", "(let)", "(push 1 2)", "(setf (car x) 1 5 2)",
+				"(lambda (5) x)", "(f (lambda (x . y) x))", "(defun (setf) (x) x)", "(flet ((f (5) 1)) (f 1))",
+				"(block 5 1)", "(let ((x 1)) (declare (special 5)) x)")) {
 			// The run-time packages come with a form that can make one, not with the
 			// check.
 			assertThat(definitions("(eval '" + form + ")")).as(form)
@@ -390,10 +395,19 @@ class EvalReferencesTest {
 				"%EVAL-ROW-DEFPACKAGE");
 		assertThat(definitions("(eval (list 'push x))")).contains(LispNames.EVAL_MALFORMED);
 		for (String form : List.of("(push 1 x)", "(setf (car x) 1 (setf f) 2)", "(function (setf f))",
-				"(let () (pop x))", "(cond (x (incf y 2)))")) {
+				"(let () (pop x))", "(cond (x (incf y 2)))", "(lambda (x &optional (y 2) &key ((:k k) 1)) y)",
+				"(defun (setf f) (v x) v)", "(labels (((setf f) (v &rest x) v)) 1)",
+				"(macrolet ((m (a (b) . c) a)) (m 1 (2)))", "(destructuring-bind (a . b) x a)",
+				"(with-simple-restart (nil \"x\") (block nil 1))",
+				// A type-error as it is.
+				"(case x ((1 . 2) 3))")) {
 			assertThat(definitions("(eval '" + form + ")")).as(form).doesNotContain(LispNames.EVAL_MALFORMED);
 		}
-		assertThat(definitions("(eval (list 'push x 'y))")).doesNotContain(LispNames.EVAL_MALFORMED);
+		// What the program's code makes the pieces of a form of is not seen.
+		for (String built : List.of("(list 'push x 'y)", "(list 'let x 1)", "(list 'lambda args 1)",
+				"(list 'defun (list 'setf x) args 1)", "(cons 'lambda (cons args body))")) {
+			assertThat(definitions("(eval " + built + ")")).as(built).doesNotContain(LispNames.EVAL_MALFORMED);
+		}
 		assertThat(definitions("(eval (read-from-string \"(push 1)\"))")).contains(LispNames.EVAL_MALFORMED);
 		for (String program : List.of("(eval '(progn 1 . 2))", "(eval '(f (g . 1)))", "(eval (cons 'progn 1))",
 				"(defun f (x) x) (g '(f . 1)) (eval form)", "(eval (read-from-string \"(let () . 1)\"))")) {
