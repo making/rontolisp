@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import am.ik.rontolisp.testsupport.NativeBinary;
 import org.jspecify.annotations.Nullable;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -117,7 +118,7 @@ final class ServeComponentE2eSupport {
 		String binary = System.getProperty("rontolisp.binary");
 		if (binary != null) {
 			Path bin = Path.of(binary).toAbsolutePath();
-			return Files.isExecutable(bin) ? List.of(bin.toString()) : null;
+			return Files.isExecutable(bin) ? NativeBinary.command(bin) : null;
 		}
 		if (!Boolean.getBoolean("rontolisp.examples")) {
 			return null;

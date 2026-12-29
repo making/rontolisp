@@ -380,6 +380,9 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     218.5 s (load 40 falling to 14), 361.5 -> 327.7 s (100 falling to 27), 496 -> 380 s
     on a machine booked over (14 rising to 100); the same bytes (4,035,870 / 2,048,890
     `035faf3d9658ac0a`). 9% to 11% where the tree's own profile gave 15%.
+    **Not one a week older**: the ci-spec corpus to wasm, 4 processors, three binaries of
+    2026-12-29: with a profile of 2026-12-22 218 s (311 CPU s), without one 173 s (251), CI's
+    with its own tree's 148 s (229); the passes written since the profile are not in it.
   - **Trap: one phase of one compile moves by a tenth between two binaries of one tree**
     (the fold 44.7 and 47.8 s, the start-up run 37.4 and 39.1 s in the first row's two
     columns without a profile): a lever of 3 s is read off its phase's thread CPU over

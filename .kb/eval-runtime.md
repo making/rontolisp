@@ -164,8 +164,14 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   one a source-spelled variable excuses is only the variable's. So a ci-spec case never calls directly a function
   only an `eval` defines (`(uem-t1)` warned): it calls it by name (`(mapcar #'funcall '(uem-t1 ...))`). The row's
   parameter names (`%EVAL-USER-ARGS`, `%EVAL-USER-ENV`) are implementation names (`ImplementationNames`).
-- **Not carried** (calling one signals `undefined-function`): one expanded from a macro (`stripDefmacroDefinitions`), a
-  library's, one in a top-level `let` of nothing but macro definitions. `&environment` is nil.
+- **One in the scope of a top-level binding form is no row**: its function closes over what the form binds, so the
+  definition stays where it stood, binding forms and all, as one below the top level does
+  (`UserMacroExpander.runTimeDefinition`; next section) -- only where a form can name the macro, else the form is consumed
+  whole. One a macro built with nothing around it is a row (`CompiledAheadForms.topLevelMacro`). **Trap: the written
+  function comes ahead of a row**, so a top-level definition behind one the program writes is written as well
+  (`CompiledAheadForms.writesMacro`). Two rows of one name are the last one from the start.
+- **Not carried** (calling one signals `undefined-function`): a library's, and what a top-level
+  `(setf (macro-function 'm) ...)` wrote, which the macro pass consumes. `&environment` is nil.
 
 ## A macro defined when the program runs (`%eval-run-time-macro`, 2026-12-24)
 

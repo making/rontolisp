@@ -13119,6 +13119,27 @@ cases:
       (print (let ((by 5)) (list (define-modify-macro addf (&optional (x by)) +) by)))
       (print (eval (list 'let '((v 1)) '(addf v) '(addf (ldb (byte 4 4) v) 4) 'v)))
       (in-package :cl-user)
+      ;; An expander sees every scope its definition stands in -- the symbol macros, the
+      ;; local functions, the local macros, the variables --, at the top level and below
+      ;; it, for a literal call and for one the program builds.
+      (symbol-macrolet ((ci-five 5))
+        (defmacro ci-scoped-s () ci-five)
+        (define-modify-macro ci-scoped-addf (&optional (x ci-five)) +))
+      (flet ((ci-triple (x) (list '* 3 x))) (defmacro ci-scoped-f (x) (ci-triple x)))
+      (macrolet ((ci-two () 2))
+        (let ((k 3))
+          (labels ((ci-down (n) (if (= n 0) (list k (ci-two)) (ci-down (- n 1)))))
+            (symbol-macrolet ((ci-nest (ci-down 2)))
+              (defmacro ci-scoped-n ((ci-two &optional (k ci-nest))) (list 'quote (list ci-two k ci-nest)))))))
+      (print (list (ci-scoped-s) (ci-scoped-f 7) (ci-scoped-n (1)) (ci-scoped-n (1 2))))
+      (print (list (eval (list 'ci-scoped-s)) (eval (list 'ci-scoped-f 7)) (eval (list 'ci-scoped-n (list 1)))))
+      (print (let ((v 1)) (ci-scoped-addf v) (ci-scoped-addf v 10) v))
+      (print (list (symbol-macrolet ((ci-five 6)) (defmacro ci-scoped-s () ci-five)) (eval (list 'ci-scoped-s))))
+      (print (list (flet ((ci-inner (x) (list :local x))) (defmacro ci-scoped-f (x) (list 'quote (ci-inner x))))
+                   (eval (list 'ci-scoped-f 1))))
+      (print (list (ci-scoped-s) (ci-scoped-f 2)))
+      (let ((n 0)) (flet ((ci-next () (incf n))) (defmacro ci-scoped-next () (ci-next))))
+      (print (list (ci-scoped-next) (ci-scoped-next)))
     expected: |
       20
       NIL
@@ -13144,6 +13165,13 @@ cases:
       12
       (ADDF 5)
       70
+      (5 21 (1 (3 2) (3 2)) (1 2 (3 2)))
+      (5 21 (1 (3 2) (3 2)))
+      16
+      (CI-SCOPED-S 6)
+      (CI-SCOPED-F (:LOCAL 1))
+      (6 (:LOCAL 2))
+      (1 2)
   # gensym + macroexpand/macroexpand-1. Runtime gensym names print identically on
   # all four backends only while no earlier form runs gensym at macro-expansion
   # time: the interpreter shares one counter between expansion time and run time,
@@ -17391,6 +17419,15 @@ cases:
       (print (macrolet ((ci-two () 2))
                (let ((k 3)) (defsetf ci-nested-acc (p) (v) (list 'setf (list 'car p) (list '+ v k))) (ci-two))))
       (let ((c (list 1))) (setf (ci-nested-acc c) 5) (print c))
+      ;; The symbol macros, the local functions and the local macros are in it too.
+      (symbol-macrolet ((ci-off 1))
+        (flet ((ci-at (n l) `(nth ,n ,l))) (defsetf ci-scoped-second (l) (v) `(setf ,(ci-at ci-off l) ,v))))
+      (print (list (macrolet ((ci-kar () ''car))
+                     (labels ((ci-head (p) (list (ci-kar) p)))
+                       (define-setf-expander ci-scoped-first (p)
+                         (let ((v (gensym)) (s (gensym)))
+                           (values (list v) (list p) (list s) `(setf ,(ci-head v) ,s) (ci-head v))))))))
+      (print (let ((l (list 1 2 3))) (setf (ci-scoped-second l) 5) (incf (ci-scoped-first l) 9) l))
       ;; A long form's lambda list takes keywords, and a keyword argument stands for itself.
       (defun ci-keyed-nth (l &key (at 0)) (nth at l))
       (defsetf ci-keyed-nth (l &key (at 0)) (v) `(setf (nth ,at ,l) ,v))
@@ -17485,6 +17522,8 @@ cases:
       (CI-REF-EARLY)
       2
       (8)
+      (CI-SCOPED-FIRST)
+      (10 5 3)
       (4 7 (9 . 3))
       ((1 7 2 3) (1 2 3 4 5 6))
       ((5) ((:A 5) . 0) (:C :I :D :V :READ :STORE))
@@ -17743,6 +17782,10 @@ cases:
       (defun ci-mysafe (x) (+ x 1))
       (define-compiler-macro ci-mysafe (x) (error "no"))
       (print (ci-mysafe 10))
+      ;; its expander sees the scopes around the definition.
+      (defun ci-scoped-hint (x) (list :function x))
+      (let ((k 5)) (flet ((h (x) `(list ,k ,x))) (define-compiler-macro ci-scoped-hint (x) (h x))))
+      (print (let ((v 1)) (ci-scoped-hint v)))
       ;; print-unreadable-object's object form is a variable even when it is named
       ;; like a function with a compiler macro, under with-accessors too (petalisp's
       ;; ranges).
@@ -17775,6 +17818,7 @@ cases:
       T
       4
       11
+      (5 1)
       #<CI-RNG 5>
       1
       1
@@ -18525,6 +18569,20 @@ cases:
         (macrolet ((ci-sm-define () `(progn ,@(mapcar (lambda (n) `(defun ,n () ',n)) ci-sm-names))))
           (ci-sm-define)))
       (print (list (ci-sm-one) (ci-sm-two)))
+      ;; A variable of a nested pattern shadows them there, and one a macro of the
+      ;; program expands to is one of them. The defaults of a destructuring-bind, a
+      ;; restart and a method see them.
+      (defmacro ci-sm-expands-to-k () 'ci-sm-k)
+      (symbol-macrolet ((ci-sm-k 5) (ci-sm-j 6))
+        (macrolet ((ci-sm-nested ((a &optional ((b ci-sm-k) (list ci-sm-j ci-sm-j)))) `'(,a ,b ,ci-sm-k))
+                   (ci-sm-called () (ci-sm-expands-to-k)))
+          (print (list (ci-sm-nested (1 (2 3))) (ci-sm-nested (1)) (ci-sm-called))))
+        (print (destructuring-bind (a &optional (b ci-sm-k) (ci-sm-j (+ b 1))) (list 1) (list a b ci-sm-j ci-sm-k)))
+        (print (restart-case (invoke-restart 'ci-sm-restart)
+                 (ci-sm-restart (&optional (a ci-sm-k) (ci-sm-j a)) (list a ci-sm-j ci-sm-k))))
+        (print (let ((n 1))
+                 (defgeneric ci-sm-generic (a &optional b) (:method ((a integer) &optional (b ci-sm-k)) (list a b ci-sm-j)))
+                 (ci-sm-generic n))))
     expected: |
       (1 42)
       2
@@ -18533,6 +18591,10 @@ cases:
       100
       ((1 2) (3 4) (5 (5 5)) (1 (5 1)) (5))
       (CI-SM-ONE CI-SM-TWO)
+      ((1 2 3) (1 6 6) 5)
+      (1 5 6 5)
+      (5 5 5)
+      (1 5 6)
   # A macro with a user setf expander is that expander's place (CLHS 5.1.2.7: the
   # expander before the macro), also as what a symbol macro names -- anaphora's slet,
   # whose IT is an internal-symbol-macrolet place. incf, push and pop read such a place
@@ -40228,6 +40290,20 @@ cases:
           (defmacro uem-nested (x &optional (y base)) "doc" `(list :nested ,x ,y))))
       (print (uem-define 4))
       (print (mapcar #'uem-try '((uem-nested 1) (uem-nested 1 2) (uem-nested) (uem-late 1))))
+      ;; So does one whose definition at the top level a macro built, and one in the scope of
+      ;; a binding form there, whose expander closes over what the form binds.
+      (defmacro uem-define-bare (name x) `(defmacro ,name () ,x))
+      (defmacro uem-define-beside (name x) `(progn (defmacro ,name () ,x) (defvar *uem-beside* ',name)))
+      (defmacro uem-define-closed (name x) `(let ((k ,x)) (flet ((h (x) (list '* k x))) (defmacro ,name (x) (h x)))))
+      (uem-define-bare uem-bare 11)
+      (uem-define-beside uem-beside 12)
+      (uem-define-closed uem-closed 4)
+      (let ((k 6)) (defmacro uem-let () k) (define-modify-macro uem-letf (&optional (x k)) +))
+      (print (list (uem-bare) (uem-beside) (uem-closed 5) (uem-let) *uem-beside*))
+      (print (mapcar #'uem-try
+                     '((uem-bare) (uem-beside) (uem-closed 5) (uem-let) (let ((n 1)) (uem-letf n) (uem-letf n 2) n))))
+      (defmacro uem-let () :over-it)
+      (print (uem-try '(uem-let)))
       ;; A define-modify-macro is the defmacro it expands to, at the top level or below it.
       (define-modify-macro uem-mulf (x) *)
       (defun uem-define-modify (count)
@@ -40274,6 +40350,9 @@ cases:
       UEM-NONE
       UEM-NESTED
       (((:NESTED 1 40)) ((:NESTED 1 2)) :ERROR (:UNDEFINED UEM-LATE))
+      (11 12 20 6 UEM-BESIDE)
+      ((11) (12) (20) (6) (9))
+      (:OVER-IT)
       UEM-ADDF
       (85)
       (10 (:NEW 4 10))

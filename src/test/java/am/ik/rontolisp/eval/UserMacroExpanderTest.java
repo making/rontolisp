@@ -500,6 +500,15 @@ class UserMacroExpanderTest {
 		assertThat(expand(modify)).isEqualTo("(DEFUN DEFINE NIL 'NESTED)\n(SETQ V 1)\n(SETF V (+ V 5))");
 		assertThat(expand(modify + "(eval (list 'nested 1))")).startsWith(
 				"(DEFUN DEFINE NIL (PROGN (%SET-MACRO-FUNCTION 'NESTED #'(LAMBDA (%EVAL-USER-FORM %EVAL-USER-ENV)");
+		// Binding forms holding nothing else at top level are consumed with it, a
+		// compiler macro's too where it is all a program defines.
+		String scoped = "(macrolet ((five () 5)) (flet ((h (x) (list '* (five) x))) (defmacro nested (x) (h x))))"
+				+ " (print (nested 2))";
+		assertThat(expand(scoped)).isEqualTo("(PRINT (* 5 2))");
+		assertThat(expand(scoped + "(eval (list 'nested 1))"))
+			.startsWith("(FLET ((H (X) (LIST '* 5 X))) (PROGN (%SET-MACRO-FUNCTION 'NESTED #'(LAMBDA (");
+		assertThat(expand("(flet ((h (x) (list 'list x))) (define-compiler-macro f (x) (h x))) (print (f 1))"))
+			.isEqualTo("(PRINT (LIST 1))");
 		// One a macro of the program built is defined where the walk meets it, over the
 		// definition the program had; one it only moved keeps the let around it.
 		assertThat(expand("""

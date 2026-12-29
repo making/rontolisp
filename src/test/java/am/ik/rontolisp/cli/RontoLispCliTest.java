@@ -2508,18 +2508,18 @@ class RontoLispCliTest {
 			.contains("(PRINT (LIST (A99SH::IF 1) (WHEN 2 3) (CL:IF CL:NIL 4 5)))")
 			.contains("(PRINT (IF 6 7 NIL))");
 		assertThat(runCli("", "-e", sectionsDump)).isEqualTo(sectionsRan);
-		// What the macro pass consumes -- a defmacro, at the top level or below it, a
-		// compiler macro, a (setf macro-function), a parameterized deftype, folded for
-		// the compilers -- prints where it stood behind #+rontolisp-interpreter: a
-		// compiled program asks tables the pass appends, the interpreter the macros it
-		// holds as it runs, so the tables and the spliced reflection over them are the
-		// compiled backends' alone, a run-time write of a macro function with them. The
-		// dump then answers there what the source answers: macro-function, a macro's own
-		// function, compile of a macro's name, a compound type, and the one function per
-		// operator fdefinition and symbol-function share. A method combination, which
-		// the pass runs and a backend takes a function of, stays its definition: no
-		// print spells the function. A class object a read-time evaluation put in a
-		// form prints as the evaluation that answers it.
+		// What the macro pass consumes -- a defmacro, at the top level or below it, in
+		// the scopes its expander sees, a compiler macro, a (setf macro-function), a
+		// parameterized deftype, folded for the compilers -- prints where it stood behind
+		// #+rontolisp-interpreter: a compiled program asks tables the pass appends, the
+		// interpreter the macros it holds as it runs, so the tables and the spliced
+		// reflection over them are the compiled backends' alone, a run-time write of a
+		// macro function with them. The dump then answers there what the source answers:
+		// macro-function, a macro's own function, compile of a macro's name, a compound
+		// type, and the one function per operator fdefinition and symbol-function share.
+		// A method combination, which the pass runs and a backend takes a function of,
+		// stays its definition: no print spells the function. A class object a read-time
+		// evaluation put in a form prints as the evaluation that answers it.
 		String macros = """
 				(defpackage :a99mp (:use :cl))
 				(defmacro a99m (x) `(list :m ,x))
@@ -2533,6 +2533,7 @@ class RontoLispCliTest {
 				(defun a99nested () (list (defmacro a99inner (x) `(list ,x)) (and (macro-function 'a99inner) t)))
 				(defun a99install (name value) (setf (macro-function name) value))
 				(a99install 'a99written (lambda (form env) (declare (ignore env)) (cons 'list (cdr form))))
+				(symbol-macrolet ((a99five 5)) (defmacro a99scoped (x) (list '+ a99five x)))
 				(define-method-combination a99comb () ((methods *))
 				  `(list ,@(mapcar (lambda (m) `(call-method ,m)) methods)))
 				(defgeneric a99g (x) (:method-combination a99comb))
@@ -2542,7 +2543,8 @@ class RontoLispCliTest {
 				(defmethod a99meta ((n #.(class-of 1))) (list :integer n))
 				(defmethod a99meta (x) :other)
 				(print (list (a99m 1) (a99alias 2) (and (macro-function 'a99m) t) (a99sq 3)
-				             (and (compiler-macro-function 'a99sq) t) (and (macro-function 'a99mp::twice) t)))
+				             (and (compiler-macro-function 'a99sq) t) (and (macro-function 'a99mp::twice) t)
+				             (a99scoped 1)))
 				(print (list (funcall (macro-function 'a99alias) '(a99alias 4) nil) (multiple-value-list (compile 'a99m))
 				             (macroexpand-1 (list 'a99mp::twice 5)) (macroexpand-1 (list 'a99written 6))))
 				(print (list (typep 3 '(a99range 5)) (typep 9 '(a99range 5)) (a99nested)
@@ -2551,7 +2553,7 @@ class RontoLispCliTest {
 				""";
 		String macrosRan = runCli("", "-e", macros);
 		assertThat(macrosRan).isEqualTo("""
-				((:M 1) (:M 2) T 9 T T)
+				((:M 1) (:M 2) T 9 T T 6)
 				((LIST :M 4) (A99M NIL NIL) (PROGN 5 5) (LIST 6))
 				(T NIL (A99INNER T) T (:INT :NUM) (:INTEGER 7) :OTHER)
 				""");
@@ -2565,6 +2567,8 @@ class RontoLispCliTest {
 			.contains("\n#+rontolisp-interpreter (SETF (MACRO-FUNCTION 'A99ALIAS) (MACRO-FUNCTION 'A99M))\n")
 			.contains("\n(IN-PACKAGE :A99MP)\n#+rontolisp-interpreter (DEFMACRO TWICE (X) (LIST 'PROGN X X))\n")
 			.contains("\n#+rontolisp-interpreter (DEFMACRO A99INNER (X) (LIST 'LIST X))\n(DEFUN A99NESTED ")
+			.contains("\n#+rontolisp-interpreter (SYMBOL-MACROLET ((A99FIVE 5)) "
+					+ "(DEFMACRO A99SCOPED (X) (LIST '+ A99FIVE X)))\n")
 			.contains("\n#-rontolisp-interpreter (DEFUN MACRO-FUNCTION (SYMBOL &OPTIONAL ENVIRONMENT) ")
 			.contains("\n#-rontolisp-interpreter (DEFUN MACROEXPAND-1 (FORM &OPTIONAL ENVIRONMENT) ")
 			.contains("\n#-rontolisp-interpreter (DEFUN COMPILER-MACRO-FUNCTION (NAME &OPTIONAL ENVIRONMENT) ")

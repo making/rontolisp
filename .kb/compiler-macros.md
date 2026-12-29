@@ -19,8 +19,9 @@ no-op.
   that identity is what makes the inner `load-time-value` memo hit, and it depends on the
   interpreter's own call-site user-macro memo ([defmacro-backquote.md](defmacro-backquote.md)).
 - The compile path's top-level loop registers and DROPS the form; backends never see one.
-  `DEFINE_COMPILER_MACRO` must stay in `UserMacroExpander.expand`'s activation gate, or a
-  program whose only macro facility is a compiler macro skips the pass and diverges.
+  `UserMacroExpander.expand`'s activation gate must ask for one, inside a `let` or `flet` too
+  (`onlyDefinesMacros`), or a program whose only macro facility is a compiler macro skips the pass and
+  diverges.
 - **Decline must terminate**: the idiom returns `&whole`, the call form itself
   ([defmacro-backquote.md](defmacro-backquote.md)); `computeCompilerMacroExpansion` also
   compares `print()` output and returns the ORIGINAL object on equality, for an expander that

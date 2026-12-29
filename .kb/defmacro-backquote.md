@@ -255,14 +255,12 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   the expansion, any other is a temporary. ci-spec `user-setf-expander-and-defsetf`.
 - **Both bodies run in the lexical environment of the definition** (CLHS defsetf; ANSI
   `defsetf.6a`): `DefsetfLong` / `SetfExpanderForm` keep the `Environment`. A nested one is replayed
-  inside the constant `let`s around it, as a nested `defmacro` is (below); a binding the program
+  inside the scopes around it, as a nested `defmacro` is (below); a binding the program
   assigns or computes is not there at expansion and the compile fails, as `defmacro.3`'s does. Pin:
   ci-spec `user-setf-expander-and-defsetf`.
 - **A `defmacro` below the top level** (a function body, a `let` -- ANSI `defmacro.1`-`.19`'s test
-  bodies) registers the same way and answers its quoted name (`registerNestedDefinitions`), replayed
-  inside the `let`s around it with each binding whose init is a constant and that the body never
-  assigns, and inside the `macrolet`s, which its expander can call. A `define-modify-macro` is the
-  `defmacro` it expands to (`asDefmacro`).
+  bodies) registers the same way and answers its quoted name (`registerNestedDefinitions`). A
+  `define-modify-macro` is the `defmacro` it expands to (`asDefmacro`).
   Decided 2026-12-04 over lowering it to the run-time `(setf macro-function)` path:
   - The compiled `eval` runs a literal form compiled ahead with the compile-time macros
     ([eval-runtime.md](eval-runtime.md), "Literal forms compiled ahead"), and a literal
@@ -279,22 +277,40 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
     `.15` pass on wasm and the JVM, the rest end in `_eval`'s undefined function (backquoted or
     `mapcar`'d `eval`).
   - One a macro built stands in no form the registration reads: the walk defines it where it meets it, over
-    a definition the program had and without the `let`s around it. `CompiledAheadForms.registeredMacros` tells the two
-    apart by the macro's name, so one a macro only moved or copied keeps its `let`s.
+    a definition the program had. `CompiledAheadForms.registeredMacros` tells the two apart by the macro's name, so one
+    a macro only moved or copied keeps the bindings of its replay.
   - The interpreter's walk (`expandAllInterpreted`: a form that holds a `macrolet`) leaves the definition, a `defsetf`
-    too, to run where it stands, the calls of the local macros in a macro's expander expanded (`interpretedDefinition`).
+    too, to run where it stands, its code walked (`walkedDefinition`).
     Answering the name where the macro existed lost the redefinition, and a `defsetf` evaluated as the walk met it lost
     the `let` it closes over.
   - Pins: ci-spec `defmacro-user-macros` (its last lines), `eval-and-compile-run-the-macros-of-the-program`;
     `UserMacroExpanderTest#aDefmacroBelowTheTopLevelRunsOnlyWhereAnEvaluatedFormCanNameItsMacro`.
+- **An expander sees every scope its definition stands in** (CLHS defmacro, defsetf, define-compiler-macro): the
+  symbol macros, the local functions, the local macros and the variables. `macro/ExpanderDefinition` says what of each
+  definer's form is that function's code (the lambda list's defaults, the body) and which names it binds.
+  - Compile paths: evaluated inside the binding forms around it (`UserMacroExpander.inside`). The registration ahead of
+    the walk takes them from the source, the walk from `CompiledAheadForms.binders` (a site's walk starts with none).
+    Of a `let` only a binding whose init is a constant and that the body never assigns is there; a name it binds to
+    anything else hides the ones further out, so an expander reading it fails rather than takes an outer symbol macro.
+    A local function runs when its macro is called, so one that needs the running program fails the call, not the
+    replay.
+  - Interpreter: the definition runs where it stands, in its `Environment`; what is lowered by rewriting a body has to
+    rewrite the definition's code too -- `flet`/`labels` (`LocalCalls`' `DEFMACRO` arm: the call-site walk enters no
+    `defmacro`) and `symbol-macrolet` (`substituteSymbolMacroExpander`).
+  - `deftype` is not one of them: its expander sees no scope on the compile paths, and a `macrolet` alone in the
+    interpreter.
+  - Pins: ci-spec `defmacro-user-macros`, `user-setf-expander-and-defsetf`, `macrolet-compiler-macro-restart-case`.
 - **A `defmacro` a macro EXPANDS to is consumed wherever it lands**
   (`stripDefmacroDefinitions`): directly, inside the `progn` the macro wrapped around it
   (recursing through `progn`/`eval-when`, dropping an emptied wrapper, mirroring
   `stripSymbolMacroDefinitions`), and inside a top-level `let`/`let*`/`flet`/`labels` that
   CLOSES OVER it -- the whole form is replayed so the definition keeps its closure and the
-  gensym inits run once, gated on the body being macro definitions only (a quoted value after
+  gensym inits run once, gated on the body being macro definitions only, a binding form around
+  nothing else among them (a quoted value after
   the first one is allowed: fiveam's `def-special-environment` ends its `(flet () ...)` with
-  `',name`). **Trap: a definition left in place compiles to a call of the undefined function
+  `',name`). The same test (`onlyDefinesMacros`) activates the pass. Where an evaluated form can name the
+  macro the definition stays in the program as well ([eval-runtime.md](eval-runtime.md), "A macro of the
+  program"). **Trap: a definition left in place compiles to a call of the undefined function
   `DEFMACRO`, and every call site of the macro it should have defined fails at run time.**
   An expanded top-level `locally` is the `progn` it is (`topLevelLocallyAsProgn`, hu.dwim.def's
   `(def macro ...)`), as `flattenTopLevel` treats a source's.

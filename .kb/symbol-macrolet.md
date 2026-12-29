@@ -9,8 +9,10 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   the same walk when they expand ([clos.md](clos.md)).
 - **Data positions kept verbatim**: quote, declares, `#'name`, call heads, `case`/`typecase` keys,
   `go` tags, `block` names, `tagbody` atom tags, type tails, `eval-when` situations,
-  `defmacro`/`macrolet` bodies, and the `defclass`/`defstruct`/`defgeneric`/`deftype`/
-  `define-condition`/`defsetf` family. `typecase` is walked structurally.
+  `macrolet` definitions (closed over apart, below) and `deftype`. `typecase` is walked structurally. Of a `defclass`,
+  `define-condition`, `defstruct` or `defgeneric` the forms it evaluates are walked, and of an expander's
+  definition (`defmacro`, `defsetf`, ...) its defaults and body
+  ([defmacro-backquote.md](defmacro-backquote.md), "An expander sees every scope").
 - **A spec list is no call**: `print-unreadable-object`'s `(object stream ...)` and the lock macros'
   `(mutex)` are expressions element by element, the head included -- a call's walk keeps a head, so
   `(with-slots (inner) w (print-unreadable-object (inner s) ...))` left `inner` unsubstituted. The
@@ -23,8 +25,8 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   `macrolet-compiler-macro-restart-case`.
 - **A local macro's definition sees the symbol macros around the `macrolet`** (CLHS):
   `UserMacroExpander.seeingSymbolMacros` wraps its body and its parameters' defaults in a
-  `symbol-macrolet` of the names in the walk's scope, where it mentions one; a parameter shadows its
-  name.
+  `symbol-macrolet` of the names in the walk's scope, where it mentions one, or a macro of the program,
+  whose expansion may; a parameter, one of a nested pattern too, shadows its name.
 - `(setq name v)` whose substituted target is a cons becomes `setf`. `loop` and `prog`/`prog*` are
   expanded one step first (`expandLoop`/`expandProg`). Declarations directly in the body are
   DROPPED, but for what a scope has to hold (`SpecialDeclarations.hoisted`), which heads a `let`
@@ -43,10 +45,7 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   ([declarations-type-checks.md](declarations-type-checks.md), "An eval-when's position").
 - Wiring: evaluator case, `Jvm/WasmExprCompiler.compileCons`, `FreeVarAnalyzer`,
   `rewriteLocalCalls`, `expandBuiltinMacro`.
-- Lite: `defmethod` `&optional`/`&key` defaults are unwalked, and so are a `destructuring-bind`
-  pattern's and a `restart-case` clause's (`(symbol-macrolet ((v (f))) (destructuring-bind
-  (&optional (x v)) nil x))` finds `V` unbound on every backend, 2026-12-24); a special-variable
-  name is substituted anyway.
+- Lite: a special-variable name is substituted anyway.
 
 ## `macroexpand` through `&environment`
 

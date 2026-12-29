@@ -18,6 +18,7 @@ import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.CompiledTemplates;
+import am.ik.rontolisp.macro.ExpanderDefinition;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.MacroCallShapes;
 import am.ik.rontolisp.macro.MethodCombinations;
@@ -147,12 +148,7 @@ public final class UserMacroExpander {
 		// What activates the pass, each a walk of the program that reads it alone: asked
 		// together where the threads pay, and answered as asking one after another.
 		if (!spliced.anyEvaluatedAtCompileTime() && !am.ik.rontolisp.compiler.ParallelScans.anyYes(flat.size(),
-				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFMACRO)),
-				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_COMPILER_MACRO)),
-				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_MODIFY_MACRO)),
-				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_METHOD_COMBINATION)),
-				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_SETF_EXPANDER)),
-				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFSETF)),
+				() -> flat.stream().anyMatch(UserMacroExpander::onlyDefinesMacros),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesNestedDefinition),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesNestedMethodCombination),
 				() -> flat.stream().anyMatch(UserMacroExpander::writesMacroFunction),
@@ -364,7 +360,7 @@ public final class UserMacroExpander {
 			this.macroEval.setDeclaredFeatures(features.declaredNames());
 			this.macroEval.setMopEvalSpliceSink(this.mopSplice);
 			this.macroEval.setCompiledTemplateSink(this.templateCaptures);
-			this.aheadForms = program == null ? null : new CompiledAheadForms(program);
+			this.aheadForms = program == null ? null : new CompiledAheadForms(program, this::recordMacroDefinition);
 			if (this.aheadForms != null) {
 				this.macroEval.setCompiledAheadForms(this.aheadForms);
 			}
@@ -699,8 +695,8 @@ public final class UserMacroExpander {
 			}
 			if (isOperator(resolved, LispNames.DEFMACRO)) {
 				macroEval.evalResolved(resolved);
-				recordMacroDefinition(resolved);
 				consumedAsRead(form, macroEval);
+				carryMacroDefinition((LispCons) resolved);
 				LispVal ownSymbol = ownSymbolMarker(form, resolved);
 				if (ownSymbol != null) {
 					emit(ownSymbol);
@@ -723,8 +719,8 @@ public final class UserMacroExpander {
 				// user macro (the compilers never see define-modify-macro).
 				LispCons macro = asDefmacro((LispCons) resolved);
 				macroEval.evalResolved(macro);
-				recordMacroDefinition(macro);
 				consumedAsRead(form, macroEval);
+				carryMacroDefinition(macro);
 				return;
 			}
 			if (isOperator(resolved, LispNames.DEFTYPE) && resolved instanceof LispCons deftype) {
@@ -989,6 +985,22 @@ public final class UserMacroExpander {
 					}
 				}
 				this.mopSplice.clear();
+			}
+		}
+
+		/**
+		 * Hands a top-level {@code defmacro}, evaluated, to the compiled {@code eval}
+		 * ({@link #runTimeDefinition}).
+		 */
+		private void carryMacroDefinition(LispCons definition) {
+			if (this.aheadForms == null) {
+				recordMacroDefinition(definition);
+				return;
+			}
+			this.aheadForms.nextForm(this.systemDepth > 0 || this.implementationPrefix, Set.of());
+			LispVal written = runTimeDefinition(definition, this.macroEval);
+			if (written != null) {
+				emit(emitted(written));
 			}
 		}
 
@@ -2655,16 +2667,18 @@ public final class UserMacroExpander {
 			return macroEval.consumedDefinitions() != null ? cons : macroEval.methodCombinationMarker(cons);
 		}
 		if (LispNames.DEFMACRO.equals(name) || isExpansionTimeDefinition(cons)) {
-			macroEval.evalResolved(asDefmacro(cons));
-			consumed(cons, macroEval);
-			return null;
+			LispCons definition = inside(cons, macroEval);
+			macroEval.evalResolved(definition == cons ? asDefmacro(cons) : definition);
+			consumed(definition, macroEval);
+			return runTimeDefinition(cons, macroEval);
 		}
 		if (LispMacroExpander.isSetfMacroFunctionForm(cons)) {
 			if (cons.toList().size() > 3) {
 				return stripDefmacroDefinitions(LispMacroExpander.splitSetfPairs(cons), macroEval);
 			}
-			replayMacroDefinitions(cons, macroEval);
-			consumed(cons, macroEval);
+			LispCons definition = inside(cons, macroEval);
+			replayMacroDefinitions(definition, macroEval);
+			consumed(definition, macroEval);
 			return null;
 		}
 		// A top-level (let/let* (...) (defmacro ...)) defines a macro CLOSED OVER the
@@ -2683,20 +2697,24 @@ public final class UserMacroExpander {
 			if (!bodyOnlyDefinesMacros(parts)) {
 				return form;
 			}
-			replayMacroDefinitions(cons, macroEval);
+			LispCons definitions = inside(cons, macroEval);
+			replayMacroDefinitions(definitions, macroEval);
 			List<LispVal> combinations = new ArrayList<>(List.of(new LispSymbol(LispNames.PROGN)));
-			for (LispVal definition : parts.subList(2, parts.size())) {
-				if (isMethodCombinationDefinition(definition)) {
-					combinations.add(macroEval.methodCombinationMarker((LispCons) definition));
-				}
-			}
+			addMethodCombinationMarkers(parts, macroEval, combinations);
 			if (combinations.size() == 1) {
-				consumed(cons, macroEval);
-				return null;
+				consumed(definitions, macroEval);
+				return runTimeDefinition(cons, macroEval);
 			}
 			// (a run that is printed keeps the form, as it keeps a method combination at
 			// the top level: every reader defines what it holds from it)
-			return macroEval.consumedDefinitions() != null ? cons : properList(combinations);
+			if (macroEval.consumedDefinitions() != null) {
+				return cons;
+			}
+			LispVal written = runTimeDefinition(cons, macroEval);
+			if (written != null) {
+				combinations.add(written);
+			}
+			return properList(combinations);
 		}
 		if (!LispNames.PROGN.equals(name) && !LispNames.EVAL_WHEN.equals(name)) {
 			return form;
@@ -2768,17 +2786,78 @@ public final class UserMacroExpander {
 	}
 
 	// Whether the body of a let or flet is macro definitions and nothing else that has an
-	// effect: the form is consumed whole, closures and all.
+	// effect, a form binding something around nothing else among them: the form is
+	// consumed whole, closures and all.
 	private static boolean bodyOnlyDefinesMacros(List<LispVal> binderParts) {
-		if (binderParts.size() < 3 || !isMacroDefinition(binderParts.get(2))) {
+		if (binderParts.size() < 3 || !onlyDefinesMacros(binderParts.get(2))) {
 			return false;
 		}
 		for (int i = 3; i < binderParts.size(); i++) {
-			if (!isMacroDefinition(binderParts.get(i)) && !isOperator(binderParts.get(i), LispNames.QUOTE)) {
+			if (!onlyDefinesMacros(binderParts.get(i)) && !isOperator(binderParts.get(i), LispNames.QUOTE)) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	private static boolean onlyDefinesMacros(LispVal form) {
+		return isMacroDefinition(form) || isBinder(form) && form instanceof LispCons binder && binder.isProperList()
+				&& bodyOnlyDefinesMacros(binder.toList());
+	}
+
+	// The marker of each method combination a let or flet of definitions defines.
+	private static void addMethodCombinationMarkers(List<LispVal> binderParts, LispEvaluator macroEval,
+			List<LispVal> markers) {
+		for (LispVal member : binderParts.subList(2, binderParts.size())) {
+			if (isMethodCombinationDefinition(member)) {
+				markers.add(macroEval.methodCombinationMarker((LispCons) member));
+			}
+			else if (isBinder(member)) {
+				addMethodCombinationMarkers(((LispCons) member).toList(), macroEval, markers);
+			}
+		}
+	}
+
+	/**
+	 * What of a form of macro definitions at top level the program runs: where a form it
+	 * evaluates can name one of the macros, the definition of that macro, as one below
+	 * the top level ({@link CompiledAheadForms#defineNestedMacro}). One with nothing
+	 * around it takes no run, for the compiled {@code eval} holds it as a row -- unless
+	 * the program wrote the macro's function before, which comes ahead of a row.
+	 * @param form the definitions, consumed
+	 * @param macroEval the macro-time evaluator, in the scope the form stands in
+	 * @return the walked form, or null where no such form names a macro of it
+	 */
+	private static @Nullable LispVal runTimeDefinition(LispCons form, LispEvaluator macroEval) {
+		CompiledAheadForms ahead = macroEval.compiledAheadForms();
+		if (ahead == null) {
+			return null;
+		}
+		if (definesMacro(form) && ahead.binders().isEmpty() && !ahead.writesMacro(form)) {
+			ahead.topLevelMacro(asDefmacro(form));
+			return null;
+		}
+		LispCons evaluated = evaluatedDefinitions(form, ahead);
+		return evaluated == null ? null : expandAll(evaluated, macroEval);
+	}
+
+	// The definitions of a form of nothing else whose macro an evaluated form can name.
+	private static @Nullable LispCons evaluatedDefinitions(LispCons form, CompiledAheadForms ahead) {
+		if (definesMacro(form)) {
+			return ahead.evaluatesRegistered(form) ? form : null;
+		}
+		if (!isBinder(form)) {
+			return null;
+		}
+		List<LispVal> parts = form.toList();
+		List<LispVal> kept = new ArrayList<>(parts.subList(0, 2));
+		for (LispVal member : parts.subList(2, parts.size())) {
+			if (member instanceof LispCons definition
+					&& evaluatedDefinitions(definition, ahead) instanceof LispCons evaluated) {
+				kept.add(evaluated);
+			}
+		}
+		return kept.size() == 2 ? null : (LispCons) LispCons.rebuiltList(form, kept);
 	}
 
 	/**
@@ -2790,7 +2869,7 @@ public final class UserMacroExpander {
 	private static LispVal rebuildBinder(LispCons cons, List<LispVal> parts, LispVal bound, LispEvaluator macroEval,
 			boolean topLevel) {
 		if (!topLevel) {
-			return rebuild(cons, parts, 2, macroEval, bound);
+			return rebuildBody(cons, parts, bound, macroEval);
 		}
 		List<LispVal> expanded = new ArrayList<>(parts);
 		for (int i = 2; i < expanded.size(); i++) {
@@ -2810,10 +2889,43 @@ public final class UserMacroExpander {
 			}
 		}
 		if (!bodyOnlyDefinesMacros(expanded)) {
-			return rebuild(cons, expanded, 2, macroEval, bound);
+			return rebuildBody(cons, expanded, bound, macroEval);
 		}
 		expanded.set(1, bound);
 		return LispCons.rebuiltList(cons, expanded);
+	}
+
+	/**
+	 * {@link #expandTopLevelMembers} of the body of a {@code symbol-macrolet}, which is
+	 * in the scope of a definition there.
+	 */
+	private static LispVal expandTopLevelBody(LispCons binder, List<LispVal> parts, LispEvaluator macroEval) {
+		CompiledAheadForms ahead = Objects.requireNonNull(macroEval.compiledAheadForms());
+		ahead.enterBinder(binder);
+		try {
+			return expandTopLevelMembers(binder, parts, 2, macroEval, true);
+		}
+		finally {
+			ahead.leaveBinder();
+		}
+	}
+
+	/**
+	 * {@link #rebuild} of a binding form around its body: what the form binds is in the
+	 * scope of a definition the walk registers there.
+	 */
+	private static LispVal rebuildBody(LispCons binder, List<LispVal> parts, LispVal bound, LispEvaluator macroEval) {
+		CompiledAheadForms ahead = macroEval.compiledAheadForms();
+		if (ahead == null) {
+			return rebuild(binder, parts, 2, macroEval, bound);
+		}
+		ahead.enterBinder(binder);
+		try {
+			return rebuild(binder, parts, 2, macroEval, bound);
+		}
+		finally {
+			ahead.leaveBinder();
+		}
 	}
 
 	/**
@@ -2996,11 +3108,12 @@ public final class UserMacroExpander {
 	 * walk to answer its name where it stands as code ({@link #expandAll}): a macro of
 	 * the program it is an argument of may read it as data, or expand around it into a
 	 * top-level {@code let} that closes over it, whose replay registers it again with the
-	 * binding. Each is replayed inside the {@code let}s around it, each binding whose
-	 * init is a constant kept, so its expander sees what a lexical the definition closes
-	 * over holds at the start; a binding the program changes later, or computes, is not
-	 * replayed. A macro's is replayed inside the {@code macrolet}s too, which its
-	 * expander can call. A definition the replay refuses stays the compilers'.
+	 * binding. Each is replayed inside what its expander sees: the {@code let}s around
+	 * it, each binding whose init is a constant kept, so the expander reads what a
+	 * lexical the definition closes over holds at the start -- a binding the program
+	 * changes later, or computes, is not replayed --, the symbol macros, the local macros
+	 * and the local functions, one of which that needs the running program fails the call
+	 * of the macro. A definition the replay refuses stays the compilers'.
 	 * @param form the form
 	 * @param macroEval the macro-time evaluator
 	 * @param isDefinition the definitions to register
@@ -3009,22 +3122,21 @@ public final class UserMacroExpander {
 	 */
 	private static LispVal registerNestedDefinitions(LispVal form, LispEvaluator macroEval,
 			Predicate<LispVal> isDefinition, Consumer<LispCons> taken) {
-		return CallSiteWalk.walk(form, new NestedDefinitions(form, null, List.of(), macroEval, isDefinition, taken));
+		return CallSiteWalk.walk(form, new NestedDefinitions(form, List.of(), null, macroEval, isDefinition, taken));
 	}
 
 	/**
 	 * Registers the definitions it meets as code.
 	 *
 	 * @param top the form walked, no nested definition itself
-	 * @param scope the innermost {@code let} or {@code macrolet} around what is walked,
-	 * already in {@code scopes}
-	 * @param scopes what is replayed around a definition of each of those, outermost
-	 * first: {@code (let* constant-bindings)} and {@code (macrolet definitions)}
+	 * @param binders the binding forms around what is walked, outermost first
+	 * @param opening the form being taken apart, where it binds functions: around its
+	 * body, and the functions of a {@code labels}
 	 * @param macroEval the macro-time evaluator
 	 * @param isDefinition the definitions to register
 	 * @param taken takes each definition registered
 	 */
-	private record NestedDefinitions(LispVal top, @Nullable LispCons scope, List<LispCons> scopes,
+	private record NestedDefinitions(LispVal top, List<LispCons> binders, @Nullable LispCons opening,
 			LispEvaluator macroEval, Predicate<LispVal> isDefinition,
 			Consumer<LispCons> taken) implements CallSiteWalk.Rewriter {
 
@@ -3033,26 +3145,28 @@ public final class UserMacroExpander {
 			if (form != this.top && this.isDefinition.test(form) && form.cdr() instanceof LispCons nameCell) {
 				return registered(form, nameCell.car());
 			}
-			if (form == this.scope || !(form.cdr() instanceof LispCons bindings)) {
-				return null;
-			}
-			LispVal replayed;
-			if (isOperator(form, LispNames.LET) || isOperator(form, LispNames.LET_STAR)) {
-				Set<String> assigned = new java.util.HashSet<>();
-				assignedNames(bindings.cdr(), assigned);
-				replayed = properList(
-						List.of(new LispSymbol(LispNames.LET_STAR), constantBindings(bindings.car(), assigned)));
-			}
-			else if (isOperator(form, LispNames.MACROLET)) {
-				replayed = properList(List.of(head, bindings.car()));
-			}
-			else {
-				return null;
-			}
-			List<LispCons> inner = new ArrayList<>(this.scopes);
-			inner.add((LispCons) replayed);
-			return CallSiteWalk.walk(form,
-					new NestedDefinitions(this.top, form, inner, this.macroEval, this.isDefinition, this.taken));
+			return !isBinder(form) ? null
+					: CallSiteWalk.parts(form, bindsFunctions(form) ? in(this.binders, form) : in(with(form), null));
+		}
+
+		@Override
+		public CallSiteWalk.Rewriter binding(List<LispVal> names) {
+			return this.opening == null ? this : in(with(this.opening), null);
+		}
+
+		@Override
+		public CallSiteWalk.Rewriter body(String definer) {
+			return this.opening == null ? this : in(this.binders, null);
+		}
+
+		private NestedDefinitions in(List<LispCons> binders, @Nullable LispCons opening) {
+			return new NestedDefinitions(this.top, binders, opening, this.macroEval, this.isDefinition, this.taken);
+		}
+
+		private List<LispCons> with(LispCons binder) {
+			List<LispCons> inner = new ArrayList<>(this.binders);
+			inner.add(binder);
+			return inner;
 		}
 
 		@Override
@@ -3065,14 +3179,7 @@ public final class UserMacroExpander {
 				// Left for the walk, which answers the signal of its condition.
 				return definition;
 			}
-			LispVal replay = definition;
-			for (LispCons around : this.scopes.reversed()) {
-				if (definesMacro(definition) || !isOperator(around, LispNames.MACROLET)) {
-					List<LispVal> form = new ArrayList<>(around.toList());
-					form.add(replay);
-					replay = properList(form);
-				}
-			}
+			LispCons replay = inside(this.binders, definition);
 			try {
 				this.macroEval.evalResolved(replay);
 			}
@@ -3093,23 +3200,78 @@ public final class UserMacroExpander {
 
 	}
 
-	// The bindings of a let's binding list whose init is a constant -- a
-	// self-evaluating atom, a quoted datum, or none -- and whose variable the body never
-	// assigns.
-	private static LispVal constantBindings(LispVal bindings, Set<String> assigned) {
-		List<LispVal> kept = new ArrayList<>();
-		for (LispVal node = bindings; node instanceof LispCons cell; node = cell.cdr()) {
-			LispVal binding = cell.car();
-			if (binding instanceof LispSymbol sym && !assigned.contains(sym.name())) {
-				kept.add(binding);
+	// A form a definition is replayed inside.
+	private static boolean isBinder(LispVal form) {
+		return isOperator(form, LispNames.LET) || isOperator(form, LispNames.LET_STAR)
+				|| isOperator(form, LispNames.SYMBOL_MACROLET) || bindsFunctions(form);
+	}
+
+	private static boolean bindsFunctions(LispVal form) {
+		return isOperator(form, LispNames.FLET) || isOperator(form, LispNames.LABELS)
+				|| isOperator(form, LispNames.MACROLET);
+	}
+
+	/**
+	 * A definition inside what its expander sees of the binding forms the walk is in.
+	 * @param definition the definition, or a {@code let} or {@code flet} of definitions
+	 * @param macroEval the macro-time evaluator
+	 * @return the form to evaluate, the definition itself with nothing around it
+	 */
+	static LispCons inside(LispCons definition, LispEvaluator macroEval) {
+		CompiledAheadForms ahead = macroEval.compiledAheadForms();
+		return ahead == null ? definition : inside(ahead.binders(), definition);
+	}
+
+	/**
+	 * A definition inside what its expander sees of the binding forms around it (CLHS
+	 * {@code defmacro}): the symbol macros, the local macros, the local functions and, of
+	 * a {@code let}, each binding whose init is a constant and whose variable the body
+	 * never assigns. A name a {@code let} binds to anything else hides those further out,
+	 * so an expander reading it fails rather than takes one of them.
+	 * @param binders the binding forms, outermost first
+	 * @param definition the definition
+	 * @return the form to evaluate, the definition itself with nothing around it
+	 */
+	private static LispCons inside(List<LispCons> binders, LispCons definition) {
+		Set<String> hidden = new java.util.HashSet<>();
+		LispCons form = definition;
+		for (LispCons binder : binders.reversed()) {
+			if (!(binder.cdr() instanceof LispCons bindings)) {
+				continue;
 			}
-			else if (binding instanceof LispCons pair && pair.car() instanceof LispSymbol sym
-					&& !assigned.contains(sym.name())
-					&& (!(pair.cdr() instanceof LispCons initCell) || isConstantInit(initCell.car()))) {
-				kept.add(binding);
+			LispVal head = binder.car();
+			LispVal bound = bindings.car();
+			if (!bindsFunctions(binder)) {
+				boolean symbolMacros = isOperator(binder, LispNames.SYMBOL_MACROLET);
+				Set<String> dropped = new java.util.HashSet<>(hidden);
+				if (!symbolMacros) {
+					head = new LispSymbol(LispNames.LET_STAR);
+					assignedNames(bindings.cdr(), dropped);
+				}
+				List<LispVal> kept = new ArrayList<>();
+				for (LispVal node = bound; node instanceof LispCons cell; node = cell.cdr()) {
+					if (!dropped.contains(bindingName(cell.car())) && (symbolMacros || isConstantBinding(cell.car()))) {
+						kept.add(cell.car());
+					}
+					else {
+						hidden.add(bindingName(cell.car()));
+					}
+				}
+				if (kept.isEmpty()) {
+					continue;
+				}
+				bound = properList(kept);
 			}
+			form = (LispCons) properList(List.of(head, bound, form));
 		}
-		return properList(kept);
+		return form;
+	}
+
+	// Whether the init of a let's binding is a constant: a self-evaluating atom, a quoted
+	// datum, or none.
+	private static boolean isConstantBinding(LispVal binding) {
+		return binding instanceof LispSymbol || binding instanceof LispCons pair && pair.car() instanceof LispSymbol
+				&& (!(pair.cdr() instanceof LispCons init) || isConstantInit(init.car()));
 	}
 
 	// Every bare-symbol place an assignment form names in the form, scope-blind.
@@ -3336,18 +3498,26 @@ public final class UserMacroExpander {
 	}
 
 	/**
-	 * A macro definition below the top level of what the interpreter runs, its expander's
-	 * code walked: the local macros around the definition are in its scope.
-	 * @return the definition, or null for one that is none
+	 * The definition of an expander ({@link ExpanderDefinition}) with its code walked:
+	 * the local macros around the definition are in its scope.
+	 * @return the definition, or null for any other form
 	 */
-	private static @Nullable LispVal interpretedDefinition(LispCons definition, LispEvaluator macroEval) {
-		if (!definition.isProperList()) {
+	private static @Nullable LispCons walkedDefinition(LispCons form, LispEvaluator macroEval) {
+		ExpanderDefinition definition = ExpanderDefinition.of(form);
+		if (definition != null && definesMacro(form)) {
+			definition = ExpanderDefinition.of(asDefmacro(form));
+		}
+		if (definition == null) {
 			return null;
 		}
-		LispCons macro = asDefmacro(definition);
-		List<LispVal> parts = macro.toList();
-		return parts.size() < 3 ? null
-				: rebuild(macro, parts, 3, macroEval, parts.get(1), expandLambdaList(parts.get(2), true, macroEval));
+		java.util.Map<String, LispVal> scope = macroEval.symbolMacroScope();
+		macroEval.symbolMacroScope(LispMacroExpander.symbolMacrosWithoutAll(scope, definition.variables()));
+		try {
+			return definition.mapCode(code -> expandAll(code, macroEval));
+		}
+		finally {
+			macroEval.symbolMacroScope(scope);
+		}
 	}
 
 	/** Walks what a form holds that is no macro call. */
@@ -3358,11 +3528,11 @@ public final class UserMacroExpander {
 			if (malformedDefinition != null) {
 				return malformedDefinition;
 			}
-			if (!topLevel && definesMacro(cons)) {
+			if (!topLevel && (ahead == null || definesMacro(cons))) {
 				// The walk has the macro, and the form answers its name. In what the
 				// interpreter walks to run it, the definition stands and runs.
 				LispVal defined = ahead != null ? ahead.defineNestedMacro(cons, macroEval)
-						: interpretedDefinition(cons, macroEval);
+						: walkedDefinition(cons, macroEval);
 				if (defined != null) {
 					return defined;
 				}
@@ -3370,8 +3540,9 @@ public final class UserMacroExpander {
 			if (!topLevel && ahead != null && isSetfDefinition(cons) && cons.cdr() instanceof LispCons nameCell) {
 				// A setf expander's answers it too; a macro may have built one here.
 				if (!(nameCell.car() instanceof LispSymbol name) || !macroEval.hasSetfExpander(name.name())) {
-					macroEval.evalResolved(cons);
-					consumed(cons, macroEval);
+					LispCons definition = inside(cons, macroEval);
+					macroEval.evalResolved(definition);
+					consumed(definition, macroEval);
 				}
 				return SourceProvenance.inherit(cons, properList(List.of(ReaderSymbols.QUOTE, nameCell.car())));
 			}
@@ -3482,7 +3653,7 @@ public final class UserMacroExpander {
 						return cons; // malformed; leave for the interpreter/compiler to
 										// report
 					}
-					return expandMacrolet(parts, macroEval, topLevel);
+					return expandMacrolet(cons, parts, macroEval, topLevel);
 				}
 				case LispNames.SYMBOL_MACROLET: {
 					// (symbol-macrolet ((name expansion)...) body...): the binding names
@@ -3510,12 +3681,12 @@ public final class UserMacroExpander {
 					try {
 						LispVal bindings = placesAsWritten ? parts.get(1) : expandBindings(parts.get(1), macroEval);
 						if (!topLevel && !placesAsWritten) {
-							return rebuild(cons, parts, 2, macroEval, bindings);
+							return rebuildBody(cons, parts, bindings, macroEval);
 						}
 						List<LispVal> bound = new ArrayList<>(parts);
 						bound.set(1, bindings);
-						LispVal walked = topLevel ? expandTopLevelMembers(cons, bound, 2, macroEval, true)
-								: rebuild(cons, bound, 2, macroEval, bindings);
+						LispVal walked = topLevel ? expandTopLevelBody(cons, bound, macroEval)
+								: rebuildBody(cons, bound, bindings, macroEval);
 						substituted = SourceProvenance.inherit(cons,
 								topLevel ? LispMacroExpander.expandTopLevelSymbolMacrolet((LispCons) walked)
 										: LispMacroExpander.expandSymbolMacrolet((LispCons) walked));
@@ -3845,7 +4016,7 @@ public final class UserMacroExpander {
 					boolean pattern = LispNames.DESTRUCTURING_BIND.equals(operator);
 					java.util.Set<String> names = new java.util.HashSet<>();
 					if (pattern) {
-						LispMacroExpander.collectPatternNames(parts.get(1), names);
+						LambdaLists.collectDestructured(parts.get(1), names);
 					}
 					else {
 						LispMacroExpander.collectLambdaListNames(parts.get(1), names);
@@ -3935,7 +4106,7 @@ public final class UserMacroExpander {
 			}
 		}
 		macroEval.symbolMacroScope(inner);
-		return rebuild(cons, parts, 2, macroEval, LispCons.rebuiltList(bindings, newBindings));
+		return rebuildBody(cons, parts, LispCons.rebuiltList(bindings, newBindings), macroEval);
 	}
 
 	/** The variable a {@code let}/{@code do} binding binds; empty when malformed. */
@@ -3999,11 +4170,13 @@ public final class UserMacroExpander {
 	// dropped, or as what a locally of it becomes when its scope has to hold a
 	// declaration heading it. The compilers never see macrolet; the interpreter handles
 	// it natively. Its body at top level is top-level forms (CLHS 3.2.3.1).
-	private static LispVal expandMacrolet(List<LispVal> parts, LispEvaluator macroEval, boolean topLevel) {
-		return macroEval.withLocalMacros(() -> expandMacroletBody(parts, macroEval, topLevel));
+	private static LispVal expandMacrolet(LispCons cons, List<LispVal> parts, LispEvaluator macroEval,
+			boolean topLevel) {
+		return macroEval.withLocalMacros(() -> expandMacroletBody(cons, parts, macroEval, topLevel));
 	}
 
-	private static LispVal expandMacroletBody(List<LispVal> parts, LispEvaluator macroEval, boolean topLevel) {
+	private static LispVal expandMacroletBody(LispCons cons, List<LispVal> parts, LispEvaluator macroEval,
+			boolean topLevel) {
 		List<LispVal> defs = parts.get(1) instanceof LispCons defsCons ? defsCons.toList() : List.of();
 		java.util.LinkedHashMap<String, Object> saved = new java.util.LinkedHashMap<>();
 		for (LispVal def : defs) {
@@ -4026,6 +4199,10 @@ public final class UserMacroExpander {
 			java.util.Set<String> inner = new java.util.HashSet<>(shadowed);
 			inner.removeAll(saved.keySet());
 			macroEval.shadowedMacros(inner);
+		}
+		CompiledAheadForms ahead = macroEval.compiledAheadForms();
+		if (ahead != null) {
+			ahead.enterBinder(cons);
 		}
 		try {
 			List<LispVal> body = new ArrayList<>();
@@ -4050,6 +4227,9 @@ public final class UserMacroExpander {
 			return properList(body);
 		}
 		finally {
+			if (ahead != null) {
+				ahead.leaveBinder();
+			}
 			macroEval.shadowedMacros(shadowed);
 			for (java.util.Map.Entry<String, Object> entry : saved.entrySet()) {
 				macroEval.popLocalMacro(entry.getKey(), entry.getValue());
@@ -4063,18 +4243,22 @@ public final class UserMacroExpander {
 	 * those a parameter shadows and the global ones, which its function sees anyway.
 	 * @param definition the {@code (name lambda-list form...)}
 	 * @param macroEval the macro-time evaluator
-	 * @return the definition, itself when it mentions no such name
+	 * @return the definition, itself when it mentions no such name and no macro of the
+	 * program, whose expansion could
 	 */
 	private static List<LispVal> seeingSymbolMacros(List<LispVal> definition, LispEvaluator macroEval) {
 		java.util.Map<String, LispVal> global = macroEval.globalSymbolMacroScope();
 		if (macroEval.symbolMacroScope() == global) {
 			return definition;
 		}
+		Set<String> variables = new java.util.HashSet<>();
+		LambdaLists.collectDestructured(definition.get(1), variables);
 		java.util.Map<String, LispVal> scope = new java.util.LinkedHashMap<>(
-				symbolMacrosWithoutParameters(macroEval.symbolMacroScope(), definition.get(1)));
+				LispMacroExpander.symbolMacrosWithoutAll(macroEval.symbolMacroScope(), variables));
 		scope.entrySet().removeIf(entry -> global.get(entry.getKey()) == entry.getValue());
 		if (!LispTrees.anyDatumNode(properList(definition.subList(1, definition.size())),
-				node -> node instanceof LispSymbol symbol && scope.containsKey(symbol.name()))) {
+				node -> node instanceof LispSymbol symbol
+						&& (scope.containsKey(symbol.name()) || macroEval.isUserMacro(symbol.name())))) {
 			return definition;
 		}
 		List<LispVal> bindings = new ArrayList<>();

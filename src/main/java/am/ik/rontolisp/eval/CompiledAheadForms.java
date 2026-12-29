@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import am.ik.rontolisp.LispArray;
@@ -159,7 +160,19 @@ public final class CompiledAheadForms {
 	private boolean inSystem;
 
 	/** The macros the form the walk is in defines that the walk was handed defined. */
-	private Set<String> registeredMacros = Set.of();
+	private Set<String> registeredMacros = new HashSet<>();
+
+	/**
+	 * The forms binding something around what the walk is in, outermost first: what the
+	 * expander of a macro defined there sees.
+	 */
+	private List<LispCons> binders = new ArrayList<>();
+
+	/** Takes each macro defined at top level with nothing around it. */
+	private final Consumer<LispVal> topLevelMacros;
+
+	/** The macros the program writes the function of as it runs, in the walk so far. */
+	private final Set<String> writtenMacros = new HashSet<>();
 
 	/**
 	 * The accessors a form handed to {@code eval} writes a setf expander of when it runs:
@@ -170,9 +183,12 @@ public final class CompiledAheadForms {
 	/**
 	 * The forms of a walk.
 	 * @param program the program as read
+	 * @param topLevelMacros takes each {@code defmacro} the walk finds at top level with
+	 * nothing around it: one a macro built
 	 */
-	CompiledAheadForms(List<LispVal> program) {
+	CompiledAheadForms(List<LispVal> program, Consumer<LispVal> topLevelMacros) {
 		this.program = program;
+		this.topLevelMacros = topLevelMacros;
 		this.counts.push(new int[1]);
 	}
 
@@ -184,7 +200,62 @@ public final class CompiledAheadForms {
 	 */
 	void nextForm(boolean inSystem, Set<String> registeredMacros) {
 		this.inSystem = inSystem;
-		this.registeredMacros = registeredMacros;
+		this.registeredMacros = new HashSet<>(registeredMacros);
+	}
+
+	/**
+	 * Notes that the walk goes into the body of a form binding variables, symbol macros,
+	 * functions or local macros.
+	 * @param binder the form
+	 */
+	void enterBinder(LispCons binder) {
+		this.binders.add(binder);
+	}
+
+	/** Undoes the last {@link #enterBinder}. */
+	void leaveBinder() {
+		this.binders.removeLast();
+	}
+
+	/**
+	 * The binding forms around what the walk is in.
+	 * @return the forms, outermost first; never to be written
+	 */
+	List<LispCons> binders() {
+		return this.binders;
+	}
+
+	/**
+	 * Takes a macro defined at top level with nothing around it.
+	 * @param definition the {@code defmacro}
+	 */
+	void topLevelMacro(LispCons definition) {
+		this.topLevelMacros.accept(definition);
+	}
+
+	/**
+	 * Whether the program, up to where the walk is, writes the function of a macro as it
+	 * runs.
+	 * @param definition a definition of the macro
+	 * @return whether it does
+	 */
+	boolean writesMacro(LispCons definition) {
+		return definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+				&& this.writtenMacros.contains(name.name());
+	}
+
+	/**
+	 * Takes the definition of a macro that is in the macro table already, and says
+	 * whether a form the program evaluates can name the macro.
+	 * @param definition the {@code defmacro} or {@code define-modify-macro}
+	 * @return whether one can
+	 */
+	boolean evaluatesRegistered(LispCons definition) {
+		if (!(definition.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispSymbol name)) {
+			return false;
+		}
+		this.registeredMacros.add(name.name());
+		return canBeEvaluated(name.name());
 	}
 
 	/**
@@ -418,6 +489,8 @@ public final class CompiledAheadForms {
 	private LispVal walkSite(String id, LispVal form, LispEvaluator macroEval) {
 		java.util.Map<String, LispVal> symbolMacros = macroEval.symbolMacroScope();
 		Set<String> shadowed = macroEval.shadowedMacros();
+		List<LispCons> around = this.binders;
+		this.binders = new ArrayList<>();
 		macroEval.symbolMacroScope(macroEval.globalSymbolMacroScope());
 		macroEval.shadowedMacros(Set.of());
 		this.counts.push(new int[1]);
@@ -428,6 +501,7 @@ public final class CompiledAheadForms {
 		finally {
 			this.enclosingIds.pop();
 			this.counts.pop();
+			this.binders = around;
 			macroEval.shadowedMacros(shadowed);
 			macroEval.symbolMacroScope(symbolMacros);
 		}
@@ -529,17 +603,22 @@ public final class CompiledAheadForms {
 			return null;
 		}
 		if (!this.enclosingIds.isEmpty() || !this.registeredMacros.contains(name.name())) {
+			LispCons scoped = UserMacroExpander.inside(definition, macroEval);
 			try {
-				macroEval.evalResolved(definition);
+				macroEval.evalResolved(scoped);
 			}
 			catch (RuntimeException ex) {
 				return null;
 			}
-			UserMacroExpander.consumed(definition, macroEval);
+			UserMacroExpander.consumed(scoped, macroEval);
 		}
 		LispVal quoted = list(ReaderSymbols.QUOTE, name);
 		LispVal function = canBeEvaluated(name.name()) ? nestedMacroFunction(definition, name, macroEval) : null;
-		return SourceProvenance.inherit(definition, function == null ? quoted : list(new LispSymbol(LispNames.PROGN),
+		if (function == null) {
+			return SourceProvenance.inherit(definition, quoted);
+		}
+		this.writtenMacros.add(name.name());
+		return SourceProvenance.inherit(definition, list(new LispSymbol(LispNames.PROGN),
 				list(new LispSymbol(LispNames.SET_MACRO_FUNCTION), quoted, function), quoted));
 	}
 
