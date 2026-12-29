@@ -185,6 +185,8 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval '(prog2 1 2 3))")).contains(LispNames.EVAL_EXPANSION, "%EVAL-ROW-PROG2",
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
+		// The operator of a define-modify-macro macro, as a package's code spells it.
+		assertThat(definitions("(eval (list 'cl-user::%modify 'x ''+ 1))")).contains("%EVAL-ROW-%MODIFY");
 		assertThat(definitions("(eval '(push (pop a) (car b)))")).contains("%EVAL-ROW-PUSH", "%EVAL-ROW-POP");
 		// A program can take any piece of its data and evaluate it: an element, the end
 		// of
@@ -249,6 +251,10 @@ class EvalReferencesTest {
 		// A form names the function of a name more often than it stores one.
 		assertThat(definitions("(eval '(symbol-function 'f))")).isEmpty();
 		assertThat(definitions("(eval '(setf (symbol-function 'f) g))")).contains("%EVAL-PLACE-SYMBOL-FUNCTION");
+		// An operator apart from its place stores in any the data spells.
+		assertThat(definitions("(eval '(incf (car (ldb a b))))")).doesNotContain("%EVAL-PLACE-LDB");
+		assertThat(definitions("(eval (list 'incf '(ldb (byte 4 4) x)))")).contains("%EVAL-PLACE-LDB");
+		assertThat(definitions("(eval (list 'setf '(the fixnum x) 5))")).contains(LispNames.EVAL_MACRO_PLACE);
 	}
 
 	@Test

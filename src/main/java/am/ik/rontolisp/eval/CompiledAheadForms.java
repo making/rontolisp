@@ -78,7 +78,7 @@ public final class CompiledAheadForms {
 	 */
 	private static final Set<String> DEFINERS = Set.of(LispNames.DEFSTRUCT, LispNames.DEFCLASS,
 			LispNames.DEFINE_CONDITION, LispNames.DEFGENERIC, LispNames.DEFMETHOD, LispNames.DEFMACRO,
-			LispNames.PPRINT_LOGICAL_BLOCK);
+			LispNames.DEFINE_MODIFY_MACRO, LispNames.PPRINT_LOGICAL_BLOCK);
 
 	/** The definitions that add to the whole program's class and structure tables. */
 	private static final Set<String> TABLE_DEFINERS = Set.of(LispNames.DEFSTRUCT, LispNames.DEFCLASS,
@@ -91,10 +91,15 @@ public final class CompiledAheadForms {
 	private static final Set<String> TOP_LEVEL_ONLY = Set.of(LispNames.DEFPACKAGE, LispNames.REQUIRE, LispNames.PROVIDE,
 			LispNames.ASDF_DEFSYSTEM, LispNames.QL_DIST_INSTALL_DIST, LispNames.QL_UPDATE_DIST,
 			LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFTYPE, LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFSETF,
-			LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_METHOD_COMBINATION);
+			LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFINE_METHOD_COMBINATION);
 
 	/** The definitions of a place. */
 	private static final Set<String> SETF_DEFINERS = Set.of(LispNames.DEFSETF, LispNames.DEFINE_SETF_EXPANDER);
+
+	/**
+	 * The definitions of a macro, which the walk leaves only where it could not make it.
+	 */
+	private static final Set<String> MACRO_DEFINERS = Set.of(LispNames.DEFMACRO, LispNames.DEFINE_MODIFY_MACRO);
 
 	/**
 	 * The lambda-list keywords a run-time lambda of the compiled {@code eval} ignores.
@@ -153,6 +158,9 @@ public final class CompiledAheadForms {
 	/** Whether the form the walk is in comes from a spliced system. */
 	private boolean inSystem;
 
+	/** The macros the form the walk is in defines that the walk was handed defined. */
+	private Set<String> registeredMacros = Set.of();
+
 	/**
 	 * The accessors a form handed to {@code eval} writes a setf expander of when it runs:
 	 * the compiled {@code eval} alone stores in a place one of them heads.
@@ -169,11 +177,14 @@ public final class CompiledAheadForms {
 	}
 
 	/**
-	 * Says where the top-level form the walk takes next comes from.
+	 * Says of the top-level form the walk takes next what the walk cannot see.
 	 * @param inSystem whether a spliced system holds it
+	 * @param registeredMacros the macros it defines below its top level that are defined
+	 * already ({@code UserMacroExpander.registerNestedDefinitions})
 	 */
-	void inSystem(boolean inSystem) {
+	void nextForm(boolean inSystem, Set<String> registeredMacros) {
 		this.inSystem = inSystem;
+		this.registeredMacros = registeredMacros;
 	}
 
 	/**
@@ -397,7 +408,8 @@ public final class CompiledAheadForms {
 
 	/** Whether a walked form is one only the compiled {@code eval} can run. */
 	private boolean staysEvaluated(LispVal walked) {
-		return namesAny(walked, TOP_LEVEL_ONLY, false) || namesAny(walked, this.writtenAccessors, false);
+		return namesAny(walked, TOP_LEVEL_ONLY, false) || namesAny(walked, MACRO_DEFINERS, false)
+				|| namesAny(walked, this.writtenAccessors, false);
 	}
 
 	/**
@@ -498,24 +510,25 @@ public final class CompiledAheadForms {
 	}
 
 	/**
-	 * What the walk makes of a {@code defmacro} below the top level. One in the form of a
-	 * site -- a form handed to {@code eval} defines it -- defines its macro for the walk
-	 * of the forms after it, as the interpreter's {@code eval} of it does for the forms
-	 * it evaluates after; the macro of one anywhere else the walk already has
-	 * ({@code UserMacroExpander.registerNestedDefinitions}). The form answers its name,
-	 * as {@code defmacro} does. Where a form the program evaluates can name the macro,
-	 * the definition runs too, where it stands: it writes the macro function the compiled
-	 * {@code eval} expands a call with ({@code %set-macro-function}), closing over what
-	 * is bound there.
+	 * What the walk makes of a {@code defmacro}, or a {@code define-modify-macro}, below
+	 * the top level. One in the form of a site -- a form handed to {@code eval} defines
+	 * it -- defines its macro for the walk of the forms after it, as the interpreter's
+	 * {@code eval} of it does for the forms it evaluates after, and so does one a macro
+	 * built; the macro of any other the walk was handed defined ({@link #nextForm}). The
+	 * form answers its name, as {@code defmacro} does. Where a form the program evaluates
+	 * can name the macro, the definition runs too, where it stands: it writes the macro
+	 * function the compiled {@code eval} expands a call with
+	 * ({@code %set-macro-function}), closing over what is bound there.
 	 * @param definition the resolved definition
 	 * @param macroEval the macro-time evaluator
 	 * @return the form standing for the definition, or null to leave it
 	 */
 	@Nullable LispVal defineNestedMacro(LispCons definition, LispEvaluator macroEval) {
-		if (!(definition.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispSymbol name)) {
+		if (!definition.isProperList() || !(definition.cdr() instanceof LispCons rest)
+				|| !(rest.car() instanceof LispSymbol name)) {
 			return null;
 		}
-		if (!this.enclosingIds.isEmpty()) {
+		if (!this.enclosingIds.isEmpty() || !this.registeredMacros.contains(name.name())) {
 			try {
 				macroEval.evalResolved(definition);
 			}
@@ -524,11 +537,8 @@ public final class CompiledAheadForms {
 			}
 			UserMacroExpander.consumed(definition, macroEval);
 		}
-		else if (!macroEval.isUserMacro(name.name())) {
-			return null;
-		}
 		LispVal quoted = list(ReaderSymbols.QUOTE, name);
-		LispVal function = canBeEvaluated(name.name()) ? nestedMacroFunction(definition, rest, name, macroEval) : null;
+		LispVal function = canBeEvaluated(name.name()) ? nestedMacroFunction(definition, name, macroEval) : null;
 		return SourceProvenance.inherit(definition, function == null ? quoted : list(new LispSymbol(LispNames.PROGN),
 				list(new LispSymbol(LispNames.SET_MACRO_FUNCTION), quoted, function), quoted));
 	}
@@ -545,19 +555,18 @@ public final class CompiledAheadForms {
 	 * where the walk cannot make one, or a compile failed on it before
 	 * ({@link #compiling}): the macro is then the walk's alone.
 	 */
-	private @Nullable LispVal nestedMacroFunction(LispCons definition, LispCons rest, LispSymbol name,
-			LispEvaluator macroEval) {
+	private @Nullable LispVal nestedMacroFunction(LispCons definition, LispSymbol name, LispEvaluator macroEval) {
 		String id = MACRO_ID_PREFIX + name.name();
 		Attempt attempt = ATTEMPT.get();
-		if (!definition.isProperList() || !(rest.cdr() instanceof LispCons lambdaList)
-				|| attempt != null && attempt.leaves(id)) {
+		List<LispVal> macro = UserMacroExpander.asDefmacro(definition).toList();
+		if (macro.size() < 3 || attempt != null && attempt.leaves(id)) {
 			return null;
 		}
 		int mark = this.pending.size();
 		LispVal function;
 		try {
-			List<LispVal> body = lambdaList.cdr() instanceof LispCons forms ? forms.toList() : List.of();
-			function = UserMacroExpander.expandAll(MacroRow.function(lambdaList.car(), body, name.name()), macroEval);
+			function = UserMacroExpander
+				.expandAll(MacroRow.function(macro.get(2), macro.subList(3, macro.size()), name.name()), macroEval);
 		}
 		catch (RuntimeException ex) {
 			drop(mark);

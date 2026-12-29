@@ -13099,6 +13099,26 @@ cases:
       (print (let ((ci-dflt 7))
                (defmacro ci-nested-d (&optional (x ci-dflt)) `(list ,x))
                (list (eval '(ci-nested-d)) (macroexpand-1 '(ci-nested-d 3)))))
+      ;; Its expander sees the local macros around it.
+      (print (let ((k 3))
+               (macrolet ((ci-dbl (n) (* 2 n)))
+                 (defmacro ci-nested-l (&optional (y k)) (+ y (ci-dbl 4)))
+                 (ci-dbl 5))))
+      (print (list (ci-nested-l) (ci-nested-l 1)))
+      ;; So does a define-modify-macro, for the calls behind it, and one of either that a
+      ;; macro built there, over the definition the program had.
+      (let ((n 1)) (define-modify-macro ci-nested-addf (x) +) (print n))
+      (when t (define-modify-macro ci-nested-mulf (x) *))
+      (let ((v 3)) (ci-nested-addf v 4) (print v) (ci-nested-mulf v 2) (print v))
+      (print (let ((ci-step 7)) (list (define-modify-macro ci-nested-stepf (&optional (x ci-step)) -) ci-step)))
+      (defmacro ci-define-there (plain modify) `(list (defmacro ,plain () 6) (define-modify-macro ,modify (x) *)))
+      (print (ci-define-there ci-nested-m ci-nested-addf))
+      (print (let ((v 9)) (ci-nested-stepf v) (ci-nested-addf v (ci-nested-m)) v))
+      (defpackage :ci-nested-pkg (:use :cl))
+      (in-package :ci-nested-pkg)
+      (print (let ((by 5)) (list (define-modify-macro addf (&optional (x by)) +) by)))
+      (print (eval (list 'let '((v 1)) '(addf v) '(addf (ldb (byte 4 4) v) 4) 'v)))
+      (in-package :cl-user)
     expected: |
       20
       NIL
@@ -13114,6 +13134,16 @@ cases:
       2
       (CI-NESTED-M T (1 A 2 B 3))
       ((7) (LIST 3))
+      10
+      (11 9)
+      1
+      7
+      14
+      (CI-NESTED-STEPF 7)
+      (CI-NESTED-M CI-NESTED-ADDF)
+      12
+      (ADDF 5)
+      70
   # gensym + macroexpand/macroexpand-1. Runtime gensym names print identically on
   # all four backends only while no earlier form runs gensym at macro-expansion
   # time: the interpreter shares one counter between expansion time and run time,
@@ -17357,6 +17387,10 @@ cases:
       (defmacro ci-run-form (form) `(list ,form))
       (print (ci-read-form (defsetf ci-nowhere ci-set-nowhere)))
       (print (ci-run-form (defsetf ci-ref-early rplaca)))
+      ;; Under a macrolet, whose body the interpreter walks before it runs it.
+      (print (macrolet ((ci-two () 2))
+               (let ((k 3)) (defsetf ci-nested-acc (p) (v) (list 'setf (list 'car p) (list '+ v k))) (ci-two))))
+      (let ((c (list 1))) (setf (ci-nested-acc c) 5) (print c))
       ;; A long form's lambda list takes keywords, and a keyword argument stands for itself.
       (defun ci-keyed-nth (l &key (at 0)) (nth at l))
       (defsetf ci-keyed-nth (l &key (at 0)) (v) `(setf (nth ,at ,l) ,v))
@@ -17449,6 +17483,8 @@ cases:
       (C D (C . D))
       (T (DEFSETF CI-NOWHERE CI-SET-NOWHERE))
       (CI-REF-EARLY)
+      2
+      (8)
       (4 7 (9 . 3))
       ((1 7 2 3) (1 2 3 4 5 6))
       ((5) ((:A 5) . 0) (:C :I :D :V :READ :STORE))
@@ -40041,6 +40077,8 @@ cases:
       (print (lfa-gf 21))
       (print (eval '(defmacro lfa-twice (x) `(list ,x ,x))))
       (print (eval '(lfa-twice 4)))
+      (print (eval '(define-modify-macro lfa-addf (x) +)))
+      (print (let ((v 3)) (lfa-addf v 4) v))
       (defmacro lfa-define (name)
         `(eval-when (:load-toplevel :compile-toplevel :execute)
            (handler-case (progn (eval '(defstruct ,name a)) :defined) (error () :failed))))
@@ -40068,6 +40106,8 @@ cases:
       42
       LFA-TWICE
       (4 4)
+      LFA-ADDF
+      7
       :DEFINED
       3
       (7 1)
@@ -40128,6 +40168,15 @@ cases:
           (defmacro uem-nested (x &optional (y base)) "doc" `(list :nested ,x ,y))))
       (print (uem-define 4))
       (print (mapcar #'uem-try '((uem-nested 1) (uem-nested 1 2) (uem-nested) (uem-late 1))))
+      ;; A define-modify-macro is the defmacro it expands to, at the top level or below it.
+      (define-modify-macro uem-mulf (x) *)
+      (defun uem-define-modify (count)
+        (let ((base (* count 10))) (define-modify-macro uem-addf (&optional (d base)) + "doc")))
+      (print (uem-define-modify 4))
+      (print (uem-try '(let ((n 1)) (uem-addf n) (uem-mulf n 2) (uem-addf n 3) n)))
+      ;; Under a macrolet the definition replaces a macro as well, and calls the local one.
+      (defun uem-redefine () (macrolet ((ten () 10)) (defmacro uem-h (x) (list 'list :new x (ten))) (ten)))
+      (print (list (uem-redefine) (eval (list 'uem-h 4))))
       (print (uem-try '(defmacro uem-late ((a . b) &key (c a)) (list 'list a (cons 'list b) c))))
       (print (mapcar #'uem-try '((uem-late (1 2 3)) (uem-late (1) :c 5) (macroexpand-1 '(uem-late (1 2))))))
       (print (uem-try '(defmacro uem-m (x) (list 'list :again x))))
@@ -40165,6 +40214,9 @@ cases:
       UEM-NONE
       UEM-NESTED
       (((:NESTED 1 40)) ((:NESTED 1 2)) :ERROR (:UNDEFINED UEM-LATE))
+      UEM-ADDF
+      (85)
+      (10 (:NEW 4 10))
       (UEM-LATE)
       (((1 (2 3) 1)) ((1 NIL 5)) ((LIST 1 (LIST 2) 1) T))
       (UEM-M)
