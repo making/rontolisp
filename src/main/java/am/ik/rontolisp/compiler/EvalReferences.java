@@ -131,21 +131,6 @@ public final class EvalReferences {
 	 */
 	private static final Set<String> COMPILING_OPERATORS = Set.of(LispNames.COMPILE, LispNames.COERCE);
 
-	/** {@code uiop}'s {@code load}: a string it is handed names a file. */
-	private static final String UIOP_LOAD = "LOAD*";
-
-	/**
-	 * The functions of {@code uiop}, whose definitions are spliced behind this pass, that
-	 * evaluate a form or the forms of a text they are handed.
-	 */
-	private static final Set<String> UIOP_EVALUATORS = Set.of(LispNames.EVAL_INPUT, "EVAL-THUNK", "STANDARD-EVAL-THUNK",
-			"LOAD-FROM-STRING", UIOP_LOAD);
-
-	/**
-	 * Those that evaluate a designator which is a lambda expression, or the text of one.
-	 */
-	private static final Set<String> UIOP_CALLERS = Set.of("ENSURE-FUNCTION", "CALL-FUNCTION", "CALL-FUNCTIONS");
-
 	/** The heads of the type specifiers a function can be of. */
 	private static final Set<String> FUNCTION_TYPES = Set.of(LispNames.FUNCTION, "COMPILED-FUNCTION", LispNames.AND,
 			LispNames.OR);
@@ -347,7 +332,8 @@ public final class EvalReferences {
 				readForms || user.malformed, readForms || user.holdsDotted(library, macros.names()),
 				readForms || user.ordersStores, declaredPlaces, writesMacroFunctions(program),
 				LispMacroExpander.usesRestartSystem(program), user.storedPlaces, readForms || user.storesAnywhere,
-				readForms || user.definesSetf, readForms || user.namesFunctions, readForms || user.localSetf);
+				readForms || user.definesSetf, readForms || user.namesFunctions, readForms || user.localSetf,
+				readForms || LispMacroExpander.indexesStringInput(program));
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
@@ -1213,15 +1199,15 @@ public final class EvalReferences {
 			if (name == null || !UiopExports.isUiopFamily(name.pkg())) {
 				return;
 			}
-			boolean calls = UIOP_CALLERS.contains(name.member());
-			if (!calls && !UIOP_EVALUATORS.contains(name.member())) {
+			boolean calls = HeldText.UIOP_CALLERS.contains(name.member());
+			if (!calls && !HeldText.UIOP_EVALUATORS.contains(name.member())) {
 				return;
 			}
 			LispVal handed = arguments instanceof LispCons first ? first.car() : LispNil.INSTANCE;
 			String operator = handed instanceof LispCons form && form.car() instanceof LispSymbol head
 					? standardName(head) : null;
-			if (handed instanceof LispString text && !UIOP_LOAD.equals(name.member())) {
-				if (calls && text.value().indexOf('(') < 0) {
+			if (handed instanceof LispString text && !HeldText.UIOP_LOAD.equals(name.member())) {
+				if (!HeldText.evaluates(name.member(), text)) {
 					return;
 				}
 				this.evaluates = true;
@@ -1514,6 +1500,11 @@ public final class EvalReferences {
 			this.declaredPlaces = this.declaredPlaces || EvalMacroRows.storesInDeclaredPlace(form);
 			this.namesFunctions = this.namesFunctions || EvalMacroRows.namesNoSymbol(form);
 			EvalMacroRows.storedPlaces(form, this.storedPlaces);
+			if (!this.ofSystem && LispMacroExpander.isIndexedWithInputFromString(form)) {
+				// The row's expansion stores the place with a setf the data does not
+				// spell.
+				this.spelled.add(LispNames.SETF);
+			}
 		}
 
 		/** Counts a dotted list by its head. */

@@ -1,5 +1,6 @@
 package am.ik.rontolisp;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1721,7 +1722,7 @@ class PackageResolverTest {
 				(defun spa-code (spa-variable) spa-variable)
 				"""));
 		SymbolPrintTable table = resolver.symbolPrintTable(resolved,
-				new CurrentPackages(Set.of(CurrentPackages.KEYWORD), true, false, false));
+				new CurrentPackages(Set.of(CurrentPackages.KEYWORD), true, false, false), Map.of());
 		// The bare half: what the program can print of cl-user's and of cl's, and per
 		// package what differs from the rule.
 		assertThat(table.clUserSymbols()).containsExactly("SPA-STRUCT", "SPA-QUOTED");
@@ -1742,7 +1743,7 @@ class PackageResolverTest {
 		// it does not spell, the table of the standard names in the place of the spelled
 		// ones, and what a package imports of them.
 		SymbolPrintTable named = resolver.symbolPrintTable(resolved,
-				new CurrentPackages(Set.of("SPA-NONE", "SPA-VIA"), false, false, true));
+				new CurrentPackages(Set.of("SPA-NONE", "SPA-VIA"), false, false, true), Map.of());
 		assertThat(named.noClPackages()).containsExactly("SPA-NONE", "SPA-VIA");
 		assertThat(named.bareExtra()).containsEntry("SPA-NONE", List.of("CONS"));
 		assertThat(named.standardNames()).isTrue();
@@ -1752,9 +1753,25 @@ class PackageResolverTest {
 		// An evaluated form can enter any package the program defines, and a built-in one
 		// a value names.
 		SymbolPrintTable evaluated = resolver.symbolPrintTable(resolved,
-				new CurrentPackages(Set.of("UIOP"), false, true, false));
+				new CurrentPackages(Set.of("UIOP"), false, true, false), Map.of());
 		assertThat(evaluated.extra()).containsOnlyKeys("SPA-APP", "SPA-APP2", "UIOP");
 		assertThat(table.extra()).containsKeys("UIOP", "CLOSER-COMMON-LISP");
+		// A name a string literal spells is a symbol of each package it can be read in.
+		// One that prints in cl-user alone needs no telling, nor does one beside the
+		// table of the standard names.
+		Map<String, Set<String>> held = new LinkedHashMap<>();
+		List.of("CAR", "HELPER", "SPA-LIB2:OTHER", ":K", "#:U").forEach(name -> held.put(name, Set.of()));
+		List.of("SPA-INSIDE", "CL-USER::SPA-USER", "CL-USER::a:b").forEach(name -> held.put(name, Set.of("CL-USER")));
+		held.put("SPA-EARLY", Set.of("SPA-APP"));
+		SymbolPrintTable read = resolver.symbolPrintTable(List.of(),
+				new CurrentPackages(Set.of("SPA-APP"), false, false, true), held);
+		assertThat(read.extra()).containsOnly(Map.entry("SPA-APP", List.of("SPA-LIB::HELPER")));
+		assertThat(read.excluded()).containsOnly(Map.entry("SPA-APP", List.of("SPA-LIB2:OTHER")));
+		assertThat(read.clUserSymbols()).containsExactly("HELPER", "SPA-USER", "a:b");
+		assertThat(
+				resolver.symbolPrintTable(List.of(), new CurrentPackages(Set.of("SPA-NONE"), false, false, true), held)
+					.clUserSymbols())
+			.isEmpty();
 	}
 
 	@Test

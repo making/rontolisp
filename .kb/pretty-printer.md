@@ -224,8 +224,23 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   for symbols OCCURRING in the program (in quoted data alone, where it can print no name it does not
   spell) bake per package into `extra` (`:import-from`, re-export, late
   `export`) and `excluded` (`:shadow`, an earlier used package exporting the same name, `unexport`); a
-  run-time intern follows the rule alone (pin `internIntoAMissingPackageSignalsACatchablePackageError`).
-  A bare spelling has its own lists, below.
+  run-time intern of a computed name follows the rule alone (pin
+  `internIntoAMissingPackageSignalsACatchablePackageError`). A bare spelling has its own lists, below.
+- **A name a string literal spells is one the program spells** (2026-12-29). `HeldText.names` hands the table every
+  symbol of a text `read-from-string` or an evaluator of `uiop`'s is given (in quoted data too) and the literal name
+  of an `intern` or a `find-symbol`; the table reads each in every package that can be current there, as the run-time
+  reader does, and corrects the rule for what it finds.
+  - Not quoted into the program instead: the pruner, the `do-symbols` and `find-symbol` tables and every other gate
+    would see the datum.
+  - A package a top-level `in-package` leaves for good (`CurrentPackageScan.leftAt`) neither reads nor prints what
+    stands behind, so a program in a package of its own is not charged for `cl-user`'s symbols (eight names, 493 bytes
+    raw), nor for those of its other packages.
+  - P1 raw / `gzip -9`, JVM class: `(eval (read-from-string "(print '(own out car cl-user::mine))"))` under a package
+    importing `out` 189,936 / 66,047, 450,171 -> 190,198 / 66,157, 450,350; without the `eval` 45,276 / 23,371,
+    83,178 -> 45,509 / 23,469, 83,523. Five of 1,497 ci-spec programs grow, by 40 to 165 bytes raw. Byte-identical:
+    what prints in `cl-user` alone, hello-clack, hello-ningle, httpbin, spring-di and the other examples.
+  - Pinned by standalone ci-spec `eval-names-what-the-text-the-program-holds-spells`, `CurrentPackageScanTest`,
+    `PackageResolverTest#symbolPrintTableCarriesTheCorrectionsForTheSymbolsTheProgramSpells`.
 - Gate: `LispMacroExpander.printsUnderAPackage` — a top-level `in-package` leaving `cl-user`, the row of an
   evaluated one (it quotes `%in-package-run`, whose definition, spliced behind the gate, assigns the variable), or
   any other mention of `*package*`. The prelude pulls the renderer for such a program (which
@@ -325,10 +340,10 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   (`bareExtra`, `bareExcluded`) are asked of `printsBare` for the names that can differ: what the program
   can print, a standard name the package imports or shadows, and every standard name for a package using
   no `cl` with a non-empty use list.
-  - `clUserSymbols` holds what the printer can meet: bare names in QUOTED data and the names of
-    `defstruct`/`defclass`/`define-condition`, as strings compared by `string=`. A datum an `eq`, `eql`,
-    `equal`, `typep` or `%obj-is` compares with is left out where the program can print no name it does not
-    spell. A walk of every position
+  - `clUserSymbols` holds what the printer can meet: bare names in QUOTED data, those a string literal spells
+    (above) and the names of `defstruct`/`defclass`/`define-condition`, as strings compared by `string=`. A datum an
+    `eq`, `eql`, `equal`, `typep` or `%obj-is` compares with is left out where the program can print no name it does
+    not spell. A walk of every position
     was not taken: a spliced prelude's
     local variables are bare `cl-user` symbols too, and they would all travel.
   - `clPackages` is by majority: a package re-exporting most standard names (`closer-common-lisp`,
@@ -376,14 +391,15 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   - **A package made at run time** is asked of its entry (`%runtime-package-reads-p`): its members, then the
     externals of what it uses. A program that makes one tells every name `cl`'s or `cl-user`'s by `cl`'s
     externals, as with `%standard-name-p`: a table lookup (`.kb/packages.md`, "Runtime tier").
-- **What a compile path still prints bare:** a `cl-user` symbol interned under a computed name that no
-  form spells, under a package using `cl` in a program with neither `%standard-name-p` nor a package made
-  at run time. Its name is all there is, and no intern table says it was `cl-user`'s. And a standard symbol
+- **What a compile path still prints bare:** a `cl-user` symbol of a computed name, or of a text that is computed or
+  comes from a stream, that the program spells nowhere, under a package using `cl` in a program with neither
+  `%standard-name-p` nor a package made at run time. Its name is all there is, and no intern table says it was
+  `cl-user`'s. And a standard symbol
   under a `KEYWORD` that only `symbol-package` or a computed string names. The interpreter's answer is
   exact. `'nil` read under a package using no `cl` is `cl`'s `nil` on every backend (the reader folds it
   ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints the package's own `NIL`.
-  A symbol only held text spells is such a one, and an imported one keeps its qualifier:
-  `(eval (read-from-string "(print '(lib:out mine))"))` prints `(LIB:OUT MINE)` under a package importing `out`.
+  An imported one keeps its qualifier there (`LIB:OUT`): the symbols a program imports are too many to list for a
+  text nobody has seen.
 - **What a compile path still prints qualified:** under a built-in package that only a form a spliced system
   reads makes current, a symbol the package inherits, imports or re-exports
   (`UIOP/IMAGE:PRINT-CONDITION-BACKTRACE` under `UIOP`). It reads back as the same symbol.

@@ -1,9 +1,14 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -80,8 +85,69 @@ public final class CurrentPackageScan {
 	 */
 	public static @Nullable SymbolPrintTable symbolPrintTable(List<LispVal> program, PackageResolver resolver) {
 		return LispMacroExpander.printsUnderAPackage(program) && LispMacroExpander.usesPrintControls(program)
-				&& !LispMacroExpander.answersPrintBareP(program) ? resolver.symbolPrintTable(program, of(program))
+				&& !LispMacroExpander.answersPrintBareP(program) ? symbolPrintTable(program, of(program), resolver)
 						: null;
+	}
+
+	/**
+	 * The printer's accessibility table of a program, whether or not it needs one.
+	 * @param program the resolved top-level forms
+	 * @param packages what the program can print under
+	 * @param resolver the resolver holding the final registry
+	 * @return the table
+	 */
+	static SymbolPrintTable symbolPrintTable(List<LispVal> program, CurrentPackages packages,
+			PackageResolver resolver) {
+		// The package current when a literal is read or interned says which symbol a name
+		// of it is, so each comes with the packages the program has left for good by
+		// then, where it is neither read nor printed.
+		Map<String, Integer> held = HeldText.names(program);
+		Map<String, Integer> leftAt = held.isEmpty() ? Map.of() : leftAt(program, packages);
+		Map<String, Set<String>> names = new LinkedHashMap<>();
+		held.forEach((name, place) -> names.put(name,
+				leftAt.entrySet()
+					.stream()
+					.filter(left -> left.getValue() <= place)
+					.map(Map.Entry::getKey)
+					.collect(Collectors.toSet())));
+		return resolver.symbolPrintTable(program, packages, names);
+	}
+
+	/**
+	 * The packages the program leaves for good, each with the place of the top-level
+	 * {@code in-package} that leaves it: nothing else can make the package current again.
+	 */
+	private static Map<String, Integer> leftAt(List<LispVal> program, CurrentPackages packages) {
+		Map<String, Integer> left = new HashMap<>();
+		if (packages.any()) {
+			return left;
+		}
+		SymbolCensus census = SymbolCensus.of(program);
+		List<LispVal> others = new ArrayList<>();
+		String current = LispNames.CL_USER_PKG;
+		BitSet naming = census.placesHolding(LispNames.PACKAGE_VAR, LispNames.IN_PACKAGE,
+				LispNames.IN_PACKAGE_RUN_INTERNAL);
+		for (int i = naming.nextSetBit(0); i >= 0; i = naming.nextSetBit(i + 1)) {
+			String entered = LispMacroExpander.packageEntered(program.get(i));
+			if (entered == null) {
+				others.add(program.get(i));
+			}
+			else {
+				left.put(current, i);
+				left.remove(entered);
+				current = entered;
+			}
+		}
+		left.keySet().removeAll(new Values(SymbolCensus.apart(others)).named);
+		// An evaluated form can enter any package the program defines, and a
+		// with-standard-io-syntax is not yet the let of *package* it expands to.
+		if (packages.evaluated()) {
+			left.keySet().removeIf(pkg -> !PackageRegistry.isBuiltinPackageName(pkg));
+		}
+		if (census.holdsMember(LispNames.WITH_STANDARD_IO_SYNTAX)) {
+			left.remove(LispNames.CL_USER_PKG);
+		}
+		return left;
 	}
 
 	/**

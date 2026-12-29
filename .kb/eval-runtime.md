@@ -533,7 +533,8 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   `~/` (a control string names a function), a held name that reads, builds or walks a package
   (`TAKES_UNSEEN_TEXT`, a `loop` beside a symbols word), and any mention of a function that changes how text is
   cut (`CHANGES_SYNTAX`). Trap: a constant text holding `read-from-string` (a nested read) is one of them, so the
-  pin of this path names none. Pinned by `EvalReferencesTest#aFormReadFromTextTheProgramHoldsNamesWhatTheTextSpells`
+  pin of this path names none. How its symbols print is the printer's to find (`.kb/pretty-printer.md`, "A name a
+  string literal spells"). Pinned by `EvalReferencesTest#aFormReadFromTextTheProgramHoldsNamesWhatTheTextSpells`
   and standalone `eval-names-what-the-text-the-program-holds-spells`.
 - **`compile` and `find-class` have no wrapper a gate holds**: the reference is what injects their runtime, so the
   program's own data spelling one references it beside its own `eval` (`INJECTED_BY_REFERENCE`; a spliced system's
