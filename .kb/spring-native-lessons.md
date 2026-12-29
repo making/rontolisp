@@ -334,7 +334,9 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     compiles once.
   What is left is one thread's seconds inside a compile: "What a phase is made of" below.
 - **A binary built with a profile compiles the Worker 15% sooner, in every phase**
-  (2026-12-23; built by CI's `native-image` job on non-PR runs). `native-image --pgo=` of the profile an
+  (2026-12-23; built by CI's `native-image` job on non-PR runs, Linux only: on the macOS runner, 7 GB, the
+  instrumented build ran out of memory in "Compiling methods" on every run from 2026-12-23 to 12-29, so macOS builds
+  without a profile as before). `native-image --pgo=` of the profile an
   instrumented binary (`--pgo-instrument`) wrote while it compiled another program,
   `rest-controller`'s closed Worker (1:56 of training, 41.8 MB of profile). The Boot
   Worker by three binaries of the tree `70390f766` started together -- as CI builds it,
