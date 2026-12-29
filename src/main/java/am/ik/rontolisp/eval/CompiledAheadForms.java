@@ -218,6 +218,34 @@ public final class CompiledAheadForms {
 	}
 
 	/**
+	 * Notes that the walk goes into the definition of a local function: its parameters
+	 * are bound there, and in a {@code labels} the functions are too.
+	 * @param labels the {@code labels} that defines it, or null for a {@code flet}'s
+	 * @param definition the {@code (name lambda-list form...)}
+	 */
+	void enterFunction(@Nullable LispCons labels, LispCons definition) {
+		if (labels != null) {
+			enterBinder(labels);
+		}
+		enterBinder(UserMacroExpander.asLambda(definition));
+	}
+
+	/** Undoes the last {@link #enterFunction}, of a {@code labels} or a {@code flet}. */
+	void leaveFunction(boolean ofLabels) {
+		leaveBinder();
+		if (ofLabels) {
+			leaveBinder();
+		}
+	}
+
+	/**
+	 * Whether the walk is in the form of a site, which defines what it does as it runs.
+	 */
+	boolean inSite() {
+		return !this.enclosingIds.isEmpty();
+	}
+
+	/**
 	 * The binding forms around what the walk is in.
 	 * @return the forms, outermost first; never to be written
 	 */

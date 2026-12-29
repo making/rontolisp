@@ -77,11 +77,12 @@ such a program before and after; one without must stay byte-identical. A plan fo
 
 `deftype.7`-`.13`/`.15`-`.19` (12): `(deftype ...)` answers nil where CL has the name (documented);
 `(eval '(deftype name (args) ...))` is no definition the compiled `eval` runs (`The function DEFTYPE
-is undefined`); `subtypep` of a computed `(name arg)` does not expand the definition, `typep` does.
+is undefined`).
 
 ## The rest
 
-- A class object where a type goes: `(coerce x (find-class 'vector))` (`coerce.11`).
+- A class object where a type goes: `(coerce x (find-class 'vector))` (`coerce.11`), a `deftype` whose body
+  answers one, `(deftype k () (find-class 'integer))`: an unknown type on the four backends.
 - `*-cpl` of `reader-error`, `simple-error`, `simple-type-error`, `simple-warning` (4): their class
   precedence lists differ from CL's.
 - An anonymous class, `(setf (class-name c) nil)` (`type-of.8`-`.10`).

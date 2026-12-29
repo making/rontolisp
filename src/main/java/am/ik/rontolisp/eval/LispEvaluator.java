@@ -1490,10 +1490,10 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The parameterized {@code deftype} forms this evaluator has seen, keyed by the
-	 * normalized type name: what a compound specifier headed by one expands through.
+	 * The parameterized {@code deftype}s this evaluator has seen, keyed by the normalized
+	 * type name: what a compound specifier headed by one expands through.
 	 */
-	private final Map<String, LispCons> parameterizedDeftypes = new java.util.LinkedHashMap<>();
+	private final Map<String, UserMacro> parameterizedDeftypes = new java.util.LinkedHashMap<>();
 
 	/**
 	 * Whether the specifier head names a parameterized {@code deftype} this evaluator has
@@ -1513,8 +1513,8 @@ public final class LispEvaluator {
 		return !this.parameterizedDeftypes.isEmpty();
 	}
 
-	private @Nullable LispCons parameterizedDeftype(String name) {
-		LispCons exact = this.parameterizedDeftypes.get(ClosRegistry.normalize(name));
+	private @Nullable UserMacro parameterizedDeftype(String name) {
+		UserMacro exact = this.parameterizedDeftypes.get(ClosRegistry.normalize(name));
 		if (exact != null) {
 			return exact;
 		}
@@ -1525,64 +1525,65 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Expands a compound type specifier headed by a parameterized {@code deftype}: the
-	 * body runs with the lambda list bound to the specifier's arguments, an
-	 * {@code &optional} or {@code &key} parameter with no init-form defaulting to the
-	 * symbol {@code *} (CLHS deftype).
+	 * Expands a compound type specifier headed by a parameterized {@code deftype}.
 	 * @param specifier the compound specifier
 	 * @return the type specifier it denotes, or null when its head names no parameterized
 	 * deftype or the body fails on these arguments
 	 */
 	public @Nullable LispVal expandDeftypeSpecifier(LispCons specifier) {
-		if (!(specifier.car() instanceof LispSymbol head) || !specifier.isProperList()) {
-			return null;
-		}
-		LispCons deftype = parameterizedDeftype(head.name());
-		if (deftype == null) {
-			return null;
-		}
-		List<LispVal> parts = deftype.toList();
-		LispVal quotedStar = consListOf(List.of(ReaderSymbols.QUOTE, new LispSymbol("*")));
-		List<LispVal> lambdaList = new ArrayList<>();
-		boolean defaulted = false;
-		LispVal cur = parts.get(2);
-		while (cur instanceof LispCons c) {
-			LispVal item = c.car();
-			cur = c.cdr();
-			if (item instanceof LispSymbol marker && marker.isLambdaListKeyword()) {
-				if (LispNames.LAMBDA_ENVIRONMENT.equals(marker.name()) && cur instanceof LispCons skipped) {
-					cur = skipped.cdr();
-					continue;
-				}
-				defaulted = LispNames.LAMBDA_OPTIONAL.equals(marker.name())
-						|| LispNames.LAMBDA_KEY.equals(marker.name());
-				lambdaList.add(item);
-			}
-			else if (defaulted && item instanceof LispSymbol param) {
-				lambdaList.add(consListOf(List.of(param, quotedStar)));
-			}
-			else if (defaulted && item instanceof LispCons param && param.cdr() instanceof LispNil) {
-				lambdaList.add(consListOf(List.of(param.car(), quotedStar)));
-			}
-			else {
-				lambdaList.add(item);
-			}
-		}
-		List<LispVal> lambda = new ArrayList<>();
-		lambda.add(new LispSymbol(LispNames.LAMBDA));
-		lambda.add(lambdaList.isEmpty() ? LispNil.INSTANCE : consListOf(lambdaList));
-		lambda.addAll(parts.subList(3, parts.size()));
-		LispVal call = consListOf(List.of(new LispSymbol(LispNames.APPLY),
-				consListOf(List.of(new LispSymbol(LispNames.FUNCTION), consListOf(lambda))),
-				consListOf(List.of(ReaderSymbols.QUOTE, specifier.cdr()))));
+		UserMacro expander = specifier.car() instanceof LispSymbol head && specifier.isProperList()
+				? parameterizedDeftype(head.name()) : null;
+		return expander == null ? null : deftypeExpansion(expander, specifier);
+	}
+
+	// What a deftype's body computes over a specifier's arguments, null where it fails or
+	// answers no type specifier.
+	private @Nullable LispVal deftypeExpansion(UserMacro expander, LispCons specifier) {
 		try {
-			LispVal spec = withoutDebugger(() -> eval(call, this.globalEnv));
-			return spec instanceof LispSymbol || spec instanceof LispCons || spec instanceof LispNil
-					|| spec instanceof LispTrue ? spec : null;
+			LispVal type = withoutDebugger(
+					() -> expandMacroCall(((LispSymbol) specifier.car()).name(), expander, specifier, null));
+			return type instanceof LispSymbol || type instanceof LispCons || type instanceof LispNil
+					|| type instanceof LispTrue ? type : null;
 		}
 		catch (RuntimeException bodyRefusesTheArguments) {
 			return null;
 		}
+	}
+
+	/**
+	 * The type specifier the bare name of a computed {@code deftype} stands for: what the
+	 * body answers for no arguments, computed where the type is first asked for and kept
+	 * from then on. A body that fails is asked again the next time, and one that asks for
+	 * its own type meets an unknown one.
+	 */
+	private final class BareDeftype implements java.util.function.Supplier<@Nullable LispVal> {
+
+		private final UserMacro expander;
+
+		private final LispCons specifier;
+
+		private final Set<Thread> expanding = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+		private volatile @Nullable LispVal expansion;
+
+		BareDeftype(UserMacro expander, LispSymbol name) {
+			this.expander = expander;
+			this.specifier = new LispCons(name, LispNil.INSTANCE);
+		}
+
+		@Override
+		public @Nullable LispVal get() {
+			if (this.expansion == null && this.expanding.add(Thread.currentThread())) {
+				try {
+					this.expansion = deftypeExpansion(this.expander, this.specifier);
+				}
+				finally {
+					this.expanding.remove(Thread.currentThread());
+				}
+			}
+			return this.expansion;
+		}
+
 	}
 
 	/**
@@ -13571,7 +13572,7 @@ public final class LispEvaluator {
 			case LispNames.WIT_IMPORT_QUALIFIED:
 				return singleValue(evalWitImport(cons));
 			case LispNames.DEFTYPE:
-				return singleValue(evalDeftype(cons));
+				return singleValue(evalDeftype(cons, env));
 			case LispNames.DEFINE_CONDITION: {
 				// A condition type is an ordinary CLOS-subset class;
 				// the :report form is registered for the
@@ -19331,86 +19332,52 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Evaluates a {@code deftype}: the zero-parameter quoted-literal shape registers
-	 * through the shared expander; a parameterized or computed one additionally evaluates
-	 * its body with every lambda-list parameter bound to its default (or {@code *}, CL's
-	 * unsupplied-deftype-argument value) and registers the resulting specifier -- the
-	 * bare-name use ironclad's {@code simple-octet-vector} sees in
-	 * {@code etypecase}/{@code check-type}. A body that genuinely needs its arguments (or
-	 * fails to evaluate) stays an unresolved specifier, as before.
+	 * Evaluates a {@code deftype}: its expander is a function of the environment the
+	 * definition stands in (CLHS deftype), like a macro's, and runs where the type is
+	 * used.
 	 */
-	private LispVal evalDeftype(LispCons cons) {
+	private LispVal evalDeftype(LispCons cons, Environment env) {
 		refuseMisshapen(cons);
-		foldDeftype(cons);
+		defineDeftype(cons, env);
 		return LispNil.INSTANCE;
 	}
 
-	/**
-	 * Registers a {@code deftype}: the zero-parameter quoted-literal shape goes through
-	 * the shared expander; a parameterized or computed one additionally evaluates its
-	 * body with every lambda-list parameter bound to its default (or {@code *}, CL's
-	 * unsupplied-deftype-argument value) and registers the resulting specifier -- the
-	 * bare-name use ironclad's {@code simple-octet-vector} gets in
-	 * {@code etypecase}/{@code check-type}. A body that genuinely needs its arguments (or
-	 * fails to evaluate) stays an unresolved specifier, as before. Returns the folded
-	 * specifier so the compile-path pre-pass ({@code UserMacroExpander}) can emit the
-	 * equivalent zero-parameter deftype, which is the shape the compilers' own registry
-	 * pass understands.
-	 * @param cons the deftype form (canonical, package-resolved spelling)
-	 * @return the folded literal type specifier, or null when nothing was folded here
-	 */
-	@org.jspecify.annotations.Nullable
-	public LispVal foldDeftype(LispCons cons) {
-		LispMacroExpander.expandDeftype(cons, this.closRegistry);
+	private void defineDeftype(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() >= 3 && parts.get(1) instanceof LispSymbol typeName) {
-			// A parameterized deftype is kept whole: a compound specifier headed by it
-			// expands by running the body over that specifier's arguments.
-			String key = ClosRegistry.normalize(typeName.name());
-			if (parts.get(2) instanceof LispCons) {
-				this.parameterizedDeftypes.put(key, cons);
-				this.closRegistry.setDeftypeExpander(this::expandDeftypeSpecifier);
-			}
-			else {
-				this.parameterizedDeftypes.remove(key);
-			}
+		if (parts.size() < 3 || !(parts.get(1) instanceof LispSymbol name)) {
+			return;
 		}
-		if (parts.size() >= 4 && parts.get(1) instanceof LispSymbol nameSym
-				&& this.closRegistry.findDeftype(nameSym.name()) == null) {
-			LispVal quotedStar = consListOf(List.of(ReaderSymbols.QUOTE, new LispSymbol("*")));
-			List<LispVal> bindings = new java.util.ArrayList<>();
-			LispVal cur = parts.get(2);
-			while (cur instanceof LispCons c) {
-				LispVal item = c.car();
-				if (item instanceof LispSymbol p && !p.isLambdaListKeyword()) {
-					bindings.add(consListOf(List.of(p, quotedStar)));
-				}
-				else if (item instanceof LispCons pc && pc.car() instanceof LispSymbol p) {
-					List<LispVal> pcParts = pc.toList();
-					bindings.add(consListOf(List.of(p, pcParts.size() > 1 ? pcParts.get(1) : quotedStar)));
-				}
-				cur = c.cdr();
-			}
-			List<LispVal> body = new java.util.ArrayList<>(parts.subList(3, parts.size()));
-			if (body.size() > 1 && body.get(0) instanceof LispString) {
-				body.remove(0);
-			}
-			List<LispVal> letParts = new java.util.ArrayList<>();
-			letParts.add(new LispSymbol(LispNames.LET_STAR));
-			letParts.add(bindings.isEmpty() ? LispNil.INSTANCE : consListOf(bindings));
-			letParts.addAll(body);
-			try {
-				LispVal spec = withoutDebugger(() -> eval(consListOf(letParts), this.globalEnv));
-				if (spec instanceof LispSymbol || spec instanceof LispCons) {
-					this.closRegistry.registerDeftype(nameSym.name(), spec);
-					return spec;
-				}
-			}
-			catch (RuntimeException bodyNeedsArguments) {
-				// Left unresolved: typep/typecase of the name still errors, as before.
-			}
+		String key = ClosRegistry.normalize(name.name());
+		boolean parameterized = parts.get(2) instanceof LispCons;
+		LispVal literal = parameterized ? null : LispMacroExpander.deftypeExpansion(cons);
+		if (literal != null) {
+			this.parameterizedDeftypes.remove(key);
+			this.closRegistry.registerDeftype(name.name(), literal);
+			return;
 		}
-		return null;
+		UserMacro expander = makeUserMacro(LispNames.DEFTYPE, name, LambdaLists.deftypeAsMacro(parts.get(2)),
+				parts.subList(3, parts.size()), env);
+		if (parameterized) {
+			this.parameterizedDeftypes.put(key, expander);
+			this.closRegistry.setDeftypeExpander(this::expandDeftypeSpecifier);
+		}
+		else {
+			this.parameterizedDeftypes.remove(key);
+		}
+		this.closRegistry.registerDeftype(name.name(), new BareDeftype(expander, name));
+	}
+
+	/**
+	 * Defines a top-level {@code deftype} for the compile paths, which resolve a type
+	 * where they have no evaluator, and expands its bare name.
+	 * @param cons the deftype form (canonical, package-resolved spelling)
+	 * @return the type specifier the bare name stands for, or null where the body
+	 * computes none or the compilers' registry pass reads it from the form itself
+	 */
+	public @Nullable LispVal foldDeftype(LispCons cons) {
+		defineDeftype(cons, this.globalEnv);
+		return LispMacroExpander.deftypeExpansion(cons) == null && cons.toList().get(1) instanceof LispSymbol name
+				? findDeftype(name.name()) : null;
 	}
 
 	/**

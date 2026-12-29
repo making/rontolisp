@@ -9,9 +9,9 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   the same walk when they expand ([clos.md](clos.md)).
 - **Data positions kept verbatim**: quote, declares, `#'name`, call heads, `case`/`typecase` keys,
   `go` tags, `block` names, `tagbody` atom tags, type tails, `eval-when` situations,
-  `macrolet` definitions (closed over apart, below) and `deftype`. `typecase` is walked structurally. Of a `defclass`,
+  `macrolet` definitions (closed over apart, below). `typecase` is walked structurally. Of a `defclass`,
   `define-condition`, `defstruct` or `defgeneric` the forms it evaluates are walked, and of an expander's
-  definition (`defmacro`, `defsetf`, ...) its defaults and body
+  definition (`defmacro`, `defsetf`, `deftype`, ...) its defaults and body
   ([defmacro-backquote.md](defmacro-backquote.md), "An expander sees every scope").
 - **A spec list is no call**: `print-unreadable-object`'s `(object stream ...)` and the lock macros'
   `(mutex)` are expressions element by element, the head included -- a call's walk keeps a head, so

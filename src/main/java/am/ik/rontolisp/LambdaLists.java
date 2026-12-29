@@ -157,6 +157,11 @@ public final class LambdaLists {
 	 */
 	private static final String MISSING_VAR = "__ll_missing";
 
+	/** {@code ('*)}, behind a {@code deftype}'s parameter without an init form. */
+	private static final LispVal STAR_DEFAULT = new LispCons(
+			new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(LispNames.MUL), LispNil.INSTANCE)),
+			LispNil.INSTANCE);
+
 	/** The longest optional tail whose surplus test is spelled as nested {@code cdr}s. */
 	private static final int NESTED_CDR_MAX = 3;
 
@@ -253,6 +258,42 @@ public final class LambdaLists {
 			return lambdaList;
 		}
 		// A dotted tail (destructuring's (a . rest)) is a name.
+		LispVal result = cell;
+		for (int i = out.size() - 1; i >= 0; i--) {
+			result = new LispCons(out.get(i), result);
+		}
+		return result;
+	}
+
+	/**
+	 * A {@code deftype}'s lambda list as the macro lambda list it is but for one rule
+	 * (CLHS 3.4.8): an {@code &optional} or {@code &key} parameter without an init form
+	 * defaults to the symbol {@code *}, one in a nested pattern too.
+	 * @param lambdaList the lambda list
+	 * @return the lambda list with that default written out
+	 */
+	public static LispVal deftypeAsMacro(LispVal lambdaList) {
+		if (!(lambdaList instanceof LispCons)) {
+			return lambdaList;
+		}
+		List<LispVal> out = new ArrayList<>();
+		String section = "";
+		LispVal cell = lambdaList;
+		for (; cell instanceof LispCons c; cell = c.cdr()) {
+			LispVal element = c.car();
+			if (element instanceof LispSymbol keyword && keyword.isLambdaListKeyword()) {
+				section = keyword.name();
+			}
+			else if (LispNames.LAMBDA_OPTIONAL.equals(section) || LispNames.LAMBDA_KEY.equals(section)) {
+				LispVal variable = element instanceof LispCons entry ? entry.car() : element;
+				LispVal rest = element instanceof LispCons entry ? entry.cdr() : LispNil.INSTANCE;
+				element = new LispCons(deftypeAsMacro(variable), rest instanceof LispNil ? STAR_DEFAULT : rest);
+			}
+			else if (!LispNames.LAMBDA_AUX.equals(section)) {
+				element = deftypeAsMacro(element);
+			}
+			out.add(element);
+		}
 		LispVal result = cell;
 		for (int i = out.size() - 1; i >= 0; i--) {
 			result = new LispCons(out.get(i), result);

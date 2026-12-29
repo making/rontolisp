@@ -31982,10 +31982,10 @@ public final class LispMacroExpander {
 	 * {@code prog}/{@code prog*}) are lowered one step first and the expansion is walked;
 	 * every other known form is walked structurally so the compilers' optimized shapes
 	 * survive.</li>
-	 * <li>Definition bodies that do not see the lexical environment ({@code macrolet}
-	 * definitions, {@code deftype}) are kept verbatim. An expander's ({@code defmacro})
-	 * does ({@link ExpanderDefinition}), and of a {@code defclass}, a {@code defstruct}
-	 * or a {@code defgeneric} the forms it evaluates do.</li>
+	 * <li>The definitions of a {@code macrolet} are kept verbatim. An expander's
+	 * ({@code defmacro}, {@code deftype}) sees the lexical environment
+	 * ({@link ExpanderDefinition}), and of a {@code defclass}, a {@code defstruct} or a
+	 * {@code defgeneric} the forms it evaluates do.</li>
 	 * </ul>
 	 *
 	 * The global {@code define-symbol-macro} runs the SAME walk over the forms that
@@ -32203,13 +32203,12 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		switch (head.name()) {
 			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DECLAIM, LispNames.GO,
-					LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE, LispNames.DEFTYPE: {
-				// Data-only shapes, and definition bodies that do not see the lexical
-				// environment: kept verbatim.
+					LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE: {
+				// Data-only shapes: kept verbatim.
 				return form;
 			}
 			case LispNames.DEFMACRO, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_COMPILER_MACRO,
-					LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF: {
+					LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF, LispNames.DEFTYPE: {
 				return substituteSymbolMacroExpander(cons, macros);
 			}
 			case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION: {
@@ -38000,7 +37999,8 @@ public final class LispMacroExpander {
 			if (intervals) {
 				out.addAll(LispReader.readAllFromString(RUNTIME_SUBTYPEP_INTERVAL_SOURCE, Features.INTERPRETER));
 			}
-			out.addAll(runtimeSubtypepArrayDefuns(elementTypeResolver != null));
+			out.addAll(runtimeSubtypepArrayDefuns(elementTypeResolver != null,
+					!closRegistry.deftypeInstances().isEmpty()));
 			out.addAll(0, subtypepDeftypeTableForms(closRegistry));
 			out.addAll(0, subtypepAncestorTableForms(closRegistry, streamNames, quotedOnlyNames));
 		}
@@ -50431,7 +50431,7 @@ public final class LispMacroExpander {
 			case LispNames.MEMBER: {
 				// (member value '(items...)) -- member compares with eql and returns a
 				// truthy tail on a hit.
-				LispVal items = listToCons(parts.subList(1, parts.size()));
+				LispVal items = consList(parts.subList(1, parts.size()));
 				return listToCons(List.of(new LispSymbol(LispNames.MEMBER), value,
 						listToCons(List.of(ReaderSymbols.QUOTE, items))));
 			}
@@ -50959,25 +50959,33 @@ public final class LispMacroExpander {
 	/**
 	 * Like {@link #expandDeftype(LispCons)}, but additionally registers the type name in
 	 * the class registry so it resolves as a type specifier in
-	 * {@code typep}/{@code typecase} and in declaration-driven array emission. Two shapes
-	 * register: a zero-parameter {@code (deftype name () 'spec)} (the literal expansion),
-	 * and an all-{@code &optional} deftype whose DEFAULT expansion the closed pure folder
-	 * below can compute ({@link #defaultedDeftypeExpansion} -- the
-	 * {@code simple-octet-vector} shape). Anything else stays an unresolved specifier,
-	 * exactly as before.
+	 * {@code typep}/{@code typecase} and in declaration-driven array emission, where the
+	 * form itself tells its expansion ({@link #deftypeExpansion}). Anything else stays an
+	 * unresolved specifier, exactly as before.
 	 * @param cons the deftype expression
 	 * @param closRegistry mutated: the deftype expansion is registered
 	 * @return nil
 	 */
 	public static LispVal expandDeftype(LispCons cons, ClosRegistry closRegistry) {
-		LispVal expansion = NestedClassDefinitions.literalTypeExpansion(cons);
-		if (expansion == null) {
-			expansion = defaultedDeftypeExpansion(cons);
-		}
+		LispVal expansion = deftypeExpansion(cons);
 		if (expansion != null && cons.toList().get(1) instanceof LispSymbol nameSym) {
 			closRegistry.registerDeftype(nameSym.name(), expansion);
 		}
 		return LispNil.INSTANCE;
+	}
+
+	/**
+	 * The type specifier the bare name of a {@code deftype} stands for, where the form
+	 * tells it without an evaluator. Two shapes do: a zero-parameter
+	 * {@code (deftype name () 'spec)}, and an all-{@code &optional} deftype whose DEFAULT
+	 * expansion the closed pure folder below can compute
+	 * ({@link #defaultedDeftypeExpansion} -- the {@code simple-octet-vector} shape).
+	 * @param cons the deftype expression
+	 * @return the type specifier, or null
+	 */
+	public static @Nullable LispVal deftypeExpansion(LispCons cons) {
+		LispVal literal = NestedClassDefinitions.literalTypeExpansion(cons);
+		return literal != null ? literal : defaultedDeftypeExpansion(cons);
 	}
 
 	/**
@@ -55836,10 +55844,11 @@ public final class LispMacroExpander {
 						}
 					});
 				case LispNames.RESTART_CASE -> optionsOfLocal(form, parts);
-				// What the interpreter runs holds one here; the walk ahead of a compiler
-				// took it.
-				case LispNames.DEFMACRO -> ExpanderDefinition.of(form) instanceof ExpanderDefinition definition
-						? inheriting(form, definition.mapCode(this::walk)) : form;
+				// What the interpreter runs holds a defmacro here; the walk ahead of a
+				// compiler took it.
+				case LispNames.DEFMACRO, LispNames.DEFTYPE ->
+					ExpanderDefinition.of(form) instanceof ExpanderDefinition definition
+							? inheriting(form, definition.mapCode(this::walk)) : form;
 				default -> parts.size() > 1 && uiopModification(form) instanceof LispCons modification
 						&& isLocalPlace(parts.get(1)) ? walk(expandModify(modification)) : null;
 			};
@@ -59806,8 +59815,9 @@ public final class LispMacroExpander {
 	 * <li>{@code (not ...)}/{@code (member ...)}/{@code (eql ...)}/{@code (satisfies ...)}
 	 * stay unknown ({@link #OPAQUE_COMPOUND_TYPE_HEADS}): none of them relates to its
 	 * head by inclusion. Two enumerations compare by their elements, ahead of this.
-	 * <li>Two array specifiers compare by their parts ({@link ArrayTypeShape}), and a
-	 * {@code deftype} name against a compound is its expansion against it:
+	 * <li>Two array specifiers compare by their parts ({@link ArrayTypeShape}), a
+	 * {@code deftype} name against a compound is its expansion against it, and a compound
+	 * headed by a {@code deftype} is its expansion against anything:
 	 * {@link #RUNTIME_SUBTYPEP_ARRAY_SOURCE}, ahead of the mirror above.
 	 * <li>{@code (complex Y)} as the super admits only a {@code (complex X)} sub with
 	 * {@code X} a subtype of {@code Y} (a missing or {@code *} part is the whole complex
@@ -59825,13 +59835,14 @@ public final class LispMacroExpander {
 
 	/**
 	 * {@link #subtypep(LispVal, LispVal, ClosRegistry)} with the {@code deftype} names
-	 * being expanded on the current path. A name already on the path is CIRCULAR --
+	 * and compounds being expanded on the current path. One already on it is CIRCULAR --
 	 * postmodern's {@code (deftype tsvector () 'tsvector)} names itself, and
 	 * {@code (deftype a () '(or b integer))} beside {@code (deftype b () '(or a string))}
 	 * closes a loop through a compound -- so it is not expanded again and answers as an
 	 * unknown type name: nil, except against itself. Unguarded, one such name overflowed
 	 * the stack of every compile that builds the runtime subtypep table, because the
-	 * table asks about every registered name.
+	 * table asks about every registered name. Each side has a path of its own: one side's
+	 * expansion may name what the other expanded.
 	 */
 	private static boolean subtypep(LispVal subV, LispVal superV, ClosRegistry closRegistry,
 			java.util.Set<String> expanding) {
@@ -59849,6 +59860,15 @@ public final class LispMacroExpander {
 			// below decide nothing about a RESTRICTING compound super.
 			return true;
 		}
+		// A compound headed by a deftype is what its body answers over the arguments.
+		if (subV instanceof LispCons
+				&& deftypeOnPath(subV, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
+			return subtypep(expansion, superV, closRegistry, withDeftypeOnPath(expanding, subV, SUB_SIDE));
+		}
+		if (superV instanceof LispCons
+				&& deftypeOnPath(superV, SUPER_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
+			return subtypep(subV, expansion, closRegistry, withDeftypeOnPath(expanding, superV, SUPER_SIDE));
+		}
 		if (subV instanceof LispCons || superV instanceof LispCons) {
 			// Two INTEGER INTERVALS -- (unsigned-byte n), (signed-byte n), (integer lo
 			// hi), (mod n) and the names bit / unsigned-byte / signed-byte / integer --
@@ -59863,9 +59883,9 @@ public final class LispMacroExpander {
 				return superRange.contains(subRange);
 			}
 			// A deftype against a compound is its expansion against it.
-			if (superV instanceof LispSymbol name
-					&& deftypeOnPath(name, closRegistry, expanding) instanceof LispVal expansion) {
-				return subtypep(subV, expansion, closRegistry, withDeftypeOnPath(expanding, name));
+			if (superV instanceof LispSymbol
+					&& deftypeOnPath(superV, SUPER_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
+				return subtypep(subV, expansion, closRegistry, withDeftypeOnPath(expanding, superV, SUPER_SIDE));
 			}
 			// Two enumerations decide by their elements.
 			List<LispVal> subMembers = memberElements(subV);
@@ -59944,11 +59964,10 @@ public final class LispMacroExpander {
 				return complexSubtypep(subV, supCons, closRegistry, expanding);
 			}
 			// A deftype is its expansion against it, once the branches of an (or ...)
-			// have
-			// had the deftype's own name to meet.
-			return subV instanceof LispSymbol name
-					&& deftypeOnPath(name, closRegistry, expanding) instanceof LispVal expansion
-					&& subtypep(expansion, superV, closRegistry, withDeftypeOnPath(expanding, name));
+			// have had the deftype's own name to meet.
+			return subV instanceof LispSymbol
+					&& deftypeOnPath(subV, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion
+					&& subtypep(expansion, superV, closRegistry, withDeftypeOnPath(expanding, subV, SUB_SIDE));
 		}
 		if (subV instanceof LispCons subCons) {
 			String subHead = compoundTypeHead(subCons);
@@ -59997,15 +60016,30 @@ public final class LispMacroExpander {
 		});
 	}
 
-	/** A deftype's expansion, null for any other name or one being expanded. */
-	private static @Nullable LispVal deftypeOnPath(LispSymbol name, ClosRegistry closRegistry,
+	/**
+	 * The expansion of a deftype, by its name or a compound it heads; null for any other
+	 * type and for one being expanded on that side. A body may answer its own type over
+	 * new arguments each time, so the path is bounded for the compounds.
+	 */
+	private static @Nullable LispVal deftypeOnPath(LispVal type, String side, ClosRegistry closRegistry,
 			java.util.Set<String> expanding) {
-		return expanding.contains(ClosRegistry.normalize(name.name())) ? null : closRegistry.findDeftype(name.name());
+		LispVal expansion = type instanceof LispSymbol name ? closRegistry.findDeftype(name.name())
+				: type instanceof LispCons compound && expanding.size() < ELEMENT_TYPE_ALIAS_HOPS
+						? closRegistry.expandDeftypeSpecifier(compound) : null;
+		return expansion == null || expanding.contains(side + deftypeKey(type)) ? null : expansion;
 	}
 
-	private static java.util.Set<String> withDeftypeOnPath(java.util.Set<String> expanding, LispSymbol name) {
+	private static final String SUB_SIDE = "<";
+
+	private static final String SUPER_SIDE = ">";
+
+	private static String deftypeKey(LispVal type) {
+		return type instanceof LispSymbol name ? ClosRegistry.normalize(name.name()) : type.print();
+	}
+
+	private static java.util.Set<String> withDeftypeOnPath(java.util.Set<String> expanding, LispVal type, String side) {
 		java.util.Set<String> deeper = new java.util.HashSet<>(expanding);
-		deeper.add(ClosRegistry.normalize(name.name()));
+		deeper.add(side + deftypeKey(type));
 		return deeper;
 	}
 
@@ -60022,13 +60056,12 @@ public final class LispMacroExpander {
 				? parts.subList(1, parts.size()) : null;
 	}
 
-	/** What a deftype name stands for, through a chain of them; anything else itself. */
+	/** What a deftype stands for, through a chain of them; anything else itself. */
 	private static LispVal withoutDeftype(LispVal spec, ClosRegistry closRegistry) {
 		java.util.Set<String> expanding = java.util.Set.of();
 		LispVal current = spec;
-		while (current instanceof LispSymbol name
-				&& deftypeOnPath(name, closRegistry, expanding) instanceof LispVal expansion) {
-			expanding = withDeftypeOnPath(expanding, name);
+		while (deftypeOnPath(current, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
+			expanding = withDeftypeOnPath(expanding, current, SUB_SIDE);
 			current = expansion;
 		}
 		return current;
@@ -60068,26 +60101,24 @@ public final class LispMacroExpander {
 		}
 		// A user deftype on either side resolves to its expansion and re-tests.
 		// A name already being expanded on this path is circular and stays unexpanded.
-		String subKey = sub.key();
-		String supKey = sup.key();
-		LispVal subExpansion = expanding.contains(subKey) ? null : sub.deftype();
-		LispVal supExpansion = expanding.contains(supKey) ? null : sup.deftype();
+		LispVal subExpansion = sub.deftype() == null || expanding.contains(SUB_SIDE + sub.key()) ? null : sub.deftype();
+		LispVal supExpansion = sup.deftype() == null || expanding.contains(SUPER_SIDE + sup.key()) ? null
+				: sup.deftype();
 		if (subExpansion != null && supExpansion != null) {
 			// The super alone first: a branch of its expansion may name the sub, which
 			// serapeum's key-designator does of function-name.
-			java.util.Set<String> withSuper = new java.util.HashSet<>(expanding);
-			withSuper.add(supKey);
-			if (subtypep(sub.symbol, supExpansion, closRegistry, withSuper)) {
+			if (subtypep(sub.symbol, supExpansion, closRegistry,
+					withDeftypeOnPath(expanding, sup.symbol, SUPER_SIDE))) {
 				return true;
 			}
 		}
 		if (subExpansion != null || supExpansion != null) {
-			java.util.Set<String> deeper = new java.util.HashSet<>(expanding);
+			java.util.Set<String> deeper = expanding;
 			if (subExpansion != null) {
-				deeper.add(subKey);
+				deeper = withDeftypeOnPath(deeper, sub.symbol, SUB_SIDE);
 			}
 			if (supExpansion != null) {
-				deeper.add(supKey);
+				deeper = withDeftypeOnPath(deeper, sup.symbol, SUPER_SIDE);
 			}
 			return subtypep(subExpansion != null ? subExpansion : sub.symbol,
 					supExpansion != null ? supExpansion : sup.symbol, closRegistry, deeper);
@@ -60908,7 +60939,9 @@ public final class LispMacroExpander {
 	 * the dimensions {@code :any} for any rank. {@code %sta-element} is a placeholder
 	 * {@link #runtimeSubtypepArrayDefuns} substitutes. The rule ahead of it is the same
 	 * method's over a deftype against a compound ({@code %subtypep-deftypes%}) and two
-	 * enumerations. Change the two together.
+	 * enumerations. {@code %str-deftype-a}, {@code %str-deftype-b} and
+	 * {@code %stw-deftype} are placeholders too, for the look-ups in that table. Change
+	 * the two together.
 	 */
 	private static final String RUNTIME_SUBTYPEP_ARRAY_SOURCE = """
 			(defun %subtypep-array-element (%ste-e)
@@ -61003,8 +61036,7 @@ public final class LispMacroExpander {
 			       (or (eq (car %stq-s) 'member)
 			           (and (eq (car %stq-s) 'eql) (consp (cdr %stq-s)) (null (cdr (cdr %stq-s)))))))
 			(defun %subtypep-parts-rule (%str-a %str-b)
-			  (let ((%str-xb (if (consp %str-a) (assoc %str-b %subtypep-deftypes%) nil))
-			        (%str-xa (if (consp %str-b) (assoc %str-a %subtypep-deftypes%) nil)))
+			  (let ((%str-xb %str-deftype-b) (%str-xa %str-deftype-a))
 			    (cond
 			      (%str-xb (%subtypep-runtime %str-a (cdr %str-xb)))
 			      (%str-xa (%subtypep-runtime (cdr %str-xa) %str-b))
@@ -61025,7 +61057,7 @@ public final class LispMacroExpander {
 			                       %str-b))
 			                     (t :none)))))))))
 			(defun %subtypep-without-deftype (%stw-s)
-			  (let ((%stw-x (assoc %stw-s %subtypep-deftypes%)))
+			  (let ((%stw-x %stw-deftype))
 			    (if %stw-x (%subtypep-without-deftype (cdr %stw-x)) %stw-s)))
 			(defun %subtypep-parts-pair-p (%stp-a %stp-b)
 			  (let ((%stp-sa (%subtypep-without-deftype %stp-a))
@@ -61039,15 +61071,38 @@ public final class LispMacroExpander {
 	/**
 	 * The defuns of {@link #RUNTIME_SUBTYPEP_ARRAY_SOURCE}, an array specifier's element
 	 * type read through {@link #elementTypeAliasDefun} where the program has it.
+	 * @param resolvesElementTypes whether the program has it
+	 * @param compoundKeys whether the {@code %subtypep-deftypes%} table holds compound
+	 * specifiers, which stand for their expansions against a name too
 	 */
-	private static List<LispVal> runtimeSubtypepArrayDefuns(boolean resolvesElementTypes) {
+	private static List<LispVal> runtimeSubtypepArrayDefuns(boolean resolvesElementTypes, boolean compoundKeys) {
 		LispVal written = callOf(LispNames.CAR, new LispSymbol("%STA-R"));
-		LispVal element = resolvesElementTypes ? mvCall(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, written) : written;
+		LispSymbol a = new LispSymbol("%STR-A");
+		LispSymbol b = new LispSymbol("%STR-B");
+		java.util.Map<String, LispVal> parts = java.util.Map.of("%STA-ELEMENT",
+				resolvesElementTypes ? mvCall(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, written) : written,
+				"%STR-DEFTYPE-A", subtypepDeftypeOf(a, b, compoundKeys), "%STR-DEFTYPE-B",
+				subtypepDeftypeOf(b, a, compoundKeys), "%STW-DEFTYPE",
+				subtypepDeftypeOf(new LispSymbol("%STW-S"), null, compoundKeys));
 		return LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER)
 			.stream()
-			.map(defun -> substituteSymbols(defun, java.util.Map.of("%STA-ELEMENT", element)))
+			.map(defun -> substituteSymbols(defun, parts))
 			.toList();
 	}
+
+	// The entry a specifier has in %subtypep-deftypes%: a name's asked for against a
+	// compound alone, where there is another side.
+	private static LispVal subtypepDeftypeOf(LispSymbol type, @Nullable LispSymbol against, boolean compoundKeys) {
+		LispSymbol table = new LispSymbol(SUBTYPEP_DEFTYPE_TABLE);
+		if (compoundKeys) {
+			return listToCons(List.of(new LispSymbol(LispNames.ASSOC), type, table, new LispSymbol(":TEST"),
+					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.EQUAL)))));
+		}
+		LispVal entry = mvCall(LispNames.ASSOC, type, table);
+		return against == null ? entry : makeIf(mvCall(LispNames.CONSP, against), entry, LispNil.INSTANCE);
+	}
+
+	private static final String SUBTYPEP_DEFTYPE_TABLE = "%SUBTYPEP-DEFTYPES%";
 
 	/**
 	 * The runtime twin of {@link #subtypep}'s INTEGER INTERVAL rule
@@ -63743,8 +63798,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * The {@code %subtypep-deftypes%} table a run-time {@code subtypep} expands a deftype
-	 * against a compound by: every name but one whose expansion reaches it again, which
-	 * {@link #subtypep} stops at and a table walk would not.
+	 * by: every name and every recorded compound but one whose expansion reaches it
+	 * again, which {@link #subtypep} stops at and a table walk would not.
 	 */
 	private static List<LispVal> subtypepDeftypeTableForms(ClosRegistry closRegistry) {
 		List<LispVal> entries = new java.util.ArrayList<>();
@@ -63755,23 +63810,27 @@ public final class LispMacroExpander {
 				entries.add(new LispCons(new LispSymbol(deftype), expansion));
 			}
 		}
+		for (ClosRegistry.DeftypeInstance instance : closRegistry.deftypeInstances()) {
+			if (!reachesDeftype(instance.expansion(), deftypeKey(instance.specifier()), closRegistry,
+					new java.util.HashSet<>())) {
+				entries.add(new LispCons(instance.specifier(), instance.expansion()));
+			}
+		}
 		return entries.isEmpty() ? List.of(listToCons(
-				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol("%SUBTYPEP-DEFTYPES%"), LispNil.INSTANCE)))
-				: chunkedTableForms("%SUBTYPEP-DEFTYPES%", entries);
+				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(SUBTYPEP_DEFTYPE_TABLE), LispNil.INSTANCE)))
+				: chunkedTableForms(SUBTYPEP_DEFTYPE_TABLE, entries);
 	}
 
 	private static boolean reachesDeftype(LispVal spec, String deftype, ClosRegistry closRegistry,
 			java.util.Set<String> seen) {
-		if (spec instanceof LispCons cons) {
-			return reachesDeftype(cons.car(), deftype, closRegistry, seen)
-					|| reachesDeftype(cons.cdr(), deftype, closRegistry, seen);
+		if (deftypeOnPath(spec, SUB_SIDE, closRegistry, java.util.Set.of()) instanceof LispVal expansion) {
+			String key = deftypeKey(spec);
+			if (key.equals(deftype) || (seen.add(key) && reachesDeftype(expansion, deftype, closRegistry, seen))) {
+				return true;
+			}
 		}
-		if (!(spec instanceof LispSymbol name)
-				|| !(closRegistry.findDeftype(name.name()) instanceof LispVal expansion)) {
-			return false;
-		}
-		String key = ClosRegistry.normalize(name.name());
-		return key.equals(deftype) || (seen.add(key) && reachesDeftype(expansion, deftype, closRegistry, seen));
+		return spec instanceof LispCons cons && (reachesDeftype(cons.car(), deftype, closRegistry, seen)
+				|| reachesDeftype(cons.cdr(), deftype, closRegistry, seen));
 	}
 
 	/**

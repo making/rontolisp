@@ -3532,21 +3532,21 @@ public final class ClosRegistry {
 	private final Map<String, LispInstance> outdatedMetaobjects = new java.util.HashMap<>();
 
 	/**
-	 * User {@code deftype} name (normalized) to its expansion -- the literal type
-	 * specifier a zero-parameter {@code (deftype name () 'spec)} defines. Consulted by
-	 * the shared type-test builder so {@code typep}/{@code typecase} resolve a
-	 * user-defined type name (single- and double-colon spellings match, like
+	 * User {@code deftype} name (normalized) to the type specifier the bare name stands
+	 * for. Consulted by the shared type-test builder so {@code typep}/{@code typecase}
+	 * resolve a user-defined type name (single- and double-colon spellings match, like
 	 * {@link #findStructTag}).
 	 */
 	private final Map<String, Deftype> deftypes = new LinkedHashMap<>();
 
 	/**
-	 * A zero-parameter {@code deftype}.
+	 * A {@code deftype}'s bare name.
 	 *
 	 * @param name the name as spelled in the deftype, which is its symbol's
-	 * @param expansion the literal type specifier it expands to
+	 * @param expansion answers the type specifier it stands for, or null where the
+	 * definition computes none
 	 */
-	private record Deftype(String name, LispVal expansion) {
+	private record Deftype(String name, java.util.function.Supplier<@Nullable LispVal> expansion) {
 	}
 
 	/**
@@ -3750,6 +3750,16 @@ public final class ClosRegistry {
 	 * @param expansion the literal type specifier the name expands to
 	 */
 	public void registerDeftype(String name, LispVal expansion) {
+		registerDeftype(name, () -> expansion);
+	}
+
+	/**
+	 * Registers a {@code deftype} whose body computes the type specifier.
+	 * @param name the type name as spelled in the deftype
+	 * @param expansion answers the specifier the bare name stands for each time it is
+	 * asked for, or null where the body computes none
+	 */
+	public void registerDeftype(String name, java.util.function.Supplier<@Nullable LispVal> expansion) {
 		this.deftypes.put(normalize(name), new Deftype(name, expansion));
 	}
 
@@ -3799,7 +3809,7 @@ public final class ClosRegistry {
 	 */
 	@Nullable public LispVal findDeftype(String name) {
 		Deftype found = this.deftypes.get(normalize(name));
-		return found == null ? null : found.expansion();
+		return found == null ? null : found.expansion().get();
 	}
 
 	/**
