@@ -99,6 +99,12 @@ half of every accelerated primitive (`.kb/vec.md`, "The E2E `--simd` axis").
 
 The dearest command is the corpus's compile to wasm. 2026-12-29: 100 s on CI's Linux runner, 184 s
 on its macOS one, 254 s on 4 processors of the development machine beside `FetchSpecE2eTest`.
+One corpus (`ec05f5ea62`'s) on 4 processors, `-Xmx2g`, wall / CPU s by CI's binaries: 58 / 80 on
+2026-12-22, 132 / 206 on 12-29, the size passes made between them running at every level. By two binaries
+built alike, without a profile, beside other work, four runs before and three after their work was cut
+(2026-12-30): 153 to 201 / 224 to 292 -> 98 to 110 / 181 to 191. What is left over 12-22 grows with the module
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "What the passes cost on a large
+module").
 
 A leg's cost is dominated by a few cases, not the corpus as a whole: `runtime-package-api`
 once owned most of every compiled leg (a quadratic dedup in the package walk, since fixed --

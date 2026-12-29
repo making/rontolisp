@@ -2,8 +2,11 @@ package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -30,6 +33,11 @@ import org.jspecify.annotations.Nullable;
  * ({@link WasmLocalSink}, {@link WasmFrameEnds}). A body is changed where it is shorter
  * by that, and the module takes on a type for such a frame where the bodies save more
  * than its bytes.
+ * <p>
+ * A store is moved, the body written and shortened, and the change kept where that is
+ * shorter, one store after the other. That is as many times the body as it has such
+ * stores: in a long one what reads the local later ({@link WasmLocalFlow}) tells which
+ * stores make it shorter, and all of those move at once.
  */
 public final class WasmFrameParams {
 
@@ -40,22 +48,61 @@ public final class WasmFrameParams {
 	private static final int SEC_CODE = 10;
 
 	/**
-	 * A store and the frame that may take its value.
+	 * The bytes of a long body: up to them trying each store costs no more than asking.
+	 */
+	private static final int LONG = 10_000;
+
+	/**
+	 * A store and the frame that is to take its value.
 	 *
-	 * @param frame the frame's number, in the order the body opens them
-	 * @param store where the store stands in the list the frame stands in
-	 * @param local the local
+	 * @param nodes the list both stand in
+	 * @param store the store
+	 * @param from where it stands there
+	 * @param frame the frame
+	 * @param to where that does
 	 * @param type the type the frame has then
 	 * @param saves the bytes that saves as far as the loads tell
 	 */
-	private record Entry(int frame, int store, int local, FuncType type, int saves) {
+	private record Entry(List<Node> nodes, Node store, int from, Frame frame, int to, FuncType type, int saves) {
+
+		/** The lists the value stands in: this one, then the arms of the frame. */
+		List<List<Node>> lists() {
+			List<List<Node>> lists = new ArrayList<>(this.frame.arms());
+			lists.add(this.nodes);
+			return lists;
+		}
+
+		/**
+		 * Whether this value and another one stand on the operand stack as both frames
+		 * want them: one behind the other, or one over the other.
+		 */
+		boolean beside(Entry other) {
+			if (this.nodes != other.nodes) {
+				return under(other) && other.under(this);
+			}
+			Entry first = this.from < other.from ? this : other;
+			Entry second = first == this ? other : this;
+			return first.to < second.from || second.to < first.to;
+		}
+
+		// Whether another value is not over this one where an arm loads this one first.
+		private boolean under(Entry other) {
+			for (List<Node> arm : this.frame.arms()) {
+				if (arm == other.nodes) {
+					int load = WasmFrameStores.first(arm, (int) this.store.in.a, this.frame);
+					return load < other.from || other.to < load;
+				}
+			}
+			return true;
+		}
+
 	}
 
 	/**
 	 * A body some frames of which take a value.
 	 *
 	 * @param entry the code entry
-	 * @param saved what the frames of each type save
+	 * @param saved what the frames of each type save, those of the module's under one
 	 */
 	private record Body(byte[] entry, Map<FuncType, Integer> saved) {
 	}
@@ -80,6 +127,11 @@ public final class WasmFrameParams {
 			this.added = added == null ? new ArrayList<>() : List.copyOf(added);
 			this.open = added == null;
 			this.context = with(module, this.added);
+		}
+
+		/** Whether the module has the type. */
+		boolean known(FuncType type) {
+			return this.index.containsKey(type);
 		}
 
 		@Nullable Integer index(FuncType type) {
@@ -110,19 +162,30 @@ public final class WasmFrameParams {
 
 	}
 
-	/** The types of the body's locals, and how often it loads each. */
-	private final List<ValType> locals;
+	private final WasmBodyTree tree;
 
+	private final Types types;
+
+	/** How often the body loads each local. */
 	private final int[] loads;
+
+	/** By frame, the index of the instruction a branch to it goes on at. */
+	private final Map<Frame, Integer> goes = new HashMap<>();
 
 	private final List<Entry> found = new ArrayList<>();
 
-	private int frames;
+	/**
+	 * What of the locals is read later; null as long as nothing has asked, and where
+	 * telling so takes more than {@link WasmLocalFlow#MAX_BITS}.
+	 */
+	private WasmLocalFlow.@Nullable Live live;
 
-	private WasmFrameParams(WasmBodyTree tree) {
-		this.locals = tree.locals;
-		this.loads = new int[tree.locals.size()];
-		count(tree.root.body);
+	private boolean asked;
+
+	private WasmFrameParams(WasmBodyTree tree, Types types) {
+		this.tree = tree;
+		this.types = types;
+		this.loads = WasmFrameStores.loads(tree);
 	}
 
 	/**
@@ -227,27 +290,35 @@ public final class WasmFrameParams {
 			}
 			tree = Objects.requireNonNull(read(body.entry(), type, types.context));
 		}
-		// Then the stores, one change after the other as long as one makes the body
-		// shorter.
-		boolean next = true;
-		while (next) {
-			next = false;
-			for (Entry e : find(tree)) {
-				Integer index = types.index(e.type());
-				if (index == null) {
-					continue;
-				}
-				tree = Objects.requireNonNull(read(body.entry(), type, types.context));
-				take(tree.root.body, e, index, new int[1]);
-				byte[] shorter = shortened(tree, type, types);
-				if (shorter.length < body.entry().length) {
-					body.saved().merge(e.type(), body.entry().length - shorter.length, Integer::sum);
-					body = new Body(shorter, body.saved());
-					tree = Objects.requireNonNull(read(shorter, type, types.context));
-					next = true;
-					break;
-				}
+		// Then the stores, as long as one makes the body shorter.
+		boolean atOnce = body.entry().length > LONG;
+		List<Entry> found = new WasmFrameParams(tree, types).find(atOnce);
+		for (int next = 0; next < found.size();) {
+			if (atOnce) {
+				found.forEach(e -> take(e, types));
 			}
+			else if (types.index(found.get(next).type()) != null) {
+				take(found.get(next), types);
+			}
+			else {
+				next++;
+				continue;
+			}
+			byte[] shorter = shortened(tree, type, types);
+			int saved = body.entry().length - shorter.length;
+			if (saved > 0) {
+				body.saved().merge(found.get(next).type(), saved, Integer::sum);
+				body = new Body(shorter, body.saved());
+				next = 0;
+			}
+			else if (atOnce) {
+				break;
+			}
+			else {
+				next++;
+			}
+			tree = Objects.requireNonNull(read(body.entry(), type, types.context));
+			found = new WasmFrameParams(tree, types).find(atOnce);
 		}
 		return body;
 	}
@@ -269,23 +340,33 @@ public final class WasmFrameParams {
 		}
 	}
 
-	// The stores to try, the one that saves the most first.
-	private static List<Entry> find(WasmBodyTree tree) {
-		WasmFrameParams walk = new WasmFrameParams(tree);
-		walk.find(tree.root.body, false);
-		walk.found.sort(Comparator.comparingInt(Entry::saves).reversed());
-		return walk.found;
+	// The stores to try, the one that saves the most first, or to move at once.
+	private List<Entry> find(boolean atOnce) {
+		find(this.tree.root.body, false);
+		this.found.sort(Comparator.comparingInt(Entry::saves).reversed());
+		return atOnce ? together() : this.found;
 	}
 
-	private void count(List<Node> nodes) {
-		for (Node node : nodes) {
-			if (node.frame != null) {
-				node.frame.arms().forEach(this::count);
-			}
-			else if (node.is(Instruction.GET_LOCAL)) {
-				this.loads[(int) node.in.a]++;
+	// The stores that make the body shorter, but for those one that saves more leaves no
+	// place. Of a type the module lacks only those of that one, to tell what it saves.
+	private List<Entry> together() {
+		Map<List<Node>, List<Entry>> taken = new IdentityHashMap<>();
+		List<Entry> moves = new ArrayList<>();
+		for (Entry entry : this.found) {
+			if (pays(entry) && entry.lists()
+				.stream()
+				.flatMap(list -> taken.getOrDefault(list, List.of()).stream())
+				.allMatch(entry::beside)) {
+				entry.lists().forEach(list -> taken.computeIfAbsent(list, l -> new ArrayList<>()).add(entry));
+				moves.add(entry);
 			}
 		}
+		if (!moves.isEmpty()) {
+			FuncType first = moves.get(0).type();
+			boolean known = this.types.known(first);
+			moves.removeIf(e -> known ? !this.types.known(e.type()) : !e.type().equals(first));
+		}
+		return moves;
 	}
 
 	private void find(List<Node> nodes, boolean guarded) {
@@ -295,67 +376,145 @@ public final class WasmFrameParams {
 			if (frame == null) {
 				continue;
 			}
-			int number = this.frames++;
+			this.goes.put(frame, frame.op == Instruction.LOOP ? opener(node) : node.in.match);
 			frame.arms().forEach(arm -> find(arm, guarded || frame.op == Instruction.TRY_TABLE));
 			if (node.before != WasmBodyTree.UNREACHABLE && frame.op != Instruction.LOOP && frame.params.isEmpty()) {
-				WasmFrameStores.of(nodes, i, frame.base, guarded)
-					.forEach((local, store) -> add(frame, number, store, local));
+				for (int store : WasmFrameStores.of(nodes, i, frame.base, guarded).values()) {
+					Entry entry = entry(nodes, store, i, frame);
+					if (entry != null) {
+						this.found.add(entry);
+					}
+				}
 			}
 		}
 	}
 
-	private void add(Frame frame, int number, int store, int local) {
-		ValType type = this.locals.get(local);
+	// The store and the frame, null where the loads say that it saves nothing.
+	private @Nullable Entry entry(List<Node> nodes, int store, int at, Frame frame) {
+		int local = (int) nodes.get(store).in.a;
+		ValType type = this.tree.locals.get(local);
 		int inside = frame.arms().stream().mapToInt(arm -> WasmFrameStores.loads(arm, local)).sum();
 		if (type.isRef() && !type.nullable() && inside != this.loads[local]) {
 			// Validation asks for a store in front of a load, which one in a frame is not
 			// for what stands behind it.
-			return;
+			return null;
 		}
 		int access = local < 128 ? 2 : 3;
 		int saves = access;
 		boolean first = false;
 		for (List<Node> arm : frame.arms()) {
 			int loads = WasmFrameStores.loads(arm, local);
-			if (WasmFrameStores.first(arm, local, frame)) {
+			if (WasmFrameStores.first(arm, local, frame) >= 0) {
 				first = true;
 				saves += loads == 1 ? access : 0;
 			}
 			else {
-				saves -= loads > 0 ? access : arm.isEmpty() || !arm.get(arm.size() - 1).transfers() ? 1 : 0;
+				saves -= loads > 0 ? access : dropped(arm);
 			}
 		}
 		if (frame.op == Instruction.IF && frame.other == null) {
 			saves -= 2; // an `else` and a `drop`
 		}
-		if (first && saves > 0) {
-			this.found.add(new Entry(number, store, local, new FuncType(List.of(type), frame.results), saves));
-		}
+		FuncType wanted = new FuncType(List.of(type), frame.results);
+		return first && saves > 0 ? new Entry(nodes, nodes.get(store), store, frame, at, wanted, saves) : null;
 	}
 
-	// Moves the store. Answers whether the frame stands in the list or in a frame there.
-	private static boolean take(List<Node> nodes, Entry entry, int type, int[] number) {
-		for (Node node : nodes) {
-			Frame frame = node.frame;
-			if (frame == null) {
-				continue;
+	// The bytes of a `drop` an arm has for a value nothing in it reads.
+	private static int dropped(List<Node> arm) {
+		return arm.isEmpty() || !arm.get(arm.size() - 1).transfers() ? 1 : 0;
+	}
+
+	// Whether the body is shorter by it: by the store, and by the load an arm begins with
+	// where nothing else reads what it loads; less a store in each arm behind which
+	// something else than that load reads the local, a `drop` in one where nothing does,
+	// and the bytes of the type.
+	private boolean pays(Entry entry) {
+		Integer type = this.types.index(entry.type());
+		if (type == null || !tells()) {
+			return false;
+		}
+		Node node = entry.nodes().get(entry.to());
+		Frame frame = entry.frame();
+		int local = (int) entry.store().in.a;
+		int access = local < 128 ? 2 : 3;
+		int saved = access + frame.typeSize() - WasmSections.sizeS(type);
+		int start = opener(node) + 1;
+		for (List<Node> arm : frame.arms()) {
+			int load = WasmFrameStores.first(arm, local, frame);
+			if (load >= 0) {
+				saved += readBeside(arm, start, load, local) ? 0 : access;
 			}
-			if (number[0]++ == entry.frame()) {
-				if (frame.op == Instruction.IF && frame.other == null) {
-					frame.other = new ArrayList<>();
-				}
-				frame.arms().forEach(arm -> arm.add(0, Node.of(Instruction.SET_LOCAL, entry.local())));
-				frame.takes(entry.type().params(), type);
-				nodes.remove(entry.store());
+			else {
+				saved -= read(start, local) ? access : dropped(arm);
+			}
+			start = node.in.elseIndex + 1;
+		}
+		if (frame.op == Instruction.IF && frame.other == null) {
+			saved -= 1 + (read(node.in.match, local) ? access : 1);
+		}
+		return saved > 0;
+	}
+
+	private int opener(Node frame) {
+		return this.tree.code.get(frame.in.match).match;
+	}
+
+	// Finds what of the locals is read later. Answers whether that is told.
+	private boolean tells() {
+		if (!this.asked) {
+			this.asked = true;
+			WasmLocalFlow flow = new WasmLocalFlow(this.tree.code);
+			int locals = this.tree.locals.size();
+			this.live = (long) flow.nodes() * locals > WasmLocalFlow.MAX_BITS ? null : flow.live(locals);
+		}
+		return this.live != null;
+	}
+
+	// Whether a path from the instruction reads the local before it stores it.
+	private boolean read(int at, int local) {
+		return Objects.requireNonNull(this.live).read()[at].get(local);
+	}
+
+	// Whether a path from the start of an arm reads the local before it stores it other
+	// than by the load at `load`: behind that, or where what stands in front of it leaves
+	// for or throws to.
+	private boolean readBeside(List<Node> arm, int start, int load, int local) {
+		int at = start;
+		for (Node node : arm.subList(0, load)) {
+			BitSet caught = Objects.requireNonNull(this.live).caught()[at];
+			if (leaves(node, new HashSet<>(), local)
+					|| caught != null && caught.get(local) && WasmFrameStores.calls(node)) {
 				return true;
 			}
-			for (List<Node> arm : frame.arms()) {
-				if (take(arm, entry, type, number)) {
-					return true;
-				}
+			at = node.frame == null ? at + 1 : node.in.match + 1;
+		}
+		return read(at + 1, local);
+	}
+
+	// Whether the node may go on elsewhere than behind it, where the local is read.
+	private boolean leaves(Node node, Set<Frame> inside, int local) {
+		Frame frame = node.frame;
+		if (frame != null) {
+			inside.add(frame);
+		}
+		for (Frame target : frame == null ? node.targets : frame.landings) {
+			if (target != this.tree.root && !inside.contains(target)
+					&& read(Objects.requireNonNull(this.goes.get(target)), local)) {
+				return true;
 			}
 		}
-		return false;
+		return frame != null && frame.arms().stream().flatMap(List::stream).anyMatch(n -> leaves(n, inside, local));
+	}
+
+	// Has the frame's arms store the value.
+	private static void take(Entry entry, Types types) {
+		Frame frame = entry.frame();
+		if (frame.op == Instruction.IF && frame.other == null) {
+			frame.other = new ArrayList<>();
+		}
+		frame.arms().forEach(arm -> arm.add(0, Node.of(Instruction.SET_LOCAL, (int) entry.store().in.a)));
+		frame.takes(entry.type().params(), Objects.requireNonNull(types.index(entry.type())));
+		entry.nodes().remove(entry.store());
 	}
 
 }

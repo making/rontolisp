@@ -1102,35 +1102,29 @@ public final class WasmCallSites {
 		int[] becomes = new int[n];
 		Arrays.fill(becomes, KEPT);
 		List<byte[]> constants = new ArrayList<>(Collections.nCopies(n, new byte[0]));
-		int[] pushes = IntStream.range(0, n).map(p -> pushes(sites, p)).toArray();
 		for (int p = 0; p < n; p++) {
 			ValType of = type.params().get(p);
-			if (pushes[p] <= 0) {
+			boolean unread = body.reads[p] == passedOn(f, body, p);
+			byte @Nullable [] constant = unread ? null : constant(sites, body, p);
+			if (unread ? body.stored.get(p) && !of.nullable() && of.isRef() : constant == null) {
 				continue;
 			}
-			if (body.reads[p] == passedOn(sites, body, p)) {
-				if (!body.stored.get(p) || of.nullable() || !of.isRef()) {
-					becomes[p] = UNREAD;
-				}
-				continue;
-			}
-			byte @Nullable [] constant = constant(sites, body, p);
-			if (constant != null) {
-				becomes[p] = CONSTANT;
-				constants.set(p, constant);
+			if (pushes(sites, p) > 0) {
+				becomes[p] = unread ? UNREAD : CONSTANT;
+				constants.set(p, constant == null ? new byte[0] : constant);
 			}
 		}
 		BitSet others = new BitSet();
 		for (int p = n - 1; p >= 0; p--) {
-			for (int q = 0; q < n && becomes[p] == KEPT && pushes[p] > 0 && !others.get(p); q++) {
+			for (int q = 0; q < n && becomes[p] == KEPT && !others.get(p); q++) {
 				if (q != p && becomes[q] == KEPT && fits(type.params().get(q), type.params().get(p))
-						&& same(sites, body, q, p)) {
+						&& same(sites, body, q, p) && pushes(sites, p) > 0) {
 					becomes[p] = q;
 					others.set(q);
 				}
 			}
 		}
-		int bytes = IntStream.range(0, n).filter(p -> becomes[p] != KEPT).map(p -> pushes[p]).sum();
+		int bytes = IntStream.range(0, n).filter(p -> becomes[p] != KEPT).map(p -> pushes(sites, p)).sum();
 		if (bytes == 0) {
 			return null;
 		}
@@ -1208,9 +1202,11 @@ public final class WasmCallSites {
 		return site.caller() == site.callee() && site.arguments()[p].value() == body.parameters[p];
 	}
 
-	// The loads of a parameter that only pass it on.
-	private static int passedOn(List<Site> sites, Body body, int p) {
-		return (int) sites.stream().filter(site -> passesOn(site, body, p) && site.arguments()[p].local() == p).count();
+	// The loads of a parameter of a function that only pass it on.
+	private static int passedOn(int f, Body body, int p) {
+		return (int) body.sites.stream()
+			.filter(site -> site.callee() == f && passesOn(site, body, p) && site.arguments()[p].local() == p)
+			.count();
 	}
 
 	private static byte @Nullable [] constant(List<Site> sites, Body body, int p) {
@@ -1316,6 +1312,9 @@ public final class WasmCallSites {
 		byte[] in = this.entries[sites.get(0).caller() - this.imported];
 		int length = one.length();
 		for (Site site : sites) {
+			if (length == 0) {
+				break;
+			}
 			Run run = runs.apply(site);
 			byte[] entry = this.entries[site.caller() - this.imported];
 			length = Math.min(length, run.length());
@@ -1603,6 +1602,9 @@ public final class WasmCallSites {
 		/** The function's body and the ones that call it. */
 		final int[] bodies;
 
+		/** What becomes of each by this order alone; none once it is refused. */
+		byte[][] entries = {};
+
 		/** What it saves, but for a type the module does not have. */
 		int saved;
 
@@ -1611,6 +1613,13 @@ public final class WasmCallSites {
 			this.order = order;
 			this.costs = costs;
 			this.bodies = bodies;
+		}
+
+		byte[] alone(int body) {
+			return this.entries[IntStream.range(0, this.bodies.length)
+				.filter(k -> this.bodies[k] == body)
+				.findFirst()
+				.orElseThrow()];
 		}
 
 		boolean asCostly(@Nullable Order other) {
@@ -1627,7 +1636,7 @@ public final class WasmCallSites {
 		while (!this.fresh.isEmpty()) {
 			List<Order> orders = orders();
 			this.fresh.clear();
-			WasmParallel.forEach(orders.size(), this.threads, o -> weigh(orders.get(o)));
+			weigh(orders);
 			orders.sort((a, b) -> a.saved != b.saved ? Integer.compare(b.saved, a.saved)
 					: Integer.compare(a.function, b.function));
 			BitSet used = usedTypes();
@@ -1637,6 +1646,7 @@ public final class WasmCallSites {
 				int type = typeBytes(order.type, used);
 				if (order.saved < MIN_SAVING + type) {
 					this.refused.put(order.function, order);
+					order.entries = new byte[0][];
 					continue;
 				}
 				used.set(order.type);
@@ -1668,7 +1678,7 @@ public final class WasmCallSites {
 		byte[][] entries = this.entries.clone();
 		WasmParallel.forEach(entries.length, this.threads, d -> {
 			if (!of.get(d).isEmpty()) {
-				entries[d] = ordered(d, of.get(d));
+				entries[d] = of.get(d).size() == 1 ? of.get(d).get(0).alone(d) : ordered(d, of.get(d));
 			}
 		});
 		int saved = IntStream.range(0, entries.length).map(d -> this.entries[d].length - entries[d].length).sum();
@@ -1764,9 +1774,21 @@ public final class WasmCallSites {
 		return body == null || body.passings == null ? List.of() : body.passings.getOrDefault(f, List.of());
 	}
 
-	private void weigh(Order order) {
-		for (int d : order.bodies) {
-			order.saved += this.entries[d].length - ordered(d, List.of(order)).length;
+	// A function may be called from everywhere: its callers are weighed side by side.
+	private void weigh(List<Order> orders) {
+		List<Runnable> weighs = new ArrayList<>();
+		for (Order order : orders) {
+			order.entries = new byte[order.bodies.length][];
+			for (int k = 0; k < order.bodies.length; k++) {
+				int at = k;
+				weighs.add(() -> order.entries[at] = ordered(order.bodies[at], List.of(order)));
+			}
+		}
+		WasmParallel.forEach(weighs.size(), this.threads, w -> weighs.get(w).run());
+		for (Order order : orders) {
+			order.saved = IntStream.range(0, order.bodies.length)
+				.map(k -> this.entries[order.bodies[k]].length - order.entries[k].length)
+				.sum();
 		}
 	}
 

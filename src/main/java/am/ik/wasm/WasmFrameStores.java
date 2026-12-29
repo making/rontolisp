@@ -54,22 +54,24 @@ final class WasmFrameStores {
 	}
 
 	/**
-	 * Whether an arm loads a local in front of anything else that names it, where the
-	 * operand stack holds nothing of the arm's.
+	 * Where an arm loads a local in front of anything else that names it, the operand
+	 * stack holding nothing of the arm's.
 	 * @param arm the arm
 	 * @param local the local
 	 * @param frame the arm's frame
+	 * @return where the load stands in the arm, -1 where there is none
 	 */
-	static boolean first(List<Node> arm, int local, Frame frame) {
-		for (Node node : arm) {
+	static int first(List<Node> arm, int local, Frame frame) {
+		for (int i = 0; i < arm.size(); i++) {
+			Node node = arm.get(i);
 			if (names(node, local)) {
-				return node.is(Instruction.GET_LOCAL) && node.before == frame.base;
+				return node.is(Instruction.GET_LOCAL) && node.before == frame.base ? i : -1;
 			}
 			if (node.transfers()) {
-				return false;
+				return -1;
 			}
 		}
-		return false;
+		return -1;
 	}
 
 	/**
@@ -90,6 +92,24 @@ final class WasmFrameStores {
 			}
 		}
 		return loads;
+	}
+
+	/** The loads of every local of a body. */
+	static int[] loads(WasmBodyTree tree) {
+		int[] loads = new int[tree.locals.size()];
+		loads(tree.root.body, loads);
+		return loads;
+	}
+
+	private static void loads(List<Node> nodes, int[] loads) {
+		for (Node node : nodes) {
+			if (node.frame != null) {
+				node.frame.arms().forEach(arm -> loads(arm, loads));
+			}
+			else if (node.is(Instruction.GET_LOCAL)) {
+				loads[(int) node.in.a]++;
+			}
+		}
 	}
 
 	private static void named(Node node, BitSet named) {
@@ -117,8 +137,8 @@ final class WasmFrameStores {
 				|| node.frame.arms().stream().flatMap(List::stream).anyMatch(n -> leaves(n, inside));
 	}
 
-	// Whether it may throw.
-	private static boolean calls(Node node) {
+	/** Whether a node, or one in it, may throw. */
+	static boolean calls(Node node) {
 		return node.frame != null ? node.frame.arms().stream().flatMap(List::stream).anyMatch(WasmFrameStores::calls)
 				: node.is(Instruction.CALL) || node.is(Instruction.CALL_REF) || node.is(Instruction.CALL_INDIRECT)
 						|| node.is(Instruction.THROW) || node.is(Instruction.THROW_REF);

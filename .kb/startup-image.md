@@ -2870,11 +2870,14 @@ budget's unit.
     scan), `WasmSharedConstants` (reference scan, site scan, rewrite), `WasmLiteralTable`
     (reference scan), `WasmCastMisses`, `WasmUntargetedBlocks`, `WasmNullTests`,
     `WasmCheckedReads` and `WasmI31Arguments` (scans, rewrite); each writes its ordinal's
-    slot and the pass gathers in ordinal order. `WasmOutliner`'s window counts stay one
+    slot and the pass gathers in ordinal order. `WasmOutliner`'s window counts were one
     sequential table: a program's windows are tens of millions of keys and a table per
     range holds them twice at the merge -- the ci-spec corpus (6 compiles at once,
-    `-Xmx6g`) ran out of heap with them and passes with the one table. **Trap**:
-    `@Nullable Counts[]` elements are @NonNull to NullAway; do not clear a slot to null.
+    `-Xmx6g`) ran out of heap with them. Since 2026-12-30 a table per range holds only the
+    windows that may stand twice
+    ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A run of
+    instructions, once", its CPU). **Trap**: `@Nullable T[]` elements are @NonNull to
+    NullAway; do not clear a slot to null.
   - **The full walk's inner loops (kept 2026-12-20)**: `Readers`' `seen` is an open-addressed
     identity set (`ItemSet`), `Code.items` an open-addressed identity map (`ItemMap`: an
     element's id hash, or an item's identity hash), `recorded` gets and puts its `int[2]`
