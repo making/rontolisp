@@ -411,15 +411,32 @@ metaobject normalization that turns a class object into a name.
   `subtypep` ([array-literals.md](array-literals.md), a DIFFERENT narrowing). ci-spec standalone
   `every-sequence-constructor-reads-its-type-s-element-alias-and-length`.
 
+## The expander of a `deftype`
+**The body is a function of the environment the definition stands in (CLHS deftype), run where the
+type is first asked for; the answer is kept until the definition runs again** (probed on SBCL 2.2.9: a
+helper defined, or a closed-over variable assigned, between the definition and the first use is read).
+The interpreter makes it the function a macro's definition is (`LispEvaluator.evalDeftype`,
+`makeUserMacro`); a body that fails is asked again the next time. The lambda list is a macro's with `*`
+for a missing default, in a nested pattern too (`LambdaLists.deftypeAsMacro`); the bare name of one
+with a required parameter is no type. ci-spec `typep-resolves-user-deftype`.
+
 ## A `deftype` below the top level
-**The compile paths resolve a type when they compile, so a `deftype` in a function body or a
-conditional is HOISTED ahead of its top-level form when its expansion is literal** (an empty
-lambda list and a quoted specifier, `NestedClassDefinitions.literalTypeExpansion`, which
-`expandDeftype` reads too; as a nested `defstruct`), and answers `nil` where it stood. Residual: the
-type exists from the start, and one a branch never runs is defined anyway; a nested one of any
-other shape stays unknown to the compile paths (the interpreter defines it as it runs), and one in a
-form handed to `eval` stays the compiled `eval`'s (`CompiledAheadForms.TOP_LEVEL_ONLY`). ci-spec
-`typep-resolves-user-deftype`.
+**The compile paths resolve a type when they compile, wherever its `deftype` stands**; the form answers
+`nil` where it stood.
+
+- A literal one (an empty lambda list and a quoted specifier,
+  `NestedClassDefinitions.literalTypeExpansion`, which `expandDeftype` reads too) is HOISTED ahead of
+  its top-level form, as a nested `defstruct`.
+- The macro-time evaluator defines every one the walk meets, a macro's among them, inside the scopes
+  around it (`UserMacroExpander.defineType`, `inside`: [defmacro-backquote.md](defmacro-backquote.md),
+  "An expander sees every scope"). The forms stay as they are; what the compilers cannot tell from them
+  is appended at the end: `emitMacroGeneratedDeftypes` a bare name's type, `emitDeftypeInstances` each
+  compound use. A literal put in the place of the form would drop the parameters where a spliced system
+  is replayed.
+- Unknown there: one whose body reads what the running program binds or assigns.
+- Residual: the type exists from the start, one a branch never runs is defined anyway, and the last
+  definition of a name serves every use of it. One in a form handed to `eval` stays the compiled
+  `eval`'s (`CompiledAheadForms.TOP_LEVEL_ONLY`), an undefined function.
 
 ## A PARAMETERIZED `deftype` as a compound specifier
 **`(name args...)` is what the deftype's body returns over those arguments, on all four

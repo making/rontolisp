@@ -31982,10 +31982,10 @@ public final class LispMacroExpander {
 	 * {@code prog}/{@code prog*}) are lowered one step first and the expansion is walked;
 	 * every other known form is walked structurally so the compilers' optimized shapes
 	 * survive.</li>
-	 * <li>Definition bodies that do not see the lexical environment ({@code macrolet}
-	 * definitions, {@code deftype}) are kept verbatim. An expander's ({@code defmacro})
-	 * does ({@link ExpanderDefinition}), and of a {@code defclass}, a {@code defstruct}
-	 * or a {@code defgeneric} the forms it evaluates do.</li>
+	 * <li>The definitions of a {@code macrolet} are kept verbatim. An expander's
+	 * ({@code defmacro}, {@code deftype}) sees the lexical environment
+	 * ({@link ExpanderDefinition}), and of a {@code defclass}, a {@code defstruct} or a
+	 * {@code defgeneric} the forms it evaluates do.</li>
 	 * </ul>
 	 *
 	 * The global {@code define-symbol-macro} runs the SAME walk over the forms that
@@ -32203,13 +32203,12 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		switch (head.name()) {
 			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DECLAIM, LispNames.GO,
-					LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE, LispNames.DEFTYPE: {
-				// Data-only shapes, and definition bodies that do not see the lexical
-				// environment: kept verbatim.
+					LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE: {
+				// Data-only shapes: kept verbatim.
 				return form;
 			}
 			case LispNames.DEFMACRO, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_COMPILER_MACRO,
-					LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF: {
+					LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF, LispNames.DEFTYPE: {
 				return substituteSymbolMacroExpander(cons, macros);
 			}
 			case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION: {
@@ -50431,7 +50430,7 @@ public final class LispMacroExpander {
 			case LispNames.MEMBER: {
 				// (member value '(items...)) -- member compares with eql and returns a
 				// truthy tail on a hit.
-				LispVal items = listToCons(parts.subList(1, parts.size()));
+				LispVal items = consList(parts.subList(1, parts.size()));
 				return listToCons(List.of(new LispSymbol(LispNames.MEMBER), value,
 						listToCons(List.of(ReaderSymbols.QUOTE, items))));
 			}
@@ -50959,25 +50958,33 @@ public final class LispMacroExpander {
 	/**
 	 * Like {@link #expandDeftype(LispCons)}, but additionally registers the type name in
 	 * the class registry so it resolves as a type specifier in
-	 * {@code typep}/{@code typecase} and in declaration-driven array emission. Two shapes
-	 * register: a zero-parameter {@code (deftype name () 'spec)} (the literal expansion),
-	 * and an all-{@code &optional} deftype whose DEFAULT expansion the closed pure folder
-	 * below can compute ({@link #defaultedDeftypeExpansion} -- the
-	 * {@code simple-octet-vector} shape). Anything else stays an unresolved specifier,
-	 * exactly as before.
+	 * {@code typep}/{@code typecase} and in declaration-driven array emission, where the
+	 * form itself tells its expansion ({@link #deftypeExpansion}). Anything else stays an
+	 * unresolved specifier, exactly as before.
 	 * @param cons the deftype expression
 	 * @param closRegistry mutated: the deftype expansion is registered
 	 * @return nil
 	 */
 	public static LispVal expandDeftype(LispCons cons, ClosRegistry closRegistry) {
-		LispVal expansion = NestedClassDefinitions.literalTypeExpansion(cons);
-		if (expansion == null) {
-			expansion = defaultedDeftypeExpansion(cons);
-		}
+		LispVal expansion = deftypeExpansion(cons);
 		if (expansion != null && cons.toList().get(1) instanceof LispSymbol nameSym) {
 			closRegistry.registerDeftype(nameSym.name(), expansion);
 		}
 		return LispNil.INSTANCE;
+	}
+
+	/**
+	 * The type specifier the bare name of a {@code deftype} stands for, where the form
+	 * tells it without an evaluator. Two shapes do: a zero-parameter
+	 * {@code (deftype name () 'spec)}, and an all-{@code &optional} deftype whose DEFAULT
+	 * expansion the closed pure folder below can compute
+	 * ({@link #defaultedDeftypeExpansion} -- the {@code simple-octet-vector} shape).
+	 * @param cons the deftype expression
+	 * @return the type specifier, or null
+	 */
+	public static @Nullable LispVal deftypeExpansion(LispCons cons) {
+		LispVal literal = NestedClassDefinitions.literalTypeExpansion(cons);
+		return literal != null ? literal : defaultedDeftypeExpansion(cons);
 	}
 
 	/**
@@ -55836,10 +55843,11 @@ public final class LispMacroExpander {
 						}
 					});
 				case LispNames.RESTART_CASE -> optionsOfLocal(form, parts);
-				// What the interpreter runs holds one here; the walk ahead of a compiler
-				// took it.
-				case LispNames.DEFMACRO -> ExpanderDefinition.of(form) instanceof ExpanderDefinition definition
-						? inheriting(form, definition.mapCode(this::walk)) : form;
+				// What the interpreter runs holds a defmacro here; the walk ahead of a
+				// compiler took it.
+				case LispNames.DEFMACRO, LispNames.DEFTYPE ->
+					ExpanderDefinition.of(form) instanceof ExpanderDefinition definition
+							? inheriting(form, definition.mapCode(this::walk)) : form;
 				default -> parts.size() > 1 && uiopModification(form) instanceof LispCons modification
 						&& isLocalPlace(parts.get(1)) ? walk(expandModify(modification)) : null;
 			};

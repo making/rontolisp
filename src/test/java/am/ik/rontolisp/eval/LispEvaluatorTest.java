@@ -8321,6 +8321,15 @@ class LispEvaluatorTest {
 				      (tp (vector 1 2 3) '(vec 2)) (tp (vector 1 2) '(or string (vec 2)))
 				      (tp '(1 2) '(tuple integer string)) (tp '((a . 1)) '(alist symbol integer)))
 				""").print()).isEqualTo("(T NIL NIL T :THREE NIL T NIL T)");
+		// The body sees what the running program binds around the definition, which a
+		// compile cannot know, and runs where the type is first asked for: SBCL agrees.
+		assertThat(evalMulti("""
+				(defun tp (x ty) (typep x ty))
+				(defun define-upto (n) (deftype upto () (upto-spec n)))
+				(define-upto 5)
+				(defun upto-spec (n) (list 'integer 0 n))
+				(list (tp 3 'upto) (tp 7 'upto) (progn (define-upto 2) (tp 3 'upto)))
+				""").print()).isEqualTo("(T NIL NIL)");
 	}
 
 	@Test

@@ -112,8 +112,8 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
     a `defmacro` in an expanded `eval-when`, a definition below the top level with the constant
     `let*`s and `macrolet`s it is replayed in, and one a form handed to `eval` defines -- each resolved, so
     spelled for the package current WHERE IT WAS CONSUMED (`requalifyShadowedClNames` then: an
-    `in-package` may stand between it and the next emitted form). A parameterized `deftype`
-    follows its folded form, and stands where the forms are read in order. Not carried: the
+    `in-package` may stand between it and the next emitted form). A top-level `deftype` the
+    pass folds follows its folded form, and stands where the forms are read in order. Not carried: the
     definitions of the libraries spliced in front of the program (`implementationPrefix`).
   - **The appended tables are announced** by a second carrier naming them, and print
     `#-rontolisp-interpreter`: the pass appends a table only where the program defines no

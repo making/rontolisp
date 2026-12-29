@@ -119,8 +119,8 @@ $ rontolisp -e '(print (package-name (make-package "P")))' --dump-ir
 
 コンパイルは、展開のあいだだけ存在する定義を消費します。`defmacro`・
 `define-compiler-macro`・`define-modify-macro`・`defsetf`・`define-setf-expander`・
-`define-symbol-macro`、トップレベルの`(setf (macro-function ...))`、それに引数を取る
-`deftype`（引数なしの形に畳み込みます）です。コンパイルされたプログラムは、これらの定義の
+`define-symbol-macro`、トップレベルの`(setf (macro-function ...))`、それに本体の実行が必要な
+`deftype`（実行結果に畳み込みます）です。コンパイルされたプログラムは、これらの定義の
 代わりに、フロントエンドが末尾に足す表を参照します。インタプリタは実行しながらマクロを保持
 するので、ダンプは消費された定義を元の位置に`#+rontolisp-interpreter`を付けて出力し、表と、
 接合された`macroexpand-1`などには`#-rontolisp-interpreter`を付けます。
@@ -128,20 +128,20 @@ $ rontolisp -e '(print (package-name (make-package "P")))' --dump-ir
 ```console
 $ cat ask.lisp
 (defmacro twice (x) `(* 2 ,x))
-(deftype below (n) `(integer 0 ,n))
+(deftype below (&optional (n (* 2 5))) `(integer 0 ,n))
 (print (list (twice 4) (and (macro-function 'twice) t) (typep 9 '(below 5))))
 $ rontolisp ask.lisp --dump-ir
 ...
 #+rontolisp-interpreter (DEFMACRO TWICE (X) (LIST '* 2 X))
-(DEFTYPE BELOW NIL '(INTEGER 0 *))
-#+rontolisp-interpreter (DEFTYPE BELOW (N) (LIST 'INTEGER 0 N))
+(DEFTYPE BELOW NIL '(INTEGER 0 10))
+#+rontolisp-interpreter (DEFTYPE BELOW (&OPTIONAL (N (* 2 5))) (LIST 'INTEGER 0 N))
 (PRINT (LIST (* 2 4) (IF (MACRO-FUNCTION 'TWICE) T NIL) (TYPEP 9 '(BELOW 5))))
 (DECLAIM (%DEFTYPE-INSTANCE '(CL-USER::BELOW 5) '(CL-USER::INTEGER 0 5)))
 #-rontolisp-interpreter (DEFUN MACRO-FUNCTION (SYMBOL &OPTIONAL ENVIRONMENT) ...)
 ```
 
 そのため、`macro-function`・`macroexpand`・マクロ名に対する`compile`・マクロ呼び出しの
-`eval`は、インタプリタでもコンパイルでも、ダンプからソースと同じ結果を返します。引数を取る
+`eval`は、インタプリタでもコンパイルでも、ダンプからソースと同じ結果を返します。畳み込んだ
 `deftype`は二度出力されます。先にコンパイラ向けの畳み込んだ形、続いて書かれたままの形で、
 フォームを順に読むインタプリタでは後者が有効になります。トップレベルより下にある定義
 （関数本体の中の`defmacro`）は、それを含んでいたフォームの手前に出力されます。

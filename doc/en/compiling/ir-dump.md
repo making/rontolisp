@@ -118,8 +118,8 @@ there as the source does. The program's own definition of such a name is never g
 
 A compile consumes the definitions that exist only while it expands: `defmacro`,
 `define-compiler-macro`, `define-modify-macro`, `defsetf`, `define-setf-expander`,
-`define-symbol-macro`, a `(setf (macro-function ...))` at the top level, and a `deftype` with
-parameters, which it folds. A compiled program asks tables the front end appends in their
+`define-symbol-macro`, a `(setf (macro-function ...))` at the top level, and a `deftype` whose
+body has to run, which it folds. A compiled program asks tables the front end appends in their
 place. The interpreter holds its macros as it runs, so the dump prints each consumed
 definition where it stood behind `#+rontolisp-interpreter`, and the tables, like the spliced
 `macroexpand-1`, behind `#-rontolisp-interpreter`:
@@ -127,13 +127,13 @@ definition where it stood behind `#+rontolisp-interpreter`, and the tables, like
 ```console
 $ cat ask.lisp
 (defmacro twice (x) `(* 2 ,x))
-(deftype below (n) `(integer 0 ,n))
+(deftype below (&optional (n (* 2 5))) `(integer 0 ,n))
 (print (list (twice 4) (and (macro-function 'twice) t) (typep 9 '(below 5))))
 $ rontolisp ask.lisp --dump-ir
 ...
 #+rontolisp-interpreter (DEFMACRO TWICE (X) (LIST '* 2 X))
-(DEFTYPE BELOW NIL '(INTEGER 0 *))
-#+rontolisp-interpreter (DEFTYPE BELOW (N) (LIST 'INTEGER 0 N))
+(DEFTYPE BELOW NIL '(INTEGER 0 10))
+#+rontolisp-interpreter (DEFTYPE BELOW (&OPTIONAL (N (* 2 5))) (LIST 'INTEGER 0 N))
 (PRINT (LIST (* 2 4) (IF (MACRO-FUNCTION 'TWICE) T NIL) (TYPEP 9 '(BELOW 5))))
 (DECLAIM (%DEFTYPE-INSTANCE '(CL-USER::BELOW 5) '(CL-USER::INTEGER 0 5)))
 #-rontolisp-interpreter (DEFUN MACRO-FUNCTION (SYMBOL &OPTIONAL ENVIRONMENT) ...)
@@ -141,7 +141,7 @@ $ rontolisp ask.lisp --dump-ir
 
 So `macro-function`, `macroexpand`, `compile` of a macro's name and an `eval` of a macro call
 answer from the dump what they answer from the source, on the interpreter as on a compile. A
-`deftype` with parameters prints twice: folded for the compilers, then as written, which is
+folded `deftype` prints twice: as the compilers read it, then as written, which is
 the one that stands where the forms are read in order. A definition below the top level (a
 `defmacro` in a function body) prints ahead of the form it stood in.
 

@@ -37,8 +37,7 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   (its local macros are no part of the null lexical environment); a form holding an object, a
   `#S`, a circle or a read-time evaluation; a form naming an operator the compile paths take only
   at the top level (`TOP_LEVEL_ONLY`: `defpackage`, `require`, the ASDF/Quicklisp directives,
-  `define-symbol-macro`, `deftype` -- a nested one is hoisted only when its expansion is literal
-  ([declarations-type-checks.md](declarations-type-checks.md)) --, the
+  `define-symbol-macro`, `deftype`, the
   setf/compiler-macro/method-combination definers) or a macro definition the walk could not make
   (`MACRO_DEFINERS`: `(eval '(defmacro car (x) x))` signals when it runs).
 - **What a site defines is a definition below the top level**: a class or a condition is

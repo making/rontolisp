@@ -38812,6 +38812,35 @@ cases:
       ;; A deftype below the top level defines its type as it runs.
       (defun my-define-small () (deftype my-small () '(integer 0 9)) :defined)
       (print (list (my-define-small) (typep 3 'my-small) (typep 30 'my-small)))
+      ;; Its expander is a function of the scopes around the definition.
+      (defmacro my-test (type) `(list (typep 3 ',type) (typep 7 ',type)))
+      (let ((n 5)) (deftype my-let () (list 'integer 0 n)))
+      (symbol-macrolet ((n 5)) (deftype my-symbol () (list 'integer 0 n)))
+      (flet ((n () 5)) (deftype my-flet () (list 'integer 0 (n))))
+      (macrolet ((n () 5)) (deftype my-macro () (list 'integer 0 (n))))
+      (print (list (my-test my-let) (my-test my-symbol) (my-test my-flet) (my-test my-macro)))
+      (let ((low 3))
+        (defun my-define-nested (n)
+          (labels ((high () 5)
+                   (define () (deftype my-nested (&optional (to (high))) (list 'integer low to)) n))
+            (define))))
+      (print (list (my-define-nested 1) (my-test my-nested) (my-test (my-nested 8))))
+      ;; A macro writes one like the program, and the last definition of a name stands.
+      (defmacro my-make-below () '(deftype my-below (n) `(integer 0 (,n))))
+      (my-make-below)
+      (deftype my-upto () '(integer 0 1))
+      (defmacro my-make-types (&rest names)
+        `(progn ,@(mapcar (lambda (name) `(deftype ,name (&optional (n 5)) (list 'integer 0 n))) names)))
+      (my-make-types my-upto my-from)
+      (print (list (my-test (my-below 5)) (my-test my-upto) (my-test (my-upto 8)) (my-test my-from)))
+      ;; Its lambda list is a macro's with * for the default of a default, its body a block
+      ;; of its name.
+      (deftype my-pair ((low &optional high) &key type)
+        (when (eq low '*) (return-from my-pair 'null))
+        (list 'and (if (eq type '*) t type) (list 'integer low high)))
+      (deftype my-members (&rest items) `(member ,@items))
+      (print (list (my-test (my-pair (4))) (my-test (my-pair (1 5) :type (satisfies oddp)))
+                   (my-test (my-pair (*))) (my-test my-members) (my-test (my-members 7 8))))
     expected: |
       T
       NIL
@@ -38820,6 +38849,10 @@ cases:
       T
       NIL
       (:DEFINED T NIL)
+      ((T NIL) (T NIL) (T NIL) (T NIL))
+      (1 (T NIL) (T T))
+      ((T NIL) (T NIL) (T T) (T NIL))
+      ((NIL T) (T NIL) (NIL NIL) (NIL NIL) (NIL T))
   - name: setf-values-and-setf-through-the
     source: |
       (let ((a 0) (b 0)) (setf (values a b) (values 1 2)) (print (list a b)))

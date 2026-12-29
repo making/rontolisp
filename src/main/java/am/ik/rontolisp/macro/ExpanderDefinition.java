@@ -16,10 +16,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The definition of an expander: a {@code defmacro}, a {@code define-modify-macro}, a
- * {@code define-compiler-macro}, a {@code define-setf-expander} or a long
- * {@code defsetf}. An expander is a function of the environment its definition stands in
- * (CLHS {@code defmacro}, {@code defsetf}), so the local functions, the local macros and
- * the symbol macros around it reach its parameters' default forms and its body.
+ * {@code define-compiler-macro}, a {@code define-setf-expander}, a long {@code defsetf}
+ * or a {@code deftype}. An expander is a function of the environment its definition
+ * stands in (CLHS {@code defmacro}, {@code defsetf}, {@code deftype}), so the local
+ * functions, the local macros and the symbol macros around it reach its parameters'
+ * default forms and its body.
  *
  * @param form the definition
  * @param bodyAt the index of its body's first form, the length of a definition that names
@@ -39,7 +40,9 @@ public record ExpanderDefinition(LispCons form, int bodyAt, Set<String> variable
 			return null;
 		}
 		int bodyAt = switch (definer.name()) {
-			case LispNames.DEFMACRO, LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFINE_SETF_EXPANDER -> 3;
+			case LispNames.DEFMACRO, LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFINE_SETF_EXPANDER,
+					LispNames.DEFTYPE ->
+				3;
 			// (define-modify-macro name lambda-list function documentation)
 			case LispNames.DEFINE_MODIFY_MACRO -> form.properLength();
 			// (defsetf name lambda-list (variable...) form...)
