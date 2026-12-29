@@ -47441,9 +47441,24 @@ standalone:
                    (ptd-tp (vector 1 2 3) '(ptd-vec 2)) (ptd-tp '(1 "a") '(ptd-tuple integer string))
                    (ptd-tp '(1 2) '(ptd-tuple integer string)) (ptd-tp '((a . 1)) '(ptd-alist symbol integer))
                    (ptd-tp (vector 1 2) '(or string (ptd-vec 2))) (ptd-tp (vector 1) '(or string (ptd-vec 2)))))
+      ;; subtypep takes one for what its body answers, on either side.
+      (deftype ptd-below (n) `(integer 0 (,n)))
+      (deftype ptd-five () '(ptd-below 5))
+      (deftype ptd-chain () 'ptd-five)
+      (deftype ptd-maybe (type) `(or null ,type))
+      (defun ptd-sub (a b) (multiple-value-list (subtypep a b)))
+      (defmacro ptd-both (a b) `(list (multiple-value-list (subtypep ',a ',b)) (ptd-sub ',a ',b)))
+      (print (list (ptd-both (ptd-below 3) integer) (ptd-both (ptd-below 3) (ptd-below 5))
+                   (ptd-both (ptd-below 5) (ptd-below 3)) (ptd-both ptd-five (ptd-below 5))
+                   (ptd-both (ptd-below 5) ptd-five) (ptd-both ptd-chain ptd-five)))
+      (print (list (ptd-both (ptd-vec 3) simple-vector) (ptd-both simple-vector (ptd-vec 3))
+                   (ptd-both (ptd-maybe (ptd-below 3)) (ptd-maybe integer))
+                   (ptd-both (or (ptd-below 3) (ptd-below 5)) ptd-five)))
     stdout: |
       (T NIL T T NIL T NIL NIL T NIL T :THREE)
       (T T NIL T NIL T T NIL)
+      (((T T) (T T)) ((T T) (T T)) ((NIL T) (NIL T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)))
+      (((T T) (T T)) ((NIL T) (NIL T)) ((T T) (T T)) ((T T) (T T)))
   # A type of a package that shadows a cl type's symbol is another type than cl's, to a
   # computed designator, to a literal one and to every reader of a type's name. Every
   # answer is SBCL 2.2.9's.

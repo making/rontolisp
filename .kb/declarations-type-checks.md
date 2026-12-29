@@ -457,6 +457,12 @@ interpreter's builtin AND the literal fold) and `RUNTIME_COMPOUND_SUBTYPEP_SOURC
 specifier VALUE. Twins, not one source: the static side must stay Java because the emitted ancestor
 table is GENERATED from it. **Change them together.**
 
+- **A compound headed by a `deftype` is its expansion, on either side, ahead of every rule below**: its
+  bare head may be no type. At run time `%subtypep-deftypes%` holds the recorded compounds beside the
+  names, and its look-ups compare with `equal` in a program that has some, alone. **What is being
+  expanded is kept per side** (`deftypeOnPath`): one side's expansion may name what the other expanded,
+  `(subtypep 'five 'six)` over `(deftype five () 'six)`, which is no circle. Circular ones are in no
+  table: nil at run time where the fold may prove `t`. Pin: ci-spec `typep-parameterized-deftype-compound`.
 - The `(or ...)` SUB is split FIRST, being exact (else `(or float rational)` against `(or rational
   float)` was nil). A numeric name the branches of an `(or ...)` super cover is a subtype
   (`NUMBER_PARTITIONS`, CLHS 12.1.1; serapeum's `dispatch-case` exhaustiveness). Pin: ci-spec
