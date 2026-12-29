@@ -406,6 +406,18 @@ final class JvmArrayRuntimeBuilder {
 	static final String TO_MUT_STR_DESC = "(Ljava/lang/Object;)Ljava/lang/Object;";
 
 	/**
+	 * {@code _strConcatMut(Object[]) -> Object}: the JVM {@code concatenate 'string}
+	 * direct-copy path. A fresh mutable character vector (a length-4-header
+	 * {@code ArrayList} with one {@code int[]{codePoint}} element per character) holding
+	 * the arguments' characters in order when every argument is a quote-framed runtime
+	 * string or a character vector; null otherwise, for the lowering to take the
+	 * {@code %string-concat} chain. Character-vector elements are moved by reference.
+	 */
+	static final String STR_CONCAT_MUT = "_strConcatMut";
+
+	static final String STR_CONCAT_MUT_DESC = "([Ljava/lang/Object;)Ljava/lang/Object;";
+
+	/**
 	 * Every method name {@link #build} and {@link #buildToStringMethods} emit, i.e.
 	 * exactly the group the array gate switches on and off. {@code JvmLispCompiler}
 	 * matches an unresolved own-class call against this set to tell "the gate
@@ -418,7 +430,7 @@ final class JvmArrayRuntimeBuilder {
 			VECTOR_PUSH, VECTOR_POP, VECTOR_PUSH_EXTEND, MAKE_DISPLACED, UNDISPLACE, RM_GET, RM_SET, ARRAY_BECOME,
 			DISP_TARGET, DISP_OFFSET, CHAR_VEC_MAKE, STRV, STR_TO_CHAR_VEC, SUBSEQ_CV, TO_MUT_STR, WIDEN, MAKE_TYPED,
 			ELEMENT_TYPE, DEFAULT_ELEMENT, ADOPT_ELEMENT_TYPE, JAVA_COMPONENT, SET_JAVA_COMPONENT, ALIKE, CHECK_RANK,
-			RANK_ERR, ARRAY_BECOME_DISPLACED, CK_ARRAY, CK_FILL_POINTER, DIMS_TOTAL);
+			RANK_ERR, ARRAY_BECOME_DISPLACED, CK_ARRAY, CK_FILL_POINTER, DIMS_TOTAL, STR_CONCAT_MUT);
 
 	/** An array helper method body ready to be emitted into the generated class. */
 	record ArrayMethod(Utf8Entry name, Utf8Entry desc, MethodCode code) {
@@ -3240,6 +3252,7 @@ final class JvmArrayRuntimeBuilder {
 		tm.aload(0);
 		tm.areturn();
 		methods.add(new ArrayMethod(cp.utf8Entry(TO_MUT_STR), cp.utf8Entry(TO_MUT_STR_DESC), tm));
+		methods.add(buildStrConcatMut(cp, selfClass, arrayListClass, objectClass, objectArrayClass, longClass));
 
 		return methods;
 	}
@@ -4892,6 +4905,154 @@ final class JvmArrayRuntimeBuilder {
 	 * the other {@code String}, and no array. Falls through for a string. Peak operand
 	 * stack: 2.
 	 */
+	// _strConcatMut(args): the JVM concatenate 'string direct path. Returns a fresh
+	// mutable character vector (ArrayList, length-4 header {dims, null, null, null},
+	// one int[]{codePoint} per character) holding the arguments' characters in order
+	// when every argument is a quote-framed runtime String or a character vector (a
+	// length-4-header ArrayList); null otherwise. A character vector's element objects
+	// are copied by REFERENCE: characters are immutable int[]{cp} values and every store
+	// replaces a slot, so a doubling shares them instead of boxing every character again.
+	// Locals: 0 = args, 1 = total, 2 = i, 3 = arg / element, 4 = str / list, 5 = header,
+	// 6 = len, 7 = out, 8 = temp list.
+	private static ArrayMethod buildStrConcatMut(ConstantPool cp, ClassEntry selfClass, ClassEntry arrayListClass,
+			ClassEntry objectClass, ClassEntry objectArrayClass, ClassEntry longClass) {
+		MethodRefEntry alCapInit = cp.methodRef(arrayListClass, "<init>", "(I)V");
+		MethodRefEntry alAdd = cp.methodRef(arrayListClass, "add", "(Ljava/lang/Object;)Z");
+		MethodRefEntry alAddAll = cp.methodRef(arrayListClass, "addAll", "(Ljava/util/Collection;)Z");
+		MethodRefEntry alGet = cp.methodRef(arrayListClass, "get", "(I)Ljava/lang/Object;");
+		MethodRefEntry alSize = cp.methodRef(arrayListClass, "size", "()I");
+		MethodRefEntry alSubList = cp.methodRef(arrayListClass, "subList", "(II)Ljava/util/List;");
+		MethodRefEntry longIntValue = cp.methodRef(longClass, "intValue", "()I");
+		MethodRefEntry longValueOf = cp.methodRef(longClass, "valueOf", "(J)Ljava/lang/Long;");
+		ClassEntry strClass = cp.classEntry("java/lang/String");
+		MethodRefEntry strLength = cp.methodRef(strClass, "length", "()I");
+		MethodRefEntry strCharAt = cp.methodRef(strClass, "charAt", "(I)C");
+		MethodRefEntry strCount = cp.methodRef(selfClass, JvmStringIndexRuntimeBuilder.COUNT_METHOD,
+				JvmStringIndexRuntimeBuilder.COUNT_DESC);
+		MethodRefEntry strToCharVec = cp.methodRef(selfClass, STR_TO_CHAR_VEC, STR_TO_CHAR_VEC_DESC);
+		MethodCode a = new MethodCode();
+		MethodCode.Label fail = a.newLabel();
+		MethodCode.Label checkLoop = a.newLabel();
+		MethodCode.Label checkDone = a.newLabel();
+		MethodCode.Label notString = a.newLabel();
+		MethodCode.Label lenFromFill = a.newLabel();
+		MethodCode.Label lenKnown = a.newLabel();
+		MethodCode.Label checkNext = a.newLabel();
+		MethodCode.Label copyLoop = a.newLabel();
+		MethodCode.Label copyDone = a.newLabel();
+		MethodCode.Label copyString = a.newLabel();
+		MethodCode.Label copyLenFromFill = a.newLabel();
+		MethodCode.Label copyLenKnown = a.newLabel();
+		MethodCode.Label copyNext = a.newLabel();
+		// Pass 1: validate every argument and sum the character counts.
+		a.loadConstant(0).istore(1);
+		a.loadConstant(0).istore(2);
+		a.aload(0).ifnull(fail);
+		a.labelBinding(checkLoop);
+		a.iload(2).aload(0).arraylength().if_icmpge(checkDone);
+		a.aload(0).iload(2).aaload().astore(3);
+		a.aload(3).instanceOf(strClass).ifeq(notString);
+		a.aload(3).checkcast(strClass).astore(4);
+		a.aload(4).invokevirtual(strLength).loadConstant(2).if_icmplt(fail);
+		a.aload(4).loadConstant(0).invokevirtual(strCharAt).loadConstant('"').if_icmpne(fail);
+		a.iload(1).aload(4).invokestatic(strCount).iadd().istore(1);
+		a.goto_(checkNext);
+		a.labelBinding(notString);
+		a.aload(3).instanceOf(arrayListClass).ifeq(fail);
+		a.aload(3).checkcast(arrayListClass).astore(4);
+		a.aload(4).invokevirtual(alSize).ifle(fail);
+		a.aload(4).loadConstant(0).invokevirtual(alGet).astore(3);
+		a.aload(3).instanceOf(objectArrayClass).ifeq(fail);
+		a.aload(3).checkcast(objectArrayClass).astore(5);
+		a.aload(5).arraylength().loadConstant(4).if_icmpne(fail);
+		a.aload(5).loadConstant(1).aaload().ifnull(lenFromFill);
+		a.aload(5).loadConstant(1).aaload().instanceOf(longClass).ifeq(fail);
+		a.aload(5).loadConstant(1).aaload().checkcast(longClass).invokevirtual(longIntValue).istore(6);
+		a.goto_(lenKnown);
+		a.labelBinding(lenFromFill);
+		a.aload(5).loadConstant(0).aaload().instanceOf(objectArrayClass).ifeq(fail);
+		a.aload(5).loadConstant(0).aaload().checkcast(objectArrayClass).arraylength().ifle(fail);
+		a.aload(5)
+			.loadConstant(0)
+			.aaload()
+			.checkcast(objectArrayClass)
+			.loadConstant(0)
+			.aaload()
+			.instanceOf(longClass)
+			.ifeq(fail);
+		a.aload(5)
+			.loadConstant(0)
+			.aaload()
+			.checkcast(objectArrayClass)
+			.loadConstant(0)
+			.aaload()
+			.checkcast(longClass)
+			.invokevirtual(longIntValue)
+			.istore(6);
+		a.labelBinding(lenKnown);
+		a.iload(1).iload(6).iadd().istore(1);
+		a.iload(1).iflt(fail);
+		a.labelBinding(checkNext);
+		a.iinc(2, 1);
+		a.goto_(checkLoop);
+		a.labelBinding(checkDone);
+		a.iload(1).loadConstant(cp, Integer.MAX_VALUE).if_icmpeq(fail);
+		// The result list, its header, then each argument's elements.
+		a.new_(arrayListClass).dup().iload(1).loadConstant(1).iadd().invokespecial(alCapInit).astore(7);
+		a.loadConstant(4).anewarray(objectClass).astore(5);
+		a.aload(5)
+			.loadConstant(0)
+			.loadConstant(1)
+			.anewarray(objectClass)
+			.dup()
+			.loadConstant(0)
+			.iload(1)
+			.i2l()
+			.invokestatic(longValueOf)
+			.aastore()
+			.aastore();
+		a.aload(7).aload(5).invokevirtual(alAdd).pop();
+		a.loadConstant(0).istore(2);
+		a.labelBinding(copyLoop);
+		a.iload(2).aload(0).arraylength().if_icmpge(copyDone);
+		a.aload(0).iload(2).aaload().astore(3);
+		a.aload(3).instanceOf(strClass).ifne(copyString);
+		a.aload(3).checkcast(arrayListClass).astore(4);
+		a.aload(4).loadConstant(0).invokevirtual(alGet).checkcast(objectArrayClass).astore(5);
+		a.aload(5).loadConstant(1).aaload().ifnull(copyLenFromFill);
+		a.aload(5).loadConstant(1).aaload().checkcast(longClass).invokevirtual(longIntValue).istore(6);
+		a.goto_(copyLenKnown);
+		a.labelBinding(copyLenFromFill);
+		a.aload(5)
+			.loadConstant(0)
+			.aaload()
+			.checkcast(objectArrayClass)
+			.loadConstant(0)
+			.aaload()
+			.checkcast(longClass)
+			.invokevirtual(longIntValue)
+			.istore(6);
+		a.labelBinding(copyLenKnown);
+		a.aload(7);
+		a.aload(4).loadConstant(1).loadConstant(1).iload(6).iadd().invokevirtual(alSubList);
+		a.invokevirtual(alAddAll).pop();
+		a.goto_(copyNext);
+		a.labelBinding(copyString);
+		a.aload(3).checkcast(strClass).invokestatic(strToCharVec).checkcast(arrayListClass).astore(8);
+		a.aload(7);
+		a.aload(8).loadConstant(1).aload(8).invokevirtual(alSize).invokevirtual(alSubList);
+		a.invokevirtual(alAddAll).pop();
+		a.goto_(copyNext);
+		a.labelBinding(copyNext);
+		a.iinc(2, 1);
+		a.goto_(copyLoop);
+		a.labelBinding(copyDone);
+		a.aload(7).areturn();
+		a.labelBinding(fail);
+		a.aconst_null().areturn();
+		return new ArrayMethod(cp.utf8Entry(STR_CONCAT_MUT), cp.utf8Entry(STR_CONCAT_MUT_DESC), a);
+	}
+
 	private static void emitStringTest(MethodCode a, ClassEntry strClass, MethodRefEntry strCharAt, int slot,
 			MethodCode.Label notString) {
 		a.aload(slot);

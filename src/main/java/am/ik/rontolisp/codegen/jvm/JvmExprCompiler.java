@@ -1268,13 +1268,24 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandRuntimeFindPackage(cons.toList().get(1),
 						ctx.packageTable, ctx.usesRuntimePackages, ctx.functions::containsKey), ctx, className);
 			case LispNames.CONCATENATE -> {
-				JvmExprCompiler.compileExpr(ConcatenateForms.expand(cons, ctx.usesSeqString, ctx.closRegistry), ctx,
-						className);
-				// The string family's fresh result carries a writable identity
-				// (a no-op unless the producer flip is on -- see _toMutStr).
-				if (ConcatenateForms.literalResultFamily(cons.toList().get(1),
-						ctx.closRegistry) == ConcatenateForms.ResultFamily.STRING) {
-					JvmArrayCompiler.emitToMutStr(ctx, className);
+				List<LispVal> concatenateParts = cons.toList();
+				boolean stringFamily = concatenateParts.size() >= 2
+						&& ConcatenateForms.literalResultFamily(concatenateParts.get(1),
+								ctx.closRegistry) == ConcatenateForms.ResultFamily.STRING;
+				if (stringFamily && ctx.mutableStringProducers) {
+					// The string family's fresh result is a mutable character vector; a
+					// concatenation of string/character-vector arguments builds it in
+					// one pass (see _strConcatMut), falling back to the chain.
+					JvmStringConcatCompiler.compileConcatenateMut(cons, ctx, className);
+				}
+				else {
+					JvmExprCompiler.compileExpr(ConcatenateForms.expand(cons, ctx.usesSeqString, ctx.closRegistry), ctx,
+							className);
+					// The string family's fresh result carries a writable identity
+					// (a no-op unless the producer flip is on -- see _toMutStr).
+					if (stringFamily) {
+						JvmArrayCompiler.emitToMutStr(ctx, className);
+					}
 				}
 			}
 			case LispNames.READ_LINE -> {

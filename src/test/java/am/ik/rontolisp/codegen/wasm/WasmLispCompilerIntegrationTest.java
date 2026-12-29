@@ -1117,6 +1117,19 @@ class WasmLispCompilerIntegrationTest {
 				(UNSIGNED-BYTE 8)
 				#(1 4)
 				T""");
+		// Packed vectors of the result width take the direct copy path: the result is
+		// allocated once and each argument copied in with array.copy, not walked through
+		// a cons list per element. 8 concatenations of 65536 octets cost ~242 M fuel
+		// through the list route (2026-12-30) and ~19 M through the copy; the budget is
+		// 64 M.
+		assertThat(compileAndRunWithFuel("""
+				(let ((a (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 7))
+				      (total 0))
+				  (dotimes (i 8)
+				    (let ((c (concatenate '(vector (unsigned-byte 8)) a a)))
+				      (setq total (+ total (length c) (aref c 65535)))))
+				  (print total))
+				""", 64_000_000L)).isEqualTo(String.valueOf(8 * (131072 + 7)));
 	}
 
 	@Test

@@ -2948,9 +2948,142 @@ public final class BuiltinFunctionWrappers {
 
 	// (make-array (length l) :element-type '(unsigned-byte BITS))
 	private static LispVal makeIntVectorAlloc(LispSymbol list, int bits) {
-		return listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY), callV(LispNames.LENGTH, list),
+		return makeIntVectorAllocOf(callV(LispNames.LENGTH, list), bits);
+	}
+
+	// (make-array LENGTH :element-type '(unsigned-byte BITS))
+	private static LispVal makeIntVectorAllocOf(LispVal length, int bits) {
+		return listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY), length,
 				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD), listToCons(List.of(ReaderSymbols.QUOTE,
 						listToCons(List.of(new LispSymbol(LispNames.UNSIGNED_BYTE), new LispInteger(bits)))))));
+	}
+
+	// %seq-int-vector-concat (gated by ConcatenateForms.needsSeqIntVectorConcat): one
+	// argument list of sequences as a packed (unsigned-byte 8|16|32) vector.
+	//
+	// (lambda (w seqs)
+	// (let* ((fast t) (total 0))
+	// (do ((t1 seqs (cdr t1))) ((null t1))
+	// (let ((s1 (%check-sequence (car t1) 'concatenate)))
+	// (if (listp s1) (setq fast nil)
+	// (setq total (+ total (length s1))))))
+	// (let ((v nil) (ok fast))
+	// (if fast
+	// (let ((pos 0))
+	// (setq v <make-array total :element-type '(unsigned-byte w)>)
+	// (do ((t2 seqs (cdr t2))) ((or (not ok) (null t2)))
+	// (let ((s2 (car t2)) (n2 (length s2)))
+	// (if (%replace-bulk v s2 pos 0 n2)
+	// (setq pos (+ pos n2))
+	// (setq ok nil)))))
+	// nil)
+	// (if ok
+	// v
+	// (let ((rev nil))
+	// (do ((t3 seqs (cdr t3))) ((null t3))
+	// (let ((s3 (car t3)))
+	// (setq rev (cons (let ((chk s3))
+	// (if (listp chk) chk
+	// (coerce (%check-sequence chk 'concatenate) 'list)))
+	// rev))))
+	// (let ((acc nil))
+	// (do ((t4 rev (cdr t4))) ((null t4) (%seq-int-vector acc w))
+	// (setq acc (append (car t4) acc)))))))))
+	//
+	// The direct path is what a doubling (concatenate '(vector (unsigned-byte 8)) v v)
+	// was
+	// missing: the list route built a cons per element (~100 bytes an element). Every
+	// argument that is not already a packed vector of the result width -- a list, a
+	// general vector, a string, a packed vector of another width, an array that only
+	// remembers the width -- makes %replace-bulk decline and keeps the list route with
+	// its old type errors (the same append and %seq-int-vector lowering).
+	private static WrapperDef seqIntVectorConcatWrapper() {
+		LispSymbol w = new LispSymbol("w");
+		LispSymbol seqs = new LispSymbol("seqs");
+		LispSymbol fast = new LispSymbol("__ic_fast");
+		LispSymbol total = new LispSymbol("__ic_total");
+		LispSymbol t1 = new LispSymbol("__ic_t1");
+		LispSymbol s1 = new LispSymbol("__ic_s1");
+		LispVal quotedConcatenate = listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(LispNames.CONCATENATE)));
+		LispVal checkSeq1 = listToCons(List.of(new LispSymbol(LispNames.CHECK_SEQUENCE_INTERNAL),
+				callV(LispNames.CAR, t1), quotedConcatenate));
+		LispVal pass1Body = listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of((LispVal) listToCons(List.of(s1, checkSeq1)))),
+				listToCons(List.of(new LispSymbol(LispNames.IF), callV(LispNames.LISTP, s1),
+						listToCons(List.of(new LispSymbol(LispNames.SETQ), fast, LispNil.INSTANCE)),
+						listToCons(List.of(new LispSymbol(LispNames.SETQ), total,
+								callV(LispNames.ADD, total, callV(LispNames.LENGTH, s1))))))));
+		LispVal pass1 = listToCons(List.of(new LispSymbol(LispNames.DO),
+				listToCons(List.of((LispVal) listToCons(List.of(t1, seqs, callV(LispNames.CDR, t1))))),
+				listToCons(List.of(callV(LispNames.NULL, t1))), pass1Body));
+
+		LispSymbol v = new LispSymbol("__ic_v");
+		LispSymbol ok = new LispSymbol("__ic_ok");
+		LispSymbol pos = new LispSymbol("__ic_pos");
+		LispSymbol t2 = new LispSymbol("__ic_t2");
+		LispSymbol s2 = new LispSymbol("__ic_s2");
+		LispSymbol n2 = new LispSymbol("__ic_n2");
+		LispVal alloc = makeIntVectorAllocOf(total, 32);
+		for (int bits : new int[] { 16, 8 }) {
+			alloc = listToCons(List.of(new LispSymbol(LispNames.IF), callV(LispNames.EQ, w, new LispInteger(bits)),
+					makeIntVectorAllocOf(total, bits), alloc));
+		}
+		LispVal copyStep = listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
+				listToCons(List.of((LispVal) listToCons(List.of(s2, callV(LispNames.CAR, t2))),
+						(LispVal) listToCons(List.of(n2, callV(LispNames.LENGTH, s2))))),
+				listToCons(List.of(new LispSymbol(LispNames.IF),
+						callV(LispNames.REPLACE_BULK, v, s2, pos, new LispInteger(0), n2),
+						listToCons(List.of(new LispSymbol(LispNames.SETQ), pos, callV(LispNames.ADD, pos, n2))),
+						listToCons(List.of(new LispSymbol(LispNames.SETQ), ok, LispNil.INSTANCE))))));
+		LispVal copy = listToCons(List.of(new LispSymbol(LispNames.DO),
+				listToCons(List.of((LispVal) listToCons(List.of(t2, seqs, callV(LispNames.CDR, t2))))),
+				listToCons(List.of(callV(LispNames.OR, callV(LispNames.NOT, ok), callV(LispNames.NULL, t2)))),
+				copyStep));
+		LispVal direct = listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of((LispVal) listToCons(List.of(pos, new LispInteger(0))))),
+				listToCons(List.of(new LispSymbol(LispNames.SETQ), v, alloc)), copy));
+
+		LispSymbol t3 = new LispSymbol("__ic_t3");
+		LispSymbol s3 = new LispSymbol("__ic_s3");
+		LispSymbol chk = new LispSymbol("__ic_chk");
+		LispSymbol rev = new LispSymbol("__ic_rev");
+		LispSymbol acc = new LispSymbol("__ic_acc");
+		LispSymbol t4 = new LispSymbol("__ic_t4");
+		LispVal seqAsList = listToCons(
+				List.of(new LispSymbol(LispNames.LET), listToCons(List.of((LispVal) listToCons(List.of(chk, s3)))),
+						listToCons(List.of(new LispSymbol(LispNames.IF), callV(LispNames.LISTP, chk), chk,
+								listToCons(List.of(new LispSymbol(LispNames.COERCE),
+										listToCons(List.of(new LispSymbol(LispNames.CHECK_SEQUENCE_INTERNAL), chk,
+												quotedConcatenate)),
+										listToCons(List.of(ReaderSymbols.QUOTE, new LispSymbol(LispNames.LIST)))))))));
+		LispVal fallback = listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of((LispVal) listToCons(List.of(rev, LispNil.INSTANCE)))),
+				listToCons(List.of(new LispSymbol(LispNames.DO),
+						listToCons(List.of((LispVal) listToCons(List.of(t3, seqs, callV(LispNames.CDR, t3))))),
+						listToCons(List.of(callV(LispNames.NULL, t3))),
+						listToCons(List.of(new LispSymbol(LispNames.LET),
+								listToCons(List.of((LispVal) listToCons(List.of(s3, callV(LispNames.CAR, t3))))),
+								listToCons(List.of(new LispSymbol(LispNames.SETQ), rev,
+										callV(LispNames.CONS, seqAsList, rev))))))),
+				listToCons(List.of(new LispSymbol(LispNames.LET),
+						listToCons(List.of((LispVal) listToCons(List.of(acc, LispNil.INSTANCE)))),
+						listToCons(List.of(new LispSymbol(LispNames.DO),
+								listToCons(List.of((LispVal) listToCons(List.of(t4, rev, callV(LispNames.CDR, t4))))),
+								listToCons(List.of(callV(LispNames.NULL, t4),
+										listToCons(List.of(new LispSymbol(LispNames.SEQ_INT_VECTOR), acc, w)))),
+								listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
+										callV(LispNames.APPEND, callV(LispNames.CAR, t4), acc)))))))));
+
+		LispVal fastBranch = listToCons(List.of(new LispSymbol(LispNames.IF), fast, direct, LispNil.INSTANCE));
+		LispVal result = listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of((LispVal) listToCons(List.of(v, LispNil.INSTANCE)),
+						(LispVal) listToCons(List.of(ok, fast)))),
+				fastBranch, listToCons(List.of(new LispSymbol(LispNames.IF), ok, v, fallback))));
+		LispVal body = listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
+				listToCons(List.of((LispVal) listToCons(List.of(fast, LispTrue.INSTANCE)),
+						(LispVal) listToCons(List.of(total, new LispInteger(0))))),
+				pass1, result));
+		return new WrapperDef(LispNames.SEQ_INT_VECTOR_CONCAT, List.of("w", "seqs"), List.of(body));
 	}
 
 	// %seq-float-vector (gated by ConcatenateForms.needsSeqFloatVector, plus a
@@ -3287,6 +3420,10 @@ public final class BuiltinFunctionWrappers {
 			// ConcatenateForms.needsSeqIntVector OR a #'concatenate reference, since the
 			// wrapper above calls it too).
 			seqIntVectorWrapper(),
+			// %seq-int-vector-concat: the direct copy path for a literal concatenate to
+			// a packed unsigned-integer vector (gated on
+			// ConcatenateForms.needsSeqIntVectorConcat).
+			seqIntVectorConcatWrapper(),
 			// %seq-float-vector: the same for the packed float widths, on its own gate
 			// (ConcatenateForms.needsSeqFloatVector OR a #'concatenate reference), so a
 			// program that asks for one packed family never carries the other's

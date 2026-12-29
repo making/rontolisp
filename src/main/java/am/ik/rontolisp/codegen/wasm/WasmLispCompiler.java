@@ -4264,6 +4264,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> postProgram.stream()
 					.anyMatch(expr -> BuiltinFunctionWrappers.referencesFunctionValue(expr, LispNames.CONCATENATE)),
 				() -> ConcatenateForms.needsSeqIntVector(postProgram, closRegistry),
+				() -> ConcatenateForms.needsSeqIntVectorConcat(postProgram, closRegistry),
 				() -> ConcatenateForms.needsSeqFloatVector(postProgram, closRegistry),
 				() -> WasmSocketsRewrite.builtinDispatchAliases(postProgram));
 		// The #'concatenate wrapper's string arm calls %seq-string too: without this its
@@ -4278,13 +4279,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		// it. No array gate to force here -- the packed array types and _iv_set are
 		// unconditional on wasm-GC.
 		boolean usesSeqIntVector = (Boolean) post[3];
+		// The direct copy path of a literal concatenate to a packed integer vector, on
+		// its own gate so a program that only coerces/maps to one keeps the old bytes.
+		boolean usesSeqIntVectorConcat = (Boolean) post[4];
 		// The same for the packed FLOAT builder, on its own gate so a program that asks
 		// only for packed integer vectors carries none of the float allocations. No array
 		// gate to force here either: the packed float array types are unconditional on
 		// wasm-GC -- and the helper's bfloat16 arm compiles to the call-time signal
 		// WasmArrayCompiler emits for the width, provably dead in a program that never
 		// names it (.kb/bfloat16.md).
-		boolean usesSeqFloatVector = (Boolean) post[4];
+		boolean usesSeqFloatVector = (Boolean) post[5];
 		// A generic function whose name is a compiler-lowered built-in (fast-io's close
 		// methods): rename its dispatcher, keep the built-in as the default method, and
 		// route the program's call sites through it. No-op without such a generic.
@@ -4294,7 +4298,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// alias map makes those heads dispatch too and points each fall-through at the
 		// %io-* defun (whose socket-table bookkeeping must stay in the loop).
 		@SuppressWarnings("unchecked")
-		Map<String, ShadowedBuiltins.BuiltinAlias> dispatchAliases = (Map<String, ShadowedBuiltins.BuiltinAlias>) post[5];
+		Map<String, ShadowedBuiltins.BuiltinAlias> dispatchAliases = (Map<String, ShadowedBuiltins.BuiltinAlias>) post[6];
 		program = ShadowedBuiltins.process(program, closRegistry, dispatchAliases);
 		// A defun nested in a function body REDEFINES a top-level defun of the same name
 		// at run time, and only a global variable can hold both answers: the top-level
@@ -5075,6 +5079,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// and %seq-float-vector is its float twin on its own gate.
 		if (!usesSeqIntVector) {
 			wrapperExcludes.add(LispNames.SEQ_INT_VECTOR);
+		}
+		if (!usesSeqIntVectorConcat) {
+			wrapperExcludes.add(LispNames.SEQ_INT_VECTOR_CONCAT);
 		}
 		if (!usesSeqFloatVector) {
 			wrapperExcludes.add(LispNames.SEQ_FLOAT_VECTOR);
@@ -13717,8 +13724,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			wrappers.removeAll(BuiltinFunctionWrappers.WASM_UNSUPPORTED);
 			wrappers.removeAll(BuiltinFunctionWrappers.HASH_FUNCTIONS);
 			wrappers.removeAll(BuiltinFunctionWrappers.ARRAY_FILL_POINTER_FUNCTIONS);
-			wrappers.removeAll(Set.of(LispNames.PARSE_INTEGER, LispNames.READ_FROM_STRING, LispNames.INTERN,
-					LispNames.SEQ_STRING, LispNames.SEQ_INT_VECTOR, LispNames.SEQ_FLOAT_VECTOR));
+			wrappers.removeAll(
+					Set.of(LispNames.PARSE_INTEGER, LispNames.READ_FROM_STRING, LispNames.INTERN, LispNames.SEQ_STRING,
+							LispNames.SEQ_INT_VECTOR, LispNames.SEQ_INT_VECTOR_CONCAT, LispNames.SEQ_FLOAT_VECTOR));
 			return wrappers;
 		}
 

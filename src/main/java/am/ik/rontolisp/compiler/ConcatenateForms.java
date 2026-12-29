@@ -359,7 +359,8 @@ public final class ConcatenateForms {
 		return LispMacroExpander.sizedSequence(switch (spec.family()) {
 			case STRING -> stringChain(args, normalizeArguments);
 			case LIST -> appendedElements(args);
-			case VECTOR -> packedVectorCall(appendedElements(args), spec.elementType());
+			case VECTOR -> spec.intWidth() != 0 ? packedIntVectorConcat(args, spec.intWidth())
+					: packedVectorCall(appendedElements(args), spec.elementType());
 		}, spec.length());
 	}
 
@@ -632,6 +633,48 @@ public final class ConcatenateForms {
 	}
 
 	/**
+	 * Whether the program writes a {@code (concatenate 'TYPE ...)} whose result type is a
+	 * literal packed unsigned-integer vector, i.e. whose lowering calls
+	 * {@code %seq-int-vector-concat}. A subset of {@link #needsSeqIntVector} (which still
+	 * gates the {@code %seq-int-vector} fallback and the {@code coerce} / {@code map}
+	 * sites), gated apart so a program that concatenates to a packed vector carries the
+	 * direct-copy helper and one that only coerces or maps to one does not.
+	 * @param program the top-level forms
+	 * @param closRegistry the registry whose {@code deftype} expansions resolve alias
+	 * designators, or null for the built-in members only
+	 * @return {@code true} when at least one literal concatenate builds a packed integer
+	 * vector
+	 */
+	public static boolean needsSeqIntVectorConcat(List<LispVal> program, @Nullable ClosRegistry closRegistry) {
+		for (LispVal form : program) {
+			if (needsSeqIntVectorConcat(form, closRegistry)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean needsSeqIntVectorConcat(LispVal form, @Nullable ClosRegistry closRegistry) {
+		LispVal node = form;
+		while (node instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol op && LispNames.CONCATENATE.equals(op.name())) {
+				List<LispVal> parts = cons.toList();
+				if (parts.size() >= 2) {
+					ResultSpec spec = literalResultSpec(parts.get(1), closRegistry);
+					if (spec != null && spec.intWidth() != 0) {
+						return true;
+					}
+				}
+			}
+			if (needsSeqIntVectorConcat(cons.car(), closRegistry)) {
+				return true;
+			}
+			node = cons.cdr();
+		}
+		return false;
+	}
+
+	/**
 	 * {@link #needsSeqIntVector}'s float twin: whether the program writes a
 	 * {@code concatenate} or a {@code coerce} whose result type asks for a PACKED FLOAT
 	 * array, i.e. whose lowering will call {@code %seq-float-vector}. Gated separately
@@ -768,6 +811,18 @@ public final class ConcatenateForms {
 			return coerceCall(elements, "BIT-VECTOR");
 		}
 		return coerceCall(elements, "VECTOR");
+	}
+
+	// The literal packed-integer concatenate: (seq-int-vector-concat width (list
+	// args...)). The helper copies arguments that are already packed vectors of that
+	// width straight into one allocation and falls back to the list route (with its
+	// type errors) for everything else -- see its wrapper in BuiltinFunctionWrappers.
+	private static LispVal packedIntVectorConcat(List<LispVal> args, int width) {
+		List<LispVal> listCall = new java.util.ArrayList<>(args.size() + 1);
+		listCall.add(new LispSymbol(LispNames.LIST));
+		listCall.addAll(args);
+		return listToCons(
+				List.of(new LispSymbol(LispNames.SEQ_INT_VECTOR_CONCAT), new LispInteger(width), listToCons(listCall)));
 	}
 
 	private static LispVal coerceCall(LispVal value, String type) {

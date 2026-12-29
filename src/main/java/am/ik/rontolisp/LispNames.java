@@ -4714,6 +4714,17 @@ public final class LispNames {
 	public static final String SEQ_INT_VECTOR = "%SEQ-INT-VECTOR";
 
 	/**
+	 * The {@code %seq-int-vector-concat} internal helper: one argument list of sequences
+	 * as a packed unsigned-integer vector of a given element width
+	 * ({@code (%seq-int-vector-concat 8 (list a b ...))}). A literal
+	 * {@code (concatenate '(vector (unsigned-byte 8|16|32)) ...)} lowers to it: when
+	 * every argument is already a packed vector of that width the result is allocated
+	 * once and each argument copied in; any other argument takes the list route
+	 * {@code %seq-int-vector} runs (see {@code compiler/ConcatenateForms}).
+	 */
+	public static final String SEQ_INT_VECTOR_CONCAT = "%SEQ-INT-VECTOR-CONCAT";
+
+	/**
 	 * The {@code %seq-float-vector} internal helper: one sequence of reals as a PACKED
 	 * FLOAT array of a given element type, named by its {@code ArrayElementTypes} code
 	 * ({@code (%seq-float-vector seq 5)} for {@code single-float}). The float twin of
