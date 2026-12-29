@@ -135,8 +135,8 @@ A release's version is its date in Japan, `YYYYMMDD`, about one a month, and eve
 under it. develop keeps its SNAPSHOT version: a release is a commit on top of one of develop's
 that only its tags reach.
 
-Before the first one, Vault's role `cicd` has to accept a tag's run beside the branches'
-(`bound_claims`, `sub`): `repo:making@106908/rontolisp@1472673073:ref:refs/tags/*`.
+Vault's role `cicd` accepts a tag's run beside the branches' (`bound_claims`, `sub`):
+`repo:making@106908/rontolisp@1472673073:ref:refs/tags/*`.
 
 1. Pick a commit of develop whose CI is green.
 2. `.github/scripts/cut-release.sh [YYYYMMDD [COMMIT]]` (default: today, `origin/develop`), from any
@@ -191,10 +191,14 @@ tag, and nothing is published before everything passed.
   is in no repository yet: a leg that leaves one to the deployed SNAPSHOT passes on develop and
   fails here. `MavenBuildE2eTest`'s three legs on the checkout's examples pass on a cut commit
   (2026-12-28).
-- **The assets' names carry no version** (`rontolisp-exec.jar` too), so
-  `releases/latest/download/<asset>` is always the newest release's and no document names a
-  version to edit each month. It answers 404 until the first release, so the install commands
-  still name the snapshot (`.todo/q64`). lispresen's release is never "Latest".
+- **No document names a version to edit each month.** The assets' names carry none
+  (`rontolisp-exec.jar` too), so a download is `releases/latest/download/<asset>`, always the
+  newest release's. A Maven coordinate is the first release's, `20261229`, which stays valid,
+  beside a link to its artifact on Central. The snapshot (its release, `--java-snapshots`, a
+  plugin repository) is named only as what develop holds, and by `examples/java`, which
+  builds with the checkout's. lispresen's release is never "Latest", so its executables keep
+  the snapshot's URL; its skill's JVM build takes the sources from the tag of the jar's
+  version, as develop's may need a newer rontolisp.
 - What the script rewrites: every pom, and elsewhere `target/rontolisp-<version>-exec.jar` and
   `am.ik.*:<artifact>:<version>`. The snapshot's own URLs, lispresen's golden deck and what was
   measured stay.
@@ -203,14 +207,18 @@ tag, and nothing is published before everything passed.
   namespace with loopback only (`unshare -rn`): one bundle, each of the 14 projects with its
   jar, sources, javadoc and pom, every signature and checksum right, every pom with what
   Central requires; again with every component published, it uploaded nothing and passed
-  (`-DignorePublishedComponents=true`). Not observed: a run on GitHub, Vault, Kagami, Central.
+  (`-DignorePublishedComponents=true`).
+- The first, `20261229` (run 52534658000), passed on its 8th attempt after 5 h 45 min: seven
+  ended with a macOS job no runner took ("A job no runner took"), and no other job failed.
+  The jobs themselves add up to 3 h 20 min, `central` 44 minutes of it.
 
 ## The snapshot tag
 
 `ci.yaml`'s `release` and `lispresen.yaml`'s `release` move their snapshot tag
 (`0.1.0-SNAPSHOT`, `lispresen-0.1.0-SNAPSHOT`) in place through
 `.github/scripts/move-snapshot-tag.sh`; the release is updated, never recreated (the comment in
-`ci.yaml`). GITHUB_TOKEN cannot hold the `workflows` permission, and GitHub refuses it any ref at
+`ci.yaml`), so an asset the job no longer uploads stays, stale, until `gh release delete-asset`.
+GITHUB_TOKEN cannot hold the `workflows` permission, and GitHub refuses it any ref at
 a commit with a `.github/workflows` file added or changed relative to the DEFAULT BRANCH's tip
 (403 `Resource not accessible by integration`). Measured 2026-10-24: lispresen's run of
 `71a37b3ef`, itself a workflow change, moved its tag while it was the tip; `a3de5305a`'s runs
@@ -234,7 +242,9 @@ Measured on `macos-latest` on 2026-12-21 (run 50833263061, `native-stubs` and `n
 `rerun-unacquired.yaml` does that re-run by itself, up to the 6th attempt, when no job of the run
 failed on its own (`.github/scripts/rerun-unacquired.sh`; `DRY_RUN=1` prints the decision for a
 past run). It is a `workflow_run` workflow, so the default branch's copy is the one that runs, and
-a new workflow with a macOS job has to be added to its list. Not yet observed re-running a run.
+a new workflow with a macOS job has to be added to its list. Observed 2026-12-29 on the release
+`20261229` (run 52534658000): attempts 2 to 6, each within half a minute of the one before; the
+macOS pool stayed short, and two more by hand got there.
 Rejected: pinning `macos-15` or `macos-26` (reported to draw on the same arm64 pool), and
 publishing without the macOS binary (the release would mix two commits' assets).
 

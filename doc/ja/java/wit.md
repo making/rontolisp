@@ -58,14 +58,15 @@ try (Store.Bucket bucket = store.open("")) {
 ```
 
 ライブラリはプログラムの[ソースパス](index.md#using-a-third-party-library)に置き、JDK では
-クラスパスに置きます。
+クラスパスに置きます。rontolisp と同じバージョンでリリースしています。最新のバージョンは
+[Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wit) で確認できます。
 
 ```bash
-API="--java-source-path rontolisp-java-wit/src/main/java"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229"
 rontolisp PageHits.java $API                                     # interpreter
 rontolisp PageHits.java $API -o PageHits.class && java PageHits  # JVM
 rontolisp PageHits.java $API -o kv.wasm --component && wasmtime run -S keyvalue=y kv.wasm
-java -cp rontolisp-java-wit.jar PageHits.java                    # a JDK
+java -cp rontolisp-java-wit-20261229.jar PageHits.java           # a JDK
 ```
 
 [`examples/wit/keyvalue/PageHits.java`](https://github.com/making/rontolisp/tree/develop/examples/wit/keyvalue)
@@ -177,12 +178,11 @@ WASI のインタフェースのうち三つは宣言を用意してあり、そ
 名前で持つ設定（データベースのアドレス、パスワード）です。`get` は設定の値を返し、なければ空です。
 `getAll` はすべての設定を `Config.Setting(key, value)` で返します。ホストが答えられないときは、
 `Config.Error`（`Upstream`、`Io`）を持つ `WitException` を投げます。WIT と JDK が見つけるプロバイダは
-モジュールのリソースなので、二つのモジュールの `src/main/java` と並べて `src/main/resources` も
-ソースパスに置きます。
+モジュールのリソースで、ソース jar に入っています。`rontolisp-java-wit` はモジュールの依存として
+一緒に加わります。
 
 ```bash
-LIB=rontolisp-java-wasi-config/src/main
-API="--java-source-path rontolisp-java-wit/src/main/java:$LIB/java:$LIB/resources"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-config:20261229"
 ```
 
 ```console
@@ -536,7 +536,7 @@ public class Counter {
 コンポーネントです。
 
 ```bash
-API="--java-source-path rontolisp-java-wit/src/main/java"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229"
 rontolisp Counter.java $API -o counter.wasm --component
 wasmtime run --invoke 'vowel-count("hello world")' counter.wasm   # 3
 ```

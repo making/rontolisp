@@ -591,7 +591,7 @@ $ rontolisp app.lisp --java-dep clj-http:clj-http:3.12.3 \
     --java-repository clojars=https://repo.clojars.org/
 ```
 
-`--java-snapshots` は値を取らず、Central の snapshot リポジトリ `https://central.sonatype.com/repository/maven-snapshots/` を加えます。そこに公開された `-SNAPSHOT` ライブラリ（このリポジトリの servlet-httpserver などのサイドモジュールがそうです）を使うときに指定します。`--java-repository central-snapshots=https://central.sonatype.com/repository/maven-snapshots/` を最後に指定したのと同じで、ID は `central-snapshots` なので `settings.xml` から指定できます。この ID の `--java-repository` を同時に指定すると拒否します。`--java-repository` と同じく、`--java-dep` か `--java-source-dep` が必要です。
+`--java-snapshots` は値を取らず、Central の snapshot リポジトリ `https://central.sonatype.com/repository/maven-snapshots/` を加えます。そこに公開された `-SNAPSHOT` ライブラリを使うときに指定します。`--java-repository central-snapshots=https://central.sonatype.com/repository/maven-snapshots/` を最後に指定したのと同じで、ID は `central-snapshots` なので `settings.xml` から指定できます。この ID の `--java-repository` を同時に指定すると拒否します。`--java-repository` と同じく、`--java-dep` か `--java-source-dep` が必要です。このリポジトリの servlet-httpserver などのサイドモジュールは、`develop` ブランチの内容が snapshot リポジトリに、リリースが Central にあります。
 
 ```console
 $ rontolisp app.lisp --java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT \

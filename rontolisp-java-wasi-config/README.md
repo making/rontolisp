@@ -21,7 +21,7 @@ the example is [`examples/cloudflare-workers/hello-config/`](../examples/cloudfl
 ../mvnw -f rontolisp-java-wasi-config/pom.xml spring-javaformat:apply verify
 ```
 
-A program compiled by rontolisp takes both modules' sources on its source path, this one's
-resources with them (`--java-source-path
-rontolisp-java-wit/src/main/java:rontolisp-java-wasi-config/src/main/java:rontolisp-java-wasi-config/src/main/resources`);
-a JDK takes the two jars on its class path.
+A program compiled by rontolisp takes both modules' sources jars on its source path
+(`--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-config:20261229`, which brings
+`rontolisp-java-wit`'s); a JDK takes the two jars on its class path. The newest version is on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wasi-config).

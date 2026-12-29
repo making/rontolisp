@@ -4,7 +4,9 @@ The sessions of [`servlet-httpserver`](../servlet-httpserver) in a key-value sto
 `wasi:keyvalue/store@0.2.0-draft2`. On the class path, or on the source path of a program
 rontolisp compiles, it is the `SessionStore` the server finds
 (`META-INF/services/am.ik.servlet.httpserver.SessionStore`), with no code of the
-application's.
+application's. It is `am.ik.servlet:servlet-httpserver-keyvalue` on Maven Central
+([versions](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-keyvalue))
+and brings the server with it.
 
 - The store is [`rontolisp-java-wasi-keyvalue`](../rontolisp-java-wasi-keyvalue)'s
   `KeyValueStore`: in a WebAssembly component rontolisp compiles the host's, and in a

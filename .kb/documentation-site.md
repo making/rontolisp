@@ -103,6 +103,8 @@ playground's WebAssembly runtime, so `lisp` and `scheme` examples run in-page.
   (`read`, `open`, `load`, `with-open-file`, `error`, `rontolisp:fetch`); not executed.
   ` ```bash ` = shell. Plain ` ``` ` = expected output.
 - Do NOT use dotted-pair literals (`'(a . 1)`) in `lisp` blocks — the reader rejects them.
+- A download or a Maven coordinate of rontolisp's own names no version to edit each month
+  (`.kb/session-workflow.md`, "Cutting a release").
 
 ## Keep all languages in sync
 Every doc change is mirrored across BOTH trees in the SAME commit: same file set, same heading

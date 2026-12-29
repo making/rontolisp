@@ -10,9 +10,12 @@ changes nothing else:
 <dependency>
     <groupId>am.ik.servlet</groupId>
     <artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>20261229</version>
 </dependency>
 ```
+
+The newest version is on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-spring-boot-starter-webmvc).
 
 The application keeps the rest of the starter -- Spring MVC, Jackson, logback through
 `spring-boot-starter-logging` -- but SnakeYAML: the configuration Spring Initializr writes is

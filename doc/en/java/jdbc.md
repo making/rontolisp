@@ -8,8 +8,8 @@ one: a driver that needs nothing but the JDK's own classes, takes the URLs that 
 `jdbc:postgresql:` and is found by `DriverManager` through its services file. It lives in
 this repository for now and depends on nothing of rontolisp.
 
-The driver's sources and its resources go on the program's
-[source path](index.md#using-a-third-party-library) and are compiled with it:
+The driver's sources jar goes on the program's
+[source path](index.md#using-a-third-party-library) and is compiled with it:
 
 ```console
 public class Items {
@@ -38,8 +38,11 @@ public class Items {
 
 (the imports are six classes of `java.sql`)
 
+The driver is released under rontolisp's version; the newest is on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.jdbc/jdbc-postgresql):
+
 ```bash
-LIBS="--java-source-path jdbc-postgresql/src/main/java:jdbc-postgresql/src/main/resources"
+LIBS="--java-source-dep am.ik.jdbc:jdbc-postgresql:20261229"
 rontolisp Items.java $LIBS                                     # interpreter
 rontolisp Items.java $LIBS -o Items.class && java Items        # JVM
 rontolisp Items.java $LIBS --native -o items && ./items        # native executable
@@ -48,9 +51,9 @@ rontolisp Items.java $LIBS -o items.wasm --component && wasmtime run -S inherit-
 
 Under a JDK the same program runs with the driver's jar on the class path, or with another
 PostgreSQL driver: the program names no class of either. A program holds what it reaches
-of the driver: a component that logs in and runs one query is about 780 KB, and one with a
-`PreparedStatement` and non-ASCII text about 810 KB. A plain Preview 1 module has no
-network: the connection ends in a `SQLException` whose cause is the socket's.
+of the driver: a component that logs in and runs one query is about 295 KB, and the program
+above about 305 KB. A plain Preview 1 module has no network: the connection ends in a
+`SQLException` whose cause is the socket's.
 
 The driver logs in by `trust`, `password`, `md5` and SCRAM-SHA-256; runs statements,
 prepared statements and batches; reads values as the `java.lang`, `java.math`, `java.sql`
@@ -136,16 +139,15 @@ and speaks TLS with the server's certificate verified. A JDBC program changes it
 and nothing else:
 
 ```bash
-rontolisp App.java -o app.wasm --component \
-  --java-source-path jdbc-spin-postgres/src/main/java:jdbc-spin-postgres/src/main/resources:rontolisp-java-wit/src/main/java
+rontolisp App.java --java-source-dep am.ik.jdbc:jdbc-spin-postgres:20261229 -o app.wasm --component
 ```
 
 The component is served by `spin up`, with the server it may reach named in `spin.toml`
 (`allowed_outbound_hosts = ["postgres://host:port"]`). `sslmode=require` in the URL asks
 for TLS, and the `sslrootcert` property is a certificate of your own, as PEM text.
 [`examples/java/spin-postgres/`](https://github.com/making/rontolisp/tree/develop/examples/java/spin-postgres)
-is a servlet doing so, in the clear and over TLS; as a component it is 1.5 MB, against
-1.6 MB for the same program compiled with the socket driver.
+is a servlet doing so, in the clear and over TLS; as a component it is 0.63 MB, against
+0.71 MB for the same program compiled with the socket driver.
 
 No other host implements the interface, and on a JDK, the interpreter and the JVM nothing
 does: there the driver takes no URL and `DriverManager` goes on to the next driver, so a

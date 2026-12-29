@@ -9,8 +9,7 @@ subset has on the interpreter, the JVM, a WASM component and a native executable
 rontolisp. Under a JDK it needs Java 21.
 
 The container's sources jar and the API's go on the program's
-[source path](index.md#using-a-third-party-library) and are compiled with it. The
-container is a `-SNAPSHOT` on Central's snapshot repository, which `--java-snapshots` adds:
+[source path](index.md#using-a-third-party-library) and are compiled with it:
 
 ```console
 public class Hello {
@@ -36,8 +35,11 @@ public class Hello {
 (the imports are `java.io.IOException`, `am.ik.servlet.httpserver.ServletHttpServer`,
 `jakarta.servlet.annotation.WebServlet` and the three of `jakarta.servlet.http`)
 
+The container is released under rontolisp's version; the newest is on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver):
+
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:20261229"
 rontolisp Hello.java $LIBS                                     # interpreter
 rontolisp Hello.java $LIBS -o Hello.class && java Hello        # JVM
 rontolisp Hello.java $LIBS -o hello.wasm --component && wasmtime serve hello.wasm
@@ -218,7 +220,7 @@ which it brings with [`rontolisp-java-wasi-keyvalue`](wit.md#a-programs-settings
 the store the server finds, with no code of the program's:
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:20261229"
 rontolisp Hello.java $LIBS -o hello.wasm --component
 ```
 
@@ -335,7 +337,7 @@ object `name` of the container the configuration's `location` names: with
 the container `uploads`.
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:20261229"
 rontolisp Uploads.java $LIBS -o uploads.wasm --component
 ```
 

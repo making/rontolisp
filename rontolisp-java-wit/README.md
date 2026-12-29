@@ -62,7 +62,8 @@ module each, depending on it:
   of `wasi:io` its values' bodies are.
 - [`rontolisp-java-wasi-keyvalue`](../rontolisp-java-wasi-keyvalue): `wasi:keyvalue/store`, a
   key-value store (`am.ik.rontolisp.wasi.keyvalue.KeyValueStore`).
- The manual's page is
+
+The manual's page is
 [WIT interfaces and worlds](../doc/en/java/wit.md); the examples are
 [`examples/wit/keyvalue/PageHits.java`](../examples/wit/keyvalue/PageHits.java) and
 [`examples/java/rust-calls-java/`](../examples/java/rust-calls-java).
@@ -71,6 +72,7 @@ module each, depending on it:
 ../mvnw -f rontolisp-java-wit/pom.xml spring-javaformat:apply verify
 ```
 
-A program compiled by rontolisp takes the sources on its source path
-(`--java-source-path rontolisp-java-wit/src/main/java`); a JDK takes the jar on its class
-path.
+A program compiled by rontolisp takes the sources jar on its source path
+(`--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229`); a JDK takes the jar on its
+class path. The newest version is on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wit).

@@ -21,7 +21,9 @@ try (Connection connection = DriverManager.getConnection(
 ```
 
 `DriverManager` finds the driver through `META-INF/services/java.sql.Driver`: a program
-names no class of it and keeps the URL it gives another PostgreSQL driver.
+names no class of it and keeps the URL it gives another PostgreSQL driver. It is
+`am.ik.jdbc:jdbc-spin-postgres` on Maven Central
+([versions](https://central.sonatype.com/artifact/am.ik.jdbc/jdbc-spin-postgres)).
 
 ## Where it runs
 

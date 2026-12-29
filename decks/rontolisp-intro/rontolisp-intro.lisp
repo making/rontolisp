@@ -68,9 +68,9 @@
 (section "インストールと最初の実行")
 
 (slide :title "インストール"
-  (p "リリースページのビルド済みバイナリを " (tt "PATH") " に置く。JVM は要らない。")
+  (p "最新リリースのビルド済みバイナリを " (tt "PATH") " に置く。JVM は要らない。")
   (code :lang "console" "
-    $ URL=https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT
+    $ URL=https://github.com/making/rontolisp/releases/latest/download
     $ wget $URL/rontolisp-darwin-arm64
     $ chmod +x rontolisp-darwin-arm64
     $ sudo mv rontolisp-darwin-arm64 /usr/local/bin/rontolisp

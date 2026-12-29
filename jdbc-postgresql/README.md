@@ -18,10 +18,12 @@ try (Connection connection = DriverManager.getConnection("jdbc:postgresql://loca
 ```
 
 `DriverManager` finds the driver through `META-INF/services/java.sql.Driver`: a program
-names no class of it. A program written for another PostgreSQL driver changes its
-dependency and keeps its URL. The package is `@NullMarked` (JSpecify): what may be null is
-`@Nullable`, as a `ResultSet` getter's answer for SQL `NULL`. The annotations are a
-`provided` dependency, which nothing needs where the classes run.
+names no class of it. It is `am.ik.jdbc:jdbc-postgresql` on Maven Central
+([versions](https://central.sonatype.com/artifact/am.ik.jdbc/jdbc-postgresql)): a program
+written for another PostgreSQL driver changes its dependency and keeps its URL. The
+package is `@NullMarked` (JSpecify): what may be null is `@Nullable`, as a `ResultSet`
+getter's answer for SQL `NULL`. The annotations are a `provided` dependency, which
+nothing needs where the classes run.
 
 - **URL**: `jdbc:postgresql:database`, `jdbc:postgresql://host[:port]/[database]`, an IPv6
   address in brackets, `?name=value&name=value` after it (percent-encoded UTF-8). A setting

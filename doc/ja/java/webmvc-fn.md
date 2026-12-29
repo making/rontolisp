@@ -72,7 +72,8 @@ public class Application {
 （import するのは Spring Framework のパッケージ `org.springframework.web.servlet.function`、
 `org.springframework.web.servlet.function.support`、`org.springframework.web.servlet`、
 `org.springframework.web.servlet.mvc.annotation`、`org.springframework.web.servlet.mvc.support`、
-`org.springframework.web.context.support`、`org.springframework.http.converter` のクラスと、
+`org.springframework.web.context.support`、`org.springframework.http.converter`、
+`org.springframework.http.converter.json` のクラスと、
 `am.ik.servlet.httpserver.ServletHttpServer` です）
 
 ハンドラーアダプターと 2 つの例外リゾルバーは、ハンドラー関数のために `DispatcherServlet` が
@@ -81,11 +82,12 @@ public class Application {
 なります（[後述](#mvcfn-or-annotated-controllers)）。これらのないコンテキストでも同じように動きます。
 
 モジュールのソース jar は、コンテナのものと並べてプログラムの
-[ソースパス](index.md#using-a-third-party-library)に加わります。どちらも Central の snapshot
-リポジトリにある `-SNAPSHOT` で、`--java-snapshots` がそのリポジトリを加えます。
+[ソースパス](index.md#using-a-third-party-library)に加わります。どちらも rontolisp と同じ
+バージョンでリリースしています。最新のバージョンは
+[Maven Central](https://central.sonatype.com/artifact/am.ik.spring/webmvc-fn-lite) で確認できます。
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.spring:webmvc-fn-lite:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:20261229 --java-source-dep am.ik.spring:webmvc-fn-lite:20261229"
 rontolisp com/example/Application.java $LIBS                                  # interpreter
 rontolisp com/example/Application.java $LIBS -o App.class && java App         # JVM
 rontolisp com/example/Application.java $LIBS -o app.wasm --component && wasmtime serve app.wasm

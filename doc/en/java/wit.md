@@ -57,14 +57,15 @@ try (Store.Bucket bucket = store.open("")) {
 ```
 
 The library goes on the program's [source path](index.md#using-a-third-party-library), and
-on the class path of a JDK:
+on the class path of a JDK. It is released under rontolisp's version; the newest is on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wit):
 
 ```bash
-API="--java-source-path rontolisp-java-wit/src/main/java"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229"
 rontolisp PageHits.java $API                                     # interpreter
 rontolisp PageHits.java $API -o PageHits.class && java PageHits  # JVM
 rontolisp PageHits.java $API -o kv.wasm --component && wasmtime run -S keyvalue=y kv.wasm
-java -cp rontolisp-java-wit.jar PageHits.java                    # a JDK
+java -cp rontolisp-java-wit-20261229.jar PageHits.java           # a JDK
 ```
 
 [`examples/wit/keyvalue/PageHits.java`](https://github.com/making/rontolisp/tree/develop/examples/wit/keyvalue)
@@ -181,12 +182,10 @@ keeps for the program by name (a database's address, a password). `get` answers 
 setting's value, empty where there is none, and `getAll` every setting as a
 `Config.Setting(key, value)`; a host that cannot answer throws a `WitException` carrying a
 `Config.Error` (`Upstream`, `Io`). Its WIT and the provider a JDK finds are resources of
-the module, so its `src/main/resources` goes on the source path beside the two modules'
-`src/main/java`:
+the module, in its sources jar, and `rontolisp-java-wit` comes with it as its dependency:
 
 ```bash
-LIB=rontolisp-java-wasi-config/src/main
-API="--java-source-path rontolisp-java-wit/src/main/java:$LIB/java:$LIB/resources"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-config:20261229"
 ```
 
 ```console
@@ -552,7 +551,7 @@ and the first call of an export runs the program's static initialization. A host
 component composed with it, calls the exports:
 
 ```bash
-API="--java-source-path rontolisp-java-wit/src/main/java"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229"
 rontolisp Counter.java $API -o counter.wasm --component
 wasmtime run --invoke 'vowel-count("hello world")' counter.wasm   # 3
 ```

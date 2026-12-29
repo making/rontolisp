@@ -339,6 +339,9 @@ downloaded with a browser is quarantined and killed at start-up;
 `xattr -d com.apple.quarantine lispresen-darwin-arm64` lifts that (`wget` and `curl` set no
 quarantine).
 
+Each [release](https://github.com/making/rontolisp/releases) of rontolisp comes with one of
+lispresen, `lispresen-YYYYMMDD`, whose files are never rebuilt.
+
 ## A skill for AI agents
 
 [skills/lispresen](skills/lispresen/SKILL.md) is a skill for Claude Code (and other agents

@@ -22,8 +22,13 @@
 ## 準備
 
 プラグインには Java 25 と Maven 3.9.9 以降が必要です。バージョンは、組み込んでいる rontolisp
-のバージョンと同じです。リリースまでは Central のスナップショットリポジトリにある
-`0.1.0-SNAPSHOT` なので、pom でプラグインリポジトリとして宣言します。
+のバージョンと同じです。以下の pom ではリリース `20261229` を指定しています。最新のリリースは
+[Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-maven-plugin)
+で確認できます。
+
+バージョン `0.1.0-SNAPSHOT` は `develop` ブランチの内容です。Central のスナップショット
+リポジトリにあるので、これを指定する pom では、そのリポジトリをプラグインリポジトリとして
+宣言します。
 
 ```xml
 <pluginRepositories>
@@ -62,21 +67,8 @@ Lisp のカーネル、それを呼ぶ Java、rove のテストを 1 つの jar 
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20261229</rontolisp.version>
 	</properties>
-
-	<pluginRepositories>
-		<pluginRepository>
-			<id>central-snapshots</id>
-			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
-			<releases>
-				<enabled>false</enabled>
-			</releases>
-			<snapshots>
-				<enabled>true</enabled>
-			</snapshots>
-		</pluginRepository>
-	</pluginRepositories>
 
 	<build>
 		<plugins>
@@ -138,11 +130,11 @@ public class App {
 ```console
 $ mvn package
 ...
-[INFO] --- rontolisp:0.1.0-SNAPSHOT:compile (default) @ kernels ---
+[INFO] --- rontolisp:20261229:compile (default) @ kernels ---
 [INFO] Compiled 1 of 2 Lisp sources to .../target/classes
 [INFO] 1 Lisp source declare no (rontolisp:jvm-export ...) and stay Lisp
 ...
-[INFO] --- rontolisp:0.1.0-SNAPSHOT:test (default) @ kernels ---
+[INFO] --- rontolisp:20261229:test (default) @ kernels ---
 [INFO] rontolisp test on the interpreter: src/test/lisp/com/example/scale-test.lisp
 [INFO]   All 1 test passed.
 ...
@@ -226,8 +218,8 @@ mvn package     # target/<finalName>.war, deployable with no further configurati
 [Java 言語のサブセット](../java/index.md)のプログラムを、これまでどおり javac でコンパイルし、
 `package` で WebAssembly にもコンパイルします。次の pom は
 [`examples/java/hello-java`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-java)
-のものから、固定しているライフサイクルプラグインのバージョンと、JDK でプログラムを実行する
-`exec-maven-plugin` を除いたものです。
+のスナップショットをリリースに置き換え、固定しているライフサイクルプラグインのバージョンと、
+JDK でプログラムを実行する `exec-maven-plugin` を除いたものです。
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -243,22 +235,9 @@ mvn package     # target/<finalName>.war, deployable with no further configurati
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20261229</rontolisp.version>
 		<rontolisp.mainClass>Hello</rontolisp.mainClass>
 	</properties>
-
-	<pluginRepositories>
-		<pluginRepository>
-			<id>central-snapshots</id>
-			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
-			<releases>
-				<enabled>false</enabled>
-			</releases>
-			<snapshots>
-				<enabled>true</enabled>
-			</snapshots>
-		</pluginRepository>
-	</pluginRepositories>
 
 	<build>
 		<finalName>${project.artifactId}</finalName>

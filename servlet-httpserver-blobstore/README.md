@@ -4,7 +4,9 @@ The parts a servlet of [`servlet-httpserver`](../servlet-httpserver) writes with
 `part.write(name)`, kept in a blob store, `wasi:blobstore@0.2.0-draft`. On the class path,
 or on the source path of a program rontolisp compiles, it is the `PartStore` the server
 finds (`META-INF/services/am.ik.servlet.httpserver.PartStore`), with no code of the
-application's.
+application's. It is `am.ik.servlet:servlet-httpserver-blobstore` on Maven Central
+([versions](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-blobstore))
+and brings the server with it.
 
 - A part is the object `name` of the container the `location` of the servlet's multipart
   configuration names (`@MultipartConfig(location = "uploads")`), made where the host has
