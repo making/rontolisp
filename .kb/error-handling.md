@@ -150,9 +150,10 @@ condition-less throw is caught as a synthesized `simple-error`. No match -> reth
 the condition under the throwable again first). `:no-error` runs OUTSIDE the handler.
 
 - **Interpreter** `evalHandlerCase`: `handlerCaseTypes` holds every active handler-case's clause
-  TYPE SPECIFIERS, and `%signal-cond` raises only when some clause MATCHES
-  (`anyHandlerCaseMatches`). The built-in seam in `LispEvaluator.apply` wraps escaping Java
-  failures into `LispEvalException`, so `aref` out of range and `(make-array -1)` are catchable.
+  TYPE SPECIFIERS, tested against the types defined at the signal (`clauseTakes`), and
+  `%signal-cond` raises only when some clause MATCHES (`anyHandlerCaseMatches`). The built-in seam
+  in `LispEvaluator.apply` wraps escaping Java failures into `LispEvalException`, so `aref` out of
+  range and `(make-array -1)` are catchable.
 - **JVM** `JvmHandlerCaseCompiler` and **WASM** `WasmHandlerCaseCompiler` share the layout: the
   landing synthesizes the simple-error and compiles clause tests and bodies as ORDINARY Lisp over a
   `__hc_cond$<slot>` pseudo-local. Depth: `_hcDepthTl` (JVM), a depth global (wasm); a `return`

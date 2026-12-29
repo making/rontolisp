@@ -6743,20 +6743,19 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * A {@code typep} of a COMPUTED type specifier as that of a literal one: the value
-	 * and the specifier evaluate here, in that order, and stand quoted in the form. One
-	 * whose specifier is literal already passes through untouched.
+	 * A {@code typep} with its operands evaluated, in their order, and quoted in the
+	 * form: its test is made from the types defined by then, which the value's
+	 * computation may have added to.
 	 */
-	private LispCons resolveTypepSpecifier(LispCons cons, Environment env) {
+	private LispCons typepOfValues(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
-		if (parts.size() != 3 || LispMacroExpander.isLiteralTypeSpecifier(parts.get(2))) {
+		if (parts.size() != 3) {
 			return cons;
 		}
 		LispVal value = eval(parts.get(1), env);
-		LispVal specifier = eval(parts.get(2), env);
-		return (LispCons) LispCons.rebuiltList(cons,
-				List.of(parts.get(0), new LispCons(ReaderSymbols.QUOTE, new LispCons(value, LispNil.INSTANCE)),
-						new LispCons(ReaderSymbols.QUOTE, new LispCons(specifier, LispNil.INSTANCE))));
+		LispVal specifier = parts.get(2);
+		return (LispCons) LispCons.rebuiltList(cons, List.of(parts.get(0), quoteForm(value),
+				LispMacroExpander.isLiteralTypeSpecifier(specifier) ? specifier : quoteForm(eval(specifier, env))));
 	}
 
 	/**
@@ -7497,11 +7496,9 @@ public final class LispEvaluator {
 	 * find-system and the readers, {@code AsdfRuntimeLibrary}) into the global
 	 * environment once. Triggered lazily: on the resolution of a name it defines
 	 * (function or the {@code asdf:*user-cache*} variable), on any
-	 * {@code defsystem}/{@code load-system}/{@code quickload}/{@code test-system}, and on
-	 * a class-resolving form ({@code defmethod}/{@code typep}/{@code typecase}/
-	 * {@code make-instance}/{@code defclass}) that mentions one of the component class
-	 * names -- so a specializer like {@code (system asdf:system)} resolves even before
-	 * any system machinery ran.
+	 * {@code defsystem}/{@code load-system}/{@code quickload}/{@code test-system}, on the
+	 * lookup of one of its classes ({@link #loadType}) and on a method of one of its
+	 * generics ({@link #ensureGenericDeclared}).
 	 */
 	private void ensureAsdfRuntimeLoaded() {
 		synchronized (this.libraryLoadLock) {
@@ -7512,28 +7509,6 @@ public final class LispEvaluator {
 			for (LispVal form : AsdfRuntimeLibrary.interpreterForms()) {
 				eval(form, this.globalEnv);
 			}
-		}
-	}
-
-	/**
-	 * The class-mention half of the lazy trigger: seeds the asdf classes when the form
-	 * mentions one of them anywhere ({@code AsdfRuntimeLibrary.mentionsComponentClass}).
-	 * Cheap after the first load (one boolean).
-	 */
-	private void ensureAsdfClassesFor(LispVal form) {
-		if (!this.asdfRuntimeLoaded && AsdfRuntimeLibrary.mentionsComponentClass(form)) {
-			ensureAsdfRuntimeLoaded();
-		}
-	}
-
-	/**
-	 * The handler half of the lazy trigger: a handler's type test is built from the
-	 * classes known when the form is expanded, so an ASDF condition it names has to exist
-	 * before its body loads anything.
-	 */
-	private void ensureAsdfConditionsFor(LispCons form) {
-		if (!this.asdfRuntimeLoaded && AsdfRuntimeLibrary.handlesAsdfCondition(form)) {
-			ensureAsdfRuntimeLoaded();
 		}
 	}
 
@@ -7671,65 +7646,6 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The type-mention half of the uiop lazy trigger: a quoted uiop type name in a
-	 * {@code typep}/{@code typecase} form is not a function or variable resolution, so
-	 * nothing would load the deftype behind it (the compile paths splice it from the
-	 * quoted occurrence, but the interpreter only loads functions, variables and the
-	 * condition/class set). Loads every library definition the form names -- usually just
-	 * the deftype, through the same idempotent {@link #loadUiopDefinition} the call
-	 * positions use. Both spellings count: the form may reach here unresolved.
-	 */
-	private void ensureUiopTypesFor(LispVal form) {
-		for (String name : uiopNamesMentioned(form)) {
-			loadUiopDefinition(name);
-		}
-	}
-
-	private static java.util.List<String> uiopNamesMentioned(LispVal form) {
-		java.util.List<String> names = new java.util.ArrayList<>();
-		collectUiopNames(form, names);
-		return names;
-	}
-
-	// The spine is a LOOP, not a recursion: this runs on the typecase arm at whatever
-	// depth the program has already reached, so a frame per list element would spend
-	// the stack a deeply recursive program still needs (cl-mustache's spec suite
-	// renders its templates ~800 KiB of stack down). Only NESTING recurses, which a
-	// source form bounds the way the reader does.
-	private static void collectUiopNames(LispVal form, java.util.List<String> names) {
-		for (LispVal val = form;;) {
-			switch (val) {
-				case LispSymbol sym -> {
-					String name = sym.name();
-					if (UiopLibrary.definesName(name)) {
-						names.add(name);
-					}
-					else {
-						PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-						if (qn != null && UiopExports.isUiopFamily(qn.pkg())) {
-							String homePackage = UiopExports.homePackage(qn.member());
-							if (homePackage != null) {
-								String home = homePackage + ":" + qn.member();
-								if (UiopLibrary.definesName(home)) {
-									names.add(home);
-								}
-							}
-						}
-					}
-				}
-				case LispCons cons -> {
-					collectUiopNames(cons.car(), names);
-					val = cons.cdr();
-					continue;
-				}
-				default -> {
-				}
-			}
-			return;
-		}
-	}
-
-	/**
 	 * Evaluates the {@code geom} library (geom.lisp -- solid modeling over linalg,
 	 * {@code GeomLibrary}) into the global environment once, then installs
 	 * {@link GeomKernels} over the three members a model FILE spends its load time in.
@@ -7794,17 +7710,6 @@ public final class LispEvaluator {
 			for (LispVal form : ObjcLibrary.allForms()) {
 				eval(form, this.globalEnv);
 			}
-		}
-	}
-
-	/**
-	 * The type-mention half of the objc base's lazy trigger: a {@code typep}, a
-	 * {@code typecase} clause or a method specializer may name
-	 * {@code objc:objc-object-pointer} before any function of the library is resolved.
-	 */
-	private void ensureObjcTypesFor(LispVal form) {
-		if (!this.objcLibraryLoaded && ObjcLibrary.mentionsType(form)) {
-			ensureObjcLoaded();
 		}
 	}
 
@@ -7912,19 +7817,6 @@ public final class LispEvaluator {
 				evalResolved(form);
 			}
 			JavaDigestNative.install(this.globalEnv);
-		}
-	}
-
-	/**
-	 * The class-mention half of geom's lazy trigger, the {@link #ensureAsdfClassesFor}
-	 * twin: a {@code defmethod} specializer, a {@code typep}, a {@code typecase} clause,
-	 * a {@code make-instance} or a {@code defclass} superclass may name
-	 * {@code geom:solid} before any geom FUNCTION has been resolved, and without this it
-	 * would see no such class. Cheap after the first load (one boolean).
-	 */
-	private void ensureGeomClassesFor(LispVal form) {
-		if (!this.geomLibraryLoaded && GeomLibrary.mentionsGeomClass(form)) {
-			ensureGeomLoaded();
 		}
 	}
 
@@ -12046,22 +11938,6 @@ public final class LispEvaluator {
 		}
 	}
 
-	/**
-	 * Loads the WIT runtime when a condition form names one of its classes
-	 * ({@code rontolisp:wit-error}). A class name is a quoted DATUM, never a resolved
-	 * function name, so the trigger in the function-resolution path above cannot see it
-	 * -- and {@code error} would then expand against a {@link ClosRegistry} that has
-	 * never heard of the class and build a bogus condition whose payload reader answers
-	 * {@code :payload}. The compile path has no such gap (its pre-pass walks the AST,
-	 * quoted symbols included), so without this the interpreter DIVERGES from the JVM on
-	 * the same source.
-	 */
-	private void ensureWitLoadedForConditionClass(LispCons cons) {
-		if (WitLibrary.referencesWitRuntime(cons)) {
-			ensureWitLoaded();
-		}
-	}
-
 	private boolean uiopConditionClassesLoaded;
 
 	/**
@@ -12313,9 +12189,6 @@ public final class LispEvaluator {
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
 										break dispatch;
 									}
-									ensureAsdfClassesFor(cons);
-									ensureGeomClassesFor(cons);
-									ensureObjcTypesFor(cons);
 									if (!this.closRegistry.gfProtocol()
 											&& LispMacroExpander.makesMethodMetaobject(cons)) {
 										ensureGfProtocolLoaded();
@@ -12370,7 +12243,6 @@ public final class LispEvaluator {
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
 										break dispatch;
 									}
-									ensureWitLoadedForConditionClass(cons);
 									ensureConditionReportRuntimeLoaded();
 									// The signal hook (handler-bind handlers at the
 									// signal point) is on once the restart runtime is
@@ -12394,7 +12266,6 @@ public final class LispEvaluator {
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
 										break dispatch;
 									}
-									ensureWitLoadedForConditionClass(cons);
 									ensureConditionReportRuntimeLoaded();
 									next = LispMacroExpander.expandWarnWithDesignator(cons, this.closRegistry,
 											this.restartRuntimeLoaded);
@@ -12403,7 +12274,6 @@ public final class LispEvaluator {
 									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
 										break dispatch;
 									}
-									ensureWitLoadedForConditionClass(cons);
 									ensureConditionReportRuntimeLoaded();
 									next = LispMacroExpander.expandSignalWithRuntimeType(cons, this.closRegistry,
 											this.restartRuntimeLoaded);
@@ -12413,8 +12283,6 @@ public final class LispEvaluator {
 									if ((next = LispMacroExpander.expandNoErrorLambdaList(cons)) != null) {
 										break dispatch;
 									}
-									ensureWitLoadedForConditionClass(cons);
-									ensureAsdfConditionsFor(cons);
 									ensureConditionReportRuntimeLoaded();
 									if (cons.cdr() instanceof LispCons protectedForm) {
 										noteInterruptHandler(protectedForm.cdr());
@@ -12423,14 +12291,14 @@ public final class LispEvaluator {
 									break frame;
 								case LispNames.HANDLER_BIND:
 									refuseMisshapen(cons);
-									ensureWitLoadedForConditionClass(cons);
-									ensureAsdfConditionsFor(cons);
 									ensureConditionReportRuntimeLoaded();
 									ensureRestartRuntimeLoaded();
 									if (cons.cdr() instanceof LispCons bindings) {
 										noteInterruptHandler(bindings.car());
 									}
-									next = LispMacroExpander.expandHandlerBind(cons, this.closRegistry);
+									next = builtinMacroExpansion(cons,
+											form -> LispMacroExpander.expandHandlerBind(form, this.closRegistry),
+											false);
 									break dispatch;
 								case LispNames.IGNORE_ERRORS:
 									ensureConditionReportRuntimeLoaded();
@@ -13217,7 +13085,7 @@ public final class LispEvaluator {
 			case LispNames.CCASE: {
 				refuseMisshapen(cons);
 				LispVal userPlace = userPlaceExpansion(cons, env);
-				return userPlace != null ? userPlace : LispMacroExpander.expandCcase(cons, this.restartRuntimeLoaded);
+				return userPlace != null ? userPlace : restartMacroExpansion(cons, LispMacroExpander::expandCcase);
 			}
 			case LispNames.RESTART_BIND:
 				ensureRestartRuntimeLoaded();
@@ -13385,40 +13253,20 @@ public final class LispEvaluator {
 			case LispNames.PSETF:
 				return modifyMacroExpansion(cons, env, LispMacroExpander::expandPsetf);
 			case LispNames.TYPECASE:
-				refuseMisshapen(cons);
-				ensureAsdfClassesFor(cons);
-				ensureGeomClassesFor(cons);
-				ensureObjcTypesFor(cons);
-				ensureUiopTypesFor(cons);
-				return LispMacroExpander.expandTypecase(cons, this.closRegistry);
+				return builtinMacroExpansion(cons, form -> LispMacroExpander.expandTypecase(form, this.closRegistry));
 			case LispNames.ETYPECASE:
-				refuseMisshapen(cons);
-				ensureAsdfClassesFor(cons);
-				ensureGeomClassesFor(cons);
-				ensureObjcTypesFor(cons);
-				ensureUiopTypesFor(cons);
-				return LispMacroExpander.expandEtypecase(cons, this.closRegistry);
+				return builtinMacroExpansion(cons, form -> LispMacroExpander.expandEtypecase(form, this.closRegistry));
 			case LispNames.CTYPECASE: {
 				refuseMisshapen(cons);
 				LispVal userPlace = userPlaceExpansion(cons, env);
-				if (userPlace != null) {
-					return userPlace;
-				}
-				ensureAsdfClassesFor(cons);
-				ensureGeomClassesFor(cons);
-				ensureObjcTypesFor(cons);
-				ensureUiopTypesFor(cons);
-				return LispMacroExpander.expandCtypecase(cons, this.closRegistry, this.restartRuntimeLoaded);
+				return userPlace != null ? userPlace : restartMacroExpansion(cons,
+						(form, restarts) -> LispMacroExpander.expandCtypecase(form, this.closRegistry, restarts));
 			}
 			case LispNames.CHECK_TYPE:
-				ensureAsdfClassesFor(cons);
-				ensureGeomClassesFor(cons);
-				ensureObjcTypesFor(cons);
-				ensureUiopTypesFor(cons);
-				return LispMacroExpander.expandCheckType(cons, this.closRegistry, true, this.restartRuntimeLoaded);
+				return restartMacroExpansion(cons,
+						(form, restarts) -> LispMacroExpander.expandCheckType(form, this.closRegistry, true, restarts));
 			case LispNames.ASSERT:
-				refuseMisshapen(cons);
-				return LispMacroExpander.expandAssert(cons, this.restartRuntimeLoaded);
+				return restartMacroExpansion(cons, LispMacroExpander::expandAssert);
 			case LispNames.DECLARE:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDeclare);
 			case LispNames.DEFPACKAGE:
@@ -13495,12 +13343,8 @@ public final class LispEvaluator {
 			case LispNames.SHIFTF:
 				return modifyMacroExpansion(cons, env, LispMacroExpander::expandShiftf);
 			case LispNames.TYPEP: {
-				LispCons typep = resolveTypepSpecifier(cons, env);
+				LispCons typep = typepOfValues(cons, env);
 				seedMopClassesForTypepForm(typep);
-				ensureAsdfClassesFor(typep);
-				ensureGeomClassesFor(typep);
-				ensureObjcTypesFor(typep);
-				ensureUiopTypesFor(typep);
 				return LispMacroExpander.expandTypep(typep, this.closRegistry);
 			}
 			case LispNames.UPGRADED_COMPLEX_PART_TYPE:
@@ -13701,16 +13545,10 @@ public final class LispEvaluator {
 			case LispNames.DEFSTRUCT:
 				return singleValue(evalDefstruct(cons, env));
 			case LispNames.DEFCLASS:
-				ensureAsdfClassesFor(cons);
-				ensureGeomClassesFor(cons);
-				ensureObjcTypesFor(cons);
 				return singleValue(evalDefclass(cons, env));
 			case LispNames.DEFGENERIC:
 				return singleValue(evalDefgeneric(cons, env));
 			case LispNames.DEFMETHOD:
-				ensureAsdfClassesFor(cons);
-				ensureGeomClassesFor(cons);
-				ensureObjcTypesFor(cons);
 				return singleValue(evalDefmethod(cons, env));
 			case LispNames.DEFVAR:
 				return evalDefvar(cons, env, false);
@@ -14163,7 +14001,7 @@ public final class LispEvaluator {
 				refuseMisshapen(cons);
 			}
 			expansion = wrongCount != null ? wrongCount : expander.apply(cons);
-			this.builtinMacroExpansions.put(cons, new BuiltinExpansion(expansion, noted, producers));
+			this.builtinMacroExpansions.put(cons, new BuiltinExpansion(expansion, noted, producers, false));
 		}
 		else {
 			expansion = memo.expansion();
@@ -14175,14 +14013,38 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * The expansion of a macro whose signal stands in a {@code store-value} restart once
+	 * the restart system is loaded, memoized as {@link #builtinMacroExpansion} does: a
+	 * site expanded before the load is expanded once more after it.
+	 * @param cons the macro call form
+	 * @param expander the expansion, a pure function of the form and of whether the
+	 * restart system is loaded
+	 * @return the (memoized) expansion
+	 */
+	private LispVal restartMacroExpansion(LispCons cons,
+			java.util.function.BiFunction<LispCons, Boolean, LispVal> expander) {
+		boolean restarts = this.restartRuntimeLoaded;
+		BuiltinExpansion memo = this.builtinMacroExpansions.get(cons);
+		if (memo != null && memo.restarts() == restarts) {
+			return memo.expansion();
+		}
+		refuseMisshapen(cons);
+		LispVal expansion = expander.apply(cons, restarts);
+		this.builtinMacroExpansions.put(cons, new BuiltinExpansion(expansion, false, false, restarts));
+		return expansion;
+	}
+
+	/**
 	 * A built-in macro arm's memoized expansion of one form.
 	 *
 	 * @param expansion the expansion
 	 * @param expandsOnly whether the arm does nothing on each evaluation but expand
 	 * @param producers whether the arm takes it only while no multiple-value producer is
 	 * methoded
+	 * @param restarts whether it is the one an arm takes once the restart system is
+	 * loaded ({@link #restartMacroExpansion})
 	 */
-	record BuiltinExpansion(LispVal expansion, boolean expandsOnly, boolean producers) {
+	record BuiltinExpansion(LispVal expansion, boolean expandsOnly, boolean producers, boolean restarts) {
 	}
 
 	/**
@@ -14927,13 +14789,33 @@ public final class LispEvaluator {
 		}
 	}
 
+	/**
+	 * Loads the library that declares the generic a method is written on, as the compile
+	 * paths splice it ahead of any program naming one: the method is checked against the
+	 * declared lambda list, and one a library writes on the same specializers goes in
+	 * first, never over the program's. A program holding the library's definitions itself
+	 * has the generic by now.
+	 */
+	private void ensureGenericDeclared(LispCons definition) {
+		ensureGrayProtocolDeclared(definition);
+		if (definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+				&& this.closRegistry.findGeneric(name.name()) == null) {
+			if (AsdfRuntimeLibrary.definesGeneric(name.name())) {
+				ensureAsdfRuntimeLoaded();
+			}
+			else if (ObjcLibrary.definesGeneric(name.name())) {
+				ensureObjcLoaded();
+			}
+		}
+	}
+
 	private LispVal evalDefmethod(LispCons cons, Environment env) {
 		LispCons written = cons;
 		// A (defmethod (setf name) ...) rides the %setf- writer-generic convention, so
 		// it merges with any defclass :accessor writer methods on the same place.
 		cons = LispMacroExpander.normalizeSetfMethodForm(cons, this.structAccessors);
 		cons = withNextMethodMacrosExpanded(cons);
-		ensureGrayProtocolDeclared(cons);
+		ensureGenericDeclared(cons);
 		if (SlotProtocol.isProtocolGenericName(cons.toList().get(1))) {
 			ensureSlotProtocolLoaded();
 		}
@@ -20409,7 +20291,9 @@ public final class LispEvaluator {
 			// %run-handlers stops at this handler-case instead of running an enclosing
 			// handler-bind's handler for a condition this form is nearer to.
 			LispVal protectedForm = LispMacroExpander.handlerCaseProtectedForm(parts.get(1), clauseTypes,
-					this.closRegistry, this.restartRuntimeLoaded);
+					type -> quoteForm(new LispFunction("handler-case clause",
+							args -> clauseTakes(type, args.get(0)) ? LispTrue.INSTANCE : LispNil.INSTANCE)),
+					this.restartRuntimeLoaded);
 			try {
 				// :no-error is a multiple-value consumer. Clear the spill channel first
 				// so
@@ -20851,22 +20735,27 @@ public final class LispEvaluator {
 	 * unwinds to a handler that will handle it).
 	 */
 	private boolean anyHandlerCaseMatches(LispVal condition) {
-		ArrayDeque<List<LispVal>> frames = this.handlerCaseTypes.get();
-		if (frames.isEmpty()) {
-			return false;
-		}
-		Environment testEnv = new Environment(this.globalEnv);
-		LispSymbol condTemp = new LispSymbol("__signal_cond");
-		testEnv.define(condTemp.name(), condition);
-		for (List<LispVal> clauseTypes : frames) {
+		// A copy: a test may load a library, whose forms establish handlers of their own.
+		for (List<LispVal> clauseTypes : List.copyOf(this.handlerCaseTypes.get())) {
 			for (LispVal typeSpec : clauseTypes) {
-				LispVal test = LispMacroExpander.makeHandlerSearchTest(condTemp, typeSpec, this.closRegistry);
-				if (eval(test, testEnv) != LispNil.INSTANCE) {
+				if (clauseTakes(typeSpec, condition)) {
 					return true;
 				}
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Whether a {@code handler-case} clause takes a condition being signalled, by the
+	 * types defined by now: the protected form may have defined the condition's class.
+	 */
+	private boolean clauseTakes(LispVal typeSpec, LispVal condition) {
+		Environment testEnv = new Environment(this.globalEnv);
+		LispSymbol condTemp = new LispSymbol("__signal_cond");
+		testEnv.define(condTemp.name(), condition);
+		return eval(LispMacroExpander.makeHandlerSearchTest(condTemp, typeSpec, this.closRegistry),
+				testEnv) != LispNil.INSTANCE;
 	}
 
 	/**

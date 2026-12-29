@@ -344,7 +344,17 @@ CPL per CLHS 4.3.5 (`computeCpl`; inconsistent local orders are an `IllegalArgum
     start-up image's run evaluates a program that carries its library definitions: a library loaded over
     them ended the run at a prelude built-in, and the image was declined (`StartupImageTest`).
   - A probe asking "is library X loaded" is a `findClassExactly` of X's class name, never a `findClass`.
-  - Pins: `LibraryTypeNamedFirstFixture` on every backend,
+  - **The lookup is made where the test runs, never where the form expands** (`typeTestIn`,
+    `ClosRegistry.definesTypesAsItRuns`): on the interpreter the value a form tests, or the body a handler
+    stands around, may load the library or define the class after the expansion, and a test holding the tags
+    known by then misses it: a `typecase` over `(make-condition 'usocket:timeout-error)` took no `error`
+    clause, `(error c)` of such a condition was a `type-error`. So a program's type in a form is a `typep`,
+    which evaluates its value first (`typepOfValues`), a handler clause asks at the signal (`clauseTakes`),
+    and no form is walked for library names. A standard type stays its predicate.
+  - A method on a generic a library declares loads the library by the generic's name
+    (`ensureGenericDeclared`: Gray, `asdf:`, `objc:objc-object-destroyed`): no class lookup need happen, and
+    the method answers to the declared lambda list, as on the compile paths.
+  - Pins: `LibraryTypeNamedFirstFixture` on every backend (its `OBJC_CASES` on the interpreter and the JVM),
     `LispPreludeLibraryTest#aTextPullStreamPullsThePieceAReadNeedsAndReadsLinesAcrossPieces`.
 
 ## Setf methods and class-name aliases
@@ -564,7 +574,7 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   `RUNTIME_TYPEP_BUILTINS` by an arm each distinct test, a standard type out of it where the program
   quotes its name (`isRareTypeName`), the rest by `%typep-tag-table%`, whose miss signals. So a name
   built from characters of a standard type the program never quotes signals there; the interpreter
-  quotes value and specifier into the literal form (`resolveTypepSpecifier`). One name a type, an arm
+  quotes value and specifier into the literal form (`typepOfValues`). One name a type, an arm
   a distinct test and no guard against another package's type: hello-clack 149,946 -> 148,253 B raw,
   82,757 -> 81,889 gzip, hello-ningle 538,839 -> 533,928 / 269,709 -> 267,441 (`--no-wasi
   --optimize=size`, 2026-12-28).

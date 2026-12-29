@@ -31,9 +31,8 @@ import org.jspecify.annotations.Nullable;
  * Consumers, the {@link AppKitLibrary} pair:
  * <ul>
  * <li>the interpreter evaluates {@link #forms()} into the global environment the first
- * time an {@code objc:} name or any {@code cocoa:} name is resolved
- * ({@link #definesName}), or a form mentions one of its types
- * ({@link #mentionsType});</li>
+ * time an {@code objc:} name or any {@code cocoa:} name is resolved, as a function's or a
+ * type's ({@link #definesName});</li>
  * <li>the compile path ({@code CompileFrontend}) calls {@link #process(List)} right
  * OUTSIDE {@code AppKitLibrary.process}, so a library written over {@code objc} is seen
  * too; the spliced {@code objc::%} calls gate the embedded binding on a JVM class, and
@@ -253,9 +252,6 @@ public final class ObjcLibrary {
 	/** {@code objc:objc-block}, qualified: the blocks half's type. */
 	private static final String OBJC_BLOCK = LispNames.OBJC_PKG + ":OBJC-BLOCK";
 
-	/** {@code objc:standard-objc-object}, qualified: a superclass a defclass names. */
-	private static final String STANDARD_OBJC_OBJECT = LispNames.OBJC_PKG + ":STANDARD-OBJC-OBJECT";
-
 	/** The exported names of the class half that no macro expansion spells. */
 	private static final List<String> CLASS_HALF_EXPORTS = List.of("STANDARD-OBJC-OBJECT", "OBJC-OBJECT-VAR-VALUE",
 			"OBJC-OBJECT-COPIED", "OBJC-OBJECT-DESTROYED");
@@ -303,33 +299,16 @@ public final class ObjcLibrary {
 	}
 
 	/**
-	 * Whether a form mentions one of the library's type names anywhere -- a
-	 * {@code typep}, a {@code typecase} clause or a method specializer can name
-	 * {@code objc:objc-object-pointer} before any function of the library is resolved,
-	 * and a {@code defclass} {@code objc:standard-objc-object} (what
-	 * {@code define-objc-class} expands to, which the compile path's macro-time evaluator
-	 * evaluates too).
-	 * @param form the form
-	 * @return {@code true} when it does
+	 * Whether the library declares a generic of this name, which a method may extend
+	 * ({@code objc:objc-object-destroyed}).
+	 * @param symbolName the canonical name a method is defined on
+	 * @return {@code true} when the library declares the generic
 	 */
-	public static boolean mentionsType(LispVal form) {
-		for (LispVal val = form;;) {
-			if (val instanceof LispSymbol sym) {
-				String name = sym.name();
-				return LispNames.OBJC_POINTER_TYPE.equals(name) || LispNames.OBJC_CLASS_TYPE.equals(name)
-						|| LispNames.OBJC_SEL_TYPE.equals(name) || STANDARD_OBJC_OBJECT.equals(name)
-						|| OBJC_BLOCK.equals(name) || LispNames.OBJC_EXCEPTION_TYPE.equals(name)
-						|| LispNames.NS_ERROR_TYPE.equals(name) || LispNames.FLI_POINTER_TYPE.equals(name);
-			}
-			if (val instanceof LispCons cons) {
-				if (mentionsType(cons.car())) {
-					return true;
-				}
-				val = cons.cdr();
-				continue;
-			}
-			return false;
-		}
+	static boolean definesGeneric(String symbolName) {
+		return symbolName.startsWith(LispNames.OBJC_PKG + ":") && classForms().stream()
+			.anyMatch(form -> form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+					&& LispNames.DEFGENERIC.equals(op.name()) && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name && name.name().equals(symbolName));
 	}
 
 	/**

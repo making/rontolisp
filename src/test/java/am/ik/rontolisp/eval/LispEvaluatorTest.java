@@ -10943,8 +10943,12 @@ class LispEvaluatorTest {
 		// before any call into the library -- for a Gray base class, before any Gray
 		// write, defclass or protocol definition -- finds its type. Pinned on all four
 		// backends.
-		for (am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case c : am.ik.rontolisp.LibraryTypeNamedFirstFixture.CASES) {
-			assertThat(evalPrinted(c.program())).as(c.program()).isEqualTo(c.expected());
+		for (List<am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case> cases : List.of(
+				am.ik.rontolisp.LibraryTypeNamedFirstFixture.CASES,
+				am.ik.rontolisp.LibraryTypeNamedFirstFixture.OBJC_CASES)) {
+			for (am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case c : cases) {
+				assertThat(evalPrinted(c.program())).as(c.program()).isEqualTo(c.expected());
+			}
 		}
 	}
 
@@ -24983,6 +24987,31 @@ class LispEvaluatorTest {
 				      csn-i (csn-px (make-csn-pt :x 7)))
 				""").print())
 			.isEqualTo("(1 2 (:FN 1) (:MACRO 1) 1 (:COMPILER 1) :INT :STR :UNBOUND 1 (7 :TYPE-ERROR) 42)");
+		// A type site expands once and tests by the types defined when it runs: a deftype
+		// redefined, a condition defined after a handler-bind ran. A correctable check's
+		// site is expanded again once the restart system is loaded.
+		assertThat(evalMulti(
+				"""
+						(deftype cst-ty () 'integer)
+						(defun cst-case (x) (typecase x (cst-ty :yes) (t :no)))
+						(defun cst-check (x) (check-type x cst-ty) x)
+						(defun cst-assert (x) (assert (integerp x) (x)) x)
+						(defun cst-ccase (x) (ccase x (1 :one)))
+						(defun cst-ctypecase (x) (ctypecase x (cst-ty x)))
+						(defvar cst-a (list (cst-case 1) (cst-check 1) (cst-assert 1) (cst-ccase 1) (cst-ctypecase 1)))
+						(defun cst-with (f x v)
+						  (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value v)))) (funcall f x)))
+						(defvar cst-b (list (cst-with 'cst-check "a" 2) (cst-with 'cst-assert "a" 3) (cst-with 'cst-ccase 5 1)
+						                    (cst-with 'cst-ctypecase "a" 4)))
+						(deftype cst-ty () 'string)
+						(define-condition cst-base (error) ())
+						(defun cst-bind (name)
+						  (block nil (handler-bind ((cst-base (lambda (c) (declare (ignore c)) (return :bound)))) (error name))))
+						(defvar cst-c (handler-case (cst-bind 'simple-error) (error () :passed)))
+						(define-condition cst-sub (cst-base) ())
+						(list cst-a cst-b (cst-case 1) (cst-case "s") (cst-check "s") cst-c (cst-bind 'cst-sub))
+						""")
+			.print()).isEqualTo("((:YES 1 1 :ONE 1) (2 3 :ONE 4) :NO :YES \"s\" :PASSED :BOUND)");
 		// A body called often enough runs compiled (.kb/interpreter-compiled-bodies.md),
 		// and what its compile worked out holds as long as the same things: a function
 		// redefined, a function name made a macro, a macro redefined, a parameter's or a

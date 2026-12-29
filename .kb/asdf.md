@@ -38,7 +38,7 @@ an absent name stops the whole file at READ, even on a line never reached (prove
   baked table; a top-level literal one is read while splicing ("When the registry holds a system").
 - **Conditions**: `missing-component` / `missing-dependency` (`requiringSystem`); interpreter wraps a
   `.asd` error as `load-system-definition-error` (`%asdf-call-loading-definition`); compile path:
-  `path: message`. A handler naming an ASDF class loads the runtime first (`handlesAsdfCondition`).
+  `path: message`.
 - **Other load spellings at top level** (`loadSystemsNames`): `oos`/`operate` with quoted `load-op` /
   `load-source-op`, `load-systems`, `load-systems*`, `require-system` splice and are consumed; `test-op`
   and `make` splice and stay (`make` decides at run time from `:build-operation`); a folding `load-asd`
@@ -321,7 +321,8 @@ pathname functions (designator-accepting, answering NAMESTRINGS, `.kb/pathnames.
 per-backend seam is `%asdf-system-record`/`%asdf-system-names`; record `(CLASS DIR COMPONENTS DEPS
 LOADED-P VERSION META ROOT)`.
 - **Interpreter**: Java built-ins over `asdfSystems`/`loadedSystems`; a built-in shim answers before it
-  loads. `asdf.lisp` loads lazily (`ensureAsdfRuntimeLoaded`, `mentionsComponentClass`).
+  loads. `asdf.lisp` loads lazily (`ensureAsdfRuntimeLoaded`): at a function's name, a class lookup that
+  misses, a `defmethod` on one of its generics ([clos.md](clos.md), "A miss consults `classMissLoader`").
 - **Compile paths**: `CompileTimePathnameFolder.fold` FIRST (a program whose only asdf use folds away
   splices NOTHING), then `AsdfRuntimeLibrary.process` prepends `asdf.lisp` + `%asdf-registry%`. The
   `ASDF_LOAD_SYSTEM`/`QL_QUICKLOAD`/`ASDF_FIND_SYSTEM` compiler cases are only the no-pipeline fallback.

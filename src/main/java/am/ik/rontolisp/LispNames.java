@@ -10688,12 +10688,6 @@ public final class LispNames {
 	/** {@code objc:sel}, qualified: a selector; no {@code structure-object}. */
 	public static final String OBJC_SEL_TYPE = OBJC_PKG + ":SEL";
 
-	/** {@code objc:objc-exception}: an Objective-C exception a send raised. */
-	public static final String OBJC_EXCEPTION_TYPE = OBJC_PKG + ":OBJC-EXCEPTION";
-
-	/** {@code objc:ns-error}: the failure {@code objc:invoke-with-error} signals. */
-	public static final String NS_ERROR_TYPE = OBJC_PKG + ":NS-ERROR";
-
 	// The primitive layer (objc.lisp is written over these; each backend
 	// supplies them: eval/ObjcPrimitives, codegen/jvm/JvmObjcPrimitivesTemplate,
 	// objc-native-primitives.lisp).

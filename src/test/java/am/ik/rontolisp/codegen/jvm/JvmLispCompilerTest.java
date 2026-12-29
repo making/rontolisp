@@ -9895,8 +9895,12 @@ class JvmLispCompilerTest {
 	@Test
 	void compileAndRunALibraryTypeNamedFirstIsKnown() throws Exception {
 		// The JVM twin of LispEvaluatorTest#aLibraryTypeNamedFirstIsKnown.
-		for (am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case c : am.ik.rontolisp.LibraryTypeNamedFirstFixture.CASES) {
-			assertThat(compileAndRun(c.program())).as(c.program()).isEqualTo(c.expected());
+		for (List<am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case> cases : List.of(
+				am.ik.rontolisp.LibraryTypeNamedFirstFixture.CASES,
+				am.ik.rontolisp.LibraryTypeNamedFirstFixture.OBJC_CASES)) {
+			for (am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case c : cases) {
+				assertThat(compileAndRun(c.program())).as(c.program()).isEqualTo(c.expected());
+			}
 		}
 	}
 

@@ -369,65 +369,16 @@ public final class AsdfRuntimeLibrary {
 	}
 
 	/**
-	 * Whether {@code form} mentions an ASDF class name or a generic -- the trigger for
-	 * the interpreter to seed the runtime before a {@code defmethod} specializer /
-	 * {@code typep} / {@code typecase} / {@code make-instance} resolves one.
-	 * @param form the form about to be evaluated
-	 * @return {@code true} when such a name occurs anywhere in it
+	 * Whether the runtime declares a generic of this name, which a method may extend.
+	 * @param name the canonical qualified name a method is defined on
+	 * @return {@code true} when the runtime declares the generic
 	 */
-	public static boolean mentionsComponentClass(LispVal form) {
-		// The spine is a loop: the scan runs at whatever depth the evaluating program
-		// has reached, so it costs frames for the form's NESTING, never its length.
-		for (LispVal val = form;;) {
-			if (val instanceof LispSymbol sym) {
-				return isSeedingName(sym.name());
-			}
-			if (val instanceof LispCons cons) {
-				if (mentionsComponentClass(cons.car())) {
-					return true;
-				}
-				val = cons.cdr();
-				continue;
-			}
-			return false;
-		}
-	}
-
-	private static boolean isSeedingName(String name) {
-		// A cheap test first: this runs over every class-resolving form until the
-		// runtime loads, and few of their symbols are asdf's.
+	static boolean definesGeneric(String name) {
 		if (!name.startsWith(LispNames.ASDF_PKG)) {
 			return false;
 		}
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		if (qn == null || !LispNames.ASDF_PKG.equals(qn.pkg())) {
-			return false;
-		}
-		Definitions defined = definitions();
-		return defined.classes().contains(qn.member()) || defined.generics().contains(qn.member());
-	}
-
-	/**
-	 * Whether a {@code handler-case} or {@code handler-bind} names an ASDF condition: the
-	 * type test is built from the classes known when it is expanded, so a class first
-	 * defined while its body loads a system would never match. Only the clause heads are
-	 * read, which is what an evaluation of the form can afford.
-	 * @param form the handler form
-	 * @return {@code true} when a clause's type is an ASDF class
-	 */
-	public static boolean handlesAsdfCondition(LispVal form) {
-		if (!(form instanceof LispCons cons)) {
-			return false;
-		}
-		boolean bind = cons.car() instanceof LispSymbol op && LispNames.HANDLER_BIND.equals(op.name());
-		LispVal clauses = bind && cons.cdr() instanceof LispCons rest ? rest.car()
-				: cons.cdr() instanceof LispCons rest ? rest.cdr() : LispNil.INSTANCE;
-		for (LispVal cell = clauses; cell instanceof LispCons clauseCell; cell = clauseCell.cdr()) {
-			if (clauseCell.car() instanceof LispCons clause && mentionsComponentClass(clause.car())) {
-				return true;
-			}
-		}
-		return false;
+		return qn != null && LispNames.ASDF_PKG.equals(qn.pkg()) && definitions().generics().contains(qn.member());
 	}
 
 	/**

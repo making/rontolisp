@@ -334,12 +334,6 @@ loop down the spine and an embedder compiles on the CLI's stack
 ([interpreter-stack.md](interpreter-stack.md), "Depth is NESTING"); `WideListStackTest`
 compiles 50,000-element lists on 1 MiB.
 
-The evaluator's own per-form scans stay off that budget too: the typecase arm's uiop /
-asdf / geom name scans (`LispEvaluator#collectUiopNames`,
-`AsdfRuntimeLibrary#mentionsComponentClass`, `GeomLibrary#mentionsGeomClass`) walk the
-cdr spine in a LOOP, since they run at whatever depth the program has already reached and
-a frame per list element would spend stack the program still needs.
-
 ## A test that never ran the mechanism it asserts on
 
 A test exercising a THRESHOLD-gated mechanism must build a shape clearing the threshold

@@ -854,7 +854,7 @@ public final class LispMacroExpander {
 			List<LispVal> body = clauseParts.subList(1, clauseParts.size());
 			LispVal test;
 			if (typeClauses) {
-				test = makeTypeTest(keyVar, head, closRegistry);
+				test = typeTestIn(keyVar, head, closRegistry);
 				expected.add(head);
 			}
 			else {
@@ -43581,13 +43581,20 @@ public final class LispMacroExpander {
 			// name, a value that is no condition. A function is a format control the
 			// standard allows: it signals as a string, its printed self, since calling it
 			// would put a string stream in every program with a computed datum.
-			List<String> tags = new ArrayList<>(closRegistry
-				.descendantTags(warn ? ClosRegistry.WARNING_CLASS_NAME : ClosRegistry.CONDITION_CLASS_NAME));
-			if (!warn) {
-				tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.CONDITION_CLASS_NAME);
+			String root = warn ? ClosRegistry.WARNING_CLASS_NAME : ClosRegistry.CONDITION_CLASS_NAME;
+			LispVal isCondition;
+			if (closRegistry.definesTypesAsItRuns()) {
+				isCondition = typeTestIn(condVar, new LispSymbol(root), closRegistry);
 			}
-			LispVal passes = listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.STRINGP, condVar),
-					objIs(condVar, List.copyOf(tags))));
+			else {
+				List<String> tags = new ArrayList<>(closRegistry.descendantTags(root));
+				if (!warn) {
+					tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.CONDITION_CLASS_NAME);
+				}
+				isCondition = objIs(condVar, List.copyOf(tags));
+			}
+			LispVal passes = listToCons(
+					List.of(new LispSymbol(LispNames.OR), callOf(LispNames.STRINGP, condVar), isCondition));
 			arms = makeIf(passes, muffleWarningRestart(arms, internalName, signalHook),
 					known == ObjectDatum.CHECKED_RENDERED ? renderedDesignatorTypeError(condVar, warn)
 							: designatorTypeError(condVar, warn));
@@ -49305,7 +49312,7 @@ public final class LispMacroExpander {
 			}
 			List<LispVal> clauseParts = clause.toList();
 			List<LispVal> body = clauseParts.subList(1, clauseParts.size());
-			LispVal test = makeTypeTest(var, clauseParts.get(0), closRegistry);
+			LispVal test = typeTestIn(var, clauseParts.get(0), closRegistry);
 			List<LispVal> condClause = new java.util.ArrayList<>();
 			condClause.add(test);
 			if (body.isEmpty()) {
@@ -49361,7 +49368,7 @@ public final class LispMacroExpander {
 			}
 			List<LispVal> clauseParts = clause.toList();
 			List<LispVal> body = clauseParts.subList(1, clauseParts.size());
-			LispVal test = makeTypeTest(var, clauseParts.get(0), closRegistry);
+			LispVal test = typeTestIn(var, clauseParts.get(0), closRegistry);
 			List<LispVal> condClause = new java.util.ArrayList<>();
 			condClause.add(test);
 			if (body.isEmpty()) {
@@ -49439,6 +49446,15 @@ public final class LispMacroExpander {
 	private static final String STREAM_KIND_VAR = "__stream-kind";
 
 	/**
+	 * Whether an element type may be a {@code deftype}'s, which only a registry resolves.
+	 */
+	private static boolean mayBeDeftype(LispVal elementSpec) {
+		LispVal name = elementSpec instanceof LispCons compound ? compound.car() : elementSpec;
+		return name instanceof LispSymbol symbol && !isWildcardTypeArgument(symbol)
+				&& !ClosRegistry.namesUnregisteredType(symbol.standardTypeName());
+	}
+
+	/**
 	 * Builds the test for a stream SUBTYPE: the value must be an open stream
 	 * ({@code LispLayout.STREAM}) whose {@code KIND} slot is one of {@code kinds}. The
 	 * instance test has to come first -- {@code %obj-ref} on a non-instance is undefined
@@ -49474,6 +49490,27 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The registry of a test that reads no program's type off one: where the test would,
+	 * it is a {@code typep}, which asks when it runs ({@link #typeTestIn}).
+	 */
+	private static final ClosRegistry ASKED_WHERE_IT_RUNS = new ClosRegistry();
+
+	/**
+	 * Builds the test a form makes of a value it has yet to compute. What computes the
+	 * value may define its class where classes are defined as the program runs -- a call
+	 * into a library not loaded yet, the body a handler stands around --, so there a type
+	 * a program can define is a {@code typep}, made where the test runs, and the
+	 * expansion is a function of the form alone.
+	 */
+	private static LispVal typeTestIn(LispVal value, LispVal typeSpec, ClosRegistry closRegistry) {
+		return makeTypeTest(value, typeSpec, closRegistry.definesTypesAsItRuns() ? ASKED_WHERE_IT_RUNS : closRegistry);
+	}
+
+	private static LispVal typepOf(LispVal value, LispVal typeSpec) {
+		return callOf(LispNames.TYPEP, value, quoteOf(typeSpec));
+	}
+
+	/**
 	 * Builds the test of a type specifier. One that names no type, or is none, is
 	 * {@link #unknownTypeSignal its signal}, in the place of its own test, so an
 	 * {@code or} or a {@code typecase} an earlier part of answers never reaches it.
@@ -49489,6 +49526,9 @@ public final class LispMacroExpander {
 		}
 		if (typeSpec instanceof LispCons compound) {
 			return makeCompoundTypeTest(value, compound, closRegistry);
+		}
+		if (typeSpec instanceof LispInstance && closRegistry == ASKED_WHERE_IT_RUNS) {
+			return typepOf(value, typeSpec);
 		}
 		if (typeSpec instanceof LispInstance metaobject && isClassMetaobject(metaobject, closRegistry)) {
 			if (closRegistry.isDynamicClassMetaobject(metaobject)) {
@@ -49529,9 +49569,11 @@ public final class LispMacroExpander {
 						listToCons(List.of(new LispSymbol(LispNames.GE), value, new LispInteger(0))),
 						listToCons(List.of(new LispSymbol(LispNames.LE), value, new LispInteger(1)))));
 			case "STANDARD-OBJECT":
-				return makeAnyClassInstanceTest(value, closRegistry);
+				return closRegistry == ASKED_WHERE_IT_RUNS ? typepOf(value, sym)
+						: makeAnyClassInstanceTest(value, closRegistry);
 			case "STRUCTURE-OBJECT":
-				return makeAnyStructInstanceTest(value, closRegistry);
+				return closRegistry == ASKED_WHERE_IT_RUNS ? typepOf(value, sym)
+						: makeAnyStructInstanceTest(value, closRegistry);
 			case "PATHNAME":
 				// A pathname is an instance of the fixed LispLayout.PATHNAME layout,
 				// so the test is instance-tag membership like a struct's --
@@ -49660,6 +49702,9 @@ public final class LispMacroExpander {
 		}
 		String pred = atomicTypePredicate(name);
 		if (pred == null) {
+			if (closRegistry == ASKED_WHERE_IT_RUNS) {
+				return typepOf(value, sym);
+			}
 			if (closRegistry == EMPTY_CLOS_REGISTRY && ClosRegistry.isMethodMetaobjectClassName(name)) {
 				// Without a registry no class can subclass one, so nothing is an
 				// instance: the empty test, and the shared registry stays unseeded.
@@ -49681,7 +49726,7 @@ public final class LispMacroExpander {
 			if (closRegistry == EMPTY_CLOS_REGISTRY) {
 				// No registry to ask (macroexpand-1, a code walker's view of typecase):
 				// the type is the program's, decided where the test runs.
-				return callOf(LispNames.TYPEP, value, quoteOf((LispVal) sym));
+				return typepOf(value, sym);
 			}
 			return unknownTypeSignal(sym);
 		}
@@ -50168,6 +50213,9 @@ public final class LispMacroExpander {
 				boolean simpleSpelling = simpleVector || "SIMPLE-ARRAY".equals(headName);
 				boolean vectorSpelling = simpleVector || "VECTOR".equals(headName);
 				LispVal elementSpec = simpleVector ? LispTrue.INSTANCE : parts.size() > 1 ? parts.get(1) : null;
+				if (closRegistry == ASKED_WHERE_IT_RUNS && elementSpec != null && mayBeDeftype(elementSpec)) {
+					return typepOf(value, spec);
+				}
 				LispVal dimensionSpec;
 				if (vectorSpelling) {
 					int sizeIndex = simpleVector ? 1 : 2;
@@ -50299,6 +50347,9 @@ public final class LispMacroExpander {
 			}
 			default: {
 				String pred = atomicTypePredicate(headName);
+				if (pred == null && closRegistry == ASKED_WHERE_IT_RUNS) {
+					return typepOf(value, spec);
+				}
 				if (pred == null) {
 					// A user deftype head: (proper-list integer) is what the body
 					// computes for those arguments; a bare (name) is the name.
@@ -50445,7 +50496,7 @@ public final class LispMacroExpander {
 						formatMessagePieces(control + "~A.", List.of(var, expected)), errorCall));
 			}
 		}
-		LispVal test = makeTypeTest(var, closRegistry == EMPTY_CLOS_REGISTRY ? typeSpec : checkableTypeSpec(typeSpec),
+		LispVal test = typeTestIn(var, closRegistry == EMPTY_CLOS_REGISTRY ? typeSpec : checkableTypeSpec(typeSpec),
 				closRegistry);
 		if (!restartMode || !StoredPlaces.isSettable(parts.get(1))) {
 			return makeLet(CHECK_TYPE_VAR, place, makeIf(test, LispNil.INSTANCE, errorCall));
@@ -51523,7 +51574,7 @@ public final class LispMacroExpander {
 							LispNames.HANDLER_BIND + " expects (type handler) bindings: " + cons.print());
 				}
 				List<LispVal> bp = bindingCons.toList();
-				LispVal test = analysisOnly ? LispTrue.INSTANCE : makeTypeTest(condVar, bp.get(0), closRegistry);
+				LispVal test = analysisOnly ? LispTrue.INSTANCE : typeTestIn(condVar, bp.get(0), closRegistry);
 				LispVal testLambda = listToCons(
 						List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.<LispVal>of(condVar)), test));
 				LispVal handler = listToCons(List.of(
@@ -51583,18 +51634,36 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal handlerCaseProtectedForm(LispVal protectedForm, List<LispVal> clauseTypes,
 			ClosRegistry closRegistry, boolean pushClusters) {
+		LispSymbol condVar = new LispSymbol(HC_COND_VAR);
+		return handlerCaseProtectedForm(protectedForm, clauseTypes,
+				clauseType -> listToCons(
+						List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.<LispVal>of(condVar)),
+								makeHandlerSearchTest(condVar, clauseType, closRegistry))),
+				pushClusters);
+	}
+
+	/**
+	 * The protected form of a {@code handler-case} as above, for a caller with a type
+	 * test of its own: the interpreter's asks the classes registered at the signal, which
+	 * the form may have defined.
+	 * @param protectedForm the handler-case's protected expression
+	 * @param clauseTypes the type specifiers of the error clauses, in order
+	 * @param typeTest a clause type's test: the form of a function of the condition,
+	 * answering as {@link #makeHandlerSearchTest} does
+	 * @param pushClusters whether a consumer of the cluster stack exists
+	 * @return the wrapped protected form, or the original when nothing can observe it
+	 */
+	public static LispVal handlerCaseProtectedForm(LispVal protectedForm, List<LispVal> clauseTypes,
+			java.util.function.UnaryOperator<LispVal> typeTest, boolean pushClusters) {
 		if (!pushClusters || clauseTypes.isEmpty()) {
 			return protectedForm;
 		}
 		LispSymbol clustersVar = new LispSymbol(LispNames.HANDLER_CLUSTERS_VAR);
-		LispSymbol condVar = new LispSymbol(HC_COND_VAR);
 		List<LispVal> clusterParts = new java.util.ArrayList<>();
 		clusterParts.add(new LispSymbol(LispNames.LIST));
 		for (LispVal clauseType : clauseTypes) {
-			LispVal test = makeHandlerSearchTest(condVar, clauseType, closRegistry);
-			LispVal testLambda = listToCons(
-					List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.<LispVal>of(condVar)), test));
-			clusterParts.add(listToCons(List.of(new LispSymbol(LispNames.CONS), testLambda, LispNil.INSTANCE)));
+			clusterParts
+				.add(listToCons(List.of(new LispSymbol(LispNames.CONS), typeTest.apply(clauseType), LispNil.INSTANCE)));
 		}
 		LispVal push = listToCons(List.of(new LispSymbol(LispNames.SETQ), clustersVar,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), listToCons(clusterParts), clustersVar))));

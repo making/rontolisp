@@ -30,8 +30,11 @@ class ObjcLibraryTest {
 		assertThat(ObjcLibrary.definesName("OBJC:ON-MAIN")).isFalse();
 		assertThat(ObjcLibrary.definesName("OBJC::%SEND")).isFalse();
 		assertThat(ObjcLibrary.definesName("INVOKE")).isFalse();
-		assertThat(ObjcLibrary.mentionsType(read("(typep x 'objc:objc-object-pointer)").getFirst())).isTrue();
-		assertThat(ObjcLibrary.mentionsType(read("(typep x 'integer)").getFirst())).isFalse();
+		// Its types are looked up by the same names.
+		for (String type : List.of("OBJC:OBJC-OBJECT-POINTER", "OBJC:OBJC-CLASS", "OBJC:SEL", "FLI::POINTER",
+				"OBJC:STANDARD-OBJC-OBJECT", "OBJC:OBJC-BLOCK", "OBJC:OBJC-EXCEPTION", "OBJC:NS-ERROR")) {
+			assertThat(ObjcLibrary.definesName(type)).as(type).isTrue();
+		}
 	}
 
 	@Test
@@ -67,7 +70,6 @@ class ObjcLibraryTest {
 		assertThat(ObjcLibrary.definesMacro("OBJC:INVOKE")).isFalse();
 		assertThat(ObjcLibrary.definesName("OBJC:DEFINE-OBJC-METHOD")).isTrue();
 		assertThat(ObjcLibrary.definesName("OBJC::%DEFINE-OBJC-CLASS")).isTrue();
-		assertThat(ObjcLibrary.mentionsType(read("(defclass a (objc:standard-objc-object) ())").getFirst())).isTrue();
 		List<LispVal> plain = read("(print 1)");
 		assertThat(ObjcLibrary.withMacros(plain)).isSameAs(plain);
 		List<LispVal> defining = read("(objc:define-objc-class a () () (:objc-class-name \"A\"))");
@@ -87,7 +89,6 @@ class ObjcLibraryTest {
 		assertThat(ObjcLibrary.definesName("OBJC:MAKE-OBJC-BLOCK")).isTrue();
 		assertThat(ObjcLibrary.definesMacro("OBJC:WITH-OBJC-BLOCK")).isTrue();
 		assertThat(ObjcLibrary.definesMacro("OBJC:DEFINE-OBJC-BLOCK-TYPE")).isTrue();
-		assertThat(ObjcLibrary.mentionsType(read("(typep x 'objc:objc-block)").getFirst())).isTrue();
 		List<LispVal> invoking = read("(objc:invoke \"NSObject\" \"new\")");
 		assertThat(ObjcLibrary.referencesBlockHalf(invoking)).isFalse();
 		List<LispVal> blocking = read("(objc:make-objc-block '(:void ()) (lambda () nil))");

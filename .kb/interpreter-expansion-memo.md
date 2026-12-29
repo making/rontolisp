@@ -7,12 +7,10 @@ an arm not listed may join the memo only if its expander takes nothing but the f
 compile-time-constant flags.**
 
 ## Arms that MUST re-expand (state read)
-- `error`, `cerror`, `warn`, `signal`, `ccase`, `ctypecase`, `check-type`, `assert` —
-  `restartRuntimeLoaded`, `closRegistry` (the last four also read whether the restart system is
-  loaded: their restart-mode expansions establish `store-value`)
-- `make-instance`, `change-class`, `make-condition`, `define-condition`, `handler-bind`,
-  `typep`, `typecase`, `etypecase`, `ctypecase`, `check-type`, `coerce` — `closRegistry` (`streamp` is no
-  arm at all: the function value reads the registry after its argument ran, `.kb/gray-streams.md`)
+- `error`, `cerror`, `warn`, `signal` — `restartRuntimeLoaded`, `closRegistry`
+- `make-instance`, `change-class`, `make-condition`, `define-condition`, `typep`, `coerce` —
+  `closRegistry` (`streamp` is no arm at all: the function value reads the registry after its argument
+  ran, `.kb/gray-streams.md`)
 - `setf` — kept per site under a stamp of what it reads instead ("The setf memo" below); a
   `(setf (macro-function ...))` and a `(setf (find-class ...))` act as they expand, at each evaluation
 - `print`, `princ`, `prin1`, `princ-to-string`, `prin1-to-string`, `write-to-string`,
@@ -24,6 +22,16 @@ compile-time-constant flags.**
 - the multiple-value consumers (`multiple-value-bind`/`-list`/`-call`/`-setq`/`-prog1`,
   `nth-value`) and lambda tails, ONLY once the program methods a producer — the methoded set
   (`.kb/clos.md`, "Interpreter, the call side"); memoized as before while it is empty
+
+`typecase`, `etypecase`, `ctypecase`, `check-type` and `handler-bind` ARE memoized: on the interpreter
+their expansions hold no answer of the registry, a program's type being a `typep` made where it is
+tested ([clos.md](clos.md), "A miss consults `classMissLoader`"). `check-type`, `ctypecase`, `ccase`
+and `assert` keep the expansion of the `restartRuntimeLoaded` they were expanded under
+(`restartMacroExpansion`): once it is true theirs establish `store-value`. Microseconds an iteration
+of a warm loop, before and after (2026-12-29, two runs each): `(typep p 'struct)` 1.4 and 1.1,
+`typecase` of a standard type and a struct 3.4 and 1.2, of five standard types 4.6 and 0.4,
+`check-type` of a struct 2.1 and 1.25, of `integer` 1.9 and 0.5, `handler-bind` of two clauses 12.7
+and 2.0, `handler-case` of two in restart mode 27 and 4.
 
 Two per-EVALUATION costs of every call, not memos, found in profiling: a
 package-qualified operator asked the two uiop probes through two `splitQualified` splits
@@ -144,7 +152,9 @@ a symbol several forms share keeps one note for all.
   `LispEvaluatorTest.aMemoizedBuiltinMacroDoesNotHoldTheMemoWhileItsExpansionRuns`,
   `LispEvaluatorTest.userMacroExpandsOncePerCallSite` (a walk and another macro's definition
   leave a site alone; 25,000 sites of one function expand once), `FormMemoTest`
-- `LispEvaluatorTest.aCallSiteFollowsWhatItsOperatorBecomes` -- the notes against a function
+- `LispEvaluatorTest.aCallSiteFollowsWhatItsOperatorBecomes` -- a type site against a deftype
+  redefined and a condition defined later, a correctable check's against the restart system's load;
+  the notes against a function
   redefined, a function name made a macro, a compiler macro defined later, a generic's value
   after a new method, a `let`'s variable proclaimed special, a struct reader on a non-instance
   and redefined; a setf site, walked and compiled, against a place given a setf expander or made

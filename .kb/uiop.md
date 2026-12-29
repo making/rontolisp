@@ -220,8 +220,7 @@ re-evaluation trigger: symbol identity (the deferred intern table) would unblock
   tables answer the END state: a program that lists nicknames and then removes one sees the
   mid-program state on the interpreter and the end state compiled. The two are never mixed in one
   pinned program (ci-spec `uiop-package-surgery` adds without removing).
-- `typep`/`typecase` of a quoted uiop TYPE name run `ensureUiopTypesFor` first; any other lookup of
-  one that misses loads it too (`classMissLoader`, [clos.md](clos.md)).
+- A lookup of a uiop TYPE name that misses loads its definition (`classMissLoader`, [clos.md](clos.md)).
 
 `uiop/lisp-build` -- **the compiled-file TYPE answers nil**: there is no `compile-file`, so "is this
 path a fasl?" (rove's resolve-file) answers no for a source path. The portable half is real (the

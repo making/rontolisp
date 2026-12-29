@@ -160,8 +160,8 @@ allocates in the runner's heap (never linear memory) as the interpreter and JVM 
 - **`objc-macros.lisp`**: pure `cl`, types QUOTED (conversion decided per call). **The compile path
   expands user macros BEFORE it splices libraries**, so `ObjcLibrary.withMacros` puts these
   `defmacro`s in front of `UserMacroExpander`; the interpreter loads the library when a call names
-  one (`definesMacro`). `mentionsType` counts `objc:standard-objc-object` (the macro-time evaluator
-  runs the expansion's `defclass`). A method body is ONE argument list `(lambda (%current-super
+  one (`definesMacro`), and the macro-time evaluator at the superclass `objc:standard-objc-object` of
+  the expansion's `defclass` (`classMissLoader`, [clos.md](clos.md)). A method body is ONE argument list `(lambda (%current-super
   object pointer result args) ...)`: a wasm lambda takes at most ten parameters.
 - **A shipped library that defines classes** (`appkit.lisp`, `scene.lisp`) is spliced AFTER that
   expansion, so its `process` splices `ObjcLibrary.expandDefinitions` of its forms (cached).

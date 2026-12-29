@@ -117,7 +117,10 @@ public final class CompileFrontendAccess {
 		List<LispVal> loaded = LoadInliner.inlineSource(source, path -> {
 			throw new FileNotFoundException(path);
 		}, null, List.of(), features, DistClient.createDefault(), SourceStandards.DEFAULT, entryFile);
-		return CompileFrontend.expand(new CompileFrontend.Loaded(loaded, features),
+		// The inliner refused the program's own definitions ahead of the ASDF runtime it
+		// splices, as it does for the CLI.
+		return CompileFrontend.expand(
+				new CompileFrontend.Loaded(loaded, features, SourceStandards.DEFAULT, false, null, true),
 				CompileFrontend.Options.builder().wasm(wasm).noWasi(noWasi).build());
 	}
 

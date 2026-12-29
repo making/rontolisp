@@ -18,9 +18,9 @@ program that calls none. Nothing else here may do I/O.
 | piece | where |
 |---|---|
 | source | `eval/geom.lisp` |
-| splice class | `eval/GeomLibrary` (`forms()`, `process(program)`, `isGeomQualified`, `mentionsGeomClass`, `CLASS_NAMES`) |
+| splice class | `eval/GeomLibrary` (`forms()`, `process(program)`, `isGeomQualified`) |
 | package | `PackageRegistry.GEOM_FUNCTIONS` + `LispNames.GEOM_PKG` + `geomFunctionNames()` + `BUILTIN_PACKAGE_NAMES` |
-| interpreter | `LispEvaluator.ensureGeomLoaded()` on the first `geom:`-qualified FUNCTION resolution, plus `ensureGeomClassesFor(form)` at the seven `ensureAsdfClassesFor` sites |
+| interpreter | `LispEvaluator.ensureGeomLoaded()` on the first `geom:`-qualified FUNCTION resolution or class lookup that misses (`loadType`) |
 | compile path | `cli/CompileFrontend`: `GeomLibrary.process` INSIDE `LinalgLibrary.process` (beside `TorchLibrary`); `JsonLibrary.process` OUTSIDE both, since `geom:read-gltf` parses through `rontolisp:json-parse`. The browser playground runs the same `expand`. |
 | pruning | `LibraryDefunPruner.prunableNames()` collects `GeomLibrary.forms()` |
 | interpreter natives | `eval/GeomKernels.install`, from `ensureGeomLoaded` |
@@ -30,9 +30,7 @@ program that calls none. Nothing else here may do I/O.
 - **A class can be named first.** The lazy load fires on FUNCTION resolution, but a `defmethod`
   specializer, `typep`, `typecase`, a handler clause, `make-instance` or a `defclass` superclass can
   name `geom:solid` without calling any geom function. A type lookup that misses loads the library
-  whatever the class (`classMissLoader`, [clos.md](clos.md)); `GeomLibrary.mentionsGeomClass` /
-  `LispEvaluator.ensureGeomClassesFor` load it ahead of the form for the four classes of
-  `GeomLibrary.CLASS_NAMES`. The compile path needs no equivalent.
+  (`classMissLoader`, [clos.md](clos.md)). The compile path needs no equivalent.
 
 ## The type model
 

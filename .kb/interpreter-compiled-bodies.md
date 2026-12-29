@@ -67,8 +67,8 @@ ns (best of 15 rounds, three runs side by side). Measured and not kept: the `Nam
 its `Environment` (one object a scope) at 257-263 ns against 253-270, and a call keeping its own
 copy of what its cell holds under a count of the namespace's rebindings, within the noise of the
 load to `math/bounded.lisp` (46.6-47.6 s, three builds side by side). Up to
-`math/bounded.lisp`, `typep`'s expansion is 0.3% of the samples, the `typecase` family 0.1%,
-`make-instance` 0.2%: a stamp over what they read would buy no more than that.
+`math/bounded.lisp`, `typep`'s expansion is 0.3% of the samples, `make-instance`'s 0.2%: a stamp
+over what they read would buy no more than that.
 
 Over coalton's whole load (JFR, 2026-11-06, the scope diet in): the compiled nodes 59% of the
 samples (the argument arrays 10%, a call's guard and binding 8% -- 6.6% at the read of the cell's
@@ -110,10 +110,10 @@ compiles again: `bodyRewriteEpoch` moves after the rewrite.
 
 Left to the walk until a memo with a stamp exists for them: `make-instance` (expanded at each
 evaluation, [interpreter-expansion-memo.md](interpreter-expansion-memo.md), "The setf memo"),
-`typep`/`typecase` and the other arms reading the class registry (a
-`handler-case`'s protected form among them: its handler clusters' tests are made from the
-registry at each evaluation), the condition signalling forms, `catch`, a compiler macro's site, a
-uiop operator, the print family.
+`typep` and the other arms reading the class registry (a `typecase` compiles, and its tests of a
+program's types are walked), `handler-case` (its protected form is made at each evaluation in
+restart mode), `handler-bind`, the correctable checks, the condition signalling forms, `catch`, a
+compiler macro's site, a uiop operator, the print family.
 
 ## Frames, tails and the stack
 

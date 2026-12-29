@@ -177,17 +177,7 @@ public final class WitLibrary {
 	 * Whether a form references the WIT runtime anywhere inside it -- including as a
 	 * QUOTED symbol, which is how {@code rontolisp:wit-error} appears when it is used as
 	 * a condition class name rather than called as a function.
-	 * <p>
-	 * This is the predicate the compile-path pre-pass splices on. The interpreter needs
-	 * the same one: its lazy load otherwise triggers only on resolving a runtime
-	 * <em>function</em> name, which a class-name datum never is.
-	 * @param form the form
-	 * @return {@code true} if the form references one of the runtime's names
 	 */
-	public static boolean referencesWitRuntime(LispVal form) {
-		return references(form);
-	}
-
 	private static boolean references(LispVal form) {
 		while (true) {
 			switch (form) {

@@ -7,9 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
-import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.reader.Features;
@@ -36,8 +34,9 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>the interpreter evaluates {@link #forms()} into the global environment the first
  * time a {@code geom:}-qualified function is resolved
- * ({@code LispEvaluator#resolveFunction}); the {@code linalg:} calls in their bodies load
- * the linalg library through the same hook on first use;</li>
+ * ({@code LispEvaluator#resolveFunction}) or a class of that package is looked up
+ * ({@code LispEvaluator#loadType}); the {@code linalg:} calls in their bodies load the
+ * linalg library through the same hook on first use;</li>
  * <li>the compile path ({@code CompileFrontend}, the web playground and tests that drive
  * the compilers directly) calls {@link #process(List)} BEFORE
  * {@code LinalgLibrary.process}, so the {@code linalg:} references inside the spliced
@@ -93,46 +92,6 @@ public final class GeomLibrary {
 	public static boolean isGeomQualified(String symbolName) {
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
 		return qn != null && LispNames.GEOM_PKG.equals(qn.pkg());
-	}
-
-	/**
-	 * The four CLOS classes {@code geom.lisp} defines, in every spelling that names one.
-	 * A form may reach a geom class without calling a geom function -- a
-	 * {@code defmethod} specializer, a {@code typep}, a {@code typecase} clause, a
-	 * {@code make-instance}, a {@code defclass} superclass -- and the interpreter's lazy
-	 * load is keyed on FUNCTION resolution, so those forms need a trigger of their own
-	 * ({@link #mentionsGeomClass}). The compile path needs none: its splice fires on any
-	 * {@code geom:} symbol anywhere.
-	 */
-	private static final List<String> CLASS_NAMES = List.of(LispNames.GEOM_PKG + ":TRANSFORM",
-			LispNames.GEOM_PKG + ":NODE", LispNames.GEOM_PKG + ":SOLID", LispNames.GEOM_PKG + ":BOUNDS",
-			LispNames.GEOM_PKG + "::TRANSFORM", LispNames.GEOM_PKG + "::NODE", LispNames.GEOM_PKG + "::SOLID",
-			LispNames.GEOM_PKG + "::BOUNDS");
-
-	/**
-	 * Whether {@code form} mentions one of the {@code geom} class names anywhere -- the
-	 * trigger for the interpreter to load the library before a {@code defmethod}
-	 * specializer / {@code typep} / {@code typecase} / {@code make-instance} /
-	 * {@code defclass} superclass resolves one.
-	 * @param form the form about to be evaluated
-	 * @return {@code true} when a geom class name occurs anywhere in it
-	 */
-	public static boolean mentionsGeomClass(LispVal form) {
-		// The spine is a loop: the scan runs at whatever depth the evaluating program
-		// has reached, so it costs frames for the form's NESTING, never its length.
-		for (LispVal val = form;;) {
-			if (val instanceof LispSymbol sym) {
-				return CLASS_NAMES.contains(sym.name());
-			}
-			if (val instanceof LispCons cons) {
-				if (mentionsGeomClass(cons.car())) {
-					return true;
-				}
-				val = cons.cdr();
-				continue;
-			}
-			return false;
-		}
 	}
 
 	/**

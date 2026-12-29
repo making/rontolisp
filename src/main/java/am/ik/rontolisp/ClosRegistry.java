@@ -2969,6 +2969,16 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Whether the types this registry holds are defined as the program runs, between an
+	 * expansion and its evaluation too: the interpreter's, the one with a
+	 * {@link #classMissLoader}. A compile path's holds them all ahead of the expansion.
+	 * @return whether more types may be registered by the time an expansion runs
+	 */
+	public boolean definesTypesAsItRuns() {
+		return this.classMissLoader != null;
+	}
+
+	/**
 	 * Whether the metaclass-protocol runtime ({@code macro/mop-protocol.lisp}) is part of
 	 * this evaluation/compilation -- set by the interpreter's protocol load and by the
 	 * compile paths when the forms are prepended. It gates the CHAIN-FILL construction of
@@ -3389,14 +3399,13 @@ public final class ClosRegistry {
 	/**
 	 * Whether a value is a class metaobject made at RUN time: a class metaobject that
 	 * {@code find-class} does not answer for its own name (an anonymous one included). A
-	 * compile path's registry, which has no {@link #classMissLoader}, answers for none: a
-	 * class object in a form it reads is the one the read-time evaluator's
-	 * {@code find-class} gave.
+	 * compile path's registry answers for none: a class object in a form it reads is the
+	 * one the read-time evaluator's {@code find-class} gave.
 	 * @param value the value
 	 * @return {@code true} for such a metaobject
 	 */
 	public boolean isDynamicClassMetaobject(LispVal value) {
-		if (this.classMissLoader == null || !(value instanceof LispInstance inst) || inst.slotCount() == 0
+		if (!definesTypesAsItRuns() || !(value instanceof LispInstance inst) || inst.slotCount() == 0
 				|| !isClassMetaobject(inst)) {
 			return false;
 		}
