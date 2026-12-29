@@ -21,6 +21,7 @@ import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.eval.ObjcExceptionTest;
 import am.ik.rontolisp.eval.ObjcInterop;
 import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.testsupport.NativeBinary;
 import com.sun.net.httpserver.HttpServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -374,7 +375,7 @@ class NativeObjcE2eTest {
 			return;
 		}
 		List<String> command = new ArrayList<>(args);
-		command.addFirst(Path.of(BINARY).toAbsolutePath().toString());
+		command.addAll(0, NativeBinary.command(Path.of(BINARY)));
 		Run run = exec(Objects.requireNonNull(src.toAbsolutePath().getParent()), command);
 		if (run.exit() != 0) {
 			if (run.stderr().contains(NOT_AVAILABLE)) {
