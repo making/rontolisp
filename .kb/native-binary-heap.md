@@ -62,6 +62,10 @@ same bytes throughout but for the build's clock in the corpus's module:
 | the Spring Boot Worker (`startup-image=true`) | 277 / 392 / 10,377 | 277 / 424 / 4,077 |
 | the same, `-Xmx4g` | 252 / 381 / 4,027 | 256 / 407 / 3,606 |
 
+**Two `rest-controller` Workers at once in one such cgroup**: before, one is OOM-killed at
+16,384 MB; after, both end in 158 s, the cgroup's peak 7,190 MB (guestbook's six 13,762 ->
+6,100 MB).
+
 The CPU a large compile takes more is concurrent marking (22 to 28 cycles in the place of 0 to
 3). On the whole machine (64 processors, 251 GB) the ratio made the corpus 130 / 246 / 5,979
 -> 130 / 266 / 5,026, guestbook 20.2 / 126 / 11,283 -> 19.9 / 123 / 7,829 and the Boot Worker

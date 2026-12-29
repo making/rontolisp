@@ -403,7 +403,9 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     `examples/llm/llm.lisp` 3.1 -> 2.5 s.
   - **CI builds it in the `native-image` job, on non-PR runs only**: an instrumented
     binary (`--pgo-instrument`, the FFM upcalls withheld above), the training compile
-    (`rest-controller`'s closed Worker with `-XX:ProfilesDumpFile=`), then the build
+    (`rest-controller`'s closed Worker with `-XX:ProfilesDumpFile=`, under
+    `RONTOLISP_COMPILE_HEAP=1`: one process, not the second start of a compile, which no
+    instrumented binary was tried with), then the build
     with `--pgo=` of that profile; a pull request builds without a profile. The profile
     is not kept in the tree: 41.8 to 53.3 MB of JSON (4.8 MB gzip -9) of method names
     and signatures with call, conditional, virtual, monitor and sample counts, tied to

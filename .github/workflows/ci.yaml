@@ -438,8 +438,10 @@ jobs:
     - name: Train the profile
       if: github.event_name != 'pull_request' && runner.os != 'macOS'
       run: |
-        # rest-controller's closed Worker: the compiler's Spring path.
-        SOURCE_DATE_EPOCH=1767225600 "$RUNNER_TEMP/rontolisp-instrumented" -Xmx8g \
+        # rest-controller's closed Worker: the compiler's Spring path. A compile runs the
+        # binary again in a heap of its own (CompileHeap); under this variable it does not,
+        # and the profile is of the one process.
+        SOURCE_DATE_EPOCH=1767225600 RONTOLISP_COMPILE_HEAP=1 "$RUNNER_TEMP/rontolisp-instrumented" -Xmx8g \
           -XX:ProfilesDumpFile="$RUNNER_TEMP/default.iprof" \
           examples/java/rest-controller/src/main/java/com/example/Application.java \
           --java-source-path examples/java/rest-controller/src/main/resources:servlet-httpserver/src/main/java \
