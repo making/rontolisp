@@ -2811,6 +2811,45 @@
                       control)
          (values nil t)))))
 
+;; ---- what macroexpand-1 answers for a form a compiler finds by its name ----
+
+;; The form each stands for, as LispMacroExpander.foldNativeExpansion has it. Only the
+;; data of a program that expands a literal one spells them.
+(defun %eval-row-%handler-case (args env)
+  `(handler-case ,(car args) ,@(%eval-walked-clauses (cdr args))))
+
+(defun %eval-row-%restart-case (args env)
+  `(restart-case ,(car args) ,@(%eval-walked-clauses (cdr args))))
+
+(defun %eval-row-%handler-bind (args env)
+  `(handler-bind ,(%eval-walked-names args) ,(car (last args))))
+
+(defun %eval-row-%restart-bind (args env)
+  `(restart-bind ,(%eval-walked-names args) ,(car (last args))))
+
+(defun %eval-row-%defun (args env)
+  `(defun ,(cadr (car args)) ,@(cdr (cadr (cadr args)))))
+
+(defun %eval-row-%definition (args env) (cadr (car args)))
+
+;; (name form option...) of each 'name form option... of ARGS, an option a keyword and
+;; its form.
+(defun %eval-walked-names (args)
+  (if (cdr args)
+      (let ((rest (cddr args)))
+        (while (and (cdr rest) (keywordp (car rest))) (setq rest (cddr rest)))
+        (cons (cons (cadr (car args)) (ldiff (cdr args) rest))
+              (%eval-walked-names rest)))
+      nil))
+
+;; (name lambda-list option... body...) of each, whose form is a function form.
+(defun %eval-walked-clauses (args)
+  (mapcar (lambda (named)
+            (let ((function (cdr (cadr (cadr named)))))
+              (list* (car named) (car function)
+                     (append (cddr named) (cdr function)))))
+          (%eval-walked-names args)))
+
 ;; ---- streams ----
 
 (defun %eval-row-with-open-file (args env)

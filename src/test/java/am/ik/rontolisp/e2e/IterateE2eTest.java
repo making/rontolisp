@@ -19,9 +19,10 @@ import java.util.List;
  * {@code always}, {@code thereis}, {@code appending}, {@code reducing}), the control
  * clauses ({@code repeat}, {@code with}, {@code while}, {@code until},
  * {@code if-first-time}, {@code finally}), clauses nested in {@code typep},
- * {@code handler-case} and {@code return} forms, and a nested {@code iter} feeding a
- * named outer one through {@code (in outer ...)}. Every expected line was verified
- * against the same sources on SBCL 2.2.9 (byte-identical).
+ * {@code handler-case}, {@code handler-bind}, {@code typecase} and {@code return} forms,
+ * and a nested {@code iter} feeding a named outer one through {@code (in outer ...)}.
+ * Every expected line was verified against the same sources on SBCL 2.2.9
+ * (byte-identical).
  *
  * <p>
  * Substrate the load and run exercise, all of it landed when iterate first ran: the
@@ -82,6 +83,15 @@ class IterateE2eTest extends AsdfLibraryE2eSupport {
 			             (handler-case (when (typep (collect (/ 6 x)) 'list) nil)
 			               (division-by-zero () (collect :inf))
 			               (type-error () (return (collect :end))))))
+			;; --- a type test and the handlers of a body, over a condition of the
+			;; program's ---
+			(define-condition odd-one (error) ((n :initarg :n :reader odd-one-n)))
+			(print (iter (with heard = nil)
+			             (for x in '(1 2 3))
+			             (for c = (make-condition 'odd-one :n x))
+			             (handler-bind ((error (lambda (c) (push (odd-one-n c) heard))))
+			               (collect (typecase c (error (if (oddp x) (signal c) :even)) (t :other)) into kinds))
+			             (finally (return (list kinds heard)))))
 			;; --- a nested iter feeding the named outer one ---
 			(print (iter outer (for i from 1 to 3)
 			             (iter (for j from 1 to i) (in outer (collect (list i j))))))
@@ -96,7 +106,7 @@ class IterateE2eTest extends AsdfLibraryE2eSupport {
 
 	private static final List<String> EXPECTED = List.of("(1 2 3 4 5)", "(10 9 8 7 6)", "(0 2 4)", "22", "24",
 			"((A B C) (B C) (C))", "(#\\a #\\b #\\c)", "3", "1", "2", "T", "4", "(1 2 3 4 5)", "110", "(1 4 9)",
-			"(7 8 9)", "30", "(1 2 3)", "(1 2 3)", "(:FIRST B C)", "(6 :INF :END)",
+			"(7 8 9)", "30", "(1 2 3)", "(1 2 3)", "(:FIRST B C)", "(6 :INF :END)", "((NIL :EVEN NIL) (3 1))",
 			"((1 1) (2 1) (2 2) (3 1) (3 2) (3 3))", "((A . 1) (B . 2) (C . 3))");
 
 	@Override

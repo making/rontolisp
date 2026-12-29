@@ -3720,7 +3720,7 @@ public final class UserMacroExpander {
 					// A variable of a user setf place becomes the symbol macro it is,
 					// which the walk reads.
 					if (namesUserAccessor(parts, macroEval)
-							&& LispMacroExpander.expandSlotVariablesForWalker(cons) instanceof LispVal slots) {
+							&& LispMacroExpander.expandForWalker(cons) instanceof LispVal slots) {
 						return expandAll(slots, macroEval);
 					}
 					return expandParts(cons, macroEval);

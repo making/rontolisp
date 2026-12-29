@@ -4096,6 +4096,27 @@ public final class LispNames {
 	public static final String HANDLER_CASE_INTERNAL = "%HANDLER-CASE";
 
 	/**
+	 * {@code macroexpand-1}'s answer for {@link #HANDLER_BIND}:
+	 * {@code (%handler-bind 'type handler... form)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String HANDLER_BIND_INTERNAL = "%HANDLER-BIND";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #RESTART_CASE}:
+	 * {@code (%restart-case form 'name #'(lambda ll . body) option...)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String RESTART_CASE_INTERNAL = "%RESTART-CASE";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #RESTART_BIND}:
+	 * {@code (%restart-bind 'name function option... form)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String RESTART_BIND_INTERNAL = "%RESTART-BIND";
+
+	/**
 	 * {@code macroexpand-1}'s answer for {@code defun}:
 	 * {@code (%defun 'name #'(lambda ll (block name . body)))}, folded back like
 	 * {@link #HANDLER_CASE_INTERNAL}.

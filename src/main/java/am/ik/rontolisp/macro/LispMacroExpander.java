@@ -243,23 +243,41 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Single-step expansion, for {@code macroexpand-1} only, of a CL macro the evaluator
-	 * and the compilers run natively instead of through {@link #expandBuiltinMacro}: the
-	 * same expansion every backend lowers the form to, or the CL one where the native
-	 * form has none ({@code return}, {@code lambda}), or -- for {@code handler-case} and
-	 * the definers, which have no lowering -- a form {@link #foldNativeExpansion} turns
-	 * back into the native one. A code walker that trusts {@code macro-function} emits
-	 * what this answers, so it must run on every backend. Kept apart from
-	 * {@link #expandBuiltinMacro} because that one also feeds the compile passes, which
-	 * keep these forms native.
+	 * What {@code macroexpand-1} alone answers for a CL macro, where that is not the
+	 * {@link #expandBuiltinMacro} expansion the compile passes read. A code walker that
+	 * trusts {@code macro-function} emits the answer where the form stood, so it runs on
+	 * every backend as the form does there, whatever the program defines:
+	 * <ul>
+	 * <li>a type test of a type a program can define, or define a subtype of, is a
+	 * {@code typep}, asked where it runs ({@link #typeTestIn});
+	 * <li>{@code with-slots} and {@code with-accessors} have CL's own shape, a
+	 * {@code let} of the instance around a {@code symbol-macrolet} of the variables. A
+	 * walker expands the body after it, and keeps the names in scope for what a
+	 * {@code macrolet} in the body expands to; the substitution {@link #expandWithSlots}
+	 * makes up front cannot reach that (cl-environments' walk of generic-cl's lazy
+	 * sequences). The compile passes and the interpreter's arm keep the substitution,
+	 * expanding the body's macros first;
+	 * <li>a macro the evaluator and the compilers run natively answers the expansion
+	 * every backend lowers it to, or the CL one where the native form has none
+	 * ({@code return}, {@code lambda});
+	 * <li>{@code handler-case}, the definers and the forms that establish handlers and
+	 * restarts, which the scans of a program look for by name, answer a form
+	 * {@link #foldNativeExpansion} turns back into the native one.
+	 * </ul>
 	 * @param cons the form to expand
 	 * @return the expansion, or {@code null} when the operator has none here
 	 */
-	public static @Nullable LispVal expandNativeMacro(LispCons cons) {
+	public static @Nullable LispVal expandForWalker(LispCons cons) {
 		if (!(cons.car() instanceof LispSymbol sym)) {
 			return null;
 		}
 		return switch (sym.name()) {
+			case LispNames.TYPECASE -> expandTypecase(cons, ASKED_WHERE_IT_RUNS);
+			case LispNames.ETYPECASE -> expandEtypecase(cons, ASKED_WHERE_IT_RUNS);
+			case LispNames.CTYPECASE -> expandCtypecase(cons, ASKED_WHERE_IT_RUNS);
+			case LispNames.CHECK_TYPE -> expandCheckType(cons, ASKED_WHERE_IT_RUNS);
+			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true);
+			case LispNames.WITH_ACCESSORS -> expandWithAccessors(cons, true);
 			case LispNames.RETURN ->
 				new LispCons(new LispSymbol(LispNames.RETURN_FROM), new LispCons(LispNil.INSTANCE, cons.cdr()));
 			case LispNames.LAMBDA -> listToCons(List.of(new LispSymbol(LispNames.FUNCTION), cons));
@@ -275,6 +293,11 @@ public final class LispMacroExpander {
 			case LispNames.DO_ALL_SYMBOLS -> expandDoAllSymbols(cons);
 			case LispNames.DEFINE_MODIFY_MACRO -> expandDefineModifyMacro(cons);
 			case LispNames.HANDLER_CASE -> cons.isProperList() ? expandHandlerCaseNatively(cons) : null;
+			case LispNames.HANDLER_BIND ->
+				cons.isProperList() ? expandBindingsNatively(LispNames.HANDLER_BIND_INTERNAL, cons) : null;
+			case LispNames.RESTART_BIND ->
+				cons.isProperList() ? expandBindingsNatively(LispNames.RESTART_BIND_INTERNAL, cons) : null;
+			case LispNames.RESTART_CASE -> cons.isProperList() ? expandRestartCaseNatively(cons) : null;
 			case LispNames.DEFUN -> cons.isProperList() ? expandDefunNatively(cons) : null;
 			default -> QUOTED_DEFINERS.contains(sym.name())
 					? listToCons(List.of(new LispSymbol(LispNames.DEFINITION_INTERNAL), quoteOf(cons))) : null;
@@ -282,7 +305,7 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The definers {@link #expandNativeMacro} answers as {@code (%definition 'form)}: the
+	 * The definers {@link #expandForWalker} answers as {@code (%definition 'form)}: the
 	 * whole form is data to a walker, as it was while the expansion was the form itself.
 	 * Most hold their code inside a grammar of their own (slot specs, specialized or
 	 * destructuring lambda lists, option lists) a walker cannot read as code; the
@@ -291,7 +314,8 @@ public final class LispMacroExpander {
 	private static final Set<String> QUOTED_DEFINERS = Set.of(LispNames.DEFMACRO, LispNames.DEFVAR,
 			LispNames.DEFPARAMETER, LispNames.DEFCONSTANT, LispNames.DEFCLASS, LispNames.DEFGENERIC,
 			LispNames.DEFMETHOD, LispNames.DEFSTRUCT, LispNames.DEFSETF, LispNames.DEFPACKAGE,
-			LispNames.DEFINE_SYMBOL_MACRO, LispNames.IN_PACKAGE);
+			LispNames.DEFINE_SYMBOL_MACRO, LispNames.IN_PACKAGE, LispNames.DEFTYPE, LispNames.DEFINE_CONDITION,
+			LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFINE_COMPILER_MACRO);
 
 	/**
 	 * {@code (handler-case form (type ll . body)...)} as {@code (%handler-case form 'type
@@ -317,6 +341,65 @@ public final class LispMacroExpander {
 			expansion.add(functionOfLambda(llCell));
 		}
 		return listToCons(expansion);
+	}
+
+	/**
+	 * {@code (handler-bind ((type handler)...) body...)} as {@code (%handler-bind 'type
+	 * handler... form)} and {@code (restart-bind ((name function option...)...) body...)}
+	 * as {@code (%restart-bind 'name function option... form)}, the body one form.
+	 */
+	private static LispVal expandBindingsNatively(String internal, LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		List<LispVal> expansion = new ArrayList<>();
+		expansion.add(new LispSymbol(internal));
+		LispVal bindings = parts.size() > 1 ? parts.get(1) : null;
+		while (bindings instanceof LispCons cell && namedParts(cell.car()) instanceof List<LispVal> named
+				&& optionsEnd(named, 2, named.size()) == named.size()) {
+			expansion.add(quoteOf(named.get(0)));
+			expansion.addAll(named.subList(1, named.size()));
+			bindings = cell.cdr();
+		}
+		if (!(bindings instanceof LispNil)) {
+			throw new IllegalArgumentException(cons.car().print() + " expects (name form) bindings: " + cons.print());
+		}
+		expansion.add(parts.size() == 3 ? parts.get(2) : prognOrNil(parts.subList(2, parts.size())));
+		return listToCons(expansion);
+	}
+
+	/**
+	 * {@code (restart-case form (name ll option... . body)...)} as {@code (%restart-case
+	 * form 'name #'(lambda ll . body) option...)}, an option its keyword and the form of
+	 * its value.
+	 */
+	private static LispVal expandRestartCaseNatively(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 2) {
+			throw new IllegalArgumentException(LispNames.RESTART_CASE + " expects an expression: " + cons.print());
+		}
+		List<LispVal> expansion = new ArrayList<>();
+		expansion.add(new LispSymbol(LispNames.RESTART_CASE_INTERNAL));
+		expansion.add(parts.get(1));
+		for (LispVal form : parts.subList(2, parts.size())) {
+			List<LispVal> clause = namedParts(form);
+			if (clause == null) {
+				throw new IllegalArgumentException(
+						LispNames.RESTART_CASE + " expects (name (params...) body...) clauses: " + cons.print());
+			}
+			int body = restartClauseBody(clause);
+			expansion.add(quoteOf(clause.get(0)));
+			expansion.add(functionOfLambda(new LispCons(clause.get(1), consList(clause.subList(body, clause.size())))));
+			for (int i = 2; i < body; i += 2) {
+				expansion.add(clause.get(i));
+				expansion.add(restartOptionValue(clause.get(i + 1)));
+			}
+		}
+		return listToCons(expansion);
+	}
+
+	/** The elements of a binding or a clause: a name, what it names, any more. */
+	private static @Nullable List<LispVal> namedParts(LispVal form) {
+		return form instanceof LispCons cons && cons.isProperList() && cons.cdr() instanceof LispCons ? cons.toList()
+				: null;
 	}
 
 	/**
@@ -451,11 +534,13 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The native form behind an expansion {@link #expandNativeMacro} answered for a CL
-	 * macro rontolisp runs as a special form ({@code %handler-case}, {@code %defun},
-	 * {@code %definition}), whatever a walker did to the sub-forms it exposes; null for
-	 * any other form. The interpreter evaluates the answer in the expansion's place and
-	 * the compile path folds it before any pass that looks for the native head.
+	 * The native form behind an expansion {@link #expandForWalker} answered for a CL
+	 * macro rontolisp runs as a special form or finds by name ({@code %handler-case},
+	 * {@code %handler-bind}, {@code %restart-case}, {@code %restart-bind},
+	 * {@code %defun}, {@code %definition}), whatever a walker did to the sub-forms it
+	 * exposes; null for any other form. The interpreter evaluates the answer in the
+	 * expansion's place and the compile path folds it before any pass that looks for the
+	 * native head.
 	 * @param form a form
 	 * @return the native form, or null
 	 */
@@ -465,6 +550,9 @@ public final class LispMacroExpander {
 		}
 		return switch (head.name()) {
 			case LispNames.HANDLER_CASE_INTERNAL -> foldHandlerCase(cons);
+			case LispNames.HANDLER_BIND_INTERNAL -> foldBindings(LispNames.HANDLER_BIND, cons);
+			case LispNames.RESTART_BIND_INTERNAL -> foldBindings(LispNames.RESTART_BIND, cons);
+			case LispNames.RESTART_CASE_INTERNAL -> foldRestartCase(cons);
 			case LispNames.DEFUN_INTERNAL -> foldDefun(cons);
 			case LispNames.DEFINITION_INTERNAL -> foldDefinition(cons);
 			default -> null;
@@ -488,6 +576,57 @@ public final class LispMacroExpander {
 			nativeForm.add(new LispCons(type, lambda.cdr()));
 		}
 		return listToCons(nativeForm);
+	}
+
+	private static LispVal foldBindings(String operator, LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		int body = parts.size() - 1;
+		if (body < 1) {
+			throw malformedNativeExpansion(cons);
+		}
+		List<LispVal> bindings = new ArrayList<>();
+		for (int i = 1, next; i < body; i = next) {
+			LispVal name = quotedDatum(parts.get(i));
+			if (name == null || i + 1 == body) {
+				throw malformedNativeExpansion(cons);
+			}
+			next = optionsEnd(parts, i + 2, body);
+			bindings.add(new LispCons(name, listToCons(parts.subList(i + 1, next))));
+		}
+		return listToCons(List.of(new LispSymbol(operator), consList(bindings), parts.get(body)));
+	}
+
+	private static LispVal foldRestartCase(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 2) {
+			throw malformedNativeExpansion(cons);
+		}
+		List<LispVal> nativeForm = new ArrayList<>();
+		nativeForm.add(new LispSymbol(LispNames.RESTART_CASE));
+		nativeForm.add(parts.get(1));
+		for (int i = 2, next; i < parts.size(); i = next) {
+			LispVal name = quotedDatum(parts.get(i));
+			LispCons lambda = i + 1 < parts.size() ? functionLambda(parts.get(i + 1)) : null;
+			if (name == null || lambda == null) {
+				throw malformedNativeExpansion(cons);
+			}
+			next = optionsEnd(parts, i + 2, parts.size());
+			List<LispVal> lambdaParts = lambda.toList();
+			List<LispVal> clause = new ArrayList<>(List.of(name, lambdaParts.get(1)));
+			clause.addAll(parts.subList(i + 2, next));
+			clause.addAll(lambdaParts.subList(2, lambdaParts.size()));
+			nativeForm.add(listToCons(clause));
+		}
+		return listToCons(nativeForm);
+	}
+
+	/** The index behind the {@code (keyword form)} pairs that start at one. */
+	private static int optionsEnd(List<LispVal> parts, int from, int end) {
+		int i = from;
+		while (i + 1 < end && parts.get(i) instanceof LispSymbol option && option.isKeyword()) {
+			i += 2;
+		}
+		return i;
 	}
 
 	private static LispVal foldDefun(LispCons cons) {
@@ -31525,28 +31664,6 @@ public final class LispMacroExpander {
 		return expandWithSlots(cons, false);
 	}
 
-	/**
-	 * What {@code macroexpand-1} answers for {@code with-slots} and
-	 * {@code with-accessors}: CL's own shape, a {@code let} of the instance around a
-	 * {@code symbol-macrolet} of the variables. A code walker expands the body after it,
-	 * and keeps the names in scope for what a {@code macrolet} in the body expands to;
-	 * the substitution {@link #expandWithSlots} makes up front cannot reach that
-	 * (cl-environments' walk of generic-cl's lazy sequences). The compile passes and the
-	 * interpreter's arm keep the substitution, expanding the body's macros first.
-	 * @param cons the form
-	 * @return the expansion, or {@code null} for any other operator
-	 */
-	public static @Nullable LispVal expandSlotVariablesForWalker(LispCons cons) {
-		if (!(cons.car() instanceof LispSymbol sym)) {
-			return null;
-		}
-		return switch (sym.name()) {
-			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true);
-			case LispNames.WITH_ACCESSORS -> expandWithAccessors(cons, true);
-			default -> null;
-		};
-	}
-
 	// (let ((OBJ instance)) (symbol-macrolet ((var expansion)...) body...)).
 	private static LispVal slotVariablesMacrolet(String objVar, LispVal instance,
 			java.util.Map<String, LispVal> substitutions, List<LispVal> body) {
@@ -49795,8 +49912,9 @@ public final class LispMacroExpander {
 				return registered;
 			}
 			if (closRegistry == EMPTY_CLOS_REGISTRY) {
-				// No registry to ask (macroexpand-1, a code walker's view of typecase):
-				// the type is the program's, decided where the test runs.
+				// No registry to ask (a pass that reads the expansion's names, a program
+				// printed for its consumer): the type is the program's, decided where the
+				// test runs.
 				return typepOf(value, sym);
 			}
 			return unknownTypeSignal(sym);

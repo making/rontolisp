@@ -30,6 +30,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
@@ -465,11 +466,14 @@ public final class EvalMacroRows {
 
 	/**
 	 * Every operator the table holds, for a program whose forms can name anything,
-	 * {@code defun} and every {@link #loopWordWalk walk} among them.
+	 * {@code defun} and every {@link #loopWordWalk walk} among them. The internal names
+	 * {@code macroexpand-1} answers are not: the data of a program that expands a literal
+	 * form spells them, and no text it reads.
 	 * @return the operators
 	 */
 	public static Set<String> operators() {
 		Set<String> all = new TreeSet<>(ROW_OPERATORS);
+		all.removeIf(PackageRegistry::isClInternal);
 		all.addAll(PLACE_OPERATORS);
 		all.add(LispNames.DEFUN);
 		all.addAll(LOOP_WORD_WALKS.values());

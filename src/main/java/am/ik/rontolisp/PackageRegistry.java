@@ -475,6 +475,15 @@ public final class PackageRegistry {
 			LispNames.TEMPLATE_GENSYM);
 
 	/**
+	 * The {@code cl} internals no listing of the package holds. Every program that
+	 * carries the packages at run time carries the listing, so a name only an answer of
+	 * {@code macroexpand-1} spells ({@code LispMacroExpander.foldNativeExpansion})
+	 * belongs here.
+	 */
+	private static final Set<String> CL_UNLISTED_INTERNALS = Set.of(LispNames.HANDLER_BIND_INTERNAL,
+			LispNames.RESTART_CASE_INTERNAL, LispNames.RESTART_BIND_INTERNAL);
+
+	/**
 	 * The standard lambda-list keywords: {@code cl}'s symbols, read as such in every
 	 * package that does not shadow them. Any other {@code &name} is an ordinary symbol of
 	 * the package it is read in.
@@ -506,8 +515,8 @@ public final class PackageRegistry {
 	 * the categorized sets above.
 	 */
 	private static final Set<String> CL_SYMBOLS = union(CL_SPECIAL_FORMS, CL_MACROS, CL_FUNCTIONS, CL_VARIABLES,
-			CL_INTERNALS, CL_TYPES, CL_CONDITION_TYPES, CL_LAMBDA_LIST_KEYWORDS, CL_OPTIMIZE_NAMES,
-			CL_DECLARATION_NAMES);
+			CL_INTERNALS, CL_UNLISTED_INTERNALS, CL_TYPES, CL_CONDITION_TYPES, CL_LAMBDA_LIST_KEYWORDS,
+			CL_OPTIMIZE_NAMES, CL_DECLARATION_NAMES);
 
 	/**
 	 * The standard names the {@code cl} package EXPORTS without implementing: CLHS
@@ -1152,8 +1161,9 @@ public final class PackageRegistry {
 		// The owned set is the implemented symbols PLUS the export-only standard names,
 		// so the package's externals stay a subset of its symbols; the resolution
 		// predicate isClSymbol still reads CL_SYMBOLS alone.
-		define(new LispPackage(LispNames.CL_PKG, List.of(), union(CL_SYMBOLS, CL_EXPORTED_ONLY, CL_COMPOSITIONS),
-				CL_EXTERNALS));
+		Set<String> listed = new HashSet<>(union(CL_SYMBOLS, CL_EXPORTED_ONLY, CL_COMPOSITIONS));
+		listed.removeAll(CL_UNLISTED_INTERNALS);
+		define(new LispPackage(LispNames.CL_PKG, List.of(), Set.copyOf(listed), CL_EXTERNALS));
 		// cl-user exports nothing, like the Common Lisp COMMON-LISP-USER package: its
 		// symbols are reachable as cl-user::name, never cl-user:name.
 		define(new LispPackage(LispNames.CL_USER_PKG, List.of(LispNames.CL_PKG), new HashSet<>(), Set.of()));
@@ -2352,7 +2362,7 @@ public final class PackageRegistry {
 	 * @return true for an internal name
 	 */
 	public static boolean isClInternal(String name) {
-		return CL_INTERNALS.contains(name);
+		return CL_INTERNALS.contains(name) || CL_UNLISTED_INTERNALS.contains(name);
 	}
 
 	/**

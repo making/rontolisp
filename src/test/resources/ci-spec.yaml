@@ -18787,10 +18787,72 @@ cases:
       (defun ci-wa-start (args)
         (ci-wa-walked (destructuring-bind (&key ((:start ci-wa-keys::start) 0)) args ci-wa-keys::start)))
       (print (list (ci-wa-start '(:start 5)) (ci-wa-start nil)))
+      ;; A type test the walker emits asks about the program's own types: the types they
+      ;; are subtypes of, and a deftype taking arguments.
+      (ci-wa-walked (define-condition ci-wa-failure (error) ()))
+      (define-condition ci-wa-notice (condition) ())
+      (deftype ci-wa-below (n) `(integer 0 (,n)))
+      (defmacro ci-wa-define-kind (name operator)
+        `(defun ,name (x)
+           ,(macroexpand-1 `(,operator x (error :error) (condition :condition) (standard-object :object)
+                                       (structure-object :structure) ((ci-wa-below 9) :digit) (t :other)))))
+      (ci-wa-define-kind ci-wa-kind typecase)
+      (ci-wa-define-kind ci-wa-exact-kind etypecase)
+      (ci-wa-define-kind ci-wa-correctable-kind ctypecase)
+      (defun ci-wa-checked (x)
+        (handler-case (progn (ci-wa-walked (check-type x (or error structure-object (ci-wa-below 9)))) t)
+          (type-error () nil)))
+      (dolist (x (list (make-condition 'ci-wa-failure) (make-condition 'ci-wa-notice)
+                       (make-instance 'ci-wa-box) (make-ci-wa-cell) 5 9))
+        (print (list (ci-wa-kind x) (ci-wa-exact-kind x) (ci-wa-correctable-kind x) (ci-wa-checked x))))
+      ;; The forms that establish handlers and restarts run as the native ones.
+      (defun ci-wa-heard (signaller)
+        (let ((heard nil))
+          (block nil
+            (ci-wa-walked (handler-bind ((ci-wa-notice (lambda (c) (declare (ignore c)) (push :notice heard)))
+                                         (error (lambda (c) (declare (ignore c)) (push :error heard)))
+                                         (condition (lambda (c) (declare (ignore c)) (return))))
+                            (funcall signaller)
+                            (push :returned heard))))
+          heard))
+      (print (mapcar #'ci-wa-heard
+                     (list (lambda () (error 'ci-wa-failure)) (lambda () (signal 'ci-wa-notice))
+                           (lambda () (car (first '(5)))) (lambda () nil))))
+      (defun ci-wa-restarted (x)
+        (ci-wa-walked (restart-case (if x (invoke-restart 'ci-wa-use x) :none)
+                        (ci-wa-use (y &optional (z 7)) :report (lambda (s) (format s "Use ~a" x)) (list :used y z))
+                        (ci-wa-skip () :report "Skip"))))
+      (print (list (ci-wa-restarted nil) (ci-wa-restarted 3)))
+      (defun ci-wa-doubled (x)
+        (ci-wa-walked (restart-bind ((ci-wa-double (lambda (y) (return-from ci-wa-doubled (* 2 y)))
+                                                   :report-function (lambda (s) (write-string "Double" s))))
+                        (invoke-restart 'ci-wa-double x))))
+      (print (ci-wa-doubled 4))
+      ;; So they do in the data an eval runs.
+      (print (mapcar #'eval
+                     (list (macroexpand-1 '(handler-case (error 'ci-wa-failure) (ci-wa-failure () :caught)))
+                           (macroexpand-1 '(handler-bind ((error (lambda (c) (declare (ignore c)) (print :heard))))
+                                             (ignore-errors (signal 'ci-wa-failure))))
+                           (macroexpand-1 '(restart-case (invoke-restart 'ci-wa-use 4)
+                                             (ci-wa-use (y) :report "Use" (* y 2)) (ci-wa-skip () nil)))
+                           (macroexpand-1 '(restart-bind ((ci-wa-use (lambda (y) (* y 3)))) (invoke-restart 'ci-wa-use 4)))
+                           (macroexpand-1 '(defun ci-wa-late (y) (if (> y 9) (return-from ci-wa-late :big)) (* y 5)))
+                           (macroexpand-1 '(defvar *ci-wa-late* 6))
+                           '(list (ci-wa-late 4) (ci-wa-late 10) *ci-wa-late*))))
     expected: |
       2
       42
       (5 0)
+      (:ERROR :ERROR :ERROR T)
+      (:CONDITION :CONDITION :CONDITION NIL)
+      (:OBJECT :OBJECT :OBJECT NIL)
+      (:STRUCTURE :STRUCTURE :STRUCTURE T)
+      (:DIGIT :DIGIT :DIGIT T)
+      (:OTHER :OTHER :OTHER NIL)
+      ((:ERROR) (:NOTICE) (:ERROR) (:RETURNED))
+      (:NONE (:USED 3 7))
+      8
+      (:CAUGHT NIL 8 12 CI-WA-LATE *CI-WA-LATE* (20 :BIG 6))
   # ',@xs in a backquote template = (quote ,@xs) = (cons 'quote xs): the
   # one-element splice yields 'x (trivia level0's `(equal ,*what* ',@args)),
   # the empty splice (QUOTE), the two-element splice (QUOTE A B).
