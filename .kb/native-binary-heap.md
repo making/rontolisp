@@ -34,7 +34,7 @@ under G1 with `-XX:GCTimeRatio=1`. Every other run keeps the collector's own hea
   heap sizes specified`.
 - **`GCTimeRatio` is G1's alone**: the serial collector's binary refuses a start that names it
   (`Could not find option 'GCTimeRatio'`), so the native image asks
-  `RuntimeOptions.getDescriptor`.
+  `RuntimeOptions.getDescriptor` (a `-P!native-g1` build runs again with the floor alone).
 
 **Why the ratio.** G1 grows the heap in a pause while collecting takes more than 1 / (1 +
 ratio) of the time, a thirteenth by default (Oracle's G1 tuning guide), and gives memory back
@@ -46,7 +46,7 @@ filled. At 1 the heap grows when an allocation does not fit. **0 is not less tha
 guestbook's heaps as the default does (13.3 and 15.0 GB for the six).
 
 Measured 2026-12-30, the binary before and after, a pair started together, each on 4
-processors in a cgroup of 16 GB without swap, load 30 to 57; wall s / CPU s / peak RSS MB, the
+processors in a cgroup of 16 GB without swap, load 33 to 57; wall s / CPU s / peak RSS MB, the
 same bytes throughout but for the build's clock in the corpus's module:
 
 | | before | after |
@@ -66,11 +66,14 @@ same bytes throughout but for the build's clock in the corpus's module:
 16,384 MB; after, both end in 158 s, the cgroup's peak 7,190 MB (guestbook's six 13,762 ->
 6,100 MB).
 
-The CPU a large compile takes more is concurrent marking (22 to 28 cycles in the place of 0 to
-3). On the whole machine (64 processors, 251 GB) the ratio made the corpus 130 / 246 / 5,979
--> 130 / 266 / 5,026, guestbook 20.2 / 126 / 11,283 -> 19.9 / 123 / 7,829 and the Boot Worker
-361 / 618 / 5,012 -> 349 / 619 / 4,076; Boot's in 8 GB 336 / 493 / 4,764 -> 328 / 513 / 3,649,
-in 4 GB 336 / 520 / 3,485 -> 349 / 548 / 3,503.
+The CPU a large compile takes more is concurrent marking (22 to 31 cycles in the place of 0 to
+3). On the whole machine (64 processors, 251 GB): hello and the Java hello alike (206 and 688
+MB), the corpus 130 / 246 / 5,979 -> 130 / 266 / 5,026, guestbook 20.2 / 126 / 11,283 -> 19.9 /
+123 / 7,829, `rest-controller`'s Worker 110 / 261 / 6,138 -> 104 / 315 / 3,186, the Boot one 361
+/ 618 / 5,012 -> 349 / 619 / 4,076. Boot's in 8 GB 336 / 493 / 4,764 -> 328 / 513 / 3,649, in 4
+GB 336 / 520 / 3,485 -> 349 / 548 / 3,503. The most a heap may grow to is what it was, and the
+tightest that compiled still do: guestbook's six in 512 MB each 28 / 103 -> 27 / 103, the corpus
+in 1 GB 174 / 333 -> 177 / 337, the Boot Worker in 2 GB 314 / 556 -> 310 / 549.
 
 **Why the floor.** Under the ratio a small heap stays small and is collected over and over: at
 no floor, 512 MiB and 1 GiB guestbook's six took 115, 99 and 101 CPU s (5.2, 6.7 and 8.0 GB), a
@@ -96,6 +99,9 @@ Not taken:
   `-XX:InitiatingHeapOccupancyPercent=70`, adaptive or not: the corpus at 4.9 and 5.1 GB.
 - `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (2026-12-14, `@EnableWebMvc` 138-147 s
   either side).
+
+Open (`q92`): 8 collector threads in the place of the 43 and 11 of 64 processors are the Maven
+plugin's alone (`rest-controller`'s Worker 111 / 323 -> 113 / 278).
 
 Pinned by `RontoLispCliTest#theStackOptionIsReadOffTheRawArgumentsAndConsumed` (which command
 lines compile, the vector of the second run) and `NativeSubstitutionsTest` (the native image's

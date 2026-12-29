@@ -43,7 +43,7 @@ compiles to `-o OUT.class`, `OUT.jar` or `OUT.war`; `wasm` to `-o OUT.wasm`; `co
 
 The heap may grow to 80% of the machine's memory. On Linux a compile's (`-o`) starts at 1 GiB,
 or half of that bound where it is less, and grows for what the compile holds
-(`-XX:GCTimeRatio=1`): a small program's compile is a process of 0.2 to 0.5 GB, the largest
+(`-XX:GCTimeRatio=1`): a small program's compile is a process of 0.2 to 0.7 GB, the largest
 example's, a Spring Boot application's Worker, one of 4 GB. The heap of a program that runs
 grows until it is rarely collected.
 

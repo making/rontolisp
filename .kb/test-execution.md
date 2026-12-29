@@ -116,7 +116,7 @@ Without it CI's Linux `native-image-verify` died four times on 2026-12-29, 53 to
 processors, 2 forks (`systemd-run --user --scope -p MemoryMax=16G -p MemorySwapMax=0 -p
 OOMPolicy=continue` around `taskset` and the job's command):
 
-| 2026-12-29 | no bound | bounded |
+| 2026-12-29, the binary of that day | no bound | bounded |
 | --- | --- | --- |
 | the job, the cgroup's peak | OOM-killed 131 s into `CiSpecE2eTest` and `FetchSpecE2eTest` | 9,931 MB, its six classes green (15,246 tests) |
 | `FetchSpecE2eTest`'s `servlet` and `guestbook` alone | 16,384 MB, OOM-killed | 4,440 MB |
