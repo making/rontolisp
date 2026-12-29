@@ -2214,12 +2214,15 @@ class LispMacroExpanderTest {
 	void onlyAProgramThatCanReadUnderAnotherPackageCarriesTheReadersHome() {
 		// A token of a program that stays in cl-user, which no package of its own can
 		// qualify, is its spelling: the reader asks nothing. Nor does a program that does
-		// not read, or one whose built-in packages' names are their own.
+		// not read, or one whose built-in packages' names are their own. What a
+		// definition of the bundled Lisp says in a string names nothing for the program.
 		for (String stays : List.of("(print (read-from-string \"foo\"))",
 				"(print (with-standard-io-syntax (read-from-string \"foo\")))", "(in-package :cl-user) (read)",
 				"(defpackage :rh-p (:use :cl)) (in-package :rh-p) (print 'foo)",
 				"(print (list :read (uiop:getenv \"HOME\")))", "(print (list (read) (rontolisp:version)))",
-				"(print (list (read) \"uiop: no such file\" \"uiop/os:getenv\" \"asdf:load-system\"))")) {
+				"(print (list (read) \"uiop: no such file\" \"uiop/os:getenv\" \"asdf:load-system\"))",
+				"(defun rontolisp::%get (url) \"rontolisp:fetch\" (error \"rl:version: ~a\" url)) (rontolisp::%get (read))",
+				"(defun geom:scale (x) \"geom:scale\" x) (geom:scale (read))")) {
 			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
 			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(stays));
 			BakedSymbolAccess access = BakedSymbolAccess.of(resolver);
@@ -2260,7 +2263,7 @@ class LispMacroExpanderTest {
 				new BakedSymbolAccess.ReExport("RL", "VERSION", "RONTOLISP:VERSION"),
 				new BakedSymbolAccess.ReExport("RONTOLISP", "VERSION", "RONTOLISP:VERSION"));
 		for (String reads : List.of("(print (list (read-from-string \"rl:version\") 'rontolisp:version))",
-				"(print (list (read-from-string \"rontolisp::version\") 'rontolisp:version))")) {
+				"(defun own () (read-from-string \"rontolisp::version\")) (print (list (own) 'rontolisp:version))")) {
 			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
 			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(reads));
 			BakedSymbolAccess access = BakedSymbolAccess.of(resolver);

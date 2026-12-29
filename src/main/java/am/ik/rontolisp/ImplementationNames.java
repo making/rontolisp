@@ -299,6 +299,11 @@ public final class ImplementationNames {
 			"%WIT-REP-NEW", "%WIT-REP-TAKE", "%WIT-REP-TAKEN", "%WIT-REP-VALUE", "%WIT-RESULT", "%WPI-ENTRY",
 			"%WRITE-BYTE-RAW", "%WRITE-LINE-RAW", "%WRITE-SEQUENCE-RAW", "%WRITE-STRING-RAW", "%WRITTEN-MACRO");
 
+	/** The operators {@link #isBundledDefinition} reads the name of. */
+	private static final Set<String> DEFINERS = Set.of(LispNames.DEFUN, LispNames.ASYNC_DEFUN_QUALIFIED,
+			LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT, LispNames.DEFMACRO, LispNames.DEFGENERIC,
+			LispNames.DEFCLASS, LispNames.DEFINE_CONDITION, LispNames.DEFSTRUCT, LispNames.DEFTYPE);
+
 	private ImplementationNames() {
 	}
 
@@ -337,6 +342,25 @@ public final class ImplementationNames {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons args
 				&& args.car() instanceof LispSymbol name && isInternal(name.name());
+	}
+
+	/**
+	 * Returns whether a top-level form defines a function, a variable or a class of the
+	 * implementation's bundled Lisp: one of {@code cl}'s, one a built-in package exports
+	 * or one of an {@linkplain #isInternal internal name}. A method is not asked: the
+	 * program's own may be one of a standard generic function.
+	 * @param form the resolved form
+	 * @return whether it is
+	 */
+	public static boolean isBundledDefinition(LispVal form) {
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol definer)
+				|| !DEFINERS.contains(definer.name()) || !(cons.cdr() instanceof LispCons args)
+				|| !(args.car() instanceof LispSymbol symbol)) {
+			return false;
+		}
+		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(symbol.name());
+		return isInternal(symbol.name()) || (qualified == null ? PackageRegistry.isClSymbol(symbol.name())
+				: !qualified.internal() && PackageRegistry.isBuiltinPackageName(qualified.pkg()));
 	}
 
 	/**
