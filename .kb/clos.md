@@ -730,7 +730,7 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   Each path expands the body's macros first (`expandSlotVariables`). ci-spec
   `with-slots-variable-is-shadowed-by-an-inner-binding`.
 - **`macroexpand-1` answers CL's shape instead** (`let` + `symbol-macrolet`,
-  `LispMacroExpander.expandSlotVariablesForWalker`), since a code walker expands the body after it:
+  `LispMacroExpander.expandForWalker`), since a code walker expands the body after it:
   under cl-environments' walker generic-cl's `remove-from-lazy-seq` compiled a bare unbound `TAIL`
   otherwise. ci-spec `a-walker-expanding-with-slots-keeps-the-names-in-scope`.
 - **`with-slots`' entry-time fallback binding is BOUNDNESS-GUARDED** (`boundOrNil`). **Not

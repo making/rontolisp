@@ -13068,7 +13068,8 @@ public final class LispEvaluator {
 	 */
 	private @Nullable LispVal rareOperatorExpansion(LispCons cons, Environment env, String name) {
 		switch (name) {
-			case LispNames.HANDLER_CASE_INTERNAL, LispNames.DEFUN_INTERNAL, LispNames.DEFINITION_INTERNAL:
+			case LispNames.HANDLER_CASE_INTERNAL, LispNames.HANDLER_BIND_INTERNAL, LispNames.RESTART_CASE_INTERNAL,
+					LispNames.RESTART_BIND_INTERNAL, LispNames.DEFUN_INTERNAL, LispNames.DEFINITION_INTERNAL:
 				// macroexpand-1's answer for a natively-run CL macro, as a walker emits
 				// it
 				return builtinMacroExpansion(cons,
@@ -17085,12 +17086,9 @@ public final class LispEvaluator {
 			if (!isMacroName(sym.name())) {
 				return form;
 			}
-			LispVal expanded = LispMacroExpander.expandSlotVariablesForWalker(cons);
+			LispVal expanded = LispMacroExpander.expandForWalker(cons);
 			if (expanded == null) {
 				expanded = LispMacroExpander.expandBuiltinMacro(cons);
-			}
-			if (expanded == null) {
-				expanded = LispMacroExpander.expandNativeMacro(cons);
 			}
 			if (expanded != null) {
 				return LispMacroExpander.withStandardIteration(expanded, cons);

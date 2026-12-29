@@ -8797,8 +8797,10 @@ class LispEvaluatorTest {
 		// macro-function and macroexpand-1 agree (iterate's walker calls the second when
 		// the first says macro): typep/format are CL FUNCTIONS the expander rewrites
 		// inline, and return/prog are CL macros the evaluator runs natively. SBCL 2.2.9.
-		// handler-case and the definers expand to forms a walker reads as code (or, past
-		// defun, as data) and that fold back to the native form.
+		// handler-case, what else establishes handlers and restarts, and the definers
+		// expand to forms a walker reads as code (or, past defun, as data) and that fold
+		// back to the native form. A type a program can define a subtype of is asked for
+		// where the test runs.
 		assertThat(eval("""
 				(list (macro-function 'typep) (macro-function 'format) (macro-function 'declare)
 				      (multiple-value-list (macroexpand-1 '(typep 1 x)))
@@ -8806,13 +8808,21 @@ class LispEvaluatorTest {
 				      (multiple-value-list (macroexpand-1 '(prog (a) (return a))))
 				      (multiple-value-list (macroexpand-1 '(lambda (x) x)))
 				      (macroexpand-1 '(handler-case (f) (error (c) c) (:no-error (v) v)))
+				      (macroexpand-1 '(handler-bind ((error h) (warning #'g)) (f) (g)))
+				      (macroexpand-1 '(restart-bind ((r f :report-function g)) (h)))
+				      (macroexpand-1 '(restart-case (f) (r (x) :report "R" x) (s ())))
 				      (macroexpand-1 '(defun (setf f) (v x) "d" (declare (ignore x)) v))
-				      (macroexpand-1 '(defvar *v* 1)))
+				      (macroexpand-1 '(defvar *v* 1))
+				      (macroexpand-1 '(typecase x (error 1) (integer 2))))
 				""").print()).isEqualTo("(NIL NIL NIL ((TYPEP 1 X) NIL) ((RETURN-FROM NIL 1) T)"
 				+ " ((BLOCK NIL (LET (A) (TAGBODY (RETURN A)))) T) (#'(LAMBDA (X) X) T)"
 				+ " (%HANDLER-CASE (F) 'ERROR #'(LAMBDA (C) C) ':NO-ERROR #'(LAMBDA (V) V))"
+				+ " (%HANDLER-BIND 'ERROR H 'WARNING #'G (PROGN (F) (G)))"
+				+ " (%RESTART-BIND 'R F :REPORT-FUNCTION G (H))"
+				+ " (%RESTART-CASE (F) 'R #'(LAMBDA (X) X) :REPORT \"R\" 'S #'(LAMBDA NIL))"
 				+ " (%DEFUN '(SETF F) #'(LAMBDA (V X) \"d\" (DECLARE (IGNORE X)) (BLOCK F V)))"
-				+ " (%DEFINITION '(DEFVAR *V* 1)))");
+				+ " (%DEFINITION '(DEFVAR *V* 1))"
+				+ " (LET ((|__typecase| X)) (COND ((TYPEP |__typecase| 'ERROR) 1) ((INTEGERP |__typecase|) 2))))");
 	}
 
 	@Test

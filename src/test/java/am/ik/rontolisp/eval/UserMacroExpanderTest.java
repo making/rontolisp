@@ -699,6 +699,17 @@ class UserMacroExpanderTest {
 		// The pass must activate on macroexpand alone (no defmacro in the program).
 		assertThat(expand("(print (macroexpand-1 '(unless c x)))")).isEqualTo("(PRINT (VALUES '(IF C NIL X) T))");
 		assertThat(expand("(print (macroexpand '(outer 1)))")).isEqualTo("(PRINT (VALUES '(OUTER 1) NIL))");
+		// Emitted as code, what it answers for a form the compiler finds by its name is
+		// that form again: the scan for restart mode reads the operators.
+		assertThat(expand("""
+				(defmacro walked (form) (macroexpand-1 form))
+				(walked (handler-bind ((error #'h)) (f)))
+				(walked (restart-bind ((r #'h :report-function #'g)) (f) (g)))
+				(walked (restart-case (f) (r (x) :report "R" (h x)) (s ())))
+				""")).isEqualTo("""
+				(HANDLER-BIND ((ERROR #'H)) (F))
+				(RESTART-BIND ((R #'H :REPORT-FUNCTION #'G)) (PROGN (F) (G)))
+				(RESTART-CASE (F) (R (X) :REPORT "R" (H X)) (S NIL))""");
 	}
 
 	@Test

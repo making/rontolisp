@@ -773,22 +773,30 @@ skipped clauses inside every `typep`. SBCL answers nil for all. `declare` heads 
 the 978 `cl` symbols it is the only one `fboundp` here and not in SBCL.
 
 **`macroexpand-1` expands exactly what `macro-function` claims** (`macroexpand1` gates on
-`isMacroName`). A natively-run CL macro expands through `LispMacroExpander.expandNativeMacro`: the
+`isMacroName`). A natively-run CL macro expands through `LispMacroExpander.expandForWalker`: the
 lowering every backend already has, or CL's own (`return` -> `(return-from nil ...)`). Kept out of
 `expandBuiltinMacro`, which feeds passes that keep these forms native. A walker EMITS what it gets,
 so the expansion must run on every backend, and must be READABLE: `%block` and `while` answer as
 `(block nil ...)` and a `tagbody` loop (`withStandardIteration`; arnesi's walker refused a `dolist`'s
 `return` with no block). Ci-spec `macroexpand-of-iteration-answers-standard-operators`.
-`handler-case` and the definers expand to internal forms `foldNativeExpansion` turns back:
-`(%handler-case form 'type #'(lambda ...)...)`, `(%defun 'name #'(lambda ...))`, `(%definition 'form)`
-for the `QUOTED_DEFINERS` (their grammar a walker cannot read). Interpreter folds in
-`rareOperatorExpansion`; compile path in `UserMacroExpander` right after a user macro expands (the
-only producer), so no surface scan ever sees the internal head. CL's own `handler-case` expansion
-(`handler-bind` + a cross-lambda `go`) was rejected: a `handler-bind` puts the whole program in
-restart mode (`.kb/error-handling.md`, "The restart-mode gate") and the `go` forces EH mode on WASM.
-The compiled `eval` runtime does not fold them (`doc/en/guides/eval-limitations.md`). Pins:
-`IterateE2eTest`, `LispEvaluatorTest#macroFunctionAndSpecialOperatorPPartitionTheOperators`, ci-spec
-`macro-function-and-special-operator-p`.
+A form a scan of the program finds by its name expands to an internal form `foldNativeExpansion` turns
+back: `(%handler-case form 'type #'(lambda ...)...)`, `(%handler-bind 'type handler... form)`,
+`(%restart-case form 'name #'(lambda ...) :report r...)`, `(%restart-bind 'name function... form)`,
+`(%defun 'name #'(lambda ...))`, `(%definition 'form)` for the `QUOTED_DEFINERS` (their grammar a
+walker cannot read). Interpreter folds in `rareOperatorExpansion`; compile path in `UserMacroExpander`
+right after a user macro expands (the only producer), so no surface scan ever sees the internal head.
+Until 2026-12-30 a walked `handler-bind`, `restart-case` or `restart-bind` answered its lowering, which
+the restart-mode gate (`.kb/error-handling.md`) does not see: no handler ran and `%RUN-HANDLERS` was
+undefined; and the type of a walked `deftype` or `define-condition` was unknown. CL's own
+`handler-case` expansion (`handler-bind` + a cross-lambda `go`) was rejected: a `handler-bind` puts the
+whole program in restart mode and the `go` forces EH mode on WASM. The compiled `eval` folds them in
+rows of its table (`%eval-row-%handler-case`, ...), carried where the program's data spells the
+internal name; `EvalMacroRows.operators()`, what a program evaluating a form it reads carries, leaves
+them out. **A new name of the kind goes into `PackageRegistry.CL_UNLISTED_INTERNALS`**: in
+`CL_INTERNALS` it stands in `cl`'s row of the baked package table, and three names there grew `(print
+(eval (read)))` by 2 B on P1 (679,514 raw). Pins: `IterateE2eTest`,
+`LispEvaluatorTest#macroFunctionAndSpecialOperatorPPartitionTheOperators`, ci-spec
+`macro-function-and-special-operator-p`, `a-walker-expanding-with-slots-keeps-the-names-in-scope`.
 
 **One definition per predicate, shared by every backend, no compile-time fold** (name table
 GENERATED from `PackageRegistry`). A literal
