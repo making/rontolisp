@@ -338,12 +338,14 @@ public final class EvalReferences {
 		if (readForms || user.storesAnywhere && user.symbols.contains(LispNames.VALUES)) {
 			user.storedPlaces.add(LispNames.VALUES);
 		}
+		boolean declaredPlaces = readForms || user.declaredPlaces
+				|| user.storesAnywhere && user.symbols.contains(LispNames.THE);
 		program.forEach(form -> removeWritten(form, user.storedPlaces));
 		EvalMacroRows.Needs needs = new EvalMacroRows.Needs(
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
 				readForms || user.malformed, readForms || user.holdsDotted(library, macros.names()),
-				readForms || user.ordersStores, readForms || user.declaredPlaces, writesMacroFunctions(program),
+				readForms || user.ordersStores, declaredPlaces, writesMacroFunctions(program),
 				LispMacroExpander.usesRestartSystem(program), user.storedPlaces, readForms || user.storesAnywhere,
 				readForms || user.definesSetf, readForms || user.namesFunctions, readForms || user.localSetf);
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
@@ -720,14 +722,19 @@ public final class EvalReferences {
 		return list;
 	}
 
-	/** The name of the standard operator a symbol spells, or null when it spells none. */
+	/**
+	 * The name of the standard operator a symbol spells, or null when it spells none. The
+	 * operator a {@code define-modify-macro} macro expands to counts as one: a definition
+	 * quotes it in any package.
+	 */
 	private static @Nullable String standardName(LispSymbol symbol) {
 		PackageRegistry.QualifiedName qualified = symbol.qualifiedName();
 		if (qualified == null) {
 			return symbol.name();
 		}
-		return LispNames.CL_PKG.equals(qualified.pkg()) || "COMMON-LISP".equals(qualified.pkg()) ? qualified.member()
-				: null;
+		return LispNames.CL_PKG.equals(qualified.pkg()) || "COMMON-LISP".equals(qualified.pkg())
+				|| LispNames.CL_USER_PKG.equals(qualified.pkg()) && LispNames.MODIFY_INTERNAL.equals(qualified.member())
+						? qualified.member() : null;
 	}
 
 	private static final class Scan {
@@ -838,7 +845,7 @@ public final class EvalReferences {
 		 */
 		final Set<String> storedPlaces = new TreeSet<>();
 
-		/** Whether it holds a {@code setf} apart from the place it stores in. */
+		/** Whether it holds a storing operator apart from the place it stores in. */
 		boolean storesAnywhere;
 
 		/** Whether it names a {@code (setf name)} function. */
@@ -1598,6 +1605,9 @@ public final class EvalReferences {
 				this.bindsAnyName = this.bindsAnyName || !this.ofSystem && LET_BINDERS.containsKey(name);
 				if (!this.ofSystem && LispNames.SETF.equals(name)) {
 					storesUnseen();
+				}
+				else if (!this.ofSystem && EvalMacroRows.stores(name)) {
+					this.storesAnywhere = true;
 				}
 				if (!this.ofSystem && LAMBDA_BINDERS.containsKey(name)) {
 					this.makesFunctions = true;
