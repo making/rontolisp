@@ -731,7 +731,7 @@ public final class UserMacroExpander {
 				// understands, so a bare use of the type name (ironclad's
 				// simple-octet-vector in an etypecase) resolves on every backend.
 				LispVal folded = macroEval.foldDeftype(deftype);
-				if (folded != null && deftype.toList().get(1) instanceof LispSymbol typeName) {
+				if (folded != null && hasLiteral(folded) && deftype.toList().get(1) instanceof LispSymbol typeName) {
 					emit(requalifyShadowedClNames(properList(List.of(new LispSymbol(LispNames.DEFTYPE), typeName,
 							LispNil.INSTANCE, properList(List.of(ReaderSymbols.QUOTE, folded)))), macroEval));
 					// Behind what it was folded to: read in order, the definition as
@@ -1594,7 +1594,8 @@ public final class UserMacroExpander {
 		}
 		for (String name : macroEval.deftypeNames()) {
 			LispVal expansion = macroEval.findDeftype(name);
-			if (expansion != null && !expansion.print().equals(told.get(ClosRegistry.normalize(name)))) {
+			if (expansion != null && hasLiteral(expansion)
+					&& !expansion.print().equals(told.get(ClosRegistry.normalize(name)))) {
 				result
 					.add(requalifyShadowedClNames(
 							properList(List.of(new LispSymbol(LispNames.DEFTYPE), new LispSymbol(name),
@@ -1602,6 +1603,19 @@ public final class UserMacroExpander {
 							macroEval));
 			}
 		}
+	}
+
+	/**
+	 * Whether the compilers can write a type down. One that holds an object only an
+	 * evaluator has, a function or a hash table, is no literal of a compiled program: it
+	 * stays unknown to them, as one whose body needs the running program does.
+	 */
+	private static boolean hasLiteral(LispVal type) {
+		return !LispTrees.anyDatumNode(type, node -> node instanceof am.ik.rontolisp.LispFunction
+				|| node instanceof am.ik.rontolisp.LispLambda || node instanceof am.ik.rontolisp.LispHashTable
+				|| node instanceof am.ik.rontolisp.LispStream || node instanceof am.ik.rontolisp.LispJavaObject
+				|| node instanceof am.ik.rontolisp.LispForeignPointer || node instanceof am.ik.rontolisp.LispFuture
+				|| node instanceof am.ik.rontolisp.LispThread || node instanceof am.ik.rontolisp.LispQuantizedMatrix);
 	}
 
 	/**
@@ -1645,7 +1659,7 @@ public final class UserMacroExpander {
 			if (cons.car() instanceof LispSymbol head && cons.isProperList()
 					&& macroEval.namesParameterizedDeftype(head.name()) && seen.add(cons.print())) {
 				LispVal expansion = macroEval.expandDeftypeSpecifier(cons);
-				if (expansion != null) {
+				if (expansion != null && hasLiteral(expansion)) {
 					result.add(requalifyShadowedClNames(LispMacroExpander.deftypeInstanceDeclamation(
 							(LispCons) contextFreeSpelling(cons), contextFreeSpelling(expansion)), macroEval));
 					pending.push(expansion);
