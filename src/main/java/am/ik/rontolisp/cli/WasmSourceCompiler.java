@@ -318,7 +318,7 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
-	 * @param noPrune {@code --no-prune}: keep every spliced library definition
+	 * @param noPrune {@code --no-prune}: keep every definition, reachable or not
 	 */
 	public WasmSourceCompiler noPrune(boolean noPrune) {
 		this.noPrune = noPrune;
@@ -748,6 +748,16 @@ public final class WasmSourceCompiler {
 	 * @return the compiled module
 	 */
 	Result compileProgram(CompileFrontend.Result frontend) {
+		List<LispVal> whole = frontend.whole();
+		return whole == null ? compileProgram(frontend, frontend.program(), false)
+				: CheckedCompile.of(() -> compileProgram(frontend, frontend.program(), false),
+						() -> compileProgram(frontend, whole, true), this.stackBytes);
+	}
+
+	/**
+	 * @param checks whether the compile is for what it says, its module going nowhere
+	 */
+	private Result compileProgram(CompileFrontend.Result frontend, List<LispVal> program, boolean checks) {
 		if (this.noGc) {
 			// --no-gc selects the separate scalar (non-GC) lowering: a plain MVP module
 			// with no wasm-GC types, no imports and no memory, for pure-numeric
@@ -769,7 +779,7 @@ public final class WasmSourceCompiler {
 				// Lisp, not for the scalar dialect
 				.exact(frontend.lowered())
 				.build();
-			byte[] bytes = compiler.compile(frontend.program());
+			byte[] bytes = compiler.compile(program);
 			return new Result(bytes, this.nativeTarget,
 					this.emitWit ? Objects.requireNonNull(compiler.componentWit()) : null, null, null, this.notices);
 		}
@@ -818,11 +828,15 @@ public final class WasmSourceCompiler {
 			.reportLocations(this.reportLocations)
 			.runtimeFeatures(frontend.features().names())
 			.writtenInternals(frontend.writtenInternals())
+			.checks(checks)
 			.build();
 		List<LispVal> startupLeft = frontend.startupLeft();
-		Compiled compiled = (startupLeft != null) ? smaller(backend, frontend.program(), startupLeft)
-				: Compiled.of(backend.get(), frontend.program());
+		Compiled compiled = (startupLeft != null) ? smaller(backend, program, startupLeft)
+				: Compiled.of(backend.get(), program);
 		WasmLispCompiler compiler = compiled.compiler();
+		if (checks) {
+			return new Result(compiled.bytes(), this.nativeTarget, null, null, null, this.notices);
+		}
 		// The glue names the module by the file it is written to, which only the write
 		// knows.
 		return new Result(compiled.bytes(), this.nativeTarget,

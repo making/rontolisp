@@ -151,6 +151,12 @@ public final class JvmLispCompiler implements LispCompiler {
 	private final Set<String> writtenInternals;
 
 	/**
+	 * Whether the compile is for what it says, not for its class
+	 * ({@link Builder#checks}).
+	 */
+	private final boolean checks;
+
+	/**
 	 * Library mode ({@code --no-main}): no {@code main} method; the class is entered
 	 * through its {@code rontolisp:jvm-export} wrappers only. See {@link Builder#noMain}.
 	 */
@@ -773,6 +779,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		this.geomKernels = builder.geomKernels;
 		this.runtimeFeatures = builder.runtimeFeatures;
 		this.writtenInternals = builder.writtenInternals;
+		this.checks = builder.checks;
 		this.noMain = builder.noMain;
 		this.servletMode = builder.servlet;
 		// The system property reaches here unchecked: past the format limit it would send
@@ -835,6 +842,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		private List<String> runtimeFeatures = LispMacroExpander.backendFeatures(false);
 
 		private Set<String> writtenInternals = Set.of();
+
+		private boolean checks;
 
 		private boolean noMain;
 
@@ -1005,6 +1014,18 @@ public final class JvmLispCompiler implements LispCompiler {
 		 */
 		public Builder writtenInternals(Set<String> names) {
 			this.writtenInternals = Set.copyOf(names);
+			return this;
+		}
+
+		/**
+		 * Whether the compile is wanted for its errors and warnings alone: it ends once
+		 * its methods are assembled, with no class. What is left then -- the dead code,
+		 * the split, the write -- has nothing to say about the program.
+		 * @param checks whether nothing takes the class
+		 * @return this builder
+		 */
+		public Builder checks(boolean checks) {
+			this.checks = checks;
 			return this;
 		}
 
@@ -6643,6 +6664,9 @@ public final class JvmLispCompiler implements LispCompiler {
 				System.err.println("[gate] underpredicted=" + underpredicted + " unresolved=" + unresolved);
 			}
 			throw new GateUnderpredicted(underpredicted);
+		}
+		if (this.checks) {
+			return new byte[0];
 		}
 		java.util.Set<String> roots = null;
 		if (this.optimize.eliminatesDeadCode()) {

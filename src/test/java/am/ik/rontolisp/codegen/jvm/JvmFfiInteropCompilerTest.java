@@ -88,6 +88,7 @@ class JvmFfiInteropCompilerTest {
 				                   (ffi:callback x :int '(:pointer)) (ffi:alloc x) (ffi:free x)
 				                   (ffi:peek x :int) (ffi:poke x :int 1 4) (ffi:size :int) (ffi:align :int)
 				                   (ffi:pointerp x) (ffi:address x) (ffi:errno)))
+				(print #'f)
 				""");
 		assertThat(embedsFfiBridge(all)).isTrue();
 	}

@@ -88,7 +88,8 @@ class GeomLibraryTest {
 		// by name; the four defclass forms are the only roots. Without this a program
 		// using geom:box alone would carry geom:revolution's tessellator.
 		List<LispVal> pruned = LibraryDefunPruner
-			.prune(GeomLibrary.process(LispReader.readAllFromString("(print (geom:volume (geom:box 2)))")));
+			.prune(GeomLibrary.process(LispReader.readAllFromString("(print (geom:volume (geom:box 2)))")))
+			.whole();
 		List<String> names = definitionNames(pruned);
 		assertThat(names).contains("GEOM:BOX", "GEOM:VOLUME", "GEOM:MESH");
 		assertThat(names).doesNotContain("GEOM:REVOLUTION", "GEOM:SPHERE", "GEOM:TORUS", "GEOM:CONE",
@@ -1040,11 +1041,13 @@ class GeomLibraryTest {
 		// that reads none must not carry them -- which is what keeps geom's "runs
 		// everywhere" promise true in the browser, where there is no filesystem.
 		List<LispVal> pruned = LibraryDefunPruner
-			.prune(GeomLibrary.process(LispReader.readAllFromString("(print (geom:volume (geom:box 2)))")));
+			.prune(GeomLibrary.process(LispReader.readAllFromString("(print (geom:volume (geom:box 2)))")))
+			.whole();
 		assertThat(definitionNames(pruned)).doesNotContain("GEOM:READ-OBJ", "GEOM:READ-STL", "GEOM:READ-MODEL",
 				"GEOM:READ-PLY", "GEOM:READ-GLTF", "GEOM::%SCAN-NUMBER");
 		List<LispVal> kept = LibraryDefunPruner
-			.prune(GeomLibrary.process(LispReader.readAllFromString("(print (geom:read-obj \"m.obj\"))")));
+			.prune(GeomLibrary.process(LispReader.readAllFromString("(print (geom:read-obj \"m.obj\"))")))
+			.whole();
 		assertThat(definitionNames(kept)).contains("GEOM:READ-OBJ", "GEOM::%SCAN-NUMBER")
 			.doesNotContain("GEOM:READ-STL", "GEOM:READ-MODEL", "GEOM:READ-PLY", "GEOM:READ-GLTF", "GEOM:SPHERE");
 	}
@@ -1055,13 +1058,17 @@ class GeomLibraryTest {
 		// neither read-gltf nor the JSON library it parses with, so JsonLibrary
 		// (which now runs OUTSIDE GeomLibrary on the compile path, .kb/geom.md)
 		// splices nothing a PLY program keeps.
-		List<LispVal> kept = LibraryDefunPruner.prune(JsonLibrary
-			.process(GeomLibrary.process(LispReader.readAllFromString("(print (geom:read-ply \"m.ply\"))"))));
+		List<LispVal> kept = LibraryDefunPruner
+			.prune(JsonLibrary
+				.process(GeomLibrary.process(LispReader.readAllFromString("(print (geom:read-ply \"m.ply\"))"))))
+			.whole();
 		List<String> names = definitionNames(kept);
 		assertThat(names).contains("GEOM:READ-PLY", "GEOM::%PLY-HEADER");
 		assertThat(names).doesNotContain("GEOM:READ-GLTF", "GEOM::%GLTF-WALK", "RONTOLISP::%JSON-PARSE");
-		List<LispVal> gltf = LibraryDefunPruner.prune(JsonLibrary
-			.process(GeomLibrary.process(LispReader.readAllFromString("(print (geom:read-gltf \"m.glb\"))"))));
+		List<LispVal> gltf = LibraryDefunPruner
+			.prune(JsonLibrary
+				.process(GeomLibrary.process(LispReader.readAllFromString("(print (geom:read-gltf \"m.glb\"))"))))
+			.whole();
 		assertThat(definitionNames(gltf)).contains("GEOM:READ-GLTF", "RONTOLISP::%JSON-PARSE")
 			.doesNotContain("GEOM:READ-PLY", "GEOM:READ-OBJ");
 	}
@@ -1421,11 +1428,14 @@ class GeomLibraryTest {
 	@Test
 	void theCsgDefinitionsArePrunedFromAProgramThatDoesNotUseThem() {
 		List<LispVal> pruned = LibraryDefunPruner
-			.prune(GeomLibrary.process(LispReader.readAllFromString("(print (geom:volume (geom:box 2)))")));
+			.prune(GeomLibrary.process(LispReader.readAllFromString("(print (geom:volume (geom:box 2)))")))
+			.whole();
 		assertThat(definitionNames(pruned)).doesNotContain("GEOM:UNION", "GEOM:DIFFERENCE", "GEOM:INTERSECTION",
 				"GEOM:SECTION");
-		List<LispVal> kept = LibraryDefunPruner.prune(GeomLibrary
-			.process(LispReader.readAllFromString("(print (geom:volume (geom:union (geom:box 2) (geom:box 3))))")));
+		List<LispVal> kept = LibraryDefunPruner
+			.prune(GeomLibrary
+				.process(LispReader.readAllFromString("(print (geom:volume (geom:union (geom:box 2) (geom:box 3))))")))
+			.whole();
 		assertThat(definitionNames(kept)).contains("GEOM:UNION", "GEOM:*TOLERANCE*")
 			.doesNotContain("GEOM:SECTION", "GEOM:SPHERE");
 	}

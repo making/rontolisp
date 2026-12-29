@@ -174,6 +174,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	private final Set<String> writtenInternals;
 
 	/**
+	 * Whether the compile is for what it says, not for its module
+	 * ({@link Builder#checks}).
+	 */
+	private final boolean checks;
+
+	/**
 	 * The one import a {@code --host-random} module carries: preview1's
 	 * {@code random_get(buf, len) -> errno} signature exactly (so a host can forward its
 	 * own WASI implementation unchanged), under the conventional host module name rather
@@ -227,6 +233,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		this.reentrant = builder.reentrant;
 		this.runtimeFeatures = builder.runtimeFeatures;
 		this.writtenInternals = builder.writtenInternals;
+		this.checks = builder.checks;
 		// A component's calls are driven by the component-model scheduler, not by JSPI,
 		// and its per-call machinery (cabi marks, task records) is its own; the flag is
 		// a core-module (JSPI host) contract.
@@ -344,6 +351,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		private List<String> runtimeFeatures = LispMacroExpander.backendFeatures(true);
 
 		private Set<String> writtenInternals = Set.of();
+
+		private boolean checks;
 
 		private Builder() {
 		}
@@ -602,6 +611,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		public Builder writtenInternals(Set<String> names) {
 			this.writtenInternals = Set.copyOf(names);
+			return this;
+		}
+
+		/**
+		 * Whether the compile is wanted for its errors and warnings alone: it ends with
+		 * the module as its functions were emitted, before the tree shaker, which has
+		 * nothing to say about the program and is most of a compile.
+		 * @param checks whether nothing takes the module
+		 * @return this builder
+		 */
+		public Builder checks(boolean checks) {
+			this.checks = checks;
 			return this;
 		}
 
@@ -11332,6 +11353,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				data.addActiveData(0, digitOffset, digitBytes);
 			});
 		byte[] coreModule = out.toByteArray();
+		if (this.checks) {
+			return coreModule;
+		}
 		WasmFunctionNames functionNames = emittedNames;
 		List<StringTable.StringEntry> printedNames = List.of();
 		java.util.BitSet valueNumbers = new java.util.BitSet();

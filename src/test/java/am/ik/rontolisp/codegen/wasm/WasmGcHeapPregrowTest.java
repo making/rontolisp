@@ -256,7 +256,8 @@ class WasmGcHeapPregrowTest {
 			for (int j = 0; j < 12; j++) {
 				out.append(" (+ (* a ").append(j).append(") (- b ").append(j).append("))");
 			}
-			out.append("))\n");
+			// each names the next, so that none is dead
+			out.append(" (f").append((i + 1) % count).append(" a b)))\n");
 		}
 		out.append("(print (f0 1 2))\n");
 		return out.toString();

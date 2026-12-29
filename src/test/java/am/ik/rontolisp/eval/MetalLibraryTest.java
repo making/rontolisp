@@ -94,7 +94,8 @@ class MetalLibraryTest {
 		// defun/defconstant the pruner can key by name; only the context class is a
 		// root.
 		List<LispVal> pruned = LibraryDefunPruner
-			.prune(MetalLibrary.process(read("(metal:frame *ctx* (lambda (e) e))")));
+			.prune(MetalLibrary.process(read("(metal:frame *ctx* (lambda (e) e))")))
+			.whole();
 		List<String> names = definitionNames(pruned);
 		assertThat(names).contains("METAL:FRAME");
 		assertThat(names).doesNotContain("METAL:DEPTH-STATE", "METAL:SHARED-BUFFER", "METAL:PIPELINE", "METAL:RESIZE");

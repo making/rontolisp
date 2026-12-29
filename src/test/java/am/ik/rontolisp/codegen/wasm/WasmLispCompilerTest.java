@@ -1873,11 +1873,11 @@ class WasmLispCompilerTest {
 		return -1;
 	}
 
-	// A program that spells sin (so the fdlibm tables are placed) without reaching it,
-	// and holds `constant` as a live integer immediate.
+	// A program that spells sin (so the fdlibm tables are placed) in a function of which
+	// it takes the name alone, and holds `constant` as a live integer immediate.
 	private static byte[] compileBumping(int constant, OptimizeLevel level) {
 		return compile("(defun unused (x) (sin x))\n(defun bump (x) (+ x " + constant
-				+ "))\n(print (bump (length (list 1 2))))", level);
+				+ "))\n(print (bump (length (list 1 2 'unused))))", level);
 	}
 
 	@Test
