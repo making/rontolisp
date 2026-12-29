@@ -297,8 +297,10 @@ refused with `--component` (whose sockets are `wasi:sockets`), `--no-gc` and
 only a host with JSPI answers:
 
 - `env.sleep(ms)` — `sleep`: the host suspends the call
-  (`WebAssembly.Suspending`) until its timer fires, moves the clock
-  (`__ronto_set_time`), and returns. The call keeps the module meanwhile.
+  (`WebAssembly.Suspending`), moves the clock (`__ronto_set_time`) by at least
+  `ms` milliseconds, and returns. A timer alone is not enough, since
+  `setTimeout` may fire early: what the clock then lacks is waited for again,
+  in whole milliseconds. The call keeps the module meanwhile.
 - `env.idle(token, at)` and `env.ring(token)` — a Java server's request whose
   threads cannot go on: the call idles in the host, which calls the module for
   other requests meanwhile, until `env.ring(token)` or, `at` not 0, that time

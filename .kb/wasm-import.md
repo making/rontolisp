@@ -476,6 +476,27 @@ discards too. The timer fires after `instantiate`'s tail set the turn's runner: 
 by the corpus's reactor leg and
 `WasmHostGlueE2eTest.aSleepUnderHostTimerWaitsInTheHostsTimerAtTheTopLevelAndInACall`.
 
+**`env.sleep` returns once the module's clock shows `ms` more, not once its timer fired**, as
+Preview 1's `_sleep_ms` polls again ([time-environment-builtins.md](time-environment-builtins.md)).
+`setTimeout` drops a fraction (`(sleep 1.001)` hands it 1000.9999999999999), and node's fires early
+(24.22.3, 2026-12-29, by `performance.now()`: `setTimeout(80)` after 79.24 ms, `setTimeout(5)` after
+3.65; 1 - 5 in 100 on an idle loop, 40 where the thread is held up for under 1 ms after the call).
+Whether `Date.now()` then shows 79 depends on the phase between its ticks and the timer's, a
+machine's own until its clock is set: held up so, 0 of 60 where it was 0.9 of a tick, 11 of 60 at
+half a one. What lacks is waited for in timers of 1 ms, ten at most (node needs one, 22 times in
+3,000 two, until `Date.now()` moves), because the obvious loop on `until - Date.now()` may not end:
+
+- A Worker's `Date.now()` is the time of the last I/O, in a timer's callback that timer's deadline
+  (workerd's `io-channels.h`, `TimerChannel::now`), and the delay an integer: a rest of 0.67 ms asks
+  for 0 and moves nothing. Neither node nor `wrangler dev` shows it, whose workerd reads the wall
+  clock; the test drives such a clock.
+- The clock may be set back, or stand still.
+
+By `performance.now()` a sleep may still be under a millisecond short, which nothing in the module
+can tell: its one clock is `Date.now()`. `env.idle` and `env.wake` round `at` up to a millisecond and
+may return early, as `tcp.wait` may: the run time reads the module's clock again
+(`%java-thread-due`).
+
 ## `--reentrant` -- overlapped calls on ONE instance
 For I/O-bound loads that cannot afford an instance per request: overlapped calls on one instance come
 close to the per-request shape, far ahead of serialised. Everything is `reentrant`-gated, other

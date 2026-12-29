@@ -4077,9 +4077,14 @@ public final class HostGlueEmitter {
 		switch (imp.field()) {
 			case HostTimer.SLEEP_FIELD -> out.append("""
 					 -- --host-timer's wait for a time, implemented
-					      // here: the call keeps the module, and its clock moves before it returns
+					      // here: the call keeps the module, whose clock moves by `ms` at least before
+					      // it returns. A timer drops a fraction of a millisecond and may fire one or two
+					      // early: what that clock lacks is waited for by the millisecond, ten at most,
+					      // for it may stand still or have been set back
 					      sleep: new WebAssembly.Suspending(async (ms) => {
+					        const until = Date.now() + ms;
 					        for (let left = ms; left > 0; left -= 2147483647) await later(left);
+					        for (let more = 10; more > 0 && Date.now() < until; more--) await later(1);
 					        clock();
 					      }),
 					""");
