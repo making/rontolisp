@@ -128,13 +128,26 @@ jobs:
     # ship a dead skill.
     - name: Build docs tool
       run: ./mvnw -V --no-transfer-progress -f docs-tool/pom.xml package
+    # The version the pages leave to the generator is that of GitHub's latest release, which
+    # release.yaml creates once Maven Central has the artifacts and then runs this workflow
+    # again. The newest tag is hours ahead of it, or a release's that failed.
+    - name: Find the newest release
+      id: release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        VERSION=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
     - name: Generate documentation site (doc -> web/dist/docs)
-      run: java -jar docs-tool/target/rontolisp-docgen.jar --source doc --out web/dist/docs
-    # The skill's version is <project major.minor>.<commits that can change it>,
-    # but only if the bundle's CONTENT actually moved: the generator compares its
-    # digest against the published one and keeps the old version when they match,
-    # so a doc/ja-only commit, or a rebuilt .wasm the bundle excludes, does not
-    # tell every installed copy to re-download itself.
+      run: |
+        java -jar docs-tool/target/rontolisp-docgen.jar \
+          --source doc --out web/dist/docs \
+          --release '${{ steps.release.outputs.version }}'
+    # The skill's version is <project major.minor>.<commits and releases that can
+    # change it>, but only if the bundle's CONTENT actually moved: the generator
+    # compares its digest against the published one and keeps the old version when
+    # they match, so a doc/ja-only commit, or a rebuilt .wasm the bundle excludes,
+    # does not tell every installed copy to re-download itself.
     - name: Compute skill version
       id: skill
       run: |
@@ -142,7 +155,8 @@ jobs:
         BASE=$(./mvnw -q --no-transfer-progress help:evaluate -Dexpression=project.version -DforceStdout | tail -1)
         MAJOR_MINOR=${BASE%-SNAPSHOT}
         MAJOR_MINOR=${MAJOR_MINOR%.*}
-        PATCH=$(git rev-list --count HEAD -- doc docs-tool examples)
+        RELEASES=$(git tag --list '20[0-9][0-9][01][0-9][0-3][0-9]' | awk '$0 <= ${{ steps.release.outputs.version }}' | wc -l)
+        PATCH=$(($(git rev-list --count HEAD -- doc docs-tool examples) + RELEASES))
         echo "version=${MAJOR_MINOR}.${PATCH}" >> "$GITHUB_OUTPUT"
         # What is published now, if anything -- absent on the very first deploy.
         PUBLISHED=$(curl -sSL --fail https://making.github.io/rontolisp/skill/version.json || echo '{}')
@@ -161,6 +175,7 @@ jobs:
           --previous-version '${{ steps.skill.outputs.previous-version }}' \
           --previous-hash '${{ steps.skill.outputs.previous-hash }}' \
           --commit '${{ github.sha }}' \
+          --release '${{ steps.release.outputs.version }}' \
           --site-base 'https://making.github.io/rontolisp' \
           --plugin 'lispresen/skills/lispresen@${{ steps.skill.outputs.lispresen-version }}'
     # The golden deck is self-contained (check.sh renders it with --embed) and loads

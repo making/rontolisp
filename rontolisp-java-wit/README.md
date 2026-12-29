@@ -64,8 +64,8 @@ module each, depending on it:
   key-value store (`am.ik.rontolisp.wasi.keyvalue.KeyValueStore`).
 
 The manual's page is
-[WIT interfaces and worlds](../doc/en/java/wit.md); the examples are
-[`examples/wit/keyvalue/PageHits.java`](../examples/wit/keyvalue/PageHits.java) and
+[WIT interfaces and worlds](https://making.github.io/rontolisp/docs/en/java/wit.html);
+the examples are [`examples/wit/keyvalue/PageHits.java`](../examples/wit/keyvalue/PageHits.java) and
 [`examples/java/rust-calls-java/`](../examples/java/rust-calls-java).
 
 ```bash
@@ -73,6 +73,6 @@ The manual's page is
 ```
 
 A program compiled by rontolisp takes the sources jar on its source path
-(`--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229`); a JDK takes the jar on its
-class path. The newest version is on
+(`--java-source-dep am.ik.rontolisp:rontolisp-java-wit:VERSION`); a JDK takes the jar on its
+class path. `VERSION` is the newest on
 [Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wit).

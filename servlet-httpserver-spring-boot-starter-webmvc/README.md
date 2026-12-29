@@ -10,11 +10,11 @@ changes nothing else:
 <dependency>
     <groupId>am.ik.servlet</groupId>
     <artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
-    <version>20261229</version>
+    <version>VERSION</version>
 </dependency>
 ```
 
-The newest version is on
+`VERSION` is the newest on
 [Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-spring-boot-starter-webmvc).
 
 The application keeps the rest of the starter -- Spring MVC, Jackson, logback through

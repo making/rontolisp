@@ -122,13 +122,13 @@ path prefix (`/sub/*`), which is answered here.
 ## With rontolisp
 
 The sources jar goes on the program's source path beside a servlet container's, here
-[`servlet-httpserver`](../servlet-httpserver)'s. The newest version is on
+[`servlet-httpserver`](../servlet-httpserver)'s. `VERSION`, the same for both, is the newest on
 [Maven Central](https://central.sonatype.com/artifact/am.ik.spring/webmvc-fn-lite):
 
 ```bash
 rontolisp com/example/Application.java -o app.wasm --component \
-    --java-source-dep am.ik.servlet:servlet-httpserver:20261229 \
-    --java-source-dep am.ik.spring:webmvc-fn-lite:20261229
+    --java-source-dep am.ik.servlet:servlet-httpserver:VERSION \
+    --java-source-dep am.ik.spring:webmvc-fn-lite:VERSION
 ```
 
 [`examples/java/mvcfn`](../examples/java/mvcfn) is such an application.

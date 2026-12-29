@@ -39,7 +39,7 @@ public class Hello {
 [Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver) で確認できます。
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:20261229"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:{{rontolisp-release}}"
 rontolisp Hello.java $LIBS                                     # interpreter
 rontolisp Hello.java $LIBS -o Hello.class && java Hello        # JVM
 rontolisp Hello.java $LIBS -o hello.wasm --component && wasmtime serve hello.wasm
@@ -218,7 +218,7 @@ ServletHttpServer.builder()
 サーバーはこのストアを使います。
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:20261229"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:{{rontolisp-release}}"
 rontolisp Hello.java $LIBS -o hello.wasm --component
 ```
 
@@ -336,7 +336,7 @@ executor で実行されます。コンテナは完了、タイムアウト、�
 `uploads` のオブジェクト `a.jpg` になります。
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:20261229"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:{{rontolisp-release}}"
 rontolisp Uploads.java $LIBS -o uploads.wasm --component
 ```
 

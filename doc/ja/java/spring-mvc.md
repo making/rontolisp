@@ -306,7 +306,7 @@ public class Application {
 <dependency>
 	<groupId>am.ik.servlet</groupId>
 	<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
-	<version>20261229</version>
+	<version>{{rontolisp-release}}</version>
 </dependency>
 ```
 

@@ -24,7 +24,8 @@ and brings the server with it.
 - The package is `@NullMarked` (JSpecify), as the server's; the annotations are a `provided`
   dependency, which nothing needs where the classes run.
 
-The manual's page is [A Servlet application](../doc/en/java/servlet.md#sessions-in-wasikeyvalue);
+The manual's page is
+[A Servlet application](https://making.github.io/rontolisp/docs/en/java/servlet.html#sessions-in-wasikeyvalue);
 the examples are [`examples/java/guestbook/`](../examples/java/guestbook) and
 [`examples/java/hello-session/`](../examples/java/hello-session), a Cloudflare Worker as
 [`examples/cloudflare-workers/hello-session-one-source/`](../examples/cloudflare-workers/hello-session-one-source).

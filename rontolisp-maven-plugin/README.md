@@ -30,10 +30,10 @@ classes they write. Every goal stops at `-Drontolisp.skip=true`; `test` also at
 ## Requirements
 
 Java 25 and Maven 3.9.9 or newer. The plugin's version is the version of the rontolisp it
-embeds. The poms below name the release `20261229`; the newest is on
+embeds, `VERSION` in the poms below: the newest on
 [Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-maven-plugin).
 What `develop` holds is `0.1.0-SNAPSHOT`, on Central's snapshot repository
-([Setting up](../doc/en/compiling/maven-plugin.md#setting-up)).
+([Setting up](https://making.github.io/rontolisp/docs/en/compiling/maven-plugin.html#setting-up)).
 
 ## A Lisp project
 
@@ -53,7 +53,7 @@ What `develop` holds is `0.1.0-SNAPSHOT`, on Central's snapshot repository
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>20261229</rontolisp.version>
+		<rontolisp.version>VERSION</rontolisp.version>
 	</properties>
 
 	<build>
@@ -101,7 +101,7 @@ release in the place of the snapshot, less the lifecycle plugin versions it pins
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>20261229</rontolisp.version>
+		<rontolisp.version>VERSION</rontolisp.version>
 		<rontolisp.mainClass>Hello</rontolisp.mainClass>
 	</properties>
 

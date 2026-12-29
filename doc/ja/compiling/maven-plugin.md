@@ -22,9 +22,9 @@
 ## 準備
 
 プラグインには Java 25 と Maven 3.9.9 以降が必要です。バージョンは、組み込んでいる rontolisp
-のバージョンと同じです。以下の pom ではリリース `20261229` を指定しています。最新のリリースは
+のバージョンと同じです。以下の pom では
 [Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-maven-plugin)
-で確認できます。
+にある最新のリリース `{{rontolisp-release}}` を指定しています。
 
 バージョン `0.1.0-SNAPSHOT` は `develop` ブランチの内容です。Central のスナップショット
 リポジトリにあるので、これを指定する pom では、そのリポジトリをプラグインリポジトリとして
@@ -67,7 +67,7 @@ Lisp のカーネル、それを呼ぶ Java、rove のテストを 1 つの jar 
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>20261229</rontolisp.version>
+		<rontolisp.version>{{rontolisp-release}}</rontolisp.version>
 	</properties>
 
 	<build>
@@ -130,11 +130,11 @@ public class App {
 ```console
 $ mvn package
 ...
-[INFO] --- rontolisp:20261229:compile (default) @ kernels ---
+[INFO] --- rontolisp:{{rontolisp-release}}:compile (default) @ kernels ---
 [INFO] Compiled 1 of 2 Lisp sources to .../target/classes
 [INFO] 1 Lisp source declare no (rontolisp:jvm-export ...) and stay Lisp
 ...
-[INFO] --- rontolisp:20261229:test (default) @ kernels ---
+[INFO] --- rontolisp:{{rontolisp-release}}:test (default) @ kernels ---
 [INFO] rontolisp test on the interpreter: src/test/lisp/com/example/scale-test.lisp
 [INFO]   All 1 test passed.
 ...
@@ -235,7 +235,7 @@ JDK でプログラムを実行する `exec-maven-plugin` を除いたもので�
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>20261229</rontolisp.version>
+		<rontolisp.version>{{rontolisp-release}}</rontolisp.version>
 		<rontolisp.mainClass>Hello</rontolisp.mainClass>
 	</properties>
 
@@ -416,12 +416,12 @@ JUnit Jupiter に対して、1 つのプログラムとして実行します（[
 ```console
 $ mvn test
 ...
-[INFO] --- rontolisp:VERSION:test (rontolisp-test) @ shop ---
+[INFO] --- rontolisp:{{rontolisp-release}}:test (rontolisp-test) @ shop ---
 [INFO] rontolisp test on the interpreter: 2 files of src/test/java
 [INFO] Running shop.CartTest
 [INFO] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CartTest
 ...
-[ERROR] Failed to execute goal am.ik.rontolisp:rontolisp-maven-plugin:VERSION:test (rontolisp-test) on project shop: rontolisp test on the interpreter: failed: shop.CartTest.aLineCostsItsPriceTimesItsCount[2]
+[ERROR] Failed to execute goal am.ik.rontolisp:rontolisp-maven-plugin:{{rontolisp-release}}:test (rontolisp-test) on project shop: rontolisp test on the interpreter: failed: shop.CartTest.aLineCostsItsPriceTimesItsCount[2]
 ```
 
 - 対象のファイルは surefire と同じです。`src/test/java` のファイルのうち、パスが

@@ -84,7 +84,7 @@ released under rontolisp's version; the newest is on
 [Maven Central](https://central.sonatype.com/artifact/am.ik.spring/webmvc-fn-lite):
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:20261229 --java-source-dep am.ik.spring:webmvc-fn-lite:20261229"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:{{rontolisp-release}} --java-source-dep am.ik.spring:webmvc-fn-lite:{{rontolisp-release}}"
 rontolisp com/example/Application.java $LIBS                                  # interpreter
 rontolisp com/example/Application.java $LIBS -o App.class && java App         # JVM
 rontolisp com/example/Application.java $LIBS -o app.wasm --component && wasmtime serve app.wasm

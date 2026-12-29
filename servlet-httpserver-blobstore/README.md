@@ -24,7 +24,8 @@ and brings the server with it.
 - The package is `@NullMarked` (JSpecify), as the server's; the annotations are a `provided`
   dependency, which nothing needs where the classes run.
 
-The manual's page is [A Servlet application](../doc/en/java/servlet.md#parts-in-wasiblobstore);
+The manual's page is
+[A Servlet application](https://making.github.io/rontolisp/docs/en/java/servlet.html#parts-in-wasiblobstore);
 the example is [`examples/java/uploads/`](../examples/java/uploads), a Cloudflare Worker as
 [`examples/cloudflare-workers/uploads-one-source/`](../examples/cloudflare-workers/uploads-one-source).
 

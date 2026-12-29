@@ -41,7 +41,7 @@ public class Items {
 [Maven Central](https://central.sonatype.com/artifact/am.ik.jdbc/jdbc-postgresql) で確認できます。
 
 ```bash
-LIBS="--java-source-dep am.ik.jdbc:jdbc-postgresql:20261229"
+LIBS="--java-source-dep am.ik.jdbc:jdbc-postgresql:{{rontolisp-release}}"
 rontolisp Items.java $LIBS                                     # interpreter
 rontolisp Items.java $LIBS -o Items.class && java Items        # JVM
 rontolisp Items.java $LIBS --native -o items && ./items        # native executable
@@ -137,7 +137,7 @@ rontolisp Visits.java $LIBS -o src/worker.wasm --no-wasi --host-sockets --host-r
 Spin です。JDBC のプログラムはドライバを替えるだけで、ほかは変わりません。
 
 ```bash
-rontolisp App.java --java-source-dep am.ik.jdbc:jdbc-spin-postgres:20261229 -o app.wasm --component
+rontolisp App.java --java-source-dep am.ik.jdbc:jdbc-spin-postgres:{{rontolisp-release}} -o app.wasm --component
 ```
 
 コンポーネントは `spin up` で動かし、つないでよいサーバーを `spin.toml` に書きます

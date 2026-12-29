@@ -19,11 +19,11 @@ with no code of its own:
 <dependency>
     <groupId>am.ik.servlet</groupId>
     <artifactId>servlet-httpserver-spring-boot</artifactId>
-    <version>20261229</version>
+    <version>VERSION</version>
 </dependency>
 ```
 
-The newest version is on
+`VERSION` is the newest on
 [Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-spring-boot).
 
 - The servlet context and the filters are initialized where Spring Boot makes the web

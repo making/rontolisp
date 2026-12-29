@@ -62,11 +62,11 @@ try (Store.Bucket bucket = store.open("")) {
 [Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wit) で確認できます。
 
 ```bash
-API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:{{rontolisp-release}}"
 rontolisp PageHits.java $API                                     # interpreter
 rontolisp PageHits.java $API -o PageHits.class && java PageHits  # JVM
 rontolisp PageHits.java $API -o kv.wasm --component && wasmtime run -S keyvalue=y kv.wasm
-java -cp rontolisp-java-wit-20261229.jar PageHits.java           # a JDK
+java -cp rontolisp-java-wit-{{rontolisp-release}}.jar PageHits.java           # a JDK
 ```
 
 [`examples/wit/keyvalue/PageHits.java`](https://github.com/making/rontolisp/tree/develop/examples/wit/keyvalue)
@@ -182,7 +182,7 @@ WASI のインタフェースのうち三つは宣言を用意してあり、そ
 一緒に加わります。
 
 ```bash
-API="--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-config:20261229"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-config:{{rontolisp-release}}"
 ```
 
 ```console
@@ -536,7 +536,7 @@ public class Counter {
 コンポーネントです。
 
 ```bash
-API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:{{rontolisp-release}}"
 rontolisp Counter.java $API -o counter.wasm --component
 wasmtime run --invoke 'vowel-count("hello world")' counter.wasm   # 3
 ```
