@@ -276,6 +276,21 @@ class WasmDataPackTest {
 				.as("the first part of %d bytes", first)
 				.isLessThan(6680);
 		}
+		// Records that begin with one of 16 heads and end with one of 64 ends: the last
+		// record of a head matches it no shorter than the one of the end does, but only
+		// that one's distance is used again.
+		byte[] ends = new byte[64 * 12];
+		random.nextBytes(ends);
+		byte[] records = new byte[1000 * 12 + HuffmanPackFormat.TAIL];
+		for (int i = 0; i < records.length - HuffmanPackFormat.TAIL; i += 12) {
+			int end = random.nextInt(64);
+			System.arraycopy(ends, 12 * (end % 16), records, i, 3);
+			records[i + 3] = (byte) random.nextInt(256);
+			System.arraycopy(ends, 12 * end + 4, records, i + 4, 8);
+		}
+		assertThat(java.util.Objects.requireNonNull(HuffmanPackEncoder.compress(records)).stream().length)
+			.isLessThan(3700);
+		huffmanRoundTrip(records);
 	}
 
 	private static byte[] pack(byte[] module, String mode) {

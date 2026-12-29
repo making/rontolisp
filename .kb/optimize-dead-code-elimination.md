@@ -1391,14 +1391,13 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   338,984): every place's matches once (`Matches`: the places of the same first two bytes in a
   tree ordered by what follows, a nearer place always above a farther one, so the walk to a
   place's own meets the nearest place of every longer match; 13 nodes and 2.0 matches a
-  place), a greedy parse, then three rounds (a fourth below) of cutting the tokens into blocks
+  place), a greedy parse, then three rounds (more below) of cutting the tokens into blocks
   (`Cuts`: the cheapest path over the cuts every 64 tokens, a block weighed by its symbols'
   entropy and a linear fit of its header) and parsing each block's bytes by the prices of its own
   symbols (`Parser`), with no distance kept at its start, as it is decoded. The first round parses
-  from four starts, from the third on the code lengths are chosen with their header (`Steps`); the
-  smallest round is kept. The format and the decoder are as they were, and as fast: 181 blocks and
-  668,423 tokens where there were 204 and 669,128. What a part is worth, the stream of the three
-  rounds without it:
+  from four starts, from the third on the code lengths are chosen with their header (`Steps`). The
+  format and the decoder are as they were, and as fast: 181 blocks and 668,423 tokens where there
+  were 204 and 669,128. What a part is worth, the stream of the three rounds without it:
 
   | left out or changed | Boot | rest-controller |
   | --- | ---: | ---: |
@@ -1425,42 +1424,81 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   larger says nothing of a change to the code. The two names and their lengths that "Nor is a
   number" (above) cuts from hello-mvcfn's Worker, 20 of the image's 618,994 octets now zeros and
   the code its size, made it 110 B larger, and rest-controller's 39.
-- **A fourth round, of 16 ways, its cuts moved to any token** (`Cuts.move`, 2026-12-29: each in
-  turn, by 64 tokens at the most, to where the two blocks beside it weigh the least). The rounds
-  before it are what they were and the smallest is kept, so **no stream is longer**. Of 502 images
-  of Workers and of ci-spec's cases at `size`, many of them one program's on several trees, 498
-  are packed smaller and 4 the same, -0.44% in all. Fourth rounds against none, the stream's bytes
-  (124 of those images, and Spring's four):
+- **The later rounds** (2026-12-29): a fourth of 16 ways and, for an image under 2 MB
+  (`LARGE_IMAGE`; only Boot's is larger), a fifth of 32. Both move each cut, in turn and by a unit
+  at the most, to the token where the two blocks beside it weigh the least (`Cuts.move`: over 124
+  images a fourth round is worth 0.29% without it and 0.48% with it; with the cuts of every round
+  moved the same, two images larger). Both parse a block up to three times more, Boot's once, by
+  the shares of its smallest tokens so far, each use of a symbol bearing its part of the header
+  (`Prices.ofUses`).
+- **Written are the smallest blocks of any round** that make up the image together (`smallest`): one
+  round more makes no stream longer, and a block too many is not taken. So a small image is cut
+  every 16 tokens (every 32 from 128 KB on, every 64 from 256 KB on), a block weighed at the fit's
+  66 bits, at 40 and 20 in the last two rounds. Boot's keeps 64 tokens and 166 bits.
+- **A match no longer than a nearer one** pays where its distance is used again behind it. So a
+  place has its nearest 16 (Boot's 8) of three bytes or more, whatever their lengths, and behind
+  them the farther ones that are longer than every nearer one (`Matches.nearest`). They are weighed
+  from the cheapest way to the place alone: from a dearer one a distance told in full leads to the
+  same three last distances for more (a quarter of the CPU, and no byte).
 
-  | the fourth round | 124 images | larger | hello-mvcfn | rest-controller | spring-di | Boot | CPU |
-  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-  | 16 ways, its cuts moved | -0.48% | 0 | -562 | -924 | -585 | -1,999 | +40% |
-  | 16 ways | -0.29% | 0 | -340 | -472 | -306 | -1,190 | +40% |
-  | 8 ways, its cuts moved | -0.27% | 0 | -368 | -722 | -428 | -1,342 | +25% |
-  | 16 ways, the cuts of every round moved | -0.48% | 2 | -608 | -917 | -606 | -1,605 | +40% |
-  | none, the cuts of the three moved | -0.18% | 11 | -298 | -423 | -275 | -387 | the same |
+  The streams' bytes and the seconds of CPU on one thread, of 108 images (19 programs' at `size`
+  and 89 of ci-spec's cases), of five of 250 KB to 1.2 MB (hello-mvcfn's Worker, rest-controller's,
+  spring-di, the two Workers on ningle) and of Boot's:
 
-  Boot's image in a fresh JVM at load 8: 6.2 -> 9.0 s by the wall, 55 -> 77 of CPU, of a build of
-  220 to 250; 174 blocks and 647,269 tokens to decode -> 176 and 649,714. Pin:
-  `WasmDataPackTest#theSearchFindsTheMatchesThatPay` (eight parts of 32 symbols each, from any
-  token on).
+  | the search | 108 images | the five | Boot |
+  | --- | ---: | ---: | ---: |
+  | four rounds, of 1, 4, 8 and 16 ways, for every image, the smallest round written | 1,764,001, 117 s | 815,890, 55 s | 800,325, 44 s |
+  | this | 1,742,338, 262 s | 809,266, 90 s | 797,385, 37 s |
+  | of the matches no longer than a nearer one the nearest alone | 1,746,506, 226 s | | |
+  | no fifth round | 1,746,041, 178 s | | |
+  | no parse of a block more | 1,744,939, 192 s | | |
+  | cuts every 64 tokens | 1,745,088, 227 s | | |
+  | a block at 166 bits in every round | 1,750,955, 206 s | | |
+  | the last round's blocks alone | 1,743,400, 254 s | | |
 
-  Workers and spring-di at `size`, merged with `d116e5dde`, raw / `gzip -9 -n`:
+  No image is packed larger than by the first line's search: 493 images under 256 KB, many of them
+  one program's on several trees, are -1.18% in all, each smaller. A block at 20 bits in every round
+  makes one of the 108 larger, at 0 bits 17. **Measured and left out**: a block parsed by what its
+  stretches cost exactly (62,208 -> 62,178 B for 20 times the CPU); every place the walk down the
+  tree meets as a match, not the nearest (-0.98% where those gave -1.06%); a match taken whole from
+  64 bytes on, not 128 (the large images larger); the ways told apart by their last distance alone
+  (+2,400 B on Boot's); two turns of `Lengths.withHeader`, not up to eight (-0.96%, not -1.13%).
 
-  | module | three rounds | four |
+  Workers, `size-report`'s programs and spring-di at `size`, raw / `gzip -9 -n`, by the first line's
+  search and by this, each module's image the same bytes. Of 31, 25 are smaller and the 6 without a
+  Huffman pack the same: 9,314,280 / 5,532,761 -> 9,301,472 / 5,519,399 in all.
+
+  | module | before | this |
   | --- | ---: | ---: |
-  | hello-mvcfn's Worker over the real Spring | 462,687 / 316,413 | 462,125 / 315,850 |
-  | rest-controller's | 1,258,597 / 785,706 | 1,257,673 / 784,694 |
-  | spring-boot-webmvc's | 2,774,423 / 1,785,164 | 2,772,424 / 1,783,655 |
-  | hello-clack's | 150,092 / 83,000 | 149,946 / 82,757 |
-  | hello-ningle's | 560,122 / 277,025 | 559,909 / 276,826 |
-  | httpbin's, without Clack | 72,648 / 37,719 | 72,587 / 37,744 |
-  | spring-di | 1,032,985 / 624,923 | 1,032,400 / 624,330 |
+  | hello-mvcfn's Worker over the real Spring | 462,125 / 315,850 | 460,534 / 314,259 |
+  | rest-controller's | 1,257,673 / 784,694 | 1,255,441 / 782,513 |
+  | spring-boot-webmvc's | 2,772,424 / 1,783,655 | 2,769,484 / 1,780,501 |
+  | hello-clack's | 148,253 / 81,889 | 148,096 / 81,707 |
+  | hello-ningle's | 533,939 / 267,484 | 533,446 / 266,944 |
+  | httpbin's, without Clack | 72,587 / 37,744 | 72,405 / 37,502 |
+  | hello-servlet from its source | 137,123 / 75,757 | 136,890 / 75,494 |
+  | `size-report`'s zlib | 48,408 / 25,505 | 48,298 / 25,390 |
+  | spring-di | 1,032,400 / 624,330 | 1,030,600 / 622,517 |
+
+  Pin: `WasmDataPackTest#theSearchFindsTheMatchesThatPay` (eight parts of 32 symbols each, from any
+  token on; records whose ends are at the distance of a head no longer than a nearer one).
 - **Its time**: a round's blocks are parsed side by side on up to 8 threads, the matches and the
-  cuts too, and the stream is the same whatever the threads (`WasmDataPackTest` asks 1, 3 and
-  7). Boot's image in a fresh JVM, the encoder before and this one five times in turn at load
-  130 to 260, the medians and the least: 16.9 (12.6) and 16.7 (14.4) s by the wall, 45 (40) and
-  73 (70) of CPU; some 45 in a JVM that is warm. The module's whole compile is some 1,000.
+  cuts too, an image under 16 KB on one, and the stream is the same whatever the threads
+  (`WasmDataPackTest` asks 1, 3 and 7). In a fresh JVM at load 15, in turn with the first line's
+  search, medians of three:
+
+  | image | B | wall s | CPU s | blocks |
+  | --- | ---: | ---: | ---: | ---: |
+  | `size-report`'s zlib | 16,986 | 0.42 -> 0.81 | 2.0 -> 5.8 | |
+  | httpbin | 31,538 | 0.63 -> 1.26 | 3.3 -> 10.9 | 4 -> 10 |
+  | hello-clack | 78,800 | 1.11 -> 1.86 | 10 -> 17 | 12 -> 14 |
+  | hello-ningle | 249,734 | 1.58 -> 2.61 | 15 -> 23 | 19 -> 32 |
+  | hello-mvcfn | 618,994 | 3.20 -> 4.19 | 29 -> 36 | 46 -> 67 |
+  | rest-controller | 1,224,804 | 5.03 -> 6.84 | 47 -> 61 | 87 -> 118 |
+  | Boot | 3,088,666 | 9.01 -> 8.40 | 77 -> 72 | 176 -> 176 |
+
+  Boot's Worker's whole build is some 240 s by the wall. An instance under node 24, whose start
+  decodes the image: httpbin's 0.64 -> 0.72 ms, hello-clack's 1.4 and 1.4, hello-ningle's 3.7 -> 4.1.
 
 Measured 2026-12-24 on one tree (`102682547`), at `closed`, the encoder before and this one,
 raw / `gzip -9 -n`:

@@ -2,6 +2,7 @@ package am.ik.wasm;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -33,9 +34,9 @@ import static am.ik.wasm.HuffmanPackFormat.slotBits;
  * The matches of every place are found once ({@link Matches}) and a greedy parse makes
  * the first tokens of them. Then, a few rounds long, the tokens are cut into blocks
  * ({@link Cuts}) and each block's bytes are parsed again by what its own symbols cost
- * ({@link Parser}), a later round keeping more ways to a place and the last one cutting
- * between any two tokens. The smallest round is written, so one more makes no stream
- * longer.
+ * ({@link Parser}), a later round keeping more ways to a place and cutting between any
+ * two tokens. The smallest blocks of all rounds that make up the image are written, so
+ * one more makes no stream longer.
  * <p>
  * A block is parsed for itself: its costs are its own and it starts with no distance
  * kept, as it is decoded, so the bits a parse counts are the bits written, and the blocks
@@ -45,18 +46,44 @@ import static am.ik.wasm.HuffmanPackFormat.slotBits;
 final class HuffmanPackEncoder {
 
 	/** An image below this many bytes is encoded on one thread. */
-	private static final int SMALL_IMAGE = 1 << 16;
+	private static final int SMALL_IMAGE = 1 << 14;
 
-	/** The ways each round's parses keep to a place at the most. */
-	private static final int[] WAYS = { 1, 4, 8, 16 };
+	/** An image of this many bytes or more is given the shorter search. */
+	private static final int LARGE_IMAGE = 1 << 21;
 
 	/** The first round that chooses the lengths of its codes with their header. */
 	private static final int HEADER_ROUND = 2;
+
+	/** The first round whose cuts are moved to any token. */
+	private static final int MOVED_ROUND = 3;
 
 	/** A match this long is taken whole: the places inside it are not weighed. */
 	private static final int NICE_MATCH = 128;
 
 	private HuffmanPackEncoder() {
+	}
+
+	/**
+	 * How far the search in an image goes.
+	 *
+	 * @param ways the ways each round's parses keep to a place at the most
+	 * @param blockBits what each round's cuts weigh a block at beside its symbols: the
+	 * header fit's 66 bits, then less, as a block too many is not among the smallest
+	 * @param again the parses more a block may be given from {@link #MOVED_ROUND} on
+	 * @param near the nearest matches weighed at a place, whatever their lengths
+	 * @param unit the tokens between two cuts
+	 */
+	private record Search(int[] ways, int[] blockBits, int again, int near, int unit) {
+
+		static Search of(int length) {
+			int unit = Math.clamp(Integer.highestOneBit(length >> 12), 16, 64);
+			if (length < LARGE_IMAGE) {
+				return new Search(new int[] { 1, 4, 8, 16, 32 }, new int[] { 66, 66, 66, 40, 20 }, 3, 16, unit);
+			}
+			// 100 bits more a block, for the tables its decoding builds
+			return new Search(new int[] { 1, 4, 8, 16 }, new int[] { 166, 166, 166, 166 }, 1, 8, unit);
+		}
+
 	}
 
 	/**
@@ -88,31 +115,52 @@ final class HuffmanPackEncoder {
 		if (coded <= 0) {
 			return null;
 		}
+		Search search = Search.of(image.length);
 		int distances = HuffmanPackFormat.distanceSlots(image.length);
-		Matches matches = Matches.of(image, coded, threads);
+		Matches matches = Matches.of(image, coded, search.near, threads);
 		Tokens tokens = firstParse(image, coded, matches);
-		List<Block> smallest = List.of();
-		long least = Long.MAX_VALUE;
-		for (int round = 0; round < WAYS.length; round++) {
-			List<Block> blocks = round(image, matches, tokens, distances, round, threads);
+		List<Block> found = new ArrayList<>();
+		for (int round = 0; round < search.ways.length; round++) {
+			List<Block> blocks = round(image, matches, tokens, distances, search, round, threads);
 			tokens = new Tokens();
-			long bytes = 0;
 			for (Block block : blocks) {
 				tokens.add(block.tokens);
-				bytes += (block.bits + 7) / 8;
 			}
-			if (bytes < least) {
-				smallest = blocks;
-				least = bytes;
+			found.addAll(blocks);
+		}
+		return written(image, smallest(found, coded));
+	}
+
+	/**
+	 * The blocks that make up the first {@code coded} bytes in the fewest, each of any
+	 * round: the cheapest path over the places where blocks begin.
+	 */
+	private static List<Block> smallest(List<Block> found, int coded) {
+		// a block's bytes count once every way to its first is known
+		found.sort(Comparator.comparingInt(block -> block.from));
+		long[] least = new long[coded + 1];
+		Block[] last = new Block[coded + 1];
+		Arrays.fill(least, 1, coded + 1, Long.MAX_VALUE);
+		for (Block block : found) {
+			long bytes = least[block.from] + (block.bits + 7) / 8;
+			if (bytes < least[block.to]) {
+				least[block.to] = bytes;
+				last[block.to] = block;
 			}
 		}
-		return written(image, smallest);
+		List<Block> blocks = new ArrayList<>();
+		for (int at = coded; at > 0; at = last[at].from) {
+			blocks.add(last[at]);
+		}
+		return blocks.reversed();
 	}
 
 	/** The tokens cut into blocks, and each block's bytes parsed again. */
-	private static List<Block> round(byte[] image, Matches matches, Tokens tokens, int distances, int round,
-			int threads) {
-		int[] cuts = new Cuts(tokens, distances).cut(threads, round == WAYS.length - 1);
+	private static List<Block> round(byte[] image, Matches matches, Tokens tokens, int distances, Search search,
+			int round, int threads) {
+		int[] cuts = new Cuts(tokens, distances, search.unit, search.blockBits[round]).cut(threads,
+				round >= MOVED_ROUND);
+		int again = round >= MOVED_ROUND ? search.again : 0;
 		int count = cuts.length - 1;
 		// each block's symbols, and where its bytes begin
 		Counts[] counts = new Counts[count];
@@ -124,9 +172,9 @@ final class HuffmanPackEncoder {
 		Block[] blocks = new Block[count];
 		AtomicInteger next = new AtomicInteger();
 		WasmParallel.forEach(threads, threads, thread -> {
-			Parser parser = new Parser(image, matches, WAYS[round]);
+			Parser parser = new Parser(image, matches, search.ways[round]);
 			for (int b = next.getAndIncrement(); b < count; b = next.getAndIncrement()) {
-				blocks[b] = parsed(parser, places[b], places[b + 1], counts, b, round);
+				blocks[b] = parsed(parser, places[b], places[b + 1], counts, b, round, again);
 			}
 		});
 		return Arrays.asList(blocks);
@@ -134,41 +182,56 @@ final class HuffmanPackEncoder {
 
 	/**
 	 * The block of the bytes from {@code from} to {@code to}: the smallest of the parses
-	 * by the shares its symbols had among the tokens before and of one more by the
-	 * lengths that one's codes have. A parse goes on using what the tokens before used:
+	 * by the shares its symbols had among the tokens before, of one more by the lengths
+	 * that one's codes have, and of up to {@code again} by the smallest one's shares and
+	 * header, until one is no smaller. A parse goes on using what the tokens before used:
 	 * in the first round, whose tokens are the greedy ones, it is also done by the shares
 	 * of the blocks beside and with every symbol alike.
 	 */
-	private static Block parsed(Parser parser, int from, int to, Counts[] counts, int b, int round) {
+	private static Block parsed(Parser parser, int from, int to, Counts[] counts, int b, int round, int again) {
 		boolean header = round >= HEADER_ROUND;
 		int distances = counts[b].distance.length;
-		Block best = new Block(parser.parse(from, to, Prices.ofShares(counts[b])), distances, header);
+		Block best = new Block(parser, from, to, Prices.ofShares(counts[b]), distances, header);
 		if (round == 0) {
-			best = best.orSmaller(new Block(parser.parse(from, to, Prices.alike(distances)), distances, header));
+			best = best.orSmaller(new Block(parser, from, to, Prices.alike(distances), distances, header));
 			for (int beside : new int[] { b - 1, b + 1 }) {
 				if (beside >= 0 && beside < counts.length) {
-					best = best.orSmaller(
-							new Block(parser.parse(from, to, Prices.ofShares(counts[beside])), distances, header));
+					best = best
+						.orSmaller(new Block(parser, from, to, Prices.ofShares(counts[beside]), distances, header));
 				}
 			}
 		}
-		return best.orSmaller(new Block(parser.parse(from, to, Prices.ofLengths(best.lengths)), distances, header));
+		best = best.orSmaller(new Block(parser, from, to, Prices.ofLengths(best.lengths), distances, header));
+		Block before = null;
+		for (int turn = 0; turn < again && best != before; turn++) {
+			before = best;
+			best = best.orSmaller(new Block(parser, from, to, Prices.ofUses(best), distances, header));
+		}
+		return best;
 	}
 
-	/** The tokens of a block, the lengths of its codes and the bits it takes. */
+	/** The bytes of a block as tokens, the lengths of its codes and the bits it takes. */
 	private static final class Block {
 
+		final int from;
+
+		final int to;
+
 		final Tokens tokens;
+
+		final Counts counts;
 
 		final Lengths lengths;
 
 		final long bits;
 
-		Block(Tokens tokens, int distances, boolean withHeader) {
-			Counts counts = new Counts(tokens, 0, tokens.count, distances);
-			this.tokens = tokens;
-			this.lengths = withHeader ? Lengths.withHeader(counts) : Lengths.ofTokens(counts);
-			this.bits = counts.plain + this.lengths.bits;
+		Block(Parser parser, int from, int to, Prices prices, int distances, boolean withHeader) {
+			this.from = from;
+			this.to = to;
+			this.tokens = parser.parse(from, to, prices);
+			this.counts = new Counts(this.tokens, 0, this.tokens.count, distances);
+			this.lengths = withHeader ? Lengths.withHeader(this.counts) : Lengths.ofTokens(this.counts);
+			this.bits = this.counts.plain + this.lengths.bits;
 		}
 
 		Block orSmaller(Block other) {
@@ -328,8 +391,9 @@ final class HuffmanPackEncoder {
 	}
 
 	/**
-	 * The matches worth weighing at every place: from the nearest earlier place that
-	 * matches on, each one longer than every nearer one.
+	 * The matches worth weighing at every place: the nearest ones, as the distance of one
+	 * that is no longer than a nearer one may pay where it is used again, and from there
+	 * on each one longer than every nearer one.
 	 * <p>
 	 * The earlier places of the same first two bytes stand in a binary tree ordered by
 	 * the bytes that follow them, a nearer place always above a farther one: a treap
@@ -341,15 +405,10 @@ final class HuffmanPackEncoder {
 	private static final class Matches {
 
 		/** The matches of a place at the most, the longest one always among them. */
-		private static final int MOST = 16;
+		private static final int MOST = 32;
 
 		/** The nodes a place's walk meets at the most. */
 		private static final int MAX_WALK = 1024;
-
-		/** A match of two bytes, and of three, farther than this costs its literals. */
-		private static final int TWO_REACH = 1 << 11;
-
-		private static final int THREE_REACH = 1 << 16;
 
 		private static final int CHUNK_BITS = 16;
 
@@ -368,17 +427,24 @@ final class HuffmanPackEncoder {
 		/** Of each place the tree of what is less, then that of what is greater. */
 		private int[] trees;
 
+		/** Of each place the nearest earlier one of the same first three bytes, or -1. */
+		private int[] alike;
+
 		private Matches(byte[] in, int n) {
 			this.in = in;
 			this.n = n;
 			this.at = new int[n];
 			this.trees = new int[2 * n];
+			this.alike = new int[n];
 			this.chunks = new int[(int) ((1L + 2 * MOST) * n >> CHUNK_BITS - 1) + WasmParallel.MAX_THREADS][];
 			Arrays.fill(this.at, -1);
 		}
 
-		/** The matches of the first {@code n} places of {@code in}. */
-		static Matches of(byte[] in, int n, int threads) {
+		/**
+		 * The matches of the first {@code n} places of {@code in}, up to {@code near} of
+		 * them whatever their lengths.
+		 */
+		static Matches of(byte[] in, int n, int near, int threads) {
 			Matches matches = new Matches(in, n);
 			// the places by their first two bytes, in order
 			int[] ends = new int[1 << 16];
@@ -400,15 +466,21 @@ final class HuffmanPackEncoder {
 			AtomicInteger next = new AtomicInteger();
 			WasmParallel.forEach(threads, threads, thread -> {
 				Store store = matches.new Store();
+				// the last place of a pair by the byte that follows
+				int[] last = new int[1 << 8];
 				for (int p = next.getAndIncrement(); p < pairs.length; p = next.getAndIncrement()) {
 					int from = ends[(int) pairs[p] & 0xffff];
 					int to = from - (int) (pairs[p] >> 16);
+					Arrays.fill(last, -1);
 					for (int k = from; k < to; k++) {
-						matches.insert(places[k], k == from ? -1 : places[k - 1], store);
+						int before = k == from ? -1 : places[k - 1];
+						int known = matches.nearest(places[k], before, last, near, store);
+						matches.insert(places[k], before, known, store);
 					}
 				}
 			});
 			matches.trees = new int[0];
+			matches.alike = new int[0];
 			return matches;
 		}
 
@@ -416,8 +488,37 @@ final class HuffmanPackEncoder {
 			return (this.in[i] & 0xff) << 8 | (this.in[i + 1] & 0xff);
 		}
 
-		/** Makes the place the root of its tree, whose root {@code node} is so far. */
-		private void insert(int i, int node, Store store) {
+		/**
+		 * Stores the match at {@code before}, the nearest place of the same two bytes,
+		 * and the nearest ones of three bytes or more, up to {@code near} in all; the
+		 * distance of the last of them.
+		 */
+		private int nearest(int i, int before, int[] last, int near, Store store) {
+			int limit = Math.min(MAX_MATCH, this.n - i);
+			int third = this.in[i + 2] & 0xff;
+			int distance = 0;
+			if (before >= 0 && before != last[third] && i - before <= MAX_DISTANCE) {
+				distance = i - before;
+				store.add(MIN_MATCH, distance);
+			}
+			this.alike[i] = last[third];
+			last[third] = i;
+			int length = MIN_MATCH + 1;
+			for (int at = this.alike[i]; at >= 0 && i - at <= MAX_DISTANCE && length <= limit && length < NICE_MATCH
+					&& store.count < near; at = this.alike[at]) {
+				distance = i - at;
+				length = same(this.in, at, i, MIN_MATCH + 1, limit);
+				store.add(length, distance);
+			}
+			return distance;
+		}
+
+		/**
+		 * Makes the place the root of its tree, whose root {@code node} is so far, and
+		 * stores the matches farther than {@code known} that are longer than every nearer
+		 * one.
+		 */
+		private void insert(int i, int node, int known, Store store) {
 			int limit = Math.min(MAX_MATCH, this.n - i);
 			// where the next node that is less hangs, and the next that is greater
 			int less = 2 * i;
@@ -431,7 +532,7 @@ final class HuffmanPackEncoder {
 				int length = same(this.in, node, i, Math.min(lessLength, greaterLength), limit);
 				if (length > best) {
 					best = length;
-					if (length > 3 || i - node <= (length == 2 ? TWO_REACH : THREE_REACH)) {
+					if (i - node > known) {
 						store.add(length, i - node);
 					}
 				}
@@ -557,14 +658,18 @@ final class HuffmanPackEncoder {
 		return best < NICE_MATCH && i + 1 < n && longest(matches, i + 1) >>> 32 > best + 1 ? 0 : longest;
 	}
 
+	/** The nearest of the longest matches at a place, as {@link #firstMatch} gives it. */
 	private static long longest(Matches matches, int i) {
 		int at = matches.index(i);
 		if (at < 0) {
 			return 0;
 		}
 		int[] chunk = matches.chunk(i);
-		int last = at + 2 * chunk[at];
-		return (long) chunk[last - 1] << 32 | chunk[last];
+		int longest = at + 1;
+		for (int k = at + 3; k < at + 2 * chunk[at]; k += 2) {
+			longest = chunk[k] > chunk[longest] ? k : longest;
+		}
+		return (long) chunk[longest] << 32 | chunk[longest + 1];
 	}
 
 	// --- the parse of a block ---
@@ -621,6 +726,27 @@ final class HuffmanPackEncoder {
 			return new Prices(whole(lengths.main, MAIN_BITS), whole(lengths.distance, DISTANCE_BITS));
 		}
 
+		/**
+		 * By the shares of a block's symbols, each use of one bearing its part of what
+		 * the header tells the symbol's length in: a symbol of few uses is not worth its
+		 * length.
+		 */
+		static Prices ofUses(Block block) {
+			int[] main = shares(block.counts.main, MAIN_BITS);
+			int[] distance = shares(block.counts.distance, DISTANCE_BITS);
+			header(main, block.counts.main, block.lengths.main, block.lengths.pre);
+			header(distance, block.counts.distance, block.lengths.distance, block.lengths.pre);
+			return new Prices(main, distance);
+		}
+
+		private static void header(int[] price, int[] counts, int[] lengths, int[] pre) {
+			for (int s = 0; s < price.length; s++) {
+				if (counts[s] > 0) {
+					price[s] += (pre[lengths[s]] << FRACTION) / counts[s];
+				}
+			}
+		}
+
 		/** The bits of each count's share; one never counted is three tenths of one. */
 		private static int[] shares(int[] counts, int longest) {
 			long all = 1;
@@ -661,9 +787,7 @@ final class HuffmanPackEncoder {
 	private static final class Parser {
 
 		/** The bytes looked over before their tokens are settled. */
-		private static final int REACH = 1 << 15;
-
-		private static final int PLACES = REACH + MAX_MATCH + 1;
+		private static final int REACH = 1 << 14;
 
 		/** A way that costs this much more than the cheapest to its place is left. */
 		private static final int MARGIN = 16 << Prices.FRACTION;
@@ -692,12 +816,12 @@ final class HuffmanPackEncoder {
 		private final int[] kept;
 
 		/** Of each place how many ways are kept to it. */
-		private final byte[] standing = new byte[PLACES];
+		private final byte[] standing;
 
 		/** What a way to each place has to cost less than to be kept. */
-		private final int[] bound = new int[PLACES];
+		private final int[] bound;
 
-		private final int[] settled = new int[2 * PLACES];
+		private final int[] settled;
 
 		// the parse at hand
 
@@ -711,11 +835,15 @@ final class HuffmanPackEncoder {
 			this.in = in;
 			this.matches = matches;
 			this.ways = ways;
-			this.cost = new int[PLACES * ways];
-			this.from = new int[PLACES * ways];
-			this.distance = new int[PLACES * ways];
-			this.state = new int[PLACES * ways];
-			this.kept = new int[PLACES * ways * REPEATS];
+			int places = Math.min(REACH, in.length) + MAX_MATCH + 1;
+			this.cost = new int[places * ways];
+			this.from = new int[places * ways];
+			this.distance = new int[places * ways];
+			this.state = new int[places * ways];
+			this.kept = new int[places * ways * REPEATS];
+			this.standing = new byte[places];
+			this.bound = new int[places];
+			this.settled = new int[2 * places];
 		}
 
 		/** The tokens of the bytes from {@code start} to {@code end}. */
@@ -779,7 +907,8 @@ final class HuffmanPackEncoder {
 				int limit = Math.min(MAX_MATCH, this.end - i);
 				if (limit >= MIN_MATCH) {
 					longest = Math.max(longest, again(p, way, limit));
-					if (this.matches.index(i) >= 0) {
+					// from a dearer way it leads to the same distance for more
+					if (way == first && this.matches.index(i) >= 0) {
 						longest = Math.max(longest, far(p, way, limit));
 					}
 				}
@@ -837,7 +966,10 @@ final class HuffmanPackEncoder {
 			return longest;
 		}
 
-		/** Weighs the matches found, their distances told in full. */
+		/**
+		 * Weighs the matches found, their distances told in full: each at the lengths no
+		 * nearer one has, or at its own where there are none.
+		 */
 		private int far(int p, int way, int limit) {
 			int i = this.base + p;
 			int[] found = this.matches.chunk(i);
@@ -848,18 +980,16 @@ final class HuffmanPackEncoder {
 			int k1 = this.kept[o + 1];
 			int k2 = this.kept[o + 2];
 			int k3 = this.kept[o + 3];
-			int least = MIN_MATCH;
-			int longest = 0;
-			for (at++; at < last && least <= limit; at += 2) {
+			int longest = MIN_MATCH - 1;
+			for (at++; at < last; at += 2) {
 				int length = Math.min(limit, found[at]);
 				int d = found[at + 1];
 				// a distance kept is weighed at its fewer bits
 				if (d != k0 && d != k1 && d != k2 && d != k3) {
-					lengths(p, way, least, length, 0, this.cost[way] + this.prices.distance[slot(d - 1)], d,
-							state(d, k0, k1));
-					longest = length;
+					lengths(p, way, Math.min(length, longest + 1), length, 0,
+							this.cost[way] + this.prices.distance[slot(d - 1)], d, state(d, k0, k1));
+					longest = Math.max(longest, length);
 				}
-				least = length + 1;
 			}
 			return longest;
 		}
@@ -918,25 +1048,19 @@ final class HuffmanPackEncoder {
 	// --- the blocks ---
 
 	/**
-	 * Where the blocks begin: the cheapest path over the cuts every {@link #UNIT} tokens,
+	 * Where the blocks begin: the cheapest path over the cuts every {@link #unit} tokens,
 	 * a block's bits estimated as its tokens' shares take and, by a linear fit to the
 	 * headers of a Spring Boot image's blocks, what its codes' lengths do. A cut may then
 	 * be moved to the token where the two blocks beside it take the fewest.
 	 */
 	private static final class Cuts {
 
-		/** The tokens between two cuts. */
-		private static final int UNIT = 64;
-
 		/** The tokens of a block at the most, as it is cut. */
 		private static final int MAX_BLOCK = 16384;
 
-		// In 1/256 of a bit. A block: the fit's 66 bits and 100 more, for the tables its
-		// decoding builds.
+		// In 1/256 of a bit.
 
 		private static final int FRACTION = 8;
-
-		private static final int PER_BLOCK = 166 << FRACTION;
 
 		/** A symbol the block has, and one that starts a run of such. */
 		private static final int PER_SYMBOL = 617;
@@ -963,6 +1087,11 @@ final class HuffmanPackEncoder {
 
 		private final int distances;
 
+		/** The tokens between two cuts. */
+		private final int unit;
+
+		private final int blockBits;
+
 		/** Each token's symbol of the main code. */
 		private final short[] main;
 
@@ -972,12 +1101,14 @@ final class HuffmanPackEncoder {
 		/** Each unit's plain bits. */
 		private final int[] plain;
 
-		Cuts(Tokens tokens, int distances) {
+		Cuts(Tokens tokens, int distances, int unit, int blockBits) {
 			this.count = tokens.count;
 			this.distances = distances;
+			this.unit = unit;
+			this.blockBits = blockBits << FRACTION;
 			this.main = new short[this.count];
 			this.far = new byte[this.count];
-			this.plain = new int[(this.count + UNIT - 1) / UNIT];
+			this.plain = new int[(this.count + this.unit - 1) / this.unit];
 			int[] kept = new int[REPEATS];
 			for (int i = 0; i < this.count; i++) {
 				token(tokens, i, kept);
@@ -993,10 +1124,10 @@ final class HuffmanPackEncoder {
 				int kind = kind(kept, distance);
 				int slot = slot(tokens.length[i] - MIN_MATCH);
 				this.main[i] = (short) (LITERALS + kind * LENGTH_SLOTS + slot);
-				this.plain[i / UNIT] += slotBits(slot);
+				this.plain[i / this.unit] += slotBits(slot);
 				if (kind == 0) {
 					this.far[i] = (byte) slot(distance - 1);
-					this.plain[i / UNIT] += slotBits(this.far[i]);
+					this.plain[i / this.unit] += slotBits(this.far[i]);
 				}
 			}
 		}
@@ -1033,7 +1164,7 @@ final class HuffmanPackEncoder {
 			}
 			int[] cuts = new int[blocks + 1];
 			for (int u = units; u > 0; u = from[u]) {
-				cuts[blocks--] = Math.min(this.count, u * UNIT);
+				cuts[blocks--] = Math.min(this.count, u * this.unit);
 			}
 			if (moved) {
 				move(cuts);
@@ -1046,8 +1177,8 @@ final class HuffmanPackEncoder {
 			Run left = new Run();
 			Run right = new Run();
 			for (int b = 1; b < cuts.length - 1; b++) {
-				int first = Math.max(Math.max(cuts[b - 1] + 1, cuts[b] - UNIT), cuts[b + 1] - MAX_BLOCK);
-				int last = Math.min(Math.min(cuts[b + 1] - 1, cuts[b] + UNIT), cuts[b - 1] + MAX_BLOCK);
+				int first = Math.max(Math.max(cuts[b - 1] + 1, cuts[b] - this.unit), cuts[b + 1] - MAX_BLOCK);
+				int last = Math.min(Math.min(cuts[b + 1] - 1, cuts[b] + this.unit), cuts[b - 1] + MAX_BLOCK);
 				left.start();
 				left.grow(cuts[b - 1], first);
 				right.start();
@@ -1085,11 +1216,12 @@ final class HuffmanPackEncoder {
 			/** The bits of the blocks that begin at a unit: of one unit, of two, on. */
 			int[] bits(int unit) {
 				start();
-				int start = unit * UNIT;
-				int[] bits = new int[Math.min(MAX_BLOCK / UNIT, Cuts.this.plain.length - unit)];
+				int size = Cuts.this.unit;
+				int start = unit * size;
+				int[] bits = new int[Math.min(MAX_BLOCK / size, Cuts.this.plain.length - unit)];
 				int plain = 0;
 				for (int k = 0; k < bits.length; k++) {
-					grow(start + k * UNIT, Math.min(Cuts.this.count, start + (k + 1) * UNIT));
+					grow(start + k * size, Math.min(Cuts.this.count, start + (k + 1) * size));
 					plain += Cuts.this.plain[unit + k];
 					bits[k] = bits() + (plain << FRACTION);
 				}
@@ -1102,7 +1234,7 @@ final class HuffmanPackEncoder {
 				this.tokens = 0;
 				this.farCount = 0;
 				this.logs = 0;
-				this.header = PER_BLOCK;
+				this.header = Cuts.this.blockBits;
 			}
 
 			/** The bits of a block of these tokens but for the plain ones. */
@@ -1227,14 +1359,12 @@ final class HuffmanPackEncoder {
 		 */
 		static Lengths withHeader(Counts counts) {
 			Lengths best = ofTokens(counts);
-			Lengths before = best;
-			for (int turn = 0; turn < 3; turn++) {
-				Lengths lengths = nearest(counts, before.pre);
-				if (lengths == null) {
-					break;
-				}
-				best = lengths.bits < best.bits ? lengths : best;
-				before = lengths;
+			int[] before = new int[0];
+			Lengths lengths = best;
+			for (int turn = 0; turn < 8 && lengths != null && !Arrays.equals(lengths.pre, before); turn++) {
+				before = lengths.pre;
+				lengths = nearest(counts, before);
+				best = lengths != null && lengths.bits < best.bits ? lengths : best;
 			}
 			return best;
 		}
@@ -1314,7 +1444,7 @@ final class HuffmanPackEncoder {
 			for (int i = 0; i < counts.length; i++) {
 				int last = steps.cheapest(i);
 				steps.one(i, last);
-				steps.again(i);
+				steps.again(i, last);
 				steps.zeros(i, last);
 			}
 			return steps.lengths();
@@ -1384,10 +1514,16 @@ final class HuffmanPackEncoder {
 			}
 		}
 
-		void again(int i) {
+		void again(int i, int last) {
 			int most = i == 0 ? 0 : Math.min(6, this.counts.length - i);
+			double cheapest = this.cost[i * LENGTHS + last];
 			for (int length = 0; length < LENGTHS; length++) {
 				double cost = this.cost[i * LENGTHS + length] + this.header[AGAIN];
+				// no less than from the cheapest way with the length told once and then
+				// again, or, where they are three, three times
+				if (cost >= cheapest + this.header[length] + Math.max(this.header[AGAIN], 2 * this.header[length])) {
+					continue;
+				}
 				for (int r = 1; r <= most && cost < Double.POSITIVE_INFINITY; r++) {
 					cost += this.price[(i + r - 1) * LENGTHS + length];
 					if (r >= 3) {
