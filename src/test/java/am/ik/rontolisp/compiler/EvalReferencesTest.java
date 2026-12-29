@@ -135,6 +135,11 @@ class EvalReferencesTest {
 				named("(print (eval (list (intern \"SUBST\") 1 2 (find-symbol \"L\" :p) (make-symbol \"string<\"))))",
 						library))
 			.containsExactly("SUBST");
+		// The printer asks whether a form of the text prints, and in which package.
+		assertThat(EvalReferences.process(LispReader.readAllFromString(
+				"(eval (read-from-string \"(progn (in-package #:app) (in-package) (format t \\\"~s\\\" 'x))\"))")))
+			.extracting(LispVal::print)
+			.contains("'(PRIN1 (IN-PACKAGE \"APP\") IN-PACKAGE)");
 		// Text or a name the compile does not see, a reader taken as a value, text that
 		// itself reads or builds a name, and text with an escape can name anything.
 		for (String anything : List.of("(defun f (s) (eval (read-from-string s)))",

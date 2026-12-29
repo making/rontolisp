@@ -226,7 +226,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   `export`) and `excluded` (`:shadow`, an earlier used package exporting the same name, `unexport`); a
   run-time intern follows the rule alone (pin `internIntoAMissingPackageSignalsACatchablePackageError`).
   A bare spelling has its own lists, below.
-- Gate: `LispMacroExpander.printsUnderAPackage` — a top-level `in-package` leaving `cl-user`, or
+- Gate: `LispMacroExpander.printsUnderAPackage` — a top-level `in-package` leaving `cl-user`, the row of an
+  evaluated one (it quotes `%in-package-run`, whose definition, spliced behind the gate, assigns the variable), or
   any other mention of `*package*`. The prelude pulls the renderer for such a program (which
   `compiler/PackagePrinter` drops again, below) only when a
   `prin1`-style conversion is in reach from the surface (`reachesPrin1FromTheSurface`). **Keying
@@ -340,6 +341,18 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
     Beside a computed value every package stays, spelled by the program or not: `find-package` of read text,
     `list-all-packages` and `symbol-package` answer any. Without the unspelled built-in ones a small program
     is some 120 bytes smaller, and no measured Worker computes one (2026-12-28).
+  - **An evaluated `in-package`** makes the package it names current (`CurrentPackageScan.directives`: of the
+    program's data, and of held text, for which `EvalReferences` quotes them, with a `prin1` where the text
+    prints); one apart from a literal name, as `(list 'in-package x)` spells it, every package. The definition of
+    `%in-package-run` is not scanned: its computed value would mean every package always.
+    2026-12-29, P1 raw / `gzip -9`, JVM class, a program that prints after one (before, as under `cl-user`):
+    `(eval '(in-package :app))` 156,562 / 49,830, 308,807 -> 157,084 / 50,066, 309,664; as text 190,938 / 66,307,
+    451,269 -> 191,456 / 66,739, 452,132; of `:uiop`, which reads no `cl`, so the walk stays, 157,149 / 50,129,
+    309,866 -> 188,406 / 64,002, 334,870; an `in-package` in data `eval` is not handed 156,140 / 49,572 ->
+    156,529 / 49,860. The 81 ci-spec programs that spell `in-package`, the examples and the Workers: byte-identical.
+    Not taken: no table where the program defines no package an evaluated form could make current. On P1 it takes
+    797 to 1,063 bytes raw off 3 of 1,498 ci-spec programs and nothing off an example or a Worker; one class of the
+    three grows by 5,013 (62 prints inline, each keeping its local slot in every later frame).
   - **A form the program evaluates** gives `*package*` a value by spelling it, in the program's data or in the
     names `EvalReferences` quotes (`.kb/eval-runtime.md`), which is such an occurrence. That pass does not count
     what a `compile` or a quoted `eval` or `load` reads, so those mean every package too. The rest is a form a
@@ -368,6 +381,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   under a `KEYWORD` that only `symbol-package` or a computed string names. The interpreter's answer is
   exact. `'nil` read under a package using no `cl` is `cl`'s `nil` on every backend (the reader folds it
   ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints the package's own `NIL`.
+  A symbol only held text spells is such a one, and an imported one keeps its qualifier:
+  `(eval (read-from-string "(print '(lib:out mine))"))` prints `(LIB:OUT MINE)` under a package importing `out`.
 - **What a compile path still prints qualified:** under a built-in package that only a form a spliced system
   reads makes current, a symbol the package inherits, imports or re-exports
   (`UIOP/IMAGE:PRINT-CONDITION-BACKTRACE` under `UIOP`). It reads back as the same symbol.
@@ -384,7 +399,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
 - `type-of` answers an instance's type under any package as the symbol the type was defined by: the
   layout's (`%obj-type`), interned by nothing at run time. On wasm it is the literal's `(name, len)` string,
   so it is `eq` to the name the program spells and to an `intern` of it.
-- Pinned by ci-spec `a-bare-symbol-prints-qualified-where-the-package-reads-another`,
+- Pinned by ci-spec `a-bare-symbol-prints-qualified-where-the-package-reads-another`, standalone
+  `eval-reaches-what-a-macro-expands-to` (an evaluated `in-package`: a case where nothing else spells the variable),
   `PackageResolverTest#{aBareSymbolPrintsTheQualifierOfItsHomeWhereThePackageReadsAnother,symbolPrintTableCarriesTheCorrectionsForTheSymbolsTheProgramSpells}`,
   `CurrentPackageScanTest`.
 

@@ -954,7 +954,8 @@ and read+eval program, P1 and component).
 `%in-package-run`. A program carries them where its data spells the directive or it evaluates a form it
 reads, so a run-time `load`ed file's directives run (`.kb/eval-runtime.md`, "Package directives", for
 the price). Such a program opens no `leavesClUser` gate (`.kb/symbol-runtime-api.md`): its one-argument
-`intern` homes in `cl-user` under a package a form it read made current.
+`intern` homes in `cl-user` under a package a form it read made current. Its printer follows the package
+(`.kb/pretty-printer.md`, "An evaluated `in-package`").
 `%defpackage-run` parses and validates as `validateDefpackageShape` (program-error), then: a hidden
 row comes back; a live read/compile-time package is answered as is; anything else becomes (or grows)
 a runtime package via `make-package`, `%runtime-member-op` and `%runtime-export`, CLHS order (shadow, shadowing-import,

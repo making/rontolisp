@@ -46,6 +46,14 @@ blanket restore would hand its slot to the next expression. Options:
 
 Prefer (1) or (2): one place.
 
+## Measured
+
+2026-12-29, `JvmPrintCompiler` alone giving its slot back where nothing was allocated above it (`ctx.nextLocal ==
+slot + 1`; not landed), every 14th ci-spec case, 107 classes: 11,256,756 -> 11,244,347 bytes raw (-0.11%), `gzip -9`
+3,629,888 -> 3,626,222. 30 are smaller, by 5,380 at most, one is 14 bigger (a frame that appended one local lists them
+all), 76 have the same size. A `_top$0` of 62 prints: a frame table of 475 bytes where each print is a call of
+`%print-cased`, 8,180 where it is inline.
+
 ## Definition of done
 
 - Measure first: the peak `maxLocals` and the emitted class size over the

@@ -47,7 +47,7 @@ class CurrentPackageScanTest {
 	}
 
 	@Test
-	void anEvaluatedFormMakesABuiltInPackageCurrentOnlyWhereTheProgramSpellsTheVariable() {
+	void anEvaluatedFormMakesABuiltInPackageCurrentOnlyWhereTheProgramSpellsTheVariableOrAnInPackage() {
 		// In its data, or in the names EvalReferences quotes: those of the text it holds,
 		// all where it reads the forms. What a compile or a quoted form reads is not
 		// counted there.
@@ -63,6 +63,19 @@ class CurrentPackageScanTest {
 			assertThat(packages.evaluated()).as(source).isTrue();
 		}
 		assertThat(scan("(setq *package* (find-package :app)) (print 'x)").evaluated()).isFalse();
+		// An in-package names the package it makes current, in the data as in the text;
+		// one
+		// the program builds can name any. What runs it is given the name.
+		String run = "(defun %in-package-run (n) (let ((k (find-package n))) (setq *package* k)))";
+		for (String source : List.of("(eval '(in-package :uiop))", "(eval '(progn (f) (in-package #:uiop)))",
+				"(f '#(1 (in-package \"UIOP\"))) (eval x)", "(eval (read-from-string \"(in-package uiop)\"))")) {
+			assertThat(scan(run + source)).as(source).isEqualTo(new CurrentPackages(Set.of("UIOP"), false, true, true));
+		}
+		for (String source : List.of("(eval (list 'in-package x))", "(eval '(in-package . x))",
+				"(eval (cons (cdr (assoc x '((a . in-package)))) y))", "(eval '(in-package (f)))",
+				"(eval (read-from-string \"(eval (list 'in-package x))\"))")) {
+			assertThat(scan(run + source).any()).as(source).isTrue();
+		}
 	}
 
 	@Test

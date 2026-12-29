@@ -19895,8 +19895,13 @@ public final class LispMacroExpander {
 				&& am.ik.rontolisp.ImplementationNames.contains(defined.name());
 	}
 
-	/** Whether a top-level form is {@code (defun NAME ...)}. */
-	private static boolean isDefunOf(LispVal form, String name) {
+	/**
+	 * Whether a top-level form is {@code (defun NAME ...)}.
+	 * @param form the form
+	 * @param name the name
+	 * @return whether it defines that function
+	 */
+	public static boolean isDefunOf(LispVal form, String name) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons rest
 				&& rest.car() instanceof LispSymbol defined && name.equals(defined.name());
@@ -52101,13 +52106,15 @@ public final class LispMacroExpander {
 	 * CLHS 22.1.3.3.1 drops a symbol's package qualifier when the symbol is accessible in
 	 * the current package, so a program that switches packages (a top-level
 	 * {@code in-package}, resolved to {@code (setq *package* :P)} with P not
-	 * {@code cl-user}) or that reads or binds the variable anywhere else prints its
-	 * symbols against the current package. Such a program routes its printing operators
-	 * through {@code %print-cased} like a program naming {@code *print-case*} does --
-	 * once the prelude has spliced the renderer, which it does when
-	 * {@link #reachesPrin1FromTheSurface} says a {@code prin1}-style conversion is in
-	 * reach ({@code LispPreludeLibrary.referencedBySurfaceForm}); a program the splice
-	 * passes over keeps the raw spellings, so the two decisions cannot leave a call to a
+	 * {@code cl-user}, or an evaluated one, whose row names the
+	 * {@link LispNames#IN_PACKAGE_RUN_INTERNAL} spliced behind this gate) or that reads
+	 * or binds the variable anywhere else prints its symbols against the current package.
+	 * Such a program routes its printing operators through {@code %print-cased} like a
+	 * program naming {@code *print-case*} does -- once the prelude has spliced the
+	 * renderer, which it does when {@link #reachesPrin1FromTheSurface} says a
+	 * {@code prin1}-style conversion is in reach
+	 * ({@code LispPreludeLibrary.referencedBySurfaceForm}); a program the splice passes
+	 * over keeps the raw spellings, so the two decisions cannot leave a call to a
 	 * renderer that was never spliced -- and keeps its package assignments (which
 	 * {@link #injectMvSpillGlobal} would otherwise drop as unobserved).
 	 * {@code compiler.PackagePrinter} takes the renderer's walk out again where this is
@@ -52131,7 +52138,8 @@ public final class LispMacroExpander {
 	 */
 	public static boolean printsUnderAPackage(SymbolCensus program) {
 		for (LispVal form : program.formsHolding(0, LispNames.PACKAGE_VAR, LispNames.WITH_STANDARD_IO_SYNTAX,
-				LispNames.LOCAL_NICKNAME_PUT_INTERNAL, LispNames.LOCAL_NICKNAME_DEFINE_INTERNAL)) {
+				LispNames.LOCAL_NICKNAME_PUT_INTERNAL, LispNames.LOCAL_NICKNAME_DEFINE_INTERNAL,
+				LispNames.IN_PACKAGE_RUN_INTERNAL)) {
 			if (isTopLevelPackageAssignment(form)) {
 				if (!assignsClUser((LispCons) form)) {
 					return true;
@@ -52140,7 +52148,8 @@ public final class LispMacroExpander {
 			// A package's own nickname changes how a symbol prints in that package,
 			// cl-user included.
 			else if (isLocalNicknameEvent(form) || usesSymbol(form, LispNames.PACKAGE_VAR)
-					|| usesSymbol(form, LispNames.WITH_STANDARD_IO_SYNTAX)) {
+					|| usesSymbol(form, LispNames.WITH_STANDARD_IO_SYNTAX)
+					|| usesSymbol(form, LispNames.IN_PACKAGE_RUN_INTERNAL)) {
 				return true;
 			}
 		}
