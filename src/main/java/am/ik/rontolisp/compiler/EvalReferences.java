@@ -347,7 +347,8 @@ public final class EvalReferences {
 				readForms || user.malformed, readForms || user.holdsDotted(library, macros.names()),
 				readForms || user.ordersStores, declaredPlaces, writesMacroFunctions(program),
 				LispMacroExpander.usesRestartSystem(program), user.storedPlaces, readForms || user.storesAnywhere,
-				readForms || user.definesSetf, readForms || user.namesFunctions, readForms || user.localSetf);
+				readForms || user.definesSetf, readForms || user.namesFunctions, readForms || user.localSetf,
+				readForms || LispMacroExpander.indexesStringInput(program));
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
@@ -1514,6 +1515,11 @@ public final class EvalReferences {
 			this.declaredPlaces = this.declaredPlaces || EvalMacroRows.storesInDeclaredPlace(form);
 			this.namesFunctions = this.namesFunctions || EvalMacroRows.namesNoSymbol(form);
 			EvalMacroRows.storedPlaces(form, this.storedPlaces);
+			if (!this.ofSystem && LispMacroExpander.isIndexedWithInputFromString(form)) {
+				// The row's expansion stores the place with a setf the data does not
+				// spell.
+				this.spelled.add(LispNames.SETF);
+			}
 		}
 
 		/** Counts a dotted list by its head. */

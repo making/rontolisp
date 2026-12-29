@@ -2837,12 +2837,33 @@
   (dotimes (i (length contents)) (vector-push-extend (char contents i) target)))
 
 (defun %eval-row-with-input-from-string (args env)
-  (let* ((options (cdr (car args))) (keywords (cdr options)))
-    `(let ((,(car (car args))
-            (make-string-input-stream
-             (subseq ,(car options) ,(or (getf keywords :start) 0)
-                     ,(getf keywords :end)))))
-       ,@(cdr args))))
+  (let* ((spec (car args))
+         (var (car spec))
+         (string (cadr spec))
+         (keywords (cddr spec))
+         (index (getf keywords :index))
+         (start (getf keywords :start))
+         (end (getf keywords :end))
+         (body (cdr args)))
+    (if index
+        `(let ((__wifs_string ,string))
+           (let ((__wifs_start ,(or start 0)))
+             (let ((__wifs_end ,end))
+               (let ((,var
+                      (make-string-input-stream
+                       (subseq __wifs_string __wifs_start __wifs_end))))
+                 (%eval-wifs-indexed (lambda () (progn ,@body))
+                                     (lambda ()
+                                       (setf ,index
+                                             (+ __wifs_start
+                                                (%eval-wifs-index ,var))))
+                                     ,var)))))
+        `(let ((,var
+                (make-string-input-stream
+                 ,(if (or start end)
+                      `(subseq ,string ,(or start 0) ,end)
+                      string))))
+           (unwind-protect (progn ,@body) (close ,var))))))
 
 (defun %eval-row-with-standard-io-syntax (args env)
   `(%eval-with-standard-io-syntax (lambda () ,@args)))

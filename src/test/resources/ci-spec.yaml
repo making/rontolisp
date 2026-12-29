@@ -42756,6 +42756,9 @@ cases:
       (print (eval '(with-output-to-string (s) (princ 1 s) (princ 2 s))))
       (print (eval '(with-input-from-string (s "1 2") (list (read s) (read s)))))
       (print (eval '(with-input-from-string (s "1 2" :start 2) (read s))))
+      (print (eval '(let ((i 0)) (with-input-from-string (s "abcdef" :index i :start 1) (read-char s)) i)))
+      (print (eval '(let ((i 0)) (with-input-from-string (s "abcd" :index i) (read-char s) (unread-char #\a s)) i)))
+      (print (eval '(let ((c (list 0))) (with-input-from-string (s "abcd" :index (car c) :start 1) (read-char s) (read-char s)) c)))
       (print (eval '(with-open-file (s "/em-no-such-file" :if-does-not-exist nil) s)))
       (print (eval '(with-open-stream (s (make-string-input-stream "x")) (read-char s))))
       (print (eval '(with-standard-io-syntax *print-base*)))
@@ -42932,6 +42935,9 @@ cases:
       "12"
       (1 2)
       2
+      2
+      0
+      (3)
       NIL
       #\x
       10

@@ -83,6 +83,19 @@ public final class EvalMacroRows {
 	public static final String EVAL_STORE_ARMS_COMPOSITION = "%EVAL-STORE-ARMS-COMPOSITION";
 
 	/**
+	 * The helper the indexed {@code with-input-from-string} row calls for the stream's
+	 * position. Selected only where an evaluated form can carry an {@code :index}, so a
+	 * program whose text holds no {@code file-position} keeps its runtime out.
+	 */
+	public static final String EVAL_WIFS_INDEX = "%EVAL-WIFS-INDEX";
+
+	/**
+	 * The helper the indexed {@code with-input-from-string} row calls to run the body's
+	 * thunk and store the index place's thunk, then close the stream.
+	 */
+	public static final String EVAL_WIFS_INDEXED = "%EVAL-WIFS-INDEXED";
+
+	/**
 	 * What {@code _eval} and {@code _store} call, on the JVM through the registry: the
 	 * dispatches over the table and the functions of it their own arms ask. The runtime
 	 * holds these names itself, so no form of a program that carries one spells it.
@@ -94,7 +107,7 @@ public final class EvalMacroRows {
 			LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE,
 			LispNames.EVAL_SETF_FORM, LispNames.EVAL_SETF_NAME, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED,
 			LispNames.EVAL_LOCAL_SETF_FORM, LispNames.EVAL_FUNCTION_NAMED_IN, EVAL_STORE_ARMS_POSITION,
-			EVAL_STORE_ARMS_COMPOSITION);
+			EVAL_STORE_ARMS_COMPOSITION, EVAL_WIFS_INDEX, EVAL_WIFS_INDEXED);
 
 	private static final Map<String, LispVal> DEFINITIONS = load();
 
@@ -244,11 +257,13 @@ public final class EvalMacroRows {
 	 * @param namesFunctions whether a form can be a {@code function} of what is neither a
 	 * symbol nor a lambda expression ({@link #namesNoSymbol})
 	 * @param localSetf whether a form can bind a local {@code (setf name)} function
+	 * @param indexedStringInput whether an evaluated form can be an indexed
+	 * {@code with-input-from-string}, whose row asks the stream's {@code file-position}
 	 */
 	public record Needs(boolean specialLet, boolean specialLambda, boolean malformed, boolean dotted,
 			boolean ordersStores, boolean declaredPlaces, boolean writesMacros, boolean restarts,
 			Set<String> storedPlaces, boolean storesAnywhere, boolean definesSetf, boolean namesFunctions,
-			boolean localSetf) {
+			boolean localSetf, boolean indexedStringInput) {
 
 		private boolean storesIn(String operator) {
 			return this.storesAnywhere || this.storedPlaces.contains(operator);
@@ -277,9 +292,23 @@ public final class EvalMacroRows {
 	 * @param operators receives their names
 	 */
 	public static void storedPlaces(LispCons form, Set<String> operators) {
-		if (form.car() instanceof LispSymbol operator && STORING_OPERATORS.contains(operator.name())
-				&& form.isProperList()) {
+		if (!(form.car() instanceof LispSymbol operator) || !form.isProperList()) {
+			return;
+		}
+		if (STORING_OPERATORS.contains(operator.name())) {
 			AssignedVariables.places(operator.name(), form.toList()).forEach(place -> storedPlace(place, operators));
+		}
+		else if (LispNames.WITH_INPUT_FROM_STRING.equals(operator.name())) {
+			// The :index place stores the stream's position when the body exits normally.
+			List<LispVal> parts = form.toList();
+			if (parts.size() > 1 && parts.get(1) instanceof LispCons spec && spec.isProperList()) {
+				List<LispVal> specParts = spec.toList();
+				for (int i = 2; i + 1 < specParts.size(); i += 2) {
+					if (specParts.get(i) instanceof LispSymbol key && ":INDEX".equals(key.name())) {
+						storedPlace(specParts.get(i + 1), operators);
+					}
+				}
+			}
 		}
 	}
 
@@ -456,7 +485,7 @@ public final class EvalMacroRows {
 	public static boolean defines(String name) {
 		return DEFINITIONS.containsKey(name) || LispNames.EVAL_EXPANSION.equals(name)
 				|| LispNames.EVAL_PLACE_EXPANSION.equals(name) || LispNames.EVAL_GLOBAL_EXPANSION.equals(name)
-				|| LispNames.EVAL_DOTTED.equals(name);
+				|| LispNames.EVAL_DOTTED.equals(name) || EVAL_WIFS_INDEX.equals(name) || EVAL_WIFS_INDEXED.equals(name);
 	}
 
 	/**
@@ -654,6 +683,20 @@ public final class EvalMacroRows {
 		List<String> places = selectedOperators(selected, PLACE_PREFIX);
 		if (!places.isEmpty()) {
 			forms.add(placeExpansion(places));
+		}
+		if (needs.indexedStringInput() && selected.contains(ROW_PREFIX + LispNames.WITH_INPUT_FROM_STRING)) {
+			LispSymbol stream = new LispSymbol("STREAM");
+			LispSymbol bodyThunk = new LispSymbol("BODY");
+			LispSymbol storeThunk = new LispSymbol("STORE");
+			forms.add(list(new LispSymbol(LispNames.DEFUN), new LispSymbol(EVAL_WIFS_INDEX), list(stream),
+					list(new LispSymbol(LispNames.FILE_POSITION), stream)));
+			forms.add(list(new LispSymbol(LispNames.DEFUN), new LispSymbol(EVAL_WIFS_INDEXED),
+					list(bodyThunk, storeThunk, stream),
+					list(new LispSymbol(LispNames.UNWIND_PROTECT),
+							list(new LispSymbol(LispNames.MULTIPLE_VALUE_PROG1),
+									list(new LispSymbol(LispNames.FUNCALL), bodyThunk),
+									list(new LispSymbol(LispNames.FUNCALL), storeThunk)),
+							list(new LispSymbol(LispNames.CLOSE), stream))));
 		}
 		return new Selection(List.copyOf(forms), macroDispatch, Set.copyOf(quoted));
 	}
