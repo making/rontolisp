@@ -1,15 +1,17 @@
 package am.ik.wasm;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Runs the per-function work of a wasm pass on several threads.
  * <p>
- * A pass splits its items (the defined functions, by ordinal) into contiguous ranges and
- * gives each range to one thread; each item writes only the result slot of its own
- * ordinal (or the range's own accumulator), and the pass combines the slots afterwards in
- * ordinal order. What the pass answers is therefore what one thread answers, whatever
- * number of threads ran it.
+ * The items are the defined functions, by ordinal. Each writes only the result slot of
+ * its own ordinal, or the accumulator of the contiguous range it is in, and the pass
+ * combines the slots afterwards in ordinal order. What the pass answers is therefore what
+ * one thread answers, whatever number of threads ran it.
  */
 final class WasmParallel {
 
@@ -21,6 +23,9 @@ final class WasmParallel {
 	 * whatever the stack of the thread that calls a pass.
 	 */
 	private static final long STACK_BYTES = 16L << 20;
+
+	/** The items a thread takes at once. */
+	private static final int RUN = 8;
 
 	private WasmParallel() {
 	}
@@ -60,18 +65,41 @@ final class WasmParallel {
 	}
 
 	/**
-	 * Runs {@code task} for every ordinal in {@code [0, count)} on {@link #rangeCount}
-	 * ranges.
+	 * Runs {@code task} for every ordinal in {@code [0, count)}. A thread takes a few
+	 * items at a time: a program's long functions stand together. Waits for every thread
+	 * and rethrows the earliest item's failure.
 	 * @param count the items
 	 * @param threads the threads to spread them over ({@link #threads()} in a compile)
 	 * @param task the work of one item
 	 */
 	static void forEach(int count, int threads, IntConsumer task) {
-		forRanges(count, threads, (slot, from, to) -> {
-			for (int i = from; i < to; i++) {
-				task.accept(i);
+		int t = rangeCount(count, threads);
+		AtomicInteger next = new AtomicInteger();
+		int[] failed = new int[t];
+		@Nullable Throwable[] thrown = new Throwable[t];
+		forRanges(t, t, (slot, from, to) -> {
+			int i = 0;
+			try {
+				for (int run = next.getAndAdd(RUN); run < count; run = next.getAndAdd(RUN)) {
+					for (i = run; i < Math.min(run + RUN, count); i++) {
+						task.accept(i);
+					}
+				}
+			}
+			catch (Throwable ex) {
+				failed[slot] = i;
+				thrown[slot] = ex;
 			}
 		});
+		int first = -1;
+		for (int k = 0; k < t; k++) {
+			if (thrown[k] != null && (first < 0 || failed[k] < failed[first])) {
+				first = k;
+			}
+		}
+		if (first >= 0) {
+			rethrow(thrown[first]);
+		}
 	}
 
 	/**
@@ -123,15 +151,19 @@ final class WasmParallel {
 		}
 		// The earliest range's failure first, as one thread would have thrown it.
 		for (Throwable ex : thrown) {
-			if (ex instanceof Error error) {
-				throw error;
-			}
-			if (ex instanceof RuntimeException runtime) {
-				throw runtime;
-			}
-			if (ex != null) {
-				throw new IllegalStateException(ex);
-			}
+			rethrow(ex);
+		}
+	}
+
+	private static void rethrow(@Nullable Throwable ex) {
+		if (ex instanceof Error error) {
+			throw error;
+		}
+		if (ex instanceof RuntimeException runtime) {
+			throw runtime;
+		}
+		if (ex != null) {
+			throw new IllegalStateException(ex);
 		}
 	}
 

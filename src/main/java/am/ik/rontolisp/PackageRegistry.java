@@ -481,7 +481,7 @@ public final class PackageRegistry {
 	 * belongs here.
 	 */
 	private static final Set<String> CL_UNLISTED_INTERNALS = Set.of(LispNames.HANDLER_BIND_INTERNAL,
-			LispNames.RESTART_CASE_INTERNAL, LispNames.RESTART_BIND_INTERNAL);
+			LispNames.RESTART_CASE_INTERNAL, LispNames.RESTART_BIND_INTERNAL, LispNames.SETF_INTERNAL);
 
 	/**
 	 * The standard lambda-list keywords: {@code cl}'s symbols, read as such in every

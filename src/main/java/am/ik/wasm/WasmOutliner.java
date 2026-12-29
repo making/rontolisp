@@ -1074,11 +1074,13 @@ public final class WasmOutliner {
 	}
 
 	/**
-	 * Every window of one function a made function could hold.
+	 * Every window of one function a made function could hold and that may stand twice in
+	 * the module.
 	 * @param self the function's index
 	 * @param component each function's component of the module's calls
+	 * @param until by instruction, the one no such window from there reaches
 	 */
-	private static void windows(Fn fn, int self, int[] component, Visitor visitor) {
+	private static void windows(Fn fn, int self, int[] component, int[] until, Visitor visitor) {
 		List<Instr> code = fn.code;
 		int n = code.size();
 		Names names = new Names();
@@ -1095,7 +1097,7 @@ public final class WasmOutliner {
 			boolean out = false;
 			long hash = 0x9E3779B97F4A7C15L;
 			int body = 0;
-			int last = Math.min(n - 1, i + MAX_WINDOW);
+			int last = Math.min(Math.min(n - 1, until[i]), i + MAX_WINDOW);
 			scan: for (int j = i; j < last; j++) {
 				Instr in = code.get(j);
 				int op = in.op;
@@ -1212,6 +1214,91 @@ public final class WasmOutliner {
 		}
 	}
 
+	/**
+	 * How far a window from an instruction may stand twice in the module: not over
+	 * instructions that stand there once. Two windows are one run where they hold the
+	 * same instructions, but for the locals and the labels out of the window, so whatever
+	 * stretch of them is in the one is in the other: the stretches of a few lengths are
+	 * counted, up to two, in the bits their hashes name.
+	 */
+	private static final class Stretches {
+
+		/** The longest stretch counted; the others are its half, and so on to two. */
+		private static final int LONGEST = 8;
+
+		private final long[] once;
+
+		private final long[] twice;
+
+		Stretches(@Nullable Fn[] fns) {
+			long instructions = Arrays.stream(fns).mapToLong(fn -> fn == null ? 0 : fn.taken.cardinality()).sum();
+			this.once = new long[1 << Math.min(22, 64 - Long.numberOfLeadingZeros(instructions))];
+			this.twice = new long[this.once.length];
+			for (Fn fn : fns) {
+				if (fn != null) {
+					each(fn, (at, length, hash) -> {
+						this.twice[word(hash)] |= this.once[word(hash)] & 1L << hash;
+						this.once[word(hash)] |= 1L << hash;
+					});
+				}
+			}
+		}
+
+		private int word(long hash) {
+			return (int) (hash >>> 6) & this.once.length - 1;
+		}
+
+		/** By instruction, the one no window from there reaches that stands twice. */
+		int[] ends(Fn fn) {
+			int[] ends = new int[fn.code.size()];
+			Arrays.fill(ends, ends.length);
+			each(fn, (at, length, hash) -> {
+				if ((this.twice[word(hash)] & 1L << hash) == 0) {
+					ends[at] = Math.min(ends[at], at + length - 1);
+				}
+			});
+			for (int i = ends.length - 2; i >= 0; i--) {
+				ends[i] = Math.min(ends[i], ends[i + 1]);
+			}
+			return ends;
+		}
+
+		private interface Stretch {
+
+			void meet(int at, int length, long hash);
+
+		}
+
+		private static void each(Fn fn, Stretch stretch) {
+			long[] hash = new long[fn.code.size()];
+			for (int from = fn.taken.nextSetBit(0); from >= 0;) {
+				int to = fn.taken.nextClearBit(from);
+				for (int i = from; i < to; i++) {
+					hash[i] = alike(fn, i);
+				}
+				for (int length = 2; length <= Math.min(LONGEST, to - from); length *= 2) {
+					for (int i = from; i <= to - length; i++) {
+						hash[i] = mixed(hash[i], hash[i + length / 2]);
+						stretch.meet(i, length, hash[i]);
+					}
+				}
+				from = fn.taken.nextSetBit(to);
+			}
+		}
+
+		// What an instruction has in common with one that stands for it in a run.
+		private static long alike(Fn fn, int at) {
+			Instr in = fn.code.get(at);
+			return switch (in.op) {
+				case Instruction.GET_LOCAL, Instruction.SET_LOCAL, Instruction.TEE_LOCAL ->
+					mixed(in.op, typeHash(fn.locals[(int) in.a]));
+				case Instruction.CALL, Instruction.RETURN_CALL -> TAIL_CALL + in.a;
+				default -> in.isBranch() ? leavingHash(in) : fn.hash[at];
+			};
+		}
+
+	}
+
 	// Whether what a try_table catches lands in the window it stands in.
 	private static boolean landsInside(Instr in, int depth) {
 		for (WasmCodeModel.Catch c : Objects.requireNonNull(in.catches)) {
@@ -1295,12 +1382,23 @@ public final class WasmOutliner {
 	/** A run that may pay: its windows' places, and what it saved when last counted. */
 	private static final class Candidate {
 
-		final long[] places;
+		long[] places;
+
+		/** The bytes a call saves at a place, that of a function of up to 128 locals. */
+		final int body;
+
+		/** The bytes of the function it becomes, and that one's type. */
+		final int made;
+
+		final FuncType type;
 
 		int saving;
 
-		Candidate(long[] places) {
+		Candidate(long[] places, int body, int made, FuncType type) {
 			this.places = places;
+			this.body = body;
+			this.made = made;
+			this.type = type;
 		}
 
 	}
@@ -1453,62 +1551,48 @@ public final class WasmOutliner {
 	private static List<Made> chosen(Reading reading, int threads) {
 		@Nullable Fn[] fns = reading.fns;
 		int bodies = fns.length;
-		// The windows by what they are: first how many of each, then the places of those
-		// there are two of. The counts are one table: a program's windows can be tens of
-		// millions of keys, and a table per range would hold them twice at the merge. The
-		// places are collected per range and merged in ordinal order, so their order and
-		// the map's are the same whatever the ranges were.
-		Counts counts = new Counts();
-		for (int d = 0; d < bodies; d++) {
-			Fn fn = fns[d];
-			if (fn != null) {
-				windows(fn, reading.imported + d, reading.component, (g, start, end, hash, body, inputs, result) -> {
-					long key = signed(g, start, hash, inputs, result);
-					if (key != 0) {
-						counts.add(key);
-					}
-				});
-			}
-		}
-		int rangeCount = WasmParallel.rangeCount(bodies, threads);
-		Object[] rangeFound = new Object[rangeCount];
+		// The windows by what they are, collected per range and merged in ordinal order,
+		// so that a run's places are in the module's order whatever the ranges were.
+		Stretches stretches = new Stretches(fns);
+		Found[] ranges = new Found[WasmParallel.rangeCount(bodies, threads)];
 		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
-			Map<Long, Places> own = new HashMap<>();
+			Found own = new Found();
 			for (int d = from; d < to; d++) {
 				Fn fn = fns[d];
 				if (fn != null) {
 					int f = d;
-					windows(fn, reading.imported + d, reading.component,
+					windows(fn, reading.imported + d, reading.component, stretches.ends(fn),
 							(g, start, end, hash, body, inputs, result) -> {
 								long key = signed(g, start, hash, inputs, result);
-								// A call's index is a byte at the least: what a place
-								// saves at the most.
-								if (key != 0 && counts.get(key) >= 2 && (long) counts.get(key) * (body - 2)
-										- (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
-									own.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
+								if (key != 0) {
+									own.of(key, body, inputs).add(place(f, start, end));
 								}
 							});
 				}
 			}
-			rangeFound[slot] = own;
+			ranges[slot] = own;
 		});
-		// The first range's places take the others in, in range order.
-		Map<Long, Places> found = placesOf(rangeFound[0]);
-		for (int r = 1; r < rangeCount; r++) {
-			for (Map.Entry<Long, Places> e : placesOf(rangeFound[r]).entrySet()) {
-				found.computeIfAbsent(e.getKey(), k -> new Places()).addAll(e.getValue());
-			}
+		Found found = ranges[0];
+		for (int r = 1; r < ranges.length; r++) {
+			found.addAll(ranges[r]);
 		}
 		Selection selection = new Selection(fns, reading.typeIndex(), new Indices(reading.imported, reading.uses));
 		PriorityQueue<Candidate> queue = new PriorityQueue<>((a, b) -> a.saving != b.saving
 				? Integer.compare(b.saving, a.saving) : Long.compare(a.places[0], b.places[0]));
-		for (Places places : found.values()) {
-			Candidate c = new Candidate(places.toArray());
-			c.saving = selection.saving(c, null);
-			if (c.saving >= MIN_RUN_SAVING) {
-				queue.add(c);
+		List<Places> paying = new ArrayList<>();
+		for (Places places : found.places) {
+			// A call's index is a byte at the least: what a place saves at the most.
+			if (places != null && places.size > 1 && (long) places.size * (places.body - 2)
+					- (places.body + 2 * places.inputs + 4) >= MIN_RUN_SAVING) {
+				paying.add(places);
 			}
 		}
+		Candidate[] candidates = new Candidate[paying.size()];
+		WasmParallel.forEach(candidates.length, threads, k -> {
+			candidates[k] = selection.candidate(paying.get(k));
+			candidates[k].saving = selection.saving(candidates[k], new ArrayList<>());
+		});
+		Arrays.stream(candidates).filter(c -> c.saving >= MIN_RUN_SAVING).forEach(queue::add);
 		List<Made> made = new ArrayList<>();
 		while (!queue.isEmpty()) {
 			Candidate c = queue.poll();
@@ -1522,6 +1606,13 @@ public final class WasmOutliner {
 				// Other runs took places of this one since it was counted: its turn is
 				// later.
 				c.saving = saving;
+				queue.add(c);
+				continue;
+			}
+			long[] same = selection.same(places);
+			if (same.length < places.size()) {
+				// A hash alone said the others were this run.
+				c.places = same;
 				queue.add(c);
 				continue;
 			}
@@ -1640,11 +1731,6 @@ public final class WasmOutliner {
 	@SuppressWarnings("unchecked")
 	private static List<Ref> refsOf(Object scanned) {
 		return (List<Ref>) scanned;
-	}
-
-	@SuppressWarnings("unchecked")
-	private static Map<Long, Places> placesOf(Object found) {
-		return (Map<Long, Places>) found;
 	}
 
 	private static void count(List<Ref> refs, long[] uses) {
@@ -1818,17 +1904,22 @@ public final class WasmOutliner {
 			this.indices = indices;
 		}
 
+		/** The run of the windows found, as its first one has it. */
+		Candidate candidate(Places found) {
+			long first = found.values[0];
+			Shape shape = shape(first);
+			Window window = Window.of(Objects.requireNonNull(this.fns[placeFunction(first)]), placeStart(first),
+					placeEnd(first));
+			return new Candidate(found.toArray(), found.body - (window.left() == Names.NONE ? 0 : 2),
+					shape.body().length, shape.type());
+		}
+
 		/**
-		 * What a candidate saves over the places still free, the first of them saying
-		 * what the run is: the others must be that run, and overlap neither it nor each
-		 * other.
-		 * @param into where the places counted go, when wanted; the places are then
-		 * compared with the first, which a hash alone said they equal
+		 * What a run saves over the places still free that do not overlap each other.
+		 * @param into where those go
 		 */
-		int saving(Candidate c, @Nullable List<Long> into) {
-			long first = -1;
+		int saving(Candidate c, List<Long> into) {
 			long bodies = 0;
-			int count = 0;
 			int lastFunction = -1;
 			int lastEnd = -1;
 			for (long place : c.places) {
@@ -1845,44 +1936,37 @@ public final class WasmOutliner {
 						continue;
 					}
 				}
-				if (first < 0) {
-					first = place;
-				}
-				else if (into != null && !same(first, place)) {
-					continue;
-				}
 				Fn fn = Objects.requireNonNull(this.fns[f]);
-				int body = fn.code.get(end).end - fn.code.get(start).start;
-				Window window = Window.of(fn, start, end);
-				for (int x : window.names().taken()) {
-					body -= 1 + sizeU(x);
-				}
-				if (window.left() != Names.NONE) {
-					body -= 1 + sizeU(window.left());
-				}
-				bodies += body;
-				count++;
+				bodies += fn.locals.length <= 128 ? c.body : body(fn, start, end);
 				lastFunction = f;
 				lastEnd = end;
-				if (into != null) {
-					into.add(place);
-				}
+				into.add(place);
 			}
+			int count = into.size();
 			if (count < 2) {
 				return 0;
 			}
-			Shape shape = shape(first);
-			long cost = shape.body().length + sizeU(shape.body().length) + this.indices.moved(count);
-			Integer known = this.typeIndex.get(shape.type());
+			long cost = c.made + sizeU(c.made) + this.indices.moved(count);
+			Integer known = this.typeIndex.get(c.type);
 			if (known == null) {
 				// The function section's entry names a type past the ones there are.
-				cost += this.added.contains(shape.type()) ? 2 : 2 + WasmCodeModel.encodeFuncType(shape.type()).length;
+				cost += this.added.contains(c.type) ? 2 : 2 + WasmCodeModel.encodeFuncType(c.type).length;
 			}
 			else {
 				cost += sizeU(known);
 			}
 			long saving = bodies - (long) count * (1 + this.indices.bytes(count)) - cost;
 			return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, saving));
+		}
+
+		// The bytes of a window beside the reads and the store its place has.
+		private static int body(Fn fn, int start, int end) {
+			int body = fn.code.get(end).end - fn.code.get(start).start;
+			Window window = Window.of(fn, start, end);
+			for (int x : window.names().taken()) {
+				body -= 1 + sizeU(x);
+			}
+			return window.left() == Names.NONE ? body : body - 1 - sizeU(window.left());
 		}
 
 		Made take(List<Long> places, int saving) {
@@ -1971,49 +2055,57 @@ public final class WasmOutliner {
 			return slot < MAX_PARAMS ? inputs + slot : own + slot - MAX_PARAMS;
 		}
 
-		// Whether two windows are one run: the functions they would become are the same.
-		private boolean same(long a, long b) {
-			if (placeEnd(a) - placeStart(a) != placeEnd(b) - placeStart(b)) {
-				return false;
-			}
-			Shape x = shape(a);
-			Shape y = shape(b);
-			return Arrays.equals(x.body(), y.body()) && x.type().equals(y.type());
+		// The places that are one run with the first of them: the functions they would
+		// become are the same.
+		long[] same(List<Long> places) {
+			Shape first = shape(places.get(0));
+			return places.stream().filter(place -> {
+				Shape shape = shape(place);
+				return Arrays.equals(first.body(), shape.body()) && first.type().equals(shape.type());
+			}).mapToLong(Long::longValue).toArray();
 		}
 
 	}
 
 	// --- Small containers ---
 
-	/** How many times each key was added: open addressing over two arrays. */
-	private static final class Counts {
+	/** The windows met, by what they are: open addressing over two arrays. */
+	private static final class Found {
 
-		private long[] keys = new long[1 << 16];
+		private long[] keys = new long[1 << 10];
 
-		private int[] values = new int[1 << 16];
+		private @Nullable Places[] places = new Places[1 << 10];
 
 		private int size;
 
-		void add(long key) {
+		Places of(long key, int body, int inputs) {
 			if (this.size * 2 >= this.keys.length) {
 				grow();
 			}
-			int slot = slot(this.keys, key);
-			if (this.keys[slot] == 0) {
+			int slot = slot(key);
+			Places known = this.places[slot];
+			if (known == null) {
+				known = new Places(body, inputs);
 				this.keys[slot] = key;
+				this.places[slot] = known;
 				this.size++;
 			}
-			this.values[slot]++;
+			return known;
 		}
 
-		int get(long key) {
-			return this.values[slot(this.keys, key)];
+		void addAll(Found others) {
+			for (int i = 0; i < others.keys.length; i++) {
+				Places more = others.places[i];
+				if (more != null) {
+					of(others.keys[i], more.body, more.inputs).addAll(more);
+				}
+			}
 		}
 
-		private static int slot(long[] keys, long key) {
-			int mask = keys.length - 1;
+		private int slot(long key) {
+			int mask = this.keys.length - 1;
 			int slot = (int) (key ^ key >>> 32) & mask;
-			while (keys[slot] != 0 && keys[slot] != key) {
+			while (this.places[slot] != null && this.keys[slot] != key) {
 				slot = (slot + 1) & mask;
 			}
 			return slot;
@@ -2021,14 +2113,14 @@ public final class WasmOutliner {
 
 		private void grow() {
 			long[] oldKeys = this.keys;
-			int[] oldValues = this.values;
+			@Nullable Places[] oldPlaces = this.places;
 			this.keys = new long[oldKeys.length * 2];
-			this.values = new int[oldKeys.length * 2];
+			this.places = new Places[oldKeys.length * 2];
 			for (int i = 0; i < oldKeys.length; i++) {
-				if (oldKeys[i] != 0) {
-					int slot = slot(this.keys, oldKeys[i]);
+				if (oldPlaces[i] != null) {
+					int slot = slot(oldKeys[i]);
 					this.keys[slot] = oldKeys[i];
-					this.values[slot] = oldValues[i];
+					this.places[slot] = oldPlaces[i];
 				}
 			}
 		}
@@ -2038,9 +2130,20 @@ public final class WasmOutliner {
 	/** The places of one run's windows, in the order they were met. */
 	private static final class Places {
 
-		private long[] values = new long[4];
+		/** The bytes a window holds beyond the reads of the locals it takes. */
+		final int body;
+
+		/** The values it takes off the stack. */
+		final int inputs;
+
+		private long[] values = new long[2];
 
 		private int size;
+
+		Places(int body, int inputs) {
+			this.body = body;
+			this.inputs = inputs;
+		}
 
 		void add(long value) {
 			if (this.size == this.values.length) {

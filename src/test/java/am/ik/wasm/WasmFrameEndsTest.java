@@ -41,6 +41,17 @@ class WasmFrameEndsTest {
 		assertThat(WasmUntargetedBlocksTest.code(rewritten)).isEqualTo(left);
 	}
 
+	/** Whose stores all move at once, where a short body has each tried. */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("params")
+	void aFrameOfALongBodyTakesTheSameValues(String what, UnaryOperator<byte[]> pass, String body, String left) {
+		String front = "i32.const 1, call 0, if, i32.const 2, " + "call 0, ".repeat(5_000) + "return_call 0, end, ";
+
+		byte[] rewritten = pass.apply(WasmUntargetedBlocksTest.module(front + body));
+
+		assertThat(WasmUntargetedBlocksTest.code(rewritten)).isEqualTo(front + left);
+	}
+
 	static Stream<Arguments> ends() {
 		return Stream.of(
 				Arguments.of("a branch where control goes, and one an if ends in", ENDS,
@@ -258,6 +269,10 @@ class WasmFrameEndsTest {
 				+ "i32.eqz, if, i32.const 4, call 0, br_if 2, i32.const 6, call 0, br_if 1, i32.const 8, call 0, drop, "
 				+ "end, i32.const 4, call 0, if, local.get 1, call 0, drop, i32.const 1, local.set 1, end, end, "
 				+ "i32.const 9, call 0, drop, end, local.get 1, end";
+		String early = "block, local.get 0, call 0, local.set 1, i32.const 9, call 0, if i32, i32.const 4, call 0, "
+				+ "br_if 1, local.get 1, call 0, else, i32.const 5, call 0, local.get 1, i32.add, end, call 0, "
+				+ "local.set 1, end, i32.const 8, local.get 1, i32.add, call 0, local.get 1, i32.add, end";
+		String second = "i32.const 7, call 0, if, local.get 0, call 0, drop, end, i32.const 1, end";
 		return Stream.of(Arguments.of("a value both arms load first", PARAMS,
 				"local.get 0, call 0, local.set 1, local.get 0, if i32, local.get 1, i32.eqz, else, local.get 1, "
 						+ "i32.const 3, i32.add, end, end",
@@ -336,6 +351,19 @@ class WasmFrameEndsTest {
 				Arguments.of("nor a global something assigns, nor where a branch names the if", PARAMS, named, named),
 				Arguments.of("nor where a handler reads the local as it was", PARAMS, handler, handler),
 				Arguments.of("nor where a branch goes to a load of it", PARAMS, branch, branch),
+				Arguments.of("nor where an arm goes there before its own load, beside one", PARAMS,
+						"local.get 0, call 0, local.set 1, local.get 0, if, local.get 1, call 0, drop, end, " + early,
+						"local.get 0, call 0, local.get 0, if (i32), call 0, drop, else, drop, end, " + early),
+				Arguments.of("nor the second of two the frames take in the order of the stores", PARAMS,
+						"local.get 0, call 0, local.set 1, i32.const 5, call 0, local.set 0, i32.const 6, call 0, if, "
+								+ "local.get 1, call 0, drop, end, " + second,
+						"local.get 0, call 0, i32.const 5, call 0, local.set 0, i32.const 6, call 0, if (i32), call 0, "
+								+ "drop, else, drop, end, " + second),
+				Arguments.of("nor one an arm loads between another store and its frame", PARAMS,
+						"local.get 0, call 0, local.set 1, i32.const 9, call 0, if, i32.const 5, call 0, local.set 0, "
+								+ "local.get 1, call 0, if, local.get 0, call 0, drop, end, end, i32.const 1, end",
+						"local.get 0, call 0, local.set 1, i32.const 9, call 0, if, i32.const 5, call 0, local.get 1, "
+								+ "call 0, if (i32), call 0, drop, else, drop, end, end, i32.const 1, end"),
 				Arguments.of("nor where that takes a type of more bytes", PARAMS, stored + behind,
 						(stored + behind).replace(" 2", " 1")),
 				Arguments.of("a type for two frames", PARAMS, stored + stored + "i32.add, " + behind,

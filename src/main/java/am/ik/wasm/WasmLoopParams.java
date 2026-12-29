@@ -40,9 +40,13 @@ final class WasmLoopParams {
 
 	private final Map<FuncType, Integer> saved = new LinkedHashMap<>();
 
+	/** How often the body loads each local. */
+	private final int[] loads;
+
 	private WasmLoopParams(WasmBodyTree tree, Function<FuncType, @Nullable Integer> types) {
 		this.tree = tree;
 		this.types = types;
+		this.loads = WasmFrameStores.loads(tree);
 	}
 
 	/**
@@ -108,6 +112,7 @@ final class WasmLoopParams {
 			}
 			else {
 				way.nodes().add(way.at(), Node.of(Instruction.GET_LOCAL, local));
+				this.loads[local]++;
 			}
 		}
 		loop.body.add(0, Node.of(Instruction.SET_LOCAL, local));
@@ -118,7 +123,7 @@ final class WasmLoopParams {
 	private int saves(Frame loop, List<Way> ways, int local) {
 		int storing = (int) ways.stream().filter(way -> way.stores().containsKey(local)).count();
 		int inside = WasmFrameStores.loads(loop.body, local);
-		int all = WasmFrameStores.loads(this.tree.root.body, local);
+		int all = this.loads[local];
 		ValType type = this.tree.locals.get(local);
 		if (type.isRef() && !type.nullable() && (storing < ways.size() || inside < all)) {
 			// Validation asks for a store in front of a load behind the loop, which one
@@ -126,7 +131,7 @@ final class WasmLoopParams {
 			return 0;
 		}
 		int accesses = storing - (ways.size() - storing) - 1;
-		if (WasmFrameStores.first(loop.body, local, loop)) {
+		if (WasmFrameStores.first(loop.body, local, loop) >= 0) {
 			accesses += all == 1 ? 2 : 1;
 		}
 		return accesses * (local < 128 ? 2 : 3);

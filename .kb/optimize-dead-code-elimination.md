@@ -1990,6 +1990,13 @@ first; a module with a table comes back as it is.
   were `%POSITION-RUNTIME`'s under `String.indexOf(char)`, a quarter of a warm request's 47 K
   `%JAVA-STRING-HASH`'s (neither since 2026-12-15: [java-frontend.md](java-frontend.md), "The
   string model"). The pass itself takes 4 to 9 s on a 4 MB module.
+- **Its CPU** (2026-12-30): most windows stand once, and looking at each was most of it. `Stretches`
+  counts the stretches of 2, 4 and 8 instructions up to two in two bit tables, a run's instructions
+  being the same in all its places but for the locals and the labels out of it, and no window reaches
+  over a stretch that stands once. What is left is collected in one walk per range (rest-controller's
+  Worker: 551 K runs at most, 1.05 M places, some 50 MB), a run's bytes and type are read once and its
+  places compared with the first only where it is taken; what the runs save is weighed on threads. The
+  ci-spec corpus at the default level, warm on a JVM, CPU / wall: 36.2 / 15.9 -> 25 / 5.9 s.
 - **Rejected, each measured on rest-controller** (saving 651,253 B with the decoder outlined):
   no run calling a whole function 381,432; none calling a `WasmBracketedCalls` function 558,680
   (the first request's made calls 6.0 M -> 3.3 M); none calling a function an earlier round
@@ -2770,7 +2777,11 @@ type the module does not have; rounds until none is. What the source does not sa
   A round looks only at the functions a body or a call of which changed, and the last at all: 16 s
   looking at all in each. The orders of a round are weighed one by one and made together, one the
   bodies refused not again at the same cost: 30 s of CPU for 77 on the ci-spec corpus at `size`, whose
-  bodies are long, 121 B larger there; nothing on the Worker's.
+  bodies are long, 121 B larger there; nothing on the Worker's. A function may be called from
+  everywhere, so a round's orders are weighed a body at a time on threads, and the body one order alone
+  changes is kept as it was weighed (2026-12-30, the corpus at the default level, warm on a JVM, CPU /
+  wall 22 / 10.2 -> 16 / 3.7 s). Remembering the weighed bodies from round to round saves nothing: 43 KB
+  of 14.3 MB come again.
 
 What each is worth, bytes the Worker grows by without it (2026-12-24):
 
@@ -2865,6 +2876,18 @@ What the source does not say:
   2026-12-24: 0.05 to 0.10 % of a Worker, 65 to 70 % of the frames `eqref -> eqref`.
 - **Its CPU**, one thread, the least of 12: hello-clack 210 -> 391 ms at `size`, 476 -> 898 at the default
   level, most of it the sink and the ends over more bodies (the loops themselves 40 and 70).
+- **In a long body the stores that pay move at once** (2026-12-30; `LONG`, 10,000 bytes). Each store is
+  tried, the body written and shortened for it, which is as many times the body as it has such stores: CPU
+  a byte 0.6 us in bodies of 3 to 10 KB, 4.8 in those of 10 to 30. In a long one `WasmLocalFlow.live` says
+  which pay: of what an arm loads first nothing else reads the value (`readBeside`: behind the load, or
+  where what stands in front of it leaves for or throws to). A round that makes the body no shorter is
+  the last, so **no two of one round may be in each other's way** (`Entry.beside`): two values the frames
+  take in the order of the stores, and one an arm loads between another store of the arm and that one's
+  frame. The corpus at the default level, warm on a JVM, CPU / wall 22.6 / 18.7 -> 8.3 / 1.1 s, the bytes
+  the same at both levels. Of every body at once instead, whole modules: spring-di 1 B larger at `size` and
+  2 smaller at the default level, rest-controller's Worker 4 larger, the corpus at `size` 37 smaller; the
+  CPU the same. Not made: what the shortenings come to depends on the order they run in, and a short body
+  can have each tried. Nor the stores the loads alone do not show to pay: 39 B of the corpus.
 - Not made, measured on hello-clack at `size` / the default level: the instructions behind the values both
   ways have in common, over a condition that only computes 185 / 1,637 B, over any 484 / 895; a local the
   condition assigns otherwise, 51 sites; `local.get X; ref.test T; if local.get X; ref.cast T` as a
@@ -2873,7 +2896,7 @@ What the source does not say:
   stored behind it, 4 / 404 (spring-di 48). A store under values the code between pushes: 135 B of
   spring-boot-webmvc's Worker.
 
-Pins: `WasmFrameEndsTest#params`, `WasmTreeShakerCorpusTest`.
+Pins: `WasmFrameEndsTest#params` (each in a short and in a long body), `WasmTreeShakerCorpusTest`.
 
 ### The arms of a dispatch, a table of functions (`--optimize=size`)
 `am.ik.wasm.WasmTabledArms.table`, in `shakeCore` at the size levels, behind
@@ -3493,6 +3516,34 @@ still imports. The memory import is kept verbatim with every other non-function 
 **An export nothing aliases is a root for nothing**: a served core exported `run` and
 `__ronto_alloc`, a `--no-gc` component's `__ronto_alloc*`; component mode exports what the wrapper
 names and no more.
+
+### What the passes cost on a large module
+The ci-spec corpus (17,573 functions) at the default level by the native binary, 4 processors,
+`-Xmx2g`, marks around the steps of `shakeCore`, 2026-12-30 beside other work (15,135,552 -> 5,070,014 B,
+109 CPU s of the run's 203, the collector's not counted):
+
+| step | CPU s | bytes |
+| --- | ---: | ---: |
+| what every call of a function does (`WasmCallSites`) | 23.2 | 148,886 |
+| the runs of the cold code and of the misses (`WasmOutliner`) | 19.5 | 2,281,909 |
+| the type tests' fold (`WasmRefTypeFolder`), one thread: [wasm-ref-type-fold.md](wasm-ref-type-fold.md) | 16.9 | 1,067,780 |
+| a value a frame takes (`WasmFrameParams`) | 9.9 | 123,954 |
+| the ends of the frames, both times (`WasmFrameEnds`) | 9.9 | 352,104 |
+| what is computed once (`WasmValuesOnce`, `WasmFieldsOnce`) | 4.9 | 614,655 |
+| the other 30 steps, 2.5 at the most | 24.4 | 5,476,250 |
+
+- **A pass's work grows with a body, not with its square**: the corpus has bodies past 30 KB. What did
+  not was work done again for each of a body's stores or frames: the stores a frame takes ("A value a
+  frame takes"), and the ends of an `if` that leaves, whose arm and all behind it were copied in front of
+  the first test (`WasmFrameEnds.leavingTail`). CPU a byte by the size of the body tells: from 300 B to
+  past 30 KB it now stays within 2.4 times for each of these passes.
+- **A thread takes eight functions at a time** (`WasmParallel.forEach`), whichever thread is free: a
+  program's long functions stand together, and of eight contiguous ranges the one that held them took
+  most of a step's wall (`WasmParallelTest#aThreadThatIsDoneTakesTheItemsBehindALongOne`). What gathers
+  in the order of the functions has a range each (`forRanges`).
+- **Kept though dear for what it saves**: what every call of a function does, 6.4 KB a CPU second where a
+  value a frame takes saves 12.5, the ends of the frames 36, the outliner 117 and what is computed once
+  126. The module's bytes come before the compile's time.
 
 ## What an external optimizer still finds, and what it is made of
 

@@ -753,27 +753,24 @@ public final class WasmFrameEnds {
 		// The same for an if whose arm leaves, and what follows it in the frame: both
 		// leave with the same instructions, or the arm goes where the frame's end is.
 		private void leavingTail(Frame frame, List<Node> nodes, int i, Frame test) {
-			List<Node> arm = new ArrayList<>(test.body);
-			List<Node> rest = new ArrayList<>(nodes.subList(i + 1, nodes.size()));
-			for (Node node : rest) {
-				if (node.before == WasmBodyTree.UNREACHABLE || node.least < test.base) {
+			Node last = test.body.get(test.body.size() - 1);
+			@Nullable Frame end = frame.end();
+			boolean over = !nodes.get(nodes.size() - 1).transfers();
+			if (over ? end == null || !last.leavesFor(end) || test.base != frame.base : !last.transfers()) {
+				return;
+			}
+			for (int k = i + 1; k < nodes.size(); k++) {
+				if (nodes.get(k).before == WasmBodyTree.UNREACHABLE || nodes.get(k).least < test.base) {
 					return;
 				}
 			}
-			Node last = arm.get(arm.size() - 1);
-			@Nullable Frame end = frame.end();
-			boolean over = !rest.get(rest.size() - 1).transfers();
+			List<Node> arm = new ArrayList<>(test.body);
+			List<Node> rest = new ArrayList<>(nodes.subList(i + 1, nodes.size()));
 			// The else, less the branch that goes.
 			int cost = 1;
 			if (over) {
-				if (end == null || !last.leavesFor(end) || test.base != frame.base) {
-					return;
-				}
 				arm.remove(arm.size() - 1);
 				cost -= end == this.tree.root ? 1 : 2;
-			}
-			else if (!last.transfers()) {
-				return;
 			}
 			List<Node> moved = tail(test, arm, rest, frame, cost);
 			if (moved != null) {

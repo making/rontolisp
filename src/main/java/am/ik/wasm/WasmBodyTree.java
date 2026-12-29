@@ -250,15 +250,16 @@ final class WasmBodyTree {
 	/** The types of the parameters and the locals behind them. */
 	final List<ValType> locals;
 
-	private final byte[] entry;
+	/** The instructions as the entry has them. */
+	final List<Instr> code;
 
-	private final int code;
+	private final byte[] entry;
 
 	private final TypeSection types;
 
 	private final int[] functionTypes;
 
-	private WasmBodyTree(byte[] entry, int code, Frame root, List<ValType> locals, TypeSection types,
+	private WasmBodyTree(byte[] entry, List<Instr> code, Frame root, List<ValType> locals, TypeSection types,
 			int[] functionTypes) {
 		this.entry = entry;
 		this.code = code;
@@ -332,7 +333,7 @@ final class WasmBodyTree {
 		}
 		List<ValType> locals = new ArrayList<>(type.params());
 		locals.addAll(body.locals());
-		return new WasmBodyTree(entry, code.get(0).start, root, locals, types, functionTypes);
+		return new WasmBodyTree(entry, code, root, locals, types, functionTypes);
 	}
 
 	/**
@@ -444,7 +445,7 @@ final class WasmBodyTree {
 	/** Writes the body: its locals as they were, then the tree. */
 	byte[] write() {
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		out.write(this.entry, 0, this.code);
+		out.write(this.entry, 0, this.code.get(0).start);
 		return write(out);
 	}
 

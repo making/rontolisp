@@ -2837,12 +2837,16 @@ class RontoLispCliTest {
 				(defun a99twice (x) (* x 2))
 				(define-compiler-macro a99twice (x) `(locally (declare (notinline a99twice)) (a99twice (+ ,x 1))))
 				(print (list (a99car '(1 2)) (a99twice 1)))
+				(defclass a99gone () ())
+				(defun a99forget () (setf (find-class 'a99gone) nil))
+				(a99forget)
+				(print (find-class 'a99gone nil))
 				""";
 		String ran = runCli("", "-e", program);
 		String dump = runCli("", "-e", program, "--dump-ir");
 		assertThat(runCli("", "-e", dump)).isEqualTo(ran)
 			.endsWith(
-					"7\n7\n(1 2)\n(16 (8 7) 8 \"rex\")\n(:E :S :SO :I)\n(\"zyc\" #(9 7 7))\n(:SEVEN 7 7 :INT)\n(1 4)\n");
+					"7\n7\n(1 2)\n(16 (8 7) 8 \"rex\")\n(:E :S :SO :I)\n(\"zyc\" #(9 7 7))\n(:SEVEN 7 7 :INT)\n(1 4)\nNIL\n");
 		assertThat(dump).contains("(PROGN (PRINT 7) (PRINT 7))").contains("STABLE-SORT");
 		// (A slot a built-in class declares too, a metaobject's name, is no place of
 		// that class: lowered, the write went to its index there.)
@@ -2869,8 +2873,10 @@ class RontoLispCliTest {
 		// fdefinition gives a function -- stored through a temporary, a compile of the
 		// dump took a call of the name for one of an undefined function -- and the
 		// notinline a compiler macro declares around the call it expands into, which a
-		// consumer holding the compiler macro expands no further.
+		// consumer holding the compiler macro expands no further. Whether a name has a
+		// class to forget is the program's to say.
 		assertThat(dump).contains("(SETF (FDEFINITION 'A99CAR) (FDEFINITION 'CAR))")
+			.contains("(SETF (FIND-CLASS 'A99GONE) NIL)")
 			.contains("(LOCALLY (DECLARE (NOTINLINE A99TWICE)) (A99TWICE (+ 1 1)))");
 		// An argument is an ELEMENT, never a form: the parameter named after the time
 		// macro stays the variable, not a time call in the head position of the argument

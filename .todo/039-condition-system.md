@@ -14,6 +14,10 @@ on wasm) and probes against SBCL 2.2.9. In the order of what a program meets:
   well make the sites smaller. Measure the Workers' raw size first.
 - **`assert` without places offers no `continue` restart**, and none reads its `:datum` argument as a
   condition type (`(assert x () 'type-error)` signals a `simple-error`): `assert.3`/`.3a`/`.7`-`.9`.
+- **What a code walker makes of `check-type`, `assert`, `ccase` and `ctypecase` has no `store-value` restart**
+  (2026-12-30, on every backend): `macroexpand-1` answers the expansion outside restart mode
+  (`LispMacroExpander.expandForWalker`), so inside iterate's `iter` the handler finds no restart. A form
+  `foldNativeExpansion` turns back, with the place as code, would keep it as `%handler-bind` keeps a handler.
 - **A restart is not associated with a condition**: `with-condition-restarts` does not exist (21 rows,
   most of them the second argument of `abort`, `continue`, `muffle-warning`, `store-value`,
   `use-value`), `restart-case` around a call of `error`, `signal`, `warn` or `cerror` associates nothing

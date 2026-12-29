@@ -2827,6 +2827,10 @@
 (defun %eval-row-%restart-bind (args env)
   `(restart-bind ,(%eval-walked-names args) ,(car (last args))))
 
+(defun %eval-row-%setf (args env)
+  (let ((parts (reverse args)))
+    `(setf (,(cadr (car args)) ,@(cdr (reverse (cdr parts)))) ,(car parts))))
+
 (defun %eval-row-%defun (args env)
   `(defun ,(cadr (car args)) ,@(cdr (cadr (cadr args)))))
 

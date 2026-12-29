@@ -782,12 +782,20 @@ so the expansion must run on every backend, and must be READABLE: `%block` and `
 A form a scan of the program finds by its name expands to an internal form `foldNativeExpansion` turns
 back: `(%handler-case form 'type #'(lambda ...)...)`, `(%handler-bind 'type handler... form)`,
 `(%restart-case form 'name #'(lambda ...) :report r...)`, `(%restart-bind 'name function... form)`,
-`(%defun 'name #'(lambda ...))`, `(%definition 'form)` for the `QUOTED_DEFINERS` (their grammar a
-walker cannot read). Interpreter folds in `rareOperatorExpansion`; compile path in `UserMacroExpander`
+`(%setf 'accessor argument... value)`, `(%defun 'name #'(lambda ...))`, `(%definition 'form)` for the
+`QUOTED_DEFINERS` (their grammar a walker cannot read). Interpreter folds in `rareOperatorExpansion`; compile path in `UserMacroExpander`
 right after a user macro expands (the only producer), so no surface scan ever sees the internal head.
 Until 2026-12-30 a walked `handler-bind`, `restart-case` or `restart-bind` answered its lowering, which
 the restart-mode gate (`.kb/error-handling.md`) does not see: no handler ran and `%RUN-HANDLERS` was
-undefined; and the type of a walked `deftype` or `define-condition` was unknown. CL's own
+undefined; and the type of a walked `deftype` or `define-condition` was unknown.
+**`%setf` stands for every one-pair `setf` the expansion refuses to make without the program**
+(`CONTEXT_FREE`, or `setf does not support place`): a slot by a literal name (its index is the class
+table's), `get` and the other places a definition writes, an element a string may hold, `(setf (fdefinition
+'name) ...)`. A place of the program's own expanders and macros is expanded instead
+([user-setf-places.md](user-setf-places.md)). Until 2026-12-30 iterate's walk of `(setf (slot-value o 'n) v)`,
+and of a `push` or `incf` of it, signalled `The slot N is missing`, and `(setf (get ...) v)` stopped the
+compile. `--no-wasi --optimize=size`, stores into arrays, tables and accessors inside `iter`: 288,226 /
+156,766 -> 288,292 / 156,810 (`aref` and `elt` have the string arm the native form has). CL's own
 `handler-case` expansion (`handler-bind` + a cross-lambda `go`) was rejected: a `handler-bind` puts the
 whole program in restart mode and the `go` forces EH mode on WASM. The compiled `eval` folds them in
 rows of its table (`%eval-row-%handler-case`, ...), carried where the program's data spells the

@@ -293,43 +293,57 @@ final class WasmColdCode {
 
 		// The index of the first node of an arm from which no path leaves the arm.
 		private int ending(List<Node> nodes, int depth) {
-			List<Exit> exits = nodes.stream().map(node -> exit(node, depth)).toList();
+			// A branch names the frames around it, all of which are to have their depth.
+			for (Node node : nodes) {
+				if (node.frame != null) {
+					exit(node.frame, depth);
+				}
+			}
 			int at = 0;
-			while (at < nodes.size() && exits.get(at).falls()) {
+			while (at < nodes.size() && falls(nodes.get(at), depth)) {
 				at++;
 			}
-			if (at == nodes.size() || exits.get(at).outermost() <= depth) {
+			if (at == nodes.size() || outermost(nodes.get(at), depth) <= depth) {
 				return nodes.size();
 			}
-			while (at > 0 && exits.get(at - 1).outermost() > depth) {
+			while (at > 0 && outermost(nodes.get(at - 1), depth) > depth) {
 				at--;
 			}
 			return at;
 		}
 
-		// How control leaves a node of an arm of the frame at a depth.
-		private Exit exit(Node node, int depth) {
-			Frame frame = node.frame;
-			if (frame != null) {
-				Exit known = this.exits.get(frame);
-				if (known == null) {
-					known = exit(frame, depth + 1);
-					this.exits.put(frame, known);
-				}
-				return known;
+		// Whether control comes to what stands behind a node of an arm of the frame at a
+		// depth.
+		private boolean falls(Node node, int depth) {
+			if (node.frame != null) {
+				return exit(node.frame, depth).falls();
 			}
-			if (node.is(Instruction.CALL) || node.is(Instruction.RETURN_CALL)) {
-				boolean returns = !this.never.get((int) node.in.a);
-				return new Exit(returns && node.is(Instruction.CALL),
-						returns && !node.is(Instruction.CALL) ? 0 : Integer.MAX_VALUE);
-			}
-			if (node.is(Instruction.RETURN_CALL_REF) || node.is(Instruction.RETURN_CALL_INDIRECT)) {
-				return new Exit(false, 0);
-			}
-			return new Exit(!node.transfers(), outermost(node.targets));
+			return switch (node.in.op) {
+				case Instruction.CALL -> !this.never.get((int) node.in.a);
+				case Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF, Instruction.RETURN_CALL_INDIRECT -> false;
+				default -> !node.transfers();
+			};
 		}
 
-		private Exit exit(Frame frame, int depth) {
+		// The depth of the outermost frame a node may go to instead.
+		private int outermost(Node node, int depth) {
+			if (node.frame != null) {
+				return exit(node.frame, depth).outermost();
+			}
+			return switch (node.in.op) {
+				case Instruction.RETURN_CALL -> this.never.get((int) node.in.a) ? Integer.MAX_VALUE : 0;
+				case Instruction.RETURN_CALL_REF, Instruction.RETURN_CALL_INDIRECT -> 0;
+				default -> outermost(node.targets);
+			};
+		}
+
+		// How control leaves a frame in an arm of the frame at a depth.
+		private Exit exit(Frame frame, int around) {
+			Exit known = this.exits.get(frame);
+			if (known != null) {
+				return known;
+			}
+			int depth = around + 1;
 			this.depths.put(frame, depth);
 			for (Frame landing : frame.landings) {
 				this.catches.merge(landing, 1, Integer::sum);
@@ -339,16 +353,23 @@ final class WasmColdCode {
 					|| frame.op != Instruction.LOOP && frame.uses > 0;
 			for (List<Node> arm : frame.arms()) {
 				for (Node node : arm) {
-					outermost = Math.min(outermost, exit(node, depth).outermost());
+					outermost = Math.min(outermost, outermost(node, depth));
 				}
 				falls |= through(arm, depth);
 			}
-			return new Exit(falls, outermost);
+			Exit exit = new Exit(falls, outermost);
+			this.exits.put(frame, exit);
+			return exit;
 		}
 
 		// Whether control comes to the end of an arm of the frame at a depth.
 		private boolean through(List<Node> arm, int depth) {
-			return arm.stream().allMatch(node -> exit(node, depth).falls());
+			for (Node node : arm) {
+				if (!falls(node, depth)) {
+					return false;
+				}
+			}
+			return true;
 		}
 
 		// Follows the ways through an arm: given the best one that comes to its start, it

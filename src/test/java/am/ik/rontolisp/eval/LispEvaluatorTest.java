@@ -8799,8 +8799,8 @@ class LispEvaluatorTest {
 		// inline, and return/prog are CL macros the evaluator runs natively. SBCL 2.2.9.
 		// handler-case, what else establishes handlers and restarts, and the definers
 		// expand to forms a walker reads as code (or, past defun, as data) and that fold
-		// back to the native form. A type a program can define a subtype of is asked for
-		// where the test runs.
+		// back to the native form, as does a setf only the program explains. A type a
+		// program can define a subtype of is asked for where the test runs.
 		assertThat(eval("""
 				(list (macro-function 'typep) (macro-function 'format) (macro-function 'declare)
 				      (multiple-value-list (macroexpand-1 '(typep 1 x)))
@@ -8813,6 +8813,8 @@ class LispEvaluatorTest {
 				      (macroexpand-1 '(restart-case (f) (r (x) :report "R" x) (s ())))
 				      (macroexpand-1 '(defun (setf f) (v x) "d" (declare (ignore x)) v))
 				      (macroexpand-1 '(defvar *v* 1))
+				      (macroexpand-1 '(setf a 1 (slot-value o 'n) 2))
+				      (macroexpand-1 '(setf (slot-value o 'n) 2))
 				      (macroexpand-1 '(typecase x (error 1) (integer 2))))
 				""").print()).isEqualTo("(NIL NIL NIL ((TYPEP 1 X) NIL) ((RETURN-FROM NIL 1) T)"
 				+ " ((BLOCK NIL (LET (A) (TAGBODY (RETURN A)))) T) (#'(LAMBDA (X) X) T)"
@@ -8822,6 +8824,7 @@ class LispEvaluatorTest {
 				+ " (%RESTART-CASE (F) 'R #'(LAMBDA (X) X) :REPORT \"R\" 'S #'(LAMBDA NIL))"
 				+ " (%DEFUN '(SETF F) #'(LAMBDA (V X) \"d\" (DECLARE (IGNORE X)) (BLOCK F V)))"
 				+ " (%DEFINITION '(DEFVAR *V* 1))"
+				+ " (PROGN (SETF A 1) (SETF (SLOT-VALUE O 'N) 2)) (%SETF 'SLOT-VALUE O 'N 2)"
 				+ " (LET ((|__typecase| X)) (COND ((TYPEP |__typecase| 'ERROR) 1) ((INTEGERP |__typecase|) 2))))");
 	}
 
