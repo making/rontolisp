@@ -13336,6 +13336,7 @@ public final class LispEvaluator {
 				ensureUiopTypesFor(cons);
 				return LispMacroExpander.expandCheckType(cons, this.closRegistry, true, this.restartRuntimeLoaded);
 			case LispNames.ASSERT:
+				refuseMisshapen(cons);
 				return LispMacroExpander.expandAssert(cons, this.restartRuntimeLoaded);
 			case LispNames.DECLARE:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDeclare);
@@ -13386,12 +13387,12 @@ public final class LispEvaluator {
 			case LispNames.FLET:
 				return expandedPerSite(cons, () -> {
 					refuseMisshapen(cons);
-					return LispMacroExpander.expandFlet(preExpandLocalMacros(cons, env));
+					return LispMacroExpander.expandFlet(preExpandLocalMacros(cons, env), this::isUserMacro);
 				});
 			case LispNames.LABELS:
 				return expandedPerSite(cons, () -> {
 					refuseMisshapen(cons);
-					return LispMacroExpander.expandLabels(preExpandLocalMacros(cons, env));
+					return LispMacroExpander.expandLabels(preExpandLocalMacros(cons, env), this::isUserMacro);
 				});
 			case LispNames.MULTIPLE_VALUE_BIND:
 				return multipleValueConsumerExpansion(cons, env, LispMacroExpander::expandMultipleValueBind);
@@ -13886,7 +13887,8 @@ public final class LispEvaluator {
 
 	private static LispEvalException malformed(MacroCallShapes.Problem problem) {
 		if (problem.datum() instanceof LispVal datum) {
-			return OperandTypeException.ofElement(datum, OperandTypes.Kind.LIST);
+			return OperandTypeException.ofElement(datum,
+					OperandTypes.Kind.named(Objects.requireNonNull(problem.expected())));
 		}
 		return ClosRegistry.SIMPLE_ERROR_CLASS_NAME.equals(problem.className()) ? new LispEvalException(problem.text())
 				: LispEvalException.ofClass(problem.className(), problem.text());
@@ -16505,25 +16507,20 @@ public final class LispEvaluator {
 	 * @return the accessor name symbol
 	 */
 	private LispVal registerDefsetf(LispCons cons, Environment env) {
-		List<LispVal> parts = cons.toList();
 		refuseMisshapen(cons);
-		if (parts.size() < 3 || !(parts.get(1) instanceof LispSymbol nameSym)) {
-			throw new LispEvalException(LispNames.DEFSETF + " expects an accessor name: " + cons.print());
-		}
-		if (parts.get(2) instanceof LispSymbol updateSym) {
+		List<LispVal> parts = cons.toList();
+		LispSymbol name = (LispSymbol) parts.get(1);
+		if (parts.get(2) instanceof LispSymbol || parts.get(2) instanceof LispTrue) {
 			// Short form: (setf (access a...) v) -> (update a... v).
-			putSetfExpander(nameSym, new DefsetfShort(updateSym.name()));
-			return nameSym;
+			putSetfExpander(name, new DefsetfShort(
+					parts.get(2) instanceof LispSymbol update ? update.name() : LispTrue.INSTANCE.print()));
+			return name;
 		}
-		if (parts.size() >= 5 && (parts.get(2) instanceof LispCons || parts.get(2) instanceof LispNil)
-				&& (parts.get(3) instanceof LispCons || parts.get(3) instanceof LispNil)) {
-			List<LispVal> argParams = parts.get(2) instanceof LispCons c ? c.toList() : List.of();
-			List<LispVal> storeParams = parts.get(3) instanceof LispCons c ? c.toList() : List.of();
-			putSetfExpander(nameSym,
-					new DefsetfLong(argParams, storeParams, new ArrayList<>(parts.subList(4, parts.size())), env));
-			return nameSym;
-		}
-		throw new LispEvalException(LispNames.DEFSETF + " unsupported form: " + cons.print());
+		List<LispVal> argParams = parts.get(2) instanceof LispCons c ? c.toList() : List.of();
+		List<LispVal> storeParams = parts.get(3) instanceof LispCons c ? c.toList() : List.of();
+		putSetfExpander(name,
+				new DefsetfLong(argParams, storeParams, new ArrayList<>(parts.subList(4, parts.size())), env));
+		return name;
 	}
 
 	/**
@@ -17289,6 +17286,7 @@ public final class LispEvaluator {
 	private LispVal expandSymbolMacrolet(LispCons cons, Environment env,
 			java.util.function.Function<LispCons, LispVal> substitution) {
 		return expandedPerSite(cons, () -> {
+			refuseMisshapen(cons);
 			LispVal walked = expandAllAtSite(cons, env);
 			// A walk that substituted the names itself (an expansion that is a user setf
 			// place) answered the progn they became.
@@ -17522,7 +17520,7 @@ public final class LispEvaluator {
 			throw CellErrorException.undefinedFunction(designator.print());
 		}
 		throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-				LispNames.FUNCTION + " expects a function name or lambda expression, got " + designator.print());
+				Objects.requireNonNull(LambdaLists.functionProblem(designator)));
 	}
 
 	/**
@@ -19831,12 +19829,9 @@ public final class LispEvaluator {
 		List<String> pushed = new java.util.ArrayList<>(symbols.size());
 		try {
 			for (int i = 0; i < symbols.size(); i++) {
-				if (!(symbols.get(i) instanceof LispSymbol sym)) {
-					throw new LispEvalException(
-							LispNames.PROGV + " expects a list of symbols, got " + symbols.get(i).print());
-				}
-				pushBinding(sym.name(), i < values.size() ? values.get(i) : null);
-				pushed.add(sym.name());
+				String name = ((LispSymbol) symbols.get(i)).name();
+				pushBinding(name, i < values.size() ? values.get(i) : null);
+				pushed.add(name);
 			}
 			LispVal result = LispNil.INSTANCE;
 			for (int i = 3; i < parts.size(); i++) {
@@ -19853,15 +19848,16 @@ public final class LispEvaluator {
 	 * The elements of a {@code progv} list, refused as the compiled lowering refuses it
 	 * ({@code LispMacroExpander.progvChecks}): a tail that is not nil is {@code PROGV}'s
 	 * {@code LIST} type-error, and with {@code symbols} an element that is no symbol its
-	 * {@code SYMBOL} one.
+	 * {@code SYMBOL} one, the constant nil or t a {@code simple-error}.
 	 */
 	private static List<LispVal> progvListElements(LispVal value, boolean symbols) {
 		List<LispVal> out = new java.util.ArrayList<>();
 		LispVal rest = value;
 		while (rest instanceof LispCons cons) {
-			if (symbols && !(cons.car() instanceof LispSymbol || cons.car() instanceof LispNil
-					|| cons.car() instanceof LispTrue)) {
-				throw OperandTypeException.of(cons.car(), OperandTypes.Kind.SYMBOL, LispNames.PROGV);
+			if (symbols && !(cons.car() instanceof LispSymbol)) {
+				throw cons.car() instanceof LispNil || cons.car() instanceof LispTrue
+						? new LispEvalException(LispNames.PROGV + " cannot bind " + cons.car().print())
+						: OperandTypeException.of(cons.car(), OperandTypes.Kind.SYMBOL, LispNames.PROGV);
 			}
 			out.add(cons.car());
 			rest = cons.cdr();
@@ -20852,6 +20848,9 @@ public final class LispEvaluator {
 	private LambdaLists.Expanded lambdaShape(LispCons cons, @Nullable String functionName) {
 		if (!cons.isProperList()) {
 			throw OperandTypeException.dottedForm(cons);
+		}
+		if (MacroCallShapes.problem(cons) != null) {
+			throw wrongCount(cons);
 		}
 		refuseMisshapen(cons);
 		checkAwaitPlacement(cons);

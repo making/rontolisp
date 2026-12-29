@@ -393,6 +393,11 @@ final class WasmEvalRuntimeBuilder {
 	 */
 	private static void emitUndefinedOperatorReturn(WasmWriter w, int opSlot) {
 		getLocal(w, opSlot);
+		emitUndefinedOperatorReturn(w);
+	}
+
+	/** The same for the operator on the stack. */
+	private static void emitUndefinedOperatorReturn(WasmWriter w) {
 		emitNull(w);
 		w.write(Instruction.RETURN_CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
@@ -485,11 +490,12 @@ final class WasmEvalRuntimeBuilder {
 	 * Emits code that resolves a function name offset against the function namespace and
 	 * returns the function value: a runtime {@code defun} binding in {@code $fenv} first,
 	 * then the compiled registry (wrapped as a closure {@code {funcId, null}});
-	 * {@code _apply}'s symbol probe reports an undefined name, or a retired one. Every
-	 * path ends in {@code return}.
+	 * {@code _apply}'s symbol probe reports an undefined name, or a retired one, and
+	 * {@link LispNames#EVAL_FUNCTION_NAMED} a string, which no name is. Every path ends
+	 * in {@code return}.
 	 */
-	private static void emitFunctionLookupReturn(WasmWriter w, int nameSlot, int offSlot, int tmpSlot, int numberSlot,
-			boolean identityHash, int funcrefFuncIndex) {
+	private static void emitFunctionLookupReturn(WasmWriter w, EvalHooks hooks, int nameSlot, int offSlot, int tmpSlot,
+			int numberSlot, boolean identityHash, int funcrefFuncIndex) {
 		w.write(Instruction.BLOCK, 0x40); // the name is undefined
 		// runtime defun binding in $fenv?
 		emitEnvLookup(w, offSlot, () -> emitGetGlobalFenv(w), tmpSlot);
@@ -523,7 +529,13 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.BR_ON_NULL, 0);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
-		emitUndefinedOperatorReturn(w, nameSlot);
+		if (hooks.carries(LispNames.EVAL_FUNCTION_NAMED)) {
+			hooks.emitCall(w, LispNames.EVAL_FUNCTION_NAMED, nameSlot);
+			emitUndefinedOperatorReturn(w);
+		}
+		else {
+			emitUndefinedOperatorReturn(w, nameSlot);
+		}
 	}
 
 	/**
@@ -1166,7 +1178,7 @@ final class WasmEvalRuntimeBuilder {
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 		}
-		emitFunctionLookupReturn(w, ACC, OFF, TMP, ADDR, identityHash, funcrefFuncIndex);
+		emitFunctionLookupReturn(w, hooks, ACC, OFF, TMP, ADDR, identityHash, funcrefFuncIndex);
 		w.write(Instruction.END);
 		if (hooks.localFunctions()) {
 			// #'nil of a local function named nil.

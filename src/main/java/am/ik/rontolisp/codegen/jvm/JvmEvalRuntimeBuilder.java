@@ -738,8 +738,9 @@ final class JvmEvalRuntimeBuilder {
 	 * namespace and returns the function value: a runtime {@code defun} binding in
 	 * {@code _fenv} first, then the compiled function registry (wrapped as a closure
 	 * {@code Object[]{Integer funcId}}); {@code _apply}'s symbol probe reports an
-	 * undefined name, or a retired one, under its original spelling. Every path ends in
-	 * {@code areturn} or a throw; clobbers {@code tmpSlot} and {@code spellingSlot}.
+	 * undefined name, or a retired one, under its original spelling, and
+	 * {@link LispNames#EVAL_FUNCTION_NAMED} a string, which no name is. Every path ends
+	 * in {@code areturn} or a throw; clobbers {@code tmpSlot} and {@code spellingSlot}.
 	 */
 	private void emitFunctionLookupReturn(MethodCode a, int nameSlot, int tmpSlot, int spellingSlot) {
 		MethodRefEntry toLowerCase = stringCaseRef("toLowerCase");
@@ -775,7 +776,12 @@ final class JvmEvalRuntimeBuilder {
 		a.astore(nameSlot);
 		emitFunctionProbeReturn(a, nameSlot, tmpSlot, realMiss);
 		a.labelBinding(realMiss);
-		a.aload(spellingSlot);
+		if (carries(LispNames.EVAL_FUNCTION_NAMED)) {
+			callRegistered(a, LispNames.EVAL_FUNCTION_NAMED, tmpSlot, spellingSlot);
+		}
+		else {
+			a.aload(spellingSlot);
+		}
 		a.aconst_null();
 		a.invokestatic(this.k.applyRef());
 		a.areturn();

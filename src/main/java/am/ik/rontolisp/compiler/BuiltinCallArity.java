@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -282,7 +283,8 @@ public final class BuiltinCallArity {
 	 * {@code open}, which reads it when it runs. A tail that repeats a keyword is
 	 * replaced by the call it reduces to ({@link LispMacroExpander#leftmostKeywords}). A
 	 * macro or special form with a count {@link MacroCallShapes} rules out evaluates
-	 * nothing before the signal.
+	 * nothing before the signal, and so does a {@code function} of neither a name nor a
+	 * lambda expression.
 	 * @param call the call, a proper list headed by a symbol
 	 * @return the replacement form, or {@code null} when the count and the tail fit
 	 */
@@ -293,6 +295,9 @@ public final class BuiltinCallArity {
 		Shape shape = SHAPES.get(head.name());
 		if (shape == null) {
 			String problem = MacroCallShapes.problem(call);
+			if (problem == null && LispNames.FUNCTION.equals(head.name())) {
+				problem = LambdaLists.functionProblem(((LispCons) call.cdr()).car());
+			}
 			return problem == null ? null : LispMacroExpander.programErrorForm(call, problem);
 		}
 		List<LispVal> args = new ArrayList<>();

@@ -1955,6 +1955,7 @@ same condition with the same text** (wasm-GC: in EH mode).
 | `(string 5)`, `(string-upcase 5)`, `(string= 5 "a")`, `(string< "a" 5)`, the trims' string | `OP: The value 5 is not of type (OR STRING SYMBOL CHARACTER)` |
 | `(string-trim 5 "a")`, `(string-left-trim #\a "a")` (the bag) | `OP: The value 5 is not of type SEQUENCE` |
 | `(progv 5 nil)`, `(progv '(a . b) nil)`, `(progv nil 5)` / `(progv (list 5) nil)` | `PROGV: ... LIST` / `PROGV: ... SYMBOL`, before anything is bound |
+| `(progv '(nil) '(1))`, of `t` | `simple-error`, `PROGV cannot bind NIL`; a keyword and `pi` are bound (SBCL refuses `pi`) |
 | `(class-name 5)`, of an instance | `no-applicable-method-error`, `No applicable method: CLASS-NAME on INTEGER` |
 | `(throw 'nope 1)` with no catch of `nope` | `control-error`, `THROW: no enclosing catch for tag NOPE`, after `result` ran, before any unwinding |
 | `(ldb (byte 2 0) 'a)`, `dpb`, `mask-field`, `deposit-field` / `ldb-test` / `nth-value` / `union` / `character` | named `LOGAND` / `ASH` / `NTHCDR` / `MEMBER` / `CHARACTER` on wasm too |

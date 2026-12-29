@@ -71,7 +71,8 @@ The variable list binds the protected form's full VALUES list, nil-padded and su
 `multiple-value-bind` does; the protected form goes through `spillEscapingMvProducers`.
 - The backends' binder takes REQUIRED-ONLY variables. SBCL lowers `:no-error` through
   `multiple-value-call`, which requires exact arity; rontolisp nil-pads plain variables -- a
-  deliberate divergence, the same `multiple-value-bind` makes.
+  deliberate divergence, the same `multiple-value-bind` makes. The compiled `_eval` applies a function
+  (`%eval-handler-case`), exact as SBCL: `(eval '(handler-case 1 (:no-error (x y) 1)))` is a `program-error` there.
 - **Any other lambda list** (`&optional`/`&rest`/`&key`/`&aux`; ANSI `handler-case.29`) is rewritten
   after CLHS's own expansion, `(block B (apply #'(lambda ll . body) (handler-case
   (multiple-value-list form) (type (v) decls (return-from B (progn . forms)))...)))`

@@ -1,6 +1,7 @@
 package am.ik.rontolisp.macro;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -9,6 +10,7 @@ import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
@@ -61,24 +63,41 @@ public final class MacroCallShapes {
 	/**
 	 * What is wrong with a form: the condition it signals.
 	 *
-	 * @param className the condition's class: a {@code program-error}, but for the name a
-	 * global definition is given, whose {@code simple-error} is SBCL's, and a dotted list
-	 * among the keys of a {@code case} or in a declaration, a {@code type-error}
+	 * @param className the condition's class: a {@code program-error}, but for the ones
+	 * SBCL has a {@code simple-error} for (the name a global definition is given, an
+	 * entry of a {@code with-slots}, what a {@code defsetf} is made of) and a
+	 * {@code type-error} for (a dotted list among the keys of a {@code case}, in a
+	 * declaration, of slots or of an {@code assert}'s places, a {@code formatter} of no
+	 * string)
 	 * @param text the report
-	 * @param datum what is no list, of a {@code type-error}, else null
+	 * @param datum what is of the wrong type, of a {@code type-error}, else null
+	 * @param expected the type it is not of, of a {@code type-error}, else null
+	 * @param met whether a compiled {@code _eval} meets the datum where it takes the form
+	 * apart, and need not judge the form to signal
 	 */
-	public record Problem(String className, String text, @Nullable LispVal datum) {
+	public record Problem(String className, String text, @Nullable LispVal datum, @Nullable String expected,
+			boolean met) {
 
 		private static Problem program(String text) {
-			return new Problem(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, text, null);
+			return new Problem(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, text, null, null, false);
+		}
+
+		private static Problem simple(String text) {
+			return new Problem(ClosRegistry.SIMPLE_ERROR_CLASS_NAME, text, null, null, false);
+		}
+
+		private static Problem type(LispVal datum, String expected, boolean met) {
+			return new Problem(ClosRegistry.TYPE_ERROR_CLASS_NAME,
+					"The value " + datum.print() + " is not of type " + expected, datum, expected, met);
 		}
 
 		private static Problem dotted(LispVal end) {
-			return new Problem(ClosRegistry.TYPE_ERROR_CLASS_NAME, "The value " + end.print() + " is not of type LIST",
-					end);
+			return type(end, LIST, true);
 		}
 
 	}
+
+	private static final String LIST = "LIST";
 
 	/** The operators whose last arguments are a body that declarations can head. */
 	private static final Set<String> DECLARING = Set.of(LispNames.DEFUN, LispNames.DESTRUCTURING_BIND, LispNames.DO,
@@ -98,6 +117,14 @@ public final class MacroCallShapes {
 		SPEC("%EVAL-SPEC-P"),
 		/** The first argument is {@code (variable form ...)}. */
 		ITERATION("%EVAL-ITERATION-P"),
+		/** The first argument is {@code (variable form &key index start end)}. */
+		INPUT_STRING("%EVAL-INPUT-STRING-P"),
+		/** The first argument is {@code (variable &optional form &key element-type)}. */
+		OUTPUT_STRING("%EVAL-OUTPUT-STRING-P"),
+		/** The first argument is {@code (form form &key type identity)}. */
+		PRINTED_OBJECT("%EVAL-PRINTED-OBJECT-P"),
+		/** The first argument is a list. */
+		SITUATIONS("%EVAL-SITUATIONS-P"),
 		/** The first argument lists variables. */
 		VARIABLES("%EVAL-VARIABLES-P"),
 		/** The first argument lists variables and lists headed by one. */
@@ -106,7 +133,13 @@ public final class MacroCallShapes {
 		STEPPED_BINDINGS("%EVAL-STEPPED-BINDINGS-P"),
 		/** The first argument lists lists of a name and what it names. */
 		DEFINITIONS("%EVAL-DEFINITIONS-P"),
-		/** The same, the name a symbol. */
+		/** The same, and nothing else. */
+		EXPANSIONS("%EVAL-EXPANSIONS-P"),
+		/** The first argument lists slots, and lists of a variable and a slot. */
+		SLOTS("%EVAL-SLOTS-P"),
+		/** The first argument lists lists of a variable and an accessor. */
+		ACCESSORS("%EVAL-ACCESSORS-P"),
+		/** The first argument lists lists of a name, a symbol, and what it names. */
 		NAMINGS("%EVAL-NAMINGS-P"),
 		/** The first argument is a list of a symbol and what it names. */
 		NAMED_SPEC("%EVAL-NAMED-SPEC-P"),
@@ -118,7 +151,10 @@ public final class MacroCallShapes {
 		KEYED_CLAUSES(LispNames.EVAL_KEYED_CLAUSES_P),
 		/** The same, each headed by a key or a list of them. */
 		CASES(LispNames.EVAL_KEYED_CLAUSES_P),
-		/** Every argument past the first is {@code (type lambda-list ...)}. */
+		/**
+		 * Every argument past the first is {@code (type lambda-list ...)}, of one
+		 * variable at most but for {@code :no-error}.
+		 */
 		HANDLERS("%EVAL-HANDLERS-P"),
 		/** Every argument past the first is {@code (symbol lambda-list ...)}. */
 		RESTARTS("%EVAL-RESTARTS-P"),
@@ -136,6 +172,10 @@ public final class MacroCallShapes {
 		PLACES("%EVAL-PLACES-P", true),
 		/** Every argument but the last is a place. */
 		SHIFTED_PLACES("%EVAL-SHIFTED-PLACES-P", true),
+		/** The second argument is a list. */
+		CORRECTED_PLACES("%EVAL-CORRECTED-PLACES-P"),
+		/** The first argument is a string. */
+		CONTROL("%EVAL-CONTROL-P"),
 		/** The first argument is a symbol. */
 		NAME("%EVAL-NAME-P"),
 		/** The first argument is a variable. */
@@ -152,7 +192,8 @@ public final class MacroCallShapes {
 		/** The same, the name a function's. */
 		DEFINED_COMPILER_MACRO("%EVAL-DEFINED-COMPILER-MACRO-P"),
 		/**
-		 * The first argument is a symbol, the second another or a macro's lambda list.
+		 * The first argument is a symbol, the second another, or a macro's lambda list
+		 * ahead of a list of variables.
 		 */
 		DEFINED_STORE("%EVAL-DEFINED-STORE-P"),
 		/** The first argument is the name of a structure or a list headed by it. */
@@ -191,17 +232,24 @@ public final class MacroCallShapes {
 			boolean fits = switch (this) {
 				case SPEC -> isClause(first) && isVariable(((LispCons) first).car());
 				case ITERATION -> isDefinition(first) && isVariable(((LispCons) first).car());
+				case INPUT_STRING -> isDefinition(first) && isVariable(((LispCons) first).car())
+						&& areOptions(first, ":INDEX", ":START", ":END");
+				case OUTPUT_STRING -> isClause(first) && isVariable(((LispCons) first).car())
+						&& areOptions(first, LispNames.ELEMENT_TYPE_KEYWORD);
+				case PRINTED_OBJECT -> isDefinition(first) && areOptions(first, ":TYPE", ":IDENTITY");
+				case SITUATIONS -> isList(first);
 				case VARIABLES -> every(first, Pieces::isVariable);
 				case BINDINGS -> every(first, Pieces::isBinding);
 				case STEPPED_BINDINGS -> every(first, Pieces::isBinding) && isList(second);
 				case DEFINITIONS -> every(first, Pieces::isDefinition);
+				case EXPANSIONS -> every(first, Pieces::isExpansion);
 				case NAMINGS -> every(first, Pieces::isNaming);
 				case NAMED_SPEC -> isNaming(first);
 				case FUNCTIONS ->
 					every(first, piece -> isDefinition(piece) && isSymbol(functionName(((LispCons) piece).car())));
 				case MACROS -> true;
 				case CASES, KEYED_CLAUSES -> every(rest, Pieces::isClause);
-				case HANDLERS -> every(rest, Pieces::isDefinition);
+				case HANDLERS -> every(rest, Pieces::isHandler);
 				case RESTARTS -> true;
 				case CLAUSES -> every(arguments, Pieces::isClause);
 				case ASSIGNMENTS -> everyOther(arguments, Pieces::isVariable);
@@ -218,22 +266,25 @@ public final class MacroCallShapes {
 				}
 				case NAME -> isSymbol(first);
 				case VARIABLE -> isVariable(first);
-				case DEFINED_VARIABLE, DEFINED_FUNCTION, DEFINED_MACRO, DEFINED_COMPILER_MACRO, DEFINED_STORE,
-						DEFINED_STRUCT, LAMBDA_LIST, PATTERN ->
+				case SLOTS, ACCESSORS, CORRECTED_PLACES, CONTROL, DEFINED_VARIABLE, DEFINED_FUNCTION, DEFINED_MACRO,
+						DEFINED_COMPILER_MACRO, DEFINED_STORE, DEFINED_STRUCT, LAMBDA_LIST, PATTERN ->
 					true;
 			};
 			if (!fits) {
 				return misshapen(form);
 			}
 			return switch (this) {
+				case SLOTS -> slots(form, first, Pieces::isSlot);
+				case ACCESSORS -> slots(form, first, Pieces::isExpansion);
+				case CORRECTED_PLACES -> isList(second) ? null : Problem.type(LispTrees.listEnd(second), LIST, false);
+				case CONTROL -> first instanceof LispString ? null : Problem.type(first, LispNames.STRING, false);
 				case DEFINED_VARIABLE -> isVariable(first) ? null : misnamed(first);
 				case DEFINED_FUNCTION ->
 					functionName(first) instanceof LispSymbol ? lambdaList(second, false) : misnamed(first);
-				case DEFINED_MACRO -> isSymbol(first) ? lambdaList(second, true) : misnamed(first);
+				case DEFINED_MACRO -> first instanceof LispSymbol ? lambdaList(second, true) : misnamed(first);
 				case DEFINED_COMPILER_MACRO ->
-					isSymbol(functionName(first)) ? lambdaList(second, true) : misnamed(first);
-				case DEFINED_STORE ->
-					!isSymbol(first) ? misnamed(first) : isSymbol(second) ? null : lambdaList(second, true);
+					functionName(first) instanceof LispSymbol ? lambdaList(second, true) : misnamed(first);
+				case DEFINED_STORE -> first instanceof LispSymbol ? store(arguments, second, rest) : misnamed(first);
 				case DEFINED_STRUCT ->
 					isSymbol(first) || isClause(first) && isSymbol(((LispCons) first).car()) ? null : misnamed(first);
 				case LAMBDA_LIST -> lambdaList(first, false);
@@ -257,7 +308,39 @@ public final class MacroCallShapes {
 		}
 
 		private static Problem misnamed(LispVal name) {
-			return new Problem(ClosRegistry.SIMPLE_ERROR_CLASS_NAME, "Malformed name: " + name.print(), null);
+			return Problem.simple("Malformed name: " + name.print());
+		}
+
+		/** What is wrong with the slots, or accessors, of variables. */
+		private @Nullable Problem slots(LispCons form, LispVal slots, Predicate<LispVal> test) {
+			if (!isList(slots)) {
+				return Problem.dotted(LispTrees.listEnd(slots));
+			}
+			for (LispVal cursor = slots; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				if (!test.test(cell.car())) {
+					return Problem.simple("Malformed slot entry: " + cell.car().print());
+				}
+			}
+			return every(slots, Pieces::isBinding) ? null : misshapen(form);
+		}
+
+		/**
+		 * What is wrong with what a {@code defsetf} is made of.
+		 * @param arguments its arguments, headed by the name
+		 * @param update the second of them, a symbol or a lambda list
+		 * @param rest the arguments from the second on, the store variables behind it
+		 */
+		private static @Nullable Problem store(LispVal arguments, LispVal update, LispVal rest) {
+			if (update instanceof LispSymbol || update instanceof LispTrue) {
+				return null;
+			}
+			if ((update instanceof LispCons || update instanceof LispNil) && rest instanceof LispCons cell
+					&& cell.cdr() instanceof LispCons stores
+					&& (stores.car() instanceof LispCons || stores.car() instanceof LispNil)) {
+				Problem problem = lambdaList(update, true);
+				return problem == null ? lambdaList(stores.car(), false) : problem;
+			}
+			return Problem.simple("Malformed defsetf: " + arguments.print());
 		}
 
 		private static @Nullable Problem lambdaList(LispVal list, boolean macro) {
@@ -370,6 +453,33 @@ public final class MacroCallShapes {
 			return isDefinition(form) && isSymbol(((LispCons) form).car());
 		}
 
+		/** A definition with nothing behind what the name names. */
+		private static boolean isExpansion(LispVal form) {
+			return isDefinition(form) && ((LispCons) ((LispCons) form).cdr()).cdr() instanceof LispNil;
+		}
+
+		private static boolean isSlot(LispVal form) {
+			return isSymbol(form)
+					|| isExpansion(form) && isNaming(form) && isSymbol(((LispCons) ((LispCons) form).cdr()).car());
+		}
+
+		private static boolean isHandler(LispVal form) {
+			return isDefinition(form)
+					&& (((LispCons) form).car() instanceof LispSymbol type && ":NO-ERROR".equals(type.name())
+							|| !(((LispCons) ((LispCons) form).cdr()).car() instanceof LispCons variables
+									&& variables.cdr() instanceof LispCons));
+		}
+
+		/** Whether what follows two elements of a list is pairs of a key and a form. */
+		private static boolean areOptions(LispVal list, String... keys) {
+			LispVal cursor = ((LispCons) list).cdr() instanceof LispCons second ? second.cdr() : LispNil.INSTANCE;
+			while (cursor instanceof LispCons cell && cell.cdr() instanceof LispCons value
+					&& cell.car() instanceof LispSymbol key && List.of(keys).contains(key.name())) {
+				cursor = value.cdr();
+			}
+			return cursor instanceof LispNil;
+		}
+
 		private static boolean isClause(LispVal form) {
 			return form instanceof LispCons cell && cell.isProperList();
 		}
@@ -479,14 +589,20 @@ public final class MacroCallShapes {
 
 	private static Map<String, Pieces> buildPieces() {
 		Map<String, Pieces> pieces = new HashMap<>();
-		pieces(pieces, Pieces.SPEC, LispNames.DO_ALL_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS, LispNames.DO_SYMBOLS,
-				LispNames.WITH_OUTPUT_TO_STRING);
-		pieces(pieces, Pieces.ITERATION, LispNames.DOLIST, LispNames.DOTIMES, LispNames.WITH_INPUT_FROM_STRING,
-				LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM);
+		pieces(pieces, Pieces.SPEC, LispNames.DO_ALL_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS, LispNames.DO_SYMBOLS);
+		pieces(pieces, Pieces.ITERATION, LispNames.DOLIST, LispNames.DOTIMES, LispNames.WITH_OPEN_FILE,
+				LispNames.WITH_OPEN_STREAM);
+		pieces(pieces, Pieces.INPUT_STRING, LispNames.WITH_INPUT_FROM_STRING);
+		pieces(pieces, Pieces.OUTPUT_STRING, LispNames.WITH_OUTPUT_TO_STRING);
+		pieces(pieces, Pieces.PRINTED_OBJECT, LispNames.PRINT_UNREADABLE_OBJECT);
+		pieces(pieces, Pieces.SITUATIONS, LispNames.EVAL_WHEN);
 		pieces(pieces, Pieces.VARIABLES, LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_SETQ);
 		pieces(pieces, Pieces.BINDINGS, LispNames.LET, LispNames.LET_STAR, LispNames.PROG, LispNames.PROG_STAR);
 		pieces(pieces, Pieces.STEPPED_BINDINGS, LispNames.DO, LispNames.DO_STAR);
-		pieces(pieces, Pieces.DEFINITIONS, LispNames.HANDLER_BIND, LispNames.SYMBOL_MACROLET);
+		pieces(pieces, Pieces.DEFINITIONS, LispNames.HANDLER_BIND);
+		pieces(pieces, Pieces.EXPANSIONS, LispNames.SYMBOL_MACROLET);
+		pieces(pieces, Pieces.SLOTS, LispNames.WITH_SLOTS);
+		pieces(pieces, Pieces.ACCESSORS, LispNames.WITH_ACCESSORS);
 		pieces(pieces, Pieces.NAMINGS, LispNames.RESTART_BIND);
 		pieces(pieces, Pieces.NAMED_SPEC, LispNames.WITH_HASH_TABLE_ITERATOR, LispNames.WITH_PACKAGE_ITERATOR,
 				LispNames.WITH_SIMPLE_RESTART);
@@ -503,6 +619,8 @@ public final class MacroCallShapes {
 		pieces(pieces, Pieces.SECOND_PLACE, LispNames.PUSH, LispNames.PUSHNEW);
 		pieces(pieces, Pieces.PLACES, LispNames.ROTATEF);
 		pieces(pieces, Pieces.SHIFTED_PLACES, LispNames.SHIFTF);
+		pieces(pieces, Pieces.CORRECTED_PLACES, LispNames.ASSERT);
+		pieces(pieces, Pieces.CONTROL, LispNames.FORMATTER);
 		pieces(pieces, Pieces.NAME, LispNames.BLOCK, LispNames.RETURN_FROM);
 		pieces(pieces, Pieces.VARIABLE, LispNames.DEFINE_SYMBOL_MACRO);
 		pieces(pieces, Pieces.DEFINED_VARIABLE, LispNames.DEFCONSTANT, LispNames.DEFPARAMETER, LispNames.DEFVAR);

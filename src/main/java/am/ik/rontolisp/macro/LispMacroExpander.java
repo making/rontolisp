@@ -6312,13 +6312,17 @@ public final class LispMacroExpander {
 	/**
 	 * The lists' checks, before anything is bound -- the interpreter's order
 	 * ({@code LispEvaluator.progvListElements}), SBCL's types: each element of
-	 * {@code v.syms} a symbol, else {@code PROGV}'s {@code SYMBOL} type-error; a
-	 * {@code v.syms} or {@code v.vals} ending in an atom other than nil (a non-list, a
-	 * dotted tail) its {@code LIST} one.
+	 * {@code v.syms} a symbol, else {@code PROGV}'s {@code SYMBOL} type-error, and no
+	 * constant nil or t; a {@code v.syms} or {@code v.vals} ending in an atom other than
+	 * nil (a non-list, a dotted tail) its {@code LIST} one.
 	 *
 	 * <pre>
 	 * (let ((c syms))
-	 *   (while (consp c) (if (symbolp (car c)) nil (%operand-type-error (car c) 'progv 'symbol)) (setq c (cdr c)))
+	 *   (while (consp c)
+	 *     (if (or (null (car c)) (eq (car c) t))
+	 *         (error "PROGV cannot bind ~A" (car c))
+	 *         (if (symbolp (car c)) nil (%operand-type-error (car c) 'progv 'symbol)))
+	 *     (setq c (cdr c)))
 	 *   (if c (%operand-type-error c 'progv 'list) nil)
 	 *   (setq c vals)
 	 *   (while (consp c) (setq c (cdr c)))
@@ -6329,8 +6333,13 @@ public final class LispMacroExpander {
 		LispSymbol c = v.cursor;
 		LispVal step = listToCons(List.of(new LispSymbol(LispNames.SETQ), c, callOf(LispNames.CDR, c)));
 		LispVal element = callOf(LispNames.CAR, c);
-		LispVal symbolCheck = makeIf(callOf(LispNames.SYMBOLP, element), LispNil.INSTANCE,
-				progvTypeError(element, "SYMBOL"));
+		LispVal constant = listToCons(
+				List.of(new LispSymbol(LispNames.ERROR), new LispString("PROGV cannot bind ~A"), element));
+		LispVal symbolCheck = makeIf(
+				listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NULL, element),
+						listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL), element, LispTrue.INSTANCE)))),
+				constant,
+				makeIf(callOf(LispNames.SYMBOLP, element), LispNil.INSTANCE, progvTypeError(element, "SYMBOL")));
 		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(c, v.syms)))),
 				listToCons(List.of(new LispSymbol(LispNames.WHILE), callOf(LispNames.CONSP, c), symbolCheck, step)),
 				makeIf(c, progvTypeError(c, "LIST"), LispNil.INSTANCE),
@@ -29397,9 +29406,9 @@ public final class LispMacroExpander {
 
 	/**
 	 * Whether a {@code (with-slots (spec...) obj body...)} form names a slot whose
-	 * position is AMBIGUOUS across the registered layouts -- each spec is a symbol or a
-	 * {@code (var slot)} pair; the expansion's slot-value reads/writes then outline onto
-	 * the shared runtime dispatch, so the gates must fire.
+	 * position is AMBIGUOUS across the registered layouts, or nil or t, a runtime name --
+	 * each spec is a symbol or a {@code (var slot)} pair; the expansion's slot-value
+	 * reads/writes then outline onto the shared runtime dispatch, so the gates must fire.
 	 */
 	private static boolean withSlotsNamesAmbiguousSlot(LispCons cons, ClosRegistry closRegistry) {
 		if (!cons.isProperList()) {
@@ -29410,10 +29419,10 @@ public final class LispMacroExpander {
 			return false;
 		}
 		for (LispVal spec : specs.toList()) {
-			LispSymbol slotSym = spec instanceof LispSymbol bare ? bare
-					: spec instanceof LispCons pair && pair.isProperList() && pair.toList().size() == 2
-							&& pair.toList().get(1) instanceof LispSymbol slot ? slot : null;
-			if (slotSym != null && dispatchesOnSlotName(slotSym, closRegistry)) {
+			LispVal slot = spec instanceof LispCons pair && pair.isProperList() && pair.toList().size() == 2
+					? pair.toList().get(1) : spec;
+			if (slot instanceof LispNil || slot instanceof LispTrue
+					|| slot instanceof LispSymbol slotSym && dispatchesOnSlotName(slotSym, closRegistry)) {
 				return true;
 			}
 		}
@@ -31447,16 +31456,15 @@ public final class LispMacroExpander {
 		if (parts.get(1) instanceof LispCons slotList) {
 			for (LispVal entry : slotList.toList()) {
 				LispSymbol var;
-				LispSymbol slot;
+				LispVal slot;
 				if (entry instanceof LispSymbol s) {
 					var = s;
 					slot = s;
 				}
 				else if (entry instanceof LispCons pair && pair.toList().size() == 2
-						&& pair.toList().get(0) instanceof LispSymbol v
-						&& pair.toList().get(1) instanceof LispSymbol n) {
+						&& pair.toList().get(0) instanceof LispSymbol v) {
 					var = v;
-					slot = n;
+					slot = pair.toList().get(1);
 				}
 				else {
 					throw new IllegalArgumentException(
@@ -31583,12 +31591,11 @@ public final class LispMacroExpander {
 		if (parts.get(1) instanceof LispCons entryList) {
 			for (LispVal entry : entryList.toList()) {
 				if (!(entry instanceof LispCons pair) || pair.toList().size() != 2
-						|| !(pair.toList().get(0) instanceof LispSymbol var)
-						|| !(pair.toList().get(1) instanceof LispSymbol accessor)) {
+						|| !(pair.toList().get(0) instanceof LispSymbol var)) {
 					throw new IllegalArgumentException(
 							LispNames.WITH_ACCESSORS + " expects (var accessor) pairs: " + cons.print());
 				}
-				substitutions.put(var.name(), listToCons(List.of(accessor, obj)));
+				substitutions.put(var.name(), listToCons(List.of(pair.toList().get(1), obj)));
 			}
 		}
 		else if (!(parts.get(1) instanceof LispNil)) {
@@ -55030,7 +55037,19 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandFlet(LispCons cons) {
-		return expandFletLabels(cons, false);
+		return expandFlet(cons, name -> false);
+	}
+
+	/**
+	 * As {@link #expandFlet(LispCons)} where the program's macros are still looked up by
+	 * name: a dotted call of a local function that shadows one becomes the
+	 * {@code type-error} it is, since the walk leaves any other dotted list as it stands.
+	 * @param cons the flet expression
+	 * @param macros whether a name is a macro's
+	 * @return the expanded expression
+	 */
+	public static LispVal expandFlet(LispCons cons, java.util.function.Predicate<String> macros) {
+		return expandFletLabels(cons, false, macros);
 	}
 
 	/**
@@ -55049,10 +55068,22 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandLabels(LispCons cons) {
-		return expandFletLabels(cons, true);
+		return expandLabels(cons, name -> false);
 	}
 
-	private static LispVal expandFletLabels(LispCons cons, boolean recursive) {
+	/**
+	 * As {@link #expandLabels(LispCons)} where the program's macros are still looked up
+	 * by name ({@link #expandFlet(LispCons, java.util.function.Predicate)}).
+	 * @param cons the labels expression
+	 * @param macros whether a name is a macro's
+	 * @return the expanded expression
+	 */
+	public static LispVal expandLabels(LispCons cons, java.util.function.Predicate<String> macros) {
+		return expandFletLabels(cons, true, macros);
+	}
+
+	private static LispVal expandFletLabels(LispCons cons, boolean recursive,
+			java.util.function.Predicate<String> macros) {
 		String op = recursive ? LispNames.LABELS : LispNames.FLET;
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons || parts.get(1) instanceof LispNil)) {
@@ -55136,7 +55167,7 @@ public final class LispMacroExpander {
 			SourceProvenance.inheritWhenCompiling((LispCons) defs.get(i - 1), lambda);
 			if (recursive) {
 				// labels: the lambdas see every sibling; bind nil first, setq after.
-				LispVal rewritten = rewriteLocalCalls(lambda, fnVars);
+				LispVal rewritten = rewriteLocalCalls(lambda, fnVars, macros);
 				defLambdas.add(rewritten);
 				bindings.add(listToCons(List.of(entry.getValue(), LispNil.INSTANCE)));
 				setqs.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), entry.getValue(), rewritten)));
@@ -55149,7 +55180,7 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> rewrittenBody = new java.util.ArrayList<>();
 		for (LispVal bodyForm : parts.subList(2, parts.size())) {
-			rewrittenBody.add(rewriteLocalCalls(bodyForm, fnVars));
+			rewrittenBody.add(rewriteLocalCalls(bodyForm, fnVars, macros));
 		}
 		// A local no surviving reference names is dropped, binding and all: constructing
 		// its closure is the expansion's only effect, so the drop is invisible -- and it
@@ -55257,8 +55288,8 @@ public final class LispMacroExpander {
 		}
 		return name instanceof LispCons cons && cons.isProperList() && cons.toList().size() == 2
 				&& cons.car() instanceof LispSymbol head && LispNames.SETF.equals(plainTypeName(head))
-				&& cons.toList().get(1) instanceof LispSymbol place && !place.isKeyword()
-						? setfFunctionName(place.name()) : null;
+				&& !(cons.toList().get(1) instanceof LispCons)
+				&& localFunctionKey(cons.toList().get(1)) instanceof String place ? setfFunctionName(place) : null;
 	}
 
 	/**
@@ -55316,8 +55347,9 @@ public final class LispMacroExpander {
 	 * otherwise every form around a local call would lose the line an uncaught report
 	 * gives for a condition inside it.
 	 */
-	private static LispVal rewriteLocalCalls(LispVal form, java.util.Map<String, LispSymbol> fns) {
-		return new LocalCalls(fns).walk(form);
+	private static LispVal rewriteLocalCalls(LispVal form, java.util.Map<String, LispSymbol> fns,
+			java.util.function.Predicate<String> macros) {
+		return new LocalCalls(fns, macros).walk(form);
 	}
 
 	/**
@@ -55325,8 +55357,10 @@ public final class LispMacroExpander {
 	 *
 	 * @param fns the variable of each local function in scope, by
 	 * {@link #localFunctionKey}
+	 * @param macros whether a name is that of a macro a dotted list would be a call of
 	 */
-	private record LocalCalls(java.util.Map<String, LispSymbol> fns) implements CallSiteWalk.Rewriter {
+	private record LocalCalls(java.util.Map<String, LispSymbol> fns,
+			java.util.function.Predicate<String> macros) implements CallSiteWalk.Rewriter {
 
 		LispVal walk(LispVal form) {
 			return this.fns.isEmpty() ? form : CallSiteWalk.walk(form, this);
@@ -55336,7 +55370,7 @@ public final class LispMacroExpander {
 		public CallSiteWalk.Rewriter binding(List<LispVal> names) {
 			java.util.Map<String, LispSymbol> visible = new java.util.LinkedHashMap<>(this.fns);
 			names.forEach(name -> visible.remove(localFunctionKey(name)));
-			return new LocalCalls(visible);
+			return new LocalCalls(visible, this.macros);
 		}
 
 		@Override
@@ -55348,7 +55382,12 @@ public final class LispMacroExpander {
 		public @Nullable LispVal other(LispCons form) {
 			if (this.fns.isEmpty() || !form.isProperList()) {
 				// A dotted list is data: a pattern of variables.
-				return form;
+				return form.car() instanceof LispSymbol head && this.fns.containsKey(head.name())
+						&& this.macros.test(head.name())
+								? listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL),
+										listToCons(List.of(ReaderSymbols.QUOTE, LispTrees.listEnd(form))),
+										listToCons(List.of(ReaderSymbols.QUOTE, head)), quoteOf(LispNames.LIST)))
+								: form;
 			}
 			return form.car() instanceof LispNil || form.car() instanceof LispTrue ? localCall(form) : null;
 		}

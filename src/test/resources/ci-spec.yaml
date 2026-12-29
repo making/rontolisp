@@ -33197,19 +33197,40 @@ cases:
                 (restart-case 1 (r . 1)) (restart-case 1 (5 () 1)) (with-simple-restart r 1) (cond (t 1) ()) (cond (t 1) 5)
                 (with-output-to-string (s . 1) 1) (with-output-to-string (5) 1) (with-input-from-string (s . "a") 1)
                 (with-open-stream (s) 1) (let ((:k 1)) 1) (let ("x") 1) (setq :k 1) (setf "x" 1)
-                (ev-twice 1 . 2) (ev-twice . 1) (ev-opt 1 . 2) (ev-opt 1 2 . 3) (ev-rest . 1))))
+                (ev-twice 1 . 2) (ev-twice . 1) (ev-opt 1 . 2) (ev-opt 1 2 . 3) (ev-rest . 1)
+                ;; Nor is what is no list of situations, a second expansion, a function's name that is a string, a
+                ;; handler of two variables, or an option with no value or of another name.
+                (eval-when 5 1) (eval-when "a" 1) (symbol-macrolet ((x 1) (y 1 2)) x) (function "f")
+                (handler-case (error "x") (error (x y) 1)) (with-input-from-string (s "a" :start) 1)
+                (with-input-from-string (s "a" :end 1 :none 2) 1) (with-output-to-string (s nil 5 6) 1)
+                (print-unreadable-object 5 1) (print-unreadable-object (5) 1) (print-unreadable-object (5 t :type) 1)
+                (print-unreadable-object (5 t :none 1) 1) (with-slots ((:k a)) 1 1) (with-accessors ((:k car)) 1 1)
+                (defsetf ev-none (x) (5) 1))))
+      ;; A (setf nil) is the name of a function, undefined unless a form binds it.
+      (print (mapcar (lambda (form)
+                       (handler-case (funcall (eval form) 8) (undefined-function (c) (cell-error-name c))))
+                     '((function (setf nil)) (function (setf t)) (flet (((setf ev-f) (v) v)) (function (setf nil)))
+                       (flet (((setf nil) (v) v)) (function (setf nil))) (labels (((setf t) (v) v)) (function (setf t))))))
       ;; The name of a global definition is a simple-error's, nothing evaluated.
       (dolist (form '((defun 5 ()) (defun nil ()) (defun "f" ()) (defun (setf) (x)) (defun (setf 5) (x)) (defun (car x) (x))
                       (defun (5 . 6) (x)) (defvar 5) (defvar 5 (pop *ev-place*)) (defparameter (a) (pop *ev-place*))
-                      (defconstant "c" 1) (define-compiler-macro 5 () 1) (defsetf 5 6)))
+                      (defconstant "c" 1) (define-compiler-macro 5 () 1) (defsetf 5 6)
+                      ;; So is a variable of a with-slots, a with-accessors or a progv, and the stores of a defsetf.
+                      (with-slots (a 5) 1 1) (with-slots ((a b c)) 1 1) (with-slots ((a . b)) 1 1) (with-slots ((a 5)) 1 1)
+                      (with-accessors (a) 1 1) (with-accessors ((a)) 1 1) (with-accessors ((a car cdr)) 1 1)
+                      (progv '(a nil) '(1) 1) (progv '(t) '(1) 1) (defsetf ev-none (x) v 1) (defsetf ev-none (x))))
         (print (handler-case (eval form)
                  (program-error () :program-error)
                  (simple-error (c) (princ-to-string c)))))
-      ;; A dotted list among a case's keys or a declaration's names is a type-error of its tail.
+      ;; A dotted list among a case's keys, a declaration's names, the variables of a slot or the places of an assert
+      ;; is a type-error of its tail, and so are a control that is no string and a dotted call of a local function.
       (print (mapcar (lambda (form)
                        (handler-case (eval form)
                          (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
-                     '((case 1 ((1 . 2) 3)) (let ((x 1)) (declare (special . x)) 1) (declaim (special . 1)))))
+                     '((case 1 ((1 . 2) 3)) (let ((x 1)) (declare (special . x)) 1) (declaim (special . 1))
+                       (with-slots 5 1 1) (with-slots (a . b) 1 1) (with-accessors "a" 1 1)
+                       (with-accessors ((a car) . 5) 1 1) (assert t 5) (assert nil (a . 5)) (formatter 5) (formatter x)
+                       (flet ((ev-twice (x) x)) (ev-twice 1 . 2)))))
       (print *ev-place*)
       ;; An empty pattern, nil for a block's or a restart's name and a (setf name) are none of these.
       (print (mapcar #'eval
@@ -33228,12 +33249,17 @@ cases:
                                    (lambda () (setq 5 6)) (lambda () (flet ((f)) 1)) (lambda () (case 1 2))
                                    (lambda () (lambda (x . y) x)) (lambda () (funcall (lambda (5) 1) 2))
                                    (lambda () #'(lambda (x . y) x)) (lambda () ((lambda (x . y) x) 1))
-                                   (lambda () (flet ((f (5) 1)) (f 1))) (lambda () (block 5 1)) (lambda () (cond (t 1) ()))))))
+                                   (lambda () (flet ((f (5) 1)) (f 1))) (lambda () (block 5 1)) (lambda () (cond (t 1) ()))
+                                   (lambda () (eval-when 5 1)) (lambda () (defmacro ev-none (5) 1))
+                                   (lambda () (handler-case 1 (error (x y) 1))) (lambda () #'5)))))
       (print (mapcar (lambda (fn) (handler-case (funcall fn)
                                     (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))
                                     (simple-error (c) (princ-to-string c))))
                      (list (lambda () (defstruct 5)) (lambda () (defvar 5 1)) (lambda () (deftype 5 () 1))
-                           (lambda () (case 1 ((1 . 2) 3))) (lambda () (let ((x 1)) (declare (special . x)) x)))))
+                           (lambda () (case 1 ((1 . 2) 3))) (lambda () (let ((x 1)) (declare (special . x)) x))
+                           (lambda () (with-slots 5 1 1)) (lambda () (formatter 5)) (lambda () (defsetf 5 6))
+                           (lambda () (defmacro 5 () 1)) (lambda () (define-compiler-macro 5 () 1))
+                           (lambda () (define-modify-macro 5 () +)) (lambda () (define-setf-expander 5 () 1)))))
       (defun ev-malformed (x) (print x) (check-type x))
       (print (handler-case (ev-malformed 1) (program-error (c) (princ-to-string c))))
     expected: |
@@ -33305,6 +33331,7 @@ cases:
       (1 2)
       ((1 . 2) 1 (2 1) (2 . 1) (1 . 2) :PROGRAM-ERROR)
       NIL
+      ((SETF NIL) (SETF T) (SETF NIL) 8 8)
       "Malformed name: 5"
       "Malformed name: NIL"
       "Malformed name: \"f\""
@@ -33318,11 +33345,22 @@ cases:
       "Malformed name: \"c\""
       "Malformed name: 5"
       "Malformed name: 5"
-      ((2 LIST) (X LIST) (1 LIST))
+      "Malformed slot entry: 5"
+      "Malformed slot entry: (A B C)"
+      "Malformed slot entry: (A . B)"
+      "Malformed slot entry: (A 5)"
+      "Malformed slot entry: A"
+      "Malformed slot entry: (A)"
+      "Malformed slot entry: (A CAR CDR)"
+      "PROGV cannot bind NIL"
+      "PROGV cannot bind T"
+      "Malformed defsetf: (EV-NONE (X) V 1)"
+      "Malformed defsetf: (EV-NONE (X))"
+      ((2 LIST) (X LIST) (1 LIST) (5 LIST) (B LIST) ("a" LIST) (5 LIST) (5 LIST) (5 LIST) (5 STRING) (X STRING) (2 LIST))
       (1 2)
       (1 2 3 4 (5 6 7) T 8 9)
       NIL
-      ("Malformed name: 5" "Malformed name: 5" "Malformed name: 5" (2 LIST) (X LIST))
+      ("Malformed name: 5" "Malformed name: 5" "Malformed name: 5" (2 LIST) (X LIST) (5 LIST) (5 STRING) "Malformed name: 5" "Malformed name: 5" "Malformed name: 5" "Malformed name: 5" "Malformed name: 5")
       1
       "CHECK-TYPE expects at least 2 arguments, got 1"
   # No function but funcall has an arm in the compiled eval (.kb/eval-runtime.md,
