@@ -161,14 +161,17 @@ nicknames read first.
   `intern`'s computed-designator lowering, injected after the prelude and the pruner so a dead read
   costs nothing. The readers call it for a TOKEN only (the interpreter's `symbolHome` rule): not for
   `quote`/`function`, a standard-qualified token (`cl-user::foo` stays bare under `P`), a keyword, or a
-  token with a colon past a qualifier's (`p:out:x`, which SBCL refuses).
+  token with a colon past a qualifier's (`p:out:x`, which SBCL refuses). Where `cl-user` is not pristine a
+  standard-qualified token asks too, with its qualifier: `cl-user::foo` is the symbol a used package exports.
 - **Why not a walk over the datum**: `cl-user::foo` and `foo` leave one spelling, `quote` under a
   package using no `cl` would be re-homed, and `#S` looks its type up during the read.
 - **The gate** (`readsUnderAPackage`): the program spells `read-from-string`, `read` or `load`, and
   assigns a package other than `cl-user` at top level, mentions `*package*` anywhere (not counting
   `with-standard-io-syntax`, which binds `cl-user`), defines a package a qualifier can name, names a
   local nickname, or widens `cl-user`. A pristine `cl-user` answers a bare token at once
-  (`clUserIsPristine`). What a package reaches is one answer for the whole compile, as for `intern`.
+  (`clUserIsPristine`). What a package reaches is one answer for the whole compile, as for `intern`. A `cl-user`
+  with the Gray stream names alone has a definition of its own (`.kb/packages.md`, "The Gray stream names in
+  cl-user").
 - **A baked initform's text must not home** (`EmittedReaderInitforms.initTexts`): a homing program's
   text spells a bare symbol `CL-USER::CAR`, which the reader takes as spelled.
 - Cost (2026-11-05): `intern`'s lookup with the 7.4 K standard names, about +20 KB class / +27 KB wasm.
@@ -176,7 +179,9 @@ nicknames read first.
   the first read decodes the tables (about 1 s on wasm). No per-package memo: nothing reads that much.
 - Limits: a qualifier naming no package keeps the spelling, and a single colon on an internal name
   interns as `::` does, on all four, where SBCL signals; `t` and `nil` read ahead of any package
-  (`.kb/pretty-printer.md`).
+  (`.kb/pretty-printer.md`). A compiled read keeps the spelling of a seeded package's redirected name
+  (`uiop:getenv`, `c2cl:car`; `sb-gray:stream-listen` in a program with no package of its own), where the
+  interpreter reads its home's.
 
 Pinned by ci-spec `a-run-time-read-interns-in-the-current-package` (SBCL-checked),
 `a-run-time-read-in-a-cl-user-that-uses-a-package`,

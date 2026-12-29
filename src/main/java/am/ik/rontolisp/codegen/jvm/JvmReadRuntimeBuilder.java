@@ -288,6 +288,12 @@ final class JvmReadRuntimeBuilder {
 	private final @Nullable MethodRefEntry rdHome;
 
 	/**
+	 * Whether {@code cl-user} is the pristine one, so that its qualifier names a symbol
+	 * spelled bare and nothing of another package.
+	 */
+	private final boolean clUserPristine;
+
+	/**
 	 * {@link JvmEvalRuntimeBuilder#OWN_SPELLING_NAME}, which a symbol token goes through
 	 * where the class has it and no {@code %read-home}, whose answer is through it.
 	 */
@@ -326,8 +332,8 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
-			JvmTailBounce.@Nullable Callee readHome, @Nullable MethodRefEntry ownSpelling, boolean featureGuards,
-			boolean readEval, boolean complexReads, boolean barredSlots) {
+			JvmTailBounce.@Nullable Callee readHome, boolean clUserPristine, @Nullable MethodRefEntry ownSpelling,
+			boolean featureGuards, boolean readEval, boolean complexReads, boolean barredSlots) {
 		this.barredSlots = barredSlots;
 		this.featureGuards = featureGuards;
 		this.readEval = readEval;
@@ -336,6 +342,7 @@ final class JvmReadRuntimeBuilder {
 		this.pathnameLayout = pathnameLayout;
 		this.readBaseVar = readBaseVar;
 		this.readHome = readHome;
+		this.clUserPristine = clUserPristine;
 		this.ownSpelling = ownSpelling;
 		this.cp = cp;
 		this.thisClass = thisClass;
@@ -465,11 +472,12 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
-			JvmTailBounce.@Nullable Callee readHome, @Nullable MethodRefEntry ownSpelling, boolean featureGuards,
-			boolean readEval, boolean complexReads, boolean barredSlots) {
+			JvmTailBounce.@Nullable Callee readHome, boolean clUserPristine, @Nullable MethodRefEntry ownSpelling,
+			boolean featureGuards, boolean readEval, boolean complexReads, boolean barredSlots) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
-				pathnameLayout, readBaseVar, readHome, ownSpelling, featureGuards, readEval, complexReads, barredSlots);
+				pathnameLayout, readBaseVar, readHome, clUserPristine, ownSpelling, featureGuards, readEval,
+				complexReads, barredSlots);
 	}
 
 	private MethodRefEntry methodref(String name, String desc) {
@@ -1377,7 +1385,9 @@ final class JvmReadRuntimeBuilder {
 	// _rdHome(String spelled, String token): the symbol a token names, from what
 	// _rdStandardSpelling made of it: a token a standard qualifier named is spelled
 	// already, a keyword is its own, and a colon past a qualifier's names nothing of any
-	// package. Any other asks %read-home, a qualified one with its qualifier as a symbol.
+	// package. Any other asks %read-home, a qualified one with its qualifier as a symbol;
+	// so does each of a standard qualifier where cl-user reads more than cl's and its
+	// own.
 	// An empty token is cl-user's empty name by its spelling alone, and homes like any
 	// bare one. Whichever answers the symbol spelled NIL answers cl's nil: null.
 	private MethodCode buildRdHome() {
@@ -1389,12 +1399,17 @@ final class JvmReadRuntimeBuilder {
 		MethodCode.Label call = a.newLabel();
 		MethodCode.Label answered = a.newLabel();
 		MethodCode.Label notNil = a.newLabel();
-		a.aload(0);
-		a.aload(1);
-		a.if_acmpeq(ask);
-		a.aload(1);
-		a.invokevirtual(this.stringLength);
-		a.ifeq(ask);
+		if (this.clUserPristine) {
+			a.aload(0);
+			a.aload(1);
+			a.if_acmpeq(ask);
+			a.aload(1);
+			a.invokevirtual(this.stringLength);
+			a.ifeq(ask);
+		}
+		else {
+			a.goto_(ask);
+		}
 		a.labelBinding(asIs);
 		a.aload(0);
 		a.goto_(answered);

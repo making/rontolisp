@@ -71,18 +71,10 @@ public final class GrayStreamsLibrary {
 	 * ({@code .kb/reader-case-upcase.md}), so a lowercase entry can never match (the
 	 * pre-widening set carried two such dead lowercase class names).
 	 */
-	private static final java.util.Set<String> PROTOCOL_NAMES = java.util.Set.of(LispNames.GRAY_STREAM_WRITE_CHAR,
-			LispNames.GRAY_STREAM_WRITE_STRING, LispNames.GRAY_STREAM_WRITE_BYTE, LispNames.GRAY_STREAM_READ_BYTE,
-			LispNames.GRAY_STREAM_READ_CHAR, LispNames.GRAY_STREAM_UNREAD_CHAR, LispNames.GRAY_STREAM_READ_LINE,
-			LispNames.GRAY_STREAM_READ_CHAR_NO_HANG, LispNames.GRAY_STREAM_PEEK_CHAR, LispNames.GRAY_STREAM_LISTEN,
-			LispNames.GRAY_STREAM_READ_SEQUENCE, LispNames.GRAY_STREAM_WRITE_SEQUENCE,
-			LispNames.GRAY_STREAM_FILE_POSITION, LispNames.GRAY_STREAM_LINE_COLUMN, LispNames.GRAY_STREAM_START_LINE_P,
-			LispNames.GRAY_STREAM_TERPRI, LispNames.GRAY_STREAM_FRESH_LINE, LispNames.GRAY_STREAM_ADVANCE_TO_COLUMN,
-			LispNames.GRAY_STREAM_FORCE_OUTPUT, LispNames.GRAY_STREAM_FINISH_OUTPUT, LispNames.GRAY_STREAM_CLEAR_OUTPUT,
-			LispNames.GRAY_STREAM_CLEAR_INPUT, LispNames.GRAY_CHAR_OUTPUT_STREAM, LispNames.GRAY_CHAR_INPUT_STREAM,
-			LispNames.GRAY_FUNDAMENTAL_STREAM, LispNames.GRAY_INPUT_STREAM, LispNames.GRAY_OUTPUT_STREAM,
-			LispNames.GRAY_BINARY_INPUT_STREAM, LispNames.GRAY_BINARY_OUTPUT_STREAM, LispNames.GRAY_CHARACTER_STREAM,
-			LispNames.GRAY_BINARY_STREAM, LispNames.GRAY_STREAM_MIXIN);
+	private static final java.util.Set<String> PROTOCOL_NAMES = java.util.stream.Stream
+		.concat(am.ik.rontolisp.PackageRegistry.grayNames().stream(),
+				java.util.stream.Stream.of(LispNames.GRAY_STREAM_MIXIN))
+		.collect(java.util.stream.Collectors.toUnmodifiableSet());
 
 	/** The protocol's base classes, by member name (UPPERCASE, like the set above). */
 	private static final java.util.Set<String> BASE_CLASS_NAMES = java.util.Set.of(LispNames.GRAY_CHAR_OUTPUT_STREAM,

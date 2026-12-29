@@ -243,7 +243,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
     and prints its own symbols has no function more. `%pc-bare-p (symbol own [qualifier])` is the use lists and
     the corrections of the table above, `%pc-prefix (symbol)` its bare half (a string to put in front), each
     defined where the table says anything; 8 items or fewer are compared one by one, more are looked up.
-  - *In a `cl-user` it has widened* (`use-package`, `import`, `shadowing-import`, `shadow`), a mention of
+  - *In a `cl-user` it has widened* (`use-package`, the one a Gray stream name makes included, `import`,
+    `shadowing-import`, `shadow`), a mention of
     `*package*` beside it or not: what `cl-user` reads is known when it compiles, so `%pc-asking` is a flag and
     `%pc-bare-p` the whole answer (`PackageResolver.widenedClUser`: the printable symbols that print bare, where
     they are 8 at most and the program can print no other name; else the rule and the corrections for that one

@@ -1,6 +1,7 @@
 # Packages
 
-Three built-in packages: `cl`, `cl-user` (default, uses `cl`), `rontolisp` (does NOT use `cl`).
+Three built-in packages: `cl`, `cl-user` (default, uses `cl`; "The Gray stream names in cl-user" below),
+`rontolisp` (does NOT use `cl`).
 One read/compile-time pass, `PackageResolver` (root `am.ik.rontolisp`), runs before the evaluator
 and both compilers and rewrites every form into a canonical shape. Two tiers: the read/compile-time
 tier (built-ins plus every `defpackage` the COMPILE path resolves -- static, immutable at run time)
@@ -188,7 +189,7 @@ Quicklisp systems.
   `%dep-notified-` name, which differs between a 20-thread and a one-thread run of the same build
   (compiles in one process share it; a CLI run is one compile).
 - **The interpreter notes them too** (`PackageResolver.noteDefinedClInternals`): each entry or
-  `load`ed Common Lisp file is read ahead (`LispEvaluator.noteClInternalDefinitionsAhead`), and every
+  `load`ed Common Lisp file is read ahead (`LispEvaluator.noteDefinitionsAhead`), and every
   top-level form again as it runs (`admitClInternalDefinition`, which also refuses `cl-user`'s). Noted
   names accumulate across files; `cl-user` is never noted. Without it the definition replaced the
   global, and 174 of the 364 internals are called by spliced Lisp (`string<` -> `%string-compare`,
@@ -667,6 +668,43 @@ pinned expectations plus the docs. Classification is visible only via `#'name`,
   `cl`.
 - **babel** records its babel-encodings members as redirects: `babel:X` and `babel-encodings:X` are
   one symbol (`PackageResolverTest#babelSpellingsOfTheBabelEncodingsMembersResolveToTheirHome`).
+
+## The Gray stream names in cl-user
+SBCL's `cl-user` uses `sb-gray`, so `(defclass s (fundamental-character-output-stream) ())` names the protocol's
+class. Here `SB-GRAY` is `PackageRegistry.GRAY_NAMES`, 31 redirects to `rontolisp`'s symbols (SBCL 2.2.9 exports
+`stream-line-length` too), and **`cl-user` uses it in a program that spells one of the names in `cl-user`, and in
+no other** (`PackageResolver.useGrayNames`): a token of a form, quoted or not, `cl-user::NAME` from any package, or
+a string that is the name (`find-symbol`'s). A `defpackage`'s names are strings and ask for nothing.
+
+- **The mechanism is the program's own `use-package`**: `(use-package '("SB-GRAY") "CL-USER")` goes in front of the
+  program's forms (`ImplementationNameRead.readAhead`), so the resolvers, the printer's table, `find-symbol`,
+  `package-use-list` and the readers follow it as they follow a written one. The interpreter asks of the forms it
+  reads ahead (`mentionsGrayName` gates the read) and of each form as it runs, so a REPL's `cl-user` uses the
+  package from the first form that spells a name.
+- **A definition of the program's own wins**: `defun`, `async-defun`, `defmacro`, `defclass`, `defstruct`,
+  `define-condition`, `deftype` or `wasm-import` of a name, at any depth of a form, shadows it, and where no other
+  name is spelled nothing is used and the bytes stay. SBCL refuses each (a package lock). `defmethod`,
+  `defgeneric` and a `:reader` are the protocol's generic, as there. Not seen: a definition only a macro's
+  expansion makes (it defines the `rontolisp` symbol; same output).
+- **`SB-GRAY` stays last in the use list** (`usePackage`): a package the program uses that exports the same name
+  wins (`trivial-gray-streams`; SBCL's is one symbol there, and a NAME-CONFLICT for another's). It folds no case
+  (`foldsCase`): `|stream-listen|` is `cl-user`'s.
+- **The package exists from the first lookup of its name on** (`PackageRegistry.canonicalName`): a seeded package
+  is bytes of every compiled program that looks one up by a computed name.
+- **Rejected: `cl-user` always uses it** (2026-12-29, P1 or Worker, raw / `gzip -9`, `--optimize=size`):
+  hello-clack 148,253 / 81,889 -> 148,916 / 82,429, `(print (read-from-string "foo"))` 27,687 / 13,910 ->
+  32,646 / 15,480, a computed `find-symbol` 18,452 / 11,541 -> 19,286 / 12,192.
+- **What the use costs a program over the `rontolisp:` spelling** (2026-12-29, P1, raw / `gzip -9`): 15,269 /
+  7,745 -> 15,525 / 7,881 for one that prints (the bare printer), 49,734 / 22,896 -> 51,824 / 24,050 for one that
+  reads at run time.
+- **A run-time read there** (`injectReadHome`): `%read-home` looks a token up among the names `cl-user` has
+  (`grayNamesOfClUser`), a quoted list; `intern` in `cl-user` cost 5,954 B more, the names packed in one string 129.
+- Limits: a name the program only builds or reads at run time, in a program that spells none, is `cl-user`'s own on
+  all four; `(find-package (f))` of `sb-gray` in a program that does not name it is nil on the compile paths.
+
+Pinned by `PackageResolverTest#aGrayStreamNameIsTheProtocolsInAClUserThatDefinesNoneOfItsOwn`,
+`LispEvaluatorTest#grayCharacterOutputStreamTakesTheWholeOutputProtocol` and ci-spec
+`eval-of-a-stream-operator-reaches-a-gray-stream` (SBCL-checked).
 
 ## The prelude splice selects by SYMBOL, not by member name
 `LispPreludeLibrary.process` selects on a `new PackageResolver().resolveProgram(program)` copy;

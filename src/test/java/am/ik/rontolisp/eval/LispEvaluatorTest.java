@@ -25591,15 +25591,16 @@ class LispEvaluatorTest {
 	void grayCharacterOutputStreamTakesTheWholeOutputProtocol() {
 		// a class defining ONLY stream-write-char -- full Gray's one
 		// required method, and rove's indent-stream shape -- answers every output
-		// operator, and the column protocol is what lets fresh-line decide.
+		// operator, and the column protocol is what lets fresh-line decide. The names
+		// are cl-user's own to spell, for forms evaluated one at a time too.
 		assertThat(evalMulti("""
-				(defclass gw-col (rontolisp:fundamental-character-output-stream)
+				(defclass gw-col (fundamental-character-output-stream)
 				  ((acc :initform "") (col :initform 0)))
-				(defmethod rontolisp:stream-write-char ((s gw-col) c)
+				(defmethod stream-write-char ((s gw-col) c)
 				  (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (string c)))
 				  (setf (slot-value s 'col) (if (char= c #\\Newline) 0 (+ (slot-value s 'col) 1)))
 				  c)
-				(defmethod rontolisp:stream-line-column ((s gw-col)) (slot-value s 'col))
+				(defmethod stream-line-column ((s gw-col)) (slot-value s 'col))
 				(let ((s (make-instance 'gw-col)))
 				  (write-char #\\a s)
 				  (write-string "bc" s)

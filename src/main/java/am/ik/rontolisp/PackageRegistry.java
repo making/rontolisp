@@ -1004,6 +1004,9 @@ public final class PackageRegistry {
 	 */
 	private final Map<String, String> nicknames = new HashMap<>(BUILTIN_NICKNAMES);
 
+	/** Whether {@link #seedGrayPackage} has run. */
+	private boolean graySeeded;
+
 	/** Each package's own nicknames ({@link #localNicknames(String)}). */
 	private final Map<String, SortedMap<String, String>> localNicknames = new HashMap<>();
 
@@ -1072,6 +1075,23 @@ public final class PackageRegistry {
 	private long changes;
 
 	/**
+	 * The names of the Gray stream protocol: the base classes and the generics of
+	 * {@code eval.GrayStreamsLibrary}, external in {@code rontolisp}.
+	 */
+	private static final Set<String> GRAY_NAMES = Set.of(LispNames.GRAY_FUNDAMENTAL_STREAM, LispNames.GRAY_INPUT_STREAM,
+			LispNames.GRAY_OUTPUT_STREAM, LispNames.GRAY_CHARACTER_STREAM, LispNames.GRAY_BINARY_STREAM,
+			LispNames.GRAY_CHAR_INPUT_STREAM, LispNames.GRAY_CHAR_OUTPUT_STREAM, LispNames.GRAY_BINARY_INPUT_STREAM,
+			LispNames.GRAY_BINARY_OUTPUT_STREAM, LispNames.GRAY_STREAM_WRITE_CHAR, LispNames.GRAY_STREAM_WRITE_STRING,
+			LispNames.GRAY_STREAM_WRITE_BYTE, LispNames.GRAY_STREAM_WRITE_SEQUENCE, LispNames.GRAY_STREAM_READ_BYTE,
+			LispNames.GRAY_STREAM_READ_CHAR, LispNames.GRAY_STREAM_READ_CHAR_NO_HANG, LispNames.GRAY_STREAM_UNREAD_CHAR,
+			LispNames.GRAY_STREAM_PEEK_CHAR, LispNames.GRAY_STREAM_READ_LINE, LispNames.GRAY_STREAM_READ_SEQUENCE,
+			LispNames.GRAY_STREAM_LISTEN, LispNames.GRAY_STREAM_CLEAR_INPUT, LispNames.GRAY_STREAM_LINE_COLUMN,
+			LispNames.GRAY_STREAM_START_LINE_P, LispNames.GRAY_STREAM_TERPRI, LispNames.GRAY_STREAM_FRESH_LINE,
+			LispNames.GRAY_STREAM_ADVANCE_TO_COLUMN, LispNames.GRAY_STREAM_FORCE_OUTPUT,
+			LispNames.GRAY_STREAM_FINISH_OUTPUT, LispNames.GRAY_STREAM_CLEAR_OUTPUT,
+			LispNames.GRAY_STREAM_FILE_POSITION);
+
+	/**
 	 * The canonical names of the packages the constructor seeds (plus {@code keyword},
 	 * the designator of the keyword package accepted by {@code intern}). Kept in sync
 	 * with the constructor by hand -- except the 15 uiop sub-packages, which come from
@@ -1086,9 +1106,10 @@ public final class PackageRegistry {
 			LispNames.METAL_PKG, LispNames.SCENE_PKG, LispNames.COCOA_PKG, LispNames.FLI_PKG, LispNames.FFI_PKG,
 			LispNames.ASDF_PKG, LispNames.QL_PKG, LispNames.UIOP_PKG, LispNames.CLOSER_MOP_PKG,
 			LispNames.CLOSER_COMMON_LISP_PKG, LispNames.FLEXI_STREAMS_PKG, LispNames.FLOAT_FEATURES_PKG,
-			LispNames.TRIVIAL_GRAY_STREAMS_PKG, LispNames.BORDEAUX_THREADS_PKG, LispNames.BT2_PKG, LispNames.BABEL_PKG,
-			LispNames.BABEL_ENCODINGS_PKG, LispNames.SWANK_PKG, LispNames.TRIVIAL_CLTL2_PKG, LispNames.MGL_PAX_PKG,
-			LispNames.TRIVIAL_GARBAGE_PKG, LispNames.CL_SSL_PKG, LispNames.QL_DIST_PKG, "KEYWORD"),
+			LispNames.TRIVIAL_GRAY_STREAMS_PKG, LispNames.SB_GRAY_PKG, LispNames.BORDEAUX_THREADS_PKG,
+			LispNames.BT2_PKG, LispNames.BABEL_PKG, LispNames.BABEL_ENCODINGS_PKG, LispNames.SWANK_PKG,
+			LispNames.TRIVIAL_CLTL2_PKG, LispNames.MGL_PAX_PKG, LispNames.TRIVIAL_GARBAGE_PKG, LispNames.CL_SSL_PKG,
+			LispNames.QL_DIST_PKG, "KEYWORD"),
 			union(Set.copyOf(UiopExports.subPackages()), AsdfExports.subPackages().keySet()));
 
 	/**
@@ -1160,20 +1181,6 @@ public final class PackageRegistry {
 				LispNames.BFLOAT16_BITS, LispNames.BITS_BFLOAT16,
 				// Read-time source literals (reader.LispReader), not functions.
 				LispNames.CURRENT_FILE, LispNames.CURRENT_LINE,
-				// rontolisp's own Gray-stream extension
-				// (eval.GrayStreamsLibrary).
-				LispNames.GRAY_CHAR_OUTPUT_STREAM, LispNames.GRAY_CHAR_INPUT_STREAM, LispNames.GRAY_STREAM_WRITE_CHAR,
-				LispNames.GRAY_STREAM_WRITE_STRING, LispNames.GRAY_FUNDAMENTAL_STREAM, LispNames.GRAY_INPUT_STREAM,
-				LispNames.GRAY_OUTPUT_STREAM, LispNames.GRAY_BINARY_INPUT_STREAM, LispNames.GRAY_BINARY_OUTPUT_STREAM,
-				LispNames.GRAY_CHARACTER_STREAM, LispNames.GRAY_BINARY_STREAM, LispNames.GRAY_STREAM_WRITE_BYTE,
-				LispNames.GRAY_STREAM_READ_BYTE, LispNames.GRAY_STREAM_READ_CHAR, LispNames.GRAY_STREAM_UNREAD_CHAR,
-				LispNames.GRAY_STREAM_READ_LINE, LispNames.GRAY_STREAM_LISTEN, LispNames.GRAY_STREAM_READ_CHAR_NO_HANG,
-				LispNames.GRAY_STREAM_PEEK_CHAR, LispNames.GRAY_STREAM_READ_SEQUENCE,
-				LispNames.GRAY_STREAM_WRITE_SEQUENCE, LispNames.GRAY_STREAM_LINE_COLUMN,
-				LispNames.GRAY_STREAM_START_LINE_P, LispNames.GRAY_STREAM_TERPRI, LispNames.GRAY_STREAM_FRESH_LINE,
-				LispNames.GRAY_STREAM_ADVANCE_TO_COLUMN, LispNames.GRAY_STREAM_FORCE_OUTPUT,
-				LispNames.GRAY_STREAM_FINISH_OUTPUT, LispNames.GRAY_STREAM_CLEAR_OUTPUT,
-				LispNames.GRAY_STREAM_CLEAR_INPUT, LispNames.GRAY_STREAM_FILE_POSITION,
 				// The IEEE binary16 scalar pair and the bulk widen/narrow over packed
 				// float arrays (eval.FloatBitsWidening).
 				LispNames.FLOAT16_BITS, LispNames.BITS_FLOAT16, LispNames.WIDEN_FLOAT_BITS, LispNames.NARROW_FLOAT_BITS,
@@ -1194,6 +1201,7 @@ public final class PackageRegistry {
 				// designator. Extensions like bfloat16 above, so they live here too.
 				LispNames.QUANTIZE, LispNames.DEQUANTIZE, LispNames.MAKE_QUANTIZED_MATRIX, LispNames.QUANTIZED_MATRIX_P,
 				LispNames.QUANTIZED_ROWS, LispNames.QUANTIZED_MATRIX, LispNames.Q8_0));
+		rontolispExternals.addAll(GRAY_NAMES);
 		Set<String> rontolispSymbols = new HashSet<>(rontolispExternals);
 		// Internal: the two raw accessors vec.lisp's integer-dot GEMV reads a quantized
 		// matrix through, spelled rontolisp::%quantized-* by their one call site.
@@ -1475,21 +1483,7 @@ public final class PackageRegistry {
 						"WITH-FLOAT-TRAPS-MASKED", "WITH-ROUNDING-MODE", "SHORT-FLOAT-BITS", "LONG-FLOAT-BITS",
 						"BITS-SHORT-FLOAT", "BITS-LONG-FLOAT"))));
 		define(new LispPackage(LispNames.TRIVIAL_GRAY_STREAMS_PKG, List.of(),
-				new HashSet<>(Set.of(LispNames.GRAY_CHAR_OUTPUT_STREAM, LispNames.GRAY_CHAR_INPUT_STREAM,
-						LispNames.GRAY_STREAM_WRITE_CHAR, LispNames.GRAY_STREAM_WRITE_STRING,
-						LispNames.GRAY_FUNDAMENTAL_STREAM, LispNames.GRAY_INPUT_STREAM, LispNames.GRAY_OUTPUT_STREAM,
-						LispNames.GRAY_BINARY_INPUT_STREAM, LispNames.GRAY_BINARY_OUTPUT_STREAM,
-						LispNames.GRAY_CHARACTER_STREAM, LispNames.GRAY_BINARY_STREAM, LispNames.GRAY_STREAM_MIXIN,
-						LispNames.GRAY_STREAM_WRITE_BYTE, LispNames.GRAY_STREAM_READ_BYTE,
-						LispNames.GRAY_STREAM_READ_CHAR, LispNames.GRAY_STREAM_UNREAD_CHAR,
-						LispNames.GRAY_STREAM_READ_LINE, LispNames.GRAY_STREAM_LISTEN,
-						LispNames.GRAY_STREAM_READ_CHAR_NO_HANG, LispNames.GRAY_STREAM_PEEK_CHAR,
-						LispNames.GRAY_STREAM_CLEAR_INPUT, LispNames.GRAY_STREAM_READ_SEQUENCE,
-						LispNames.GRAY_STREAM_WRITE_SEQUENCE, LispNames.GRAY_STREAM_LINE_COLUMN,
-						LispNames.GRAY_STREAM_START_LINE_P, LispNames.GRAY_STREAM_TERPRI,
-						LispNames.GRAY_STREAM_FRESH_LINE, LispNames.GRAY_STREAM_ADVANCE_TO_COLUMN,
-						LispNames.GRAY_STREAM_FORCE_OUTPUT, LispNames.GRAY_STREAM_FINISH_OUTPUT,
-						LispNames.GRAY_STREAM_CLEAR_OUTPUT, LispNames.GRAY_STREAM_FILE_POSITION))));
+				union(GRAY_NAMES, Set.of(LispNames.GRAY_STREAM_MIXIN))));
 		// bordeaux-threads (nickname bt) + bt2 (nickname bordeaux-threads-2, mirroring
 		// upstream's apiv2/pkgdcl.lisp): one shim system (bordeaux-threads.lisp,
 		// eval.ShimLibraries) providing both API namespaces. The locking subset rides the
@@ -2023,7 +2017,24 @@ public final class PackageRegistry {
 	 * @return the canonical package name
 	 */
 	public String canonicalName(String name) {
-		return this.nicknames.getOrDefault(name, name);
+		String canonical = this.nicknames.getOrDefault(name, name);
+		if (!this.graySeeded && canonical.equals(LispNames.SB_GRAY_PKG)) {
+			seedGrayPackage();
+		}
+		return canonical;
+	}
+
+	/**
+	 * Seeds {@code sb-gray}, SBCL's package of the Gray stream names, each of which is
+	 * {@code rontolisp}'s symbol. It exists from the first time something asks for it on:
+	 * the packages there are, by name, are bytes of every compiled program that looks one
+	 * up, and most programs name no Gray stream.
+	 */
+	private void seedGrayPackage() {
+		this.graySeeded = true;
+		Map<String, String> homes = new HashMap<>();
+		GRAY_NAMES.forEach(name -> homes.put(name, LispNames.RONTOLISP_PKG));
+		define(new LispPackage(LispNames.SB_GRAY_PKG, List.of(), GRAY_NAMES, GRAY_NAMES, Map.copyOf(homes)));
 	}
 
 	/**
@@ -2418,6 +2429,15 @@ public final class PackageRegistry {
 		QualifiedName qn = splitQualified(spelling);
 		return qn != null && qn.internal() && isClSymbol(qn.member()) && !isClInternal(qn.member())
 				? " (use " + qualify(LispNames.CL_PKG, qn.member()) + ")" : "";
+	}
+
+	/**
+	 * Returns the names of the Gray stream protocol, which {@code rontolisp} and
+	 * {@code sb-gray} export.
+	 * @return the names, in no order
+	 */
+	public static Set<String> grayNames() {
+		return GRAY_NAMES;
 	}
 
 	/** The names {@code cl} exports, sorted. */

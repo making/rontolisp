@@ -266,6 +266,12 @@ public final class PackageResolver {
 	/** {@link #clUserWidenedAt}. */
 	private int clUserWidenedAt = -1;
 
+	/** Whether {@link #useGrayNames} had {@code cl-user} use the names. */
+	private boolean grayNamesUsed;
+
+	/** The Gray stream names the program defines in {@code cl-user} as its own. */
+	private final Set<String> ownGrayNames = new java.util.TreeSet<>();
+
 	/**
 	 * Creates a resolver with a fresh registry of the built-in packages.
 	 */
@@ -634,7 +640,7 @@ public final class PackageResolver {
 	}
 
 	private boolean definedInClUser(InternalDefinition definition) {
-		return LispNames.CL_USER_PKG.equals(this.registry.canonicalName(definition.pkg()));
+		return isClUser(definition.pkg());
 	}
 
 	/**
@@ -656,6 +662,43 @@ public final class PackageResolver {
 		}
 		return false;
 	}
+
+	/**
+	 * Whether {@link #useGrayNames} may have an answer for the source text: a token of it
+	 * ends in a Gray stream name, whatever stands in front of the name there. The
+	 * interpreter skips its read ahead for any other source.
+	 * @param source the program text
+	 * @return {@code true} when a token of the text ends in such a name
+	 */
+	public static boolean mentionsGrayName(String source) {
+		for (int dash = source.indexOf('-'); dash >= 0; dash = source.indexOf('-', dash + 1)) {
+			for (String word : GRAY_FIRST_WORDS) {
+				int start = dash - word.length();
+				if (!source.regionMatches(true, start, word, 0, word.length())) {
+					continue;
+				}
+				int end = dash + 1;
+				while (end < source.length() && !isTokenEnd(source.charAt(end))) {
+					end++;
+				}
+				if (PackageRegistry.grayNames()
+					.contains(source.substring(start, end).toUpperCase(java.util.Locale.ROOT))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** What every Gray stream name starts with, up to its first hyphen. */
+	private static final List<String> GRAY_FIRST_WORDS = List.of("STREAM", "FUNDAMENTAL");
+
+	/** The Gray stream names, spelled as the symbols they are, in name order. */
+	private static final List<String> GRAY_SYMBOLS = PackageRegistry.grayNames()
+		.stream()
+		.sorted()
+		.map(name -> PackageRegistry.qualify(LispNames.RONTOLISP_PKG, name))
+		.toList();
 
 	private static boolean isTokenEnd(char c) {
 		return Character.isWhitespace(c) || "()'\"`,;|".indexOf(c) >= 0;
@@ -683,56 +726,168 @@ public final class PackageResolver {
 
 	/**
 	 * Hands {@code sink} the top-level definitions {@code form} makes of a name
-	 * {@code internal} answers for, each in the package current there: the top of
-	 * {@code packages}, which an {@code in-package} replaces and the load inliner's
-	 * package markers save and restore around a loaded file.
+	 * {@code internal} answers for, each in the package current there.
 	 */
 	private static void collectDefinedClInternals(LispVal form, Deque<String> packages, Predicate<String> internal,
 			Consumer<InternalDefinition> sink) {
-		if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op)) {
-			return;
-		}
-		String member = operatorMember(op);
-		if (LispNames.PUSH_PACKAGE.equals(member)) {
-			packages.push(packages.element());
-			return;
-		}
-		if (LispNames.POP_PACKAGE.equals(member)) {
-			if (packages.size() > 1) {
-				packages.pop();
+		eachTopLevelForm(form, packages, member -> {
+			if (!(member instanceof LispCons cons && cons.car() instanceof LispSymbol op
+					&& cons.cdr() instanceof LispCons rest)) {
+				return;
 			}
+			String operator = operatorMember(op);
+			switch (operator) {
+				case LispNames.DEFUN, LispNames.DEFMACRO, LispNames.DEFGENERIC, LispNames.DEFMETHOD,
+						LispNames.WASM_IMPORT -> {
+					LispVal name = LispNames.WASM_IMPORT.equals(operator) ? quotedDatum(rest.car()) : rest.car();
+					if (name instanceof LispSymbol symbol && internal.test(symbol.name())) {
+						sink.accept(new InternalDefinition(cons, operator, symbol.name(), packages.element()));
+					}
+				}
+				default -> {
+				}
+			}
+		});
+	}
+
+	/** The datum of a {@code quote} form, or null for any other. */
+	private static @Nullable LispVal quotedDatum(LispVal form) {
+		return form instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
+				&& LispNames.QUOTE.equals(q.name()) && quoted.cdr() instanceof LispCons rest ? rest.car() : null;
+	}
+
+	/**
+	 * Hands {@code sink} each top-level form of {@code form}, a member of a {@code progn}
+	 * or an {@code eval-when} alone, with the package current there on top of
+	 * {@code packages}: an {@code in-package} replaces it, and the load inliner's package
+	 * markers save and restore it around a loaded file.
+	 */
+	private static void eachTopLevelForm(LispVal form, Deque<String> packages, Consumer<LispVal> sink) {
+		if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op)) {
+			sink.accept(form);
 			return;
 		}
-		if (!(cons.cdr() instanceof LispCons rest)) {
-			return;
-		}
-		switch (member) {
+		switch (operatorMember(op)) {
+			case LispNames.PUSH_PACKAGE -> packages.push(packages.element());
+			case LispNames.POP_PACKAGE -> {
+				if (packages.size() > 1) {
+					packages.pop();
+				}
+			}
 			case LispNames.IN_PACKAGE -> {
-				if (rest.car() instanceof LispSymbol || rest.car() instanceof LispString) {
+				if (cons.cdr() instanceof LispCons rest
+						&& (rest.car() instanceof LispSymbol || rest.car() instanceof LispString)) {
 					packages.pop();
 					packages.push(packageDesignator(LispNames.IN_PACKAGE, rest.car()));
 				}
 			}
 			case LispNames.PROGN, LispNames.EVAL_WHEN -> {
-				for (LispVal node = rest; node instanceof LispCons cell; node = cell.cdr()) {
-					collectDefinedClInternals(cell.car(), packages, internal, sink);
+				for (LispVal node = cons.cdr(); node instanceof LispCons cell; node = cell.cdr()) {
+					eachTopLevelForm(cell.car(), packages, sink);
 				}
 			}
-			case LispNames.DEFUN, LispNames.DEFMACRO, LispNames.DEFGENERIC, LispNames.DEFMETHOD,
-					LispNames.WASM_IMPORT -> {
-				LispVal name = rest.car();
-				if (LispNames.WASM_IMPORT.equals(member)) {
-					name = name instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
-							&& LispNames.QUOTE.equals(q.name()) && quoted.cdr() instanceof LispCons quotedRest
-									? quotedRest.car() : null;
-				}
-				if (name instanceof LispSymbol symbol && internal.test(symbol.name())) {
-					sink.accept(new InternalDefinition(cons, member, symbol.name(), packages.element()));
-				}
-			}
-			default -> {
-			}
+			default -> sink.accept(form);
 		}
+	}
+
+	private static final Set<String> PACKAGE_DEFINERS = Set.of(LispNames.DEFPACKAGE, LispNames.DEFINE_PACKAGE);
+
+	/** The operators that define a function, a macro or a type under a name. */
+	private static final Set<String> FUNCTION_AND_TYPE_DEFINERS = Set.of(LispNames.DEFUN, LispNames.ASYNC_DEFUN,
+			LispNames.DEFMACRO, LispNames.DEFCLASS, LispNames.DEFSTRUCT, LispNames.DEFINE_CONDITION, LispNames.DEFTYPE,
+			LispNames.WASM_IMPORT);
+
+	/**
+	 * Gives {@code cl-user} the Gray stream names the program spells there: SBCL's
+	 * {@code cl-user} uses {@code sb-gray}, so that
+	 * {@code (defclass s (fundamental-stream) ())} names the protocol's class. It comes
+	 * to use the package in a program that spells one of the names in it, in code or in
+	 * data or as the string {@code find-symbol} takes, and in no other: the reader and
+	 * the printer of a program whose {@code cl-user} uses {@code cl} alone ask it nothing
+	 * ({@code .kb/packages.md}, "The Gray stream names in cl-user"). A name the program
+	 * defines there as a function, a macro or a type is its own and shadowed, where SBCL
+	 * refuses the definition; a method or a {@code defgeneric} is the protocol's. A
+	 * compile path asks of the whole program at once, the interpreter of the forms it
+	 * reads ahead and of each form as it runs.
+	 * @param forms top-level forms as read, starting in the current package
+	 * @return the directives that tell another resolver so: the {@code use-package}, the
+	 * first time a name asks for it, and a {@code shadow} of the program's own names;
+	 * empty for a program that has no other
+	 */
+	public synchronized List<LispVal> useGrayNames(List<LispVal> forms) {
+		Set<String> spelled = new HashSet<>();
+		Deque<String> packages = new ArrayDeque<>(List.of(current()));
+		for (LispVal form : forms) {
+			eachTopLevelForm(form, packages, member -> collectGrayNames(member, packages.element(), spelled));
+		}
+		spelled.removeAll(this.ownGrayNames);
+		if (!this.grayNamesUsed && spelled.isEmpty()) {
+			return List.of();
+		}
+		List<LispVal> directives = new ArrayList<>();
+		if (!this.grayNamesUsed) {
+			this.grayNamesUsed = true;
+			usePackage(List.of(LispNames.SB_GRAY_PKG), LispNames.CL_USER_PKG);
+			directives.add(clUserDirective(LispNames.USE_PACKAGE, List.of(LispNames.SB_GRAY_PKG)));
+		}
+		LispPackage clUser = this.registry.get(LispNames.CL_USER_PKG);
+		List<String> shadowed = this.ownGrayNames.stream().filter(name -> !clUser.shadows(name)).toList();
+		if (!shadowed.isEmpty()) {
+			shadowSymbols(shadowed, LispNames.CL_USER_PKG);
+			directives.add(clUserDirective(LispNames.SHADOW, shadowed));
+		}
+		return directives;
+	}
+
+	private static LispVal clUserDirective(String operator, List<String> names) {
+		return properList(List.of(new LispSymbol(operator), properList(List.of(ReaderSymbols.QUOTE, strings(names))),
+				new LispString(LispNames.CL_USER_PKG)));
+	}
+
+	// The Gray stream names of cl-user a form spells, and the program's own among them.
+	// The names a defpackage spells are strings to it, whatever package they read in.
+	private void collectGrayNames(LispVal form, String pkg, Set<String> spelled) {
+		if (LispTrees.plainlyNone(form, atom -> grayName(atom) != null || LispTrees.holdsData(atom))
+				|| form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+						&& PACKAGE_DEFINERS.contains(operatorMember(op))) {
+			return;
+		}
+		boolean inClUser = isClUser(pkg);
+		LispTrees.anyDatumNode(form, node -> {
+			addGrayName(node, inClUser, spelled);
+			if (node instanceof LispCons cons && cons.car() instanceof LispSymbol op
+					&& FUNCTION_AND_TYPE_DEFINERS.contains(operatorMember(op)) && cons.cdr() instanceof LispCons rest) {
+				LispVal quoted = quotedDatum(rest.car());
+				LispVal header = quoted != null ? quoted : rest.car();
+				addGrayName(header instanceof LispCons options ? options.car() : header, inClUser, this.ownGrayNames);
+			}
+			return false;
+		});
+	}
+
+	private void addGrayName(LispVal atom, boolean inClUser, Set<String> names) {
+		String name = grayName(atom);
+		if (name == null) {
+			return;
+		}
+		PackageRegistry.QualifiedName written = atom instanceof LispSymbol symbol ? symbol.qualifiedName() : null;
+		if (written == null ? inClUser : isClUser(written.pkg())) {
+			names.add(name);
+		}
+	}
+
+	/** The Gray stream name a symbol or a string is, in whatever package, or null. */
+	private static @Nullable String grayName(LispVal atom) {
+		String name = switch (atom) {
+			case LispSymbol symbol -> symbol.unqualifiedName();
+			case LispString string -> string.value();
+			default -> null;
+		};
+		return name != null && PackageRegistry.grayNames().contains(name) ? name : null;
+	}
+
+	private boolean isClUser(String pkg) {
+		return LispNames.CL_USER_PKG.equals(this.registry.canonicalName(pkg));
 	}
 
 	/**
@@ -2143,6 +2298,11 @@ public final class PackageResolver {
 					useList.add(use);
 				}
 			}
+		}
+		// The use useGrayNames makes ahead of the program's own yields to them: the first
+		// package of the list that exports a name wins.
+		if (LispNames.CL_USER_PKG.equals(target) && useList.remove(LispNames.SB_GRAY_PKG)) {
+			useList.add(LispNames.SB_GRAY_PKG);
 		}
 		this.registry.define(new LispPackage(pkg.name(), List.copyOf(useList), pkg.symbols(), pkg.externals(),
 				pkg.imports(), pkg.shadows()));
@@ -4238,10 +4398,11 @@ public final class PackageResolver {
 		// (s-sql's to-s-sql-string spells it that way). A member the package neither
 		// owns, exports, shadows, nor imports, but inherits from a used cl, resolves
 		// to the bare canonical CL name instead of minting a distinct internal symbol.
-		if (!LispNames.CL_PKG.equals(pkg) && !LispNames.CL_USER_PKG.equals(pkg) && this.registry.contains(pkg)) {
+		// A cl name of cl-user is spelled bare below.
+		if (!LispNames.CL_PKG.equals(pkg) && this.registry.contains(pkg)) {
 			LispPackage p = this.registry.get(pkg);
-			if (p.uses(LispNames.CL_PKG) && !p.owns(member) && !p.exports(member) && !p.shadows(member)
-					&& PackageRegistry.isClSymbol(member)) {
+			if (!LispNames.CL_USER_PKG.equals(pkg) && p.uses(LispNames.CL_PKG) && !p.owns(member) && !p.exports(member)
+					&& !p.shadows(member) && PackageRegistry.isClSymbol(member)) {
 				return new LispSymbol(member);
 			}
 			// Likewise one inherited from another used package: clsql-sys::class-slots IS
@@ -4487,7 +4648,7 @@ public final class PackageResolver {
 				return canonical(current(), lower);
 			}
 			for (String used : current.useList()) {
-				if (!LispNames.CL_PKG.equals(used) && !this.registry.isRecorded(used, lower)) {
+				if (foldsCase(used) && !this.registry.isRecorded(used, lower)) {
 					LispSymbol viaUsed = usedExport(used, lower);
 					if (viaUsed != null) {
 						return viaUsed;
@@ -4518,7 +4679,7 @@ public final class PackageResolver {
 				return canonical(current(), upper);
 			}
 			for (String used : current.useList()) {
-				if (!LispNames.CL_PKG.equals(used) && !this.registry.isRecorded(used, upper)) {
+				if (foldsCase(used) && !this.registry.isRecorded(used, upper)) {
 					LispSymbol viaUsed = usedExport(used, upper);
 					if (viaUsed != null) {
 						return viaUsed;
@@ -4528,6 +4689,15 @@ public final class PackageResolver {
 		}
 		// Unknown symbol: a user definition or forward reference in the current package.
 		return mint(current(), name);
+	}
+
+	/**
+	 * Whether a name in another case than a used package's reads as its symbol.
+	 * {@code cl} answers for its names itself, and {@code |stream-listen|} is no Gray
+	 * stream name in a {@code cl-user} that came to use them ({@link #useGrayNames}).
+	 */
+	private static boolean foldsCase(String used) {
+		return !LispNames.CL_PKG.equals(used) && !LispNames.SB_GRAY_PKG.equals(used);
 	}
 
 	/**
@@ -6072,6 +6242,27 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Whether {@code cl-user} is as the registry seeded it but for the Gray stream names
+	 * {@link #useGrayNames} gave it.
+	 * @return whether no other package's symbol is accessible in it
+	 */
+	public synchronized boolean clUserUsesGrayNamesAlone() {
+		LispPackage clUser = this.registry.get(LispNames.CL_USER_PKG);
+		return clUser.useList().equals(List.of(LispNames.CL_PKG, LispNames.SB_GRAY_PKG)) && clUser.imports().isEmpty()
+				&& !this.clUserNicknamed;
+	}
+
+	/**
+	 * The Gray stream names {@code cl-user} reads as the protocol's: those the program
+	 * has not made its own.
+	 * @return the symbols, by spelling, in name order
+	 */
+	public synchronized List<String> grayNamesOfClUser() {
+		LispPackage clUser = this.registry.get(LispNames.CL_USER_PKG);
+		return GRAY_SYMBOLS.stream().filter(symbol -> !clUser.owns(LispSymbol.memberName(symbol))).toList();
+	}
+
+	/**
 	 * Which form of the program {@link #resolveProgram} resolved left {@code cl-user} for
 	 * the first time other than the registry seeded it ({@link #clUserIsPristine}).
 	 * @return the form's index in the resolved program, or -1 where none did
@@ -6115,7 +6306,11 @@ public final class PackageResolver {
 		if (clUser == null) {
 			return null;
 		}
-		List<String> used = clUser.useList().stream().filter(name -> !LispNames.CL_PKG.equals(name)).toList();
+		// No symbol is spelled sb-gray's: the Gray stream names are rontolisp's.
+		List<String> used = clUser.useList()
+			.stream()
+			.filter(name -> !LispNames.CL_PKG.equals(name) && !LispNames.SB_GRAY_PKG.equals(name))
+			.toList();
 		Set<String> symbols = new LinkedHashSet<>();
 		for (LispVal form : resolvedProgram) {
 			collectPrintableQualifiedSymbols(form, symbols);
@@ -6138,6 +6333,9 @@ public final class PackageResolver {
 				Stream.concat(clUser.imports().keySet().stream(), exported)
 					.sorted()
 					.forEach(name -> collectQualifiedSymbols(resolveUnqualified(name), symbols));
+				if (clUser.uses(LispNames.SB_GRAY_PKG)) {
+					symbols.addAll(GRAY_SYMBOLS);
+				}
 			}
 			List<String> bare = new ArrayList<>();
 			List<String> extra = new ArrayList<>();
@@ -6196,6 +6394,9 @@ public final class PackageResolver {
 			}
 			collectPrintableBareSymbols(form, printableBare, !packages.unspelledNames());
 		}
+		if (packages.unspelledNames() && this.registry.designatorTable().containsKey(LispNames.SB_GRAY_PKG)) {
+			occurring.addAll(GRAY_SYMBOLS);
+		}
 		List<String> clUserSymbols = printableBare.stream()
 			.filter(name -> !PackageRegistry.isClMemberName(name))
 			.toList();
@@ -6238,7 +6439,7 @@ public final class PackageResolver {
 				List<String> row = new ArrayList<>();
 				row.add(pkg);
 				for (String used : registered.useList()) {
-					if (!LispNames.CL_PKG.equals(used)) {
+					if (!LispNames.CL_PKG.equals(used) && !LispNames.SB_GRAY_PKG.equals(used)) {
 						row.add(used);
 					}
 				}

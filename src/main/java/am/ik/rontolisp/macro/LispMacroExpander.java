@@ -19416,13 +19416,13 @@ public final class LispMacroExpander {
 	 * it can make another package current -- a top-level package assignment leaving
 	 * {@code cl-user}, a mention of {@code *package*} -- or holds a package a qualifier
 	 * can name, a nickname one can be, or a {@code cl-user} that reaches more than
-	 * {@code cl}. A {@code with-standard-io-syntax} is no such thing: it binds
-	 * {@code cl-user}.
+	 * {@code cl} and the Gray stream names, which {@link #injectReadHome} knows. A
+	 * {@code with-standard-io-syntax} is no such thing: it binds {@code cl-user}.
 	 */
 	private static boolean readsUnderAPackage(List<LispVal> program, PackageResolver resolver) {
 		boolean reads = false;
 		boolean moves = resolver.definesPackages() || resolver.programHasLocalNicknames()
-				|| !resolver.clUserIsPristine();
+				|| !resolver.clUserIsPristine() && !resolver.clUserUsesGrayNamesAlone();
 		SymbolCensus census = SymbolCensus.of(program);
 		if (!census.holdsMember(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.LOAD)
 				|| !moves && !census.holdsMember(LispNames.PACKAGE_VAR)) {
@@ -19474,6 +19474,8 @@ public final class LispMacroExpander {
 	 * {@code cl-user} is a symbol the package has from then on: in a program that asks
 	 * {@code cl-user} for a name ({@link #asksClUser}), whose row is the whole of it, the
 	 * token goes through the lookup {@code intern} takes there, which adds it to the row.
+	 * Where {@code cl-user} has the Gray stream names beside {@code cl}'s and its own and
+	 * nothing asks it for a name, a token is looked up among those.
 	 * @param program the resolved top-level forms
 	 * @param resolver the resolver holding the final registry
 	 * @param access the registry's accessibility answers
@@ -19482,29 +19484,46 @@ public final class LispMacroExpander {
 	public static List<LispVal> injectReadHome(List<LispVal> program, PackageResolver resolver,
 			BakedSymbolAccess access) {
 		boolean under = readsUnderAPackage(program, resolver);
-		boolean clUserAsked = SymbolCensus.of(program)
-			.holdsMember(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.LOAD) && asksClUser(program, access);
-		if (!under && !clUserAsked) {
+		boolean reads = SymbolCensus.of(program)
+			.holdsMember(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.LOAD);
+		boolean clUserAsked = reads && asksClUser(program, access);
+		String source;
+		if (under) {
+			// The readers take one value: an intern in the tail would publish its status.
+			String lookup = "(let ((%rh-v (intern (%symbol-name %rh-s) %rh-k))) %rh-v)";
+			source = """
+					(defun %read-home (%rh-s %rh-q)
+					  (let ((%rh-k (if %rh-q (find-package %rh-q) *package*)))
+					    (if (or (null %rh-k) CL_USER_ANSWERS)
+					        %rh-s
+					        LOOKUP)))
+					"""
+				.replace("CL_USER_ANSWERS",
+						resolver.clUserIsPristine() && !clUserAsked ? "(and (null %rh-q) (eq %rh-k :cl-user))" : "")
+				.replace("LOOKUP",
+						resolver.programHasLocalNicknames() ? "(let ((*package* %rh-k)) " + lookup + ")" : lookup);
+		}
+		else if (clUserAsked || reads && resolver.clUserUsesGrayNamesAlone()) {
+			// Nothing but cl-user is current, and a token with a qualifier is spelled
+			// already: the program has no other package. cl-user's own qualifier, which
+			// the readers pass where it is not pristine, asks as none does. The names it
+			// has from another package are few and known, unless something asks it for
+			// any.
+			source = """
+					(defun %read-home (%rh-s %rh-q)
+					  (if QUALIFIED %rh-s LOOKUP))
+					"""
+				.replace("QUALIFIED",
+						resolver.clUserIsPristine() ? "%rh-q"
+								: "(if (eq %rh-q 'cl-user) nil (if (eq %rh-q 'common-lisp-user) nil %rh-q))")
+				.replace("LOOKUP", clUserAsked ? "(intern (%symbol-name %rh-s) :cl-user)" : """
+						(dolist (%rh-g '(NAMES) %rh-s)
+						  (if (string= (%symbol-name %rh-g) (%symbol-name %rh-s)) (return %rh-g)))
+						""".replace("NAMES", String.join(" ", resolver.grayNamesOfClUser())));
+		}
+		else {
 			return program;
 		}
-		// The readers take one value: an intern in the tail would publish its status.
-		String lookup = "(let ((%rh-v (intern (%symbol-name %rh-s) %rh-k))) %rh-v)";
-		// Nothing but cl-user is current, and no qualifier names another package.
-		String source = !under ? """
-				(defun %read-home (%rh-s %rh-q)
-				  (if %rh-q %rh-s (intern (%symbol-name %rh-s) :cl-user)))
-				"""
-				: """
-						(defun %read-home (%rh-s %rh-q)
-						  (let ((%rh-k (if %rh-q (find-package %rh-q) *package*)))
-						    (if (or (null %rh-k) CL_USER_ANSWERS)
-						        %rh-s
-						        LOOKUP)))
-						"""
-					.replace("CL_USER_ANSWERS",
-							resolver.clUserIsPristine() && !clUserAsked ? "(and (null %rh-q) (eq %rh-k :cl-user))" : "")
-					.replace("LOOKUP",
-							resolver.programHasLocalNicknames() ? "(let ((*package* %rh-k)) " + lookup + ")" : lookup);
 		List<LispVal> out = new java.util.ArrayList<>(LispReader.readAllFromString(source, Features.INTERPRETER));
 		out.addAll(program);
 		return out;

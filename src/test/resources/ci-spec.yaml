@@ -44890,15 +44890,15 @@ standalone:
   - name: eval-of-a-stream-operator-reaches-a-gray-stream
     source: |
       ;; Standalone: the corpus names every operator as a value, which routes them all, and
-      ;; defines a close method.
-      (defclass egs-out (rontolisp:fundamental-character-output-stream) ((egs-log :initform "")))
-      (defmethod rontolisp:stream-write-string ((s egs-out) text &optional start end)
+      ;; defines a close method. The protocol's names are cl-user's, as in SBCL.
+      (defclass egs-out (fundamental-character-output-stream) ((egs-log :initform "")))
+      (defmethod stream-write-string ((s egs-out) text &optional start end)
         (setf (slot-value s 'egs-log)
               (concatenate 'string (slot-value s 'egs-log) (subseq text start end)))
         text)
-      (defclass egs-in (rontolisp:fundamental-character-input-stream)
+      (defclass egs-in (fundamental-character-input-stream)
         ((egs-chars :initform (coerce (format nil "ab cd~%efg") 'list))))
-      (defmethod rontolisp:stream-read-char ((s egs-in))
+      (defmethod stream-read-char ((s egs-in))
         (or (pop (slot-value s 'egs-chars)) :eof))
       (defvar *egs* nil)
       (dolist (form '((print-unreadable-object (1 *egs*) (princ "b" *egs*))
@@ -44923,6 +44923,15 @@ standalone:
                           (let ((b (make-string 2))) (list (read-sequence b *egs*) b))
                           (read-char *egs* nil :eof) (read-char *egs* nil :eof))))
       (print (eval '(let ((*standard-input* (make-instance 'egs-in))) (list (read-char) (read-line)))))
+      ;; A token read at run time names the same symbol, and it prints bare. SBCL refuses the
+      ;; program a function of its own under such a name.
+      (print (list 'stream-read-char (multiple-value-list (find-symbol "STREAM-READ-CHAR"))
+                   (mapcar (lambda (token) (eq (read-from-string token) 'stream-read-char))
+                           '("stream-read-char" "cl-user::stream-read-char" "stream-read-chars"))
+                   (typep (make-instance 'egs-in) (read-from-string "fundamental-input-stream"))))
+      (defun stream-listen (x) (list :own x))
+      (print (list (stream-listen 1) 'stream-listen (multiple-value-list (find-symbol "STREAM-LISTEN"))
+                   (eq (read-from-string "stream-listen") 'stream-listen) (eq 'stream-listen 'rontolisp:stream-listen)))
     stdout: |
       (PRINT-UNREADABLE-OBJECT NIL "#<b>")
       (PRINT-UNREADABLE-OBJECT NIL "#<EGS-IN 5>")
@@ -44952,6 +44961,8 @@ standalone:
       (CLOSE T "")
       (#\a #\b #\b NIL #\b #\c "cd" (2 "ef") #\g :EOF)
       (#\a "b cd")
+      (STREAM-READ-CHAR (STREAM-READ-CHAR :INHERITED) (T T NIL) T)
+      ((:OWN 1) STREAM-LISTEN (STREAM-LISTEN :INTERNAL) T NIL)
   - name: a-standard-condition-a-program-signals-reports-with-no-control
     source: |
       ;; Standalone: the corpus's computed datums turn off the narrowing that decides,
@@ -48915,8 +48926,17 @@ standalone:
                    (eq (read-from-string "car") 'car) (eq (read-from-string "fresh") 'fresh)
                    (eq (read-from-string "rh-other::other-out") 'rh-other:other-out)
                    (eq (read-from-string "rh-other::car") 'car)))
+      ;; cl-user's name from another package is what cl-user reads, in the source and at run
+      ;; time.
+      (in-package :rh-other)
+      (print (list (eq 'cl-user::used-out 'rh-used:used-out)
+                   (mapcar (lambda (token) (eq (read-from-string token) 'rh-used:used-out))
+                           '("cl-user::used-out" "common-lisp-user::used-out" "used-out"))
+                   (eq (read-from-string "cl-user::own") 'cl-user::own) (eq (read-from-string "cl-user::car") 'car)
+                   (eq (read-from-string "common-lisp-user::|a:b|") 'cl-user::|a:b|)))
     stdout: |
       (T "RH-USED" T T T T)
+      (T (T T NIL) T T T)
   # Alone: a class defined twice makes the program record its instances and turns the
   # narrowing of its dispatchers off.
   - name: a-class-defined-again

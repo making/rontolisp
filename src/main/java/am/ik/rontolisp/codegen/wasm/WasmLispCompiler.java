@@ -8359,6 +8359,7 @@ public final class WasmLispCompiler implements LispCompiler {
 								dynSlots.getOrDefault(LispNames.READ_BASE_VAR, -1)),
 						functions.containsKey(LispNames.READ_HOME_INTERNAL)
 								? functions.get(LispNames.READ_HOME_INTERNAL).funcIndex() : -1,
+						packageResolver.clUserIsPristine(),
 						otherSpellings && !functions.containsKey(LispNames.READ_HOME_INTERNAL),
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
 						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), this.complexCapable);

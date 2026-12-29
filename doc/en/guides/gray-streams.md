@@ -17,6 +17,12 @@ leaves, each under one direction and one element class (all in the
 `rontolisp` package). A class may also combine a direction class and an
 element class itself.
 
+In `cl-user` the names of the protocol need no qualifier, as in SBCL, whose
+`cl-user` uses the package `sb-gray`. A package of your own reaches them the same
+way with `(:use :cl :sb-gray)`. A program that defines one of the names in
+`cl-user` as a function, a macro or a type of its own keeps it (SBCL refuses the
+definition), and writes the protocol's with the qualifier.
+
 | built-in | dispatches to |
 | --- | --- |
 | `write-char` | `rontolisp:stream-write-char` |
@@ -47,9 +53,9 @@ the stream-less calls designate, as in SBCL: `(princ x)`, `(read-char)`, a `nil`
 stream argument and `format t` reach its methods like an explicit stream does.
 
 ```lisp
-(defclass shout-stream (rontolisp:fundamental-character-output-stream)
+(defclass shout-stream (fundamental-character-output-stream)
   ((acc :initform "")))
-(defmethod rontolisp:stream-write-char ((s shout-stream) c)
+(defmethod stream-write-char ((s shout-stream) c)
   (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (string (char-upcase c))))
   c)
 (let ((s (make-instance 'shout-stream)))
@@ -233,6 +239,12 @@ rontolisp protocol has, so a portable class that defines only
 
 ## Limits
 
+- `cl-user` uses `sb-gray` in a program that spells one of the names there, in a
+  form or as the string `find-symbol` takes. In any other it uses `cl` alone, so
+  a name the program only builds or reads at run time is a symbol of `cl-user`'s
+  own. The symbols are the `rontolisp` package's: a package that does not use
+  `sb-gray` prints them `RONTOLISP:STREAM-READ-CHAR`. SBCL's `stream-line-length`
+  is no part of the protocol.
 - `rontolisp:stream-advance-to-column` exists as a protocol generic but no
   built-in dispatches to it (`format`'s `~T` does not consult the column).
 - The protocol's pushback holds ONE character per stream, on the instance

@@ -5952,7 +5952,7 @@ public final class LispEvaluator {
 				// Form at a time: each form is read with the readtable the forms before
 				// it left (.kb/readtables.md), and with the *features* they left -- the
 				// pushes of this file and of every file loaded before it.
-				noteClInternalDefinitionsAhead(source, sourceFeatures(features), resolved);
+				noteDefinitionsAhead(source, sourceFeatures(features), resolved);
 				loadForms(SourceLanguage.readForms(source, sourceFeatures(features), resolved)
 					.readingTOrNil(this.packageResolver::readsClTOrNil), resolved, source, markers);
 				return;
@@ -6028,7 +6028,7 @@ public final class LispEvaluator {
 	 */
 	public void evalSource(String source, @Nullable String file) {
 		boolean markers = SourceLanguage.usesReadEvalMarkers(source);
-		noteClInternalDefinitionsAhead(source, sourceFeatures(), file);
+		noteDefinitionsAhead(source, sourceFeatures(), file);
 		SourceLanguage.Forms forms = SourceLanguage.readForms(source, sourceFeatures(), file)
 			.readingTOrNil(this.packageResolver::readsClTOrNil);
 		Set<String> featuresAtOpen = printedFeatures(currentFeatures());
@@ -9886,7 +9886,9 @@ public final class LispEvaluator {
 	 * compile paths refuse the program alike, ahead of user-macro expansion. A definition
 	 * in a package of the program's own is noted, so the form resolves the name as that
 	 * package's: a form read ahead noted it already, unless the read ahead could not
-	 * reach it ({@link #noteClInternalDefinitionsAhead}).
+	 * reach it ({@link #noteDefinitionsAhead}). A form that spells a Gray stream name of
+	 * {@code cl-user} has {@code cl-user} use the names first
+	 * ({@link PackageResolver#useGrayNames}).
 	 * @param form the top-level form as read
 	 */
 	private void admitClInternalDefinition(LispVal form) {
@@ -9896,20 +9898,22 @@ public final class LispEvaluator {
 			throw new LispEvalException(refusal.message());
 		}
 		this.packageResolver.noteDefinedClInternals(forms);
+		this.packageResolver.useGrayNames(forms);
 	}
 
 	/**
 	 * Reads a Common Lisp source ahead of running it, for the {@code cl}
 	 * implementation-internal names its top-level forms define in a package of the
-	 * program's own ({@link PackageResolver#noteDefinedClInternals}): there a call read
-	 * before the definition is the package's function too, as the compile paths resolve
-	 * the whole program first. Only a source spelling such a name is read twice. The read
-	 * ahead uses the standard syntax, which runs no code, and the features in force at
-	 * the start; it stops at the first form it cannot read (a readtable of the source's
-	 * own), and a definition past that is noted when its form runs.
+	 * program's own ({@link PackageResolver#noteDefinedClInternals}) and the Gray stream
+	 * names it defines in {@code cl-user} ({@link PackageResolver#useGrayNames}): there a
+	 * call read before the definition is the package's function too, as the compile paths
+	 * resolve the whole program first. Only a source spelling such a name is read twice.
+	 * The read ahead uses the standard syntax, which runs no code, and the features in
+	 * force at the start; it stops at the first form it cannot read (a readtable of the
+	 * source's own), and a definition past that is noted when its form runs.
 	 */
-	private void noteClInternalDefinitionsAhead(String source, Features features, @Nullable String file) {
-		if (!PackageResolver.mentionsClInternal(source)) {
+	private void noteDefinitionsAhead(String source, Features features, @Nullable String file) {
+		if (!PackageResolver.mentionsClInternal(source) && !PackageResolver.mentionsGrayName(source)) {
 			return;
 		}
 		SourceLanguage.Forms ahead = SourceLanguage.readForms(source, features, file);
@@ -9923,6 +9927,7 @@ public final class LispEvaluator {
 			// The run reads the source itself and signals what does not read there.
 		}
 		this.packageResolver.noteDefinedClInternals(forms);
+		this.packageResolver.useGrayNames(forms);
 	}
 
 	/**

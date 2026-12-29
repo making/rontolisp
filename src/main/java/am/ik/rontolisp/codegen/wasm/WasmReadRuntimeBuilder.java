@@ -78,9 +78,9 @@ final class WasmReadRuntimeBuilder {
 			Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature, Msg msgLabels, Msg msgStructType,
 			Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty, Msg msgStructOdd, Msg msgStructNoSlot,
 			Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits, Msg msgDots, Msg msgComma,
-			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, boolean ownSpelling,
-			boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex, Msg msgSharp,
-			Msg msgInvalidChar, boolean barredSlots) {
+			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, boolean clUserPristine,
+			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex,
+			Msg msgSharp, Msg msgInvalidChar, boolean barredSlots) {
 	}
 
 	/**
@@ -122,6 +122,8 @@ final class WasmReadRuntimeBuilder {
 	 * @param readHome the module function index of {@code %read-home}, which a symbol
 	 * token asks where the program can read under a package other than the pristine
 	 * {@code cl-user} ({@code LispMacroExpander.injectReadHome}), or -1
+	 * @param clUserPristine whether {@code cl-user} is the pristine one, so that its
+	 * qualifier names a symbol spelled bare and nothing of another package
 	 * @param ownSpelling whether a symbol token is interned by {@code _intern_sym}, which
 	 * answers a name for its other number of colons too, as {@code %read-home} does
 	 * itself
@@ -137,8 +139,8 @@ final class WasmReadRuntimeBuilder {
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, WasmInstanceLayouts.Format layoutFormat,
-			ReadBaseVar readBase, int readHome, boolean ownSpelling, boolean featureGuards, boolean readEval,
-			boolean complexReads) {
+			ReadBaseVar readBase, int readHome, boolean clUserPristine, boolean ownSpelling, boolean featureGuards,
+			boolean readEval, boolean complexReads) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -250,8 +252,8 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "#P pathname literals need the instance runtime, which this artifact was compiled without"),
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
 				msg(st, "Comma not inside a backquote"), msg(st, ReadFailure.BACKQUOTE_MESSAGE),
-				msg(st, "Package marker in uninterned symbol"), readBase, readHome, ownSpelling, featureGuards,
-				readEval, complexReads,
+				msg(st, "Package marker in uninterned symbol"), readBase, readHome, clUserPristine, ownSpelling,
+				featureGuards, readEval, complexReads,
 				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE),
 				msg(st, "Invalid # syntax"), msg(st, "Invalid constituent character"), registry.hasBarredSlot());
 	}
@@ -1597,35 +1599,43 @@ final class WasmReadRuntimeBuilder {
 
 	/**
 	 * Replaces the symbol on the stack, the token at (START, LEN), by what
-	 * {@code %read-home} answers: a token a standard qualifier named (START moved past
-	 * TOKEN) is spelled already. See {@link #emitHomeOf}.
+	 * {@code %read-home} answers. A token a standard qualifier named (START moved past
+	 * TOKEN) is spelled already, but for {@code cl-user}'s where {@code cl-user} reads
+	 * more than {@code cl}'s and its own: each is then asked for with its qualifier. See
+	 * {@link #emitHomeOf}.
 	 */
 	private static void emitAskHome(WasmWriter w, ReadCtx ctx, int START, int LEN, int TOKEN, int SYM, int QUALIFIER,
 			int AT, int K, int LAST) {
 		setLocal(w, SYM);
-		getLocal(w, START);
-		getLocal(w, TOKEN);
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		emitHomeOf(w, ctx, START, LEN, SYM, QUALIFIER, AT, K, LAST);
-		end(w);
+		if (ctx.clUserPristine()) {
+			getLocal(w, START);
+			getLocal(w, TOKEN);
+			w.write(Instruction.I32_EQ);
+			ifVoid(w);
+			emitHomeOf(w, ctx, START, START, LEN, SYM, QUALIFIER, AT, K, LAST);
+			end(w);
+		}
+		else {
+			emitHomeOf(w, ctx, TOKEN, START, LEN, SYM, QUALIFIER, AT, K, LAST);
+		}
 		getLocal(w, SYM);
 	}
 
 	/**
 	 * Sets SYM, the symbol the token at (START, LEN) spells, to what {@code %read-home}
-	 * answers for it. A keyword is its own, and a token with a colon past its qualifier's
-	 * is no name of any package; any other passes its qualifier, as a symbol, or nil.
-	 * Clobbers QUALIFIER, AT, K and LAST.
+	 * answers for it. The token starts at TOKEN, with the qualifier it was written with.
+	 * A keyword is its own, and a token with a colon past its qualifier's is no name of
+	 * any package; any other passes its qualifier, as a symbol, or nil. Clobbers
+	 * QUALIFIER, AT, K and LAST.
 	 */
-	private static void emitHomeOf(WasmWriter w, ReadCtx ctx, int START, int LEN, int SYM, int QUALIFIER, int AT, int K,
-			int LAST) {
+	private static void emitHomeOf(WasmWriter w, ReadCtx ctx, int TOKEN, int START, int LEN, int SYM, int QUALIFIER,
+			int AT, int K, int LAST) {
 		// AT = the token's first colon, LAST = its last, or -1
 		i32(w, -1);
 		setLocal(w, AT);
 		i32(w, -1);
 		setLocal(w, LAST);
-		getLocal(w, START);
+		getLocal(w, TOKEN);
 		setLocal(w, K);
 		block(w);
 		loop(w);
@@ -1658,7 +1668,7 @@ final class WasmReadRuntimeBuilder {
 		end(w); // loop
 		end(w); // block
 		getLocal(w, AT);
-		getLocal(w, START);
+		getLocal(w, TOKEN);
 		w.write(Instruction.I32_NE);
 		getLocal(w, LAST);
 		getLocal(w, AT);
@@ -1673,14 +1683,14 @@ final class WasmReadRuntimeBuilder {
 		i32(w, 0);
 		w.write(Instruction.I32_GE_S);
 		ifVoid(w);
-		getLocal(w, START);
+		getLocal(w, TOKEN);
 		getLocal(w, AT);
-		getLocal(w, START);
+		getLocal(w, TOKEN);
 		w.write(Instruction.I32_SUB);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INTERN);
 		getLocal(w, AT);
-		getLocal(w, START);
+		getLocal(w, TOKEN);
 		w.write(Instruction.I32_SUB);
 		WasmEmitHelper.emitStrBuildCall(w);
 		setLocal(w, QUALIFIER);
@@ -6570,10 +6580,12 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, s.start());
 		setLocal(w, s.token());
 		emitDropStandardQualifier(w, s.start(), s.len(), s.off(), s.at());
-		getLocal(w, s.start());
-		getLocal(w, s.token());
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
+		if (ctx.clUserPristine()) {
+			getLocal(w, s.start());
+			getLocal(w, s.token());
+			w.write(Instruction.I32_EQ);
+			ifVoid(w);
+		}
 		getLocal(w, s.start());
 		getLocal(w, s.len());
 		call(w, WasmLispCompiler.FUNC_INTERN);
@@ -6586,7 +6598,8 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, s.len());
 		WasmEmitHelper.emitStrBuildCall(w);
 		setLocal(w, s.sym());
-		emitHomeOf(w, ctx, s.start(), s.len(), s.sym(), s.qualifier(), s.at(), s.k(), s.last());
+		emitHomeOf(w, ctx, ctx.clUserPristine() ? s.start() : s.token(), s.start(), s.len(), s.sym(), s.qualifier(),
+				s.at(), s.k(), s.last());
 		getLocal(w, s.sym());
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
@@ -6601,7 +6614,9 @@ final class WasmReadRuntimeBuilder {
 		setLocal(w, s.len());
 		end(w);
 		end(w);
-		end(w);
+		if (ctx.clUserPristine()) {
+			end(w);
+		}
 	}
 
 	/** Pushes nothing; sets {@code ENT} = the address of directory entry {@code IDX}. */

@@ -15,6 +15,11 @@ Gray ストリーム拡張を同梱しています: ユーザークラスが `ro
 があり、各リーフは方向のクラスと要素のクラスを 1 つずつ継承します
 (すべて `rontolisp` パッケージ)。方向のクラスと要素のクラスをクラス自身で組み合わせることもできます。
 
+`cl-user` では、プロトコルの名前に修飾子は要りません。`cl-user` がパッケージ `sb-gray` を使用する
+SBCL と同じです。自分のパッケージでは `(:use :cl :sb-gray)` と書けば同じように届きます。プログラムが
+これらの名前を `cl-user` で自分の関数・マクロ・型として定義した場合、その名前はプログラムのものになり
+(SBCL は定義を拒否します)、プロトコルの名前は修飾子を付けて書きます。
+
 | 組み込み | ディスパッチ先 |
 | --- | --- |
 | `write-char` | `rontolisp:stream-write-char` |
@@ -45,9 +50,9 @@ Gray ストリーム拡張を同梱しています: ユーザークラスが `ro
 `nil`、`format t` は、ストリームを明示したときと同様にそのメソッドへ届きます。
 
 ```lisp
-(defclass shout-stream (rontolisp:fundamental-character-output-stream)
+(defclass shout-stream (fundamental-character-output-stream)
   ((acc :initform "")))
-(defmethod rontolisp:stream-write-char ((s shout-stream) c)
+(defmethod stream-write-char ((s shout-stream) c)
   (setf (slot-value s 'acc) (concatenate 'string (slot-value s 'acc) (string (char-upcase c))))
   c)
 (let ((s (make-instance 'shout-stream)))
@@ -227,6 +232,11 @@ Gray ストリームを閉じると `t` を返し、他には何もしません 
 
 ## 制限
 
+- `cl-user` が `sb-gray` を使用するのは、これらの名前のどれかを `cl-user` のフォームの中、または
+  `find-symbol` に渡す文字列として書いたプログラムだけです。それ以外のプログラムでは `cl` だけを
+  使用するので、実行時に組み立てたり読み込んだりしただけの名前は `cl-user` 自身のシンボルになります。
+  シンボルは `rontolisp` パッケージのもので、`sb-gray` を使用しないパッケージでは
+  `RONTOLISP:STREAM-READ-CHAR` と表示されます。SBCL の `stream-line-length` はプロトコルに含まれません。
 - `rontolisp:stream-advance-to-column` はプロトコル総称関数として存在しますが、
   どの組み込みもディスパッチしません (`format` の `~T` は桁位置を参照しません)。
 - プロトコルの押し戻しは 1 ストリームにつき 1 文字を、インスタンス自身に保持します。
