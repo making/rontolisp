@@ -36,7 +36,9 @@ the write phase's time and every written class's size, pool count and String ent
   -- cut between code points -- appended and `intern`ed once behind a content-keyed slot of the
   quoted-datum table (`JvmQuoteCompiler.emitLongString`, `.kb/quoted-data.md`), so every site
   answers the object an `ldc` of the whole would have. A program with no such constant is
-  emitted byte for byte as before. `JvmSourceSites`' tables use the same cut.
+  emitted byte for byte as before. `JvmSourceSites`' tables use the same cut. A table searched
+  for a whole line (the reader's re-exports) is cut between two lines instead
+  (`ConstantPool.utf8Tables`), and each string is searched in turn.
 
 ## How a class is written
 The class is assembled as data, `am.ik.jvm.ClassDefinition` (header, fields, methods whose
@@ -429,7 +431,7 @@ byte writer and the pool's own storage. Per-slice history lives in git history.
   table past one segment now stores the array first and writes each entry as a step
   (`getstatic`, entry, `aastore`) into `_clinit$structs$N`, while one that fits a segment is
   built on the stack exactly as before. Pin:
-  `JvmLispCompilerTest#theStructDirectoryThatARunTimeReadResolvesIsCutPastOneMethod` (2,100
+  `JvmLispCompilerTest#whatARunTimeReadLooksUpIsCutPastOneMethodAndOneConstant` (2,100
   structs; interpreter, JVM and both WASM backends print the same). Note a test reading
   the main class's methods sees only that class: a program past one pool is split and the
   segments may land in a `$PartN`.
@@ -508,5 +510,5 @@ is never reused.
 - `Uax15E2eTest`, `ClUnicodeTablesTest`; ci-spec `runtime-type-dispatch-and-symbol-designators`
 - `JvmLispCompilerTest#anArrayLiteralOfAnyFamilyIsHeldToNoMethodLimit`,
   `#aTopLevelFormOrAnInitializerPastTheMethodSizeLimitIsCut` (12,000 globals of no value),
-  `#theStructDirectoryThatARunTimeReadResolvesIsCutPastOneMethod`,
+  `#whatARunTimeReadLooksUpIsCutPastOneMethodAndOneConstant`,
   `JavaSpecE2eTest#aStaticInitializationPastOneMethodOfAJvmClassRuns`

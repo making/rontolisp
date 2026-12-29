@@ -4122,15 +4122,26 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void theStructDirectoryThatARunTimeReadResolvesIsCutPastOneMethod() throws Exception {
+	void whatARunTimeReadLooksUpIsCutPastOneMethodAndOneConstant() throws Exception {
 		// <clinit> fills one directory entry (~40 bytes) per struct type of a program
 		// that
-		// reads; 2,100 of them were one <clinit> past the 64 KB cap
+		// reads; 2,100 of them were one <clinit> past the 64 KB cap. So were the lines
+		// (~55 bytes for the names of the package) of the held symbols of a built-in
+		// package a string qualifies: 1,500 are one string past a constant's 64 KB.
 		StringBuilder sb = new StringBuilder();
 		for (int i = 0; i < 2100; i++) {
 			sb.append("(defstruct st").append(i).append(" a)\n");
 		}
-		sb.append("(print (st2099-a (read-from-string \"#S(ST2099 :A 5)\")))\n");
+		sb.append("(print (st2099-a (read-from-string \"#S(ST2099 :A 5)\")))\n(defvar *held* '(");
+		for (int i = 0; i < 1500; i++) {
+			sb.append(" rontolisp::held-").append(i);
+		}
+		sb.append("""
+				))
+				(print (mapcar (lambda (token) (position (read-from-string token) *held*))
+				               '("rl:held-0" "rontolisp:held-0" "rl::held-749" "rontolisp::held-750"
+				                 "rl:held-1499" "rontolisp::held-1499" "rl:held-1500")))
+				""");
 		String forms = sb.toString();
 		// the program's class and its parts: the struct names split it past a class's
 		// String constants
@@ -4148,7 +4159,7 @@ class JvmLispCompilerTest {
 			}
 		}
 		assertThat(methods).contains("_clinit$structs$1");
-		assertThat(compileAndRun(forms)).isEqualTo("5");
+		assertThat(compileAndRun(forms)).isEqualTo("5\n(0 0 749 750 1499 1499 NIL)");
 	}
 
 	@Test

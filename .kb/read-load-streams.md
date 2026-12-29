@@ -179,12 +179,14 @@ nicknames read first.
   be compared with.
   - Where `%read-home` looks a qualifier's package up, the package has a `%baked-access%` row of those names.
     Elsewhere the readers have a table of their own (`BakedSymbolAccess.reExports`): WASM 6 bytes a symbol over
-    the spelling the module holds (`emitReExported`), the JVM one string searched for the token
-    (`_rdStandardSpelling`).
+    the spelling the module holds (`emitReExported`), the JVM a string searched for the token, or as many as
+    the lines need (`_rdStandardSpelling`, `.kb/jvm-method-size-limits.md`): 65,535 bytes are about 800
+    symbols of `rontolisp` under its two names.
   - WASM leaves out a symbol the module does not spell: a function the program calls and nothing reaches by
     name. Its token then prints as it was read.
   - A program that names `closer-common-lisp` takes the lookup: that package passes on all of `cl`.
   - **Own names of a built-in package a source string qualifies** (`PackageResolver.stringNamedPackages`, noted in `resolveProgram`) enter the table of a reader with no `%read-home`, under every qualifier of the package (`ownedSeededSymbols`, 6 bytes a symbol): `"rl:version"` and `"rontolisp::version"` answer `rontolisp:version`. Gated on a string token because ungated grew 16 of 249 reading corpus cases (all 15 naming `rontolisp:`) by 159..297 raw; with the gate only ci-spec `a-gated-built-in-answers-a-name-a-string-spells` grows (+187 raw / +143 gzip, 2026-12-29); hello-ningle, httpbin, a small reader and `(print (eval (read)))` are byte-identical (a probe with 7 entries +85). A package named only by a qualified symbol, no string, keeps the spelling.
+    - **No string of a bundled definition counts** (`ImplementationNames.isBundledDefinition`, by the name it defines): nothing of the program reads a token out of a docstring or a message of the implementation's. Counted, those of `clojure.lisp` alone gave a program that names no package 1,985 lines (`clojure-http-spec.yaml`) and 5,703 (`clojure-spec.yaml`), 78 KB and 231 KB of JVM class, past one constant. Both have none (2026-12-30); the http program's component is the same bytes either way, 749,096 / 234,738.
   - **Under `%read-home`, a held internal name of a seeded package answers itself** when a source string IS the whole internal token (`"asdf::author"`): `PackageResolver.internalNamePackages` names the package (whole-string token, noted in `resolveProgram` so a compiler-expanded string is no source string), and its row carries the held internal names (`heldReExports(..., ownInternal)`). hello-ningle is byte-identical (2026-12-29): its large strings and compiler-made strings mention `RONTOLISP::...` tokens.
   - Cost of the table, P1 `--optimize=size` raw, 2026-12-29: none in a program that reads and calls no function
     by name; 122,245 -> 122,487 for 20 functions of `uiop`, 174,329 -> 174,705 for 47 (ci-spec
@@ -210,7 +212,8 @@ nicknames read first.
 
 Pinned by ci-spec `a-run-time-read-interns-in-the-current-package` (SBCL-checked),
 `a-run-time-read-in-a-cl-user-that-uses-a-package`, `a-gated-built-in-answers-a-name-a-string-spells`,
-`LispMacroExpanderTest#onlyAProgramThatCanReadUnderAnotherPackageCarriesTheReadersHome`.
+`LispMacroExpanderTest#onlyAProgramThatCanReadUnderAnotherPackageCarriesTheReadersHome`,
+`JvmLispCompilerTest#whatARunTimeReadLooksUpIsCutPastOneMethodAndOneConstant`.
 
 ## A list's length costs the reader no stack
 `_readList` / `_read_list` loop down the list, so depth is nesting, as in `LispTrees`

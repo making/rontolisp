@@ -147,6 +147,34 @@ public final class ConstantPool {
 	}
 
 	/**
+	 * Joins the rows of a table into the fewest consecutive strings whose modified UTF-8
+	 * forms each fit one {@code CONSTANT_Utf8}, so a longer table can be searched one
+	 * constant after another. A cut falls between two rows, never inside one.
+	 * @param rows the rows, each of which fits with {@code end}
+	 * @param end what follows the last row of each string
+	 * @return the strings in order; none when there is no row
+	 */
+	public static List<String> utf8Tables(List<String> rows, String end) {
+		List<String> tables = new ArrayList<>();
+		StringBuilder table = new StringBuilder();
+		int bytes = modifiedUtf8Length(end);
+		for (String row : rows) {
+			int width = modifiedUtf8Length(row);
+			if (bytes + width > MAX_UTF8_BYTES && !table.isEmpty()) {
+				tables.add(table.append(end).toString());
+				table.setLength(0);
+				bytes = modifiedUtf8Length(end);
+			}
+			table.append(row);
+			bytes += width;
+		}
+		if (!table.isEmpty()) {
+			tables.add(table.append(end).toString());
+		}
+		return tables;
+	}
+
+	/**
 	 * The length of a string's modified UTF-8 form: U+0000 is two bytes, a supplementary
 	 * character is its surrogate pair of three bytes each.
 	 */

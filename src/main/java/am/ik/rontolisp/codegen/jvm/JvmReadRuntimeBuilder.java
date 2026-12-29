@@ -291,9 +291,10 @@ final class JvmReadRuntimeBuilder {
 	/**
 	 * A line for each symbol a package passes on from another that a token names by that
 	 * package ({@code BakedSymbolAccess.reExports}): the token with one colon, a tab and
-	 * the symbol's qualifier with its colons. Empty where there is none.
+	 * the symbol's qualifier with its colons. Whole lines, as many in one string as a
+	 * constant holds; empty where there is none.
 	 */
-	private final String reExports;
+	private final List<String> reExports;
 
 	/**
 	 * Whether {@code cl-user} is the pristine one, so that its qualifier names a symbol
@@ -351,11 +352,10 @@ final class JvmReadRuntimeBuilder {
 		this.pathnameLayout = pathnameLayout;
 		this.readBaseVar = readBaseVar;
 		this.readHome = readHome;
-		this.reExports = reExports.isEmpty() ? ""
-				: reExports.stream()
-					.map(symbol -> '\n' + symbol.qualifier() + ':' + symbol.member() + '\t'
-							+ symbol.symbol().substring(0, symbol.symbol().length() - symbol.member().length()))
-					.collect(java.util.stream.Collectors.joining("", "", "\n"));
+		this.reExports = ConstantPool.utf8Tables(reExports.stream()
+			.map(symbol -> '\n' + symbol.qualifier() + ':' + symbol.member() + '\t'
+					+ symbol.symbol().substring(0, symbol.symbol().length() - symbol.member().length()))
+			.toList(), "\n");
 		this.clUserPristine = clUserPristine;
 		this.ownSpelling = ownSpelling;
 		this.cp = cp;
@@ -1598,33 +1598,37 @@ final class JvmReadRuntimeBuilder {
 		ldc(a, "\t");
 		a.invokevirtual(concat);
 		a.astore(2);
-		ldc(a, this.reExports);
-		a.aload(2);
-		a.invokevirtual(this.cp.methodRef(this.stringClass, "indexOf", "(Ljava/lang/String;)I"));
-		a.istore(1);
-		a.iload(1);
-		a.iflt(spelled);
-		a.iload(1);
-		a.aload(2);
-		a.invokevirtual(this.stringLength);
-		a.iadd();
-		a.istore(1);
-		ldc(a, this.reExports);
-		a.iload(1);
-		ldc(a, this.reExports);
-		a.loadConstant((int) '\n');
-		a.iload(1);
-		a.invokevirtual(this.cp.methodRef(this.stringClass, "indexOf", "(II)I"));
-		a.invokevirtual(this.stringSubstring);
-		a.aload(0);
-		a.aload(0);
-		a.loadConstant((int) ':');
-		a.invokevirtual(this.stringLastIndexOf);
-		a.loadConstant(1);
-		a.iadd();
-		a.invokevirtual(this.stringSubstringFrom);
-		a.invokevirtual(concat);
-		a.areturn();
+		for (String lines : this.reExports) {
+			MethodCode.Label missing = a.newLabel();
+			ldc(a, lines);
+			a.aload(2);
+			a.invokevirtual(this.cp.methodRef(this.stringClass, "indexOf", "(Ljava/lang/String;)I"));
+			a.istore(1);
+			a.iload(1);
+			a.iflt(missing);
+			a.iload(1);
+			a.aload(2);
+			a.invokevirtual(this.stringLength);
+			a.iadd();
+			a.istore(1);
+			ldc(a, lines);
+			a.iload(1);
+			ldc(a, lines);
+			a.loadConstant((int) '\n');
+			a.iload(1);
+			a.invokevirtual(this.cp.methodRef(this.stringClass, "indexOf", "(II)I"));
+			a.invokevirtual(this.stringSubstring);
+			a.aload(0);
+			a.aload(0);
+			a.loadConstant((int) ':');
+			a.invokevirtual(this.stringLastIndexOf);
+			a.loadConstant(1);
+			a.iadd();
+			a.invokevirtual(this.stringSubstringFrom);
+			a.invokevirtual(concat);
+			a.areturn();
+			a.labelBinding(missing);
+		}
 		a.labelBinding(spelled);
 	}
 
