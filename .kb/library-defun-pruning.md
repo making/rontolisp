@@ -85,7 +85,7 @@ definition needs a program that uses it.
   Not in rontolisp's own Lisp (`withClassesNamedInFull`), where such a symbol is a variable (all 635 read
   2026-12-27) **and a class must be named in full**: counted there, they kept 890 B of hello-ningle.
   Pins: `#aBuiltinSystemSplicedAsADependencyPrunesToWhatTheProgramReaches`,
-  `WasmLispCompilerIntegrationTest#aGrayBaseClassNamedFirstIsKnown`.
+  `WasmLispCompilerIntegrationTest#aLibraryTypeNamedFirstIsKnown`.
 - **A walk of a package's symbols is a reference to each shim's definition it hands out**
   (`PackageWalks`: `do-symbols`, `do-external-symbols`, `loop`'s `being the symbols`), and to every
   shim's where it says no package this compile knows. Without it a walk of `:bordeaux-threads` answered

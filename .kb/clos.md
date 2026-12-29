@@ -334,9 +334,18 @@ CPL per CLHS 4.3.5 (`computeCpl`; inconsistent local orders are an `IllegalArgum
   shapes): any package's member made the JVM cast an instance of a class named `float` to `Double`,
   pruned the arm of a subclass's instance and masked the elements of a redefined `(unsigned-byte 8)`.
 - `cl-user` cannot shadow a type's name: its symbols and `cl`'s are both spelled bare.
-- A miss consults `classMissLoader` and retries once: the interpreter's loads gray.lisp for a Gray
-  base-class name (`.kb/gray-streams.md`, "Interpreter dispatch"). A probe asking "is library X
-  loaded" must therefore not be a `findClass` of X's class name.
+- **A miss consults `classMissLoader` and retries once**: the interpreter's is `LispEvaluator#loadType`,
+  the twin of `loadFunction` for a type's name. It loads the Gray protocol for a base-class name, the
+  prelude entry whose `defclass` it is, else the library the name is qualified with, as the compile paths
+  splice a library for any name of it. Without it a type named ahead of every call into its library signals
+  `unknown type specifier`: a `usocket:socket-error` clause around another error, the Clojure library's test
+  of `%text-pull-stream` in a session's first `slurp`. **A library that defines a type joins it.**
+  - The definition of a class asks for its own name with `findRegisteredClass`, no loader behind it. A
+    start-up image's run evaluates a program that carries its library definitions: a library loaded over
+    them ended the run at a prelude built-in, and the image was declined (`StartupImageTest`).
+  - A probe asking "is library X loaded" is a `findClassExactly` of X's class name, never a `findClass`.
+  - Pins: `LibraryTypeNamedFirstFixture` on every backend,
+    `LispPreludeLibraryTest#aTextPullStreamPullsThePieceAReadNeedsAndReadsLinesAcrossPieces`.
 
 ## Setf methods and class-name aliases
 - `(defmethod (setf name) ...)`: `normalizeSetfMethodForm` rewrites onto the `%setf-`

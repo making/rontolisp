@@ -9888,9 +9888,9 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileAndRunAGrayBaseClassNamedFirstIsKnown() throws Exception {
-		// The JVM twin of LispEvaluatorTest#aGrayBaseClassNamedFirstIsKnown.
-		for (am.ik.rontolisp.GrayBaseClassNamedFirstFixture.Case c : am.ik.rontolisp.GrayBaseClassNamedFirstFixture.CASES) {
+	void compileAndRunALibraryTypeNamedFirstIsKnown() throws Exception {
+		// The JVM twin of LispEvaluatorTest#aLibraryTypeNamedFirstIsKnown.
+		for (am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case c : am.ik.rontolisp.LibraryTypeNamedFirstFixture.CASES) {
 			assertThat(compileAndRun(c.program())).as(c.program()).isEqualTo(c.expected());
 		}
 	}

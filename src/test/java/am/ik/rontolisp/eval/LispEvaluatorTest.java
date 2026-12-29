@@ -10938,11 +10938,12 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void aGrayBaseClassNamedFirstIsKnown() {
-		// The lookup of a Gray base class name loads gray.lisp, so a name used as data
-		// before any Gray write, defclass or protocol definition finds its class. Pinned
-		// on all four backends.
-		for (am.ik.rontolisp.GrayBaseClassNamedFirstFixture.Case c : am.ik.rontolisp.GrayBaseClassNamedFirstFixture.CASES) {
+	void aLibraryTypeNamedFirstIsKnown() {
+		// The lookup of a type loads the library that defines it, so a name used as data
+		// before any call into the library -- for a Gray base class, before any Gray
+		// write, defclass or protocol definition -- finds its type. Pinned on all four
+		// backends.
+		for (am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case c : am.ik.rontolisp.LibraryTypeNamedFirstFixture.CASES) {
 			assertThat(evalPrinted(c.program())).as(c.program()).isEqualTo(c.expected());
 		}
 	}
