@@ -15347,6 +15347,8 @@ public final class LispEvaluator {
 			List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator)
 					? this.packageResolver.accessibleSymbols(pkg) : this.packageResolver.externalSymbols(pkg);
 			List<LispVal> body = parts.subList(2, parts.size());
+			// The body is an implicit tagbody: a body holding a tag and a go runs as one.
+			List<LispVal> runBody = LispMacroExpander.iterationBody(body);
 			List<LispVal> special = SpecialDeclarations.hoisted(body, false);
 			// A special variable is bound dynamically, and a declaration heading the body
 			// scopes over it and the result form: what a let does.
@@ -15354,12 +15356,12 @@ public final class LispEvaluator {
 			for (LispSymbol sym : symbols) {
 				LispVal symbol = symbolOfSpelling(sym.name());
 				if (bindsByLet) {
-					eval(letBinding(var, symbol, body), blockEnv);
+					eval(letBinding(var, symbol, runBody), blockEnv);
 					continue;
 				}
 				Environment iterEnv = new Environment(blockEnv);
 				iterEnv.define(var.name(), symbol);
-				for (LispVal bodyForm : body) {
+				for (LispVal bodyForm : runBody) {
 					eval(bodyForm, iterEnv);
 				}
 			}

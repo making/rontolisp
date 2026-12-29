@@ -177,10 +177,11 @@ qualification, not the constant, tells them apart.
 
 ## `tagbody`/`go` + `prog`/`prog*`
 
-- **The body of `do`, `do*`, `dolist` and `dotimes` is an implicit tagbody** (2026-11-05, ci-spec
+- **The body of `do`, `do*`, `dolist`, `dotimes`, `do-symbols`, `do-external-symbols` and `do-all-symbols` is an implicit tagbody** (2026-11-05, 2026-12-29, ci-spec
   `iteration-bodies-are-implicit-tagbodies`, agrees with SBCL): `LispMacroExpander.iterationBody` wraps one holding a
   tag and a `go`, leading declarations left in front; any other body expands as before. `dotimes`' own compilers
-  (`JvmTypedLoopCompiler`, `WasmDotimesCompiler`) hand such a body to the expansion. A tag was `Cannot compile symbol` on
+  (`JvmTypedLoopCompiler`, `WasmDotimesCompiler`) hand such a body to the expansion; the do-symbols family goes
+  through `expandDoSymbols`/`expandDoAllSymbols` and the interpreter's `evalDoSymbols`. A tag was `Cannot compile symbol` on
   the compilers and an uncaught `GoSignal` on the interpreter.
 - **A `go` nothing answers** reaches the interpreter's top-level entry as `GO: no enclosing tagbody holds the tag X`,
   like `return-from`'s; it was a raw `GoSignal`.
