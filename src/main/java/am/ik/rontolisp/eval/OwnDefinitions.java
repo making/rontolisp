@@ -121,16 +121,15 @@ final class OwnDefinitions {
 	 * @param ahead whether the library definitions they call are still to be spliced
 	 * @return whether every candidate stays
 	 */
-	boolean arriveFrom(List<LispVal> newForms, Set<String> literals, boolean ahead) {
+	boolean arriveFrom(SymbolCensus newForms, Set<String> literals, boolean ahead) {
 		if (this.arrived || this.indexes.isEmpty()) {
 			return false;
 		}
-		SymbolCensus census = SymbolCensus.apart(newForms);
-		this.arrived = RuntimeNameProducers.anyNameResolvable(newForms)
+		this.arrived = RuntimeNameProducers.anyNameResolvable(newForms::holds)
 				|| RuntimeNameProducers.anySymbolBuilderOfUnseenName(newForms, literals)
-				|| FormatRenderer.mayCallByName(newForms) || census.holds(BoundaryType.S_EXPR.designator())
-				|| ahead && (EvalReferences.readsNames(census)
-						|| census.holdsMember(LispNames.PACKAGE_SHADOWING_SYMBOLS));
+				|| FormatRenderer.mayCallByName(newForms.forms()) || newForms.holds(BoundaryType.S_EXPR.designator())
+				|| ahead && (EvalReferences.readsNames(newForms)
+						|| newForms.holdsMember(LispNames.PACKAGE_SHADOWING_SYMBOLS));
 		return this.arrived;
 	}
 

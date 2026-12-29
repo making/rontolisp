@@ -172,42 +172,57 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void functionQuoteAndQuotedDesignatorAndStringLiteralAllCountAsReferences() {
+	void functionQuoteAndQuotedDesignatorAndAStringARunMakesANameOfCountAsReferences() {
 		assertThat(definedNames(spliceAndPrune("(print (funcall #'linalg:ndim (linalg:zeros '(2))))")))
 			.contains("LINALG:NDIM");
 		assertThat(definedNames(spliceAndPrune("(print (funcall 'linalg:ndim (linalg:zeros '(2))))")))
 			.contains("LINALG:NDIM");
-		// A string literal containing the qualified name keeps the target: the
-		// carve-out for (intern "...")/read-from-string idioms.
+		// A string holding the qualified name keeps the target once a live form can make
+		// that name of a string, whoever hands it over; without one it is data.
+		String shape = "(print (linalg:shape (linalg:zeros '(2)))) ";
 		for (String text : List.of("linalg:ndim", "(linalg:ndim x)", "(linalg:ndim~{ ~a~})")) {
-			assertThat(
-					definedNames(spliceAndPrune("(print (linalg:shape (linalg:zeros '(2)))) (print \"" + text + "\")")))
-				.as(text)
-				.contains("LINALG:NDIM");
+			String held = shape + "(print \"" + text + "\") ";
+			for (String none : List.of("", "(print (intern (read-line) :keyword))",
+					"(print (intern (concatenate 'string \"X-\" (read-line))))")) {
+				assertThat(definedNames(spliceAndPrune(held + none))).as(held + none).doesNotContain("LINALG:NDIM");
+			}
+			for (String maker : List.of("(print (intern (read-line)))", "(print (mapcar #'find-symbol (list 1)))",
+					"(print (read-from-string (read-line)))", "(print (funcall (aref #(intern) 0) (read-line)))",
+					"(print (funcall (find-symbol \"INTERN\") (read-line)))",
+					"(print (intern (concatenate 'string \"LINALG:\" (read-line))))",
+					"(print (intern \"LINALG:NDIM\"))")) {
+				assertThat(definedNames(spliceAndPrune(held + maker))).as(held + maker).contains("LINALG:NDIM");
+			}
 		}
 		// ... where a reader ends the name there: what an error message opens with, and a
 		// longer name, are other tokens.
 		assertThat(definedNames(spliceAndPrune(
-				"(print (linalg:shape (linalg:zeros '(2)))) (print \"LINALG:NDIM: ~a is no array (linalg:ndim-of x)\")")))
+				shape + "(print (intern (read-line))) (print \"LINALG:NDIM: ~a is no array (linalg:ndim-of x)\")")))
 			.doesNotContain("LINALG:NDIM");
 	}
 
 	@Test
 	void anUnqualifiedNameInAStringCountsOnlyAsCodeNotAsAWord() {
-		// The Clojure front end's library spells `read` and so pulls the prelude reader
-		// in; whether it SURVIVES the prune is the string rule's. "already" and a
-		// docstring's "read" hold the letters READ and are prose; "(read s)" is code text
-		// a read-from-string could evaluate.
-		assertThat(clojureDefinedNames("(println \"already read\")")).doesNotContain("READ", "%RD-DATUM");
-		assertThat(clojureDefinedNames("(println \"(read s)\")")).contains("READ", "%RD-DATUM");
-		assertThat(clojureDefinedNames("(println \"#'read\")")).contains("READ");
+		// A dead definition spells `read` and so pulls the prelude reader in; whether it
+		// SURVIVES the prune is the string rule's. "already" and a docstring's "read"
+		// hold the letters READ and are prose; "(read s)" is code text a read-from-string
+		// could evaluate.
+		Function<String, List<String>> beside = form -> systemDefinedNames(
+				"(asdf:load-system :demo) (print (demo:used)) (print (intern (read-line))) " + form,
+				demoSystem("(defun used () 1) (defun unused (s) (read s))"));
+		assertThat(beside.apply("(print \"already read\")")).doesNotContain("READ", "%RD-DATUM");
+		assertThat(beside.apply("(print \"(read s)\")")).contains("READ", "%RD-DATUM");
+		assertThat(beside.apply("(print \"#'read\")")).contains("READ");
+		assertThat(beside.apply("(print \"read\")")).contains("READ");
 		// The "read" of a component import is the stream's, an operation of the canonical
 		// ABI, and the import calls nothing.
-		assertThat(definedNames(CompileFrontendAccess.clojure("""
-				(require '[rontolisp.http-client :as http])
-				(println (:status (http/get "http://localhost/")))
-				""", true, true).forms())).contains("RONTOLISP::%CLOJURE-HTTP-SEND")
+		assertThat(beside.apply("(rontolisp::%component-import (:async \"body-stream\" \"read\" body-read))"))
 			.doesNotContain("READ", "%RD-DATUM");
+		// clojure.lisp spells it too, as the name of a method as well; a program that
+		// makes no name of a string calls nothing by its keywords and texts.
+		for (String source : List.of("(println \"(read s)\")", "(println (:read {:read 1}))")) {
+			assertThat(clojureDefinedNames(source)).as(source).doesNotContain("READ", "%RD-DATUM");
+		}
 	}
 
 	private static List<String> clojureDefinedNames(String source) {
@@ -518,6 +533,21 @@ class LibraryDefunPrunerTest {
 				(defun neither () 5)
 				"""));
 		assertThat(names).contains("BY-DESIGNATOR", "BY-STRING", "BY-ELEMENT", "BY-SLOT").doesNotContain("NEITHER");
+		// The table of the systems spells each file, which is often named as the function
+		// in it; what a system says in :entry-point names a function.
+		Function<String, List<String>> asked = reader -> systemDefinedNames("""
+				(asdf:load-system :demo)
+				(print (funcall (intern (read-line))))
+				(print (%s (asdf:find-system :demo)))
+				""".formatted(reader), Map.of("demo.asd", """
+				(defsystem :demo :entry-point "demo:main" :components ((:file "main")))
+				""", "main.lisp", """
+				(defpackage :demo (:use :cl))
+				(in-package :demo)
+				(defun main () 1)
+				"""));
+		assertThat(asked.apply("asdf:component-name")).doesNotContain("MAIN");
+		assertThat(asked.apply("asdf::component-entry-point")).contains("MAIN");
 	}
 
 	@Test

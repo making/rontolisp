@@ -319,9 +319,10 @@ included), compilation always tree-shakes the program: your own definitions, a
 Lisp-source ones (`linalg:`, `vec:`, JSON, URL, `equalp`/`string<`) and every
 system loaded with
 [`asdf:load-system` / `ql:quickload`](../guides/asdf-systems.md). A function,
-variable or constant that no reachable code mentions -- by name anywhere in the
-source, including quoted symbols and string literals -- is not compiled into the
-module.
+variable or constant that no reachable code mentions by name anywhere in the
+source, quoted symbols included, is not compiled into the module. A string
+literal that spells the name counts only where the program can make a name out of
+a string as it runs (`intern`, `find-symbol`, `read`, `eval`).
 
 Your own unreachable definitions are still checked: the compile reports their
 errors and warnings as if they were called. One stays when its form does
