@@ -433,7 +433,8 @@ with a required parameter is no type. ci-spec `typep-resolves-user-deftype`.
   is appended at the end: `emitMacroGeneratedDeftypes` a bare name's type, `emitDeftypeInstances` each
   compound use. A literal put in the place of the form would drop the parameters where a spliced system
   is replayed.
-- Unknown there: one whose body reads what the running program binds or assigns.
+- Unknown there: one whose body reads what the running program binds or assigns, and one whose type
+  holds an object no literal spells (`(list 'member #'car)`; `UserMacroExpander.hasLiteral`).
 - Residual: the type exists from the start, one a branch never runs is defined anyway, and the last
   definition of a name serves every use of it. One in a form handed to `eval` stays the compiled
   `eval`'s (`CompiledAheadForms.TOP_LEVEL_ONLY`), an undefined function.

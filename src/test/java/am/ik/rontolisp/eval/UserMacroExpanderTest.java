@@ -525,6 +525,14 @@ class UserMacroExpanderTest {
 		}
 		assertThat(expand("(let ((n 3)) (dolist (m (list n)) (deftype upto () (list 'integer 0 n))))"))
 			.endsWith("(DEFTYPE UPTO NIL '(INTEGER 0 3))");
+		// So is one that holds an object no literal spells, bare and over arguments.
+		for (String around : List.of("%s", "(let () %s)")) {
+			assertThat(expand(around.formatted("(deftype has (&optional (n 3)) (list 'member n #'car))")
+					+ around.formatted("(deftype one () (list 'member #'car))")
+					+ "(print (list (typep 3 'has) (typep 4 '(has 4)) (typep 5 'one)))"))
+				.as(around)
+				.doesNotContain("#<");
+		}
 		// One a macro of the program built is defined where the walk meets it, over the
 		// definition the program had; one it only moved keeps the let around it.
 		assertThat(expand("""
