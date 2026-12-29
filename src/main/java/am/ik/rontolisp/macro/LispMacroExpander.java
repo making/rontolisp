@@ -64586,11 +64586,22 @@ public final class LispMacroExpander {
 	 * (or a spliced load's {@code %pop-package} restore) resolves to.
 	 */
 	private static boolean isTopLevelPackageAssignment(LispVal form) {
+		return packageEntered(form) != null;
+	}
+
+	/**
+	 * The package a top-level {@code in-package} makes current.
+	 * @param form a resolved top-level form
+	 * @return the name of the package, or null where the form is not the
+	 * {@code (setq *package* :P)} an {@code in-package} (or a spliced load's
+	 * {@code %pop-package} restore) resolves to
+	 */
+	public static @Nullable String packageEntered(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.SETQ.equals(op.name())
 				&& cons.cdr() instanceof LispCons nameCell && nameCell.car() instanceof LispSymbol name
 				&& LispNames.PACKAGE_VAR.equals(name.name()) && nameCell.cdr() instanceof LispCons valueCell
 				&& valueCell.car() instanceof LispSymbol value && value.isKeyword()
-				&& valueCell.cdr() instanceof LispNil;
+				&& valueCell.cdr() instanceof LispNil ? value.name().substring(1) : null;
 	}
 
 	/**

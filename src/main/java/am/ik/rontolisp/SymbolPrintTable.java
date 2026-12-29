@@ -14,13 +14,13 @@ import java.util.SequencedMap;
  * external ({@code PKG:NAME} / {@code PKG::NAME}), so the structural rule -- bare when
  * the home IS the current package, or when the current package USES the home and the
  * symbol is external -- needs only the use lists ({@link #rows}). Everything the resolver
- * decides differently for a symbol that occurs in the program lands in two correction
- * lists computed against it at compile time: {@link #extra} (accessible although the rule
- * says no: an {@code :import-from}, a re-export through an intermediate package, an
- * {@code export} after the definition) and {@link #excluded} (not accessible although the
- * rule says yes: a {@code :shadow}, an earlier used package exporting the same name, an
- * {@code unexport}). A symbol interned at run time that no correction names follows the
- * rule.
+ * decides differently for a symbol that occurs in the program, or in a string literal it
+ * reads or interns, lands in two correction lists computed against it at compile time:
+ * {@link #extra} (accessible although the rule says no: an {@code :import-from}, a
+ * re-export through an intermediate package, an {@code export} after the definition) and
+ * {@link #excluded} (not accessible although the rule says yes: a {@code :shadow}, an
+ * earlier used package exporting the same name, an {@code unexport}). A symbol interned
+ * at run time that no correction names follows the rule.
  *
  * <p>
  * A bare spelling carries no home: it is a {@code cl} symbol or a {@code cl-user} one.
@@ -63,7 +63,8 @@ import java.util.SequencedMap;
  * the printer meets in any program ({@code nil}, {@code t}); empty where
  * {@link #standardNames} is true
  * @param clUserSymbols the names of the {@code cl-user} symbols the program can print:
- * spelled in quoted data, or naming a structure, class or condition
+ * spelled in quoted data or in a string literal it reads or interns, or naming a
+ * structure, class or condition
  * @param bareExtra per upcased package name, the bare symbols that print bare there
  * although the rule says otherwise
  * @param bareExcluded per upcased package name, the bare symbols that print qualified

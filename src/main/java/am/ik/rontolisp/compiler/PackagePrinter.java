@@ -126,7 +126,7 @@ public final class PackagePrinter {
 			return program;
 		}
 		CurrentPackages packages = CurrentPackageScan.of(program);
-		SymbolPrintTable table = resolver.symbolPrintTable(program, packages);
+		SymbolPrintTable table = CurrentPackageScan.symbolPrintTable(program, packages, resolver);
 		if (table.readsNoCl() || !table.spelledUpperCase()
 				|| table.bareExcluded()
 					.values()

@@ -44859,6 +44859,15 @@ standalone:
       ;; The package a text makes current is the printer's, a built-in one too.
       (defun hn-show () (prin1-to-string 'uiop:getenv))
       (print (list (eval (read-from-string "(let ((*package* (find-package \"UIOP\"))) (hn-show))")) (hn-show)))
+      ;; A symbol a string alone spells prints as the package it is read or interned in has it.
+      (defpackage :hn-lib (:use :cl) (:export #:out #:two))
+      (defpackage :hn-app (:use :cl) (:import-from :hn-lib #:out #:two))
+      (defun hn-text ()
+        (eval (read-from-string "(print '(own out car cl-user::mine))"))
+        (print (list (intern "TWO") (intern "MADE" :cl-user))))
+      (hn-text)
+      (eval '(in-package :hn-app))
+      (cl-user::hn-text)
     stdout: |
       (T 1.0 T)
       (1 "1" 2.0)
@@ -44887,6 +44896,10 @@ standalone:
       (1 -1.0 NIL "hn")
       (8 12)
       ("GETENV" "UIOP/OS:GETENV")
+      (OWN OUT CAR MINE)
+      (TWO MADE)
+      (OWN OUT CAR COMMON-LISP-USER::MINE)
+      (TWO COMMON-LISP-USER::MADE)
   - name: eval-reaches-a-macro-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which brings the whole table.

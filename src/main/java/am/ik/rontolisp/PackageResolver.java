@@ -5017,21 +5017,25 @@ public final class PackageResolver {
 	 * @return the canonical spelling for the current package
 	 */
 	public synchronized String readSpelling(String name) {
+		return readSpelling(name, true);
+	}
+
+	private String readSpelling(String name, boolean record) {
 		if (name.startsWith(":") || name.startsWith("#:")) {
 			return name;
 		}
 		if (name.startsWith(PackageRegistry.CURRENT_PACKAGE_QUALIFIER)) {
-			return internSpelling(name, true);
+			return internSpelling(name, record);
 		}
 		String read = localNicknameSpelling(name, this.registry.localNicknames(current()));
 		if (read != null) {
-			return read.startsWith(":") ? read : internSpelling(read, true);
+			return read.startsWith(":") ? read : internSpelling(read, record);
 		}
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
 		if (qn != null && !this.registry.contains(this.registry.canonicalName(qn.pkg()))) {
 			return name;
 		}
-		return internSpelling(name, true);
+		return internSpelling(name, record);
 	}
 
 	private String internSpellingOnly(String name) {
@@ -6438,15 +6442,19 @@ public final class PackageResolver {
 	 * the qualifier of an accessible symbol without a registry. Read AFTER
 	 * {@link #resolveProgram}, over the RESOLVED program: the correction lists are
 	 * computed for every package-qualified symbol that occurs in it -- in quoted data,
-	 * where the program can print no other name -- against every registered package it
-	 * can make current, by asking {@link #printsBare} the same question the interpreter
-	 * asks at print time -- so the two agree on every symbol the program spells, and a
-	 * symbol interned at run time follows the structural rule alone.
+	 * where the program can print no other name -- and for every one its string literals
+	 * spell, against every registered package it can make current, by asking
+	 * {@link #printsBare} the same question the interpreter asks at print time -- so the
+	 * two agree on every symbol the program spells, and a symbol interned at run time
+	 * under another name follows the structural rule alone.
 	 * @param resolvedProgram the resolved top-level forms
 	 * @param packages the packages the program can make current
+	 * @param held the names the string literals the program reads or interns spell, as
+	 * read in no package, each with the packages that are current no more by then
 	 * @return the table, in a deterministic order
 	 */
-	public synchronized SymbolPrintTable symbolPrintTable(List<LispVal> resolvedProgram, CurrentPackages packages) {
+	public synchronized SymbolPrintTable symbolPrintTable(List<LispVal> resolvedProgram, CurrentPackages packages,
+			Map<String, Set<String>> held) {
 		java.util.Set<String> occurring = new java.util.LinkedHashSet<>();
 		// Nil and t reach the printer from anywhere, spelled or not.
 		java.util.Set<String> printableBare = new java.util.LinkedHashSet<>(List.of("NIL", "T"));
@@ -6462,10 +6470,6 @@ public final class PackageResolver {
 		if (packages.unspelledNames() && this.registry.designatorTable().containsKey(LispNames.SB_GRAY_PKG)) {
 			occurring.addAll(GRAY_SYMBOLS);
 		}
-		List<String> clUserSymbols = printableBare.stream()
-			.filter(name -> !PackageRegistry.isClMemberName(name))
-			.toList();
-		java.util.Set<String> clUserSymbolSet = java.util.Set.copyOf(clUserSymbols);
 		boolean runtimePackages = (packages.any() || packages.evaluated()) && this.runtimePackagesMutable;
 		List<String> clPackages = new ArrayList<>();
 		List<String> noClPackages = new ArrayList<>();
@@ -6496,6 +6500,19 @@ public final class PackageResolver {
 				}
 			}
 			boolean readsNoCl = runtimePackages || !noClPackages.isEmpty();
+			boolean standardNames = !noClPackages.isEmpty() && packages.unspelledNames();
+			java.util.SequencedMap<LispSymbol, Set<String>> read = readSymbols(held, reachable);
+			Set<String> clUserSymbols = new LinkedHashSet<>(printableBare);
+			// A symbol that prints in cl-user alone needs no telling, nor does one where
+			// every name is told cl's or cl-user's.
+			if (!standardNames && !runtimePackages) {
+				read.forEach((symbol, under) -> {
+					if (!Set.of(LispNames.CL_USER_PKG).equals(under)) {
+						collectBareSymbols(symbol, clUserSymbols);
+					}
+				});
+			}
+			clUserSymbols.removeIf(PackageRegistry::isClMemberName);
 			for (String pkg : reachable) {
 				LispPackage registered = this.registry.get(pkg);
 				if (registered == null) {
@@ -6513,9 +6530,16 @@ public final class PackageResolver {
 					rows.put(key, List.copyOf(row));
 				}
 				setCurrent(pkg);
+				List<LispSymbol> readHere = read.entrySet()
+					.stream()
+					.filter(entry -> entry.getValue().contains(pkg))
+					.map(Map.Entry::getKey)
+					.toList();
+				Set<String> symbols = readHere.isEmpty() ? occurring : new LinkedHashSet<>(occurring);
+				readHere.forEach(symbol -> collectQualifiedSymbols(symbol, symbols));
 				List<String> extraHere = new ArrayList<>();
 				List<String> excludedHere = new ArrayList<>();
-				for (String symbol : occurring) {
+				for (String symbol : symbols) {
 					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbol);
 					if (qn == null) {
 						continue;
@@ -6555,10 +6579,11 @@ public final class PackageResolver {
 					candidates
 						.removeIf(name -> !printableBare.contains(name) && !LispLayout.OPAQUE_NAMES.contains(name));
 				}
+				readHere.forEach(symbol -> collectBareSymbols(symbol, candidates));
 				List<String> bareExtraHere = new ArrayList<>();
 				List<String> bareExcludedHere = new ArrayList<>();
 				for (String name : candidates) {
-					boolean clUserSymbol = clUserSymbolSet.contains(name);
+					boolean clUserSymbol = !PackageRegistry.isClMemberName(name);
 					if (unasked && !clUserSymbol) {
 						continue;
 					}
@@ -6582,16 +6607,46 @@ public final class PackageResolver {
 					bareExcluded.put(key, List.copyOf(bareExcludedHere));
 				}
 			}
-			boolean standardNames = !noClPackages.isEmpty() && packages.unspelledNames();
 			clPackages.remove(LispNames.CL_USER_PKG);
 			return new SymbolPrintTable(rows, extra, excluded, clUserIsPristine(),
 					readsNoCl ? List.copyOf(clPackages) : List.of(), List.copyOf(noClPackages), runtimePackages,
 					standardNames, readsNoCl && !standardNames ? printableStandardSymbols(resolvedProgram) : List.of(),
-					clUserSymbols, bareExtra, bareExcluded);
+					List.copyOf(clUserSymbols), bareExtra, bareExcluded);
 		}
 		finally {
 			setCurrent(savedPackage);
 		}
+	}
+
+	/**
+	 * The symbols the names are in each of the packages that can be current when they are
+	 * read, with those each can print under. A symbol internal to the package that reads
+	 * it is left out: the rule has it right in every package that does not read it too.
+	 * @param names the names, each with the packages that are current no more by then
+	 */
+	private java.util.SequencedMap<LispSymbol, Set<String>> readSymbols(Map<String, Set<String>> names,
+			List<String> packages) {
+		java.util.SequencedMap<LispSymbol, Set<String>> symbols = new java.util.LinkedHashMap<>();
+		boolean savedProbing = this.probing;
+		this.probing = true;
+		try {
+			names.forEach((name, left) -> {
+				List<String> under = packages.stream().filter(pkg -> !left.contains(pkg)).toList();
+				for (String pkg : under) {
+					setCurrent(pkg);
+					LispSymbol symbol = new LispSymbol(readSpelling(name, false));
+					PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+					if (qn == null || !qn.internal() || !this.registry.canonicalName(qn.pkg()).equals(pkg)
+							|| LispSymbol.framedClUserMember(symbol.name()) != null) {
+						symbols.computeIfAbsent(symbol, key -> new HashSet<>()).addAll(under);
+					}
+				}
+			});
+		}
+		finally {
+			this.probing = savedProbing;
+		}
+		return symbols;
 	}
 
 	/**

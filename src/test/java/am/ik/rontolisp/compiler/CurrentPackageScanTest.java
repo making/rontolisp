@@ -225,6 +225,29 @@ class CurrentPackageScanTest {
 				(IF (EQ %PB-SYMBOL (%UNSPELLED-QUOTE U)) "COMMON-LISP-USER::" NIL))) NIL))""");
 		assertThat(printerOf(app + "(in-package :app) (print '(a own:c b lib:b lib::d cl:car cl-user::u))"))
 			.isEqualTo(answers);
+		// So with a string literal of the same names: a text, whatever reads it, in data
+		// too, and the names interned or looked up. What an unqualified one is, the
+		// package
+		// current then says: one of cl-user's too where that can be.
+		String names = "(a c b lib:b lib::d cl:car cl-user::u)";
+		for (String read : List.of("(read-from-string \"" + names + "\")", "(uiop:eval-input \"'" + names + "\")",
+				"(funcall (uiop:ensure-function \"(lambda () '" + names + ")\"))",
+				"'(read-from-string \"" + names + "\")", """
+						(list (intern "A") (intern "C") (find-symbol "B") (find-symbol "B" :lib) (intern "D" '#:lib) \
+						(intern "CAR" "CL") (intern "U" :cl-user))""")) {
+			String text = "(print " + read + ")";
+			for (String source : List.of("(in-package :app)" + text,
+					"(in-package :lib) (in-package :cl-user) (in-package :app)" + text)) {
+				assertThat(printerOf(app + source)).as(source).isEqualTo(answers);
+			}
+			for (String source : List.of(text + "(in-package :app)",
+					"(in-package :app)" + text + "(in-package :cl-user)",
+					"(in-package :app) (defun f () " + text + ") (let ((*package* :cl-user)) (f))",
+					"(in-package :app) (defun f () " + text + ") (with-standard-io-syntax (f))")) {
+				assertThat(printerOf(app + source)).as(source)
+					.anyMatch(form -> form.contains("PC-PREFIX") && form.contains("(%UNSPELLED-QUOTE C)"));
+			}
+		}
 		// The walk stays for a printer control, and where the raw prin1 cannot answer: a
 		// package without cl's names, one made at run time, one a computed value can name
 		// that is not in upper case, another STREAM than cl's, and a nickname.
