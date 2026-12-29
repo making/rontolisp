@@ -80,6 +80,8 @@ public final class JvmSourceCompiler {
 
 	private boolean warningsAsErrors;
 
+	private long stackBytes = SizedThread.WORKER_STACK_BYTES;
+
 	/**
 	 * @param className the class to emit, in either the {@code com.acme.Kernels} or the
 	 * {@code com/acme/Kernels} spelling
@@ -137,7 +139,7 @@ public final class JvmSourceCompiler {
 	}
 
 	/**
-	 * @param noPrune {@code --no-prune}: keep every spliced library definition
+	 * @param noPrune {@code --no-prune}: keep every definition, reachable or not
 	 */
 	public JvmSourceCompiler noPrune(boolean noPrune) {
 		this.noPrune = noPrune;
@@ -359,6 +361,15 @@ public final class JvmSourceCompiler {
 	}
 
 	/**
+	 * @param stackBytes the stack of the thread {@link #compileProgram} is called on, for
+	 * a second compile beside it (the {@code --stack} the command line's thread has)
+	 */
+	JvmSourceCompiler stackBytes(long stackBytes) {
+		this.stackBytes = stackBytes;
+		return this;
+	}
+
+	/**
 	 * Compiles a source text.
 	 * <p>
 	 * A failure carries the frontend's {@code file:line:column:} prefix, exactly as the
@@ -430,8 +441,7 @@ public final class JvmSourceCompiler {
 					if (onlyIfExported && frontend.program().stream().noneMatch(JvmExportDirective::isExportForm)) {
 						return Optional.empty();
 					}
-					return Optional.of(compileProgram(frontend.program(), frontend.features(),
-							frontend.writtenInternals(), classPath.entries(), frontend.runTimeImage()));
+					return Optional.of(compileProgram(frontend, classPath.entries()));
 				});
 				CompileDiagnostics.failOnWarnings(this.warningsAsErrors);
 				return compiled;
@@ -456,33 +466,32 @@ public final class JvmSourceCompiler {
 	 * @return the emitted class and the runtime classes that travel with it
 	 */
 	Result compileProgram(CompileFrontend.Result frontend) {
-		return compileProgram(frontend.program(), frontend.features(), frontend.writtenInternals(), this.javaClasspath,
+		return compileProgram(frontend, this.javaClasspath);
+	}
+
+	private Result compileProgram(CompileFrontend.Result frontend, List<java.nio.file.Path> javaClasspath) {
+		List<LispVal> whole = frontend.whole();
+		return whole == null ? compileProgram(frontend, frontend.program(), javaClasspath) : CheckedCompile.of(
+				() -> compileProgram(frontend, frontend.program(), javaClasspath),
+				() -> backend(frontend.features(), frontend.writtenInternals(), javaClasspath, frontend.runTimeImage())
+					.checks(true)
+					.build()
+					.compile(TlsPemInliner.inline(whole, this.baseDir)),
+				this.stackBytes);
+	}
+
+	private Result compileProgram(CompileFrontend.Result frontend, List<LispVal> program,
+			List<java.nio.file.Path> javaClasspath) {
+		return compileProgram(program, frontend.features(), frontend.writtenInternals(), javaClasspath,
 				frontend.runTimeImage());
 	}
 
 	private Result compileProgram(List<LispVal> program, Features features, Set<String> writtenInternals,
 			List<java.nio.file.Path> javaClasspath, @Nullable String runTimeImage) {
+		JvmLispCompiler compiler = backend(features, writtenInternals, javaClasspath, runTimeImage).build();
 		// The JVM backend cannot parse PEM in hand-assembled bytecode, so rewrite
 		// rontolisp:tls-listen-pem to embed the compile-time-parsed PKCS12 keystore
 		// (WASM keeps tls-listen-pem, which its compiler rejects outright).
-		JvmLispCompiler compiler = JvmLispCompiler.builder()
-			.className(this.internalClassName)
-			.dynamic(this.dynamic)
-			.optimize(this.optimize)
-			.simd(this.simd)
-			.blas(this.blas)
-			.gpu(this.gpu)
-			.parallel(this.parallel)
-			.noMain(this.noMain)
-			.servlet(this.servlet)
-			.runtimeFeatures(features.names())
-			.writtenInternals(writtenInternals)
-			.javaRelease(this.javaRelease)
-			.javaClasspath(javaClasspath)
-			.warnJavaReflection(this.warnJavaReflection)
-			.javaStatic(this.javaStatic)
-			.runTimeImage(runTimeImage)
-			.build();
 		byte[] bytes = compiler.compile(TlsPemInliner.inline(program, this.baseDir));
 		// A :float-vector / :float-matrix export hands out a handle class; it travels
 		// beside the program's own class so the artifact still has no dependency
@@ -501,6 +510,28 @@ public final class JvmSourceCompiler {
 		Map<String, byte[]> files = new java.util.HashMap<>(carried);
 		files.putAll(compiler.runtimeClassFiles());
 		return new Result(this.internalClassName, bytes, Map.copyOf(files));
+	}
+
+	/** The backend under these flags. */
+	private JvmLispCompiler.Builder backend(Features features, Set<String> writtenInternals,
+			List<java.nio.file.Path> javaClasspath, @Nullable String runTimeImage) {
+		return JvmLispCompiler.builder()
+			.className(this.internalClassName)
+			.dynamic(this.dynamic)
+			.optimize(this.optimize)
+			.simd(this.simd)
+			.blas(this.blas)
+			.gpu(this.gpu)
+			.parallel(this.parallel)
+			.noMain(this.noMain)
+			.servlet(this.servlet)
+			.runtimeFeatures(features.names())
+			.writtenInternals(writtenInternals)
+			.javaRelease(this.javaRelease)
+			.javaClasspath(javaClasspath)
+			.warnJavaReflection(this.warnJavaReflection)
+			.javaStatic(this.javaStatic)
+			.runTimeImage(runTimeImage);
 	}
 
 	/**

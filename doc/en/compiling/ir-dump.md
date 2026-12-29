@@ -186,3 +186,6 @@ executable's, and no such flag a `.class` compile's. So `rontolisp Calc.java --n
 --dump-ir` prints the same reactor, and `rontolisp Calc.java --dump-ir` is refused as the
 `.class` compile is: a class with no `main` is a program only where a host calls it. The
 compile's refusals are the dump's (`--host-fetch` beside `-o out.class`, for one).
+
+The dump holds your own definitions that nothing reaches: the compile checks them, and
+leaves them out of the output ([tree shaking](wasm.md#optimize-tree-shaking)).

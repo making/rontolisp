@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -640,23 +641,33 @@ public final class FormatRenderer {
 	 * @return true when the arm has to be injected
 	 */
 	public static boolean namesFunctionDesignator(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (namesFunctionDesignator(form)) {
-				return true;
-			}
-		}
-		return false;
+		return program.stream()
+			.anyMatch(form -> holdsText(form,
+					text -> !functionDesignatorNames(text.toUpperCase(java.util.Locale.ROOT)).isEmpty()));
 	}
 
-	private static boolean namesFunctionDesignator(LispVal form) {
+	/**
+	 * Whether any string literal in the forms spells a {@code ~/name/} directive or the
+	 * start of one. A backend may put the literals of a {@code concatenate} together
+	 * before it asks {@link #namesFunctionDesignator}, and where the arm is in, a control
+	 * the program assembles calls any function by its name.
+	 * @param forms the forms, ahead of a backend
+	 * @return true when a control string may call a function no form names
+	 */
+	public static boolean mayCallByName(List<LispVal> forms) {
+		return forms.stream().anyMatch(form -> holdsText(form, text -> STARTS_FUNCTION_NAME.matcher(text).find()));
+	}
+
+	private static final Pattern STARTS_FUNCTION_NAME = Pattern.compile("~[0-9,'vV#:@]*(?:/|\\z)");
+
+	private static boolean holdsText(LispVal form, Predicate<String> matches) {
 		while (form instanceof LispCons cons) {
-			if (namesFunctionDesignator(cons.car())) {
+			if (holdsText(cons.car(), matches)) {
 				return true;
 			}
 			form = cons.cdr();
 		}
-		return form instanceof LispString literal
-				&& !functionDesignatorNames(literal.value().toUpperCase(java.util.Locale.ROOT)).isEmpty();
+		return form instanceof LispString literal && matches.test(literal.value());
 	}
 
 	/**
