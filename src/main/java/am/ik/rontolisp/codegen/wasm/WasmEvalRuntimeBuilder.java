@@ -106,7 +106,9 @@ final class WasmEvalRuntimeBuilder {
 			Map.entry(LispNames.EVAL_DOTTED, 2), Map.entry(LispNames.EVAL_TAIL, 1),
 			Map.entry(LispNames.EVAL_ORDERED_STORE, 2), Map.entry(LispNames.EVAL_SETF_FORM, 3),
 			Map.entry(LispNames.EVAL_LOCAL_SETF_FORM, 4), Map.entry(LispNames.EVAL_FUNCTION_NAMED, 1),
-			Map.entry(LispNames.EVAL_FUNCTION_NAMED_IN, 2), Map.entry(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME, 1));
+			Map.entry(LispNames.EVAL_FUNCTION_NAMED_IN, 2), Map.entry(LispNames.SETF_FUNCTION_SYMBOL_RUNTIME, 1),
+			Map.entry(EvalMacroRows.EVAL_STORE_ARMS_POSITION, 0),
+			Map.entry(EvalMacroRows.EVAL_STORE_ARMS_COMPOSITION, 0));
 
 	/** The rows that say a form can bind a name some arm then looks for. */
 	static final List<String> BINDING_ROWS = List.of(LispNames.EVAL_ROW_FLET, LispNames.EVAL_ROW_LABELS,
@@ -1645,6 +1647,10 @@ final class WasmEvalRuntimeBuilder {
 		i32(w, 3);
 		w.write(Instruction.I32_LT_S);
 		w.write(Instruction.BR_IF, none);
+		getLocal(w, lenSlot);
+		i32(w, 6);
+		w.write(Instruction.I32_GT_S);
+		w.write(Instruction.BR_IF, none);
 		strByteAt(w, strValSlot, () -> i32(w, 0));
 		i32(w, 'C');
 		w.write(Instruction.I32_NE);
@@ -1698,9 +1704,13 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF);
 		w.writeRefType(true, Type.EQ);
-		emitCarOf(w, valueSlot);
+		getLocal(w, valueSlot);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_CAR);
 		w.write(Instruction.ELSE);
-		emitCdrOf(w, valueSlot);
+		getLocal(w, valueSlot);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_CDR);
 		w.write(Instruction.END);
 		setLocal(w, valueSlot);
 		getLocal(w, idxSlot);
@@ -2037,27 +2047,33 @@ final class WasmEvalRuntimeBuilder {
 	 *
 	 * <p>
 	 * For a symbol place it mutates the lexical or global binding (creating a global
-	 * binding if none exists). Every other place is the run-time place rows': the form
-	 * they answer for it is evaluated ({@code (rplaca x v)} and its like, as the
-	 * interpreter's {@code setf} makes them, so what it walks reports as there does). A
-	 * place no row answers is a no-op. Always returns {@code value}.
+	 * binding if none exists). For an accessor place it mutates the appropriate cons
+	 * cell: {@code (car x)}/{@code (first x)} and the {@code c[ad]+r} compositions set
+	 * the car/cdr of the resolved target; {@code (cdr x)} sets the cdr; {@code (nth n x)}
+	 * and {@code (second/third/fourth x)} walk the list with {@code _nthcdr} and set the
+	 * car. The cons reads and the store check their target, reporting the interpreter's
+	 * type-errors in EH mode. Unsupported places are a no-op. Always returns
+	 * {@code value}.
 	 * @param off the string-table offsets of the accessor symbols
+	 * @param operatorGlobal the operator register, or -1 outside EH mode
+	 * @param operatorIds the operator table's rows, by name
 	 * @return the encoded function body
 	 */
-	static byte[] buildStoreBody(SpecialFormOffsets off, boolean identityHash, EvalHooks hooks) {
+	static byte[] buildStoreBody(SpecialFormOffsets off, boolean identityHash, EvalHooks hooks, int operatorGlobal,
+			Map<String, Integer> operatorIds) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
 		// params: 0 = PLACE, 1 = VALUE, 2 = ENV
-		// ref locals: 3..5, i32 locals: 6..7
+		// ref locals: 3..5, i32 locals: 6..10
 		w.write(2);
 		w.write(3);
 		w.writeRefType(true, Type.EQ);
-		w.write(2);
+		w.write(5);
 		w.write(Type.I32);
 
 		final int PLACE = 0, VALUE = 1, ENV = 2, OP = 3, ARGS = 4, TARGET = 5;
-		final int OFF = 6, FIELD = 7;
+		final int OFF = 6, LEN = 7, IDX = 8, FIELD = 9, CH = 10;
 
 		// Where the arms branch to, counted from outside every other block.
 		final int STORE = 0; // the car or the cdr (FIELD) of the cons in TARGET
@@ -2139,9 +2155,63 @@ final class WasmEvalRuntimeBuilder {
 		emitCdrOf(w, PLACE);
 		setLocal(w, ARGS);
 
-		// The run-time expansion, when the program spelled one a form can reach, answers
-		// the form that stores it; then the expansion of a macro call, and the place's
-		// (setf name) function, when the program defines one.
+		boolean positionArms = hooks.carries(EvalMacroRows.EVAL_STORE_ARMS_POSITION);
+		boolean compositionArms = hooks.carries(EvalMacroRows.EVAL_STORE_ARMS_COMPOSITION);
+		// nth and first ... tenth: the target is _nthcdr of the count and the argument,
+		// a fixed accessor's count a constant; its walk reports NTHCDR's type-error.
+		if (positionArms) {
+			w.write(Instruction.BLOCK, 0x40); // none of them
+			for (int i = 0; i < POSITIONS.size(); i++) {
+				emitIsOperator(w, OFF, off.of(POSITIONS.get(i)));
+				w.write(Instruction.IF, 0x40);
+				if (i > 0) {
+					i32(w, i);
+					w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+				}
+				emitEvalCar(w, ARGS, ENV);
+				if (i > 0) {
+					w.write(Instruction.CALL);
+					w.writeUnsignedLeb128(WasmLispCompiler.FUNC_NTHCDR);
+				}
+				setLocal(w, TARGET);
+				i32(w, 0);
+				setLocal(w, FIELD);
+				w.write(Instruction.BR, STORE + 2);
+				w.write(Instruction.END);
+			}
+			openSpecial(w, OFF, off.of(LispNames.NTH));
+			emitEvalCar(w, ARGS, ENV);
+			emitAdvance(w, ARGS);
+			emitEvalCar(w, ARGS, ENV);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_NTHCDR);
+			setLocal(w, TARGET);
+			i32(w, 0);
+			setLocal(w, FIELD);
+			w.write(Instruction.BR, STORE + 2);
+			w.write(Instruction.END);
+			w.write(Instruction.END); // dispatch block
+		}
+
+		// car/cdr and c[ad]+r compositions: the inner car/cdr calls report CAR's and
+		// CDR's type-errors.
+		if (compositionArms) {
+			w.write(Instruction.BLOCK, 0x40); // it is none
+			emitUnlessCarCdrBranch(w, OP, LEN, IDX, CH, 0);
+			emitEvalCar(w, ARGS, ENV);
+			setLocal(w, TARGET);
+			emitCarCdrs(w, OP, LEN, IDX, TARGET, 2);
+			strByteAt(w, OP, () -> i32(w, 1));
+			i32(w, 'D');
+			w.write(Instruction.I32_EQ);
+			setLocal(w, FIELD);
+			w.write(Instruction.BR, STORE + 1);
+			w.write(Instruction.END);
+		}
+
+		// A place with no arm above: the run-time expansion, when the program spelled one
+		// a form can reach, answers the form that stores it; then the expansion of a
+		// macro call, and the place's (setf name) function, when the program defines one.
 		if (hooks.carries(LispNames.EVAL_PLACE_EXPANSION)) {
 			hooks.emitCall(w, LispNames.EVAL_PLACE_EXPANSION, OP, ARGS, VALUE);
 			w.write(Instruction.BR_ON_NON_NULL, EVAL);
@@ -2160,10 +2230,31 @@ final class WasmEvalRuntimeBuilder {
 		}
 		getLocal(w, VALUE);
 		w.write(Instruction.RETURN);
+
 		w.write(Instruction.END); // STORE
-		getLocal(w, TARGET);
-		refTest(w, WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.IF, 0x40);
+		boolean anyArms = positionArms || compositionArms;
+		if (anyArms) {
+			getLocal(w, TARGET);
+			refTest(w, WasmLispCompiler.TYPE_CONS);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.IF, 0x40);
+			if (operatorGlobal >= 0) {
+				Integer rplaca = operatorIds.get(LispNames.RPLACA);
+				Integer rplacd = operatorIds.get(LispNames.RPLACD);
+				getLocal(w, FIELD);
+				w.write(Instruction.IF, 0x40);
+				getLocal(w, TARGET);
+				WasmEmitHelper.emitListTypeError(w, operatorGlobal, rplacd != null ? rplacd : 0);
+				w.write(Instruction.ELSE);
+				getLocal(w, TARGET);
+				WasmEmitHelper.emitListTypeError(w, operatorGlobal, rplaca != null ? rplaca : 0);
+				w.write(Instruction.END);
+			}
+			else {
+				w.write(Instruction.UNREACHABLE);
+			}
+			w.write(Instruction.END);
+		}
 		getLocal(w, FIELD);
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, TARGET);
@@ -2175,7 +2266,6 @@ final class WasmEvalRuntimeBuilder {
 		refCast(w, WasmLispCompiler.TYPE_CONS);
 		getLocal(w, VALUE);
 		structSet(w, WasmLispCompiler.TYPE_CONS, 0);
-		w.write(Instruction.END);
 		w.write(Instruction.END);
 		getLocal(w, VALUE);
 		w.write(Instruction.RETURN);
@@ -2193,6 +2283,11 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.END); // function
 		return body.toByteArray();
 	}
+
+	/** The accessors of an element at a fixed place, from the first. */
+	private static final List<String> POSITIONS = List.of(LispNames.FIRST, LispNames.SECOND, LispNames.THIRD,
+			LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH, LispNames.SEVENTH, LispNames.EIGHTH, LispNames.NINTH,
+			LispNames.TENTH);
 
 	/** Stores in the place that is the cdr of a symbol macro's binding. */
 	private static void emitStoreExpansionReturn(WasmWriter w, int bindingSlot, int valueSlot, int envSlot) {

@@ -215,17 +215,20 @@ evaluated form can bind anything else (`_set_symbol_function`, `_fmakunbound` an
 
 **A cons place in an evaluated `setf` signals as the interpreter does** (2026-12-29; ci-spec
 `eval-store-in-a-cons-place-signals-what-it-walks`; SBCL 2.2.9 has the same condition and datum, its own report text and
-`UNSIGNED-BYTE` for `nthcdr`'s index). `_store` has no arm for `car`, `cdr`, `nth`, `first`..`tenth` or `c[ad]+r`: their
-place rows answer `(rplaca/rplacd target 'value)` as the interpreter's `setf` expansion makes them (`%EVAL-STORE-CAR`,
-`%EVAL-STORE-CDR`, `%EVAL-STORE-AT`, through `%EVAL-CONS-FORM-CAR`/`-CDR` for a `c[ad]+r` chain), so the compiled `rplaca`,
-`rplacd`, `car`, `cdr` and `nthcdr` report a target that is no cons or list: `RPLACA: The value NIL is not of type CONS`,
-`NTHCDR: The value 5 is not of type LIST`, `CDR: The value 2 is not of type LIST`. Before, nothing was stored or the
-backends trapped in a cast. The rows come only where a form stores in one (`STORED_PLACES`, a composition through its
-spelled name or `%EVAL-CAR-CDR-PLACE` where the name is not spelled / forms are read). Size, wasm raw / gzip -9:
-`hello-ningle` 533,400 / 266,909 -> 532,981 / 266,679; `(print (eval (read)))` 678,666 / 235,379 -> 680,176 / 235,910 and
-at `--optimize=size` 337,076 / 179,002 -> 337,406 / 179,292 (the rows and the composition recognizer; `_store` loses about
-1 KB of JVM bytecode); `hello-clack`, `httpbin-worker`, `spring-di` the same bytes. Of ten ci-spec cases that evaluate, six are
-smaller and four larger (40 to 1,198 B raw, -59 to +246 B gzip).
+`UNSIGNED-BYTE` for `nthcdr`'s index). `_store`'s own arms, no place rows, handle `car`, `cdr`, `nth`, `first`..`tenth`
+and `c[ad]+r`: the walk calls `_nthcdr` and the inner compositions call `_car`/`_cdr` (on wasm their checked bodies
+report `NTHCDR`/`CAR`/`CDR` type-errors; the JVM names the same reports), and the store checks its target for a cons and
+reports `RPLACA`/`RPLACD`'s `CONS` type-error (`_type_err_list` under the operator table rows, which EH mode interns
+beside the arms; `_teRaw`/`_opTypeErr` on the JVM), trapping outside EH mode. The arms come only where a form can store in
+one: `%EVAL-STORE-ARMS-POSITION` (`nth`, `first`..`tenth`, and any selected `%EVAL-LOOP` row) and
+`%EVAL-STORE-ARMS-COMPOSITION` (`car`, `cdr`, `rest`, `c[ad]+r`), selected from the places a form stores in
+(`storesAnywhere` or an unknown place selects both); both are `EvalMacroRows.ENTRIES`. Size against the place-row
+variant, wasm raw / gzip -9: `(print (eval (read)))` 679,414 / 235,610 -> 678,219 / 235,180 and at `--optimize=size`
+336,644 / 179,042 -> 336,498 / 178,793; `eval-store-in-a-cons-place-signals-what-it-walks` 250,673 / 84,793 -> 249,775 /
+84,630; `eval-setf-car-cdr` 156,197 / 49,335 -> 155,933 / 49,293; `eval-defun-then-call` -555 and
+`eval-expands-the-built-in-macros` -841; `hello-ningle` 532,476 / 266,603 -> 532,465 / 266,606; `hello-clack`,
+`httpbin-worker`, `spring-di` the same bytes. Larger: `eval-and-compile-run-the-macros-of-the-program` +561,
+`eval-runs-the-keyword-clauses-of-loop` +252, and four small cases +9..+17 (the marker functions).
 
 With the lookup of a `(setf name)` function and the arms of `list` and `+ - * /` gone (below), raw / gzip -9:
 

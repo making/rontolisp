@@ -31,6 +31,7 @@ import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.macro.CompiledAheadSite;
+import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.OpenAdmission;
@@ -5812,8 +5813,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		StringTable.StringEntry subseqBoundsForLength = ehMode
 				? stringTable.addBodyString(WasmSubseqCompiler.STRING_LENGTH) : null;
 		final List<LispVal> spelledProgram = program;
+		boolean evalStoreArms = evalRunsForms
+				&& (programUsesSymbol(spelledProgram, EvalMacroRows.EVAL_STORE_ARMS_POSITION)
+						|| programUsesSymbol(spelledProgram, EvalMacroRows.EVAL_STORE_ARMS_COMPOSITION));
 		WasmOperandTypes.Operators namedOperators = ehMode
-				? WasmOperandTypes.Operators.place(stringTable, name -> programUsesSymbol(spelledProgram, name),
+				? WasmOperandTypes.Operators.place(stringTable,
+						name -> programUsesSymbol(spelledProgram, name)
+								|| (evalStoreArms && WasmOperandTypes.EVAL_STORE_OPERATORS.contains(name)),
 						resolvesAnyName, byteOperators, streamCheckOperators, argumentChecked)
 				: WasmOperandTypes.Operators.NONE;
 		boolean signalsRawFailures = ehMode && LispMacroExpander.signalsRawFailures(program);
@@ -8261,7 +8267,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			evalBody = WasmEvalRuntimeBuilder.buildEvalBody(offsets, counts,
 					evalRuntimeIndex(functions, LispNames.GLOBAL_ACCESS_RUNTIME, 4), evalForwarders,
 					this.usesIdentityHashTables, symfuncrefFuncIndex(), unboundReport, evalHooks);
-			storeBody = WasmEvalRuntimeBuilder.buildStoreBody(offsets, this.usesIdentityHashTables, evalHooks);
+			storeBody = WasmEvalRuntimeBuilder.buildStoreBody(offsets, this.usesIdentityHashTables, evalHooks,
+					operandOpGlobalIndex, operandOperators.ids());
 		}
 		else {
 			// The mirror of the globals alone.

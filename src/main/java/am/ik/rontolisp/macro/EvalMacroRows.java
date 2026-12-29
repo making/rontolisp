@@ -77,6 +77,11 @@ public final class EvalMacroRows {
 
 	private static final String SOFT_PREFIX = "%EVAL-SOFT-";
 
+	/** The definitions selecting {@code _store}'s walk and car/cdr arms. */
+	public static final String EVAL_STORE_ARMS_POSITION = "%EVAL-STORE-ARMS-POSITION";
+
+	public static final String EVAL_STORE_ARMS_COMPOSITION = "%EVAL-STORE-ARMS-COMPOSITION";
+
 	/**
 	 * What {@code _eval} and {@code _store} call, on the JVM through the registry: the
 	 * dispatches over the table and the functions of it their own arms ask. The runtime
@@ -88,7 +93,8 @@ public final class EvalMacroRows {
 			LispNames.EVAL_JUDGED_LAMBDA, LispNames.EVAL_DEFINED_NAME, LispNames.EVAL_DOTTED,
 			LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_RUN_TIME_MACRO, LispNames.EVAL_MACRO_PLACE,
 			LispNames.EVAL_SETF_FORM, LispNames.EVAL_SETF_NAME, LispNames.EVAL_NO_SETF, LispNames.EVAL_FUNCTION_NAMED,
-			LispNames.EVAL_LOCAL_SETF_FORM, LispNames.EVAL_FUNCTION_NAMED_IN);
+			LispNames.EVAL_LOCAL_SETF_FORM, LispNames.EVAL_FUNCTION_NAMED_IN, EVAL_STORE_ARMS_POSITION,
+			EVAL_STORE_ARMS_COMPOSITION);
 
 	private static final Map<String, LispVal> DEFINITIONS = load();
 
@@ -148,9 +154,7 @@ public final class EvalMacroRows {
 	 */
 	private static final Set<String> STORED_PLACES = Set.of(LispNames.SUBSEQ, LispNames.APPLY, LispNames.FILL_POINTER,
 			LispNames.FIND_CLASS, LispNames.COMPILER_MACRO_FUNCTION, LispNames.CLASS_NAME, LispNames.DOCUMENTATION,
-			LispNames.LDB, LispNames.MASK_FIELD, LispNames.CAR, LispNames.CDR, LispNames.NTH, LispNames.FIRST,
-			LispNames.SECOND, LispNames.THIRD, LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH, LispNames.SEVENTH,
-			LispNames.EIGHTH, LispNames.NINTH, LispNames.TENTH);
+			LispNames.LDB, LispNames.MASK_FIELD);
 
 	/**
 	 * The standard places neither a row nor {@code _store} has whose {@code (setf name)}
@@ -159,38 +163,17 @@ public final class EvalMacroRows {
 	private static final Set<String> FUNCTION_PLACES = Set.of(LispNames.BIT, LispNames.SBIT, LispNames.SYMBOL_PLIST,
 			LispNames.READTABLE_CASE);
 
-	/** Whether a place's row comes only where a form stores in one. */
-	private static boolean storedOnly(String operator) {
-		return STORED_PLACES.contains(operator);
-	}
+	/** The accessors of {@code _store}'s own arms beside {@code c[ad]+r}. */
+	private static final Set<String> ARM_PLACES = Set.of(LispNames.CAR, LispNames.CDR, LispNames.NTH, LispNames.FIRST,
+			LispNames.SECOND, LispNames.THIRD, LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH, LispNames.SEVENTH,
+			LispNames.EIGHTH, LispNames.NINTH, LispNames.TENTH);
+
+	/** The places {@code _store}'s walk arm handles. */
+	private static final Set<String> POSITION_STORE_PLACES = Set.of(LispNames.NTH, LispNames.FIRST, LispNames.SECOND,
+			LispNames.THIRD, LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH, LispNames.SEVENTH, LispNames.EIGHTH,
+			LispNames.NINTH, LispNames.TENTH);
 
 	private static final String ANY_AREF = "%EVAL-STORE-ANY-AREF";
-
-	/** The rows of a {@code c[ad]+r} place, by the first letter it stores through. */
-	private static final String CONS_FORM_CAR = "%EVAL-CONS-FORM-CAR";
-
-	private static final String CONS_FORM_CDR = "%EVAL-CONS-FORM-CDR";
-
-	/** The row of a {@code c[ad]+r} place whose name the program does not spell. */
-	private static final String CAR_CDR_PLACE = "%EVAL-CAR-CDR-PLACE";
-
-	/** Every {@code c[ad]{2,4}r} name, the operators a form can store through. */
-	private static final List<String> COMPOSITIONS = compositions();
-
-	private static List<String> compositions() {
-		List<String> names = new ArrayList<>();
-		for (int count = 2; count <= 4; count++) {
-			for (int bits = 0; bits < (1 << count); bits++) {
-				StringBuilder name = new StringBuilder("C");
-				for (int i = 0; i < count; i++) {
-					name.append((bits & (1 << i)) == 0 ? 'A' : 'D');
-				}
-				names.add(name.append('R').toString());
-			}
-		}
-		Collections.sort(names);
-		return List.copyOf(names);
-	}
 
 	/**
 	 * The definitions that stand in for others where a form stores in a byte or through
@@ -282,9 +265,9 @@ public final class EvalMacroRows {
 	}
 
 	private static boolean knownPlace(String operator) {
-		return PLACE_OPERATORS.contains(operator) || ANY_AREF.equals(operator) || FUNCTION_PLACES.contains(operator)
-				|| LispNames.isCarCdrComposition(operator) || LispNames.THE.equals(operator)
-				|| LispNames.VALUES.equals(operator);
+		return PLACE_OPERATORS.contains(operator) || ARM_PLACES.contains(operator) || ANY_AREF.equals(operator)
+				|| FUNCTION_PLACES.contains(operator) || LispNames.isCarCdrComposition(operator)
+				|| LispNames.THE.equals(operator) || LispNames.VALUES.equals(operator);
 	}
 
 	/**
@@ -510,22 +493,13 @@ public final class EvalMacroRows {
 			if (correctable.contains(operator)) {
 				queue.add(CORRECTABLE_PREFIX + operator);
 			}
-			if (PLACE_OPERATORS.contains(operator) && (storedOnly(operator) ? stores && needs.storesIn(operator)
-					: stores || !NAME_PLACES.contains(operator))) {
+			if (PLACE_OPERATORS.contains(operator) && (STORED_PLACES.contains(operator)
+					? stores && needs.storesIn(operator) : stores || !NAME_PLACES.contains(operator))) {
 				queue.add(PLACE_PREFIX + operator);
 			}
 			if (LOOP_WORD_WALKS.containsValue(operator)) {
 				queue.add(operator);
 			}
-		}
-		boolean compositionsAnywhere = stores && needs.storesAnywhere();
-		List<String> compositionPlaces = !stores || compositionsAnywhere ? List.of()
-				: COMPOSITIONS.stream().filter(needs.storedPlaces()::contains).toList();
-		for (String name : compositionPlaces) {
-			queue.add(name.charAt(1) == 'D' ? CONS_FORM_CDR : CONS_FORM_CAR);
-		}
-		if (compositionsAnywhere) {
-			queue.add(CAR_CDR_PLACE);
 		}
 		if (needs.specialLet() || needs.specialLambda() || operators.contains(LispNames.DEFVAR)
 				|| operators.contains(LispNames.DEFPARAMETER) || operators.contains(LispNames.DECLAIM)) {
@@ -579,10 +553,21 @@ public final class EvalMacroRows {
 				|| stores && operators.contains(LispNames.MACRO_FUNCTION)) {
 			queue.add(LispNames.EVAL_RUN_TIME_MACRO);
 		}
+		// The arms of _store's own places come where a form can store in one.
+		Set<String> stored = stores ? needs.storedPlaces() : Set.of();
+		boolean allArms = stores && (needs.storesAnywhere() || stored.stream().anyMatch(name -> !knownPlace(name)));
+		if (allArms || stored.stream().anyMatch(POSITION_STORE_PLACES::contains)) {
+			queue.add(EVAL_STORE_ARMS_POSITION);
+		}
+		if (allArms || stored.stream()
+			.anyMatch(name -> LispNames.CAR.equals(name) || LispNames.CDR.equals(name) || LispNames.REST.equals(name)
+					|| LispNames.isCarCdrComposition(name))) {
+			queue.add(EVAL_STORE_ARMS_COMPOSITION);
+		}
 		drain(queue, selected, quoted);
 		if (selected.stream().anyMatch(name -> name.startsWith("%EVAL-LOOP"))) {
 			// The loop rows store their hidden variables as (nth k %eval-loop).
-			queue.add(PLACE_PREFIX + LispNames.NTH);
+			queue.add(EVAL_STORE_ARMS_POSITION);
 			drain(queue, selected, quoted);
 		}
 		Map<String, String> standIns = new HashMap<>();
@@ -667,8 +652,8 @@ public final class EvalMacroRows {
 					!rows.isEmpty() || !userRows.isEmpty()));
 		}
 		List<String> places = selectedOperators(selected, PLACE_PREFIX);
-		if (!places.isEmpty() || !compositionPlaces.isEmpty() || compositionsAnywhere) {
-			forms.add(placeExpansion(places, compositionPlaces, compositionsAnywhere));
+		if (!places.isEmpty()) {
+			forms.add(placeExpansion(places));
 		}
 		return new Selection(List.copyOf(forms), macroDispatch, Set.copyOf(quoted));
 	}
@@ -887,30 +872,14 @@ public final class EvalMacroRows {
 
 	/**
 	 * {@code (defun %eval-place-expansion (op args value) (if (%symbol-is op 'NAME) (row
-	 * args value) ... nil))}: a {@code c[ad]+r} name (one of {@code compositions})
-	 * answers the chain of its letters through the car or the cdr row, and any other name
-	 * is {@code %eval-car-cdr-place}'s where {@code compositionsAnywhere}.
+	 * args value) ... nil))}.
 	 */
-	private static LispVal placeExpansion(List<String> operators, List<String> compositions,
-			boolean compositionsAnywhere) {
+	private static LispVal placeExpansion(List<String> operators) {
 		LispSymbol op = new LispSymbol("%EVAL-OP");
 		LispSymbol args = new LispSymbol("%EVAL-ARGS");
 		LispSymbol value = new LispSymbol("%EVAL-VALUE");
-		Map<String, LispVal> arms = new TreeMap<>();
-		for (String name : operators) {
-			arms.put(name, list(new LispSymbol(PLACE_PREFIX + name), args, value));
-		}
-		for (String name : compositions) {
-			LispVal ops = LispNil.INSTANCE;
-			for (int i = 2; i <= name.length() - 2; i++) {
-				ops = new LispCons(new LispSymbol(name.charAt(i) == 'A' ? LispNames.CAR : LispNames.CDR), ops);
-			}
-			String helper = name.charAt(1) == 'D' ? CONS_FORM_CDR : CONS_FORM_CAR;
-			arms.put(name, list(new LispSymbol(helper), args, list(new LispSymbol(LispNames.QUOTE), ops), value));
-		}
-		LispVal miss = compositionsAnywhere ? list(new LispSymbol(CAR_CDR_PLACE), op, args, value) : LispNil.INSTANCE;
-		LispVal chain = LispMacroExpander.nameChain(op, new ArrayList<>(arms.keySet()),
-				(name) -> Objects.requireNonNull(arms.get(name.name())), miss);
+		LispVal chain = LispMacroExpander.nameChain(op, operators,
+				(name) -> list(new LispSymbol(PLACE_PREFIX + name.name()), args, value), LispNil.INSTANCE);
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_PLACE_EXPANSION),
 				list(op, args, value), chain);
 	}
