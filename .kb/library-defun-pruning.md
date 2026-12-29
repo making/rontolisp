@@ -208,7 +208,13 @@ is not a prunable library definition.
 - Two spellings widen this for THIRD-PARTY names only: an uninterned `'#:foo` designator, and
   a string literal whose WHOLE content is a canonical or member name. Both hash lookups.
 - **Not reference sources**: a top-level `declaim`, or `proclaim` of a literal (the FORM STAYS for
-  `SpecialVarCollector.collectForm`, only its symbol occurrences stop counting). A
+  `SpecialVarCollector.collectForm`, only its symbol occurrences stop counting), and a
+  `%component-import`, which binds names and calls none: the `"read"` of its
+  `(:async "body-stream" "read" ...)`, an operation of the canonical ABI, kept `cl:read` and the `%rd-*`
+  family in a component over `wasi:http` whose library spells `read`, which `clojure.lisp` does
+  (2026-12-30, `--component --optimize=size`, raw / gzip -9: a Clojure GET 140,618 / 77,254 -> 128,823 /
+  67,826, `examples/clojure/http-client.clj` 219,696 / 97,091 -> 192,554 / 87,205; a Lisp fetch or handler
+  is the same bytes). A
   `set-dispatch-macro-character` hook IS one since readtables became values
   ([readtables.md](readtables.md)): `get-dispatch-macro-character` answers the function. Ironclad's
   `array-reader` -- and the `read` it calls -- goes with the `defparameter` whose readtable holds it

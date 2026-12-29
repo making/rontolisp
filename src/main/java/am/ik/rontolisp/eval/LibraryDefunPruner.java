@@ -351,7 +351,7 @@ public final class LibraryDefunPruner {
 			// the generated defuns the expansion made prunable. It is kept in the
 			// output (the compilers consume it) but contributes no references.
 			if (!keysByIndex.containsKey(i) && !closCandidates.methodGates().containsKey(i) && !provenance.isMarker(i)
-					&& !isDeclamation(resolved.get(i))
+					&& !isDeclamation(resolved.get(i)) && !isComponentImport(resolved.get(i))
 					&& LispMacroExpander.structDefinitionPayload(resolved.get(i)) == null) {
 				GateContext ctx = gateContext(i, provenance, instantiatorGates);
 				collectReferences(resolved.get(i), namesAt.apply(i), roots, ctx);
@@ -1253,6 +1253,18 @@ public final class LibraryDefunPruner {
 			">=", "EQ", "EQL", "EQUAL", "EQUALP", "CODE-CHAR", "CHAR-CODE", "CHAR-INT", "CHAR", "COERCE", "STRING",
 			"%STRING", "SYMBOL-NAME", "%SYMBOL-NAME", "CAR", "CDR", "FIRST", "REST", "NTH", "ELT", "AREF", "GETHASH",
 			"NULL", "ZEROP", "PLUSP", "MINUSP");
+
+	/**
+	 * Whether the top-level form is what a {@code wit-import} is under
+	 * {@code --component}. It binds names and calls none: its strings are the WIT
+	 * document, the operations of the canonical ABI and the names it defines. The
+	 * {@code "read"} of a stream is no {@code cl:read}: counted as one, it kept the
+	 * reader wherever a library of the program spells it.
+	 */
+	private static boolean isComponentImport(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+				&& LispNames.COMPONENT_IMPORT.equals(op.memberName());
+	}
 
 	/**
 	 * Whether the top-level form is a {@code declaim}, or a {@code proclaim} of a literal

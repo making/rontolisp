@@ -201,6 +201,13 @@ class LibraryDefunPrunerTest {
 		assertThat(clojureDefinedNames("(println \"already read\")")).doesNotContain("READ", "%RD-DATUM");
 		assertThat(clojureDefinedNames("(println \"(read s)\")")).contains("READ", "%RD-DATUM");
 		assertThat(clojureDefinedNames("(println \"#'read\")")).contains("READ");
+		// The "read" of a component import is the stream's, an operation of the canonical
+		// ABI, and the import calls nothing.
+		assertThat(definedNames(CompileFrontendAccess.clojure("""
+				(require '[rontolisp.http-client :as http])
+				(println (:status (http/get "http://localhost/")))
+				""", true, true).forms())).contains("RONTOLISP::%CLOJURE-HTTP-SEND")
+			.doesNotContain("READ", "%RD-DATUM");
 	}
 
 	private static List<String> clojureDefinedNames(String source) {
