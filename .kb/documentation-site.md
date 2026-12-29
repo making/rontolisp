@@ -157,10 +157,11 @@ a file path; the cells and the playground page from `chrome-headless-shell` (Pla
 over CDP -- how `.todo/893` and k10 were verified; no committed test does this (every Run cell of `doc/en` in node, a page's cells and the
 playground page in Chrome).
 `-Drontolisp.doc.fix=true -Dtest=DocExamplesTest#fixShownResults` rewrites `; =>` / output
-blocks in both trees (manual-only). `docs-tool` is NOT in the root reactor, so its own tests
-run only in `pages.yaml` (which builds it WITHOUT `-DskipTests` on purpose) or via
-`./mvnw -f docs-tool/pom.xml test`. In CI `pages.yaml` builds playground, then docs into the
-same `web/dist` (never deleting it), then the skill, then deploys.
+blocks in both trees (manual-only). `-Drontolisp.doc.only=java/jdbc,java/wit` keeps
+`DocExamplesTest` to the pages whose path holds one of the texts. `docs-tool` is NOT in the
+root reactor, so its own tests run only in `pages.yaml` (which builds it WITHOUT `-DskipTests`
+on purpose) or via `./mvnw -f docs-tool/pom.xml test`. In CI `pages.yaml` builds playground,
+then docs into the same `web/dist` (never deleting it), then the skill, then deploys.
 
 ## The agent skill (`docs-tool` `skill` mode)
 `rontolisp-docgen.jar skill --source doc --out web/dist/skill [--plugin DIR@VERSION]` writes `rontolisp/SKILL.md` +
