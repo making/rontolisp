@@ -97,8 +97,8 @@ enough), or `noPrune(true)`.
     | P1, a dead `(load x)` beside a `funcall` | 196,080 / 99,877 | 1,038 / 691 |
     | `--no-wasi --optimize=size`, a dead `eval` of a `read` form | 129,585 / 82,602 | 4,138 / 2,204 |
 
-    `defmacro-user-macros` grows 4 B and `reader-features-own-push-is-visible` 1: the same code, whose
-    data pack compresses the shifted string offsets otherwise.
+    `defmacro-user-macros` grows 4 B, `reader-features-own-push-is-visible` and the example `line-numbers`
+    1 each: the same code, whose data pack compresses the shifted string offsets otherwise.
   - **Two compiles, not a mark one compile skips**: ch08 cold takes 8.2 s as one program, 8.4 s as two
     (78 -> 84 s of CPU), 7.7 s as the live one alone, so a mark saves 0.7 s at most; and it would have to
     be read by every splice's gate: dropped behind the splices only, the last two rows stay at

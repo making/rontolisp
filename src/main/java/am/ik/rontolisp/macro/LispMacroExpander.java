@@ -19486,6 +19486,16 @@ public final class LispMacroExpander {
 	 * token goes through the lookup {@code intern} takes there, which adds it to the row.
 	 * Where {@code cl-user} has the Gray stream names beside {@code cl}'s and its own and
 	 * nothing asks it for a name, a token is looked up among those.
+	 *
+	 * <p>
+	 * A package the registry seeds may pass on another's symbol, {@code uiop} the
+	 * {@code getenv} of {@code uiop/os}. Of the packages the program names
+	 * ({@code PackageResolver.reExportersNamed}), a token is answered such a symbol where
+	 * the program holds it: by the package's row where {@code %read-home} looks a
+	 * qualifier's package up, else by a table of the reader's own
+	 * ({@link BakedSymbolAccess#reExports}). A {@code closer-common-lisp} the program
+	 * names is looked up in any case: it passes on all of {@code cl}, whose row then has
+	 * the names.
 	 * @param program the resolved top-level forms
 	 * @param resolver the resolver holding the final registry
 	 * @param access the registry's accessibility answers
@@ -19496,9 +19506,13 @@ public final class LispMacroExpander {
 		boolean under = readsUnderAPackage(program, resolver);
 		boolean reads = SymbolCensus.of(program)
 			.holdsMember(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.LOAD);
+		Set<String> reExporters = reads && (programUsesSymbol(program, LispNames.READ_FROM_STRING)
+				|| programUsesSymbol(program, LispNames.READ) || programUsesSymbol(program, LispNames.LOAD))
+						? access.reExportersNamed(program) : Set.of();
 		boolean clUserAsked = reads && asksClUser(program, access);
 		String source;
-		if (under) {
+		if (under || reExporters.contains(LispNames.CLOSER_COMMON_LISP_PKG)) {
+			access.readsReExportsOf(reExporters);
 			// The readers take one value: an intern in the tail would publish its status.
 			String lookup = "(let ((%rh-v (intern (%symbol-name %rh-s) %rh-k))) %rh-v)";
 			source = """
@@ -19513,7 +19527,13 @@ public final class LispMacroExpander {
 				.replace("LOOKUP",
 						resolver.programHasLocalNicknames() ? "(let ((*package* %rh-k)) " + lookup + ")" : lookup);
 		}
-		else if (clUserAsked || reads && resolver.clUserUsesGrayNamesAlone()) {
+		else {
+			if (!reExporters.isEmpty()) {
+				access.readsAs(heldReExports(program, reExporters, access));
+			}
+			if (!clUserAsked && !(reads && resolver.clUserUsesGrayNamesAlone())) {
+				return program;
+			}
 			// Nothing but cl-user is current, and a token with a qualifier is spelled
 			// already: the program has no other package. cl-user's own qualifier, which
 			// the readers pass where it is not pristine, asks as none does. The names it
@@ -19531,12 +19551,39 @@ public final class LispMacroExpander {
 						  (if (string= (%symbol-name %rh-g) (%symbol-name %rh-s)) (return %rh-g)))
 						""".replace("NAMES", String.join(" ", resolver.grayNamesOfClUser())));
 		}
-		else {
-			return program;
-		}
 		List<LispVal> out = new java.util.ArrayList<>(LispReader.readAllFromString(source, Features.INTERPRETER));
 		out.addAll(program);
 		return out;
+	}
+
+	/**
+	 * What the packages the program names pass on of another's symbols, of those the
+	 * program holds, by each of their names.
+	 */
+	private static List<BakedSymbolAccess.ReExport> heldReExports(List<LispVal> program, Set<String> reExporters,
+			BakedSymbolAccess access) {
+		List<BakedSymbolAccess.ReExport> held = new ArrayList<>();
+		java.util.Map<String, PackageResolver.AccessRow> rows = access.rows(true);
+		new java.util.TreeMap<>(access.designators()).forEach((qualifier, canonical) -> {
+			if (reExporters.contains(canonical) && rows.get(canonical) instanceof PackageResolver.AccessRow row) {
+				heldReExports(program, row).forEach(
+						present -> held.add(new BakedSymbolAccess.ReExport(qualifier, present.get(0), present.get(1))));
+			}
+		});
+		return held;
+	}
+
+	/**
+	 * What a package the registry seeds passes on of another's symbols, of those the
+	 * program holds, as the triples of its row: any other names no function of the
+	 * module, and nothing in it is the symbol.
+	 */
+	private static List<List<String>> heldReExports(List<LispVal> program, PackageResolver.AccessRow row) {
+		SymbolCensus census = SymbolCensus.of(program);
+		return row.present()
+			.stream()
+			.filter(present -> !present.get(1).startsWith(row.name() + ":") && census.holds(present.get(1)))
+			.toList();
 	}
 
 	/**
@@ -19561,12 +19608,14 @@ public final class LispMacroExpander {
 	 * through {@code cl} among them. A literal package's row travels when a site names
 	 * it; every program package's when a designator is computed. A pre-seeded shim
 	 * package's own row travels only when a literal site names it (its re-exports would
-	 * otherwise ride along in every program that computes a designator); its exports
-	 * travel whenever a travelling row uses it. A computed designator is one
-	 * {@code %symbol-cell}, which answers the symbol and the status together. A program
-	 * neither serves stays byte-identical. Runs after package resolution, like
-	 * {@link #injectFindPackageHelper}; a site the scan cannot see keeps the spelling
-	 * build, because the lowerings ask the function table and the served rows.
+	 * otherwise ride along in every program that computes a designator), or with what the
+	 * program holds of its re-exports where the reader looks a token up in it
+	 * ({@link #injectReadHome}); its exports travel whenever a travelling row uses it. A
+	 * computed designator is one {@code %symbol-cell}, which answers the symbol and the
+	 * status together. A program neither serves stays byte-identical. Runs after package
+	 * resolution, like {@link #injectFindPackageHelper}; a site the scan cannot see keeps
+	 * the spelling build, because the lowerings ask the function table and the served
+	 * rows.
 	 *
 	 * <p>
 	 * A row is {@code (KEYWORD TEXT OPEN . USES)}, what is the same in nearly every row
@@ -19627,6 +19676,22 @@ public final class LispMacroExpander {
 			for (String canonical : access.designators().values()) {
 				if (BakedSymbolAccess.CL_USER_ROW.equals(canonical)
 						|| !PackageRegistry.isBuiltinPackageName(canonical)) {
+					computed.add(canonical);
+				}
+			}
+		}
+		if (sites.computedDesignator && !everyPackage) {
+			for (String canonical : access.reExporters()) {
+				PackageResolver.AccessRow row = rows.get(canonical);
+				if (row != null && !sites.literalRows.contains(canonical)) {
+					// cl's row has the standard names
+					boolean standard = standardNames && access.usesCl(canonical);
+					rows.put(canonical,
+							new PackageResolver.AccessRow(canonical, row.builtin(),
+									heldReExports(program, row).stream()
+										.filter(held -> !standard || !PackageRegistry.isClMemberName(held.get(1)))
+										.toList(),
+									row.uses(), row.exports(), false));
 					computed.add(canonical);
 				}
 			}

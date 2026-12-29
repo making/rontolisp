@@ -668,6 +668,8 @@ pinned expectations plus the docs. Classification is visible only via `#'name`,
   `cl`.
 - **babel** records its babel-encodings members as redirects: `babel:X` and `babel-encodings:X` are
   one symbol (`PackageResolverTest#babelSpellingsOfTheBabelEncodingsMembersResolveToTheirHome`).
+- A compiled run-time read follows the redirects of the packages the program names (`.kb/read-load-streams.md`,
+  "A symbol token reads in the current package").
 
 ## The Gray stream names in cl-user
 SBCL's `cl-user` uses `sb-gray`, so `(defclass s (fundamental-character-output-stream) ())` names the protocol's
@@ -1028,7 +1030,8 @@ registry reaches (inherited, imported, re-exported), not a build homed in the as
   `%baked-table` decodes TEXT into an `equal` hash table on the first lookup and puts it in its place.
   A literal-designator site ships its package's row; a computed designator (or `uiop:symbol-call`) ships
   every PROGRAM package's and `cl-user`'s, NOT a pre-seeded shim's (uiop alone re-exports hundreds) --
-  computed lookups in shims keep the shim spelling. The package-walk normalizer is exempt.
+  computed lookups in shims keep the shim spelling, but for the re-exports the program holds of a shim it
+  names where it reads (`BakedSymbolAccess.readsReExportsOf`). The package-walk normalizer is exempt.
 - **TEXT is `PackedAccess`**: a mark, one control character, before each item and nothing else, so a name
   costs one character beside its own. A mark is the length shared with the name before it, or the head
   of a group -- status and spelling prefix written once, or one symbol for all the names after it (a
