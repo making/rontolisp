@@ -46,6 +46,58 @@
   ([seq-conversion-runtime.md](seq-conversion-runtime.md), "What `coerce` answers"). ci-spec
   `concatenate-result-families`.
 
+## Direct copy when every argument is already a packed vector (2026-12-30)
+- A literal `(concatenate '(vector (unsigned-byte 8|16|32)) ...)` lowers to
+  `(%seq-int-vector-concat width (list args...))`, gated by
+  `ConcatenateForms.needsSeqIntVectorConcat` (a subset of `needsSeqIntVector`, which
+  still gates `%seq-int-vector` for the fallback and the coerce/map sites). When every
+  argument is a packed vector of that width, the wrapper allocates the result once and
+  copies each argument with `%replace-bulk` (wasm `array.copy`; JVM `_bulkCopy`'s bare
+  packed arm: `byte[]`/`long[]` of the same width, `System.arraycopy` -- this also makes
+  JVM `subseq` of a packed vector a bulk copy). Any other argument (list, general
+  vector, string, another width, a remembered-width general array, a dotted tail) makes
+  the helper fall back to the old list route `(append (coerce ... 'list) ... nil)` +
+  `%seq-int-vector` with its type errors. The arguments are evaluated once, into the
+  rest list's conses.
+- The interpreter's `concatenateBuiltin` has the same direct path over `LispIntVector`
+  arguments of the result width (`LispIntVector.copy`), else its old element walk.
+- JVM literal `(concatenate 'string ...)` with the mutable-producer flip on compiles to
+  `_strConcatMut(Object[])` (`JvmStringConcatCompiler.compileConcatenateMut`): every
+  argument a quote-framed `String` or a length-4-header character vector builds one
+  fresh character vector; a character vector's `int[]{cp}` elements are copied BY
+  REFERENCE (characters are immutable values and every store replaces a slot). Anything
+  else falls back to the `%string-concat` chain + `_toMutStr` over the same temporaries.
+  Wasm and interpreter string lowering unchanged.
+- Measured 2026-12-30 (64 cores, load 19-28; doubling 16 -> 16,777,216 elements, wall
+  / peak RSS; base and new built in the same worktree; `--native` and the binary's
+  interpreter before are the 2026-12-29 table's):
+
+  | | octets before -> after | `'string` before -> after |
+  | --- | --- | --- |
+  | wasmtime | 8.49 s, 1.62 GB -> 0.08 s, 65 MB | 0.06 s, 62 MB -> 0.04 s, 51 MB |
+  | `--native` | 5.6 s, 1.60 GB -> 0.04 s, 35 MB | 0.03 s, 34 MB -> 0.04 s, 35 MB |
+  | JVM class | 5.96 s, 2.31 GB -> 0.17 s, 159 MB | 2.36 s, 1.60 GB -> 0.43 s, 405 MB |
+  | the binary's interpreter | 2.8 s, 0.97 GB -> 0.07 s, 103 MB | 0.28 s, 0.26 GB -> 0.32 s, 246 MB |
+  | the jar's interpreter | 2.61 s, 2.19 GB -> 0.87 s, 356 MB | 1.09 s, 525 MB -> 1.09 s, 520 MB |
+
+  The `FetchSpecE2eTest` corpus (29 cases, `a-large-body-arrives-whole-across-chunks`
+  included, four legs at once) peaked at 0.49 GB (interpreter), 0.66 GB (JVM), 1.11 GB
+  (native executable) and 1.20 GB (component wasmtime), 2.69 GB together, in 9.4 s of
+  test time at load 95 (`.kb/test-execution.md` had 2.1-2.9 GB per leg).
+
+- Wasm fuel: 8 concatenations of 65536 octets ~242 M -> ~19 M (budget 64 M in
+  `WasmLispCompilerIntegrationTest#concatenateKeepsThePackedElementType`).
+- Size: hello-clack, httpbin Worker, spring-di (`--optimize=size`) and every
+  size-report program (raw and gzip -9) are byte-identical; hello-ningle is +575 raw /
+  +331 gzip (fast-http's multipart parser concatenates to `simple-byte-vector`, so it
+  carries the copy helper).
+- Pins: ci-spec `concatenate-packed-element-type` (direct widths, mixed args,
+  fill-pointer, masking, type errors) and `concatenate-result-families` (string
+  doubling, surplus code point, fill pointer, mutation isolation);
+  `JvmLispCompilerTest#compileAndRunConcatenatePackedVectorsCopiesThroughTheBulkCopy`
+  (bytecode shape: `$pctSEQ-INT-VECTOR-CONCAT` calls `_bulkCopy`, `SC-PROBE` calls
+  `_strConcatMut`).
+
 ## Packed `(unsigned-byte 8|16|32)` vector results
 ANSI requires the result to BE the requested type, so these build the PACKED representation
 (`.kb/packed-integer-vectors.md`).

@@ -4,13 +4,17 @@
 program stores into**: a call of the accessor, the same inside `getf`, `the`, `ldb`, `mask-field` or `values`,
 and a macro call or a symbol macro standing for one. `LispMacroExpander`'s own expansions know the built-in
 places only and the compilers have no expander to ask, so the form has to be expanded before them: in
-`UserMacroExpander`'s walk (all compile paths) and in the interpreter's arms (`setfExpansion`,
-`userPlaceExpansion`). A program with no expander never gets there (`definesSetfExpander`).
+`UserMacroExpander`'s walk (all compile paths), in the interpreter's arms (`setfExpansion`,
+`userPlaceExpansion`) and in `macroexpand-1` (`programPlaceExpansion`), whose answer a code walker emits. A
+program with no expander never gets there (`definesSetfExpander`).
 
 - **Order** (CLHS 5.1.2, 5.1.3; where it leaves one open, SBCL 2.2.9's): the subforms of each place once, in
   order. `setf` / `psetf`: each place's subforms, then its value; the stores last. `rotatef`: all subforms, the
   reads from the second place on, the first place's read last, the stores. `shiftf`: all subforms, the reads,
   the new value, the stores. A read-modify-write: the pushed item, the subforms, `remf`'s indicator, the read.
+- **A macro call as a place** is expanded before the `setf` is, inside `getf`, `the`, `ldb`, `mask-field` and
+  `values` too (`LispEvaluator.expandUserMacroPlaces`; the compile walk expands every subform first). Until
+  2026-12-30 the interpreter took `(setf (getf (m x) :a) 1)` for a call of `#'(setf m)`.
 - **A place of several store variables** takes them from the value form's values. As one of the places of
   `values`, and under `incf` and its like, the first variable takes the value and the others nil.
 - **Names**: the expander comes before a global macro of the name (CLHS 5.1.2.7), a local macro or function
@@ -51,5 +55,6 @@ places only and the compilers have no expander to ask, so the form has to be exp
   call without call subforms, the same module (in the JVM class the line table gains the form's line).
 
 Tests: ci-spec `user-setf-expander-and-defsetf`, `correctable-operators-store-value-restart`,
+`a-walker-expanding-with-slots-keeps-the-names-in-scope`,
 `a-symbol-macro-naming-a-user-setf-place-writes-through-its-expander`;
 `LispEvaluatorTest#aCallSiteFollowsWhatItsOperatorBecomes` (an expander redefined after its site ran).

@@ -7029,6 +7029,32 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
+	void compileAndRunConcatenatePackedVectorsCopiesThroughTheBulkCopy() throws Exception {
+		// A literal concatenate to a packed integer vector lowers to the direct-copy
+		// helper, which copies packed arguments with _bulkCopy (the JVM's
+		// System.arraycopy arm) instead of the element list route. The helper rides its
+		// own gate, so a program that only coerces to a packed vector does not carry it.
+		byte[] concatenating = compile("""
+				(let ((a (make-array 2 :element-type '(unsigned-byte 8) :initial-contents '(1 2)))
+				      (b (make-array 3 :element-type '(unsigned-byte 8) :initial-contents '(3 4 5))))
+				  (print (concatenate '(vector (unsigned-byte 8)) a b)))
+				""");
+		assertThat(ownCallsIn(concatenating, "$pctSEQ-INT-VECTOR-CONCAT", "_bulkCopy")).isPositive();
+		byte[] coercing = compile("""
+				(defun %id (x) x)
+				(print (coerce (%id '(1 2)) '(vector (unsigned-byte 8))))
+				""");
+		assertThat(ownCallsIn(coercing, "$pctSEQ-INT-VECTOR", "_bulkCopy")).isZero();
+		assertThat(ownCallsIn(coercing, "$pctSEQ-INT-VECTOR-CONCAT", "_bulkCopy")).isZero();
+		byte[] stringConcatenating = compile("""
+				(defun SC-PROBE (a b) (concatenate 'string a b))
+				(print (SC-PROBE "x" "y"))
+				""");
+		assertThat(ownCallsIn(stringConcatenating, "SC-PROBE", "_strConcatMut")).isPositive();
+		assertThat(callsAnywhere(coercing, "_strConcatMut")).isZero();
+	}
+
+	@Test
 	void compileAndRunARedefinedDefunKeepsTheLastDefinition() throws Exception {
 		// A class may not hold two methods of the same name and descriptor, so a
 		// redefined defun (fast-http redefines 11 struct readers as plain defuns)
@@ -18915,6 +18941,20 @@ class JvmLispCompilerTest {
 			if (!model.methodName().equalsString(method)) {
 				continue;
 			}
+			for (java.lang.classfile.CodeElement element : model.code().orElseThrow()) {
+				if (element instanceof java.lang.classfile.instruction.InvokeInstruction invoke
+						&& invoke.name().equalsString(callee)) {
+					calls++;
+				}
+			}
+		}
+		return calls;
+	}
+
+	/** How many calls the class makes to {@code callee}, from any method. */
+	private static int callsAnywhere(byte[] classBytes, String callee) {
+		int calls = 0;
+		for (java.lang.classfile.MethodModel model : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			for (java.lang.classfile.CodeElement element : model.code().orElseThrow()) {
 				if (element instanceof java.lang.classfile.instruction.InvokeInstruction invoke
 						&& invoke.name().equalsString(callee)) {

@@ -706,10 +706,12 @@ class UserMacroExpanderTest {
 				(walked (handler-bind ((error #'h)) (f)))
 				(walked (restart-bind ((r #'h :report-function #'g)) (f) (g)))
 				(walked (restart-case (f) (r (x) :report "R" (h x)) (s ())))
+				(walked (setf (slot-value (f) 'n) (g)))
 				""")).isEqualTo("""
 				(HANDLER-BIND ((ERROR #'H)) (F))
 				(RESTART-BIND ((R #'H :REPORT-FUNCTION #'G)) (PROGN (F) (G)))
-				(RESTART-CASE (F) (R (X) :REPORT "R" (H X)) (S NIL))""");
+				(RESTART-CASE (F) (R (X) :REPORT "R" (H X)) (S NIL))
+				(SETF (SLOT-VALUE (F) 'N) (G))""");
 	}
 
 	@Test

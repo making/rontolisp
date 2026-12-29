@@ -128,6 +128,11 @@ OOMPolicy=continue` around `taskset` and the job's command):
 The same bytes either way; half of each bound still compiles (`guestbook` in 512 MB, the
 corpus in 1 GB at 162 s). The bounded peak is the fetch corpus's legs, each 2.1 to 2.9 GB for
 ten seconds over a 16 MiB body; the corpus's compile at its own peak beside them makes 11 GB.
+**2026-12-30**: after `concatenate` to a packed vector copies directly
+([concatenate-result-families.md](concatenate-result-families.md)) the whole fetch-spec
+corpus on four legs at once (`FetchSpecE2eTest#e2e`, native binary, load 25-95) peaks at
+0.49 GB (interpreter), 0.66 GB (JVM), 1.11 GB (native executable) and 1.20 GB (component
+wasmtime) -- 2.69 GB together -- and took 9.4 s of test time at load 95.
 The build's profile is not the reason: the tree's binary without one grows alike. The serial
 collector (macOS) grows less: the corpus 2.9 GB to wasm and 1.9 GB to a class, bounded 2.2 and
 1.6 in the same times. The job was near the limit before (the binary of 2026-12-22 took 10.7

@@ -261,8 +261,9 @@ public final class LispMacroExpander {
 	 * every backend lowers it to, or the CL one where the native form has none
 	 * ({@code return}, {@code lambda});
 	 * <li>{@code handler-case}, the definers and the forms that establish handlers and
-	 * restarts, which the scans of a program look for by name, answer a form
-	 * {@link #foldNativeExpansion} turns back into the native one.
+	 * restarts, which the scans of a program look for by name, and a {@code setf} of a
+	 * place whose store is read off the program ({@link #expandSetfForWalker}) answer a
+	 * form {@link #foldNativeExpansion} turns back into the native one.
 	 * </ul>
 	 * @param cons the form to expand
 	 * @return the expansion, or {@code null} when the operator has none here
@@ -283,6 +284,7 @@ public final class LispMacroExpander {
 			case LispNames.LAMBDA -> listToCons(List.of(new LispSymbol(LispNames.FUNCTION), cons));
 			case LispNames.PROG -> expandProg(cons, false);
 			case LispNames.PROG_STAR -> expandProg(cons, true);
+			case LispNames.SETF -> cons.isProperList() ? expandSetfForWalker(cons) : null;
 			case LispNames.PSETF -> expandPsetf(cons);
 			case LispNames.SHIFTF -> expandShiftf(cons);
 			case LispNames.WITH_OPEN_STREAM -> expandWithOpenStream(cons, true);
@@ -316,6 +318,38 @@ public final class LispMacroExpander {
 			LispNames.DEFMETHOD, LispNames.DEFSTRUCT, LispNames.DEFSETF, LispNames.DEFPACKAGE,
 			LispNames.DEFINE_SYMBOL_MACRO, LispNames.IN_PACKAGE, LispNames.DEFTYPE, LispNames.DEFINE_CONDITION,
 			LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFINE_COMPILER_MACRO);
+
+	/**
+	 * A {@code setf} as {@link #expandForWalker} answers it: of several pairs one
+	 * {@code setf} a pair, of one pair its expansion where a program has no say in it.
+	 * The store of a slot is found through the program's classes, that of {@code get}
+	 * through a definition, and the functions {@code (setf (fdefinition 'name) ...)}
+	 * defines are read off the form, so those are
+	 * {@code (%setf 'accessor argument... value)}, a call to a walker as the place is.
+	 */
+	private static LispVal expandSetfForWalker(LispCons cons) {
+		LispVal pairs = setfPairs(cons);
+		if (pairs != null) {
+			return pairs;
+		}
+		Boolean outer = CONTEXT_FREE.get();
+		CONTEXT_FREE.set(Boolean.TRUE);
+		try {
+			return expandSetf(cons, java.util.Map.of(), EMPTY_CLOS_REGISTRY, false, true, true, ANY_VARIABLE);
+		}
+		catch (LeftToTheConsumer | UnsupportedOperationException ex) {
+			List<LispVal> parts = cons.toList();
+			List<LispVal> place = ((LispCons) undeclaredPlace(parts.get(1))).toList();
+			List<LispVal> call = new ArrayList<>(
+					List.of(new LispSymbol(LispNames.SETF_INTERNAL), quoteOf(place.get(0))));
+			call.addAll(place.subList(1, place.size()));
+			call.add(parts.get(2));
+			return listToCons(call);
+		}
+		finally {
+			CONTEXT_FREE.set(outer);
+		}
+	}
 
 	/**
 	 * {@code (handler-case form (type ll . body)...)} as {@code (%handler-case form 'type
@@ -536,7 +570,7 @@ public final class LispMacroExpander {
 	/**
 	 * The native form behind an expansion {@link #expandForWalker} answered for a CL
 	 * macro rontolisp runs as a special form or finds by name ({@code %handler-case},
-	 * {@code %handler-bind}, {@code %restart-case}, {@code %restart-bind},
+	 * {@code %handler-bind}, {@code %restart-case}, {@code %restart-bind}, {@code %setf},
 	 * {@code %defun}, {@code %definition}), whatever a walker did to the sub-forms it
 	 * exposes; null for any other form. The interpreter evaluates the answer in the
 	 * expansion's place and the compile path folds it before any pass that looks for the
@@ -553,6 +587,7 @@ public final class LispMacroExpander {
 			case LispNames.HANDLER_BIND_INTERNAL -> foldBindings(LispNames.HANDLER_BIND, cons);
 			case LispNames.RESTART_BIND_INTERNAL -> foldBindings(LispNames.RESTART_BIND, cons);
 			case LispNames.RESTART_CASE_INTERNAL -> foldRestartCase(cons);
+			case LispNames.SETF_INTERNAL -> foldSetf(cons);
 			case LispNames.DEFUN_INTERNAL -> foldDefun(cons);
 			case LispNames.DEFINITION_INTERNAL -> foldDefinition(cons);
 			default -> null;
@@ -618,6 +653,17 @@ public final class LispMacroExpander {
 			nativeForm.add(listToCons(clause));
 		}
 		return listToCons(nativeForm);
+	}
+
+	private static LispVal foldSetf(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		int value = parts.size() - 1;
+		LispVal accessor = value > 1 ? quotedDatum(parts.get(1)) : null;
+		if (accessor == null) {
+			throw malformedNativeExpansion(cons);
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.SETF),
+				new LispCons(accessor, consList(parts.subList(2, value))), parts.get(value)));
 	}
 
 	/** The index behind the {@code (keyword form)} pairs that start at one. */
@@ -5030,6 +5076,16 @@ public final class LispMacroExpander {
 		return makeProgn(forms);
 	}
 
+	/** {@code (setf (the type place) value)} is {@code (setf place value)}. */
+	private static LispVal undeclaredPlace(LispVal place) {
+		LispVal inner = place;
+		while (inner instanceof LispCons the && the.car() instanceof LispSymbol head
+				&& LispNames.THE.equals(plainTypeName(head)) && the.properLength() == 3) {
+			inner = the.toList().get(2);
+		}
+		return inner;
+	}
+
 	/**
 	 * The shared implementation. {@code stringsExist} tells whether the target has string
 	 * values at all (false only for the {@code --no-gc} backend), which decides whether
@@ -5060,13 +5116,8 @@ public final class LispMacroExpander {
 			}
 			return makeProgn(forms);
 		}
-		LispVal place = parts.get(1);
+		LispVal place = undeclaredPlace(parts.get(1));
 		LispVal value = parts.get(2);
-		// (setf (the TYPE place) val) -> (setf place val): the declaration is a no-op.
-		while (place instanceof LispCons theCons && theCons.car() instanceof LispSymbol theSym
-				&& LispNames.THE.equals(plainTypeName(theSym)) && theCons.properLength() == 3) {
-			place = theCons.toList().get(2);
-		}
 		if (place instanceof LispCons access) {
 			requireProperList(access);
 		}
@@ -5730,10 +5781,13 @@ public final class LispMacroExpander {
 			List<LispVal> valueParts = valueCons.toList();
 			target = valueParts.size() >= 2 ? quotedSymbolName(valueParts.get(1)) : null;
 		}
-		if (alias != null && value instanceof LispNil && closRegistry.findClass(alias) == null) {
-			// Forgetting a name no class has (yet, in program order: contextl's spx test
-			// opens with one) removes nothing; CL answers nil.
-			return LispNil.INSTANCE;
+		if (alias != null && value instanceof LispNil) {
+			requireTheProgramsClasses(closRegistry);
+			if (closRegistry.findClass(alias) == null) {
+				// Forgetting a name no class has (yet, in program order: contextl's spx
+				// test opens with one) removes nothing; CL answers nil.
+				return LispNil.INSTANCE;
+			}
 		}
 		if (alias == null || target == null) {
 			// Any other shape -- forgetting a class with nil (contextl's
@@ -7457,6 +7511,25 @@ public final class LispMacroExpander {
 			.filter(i -> isSubplace(head.name(), i))
 			.mapToObj(parts::get)
 			.toList();
+	}
+
+	/**
+	 * A place with those of its arguments a store goes back through rewritten.
+	 * @param place the place form
+	 * @param rewrite what a {@link #subplaces} member becomes
+	 * @return the place itself when nothing changed
+	 */
+	public static LispVal mapSubplaces(LispCons place, java.util.function.UnaryOperator<LispVal> rewrite) {
+		if (!(place.car() instanceof LispSymbol head) || subplaces(place).isEmpty()) {
+			return place;
+		}
+		List<LispVal> parts = place.toList();
+		for (int i = 1; i < parts.size(); i++) {
+			if (isSubplace(head.name(), i)) {
+				parts.set(i, rewrite.apply(parts.get(i)));
+			}
+		}
+		return LispCons.rebuiltList(place, parts);
 	}
 
 	/**

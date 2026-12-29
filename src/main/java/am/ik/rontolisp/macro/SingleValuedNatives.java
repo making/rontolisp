@@ -44,7 +44,8 @@ final class SingleValuedNatives {
 	private static Set<String> names() {
 		Set<String> names = new HashSet<>(NativeCallShapes.names());
 		names.addAll(InternalCallShapes.names());
-		names.addAll(List.of(LispNames.SEQ_STRING, LispNames.SEQ_INT_VECTOR, LispNames.SEQ_FLOAT_VECTOR));
+		names.addAll(List.of(LispNames.SEQ_STRING, LispNames.SEQ_INT_VECTOR, LispNames.SEQ_INT_VECTOR_CONCAT,
+				LispNames.SEQ_FLOAT_VECTOR));
 		for (String member : List.of(LispNames.BFLOAT16_BITS, LispNames.BITS_BFLOAT16, LispNames.BITS_FLOAT16,
 				LispNames.FLOAT16_BITS, LispNames.WIDEN_FLOAT_BITS, LispNames.NARROW_FLOAT_BITS, LispNames.QUANTIZE,
 				LispNames.DEQUANTIZE, LispNames.MAKE_QUANTIZED_MATRIX, LispNames.QUANTIZED_MATRIX_P,

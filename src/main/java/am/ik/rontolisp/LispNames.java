@@ -4117,6 +4117,13 @@ public final class LispNames {
 	public static final String RESTART_BIND_INTERNAL = "%RESTART-BIND";
 
 	/**
+	 * {@code macroexpand-1}'s answer for a {@code setf} only the program explains:
+	 * {@code (%setf 'accessor argument... value)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String SETF_INTERNAL = "%SETF";
+
+	/**
 	 * {@code macroexpand-1}'s answer for {@code defun}:
 	 * {@code (%defun 'name #'(lambda ll (block name . body)))}, folded back like
 	 * {@link #HANDLER_CASE_INTERNAL}.
@@ -4705,6 +4712,17 @@ public final class LispNames {
 	 * {@code .kb/packed-integer-vectors.md}).
 	 */
 	public static final String SEQ_INT_VECTOR = "%SEQ-INT-VECTOR";
+
+	/**
+	 * The {@code %seq-int-vector-concat} internal helper: one argument list of sequences
+	 * as a packed unsigned-integer vector of a given element width
+	 * ({@code (%seq-int-vector-concat 8 (list a b ...))}). A literal
+	 * {@code (concatenate '(vector (unsigned-byte 8|16|32)) ...)} lowers to it: when
+	 * every argument is already a packed vector of that width the result is allocated
+	 * once and each argument copied in; any other argument takes the list route
+	 * {@code %seq-int-vector} runs (see {@code compiler/ConcatenateForms}).
+	 */
+	public static final String SEQ_INT_VECTOR_CONCAT = "%SEQ-INT-VECTOR-CONCAT";
 
 	/**
 	 * The {@code %seq-float-vector} internal helper: one sequence of reals as a PACKED

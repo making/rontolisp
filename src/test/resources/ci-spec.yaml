@@ -10632,6 +10632,18 @@ cases:
                        (concatenate 'null nil #()) (ci-te (lambda () (concatenate 'null '(1))))
                        (coerce nil 'null) (coerce #(1 2) 'cons) (ci-te (lambda () (coerce "a" 'null)))))))
       (ci-concatenate)
+      (let* ((ci-sa (concatenate 'string "ab" "cd"))
+             (ci-sb (concatenate 'string "ef" "gh"))
+             (ci-sr (concatenate 'string ci-sa ci-sb)))
+        (setf (char ci-sr 0) #\Z)
+        (print (list ci-sr ci-sa ci-sb)))
+      (let ((ci-se (concatenate 'string (string (code-char 128512)) "y")))
+        (print (list (length ci-se) (char-code (char ci-se 0)) (char-code (char ci-se 1)))))
+      (let ((ci-fp (make-array 4 :element-type 'character :fill-pointer 2
+                                 :initial-contents '(#\a #\b #\c #\d))))
+        (print (concatenate 'string "x" ci-fp)))
+      (print (list (concatenate 'string "solo") (concatenate 'string)
+                   (concatenate 'string "a" nil "b")))
     expected: |
       "foobarbaz"
       (1 2 #\a #\b 3)
@@ -10647,6 +10659,10 @@ cases:
       "xy"
       ((A A) NIL (:TE (INTEGER 1)) (:TE (EQL 0)))
       (NIL (:TE (EQL 0)) "ab" NIL (:TE (EQL 0)) NIL (1 2) (:TE (EQL 0)))
+      ("Zbcdefgh" "abcd" "efgh")
+      (2 128512 121)
+      "xab"
+      ("solo" "" "ab")
   # A result-type naming a user deftype resolves through its registered expansion
   # to the family (fast-http's simple-byte-vector alias of the packed octet
   # vector; the parameterized shape is folded to a zero-parameter deftype by the
@@ -10688,7 +10704,32 @@ cases:
         (print (array-element-type (apply #'concatenate '(simple-array (unsigned-byte 8) (*))
                                           (list '(1 2) #(3)))))
         (print (funcall #'concatenate '(vector (unsigned-byte 8)) '(1 260)))
-        (print (array-element-type (funcall #'concatenate 'vector '(1)))))
+        (print (array-element-type (funcall #'concatenate 'vector '(1))))
+        ;; Packed vectors of the same width concatenate directly; lists, general
+        ;; vectors, other widths, fill-pointer arrays, empty and single inputs
+        ;; keep the element route with the same values and type errors.
+        (let* ((a (make-array 2 :element-type '(unsigned-byte 8) :initial-contents '(1 2)))
+               (b (make-array 3 :element-type '(unsigned-byte 8) :initial-contents '(3 4 5)))
+               (h (make-array 1 :element-type '(unsigned-byte 16) :initial-element 65535))
+               (w (make-array 2 :element-type '(unsigned-byte 32) :initial-contents '(4294967295 7)))
+               (fp (make-array 3 :element-type '(unsigned-byte 8) :initial-contents '(9 8 7) :fill-pointer 2)))
+          (print (list (concatenate '(vector (unsigned-byte 8)) a b a)
+                       (eq (concatenate '(vector (unsigned-byte 8)) a b a) a)
+                       (concatenate '(simple-array (unsigned-byte 16) (*)) h #(1 2))
+                       (concatenate '(vector (unsigned-byte 32)) w w)
+                       (concatenate '(vector (unsigned-byte 8)) a '(3 4))
+                       (concatenate '(vector (unsigned-byte 8)) a #(3 4))
+                       (concatenate '(vector (unsigned-byte 8)) a fp)
+                       (concatenate '(vector (unsigned-byte 8))
+                                    (make-array 2 :element-type '(unsigned-byte 16)
+                                                  :initial-contents '(5 260)))
+                       (concatenate '(vector (unsigned-byte 8)))
+                       (array-element-type (concatenate '(vector (unsigned-byte 8))))
+                       (concatenate '(vector (unsigned-byte 8)) a)))
+          (print (list (handler-case (concatenate '(vector (unsigned-byte 8)) a 5)
+                         (type-error (c) (type-error-expected-type c)))
+                       (handler-case (concatenate '(vector (unsigned-byte 8)) a '(3 . 4))
+                         (type-error (c) (type-error-expected-type c)))))))
       (ci-concat-packed)
     expected: |
       ((UNSIGNED-BYTE 8) T #(1 2 4))
@@ -10701,6 +10742,8 @@ cases:
       (UNSIGNED-BYTE 8)
       #(1 4)
       T
+      (#(1 2 3 4 5 1 2) NIL #(65535 1 2) #(4294967295 7 4294967295 7) #(1 2 3 4) #(1 2 3 4) #(1 2 9 8) #(5 4) #() (UNSIGNED-BYTE 8) #(1 2))
+      (SEQUENCE LIST)
   # coerce reads the SAME result-type designator concatenate does, so a packed
   # element type means the packed representation there too -- the spelling every
   # CL library uses for a constant lookup table (chipz's +crc32-table+ is
@@ -18828,6 +18871,21 @@ cases:
                                                    :report-function (lambda (s) (write-string "Double" s))))
                         (invoke-restart 'ci-wa-double x))))
       (print (ci-wa-doubled 4))
+      ;; A setf stores into what the program explains: a slot, a property, the place of a
+      ;; setf expander or a macro, also one inside another.
+      (defvar *ci-wa-cells* (list 0 0))
+      (defun ci-wa-cell (i) (nth i *ci-wa-cells*))
+      (defsetf ci-wa-cell (i) (v) `(setf (nth ,i *ci-wa-cells*) ,v))
+      (defmacro ci-wa-head (x) `(car ,x))
+      (defmacro ci-wa-stores (&rest stores)
+        `(progn ,@(mapcar (lambda (store) (macroexpand (cons 'setf store))) stores)))
+      (defun ci-wa-stored (b s l)
+        (ci-wa-stores ((slot-value b 'content) 1) ((get 'ci-wa-box 'count) 2) ((ci-wa-cell 1) 3)
+                      ((ci-wa-head l) nil) ((getf (ci-wa-head l) :a) 4) ((aref s 0) #\b))
+        (setf (getf (ci-wa-head l) :b) 5)
+        (list (slot-value b 'content) (get 'ci-wa-box 'count) *ci-wa-cells* l s
+              (handler-case (ci-wa-stores ((aref s 0) 5)) (type-error () :no-character))))
+      (print (ci-wa-stored (make-instance 'ci-wa-box) (copy-seq "abc") (list 0)))
       ;; So they do in the data an eval runs.
       (print (mapcar #'eval
                      (list (macroexpand-1 '(handler-case (error 'ci-wa-failure) (ci-wa-failure () :caught)))
@@ -18838,6 +18896,7 @@ cases:
                            (macroexpand-1 '(restart-bind ((ci-wa-use (lambda (y) (* y 3)))) (invoke-restart 'ci-wa-use 4)))
                            (macroexpand-1 '(defun ci-wa-late (y) (if (> y 9) (return-from ci-wa-late :big)) (* y 5)))
                            (macroexpand-1 '(defvar *ci-wa-late* 6))
+                           (macroexpand-1 '(setf (get 'ci-wa-late 'count) 8))
                            '(list (ci-wa-late 4) (ci-wa-late 10) *ci-wa-late*))))
     expected: |
       2
@@ -18852,7 +18911,8 @@ cases:
       ((:ERROR) (:NOTICE) (:ERROR) (:RETURNED))
       (:NONE (:USED 3 7))
       8
-      (:CAUGHT NIL 8 12 CI-WA-LATE *CI-WA-LATE* (20 :BIG 6))
+      (1 2 (0 3) ((:B 5 :A 4)) "bbc" :NO-CHARACTER)
+      (:CAUGHT NIL 8 12 CI-WA-LATE *CI-WA-LATE* 8 (20 :BIG 6))
   # ',@xs in a backquote template = (quote ,@xs) = (cons 'quote xs): the
   # one-element splice yields 'x (trivia level0's `(equal ,*what* ',@args)),
   # the empty splice (QUOTE), the two-element splice (QUOTE A B).

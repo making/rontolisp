@@ -2259,6 +2259,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// it. Forces usesIntArray below -- the helper's make-array calls are in the
 		// WRAPPER, which the source scans below never see.
 		boolean usesSeqIntVector = ConcatenateForms.needsSeqIntVector(program, closRegistry);
+		// The direct copy path of a literal concatenate to a packed integer vector, on
+		// its own gate so a program that only coerces/maps to one keeps the old bytes.
+		boolean usesSeqIntVectorConcat = ConcatenateForms.needsSeqIntVectorConcat(program, closRegistry);
 		// The same for the packed FLOAT builder, on its own gate so a program that asks
 		// only for packed integer vectors carries none of the float allocations. Forces
 		// usesFloatArray below for the reason usesSeqIntVector forces usesIntArray: the
@@ -2384,6 +2387,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		applyGateWrappers.remove(LispNames.PARSE_INTEGER);
 		applyGateWrappers.remove(LispNames.READ_FROM_STRING);
 		applyGateWrappers.remove(LispNames.SEQ_STRING);
+		applyGateWrappers.remove(LispNames.SEQ_INT_VECTOR_CONCAT);
 		applyGateWrappers.remove(LispNames.SEQ_INT_VECTOR);
 		applyGateWrappers.remove(LispNames.SEQ_FLOAT_VECTOR);
 		// The injected wrapper bodies that are (apply f r) count too: the wrappers and
@@ -2443,6 +2447,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// and %seq-float-vector is its float twin on its own gate.
 		if (!usesSeqIntVector) {
 			wrapperExcludes.add(LispNames.SEQ_INT_VECTOR);
+		}
+		if (!usesSeqIntVectorConcat) {
+			wrapperExcludes.add(LispNames.SEQ_INT_VECTOR_CONCAT);
 		}
 		if (!usesSeqFloatVector) {
 			wrapperExcludes.add(LispNames.SEQ_FLOAT_VECTOR);
