@@ -20,6 +20,7 @@ import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.NativeBinary;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -196,7 +197,9 @@ class ClojureNativeLoweringE2eTest {
 	}
 
 	private static String runWithBinary(Path bin, Path file) throws IOException, InterruptedException {
-		Process process = new ProcessBuilder(bin.toString(), file.toString()).directory(PROJECT_DIR.toFile()).start();
+		List<String> command = new ArrayList<>(NativeBinary.command(bin));
+		command.add(file.toString());
+		Process process = new ProcessBuilder(command).directory(PROJECT_DIR.toFile()).start();
 		process.getOutputStream().close();
 		byte[] out = process.getInputStream().readAllBytes();
 		assertThat(process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)).as("the binary's run finished").isTrue();
@@ -211,7 +214,7 @@ class ClojureNativeLoweringE2eTest {
 	private static NoJdkDump dumpWithBinaryWithoutJdk(Path bin, ClojureLoweringCorpus.Program program)
 			throws IOException, InterruptedException {
 		List<String> command = new ArrayList<>();
-		command.add(bin.toString());
+		command.addAll(NativeBinary.command(bin));
 		command.addAll(arguments(program));
 		Path errors = Files.createTempFile(workDir, "dump-", ".err");
 		ProcessBuilder builder = new ProcessBuilder(command).directory(PROJECT_DIR.toFile())
@@ -249,7 +252,7 @@ class ClojureNativeLoweringE2eTest {
 	private static String dumpWithBinary(Path bin, ClojureLoweringCorpus.Program program)
 			throws IOException, InterruptedException {
 		List<String> command = new ArrayList<>();
-		command.add(bin.toString());
+		command.addAll(NativeBinary.command(bin));
 		command.addAll(arguments(program));
 		Path errors = Files.createTempFile(workDir, "dump-", ".err");
 		Process process = new ProcessBuilder(command).directory(PROJECT_DIR.toFile())

@@ -19,6 +19,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.codegen.wasm.WasmModuleInspector;
+import am.ik.rontolisp.testsupport.NativeBinary;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicNode;
@@ -581,8 +582,9 @@ class CiSpecE2eTest {
 	}
 
 	/**
-	 * The rontolisp invocation: the native binary when {@code -Drontolisp.binary} names
-	 * one, otherwise this JVM's own classpath launcher ({@code java -cp ...
+	 * The rontolisp invocation: the native binary, its memory bounded
+	 * ({@link NativeBinary}), when {@code -Drontolisp.binary} names one, otherwise this
+	 * JVM's own classpath launcher ({@code java -cp ...
 	 * am.ik.rontolisp.cli.RontoLispCli}), the always-present stand-in of a plain test
 	 * job. It runs in a child process because the corpus needs a working directory of its
 	 * own (the {@code @TempDir}); the heap is the surefire fork's own {@code -Xmx6g}.
@@ -590,7 +592,7 @@ class CiSpecE2eTest {
 	private static List<String> rontolispCommand(@Nullable Path bin, List<String> args) {
 		List<String> command = new ArrayList<>();
 		if (bin != null) {
-			command.add(bin.toString());
+			command.addAll(NativeBinary.command(bin));
 		}
 		else {
 			command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
@@ -700,14 +702,14 @@ class CiSpecE2eTest {
 	}
 
 	/**
-	 * Timeout for a single child-process invocation. Every command of every leg finishes
-	 * in under 40 s on an idle machine ({@code .kb/running-backends.md}, "What a leg
-	 * costs", which also says how to find the case that owns a slow leg before raising
-	 * this); the ceiling here just needs to be high enough that a healthy CI runner never
-	 * trips it and low enough that a hang surfaces as a clear failure long before the CI
-	 * job's own time limit kicks in.
+	 * Timeout for a single child-process invocation. The dearest command, the corpus's
+	 * compile to wasm, takes the macOS CI runner 184 s with the machine to itself
+	 * ({@code .kb/running-backends.md}, "What a leg costs", which also says how to find
+	 * the case that owns a slow leg before raising this); the ceiling here just needs to
+	 * be high enough that a healthy CI runner never trips it and low enough that a hang
+	 * surfaces as a clear failure long before the CI job's own time limit kicks in.
 	 */
-	private static final long EXEC_TIMEOUT_SECONDS = 300;
+	private static final long EXEC_TIMEOUT_SECONDS = 600;
 
 	/** One child process's whole result; see {@link #execCapture}. */
 	private record Result(String stdout, String stderr, int exit) {
