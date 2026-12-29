@@ -407,12 +407,13 @@ jobs:
         </settings>
         EOF
         echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
-    # The published binaries carry a profile (--pgo): an instrumented build, one
+    # The published Linux binaries carry a profile (--pgo): an instrumented build, one
     # compile to record the profile, then the binary built with it
-    # (.kb/spring-native-lessons.md, "The build's time"). Pull requests
-    # build without one.
+    # (.kb/spring-native-lessons.md, "The build's time"). Pull requests and macOS
+    # build without one: the instrumented build runs out of memory on the macOS
+    # runner (7 GB, GC overhead limit exceeded in "Compiling methods").
     - name: Withhold the FFM upcalls for the instrumented build
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && runner.os != 'macOS'
       run: |
         # --pgo-instrument refuses the registered FFM upcalls (GraalVM 25.0.5.1:
         # GraalError: mismatched definition in each stub). The instrumented binary only
@@ -425,7 +426,7 @@ jobs:
             > "$RUNNER_TEMP/pgo-meta/$name/reachability-metadata.json"
         done
     - name: Build the instrumented binary
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && runner.os != 'macOS'
       env:
         NATIVE_IMAGE_OPTIONS: >-
           --pgo-instrument
@@ -435,7 +436,7 @@ jobs:
         ./mvnw -V --no-transfer-progress -Pnative -Drontolisp.native.required=true clean package -DskipTests
         mv target/rontolisp "$RUNNER_TEMP/rontolisp-instrumented"
     - name: Train the profile
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && runner.os != 'macOS'
       run: |
         # rest-controller's closed Worker: the compiler's Spring path.
         SOURCE_DATE_EPOCH=1767225600 "$RUNNER_TEMP/rontolisp-instrumented" -Xmx8g \
@@ -449,7 +450,7 @@ jobs:
           --no-wasi --host-output --emit-worker-entry --optimize=closed
     - name: Build native image
       env:
-        NATIVE_IMAGE_OPTIONS: ${{ github.event_name != 'pull_request' && format('--pgo={0}/default.iprof', runner.temp) || '' }}
+        NATIVE_IMAGE_OPTIONS: ${{ github.event_name != 'pull_request' && runner.os != 'macOS' && format('--pgo={0}/default.iprof', runner.temp) || '' }}
       run: ./mvnw -V --no-transfer-progress -Pnative -Drontolisp.native.required=true clean package -DskipTests
     - name: Test the shim and the stub
       working-directory: rontolisp-native
