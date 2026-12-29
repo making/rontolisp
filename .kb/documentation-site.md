@@ -103,8 +103,25 @@ playground's WebAssembly runtime, so `lisp` and `scheme` examples run in-page.
   (`read`, `open`, `load`, `with-open-file`, `error`, `rontolisp:fetch`); not executed.
   ` ```bash ` = shell. Plain ` ``` ` = expected output.
 - Do NOT use dotted-pair literals (`'(a . 1)`) in `lisp` blocks — the reader rejects them.
-- A download or a Maven coordinate of rontolisp's own names no version to edit each month
-  (`.kb/session-workflow.md`, "Cutting a release").
+
+## The newest release's version: `{{rontolisp-release}}`
+A page writes `{{rontolisp-release}}` for it, in prose and in code: a Maven coordinate, a pom, a
+jar's name. Both modes of docgen read every page through `Release.readPage`, which fills in
+`--release YYYYMMDD`, so the site, its search and the skill agree and a release edits no page.
+- **`pages.yaml` passes GitHub's latest release**, the one `releases/latest/download/<asset>`
+  takes, and the last job of `release.yaml` runs `pages.yaml` again. Not the newest tag:
+  `20261229`'s stood 5 h 13 min before Central had the artifacts, and a failed release leaves
+  one. Not a file of the tree: that is a commit to develop each release. The tool looks
+  nothing up itself: without `--release` (a local run) the pages say `YYYYMMDD`.
+- `{{` is a page's own text too (a Clojure set of maps, a Mustache tag); `{{rontolisp-` is
+  reserved, and one that is not this placeholder fails the build with the page's name.
+- Nothing else fills it in. Not in a block `DocExamplesTest` runs, which reads the Markdown. Nor in
+  a README or a `SKILL.md`, which GitHub shows as it is: a module's README writes `VERSION`, says
+  with a link that it is the newest on Maven Central, and links to the manual's page on the site,
+  where the version is filled in (the examples' build with the checkout and link to its pages).
+- `PathCitationTest.noDocumentSpellsAReleasesVersion` fails on a date from the first release on
+  in any of these; an example's date is an earlier one. The tree's own version passes: on a
+  release's commit `cut-release.sh` has written it for the SNAPSHOT.
 
 ## Keep all languages in sync
 Every doc change is mirrored across BOTH trees in the SAME commit: same file set, same heading
@@ -141,7 +158,7 @@ its tests had been red since the manual grew past it, and with them `pages.yaml`
 ## Build and preview
 ```bash
 ./mvnw -f docs-tool/pom.xml -DskipTests package
-java -jar docs-tool/target/rontolisp-docgen.jar --source doc --out web/dist/docs
+java -jar docs-tool/target/rontolisp-docgen.jar --source doc --out web/dist/docs   # [--release YYYYMMDD]
 cd web/dist && jwebserver -p 8000                                 # http://localhost:8000/docs/
 ```
 `-Pweb -DskipTests package` refreshes the playground wasm (only needed to run cells), and
@@ -157,15 +174,17 @@ a file path; the cells and the playground page from `chrome-headless-shell` (Pla
 over CDP -- how `.todo/893` and k10 were verified; no committed test does this (every Run cell of `doc/en` in node, a page's cells and the
 playground page in Chrome).
 `-Drontolisp.doc.fix=true -Dtest=DocExamplesTest#fixShownResults` rewrites `; =>` / output
-blocks in both trees (manual-only). `docs-tool` is NOT in the root reactor, so its own tests
-run only in `pages.yaml` (which builds it WITHOUT `-DskipTests` on purpose) or via
-`./mvnw -f docs-tool/pom.xml test`. In CI `pages.yaml` builds playground, then docs into the
-same `web/dist` (never deleting it), then the skill, then deploys.
+blocks in both trees (manual-only). `-Drontolisp.doc.only=java/jdbc,java/wit` keeps
+`DocExamplesTest` to the pages whose path holds one of the texts. `docs-tool` is NOT in the
+root reactor, so its own tests run only in `pages.yaml` (which builds it WITHOUT `-DskipTests`
+on purpose) or via `./mvnw -f docs-tool/pom.xml test`. In CI `pages.yaml` builds playground,
+then docs into the same `web/dist` (never deleting it), then the skill, then deploys.
 
 ## The agent skill (`docs-tool` `skill` mode)
-`rontolisp-docgen.jar skill --source doc --out web/dist/skill [--plugin DIR@VERSION]` writes `rontolisp/SKILL.md` +
-`rontolisp/references/**`, a `.tar.gz`, a `.skill` zip, `rontolisp-full.md`,
-`VERSION`/`version.json` and an install page to `https://making.github.io/rontolisp/skill/`.
+`rontolisp-docgen.jar skill --source doc --out web/dist/skill [--release YYYYMMDD]
+[--plugin DIR@VERSION]` writes `rontolisp/SKILL.md` + `rontolisp/references/**`, a `.tar.gz`,
+a `.skill` zip, `rontolisp-full.md`, `VERSION`/`version.json` and an install page to
+`https://making.github.io/rontolisp/skill/`.
 
 **Invariant: the skill is a VIEW of `doc/`, never a second copy.** The only hand-written text
 is `docs-tool/src/main/resources/skill/SKILL.template.md`; everything else arrives through
@@ -193,9 +212,11 @@ doc page instead. Nothing is committed back to the repo.
 - `SkillGen.CONTENTS_PAGE` is `contents.md`, not `index.md`: a case-insensitive filesystem
   would let a generated `INDEX.md` eat the mirrored `doc/en/index.md`. Links are rewritten
   with a code mask (`SkillGen.codeMask`) because pages quote code containing `](...)`.
-- Version = `<project major.minor>.<git rev-list --count HEAD -- doc docs-tool examples>`, a
-  CANDIDATE only: `SkillGen` keeps `--previous-version` when `contentDigest` (published as
-  `contentHash`) matches. Must stay monotonic, hence the commit count and `fetch-depth: 0`.
+- Version = `<project major.minor>.<git rev-list --count HEAD -- doc docs-tool examples, plus
+  the releases' tags up to the newest release>` (a release changes the pages that name it with
+  no commit), a CANDIDATE only: `SkillGen` keeps `--previous-version` when `contentDigest`
+  (published as `contentHash`) matches. Must stay monotonic, hence the counts and
+  `fetch-depth: 0`.
   Local runs use `SkillGen.DEV_VERSION`; both archives use fixed timestamps.
 - **The `.tar.gz` is plain ustar.** A path past 100 bytes is split at a `/` into the 155-byte
   prefix field (255 in all), which `tar` and Python's `tarfile` join back; no pax/GNU extension,

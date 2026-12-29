@@ -319,7 +319,7 @@ Its newest version is on [Maven Central](https://central.sonatype.com/artifact/a
 <dependency>
 	<groupId>am.ik.servlet</groupId>
 	<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
-	<version>20261229</version>
+	<version>{{rontolisp-release}}</version>
 </dependency>
 ```
 

@@ -39,7 +39,7 @@ The container is released under rontolisp's version; the newest is on
 [Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver):
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:20261229"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:{{rontolisp-release}}"
 rontolisp Hello.java $LIBS                                     # interpreter
 rontolisp Hello.java $LIBS -o Hello.class && java Hello        # JVM
 rontolisp Hello.java $LIBS -o hello.wasm --component && wasmtime serve hello.wasm
@@ -220,7 +220,7 @@ which it brings with [`rontolisp-java-wasi-keyvalue`](wit.md#a-programs-settings
 the store the server finds, with no code of the program's:
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:20261229"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:{{rontolisp-release}}"
 rontolisp Hello.java $LIBS -o hello.wasm --component
 ```
 
@@ -337,7 +337,7 @@ object `name` of the container the configuration's `location` names: with
 the container `uploads`.
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:20261229"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:{{rontolisp-release}}"
 rontolisp Uploads.java $LIBS -o uploads.wasm --component
 ```
 

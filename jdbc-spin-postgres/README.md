@@ -132,8 +132,9 @@ there.
 A connection is used by one thread at a time. The package is `@NullMarked` (JSpecify); the
 annotations are a `provided` dependency, which nothing needs where the classes run.
 
-The manual's page is [JDBC](../doc/en/java/jdbc.md#under-spin); the example is
-[`examples/java/spin-postgres/`](../examples/java/spin-postgres).
+The manual's page is
+[JDBC](https://making.github.io/rontolisp/docs/en/java/jdbc.html#under-spin);
+the example is [`examples/java/spin-postgres/`](../examples/java/spin-postgres).
 
 ```bash
 ../mvnw -f rontolisp-java-wit/pom.xml install

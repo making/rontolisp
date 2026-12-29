@@ -61,11 +61,11 @@ on the class path of a JDK. It is released under rontolisp's version; the newest
 [Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wit):
 
 ```bash
-API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:{{rontolisp-release}}"
 rontolisp PageHits.java $API                                     # interpreter
 rontolisp PageHits.java $API -o PageHits.class && java PageHits  # JVM
 rontolisp PageHits.java $API -o kv.wasm --component && wasmtime run -S keyvalue=y kv.wasm
-java -cp rontolisp-java-wit-20261229.jar PageHits.java           # a JDK
+java -cp rontolisp-java-wit-{{rontolisp-release}}.jar PageHits.java           # a JDK
 ```
 
 [`examples/wit/keyvalue/PageHits.java`](https://github.com/making/rontolisp/tree/develop/examples/wit/keyvalue)
@@ -185,7 +185,7 @@ setting's value, empty where there is none, and `getAll` every setting as a
 the module, in its sources jar, and `rontolisp-java-wit` comes with it as its dependency:
 
 ```bash
-API="--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-config:20261229"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-config:{{rontolisp-release}}"
 ```
 
 ```console
@@ -551,7 +551,7 @@ and the first call of an export runs the program's static initialization. A host
 component composed with it, calls the exports:
 
 ```bash
-API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:20261229"
+API="--java-source-dep am.ik.rontolisp:rontolisp-java-wit:{{rontolisp-release}}"
 rontolisp Counter.java $API -o counter.wasm --component
 wasmtime run --invoke 'vowel-count("hello world")' counter.wasm   # 3
 ```

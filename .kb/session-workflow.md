@@ -152,12 +152,14 @@ Vault's role `cicd` accepts a tag's run beside the branches' (`bound_claims`, `s
    origin and here, fix develop and cut the same date again. Once it passed the version is
    final, and the fix is a release of a later date. The script refuses a date whose tags exist.
 7. `release` alone is refused: `gh run download <id> -p 'rontolisp-*'`, `gh release create YYYYMMDD
-   --verify-tag` with the four files, then `gh workflow run lispresen.yaml --ref YYYYMMDD`.
+   --verify-tag` with the four files, then `gh workflow run lispresen.yaml --ref YYYYMMDD` and
+   `gh workflow run pages.yaml --ref develop`.
 
 `release.yaml`: `check`, then `ci` (all of `ci.yaml` but what publishes a snapshot) and `modules` (the
 tests of the other twelve projects), then `central`, `release` (the GitHub release, "Latest"),
-`lispresen` (`lispresen.yaml`, which downloads that release's binaries). Nothing else runs on a
-tag, and nothing is published before everything passed.
+`lispresen` (`lispresen.yaml`, which downloads that release's binaries) and `pages` (`pages.yaml` on
+develop, so the manual names the new version). Nothing else runs on a tag, and nothing is
+published before everything passed.
 
 - **One deployment holds every project of Maven Central**, through the reactor
   `.github/release/pom.xml`: Central validates and publishes a deployment as a whole, so no
@@ -193,12 +195,13 @@ tag, and nothing is published before everything passed.
   (2026-12-28).
 - **No document names a version to edit each month.** The assets' names carry none
   (`rontolisp-exec.jar` too), so a download is `releases/latest/download/<asset>`, always the
-  newest release's. A Maven coordinate is the first release's, `20261229`, which stays valid,
-  beside a link to its artifact on Central. The snapshot (its release, `--java-snapshots`, a
-  plugin repository) is named only as what develop holds, and by `examples/java`, which
-  builds with the checkout's. lispresen's release is never "Latest", so its executables keep
-  the snapshot's URL; its skill's JVM build takes the sources from the tag of the jar's
-  version, as develop's may need a newer rontolisp.
+  newest release's. A Maven coordinate is `{{rontolisp-release}}` in `doc/**`, which the site's
+  generator fills in, and `VERSION` in a README, beside a link to its artifact on Central
+  (`.kb/documentation-site.md`, "The newest release's version"). The snapshot (its release,
+  `--java-snapshots`, a plugin repository) is named only as what develop holds, and by
+  `examples/java`, which builds with the checkout's. lispresen's release is never "Latest",
+  so its executables keep the snapshot's URL; its skill's JVM build takes the sources from
+  the tag of the jar's version, as develop's may need a newer rontolisp.
 - What the script rewrites: every pom, and elsewhere `target/rontolisp-<version>-exec.jar` and
   `am.ik.*:<artifact>:<version>`. The snapshot's own URLs, lispresen's golden deck and what was
   measured stay.

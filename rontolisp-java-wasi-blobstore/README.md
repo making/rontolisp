@@ -16,7 +16,8 @@ of [`rontolisp-java-wit`](../rontolisp-java-wit), its one dependency.
   R2 buckets), are the store there.
 - The WIT, `wit/` beside the package with `wasi:io` in `deps/io`, is in `src/main/resources`.
 
-The manual's page is [WIT interfaces and worlds](../doc/en/java/wit.md#a-programs-files);
+The manual's page is
+[WIT interfaces and worlds](https://making.github.io/rontolisp/docs/en/java/wit.html#a-programs-files);
 the example is [`examples/cloudflare-workers/hello-blobstore/`](../examples/cloudflare-workers/hello-blobstore),
 and [`servlet-httpserver-blobstore`](../servlet-httpserver-blobstore) keeps a servlet's parts
 here.
@@ -27,6 +28,6 @@ here.
 ```
 
 A program compiled by rontolisp takes both modules' sources jars on its source path
-(`--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-blobstore:20261229`, which brings
-`rontolisp-java-wit`'s); a JDK takes the two jars on its class path. The newest version is on
+(`--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-blobstore:VERSION`, which brings
+`rontolisp-java-wit`'s); a JDK takes the two jars on its class path. `VERSION` is the newest on
 [Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wasi-blobstore).
