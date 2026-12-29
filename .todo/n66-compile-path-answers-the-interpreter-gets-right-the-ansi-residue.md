@@ -29,13 +29,9 @@ The other chapters: `.todo/715`, "The compile paths" (2026-12-25).
 | shape | where |
 |---|---|
 | `adjust-array` of a packed vector: CL answers a fresh array of the same element type (SBCL: new slots zero); the interpreter and the JVM refuse it (`not applicable to a packed ... array`), wasm traps (`WasmLispCompilerIntegrationTest#compileAdjustArrayTrapsOnAPackedFloatArray`). `expandAdjustArray` writes the whole copy at each site; a prelude function over `%array-alike` behind one representation test per site would do. The Workers' own sources (`examples/cloudflare-workers`) spell no `adjust-array` (2026-12-24); the systems they splice were not searched, so build the two clack Workers before and after | all four |
-| a malformed lambda list, `#'5` and `#'(car cdr)` (probed 2026-12-27). In code the compile fails (`Parameter must be a symbol: 5`, `Cannot compile: #'5`) where the interpreter and SBCL signal a `program-error` when the form runs. Under `eval` `(lambda (5) 1)` is a function, `(funcall (lambda (5) 1) 2)` 1, `(destructuring-bind (5) '(1) 1)` `(1)`, `(destructuring-bind 5 '(1) 1)` a `type-error`, each a `program-error` on the interpreter; `(defun 5 () 1)` answers 5 on wasm, a `type-error` with the datum nil on the interpreter and the JVM. The lambda list would be one more `MacroCallShapes.Pieces`; `UserMacroExpander.malformedForm` leaves `function` alone because the walk meets the type specifier too | both |
-| an eval'd symbol macro's place runs after the value (`.kb/eval-runtime.md`, "The built-in macros") | both |
 | an eval'd `(incf (lst x))` or another updating macro of a place an eval'd `define-setf-expander` defined calls `lst` to read it, not the access form, so an accessor that names no function is undefined (documented); compiled code reads through the access form. The rows would build on the expander's five values instead of `%eval-once-place` | both |
-| `(eval (list 'open stream))` of a file stream: a `type-error` on the JVM, a trap on wasm; the interpreter opens its file | both |
+| `(eval (list 'open stream))` of a file stream -- and a direct `(open stream)` too (re-measured 2026-12-30): a `type-error` on the JVM, a trap on wasm; the interpreter and SBCL open the file the stream names | both |
 | what the rule of `EvalReferences` does not count: a reader inside quoted data (`(eval '(eval (read-from-string s)))`), and `eval` reached by a string beside a reader (`(funcall (intern "EVAL") (read))`; counting the string "EVAL" would make a reader of anything of every program that prints it). Such a program names only what its data spells | both |
-| `(compile nil (read-from-string "(lambda () (dolist (x l) x))"))` with no `eval`: the names the text spells count only beside an `eval` (`compile` and `coerce` say nothing of what a form names), so the row of `dolist` is missing | both |
-| a malformed form in a `--no-gc` function is refused as `unsupported operation '%PROGRAM-ERROR'`, at its position: `NoGcWasmCompiler` should print the report the form carries | `--no-gc` |
 | a malformed form in text a string literal holds, in a program that reads no other: only its names are read, so it is not judged (`.kb/eval-runtime.md`, "Argument counts") | both |
 
 Every backend answers alike and SBCL differently (2026-12-27): `((lambda (&key #1=#:foo) #1#) :foo 12)` refuses `:foo`;
@@ -78,6 +74,15 @@ each for such a program only:
 | a function that reads only literals (`(defun rd (s) (read-from-string s))` whose every call hands a literal): the names of the call sites, which takes a walk across definitions | up to -640 KB a program |
 
 ## Closed
+
+2026-12-30: the malformed lambda list and `#'5`/`#'(car cdr)` row was already fixed by 814235a5ff (in the base):
+in code both compile with a warning and signal at run time, under `eval` the names and lambda lists are a
+`program-error` / `Malformed name:` as the interpreter has them; what is left is the documented lambda-list
+keyword of `_eval`'s `lambda` (`.kb/eval-runtime.md`, "Argument counts"). An eval'd symbol macro's place
+expands before the value, once, under `eval`'s `setf`, `setq`, `incf` and `psetf` (`%eval-symbol-macro-place`,
+`%eval-expand-places-sm`; `.kb/eval-runtime.md`, "The built-in macros"); a `compile` of text a `read-from-string`
+literal holds counts the names the text spells; `--no-gc` prints the report of a `%program-error` at its position
+and traps (`.kb/no-gc-scalar-wasm.md`). The five Workers are byte-identical.
 
 2026-12-27: an eval'd `setf`, `psetf`, `incf` and the like store in every place the interpreter's do -- `values`, `ldb`,
 `subseq`, `(apply #'aref ...)`, `fill-pointer`, an accessor of a structure or a class, a `(setf name)` function of any

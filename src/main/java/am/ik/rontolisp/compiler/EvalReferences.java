@@ -323,6 +323,10 @@ public final class EvalReferences {
 		if (readForms || user.storesAnywhere && user.symbols.contains(LispNames.VALUES)) {
 			user.storedPlaces.add(LispNames.VALUES);
 		}
+		// A place a symbol macro expands may hold arguments of its own: _eval resolves it
+		// through the ordered store, which then sees them.
+		boolean symbolMacros = rowOperators.contains(LispNames.SYMBOL_MACROLET)
+				|| rowOperators.contains(LispNames.DEFINE_SYMBOL_MACRO);
 		boolean declaredPlaces = readForms || user.declaredPlaces
 				|| user.storesAnywhere && user.symbols.contains(LispNames.THE);
 		program.forEach(form -> removeWritten(form, user.storedPlaces));
@@ -330,7 +334,7 @@ public final class EvalReferences {
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
 				readForms || user.malformed, readForms || user.holdsDotted(library, macros.names()),
-				readForms || user.ordersStores, declaredPlaces, writesMacroFunctions(program),
+				readForms || user.ordersStores || symbolMacros, declaredPlaces, writesMacroFunctions(program),
 				LispMacroExpander.usesRestartSystem(program), user.storedPlaces, readForms || user.storesAnywhere,
 				readForms || user.definesSetf, readForms || user.namesFunctions, readForms || user.localSetf,
 				readForms || LispMacroExpander.indexesStringInput(program));
@@ -487,7 +491,7 @@ public final class EvalReferences {
 			built.forEach(user::hold);
 			any = any || user.reads || user.heldTextIsUnseen(program);
 		}
-		if (any || !user.evaluates) {
+		if (any || !user.evaluates && !user.compiles) {
 			user.held.clear();
 			user.printsHeld = false;
 			user.heldDirectives.clear();
