@@ -19506,13 +19506,14 @@ public final class LispMacroExpander {
 		boolean under = readsUnderAPackage(program, resolver);
 		boolean reads = SymbolCensus.of(program)
 			.holdsMember(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.LOAD);
-		Set<String> reExporters = reads && (programUsesSymbol(program, LispNames.READ_FROM_STRING)
-				|| programUsesSymbol(program, LispNames.READ) || programUsesSymbol(program, LispNames.LOAD))
-						? access.reExportersNamed(program) : Set.of();
+		boolean readsNow = reads && (programUsesSymbol(program, LispNames.READ_FROM_STRING)
+				|| programUsesSymbol(program, LispNames.READ) || programUsesSymbol(program, LispNames.LOAD));
+		Set<String> reExporters = readsNow ? access.reExportersNamed(program) : Set.of();
 		boolean clUserAsked = reads && asksClUser(program, access);
 		String source;
 		if (under || reExporters.contains(LispNames.CLOSER_COMMON_LISP_PKG)) {
 			access.readsReExportsOf(reExporters);
+			access.readsInternalNamesOf(readsNow ? access.internalNamePackages(program) : Set.of());
 			// The readers take one value: an intern in the tail would publish its status.
 			String lookup = "(let ((%rh-v (intern (%symbol-name %rh-s) %rh-k))) %rh-v)";
 			source = """
@@ -19528,8 +19529,11 @@ public final class LispMacroExpander {
 						resolver.programHasLocalNicknames() ? "(let ((*package* %rh-k)) " + lookup + ")" : lookup);
 		}
 		else {
-			if (!reExporters.isEmpty()) {
-				access.readsAs(heldReExports(program, reExporters, access));
+			if (readsNow) {
+				List<BakedSymbolAccess.ReExport> held = heldReExports(program, reExporters, access);
+				if (!held.isEmpty()) {
+					access.readsAs(held);
+				}
 			}
 			if (!clUserAsked && !(reads && resolver.clUserUsesGrayNamesAlone())) {
 				return program;
@@ -19557,32 +19561,74 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * What the packages the program names pass on of another's symbols, of those the
-	 * program holds, by each of their names.
+	 * What the packages the program names pass on of another's symbols, and their own
+	 * names, of those the program holds, by each of their names: a seeded package's own
+	 * symbols under each of its qualifiers, so a token of the package's nickname or of
+	 * another number of colons answers the symbol.
 	 */
 	private static List<BakedSymbolAccess.ReExport> heldReExports(List<LispVal> program, Set<String> reExporters,
 			BakedSymbolAccess access) {
 		List<BakedSymbolAccess.ReExport> held = new ArrayList<>();
 		java.util.Map<String, PackageResolver.AccessRow> rows = access.rows(true);
+		java.util.Map<String, List<String>> owned = ownedSeededSymbols(program, access.stringNamedPackages(program));
+		java.util.Set<String> seen = new java.util.HashSet<>();
 		new java.util.TreeMap<>(access.designators()).forEach((qualifier, canonical) -> {
 			if (reExporters.contains(canonical) && rows.get(canonical) instanceof PackageResolver.AccessRow row) {
-				heldReExports(program, row).forEach(
-						present -> held.add(new BakedSymbolAccess.ReExport(qualifier, present.get(0), present.get(1))));
+				heldReExports(program, row).forEach(present -> {
+					if (seen.add(qualifier + '\t' + present.get(0))) {
+						held.add(new BakedSymbolAccess.ReExport(qualifier, present.get(0), present.get(1)));
+					}
+				});
+			}
+			for (String spelling : owned.getOrDefault(canonical, List.of())) {
+				String member = LispSymbol.memberName(spelling);
+				if (seen.add(qualifier + '\t' + member)) {
+					held.add(new BakedSymbolAccess.ReExport(qualifier, member, spelling));
+				}
 			}
 		});
 		return held;
 	}
 
 	/**
+	 * The symbols the program holds that a built-in package a string of the program
+	 * qualifies owns, by the package name: the module spells them, so a run-time token of
+	 * one is that symbol.
+	 */
+	private static java.util.Map<String, List<String>> ownedSeededSymbols(List<LispVal> program,
+			java.util.Set<String> named) {
+		java.util.Map<String, List<String>> owned = new java.util.TreeMap<>();
+		for (String spelling : new java.util.TreeSet<>(SymbolCensus.of(program).names())) {
+			am.ik.rontolisp.PackageRegistry.QualifiedName qn = am.ik.rontolisp.PackageRegistry.splitQualified(spelling);
+			if (qn == null || !named.contains(qn.pkg())
+					|| !am.ik.rontolisp.PackageRegistry.isBuiltinPackageName(qn.pkg())
+					|| LispNames.CL_PKG.equals(qn.pkg()) || LispNames.CL_USER_PKG.equals(qn.pkg())) {
+				continue;
+			}
+			owned.computeIfAbsent(qn.pkg(), key -> new ArrayList<>()).add(spelling);
+		}
+		return owned;
+	}
+
+	/**
 	 * What a package the registry seeds passes on of another's symbols, of those the
 	 * program holds, as the triples of its row: any other names no function of the
-	 * module, and nothing in it is the symbol.
+	 * module, and nothing in it is the symbol. With {@code ownInternal} its own internal
+	 * names are included too ({@code asdf::author}, which a string of the program
+	 * spells).
 	 */
 	private static List<List<String>> heldReExports(List<LispVal> program, PackageResolver.AccessRow row) {
+		return heldReExports(program, row, false);
+	}
+
+	private static List<List<String>> heldReExports(List<LispVal> program, PackageResolver.AccessRow row,
+			boolean ownInternal) {
 		SymbolCensus census = SymbolCensus.of(program);
+		boolean builtin = am.ik.rontolisp.PackageRegistry.isBuiltinPackageName(row.name());
 		return row.present()
 			.stream()
-			.filter(present -> !present.get(1).startsWith(row.name() + ":") && census.holds(present.get(1)))
+			.filter(present -> (ownInternal && builtin && present.get(1).startsWith(row.name() + "::")
+					|| !present.get(1).startsWith(row.name() + ":")) && census.holds(present.get(1)))
 			.toList();
 	}
 
@@ -19688,7 +19734,7 @@ public final class LispMacroExpander {
 					boolean standard = standardNames && access.usesCl(canonical);
 					rows.put(canonical,
 							new PackageResolver.AccessRow(canonical, row.builtin(),
-									heldReExports(program, row).stream()
+									heldReExports(program, row, access.internalNames().contains(row.name())).stream()
 										.filter(held -> !standard || !PackageRegistry.isClMemberName(held.get(1)))
 										.toList(),
 									row.uses(), row.exports(), false));

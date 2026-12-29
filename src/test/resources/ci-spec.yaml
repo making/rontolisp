@@ -44471,12 +44471,16 @@ standalone:
       ;; And one a package of the implementation's passes on from another.
       (print (list (eq (read-from-string "uiop:getenv") 'uiop:getenv) (eq (read-from-string "uiop::getenv") 'uiop:getenv)
                    (funcall (read-from-string "uiop:getenv") "CI_GBI_UNSET")))
+      ;; So does a built-in package's own symbol, by its nickname or its other colon spelling.
+      (print (list (eq (read-from-string "rl:version") 'rontolisp:version)
+                   (eq (read-from-string "rontolisp::version") 'rontolisp:version)))
     stdout: |
       EQL
       #(5 5)
       EQ
       (:OWN 1)
       (T T NIL)
+      (T T)
   - name: a-built-in-only-quoted-data-names-answers-a-call
     source: |
       ;; Standalone: but for gethash's place, no built-in a table names is written in a call or
@@ -49131,14 +49135,19 @@ standalone:
                            '("cl-user::used-out" "common-lisp-user::used-out" "used-out"))
                    (eq (read-from-string "cl-user::own") 'cl-user::own) (eq (read-from-string "cl-user::car") 'car)
                    (eq (read-from-string "common-lisp-user::|a:b|") 'cl-user::|a:b|)))
-      ;; A name a built-in package passes on from another is the other's.
+      ;; A name a built-in package passes on from another is the other's. So is a
+      ;; built-in package's own symbol under its nickname or its internal spelling.
       (print (mapcar (lambda (token symbol) (eq (read-from-string token) symbol))
                      '("uiop:getenv" "uiop::getenv" "c2cl:car" "c2cl:class-slots" "sb-gray:stream-listen")
                      '(uiop:getenv uiop:getenv car c2mop:class-slots sb-gray:stream-listen)))
+      (print (mapcar (lambda (token symbol) (eq (read-from-string token) symbol))
+                     '("rl:version" "rontolisp::version" "asdf::author" "uiop/os::getenv")
+                     '(rontolisp:version rontolisp:version asdf::author uiop:getenv)))
     stdout: |
       (T "RH-USED" T T T T)
       (T (T T NIL) T T T)
       (T T T T T)
+      (T T T T)
   # Alone: a class defined twice makes the program record its instances and turns the
   # narrowing of its dispatchers off.
   - name: a-class-defined-again

@@ -2254,6 +2254,19 @@ class LispMacroExpanderTest {
 			assertThat(access.reExports()).as(reads).isEqualTo(looksUp ? List.of() : getenv);
 			assertThat(injected).as(reads).hasSize(program.size() + (looksUp || reads.contains("sb-gray") ? 1 : 0));
 		}
+		// A built-in package's own symbol the program holds is answered under its
+		// nickname and either number of colons where a string names the package.
+		List<BakedSymbolAccess.ReExport> version = List.of(
+				new BakedSymbolAccess.ReExport("RL", "VERSION", "RONTOLISP:VERSION"),
+				new BakedSymbolAccess.ReExport("RONTOLISP", "VERSION", "RONTOLISP:VERSION"));
+		for (String reads : List.of("(print (list (read-from-string \"rl:version\") 'rontolisp:version))",
+				"(print (list (read-from-string \"rontolisp::version\") 'rontolisp:version))")) {
+			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
+			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(reads));
+			BakedSymbolAccess access = BakedSymbolAccess.of(resolver);
+			assertThat(LispMacroExpander.injectReadHome(program, resolver, access)).as(reads).isSameAs(program);
+			assertThat(access.reExports()).as(reads).isEqualTo(version);
+		}
 	}
 
 	@Test

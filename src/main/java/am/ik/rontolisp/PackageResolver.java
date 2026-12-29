@@ -279,6 +279,19 @@ public final class PackageResolver {
 	private final Set<String> reExportersRead = new HashSet<>();
 
 	/**
+	 * The seeded packages whose internal name a string of the source spells as a token of
+	 * its own ({@link #internalNamePackages}), noted as {@link #resolveProgram} reads the
+	 * forms: a string a compiler expansion makes later is no source string.
+	 */
+	private final Set<String> internalNamePackagesRead = new HashSet<>();
+
+	/**
+	 * The built-in packages a token of some source string qualifies
+	 * ({@link #stringNamedPackages}).
+	 */
+	private final Set<String> stringNamedPackagesRead = new HashSet<>();
+
+	/**
 	 * Creates a resolver with a fresh registry of the built-in packages.
 	 */
 	public PackageResolver() {
@@ -397,6 +410,7 @@ public final class PackageResolver {
 					this.clUserWidenedAt = out.size() - 1;
 				}
 			}
+			noteInternalNamePackages(out);
 			return out;
 		}
 		finally {
@@ -706,14 +720,16 @@ public final class PackageResolver {
 	 * The packages the registry seeds out of which the program takes a symbol homed
 	 * elsewhere ({@code uiop:getenv}, {@code c2cl:car}, {@code sb-gray:stream-listen}):
 	 * by a qualified token or an {@code :import-from} of its source, or in a string that
-	 * holds such a token or ends in the package's qualifier. A run-time read may meet
-	 * another of their tokens ({@code LispMacroExpander.injectReadHome}). Read after
+	 * holds such a token or ends in the package's qualifier. A string spelling an
+	 * internal name of one ({@code asdf::author}) names it too: a run-time read answers
+	 * the held symbol ({@code LispMacroExpander.injectReadHome}). Read after
 	 * {@link #resolveProgram}, over the RESOLVED program.
 	 * @param resolvedProgram the resolved top-level forms
 	 * @return the canonical names, sorted
 	 */
 	public synchronized Set<String> reExportersNamed(List<LispVal> resolvedProgram) {
 		Set<String> named = new java.util.TreeSet<>(this.reExportersRead);
+		named.addAll(this.internalNamePackagesRead);
 		Predicate<LispVal> notes = atom -> {
 			if (atom instanceof LispString text) {
 				addReExportersIn(text.value(), named);
@@ -728,14 +744,42 @@ public final class PackageResolver {
 		return named;
 	}
 
-	private void addReExportersIn(String text, Set<String> named) {
+	/**
+	 * The seeded packages whose internal name a string of the program spells
+	 * ({@code "asdf::author"}): a run-time read under a package answers the symbol the
+	 * program holds, which the permissive spelling of a seeded package does not.
+	 * @param resolvedProgram the resolved top-level forms
+	 * @return the canonical names, sorted
+	 */
+	public synchronized Set<String> internalNamePackages(List<LispVal> resolvedProgram) {
+		return new java.util.TreeSet<>(this.internalNamePackagesRead);
+	}
+
+	/** Notes the packages the source strings name by a qualified token. */
+	private void noteInternalNamePackages(List<LispVal> program) {
+		Predicate<LispVal> notes = atom -> {
+			if (atom instanceof LispString text) {
+				noteStringNames(text.value());
+			}
+			return false;
+		};
+		for (LispVal form : program) {
+			if (!LispTrees.plainlyNone(form, atom -> notes.test(atom) || LispTrees.holdsData(atom))) {
+				LispTrees.anyDatumNode(form, notes);
+			}
+		}
+	}
+
+	/** Notes the packages a string's qualified tokens name. */
+	private void noteStringNames(String text) {
 		int colon = text.indexOf(':');
 		while (colon >= 0) {
 			int start = colon;
 			while (start > 0 && !isTokenEnd(text.charAt(start - 1))) {
 				start--;
 			}
-			int member = text.startsWith("::", colon) ? colon + 2 : colon + 1;
+			boolean internal = text.startsWith("::", colon);
+			int member = internal ? colon + 2 : colon + 1;
 			int end = member;
 			while (end < text.length() && text.charAt(end) != ':' && !isTokenEnd(text.charAt(end))) {
 				end++;
@@ -743,8 +787,48 @@ public final class PackageResolver {
 			String pkg = findGlobalPackageName(text.substring(start, colon).toUpperCase(java.util.Locale.ROOT));
 			LispPackage found = pkg != null && PackageRegistry.isBuiltinPackageName(pkg) ? this.registry.find(pkg)
 					: null;
-			if (found != null && !found.imports().isEmpty() && (member == text.length()
-					|| found.imports().containsKey(text.substring(member, end).toUpperCase(java.util.Locale.ROOT)))) {
+			if (found != null) {
+				this.stringNamedPackagesRead.add(found.name());
+				if (internal && start == 0 && end == text.length() && member < text.length()) {
+					String name = text.substring(member, end).toUpperCase(java.util.Locale.ROOT);
+					if (found.owns(name) && !found.exports(name)) {
+						this.internalNamePackagesRead.add(found.name());
+					}
+				}
+			}
+			colon = text.indexOf(':', end);
+		}
+	}
+
+	/**
+	 * The built-in packages a token of some source string qualifies
+	 * ({@link #stringNamedPackages}), noted as {@link #resolveProgram} reads the forms.
+	 * @param resolvedProgram the resolved top-level forms
+	 * @return the canonical names, sorted
+	 */
+	public synchronized Set<String> stringNamedPackages(List<LispVal> resolvedProgram) {
+		return new java.util.TreeSet<>(this.stringNamedPackagesRead);
+	}
+
+	private void addReExportersIn(String text, Set<String> named) {
+		int colon = text.indexOf(':');
+		while (colon >= 0) {
+			int start = colon;
+			while (start > 0 && !isTokenEnd(text.charAt(start - 1))) {
+				start--;
+			}
+			boolean internal = text.startsWith("::", colon);
+			int member = internal ? colon + 2 : colon + 1;
+			int end = member;
+			while (end < text.length() && text.charAt(end) != ':' && !isTokenEnd(text.charAt(end))) {
+				end++;
+			}
+			String pkg = findGlobalPackageName(text.substring(start, colon).toUpperCase(java.util.Locale.ROOT));
+			LispPackage found = pkg != null && PackageRegistry.isBuiltinPackageName(pkg) ? this.registry.find(pkg)
+					: null;
+			String name = text.substring(member, end).toUpperCase(java.util.Locale.ROOT);
+			if (found != null && !found.imports().isEmpty()
+					&& (member == text.length() || found.imports().containsKey(name))) {
 				named.add(found.name());
 			}
 			colon = text.indexOf(':', end);

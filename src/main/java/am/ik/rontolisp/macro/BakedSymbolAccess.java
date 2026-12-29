@@ -53,6 +53,9 @@ public final class BakedSymbolAccess {
 	/** What {@link #readsAs} says. */
 	private List<ReExport> reExports = List.of();
 
+	/** The seeded packages whose internal name a string of the program spells. */
+	private Set<String> internalNames = Set.of();
+
 	/** Whether the compile is one of several linked at run time ({@link #linked}). */
 	private boolean linked;
 
@@ -290,6 +293,42 @@ public final class BakedSymbolAccess {
 	 */
 	Set<String> reExportersNamed(List<LispVal> program) {
 		return this.resolver == null ? Set.of() : this.resolver.reExportersNamed(program);
+	}
+
+	/**
+	 * The seeded packages whose internal name a string of the program spells
+	 * ({@link PackageResolver#internalNamePackages}).
+	 * @param program the resolved top-level forms
+	 * @return the canonical names, sorted
+	 */
+	Set<String> internalNamePackages(List<LispVal> program) {
+		return this.resolver == null ? Set.of() : this.resolver.internalNamePackages(program);
+	}
+
+	/**
+	 * The built-in packages a token of some string of the program qualifies
+	 * ({@link PackageResolver#stringNamedPackages}).
+	 * @param program the resolved top-level forms
+	 * @return the canonical names, sorted
+	 */
+	Set<String> stringNamedPackages(List<LispVal> program) {
+		return this.resolver == null ? Set.of() : this.resolver.stringNamedPackages(program);
+	}
+
+	/**
+	 * Notes the seeded packages whose internal name a string of the program spells.
+	 * @param packages names of {@link #internalNamePackages}
+	 */
+	void readsInternalNamesOf(Set<String> packages) {
+		this.internalNames = packages;
+	}
+
+	/**
+	 * The seeded packages of {@link #readsInternalNamesOf}.
+	 * @return the canonical names
+	 */
+	Set<String> internalNames() {
+		return this.internalNames;
 	}
 
 	/**
