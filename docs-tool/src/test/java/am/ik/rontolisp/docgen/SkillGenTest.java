@@ -42,12 +42,15 @@ class SkillGenTest {
 
 	private static final Path EXAMPLES = Path.of("..", "examples");
 
+	private static final Release RELEASE = Release.parse("20991231");
+
 	/** A hand-written skill published beside the generated one. */
 	private static final Path LISPRESEN_SKILL = Path.of("..", "lispresen", "skills", "lispresen");
 
 	private static SkillGen generator() {
 		return new SkillGen(DOC, out, "en", "1.2.3", "cafe123", "https://example.test/rontolisp", EXAMPLES,
-				"https://repo.test/blob/develop");
+				"https://repo.test/blob/develop")
+			.release(RELEASE);
 	}
 
 	@BeforeAll
@@ -77,8 +80,11 @@ class SkillGenTest {
 	}
 
 	@Test
-	void everyPlaceholderIsSubstituted() {
+	void everyPlaceholderIsSubstituted() throws IOException {
 		assertThat(skill).doesNotContain("{{").contains("Skill version 1.2.3");
+		// A mirrored page names the release, as the site's does.
+		assertThat(Files.readString(skillDir.resolve("references/java/jdbc.md"), StandardCharsets.UTF_8))
+			.contains("am.ik.jdbc:jdbc-postgresql:20991231");
 	}
 
 	@Test
@@ -140,15 +146,21 @@ class SkillGenTest {
 			.doesNotContain("href=\"missing-features.md\"");
 	}
 
+	/** The digest this run published, which the next one is told. */
+	private static String publishedHash() throws IOException {
+		String published = Files.readString(out.resolve("version.json"), StandardCharsets.UTF_8);
+		return published.replaceAll("(?s).*\"contentHash\": \"([^\"]+)\".*", "$1");
+	}
+
 	@Test
 	void anUnchangedBundleKeepsItsVersion(@TempDir Path second) throws IOException {
-		String published = Files.readString(out.resolve("version.json"), StandardCharsets.UTF_8);
-		String hash = published.replaceAll("(?s).*\"contentHash\": \"([^\"]+)\".*", "$1");
+		String hash = publishedHash();
 		assertThat(hash).hasSize(64);
 		// A later commit offers a higher version; identical content declines it, so
 		// every installed copy is spared a re-download that changes nothing.
 		new SkillGen(DOC, second, "en", "9.9.9", "beef456", "https://example.test/rontolisp", EXAMPLES,
 				"https://repo.test/blob/develop", "1.2.3", hash)
+			.release(RELEASE)
 			.generate();
 		assertThat(Files.readString(second.resolve("VERSION"), StandardCharsets.UTF_8)).isEqualTo("1.2.3\n");
 		assertThat(Files.readString(second.resolve("version.json"), StandardCharsets.UTF_8)).contains(hash);
@@ -156,8 +168,10 @@ class SkillGenTest {
 
 	@Test
 	void aChangedBundleTakesTheNewVersion(@TempDir Path second) throws IOException {
+		// A release changes the pages that name it, with no commit to any of them.
 		new SkillGen(DOC, second, "en", "9.9.9", "beef456", "https://example.test/rontolisp", EXAMPLES,
-				"https://repo.test/blob/develop", "1.2.3", "0".repeat(64))
+				"https://repo.test/blob/develop", "1.2.3", publishedHash())
+			.release(Release.parse("20991230"))
 			.generate();
 		assertThat(Files.readString(second.resolve("VERSION"), StandardCharsets.UTF_8)).isEqualTo("9.9.9\n");
 	}

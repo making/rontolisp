@@ -33,7 +33,9 @@ command -v lispresen && lispresen --version
 
 If not, install the native executable. It needs neither a JVM nor rontolisp. The
 prerelease `lispresen-0.1.0-SNAPSHOT` is rebuilt on every change to lispresen, so the same
-URL always gives the latest build.
+URL always gives the latest build. Each [release](https://github.com/making/rontolisp/releases)
+of rontolisp comes with one of lispresen, `lispresen-YYYYMMDD`, for a build that never
+changes.
 
 | `uname -s`-`uname -m` | Release asset |
 |---|---|
@@ -74,21 +76,23 @@ Notes:
 
 ### No native build for this platform (Intel Mac, Windows, others)
 
-Use the JVM: Java 25 or later, the rontolisp jar from the `0.1.0-SNAPSHOT` release and the
+Use the JVM: Java 25 or later, the jar of rontolisp's latest release and that release's
 lispresen sources. Compile lispresen once to a jar, then use it as `lispresen`:
 
 ```bash
 java -version                                   # 25 or later
-curl -fLO https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-0.1.0-SNAPSHOT-exec.jar
-curl -fsSL https://codeload.github.com/making/rontolisp/tar.gz/refs/heads/develop \
-  | tar xz --strip-components=1 rontolisp-develop/lispresen rontolisp-develop/pom.xml
-java -jar rontolisp-0.1.0-SNAPSHOT-exec.jar lispresen/cli.lisp -o lispresen.jar
+curl -fLO https://github.com/making/rontolisp/releases/latest/download/rontolisp-exec.jar
+version=$(java -jar rontolisp-exec.jar --version | sed 's/.*"version": "\([^"]*\)".*/\1/')
+curl -fsSL "https://codeload.github.com/making/rontolisp/tar.gz/refs/tags/$version" \
+  | tar xz --strip-components=1 "rontolisp-$version/lispresen" "rontolisp-$version/pom.xml"
+java -jar rontolisp-exec.jar lispresen/cli.lisp -o lispresen.jar
 java -jar lispresen.jar --version               # gitCommit is "unknown" outside a git checkout
 ```
 
-Then run `java -jar lispresen.jar ...` wherever this skill says `lispresen ...`. With SBCL
-installed, `sbcl --script lispresen/cli.lisp ...` works too and produces the same output.
-On Windows run these in WSL, where the Linux executable also works.
+Then run `java -jar lispresen.jar ...` wherever this skill says `lispresen ...`. It may be
+older than what this skill describes: where it does not know a form or an option, write the
+deck without it. With SBCL installed, `sbcl --script lispresen/cli.lisp ...` works too and
+produces the same output. On Windows run these in WSL, where the Linux executable also works.
 
 ## 2. Start from the starter deck
 

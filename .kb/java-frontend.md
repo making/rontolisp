@@ -4436,6 +4436,8 @@ and compiling: the error ends with that message).
   WIT's docs, which the copy lacked (they are keyed by the defining interface); compiles to
   a component unchanged. Seven skeletons byte-identical (shapes, page-hits, echo, the
   counters, reporter and client worlds, a world importing `wasi:filesystem/preopens`).
+- The command at its top takes `rontolisp-java-wit` at the build's own version (`Version`, a
+  snapshot with `--java-snapshots`), which needs no checkout.
 - Traps: a variant case shadows a type of its name inside the sealed interface, so its
   payload names such a type in full (`Shapes.Geometry.Point`); a library class is named simply
   only where no declared type has its simple name (a WIT `set` record keeps `java.util.Set`).

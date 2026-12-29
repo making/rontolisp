@@ -22,8 +22,12 @@ Every goal stops at `-Drontolisp.skip=true`. The goal prefix is `rontolisp`
 ## Setting up
 
 The plugin needs Java 25 and Maven 3.9.9 or newer. Its version is the version of the
-rontolisp it embeds. Until a release, it is a `0.1.0-SNAPSHOT` on Central's snapshot
-repository, which the pom declares as a plugin repository:
+rontolisp it embeds. The poms below name the newest release on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-maven-plugin),
+`{{rontolisp-release}}`.
+
+The version `0.1.0-SNAPSHOT` is what the `develop` branch holds. It is on Central's
+snapshot repository, which a pom that names it declares as a plugin repository:
 
 ```xml
 <pluginRepositories>
@@ -62,21 +66,8 @@ Lisp kernels, the Java that calls them and a rove test, built into one jar:
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>{{rontolisp-release}}</rontolisp.version>
 	</properties>
-
-	<pluginRepositories>
-		<pluginRepository>
-			<id>central-snapshots</id>
-			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
-			<releases>
-				<enabled>false</enabled>
-			</releases>
-			<snapshots>
-				<enabled>true</enabled>
-			</snapshots>
-		</pluginRepository>
-	</pluginRepositories>
 
 	<build>
 		<plugins>
@@ -138,11 +129,11 @@ public class App {
 ```console
 $ mvn package
 ...
-[INFO] --- rontolisp:0.1.0-SNAPSHOT:compile (default) @ kernels ---
+[INFO] --- rontolisp:{{rontolisp-release}}:compile (default) @ kernels ---
 [INFO] Compiled 1 of 2 Lisp sources to .../target/classes
 [INFO] 1 Lisp source declare no (rontolisp:jvm-export ...) and stay Lisp
 ...
-[INFO] --- rontolisp:0.1.0-SNAPSHOT:test (default) @ kernels ---
+[INFO] --- rontolisp:{{rontolisp-release}}:test (default) @ kernels ---
 [INFO] rontolisp test on the interpreter: src/test/lisp/com/example/scale-test.lisp
 [INFO]   All 1 test passed.
 ...
@@ -224,8 +215,8 @@ mvn package     # target/<finalName>.war, deployable with no further configurati
 A program in [the subset of the Java language](../java/index.md), compiled by javac as
 ever and, at `package`, to WebAssembly. This is the pom of
 [`examples/java/hello-java`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-java)
-less the lifecycle plugin versions it pins and the `exec-maven-plugin` that runs the
-program on the JDK:
+with the release in the place of the snapshot, less the lifecycle plugin versions it pins
+and the `exec-maven-plugin` that runs the program on the JDK:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -241,22 +232,9 @@ program on the JDK:
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>{{rontolisp-release}}</rontolisp.version>
 		<rontolisp.mainClass>Hello</rontolisp.mainClass>
 	</properties>
-
-	<pluginRepositories>
-		<pluginRepository>
-			<id>central-snapshots</id>
-			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
-			<releases>
-				<enabled>false</enabled>
-			</releases>
-			<snapshots>
-				<enabled>true</enabled>
-			</snapshots>
-		</pluginRepository>
-	</pluginRepositories>
 
 	<build>
 		<finalName>${project.artifactId}</finalName>
@@ -430,12 +408,12 @@ program](../java/testing.md)). The execution, beside `wasm` in the
 ```console
 $ mvn test
 ...
-[INFO] --- rontolisp:VERSION:test (rontolisp-test) @ shop ---
+[INFO] --- rontolisp:{{rontolisp-release}}:test (rontolisp-test) @ shop ---
 [INFO] rontolisp test on the interpreter: 2 files of src/test/java
 [INFO] Running shop.CartTest
 [INFO] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CartTest
 ...
-[ERROR] Failed to execute goal am.ik.rontolisp:rontolisp-maven-plugin:VERSION:test (rontolisp-test) on project shop: rontolisp test on the interpreter: failed: shop.CartTest.aLineCostsItsPriceTimesItsCount[2]
+[ERROR] Failed to execute goal am.ik.rontolisp:rontolisp-maven-plugin:{{rontolisp-release}}:test (rontolisp-test) on project shop: rontolisp test on the interpreter: failed: shop.CartTest.aLineCostsItsPriceTimesItsCount[2]
 ```
 
 - The files are surefire's: those of `src/test/java` whose paths match `<includes>` and no

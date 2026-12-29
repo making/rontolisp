@@ -2,18 +2,19 @@
 
 ## Download a prebuilt binary (recommended)
 
-Prebuilt native-image binaries are published on the
-[GitHub releases page](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT).
-They start instantly and need no JVM installed. The Linux binaries are built with
-profile-guided optimization, recorded by compiling `examples/java/rest-controller`'s
-Worker: they compile about 15% faster than a binary built without a profile, and are
-about 45 MB smaller. The macOS binary is built without a profile. Pick the asset for your platform, make it executable, and put it on your
-`PATH` as `rontolisp`.
+Prebuilt native-image binaries are published with each
+[release](https://github.com/making/rontolisp/releases/latest), whose version is its
+date (`YYYYMMDD`). They start instantly and need no JVM installed. The Linux binaries are
+built with profile-guided optimization, recorded by compiling
+`examples/java/rest-controller`'s Worker: they compile about 15% faster than a binary
+built without a profile, and are about 45 MB smaller. The macOS binary is built without a
+profile. Pick the asset for your platform, make it executable, and put it on your `PATH`
+as `rontolisp`.
 
 macOS (Apple Silicon):
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-darwin-arm64
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-darwin-arm64
 chmod +x rontolisp-darwin-arm64
 sudo mv rontolisp-darwin-arm64 /usr/local/bin/rontolisp
 ```
@@ -21,7 +22,7 @@ sudo mv rontolisp-darwin-arm64 /usr/local/bin/rontolisp
 Linux (x86-64):
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-linux-amd64
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-linux-amd64
 chmod +x rontolisp-linux-amd64
 sudo mv rontolisp-linux-amd64 /usr/local/bin/rontolisp
 ```
@@ -29,7 +30,7 @@ sudo mv rontolisp-linux-amd64 /usr/local/bin/rontolisp
 Linux (ARM64):
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-linux-arm64
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-linux-arm64
 chmod +x rontolisp-linux-arm64
 sudo mv rontolisp-linux-arm64 /usr/local/bin/rontolisp
 ```
@@ -39,6 +40,11 @@ Verify the install:
 ```bash
 rontolisp --version
 ```
+
+The commands above download the latest release. This documentation describes the `develop`
+branch, which may have what the release does not have yet: the prerelease
+[`0.1.0-SNAPSHOT`](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT) has
+the same files built from `develop`.
 
 A prebuilt binary needs nothing else installed. To run `.wasm` output you also
 need a wasm-GC capable runtime such as [wasmtime](https://wasmtime.dev/) 50+
@@ -50,18 +56,15 @@ for `rontolisp`.
 
 ## Download the executable JAR
 
-The same [releases page](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT)
-also publishes the self-contained executable JAR
-(`rontolisp-0.1.0-SNAPSHOT-exec.jar`). It needs a Java 25+ runtime but works on
-any platform, and it is the only artifact that can *interpret* the JVM-only
-[`java:` interop package](../guides/java-interop.md) — the native binaries carry
-no reflection metadata, so interpreting `java:` forms fails there (both
-artifacts can still compile a `java:` program to a `.class` that runs under
-`java`).
+Each release also has the self-contained executable JAR, `rontolisp-exec.jar`. It needs a
+Java 25+ runtime but works on any platform, and it is the only artifact that can
+*interpret* the JVM-only [`java:` interop package](../guides/java-interop.md) — the native
+binaries carry no reflection metadata, so interpreting `java:` forms fails there (both
+artifacts can still compile a `java:` program to a `.class` that runs under `java`).
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-0.1.0-SNAPSHOT-exec.jar
-java -jar rontolisp-0.1.0-SNAPSHOT-exec.jar --version
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-exec.jar
+java -jar rontolisp-exec.jar --version
 ```
 
 ## Build from source

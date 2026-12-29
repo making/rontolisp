@@ -901,11 +901,12 @@ $ rontolisp app.lisp --java-dep clj-http:clj-http:3.12.3 \
 
 `--java-snapshots` takes no value and adds Central's snapshot repository,
 `https://central.sonatype.com/repository/maven-snapshots/`, for a `-SNAPSHOT` library
-published there (the side modules of this repository, such as `servlet-httpserver`, are).
-It is `--java-repository central-snapshots=https://central.sonatype.com/repository/maven-snapshots/`
+published there. It is
+`--java-repository central-snapshots=https://central.sonatype.com/repository/maven-snapshots/`
 given last: the id is `central-snapshots`, so `settings.xml` can name it, and
 `--java-repository` with that id is refused. Like `--java-repository`, it needs a `--java-dep`
-or a `--java-source-dep`.
+or a `--java-source-dep`. The side modules of this repository, such as `servlet-httpserver`,
+are there as the `develop` branch has them; their releases are on Central.
 
 ```console
 $ rontolisp app.lisp --java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT \

@@ -70,8 +70,8 @@ public class Application {
 (the imports are Spring Framework's: `org.springframework.web.servlet.function`,
 `org.springframework.web.servlet.function.support`, `org.springframework.web.servlet`,
 `org.springframework.web.servlet.mvc.annotation`, `org.springframework.web.servlet.mvc.support`,
-`org.springframework.web.context.support`, `org.springframework.http.converter`; and
-`am.ik.servlet.httpserver.ServletHttpServer`)
+`org.springframework.web.context.support`, `org.springframework.http.converter`,
+`org.springframework.http.converter.json`; and `am.ik.servlet.httpserver.ServletHttpServer`)
 
 The handler adapter and the two exception resolvers are what `DispatcherServlet` would make
 for handler functions anyway; on Spring Framework, a context holding them keeps it from
@@ -80,10 +80,11 @@ making its defaults for annotated controllers too, and the program is smaller
 
 The module's sources jar joins the program's
 [source path](index.md#using-a-third-party-library) beside the container's. Both are
-`-SNAPSHOT`s on Central's snapshot repository, which `--java-snapshots` adds:
+released under rontolisp's version; the newest is on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.spring/webmvc-fn-lite):
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.spring:webmvc-fn-lite:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:{{rontolisp-release}} --java-source-dep am.ik.spring:webmvc-fn-lite:{{rontolisp-release}}"
 rontolisp com/example/Application.java $LIBS                                  # interpreter
 rontolisp com/example/Application.java $LIBS -o App.class && java App         # JVM
 rontolisp com/example/Application.java $LIBS -o app.wasm --component && wasmtime serve app.wasm

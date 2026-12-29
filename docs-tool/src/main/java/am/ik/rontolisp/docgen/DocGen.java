@@ -36,14 +36,16 @@ import com.vladsch.flexmark.util.data.MutableDataSet;
  * Each language directory that contains a {@code nav.yaml} becomes a localized site under
  * {@code <out>/<lang>/}. The default language also gets a redirect at
  * {@code <out>/index.html}. Markdown links to {@code *.md} are rewritten to
- * {@code *.html}. Each language also gets the two files of its client-side search index
- * ({@link SearchIndex}).
+ * {@code *.html}, and {@code {{rontolisp-release}}} becomes the newest release's version
+ * ({@link Release}). Each language also gets the two files of its client-side search
+ * index ({@link SearchIndex}).
  *
  * <p>
  * Usage:
  *
  * <pre>
- * java -jar rontolisp-docgen.jar --source doc --out web/dist/docs [--default-lang en]
+ * java -jar rontolisp-docgen.jar --source doc --out web/dist/docs [--default-lang en] \
+ *      [--release YYYYMMDD]
  * </pre>
  */
 public final class DocGen {
@@ -61,6 +63,8 @@ public final class DocGen {
 	private final Parser parser;
 
 	private final HtmlRenderer renderer;
+
+	private Release release = Release.UNKNOWN;
 
 	/**
 	 * The heading anchors of the reference language, keyed by the doc-relative Markdown
@@ -90,6 +94,12 @@ public final class DocGen {
 		this.renderer = HtmlRenderer.builder(options).build();
 	}
 
+	/** Names the newest release, whose version the pages leave to the generator. */
+	public DocGen release(Release release) {
+		this.release = release;
+		return this;
+	}
+
 	public static void main(String[] args) throws IOException {
 		// `skill` selects the agent-skill bundle instead of the HTML site; both
 		// modes read the same doc/ tree, so they share this entry point.
@@ -100,16 +110,18 @@ public final class DocGen {
 		Path source = Path.of("doc");
 		Path out = Path.of("web/dist/docs");
 		String defaultLang = "en";
+		Release release = Release.UNKNOWN;
 		for (int i = 0; i < args.length - 1; i++) {
 			switch (args[i]) {
 				case "--source" -> source = Path.of(args[++i]);
 				case "--out" -> out = Path.of(args[++i]);
 				case "--default-lang" -> defaultLang = args[++i];
+				case "--release" -> release = Release.parse(args[++i]);
 				default -> {
 				}
 			}
 		}
-		new DocGen(source, out, defaultLang).generate();
+		new DocGen(source, out, defaultLang).release(release).generate();
 	}
 
 	/** Generates the whole site for every detected language. */
@@ -203,8 +215,7 @@ public final class DocGen {
 			throw new IOException("Missing Markdown source: " + mdPath);
 		}
 		String docPath = lang + "/" + replaceExtension(page.file());
-		String body = renderBody(Files.readString(mdPath, StandardCharsets.UTF_8), page.file(), lang, docPath,
-				page.title(), false);
+		String body = renderBody(this.release.readPage(mdPath), page.file(), lang, docPath, page.title(), false);
 		// On a reference table page (functions/macros/special forms), link each
 		// operator name in the table to its detail page, so that one page is both
 		// the quick reference and the index of the detail pages.
@@ -255,8 +266,7 @@ public final class DocGen {
 			String docPath = lang + "/" + replaceExtension(page.file());
 			HtmlTemplate.Crumb prev = (i > 0) ? crumb(lang, subpages.get(i - 1)) : backlink;
 			HtmlTemplate.Crumb next = (i < subpages.size() - 1) ? crumb(lang, subpages.get(i + 1)) : null;
-			String body = renderBody(Files.readString(mdPath, StandardCharsets.UTF_8), page.file(), lang, docPath,
-					page.title(), false);
+			String body = renderBody(this.release.readPage(mdPath), page.file(), lang, docPath, page.title(), false);
 			Catalog catalog = indexToCatalog.get(page.file());
 			if (catalog != null) {
 				body = TableLinkTransformer.transform(body, buildNameToSlug(catalog), catalog.linkPrefix(page.file()));
@@ -289,8 +299,8 @@ public final class DocGen {
 			HtmlTemplate.Crumb prev = (i > 0) ? detailCrumb(lang, catalog, refs.get(i - 1).entry()) : backlink;
 			HtmlTemplate.Crumb next = (i < refs.size() - 1) ? detailCrumb(lang, catalog, refs.get(i + 1).entry())
 					: null;
-			String detailBody = renderBody(Files.readString(mdPath, StandardCharsets.UTF_8), catalog.mdFile(entry),
-					lang, docPath, entry.name(), true, catalog.label());
+			String detailBody = renderBody(this.release.readPage(mdPath), catalog.mdFile(entry), lang, docPath,
+					entry.name(), true, catalog.label());
 			HtmlTemplate.PageContext ctx = new HtmlTemplate.PageContext(nav, lang, entry.name(), docPath,
 					catalog.mdFile(entry), indexDocPath, detailBody, TocBuilder.build(detailBody), backlink, prev, next,
 					languageList);

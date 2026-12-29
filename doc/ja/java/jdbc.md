@@ -7,8 +7,8 @@ JDBC に対して書いたプログラムは、この[サブセット](index.md)
 受け付けます。`DriverManager` はサービスファイルを通してこのドライバーを見つけます。現在は
 このリポジトリにあり、rontolisp には依存していません。
 
-ドライバーのソースとリソースをプログラムの[ソースパス](index.md#using-a-third-party-library)に
-置くと、プログラムと一緒にコンパイルされます。
+ドライバーのソース jar をプログラムの[ソースパス](index.md#using-a-third-party-library)に
+加えると、プログラムと一緒にコンパイルされます。
 
 ```console
 public class Items {
@@ -37,8 +37,11 @@ public class Items {
 
 （import するのは `java.sql` の 6 つのクラスです）
 
+ドライバーは rontolisp と同じバージョンでリリースしています。最新のバージョンは
+[Maven Central](https://central.sonatype.com/artifact/am.ik.jdbc/jdbc-postgresql) で確認できます。
+
 ```bash
-LIBS="--java-source-path jdbc-postgresql/src/main/java:jdbc-postgresql/src/main/resources"
+LIBS="--java-source-dep am.ik.jdbc:jdbc-postgresql:{{rontolisp-release}}"
 rontolisp Items.java $LIBS                                     # interpreter
 rontolisp Items.java $LIBS -o Items.class && java Items        # JVM
 rontolisp Items.java $LIBS --native -o items && ./items        # native executable
@@ -48,7 +51,7 @@ rontolisp Items.java $LIBS -o items.wasm --component && wasmtime run -S inherit-
 JDK では、同じプログラムが、このドライバーの jar をクラスパスに置いても、他の PostgreSQL
 ドライバーを置いても動きます。プログラムはどちらのクラスも名指ししないからです。プログラムが
 持つのは、ドライバーのうち到達する部分だけです。ログインしてクエリを 1 つ実行するコンポーネントは
-約 780 KB、`PreparedStatement` と非 ASCII の文字列を使うものは約 810 KB です。素の Preview 1
+約 295 KB、上のプログラムは約 305 KB です。素の Preview 1
 モジュールにはネットワークがないので、接続は `SQLException` で終わり、その原因はソケットの例外です。
 
 このドライバーは、`trust`、`password`、`md5`、SCRAM-SHA-256 でログインします。文、
@@ -134,16 +137,15 @@ rontolisp Visits.java $LIBS -o src/worker.wasm --no-wasi --host-sockets --host-r
 Spin です。JDBC のプログラムはドライバを替えるだけで、ほかは変わりません。
 
 ```bash
-rontolisp App.java -o app.wasm --component \
-  --java-source-path jdbc-spin-postgres/src/main/java:jdbc-spin-postgres/src/main/resources:rontolisp-java-wit/src/main/java
+rontolisp App.java --java-source-dep am.ik.jdbc:jdbc-spin-postgres:{{rontolisp-release}} -o app.wasm --component
 ```
 
 コンポーネントは `spin up` で動かし、つないでよいサーバーを `spin.toml` に書きます
 （`allowed_outbound_hosts = ["postgres://host:port"]`）。URL の `sslmode=require` で TLS を求め、
 自前の CA の証明書は `sslrootcert` プロパティに PEM のテキストで渡します。
 [`examples/java/spin-postgres/`](https://github.com/making/rontolisp/tree/develop/examples/java/spin-postgres)
-は、これを平文と TLS の両方で行うサーブレットです。コンポーネントは 1.5 MB で、同じプログラムを
-ソケットのドライバでコンパイルすると 1.6 MB になります。
+は、これを平文と TLS の両方で行うサーブレットです。コンポーネントは 0.63 MB で、同じプログラムを
+ソケットのドライバでコンパイルすると 0.71 MB になります。
 
 このインタフェースを実装するホストは Spin だけで、JDK、インタプリタ、JVM には実装がありません。
 実装がないとき、このドライバは URL を引き受けず、`DriverManager` は次のドライバに進みます。

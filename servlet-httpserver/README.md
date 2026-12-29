@@ -32,9 +32,11 @@ public class HelloServlet extends HttpServlet {
 ServletHttpServer.builder().port(8080).discover().start();
 ```
 
-It needs Java 21. The only dependency is `jakarta.servlet:jakarta.servlet-api`. The API is `@NullMarked`
-(JSpecify): what may be null is `@Nullable`. The annotations are a `provided` dependency,
-which nothing needs where the classes run.
+It is `am.ik.servlet:servlet-httpserver` on Maven Central
+([versions](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver)) and
+needs Java 21. The only dependency is `jakarta.servlet:jakarta.servlet-api`. The API is
+`@NullMarked` (JSpecify): what may be null is `@Nullable`. The annotations are a `provided`
+dependency, which nothing needs where the classes run.
 
 - `ServletHttpServer.builder()` takes where the server listens first: `port(int)` or
   `address(InetSocketAddress)`. The rest is optional and in any order: `contextPath`,

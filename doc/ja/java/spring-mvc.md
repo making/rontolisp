@@ -298,13 +298,15 @@ public class Application {
 違います（[HTTP クライアント](deviations.md#the-http-client)）。
 
 依存は Spring Initializr のものと 1 点だけ違います。`spring-boot-starter-webmvc` の代わりに、
-そのスターターが入れるものを別の Web サーバーで入れるスターターを使います。
+そのスターターが入れるものを別の Web サーバーで入れるスターターを使います。最新のバージョンは
+[Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-spring-boot-starter-webmvc)
+で確認できます。
 
 ```xml
 <dependency>
 	<groupId>am.ik.servlet</groupId>
 	<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>{{rontolisp-release}}</version>
 </dependency>
 ```
 

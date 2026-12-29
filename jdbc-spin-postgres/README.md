@@ -21,7 +21,9 @@ try (Connection connection = DriverManager.getConnection(
 ```
 
 `DriverManager` finds the driver through `META-INF/services/java.sql.Driver`: a program
-names no class of it and keeps the URL it gives another PostgreSQL driver.
+names no class of it and keeps the URL it gives another PostgreSQL driver. It is
+`am.ik.jdbc:jdbc-spin-postgres` on Maven Central
+([versions](https://central.sonatype.com/artifact/am.ik.jdbc/jdbc-spin-postgres)).
 
 ## Where it runs
 
@@ -130,8 +132,9 @@ there.
 A connection is used by one thread at a time. The package is `@NullMarked` (JSpecify); the
 annotations are a `provided` dependency, which nothing needs where the classes run.
 
-The manual's page is [JDBC](../doc/en/java/jdbc.md#under-spin); the example is
-[`examples/java/spin-postgres/`](../examples/java/spin-postgres).
+The manual's page is
+[JDBC](https://making.github.io/rontolisp/docs/en/java/jdbc.html#under-spin);
+the example is [`examples/java/spin-postgres/`](../examples/java/spin-postgres).
 
 ```bash
 ../mvnw -f rontolisp-java-wit/pom.xml install
