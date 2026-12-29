@@ -4117,6 +4117,13 @@ public final class LispNames {
 	public static final String RESTART_BIND_INTERNAL = "%RESTART-BIND";
 
 	/**
+	 * {@code macroexpand-1}'s answer for a {@code setf} only the program explains:
+	 * {@code (%setf 'accessor argument... value)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String SETF_INTERNAL = "%SETF";
+
+	/**
 	 * {@code macroexpand-1}'s answer for {@code defun}:
 	 * {@code (%defun 'name #'(lambda ll (block name . body)))}, folded back like
 	 * {@link #HANDLER_CASE_INTERNAL}.

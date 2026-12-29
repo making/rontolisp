@@ -18828,6 +18828,21 @@ cases:
                                                    :report-function (lambda (s) (write-string "Double" s))))
                         (invoke-restart 'ci-wa-double x))))
       (print (ci-wa-doubled 4))
+      ;; A setf stores into what the program explains: a slot, a property, the place of a
+      ;; setf expander or a macro, also one inside another.
+      (defvar *ci-wa-cells* (list 0 0))
+      (defun ci-wa-cell (i) (nth i *ci-wa-cells*))
+      (defsetf ci-wa-cell (i) (v) `(setf (nth ,i *ci-wa-cells*) ,v))
+      (defmacro ci-wa-head (x) `(car ,x))
+      (defmacro ci-wa-stores (&rest stores)
+        `(progn ,@(mapcar (lambda (store) (macroexpand (cons 'setf store))) stores)))
+      (defun ci-wa-stored (b s l)
+        (ci-wa-stores ((slot-value b 'content) 1) ((get 'ci-wa-box 'count) 2) ((ci-wa-cell 1) 3)
+                      ((ci-wa-head l) nil) ((getf (ci-wa-head l) :a) 4) ((aref s 0) #\b))
+        (setf (getf (ci-wa-head l) :b) 5)
+        (list (slot-value b 'content) (get 'ci-wa-box 'count) *ci-wa-cells* l s
+              (handler-case (ci-wa-stores ((aref s 0) 5)) (type-error () :no-character))))
+      (print (ci-wa-stored (make-instance 'ci-wa-box) (copy-seq "abc") (list 0)))
       ;; So they do in the data an eval runs.
       (print (mapcar #'eval
                      (list (macroexpand-1 '(handler-case (error 'ci-wa-failure) (ci-wa-failure () :caught)))
@@ -18838,6 +18853,7 @@ cases:
                            (macroexpand-1 '(restart-bind ((ci-wa-use (lambda (y) (* y 3)))) (invoke-restart 'ci-wa-use 4)))
                            (macroexpand-1 '(defun ci-wa-late (y) (if (> y 9) (return-from ci-wa-late :big)) (* y 5)))
                            (macroexpand-1 '(defvar *ci-wa-late* 6))
+                           (macroexpand-1 '(setf (get 'ci-wa-late 'count) 8))
                            '(list (ci-wa-late 4) (ci-wa-late 10) *ci-wa-late*))))
     expected: |
       2
@@ -18852,7 +18868,8 @@ cases:
       ((:ERROR) (:NOTICE) (:ERROR) (:RETURNED))
       (:NONE (:USED 3 7))
       8
-      (:CAUGHT NIL 8 12 CI-WA-LATE *CI-WA-LATE* (20 :BIG 6))
+      (1 2 (0 3) ((:B 5 :A 4)) "bbc" :NO-CHARACTER)
+      (:CAUGHT NIL 8 12 CI-WA-LATE *CI-WA-LATE* 8 (20 :BIG 6))
   # ',@xs in a backquote template = (quote ,@xs) = (cons 'quote xs): the
   # one-element splice yields 'x (trivia level0's `(equal ,*what* ',@args)),
   # the empty splice (QUOTE), the two-element splice (QUOTE A B).
