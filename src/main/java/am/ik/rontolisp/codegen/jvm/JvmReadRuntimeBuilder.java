@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReadFailure;
+import am.ik.rontolisp.macro.BakedSymbolAccess;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -288,6 +289,13 @@ final class JvmReadRuntimeBuilder {
 	private final @Nullable MethodRefEntry rdHome;
 
 	/**
+	 * A line for each symbol a package passes on from another that a token names by that
+	 * package ({@code BakedSymbolAccess.reExports}): the token with one colon, a tab and
+	 * the symbol's qualifier with its colons. Empty where there is none.
+	 */
+	private final String reExports;
+
+	/**
 	 * Whether {@code cl-user} is the pristine one, so that its qualifier names a symbol
 	 * spelled bare and nothing of another package.
 	 */
@@ -332,8 +340,9 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
-			JvmTailBounce.@Nullable Callee readHome, boolean clUserPristine, @Nullable MethodRefEntry ownSpelling,
-			boolean featureGuards, boolean readEval, boolean complexReads, boolean barredSlots) {
+			JvmTailBounce.@Nullable Callee readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
+			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
+			boolean barredSlots) {
 		this.barredSlots = barredSlots;
 		this.featureGuards = featureGuards;
 		this.readEval = readEval;
@@ -342,6 +351,11 @@ final class JvmReadRuntimeBuilder {
 		this.pathnameLayout = pathnameLayout;
 		this.readBaseVar = readBaseVar;
 		this.readHome = readHome;
+		this.reExports = reExports.isEmpty() ? ""
+				: reExports.stream()
+					.map(symbol -> '\n' + symbol.qualifier() + ':' + symbol.member() + '\t'
+							+ symbol.symbol().substring(0, symbol.symbol().length() - symbol.member().length()))
+					.collect(java.util.stream.Collectors.joining("", "", "\n"));
 		this.clUserPristine = clUserPristine;
 		this.ownSpelling = ownSpelling;
 		this.cp = cp;
@@ -472,11 +486,12 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
-			JvmTailBounce.@Nullable Callee readHome, boolean clUserPristine, @Nullable MethodRefEntry ownSpelling,
-			boolean featureGuards, boolean readEval, boolean complexReads, boolean barredSlots) {
+			JvmTailBounce.@Nullable Callee readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
+			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
+			boolean barredSlots) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
-				pathnameLayout, readBaseVar, readHome, clUserPristine, ownSpelling, featureGuards, readEval,
+				pathnameLayout, readBaseVar, readHome, reExports, clUserPristine, ownSpelling, featureGuards, readEval,
 				complexReads, barredSlots);
 	}
 
@@ -1456,7 +1471,8 @@ final class JvmReadRuntimeBuilder {
 	// _rdStandardSpelling(String token): a canonical cl or cl-user symbol is spelled
 	// bare, whatever qualifier reads it -- the printer spells COMMON-LISP:CAR where the
 	// package reads CAR as another -- and cl-user's empty name and a name holding a
-	// colon by their own spelling.
+	// colon by their own spelling. A name another package passes on is spelled as its
+	// home's.
 	private MethodCode buildRdStandardSpelling() {
 		MethodCode a = new MethodCode();
 		MethodCode.Label noQualifier = a.newLabel();
@@ -1550,12 +1566,66 @@ final class JvmReadRuntimeBuilder {
 		ldc(a, LispSymbol.CL_USER_EMPTY_NAME);
 		a.areturn();
 		a.labelBinding(notEmpty);
+		if (!this.reExports.isEmpty()) {
+			emitReExported(a);
+		}
 		a.aload(0);
 		if (this.ownSpelling != null) {
 			a.invokestatic(this.ownSpelling);
 		}
 		a.areturn();
 		return a;
+	}
+
+	/**
+	 * Returns from {@code _rdStandardSpelling} with the spelling of the symbol a package
+	 * passes on from another, where the token in slot 0, whose first colon slot 1 has,
+	 * names it by that package.
+	 */
+	private void emitReExported(MethodCode a) {
+		MethodRefEntry concat = this.cp.methodRef(this.stringClass, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+		MethodCode.Label spelled = a.newLabel();
+		a.iload(1);
+		a.ifle(spelled);
+		// the line's start, up to the symbol's qualifier
+		ldc(a, "\n");
+		a.aload(0);
+		ldc(a, "::");
+		ldc(a, ":");
+		a.invokevirtual(this.cp.methodRef(this.stringClass, "replace",
+				"(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;"));
+		a.invokevirtual(concat);
+		ldc(a, "\t");
+		a.invokevirtual(concat);
+		a.astore(2);
+		ldc(a, this.reExports);
+		a.aload(2);
+		a.invokevirtual(this.cp.methodRef(this.stringClass, "indexOf", "(Ljava/lang/String;)I"));
+		a.istore(1);
+		a.iload(1);
+		a.iflt(spelled);
+		a.iload(1);
+		a.aload(2);
+		a.invokevirtual(this.stringLength);
+		a.iadd();
+		a.istore(1);
+		ldc(a, this.reExports);
+		a.iload(1);
+		ldc(a, this.reExports);
+		a.loadConstant((int) '\n');
+		a.iload(1);
+		a.invokevirtual(this.cp.methodRef(this.stringClass, "indexOf", "(II)I"));
+		a.invokevirtual(this.stringSubstring);
+		a.aload(0);
+		a.aload(0);
+		a.loadConstant((int) ':');
+		a.invokevirtual(this.stringLastIndexOf);
+		a.loadConstant(1);
+		a.iadd();
+		a.invokevirtual(this.stringSubstringFrom);
+		a.invokevirtual(concat);
+		a.areturn();
+		a.labelBinding(spelled);
 	}
 
 	private void stopIf(MethodCode a, char ch, MethodCode.Label target) {

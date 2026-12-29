@@ -2214,13 +2214,17 @@ class LispMacroExpanderTest {
 	void onlyAProgramThatCanReadUnderAnotherPackageCarriesTheReadersHome() {
 		// A token of a program that stays in cl-user, which no package of its own can
 		// qualify, is its spelling: the reader asks nothing. Nor does a program that does
-		// not read.
+		// not read, or one whose built-in packages' names are their own.
 		for (String stays : List.of("(print (read-from-string \"foo\"))",
 				"(print (with-standard-io-syntax (read-from-string \"foo\")))", "(in-package :cl-user) (read)",
-				"(defpackage :rh-p (:use :cl)) (in-package :rh-p) (print 'foo)")) {
+				"(defpackage :rh-p (:use :cl)) (in-package :rh-p) (print 'foo)",
+				"(print (list :read (uiop:getenv \"HOME\")))", "(print (list (read) (rontolisp:version)))",
+				"(print (list (read) \"uiop: no such file\" \"uiop/os:getenv\" \"asdf:load-system\"))")) {
 			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
 			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(stays));
-			assertThat(LispMacroExpander.injectReadHome(program, resolver)).as(stays).isSameAs(program);
+			BakedSymbolAccess access = BakedSymbolAccess.of(resolver);
+			assertThat(LispMacroExpander.injectReadHome(program, resolver, access)).as(stays).isSameAs(program);
+			assertThat(access.reExports()).as(stays).isEmpty();
 		}
 		for (String reads : List.of(
 				"(defpackage :rh-p (:use :cl)) (in-package :rh-p) (print (read-from-string \"foo\"))",
@@ -2231,6 +2235,24 @@ class LispMacroExpanderTest {
 			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(reads));
 			assertThat(LispMacroExpander.injectReadHome(program, resolver).get(0).print()).as(reads)
 				.startsWith("(DEFUN %READ-HOME ");
+		}
+		// Where the reader looks no package up, it knows what a built-in one the program
+		// names passes on of another's symbols, those the program holds. One passing all
+		// of cl on is looked up.
+		List<BakedSymbolAccess.ReExport> getenv = List
+			.of(new BakedSymbolAccess.ReExport("UIOP", "GETENV", "UIOP/OS:GETENV"));
+		for (String reads : List.of("(print (list (read) (uiop:getenv \"HOME\")))",
+				"(print (list (read) (uiop/os:getenv \"HOME\") \"(uiop:emptyp x)\"))",
+				"(print (list (read-from-string (concatenate 'string \"uiop:\" \"getenv\")) (uiop/os:getenv \"HOME\")))",
+				"(use-package :sb-gray :cl-user) (print (list (read) (uiop:getenv \"HOME\")))",
+				"(print (list (read) (c2cl:car '(1)) (uiop:getenv \"HOME\")))")) {
+			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
+			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(reads));
+			BakedSymbolAccess access = BakedSymbolAccess.of(resolver);
+			List<LispVal> injected = LispMacroExpander.injectReadHome(program, resolver, access);
+			boolean looksUp = reads.contains("c2cl");
+			assertThat(access.reExports()).as(reads).isEqualTo(looksUp ? List.of() : getenv);
+			assertThat(injected).as(reads).hasSize(program.size() + (looksUp || reads.contains("sb-gray") ? 1 : 0));
 		}
 	}
 

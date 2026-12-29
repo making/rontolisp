@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReadFailure;
+import am.ik.rontolisp.macro.BakedSymbolAccess;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
@@ -78,9 +79,9 @@ final class WasmReadRuntimeBuilder {
 			Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature, Msg msgLabels, Msg msgStructType,
 			Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty, Msg msgStructOdd, Msg msgStructNoSlot,
 			Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits, Msg msgDots, Msg msgComma,
-			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, boolean clUserPristine,
-			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex,
-			Msg msgSharp, Msg msgInvalidChar, boolean barredSlots) {
+			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, ReExportTable reExports,
+			boolean clUserPristine, boolean ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
+			Msg msgComplex, Msg msgSharp, Msg msgInvalidChar, boolean barredSlots) {
 	}
 
 	/**
@@ -122,6 +123,8 @@ final class WasmReadRuntimeBuilder {
 	 * @param readHome the module function index of {@code %read-home}, which a symbol
 	 * token asks where the program can read under a package other than the pristine
 	 * {@code cl-user} ({@code LispMacroExpander.injectReadHome}), or -1
+	 * @param reExports the symbols a package passes on from another that a token names by
+	 * that package ({@code BakedSymbolAccess.reExports})
 	 * @param clUserPristine whether {@code cl-user} is the pristine one, so that its
 	 * qualifier names a symbol spelled bare and nothing of another package
 	 * @param ownSpelling whether a symbol token is interned by {@code _intern_sym}, which
@@ -139,8 +142,8 @@ final class WasmReadRuntimeBuilder {
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, WasmInstanceLayouts.Format layoutFormat,
-			ReadBaseVar readBase, int readHome, boolean clUserPristine, boolean ownSpelling, boolean featureGuards,
-			boolean readEval, boolean complexReads) {
+			ReadBaseVar readBase, int readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
+			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -252,8 +255,8 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "#P pathname literals need the instance runtime, which this artifact was compiled without"),
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
 				msg(st, "Comma not inside a backquote"), msg(st, ReadFailure.BACKQUOTE_MESSAGE),
-				msg(st, "Package marker in uninterned symbol"), readBase, readHome, clUserPristine, ownSpelling,
-				featureGuards, readEval, complexReads,
+				msg(st, "Package marker in uninterned symbol"), readBase, readHome, reExportTable(st, reExports),
+				clUserPristine, ownSpelling, featureGuards, readEval, complexReads,
 				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE),
 				msg(st, "Invalid # syntax"), msg(st, "Invalid constituent character"), registry.hasBarredSlot());
 	}
@@ -1379,8 +1382,13 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		end(w);
 		end(w);
-		// A token holding an escape names a symbol; every other one may read as a number.
+		// A token holding an escape names a symbol, as one with a qualifier does (told
+		// apart where a #S type name is read here); every other one may read as a number.
 		getLocal(w, ESCAPED);
+		if (home) {
+			getLocal(w, COLONS);
+			w.write(Instruction.I32_OR);
+		}
 		w.write(Instruction.I32_EQZ);
 		ifVoid(w);
 		// A program naming *read-base* (byte-identical otherwise): the block the arm
@@ -1460,6 +1468,15 @@ final class WasmReadRuntimeBuilder {
 		}
 		end(w);
 
+		if (ctx.reExports().to() != 0) {
+			emitReExported(w, ctx, START, LEN, TOKEN, COLONS,
+					new ReExportSlots(POS, HP, NEG, ACC, VALID, SAWDOT, C2, SAWE));
+		}
+		if (home) {
+			// the symbol as spelled, for the one place that asks %read-home
+			w.write(Instruction.BLOCK);
+			w.writeRefType(true, Type.EQ);
+		}
 		// cl-user's empty name has a spelling of its own
 		getLocal(w, LEN);
 		w.write(Instruction.I32_EQZ);
@@ -1468,9 +1485,11 @@ final class WasmReadRuntimeBuilder {
 		i32(w, LispSymbol.CL_USER_EMPTY_NAME.length());
 		WasmEmitHelper.emitStrBuildCall(w);
 		if (home) {
-			emitAskHome(w, ctx, START, LEN, TOKEN, CAR, CDR, OFF, POS, ACC);
+			br(w, 1);
 		}
-		w.write(Instruction.RETURN);
+		else {
+			w.write(Instruction.RETURN);
+		}
 		end(w);
 
 		// symbol: put back a '+' the number attempts skipped, then off = _intern(start,
@@ -1521,9 +1540,11 @@ final class WasmReadRuntimeBuilder {
 		ifVoid(w);
 		emitNull(w);
 		if (home) {
-			emitAskHome(w, ctx, START, LEN, TOKEN, CAR, CDR, OFF, POS, ACC);
+			br(w, 1);
 		}
-		w.write(Instruction.RETURN);
+		else {
+			w.write(Instruction.RETURN);
+		}
 		end(w);
 		// symbol struct (t is an ordinary interned symbol "T": the token upcased to "T",
 		// interned to the same offset a compiled t literal uses, so they compare eq)
@@ -1531,10 +1552,171 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, LEN);
 		WasmEmitHelper.emitStrBuildCall(w);
 		if (home) {
+			end(w);
 			emitAskHome(w, ctx, START, LEN, TOKEN, CAR, CDR, OFF, POS, ACC);
 		}
 		w.write(Instruction.END);
 		return body.toByteArray();
+	}
+
+	/**
+	 * Where {@link #emitReExported} looks a token up.
+	 *
+	 * @param from the address of the first record
+	 * @param to the address behind the last
+	 */
+	private record ReExportTable(int from, int to) {
+	}
+
+	/** The bytes of a record of a {@link ReExportTable}. */
+	private static final int RE_EXPORT_BYTES = 6;
+
+	/**
+	 * The symbols of {@code reExports} whose spelling the module holds: nothing in it
+	 * could be told from another, and no name finds its function. A record is the address
+	 * of a spelling, the length of its qualifier with the colons and that of its name;
+	 * ahead of the symbols a package passes on is a record of the package's name, its
+	 * length negative.
+	 */
+	private static ReExportTable reExportTable(WasmLispCompiler.StringTable st,
+			List<BakedSymbolAccess.ReExport> reExports) {
+		ByteArrayOutputStream records = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		String qualifier = null;
+		for (BakedSymbolAccess.ReExport reExport : reExports) {
+			if (st.offsetOrNone(reExport.symbol()) < 0) {
+				continue;
+			}
+			if (!reExport.qualifier().equals(qualifier)) {
+				qualifier = reExport.qualifier();
+				writeI32(records, st.addString(qualifier).offset());
+				records.write(0);
+				records.write(-qualifier.length());
+			}
+			writeI32(records, st.addString(reExport.symbol()).offset());
+			records.write(reExport.symbol().length() - reExport.member().length());
+			records.write(reExport.member().length());
+		}
+		if (records.size() == 0) {
+			return new ReExportTable(0, 0);
+		}
+		int from = st.readBlob(st.appendReaderOwnedBlob(records.toByteArray()), WasmLispCompiler.FUNC_READ_EXPR);
+		return new ReExportTable(from, from + records.size());
+	}
+
+	/**
+	 * Returns from {@code _read_expr} with the symbol a package passes on from another,
+	 * where the token at (START, LEN) names it by that package. A token whose standard
+	 * qualifier was dropped starts behind TOKEN, and has no colon left to look for.
+	 */
+	private static void emitReExported(WasmWriter w, ReadCtx ctx, int START, int LEN, int TOKEN, int COLONS,
+			ReExportSlots s) {
+		getLocal(w, COLONS);
+		i32(w, 2);
+		w.write(Instruction.I32_GE_U);
+		getLocal(w, START);
+		getLocal(w, TOKEN);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_AND);
+		ifVoid(w);
+		// the qualifier's end, and the name behind the marker
+		getLocal(w, START);
+		setLocal(w, s.colon());
+		loop(w);
+		getLocal(w, s.colon());
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, ':');
+		w.write(Instruction.I32_NE);
+		ifVoid(w);
+		getLocal(w, s.colon());
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, s.colon());
+		br(w, 1);
+		end(w);
+		end(w); // loop
+		getLocal(w, s.colon());
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		getLocal(w, s.colon());
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x01);
+		i32(w, ':');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, s.name());
+		getLocal(w, START);
+		getLocal(w, LEN);
+		w.write(Instruction.I32_ADD);
+		getLocal(w, s.name());
+		w.write(Instruction.I32_SUB);
+		setLocal(w, s.nameLen());
+		i32(w, ctx.reExports().from());
+		setLocal(w, s.record());
+		loop(w);
+		getLocal(w, s.record());
+		w.write(Instruction.I32_LOAD, 0x00, 0x00);
+		setLocal(w, s.address());
+		getLocal(w, s.record());
+		w.write(Instruction.I32_LOAD8_S, 0x00, 0x05);
+		setLocal(w, s.length());
+		getLocal(w, s.length());
+		i32(w, 0);
+		w.write(Instruction.I32_LT_S);
+		ifVoid(w);
+		// a package's name: whether the token has it
+		getLocal(w, s.length());
+		getLocal(w, s.colon());
+		getLocal(w, START);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, s.prefix());
+		getLocal(w, s.prefix());
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_EQZ);
+		getLocal(w, s.address());
+		getLocal(w, START);
+		getLocal(w, s.prefix());
+		call(w, WasmLispCompiler.FUNC_RD_MEMEQ);
+		w.write(Instruction.I32_AND);
+		setLocal(w, s.named());
+		w.write(Instruction.ELSE);
+		getLocal(w, s.record());
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x04);
+		setLocal(w, s.prefix());
+		getLocal(w, s.named());
+		getLocal(w, s.length());
+		getLocal(w, s.nameLen());
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_AND);
+		getLocal(w, s.address());
+		getLocal(w, s.prefix());
+		w.write(Instruction.I32_ADD);
+		getLocal(w, s.name());
+		getLocal(w, s.nameLen());
+		call(w, WasmLispCompiler.FUNC_RD_MEMEQ);
+		w.write(Instruction.I32_AND);
+		ifVoid(w);
+		getLocal(w, s.address());
+		getLocal(w, s.prefix());
+		getLocal(w, s.length());
+		w.write(Instruction.I32_ADD);
+		WasmEmitHelper.emitStrBuildCall(w);
+		w.write(Instruction.RETURN);
+		end(w);
+		end(w);
+		getLocal(w, s.record());
+		i32(w, RE_EXPORT_BYTES);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, s.record());
+		getLocal(w, s.record());
+		i32(w, ctx.reExports().to());
+		w.write(Instruction.I32_NE);
+		brIf(w, 0);
+		end(w); // loop
+		end(w);
+	}
+
+	/** The i32 slots {@link #emitReExported} works in. */
+	private record ReExportSlots(int colon, int name, int nameLen, int record, int address, int prefix, int length,
+			int named) {
 	}
 
 	/**
@@ -5864,20 +6046,46 @@ final class WasmReadRuntimeBuilder {
 		advanceCursor(w);
 		emitErr(w, ctx, ctx.msgStructEmpty());
 		end(w);
-		call(w, WasmLispCompiler.FUNC_RD_TOKEN);
-		w.write(Instruction.DROP);
-		setLocal(w, NSTART);
-		loadMem32(w, CURSOR);
-		getLocal(w, NSTART);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, NLEN);
-		getLocal(w, NLEN);
-		w.write(Instruction.I32_EQZ);
-		ifVoid(w);
-		emitErr(w, ctx, ctx.msgStructName());
-		end(w);
 		if (ctx.readHome() >= 0) {
-			emitStructNameHome(w, ctx, new StructNameSlots(NSTART, NLEN, PSTART, CI, K, TMPI, IDX, SLOTS, VAL));
+			// The type is named by the symbol the reader makes of the token: the
+			// directory search is over the canonical spelling, whose bytes stay in linear
+			// memory at the symbol's id (an interned name's offset). What the reader
+			// builds besides, a string or an uninterned symbol, has a negative one.
+			call(w, WasmLispCompiler.FUNC_READ_EXPR);
+			setLocal(w, VAL);
+			block(w);
+			getLocal(w, VAL);
+			refTest(w, WasmLispCompiler.TYPE_STRING);
+			ifVoid(w);
+			getLocal(w, VAL);
+			refCast(w, WasmLispCompiler.TYPE_STRING);
+			structGet(w, WasmLispCompiler.TYPE_STRING, 0);
+			setLocal(w, NSTART);
+			getLocal(w, NSTART);
+			i32(w, 0);
+			w.write(Instruction.I32_GE_S);
+			brIf(w, 1);
+			end(w);
+			emitErr(w, ctx, ctx.msgStructName());
+			end(w);
+			getLocal(w, VAL);
+			refCast(w, WasmLispCompiler.TYPE_STRING);
+			structGet(w, WasmLispCompiler.TYPE_STRING, 1);
+			setLocal(w, NLEN);
+		}
+		else {
+			call(w, WasmLispCompiler.FUNC_RD_TOKEN);
+			w.write(Instruction.DROP);
+			setLocal(w, NSTART);
+			loadMem32(w, CURSOR);
+			getLocal(w, NSTART);
+			w.write(Instruction.I32_SUB);
+			setLocal(w, NLEN);
+			getLocal(w, NLEN);
+			w.write(Instruction.I32_EQZ);
+			ifVoid(w);
+			emitErr(w, ctx, ctx.msgStructName());
+			end(w);
 		}
 		// split PKG:MEMBER: CI = first ':', TMPI = last ':'
 		i32(w, -1);
@@ -6562,61 +6770,6 @@ final class WasmReadRuntimeBuilder {
 		WasmEmitHelper.emitNewInstance(w, ctx.instanceTypeIndex(), ctx.identityHash());
 		w.write(Instruction.END);
 		return body.toByteArray();
-	}
-
-	/** The slots {@link #emitStructNameHome} works in: the first two read and written. */
-	private record StructNameSlots(int start, int len, int token, int off, int at, int k, int last, int sym,
-			int qualifier) {
-	}
-
-	/**
-	 * Points the {@code #S} type name (NSTART, NLEN) at the symbol the token names, as
-	 * {@code _read_expr} reads one: the directory search is over the canonical spelling,
-	 * whose bytes stay in linear memory at the symbol's id (an interned name's offset).
-	 * {@code nil} names no structure, and neither does a name that reads as it: the
-	 * search then fails on the token.
-	 */
-	private static void emitStructNameHome(WasmWriter w, ReadCtx ctx, StructNameSlots s) {
-		getLocal(w, s.start());
-		setLocal(w, s.token());
-		emitDropStandardQualifier(w, s.start(), s.len(), s.off(), s.at());
-		if (ctx.clUserPristine()) {
-			getLocal(w, s.start());
-			getLocal(w, s.token());
-			w.write(Instruction.I32_EQ);
-			ifVoid(w);
-		}
-		getLocal(w, s.start());
-		getLocal(w, s.len());
-		call(w, WasmLispCompiler.FUNC_INTERN);
-		setLocal(w, s.off());
-		getLocal(w, s.off());
-		i32(w, ctx.nilOffset());
-		w.write(Instruction.I32_NE);
-		ifVoid(w);
-		getLocal(w, s.off());
-		getLocal(w, s.len());
-		WasmEmitHelper.emitStrBuildCall(w);
-		setLocal(w, s.sym());
-		emitHomeOf(w, ctx, ctx.clUserPristine() ? s.start() : s.token(), s.start(), s.len(), s.sym(), s.qualifier(),
-				s.at(), s.k(), s.last());
-		getLocal(w, s.sym());
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		ifVoid(w);
-		getLocal(w, s.sym());
-		refCast(w, WasmLispCompiler.TYPE_STRING);
-		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
-		setLocal(w, s.start());
-		getLocal(w, s.sym());
-		refCast(w, WasmLispCompiler.TYPE_STRING);
-		structGet(w, WasmLispCompiler.TYPE_STRING, 1);
-		setLocal(w, s.len());
-		end(w);
-		end(w);
-		if (ctx.clUserPristine()) {
-			end(w);
-		}
 	}
 
 	/** Pushes nothing; sets {@code ENT} = the address of directory entry {@code IDX}. */

@@ -273,6 +273,12 @@ public final class PackageResolver {
 	private final Set<String> ownGrayNames = new java.util.TreeSet<>();
 
 	/**
+	 * The packages the registry seeds out of which the program's source took a symbol
+	 * homed elsewhere ({@link #reExportersNamed}).
+	 */
+	private final Set<String> reExportersRead = new HashSet<>();
+
+	/**
 	 * Creates a resolver with a fresh registry of the built-in packages.
 	 */
 	public PackageResolver() {
@@ -688,6 +694,61 @@ public final class PackageResolver {
 			}
 		}
 		return false;
+	}
+
+	private void noteReExporterRead(String pkg) {
+		if (this.inProgramResolution && PackageRegistry.isBuiltinPackageName(pkg)) {
+			this.reExportersRead.add(pkg);
+		}
+	}
+
+	/**
+	 * The packages the registry seeds out of which the program takes a symbol homed
+	 * elsewhere ({@code uiop:getenv}, {@code c2cl:car}, {@code sb-gray:stream-listen}):
+	 * by a qualified token or an {@code :import-from} of its source, or in a string that
+	 * holds such a token or ends in the package's qualifier. A run-time read may meet
+	 * another of their tokens ({@code LispMacroExpander.injectReadHome}). Read after
+	 * {@link #resolveProgram}, over the RESOLVED program.
+	 * @param resolvedProgram the resolved top-level forms
+	 * @return the canonical names, sorted
+	 */
+	public synchronized Set<String> reExportersNamed(List<LispVal> resolvedProgram) {
+		Set<String> named = new java.util.TreeSet<>(this.reExportersRead);
+		Predicate<LispVal> notes = atom -> {
+			if (atom instanceof LispString text) {
+				addReExportersIn(text.value(), named);
+			}
+			return false;
+		};
+		for (LispVal form : resolvedProgram) {
+			if (!LispTrees.plainlyNone(form, atom -> notes.test(atom) || LispTrees.holdsData(atom))) {
+				LispTrees.anyDatumNode(form, notes);
+			}
+		}
+		return named;
+	}
+
+	private void addReExportersIn(String text, Set<String> named) {
+		int colon = text.indexOf(':');
+		while (colon >= 0) {
+			int start = colon;
+			while (start > 0 && !isTokenEnd(text.charAt(start - 1))) {
+				start--;
+			}
+			int member = text.startsWith("::", colon) ? colon + 2 : colon + 1;
+			int end = member;
+			while (end < text.length() && text.charAt(end) != ':' && !isTokenEnd(text.charAt(end))) {
+				end++;
+			}
+			String pkg = findGlobalPackageName(text.substring(start, colon).toUpperCase(java.util.Locale.ROOT));
+			LispPackage found = pkg != null && PackageRegistry.isBuiltinPackageName(pkg) ? this.registry.find(pkg)
+					: null;
+			if (found != null && !found.imports().isEmpty() && (member == text.length()
+					|| found.imports().containsKey(text.substring(member, end).toUpperCase(java.util.Locale.ROOT)))) {
+				named.add(found.name());
+			}
+			colon = text.indexOf(':', end);
+		}
 	}
 
 	/** What every Gray stream name starts with, up to its first hyphen. */
@@ -3132,6 +3193,9 @@ public final class PackageResolver {
 						source, member);
 			}
 			String home = trueHome(source, member);
+			if (this.registry.get(source).imports().containsKey(member)) {
+				noteReExporterRead(source);
+			}
 			// A package this image made (runtime tier here) is one the compilers'
 			// resolver
 			// may hold sealed, having read none of what this image read into it.
@@ -4391,6 +4455,7 @@ public final class PackageResolver {
 		// textual, so redirect to the source package's canonical spelling.
 		String importSource = this.registry.get(pkg).imports().get(member);
 		if (importSource != null) {
+			noteReExporterRead(pkg);
 			pkg = importSource;
 		}
 		// In CL, pkg::name reaches any symbol ACCESSIBLE in pkg -- including one
