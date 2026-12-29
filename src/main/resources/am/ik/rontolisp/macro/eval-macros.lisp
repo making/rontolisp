@@ -443,6 +443,30 @@
 (defun %eval-ordered-pairs (pairs)
   (if (%eval-reordered-p pairs) (cons 'progn (%eval-ordered-stores pairs)) nil))
 
+;; A symbol macro's expansion, the place _eval and _store assign: a lexical binding's
+;; marker first, else the global table where no lexical binding of the name stands.
+(defun %eval-symbol-macro-place (place env)
+  (if (%eval-symbol-p place)
+      (let ((binding (assoc place env)))
+        (if binding
+            (let ((value (cdr binding)))
+              (if (and (consp value) (eq (car value) '%eval-symbol-macro))
+                  (%eval-symbol-macro-place (cdr value) env)
+                  place))
+            (let ((entry (assoc place %eval-symbol-macros%)))
+              (if entry (%eval-symbol-macro-place (cdr entry) env) place))))
+      place))
+
+;; The PAIRS of a setf or setq over the places their symbol macros expand to.
+(defun %eval-symbol-macro-pairs (pairs env)
+  (if pairs
+      (cons (%eval-symbol-macro-place (car pairs) env)
+            (cons (cadr pairs) (%eval-symbol-macro-pairs (cddr pairs) env)))
+      nil))
+
+(defun %eval-ordered-pairs-env (pairs env)
+  (%eval-ordered-pairs (%eval-symbol-macro-pairs pairs env)))
+
 (defun %eval-reordered-p (pairs)
   (cond ((null pairs) nil)
         ((%eval-order-shows-p (%eval-arguments-of (car pairs)) (cadr pairs)) t)
@@ -2413,6 +2437,18 @@
     (if (or (atom expansion) (eq expansion form))
         expansion
         (%eval-expand-place expansion env))))
+
+;; The places of an updating operator with each symbol macro expanded to its
+;; expansion, and a macro place a symbol macro expands to expanded in turn.
+(defun %eval-expand-place-sm (form env)
+  (let ((expanded (%eval-symbol-macro-place form env)))
+    (if (consp expanded)
+        (let ((macro (%eval-expand-place expanded env)))
+          (if (eq macro expanded) expanded (%eval-expand-place-sm macro env)))
+        expanded)))
+
+(defun %eval-expand-places-sm (forms env)
+  (mapcar (lambda (form) (%eval-expand-place-sm form env)) forms))
 
 ;; ---- setf expanders defined at run time ----
 

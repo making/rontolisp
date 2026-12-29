@@ -335,6 +335,10 @@ it, which traps.
   "half of ~a, which is no positive number" n)` in one function, 125 -> 60 B). A condition handler
   (`handler-case`, `handler-bind`, `ignore-errors`) is refused by name: it could take an error a
   trap ends.
+- `%program-error` (a malformed form the walk replaced by its signal): the report the form carries is
+  printed at its position (`CompileWarnings.warnStaticProgramError`), then the call traps as `error` does;
+  `typeOf` is `NEVER`/`VOID`, `collectCalls` walks its operands. Pinned by
+  `RontoLispCliStreamsTest#noGcPrintsTheReportOfAMalformedFormAtItsPosition`.
 - A trapped call leaves the instance as it stood (statics half-updated, the heap bumped past its
   mark): a host calls it no more, the reactor contract of `.kb/java-frontend.md` ("A server as a
   reactor").

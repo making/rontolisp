@@ -10,15 +10,13 @@ import java.util.List;
  * <p>
  * The binary's heap may grow to 80% of the machine's memory, one process's share on a
  * user's machine. The tests run several at once -- every leg of a served program, beside
- * the corpus -- and the collector grows into what it is offered: a compile as fast in 1
- * GB took up to 5.6, the corpus's 8, and CI's 16 GB runner died with no report
+ * the corpus -- on CI's 16 GB runner, which dies with no report where they grow together
  * ({@code .kb/test-execution.md}, "The binary's memory in a test"). A process that needs
  * more than its bound fails its own leg with an {@code OutOfMemoryError} instead.
  *
  * <p>
- * {@code -XX:MaxRAM}, not {@code -Xmx}: a command line that sizes the heap itself turns
- * off the heap's floor, for which a user's compile runs the binary a second time
- * ({@code CompileHeap}), and a test is to compile as a user does.
+ * {@code -XX:MaxRAM}, not {@code -Xmx}: the heap a process starts from is a share of the
+ * memory too, and so a small machine's.
  */
 public final class NativeBinary {
 

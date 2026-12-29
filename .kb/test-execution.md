@@ -105,9 +105,10 @@ run to run, so **a single green run says nothing about the margin**.
 much memory the machine has (`-XX:MaxRAM=`) and so bounds its heap, 80% of that: 2 GB, or 1
 GB for a leg of `FetchSpecE2eTest`, whose served programs compile up to seven legs at once
 (4 GB where a pom's profile brings Spring). The binary's own bound is 80% of the machine,
-one process's share, and G1 grows into what it is offered. Not `-Xmx`, which turns the
-compile's heap floor off ([startup-image.md](startup-image.md)); both collectors take
-`-XX:MaxRAM=`. A process past its bound fails its own leg with an `OutOfMemoryError`.
+one process's share; both collectors take `-XX:MaxRAM=`. A process past its bound fails its
+own leg with an `OutOfMemoryError`: with no bound a compile grows for what it holds
+([native-binary-heap.md](native-binary-heap.md)), and nothing else would report one that
+holds more.
 
 Without it CI's Linux `native-image-verify` died four times on 2026-12-29, 53 to 70 s after
 `FetchSpecE2eTest` started beside the corpus in the three that left a log (memory available
@@ -115,7 +116,7 @@ Without it CI's Linux `native-image-verify` died four times on 2026-12-29, 53 to
 processors, 2 forks (`systemd-run --user --scope -p MemoryMax=16G -p MemorySwapMax=0 -p
 OOMPolicy=continue` around `taskset` and the job's command):
 
-| 2026-12-29 | no bound | bounded |
+| 2026-12-29, the binary of that day | no bound | bounded |
 | --- | --- | --- |
 | the job, the cgroup's peak | OOM-killed 131 s into `CiSpecE2eTest` and `FetchSpecE2eTest` | 9,931 MB, its six classes green (15,246 tests) |
 | `FetchSpecE2eTest`'s `servlet` and `guestbook` alone | 16,384 MB, OOM-killed | 4,440 MB |

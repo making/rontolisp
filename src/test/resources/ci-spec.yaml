@@ -26154,6 +26154,10 @@ cases:
       (print (handler-case (compile nil 1)
                (error () :error)))
       (print (length (multiple-value-list (coerce (list 'lambda '(x) 'x) 'function))))
+      ;; Names the text a literal holds spells count for a compile too.
+      (print (handler-case (funcall (compile nil (read-from-string "(lambda () (dolist (x cocn-unbound-list) x))")))
+               (undefined-function () :undefined)
+               (unbound-variable () :unbound)))
     expected: |
       (#\a #\b #\C #\D (#\x #\y #\Z))
       (:TYPE-ERROR "ab")
@@ -26182,6 +26186,7 @@ cases:
       :TYPE-ERROR
       :ERROR
       1
+      :UNBOUND
   - name: compile-definition-time-method-construction
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -43458,6 +43463,32 @@ cases:
       (print (eval '(with-package-iterator (next (find-package "KEYWORD") :external) (multiple-value-list (next)) :ok)))
       (print (eval '(with-package-iterator (next '() :external) (multiple-value-list (next)))))
       (print (eval '(loop for s being each present-symbol of "COMMON-LISP" thereis (eq s 'car))))
+      ;; A symbol macro's place evaluates the arguments of its expansion ahead of the
+      ;; value (CLHS 5.1.1.1), once, under setf, setq, incf and psetf alike.
+      (setq eb-log nil)
+      (defun eb-note (x) (setq eb-log (cons x eb-log)) 0)
+      (setq eb-vec (vector 0 1 2))
+      (defparameter *eb-order-probe* '(setf (aref eb-vec (eb-note 0)) (eb-note 1)))
+      (print (eval '(progn (setq eb-log nil)
+                     (symbol-macrolet ((eb-sm (aref eb-vec (eb-note :place))))
+                       (setf eb-sm (progn (eb-note :value) 9)))
+                     (list eb-log (aref eb-vec 0)))))
+      (print (eval '(progn (setq eb-log nil)
+                     (symbol-macrolet ((eb-sm (aref eb-vec (eb-note :qplace))))
+                       (setq eb-sm (progn (eb-note :qvalue) 7)))
+                     (list eb-log (aref eb-vec 0)))))
+      (print (eval '(progn (setq eb-log nil)
+                     (symbol-macrolet ((eb-sm (aref eb-vec (eb-note 1))))
+                       (incf eb-sm 5))
+                     (list eb-log (aref eb-vec 0)))))
+      (print (eval '(progn (setq eb-log nil)
+                     (symbol-macrolet ((eb-sm (aref eb-vec (eb-note :pplace))))
+                       (psetf eb-sm (progn (eb-note :pvalue) 8)))
+                     (list eb-log (aref eb-vec 0)))))
+      (print (eval '(progn (setq eb-log nil)
+                     (define-symbol-macro eb-gms (aref eb-vec (eb-note :gplace)))
+                     (setf eb-gms (progn (eb-note :gvalue) 4))
+                     (list eb-log (aref eb-vec 0)))))
     expected: |
       2
       3
@@ -43525,6 +43556,11 @@ cases:
       :OK
       (NIL)
       T
+      ((:VALUE :PLACE) 9)
+      ((:QVALUE :QPLACE) 7)
+      ((1) 12)
+      ((:PVALUE :PPLACE) 8)
+      ((:GVALUE :GPLACE) 4)
   - name: eval-establishes-restarts
     sbcl: 'deviation: assert establishes store-value at the signal and the report wording is rontolisp''s (macros/ccase.md)'
     source: |

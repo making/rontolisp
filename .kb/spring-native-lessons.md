@@ -175,7 +175,10 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     `-Xms4g` and `-Xms2g` under `-Xmx8g` gain nothing (547 to 610 and 559 to 566 CPU s
     against 565 to 610, each twice). Its collections are 222 pauses of 8.6 s in all and 39
     concurrent cycles, started by humongous allocations (`-XX:+PrintGC`, on standard
-    output).
+    output). Since 2026-12-30 a compile's heap grows for what it holds, bounded or not
+    ([native-binary-heap.md](native-binary-heap.md)): the Spring Boot Worker 4.1 GB with no
+    bound, and under the plugin's options (`-Xmx8g`, 8 collector threads) 271 s / 470 CPU s /
+    3.8 GB against 267 / 454 / 4.5 before, side by side.
   - **8 collector threads in the place of the 43 and 11 it takes of 64 processors**: 529
     and 539 CPU s against 565 and 610 at the same wall (664 and 670 s against 660 and 681,
     load 117 to 170), 470 against 497 and 458 to 461 against 497 to 578 in two other
@@ -400,7 +403,9 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     `examples/llm/llm.lisp` 3.1 -> 2.5 s.
   - **CI builds it in the `native-image` job, on non-PR runs only**: an instrumented
     binary (`--pgo-instrument`, the FFM upcalls withheld above), the training compile
-    (`rest-controller`'s closed Worker with `-XX:ProfilesDumpFile=`), then the build
+    (`rest-controller`'s closed Worker with `-XX:ProfilesDumpFile=`, under
+    `RONTOLISP_COMPILE_HEAP=1`: one process, not the second start of a compile, which no
+    instrumented binary was tried with), then the build
     with `--pgo=` of that profile; a pull request builds without a profile. The profile
     is not kept in the tree: 41.8 to 53.3 MB of JSON (4.8 MB gzip -9) of method names
     and signatures with call, conditional, virtual, monitor and sample counts, tied to

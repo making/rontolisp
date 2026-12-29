@@ -36,7 +36,7 @@
 		<rontolisp.native.required>false</rontolisp.native.required>
 		<!-- The native binary's collector and the share of the machine's memory its heap may
 		     grow to: the serial collector's 80% where G1 is not built (macOS); the
-		     native-g1 profile below (.kb/startup-image.md, Cost). -->
+		     native-g1 profile below (.kb/native-binary-heap.md). -->
 		<rontolisp.native.gc>serial</rontolisp.native.gc>
 		<rontolisp.native.heap>MaximumHeapSizePercent=80</rontolisp.native.heap>
 		<!-- Publish target. The publish-via-kagami profile overrides these when
@@ -644,7 +644,7 @@ sourceDigest=${rontolisp.source.digest}
 		     builds G1: a Spring compile a quarter shorter than under the serial collector,
 		     the binary 51 MB larger, an allocating interpreted loop's RSS about twice. Its
 		     heap may grow to 80% of the memory, as the serial collector's
-		     (.kb/startup-image.md, Cost). -P!native-g1 builds the serial collector's. -->
+		     (.kb/native-binary-heap.md). -P!native-g1 builds the serial collector's. -->
 		<profile>
 			<id>native-g1</id>
 			<activation>

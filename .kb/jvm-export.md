@@ -381,8 +381,10 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     between 2 and 8 GiB (`binaryHeapBytes`; why a bound and how many collector threads:
     [spring-native-lessons.md](spring-native-lessons.md), "The build's time"), and two
     executions are compiled at once by binaries where the machine has 12 GiB
-    (`CONCURRENT_MEMORY_BYTES`): a process of the Spring Boot example is 3.0 GB under
-    `-Xmx4g`, 3.4 under `-Xmx8g`. A compile in the JVM beside another keeps the JVM's rule.
+    (`CONCURRENT_MEMORY_BYTES`): a process of the Spring Boot example is 3.6 GB under
+    `-Xmx4g`, 3.8 under `-Xmx8g` (2026-12-30; it holds 1.8:
+    [native-binary-heap.md](native-binary-heap.md)). A compile in the JVM beside another keeps
+    the JVM's rule.
   - Measured (2026-12-22, `mvn -o package`, the two builds of an example started together,
     the integration branch's plugin with the executions at once in the JVM against the
     binary; wall s / CPU s / RSS GB, a process's for the binary; load 140 to 179), the same

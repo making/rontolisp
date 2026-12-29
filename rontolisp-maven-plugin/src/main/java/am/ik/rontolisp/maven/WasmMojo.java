@@ -99,7 +99,7 @@ public class WasmMojo extends AbstractMojo {
 	 * The memory of the machine from which two executions are compiled at once by the
 	 * native binary where {@link #concurrent} is unset: each binary's heap is bounded by
 	 * {@link #binaryHeapBytes}, and a Spring Boot application's compile under 4 GiB of
-	 * heap is a process of 3 GiB ({@code .kb/jvm-export.md}, "The plugin's wasm goal").
+	 * heap is a process of 3.4 GiB ({@code .kb/jvm-export.md}, "The plugin's wasm goal").
 	 */
 	private static final long CONCURRENT_MEMORY_BYTES = 12L << 30;
 
@@ -599,10 +599,9 @@ public class WasmMojo extends AbstractMojo {
 
 	/**
 	 * The most heap a native binary's compile may take: a quarter of the machine's
-	 * memory, as a JVM's by default, between 2 and 8 GiB -- with no bound the binary's
-	 * collector grows its heap to 11 GB for a compile that is no shorter
-	 * ({@code .kb/jvm-export.md}, "The plugin's wasm goal"). 0 where the memory is not
-	 * known: the binary's own bound.
+	 * memory, as a JVM's by default, between 2 and 8 GiB -- the binary's own bound is 80%
+	 * of it, and two are compiled at once beside this JVM ({@code .kb/jvm-export.md},
+	 * "The plugin's wasm goal"). 0 where the memory is not known: the binary's own bound.
 	 */
 	private static long binaryHeapBytes() {
 		long memory = machineMemoryBytes();
