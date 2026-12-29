@@ -21,7 +21,7 @@
 
 	<groupId>am.ik.jdbc</groupId>
 	<artifactId>jdbc-spin-postgres</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20261229</version>
 	<packaging>jar</packaging>
 	<name>jdbc-spin-postgres</name>
 	<description>A JDBC driver for PostgreSQL over Spin's spin:postgres connection</description>
@@ -70,7 +70,7 @@
 		<dependency>
 			<groupId>am.ik.rontolisp</groupId>
 			<artifactId>rontolisp-java-wit</artifactId>
-			<version>0.1.0-SNAPSHOT</version>
+			<version>20261229</version>
 		</dependency>
 		<!-- The nullness annotations: provided, as nothing reads them where the classes
 		     run (a JVM ignores an annotation whose class is absent). -->
@@ -109,7 +109,7 @@
 		<dependency>
 			<groupId>am.ik.jdbc</groupId>
 			<artifactId>jdbc-postgresql</artifactId>
-			<version>0.1.0-SNAPSHOT</version>
+			<version>20261229</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

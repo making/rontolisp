@@ -6,7 +6,7 @@
 ;;;; three backends (interpreter / JVM / WASM).
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/console/calc.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/console/calc.lisp
 ;;;;   java -jar ...-exec.jar examples/console/calc.lisp -o Calc.class && java Calc
 ;;;;   java -jar ...-exec.jar examples/console/calc.lisp -o calc.wasm && wasmtime run calc.wasm
 

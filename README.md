@@ -98,7 +98,7 @@ chmod +x rontolisp-darwin-arm64
 sudo mv rontolisp-darwin-arm64 /usr/local/bin/rontolisp
 ```
 
-Or build from source (produces `target/rontolisp-0.1.0-SNAPSHOT-exec.jar`):
+Or build from source (produces `target/rontolisp-20261229-exec.jar`):
 
 ```bash
 ./mvnw clean package

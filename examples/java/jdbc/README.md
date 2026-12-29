@@ -31,7 +31,7 @@ From the repository's root, the command line compiles the same file for the inte
 the JVM, the driver's sources from this repository:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 APP=examples/java/jdbc/src/main/java/jdbc/Notes.java
 LIBS="--java-source-path jdbc-postgresql/src/main/java:jdbc-postgresql/src/main/resources"
 java -jar $JAR $APP $LIBS                                # interpreter

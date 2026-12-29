@@ -4,7 +4,7 @@
 ;;;; table and a histogram, and uses call/cc to stop a search early.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/scheme/collatz.scm
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/scheme/collatz.scm
 
 (import (scheme base) (scheme write))
 

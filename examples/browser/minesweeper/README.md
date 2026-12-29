@@ -32,7 +32,7 @@ click safe. rove is vendored in this repository, so its three directories go on
 ```bash
 # from the repo root, after ./mvnw package
 SP=src/test/resources/rove:src/test/resources/dissect:src/test/resources/cl-ppcre
-java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar \
+java -jar target/rontolisp-20261229-exec.jar \
   examples/browser/minesweeper/minesweeper-core-test.lisp --system-path $SP
 ```
 
@@ -40,7 +40,7 @@ java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar \
 
 ```bash
 # from the repo root, after ./mvnw package
-java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/browser/minesweeper/minesweeper-swing.lisp
+java -jar target/rontolisp-20261229-exec.jar examples/browser/minesweeper/minesweeper-swing.lisp
 ```
 
 Left-click opens a cell, right-click flags it, and any click after the game ends
@@ -57,13 +57,13 @@ its own mines -- keeping them off the first click. The rendering layer reuses th
 
 ```bash
 # from the repo root, after ./mvnw package
-java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/browser/minesweeper/minesweeper-macos.lisp
+java -jar target/rontolisp-20261229-exec.jar examples/browser/minesweeper/minesweeper-macos.lisp
 
 # or, after ./mvnw -Pnative package -- no JVM in sight
 ./target/rontolisp examples/browser/minesweeper/minesweeper-macos.lisp
 
 # or compiled, like the Swing build (the binding travels inside the class)
-java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar \
+java -jar target/rontolisp-20261229-exec.jar \
   examples/browser/minesweeper/minesweeper-macos.lisp -o Minesweeper.class
 java Minesweeper
 ```

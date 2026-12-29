@@ -24,7 +24,7 @@ From the repository's root, the command line compiles the same file for the inte
 the JVM:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 APP=examples/java/httpbin/src/main/java/httpbin/Httpbin.java
 LIBS="--java-source-dep am.ik.json:tiny-json:0.5.0"
 java -jar $JAR $APP $LIBS                                    # interpreter

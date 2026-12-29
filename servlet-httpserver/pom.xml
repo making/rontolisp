@@ -16,7 +16,7 @@
 
 	<groupId>am.ik.servlet</groupId>
 	<artifactId>servlet-httpserver</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20261229</version>
 	<packaging>jar</packaging>
 	<name>servlet-httpserver</name>
 	<description>A Servlet container on the JDK HTTP server (com.sun.net.httpserver)</description>

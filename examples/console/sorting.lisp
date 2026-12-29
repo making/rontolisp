@@ -5,7 +5,7 @@
 ;;;; (interpreter / JVM / WASM).
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/console/sorting.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/console/sorting.lisp
 ;;;;   java -jar ...-exec.jar examples/console/sorting.lisp -o Sorting.class && java Sorting
 ;;;;   java -jar ...-exec.jar examples/console/sorting.lisp -o sorting.wasm && wasmtime run sorting.wasm
 

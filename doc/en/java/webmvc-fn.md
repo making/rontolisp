@@ -83,7 +83,7 @@ The module's sources jar joins the program's
 `-SNAPSHOT`s on Central's snapshot repository, which `--java-snapshots` adds:
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.spring:webmvc-fn-lite:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:20261229 --java-source-dep am.ik.spring:webmvc-fn-lite:20261229 --java-snapshots"
 rontolisp com/example/Application.java $LIBS                                  # interpreter
 rontolisp com/example/Application.java $LIBS -o App.class && java App         # JVM
 rontolisp com/example/Application.java $LIBS -o app.wasm --component && wasmtime serve app.wasm

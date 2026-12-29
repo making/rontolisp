@@ -37,7 +37,7 @@ mvn -Pnative package && ./target/reflection             # rontolisp's native exe
 From the repository's root, the resources and YAVI's sources jar are the source path:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 LIBS="--java-source-path examples/java/reflection/src/main/resources --java-source-dep am.ik.yavi:yavi:0.18.1"
 APP=examples/java/reflection/src/main/java/com/example/reflection/Reflection.java
 java -jar $JAR $LIBS $APP                                          # interpreter

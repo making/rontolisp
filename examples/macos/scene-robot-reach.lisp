@@ -41,7 +41,7 @@
 ;;;;
 ;;;; Run it (macOS, on any of the three backends that carry the binding):
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/scene-robot-reach.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/macos/scene-robot-reach.lisp
 ;;;;   rontolisp examples/macos/scene-robot-reach.lisp
 ;;;;   rontolisp examples/macos/scene-robot-reach.lisp -o Reach.class --class-name Reach && java Reach
 

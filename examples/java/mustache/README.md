@@ -25,7 +25,7 @@ through `~/.m2/repository`) for the interpreter and the JVM, and `--java-source-
 the templates:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 LIBS="--java-source-dep com.samskivert:jmustache:1.16 --java-source-path examples/java/mustache/src/main/resources"
 APP=examples/java/mustache/src/main/java/Shelf.java
 java -jar $JAR $LIBS $APP                                      # interpreter

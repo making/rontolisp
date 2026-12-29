@@ -46,7 +46,7 @@ rontolisp --version
 
 このドキュメントの残りの部分では `rontolisp` コマンドを使用します。代わりにソースから
 ビルドする場合（以下参照）は、`rontolisp` を
-`java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar` に置き換えてください。
+`java -jar target/rontolisp-20261229-exec.jar` に置き換えてください。
 
 ## 実行可能 JAR のダウンロード
 
@@ -72,8 +72,8 @@ java -jar rontolisp-0.1.0-SNAPSHOT-exec.jar --version
 ```
 
 これにより、すべての依存関係を含む実行可能 JAR である
-`target/rontolisp-0.1.0-SNAPSHOT-exec.jar` が生成されます。
-`java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar` で実行します。
+`target/rontolisp-20261229-exec.jar` が生成されます。
+`java -jar target/rontolisp-20261229-exec.jar` で実行します。
 
 ### ネイティブイメージ（GraalVM）
 

@@ -17,7 +17,7 @@
 ;;;; machine with a display. The
 ;;;; requiring example resolves "swing.lisp" relative to its own directory, so
 ;;;; run it from anywhere, e.g.:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/jvm/life-gui.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/jvm/life-gui.lisp
 ;;;;
 ;;;; API:
 ;;;;   (swing:rgb r g b)                    -> a 0-255 RGB java.awt.Color

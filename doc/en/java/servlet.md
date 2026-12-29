@@ -37,7 +37,7 @@ public class Hello {
 `jakarta.servlet.annotation.WebServlet` and the three of `jakarta.servlet.http`)
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:20261229 --java-snapshots"
 rontolisp Hello.java $LIBS                                     # interpreter
 rontolisp Hello.java $LIBS -o Hello.class && java Hello        # JVM
 rontolisp Hello.java $LIBS -o hello.wasm --component && wasmtime serve hello.wasm
@@ -218,7 +218,7 @@ which it brings with [`rontolisp-java-wasi-keyvalue`](wit.md#a-programs-settings
 the store the server finds, with no code of the program's:
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:20261229 --java-snapshots"
 rontolisp Hello.java $LIBS -o hello.wasm --component
 ```
 
@@ -335,7 +335,7 @@ object `name` of the container the configuration's `location` names: with
 the container `uploads`.
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:20261229 --java-snapshots"
 rontolisp Uploads.java $LIBS -o uploads.wasm --component
 ```
 

@@ -18,7 +18,7 @@
 		<java.version>25</java.version>
 		<maven.compiler.release>${java.version}</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20261229</rontolisp.version>
 		<rontolisp.mainClass>com.example.logging.App</rontolisp.mainClass>
 		<slf4j.version>2.0.20</slf4j.version>
 		<commons-logging.version>1.3.6</commons-logging.version>

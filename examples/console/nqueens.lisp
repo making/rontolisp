@@ -6,7 +6,7 @@
 ;;;; special variable from inside a function body. Integer/list only.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/console/nqueens.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/console/nqueens.lisp
 ;;;;   java -jar ...-exec.jar examples/console/nqueens.lisp -o Prog.class && java Prog
 ;;;;   java -jar ...-exec.jar examples/console/nqueens.lisp -o nqueens.wasm && wasmtime run nqueens.wasm
 

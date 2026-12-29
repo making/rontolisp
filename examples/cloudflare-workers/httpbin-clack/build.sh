@@ -34,7 +34,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/../../.." && pwd)"
 
-jar="$repo_root/target/rontolisp-0.1.0-SNAPSHOT-exec.jar"
+jar="$repo_root/target/rontolisp-20261229-exec.jar"
 if [[ ! -f "$jar" ]]; then
   echo "JAR not found: $jar" >&2
   echo "Build it first from the repo root: ./mvnw clean package" >&2

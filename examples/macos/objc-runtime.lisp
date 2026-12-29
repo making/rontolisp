@@ -16,7 +16,7 @@
 ;;;; only, on the interpreter, compiled to a JVM class or jar, and as a --native
 ;;;; executable on Apple silicon; never as WASM.
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/objc-runtime.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/macos/objc-runtime.lisp
 ;;;;   ./target/rontolisp examples/macos/objc-runtime.lisp
 ;;;;   ./target/rontolisp examples/macos/objc-runtime.lisp -o ObjcRuntime.class --class-name ObjcRuntime && java ObjcRuntime
 ;;;;   ./target/rontolisp examples/macos/objc-runtime.lisp -o objc-runtime.jar && java -jar objc-runtime.jar

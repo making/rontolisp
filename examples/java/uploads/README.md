@@ -40,9 +40,9 @@ the JVM, and wasmCloud builds and serves the component ([`.wash/config.yaml`](.w
 the rontolisp binary on the PATH):
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 APP=examples/java/uploads/src/main/java/uploads/Uploads.java
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:20261229 --java-snapshots"
 java -jar $JAR $APP $LIBS                                  # interpreter
 java -jar $JAR $APP $LIBS -o Uploads.class && java Uploads # JVM
 (cd examples/java/uploads && wash dev)                     # wasmCloud: http://localhost:8000/uploads/

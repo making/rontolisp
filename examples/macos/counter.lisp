@@ -9,7 +9,7 @@
 ;;;; silicon, whose runner is the binding; never as a .wasm. It needs a display, so
 ;;;; it is not in examples.yaml.
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/counter.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/macos/counter.lisp
 ;;;;   ./target/rontolisp examples/macos/counter.lisp
 ;;;;   ./target/rontolisp examples/macos/counter.lisp -o Counter.class --class-name Counter && java Counter
 ;;;;   ./target/rontolisp examples/macos/counter.lisp -o counter.jar && java -jar counter.jar

@@ -6,7 +6,7 @@
 ;;;; pairs. Encodes a message, decodes it back and checks the Kraft sum.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/scheme/huffman.scm
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/scheme/huffman.scm
 
 (import (scheme base) (scheme write))
 

@@ -594,14 +594,14 @@ $ rontolisp app.lisp --java-dep clj-http:clj-http:3.12.3 \
 `--java-snapshots` は値を取らず、Central の snapshot リポジトリ `https://central.sonatype.com/repository/maven-snapshots/` を加えます。そこに公開された `-SNAPSHOT` ライブラリ（このリポジトリの servlet-httpserver などのサイドモジュールがそうです）を使うときに指定します。`--java-repository central-snapshots=https://central.sonatype.com/repository/maven-snapshots/` を最後に指定したのと同じで、ID は `central-snapshots` なので `settings.xml` から指定できます。この ID の `--java-repository` を同時に指定すると拒否します。`--java-repository` と同じく、`--java-dep` か `--java-source-dep` が必要です。
 
 ```console
-$ rontolisp app.lisp --java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT \
+$ rontolisp app.lisp --java-source-dep am.ik.servlet:servlet-httpserver:20261229 \
     --java-snapshots
 ```
 
 ローカルリポジトリにある SNAPSHOT は、そのリポジトリの更新ポリシー（Maven の既定は `daily`）が `maven-metadata.xml` を取り直すまで使い続けるため、その後にデプロイされたものは最長 1 日見えません。`--java-update-snapshots` は Maven の `--update-snapshots`（`mvn -U`）にならった値を取らないフラグで、その実行では全リポジトリに問い合わせ直します。対象は `--java-dep` と `--java-source-dep` の SNAPSHOT、`LATEST`、`RELEASE`、バージョン範囲（Clojure プログラムの `deps.edn` も同じ）で、どのリポジトリが配布していても同じです。`--java-snapshots` は不要です。Maven プラグインは Maven 自身が解決するので、そちらでは `mvn -U` が効きます。
 
 ```console
-$ rontolisp app.lisp --java-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT \
+$ rontolisp app.lisp --java-dep am.ik.servlet:servlet-httpserver:20261229 \
     --java-snapshots --java-update-snapshots
 ```
 

@@ -7,7 +7,7 @@
 ;;;; stack is shown after it; a failing line is reported and the run goes on.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/scheme/evaluator.scm
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/scheme/evaluator.scm
 
 (import (scheme base) (scheme write))
 

@@ -16,7 +16,7 @@
 ;;;; compiled to a JVM class or jar, and as a --native executable on Apple silicon;
 ;;;; never as WASM.
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/system-frameworks.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/macos/system-frameworks.lisp
 ;;;;   ./target/rontolisp examples/macos/system-frameworks.lisp
 ;;;;   ./target/rontolisp examples/macos/system-frameworks.lisp -o SystemFrameworks.class \
 ;;;;     --class-name SystemFrameworks && java SystemFrameworks

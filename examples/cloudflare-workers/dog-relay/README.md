@@ -112,7 +112,7 @@ the host-driven `handle-request` export on a `--no-wasi` reactor — and
 `rontolisp:fetch` follows along. From the repo root:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 W=examples/cloudflare-workers/dog-relay/worker.lisp
 
 # 1. interpreter -- a blocking server on :8080

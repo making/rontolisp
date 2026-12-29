@@ -18,7 +18,7 @@
 
 	<groupId>am.ik.servlet</groupId>
 	<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20261229</version>
 	<packaging>jar</packaging>
 	<name>servlet-httpserver-spring-boot-starter-webmvc</name>
 	<description>Spring Boot's Spring MVC starter on servlet-httpserver in the place of Tomcat</description>
@@ -48,7 +48,7 @@
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<spring-boot.version>4.2.0</spring-boot.version>
-		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
+		<servlet-httpserver.version>20261229</servlet-httpserver.version>
 		<!-- Publish target. The publish-via-kagami profile overrides these when
 		     KAGAMI_URL is set, so CI publishes through Kagami and waits for the
 		     actual publish there. -->

@@ -31,7 +31,7 @@ all checks passed
 To try it by hand, build it and start Envoy from this directory:
 
 ```console
-$ java -jar ../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar gateway.lisp -o gateway.wasm --no-wasi --optimize
+$ java -jar ../../target/rontolisp-20261229-exec.jar gateway.lisp -o gateway.wasm --no-wasi --optimize
 $ docker run --rm -p 18080:8080 -p 19901:9901 \
     -v "$PWD/envoy.yaml:/etc/envoy/envoy.yaml:ro" \
     -v "$PWD/gateway.wasm:/etc/envoy/gateway.wasm:ro" \

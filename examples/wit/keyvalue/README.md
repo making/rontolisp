@@ -37,7 +37,7 @@ program. **The output is identical all three ways**, and that identity is the
 point.
 
 Commands below say `rontolisp`, the native binary; with the executable JAR it is
-`java -jar ../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar`. Run them from this
+`java -jar ../../target/rontolisp-20261229-exec.jar`. Run them from this
 directory.
 
 ## 1. The interface

@@ -10,7 +10,7 @@
 ;;;;   wasmtime run --dir . parse-numbers.wasm
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/console/parse-numbers.lisp
+;;;;   java -jar target/rontolisp-20261229-exec.jar examples/console/parse-numbers.lisp
 ;;;;   java -jar ...-exec.jar examples/console/parse-numbers.lisp -o ParseNumbers.class && java ParseNumbers
 ;;;;   java -jar ...-exec.jar examples/console/parse-numbers.lisp -o pn.wasm && wasmtime run --dir . pn.wasm
 

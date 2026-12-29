@@ -13,7 +13,7 @@
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20261229</rontolisp.version>
 		<rontolisp.mainClass>Hello</rontolisp.mainClass>
 	</properties>
 

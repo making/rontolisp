@@ -16,7 +16,7 @@ end to end:
 | print the component's own world back out | `--emit-wit` | `analyzer.wit` |
 
 Commands say `rontolisp`, the native binary; with the executable JAR it is
-`java -jar ../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar`.
+`java -jar ../../target/rontolisp-20261229-exec.jar`.
 
 ## 1. The world you were handed
 

@@ -908,7 +908,7 @@ given last: the id is `central-snapshots`, so `settings.xml` can name it, and
 or a `--java-source-dep`.
 
 ```console
-$ rontolisp app.lisp --java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT \
+$ rontolisp app.lisp --java-source-dep am.ik.servlet:servlet-httpserver:20261229 \
     --java-snapshots
 ```
 
@@ -921,7 +921,7 @@ SNAPSHOT, `LATEST`, `RELEASE` or version range of `--java-dep` and `--java-sourc
 `--java-snapshots`. The Maven plugin resolves through Maven itself, so `mvn -U` applies there.
 
 ```console
-$ rontolisp app.lisp --java-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT \
+$ rontolisp app.lisp --java-dep am.ik.servlet:servlet-httpserver:20261229 \
     --java-snapshots --java-update-snapshots
 ```
 

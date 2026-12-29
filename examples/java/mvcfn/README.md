@@ -41,9 +41,9 @@ From the repository's root, the command line compiles the same files for the int
 the JVM:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 APP=examples/java/mvcfn/src/main/java/com/example/Application.java
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.spring:webmvc-fn-lite:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.5.0 --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:20261229 --java-source-dep am.ik.spring:webmvc-fn-lite:20261229 --java-source-dep am.ik.json:tiny-json:0.5.0 --java-snapshots"
 java -jar $JAR $APP $LIBS                                   # interpreter
 java -jar $JAR $APP $LIBS -o Mvcfn.class && java Mvcfn      # JVM
 ```

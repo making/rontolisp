@@ -28,7 +28,7 @@ From the repository's root, `--java-source-dep` reads it from its sources jar (M
 through `~/.m2/repository`) for the interpreter and the JVM:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 DEP="--java-source-dep am.ik.yavi:yavi:0.18.1"
 APP=examples/java/yavi/src/main/java/yavi/Member.java
 java -jar $JAR $DEP $APP                                  # interpreter

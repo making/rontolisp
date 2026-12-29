@@ -48,7 +48,7 @@ mvn exec:exec             # JDK
 From the repository's root, the resources and Spring's sources jars are the source path:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 LIBS="--java-source-path examples/java/spring-di/src/main/resources --java-source-dep org.springframework:spring-context:7.1.0"
 APP=examples/java/spring-di/src/main/java/com/example/spring/Application.java
 java -jar $JAR $LIBS $APP                                         # interpreter

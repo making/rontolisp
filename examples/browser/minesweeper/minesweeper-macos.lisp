@@ -8,7 +8,7 @@
 ;;;; the foreign function API, with no reflection -- so it also runs in the
 ;;;; `rontolisp` native binary, which `java:` cannot do:
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar \
+;;;;   java -jar target/rontolisp-20261229-exec.jar \
 ;;;;     examples/browser/minesweeper/minesweeper-macos.lisp
 ;;;;   ./target/rontolisp examples/browser/minesweeper/minesweeper-macos.lisp
 ;;;;   java -jar ...-exec.jar examples/browser/minesweeper/minesweeper-macos.lisp \

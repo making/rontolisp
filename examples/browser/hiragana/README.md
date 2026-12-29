@@ -124,7 +124,7 @@ canvas はブラウザ専用ですが、認識ロジックはバックエンド�
 実行してください（WASM は `--dir .` のプリオープンが必要）。
 
 ```bash
-JAR=../../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=../../../target/rontolisp-20261229-exec.jar
 cd examples/browser/hiragana
 
 # 1. インタプリタ

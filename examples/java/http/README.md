@@ -8,7 +8,7 @@ came, under the request's `Content-Type`; a 405 for any other method) and `GET /
 One source is a server on every target:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20261229-exec.jar
 java -jar $JAR examples/java/http/Server.java                                  # interpreter, port 8080
 java -jar $JAR examples/java/http/Server.java -o Server.class && java Server   # JVM, port 8080
 java -jar $JAR examples/java/http/Server.java -o server --native && ./server   # native executable, port 8080
