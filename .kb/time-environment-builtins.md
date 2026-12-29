@@ -127,7 +127,8 @@ non-positive guard, ending in `%SLEEP-MS`. The wait is per backend: interpreter/
 `--native`) calls `_sleep_ms` (`FUNC_SLEEP_MS`, `WasmIoRuntimeBuilder.buildSleepMsBody`), which
 blocks in WASI `poll_oneoff` on one relative monotonic-clock subscription; `--no-wasi` SIGNALS
 at call time naming `sleep`, argument still evaluated (`WasmExprCompiler`), because its clock
-only moves on a host write; `--component` is NOT a lowering but the spliced `wait.lisp` DEFUN
+only moves on a host write -- unless `--host-timer`, where the host waits
+([wasm-import.md](wasm-import.md)); `--component` is NOT a lowering but the spliced `wait.lisp` DEFUN
 (`eval/WaitForLibrary`, triggered by `rontolisp:wait-for` OR `sleep`) FORCING a
 `wasi:clocks/monotonic-clock` timer future through `rontolisp::%future-force`.
 

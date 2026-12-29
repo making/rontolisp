@@ -10,7 +10,8 @@ package am.ik.rontolisp.compiler;
  *
  * <ul>
  * <li>{@code env.sleep(ms)} -- a wait for a time: the host suspends the call (JSPI) and
- * moves the module's clock before it returns. The module stays the call's.</li>
+ * moves the module's clock, by {@code ms} at least, before it returns. The module stays
+ * the call's.</li>
  * <li>{@code env.idle(token, at)} -- a call with nothing to do: the host suspends it and
  * may call the module for others meanwhile, until {@code env.ring(token)} or, where
  * {@code at} (nanoseconds since the Unix epoch) is not 0, that time; it moves the clock

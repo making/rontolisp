@@ -3846,8 +3846,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			CompileWarnings.note("--host-timer: this module imports "
 					+ (waits.isEmpty() ? last : String.join(", ", waits) + " and " + last)
 					+ ", its host's waits: a wait for a time suspends in the host (WebAssembly.Suspending) and the"
-					+ " clock moves before it returns, and a call with nothing to do idles there while the host"
-					+ " calls the module for other requests, until it is rung or its time comes."
+					+ " clock moves by that time at least before it returns, and a call with nothing to do idles"
+					+ " there while the host calls the module for other requests, until it is rung or its time comes."
 					+ (wakes ? " What the threads have left with no call idling the host takes in a call of "
 							+ HostTimer.TURN_EXPORT + ", at the time " + HostTimer.MODULE + "." + HostTimer.WAKE_FIELD
 							+ " names." : "")

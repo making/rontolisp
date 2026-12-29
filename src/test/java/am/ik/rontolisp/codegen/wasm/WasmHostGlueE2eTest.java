@@ -980,10 +980,10 @@ class WasmHostGlueE2eTest {
 	@Test
 	void aSleepUnderHostTimerWaitsInTheHostsTimerAtTheTopLevelAndInACall() throws Exception {
 		// --host-timer: sleep is env.sleep, which the glue answers with setTimeout and
-		// the
-		// clock moved on return; _initialize is entered through promising as every export
-		// is, so the top level may wait too, and instantiate answers a promise. Two calls
-		// at once take their turns.
+		// the clock moved on return, by no less than was asked for though a timer fires
+		// early; _initialize is entered through promising as every export is, so the top
+		// level may wait too, and instantiate answers a promise. Two calls at once take
+		// their turns.
 		String source = """
 				(defun waited (seconds)
 				  (let ((before (get-internal-real-time)))
@@ -992,7 +992,7 @@ class WasmHostGlueE2eTest {
 				(defvar *loaded* (waited 0.05))
 				(defun f (ms) (waited (/ ms 1000)))
 				(defun g () *loaded*)
-				(rontolisp:wasm-export 'f :params '(:s32) :returns :s32)
+				(rontolisp:wasm-export 'f :params '(:float) :returns :s32)
 				(rontolisp:wasm-export 'g :params '() :returns :s32)
 				""";
 		writeModuleAndGlue(new WasmSourceCompiler().hostTimer(true), source);
@@ -1007,8 +1007,25 @@ class WasmHostGlueE2eTest {
 				const started = Date.now();
 				const [a, b] = await Promise.all([lisp.f(80), lisp.f(20)]);
 				console.log(typeof made.then, await lisp.g() >= 50, a >= 80, b >= 20, Date.now() - started >= 100);
+
+				// A clock that only a timer moves, by the whole milliseconds it was given, as a
+				// Worker's, and early by one, as node's may be. Last it stands still, which no
+				// sleep may wait out.
+				const timer = globalThis.setTimeout;
+				let now = Date.now();
+				let stopped = false;
+				let timers = 0;
+				Date.now = () => now;
+				globalThis.setTimeout = (work, ms) => {
+				  if (++timers > 50) process.exit(1);
+				  if (!stopped) now += ms < 2 ? Math.trunc(ms) : Math.trunc(ms) - 1;
+				  timer(work, 0);
+				};
+				const early = [await lisp.f(80), await lisp.f(16.67)];
+				stopped = true;
+				console.log(...early, await lisp.f(80));
 				""", StandardCharsets.UTF_8);
-		assertThat(runNode(driver)).isEqualTo("function true true true true");
+		assertThat(runNode(driver).lines()).containsExactly("function true true true true", "80 17 0");
 	}
 
 	private static WasmSourceCompiler fetchingReactor(HostBoundary boundary) {
