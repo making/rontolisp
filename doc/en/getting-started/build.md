@@ -85,8 +85,9 @@ Build a native executable yourself using GraalVM:
 
 This produces `target/rontolisp`, a standalone native binary with instant startup.
 On Linux its heap is collected by G1, elsewhere by the serial collector; either lets the
-heap grow to 80% of the machine's memory. `'-P!native-g1'` builds the serial one on Linux
-too.
+heap grow to 80% of the machine's memory, a compile's only
+[for what it holds](command-line.md#the-native-binarys-heap). `'-P!native-g1'` builds the
+serial one on Linux too.
 
 **Requirements:**
 - Oracle GraalVM 25+ (with `native-image` tool)

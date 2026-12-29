@@ -39,9 +39,13 @@ The back ends: `interpreter` runs the program in the `rontolisp` process (no `-o
 compiles to `-o OUT.class`, `OUT.jar` or `OUT.war`; `wasm` to `-o OUT.wasm`; `component` to
 `-o OUT.wasm --component`; `native` to an executable with `--native -o OUT`.
 
-The native binary compiles (`-o`) on Linux with a heap of at least 1 GiB, or a quarter of the
-most it may grow to where that is less: below that its collector collects the whole heap of a
-large compile every few seconds. A command line that sizes the heap itself (`-Xms`, `-Xmx`,
-`-Xmn`, `-XX:MinHeapSize=`, `-XX:MaxHeapSize=`, `-XX:MaxNewSize=`) keeps its own, and
-`RONTOLISP_COMPILE_HEAP` set to any value turns the floor off. A run of a program keeps the
-binary's default heap.
+## The native binary's heap
+
+The heap may grow to 80% of the machine's memory. On Linux a compile's (`-o`) starts at 1 GiB,
+or half of that bound where it is less, and grows for what the compile holds
+(`-XX:GCTimeRatio=1`): a small program's compile is a process of 0.2 to 0.5 GB, the largest
+example's, a Spring Boot application's Worker, one of 4 GB. The heap of a program that runs
+grows until it is rarely collected.
+
+A heap option of the command line (`-Xmx4g`, `-XX:GCTimeRatio=12`) replaces the compile's own,
+and with `RONTOLISP_COMPILE_HEAP` set to any value a compile has the heap of a run.

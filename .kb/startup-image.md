@@ -588,41 +588,15 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     at 5.7 GB; `-Xmn1g` leaves `rest-controller`'s at 599 and 32, 38 s. Its fold, 56 s there
     against 36 on a JVM, passed a 60 s clock at load 18-20 (259 s: the program as it came,
     compiled once after a minute of fold thrown away), why the budgets are counts ("The run").
-    **So a compile's heap has a floor in the binary** (`cli/CompileHeap`): a compile (`-o`
-    before any `--`) on Linux runs the binary again with `-XX:MinHeapSize=` 1 GiB (a quarter
-    of the most its heap may grow to where that is less), the process image replaced
-    (`ProcessProperties.exec`: the same pid; its array is the whole vector, the name first --
-    without the name the first option is taken for it; probe 2026-12-11), the vector read off
-    `/proc/self/cmdline`, which keeps the `-D` and `-XX:` options main never sees. Not where
-    the command line sizes the heap (`-Xms`, `-Xmx`, `-Xmn`, `-XX:MinHeapSize=`,
-    `-XX:MaxHeapSize=`, `-XX:MaxNewSize=`) nor under `RONTOLISP_COMPILE_HEAP` (the second
-    run's marker; any value turns the floor off). A floor is a start-up option:
-    `RuntimeOptions.set` refuses `MinHeapSize`, `MaxHeapSize` and `MaxNewSize` once started,
-    and the three it takes (`MaxHeapFree`, `CollectYoungGenerationSeparately`,
-    `MaximumYoungGenerationSizePercent`) left a probe's collections as they were. A floor for
-    every run is not one: an interpreted loop's RSS 94 -> 438 MB at 1 GiB (242 at 512 MiB).
-    Measured 2026-12-11, five compiles at once, load 9-14, before -> after the floor and the
-    speed-ups of `WasmInliner`, `DeadTypeBranchPruner`, `JavaClasses.reachedMember`, the
-    prelude's walks and `StartupFold.widened` (the binary without the floor in brackets):
-    `@EnableWebMvc` 161 -> 145 s on a JVM (5.2 GB), by the binary 215 -> 170 s (1.6 -> 2.3
-    GB; 217 s at 1.6 GB), the fold 34 -> 28 s and 51 -> 38 s (49); `rest-controller` 126 ->
-    119 s (4.5 GB), by the binary 149 -> 122 s (1.2 -> 2.2 GB; 144 s), the fold 18 -> 17 and
-    29 -> 24 (27). The binary's other runs: hello 45 MB and an allocating interpreted loop
-    11.5 s at 94 MB both, an interpreted server 104 -> 105 MB after 3,000 requests, a compile
-    of hello to wasm 0.33 s at 129 MB -> 0.30 s at 206, a Java hello closed 0.76 s at 175 MB
-    -> 0.63 s at 307.
-    **The binary collects with G1 on Linux** (`--gc=G1`, Oracle GraalVM, Linux only: the
-    `native-g1` profile, its heap up to 80% of the memory as the serial collector's,
-    `-R:MaxRAMPercentage=80`). Measured 2026-12-14 (64 cores; the modules the same bytes):
-    `@EnableWebMvc` 151 -> 114 s side by side (three at once, load 8-20); five at once (three
-    binaries and two JVMs) 152-156 s at load 10-19 -> 123-125 s at load 6-14; at
-    `-XX:MaxRAM=` 8 and 16 GB 115-116 s at 2.5-3.1 GB RSS (the serial collector at 8 GB 161
-    s). The floor is the serial collector's: G1 127 s with it, 122 without; serial 192 s
-    without. Costs: the binary 245 MB against 194; hello 0.02 -> 0.03 s, 45 -> 60 MB; an
-    allocating interpreted loop 25 s either, 94 -> 185 MB at 16 GB (347 MB at 251 GB: G1's
-    first heap is 0.2% of the memory); hello to wasm 0.32 -> 0.35 s; a Java hello closed
-    0.81 -> 0.89 s. It overturns the 2026-12-11 measurement (146 s at 9.6 GB, no gain).
-    Not taken: `-O3` (141 against 151 s side by side, the binary 278 MB; measured again
+    So G1 collects it on Linux and a compile's heap is one of its own:
+    [native-binary-heap.md](native-binary-heap.md).
+    Measured 2026-12-11, five compiles at once, load 9-14, before -> after a floor under the
+    binary's heap and the speed-ups of `WasmInliner`, `DeadTypeBranchPruner`,
+    `JavaClasses.reachedMember`, the prelude's walks and `StartupFold.widened`:
+    `@EnableWebMvc` 161 -> 145 s on a JVM (5.2 GB), by the binary 215 -> 170 s, the fold 34 ->
+    28 s and 51 -> 38 s; `rest-controller` 126 -> 119 s (4.5 GB), by the binary 149 -> 122 s,
+    the fold 18 -> 17 and 29 -> 24.
+    Not taken for the binary: `-O3` (141 against 151 s side by side, 278 MB; measured again
     2026-12-22 on the Spring Boot example, `NATIVE_IMAGE_OPTIONS=-O3`, six compiles
     together at load 60 to 68: the component 309 and 303 s against 316 and 311, the Worker
     324 against 334, the same CPU and the same bytes, the binary 354,748,824 B against
@@ -630,7 +604,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     `--pgo-instrument` builds only with the FFM upcalls withheld, and CI builds the
     binaries with a profile: 15% sooner and 45 MB smaller
     ([spring-native-lessons.md](spring-native-lessons.md), "A binary built with a
-    profile"); `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (138-147 s either side).
+    profile").
     **`@EnableWebMvc` keeps the start-up run here** (2026-12-14: 3,993,074 B, 1,495,182
     deflated, against 4,023,164 and 1,466,573 as it came), as `rest-controller` does
     (3,208,071 against 3,285,308): the backend of the program as it came is the one spent for
@@ -663,10 +637,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     136-157 s either side; `rest-controller` 101-133 s either side; RSS either side 1.8-2.4 GB by
     the binary, 4.1-4.7 GB on a JVM. The front end counted (JFR
     method timing, a JVM): 7 lowerings, 4.8 s each; the class objects made 24 times, 0.5 s
-    each, one of them kept; `lowerReached` 48 times, 17 s. Not taken: a floor of 2 GiB (three
-    pairs at once, load 11-12): `@EnableWebMvc` 146 against 148 s, RSS 2.4 against 1.9 GB;
-    `rest-controller` 103 against 101 s, 1.8 against 1.3 GB; hello to wasm 0.33 s at 206 MB
-    and a Java hello closed 0.8 s at 367 MB at either floor or none.
+    each, one of them kept; `lowerReached` 48 times, 17 s.
     **On a JVM the JIT is most of the CPU** (2026-12-14, `@EnableWebMvc` on GraalVM 25's JVM,
     whose top tier is Graal through JVMCI, 18 compiler threads): `-XX:+CITime` 371 s of
     compilation in a 137 s compile of 598 CPU seconds, 109 s of it on-stack replacement (979
@@ -683,7 +654,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     and their forms differ). A JVM takes no option from the program it runs: choosing C2
     (`-XX:-UseJVMCICompiler`, 500 CPU s against 619) would need a compile run as a JVM of
     its own (`main` starting `java` with the option, as the binary runs itself again for its
-    heap floor), at the price of a second JVM's start and memory, and is no option where the
+    heap), at the price of a second JVM's start and memory, and is no option where the
     compile runs inside another program's JVM (the Maven plugin).
     **Trap**: what the compile path keeps per thread is lost on the second thread unless it
     is forked to it: the source positions (`SourceProvenance.fork`; a failure there is
