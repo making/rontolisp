@@ -1232,14 +1232,15 @@ public final class LispMacroExpander {
 	private static final String DOTIMES_LIMIT_VAR = "__dotimes_limit";
 
 	/**
-	 * The forms of a {@code do}, {@code do*}, {@code dolist} or {@code dotimes} body,
+	 * The forms of a {@code do}, {@code do*}, {@code dolist}, {@code dotimes},
+	 * {@code do-symbols}, {@code do-external-symbols} or {@code do-all-symbols} body,
 	 * which is an implicit {@code tagbody}: one whose statements a {@code go} jumps
 	 * between, with the leading declarations left in front. Any other body stays as it
 	 * is, so a loop without a tag compiles to what it always did.
 	 * @param body the body forms
 	 * @return the forms the loop runs
 	 */
-	private static List<LispVal> iterationBody(List<LispVal> body) {
+	public static List<LispVal> iterationBody(List<LispVal> body) {
 		if (!iterationBodyHasTags(body)) {
 			return body;
 		}
@@ -21179,8 +21180,9 @@ public final class LispMacroExpander {
 	 * establishes. A package omitted designates the current one, read as the
 	 * {@code *package*} value all four backends bind dynamically. The loop is spelled
 	 * with {@code while} rather than {@code dolist} so a {@code return} in the body exits
-	 * this form (a nested {@code dolist} would intercept it with its own block);
-	 * {@code go} stays lexically inline either way.
+	 * this form (a nested {@code dolist} would intercept it with its own block); a body
+	 * holding a tag and a {@code go} runs as an implicit {@code tagbody}
+	 * ({@link #iterationBody}).
 	 * @param cons the do-symbols expression
 	 * @param externalOnly whether to list externals only
 	 * @return the equivalent expression
@@ -21206,11 +21208,11 @@ public final class LispMacroExpander {
 		whileParts.add(new LispSymbol(LispNames.WHILE));
 		whileParts.add(callOf(LispNames.CONSP, cursor));
 		if (!parts.subList(2, parts.size()).isEmpty()) {
-			// (let ((var (car __dosymbols))) body...)
+			// (let ((var (car __dosymbols))) [declarations] body...)
 			List<LispVal> iterParts = new java.util.ArrayList<>();
 			iterParts.add(new LispSymbol(LispNames.LET));
 			iterParts.add(new LispCons(listToCons(List.of(var, callOf(LispNames.CAR, cursor))), LispNil.INSTANCE));
-			iterParts.addAll(parts.subList(2, parts.size()));
+			iterParts.addAll(iterationBody(parts.subList(2, parts.size())));
 			whileParts.add(listToCons(iterParts));
 		}
 		whileParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), cursor, callOf(LispNames.CDR, cursor))));
@@ -49089,7 +49091,7 @@ public final class LispMacroExpander {
 			List<LispVal> iterParts = new java.util.ArrayList<>();
 			iterParts.add(new LispSymbol(LispNames.LET));
 			iterParts.add(new LispCons(listToCons(List.of(var, callOf(LispNames.CAR, cursor))), LispNil.INSTANCE));
-			iterParts.addAll(parts.subList(2, parts.size()));
+			iterParts.addAll(iterationBody(parts.subList(2, parts.size())));
 			whileParts.add(listToCons(iterParts));
 		}
 		whileParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), cursor, callOf(LispNames.CDR, cursor))));
