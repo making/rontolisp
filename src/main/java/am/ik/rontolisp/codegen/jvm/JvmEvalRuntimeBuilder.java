@@ -992,67 +992,20 @@ final class JvmEvalRuntimeBuilder {
 	}
 
 	/**
-	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form that binds or
-	 * assigns what a slot holds, where that is no variable; falls through in a program
-	 * whose forms never do.
+	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form where the
+	 * predicate answers nil for what a slot holds; falls through for any other and in a
+	 * program whose forms are never malformed.
 	 */
-	private void noVariableReturn(MethodCode a, int formSlot, int nameSlot, int tmpSlot) {
+	private void judgedReturn(MethodCode a, String predicate, int slot, int formSlot, int tmpSlot) {
 		if (!carries(LispNames.EVAL_MALFORMED)) {
 			return;
 		}
-		MethodCode.Label none = a.newLabel();
-		MethodCode.Label variable = a.newLabel();
-		ldcStr(a, "T");
-		a.aload(nameSlot);
-		a.invokevirtual(this.k.objectEquals());
-		a.ifne(none);
-		a.aload(nameSlot);
-		a.instanceOf(this.k.stringClass());
-		a.ifne(variable);
-		a.labelBinding(none);
+		MethodCode.Label fits = a.newLabel();
+		callRegistered(a, predicate, tmpSlot, slot);
+		a.ifnonnull(fits);
 		callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, formSlot);
 		a.areturn();
-		a.labelBinding(variable);
-	}
-
-	/**
-	 * Returns what {@link LispNames#EVAL_MALFORMED} answers for a form where a slot that
-	 * has to hold a cons does not; falls through in a program whose forms never are one.
-	 */
-	private void noConsReturn(MethodCode a, int formSlot, int slot, int tmpSlot) {
-		if (!carries(LispNames.EVAL_MALFORMED)) {
-			return;
-		}
-		MethodCode.Label cons = a.newLabel();
-		a.aload(slot);
-		a.instanceOf(this.k.objectArrayClass());
-		a.ifne(cons);
-		callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, formSlot);
-		a.areturn();
-		a.labelBinding(cons);
-	}
-
-	/**
-	 * {@link #noConsReturn} for a slot that has to hold a proper list that is not empty:
-	 * a clause, or what follows a name in its binding.
-	 */
-	private void noClauseReturn(MethodCode a, int formSlot, int slot, int tmpSlot) {
-		if (!carries(LispNames.EVAL_MALFORMED)) {
-			return;
-		}
-		MethodCode.Label none = a.newLabel();
-		MethodCode.Label clause = a.newLabel();
-		a.aload(slot);
-		a.ifnull(none);
-		a.aload(slot);
-		a.astore(tmpSlot);
-		listEnd(a, tmpSlot);
-		a.aload(tmpSlot);
-		a.ifnull(clause);
-		a.labelBinding(none);
-		callRegistered(a, LispNames.EVAL_MALFORMED, tmpSlot, formSlot);
-		a.areturn();
-		a.labelBinding(clause);
+		a.labelBinding(fits);
 	}
 
 	private void jumpIfOperator(MethodCode a, int opSlot, List<String> operators, MethodCode.Label target) {
@@ -2489,6 +2442,7 @@ final class JvmEvalRuntimeBuilder {
 
 		// ---- let ----
 		n = special(a, OP, LispNames.LET);
+		judgedReturn(a, LispNames.EVAL_BINDINGS_P, REST, VAL, TMP);
 		// A name bound or declared special here binds by name: its expansion answers the
 		// form that does, nil for any other let.
 		if (carries(LispNames.EVAL_SPECIAL_LET)) {
@@ -2514,7 +2468,6 @@ final class JvmEvalRuntimeBuilder {
 		a.labelBinding(letLoop);
 		a.aload(BINDCUR);
 		a.ifnull(letEnd);
-		noConsReturn(a, VAL, BINDCUR, TMP);
 		car(a, BINDCUR);
 		a.astore(TMP); // name, (name) or (name value)
 		MethodCode.Label named = a.newLabel();
@@ -2535,11 +2488,9 @@ final class JvmEvalRuntimeBuilder {
 		a.astore(NEWCELL); // (value), or nil for (name)
 		a.aload(NEWCELL);
 		a.ifnull(bound);
-		noClauseReturn(a, VAL, NEWCELL, TMP);
 		evalCar(a, NEWCELL, ENV);
 		a.astore(NEWCELL); // value evaluated in the outer env
 		a.labelBinding(bound);
-		noVariableReturn(a, VAL, ARGHEAD, TMP);
 		// binding = cons(name, value)
 		a.loadConstant(2);
 		a.anewarray(this.k.objectClass());
@@ -2568,6 +2519,10 @@ final class JvmEvalRuntimeBuilder {
 
 		// ---- lambda ----
 		n = special(a, OP, LispNames.LAMBDA);
+		if (carries(LispNames.EVAL_MALFORMED)) {
+			callRegistered(a, LispNames.EVAL_JUDGED_LAMBDA, TMP, REST);
+			a.astore(REST);
+		}
 		if (carries(LispNames.EVAL_SPECIAL_LAMBDA)) {
 			callRegistered(a, LispNames.EVAL_SPECIAL_LAMBDA, TMP, REST);
 			a.astore(REST);
@@ -2597,21 +2552,27 @@ final class JvmEvalRuntimeBuilder {
 		a.astore(ACC); // name symbol
 		// The binding's name: a (setf place) function is stored under its writer's
 		// symbol, "%setf-" + place, as every other lookup of such a name spells it.
-		a.aload(ACC);
-		a.astore(OP);
-		MethodCode.Label symbolName = a.newLabel();
-		a.aload(ACC);
-		a.instanceOf(this.k.stringClass());
-		a.ifne(symbolName);
-		ldcStr(a, ClosRegistry.SETF_FUNCTION_PREFIX);
-		cdr(a, ACC);
-		a.astore(TMP);
-		car(a, TMP);
-		a.checkcast(this.k.stringClass());
-		a.invokevirtual(
-				this.k.cp().methodRef(this.k.stringClass(), "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
-		a.astore(OP);
-		a.labelBinding(symbolName);
+		if (carries(LispNames.EVAL_MALFORMED)) {
+			callRegistered(a, LispNames.EVAL_DEFINED_NAME, TMP, ACC);
+			a.astore(OP);
+		}
+		else {
+			a.aload(ACC);
+			a.astore(OP);
+			MethodCode.Label symbolName = a.newLabel();
+			a.aload(ACC);
+			a.instanceOf(this.k.stringClass());
+			a.ifne(symbolName);
+			ldcStr(a, ClosRegistry.SETF_FUNCTION_PREFIX);
+			cdr(a, ACC);
+			a.astore(TMP);
+			car(a, TMP);
+			a.checkcast(this.k.stringClass());
+			a.invokevirtual(
+					this.k.cp().methodRef(this.k.stringClass(), "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
+			a.astore(OP);
+			a.labelBinding(symbolName);
+		}
 		if (carries(LispNames.EVAL_DEFUN_LAMBDA)) {
 			callRegistered(a, LispNames.EVAL_DEFUN_LAMBDA, TMP, REST);
 		}
@@ -2688,6 +2649,7 @@ final class JvmEvalRuntimeBuilder {
 
 		// ---- cond ----
 		n = special(a, OP, LispNames.COND);
+		judgedReturn(a, LispNames.EVAL_KEYED_CLAUSES_P, VAL, VAL, TMP);
 		a.aload(REST);
 		a.astore(BINDCUR);
 		MethodCode.Label condLoop = a.newLabel();
@@ -2697,7 +2659,6 @@ final class JvmEvalRuntimeBuilder {
 		a.ifnull(condEnd);
 		car(a, BINDCUR);
 		a.astore(TMP); // clause
-		noClauseReturn(a, VAL, TMP, ACC);
 		evalCar(a, TMP, ENV);
 		a.astore(ACC); // test value
 		MethodCode.Label nextClause = a.newLabel();
@@ -2863,36 +2824,7 @@ final class JvmEvalRuntimeBuilder {
 		a.ifne(assignment);
 		n = special(a, OP, LispNames.SETQ);
 		a.labelBinding(assignment);
-		if (carries(LispNames.EVAL_MALFORMED)) {
-			MethodCode.Label pair = a.newLabel();
-			MethodCode.Label value = a.newLabel();
-			MethodCode.Label paired = a.newLabel();
-			a.aload(REST);
-			a.astore(BINDCUR);
-			a.labelBinding(pair);
-			a.aload(BINDCUR);
-			a.ifnull(paired);
-			MethodCode.Label place = a.newLabel();
-			a.aload(OP);
-			ldcStr(a, LispNames.SETQ);
-			a.invokevirtual(this.k.objectEquals());
-			a.ifeq(place);
-			car(a, BINDCUR);
-			a.astore(NEWCELL);
-			noVariableReturn(a, VAL, NEWCELL, TMP);
-			a.labelBinding(place);
-			cdr(a, BINDCUR);
-			a.astore(BINDCUR);
-			a.aload(BINDCUR);
-			a.ifnonnull(value);
-			callRegistered(a, LispNames.EVAL_MALFORMED, TMP, VAL);
-			a.areturn();
-			a.labelBinding(value);
-			cdr(a, BINDCUR);
-			a.astore(BINDCUR);
-			a.goto_(pair);
-			a.labelBinding(paired);
-		}
+		judgedReturn(a, LispNames.EVAL_PAIRS_P, VAL, VAL, TMP);
 		if (carries(LispNames.EVAL_ORDERED_STORE)) {
 			MethodCode.Label inOrder = a.newLabel();
 			callRegistered(a, LispNames.EVAL_ORDERED_STORE, TMP, VAL, ENV);

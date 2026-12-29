@@ -52,6 +52,35 @@ final class MacroRow {
 	}
 
 	/**
+	 * How many arguments a dotted call of a macro has ahead of the tail its {@code &rest}
+	 * parameter, or the variable its lambda list ends in, takes.
+	 * @param lambdaList the macro lambda list
+	 * @return the number of the required parameters, or -1 for a macro that takes no tail
+	 */
+	static int tailAfter(LispVal lambdaList) {
+		int required = 0;
+		boolean counting = true;
+		LispVal cursor = lambdaList;
+		while (cursor instanceof LispCons cell) {
+			cursor = cell.cdr();
+			if (!(cell.car() instanceof LispSymbol parameter) || !parameter.isLambdaListKeyword()) {
+				required += counting ? 1 : 0;
+			}
+			else if (LispNames.LAMBDA_REST.equals(parameter.name()) || LispNames.LAMBDA_BODY.equals(parameter.name())) {
+				return required;
+			}
+			else if (LispNames.LAMBDA_WHOLE.equals(parameter.name())
+					|| LispNames.LAMBDA_ENVIRONMENT.equals(parameter.name())) {
+				cursor = cursor instanceof LispCons named ? named.cdr() : cursor;
+			}
+			else {
+				counting = false;
+			}
+		}
+		return cursor instanceof LispNil ? -1 : required;
+	}
+
+	/**
 	 * A macro's function as code: {@code (function (lambda (form env) ...))}, the
 	 * two-argument function CLHS 3.1.2.1.2.2 calls with the whole form and an
 	 * environment. A {@code macrolet} definition may reference no binding around it (CLHS

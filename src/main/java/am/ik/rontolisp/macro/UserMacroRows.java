@@ -31,6 +31,11 @@ public interface UserMacroRows {
 		}
 
 		@Override
+		public int tailAfter(String name) {
+			return -1;
+		}
+
+		@Override
 		public LispVal trailing(LispVal form) {
 			return form;
 		}
@@ -58,6 +63,13 @@ public interface UserMacroRows {
 	 * are, or null when the macro cannot be made into one
 	 */
 	@Nullable LispVal row(String name, String rowName);
+
+	/**
+	 * How many arguments a dotted call of a macro has ahead of the tail the macro takes.
+	 * @param name a name {@link #names} holds
+	 * @return the fewest, or -1 for a macro that takes no tail
+	 */
+	int tailAfter(String name);
 
 	/**
 	 * A form the compiler's own passes wrote, spelled to stand after the program: its

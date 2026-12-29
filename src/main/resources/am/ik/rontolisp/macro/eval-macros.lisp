@@ -147,10 +147,9 @@
                  (symbol-name (car form)) got))
         (cdr form))))
 
-;; ARGS, the arguments of FORM, where PIECES, the predicate over those of its operator
-;; (MacroCallShapes.Pieces), answers true of them.
-(defun %eval-shaped (form args pieces)
-  (if (funcall pieces args) args (%eval-misshapen (car form))))
+;; The arguments of FORM, where they FIT: what the predicate over the pieces of its
+;; operator (MacroCallShapes.Pieces) answered.
+(defun %eval-shaped (form fit) (if fit (cdr form) (%eval-misshapen (car form))))
 
 (defun %eval-misshapen (op)
   (%program-error
@@ -165,9 +164,18 @@
 (defun %eval-definition-p (piece)
   (and (%eval-clause-p piece) (consp (cdr piece))))
 
+;; A definition whose name is a symbol.
+(defun %eval-naming-p (piece)
+  (and (%eval-definition-p piece) (%eval-symbol-p (car piece))))
+
+;; A call of this is an eighth of the test inline.
+(defun %eval-symbol-p (form) (symbolp form))
+
+(defun %eval-spec-p (args)
+  (and (%eval-clause-p (car args)) (%eval-variable-name-p (car args))))
+
 (defun %eval-iteration-p (args)
-  (let ((head (car args)))
-    (and (%eval-definition-p head) (%eval-variable-p (car head)))))
+  (and (%eval-definition-p (car args)) (%eval-variable-name-p (car args))))
 
 (defun %eval-variables-p (args)
   (%eval-every-piece-p #'%eval-variable-p (car args)))
@@ -185,12 +193,112 @@
 (defun %eval-definitions-p (args)
   (%eval-every-piece-p #'%eval-definition-p (car args)))
 
+(defun %eval-namings-p (args) (%eval-every-piece-p #'%eval-naming-p (car args)))
+
+(defun %eval-named-spec-p (args) (%eval-naming-p (car args)))
+
+;; The lambda lists are those of lambda expressions, which _eval judges.
+(defun %eval-functions-p (args)
+  (%eval-every-piece-p (lambda (piece)
+                         (and (%eval-definition-p piece)
+                          (%eval-symbol-p (%eval-function-name (car piece)))))
+                       (car args)))
+
+(defun %eval-macros-p (args) (%eval-lambda-namings-p (car args) t))
+
 (defun %eval-keyed-clauses-p (args)
   (%eval-every-piece-p #'%eval-clause-p (cdr args)))
 
-(defun %eval-assignments-p (args)
-  (or (null args)
-      (and (%eval-variable-p (car args)) (%eval-assignments-p (cddr args)))))
+(defun %eval-handlers-p (args)
+  (%eval-every-piece-p #'%eval-definition-p (cdr args)))
+
+(defun %eval-restarts-p (args) (%eval-lambda-namings-p (cdr args) nil))
+
+(defun %eval-lambda-namings-p (pieces macro)
+  (%eval-every-piece-p (lambda (piece)
+                         (and (%eval-naming-p piece)
+                              (%eval-lambda-list (cadr piece) macro))) pieces))
+
+(defun %eval-name-p (args) (%eval-symbol-p (car args)))
+
+(defun %eval-variable-name-p (args) (%eval-variable-p (car args)))
+
+(defun %eval-defined-variable-p (args)
+  (if (%eval-variable-p (car args)) t (%eval-misnamed (car args))))
+
+(defun %eval-defined-symbol-p (args)
+  (if (%eval-symbol-p (car args)) t (%eval-misnamed (car args))))
+
+(defun %eval-defined-macro-p (args)
+  (and (%eval-defined-symbol-p args) (%eval-lambda-list (cadr args) t)))
+
+(defun %eval-defined-compiler-macro-p (args)
+  (%eval-defined-macro-p (cons (%eval-function-name (car args)) (cdr args))))
+
+(defun %eval-defined-store-p (args)
+  (if (%eval-symbol-p (cadr args))
+      (%eval-defined-symbol-p args)
+      (%eval-defined-macro-p args)))
+
+(defun %eval-pattern-p (args) (%eval-lambda-list (car args) t))
+
+;; The symbol of a (setf SYMBOL), any other name itself.
+(defun %eval-function-name (name)
+  (if (and (consp name) (eq (car name) 'setf))
+      (let ((place (cdr name)))
+        (if (and (consp place) (null (cdr place)) (%eval-symbol-p (car place)))
+            (car place)
+            name))
+      name))
+
+;; The name of a global definition is a simple-error's.
+(defun %eval-misnamed (name) (error "Malformed name: ~S" name))
+
+;; The symbol _eval binds a defun of NAME to.
+(defun %eval-defined-name (name)
+  (let ((symbol (%eval-function-name name)))
+    (cond ((not (and symbol (%eval-symbol-p symbol) (not (eq symbol t))))
+           (%eval-misnamed name))
+          ((consp name) (%setf-function-symbol symbol))
+          (t name))))
+
+;; What _eval's lambda closes over, where DEFINITION starts with a lambda list.
+(defun %eval-judged-lambda (definition)
+  (%eval-lambda-list (car definition) nil)
+  definition)
+
+;; Whether LIST is a lambda list, a macro's where MACRO: a program-error for no.
+(defun %eval-lambda-list (list macro)
+  (if (and (listp list) (%eval-lambda-list-p list macro nil))
+      t
+      (%program-error (format nil "Malformed lambda list: ~S" list))))
+
+;; Variables, with lists among them past a keyword whose parameters can have a DEFAULT. A
+;; macro's holds lambda lists for parameters too, and can end in a variable.
+(defun %eval-lambda-list-p (list macro default)
+  (if (consp list)
+      (let ((parameter (car list)))
+        (if (or (%eval-variable-p parameter) (and default (consp parameter))
+                (and macro (listp parameter)
+                     (%eval-lambda-list-p parameter t nil)))
+            (%eval-lambda-list-p (cdr list) macro
+                                 (or default (eq parameter '&optional)
+                                     (eq parameter '&key) (eq parameter '&aux)))
+            nil))
+      (or (null list) (and macro (%eval-variable-p list)))))
+
+(defun %eval-assignments-p (args) (%eval-every-other-p #'%eval-variable-p args))
+
+;; The pairs of a setq or a setf, which _eval judges before it stores one.
+(defun %eval-pairs-p (form)
+  (%eval-every-other-p
+   (if (eq (car form) 'setq) #'%eval-variable-p #'%eval-storable-p)
+   (%eval-paired form)))
+
+(defun %eval-every-other-p (test args)
+  (if (consp args)
+      (if (funcall test (car args)) (%eval-every-other-p test (cddr args)) nil)
+      t))
 
 (defun %eval-first-place-p (args) (%eval-storable-p (car args)))
 
@@ -208,11 +316,14 @@
       (%eval-malformed nil)))
 
 (defun %eval-every-piece-p (test pieces)
-  (or (null pieces)
-      (and (consp pieces) (funcall test (car pieces))
-           (%eval-every-piece-p test (cdr pieces)))))
+  (if (consp pieces)
+      (if (funcall test (car pieces))
+          (%eval-every-piece-p test (cdr pieces))
+          nil)
+      (null pieces)))
 
-(defun %eval-variable-p (form) (and form (symbolp form) (not (eq form t))))
+(defun %eval-variable-p (form)
+  (and form (%eval-symbol-p form) (not (keywordp form)) (not (eq form t))))
 
 ;; What _eval answers for a form its own arms do not take the count or the shape of, and
 ;; _store for a place that is none. A literal %program-error is a compile-time warning, so
@@ -220,8 +331,7 @@
 (defun %eval-malformed (form)
   (let ((op (if (consp form) (car form) nil))
         (report "setf expects a symbol or accessor form as place"))
-    (cond ((or (null op) (not (symbolp op))) (%program-error report))
-          ((member op '(setq setf)) (%eval-paired form))
+    (cond ((or (null op) (not (%eval-symbol-p op))) (%program-error report))
           ((eq op 'function) (%eval-counted form 1 1))
           (t (%eval-counted form (if (member op '(if defun)) 2 1) nil)))
     (%eval-misshapen op)))
@@ -234,6 +344,17 @@
          :format-control (%text-control
                           (format nil "Improper list in call position: ~S"
                                   form))))
+
+;; The arguments of FORM, a call of a macro of the program that takes the tail of a dotted
+;; one past AHEAD of them, or no tail where that is nil.
+(defun %eval-spread (form ahead)
+  (if (and (%eval-tail form)
+           (not (and ahead (%eval-reaches-p (cdr form) ahead))))
+      (%program-error (format nil "Improper list in call position: ~S" form))
+      (cdr form)))
+
+(defun %eval-reaches-p (args k)
+  (or (eql k 0) (and (consp args) (%eval-reaches-p (cdr args) (- k 1)))))
 
 ;; (let ((%eval-place (list args...))) FORM) over PLACES read back through %eval-once-place,
 ;; FORM built by BUILD from those places.
@@ -265,12 +386,9 @@
   (and arguments
        (or (if (%eval-runs-p value)
                (or (%eval-runs-p (car arguments))
-                   (%eval-reads-p (car arguments)))
-               (and (%eval-reads-p value) (%eval-runs-p (car arguments))))
+                   (%eval-variable-p (car arguments)))
+               (and (%eval-variable-p value) (%eval-runs-p (car arguments))))
            (%eval-order-shows-p (cdr arguments) value))))
-
-(defun %eval-reads-p (form)
-  (and form (symbolp form) (not (keywordp form)) (not (eq form t))))
 
 ;; An argument read back through %eval-once-place has run.
 (defun %eval-runs-p (form)
@@ -1569,9 +1687,6 @@
       (not (member (car place) '(quote function)))
       (%eval-variable-p place)))
 
-(defun %eval-variable-p (form)
-  (and form (symbolp form) (not (keywordp form)) (not (eq form t))))
-
 ;; FORM once PLACE holds a value TEST accepts, each SIGNAL answering the next.
 (defun %eval-correct (place test signal form)
   `(let ((%eval-key ,place))
@@ -2147,10 +2262,8 @@
     (if written (funcall written form env) form)))
 
 (defun %eval-row-defmacro (args env)
-  (if (and (consp args) (symbolp (car args)) (consp (cdr args)))
-      `(%eval-define-macro ',(car args)
-                           ,(%eval-global-macro-function (car args) (cdr args)))
-      (error "DEFMACRO expects (defmacro name (params...) body...)")))
+  `(%eval-define-macro ',(car args)
+                       ,(%eval-global-macro-function (car args) (cdr args))))
 
 (defun %eval-define-macro (name function)
   (if (eq (symbol-package name) (find-package "COMMON-LISP"))

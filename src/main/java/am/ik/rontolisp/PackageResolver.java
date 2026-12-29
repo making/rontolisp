@@ -3642,7 +3642,15 @@ public final class PackageResolver {
 				resolved.add(cell.car() instanceof LispSymbol el ? resolveSymbol(el) : cell.car());
 				tail = cell.cdr();
 			}
-			return SourceProvenance.inherit(keyList, LispCons.rebuiltList(keyList, resolved));
+			if (tail instanceof LispNil) {
+				return SourceProvenance.inherit(keyList, LispCons.rebuiltList(keyList, resolved));
+			}
+			// A dotted list stays one for the operator to refuse.
+			LispVal keys = tail;
+			for (int i = resolved.size() - 1; i >= 0; i--) {
+				keys = new LispCons(resolved.get(i), keys);
+			}
+			return SourceProvenance.inherit(keyList, keys);
 		}
 		return key;
 	}

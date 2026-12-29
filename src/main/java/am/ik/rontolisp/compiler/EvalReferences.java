@@ -325,7 +325,7 @@ public final class EvalReferences {
 		Set<String> spelled = new TreeSet<>(user.spelled);
 		spelled.addAll(library.spelled);
 		List<LispVal> macroRows = new ArrayList<>();
-		Map<String, String> macroRowNames = macroRows(macros, readForms, userForms, user, macroRows);
+		Map<String, EvalMacroRows.UserRow> macroRowNames = macroRows(macros, readForms, userForms, user, macroRows);
 		Set<String> rowOperators = new TreeSet<>(readForms ? EvalMacroRows.operators() : spelled);
 		rowOperators.addAll(user.spelled);
 		if (user.symbols.contains(LispNames.DEFUN) || library.symbols.contains(LispNames.DEFUN)) {
@@ -637,9 +637,9 @@ public final class EvalReferences {
 	 * @return the dispatch names of the macros by name, and what their rows spell is
 	 * added to {@code user}
 	 */
-	private static Map<String, String> macroRows(UserMacroRows macros, boolean readForms, List<LispVal> userForms,
-			Scan user, List<LispVal> rowDefinitions) {
-		Map<String, String> byName = new LinkedHashMap<>();
+	private static Map<String, EvalMacroRows.UserRow> macroRows(UserMacroRows macros, boolean readForms,
+			List<LispVal> userForms, Scan user, List<LispVal> rowDefinitions) {
+		Map<String, EvalMacroRows.UserRow> byName = new LinkedHashMap<>();
 		if (macros.names().isEmpty()) {
 			return byName;
 		}
@@ -664,7 +664,7 @@ public final class EvalReferences {
 				if (row == null) {
 					continue;
 				}
-				byName.put(dispatchName(name), rowName);
+				byName.put(dispatchName(name), new EvalMacroRows.UserRow(rowName, macros.tailAfter(name)));
 				rowDefinitions.add(row);
 				user.code(row);
 				grew = true;
@@ -991,7 +991,7 @@ public final class EvalReferences {
 				cursor = bindings;
 			}
 			if (listed(form) instanceof LispCons elements && quoted(elements.car()) instanceof LispSymbol operator) {
-				judge(new LispCons(operator, elements.cdr()), false);
+				judgeBuilt(new LispCons(operator, elements.cdr()));
 			}
 			else if (lastConsed(form) != null
 					&& quoted(((LispCons) ((LispCons) form).cdr()).car()) instanceof LispSymbol operator
@@ -1478,7 +1478,32 @@ public final class EvalReferences {
 				judgeDotted(form.car(), evaluated);
 				return;
 			}
-			this.malformed = this.malformed || MacroCallShapes.malformed(form) != null;
+			MacroCallShapes.Problem problem = MacroCallShapes.malformed(form);
+			// A dotted list fails where _eval takes the rest of it, a type-error already.
+			this.malformed = this.malformed || problem != null && problem.datum() == null;
+			asks(form);
+		}
+
+		/**
+		 * Counts what a form the program's code builds asks of {@code _eval}. What its
+		 * code makes the pieces of is not seen, only how many there are; one of
+		 * {@code (list 'setf name)} is the name of a function.
+		 * @param form the operator and the code of each argument
+		 */
+		private void judgeBuilt(LispCons form) {
+			if (this.ofSystem) {
+				return;
+			}
+			if (!form.isProperList()) {
+				judgeDotted(form.car(), false);
+				return;
+			}
+			boolean named = LispNames.SETF.equals(standardName((LispSymbol) form.car())) && form.properLength() == 2;
+			this.malformed = this.malformed || !named && MacroCallShapes.problem(form) != null;
+			asks(form);
+		}
+
+		private void asks(LispCons form) {
 			this.ordersStores = this.ordersStores || EvalMacroRows.storesOutOfOrder(form);
 			this.declaredPlaces = this.declaredPlaces || EvalMacroRows.storesInDeclaredPlace(form);
 			this.namesFunctions = this.namesFunctions || EvalMacroRows.namesNoSymbol(form);

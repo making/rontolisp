@@ -681,22 +681,34 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   it (`wrongCountCall`), so do a compiled call (`BuiltinCallArity.wrongCountSignal`) and the generated dispatch, where
   each row takes its arguments through `%eval-counted` / `%eval-paired`; `_eval`'s own arms and a store in no place go
   to `%eval-malformed`. `quote`, `if` and `return` keep dropping a surplus, as on every backend. Carried only where
-  a form of the program's data has a wrong count, one is built with it (`(list 'push x)`), or a form is read at run
+  a form of the program's data is malformed, one is built with a wrong count (`(list 'push x)`), or a form is read at run
   time (`EvalReferences.Scan.malformed`). The text of a literal `read-from-string` is read for its forms
-  (`EvalMacroRows.heldForms`), and each is judged as one of the data.
-  - **So is a form of the right count with a place, a binding, a clause, a local definition or an assigned variable that is
-    none** (2026-12-27, same case: `(pop 5)`, `(dolist (x) 1)`, `(cond ())`, `(let ((t 1)) 1)`, `(setq 5 6)`).
-    `MacroCallShapes.Pieces` says what each operator's are: the interpreter asks it where it expands the form or where an
-    arm failed on it (`rawEvaluationFailure`), a row through the predicate of the kind (`%eval-shaped`), and the arms of
-    `let`, `cond`, `setq` and `setf` test the piece in hand. They dropped it, or were a null dereference on the JVM and a
-    trap on wasm. A dotted clause, binding `(name value)`, definition or iteration head is none either. Not judged: a lambda
-    list, a surplus init form (`(let ((x 1 2)) x)`), a `go` or `return-from` to nowhere (a `simple-error` everywhere), the
-    name of a definition (`(defun (setf) (x) x)` is a null dereference on the JVM and a trap on wasm).
+  (`EvalMacroRows.heldForms`), and each is judged as one of the data. **Of a form the program's code builds only the count is
+  judged** (`judgeBuilt`): its pieces are variables of that code, and `(list 'lambda args body)` would mark every macro
+  writer. `(list 'setf x)` is the name of a function.
+  - **So is a form of the right count with a place, a binding, a clause, a name, a lambda list, a declaration or a definition
+    that is none** (2026-12-29, same case: `(pop 5)`, `(dolist (x) 1)`, `(cond ())`, `(let ((:k 1)) 1)`, `(block 5 1)`,
+    `(lambda (x . y) x)`, `(flet ((5 () 1)) 1)`). `MacroCallShapes.Pieces` says what each operator's are: the interpreter asks
+    it where it expands the form or where an arm failed on it (`rawEvaluationFailure`), a row through the predicate of the
+    kind (`%eval-shaped`), and the arms of `let`, `cond`, `setq`, `setf`, `lambda` and `defun` through one of
+    `LispNames.EVAL_BINDINGS_P` ... `EVAL_DEFINED_NAME` before they evaluate a piece.
+  - **Class**: a `program-error`, but a `simple-error` (`Malformed name: X`) for the name of a global definition and a
+    `type-error` of `LIST` whose datum is the tail for dotted `case` keys and a dotted `declare` or `declaim` specifier. That
+    is SBCL 2.2.9's, except for `cond`, `restart-case`, `restart-bind`, `define-symbol-macro` and a macro lambda list that is
+    no list, a `type-error` there: they answer as their malformed neighbours do. A dotted list needs no test in `_eval`,
+    which meets the tail (`MAPCAR: The value 2 is not of type LIST`), so it marks no program (`Problem.datum`).
+  - A lambda list is variables, with lists past a keyword whose parameters have a default; a macro's holds patterns (nil among
+    them, `(&optional () b)`) and can end in a variable. Not judged deeper: `_eval`'s `lambda` parses no keyword (documented),
+    so `(lambda (&optional (5 1)) 1)` and `(lambda (&rest) 1)` are functions compiled, a `program-error` interpreted. Nor
+    are a surplus init form (`(let ((x 1 2)) x)`) and a `go` or `return-from` to nowhere (a `simple-error` everywhere).
+  - Size of the names, lambda lists and declarations, wasm raw / gzip -9 (2026-12-29): `(print (eval (read)))` 676,349 /
+    234,943 -> 677,457 / 234,928, ci-spec `eval-defun-then-call` 177,666 / 58,083 -> 176,896 / 57,801; the Workers and
+    spring-di are the same bytes. `%eval-shaped` takes the predicate's answer: handing it the predicate (`#'`) costs more.
   - **In code the user-macro walk replaces it by its signal** (`UserMacroExpander.malformedForm`, ahead of every pass that
-    walks a form by its shape), so `(defun f () (when))` compiles with a warning and `f` signals, as in SBCL. Before, the
-    first such pass failed the compile with its own text. The walk runs in a program that holds one, code or data. A
-    `function` of a wrong count and a `(setf x)` are the compilers': the walk meets the type specifier and the function
-    name spelled so.
+    walks a form by its shape), so `(defun f () (when))` compiles with a warning and `f` signals, as in SBCL; a top-level
+    `(defvar 5 1)` too, while a definer the walk consumes (`(defmacro m (5) 1)`, `(defsetf 5 6)`) fails the compile. The walk
+    runs in a program that holds one, code or data. A `function` of a wrong count and a `(setf x)` are the compilers': the
+    walk meets the type specifier and the function name spelled so.
   - **Trap: a `%program-error` of a literal string in a library definition is a compile-time warning**
     (`compiled as a call-time program-error`) in every program carrying it: the text goes through a variable.
   - Cost of this and of the stores in order ("The built-in macros"), wasm raw / gzip -9 (2026-12-25): the five Workers
@@ -722,13 +734,15 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   - In code the compilers refuse one with that text, a `quote`, a function body and a `setf` place among them
     (`JvmLispCompilerTest.compileImproperCallFormFails`). **Trap: `LispCons.rebuiltList` makes a proper list of a dotted
     original**, so a pass that walks a form by its elements leaves a dotted one as it is
-    (`CrossLambdaExitLowering.transformSpecial`): `(block nil 1 . 2)` compiled without its tail. `(defstruct s a . 1)` still does.
+    (`CrossLambdaExitLowering.transformSpecial`, `PackageResolver.resolveCaseKeys`): `(block nil 1 . 2)` compiled without its
+    tail.
   - Size, raw / gzip -9: `(print (eval (read)))` 687,564 / 237,940 -> 687,553 / 238,097, ci-spec `eval-defun-then-call` 180,547
     / 58,706 -> 180,464 / 58,638; the Workers and spring-di are the same bytes. **Trap: `eq` of two values of unknown type is
     74 B inline where numbers and characters are boxed; `(and (consp a) (eq a b))` is a `ref.eq`.** `(cdr (last x))` is 100 B, a
     function calling itself on the cdr 26.
-  - Not one answer yet: a dotted lambda list (taken by the interpreter, an `ENDP` type-error compiled) and a dotted call its
-    macro's lambda list does not match (a `program-error` in the interpreter, a type-error compiled).
+  - **A dotted call its macro's lambda list does not match is a `program-error`**: a macro takes the tail with `&rest` or a
+    dotted lambda list, past its required parameters (`MacroRow.tailAfter`, `UserMacroRows.tailAfter`, `%eval-spread` around
+    the arguments of a user row).
 - **`apply` is a catalog wrapper** (`BuiltinFunctionWrappers.applyWrapper`, `(f a &rest r)`), so
   `eval` reaches it through the registry like any name and the report says `APPLY expects at least
   2 arguments`; it also made `#'apply` compile. It refuses a last argument that is no proper list

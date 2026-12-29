@@ -85,7 +85,7 @@ public final class ClosRegistry {
 		registerExtraAncestors("SIMPLE-TYPE-ERROR", List.of("SIMPLE-CONDITION"));
 		// simple-error and simple-warning too (CLHS): each carries the format pair
 		// itself.
-		registerExtraAncestors("SIMPLE-ERROR", List.of("SIMPLE-CONDITION"));
+		registerExtraAncestors(SIMPLE_ERROR_CLASS_NAME, List.of("SIMPLE-CONDITION"));
 		registerExtraAncestors("SIMPLE-WARNING", List.of("SIMPLE-CONDITION"));
 		for (ConditionSeed seed : CONDITION_SEEDS) {
 			seedClass(seed.name(), seed.parent(), seed.slots().toArray(new String[0]));
@@ -161,6 +161,9 @@ public final class ClosRegistry {
 	 * are how the expander reports a malformed form.
 	 */
 	public static final String PROGRAM_ERROR_CLASS_NAME = "PROGRAM-ERROR";
+
+	/** The class of an error signaled by its text alone. */
+	public static final String SIMPLE_ERROR_CLASS_NAME = "SIMPLE-ERROR";
 
 	/** The condition a {@code throw} no catch takes signals. */
 	public static final String CONTROL_ERROR_CLASS_NAME = "CONTROL-ERROR";
@@ -481,7 +484,7 @@ public final class ClosRegistry {
 	 */
 	private static final List<ConditionSeed> CONDITION_SEEDS = List.of(seed("CONDITION", null),
 			seed("SERIOUS-CONDITION", "CONDITION"), seed("ERROR", "SERIOUS-CONDITION"),
-			seed("SIMPLE-ERROR", "ERROR", "FORMAT-CONTROL", "FORMAT-ARGUMENTS"),
+			seed(SIMPLE_ERROR_CLASS_NAME, "ERROR", "FORMAT-CONTROL", "FORMAT-ARGUMENTS"),
 			seed("SIMPLE-CONDITION", "CONDITION", "FORMAT-CONTROL", "FORMAT-ARGUMENTS"), seed("WARNING", "CONDITION"),
 			seed("SIMPLE-WARNING", "WARNING", "FORMAT-CONTROL", "FORMAT-ARGUMENTS"), seed("STYLE-WARNING", "WARNING"),
 			// parse-error carries the message-carrying pair because a built-in signals
@@ -782,7 +785,7 @@ public final class ClosRegistry {
 		}
 		// %-fenced like the no-applicable-method slots: a plain CAUSE would turn a
 		// user's slot of that name ambiguous in every java: program.
-		seedClass(JAVA_EXCEPTION_CLASS_NAME, "SIMPLE-ERROR", JAVA_EXCEPTION_CAUSE_SLOT);
+		seedClass(JAVA_EXCEPTION_CLASS_NAME, SIMPLE_ERROR_CLASS_NAME, JAVA_EXCEPTION_CAUSE_SLOT);
 	}
 
 	/**

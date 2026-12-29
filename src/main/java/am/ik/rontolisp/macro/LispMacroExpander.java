@@ -23843,6 +23843,7 @@ public final class LispMacroExpander {
 	public static List<LispVal> expandDefstruct(LispCons cons, java.util.Map<String, Integer> structAccessors,
 			@org.jspecify.annotations.Nullable ClosRegistry closRegistry,
 			java.util.function.@org.jspecify.annotations.Nullable BinaryOperator<String> spelling, boolean checked) {
+		requireProperList(cons);
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException(LispNames.DEFSTRUCT + " expects a struct name: " + cons.print());

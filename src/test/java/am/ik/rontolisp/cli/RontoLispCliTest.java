@@ -2003,13 +2003,13 @@ class RontoLispCliTest {
 		}
 		Case[] cases = { new Case("""
 				(defun g (x)
-				  (lambda (a 2)
-				    a))
+				  (lambda (a)
+				    a . 2))
 				(print (g 1))
 				""", "bad.lisp:2:3:"), new Case("""
 				(print (funcall (lambda (x)
-				                  (lambda (a 2)
-				                    a))
+				                  (lambda (a)
+				                    a . 2))
 				                1))
 				""", "bad.lisp:2:19:"), new Case("""
 				(handler-case
@@ -2055,8 +2055,8 @@ class RontoLispCliTest {
 			Path file = this.tempDir.resolve("bad.lisp");
 			Files.writeString(file, """
 					(defun g (x)
-					  (lambda (a 2)
-					    a))
+					  (lambda (a)
+					    a . 2))
 					%s
 					(print (g 1))
 					""".formatted(testCase.trigger()));
@@ -2087,8 +2087,8 @@ class RontoLispCliTest {
 				  (:use :cl))
 				(in-package :probe)
 				(defun g (x)
-				  (lambda (a 2)
-				    (list a *package* (helper x))))
+				  (lambda (a)
+				    (list a *package* (helper x)) . 2))
 				(defun helper (x) x)
 				(print (g 1))
 				""");
@@ -2111,8 +2111,8 @@ class RontoLispCliTest {
 				(defun dbl (x) (* x 2))
 				(defun g (xs)
 				  (let ((f #'dbl))
-				    (lambda (a 2)
-				      (mapcar f xs))))
+				    (lambda (a)
+				      (mapcar f xs) . 2)))
 				(print (g '(1 2)))
 				""");
 		for (String output : new String[] { "Bad.class", "bad.wasm" }) {
@@ -2158,7 +2158,7 @@ class RontoLispCliTest {
 		// The table holds the whole program's conses alive; a scope left open on a failed
 		// compile would keep them for the life of the thread.
 		Path file = this.tempDir.resolve("bad.lisp");
-		Files.writeString(file, "(defun g (x) (lambda (a 2) a))\n");
+		Files.writeString(file, "(defun g (x) (lambda (a) a . 2))\n");
 		assertThatThrownBy(() -> runCli("", file.toString(), "-o", this.tempDir.resolve("Bad.class").toString()))
 			.isInstanceOf(LispCompileException.class);
 		assertThat(SourceProvenance.isRecording()).isFalse();
