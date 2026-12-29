@@ -1,5 +1,8 @@
 package am.ik.rontolisp.eval;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -7,6 +10,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.reader.LispReader;
 
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +65,21 @@ class FormMemoTest {
 		}
 		assertThat(memo.size()).isEqualTo(1);
 		assertThat(memo.get(kept)).isEqualTo("kept");
+		// So does a lambda expression the interpreter evaluated.
+		LispEvaluator evaluator = new LispEvaluator(new PrintStream(OutputStream.nullOutputStream()));
+		WeakReference<LispVal> evaluated = evaluated(evaluator, "(lambda (x) (list x))");
+		evaluated(evaluator, "(list 1)"); // the thread holds on to the last form it ran
+		for (int attempt = 0; attempt < 200 && evaluated.get() != null; attempt++) {
+			System.gc();
+			Thread.sleep(10);
+		}
+		assertThat(evaluated.get()).isNull();
+	}
+
+	private static WeakReference<LispVal> evaluated(LispEvaluator evaluator, String program) {
+		LispVal form = LispReader.readAllFromString(program).getFirst();
+		evaluator.eval(form);
+		return new WeakReference<>(form);
 	}
 
 }

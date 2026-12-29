@@ -67,8 +67,10 @@ every `defmethod`, a blast radius its share does not pay for.
 
 ## The memos (`eval/FormMemo`, since 2026-11-05)
 Every per-site memo (built-in and user macro expansions, compiler macros, `load-time-value`,
-lambda tails, `java:` sites) is a `FormMemo`: an identity table holding its form WEAKLY, so an
-entry lives exactly as long as its form can be evaluated again. A read takes no lock (a writer
+lambda tails, `java:` sites, the `await` placement check) is a `FormMemo`: an identity table holding
+its form WEAKLY, so an entry lives exactly as long as its form can be evaluated again. A strong one
+is a leak: with the placement check's an identity set, `eval` of 3 million fresh `lambda` calls ran
+out of a 700 MB heap (2026-12-29). A read takes no lock (a writer
 publishes with release semantics). Until then they were `IdentityHashMap`s under a monitor,
 bounded at 20,000 entries (the guard against a program `eval`ing fresh forms forever), and past
 the bound every site expanded at every evaluation. coalton's load reaches 558,000 built-in sites:

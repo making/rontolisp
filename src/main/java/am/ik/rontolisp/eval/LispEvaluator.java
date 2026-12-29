@@ -269,10 +269,9 @@ public final class LispEvaluator {
 	// from then on it keeps the %print-cased leaf (ensurePrintObjectRuntimeLoaded).
 	private boolean printObjectRuntimeControls;
 
-	// Forms already verified against the rontolisp:await placement rules, by identity:
-	// a lambda form evaluated repeatedly (a closure created in a loop) is walked once.
-	private final java.util.Set<LispVal> awaitCheckedForms = java.util.Collections
-		.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+	// Forms already verified against the rontolisp:await placement rules: a lambda form
+	// evaluated repeatedly (a closure created in a loop) is walked once.
+	private final FormMemo<Boolean> awaitCheckedForms = new FormMemo<>();
 
 	// Runs the shared rontolisp:await placement check once per form identity: await is
 	// legal only inside async-defun/async-lambda bodies and at top level, so a plain
@@ -282,9 +281,10 @@ public final class LispEvaluator {
 	// in async context, so evaluating the bare thunk as a lambda form later (which is
 	// how %async-run receives it) must not re-check it as a plain lambda.
 	private void checkAwaitPlacement(LispCons cons) {
-		if (!this.awaitCheckedForms.add(cons)) {
+		if (this.awaitCheckedForms.get(cons) != null) {
 			return;
 		}
+		this.awaitCheckedForms.put(cons, Boolean.TRUE);
 		try {
 			am.ik.rontolisp.macro.LispAsync.check(cons, false);
 		}
@@ -306,7 +306,7 @@ public final class LispEvaluator {
 			}
 			if (LispNames.ASYNC_RUN_QUALIFIED.equals(sym.name()) && parts.size() == 2
 					&& parts.get(1) instanceof LispCons thunk) {
-				this.awaitCheckedForms.add(thunk);
+				this.awaitCheckedForms.put(thunk, Boolean.TRUE);
 			}
 		}
 		for (LispVal part : parts) {
