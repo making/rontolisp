@@ -31746,9 +31746,10 @@ public final class LispMacroExpander {
 	 * {@code prog}/{@code prog*}) are lowered one step first and the expansion is walked;
 	 * every other known form is walked structurally so the compilers' optimized shapes
 	 * survive.</li>
-	 * <li>Definition bodies that do not see the lexical environment ({@code defmacro},
-	 * {@code macrolet} definitions) and the class-family definitions
-	 * ({@code defclass}/{@code defstruct}/{@code defgeneric}) are kept verbatim.</li>
+	 * <li>Definition bodies that do not see the lexical environment ({@code macrolet}
+	 * definitions, {@code deftype}) are kept verbatim. An expander's ({@code defmacro})
+	 * does ({@link ExpanderDefinition}), and of a {@code defclass}, a {@code defstruct}
+	 * or a {@code defgeneric} the forms it evaluates do.</li>
 	 * </ul>
 	 *
 	 * The global {@code define-symbol-macro} runs the SAME walk over the forms that
@@ -31919,6 +31920,27 @@ public final class LispMacroExpander {
 		return LispCons.rebuiltList(cons, out);
 	}
 
+	/** A {@code defgeneric}: a {@code :method} option is a {@code defmethod}'s tail. */
+	private static LispVal substituteSymbolMacroGeneric(LispCons cons, List<LispVal> parts,
+			java.util.Map<String, LispVal> macros) {
+		List<LispVal> out = new ArrayList<>(parts);
+		for (int i = 3; i < parts.size(); i++) {
+			if (parts.get(i) instanceof LispCons option && option.isProperList()
+					&& option.car() instanceof LispSymbol key && ":METHOD".equals(key.name())) {
+				List<LispVal> method = option.toList();
+				int lambdaList = 1;
+				while (lambdaList < method.size()
+						&& !(method.get(lambdaList) instanceof LispCons || method.get(lambdaList) instanceof LispNil)) {
+					lambdaList++;
+				}
+				if (lambdaList < method.size()) {
+					out.set(i, substituteSymbolMacroLambdaLike(method, lambdaList, macros));
+				}
+			}
+		}
+		return LispCons.rebuiltList(cons, out);
+	}
+
 	private static LispVal substituteSymbolMacros(LispVal form, java.util.Map<String, LispVal> macros) {
 		if (macros.isEmpty()) {
 			return form;
@@ -31945,18 +31967,23 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		switch (head.name()) {
 			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DECLAIM, LispNames.GO,
-					LispNames.DEFMACRO, LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE,
-					LispNames.DEFGENERIC, LispNames.DEFTYPE, LispNames.DEFSETF, LispNames.DEFINE_SETF_EXPANDER,
-					LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFINE_MODIFY_MACRO: {
+					LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE, LispNames.DEFTYPE: {
 				// Data-only shapes, and definition bodies that do not see the lexical
 				// environment: kept verbatim.
 				return form;
+			}
+			case LispNames.DEFMACRO, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_COMPILER_MACRO,
+					LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF: {
+				return substituteSymbolMacroExpander(cons, macros);
 			}
 			case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION: {
 				return substituteSymbolMacroClass(cons, parts, macros);
 			}
 			case LispNames.DEFSTRUCT: {
 				return substituteSymbolMacroStruct(cons, parts, macros);
+			}
+			case LispNames.DEFGENERIC: {
+				return substituteSymbolMacroGeneric(cons, parts, macros);
 			}
 			case LispNames.LET: {
 				return substituteSymbolMacroLet(parts, macros, false);
@@ -32196,18 +32223,17 @@ public final class LispMacroExpander {
 				return listToCons(out);
 			}
 			case LispNames.DESTRUCTURING_BIND: {
-				// (destructuring-bind pattern form body...): every symbol in the pattern
-				// is a binding (defaults inside &optional/&key specs stay unwalked --
-				// conservative).
+				// (destructuring-bind lambda-list form body...): the variables shadow the
+				// macros in the defaults and the body.
 				if (parts.size() < 3) {
 					return form;
 				}
 				java.util.Set<String> names = new java.util.HashSet<>();
-				collectPatternNames(parts.get(1), names);
+				LambdaLists.collectDestructured(parts.get(1), names);
 				java.util.Map<String, LispVal> inner = symbolMacrosWithoutAll(macros, names);
 				List<LispVal> out = new java.util.ArrayList<>(parts.size());
 				out.add(parts.get(0));
-				out.add(parts.get(1));
+				out.add(LambdaLists.mapDefaults(parts.get(1), true, value -> substituteSymbolMacros(value, inner)));
 				out.add(substituteSymbolMacros(parts.get(2), macros));
 				for (int i = 3; i < parts.size(); i++) {
 					out.add(substituteSymbolMacros(parts.get(i), inner));
@@ -32423,6 +32449,19 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Substitutes the definition of an expander ({@link ExpanderDefinition}): what it
+	 * binds shadows the macros in the defaults and the body.
+	 */
+	private static LispVal substituteSymbolMacroExpander(LispCons cons, java.util.Map<String, LispVal> macros) {
+		ExpanderDefinition definition = ExpanderDefinition.of(cons);
+		if (definition == null) {
+			return cons;
+		}
+		java.util.Map<String, LispVal> inner = symbolMacrosWithoutAll(macros, definition.variables());
+		return definition.mapCode(form -> substituteSymbolMacros(form, inner));
+	}
+
+	/**
 	 * Substitutes an {@code flet}/{@code labels} form: definition names live in the
 	 * function namespace (no variable shadowing); each definition body sees the macros
 	 * minus its own lambda-list names, the main body sees them all.
@@ -32446,8 +32485,8 @@ public final class LispMacroExpander {
 	/**
 	 * Substitutes {@code handler-case}/{@code restart-case} clauses: the protected form
 	 * is walked in the outer scope; each clause's first element (condition type / restart
-	 * name) and lambda list are data, and the clause body sees the macros minus the
-	 * lambda-list names.
+	 * name) is data, and the defaults of its lambda list and its body see the macros
+	 * minus the lambda-list names.
 	 */
 	private static LispVal substituteSymbolMacroHandlerClauses(List<LispVal> parts,
 			java.util.Map<String, LispVal> macros) {
@@ -32463,7 +32502,8 @@ public final class LispMacroExpander {
 				java.util.Set<String> names = new java.util.HashSet<>();
 				collectLambdaListNames(clauseParts.get(1), names);
 				java.util.Map<String, LispVal> inner = symbolMacrosWithoutAll(macros, names);
-				out.add(substituteSymbolMacroTail(clauseParts, 2, inner, clauseParts.get(1)));
+				out.add(substituteSymbolMacroTail(clauseParts, 2, inner, LambdaLists.mapDefaults(clauseParts.get(1),
+						false, value -> substituteSymbolMacros(value, inner))));
 			}
 			else {
 				out.add(parts.get(i));
@@ -32529,21 +32569,6 @@ public final class LispMacroExpander {
 					names.add(suppliedP.name());
 				}
 			}
-		}
-	}
-
-	/**
-	 * Collects every symbol of a destructuring pattern (lambda-list keywords excluded) --
-	 * conservative: a nested spec's default expression symbols are collected as names
-	 * too, which can only over-shadow, never mis-substitute.
-	 */
-	public static void collectPatternNames(LispVal pattern, java.util.Set<String> names) {
-		while (pattern instanceof LispCons cons) {
-			collectPatternNames(cons.car(), names);
-			pattern = cons.cdr();
-		}
-		if (pattern instanceof LispSymbol sym && !sym.isLambdaListKeyword()) {
-			names.add(sym.name());
 		}
 	}
 
@@ -55574,6 +55599,10 @@ public final class LispMacroExpander {
 						}
 					});
 				case LispNames.RESTART_CASE -> optionsOfLocal(form, parts);
+				// What the interpreter runs holds one here; the walk ahead of a compiler
+				// took it.
+				case LispNames.DEFMACRO -> ExpanderDefinition.of(form) instanceof ExpanderDefinition definition
+						? inheriting(form, definition.mapCode(this::walk)) : form;
 				default -> parts.size() > 1 && uiopModification(form) instanceof LispCons modification
 						&& isLocalPlace(parts.get(1)) ? walk(expandModify(modification)) : null;
 			};

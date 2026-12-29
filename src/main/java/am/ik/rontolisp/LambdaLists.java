@@ -261,6 +261,36 @@ public final class LambdaLists {
 	}
 
 	/**
+	 * Collects the variables a {@code destructuring-bind}'s or a macro's lambda list
+	 * binds, those of its nested patterns and its dotted tail among them.
+	 * @param lambdaList the lambda list
+	 * @param variables receives the names
+	 */
+	public static void collectDestructured(LispVal lambdaList, Set<String> variables) {
+		boolean defaults = false;
+		LispVal cell = lambdaList;
+		for (; cell instanceof LispCons c; cell = c.cdr()) {
+			if (c.car() instanceof LispSymbol keyword && keyword.isLambdaListKeyword()) {
+				defaults = LispNames.LAMBDA_OPTIONAL.equals(keyword.name())
+						|| LispNames.LAMBDA_KEY.equals(keyword.name()) || LispNames.LAMBDA_AUX.equals(keyword.name());
+			}
+			else if (defaults && c.car() instanceof LispCons entry) {
+				// (variable default supplied-p)
+				collectDestructured(entry.car(), variables);
+				if (entry.cdr() instanceof LispCons value && value.cdr() instanceof LispCons supplied) {
+					collectDestructured(supplied.car(), variables);
+				}
+			}
+			else {
+				collectDestructured(c.car(), variables);
+			}
+		}
+		if (cell instanceof LispSymbol variable) {
+			variables.add(variable.name());
+		}
+	}
+
+	/**
 	 * Parses the lambda list and desugars every extension into the interpreter's native
 	 * "required + rest" shape, wrapping the body in a {@code let*} prologue when needed.
 	 * A plain parameter list is returned unchanged (no wrapping).
