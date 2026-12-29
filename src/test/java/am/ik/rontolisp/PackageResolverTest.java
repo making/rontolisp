@@ -846,6 +846,7 @@ class PackageResolverTest {
 		assertThat(resolve(resolver, "(foo)")).isEqualTo("(FOO)");
 		assertThat(resolve(resolver, "(use-package :mypkg)")).isEqualTo("T");
 		assertThat(resolve(resolver, "(foo)")).isEqualTo("(MYPKG:FOO)");
+		assertThat(resolve(resolver, "(cl-user::foo cl-user::bar)")).isEqualTo("(MYPKG:FOO BAR)");
 		// An internal symbol stays invisible: only externals are inherited.
 		assertThat(resolve(resolver, "(bar)")).isEqualTo("(BAR)");
 		// A shadowed one gives way to the package's own, until that is uninterned.
@@ -854,6 +855,51 @@ class PackageResolverTest {
 		assertThat(resolve(resolver, "(unintern 'foo)")).isEqualTo("T");
 		assertThat(resolve(resolver, "(foo)")).isEqualTo("(MYPKG:FOO)");
 		assertThat(resolve(resolver, "(unintern 'foo)")).isEqualTo("NIL");
+	}
+
+	@Test
+	void aGrayStreamNameIsTheProtocolsInAClUserThatDefinesNoneOfItsOwn() {
+		// SBCL's cl-user uses sb-gray: a program that spells one of the names there, as a
+		// symbol or as find-symbol's string, has it use the package.
+		String use = "(USE-PACKAGE '(\"SB-GRAY\") \"CL-USER\")";
+		assertThat(grayDirectives("(defclass s (fundamental-stream) ())")).containsExactly(use);
+		assertThat(grayDirectives("(progn (print (find-symbol \"STREAM-LISTEN\")))")).containsExactly(use);
+		assertThat(grayDirectives("(in-package :rontolisp) (list 'cl-user::stream-listen)")).containsExactly(use);
+		// None of these is cl-user's symbol, and what a defpackage spells is a string.
+		assertThat(grayDirectives("""
+				(defpackage :p (:use :cl) (:export stream-listen))
+				(list 'rontolisp:stream-listen :stream-listen '#:stream-listen '|stream-listen| "stream-listen")
+				(in-package :p)
+				(defun stream-listen (x) x)
+				""")).isEmpty();
+		// A name the program defines is its own, wherever the definition stands.
+		String own = """
+				(defun f (x) (stream-listen x))
+				(let ((n 0)) (defun stream-listen (x) (incf n x)))
+				(defstruct (fundamental-stream (:constructor s)) x)
+				""";
+		assertThat(grayDirectives(own)).isEmpty();
+		assertThat(grayDirectives(own + "(defmethod stream-terpri ((s fundamental-stream)) nil)")).containsExactly(use,
+				"(SHADOW '(\"FUNDAMENTAL-STREAM\" \"STREAM-LISTEN\") \"CL-USER\")");
+		// Asked of one form at a time, the forms read ahead count.
+		PackageResolver resolver = new PackageResolver();
+		resolver.useGrayNames(LispReader.readAllFromString(own));
+		assertThat(resolver.useGrayNames(LispReader.readAllFromString("(stream-listen 1)"))).isEmpty();
+		assertThat(resolve(resolver, "(stream-listen 1)")).isEqualTo("(STREAM-LISTEN 1)");
+		resolver.useGrayNames(LispReader.readAllFromString("(stream-terpri s)"));
+		assertThat(resolve(resolver, "(list (stream-terpri s) (cl-user::stream-terpri s) (sb-gray:stream-terpri s))"))
+			.isEqualTo("(LIST (RONTOLISP:STREAM-TERPRI S) (RONTOLISP:STREAM-TERPRI S) (RONTOLISP:STREAM-TERPRI S))");
+		assertThat(resolve(resolver, "(list (stream-listen 1) '|stream-terpri|)"))
+			.isEqualTo("(LIST (STREAM-LISTEN 1) '|stream-terpri|)");
+		assertThat(PackageResolver.mentionsGrayName("(my-stream s) stream- (stream-listens s)")).isFalse();
+		assertThat(PackageResolver.mentionsGrayName("(foo rontolisp:Stream-Listen)")).isTrue();
+	}
+
+	private static List<String> grayDirectives(String src) {
+		return new PackageResolver().useGrayNames(LispReader.readAllFromString(src))
+			.stream()
+			.map(LispVal::print)
+			.toList();
 	}
 
 	@Test

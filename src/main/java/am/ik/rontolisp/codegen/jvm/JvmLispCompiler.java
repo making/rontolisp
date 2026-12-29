@@ -4573,7 +4573,8 @@ public final class JvmLispCompiler implements LispCompiler {
 						readBaseGlobal == null ? null
 								: new JvmReadRuntimeBuilder.ReadBaseVar(readBaseGlobal, readBaseLocal,
 										readBaseLocal == null ? null : Objects.requireNonNull(dynVarRuntime).dget()),
-						JvmTailBounce.Callee.of(readHome), readHome == null ? ownSpellingRef : null,
+						JvmTailBounce.Callee.of(readHome), packageResolver.clUserIsPristine(),
+						readHome == null ? ownSpellingRef : null,
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
 						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), usesComplex,
 						mainCtx.closRegistry.hasBarredSlot())

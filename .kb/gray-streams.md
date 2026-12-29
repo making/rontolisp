@@ -5,6 +5,8 @@ Lisp in `src/main/resources/am/ik/rontolisp/eval/gray.lisp`, served by
 `eval/GrayStreamsLibrary`; backend-free expansion output, no codegen.
 
 ## Protocol
+- `cl-user` reads the protocol's names without a qualifier, and `sb-gray` is a package of them
+  ([packages.md](packages.md), "The Gray stream names in cl-user").
 - Classes as sb-gray: `rontolisp:fundamental-stream`, the direction and element classes, and the
   four leaves (one direction + one element class each). The trivial-gray-streams shim mirrors all
   nine. Pin: `GrayStreamCallFixture.FUNCTION_VALUE_PROGRAM` (`gfv-bits`, `subtypep`) in the three

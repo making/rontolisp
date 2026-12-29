@@ -63,13 +63,30 @@ public final class ImplementationNameRead {
 
 	/**
 	 * Reads a whole program whose macros are not expanded yet, as {@link #readAhead}
-	 * reads each form.
+	 * reads each form. What {@code cl-user} comes to use for the names the program spells
+	 * there goes in front of its own forms as directives, which every resolver after this
+	 * one follows ({@link PackageResolver#useGrayNames}).
 	 * @param program the top-level forms
 	 * @return the program, the same list when every token of it stays
 	 */
 	public static List<LispVal> readAhead(List<LispVal> program) {
 		ImplementationNameRead read = new ImplementationNameRead();
-		return read.read(program, read::readAhead);
+		return read.read(withGrayUse(program), read::readAhead);
+	}
+
+	private static List<LispVal> withGrayUse(List<LispVal> program) {
+		List<LispVal> directives = new PackageResolver().useGrayNames(program);
+		if (directives.isEmpty()) {
+			return program;
+		}
+		LispVal head = AsdfRuntimeLibrary.programHead(program);
+		int at = 0;
+		while (program.get(at) != head) {
+			at++;
+		}
+		List<LispVal> out = new ArrayList<>(program);
+		out.addAll(at, directives);
+		return out;
 	}
 
 	private List<LispVal> read(List<LispVal> program, UnaryOperator<LispVal> reading) {
