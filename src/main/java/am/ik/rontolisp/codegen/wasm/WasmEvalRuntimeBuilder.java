@@ -2037,11 +2037,10 @@ final class WasmEvalRuntimeBuilder {
 	 *
 	 * <p>
 	 * For a symbol place it mutates the lexical or global binding (creating a global
-	 * binding if none exists). For an accessor place it mutates the appropriate cons
-	 * cell: {@code (car x)}/{@code (first x)} and the {@code c[ad]+r} compositions set
-	 * the car/cdr of the resolved target; {@code (cdr x)} sets the cdr; {@code (nth n x)}
-	 * and {@code (second/third/fourth x)} walk the list and set the car. Unsupported
-	 * places are a no-op. Always returns {@code value}.
+	 * binding if none exists). Every other place is the run-time place rows': the form
+	 * they answer for it is evaluated ({@code (rplaca x v)} and its like, as the
+	 * interpreter's {@code setf} makes them, so what it walks reports as there does). A
+	 * place no row answers is a no-op. Always returns {@code value}.
 	 * @param off the string-table offsets of the accessor symbols
 	 * @return the encoded function body
 	 */
@@ -2050,15 +2049,15 @@ final class WasmEvalRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 
 		// params: 0 = PLACE, 1 = VALUE, 2 = ENV
-		// ref locals: 3..5, i32 locals: 6..10
+		// ref locals: 3..5, i32 locals: 6..7
 		w.write(2);
 		w.write(3);
 		w.writeRefType(true, Type.EQ);
-		w.write(5);
+		w.write(2);
 		w.write(Type.I32);
 
 		final int PLACE = 0, VALUE = 1, ENV = 2, OP = 3, ARGS = 4, TARGET = 5;
-		final int OFF = 6, LEN = 7, IDX = 8, FIELD = 9, CH = 10;
+		final int OFF = 6, FIELD = 7;
 
 		// Where the arms branch to, counted from outside every other block.
 		final int STORE = 0; // the car or the cdr (FIELD) of the cons in TARGET
@@ -2140,65 +2139,27 @@ final class WasmEvalRuntimeBuilder {
 		emitCdrOf(w, PLACE);
 		setLocal(w, ARGS);
 
-		// nth, first ... tenth: the car after IDX cdrs. A list too short for nth has
-		// nothing stored in it (CH); one too short for the others traps.
-		w.write(Instruction.BLOCK, 0x40);
-		for (int i = 0; i < POSITIONS.size(); i++) {
-			if (i > 0) {
-				i32(w, i);
-				setLocal(w, IDX);
-			}
-			emitBranchIfOperator(w, OFF, off.of(POSITIONS.get(i)), 0);
-		}
-		openSpecial(w, OFF, off.of(LispNames.NTH));
-		emitEvalCar(w, ARGS, ENV);
-		WasmEmitHelper.castI31GetS(w);
-		setLocal(w, IDX);
-		emitAdvance(w, ARGS);
-		i32(w, 1);
-		setLocal(w, CH);
-		w.write(Instruction.BR, 1);
-		w.write(Instruction.END);
-
-		// car/cdr and c[ad]+r compositions
-		w.write(Instruction.BLOCK, 0x40); // it is none
-		emitUnlessCarCdrBranch(w, OP, LEN, IDX, CH, 0);
-		emitEvalCar(w, ARGS, ENV);
-		setLocal(w, TARGET);
-		emitCarCdrs(w, OP, LEN, IDX, TARGET, 2);
-		strByteAt(w, OP, () -> i32(w, 1));
-		i32(w, 'D');
-		w.write(Instruction.I32_EQ);
-		setLocal(w, FIELD);
-		w.write(Instruction.BR, STORE + 2);
-		w.write(Instruction.END);
-
-		// A place with no arm above: the run-time expansion, when the program spelled one
-		// a form can reach, answers the form that stores it; then the expansion of a
-		// macro call, and the place's (setf name) function, when the program defines one.
+		// The run-time expansion, when the program spelled one a form can reach, answers
+		// the form that stores it; then the expansion of a macro call, and the place's
+		// (setf name) function, when the program defines one.
 		if (hooks.carries(LispNames.EVAL_PLACE_EXPANSION)) {
 			hooks.emitCall(w, LispNames.EVAL_PLACE_EXPANSION, OP, ARGS, VALUE);
-			w.write(Instruction.BR_ON_NON_NULL, EVAL + 1);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL);
 		}
 		if (hooks.carries(LispNames.EVAL_MACRO_PLACE)) {
 			hooks.emitCall(w, LispNames.EVAL_MACRO_PLACE, PLACE, VALUE, ENV);
-			w.write(Instruction.BR_ON_NON_NULL, EVAL + 1);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL);
 		}
 		if (hooks.carries(LispNames.EVAL_LOCAL_SETF_FORM)) {
 			hooks.emitCall(w, LispNames.EVAL_LOCAL_SETF_FORM, OP, ARGS, VALUE, ENV);
-			w.write(Instruction.BR_ON_NON_NULL, EVAL + 1);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL);
 		}
 		else if (hooks.carries(LispNames.EVAL_SETF_FORM)) {
 			hooks.emitCall(w, LispNames.EVAL_SETF_FORM, OP, ARGS, VALUE);
-			w.write(Instruction.BR_ON_NON_NULL, EVAL + 1);
+			w.write(Instruction.BR_ON_NON_NULL, EVAL);
 		}
 		getLocal(w, VALUE);
 		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		emitEvalCar(w, ARGS, ENV);
-		setLocal(w, TARGET);
-		emitWalkCdrs(w, TARGET, IDX, CH);
-
 		w.write(Instruction.END); // STORE
 		getLocal(w, TARGET);
 		refTest(w, WasmLispCompiler.TYPE_CONS);
@@ -2233,11 +2194,6 @@ final class WasmEvalRuntimeBuilder {
 		return body.toByteArray();
 	}
 
-	/** The accessors of an element at a fixed place, from the first. */
-	private static final List<String> POSITIONS = List.of(LispNames.FIRST, LispNames.SECOND, LispNames.THIRD,
-			LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH, LispNames.SEVENTH, LispNames.EIGHTH, LispNames.NINTH,
-			LispNames.TENTH);
-
 	/** Stores in the place that is the cdr of a symbol macro's binding. */
 	private static void emitStoreExpansionReturn(WasmWriter w, int bindingSlot, int valueSlot, int envSlot) {
 		emitCdrOf(w, bindingSlot);
@@ -2245,32 +2201,6 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, envSlot);
 		w.write(Instruction.RETURN_CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STORE);
-	}
-
-	/**
-	 * Replaces {@code targetSlot} with its cdr {@code idxSlot} times. A list that ends
-	 * before leaves nil there where {@code lenientSlot} is not 0.
-	 */
-	private static void emitWalkCdrs(WasmWriter w, int targetSlot, int idxSlot, int lenientSlot) {
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, idxSlot);
-		i32(w, 0);
-		w.write(Instruction.I32_LE_S);
-		w.write(Instruction.BR_IF, 1);
-		getLocal(w, targetSlot);
-		w.write(Instruction.REF_IS_NULL);
-		getLocal(w, lenientSlot);
-		w.write(Instruction.I32_AND);
-		w.write(Instruction.BR_IF, 1);
-		emitAdvance(w, targetSlot);
-		getLocal(w, idxSlot);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, idxSlot);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
 	}
 
 }

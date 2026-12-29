@@ -212,11 +212,25 @@ stubs to hold fixed function indices, JVM needs none.
 
 **An arm of wasm's `_eval` or `_store` ends in an exit they share, not in a return of its own** (2026-12-28): nil, a form
 evaluated in the tail (`return_call`, no stack), a sequence, the application, the form itself, the malformed report; in
-`_store` the car or the cdr of a cons, the form that stores, no place. What they ask of the macro table they call by
+`_store` the binding of a symbol (its only arm), the form that stores, no place. What they ask of the macro table they call by
 index (`EvalHooks`; `HOOK_PARAMS` states the counts), so no name of `EvalMacroRows.ENTRIES` has a registry row on wasm. A
 program that only asks for the mirror gets the store of a variable and a lookup that takes every name for a symbol: only an
 evaluated form can bind anything else (`_set_symbol_function`, `_fmakunbound` and `progv` check). Bodies in B, `hello-ningle`:
 `_eval` 2,666 -> 1,655, `_store` 1,181 -> 599; `(print (eval (read)))` 3,698 -> 2,267 and 1,481 -> 756.
+
+**A cons place in an evaluated `setf` signals as the interpreter does** (2026-12-29; ci-spec
+`eval-store-in-a-cons-place-signals-what-it-walks`; SBCL 2.2.9 has the same condition and datum, its own report text and
+`UNSIGNED-BYTE` for `nthcdr`'s index). `_store` has no arm for `car`, `cdr`, `nth`, `first`..`tenth` or `c[ad]+r`: their
+place rows answer `(rplaca/rplacd target 'value)` as the interpreter's `setf` expansion makes them (`%EVAL-STORE-CAR`,
+`%EVAL-STORE-CDR`, `%EVAL-STORE-AT`, through `%EVAL-CONS-FORM-CAR`/`-CDR` for a `c[ad]+r` chain), so the compiled `rplaca`,
+`rplacd`, `car`, `cdr` and `nthcdr` report a target that is no cons or list: `RPLACA: The value NIL is not of type CONS`,
+`NTHCDR: The value 5 is not of type LIST`, `CDR: The value 2 is not of type LIST`. Before, nothing was stored or the
+backends trapped in a cast. The rows come only where a form stores in one (`STORED_PLACES`, a composition through its
+spelled name or `%EVAL-CAR-CDR-PLACE` where the name is not spelled / forms are read). Size, wasm raw / gzip -9:
+`hello-ningle` 533,400 / 266,909 -> 532,981 / 266,679; `(print (eval (read)))` 678,666 / 235,379 -> 680,176 / 235,910 and
+at `--optimize=size` 337,076 / 179,002 -> 337,406 / 179,292 (the rows and the composition recognizer; `_store` loses about
+1 KB of JVM bytecode); `hello-clack`, `httpbin-worker`, `spring-di` the same bytes. Of ten ci-spec cases that evaluate, six are
+smaller and four larger (40 to 1,198 B raw, -59 to +246 B gzip).
 
 With the lookup of a `(setf name)` function and the arms of `list` and `+ - * /` gone (below), raw / gzip -9:
 
