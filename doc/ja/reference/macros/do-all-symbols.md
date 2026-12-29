@@ -9,7 +9,8 @@
 nil)。各シンボルは1回だけ訪れ、コードが綴る形である -- 対象宇宙は
 [`find-all-symbols`](../functions/find-all-symbols.md)
 の探索と同一である。本体の `return`
-は他の反復マクロ同様に全体を抜け、result を飛ばす。
+は他の反復マクロ同様に全体を抜け、result を飛ばす。本体のタグとそこへの `go` は
+`do` の本体と同じく暗黙の `tagbody` として働きます。
 
 ```lisp
 (let ((n 0))

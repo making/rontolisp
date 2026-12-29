@@ -131,13 +131,13 @@ A nil (or omitted) stream designates the CURRENT standard stream, which may hold
   for an INSTANCE lazy-load gray.lisp and apply the helper; fallbacks re-enter the wraps, one hop.
   `read-sequence`/`write-sequence`/`write-char` are macro expansions, intercepted at `evalCons`:
   args evaluate once, a non-instance re-enters the expansion with values QUOTED in place.
-- **A class lookup of a Gray base class name loads gray.lisp**: `ClosRegistry.classMissLoader`,
-  consulted by `findClass` on a miss (`GrayStreamsLibrary.namesBaseClass`, by MEMBER, so an
-  unqualified `fundamental-stream` resolves as on the compile paths). One seam for every use of the
+- **A class lookup of a Gray base class name loads gray.lisp**: `ClosRegistry.classMissLoader`
+  (`.kb/clos.md`), by `GrayStreamsLibrary.namesBaseClass`, by MEMBER, so an unqualified
+  `fundamental-stream` resolves as on the compile paths. One seam for every use of the
   name: `find-class`, `subtypep`/`typep` specifiers, `make-instance`, a `defclass` superclass, a
   method specializer -- a name used as DATA first otherwise answers NIL / "unknown class". A stream
   test is no trigger: `streamInstanceTags` reads `descendantTags`. Pin:
-  `GrayBaseClassNamedFirstFixture` (one program per first use).
+  `LibraryTypeNamedFirstFixture` (one program per first use).
 
 ## `warn` writes to a Gray `*error-output*`
 `warn` has no stream argument for either seam to see: `%warn` writes to the CURRENT
@@ -435,7 +435,7 @@ backends through the clojure-http corpus.
   the two `LackEcosystem*E2eTest` classes.
 
 ## Tests
-- `LispEvaluatorTest#gray*`, `#unreadChar*`, `#evalFlexiStream*`, `#aGrayBaseClassNamedFirstIsKnown`
+- `LispEvaluatorTest#gray*`, `#unreadChar*`, `#evalFlexiStream*`, `#aLibraryTypeNamedFirstIsKnown`
   (twins in the two compiler suites).
 - `JvmLispCompilerTest#compileAndRunGray*` + `#compileAndRunUnreadChar*`,
   `#grayRewriteLeavesASlotNamedAfterAStreamBuiltinAlone`.

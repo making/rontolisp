@@ -355,6 +355,20 @@ public final class AsdfRuntimeLibrary {
 	}
 
 	/**
+	 * Whether the runtime defines a class or a condition of this name: {@code asdf}'s, or
+	 * an internal of a sub-package it spells ({@code asdf/bundle::link-op}).
+	 * @param name the canonical qualified name being looked up
+	 * @return {@code true} when the runtime defines the class
+	 */
+	static boolean definesClass(String name) {
+		if (!name.startsWith(LispNames.ASDF_PKG)) {
+			return false;
+		}
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		return qn != null && AsdfExports.isAsdfFamily(qn.pkg()) && definitions().classes().contains(qn.member());
+	}
+
+	/**
 	 * Whether {@code form} mentions an ASDF class name or a generic -- the trigger for
 	 * the interpreter to seed the runtime before a {@code defmethod} specializer /
 	 * {@code typep} / {@code typecase} / {@code make-instance} resolves one.

@@ -13027,10 +13027,10 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
-	void aGrayBaseClassNamedFirstIsKnown() throws Exception {
-		// The wasm twin of LispEvaluatorTest#aGrayBaseClassNamedFirstIsKnown, Preview 1
+	void aLibraryTypeNamedFirstIsKnown() throws Exception {
+		// The wasm twin of LispEvaluatorTest#aLibraryTypeNamedFirstIsKnown, Preview 1
 		// and the component.
-		for (am.ik.rontolisp.GrayBaseClassNamedFirstFixture.Case c : am.ik.rontolisp.GrayBaseClassNamedFirstFixture.CASES) {
+		for (am.ik.rontolisp.LibraryTypeNamedFirstFixture.Case c : am.ik.rontolisp.LibraryTypeNamedFirstFixture.CASES) {
 			for (boolean component : new boolean[] { false, true }) {
 				assertThat(compileAndRunWithDir(c.program(), component)).as(c.program()).isEqualTo(c.expected());
 			}

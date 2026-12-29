@@ -2343,17 +2343,7 @@ public final class LispEvaluator {
 	}
 
 	private void registerEval() {
-		// A Gray base class named as data before anything loaded gray.lisp --
-		// (find-class 'rontolisp:fundamental-stream), a subtypep or typep specifier --
-		// loads it at the lookup, as the compile paths splice it for any program naming
-		// one.
-		this.closRegistry.classMissLoader(name -> {
-			if (!GrayStreamsLibrary.namesBaseClass(name)) {
-				return false;
-			}
-			ensureGrayStreamsLoaded();
-			return true;
-		});
+		this.closRegistry.classMissLoader(this::loadType);
 		// The stream-argument-less print family resolves its destination through the
 		// current -- dynamic-first -- value of *standard-output*, so a
 		// (let ((*standard-output* stream)) ...) redirects it (the t default keeps the
@@ -7831,6 +7821,97 @@ public final class LispEvaluator {
 			for (LispVal form : MetalLibrary.forms()) {
 				eval(form, this.globalEnv);
 			}
+		}
+	}
+
+	/** Evaluates the {@code scene} library ({@code SceneLibrary}) once. */
+	private void ensureSceneLoaded() {
+		synchronized (this.libraryLoadLock) {
+			if (this.sceneLibraryLoaded) {
+				return;
+			}
+			this.sceneLibraryLoaded = true;
+			for (LispVal form : SceneLibrary.forms()) {
+				eval(form, this.globalEnv);
+			}
+		}
+	}
+
+	/** Evaluates the {@code tokenizer} library ({@code TokenizersLibrary}) once. */
+	private void ensureTokenizersLoaded() {
+		synchronized (this.libraryLoadLock) {
+			if (this.tokenizersLibraryLoaded) {
+				return;
+			}
+			this.tokenizersLibraryLoaded = true;
+			for (LispVal form : TokenizersLibrary.forms()) {
+				eval(form, this.globalEnv);
+			}
+		}
+	}
+
+	/** Evaluates the {@code gguf} library ({@code GgufLibrary}) once. */
+	private void ensureGgufLoaded() {
+		synchronized (this.libraryLoadLock) {
+			if (this.ggufLibraryLoaded) {
+				return;
+			}
+			this.ggufLibraryLoaded = true;
+			for (LispVal form : GgufLibrary.forms()) {
+				eval(form, this.globalEnv);
+			}
+		}
+	}
+
+	/**
+	 * Evaluates the run-time half of the Scheme front end ({@code SchemeLibrary}) once.
+	 * {@link #evalResolved}, not the bare eval the libraries above use:
+	 * {@code %scheme-error-message} rebinds {@code *standard-output*}, and only a form
+	 * whose special bindings were registered ({@code SpecialVarCollector}) binds it
+	 * dynamically for its callees.
+	 */
+	private void ensureSchemeLoaded() {
+		synchronized (this.libraryLoadLock) {
+			if (this.schemeLibraryLoaded) {
+				return;
+			}
+			this.schemeLibraryLoaded = true;
+			for (LispVal form : SchemeLibrary.forms(this.sourceStandards)) {
+				evalResolved(form);
+			}
+		}
+	}
+
+	/**
+	 * Evaluates the run-time half of the Starlark front end ({@code StarlarkLibrary})
+	 * once.
+	 */
+	private void ensureStarlarkLoaded() {
+		synchronized (this.libraryLoadLock) {
+			if (this.starlarkLibraryLoaded) {
+				return;
+			}
+			this.starlarkLibraryLoaded = true;
+			for (LispVal form : StarlarkLibrary.forms()) {
+				evalResolved(form);
+			}
+		}
+	}
+
+	/**
+	 * Evaluates the run-time half of the Java front end ({@code JavaLibrary}) once, then
+	 * the digests' kernels in the place of java.lisp's "none here".
+	 */
+	private void ensureJavaLoaded() {
+		synchronized (this.libraryLoadLock) {
+			if (this.javaLibraryLoaded) {
+				return;
+			}
+			this.javaLibraryLoaded = true;
+			for (LispVal form : JavaLibrary.forms()) {
+				evalResolved(form);
+			}
+			JavaDigestNative.install(this.globalEnv);
 		}
 	}
 
@@ -14547,11 +14628,11 @@ public final class LispEvaluator {
 
 	/** Evaluates a class definition and keeps what the one it replaces made. */
 	private LispVal replaceDefinition(@Nullable String name, LispCons cons, Environment env) {
-		LispLayout layoutBefore = name == null ? null : this.closRegistry.findClassLayout(name);
+		LispLayout layoutBefore = registeredLayout(name);
 		ClosRegistry.ClassInfo classBefore = name == null ? null
 				: this.closRegistry.classes().get(ClosRegistry.normalize(name));
 		LispVal defined = evalDefclassDefinition(cons, env);
-		LispLayout layoutAfter = name == null ? null : this.closRegistry.findClassLayout(name);
+		LispLayout layoutAfter = registeredLayout(name);
 		if (layoutBefore != null && layoutAfter != null) {
 			if (!layoutBefore.slotNames().equals(layoutAfter.slotNames())) {
 				this.redefinedLayouts.add(layoutAfter.tag());
@@ -14564,6 +14645,12 @@ public final class LispEvaluator {
 			}
 		}
 		return defined;
+	}
+
+	/** The layout of the class registered by now under a name being defined. */
+	private @Nullable LispLayout registeredLayout(@Nullable String name) {
+		return name == null || this.closRegistry.findRegisteredClass(name) == null ? null
+				: this.closRegistry.findClassLayout(name);
 	}
 
 	/**
@@ -14588,7 +14675,7 @@ public final class LispEvaluator {
 			this.closRegistry.ensureMopClassesSeeded();
 		}
 		String newClassName = cons.toList().size() > 1 && cons.toList().get(1) instanceof LispSymbol written
-				&& this.closRegistry.findClass(written.name()) == null ? written.name() : null;
+				&& this.closRegistry.findRegisteredClass(written.name()) == null ? written.name() : null;
 		// A funcallable MOP class named as the metaclass or a superclass registers
 		// first, so the protocol below loads with its constructor.
 		int classesBefore = this.closRegistry.classes().size();
@@ -15352,6 +15439,8 @@ public final class LispEvaluator {
 			List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator)
 					? this.packageResolver.accessibleSymbols(pkg) : this.packageResolver.externalSymbols(pkg);
 			List<LispVal> body = parts.subList(2, parts.size());
+			// The body is an implicit tagbody: a body holding a tag and a go runs as one.
+			List<LispVal> runBody = LispMacroExpander.iterationBody(body);
 			List<LispVal> special = SpecialDeclarations.hoisted(body, false);
 			// A special variable is bound dynamically, and a declaration heading the body
 			// scopes over it and the result form: what a let does.
@@ -15359,12 +15448,12 @@ public final class LispEvaluator {
 			for (LispSymbol sym : symbols) {
 				LispVal symbol = symbolOfSpelling(sym.name());
 				if (bindsByLet) {
-					eval(letBinding(var, symbol, body), blockEnv);
+					eval(letBinding(var, symbol, runBody), blockEnv);
 					continue;
 				}
 				Environment iterEnv = new Environment(blockEnv);
 				iterEnv.define(var.name(), symbol);
-				for (LispVal bodyForm : body) {
+				for (LispVal bodyForm : runBody) {
 					eval(bodyForm, iterEnv);
 				}
 			}
@@ -18371,6 +18460,77 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Loads what defines a type no lookup found, as {@link #loadFunction} does for a
+	 * function: a program may name one ahead of every call into its library -- in a
+	 * handler clause, a {@code typecase}, a {@code find-class}, as the superclass of a
+	 * {@code defclass} -- and the compile paths know the type there, since they splice a
+	 * library for any name of it.
+	 * @param name the type name as spelled
+	 * @return whether a library that defines such names is loaded, so that the lookup is
+	 * worth repeating
+	 */
+	private boolean loadType(String name) {
+		if (GrayStreamsLibrary.namesBaseClass(name)) {
+			ensureGrayStreamsLoaded();
+			return true;
+		}
+		String preludeFunction = LispPreludeLibrary.functionDefinedWithClass(name);
+		if (preludeFunction != null) {
+			loadFunction(preludeFunction);
+			return true;
+		}
+		if (PackageRegistry.splitQualified(name) == null) {
+			return false;
+		}
+		if (UsocketLibrary.isUsocketQualified(name)) {
+			ensureUsocketLoaded();
+		}
+		else if (WitLibrary.isWitRuntimeName(name)) {
+			ensureWitLoaded();
+		}
+		else if (UiopLibrary.mayDefine(name) && UiopLibrary.definesName(name)) {
+			loadUiopDefinition(name);
+		}
+		else if (AsdfRuntimeLibrary.definesClass(name)) {
+			ensureAsdfRuntimeLoaded();
+		}
+		else if (ObjcLibrary.definesName(name)) {
+			ensureObjcLoaded();
+		}
+		else if (GeomLibrary.isGeomQualified(name)) {
+			ensureGeomLoaded();
+		}
+		else if (MetalLibrary.isMetalQualified(name)) {
+			ensureMetalLoaded();
+		}
+		else if (SceneLibrary.isSceneQualified(name)) {
+			ensureSceneLoaded();
+		}
+		else if (TorchLibrary.isTorchQualified(name)) {
+			ensureTorchLoaded();
+		}
+		else if (TokenizersLibrary.isTokenizerQualified(name)) {
+			ensureTokenizersLoaded();
+		}
+		else if (GgufLibrary.isGgufQualified(name)) {
+			ensureGgufLoaded();
+		}
+		else if (SchemeLibrary.isSchemeFunction(name)) {
+			ensureSchemeLoaded();
+		}
+		else if (StarlarkLibrary.isStarlarkFunction(name)) {
+			ensureStarlarkLoaded();
+		}
+		else if (JavaLibrary.isJavaFunction(name)) {
+			ensureJavaLoaded();
+		}
+		else {
+			return false;
+		}
+		return true;
+	}
+
+	/**
 	 * The function a name resolves to once the library that defines it is loaded: every
 	 * lazily loaded definition (the prelude defuns, the uiop and asdf runtimes, the
 	 * qualified libraries, the generated runtimes, the system generics) and the car/cdr
@@ -18503,10 +18663,7 @@ public final class LispEvaluator {
 			// scene:-qualified function. Everything it stands on -- geom, metal, linalg,
 			// appkit -- loads through this same hook on first call.
 			if (!this.sceneLibraryLoaded && SceneLibrary.isSceneQualified(name)) {
-				this.sceneLibraryLoaded = true;
-				for (LispVal form : SceneLibrary.forms()) {
-					eval(form, this.globalEnv);
-				}
+				ensureSceneLoaded();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;
@@ -18528,10 +18685,7 @@ public final class LispEvaluator {
 			// Loaded the same way on the first resolution of a tokenizer:-qualified
 			// function.
 			if (!this.tokenizersLibraryLoaded && TokenizersLibrary.isTokenizerQualified(name)) {
-				this.tokenizersLibraryLoaded = true;
-				for (LispVal form : TokenizersLibrary.forms()) {
-					eval(form, this.globalEnv);
-				}
+				ensureTokenizersLoaded();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;
@@ -18541,10 +18695,7 @@ public final class LispEvaluator {
 			// GGUF checkpoint, over nothing but cl and ANSI CL file I/O. Loaded the same
 			// way on the first resolution of a gguf:-qualified function.
 			if (!this.ggufLibraryLoaded && GgufLibrary.isGgufQualified(name)) {
-				this.ggufLibraryLoaded = true;
-				for (LispVal form : GgufLibrary.forms()) {
-					eval(form, this.globalEnv);
-				}
+				ensureGgufLoaded();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;
@@ -18602,14 +18753,7 @@ public final class LispEvaluator {
 			// the same way on the first resolution of a rontolisp::%scheme- helper, which
 			// only a lowered Scheme program names.
 			if (!this.schemeLibraryLoaded && SchemeLibrary.isSchemeFunction(name)) {
-				this.schemeLibraryLoaded = true;
-				// evalResolved, not the bare eval the neighbours use:
-				// %scheme-error-message
-				// rebinds *standard-output*, and only a form whose special bindings were
-				// registered (SpecialVarCollector) binds it DYNAMICALLY for its callees.
-				for (LispVal form : SchemeLibrary.forms(this.sourceStandards)) {
-					evalResolved(form);
-				}
+				ensureSchemeLoaded();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;
@@ -18619,10 +18763,7 @@ public final class LispEvaluator {
 			// loads the same way on the first resolution of a rontolisp::%starlark-
 			// helper, which only a lowered Starlark program names.
 			if (!this.starlarkLibraryLoaded && StarlarkLibrary.isStarlarkFunction(name)) {
-				this.starlarkLibraryLoaded = true;
-				for (LispVal form : StarlarkLibrary.forms()) {
-					evalResolved(form);
-				}
+				ensureStarlarkLoaded();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;
@@ -18632,12 +18773,7 @@ public final class LispEvaluator {
 			// same way on the first resolution of a rontolisp::%java- helper, which
 			// only a lowered Java program names.
 			if (!this.javaLibraryLoaded && JavaLibrary.isJavaFunction(name)) {
-				this.javaLibraryLoaded = true;
-				for (LispVal form : JavaLibrary.forms()) {
-					evalResolved(form);
-				}
-				// the digests' kernels in the place of java.lisp's "none here"
-				JavaDigestNative.install(this.globalEnv);
+				ensureJavaLoaded();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;

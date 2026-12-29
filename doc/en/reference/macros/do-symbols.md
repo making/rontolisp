@@ -18,7 +18,8 @@ any package a [`make-package`](../functions/make-package.md) call creates at run
 time). The live registry holds every symbol the program has read under a package,
 as Common Lisp's reader interns it; the baked table leaves out the ones that were
 only read. A `return` in the body exits the whole form -- the loop establishes the
-implicit nil block every iteration macro has -- skipping the result form.
+implicit nil block every iteration macro has -- skipping the result form. A tag in
+the body and a `go` to it work as in an implicit `tagbody`, like the body of `do`.
 
 The example builds packages of its own rather than walking a built-in one, so the
 whole set it visits is visible on the page. `ASHARED` and `ZSHARED` are reached only
