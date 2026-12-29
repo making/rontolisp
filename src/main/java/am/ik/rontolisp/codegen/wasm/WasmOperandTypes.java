@@ -42,6 +42,13 @@ final class WasmOperandTypes {
 		.map(OperandTypes.Kind::typeName)
 		.toList();
 
+	/**
+	 * The operators a compiled eval's cons-place store names in its type-errors, which
+	 * {@code _store} reports without the program spelling them.
+	 */
+	static final java.util.List<String> EVAL_STORE_OPERATORS = java.util.List.of(LispNames.RPLACA, LispNames.RPLACD,
+			LispNames.CAR, LispNames.CDR, LispNames.NTHCDR);
+
 	/** A funnel-typed operator's row type: the landing's own kind decides. */
 	private static final int FUNNEL_CODE = 0;
 

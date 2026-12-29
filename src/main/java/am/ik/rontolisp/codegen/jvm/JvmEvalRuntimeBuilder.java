@@ -15,6 +15,7 @@ import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.jvm.ConstantPool;
@@ -650,6 +651,46 @@ final class JvmEvalRuntimeBuilder {
 
 	private void ldcStr(MethodCode a, String value) {
 		a.ldc(this.stringCache.computeIfAbsent(value, this.k.cp()::stringEntry));
+	}
+
+	/** {@code _nthcdr(list, count)}: the walk and the checks of an nthcdr. */
+	private MethodRefEntry nthcdrRef() {
+		return this.k.cp().methodRef(this.k.thisClass(), JvmNthcdrRuntimeBuilder.METHOD, JvmNthcdrRuntimeBuilder.DESC);
+	}
+
+	/** {@code _car(list)}: nil or the car, else CAR's LIST type-error. */
+	private MethodRefEntry carRef() {
+		return this.k.cp().methodRef(this.k.thisClass(), JvmOperandTypeRuntime.CAR, JvmOperandTypeRuntime.FIELD_DESC);
+	}
+
+	/** {@code _cdr(list)}: nil or the cdr, else CDR's LIST type-error. */
+	private MethodRefEntry cdrRef() {
+		return this.k.cp().methodRef(this.k.thisClass(), JvmOperandTypeRuntime.CDR, JvmOperandTypeRuntime.FIELD_DESC);
+	}
+
+	/** {@code _isCons(value)}: whether the value is a cons. */
+	private MethodRefEntry isConsRef() {
+		return this.k.cp()
+			.methodRef(this.k.thisClass(), JvmOperandTypeRuntime.IS_CONS, JvmOperandTypeRuntime.IS_CONS_DESC);
+	}
+
+	/** {@code _teRaw(value, type)}: the unnamed type-error exception of a value. */
+	private MethodRefEntry teRawRef() {
+		return this.k.cp()
+			.methodRef(this.k.thisClass(), JvmOperandTypeRuntime.TE_RAW, JvmOperandTypeRuntime.TE_RAW_DESC);
+	}
+
+	/**
+	 * {@code _opTypeErr(e, operator, operatorType)}: renames a report under an operator.
+	 */
+	private MethodRefEntry opTypeErrRef() {
+		return this.k.cp()
+			.methodRef(this.k.thisClass(), JvmOperandTypeRuntime.OP_TYPE_ERR, JvmOperandTypeRuntime.OP_TYPE_ERR_DESC);
+	}
+
+	/** {@code Long.valueOf(long)}: a boxed integer argument. */
+	private MethodRefEntry longValueOfRef() {
+		return this.k.cp().methodRef(this.k.longClass(), "valueOf", "(J)Ljava/lang/Long;");
 	}
 
 	/** Pushes an int constant, pooled when it is past {@code sipush} range. */
@@ -1818,9 +1859,11 @@ final class JvmEvalRuntimeBuilder {
 
 	private MethodCode storeBody() {
 		MethodCode a = new MethodCode();
-		final int PLACE = 0, VALUE = 1, ENV = 2, OP = 3, TMP = 4, TARGET = 5, ARGS = 6;
+		final int PLACE = 0, VALUE = 1, ENV = 2, OP = 3, TMP = 4, TARGET = 5, ARGS = 6, COUNT = 7;
+		final int IDX = 8, FIELD = 9, CH = 10, LEN = 11, VALID = 12;
 
-		// Initialize TARGET so the slot has a reference type on every path.
+		// Initialize TARGET so the slot has a reference type on every path (the inference
+		// verifier is flow-insensitive about the FIELD guard before the store).
 		a.aconst_null();
 		a.astore(TARGET);
 
@@ -1905,17 +1948,113 @@ final class JvmEvalRuntimeBuilder {
 		a.labelBinding(opStr);
 		cdr(a, PLACE);
 		a.astore(ARGS);
+		// FIELD = -1 (no target resolved)
+		a.loadConstant(-1);
+		a.istore(FIELD);
+		boolean positionArms = carries(EvalMacroRows.EVAL_STORE_ARMS_POSITION);
+		boolean compositionArms = carries(EvalMacroRows.EVAL_STORE_ARMS_COMPOSITION);
 
-		// The run-time expansion, when the program spelled one a form can reach, answers
-		// the form that stores it; then the expansion of a macro call, and the place's
-		// (setf name) function, when the program defines one.
-		storeFormReturn(a, LispNames.EVAL_PLACE_EXPANSION, ENV, TMP, OP, ARGS, VALUE);
-		storeFormReturn(a, LispNames.EVAL_MACRO_PLACE, ENV, TMP, PLACE, VALUE, ENV);
+		if (positionArms) {
+			// nth: _nthcdr(list, count), which checks the count and walks the list
+			MethodCode.Label afterNth = special(a, OP, LispNames.NTH);
+			evalCar(a, ARGS, ENV);
+			a.astore(COUNT);
+			cdr(a, ARGS);
+			a.astore(ARGS);
+			evalCar(a, ARGS, ENV);
+			a.astore(TARGET);
+			a.aload(TARGET);
+			a.aload(COUNT);
+			a.invokestatic(nthcdrRef());
+			a.astore(TARGET);
+			a.loadConstant(0);
+			a.istore(FIELD);
+			a.labelBinding(afterNth);
+
+			// first/second/third/fourth/fifth/sixth/seventh/eighth/ninth/tenth: k cdrs,
+			// set car
+			fixedAccessorTarget(a, OP, LispNames.FIRST, ARGS, ENV, TARGET, FIELD, 0);
+			fixedAccessorTarget(a, OP, LispNames.SECOND, ARGS, ENV, TARGET, FIELD, 1);
+			fixedAccessorTarget(a, OP, LispNames.THIRD, ARGS, ENV, TARGET, FIELD, 2);
+			fixedAccessorTarget(a, OP, LispNames.FOURTH, ARGS, ENV, TARGET, FIELD, 3);
+			fixedAccessorTarget(a, OP, LispNames.FIFTH, ARGS, ENV, TARGET, FIELD, 4);
+			fixedAccessorTarget(a, OP, LispNames.SIXTH, ARGS, ENV, TARGET, FIELD, 5);
+			fixedAccessorTarget(a, OP, LispNames.SEVENTH, ARGS, ENV, TARGET, FIELD, 6);
+			fixedAccessorTarget(a, OP, LispNames.EIGHTH, ARGS, ENV, TARGET, FIELD, 7);
+			fixedAccessorTarget(a, OP, LispNames.NINTH, ARGS, ENV, TARGET, FIELD, 8);
+			fixedAccessorTarget(a, OP, LispNames.TENTH, ARGS, ENV, TARGET, FIELD, 9);
+		}
+
+		if (compositionArms) {
+			// car/cdr and c[ad]+r compositions (only if no named accessor matched)
+			MethodCode.Label skipCarCdr = a.newLabel();
+			a.iload(FIELD);
+			a.loadConstant(-1);
+			a.if_icmpne(skipCarCdr);
+			carCdrStoreTarget(a, OP, ARGS, ENV, TARGET, FIELD, IDX, CH, LEN, VALID);
+			a.labelBinding(skipCarCdr);
+		}
+
+		// A place with no arm above: the run-time expansion, when the program spelled one
+		// a form can reach, answers the form that stores it; then the expansion of a
+		// macro call, and the place's (setf name) function, when the program defines one.
+		storeFormReturn(a, LispNames.EVAL_PLACE_EXPANSION, FIELD, ENV, TMP, OP, ARGS, VALUE);
+		storeFormReturn(a, LispNames.EVAL_MACRO_PLACE, FIELD, ENV, TMP, PLACE, VALUE, ENV);
 		if (carries(LispNames.EVAL_LOCAL_SETF_FORM)) {
-			storeFormReturn(a, LispNames.EVAL_LOCAL_SETF_FORM, ENV, TMP, OP, ARGS, VALUE, ENV);
+			storeFormReturn(a, LispNames.EVAL_LOCAL_SETF_FORM, FIELD, ENV, TMP, OP, ARGS, VALUE, ENV);
 		}
 		else {
-			storeFormReturn(a, LispNames.EVAL_SETF_FORM, ENV, TMP, OP, ARGS, VALUE);
+			storeFormReturn(a, LispNames.EVAL_SETF_FORM, FIELD, ENV, TMP, OP, ARGS, VALUE);
+		}
+
+		// store: a target resolved is a cons; anything else is RPLACA's or RPLACD's CONS
+		// type-error. Set its car (FIELD 0) or cdr (FIELD 1).
+		if (positionArms || compositionArms) {
+			MethodCode.Label doneStore = a.newLabel();
+			a.iload(FIELD);
+			a.loadConstant(-1);
+			a.if_icmpeq(doneStore);
+			MethodCode.Label isCons = a.newLabel();
+			a.aload(TARGET);
+			a.invokestatic(isConsRef());
+			a.ifne(isCons);
+			MethodCode.Label cdrErr = a.newLabel();
+			a.iload(FIELD);
+			a.ifne(cdrErr);
+			a.aload(TARGET);
+			ldcStr(a, OperandTypes.Kind.CONS.name());
+			a.invokestatic(teRawRef());
+			ldcStr(a, LispNames.RPLACA);
+			ldcStr(a, OperandTypes.FUNNEL_TYPE);
+			a.invokestatic(opTypeErrRef());
+			a.athrow();
+			a.labelBinding(cdrErr);
+			a.aload(TARGET);
+			ldcStr(a, OperandTypes.Kind.CONS.name());
+			a.invokestatic(teRawRef());
+			ldcStr(a, LispNames.RPLACD);
+			ldcStr(a, OperandTypes.FUNNEL_TYPE);
+			a.invokestatic(opTypeErrRef());
+			a.athrow();
+			a.labelBinding(isCons);
+			MethodCode.Label setCdr = a.newLabel();
+			MethodCode.Label afterSet = a.newLabel();
+			a.iload(FIELD);
+			a.ifne(setCdr);
+			a.aload(TARGET);
+			a.checkcast(this.k.objectArrayClass());
+			a.loadConstant(0);
+			a.aload(VALUE);
+			a.aastore();
+			a.goto_(afterSet);
+			a.labelBinding(setCdr);
+			a.aload(TARGET);
+			a.checkcast(this.k.objectArrayClass());
+			a.loadConstant(1);
+			a.aload(VALUE);
+			a.aastore();
+			a.labelBinding(afterSet);
+			a.labelBinding(doneStore);
 		}
 		a.aload(VALUE);
 		a.areturn();
@@ -1924,22 +2063,26 @@ final class JvmEvalRuntimeBuilder {
 
 	/**
 	 * Returns the value of the storing form the run-time function {@code name} answers
-	 * for the place; falls through where the program does not carry it or it answers nil.
+	 * for a place {@code _store} resolved no target of; falls through where the program
+	 * does not carry it or it answers nil.
 	 */
-	private void storeFormReturn(MethodCode a, String name, int envSlot, int tmpSlot, int... argSlots) {
+	private void storeFormReturn(MethodCode a, String name, int fieldSlot, int envSlot, int tmpSlot, int... argSlots) {
 		if (!carries(name)) {
 			return;
 		}
-		MethodCode.Label done = a.newLabel();
+		MethodCode.Label knownPlace = a.newLabel();
+		a.iload(fieldSlot);
+		a.loadConstant(-1);
+		a.if_icmpne(knownPlace);
 		callRegistered(a, name, tmpSlot, argSlots);
 		a.astore(tmpSlot);
 		a.aload(tmpSlot);
-		a.ifnull(done);
+		a.ifnull(knownPlace);
 		a.aload(tmpSlot);
 		a.aload(envSlot);
 		a.invokestatic(this.k.evalRef());
 		a.areturn();
-		a.labelBinding(done);
+		a.labelBinding(knownPlace);
 	}
 
 	/**
@@ -1969,6 +2112,143 @@ final class JvmEvalRuntimeBuilder {
 		a.aload(valueSlot);
 		a.areturn();
 		a.labelBinding(skip);
+	}
+
+	/**
+	 * Emits {@code _store} handling of a fixed numbered accessor (e.g. {@code second}):
+	 * if the operator equals {@code name}, evaluates the single argument, walks
+	 * {@code cdrCount} cdrs into {@code targetSlot} and sets {@code fieldSlot} to 0
+	 * (car).
+	 */
+	private void fixedAccessorTarget(MethodCode a, int opSlot, String name, int argsSlot, int envSlot, int targetSlot,
+			int fieldSlot, int cdrCount) {
+		MethodCode.Label next = special(a, opSlot, name);
+		evalCar(a, argsSlot, envSlot);
+		if (cdrCount > 0) {
+			a.astore(targetSlot);
+			a.aload(targetSlot);
+			a.loadConstant(cdrCount);
+			a.i2l();
+			a.invokestatic(longValueOfRef());
+			a.invokestatic(nthcdrRef());
+		}
+		a.astore(targetSlot);
+		a.loadConstant(0);
+		a.istore(fieldSlot);
+		a.labelBinding(next);
+	}
+
+	/**
+	 * Emits {@code _store} handling of {@code car}/{@code cdr} and the {@code c[ad]+r}
+	 * compositions. When the operator matches the pattern, evaluates the single argument,
+	 * applies the inner operations into {@code targetSlot}, and sets {@code fieldSlot} to
+	 * 0 (outer op {@code a}) or 1 (outer op {@code d}); otherwise leaves
+	 * {@code fieldSlot} unchanged.
+	 */
+	private void carCdrStoreTarget(MethodCode a, int opSlot, int argsSlot, int envSlot, int targetSlot, int fieldSlot,
+			int idxSlot, int chSlot, int lenSlot, int validSlot) {
+		aloadStr(a, opSlot);
+		a.invokevirtual(this.k.stringLength());
+		a.istore(lenSlot);
+		MethodCode.Label noMatch = a.newLabel();
+		a.iload(lenSlot);
+		a.loadConstant(3);
+		a.if_icmplt(noMatch);
+		a.iload(lenSlot);
+		a.loadConstant(6);
+		a.if_icmpgt(noMatch);
+		aloadStr(a, opSlot);
+		a.loadConstant(0);
+		a.invokevirtual(this.k.stringCharAt());
+		a.loadConstant('C');
+		a.if_icmpne(noMatch);
+		aloadStr(a, opSlot);
+		a.iload(lenSlot);
+		a.loadConstant(1);
+		a.isub();
+		a.invokevirtual(this.k.stringCharAt());
+		a.loadConstant('R');
+		a.if_icmpne(noMatch);
+		// scan middle bytes: valid = all in {'a','d'}
+		a.loadConstant(1);
+		a.istore(validSlot);
+		a.loadConstant(1);
+		a.istore(idxSlot);
+		MethodCode.Label sloop = a.newLabel();
+		MethodCode.Label send = a.newLabel();
+		a.labelBinding(sloop);
+		a.iload(idxSlot);
+		a.iload(lenSlot);
+		a.loadConstant(1);
+		a.isub();
+		a.if_icmpge(send);
+		aloadStr(a, opSlot);
+		a.iload(idxSlot);
+		a.invokevirtual(this.k.stringCharAt());
+		a.istore(chSlot);
+		MethodCode.Label okch = a.newLabel();
+		a.iload(chSlot);
+		a.loadConstant('A');
+		a.if_icmpeq(okch);
+		a.iload(chSlot);
+		a.loadConstant('D');
+		a.if_icmpeq(okch);
+		a.loadConstant(0);
+		a.istore(validSlot);
+		a.goto_(send);
+		a.labelBinding(okch);
+		a.iinc(idxSlot, 1);
+		a.goto_(sloop);
+		a.labelBinding(send);
+		MethodCode.Label notValid = a.newLabel();
+		a.iload(validSlot);
+		a.ifeq(notValid);
+		evalCar(a, argsSlot, envSlot);
+		a.astore(targetSlot);
+		// apply inner ops (indices len-2 down to 2)
+		a.iload(lenSlot);
+		a.loadConstant(2);
+		a.isub();
+		a.istore(idxSlot);
+		MethodCode.Label iloop = a.newLabel();
+		MethodCode.Label iend = a.newLabel();
+		a.labelBinding(iloop);
+		a.iload(idxSlot);
+		a.loadConstant(2);
+		a.if_icmplt(iend);
+		MethodCode.Label isCdr = a.newLabel();
+		MethodCode.Label afterc = a.newLabel();
+		aloadStr(a, opSlot);
+		a.iload(idxSlot);
+		a.invokevirtual(this.k.stringCharAt());
+		a.loadConstant('A');
+		a.if_icmpne(isCdr);
+		a.aload(targetSlot);
+		a.invokestatic(carRef());
+		a.astore(targetSlot);
+		a.goto_(afterc);
+		a.labelBinding(isCdr);
+		a.aload(targetSlot);
+		a.invokestatic(cdrRef());
+		a.astore(targetSlot);
+		a.labelBinding(afterc);
+		a.iinc(idxSlot, -1);
+		a.goto_(iloop);
+		a.labelBinding(iend);
+		// field = (op.charAt(1) == 'd') ? 1 : 0
+		a.loadConstant(0);
+		a.istore(fieldSlot);
+		MethodCode.Label notD = a.newLabel();
+		aloadStr(a, opSlot);
+		a.loadConstant(1);
+		a.invokevirtual(this.k.stringCharAt());
+		a.loadConstant('D');
+		a.if_icmpne(notD);
+		a.loadConstant(1);
+		a.istore(fieldSlot);
+		a.labelBinding(notD);
+		a.labelBinding(notValid);
+		a.labelBinding(noMatch);
 	}
 
 	// === _eval(form, env) -> value ===

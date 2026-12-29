@@ -3022,89 +3022,12 @@
 (defun %eval-store-get (symbol indicator value)
   (setf (get symbol indicator) value))
 
-(defun %eval-place-rest (args value) (%eval-place-cdr args value))
+(defun %eval-place-rest (args value) `(setf (cdr ,(car args)) ',value))
 
-;; The cons places: the interpreter's setf expansion stores each as rplaca or rplacd
-;; of the nthcdr / car / cdr chain its name spells, and answers the value. Those
-;; calls report a target that is no list or cons as the interpreter does.
-(defun %eval-store-car (x value)
-  (rplaca x value)
-  value)
+;; Selected where _store must emit its own arms for a cons place.
+(defun %eval-store-arms-position () nil)
 
-(defun %eval-store-cdr (x value)
-  (rplacd x value)
-  value)
-
-(defun %eval-store-at (n x value)
-  (rplaca (nthcdr n x) value)
-  value)
-
-(defun %eval-place-car (args value) `(%eval-store-car ,(car args) ',value))
-
-(defun %eval-place-first (args value) (%eval-place-car args value))
-
-(defun %eval-place-cdr (args value) `(%eval-store-cdr ,(car args) ',value))
-
-(defun %eval-place-nth (args value)
-  `(%eval-store-at ,(car args) ,(cadr args) ',value))
-
-(defun %eval-cons-set-at (n args value)
-  `(%eval-store-at ,n ,(car args) ',value))
-
-(defun %eval-place-second (args value) (%eval-cons-set-at 1 args value))
-
-(defun %eval-place-third (args value) (%eval-cons-set-at 2 args value))
-
-(defun %eval-place-fourth (args value) (%eval-cons-set-at 3 args value))
-
-(defun %eval-place-fifth (args value) (%eval-cons-set-at 4 args value))
-
-(defun %eval-place-sixth (args value) (%eval-cons-set-at 5 args value))
-
-(defun %eval-place-seventh (args value) (%eval-cons-set-at 6 args value))
-
-(defun %eval-place-eighth (args value) (%eval-cons-set-at 7 args value))
-
-(defun %eval-place-ninth (args value) (%eval-cons-set-at 8 args value))
-
-(defun %eval-place-tenth (args value) (%eval-cons-set-at 9 args value))
-
-;; A c[ad]+r place: the car/cdr chain its letters spell (OPS, innermost first),
-;; rplaca'd or rplacd'd, as the interpreter's setf expansion makes it.
-(defun %eval-cons-form-car (args ops value)
-  (let ((target (car args)))
-    (dolist (op ops) (setq target (list op target)))
-    (list '%eval-store-car target (list 'quote value))))
-
-(defun %eval-cons-form-cdr (args ops value)
-  (let ((target (car args)))
-    (dolist (op ops) (setq target (list op target)))
-    (list '%eval-store-cdr target (list 'quote value))))
-
-;; The same for a place name only known when the form runs: nil for an operator
-;; that is no c[ad]+r name.
-(defun %eval-car-cdr-place (op args value)
-  (let ((name (symbol-name op)))
-    (let ((len (length name)))
-      (if (and (<= 4 len 6) (char= (char name 0) #\C)
-               (char= (char name (- len 1)) #\R)
-               (%eval-car-cdr-letters-p name 1 (- len 2)))
-          (let ((ops nil) (i 2))
-            (while (<= i (- len 2))
-              (setq ops (cons (if (char= (char name i) #\A) 'car 'cdr) ops))
-              (setq i (+ i 1)))
-            (let ((target (car args)))
-              (dolist (op ops) (setq target (list op target)))
-              (list
-               (if (char= (char name 1) #\D) '%eval-store-cdr '%eval-store-car)
-               target (list 'quote value))))
-          nil))))
-
-(defun %eval-car-cdr-letters-p (name i end)
-  (or (> i end)
-      (let ((ch (char name i)))
-        (and (or (char= ch #\A) (char= ch #\D))
-             (%eval-car-cdr-letters-p name (+ i 1) end)))))
+(defun %eval-store-arms-composition () nil)
 
 (defun %eval-place-symbol-value (args value)
   `(%eval-store-symbol-value ,(car args) ',value))
