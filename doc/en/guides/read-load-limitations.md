@@ -6,6 +6,8 @@ Three `#` forms need more than a parse: `#+`/`#-` feature conditionals the featu
 
 A `#S(...)` datum resolves against the structure types the compiled program defines; a slot the datum omits takes its `nil` initform, a simple constant initform (numbers, strings, characters, symbols, quoted lists, nested literals) is re-read from its baked printed form, and an initform outside that set signals rather than silently substituting a wrong value.
 
+A token qualified by a built-in package that passes on another package's symbol names that symbol, as in the interpreter: `uiop:getenv` is `uiop/os:getenv`. A compiled program knows this of the symbols it holds and of the packages it names itself, by such a token in its source or in a string, or by an `:import-from`. Any other such token keeps its spelling, as a symbol of its own.
+
 In every backend `read` consumes exactly the characters of one S-expression and leaves the stream positioned after them: whitespace and comments before the datum are skipped, a datum may span lines, a second datum on the same line survives, and EOF signals `end-of-file` unless `eof-error-p` is explicitly nil (it defaults to `t`), in which case the `eof-value` is answered. The interpreter's runtime reader is also stricter about malformed tokens -- dot-only tokens (`..`), `#:a:b` and `#<` signal `reader-error` there -- while the compiled `read-from-string` reads those shapes as symbols. It is written in rontolisp over `read-char` / `unread-char` / `read-from-string`, so the syntax it accepts is exactly `read-from-string`'s on that backend -- including the exceptions listed above and the backquote note below.
 
 The WASM reader has a hand-written parser and is narrower in its NUMBERS and its error MESSAGES:

@@ -32438,7 +32438,8 @@ cases:
                    (eq (rd "ci-rh::lib-out") 'ci-rh-n:lib-out) (eq (rd "ci-rh-n::lib-out") 'ci-rh-n:lib-out)
                    (eq (rd "ci-rh::car") 'car) (eq (rd "ci-rh::|foo|") '|foo|)))
       (print (list (eq (rd "cl:car") 'car) (eq (rd "cl:rest") 'cl:rest) (eq (rd "cl-user::rh-u") 'cl-user::rh-u)
-                   (home (rd "cl-user::rh-u")) (eq (rd "keyword:foo") :foo)))
+                   (home (rd "cl-user::rh-u")) (eq (rd "keyword:foo") :foo)
+                   (eq (rd "uiop:getenv") 'uiop:getenv) (eq (rd "sb-gray::stream-listen") 'sb-gray:stream-listen)))
       (print (rd "(foo (bar . baz) #(qux) 'quo #'fun car 1 \"s\" #\\a)"))
       (print (equalp (rd "(foo (bar . baz) #(qux) 'quo #'fun car)") '(foo (bar . baz) #(qux) 'quo #'fun car)))
       (print (list (eq (aref (rd "#(foo)") 0) 'foo) (eq (aref (rd "#2A((foo))") 0 0) 'foo)))
@@ -32478,7 +32479,7 @@ cases:
       (T T "CI-RH-LIB" T "COMMON-LISP" T NIL T)
       (T NIL :FOO NIL T T T T)
       (T T T T T T T)
-      (T T T "COMMON-LISP-USER" T)
+      (T T T "COMMON-LISP-USER" T T T)
       (FOO (BAR . BAZ) #(QUX) 'QUO #'FUN CAR 1 "s" #\a)
       T
       (T T)
@@ -42289,8 +42290,10 @@ cases:
       (print (let ((*read-base* 16)) (with-input-from-string (s "ff (a 10) x") (list (read s) (read s) (read s)))))
       (print (let ((*read-base* 16)) (read-from-string "ff" nil nil :start 0)))
       (print (let ((*read-base* 16)) (read-delimited-list #\) (make-string-input-stream "a b 10)"))))
+      ;; A name with a qualifier is no number, a structure type's either.
       (defstruct rbs-pt x)
-      (print (rbs-pt-x (rbs-read 16 "#S(rbs-pt :x ff)")))
+      (defstruct fade x)
+      (print (list (rbs-pt-x (rbs-read 16 "#S(rbs-pt :x ff)")) (fade-x (rbs-read 16 "#S(cl-user::fade :x fade)"))))
       (print (handler-case (rbs-read 16 "a/0") (error () :division-by-zero)))
       ;; The variable is read as the read runs, however it got its value, and with-standard-io-syntax
       ;; binds it; parse-integer has a radix of its own.
@@ -42332,7 +42335,7 @@ cases:
       (255 (10 16) X)
       255
       (10 11 16)
-      255
+      (255 64222)
       :DIVISION-BY-ZERO
       (11 3 11)
       9
@@ -44400,11 +44403,15 @@ standalone:
       ;; So is a function of the program's own in a package of the implementation's.
       (defun rontolisp::%gbi-own (x) (list :own x))
       (print (funcall (read-from-string "rontolisp::%gbi-own") 1))
+      ;; And one a package of the implementation's passes on from another.
+      (print (list (eq (read-from-string "uiop:getenv") 'uiop:getenv) (eq (read-from-string "uiop::getenv") 'uiop:getenv)
+                   (funcall (read-from-string "uiop:getenv") "CI_GBI_UNSET")))
     stdout: |
       EQL
       #(5 5)
       EQ
       (:OWN 1)
+      (T T NIL)
   - name: a-built-in-only-quoted-data-names-answers-a-call
     source: |
       ;; Standalone: but for gethash's place, no built-in a table names is written in a call or
@@ -49046,9 +49053,14 @@ standalone:
                            '("cl-user::used-out" "common-lisp-user::used-out" "used-out"))
                    (eq (read-from-string "cl-user::own") 'cl-user::own) (eq (read-from-string "cl-user::car") 'car)
                    (eq (read-from-string "common-lisp-user::|a:b|") 'cl-user::|a:b|)))
+      ;; A name a built-in package passes on from another is the other's.
+      (print (mapcar (lambda (token symbol) (eq (read-from-string token) symbol))
+                     '("uiop:getenv" "uiop::getenv" "c2cl:car" "c2cl:class-slots" "sb-gray:stream-listen")
+                     '(uiop:getenv uiop:getenv car c2mop:class-slots sb-gray:stream-listen)))
     stdout: |
       (T "RH-USED" T T T T)
       (T (T T NIL) T T T)
+      (T T T T T)
   # Alone: a class defined twice makes the program record its instances and turns the
   # narrowing of its dispatchers off.
   - name: a-class-defined-again

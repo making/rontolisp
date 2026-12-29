@@ -172,6 +172,27 @@ nicknames read first.
   (`clUserIsPristine`). What a package reaches is one answer for the whole compile, as for `intern`. A `cl-user`
   with the Gray stream names alone has a definition of its own (`.kb/packages.md`, "The Gray stream names in
   cl-user").
+- **What a seeded package passes on is answered for a package the program names, of the symbols it holds**
+  (`uiop:getenv` is `uiop/os:getenv`): `PackageResolver.reExportersNamed` takes a qualified token or an
+  `:import-from` of the source, and a string of the resolved program that holds such a token or ends in the
+  package's qualifier. Of any other the module has no function, and nothing in it is the symbol the read could
+  be compared with.
+  - Where `%read-home` looks a qualifier's package up, the package has a `%baked-access%` row of those names.
+    Elsewhere the readers have a table of their own (`BakedSymbolAccess.reExports`): WASM 6 bytes a symbol over
+    the spelling the module holds (`emitReExported`), the JVM one string searched for the token
+    (`_rdStandardSpelling`).
+  - WASM leaves out a symbol the module does not spell: a function the program calls and nothing reaches by
+    name. Its token then prints as it was read.
+  - A program that names `closer-common-lisp` takes the lookup: that package passes on all of `cl`.
+  - Cost of the table, P1 `--optimize=size` raw, 2026-12-29: none in a program that reads and calls no function
+    by name; 122,245 -> 122,487 for 20 functions of `uiop`, 174,329 -> 174,705 for 47 (ci-spec
+    `uiop-temporary-files-staging-and-null-streams`, whose `ensure-function` reads). Rejected: a defun over a
+    quoted list of the tokens, 122,990 and 176,236; `%read-home` over the row, 123,791; the whole row in
+    hello-ningle, 271 B more than the names it holds.
+- **The WASM reader asks `%read-home` in one place**, and a `#S` type name is read by `_read_expr`: 757 to 762 B
+  raw in every module that has both. A symbol's id is its offset, so the directory search reads its spelling
+  there; a string or an uninterned symbol has a negative one. hello-ningle, its rows of re-exports included,
+  533,401 / 266,911 -> 532,875 / 266,811 (`--no-wasi --optimize=size`, 2026-12-29).
 - **A baked initform's text must not home** (`EmittedReaderInitforms.initTexts`): a homing program's
   text spells a bare symbol `CL-USER::CAR`, which the reader takes as spelled.
 - Cost (2026-11-05): `intern`'s lookup with the 7.4 K standard names, about +20 KB class / +27 KB wasm.
@@ -179,12 +200,12 @@ nicknames read first.
   the first read decodes the tables (about 1 s on wasm). No per-package memo: nothing reads that much.
 - Limits: a qualifier naming no package keeps the spelling, and a single colon on an internal name
   interns as `::` does, on all four, where SBCL signals; `t` and `nil` read ahead of any package
-  (`.kb/pretty-printer.md`). A compiled read keeps the spelling of a seeded package's redirected name
-  (`uiop:getenv`, `c2cl:car`; `sb-gray:stream-listen` in a program with no package of its own), where the
-  interpreter reads its home's.
+  (`.kb/pretty-printer.md`). A compiled read keeps the spelling of a name a seeded package passes on where the
+  program names the package nowhere (text from outside alone does) or does not hold the symbol, and of a
+  single colon on a name the package lacks (`uiop:nosuch`), where the interpreter reads `uiop::nosuch`.
 
 Pinned by ci-spec `a-run-time-read-interns-in-the-current-package` (SBCL-checked),
-`a-run-time-read-in-a-cl-user-that-uses-a-package`,
+`a-run-time-read-in-a-cl-user-that-uses-a-package`, `a-gated-built-in-answers-a-name-a-string-spells`,
 `LispMacroExpanderTest#onlyAProgramThatCanReadUnderAnotherPackageCarriesTheReadersHome`.
 
 ## A list's length costs the reader no stack

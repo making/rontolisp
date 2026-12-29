@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageResolver;
 import org.jspecify.annotations.Nullable;
 
@@ -45,6 +46,12 @@ public final class BakedSymbolAccess {
 
 	/** The spellings the program's sites intern by a literal name ({@link #interned}). */
 	private Set<String> interned = Set.of();
+
+	/** The packages {@link #readsReExportsOf} says. */
+	private Set<String> reExporters = Set.of();
+
+	/** What {@link #readsAs} says. */
+	private List<ReExport> reExports = List.of();
 
 	/** Whether the compile is one of several linked at run time ({@link #linked}). */
 	private boolean linked;
@@ -274,6 +281,61 @@ public final class BakedSymbolAccess {
 	 */
 	boolean serves(String rowName) {
 		return this.served.contains(rowName);
+	}
+
+	/**
+	 * The packages {@link PackageResolver#reExportersNamed} answers for the program.
+	 * @param program the resolved top-level forms
+	 * @return the canonical names, sorted
+	 */
+	Set<String> reExportersNamed(List<LispVal> program) {
+		return this.resolver == null ? Set.of() : this.resolver.reExportersNamed(program);
+	}
+
+	/**
+	 * Says the program's reader looks a token's name up in the package its qualifier
+	 * names, and may meet one of these: each then has a row, of the symbols it passes on
+	 * that the program holds.
+	 * @param packages names of {@link #reExportersNamed}
+	 */
+	void readsReExportsOf(Set<String> packages) {
+		this.reExporters = packages;
+	}
+
+	/**
+	 * The packages of {@link #readsReExportsOf}.
+	 * @return the canonical names
+	 */
+	Set<String> reExporters() {
+		return this.reExporters;
+	}
+
+	/**
+	 * A symbol a package the registry seeds passes on from another:
+	 * {@code uiop/os:getenv}, which {@code uiop:getenv} is.
+	 *
+	 * @param qualifier a name of the package that passes it on, or a nickname
+	 * @param member the symbol's name there
+	 * @param symbol its canonical spelling
+	 */
+	public record ReExport(String qualifier, String member, String symbol) {
+	}
+
+	/**
+	 * Says what the program's reader, which looks no package up, answers for a token of
+	 * another spelling.
+	 * @param reExports the symbols, those of a qualifier behind each other
+	 */
+	void readsAs(List<ReExport> reExports) {
+		this.reExports = reExports;
+	}
+
+	/**
+	 * The symbols of {@link #readsAs}, for the emitted readers.
+	 * @return the symbols, those of a qualifier behind each other
+	 */
+	public List<ReExport> reExports() {
+		return this.reExports;
 	}
 
 	/**
