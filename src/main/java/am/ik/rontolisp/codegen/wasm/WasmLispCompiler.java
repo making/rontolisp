@@ -12640,7 +12640,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		int @Nullable [] remap = composed(kept, res.funcRemap());
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
-		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
+		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted),
+				prefersSize);
 		measured("simplified", shaken);
 		if (packData) {
 			CompileProgress.stage("packing the data");
@@ -12802,6 +12803,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// stored there (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
 		// Behind the passes that read an instruction next to the load it takes.
 		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
+		if (prefersSize) {
+			// Then the literals the finished bodies read in many places, a global each
+			// again (.kb/wasm-gc-strings.md, "A literal is one object").
+			shaken = am.ik.wasm.WasmLiteralArray.settle(shaken);
+		}
 		// Then the constants again: the bodies' passes took places of the boxed ones that
 		// have a global away and left the arguments written out, and none reads the
 		// numbers behind this. Not the integers at the speed levels: an engine has one in

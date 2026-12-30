@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntPredicate;
 
@@ -61,14 +62,36 @@ public final class WasmLiteralTable {
 	private static final int SEC_DATA_COUNT = 12;
 
 	/** One literal: where its bytes are, how many, and the global it is stored in. */
-	private record Literal(int offset, int length, int global) {
+	record Literal(int offset, int length, int global) {
 	}
 
 	/**
 	 * The run of literals at the head of one function: where its instructions start and
 	 * end in the function's code entry.
 	 */
-	private record Run(int func, int start, int end, List<Literal> literals) {
+	record Run(int func, int start, int end, List<Literal> literals) {
+	}
+
+	/**
+	 * A module whose start function builds literals.
+	 *
+	 * @param sections its sections
+	 * @param entries its code entries
+	 * @param funcTypes the type index of each defined function
+	 * @param importedFuncs the functions it imports
+	 * @param importedGlobals the globals it imports
+	 * @param build the function that builds a literal of an offset and a length
+	 * @param result the one result of that function, as its bytes
+	 * @param runs the runs of literals, the start function's first, each in a function
+	 * nothing but the run before names
+	 */
+	record Found(List<Section> sections, List<byte[]> entries, int[] funcTypes, int importedFuncs, int importedGlobals,
+			int build, byte[] result, List<Run> runs) {
+
+		Section section(int id) {
+			return Objects.requireNonNull(WasmSections.find(this.sections, id));
+		}
+
 	}
 
 	/**
@@ -80,16 +103,38 @@ public final class WasmLiteralTable {
 	 * @return the rewritten module, or {@code module} itself
 	 */
 	public static byte[] rewrite(byte[] module, IntPredicate builders) {
+		return rewrite(module, builders, false);
+	}
+
+	/**
+	 * Reads the start function's literals from a table where that makes the module
+	 * smaller, at the size levels into one array, which the places that read a literal
+	 * read, where that is smaller still ({@link WasmLiteralArray}).
+	 * @param module a finished core module
+	 * @param builders whether a function is a pure builder of a literal's value from
+	 * {@code (offset, length)}, answering one reference
+	 * @param smallest whether a read may be a call for its bytes
+	 * @return the rewritten module, or {@code module} itself
+	 */
+	public static byte[] rewrite(byte[] module, IntPredicate builders, boolean smallest) {
+		@Nullable Found found = find(module, builders);
+		if (found == null) {
+			return module;
+		}
+		byte[] tabled = tabled(module, found);
+		byte @Nullable [] held = smallest ? WasmLiteralArray.rewrite(found, tabled.length) : null;
+		return held == null ? tabled : held;
+	}
+
+	private static @Nullable Found find(byte[] module, IntPredicate builders) {
 		List<Section> sections = WasmSections.parseSections(module);
 		Section start = WasmSections.find(sections, SEC_START);
 		Section typeSec = WasmSections.find(sections, SEC_TYPE);
 		Section funcSec = WasmSections.find(sections, SEC_FUNCTION);
-		Section globalSec = WasmSections.find(sections, SEC_GLOBAL);
 		Section codeSec = WasmSections.find(sections, SEC_CODE);
-		Section dataSec = WasmSections.find(sections, SEC_DATA);
-		if (start == null || typeSec == null || funcSec == null || globalSec == null || codeSec == null
-				|| dataSec == null) {
-			return module;
+		if (start == null || typeSec == null || funcSec == null || WasmSections.find(sections, SEC_GLOBAL) == null
+				|| codeSec == null || WasmSections.find(sections, SEC_DATA) == null) {
+			return null;
 		}
 		int importedFuncs = 0;
 		int importedGlobals = 0;
@@ -108,17 +153,17 @@ public final class WasmLiteralTable {
 		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
 		int first = WasmSections.readU(start.payload(), new int[] { 0 });
 		if (first < importedFuncs) {
-			return module;
+			return null;
 		}
 		int[] build = { -1 };
 		List<Run> runs = new ArrayList<>();
 		Run run = headRun(entries.get(first - importedFuncs), first, builders, build);
 		if (run.literals().isEmpty()) {
-			return module;
+			return null;
 		}
 		int[] references = references(sections, importedFuncs, entries);
 		if (references[first] != 0) {
-			return module;
+			return null;
 		}
 		Set<Integer> chain = new HashSet<>();
 		chain.add(first);
@@ -135,22 +180,35 @@ public final class WasmLiteralTable {
 			}
 			runs.add(run);
 		}
-		byte @Nullable [] result = resultOf(typeSec.payload(), funcTypes[build[0] - importedFuncs]);
-		if (result == null) {
-			return module;
-		}
-
-		// The literals by offset: the table's, then the ones that overlap the one before.
-		List<Literal> all = new ArrayList<>();
 		Set<Integer> globals = new HashSet<>();
 		for (Run r : runs) {
 			for (Literal literal : r.literals()) {
 				if (!globals.add(literal.global())) {
-					return module;
+					return null;
 				}
-				all.add(literal);
 			}
 		}
+		byte @Nullable [] result = resultOf(typeSec.payload(), funcTypes[build[0] - importedFuncs]);
+		return result == null ? null
+				: new Found(sections, entries, funcTypes, importedFuncs, importedGlobals, build[0], result, runs);
+	}
+
+	private static byte[] tabled(byte[] module, Found found) {
+		List<Section> sections = found.sections();
+		Section typeSec = found.section(SEC_TYPE);
+		Section globalSec = found.section(SEC_GLOBAL);
+		Section dataSec = found.section(SEC_DATA);
+		int importedFuncs = found.importedFuncs();
+		int importedGlobals = found.importedGlobals();
+		int[] funcTypes = found.funcTypes();
+		List<byte[]> entries = found.entries();
+		int build = found.build();
+		byte[] result = found.result();
+		List<Run> runs = found.runs();
+
+		// The literals by offset: the table's, then the ones that overlap the one before.
+		List<Literal> all = new ArrayList<>();
+		runs.forEach(r -> all.addAll(r.literals()));
 		all.sort(Comparator.comparingInt(Literal::offset).thenComparingInt(Literal::length));
 		List<Literal> tabled = new ArrayList<>();
 		List<Literal> spelled = new ArrayList<>();
@@ -223,7 +281,7 @@ public final class WasmLiteralTable {
 					body.write(Instruction.I32_CONST);
 					WasmSections.writeS(body, literal.length());
 					body.write(Instruction.CALL);
-					WasmSections.writeU(body, build[0]);
+					WasmSections.writeU(body, build);
 				}
 				body.write(Instruction.SET_GLOBAL);
 				WasmSections.writeU(body, literal.global());
@@ -241,7 +299,7 @@ public final class WasmLiteralTable {
 			body.write(entry, r.end(), entry.length - r.end());
 			rewritten.set(r.func() - importedFuncs, body.toByteArray());
 		}
-		rewritten.add(nextBody(lebFunc, ended, build[0]));
+		rewritten.add(nextBody(lebFunc, ended, build));
 		rewritten.add(lebBody(tbl, pos, bytesType));
 
 		ByteArrayOutputStream newTypes = new UnsynchronizedByteArrayOutputStream();
@@ -432,7 +490,7 @@ public final class WasmLiteralTable {
 	}
 
 	/** A vector-shaped section with {@code added} more entries at its end. */
-	private static Section append(Section s, int added, ByteArrayOutputStream entries) {
+	static Section append(Section s, int added, ByteArrayOutputStream entries) {
 		int[] p = { 0 };
 		int count = WasmSections.readU(s.payload(), p);
 		ByteArrayOutputStream payload = new UnsynchronizedByteArrayOutputStream();
