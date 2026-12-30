@@ -53,6 +53,7 @@
 | `InputStream`、`OutputStream` | 1 バイトまたは配列への `read`、`readAllBytes`、`readNBytes`、`skip`、`skipNBytes`、`available`、`mark`、`reset`、`markSupported`、`transferTo`、`close`、`InputStream.nullInputStream`。1 バイトまたは配列の `write`、`flush`、`close`、`OutputStream.nullOutputStream`。プログラムのクラスはどちらも継承できます |
 | `ByteArrayInputStream`、`ByteArrayOutputStream` | `byte[]` またはその範囲を対象にします。`toByteArray`、`size`、`reset`、`writeTo`、`writeBytes`、文字セットの指定がある、またはない `toString` |
 | `FilterInputStream`、`FilterOutputStream`、`BufferedInputStream`、`BufferedOutputStream` | ほかのストリームの上に作るストリーム。バッファ付きのものはサイズを指定できます |
+| `java.util.zip` | `GZIPInputStream`、`InflaterInputStream`、`Inflater`（それぞれすべてのコンストラクタとメンバー）と、`CRC32`、`Adler32`、`Checksum`、`ZipException`、`DataFormatException`（[言語との差異](deviations.md#what-differs)）。圧縮する側のクラスとアーカイブのクラスはありません |
 | `PushbackInputStream`、`SequenceInputStream` | サイズを指定できます。1 バイトまたは配列の `unread`。2 つのストリーム、またはストリームの `Enumeration` の上に作ります |
 | `DataInput`、`DataOutput`、`DataInputStream`、`DataOutputStream` | `readBoolean`、`readByte`、`readUnsignedByte`、`readShort`、`readUnsignedShort`、`readChar`、`readInt`、`readLong`、`readFloat`、`readDouble`、`readFully`、`skipBytes`、`readLine`、`readUTF`。それぞれに対応する `write`、`writeBytes`、`writeChars`、`writeUTF`、`size` |
 | `Externalizable`、`ObjectInput`、`ObjectOutput` | クラスが実装し、プログラムが名前を書く型。オブジェクトを読み書きするものはありません |

@@ -47,48 +47,49 @@
 
   ;; The bridge's one waitable-set, created on first blocking completion (0 = not yet).
   (global $ws (mut i32) (i32.const 0))
-  (func $ensure_ws (result i32)
-    (if (i32.eqz (global.get $ws))
-      (then (global.set $ws (call $ws_new))))
-    (global.get $ws))
-
-  ;; Parks the task until the given handle reports its completion event; the event pair
-  ;; {waitable, payload} is written at $ev (the reused iovec cell). Returns the payload
-  ;; (the packed (count << 4) | status of the finished operation).
-  (func $await_waitable (param $h i32) (param $ev i32) (result i32)
-    (call $w_join (local.get $h) (call $ensure_ws))
-    (block $got
-      (loop $l
-        (drop (call $ws_wait (call $ensure_ws) (local.get $ev)))
-        (br_if $got (i32.eq (i32.load (local.get $ev)) (local.get $h)))
-        (br $l)))
-    (i32.load offset=4 (local.get $ev)))
+  ;; The packed (count << 4) | status an operation answered at once or, where that was
+  ;; BLOCKED (-1), ends with: parks the task until the given handle reports its completion
+  ;; event, whose pair {waitable, payload} is written at $ev (the reused iovec cell).
+  (func $settle (param $ret i32) (param $h i32) (param $ev i32) (result i32)
+    (if (i32.eq (local.get $ret) (i32.const -1))
+      (then
+        (if (i32.eqz (global.get $ws))
+          (then (global.set $ws (call $ws_new))))
+        (call $w_join (local.get $h) (global.get $ws))
+        (loop $l
+          (drop (call $ws_wait (global.get $ws) (local.get $ev)))
+          (br_if $l (i32.ne (i32.load (local.get $ev)) (local.get $h))))
+        (local.set $ret (i32.load offset=4 (local.get $ev)))))
+    (local.get $ret))
 
   ;; fd_write(fd, iov, cnt, nwritten) -> errno. One full stream cycle per call: create
   ;; the stream, hand its readable end to stdout, push the single iovec through the
-  ;; writable end (parking on BLOCKED), signal EOF by dropping it, then await + drop the
-  ;; operation future (its result<_, error-code> lands at iov+8, read before nwritten
-  ;; overwrites the cell).
+  ;; writable end until the host has it all or reads no more (a write takes what it has
+  ;; room for), signal EOF by dropping it, then await + drop the operation future (its
+  ;; result<_, error-code> lands at iov+8, read before nwritten overwrites the cell). The
+  ;; length is kept in $cnt, which is 1.
   (func (export "fd_write") (param $fd i32) (param $iov i32) (param $cnt i32) (param $nw i32) (result i32)
-    (local $ptr i32) (local $len i32) (local $r64 i64) (local $rx i32) (local $tx i32)
+    (local $ptr i32) (local $len i32) (local $r64 i64) (local $tx i32)
     (local $fut i32) (local $ret i32)
     (if (i32.ne (local.get $fd) (i32.const 1))
       (then (return (i32.const 8))))
     (local.set $ptr (i32.load (local.get $iov)))
-    (local.set $len (i32.load offset=4 (local.get $iov)))
-    (local.set $r64 (call $stream_new))
-    (local.set $rx (i32.wrap_i64 (local.get $r64)))
+    (local.set $cnt (local.tee $len (i32.load offset=4 (local.get $iov))))
+    (local.set $fut (call $stdout_write (i32.wrap_i64 (local.tee $r64 (call $stream_new)))))
     (local.set $tx (i32.wrap_i64 (i64.shr_u (local.get $r64) (i64.const 32))))
-    (local.set $fut (call $stdout_write (local.get $rx)))
-    (if (local.get $len)
-      (then
-        (local.set $ret (call $stream_write_a (local.get $tx) (local.get $ptr) (local.get $len)))
-        (if (i32.eq (local.get $ret) (i32.const -1))
-          (then (drop (call $await_waitable (local.get $tx) (local.get $iov)))))))
+    (loop $rest
+      (if (local.get $len)
+        (then
+          (local.set $ret (call $settle
+            (call $stream_write_a (local.get $tx) (local.get $ptr) (local.get $len))
+            (local.get $tx) (local.get $iov)))
+          (local.set $ptr (i32.add (local.get $ptr) (i32.shr_u (local.get $ret) (i32.const 4))))
+          (local.set $len (i32.sub (local.get $len) (i32.shr_u (local.get $ret) (i32.const 4))))
+          (br_if $rest (i32.eqz (i32.and (local.get $ret) (i32.const 0xf)))))))
     (call $stream_drop_w (local.get $tx))
-    (local.set $ret (call $future_read_cli_a (local.get $fut) (i32.add (local.get $iov) (i32.const 8))))
-    (if (i32.eq (local.get $ret) (i32.const -1))
-      (then (drop (call $await_waitable (local.get $fut) (local.get $iov)))))
+    (drop (call $settle
+      (call $future_read_cli_a (local.get $fut) (i32.add (local.get $iov) (i32.const 8)))
+      (local.get $fut) (local.get $iov)))
     (call $future_drop_cli (local.get $fut))
-    (i32.store (local.get $nw) (local.get $len))
+    (i32.store (local.get $nw) (local.get $cnt))
     (i32.const 0)))

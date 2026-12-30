@@ -5877,7 +5877,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass type = declaration; type != null; type = type.superclass) {
 			for (Method candidate : type.methods) {
 				if (!candidate.isAbstract && !candidate.isStatic && candidate.name.equals(method.name)
-						&& signatureIn(declaration, candidate).equals(signature)) {
+						&& signatureIn(declaration, candidate).equals(signature) && takesOver(candidate, method)) {
 					return candidate;
 				}
 			}
@@ -5898,6 +5898,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		return found;
+	}
+
+	/**
+	 * Whether a method of a class runs for the one of its signature declared above it: a
+	 * private one does for none, and one of package access is overridden in its package
+	 * alone (JLS 8.4.8.1), so a program's method takes over no hook of a library class.
+	 */
+	private boolean takesOver(Method candidate, Method method) {
+		return candidate == method || (!candidate.isPrivate && (access(method) != 1
+				|| Objects.equals(this.classes.packageOf(candidate.owner), this.classes.packageOf(method.owner))));
 	}
 
 	/** What a compiler checks of {@code @FunctionalInterface}: the type is one. */
@@ -27811,6 +27821,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispSymbol entered = this.suite != null ? temporary() : null;
 			List<LispVal> clauses = new ArrayList<>();
 			for (Catch clause : attempt.catches()) {
+				if (takesNothing(clause)) {
+					continue;
+				}
 				List<JavaClass> taken = new ArrayList<>();
 				JavaType type = null;
 				boolean takesLispErrors = false;
@@ -28027,6 +28040,27 @@ final class JavaLowering implements JavaEmitter.Context {
 			field = field(this.currentClass, select.name());
 		}
 		return field != null && field.isFinal ? field : null;
+	}
+
+	/**
+	 * Whether nothing thrown is of a class a library's clause names: the program makes no
+	 * instance of one, nor of a class under it, and none is an exception of the run
+	 * time's. A class made later has the body that asked lowered again.
+	 */
+	private boolean takesNothing(Catch clause) {
+		if (!this.unit.source().dependency() || this.classes.session) {
+			return false;
+		}
+		for (TypeName written : clause.types()) {
+			if (type(written) instanceof ClassType named && named.declaration().absent != null) {
+				continue;
+			}
+			JavaClass one = caught(written);
+			if (one.intrinsic || asked("live " + one.name, () -> isLive(one)) || takesRaised(one)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** The class a {@code catch} names, which is a {@code Throwable}. */

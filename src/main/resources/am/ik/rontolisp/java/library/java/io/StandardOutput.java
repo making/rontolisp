@@ -3,9 +3,8 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.io;
 
-// System.out and System.err as objects: a PrintStream whose characters go to the host's
-// stream as they are. A byte written is a byte of UTF-8, and its character is written
-// once its last byte is.
+// System.out and System.err as objects: a PrintStream whose characters and whose bytes go
+// to the host's stream as they are, in the order they are written.
 final class StandardOutput extends PrintStream {
 
     private static StandardOutput out;
@@ -13,11 +12,6 @@ final class StandardOutput extends PrintStream {
     private static StandardOutput err;
 
     private final boolean error;
-
-    // the character whose bytes are being written, and how many are still to come
-    private int partial;
-
-    private int missing;
 
     private StandardOutput(boolean error) {
         this.error = error;
@@ -90,6 +84,11 @@ final class StandardOutput extends PrintStream {
 
     private static native void put0(boolean error, int character);
 
+    // the low eight bits of a value, and octets[start..end)
+    private static native void octet0(boolean error, int octet);
+
+    private static native void octets0(boolean error, byte[] octets, int start, int end);
+
     // whether a text of the program can hold half a surrogate pair alone, and what
     // writes such a text as the host's encoder does
     private static native boolean halves();
@@ -115,54 +114,12 @@ final class StandardOutput extends PrintStream {
     }
 
     public void write(int b) {
-        int unit = b & 0xff;
-        if (missing > 0 && (unit & 0xc0) == 0x80) {
-            partial = (partial << 6) | (unit & 0x3f);
-            if (--missing == 0) {
-                put0(error, partial);
-            }
-            return;
-        }
-        if (missing > 0) {
-            missing = 0;
-            put0(error, 0xfffd);
-        }
-        if (unit < 0x80) {
-            put0(error, unit);
-        }
-        else if (unit >= 0xc2 && unit < 0xf5) {
-            missing = unit >= 0xf0 ? 3 : unit >= 0xe0 ? 2 : 1;
-            partial = unit & (unit >= 0xf0 ? 0x07 : unit >= 0xe0 ? 0x0f : 0x1f);
-        }
-        else {
-            put0(error, 0xfffd);
-        }
+        octet0(error, b);
     }
 
     public void write(byte[] buf, int off, int len) {
         java.util.Objects.checkFromIndexSize(off, len, buf.length);
-        if (missing == 0) {
-            int whole = len;
-            // a character the bytes end inside is left to write(int)
-            for (int back = 1; back <= 3 && back <= len; back++) {
-                int unit = buf[off + len - back] & 0xff;
-                if (unit >= 0xc0) {
-                    whole = (unit >= 0xf0 ? 4 : unit >= 0xe0 ? 3 : 2) > back ? len - back : len;
-                    break;
-                }
-                if (unit < 0x80) {
-                    break;
-                }
-            }
-            write0(error, new String(buf, off, whole));
-            for (int i = whole; i < len; i++) {
-                write(buf[off + i]);
-            }
-            return;
-        }
-        for (int i = 0; i < len; i++) {
-            write(buf[off + i]);
-        }
+        octets0(error, buf, off, off + len);
     }
 
     public void flush() {

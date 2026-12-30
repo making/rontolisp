@@ -10380,6 +10380,82 @@ public final class LispNames {
 	public static final String INFLATE_FINISH_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_FINISH_INTERNAL;
 
 	/**
+	 * The internal {@code rontolisp::%inflate-input} primitive:
+	 * {@code (%inflate-input decoder octets start end)} takes the octets from start to
+	 * end as the input at hand, in place of what of it is unread, a unit the input before
+	 * ended inside going on with them; nil.
+	 */
+	public static final String INFLATE_INPUT_INTERNAL = "%INFLATE-INPUT";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-into} primitive:
+	 * {@code (%inflate-into decoder octets start end)} decodes the input at hand into the
+	 * vector from start to end -> how many octets that made, or for a malformed stream -1
+	 * less how many came before the fault.
+	 */
+	public static final String INFLATE_INTO_INTERNAL = "%INFLATE-INTO";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-message} primitive:
+	 * {@code (%inflate-message decoder)} -> what is wrong with a malformed stream, a
+	 * string.
+	 */
+	public static final String INFLATE_MESSAGE_INTERNAL = "%INFLATE-MESSAGE";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-remaining} primitive:
+	 * {@code (%inflate-remaining decoder)} -> the octets of the input at hand that are
+	 * unread, none of a unit they end inside.
+	 */
+	public static final String INFLATE_REMAINING_INTERNAL = "%INFLATE-REMAINING";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-phase} primitive:
+	 * {@code (%inflate-phase decoder)} -> 0 in a header, 4 in the check behind the data,
+	 * 5 behind a gzip member, 6 at the end, 7 waiting for a preset dictionary, another
+	 * number inside the data.
+	 */
+	public static final String INFLATE_PHASE_INTERNAL = "%INFLATE-PHASE";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-check-value} primitive:
+	 * {@code (%inflate-check-value decoder)} -> the check of the octets decoded so far: a
+	 * gzip member's CRC-32, zlib's Adler-32 -- the id of the dictionary a zlib stream
+	 * waits for --, 0 of a raw stream.
+	 */
+	public static final String INFLATE_CHECK_VALUE_INTERNAL = "%INFLATE-CHECK-VALUE";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-dictionary} primitive:
+	 * {@code (%inflate-dictionary decoder octets start end)} puts the preset dictionary
+	 * from start to end behind what is decoded next; nil.
+	 */
+	public static final String INFLATE_DICTIONARY_INTERNAL = "%INFLATE-DICTIONARY";
+
+	/** The canonical spelling of {@code rontolisp::%inflate-input}. */
+	public static final String INFLATE_INPUT_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_INPUT_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-into}. */
+	public static final String INFLATE_INTO_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_INTO_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-message}. */
+	public static final String INFLATE_MESSAGE_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_MESSAGE_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-remaining}. */
+	public static final String INFLATE_REMAINING_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_REMAINING_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-phase}. */
+	public static final String INFLATE_PHASE_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_PHASE_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-check-value}. */
+	public static final String INFLATE_CHECK_VALUE_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::"
+			+ INFLATE_CHECK_VALUE_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-dictionary}. */
+	public static final String INFLATE_DICTIONARY_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::"
+			+ INFLATE_DICTIONARY_INTERNAL;
+
+	/**
 	 * The {@code wasm-import} directive provided by the {@code rontolisp} package. Used
 	 * as {@code (rontolisp:wasm-import 'name :from "module" :as "field" :params '(...)
 	 * :returns ...)} to declare a host function imported into the compiled WASM module

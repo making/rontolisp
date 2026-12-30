@@ -67,6 +67,29 @@ class InflateLibraryTest {
 			                (list :ok joined)))))))
 			""";
 
+	/**
+	 * Hands a case's octets to the Lisp decoder a chunk at a time as its input, and has
+	 * it fill arrays of SIZE octets until it fills none: what each call made, left unread
+	 * and stood at, the check, and at the end the octets and what is wrong with them.
+	 */
+	private static final String STEPS = """
+			(defun inflate-steps (kind input chunk size)
+			  (let ((st (rontolisp::%inflate-new kind)) (steps nil) (all nil) (i 0) (n (length input)))
+			    (loop
+			      (let ((end (min n (+ i chunk))))
+			        (rontolisp::%inflate-input st input i end)
+			        (setq i end))
+			      (loop
+			        (let* ((out (make-array (+ size 1) :element-type '(unsigned-byte 8) :initial-element 0))
+			               (made (rontolisp::%inflate-into st out 1 (+ size 1))))
+			          (setq all (append (reverse (coerce out 'list)) all))
+			          (setq steps (list* (if (< made 0) 0 (rontolisp::%inflate-check-value st)) (rontolisp::%inflate-phase st)
+			                             (rontolisp::%inflate-remaining st) made steps))
+			          (if (<= made 0) (return nil))))
+			      (if (or (>= i n) (rontolisp::%inflate-message st)) (return nil)))
+			    (format nil "~a ~a ~a" (reverse steps) (reverse all) (or (rontolisp::%inflate-message st) ""))))
+			""";
+
 	@Test
 	void theLispDecoderIsTheJavaDecoderWhereverTheChunksAreCut() {
 		LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
@@ -76,6 +99,7 @@ class InflateLibraryTest {
 			evaluator.eval(form);
 		}
 		evaluator.eval(LispReader.readFromString(DRIVER));
+		evaluator.eval(LispReader.readFromString(STEPS));
 		// The interpreter is slow at a decoder: the small cases, each kind and shape
 		List<Case> cases = InflateCases.generate(7, 12).stream().filter(c -> c.input().length <= 400).toList();
 		assertThat(cases).hasSizeGreaterThan(150);
@@ -86,7 +110,38 @@ class InflateLibraryTest {
 				Outcome lisp = lispOutcome(evaluator, c, feed[0], feed[1]);
 				assertThat(lisp).as("%s in chunks of %d, %d at a time", c, feed[0], feed[1]).isEqualTo(java);
 			}
+			for (int[] feed : new int[][] { { 3, 2 }, { Integer.MAX_VALUE, 0 }, { Integer.MAX_VALUE, 40 } }) {
+				LispVal lisp = evaluator.eval(LispReader.readFromString(call("inflate-steps", c, feed[0], feed[1])));
+				assertThat(((LispString) lisp).value()).as("%s in chunks of %d, into %d", c, feed[0], feed[1])
+					.isEqualTo(javaSteps(c, feed[0], feed[1]));
+			}
 		}
+	}
+
+	private static String javaSteps(Case c, int chunk, int size) {
+		RontoInflate decoder = new RontoInflate(c.kind());
+		StringJoiner steps = new StringJoiner(" ", "(", ")");
+		StringJoiner all = new StringJoiner(" ", "(", ")");
+		byte[] input = c.input();
+		int i = 0;
+		do {
+			int end = i + Math.min(chunk, input.length - i);
+			decoder.input(input, i, end);
+			i = end;
+			int made;
+			do {
+				byte[] out = new byte[size + 1];
+				made = decoder.into(out, 1, size + 1);
+				for (byte b : out) {
+					all.add(Integer.toString(b & 0xff));
+				}
+				steps.add(made + " " + decoder.remaining() + " " + decoder.phase() + " "
+						+ (made < 0 ? 0 : decoder.checkValue()));
+			}
+			while (made > 0);
+		}
+		while (i < input.length && decoder.message().isEmpty());
+		return steps + " " + all + " " + decoder.message();
 	}
 
 	private static Outcome javaOutcome(Case c, int chunk, int limit) {
@@ -115,16 +170,20 @@ class InflateLibraryTest {
 		return (short_ == 0) ? Outcome.ok(out.toByteArray()) : Outcome.eof(Integer.toString(short_));
 	}
 
-	private static Outcome lispOutcome(LispEvaluator evaluator, Case c, int chunk, int limit) {
+	/** A call of a driver: the case, the size of its chunks and a limit, nil under 0. */
+	private static String call(String driver, Case c, int chunk, int limit) {
 		StringJoiner octets = new StringJoiner(" ");
 		for (byte b : c.input()) {
 			octets.add(Integer.toString(b & 0xff));
 		}
-		String call = "(inflate-case " + c.kind() + " (make-array " + c.input().length
+		return "(" + driver + " " + c.kind() + " (make-array " + c.input().length
 				+ " :element-type '(unsigned-byte 8) :initial-contents '(" + octets + ")) "
 				+ Math.min(chunk, Math.max(1, c.input().length)) + " " + (limit < 0 ? "nil" : Integer.toString(limit))
 				+ ")";
-		LispVal answer = evaluator.eval(LispReader.readFromString(call));
+	}
+
+	private static Outcome lispOutcome(LispEvaluator evaluator, Case c, int chunk, int limit) {
+		LispVal answer = evaluator.eval(LispReader.readFromString(call("inflate-case", c, chunk, limit)));
 		LispCons pair = (LispCons) answer;
 		String tag = ((LispSymbol) pair.car()).name();
 		LispVal value = ((LispCons) pair.cdr()).car();

@@ -1,9 +1,11 @@
-;;;; inflate.lisp -- rontolisp::%inflate-new / %inflate-update / %inflate-finish, the
-;;;; streaming DEFLATE decoder (RFC 1951) with its zlib (RFC 1950) and gzip (RFC 1952)
-;;;; wrappers that rontolisp.http-client reads a compressed reply through.
+;;;; inflate.lisp -- the rontolisp::%inflate- primitives, the streaming DEFLATE decoder
+;;;; (RFC 1951) with its zlib (RFC 1950) and gzip (RFC 1952) wrappers. Two ways in:
+;;;; %inflate-update takes a chunk and answers its octets (rontolisp.http-client reads a
+;;;; compressed reply through it); %inflate-input and %inflate-into decode what is at
+;;;; hand into an array of the caller's (java.util.zip of the Java library).
 ;;;;
 ;;;; The wasm targets' decoder, spliced by eval/InflateLibrary into a --component or a
-;;;; Preview 1 module (a --native output's) that names one of the three. The
+;;;; Preview 1 module (a --native output's) that names one of them. The
 ;;;; interpreter and the JVM run runtime/RontoInflate, the same decoder in Java unit for
 ;;;; unit; InflateLibraryTest pins this one to it, and RontoInflateTest that one to
 ;;;; java.util.zip, which reports the messages below (zlib's, and GZIPInputStream's).
@@ -21,14 +23,16 @@
 ;;;;  12 last   13 lens   14 dists   15 remaining (stored)   16 copy-len   17 copy-dist
 ;;;;  18 check-lo   19 check-hi   20 size-lo   21 size-hi   22 crc table   23 error
 ;;;;  24 tables #(lbase lext dbase dext order)   25 out   26 opos   27 fixed codes
-;;;;  28 sum-from
-;;;; phases: 0 header, 1 block, 2 stored, 3 codes, 4 check, 5 next member, 6 done.
+;;;;  28 sum-from   29 whether the last run ended inside a unit
+;;;; phases: 0 header, 1 block, 2 stored, 3 codes, 4 check, 5 next member, 6 done,
+;;;; 7 waiting for a preset dictionary, whose id is in the check slots.
+;;;; A copy distance under 0 is a literal that waits for room: -1 less the literal.
 ;;;; A code is #(count symbols table): count[1..15] codes of each length, the longest
 ;;;; at 16; the symbols in code order; a 512-entry table from the next 9 bits to
 ;;;; (symbol << 4) | length for every code of at most 9 bits, 0 elsewhere.
 
 (defun rontolisp::%inflate-new (kind)
-  (let ((st (make-array 29 :initial-element 0)))
+  (let ((st (make-array 30 :initial-element 0)))
     (setf (svref st 0) kind)
     (setf (svref st 1) (if (= kind 0) 1 0))
     (setf (svref st 2) (make-array 0 :element-type '(unsigned-byte 8)))
@@ -49,6 +53,7 @@
            (vector 16 17 18 0 8 7 9 6 10 5 11 4 12 3 13 2 14 1 15)))
     (setf (svref st 25) nil)
     (setf (svref st 27) nil)
+    (setf (svref st 29) nil)
     st))
 
 (defun rontolisp::%inflate-crc-table ()
@@ -208,8 +213,8 @@
 
 (defun rontolisp::%inflate-lookup (code hold)
   ;; the symbol of CODE the bits of HOLD (at least the longest code's) start
-  ;; with, as (symbol << 4) | length; -1 for bits no symbol has (an
-  ;; incomplete code's, or any of a code with none)
+  ;; with, as (symbol << 4) | length; for bits no symbol has (an incomplete
+  ;; code's, or any of a code with none) less how many were looked at
   (let* ((count (svref code 0)) (max (svref count 16)))
     (if (= max 0)
         -1
@@ -224,7 +229,9 @@
                     (setq index (+ index k))
                     (setq first (ash (+ first k) 1))
                     (setq c (ash c 1))
-                    (if (>= len max) (setq found -1) (setq len (+ len 1)))))))
+                    (if (>= len max)
+                        (setq found (- len))
+                        (setq len (+ len 1)))))))
           found))))
 
 (defun rontolisp::%inflate-decode (st code)
@@ -339,12 +346,17 @@
   ;; SRC[START..END) into the window and the output, a stored block's octets
   (let* ((n (- end start))
          (out (rontolisp::%inflate-room st n))
-         (opos (svref st 26))
-         (window (svref st 9))
-         (wpos (svref st 10))
-         (from start))
+         (opos (svref st 26)))
     (replace out src :start1 opos :start2 start :end2 end)
     (setf (svref st 26) (+ opos n))
+    (rontolisp::%inflate-history st src start end)))
+
+(defun rontolisp::%inflate-history (st src start end)
+  ;; SRC[START..END) into the window
+  (let ((n (- end start))
+        (window (svref st 9))
+        (wpos (svref st 10))
+        (from start))
     (while (< from end)
       (let ((k (min (- end from) (- 32768 wpos))))
         (replace window src :start1 wpos :start2 from :end2 (+ from k))
@@ -355,11 +367,17 @@
     nil))
 
 (defun rontolisp::%inflate-copy (st limit)
-  ;; the pending match copied while the output is under LIMIT
+  ;; the pending match, or literal, copied while the output is under LIMIT; a
+  ;; match that reaches too far back is malformed once it has room to begin
   (let ((len (svref st 16)) (dist (svref st 17)) (window (svref st 9)))
+    (if (and (> dist (svref st 11)) (or (null limit) (< (svref st 26) limit)))
+        (rontolisp::%inflate-fail "invalid distance too far back"))
     (while (and (> len 0) (or (null limit) (< (svref st 26) limit)))
       (rontolisp::%inflate-put st
-       (aref window (logand (- (svref st 10) dist) 32767)))
+                               (if (< dist 0)
+                                   (- -1 dist)
+                                   (aref window
+                                    (logand (- (svref st 10) dist) 32767))))
       (setq len (- len 1)))
     (setf (svref st 16) len)
     nil))
@@ -376,10 +394,14 @@
               ((> (+ (ash cmf -4) 8) 15)
                (rontolisp::%inflate-fail "invalid window size")))
         (if (/= (logand flg 32) 0)
-            (progn
-              ;; a preset dictionary's id, after which java.util.zip reads nothing
-              (dotimes (i 4) (rontolisp::%inflate-octet st))
-              (setf (svref st 1) 6))
+            (let* ((b0 (rontolisp::%inflate-octet st))
+                   (b1 (rontolisp::%inflate-octet st))
+                   (b2 (rontolisp::%inflate-octet st))
+                   (b3 (rontolisp::%inflate-octet st)))
+              ;; a preset dictionary's id, its Adler-32
+              (setf (svref st 19) (+ (* b0 256) b1))
+              (setf (svref st 18) (+ (* b2 256) b3))
+              (setf (svref st 1) 7))
             (setf (svref st 1) 1)))
       (let ((start (svref st 3)) (b0 (rontolisp::%inflate-octet st)))
         (if (or (/= b0 #x1f) (/= (rontolisp::%inflate-octet st) #x8b))
@@ -397,14 +419,11 @@
           (if (/= (logand flg 16) 0)
               (while (/= (rontolisp::%inflate-octet st) 0)))
           (if (/= (logand flg 2) 0)
-              (progn
-                (rontolisp::%inflate-crc st 65535 65535 (svref st 2) start
-                                         (svref st 3))
-                (let ((v (logxor (svref st 18) 65535))
-                      (got (rontolisp::%inflate-octet st)))
-                  (setq got (+ got (* 256 (rontolisp::%inflate-octet st))))
-                  (if (/= v got)
-                      (rontolisp::%inflate-fail "Corrupt GZIP header")))))
+              (let* ((end (svref st 3)) (got (rontolisp::%inflate-octet st)))
+                (setq got (+ got (* 256 (rontolisp::%inflate-octet st))))
+                (rontolisp::%inflate-crc st 65535 65535 (svref st 2) start end)
+                (if (/= (logxor (svref st 18) 65535) got)
+                    (rontolisp::%inflate-fail "Corrupt GZIP header"))))
           ;; a member: its check, size and window start afresh
           (setf (svref st 18) 65535)
           (setf (svref st 19) 65535)
@@ -454,18 +473,19 @@
          (dist
           (+ (svref (svref tables 2) d)
              (rontolisp::%inflate-bits st (svref (svref tables 3) d)))))
-    (if (> dist (svref st 11))
-        (rontolisp::%inflate-fail "invalid distance too far back"))
     (setf (svref st 16) len)
     (setf (svref st 17) dist)
     nil))
 
 (defun rontolisp::%inflate-codes (st limit)
   ;; one unit of a Huffman block: a literal, a match (copied while the output
-  ;; is under LIMIT) or the block's end
+  ;; is under LIMIT, pending past it) or the block's end
   (let ((sym (rontolisp::%inflate-decode st (svref st 13))))
     (cond ((< sym 0) (rontolisp::%inflate-fail "invalid literal/length code"))
-          ((< sym 256) (rontolisp::%inflate-put st sym))
+          ((< sym 256)
+           (setf (svref st 16) 1)
+           (setf (svref st 17) (- -1 sym))
+           (rontolisp::%inflate-copy st limit))
           ((= sym 256) (setf (svref st 1) (if (svref st 12) 4 1)))
           ((> sym 285) (rontolisp::%inflate-fail "invalid literal/length code"))
           (t
@@ -479,12 +499,14 @@
              (rontolisp::%inflate-copy st limit))))
     nil))
 
-(defun rontolisp::%inflate-fast (st)
+(defun rontolisp::%inflate-fast (st limit)
   ;; zlib's inflate_fast: Huffman symbols decoded while at least ten octets of
-  ;; input are left, which no symbol can run past, over the state read into
-  ;; locals once; the end of the block, or too little input, ends it
+  ;; input are left, which no symbol can run past, and room for the longest
+  ;; match under LIMIT, over the state read into locals once; the end of the
+  ;; block, or too little input or room, ends it
   (let* ((in (svref st 2))
          (n (- (length in) 10))
+         (m (if limit (- limit 258) most-positive-fixnum))
          (pos (svref st 3))
          (hold (svref st 4))
          (bits (svref st 5))
@@ -503,7 +525,7 @@
          (dbase (svref tables 2))
          (dext (svref tables 3))
          (fail nil))
-    (while (and (null fail) (<= pos n))
+    (while (and (null fail) (<= pos n) (<= opos m))
       (while (< bits 16)
         (setq hold (logior hold (ash (aref in pos) bits)))
         (setq pos (+ pos 1))
@@ -511,7 +533,9 @@
       (let ((e (aref ltab (logand hold 511))))
         (if (= e 0) (setq e (rontolisp::%inflate-lookup lcode hold)))
         (if (< e 0)
-            (setq fail "invalid literal/length code")
+            (progn
+              (setq bits (+ bits e))
+              (setq fail "invalid literal/length code"))
             (let ((sym (ash e -4)) (l (logand e 15)))
               (setq hold (ash hold (- l)))
               (setq bits (- bits l))
@@ -550,45 +574,51 @@
                        (let ((e2 (aref dtab (logand hold 511))))
                          (if (= e2 0)
                              (setq e2 (rontolisp::%inflate-lookup dcode hold)))
-                         (if (or (< e2 0) (> (ash e2 -4) 29))
-                             (setq fail "invalid distance code")
-                             (let* ((d (ash e2 -4))
-                                    (dl (logand e2 15))
-                                    (dist (svref dbase d))
-                                    (dx (svref dext d)))
-                               (setq hold (ash hold (- dl)))
-                               (setq bits (- bits dl))
-                               (if (> dx 0)
-                                   (progn
-                                     (while (< bits 16)
-                                       (setq hold
-                                        (logior hold (ash (aref in pos) bits)))
-                                       (setq pos (+ pos 1))
-                                       (setq bits (+ bits 8)))
-                                     (setq dist
-                                      (+ dist (logand hold (- (ash 1 dx) 1))))
-                                     (setq hold (ash hold (- dx)))
-                                     (setq bits (- bits dx))))
-                               (if (> dist have)
-                                   (setq fail "invalid distance too far back")
-                                   (progn
-                                     (if (> (+ opos len) (length out))
-                                         (progn
-                                           (setf (svref st 26) opos)
-                                           (setq out
-                                            (rontolisp::%inflate-room st len))))
-                                     (dotimes (k len)
-                                       (let ((b
-                                              (aref window
-                                               (logand (- wpos dist) 32767))))
-                                         (setf (aref window wpos) b)
-                                         (setq wpos (logand (+ wpos 1) 32767))
-                                         (setf (aref out opos) b)
-                                         (setq opos (+ opos 1))))
-                                     (setq have
-                                           (min 32768 (+ have len)))))))))))))))
+                         (let ((d (ash e2 -4))
+                               (dl (if (< e2 0) (- e2) (logand e2 15))))
+                           (setq hold (ash hold (- dl)))
+                           (setq bits (- bits dl))
+                           (if (or (< d 0) (> d 29))
+                               (setq fail "invalid distance code")
+                               (let* ((dist (svref dbase d))
+                                      (dx (svref dext d)))
+                                 (if (> dx 0)
+                                     (progn
+                                       (while (< bits 16)
+                                         (setq hold
+                                               (logior hold
+                                                (ash (aref in pos) bits)))
+                                         (setq pos (+ pos 1))
+                                         (setq bits (+ bits 8)))
+                                       (setq dist
+                                        (+ dist (logand hold (- (ash 1 dx) 1))))
+                                       (setq hold (ash hold (- dx)))
+                                       (setq bits (- bits dx))))
+                                 (if (> dist have)
+                                     (setq fail "invalid distance too far back")
+                                     (progn
+                                       (if (> (+ opos len) (length out))
+                                           (progn
+                                             (setf (svref st 26) opos)
+                                             (setq out
+                                                   (rontolisp::%inflate-room st
+                                                    len))))
+                                       (dotimes (k len)
+                                         (let ((b
+                                                (aref window
+                                                 (logand (- wpos dist) 32767))))
+                                           (setf (aref window wpos) b)
+                                           (setq wpos (logand (+ wpos 1) 32767))
+                                           (setf (aref out opos) b)
+                                           (setq opos (+ opos 1))))
+                                       (setq have
+                                        (min 32768 (+ have len))))))))))))))))
+    ;; the octets taken ahead of the symbols go back
+    (while (>= bits 8)
+      (setq bits (- bits 8))
+      (setq pos (- pos 1)))
     (setf (svref st 3) pos)
-    (setf (svref st 4) hold)
+    (setf (svref st 4) (logand hold (- (ash 1 bits) 1)))
     (setf (svref st 5) bits)
     (setf (svref st 10) wpos)
     (setf (svref st 11) have)
@@ -654,77 +684,139 @@
     nil))
 
 (defun rontolisp::%inflate-run (st limit)
-  ;; decodes until the input runs out (an underflow), LIMIT octets are out or
-  ;; the stream is done; a zlib or gzip header is read whatever LIMIT is, so a
-  ;; LIMIT of 0 reads it and nothing more
-  (let ((going t))
+  ;; decodes until the input runs out (an underflow), the stream is done or the
+  ;; output reaches LIMIT, where what makes no octet is still taken -- a block
+  ;; header, the end of the data and zlib's check -- and one symbol more, which
+  ;; waits for room. Under a LIMIT a gzip stream also stops where a member's
+  ;; octets end, before its trailer is judged, and a run that is to make no octet
+  ;; reads its header alone.
+  (let ((going t) (start (svref st 26)) (gzip (= (svref st 0) 2)))
     (while going
       (rontolisp::%inflate-mark st)
-      (let ((phase (svref st 1)))
-        (cond
-         ((and limit (>= (svref st 26) limit) (/= phase 0)) (setq going nil))
-         ((> (svref st 16) 0) (rontolisp::%inflate-copy st limit))
-         ((= phase 3)
-          (if (and (null limit) (<= (+ (svref st 3) 10) (length (svref st 2))))
-              (rontolisp::%inflate-fast st)
-              (rontolisp::%inflate-codes st limit)))
-         ((= phase 1) (rontolisp::%inflate-block st))
-         ((= phase 2) (rontolisp::%inflate-stored st limit))
-         ((= phase 0) (rontolisp::%inflate-header st))
-         ((= phase 4) (rontolisp::%inflate-check st))
-         ((= phase 5) (rontolisp::%inflate-next st))
-         (t
-          ;; done: whatever follows is not read
-          (setf (svref st 3) (length (svref st 2)))
-          (setq going nil)))))
+      (let* ((phase (svref st 1))
+             (opos (svref st 26))
+             (full (and limit (>= opos limit))))
+        (cond ((or (>= phase 6)
+                   (and full
+                        (or (> (svref st 16) 0)
+                            (and (= phase 2) (> (svref st 15) 0))))
+                   (and gzip limit
+                    (if (> opos start) (= phase 4) (and full (/= phase 0)))))
+               ;; done, at the limit or at a member's end: what follows stays unread
+               (setq going nil))
+              ((> (svref st 16) 0) (rontolisp::%inflate-copy st limit))
+              ((= phase 3)
+               (if (and (<= (+ (svref st 3) 10) (length (svref st 2)))
+                        (or (null limit) (<= (+ opos 258) limit)))
+                   (rontolisp::%inflate-fast st limit)
+                   (rontolisp::%inflate-codes st limit)))
+              ((= phase 1) (rontolisp::%inflate-block st))
+              ((= phase 2) (rontolisp::%inflate-stored st limit))
+              ((= phase 0) (rontolisp::%inflate-header st))
+              ((= phase 4) (rontolisp::%inflate-check st))
+              (t (rontolisp::%inflate-next st)))))
     nil))
+
+(defun rontolisp::%inflate-buffer (st octets)
+  ;; OCTETS behind the unread input at hand
+  (let ((in (svref st 2)) (pos (svref st 3)))
+    (cond ((>= pos (length in)) (setf (svref st 2) octets))
+          ((> (length octets) 0)
+           (let ((joined
+                  (make-array (+ (- (length in) pos) (length octets))
+                              :element-type '(unsigned-byte 8))))
+             (replace joined in :start2 pos)
+             (replace joined octets :start1 (- (length in) pos))
+             (setf (svref st 2) joined)))
+          ((> pos 0) (setf (svref st 2) (subseq in pos))))
+    (setf (svref st 3) 0))
+  nil)
+
+(defun rontolisp::%inflate-decoded (st out start limit)
+  ;; decodes the input at hand into OUT from START on, up to LIMIT: the message
+  ;; of a malformed stream, or nil
+  (setf (svref st 25) out)
+  (setf (svref st 26) start)
+  (setf (svref st 28) start)
+  (let ((stop
+         (catch 'rontolisp::%inflate-stop
+           (rontolisp::%inflate-run st limit)
+           nil)))
+    (setf (svref st 29) (eq stop :underflow))
+    (cond ((stringp stop) (setf (svref st 23) stop))
+          (stop
+           (setf (svref st 3) (svref st 6))
+           (setf (svref st 4) (svref st 7))
+           (setf (svref st 5) (svref st 8))))
+    (rontolisp::%inflate-sum st)
+    (svref st 23)))
 
 (defun rontolisp::%inflate-update (st octets limit)
   "The octets the compressed OCTETS, appended to what the decoder holds, make
-   decodable -- at most LIMIT of them unless LIMIT is nil; 0 reads a zlib or
-   gzip header and stops -- as one fresh (unsigned-byte 8) vector; for a
-   malformed stream its message, a string, which every later update answers."
-  (if (svref st 23)
-      (svref st 23)
-      (let ((in (svref st 2)) (pos (svref st 3)))
-        (cond ((>= pos (length in)) (setf (svref st 2) octets))
-              ((> (length octets) 0)
-               (let ((joined
-                      (make-array (+ (- (length in) pos) (length octets))
-                                  :element-type '(unsigned-byte 8))))
-                 (replace joined in :start2 pos)
-                 (replace joined octets :start1 (- (length in) pos))
-                 (setf (svref st 2) joined)))
-              ((> pos 0) (setf (svref st 2) (subseq in pos))))
-        (setf (svref st 3) 0)
-        (setf (svref st 25)
-              (make-array (max 1024 (* 4 (length (svref st 2))))
-                          :element-type '(unsigned-byte 8)))
-        (setf (svref st 26) 0)
-        (setf (svref st 28) 0)
-        (let ((stop
-               (catch 'rontolisp::%inflate-stop
-                 (rontolisp::%inflate-run st limit)
-                 nil)))
-          (cond ((stringp stop)
-                 (setf (svref st 25) nil)
-                 (setf (svref st 23) stop)
-                 stop)
-                (t
-                 (if (eq stop :underflow)
-                     (progn
-                       (setf (svref st 3) (svref st 6))
-                       (setf (svref st 4) (svref st 7))
-                       (setf (svref st 5) (svref st 8))))
-                 (rontolisp::%inflate-sum st)
-                 (let ((out (subseq (svref st 25) 0 (svref st 26))))
-                   (setf (svref st 25) nil)
-                   out)))))))
+   decodable -- at most LIMIT of them unless LIMIT is nil; 0 reads a gzip
+   header and stops -- as one fresh (unsigned-byte 8) vector; for a malformed
+   stream its message, a string, which every later update answers."
+  (or (svref st 23)
+      (progn
+        (rontolisp::%inflate-buffer st octets)
+        (rontolisp::%inflate-decoded st
+                                     (make-array
+                                      (max 1024 (* 4 (length (svref st 2))))
+                                      :element-type '(unsigned-byte 8)) 0
+                                     limit))
+      (let ((out (subseq (svref st 25) 0 (svref st 26))))
+        (setf (svref st 25) nil)
+        out)))
+
+(defun rontolisp::%inflate-input (st octets start end)
+  "OCTETS[START..END) as the input at hand, in place of what of it is unread; a
+   unit the input before ended inside goes on with them."
+  (if (null (svref st 29)) (setf (svref st 3) (length (svref st 2))))
+  (setf (svref st 29) nil)
+  (rontolisp::%inflate-buffer st (subseq octets start end)))
+
+(defun rontolisp::%inflate-into (st out start end)
+  "Decodes the input at hand into OUT[START..END): how many octets that made, or
+   for a malformed stream -1 less how many came before the fault, which
+   %inflate-message names."
+  (cond ((svref st 23) -1)
+   ((rontolisp::%inflate-decoded st out start end) (- start (svref st 26) 1))
+   (t (- (svref st 26) start))))
+
+(defun rontolisp::%inflate-message (st)
+  "What is wrong with a malformed stream, nil while nothing is."
+  (svref st 23))
+
+(defun rontolisp::%inflate-remaining (st)
+  "The octets of the input at hand that are unread: none of a unit they end in."
+  (if (svref st 29) 0 (- (length (svref st 2)) (svref st 3))))
+
+(defun rontolisp::%inflate-phase (st)
+  "Where the decoder is: 0 in a header, 4 in the check behind the data, 5 behind
+   a gzip member, 6 at the end, 7 waiting for a preset dictionary, another number
+   inside the data."
+  (svref st 1))
+
+(defun rontolisp::%inflate-check-value (st)
+  "The check of the octets decoded so far, a gzip member's CRC-32 or zlib's
+   Adler-32 -- the id of the dictionary a zlib stream waits for; 0 of a raw one."
+  (let ((flip (if (= (svref st 0) 2) 65535 0)))
+    (+ (* 65536 (logxor (svref st 19) flip)) (logxor (svref st 18) flip))))
+
+(defun rontolisp::%inflate-dictionary (st octets start end)
+  "Puts the preset dictionary OCTETS[START..END) behind what is decoded next."
+  (rontolisp::%inflate-history st octets (max start (- end 32768)) end)
+  (if (= (svref st 1) 7)
+      (progn
+        (setf (svref st 18) 1)
+        (setf (svref st 19) 0)
+        (setf (svref st 1) 1)))
+  nil)
 
 (defun rontolisp::%inflate-finish (st)
   "Whether the compressed data given the decoder is whole: nil when it is, 1
    when a gzip header or trailer is cut short, 2 when the compressed data is."
   (let ((phase (svref st 1)))
-    (cond ((or (= phase 6) (= phase 5)) nil)
+    (cond ((>= phase 5) nil)
           ((and (= (svref st 0) 2) (or (= phase 0) (= phase 4))) 1)
           (t 2))))

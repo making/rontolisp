@@ -476,6 +476,9 @@ class JavaJdkMembersTest {
 		for (Class<?> type : library.values()) {
 			JavaJdkMembers.Type row = table.of(type.getName());
 			assertThat(row).as(type.getName()).isNotNull();
+			assertThat(JavaClasses.LIBRARY_PACKAGES.contains(type.getPackageName()))
+				.as("import module java.base imports " + type.getName())
+				.isEqualTo(type.getModule() == Object.class.getModule());
 			Set<String> jdk = new HashSet<>();
 			for (Method method : type.getMethods()) {
 				jdk.add(method.getDeclaringClass().getName() + "." + method.getName() + "("

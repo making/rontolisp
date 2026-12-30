@@ -4023,21 +4023,25 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void noGcComponentPrintCrossesTheBridgeChunkCap() throws Exception {
-		// One princ larger than the 0.2-era bridge's 4096-byte chunk cap crosses intact
-		// (the 0.3 bridge pushes the whole iovec through one async stream.write, whose
-		// BLOCKED path parks on the waitable-set).
+		// One princ larger than the 0.2-era bridge's 4096-byte chunk cap crosses intact,
+		// its last line longer than what wasmtime's standard output takes of a write that
+		// has a newline (the 0.3 bridge writes the iovec on until the host has it all,
+		// and
+		// its BLOCKED path parks on the waitable-set).
 		String program = """
 				(defun spam ()
 				  (let ((s "0123456789abcdef"))
 				    (dotimes (i 4)
 				      (setq s (concatenate 'string s s s s)))
-				    (princ s)
+				    (princ (concatenate 'string "head
+				" s))
 				    (length s)))
 				(rontolisp:wasm-export 'spam :params '() :returns :int)
 				""";
 		String out = compileNoGcComponentAndInvoke(program, "spam()");
-		// 16 * 4^4 = 4096 printed characters, then wasmtime appends the return value.
-		assertThat(out).hasSize(4100).endsWith("0123456789abcdef4096");
+		// 16 * 4^4 = 4096 characters on the second line, then wasmtime appends the return
+		// value.
+		assertThat(out).isEqualTo("head\n" + "0123456789abcdef".repeat(256) + "4096");
 	}
 
 	@Test
@@ -6391,6 +6395,12 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void componentPrintsString() throws Exception {
 		assertThat(compileComponentAndRun("(print \"hello\")")).isEqualTo("\"hello\"");
+		// Text whose last line is 1,024 octets or more: wasmtime's standard output takes
+		// such a write as far as its newline and answers how much that was, so the rest
+		// has to be written again.
+		String tail = "b".repeat(3000);
+		assertThat(compileComponentAndRun("(write-string \"a\n%s\") (terpri) (write-line \"after\")".formatted(tail)))
+			.isEqualTo("a\n" + tail + "\nafter");
 	}
 
 	@Test

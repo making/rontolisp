@@ -20,25 +20,28 @@ import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The wasm targets' {@code rontolisp::%inflate-new}, {@code %inflate-update} and
- * {@code %inflate-finish}: the Lisp decoder {@code inflate.lisp} on the classpath, which
- * {@code rontolisp.http-client} reads a compressed reply through. The interpreter defines
- * the three natively and the JVM backend calls them on the travelling
- * {@code runtime/RontoInflate}, the same decoder in Java; a wasm module has neither, so
- * this splices the Lisp one -- into a Preview 1 module (a {@code --native} output's) and
- * a {@code --component} alike -- where the program names one of the three, and nowhere
- * else ({@code .kb/fetch-http.md}, "Decompression").
+ * The wasm targets' {@code rontolisp::%inflate-} primitives: the Lisp decoder
+ * {@code inflate.lisp} on the classpath, which {@code rontolisp.http-client} reads a
+ * compressed reply through and the Java library's {@code java.util.zip} is written over.
+ * The interpreter defines the primitives natively and the JVM backend calls them on the
+ * travelling {@code runtime/RontoInflate}, the same decoder in Java; a wasm module has
+ * neither, so this splices the Lisp one -- into a Preview 1 module (a {@code --native}
+ * output's) and a {@code --component} alike -- where the program names one of them, and
+ * nowhere else ({@code .kb/fetch-http.md}, "Decompression").
  *
  * <p>
- * The names reach a program through {@code clojure.lisp}, so the pass runs after
- * {@link ClojureLibrary#process}; and before {@link LispPreludeLibrary#process}, which
- * supplies what the decoder is written over. Its definitions are prunable like the other
- * bundled libraries' ({@link LibraryDefunPruner}).
+ * The names reach a program through {@code clojure.lisp} or its lowered Java classes, so
+ * the pass runs after {@link ClojureLibrary#process}; and before
+ * {@link LispPreludeLibrary#process}, which supplies what the decoder is written over.
+ * Its definitions are prunable like the other bundled libraries'
+ * ({@link LibraryDefunPruner}).
  */
 public final class InflateLibrary {
 
 	private static final Set<String> ENTRIES = Set.of(LispNames.INFLATE_NEW_INTERNAL, LispNames.INFLATE_UPDATE_INTERNAL,
-			LispNames.INFLATE_FINISH_INTERNAL);
+			LispNames.INFLATE_FINISH_INTERNAL, LispNames.INFLATE_INPUT_INTERNAL, LispNames.INFLATE_INTO_INTERNAL,
+			LispNames.INFLATE_MESSAGE_INTERNAL, LispNames.INFLATE_REMAINING_INTERNAL, LispNames.INFLATE_PHASE_INTERNAL,
+			LispNames.INFLATE_CHECK_VALUE_INTERNAL, LispNames.INFLATE_DICTIONARY_INTERNAL);
 
 	private static volatile @Nullable List<LispVal> forms;
 
@@ -47,8 +50,8 @@ public final class InflateLibrary {
 
 	/**
 	 * The compile-path splice: {@code inflate.lisp} in front of a wasm program that names
-	 * one of the three primitives; any other program, and every program compiled for the
-	 * JVM, as it is.
+	 * one of the primitives; any other program, and every program compiled for the JVM,
+	 * as it is.
 	 * @param program the top-level forms
 	 * @param backend the backend being compiled for
 	 * @return the program, spliced when applicable
@@ -103,7 +106,7 @@ public final class InflateLibrary {
 		return rest instanceof LispSymbol symbol && isEntry(symbol);
 	}
 
-	// Whether the symbol names one of the three entries, in any spelling: the scan runs
+	// Whether the symbol names one of the entries, in any spelling: the scan runs
 	// before PackageResolver, so it normalizes the qualifier itself.
 	private static boolean isEntry(LispSymbol symbol) {
 		PackageRegistry.QualifiedName qn = symbol.qualifiedName();

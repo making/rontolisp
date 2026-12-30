@@ -10,7 +10,7 @@
 # one that ENDS with an uncaught exception -- it prints `stdout`, then reports `error`,
 # under which the interpreter and the JVM say where it was raised (`at`).
 # `files` holds the other files of its source tree by path, written beside it; `stdin`
-# is what it reads from the standard input.
+# is what it reads from the standard input, the octets after a leading `hex:`.
 #
 # Every expectation is what a JDK 25 prints, and the test runs the corpus under the JDK
 # running it as its first leg: an expectation that is not the JDK's fails there. Every
@@ -51683,6 +51683,412 @@ standalone:
     stdout: |
       other ready
       field ready
+  # java.util.zip: CRC-32 and Adler-32, Inflater (zlib, raw, preset dictionary,
+  # malformed streams), InflaterInputStream and GZIPInputStream (concatenated members,
+  # header fields, trailer checks, cut streams) as a JDK 25 answers them.
+  - name: java-util-zip-decompresses-what-a-jdk-writes
+    file: JavaUtilZip.java
+    source: |
+      import module java.base;
+
+      public class JavaUtilZip {
+          // what a JDK's Deflater and GZIPOutputStream wrote
+          static final byte[] ZLIB = hex("789ccb48cdc9c957c84022cbf38b725200687d08c5");
+          static final byte[] RAW = hex("cb48cdc9c957c84022cbf38b725200");
+          static final byte[] RUN = hex("789c4b4c1c05a380fa0000eebae359");
+          static final byte[] STORED = hex("010f00f0ff73746f726564206173206974206973");
+          static final byte[] CODES = hex("78da25cd4b0a80300c45d1795691056460da284a562396e25ff00b5dbda19d1e6e5e2ac2c627ecf7803cdc0a2c0b611ddb2ccd7c29c8d45a93d622fda3e06222f4c259d664b03d843c9644de4ea17637a1932e8b3f366bdc6bc3553992d3dbab81ad895f96b02bfc38b024f3");
+          static final byte[] KEYED = hex("78f9687d08c54362220b030069e708d9");
+          static final byte[] RAW_KEYED = hex("4362220b0300");
+          static final byte[] FIRST = hex("1f8b08000000000000ff4bcb2c2a2e010057ee719205000000");
+          static final byte[] SECOND = hex("1f8b08000000000000ff2b4e4dcecf4b010069111fb606000000");
+          static final byte[] NOTHING = hex("1f8b08000000000000ff03000000000000000000");
+          static final byte[] NAMED = hex("1f8b081e010203040703050041426e616d6500636f6d6d656e7400080b4bcb4ccd4929060088e3e57e06000000");
+          static final byte[] WORDS = "hello hello hello world".getBytes();
+
+          static byte[] hex(String s) {
+              return HexFormat.of().parseHex(s);
+          }
+
+          static byte[] join(byte[]... parts) {
+              ByteArrayOutputStream all = new ByteArrayOutputStream();
+              for (byte[] part : parts) {
+                  all.writeBytes(part);
+              }
+              return all.toByteArray();
+          }
+
+          static byte[] changed(byte[] b, int fromEnd) {
+              byte[] c = b.clone();
+              c[c.length - fromEnd] ^= 1;
+              return c;
+          }
+
+          static InputStream from(byte[]... parts) {
+              return new ByteArrayInputStream(join(parts));
+          }
+
+          interface Step {
+              Object run() throws Exception;
+          }
+
+          static void show(String label, Step step) {
+              String answer;
+              try {
+                  answer = String.valueOf(step.run());
+              }
+              catch (Exception e) {
+                  answer = e.getClass().getName() + ": " + e.getMessage();
+              }
+              System.out.println(label + " -> " + answer);
+          }
+
+          static String state(Inflater inf) {
+              return "in " + inf.getBytesRead() + " out " + inf.getTotalOut() + " left " + inf.getRemaining() + (inf.finished() ? " finished" : "")
+                      + (inf.needsInput() ? " input" : "") + (inf.needsDictionary() ? " dictionary" : "") + " adler " + Integer.toHexString(inf.getAdler());
+          }
+
+          static String text(InputStream in, int size) throws IOException {
+              StringBuilder text = new StringBuilder();
+              byte[] b = new byte[size];
+              int n;
+              while ((n = in.read(b, 0, size)) >= 0) {
+                  text.append(new String(b, 0, n));
+              }
+              return text.toString();
+          }
+
+          static void checksums() {
+              byte[] five = { 1, 2, 3, 4, 5 };
+              for (Checksum sum : new Checksum[] { new CRC32(), new Adler32() }) {
+                  StringBuilder line = new StringBuilder(sum.getClass().getSimpleName()).append(' ').append(sum.getValue());
+                  sum.update(WORDS);
+                  line.append(' ').append(sum.getValue());
+                  sum.update(0x1ff);
+                  line.append(' ').append(sum.getValue());
+                  sum.reset();
+                  sum.update(five, 1, 3);
+                  line.append(' ').append(sum.getValue());
+                  ByteBuffer buffer = ByteBuffer.wrap(five).asReadOnlyBuffer().position(1).limit(4);
+                  sum.reset();
+                  sum.update(buffer);
+                  System.out.println(line.append(' ').append(sum.getValue()).append(' ').append(buffer));
+                  show("a range", () -> {
+                      sum.update(five, 4, 2);
+                      return "";
+                  });
+              }
+          }
+
+          static void inflater() throws Exception {
+              byte[] out = new byte[700];
+              for (byte[] stream : new byte[][] { ZLIB, RAW, RUN, STORED, CODES, SECOND, hex("789c0102") }) {
+                  for (int size : new int[] { 700, 23, 7 }) {
+                      Inflater inf = new Inflater(stream == RAW || stream == STORED);
+                      inf.setInput(join(stream, WORDS));
+                      show("into " + size, () -> {
+                          CRC32 crc = new CRC32();
+                          int n;
+                          try {
+                              while ((n = inf.inflate(out, 1, Math.min(size, 699))) > 0) {
+                                  crc.update(out, 1, n);
+                              }
+                          }
+                          catch (DataFormatException e) {
+                              return e.getMessage() + " " + state(inf);
+                          }
+                          return crc.getValue() + " " + state(inf);
+                      });
+                  }
+              }
+              // the input in pieces, asked for no octet, reset, and used again
+              Inflater inf = new Inflater();
+              System.out.println("new: " + state(inf));
+              for (int i = 0; i < ZLIB.length; i += 6) {
+                  inf.setInput(ZLIB, i, Math.min(6, ZLIB.length - i));
+                  int none = inf.inflate(new byte[0]);
+                  String before = state(inf);
+                  int n = inf.inflate(out);
+                  System.out.println("a piece: " + none + " " + before + "; " + n + " " + new String(out, 0, n) + " " + state(inf));
+              }
+              inf.reset();
+              System.out.println("reset: " + state(inf));
+              // buffers: both positions move by what was read and made
+              ByteBuffer from = ByteBuffer.wrap(join(new byte[] { 9 }, ZLIB, new byte[] { 9, 9 })).position(1);
+              ByteBuffer to = ByteBuffer.allocateDirect(40).position(3).limit(10);
+              inf.setInput(from);
+              System.out.println("buffers: " + inf.inflate(to) + " " + from + " " + to + " " + state(inf));
+              to.limit(40);
+              System.out.println("buffers: " + inf.inflate(to) + " " + from + " " + to + " " + state(inf));
+              // a dictionary: asked for by its Adler-32, or for a raw stream given at once
+              inf.reset();
+              inf.setInput(KEYED);
+              System.out.println("keyed: " + inf.inflate(out) + " " + state(inf));
+              show("a wrong dictionary", () -> {
+                  inf.setDictionary(RAW);
+                  return "";
+              });
+              inf.setDictionary(WORDS);
+              System.out.println("keyed: " + inf.needsDictionary() + " " + inf.inflate(out) + " " + new String(out, 0, 23) + " " + state(inf));
+              show("a dictionary none asked for", () -> {
+                  inf.setDictionary(WORDS, 0, 5);
+                  return "";
+              });
+              try (Inflater raw = new Inflater(true)) {
+                  raw.setDictionary(ByteBuffer.wrap(WORDS));
+                  raw.setInput(RAW_KEYED);
+                  System.out.println("raw: " + raw.inflate(out) + " " + new String(out, 0, 23) + " " + state(raw));
+              }
+              // a malformed stream stays so until reset()
+              inf.reset();
+              inf.setInput(changed(ZLIB, 1));
+              for (int i = 0; i < 2; i++) {
+                  show("a bad check", () -> inf.inflate(out));
+                  System.out.println(state(inf));
+              }
+              inf.reset();
+              inf.setInput(ZLIB);
+              System.out.println("again: " + inf.inflate(out));
+              show("a range", () -> inf.inflate(out, 699, 2));
+              show("a range", () -> {
+                  inf.setInput(ZLIB, 21, 1);
+                  return "";
+              });
+              inf.end();
+              show("ended", () -> inf.inflate(out));
+              show("ended", () -> state(inf));
+          }
+
+          // a stream whose members see the superclass's: its own more() is no member of that
+          static class Counted extends GZIPInputStream {
+              int fills;
+
+              Counted(InputStream in) throws IOException {
+                  super(in, 16);
+              }
+
+              protected void fill() throws IOException {
+                  fills++;
+                  super.fill();
+              }
+
+              void more() {
+                  fills = -100;
+              }
+
+              String state() {
+                  return crc.getValue() + " " + eos + " " + buf.length;
+              }
+          }
+
+          static void streams() throws Exception {
+              InputStream in = new InflaterInputStream(from(ZLIB, WORDS));
+              System.out.println(in.available() + " " + (char) in.read() + " " + in.skip(5) + " " + in.read(new byte[0]) + " " + new String(in.readNBytes(17)) + " " + in.available() + " " + in.read()
+                      + " " + in.skip(1) + " " + in.markSupported());
+              show("reset", () -> {
+                  in.reset();
+                  return "";
+              });
+              in.close();
+              in.close();
+              show("closed", in::read);
+              show("closed", in::available);
+              show("skip", () -> in.skip(-1));
+              show("a buffer of 0", () -> new InflaterInputStream(from(ZLIB), new Inflater(), 0));
+              show("no stream", () -> new GZIPInputStream(null).getClass());
+              for (int size : new int[] { 1, 600 }) {
+                  System.out.println("a run by " + size + ": " + Pattern.matches("a{600}", text(new InflaterInputStream(from(RUN), new Inflater(), 3), size)));
+              }
+              System.out.println(text(new InflaterInputStream(from(CODES)), 50));
+              System.out.println(text(new InflaterInputStream(from(STORED), new Inflater(true), 1), 4));
+              Inflater given = new Inflater();
+              InputStream keyed = new InflaterInputStream(from(KEYED), given);
+              System.out.println("keyed: " + keyed.read() + " " + given.needsDictionary() + " " + keyed.available());
+              given.setDictionary(WORDS);
+              System.out.println("keyed: " + text(keyed, 9));
+              keyed.close();
+              System.out.println("the inflater given: " + given.finished() + " " + given.getBytesWritten());
+              for (byte[] bad : new byte[][] { changed(ZLIB, 1), Arrays.copyOf(ZLIB, 12), RAW, new byte[0] }) {
+                  InputStream s = new InflaterInputStream(from(bad));
+                  for (int i = bad.length == ZLIB.length ? 1 : 0; i < 2; i++) {
+                      show("a bad stream", () -> {
+                          byte[] b = new byte[60];
+                          return s.read(b) + " " + new String(b).trim();
+                      });
+                  }
+              }
+          }
+
+          static void gzip() throws Exception {
+              InputStream in = new GZIPInputStream(from(FIRST));
+              System.out.println(in.available() + " " + (char) in.read() + " " + in.skip(2) + " " + new String(in.readAllBytes()) + " " + in.available() + " " + in.read() + " " + in.markSupported());
+              in.close();
+              show("closed", in::read);
+              for (int size : new int[] { 1, 19, 512 }) {
+                  System.out.println(text(new GZIPInputStream(from(NOTHING, FIRST, NAMED, NOTHING, SECOND), size), 4));
+              }
+              // what follows a member and is none is not data
+              for (byte[] rest : new byte[][] { { 0 }, { 0x1f }, new byte[40], WORDS, Arrays.copyOf(NAMED, 28), changed(NAMED, NAMED.length - 27) }) {
+                  System.out.println("then " + rest.length + ": " + text(new GZIPInputStream(from(FIRST, rest)), 100));
+              }
+              Counted counted = new Counted(from(FIRST, SECOND));
+              System.out.println("made: " + counted.state() + " " + counted.fills);
+              while (counted.read(new byte[4]) >= 0) {
+                  System.out.println("read: " + counted.state());
+              }
+              System.out.println("fill() called: " + (counted.fills > 0));
+              byte[][] bad = { {}, Arrays.copyOf(NAMED, 20), WORDS, hex("1f8b0700000000000000"), changed(NAMED, NAMED.length - 27), changed(FIRST, 8), changed(FIRST, 1),
+                      Arrays.copyOf(FIRST, 14), Arrays.copyOf(FIRST, 22), join(FIRST, changed(SECOND, 8)), join(FIRST, Arrays.copyOf(SECOND, 20)) };
+              for (byte[] stream : bad) {
+                  StringBuilder read = new StringBuilder();
+                  show("bad", () -> {
+                      InputStream s = new GZIPInputStream(from(stream));
+                      read.append("made ");
+                      byte[] b = new byte[60];
+                      for (int n; (n = s.read(b)) >= 0;) {
+                          read.append(new String(b, 0, n)).append(' ');
+                      }
+                      return "";
+                  });
+                  System.out.println("  after " + read + ".");
+              }
+          }
+
+          public static void main(String[] args) throws Exception {
+              checksums();
+              inflater();
+              streams();
+              gzip();
+              // the standard streams are octets: two members of no text, then a character's
+              // octets with a text between them, which are no character
+              System.out.println(HexFormat.of().formatHex(new GZIPInputStream(System.in, 8192).readAllBytes()) + " " + System.in.read());
+              System.out.write(0xe2);
+              System.out.write(new byte[] { 1, (byte) 0x82 }, 1, 1);
+              System.out.print("x");
+              System.out.write(0xac);
+              System.out.println();
+          }
+      }
+    stdin: "hex:1f8b08000000000000ff010800f7ff00ff0a0d80c3281a7cbb9070080000001f8b08000000000000ff010600f9ffe2820a0a41fe353c25f006000000"
+    stdout: |
+      CRC32 0 2170218022 764206875 3498416806 3498416806 java.nio.HeapByteBufferR[pos=4 lim=4 cap=5]
+      a range -> java.lang.ArrayIndexOutOfBoundsException: Range [4, 4 + 2) out of bounds for length 5
+      Adler32 1 1753024709 1916864964 1245194 1245194 java.nio.HeapByteBufferR[pos=4 lim=4 cap=5]
+      a range -> java.lang.ArrayIndexOutOfBoundsException: Range [4, 4 + 2) out of bounds for length 5
+      into 700 -> 2170218022 in 21 out 23 left 23 finished adler 687d08c5
+      into 23 -> 2170218022 in 21 out 23 left 23 finished adler 687d08c5
+      into 7 -> 2170218022 in 21 out 23 left 23 finished adler 687d08c5
+      into 700 -> 2170218022 in 15 out 23 left 23 finished adler 0
+      into 23 -> 2170218022 in 15 out 23 left 23 finished adler 0
+      into 7 -> 2170218022 in 15 out 23 left 23 finished adler 0
+      into 700 -> 4201671725 in 15 out 600 left 23 finished adler eebae359
+      into 23 -> 4201671725 in 15 out 600 left 23 finished adler eebae359
+      into 7 -> 4201671725 in 15 out 600 left 23 finished adler eebae359
+      into 700 -> 1523677285 in 20 out 15 left 23 finished adler 0
+      into 23 -> 1523677285 in 20 out 15 left 23 finished adler 0
+      into 7 -> 1523677285 in 20 out 15 left 23 finished adler 0
+      into 700 -> 2805534632 in 108 out 140 left 23 finished adler 38b024f3
+      into 23 -> 2805534632 in 108 out 140 left 23 finished adler 38b024f3
+      into 7 -> 2805534632 in 108 out 140 left 23 finished adler 38b024f3
+      into 700 -> incorrect header check in 2 out 0 left 47 adler 1
+      into 23 -> incorrect header check in 2 out 0 left 47 adler 1
+      into 7 -> incorrect header check in 2 out 0 left 47 adler 1
+      into 700 -> invalid stored block lengths in 7 out 0 left 20 adler 1
+      into 23 -> invalid stored block lengths in 7 out 0 left 20 adler 1
+      into 7 -> invalid stored block lengths in 7 out 0 left 20 adler 1
+      new: in 0 out 0 left 0 input adler 1
+      a piece: 0 in 4 out 0 left 2 adler 1; 3 hel in 6 out 3 left 0 input adler 271013a
+      a piece: 0 in 7 out 3 left 5 adler 271013a; 15 lo hello hello  in 12 out 18 left 0 input adler 40cb069d
+      a piece: 0 in 13 out 18 left 5 adler 40cb069d; 5 world in 18 out 23 left 0 input adler 687d08c5
+      a piece: 0 in 21 out 23 left 0 finished input adler 687d08c5; 0  in 21 out 23 left 0 finished input adler 687d08c5
+      reset: in 0 out 0 left 0 input adler 1
+      buffers: 7 java.nio.HeapByteBuffer[pos=13 lim=24 cap=24] java.nio.DirectByteBuffer[pos=10 lim=10 cap=40] in 12 out 7 left 11 adler afe029d
+      buffers: 16 java.nio.HeapByteBuffer[pos=22 lim=24 cap=24] java.nio.DirectByteBuffer[pos=26 lim=40 cap=40] in 21 out 23 left 2 finished adler 687d08c5
+      keyed: 0 in 6 out 0 left 10 dictionary adler 687d08c5
+      a wrong dictionary -> java.lang.IllegalArgumentException: null
+      keyed: false 23 hello world hello world in 16 out 23 left 0 finished input adler 69e708d9
+      a dictionary none asked for -> java.lang.IllegalArgumentException: null
+      raw: 23 hello world hello world in 6 out 23 left 0 finished input adler 0
+      a bad check -> java.util.zip.DataFormatException: incorrect data check
+      in 21 out 23 left 0 input adler 687d08c5
+      a bad check -> java.util.zip.DataFormatException: incorrect data check
+      in 21 out 23 left 0 input adler 687d08c5
+      again: 23
+      a range -> java.lang.ArrayIndexOutOfBoundsException: Range [699, 699 + 2) out of bounds for length 700
+      a range -> java.lang.ArrayIndexOutOfBoundsException: Range [21, 21 + 1) out of bounds for length 21
+      ended -> java.lang.IllegalStateException: Inflater has been closed
+      ended -> java.lang.IllegalStateException: Inflater has been closed
+      1 h 5 0 hello hello world 0 -1 0 false
+      reset -> java.io.IOException: mark/reset not supported
+      closed -> java.io.IOException: Stream closed
+      closed -> java.io.IOException: Stream closed
+      skip -> java.lang.IllegalArgumentException: negative skip length
+      a buffer of 0 -> java.lang.IllegalArgumentException: buffer size <= 0
+      no stream -> java.lang.NullPointerException: null
+      a run by 1: true
+      a run by 600: true
+      0, 63z and 1ct;
+      14k, 5f8 and 6js;
+      4i8, 6zl and 6au;
+      2fz, 341 and lz;
+      2mu, 1hl and 4v9;
+      52t, 249 and 3om;
+      22v, 501 and 4r3;
+      1c1, 2fw and dn;
+
+      stored as it is
+      keyed: -1 true 0
+      keyed: hello world hello world
+      the inflater given: true 23
+      a bad stream -> java.util.zip.ZipException: incorrect data check
+      a bad stream -> 18 hello hello hello
+      a bad stream -> java.io.EOFException: Unexpected end of ZLIB input stream
+      a bad stream -> java.util.zip.ZipException: incorrect header check
+      a bad stream -> java.util.zip.ZipException: incorrect header check
+      a bad stream -> java.io.EOFException: Unexpected end of ZLIB input stream
+      a bad stream -> java.io.EOFException: Unexpected end of ZLIB input stream
+      1 f 2 st 0 -1 false
+      closed -> java.io.IOException: Stream closed
+      firstfieldssecond
+      firstfieldssecond
+      firstfieldssecond
+      then 1: first
+      then 1: first
+      then 40: first
+      then 23: first
+      then 28: first
+      then 45: first
+      made: 0 false 16 0
+      read: 2886384798 false 16
+      read: 2456940119 false 16
+      read: 2232392968 false 16
+      read: 3055489385 false 16
+      fill() called: true
+      bad -> java.io.EOFException: null
+        after .
+      bad -> java.io.EOFException: null
+        after .
+      bad -> java.util.zip.ZipException: Not in GZIP format
+        after .
+      bad -> java.util.zip.ZipException: Unsupported compression method
+        after .
+      bad -> java.util.zip.ZipException: Corrupt GZIP header
+        after .
+      bad -> java.util.zip.ZipException: Corrupt GZIP trailer
+        after made first .
+      bad -> java.util.zip.ZipException: Corrupt GZIP trailer
+        after made first .
+      bad -> java.io.EOFException: Unexpected end of ZLIB input stream
+        after made fir .
+      bad -> java.io.EOFException: null
+        after made first .
+      bad -> java.util.zip.ZipException: Corrupt GZIP trailer
+        after made first second .
+      bad -> java.io.EOFException: null
+        after made first second .
+      00ff0a0d80c3281ae2820a0a41fe -1
+      �x�
+
 refused:
   scaffold: |
     class Refused {

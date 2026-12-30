@@ -2,8 +2,11 @@ package am.ik.rontolisp.runtime;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 
 import am.ik.rontolisp.testsupport.InflateCases;
 import am.ik.rontolisp.testsupport.InflateCases.Case;
@@ -41,6 +44,52 @@ class RontoInflateTest {
 		}
 	}
 
+	/**
+	 * A case decoded into arrays of one size by {@code java.util.zip.Inflater} and by the
+	 * decoder: the same octets at each call, the same input left, the same check, and for
+	 * a malformed stream the same octets before the same message.
+	 */
+	@Test
+	void theCallersArrayIsFilledCallByCallAsAnInflaterFillsIt() {
+		for (Case c : CASES) {
+			if (c.kind() == InflateCases.GZIP) {
+				continue;
+			}
+			for (int size : new int[] { 0, 1, 7, 100, 700, 100_000 }) {
+				try (Inflater inflater = new Inflater(c.kind() == InflateCases.RAW)) {
+					inflater.setInput(c.input());
+					RontoInflate decoder = new RontoInflate(c.kind());
+					decoder.input(c.input(), 0, c.input().length);
+					byte[] expected = new byte[size + 1];
+					byte[] actual = new byte[size + 1];
+					String at;
+					int made;
+					do {
+						long before = inflater.getBytesWritten();
+						String message = "";
+						try {
+							inflater.inflate(expected, 1, size);
+						}
+						catch (DataFormatException ex) {
+							message = String.valueOf(ex.getMessage());
+						}
+						made = (int) (inflater.getBytesWritten() - before);
+						at = "%s, %d at a time, at octet %d".formatted(c, size, before);
+						assertThat(decoder.into(actual, 1, 1 + size)).as(at)
+							.isEqualTo(message.isEmpty() ? made : -1 - made);
+						assertThat(decoder.message()).as(at).isEqualTo(message);
+						assertThat(Arrays.copyOf(actual, 1 + made)).as(at).isEqualTo(Arrays.copyOf(expected, 1 + made));
+						assertThat(decoder.remaining()).as(at).isEqualTo(inflater.getRemaining());
+						assertThat(decoder.phase() == 6).as(at).isEqualTo(inflater.finished());
+						assertThat(decoder.phase() == 7).as(at).isEqualTo(inflater.needsDictionary());
+						assertThat((int) decoder.checkValue()).as(at).isEqualTo(inflater.getAdler());
+					}
+					while (made > 0);
+				}
+			}
+		}
+	}
+
 	@Test
 	void aZeroLimitReadsTheHeaderAndNothingMore() {
 		byte[] gzip = InflateCases.gzip("hello".getBytes(StandardCharsets.UTF_8));
@@ -74,6 +123,20 @@ class RontoInflateTest {
 		Object cut = RontoInflate.create(2L);
 		assertThat(RontoInflate.update(cut, new byte[] { 0x1f }, 1L)).isEqualTo(new byte[0]);
 		assertThat(RontoInflate.finish(cut)).isEqualTo(1L);
+		Object own = RontoInflate.create(1L);
+		byte[] zlib = InflateCases.deflate("héllo".getBytes(StandardCharsets.UTF_8), 6, false, 0);
+		byte[] into = new byte[8];
+		assertThat(RontoInflate.input(own, zlib, 0L, 1L)).isNull();
+		assertThat(RontoInflate.into(own, into, 1L, 8L)).isEqualTo(0L);
+		assertThat(RontoInflate.remaining(own)).isEqualTo(0L);
+		assertThat(RontoInflate.phase(own)).isEqualTo(0L);
+		assertThat(RontoInflate.input(own, zlib, 1L, (long) zlib.length)).isNull();
+		assertThat(RontoInflate.into(own, into, 1L, 8L)).isEqualTo(6L);
+		assertThat(new String(into, 1, 6, StandardCharsets.UTF_8)).isEqualTo("héllo");
+		assertThat(RontoInflate.phase(own)).isEqualTo(6L);
+		assertThat(RontoInflate.checkValue(own)).isInstanceOf(Long.class);
+		assertThat(RontoInflate.message(own)).isEqualTo("\"\"");
+		assertThat(RontoInflate.dictionary(raw, zlib, 0L, 2L)).isNull();
 	}
 
 	@Test
