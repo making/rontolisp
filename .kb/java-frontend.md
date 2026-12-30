@@ -10520,7 +10520,10 @@ object.**
 - **A class object initializes nothing; an enum's constants do**: what holds an enum's class
   object counts as calling its `values()` (`enumValues`), only in a program reaching
   `getEnumConstants` (an `EnumSet` or `EnumMap` names its enum instead: "The enum
-  collections").
+  collections"). `Object.getClass()` counts so for the enums the program makes a constant of
+  (`isLive`), not for one a signature alone names, as every enum the class objects of a JDK
+  class's members' parameters bring in: spring-di `--optimize=size` 1,025,610 -> 1,021,134 raw,
+  618,823 -> 616,031 gzip -9 (2026-12-30).
 - **`==` of two parameterizations no value has both of** is the compiler's `incomparable
   types: Class<String> and Class<Integer>` (`distinctArguments`).
 - **Not the language's** (`deviations.md`): reflection beyond "Annotations read where the

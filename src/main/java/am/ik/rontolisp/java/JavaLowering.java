@@ -14873,7 +14873,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (this.classes.enumConstants) {
 			for (JavaClass candidate : List.copyOf(this.classes.all())) {
-				if (candidate.isEnum && candidate.absent == null
+				// a value is of no enum the program makes no constant of, as one only a
+				// signature names
+				if (candidate.isEnum && candidate.absent == null && (this.classes.session || isLive(candidate))
 						&& (declaration == this.objectType.declaration() || candidate.isSubclassOf(declaration))) {
 					enumValues(candidate);
 				}
