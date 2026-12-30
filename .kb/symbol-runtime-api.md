@@ -805,9 +805,9 @@ whole program in restart mode and the `go` forces EH mode on WASM.
 (`%eval-row-%handler-case`, ...), one calls the same operator compiled in a function of `eval-macros.lisp`
 (`%check-list`, `%remf-tail`, `%program-error`, the pieces of `check-type`'s report) or the standard function
 it is (the string streams, `copy-readtable` for `%obj-new`). Each is carried where the program's data spells
-the internal name; `EvalMacroRows.operators()`, what a program evaluating a form it reads carries, leaves
-every cl internal out, so **an operator an answer calls is one** (`PackageRegistry.CL_INTERNALS`; `%text-control`
-was not, 2026-12-30).
+the internal name. **Rule: an operator an answer calls is a function, has a row or is answered by `%setf` or
+`typep`; one with a row is in `PackageRegistry.CL_INTERNALS`**, which `EvalMacroRows.operators()`, what a program
+evaluating a form it reads carries, leaves out (`%text-control` was not there, 2026-12-30).
 - `(eval (macroexpand-1 'FORM))`, 2026-12-30, JVM and wasm against the interpreter, 354 forms **each in a program of
   its own** (one form's data selects what another lacks): 91 differed, 8 left -- `pprint-logical-block`, a
   `deftype` and `(setf file-position)`, `(setf stream-external-format)` as when evaluated as written, two
