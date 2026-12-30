@@ -245,6 +245,12 @@ vocabulary is `:s32` only.
   names; when the fold takes all its sites, the forwarder is not emitted either. Folding import
   sites alone saves nothing (the byte-level single-call-site move substitutes after emission,
   out of sight): the win is entirely through forwarders.
+- **A call of a function that hands on some of its parameters and reads no other** (a Java
+  method of a `@WitImport` binding, whose receiver nothing reads) expands to the import's call
+  (`NoGcForwarders`, in `expandMacro`, where only calls come), where what it drops is a variable or
+  a constant. The dropped argument is still walked, so a name that is no variable is refused. A
+  global left with no reader loses its writes (`WasmWriteOnlyGlobals`, in front of the peepholes),
+  and an emptied start function goes with its section.
 - **Measured, not assumed**: `chooseFoldedImports` emits both sides and compares bytes (length
   constants and per-site marshalling vs wrapper and forwarders), so the pass cannot grow a
   module. Uncounted: the wrapper's possibly shared type entry and a site's scratch local.

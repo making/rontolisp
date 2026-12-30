@@ -132,7 +132,9 @@ So the program says nothing about where it runs: a store of its own answers wher
 developed, the host where it is deployed. On a WASM target the module imports the
 functions the program calls and no other, and `ServiceLoader.load(Store.class).findFirst()`
 followed by `.orElseThrow()` or `.get()` is the binding itself, made with no loader: the
-lookup `--no-gc` takes, as the scalar backend has no object for a loader.
+lookup `--no-gc` takes, as the scalar backend has no object for a loader. A `static final`
+field declared as that lookup holds the binding from the start of the program, even where
+its class's initialization reads it before assigning it and a JDK reads `null`.
 
 A `--no-wasi` module imports the interface the way a component does, through the canonical
 ABI, and its host is the JavaScript glue `--emit-js-glue` writes

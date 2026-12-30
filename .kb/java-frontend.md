@@ -4220,8 +4220,13 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   `Echo` 256,140 -> 239,204, `java-calls-rust`'s `App` 172,395 -> 129,017. Byte-identical: the
   counter (GC and `--no-gc` components), `Worker` (`--no-gc`, `--no-wasi`), `Hello`,
   `page-hits.lisp`. A `--no-gc` core module imports as a Preview 1 one (bare names, `--preload`).
+  **A `static final` field declared as the lookup holds the binding from the start of the
+  program** (`holdsBinding`, 2026-12-30), as a decided field holds its value, so no read of it is
+  tested for `null`: size-report's `DomReactor` `--no-wasi` 3,128 -> 2,972 B, at `size` 2,250 ->
+  2,126, `--no-gc` 1,526 -> 866 with the receiver gone too ([no-gc-scalar-wasm.md](no-gc-scalar-wasm.md),
+  "Host imports").
   Pins: `JavaWitImportTest.aFlatInterfaceIsACoreModulesImportFromItsHost` (the `--no-gc`
-  module, a static field and `.get()`), `.aClassImplementsTheWorldAComponentExports` (the clock
+  module, a static field and `.get()`, untested for `null`), `.aClassImplementsTheWorldAComponentExports` (the clock
   wait, the program's own provider beside it).
 - **An interface of the component's own WASI surface** (`wasi:filesystem`, the base world's
   `wasi:cli` / `wasi:clocks` / `wasi:random`; 2026-11-28): its binding is lowered from the

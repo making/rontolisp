@@ -8677,6 +8677,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (field.owner.name.equals("java.util.Locale") && (field.name.equals("US") || field.name.equals("ENGLISH"))) {
 			this.englishReads.add(asserted);
 		}
+		if (holdsBinding(field)) {
+			this.nonNull.add(asserted);
+		}
 		return new Typed(asserted, field.type);
 	}
 
@@ -13739,6 +13742,22 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * any other call.
 	 */
 	private @Nullable Typed hostLookup(Call call) {
+		ClassType service = hostService(call);
+		JavaClass binding = service == null ? null : this.classes.wit.binding(service.declaration());
+		if (service == null || binding == null) {
+			return null;
+		}
+		Method constructor = publicConstructor(binding);
+		if (constructor == null) {
+			return null;
+		}
+		LispVal made = made(binding, constructor, call.pos());
+		this.nonNull.add(made);
+		return new Typed(made, service);
+	}
+
+	/** The interface such a chain looks up, {@code null} for any other call. */
+	private @Nullable ClassType hostService(Call call) {
 		if (!this.classes.wit.boundary.hostImports() || !plainCall(call, 0)
 				|| !(call.name().equals("orElseThrow") || call.name().equals("get"))
 				|| !(call.target() instanceof Call first) || !plainCall(first, 0) || !first.name().equals("findFirst")
@@ -13748,12 +13767,21 @@ final class JavaLowering implements JavaEmitter.Context {
 				|| !(literalType(literal) instanceof ClassType service)) {
 			return null;
 		}
-		JavaClass binding = this.classes.wit.binding(service.declaration());
-		if (binding == null) {
-			return null;
-		}
-		Method constructor = publicConstructor(binding);
-		return constructor == null ? null : new Typed(made(binding, constructor, call.pos()), service);
+		return service;
+	}
+
+	/**
+	 * Whether a static field holds the binding of an interface the target's host provides
+	 * from the start of the program, as one {@link #decidedOf} decides holds its value: a
+	 * final one declared as the lookup, which finds the binding whatever the program did
+	 * before. No read of it finds {@code null}.
+	 */
+	private boolean holdsBinding(Field field) {
+		return field.isFinal && field.initializer instanceof Call call && this.classes.wit.boundary.hostImports()
+				&& inContext(field.owner, true,
+						() -> hostService(call) instanceof ClassType service
+								&& this.classes.wit.binding(service.declaration()) instanceof JavaClass binding
+								&& publicConstructor(binding) != null);
 	}
 
 	/** A call of so many arguments, not through {@code super}, with no type argument. */

@@ -730,6 +730,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 				refusedDefuns.put(defun.name(), ex);
 			}
 		}
+		this.partialForwarders = new NoGcForwarders();
+		for (Defun defun : defuns.values()) {
+			this.partialForwarders.note(defun.name(), defun.params(), defun.body(), importDecls.keySet());
+		}
 		if (this.component) {
 			// Two declarations of one (module, field) would put one function name twice
 			// into the imported instance's type, which a component cannot express; on the
@@ -1034,9 +1038,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			// the emitter's own temporaries leave, in front of the shake so the locals'
 			// coalescing and their renumbering LAST see the frames it has left -- and
 			// behind it again, for the stores no path reads. Last the peepholes again,
-			// over the finished bodies' tests.
-			module = am.ik.wasm.WasmLocalSink
-				.sink(am.ik.wasm.WasmInliner.inline(am.ik.wasm.WasmPeephole.rewrite(module)), true);
+			// over the finished bodies' tests. A global nothing reads is written by
+			// nobody ahead of them all: its value is what the peepholes then drop.
+			module = am.ik.wasm.WasmLocalSink.sink(am.ik.wasm.WasmInliner
+				.inline(am.ik.wasm.WasmPeephole.rewrite(am.ik.wasm.WasmWriteOnlyGlobals.rewrite(module))), true);
 			module = am.ik.wasm.WasmLocalSink.sink(am.ik.wasm.WasmTreeShaker.shake(module));
 			module = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(module));
 			module = am.ik.wasm.WasmPeephole.finish(module);
@@ -10416,6 +10421,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		}
 		LispVal expanded = expandMacro(name, cons, args.size() - 1);
 		if (expanded != null) {
+			// an argument no import takes is refused where it names nothing
+			for (LispVal unread : this.partialForwarders.unread(name, args)) {
+				collectCalls(unread, bound, defuns, callees, fnName, false);
+			}
 			collectCalls(expanded, bound, defuns, callees, fnName, stmt);
 			return;
 		}
@@ -10918,9 +10927,13 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	// each time, and the type inference, which ends when no local is new, never would.
 	private final IdentityHashMap<LispCons, @Nullable LispVal> expansions = new IdentityHashMap<>();
 
+	/** The functions a call of is, with fewer arguments, the call of an import. */
+	private NoGcForwarders partialForwarders = new NoGcForwarders();
+
 	private @Nullable LispVal expandMacro(String name, LispCons cons, int argc) {
 		if (!this.expansions.containsKey(cons)) {
-			this.expansions.put(cons, expansionOf(name, cons, argc));
+			LispVal expansion = expansionOf(name, cons, argc);
+			this.expansions.put(cons, expansion != null ? expansion : this.partialForwarders.call(name, cons));
 		}
 		return this.expansions.get(cons);
 	}
