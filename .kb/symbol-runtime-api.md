@@ -812,7 +812,17 @@ evaluating a form it reads carries, leaves out (`%text-control` was not there, 2
   its own** (one form's data selects what another lacks): 91 differed, 8 left -- `pprint-logical-block`, a
   `deftype` and `(setf file-position)`, `(setf stream-external-format)` as when evaluated as written, two
   texts, on wasm `(defun (setf name) ..)` (`.todo/r01`). An `aref` through `apply` and a quoted `symbol-function` had
-  stored nothing without a signal. The multiple-value macros still answer one value (`.todo/r00`).
+  stored nothing without a signal.
+- **The multiple-value macros answer CL's `multiple-value-call`, never a read of `%mv-spill`**
+  (`expandMultipleValuesForWalker`): that global is not the channel `_eval` reads, so an evaluated expansion had one
+  value, without a signal. `foldMultipleValueCall` makes the native form of the call again, so a walker's program keeps
+  its wasm. `_eval`'s `lambda` binds a lambda-list keyword as a variable (`.todo/031`), so the call's `&rest` variable is
+  always `%ignored-values`, and a program whose data spells it carries `%eval-expanded-multiple-value-call` in place of
+  the operator's row; `(print (eval (read)))` does not.
+  2026-12-30, 304 forms, each in a program of its own, evaluated from a literal and from a list: 163 differed from the
+  interpreter, 4 left, which call `macroexpand-1` when the program runs. A program evaluating one as data,
+  `--optimize=size`: +602 to +2,261 B. A macro that renames `%ignored-values` in what it emits keeps the call, 1,058 ->
+  1,296 B.
 - hello-clack, hello-ningle and their Workers, httpbin's, spring-di, `(print (eval (read)))` and the ci-spec cases that
   expand no literal keep every byte; four programs of walked `defun`s, `--optimize=size`: +1, 0, +11 and 0 B.
 - Trap: a computed operator of `%operand-type-error` is an i31 row id on wasm; a symbol traps. A row names it.

@@ -213,6 +213,14 @@ class EvalReferencesTest {
 			.contains("%EVAL-CORRECTABLE-CHECK-TYPE")
 			.doesNotContain("%EVAL-CORRECTABLE-ASSERT");
 		assertThat(definitions("(compile nil '(lambda () (let* ((a 1)) a)))")).contains("%EVAL-ROW-LET*");
+		// The call macroexpand-1 makes of a multiple-value-bind is told by its last
+		// variable, by a row no other program carries.
+		String expanded = "(multiple-value-call #'(lambda (&optional a &rest %ignored-values) a) (f))";
+		assertThat(definitions("(mapcar #'eval '(" + expanded + "))")).contains("%EVAL-EXPANDED-MULTIPLE-VALUE-CALL",
+				"%EVAL-ROW-MULTIPLE-VALUE-BIND");
+		assertThat(definitions("(mapcar #'eval '(" + expanded.replace("%ignored-values", "r") + "))"))
+			.contains("%EVAL-ROW-MULTIPLE-VALUE-CALL")
+			.doesNotContain("%EVAL-EXPANDED-MULTIPLE-VALUE-CALL");
 		// The macro functions the program writes when it runs are asked for where it can.
 		assertThat(definitions("(eval (list 'defmacro 'm '(x) 'x))")).contains("%EVAL-ROW-DEFMACRO",
 				LispNames.EVAL_RUN_TIME_MACRO);
@@ -447,10 +455,12 @@ class EvalReferencesTest {
 
 	@Test
 	void aFormReadAtRunTimeCanReachTheWholeTable() {
-		assertThat(definitions("(eval (read))")).contains(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION,
-				LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA,
-				LispNames.EVAL_MALFORMED, LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_ROW_FLET,
-				"%EVAL-ROW-HANDLER-CASE", "%EVAL-ROW-DEFPACKAGE", "%EVAL-ROW-IN-PACKAGE");
+		assertThat(definitions("(eval (read))"))
+			.contains(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION, LispNames.EVAL_SPECIAL_LET,
+					LispNames.EVAL_SPECIAL_LAMBDA, LispNames.EVAL_DEFUN_LAMBDA, LispNames.EVAL_MALFORMED,
+					LispNames.EVAL_ORDERED_STORE, LispNames.EVAL_ROW_FLET, "%EVAL-ROW-HANDLER-CASE",
+					"%EVAL-ROW-DEFPACKAGE", "%EVAL-ROW-IN-PACKAGE")
+			.doesNotContain("%EVAL-EXPANDED-MULTIPLE-VALUE-CALL");
 		// Sorted, whatever the process: a Set.copyOf iterates in an order of its own.
 		assertThat(definitions("(eval (read))")).filteredOn(name -> name.startsWith("%EVAL-SCOPED-"))
 			.containsExactly("%EVAL-SCOPED-DOLIST", "%EVAL-SCOPED-LET*", "%EVAL-SCOPED-LOCALLY");

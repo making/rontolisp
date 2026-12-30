@@ -14,6 +14,9 @@ interpreter and the JVM ("One register per thread"): exactness is a per-thread p
 ## What ships
 - `values` is a CL **function**, NOT in `expandBuiltinMacro`, so `macroexpand-1` leaves it alone as
   in CL. `multiple-value-call` as a macro deviates from CL's special operator.
+- `macroexpand-1` answers the consumers as the calls they are in CL, not by the lowering below
+  ([[symbol-runtime-api]]). `(multiple-value-call #'list form)` is `multiple-value-list` on every path, without the spread
+  (a `values` form: wasm -12 B, JVM -113 B; a call of a function: 0, -759 B).
 - Secondary values for the floor family, `gethash`, `subtypep` and `read-line`: on the compile
   paths ONLY inside consumers and through the walks below; on the interpreter every call publishes.
   Each as a FUNCTION object publishes too. Two-argument `(floor a b)` elsewhere lowers to `(floor
