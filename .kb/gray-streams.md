@@ -35,6 +35,19 @@ Lisp in `src/main/resources/am/ik/rontolisp/eval/gray.lisp`, served by
   Read generics answer `:eof`; dispatch maps it to `eof-error-p`/`eof-value`. A program's own
   `stream-read-line` answering `("" t)` is end of file too ([[multiple-values]], "read-line's
   missing-newline-p").
+- **The four composite streams have a `closed` slot** (slot 1 for `%broadcast-stream` and
+  `%concatenated-stream`, slot 2 for `%two-way-stream` and `%echo-stream`); a composite-aware
+  `%gray-close-dispatch` / `%gray-open-stream-p-dispatch` sets and reads it through
+  `rontolisp::%gray-composite-close` / `-closed-p`, so close answers `t`, open-stream-p answers
+  `nil`, components stay open. `gray.lisp` keeps the plain dispatchers; the interpreter's
+  `GrayStreamsLibrary.forms()` always swaps in the composite ones, a compiled program only where
+  it uses a composite constructor (`GrayStreamsLibrary.process`), so other Gray programs (hello-ningle
+  495,174 B) keep their bytes. No `defmethod` on `close`/`open-stream-p` in the prelude: one
+  in a spliced entry makes `ownedOperators` think the program owns them and breaks
+  open-stream-p's check-type-error on non-streams (ANSI `open-stream-p.error.3`). ANSI streams
+  2026-12-30: interpreter 781 -> 786/802, JVM and Preview 1 780 -> 785/802, nothing broke; the
+  constructor `make-broadcast-stream` now signals a `type-error` of `stream` for a non-stream
+  component.
 
 ## Dispatch helpers
 `rontolisp::%gray-*-dispatch` defuns at the bottom of gray.lisp: ONE copy of "instance ->

@@ -6774,7 +6774,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			text = call("%decimal-piece", form);
 		}
 		else if (type == Primitive.FLOAT) {
-			text = runtimeCall("float-string", form);
+			text = call("%single-text", form);
 		}
 		else if (type == Primitive.CHAR) {
 			tellsUnit();
@@ -6784,7 +6784,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			text = call("if", form, string("true"), string("false"));
 		}
 		else if (type == Primitive.DOUBLE) {
-			text = runtimeCall("double-string", form);
+			text = call("%double-text", form);
 		}
 		else if (type == JavaType.Null.NULL) {
 			text = string("null");

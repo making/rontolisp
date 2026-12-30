@@ -433,8 +433,8 @@ class JavaReactorTest {
 	 * wrap, a static initializer that calls code runs once at instantiation, an exception
 	 * ends the call in a trap, and the run time's index or nil is nil apart from the
 	 * index 0. Where the program leaves the subset it is refused by name, at the Java
-	 * position: a read of an object, a {@code float}'s text (a ratio), a command, a
-	 * component of no {@code @WitExport} world.
+	 * position: a read of an object, a {@code float}'s text, a command, a component of no
+	 * {@code @WitExport} world.
 	 */
 	@Test
 	void aReactorOfScalarValuesCompilesWithNoGcAndWhatLeavesTheSubsetIsRefusedByName() throws Exception {
@@ -460,8 +460,8 @@ class JavaReactorTest {
 				        return "" + (float) d;
 				    }
 				}
-				""", "Single.java:3:9: --no-gc: rational numbers are not supported in function "
-				+ "'RONTOLISP::%JAVA-FLOAT-STRING'");
+				""", "Single.java:3:9: --no-gc: unsupported operation '%SINGLE-TEXT' in function "
+				+ "'Single.show(double)'");
 		scalarRefused("Run.java", """
 				public class Run {
 				    public static void main(String[] args) {

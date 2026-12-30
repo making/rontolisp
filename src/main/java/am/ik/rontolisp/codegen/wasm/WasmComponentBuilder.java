@@ -229,10 +229,10 @@ public final class WasmComponentBuilder {
 	 * whole surface, which is what every pre-{@code --optimize} component had
 	 * @param reachesStandardError whether the program can materialize the reserved
 	 * {@code *error-output*} handle 2 -- it mentions {@code *error-output*}, calls
-	 * {@code warn}, carries the EH-mode entry landing pad whose uncaught-condition report
-	 * writes fd 2 ({@code WasmUncaughtReportCompiler#emittedFor}, the producer the
-	 * compiler INJECTS rather than one a source scan can find), or is compiled in
-	 * {@code --dynamic} mode, where any symbol is reachable at run time
+	 * {@code warn}, still carries the EH-mode entry landing pad whose uncaught-condition
+	 * report writes fd 2 ({@code WasmUncaughtReportCompiler#emittedFor}, the producer the
+	 * compiler INJECTS rather than one a source scan can find; gone with the last throw),
+	 * or is compiled in {@code --dynamic} mode, where any symbol is reachable at run time
 	 * @param asksFileKeys whether the program asks a stat's device and inode
 	 * ({@code %file-stat}), which only a {@code metadata-hash-at} beside each stat gives
 	 * under WASI 0.3; {@code file-write-date} alone does not

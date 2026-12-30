@@ -2371,6 +2371,7 @@ public final class LispEvaluator {
 		// it (a bare Environment) the error-mode read signals, matching the compiled
 		// backends' embedded readers.
 		this.globalEnv.setReadTimeEvalResolver(this::resolveReadTimeEval);
+		this.globalEnv.setPhysicalNamestringResolver(this::physicalNamestring);
 		// Symbol interning for the runtime readers: a token is homed in the package
 		// current WHEN it is read, as CL's reader interns in *package* -- a macro that
 		// reads a name at expansion time (cl-pdf's AFM parser) expands inside its
@@ -3712,11 +3713,13 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.FILE_WRITE_DATE + " expects 1 argument, got " + args.size());
 			}
-			String path = PathnameOps.designatorNamestring(args.get(0));
-			if (path == null) {
+			if (PathnameOps.designatorNamestring(args.get(0)) == null) {
 				throw OperandTypeException.notAPathname(args.get(0));
 			}
-			Long universal = this.sourceLoader.writeDate(path);
+			LispVal physical = apply(resolveFunction(LispNames.FILE_PATH_NAMESTRING_INTERNAL), List.of(args.get(0)),
+					this.globalEnv);
+			String path = physical instanceof LispString s ? s.value() : null;
+			Long universal = path == null ? null : this.sourceLoader.writeDate(path);
 			return universal == null ? LispNil.INSTANCE : new LispInteger(universal);
 		}));
 		// %list-directory: the one directory-LISTING primitive, mediated by the same
@@ -5307,10 +5310,11 @@ public final class LispEvaluator {
 					break;
 				}
 			}
-			if (!errorIfMissing && !sourceReadable(path)) {
+			String physical = this.physicalNamestring(path);
+			if (!errorIfMissing && !sourceReadable(physical)) {
 				return LispNil.INSTANCE;
 			}
-			loadFile(LispNames.LOAD, path, null, this.features, args.get(0));
+			loadFile(LispNames.LOAD, physical, null, this.features, args.get(0));
 			return LispTrue.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.PROVIDE, new LispFunction(LispNames.PROVIDE, args -> {
@@ -11325,7 +11329,10 @@ public final class LispEvaluator {
 		if (!this.grayStreamsLoaded || this.grayOwnableDefaults.contains(genericName)) {
 			return;
 		}
-		LispVal method = GrayStreamsLibrary.ownableDefaultMethod(genericName);
+		LispVal method = GrayStreamsLibrary.compositeOwnableDefaultMethod(genericName);
+		if (method == null) {
+			method = GrayStreamsLibrary.ownableDefaultMethod(genericName);
+		}
 		if (method != null) {
 			this.grayOwnableDefaults.add(genericName);
 			eval(method, this.globalEnv);
@@ -13347,7 +13354,7 @@ public final class LispEvaluator {
 			case LispNames.TYPEP: {
 				LispCons typep = typepOfValues(cons, env);
 				seedMopClassesForTypepForm(typep);
-				return LispMacroExpander.expandTypep(typep, this.closRegistry);
+				return withLogicalPathnames(() -> LispMacroExpander.expandTypep(typep, this.closRegistry));
 			}
 			case LispNames.UPGRADED_COMPLEX_PART_TYPE:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandUpgradedComplexPartType);
@@ -14002,7 +14009,7 @@ public final class LispEvaluator {
 			if (wrongCount == null) {
 				refuseMisshapen(cons);
 			}
-			expansion = wrongCount != null ? wrongCount : expander.apply(cons);
+			expansion = wrongCount != null ? wrongCount : withLogicalPathnames(() -> expander.apply(cons));
 			this.builtinMacroExpansions.put(cons, new BuiltinExpansion(expansion, noted, producers, false));
 		}
 		else {
@@ -14031,7 +14038,7 @@ public final class LispEvaluator {
 			return memo.expansion();
 		}
 		refuseMisshapen(cons);
-		LispVal expansion = expander.apply(cons, restarts);
+		LispVal expansion = withLogicalPathnames(() -> expander.apply(cons, restarts));
 		this.builtinMacroExpansions.put(cons, new BuiltinExpansion(expansion, false, false, restarts));
 		return expansion;
 	}
@@ -17926,6 +17933,44 @@ public final class LispEvaluator {
 	 * @param name the variable name
 	 * @return the current value
 	 */
+	/**
+	 * Runs {@code body} with {@link LispMacroExpander#LOGICAL_PATHNAMES} on: an
+	 * interpreter expansion can always resolve the prelude lazily, so a
+	 * {@code logical-pathname} type test and the open/load existence guards translate
+	 * there and answer nil when no host is defined.
+	 * @param body the expansion
+	 * @param <T> the expansion's type
+	 * @return the expansion
+	 */
+	private <T> T withLogicalPathnames(java.util.function.Supplier<T> body) {
+		Boolean outer = LispMacroExpander.LOGICAL_PATHNAMES.get();
+		LispMacroExpander.LOGICAL_PATHNAMES.set(Boolean.TRUE);
+		try {
+			return body.get();
+		}
+		finally {
+			LispMacroExpander.LOGICAL_PATHNAMES.set(outer);
+		}
+	}
+
+	/**
+	 * The physical namestring the interpreter's file built-ins hand the host: translated
+	 * through translate-logical-pathname when a logical host is defined, else the
+	 * namestring itself. The prelude is resolved lazily, so a program that never defines
+	 * a host loads nothing for this.
+	 * @param namestring the designator's namestring
+	 * @return the namestring to hand the host
+	 */
+	public String physicalNamestring(String namestring) {
+		LispVal hosts = this.globalEnv.lookupOrNull(LispNames.LOGICAL_HOSTS_VAR);
+		if (hosts == null || hosts == LispNil.INSTANCE) {
+			return namestring;
+		}
+		LispVal physical = apply(resolveFunction(LispNames.PHYSICAL_NAMESTRING_INTERNAL),
+				List.of(new LispString(namestring)), this.globalEnv);
+		return physical instanceof LispString s ? s.value() : namestring;
+	}
+
 	private LispVal symbolValueOf(String name) {
 		if (LispNames.PACKAGE_VAR.equals(name)) {
 			return currentPackageValue();

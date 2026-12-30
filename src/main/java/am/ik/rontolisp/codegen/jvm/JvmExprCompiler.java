@@ -1139,6 +1139,8 @@ final class JvmExprCompiler {
 			}
 			case LispNames.FIXED_DECIMAL -> JvmFixedDecimalCompiler.compile(cons, ctx, className);
 			case LispNames.SHORTEST_DECIMAL -> JvmFixedDecimalCompiler.compileShortest(cons, ctx, className);
+			case LispNames.DOUBLE_TEXT -> JvmFixedDecimalCompiler.compileText(cons, ctx, className, false);
+			case LispNames.SINGLE_TEXT -> JvmFixedDecimalCompiler.compileText(cons, ctx, className, true);
 			case LispNames.TEXT_CONTROL_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, false);
 			case LispNames.CONTROL_TEXT_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, true);
 			case LispNames.DATUM_TEXT_INTERNAL -> JvmTextControlCompiler.compileDatumText(cons, ctx, className);
@@ -3156,7 +3158,10 @@ final class JvmExprCompiler {
 	}
 
 	private static LispCons coercePathArgWhenGated(LispCons cons, int argIndex, JvmLispCompiler.Ctx ctx) {
-		return ctx.mayUseInstances ? LispMacroExpander.coercePathArg(cons, argIndex) : cons;
+		LispCons coerced = ctx.mayUseInstances ? LispMacroExpander.coercePathArg(cons, argIndex) : cons;
+		return ctx.functions.containsKey(LispNames.FILE_PATH_NAMESTRING_INTERNAL)
+				? LispMacroExpander.translatePathArg(coerced, argIndex, LispNames.FILE_PATH_NAMESTRING_INTERNAL)
+				: coerced;
 	}
 
 }

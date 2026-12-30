@@ -2681,7 +2681,7 @@ final class JavaIntrinsics {
 			.statik("toHexString", string, support("hexString"), d)
 			.statik("parseDouble", d, support("parseDouble"), string)
 			.statik("valueOf", self, support("parseDouble"), string)
-			.statik("toString", string, runtime("double-string"), d)
+			.statik("toString", string, (lowering, call) -> call("%double-text", call.argument(0)), d)
 			.statik("compare", i, runtime("double-compare"), d, d)
 			.statik("hashCode", i, runtime("double-hash"), d)
 			.statik("doubleToLongBits", Primitive.LONG, runtime("double-bits"), d)
@@ -2795,7 +2795,7 @@ final class JavaIntrinsics {
 							tag),
 					string)
 			.statik("valueOf", self, (lowering, call) -> call("cons", call.argument(0), tag), f)
-			.statik("toString", string, runtime("float-string"), f)
+			.statik("toString", string, (lowering, call) -> call("%single-text", call.argument(0)), f)
 			.statik("compare", i, runtime("double-compare"), f, f)
 			.statik("hashCode", i, runtime("float-bits"), f)
 			.statik("floatToIntBits", i, runtime("float-bits"), f)

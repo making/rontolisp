@@ -10,6 +10,7 @@ import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
+import am.ik.rontolisp.LispInstance;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -1405,6 +1406,48 @@ public final class LispPreludeLibrary {
 				      (setq %logical-hosts (cons %lhe-e %logical-hosts)))
 				    %lhe-e))
 				""");
+		// The physical namestring a file operator hands the host: the namestring
+		// translated through translate-logical-pathname when its host is defined, and
+		// the namestring itself otherwise. Spliced (compiled backends) only where the
+		// program can define a host (referencedBySurfaceForm); the interpreter resolves
+		// it lazily like any prelude function.
+		SOURCES.put(LispNames.PHYSICAL_NAMESTRING_INTERNAL, """
+				(defun %physical-namestring (%phn-path)
+				  (let* ((%phn-ns (namestring %phn-path))
+				         (%phn-colon (position #\\: %phn-ns)))
+				    (if (and %phn-colon (%logical-host-entry (subseq %phn-ns 0 %phn-colon)))
+				        (namestring (translate-logical-pathname %phn-ns))
+				        %phn-ns)))
+				""");
+		// %file-path-namestring: the physical namestring of ONE file, refusing a
+		// component that names the wildcard * exactly (or **) with the file-error CL
+		// prescribes. directory keeps %physical-namestring, which takes a wild pattern.
+		SOURCES.put(LispNames.FILE_PATH_NAMESTRING_INTERNAL, """
+				(defun %file-path-namestring (%fpn-path)
+				  (let ((%fpn-p (%physical-namestring %fpn-path)))
+				    (labels ((%fpn-wild (%fpn-c)
+				               (if (or (string= %fpn-c "*") (string= %fpn-c "**"))
+				                   t
+				                   (let ((%fpn-k (position #\\. %fpn-c :from-end t)))
+				                     (and %fpn-k
+				                          (or (string= (subseq %fpn-c 0 %fpn-k) "*")
+				                              (string= (subseq %fpn-c (+ %fpn-k 1)) "*"))))))
+				             (%fpn-walk (%fpn-s)
+				               (let ((%fpn-k (position #\\/ %fpn-s)))
+				                 (if %fpn-k
+				                     (or (%fpn-wild (subseq %fpn-s 0 %fpn-k))
+				                         (%fpn-walk (subseq %fpn-s (+ %fpn-k 1))))
+				                     (%fpn-wild %fpn-s)))))
+				      (if (%fpn-walk %fpn-p)
+				          (%file-error %fpn-path (format nil "wild pathname ~A" %fpn-p))
+				          %fpn-p))))
+				""");
+		SOURCES.put(LispNames.LOGICAL_PATHNAME_P_INTERNAL, """
+				(defun %logical-pathname-p (%lpp-x)
+				  (let* ((%lpp-ns (and (%obj-is %lpp-x '%PATHNAME) (%obj-ref %lpp-x 0)))
+				         (%lpp-colon (and %lpp-ns (position #\\: %lpp-ns))))
+				    (and %lpp-colon (not (null (%logical-host-entry (subseq %lpp-ns 0 %lpp-colon)))))))
+				""");
 		SOURCES.put(LispNames.LOGICAL_PATHNAME_TRANSLATIONS, """
 				(defun logical-pathname-translations (%lpt-host)
 				  (let ((%lpt-e (%logical-host-entry %lpt-host)))
@@ -1690,7 +1733,8 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.MAKE_BROADCAST_STREAM_INTERNAL, """
 				(defclass %broadcast-stream (rontolisp:fundamental-character-output-stream)
-				  ((components :initarg :components :reader %broadcast-stream-components)))
+				  ((components :initarg :components :reader %broadcast-stream-components)
+				   (closed :initform nil)))
 				(defmethod rontolisp:stream-write-char ((%bs-s %broadcast-stream) %bs-c)
 				  (dolist (%bs-x (%broadcast-stream-components %bs-s))
 				    (write-char %bs-c %bs-x))
@@ -1722,9 +1766,11 @@ public final class LispPreludeLibrary {
 				    (if %bs-cs (stream-element-type (car (last %bs-cs))) t)))
 				(defun %make-broadcast-stream (%mbs-components)
 				  (dolist (%mbs-c %mbs-components)
-				    (if (if (streamp %mbs-c) (output-stream-p %mbs-c) nil)
-				        nil
-				        (error 'type-error :datum %mbs-c :expected-type '(satisfies output-stream-p))))
+				    (if (streamp %mbs-c)
+				        (if (output-stream-p %mbs-c)
+				            nil
+				            (error 'type-error :datum %mbs-c :expected-type '(satisfies output-stream-p)))
+				        (error 'type-error :datum %mbs-c :expected-type 'stream)))
 				  (make-instance '%broadcast-stream :components %mbs-components))
 				""");
 		// make-two-way-stream: the composite-stream pattern one more time -- a Gray
@@ -1741,7 +1787,8 @@ public final class LispPreludeLibrary {
 				  (rontolisp:fundamental-character-input-stream
 				   rontolisp:fundamental-character-output-stream)
 				  ((in :initarg :input :reader %two-way-input)
-				   (out :initarg :output :reader %two-way-output)))
+				   (out :initarg :output :reader %two-way-output)
+				   (closed :initform nil)))
 				(defmethod rontolisp:stream-read-char ((%tw %two-way-stream))
 				  (read-char (%two-way-input %tw) nil :eof))
 				(defmethod rontolisp:stream-write-char ((%tw %two-way-stream) %tw-c)
@@ -1797,7 +1844,8 @@ public final class LispPreludeLibrary {
 				  (rontolisp:fundamental-character-input-stream
 				   rontolisp:fundamental-character-output-stream)
 				  ((in :initarg :input :reader %echo-input)
-				   (out :initarg :output :reader %echo-output)))
+				   (out :initarg :output :reader %echo-output)
+				   (closed :initform nil)))
 				(defmethod rontolisp:stream-read-char ((%es %echo-stream))
 				  (let ((%es-c (read-char (%echo-input %es) nil :eof)))
 				    (if (eq %es-c :eof)
@@ -1860,7 +1908,8 @@ public final class LispPreludeLibrary {
 		// answer the real direction (.kb/read-load-streams.md, "String streams").
 		SOURCES.put(LispNames.MAKE_CONCATENATED_STREAM, """
 				(defclass %concatenated-stream (rontolisp:fundamental-character-input-stream)
-				  ((streams :initarg :streams :reader %concatenated-stream-streams)))
+				  ((streams :initarg :streams :reader %concatenated-stream-streams)
+				   (closed :initform nil)))
 				(defmethod rontolisp:stream-read-char ((%cs %concatenated-stream))
 				  (let ((%cs-st (%concatenated-stream-streams %cs)))
 				    (if (null %cs-st)
@@ -7039,6 +7088,103 @@ public final class LispPreludeLibrary {
 	 */
 	private static final Map<String, String> VALUES_SOURCES = new LinkedHashMap<>();
 
+	/**
+	 * The file-operator entries a program that can define a logical host
+	 * ({@link LispNames#LOGICAL_PATHNAME_TRANSLATIONS} spelled) gets instead, the
+	 * interpreter always: each hand {@link #PHYSICAL_NAMESTRING_INTERNAL} the path they
+	 * open or look up, so a logical pathname names its translated physical file while
+	 * every pathname they answer stays what the operator gives (a truename physical, the
+	 * defaulted name of rename-file logical). Any other program keeps the standard
+	 * {@link #SOURCES} form byte for byte, no host being definable.
+	 */
+	private static final Map<String, String> LOGICAL_SOURCES = new LinkedHashMap<>();
+
+	static {
+		LOGICAL_SOURCES.put(LispNames.PROBE_FILE, """
+				(defun probe-file (%pf-path)
+				  (let ((%pf-t (%probe-truename (%absolute-path (%file-path-namestring %pf-path)))))
+				    (if %pf-t (pathname %pf-t) nil)))
+				""");
+		LOGICAL_SOURCES.put(LispNames.DELETE_FILE, """
+				(defun delete-file (%dfl-path)
+				  (if (%delete-file (%physical-namestring %dfl-path))
+				      t
+				      (%file-error %dfl-path (format nil "DELETE-FILE: cannot delete ~A" %dfl-path))))
+				""");
+		LOGICAL_SOURCES.put(LispNames.RENAME_FILE, """
+				(defun rename-file (%rnf-file %rnf-new-name)
+				  (let* ((%rnf-from (namestring %rnf-file))
+				         (%rnf-to (namestring (merge-pathnames %rnf-new-name %rnf-file)))
+				         (%rnf-pto (%physical-namestring %rnf-to))
+				         (%rnf-old (probe-file %rnf-from)))
+				    (if (%rename-file (%physical-namestring %rnf-from) %rnf-pto)
+				        (values (pathname %rnf-to) %rnf-old (probe-file %rnf-pto))
+				        (%file-error %rnf-file
+				                     (format nil "RENAME-FILE: cannot rename ~A to ~A" %rnf-from %rnf-to)))))
+				""");
+		LOGICAL_SOURCES.put(LispNames.DIRECTORY, """
+				(defun directory (%dir-spec &key ((:resolve-symlinks %dir-rs) t))
+				  (let* ((%dir-p (%real-path (%absolute-path (%physical-namestring %dir-spec)) t))
+				         (%dir-s (position #\\/ %dir-p :from-end t))
+				         (%dir-d (if %dir-s (subseq %dir-p 0 (+ %dir-s 1)) ""))
+				         (%dir-n (if %dir-s (subseq %dir-p (+ %dir-s 1)) %dir-p))
+				         (%dir-acc nil))
+				    (dolist (%dir-e (sort (if (%wild-component-p %dir-d)
+				                              (let ((%dir-m nil))
+				                                (dolist (%dir-b (%wild-dirs
+				                                                  (if (char= (char %dir-d 0) #\\/) "/" "")
+				                                                  (%path-dir-parts %dir-d)))
+				                                  (setq %dir-m
+				                                        (append %dir-m (%directory-in %dir-b %dir-n %dir-rs))))
+				                                %dir-m)
+				                              (%directory-in %dir-d %dir-n %dir-rs))
+				                          #'string<))
+				      (unless (and %dir-acc (string= %dir-e (car %dir-acc)))
+				        (setq %dir-acc (cons %dir-e %dir-acc))))
+				    (mapcar #'pathname (nreverse %dir-acc))))
+				""");
+		LOGICAL_SOURCES.put(LispNames.ENSURE_DIRECTORIES_EXIST, """
+				(defun ensure-directories-exist (%ede-path &key verbose)
+				  (let* ((%ede-p (%file-path-namestring %ede-path))
+				         (%ede-s (or (position #\\/ %ede-p :from-end t) 0)))
+				    (if (= %ede-s 0)
+				        (values %ede-path nil)
+				        (let ((%ede-d (subseq %ede-p 0 (+ %ede-s 1)))
+				              (%ede-old (%probe-file (subseq %ede-p 0 %ede-s))))
+				          (unless (%make-directories %ede-d)
+				            (%file-error %ede-path
+				                         (format nil "ENSURE-DIRECTORIES-EXIST: cannot create directory ~A"
+				                                 %ede-d)))
+				          (when (and verbose (not %ede-old))
+				            (format t "~&creating directory: ~A~%" %ede-d))
+				          (values %ede-path (not %ede-old))))))
+				""");
+		LOGICAL_SOURCES.put(LispNames.PARSE_NAMESTRING, """
+				(defun parse-namestring (%psn-thing &optional %psn-host %psn-defaults
+				                         &key ((:start %psn-start) 0) ((:end %psn-end)) ((:junk-allowed %psn-junk)))
+				  (declare (ignore %psn-host %psn-defaults %psn-junk))
+				  (let* ((%psn-s (namestring %psn-thing))
+				         (%psn-e (or %psn-end (length %psn-s)))
+				         (%psn-sub (subseq %psn-s %psn-start %psn-e))
+				         (%psn-colon (position #\\: %psn-sub)))
+				    (values (pathname (if (and %psn-colon
+				                               (%logical-host-entry (subseq %psn-sub 0 %psn-colon)))
+				                          (string-upcase %psn-sub)
+				                          %psn-sub))
+				            %psn-e)))
+				""");
+		LOGICAL_SOURCES.put(LispNames.LOGICAL_PATHNAME, """
+				(defun logical-pathname (%lp-thing)
+				  (let* ((%lp-ns (cond ((or (stringp %lp-thing) (pathnamep %lp-thing) (streamp %lp-thing))
+				                        (namestring %lp-thing))
+				                       (t nil)))
+				         (%lp-colon (and %lp-ns (position #\\: %lp-ns))))
+				    (if (and %lp-colon (%logical-host-entry (subseq %lp-ns 0 %lp-colon)))
+				        (if (%obj-is %lp-thing '%PATHNAME) %lp-thing (pathname %lp-ns))
+				        (error 'type-error :datum %lp-thing :expected-type 'logical-pathname))))
+				""");
+	}
+
 	/** The readers of one pathname component, whose wide form takes {@code :case}. */
 	private static final List<String> PATHNAME_COMPONENT_READERS = List.of(LispNames.PATHNAME_NAME,
 			LispNames.PATHNAME_TYPE, LispNames.PATHNAME_DIRECTORY, LispNames.PATHNAME_HOST, LispNames.PATHNAME_DEVICE);
@@ -7493,11 +7639,11 @@ public final class LispPreludeLibrary {
 	 * @param slotKeys how the slot keys of its layouts print
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
-			java.util.Set<String> wide, boolean checksPathnameKeywords, boolean makesPackages, String typeName,
-			LispLayout.Keys slotKeys) {
+			java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames, boolean checksPathnameKeywords,
+			boolean makesPackages, String typeName, LispLayout.Keys slotKeys) {
 
-		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true,
-				ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH);
+		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true, true,
+				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -7505,14 +7651,15 @@ public final class LispPreludeLibrary {
 		private static final Map<String, java.util.Set<String>> MEMBER_NAMES = new ConcurrentHashMap<>();
 
 		static Variant of(Spellings spelled) {
+			boolean logicalPathnames = spelled.spells(LispNames.LOGICAL_PATHNAME_TRANSLATIONS);
 			return new Variant(honorsReadtables(spelled), selectedBy(LispNames.SET_MACRO_FUNCTION, spelled),
 					selectedBy(LispNames.SET_COMPILER_MACRO_FUNCTION, spelled),
 					VALUES_SOURCES.keySet()
 						.stream()
 						.filter(name -> tellsTheWideForm(name, spelled))
 						.collect(java.util.stream.Collectors.toUnmodifiableSet()),
-					mayMisspellPathnameKeywords(spelled), mutatesPackages(spelled), printedTypeNameSource(spelled),
-					spelled.slotKeys());
+					logicalPathnames, mayHaveWildPathname(spelled), mayMisspellPathnameKeywords(spelled),
+					mutatesPackages(spelled), printedTypeNameSource(spelled), spelled.slotKeys());
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -7530,6 +7677,10 @@ public final class LispPreludeLibrary {
 			String source = this.writesMacros ? MACRO_WRITES_SOURCES.get(key) : null;
 			if (source == null && this.writesCompilerMacros) {
 				source = COMPILER_MACRO_WRITES_SOURCES.get(key);
+			}
+			if (source == null && LOGICAL_SOURCES.containsKey(key) && (this.logicalPathnames || this.wildPathnames
+					&& (LispNames.PROBE_FILE.equals(key) || LispNames.ENSURE_DIRECTORIES_EXIST.equals(key)))) {
+				source = LOGICAL_SOURCES.get(key);
 			}
 			if (source == null && this.wide.contains(key)) {
 				source = VALUES_SOURCES.get(key);
@@ -8060,6 +8211,17 @@ public final class LispPreludeLibrary {
 		if (LispNames.MAKE_BROADCAST_STREAM_INTERNAL.equals(entry)) {
 			return spelled.spells(LispNames.MAKE_BROADCAST_STREAM)
 					|| spelled.spells(LispNames.BROADCAST_STREAM_STREAMS);
+		}
+		// %physical-namestring / %logical-pathname-p: the logical-pathname forms
+		// (LOGICAL_SOURCES) and the compiled open/load/typep lowerings call them, and a
+		// program that spells logical-pathname-translations is the only one that can
+		// define a host.
+		if (LispNames.PHYSICAL_NAMESTRING_INTERNAL.equals(entry)
+				|| LispNames.LOGICAL_PATHNAME_P_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.LOGICAL_PATHNAME_TRANSLATIONS);
+		}
+		if (LispNames.FILE_PATH_NAMESTRING_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.LOGICAL_PATHNAME_TRANSLATIONS) || mayHaveWildPathname(spelled);
 		}
 		// %write-to-string-keyed: called only from the #'write-to-string wrapper the
 		// compilers inject after this pass, and needed only where that value can be
@@ -8656,12 +8818,66 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
-	 * Whether a compiled program can tell the wide form of a {@link #VALUES_SOURCES}
-	 * entry from its standard one: a call may pass the keyword only the wide form takes,
-	 * or the program names an operator that reads further values and a call stands where
-	 * they can be read. A single-valued use -- a statement, an argument, a variable's
-	 * initial value -- keeps the standard form whatever else the program does.
+	 * Whether a program can hand a file operator a wild pathname: a program that calls an
+	 * operator refusing wild names, spells the {@code :wild} / {@code :wild-inferiors}
+	 * component or names wild-pathname-p, or holds a string or pathname literal carrying
+	 * {@code *} or {@code ?}. Only such programs get the refusing forms of probe-file and
+	 * ensure-directories-exist; every other keeps its bytes.
 	 */
+	private static boolean mayHaveWildPathname(Spellings spelled) {
+		if (!spelled.spellsAny(LispNames.PROBE_FILE, LispNames.ENSURE_DIRECTORIES_EXIST, LispNames.FILE_WRITE_DATE)) {
+			return false;
+		}
+		if (spelled.spells(":WILD") || spelled.spells(":WILD-INFERIORS") || spelled.spells(LispNames.WILD_PATHNAME_P)) {
+			return true;
+		}
+		return spelled.walkedAny("wild-literal-path", forms -> {
+			for (LispVal form : forms) {
+				if (callsFileOpWithWildLiteral(form)) {
+					return true;
+				}
+			}
+			return false;
+		}, LispNames.PROBE_FILE, LispNames.ENSURE_DIRECTORIES_EXIST, LispNames.FILE_WRITE_DATE);
+	}
+
+	private static boolean callsFileOpWithWildLiteral(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol head && cons.cdr() instanceof LispCons args) {
+			String name = head.unqualifiedName();
+			if ((LispNames.PROBE_FILE.equals(name) || LispNames.ENSURE_DIRECTORIES_EXIST.equals(name)
+					|| LispNames.FILE_WRITE_DATE.equals(name)) && holdsWildLiteral(args.car())) {
+				return true;
+			}
+		}
+		for (LispVal e = cons; e instanceof LispCons cell; e = cell.cdr()) {
+			if (callsFileOpWithWildLiteral(cell.car())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean holdsWildLiteral(LispVal form) {
+		if (form instanceof LispString text) {
+			return text.value().indexOf('*') >= 0 || text.value().indexOf('?') >= 0;
+		}
+		if (form instanceof LispInstance inst && inst.layout().kind() == LispLayout.Kind.PATHNAME
+				&& inst.slot(0) instanceof LispString ns) {
+			return ns.value().indexOf('*') >= 0 || ns.value().indexOf('?') >= 0;
+		}
+		if (form instanceof LispCons cons) {
+			for (LispVal e = cons; e instanceof LispCons cell; e = cell.cdr()) {
+				if (holdsWildLiteral(cell.car())) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	private static boolean tellsTheWideForm(String name, Spellings spelled) {
 		if (LispNames.CHECK_FILE_STREAM_INTERNAL.equals(name)) {
 			return spelled.spells(LispNames.FILE_LENGTH) && spelled.spellsAny(MAKES_NO_FILE_STREAM);

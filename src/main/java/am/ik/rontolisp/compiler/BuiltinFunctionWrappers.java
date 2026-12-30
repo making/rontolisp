@@ -3277,7 +3277,18 @@ public final class BuiltinFunctionWrappers {
 		if (admission.equals(OpenAdmission.LITERAL_ONLY)) {
 			return wrappers;
 		}
-		LispVal canonical = openWrapper(OpenAdmission.LITERAL_ONLY).toSetqLambda();
+		// WRAPPER_DEFS' wrapper was built when the class loaded, with no logical
+		// pathnames in view (LOGICAL_PATHNAMES off): regenerate the canonical form the
+		// same way, beside the admitting one the program gets.
+		Boolean outer = LispMacroExpander.LOGICAL_PATHNAMES.get();
+		LispMacroExpander.LOGICAL_PATHNAMES.set(Boolean.FALSE);
+		LispVal canonical;
+		try {
+			canonical = openWrapper(OpenAdmission.LITERAL_ONLY).toSetqLambda();
+		}
+		finally {
+			LispMacroExpander.LOGICAL_PATHNAMES.set(outer);
+		}
 		LispVal admitting = openWrapper(admission).toSetqLambda();
 		return wrappers.stream().map(wrapper -> canonical.equals(wrapper) ? admitting : wrapper).toList();
 	}

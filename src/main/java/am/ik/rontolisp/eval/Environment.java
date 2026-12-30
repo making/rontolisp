@@ -427,6 +427,15 @@ public final class Environment implements Scope {
 		@Nullable private UnaryOperator<LispVal> readTimeEvalResolver;
 
 		/**
+		 * What the interpreter's file built-ins ({@code open}, {@code load},
+		 * {@code file-write-date}) hand the host in place of a namestring: the namestring
+		 * translated through translate-logical-pathname when a logical host is defined,
+		 * else the namestring itself. Installed by the evaluator; a bare Environment
+		 * translates nothing.
+		 */
+		@Nullable private UnaryOperator<String> physicalNamestringResolver;
+
+		/**
 		 * Interns each symbol token of a runtime read in the current package, as CL's
 		 * reader does -- set by the evaluator, which holds the package state.
 		 * {@code null} (a bare Environment) keeps the names as read.
@@ -675,6 +684,27 @@ public final class Environment implements Scope {
 	 */
 	public void setReadTimeEvalResolver(UnaryOperator<LispVal> resolver) {
 		this.globals.readTimeEvalResolver = resolver;
+	}
+
+	/**
+	 * Installs the logical-pathname translation of the interpreter's file built-ins; see
+	 * {@link Globals#physicalNamestringResolver}.
+	 * @param resolver maps a namestring to its physical namestring
+	 */
+	public void setPhysicalNamestringResolver(UnaryOperator<String> resolver) {
+		this.globals.physicalNamestringResolver = resolver;
+	}
+
+	/**
+	 * The physical namestring a file operation opens: the namestring translated through
+	 * translate-logical-pathname when its host is defined, else the namestring itself
+	 * ({@link Globals#physicalNamestringResolver}).
+	 * @param namestring the designator's namestring
+	 * @return the namestring to hand the host
+	 */
+	public String physicalNamestring(String namestring) {
+		UnaryOperator<String> resolver = this.globals.physicalNamestringResolver;
+		return resolver == null ? namestring : resolver.apply(namestring);
 	}
 
 	/**
@@ -7466,6 +7496,15 @@ public final class Environment implements Scope {
 			requireArgCount(LispNames.SHORTEST_DECIMAL, args, 2);
 			return new LispString(FixedDecimal.shortest(asDouble(args.get(0)), (int) asLong(args.get(1))));
 		}));
+		// %double-text and %single-text: a double's or a float's text as Java spells it.
+		env.defineFunction(LispNames.DOUBLE_TEXT, new LispFunction(LispNames.DOUBLE_TEXT, args -> {
+			requireArgCount(LispNames.DOUBLE_TEXT, args, 1);
+			return new LispString(Double.toString(asDouble(args.get(0))));
+		}));
+		env.defineFunction(LispNames.SINGLE_TEXT, new LispFunction(LispNames.SINGLE_TEXT, args -> {
+			requireArgCount(LispNames.SINGLE_TEXT, args, 1);
+			return new LispString(Float.toString((float) asDouble(args.get(0))));
+		}));
 		// %seq-string: one character sequence as a string. The compile paths generate
 		// calls to it around every non-literal concatenate 'string argument; the
 		// interpreter never sees those, but the name is a cl internal, so it answers
@@ -7562,6 +7601,7 @@ public final class Environment implements Scope {
 				throw OperandTypeException.notAPathname(args.get(0));
 			}
 			LispString path = new LispString(openPath);
+			LispString physicalPath = new LispString(env.physicalNamestring(openPath));
 			// The CL keyword-argument shape ((open path :direction :input :element-type
 			// 'character ...)) is normalized to the positional one; :external-format is
 			// accepted and dropped (UTF-8 is the native format) while :if-exists and
@@ -7660,7 +7700,7 @@ public final class Environment implements Scope {
 			// output open that supersedes, nil for :probe and :error everywhere else --
 			// including an APPENDING output open, which CLHS does not let create the
 			// file.
-			boolean exists = keywordForm && pathExists(env.globals.files, path.value());
+			boolean exists = keywordForm && pathExists(env.globals.files, physicalPath.value());
 			if (exists && ifExists != null) {
 				switch (ifExists) {
 					case ":ERROR" -> throw openGuardError(args.get(0), LispMacroExpander.OPEN_EXISTS_MESSAGE);
@@ -7695,10 +7735,10 @@ public final class Environment implements Scope {
 						case ":CREATE" -> {
 							if (!output) {
 								if (env.globals.files.hasFileSystem()) {
-									Files.newOutputStream(Path.of(path.value())).close();
+									Files.newOutputStream(Path.of(physicalPath.value())).close();
 								}
 								else {
-									env.globals.files.openOutput(path.value(), false).close();
+									env.globals.files.openOutput(physicalPath.value(), false).close();
 								}
 							}
 						}
@@ -7725,7 +7765,7 @@ public final class Environment implements Scope {
 					// written, and an :overwrite open is the same "write where the
 					// cursor is, keep the rest" stream with the read half unused. The
 					// compile paths run this very class (runtime/RontoIoFileStream).
-					stream = new RontoIoFileStream(path.value(), directionMode);
+					stream = new RontoIoFileStream(physicalPath.value(), directionMode);
 				}
 				else if (!env.globals.files.hasFileSystem()) {
 					// The page's in-memory files: the same buffered Reader/Writer and
@@ -7733,27 +7773,30 @@ public final class Environment implements Scope {
 					// stream dispatch (read-line, write-string, read-byte, ...) takes
 					// them.
 					if (binary) {
-						stream = output ? new BufferedOutputStream(env.globals.files.openOutput(path.value(), append))
-								: new BufferedInputStream(env.globals.files.openInput(path.value()));
+						stream = output
+								? new BufferedOutputStream(env.globals.files.openOutput(physicalPath.value(), append))
+								: new BufferedInputStream(env.globals.files.openInput(physicalPath.value()));
 					}
 					else {
 						stream = output
 								? new BufferedWriter(new OutputStreamWriter(
-										env.globals.files.openOutput(path.value(), append), StandardCharsets.UTF_8))
-								: new BufferedReader(new InputStreamReader(env.globals.files.openInput(path.value()),
-										StandardCharsets.UTF_8));
+										env.globals.files.openOutput(physicalPath.value(), append),
+										StandardCharsets.UTF_8))
+								: new BufferedReader(new InputStreamReader(
+										env.globals.files.openInput(physicalPath.value()), StandardCharsets.UTF_8));
 					}
 				}
 				else if (binary) {
 					stream = output
-							? new BufferedOutputStream(Files.newOutputStream(Path.of(path.value()), writeOptions))
-							: new BufferedInputStream(Files.newInputStream(Path.of(path.value())));
+							? new BufferedOutputStream(
+									Files.newOutputStream(Path.of(physicalPath.value()), writeOptions))
+							: new BufferedInputStream(Files.newInputStream(Path.of(physicalPath.value())));
 				}
 				else {
 					// A character stream that knows its BYTE offset, so file-position is
 					// real for it (the compile paths run these very classes on the JVM).
-					stream = output ? new RontoCharFileWriter(path.value(), append)
-							: new RontoCharFileReader(path.value());
+					stream = output ? new RontoCharFileWriter(physicalPath.value(), append)
+							: new RontoCharFileReader(physicalPath.value());
 				}
 				long handle = nextStreamHandle.getAndIncrement();
 				int abilities = OpenModes.direction(directionMode)
@@ -7762,8 +7805,9 @@ public final class Environment implements Scope {
 					streamElementTypes.put(handle, elementType);
 					if (append && output) {
 						// An appending stream starts at the end of the file (sbcl).
-						streamPositions.put(handle, env.globals.files.hasFileSystem()
-								? Files.size(Path.of(path.value())) : env.globals.files.fileSize(path.value()));
+						streamPositions.put(handle,
+								env.globals.files.hasFileSystem() ? Files.size(Path.of(physicalPath.value()))
+										: env.globals.files.fileSize(physicalPath.value()));
 					}
 				}
 				if (probe) {
@@ -7776,7 +7820,7 @@ public final class Environment implements Scope {
 					return fileStreamValue(handle, path, abilities);
 				}
 				streams.put(handle, stream);
-				streamPaths.put(handle, path.value());
+				streamPaths.put(handle, physicalPath.value());
 				if (overwrite && !bidirectional) {
 					outputOnlyCursorStreams.add(handle);
 				}

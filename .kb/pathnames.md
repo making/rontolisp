@@ -181,6 +181,45 @@ for a defined host and a `type-error` otherwise. No host is predefined (SBCL has
 - LITE: `merge-pathnames` does not know a logical namestring (a relative one would merge under
   a non-empty `*default-pathname-defaults*`); a relative to-pattern stays relative where SBCL
   makes the answer absolute. cl-fad's load defines `TEMPORARY-FILES` (`.kb/asdf.md`).
+- **Logical pathnames as files (2026-12-30).** A program that spells
+  `logical-pathname-translations` is the only one that can define a host, so only it gets the
+  logical forms (`LispPreludeLibrary.LOGICAL_SOURCES`; `Variant.logicalPathnames`): probe-file,
+  delete-file, rename-file, directory, ensure-directories-exist, parse-namestring, logical-pathname
+  replace their standard form, and the interpreter always runs these (it loads lazily). Helpers
+  `%physical-namestring` (translate when the host is defined), `%file-path-namestring` (also
+  refuses an exact `*`/`**`/`*.T`/`N.*` component with a file-error carrying the designator) and
+  `%logical-pathname-p` are spliced through `referencedBySurfaceForm` and rooted in
+  `LibraryDefunPruner.SYNTHESIZED_ENTRIES`; `%PHYSICAL-NAMESTRING` is pulled by the first two.
+  Compiled open/load/file-write-date: `LispMacroExpander.LOGICAL_PATHNAMES` (a ThreadLocal set by
+  Jvm/WasmLispCompiler from whether the program carries `%LOGICAL-PATHNAME-P`) makes
+  `expandOpenFileErrorSignal`, `expandLoadFileErrorSignal`, `existenceProbe` and `typep
+  'logical-pathname` (`and (pathname) (%logical-pathname-p x)`) use the helpers; file-write-date's
+  `coercePathArgWhenGated` uses `%FILE-PATH-NAMESTRING` when `ctx.functions` has it. The
+  interpreter's file builtins call the evaluator's `physicalNamestring` hook (file-write-date goes
+  through `%FILE-PATH-NAMESTRING`); open records the logical namestring on the stream, so
+  `(logical-pathname s)` and `(pathname s)` answer it. `logical-pathname` takes a file stream and
+  answers a pathname argument itself; parse-namestring upcases a logical namestring. TRAP:
+  `BuiltinFunctionWrappers.WRAPPER_DEFS` is built at class load with LOGICAL_PATHNAMES off, so
+  `withOpenAdmission` regenerates the canonical wrapper with the flag off too -- else the
+  replacing comparison misses and the literal-only open wrapper stays. The translation chain
+  (`%FILE-PATH-NAMESTRING`, `%PHYSICAL-NAMESTRING`, `TRANSLATE-LOGICAL-PATHNAME` ...) stays out
+  of programs that neither define a host nor spell a wild path.
+  ANSI 2026-12-30 (suite ca06bd9, interpreter / JVM / Preview 1): pathnames 193 -> 198/215 each,
+  files 63 -> 76/87 each, streams interp 781 -> 786/802, JVM and Preview 1 780 -> 785/802; nothing
+  broke. The harness now copies the sandbox data into the work dir and links `sandbox -> .`
+  (`AnsiCompliance`), the layout universe.lsp's `"sandbox/"` translations assume.
+- **A wildcard component where one file is named (2026-12-30).** `%file-path-namestring` refuses
+  an exact `*`/`**` component (and a name or type of `*`) with the `file-error` of the designator
+  as given -- probe-file, truename, ensure-directories-exist, file-write-date. It is used only by
+  a program that spells `probe-file`/`ensure-directories-exist`/`file-write-date` AND spells
+  `:wild`/`:wild-inferiors`/`wild-pathname-p` or passes a wild literal to one of them
+  (`mayHaveWildPathname`); a string literal only counts when it is the argument of one of the
+  three, or a dead library string (USOCKET etc. spell `*`) would pull the whole translation chain
+  into hello-clack (+3,662 B). Size 2026-12-30 (`--optimize=size`, raw / `gzip -9 -n`):
+  byte-identical to 4134aebfed -- spring-di 1,030,554 / 622,706, hello-ningle 495,174 / 250,245,
+  hello-clack 146,732 / 81,701, httpbin 72,322 / 37,474. The interpreter's probe-file is always
+  the logical form, so it refuses there too. `directory` keeps `%physical-namestring`: its
+  argument is a pattern.
 
 ## The algebra over the flat namestring
 All prelude Lisp, so the four backends run ONE definition each.

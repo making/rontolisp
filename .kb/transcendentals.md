@@ -71,7 +71,7 @@ saturated) and `:get-exponent` answers an integer.
   `addressesTables` names survives; every access cites the base as its own `i32.const`, which
   `WasmLispCompilerTest#everyFdlibmBodyThatCitesTheTablesIsOneTheShakerCountsAsTheirReader` pins).
   - GC backend: fixed slots `FUNC_FD_BASE + Fn.ordinal()` after `_cdr` (types
-    `TYPE_FD_*` after the Schubfach block). Every call site goes through
+    `TYPE_FD_*` after the float printer's). Every call site goes through
     `Ctx.fdlibm(fn)`, which records the function; the code section gives the closure
     of that set real bodies and every other slot a trapping stub
     (`WasmFdlibmRuntimeBuilder.stub`). An INJECTED wrapper-catalog body (`#'exp`'s)
@@ -86,8 +86,8 @@ saturated) and `:get-exponent` answers an integer.
   - `--no-gc`: `NoGcWasmCompiler.fdlibmFunctions` scans the reachable bodies for the
     `vec:` transcendental kernels AND, since 2026-09-17, the scalar builtins themselves
     (`collectFdlibmRoots`), closes over the callees, and `placeFunctions` gives them
-    indices after the Schubfach helpers (`Mem.fdlibmIndex`); the blob follows the
-    Schubfach tables (`layoutData`), placed only when a reached name can carry `sin`,
+    indices after the float printer's (`Mem.fdlibmIndex`); the blob follows the
+    literals (`layoutData`), placed only when a reached name can carry `sin`,
     `cos` or `tan`'s reduction tables, so a pure-numeric module that never calls one
     still carries no memory section. The scalar site is a `call` straight into the
     fdlibm function over a raw `f64` (the argument coerced through the same INT ->

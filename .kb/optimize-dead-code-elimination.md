@@ -258,9 +258,8 @@ segment as one active segment per surviving run, **each at the address it alread
   grows the hello-clack Worker by ~11.5 KB, so it keeps the `" on "` separator
   (`LispMacroExpander.noApplicableMethod`).
 - **A runtime table whose readers the compiler builds is decided by THOSE READERS, not observed**
-  (`StringTable.appendReaderOwnedBlob`, `DroppableDataRange.readBy`): the Schubfach tables
-  (`_schub_g`), the fdlibm reduction tables (the `addressesTables` functions) and the operand-type
-  operator table (`_type_err`), each kept while a
+  (`StringTable.appendReaderOwnedBlob`, `DroppableDataRange.readBy`): the fdlibm reduction tables
+  (the `addressesTables` functions) and the operand-type operator table (`_type_err`), each kept while a
   registered reader (`StringTable.readBlob`) survives, and what `_fun_name` alone reads of the
   functions' names (`WasmFunctionNames.Span`) -- probed instead, a live constant equal to the
   base (chipz's `2048`) pinned dead tables. **Two obligations**: every body handed the base
@@ -3549,7 +3548,10 @@ rest, and a program with `path_open` keeps the WIDE one and therefore stderr. *T
 list being complete* (`.kb/standard-output-redirect.md`), and **a producer the compiler INJECTS
 cannot join a scan of the user's text** -- the EH-mode landing pad (`WasmUncaughtReportCompiler`)
 contributes its own emission fact (`emittedFor(ehMode)`, OR-ed into `reachesStandardError`), or
-`--component --optimize` prunes the interface out from under the uncaught-condition report. Pinned
+`--component --optimize` prunes the interface out from under the uncaught-condition report. The pad
+counts only while the finished core still has a tag section (`WasmSections.hasTags`): no throw
+reaches a module without one, and the shaker has dropped its handlers by then. A Java `main` that
+throws nothing imported the interface for it until 2026-12-30 (hello_world 1,299 -> 1,137 B). Pinned
 by `anOptimizedComponentWithAnUncaughtReportLandingPadKeepsTheStderrSurface`,
 `anOptimizedComponentStillReportsAnUncaughtConditionOfItsEntryAndOfAnExport`.
 **The shared `cabi_realloc`, 142 B**, is kept only when a canonical option references it

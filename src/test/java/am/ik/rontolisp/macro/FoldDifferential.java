@@ -283,6 +283,8 @@ public final class FoldDifferential {
 		add(probes, "%princ-piece", "nil");
 		add(probes, "%princ-piece", "1.21");
 		add(probes, "%princ-piece", "-1/3");
+		add(probes, "%double-text", "1.21e10");
+		add(probes, "%single-text", "0.1");
 		add(probes, "%prin1-piece", "\"hi\"");
 		add(probes, "%prin1-piece", "#\\a");
 		// CL folds character by character, so no mapping changes the length -- and the

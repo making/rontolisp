@@ -13,10 +13,15 @@ included, is predefined.
 ; => "APP:SRC;FOO.LISP"
 ```
 
-The answer is an ordinary pathname value carrying the namestring: the type and class
-`logical-pathname` exist, but no value belongs to them.
-[`translate-logical-pathname`](translate-logical-pathname.md) maps it to the
-physical pathname.
+The answer is an ordinary pathname value carrying the namestring; `(typep p
+'logical-pathname)` is `t` for a pathname whose namestring names a defined host and
+`nil` for every other value. A file stream is a designator too, and a pathname given
+is answered itself. Every file operator -- `open`, `probe-file`, `truename`,
+`delete-file`, `rename-file`, `directory`, `ensure-directories-exist`,
+`file-write-date`, `load` -- translates a logical namestring to its physical file
+through [`translate-logical-pathname`](translate-logical-pathname.md); the truenames
+and the defaulted name a renamed file's answer carries stay physical, the rename's
+defaulted name stays logical.
 
 ## Backend support
 

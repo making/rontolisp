@@ -270,6 +270,32 @@ cases:
               d /= 4;
               d++;
               System.out.println(d + " " + -d + " " + (d < 0 ? -d : d));
+              for (double each : new double[] {1.3605202075612124E216, 6.80260103780606E216, 6.802601037806061E216, 1.360520207561212E217, 1.3605202075612123E217, 2.0E-3, 9.999E-4, 9999999.999999998}) {
+                  System.out.print(each + " " + -each + ";");
+              }
+              System.out.println();
+              // every power of two and its neighbours, then any bits, then what programs print
+              int hash = 0;
+              for (long bits = 0; bits < 2047L << 52; bits += 1L << 52) {
+                  for (int near = bits == 0 ? 0 : -1; near < 2; near++) {
+                      hash = 31 * hash + Double.toString(Double.longBitsToDouble(bits + near)).hashCode();
+                  }
+              }
+              System.out.print(hash);
+              for (int bits = 0; bits < 255 << 23; bits += 1 << 23) {
+                  for (int near = bits == 0 ? 0 : -1; near < 2; near++) {
+                      hash = 31 * hash + Float.toString(Float.intBitsToFloat(bits + near)).hashCode();
+                  }
+              }
+              System.out.print(" " + hash);
+              long seed = 88172645463325252L;
+              for (int i = 0; i < 2000; i++) {
+                  seed ^= seed << 13;
+                  seed ^= seed >>> 7;
+                  seed ^= seed << 17;
+                  hash = 31 * hash + ("" + Double.longBitsToDouble(seed) + (seed >> 40) / 100.0 + (seed % 1000003) / 1021.0 + Float.intBitsToFloat((int) seed)).hashCode();
+              }
+              System.out.println(" " + hash);
           }
       }
     expected: |
@@ -280,6 +306,8 @@ cases:
       1.4142135623730951 NaN 1024.0 -3.0 2.5 7.0 1.5 3.141592653589793
       Infinity -Infinity NaN 1.5 -1.5 false true false NaN -0.0 1.0 NaN
       2.0 -2.0 2.0
+      1.3605202075612124E216 -1.3605202075612124E216;6.80260103780606E216 -6.80260103780606E216;6.802601037806061E216 -6.802601037806061E216;1.360520207561212E217 -1.360520207561212E217;1.3605202075612123E217 -1.3605202075612123E217;0.002 -0.002;9.999E-4 -9.999E-4;9999999.999999998 -9999999.999999998;
+      527433514 508135354 128560235
   # A float is the double of its value, each operation's result rounded to the float,
   # and prints the shortest decimal that reads back as the float; a byte and a short are
   # integers that an operator promotes and an assignment or a cast narrows; their boxes

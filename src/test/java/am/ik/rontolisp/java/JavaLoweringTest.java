@@ -542,8 +542,7 @@ class JavaLoweringTest {
 							+ "(|Base.label| |this|) |label|) (SETQ |Base.count| (%MASK-SIGNED-FIELD 32 (+ (THE "
 							+ "(SIGNED-BYTE 32) |Base.count|) 1)))))",
 					"(DEFUN |Base.toString()| (|this|) (%STRING-CONCAT (OR (|Base.label| (THE "
-							+ "|Base| |this|)) \"null\") (RONTOLISP::%JAVA-DOUBLE-STRING "
-							+ "(|Base.area()%v| |this|))))",
+							+ "|Base| |this|)) \"null\") (%DOUBLE-TEXT " + "(|Base.area()%v| |this|))))",
 					"(DEFUN |Circle.new(double)| (|r|) (LET ((|this| (|%make-Circle|))) (|Circle.<init>(double)| "
 							+ "|this| |r|) |this|))",
 					// a variable of a floating type is declared of the float its values
@@ -561,8 +560,7 @@ class JavaLoweringTest {
 					"(DEFUN |L1.show(Shape,Object,char,boolean)| (|s| |o| |c| |b|) (DECLARE (TYPE (INTEGER 0 "
 							+ "1114111) |c|)) (%STRING-CONCAT (%STRING-CONCAT (%STRING-CONCAT (%STRING-CONCAT "
 							+ "(%STRING-CONCAT \"s=\" (|%string| |s|)) (|%string| |o|)) (RONTOLISP::%JAVA-CHAR-STRING "
-							+ "|c|)) (IF |b| \"true\" \"false\")) (RONTOLISP::%JAVA-DOUBLE-STRING (|Shape.area()%v| "
-							+ "|s|))))",
+							+ "|c|)) (IF |b| \"true\" \"false\")) (%DOUBLE-TEXT (|Shape.area()%v| " + "|s|))))",
 					// an array is declared of its vector or nil, and asserted of its
 					// vector
 					// where it is no null
@@ -795,8 +793,7 @@ class JavaLoweringTest {
 					"(DEFSTRUCT (|j%L2$1| (:CONC-NAME L2$1.) (:CONSTRUCTOR |%make-L2$1| NIL) (:PREDICATE |j%L2$1?|) "
 							+ "(:COPIER NIL) (:%UNNAMED-MISS)) (|val$step$0| NIL))",
 					"(DEFUN |Circle.toString()| (|this|) (%STRING-CONCAT (%STRING-CONCAT "
-							+ "\"Circle[r=\" (RONTOLISP::%JAVA-DOUBLE-STRING (|Circle.r| (THE "
-							+ "|Circle| |this|)))) \"]\"))",
+							+ "\"Circle[r=\" (%DOUBLE-TEXT (|Circle.r| (THE " + "|Circle| |this|)))) \"]\"))",
 					"(DEFUN |Circle.equals(Object)| (|this| |$o|) (LET ((|$that| NIL)) (AND (AND "
 							+ "(|Circle?| |$o|) (PROGN (SETQ |$that| |$o|) T)) (= (THE (SIGNED-BYTE "
 							+ "32) (RONTOLISP::%JAVA-DOUBLE-COMPARE (|Circle.r| (THE |Circle| "
@@ -974,8 +971,7 @@ class JavaLoweringTest {
 						+ "((|item| (|java.util.ArrayList.Each.next()| |%t0|))) (WRITE-LINE (IF (EQ |item| |first|) "
 						+ "\"true\" \"false\"))))) (LET ((|ns| (MAKE-ARRAY 2 :ELEMENT-TYPE '(UNSIGNED-BYTE 32) "
 						+ ":INITIAL-CONTENTS '(2 1)))) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY (UNSIGNED-BYTE 32) "
-						+ "(*))) |ns|)) (|java.util.Arrays.sort(int[])| |ns|) (WRITE-LINE "
-						+ "(RONTOLISP::%JAVA-DOUBLE-STRING (+ (FLOAT "
+						+ "(*))) |ns|)) (|java.util.Arrays.sort(int[])| |ns|) (WRITE-LINE " + "(%DOUBLE-TEXT (+ (FLOAT "
 						+ "(|rontolisp.internal.Support.parseInt(String,int)| |%string1| 10) 1.0) (%STRICT-MATH :SQRT "
 						+ "(FLOAT (%MASK-SIGNED-FIELD 32 (AREF |ns| 0)) 1.0)))))))))",
 				"(DEFUN |java.util.Arrays.sort(int[])| (|a|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY "

@@ -166,7 +166,7 @@ measured here, section by section.
 ### pi_approx
 
 A float-PRINTING program carries the shortest-round-trip digit selection
-(Schubfach, ~0.9 KB of code plus a ~0.5 KB table; `.kb/format.md`). The `--no-gc`
+(Schubfach, ~0.7 KB of code and no table; `.kb/format.md`). The `--no-gc`
 rows print the digits it selects. The GC rows render 15 places: Lisp's `~,15F`
 rounds the scaled value and needs the selection for a large one only, Java's
 `%.15f` rounds the selected digits half up.
