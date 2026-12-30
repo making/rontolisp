@@ -54,6 +54,16 @@ Anything failing falls back to the ordinary representation.
   both the init and ONE STEP PAST the bound must box exactly as an i31, that value being
   observable (`(loop for i from 1 to 4 finally (return i))` is 5). The init, the step's value
   and operands and the test's operands are each read through `the`.
+- **A step in a signed field** (`(setq VAR (%mask-signed-field W (+ VAR n)))`, a Java counter's;
+  2026-12-30) is the bare sum where the field holds every value the bound leaves the variable
+  (`Stepped.holds`); a bound past it leaves the step wrapping, so `for (int i = MAX - 2; i > 0; i++)`
+  is not counted. Such a variable is an exact local at the speed levels as it stands, so its loop is
+  never compiled twice and it takes no checked range (`Stepped.field`). Java's `pi_approx` at
+  `--optimize=size`, whose loop boxed the counter each trip: 1,701 -> 1,419 B with the floats of
+  [wasm-unboxed-locals.md](wasm-unboxed-locals.md) ("Declared floats"). A boxed read of the counter
+  is 3 B more, so spring-di at that level is 128 B larger by its counted Java loops alone (1,025,484
+  -> 1,025,612). Not gated: counting only where the raw uses lead the boxed ones by two gave 51 of
+  them back and made a program of small loops 7 larger.
 - Both: non-keyword symbol, not special, not duplicated in the binding list, not captured by
   a nested lambda (`FreeVarAnalyzer` / `capturedInLet`).
 - Both: **nothing else assigns it.** Every user macro is already expanded, so the
@@ -72,8 +82,8 @@ Anything failing falls back to the ordinary representation.
 by flipping it instead of emitting `i32.eqz`, so the head's `(not (> i limit))` becomes one
 bare `i64.gt_s` feeding `br_if`; general win for every `while`/`if` over a negated comparison.
 
-Open: a counted read feeding a float coercion still round-trips through a box
-([wasm-shared-coercion.md](wasm-shared-coercion.md)).
+A counted read a float site takes is `f64.convert_i64_s` of the slot
+([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "Declared floats").
 
 ## A count of any other form (`dotimes`, speed levels)
 
@@ -155,8 +165,8 @@ counted) the `while` sees.** Not at `--optimize=size` or under `-Drontolisp.debu
   bignum (their `do` loops) no change measurable at that load.
   A 3M-iteration `loop`/hand-written/`downto`/nested loop over a variable 16-30 -> 2-3 ms;
   `examples/ml/deep-digits.lisp` 1,615-1,699 -> 1,321-1,586 ms, `nn-vec` 715-768 -> 657-724 ms
-  (the `do` share). A Java `for (int i = 0; i < n; i++)` needs nothing: its counter is a
-  declared `(signed-byte 32)` exact local over a masked step, the loop already all i64.
+  (the `do` share). A Java `for (int i = 0; i < n; i++)` was all i64 already, its counter a
+  declared `(signed-byte 32)` exact local; counted (its bound an exact local) its step masks no more.
 - **Size** (2026-12-03, bench-report, size-report, the examples' `.lisp` and twelve Java
   mains: 194 programs): default +0.50%, of which the `loop` head alone +0.06% (17 programs)
   and the limit bound outside +0.44%; largest `life.lisp` +22.4% (`print-grid`'s nest over two
@@ -225,4 +235,5 @@ rule, [wasm-unboxed-locals.md](wasm-unboxed-locals.md)): an exact local, each st
   limit at the i31 ceiling, hand-written `let` + `while`; in functions, a variable limit of
   every kind, `to`/`downto`/`by`, a nest, a limit name rebound in the body, a wide declared
   range). Both also run at `--optimize=size`; the test pins a head over a variable to the
-  size of the dotimes over it.
+  size of the dotimes over it, and a step in a signed field to the bytes of the bare step. The
+  Java loops, wraps included: java-spec `a-loop-is-a-while-and-its-exits-are-blocks`.

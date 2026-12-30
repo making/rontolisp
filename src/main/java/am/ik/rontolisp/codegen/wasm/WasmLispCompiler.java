@@ -2125,7 +2125,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// Appended after the last fixed helper so no index above shifts.
 	static final int FUNC_FIXED_DEC = FUNC_UB_READ + 1;
 
-	// _shortest_dec ((ref null eq) double, i32 places) -> (ref null eq): the
+	// _shortest_dec (f64, i32 places) -> (ref null eq): the
 	// %shortest-decimal primitive, the same builder's.
 	static final int FUNC_SHORTEST_DEC = FUNC_FIXED_DEC + 1;
 
@@ -2752,7 +2752,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	 */
 	static int fdlibmType(WasmFdlibmRuntimeBuilder.Fn fn) {
 		if (fn.result == WasmFdlibmRuntimeBuilder.Ty.I) {
-			return fn.params.length == 1 ? TYPE_FD_REM : TYPE_FD_KREM;
+			return fn.params.length == 1 ? TYPE_FD_REM : TYPE_INTERN;
 		}
 		return switch (fn.params.length) {
 			case 1 -> TYPE_FD_UNARY;
@@ -3162,15 +3162,18 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	static final int TYPE_F32_TEXT = TYPE_F64_TEXT + 1; // (f32) -> (ref null eq)
 
-	static final int TYPE_PRINT_F32 = TYPE_F32_TEXT + 1; // (f32) -> ()
+	static final int TYPE_SHORTEST_DEC = TYPE_F32_TEXT + 1; // (f64, i32) -> (ref null eq)
+
+	static final int TYPE_PRINT_F32 = TYPE_SHORTEST_DEC + 1; // (f32) -> ()
 
 	// struct {f32}: the transient box a packed single-float array element prints
 	// through, so the generic printer can spell it at its f32 width. No Lisp value
 	// holds one outside the array printer's buckets.
 	static final int TYPE_F32BOX = TYPE_PRINT_F32 + 1;
 
-	// The fdlibm runtime's five signatures (WasmFdlibmRuntimeBuilder), appended after
-	// the shortest-decimal block so no fixed type index above moves.
+	// The fdlibm runtime's own four signatures (WasmFdlibmRuntimeBuilder), appended after
+	// the shortest-decimal block so no fixed type index above moves; the fifth is
+	// TYPE_INTERN's.
 	static final int TYPE_FD_UNARY = TYPE_F32BOX + 1; // (f64) -> f64
 
 	static final int TYPE_FD_BINARY = TYPE_FD_UNARY + 1; // (f64, f64) -> f64
@@ -3179,11 +3182,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	static final int TYPE_FD_REM = TYPE_FD_KERNEL + 1; // (f64) -> i32
 
-	static final int TYPE_FD_KREM = TYPE_FD_REM + 1; // (i32, i32) -> i32
-
 	// The exact prefix steps' signature (FUNC_RAT_ADD_F64 ..), appended after the
 	// fdlibm block so no fixed type index above moves.
-	static final int TYPE_RAT_STEP_F64 = TYPE_FD_KREM + 1; // ((ref null eq), (ref null
+	static final int TYPE_RAT_STEP_F64 = TYPE_FD_REM + 1; // ((ref null eq), (ref null
 															// eq)) -> f64
 
 	// The handles of the string streams (WasmStringStreamRuntimeBuilder), appended after
@@ -3200,11 +3201,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	// _ostream_room ((ref null $ostream), i32) -> (ref null $str_bytes)
 	static final int TYPE_OSTREAM_ROOM = TYPE_STR_OSTREAM + 1;
 
-	// _sym_is and _obj_is (WasmBulkRuntimeBuilder), a value against an id.
-	static final int TYPE_ID_TEST = TYPE_OSTREAM_ROOM + 1; // ((ref null eq), i32) -> i32
-
-	// _obj_in, a value against a run of layout records.
-	static final int TYPE_RUN_TEST = TYPE_ID_TEST + 1; // ((ref null eq), i32, i32) -> i32
+	// _obj_in (WasmBulkRuntimeBuilder), a value against a run of layout records.
+	static final int TYPE_RUN_TEST = TYPE_OSTREAM_ROOM + 1; // ((ref null eq), i32, i32)
+															// -> i32
 
 	static final int SCHUB_TYPE_LAST = TYPE_RUN_TEST;
 
@@ -9092,6 +9091,15 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(1);
 					w.writeRefType(true, Type.EQ);
 				});
+				// TYPE_SHORTEST_DEC: (f64, i32 places) -> (ref null eq)
+				types.add(w -> {
+					w.write(Type.FUNC);
+					w.write(2);
+					w.write(Type.F64);
+					w.write(Type.I32);
+					w.write(1);
+					w.writeRefType(true, Type.EQ);
+				});
 				// TYPE_PRINT_F32: (f32) -> ()
 				types.addFunc(new Type[] { Type.F32 }, new Type[] {});
 				// TYPE_F32BOX: struct {f32} -- the transient single-float print box
@@ -9107,8 +9115,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.addFunc(new Type[] { Type.F64, Type.F64, Type.I32 }, new Type[] { Type.F64 });
 				// TYPE_FD_REM: (f64) -> i32
 				types.addFunc(new Type[] { Type.F64 }, new Type[] { Type.I32 });
-				// TYPE_FD_KREM: (i32 e0, i32 nx) -> i32
-				types.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 });
 				// TYPE_RAT_STEP_F64: ((ref null eq) a, (ref null eq) b) -> f64
 				types.add(w -> {
 					w.write(Type.FUNC);
@@ -9139,21 +9145,16 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(1);
 					w.writeRefType(true, TYPE_STR_BYTES);
 				});
-				// TYPE_ID_TEST: ((ref null eq), i32 id) -> i32, then TYPE_RUN_TEST:
-				// ((ref null eq), i32 start, i32 span) -> i32
-				for (int ids = 1; ids <= 2; ids++) {
-					int numbers = ids;
-					types.add(w -> {
-						w.write(Type.FUNC);
-						w.write(1 + numbers);
-						w.writeRefType(true, Type.EQ);
-						for (int k = 0; k < numbers; k++) {
-							w.write(Type.I32);
-						}
-						w.write(1);
-						w.write(Type.I32);
-					});
-				}
+				// TYPE_RUN_TEST: ((ref null eq), i32 start, i32 span) -> i32
+				types.add(w -> {
+					w.write(Type.FUNC);
+					w.write(3);
+					w.writeRefType(true, Type.EQ);
+					w.write(Type.I32);
+					w.write(Type.I32);
+					w.write(1);
+					w.write(Type.I32);
+				});
 				if (this.simd) {
 					// type 48 (TYPE_V128ARR): array (mut v128) -- the lane-group storage
 					// of a packed float array. Declaring it at all requires the SIMD
@@ -9791,7 +9792,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				fnDef.addFunction(TYPE_UB_READ); // _ub_read
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 3); // _fixed_dec (value, places,
 															// int-digits, plus) -> string
-				fnDef.addFunction(TYPE_BIG_SHIFT); // _shortest_dec (value, places)
+				fnDef.addFunction(TYPE_SHORTEST_DEC); // _shortest_dec (value, places)
 				fnDef.addFunction(TYPE_BIG_TO_F64); // _as_f64 (value) -> f64
 				fnDef.addFunction(TYPE_BIG_SHIFT); // _arr_get (header, flat) -> value
 				fnDef.addFunction(TYPE_ARR_SET); // _arr_set (header, flat, value) ->
@@ -12470,8 +12471,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		for (int f : finished(peepholePureNonNullCalls(importShift), emitted, kept)) {
 			pure.set(f);
 		}
-		byte[] swept = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds
-			.mark(am.ik.wasm.WasmIdleHandlers.drop(reached.module(), WasmLispCompiler::onlyReturns)));
+		byte[] swept = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds.mark(am.ik.wasm.WasmIdleHandlers
+			.drop(am.ik.wasm.WasmWriteOnlyGlobals.rewrite(reached.module()), WasmLispCompiler::onlyReturns)));
 		swept = am.ik.wasm.WasmPeephole.rewrite(am.ik.wasm.WasmLocalSink.sink(swept), pure::get);
 		// Last, over the shaken bodies, the locals: the ones of a type never live at once
 		// share a slot (Ctx.allocTemp never recycles one, and V8's baseline compiler

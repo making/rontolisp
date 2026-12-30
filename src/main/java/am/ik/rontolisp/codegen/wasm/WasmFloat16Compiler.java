@@ -98,8 +98,7 @@ final class WasmFloat16Compiler {
 	/** {@code (rontolisp:float16-bits x)}: the real narrowed to its binary16 bits. */
 	static void compileBits(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		WasmEmitHelper.castFloatGetF64(ctx);
+		WasmDeclaredDoubles.pushArgument(args.get(1), ctx);
 		ctx.writer.write(Instruction.F32_DEMOTE_F64);
 		ctx.writer.write(Instruction.I32_REINTERPRET_F32);
 		int savedI64Locals = ctx.nextI64Local;

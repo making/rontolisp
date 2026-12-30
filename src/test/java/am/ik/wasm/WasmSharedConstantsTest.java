@@ -121,6 +121,15 @@ class WasmSharedConstantsTest {
 				w.write(Instruction.F64_CONST).writeF64(0.5);
 				w.write(Instruction.F64_MUL, Instruction.I32_TRUNC_S_F64, Instruction.I32_ADD);
 			}
+			// The first two are written as the i32 they are, converted, which is no
+			// place of that i32's: 100000's four would pay for a global.
+			for (double value : new double[] { 3, 100000, 100000, 100000, 100000, -0.0, 1L << 31 }) {
+				w.write(Instruction.F64_CONST).writeF64(value);
+				w.write(Instruction.F64_CONST).writeF64(0.5);
+				w.write(Instruction.F64_MUL, Instruction.I32_TRUNC_S_F64, Instruction.I32_ADD);
+			}
+			w.write(Instruction.F32_CONST).writeF32(-3);
+			w.write(Instruction.I32_TRUNC_S_F32, Instruction.I32_ADD);
 			for (int i = 0; i < 4; i++) {
 				w.write(Instruction.I64_CONST).writeSignedLeb128(1L << 40);
 				w.write(Instruction.I64_CONST).writeSignedLeb128(38L);
@@ -131,18 +140,28 @@ class WasmSharedConstantsTest {
 			w.write(Type.I32, Mutability.CONST);
 			number.accept(w);
 			w.write(Instruction.END);
-		}, WasmSharedConstantsTest::one));
+		}, WasmSharedConstantsTest::one, w -> {
+			// An initializer holds no conversion: here 7 takes nine bytes a place.
+			w.writeRefType(false, 3).write(Mutability.CONST);
+			w.write(Instruction.F64_CONST).writeF64(7).write(Instruction.F64_CONST).writeF64(7);
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_FIXED, 3, 2, Instruction.END);
+		}));
 
 		byte[] fast = WasmSharedConstants.settle(module, false);
 		byte[] small = WasmSharedConstants.settle(module, true);
 
+		String array = "64 03 00 23 02 23 02 fb 08 03 02 0b";
 		assertThat(globals(fast)).containsExactly("7c 00 44 00 00 00 00 00 00 e0 3f 0b",
-				"7c 00 44 00 00 00 00 00 00 04 40 0b", "7f 00 41 85 fb 1c 0b", "7f 01 41 01 0b");
+				"7c 00 44 00 00 00 00 00 00 04 40 0b", "7c 00 44 00 00 00 00 00 00 1c 40 0b", "7f 00 41 85 fb 1c 0b",
+				"7f 01 41 01 0b", array);
 		assertThat(globals(small)).containsExactly("7c 00 44 00 00 00 00 00 00 e0 3f 0b",
-				"7c 00 44 00 00 00 00 00 00 04 40 0b", "7e 00 42 80 80 80 80 80 20 0b", "7f 00 41 85 fb 1c 0b",
-				"7f 01 41 01 0b");
-		assertThat(places(small)).containsExactly("get 3", "get 3", "get 3", "get 3", "get 3", "get 1", "get 0",
-				"get 1", "get 0", "get 2", "get 2", "get 2", "get 2", "box 474501");
+				"7c 00 44 00 00 00 00 00 00 04 40 0b", "7c 00 44 00 00 00 00 00 00 1c 40 0b",
+				"7e 00 42 80 80 80 80 80 20 0b", "7f 00 41 85 fb 1c 0b", "7f 01 41 01 0b", array);
+		assertThat(places(small)).containsExactly("get 4", "get 4", "get 4", "get 4", "get 4", "get 1", "get 0",
+				"get 1", "get 0", "converted 3", "get 0", "converted 100000", "get 0", "converted 100000", "get 0",
+				"converted 100000", "get 0", "converted 100000", "get 0", "get 0", "get 0", "converted -3", "get 3",
+				"get 3", "get 3", "get 3", "box 474501");
+		assertThat(WasmSharedConstants.settle(small, true)).isSameAs(small);
 		assertThat(fast).hasSizeLessThan(module.length);
 		assertThat(small).hasSizeLessThan(fast.length);
 		assertAnswerAlike(module, fast, small);
@@ -209,7 +228,7 @@ class WasmSharedConstantsTest {
 	}
 
 	// Function 0, () -> i32, exported as main: the sum the body adds to. Function 1: the
-	// number in the i31 it takes. Tag 0: of type 2, () -> ().
+	// number in the i31 it takes. Tag 0: of type 2, () -> (). Type 3: an array of f64.
 	private static byte[] module(int exported, Consumer<WasmWriter> body, List<Consumer<WasmWriter>> globals) {
 		ByteArrayOutputStream main = new ByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(main);
@@ -221,7 +240,8 @@ class WasmSharedConstantsTest {
 			.writeLittleEndian4(1)
 			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] { Type.I32 })
 				.add(type -> type.write(Type.FUNC, 1).writeRefType(false, Type.I31).write(1, Type.I32))
-				.addFunc(new Type[] {}, new Type[] {}))
+				.addFunc(new Type[] {}, new Type[] {})
+				.add(type -> type.write(Type.ARRAY_TYPE, Type.F64, Mutability.CONST)))
 			.writeFunction(functions -> functions.addFunction(0).addFunction(1))
 			.writeTagSection(tags -> tags.addTag(2));
 		if (!globals.isEmpty()) {
@@ -266,7 +286,8 @@ class WasmSharedConstantsTest {
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S, Instruction.I32_ADD);
 	}
 
-	// The reads of a global and the boxes of function 0, in their order.
+	// The reads of a global, the boxes and the converted integers of function 0, in their
+	// order.
 	private static List<String> places(byte[] module) {
 		List<WasmSections.Section> sections = WasmSections.parseSections(module);
 		WasmCodeModel.TypeSection types = WasmCodeModel
@@ -282,6 +303,9 @@ class WasmSharedConstantsTest {
 			}
 			else if (in.op == Instruction.GC_PREFIX && in.sub == Instruction.I31_REF_NEW) {
 				places.add("box " + code.get(i - 1).a);
+			}
+			else if (in.op == Instruction.F64_CONVERT_S_I32 || in.op == Instruction.F32_CONVERT_S_I32) {
+				places.add("converted " + code.get(i - 1).a);
 			}
 		}
 		return places;

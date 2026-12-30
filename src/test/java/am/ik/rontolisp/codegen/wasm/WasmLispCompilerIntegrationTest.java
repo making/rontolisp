@@ -2270,6 +2270,21 @@ class WasmLispCompilerIntegrationTest {
 				  (print (list h (f 1000))))
 				""";
 		assertThat(compile(declared)).isEqualTo(compile(bare));
+		// So does a step taken in a signed field that holds every sum, which is a Java
+		// counter's; one the bound lets out of its field wraps there.
+		String stepped = """
+				(let ((i 0) (s 0)) (while (< i 1000) (setq s (+ s i)) (setq i %s)) (print s))
+				""";
+		String wrapped = """
+				(let ((i 100) (n 0))
+				  (while (and (< n 300) (< i 200)) (setq n (+ n 1)) (setq i (%mask-signed-field 8 (+ i 1))))
+				  (print (list i n)))
+				""";
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(compile(stepped.formatted("(%mask-signed-field 32 (+ i 1))"), level))
+				.isEqualTo(compile(stepped.formatted("(+ i 1)"), level));
+			assertThat(runOptimizeLevel(wrapped, level)).isEqualTo("(-112 300)");
+		}
 	}
 
 	@Test
@@ -15613,6 +15628,13 @@ class WasmLispCompilerIntegrationTest {
 		// Integer and ratio paths are unaffected by the float fast path.
 		assertThat(compileAndRun("(defun f (a b) (+ a b)) (print (f 1 2))")).isEqualTo("3");
 		assertThat(compileAndRun("(defun f (a b) (/ a b)) (print (f 1 3))")).isEqualTo("1/3");
+		// An operand that is itself a float operation is no box between the two: a
+		// conversion asked for is the one the site makes, the bytes of the bare operand.
+		String halved = "(defun f (a) (if (< (/ %1$s 2.0) 1.0) (+ (/ %1$s 2.0) 1.0) (- (/ %1$s 2.0))))"
+				+ " (print (list (f 3) (f 1/2) (f 2.5)))";
+		byte[] converted = compile(halved.formatted("(float a 1.0)"));
+		assertThat(converted).isEqualTo(compile(halved.formatted("a")));
+		assertThat(runModule(converted, "float-conversion.wasm")).isEqualTo("(-1.5 1.25 -1.25)");
 	}
 
 	@Test

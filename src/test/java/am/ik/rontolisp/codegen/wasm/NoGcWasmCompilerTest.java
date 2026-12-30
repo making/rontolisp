@@ -2141,8 +2141,9 @@ class NoGcWasmCompilerTest {
 	}
 
 	// The f64.const of a coefficient only one fdlibm function carries
-	// (WasmFdlibmRuntimeBuilder): what the lowering probes below look for, since the
-	// body itself may be inlined into its one caller by the optimizer.
+	// (WasmFdlibmRuntimeBuilder): what the lowering probes below look for, in the code or
+	// in a global's initializer, since the body itself may be inlined into its one caller
+	// by the optimizer.
 	private static int[] fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn fn) {
 		double c = switch (fn) {
 			case EXP -> 0x1.62e42fefa39efp9; // o_threshold
@@ -2168,7 +2169,7 @@ class NoGcWasmCompilerTest {
 		// vec:exp / vec:sign (and -into) call the fdlibm exp the module carries
 		// (WasmFdlibmRuntimeBuilder) / inline WasmVecSimdRuntimeBuilder.emitSignumF64,
 		// so BOTH lowerings drive the same scalar element loop -- no 0xFD SIMD opcode
-		// even under --simd, and fdlibm exp's coefficients are in the code section. The
+		// even under --simd, and fdlibm exp's coefficients are in the module. The
 		// probe avoids vec:sum (whose --simd lowering IS v128) so 0xFD absence is
 		// exp/sign's.
 		String source = """
@@ -2180,8 +2181,9 @@ class NoGcWasmCompilerTest {
 				(rontolisp:wasm-export 'f :params '(:int) :returns :float)
 				""";
 		for (boolean simd : new boolean[] { false, true }) {
-			byte[] code = Objects.requireNonNull(sections(simd ? compileSimd(source) : compile(source)).get(10));
-			assertThat(containsSequence(code, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.EXP)))
+			byte[] module = simd ? compileSimd(source) : compile(source);
+			byte[] code = Objects.requireNonNull(sections(module).get(10));
+			assertThat(containsSequence(module, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.EXP)))
 				.as("fdlibm exp, simd=%s", simd)
 				.isTrue();
 			assertThat(containsSimdPrefixInUserFunction(code))
@@ -2202,7 +2204,7 @@ class NoGcWasmCompilerTest {
 		// vec:log / vec:tanh (and -into) call the fdlibm log / tanh the module
 		// carries (tanh over expm1), so BOTH lowerings drive the same scalar element
 		// loop -- no 0xFD SIMD opcode even under --simd, and fdlibm log's and expm1's
-		// coefficients are in the code section. The probe avoids vec:sum (whose --simd
+		// coefficients are in the module. The probe avoids vec:sum (whose --simd
 		// lowering IS v128) so 0xFD absence is log/tanh's.
 		String source = """
 				(defun f (n)
@@ -2213,11 +2215,12 @@ class NoGcWasmCompilerTest {
 				(rontolisp:wasm-export 'f :params '(:int) :returns :float)
 				""";
 		for (boolean simd : new boolean[] { false, true }) {
-			byte[] code = Objects.requireNonNull(sections(simd ? compileSimd(source) : compile(source)).get(10));
-			assertThat(containsSequence(code, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.LOG)))
+			byte[] module = simd ? compileSimd(source) : compile(source);
+			byte[] code = Objects.requireNonNull(sections(module).get(10));
+			assertThat(containsSequence(module, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.LOG)))
 				.as("fdlibm log, simd=%s", simd)
 				.isTrue();
-			assertThat(containsSequence(code, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.EXPM1)))
+			assertThat(containsSequence(module, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.EXPM1)))
 				.as("fdlibm expm1 (tanh's callee), simd=%s", simd)
 				.isTrue();
 			assertThat(containsSimdPrefixInUserFunction(code))
@@ -2238,7 +2241,7 @@ class NoGcWasmCompilerTest {
 		// vec:sin / vec:cos / vec:tan (and -into) call the fdlibm sin / cos / tan the
 		// module carries, so BOTH lowerings drive the same scalar element loop -- no
 		// 0xFD SIMD opcode even under --simd, and fdlibm __kernel_sin's and
-		// __kernel_tan's coefficients are in the code section (with the 2/pi table the
+		// __kernel_tan's coefficients are in the module (with the 2/pi table the
 		// reduction reads in the data section). The probe avoids vec:sum (whose --simd
 		// lowering IS v128) so 0xFD absence is sin/cos/tan's.
 		String source = """
@@ -2252,10 +2255,10 @@ class NoGcWasmCompilerTest {
 		for (boolean simd : new boolean[] { false, true }) {
 			byte[] module = simd ? compileSimd(source) : compile(source);
 			byte[] code = Objects.requireNonNull(sections(module).get(10));
-			assertThat(containsSequence(code, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.K_SIN)))
+			assertThat(containsSequence(module, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.K_SIN)))
 				.as("fdlibm __kernel_sin, simd=%s", simd)
 				.isTrue();
-			assertThat(containsSequence(code, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.K_TAN)))
+			assertThat(containsSequence(module, fdlibmConstant(WasmFdlibmRuntimeBuilder.Fn.K_TAN)))
 				.as("fdlibm __kernel_tan, simd=%s", simd)
 				.isTrue();
 			assertThat(containsSimdPrefixInUserFunction(code))
@@ -2283,8 +2286,7 @@ class NoGcWasmCompilerTest {
 		// vec:asin / vec:acos / vec:atan / vec:sinh / vec:cosh (and -into) call the
 		// fdlibm functions the module carries, so BOTH lowerings drive the same scalar
 		// element loop -- no 0xFD SIMD opcode even under --simd, and fdlibm asin's,
-		// atan's and expm1's (sinh's callee) coefficients are in the code section. The
-		// probe
+		// atan's and expm1's (sinh's callee) coefficients are in the module. The probe
 		// avoids vec:sum (whose --simd lowering IS v128) so 0xFD absence is these ops'.
 		String source = """
 				(defun f (n)
@@ -2298,10 +2300,11 @@ class NoGcWasmCompilerTest {
 				(rontolisp:wasm-export 'f :params '(:int) :returns :float)
 				""";
 		for (boolean simd : new boolean[] { false, true }) {
-			byte[] code = Objects.requireNonNull(sections(simd ? compileSimd(source) : compile(source)).get(10));
+			byte[] module = simd ? compileSimd(source) : compile(source);
+			byte[] code = Objects.requireNonNull(sections(module).get(10));
 			for (WasmFdlibmRuntimeBuilder.Fn fn : new WasmFdlibmRuntimeBuilder.Fn[] { WasmFdlibmRuntimeBuilder.Fn.ASIN,
 					WasmFdlibmRuntimeBuilder.Fn.ATAN, WasmFdlibmRuntimeBuilder.Fn.EXPM1 }) {
-				assertThat(containsSequence(code, fdlibmConstant(fn))).as("fdlibm %s, simd=%s", fn, simd).isTrue();
+				assertThat(containsSequence(module, fdlibmConstant(fn))).as("fdlibm %s, simd=%s", fn, simd).isTrue();
 			}
 			assertThat(containsSimdPrefixInUserFunction(code))
 				.as("no SIMD prefix in the arc/hyperbolic lowering, simd=%s", simd)
@@ -2334,12 +2337,13 @@ class NoGcWasmCompilerTest {
 				(rontolisp:wasm-export 'f :params '(:float :float) :returns :float)
 				""";
 		for (boolean simd : new boolean[] { false, true }) {
-			byte[] code = Objects.requireNonNull(sections(simd ? compileSimd(source) : compile(source)).get(10));
+			byte[] module = simd ? compileSimd(source) : compile(source);
+			byte[] code = Objects.requireNonNull(sections(module).get(10));
 			for (WasmFdlibmRuntimeBuilder.Fn fn : new WasmFdlibmRuntimeBuilder.Fn[] { WasmFdlibmRuntimeBuilder.Fn.EXP,
 					WasmFdlibmRuntimeBuilder.Fn.LOG, WasmFdlibmRuntimeBuilder.Fn.K_SIN,
 					WasmFdlibmRuntimeBuilder.Fn.K_TAN, WasmFdlibmRuntimeBuilder.Fn.ASIN,
 					WasmFdlibmRuntimeBuilder.Fn.ATAN }) {
-				assertThat(containsSequence(code, fdlibmConstant(fn))).as("fdlibm %s, simd=%s", fn, simd).isTrue();
+				assertThat(containsSequence(module, fdlibmConstant(fn))).as("fdlibm %s, simd=%s", fn, simd).isTrue();
 			}
 			assertThat(containsSimdPrefixInUserFunction(code))
 				.as("no SIMD prefix in the scalar transcendental lowering, simd=%s", simd)
@@ -3464,15 +3468,18 @@ class NoGcWasmCompilerTest {
 		assertThat(viaForwarder).isEqualTo(direct);
 		assertThat(marshalsAStringHeader(viaForwarder)).isFalse();
 		// A parameter the helper does not hand on, a method's receiver, is read by
-		// nobody:
-		// neither it nor the global that held it is left.
-		assertThat(compile("""
-				(rontolisp:wasm-import 'emit :from "host" :as "emit" :params '(:string :string) :returns :void)
-				(defvar *page* 1)
-				(defun say (page element-id text) (emit element-id text))
-				(defun go (n) (say *page* "id" "one") (say *page* "id" "two") n)
-				(rontolisp:wasm-export 'go :params '(:int) :returns :int)
-				""")).isEqualTo(direct);
+		// nobody: neither it nor the global that held it is left, nor the start function
+		// that set it.
+		for (String page : List.of("1", "(found)")) {
+			assertThat(compile("""
+					(rontolisp:wasm-import 'emit :from "host" :as "emit" :params '(:string :string) :returns :void)
+					(defun found () 1)
+					(defvar *page* %s)
+					(defun say (page element-id text) (emit element-id text))
+					(defun go (n) (say *page* "id" "one") (say *page* "id" "two") n)
+					(rontolisp:wasm-export 'go :params '(:int) :returns :int)
+					""".formatted(page))).as(page).isEqualTo(direct);
+		}
 	}
 
 	@Test

@@ -26,8 +26,7 @@ final class WasmStrictMathCompiler {
 		List<LispVal> args = cons.toList();
 		StrictMathFunction fn = function(args);
 		if (fn.shape().arity() == 1) {
-			WasmExprCompiler.compileExpr(args.get(2), ctx);
-			WasmEmitHelper.castFloatGetF64(ctx);
+			WasmDeclaredDoubles.pushArgument(args.get(2), ctx);
 		}
 		else {
 			// Both are evaluated before either is converted: the conversion is the

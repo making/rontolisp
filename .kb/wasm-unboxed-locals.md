@@ -206,9 +206,16 @@ body; `-Drontolisp.debug.norawlocals` drops the locals, not the routing.
   for `--report-locations`), a shadowless integer local through `f64.convert_i64_s` (what
   `_as_f64` answers for its box), anything else boxed and `_as_f64`. The exact prefix and the
   evaluation order are `WasmArithCompiler`'s (`compileRawFold`).
+- **With no declaration in scope an operand is pushed so too** (2026-12-30, `computesRaw`): an
+  operation a float literal proves takes a nested one with no box between, as does what computes
+  over one `f64` (`pushArgument`: `float`, `%single-float`, the IEEE bits, the `StrictMath`
+  functions, a comparison of two proven doubles, an array's fill; `pushDouble`, which traps on
+  anything but a double: `%shortest-decimal`, `%double-text`, `%single-text`). `(float X)`, its
+  prototype none or a double literal, is a raw double (`WasmFloatConvCompiler.converted`), which
+  every Java cast to one is. Lisp's `pi_approx` 1,839 -> 1,796 B, `--optimize=size` 1,690 -> 1,647.
 - **The integer side keeps out**: a proven-double operand makes a fusable node a leaf,
   `isRawAssignShaped` answers false for one, and an f64 binding is no counted, exact or dual
-  candidate. A program declaring no float compiles byte-identical (bench-report, size-report
+  candidate. A program declaring no float compiled byte-identical (bench-report, size-report
   and 177 examples at default, size, off and component, 2026-12-02).
 - **Not taken: f64 parameters and results in a function's signature.** Every call path (the
   dispatcher, `funcall`, `apply`, cells, `eval`) would carry a second signature; mandelbrot boxes

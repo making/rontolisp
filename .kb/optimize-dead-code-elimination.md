@@ -1786,6 +1786,15 @@ behind it reads a number.
   of `bench-report` as one module at the default level with the integers' globals too, medians of 8 and
   of 10 runs: `string` 3 and 10 % slower, the others within the noise of 5 %. The closed Boot Worker's
   first request 186 ms with and without the numbers, a round of six requests 9.8 and 9.9 (node 24).
+- **A float an `i32` is, `i32.const 3; f64.convert_i32_s`** (2026-12-30), where a body needs one: 3 bytes
+  against `f64.const`'s 9 (an `f32.const`'s 5), at every level and for `--no-gc` too, which runs `settle`
+  last. No initializer may hold one, so a place there weighs its nine bytes (counted as three, a table of
+  floats in a global was 57 B larger); a negative zero is none. Nothing to measure in a loop of three
+  (300 M rounds: node 24 3.6 ns a round both ways, wasmtime 51 3.1 to 3.5 and 3.1 to 3.2). Raw at
+  `--optimize=size`: hello-clack 144,599 -> 144,535, httpbin 70,547 -> 70,500, hello-ningle 490,626 ->
+  490,553, spring-di 1,025,678 -> 1,025,610, Java's `pi_approx` 1,419 -> 1,395, its `--no-gc` 1,163 ->
+  1,132. Chosen where the literal is emitted instead, two corpus programs grew 1 and 5 B: a constant
+  lost places that paid for its global.
 - **A box directly before a `call` or `return_call` of a callee with parameters is no place to `hoist`**:
   `WasmI31Arguments` unboxes it for the same two bytes and lets the callee take the `i32` or a copy
   (hoisted too, rest-controller's `Application` was 105 B larger). That pass is the size levels' and
@@ -4033,10 +4042,13 @@ Left as they are:
 `global.get G; i32.const K; i32.add|sub; global.set G` goes whole. The shake then drops the global.
 Exported and imported globals stay. A `(defvar *x* (f))` keeps its call. A start function it leaves
 empty goes with its section (`WasmTreeShaker.dropUnreachable`), e.g. `_lit_init` when every literal
-it built was a dead body's (`.kb/wasm-gc-strings.md`, "A literal is one object"). Two peepholes
-behind it: `call <pure>; drop` goes for what `peepholePureNonNullCalls` vouches for (a `drop` per
-parameter in its place), and `i32.const K; ref.i31; ref.cast (ref i31); i31.get_s` is `i32.const K`
-where K fits 31 bits. Pins: `WasmWriteOnlyGlobalsTest`,
+it built was a dead body's (`.kb/wasm-gc-strings.md`, "A literal is one object"). **It runs again
+behind the first shake** (2026-12-30, both backends' pipelines), over the globals whose readers that
+took: raw, `--optimize=size`, hello-ningle 492,763 -> 490,641, spring-di 1,026,047 -> 1,025,614, the
+`--no-gc` Java `dom_reactor` 866 -> 847 (a static the start function set, and with it that function).
+Two peepholes behind the first pass: `call <pure>; drop` goes for what `peepholePureNonNullCalls`
+vouches for (a `drop` per parameter in its place), and `i32.const K; ref.i31; ref.cast (ref i31);
+i31.get_s` is `i32.const K` where K fits 31 bits. Pins: `WasmWriteOnlyGlobalsTest`,
 `WasmPeepholeTest#foldsALiteralBoxedForAParameterThatUnboxesIt`.
 
 ### A declared fixnum binding compared raw (`--optimize=size`)

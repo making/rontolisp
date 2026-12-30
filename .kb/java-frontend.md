@@ -6616,7 +6616,11 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   printer writing `E`, [format.md](format.md)). A Java function that looked for the `e` of
   `princ-to-string`'s answer and joined the pieces again cost pi_approx's `--no-gc` module 849 B.
   With the printer's own shrinking, pi_approx raw before -> after: default 2,728 -> 1,734, `size`
-  2,711 -> 1,701, `--component` 3,697 -> 2,675, `--no-gc` 3,847 -> 1,163.
+  2,711 -> 1,701, `--component` 3,697 -> 2,675, `--no-gc` 3,847 -> 1,163. With the standard error
+  nothing writes gone from the component, the counter of a constant bound an i64
+  ([wasm-counted-loops.md](wasm-counted-loops.md)), the casts to `double` unboxed and the whole
+  constants converted integers: 1,601, 1,395, 2,207 and 1,132. The Lisp `pi_approx` is 1,755,
+  1,606, 2,378 and 1,123.
 - **Not made, measured**: `"ß".toUpperCase()` as `SS`. A JDK 25 maps 102 code points to
   several characters in upper case and one (`İ`) in lower case, and a final sigma by what
   stands around it (`Cases.java`): a table and its scan in every program calling

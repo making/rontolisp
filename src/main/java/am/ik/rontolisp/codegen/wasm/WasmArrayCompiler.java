@@ -580,8 +580,7 @@ final class WasmArrayCompiler {
 		// type),
 		// narrowed to f32 for a single-float array.
 		if (init != null) {
-			WasmExprCompiler.compileExpr(init, ctx);
-			WasmEmitHelper.castFloatGetF64(ctx);
+			WasmDeclaredDoubles.pushArgument(init, ctx);
 		}
 		else {
 			f64Const(ctx, 0.0);
@@ -965,8 +964,7 @@ final class WasmArrayCompiler {
 		callVec(ctx, WasmVecSimdRuntimeBuilder.V_NEW);
 		int vbSlot = setTemp(ctx);
 		if (init != null && !isPositiveZeroLiteral(init)) {
-			WasmExprCompiler.compileExpr(init, ctx);
-			WasmEmitHelper.castFloatGetF64(ctx);
+			WasmDeclaredDoubles.pushArgument(init, ctx);
 			boxFloat(ctx);
 			int initSlot = setTemp(ctx);
 			// for (i = 0; i < total; i++) _v_set(vb, i, init)

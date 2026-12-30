@@ -2197,8 +2197,7 @@ final class WasmExprCompiler {
 			// the interpreter answers (a negative double's bits are a bignum), and the
 			// way back lowers that range onto the signed i64 first.
 			case LispNames.IEEE754_SINGLE_BITS -> {
-				WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
-				WasmEmitHelper.castFloatGetF64(ctx);
+				WasmDeclaredDoubles.pushArgument(cons.toList().get(1), ctx);
 				ctx.writer.write(Instruction.F32_DEMOTE_F64);
 				ctx.writer.write(Instruction.I32_REINTERPRET_F32);
 				ctx.writer.write(Instruction.I64_EXTEND_U_I32);
@@ -2226,8 +2225,7 @@ final class WasmExprCompiler {
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_NEW);
 			}
 			case LispNames.IEEE754_DOUBLE_BITS_SIGNED -> {
-				WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
-				WasmEmitHelper.castFloatGetF64(ctx);
+				WasmDeclaredDoubles.pushArgument(cons.toList().get(1), ctx);
 				ctx.writer.write(Instruction.I64_REINTERPRET_F64);
 				ctx.writer.write(Instruction.CALL);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_NEW);
@@ -2913,7 +2911,7 @@ final class WasmExprCompiler {
 			case LispNames.ARRAY_TYPE_P_INTERNAL, LispNames.SIMPLE_ARRAY_P_INTERNAL -> WasmArrayKind.compile(cons, ctx);
 			case LispNames.STRING_DIMENSION_INTERNAL -> WasmArrayCompiler.compileStringDimension(cons, ctx);
 			case LispNames.KEYWORDP -> WasmKeywordpCompiler.compile(cons, ctx);
-			case LispNames.FLOAT -> WasmFloatConvCompiler.compile(LispMacroExpander.normalizeFloatCall(cons), ctx);
+			case LispNames.FLOAT -> WasmFloatConvCompiler.compile(cons, ctx);
 			case LispNames.TRUNCATE, LispNames.FLOOR, LispNames.CEILING, LispNames.ROUND -> {
 				// (floor a b) -> (floor (/ a b)); the one-argument form compiles
 				// natively. (truncate a b) or (floor a b) of integers may be a fused

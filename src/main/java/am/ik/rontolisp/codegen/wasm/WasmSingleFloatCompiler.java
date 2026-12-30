@@ -60,8 +60,7 @@ final class WasmSingleFloatCompiler {
 	/** {@code (%single-float x)}: the binary32 nearest the float, as a float. */
 	static void compileSingleFloat(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		WasmEmitHelper.castFloatGetF64(ctx);
+		WasmDeclaredDoubles.pushArgument(args.get(1), ctx);
 		ctx.writer.write(Instruction.F32_DEMOTE_F64);
 		ctx.writer.write(Instruction.F64_PROMOTE_F32);
 		WasmEmitHelper.boxF64(ctx);

@@ -299,8 +299,8 @@ final class WasmFixedDecimalRuntimeBuilder {
 		return body.toByteArray();
 	}
 
-	// The locals of _shortest_dec: two f64, one i64, four i32.
-	private static final int S_X = 2, S_Y = 3, S_M = 4, S_Z = 5, S_K = 6, S_END = 7, S_POS = 8;
+	// The parameter and the locals of _shortest_dec: one f64, one i64, four i32.
+	private static final int S_X = 0, S_Y = 2, S_M = 3, S_Z = 4, S_K = 5, S_END = 6, S_POS = 7;
 
 	/** More characters than the integer digits, the sign and the point of any double. */
 	private static final int SHORTEST_ROOM = 400;
@@ -310,23 +310,20 @@ final class WasmFixedDecimalRuntimeBuilder {
 	 * steps of {@link FixedDecimal#shortest} over the digits {@code _f64_dec} gives,
 	 * written from the last character to the first. The names of what has no digits are
 	 * constants of the body, so no other module's data moves by them.
-	 * @return the function body (signature {@code (eqref, i32) -> eqref})
+	 * @return the function body (signature {@code (f64, i32) -> eqref})
 	 */
 	static byte[] buildShortest() {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		w.write(3); // three local groups
-		w.write(2);
+		w.write(1);
 		w.write(Type.F64);
 		w.write(1);
 		w.write(Type.I64);
 		w.write(4);
 		w.write(Type.I32);
 
-		// x = the double, y = x - x: a zero, or a NaN where x has no digits
-		get(w, P_VALUE);
-		WasmEmitHelper.castFloatGetF64(w);
-		set(w, S_X);
+		// y = x - x: a zero, or a NaN where x has no digits
 		get(w, S_X);
 		get(w, S_X);
 		w.write(Instruction.F64_SUB);
