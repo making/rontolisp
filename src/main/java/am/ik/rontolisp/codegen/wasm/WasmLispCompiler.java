@@ -12711,8 +12711,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					finished(java.util.stream.IntStream
 						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
 						.toArray(), finalRemap),
-					f -> stays.test(f) && !taking.get(f), idTests::get,
-					among(finished(siteBodies, finalRemap)));
+					f -> stays.test(f) && !taking.get(f), idTests::get, among(finished(siteBodies, finalRemap)));
 			if (moved != shaken) {
 				// As behind the first one: an argument handed over in a local goes where
 				// the body reads it, and a body's null tests stand in its caller's

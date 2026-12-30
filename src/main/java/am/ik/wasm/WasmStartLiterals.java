@@ -133,8 +133,8 @@ record WasmStartLiterals(List<Section> sections, List<byte[]> entries, int[] fun
 			}
 		}
 		byte @Nullable [] result = resultOf(typeSec.payload(), funcTypes[build[0] - importedFuncs]);
-		return result == null ? null
-				: new WasmStartLiterals(sections, entries, funcTypes, importedFuncs, importedGlobals, build[0], result, runs);
+		return result == null ? null : new WasmStartLiterals(sections, entries, funcTypes, importedFuncs,
+				importedGlobals, build[0], result, runs);
 	}
 
 	/**
