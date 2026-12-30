@@ -475,7 +475,8 @@ Raw / `gzip -9 -n`, 2026-12-30, before -> after:
 
 The first three have no maker; the Workers have one, and lose what the registry of the systems spelled. The same
 bytes: httpbin, spring-di, `examples/clojure` text, collections, java-interop, ring-hello and bundled-namespaces.
-hello-clack's gzip is of the module whole: each of its sections alone is smaller, by 794 B in all.
+hello-clack's gzip grows by 21 B while its raw size falls by 1,220: the block boundaries of a deflate over the whole
+module move. Each of its sections compressed alone is smaller, by 794 B in all.
 
 Of some 4,750 programs (ci-spec, the specs of the other languages, the documents) 81 keep fewer definitions and none
 more: 6,076,332 -> 5,866,804 B of Preview 1 at `size`. 15 of those are 2 to 39 B larger, and none is before its
