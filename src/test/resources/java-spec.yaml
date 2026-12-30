@@ -8456,6 +8456,17 @@ cases:
               map.load(new StringReader("b=2\na=1\nc=3"));
               Map<Object, Object> hash = new HashMap<>(map);
               System.out.println(map + " " + map.equals(hash) + " " + hash.equals(map) + " " + map.setProperty("a", "one") + " " + map.remove("b") + " " + map.putIfAbsent("c", "x") + " " + map.getOrDefault("z", "zz") + " " + map.merge("c", "5", (x, y) -> x + "+" + y) + " " + Collections.list(map.keys()) + " " + Collections.list(map.elements()) + " " + map.values() + " " + map.entrySet() + " " + map.contains("one") + " " + map.containsValue("3+5"));
+              // a file's entries are kept by the put of the class, as each is read
+              StringBuilder told = new StringBuilder();
+              Properties telling = new Properties() {
+                  @Override
+                  public synchronized Object put(Object key, Object value) {
+                      told.append(key).append('=').append(value).append(' ');
+                      return super.put(key, value + "!");
+                  }
+              };
+              telling.load(new StringReader("b=2\na=1\nb=3"));
+              System.out.println(told + new TreeMap<>(telling).toString());
               // the currencies of ISO 4217 a JDK has, one instance a code, and its refusals
               Currency usd = Currency.getInstance("USD");
               List<Currency> currencies = new ArrayList<>(Currency.getAvailableCurrencies());
@@ -8628,6 +8639,7 @@ cases:
       -- listing properties -- / Aa=deep Aa / BB=def BB / x9=xv3 / d56=dv8 / d77=dv11 / d14=dv2 / d35=dv5 / k11=v11 / k10=v10 / d0=dv0 / k13=v13 / k12=v12 / long=0123456789012345678901234567890123456789 / k14=v14 / d7=dv1 / x12=xv4 / x15=xv5 / x18=xv6 / d63=dv9 / d21=dv3 / d42=dv6 / k0=v0 / k1=v1 / k2=v2 / d49=dv7 / k3=v3 / k4=v4 / k5=v5 / d28=dv4 / k6=v6 / k7=v7 / k8=v8 / k9=v9 / longer=0123456789012345678901234567890123456... / x21=xv7 / x0=xv0 / x3=xv1 / x24=xv8 / d70=dv10 / x6=xv2 / 404
       v3 dv1 xv2 null fallback null false 17 dv1 24 2 ClassCastException, ClassCastException, UnsupportedOperationException, NullPointerException, IllegalArgumentException, NullPointerException reader parameter is null, NullPointerException inStream parameter is null, 
       {a=1, b=2, c=3} true true 1 2 3 zz 3+5 [a, c] [one, 3+5] [one, 3+5] [a=one, c=3+5] true true
+      b=2 a=1 b=3 {a=1!, b=3!}
       USD USD 840 840 2 true 233 -810756252 133959 370 true
       JPY 392 0; BHD 048 3; CLF 990 4; XAU 959 -1; ADP 020 0; ZWG 924 2; The country code: "us" is not a valid ISO 3166 code; The country code: "Us" is not a valid ISO 3166 code; The country code: "U1" is not a valid ISO 3166 code; The input currency code: "USd" is not a valid ISO 4217 code; The input currency code: "ABC" is not a valid ISO 4217 code; The input currency code: "US" must have a length of 3 characters; The input currency code: "USDD" must have a length of 3 characters; The input currency code: "" must have a length of 3 characters; 
       uppercase: true, delimiter: ":", prefix: "[", suffix: "]" 2742964 false [00]:[0F]:[10]:[7F]:[80]:[FF] 0f107f [10, -1] [10, 11] fffffffffffffffc 00ff 0041 65 -1 false ; IllegalArgumentException: extra or missing delimiters or values consisting of prefix, two hexadecimal digits, and suffix ; IllegalArgumentException: found: "];[", expected: "]:[", index: 3 ch: 59 ; IllegalArgumentException: found: "(", expected: "[", index: 0 ch: 40 ; NumberFormatException: not a hexadecimal digit: "g" = 103 ; IllegalArgumentException: string length not even: 3; string length greater than 8: 9
@@ -32949,6 +32961,13 @@ standalone:
           static class Tagged {
           }
 
+          static class Taking {
+
+              Adapter adapted(Guard[] guards) {
+                  return null;
+              }
+          }
+
           public static void main(String[] args) throws ReflectiveOperationException {
               System.out.println(Linked.test("x") + " | " + Linked.caught() + " | " + Linked.gone(false) + " | "
                       + Linked.traced(false) + " | " + Linked.under(false) + " | " + Holder.name());
@@ -33058,6 +33077,10 @@ standalone:
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName() + " members");
               }
+              // the same object is what a member found by reflection says it takes or returns
+              java.lang.reflect.Method taking = Taking.class.getDeclaredMethods()[0];
+              System.out.println((taking.getReturnType() == adapter) + " "
+                      + taking.getParameterTypes()[0].getComponentType().getName());
               // a library's class no metadata declares lists no member and has none by a
               // name, as a native image's: a name computed where the program runs, which
               // the class declares none of, is found in neither
@@ -33304,36 +33327,35 @@ standalone:
       geo/Entities.java: |
         package geo;
 
-        import org.xml.sax.EntityResolver;
+        import org.xml.sax.DTDHandler;
 
         public final class Entities {
 
-            private EntityResolver resolver;
+            private DTDHandler handler;
 
             public static String name() {
                 return "entities";
             }
 
-            void resolveLocally() {
-                use(new LocalResolver());
+            void handleLocally() {
+                use(new LocalHandler());
             }
 
-            void use(EntityResolver given) {
-                this.resolver = given;
+            void use(DTDHandler given) {
+                this.handler = given;
             }
         }
-      geo/LocalResolver.java: |
+      geo/LocalHandler.java: |
         package geo;
 
-        import java.io.StringReader;
+        import org.xml.sax.DTDHandler;
 
-        import org.xml.sax.EntityResolver;
-        import org.xml.sax.InputSource;
+        public final class LocalHandler implements DTDHandler {
 
-        public final class LocalResolver implements EntityResolver {
+            public void notationDecl(String name, String publicId, String systemId) {
+            }
 
-            public InputSource resolveEntity(String publicId, String systemId) {
-                return new InputSource(new StringReader(""));
+            public void unparsedEntityDecl(String name, String publicId, String systemId, String notationName) {
             }
         }
       geo/Watch.java: |
@@ -33484,6 +33506,7 @@ standalone:
       java.lang.NoClassDefFoundError outside
       geo.Adapter Adapter public final false false true true true NoClassDefFoundError true
       java.lang.NoClassDefFoundError members
+      true geo.Guard
       no method, none of a type, no field
   # A library no source declares, read from the class files javac wrote: the subset writes
   # each as Java source, as it does a class Spring's AOT engine generates (a proxied
@@ -47706,6 +47729,2267 @@ standalone:
       Results:
 
       Tests run: 29, Failures: 18, Errors: 1, Skipped: 0
+  # The extensions of a run of tests, called where JUnit Jupiter's engine calls them:
+  # `x/OrderTest.java` what each is told and in which order, registered by a class above,
+  # an interface, a composed annotation, the class and a test; `x/Say.java` what still runs
+  # after one of them throws, and which exception a test ends with; `x/Cn.java` the
+  # conditions, the watchers and the handlers of an exception; `x/St.java` the stores and
+  # what they close; `x/Words.java` the parameters resolved and refused; `x/LateTest.java` a
+  # `@Timeout` among them; `x/Mx.java` the templates, the factories, the instances of nested
+  # classes, the temporary directories, the invoker. `x/HttpTest.java` is a run whose
+  # extension starts a server its tests ask: over the host's sockets on the interpreter and
+  # the JVM, inside the module on wasm (`rontolisp.internal.Loopback`).
+  - name: a-run-s-extensions-are-called-where-junit-calls-them-and-its-server-answers-its-client
+    file: x/OrderTest.java
+    tests: [x.OrderTest, x.Around, x.F1, x.F2, x.F3, x.F4, x.F5, x.F6, x.F7, x.F8, x.F9, x.G1, x.G2, x.G3,
+            x.G4, x.G5, x.G6, x.G7, x.C1, x.C2, x.C3, x.C4, x.C5, x.C6, x.C7, x.C8, x.StA, x.StB, x.StC, x.H1,
+            x.H3, x.H4, x.H5, x.H7, x.H8, x.P1w, x.P2w, x.P3w, x.P4w, x.H9, x.LateTest, x.M1, x.M2, x.M3, x.M4,
+            x.M6, x.M7, x.M8, x.M9, x.R1a, x.R2b, x.R3b, x.R4b, x.R5b, x.R6b, x.R7b, x.HttpTest]
+    status: 1
+    files:
+      x/Say.java: |
+        package x;
+
+        import java.util.*;
+        import org.junit.jupiter.api.*;
+        import org.junit.jupiter.api.extension.*;
+
+        class Say {
+          static void say(String s) { System.out.println("  " + s); }
+        }
+        class Plain implements BeforeAllCallback, AfterAllCallback, TestInstancePostProcessor, TestInstancePreDestroyCallback, BeforeEachCallback, AfterEachCallback, BeforeTestExecutionCallback, AfterTestExecutionCallback {
+          final String n; final String at;
+          Plain(String n, String at) { this.n = n; this.at = at; }
+          void go(String w, ExtensionContext c) { Say.say(n + " " + w + " ex=" + c.getExecutionException().map(Object::toString).orElse("-")); if (at.contains(w)) throw new IllegalStateException(n + " " + w); }
+          public void beforeAll(ExtensionContext c) { go("beforeAll", c); }
+          public void afterAll(ExtensionContext c) { go("afterAll", c); }
+          public void postProcessTestInstance(Object i, ExtensionContext c) { go("postProcess", c); }
+          public void preDestroyTestInstance(ExtensionContext c) { go("preDestroy", c); }
+          public void beforeEach(ExtensionContext c) { go("beforeEach", c); }
+          public void afterEach(ExtensionContext c) { go("afterEach", c); }
+          public void beforeTestExecution(ExtensionContext c) { go("beforeExec", c); }
+          public void afterTestExecution(ExtensionContext c) { go("afterExec", c); }
+        }
+        class P1 extends Plain { P1() { super("P1", ""); } }
+        class P3 extends Plain { P3() { super("P3", ""); } }
+        class BA extends Plain { BA() { super("BA", "beforeAll"); } }
+        class BE extends Plain { BE() { super("BE", "beforeEach"); } }
+        class BX extends Plain { BX() { super("BX", "beforeExec"); } }
+        class PP extends Plain { PP() { super("PP", "postProcess"); } }
+        class AX extends Plain { AX() { super("AX", "afterExec"); } }
+        class AE extends Plain { AE() { super("AE", "afterEach"); } }
+        class AA extends Plain { AA() { super("AA", "afterAll"); } }
+        class PD extends Plain { PD() { super("PD", "preDestroy"); } }
+        class AAA extends Plain { AAA() { super("AAA", "afterEach afterAll afterExec"); } }
+
+        class Around {
+          @BeforeAll static void all() { Say.say("@BeforeAll"); }
+          @AfterAll static void afterAll() { Say.say("@AfterAll"); }
+          @BeforeEach void each() { Say.say("@BeforeEach"); }
+          @AfterEach void afterEach() { Say.say("@AfterEach"); }
+          @Test void t() { Say.say("t"); }
+        }
+        @ExtendWith({P1.class, BA.class, P3.class}) class F1 extends Around { }
+        @ExtendWith({P1.class, BE.class, P3.class}) class F2 extends Around { }
+        @ExtendWith({P1.class, BX.class, P3.class}) class F3 extends Around { }
+        @ExtendWith({P1.class, PP.class, P3.class}) class F4 extends Around { }
+        @ExtendWith({P1.class, AX.class, P3.class}) class F5 extends Around { }
+        @ExtendWith({P1.class, AE.class, P3.class}) class F6 extends Around { }
+        @ExtendWith({P1.class, AA.class, P3.class}) class F7 extends Around { }
+        @ExtendWith({P1.class, PD.class, P3.class}) class F8 extends Around { }
+        @ExtendWith({P1.class, AAA.class, P3.class}) class F9 extends Around { @Test void t() { Say.say("t"); throw new IllegalStateException("t"); } }
+        @ExtendWith({P1.class}) class G1 { @BeforeEach void b() { Say.say("@BeforeEach"); throw new IllegalStateException("b"); } @BeforeEach void c() { Say.say("@BeforeEach c"); }  @AfterEach void a() { Say.say("@AfterEach"); } @Test void t() { Say.say("t"); } }
+        @ExtendWith({P1.class}) class G2 { @BeforeAll static void b() { Say.say("@BeforeAll"); throw new IllegalStateException("b"); } @AfterAll static void a() { Say.say("@AfterAll"); } @Test void t() { Say.say("t"); } }
+        @ExtendWith({P1.class}) class G3 { G3() { Say.say("G3()"); throw new IllegalStateException("made"); } @BeforeEach void b() { Say.say("@BeforeEach"); } @AfterEach void a() { Say.say("@AfterEach"); } @Test void t() { Say.say("t"); } }
+        @TestMethodOrder(MethodOrderer.MethodName.class) @ExtendWith({P1.class}) @TestInstance(TestInstance.Lifecycle.PER_CLASS) class G4 extends Around { G4() { Say.say("G4()"); } @Test void u() { Say.say("u"); } }
+        @TestMethodOrder(MethodOrderer.MethodName.class) @ExtendWith({P1.class, PP.class}) @TestInstance(TestInstance.Lifecycle.PER_CLASS) class G5 extends Around { G5() { Say.say("G5()"); } @Test void u() { Say.say("u"); } }
+        @ExtendWith({P1.class}) @Disabled("off") class G6 extends Around { }
+        @TestMethodOrder(MethodOrderer.MethodName.class) @ExtendWith({P1.class}) class G7 { @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2}) void p(int i) { Say.say("p" + i); } @RepeatedTest(2) void r() { Say.say("r"); } @TestFactory List<DynamicTest> f() { Say.say("f"); return List.of(DynamicTest.dynamicTest("d1", () -> Say.say("d1")), DynamicTest.dynamicTest("d2", () -> Say.say("d2"))); } }
+      x/Cn.java: |
+        package x;
+
+        import java.util.*;
+        import org.junit.jupiter.api.*;
+        import org.junit.jupiter.api.extension.*;
+        import org.junit.jupiter.params.*;
+        import org.junit.jupiter.params.provider.*;
+
+        class Cn {
+            static void p(String s) { System.out.println("  " + s); }
+
+            static class W implements TestWatcher {
+                @Override public void testDisabled(ExtensionContext c, Optional<String> r) { p(name() + " disabled " + c.getDisplayName() + " " + r); }
+                @Override public void testSuccessful(ExtensionContext c) { p(name() + " successful " + c.getDisplayName()); }
+                @Override public void testAborted(ExtensionContext c, Throwable t) { p(name() + " aborted " + c.getDisplayName() + " " + t); }
+                @Override public void testFailed(ExtensionContext c, Throwable t) { p(name() + " failed " + c.getDisplayName() + " " + t + " " + c.getExecutionException()); }
+                String name() { return getClass().getSimpleName(); }
+            }
+            static class W2 extends W { }
+
+            static class Even implements ExecutionCondition {
+                @Override public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) {
+                    p("even? " + c.getDisplayName() + " instance " + c.getTestInstance().isPresent() + " method " + c.getTestMethod().isPresent() + " ex " + c.getExecutionException());
+                    return c.getTestMethod().filter(m -> m.getName().startsWith("odd")).isPresent() ? ConditionEvaluationResult.disabled("odd one") : ConditionEvaluationResult.enabled("fine");
+                }
+            }
+            static class After implements ExecutionCondition {
+                @Override public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) { p("after " + c.getDisplayName()); return ConditionEvaluationResult.enabled(null); }
+            }
+            static class Off implements ExecutionCondition {
+                @Override public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) { p("off " + c.getDisplayName()); return ConditionEvaluationResult.disabled("off", "custom"); }
+            }
+            static class NoReason implements ExecutionCondition {
+                @Override public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) { return c.getTestMethod().isPresent() ? ConditionEvaluationResult.disabled(null) : ConditionEvaluationResult.enabled(""); }
+            }
+            static class Throws implements ExecutionCondition {
+                @Override public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) { if (c.getTestMethod().isPresent()) { throw new IllegalStateException("cannot say"); } return ConditionEvaluationResult.enabled(""); }
+            }
+            static class ThrowsAll implements ExecutionCondition {
+                @Override public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) { throw new IllegalStateException("cannot say"); }
+            }
+            static class Nulls implements ExecutionCondition {
+                @Override public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) { return null; }
+            }
+
+            // handlers
+            static class H1 implements TestExecutionExceptionHandler {
+                @Override public void handleTestExecutionException(ExtensionContext c, Throwable t) throws Throwable { p("H1 " + t); throw t; }
+            }
+            static class Swallow implements TestExecutionExceptionHandler {
+                @Override public void handleTestExecutionException(ExtensionContext c, Throwable t) throws Throwable { p("Swallow " + t); if (t.getMessage().contains("other")) throw new IllegalArgumentException("another", t); }
+            }
+            static class L implements LifecycleMethodExecutionExceptionHandler, AfterEachCallback, AfterAllCallback, BeforeEachCallback {
+                void go(String w, ExtensionContext c, Throwable t) throws Throwable { p(getClass().getSimpleName() + " " + w + " " + t + " ex=" + c.getExecutionException()); if (!t.getMessage().contains("swallow")) throw t; }
+                @Override public void handleBeforeAllMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { go("beforeAll", c, t); }
+                @Override public void handleBeforeEachMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { go("beforeEach", c, t); }
+                @Override public void handleAfterEachMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { go("afterEach", c, t); }
+                @Override public void handleAfterAllMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { go("afterAll", c, t); }
+                @Override public void beforeEach(ExtensionContext c) { p("L beforeEach"); }
+                @Override public void afterEach(ExtensionContext c) { p("L afterEach ex=" + c.getExecutionException()); }
+                @Override public void afterAll(ExtensionContext c) { p("L afterAll ex=" + c.getExecutionException()); }
+            }
+            static class L2 extends L { }
+        }
+
+        @ExtendWith({ Cn.W.class, Cn.Even.class, Cn.After.class, Cn.W2.class })
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        class C1 {
+            C1() { Cn.p("C1()"); }
+            @Test void even() { Cn.p("even"); }
+            @Test void odd() { Cn.p("odd"); }
+            @Test @Disabled void off() { }
+            @Test @Disabled("why") void offWhy() { }
+            @Test void zAbort() { Assumptions.assumeTrue(false, "not here"); }
+            @Test void zFail() { throw new IllegalStateException("zFail"); }
+            @ParameterizedTest @ValueSource(ints = { 1, 2 }) void oddParams(int i) { Cn.p("p" + i); }
+            @RepeatedTest(2) void repeat() { Cn.p("r"); }
+        }
+        @ExtendWith({ Cn.W.class, Cn.Off.class, Cn.After.class })
+        class C2 {
+            @BeforeAll static void all() { Cn.p("@BeforeAll"); }
+            @Test void a() { Cn.p("a"); }
+            @Test void b() { Cn.p("b"); }
+            @Nested class In { @Test void c() { Cn.p("c"); } }
+        }
+        @ExtendWith({ Cn.W.class, Cn.NoReason.class }) class C3 { @Test void a() { Cn.p("a"); } }
+        @ExtendWith({ Cn.W.class, Cn.Throws.class, Cn.After.class }) class C4 { @BeforeEach void e() { Cn.p("@BeforeEach"); } @Test void a() { Cn.p("a"); } }
+        @ExtendWith({ Cn.W.class, Cn.ThrowsAll.class }) @TestMethodOrder(MethodOrderer.MethodName.class) class C5 { @Test void a() { Cn.p("a"); } @Test void b() { Cn.p("b"); } }
+        @ExtendWith({ Cn.W.class, Cn.Nulls.class }) class C6 { @Test void a() { Cn.p("a"); } }
+
+        @ExtendWith({ Cn.W.class, Cn.H1.class, Cn.Swallow.class })
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        class C7 {
+            @AfterEach void e() { Cn.p("@AfterEach"); }
+            @Test void a() { throw new IllegalStateException("swallowed"); }
+            @Test void b() { throw new IllegalStateException("other"); }
+            @Test void c() { throw new AssertionError("an error"); }
+        }
+        @ExtendWith({ Cn.L.class, Cn.L2.class })
+        class C8 {
+            @BeforeAll static void ba() { Cn.p("@BeforeAll"); throw new IllegalStateException("swallow ba"); }
+            @BeforeEach void be() { Cn.p("@BeforeEach"); throw new IllegalStateException("swallow be"); }
+            @AfterEach void ae() { Cn.p("@AfterEach"); throw new IllegalStateException("ae"); }
+            @AfterAll static void aa() { Cn.p("@AfterAll"); throw new IllegalStateException("aa"); }
+            @Test void a() { Cn.p("a"); }
+        }
+      x/St.java: |
+        package x;
+
+        import java.util.*;
+        import org.junit.jupiter.api.*;
+        import org.junit.jupiter.api.extension.*;
+        import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
+        import org.junit.jupiter.api.extension.ExtensionContext.Store;
+
+        class St {
+            static void p(String s) { System.out.println(s); }
+
+            record Closed(String name) implements AutoCloseable {
+                @Override public void close() { p("close " + name); }
+            }
+
+            record Failing(String name) implements AutoCloseable {
+                @Override public void close() { p("close " + name); throw new IllegalStateException("closing " + name); }
+            }
+
+            @SuppressWarnings("deprecation")
+            record Resource(String name) implements Store.CloseableResource {
+                @Override public void close() { p("close resource " + name); }
+            }
+
+            static String of(Runnable r) {
+                try { r.run(); return "ok"; }
+                catch (Throwable t) { return t.getClass().getName() + ": " + t.getMessage() + (t.getCause() == null || t instanceof ExtensionContextException ? "" : " / " + t.getCause()); }
+            }
+
+            static class S implements BeforeAllCallback, AfterAllCallback, BeforeEachCallback, AfterEachCallback, TestInstancePreDestroyCallback, TestWatcher {
+                static final Namespace N = Namespace.create(S.class);
+
+                @SuppressWarnings("deprecation")
+                @Override public void beforeAll(ExtensionContext c) {
+                    Store root = c.getRoot().getStore(N);
+                    Store own = c.getStore(N);
+                    root.put("r1", new Closed("root1"));
+                    root.put("r2", new Closed("root2"));
+                    root.put("shared", "from root");
+                    own.put("c1", new Closed("class1"));
+                    own.put("c2", new Resource("class2"));
+                    p("class sees root's " + own.get("shared"));
+                    p("same store " + (c.getStore(N) == c.getStore(N)));
+                    p("same root " + (c.getRoot() == c.getRoot()) + " parent " + (c.getParent().get() == c.getRoot()));
+                    own.put("shared", "from class");
+                    p("class sees " + own.get("shared") + ", root " + root.get("shared"));
+                    p("removed " + own.remove("shared") + ", then " + own.get("shared"));
+                    p("removed again " + own.remove("shared") + ", then " + own.get("shared"));
+                    p("get absent " + own.get("zz") + " default " + own.getOrDefault("zz", String.class, "d"));
+                    p("compute " + own.getOrComputeIfAbsent("k", k -> k + "!") + " " + own.getOrComputeIfAbsent("k", k -> k + "?"));
+                    p("compute null " + own.getOrComputeIfAbsent("n", k -> null) + " " + own.getOrComputeIfAbsent("n", k -> "later"));
+                    p("computeIfAbsent " + own.computeIfAbsent("k2", k -> k + "!") + " " + own.computeIfAbsent("k2", k -> k + "?"));
+                    p("computeIfAbsent null " + of(() -> own.computeIfAbsent("n2", k -> null)));
+                    p("computeIfAbsent of null " + own.computeIfAbsent("n", k -> "later2"));
+                    p("put null " + of(() -> own.put("pn", null)) + " " + own.get("pn") + " " + own.computeIfAbsent("pn", k -> "computed"));
+                    p("compute type " + of(() -> own.getOrComputeIfAbsent("t", k -> (Object) "text", (Class) Integer.class)));
+                    p("get type " + of(() -> own.get("k", Integer.class)));
+                    p("get int type " + of(() -> { own.put("i", 5); p("  " + own.get("i", int.class) + " " + own.get("i", Integer.class)); }));
+                    p("remove type " + of(() -> own.remove("k", Integer.class)) + " " + own.get("k"));
+                    p("compute throws " + of(() -> own.getOrComputeIfAbsent("bad", k -> { throw new IllegalArgumentException("no " + k); })) + " then " + of(() -> own.get("bad")));
+                    p("compute throws " + of(() -> own.computeIfAbsent("bad2", k -> { throw new IllegalArgumentException("no " + k); })) + " then " + of(() -> own.get("bad2")));
+                    p("null key " + of(() -> own.get(null)));
+                    p("by class " + own.getOrComputeIfAbsent(ArrayList.class) + " " + own.get(ArrayList.class));
+                    p("other namespace " + c.getStore(Namespace.create("a", "b")).get("k") + " global " + c.getStore(Namespace.GLOBAL).get("k"));
+                    c.getStore(Namespace.create("a", "b")).put("v", 1);
+                    p("equal namespace " + c.getStore(Namespace.create("a").append("b")).get("v") + " " + Namespace.create("a", "b").equals(Namespace.create("a", "b")) + " order " + c.getStore(Namespace.create("b", "a")).get("v"));
+                    p("scope " + of(() -> c.getStore(ExtensionContext.StoreScope.EXTENSION_CONTEXT, N).get("k")) + " " + c.getStore(ExtensionContext.StoreScope.EXTENSION_CONTEXT, N).get("k"));
+                    p("scope request " + of(() -> { Store s = c.getStore(ExtensionContext.StoreScope.EXECUTION_REQUEST, N); s.put("er", new Closed("request")); p("  " + own.get("er") + " " + s.get("r1") + " " + root.get("er")); }));
+                    p("scope session " + of(() -> { Store s = c.getStore(ExtensionContext.StoreScope.LAUNCHER_SESSION, N); s.put("ls", new Closed("session")); p("  " + own.get("ls") + " " + s.get("r1") + " " + root.get("ls")); }));
+                }
+
+                @Override public void beforeEach(ExtensionContext c) {
+                    Store own = c.getStore(N);
+                    p("method sees " + own.get("shared") + " " + own.get("k"));
+                    own.put("m1", new Closed("method1"));
+                    own.put("m2", new Closed("method2"));
+                    own.put("m1", new Closed("method1 again"));
+                    own.put("m3", new Closed("method3"));
+                    own.remove("m3");
+                    own.computeIfAbsent("m4", k -> new Closed("method4"));
+                    own.computeIfAbsent("k", k -> "new");
+                    p("parent's " + own.get("k") + " " + own.remove("k") + " " + own.get("k"));
+                }
+
+                @Override public void afterEach(ExtensionContext c) { p("afterEach"); }
+                @Override public void afterAll(ExtensionContext c) { p("afterAll"); }
+                @Override public void preDestroyTestInstance(ExtensionContext c) { p("preDestroy"); }
+                @Override public void testSuccessful(ExtensionContext c) { p("successful " + c.getDisplayName()); }
+                @Override public void testFailed(ExtensionContext c, Throwable t) { p("failed " + c.getDisplayName() + " " + t + " " + Arrays.toString(t.getSuppressed())); }
+            }
+
+            static class F implements BeforeEachCallback {
+                @Override public void beforeEach(ExtensionContext c) {
+                    c.getStore(S.N).put("f1", new Failing("f1"));
+                    c.getStore(S.N).put("f2", new Failing("f2"));
+                }
+            }
+
+            static class G implements BeforeAllCallback {
+                @Override public void beforeAll(ExtensionContext c) { c.getStore(S.N).put("g1", new Failing("g1")); }
+            }
+        }
+
+        @ExtendWith(St.S.class)
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        class StA {
+            @Test void a() { St.p("test a"); }
+            @Test void b() { St.p("test b"); }
+            @AfterAll static void all() { St.p("@AfterAll"); }
+        }
+
+        @ExtendWith(St.S.class)
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        class StB {
+            @ExtendWith(St.F.class) @Test void a() { St.p("test a"); }
+            @ExtendWith(St.F.class) @Test void b() { St.p("test b"); throw new AssertionError("b failed"); }
+        }
+
+        @ExtendWith({ St.S.class, St.G.class })
+        class StC {
+            @Test void a() { St.p("test a"); }
+        }
+      x/Words.java: |
+        package x;
+
+        import java.lang.annotation.*;
+        import java.lang.reflect.*;
+        import java.util.*;
+        import org.junit.jupiter.api.*;
+        import org.junit.jupiter.api.extension.*;
+        import org.junit.jupiter.api.extension.ExtensionContext.*;
+
+        @Retention(RetentionPolicy.RUNTIME) @interface Mark { String value() default ""; }
+
+        class Words implements ParameterResolver {
+          public boolean supportsParameter(ParameterContext p, ExtensionContext c) { Say.say("supports " + p.getIndex() + " " + p.getParameter().getType().getSimpleName() + " " + p.getDeclaringExecutable() + " target=" + p.getTarget().map(o -> o.getClass().getSimpleName()) + " marked=" + p.isAnnotated(Mark.class) + " " + p.findAnnotation(Mark.class).map(Mark::value) + " ctx=" + c.getDisplayName()); return p.getParameter().getType() == String.class || p.getParameter().getType() == int.class && p.isAnnotated(Mark.class) || p.getParameter().getType() == Integer.class || p.getParameter().getType() == long.class || p.getParameter().getType() == List.class; }
+          public Object resolveParameter(ParameterContext p, ExtensionContext c) { Say.say("resolve " + p.getIndex()); Class<?> t = p.getParameter().getType(); if (t == int.class) return "notInt"; if (t == Integer.class) return null; if (t == long.class) return null; if (t == List.class) throw new IllegalStateException("no list"); return "word" + p.getIndex(); }
+        }
+        class Refusing implements ParameterResolver {
+          public boolean supportsParameter(ParameterContext p, ExtensionContext c) { throw new IllegalStateException("supports?"); }
+          public Object resolveParameter(ParameterContext p, ExtensionContext c) { return null; }
+        }
+        class PRE implements ParameterResolver {
+          public boolean supportsParameter(ParameterContext p, ExtensionContext c) { return true; }
+          public Object resolveParameter(ParameterContext p, ExtensionContext c) { throw new ParameterResolutionException("mine"); }
+        }
+
+        @ExtendWith(Words.class)
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        class H1 {
+          final String made;
+          H1(String s) { this.made = s; Say.say("H1(" + s + ")"); }
+          @BeforeAll static void all(String s) { Say.say("all " + s); }
+          @BeforeEach void each(String s, TestInfo i) { Say.say("each " + s + " " + i.getDisplayName()); }
+          @AfterEach void after(String s) { Say.say("after " + s); }
+          @AfterAll static void afterAll(String s) { Say.say("afterAll " + s); }
+          @Test void a(String a, @Mark("m") String b, TestInfo i) { Say.say("a " + a + b + i.getDisplayName()); }
+          @Test void b(@Mark int i) { Say.say("b " + i); }
+          @Test void c(Object o) { Say.say("c"); }
+          @Test void d(Integer i) { Say.say("d " + i); }
+          @Test void e(long i) { Say.say("e " + i); }
+          @Test void f(List<String> i) { Say.say("f " + i); }
+        }
+        @ExtendWith({Refusing.class}) class H3 { @Test void a(String s) { } }
+        @ExtendWith({PRE.class}) class H4 { @Test void a(String s) { } }
+        @ExtendWith({PRE.class}) class H5 { H5(String s) { } @Test void a() { } }
+        @ExtendWith({Words.class}) class H7 { @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2}) void p(int i, String s, TestInfo t) { Say.say("p " + i + " " + s + " " + t.getDisplayName()); } }
+
+        class Inv implements BeforeEachCallback, BeforeAllCallback {
+          public void beforeAll(ExtensionContext c) throws Exception { Say.say("inv all " + c.getExecutableInvoker().invoke(H8.class.getDeclaredMethod("st", String.class))); H8 k = c.getExecutableInvoker().invoke(H8.class.getDeclaredConstructor(String.class)); Say.say("made " + k.s); }
+          public void beforeEach(ExtensionContext c) throws Exception { Say.say("inv " + c.getExecutableInvoker().invoke(H8.class.getDeclaredMethod("in", String.class, TestInfo.class), c.getRequiredTestInstance())); try { c.getExecutableInvoker().invoke(H8.class.getDeclaredMethod("th"), c.getRequiredTestInstance()); } catch (Exception e) { Say.say("threw " + e); } try { c.getExecutableInvoker().invoke(H8.class.getDeclaredMethod("un", Object.class), c.getRequiredTestInstance()); } catch (Exception e) { Say.say("threw " + e); } }
+        }
+        @ExtendWith({Words.class, Inv.class}) class H8 { String s; H8(String s) { this.s = s; } static String st(String s) { return "st" + s; } String in(String s, TestInfo i) { return "in" + s + i.getDisplayName(); } void th() throws Exception { throw new java.io.IOException("th"); } void un(Object o) { } @Test void t() { Say.say("t"); } }
+        class Pw {
+            static void p(String s) { System.out.println("  " + s); }
+            static class V implements ParameterResolver {
+                @Override public boolean supportsParameter(ParameterContext p, ExtensionContext c) { return true; }
+                @Override public Object resolveParameter(ParameterContext p, ExtensionContext c) { 
+                    String n = c.getRequiredTestMethod().getName();
+                    return switch (n) { case "intLong", "intLongBoxed", "intInt", "intDouble" -> 1; case "charInt" -> 'c'; case "longInt" -> 1L; case "byteShort" -> (byte) 1; case "none" -> throw new IllegalStateException(); default -> "text"; };
+                }
+            }
+            static class N implements ExecutionCondition {
+                @Override public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) { if (c.getTestMethod().isPresent()) { throw new IllegalStateException(); } return ConditionEvaluationResult.enabled(""); }
+            }
+            // the exception a test sees in preDestroy when it is disabled, and what throws in preDestroy of a disabled one
+            static class D implements TestInstancePreDestroyCallback, AfterEachCallback, TestWatcher {
+                @Override public void preDestroyTestInstance(ExtensionContext c) { p("preDestroy ex=" + c.getExecutionException()); if (c.getDisplayName().startsWith("bad")) throw new IllegalStateException("destroying"); }
+                @Override public void afterEach(ExtensionContext c) { p("afterEach"); }
+                @Override public void testDisabled(ExtensionContext c, Optional<String> r) { p("disabled " + c.getDisplayName() + " " + r); }
+                @Override public void testFailed(ExtensionContext c, Throwable t) { p("failed " + c.getDisplayName() + " " + t); }
+            }
+            static class PC implements TestInstancePreConstructCallback, ParameterResolver {
+                @Override public void preConstructTestInstance(TestInstanceFactoryContext f, ExtensionContext c) { p("preConstruct " + f.getTestClass().getSimpleName() + " outer " + f.getOuterInstance().map(o -> o.getClass().getSimpleName()) + " " + c.getUniqueId()); }
+                @Override public ExtensionContextScope getTestInstantiationExtensionContextScope(ExtensionContext root) { return ExtensionContextScope.TEST_METHOD; }
+                @Override public boolean supportsParameter(ParameterContext p, ExtensionContext c) { p("supports " + p.getDeclaringExecutable() + " " + c.getUniqueId() + " target " + p.getTarget().isPresent()); return true; }
+                @Override public Object resolveParameter(ParameterContext p, ExtensionContext c) { return "text"; }
+            }
+        }
+        @ExtendWith(Pw.V.class) @TestMethodOrder(MethodOrderer.MethodName.class) class P1w {
+            @Test void intInt(int v) { Pw.p("intInt " + v); }
+            @Test void intLong(long v) { Pw.p("intLong " + v); }
+            @Test void intLongBoxed(Long v) { Pw.p("intLongBoxed " + v); }
+            @Test void intDouble(double v) { Pw.p("intDouble " + v); }
+            @Test void charInt(int v) { Pw.p("charInt " + v); }
+            @Test void longInt(int v) { Pw.p("longInt " + v); }
+            @Test void byteShort(short v) { Pw.p("byteShort " + v); }
+            @Test void none(String v) { }
+        }
+        @ExtendWith(Pw.N.class) class P2w { @Test void a() { } }
+        @TestMethodOrder(MethodOrderer.MethodName.class) @ExtendWith(Pw.D.class) class P3w { @Test @Disabled("off") void a() { } @Test @Disabled("off") void bad() { } }
+        @TestClassOrder(ClassOrderer.ClassName.class) @ExtendWith(Pw.PC.class) class P4w { P4w(String s) { } @BeforeEach void e(String t) { } @Test void o() { } @Nested class In { In(String t) { } @Test void i(String u) { } } @Nested @TestInstance(TestInstance.Lifecycle.PER_CLASS) class Per { Per(String t) { } @Test void i() { } } }
+        // two that would resolve a parameter, JUnit's own among them, are named with their hash codes
+        class Every implements ParameterResolver, BeforeEachCallback {
+          public boolean supportsParameter(ParameterContext p, ExtensionContext c) { return true; }
+          public Object resolveParameter(ParameterContext p, ExtensionContext c) { return null; }
+          public void beforeEach(ExtensionContext c) throws Exception {
+            for (Class<?> type : List.of(String.class, TestInfo.class)) {
+              try { c.getExecutableInvoker().invoke(c.getRequiredTestClass().getDeclaredMethod("one", type), c.getRequiredTestInstance()); }
+              catch (ParameterResolutionException e) { Say.say(e.getMessage().replaceAll("@[0-9a-f]+", "@")); }
+            }
+          }
+        }
+        class Every2 extends Every { public void beforeEach(ExtensionContext c) { } }
+        @ExtendWith({ Every.class, Every2.class }) class H9 { void one(String s) { } void one(TestInfo i) { } @Test void test() { } }
+      x/LateTest.java: |
+        package x;
+
+        import java.util.concurrent.TimeUnit;
+        import org.junit.jupiter.api.*;
+        import org.junit.jupiter.api.extension.*;
+
+        @TestClassOrder(ClassOrderer.ClassName.class) class LateTest {
+          static class Tell implements BeforeAllCallback, AfterAllCallback, BeforeEachCallback, AfterEachCallback, BeforeTestExecutionCallback,
+              AfterTestExecutionCallback, TestInstancePostProcessor, TestInstancePreDestroyCallback, TestWatcher, LifecycleMethodExecutionExceptionHandler, TestExecutionExceptionHandler {
+            static void p(String s, ExtensionContext c) { System.out.println(s + " " + c.getDisplayName() + " " + c.getExecutionException().map(Throwable::toString).orElse("-")); }
+            public void beforeAll(ExtensionContext c) { p("beforeAll", c); }
+            public void afterAll(ExtensionContext c) { p("afterAll", c); }
+            public void beforeEach(ExtensionContext c) { p("beforeEach", c); }
+            public void afterEach(ExtensionContext c) { p("afterEach", c); }
+            public void beforeTestExecution(ExtensionContext c) { p("beforeTest", c); }
+            public void afterTestExecution(ExtensionContext c) { p("afterTest", c); }
+            public void postProcessTestInstance(Object o, ExtensionContext c) { p("post", c); }
+            public void preDestroyTestInstance(ExtensionContext c) { p("destroy", c); }
+            public void testFailed(ExtensionContext c, Throwable t) { p("failed", c); }
+            public void testSuccessful(ExtensionContext c) { p("ok", c); }
+            public void handleTestExecutionException(ExtensionContext c, Throwable t) throws Throwable { p("handle", c); throw t; }
+            public void handleBeforeEachMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { p("handleBE", c); throw t; }
+            public void handleAfterEachMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { p("handleAE", c); throw t; }
+            public void handleBeforeAllMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { p("handleBA", c); throw t; }
+            public void handleAfterAllMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { p("handleAA", c); throw t; }
+          }
+          @Nested @ExtendWith(Tell.class) class Method {
+            @BeforeEach void be() { System.out.println("be"); }
+            @AfterEach void ae() { System.out.println("ae"); }
+            @Test @Timeout(0) void test() { System.out.println("ran"); }
+          }
+          @Nested @ExtendWith(Tell.class) class Each {
+            @BeforeEach @Timeout(-1) void be() { System.out.println("be"); }
+            @AfterEach void ae() { System.out.println("ae"); }
+            @Test void test() { System.out.println("ran"); }
+          }
+          @Nested @ExtendWith(Tell.class) class After {
+            @AfterEach @Timeout(-1) void ae() { System.out.println("ae"); }
+            @Test void test() { System.out.println("ran"); }
+          }
+          @Nested @ExtendWith(Tell.class) class All {
+            @BeforeAll @Timeout(0) static void ba() { System.out.println("ba"); }
+            @AfterAll static void aa() { System.out.println("aa"); }
+            @Test void test() { System.out.println("ran"); }
+          }
+          @Nested @ExtendWith(Tell.class) @Timeout(0) class Whole {
+            @BeforeAll static void ba() { System.out.println("ba"); }
+            @AfterAll static void aa() { System.out.println("aa"); }
+            @BeforeEach void be() { System.out.println("be"); }
+            @AfterEach void ae() { System.out.println("ae"); }
+            @Test void test() { System.out.println("ran"); }
+          }
+          @Nested @ExtendWith(Tell.class) class Slow {
+            @Test @Timeout(value = 50, unit = TimeUnit.MILLISECONDS) void test() throws Exception { Thread.sleep(500); }
+          }
+        }
+      x/Mx.java: |
+        package x;
+
+        import java.nio.file.*;
+        import java.util.*;
+        import java.util.stream.*;
+        import org.junit.jupiter.api.*;
+        import org.junit.jupiter.api.extension.*;
+        import org.junit.jupiter.api.io.TempDir;
+        import org.junit.jupiter.params.*;
+        import org.junit.jupiter.params.provider.*;
+
+        class Mx {
+            static void p(String s) { System.out.println("  " + s); }
+
+            static class Made implements BeforeEachCallback, BeforeAllCallback, AfterEachCallback {
+                static int count;
+                final int n = ++count;
+                Made() { p("new " + getClass().getSimpleName() + n); }
+                @Override public void beforeAll(ExtensionContext c) { p(getClass().getSimpleName() + n + " beforeAll"); }
+                @Override public void beforeEach(ExtensionContext c) { p(getClass().getSimpleName() + n + " beforeEach " + c.getDisplayName() + " parent " + c.getParent().get().getDisplayName()); }
+                @Override public void afterEach(ExtensionContext c) { p(getClass().getSimpleName() + n + " afterEach"); }
+            }
+            static class Made2 extends Made { }
+            static class Bad implements Extension { Bad() { throw new IllegalStateException("no extension"); } }
+            static class Texts implements ParameterResolver {
+                @Override public boolean supportsParameter(ParameterContext p, ExtensionContext c) { p("asked " + p.getParameter() + " " + p.getIndex()); return p.getParameter().getType() == String.class; }
+                @Override public Object resolveParameter(ParameterContext p, ExtensionContext c) { return "resolved" + p.getIndex(); }
+            }
+            static class Nest implements BeforeEachCallback, BeforeAllCallback, TestInstancePostProcessor, TestInstancePreDestroyCallback, AfterAllCallback {
+                void show(String w, ExtensionContext c) {
+                    p(w + " " + c.getDisplayName() + " instance " + c.getTestInstance().map(o -> o.getClass().getSimpleName()).orElse("-") + " all " + c.getTestInstances().map(t -> t.getAllInstances().stream().map(o -> o.getClass().getSimpleName()).toList() + " enclosing " + t.getEnclosingInstances().size() + " inner " + t.getInnermostInstance().getClass().getSimpleName() + " find " + t.findInstance(Object.class).map(o -> o.getClass().getSimpleName()) + " " + t.findInstance(String.class)).orElse("-") + " class " + c.getTestClass().map(Class::getSimpleName).orElse("-") + " life " + c.getTestInstanceLifecycle() + " " + c.getUniqueId() + " enclosing " + c.getEnclosingTestClasses());
+                }
+                @Override public void beforeAll(ExtensionContext c) { show("beforeAll", c); }
+                @Override public void afterAll(ExtensionContext c) { show("afterAll", c); }
+                @Override public void beforeEach(ExtensionContext c) { show("beforeEach", c); }
+                @Override public void postProcessTestInstance(Object o, ExtensionContext c) { show("postProcess " + o.getClass().getSimpleName(), c); }
+                @Override public void preDestroyTestInstance(ExtensionContext c) { show("preDestroy", c); }
+            }
+            static class Dir implements BeforeAllCallback, BeforeEachCallback, AfterEachCallback, AfterAllCallback, TestInstancePostProcessor {
+                static Path all; static Path each;
+                @Override public void beforeAll(ExtensionContext c) { p("beforeAll static dir " + (M8.all != null)); all = M8.all; }
+                @Override public void beforeEach(ExtensionContext c) { each = ((M8) c.getRequiredTestInstance()).each; p("beforeEach dir " + (each != null)); }
+                @Override public void afterEach(ExtensionContext c) { p("afterEach dir exists " + Files.exists(each)); }
+                @Override public void afterAll(ExtensionContext c) { p("afterAll each exists " + Files.exists(each) + " all exists " + Files.exists(all)); }
+                @Override public void postProcessTestInstance(Object o, ExtensionContext c) { p("postProcess dir " + (((M8) o).each != null)); }
+            }
+            static class Handler implements TestExecutionExceptionHandler, AfterTestExecutionCallback {
+                @Override public void handleTestExecutionException(ExtensionContext c, Throwable t) throws Throwable { p("handler " + c.getDisplayName() + " " + t); throw t; }
+                @Override public void afterTestExecution(ExtensionContext c) { p("afterExec " + c.getExecutionException()); }
+            }
+        }
+        @ExtendWith(Mx.Made.class)
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        class M1 {
+            @ExtendWith(Mx.Made2.class) @ParameterizedTest @ValueSource(ints = { 1, 2 }) void p(int i) { Mx.p("p" + i); }
+            @ExtendWith(Mx.Made.class) @Test void same() { Mx.p("same"); }
+        }
+        @ExtendWith(Mx.Made.class) @Disabled("off") class M2 { @Test void a() { } }
+        @ExtendWith(Mx.Bad.class) @TestMethodOrder(MethodOrderer.MethodName.class) class M3 { @BeforeAll static void all() { Mx.p("@BeforeAll"); } @Test void a() { Mx.p("a"); } @Test void b() { Mx.p("b"); } }
+        @TestMethodOrder(MethodOrderer.MethodName.class) class M4 { M4() { Mx.p("M4()"); } @ExtendWith(Mx.Bad.class) @Test void a() { Mx.p("a"); } @Test void b() { Mx.p("b"); } }
+        @ExtendWith(Mx.Texts.class) @TestMethodOrder(MethodOrderer.MethodName.class) class M6 {
+            @ParameterizedTest @ValueSource(ints = { 1 }) void one(int i, String s, TestInfo info) { Mx.p("one " + i + s); }
+            @ParameterizedTest @CsvSource({ "1, 2, 3" }) void three(int a, int b) { Mx.p("three " + a + b); }
+            @RepeatedTest(1) void rep(RepetitionInfo r, String s) { Mx.p("rep " + s); }
+        }
+        @TestClassOrder(ClassOrderer.ClassName.class) @ExtendWith(Mx.Nest.class) class M7 {
+            @Test void o() { }
+            @Nested class In { @Test void i() { } }
+            @Nested @TestInstance(TestInstance.Lifecycle.PER_CLASS) @TestMethodOrder(MethodOrderer.MethodName.class) class Per { @Test void i() { } @Test void j() { } }
+        }
+        @ExtendWith(Mx.Dir.class) class M8 {
+            @TempDir static Path all; @TempDir Path each;
+            @Test void a() { Mx.p("a"); }
+        }
+        @ExtendWith(Mx.Handler.class) @TestMethodOrder(MethodOrderer.MethodName.class) class M9 {
+            @TestFactory List<DynamicTest> a() { return List.of(DynamicTest.dynamicTest("d1", () -> { throw new IllegalStateException("d1"); }), DynamicTest.dynamicTest("d2", () -> { })); }
+            @TestFactory List<DynamicTest> b() { throw new IllegalStateException("factory"); }
+            @Test @Timeout(value = 1, unit = java.util.concurrent.TimeUnit.MILLISECONDS) void c() throws Exception { Thread.sleep(50); }
+            @ParameterizedTest @MethodSource("none") void d(int i) { }
+            static Stream<Integer> none() { throw new IllegalStateException("no source"); }
+        }
+        class Rp {
+            static void p(String s) { System.out.println("  " + s); }
+            static class W implements TestWatcher, TestInstancePreDestroyCallback, TestInstancePostProcessor, BeforeEachCallback {
+                @Override public void testDisabled(ExtensionContext c, Optional<String> r) { p("disabled " + c.getDisplayName() + " " + r); }
+                @Override public void testSuccessful(ExtensionContext c) { p("successful " + c.getDisplayName()); }
+                @Override public void testAborted(ExtensionContext c, Throwable t) { p("aborted " + c.getDisplayName() + " " + t); }
+                @Override public void testFailed(ExtensionContext c, Throwable t) { p("failed " + c.getDisplayName() + " " + t); }
+                @Override public void preDestroyTestInstance(ExtensionContext c) { p("preDestroy"); }
+                @Override public void postProcessTestInstance(Object o, ExtensionContext c) { p("postProcess"); }
+                @Override public void beforeEach(ExtensionContext c) { p("beforeEach " + c.getDisplayName()); }
+            }
+            static class WatchBad implements TestWatcher {
+                @Override public void testSuccessful(ExtensionContext c) { throw new IllegalStateException("watching"); }
+                @Override public void testDisabled(ExtensionContext c, Optional<String> r) { throw new IllegalStateException("watching"); }
+            }
+            static class Invoked implements BeforeEachCallback, ParameterResolver {
+                @Override public void beforeEach(ExtensionContext c) throws Exception {
+                    Class<?> k = c.getRequiredTestClass();
+                    ExecutableInvoker i = c.getExecutableInvoker();
+                    p("invoked " + i.invoke(k.getDeclaredMethod("st", String.class)) + " " + i.invoke(k.getDeclaredMethod("in", String.class, TestInfo.class), c.getRequiredTestInstance()));
+                    try { i.invoke(k.getDeclaredMethod("bad", Integer.class), c.getRequiredTestInstance()); } catch (Throwable t) { p("bad " + t); }
+                    try { i.invoke(k.getDeclaredMethod("throwing"), c.getRequiredTestInstance()); } catch (Throwable t) { p("throwing " + t + " " + t.getCause()); }
+                    p("made " + i.invoke(R3b.K.class.getDeclaredConstructor(String.class)).s);
+                }
+                @Override public boolean supportsParameter(ParameterContext p, ExtensionContext c) { return p.getParameter().getType() == String.class; }
+                @Override public Object resolveParameter(ParameterContext p, ExtensionContext c) { return "resolved " + p.getDeclaringExecutable().getName() + " " + p.getTarget().isPresent(); }
+            }
+            @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface Marked { String value(); }
+            static class Marks implements ParameterResolver {
+                @Override public boolean supportsParameter(ParameterContext p, ExtensionContext c) { return p.isAnnotated(Marked.class); }
+                @Override public Object resolveParameter(ParameterContext p, ExtensionContext c) { return p.findAnnotation(Marked.class).get().value() + p.findRepeatableAnnotations(Tag.class).size() + p.getAnnotatedElement().equals(p.getParameter()); }
+            }
+            static class Bad2 implements ParameterResolver {
+                @Override public boolean supportsParameter(ParameterContext p, ExtensionContext c) { throw new IllegalStateException("cannot say"); }
+                @Override public Object resolveParameter(ParameterContext p, ExtensionContext c) { return null; }
+            }
+            static class Report implements BeforeEachCallback {
+                @Override public void beforeEach(ExtensionContext c) { c.publishReportEntry("a", "b"); c.publishReportEntry("only"); p("published " + c.getConfigurationParameter("x") + " " + c.getConfigurationParameter("x", Integer::valueOf)); }
+            }
+        }
+        @ExtendWith(Rp.W.class) class R1a { static int n; R1a() { Rp.p("R1a()"); } @RepeatedTest(value = 4, failureThreshold = 1) void r() { if (++n == 2) throw new IllegalStateException("second"); } }
+        @TestMethodOrder(MethodOrderer.MethodName.class) @ExtendWith({ Rp.W.class, Rp.WatchBad.class }) class R2b { @Test void a() { } @Test @Disabled void b() { } }
+        @ExtendWith(Rp.Invoked.class) class R3b {
+            static class K { final String s; K(String s) { this.s = s; } }
+            static String st(String s) { return "st " + s; }
+            String in(String s, TestInfo i) { return "in " + s + " " + i.getDisplayName(); }
+            void bad(Integer i) { }
+            void throwing() { throw new IllegalArgumentException("thrown"); }
+            @Test void a() { }
+        }
+        @ExtendWith(Rp.Marks.class) class R4b { @Test void a(@Rp.Marked("m") String s) { Rp.p(s); } }
+        @ExtendWith(Rp.Bad2.class) class R5b { @Test void a(String s) { } }
+        @ExtendWith(Rp.Report.class) class R6b { @Test void a() { } }
+        @TestMethodOrder(MethodOrderer.MethodName.class) @ExtendWith(Rp.W.class) class R7b { @Disabled("all") @ParameterizedTest @ValueSource(ints = 1) void d(int i) { } @Disabled @RepeatedTest(3) void r() { } @Disabled("f") @TestFactory List<DynamicTest> f() { return List.of(); } @TestFactory List<DynamicTest> g() { return List.of(DynamicTest.dynamicTest("d", () -> Rp.p("d"))); } }
+      x/HttpTest.java: |
+        package x;
+
+        import com.sun.net.httpserver.HttpExchange;
+        import com.sun.net.httpserver.HttpServer;
+        import java.io.IOException;
+        import java.net.InetSocketAddress;
+        import java.net.URI;
+        import java.net.http.HttpClient;
+        import java.net.http.HttpRequest;
+        import java.net.http.HttpRequest.BodyPublishers;
+        import java.net.http.HttpResponse;
+        import java.net.http.HttpResponse.BodyHandlers;
+        import java.nio.charset.StandardCharsets;
+        import java.time.Duration;
+        import java.util.ArrayList;
+        import java.util.List;
+        import java.util.TreeMap;
+        import java.util.concurrent.CompletableFuture;
+        import java.util.concurrent.CountDownLatch;
+        import java.util.concurrent.ExecutorService;
+        import java.util.concurrent.Executors;
+        import org.junit.jupiter.api.*;
+        import org.junit.jupiter.api.extension.*;
+
+        // A server the run of tests starts, and its client: an extension starts it before the
+        // tests of a class and stops it after them, as Spring's does.
+        @ExtendWith(HttpTest.Serving.class)
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        class HttpTest {
+
+            static class Serving implements BeforeAllCallback, AfterAllCallback, ParameterResolver {
+
+                static final CountDownLatch late = new CountDownLatch(1);
+
+                HttpServer server;
+
+                ExecutorService pool;
+
+                @Override
+                public void beforeAll(ExtensionContext context) throws IOException {
+                    server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+                    pool = Executors.newFixedThreadPool(4);
+                    server.setExecutor(pool);
+                    server.createContext("/echo", exchange -> {
+                        StringBuilder said = new StringBuilder(exchange.getRequestMethod() + " " + exchange.getRequestURI() + " "
+                                + exchange.getProtocol() + " " + exchange.getRemoteAddress().getAddress().getHostAddress());
+                        for (String name : List.of("Content-length", "Content-type", "X-given")) {
+                            said.append(' ').append(exchange.getRequestHeaders().get(name));
+                        }
+                        said.append(' ').append(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                        exchange.getResponseHeaders().add("X-One", "1");
+                        exchange.getResponseHeaders().add("x-two", "a");
+                        exchange.getResponseHeaders().add("X-Two", "b");
+                        answer(exchange, 200, said.toString());
+                    });
+                    server.createContext("/chunks", exchange -> {
+                        exchange.sendResponseHeaders(200, 0);
+                        exchange.getResponseBody().write("one ".getBytes());
+                        exchange.getResponseBody().flush();
+                        exchange.getResponseBody().write("two".getBytes());
+                        exchange.close();
+                    });
+                    server.createContext("/moved", exchange -> {
+                        exchange.getResponseHeaders().add("Location", "/echo?moved");
+                        exchange.sendResponseHeaders(302, -1);
+                        exchange.close();
+                    });
+                    server.createContext("/cut", exchange -> {
+                        exchange.sendResponseHeaders(200, 0);
+                        exchange.getResponseBody().write("part".getBytes());
+                        exchange.getResponseBody().flush();
+                        throw new IOException("cut");
+                    });
+                    server.createContext("/late", exchange -> {
+                        try {
+                            late.await();
+                        }
+                        catch (InterruptedException ex) {
+                            throw new IOException(ex);
+                        }
+                        answer(exchange, 200, "late");
+                    });
+                    server.createContext("/inner", exchange -> {
+                        try {
+                            answer(exchange, 200, "inner " + HttpClient.newHttpClient()
+                                .send(HttpRequest.newBuilder(at("/chunks")).build(), BodyHandlers.ofString()).body());
+                        }
+                        catch (InterruptedException ex) {
+                            throw new IOException(ex);
+                        }
+                    });
+                    server.start();
+                    System.out.println("serving " + (server.getAddress().getPort() > 0) + " " + server.getAddress().getHostString());
+                }
+
+                static void answer(HttpExchange exchange, int status, String said) throws IOException {
+                    byte[] body = said.getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(status, body.length);
+                    exchange.getResponseBody().write(body);
+                    exchange.close();
+                }
+
+                URI at(String path) {
+                    return URI.create("http://localhost:" + server.getAddress().getPort() + path);
+                }
+
+                @Override
+                public void afterAll(ExtensionContext context) throws InterruptedException {
+                    URI at = at("/echo");
+                    server.stop(0);
+                    pool.shutdown();
+                    try {
+                        HttpClient.newHttpClient().send(HttpRequest.newBuilder(at).build(), BodyHandlers.ofString());
+                    }
+                    catch (IOException ex) {
+                        System.out.println("stopped, then " + ex.getClass().getName());
+                    }
+                }
+
+                @Override
+                public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {
+                    return parameter.getParameter().getType() == Client.class;
+                }
+
+                @Override
+                public Object resolveParameter(ParameterContext parameter, ExtensionContext context) {
+                    return new Client(this);
+                }
+
+            }
+
+            record Client(Serving serving) {
+
+                static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+
+                HttpRequest.Builder to(String path) {
+                    return HttpRequest.newBuilder(serving.at(path));
+                }
+
+                void show(HttpRequest.Builder request) throws Exception {
+                    HttpResponse<String> response = CLIENT.send(request.build(), BodyHandlers.ofString());
+                    TreeMap<String, List<String>> fields = new TreeMap<>(response.headers().map());
+                    fields.remove("connection");
+                    boolean dated = fields.remove("date") != null;
+                    System.out.println(response.statusCode() + " " + fields + " " + dated + " " + response.version() + " " + response.body());
+                }
+
+            }
+
+            @Test
+            void anAnswerComesWithItsFields(Client client) throws Exception {
+                client.show(client.to("/echo?q=a%20b&r=%E3%81%82").header("X-Given", "1").header("x-given", "2"));
+                client.show(client.to("/echo#part").header("Content-Type", "text/plain; charset=utf-8")
+                    .POST(BodyPublishers.ofString("h\u00e9llo")));
+                client.show(client.to("/echo").PUT(BodyPublishers.noBody()));
+                client.show(client.to("/echo").method("HEAD", BodyPublishers.noBody()));
+                client.show(client.to("/chunks"));
+                client.show(client.to("/moved"));
+                client.show(client.to("/inner"));
+            }
+
+            @Test
+            void bNothingAtThePathIsA404(Client client) throws Exception {
+                HttpResponse<String> response = Client.CLIENT.send(client.to("/nowhere").build(), BodyHandlers.ofString());
+                System.out.println(response.statusCode() + " " + response.body());
+            }
+
+            @Test
+            void cABodyCutShortFails(Client client) {
+                IOException cut = Assertions.assertThrows(IOException.class, () -> client.show(client.to("/cut")));
+                System.out.println(cut.getMessage().endsWith("chunked transfer encoding, state: READING_LENGTH"));
+            }
+
+            @Test
+            void dAnAnswerThatDoesNotComeIsGivenUp(Client client) throws Exception {
+                CompletableFuture<HttpResponse<String>> waiting = Client.CLIENT.sendAsync(client.to("/late").build(),
+                        BodyHandlers.ofString());
+                System.out.println(Assertions.assertThrows(IOException.class,
+                        () -> client.show(client.to("/late").timeout(Duration.ofMillis(200)))));
+                Serving.late.countDown();
+                System.out.println(waiting.get().body());
+            }
+
+            @Test
+            void eRequestsAreAnsweredAtOnce(Client client) throws Exception {
+                List<CompletableFuture<HttpResponse<String>>> sent = new ArrayList<>();
+                for (int i = 0; i < 6; i++) {
+                    sent.add(Client.CLIENT.sendAsync(client.to("/echo?" + i).build(), BodyHandlers.ofString()));
+                }
+                for (CompletableFuture<HttpResponse<String>> each : sent) {
+                    System.out.println(each.get().body());
+                }
+            }
+
+            // A server with no executor, asked before it has started and by no name of its own.
+            @Test
+            void fARequestWaitsForTheServersStart() throws Exception {
+                HttpServer other = HttpServer.create();
+                other.createContext("/", exchange -> Serving.answer(exchange, 201, "other " + Thread.currentThread().getName()));
+                other.bind(new InetSocketAddress(0), 0);
+                URI at = URI.create("http://127.0.0.1:" + other.getAddress().getPort());
+                CompletableFuture<HttpResponse<String>> early = Client.CLIENT.sendAsync(HttpRequest.newBuilder(at).build(),
+                        BodyHandlers.ofString());
+                Thread.sleep(50);
+                System.out.println("answered " + early.isDone());
+                other.start();
+                System.out.println(early.get().statusCode() + " " + early.get().body());
+                other.stop(0);
+            }
+
+        }
+    source: |
+      package x;
+
+      import java.lang.annotation.*;
+      import java.lang.reflect.*;
+      import java.util.*;
+      import org.junit.jupiter.api.*;
+      import org.junit.jupiter.api.extension.*;
+
+      class Log {
+        static void say(String s) { System.out.println("  " + s); }
+        static String c(ExtensionContext c) {
+          return c.getDisplayName() + "|" + c.getUniqueId() + "|class=" + c.getTestClass().map(Class::getSimpleName).orElse("-") + "|method=" + c.getTestMethod().map(Method::getName).orElse("-")
+            + "|instance=" + c.getTestInstance().map(o -> o.getClass().getSimpleName()).orElse("-") + "|instances=" + c.getTestInstances().map(i -> i.getAllInstances().size() + "").orElse("-")
+            + "|life=" + c.getTestInstanceLifecycle().map(Object::toString).orElse("-") + "|el=" + c.getElement().map(e -> e instanceof Class<?> k ? k.getSimpleName() : e instanceof Method m ? m.getName() : e.toString()).orElse("-")
+            + "|ex=" + c.getExecutionException().map(Object::toString).orElse("-") + "|mode=" + c.getExecutionMode() + "|tags=" + c.getTags() + "|enc=" + c.getEnclosingTestClasses().size() + "|parent=" + c.getParent().map(ExtensionContext::getDisplayName).orElse("-") + "|root=" + c.getRoot().getDisplayName();
+        }
+      }
+
+      class All implements BeforeAllCallback, AfterAllCallback, TestInstancePreConstructCallback, TestInstancePostProcessor, TestInstancePreDestroyCallback, BeforeEachCallback, AfterEachCallback, BeforeTestExecutionCallback, AfterTestExecutionCallback, ExecutionCondition, TestExecutionExceptionHandler, LifecycleMethodExecutionExceptionHandler, TestWatcher {
+        final String n;
+        String c(ExtensionContext c) { return n.equals("A") ? Log.c(c) : c.getDisplayName(); }
+        All(String n) { this.n = n; Log.say(n + " made"); }
+        public void beforeAll(ExtensionContext c) { Log.say(n + " beforeAll " + c(c)); }
+        public void afterAll(ExtensionContext c) { Log.say(n + " afterAll " + c(c)); }
+        public void preConstructTestInstance(TestInstanceFactoryContext f, ExtensionContext c) { Log.say(n + " preConstruct " + f.getTestClass().getSimpleName() + " " + f.getOuterInstance().isPresent() + " " + c(c)); }
+        public void postProcessTestInstance(Object i, ExtensionContext c) { Log.say(n + " postProcess " + i.getClass().getSimpleName() + " " + c(c)); }
+        public void preDestroyTestInstance(ExtensionContext c) { Log.say(n + " preDestroy " + c(c)); }
+        public void beforeEach(ExtensionContext c) { Log.say(n + " beforeEach " + c(c)); }
+        public void afterEach(ExtensionContext c) { Log.say(n + " afterEach " + c(c)); }
+        public void beforeTestExecution(ExtensionContext c) { Log.say(n + " beforeTestExecution " + c(c)); }
+        public void afterTestExecution(ExtensionContext c) { Log.say(n + " afterTestExecution " + c(c)); }
+        public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext c) { Log.say(n + " condition " + c(c)); return ConditionEvaluationResult.enabled("yes"); }
+        public void handleTestExecutionException(ExtensionContext c, Throwable t) throws Throwable { Log.say(n + " handleTest " + t + " " + c(c)); throw t; }
+        public void handleBeforeAllMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { Log.say(n + " handleBeforeAll " + t); throw t; }
+        public void handleBeforeEachMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { Log.say(n + " handleBeforeEach " + t); throw t; }
+        public void handleAfterEachMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { Log.say(n + " handleAfterEach " + t); throw t; }
+        public void handleAfterAllMethodExecutionException(ExtensionContext c, Throwable t) throws Throwable { Log.say(n + " handleAfterAll " + t); throw t; }
+        public void testDisabled(ExtensionContext c, Optional<String> r) { Log.say(n + " testDisabled " + r + " " + c(c)); }
+        public void testSuccessful(ExtensionContext c) { Log.say(n + " testSuccessful " + c(c)); }
+        public void testAborted(ExtensionContext c, Throwable t) { Log.say(n + " testAborted " + t + " " + c(c)); }
+        public void testFailed(ExtensionContext c, Throwable t) { Log.say(n + " testFailed " + t + " " + c(c)); }
+      }
+      class A extends All { A() { super("A"); } }
+      class B extends All { B() { super("B"); } }
+      class C extends All { C() { super("C"); } }
+      class D extends All { D() { super("D"); } }
+      class E extends All { E() { super("E"); } }
+      class F extends All { F() { super("F"); } }
+
+      @ExtendWith(C.class)
+      @Retention(RetentionPolicy.RUNTIME) @interface Composed { }
+
+      @ExtendWith(D.class)
+      interface Face { @BeforeEach default void faceBefore() { Log.say("faceBefore"); } }
+
+      @ExtendWith({A.class, B.class})
+      class Base {
+        @BeforeAll static void baseAll() { Log.say("@BeforeAll base"); }
+        @AfterAll static void baseAfterAll() { Log.say("@AfterAll base"); }
+        @BeforeEach void baseEach() { Log.say("@BeforeEach base"); }
+        @AfterEach void baseAfterEach() { Log.say("@AfterEach base"); }
+      }
+
+      @TestMethodOrder(MethodOrderer.MethodName.class)
+      @Composed
+      @ExtendWith(A.class)
+      class OrderTest extends Base implements Face {
+        OrderTest() { Log.say("OrderTest()"); }
+        @BeforeAll static void all() { Log.say("@BeforeAll"); }
+        @AfterAll static void afterAll() { Log.say("@AfterAll"); }
+        @BeforeEach void each() { Log.say("@BeforeEach"); }
+        @AfterEach void afterEach() { Log.say("@AfterEach"); }
+        @Test @ExtendWith(E.class) @Tag("t") void a1() { Log.say("a1"); }
+        @Test @DisplayName("shown") void a2() { Log.say("a2"); throw new IllegalStateException("a2 failed"); }
+        @Test void a3() { Log.say("a3"); Assumptions.assumeTrue(false, "no"); }
+        @Test @Disabled("off") void a4() { }
+        @Nested @ExtendWith(F.class) class In {
+          In() { Log.say("In()"); }
+          @BeforeEach void inEach() { Log.say("@BeforeEach in"); }
+          @Test void n1() { Log.say("n1"); }
+        }
+      }
+    stdout: |2
+        A made
+        B made
+        D made
+        C made
+        A condition OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B condition OrderTest
+        D condition OrderTest
+        C condition OrderTest
+      Running x.OrderTest
+        A beforeAll OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B beforeAll OrderTest
+        D beforeAll OrderTest
+        C beforeAll OrderTest
+        @BeforeAll base
+        @BeforeAll
+        E made
+        A preConstruct OrderTest false OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B preConstruct OrderTest false OrderTest
+        D preConstruct OrderTest false OrderTest
+        C preConstruct OrderTest false OrderTest
+        E preConstruct OrderTest false OrderTest
+        OrderTest()
+        A postProcess OrderTest OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B postProcess OrderTest OrderTest
+        D postProcess OrderTest OrderTest
+        C postProcess OrderTest OrderTest
+        E postProcess OrderTest OrderTest
+        A condition a1()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a1()]|class=OrderTest|method=a1|instance=OrderTest|instances=1|life=PER_METHOD|el=a1|ex=-|mode=SAME_THREAD|tags=[t]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B condition a1()
+        D condition a1()
+        C condition a1()
+        E condition a1()
+        A beforeEach a1()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a1()]|class=OrderTest|method=a1|instance=OrderTest|instances=1|life=PER_METHOD|el=a1|ex=-|mode=SAME_THREAD|tags=[t]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B beforeEach a1()
+        D beforeEach a1()
+        C beforeEach a1()
+        E beforeEach a1()
+        @BeforeEach base
+        faceBefore
+        @BeforeEach
+        A beforeTestExecution a1()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a1()]|class=OrderTest|method=a1|instance=OrderTest|instances=1|life=PER_METHOD|el=a1|ex=-|mode=SAME_THREAD|tags=[t]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B beforeTestExecution a1()
+        D beforeTestExecution a1()
+        C beforeTestExecution a1()
+        E beforeTestExecution a1()
+        a1
+        E afterTestExecution a1()
+        C afterTestExecution a1()
+        D afterTestExecution a1()
+        B afterTestExecution a1()
+        A afterTestExecution a1()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a1()]|class=OrderTest|method=a1|instance=OrderTest|instances=1|life=PER_METHOD|el=a1|ex=-|mode=SAME_THREAD|tags=[t]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        @AfterEach
+        @AfterEach base
+        E afterEach a1()
+        C afterEach a1()
+        D afterEach a1()
+        B afterEach a1()
+        A afterEach a1()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a1()]|class=OrderTest|method=a1|instance=OrderTest|instances=1|life=PER_METHOD|el=a1|ex=-|mode=SAME_THREAD|tags=[t]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        E preDestroy a1()
+        C preDestroy a1()
+        D preDestroy a1()
+        B preDestroy a1()
+        A preDestroy a1()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a1()]|class=OrderTest|method=a1|instance=OrderTest|instances=1|life=PER_METHOD|el=a1|ex=-|mode=SAME_THREAD|tags=[t]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        E testSuccessful a1()
+        C testSuccessful a1()
+        D testSuccessful a1()
+        B testSuccessful a1()
+        A testSuccessful a1()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a1()]|class=OrderTest|method=a1|instance=OrderTest|instances=1|life=PER_METHOD|el=a1|ex=-|mode=SAME_THREAD|tags=[t]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        A preConstruct OrderTest false OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B preConstruct OrderTest false OrderTest
+        D preConstruct OrderTest false OrderTest
+        C preConstruct OrderTest false OrderTest
+        OrderTest()
+        A postProcess OrderTest OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B postProcess OrderTest OrderTest
+        D postProcess OrderTest OrderTest
+        C postProcess OrderTest OrderTest
+        A condition shown|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a2()]|class=OrderTest|method=a2|instance=OrderTest|instances=1|life=PER_METHOD|el=a2|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B condition shown
+        D condition shown
+        C condition shown
+        A beforeEach shown|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a2()]|class=OrderTest|method=a2|instance=OrderTest|instances=1|life=PER_METHOD|el=a2|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B beforeEach shown
+        D beforeEach shown
+        C beforeEach shown
+        @BeforeEach base
+        faceBefore
+        @BeforeEach
+        A beforeTestExecution shown|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a2()]|class=OrderTest|method=a2|instance=OrderTest|instances=1|life=PER_METHOD|el=a2|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B beforeTestExecution shown
+        D beforeTestExecution shown
+        C beforeTestExecution shown
+        a2
+        C handleTest java.lang.IllegalStateException: a2 failed shown
+        D handleTest java.lang.IllegalStateException: a2 failed shown
+        B handleTest java.lang.IllegalStateException: a2 failed shown
+        A handleTest java.lang.IllegalStateException: a2 failed shown|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a2()]|class=OrderTest|method=a2|instance=OrderTest|instances=1|life=PER_METHOD|el=a2|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        C afterTestExecution shown
+        D afterTestExecution shown
+        B afterTestExecution shown
+        A afterTestExecution shown|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a2()]|class=OrderTest|method=a2|instance=OrderTest|instances=1|life=PER_METHOD|el=a2|ex=java.lang.IllegalStateException: a2 failed|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        @AfterEach
+        @AfterEach base
+        C afterEach shown
+        D afterEach shown
+        B afterEach shown
+        A afterEach shown|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a2()]|class=OrderTest|method=a2|instance=OrderTest|instances=1|life=PER_METHOD|el=a2|ex=java.lang.IllegalStateException: a2 failed|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        C preDestroy shown
+        D preDestroy shown
+        B preDestroy shown
+        A preDestroy shown|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a2()]|class=OrderTest|method=a2|instance=OrderTest|instances=1|life=PER_METHOD|el=a2|ex=java.lang.IllegalStateException: a2 failed|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        C testFailed java.lang.IllegalStateException: a2 failed shown
+        D testFailed java.lang.IllegalStateException: a2 failed shown
+        B testFailed java.lang.IllegalStateException: a2 failed shown
+        A testFailed java.lang.IllegalStateException: a2 failed shown|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a2()]|class=OrderTest|method=a2|instance=OrderTest|instances=1|life=PER_METHOD|el=a2|ex=java.lang.IllegalStateException: a2 failed|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        A preConstruct OrderTest false OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B preConstruct OrderTest false OrderTest
+        D preConstruct OrderTest false OrderTest
+        C preConstruct OrderTest false OrderTest
+        OrderTest()
+        A postProcess OrderTest OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B postProcess OrderTest OrderTest
+        D postProcess OrderTest OrderTest
+        C postProcess OrderTest OrderTest
+        A condition a3()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a3()]|class=OrderTest|method=a3|instance=OrderTest|instances=1|life=PER_METHOD|el=a3|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B condition a3()
+        D condition a3()
+        C condition a3()
+        A beforeEach a3()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a3()]|class=OrderTest|method=a3|instance=OrderTest|instances=1|life=PER_METHOD|el=a3|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B beforeEach a3()
+        D beforeEach a3()
+        C beforeEach a3()
+        @BeforeEach base
+        faceBefore
+        @BeforeEach
+        A beforeTestExecution a3()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a3()]|class=OrderTest|method=a3|instance=OrderTest|instances=1|life=PER_METHOD|el=a3|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B beforeTestExecution a3()
+        D beforeTestExecution a3()
+        C beforeTestExecution a3()
+        a3
+        C handleTest org.opentest4j.TestAbortedException: Assumption failed: no a3()
+        D handleTest org.opentest4j.TestAbortedException: Assumption failed: no a3()
+        B handleTest org.opentest4j.TestAbortedException: Assumption failed: no a3()
+        A handleTest org.opentest4j.TestAbortedException: Assumption failed: no a3()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a3()]|class=OrderTest|method=a3|instance=OrderTest|instances=1|life=PER_METHOD|el=a3|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        C afterTestExecution a3()
+        D afterTestExecution a3()
+        B afterTestExecution a3()
+        A afterTestExecution a3()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a3()]|class=OrderTest|method=a3|instance=OrderTest|instances=1|life=PER_METHOD|el=a3|ex=org.opentest4j.TestAbortedException: Assumption failed: no|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        @AfterEach
+        @AfterEach base
+        C afterEach a3()
+        D afterEach a3()
+        B afterEach a3()
+        A afterEach a3()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a3()]|class=OrderTest|method=a3|instance=OrderTest|instances=1|life=PER_METHOD|el=a3|ex=org.opentest4j.TestAbortedException: Assumption failed: no|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        C preDestroy a3()
+        D preDestroy a3()
+        B preDestroy a3()
+        A preDestroy a3()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a3()]|class=OrderTest|method=a3|instance=OrderTest|instances=1|life=PER_METHOD|el=a3|ex=org.opentest4j.TestAbortedException: Assumption failed: no|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        C testAborted org.opentest4j.TestAbortedException: Assumption failed: no a3()
+        D testAborted org.opentest4j.TestAbortedException: Assumption failed: no a3()
+        B testAborted org.opentest4j.TestAbortedException: Assumption failed: no a3()
+        A testAborted org.opentest4j.TestAbortedException: Assumption failed: no a3()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a3()]|class=OrderTest|method=a3|instance=OrderTest|instances=1|life=PER_METHOD|el=a3|ex=org.opentest4j.TestAbortedException: Assumption failed: no|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        A preConstruct OrderTest false OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B preConstruct OrderTest false OrderTest
+        D preConstruct OrderTest false OrderTest
+        C preConstruct OrderTest false OrderTest
+        OrderTest()
+        A postProcess OrderTest OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B postProcess OrderTest OrderTest
+        D postProcess OrderTest OrderTest
+        C postProcess OrderTest OrderTest
+        C preDestroy a4()
+        D preDestroy a4()
+        B preDestroy a4()
+        A preDestroy a4()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a4()]|class=OrderTest|method=a4|instance=OrderTest|instances=1|life=PER_METHOD|el=a4|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        A testDisabled Optional[off] a4()|[engine:junit-jupiter]/[class:x.OrderTest]/[method:a4()]|class=OrderTest|method=a4|instance=OrderTest|instances=1|life=PER_METHOD|el=a4|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=OrderTest|root=JUnit Jupiter
+        B testDisabled Optional[off] a4()
+        D testDisabled Optional[off] a4()
+        C testDisabled Optional[off] a4()
+        F made
+        A condition In|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]|class=In|method=-|instance=-|instances=-|life=PER_METHOD|el=In|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=OrderTest|root=JUnit Jupiter
+        B condition In
+        D condition In
+        C condition In
+        F condition In
+      Running x.OrderTest$In
+        A beforeAll In|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]|class=In|method=-|instance=-|instances=-|life=PER_METHOD|el=In|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=OrderTest|root=JUnit Jupiter
+        B beforeAll In
+        D beforeAll In
+        C beforeAll In
+        F beforeAll In
+        A preConstruct OrderTest false OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B preConstruct OrderTest false OrderTest
+        D preConstruct OrderTest false OrderTest
+        C preConstruct OrderTest false OrderTest
+        OrderTest()
+        A postProcess OrderTest OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+        B postProcess OrderTest OrderTest
+        D postProcess OrderTest OrderTest
+        C postProcess OrderTest OrderTest
+        A preConstruct In true In|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]|class=In|method=-|instance=-|instances=-|life=PER_METHOD|el=In|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=OrderTest|root=JUnit Jupiter
+        B preConstruct In true In
+        D preConstruct In true In
+        C preConstruct In true In
+        F preConstruct In true In
+        In()
+        A postProcess In In|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]|class=In|method=-|instance=-|instances=-|life=PER_METHOD|el=In|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=OrderTest|root=JUnit Jupiter
+        B postProcess In In
+        D postProcess In In
+        C postProcess In In
+        F postProcess In In
+        A condition n1()|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]/[method:n1()]|class=In|method=n1|instance=In|instances=2|life=PER_METHOD|el=n1|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=In|root=JUnit Jupiter
+        B condition n1()
+        D condition n1()
+        C condition n1()
+        F condition n1()
+        A beforeEach n1()|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]/[method:n1()]|class=In|method=n1|instance=In|instances=2|life=PER_METHOD|el=n1|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=In|root=JUnit Jupiter
+        B beforeEach n1()
+        D beforeEach n1()
+        C beforeEach n1()
+        F beforeEach n1()
+        @BeforeEach base
+        faceBefore
+        @BeforeEach
+        @BeforeEach in
+        A beforeTestExecution n1()|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]/[method:n1()]|class=In|method=n1|instance=In|instances=2|life=PER_METHOD|el=n1|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=In|root=JUnit Jupiter
+        B beforeTestExecution n1()
+        D beforeTestExecution n1()
+        C beforeTestExecution n1()
+        F beforeTestExecution n1()
+        n1
+        F afterTestExecution n1()
+        C afterTestExecution n1()
+        D afterTestExecution n1()
+        B afterTestExecution n1()
+        A afterTestExecution n1()|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]/[method:n1()]|class=In|method=n1|instance=In|instances=2|life=PER_METHOD|el=n1|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=In|root=JUnit Jupiter
+        @AfterEach
+        @AfterEach base
+        F afterEach n1()
+        C afterEach n1()
+        D afterEach n1()
+        B afterEach n1()
+        A afterEach n1()|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]/[method:n1()]|class=In|method=n1|instance=In|instances=2|life=PER_METHOD|el=n1|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=In|root=JUnit Jupiter
+        F preDestroy n1()
+        C preDestroy n1()
+        D preDestroy n1()
+        B preDestroy n1()
+        A preDestroy n1()|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]/[method:n1()]|class=In|method=n1|instance=In|instances=2|life=PER_METHOD|el=n1|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=In|root=JUnit Jupiter
+        F testSuccessful n1()
+        C testSuccessful n1()
+        D testSuccessful n1()
+        B testSuccessful n1()
+        A testSuccessful n1()|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]/[method:n1()]|class=In|method=n1|instance=In|instances=2|life=PER_METHOD|el=n1|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=In|root=JUnit Jupiter
+        F afterAll In
+        C afterAll In
+        D afterAll In
+        B afterAll In
+        A afterAll In|[engine:junit-jupiter]/[class:x.OrderTest]/[nested-class:In]|class=In|method=-|instance=-|instances=-|life=PER_METHOD|el=In|ex=-|mode=SAME_THREAD|tags=[]|enc=1|parent=OrderTest|root=JUnit Jupiter
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.OrderTest$In
+        @AfterAll
+        @AfterAll base
+        C afterAll OrderTest
+        D afterAll OrderTest
+        B afterAll OrderTest
+        A afterAll OrderTest|[engine:junit-jupiter]/[class:x.OrderTest]|class=OrderTest|method=-|instance=-|instances=-|life=PER_METHOD|el=OrderTest|ex=-|mode=SAME_THREAD|tags=[]|enc=0|parent=JUnit Jupiter|root=JUnit Jupiter
+      Tests run: 4, Failures: 0, Errors: 1, Skipped: 2 <<< FAILURE! -- in x.OrderTest
+      x.OrderTest.a2 -- shown <<< ERROR!
+      java.lang.IllegalStateException: a2 failed
+      	at x.OrderTest.a2(OrderTest.java:74)
+      Running x.Around
+        @BeforeAll
+        @BeforeEach
+        t
+        @AfterEach
+        @AfterAll
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.Around
+      Running x.F1
+        P1 beforeAll ex=-
+        BA beforeAll ex=-
+        P3 afterAll ex=java.lang.IllegalStateException: BA beforeAll
+        BA afterAll ex=java.lang.IllegalStateException: BA beforeAll
+        P1 afterAll ex=java.lang.IllegalStateException: BA beforeAll
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.F1
+      x.F1 <<< ERROR!
+      java.lang.IllegalStateException: BA beforeAll
+      	at x.Plain.go(Say.java:13)
+      Running x.F2
+        P1 beforeAll ex=-
+        BE beforeAll ex=-
+        P3 beforeAll ex=-
+        @BeforeAll
+        P1 postProcess ex=-
+        BE postProcess ex=-
+        P3 postProcess ex=-
+        P1 beforeEach ex=-
+        BE beforeEach ex=-
+        P3 afterEach ex=java.lang.IllegalStateException: BE beforeEach
+        BE afterEach ex=java.lang.IllegalStateException: BE beforeEach
+        P1 afterEach ex=java.lang.IllegalStateException: BE beforeEach
+        P3 preDestroy ex=java.lang.IllegalStateException: BE beforeEach
+        BE preDestroy ex=java.lang.IllegalStateException: BE beforeEach
+        P1 preDestroy ex=java.lang.IllegalStateException: BE beforeEach
+        @AfterAll
+        P3 afterAll ex=-
+        BE afterAll ex=-
+        P1 afterAll ex=-
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.F2
+      x.F2.t <<< ERROR!
+      java.lang.IllegalStateException: BE beforeEach
+      	at x.Plain.go(Say.java:13)
+      Running x.F3
+        P1 beforeAll ex=-
+        BX beforeAll ex=-
+        P3 beforeAll ex=-
+        @BeforeAll
+        P1 postProcess ex=-
+        BX postProcess ex=-
+        P3 postProcess ex=-
+        P1 beforeEach ex=-
+        BX beforeEach ex=-
+        P3 beforeEach ex=-
+        @BeforeEach
+        P1 beforeExec ex=-
+        BX beforeExec ex=-
+        P3 afterExec ex=java.lang.IllegalStateException: BX beforeExec
+        BX afterExec ex=java.lang.IllegalStateException: BX beforeExec
+        P1 afterExec ex=java.lang.IllegalStateException: BX beforeExec
+        @AfterEach
+        P3 afterEach ex=java.lang.IllegalStateException: BX beforeExec
+        BX afterEach ex=java.lang.IllegalStateException: BX beforeExec
+        P1 afterEach ex=java.lang.IllegalStateException: BX beforeExec
+        P3 preDestroy ex=java.lang.IllegalStateException: BX beforeExec
+        BX preDestroy ex=java.lang.IllegalStateException: BX beforeExec
+        P1 preDestroy ex=java.lang.IllegalStateException: BX beforeExec
+        @AfterAll
+        P3 afterAll ex=-
+        BX afterAll ex=-
+        P1 afterAll ex=-
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.F3
+      x.F3.t <<< ERROR!
+      java.lang.IllegalStateException: BX beforeExec
+      	at x.Plain.go(Say.java:13)
+      Running x.F4
+        P1 beforeAll ex=-
+        PP beforeAll ex=-
+        P3 beforeAll ex=-
+        @BeforeAll
+        P1 postProcess ex=-
+        PP postProcess ex=-
+        P3 preDestroy ex=java.lang.IllegalStateException: PP postProcess
+        PP preDestroy ex=java.lang.IllegalStateException: PP postProcess
+        P1 preDestroy ex=java.lang.IllegalStateException: PP postProcess
+        @AfterAll
+        P3 afterAll ex=-
+        PP afterAll ex=-
+        P1 afterAll ex=-
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.F4
+      x.F4.t <<< ERROR!
+      java.lang.IllegalStateException: PP postProcess
+      	at x.Plain.go(Say.java:13)
+      Running x.F5
+        P1 beforeAll ex=-
+        AX beforeAll ex=-
+        P3 beforeAll ex=-
+        @BeforeAll
+        P1 postProcess ex=-
+        AX postProcess ex=-
+        P3 postProcess ex=-
+        P1 beforeEach ex=-
+        AX beforeEach ex=-
+        P3 beforeEach ex=-
+        @BeforeEach
+        P1 beforeExec ex=-
+        AX beforeExec ex=-
+        P3 beforeExec ex=-
+        t
+        P3 afterExec ex=-
+        AX afterExec ex=-
+        P1 afterExec ex=java.lang.IllegalStateException: AX afterExec
+        @AfterEach
+        P3 afterEach ex=java.lang.IllegalStateException: AX afterExec
+        AX afterEach ex=java.lang.IllegalStateException: AX afterExec
+        P1 afterEach ex=java.lang.IllegalStateException: AX afterExec
+        P3 preDestroy ex=java.lang.IllegalStateException: AX afterExec
+        AX preDestroy ex=java.lang.IllegalStateException: AX afterExec
+        P1 preDestroy ex=java.lang.IllegalStateException: AX afterExec
+        @AfterAll
+        P3 afterAll ex=-
+        AX afterAll ex=-
+        P1 afterAll ex=-
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.F5
+      x.F5.t <<< ERROR!
+      java.lang.IllegalStateException: AX afterExec
+      	at x.Plain.go(Say.java:13)
+      Running x.F6
+        P1 beforeAll ex=-
+        AE beforeAll ex=-
+        P3 beforeAll ex=-
+        @BeforeAll
+        P1 postProcess ex=-
+        AE postProcess ex=-
+        P3 postProcess ex=-
+        P1 beforeEach ex=-
+        AE beforeEach ex=-
+        P3 beforeEach ex=-
+        @BeforeEach
+        P1 beforeExec ex=-
+        AE beforeExec ex=-
+        P3 beforeExec ex=-
+        t
+        P3 afterExec ex=-
+        AE afterExec ex=-
+        P1 afterExec ex=-
+        @AfterEach
+        P3 afterEach ex=-
+        AE afterEach ex=-
+        P1 afterEach ex=java.lang.IllegalStateException: AE afterEach
+        P3 preDestroy ex=java.lang.IllegalStateException: AE afterEach
+        AE preDestroy ex=java.lang.IllegalStateException: AE afterEach
+        P1 preDestroy ex=java.lang.IllegalStateException: AE afterEach
+        @AfterAll
+        P3 afterAll ex=-
+        AE afterAll ex=-
+        P1 afterAll ex=-
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.F6
+      x.F6.t <<< ERROR!
+      java.lang.IllegalStateException: AE afterEach
+      	at x.Plain.go(Say.java:13)
+      Running x.F7
+        P1 beforeAll ex=-
+        AA beforeAll ex=-
+        P3 beforeAll ex=-
+        @BeforeAll
+        P1 postProcess ex=-
+        AA postProcess ex=-
+        P3 postProcess ex=-
+        P1 beforeEach ex=-
+        AA beforeEach ex=-
+        P3 beforeEach ex=-
+        @BeforeEach
+        P1 beforeExec ex=-
+        AA beforeExec ex=-
+        P3 beforeExec ex=-
+        t
+        P3 afterExec ex=-
+        AA afterExec ex=-
+        P1 afterExec ex=-
+        @AfterEach
+        P3 afterEach ex=-
+        AA afterEach ex=-
+        P1 afterEach ex=-
+        P3 preDestroy ex=-
+        AA preDestroy ex=-
+        P1 preDestroy ex=-
+        @AfterAll
+        P3 afterAll ex=-
+        AA afterAll ex=-
+        P1 afterAll ex=java.lang.IllegalStateException: AA afterAll
+      Tests run: 2, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.F7
+      x.F7 <<< ERROR!
+      java.lang.IllegalStateException: AA afterAll
+      	at x.Plain.go(Say.java:13)
+      Running x.F8
+        P1 beforeAll ex=-
+        PD beforeAll ex=-
+        P3 beforeAll ex=-
+        @BeforeAll
+        P1 postProcess ex=-
+        PD postProcess ex=-
+        P3 postProcess ex=-
+        P1 beforeEach ex=-
+        PD beforeEach ex=-
+        P3 beforeEach ex=-
+        @BeforeEach
+        P1 beforeExec ex=-
+        PD beforeExec ex=-
+        P3 beforeExec ex=-
+        t
+        P3 afterExec ex=-
+        PD afterExec ex=-
+        P1 afterExec ex=-
+        @AfterEach
+        P3 afterEach ex=-
+        PD afterEach ex=-
+        P1 afterEach ex=-
+        P3 preDestroy ex=-
+        PD preDestroy ex=-
+        P1 preDestroy ex=java.lang.IllegalStateException: PD preDestroy
+        @AfterAll
+        P3 afterAll ex=-
+        PD afterAll ex=-
+        P1 afterAll ex=-
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.F8
+      x.F8.t <<< ERROR!
+      java.lang.IllegalStateException: PD preDestroy
+      	at x.Plain.go(Say.java:13)
+      Running x.F9
+        P1 beforeAll ex=-
+        AAA beforeAll ex=-
+        P3 beforeAll ex=-
+        @BeforeAll
+        P1 postProcess ex=-
+        AAA postProcess ex=-
+        P3 postProcess ex=-
+        P1 beforeEach ex=-
+        AAA beforeEach ex=-
+        P3 beforeEach ex=-
+        @BeforeEach
+        P1 beforeExec ex=-
+        AAA beforeExec ex=-
+        P3 beforeExec ex=-
+        t
+        P3 afterExec ex=java.lang.IllegalStateException: t
+        AAA afterExec ex=java.lang.IllegalStateException: t
+        P1 afterExec ex=java.lang.IllegalStateException: t
+        @AfterEach
+        P3 afterEach ex=java.lang.IllegalStateException: t
+        AAA afterEach ex=java.lang.IllegalStateException: t
+        P1 afterEach ex=java.lang.IllegalStateException: t
+        P3 preDestroy ex=java.lang.IllegalStateException: t
+        AAA preDestroy ex=java.lang.IllegalStateException: t
+        P1 preDestroy ex=java.lang.IllegalStateException: t
+        @AfterAll
+        P3 afterAll ex=-
+        AAA afterAll ex=-
+        P1 afterAll ex=java.lang.IllegalStateException: AAA afterAll
+      Tests run: 2, Failures: 0, Errors: 2, Skipped: 0 <<< FAILURE! -- in x.F9
+      x.F9.t <<< ERROR!
+      java.lang.IllegalStateException: t
+      	at x.F9.t(Say.java:50)
+      x.F9 <<< ERROR!
+      java.lang.IllegalStateException: AAA afterAll
+      	at x.Plain.go(Say.java:13)
+      Running x.G1
+        P1 beforeAll ex=-
+        P1 postProcess ex=-
+        P1 beforeEach ex=-
+        @BeforeEach
+        @AfterEach
+        P1 afterEach ex=java.lang.IllegalStateException: b
+        P1 preDestroy ex=java.lang.IllegalStateException: b
+        P1 afterAll ex=-
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.G1
+      x.G1.t <<< ERROR!
+      java.lang.IllegalStateException: b
+      	at x.G1.b(Say.java:51)
+      Running x.G2
+        P1 beforeAll ex=-
+        @BeforeAll
+        @AfterAll
+        P1 afterAll ex=java.lang.IllegalStateException: b
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.G2
+      x.G2 <<< ERROR!
+      java.lang.IllegalStateException: b
+      	at x.G2.b(Say.java:52)
+      Running x.G3
+        P1 beforeAll ex=-
+        G3()
+        P1 afterAll ex=-
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.G3
+      x.G3.t <<< ERROR!
+      java.lang.IllegalStateException: made
+      	at x.G3.<init>(Say.java:53)
+      Running x.G4
+        G4()
+        P1 postProcess ex=-
+        P1 beforeAll ex=-
+        @BeforeAll
+        P1 beforeEach ex=-
+        @BeforeEach
+        P1 beforeExec ex=-
+        t
+        P1 afterExec ex=-
+        @AfterEach
+        P1 afterEach ex=-
+        P1 beforeEach ex=-
+        @BeforeEach
+        P1 beforeExec ex=-
+        u
+        P1 afterExec ex=-
+        @AfterEach
+        P1 afterEach ex=-
+        @AfterAll
+        P1 afterAll ex=-
+        P1 preDestroy ex=-
+      Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in x.G4
+      Running x.G5
+        G5()
+        P1 postProcess ex=-
+        PP postProcess ex=-
+        PP preDestroy ex=java.lang.IllegalStateException: PP postProcess
+        P1 preDestroy ex=java.lang.IllegalStateException: PP postProcess
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.G5
+      x.G5 <<< ERROR!
+      java.lang.IllegalStateException: PP postProcess
+      	at x.Plain.go(Say.java:13)
+      Running x.G6
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 1 -- in x.G6
+      Running x.G7
+        P1 beforeAll ex=-
+        P1 postProcess ex=-
+        P1 beforeEach ex=-
+        P1 beforeExec ex=-
+        f
+        d1
+        d2
+        P1 afterExec ex=-
+        P1 afterEach ex=-
+        P1 preDestroy ex=-
+        P1 postProcess ex=-
+        P1 beforeEach ex=-
+        P1 beforeExec ex=-
+        p1
+        P1 afterExec ex=-
+        P1 afterEach ex=-
+        P1 preDestroy ex=-
+        P1 postProcess ex=-
+        P1 beforeEach ex=-
+        P1 beforeExec ex=-
+        p2
+        P1 afterExec ex=-
+        P1 afterEach ex=-
+        P1 preDestroy ex=-
+        P1 postProcess ex=-
+        P1 beforeEach ex=-
+        P1 beforeExec ex=-
+        r
+        P1 afterExec ex=-
+        P1 afterEach ex=-
+        P1 preDestroy ex=-
+        P1 postProcess ex=-
+        P1 beforeEach ex=-
+        P1 beforeExec ex=-
+        r
+        P1 afterExec ex=-
+        P1 afterEach ex=-
+        P1 preDestroy ex=-
+        P1 afterAll ex=-
+      Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 -- in x.G7
+        even? C1 instance false method false ex Optional.empty
+        after C1
+      Running x.C1
+        C1()
+        even? even() instance true method true ex Optional.empty
+        after even()
+        even
+        W2 successful even()
+        W successful even()
+        C1()
+        even? odd() instance true method true ex Optional.empty
+        W disabled odd() Optional[odd one]
+        W2 disabled odd() Optional[odd one]
+        even? oddParams(int) instance false method true ex Optional.empty
+        W disabled oddParams(int) Optional[odd one]
+        W2 disabled oddParams(int) Optional[odd one]
+        C1()
+        W disabled off() Optional[void x.C1.off() is @Disabled]
+        W2 disabled off() Optional[void x.C1.off() is @Disabled]
+        C1()
+        W disabled offWhy() Optional[why]
+        W2 disabled offWhy() Optional[why]
+        even? repeat() instance false method true ex Optional.empty
+        after repeat()
+        C1()
+        even? repetition 1 of 2 instance true method true ex Optional.empty
+        after repetition 1 of 2
+        r
+        W2 successful repetition 1 of 2
+        W successful repetition 1 of 2
+        C1()
+        even? repetition 2 of 2 instance true method true ex Optional.empty
+        after repetition 2 of 2
+        r
+        W2 successful repetition 2 of 2
+        W successful repetition 2 of 2
+        C1()
+        even? zAbort() instance true method true ex Optional.empty
+        after zAbort()
+        W2 aborted zAbort() org.opentest4j.TestAbortedException: Assumption failed: not here
+        W aborted zAbort() org.opentest4j.TestAbortedException: Assumption failed: not here
+        C1()
+        even? zFail() instance true method true ex Optional.empty
+        after zFail()
+        W2 failed zFail() java.lang.IllegalStateException: zFail Optional[java.lang.IllegalStateException: zFail]
+        W failed zFail() java.lang.IllegalStateException: zFail Optional[java.lang.IllegalStateException: zFail]
+      Tests run: 9, Failures: 0, Errors: 1, Skipped: 5 <<< FAILURE! -- in x.C1
+      x.C1.zFail <<< ERROR!
+      java.lang.IllegalStateException: zFail
+      	at x.C1.zFail(Cn.java:75)
+        off C2
+      Running x.C2
+      Tests run: 3, Failures: 0, Errors: 0, Skipped: 3 -- in x.C2
+      Running x.C3
+        W disabled a() Optional[<unknown>]
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 1 -- in x.C3
+        after C4
+      Running x.C4
+        W failed a() org.junit.jupiter.engine.execution.ConditionEvaluationException: Failed to evaluate condition [x.Cn$Throws]: cannot say Optional.empty
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.C4
+      x.C4.a <<< ERROR!
+      org.junit.jupiter.engine.execution.ConditionEvaluationException: Failed to evaluate condition [x.Cn$Throws]: cannot say
+      Caused by: java.lang.IllegalStateException: cannot say
+      	at x.Cn$Throws.evaluateExecutionCondition(Cn.java:37)
+      Running x.C5
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.C5
+      x.C5 <<< ERROR!
+      org.junit.jupiter.engine.execution.ConditionEvaluationException: Failed to evaluate condition [x.Cn$ThrowsAll]: cannot say
+      Caused by: java.lang.IllegalStateException: cannot say
+      	at x.Cn$ThrowsAll.evaluateExecutionCondition(Cn.java:40)
+      Running x.C6
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.C6
+      x.C6 <<< ERROR!
+      java.lang.NullPointerException
+      Running x.C7
+        Swallow java.lang.IllegalStateException: swallowed
+        @AfterEach
+        W successful a()
+        Swallow java.lang.IllegalStateException: other
+        H1 java.lang.IllegalArgumentException: another
+        @AfterEach
+        W failed b() java.lang.IllegalArgumentException: another Optional[java.lang.IllegalArgumentException: another]
+        Swallow java.lang.AssertionError: an error
+        @AfterEach
+        W successful c()
+      Tests run: 3, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.C7
+      x.C7.b <<< ERROR!
+      java.lang.IllegalArgumentException: another
+      	at x.Cn$Swallow.handleTestExecutionException(Cn.java:51)
+      Caused by: java.lang.IllegalStateException: other
+      	at x.C7.b(Cn.java:96)
+      Running x.C8
+        @BeforeAll
+        L2 beforeAll java.lang.IllegalStateException: swallow ba ex=Optional.empty
+        L beforeEach
+        L beforeEach
+        @BeforeEach
+        L2 beforeEach java.lang.IllegalStateException: swallow be ex=Optional.empty
+        a
+        @AfterEach
+        L2 afterEach java.lang.IllegalStateException: ae ex=Optional.empty
+        L afterEach java.lang.IllegalStateException: ae ex=Optional.empty
+        L afterEach ex=Optional[java.lang.IllegalStateException: ae]
+        L afterEach ex=Optional[java.lang.IllegalStateException: ae]
+        @AfterAll
+        L2 afterAll java.lang.IllegalStateException: aa ex=Optional.empty
+        L afterAll java.lang.IllegalStateException: aa ex=Optional.empty
+        L afterAll ex=Optional[java.lang.IllegalStateException: aa]
+        L afterAll ex=Optional[java.lang.IllegalStateException: aa]
+      Tests run: 2, Failures: 0, Errors: 2, Skipped: 0 <<< FAILURE! -- in x.C8
+      x.C8.a <<< ERROR!
+      java.lang.IllegalStateException: ae
+      	at x.C8.ae(Cn.java:103)
+      x.C8 <<< ERROR!
+      java.lang.IllegalStateException: aa
+      	at x.C8.aa(Cn.java:104)
+      Running x.StA
+      class sees root's from root
+      same store false
+      same root true parent true
+      class sees from class, root from root
+      removed from class, then from root
+      removed again null, then from root
+      get absent null default d
+      compute k! k!
+      compute null null null
+      computeIfAbsent k2! k2!
+      computeIfAbsent null org.junit.platform.commons.PreconditionViolationException: defaultCreator must not return null
+      computeIfAbsent of null later2
+      put null ok null computed
+      compute type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [t] is not of required type [java.lang.Integer], but was [java.lang.String]: text
+      get type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [k] is not of required type [java.lang.Integer], but was [java.lang.String]: k!
+        5 5
+      get int type ok
+      remove type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [k] is not of required type [java.lang.Integer], but was [java.lang.String]: k! null
+      compute throws java.lang.IllegalArgumentException: no bad then java.lang.IllegalArgumentException: no bad
+      compute throws java.lang.IllegalArgumentException: no bad2 then ok
+      null key org.junit.platform.commons.PreconditionViolationException: key must not be null
+      by class [] []
+      other namespace null global null
+      equal namespace 1 true order null
+      scope ok null
+        Closed[name=request] null Closed[name=request]
+      scope request ok
+        Closed[name=session] null Closed[name=session]
+      scope session ok
+      method sees from root null
+      parent's new new null
+      test a
+      afterEach
+      preDestroy
+      close method4
+      close method1 again
+      close method2
+      successful a()
+      method sees from root null
+      parent's new new null
+      test b
+      afterEach
+      preDestroy
+      close method4
+      close method1 again
+      close method2
+      successful b()
+      @AfterAll
+      afterAll
+      close resource class2
+      close class1
+      Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in x.StA
+      Running x.StB
+      class sees root's from root
+      same store false
+      same root true parent true
+      class sees from class, root from root
+      removed from class, then from root
+      removed again null, then from root
+      get absent null default d
+      compute k! k!
+      compute null null null
+      computeIfAbsent k2! k2!
+      computeIfAbsent null org.junit.platform.commons.PreconditionViolationException: defaultCreator must not return null
+      computeIfAbsent of null later2
+      put null ok null computed
+      compute type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [t] is not of required type [java.lang.Integer], but was [java.lang.String]: text
+      get type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [k] is not of required type [java.lang.Integer], but was [java.lang.String]: k!
+        5 5
+      get int type ok
+      remove type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [k] is not of required type [java.lang.Integer], but was [java.lang.String]: k! null
+      compute throws java.lang.IllegalArgumentException: no bad then java.lang.IllegalArgumentException: no bad
+      compute throws java.lang.IllegalArgumentException: no bad2 then ok
+      null key org.junit.platform.commons.PreconditionViolationException: key must not be null
+      by class [] []
+      other namespace null global null
+      equal namespace 1 true order null
+      scope ok null
+        Closed[name=request] null Closed[name=request]
+      scope request ok
+        Closed[name=session] null Closed[name=session]
+      scope session ok
+      method sees from root null
+      parent's new new null
+      test a
+      afterEach
+      preDestroy
+      close f2
+      close f1
+      close method4
+      close method1 again
+      close method2
+      failed a() org.junit.platform.commons.JUnitException: Failed to close extension context []
+      method sees from root null
+      parent's new new null
+      test b
+      afterEach
+      preDestroy
+      close f2
+      close f1
+      close method4
+      close method1 again
+      close method2
+      failed b() java.lang.AssertionError: b failed [org.junit.platform.commons.JUnitException: Failed to close extension context]
+      afterAll
+      close resource class2
+      close class1
+      Tests run: 2, Failures: 1, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.StB
+      x.StB.a <<< ERROR!
+      org.junit.platform.commons.JUnitException: Failed to close extension context
+      Caused by: java.lang.IllegalStateException: closing f2
+      	at x.St$Failing.close(St.java:17)
+      x.StB.b <<< FAILURE!
+      b failed
+      	at x.StB.b(St.java:116)
+      Running x.StC
+      class sees root's from root
+      same store false
+      same root true parent true
+      class sees from class, root from root
+      removed from class, then from root
+      removed again null, then from root
+      get absent null default d
+      compute k! k!
+      compute null null null
+      computeIfAbsent k2! k2!
+      computeIfAbsent null org.junit.platform.commons.PreconditionViolationException: defaultCreator must not return null
+      computeIfAbsent of null later2
+      put null ok null computed
+      compute type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [t] is not of required type [java.lang.Integer], but was [java.lang.String]: text
+      get type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [k] is not of required type [java.lang.Integer], but was [java.lang.String]: k!
+        5 5
+      get int type ok
+      remove type org.junit.jupiter.api.extension.ExtensionContextException: Object stored under key [k] is not of required type [java.lang.Integer], but was [java.lang.String]: k! null
+      compute throws java.lang.IllegalArgumentException: no bad then java.lang.IllegalArgumentException: no bad
+      compute throws java.lang.IllegalArgumentException: no bad2 then ok
+      null key org.junit.platform.commons.PreconditionViolationException: key must not be null
+      by class [] []
+      other namespace null global null
+      equal namespace 1 true order null
+      scope ok null
+        Closed[name=request] null Closed[name=request]
+      scope request ok
+        Closed[name=session] null Closed[name=session]
+      scope session ok
+      method sees from root null
+      parent's new new null
+      test a
+      afterEach
+      preDestroy
+      close method4
+      close method1 again
+      close method2
+      successful a()
+      afterAll
+      close g1
+      close resource class2
+      close class1
+      Tests run: 2, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.StC
+      x.StC <<< ERROR!
+      org.junit.platform.commons.JUnitException: Failed to close extension context
+      Caused by: java.lang.IllegalStateException: closing g1
+      	at x.St$Failing.close(St.java:17)
+      Running x.H1
+        supports 0 String static void x.H1.all(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H1
+        resolve 0
+        all word0
+        supports 0 String x.H1(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H1
+        resolve 0
+        H1(word0)
+        supports 0 String void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=a(String, String, TestInfo)
+        resolve 0
+        supports 1 TestInfo void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=a(String, String, TestInfo)
+        each word0 a(String, String, TestInfo)
+        supports 0 String void x.H1.a(java.lang.String,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=a(String, String, TestInfo)
+        resolve 0
+        supports 1 String void x.H1.a(java.lang.String,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=true Optional[m] ctx=a(String, String, TestInfo)
+        resolve 1
+        supports 2 TestInfo void x.H1.a(java.lang.String,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=a(String, String, TestInfo)
+        a word0word1a(String, String, TestInfo)
+        supports 0 String void x.H1.after(java.lang.String) target=Optional[H1] marked=false Optional.empty ctx=a(String, String, TestInfo)
+        resolve 0
+        after word0
+        supports 0 String x.H1(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H1
+        resolve 0
+        H1(word0)
+        supports 0 String void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=b(int)
+        resolve 0
+        supports 1 TestInfo void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=b(int)
+        each word0 b(int)
+        supports 0 int void x.H1.b(int) target=Optional[H1] marked=true Optional[] ctx=b(int)
+        resolve 0
+        supports 0 String void x.H1.after(java.lang.String) target=Optional[H1] marked=false Optional.empty ctx=b(int)
+        resolve 0
+        after word0
+        supports 0 String x.H1(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H1
+        resolve 0
+        H1(word0)
+        supports 0 String void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=c(Object)
+        resolve 0
+        supports 1 TestInfo void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=c(Object)
+        each word0 c(Object)
+        supports 0 Object void x.H1.c(java.lang.Object) target=Optional[H1] marked=false Optional.empty ctx=c(Object)
+        supports 0 String void x.H1.after(java.lang.String) target=Optional[H1] marked=false Optional.empty ctx=c(Object)
+        resolve 0
+        after word0
+        supports 0 String x.H1(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H1
+        resolve 0
+        H1(word0)
+        supports 0 String void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=d(Integer)
+        resolve 0
+        supports 1 TestInfo void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=d(Integer)
+        each word0 d(Integer)
+        supports 0 Integer void x.H1.d(java.lang.Integer) target=Optional[H1] marked=false Optional.empty ctx=d(Integer)
+        resolve 0
+        d null
+        supports 0 String void x.H1.after(java.lang.String) target=Optional[H1] marked=false Optional.empty ctx=d(Integer)
+        resolve 0
+        after word0
+        supports 0 String x.H1(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H1
+        resolve 0
+        H1(word0)
+        supports 0 String void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=e(long)
+        resolve 0
+        supports 1 TestInfo void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=e(long)
+        each word0 e(long)
+        supports 0 long void x.H1.e(long) target=Optional[H1] marked=false Optional.empty ctx=e(long)
+        resolve 0
+        supports 0 String void x.H1.after(java.lang.String) target=Optional[H1] marked=false Optional.empty ctx=e(long)
+        resolve 0
+        after word0
+        supports 0 String x.H1(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H1
+        resolve 0
+        H1(word0)
+        supports 0 String void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=f(List)
+        resolve 0
+        supports 1 TestInfo void x.H1.each(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H1] marked=false Optional.empty ctx=f(List)
+        each word0 f(List)
+        supports 0 List void x.H1.f(java.util.List) target=Optional[H1] marked=false Optional.empty ctx=f(List)
+        resolve 0
+        supports 0 String void x.H1.after(java.lang.String) target=Optional[H1] marked=false Optional.empty ctx=f(List)
+        resolve 0
+        after word0
+        supports 0 String static void x.H1.afterAll(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H1
+        resolve 0
+        afterAll word0
+      Tests run: 6, Failures: 0, Errors: 4, Skipped: 0 <<< FAILURE! -- in x.H1
+      x.H1.b <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: ParameterResolver [x.Words] resolved a value of type [java.lang.String] for parameter [int arg0] in method [void x.H1.b(int)], but a value assignment compatible with [int] is required.
+      x.H1.c <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: No ParameterResolver registered for parameter [java.lang.Object arg0] in method [void x.H1.c(java.lang.Object)].
+      x.H1.e <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: ParameterResolver [x.Words] resolved a null value for parameter [long arg0] in method [void x.H1.e(long)], but a primitive of type [long] is required.
+      x.H1.f <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: Failed to resolve parameter [java.util.List<java.lang.String> arg0] in method [void x.H1.f(java.util.List<java.lang.String>)]: no list
+      Caused by: java.lang.IllegalStateException: no list
+      	at x.Words.resolveParameter(Words.java:14)
+      Running x.H3
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.H3
+      x.H3.a <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: Failed to resolve parameter [java.lang.String arg0] in method [void x.H3.a(java.lang.String)]: supports?
+      Caused by: java.lang.IllegalStateException: supports?
+      	at x.Refusing.supportsParameter(Words.java:17)
+      Running x.H4
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.H4
+      x.H4.a <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: mine
+      	at x.PRE.resolveParameter(Words.java:22)
+      Running x.H5
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.H5
+      x.H5.a <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: mine
+      	at x.PRE.resolveParameter(Words.java:22)
+      Running x.H7
+        supports 0 int void x.H7.p(int,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H7] marked=false Optional.empty ctx=[1] 1
+        supports 1 String void x.H7.p(int,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H7] marked=false Optional.empty ctx=[1] 1
+        resolve 1
+        supports 2 TestInfo void x.H7.p(int,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H7] marked=false Optional.empty ctx=[1] 1
+        p 1 word1 [1] 1
+        supports 0 int void x.H7.p(int,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H7] marked=false Optional.empty ctx=[2] 2
+        supports 1 String void x.H7.p(int,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H7] marked=false Optional.empty ctx=[2] 2
+        resolve 1
+        supports 2 TestInfo void x.H7.p(int,java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H7] marked=false Optional.empty ctx=[2] 2
+        p 2 word1 [2] 2
+      Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in x.H7
+      Running x.H8
+        supports 0 String static java.lang.String x.H8.st(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H8
+        resolve 0
+        inv all stword0
+        supports 0 String x.H8(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H8
+        resolve 0
+        made word0
+        supports 0 String x.H8(java.lang.String) target=Optional.empty marked=false Optional.empty ctx=H8
+        resolve 0
+        supports 0 String java.lang.String x.H8.in(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H8] marked=false Optional.empty ctx=t()
+        resolve 0
+        supports 1 TestInfo java.lang.String x.H8.in(java.lang.String,org.junit.jupiter.api.TestInfo) target=Optional[H8] marked=false Optional.empty ctx=t()
+        inv inword0t()
+        threw java.io.IOException: th
+        supports 0 Object void x.H8.un(java.lang.Object) target=Optional[H8] marked=false Optional.empty ctx=t()
+        threw org.junit.jupiter.api.extension.ParameterResolutionException: No ParameterResolver registered for parameter [java.lang.Object arg0] in method [void x.H8.un(java.lang.Object)].
+        t
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.H8
+      Running x.P1w
+        byteShort 1
+        charInt 99
+        intDouble 1.0
+        intInt 1
+        intLong 1
+      Tests run: 8, Failures: 0, Errors: 3, Skipped: 0 <<< FAILURE! -- in x.P1w
+      x.P1w.intLongBoxed <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: ParameterResolver [x.Pw$V] resolved a value of type [java.lang.Integer] for parameter [java.lang.Long arg0] in method [void x.P1w.intLongBoxed(java.lang.Long)], but a value assignment compatible with [java.lang.Long] is required.
+      x.P1w.longInt <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: ParameterResolver [x.Pw$V] resolved a value of type [java.lang.Long] for parameter [int arg0] in method [void x.P1w.longInt(int)], but a value assignment compatible with [int] is required.
+      x.P1w.none <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: Failed to resolve parameter [java.lang.String arg0] in method [void x.P1w.none(java.lang.String)]
+      Caused by: java.lang.IllegalStateException
+      	at x.Pw$V.resolveParameter(Words.java:57)
+      Running x.P2w
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.P2w
+      x.P2w.a <<< ERROR!
+      org.junit.jupiter.engine.execution.ConditionEvaluationException: Failed to evaluate condition [x.Pw$N]
+      Caused by: java.lang.IllegalStateException
+      	at x.Pw$N.evaluateExecutionCondition(Words.java:61)
+      Running x.P3w
+        preDestroy ex=Optional.empty
+        disabled a() Optional[off]
+        preDestroy ex=Optional.empty
+        failed bad() java.lang.IllegalStateException: destroying
+      Tests run: 2, Failures: 0, Errors: 1, Skipped: 1 <<< FAILURE! -- in x.P3w
+      x.P3w.bad <<< ERROR!
+      java.lang.IllegalStateException: destroying
+      	at x.Pw$D.preDestroyTestInstance(Words.java:65)
+      Running x.P4w
+        preConstruct P4w outer Optional.empty [engine:junit-jupiter]/[class:x.P4w]/[method:o()]
+        supports x.P4w(java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[method:o()] target false
+        supports void x.P4w.e(java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[method:o()] target true
+      Running x.P4w$In
+        preConstruct P4w outer Optional.empty [engine:junit-jupiter]/[class:x.P4w]/[nested-class:In]/[method:i(java.lang.String)]
+        supports x.P4w(java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[nested-class:In]/[method:i(java.lang.String)] target false
+        preConstruct In outer Optional[P4w] [engine:junit-jupiter]/[class:x.P4w]/[nested-class:In]/[method:i(java.lang.String)]
+        supports x.P4w$In(x.P4w,java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[nested-class:In]/[method:i(java.lang.String)] target false
+        supports void x.P4w.e(java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[nested-class:In]/[method:i(java.lang.String)] target true
+        supports void x.P4w$In.i(java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[nested-class:In]/[method:i(java.lang.String)] target true
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.P4w$In
+      Running x.P4w$Per
+        preConstruct P4w outer Optional.empty [engine:junit-jupiter]/[class:x.P4w]/[nested-class:Per]
+        supports x.P4w(java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[nested-class:Per] target false
+        preConstruct Per outer Optional[P4w] [engine:junit-jupiter]/[class:x.P4w]/[nested-class:Per]
+        supports x.P4w$Per(x.P4w,java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[nested-class:Per] target false
+        supports void x.P4w.e(java.lang.String) [engine:junit-jupiter]/[class:x.P4w]/[nested-class:Per]/[method:i()] target true
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.P4w$Per
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.P4w
+      Running x.H9
+        Discovered multiple competing ParameterResolvers for parameter [java.lang.String arg0] in method [void x.H9.one(java.lang.String)]: x.Every@, x.Every2@
+        Discovered multiple competing ParameterResolvers for parameter [org.junit.jupiter.api.TestInfo arg0] in method [void x.H9.one(org.junit.jupiter.api.TestInfo)]: org.junit.jupiter.engine.extension.TestInfoParameterResolver@, x.Every@, x.Every2@
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.H9
+      Running x.LateTest$After
+      beforeAll After -
+      post After -
+      beforeEach test() -
+      beforeTest test() -
+      ran
+      afterTest test() -
+      handleAE test() -
+      afterEach test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: -1
+      destroy test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: -1
+      failed test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: -1
+      afterAll After -
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.LateTest$After
+      x.LateTest$After.test <<< ERROR!
+      org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: -1
+      Running x.LateTest$All
+      beforeAll All -
+      handleBA All -
+      aa
+      afterAll All org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.LateTest$All
+      x.LateTest$All <<< ERROR!
+      org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
+      Running x.LateTest$Each
+      beforeAll Each -
+      post Each -
+      beforeEach test() -
+      handleBE test() -
+      ae
+      afterEach test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: -1
+      destroy test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: -1
+      failed test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: -1
+      afterAll Each -
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.LateTest$Each
+      x.LateTest$Each.test <<< ERROR!
+      org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: -1
+      Running x.LateTest$Method
+      beforeAll Method -
+      post Method -
+      afterEach test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
+      destroy test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
+      failed test() org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
+      afterAll Method -
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.LateTest$Method
+      x.LateTest$Method.test <<< ERROR!
+      org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
+      Running x.LateTest$Slow
+      beforeAll Slow -
+      post Slow -
+      beforeEach test() -
+      beforeTest test() -
+      handle test() -
+      afterTest test() java.util.concurrent.TimeoutException: test() timed out after 50 milliseconds
+      afterEach test() java.util.concurrent.TimeoutException: test() timed out after 50 milliseconds
+      destroy test() java.util.concurrent.TimeoutException: test() timed out after 50 milliseconds
+      failed test() java.util.concurrent.TimeoutException: test() timed out after 50 milliseconds
+      afterAll Slow -
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.LateTest$Slow
+      x.LateTest$Slow.test <<< ERROR!
+      java.util.concurrent.TimeoutException: test() timed out after 50 milliseconds
+      Running x.LateTest$Whole
+      afterAll Whole org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.LateTest$Whole
+      x.LateTest$Whole <<< ERROR!
+      org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
+        new Made1
+      Running x.M1
+        Made1 beforeAll
+        new Made22
+        Made1 beforeEach [1] 1 parent p(int)
+        Made22 beforeEach [1] 1 parent p(int)
+        p1
+        Made22 afterEach
+        Made1 afterEach
+        Made1 beforeEach [2] 2 parent p(int)
+        Made22 beforeEach [2] 2 parent p(int)
+        p2
+        Made22 afterEach
+        Made1 afterEach
+        Made1 beforeEach same() parent M1
+        same
+        Made1 afterEach
+      Tests run: 3, Failures: 0, Errors: 0, Skipped: 0 -- in x.M1
+        new Made3
+      Running x.M2
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 1 -- in x.M2
+      Running x.M3
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.M3
+      x.M3 <<< ERROR!
+      java.lang.IllegalStateException: no extension
+      	at x.Mx$Bad.<init>(Mx.java:24)
+      Running x.M4
+        M4()
+        b
+      Tests run: 2, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.M4
+      x.M4.a <<< ERROR!
+      java.lang.IllegalStateException: no extension
+      	at x.Mx$Bad.<init>(Mx.java:24)
+      Running x.M6
+        asked int arg0 0
+        asked java.lang.String arg1 1
+        asked org.junit.jupiter.api.TestInfo arg2 2
+        one 1resolved1
+        asked org.junit.jupiter.api.RepetitionInfo arg0 0
+        asked java.lang.String arg1 1
+        rep resolved1
+        asked int arg0 0
+        asked int arg1 1
+        three 12
+      Tests run: 3, Failures: 0, Errors: 0, Skipped: 0 -- in x.M6
+      Running x.M7
+        beforeAll M7 instance - all - class M7 life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7] enclosing []
+        postProcess M7 M7 instance - all - class M7 life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7] enclosing []
+        beforeEach o() instance M7 all [M7] enclosing 0 inner M7 find Optional[M7] Optional.empty class M7 life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7]/[method:o()] enclosing []
+        preDestroy o() instance M7 all [M7] enclosing 0 inner M7 find Optional[M7] Optional.empty class M7 life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7]/[method:o()] enclosing []
+      Running x.M7$In
+        beforeAll In instance - all - class In life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7]/[nested-class:In] enclosing [class x.M7]
+        postProcess M7 M7 instance - all - class M7 life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7] enclosing []
+        postProcess In In instance - all - class In life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7]/[nested-class:In] enclosing [class x.M7]
+        beforeEach i() instance In all [M7, In] enclosing 1 inner In find Optional[In] Optional.empty class In life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7]/[nested-class:In]/[method:i()] enclosing [class x.M7]
+        preDestroy i() instance In all [M7, In] enclosing 1 inner In find Optional[In] Optional.empty class In life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7]/[nested-class:In]/[method:i()] enclosing [class x.M7]
+        afterAll In instance - all - class In life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7]/[nested-class:In] enclosing [class x.M7]
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.M7$In
+      Running x.M7$Per
+        postProcess M7 M7 instance - all - class M7 life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7] enclosing []
+        postProcess Per Per instance - all - class Per life Optional[PER_CLASS] [engine:junit-jupiter]/[class:x.M7]/[nested-class:Per] enclosing [class x.M7]
+        beforeAll Per instance Per all [M7, Per] enclosing 1 inner Per find Optional[Per] Optional.empty class Per life Optional[PER_CLASS] [engine:junit-jupiter]/[class:x.M7]/[nested-class:Per] enclosing [class x.M7]
+        beforeEach i() instance Per all [M7, Per] enclosing 1 inner Per find Optional[Per] Optional.empty class Per life Optional[PER_CLASS] [engine:junit-jupiter]/[class:x.M7]/[nested-class:Per]/[method:i()] enclosing [class x.M7]
+        beforeEach j() instance Per all [M7, Per] enclosing 1 inner Per find Optional[Per] Optional.empty class Per life Optional[PER_CLASS] [engine:junit-jupiter]/[class:x.M7]/[nested-class:Per]/[method:j()] enclosing [class x.M7]
+        afterAll Per instance Per all [M7, Per] enclosing 1 inner Per find Optional[Per] Optional.empty class Per life Optional[PER_CLASS] [engine:junit-jupiter]/[class:x.M7]/[nested-class:Per] enclosing [class x.M7]
+        preDestroy Per instance Per all [M7, Per] enclosing 1 inner Per find Optional[Per] Optional.empty class Per life Optional[PER_CLASS] [engine:junit-jupiter]/[class:x.M7]/[nested-class:Per] enclosing [class x.M7]
+      Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in x.M7$Per
+        afterAll M7 instance - all - class M7 life Optional[PER_METHOD] [engine:junit-jupiter]/[class:x.M7] enclosing []
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.M7
+      Running x.M8
+        beforeAll static dir true
+        postProcess dir false
+        beforeEach dir true
+        a
+        afterEach dir exists true
+        afterAll each exists false all exists true
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.M8
+      Running x.M9
+        afterExec Optional.empty
+        afterExec Optional[java.lang.IllegalStateException: factory]
+        handler c() java.util.concurrent.TimeoutException: c() timed out after 1 millisecond
+        afterExec Optional[java.util.concurrent.TimeoutException: c() timed out after 1 millisecond]
+      Tests run: 5, Failures: 0, Errors: 4, Skipped: 0 <<< FAILURE! -- in x.M9
+      x.M9.a[1] -- d1 <<< ERROR!
+      java.lang.IllegalStateException: d1
+      	at x.M9.lambda$a$0(Mx.java:76)
+      x.M9.b <<< ERROR!
+      java.lang.IllegalStateException: factory
+      	at x.M9.b(Mx.java:77)
+      x.M9.c <<< ERROR!
+      java.util.concurrent.TimeoutException: c() timed out after 1 millisecond
+      x.M9.d <<< ERROR!
+      java.lang.IllegalStateException: no source
+      	at x.M9.none(Mx.java:80)
+      Running x.R1a
+        R1a()
+        postProcess
+        beforeEach repetition 1 of 4
+        preDestroy
+        successful repetition 1 of 4
+        R1a()
+        postProcess
+        beforeEach repetition 2 of 4
+        preDestroy
+        failed repetition 2 of 4 java.lang.IllegalStateException: second
+        R1a()
+        postProcess
+        preDestroy
+        disabled repetition 3 of 4 Optional[Failure threshold [1] exceeded]
+        R1a()
+        postProcess
+        preDestroy
+        disabled repetition 4 of 4 Optional[Failure threshold [1] exceeded]
+      Tests run: 4, Failures: 0, Errors: 1, Skipped: 2 <<< FAILURE! -- in x.R1a
+      x.R1a.r[2] <<< ERROR!
+      java.lang.IllegalStateException: second
+      	at x.R1a.r(Mx.java:122)
+      Running x.R2b
+        postProcess
+        beforeEach a()
+        preDestroy
+        successful a()
+        postProcess
+        preDestroy
+        disabled b() Optional[void x.R2b.b() is @Disabled]
+      Tests run: 2, Failures: 0, Errors: 0, Skipped: 1 -- in x.R2b
+      Running x.R3b
+        invoked st resolved st false in resolved in true a()
+        bad org.junit.jupiter.api.extension.ParameterResolutionException: No ParameterResolver registered for parameter [java.lang.Integer arg0] in method [void x.R3b.bad(java.lang.Integer)].
+        throwing java.lang.IllegalArgumentException: thrown null
+        made resolved x.R3b$K false
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.R3b
+      Running x.R4b
+        m0true
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.R4b
+      Running x.R5b
+      Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.R5b
+      x.R5b.a <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: Failed to resolve parameter [java.lang.String arg0] in method [void x.R5b.a(java.lang.String)]: cannot say
+      Caused by: java.lang.IllegalStateException: cannot say
+      	at x.Rp$Bad2.supportsParameter(Mx.java:115)
+      Running x.R6b
+        published Optional.empty Optional.empty
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.R6b
+      Running x.R7b
+        disabled d(int) Optional[all]
+        postProcess
+        preDestroy
+        postProcess
+        beforeEach g()
+        d
+        preDestroy
+        disabled r() Optional[void x.R7b.r() is @Disabled]
+      Tests run: 4, Failures: 0, Errors: 0, Skipped: 3 -- in x.R7b
+      Running x.HttpTest
+      serving true 127.0.0.1
+      200 {content-length=[66], x-one=[1], x-two=[a, b]} true HTTP_1_1 GET /echo?q=a%20b&r=%E3%81%82 HTTP/1.1 127.0.0.1 null null [1, 2] 
+      200 {content-length=[73], x-one=[1], x-two=[a, b]} true HTTP_1_1 POST /echo HTTP/1.1 127.0.0.1 [6] [text/plain; charset=utf-8] null héllo
+      200 {content-length=[43], x-one=[1], x-two=[a, b]} true HTTP_1_1 PUT /echo HTTP/1.1 127.0.0.1 [0] null null 
+      200 {x-one=[1], x-two=[a, b]} true HTTP_1_1 
+      200 {transfer-encoding=[chunked]} true HTTP_1_1 one two
+      200 {content-length=[50], x-one=[1], x-two=[a, b]} true HTTP_1_1 GET /echo?moved HTTP/1.1 127.0.0.1 null null null 
+      200 {content-length=[13]} true HTTP_1_1 inner one two
+      404 <h1>404 Not Found</h1>No context found for request
+      true
+      java.net.http.HttpTimeoutException: request timed out
+      late
+      GET /echo?0 HTTP/1.1 127.0.0.1 null null null 
+      GET /echo?1 HTTP/1.1 127.0.0.1 null null null 
+      GET /echo?2 HTTP/1.1 127.0.0.1 null null null 
+      GET /echo?3 HTTP/1.1 127.0.0.1 null null null 
+      GET /echo?4 HTTP/1.1 127.0.0.1 null null null 
+      GET /echo?5 HTTP/1.1 127.0.0.1 null null null 
+      answered false
+      201 other HTTP-Dispatcher
+      stopped, then java.net.ConnectException
+      Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 -- in x.HttpTest
+      close root2
+      close root1
+      close request
+      close session
+
+      Results:
+
+      Tests run: 130, Failures: 1, Errors: 50, Skipped: 20
   # A project's own AssertJ, read from its sources jar as any library on the source path
   # (`rontolisp test --assertj-from-source-path`; the Maven plugin's `assertjFromSourcePath`),
   # where every other run of tests has the subset's part of it: a run naming

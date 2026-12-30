@@ -1067,7 +1067,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					forms = lowering.program();
 				}
 				catch (JavaClass.Absent ex) {
-					throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
+					LispReadException refused = JavaClasses.error(lowering.unit.source(), 0,
+							Objects.requireNonNull(ex.getMessage()));
+					refused.initCause(ex);
+					throw refused;
 				}
 				totalDecisions += lowering.orderDecisions;
 				totalWalks += lowering.walks;
@@ -7202,6 +7205,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean servesItself() {
+		return this.suite != null && !this.classes.wit.boundary.commandServes();
+	}
+
+	@Override
+	public boolean servesSeveral() {
+		return this.suite != null && (servesItself() || !this.classes.wit.boundary.hostImports());
+	}
+
+	@Override
+	public boolean asksItself() {
+		return servesItself() && asked("serves", this::serves);
+	}
+
+	@Override
+	public boolean fetches() {
+		return this.classes.wit.boundary.commandServes() || this.classes.wit.boundary.component();
+	}
+
+	@Override
 	public boolean foreignTemporals() {
 		return asked("foreignTemporals", () -> {
 			if (this.classes.session) {
@@ -7805,6 +7828,23 @@ final class JavaLowering implements JavaEmitter.Context {
 			for (JavaClass declaration : List.copyOf(this.classes.all())) {
 				if (declaration != above && declaration.isSubclassOf(above) && declaration.methods.stream()
 					.anyMatch(method -> !method.isStatic && names.contains(method.name))) {
+					return true;
+				}
+			}
+			return false;
+		});
+	}
+
+	@Override
+	public boolean givenOutside(String className, String name) {
+		return asked("givenOutside " + className + "." + name, () -> {
+			if (this.classes.session) {
+				return true;
+			}
+			JavaClass above = this.classes.library(className);
+			for (JavaClass declaration : List.copyOf(this.classes.all())) {
+				if (!isLibrary(declaration) && declaration.isSubclassOf(above)
+						&& declaration.methods.stream().anyMatch(own -> !own.isStatic && own.name.equals(name))) {
 					return true;
 				}
 			}
@@ -23550,7 +23590,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private int jdkPlace(JavaType type, Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits,
 			List<LispVal> forms) {
-		JavaType erased = type instanceof Primitive ? type : this.types.erased(type);
+		JavaType erased = loadable(type instanceof Primitive ? type : this.types.erased(type));
 		Integer known = this.jdkTypePlaces.get(erased);
 		if (known != null) {
 			return known;
@@ -24720,6 +24760,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * The type a class object is made of for a type a class object or a member found by
+	 * reflection names: a class a JVM loads and refuses to link by the class standing for
+	 * it, whose members refuse to link it, and so an array's element; any other type
+	 * itself.
+	 */
+	private JavaType loadable(JavaType type) {
+		if (type instanceof ArrayType array) {
+			JavaType element = loadable(array.element());
+			return element == array.element() ? type : new ArrayType(element);
+		}
+		if (type instanceof ClassType named && named.declaration().absent != null) {
+			JavaClass loaded = this.classes.loadedOnly(named.declaration());
+			if (loaded != null) {
+				return raw(loaded);
+			}
+		}
+		return type;
+	}
+
+	/**
 	 * The variable holding a type's class object, the object made after the ones it
 	 * names; {@code NIL} for no type.
 	 * @param reached the names of the methods of {@code Class} the program reaches
@@ -24732,6 +24792,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (type == null) {
 			return NIL;
 		}
+		type = loadable(type);
 		LispVal known = made.get(type);
 		if (known != null) {
 			return known;

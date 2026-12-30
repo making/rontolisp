@@ -4458,6 +4458,18 @@ final class JavaClasses {
 	 */
 	private @Nullable List<JavaReachabilityMetadata.Entry> metadata;
 
+	/** The classes {@link #reflected} names. */
+	private final Set<String> reflected = new java.util.LinkedHashSet<>();
+
+	/**
+	 * Has reflection find every member a class of the program's declares, as where the
+	 * metadata declares it: a test class, which JUnit's extensions look through. Named
+	 * before the program is lowered.
+	 */
+	void reflected(JavaClass type) {
+		this.reflected.add(type.binaryName);
+	}
+
 	/**
 	 * The reflection entries of the reachability metadata, read once: the files of
 	 * {@code META-INF/native-image/} of the source tree, then of each root, then the
@@ -4469,6 +4481,12 @@ final class JavaClasses {
 			return known;
 		}
 		List<JavaReachabilityMetadata.Entry> entries = new ArrayList<>();
+		for (String name : this.reflected) {
+			entries.add(new JavaReachabilityMetadata.Entry(name, null,
+					JavaReachabilityMetadata.DECLARED_METHODS | JavaReachabilityMetadata.DECLARED_FIELDS
+							| JavaReachabilityMetadata.DECLARED_CONSTRUCTORS | JavaReachabilityMetadata.PUBLIC_METHODS,
+					List.of(), List.of()));
+		}
 		metadataPlaces(JavaReachabilityMetadata.LEGACY_FILE,
 				(path, text, legacy, own) -> entries.addAll(JavaReachabilityMetadata.read(path, text, legacy)));
 		if (this.files.ownAssertj()) {

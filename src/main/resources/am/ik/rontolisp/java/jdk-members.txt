@@ -4345,6 +4345,29 @@ k 1 java.lang.String -
 C java.net.NoRouteToHostException 1 java.base java.net.SocketException -
 k 1 - -
 k 1 java.lang.String -
+C java.net.Proxy 1 java.base java.lang.Object -
+m 1 address java.net.SocketAddress - -
+m 17 equals boolean java.lang.Object -
+m 17 hashCode int - -
+m 1 toString java.lang.String - -
+m 1 type java.net.Proxy$Type - -
+f 25 NO_PROXY java.net.Proxy
+k 1 java.net.Proxy$Type,java.net.SocketAddress -
+C java.net.Proxy$Type 16409 java.base java.lang.Enum -
+G Ljava/lang/Enum<Ljava/net/Proxy$Type;>;
+m 9 valueOf java.net.Proxy$Type java.lang.String -
+m 9 values [Ljava.net.Proxy$Type; - -
+f 16409 DIRECT java.net.Proxy$Type
+f 16409 HTTP java.net.Proxy$Type
+f 16409 SOCKS java.net.Proxy$Type
+C java.net.ProxySelector 1025 java.base java.lang.Object -
+m 1025 connectFailed void java.net.URI,java.net.SocketAddress,java.io.IOException -
+m 9 getDefault java.net.ProxySelector - -
+m 9 of java.net.ProxySelector java.net.InetSocketAddress -
+m 1025 select java.util.List java.net.URI -
+g (Ljava/net/URI;)Ljava/util/List<Ljava/net/Proxy;>;
+m 9 setDefault void java.net.ProxySelector -
+k 1 - -
 C java.net.ServerSocket 1 java.base java.lang.Object java.io.Closeable
 m 1 accept java.net.Socket - java.io.IOException
 m 1 bind void java.net.SocketAddress java.io.IOException
@@ -16538,6 +16561,45 @@ m 1 getFormat java.lang.String - -
 m 1 hashCode int - -
 k 1 [B,int,int,java.lang.String -
 k 1 [B,java.lang.String -
+C javax.lang.model.SourceVersion 16401 java.compiler java.lang.Enum -
+G Ljava/lang/Enum<Ljavax/lang/model/SourceVersion;>;
+m 9 isIdentifier boolean java.lang.CharSequence -
+m 9 isKeyword boolean java.lang.CharSequence -
+m 9 isKeyword boolean java.lang.CharSequence,javax.lang.model.SourceVersion -
+m 9 isName boolean java.lang.CharSequence -
+m 9 isName boolean java.lang.CharSequence,javax.lang.model.SourceVersion -
+m 9 latest javax.lang.model.SourceVersion - -
+m 9 latestSupported javax.lang.model.SourceVersion - -
+m 1 runtimeVersion java.lang.Runtime$Version - -
+m 9 valueOf javax.lang.model.SourceVersion java.lang.Runtime$Version -
+m 9 valueOf javax.lang.model.SourceVersion java.lang.String -
+m 9 values [Ljavax.lang.model.SourceVersion; - -
+f 16409 RELEASE_0 javax.lang.model.SourceVersion
+f 16409 RELEASE_1 javax.lang.model.SourceVersion
+f 16409 RELEASE_10 javax.lang.model.SourceVersion
+f 16409 RELEASE_11 javax.lang.model.SourceVersion
+f 16409 RELEASE_12 javax.lang.model.SourceVersion
+f 16409 RELEASE_13 javax.lang.model.SourceVersion
+f 16409 RELEASE_14 javax.lang.model.SourceVersion
+f 16409 RELEASE_15 javax.lang.model.SourceVersion
+f 16409 RELEASE_16 javax.lang.model.SourceVersion
+f 16409 RELEASE_17 javax.lang.model.SourceVersion
+f 16409 RELEASE_18 javax.lang.model.SourceVersion
+f 16409 RELEASE_19 javax.lang.model.SourceVersion
+f 16409 RELEASE_2 javax.lang.model.SourceVersion
+f 16409 RELEASE_20 javax.lang.model.SourceVersion
+f 16409 RELEASE_21 javax.lang.model.SourceVersion
+f 16409 RELEASE_22 javax.lang.model.SourceVersion
+f 16409 RELEASE_23 javax.lang.model.SourceVersion
+f 16409 RELEASE_24 javax.lang.model.SourceVersion
+f 16409 RELEASE_25 javax.lang.model.SourceVersion
+f 16409 RELEASE_3 javax.lang.model.SourceVersion
+f 16409 RELEASE_4 javax.lang.model.SourceVersion
+f 16409 RELEASE_5 javax.lang.model.SourceVersion
+f 16409 RELEASE_6 javax.lang.model.SourceVersion
+f 16409 RELEASE_7 javax.lang.model.SourceVersion
+f 16409 RELEASE_8 javax.lang.model.SourceVersion
+f 16409 RELEASE_9 javax.lang.model.SourceVersion
 C javax.naming.BinaryRefAddr 1 java.naming javax.naming.RefAddr -
 m 1 equals boolean java.lang.Object -
 m 1 getContent java.lang.Object - -
@@ -16865,6 +16927,94 @@ C javax.xml.transform.Source 1537 java.xml - -
 m 1025 getSystemId java.lang.String - -
 m 1 isEmpty boolean - -
 m 1025 setSystemId void java.lang.String -
+C javax.xml.transform.Transformer 1025 java.xml java.lang.Object -
+m 1025 clearParameters void - -
+m 1025 getErrorListener javax.xml.transform.ErrorListener - -
+m 1025 getOutputProperties java.util.Properties - -
+m 1025 getOutputProperty java.lang.String java.lang.String java.lang.IllegalArgumentException
+m 1025 getParameter java.lang.Object java.lang.String -
+m 1025 getURIResolver javax.xml.transform.URIResolver - -
+m 1 reset void - -
+m 1025 setErrorListener void javax.xml.transform.ErrorListener java.lang.IllegalArgumentException
+m 1025 setOutputProperties void java.util.Properties -
+m 1025 setOutputProperty void java.lang.String,java.lang.String java.lang.IllegalArgumentException
+m 1025 setParameter void java.lang.String,java.lang.Object -
+m 1025 setURIResolver void javax.xml.transform.URIResolver -
+m 1025 transform void javax.xml.transform.Source,javax.xml.transform.Result javax.xml.transform.TransformerException
+k 4 - -
+C javax.xml.transform.TransformerConfigurationException 1 java.xml javax.xml.transform.TransformerException -
+k 1 - -
+k 1 java.lang.String -
+k 1 java.lang.String,java.lang.Throwable -
+k 1 java.lang.String,javax.xml.transform.SourceLocator -
+k 1 java.lang.String,javax.xml.transform.SourceLocator,java.lang.Throwable -
+k 1 java.lang.Throwable -
+C javax.xml.transform.TransformerException 1 java.xml java.lang.Exception -
+m 1 getCause java.lang.Throwable - -
+m 1 getException java.lang.Throwable - -
+m 1 getLocationAsString java.lang.String - -
+m 1 getLocator javax.xml.transform.SourceLocator - -
+m 1 getMessageAndLocation java.lang.String - -
+m 33 initCause java.lang.Throwable java.lang.Throwable -
+m 1 printStackTrace void - -
+m 1 printStackTrace void java.io.PrintStream -
+m 1 printStackTrace void java.io.PrintWriter -
+m 1 setLocator void javax.xml.transform.SourceLocator -
+k 1 java.lang.String -
+k 1 java.lang.String,java.lang.Throwable -
+k 1 java.lang.String,javax.xml.transform.SourceLocator -
+k 1 java.lang.String,javax.xml.transform.SourceLocator,java.lang.Throwable -
+k 1 java.lang.Throwable -
+C javax.xml.transform.TransformerFactory 1025 java.xml java.lang.Object -
+m 1025 getAssociatedStylesheet javax.xml.transform.Source javax.xml.transform.Source,java.lang.String,java.lang.String,java.lang.String javax.xml.transform.TransformerConfigurationException
+m 1025 getAttribute java.lang.Object java.lang.String -
+m 1025 getErrorListener javax.xml.transform.ErrorListener - -
+m 1025 getFeature boolean java.lang.String -
+m 1025 getURIResolver javax.xml.transform.URIResolver - -
+m 9 newDefaultInstance javax.xml.transform.TransformerFactory - -
+m 9 newInstance javax.xml.transform.TransformerFactory - javax.xml.transform.TransformerFactoryConfigurationError
+m 9 newInstance javax.xml.transform.TransformerFactory java.lang.String,java.lang.ClassLoader javax.xml.transform.TransformerFactoryConfigurationError
+m 1025 newTemplates javax.xml.transform.Templates javax.xml.transform.Source javax.xml.transform.TransformerConfigurationException
+m 1025 newTransformer javax.xml.transform.Transformer - javax.xml.transform.TransformerConfigurationException
+m 1025 newTransformer javax.xml.transform.Transformer javax.xml.transform.Source javax.xml.transform.TransformerConfigurationException
+m 1025 setAttribute void java.lang.String,java.lang.Object -
+m 1025 setErrorListener void javax.xml.transform.ErrorListener -
+m 1025 setFeature void java.lang.String,boolean javax.xml.transform.TransformerConfigurationException
+m 1025 setURIResolver void javax.xml.transform.URIResolver -
+k 4 - -
+C javax.xml.transform.stream.StreamResult 1 java.xml java.lang.Object javax.xml.transform.Result
+m 1 getOutputStream java.io.OutputStream - -
+m 1 getSystemId java.lang.String - -
+m 1 getWriter java.io.Writer - -
+m 1 setOutputStream void java.io.OutputStream -
+m 1 setSystemId void java.io.File -
+m 1 setSystemId void java.lang.String -
+m 1 setWriter void java.io.Writer -
+f 25 FEATURE java.lang.String
+k 1 - -
+k 1 java.io.File -
+k 1 java.io.OutputStream -
+k 1 java.io.Writer -
+k 1 java.lang.String -
+C javax.xml.transform.stream.StreamSource 1 java.xml java.lang.Object javax.xml.transform.Source
+m 1 getInputStream java.io.InputStream - -
+m 1 getPublicId java.lang.String - -
+m 1 getReader java.io.Reader - -
+m 1 getSystemId java.lang.String - -
+m 1 isEmpty boolean - -
+m 1 setInputStream void java.io.InputStream -
+m 1 setPublicId void java.lang.String -
+m 1 setReader void java.io.Reader -
+m 1 setSystemId void java.io.File -
+m 1 setSystemId void java.lang.String -
+f 25 FEATURE java.lang.String
+k 1 - -
+k 1 java.io.File -
+k 1 java.io.InputStream -
+k 1 java.io.InputStream,java.lang.String -
+k 1 java.io.Reader -
+k 1 java.io.Reader,java.lang.String -
+k 1 java.lang.String -
 C org.w3c.dom.Document 1537 java.xml - org.w3c.dom.Node
 m 1025 adoptNode org.w3c.dom.Node org.w3c.dom.Node org.w3c.dom.DOMException
 m 1025 createAttribute org.w3c.dom.Attr java.lang.String org.w3c.dom.DOMException
@@ -16953,6 +17103,8 @@ f 25 ENTITY_REFERENCE_NODE short
 f 25 NOTATION_NODE short
 f 25 PROCESSING_INSTRUCTION_NODE short
 f 25 TEXT_NODE short
+C org.xml.sax.EntityResolver 1537 java.xml - -
+m 1025 resolveEntity org.xml.sax.InputSource java.lang.String,java.lang.String org.xml.sax.SAXException,java.io.IOException
 C org.xml.sax.InputSource 1 java.xml java.lang.Object -
 m 1 getByteStream java.io.InputStream - -
 m 1 getCharacterStream java.io.Reader - -
@@ -16969,6 +17121,15 @@ k 1 - -
 k 1 java.io.InputStream -
 k 1 java.io.Reader -
 k 1 java.lang.String -
+C org.xml.sax.SAXException 1 java.xml java.lang.Exception -
+m 1 getCause java.lang.Throwable - -
+m 1 getException java.lang.Exception - -
+m 1 getMessage java.lang.String - -
+m 1 toString java.lang.String - -
+k 1 - -
+k 1 java.lang.Exception -
+k 1 java.lang.String -
+k 1 java.lang.String,java.lang.Exception -
 N java.awt.Component 1025 java.desktop
 N java.awt.Graphics 1025 java.desktop
 N java.awt.Image 1025 java.desktop
@@ -17004,8 +17165,6 @@ N java.net.Authenticator 1025 java.base
 N java.net.ContentHandlerFactory 1537 java.base
 N java.net.FileNameMap 1537 java.base
 N java.net.NetworkInterface 17 java.base
-N java.net.Proxy 1 java.base
-N java.net.ProxySelector 1025 java.base
 N java.net.SocketImpl 1025 java.base
 N java.net.SocketImplFactory 1537 java.base
 N java.net.URLStreamHandler 1025 java.base
@@ -17044,6 +17203,11 @@ N javax.net.ssl.SSLContext 1 java.base
 N javax.net.ssl.SSLParameters 1 java.base
 N javax.net.ssl.SSLSession 1537 java.base
 N javax.security.auth.Subject 17 java.base
+N javax.xml.transform.ErrorListener 1537 java.xml
+N javax.xml.transform.SourceLocator 1537 java.xml
+N javax.xml.transform.Templates 1537 java.xml
+N javax.xml.transform.TransformerFactoryConfigurationError 1 java.xml
+N javax.xml.transform.URIResolver 1537 java.xml
 N jdk.internal.RequiresIdentity 9729 java.base
 N jdk.internal.ValueBased 9729 java.base
 N jdk.internal.javac.Restricted 9729 java.base

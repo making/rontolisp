@@ -4683,8 +4683,8 @@ JDK in the front end's semantics, the library and the host.
   types there, it would compile and be skipped (measured: a `@TempDir` field stayed `null`,
   a `@RepeatedTest` never ran, green). Refused where written, in every file whose classes
   run: an annotation of a package under `org.junit.` that `JavaTests.RAN` does not hold
-  (JUnit 4's included), an element of one it holds that the run does not read, an
-  `@ExtendWith` on an annotation type (JUnit would find it on a field or a parameter too), a
+  (JUnit 4's included), an element of one it holds that the run does not read, an extension
+  the run would not do all of ("Extensions of the program's" below), a
   parameterized test's parameter of JUnit's type (`ArgumentsAccessor`, `Named`), which JUnit
   makes, an `ArgumentsProvider` or `TempDirFactory` the run cannot `new` (`JavaTests.made`:
   abstract, inner, no constructor of no parameter), an `AnnotationConsumer` whose annotation
@@ -5228,9 +5228,9 @@ JDK in the front end's semantics, the library and the host.
     `PER_CLASS` the field keeps its provider and the collector is new each test.
     **A compile error here, a `ParameterResolutionException` of every test under JUnit**:
     soft assertions given to what runs around tests ("Only test methods are supported").
-    Refused: the extension on a method (JUnit: that test, fields too), any other
-    extension, a static or final field, and `SoftAssertionsExtension.getSoftAssertionsProvider`
-    / `getAssertionErrorCollector` (they take an `ExtensionContext`, which a run has none of).
+    Refused: the extension on a method (JUnit: that test, fields too), a static or final
+    field, and `SoftAssertionsExtension.getSoftAssertionsProvider` / `getAssertionErrorCollector`
+    (what they answer is a local of the generated code, no entry of a store).
   - **BDD and the extension on a method** (measured JUnit 6.0.3, AssertJ 3.27.7, 2026-11-28; in
     the same case): `BDDSoftAssertions`, `AutoCloseableBDDSoftAssertions` and their providers
     are the `then..` twins of the standard ones (`thenSoftly` too), a `BDDSoftAssertions`
@@ -5248,6 +5248,108 @@ JDK in the front end's semantics, the library and the host.
     assertion made before its first soft one has no slot for it.
   - Seen, not this item's: `asInstanceOf` beside a property read by name prints `warning:
     the function java.io.FileDescriptor? is undefined` on a compiled leg (`.todo/n10`).
+
+## Extensions of the program's (2026-12-30)
+
+**Invariant: an extension `@ExtendWith` names -- the program's or a library's, on a class, a
+class above, an interface, an annotation type or a test method -- is made and called where
+JUnit Jupiter's engine makes and calls it, through JUnit's own interfaces, and ends a test
+with the exception and the words JUnit does. One a run would not do all of is refused where
+it is written, never skipped. No extension is known by name but AssertJ's: Spring's
+`SpringExtension` is one like another.** Pinned on five legs by the `tests:` case
+`a-run-s-extensions-are-called-where-junit-calls-them-and-its-server-answers-its-client`, whose
+files are the probes and whose text is JUnit 6.1.3's run of them (130 tests), and by
+`JavaSpecE2eTest#whatARunOfTestsDoesNotRunIsRefusedByName`.
+
+- **Two shapes of generated code.** `JavaTests.extended` asks a top-level class once, its
+  `@Nested` classes included. With no extension the code of "Tests of a program" is written as it
+  was, byte for byte. With one, `extendedRun` and `extendedInvocation` hand each part of a class's
+  and of a test's life to a `rontolisp.internal.TestLevel` -- the engine, a class, a template, a
+  test, each inside the one above --, which has the extensions registered, what was thrown and
+  what still runs; `TestStore` is its stores. Rejected: JUnit's engine compiled (its discovery
+  needs class files and `Method.invoke` over every member), and one shape for both (every run of
+  tests would carry the levels).
+- **JUnit's interfaces are implemented by generated classes** (`JavaTests.views`:
+  `ExtensionContext`, `Store`, `ParameterContext`), written against the source path's JUnit, whose
+  versions differ in their members. A member with no answer throws an
+  `UnsupportedOperationException` naming it.
+- **Called**: `JavaTests.CALLED`. An extension implementing another interface of
+  `org.junit.jupiter.api.extension` (`InvocationInterceptor`, `TestInstanceFactory`,
+  `TestTemplateInvocationContextProvider`) is refused; so are `@RegisterExtension` and
+  `@ExtendWith` on a field or a parameter (measured: JUnit registers them after the class's,
+  sorted by `@Order`; not made), and a `TestReporter` parameter.
+- **What the documentation does not say and the case pins** (each measured with JUnit 6.1.3):
+  a type registered twice is made once; the extensions of a disabled class are still made; a
+  `PER_CLASS` instance is made and post-processed before `BeforeAllCallback`; `@AfterAll` runs
+  only where the `@BeforeAll` stage was reached, `AfterAllCallback`s always; an instance whose
+  constructor throws is given to no `TestInstancePreDestroyCallback`; a condition that throws is
+  `ConditionEvaluationException: Failed to evaluate condition [..]`; a class's non-positive
+  `@Timeout` stops it after its conditions, a test's after its instance; a template's
+  conditions are asked for it and again for each run; a store closes what it holds in the
+  reverse order of the puts; every parameter no row gives is offered to every resolver, two
+  that take one are an error naming both with their hash codes.
+- **What an extension reflects on**: the test class, the classes and interfaces of the program
+  above it and those in it keep their members, annotations and parameters
+  (`JavaClasses.reflected`), as an extension looks through them for what annotates them.
+- **Kept different** (`doc/en/java/testing.md`, "Extensions"): soft assertions are checked
+  before every `AfterTestExecutionCallback`; `ExtensionContextException` has no cause; the
+  warnings of a watcher and of a store take one line (`TestLevel.warn`), JUnit's with a stack
+  trace; a resource of the root's store that fails to close ends the run with status 1.
+- **`PER_CLASS` in `PER_METHOD`**: the plain shape makes a new instance of the class around for
+  every test of a `@Nested` class that is `PER_CLASS`; JUnit, and the extended shape, use the
+  one the shared instance was made in.
+
+## A server in a run of tests (2026-12-30)
+
+**Invariant: in a run of tests a `com.sun.net.httpserver.HttpServer` of the program answers the
+program's own `java.net.http` client, on every backend, with the exchange a JDK's sockets give.**
+Pinned by `x/HttpTest.java` of the case above.
+
+- **The interpreter and the JVM** use the host's sockets, as any program does. **A `.wasm`
+  command has no socket to listen on** (a served component's server is the host's
+  `wasi:http/handler`, `servlet-httpserver.md`), so `Context.servesItself()` -- a run of tests
+  compiled for a wasm host with no server of its own, `JavaBoundary.commandServes` false -- puts
+  `rontolisp.internal.Loopback` in the place of the host: the natives of `HttpServing` and `Http`
+  (`JavaIntrinsics.loopback`) call it, a port is an entry of its table (free ones from 49152), a
+  request an `Exchange` both ends hold, answered on a daemon thread. The client asks the table
+  first (`localhost`, `127.*`, `[::1]` at a bound port), then the host: a component's `wasi:http`,
+  so `wasmtime run -S http=y`; a Preview 1 module has none and says to compile `--component`.
+- **Several servers and several starts** in one run (`Context.servesSeveral()`,
+  `HttpServing.second0`): two contexts of Spring's cached beside each other. An application still
+  binds one, and its module is byte-identical.
+- **Only where the program serves and asks**: without a server the client's natives are the
+  host's (`asked("serves")`), without a client nothing of the client's is compiled.
+- **Measured on the JDK for the transport** (`.todo/artefacts/r06-spring-boot-tests/`): a request
+  given a body publisher sends its length, an empty one's 0 too, whatever its method, one of
+  `GET()`, `HEAD()` or `DELETE()` none; a server stopped with
+  a request in hand cuts it, and a GET or HEAD, sent again as the module's
+  `jdk.httpclient.enableAllMethodRetry` documents, finds no server: `ConnectException`.
+
+## Spring's tests in a run (2026-12-30)
+
+**Invariant: the sources of a Spring Boot test pass under `rontolisp test` unchanged, in the way
+a native image runs them: `SpringExtension` is called as any extension, the context is the one
+Spring's AOT engine generated.** No code names Spring. The generated sources, resources and
+classes (Spring Boot's `process-test-aot`: `target/spring-aot/test`, `target/test-classes`) are on
+the source path.
+
+- **Measured** (a `@SpringBootTest(webEnvironment = RANDOM_PORT)` with `RestTestClient`, Spring
+  Boot 4.2.1, `servlet-httpserver` as the web server, this machine at load 15-30): the engine
+  ~5 s, 491 reflection entries. PASS on the four backends:
+
+  | | compile, wall / CPU / RSS | artifact, raw / gzip -9 | run |
+  |---|---|---|---|
+  | interpreter | -- | -- | 2:00 wall, the context 21.0 s of it |
+  | JVM | 8:19 / 18:59 / 16.7 GB | 77.9 MB of class files | 20.3 s, the context 14.5 s |
+  | Preview 1 | 5:36 / 25:01 / 10.6 GB | 21,710,619 / 5,662,169 | 23.6 s, the context 1.9 s |
+  | component | 5:12 / 24:52 / 10.4 GB | 21,804,202 / 5,688,386 | 17.1 s, the context 1.2 s |
+
+  A wasm run is mostly wasmtime's own compile of the module. 382 statements of the libraries
+  throw where they run, none reached.
+- **What the test's libraries needed of the JDK's library**: `Properties.load` storing through
+  `put` (Spring's subclass overrides it), `ProxySelector`, `SourceVersion`, the types of
+  `javax.xml.transform` a field or a signature names, a class literal of an absent class kept as
+  the cause of what its use throws.
 
 ## Declarations and statements past the first slice (2026-11-17)
 

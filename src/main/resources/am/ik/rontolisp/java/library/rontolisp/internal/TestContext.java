@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.TestInstance;
 
 // What an ExtensionContext answers of a run of tests, as JUnit Jupiter 6.0.3 answers it
@@ -161,6 +162,12 @@ public final class TestContext {
 
     private Method method() {
         return method(this.declaring, this.methodName, this.parameterTypes);
+    }
+
+    // The TestInfo of the context's test, or of its class.
+    TestInfo information() {
+        return new TestInformation(this.displayName, this.tags, this.testClass, this.declaring, this.methodName,
+                this.parameterTypes);
     }
 
     // A method of a class, which the run knows it declares.

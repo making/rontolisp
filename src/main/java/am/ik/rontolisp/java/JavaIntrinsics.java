@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
@@ -127,6 +128,12 @@ final class JavaIntrinsics {
 
 	/** The server of {@code com.sun.net.httpserver}, Java source over the transport. */
 	static final String SERVING = "rontolisp.internal.HttpServing";
+
+	/** The client of {@code java.net.http}, Java source over {@code rontolisp:fetch}. */
+	private static final String HTTP = "rontolisp.internal.Http";
+
+	/** The transport between the two in a run of tests its target sends no request. */
+	private static final String LOOPBACK = "rontolisp.internal.Loopback";
 
 	private static final String PATTERN = "java.util.regex.Pattern";
 
@@ -637,6 +644,12 @@ final class JavaIntrinsics {
 	private static final String RUN_OVERRIDDEN = THREAD + ".overridden()";
 
 	/**
+	 * Whether a class below {@code Properties} has a {@code put} of its own, which then
+	 * keeps a file's entries.
+	 */
+	private static final String PUT_OVERRIDDEN = PROPERTIES_CLASS + ".overridden()";
+
+	/**
 	 * Whether the program uses a thread's group: it asks for one, or names a handler or a
 	 * method of {@code ThreadGroup}. What a thread is of its group -- its constructor,
 	 * its text, its priority's cap, the handler that takes what it left -- is lowered
@@ -949,6 +962,9 @@ final class JavaIntrinsics {
 		}
 		if (member.equals(RUN_OVERRIDDEN)) {
 			return lowering.declaresBelow(THREAD, Set.of("run"));
+		}
+		if (member.equals(PUT_OVERRIDDEN)) {
+			return lowering.givenOutside(PROPERTIES_CLASS, "put");
 		}
 		if (member.equals(SPLIT_OVERRIDDEN)) {
 			return lowering.sourceGives("java.util.Collection", "spliterator");
@@ -3468,6 +3484,8 @@ final class JavaIntrinsics {
 				(lowering, call) -> lowering.oneThread() && lowering.reaches(REST) ? JavaForms.T : JavaForms.NIL);
 		natives.put(RUN_OVERRIDDEN,
 				(lowering, call) -> lowering.declaresBelow(THREAD, Set.of("run")) ? JavaForms.T : JavaForms.NIL);
+		natives.put(PUT_OVERRIDDEN,
+				(lowering, call) -> lowering.givenOutside(PROPERTIES_CLASS, "put") ? JavaForms.T : JavaForms.NIL);
 		natives.put(thread + "groups()", (lowering, call) -> groups(lowering) ? JavaForms.T : JavaForms.NIL);
 		natives.put(thread + "groupOf0(Object)", runtime("thread-group"));
 		natives.put(thread + "groupSet0(Object,ThreadGroup)", runtime("thread-group-set"));
@@ -3563,7 +3581,7 @@ final class JavaIntrinsics {
 		natives.put(matcher + "text0(Object)", (lowering, call) -> call.argument(0));
 		// java.net.http over rontolisp:fetch, which the program itself calls: the
 		// transports see a program that fetches, and a target with none refuses it
-		String http = "rontolisp.internal.Http.";
+		String http = HTTP + ".";
 		// the future is held in a vector: a function a thread is suspended in answers
 		// its value through an await, which would wait for a future handed back bare
 		natives.put(http + "start0(String,String,String[],byte[])", (lowering, call) -> {
@@ -3617,6 +3635,8 @@ final class JavaIntrinsics {
 									call.argument(2)),
 							list(cl("error"), list(condition), call("princ-to-string", condition)))));
 		});
+		natives.put(serving + "second0(Object)", (lowering, call) -> lowering.servesSeveral() ? JavaForms.NIL
+				: call("not", call("null", call.argument(0))));
 		natives.put(serving + "failed0(Object)", host("stringp"));
 		natives.put(serving + "text0(Object)", (lowering, call) -> call.argument(0));
 		natives.put(serving + "port0(Object)", (lowering, call) -> call("or",
@@ -3656,6 +3676,7 @@ final class JavaIntrinsics {
 		natives.put(serving + "finish0(Object)", runtime("http-finish"));
 		natives.put(serving + "cut0(Object,String)", runtime("http-cut"));
 		natives.put(serving + "handling0(Object,boolean)", runtime("http-handling"));
+		loopback(natives, http, serving);
 		// java.net.Socket and ServerSocket over the program's own rontolisp:tcp-*, which
 		// java.lisp's socket functions call (eval/SocketsLibrary splices a wasm target's
 		// provider for a program naming them): a call answers its value or the text of
@@ -3741,6 +3762,53 @@ final class JavaIntrinsics {
 		natives.put(wit + "outBytes(byte[])", (lowering, call) -> call.argument(0));
 		natives.put(wit + "inHandle(Object)", (lowering, call) -> call.argument(0));
 		natives.put(wit + "outHandle(int)", (lowering, call) -> call.argument(0));
+	}
+
+	/**
+	 * The two ends of HTTP in a run of tests on a target whose commands take no request
+	 * ({@link JavaEmitter.Context#servesItself}): the server's natives are the members of
+	 * the same names of the library's {@code Loopback}, and so are the client's where the
+	 * program makes a server, which hands a request for any other address to the host's
+	 * transport, or refuses it where the target has none.
+	 */
+	private static void loopback(Map<String, JavaEmitter> natives, String http, String serving) {
+		String own = LOOPBACK + ".";
+		String start = "start0(String,String,String[],byte[])";
+		String timed = "timed0(String,String,String[],byte[],long,long)";
+		natives.put(own + "agent0()", (lowering, call) -> call("%string-concat", new LispString("rontolisp/"),
+				call("lisp-implementation-version")));
+		natives.put(own + "fetch0(String,String,String[],byte[])", outward(given(natives, http + start)));
+		natives.put(own + "fetchTimed0(String,String,String[],byte[],long,long)",
+				outward(given(natives, http + timed)));
+		JavaEmitter reply = given(natives, http + "reply0(Object)");
+		natives.put(own + "fetched0(Object)",
+				(lowering, call) -> lowering.fetches() ? reply.emit(lowering, call) : call.argument(0));
+		for (String member : List.of(start, timed, "reply0(Object)")) {
+			JavaEmitter host = given(natives, http + member);
+			JavaEmitter inside = library(LOOPBACK, member.substring(0, member.indexOf("0(")));
+			natives.put(http + member,
+					(lowering, call) -> (lowering.asksItself() ? inside : host).emit(lowering, call));
+		}
+		for (String member : List.of("open0(Object,int,String)", "port0(Object)", "address0(Object)",
+				"close0(Object,boolean)", "gate0()", "turn0(Object,Object,boolean)", "admitted0(Object)",
+				"method0(Object)", "target0(Object)", "protocol0(Object)", "fields0(Object,Object)", "body0(Object)",
+				"end0(Object,boolean)", "respond0(Object,int,String[],byte[])", "stream0(Object,int,String[])",
+				"write0(Object,byte[])", "finish0(Object)", "cut0(Object,String)", "handling0(Object,boolean)")) {
+			JavaEmitter host = given(natives, serving + member);
+			JavaEmitter inside = library(LOOPBACK, member.substring(0, member.indexOf("0(")));
+			natives.put(serving + member,
+					(lowering, call) -> (lowering.servesItself() ? inside : host).emit(lowering, call));
+		}
+	}
+
+	private static JavaEmitter given(Map<String, JavaEmitter> natives, String member) {
+		return Objects.requireNonNull(natives.get(member), member);
+	}
+
+	/** A request {@code Loopback} finds no server of the program's for. */
+	private static JavaEmitter outward(JavaEmitter fetch) {
+		return (lowering, call) -> lowering.fetches() ? fetch.emit(lowering, call)
+				: lowering.library(LOOPBACK, "unreached", List.of(call.argument(0)));
 	}
 
 	/**

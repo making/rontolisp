@@ -71,11 +71,28 @@ final class JavaTests {
 
 	private static final String NODE = API + "DynamicNode";
 
-	private static final String EXTEND_WITH = API + "extension.ExtendWith";
+	private static final String EXTENSION = API + "extension.";
+
+	private static final String EXTEND_WITH = EXTENSION + "ExtendWith";
+
+	/** What a run whose extensions run keeps of a class or a test. */
+	private static final String LEVEL = "rontolisp.internal.TestLevel";
+
+	private static final String STORE = "rontolisp.internal.TestStore";
 
 	/**
-	 * AssertJ's extension giving a test its soft assertions, the one extension a run
-	 * runs: the generated code does what it does.
+	 * The interfaces of JUnit's an extension may implement that a run of tests calls, by
+	 * their simple names: an extension of another one is refused by name.
+	 */
+	private static final Set<String> CALLED = Set.of("Extension", "TestInstantiationAwareExtension",
+			"ExecutionCondition", "BeforeAllCallback", "AfterAllCallback", "TestInstancePreConstructCallback",
+			"TestInstancePostProcessor", "TestInstancePreDestroyCallback", "BeforeEachCallback", "AfterEachCallback",
+			"BeforeTestExecutionCallback", "AfterTestExecutionCallback", "ParameterResolver",
+			"TestExecutionExceptionHandler", "LifecycleMethodExecutionExceptionHandler", "TestWatcher");
+
+	/**
+	 * AssertJ's extension giving a test its soft assertions, which is not run: the
+	 * generated code does what it does.
 	 */
 	private static final String SOFT_EXTENSION = "org.assertj.core.api.junit.jupiter.SoftAssertionsExtension";
 
@@ -170,6 +187,16 @@ final class JavaTests {
 	/** How many classes of {@link #elsewhere} the run has declared. */
 	private int elsewhereDeclared;
 
+	/**
+	 * Whether extensions of the program's run in the top-level class being written or in
+	 * a {@code @Nested} class of it: its code then calls them, through a level of
+	 * {@code rontolisp.internal.TestLevel} for each class and each test.
+	 */
+	private boolean extended;
+
+	/** Whether extensions of the program's run in any class of the run. */
+	private boolean anyExtended;
+
 	private JavaTests(JavaClasses classes) {
 		this.classes = classes;
 	}
@@ -204,6 +231,10 @@ final class JavaTests {
 					calls.append("        ").append(holder).append(".run(run);\n");
 				}
 			}
+		}
+		if (tests.anyExtended) {
+			// what the extensions keep for all of the run is closed before it is reported
+			calls.append("        " + LEVEL + ".over();\n");
 		}
 		Unit unit = classes.unit(declared.get(0));
 		String simple = declared.get(0).simpleName() + SUITE;
@@ -292,7 +323,17 @@ final class JavaTests {
 		ROW,
 
 		/** Soft assertions of AssertJ's, where its extension gives them. */
-		SOFT
+		SOFT,
+
+		/** What an extension of the program's resolves it to, where some run. */
+		RESOLVED
+
+	}
+
+	/**
+	 * An extension of the program's an {@code @ExtendWith} names, and the annotation.
+	 */
+	private record Extending(JavaClass type, Written written) {
 
 	}
 
@@ -300,14 +341,12 @@ final class JavaTests {
 	 * Refuses, in a file of the program whose classes a run of tests runs, what the run
 	 * does not run, each where it is written: an annotation of a package of JUnit's that
 	 * it has not, an element of one it has that it does not read, and an extension
-	 * written on an annotation type.
+	 * written on what is no class, method or annotation type.
 	 */
 	private void check(Unit unit) {
 		if (!this.checked.add(unit)) {
 			return;
 		}
-		Set<Integer> onAnnotationTypes = new HashSet<>();
-		onAnnotationTypes(unit.tree().classes(), onAnnotationTypes);
 		Set<Integer> onClasses = new HashSet<>();
 		onClasses(unit.tree().classes(), onClasses);
 		Set<Integer> onMethods = new HashSet<>();
@@ -321,26 +360,10 @@ final class JavaTests {
 			if (read == null) {
 				throw JavaClasses.unsupported(unit.source(), written.pos(), "the annotation " + type.name);
 			}
-			if (type.name.equals(EXTEND_WITH) && onAnnotationTypes.contains(written.pos())) {
-				// which JUnit would find on a field or a parameter too
+			if (type.name.equals(EXTEND_WITH) && !onClasses.contains(written.pos())
+					&& !onMethods.contains(written.pos())) {
 				throw JavaClasses.unsupported(unit.source(), written.pos(),
-						"the annotation " + type.name + " on an annotation type");
-			}
-			if (type.name.equals(EXTEND_WITH)) {
-				// the one extension a run runs, where the run reads it: on a class
-				List<String> value = texts(written, "value", unit);
-				String named = value.size() == 1 && value.get(0).endsWith(".class")
-						? value.get(0).substring(0, value.get(0).length() - ".class".length()).strip() : "";
-				JavaClass extension = named.isEmpty() ? null
-						: type(new Annotation(written.pos(), named, List.of()), null, unit);
-				if (extension == null || !extension.name.equals(SOFT_EXTENSION)) {
-					throw JavaClasses.unsupported(unit.source(), written.pos(),
-							"an @ExtendWith of " + (value.isEmpty() ? "no extension" : String.join(", ", value)));
-				}
-				if (!onClasses.contains(written.pos()) && !onMethods.contains(written.pos())) {
-					throw JavaClasses.unsupported(unit.source(), written.pos(),
-							"the annotation " + type.name + " on what is no class or method");
-				}
+						"the annotation " + type.name + " on what is no class or method");
 			}
 			for (JavaSyntax.ElementPair pair : written.pairs()) {
 				if (!read.contains(pair.name())) {
@@ -377,16 +400,94 @@ final class JavaTests {
 		}
 	}
 
-	/** Where the annotations of the annotation types among some declarations start. */
-	private static void onAnnotationTypes(List<JavaSyntax.ClassDeclaration> declarations, Set<Integer> into) {
-		for (JavaSyntax.ClassDeclaration declaration : declarations) {
-			if (declaration.modifiers().contains(JavaSyntax.ANNOTATION_TYPE)) {
-				for (Annotation each : declaration.annotations()) {
-					into.add(each.pos());
+	/**
+	 * The extension a value of an {@code @ExtendWith} names. Refused where a run makes no
+	 * instance of it or does not call an interface of JUnit's it implements: leaving out
+	 * what it does would change what runs.
+	 */
+	private JavaClass extension(String text, Written written) {
+		Unit unit = this.classes.unit(written.in());
+		int pos = written.annotation().pos();
+		JavaClass extension = classLiteral(text, written);
+		if (extension == null) {
+			throw JavaClasses.unsupported(unit.source(), pos, "an @ExtendWith of " + text);
+		}
+		if (extension.name.equals(SOFT_EXTENSION)) {
+			return extension;
+		}
+		made(extension, "Extension", unit, pos);
+		Set<JavaClass> above = Collections.newSetFromMap(new IdentityHashMap<>());
+		List<JavaClass> pending = new ArrayList<>(List.of(extension));
+		while (!pending.isEmpty()) {
+			JavaClass each = pending.remove(0);
+			if (!above.add(each)) {
+				continue;
+			}
+			if (each.name.startsWith(EXTENSION) && !CALLED.contains(each.name.substring(EXTENSION.length()))) {
+				throw JavaClasses.unsupported(unit.source(), pos,
+						"the " + each.name.substring(EXTENSION.length()) + " " + extension.name + " of an @ExtendWith");
+			}
+			if (each.superclass != null) {
+				pending.add(each.superclass);
+			}
+			pending.addAll(each.interfaces);
+		}
+		return extension;
+	}
+
+	/**
+	 * The extensions of the program's that annotations name, in the order JUnit registers
+	 * them: AssertJ's, which the generated code stands for, left out.
+	 */
+	private List<Extending> extending(Map<String, List<Written>> annotations) {
+		List<Extending> found = new ArrayList<>();
+		for (Written written : annotations.getOrDefault(EXTEND_WITH, List.of())) {
+			for (String text : texts(written, "value")) {
+				JavaClass type = extension(text, written);
+				if (!type.name.equals(SOFT_EXTENSION)) {
+					found.add(new Extending(type, written));
 				}
 			}
-			onAnnotationTypes(declaration.nested(), into);
 		}
+		return found;
+	}
+
+	/** Whether annotations name AssertJ's extension of soft assertions. */
+	private boolean softly(Map<String, List<Written>> annotations) {
+		for (Written written : annotations.getOrDefault(EXTEND_WITH, List.of())) {
+			for (String text : texts(written, "value")) {
+				if (extension(text, written).name.equals(SOFT_EXTENSION)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether an extension of the program's runs in a class, in a class around its tests
+	 * or in a {@code @Nested} class of it.
+	 */
+	private boolean extended(JavaClass type) {
+		for (JavaClass level : levels(type)) {
+			if (!extending(annotations(level)).isEmpty()) {
+				return true;
+			}
+			for (Method method : level.methods) {
+				if (method.owner == level && method.declaration != null
+						&& !extending(annotations(level, method.declaration.pos())).isEmpty()) {
+					return true;
+				}
+			}
+		}
+		for (JavaClass member : type.members.values()) {
+			if (member.declaration != null
+					&& annotations(member, member.declaration.annotations(), type).containsKey(API + "Nested")
+					&& extended(member)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -434,6 +535,12 @@ final class JavaTests {
 
 		/** The instance fields given soft assertions for each test. */
 		final List<JavaClass.Field> softFields = new ArrayList<>();
+
+		/**
+		 * The extensions the class names, in the order JUnit registers them after those
+		 * of the class around it.
+		 */
+		final List<Extending> extensions = new ArrayList<>();
 
 		/** The {@code @Nested} classes with tests in it, which run inside its run. */
 		final List<Suite> nested = new ArrayList<>();
@@ -513,6 +620,7 @@ final class JavaTests {
 		Unit unit = this.classes.unit(top);
 		this.unit = unit;
 		this.elsewhere = new LinkedHashMap<>();
+		this.extended = !top.isAbstract && !top.isInterface && extended(top);
 		Suite suite = suite(top, null);
 		if (suite == null) {
 			return null;
@@ -524,7 +632,12 @@ final class JavaTests {
 		this.methods = 0;
 		List<String> scopes = new ArrayList<>();
 		scopes(suite, scopes);
-		String run = run(suite);
+		String run = run(suite) + "(run";
+		if (this.extended) {
+			this.anyExtended = true;
+			run += ", " + LEVEL + ".engine(new " + views() + "())";
+			reflected(top, new HashSet<>());
+		}
 		for (Map.Entry<JavaClass, Elsewhere> each : this.elsewhere.entrySet()) {
 			Elsewhere other = each.getValue();
 			List<String> around = new ArrayList<>();
@@ -537,9 +650,24 @@ final class JavaTests {
 		}
 		this.classes.declareGenerated(name, simple,
 				JavaAnnotations.header(unit, scopes) + "public final class " + simple + " {\n"
-						+ "    public static void run(" + RUN + " run) {\n        " + run + "(run);\n    }\n"
-						+ this.members + "}\n");
+						+ "    public static void run(" + RUN + " run) {\n        " + run + ");\n    }\n" + this.members
+						+ "}\n");
 		return name;
+	}
+
+	/**
+	 * Has reflection find the members of a test class, of the program's classes and
+	 * interfaces above it and of the classes inside it, which an extension looks through
+	 * for what annotates them.
+	 */
+	private void reflected(@Nullable JavaClass type, Set<JavaClass> seen) {
+		if (type == null || !isProgram(type) || !seen.add(type)) {
+			return;
+		}
+		this.classes.reflected(type);
+		reflected(type.superclass, seen);
+		type.interfaces.forEach(each -> reflected(each, seen));
+		type.members.values().forEach(each -> reflected(each, seen));
 	}
 
 	private static void scopes(Suite suite, List<String> into) {
@@ -660,6 +788,8 @@ final class JavaTests {
 		if (suite.tests.isEmpty() && suite.nested.isEmpty()) {
 			return null;
 		}
+		this.soft = suite.soft;
+		constructor(suite);
 		if (around == null) {
 			repetitions(suite, null);
 		}
@@ -976,7 +1106,12 @@ final class JavaTests {
 		Inherited timed = inherited(type, API + "Timeout");
 		suite.timeoutOwn = timed != null;
 		suite.timeout = timed != null ? timed(timed.annotation()) : around == null ? null : around.timeout;
-		suite.soft = inherited(type, EXTEND_WITH) != null || around != null && around.soft;
+		suite.soft = around != null && around.soft;
+		for (JavaClass level : levels(type)) {
+			Map<String, List<Written>> named = annotations(level);
+			suite.soft |= softly(named);
+			suite.extensions.addAll(extending(named));
+		}
 		this.soft = suite.soft;
 		tags(type, suite.tags);
 		if (around != null) {
@@ -986,17 +1121,21 @@ final class JavaTests {
 		suite.displayName = displayed.isEmpty() ? literal(type.simpleName())
 				: written(kept(texts(displayed.get(0), "value").get(0), literal(type.simpleName())), "String",
 						displayed.get(0).in());
-		constructor(suite);
 		List<JavaClass> levels = levels(type);
 		boolean softFields = suite.soft || levels.stream()
 			.anyMatch(level -> level.methods.stream()
 				.anyMatch(method -> method.owner == level && method.declaration != null
-						&& annotations(level, method.declaration.pos()).containsKey(EXTEND_WITH)));
+						&& softly(annotations(level, method.declaration.pos()))));
 		for (int i = 0; i < levels.size(); i++) {
 			JavaClass declaring = levels.get(i);
 			check(this.classes.unit(declaring));
 			for (JavaClass.Field field : declaring.fields) {
 				JavaSyntax.Field declaration = field.declaration;
+				if (field.owner == declaring && declaration != null
+						&& annotations(declaring, declaration.pos()).containsKey(EXTEND_WITH)) {
+					throw JavaClasses.unsupported(this.classes.unit(declaring).source(), declaration.pos(),
+							"the annotation " + EXTEND_WITH + " on a field");
+				}
 				if (softFields && field.owner == declaring && declaration != null
 						&& annotations(declaring, declaration.pos()).containsKey(INJECT_SOFT)) {
 					JavaClass.Source source = this.classes.unit(declaring).source();
@@ -1041,7 +1180,7 @@ final class JavaTests {
 								.pos(),
 							"the annotation " + EXTEND_WITH + " on a method that is no test");
 				}
-				this.soft = suite.soft || annotated.is(EXTEND_WITH);
+				this.soft = suite.soft || softly(annotated.annotations());
 				if (annotated.is(API + "Test") || annotated.is(PARAMS + "ParameterizedTest") || repeated || factory) {
 					if (method.isPrivate || method.isStatic || !factory && method.returnType != Primitive.VOID) {
 						throw JavaClasses.error(source, declaration.pos(),
@@ -1279,7 +1418,19 @@ final class JavaTests {
 		for (int p = 0; p < method.parameters.size(); p++) {
 			JavaSyntax.Parameter parameter = declaration.parameters().get(p);
 			JavaType type = method.parameters.get(p);
+			if (annotations(declaring, parameter.pos()).containsKey(EXTEND_WITH)) {
+				throw JavaClasses.unsupported(source, parameter.pos(),
+						"the annotation " + EXTEND_WITH + " on a parameter");
+			}
 			Given kind = given(declaring, parameter, type);
+			if (kind == Given.ROW && what != null && this.extended) {
+				if (type instanceof ClassType named && named.declaration().name.equals(API + "TestReporter")) {
+					// JUnit's own to resolve, which no extension of the program's is
+					// asked for alone
+					throw JavaClasses.unsupported(source, parameter.pos(), "a TestReporter parameter");
+				}
+				kind = Given.RESOLVED;
+			}
 			if (kind == Given.DIRECTORY) {
 				directory(type, "parameter " + parameter.name(), source, parameter.pos());
 				temporary(declaring, parameter.pos());
@@ -1292,7 +1443,7 @@ final class JavaTests {
 					throw JavaClasses.unsupported(source, parameter.pos(),
 							"a RepetitionInfo parameter of a @ParameterizedTest method");
 				}
-				if (kind == Given.ROW && givens.stream().anyMatch(each -> each != Given.ROW)) {
+				if (kind == Given.ROW && !this.extended && givens.stream().anyMatch(each -> each != Given.ROW)) {
 					throw JavaClasses.unsupported(source, parameter.pos(),
 							"a parameter given by a row after a parameter JUnit gives");
 				}
@@ -1303,7 +1454,7 @@ final class JavaTests {
 							"a parameter of the type " + named.declaration().name);
 				}
 			}
-			else if (!List.of(given).contains(kind)) {
+			else if (kind != Given.RESOLVED && !List.of(given).contains(kind)) {
 				throw JavaClasses.unsupported(source, parameter.pos(), "a parameter of " + what);
 			}
 			givens.add(kind);
@@ -1412,8 +1563,8 @@ final class JavaTests {
 		}
 		if (type.isAbstract || type.isInterface || type.outer != null && !type.isStatic || type.declaration == null
 				|| declared && !constructed) {
-			throw JavaClasses.unsupported(unit.source(), pos,
-					"a " + what + " " + type.name + " that the run makes no instance of");
+			throw JavaClasses.unsupported(unit.source(), pos, ("AEIOU".indexOf(what.charAt(0)) < 0 ? "a " : "an ")
+					+ what + " " + type.name + " that the run makes no instance of");
 		}
 		return type;
 	}
@@ -1425,7 +1576,8 @@ final class JavaTests {
 	 * which differ between versions of JUnit -- answered by the body given for its name,
 	 * else throwing that the run has no answer for it.
 	 * @param state the fields its constructor is given, each a type and a name
-	 * @param answers the bodies, by the names of the methods
+	 * @param answers the bodies, by the names of the methods, or by a name and the count
+	 * of parameters ({@code get/2}) where overloads differ
 	 */
 	private String implementation(String iface, String simple, List<String> state, Map<String, String> answers) {
 		String name = "rontolisp.internal." + simple;
@@ -1472,9 +1624,15 @@ final class JavaTests {
 					.append(" p")
 					.append(p);
 			}
-			text.append(") {\n        ")
-				.append(answers.getOrDefault(method.name,
-						"throw " + CONTEXT + ".unsupported(" + literal(type.simpleName() + "." + method.name) + ");"))
+			text.append(')');
+			for (int i = 0; i < method.thrown.size(); i++) {
+				text.append(i == 0 ? " throws " : ", ").append(JavaAnnotations.typeText(method.thrown.get(i)));
+			}
+			String unanswered = "throw " + CONTEXT + ".unsupported(" + literal(type.simpleName() + "." + method.name)
+					+ ");";
+			text.append(" {\n        ")
+				.append(answers.getOrDefault(method.name + "/" + method.parameters.size(),
+						answers.getOrDefault(method.name, unanswered)))
 				.append("\n    }\n");
 		}
 		this.classes.declareGenerated(name, simple, text.append("}\n").toString());
@@ -1495,7 +1653,9 @@ final class JavaTests {
 				if (method.owner != each || method.isStatic || method.isPrivate || method.name.equals("<init>")) {
 					continue;
 				}
-				if (seen.add(method.name + method.parameters) && method.isAbstract) {
+				String parameters = String.join(",",
+						method.parameters.stream().map(JavaAnnotations::typeText).toList());
+				if (seen.add(method.name + "(" + parameters) && method.isAbstract) {
 					found.add(method);
 				}
 			}
@@ -1682,9 +1842,10 @@ final class JavaTests {
 		String made;
 		if (factory != null) {
 			slots.madeKept |= cleanup.equals("ON_SUCCESS");
+			String context = slots.level != null ? slots.level + ".view()" : "new " + extensionContext() + "("
+					+ java.util.Objects.requireNonNull(slots.context).apply(instance) + ")";
 			made = TEMPORARY + ".made(" + slots.array + "Made, " + (slots.made++) + ", " + literal(cleanup) + ", new "
-					+ factory.name + "(), new " + elementContext() + "(" + element + "), new " + extensionContext()
-					+ "(" + java.util.Objects.requireNonNull(slots.context).apply(instance) + "), "
+					+ factory.name + "(), new " + elementContext() + "(" + element + "), " + context + ", "
 					+ (parameter == null ? "null" : literal(parameter)) + ", "
 					+ (executable == null ? "null" : literal(executable)) + ")";
 		}
@@ -1762,6 +1923,9 @@ final class JavaTests {
 	 * @return its name
 	 */
 	private String run(Suite suite) {
+		if (this.extended) {
+			return extendedRun(suite);
+		}
 		String name = "run$" + (this.methods++);
 		StringBuilder body = new StringBuilder();
 		body.append("        run.started(")
@@ -1774,58 +1938,8 @@ final class JavaTests {
 		}
 		else {
 			int checked = body.length();
-			StringBuilder tests = new StringBuilder();
-			List<String> each = new ArrayList<>();
-			for (Annotated test : suite.tests) {
-				each.add(test(suite, test));
-			}
-			// an orderer is handed the tests of a class that has some (measured)
-			Orderer orderer = suite.tests.isEmpty() ? null : suite.orderer;
-			if (orderer == null) {
-				each.forEach(tests::append);
-			}
-			else if (orderer.key() == null) {
-				tests.append("        java.util.List<" + METHODS + ".Test> ordered = new java.util.ArrayList<>();\n");
-				for (int i = 0; i < suite.tests.size(); i++) {
-					tests.append("        ordered.add(new " + METHODS + ".Test(")
-						.append(reflected(suite.tests.get(i).method()))
-						.append(", ")
-						.append(displayName(suite.tests.get(i)))
-						.append(", () -> {\n")
-						.append(each.get(i))
-						.append("        }));\n");
-				}
-				tests.append("        " + METHODS + ".ordered(new ")
-					.append(orderer.type())
-					.append("(), ")
-					.append(suite.type.name)
-					.append(".class, ordered);\n");
-			}
-			else {
-				tests.append("        java.util.List<" + RUN + ".Ordered> ordered = new java.util.ArrayList<>();\n");
-				for (int i = 0; i < suite.tests.size(); i++) {
-					tests.append("        ordered.add(new " + RUN + ".Ordered(")
-						.append(orderer.key().equals("Random") ? "0, \"\", \"\"" : orderKeys(suite, suite.tests.get(i)))
-						.append(", () -> {\n")
-						.append(each.get(i))
-						.append("        }));\n");
-				}
-				tests.append("        ").append(sorted(orderer, "ordered")).append(";\n");
-			}
-			tests.append(nested(suite));
-			boolean classInfo = false;
-			if (suite.perClass) {
-				for (Suite level : suite.nest()) {
-					classInfo |= level.constructor.contains(Given.INFO) && (level == suite || !level.perClass);
-				}
-			}
-			for (Method method : suite.beforeAll) {
-				classInfo |= gives(method, Given.INFO);
-			}
-			for (Method method : suite.afterAll) {
-				classInfo |= gives(method, Given.INFO);
-			}
-			if (classInfo) {
+			StringBuilder tests = tests(suite);
+			if (classInformed(suite)) {
 				body.append("        " + INFORMATION + " classInfo = ").append(information(suite, null)).append(";\n");
 			}
 			boolean around = !suite.beforeAll.isEmpty() || !suite.afterAll.isEmpty()
@@ -1920,6 +2034,582 @@ final class JavaTests {
 		return name;
 	}
 
+	// ---- a run whose extensions run
+
+	/**
+	 * Writes the method running one class's tests where extensions of the program's run
+	 * (.kb/java-frontend.md, "Extensions of the program's"): the class's level, inside
+	 * that of the run or of the class around it, has the extensions the class names
+	 * registered; what they do before and after all the tests runs around what the class
+	 * does.
+	 * @return its name
+	 */
+	private String extendedRun(Suite suite) {
+		String name = "run$" + (this.methods++);
+		StringBuilder body = new StringBuilder("        " + LEVEL + " level = above.klass(").append(suite.type.name)
+			.append(".class, ")
+			.append(suite.displayName)
+			.append(", new String[] {")
+			.append(String.join(", ", suite.tags))
+			.append("}, ")
+			.append(suite.perClass)
+			.append(");\n        if (level.begins(run, ")
+			.append(literal(suite.type.binaryName))
+			.append(", ")
+			.append(suite.disabled || !suite.tests.isEmpty())
+			.append(", ")
+			.append(suite.skipped())
+			.append(", ")
+			.append(suite.disabled ? disabled(annotations(suite.type), "class " + suite.type.binaryName) : "null")
+			.append(", ")
+			.append(registering(suite.extensions))
+			.append(")) {\n");
+		if (!suite.disabled) {
+			StringBuilder tests = tests(suite);
+			String indent = "            ";
+			boolean handled = extendedBy(suite, null, "LifecycleMethodExecutionExceptionHandler");
+			Slots statics = new Slots("statics");
+			statics.level = "level";
+			statics.resolving = extendedBy(suite, null, "ParameterResolver");
+			StringBuilder before = new StringBuilder();
+			if (suite.perClass) {
+				before.append(extendedInstances(suite, false, statics, "classInfo", indent));
+			}
+			before.append(indent).append("level.begin();\n");
+			Timed timeout = suite.timeout;
+			if (timeout != null && suite.timeoutOwn && timeout.checked()) {
+				before.append(indent).append(TIMEOUT + ".positive(").append(timeout.value()).append(");\n");
+			}
+			for (JavaClass.Field field : suite.staticDirectories) {
+				before.append(indent)
+					.append(field.owner.name)
+					.append('.')
+					.append(field.name)
+					.append(" = ")
+					.append(directory(field.type, statics,
+							temporary(field.owner, java.util.Objects.requireNonNull(field.declaration).pos()),
+							fieldElement(field), null, null, "null"))
+					.append(";\n");
+			}
+			before.append(indent).append("level.beforeAll();\n");
+			for (Method method : suite.beforeAll) {
+				before.append(handling(handled, "level", "BeforeAll",
+						call(method.isStatic ? method.owner.name : "instance", method, statics, "classInfo"), indent));
+			}
+			StringBuilder after = new StringBuilder();
+			for (Method method : suite.afterAll.reversed()) {
+				after.append(attempted(handled, "level", "AfterAll",
+						call(method.isStatic ? method.owner.name : "made" + suite.depth() + "[0]", method, statics,
+								"classInfo"),
+						indent + "    "));
+			}
+			if (!after.isEmpty()) {
+				after.insert(0, indent + "if (level.prepared()) {\n").append(indent).append("}\n");
+			}
+			after.append(indent).append("level.afterAll();\n");
+			if (suite.perClass) {
+				after.append(indent).append("level.destroy();\n");
+			}
+			after.append(indent)
+				.append("level.close();\n")
+				.append(extendedClosed(statics, "level", "null",
+						"level.exception().isPresent() || run.unsuccessful() != mark", indent));
+			if (classInformed(suite)) {
+				body.append(indent)
+					.append(INFORMATION + " classInfo = ")
+					.append(information(suite, null))
+					.append(";\n");
+			}
+			body.append(statics.declared(indent));
+			if (statics.asksSuccess()) {
+				body.append(indent).append("int mark = run.unsuccessful();\n");
+			}
+			if (suite.perClass) {
+				body.append(instanceArrays(suite, indent));
+			}
+			body.append(indent)
+				.append("level.run(run, ")
+				.append(suite.skipped())
+				.append(", () -> {\n")
+				.append(before)
+				.append("            }, () -> {\n")
+				.append(tests)
+				.append("            }, () -> {\n")
+				.append(after)
+				.append("            });\n");
+		}
+		this.members.append("    private static void ")
+			.append(name)
+			.append("(" + RUN + " run, " + LEVEL + " above) {\n")
+			.append(body)
+			.append("        }\n        run.finished();\n    }\n");
+		return name;
+	}
+
+	/**
+	 * Writes the method running a template -- a parameterized or repeated test -- at a
+	 * level of its own, inside which each of its runs is one: its extensions are made
+	 * once for all of them, and a condition they ask may skip it.
+	 * @param runs the method running them, handed the level
+	 * @return the statement calling it
+	 */
+	private String template(Suite suite, Annotated test, String runs, String named, String shown) {
+		String name = "template$" + (this.methods++);
+		String at = named + ", " + shown;
+		this.members.append("    private static void ")
+			.append(name)
+			.append("(" + RUN + " run, " + LEVEL + " above) {\n        " + LEVEL + " level = above")
+			.append(level(suite, test, displayName(test)))
+			.append(";\n        if (level.begins(run, ")
+			.append(at)
+			.append(", ")
+			.append(disabled(test.annotations(), typedMethod(test.method())))
+			.append(", ")
+			.append(registering(extending(test.annotations())))
+			.append(")) {\n            ")
+			.append(runs)
+			.append("(run, level);\n            level.ended(run, ")
+			.append(at)
+			.append(");\n        }\n    }\n");
+		return "        " + name + "(run, level);\n";
+	}
+
+	/** The call making the level of a test, or of a template, inside its class's. */
+	private String level(Suite suite, Annotated test, String display) {
+		boolean template = test.is(PARAMS + "ParameterizedTest") || test.is(API + "RepeatedTest");
+		return ".method("
+				+ literal(test.is(API + "TestFactory") ? "test-factory" : template ? "test-template" : "method") + ", "
+				+ reflected(test.method()) + ", " + display + ", new String[] {" + tags(suite, test) + "})";
+	}
+
+	/**
+	 * The body of one run of a test where extensions of the program's run: as
+	 * {@link #invocation}, at a level of its own, the extensions called where JUnit calls
+	 * them. What each part throws is kept in the level, which says what still runs.
+	 */
+	private String extendedInvocation(Suite suite, Annotated test, boolean closing, String display) {
+		Method method = test.method();
+		List<Suite> nest = suite.nest();
+		boolean repeated = test.is(API + "RepeatedTest");
+		boolean template = test.is(PARAMS + "ParameterizedTest") || repeated;
+		boolean factory = test.is(API + "TestFactory");
+		boolean soft = suite.soft || softly(test.annotations());
+		this.soft = soft;
+		boolean handled = extendedBy(suite, test, "LifecycleMethodExecutionExceptionHandler");
+		String indent = "            ";
+		Slots slots = new Slots("directories");
+		slots.level = "test";
+		slots.resolving = extendedBy(suite, test, "ParameterResolver");
+		StringBuilder made = new StringBuilder();
+		if (!template) {
+			for (Extending each : extending(test.annotations())) {
+				made.append(indent).append(extend("test", each)).append(";\n");
+			}
+		}
+		made.append(extendedInstances(suite, true, slots, "info", indent))
+			.append(indent)
+			.append("test.enabled(")
+			.append(repeated ? "repetition.exceeded()"
+					: template ? "null" : disabled(test.annotations(), typedMethod(method)))
+			.append(");\n")
+			.append(indent)
+			.append("test.begin();\n");
+		Timed timeout = timed(method);
+		if (timeout == null) {
+			timeout = suite.timeout;
+		}
+		if (timeout != null && timeout.checked()) {
+			made.append(indent).append(TIMEOUT + ".positive(").append(timeout.value()).append(");\n");
+		}
+		if (soft) {
+			for (String each : softFields(nest)) {
+				made.append(indent).append(each).append(";\n");
+			}
+		}
+		StringBuilder before = new StringBuilder();
+		List<String> after = new ArrayList<>();
+		for (int i = 0; i < nest.size(); i++) {
+			Suite own = nest.get(i);
+			String variable = i == nest.size() - 1 ? "instance" : "outer" + i;
+			for (JavaClass.Field field : own.directories) {
+				String target = field.owner == own.type ? variable : "((" + field.owner.name + ") " + variable + ")";
+				made.append(indent)
+					.append(target)
+					.append('.')
+					.append(field.name)
+					.append(" = ")
+					.append(directory(field.type, slots,
+							temporary(field.owner, java.util.Objects.requireNonNull(field.declaration).pos()),
+							fieldElement(field), null, null, "null"))
+					.append(";\n");
+			}
+			for (Method each : own.beforeEach) {
+				before.append(handling(handled, "test", "BeforeEach", call(variable, each, slots, "info"), indent));
+			}
+			for (Method each : own.afterEach) {
+				after.add(0,
+						attempted(handled, "test", "AfterEach", call("made" + i + "[0]", each, slots, "info"), indent));
+			}
+		}
+		made.append(indent)
+			.append("test.beforeEach();\n")
+			.append(before)
+			.append(indent)
+			.append("test.beforeExecution();\n");
+		slots.target = "instance";
+		String called = "instance." + method.name + "("
+				+ arguments(method, slots, "info", test.is(PARAMS + "ParameterizedTest") ? "row" : null) + ")";
+		made.append(factory ? indent + factoryRun(method, timeout, called, indent) + ";\n"
+				: handling(extendedBy(suite, test, "TestExecutionExceptionHandler"), "test", null,
+						timed(timeout, method, called), indent));
+		StringBuilder body = new StringBuilder("        " + LEVEL + " test = level");
+		if (template) {
+			body.append(".invocation(")
+				.append(repeated ? "repetition.getCurrentRepetition()" : "index")
+				.append(", ")
+				.append(display)
+				.append(")");
+		}
+		else {
+			body.append(level(suite, test, display));
+		}
+		body.append(";\n");
+		if (informed(suite, test)) {
+			body.append("        " + INFORMATION + " info = ").append(information(suite, test, display)).append(";\n");
+		}
+		if (soft) {
+			body.append("        org.assertj.core.api.DefaultAssertionErrorCollector soft = "
+					+ "new org.assertj.core.api.DefaultAssertionErrorCollector();\n");
+		}
+		body.append(slots.declared("        "))
+			.append(instanceArrays(suite, "        "))
+			.append("        try {\n")
+			.append(made)
+			.append("        }\n        catch (Throwable caught) {\n            test.thrown(caught);\n        }\n");
+		if (soft) {
+			body.append("        if (test.passed()) {\n")
+				.append("            test.attempt(() -> "
+						+ "org.assertj.core.api.AbstractSoftAssertions.assertAll(soft));\n        }\n");
+		}
+		body.append("        test.afterExecution();\n");
+		if (!after.isEmpty()) {
+			body.append("        if (test.prepared()) {\n");
+			after.forEach(body::append);
+			body.append("        }\n");
+		}
+		return body.append("        test.afterEach();\n        test.destroy();\n        test.close();\n")
+			.append(extendedClosed(slots, "test", closing ? "row" : "null", "test.exception().isPresent()", "        "))
+			.append("        test.finish(run);\n")
+			.toString();
+	}
+
+	/**
+	 * The statements making the instances of a class's nest where extensions of the
+	 * program's run, each told before and after one is made: the instances the tests of a
+	 * class of {@code @TestInstance(PER_CLASS)} share are those its own was made in too
+	 * (measured), a new one is of each class inside it. Each is kept in an array
+	 * ({@link #instanceArrays}) for what runs after the test.
+	 * @param test whether they are a test's, else the class's shared instance
+	 */
+	private String extendedInstances(Suite suite, boolean test, Slots slots, String info, String indent) {
+		List<Suite> nest = suite.nest();
+		int innermost = nest.size() - 1;
+		int shared = -1;
+		for (int i = 0; i < nest.size(); i++) {
+			if (nest.get(i).perClass && (test || i < innermost)) {
+				shared = i;
+			}
+		}
+		StringBuilder body = new StringBuilder();
+		StringBuilder all = new StringBuilder();
+		for (int i = 0; i < nest.size(); i++) {
+			Suite level = nest.get(i);
+			String type = level.type.name;
+			String variable = i == innermost ? "instance" : "outer" + i;
+			if (i <= shared) {
+				body.append(indent)
+					.append(type)
+					.append(' ')
+					.append(variable)
+					.append(" = (")
+					.append(type)
+					.append(") ")
+					.append(slots.level)
+					.append(".of(")
+					.append(innermost - shared)
+					.append(").shared(")
+					.append(i)
+					.append(");\n");
+			}
+			else {
+				String around = i == 0 ? "null" : "outer" + (i - 1);
+				String of = slots.level + ".of(" + (innermost - i) + ")";
+				slots.of = of;
+				String arguments = constructorArguments(level, slots, info);
+				slots.of = null;
+				body.append(indent)
+					.append(slots.level)
+					.append(".constructing(")
+					.append(of)
+					.append(", ")
+					.append(type)
+					.append(".class, ")
+					.append(around)
+					.append(");\n")
+					.append(indent)
+					.append(type)
+					.append(' ')
+					.append(variable)
+					.append(" = ")
+					.append(i == 0 ? "new " + type : around + ".new " + level.type.simpleName())
+					.append('(')
+					.append(arguments)
+					.append(");\n")
+					.append(indent)
+					.append(slots.level)
+					.append(".constructed(")
+					.append(of)
+					.append(", ")
+					.append(variable)
+					.append(");\n");
+			}
+			body.append(indent).append("made").append(i).append("[0] = ").append(variable).append(";\n");
+			all.append(i == 0 ? "" : ", ").append(variable);
+		}
+		return body.append(indent).append(slots.level).append(".made(").append(all).append(");\n").toString();
+	}
+
+	/** The arrays keeping the instances of a class's nest for what runs after a test. */
+	private static String instanceArrays(Suite suite, String indent) {
+		StringBuilder arrays = new StringBuilder();
+		List<Suite> nest = suite.nest();
+		for (int i = 0; i < nest.size(); i++) {
+			String type = nest.get(i).type.name;
+			arrays.append(indent)
+				.append(type)
+				.append("[] made")
+				.append(i)
+				.append(" = new ")
+				.append(type)
+				.append("[1];\n");
+		}
+		return arrays.toString();
+	}
+
+	/**
+	 * A statement of a level's, what it throws handed to the extensions that handle it.
+	 * @param handled whether one of the run does
+	 * @param of the annotation of the method it calls, or {@code null} for a test
+	 */
+	private static String handling(boolean handled, String level, @Nullable String of, String statement,
+			String indent) {
+		if (!handled) {
+			return indent + statement + ";\n";
+		}
+		return indent + "try {\n" + indent + "    " + statement + ";\n" + indent + "}\n" + indent
+				+ "catch (Throwable caught) {\n" + indent + "    " + level + ".handled("
+				+ (of == null ? "" : literal(of) + ", ") + "caught);\n" + indent + "}\n";
+	}
+
+	/** A statement that runs whatever was thrown in a level before it. */
+	private static String attempted(boolean handled, String level, String of, String statement, String indent) {
+		return indent + level + ".attempt(() -> "
+				+ (handled ? "{\n" + handling(true, level, of, statement, indent + "    ") + indent + "}" : statement)
+				+ ");\n";
+	}
+
+	/** What closes the directories and the row a level was given, last of all. */
+	private static String extendedClosed(Slots slots, String level, String row, String failed, String indent) {
+		String closed = slots.closed(indent, row, failed);
+		return closed.isEmpty() ? "" : indent + "Throwable thrown = null;\n" + closed + indent
+				+ "if (thrown != null) {\n" + indent + "    " + level + ".thrown(thrown);\n" + indent + "}\n";
+	}
+
+	/** Whether an extension that runs in a class, or in a test of it, is of a type. */
+	private boolean extendedBy(Suite suite, @Nullable Annotated test, String type) {
+		JavaClass above = this.classes.qualified(EXTENSION + type);
+		List<Extending> extensions = new ArrayList<>(test == null ? List.of() : extending(test.annotations()));
+		for (Suite level : suite.nest()) {
+			extensions.addAll(level.extensions);
+		}
+		return above != null && extensions.stream().anyMatch(each -> each.type().isSubclassOf(above));
+	}
+
+	/** The function registering the extensions of a class or a template, or null. */
+	private String registering(List<Extending> extensions) {
+		if (extensions.isEmpty()) {
+			return "null";
+		}
+		StringBuilder registering = new StringBuilder("() -> {\n");
+		for (Extending each : extensions) {
+			registering.append("            ").append(extend("level", each)).append(";\n");
+		}
+		return registering.append("        }").toString();
+	}
+
+	/** The call registering an extension, made where the annotation naming it is. */
+	private String extend(String level, Extending extending) {
+		String type = extending.type().name;
+		JavaClass in = extending.written().in();
+		return level + ".extend(" + written(type + ".class", "Class<?>", in) + ", () -> "
+				+ written("new " + type + "()", EXTENSION + "Extension", in) + ")";
+	}
+
+	/**
+	 * Why a class or a test that is {@code @Disabled} does not run, as an expression, or
+	 * {@code null} for one that is not: the annotation's text, else what JUnit says.
+	 * @param element the class or the method as reflection writes it
+	 */
+	private String disabled(Map<String, List<Written>> annotations, String element) {
+		List<Written> disabled = annotations.getOrDefault(API + "Disabled", List.of());
+		if (disabled.isEmpty()) {
+			return "null";
+		}
+		List<String> reason = texts(disabled.get(0), "value");
+		return reason.isEmpty() ? literal(element + " is @Disabled")
+				: written("(" + reason.get(0) + ")", "String", disabled.get(0).in());
+	}
+
+	/** A method as {@code Method.toString} writes it. */
+	private static String typedMethod(Method method) {
+		return methodText(method, false);
+	}
+
+	/**
+	 * The class making what a run hands an extension -- its contexts, their stores, a
+	 * parameter's context -- of the interfaces the program's source path holds, which
+	 * differ between versions of JUnit.
+	 */
+	private String views() {
+		String function = "(java.util.function.Function<Object, Object>) (Object) p1";
+		String typed = STORE + ".typed(p0, ";
+		String store = implementation(EXTENSION + "ExtensionContext.Store", "TestLevelStore",
+				List.of(STORE + " store", "Object namespace"),
+				Map.of("get/1", "return store.get(namespace, p0);", "get/2",
+						"return " + typed + "store.get(namespace, p0), p1);", "getOrComputeIfAbsent/2",
+						"return store.getOrComputed(namespace, p0, " + function + ");", "getOrComputeIfAbsent/3",
+						"return " + typed + "store.getOrComputed(namespace, p0, " + function + "), p2);",
+						"computeIfAbsent/2", "return store.computed(namespace, p0, " + function + ");",
+						"computeIfAbsent/3",
+						"return " + typed + "store.computed(namespace, p0, " + function + "), p2);", "put",
+						"store.put(namespace, p0, p1);", "remove/1", "return store.remove(namespace, p0);", "remove/2",
+						"return " + typed + "store.remove(namespace, p0), p1);"));
+		Map<String, String> answers = new HashMap<>();
+		for (String[] each : new String[][] { { "getUniqueId", "uniqueId" }, { "getDisplayName", "displayName" },
+				{ "getTags", "tags" }, { "getElement", "element" }, { "getTestClass", "testClass" },
+				{ "getEnclosingTestClasses", "enclosing" }, { "getTestInstanceLifecycle", "lifecycle" },
+				{ "getTestMethod", "testMethod" } }) {
+			answers.put(each[0], "return level.context()." + each[1] + "();");
+		}
+		for (String[] each : new String[][] { { "getParent", "parent" }, { "getRoot", "root" },
+				{ "getTestInstance", "instance" }, { "getTestInstances", "instances" },
+				{ "getExecutionException", "exception" }, { "getExecutableInvoker", "invoker" } }) {
+			answers.put(each[0], "return level." + each[1] + "();");
+		}
+		answers.put("getStore/1", "return new " + store + "(level.store(), p0);");
+		answers.put("getStore/2", "return new " + store + "(level.store(p0.name()), p1);");
+		// of a run that configures nothing and writes no report (measured)
+		answers.put("getConfigurationParameter", "return java.util.Optional.empty();");
+		answers.put("getExecutionMode", "return org.junit.jupiter.api.parallel.ExecutionMode.SAME_THREAD;");
+		answers.put("publishReportEntry", "");
+		String context = implementation(EXTENSION + "ExtensionContext", "TestLevelContext", List.of(LEVEL + " level"),
+				answers);
+		String support = "return org.junit.platform.commons.support.AnnotationSupport.";
+		String parameter = implementation(EXTENSION + "ParameterContext", "TestLevelParameter",
+				List.of("java.lang.reflect.Parameter parameter", "int index", "Object target"),
+				Map.of("getParameter", "return parameter;", "getIndex", "return index;", "getTarget",
+						"return java.util.Optional.ofNullable(target);", "isAnnotated",
+						support + "isAnnotated(parameter, p0);", "findAnnotation",
+						support + "findAnnotation(parameter, p0);", "findRepeatableAnnotations",
+						support + "findRepeatableAnnotations(parameter, p0);"));
+		String aware = EXTENSION + "TestInstantiationAwareExtension";
+		// what a store closes: JUnit 5's resources alone, where it has no scopes yet,
+		// else
+		// anything that closes, and a resource that is no AutoCloseable with a warning
+		String resource = EXTENSION + "ExtensionContext.Store.CloseableResource";
+		String close = "if (p0 instanceof " + resource + " resource) {\n            resource.close();\n        }";
+		if (this.classes.qualified(EXTENSION + "ExtensionContext.StoreScope") != null) {
+			close = "if (p0 instanceof AutoCloseable closeable) {\n            closeable.close();\n        }"
+					+ (this.classes.qualified(resource) == null ? ""
+							: "\n        else if (p0 instanceof " + resource + " resource) {\n            " + LEVEL
+									+ ".warn(\"Type implements CloseableResource but not AutoCloseable: \""
+									+ " + p0.getClass().getName());\n            resource.close();\n        }");
+		}
+		return implementation(LEVEL + ".Views", "TestLevelViews", List.of(),
+				Map.of("context", "return new " + context + "(p0);", "parameter",
+						"return new " + parameter + "(p0, p1, p2);", "instantiates",
+						this.classes.qualified(aware) == null ? "return false;"
+								: "return p0 instanceof " + aware
+										+ " aware && aware.getTestInstantiationExtensionContextScope(p1) == " + aware
+										+ ".ExtensionContextScope.TEST_METHOD;",
+						"close", close));
+	}
+
+	/**
+	 * Whether what makes a class's instance or runs around its tests is given a TestInfo.
+	 */
+	private boolean classInformed(Suite suite) {
+		boolean informed = false;
+		if (suite.perClass) {
+			for (Suite level : suite.nest()) {
+				informed |= level.constructor.contains(Given.INFO) && (level == suite || !level.perClass);
+			}
+		}
+		for (Method method : suite.beforeAll) {
+			informed |= gives(method, Given.INFO);
+		}
+		for (Method method : suite.afterAll) {
+			informed |= gives(method, Given.INFO);
+		}
+		return informed;
+	}
+
+	/**
+	 * The statements running a class's tests, in the order declared or in the one its
+	 * orderer gives, then its {@code @Nested} classes.
+	 */
+	private StringBuilder tests(Suite suite) {
+		StringBuilder tests = new StringBuilder();
+		List<String> each = new ArrayList<>();
+		for (Annotated test : suite.tests) {
+			each.add(test(suite, test));
+		}
+		// an orderer is handed the tests of a class that has some (measured)
+		Orderer orderer = suite.tests.isEmpty() ? null : suite.orderer;
+		if (orderer == null) {
+			each.forEach(tests::append);
+		}
+		else if (orderer.key() == null) {
+			tests.append("        java.util.List<" + METHODS + ".Test> ordered = new java.util.ArrayList<>();\n");
+			for (int i = 0; i < suite.tests.size(); i++) {
+				tests.append("        ordered.add(new " + METHODS + ".Test(")
+					.append(reflected(suite.tests.get(i).method()))
+					.append(", ")
+					.append(displayName(suite.tests.get(i)))
+					.append(", () -> {\n")
+					.append(each.get(i))
+					.append("        }));\n");
+			}
+			tests.append("        " + METHODS + ".ordered(new ")
+				.append(orderer.type())
+				.append("(), ")
+				.append(suite.type.name)
+				.append(".class, ordered);\n");
+		}
+		else {
+			tests.append("        java.util.List<" + RUN + ".Ordered> ordered = new java.util.ArrayList<>();\n");
+			for (int i = 0; i < suite.tests.size(); i++) {
+				tests.append("        ordered.add(new " + RUN + ".Ordered(")
+					.append(orderer.key().equals("Random") ? "0, \"\", \"\"" : orderKeys(suite, suite.tests.get(i)))
+					.append(", () -> {\n")
+					.append(each.get(i))
+					.append("        }));\n");
+			}
+			tests.append("        ").append(sorted(orderer, "ordered")).append(";\n");
+		}
+		return tests.append(nested(suite));
+	}
+
 	/**
 	 * The statements running the {@code @Nested} classes of a class, in the order
 	 * declared or in the one its orderer of classes gives.
@@ -1927,7 +2617,7 @@ final class JavaTests {
 	private String nested(Suite suite) {
 		List<String> runs = new ArrayList<>();
 		for (Suite nested : suite.nested) {
-			runs.add(run(nested) + "(run" + sharedArguments(nested, false) + ")");
+			runs.add(run(nested) + "(run" + (this.extended ? ", level" : sharedArguments(nested, false)) + ")");
 		}
 		StringBuilder classes = new StringBuilder();
 		Orderer orderer = suite.classOrderer;
@@ -2250,6 +2940,27 @@ final class JavaTests {
 		/** The instance of the test a directory is made for, as an expression. */
 		String instance = "null";
 
+		/**
+		 * The level of the run ({@link JavaTests#LEVEL}) whose extensions are asked for a
+		 * parameter, as an expression, or {@code null} where none run.
+		 */
+		@Nullable String level;
+
+		/**
+		 * The level of the class whose constructor the parameters are of, as an
+		 * expression, or {@code null} for those of a method.
+		 */
+		@Nullable String of;
+
+		/** What a method whose parameters are given is called on, as an expression. */
+		String target = "null";
+
+		/**
+		 * Whether an extension of the run resolves parameters: it is then asked for one
+		 * JUnit gives too, which it may not.
+		 */
+		boolean resolving;
+
 		Slots(String array) {
 			this.array = array;
 		}
@@ -2303,6 +3014,7 @@ final class JavaTests {
 	 * gives it: a temporary directory of its own, the TestInfo, the RepetitionInfo.
 	 */
 	private String call(String target, Method method, Slots slots, String info) {
+		slots.target = method.isStatic ? "null" : target;
 		StringBuilder call = new StringBuilder(target).append('.').append(method.name).append('(');
 		call.append(arguments(method, slots, info, null));
 		return timed(timed(method), method, call.append(')').toString());
@@ -2319,6 +3031,9 @@ final class JavaTests {
 		for (int p = 0; p < method.parameters.size(); p++) {
 			JavaType type = method.parameters.get(p);
 			Given kind = given(method.owner, declaration.parameters().get(p), type);
+			if (row == null && kind == Given.ROW) {
+				kind = Given.RESOLVED;
+			}
 			String argument = switch (kind) {
 				case DIRECTORY -> directory(type, slots, temporary(method.owner, declaration.parameters().get(p).pos()),
 						parameterElement(method, p), genericName(type) + " arg" + p, executableText(method),
@@ -2327,20 +3042,89 @@ final class JavaTests {
 				case REPETITION -> "repetition";
 				case ROW -> argument(type, p);
 				case SOFT -> SOFT + ".delegating(new " + JavaAnnotations.erasedText(type) + "(), soft)";
+				case RESOLVED -> resolved(method, p, slots);
 			};
+			if (kind == Given.ROW && slots.level != null) {
+				// a parameter past the row's arguments is an extension's to resolve
+				String resolved = resolved(method, p, slots);
+				argument = "(row.length > " + p + " ? "
+						+ (slots.resolving ? offered(method, p, slots,
+								"org.junit.jupiter.params.ParameterizedTestMethodParameterResolver", true, argument)
+								: argument)
+						+ " : " + resolved + ")";
+			}
+			String resolver = switch (kind) {
+				case DIRECTORY -> "org.junit.jupiter.engine.extension.TempDirectory";
+				case INFO -> "org.junit.jupiter.engine.extension.TestInfoParameterResolver";
+				case REPETITION -> "org.junit.jupiter.engine.extension.RepetitionExtension";
+				default -> SOFT_EXTENSION;
+			};
+			if (slots.resolving && kind != Given.ROW && kind != Given.RESOLVED) {
+				argument = offered(method, p, slots, resolver, kind == Given.REPETITION, argument);
+			}
 			if (!alone && kind != Given.ROW) {
 				// the first that JUnit gives, which a row's argument would compete for
-				alone = true;
+				alone = slots.level == null;
 				argument = NAMES + ".alone(row, " + p + ", " + literal(genericName(type) + " arg" + p) + ", "
-						+ literal(methodText(method)) + ", " + literal(switch (kind) {
-							case DIRECTORY -> "org.junit.jupiter.engine.extension.TempDirectory";
-							case INFO -> "org.junit.jupiter.engine.extension.TestInfoParameterResolver";
-							default -> SOFT_EXTENSION;
-						}) + ", " + argument + ")";
+						+ literal(methodText(method)) + ", " + literal(resolver) + ", " + argument + ")";
 			}
 			arguments.append(p == 0 ? "" : ", ").append(argument);
 		}
 		return arguments.toString();
+	}
+
+	/** What an extension of the run resolves a parameter to, as the parameter's type. */
+	private static String resolved(Method method, int index, Slots slots) {
+		JavaType type = method.parameters.get(index);
+		String cast = type instanceof Primitive primitive ? switch (primitive) {
+			case BOOLEAN -> "Boolean";
+			case BYTE -> "Byte";
+			case SHORT -> "Short";
+			case CHAR -> "Character";
+			case INT -> "Integer";
+			case LONG -> "Long";
+			case FLOAT -> "Float";
+			default -> "Double";
+		} : type instanceof JavaType.Variable ? classLiteral(type) : JavaAnnotations.typeText(type);
+		return "(" + cast + ") " + slots.level + ".argument("
+				+ (slots.of == null ? place(method, index) + ", " + index + ", " + slots.target
+						: slots.of + ", " + place(method, index) + ", " + (index + outer(method)))
+				+ ")";
+	}
+
+	/**
+	 * What JUnit gives a parameter, once the extensions of the run were asked for it.
+	 * @param resolver what gives it in JUnit
+	 * @param last whether they are asked before it
+	 */
+	private static String offered(Method method, int index, Slots slots, String resolver, boolean last, String given) {
+		return slots.level + ".given(" + slots.of + ", " + place(method, index) + ", "
+				+ (slots.of == null ? index : index + outer(method)) + ", " + (slots.of == null ? slots.target : "null")
+				+ ", " + literal(resolver) + ", " + last + ", " + given + ")";
+	}
+
+	/**
+	 * A parameter as reflection has it: of the constructor of an inner class, whose first
+	 * is the instance it is made in, the one after it.
+	 */
+	private static String place(Method method, int index) {
+		String reflected = reflected(method);
+		if (!method.name.equals("<init>")) {
+			return LEVEL + ".parameter(" + reflected + ", " + index + ")";
+		}
+		String types = reflected.substring(reflected.indexOf(", new Class<?>[]"));
+		if (outer(method) == 1) {
+			types = types.replace("[] {", "[] {" + java.util.Objects.requireNonNull(method.owner.outer).name
+					+ (method.parameters.isEmpty() ? ".class" : ".class, "));
+		}
+		return LEVEL + ".parameter(" + method.owner.name + ".class" + types + ", " + (index + outer(method)) + ")";
+	}
+
+	/**
+	 * 1 for the constructor of an inner class, whose parameters it stands before, else 0.
+	 */
+	private static int outer(Method method) {
+		return method.owner.hasOuterInstance() ? 1 : 0;
 	}
 
 	/**
@@ -2362,7 +3146,7 @@ final class JavaTests {
 		if (shown == null) {
 			shown = "null";
 		}
-		if (test.is(API + "Disabled")) {
+		if (test.is(API + "Disabled") && !this.extended) {
 			return "        run.skipped(1);\n";
 		}
 		boolean parameterized = test.is(PARAMS + "ParameterizedTest");
@@ -2382,9 +3166,10 @@ final class JavaTests {
 		// own, which may be wrong, or where a TestInfo shows them
 		String runName = null;
 		String quoted = "true";
-		// a run's display name is shown by a TestInfo, or by the context a factory of
-		// the program's is told of
-		boolean informed = informed(suite, test) || contexted(suite, test);
+		// a run's display name is shown by a TestInfo, or by the context a factory or an
+		// extension of the program's is told of
+		boolean placed = this.extended || contexted(suite, test);
+		boolean informed = informed(suite, test) || placed;
 		for (Written written : test.annotations().getOrDefault(PARAMS + "ParameterizedTest", List.of())) {
 			for (String text : texts(written, "name")) {
 				runName = written("(" + text + ")", "String", written.in());
@@ -2395,19 +3180,25 @@ final class JavaTests {
 		}
 		boolean names = parameterized && (runName != null || informed);
 		String invoked = "test$" + (this.methods++);
-		String shared = sharedArguments(suite, true);
+		// what the methods written are handed: the instances the class's tests share, or
+		// the level their extensions run in, and the run where the test tells it
+		String shared = this.extended ? ", level" : sharedArguments(suite, true);
+		String taken = this.extended ? ", " + LEVEL + " level" : sharedParameters(suite, true);
+		boolean telling = factory || this.extended;
+		String handed = telling ? "run" + shared : shared.replaceFirst("^, ", "");
+		String display = repeated ? "repetition.displayName()"
+				: parameterized && informed ? "display" : displayName(test);
 		this.members.append("    private static void ")
 			.append(invoked)
 			.append("(")
-			.append(factory ? RUN + " run" + (shared.isEmpty() ? "" : ", ") : "")
-			.append(sharedParameters(suite, true).replaceFirst("^, ", ""))
+			.append(telling ? RUN + " run" + taken : taken.replaceFirst("^, ", ""))
 			.append(parameterized
-					? (shared.isEmpty() ? "" : ", ") + "Object[] row"
-							+ (informed ? ", String display" + (contexted(suite, test) ? ", int index" : "") : "")
-					: repeated ? (shared.isEmpty() ? "" : ", ") + REPETITION + " repetition" : "")
+					? (handed.isEmpty() ? "" : ", ") + "Object[] row"
+							+ (informed ? ", String display" + (placed ? ", int index" : "") : "")
+					: repeated ? (handed.isEmpty() ? "" : ", ") + REPETITION + " repetition" : "")
 			.append(") throws Throwable {\n")
-			.append(invocation(suite, test, closing,
-					repeated ? "repetition.displayName()" : parameterized && informed ? "display" : displayName(test)))
+			.append(this.extended ? extendedInvocation(suite, test, closing, display)
+					: invocation(suite, test, closing, display))
 			.append("    }\n");
 		String named = literal(method.name);
 		if (factory) {
@@ -2420,12 +3211,12 @@ final class JavaTests {
 			List<String> value = texts(written, "value");
 			List<String> pattern = texts(written, "name");
 			List<String> threshold = texts(written, "failureThreshold");
-			String made = made(suite, test);
+			String made = this.extended ? "" : made(suite, test);
 			String repeat = "repeat$" + (this.methods++);
 			this.members.append("    private static void ")
 				.append(repeat)
 				.append("(" + RUN + " run")
-				.append(sharedParameters(suite, true))
+				.append(taken)
 				.append(") {\n        int total = (")
 				.append(value.isEmpty() ? "0" : written(value.get(0), "int", method.owner))
 				.append(");\n        String pattern = (")
@@ -2444,31 +3235,34 @@ final class JavaTests {
 				.append("            " + REPETITION + " repetition = new ")
 				.append(REPETITION + "(i, total, failures, threshold, pattern, ")
 				.append(displayName(test))
-				.append(");\n            if (failures >= threshold) {\n")
-				.append("                run.exceeded(")
-				.append(named)
-				.append(" + \"[\" + i + \"]\", ")
-				.append(shown)
-				.append(", () -> ")
-				.append(made)
-				.append("(")
-				.append(shared.replaceFirst("^, ", ""))
-				.append(shared.isEmpty() ? "" : ", ")
-				.append("repetition));\n                continue;\n            }\n            if (run.repetition(")
+				.append(");\n");
+			if (!this.extended) {
+				this.members.append("            if (failures >= threshold) {\n                run.exceeded(")
+					.append(named)
+					.append(" + \"[\" + i + \"]\", ")
+					.append(shown)
+					.append(", () -> ")
+					.append(made)
+					.append("(")
+					.append(handed)
+					.append(handed.isEmpty() ? "" : ", ")
+					.append("repetition));\n                continue;\n            }\n");
+			}
+			this.members.append("            if (run.repetition(")
 				.append(named)
 				.append(" + \"[\" + i + \"]\", ")
 				.append(shown)
 				.append(", () -> ")
 				.append(invoked)
 				.append("(")
-				.append(shared.replaceFirst("^, ", ""))
-				.append(shared.isEmpty() ? "" : ", ")
+				.append(handed)
+				.append(handed.isEmpty() ? "" : ", ")
 				.append("repetition))) {\n                failures++;\n            }\n        }\n    }\n");
-			return "        " + repeat + "(run" + shared + ");\n";
+			return this.extended ? template(suite, test, repeat, named, shown)
+					: "        " + repeat + "(run" + shared + ");\n";
 		}
 		if (!parameterized) {
-			return "        run.test(" + named + ", " + shown + ", () -> " + invoked + "("
-					+ shared.replaceFirst("^, ", "") + "));\n";
+			return "        run.test(" + named + ", " + shown + ", () -> " + invoked + "(" + handed + "));\n";
 		}
 		List<Kind> kinds = new ArrayList<>();
 		kinds(test.groups(), Collections.newSetFromMap(new IdentityHashMap<>()), kinds);
@@ -2502,12 +3296,12 @@ final class JavaTests {
 		// each row run as its source gives it (TestSources.Rows): the names checked
 		// before any source is read
 		String rows = "rows$" + (this.methods++);
-		String call = invoked + "(" + shared.replaceFirst("^, ", "") + (shared.isEmpty() ? "" : ", ")
-				+ (informed ? "row, display" + (contexted(suite, test) ? ", index" : "") : "row") + ")";
+		String call = invoked + "(" + handed + (handed.isEmpty() ? "" : ", ")
+				+ (informed ? "row, display" + (placed ? ", index" : "") : "row") + ")";
 		this.members.append("    private static void ")
 			.append(rows)
 			.append("(" + RUN + " run")
-			.append(sharedParameters(suite, true))
+			.append(taken)
 			.append(") {\n");
 		if (names) {
 			this.members.append("        " + NAMES + " made;\n        try {\n            made = new " + NAMES + "(")
@@ -2547,7 +3341,7 @@ final class JavaTests {
 			.append(", ")
 			.append(shown)
 			.append(", thrown);\n        }\n    }\n");
-		return "        " + rows + "(run" + shared + ");\n";
+		return this.extended ? template(suite, test, rows, named, shown) : "        " + rows + "(run" + shared + ");\n";
 	}
 
 	/**
@@ -2667,7 +3461,8 @@ final class JavaTests {
 		JavaClass providers = java.util.Objects.requireNonNull(this.classes.qualified(PROVIDER + "ArgumentsProvider"));
 		boolean declared = providers.methods.stream()
 			.anyMatch(each -> each.name.equals("provideArguments") && each.parameters.size() == 2);
-		String context = "new " + extensionContext() + "(" + testContext(suite, test, "null", null) + ")";
+		String context = this.extended ? "level.view()"
+				: "new " + extensionContext() + "(" + testContext(suite, test, "null", null) + ")";
 		made.append(indent)
 			.append("    " + SOURCES + ".rows(rows, provider.provideArguments(")
 			.append(declared ? "new " + declarations() + "(" + CONTEXT + ".method(" + reflected(test.method()) + ")), "
@@ -2796,7 +3591,7 @@ final class JavaTests {
 		Slots slots = new Slots("directories");
 		slots.context = instance -> testContext(suite, test, display, instance);
 		slots.instance = "instance";
-		boolean soft = suite.soft || test.is(EXTEND_WITH);
+		boolean soft = suite.soft || softly(test.annotations());
 		this.soft = soft;
 		StringBuilder body = new StringBuilder();
 		if (informed(suite, test)) {
@@ -2840,19 +3635,8 @@ final class JavaTests {
 		}
 		String called = "instance." + method.name + "("
 				+ arguments(method, slots, "info", test.is(PARAMS + "ParameterizedTest") ? "row" : null) + ")";
-		String call;
-		if (!test.is(API + "TestFactory")) {
-			call = timed(timeout, method, called);
-		}
-		else if (timeout == null) {
-			call = DYNAMIC + ".run(run, " + literal(method.name) + ", " + called + ")";
-		}
-		else {
-			// the time is the factory's, not that of the tests it makes (measured)
-			call = JavaAnnotations.typeText(method.returnType) + " made = " + TIMEOUT + ".called("
-					+ limit(timeout, method) + ", () -> " + called + ");\n            " + DYNAMIC + ".run(run, "
-					+ literal(method.name) + ", made)";
-		}
+		String call = test.is(API + "TestFactory") ? factoryRun(method, timeout, called, "            ")
+				: timed(timeout, method, called);
 		if (soft) {
 			// what the test's soft assertions collected is thrown where the test ends
 			// without throwing, before what runs after each test (measured)
@@ -2875,6 +3659,16 @@ final class JavaTests {
 		}
 		body.append(slots.closed("        ", closing ? "row" : "null", "thrown != null"));
 		return body.append("        if (thrown != null) {\n            throw thrown;\n        }\n").toString();
+	}
+
+	/**
+	 * The statements running what a {@code @TestFactory} method makes: the time it has is
+	 * its own, not that of the tests it makes (measured).
+	 */
+	private static String factoryRun(Method method, @Nullable Timed timeout, String called, String indent) {
+		String run = DYNAMIC + ".run(run, " + literal(method.name) + ", ";
+		return timeout == null ? run + called + ")" : JavaAnnotations.typeText(method.returnType) + " made = " + TIMEOUT
+				+ ".called(" + limit(timeout, method) + ", () -> " + called + ");\n" + indent + run + "made)";
 	}
 
 	/**
@@ -2920,7 +3714,7 @@ final class JavaTests {
 	 * constructor of a class whose instance is the run's own is given one.
 	 */
 	private boolean informed(Suite suite, Annotated test) {
-		this.soft = suite.soft || test.is(EXTEND_WITH);
+		this.soft = suite.soft || softly(test.annotations());
 		boolean info = gives(test.method(), Given.INFO);
 		for (Suite level : suite.nest()) {
 			info |= level.constructor.contains(Given.INFO) && !level.perClass;
@@ -3356,12 +4150,18 @@ final class JavaTests {
 								"a @MethodSource method that is not static, of a class that is not of "
 										+ "@TestInstance(PER_CLASS)");
 					}
-					return "shared$" + suite.depth();
+					return shared(suite);
 				}
 				return suite.type.name;
 			}
 		}
 		return suite.type.name;
+	}
+
+	/** The instance the tests of a class share, as an expression of a run of its rows. */
+	private String shared(Suite suite) {
+		return this.extended ? "((" + suite.type.name + ") level.shared(" + suite.depth() + "))"
+				: "shared$" + suite.depth();
 	}
 
 	/**
@@ -3383,7 +4183,7 @@ final class JavaTests {
 								"a @FieldSource field that is not static, of a class that is not of "
 										+ "@TestInstance(PER_CLASS)");
 					}
-					return "shared$" + suite.depth() + "." + name;
+					return shared(suite) + "." + name;
 				}
 				return level.name + "." + name;
 			}

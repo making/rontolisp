@@ -266,8 +266,16 @@ public class Properties extends Hashtable<Object, Object> {
         while (value < length && blank(line.charAt(value))) {
             value++;
         }
+        if (overridden()) {
+            // measured: as each is read
+            put(unescaped(line, 0, Math.min(end, length)), unescaped(line, value, length));
+            return;
+        }
         map.put(unescaped(line, 0, Math.min(end, length)), unescaped(line, value, length));
     }
+
+    /** Whether a class of the program has a put of its own: answered where it is lowered. */
+    private static native boolean overridden();
 
     // a high surrogate's \\uxxxx and a low one's after it are one character: a string's
     // element here is a code point

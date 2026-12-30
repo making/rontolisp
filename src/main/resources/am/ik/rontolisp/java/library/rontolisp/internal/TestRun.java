@@ -107,6 +107,12 @@ public final class TestRun {
         }
     }
 
+    // A test about to say it is disabled, which is none that did not succeed. A method of
+    // its own, so that a run with no extension holds none of it.
+    void disabling() {
+        unsuccessful--;
+    }
+
     // How many tests and classes did not succeed so far: a temporary directory kept
     // where something of its run did not succeed is deleted where this did not change.
     public int unsuccessful() {

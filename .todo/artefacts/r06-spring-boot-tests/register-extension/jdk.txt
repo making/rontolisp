@@ -1,0 +1,245 @@
+== R1
+  new baseStatic
+  new static2
+  new static1
+  new E1
+  E1.condition
+  static1.condition
+  static2.condition
+  baseStatic.condition
+Running x.R1
+  E1.beforeAll
+  static1.beforeAll
+  static2.beforeAll
+  baseStatic.beforeAll
+  new E2
+  E1.preConstruct
+  static1.preConstruct
+  static2.preConstruct
+  baseStatic.preConstruct
+  E2.preConstruct
+  new baseField
+  new field2
+  new field1
+  R1()
+  E1.postProcess
+  static1.postProcess
+  static2.postProcess
+  baseStatic.postProcess
+  E2.postProcess
+  E1.condition
+  static1.condition
+  static2.condition
+  baseStatic.condition
+  field1.condition
+  field2.condition
+  baseField.condition
+  E2.condition
+  E1.beforeEach
+  static1.beforeEach
+  static2.beforeEach
+  baseStatic.beforeEach
+  field1.beforeEach
+  field2.beforeEach
+  baseField.beforeEach
+  E2.beforeEach
+  E1.beforeExec
+  static1.beforeExec
+  static2.beforeExec
+  baseStatic.beforeExec
+  field1.beforeExec
+  field2.beforeExec
+  baseField.beforeExec
+  E2.beforeExec
+  a
+  E2.afterExec
+  baseField.afterExec
+  field2.afterExec
+  field1.afterExec
+  baseStatic.afterExec
+  static2.afterExec
+  static1.afterExec
+  E1.afterExec
+  E2.afterEach
+  baseField.afterEach
+  field2.afterEach
+  field1.afterEach
+  baseStatic.afterEach
+  static2.afterEach
+  static1.afterEach
+  E1.afterEach
+  E2.preDestroy
+  baseField.preDestroy
+  field2.preDestroy
+  field1.preDestroy
+  baseStatic.preDestroy
+  static2.preDestroy
+  static1.preDestroy
+  E1.preDestroy
+  E2.successful
+  baseField.successful
+  field2.successful
+  field1.successful
+  baseStatic.successful
+  static2.successful
+  static1.successful
+  E1.successful
+  baseStatic.afterAll
+  static2.afterAll
+  static1.afterAll
+  E1.afterAll
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.R1
+
+Results:
+
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== R2
+Running x.R2
+Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.R2
+x.R2 <<< ERROR!
+org.junit.platform.commons.PreconditionViolationException: Failed to register extension via @RegisterExtension field [static x.Rg$Any x.R2.none]: field value's type [null] must implement an [org.junit.jupiter.api.extension.Extension] API.
+
+Results:
+
+Tests run: 1, Failures: 0, Errors: 1, Skipped: 0
+== R3
+Running x.R3
+Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in x.R3
+x.R3.a <<< ERROR!
+org.junit.platform.commons.PreconditionViolationException: Failed to register extension via @RegisterExtension field [x.Rg$Any x.R3.none]: field value's type [null] must implement an [org.junit.jupiter.api.extension.Extension] API.
+
+Results:
+
+Tests run: 1, Failures: 0, Errors: 1, Skipped: 0
+== R4
+  new E3
+  E3.condition
+Running x.R4
+  E3.beforeAll
+  E3.preConstruct
+  new zz
+  new aa
+  new mm
+  new b
+  E3.postProcess
+  b.condition
+  aa.condition
+  mm.condition
+  zz.condition
+  E3.condition
+  b.beforeEach
+  aa.beforeEach
+  mm.beforeEach
+  zz.beforeEach
+  E3.beforeEach
+  b.beforeExec
+  aa.beforeExec
+  mm.beforeExec
+  zz.beforeExec
+  E3.beforeExec
+  a
+  E3.afterExec
+  zz.afterExec
+  mm.afterExec
+  aa.afterExec
+  b.afterExec
+  E3.afterEach
+  zz.afterEach
+  mm.afterEach
+  aa.afterEach
+  b.afterEach
+  E3.preDestroy
+  zz.preDestroy
+  mm.preDestroy
+  aa.preDestroy
+  b.preDestroy
+  E3.successful
+  zz.successful
+  mm.successful
+  aa.successful
+  b.successful
+  E3.afterAll
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.R4
+
+Results:
+
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== R5
+  new outerStatic
+  outerStatic.condition
+  outerStatic.beforeAll
+  outerStatic.condition
+Running x.R5$In
+  outerStatic.beforeAll
+  outerStatic.preConstruct
+  new outer
+  outerStatic.postProcess
+  outerStatic.preConstruct
+  outer.preConstruct
+  new inner
+  outerStatic.postProcess
+  outer.postProcess
+  outerStatic.condition
+  outer.condition
+  inner.condition
+  outerStatic.beforeEach
+  outer.beforeEach
+  inner.beforeEach
+  outerStatic.beforeExec
+  outer.beforeExec
+  inner.beforeExec
+  a
+  inner.afterExec
+  outer.afterExec
+  outerStatic.afterExec
+  inner.afterEach
+  outer.afterEach
+  outerStatic.afterEach
+  inner.preDestroy
+  outer.preDestroy
+  outerStatic.preDestroy
+  inner.successful
+  outer.successful
+  outerStatic.successful
+  outerStatic.afterAll
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in x.R5$In
+  outerStatic.afterAll
+
+Results:
+
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== R6
+Running x.R6
+  new field
+  field.beforeAll
+  @BeforeAll
+  field.condition
+  field.beforeEach
+  field.beforeExec
+  a
+  field.afterExec
+  field.afterEach
+  field.successful
+  field.condition
+  field.beforeEach
+  field.beforeExec
+  b
+  field.afterExec
+  field.afterEach
+  field.successful
+  field.afterAll
+  field.preDestroy
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in x.R6
+
+Results:
+
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+== R7
+Running x.R7
+  a text true
+  b
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in x.R7
+
+Results:
+
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0

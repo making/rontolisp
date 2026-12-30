@@ -48,6 +48,8 @@ public final class JavaHostBoundary implements JavaBoundary {
 
 	private final boolean prefersSizeOverSpeed;
 
+	private final boolean commandServes;
+
 	private final @Nullable String entry;
 
 	/**
@@ -64,7 +66,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, @Nullable String entry) {
-		this(loader, hostImports, component, reactor, hostLogs, false, false, false, entry);
+		this(loader, hostImports, component, reactor, hostLogs, false, false, false, true, entry);
 	}
 
 	/**
@@ -81,7 +83,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, boolean oneThread, @Nullable String entry) {
-		this(loader, hostImports, component, reactor, hostLogs, oneThread, false, false, entry);
+		this(loader, hostImports, component, reactor, hostLogs, oneThread, false, false, true, entry);
 	}
 
 	/**
@@ -96,11 +98,12 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 * @param overlapped whether the host's calls of the module overlap
 	 * ({@code --reentrant})
 	 * @param prefersSizeOverSpeed whether the level prefers size over speed
+	 * @param commandServes whether a program run as a command can take a request
 	 * @param entry the file the program starts at, or {@code null} for none
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, boolean oneThread, boolean overlapped, boolean prefersSizeOverSpeed,
-			@Nullable String entry) {
+			boolean commandServes, @Nullable String entry) {
 		this.loader = loader;
 		this.hostImports = hostImports;
 		this.component = component;
@@ -109,6 +112,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 		this.oneThread = oneThread;
 		this.overlapped = overlapped;
 		this.prefersSizeOverSpeed = prefersSizeOverSpeed;
+		this.commandServes = commandServes;
 		this.entry = entry;
 	}
 
@@ -179,6 +183,11 @@ public final class JavaHostBoundary implements JavaBoundary {
 	@Override
 	public boolean prefersSizeOverSpeed() {
 		return this.prefersSizeOverSpeed;
+	}
+
+	@Override
+	public boolean commandServes() {
+		return this.commandServes;
 	}
 
 	@Override
