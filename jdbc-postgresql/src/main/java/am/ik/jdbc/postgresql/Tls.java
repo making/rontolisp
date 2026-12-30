@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -128,15 +129,16 @@ final class Tls {
 			// lacks it, that statement throws and nothing of this class is made.
 			return new Tls(SSLContext.getInstance("TLS"), target, mode);
 		}
-		catch (GeneralSecurityException ex) {
-			throw new SQLNonTransientConnectionException("TLS cannot be set up: " + ex.getMessage(), "08001", ex);
-		}
-		catch (NoClassDefFoundError ex) {
+		catch (NoClassDefFoundError | NoSuchAlgorithmException ex) {
+			// Every JDK has the protocol: a run time without it has no TLS.
 			if (mode.required()) {
 				throw new SQLFeatureNotSupportedException("A connection over TLS (sslmode=" + mode.text()
 						+ ") needs javax.net.ssl, which this run time lacks", "0A000", ex);
 			}
 			return null;
+		}
+		catch (GeneralSecurityException ex) {
+			throw new SQLNonTransientConnectionException("TLS cannot be set up: " + ex.getMessage(), "08001", ex);
 		}
 	}
 

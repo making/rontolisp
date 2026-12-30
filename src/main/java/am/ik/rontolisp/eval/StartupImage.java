@@ -25,6 +25,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispBigInteger;
@@ -2084,6 +2085,12 @@ public final class StartupImage {
 			}
 			this.global.recordProcessError(new PrintStream(recording(true), true, StandardCharsets.UTF_8));
 			this.global.define(LispNames.FEATURES_VAR, Environment.featureKeywordList(features.names()));
+			for (String name : ClConstants.NAMES) {
+				LispVal number = StartupBuiltins.constant(name);
+				if (number != null) {
+					this.global.define(name, number);
+				}
+			}
 			// One thread: a lock is nothing, as both wasm backends compile it.
 			for (String member : List.of(LispNames.MUTEX_ACQUIRE, LispNames.MUTEX_RELEASE)) {
 				String name = PackageRegistry.qualify(LispNames.RONTOLISP_PKG, member);

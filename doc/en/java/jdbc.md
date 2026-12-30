@@ -77,13 +77,13 @@ through a host that owns the connection, with a second driver: [Under Spin](#und
 
 ## What differs
 
-- **No TLS.** The Java subset has no `javax.net.ssl` yet, so the compiled driver connects
+- **No TLS.** The Java subset has no TLS of its own yet, so the compiled driver connects
   in the clear under `sslmode=prefer` (the default) and `allow`, and refuses `require`,
   `verify-ca`, `verify-full` and `ssl=true` with a `SQLFeatureNotSupportedException`; under a
-  JDK the same driver connects over TLS. The compilation warns of the one statement that
-  sets TLS up: `Tls.java:..: the class javax.net.ssl.SSLContext is not supported by the
-  experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError`,
-  which the driver takes for a run time without TLS.
+  JDK the same driver connects over TLS. The compilation warns of the
+  statements of `Tls.java` that set TLS up, which no program reaches: the subset's
+  `SSLContext.getInstance` throws a `NoSuchAlgorithmException`, which the driver takes for a
+  run time without TLS.
 - **A component needs the network of its host**: `-S inherit-network=y`, and
   `-S allow-ip-name-lookup=y` when the URL names the server by name.
 - **A large result is slower to walk outside a JDK.** A megabyte of rows (10,000) is read

@@ -2,7 +2,12 @@ package am.ik.rontolisp.eval;
 
 import java.util.Set;
 
+import am.ik.rontolisp.ClConstants;
+import am.ik.rontolisp.LispDouble;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispVal;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What a start-up run where its program is compiled may use of the interpreter's own
@@ -33,6 +38,7 @@ final class StartupBuiltins {
 			"ARRAYP", "ATOM", "CHARACTERP", "CONSP", "EQ", "EQL", "EQUAL", "EQUALP", "FUNCTIONP", "HASH-TABLE-P",
 			"IDENTITY", "KEYWORDP", "LISTP", "NOT", "NULL", "SIMPLE-STRING-P", "STREAMP", "STRINGP", "SYMBOLP",
 			"VECTORP", "%ARRAYP", "%ARRAY-TYPE-P", "%SIMPLE-ARRAY-P", "RONTOLISP:FUTUREP",
+			"RONTOLISP:QUANTIZED-MATRIX-P",
 			// lists
 			"ACONS", "APPEND", "ASSOC", "ASSOC-IF", "BUTLAST", "CAR", "CDR", "CONS", "COPY-ALIST", "COPY-LIST",
 			"EIGHTH", "ENDP", "FIFTH", "FIRST", "FOURTH", "GETF", "LAST", "LIST", "MAKE-LIST", "MAPC", "MAPCAN",
@@ -80,11 +86,14 @@ final class StartupBuiltins {
 			"APPLY", "ERROR", "FUNCALL", "SIGNAL", "SIMPLE-CONDITION-FORMAT-ARGUMENTS",
 			"SIMPLE-CONDITION-FORMAT-CONTROL", "VALUES", "VALUES-LIST", "WARN", "%ERROR", "%MAKE-CONDITION-RUNTIME",
 			"%OPERAND-TYPE-ERROR", "%WARN",
-			// text written on a standard stream, which the run records, or into a string
+			// text or octets written on a standard stream, which the run records (no
+			// other
+			// stream of octets is a start-up's: opening one ends the run), or text into a
+			// string
 			"FINISH-OUTPUT", "FORCE-OUTPUT", "FORMAT", "FRESH-LINE", "GET-OUTPUT-STREAM-STRING", "INPUT-STREAM-P",
 			"MAKE-STRING-OUTPUT-STREAM", "OPEN-STREAM-P", "OUTPUT-STREAM-P", "PRIN1", "PRINC", "PRINT", "TERPRI",
-			"WRITE-LINE", "WRITE-STRING", "%CHECK-STREAM", "%MAKE-STRING-OUTPUT-STREAM", "%OPEN-STREAM-P-RAW",
-			"%STRING-STREAM-CONTENTS", "%STRING-STREAM-PIECE",
+			"WRITE-BYTE", "WRITE-LINE", "WRITE-STRING", "%WRITE-SEQUENCE-PACKED", "%CHECK-STREAM",
+			"%MAKE-STRING-OUTPUT-STREAM", "%OPEN-STREAM-P-RAW", "%STRING-STREAM-CONTENTS", "%STRING-STREAM-PIECE",
 			// the directives of a module's surface: they run nothing, and a function one
 			// imports is the host's (StartupImage.Run.hosted)
 			"RONTOLISP:JVM-EXPORT", "RONTOLISP:WASM-EXPORT", "RONTOLISP:WASM-IMPORT",
@@ -228,7 +237,18 @@ final class StartupBuiltins {
 	 * @return whether it holds where the program is compiled what the module's holds
 	 */
 	static boolean named(String name) {
-		return VARIABLES.contains(name);
+		return VARIABLES.contains(name) || constant(name) != null;
+	}
+
+	/**
+	 * The number a constant variable of Common Lisp is in the module: some are the
+	 * backend's ({@code most-positive-fixnum}), so the run is given the module's.
+	 * @param name the variable's name
+	 * @return the number, or {@code null} where the name is no constant of a number
+	 */
+	static @Nullable LispVal constant(String name) {
+		LispVal value = ClConstants.value(name, true);
+		return value instanceof LispInteger || value instanceof LispDouble ? value : null;
 	}
 
 	/**
