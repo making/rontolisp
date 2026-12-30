@@ -1258,9 +1258,11 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-string-hash (s) (%string-hash s))
 
 (defun rontolisp::%java-long-hash (x)
-  (let ((bits (logand x 18446744073709551615)))
-    (let ((h (logand (logxor bits (ash bits -32)) 4294967295)))
-      (if (>= h 2147483648) (- h 4294967296) h))))
+  (declare (type (signed-byte 64) x))
+  ;; the low half of a shift that keeps the sign is that of one that does not, and what
+  ;; is left of X without its low half divides by 2^32
+  (%mask-signed-field 32
+                      (logxor x (truncate (logand x -4294967296) 4294967296))))
 
 (defun rontolisp::%java-hash-code (x)
   (cond ((null x) (rontolisp::%java-npe))
@@ -1443,21 +1445,9 @@ Caused by: " (%substring line 27 (length line)))
 ;; Double.doubleToLongBits as the API specifies it: the sign, the eleven bits of the
 ;; exponent and the fifty-two of the fraction; one NaN.
 (defun rontolisp::%java-double-bits (d)
-  (cond ((/= d d) 9221120237041090560)
-        ((> d 1.7976931348623157d308) 9218868437227405312)
-        ((< d -1.7976931348623157d308) -4503599627370496)
-        ((= d 0d0) (if (< (/ 1d0 d) 0d0) -9223372036854775808 0))
-        (t
-         (multiple-value-bind (mantissa exponent sign) (integer-decode-float d)
-           (let ((digits (integer-length mantissa)))
-             ;; a normal number's mantissa has fifty-three bits, a subnormal's fewer
-             (let ((biased (+ exponent 1075 (- digits 53)))
-                   (fraction (ash mantissa (- 53 digits))))
-               (let ((bits
-                      (if (<= biased 0)
-                          (ash fraction (- biased 1))
-                          (+ (ash biased 52) (- fraction 4503599627370496)))))
-                 (if (< sign 0) (- bits 9223372036854775808) bits))))))))
+  (if (/= d d)
+      9221120237041090560
+      (%mask-signed-field 64 (%ieee754-double-bits d))))
 
 ;; Double.hashCode as the API specifies it: the bits folded as a long's are.
 (defun rontolisp::%java-double-hash (d)
@@ -1496,20 +1486,9 @@ Caused by: " (%substring line 27 (length line)))
 ;; Float.floatToIntBits as the API specifies it: the sign, the eight bits of the
 ;; exponent and the twenty-three of the fraction; one NaN.
 (defun rontolisp::%java-float-bits (f)
-  (cond ((/= f f) 2143289344)
-        ((> f 3.4028234663852886d38) 2139095040)
-        ((< f -3.4028234663852886d38) -8388608)
-        ((= f 0d0) (if (< (/ 1d0 f) 0d0) -2147483648 0))
-        (t
-         (multiple-value-bind (mantissa exponent sign) (integer-decode-float f)
-           (let ((digits (integer-length mantissa)))
-             (let ((biased (+ exponent digits 126))
-                   (fraction (ash mantissa (- 24 digits))))
-               (let ((bits
-                      (if (<= biased 0)
-                          (ash fraction (- biased 1))
-                          (+ (ash biased 23) (- fraction 8388608)))))
-                 (if (< sign 0) (- bits 2147483648) bits))))))))
+  (if (/= f f)
+      2143289344
+      (%mask-signed-field 32 (%ieee754-single-bits f))))
 
 ;; --- Math over the bits of a double or a float ---------------------------------------
 ;; WIDE is t for a double and nil for a float, whose value is the double holding it.

@@ -6065,8 +6065,10 @@ measured programs.
 - **`String.format`** is `%java-format` over the program's `%string` ("java.util.Formatter and
   the conversions a format lacked"); `%f`/`%e` round the SHORTEST digits half up, as a JDK
   (`0.15` at one place is `0.2`). `Double.parseDouble` is exact integer arithmetic then
-  `%java-nearest-double`; `doubleToLongBits` is `integer-decode-float`, which loses the sign of
-  -0.0 (tested by the reciprocal). `%h` is a branch of `java.util.Conversions.more`: as an arm
+  `%java-nearest-double`; `doubleToLongBits` is `%ieee754-double-bits` read signed, one NaN
+  (2026-12-30: by `integer-decode-float` and the hash of a long in arithmetic of any size,
+  `Double.hashCode` printed was 13,312 B at `size`, now 4,069, `Long.hashCode` 5,744, now 3,999).
+  `%h` is a branch of `java.util.Conversions.more`: as an arm
   of `%java-format` it was 401 B in every program that formats.
 - **`Math` is `%strict-math`**: the same bits on every backend; a JDK's may differ in the last
   digit. `System.exit` is `%host-exit` after `finish-output` (the interpreter has no `uiop` in
