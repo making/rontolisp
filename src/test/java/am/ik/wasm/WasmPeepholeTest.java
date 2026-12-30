@@ -18,12 +18,20 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class WasmPeepholeTest {
 
-	// Type 0: (i32) -> i32; type 1: () -> (); type 2: () -> i32; type 3: () -> eqref.
+	// Type 0: (i32) -> i32; type 1: () -> (); type 2: () -> i32; type 3: () -> eqref;
+	// type 4: a struct of two i32; type 5: an array of them.
 	private static final Consumer<TypeDef> TYPES = types -> types
 		.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I32 })
 		.addFunc(new Type[] {}, new Type[] {})
 		.addFunc(new Type[] {}, new Type[] { Type.I32 })
-		.addFunc(new Type[] {}, new Type[] { Type.EQ });
+		.addFunc(new Type[] {}, new Type[] { Type.EQ })
+		.addRecGroup(rec -> rec
+			.addSubFinalStruct(
+					fields -> fields.addField(false, w -> w.write(Type.I32)).addField(false, w -> w.write(Type.I32)))
+			.addSubFinalArray(w -> {
+				w.write(Type.I32);
+				w.write(0);
+			}));
 
 	private static byte[] module(int[] funcTypes, List<byte[]> bodies) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -154,9 +162,40 @@ class WasmPeepholeTest {
 			w.write(Instruction.DROP);
 			local(w, Instruction.GET_LOCAL, 1);
 		});
-		byte[] rewritten = WasmPeephole.rewrite(module(new int[] { 0 }, List.of(entry)));
+		// An object made only to be dropped is as many drops as it took values, the pure
+		// ones among them going with theirs, up to the bytes that made it.
+		byte[] objects = body(1, w -> {
+			local(w, Instruction.CALL, 1);
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW, 4);
+			w.write(Instruction.DROP);
+			for (int i = 0; i < 9; i++) {
+				local(w, Instruction.GET_LOCAL, 0);
+			}
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_FIXED, 5, 9);
+			w.write(Instruction.DROP);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW_DEFAULT, 4);
+			w.write(Instruction.DROP);
+		});
+		byte[] many = body(0, w -> {
+			for (int i = 0; i < 6; i++) {
+				local(w, Instruction.CALL, 1);
+			}
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_FIXED, 5, 6);
+			w.write(Instruction.DROP);
+		});
+		byte[] called = body(1, w -> {
+			local(w, Instruction.CALL, 1);
+			local(w, Instruction.CALL, 1);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] rewritten = WasmPeephole
+			.rewrite(module(new int[] { 0, 2, 1, 1 }, List.of(entry, called, objects, many)));
 
 		assertThat(code(rewritten, 0)).containsExactly("local.get 0", "local.tee 1", "end");
+		assertThat(code(rewritten, 2)).containsExactly("call 1", "drop", "end");
+		assertThat(code(rewritten, 3)).as("six values that are not pure stay an array")
+			.containsExactly("call 1", "call 1", "call 1", "call 1", "call 1", "call 1", "0xFB", "drop", "end");
 	}
 
 	@Test

@@ -12431,14 +12431,34 @@ public final class WasmLispCompiler implements LispCompiler {
 					: runtime.test(f);
 			emittedOrHeld = emitted + members.length;
 		}
+		// The functions nothing reaches go first: over the ones left, a try_table nothing
+		// is thrown in is a block and the code no path reaches goes with the values made
+		// for nobody (.kb/optimize-dead-code-elimination.md, "The shake, twice"). Then
+		// the shake again, which decides the data by what is left.
+		am.ik.wasm.WasmTreeShaker.ShakeResult reached = am.ik.wasm.WasmTreeShaker.shakeWithRemap(coreModule, List.of(),
+				List.of(), hostCellHooks);
+		int @Nullable [] kept = reached.funcRemap();
+		java.util.BitSet pure = new java.util.BitSet();
+		for (int f : finished(peepholePureNonNullCalls(importShift), emitted, kept)) {
+			pure.set(f);
+		}
+		byte[] swept = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds
+			.mark(am.ik.wasm.WasmIdleHandlers.drop(reached.module(), WasmLispCompiler::onlyReturns)));
+		swept = am.ik.wasm.WasmPeephole.rewrite(am.ik.wasm.WasmLocalSink.sink(swept), pure::get);
 		// Last, over the shaken bodies, the locals: the ones of a type never live at once
 		// share a slot (Ctx.allocTemp never recycles one, and V8's baseline compiler
 		// takes a time of the locals times the blocks open; .kb/startup-image.md, "The
 		// first request"), then a function with more than 128 locals gets its one-byte
 		// indices for the locals it uses most. Both inside each function, so they can
 		// follow everything that reads function indices or moves bodies between them.
-		am.ik.wasm.WasmTreeShaker.ShakeResult res = am.ik.wasm.WasmTreeShaker.shakeWithRemap(coreModule,
-				caseFoldSegments, stringRanges, hostCellHooks);
+		am.ik.wasm.WasmTreeShaker.ShakeResult res = am.ik.wasm.WasmTreeShaker.shakeWithRemap(swept,
+				caseFoldSegments.stream()
+					.map(owned -> new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(owned.segmentIndex(),
+							finished(owned.ownerFuncIndices(), kept)))
+					.toList(),
+				am.ik.wasm.WasmTreeShaker.DroppableDataRange.renumbered(stringRanges,
+						readers -> finished(readers, kept)),
+				hostCellHooks);
 		// At the size level, over the shaken bodies, a helper call under the operator
 		// register -- set before the call, cleared after -- is a call of a function of
 		// the helper's type doing all three, one per helper and operator, as the JVM's
@@ -12500,7 +12520,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").
-		int @Nullable [] remap = res.funcRemap();
+		int @Nullable [] remap = composed(kept, res.funcRemap());
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
 		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
@@ -12682,7 +12702,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 		}
 		if (funcNames != null) {
-			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
+			dumpFuncSizes(shaken, funcNames, importShift, reached.importedFunctionCount(), finalRemap);
 		}
 		return shaken;
 	}
@@ -12718,6 +12738,17 @@ public final class WasmLispCompiler implements LispCompiler {
 	// module gives them; one the shake dropped is left out.
 	private static int[] finished(int[] functions, int @Nullable [] remap) {
 		return Arrays.stream(functions).map(f -> finished(f, remap)).filter(f -> f >= 0).toArray();
+	}
+
+	// Those of the first so many functions a predicate holds of.
+	private static int[] finished(java.util.function.IntPredicate functions, int count, int @Nullable [] remap) {
+		return finished(java.util.stream.IntStream.range(0, count).filter(functions).toArray(), remap);
+	}
+
+	// Whether a function import comes back by its answer or not at all: WASI's do, but
+	// for the one that ends the program, which a JavaScript host may answer by throwing.
+	private static boolean onlyReturns(String module, String field) {
+		return module.equals(WASI_PREVIEW1_MODULE) && !field.equals("proc_exit");
 	}
 
 	private static List<am.ik.wasm.WasmKeyedCallees.ByKey> finishedCallers(
@@ -18308,6 +18339,24 @@ public final class WasmLispCompiler implements LispCompiler {
 		private final Set<StringEntry> funNameClaimable = new HashSet<>();
 
 		/**
+		 * The instance layouts' records offered to the shaker, by address
+		 * ({@link #addLayoutRecord}): one a body's constant names is kept, and one
+		 * another blob holds the address of was taken out ({@link #pinLayoutRecord}).
+		 */
+		private final Map<Integer, LayoutRecord> layoutRecords = new LinkedHashMap<>();
+
+		/**
+		 * The records naming each text that is read by no other blob
+		 * ({@link #addLayoutText}): it is offered to the shaker as named by them, kept
+		 * while one of them is or while a body cites the bytes. A later closed-window
+		 * intern retracts the text as it does from {@link #shakeable}.
+		 */
+		private final Map<StringEntry, List<LayoutRecord>> layoutTexts = new LinkedHashMap<>();
+
+		/** The text a view ({@link #addTailOf}) lies in, by the view. */
+		private final Map<StringEntry, StringEntry> viewedIn = new HashMap<>();
+
+		/**
 		 * Every {@link #appendShakeableBlob} and reader-owned blob, in append (i.e.
 		 * address) order so the emitted range list is deterministic.
 		 */
@@ -18547,39 +18596,92 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 
 		/**
-		 * Interns a string that is the TAIL of another as a VIEW into that string's
-		 * bytes, rather than a second copy of them. The one structural pair worth it is
-		 * an instance layout's, whose record holds both the {@code %class-FOO} tag and
-		 * the {@code FOO} print name it is a prefix of -- around 600 bytes on a library
-		 * with two dozen classes and structs.
-		 *
-		 * <p>
-		 * A shared entry can never be a tree-shake candidate: {@link #shakeableRanges}
-		 * hands the shaker byte ranges to CUT, and a cut range has to own its bytes
-		 * outright. So the reuse is declined when the container is already a candidate,
-		 * and the tail joins its container in never being one -- which costs nothing
-		 * here, since a layout record cites the tag from data the shaker cannot see
-		 * through anyway.
-		 * @param whole the containing string, interned by this call when it is not
-		 * already
+		 * Interns a text an instance layout's record names. Its bytes stay a shake
+		 * candidate while their only other readers are bodies: the record is then the one
+		 * reader the constant scan cannot see. A text some other blob already pinned
+		 * stays pinned.
+		 * @param s the text
+		 * @return its entry
+		 */
+		StringEntry addLayoutText(String s) {
+			StringEntry existing = this.cache.get(s);
+			StringEntry owner = existing == null ? null : this.viewedIn.getOrDefault(existing, existing);
+			List<LayoutRecord> records = existing == null || this.shakeable.contains(s) ? new ArrayList<>()
+					: this.layoutTexts.get(owner);
+			boolean saved = this.attributing;
+			this.attributing = false;
+			StringEntry entry;
+			try {
+				entry = addString(s);
+			}
+			finally {
+				this.attributing = saved;
+			}
+			if (records != null) {
+				this.layoutTexts.put(owner == null ? entry : owner, records);
+			}
+			return entry;
+		}
+
+		/**
+		 * {@link #addLayoutText} of a text that is the TAIL of another, as a VIEW into
+		 * that text's bytes rather than a second copy of them. The one structural pair
+		 * worth it is an instance layout's, whose record holds both the
+		 * {@code %class-FOO} tag and the {@code FOO} print name it is a prefix of --
+		 * around 600 bytes on a library with two dozen classes and structs. The view
+		 * stands and falls with the text it lies in: a body citing it cites that one's
+		 * bytes, and what pins it pins that one.
+		 * @param whole the containing text, interned by this call when it is not already
 		 * @param from the char index the tail starts at
 		 * @return the tail's entry, overlapping {@code whole}'s bytes when it may
 		 */
 		StringEntry addTailOf(String whole, int from) {
 			String tail = whole.substring(from);
-			StringEntry existing = this.cache.get(tail);
-			if (existing != null) {
+			StringEntry container = addLayoutText(whole);
+			if (this.cache.containsKey(tail)) {
 				// Already interned on its own; sharing now would strand those bytes.
-				return addString(tail);
-			}
-			StringEntry container = addString(whole);
-			if (this.shakeable.contains(whole)) {
-				return addString(tail);
+				return addLayoutText(tail);
 			}
 			int prefixBytes = encoded(whole.substring(0, from)).length;
 			StringEntry entry = new StringEntry(container.offset() + prefixBytes, container.length() - prefixBytes);
 			this.cache.put(tail, entry);
+			this.viewedIn.put(entry, this.viewedIn.getOrDefault(container, container));
 			return entry;
+		}
+
+		/**
+		 * Offers a layout's record to the shaker: an instance is made by a body that
+		 * holds its record's address, so a record no body names is one of no instance,
+		 * and nothing reads it. The texts it names go with the last record naming them.
+		 * @param from where its bytes start, the padding it alone needed included
+		 * @param address the record's address
+		 * @param end the address behind it
+		 * @param texts the texts it names, each interned by {@link #addLayoutText} or
+		 * {@link #addTailOf}
+		 */
+		void addLayoutRecord(int from, int address, int end, List<StringEntry> texts) {
+			LayoutRecord record = new LayoutRecord(from, address, end, texts);
+			this.layoutRecords.put(address, record);
+			for (StringEntry text : texts) {
+				List<LayoutRecord> records = this.layoutTexts.get(this.viewedIn.getOrDefault(text, text));
+				if (records != null) {
+					records.add(record);
+				}
+			}
+		}
+
+		/**
+		 * Keeps a layout's record and its texts whatever the bodies name: another blob
+		 * holds the record's address, where the shaker does not see it.
+		 * @param address the record's address
+		 */
+		void pinLayoutRecord(int address) {
+			LayoutRecord record = this.layoutRecords.remove(address);
+			if (record != null) {
+				for (StringEntry text : record.texts()) {
+					this.layoutTexts.remove(this.viewedIn.getOrDefault(text, text));
+				}
+			}
 		}
 
 		/**
@@ -18616,6 +18718,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.evaluatorNames.remove(s);
 				if (existing != null) {
 					this.funNameClaimable.remove(existing);
+					this.layoutTexts.remove(this.viewedIn.getOrDefault(existing, existing));
 				}
 			}
 			if (existing != null) {
@@ -18691,6 +18794,27 @@ public final class WasmLispCompiler implements LispCompiler {
 				int start = e.offset() - dataBase;
 				am.ik.wasm.WasmTreeShaker.DroppableDataRange range = am.ik.wasm.WasmTreeShaker.DroppableDataRange
 					.readBy(segmentIndex, start, start + e.length(), cited.contains(e) ? printer : new int[0], true);
+				ranges.add(range);
+				addInternByte(ranges, range, e, internBase - dataBase);
+			}
+			Map<LayoutRecord, am.ik.wasm.WasmTreeShaker.DroppableDataRange> records = new java.util.IdentityHashMap<>();
+			for (LayoutRecord record : this.layoutRecords.values()) {
+				am.ik.wasm.WasmTreeShaker.DroppableDataRange range = new am.ik.wasm.WasmTreeShaker.DroppableDataRange(
+						segmentIndex, record.from() - dataBase, record.end() - dataBase, record.address() - dataBase,
+						record.end() - dataBase);
+				ranges.add(range);
+				records.put(record, range);
+			}
+			List<StringEntry> texts = new ArrayList<>(this.layoutTexts.keySet());
+			texts.sort(java.util.Comparator.comparingInt(StringEntry::offset));
+			for (StringEntry e : texts) {
+				int start = e.offset() - dataBase;
+				am.ik.wasm.WasmTreeShaker.DroppableDataRange range = am.ik.wasm.WasmTreeShaker.DroppableDataRange
+					.namedBy(segmentIndex, start, start + e.length(),
+							java.util.Objects.requireNonNull(this.layoutTexts.get(e))
+								.stream()
+								.map(records::get)
+								.toList());
 				ranges.add(range);
 				addInternByte(ranges, range, e, internBase - dataBase);
 			}
@@ -18968,6 +19092,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * bytes.
 		 */
 		private record ShakeableBlob(int start, int length, @Nullable List<Integer> readers) {
+		}
+
+		/**
+		 * An instance layout's record: where its bytes start (the padding ahead of it
+		 * included), its address, the address behind it, and the texts it names.
+		 */
+		private record LayoutRecord(int from, int address, int end, List<StringEntry> texts) {
 		}
 
 	}

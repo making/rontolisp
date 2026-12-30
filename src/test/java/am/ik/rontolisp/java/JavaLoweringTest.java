@@ -622,7 +622,7 @@ class JavaLoweringTest {
 					// what nothing caught is the pipeline's own report with the program's
 					// line in it: no handler holds the condition
 					"(%REPORTING-UNCAUGHT #'RONTOLISP::%JAVA-UNCAUGHT-THROWN-LINE (%HOST-EXIT 1) (|L1.main(String[])| "
-							+ "(VECTOR)))");
+							+ "NIL))");
 		// every exception class the run time's table names is one the lowering can make,
 		// in every program or in those whose formats can raise it
 		Matcher named = Pattern.compile("\"(java\\.(?:lang|util)\\.\\w+Exception)\"").matcher(runtimeLibrary());
@@ -846,7 +846,7 @@ class JavaLoweringTest {
 			.contains("(DEFVAR |Level.$VALUES| NIL)", "(DEFVAR |Log.lines| 0)", "(DEFVAR |Log.<clinit>%done| NIL)")
 			.containsSubsequence(
 					"(%REPORTING-UNCAUGHT #'RONTOLISP::%JAVA-UNCAUGHT-LINE (%HOST-EXIT 1) (|%initialization|) "
-							+ "(|L2.main(String[])| (VECTOR)))");
+							+ "(|L2.main(String[])| NIL))");
 	}
 
 	@Test
@@ -1543,14 +1543,13 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.contains("(HANDLER-CASE (RONTOLISP::%HTTP-SERVE-BEGIN (LAMBDA (")
 					&& form.contains("(RONTOLISP::%JAVA-HTTP-REQUEST (LAMBDA (")
 					&& form.contains(") (|rontolisp.internal.HttpServing.answer(Object,Object,Object)| "))
-			.anyMatch(
-					form -> form.contains("(|L9.main(String[])| (VECTOR)) (|rontolisp.internal.HttpServing.serve()|)"))
+			.anyMatch(form -> form.contains("(|L9.main(String[])| NIL) (|rontolisp.internal.HttpServing.serve()|)"))
 			.anyMatch(form -> form
 				.startsWith("(DEFUN |L9.hit()| NIL (LET ((|%t0| (RONTOLISP::%JAVA-MONITOR-ENTER '|j%L9|)))"));
 		assertThat(Java.read(server, "L9.java", JavaFiles.NONE, null, true).stream().map(LispVal::print).toList())
 			.anyMatch(form -> form.contains("(RONTOLISP::%HTTP-SERVE-BEGIN "))
 			.anyMatch(form -> form.startsWith("(RONTOLISP::%JAVA-THREAD-MAIN (LAMBDA NIL ")
-					&& form.contains("(|L9.main(String[])| (VECTOR)))"))
+					&& form.contains("(|L9.main(String[])| NIL))"))
 			.anyMatch(
 					form -> form.startsWith("(DEFUN |rontolisp.internal.HttpServing.Server.dispatch(Object,Object)| "))
 			// no request waits in a region, and what asks who holds a monitor asks in one
@@ -1726,7 +1725,7 @@ class JavaLoweringTest {
 					"(SETQ |Object%class| " + made + "\"java.lang.Object\" \"Object\" NIL 0 NIL NIL NIL NIL NIL))",
 					"(SETQ |Kept%class| " + made + "\"Kept\" \"Kept\" NIL 0 |Object%class| NIL NIL NIL NIL))",
 					"(%REPORTING-UNCAUGHT #'RONTOLISP::%JAVA-UNCAUGHT-LINE (%HOST-EXIT 1) (|L12.main(String[])| "
-							+ "(VECTOR)))");
+							+ "NIL))");
 		assertThat(lower("""
 				class L13 {
 				    public static void main(String[] args) {
@@ -2327,7 +2326,7 @@ class JavaLoweringTest {
 						+ "(%DECIMAL-PIECE |big|)) \"2147483647\") \"-0.0\") \"4.5\"))))))",
 				"(SETQ |demo.app.T.NIL| 16)", "(SETQ |demo.app.T.TEXT| \"n=16y\")",
 				"(%REPORTING-UNCAUGHT #'RONTOLISP::%JAVA-UNCAUGHT-LINE (%HOST-EXIT 1) (|demo.app.Main.main(String[])| "
-						+ "(VECTOR)))");
+						+ "NIL))");
 	}
 
 	@Test
@@ -2758,7 +2757,7 @@ class JavaLoweringTest {
 						+ "(RONTOLISP::%JAVA-INIT-RECORD |%t21| (|Thread.currentName()|))) "
 						+ "(RONTOLISP::%JAVA-INIT-RAISE |%t21|)))))) (PROGN (RONTOLISP::%JAVA-INIT-ENTER) (SETQ "
 						+ "|Late.<clinit>%done| (IF |%t20| |%t20| :ENDED)) (RONTOLISP::%JAVA-INIT-LEAVE T))))))))))",
-				"(RONTOLISP::%JAVA-THREAD-MAIN (LAMBDA NIL (PROGN (|%initialization|) (|T1.main(String[])| (VECTOR)))) "
+				"(RONTOLISP::%JAVA-THREAD-MAIN (LAMBDA NIL (PROGN (|%initialization|) (|T1.main(String[])| NIL))) "
 						+ "(LAMBDA (|%t|) (|Thread.finish(Thread)| |%t|)) (LAMBDA (|%o|) (|Throwable.trace(Throwable)| "
 						+ "|%o|)))");
 		// where the target has one stack a thread is a body suspended and resumed:

@@ -4418,8 +4418,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (!main.parameters.isEmpty()) {
 			arguments.add(readsItsArguments(main)
-					? call("coerce", call("cdr", call("%host-argv")), list(cl("quote"), cl("vector")))
-					: call("vector"));
+					? call("coerce", call("cdr", call("%host-argv")), list(cl("quote"), cl("vector"))) : NIL);
 		}
 		LispVal start = located(form(JavaNames.function(main), arguments),
 				Objects.requireNonNull(main.declaration).pos());
@@ -4437,8 +4436,8 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * Whether {@code main(String[])} names its array: only then is it the program's
-	 * command line, the arguments after the program's name, so a program that does not
-	 * read it reaches no host's command line and is the same module as before.
+	 * command line, the arguments after the program's name. A program that does not read
+	 * it reaches no host's command line, and no array is made for it.
 	 */
 	private boolean readsItsArguments(Method main) {
 		LispVal name = JavaNames.function(main);

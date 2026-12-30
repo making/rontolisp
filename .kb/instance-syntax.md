@@ -216,7 +216,9 @@ into the data segment before Pass 2a; the JVM interns a layout field only for a 
 Timing, not taste: `%obj-new` needs the layout ADDRESS as an `i32.const` inside a function body and
 the tags a program uses only become known DURING Pass 2, whereas the JVM can add a constant-pool
 field any time. The registry is complete after `expandTopLevelDefinitions`, so baking all of it is
-the only pre-Pass-2 answer that cannot be wrong.
+the only pre-Pass-2 answer that cannot be wrong. The shake cuts the records no body names
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "String blob: droppable
+ranges").
 
 ## The emit gate
 

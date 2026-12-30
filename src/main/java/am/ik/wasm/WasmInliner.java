@@ -580,7 +580,7 @@ public final class WasmInliner {
 		List<Instr> moved = calleeBody.code();
 		FuncType calleeType = types.func(calleeTypeIdx);
 		int params = calleeType.params().size();
-		int falling = fallingCall(moved, types, functionTypes);
+		int falling = falling(moved, calleeType, types, functionTypes);
 		Shape shape = shapeOf(moved, params, callee, tailSite, falling);
 		if (shape == null || inLoop && readsADefault(moved, params)) {
 			return null;
@@ -801,8 +801,9 @@ public final class WasmInliner {
 						writes[(int) in.a]++;
 					}
 				}
-				// At a tail site a `return` stays one (merge).
-				case OP_RETURN -> needsBlock |= !tailSite;
+				// At a tail site a `return` stays one (merge), and the one the body ends
+				// in falls off the end.
+				case OP_RETURN -> needsBlock |= !tailSite && k != falling;
 				// A tail call leaves the callee's frame as a `return` does; moved into
 				// the caller at a plain call site it becomes a plain call and a branch
 				// out of the wrapping block (writeMovedBody), which keeps the stack
@@ -911,9 +912,11 @@ public final class WasmInliner {
 						WasmSections.writeU(out, localBase + index - params);
 					}
 				}
-				else if (in.op == OP_RETURN && needsBlock && !tailSite) {
-					out.write(OP_BR);
-					WasmSections.writeU(out, depth);
+				else if (in.op == OP_RETURN && !tailSite) {
+					if (k != falling) {
+						out.write(OP_BR);
+						WasmSections.writeU(out, depth);
+					}
 				}
 				else if (isTailCall(in.op) && !tailSite) {
 					// The callee's frame is gone either way: as a plain call here the
@@ -940,18 +943,28 @@ public final class WasmInliner {
 		return op == OP_RETURN_CALL || op == OP_RETURN_CALL_REF;
 	}
 
-	// The tail call the body ends in where its operands are all the stack holds: what a
-	// plain call in its place leaves is what the body answers. A tail call may stand over
-	// other values, which leave with the frame, and an `end` may not. -1 for none.
-	private static int fallingCall(List<Instr> code, TypeSection types, int[] functionTypes) {
+	// The return or the tail call the body ends in where its operands are all the stack
+	// holds: they, or what a plain call in its place leaves, are what the body answers.
+	// Either may stand over other values, which leave with the frame, and an `end` may
+	// not. -1 for none.
+	private static int falling(List<Instr> code, FuncType type, TypeSection types, int[] functionTypes) {
 		int last = code.size() - 2;
-		if (last < 0 || !isTailCall(code.get(last).op)) {
+		if (last < 0) {
 			return -1;
 		}
-		Instr call = code.get(last);
-		boolean direct = call.op == OP_RETURN_CALL;
-		int operands = types.func(direct ? functionTypes[(int) call.a] : (int) call.a).params().size()
-				+ (direct ? 0 : 1);
+		Instr exit = code.get(last);
+		int operands;
+		if (exit.op == OP_RETURN) {
+			operands = type.results().size();
+		}
+		else if (isTailCall(exit.op)) {
+			boolean direct = exit.op == OP_RETURN_CALL;
+			operands = types.func(direct ? functionTypes[(int) exit.a] : (int) exit.a).params().size()
+					+ (direct ? 0 : 1);
+		}
+		else {
+			return -1;
+		}
 		@Nullable WasmStackHeights heights = WasmStackHeights.of(code, types, functionTypes);
 		return heights != null && heights.before(last) <= operands ? last : -1;
 	}

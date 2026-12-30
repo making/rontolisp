@@ -753,6 +753,7 @@ final class WasmStartupDecoder {
 			if (layout == null || address == null || address >= ADDRESS_LIMIT || layout.capacity() >= CELLS_LIMIT) {
 				return null;
 			}
+			ctx.stringTable.pinLayoutRecord(address);
 			words.writeLittleEndian4(address | layout.capacity() << 24);
 		}
 		// 0 env, 1 k; 2 the word

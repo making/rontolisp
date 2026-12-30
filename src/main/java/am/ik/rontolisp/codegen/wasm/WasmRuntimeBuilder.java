@@ -1807,7 +1807,7 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 		// TYPE_WASI_STREAM sits two entries after TYPE_FUTURE in the async rec group.
-		WasmLispCompiler.StringTable.StringEntry streamStr = st.addString("#<STREAM>");
+		WasmLispCompiler.StringTable.StringEntry streamStr = st.addBodyString("#<STREAM>");
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -1837,7 +1837,7 @@ final class WasmRuntimeBuilder {
 		if (p1StreamTypeIndex < 0) {
 			return;
 		}
-		WasmLispCompiler.StringTable.StringEntry streamStr = st.addString("#<STREAM>");
+		WasmLispCompiler.StringTable.StringEntry streamStr = st.addBodyString("#<STREAM>");
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -2208,7 +2208,7 @@ final class WasmRuntimeBuilder {
 	 */
 	private static void emitPrintConsList(WasmWriter w, WasmLispCompiler.StringTable st, int elementFunc,
 			int pathGlobalIndex, int depthGlobalIndex, int stopSlot, int fastSlot, int seenSlot, int scanSlot) {
-		WasmLispCompiler.StringTable.StringEntry depthMarker = st.addString("#");
+		WasmLispCompiler.StringTable.StringEntry depthMarker = st.addBodyString("#");
 		emitRenderGuardEnter(w, depthMarker, pathGlobalIndex, depthGlobalIndex, scanSlot);
 		// The quote/function abbreviation, checked before the general loop
 		// below claims stopSlot/fastSlot/seenSlot for their own purpose.
@@ -7845,7 +7845,7 @@ final class WasmRuntimeBuilder {
 		// general cell in param 0, so it opens one frame and never matches the path --
 		// the same one frame the interpreter's packed renderers and the JVM's
 		// _arrayToString open. idxSlot is free until the render loop below claims it.
-		emitRenderGuardEnter(w, st.addString("#"), renderPathGlobalIndex, renderDepthGlobalIndex, idxSlot);
+		emitRenderGuardEnter(w, st.addBodyString("#"), renderPathGlobalIndex, renderDepthGlobalIndex, idxSlot);
 
 		// dims = header.car; dataSlot temporarily holds the (meta . data) inner cons
 		cellHeader(w);
