@@ -161,9 +161,8 @@ final class JavaIntrinsics {
 	 * The questions of {@code java.util.Conversions} answered by whether a control of the
 	 * program can name a conversion ({@code JavaEmitter.Context#namesConversion}).
 	 */
-	private static final Map<String, Character> FORMAT_CONVERSIONS = Map.of(CONVERSIONS + ".hashes()", 'h',
-			CONVERSIONS + ".generals()", 'g', CONVERSIONS + ".hexes()", 'a', CONVERSIONS + ".times()", 't',
-			CONVERSIONS + ".zoneTexts()", 'Z', CONVERSIONS + ".sharps()", '#', CONVERSIONS + ".signs()", '(');
+	private static final Map<String, Character> FORMAT_CONVERSIONS = Map.of(CONVERSIONS + ".generals()", 'g',
+			CONVERSIONS + ".hexes()", 'a', CONVERSIONS + ".times()", 't', CONVERSIONS + ".zoneTexts()", 'Z');
 
 	/**
 	 * The questions of {@code java.util.Conversions} answered by whether the program
@@ -927,13 +926,13 @@ final class JavaIntrinsics {
 	 */
 	static @Nullable Boolean answered(String member, JavaEmitter.Context lowering) {
 		if (FORMAT_CONVERSIONS.containsKey(member)) {
-			return lowering.namesConversion(FORMAT_CONVERSIONS.get(member));
+			return lowering.convertsIn(FORMAT_CONVERSIONS.get(member));
 		}
 		if (FORMAT_ARGUMENTS.containsKey(member)) {
 			return lowering.makesUnder(FORMAT_ARGUMENTS.get(member));
 		}
 		if (member.equals(MILLIS)) {
-			return lowering.formatsMillis();
+			return lowering.formats(JavaEmitter.Formatted.MILLIS);
 		}
 		if (member.equals(HALVES)) {
 			return lowering.halvesPairs();
@@ -2131,17 +2130,20 @@ final class JavaIntrinsics {
 	 */
 	private static LispVal formatted(Context lowering, Typed control, Typed arguments, @Nullable Typed locale) {
 		lowering.names(control, FORMAT_NAMING);
-		lowering.formatsArguments(arguments);
+		lowering.formatsArguments(arguments, lowering.knownText(control) == null);
+		if (locale == null && !lowering.formats(JavaEmitter.Formatted.ANY)) {
+			return runtimeCall("format-bare", control.form());
+		}
 		String format = lowering.checksFormats() ? "format-checked" : "format";
 		if (locale == null) {
-			return runtimeCall(format, control.form(), arguments.form(), lowering.stringFunction(),
+			return runtimeCall(format, control.form(), arguments.form(), lowering.formattedString(),
 					lowering.formatFunction());
 		}
 		boolean foreign = foreignLocales(lowering);
 		if (!localized(lowering, locale)) {
 			LispVal checked = foreign ? lowering.library(LOCALES, "control", List.of(locale.form(), control.form()))
 					: control.form();
-			LispVal formatted = runtimeCall(format, checked, arguments.form(), lowering.stringFunction(),
+			LispVal formatted = runtimeCall(format, checked, arguments.form(), lowering.formattedString(),
 					lowering.formatFunction());
 			return foreign ? formatted : after(locale.form(), formatted);
 		}
@@ -2149,7 +2151,7 @@ final class JavaIntrinsics {
 		LispVal checked = foreign ? lowering.library(LOCALES, "control", List.of(bound, control.form()))
 				: control.form();
 		return JavaForms.let(bound, locale.form(), List.of(runtimeCall(format, checked, arguments.form(),
-				lowering.stringFunction(), lowering.formatFunction(bound))));
+				lowering.formattedString(), lowering.formatFunction(bound))));
 	}
 
 	/**
@@ -3939,10 +3941,11 @@ final class JavaIntrinsics {
 		// java.util.Conversions where a control of the program can name it, or the
 		// program makes what it reads
 		FORMAT_CONVERSIONS.forEach((question, conversion) -> natives.put(question,
-				(lowering, call) -> lowering.namesConversion(conversion) ? JavaForms.T : JavaForms.NIL));
+				(lowering, call) -> lowering.convertsIn(conversion) ? JavaForms.T : JavaForms.NIL));
 		FORMAT_ARGUMENTS.forEach((question, supertype) -> natives.put(question,
 				(lowering, call) -> lowering.makesUnder(supertype) ? JavaForms.T : JavaForms.NIL));
-		natives.put(MILLIS, (lowering, call) -> lowering.formatsMillis() ? JavaForms.T : JavaForms.NIL);
+		natives.put(MILLIS,
+				(lowering, call) -> lowering.formats(JavaEmitter.Formatted.MILLIS) ? JavaForms.T : JavaForms.NIL);
 		natives.put(CONVERSIONS + ".refuse(String,String)", runtime("raise"));
 		natives.put(CONVERSIONS + ".exact0(int,String,int,int,Object[])", runtime("format-exact"));
 		natives.put(CONVERSIONS + ".exactGeneral0(int,String,int,int,Object[])", runtime("format-exact-general"));
@@ -3961,7 +3964,7 @@ final class JavaIntrinsics {
 					LispVal write = JavaForms.list(JavaForms.cl("lambda"), JavaForms.list(piece),
 							lowering.library("java.util.Formatter", "put", piece));
 					return runtimeCall(lowering.checksFormats() ? "format-to-checked" : "format-to", call.argument(0),
-							write, call.argument(2), call.argument(3), lowering.stringFunction(),
+							write, call.argument(2), call.argument(3), lowering.formattedString(),
 							lowering.namesConversion('t') ? lowering.formatFunction(call.argument(1))
 									: lowering.formatFunction());
 				});

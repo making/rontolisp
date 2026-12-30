@@ -18,7 +18,7 @@ import rontolisp.internal.Exact;
 import rontolisp.internal.Locales;
 
 // The conversions of a format the run time does not write itself (%s %d %x %o %f %e %g
-// %c %b are its own): %h, %a, %t, a Formattable's %s and a BigInteger's or a
+// %c %b %h are its own): %a, %t, a Formattable's %s and a BigInteger's or a
 // BigDecimal's own digits. Each is a branch behind a question the lowering answers while
 // it lowers this class (JavaIntrinsics): whether a control of the program can name the
 // conversion, whether the program makes a class the branch reads. A program holds the
@@ -34,10 +34,7 @@ final class Conversions {
     private Conversions() {
     }
 
-    /** Whether a control of the program can name %h or %H. */
-    private static native boolean hashes();
-
-    /** %g or %G. */
+    /** Whether a control of the program can name %g or %G. */
     private static native boolean generals();
 
     /** %a or %A. */
@@ -48,12 +45,6 @@ final class Conversions {
 
     /** %tZ or %tc, which write a zone's name. */
     private static native boolean zoneTexts();
-
-    /** %#s or %#S, which a Formattable alone takes. */
-    private static native boolean sharps();
-
-    /** %o or %x with +, a space or (, which a number of a fixed width does not take. */
-    private static native boolean signs();
 
     /** Whether the program makes a BigInteger or a BigDecimal. */
     private static native boolean exacts();
@@ -123,15 +114,6 @@ final class Conversions {
             Object argument, Object out) {
         char c = (char) conversion;
         char kind = lower(c);
-        if (signs() && (kind == 'o' || kind == 'x') && (argument instanceof Integer || argument instanceof Long
-                || argument instanceof Byte || argument instanceof Short)) {
-            String refused = (flags.indexOf('+') >= 0 ? "+" : "") + (flags.indexOf(' ') >= 0 ? " " : "")
-                    + (flags.indexOf('(') >= 0 ? "(" : "");
-            if (!refused.isEmpty()) {
-                refuse("java.util.FormatFlagsConversionMismatchException",
-                        "Conversion = " + kind + ", Flags = " + refused);
-            }
-        }
         if (exacts() && argument instanceof Exact exact) {
             String text = generals() && kind == 'g'
                     ? exactGeneral0(conversion, flags, width, precision, exact.digits())
@@ -144,10 +126,6 @@ final class Conversions {
         if (generals() && kind == 'g' && argument != null && !(argument instanceof Double)
                 && !(argument instanceof Float)) {
             mismatched(kind, argument);
-        }
-        if (hashes() && kind == 'h') {
-            String text = argument == null ? "null" : Integer.toHexString(argument.hashCode());
-            return pad(cased(cut(text, precision), c), width, flags);
         }
         if (hexes() && kind == 'a') {
             if (argument == null) {
@@ -167,20 +145,15 @@ final class Conversions {
             }
             return pad(cased(text, c), width, flags);
         }
-        if ((formattables() || sharps()) && kind == 's') {
-            if (formattables() && argument instanceof Formattable formattable) {
-                Formatter formatter = out instanceof Formatter given ? given.written()
-                        : new Formatter((StringBuilder) out);
-                formattable.formatTo(formatter,
-                        (flags.indexOf('-') >= 0 ? FormattableFlags.LEFT_JUSTIFY : 0)
-                                | (c == 'S' ? FormattableFlags.UPPERCASE : 0)
-                                | (flags.indexOf('#') >= 0 ? FormattableFlags.ALTERNATE : 0),
-                        width == 0 ? -1 : width, precision);
-                return "";
-            }
-            if (flags.indexOf('#') >= 0) {
-                refuse("java.util.FormatFlagsConversionMismatchException", "Conversion = s, Flags = #");
-            }
+        if (formattables() && kind == 's' && argument instanceof Formattable formattable) {
+            Formatter formatter = out instanceof Formatter given ? given.written()
+                    : new Formatter((StringBuilder) out);
+            formattable.formatTo(formatter,
+                    (flags.indexOf('-') >= 0 ? FormattableFlags.LEFT_JUSTIFY : 0)
+                            | (c == 'S' ? FormattableFlags.UPPERCASE : 0)
+                            | (flags.indexOf('#') >= 0 ? FormattableFlags.ALTERNATE : 0),
+                    width == 0 ? -1 : width, precision);
+            return "";
         }
         return null;
     }

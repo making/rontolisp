@@ -66,6 +66,20 @@ interface JavaEmitter {
 
 	}
 
+	/** A kind of argument a format the run time walks can be given. */
+	enum Formatted {
+
+		/** Any argument. */
+		ANY,
+		/** A {@code long} or a {@code Date}, which {@code %t} reads as milliseconds. */
+		MILLIS,
+		/** A {@code double} or a {@code float}. */
+		DOUBLE,
+		/** An object that is neither a {@code String} nor a box. */
+		OBJECT
+
+	}
+
 	/** What a member asks of the lowering it is called from. */
 	interface Context {
 
@@ -359,7 +373,13 @@ interface JavaEmitter {
 		String libraryText(String className, String field);
 
 		/**
-		 * Notes what a text given where this is called names: a constant's by itself;
+		 * The text an expression has whatever the program does: a constant's, or that a
+		 * local variable no body assigns is declared with; {@code null} for any other.
+		 */
+		@Nullable String knownText(Typed text);
+
+		/**
+		 * Notes what a text given where this is called names: a known one's by itself;
 		 * where it is a parameter of a static or private method that no body assigns,
 		 * what every call of the method passes; otherwise a computed one's.
 		 */
@@ -390,15 +410,30 @@ interface JavaEmitter {
 
 		/**
 		 * Notes the arguments of a format the program writes where this is called: an
-		 * array its variable arity made, whose elements' types tell whether one can be a
-		 * {@code long} or a {@code Date}, or an array given as it is, which can.
+		 * array its variable arity made, whose elements' types tell the kinds of them, or
+		 * an array given as it is, which can hold any.
+		 * @param computed whether the control is no constant
 		 */
-		void formatsArguments(Typed arguments);
+		void formatsArguments(Typed arguments, boolean computed);
 
 		/**
-		 * Whether a format of the program can be given a {@code long} or a {@code Date}.
+		 * Whether the library writes a conversion of the program's formats: a control can
+		 * name it, and an argument be one it reads, or an object whose class its refusal
+		 * names.
 		 */
-		boolean formatsMillis();
+		boolean convertsIn(char conversion);
+
+		/**
+		 * Whether a format the run time walks can be given an argument of a kind.
+		 */
+		boolean formats(Formatted kind);
+
+		/**
+		 * The function a format the run time walks makes {@code %s} of an argument by:
+		 * {@link #stringFunction}, or one that knows a text and the boxes alone where the
+		 * program's formats are given nothing else.
+		 */
+		LispVal formattedString();
 
 		/** Notes that a text is taken apart into UTF-16 units where this is called. */
 		void takesUnits();

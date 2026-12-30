@@ -20098,6 +20098,10 @@ standalone:
               String imageKey = "org.graalvm.nativeimage." + (args.length >= 0 ? "imagecode" : "none");
               System.setProperty(imageKey, "agent");
               System.out.println("image computed " + LateCode.code);
+              // a control the program computes, and no format of it given an argument
+              for (String control : new String[] { "a%nb", "%%|%5%|%-5%|" + key, key + "%q%", "%", "%5n", "%-%", "%s %q", "%n%05d %s", "%1$<s", "%TY", "%99999999999d", "%0$d" }) {
+                  System.out.println(refused(() -> System.out.print(String.format(control))));
+              }
           }
       }
     stdout: |
@@ -20116,6 +20120,19 @@ standalone:
       number null d ClassCastException
       computed TRUE true set
       image computed agent
+      a
+      btaken
+      %|    %|%    |two wordstaken
+      UnknownFormatConversionException Conversion = 'q'
+      UnknownFormatConversionException Conversion = '%'
+      IllegalFormatWidthException 5
+      MissingFormatWidthException %-%
+      UnknownFormatConversionException Conversion = 'q'
+      MissingFormatArgumentException Format specifier '%05d'
+      MissingFormatArgumentException Format specifier '%<s'
+      MissingFormatArgumentException Format specifier '%TY'
+      IllegalFormatWidthException -2147483648
+      IllegalFormatArgumentIndexException Illegal format argument index = 0
   # An EnumSet or an EnumMap whose enum its call names -- by a reference, a call, a
   # creation, a class under the map -- takes that enum's constants from its class object,
   # in a program that never reaches getEnumConstants, so no other enum's class object
@@ -30330,6 +30347,7 @@ standalone:
       import java.io.InputStreamReader;
       import java.io.OutputStreamWriter;
       import java.io.PrintWriter;
+      import java.util.IllegalFormatException;
 
       public class ReadsInput {
           public static void main(String[] args) throws IOException {
@@ -30360,6 +30378,15 @@ standalone:
               PrintWriter out = new PrintWriter(new BufferedWriter(new OutputStreamWriter(System.out)));
               out.printf("%d lines%n", n);
               out.flush();
+              // a control the program computes, its formats given a text and boxes alone
+              for (String control : new String[] { "%s %s %s %s %s %s", "%4$h %h %h %h %h %6$h", "%b%2$6S%c%3$C%5$b%6$b", "%o %5$x %5$,d%4$c", "%1$#o %6$d %6$f %6$tY", "%2$d", "%3$f", "%4$e", "%1$tY", "%2$tB", "%4$a", "%5$g", "%5$(x", "%#s" }) {
+                  try {
+                      System.out.println(String.format(control, n, "text", 'c', true, -5_000_000_000L, null));
+                  }
+                  catch (IllegalFormatException e) {
+                      System.out.println(e.getMessage());
+                  }
+              }
           }
       }
     stdin: "h\u00e9\n2\n1 2 3\n4 5\ncrlf\r\nold\rmac\nxy z\nh\u00e9llo \u20ac\n\nlast line without end"
@@ -30373,6 +30400,20 @@ standalone:
       -1 -1
       at the end: null
       2 lines
+      2 text c true -5000000000 null
+      4cf 2 36452d 63 4cf null
+      c != java.lang.String
+      c != java.lang.Boolean
+      02 null null null
+      d != java.lang.String
+      f != java.lang.Character
+      e != java.lang.Boolean
+      Y != java.lang.Integer
+      B != java.lang.String
+      a != java.lang.Boolean
+      g != java.lang.Long
+      Conversion = x, Flags = (
+      Conversion = s, Flags = #
   # A Scanner over System.in reads what a program of a contest reads -- a count, the
   # numbers, the rest of a line, words, a line ending in \r\n, the last line with no end --
   # and closing it closes System.in, whose next read is refused, as a JDK's is.

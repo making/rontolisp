@@ -93,8 +93,8 @@ final class JavaFormatPieces {
 	 */
 	static @Nullable JavaFormatPieces of(Context lowering, Typed control, Typed array, boolean apart, int pos) {
 		List<Typed> arguments = lowering.spread(array);
-		List<Object> parts = arguments != null && control.constant() instanceof String constant
-				? JavaFormatControls.parts(constant) : null;
+		String constant = lowering.knownText(control);
+		List<Object> parts = arguments != null && constant != null ? JavaFormatControls.parts(constant) : null;
 		if (arguments == null || parts == null) {
 			return null;
 		}
