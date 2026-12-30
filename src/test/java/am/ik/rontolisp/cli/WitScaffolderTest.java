@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import am.ik.rontolisp.Version;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.compiler.WitExportDirective;
@@ -261,7 +262,12 @@ class WitScaffolderTest {
 		Path java = this.tempDir.resolve(className + ".java");
 		runCli("--scaffold-wit", wit.toString(), "--world", worldName, "-o", java.toString());
 		String skeleton = Files.readString(java);
-		assertThat(skeleton).doesNotContain("Left out").contains(declared, "--java-source-path " + API + " ");
+		// the command at its top takes the annotations from where this build's are
+		// published, which needs no checkout
+		String version = Version.getVersion();
+		assertThat(skeleton).doesNotContain("Left out")
+			.contains(declared, "--java-source-dep am.ik.rontolisp:rontolisp-java-wit:" + version
+					+ (version.endsWith("-SNAPSHOT") ? " --java-snapshots" : "") + "\n");
 		// a type is declared once, a variant's cases aside
 		List<String> types = Pattern
 			.compile("(?m)^ *(?:public )?(?:record|sealed interface|enum) (\\w+)(?![^\\n]* implements )")

@@ -88,15 +88,19 @@ run a program on each backend.
 
 ## Install
 
-Download a prebuilt native-image binary from the
-[releases page](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT)
+Download a prebuilt native-image binary of the
+[latest release](https://github.com/making/rontolisp/releases/latest)
 (macOS arm64, Linux amd64/arm64). For example, on macOS (Apple Silicon):
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-darwin-arm64
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-darwin-arm64
 chmod +x rontolisp-darwin-arm64
 sudo mv rontolisp-darwin-arm64 /usr/local/bin/rontolisp
 ```
+
+The prerelease
+[`0.1.0-SNAPSHOT`](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT)
+has the same files built from `develop`.
 
 Or build from source (produces `target/rontolisp-0.1.0-SNAPSHOT-exec.jar`):
 

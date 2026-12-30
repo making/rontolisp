@@ -1,7 +1,9 @@
 package am.ik.rontolisp.macro;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.UnaryOperator;
 
@@ -84,6 +86,17 @@ public final class CallSiteWalk {
 		 */
 		default Rewriter body(String definer) {
 			return this;
+		}
+
+		/**
+		 * The rewriter of the definition of a function in the {@code flet} or
+		 * {@code labels} being walked: its lambda list's default forms and its body.
+		 * @param definer the defining operator, as {@link #body} takes it
+		 * @param definition the {@code (name lambda-list form...)}
+		 * @return the rewriter of that definition
+		 */
+		default Rewriter localFunction(String definer, LispCons definition) {
+			return body(definer);
 		}
 
 		/**
@@ -281,9 +294,8 @@ public final class CallSiteWalk {
 				Rewriter inner = rewriter.binding(definedNames(parts.get(1)));
 				Rewriter definitions = LispNames.LABELS.equals(op) ? inner : rewriter;
 				out.set(1,
-						mapList(parts.get(1),
-								def -> def instanceof LispCons defCons && defCons.isProperList()
-										? function(defCons, defCons.toList(), 1, definitions.body(op)) : def,
+						mapList(parts.get(1), def -> def instanceof LispCons defCons && defCons.isProperList()
+								? function(defCons, defCons.toList(), 1, definitions.localFunction(op, defCons)) : def,
 								rewriter));
 				walkFrom(out, parts, 2, inner);
 				yield rebuilt(cons, out, rewriter);
@@ -454,6 +466,87 @@ public final class CallSiteWalk {
 			}
 		}
 		return names;
+	}
+
+	/**
+	 * The variables a form binds around what it holds: a function's parameters, the
+	 * variable of a {@code dolist}, those of a {@code multiple-value-bind}, of a
+	 * {@code handler-case} clause, of a {@code loop}. A name that is none of them may be
+	 * among them, never one missing. A {@code let}, a {@code symbol-macrolet} and a form
+	 * that binds functions answer none: their bindings are the caller's to read.
+	 * @param form the form
+	 * @return the names
+	 */
+	public static Set<String> boundVariables(LispCons form) {
+		if (!(form.car() instanceof LispSymbol head) || !(form.cdr() instanceof LispCons rest)) {
+			return Set.of();
+		}
+		Set<String> names = new HashSet<>();
+		String op = standardName(head);
+		switch (op) {
+			case LispNames.LAMBDA, LispNames.ASYNC_LAMBDA_QUALIFIED, LispNames.MULTIPLE_VALUE_BIND,
+					LispNames.DESTRUCTURING_BIND ->
+				LambdaLists.collectDestructured(rest.car(), names);
+			case LispNames.DEFUN, LispNames.ASYNC_DEFUN_QUALIFIED, LispNames.DEFMETHOD ->
+				collectParameters(rest.cdr(), names);
+			case LispNames.DEFGENERIC -> {
+				for (LispVal tail = rest.cdr(); tail instanceof LispCons cell; tail = cell.cdr()) {
+					if (cell.car() instanceof LispCons option) {
+						// (:method qualifier* lambda-list form...)
+						collectParameters(option.cdr(), names);
+					}
+				}
+			}
+			case LispNames.DO, LispNames.DO_STAR, LispNames.PROG, LispNames.PROG_STAR, LispNames.WITH_SLOTS,
+					LispNames.WITH_ACCESSORS -> {
+				for (LispVal tail = rest.car(); tail instanceof LispCons cell; tail = cell.cdr()) {
+					collectVariable(cell.car(), names);
+				}
+			}
+			case LispNames.DOLIST, LispNames.DOTIMES, LispNames.DO_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS,
+					LispNames.DO_ALL_SYMBOLS, LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM,
+					LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_INPUT_FROM_STRING ->
+				collectVariable(rest.car(), names);
+			case LispNames.HANDLER_CASE, LispNames.RESTART_CASE -> {
+				for (LispVal tail = rest.cdr(); tail instanceof LispCons cell; tail = cell.cdr()) {
+					if (cell.car() instanceof LispCons clause && clause.cdr() instanceof LispCons parameters) {
+						LambdaLists.collectDestructured(parameters.car(), names);
+					}
+				}
+			}
+			case LispNames.LOOP -> {
+				for (LispCons cell = rest; cell.cdr() instanceof LispCons next; cell = next) {
+					if (cell.car() instanceof LispSymbol keyword && keyword.isLoopDataKeyword()) {
+						LambdaLists.collectDestructured(next.car(), names);
+					}
+				}
+			}
+			default -> {
+				PackageRegistry.QualifiedName name = head.qualifiedName();
+				if (name != null && rest.car() instanceof LispCons bindings
+						&& (name.member().startsWith("WITH-") || UiopExports.isUiopFamily(name.pkg()))) {
+					// A macro of a library the walk knows: a socket's, a stream's.
+					LambdaLists.collectDestructured(bindings, names);
+				}
+			}
+		}
+		return names;
+	}
+
+	// The parameters of a function whose lambda list follows a method's qualifiers.
+	private static void collectParameters(LispVal tail, Set<String> names) {
+		while (tail instanceof LispCons cell && cell.car() instanceof LispSymbol) {
+			tail = cell.cdr();
+		}
+		if (tail instanceof LispCons cell) {
+			LambdaLists.collectDestructured(cell.car(), names);
+		}
+	}
+
+	private static void collectVariable(LispVal binding, Set<String> names) {
+		if ((binding instanceof LispCons entry ? entry.car() : binding) instanceof LispSymbol variable) {
+			names.add(variable.name());
+		}
 	}
 
 	// (definer [name] lambda-list body...) with the lambda list at lambdaListAt: the

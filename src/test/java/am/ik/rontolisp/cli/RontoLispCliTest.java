@@ -2527,7 +2527,8 @@ class RontoLispCliTest {
 				(defmacro a99m (x) `(list :m ,x))
 				(define-compiler-macro a99sq (&whole form x) (if (numberp x) (* x x) form))
 				(defun a99sq (x) (* x x))
-				(deftype a99range (n) `(integer 0 ,n))
+				(deftype a99range (&optional (n (1+ 5))) `(integer 0 ,n))
+				(let ((five 5)) (macrolet ((four () 4)) (deftype a99closed () (list 'integer (four) five))))
 				(setf (macro-function 'a99alias) (macro-function 'a99m))
 				(in-package :a99mp)
 				(defmacro twice (x) `(progn ,x ,x))
@@ -2549,7 +2550,7 @@ class RontoLispCliTest {
 				             (a99scoped 1)))
 				(print (list (funcall (macro-function 'a99alias) '(a99alias 4) nil) (multiple-value-list (compile 'a99m))
 				             (macroexpand-1 (list 'a99mp::twice 5)) (macroexpand-1 (list 'a99written 6))))
-				(print (list (typep 3 '(a99range 5)) (typep 9 '(a99range 5)) (a99nested)
+				(print (list (typep 3 '(a99range 5)) (typep 9 '(a99range 5)) (typep 5 'a99closed) (a99nested)
 				             (eq (fdefinition 'unless) (symbol-function (intern "UNLESS"))) (a99g 1)
 				             (a99meta 7) (a99meta "s")))
 				""";
@@ -2557,15 +2558,15 @@ class RontoLispCliTest {
 		assertThat(macrosRan).isEqualTo("""
 				((:M 1) (:M 2) T 9 T T 6)
 				((LIST :M 4) (A99M NIL NIL) (PROGN 5 5) (LIST 6))
-				(T NIL (A99INNER T) T (:INT :NUM) (:INTEGER 7) :OTHER)
+				(T NIL T (A99INNER T) T (:INT :NUM) (:INTEGER 7) :OTHER)
 				""");
 		String macrosDump = runCli("", "-e", macros, "--dump-ir");
 		assertThat(macrosDump).contains("\n#+rontolisp-interpreter (DEFMACRO A99M (X) (LIST 'LIST ':M X))\n")
 			.contains("\n#+rontolisp-interpreter (DEFINE-COMPILER-MACRO A99SQ (&WHOLE FORM X) ")
 			// the folded definition for the compilers, then the one that stands where
 			// the forms are read in order
-			.contains("\n(DEFTYPE A99RANGE NIL '(INTEGER 0 *))\n"
-					+ "#+rontolisp-interpreter (DEFTYPE A99RANGE (N) (LIST 'INTEGER 0 N))\n")
+			.contains("\n(DEFTYPE A99RANGE NIL '(INTEGER 0 6))\n"
+					+ "#+rontolisp-interpreter (DEFTYPE A99RANGE (&OPTIONAL (N (1+ 5))) (LIST 'INTEGER 0 N))\n")
 			.contains("\n#+rontolisp-interpreter (SETF (MACRO-FUNCTION 'A99ALIAS) (MACRO-FUNCTION 'A99M))\n")
 			.contains("\n(IN-PACKAGE :A99MP)\n#+rontolisp-interpreter (DEFMACRO TWICE (X) (LIST 'PROGN X X))\n")
 			.contains("\n#+rontolisp-interpreter (DEFMACRO A99INNER (X) (LIST 'LIST X))\n(DEFUN A99NESTED ")
@@ -2583,7 +2584,7 @@ class RontoLispCliTest {
 		// A compile reads none of the definitions and every table: its dump of the dump
 		// holds the tables, the program's own there, and no macro to carry.
 		assertThat(runCli("", "-e", macrosDump, "--dump-ir")).contains("\n(DEFUN MACRO-FUNCTION (SYMBOL &OPTIONAL ")
-			.contains("(DEFTYPE A99RANGE NIL '(INTEGER 0 *))")
+			.contains("(DEFTYPE A99RANGE NIL '(INTEGER 0 6))")
 			.doesNotContain("(DEFMACRO ")
 			.doesNotContain("rontolisp-interpreter (DEFUN MACRO");
 		// A package the compile's image made by running code rides the dump as its

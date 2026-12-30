@@ -109,7 +109,7 @@ enough), or `noPrune(true)`.
   where no class has the exact name, so a symbol that is no class's name keeps every class with its
   member. Without it `(handler-case ... (timeout () ...))` outside `bordeaux-threads` took the `error`
   clause and said nothing, and `(defclass s (fundamental-character-output-stream) ...)` lost its generics.
-  Not in rontolisp's own Lisp (`withClassesNamedInFull`), where such a symbol is a variable (all 635 read
+  Not in rontolisp's own Lisp (`Prunable.inOwnLisp`), where such a symbol is a variable (all 635 read
   2026-12-27) **and a class must be named in full**: counted there, they kept 890 B of hello-ningle.
   Pins: `#aBuiltinSystemSplicedAsADependencyPrunesToWhatTheProgramReaches`,
   `WasmLispCompilerIntegrationTest#aLibraryTypeNamedFirstIsKnown`.
@@ -177,9 +177,9 @@ third-party `Candidates` keyed-unit rule.
 
 ## Reachability (carve-out semantics)
 A reference is ANY occurrence of the name in a kept form -- operator, argument, quoted data,
-`(function ...)` -- PLUS any string literal that spells a bundled name ("The matching rule"; keeps
-`(intern "linalg:norm")` idioms working). Fixpoint from the roots = every top-level form that
-is not a prunable library definition.
+`(function ...)` -- PLUS, where a run can make a name of a string, any string literal that spells it ("The
+matching rule"; keeps `(intern "linalg:norm")` idioms working). Fixpoint from the roots = every top-level form
+that is not a prunable library definition.
 
 - **Synthetic edges** (`LATE_CALLEES`): what an expansion or a backend writes AFTER the pruner is
   an edge of the name that makes it -- `vec:aref` references `vec:aset`, `torch:no-grad`
@@ -205,10 +205,35 @@ is not a prunable library definition.
   `opensComputedWideStream` -- are made again over the whole program each round, and
   `prints-readably` is two per-form facts (`LispMacroExpander.printReadability`) combined
   by OR. Pinned by `LispPreludeLibraryTest#anIncrementalWalkAnswersAsAOneShotWalkDoes`.
+- **A string waits for a maker** (`Reach`): what only strings spell goes live with the first live form that can
+  make a name of a string it does not show -- an evaluator or a reader, `intern` / `find-symbol` and `uiop`'s of a
+  computed one, a piece of a `~/name/` control, an `:s-expr` boundary: the facts `OwnDefinitions.arriveFrom` asks,
+  and `RuntimeNameProducers`, by which the backends' gate lets a string count
+  (`.kb/optimize-dead-code-elimination.md`). A maker handed a literal, or assembling around one
+  (`NameTemplates`: `clojure.lisp`'s `c%...`), makes those names alone, so it opens nothing else; one named by a
+  literal (`(find-symbol "INTERN")`) or held by a vector opens. A walk of a package compares names and makes
+  none (`PackageWalks`). Ahead of the splices a string always counts.
+  - **The string's language is not asked**: a program mixes languages, and Starlark's
+    `load("@cl", rd="read-from-string")` reads its own strings. A program of Clojure, Scheme or Java with no
+    maker calls nothing by its keywords, texts and method names.
+  - **A string of rontolisp's own Lisp names nothing** but what it hands a maker itself, whoever else makes names
+    (`Prunable.inOwnLisp`). Read 2026-12-30, all of the libraries, the prelude and the shims: each that spells a
+    definition is the operator of an error, a method or a type of another language, a compared key, an HTTP
+    method. **A new one that is called by its name must be handed to the maker where it stands.**
+  - **Nor does the registry of the systems** (`%asdf-registry%`, made per program): it spells every file, often
+    named as the function in it (`mac`, `uri`, `encode`), and `clack` and `ningle` hold a maker. It counts where it
+    carries `:entry-point`, `:build-operation`, `:properties` or a component's initargs
+    (`AsdfRuntimeLibrary.registersFunctionNames`).
 - Two spellings widen this for THIRD-PARTY names only: an uninterned `'#:foo` designator, and
   a string literal whose WHOLE content is a canonical or member name. Both hash lookups.
 - **Not reference sources**: a top-level `declaim`, or `proclaim` of a literal (the FORM STAYS for
-  `SpecialVarCollector.collectForm`, only its symbol occurrences stop counting). A
+  `SpecialVarCollector.collectForm`, only its symbol occurrences stop counting), and a
+  `%component-import`, which binds names and calls none: the `"read"` of its
+  `(:async "body-stream" "read" ...)`, an operation of the canonical ABI, kept `cl:read` and the `%rd-*`
+  family in a component over `wasi:http` whose library spells `read`, which `clojure.lisp` does
+  (2026-12-30, `--component --optimize=size`, raw / gzip -9: a Clojure GET 140,618 / 77,254 -> 128,823 /
+  67,826, `examples/clojure/http-client.clj` 219,696 / 97,091 -> 192,554 / 87,205; a Lisp fetch or handler
+  is the same bytes). A
   `set-dispatch-macro-character` hook IS one since readtables became values
   ([readtables.md](readtables.md)): `get-dispatch-macro-character` answers the function. Ironclad's
   `array-reader` -- and the `read` it calls -- goes with the `defparameter` whose readtable holds it
@@ -253,7 +278,8 @@ macro expanded there, so:
 - what the expander of a macro calls is spelled in no form: `EvalReferences.macroRows` hands the
   rows it would add, live from the first live form that can run one (`runsForms`: an evaluator, or
   `EvalReferences.readsNames`: the readers, the package walks with `loop`'s, any function of
-  `uiop`/`asdf`/`ql`). **An operator that starts to read or intern what it is handed joins them**;
+  `uiop`/`asdf`/`ql`). **An operator that starts to read or intern what it is handed joins them**, and
+  `RuntimeNameProducers` where it does so in a backend, with no definition whose body shows it;
 - a method on a generic of a library still to be spliced is gated by its specializers alone
   (`isLibraryGeneric`);
 - a shim, a `defstruct` (its registration) and a program of a WIT world are left to the late pass.
@@ -427,7 +453,7 @@ strings of the bundled Lisp). One such message kept `asdf:operate`, and with it 
 test operations, in every program that splices a system. `~` ends a name: `(linalg:norm~{ ~a~})` is a
 control string that writes code. 2026-12-27, `--no-wasi --optimize=size`, raw / `gzip -9 -n`:
 hello-clack 229,337 / 124,358 -> 217,243 / 118,770, hello-ningle 707,121 / 346,602 -> 683,462 /
-336,437. Pin: `#functionQuoteAndQuotedDesignatorAndStringLiteralAllCountAsReferences`.
+336,437. Pin: `#functionQuoteAndQuotedDesignatorAndAStringARunMakesANameOfCountAsReferences`.
 
 **The rules for text are NOT extended to third-party names** (its only hits there are docstring
 coincidences): those get exact / `#:`-stripped / whole-string hash lookups, O(1) per literal,
@@ -435,6 +461,26 @@ while the ~230-name substring scan stays. **Keywords deliberately do not widen**
 (re-evaluation trigger): `(string :foo)` is as valid a designator as `(string '#:foo)`, but
 reversing it rescues exactly ONE definition corpus-wide while colliding with 7 unrelated
 keyword spellings. One line in `collectReferences`.
+
+## What a string that waits for a maker was worth
+Raw / `gzip -9 -n`, 2026-12-30, before -> after:
+
+| program | before | after |
+| --- | --- | --- |
+| `(println (:read {:read 1 :write 2}))`, `--optimize=size` | 24,592 / 15,144 | 21,452 / 11,866 |
+| the program of `clojure-http-spec.yaml`, `--component` | 749,096 / 234,738 | 735,537 / 224,220 |
+| the same to the JVM, its two classes | 1,751,496 / 422,809 | 1,552,700 / 360,523 |
+| hello-clack | 148,096 / 81,707 | 146,876 / 81,728 |
+| hello-ningle | 532,985 / 266,869 | 495,740 / 250,371 |
+
+The first three have no maker; the Workers have one, and lose what the registry of the systems spelled. The same
+bytes: httpbin, spring-di, `examples/clojure` text, collections, java-interop, ring-hello and bundled-namespaces.
+hello-clack's gzip grows by 21 B while its raw size falls by 1,220: the block boundaries of a deflate over the whole
+module move. Each of its sections compressed alone is smaller, by 794 B in all.
+
+Of some 4,750 programs (ci-spec, the specs of the other languages, the documents) 81 keep fewer definitions and none
+more: 6,076,332 -> 5,866,804 B of Preview 1 at `size`. 15 of those are 2 to 39 B larger, and none is before its
+data are packed (`WasmDataPack`): the strings stand in another order there.
 
 ## What the bracketless splices and the shims were worth
 Raw / `gzip -9`, 2026-12-27, before -> after:

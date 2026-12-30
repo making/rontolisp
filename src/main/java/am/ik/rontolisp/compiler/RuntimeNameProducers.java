@@ -230,7 +230,22 @@ public final class RuntimeNameProducers {
 	 * @return true when a symbol can be built from a string the compile does not read
 	 */
 	public static boolean anySymbolBuilderOfUnseenName(SymbolCensus census, Set<String> held) {
-		return anySymbolBuilderOfUnseenName(census.formsHolding(0, UNSEEN_BUILDER_SPELLINGS), held);
+		return anySymbolBuilderOfUnseenName(census, held, call -> false);
+	}
+
+	/**
+	 * {@link #anySymbolBuilderOfUnseenName(SymbolCensus, Set)} but for the calls the
+	 * asker knows the names of.
+	 * @param census the program's census
+	 * @param held receives the strings of the calls that are no builder of an unseen
+	 * name, as written
+	 * @param known whether the names a call of {@code intern} or {@code find-symbol} can
+	 * build are known
+	 * @return true when a symbol can be built from a string nobody has read
+	 */
+	public static boolean anySymbolBuilderOfUnseenName(SymbolCensus census, Set<String> held,
+			Predicate<LispCons> known) {
+		return anyUnseenBuilder(census.formsHolding(0, UNSEEN_BUILDER_SPELLINGS), held, known);
 	}
 
 	/**
@@ -242,22 +257,31 @@ public final class RuntimeNameProducers {
 	 * @return true when a symbol can be built from a string the compile does not read
 	 */
 	public static boolean anySymbolBuilderOfUnseenName(List<LispVal> program, Set<String> held) {
+		return anyUnseenBuilder(program, held, call -> false);
+	}
+
+	private static boolean anyUnseenBuilder(List<LispVal> forms, Set<String> held, Predicate<LispCons> known) {
 		boolean any = false;
-		for (LispVal form : program) {
-			any = scanUnseenBuilders(form, false, held) || any;
+		for (LispVal form : forms) {
+			any = scanUnseenBuilders(form, false, held, known) || any;
 		}
 		return any;
 	}
 
-	private static boolean scanUnseenBuilders(LispVal val, boolean data, Set<String> held) {
+	private static boolean scanUnseenBuilders(LispVal val, boolean data, Set<String> held, Predicate<LispCons> known) {
 		if (val instanceof LispSymbol sym) {
 			return buildsSymbols(sym) || buildsByUiop(sym);
 		}
+		if (LispTrees.holdsData(val)) {
+			return LispTrees.anyDatumNode(val,
+					node -> node instanceof LispSymbol sym && (buildsSymbols(sym) || buildsByUiop(sym)));
+		}
 		LispVal cur = val;
 		if (isKeywordPackageIntern(cur)) {
-			return scanUnseenBuilders(((LispCons) ((LispCons) cur).cdr()).car(), data, held);
+			return scanUnseenBuilders(((LispCons) ((LispCons) cur).cdr()).car(), data, held, known);
 		}
 		boolean quoted = data;
+		boolean any = false;
 		if (!data && cur instanceof LispCons call && call.car() instanceof LispSymbol op) {
 			if (LispNames.isQuote(op.name())) {
 				quoted = true;
@@ -265,21 +289,32 @@ public final class RuntimeNameProducers {
 			else if (BUILDS_SYMBOLS.contains(op.name()) && call.cdr() instanceof LispCons name
 					&& name.car() instanceof LispString literal) {
 				held.add(literal.value());
+				any = producesNames(literal.value());
 				cur = name.cdr();
+			}
+			else if (TAKES_A_NAME.contains(op.name()) && known.test(call)) {
+				cur = call.cdr();
 			}
 			else if (buildsByUiop(op) && call.cdr() instanceof LispCons name && (name.car() instanceof LispString
 					|| name.car() instanceof LispSymbol keyword && keyword.name().startsWith(":"))) {
-				held.add(name.car() instanceof LispString literal ? literal.value()
-						: ((LispSymbol) name.car()).memberName());
+				String built = name.car() instanceof LispString literal ? literal.value()
+						: ((LispSymbol) name.car()).memberName();
+				held.add(built);
+				any = producesNames(built);
 				cur = name.cdr();
 			}
 		}
-		boolean any = false;
 		while (cur instanceof LispCons cell) {
-			any = scanUnseenBuilders(cell.car(), quoted, held) || any;
+			any = scanUnseenBuilders(cell.car(), quoted, held, known) || any;
 			cur = cell.cdr();
 		}
-		return cur instanceof LispSymbol && scanUnseenBuilders(cur, quoted, held) || any;
+		return cur instanceof LispSymbol && scanUnseenBuilders(cur, quoted, held, known) || any;
+	}
+
+	/** Whether a string is the name of an operator that makes one of data. */
+	private static boolean producesNames(String spelling) {
+		String name = LispSymbol.memberName(spelling);
+		return EVALUATES_DATA.contains(name) || BUILDS_SYMBOLS.contains(name);
 	}
 
 	private static boolean scanBuilders(LispVal val) {

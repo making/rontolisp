@@ -36,7 +36,7 @@ class DocGenTest {
 	@BeforeAll
 	static void generateSite() throws IOException {
 		assumeTrue(Files.isDirectory(DOC), "run from the docs-tool module, next to doc/");
-		new DocGen(DOC, site, "en").generate();
+		new DocGen(DOC, site, "en").release(Release.parse("20991231")).generate();
 	}
 
 	private static Catalog functionCatalog() {
@@ -337,6 +337,28 @@ class DocGenTest {
 			.isInstanceOf(IOException.class)
 			.hasMessageContaining("ja/index.md")
 			.hasMessageContaining("3 headings vs 2");
+	}
+
+	/**
+	 * A page leaves the newest release's version to the generator, which fills it in for
+	 * the reader and for the search, in every language.
+	 */
+	@Test
+	void thePagesNameTheReleaseTheSiteIsGeneratedFor(@TempDir Path tmp) throws IOException {
+		for (String file : List.of("en/java/jdbc.html", "ja/java/jdbc.html", "en/search-body.json",
+				"ja/search-body.json")) {
+			assertThat(Files.readString(site.resolve(file), StandardCharsets.UTF_8)).as(file)
+				.contains("am.ik.jdbc:jdbc-postgresql:20991231");
+		}
+		// Double braces are a page's own text, but for the generator's prefix: a
+		// placeholder it does not know is a typo, not something to publish.
+		Path source = tmp.resolve("doc");
+		writePage(source.resolve("en"), "English", "# Title\n\n`#{{:a 1}}`, `{{rontolisp-relase}}`\n");
+		assertThatThrownBy(() -> new DocGen(source, tmp.resolve("out"), "en").generate())
+			.isInstanceOf(IOException.class)
+			.hasMessageContaining("index.md")
+			.hasMessageContaining("{{rontolisp-relase}}");
+		assertThatThrownBy(() -> Release.parse("0.1.0-SNAPSHOT")).isInstanceOf(IllegalArgumentException.class);
 	}
 
 	private static void writePage(Path langDir, String langName, String markdown) throws IOException {

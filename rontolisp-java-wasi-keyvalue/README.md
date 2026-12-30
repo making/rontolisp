@@ -14,14 +14,15 @@ compiled by rontolisp. It is a `@WitImport` interface of
 - The WIT, `wit/keyvalue.wit` beside the package (the draft's `store` verbatim), is in
   `src/main/resources`. Java 21 (`List.getLast`).
 
-The manual's page is [A Servlet application](../doc/en/java/servlet.md#sessions-in-wasikeyvalue).
+The manual's page is
+[A Servlet application](https://making.github.io/rontolisp/docs/en/java/servlet.html#sessions-in-wasikeyvalue).
 
 ```bash
 ../mvnw -f rontolisp-java-wit/pom.xml install
 ../mvnw -f rontolisp-java-wasi-keyvalue/pom.xml spring-javaformat:apply verify
 ```
 
-A program compiled by rontolisp takes both modules' sources on its source path, this one's
-resources with them (`--java-source-path
-rontolisp-java-wit/src/main/java:rontolisp-java-wasi-keyvalue/src/main/java:rontolisp-java-wasi-keyvalue/src/main/resources`);
-a JDK takes the two jars on its class path.
+A program compiled by rontolisp takes both modules' sources jars on its source path
+(`--java-source-dep am.ik.rontolisp:rontolisp-java-wasi-keyvalue:VERSION`, which brings
+`rontolisp-java-wit`'s); a JDK takes the two jars on its class path. `VERSION` is the newest on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-java-wasi-keyvalue).

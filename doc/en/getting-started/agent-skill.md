@@ -74,11 +74,11 @@ path where you check the version yourself.
 
 ## Staying current
 
-The skill is versioned `<release major.minor>.<number of commits that can change
-it>`, so it moves exactly when the documentation or the generator does. As a
-plugin, `claude plugin update rontolisp@rontolisp` takes the new one. Installed
-by hand, compare your copy against the published version and reinstall when they
-differ:
+The skill is versioned `<release major.minor>.<number of commits and releases that
+can change it>`, so it moves exactly when the documentation, the generator or the
+newest release does. As a plugin, `claude plugin update rontolisp@rontolisp` takes
+the new one. Installed by hand, compare your copy against the published version and
+reinstall when they differ:
 
 ```bash
 head -3 ~/.claude/skills/rontolisp/SKILL.md            # version: 0.1.391

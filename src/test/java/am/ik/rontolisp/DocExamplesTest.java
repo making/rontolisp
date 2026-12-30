@@ -198,9 +198,17 @@ class DocExamplesTest {
 		return tests.stream();
 	}
 
+	/**
+	 * The pages of a tree, or with {@code -Drontolisp.doc.only=java/jdbc,java/wit} those
+	 * whose paths hold one of the texts.
+	 */
 	private static List<Path> markdownPages(Path root) throws IOException {
+		List<String> only = List.of(System.getProperty("rontolisp.doc.only", "").split(","));
 		try (Stream<Path> paths = Files.walk(root)) {
-			return paths.filter(p -> p.toString().endsWith(".md")).sorted().toList();
+			return paths.filter(p -> p.toString().endsWith(".md"))
+				.filter(p -> only.stream().anyMatch(p.toString()::contains))
+				.sorted()
+				.toList();
 		}
 	}
 

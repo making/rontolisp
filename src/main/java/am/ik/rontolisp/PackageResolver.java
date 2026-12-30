@@ -755,7 +755,11 @@ public final class PackageResolver {
 		return new java.util.TreeSet<>(this.internalNamePackagesRead);
 	}
 
-	/** Notes the packages the source strings name by a qualified token. */
+	/**
+	 * Notes the packages the source strings name by a qualified token. What a definition
+	 * of the bundled Lisp documents or reports is no string of the program: no token of
+	 * it is read.
+	 */
 	private void noteInternalNamePackages(List<LispVal> program) {
 		Predicate<LispVal> notes = atom -> {
 			if (atom instanceof LispString text) {
@@ -764,7 +768,8 @@ public final class PackageResolver {
 			return false;
 		};
 		for (LispVal form : program) {
-			if (!LispTrees.plainlyNone(form, atom -> notes.test(atom) || LispTrees.holdsData(atom))) {
+			if (!ImplementationNames.isBundledDefinition(form)
+					&& !LispTrees.plainlyNone(form, atom -> notes.test(atom) || LispTrees.holdsData(atom))) {
 				LispTrees.anyDatumNode(form, notes);
 			}
 		}

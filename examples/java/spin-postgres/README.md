@@ -130,7 +130,7 @@ It answers the requests above with the same lines (that driver speaks no TLS).
 
 | Output | Size |
 | --- | --- |
-| `spin-postgres.wasm` (component) | 1.5 MB |
+| `spin-postgres.wasm` (component) | 0.63 MB |
 
 A `GET /` (two statements, each on a connection out of Spin's pool) took 5.4 ms in the
 clear and 6.0 ms over TLS, the median of 30 (Spin 4.3.0, PostgreSQL 17 on the loopback).

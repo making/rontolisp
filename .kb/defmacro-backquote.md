@@ -285,21 +285,22 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
     the `let` it closes over.
   - Pins: ci-spec `defmacro-user-macros` (its last lines), `eval-and-compile-run-the-macros-of-the-program`;
     `UserMacroExpanderTest#aDefmacroBelowTheTopLevelRunsOnlyWhereAnEvaluatedFormCanNameItsMacro`.
-- **An expander sees every scope its definition stands in** (CLHS defmacro, defsetf, define-compiler-macro): the
+- **An expander sees every scope its definition stands in** (CLHS defmacro, defsetf, define-compiler-macro, deftype): the
   symbol macros, the local functions, the local macros and the variables. `macro/ExpanderDefinition` says what of each
   definer's form is that function's code (the lambda list's defaults, the body) and which names it binds.
   - Compile paths: evaluated inside the binding forms around it (`UserMacroExpander.inside`). The registration ahead of
     the walk takes them from the source, the walk from `CompiledAheadForms.binders` (a site's walk starts with none).
     Of a `let` only a binding whose init is a constant and that the body never assigns is there; a name it binds to
-    anything else hides the ones further out, so an expander reading it fails rather than takes an outer symbol macro.
+    anything else, or any other form binds (`CallSiteWalk.boundVariables`: a parameter, a `dolist`'s, a clause's),
+    hides the ones further out, so an expander reading it fails rather than takes an outer constant.
     A local function runs when its macro is called, so one that needs the running program fails the call, not the
     replay.
   - Interpreter: the definition runs where it stands, in its `Environment`; what is lowered by rewriting a body has to
     rewrite the definition's code too -- `flet`/`labels` (`LocalCalls`' `DEFMACRO` arm: the call-site walk enters no
     `defmacro`) and `symbol-macrolet` (`substituteSymbolMacroExpander`).
-  - `deftype` is not one of them: its expander sees no scope on the compile paths, and a `macrolet` alone in the
-    interpreter.
-  - Pins: ci-spec `defmacro-user-macros`, `user-setf-expander-and-defsetf`, `macrolet-compiler-macro-restart-case`.
+  - Pins: ci-spec `defmacro-user-macros`, `user-setf-expander-and-defsetf`, `macrolet-compiler-macro-restart-case`,
+    `typep-resolves-user-deftype`;
+    `UserMacroExpanderTest#aDefmacroBelowTheTopLevelRunsOnlyWhereAnEvaluatedFormCanNameItsMacro` (what hides a constant).
 - **A `defmacro` a macro EXPANDS to is consumed wherever it lands**
   (`stripDefmacroDefinitions`): directly, inside the `progn` the macro wrapped around it
   (recursing through `progn`/`eval-when`, dropping an emptied wrapper, mirroring

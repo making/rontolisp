@@ -313,12 +313,13 @@ request is the host's that sends it: how the body is framed, and the fields the 
 
 The dependencies are Spring Initializr's but one: a starter in the place of
 `spring-boot-starter-webmvc`, which brings what that starter brings with another web server.
+Its newest version is on [Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-spring-boot-starter-webmvc).
 
 ```xml
 <dependency>
 	<groupId>am.ik.servlet</groupId>
 	<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>{{rontolisp-release}}</version>
 </dependency>
 ```
 

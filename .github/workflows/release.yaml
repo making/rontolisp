@@ -4,7 +4,8 @@ name: Release
 # .github/scripts/cut-release.sh made starts it (.kb/session-workflow.md, "Cutting a
 # release"). Everything is built and tested before anything is published, and what cannot be
 # taken back is published at once: every project of Maven Central in one deployment, then
-# the GitHub release with the binaries the Maven plugin names, then lispresen's.
+# the GitHub release with the binaries the Maven plugin names, then lispresen's and the
+# documentation that names the version.
 #
 # Nothing else runs on a tag: snapshots are published by ci.yaml, lispresen.yaml and the
 # modules' own workflows, from develop.
@@ -240,3 +241,15 @@ jobs:
     permissions:
       contents: write
       actions: write
+
+  # The pages name the newest release, now the one above, and no push of develop's says so.
+  pages:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+    - name: Generate the documentation again
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh workflow run pages.yaml --repo "$GITHUB_REPOSITORY" --ref develop

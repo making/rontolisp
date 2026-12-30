@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -58,6 +59,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * fact or measurement itself, or points at the {@code .kb/} file holding it; an item
  * number means nothing to a reader once the item closes.
  * {@link #noTodoItemIsCitedOutsideTheNotes()} fails on one.
+ *
+ * <p>
+ * <b>A document spells no release's version.</b> A coordinate or a pom that names one is
+ * old at the next release, a month later. A page of {@code doc/} leaves it to the site's
+ * generator and a README to the reader ({@code .kb/documentation-site.md}, "The newest
+ * release's version"); {@link #noDocumentSpellsAReleasesVersion()} fails on one.
  *
  * <p>
  * <b>A section title cited from source must be a heading of the file it is cited
@@ -149,6 +156,25 @@ class PathCitationTest {
 	private static final Pattern TODO_ITEM_CITATION = Pattern.compile("\\.todo[}/-]{1,2}(?:[0-9a-z]\\d{2}|" + ERA_CODE
 			+ ")(?![0-9A-Za-z])" + "|(?i)\\btodos?(?:[ -]|\\s*\\R\\s*(?://+|\\*|;+|#+)?\\s*)"
 			+ "#?(?:[a-z]\\d{2}|\\d{2,3}|" + ERA_CODE + ")(?![0-9A-Za-z])");
+
+	/**
+	 * The first release's version. A release's version is its date, so an earlier one is
+	 * an example's ({@code db/20260101.up.sql}), never a release's.
+	 */
+	private static final int FIRST_RELEASE = 20261229;
+
+	/**
+	 * A date as a release's version writes it, {@code YYYYMMDD}, that is no part of a
+	 * word (a digest) or of another project's version ({@code 0.1.20270101}).
+	 */
+	private static final Pattern VERSION_DATE = Pattern
+		.compile("(?<![0-9A-Za-z.])20\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])(?![0-9A-Za-z])");
+
+	/** A pom's first version is the project's own, as {@code cut-release.sh} reads it. */
+	private static final Pattern POM_VERSION = Pattern.compile("<version>([^<]+)</version>");
+
+	/** What a page writes for the version, and nothing fills in outside {@code doc/}. */
+	private static final String RELEASE_PLACEHOLDER = "{{rontolisp-release}}";
 
 	/**
 	 * Top-level entries the item-number scan leaves out: the notes, where item numbers
@@ -337,6 +363,43 @@ class PathCitationTest {
 				"todo list", "todo zebra crossing", "(format t \"~a12\")", "a todo: 3 cases", "todo\n(print 100)")) {
 			assertThat(TODO_ITEM_CITATION.matcher(clean).find()).as(clean).isFalse();
 		}
+	}
+
+	/**
+	 * The pages of {@code doc/}, and what is read as it is: every README, which GitHub
+	 * shows, and a hand-written agent skill. A release's own commit has the version it is
+	 * of, which {@code cut-release.sh} writes for the jar and the coordinates of the
+	 * SNAPSHOT.
+	 */
+	@Test
+	void noDocumentSpellsAReleasesVersion() throws IOException {
+		assertThat(spellsARelease("--java-source-dep am.ik.jdbc:jdbc-postgresql:20270131", "20270228")).isTrue();
+		assertThat(spellsARelease("java -jar target/rontolisp-20270131-exec.jar", "0.1.0-SNAPSHOT")).isTrue();
+		assertThat(spellsARelease("java -jar target/rontolisp-20270131-exec.jar", "20270131")).isFalse();
+		assertThat(spellsARelease("db/20260101.up.sql, Moonbit 0.1.20270803", "0.1.0-SNAPSHOT")).isFalse();
+		Matcher pomVersion = POM_VERSION.matcher(Files.readString(Path.of("pom.xml")));
+		assertThat(pomVersion.find()).isTrue();
+		List<String> spelled = new ArrayList<>();
+		for (Path file : filesScannedForItems()) {
+			String name = file.getFileName().toString();
+			boolean page = file.startsWith(Path.of(".", "doc")) && name.endsWith(".md");
+			if (!page && !name.equals("README.md") && !name.equals("SKILL.md")) {
+				continue;
+			}
+			int line = 0;
+			for (String text : Files.readString(file).lines().toList()) {
+				line++;
+				if (spellsARelease(text, pomVersion.group(1)) || (!page && text.contains(RELEASE_PLACEHOLDER))) {
+					spelled.add(file + ":" + line + ": " + text.strip());
+				}
+			}
+		}
+		assertThat(spelled)
+			.as("A document spells a release's version, which the next release makes old. A page of doc/ writes "
+					+ RELEASE_PLACEHOLDER + ", which the site's generator fills in; a README or a SKILL.md, which "
+					+ "nothing fills in, writes VERSION and links to the versions on Maven Central. The date of an "
+					+ "example is one before the first release, " + FIRST_RELEASE + ".")
+			.isEmpty();
 	}
 
 	@Test
@@ -529,6 +592,14 @@ class PathCitationTest {
 			return false;
 		}
 		return ABSENT_ON_PURPOSE.stream().noneMatch(absent -> token.equals(absent) || token.startsWith(absent + "/"));
+	}
+
+	/** Whether the text names a release other than the one the tree itself is. */
+	private static boolean spellsARelease(String text, String treeVersion) {
+		return VERSION_DATE.matcher(text)
+			.results()
+			.map(MatchResult::group)
+			.anyMatch(date -> Integer.parseInt(date) >= FIRST_RELEASE && !date.equals(treeVersion));
 	}
 
 	/** A quoted title opens a heading when, normalized, it is a prefix of one. */

@@ -38877,6 +38877,35 @@ cases:
       ;; A deftype below the top level defines its type as it runs.
       (defun my-define-small () (deftype my-small () '(integer 0 9)) :defined)
       (print (list (my-define-small) (typep 3 'my-small) (typep 30 'my-small)))
+      ;; Its expander is a function of the scopes around the definition.
+      (defmacro my-test (type) `(list (typep 3 ',type) (typep 7 ',type)))
+      (let ((n 5)) (deftype my-let () (list 'integer 0 n)))
+      (symbol-macrolet ((n 5)) (deftype my-symbol () (list 'integer 0 n)))
+      (flet ((n () 5)) (deftype my-flet () (list 'integer 0 (n))))
+      (macrolet ((n () 5)) (deftype my-macro () (list 'integer 0 (n))))
+      (print (list (my-test my-let) (my-test my-symbol) (my-test my-flet) (my-test my-macro)))
+      (let ((low 3))
+        (defun my-define-nested (n)
+          (labels ((high () 5)
+                   (define () (deftype my-nested (&optional (to (high))) (list 'integer low to)) n))
+            (define))))
+      (print (list (my-define-nested 1) (my-test my-nested) (my-test (my-nested 8))))
+      ;; A macro writes one like the program, and the last definition of a name stands.
+      (defmacro my-make-below () '(deftype my-below (n) `(integer 0 (,n))))
+      (my-make-below)
+      (deftype my-upto () '(integer 0 1))
+      (defmacro my-make-types (&rest names)
+        `(progn ,@(mapcar (lambda (name) `(deftype ,name (&optional (n 5)) (list 'integer 0 n))) names)))
+      (my-make-types my-upto my-from)
+      (print (list (my-test (my-below 5)) (my-test my-upto) (my-test (my-upto 8)) (my-test my-from)))
+      ;; Its lambda list is a macro's with * for the default of a default, its body a block
+      ;; of its name.
+      (deftype my-pair ((low &optional high) &key type)
+        (when (eq low '*) (return-from my-pair 'null))
+        (list 'and (if (eq type '*) t type) (list 'integer low high)))
+      (deftype my-members (&rest items) `(member ,@items))
+      (print (list (my-test (my-pair (4))) (my-test (my-pair (1 5) :type (satisfies oddp)))
+                   (my-test (my-pair (*))) (my-test my-members) (my-test (my-members 7 8))))
     expected: |
       T
       NIL
@@ -38885,6 +38914,10 @@ cases:
       T
       NIL
       (:DEFINED T NIL)
+      ((T NIL) (T NIL) (T NIL) (T NIL))
+      (1 (T NIL) (T T))
+      ((T NIL) (T NIL) (T T) (T NIL))
+      ((NIL T) (T NIL) (NIL NIL) (NIL NIL) (NIL T))
   - name: setf-values-and-setf-through-the
     source: |
       (let ((a 0) (b 0)) (setf (values a b) (values 1 2)) (print (list a b)))
@@ -46461,15 +46494,18 @@ standalone:
     stderr: |
       Unhandled condition: Not (currently) implemented on rontolisp: UIOP/OS:CHDIR no backend can move its own working directory (the JVM reads user.dir once at startup; WASI has no chdir)
     fails: true
-  - name: uncaught-nil-message-report
+  - name: uncaught-control-that-is-no-control-report
     source: |
-      ;; A nil format-control supplied is the message itself: princ prints it NIL.
-      (print (handler-case (error "caught") (error (e) :ok)))
-      (error 'simple-error :format-control nil)
+      ;; A format control is a string or a function: with anything else as one the
+      ;; condition has no report, and prints uncaught as princ prints it caught.
+      (print (handler-case (error 'simple-error :format-control 42) (error (e) (princ-to-string e))))
+      (warn 'simple-warning :format-control nil)
+      (error 'simple-error :format-control 42 :format-arguments (list 7))
     stdout: |
-      :OK
+      "#<SIMPLE-ERROR :FORMAT-CONTROL 42 :FORMAT-ARGUMENTS NIL>"
     stderr: |
-      Unhandled condition: NIL
+      WARNING: #<SIMPLE-WARNING :FORMAT-CONTROL NIL :FORMAT-ARGUMENTS NIL>
+      Unhandled condition: #<SIMPLE-ERROR :FORMAT-CONTROL 42 :FORMAT-ARGUMENTS (7)>
     fails: true
   - name: uncaught-failing-report-is-the-report
     source: |
@@ -47493,9 +47529,24 @@ standalone:
                    (ptd-tp (vector 1 2 3) '(ptd-vec 2)) (ptd-tp '(1 "a") '(ptd-tuple integer string))
                    (ptd-tp '(1 2) '(ptd-tuple integer string)) (ptd-tp '((a . 1)) '(ptd-alist symbol integer))
                    (ptd-tp (vector 1 2) '(or string (ptd-vec 2))) (ptd-tp (vector 1) '(or string (ptd-vec 2)))))
+      ;; subtypep takes one for what its body answers, on either side.
+      (deftype ptd-below (n) `(integer 0 (,n)))
+      (deftype ptd-five () '(ptd-below 5))
+      (deftype ptd-chain () 'ptd-five)
+      (deftype ptd-maybe (type) `(or null ,type))
+      (defun ptd-sub (a b) (multiple-value-list (subtypep a b)))
+      (defmacro ptd-both (a b) `(list (multiple-value-list (subtypep ',a ',b)) (ptd-sub ',a ',b)))
+      (print (list (ptd-both (ptd-below 3) integer) (ptd-both (ptd-below 3) (ptd-below 5))
+                   (ptd-both (ptd-below 5) (ptd-below 3)) (ptd-both ptd-five (ptd-below 5))
+                   (ptd-both (ptd-below 5) ptd-five) (ptd-both ptd-chain ptd-five)))
+      (print (list (ptd-both (ptd-vec 3) simple-vector) (ptd-both simple-vector (ptd-vec 3))
+                   (ptd-both (ptd-maybe (ptd-below 3)) (ptd-maybe integer))
+                   (ptd-both (or (ptd-below 3) (ptd-below 5)) ptd-five)))
     stdout: |
       (T NIL T T NIL T NIL NIL T NIL T :THREE)
       (T T NIL T NIL T T NIL)
+      (((T T) (T T)) ((T T) (T T)) ((NIL T) (NIL T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)))
+      (((T T) (T T)) ((NIL T) (NIL T)) ((T T) (T T)) ((T T) (T T)))
   # A type of a package that shadows a cl type's symbol is another type than cl's, to a
   # computed designator, to a literal one and to every reader of a type's name. Every
   # answer is SBCL 2.2.9's.

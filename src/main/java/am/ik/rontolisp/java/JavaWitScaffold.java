@@ -13,6 +13,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import am.ik.rontolisp.Version;
 import am.ik.rontolisp.java.JavaBoundary.Kind;
 import am.ik.rontolisp.java.JavaBoundary.Rep;
 import am.ik.rontolisp.reader.LispReadException;
@@ -249,8 +250,8 @@ final class JavaWitScaffold {
 		lines.add("//");
 		lines.add("// rontolisp-java-wit, where the annotations are, goes on the source path:");
 		lines.add("//");
-		lines.add("//   rontolisp " + this.className + ".java --java-source-path rontolisp-java-wit/src/main/java \\");
-		lines.add("//       -o " + world.name() + ".wasm --component");
+		lines.add("//   rontolisp " + this.className + ".java -o " + world.name() + ".wasm --component \\");
+		lines.add("//       --java-source-dep am.ik.rontolisp:rontolisp-java-wit:" + libraryVersion());
 		if (!this.skipped.isEmpty()) {
 			lines.add("//");
 			lines.add("// Left out, as the compiler refuses them:");
@@ -260,6 +261,19 @@ final class JavaWitScaffold {
 			}
 		}
 		return String.join("\n", lines) + "\n\n";
+	}
+
+	/**
+	 * The version of {@code rontolisp-java-wit} released with this rontolisp, a snapshot
+	 * with the option naming its repository, or the newest release where the build does
+	 * not know its own.
+	 */
+	private static String libraryVersion() {
+		String version = Version.getVersion();
+		if (version.equals(Version.UNKNOWN)) {
+			return "RELEASE";
+		}
+		return version.endsWith("-SNAPSHOT") ? version + " --java-snapshots" : version;
 	}
 
 	/**

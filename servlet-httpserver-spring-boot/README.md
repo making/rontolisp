@@ -19,9 +19,12 @@ with no code of its own:
 <dependency>
     <groupId>am.ik.servlet</groupId>
     <artifactId>servlet-httpserver-spring-boot</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>VERSION</version>
 </dependency>
 ```
+
+`VERSION` is the newest on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-spring-boot).
 
 - The servlet context and the filters are initialized where Spring Boot makes the web
   server; the servlets are loaded and the application served once the beans are made, as

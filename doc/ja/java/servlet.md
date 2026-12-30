@@ -9,8 +9,7 @@ Jakarta Servlet API に対して書いたプログラムは、この[サブセ�
 依存していません。JDK の下では Java 21 が必要です。
 
 コンテナと API のソース jar をプログラムの[ソースパス](index.md#using-a-third-party-library)に
-加えると、プログラムと一緒にコンパイルされます。コンテナは Central の snapshot リポジトリにある
-`-SNAPSHOT` で、`--java-snapshots` がそのリポジトリを加えます。
+加えると、プログラムと一緒にコンパイルされます。
 
 ```console
 public class Hello {
@@ -36,8 +35,11 @@ public class Hello {
 （import するのは `java.io.IOException`、`am.ik.servlet.httpserver.ServletHttpServer`、
 `jakarta.servlet.annotation.WebServlet`、`jakarta.servlet.http` の 3 つのクラスです）
 
+コンテナは rontolisp と同じバージョンでリリースしています。最新のバージョンは
+[Maven Central](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver) で確認できます。
+
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:{{rontolisp-release}}"
 rontolisp Hello.java $LIBS                                     # interpreter
 rontolisp Hello.java $LIBS -o Hello.class && java Hello        # JVM
 rontolisp Hello.java $LIBS -o hello.wasm --component && wasmtime serve hello.wasm
@@ -216,7 +218,7 @@ ServletHttpServer.builder()
 サーバーはこのストアを使います。
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:{{rontolisp-release}}"
 rontolisp Hello.java $LIBS -o hello.wasm --component
 ```
 
@@ -334,7 +336,7 @@ executor で実行されます。コンテナは完了、タイムアウト、�
 `uploads` のオブジェクト `a.jpg` になります。
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:0.1.0-SNAPSHOT --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:{{rontolisp-release}}"
 rontolisp Uploads.java $LIBS -o uploads.wasm --component
 ```
 

@@ -5,6 +5,7 @@ import java.lang.classfile.constantpool.DoubleEntry;
 import java.lang.classfile.constantpool.InterfaceMethodRefEntry;
 import java.lang.classfile.constantpool.MethodRefEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -93,6 +94,10 @@ class ConstantPoolTest {
 		assertThat(ConstantPool.fitsUtf8("\u0000".repeat(32_767) + "a")).isTrue();
 		assertThat(ConstantPool.utf8Pieces("")).containsExactly("");
 		assertThat(ConstantPool.utf8Pieces("short")).containsExactly("short");
+		// A table's rows stay whole, and each string ends as the last one does.
+		assertThat(ConstantPool.utf8Tables(List.of("a".repeat(65_530), bomb.substring(0, 1) + "b", "c", "d"), "\n"))
+			.containsExactly("a".repeat(65_530) + bomb.charAt(0) + "b\n", "cd\n");
+		assertThat(ConstantPool.utf8Tables(List.of(), "\n")).isEmpty();
 	}
 
 	// The facades mint one entry per content, in the one pool: from names or from Utf8

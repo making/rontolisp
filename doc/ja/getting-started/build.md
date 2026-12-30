@@ -3,17 +3,18 @@
 ## ビルド済みバイナリのダウンロード（推奨）
 
 ビルド済みの native-image バイナリは
-[GitHub のリリースページ](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT)
-で公開されています。即座に起動でき、JVM のインストールも不要です。Linux 向けのバイナリは
-`examples/java/rest-controller` の Worker をコンパイルしたときのプロファイルによる最適化
-（PGO）付きでビルドされており、プロファイルなしのバイナリよりコンパイルが約 15% 速く、
-サイズは約 45 MB 小さいです。macOS 向けのバイナリはプロファイルなしでビルドされています。お使いのプラットフォーム向けのアセットを選び、実行権限を
-付与して、`rontolisp` という名前で `PATH` に配置してください。
+[リリース](https://github.com/making/rontolisp/releases/latest)ごとに公開しています。
+リリースのバージョンはその日付（`YYYYMMDD`）です。バイナリは即座に起動でき、JVM の
+インストールも不要です。Linux 向けのバイナリは `examples/java/rest-controller` の Worker を
+コンパイルしたときのプロファイルによる最適化（PGO）付きでビルドされており、プロファイルなしの
+バイナリよりコンパイルが約 15% 速く、サイズは約 45 MB 小さくなっています。macOS 向けの
+バイナリはプロファイルなしでビルドされています。お使いのプラットフォーム向けのアセットを選び、
+実行権限を付与して、`rontolisp` という名前で `PATH` に配置してください。
 
 macOS（Apple Silicon）:
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-darwin-arm64
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-darwin-arm64
 chmod +x rontolisp-darwin-arm64
 sudo mv rontolisp-darwin-arm64 /usr/local/bin/rontolisp
 ```
@@ -21,7 +22,7 @@ sudo mv rontolisp-darwin-arm64 /usr/local/bin/rontolisp
 Linux（x86-64）:
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-linux-amd64
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-linux-amd64
 chmod +x rontolisp-linux-amd64
 sudo mv rontolisp-linux-amd64 /usr/local/bin/rontolisp
 ```
@@ -29,7 +30,7 @@ sudo mv rontolisp-linux-amd64 /usr/local/bin/rontolisp
 Linux（ARM64）:
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-linux-arm64
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-linux-arm64
 chmod +x rontolisp-linux-arm64
 sudo mv rontolisp-linux-arm64 /usr/local/bin/rontolisp
 ```
@@ -39,6 +40,12 @@ sudo mv rontolisp-linux-arm64 /usr/local/bin/rontolisp
 ```bash
 rontolisp --version
 ```
+
+上のコマンドは最新のリリースをダウンロードします。このドキュメントは `develop` ブランチの
+内容を説明しているため、最新のリリースにまだない機能を含むことがあります。`develop` から
+ビルドした同じ名前のファイルは、プレリリース
+[`0.1.0-SNAPSHOT`](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT)
+にあります。
 
 ビルド済みバイナリは他に何もインストールする必要はありません。`.wasm` 出力を実行するには、
 [wasmtime](https://wasmtime.dev/) 50 以降のような wasm-GC 対応ランタイムが追加で必要です
@@ -50,8 +57,7 @@ rontolisp --version
 
 ## 実行可能 JAR のダウンロード
 
-同じ[リリースページ](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT)では、
-すべての依存関係を含む実行可能 JAR（`rontolisp-0.1.0-SNAPSHOT-exec.jar`）も公開されています。
+どのリリースにも、すべての依存関係を含む実行可能 JAR（`rontolisp-exec.jar`）があります。
 Java 25 以降のランタイムが必要ですが、どのプラットフォームでも動作します。また、JVM
 専用の [`java:` 連携パッケージ](../guides/java-interop.md)を*インタプリタ実行*できる唯一の
 成果物です。ネイティブバイナリはリフレクションのメタデータを持たないため、`java:`
@@ -59,8 +65,8 @@ Java 25 以降のランタイムが必要ですが、どのプラットフォー
 `.class` にコンパイルして `java` で実行することは可能です)。
 
 ```bash
-wget https://github.com/making/rontolisp/releases/download/0.1.0-SNAPSHOT/rontolisp-0.1.0-SNAPSHOT-exec.jar
-java -jar rontolisp-0.1.0-SNAPSHOT-exec.jar --version
+wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-exec.jar
+java -jar rontolisp-exec.jar --version
 ```
 
 ## ソースからのビルド

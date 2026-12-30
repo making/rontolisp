@@ -14,6 +14,7 @@ import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -21,6 +22,7 @@ import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInstance;
 import am.ik.rontolisp.LispLayout;
+import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ClackEnv;
 import am.ik.rontolisp.compiler.EvalReferences;
@@ -68,18 +70,22 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>a reference is ANY occurrence of a definition's name anywhere in a kept form --
  * operator position, argument position, inside {@code quote}d data, inside
- * {@code (function ...)} -- plus any string literal that spells the name
- * ({@link #namesInText}; so {@code (intern "linalg:norm")} / {@code read-from-string}
- * idioms keep their target). The one position that is NOT an occurrence is a DEFINING
- * one: a {@code defclass}/{@code define-condition} header is walked by position, so the
- * class name and its slots' reader/writer/accessor names do not read as calls to the
+ * {@code (function ...)}. The one position that is NOT an occurrence is a DEFINING one: a
+ * {@code defclass}/{@code define-condition} header is walked by position, so the class
+ * name and its slots' reader/writer/accessor names do not read as calls to the
  * {@code defun}s that happen to share them (see
  * {@code collectClassDefinitionReferences});</li>
+ * <li>a string literal is a reference to the bundled definition it spells
+ * ({@link #namesInText}), and to a third-party one whose canonical or member name is its
+ * WHOLE content, once a live form can make a name of a string ({@link Reach}):
+ * {@code (intern "linalg:norm")}, {@code read-from-string} and
+ * {@code (find-symbol "FOO" :pkg)}, folded at codegen time -- after this pass -- keep
+ * their target, the {@code "read"} of a program that makes no name is data. The rule for
+ * text is deliberately NOT extended to third-party names: measured over the vendored
+ * trees its only hits there are docstring coincidences. In rontolisp's own Lisp a string
+ * names nothing ({@link Prunable#inOwnLisp});</li>
  * <li>a third-party definition is additionally referenced by an uninterned {@code '#:foo}
- * designator with its member name, and by a string literal whose WHOLE content is its
- * canonical or member name ({@code (find-symbol "FOO" :pkg)}, folded at codegen time --
- * after this pass). The rule for text above is deliberately NOT extended to them:
- * measured over the vendored trees its only hits there are docstring coincidences;</li>
+ * designator with its member name;</li>
  * <li>a class is also referenced by a symbol that is no class's name and has its member,
  * the way {@link ClosRegistry#findClass} finds one named without its package; not in
  * rontolisp's own Lisp, which names a class in full;</li>
@@ -319,12 +325,16 @@ public final class LibraryDefunPruner {
 		}
 		Prunable prunable = Prunable.of(exact, bundled, thirdParty, classesByMember, NameTemplates.of(resolved));
 		// A candidate outside a third-party system is rontolisp's own Lisp, or the
-		// program's.
-		Prunable inOwnLisp = prunable.withClassesNamedInFull();
-		IntFunction<Prunable> namesAt = i -> origins.isShim(i)
-				|| !origins.isPrunableSystem(i) && !ownDefinitions.holds(i)
-						&& (keysByIndex.containsKey(i) || closCandidates.methodGates().containsKey(i)) ? inOwnLisp
-								: prunable;
+		// program's. The table of the systems is made for the program.
+		Prunable inOwnLisp = prunable.inOwnLisp();
+		IntFunction<Prunable> namesAt = i -> {
+			if (AsdfRuntimeLibrary.isRegistry(analyzed.get(i))) {
+				return AsdfRuntimeLibrary.registersFunctionNames(analyzed.get(i)) ? prunable : inOwnLisp;
+			}
+			return origins.isShim(i) || !origins.isPrunableSystem(i) && !ownDefinitions.holds(i)
+					&& (keysByIndex.containsKey(i) || closCandidates.methodGates().containsKey(i)) ? inOwnLisp
+							: prunable;
+		};
 		// Fixpoint from the roots (every top-level form that is not a prunable
 		// definition): a definition is kept iff its name is referenced from a kept form,
 		// transitively; a defmethod is kept iff its gates are satisfied (see
@@ -335,9 +345,13 @@ public final class LibraryDefunPruner {
 				methodsByGateName.computeIfAbsent(gateName, k -> new ArrayList<>()).add(method.getKey());
 			}
 		}
-		Set<String> live = new HashSet<>();
-		Deque<String> queue = new ArrayDeque<>();
-		Set<String> roots = new LinkedHashSet<>();
+		Reach reach = new Reach();
+		if (ahead) {
+			// What reads a text or interns a name may be in a library still to come.
+			reach.nameByAnyString();
+		}
+		Set<String> live = reach.live;
+		References roots = new References();
 		Set<Integer> scanned = new HashSet<>();
 		Set<Integer> keptMethods = new HashSet<>();
 		// Stage B state: typecase arms gated on an instantiator (see GatedArm).
@@ -351,7 +365,7 @@ public final class LibraryDefunPruner {
 			// the generated defuns the expansion made prunable. It is kept in the
 			// output (the compilers consume it) but contributes no references.
 			if (!keysByIndex.containsKey(i) && !closCandidates.methodGates().containsKey(i) && !provenance.isMarker(i)
-					&& !isDeclamation(resolved.get(i))
+					&& !isDeclamation(resolved.get(i)) && !isComponentImport(resolved.get(i))
 					&& LispMacroExpander.structDefinitionPayload(resolved.get(i)) == null) {
 				GateContext ctx = gateContext(i, provenance, instantiatorGates);
 				collectReferences(resolved.get(i), namesAt.apply(i), roots, ctx);
@@ -392,25 +406,17 @@ public final class LibraryDefunPruner {
 		// stream (every lowered Scheme program did: 74 KB of class for a lone display).
 		// Each check is monotonic in the forms it reads, so a fixpoint over the walk
 		// below is exact: see rootSynthesized.
-		for (String name : roots) {
-			if (live.add(name)) {
-				queue.add(name);
-			}
-		}
+		reach.addAll(roots);
 		// A component bracket is lowered by the backends to calls of the ASDF runtime.
 		if (forms.stream().anyMatch(SplicedComponentGroups::isComponentMarker)) {
-			for (String target : SplicedComponentGroups.LOWERING_TARGETS) {
-				if (live.add(target)) {
-					queue.add(target);
-				}
-			}
+			reach.addAll(SplicedComponentGroups.LOWERING_TARGETS);
 		}
-		registerArms(rootArms, Set.of(), armsByGate, allArms, live, queue);
+		registerArms(rootArms, Set.of(), armsByGate, allArms, reach);
 		// A defmethod with no gate at all (an ungated method on a protocol name with no
 		// prunable specializer) is a root: kept and scanned like any other root form.
 		for (Map.Entry<Integer, MethodGates> method : closCandidates.methodGates().entrySet()) {
 			if (method.getValue().satisfiedBy(live) && keptMethods.add(method.getKey())) {
-				enqueueReferences(resolved.get(method.getKey()), namesAt.apply(method.getKey()), live, queue, Set.of(),
+				enqueueReferences(resolved.get(method.getKey()), namesAt.apply(method.getKey()), reach, Set.of(),
 						gateContext(method.getKey(), provenance, instantiatorGates), armsByGate, allArms);
 			}
 		}
@@ -434,13 +440,9 @@ public final class LibraryDefunPruner {
 		// Every definition of the program a root, its methods whatever they specialize
 		// on.
 		Runnable rootOwn = () -> ownDefinitions.forEach(index -> {
-			for (String key : keysByIndex.getOrDefault(index, List.of())) {
-				if (live.add(key)) {
-					queue.add(key);
-				}
-			}
+			reach.addAll(keysByIndex.getOrDefault(index, List.of()));
 			if (closCandidates.methodGates().containsKey(index) && keptMethods.add(index)) {
-				enqueueReferences(analyzed.get(index), prunable, live, queue, Set.of());
+				enqueueReferences(analyzed.get(index), prunable, reach);
 			}
 		});
 		// Two answers of one walk: what is reached without the program's own dead
@@ -449,8 +451,8 @@ public final class LibraryDefunPruner {
 		boolean[] walkedLive = new boolean[resolved.size()];
 		boolean grows = true;
 		while (grows) {
-			while (!queue.isEmpty()) {
-				String name = queue.remove();
+			while (!reach.queue.isEmpty()) {
+				String name = reach.queue.remove();
 				List<Integer> indexes = defsByName.get(name);
 				if (indexes != null) {
 					for (int index : indexes) {
@@ -465,7 +467,7 @@ public final class LibraryDefunPruner {
 							// :include parent, a specializer) are not the form's own keys
 							// and still count.
 							List<String> ownKeys = closCandidates.keysAt(index);
-							enqueueReferences(resolved.get(index), namesAt.apply(index), live, queue,
+							enqueueReferences(resolved.get(index), namesAt.apply(index), reach,
 									ownKeys == null ? Set.of() : Set.copyOf(ownKeys),
 									gateContext(index, provenance, instantiatorGates), armsByGate, allArms);
 						}
@@ -477,7 +479,7 @@ public final class LibraryDefunPruner {
 						MethodGates gates = closCandidates.methodGates().get(index);
 						if (gates != null && !keptMethods.contains(index) && gates.satisfiedBy(live)) {
 							keptMethods.add(index);
-							enqueueReferences(resolved.get(index), namesAt.apply(index), live, queue, Set.of(),
+							enqueueReferences(resolved.get(index), namesAt.apply(index), reach, Set.of(),
 									gateContext(index, provenance, instantiatorGates), armsByGate, allArms);
 						}
 					}
@@ -485,14 +487,14 @@ public final class LibraryDefunPruner {
 				List<GatedArm> armsOpened = armsByGate.get(name);
 				if (armsOpened != null) {
 					for (GatedArm arm : armsOpened) {
-						openArm(arm, live, queue);
+						openArm(arm, reach);
 					}
 				}
 			}
 			List<LispVal> newForms = newlyLive(resolved, keysByIndex, closCandidates, provenance, scanned, keptMethods,
 					walkedLive);
 			if (!rows.isEmpty() && runsForms(SymbolCensus.apart(newForms))) {
-				rows.forEach(row -> enqueueReferences(row, prunable, live, queue, Set.of()));
+				rows.forEach(row -> enqueueReferences(row, prunable, reach));
 				newForms.addAll(rows);
 				rows = List.of();
 			}
@@ -500,22 +502,23 @@ public final class LibraryDefunPruner {
 			if (spelled.spellsMember(LispNames.LOAD, LispNames.REQUIRE)) {
 				return new Pruned(whole, reached);
 			}
-			grows = !ahead && rootSynthesized(newForms, live, queue, rooted, spelled, helpers);
+			grows = !ahead && rootSynthesized(newForms, reach, rooted, spelled, helpers);
 			Set<String> arriving = walks.reachedBy(newForms);
+			SymbolCensus census = SymbolCensus.apart(newForms);
 			Set<String> literals = new HashSet<>();
-			if (ownDefinitions.arriveFrom(newForms, literals, ahead)) {
+			if (ownDefinitions.arriveFrom(census, literals, ahead)) {
 				rootOwn.run();
 				grows = true;
 			}
+			reach.nameByStrings(census, literals, prunable.templates());
 			for (String literal : literals) {
 				addAll(prunable.thirdPartyByMember().get(LispSymbol.memberName(literal)), arriving);
+				References named = new References();
+				collectReferences(new LispString(literal), prunable, named);
+				arriving.addAll(named.byString);
 			}
-			for (String name : arriving) {
-				if (live.add(name)) {
-					queue.add(name);
-				}
-			}
-			grows |= !queue.isEmpty();
+			reach.addAll(arriving);
+			grows |= !reach.queue.isEmpty();
 			if (!grows && reached == null && ownDefinitions
 				.anyIndex(index -> isDead(index, keysByIndex, live, closCandidates, keptMethods))) {
 				reached = surviving.get();
@@ -640,23 +643,12 @@ public final class LibraryDefunPruner {
 	 * @param spelled the live forms' facts so far
 	 * @param helpers the definitions a backend chooses by their presence
 	 */
-	private static boolean rootSynthesized(List<LispVal> newForms, Set<String> live, Deque<String> queue,
-			Set<String> rooted, LispPreludeLibrary.Spellings spelled, LateHelpers helpers) {
-		boolean added = false;
-		for (String helper : helpers.reachedBy(newForms)) {
-			if (live.add(helper)) {
-				queue.add(helper);
-				added = true;
-			}
-		}
+	private static boolean rootSynthesized(List<LispVal> newForms, Reach reach, Set<String> rooted,
+			LispPreludeLibrary.Spellings spelled, LateHelpers helpers) {
+		boolean added = reach.addAll(helpers.reachedBy(newForms));
 		// The run-time macro table is reached from _eval alone, by name.
 		if (spelled.spellsMember(LispNames.EVAL, LispNames.COMPILE, LispNames.COERCE)) {
-			for (String entry : EvalMacroRows.ENTRIES) {
-				if (live.add(entry)) {
-					queue.add(entry);
-					added = true;
-				}
-			}
+			added |= reach.addAll(EvalMacroRows.ENTRIES);
 		}
 		// one walk gathers the names every entry's fact asks of the live forms
 		for (String synthesized : SYNTHESIZED_ENTRIES) {
@@ -664,11 +656,7 @@ public final class LibraryDefunPruner {
 			// prelude defines.
 			if (!rooted.contains(synthesized) && LispPreludeLibrary.referencedBySurfaceForm(synthesized, spelled)) {
 				rooted.add(synthesized);
-				String name = LispPreludeLibrary.definedName(synthesized);
-				if (live.add(name)) {
-					queue.add(name);
-					added = true;
-				}
+				added |= reach.add(LispPreludeLibrary.definedName(synthesized));
 			}
 		}
 		return added;
@@ -847,12 +835,12 @@ public final class LibraryDefunPruner {
 	}
 
 	private static void registerArms(List<GatedArm> arms, Set<String> excludedOwnKeys,
-			Map<String, List<GatedArm>> armsByGate, List<GatedArm> allArms, Set<String> live, Deque<String> queue) {
+			Map<String, List<GatedArm>> armsByGate, List<GatedArm> allArms, Reach reach) {
 		for (GatedArm arm : arms) {
 			arm.refs.removeAll(excludedOwnKeys);
 			allArms.add(arm);
-			if (arm.gateNames.stream().anyMatch(live::contains)) {
-				openArm(arm, live, queue);
+			if (arm.gateNames.stream().anyMatch(reach.live::contains)) {
+				openArm(arm, reach);
 			}
 			else {
 				for (String gate : arm.gateNames) {
@@ -862,37 +850,131 @@ public final class LibraryDefunPruner {
 		}
 	}
 
-	private static void openArm(GatedArm arm, Set<String> live, Deque<String> queue) {
+	private static void openArm(GatedArm arm, Reach reach) {
 		if (arm.open) {
 			return;
 		}
 		arm.open = true;
-		for (String ref : arm.refs) {
-			if (live.add(ref)) {
-				queue.add(ref);
-			}
-		}
+		reach.addAll(arm.refs);
 	}
 
-	private static void enqueueReferences(LispVal form, Prunable prunable, Set<String> live, Deque<String> queue,
-			Set<String> excludedOwnKeys) {
-		enqueueReferences(form, prunable, live, queue, excludedOwnKeys, null, new HashMap<>(), new ArrayList<>());
+	private static void enqueueReferences(LispVal form, Prunable prunable, Reach reach) {
+		enqueueReferences(form, prunable, reach, Set.of(), null, new HashMap<>(), new ArrayList<>());
 	}
 
-	private static void enqueueReferences(LispVal form, Prunable prunable, Set<String> live, Deque<String> queue,
-			Set<String> excludedOwnKeys, @Nullable GateContext ctx, Map<String, List<GatedArm>> armsByGate,
-			List<GatedArm> allArms) {
-		Set<String> refs = new LinkedHashSet<>();
+	private static void enqueueReferences(LispVal form, Prunable prunable, Reach reach, Set<String> excludedOwnKeys,
+			@Nullable GateContext ctx, Map<String, List<GatedArm>> armsByGate, List<GatedArm> allArms) {
+		References refs = new References();
 		collectReferences(form, prunable, refs, ctx);
 		refs.removeAll(excludedOwnKeys);
-		for (String ref : refs) {
-			if (live.add(ref)) {
-				queue.add(ref);
+		reach.addAll(refs);
+		if (ctx != null) {
+			registerArms(ctx.collected, excludedOwnKeys, armsByGate, allArms, reach);
+		}
+	}
+
+	/**
+	 * The definitions a form refers to: those its symbols name, and those its strings do,
+	 * for which a run has to make a name of a string.
+	 */
+	private static final class References {
+
+		final Set<String> bySymbol = new LinkedHashSet<>();
+
+		final Set<String> byString = new LinkedHashSet<>();
+
+		void removeAll(Set<String> names) {
+			this.bySymbol.removeAll(names);
+			this.byString.removeAll(names);
+		}
+
+	}
+
+	/**
+	 * The names gone live, and those of them whose definitions are still to be read. One
+	 * that only strings spell waits for a live form that can make it of a string: nothing
+	 * else leads from a string to a function, and the {@code "read"} of a keyword, of a
+	 * method's name or of a message is data.
+	 */
+	private static final class Reach {
+
+		final Set<String> live = new HashSet<>();
+
+		final Deque<String> queue = new ArrayDeque<>();
+
+		/** The names strings alone spell, while a run cannot make any it is given. */
+		private final Set<String> spelled = new LinkedHashSet<>();
+
+		/** The names it can make then: of a literal, or around one. */
+		private final List<Pattern> made = new ArrayList<>();
+
+		private boolean anyString;
+
+		boolean add(String name) {
+			return this.live.add(name) && this.queue.add(name);
+		}
+
+		boolean addAll(Collection<String> names) {
+			boolean added = false;
+			for (String name : names) {
+				added |= add(name);
+			}
+			return added;
+		}
+
+		void addAll(References references) {
+			addAll(references.bySymbol);
+			if (this.anyString) {
+				addAll(references.byString);
+			}
+			else {
+				this.spelled.addAll(references.byString);
 			}
 		}
-		if (ctx != null) {
-			registerArms(ctx.collected, excludedOwnKeys, armsByGate, allArms, live, queue);
+
+		void nameByAnyString() {
+			this.anyString = true;
+			addAll(this.spelled);
+			this.spelled.clear();
 		}
+
+		/**
+		 * Takes what the forms gone live make of strings. That is any name where one
+		 * reads data, builds a symbol of a string this compile does not see, takes the
+		 * host's data for a symbol or holds a piece of a control string that calls a
+		 * function by its name. An {@code intern} or a {@code find-symbol} of a literal,
+		 * or of a string put together around one ({@code clojure.lisp}'s of
+		 * {@code c%NAME}), makes no other name.
+		 * @param newForms the forms gone live
+		 * @param literals receives the literals
+		 * @param templates the names put together
+		 */
+		void nameByStrings(SymbolCensus newForms, Set<String> literals, NameTemplates templates) {
+			boolean unseen = RuntimeNameProducers.anySymbolBuilderOfUnseenName(newForms, literals, call -> {
+				Pattern template = templates.of(call);
+				return template != null && this.made.add(template);
+			});
+			if (this.anyString) {
+				return;
+			}
+			if (unseen || RuntimeNameProducers.anyNameResolvable(newForms::holds)
+					|| FormatRenderer.mayCallByName(newForms.forms())
+					|| newForms.holds(BoundaryType.S_EXPR.designator())) {
+				nameByAnyString();
+				return;
+			}
+			for (String literal : literals) {
+				this.made.add(Pattern.compile(literal, Pattern.LITERAL | Pattern.CASE_INSENSITIVE));
+			}
+			this.spelled.stream().filter(this::isMade).forEach(this::add);
+		}
+
+		private boolean isMade(String name) {
+			return this.made.stream()
+				.anyMatch(
+						names -> names.matcher(name).matches() || names.matcher(LispSymbol.memberName(name)).matches());
+		}
+
 	}
 
 	/**
@@ -1253,6 +1335,18 @@ public final class LibraryDefunPruner {
 			">=", "EQ", "EQL", "EQUAL", "EQUALP", "CODE-CHAR", "CHAR-CODE", "CHAR-INT", "CHAR", "COERCE", "STRING",
 			"%STRING", "SYMBOL-NAME", "%SYMBOL-NAME", "CAR", "CDR", "FIRST", "REST", "NTH", "ELT", "AREF", "GETHASH",
 			"NULL", "ZEROP", "PLUSP", "MINUSP");
+
+	/**
+	 * Whether the top-level form is what a {@code wit-import} is under
+	 * {@code --component}. It binds names and calls none: its strings are the WIT
+	 * document, the operations of the canonical ABI and the names it defines. The
+	 * {@code "read"} of a stream is no {@code cl:read}: counted as one, it kept the
+	 * reader wherever a library of the program spells it.
+	 */
+	private static boolean isComponentImport(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+				&& LispNames.COMPONENT_IMPORT.equals(op.memberName());
+	}
 
 	/**
 	 * Whether the top-level form is a {@code declaim}, or a {@code proclaim} of a literal
@@ -1643,11 +1737,11 @@ public final class LibraryDefunPruner {
 
 		final List<String> gateNames;
 
-		final Set<String> refs;
+		final References refs;
 
 		boolean open;
 
-		GatedArm(int formIndex, LispCons clause, List<String> gateNames, Set<String> refs) {
+		GatedArm(int formIndex, LispCons clause, List<String> gateNames, References refs) {
 			this.formIndex = formIndex;
 			this.clause = clause;
 			this.gateNames = gateNames;
@@ -1679,7 +1773,7 @@ public final class LibraryDefunPruner {
 	 * @param exact every prunable definition name, matched against a symbol occurrence
 	 * verbatim
 	 * @param scanned the bundled-library names only -- the original carve-out, where a
-	 * string literal that spells the name counts ({@link #namedIn}) --, in the order of
+	 * string literal that spells the name counts ({@link #namedIn}) -- in the order of
 	 * the hash set they were gathered in. It is deliberately not extended to third-party
 	 * names: measured over the vendored trees its only hits there are docstring
 	 * coincidences ("...use md5sum-string instead..." would keep
@@ -1695,10 +1789,11 @@ public final class LibraryDefunPruner {
 	 * spellings, for the symbol of another package that names one
 	 * ({@link ClosRegistry#findClass})
 	 * @param templates the names the program's {@code intern}s assemble
+	 * @param byString whether a string can name one
 	 */
 	private record Prunable(Set<String> exact, String[] scanned, boolean[] scannedQualified,
 			Map<String, List<String>> thirdPartyByMember, Map<String, List<String>> classesByMember,
-			NameTemplates templates) {
+			NameTemplates templates, boolean byString) {
 
 		static Prunable of(Set<String> all, Predicate<String> bundled, Set<String> thirdParty,
 				Map<String, List<String>> classesByMember, NameTemplates templates) {
@@ -1717,13 +1812,18 @@ public final class LibraryDefunPruner {
 			for (int i = 0; i < names.length; i++) {
 				qualified[i] = names[i].indexOf(':') >= 0;
 			}
-			return new Prunable(Set.copyOf(all), names, qualified, byMember, classesByMember, templates);
+			return new Prunable(Set.copyOf(all), names, qualified, byMember, classesByMember, templates, true);
 		}
 
-		/** These, where a class is always named in full. */
-		Prunable withClassesNamedInFull() {
+		/**
+		 * These as rontolisp's own Lisp names them: a class in full, and nothing by a
+		 * string. Its strings that spell a definition are the operator of an error, a
+		 * method or a type of another language, a key: none reaches what makes a name of
+		 * it ({@code .kb/library-defun-pruning.md}).
+		 */
+		Prunable inOwnLisp() {
 			return new Prunable(this.exact, this.scanned, this.scannedQualified, this.thirdPartyByMember, Map.of(),
-					this.templates);
+					this.templates, false);
 		}
 
 		/**
@@ -1763,12 +1863,12 @@ public final class LibraryDefunPruner {
 
 	/**
 	 * Collects every reference to a prunable name inside {@code form}: any symbol
-	 * occurrence (any position, including quoted data) plus any string literal that
-	 * spells a prunable name. A name a later expansion synthesizes -- the
+	 * occurrence (any position, including quoted data) and, apart, any string literal
+	 * that spells a prunable name. A name a later expansion synthesizes -- the
 	 * {@code (setf (vec:aref ...))} expansion calls {@code vec:aset}, a usocket macro the
 	 * shim's functions -- is added alongside the name that expands into it.
 	 */
-	private static void collectReferences(LispVal form, Prunable prunable, Set<String> out) {
+	private static void collectReferences(LispVal form, Prunable prunable, References out) {
 		collectReferences(form, prunable, out, null);
 	}
 
@@ -1852,13 +1952,13 @@ public final class LibraryDefunPruner {
 		return Character.isLetterOrDigit(c) || "!$%&*+-./:<=>?@^_#\\|".indexOf(c) >= 0;
 	}
 
-	private static void collectReferences(LispVal form, Prunable prunable, Set<String> out, @Nullable GateContext ctx) {
+	private static void collectReferences(LispVal form, Prunable prunable, References out, @Nullable GateContext ctx) {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
 					String name = sym.name();
 					if (prunable.exact().contains(name)) {
-						out.add(name);
+						out.bySymbol.add(name);
 					}
 					if (name.startsWith("#:")) {
 						// An uninterned symbol is never a variable or a call; it is a
@@ -1877,12 +1977,12 @@ public final class LibraryDefunPruner {
 						// rescue exactly one definition across the whole vendored corpus
 						// while
 						// colliding with seven unrelated keywords.
-						addAll(prunable.thirdPartyByMember().get(name.substring(2)), out);
+						addAll(prunable.thirdPartyByMember().get(name.substring(2)), out.bySymbol);
 					}
-					addAll(LATE_CALLEES.get(name), out);
-					out.addAll(LispMacroExpander.usocketExpansionCalls(name));
+					addAll(LATE_CALLEES.get(name), out.bySymbol);
+					out.bySymbol.addAll(LispMacroExpander.usocketExpansionCalls(name));
 					if (METACLASS_OPTION.equals(name)) {
-						out.addAll(MetaobjectGenerics.NAMES);
+						out.bySymbol.addAll(MetaobjectGenerics.NAMES);
 					}
 					// The tag of an instance names its class, in the creation form a
 					// make-load-form answered.
@@ -1890,7 +1990,7 @@ public final class LibraryDefunPruner {
 					List<String> classes = prunable.classesByMember()
 						.get(tagged != null ? LispSymbol.memberName(tagged) : sym.unqualifiedName());
 					if (classes != null && !classes.contains(name)) {
-						out.addAll(classes);
+						out.bySymbol.addAll(classes);
 					}
 				}
 				case LispString str -> {
@@ -1898,17 +1998,15 @@ public final class LibraryDefunPruner {
 					// string like "linalg:ndim" fed to read-from-string names
 					// LINALG:NDIM.
 					String value = str.value().toUpperCase(java.util.Locale.ROOT);
-					prunable.namedIn(value, out);
-					// A WHOLE string literal naming a definition, qualified or not: the
-					// (find-symbol "NAME" :pkg) / (intern "PKG:NAME") idioms. find-symbol
-					// is
-					// folded at codegen time -- after this pass -- so the literal is the
-					// only
-					// trace of the call it becomes.
-					if (prunable.exact().contains(value)) {
-						out.add(value);
+					if (prunable.byString()) {
+						prunable.namedIn(value, out.byString);
+						// A WHOLE string naming a definition, qualified or not: the
+						// (find-symbol "NAME" :pkg) / (intern "PKG:NAME") idioms.
+						if (prunable.exact().contains(value)) {
+							out.byString.add(value);
+						}
+						addAll(prunable.thirdPartyByMember().get(value), out.byString);
 					}
-					addAll(prunable.thirdPartyByMember().get(value), out);
 					// A ~/name/ directive inside a FORMAT control is a function reference
 					// and
 					// the only trace of one: the renderer resolves the name at run time
@@ -1925,13 +2023,13 @@ public final class LibraryDefunPruner {
 					// disagree.
 					for (String directive : FormatRenderer.functionDesignatorNames(value)) {
 						if (prunable.exact().contains(directive)) {
-							out.add(directive);
+							out.bySymbol.add(directive);
 						}
 						String member = LispSymbol.memberName(directive);
 						if (prunable.exact().contains(member)) {
-							out.add(member);
+							out.bySymbol.add(member);
 						}
-						addAll(prunable.thirdPartyByMember().get(member), out);
+						addAll(prunable.thirdPartyByMember().get(member), out.bySymbol);
 					}
 				}
 				case LispCons cons when ctx != null && isTypecaseForm(cons) -> {
@@ -1950,7 +2048,7 @@ public final class LibraryDefunPruner {
 						LispVal clause = parts.get(i);
 						if (clause instanceof LispCons clauseCons && clauseCons.car() instanceof LispSymbol head
 								&& !isTypecaseDefaultHead(head) && ctx.gates.containsKey(head.name())) {
-							Set<String> armRefs = new LinkedHashSet<>();
+							References armRefs = new References();
 							collectReferences(clause, prunable, armRefs, ctx);
 							ctx.collected
 								.add(new GatedArm(ctx.formIndex, clauseCons, ctx.gates.get(head.name()), armRefs));
@@ -1970,11 +2068,11 @@ public final class LibraryDefunPruner {
 					// template; every third-party member name the template can produce
 					// counts as referenced. A piece-less assembly (all holes) stays the
 					// documented computed-name carve-out.
-					java.util.regex.Pattern template = prunable.templates().of(cons);
+					Pattern template = prunable.templates().of(cons);
 					if (template != null) {
 						for (Map.Entry<String, List<String>> entry : prunable.thirdPartyByMember().entrySet()) {
 							if (template.matcher(entry.getKey()).matches()) {
-								out.addAll(entry.getValue());
+								out.bySymbol.addAll(entry.getValue());
 							}
 						}
 					}
@@ -2004,7 +2102,7 @@ public final class LibraryDefunPruner {
 	 * values as those of a quoted list, and a structure's type, whose definition the
 	 * literal is an instance of ({@code #S(point :x 1)}, as read or folded).
 	 */
-	private static void collectDatumReferences(LispVal datum, Prunable prunable, Set<String> out) {
+	private static void collectDatumReferences(LispVal datum, Prunable prunable, References out) {
 		LispTrees.anyDatumNode(datum, node -> {
 			String type = switch (node) {
 				case LispStructLiteral literal -> literal.typeName();
@@ -2012,7 +2110,7 @@ public final class LibraryDefunPruner {
 				default -> null;
 			};
 			if (type != null && prunable.exact().contains(type)) {
-				out.add(type);
+				out.bySymbol.add(type);
 			}
 			else if (node instanceof LispSymbol || node instanceof LispString) {
 				collectReferences(node, prunable, out);
@@ -2064,7 +2162,7 @@ public final class LibraryDefunPruner {
 	 * {@code (:default-initargs ...)}) still scans normally, so a type reference between
 	 * two forms keeps its target exactly as before.
 	 */
-	private static void collectClassDefinitionReferences(LispCons cons, Prunable prunable, Set<String> out,
+	private static void collectClassDefinitionReferences(LispCons cons, Prunable prunable, References out,
 			@Nullable GateContext ctx) {
 		List<LispVal> parts = cons.toList();
 		// parts.get(0) is the operator and parts.get(1) the class NAME -- a definition in
@@ -2080,7 +2178,7 @@ public final class LibraryDefunPruner {
 	}
 
 	/** The references of a defclass slot-specification list; see the caller. */
-	private static void collectSlotSpecReferences(LispVal slots, Prunable prunable, Set<String> out,
+	private static void collectSlotSpecReferences(LispVal slots, Prunable prunable, References out,
 			@Nullable GateContext ctx) {
 		if (!(slots instanceof LispCons slotList) || !slotList.isProperList()) {
 			collectReferences(slots, prunable, out, ctx);

@@ -1416,11 +1416,12 @@ class LispMacroExpanderTest {
 		return printed;
 	}
 
-	/** What {@code %signal-text} has for a value that is neither a string nor nil. */
+	/** What {@code %signal-text} prints of what is neither a string nor nil. */
 	private static String signalTextArm(SignalMessages messages, String source) {
 		return expandedSignal(messages, source).stream()
 			.filter(form -> form.startsWith("(DEFUN " + LispNames.SIGNAL_TEXT_INTERNAL))
-			.map(form -> form.contains("%PRIN1-PIECE") ? "list" : form.contains("CONSP") ? "type" : "none")
+			.map(form -> List.of("none", "list", "condition", "both")
+				.get((form.contains("%PRIN1-PIECE") ? 1 : 0) + (form.contains("%PRINC-PIECE") ? 2 : 0)))
 			.collect(java.util.stream.Collectors.joining());
 	}
 
@@ -1446,16 +1447,18 @@ class LispMacroExpanderTest {
 		String control = "(define-condition q (error) ((format-control :initarg :format-control))) (defvar *v* 1) ";
 		Map<String, String> arms = new java.util.LinkedHashMap<>();
 		arms.put("(error 'simple-error :format-control \"boom\")", "none");
-		arms.put("(error 'simple-error :format-control (format nil \"~a\" 1))", "none");
+		arms.put("(error 'simple-error :format-control (if (car nil) \"boom\" (format nil \"~a\" 1)))", "none");
 		arms.put("(error 'unbound-slot :name 'x)", "none");
+		arms.put("(error 'simple-error :format-control nil)", "condition");
 		arms.put(control + "(error (make-condition 'q :format-control \"boom\"))", "none");
-		arms.put(control + "(error 'q :format-control *v*)", "type");
-		arms.put(control + "(error (make-condition 'q :format-control *v*))", "type");
+		arms.put(control + "(error 'q :format-control *v*)", "condition");
+		arms.put(control + "(error (make-condition 'q :format-control *v*))", "condition");
 		// A class without the slot reports what it was passed, a control or not.
 		arms.put(q + "(error 'q :format-control \"boom\")", "list");
 		arms.put(q + "(define-condition r (error) () (:report (lambda (c s) (error 'q :n c)))) (error 'r)", "list");
 		// A computed datum names a class the program quotes, and a datum may name none.
 		arms.put(q + "(error (if *q* 'q nil) :n 1)", "list");
+		arms.put(control + "(error (if *v* 'q nil) :format-control \"boom\")", "both");
 		arms.put("(define-condition q (error) () (:report \"r\")) (defvar *q* 1) (error (if *q* 'q nil))", "none");
 		arms.put("(error 'integer)", "list");
 		arms.forEach((source, arm) -> assertThat(signalTextArm(SignalMessages.ERRORS_RENDERED, source)).as(source)
@@ -2214,12 +2217,15 @@ class LispMacroExpanderTest {
 	void onlyAProgramThatCanReadUnderAnotherPackageCarriesTheReadersHome() {
 		// A token of a program that stays in cl-user, which no package of its own can
 		// qualify, is its spelling: the reader asks nothing. Nor does a program that does
-		// not read, or one whose built-in packages' names are their own.
+		// not read, or one whose built-in packages' names are their own. What a
+		// definition of the bundled Lisp says in a string names nothing for the program.
 		for (String stays : List.of("(print (read-from-string \"foo\"))",
 				"(print (with-standard-io-syntax (read-from-string \"foo\")))", "(in-package :cl-user) (read)",
 				"(defpackage :rh-p (:use :cl)) (in-package :rh-p) (print 'foo)",
 				"(print (list :read (uiop:getenv \"HOME\")))", "(print (list (read) (rontolisp:version)))",
-				"(print (list (read) \"uiop: no such file\" \"uiop/os:getenv\" \"asdf:load-system\"))")) {
+				"(print (list (read) \"uiop: no such file\" \"uiop/os:getenv\" \"asdf:load-system\"))",
+				"(defun rontolisp::%get (url) \"rontolisp:fetch\" (error \"rl:version: ~a\" url)) (rontolisp::%get (read))",
+				"(defun geom:scale (x) \"geom:scale\" x) (geom:scale (read))")) {
 			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
 			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(stays));
 			BakedSymbolAccess access = BakedSymbolAccess.of(resolver);
@@ -2260,7 +2266,7 @@ class LispMacroExpanderTest {
 				new BakedSymbolAccess.ReExport("RL", "VERSION", "RONTOLISP:VERSION"),
 				new BakedSymbolAccess.ReExport("RONTOLISP", "VERSION", "RONTOLISP:VERSION"));
 		for (String reads : List.of("(print (list (read-from-string \"rl:version\") 'rontolisp:version))",
-				"(print (list (read-from-string \"rontolisp::version\") 'rontolisp:version))")) {
+				"(defun own () (read-from-string \"rontolisp::version\")) (print (list (own) 'rontolisp:version))")) {
 			am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
 			List<LispVal> program = resolver.resolveProgram(LispReader.readAllFromString(reads));
 			BakedSymbolAccess access = BakedSymbolAccess.of(resolver);

@@ -8,7 +8,8 @@ import java.util.Map;
  * {@code %error-runtime} dispatch, whose per-class helper reads every initarg slot out of
  * the call's plist; the report must still name the initargs the call PASSED, and a
  * {@code :format-control} only when the call passed one -- the text the literal call, and
- * the interpreter, print, a nil one included. What designates no condition reports its
+ * the interpreter, print, which for a control that is neither a string nor a function is
+ * the condition's own, a list one included. What designates no condition reports its
  * {@code type-error}. A {@code cerror} is that call behind its control, these programs
  * establishing no restart. Shared by the backend suites, so every backend is held to one
  * expected line; the {@code ci-spec.yaml} standalone
@@ -35,9 +36,9 @@ public final class ComputedConditionTypeReportFixture {
 			(defun uc-boom (ty) (error ty :format-control "given ~a" :format-arguments (list 1)))
 			(uc-boom 'simple-error)
 			""", "Unhandled condition: given 1", """
-			(defun uc-boom (ty) (error ty :format-control nil))
+			(defun uc-boom (ty) (error ty :format-control '(1 2)))
 			(uc-boom 'simple-error)
-			""", "Unhandled condition: NIL", """
+			""", "Unhandled condition: #<SIMPLE-ERROR :FORMAT-CONTROL (1 2) :FORMAT-ARGUMENTS NIL>", """
 			(define-condition uc-reported (error) ((text :initarg :text :reader uc-reported-text))
 			  (:report (lambda (c s) (format s "reported: ~a" (uc-reported-text c)))))
 			(defun uc-boom (ty) (error ty :text "pw"))

@@ -31617,12 +31617,17 @@ public final class LispMacroExpander {
 	 * {@code :format-control} is bound to {@code (%text-control v)}, else null.
 	 */
 	private static @Nullable LispSymbol textControlVariable(LispVal supplied, List<LispVal> bindings) {
+		return textControlOfVariable(boundForm(supplied, bindings));
+	}
+
+	/** The form a typed signal's temporary is bound to; any other is itself. */
+	private static LispVal boundForm(LispVal supplied, List<LispVal> bindings) {
 		for (LispVal binding : bindings) {
 			if (binding instanceof LispCons pair && pair.car() == supplied && pair.cdr() instanceof LispCons init) {
-				return textControlOfVariable(init.car());
+				return init.car();
 			}
 		}
-		return null;
+		return supplied;
 	}
 
 	/** The variable {@code v} when the form is {@code (%text-control v)}, else null. */
@@ -32065,10 +32070,10 @@ public final class LispMacroExpander {
 	 * {@code prog}/{@code prog*}) are lowered one step first and the expansion is walked;
 	 * every other known form is walked structurally so the compilers' optimized shapes
 	 * survive.</li>
-	 * <li>Definition bodies that do not see the lexical environment ({@code macrolet}
-	 * definitions, {@code deftype}) are kept verbatim. An expander's ({@code defmacro})
-	 * does ({@link ExpanderDefinition}), and of a {@code defclass}, a {@code defstruct}
-	 * or a {@code defgeneric} the forms it evaluates do.</li>
+	 * <li>The definitions of a {@code macrolet} are kept verbatim. An expander's
+	 * ({@code defmacro}, {@code deftype}) sees the lexical environment
+	 * ({@link ExpanderDefinition}), and of a {@code defclass}, a {@code defstruct} or a
+	 * {@code defgeneric} the forms it evaluates do.</li>
 	 * </ul>
 	 *
 	 * The global {@code define-symbol-macro} runs the SAME walk over the forms that
@@ -32286,13 +32291,12 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		switch (head.name()) {
 			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.DECLARE, LispNames.DECLAIM, LispNames.GO,
-					LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE, LispNames.DEFTYPE: {
-				// Data-only shapes, and definition bodies that do not see the lexical
-				// environment: kept verbatim.
+					LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFPACKAGE, LispNames.IN_PACKAGE: {
+				// Data-only shapes: kept verbatim.
 				return form;
 			}
 			case LispNames.DEFMACRO, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_COMPILER_MACRO,
-					LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF: {
+					LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF, LispNames.DEFTYPE: {
 				return substituteSymbolMacroExpander(cons, macros);
 			}
 			case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION: {
@@ -38083,7 +38087,8 @@ public final class LispMacroExpander {
 			if (intervals) {
 				out.addAll(LispReader.readAllFromString(RUNTIME_SUBTYPEP_INTERVAL_SOURCE, Features.INTERPRETER));
 			}
-			out.addAll(runtimeSubtypepArrayDefuns(elementTypeResolver != null));
+			out.addAll(runtimeSubtypepArrayDefuns(elementTypeResolver != null,
+					!closRegistry.deftypeInstances().isEmpty()));
 			out.addAll(0, subtypepDeftypeTableForms(closRegistry));
 			out.addAll(0, subtypepAncestorTableForms(closRegistry, streamNames, quotedOnlyNames));
 		}
@@ -38226,9 +38231,10 @@ public final class LispMacroExpander {
 			if (closRegistry.readsErrorText()) {
 				out.addAll(conditionReportDefuns(closRegistry, narrowing.withRawFailures(signalled), functionControls));
 				// Behind the reports, whose own signals are signals of the program.
-				SignalFallbackArm arm = dynamic ? SignalFallbackArm.INITARGS : signalFallbackArm(out, closRegistry);
-				closRegistry.setListsSignalledInitargs(arm == SignalFallbackArm.INITARGS);
-				out.add(signalTextDefun(arm));
+				java.util.Set<SignalFallback> fallbacks = dynamic ? java.util.EnumSet.allOf(SignalFallback.class)
+						: signalFallbacks(out, closRegistry);
+				closRegistry.setListsSignalledInitargs(fallbacks.contains(SignalFallback.INITARGS));
+				out.add(signalTextDefun(fallbacks));
 			}
 			else {
 				out.addAll(conditionReportDefuns(closRegistry, narrowing, functionControls));
@@ -43520,19 +43526,20 @@ public final class LispMacroExpander {
 		else if (routeReport) {
 			// The fallback is the same text this site signalled before there was a
 			// renderer, so a class the renderer does not cover (no report anywhere, no
-			// format-control) is unchanged, and so is a covered one whose format-control
-			// is nil at runtime. A class that INHERITS a report always renders one (a
-			// string, or a stream's contents), so its fallback is dead and not built: the
-			// wasm-GC signal compiles the fallback into every site's payload. A class
-			// reporting nothing carries the initarg list, rendered by %signal-text, since
-			// printing a value runs that value's print-object. Only a warn renders here,
-			// for the warning it is about to write -- and a signal the scan sizing
-			// %signal-text did not find, which must not hand it a list it has no arm for.
+			// format-control) is unchanged. A class that INHERITS a report always renders
+			// one (a string, or a stream's contents), so its fallback is dead and not
+			// built: the wasm-GC signal compiles the fallback into every site's payload.
+			// A class reporting nothing carries the initarg list, and one whose
+			// format-control may be neither a string nor a function the condition:
+			// %signal-text renders both, since printing a value runs that value's
+			// print-object. Only a warn renders here, for the warning it is about to
+			// write -- and a signal the scan sizing %signal-text did not find, which must
+			// not hand it a list it has no arm for.
 			boolean inherits = cls != null && inheritsConditionReport(cls, closRegistry);
 			if (warn) {
 				LispVal fallback = inherits ? LispNil.INSTANCE
-						: formatControlMessage(typeSym, cls, items, bindings, passedInitargs,
-								false) instanceof LispVal supplied ? supplied
+						: formatControlMessage(typeSym, cls, items, bindings, passedInitargs, false,
+								callOf(LispNames.PRINC_PIECE_INTERNAL, condVar)) instanceof LispVal supplied ? supplied
 										: legacySignalMessage(typeSym, items, bindings, false, passedInitargs);
 				message = listToCons(List.of(new LispSymbol(LispNames.STRING_CONCAT), new LispString("WARNING: "),
 						conditionReportOr(condVar, fallback)));
@@ -43540,8 +43547,8 @@ public final class LispMacroExpander {
 			else {
 				boolean listed = closRegistry.listsSignalledInitargs();
 				LispVal fallback = inherits ? LispNil.INSTANCE
-						: formatControlMessage(typeSym, cls, items, bindings, passedInitargs,
-								listed) instanceof LispVal supplied ? supplied
+						: formatControlMessage(typeSym, cls, items, bindings, passedInitargs, listed,
+								condVar) instanceof LispVal supplied ? supplied
 										: listed ? signalledInitargs(typeSym, items, bindings, passedInitargs)
 												: legacySignalMessage(typeSym, items, bindings, false, passedInitargs);
 				LispSymbol ownText = hasKeyword(items, ":FORMAT-ARGUMENTS") ? null
@@ -43549,8 +43556,8 @@ public final class LispMacroExpander {
 				message = ownText != null ? ownText : signalText(condVar, fallback);
 			}
 		}
-		else if (formatControlMessage(typeSym, cls, items, bindings, passedInitargs,
-				false) instanceof LispVal supplied) {
+		else if (formatControlMessage(typeSym, cls, items, bindings, passedInitargs, false,
+				null) instanceof LispVal supplied) {
 			// A simple-* style class with a supplied :format-control: the message is
 			// its value (lite: :format-arguments are carried in the instance but not
 			// rendered into the message), preserving the (error (make-condition
@@ -43729,17 +43736,26 @@ public final class LispMacroExpander {
 	 * plist ({@code passedInitargs}) the slot read is there whether or not the call
 	 * passed the key, so the message is its value only when the plist carries it, and the
 	 * legacy text over the plist otherwise.
+	 * @param uncontrolled the message of a control that is neither a string nor a
+	 * function, or null for its value. A class without the arguments' slot has no report
+	 * to render a string, which is its message here.
 	 */
 	private static @Nullable LispVal formatControlMessage(LispSymbol typeSym, ClosRegistry.@Nullable ClassInfo cls,
-			List<LispVal> items, List<LispVal> bindings, @Nullable LispSymbol passedInitargs, boolean routed) {
+			List<LispVal> items, List<LispVal> bindings, @Nullable LispSymbol passedInitargs, boolean routed,
+			@Nullable LispVal uncontrolled) {
 		LispVal supplied = suppliedFormatControl(cls, items);
+		if (supplied != null && uncontrolled != null
+				&& (passedInitargs != null || !isKnownControl(boundForm(supplied, bindings)))) {
+			supplied = slotIndexOf(java.util.Objects.requireNonNull(cls), "FORMAT-ARGUMENTS") < 0
+					? makeIf(callOf(LispNames.STRINGP, supplied), supplied, uncontrolled) : uncontrolled;
+		}
 		if (supplied == null || passedInitargs == null) {
 			return supplied;
 		}
 		// Over a runtime plist the key is read either way, so whether the CALL passed it
 		// is a runtime question: getf defaulting to the plist itself answers it (no
-		// value inside a plist is that plist). A passed nil stays the message, as in the
-		// literal call.
+		// value inside a plist is that plist). A passed nil counts, as in the literal
+		// call.
 		LispVal absent = mvCall(LispNames.EQ_GENERAL,
 				mvCall(LispNames.GETF, passedInitargs, new LispSymbol(":FORMAT-CONTROL"), passedInitargs),
 				passedInitargs);
@@ -48755,7 +48771,7 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> conditionReportDefuns(ClosRegistry closRegistry) {
 		List<LispVal> defuns = new ArrayList<>(conditionReportDefuns(closRegistry, ConditionNarrowing.none(), true));
-		defuns.add(signalTextDefun(SignalFallbackArm.INITARGS));
+		defuns.add(signalTextDefun(java.util.EnumSet.allOf(SignalFallback.class)));
 		return defuns;
 	}
 
@@ -48797,19 +48813,14 @@ public final class LispMacroExpander {
 		return List.of(formatConditionDefun(narrowing.declineRenderer(), functionControls), reportDefun);
 	}
 
-	/**
-	 * What the signals of a program hand {@code %signal-text} besides a string or nil,
-	 * and with it the arm it has for that.
-	 */
-	private enum SignalFallbackArm {
-
-		/** Nothing else. */
-		NONE,
+	/** What a signal can hand {@code %signal-text} besides a string or nil. */
+	private enum SignalFallback {
 
 		/**
-		 * Any value: a written {@code :format-control} that is no control at run time.
+		 * The condition, where a written {@code :format-control} may be neither a string
+		 * nor a function.
 		 */
-		TEXT,
+		CONDITION,
 
 		/** The {@code (type initarg value ...)} list of {@link #signalledInitargs}. */
 		INITARGS
@@ -48820,28 +48831,30 @@ public final class LispMacroExpander {
 	 * {@code (%signal-text c fallback)}: the text a signal of {@code c} reports, whoever
 	 * asks -- the instance's report, else what the site could say of it: the
 	 * {@code (type initarg value ...)} list {@link #signalledInitargs} built, a message,
-	 * or {@code NIL} for nil. Rendering runs program code, so it happens only where the
-	 * text is read, never at the signal. A report that fails is itself the text
-	 * ({@code #<error printing a C: ...>}, SBCL's words), so no reader has to answer for
-	 * a second condition while reporting the first.
-	 * @param arm what a site can hand it ({@link #signalFallbackArm}); only the list
-	 * needs the printer
+	 * or the condition itself, whose text is what {@code princ} prints. Rendering runs
+	 * program code, so it happens only where the text is read, never at the signal. A
+	 * report that fails is itself the text ({@code #<error printing a C: ...>}, SBCL's
+	 * words), so no reader has to answer for a second condition while reporting the
+	 * first.
+	 * @param fallbacks what a site can hand it ({@link #signalFallbacks}); both need the
+	 * printer
 	 */
-	private static LispVal signalTextDefun(SignalFallbackArm arm) {
+	private static LispVal signalTextDefun(java.util.Set<SignalFallback> fallbacks) {
 		LispSymbol condition = new LispSymbol("__stc");
 		LispSymbol fallback = new LispSymbol("__stm");
 		LispSymbol report = new LispSymbol("__str");
 		LispVal className = conditionTypeName(condition);
-		LispVal said = switch (arm) {
-			case NONE -> fallback;
-			case TEXT -> makeIf(callOf(LispNames.CONSP, fallback),
-					concatOf(new LispString("Condition of type "), className, new LispString(" was signalled.")),
-					fallback);
-			case INITARGS -> makeIf(callOf(LispNames.CONSP, fallback),
-					formatMessagePieces("Condition ~s was signalled.", List.of(fallback)), fallback);
-		};
+		boolean conditions = fallbacks.contains(SignalFallback.CONDITION);
+		LispVal said = conditions ? callOf(LispNames.PRINC_PIECE_INTERNAL, fallback) : fallback;
+		if (fallbacks.contains(SignalFallback.INITARGS)) {
+			said = makeIf(callOf(LispNames.CONSP, fallback),
+					formatMessagePieces("Condition ~s was signalled.", List.of(fallback)), said);
+		}
+		if (!conditions) {
+			said = makeIf(fallback, said, new LispString("NIL"));
+		}
 		LispVal rendered = makeLet(report.name(), callOf(LispNames.CONDITION_REPORT_STR_INTERNAL, condition),
-				makeIf(report, report, makeIf(fallback, said, new LispString("NIL"))));
+				makeIf(report, report, said));
 		LispSymbol failure = new LispSymbol("__ste");
 		LispSymbol inner = new LispSymbol("__sti");
 		LispVal innerReport = listToCons(List.of(new LispSymbol(LispNames.HANDLER_CASE),
@@ -48867,33 +48880,42 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The arm the program's signals need ({@link SignalFallbackArm}), by what each
-	 * expands to ({@link #expandTypedSignal}). A signal only the expression expansion
-	 * makes names a class with a report or passes a {@code :format-control}, but for the
+	 * What the program's signals can hand {@code %signal-text}, by what each expands to
+	 * ({@link #expandTypedSignal}). A signal only the expression expansion makes names a
+	 * class with a report or passes a known {@code :format-control}, but for the
 	 * {@code type-error} of a datum that is no condition's
 	 * ({@link #signalCanSignalTypeError}). A generated dispatch over a computed datum
 	 * ({@link #runtimeSignalDefuns}) is expanded already.
 	 */
-	private static SignalFallbackArm signalFallbackArm(List<LispVal> program, ClosRegistry closRegistry) {
+	private static java.util.Set<SignalFallback> signalFallbacks(List<LispVal> program, ClosRegistry closRegistry) {
+		java.util.Set<SignalFallback> found = java.util.EnumSet.noneOf(SignalFallback.class);
 		if (signalCanSignalTypeError(program, closRegistry)) {
-			return SignalFallbackArm.INITARGS;
+			found.add(SignalFallback.INITARGS);
 		}
-		SignalFallbackArm[] arm = { SignalFallbackArm.NONE };
 		for (LispVal form : program) {
-			boolean listed = isGeneratedErrorRuntimeDefun(form) && usesSymbol(form, SIGNALLED_INITARGS_VAR)
-					|| CallSiteWalk.anyCall(form, (call, head) -> {
-						SignalFallbackArm site = signalFallbackArm(call, head.unqualifiedName(), closRegistry);
-						arm[0] = site.compareTo(arm[0]) > 0 ? site : arm[0];
-						return arm[0] == SignalFallbackArm.INITARGS;
-					});
-			if (listed) {
-				return SignalFallbackArm.INITARGS;
+			if (isGeneratedErrorRuntimeDefun(form) && usesSymbol(form, SIGNALLED_INITARGS_VAR)) {
+				found.add(SignalFallback.INITARGS);
+			}
+			if (CallSiteWalk.anyCall(form, (call, head) -> {
+				SignalFallback fallback = signalFallback(call, head.unqualifiedName(), closRegistry);
+				return fallback != null && found.add(fallback) && found.size() == SignalFallback.values().length;
+			})) {
+				break;
 			}
 		}
-		return arm[0];
+		return found;
 	}
 
-	private static SignalFallbackArm signalFallbackArm(LispCons call, String member, ClosRegistry closRegistry) {
+	private static @Nullable SignalFallback signalFallback(LispCons call, String member, ClosRegistry closRegistry) {
+		// A generated dispatch is expanded, and its fallback ends in the condition.
+		LispVal said = conditionReportFallback(call);
+		while (said instanceof LispCons choice && choice.car() instanceof LispSymbol op
+				&& LispNames.IF.equals(op.name())) {
+			said = choice.toList().getLast();
+		}
+		if (said instanceof LispSymbol last && SIGNAL_COND_VAR.equals(last.name())) {
+			return SignalFallback.CONDITION;
+		}
 		// A made condition is signalled as the object it is, whose text is a string. Its
 		// control is one more: a reader-error takes over that of a simple-error signalled
 		// under its read.
@@ -48901,7 +48923,7 @@ public final class LispMacroExpander {
 		int at = made ? 1 : signalDatumIndex(member);
 		if (at == 0 || LispNames.WARN.equals(member)
 				|| LispNames.SIGNAL.equals(member) && !closRegistry.readsSignalText()) {
-			return SignalFallbackArm.NONE;
+			return null;
 		}
 		List<LispVal> parts = call.toList();
 		if (!made && parts.size() > at && parts.get(at) instanceof LispCons make && make.car() instanceof LispSymbol op
@@ -48912,27 +48934,34 @@ public final class LispMacroExpander {
 		LispSymbol type = parts.size() > at ? quotedSymbol(parts.get(at)) : null;
 		ClosRegistry.ClassInfo cls = type == null ? null : closRegistry.findClass(type.name());
 		if (cls == null || inheritsConditionReport(cls, closRegistry)) {
-			return SignalFallbackArm.NONE;
+			return null;
 		}
 		List<LispVal> args = parts.subList(at + 1, parts.size());
 		LispVal control = areInitargPairs(args) ? suppliedFormatControl(cls, args) : null;
 		if (control == null) {
-			return made ? SignalFallbackArm.NONE : SignalFallbackArm.INITARGS;
+			return made ? null : SignalFallback.INITARGS;
 		}
-		return isKnownControl(control) ? SignalFallbackArm.NONE : SignalFallbackArm.TEXT;
+		return isKnownControl(control) ? null : SignalFallback.CONDITION;
 	}
 
-	/** Whether a written {@code :format-control} can only be a string or nil. */
+	/**
+	 * Whether a written {@code :format-control} can only be a string. That of a failed
+	 * read's {@code reader-error} is the one of the condition the read signalled, which
+	 * counts where that is made.
+	 */
 	private static boolean isKnownControl(LispVal control) {
-		if (control instanceof LispString || control instanceof LispNil) {
+		if (control instanceof LispString || isKnownStringDatum(control)) {
 			return true;
 		}
-		if (!(control instanceof LispCons call) || !(call.car() instanceof LispSymbol op)) {
+		if (!(control instanceof LispCons call) || !(call.car() instanceof LispSymbol op) || !call.isProperList()) {
 			return false;
 		}
+		List<LispVal> parts = call.toList();
 		return switch (op.name()) {
 			case LispNames.TEXT_CONTROL_INTERNAL, LispNames.STRING_CONCAT -> true;
-			case LispNames.FORMAT -> call.cdr() instanceof LispCons args && args.car() instanceof LispNil;
+			case LispNames.IF -> parts.size() == 4 && isKnownControl(parts.get(2)) && isKnownControl(parts.get(3));
+			case LispNames.SIMPLE_CONDITION_FORMAT_CONTROL ->
+				parts.get(1) instanceof LispSymbol caught && RFS_CONDITION_VAR.equals(caught.name());
 			default -> false;
 		};
 	}
@@ -50514,7 +50543,7 @@ public final class LispMacroExpander {
 			case LispNames.MEMBER: {
 				// (member value '(items...)) -- member compares with eql and returns a
 				// truthy tail on a hit.
-				LispVal items = listToCons(parts.subList(1, parts.size()));
+				LispVal items = consList(parts.subList(1, parts.size()));
 				return listToCons(List.of(new LispSymbol(LispNames.MEMBER), value,
 						listToCons(List.of(ReaderSymbols.QUOTE, items))));
 			}
@@ -51042,25 +51071,33 @@ public final class LispMacroExpander {
 	/**
 	 * Like {@link #expandDeftype(LispCons)}, but additionally registers the type name in
 	 * the class registry so it resolves as a type specifier in
-	 * {@code typep}/{@code typecase} and in declaration-driven array emission. Two shapes
-	 * register: a zero-parameter {@code (deftype name () 'spec)} (the literal expansion),
-	 * and an all-{@code &optional} deftype whose DEFAULT expansion the closed pure folder
-	 * below can compute ({@link #defaultedDeftypeExpansion} -- the
-	 * {@code simple-octet-vector} shape). Anything else stays an unresolved specifier,
-	 * exactly as before.
+	 * {@code typep}/{@code typecase} and in declaration-driven array emission, where the
+	 * form itself tells its expansion ({@link #deftypeExpansion}). Anything else stays an
+	 * unresolved specifier, exactly as before.
 	 * @param cons the deftype expression
 	 * @param closRegistry mutated: the deftype expansion is registered
 	 * @return nil
 	 */
 	public static LispVal expandDeftype(LispCons cons, ClosRegistry closRegistry) {
-		LispVal expansion = NestedClassDefinitions.literalTypeExpansion(cons);
-		if (expansion == null) {
-			expansion = defaultedDeftypeExpansion(cons);
-		}
+		LispVal expansion = deftypeExpansion(cons);
 		if (expansion != null && cons.toList().get(1) instanceof LispSymbol nameSym) {
 			closRegistry.registerDeftype(nameSym.name(), expansion);
 		}
 		return LispNil.INSTANCE;
+	}
+
+	/**
+	 * The type specifier the bare name of a {@code deftype} stands for, where the form
+	 * tells it without an evaluator. Two shapes do: a zero-parameter
+	 * {@code (deftype name () 'spec)}, and an all-{@code &optional} deftype whose DEFAULT
+	 * expansion the closed pure folder below can compute
+	 * ({@link #defaultedDeftypeExpansion} -- the {@code simple-octet-vector} shape).
+	 * @param cons the deftype expression
+	 * @return the type specifier, or null
+	 */
+	public static @Nullable LispVal deftypeExpansion(LispCons cons) {
+		LispVal literal = NestedClassDefinitions.literalTypeExpansion(cons);
+		return literal != null ? literal : defaultedDeftypeExpansion(cons);
 	}
 
 	/**
@@ -55919,10 +55956,11 @@ public final class LispMacroExpander {
 						}
 					});
 				case LispNames.RESTART_CASE -> optionsOfLocal(form, parts);
-				// What the interpreter runs holds one here; the walk ahead of a compiler
-				// took it.
-				case LispNames.DEFMACRO -> ExpanderDefinition.of(form) instanceof ExpanderDefinition definition
-						? inheriting(form, definition.mapCode(this::walk)) : form;
+				// What the interpreter runs holds a defmacro here; the walk ahead of a
+				// compiler took it.
+				case LispNames.DEFMACRO, LispNames.DEFTYPE ->
+					ExpanderDefinition.of(form) instanceof ExpanderDefinition definition
+							? inheriting(form, definition.mapCode(this::walk)) : form;
 				default -> parts.size() > 1 && uiopModification(form) instanceof LispCons modification
 						&& isLocalPlace(parts.get(1)) ? walk(expandModify(modification)) : null;
 			};
@@ -59889,8 +59927,9 @@ public final class LispMacroExpander {
 	 * <li>{@code (not ...)}/{@code (member ...)}/{@code (eql ...)}/{@code (satisfies ...)}
 	 * stay unknown ({@link #OPAQUE_COMPOUND_TYPE_HEADS}): none of them relates to its
 	 * head by inclusion. Two enumerations compare by their elements, ahead of this.
-	 * <li>Two array specifiers compare by their parts ({@link ArrayTypeShape}), and a
-	 * {@code deftype} name against a compound is its expansion against it:
+	 * <li>Two array specifiers compare by their parts ({@link ArrayTypeShape}), a
+	 * {@code deftype} name against a compound is its expansion against it, and a compound
+	 * headed by a {@code deftype} is its expansion against anything:
 	 * {@link #RUNTIME_SUBTYPEP_ARRAY_SOURCE}, ahead of the mirror above.
 	 * <li>{@code (complex Y)} as the super admits only a {@code (complex X)} sub with
 	 * {@code X} a subtype of {@code Y} (a missing or {@code *} part is the whole complex
@@ -59908,13 +59947,14 @@ public final class LispMacroExpander {
 
 	/**
 	 * {@link #subtypep(LispVal, LispVal, ClosRegistry)} with the {@code deftype} names
-	 * being expanded on the current path. A name already on the path is CIRCULAR --
+	 * and compounds being expanded on the current path. One already on it is CIRCULAR --
 	 * postmodern's {@code (deftype tsvector () 'tsvector)} names itself, and
 	 * {@code (deftype a () '(or b integer))} beside {@code (deftype b () '(or a string))}
 	 * closes a loop through a compound -- so it is not expanded again and answers as an
 	 * unknown type name: nil, except against itself. Unguarded, one such name overflowed
 	 * the stack of every compile that builds the runtime subtypep table, because the
-	 * table asks about every registered name.
+	 * table asks about every registered name. Each side has a path of its own: one side's
+	 * expansion may name what the other expanded.
 	 */
 	private static boolean subtypep(LispVal subV, LispVal superV, ClosRegistry closRegistry,
 			java.util.Set<String> expanding) {
@@ -59932,6 +59972,15 @@ public final class LispMacroExpander {
 			// below decide nothing about a RESTRICTING compound super.
 			return true;
 		}
+		// A compound headed by a deftype is what its body answers over the arguments.
+		if (subV instanceof LispCons
+				&& deftypeOnPath(subV, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
+			return subtypep(expansion, superV, closRegistry, withDeftypeOnPath(expanding, subV, SUB_SIDE));
+		}
+		if (superV instanceof LispCons
+				&& deftypeOnPath(superV, SUPER_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
+			return subtypep(subV, expansion, closRegistry, withDeftypeOnPath(expanding, superV, SUPER_SIDE));
+		}
 		if (subV instanceof LispCons || superV instanceof LispCons) {
 			// Two INTEGER INTERVALS -- (unsigned-byte n), (signed-byte n), (integer lo
 			// hi), (mod n) and the names bit / unsigned-byte / signed-byte / integer --
@@ -59946,9 +59995,9 @@ public final class LispMacroExpander {
 				return superRange.contains(subRange);
 			}
 			// A deftype against a compound is its expansion against it.
-			if (superV instanceof LispSymbol name
-					&& deftypeOnPath(name, closRegistry, expanding) instanceof LispVal expansion) {
-				return subtypep(subV, expansion, closRegistry, withDeftypeOnPath(expanding, name));
+			if (superV instanceof LispSymbol
+					&& deftypeOnPath(superV, SUPER_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
+				return subtypep(subV, expansion, closRegistry, withDeftypeOnPath(expanding, superV, SUPER_SIDE));
 			}
 			// Two enumerations decide by their elements.
 			List<LispVal> subMembers = memberElements(subV);
@@ -60027,11 +60076,10 @@ public final class LispMacroExpander {
 				return complexSubtypep(subV, supCons, closRegistry, expanding);
 			}
 			// A deftype is its expansion against it, once the branches of an (or ...)
-			// have
-			// had the deftype's own name to meet.
-			return subV instanceof LispSymbol name
-					&& deftypeOnPath(name, closRegistry, expanding) instanceof LispVal expansion
-					&& subtypep(expansion, superV, closRegistry, withDeftypeOnPath(expanding, name));
+			// have had the deftype's own name to meet.
+			return subV instanceof LispSymbol
+					&& deftypeOnPath(subV, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion
+					&& subtypep(expansion, superV, closRegistry, withDeftypeOnPath(expanding, subV, SUB_SIDE));
 		}
 		if (subV instanceof LispCons subCons) {
 			String subHead = compoundTypeHead(subCons);
@@ -60080,15 +60128,30 @@ public final class LispMacroExpander {
 		});
 	}
 
-	/** A deftype's expansion, null for any other name or one being expanded. */
-	private static @Nullable LispVal deftypeOnPath(LispSymbol name, ClosRegistry closRegistry,
+	/**
+	 * The expansion of a deftype, by its name or a compound it heads; null for any other
+	 * type and for one being expanded on that side. A body may answer its own type over
+	 * new arguments each time, so the path is bounded for the compounds.
+	 */
+	private static @Nullable LispVal deftypeOnPath(LispVal type, String side, ClosRegistry closRegistry,
 			java.util.Set<String> expanding) {
-		return expanding.contains(ClosRegistry.normalize(name.name())) ? null : closRegistry.findDeftype(name.name());
+		LispVal expansion = type instanceof LispSymbol name ? closRegistry.findDeftype(name.name())
+				: type instanceof LispCons compound && expanding.size() < ELEMENT_TYPE_ALIAS_HOPS
+						? closRegistry.expandDeftypeSpecifier(compound) : null;
+		return expansion == null || expanding.contains(side + deftypeKey(type)) ? null : expansion;
 	}
 
-	private static java.util.Set<String> withDeftypeOnPath(java.util.Set<String> expanding, LispSymbol name) {
+	private static final String SUB_SIDE = "<";
+
+	private static final String SUPER_SIDE = ">";
+
+	private static String deftypeKey(LispVal type) {
+		return type instanceof LispSymbol name ? ClosRegistry.normalize(name.name()) : type.print();
+	}
+
+	private static java.util.Set<String> withDeftypeOnPath(java.util.Set<String> expanding, LispVal type, String side) {
 		java.util.Set<String> deeper = new java.util.HashSet<>(expanding);
-		deeper.add(ClosRegistry.normalize(name.name()));
+		deeper.add(side + deftypeKey(type));
 		return deeper;
 	}
 
@@ -60105,13 +60168,12 @@ public final class LispMacroExpander {
 				? parts.subList(1, parts.size()) : null;
 	}
 
-	/** What a deftype name stands for, through a chain of them; anything else itself. */
+	/** What a deftype stands for, through a chain of them; anything else itself. */
 	private static LispVal withoutDeftype(LispVal spec, ClosRegistry closRegistry) {
 		java.util.Set<String> expanding = java.util.Set.of();
 		LispVal current = spec;
-		while (current instanceof LispSymbol name
-				&& deftypeOnPath(name, closRegistry, expanding) instanceof LispVal expansion) {
-			expanding = withDeftypeOnPath(expanding, name);
+		while (deftypeOnPath(current, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
+			expanding = withDeftypeOnPath(expanding, current, SUB_SIDE);
 			current = expansion;
 		}
 		return current;
@@ -60151,26 +60213,24 @@ public final class LispMacroExpander {
 		}
 		// A user deftype on either side resolves to its expansion and re-tests.
 		// A name already being expanded on this path is circular and stays unexpanded.
-		String subKey = sub.key();
-		String supKey = sup.key();
-		LispVal subExpansion = expanding.contains(subKey) ? null : sub.deftype();
-		LispVal supExpansion = expanding.contains(supKey) ? null : sup.deftype();
+		LispVal subExpansion = sub.deftype() == null || expanding.contains(SUB_SIDE + sub.key()) ? null : sub.deftype();
+		LispVal supExpansion = sup.deftype() == null || expanding.contains(SUPER_SIDE + sup.key()) ? null
+				: sup.deftype();
 		if (subExpansion != null && supExpansion != null) {
 			// The super alone first: a branch of its expansion may name the sub, which
 			// serapeum's key-designator does of function-name.
-			java.util.Set<String> withSuper = new java.util.HashSet<>(expanding);
-			withSuper.add(supKey);
-			if (subtypep(sub.symbol, supExpansion, closRegistry, withSuper)) {
+			if (subtypep(sub.symbol, supExpansion, closRegistry,
+					withDeftypeOnPath(expanding, sup.symbol, SUPER_SIDE))) {
 				return true;
 			}
 		}
 		if (subExpansion != null || supExpansion != null) {
-			java.util.Set<String> deeper = new java.util.HashSet<>(expanding);
+			java.util.Set<String> deeper = expanding;
 			if (subExpansion != null) {
-				deeper.add(subKey);
+				deeper = withDeftypeOnPath(deeper, sub.symbol, SUB_SIDE);
 			}
 			if (supExpansion != null) {
-				deeper.add(supKey);
+				deeper = withDeftypeOnPath(deeper, sup.symbol, SUPER_SIDE);
 			}
 			return subtypep(subExpansion != null ? subExpansion : sub.symbol,
 					supExpansion != null ? supExpansion : sup.symbol, closRegistry, deeper);
@@ -60991,7 +61051,9 @@ public final class LispMacroExpander {
 	 * the dimensions {@code :any} for any rank. {@code %sta-element} is a placeholder
 	 * {@link #runtimeSubtypepArrayDefuns} substitutes. The rule ahead of it is the same
 	 * method's over a deftype against a compound ({@code %subtypep-deftypes%}) and two
-	 * enumerations. Change the two together.
+	 * enumerations. {@code %str-deftype-a}, {@code %str-deftype-b} and
+	 * {@code %stw-deftype} are placeholders too, for the look-ups in that table. Change
+	 * the two together.
 	 */
 	private static final String RUNTIME_SUBTYPEP_ARRAY_SOURCE = """
 			(defun %subtypep-array-element (%ste-e)
@@ -61086,8 +61148,7 @@ public final class LispMacroExpander {
 			       (or (eq (car %stq-s) 'member)
 			           (and (eq (car %stq-s) 'eql) (consp (cdr %stq-s)) (null (cdr (cdr %stq-s)))))))
 			(defun %subtypep-parts-rule (%str-a %str-b)
-			  (let ((%str-xb (if (consp %str-a) (assoc %str-b %subtypep-deftypes%) nil))
-			        (%str-xa (if (consp %str-b) (assoc %str-a %subtypep-deftypes%) nil)))
+			  (let ((%str-xb %str-deftype-b) (%str-xa %str-deftype-a))
 			    (cond
 			      (%str-xb (%subtypep-runtime %str-a (cdr %str-xb)))
 			      (%str-xa (%subtypep-runtime (cdr %str-xa) %str-b))
@@ -61108,7 +61169,7 @@ public final class LispMacroExpander {
 			                       %str-b))
 			                     (t :none)))))))))
 			(defun %subtypep-without-deftype (%stw-s)
-			  (let ((%stw-x (assoc %stw-s %subtypep-deftypes%)))
+			  (let ((%stw-x %stw-deftype))
 			    (if %stw-x (%subtypep-without-deftype (cdr %stw-x)) %stw-s)))
 			(defun %subtypep-parts-pair-p (%stp-a %stp-b)
 			  (let ((%stp-sa (%subtypep-without-deftype %stp-a))
@@ -61122,15 +61183,38 @@ public final class LispMacroExpander {
 	/**
 	 * The defuns of {@link #RUNTIME_SUBTYPEP_ARRAY_SOURCE}, an array specifier's element
 	 * type read through {@link #elementTypeAliasDefun} where the program has it.
+	 * @param resolvesElementTypes whether the program has it
+	 * @param compoundKeys whether the {@code %subtypep-deftypes%} table holds compound
+	 * specifiers, which stand for their expansions against a name too
 	 */
-	private static List<LispVal> runtimeSubtypepArrayDefuns(boolean resolvesElementTypes) {
+	private static List<LispVal> runtimeSubtypepArrayDefuns(boolean resolvesElementTypes, boolean compoundKeys) {
 		LispVal written = callOf(LispNames.CAR, new LispSymbol("%STA-R"));
-		LispVal element = resolvesElementTypes ? mvCall(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, written) : written;
+		LispSymbol a = new LispSymbol("%STR-A");
+		LispSymbol b = new LispSymbol("%STR-B");
+		java.util.Map<String, LispVal> parts = java.util.Map.of("%STA-ELEMENT",
+				resolvesElementTypes ? mvCall(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, written) : written,
+				"%STR-DEFTYPE-A", subtypepDeftypeOf(a, b, compoundKeys), "%STR-DEFTYPE-B",
+				subtypepDeftypeOf(b, a, compoundKeys), "%STW-DEFTYPE",
+				subtypepDeftypeOf(new LispSymbol("%STW-S"), null, compoundKeys));
 		return LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER)
 			.stream()
-			.map(defun -> substituteSymbols(defun, java.util.Map.of("%STA-ELEMENT", element)))
+			.map(defun -> substituteSymbols(defun, parts))
 			.toList();
 	}
+
+	// The entry a specifier has in %subtypep-deftypes%: a name's asked for against a
+	// compound alone, where there is another side.
+	private static LispVal subtypepDeftypeOf(LispSymbol type, @Nullable LispSymbol against, boolean compoundKeys) {
+		LispSymbol table = new LispSymbol(SUBTYPEP_DEFTYPE_TABLE);
+		if (compoundKeys) {
+			return listToCons(List.of(new LispSymbol(LispNames.ASSOC), type, table, new LispSymbol(":TEST"),
+					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.EQUAL)))));
+		}
+		LispVal entry = mvCall(LispNames.ASSOC, type, table);
+		return against == null ? entry : makeIf(mvCall(LispNames.CONSP, against), entry, LispNil.INSTANCE);
+	}
+
+	private static final String SUBTYPEP_DEFTYPE_TABLE = "%SUBTYPEP-DEFTYPES%";
 
 	/**
 	 * The runtime twin of {@link #subtypep}'s INTEGER INTERVAL rule
@@ -63826,8 +63910,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * The {@code %subtypep-deftypes%} table a run-time {@code subtypep} expands a deftype
-	 * against a compound by: every name but one whose expansion reaches it again, which
-	 * {@link #subtypep} stops at and a table walk would not.
+	 * by: every name and every recorded compound but one whose expansion reaches it
+	 * again, which {@link #subtypep} stops at and a table walk would not.
 	 */
 	private static List<LispVal> subtypepDeftypeTableForms(ClosRegistry closRegistry) {
 		List<LispVal> entries = new java.util.ArrayList<>();
@@ -63838,23 +63922,27 @@ public final class LispMacroExpander {
 				entries.add(new LispCons(new LispSymbol(deftype), expansion));
 			}
 		}
+		for (ClosRegistry.DeftypeInstance instance : closRegistry.deftypeInstances()) {
+			if (!reachesDeftype(instance.expansion(), deftypeKey(instance.specifier()), closRegistry,
+					new java.util.HashSet<>())) {
+				entries.add(new LispCons(instance.specifier(), instance.expansion()));
+			}
+		}
 		return entries.isEmpty() ? List.of(listToCons(
-				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol("%SUBTYPEP-DEFTYPES%"), LispNil.INSTANCE)))
-				: chunkedTableForms("%SUBTYPEP-DEFTYPES%", entries);
+				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(SUBTYPEP_DEFTYPE_TABLE), LispNil.INSTANCE)))
+				: chunkedTableForms(SUBTYPEP_DEFTYPE_TABLE, entries);
 	}
 
 	private static boolean reachesDeftype(LispVal spec, String deftype, ClosRegistry closRegistry,
 			java.util.Set<String> seen) {
-		if (spec instanceof LispCons cons) {
-			return reachesDeftype(cons.car(), deftype, closRegistry, seen)
-					|| reachesDeftype(cons.cdr(), deftype, closRegistry, seen);
+		if (deftypeOnPath(spec, SUB_SIDE, closRegistry, java.util.Set.of()) instanceof LispVal expansion) {
+			String key = deftypeKey(spec);
+			if (key.equals(deftype) || (seen.add(key) && reachesDeftype(expansion, deftype, closRegistry, seen))) {
+				return true;
+			}
 		}
-		if (!(spec instanceof LispSymbol name)
-				|| !(closRegistry.findDeftype(name.name()) instanceof LispVal expansion)) {
-			return false;
-		}
-		String key = ClosRegistry.normalize(name.name());
-		return key.equals(deftype) || (seen.add(key) && reachesDeftype(expansion, deftype, closRegistry, seen));
+		return spec instanceof LispCons cons && (reachesDeftype(cons.car(), deftype, closRegistry, seen)
+				|| reachesDeftype(cons.cdr(), deftype, closRegistry, seen));
 	}
 
 	/**

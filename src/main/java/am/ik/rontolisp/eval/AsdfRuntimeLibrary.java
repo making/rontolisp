@@ -27,6 +27,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -888,7 +889,7 @@ public final class AsdfRuntimeLibrary {
 				option(items, ":DISABLED", LispTrue.INSTANCE);
 			}
 			if (loaded != null && !loaded.initargs().isEmpty()) {
-				option(items, ":INITARGS", list(loaded.initargs().toArray(LispVal[]::new)));
+				option(items, INITARGS, list(loaded.initargs().toArray(LispVal[]::new)));
 			}
 			if (!node.children().isEmpty()) {
 				option(items, ":CHILDREN", nodeRecords(system, node.children(), planIndexes));
@@ -962,6 +963,38 @@ public final class AsdfRuntimeLibrary {
 		return list(parts.toArray(LispVal[]::new));
 	}
 
+	/** The variable of the baked registry. */
+	private static final String REGISTRY = "%ASDF-REGISTRY%";
+
+	/** The option of a component record that holds what its class is made with. */
+	private static final String INITARGS = ":INITARGS";
+
+	/**
+	 * The options of a registry whose value can name a function
+	 * ({@code :entry-point "app:main"}).
+	 */
+	private static final List<String> NAMING_OPTIONS = List.of(":ENTRY-POINT", ":BUILD-OPERATION", ":PROPERTIES",
+			INITARGS);
+
+	/**
+	 * Whether a form is the registry {@link #process} bakes.
+	 * @param form a top-level form
+	 * @return whether it is
+	 */
+	static boolean isRegistry(LispVal form) {
+		return REGISTRY.equals(BundledDefinitions.definitionName(form));
+	}
+
+	/**
+	 * Whether a string of a registry can be the name of a function. The others are the
+	 * names of systems and files, versions and texts.
+	 * @param registry a form {@link #isRegistry} answers for
+	 * @return whether one can
+	 */
+	static boolean registersFunctionNames(LispVal registry) {
+		return NAMING_OPTIONS.stream().anyMatch(SymbolCensus.apart(List.of(registry))::holds);
+	}
+
 	/** The baked registry: {@code (defvar %asdf-registry% '(("name" . RECORD) ...))}. */
 	private static LispVal registryDefvar(Map<String, AsdfSystems.LispSystem> systems, Set<String> loadedSystems,
 			boolean metadata) {
@@ -975,7 +1008,7 @@ public final class AsdfRuntimeLibrary {
 				entries.add(new LispCons(new LispString(loaded), builtinRecord(true)));
 			}
 		}
-		return list(new LispSymbol(LispNames.DEFVAR), new LispSymbol("%ASDF-REGISTRY%"),
+		return list(new LispSymbol(LispNames.DEFVAR), new LispSymbol(REGISTRY),
 				list(ReaderSymbols.QUOTE, list(entries.toArray(LispVal[]::new))));
 	}
 

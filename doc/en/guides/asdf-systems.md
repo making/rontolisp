@@ -372,12 +372,13 @@ library still has to stay inside the supported subset below.
   `asdf:test-op` instance and the component to the system metaobject. On the
   compile paths a literal top-level call splices the test systems too.
 - **Compiling tree-shakes the system.** A function, variable or constant a
-  loaded system defines but your program never reaches — following names
-  through the source, including quoted symbols and whole string literals — is
-  left out of the `.class`/`.wasm` — classes, generic functions, methods,
-  conditions and structures included (a method also leaves when no reachable
-  code can create an instance it applies to). Compile with `--no-prune` (or
-  `--dynamic`) to keep every definition; see
+  loaded system defines but your program never reaches is left out of the
+  `.class`/`.wasm` — classes, generic functions, methods, conditions and
+  structures included (a method also leaves when no reachable code can create an
+  instance it applies to). Names are followed through the source, quoted symbols
+  included; a string literal that is a name counts where the program can make a
+  name out of a string as it runs (`intern`, `find-symbol`, `read`, `eval`).
+  Compile with `--no-prune` (or `--dynamic`) to keep every definition; see
   [Compiling to the JVM](../compiling/jvm.md) for the one consequence.
 
 - **The load-context variables hold the file being loaded, on every backend.**

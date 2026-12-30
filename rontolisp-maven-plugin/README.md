@@ -30,8 +30,10 @@ classes they write. Every goal stops at `-Drontolisp.skip=true`; `test` also at
 ## Requirements
 
 Java 25 and Maven 3.9.9 or newer. The plugin's version is the version of the rontolisp it
-embeds. Until a release it is `0.1.0-SNAPSHOT` on Central's snapshot repository, declared in
-the pom as a plugin repository (below).
+embeds, `VERSION` in the poms below: the newest on
+[Maven Central](https://central.sonatype.com/artifact/am.ik.rontolisp/rontolisp-maven-plugin).
+What `develop` holds is `0.1.0-SNAPSHOT`, on Central's snapshot repository
+([Setting up](https://making.github.io/rontolisp/docs/en/compiling/maven-plugin.html#setting-up)).
 
 ## A Lisp project
 
@@ -51,21 +53,8 @@ the pom as a plugin repository (below).
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>VERSION</rontolisp.version>
 	</properties>
-
-	<pluginRepositories>
-		<pluginRepository>
-			<id>central-snapshots</id>
-			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
-			<releases>
-				<enabled>false</enabled>
-			</releases>
-			<snapshots>
-				<enabled>true</enabled>
-			</snapshots>
-		</pluginRepository>
-	</pluginRepositories>
 
 	<build>
 		<plugins>
@@ -94,8 +83,9 @@ A file without an export stays Lisp, loaded by the files that have one.
 
 ## A Java project
 
-The pom of [`examples/java/hello-java`](../examples/java/hello-java/pom.xml), less the
-lifecycle plugin versions it pins and its `exec-maven-plugin`:
+The pom of [`examples/java/hello-java`](../examples/java/hello-java/pom.xml) with the
+release in the place of the snapshot, less the lifecycle plugin versions it pins and its
+`exec-maven-plugin`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -111,22 +101,9 @@ lifecycle plugin versions it pins and its `exec-maven-plugin`:
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>VERSION</rontolisp.version>
 		<rontolisp.mainClass>Hello</rontolisp.mainClass>
 	</properties>
-
-	<pluginRepositories>
-		<pluginRepository>
-			<id>central-snapshots</id>
-			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
-			<releases>
-				<enabled>false</enabled>
-			</releases>
-			<snapshots>
-				<enabled>true</enabled>
-			</snapshots>
-		</pluginRepository>
-	</pluginRepositories>
 
 	<build>
 		<finalName>${project.artifactId}</finalName>

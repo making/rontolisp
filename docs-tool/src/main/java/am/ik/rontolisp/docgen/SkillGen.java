@@ -56,7 +56,7 @@ import com.vladsch.flexmark.util.data.MutableDataSet;
  * <pre>
  * java -jar rontolisp-docgen.jar skill --source doc --out web/dist/skill \
  *      [--lang en] [--version 0.1.42] [--commit abc1234] [--site-base URL] \
- *      [--plugin lispresen/skills/lispresen@0.1.3]...
+ *      [--release YYYYMMDD] [--plugin lispresen/skills/lispresen@0.1.3]...
  * </pre>
  *
  * A {@code --plugin} is a hand-written skill directory elsewhere in the repository,
@@ -148,6 +148,8 @@ public final class SkillGen {
 
 	private final List<SkillPlugin> plugins = new ArrayList<>();
 
+	private Release release = Release.UNKNOWN;
+
 	/**
 	 * A skill directory packaged as a plugin of its own, at the version the caller gives:
 	 * the caller knows what can change it, the generator does not.
@@ -188,6 +190,12 @@ public final class SkillGen {
 		this.repoBase = repoBase;
 	}
 
+	/** Names the newest release, whose version the pages leave to the generator. */
+	public SkillGen release(Release release) {
+		this.release = release;
+		return this;
+	}
+
 	/** Adds a skill directory to publish as its own plugin in the marketplace. */
 	public SkillGen plugin(Path dir, String version) {
 		this.plugins.add(new SkillPlugin(dir, version));
@@ -205,6 +213,7 @@ public final class SkillGen {
 		String repoBase = DEFAULT_REPO_BASE;
 		String previousVersion = null;
 		String previousHash = null;
+		Release release = Release.UNKNOWN;
 		List<SkillPlugin> plugins = new ArrayList<>();
 		for (int i = 0; i < args.length - 1; i++) {
 			switch (args[i]) {
@@ -218,13 +227,15 @@ public final class SkillGen {
 				case "--repo-base" -> repoBase = args[++i];
 				case "--previous-version" -> previousVersion = args[++i];
 				case "--previous-hash" -> previousHash = args[++i];
+				case "--release" -> release = Release.parse(args[++i]);
 				case "--plugin" -> plugins.add(SkillPlugin.parse(args[++i]));
 				default -> {
 				}
 			}
 		}
 		SkillGen generator = new SkillGen(source, out, lang, version, commit, siteBase, examples, repoBase,
-				previousVersion, previousHash);
+				previousVersion, previousHash)
+			.release(release);
 		plugins.forEach(plugin -> generator.plugin(plugin.dir(), plugin.version()));
 		generator.generate();
 	}
@@ -348,8 +359,7 @@ public final class SkillGen {
 			if (!Files.exists(page)) {
 				throw new IOException("{{include:" + relative + "}} has no source page: " + page);
 			}
-			String markdown = Files.readString(page, StandardCharsets.UTF_8);
-			markdown = retargetLinks(demoteHeadings(markdown), relative);
+			String markdown = retargetLinks(demoteHeadings(this.release.readPage(page)), relative);
 			matcher.appendReplacement(out, Matcher.quoteReplacement(markdown.strip()));
 		}
 		matcher.appendTail(out);
@@ -919,9 +929,8 @@ public final class SkillGen {
 		}
 		// The page sits at /skill/, not among the docs, so what it links to has to
 		// be named by URL rather than by neighbourhood.
-		String markdown = mapLinks(Files.readString(guide, StandardCharsets.UTF_8), INSTALL_GUIDE,
-				(inTree, resolved) -> inTree ? this.siteBase + "/docs/" + this.lang + "/" + asHtml(resolved)
-						: siteUrl(resolved));
+		String markdown = mapLinks(this.release.readPage(guide), INSTALL_GUIDE, (inTree, resolved) -> inTree
+				? this.siteBase + "/docs/" + this.lang + "/" + asHtml(resolved) : siteUrl(resolved));
 		MutableDataSet options = Markdown.options();
 		String body = HtmlRenderer.builder(options).build().render(Parser.builder(options).build().parse(markdown));
 		return readResource(INDEX_HTML_RESOURCE).replace("{{version}}", version)
@@ -932,7 +941,7 @@ public final class SkillGen {
 	// --- filesystem helpers ----------------------------------------------
 
 	/** Reads every Markdown page under the language directory, keyed by relative path. */
-	private static Map<String, String> readMarkdown(Path langDir) throws IOException {
+	private Map<String, String> readMarkdown(Path langDir) throws IOException {
 		Map<String, String> pages = new LinkedHashMap<>();
 		try (Stream<Path> files = Files.walk(langDir)) {
 			files.filter(Files::isRegularFile)
@@ -940,8 +949,7 @@ public final class SkillGen {
 				.sorted()
 				.forEach(p -> {
 					try {
-						pages.put(langDir.relativize(p).toString().replace('\\', '/'),
-								Files.readString(p, StandardCharsets.UTF_8));
+						pages.put(langDir.relativize(p).toString().replace('\\', '/'), this.release.readPage(p));
 					}
 					catch (IOException e) {
 						throw new UncheckedIOException(e);

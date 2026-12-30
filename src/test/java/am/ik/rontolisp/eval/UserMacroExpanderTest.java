@@ -145,7 +145,7 @@ class UserMacroExpanderTest {
 		List<LispVal> emitted = UserMacroExpander.expand(LispReader.readAllFromString("""
 				(cl:defpackage :ume-nocl (:use))
 				(cl:in-package :ume-nocl)
-				(cl:deftype pair (x) (cl:list 'cl:cons x x))
+				(cl:deftype pair (cl:&optional x) (cl:list 'cl:cons x x))
 				(cl:defmacro m (x) `(cl:car ,x))
 				(cl:print (cl:list (m '(1)) (cl:macrolet ((n (y) `(cl:cdr ,y))) (n '(2)))))
 				(cl:print (cl:list (cl:typep 1 '(pair cl:integer)) (cl:macro-function 'm)))
@@ -509,6 +509,30 @@ class UserMacroExpanderTest {
 			.startsWith("(FLET ((H (X) (LIST '* 5 X))) (PROGN (%SET-MACRO-FUNCTION 'NESTED #'(LAMBDA (");
 		assertThat(expand("(flet ((h (x) (list 'list x))) (define-compiler-macro f (x) (h x))) (print (f 1))"))
 			.isEqualTo("(PRINT (LIST 1))");
+		// A name the running program binds hides a constant bound further out, from a
+		// type's expander too, whose type the compilers then do not know.
+		for (String binder : List.of("(defun f (n) %s)", "(defmethod f :after ((n integer)) %s)",
+				"(defgeneric f (m) (:method (n) %s))", "(flet ((f (n) %s)) 1)", "(labels ((f (&key n) %s)) 1)",
+				"(dolist (n '(5)) %s)", "(do ((n 5 (1+ n))) (nil) %s)", "(loop for (m n) in '((4 5)) do %s)",
+				"(multiple-value-bind (m n) (f) %s)", "(handler-case (f) (error (n) %s))",
+				"(with-output-to-string (n) %s)")) {
+			String around = "(let ((n 3)) " + binder + ")";
+			assertThatThrownBy(() -> expand(around.formatted("(defmacro nested (x) (list '* n x))") + "(nested 5)"),
+					"%s", binder)
+				.hasMessageContaining("N is unbound");
+			assertThat(expand(around.formatted("(deftype upto () (list 'integer 0 n))"))).as(binder)
+				.doesNotContain("'(INTEGER 0 ");
+		}
+		assertThat(expand("(let ((n 3)) (dolist (m (list n)) (deftype upto () (list 'integer 0 n))))"))
+			.endsWith("(DEFTYPE UPTO NIL '(INTEGER 0 3))");
+		// So is one that holds an object no literal spells, bare and over arguments.
+		for (String around : List.of("%s", "(let () %s)")) {
+			assertThat(expand(around.formatted("(deftype has (&optional (n 3)) (list 'member n #'car))")
+					+ around.formatted("(deftype one () (list 'member #'car))")
+					+ "(print (list (typep 3 'has) (typep 4 '(has 4)) (typep 5 'one)))"))
+				.as(around)
+				.doesNotContain("#<");
+		}
 		// One a macro of the program built is defined where the walk meets it, over the
 		// definition the program had; one it only moved keeps the let around it.
 		assertThat(expand("""

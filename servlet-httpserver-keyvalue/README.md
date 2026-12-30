@@ -4,7 +4,9 @@ The sessions of [`servlet-httpserver`](../servlet-httpserver) in a key-value sto
 `wasi:keyvalue/store@0.2.0-draft2`. On the class path, or on the source path of a program
 rontolisp compiles, it is the `SessionStore` the server finds
 (`META-INF/services/am.ik.servlet.httpserver.SessionStore`), with no code of the
-application's.
+application's. It is `am.ik.servlet:servlet-httpserver-keyvalue` on Maven Central
+([versions](https://central.sonatype.com/artifact/am.ik.servlet/servlet-httpserver-keyvalue))
+and brings the server with it.
 
 - The store is [`rontolisp-java-wasi-keyvalue`](../rontolisp-java-wasi-keyvalue)'s
   `KeyValueStore`: in a WebAssembly component rontolisp compiles the host's, and in a
@@ -22,7 +24,8 @@ application's.
 - The package is `@NullMarked` (JSpecify), as the server's; the annotations are a `provided`
   dependency, which nothing needs where the classes run.
 
-The manual's page is [A Servlet application](../doc/en/java/servlet.md#sessions-in-wasikeyvalue);
+The manual's page is
+[A Servlet application](https://making.github.io/rontolisp/docs/en/java/servlet.html#sessions-in-wasikeyvalue);
 the examples are [`examples/java/guestbook/`](../examples/java/guestbook) and
 [`examples/java/hello-session/`](../examples/java/hello-session), a Cloudflare Worker as
 [`examples/cloudflare-workers/hello-session-one-source/`](../examples/cloudflare-workers/hello-session-one-source).
