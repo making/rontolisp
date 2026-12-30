@@ -75,6 +75,12 @@ class WasmFrameEndsTest {
 						"local.get 0, if, i32.const 1, local.set 1, local.get 1, call 0, i32.const 3, i32.add, return, end, "
 								+ "i32.const 2, local.set 1, local.get 1, call 0, i32.const 3, i32.add, end",
 						"local.get 0, if i32, i32.const 1, else, i32.const 2, end, call 0, i32.const 3, i32.add, end"),
+				Arguments.of("what arms in a row end in, more of it the last ones", ENDS,
+						"local.get 0, if, i32.const 1, call 0, i32.const 3, i32.add, return, end, local.get 1, if, "
+								+ "i32.const 2, i32.const 9, i32.add, call 0, call 0, i32.const 3, i32.add, return, end, "
+								+ "i32.const 5, i32.const 9, i32.add, call 0, call 0, i32.const 3, i32.add, end",
+						"local.get 0, if i32, i32.const 1, else, local.get 1, if i32, i32.const 2, else, i32.const 5, end, "
+								+ "i32.const 9, i32.add, call 0, end, call 0, i32.const 3, i32.add, end"),
 				Arguments.of("a value dropped behind a frame", ENDS,
 						"block i32, local.get 0, if, i32.const 1, br 1, end, i32.const 0, call 0, local.tee 1, end, drop, "
 								+ "loop i32, local.get 1, br_if 0, i32.const 2, end, drop, local.get 1, end",
@@ -108,8 +114,8 @@ class WasmFrameEndsTest {
 				Arguments.of("ifs that leave with the same constant", ENDS,
 						"local.get 0, call 0, if, i32.const 7, return, end, local.get 1, call 0, if, i32.const 7, return, end, "
 								+ "local.get 1, call 0, local.set 1, i32.const 7, end",
-						"local.get 0, call 0, if, else, i32.const 7, local.get 1, call 0, br_if 1, drop, "
-								+ "local.get 1, call 0, drop, end, i32.const 7, end"),
+						"local.get 0, call 0, if, else, local.get 1, call 0, br_if 0, local.get 1, call 0, drop, end, "
+								+ "i32.const 7, end"),
 				Arguments.of("a loop a br_if of the negation leaves", ENDS,
 						"block, loop, local.get 0, i32.eqz, br_if 1, local.get 0, call 0, local.set 0, br 0, end, end, "
 								+ "local.get 1, end",

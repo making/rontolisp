@@ -720,8 +720,11 @@ public final class WasmFrameEnds {
 
 		// --- arms that end the same ------------------------------------------------
 
+		// The last first: of tests in a row the last ones' arms often end in more than
+		// all of them do, and what the first took would stand behind another frame than
+		// the one the next leave.
 		private void tails(Frame frame, List<Node> nodes) {
-			for (int i = 0; i < nodes.size(); i++) {
+			for (int i = nodes.size() - 1; i >= 0; i--) {
 				Frame test = nodes.get(i).frame;
 				if (test == null) {
 					continue;
@@ -740,7 +743,6 @@ public final class WasmFrameEnds {
 						if (test.body.isEmpty() && other.isEmpty()) {
 							nodes.set(i, Node.of(Instruction.DROP, -1));
 						}
-						i += moved.size();
 						this.changed = true;
 					}
 				}

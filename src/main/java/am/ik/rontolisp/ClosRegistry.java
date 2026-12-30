@@ -2923,6 +2923,9 @@ public final class ClosRegistry {
 	/** See {@link #listsSignalledInitargs()}. */
 	private boolean listsSignalledInitargs = true;
 
+	/** See {@link #namesSignalledType()}. */
+	private boolean namesSignalledType = true;
+
 	private Set<String> runtimeSignalOperators = Set.of();
 
 	private Set<String> renderedSignalOperators = Set.of();
@@ -4374,6 +4377,23 @@ public final class ClosRegistry {
 	 */
 	public void setListsSignalledInitargs(boolean lists) {
 		this.listsSignalledInitargs = lists;
+	}
+
+	/**
+	 * As {@link #listsSignalledInitargs()}, of the type of a condition signalled as it
+	 * is, whose class reports nothing: such a signal hands {@code %signal-text} nil.
+	 * @return whether {@code %signal-text} names the type
+	 */
+	public boolean namesSignalledType() {
+		return this.namesSignalledType;
+	}
+
+	/**
+	 * Records what {@link #namesSignalledType()} answers.
+	 * @param names whether {@code %signal-text} names the type
+	 */
+	public void setNamesSignalledType(boolean names) {
+		this.namesSignalledType = names;
 	}
 
 	private String textWriter = LispNames.WRITE_STRING;

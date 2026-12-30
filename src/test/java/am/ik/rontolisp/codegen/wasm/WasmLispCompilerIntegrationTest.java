@@ -23420,7 +23420,12 @@ class WasmLispCompilerIntegrationTest {
 				List.of("(defun uc-f (x) (if x (error 'simple-error :format-control x) (error 'simple-error)))"
 						+ " (uc-f '(1 2))", "#<SIMPLE-ERROR :FORMAT-CONTROL (1 2) :FORMAT-ARGUMENTS NIL>"),
 				List.of("(define-condition uc-plain (error) ()) (error (identity (make-condition 'uc-plain)))",
-						"Condition of type UC-PLAIN was signalled."));
+						"Condition of type UC-PLAIN was signalled."),
+				List.of("(define-condition uc-plain (error) ()) (handler-case (error 'uc-plain) (error (e) (error e)))",
+						"Condition of type UC-PLAIN was signalled."),
+				// No report reads the control of a class without the arguments' slot.
+				List.of("(define-condition uc-text (error) ((format-control :initarg :format-control)))"
+						+ " (error 'uc-text :format-control \"only ~a\")", "only ~a"));
 	}
 
 	@ParameterizedTest
@@ -23428,8 +23433,9 @@ class WasmLispCompilerIntegrationTest {
 	void ehUncaughtReportlessConditionReportsTheSignalSiteText(List<String> signalAndText) throws Exception {
 		// No report of its own or inherited: the renderer answers nil, so the text is
 		// the one only the signal site can build -- the initargs as written, or the
-		// condition where it passed a format-control -- and the payload cdr carries it.
-		// The interpreter and the JVM backend print the same line.
+		// condition where it passed a format-control -- and the payload cdr carries it;
+		// a condition signalled as it is has its type for one, and the cdr nothing. The
+		// interpreter and the JVM backend print the same line.
 		assertThat(compileAndRunExpectTrap(
 				"(print (handler-case (error \"caught\") (error (e) :ok)))\n" + signalAndText.get(0)))
 			.contains("Unhandled condition: " + signalAndText.get(1) + "\n");
