@@ -1,0 +1,9 @@
+package page:dom;
+
+/// The DOM calls the page answers.
+interface env {
+    js-log: func(message: string);
+    js-set-text: func(element-id: string, text: string);
+    js-append-text: func(element-id: string, text: string);
+    js-set-badge-color: func(element-id: string, color: string);
+}
