@@ -477,6 +477,13 @@ $ mvn test
   テストのコンパイルに使う各依存の sources jar（JUnit Jupiter のものを含む）の順です。
   sources jar のない依存は警告になります。
 - `.wasm` は `/tmp` をプリオープンして実行します。`@TempDir` はそこに作られます。
+- テストに Spring の TestContext フレームワーク（`spring-test`。`spring-boot-starter-test` に
+  含まれます）を使うプロジェクトでは、最初に Spring の AOT エンジンが、テストクラスの求める
+  アプリケーションコンテキストを生成します。ネイティブイメージのテストのための処理と同じもので、
+  テストのクラスパスを持つ別の JVM で動きます。生成物は `target/rontolisp/test/spring-aot` に
+  置かれ、ソースパスではプロジェクトのソースより前に入ります。このための execution は要りません。
+  ビルドに `spring-boot-maven-plugin` の `process-test-aot` の execution があれば、代わりにその
+  ゴールの生成物を読みます（[Spring Boot のテスト](../java/testing.md#spring-boot-tests)）。
 
 ## パラメータ
 

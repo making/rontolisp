@@ -270,11 +270,8 @@ public final class TestRuns {
 			if (backend == Backend.COMPONENT) {
 				command.add("--component");
 			}
-			// a module reaches the directory a @TempDir is made in where it is preopened
 			artifact = backend == Backend.JVM ? List.of(java, "-cp", output.toString(), CLASS_NAME)
-					: Files.isDirectory(Path.of("/tmp"))
-							? List.of("wasmtime", "run", "--dir", "/tmp::/tmp", compiled.toString())
-							: List.of("wasmtime", "run", compiled.toString());
+					: wasmtime(backend, compiled);
 		}
 		Ended ended = compiled == null ? ran("reading and running the tests", command, problem, summary)
 				: compiled(command, compiled, problem, summary);
@@ -288,6 +285,23 @@ public final class TestRuns {
 				? (ended.errors().isEmpty() ? "it exited " + ended.status() : String.join("\n", ended.errors()))
 				: "failed: " + String.join(", ", ended.problems());
 		return "rontolisp test on " + backend + ": " + what;
+	}
+
+	/**
+	 * What runs a compiled module: the directory a {@code @TempDir} is made in is
+	 * preopened, and a component is given the {@code wasi:http} that one whose tests send
+	 * requests imports.
+	 */
+	private static List<String> wasmtime(Backend backend, Path compiled) {
+		List<String> command = new ArrayList<>(List.of("wasmtime", "run"));
+		if (backend == Backend.COMPONENT) {
+			command.addAll(List.of("-S", "http=y"));
+		}
+		if (Files.isDirectory(Path.of("/tmp"))) {
+			command.addAll(List.of("--dir", "/tmp::/tmp"));
+		}
+		command.add(compiled.toString());
+		return command;
 	}
 
 	/** What a process said and how it ended. */

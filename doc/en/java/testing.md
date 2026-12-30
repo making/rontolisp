@@ -257,6 +257,33 @@ checked right after the test, before every `AfterTestExecutionCallback`; an
 store closes take one line each; where a resource kept for the whole run (in the root
 context's store) cannot be closed, the run ends with that exception.
 
+## Spring Boot tests
+
+A Spring Boot application's tests run as they are written, Spring's TestContext framework
+compiled from its sources jars with the application's:
+
+| Test | |
+| --- | --- |
+| `@SpringBootTest(webEnvironment = RANDOM_PORT)` | The server asked by `RestTestClient` (`@AutoConfigureRestTestClient`) or `TestRestTemplate`; on WebAssembly inside the program ([above](#on-the-four-backends)) |
+| `@SpringBootTest`, its mock environment | `MockMvc` (`@AutoConfigureMockMvc`), `jsonPath` and `content().json(..)` among its matchers, and `RestTestClient` |
+| `@SpringBootTest(webEnvironment = NONE)` | The beans |
+| `@WebMvcTest` | The controllers alone, as in the mock environment |
+| `@TestBean` | A bean of the context replaced by one the test makes |
+| `MockMvcTester` | With the project's own AssertJ: `--assertj-from-source-path`, the Maven plugin's `-Drontolisp.assertjFromSourcePath=true` |
+| `@MockitoBean`, `@Mock`, Mockito | Refused by name: Mockito makes the class of a mock while the tests run, which a compiled program cannot. A class the test declares, put in the context by `@TestBean`, takes its place |
+
+A compiled program scans no class path and makes no class, so the contexts are the ones
+Spring's AOT engine generates from the test classes, as for the tests of a native image. The
+Maven plugin's [`test`](../compiling/maven-plugin.md#junit-jupiter-tests-srctestjava) goal runs
+the engine itself. On the command line, `process-test-aot` of `spring-boot-maven-plugin` runs it,
+and `target/test-classes` and the sources it generated (`target/spring-aot/test/sources`) come
+first on the source path.
+
+[`examples/java/spring-boot-test`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-test)
+is a project with such tests. A run compiles Spring with the application: one or two minutes on
+the interpreter, about six minutes and 10 GB of memory for a component, which then runs in
+seconds.
+
 ## What there is of AssertJ
 
 `org.assertj.core.api.Assertions` has `assertThat` of the kinds below, `assertThatThrownBy`,
@@ -407,8 +434,8 @@ Where it differs from AssertJ:
 ## What is not there
 
 An annotation of JUnit's that a run does not run, an element of one that it does not read,
-and a class or a check of AssertJ that the subset lacks are refused by name when the file is
-compiled, never skipped:
+a class or a check of AssertJ that the subset lacks, and Mockito are refused by name when the
+file is compiled, never skipped:
 
 ```console
 $ rontolisp test --java-source-dep org.junit.jupiter:junit-jupiter-api:6.0.3 \
