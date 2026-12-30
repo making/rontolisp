@@ -2014,6 +2014,10 @@ same condition with the same text** (wasm-GC: in EH mode).
   function per module (`WasmQuoteCompiler.emitTypeErrorCall`, the type built there), a site ~12 B.
   Outside EH mode the arm stays `(error "STRING expects a string designator")` and the module its
   bytes.
+  Not made (2026-12-30): every call that answers a string taken as it is (`string-downcase`,
+  `symbol-name`, `princ-to-string`, `(format nil ...)`). hello-clack, hello-ningle, httpbin and
+  spring-di keep their bytes; of 159 ci-spec programs the 8 that are smaller, 249 to 415 B, carry the
+  run-time evaluator, 352 to 697 KB, and one is 2 B larger.
 - **`progv`**: `LispMacroExpander.progvChecks` walks both lists ahead of the bind loop (the
   shared `%progv-bind` and the inline one); interpreter `LispEvaluator.progvListElements`, both
   forms evaluated first.
