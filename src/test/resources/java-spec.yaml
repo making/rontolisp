@@ -41737,6 +41737,11 @@ standalone:
                 shown(() -> assertThat((Object) 5).asInstanceOf(InstanceOfAssertFactories.ITERABLE));
                 shown(() -> assertThat((Object) Map.of("a", 1)).asInstanceOf(InstanceOfAssertFactories.map(String.class,
                         Integer.class)).containsEntry("a", 2));
+                StringBuilder output = new StringBuilder("John joined");
+                shown(() -> assertThat((CharSequence) output).contains("John").doesNotContain("Paul").hasSize(11)
+                    .endsWith("John"));
+                shown(() -> assertThat(output).isNotBlank().containsIgnoringCase("JOHN").contains("Paul", "joined"));
+                shown(() -> assertThat(java.util.stream.Stream.of("a", "b")).hasSize(2).containsExactly("a", "c"));
                 System.out.println(InstanceOfAssertFactories.list(String.class) + " | " + MAP);
                 shown(() -> assertThat(1.0).isCloseTo(1.2, within(0.1)));
                 shown(() -> assertThat(1.0).isCloseTo(1.1, within(0.1)));
@@ -44552,6 +44557,30 @@ standalone:
         ["a"=2]
       but the following map entries had different values:
         ["a"=1 (expected: 2)]
+      java.lang.AssertionError:
+      Expecting actual:
+        "John joined"
+      to end with:
+        "John"
+
+      java.lang.AssertionError:
+      Expecting actual:
+        "John joined"
+      to contain:
+        ["Paul", "joined"]
+      but could not find:
+        ["Paul"]
+       
+      org.opentest4j.AssertionFailedError:
+      Expecting actual:
+        ["a", "b"]
+      to contain exactly (and in same order):
+        ["a", "c"]
+      but some elements were not found:
+        ["c"]
+      and others were not expected:
+        ["b"]
+
       InstanceOfAssertFactory for java.util.List<java.lang.String> | InstanceOfAssertFactory for java.util.Map<java.lang.Object, java.lang.Object>
       java.lang.AssertionError:
       Expecting actual:
@@ -44867,7 +44896,7 @@ standalone:
       - actual and expected objects and their fields were compared field by field recursively even if they were not of the same type, this allows for example to compare a Person to a PersonDto (call strictTypeChecking(true) to change that behavior).
       - the introspection strategy used was: DefaultRecursiveComparisonIntrospectionStrategy
 
-      	at q.AssertjTest.fARecursiveFailure(AssertjTest.java:299)
+      	at q.AssertjTest.fARecursiveFailure(AssertjTest.java:304)
       Running q.FactoryTest
       before f01single() single after f01single()
       before f02stream() a b after f02stream()
@@ -50194,8 +50223,9 @@ standalone:
   # (`rontolisp test --assertj-from-source-path`; the Maven plugin's `assertjFromSourcePath`),
   # where every other run of tests has the subset's part of it: a run naming
   # `org.assertj:assertj-core` among its dependencies takes it from there, and opentest4j
-  # from JUnit's. What passes, what each failing check says -- a group's failures each with
-  # the line naming where it was made -- and the class of what each throws:
+  # from JUnit's; the interpreter's leg does not ask for it, the run finding that its own
+  # part lacks isASCII. What passes, what each failing check says -- a group's failures each
+  # with the line naming where it was made -- and the class of what each throws:
   # opentest4j's AssertionFailedError where AssertJ finds it by name, AssertJ's own
   # multiple failures where it finds opentest4j's.
   - name: a-project-s-own-assertj-from-its-sources-jar-says-what-it-says-under-a-jdk
@@ -50226,7 +50256,7 @@ standalone:
           @Test
           void passes() {
               assertThat(1 + 1).isEqualTo(2);
-              assertThat("abc").startsWith("a").contains("b").hasSize(3);
+              assertThat("abc").startsWith("a").contains("b").hasSize(3).isASCII();
               assertThat(List.of(1, 2, 3)).containsExactly(1, 2, 3).doesNotContain(4);
               assertThat(Map.of("k", 1)).containsEntry("k", 1);
               assertThat(Optional.of("v")).contains("v");

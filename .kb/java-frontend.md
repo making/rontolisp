@@ -4610,9 +4610,9 @@ JDK in the front end's semantics, the library and the host.
   `java.lang.AssertionError` where the JDK run (opentest4j on its class path) throws
   `org.opentest4j.AssertionFailedError`, 8 `NoSuchMethodError` (`Thread.getStackTrace()` in the
   text of a group's check), 29 another text (a stack trace's frames, the opentest4j classes).
-  **Decided**: the library's part answers `org.assertj` in a run of tests and a project's
-  AssertJ on the source path is not read for it (`JavaClasses.isPlatform`): 14x the module
-  and 5x the compile for ten checks, and fewer messages AssertJ's own.
+  **Decided**: the library's part answers `org.assertj` in a run of tests while it suffices,
+  and a project's AssertJ on the source path is not read for it (`JavaClasses.isPlatform`):
+  14x the module and 5x the compile for ten checks, and fewer messages AssertJ's own.
 - **A project's own AssertJ, as its choice: measured** (AssertJ 3.27.7, JUnit 6.0.3, JDK 25,
   2026-11-29; pinned by the `tests:` case
   `a-project-s-own-assertj-from-its-sources-jar-says-what-it-says-under-a-jdk`, four backends
@@ -4625,6 +4625,16 @@ JDK in the front end's semantics, the library and the host.
   library-origin class). Not "AssertJ on the source path": the plugin puts every test
   dependency's sources jar there. A case naming `org.assertj:assertj-core` in
   `dependencies:` runs so (`Standalone.ownAssertj`).
+  - **A run falls back to it by itself** (2026-12-31, `JavaLowering.lowered`; the case's
+    interpreter leg, `JavaSpecE2eTest.whatThePartOfAssertjLacksIsReadFromTheProgramsOwn`): where
+    what the library's part lacks is refused and AssertJ's sources are on the source path, the
+    lowering starts over against the program's own and says so in a note. A static import and a name
+    under one on demand carry no class to blame, so there the program's own files are asked for the
+    name (`JavaClasses.ownDeclares`, `missingName`): `Assertions.*` is how most tests name it. A
+    library's statement naming such a member, a warning and a throw elsewhere, counts where the
+    program's own code calls the method it is in (`directlyReached`): Spring's `JsonContentAssert`
+    and `MvcTestResultAssert` extend AssertJ's classes, and a run failing where it runs would be
+    worse than a longer one. A project never asks for it, and pays one more reading of its sources.
   - **What decides a failure's class, asked of AssertJ under a JDK** (`probes/jdk/`: a
     loader printing what `Class.forName` asks, AssertJ's public `ConstructorInvoker` and
     `AssertionErrorCreator` given a logging invoker and a watched `MultipleFailuresError`):
@@ -4661,11 +4671,10 @@ JDK in the front end's semantics, the library and the host.
     `Throwable`'s): -36,017 B (2%), for a flow of a local holding `forName`'s result.
   - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
     `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; soft
-    assertions: `new SoftAssertions()` throws `ExceptionInInitializerError` where it runs
-    (Byte Buddy's class file version of the running VM: `Java version property is not set`,
-    `System.getProperty` answering `null`; 2026-12-01), and Byte Buddy could not make a class
-    where the program runs anyway (it was refused at compile time until the inference read a
-    bound on the type called on, 2026-11-29). A `Date` is written and compared as on a JDK
+    assertions: `new SoftAssertions()` throws `NoClassDefFoundError` where it runs, of the class
+    `SoftProxies`, and the warning says why: Byte Buddy, which could make no class where the
+    program runs, is read from no source path in a run with the program's own AssertJ
+    (`JavaClasses.isPlatform`, 2026-12-31). A `Date` is written and compared as on a JDK
     (AssertJ's `DateUtil` through `SimpleDateFormat`, 2026-12-25). `JavaTests`' code for the soft extension and
     `JavaLowering.softCheck` are written for the library's part (the extension with the
     program's own AssertJ: not measured).

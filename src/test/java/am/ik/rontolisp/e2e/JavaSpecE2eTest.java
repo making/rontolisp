@@ -308,8 +308,10 @@ class JavaSpecE2eTest {
 		SourceStandards standards(String leg) throws IOException {
 			SourceStandards standards = SourceStandards.DEFAULT.withJavaSourcePath(sourcePath(leg))
 				.withJavaParameters(named());
-			return this.tests == null ? standards
-					: standards.withJavaTests(this.file, testFiles(leg)).withJavaOwnAssertj(ownAssertj());
+			// The interpreter's leg does not ask for the AssertJ of the dependencies: a
+			// run that needs it reads it by itself.
+			return this.tests == null ? standards : standards.withJavaTests(this.file, testFiles(leg))
+				.withJavaOwnAssertj(ownAssertj() && !leg.endsWith("-INTERPRETER"));
 		}
 
 		/** Whether its parameters keep their names. */
@@ -771,7 +773,12 @@ class JavaSpecE2eTest {
 	 * where it is declared, as is a source naming a factory method JUnit does not find.
 	 */
 	@TestFactory
-	Stream<DynamicNode> whatARunOfTestsDoesNotRunIsRefusedByName() {
+	Stream<DynamicNode> whatARunOfTestsDoesNotRunIsRefusedByName() throws IOException {
+		// a library whose annotation has Mockito make a mock, as Spring's @MockitoBean
+		// has
+		String library = "java-spec-refused-library";
+		write(library, "lib/Faked.java", "package lib; import org.mockito.Answers; public @interface Faked { "
+				+ "Answers answers() default Answers.RETURNS_DEFAULTS; }");
 		String[][] refusals = {
 				{ "import java.nio.file.Path; import org.junit.jupiter.api.Test; import org.junit.jupiter.api.io.*; "
 						+ "class T { @TempDir(factory = F.class) Path dir; @Test void t() { } } "
@@ -824,10 +831,24 @@ class JavaSpecE2eTest {
 						+ "@Test void t() { mock(Runnable.class); } }", "org.mockito", "the class org.mockito.Mockito",
 						" is not supported by the experimental Java subset yet: Mockito makes the class of a mock while "
 								+ "the tests run, which a compiled program cannot" },
+				{ "import net.bytebuddy.ByteBuddy; import org.junit.jupiter.api.Test; class T { @Test void t() { "
+						+ "new ByteBuddy(); } }", "ByteBuddy()", "the class net.bytebuddy.ByteBuddy",
+						" is not supported by the experimental Java subset yet: Byte Buddy makes a class while the "
+								+ "tests run, which a compiled program cannot" },
+				{ "import static org.assertj.core.util.Lists.list; import org.junit.jupiter.api.Test; class T { "
+						+ "@Test void t() { list(1); } }", "org.assertj", "the class org.assertj.core.util.Lists",
+						" is not supported by the experimental Java subset yet: a run reads the program's own AssertJ "
+								+ "where its sources jar is on the source path (--java-source-dep "
+								+ "org.assertj:assertj-core:VERSION)" },
+				{ "import lib.Faked; import org.junit.jupiter.api.Test; class T { @Faked Runnable task; @Test void t() "
+						+ "{ } }", "@Faked", "the annotation lib.Faked",
+						" is not supported by the experimental Java subset yet: Mockito makes the class of a mock while "
+								+ "the tests run, which a compiled program cannot" },
 				{ "import org.assertj.core.api.*; import org.junit.jupiter.api.Test; class T { @Test void t() { "
 						+ "Assertions.assertThat(\"a\").isASCII(); } }", "isASCII", "AbstractStringAssert.isASCII()",
-						" is not supported by the experimental Java subset yet: --assertj-from-source-path, the Maven "
-								+ "plugin's assertjFromSourcePath, reads the program's own AssertJ from its sources jar" },
+						" is not supported by the experimental Java subset yet: a run reads the program's own AssertJ "
+								+ "where its sources jar is on the source path (--java-source-dep "
+								+ "org.assertj:assertj-core:VERSION)" },
 				{ "import org.junit.jupiter.api.*; import org.junit.jupiter.api.extension.*; @ExtendWith(X.class) "
 						+ "class T { @Test void t(TestReporter r) { } } class X implements Extension { }", "r)",
 						"a TestReporter parameter" },
@@ -845,26 +866,73 @@ class JavaSpecE2eTest {
 						"shared", "an @InjectSoftAssertions field that is static" } };
 		List<DynamicNode> legs = new ArrayList<>();
 		for (String[] refusal : refusals) {
-			legs.add(dynamicTest(refusal[2], () -> {
-				SourceStandards standards = SourceStandards.DEFAULT.withJavaSourcePath(junitSources())
-					.withJavaTests("T.java");
-				LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
-				assertThat(CliStack.callWithin("java-spec-refused-test", () -> {
-					try {
-						SourceLanguage.JAVA.read(refusal[0], Features.INTERPRETER, "T.java", standards,
-								evaluator.sourceLoader());
-						return "lowered";
-					}
-					catch (LispReadException ex) {
-						return ex.getMessage();
-					}
-				}, Duration.ofSeconds(PROCESS_SECONDS))).as("%s", refusal[0])
-					.contains(
-							"T.java:1:" + (refusal[0].indexOf(refusal[1]) + 1) + ": " + refusal[2] + (refusal.length > 3
-									? refusal[3] : " is not supported by the experimental Java subset yet"));
-			}));
+			legs.add(dynamicTest(refusal[2],
+					// the program's own AssertJ is what names Byte Buddy
+					() -> assertThat(loweredTests(refusal[0], library, refusal[0].startsWith("import net.bytebuddy.")))
+						.as("%s", refusal[0])
+						.isEqualTo("T.java:1:" + (refusal[0].indexOf(refusal[1]) + 1) + ": " + refusal[2]
+								+ (refusal.length > 3 ? refusal[3]
+										: " is not supported by the experimental Java subset yet"))));
 		}
 		return legs.stream();
+	}
+
+	/**
+	 * However a file of tests names what the library's part of AssertJ lacks, the run
+	 * reads the program's own, here one of nothing else.
+	 */
+	@TestFactory
+	Stream<DynamicNode> whatThePartOfAssertjLacksIsReadFromTheProgramsOwn() throws IOException {
+		String own = "java-spec-own-assertj";
+		String in = "package org.assertj.core.api; public ";
+		write(own, "org/assertj/core/api/Assertions.java",
+				in + "class Assertions implements InstanceOfAssertFactories {"
+						+ " public static void own(int i) { } public static void within(Object value) { } }");
+		write(own, "org/assertj/core/api/InstanceOfAssertFactories.java",
+				in + "interface InstanceOfAssertFactories { String OWN = \"own\"; }");
+		write(own, "org/assertj/core/api/AbstractAssert.java",
+				in + "class AbstractAssert<S, A> { protected void own() { } }");
+		write(own, "org/assertj/core/api/Own.java", in + "class Own { public static void call() { } }");
+		String[][] rows = { { "import static org.assertj.core.api.Own.call;", "call();" },
+				{ "import static org.assertj.core.api.Own.*;", "call();" },
+				{ "import org.assertj.core.api.*;", "Own.call();" }, { "import org.assertj.core.api.*;", "Own own;" },
+				{ "import static org.assertj.core.api.Assertions.own;", "own(1);" },
+				{ "import static org.assertj.core.api.Assertions.*;", "own(1);" },
+				{ "import static org.assertj.core.api.Assertions.*;", "String own = OWN;" },
+				{ "import static org.assertj.core.api.Assertions.OWN;", "String own = OWN;" },
+				{ "import org.assertj.core.api.*;", "String own = InstanceOfAssertFactories.OWN;" },
+				{ "import org.assertj.core.api.*;", "Assertions.within(new Object());" },
+				{ "import org.assertj.core.api.*;",
+						"class A extends AbstractAssert<A, String> { void check() { own(); } }" },
+				{ "import static org.assertj.core.api.Assertions.*;", "owm(1);",
+						"cannot find symbol: method owm(int)" } };
+		return Stream.of(rows)
+			.map(row -> dynamicTest(row[0] + " " + row[1], () -> assertThat(loweredTests(
+					row[0] + " import org.junit.jupiter.api.Test; class T { @Test void t() { " + row[1] + " } }", own,
+					false))
+				.endsWith(row.length > 2 ? row[2] : "lowered")));
+	}
+
+	/**
+	 * What lowering a file of tests says, against the sources of JUnit and a directory of
+	 * the spec's: {@code lowered}, or why not.
+	 */
+	private String loweredTests(String source, String library, boolean ownAssertj) throws Exception {
+		List<String> sourcePath = new ArrayList<>(junitSources());
+		sourcePath.add(workDir.resolve(library).toString());
+		SourceStandards standards = SourceStandards.DEFAULT.withJavaSourcePath(sourcePath)
+			.withJavaTests("T.java")
+			.withJavaOwnAssertj(ownAssertj);
+		LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
+		return CliStack.callWithin("java-spec-lowered-tests", () -> {
+			try {
+				SourceLanguage.JAVA.read(source, Features.INTERPRETER, "T.java", standards, evaluator.sourceLoader());
+				return "lowered";
+			}
+			catch (LispReadException ex) {
+				return String.valueOf(ex.getMessage());
+			}
+		}, Duration.ofSeconds(PROCESS_SECONDS)).orElseThrow();
 	}
 
 	/**

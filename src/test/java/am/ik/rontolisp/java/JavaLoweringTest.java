@@ -2249,7 +2249,7 @@ class JavaLoweringTest {
 		// public member of the running JDK's class of the name is asked, by reflection,
 		// which checked exceptions it throws, and the member a call of it reaches here
 		// has to declare the same.
-		JavaClasses table = new JavaClasses(JavaIntrinsics.LIBRARY, JavaFiles.NONE, null, "", JavaTypes::new);
+		JavaClasses table = new JavaClasses(JavaIntrinsics.LIBRARY, JavaFiles.NONE, null, "", false, JavaTypes::new);
 		List<String> names = new ArrayList<>(List.of("java.lang.Object", "java.lang.String", "java.lang.StringBuilder",
 				"java.lang.StringBuffer", "java.lang.Math", "java.lang.StrictMath", "java.lang.Number",
 				"java.lang.Integer", "java.lang.Long", "java.lang.Double", "java.lang.Float", "java.lang.Byte",
