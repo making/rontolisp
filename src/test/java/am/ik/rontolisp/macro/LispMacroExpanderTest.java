@@ -1416,11 +1416,12 @@ class LispMacroExpanderTest {
 		return printed;
 	}
 
-	/** What {@code %signal-text} has for a value that is neither a string nor nil. */
+	/** What {@code %signal-text} prints of what is neither a string nor nil. */
 	private static String signalTextArm(SignalMessages messages, String source) {
 		return expandedSignal(messages, source).stream()
 			.filter(form -> form.startsWith("(DEFUN " + LispNames.SIGNAL_TEXT_INTERNAL))
-			.map(form -> form.contains("%PRIN1-PIECE") ? "list" : form.contains("CONSP") ? "type" : "none")
+			.map(form -> List.of("none", "list", "condition", "both")
+				.get((form.contains("%PRIN1-PIECE") ? 1 : 0) + (form.contains("%PRINC-PIECE") ? 2 : 0)))
 			.collect(java.util.stream.Collectors.joining());
 	}
 
@@ -1446,16 +1447,18 @@ class LispMacroExpanderTest {
 		String control = "(define-condition q (error) ((format-control :initarg :format-control))) (defvar *v* 1) ";
 		Map<String, String> arms = new java.util.LinkedHashMap<>();
 		arms.put("(error 'simple-error :format-control \"boom\")", "none");
-		arms.put("(error 'simple-error :format-control (format nil \"~a\" 1))", "none");
+		arms.put("(error 'simple-error :format-control (if (car nil) \"boom\" (format nil \"~a\" 1)))", "none");
 		arms.put("(error 'unbound-slot :name 'x)", "none");
+		arms.put("(error 'simple-error :format-control nil)", "condition");
 		arms.put(control + "(error (make-condition 'q :format-control \"boom\"))", "none");
-		arms.put(control + "(error 'q :format-control *v*)", "type");
-		arms.put(control + "(error (make-condition 'q :format-control *v*))", "type");
+		arms.put(control + "(error 'q :format-control *v*)", "condition");
+		arms.put(control + "(error (make-condition 'q :format-control *v*))", "condition");
 		// A class without the slot reports what it was passed, a control or not.
 		arms.put(q + "(error 'q :format-control \"boom\")", "list");
 		arms.put(q + "(define-condition r (error) () (:report (lambda (c s) (error 'q :n c)))) (error 'r)", "list");
 		// A computed datum names a class the program quotes, and a datum may name none.
 		arms.put(q + "(error (if *q* 'q nil) :n 1)", "list");
+		arms.put(control + "(error (if *v* 'q nil) :format-control \"boom\")", "both");
 		arms.put("(define-condition q (error) () (:report \"r\")) (defvar *q* 1) (error (if *q* 'q nil))", "none");
 		arms.put("(error 'integer)", "list");
 		arms.forEach((source, arm) -> assertThat(signalTextArm(SignalMessages.ERRORS_RENDERED, source)).as(source)

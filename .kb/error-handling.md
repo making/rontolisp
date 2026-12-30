@@ -451,14 +451,26 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
 - **The failing report** is text: `Unhandled condition: #<error printing a C: <what failed>>`, SBCL's
   words, on all four. `%signal-text` holds one `handler-case`; a raw failure's classes stay in its
   narrowing (`withRawFailures`). `princ` of the same condition still signals, as on SBCL.
-- **`%signal-text` has the arm its sites need** (`LispMacroExpander.signalFallbackArm`, over the
-  program and the reports): `Condition (C :A 1) was signalled.`, which takes the printer, where one
-  hands it the `(type initarg ...)` list -- a class that reports nothing, with no `:format-control`
-  a slot of its takes; an unknown class; a generated dispatch over such classes; a datum that may be
-  no condition's (`signalCanSignalTypeError`); `--dynamic`. `Condition of type C was signalled.`
-  where a written `:format-control` may be no string, whose value is the fallback. Neither
-  otherwise. A made condition counts for its control: a `reader-error` takes over that of the
-  `simple-error` signalled under its read.
+- **`%signal-text` has the arms its sites need** (`LispMacroExpander.signalFallbacks`, over the
+  program and the reports), none where none does, both under `--dynamic`:
+  - `Condition (C :A 1) was signalled.`, which takes the printer, where one hands it the
+    `(type initarg ...)` list: a class that reports nothing, with no `:format-control` a slot of its
+    takes; an unknown class; a generated dispatch over such classes; a datum that may be no
+    condition's (`signalCanSignalTypeError`).
+  - The condition as `princ` prints it, `#<SIMPLE-ERROR :FORMAT-CONTROL 42 :FORMAT-ARGUMENTS NIL>`,
+    where a written `:format-control` may be neither a string nor a function (`isKnownControl`), nil
+    being neither. The site hands over the condition, never such a control: the wasm pad traps on
+    what is no string, and a list reads as initargs. `warn` writes the same text; a held condition,
+    `(error c)`, keeps `Condition of type C was signalled.`. SBCL 2.2.9 prints
+    `#<error printing a SIMPLE-ERROR: ...>`, and signals out of the `warn`. A made condition counts
+    for its control: a `reader-error` takes over that of the `simple-error` signalled under its
+    read, and does not count itself.
+
+    Measured 2026-12-30 at `--optimize` (raw / gzip -9): an uncaught 42 beside a `handler-case`
+    88,317 / 36,021 -> 88,204 / 35,919, a control the compile does not know having the printer in the
+    module already (`declineRenderer`); a literal nil, which has not, 8,720 / 5,130 -> 12,152 / 6,164.
+    Of the 467 ci-spec programs that spell a condition's operator 442 keep their bytes, 24 with an
+    unknown control are 5 to 181 B smaller, and that nil alone is larger.
 - **A site the scan did not find hands over no list**: where it found none,
   `ClosRegistry.listsSignalledInitargs` is false and a site renders the list itself.
 - Measured 2026-12-28 (raw / gzip -9, the last five at `--optimize=size`), with the shake's change
@@ -488,7 +500,8 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   - `warn` renders at its write, as SBCL does.
   - The object arm `(error c)` still evaluates its fallback at the site.
 - Pinned: ci-spec `a-signal-renders-no-report`, `standalone:` `uncaught-failing-report-is-the-report`,
-  `uncaught-initargs-past-the-handler-bind-handlers`; `JvmClassSplitterTest`,
+  `uncaught-control-that-is-no-control-report`, `uncaught-initargs-past-the-handler-bind-handlers`;
+  `ComputedConditionTypeReportFixture`, `JvmClassSplitterTest`,
   `JvmLispCompilerTest#anUncaughtConditionReportsOneLineAndRethrowsWithoutATrace`,
   `LispMacroExpanderTest#aSignalCarriesItsTextOnlyToAReader`.
 
@@ -662,9 +675,8 @@ as `cl`'s").
 - **wasm-GC, EH MODE ONLY** (`WasmUncaughtReportCompiler`): the entry function's
   `try_table (catch $lisp-cond 0) (catch_all 1)` landing compiles
   `(%warn (%string-concat "Unhandled condition: " (if cond (%signal-text cond msg) m)))`, `m` =
-  `(if msg msg "NIL")`: `(error 'simple-error :format-control nil)` prints `NIL` on all four
-  (`standalone:` `uncaught-nil-message-report`). Then `unreachable`: the trap is the exit CLASS hosts
-  expect. **An export wrapper reports the same way where the entry does** (`Ctx.exportsReportUncaught`,
+  `(if msg msg "NIL")`. Then `unreachable`: the trap is the exit CLASS hosts expect. **An export
+  wrapper reports the same way where the entry does** (`Ctx.exportsReportUncaught`,
   `WasmUncaughtReportCompiler.emitExportEpilogue`): the line, location lines, never the reporter's
   `after`, then the trap, the re-entry guard cleared on both landings. A Rust component's panic
   prints before its trap, and the trap alone is what a host's log shows. Serve's wrappers keep the
@@ -687,7 +699,7 @@ as `cl`'s").
   (`signalTextDefun` over `signalledInitargs`, `legacySignalMessage` for `warn`,
   `expandObjectSignal`'s `typeMessage`): a change to its shape changes all four together. Chosen over
   a pad-side fallback because the typed text names the initargs AS WRITTEN, which a built instance
-  cannot reproduce. A COMPUTED type lists the plist itself, and `:format-control` is the message only
+  cannot reproduce. A COMPUTED type lists the plist itself, and `:format-control` counts only
   when the plist carries the key (`ComputedConditionTypeReportFixture`). A class that INHERITS a report
   builds no fallback (`inheritsConditionReport`).
 - `(error c)` names the class by `symbol-name` of its tag; a tag another package names is qualified

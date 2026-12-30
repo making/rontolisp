@@ -8960,7 +8960,7 @@ class JvmLispCompilerTest {
 	@Test
 	void aConditionWhoseMessageIsNoStringIsStillSignalled() throws Exception {
 		// The message of a typed signal is its uncaught report text, and a nil
-		// :format-control makes it nil: the throw site cast it and failed with a
+		// :format-control made it nil: the throw site cast it and failed with a
 		// NullPointerException, which the unkeyed channel passed off as the condition
 		// recorded before the message ran. Keyed, the failure was nobody's -- the handler
 		// saw a simple-error made of the NullPointerException's text.

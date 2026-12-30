@@ -23412,9 +23412,13 @@ class WasmLispCompilerIntegrationTest {
 				List.of("(defun uc-f (x) (error 'package-error :package x)) (uc-f \"abc\")",
 						"Condition (PACKAGE-ERROR :PACKAGE \"abc\") was signalled."),
 				List.of("(error 'simple-error)", "Condition (SIMPLE-ERROR) was signalled."),
-				// A nil format-control SUPPLIED is the message itself, printed as princ
-				// prints nil -- not the absent message the pad once rendered as nothing.
-				List.of("(error 'simple-error :format-control nil)", "NIL"),
+				// A format-control SUPPLIED that is neither a string nor a function is no
+				// report: the condition prints as princ prints it, and a list one is no
+				// list of initargs where the program has such a signal.
+				List.of("(error 'simple-error :format-control nil)",
+						"#<SIMPLE-ERROR :FORMAT-CONTROL NIL :FORMAT-ARGUMENTS NIL>"),
+				List.of("(defun uc-f (x) (if x (error 'simple-error :format-control x) (error 'simple-error)))"
+						+ " (uc-f '(1 2))", "#<SIMPLE-ERROR :FORMAT-CONTROL (1 2) :FORMAT-ARGUMENTS NIL>"),
 				List.of("(define-condition uc-plain (error) ()) (error (identity (make-condition 'uc-plain)))",
 						"Condition of type UC-PLAIN was signalled."));
 	}
@@ -23422,10 +23426,10 @@ class WasmLispCompilerIntegrationTest {
 	@ParameterizedTest
 	@MethodSource("reportlessSignals")
 	void ehUncaughtReportlessConditionReportsTheSignalSiteText(List<String> signalAndText) throws Exception {
-		// No report of its own or inherited (or a nil format-control): the renderer
-		// answers nil, so the text is the one only the signal site can build -- the
-		// initargs as written -- and the payload cdr carries it. The interpreter and the
-		// JVM backend print the same line.
+		// No report of its own or inherited: the renderer answers nil, so the text is
+		// the one only the signal site can build -- the initargs as written, or the
+		// condition where it passed a format-control -- and the payload cdr carries it.
+		// The interpreter and the JVM backend print the same line.
 		assertThat(compileAndRunExpectTrap(
 				"(print (handler-case (error \"caught\") (error (e) :ok)))\n" + signalAndText.get(0)))
 			.contains("Unhandled condition: " + signalAndText.get(1) + "\n");

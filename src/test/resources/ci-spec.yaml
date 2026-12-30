@@ -46445,15 +46445,18 @@ standalone:
     stderr: |
       Unhandled condition: Not (currently) implemented on rontolisp: UIOP/OS:CHDIR no backend can move its own working directory (the JVM reads user.dir once at startup; WASI has no chdir)
     fails: true
-  - name: uncaught-nil-message-report
+  - name: uncaught-control-that-is-no-control-report
     source: |
-      ;; A nil format-control supplied is the message itself: princ prints it NIL.
-      (print (handler-case (error "caught") (error (e) :ok)))
-      (error 'simple-error :format-control nil)
+      ;; A format control is a string or a function: with anything else as one the
+      ;; condition has no report, and prints uncaught as princ prints it caught.
+      (print (handler-case (error 'simple-error :format-control 42) (error (e) (princ-to-string e))))
+      (warn 'simple-warning :format-control nil)
+      (error 'simple-error :format-control 42 :format-arguments (list 7))
     stdout: |
-      :OK
+      "#<SIMPLE-ERROR :FORMAT-CONTROL 42 :FORMAT-ARGUMENTS NIL>"
     stderr: |
-      Unhandled condition: NIL
+      WARNING: #<SIMPLE-WARNING :FORMAT-CONTROL NIL :FORMAT-ARGUMENTS NIL>
+      Unhandled condition: #<SIMPLE-ERROR :FORMAT-CONTROL 42 :FORMAT-ARGUMENTS (7)>
     fails: true
   - name: uncaught-failing-report-is-the-report
     source: |
