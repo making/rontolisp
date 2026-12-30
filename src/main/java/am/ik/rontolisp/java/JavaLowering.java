@@ -555,9 +555,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The types of the elements of an array a call's variable arity made, by its form.
+	 * The arguments an array a call's variable arity made holds, by its form: each as it
+	 * was before the array's element type boxed it.
 	 */
-	private final Map<LispVal, List<JavaType>> spread = new IdentityHashMap<>();
+	private final Map<LispVal, List<Typed>> spread = new IdentityHashMap<>();
 
 	/** The forms reading {@code Locale.US} or {@code Locale.ENGLISH} (readsEnglish). */
 	private final Set<LispVal> englishReads = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -6971,10 +6972,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			// gave
 			return;
 		}
-		List<JavaType> types = this.spread.get(arguments.form());
-		boolean millis = types == null;
-		for (JavaType type : types == null ? List.<JavaType>of() : types) {
-			millis |= holdsMillis(type);
+		List<Typed> given = this.spread.get(arguments.form());
+		boolean millis = given == null;
+		for (Typed argument : given == null ? List.<Typed>of() : given) {
+			millis |= holdsMillis(argument.type());
 		}
 		if (millis) {
 			this.classes.formatsMillis = true;
@@ -7173,6 +7174,21 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public boolean oneThread() {
 		return this.classes.wit.boundary.oneThread();
+	}
+
+	@Override
+	public boolean walksFormats() {
+		return asked("walksFormats", () -> this.classes.formats);
+	}
+
+	@Override
+	public boolean threaded() {
+		return asked("threaded", () -> this.classes.session || this.classes.monitors);
+	}
+
+	@Override
+	public @Nullable List<Typed> spread(Typed array) {
+		return this.spread.get(array.form());
 	}
 
 	@Override
@@ -12840,6 +12856,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// nothing said of are: what the value's type is the erasure of
 		Map<TypeParameter, JavaType> bounded = uncheckedApplied ? bounded(inference, solution) : solution;
 		List<Typed> converted = new ArrayList<>();
+		List<Typed> unboxed = new ArrayList<>();
 		for (int i = 0; i < arguments.size(); i++) {
 			JavaType parameter = JavaTypes.substitute(parameterAt(chosen, i, site, spread), solution);
 			Typed argument = Objects.requireNonNull(lowered.get(i));
@@ -12850,6 +12867,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (typed.get(i) == null && !late.contains(i)) {
 				// lowered as the parameter takes it
 				converted.add(new Typed(argument.form(), parameter));
+				unboxed.add(converted.get(i));
 			}
 			else {
 				// the method sees the argument as its declared type erases, which a type
@@ -12864,11 +12882,11 @@ final class JavaLowering implements JavaEmitter.Context {
 							List.of("required: " + declared, "found:    " + argument.type()),
 							List.of(declared, argument.type()));
 				}
-				converted
-					.add(new Typed(
-							chosen.raw ? argument.form() : widened(assign(argument, parameter, arguments.get(i).pos()),
-									argument.type(), declared),
-							this.types.ground(argument.type()), argument.constant()));
+				Typed own = new Typed(argument.form(), this.types.ground(argument.type()), argument.constant());
+				converted.add(new Typed(chosen.raw ? argument.form()
+						: widened(assign(argument, parameter, arguments.get(i).pos()), argument.type(), declared),
+						own.type(), own.constant()));
+				unboxed.add(own);
 			}
 		}
 		int caret = callCaret(pos, isConstructor ? null : name);
@@ -12904,10 +12922,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				.stream()
 				.map(element -> elementStored(rest.element(), element.form()))
 				.toList();
-			List<JavaType> types = converted.subList(fixed, converted.size()).stream().map(Typed::type).toList();
-			converted = new ArrayList<>(converted.subList(0, fixed));
 			LispVal array = arrayOf(rest, elements);
-			this.spread.put(array, types);
+			this.spread.put(array, List.copyOf(unboxed.subList(fixed, unboxed.size())));
+			converted = new ArrayList<>(converted.subList(0, fixed));
 			converted.add(new Typed(array, rest));
 		}
 		// what a lambda among the arguments may throw and what a method reference among
@@ -25518,12 +25535,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.intrinsicsCalled.add(method);
 			LispVal form = intrinsicCall(method,
 					new Invocation(method.isStatic ? null : receiver, given, discard, pos));
+			LispVal placed = located(form, pos);
+			LispVal answer = through == null ? placed : call("progn", through, placed);
 			if (resolved.returnType().equals(this.stringType) && method.returnType.equals(this.stringType)
 					&& !method.answersNull) {
-				this.nonNull.add(form);
+				this.nonNull.add(answer);
 			}
-			LispVal placed = located(form, pos);
-			return answered(resolved, through == null ? placed : call("progn", through, placed));
+			return answered(resolved, answer);
 		}
 		LispVal form;
 		Integer control = JavaIntrinsics.formatControl(method.owner.name + "." + method.signature());

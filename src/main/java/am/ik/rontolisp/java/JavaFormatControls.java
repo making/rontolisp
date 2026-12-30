@@ -1,6 +1,8 @@
 package am.ik.rontolisp.java;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 
@@ -29,6 +31,21 @@ final class JavaFormatControls {
 	 * @param message its message
 	 */
 	record Refusal(String exception, String message) {
+	}
+
+	/**
+	 * A specifier of a control nothing refuses.
+	 *
+	 * @param index the number of its argument, counted from one, or {@code null}
+	 * @param flags the flags in the order of {@link #FLAGS}, {@code <} among them
+	 * @param width the width, or {@code null}
+	 * @param precision the precision, or {@code null}
+	 * @param conversion the conversion: {@code t} or {@code T} of a date and time one
+	 * @param suffix the letter of a date and time conversion, zero of any other
+	 * @param end where the text behind the specifier starts
+	 */
+	record Specifier(@Nullable Integer index, String flags, @Nullable Integer width, @Nullable Integer precision,
+			char conversion, char suffix, int end) {
 	}
 
 	/** The flags in the order a JDK names them in. */
@@ -62,12 +79,37 @@ final class JavaFormatControls {
 			if (specifier instanceof Refusal refusal) {
 				return refusal;
 			}
-			at = control.indexOf('%', (Integer) specifier);
+			at = control.indexOf('%', ((Specifier) specifier).end());
 		}
 		return null;
 	}
 
-	/** The end of the specifier at a {@code %}, or its refusal. */
+	/**
+	 * What a control is made of, in order: each text of it, a {@code String}, and each
+	 * {@link Specifier}; {@code null} for a control that is refused.
+	 * @param control the control
+	 * @return the parts, or {@code null}
+	 */
+	static @Nullable List<Object> parts(String control) {
+		List<Object> parts = new ArrayList<>();
+		int from = 0;
+		for (int at = control.indexOf('%'); at >= 0; at = control.indexOf('%', from)) {
+			if (!(specifier(control, at) instanceof Specifier specifier)) {
+				return null;
+			}
+			if (at > from) {
+				parts.add(control.substring(from, at));
+			}
+			parts.add(specifier);
+			from = specifier.end();
+		}
+		if (from < control.length()) {
+			parts.add(control.substring(from));
+		}
+		return parts;
+	}
+
+	/** The specifier at a {@code %}, or its refusal. */
 	private static Object specifier(String control, int at) {
 		int n = control.length();
 		int j = at + 1;
@@ -125,8 +167,9 @@ final class JavaFormatControls {
 		if (precision != null && precision == PAST) {
 			return new Refusal("java.util.IllegalFormatPrecisionException", Integer.toString(Integer.MIN_VALUE));
 		}
-		Refusal refusal = steps(among(written, FLAGS), index, width, precision, conversion, suffix);
-		return refusal != null ? refusal : j + 1;
+		String flags = among(written, FLAGS);
+		Refusal refusal = steps(flags, index, width, precision, conversion, suffix);
+		return refusal != null ? refusal : new Specifier(index, flags, width, precision, conversion, suffix, j + 1);
 	}
 
 	/**

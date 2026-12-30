@@ -2126,12 +2126,16 @@ public final class WasmLispCompiler implements LispCompiler {
 	// Appended after the last fixed helper so no index above shifts.
 	static final int FUNC_FIXED_DEC = FUNC_UB_READ + 1;
 
+	// _shortest_dec ((ref null eq) double, i32 places) -> (ref null eq): the
+	// %shortest-decimal primitive, the same builder's.
+	static final int FUNC_SHORTEST_DEC = FUNC_FIXED_DEC + 1;
+
 	// _as_f64 ((ref null eq) value) -> f64: the shared numeric-to-f64 coercion ladder
 	// (WasmEmitHelper.buildAsF64Body). It used to be inlined at every site that wants an
 	// unboxed operand -- ~80 bytes each, 26 copies and 43% of the code section in a
 	// five-line float program. Appended after the last fixed helper so no index above
 	// shifts.
-	static final int FUNC_AS_F64 = FUNC_FIXED_DEC + 1;
+	static final int FUNC_AS_F64 = FUNC_SHORTEST_DEC + 1;
 
 	// _arr_get ((ref null eq) header, i32 flat) -> (ref null eq) and
 	// _arr_set ((ref null eq) header, i32 flat, (ref null eq) value) -> (ref null eq):
@@ -4558,6 +4562,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// environment.lisp defun over wasi:cli/environment instead, as uiop:getenv is
 		// (.kb/time-environment-builtins.md).
 		boolean usesHostEnviron = !this.component && programUsesSymbol(program, LispNames.HOST_ENVIRON);
+		boolean usesShortestDecimal = programUsesSymbol(program, LispNames.SHORTEST_DECIMAL);
 		// The bulk character read behind read-sequence: emitted for real only where a
 		// read-sequence exists to call it. Over-emitting costs bytes and under-emitting
 		// costs speed, so neither direction can be wrong about behavior.
@@ -9772,6 +9777,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				fnDef.addFunction(TYPE_UB_READ); // _ub_read
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 3); // _fixed_dec (value, places,
 															// int-digits, plus) -> string
+				fnDef.addFunction(TYPE_BIG_SHIFT); // _shortest_dec (value, places)
 				fnDef.addFunction(TYPE_BIG_TO_F64); // _as_f64 (value) -> f64
 				fnDef.addFunction(TYPE_BIG_SHIFT); // _arr_get (header, flat) -> value
 				fnDef.addFunction(TYPE_ARR_SET); // _arr_set (header, flat, value) ->
@@ -10895,6 +10901,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmFxRuntimeBuilder.buildUbReadBody(rawSentinelGlobalIndex));
 				// %fixed-decimal runtime helper body (FUNC_FIXED_DEC)
 				code.addFunction(WasmFixedDecimalRuntimeBuilder.build());
+				// %shortest-decimal runtime helper body (FUNC_SHORTEST_DEC), only where
+				// the program names it: Java's formats do
+				code.addFunction(
+						usesShortestDecimal ? WasmFixedDecimalRuntimeBuilder.buildShortest() : UNREACHABLE_BODY);
 				// shared numeric-to-f64 coercion body (FUNC_AS_F64)
 				code.addFunction(WasmEmitHelper.buildAsF64Body());
 				// shared general-array element access bodies (FUNC_ARR_GET/FUNC_ARR_SET)

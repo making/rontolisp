@@ -1140,9 +1140,14 @@ final class JavaIntrinsics {
 			List<JavaType> formatted = List.of(locale, string, new ArrayType(classes.libraryType(OBJECT)));
 			if (text) {
 				JavaClass.Method format = new JavaClass.Method(intrinsic, "format", formatted, string, true, false,
-						null, (lowering, call) -> formatted(lowering, call.arguments().get(1), call.arguments().get(2),
-								call.arguments().get(0)),
-						false);
+						null, (lowering, call) -> {
+							Typed given = call.arguments().get(0);
+							Typed control = call.arguments().get(1);
+							Typed arguments = call.arguments().get(2);
+							JavaFormatPieces pieces = pieces(lowering, control, arguments, given, false, call.pos());
+							return pieces != null ? after(given.form(), pieces.text())
+									: formatted(lowering, control, arguments, given);
+						}, false);
 				format.varargs = true;
 				intrinsic.methods.add(format);
 				for (String cased : List.of("toUpperCase", "toLowerCase")) {
@@ -2011,12 +2016,33 @@ final class JavaIntrinsics {
 
 	/** A print of a format, of a locale where one is given. */
 	private static LispVal printf(Context lowering, Invocation call, @Nullable Typed locale) {
+		Typed control = call.arguments().get(0);
+		Typed arguments = call.arguments().get(1);
+		// a write a text, where nothing else can write between two of them
+		boolean apart = !lowering.threaded() && !lowering.halvesPairs();
+		JavaFormatPieces pieces = pieces(lowering, control, arguments, locale, apart, call.pos());
+		if (pieces != null) {
+			LispVal written = apart ? pieces.written((text, line) -> write(lowering, text, line, call.self()))
+					: write(lowering, pieces.text(), false, call.self());
+			return locale == null ? written : after(locale.form(), written);
+		}
 		if (locale != null && !foreignLocales(lowering) && !localized(lowering, locale)) {
 			return after(locale.form(), printf(lowering, call, null));
 		}
-		LispVal text = locale == null ? formatted(lowering, call.arguments().get(0), call.arguments().get(1))
-				: formatted(lowering, call.arguments().get(0), call.arguments().get(1), locale);
+		LispVal text = formatted(lowering, control, arguments,
+				locale == null ? defaultFormats(lowering, control) : locale);
 		return write(lowering, text, false, call.self());
+	}
+
+	/**
+	 * The pieces of a format, where its control is a constant they can write and no
+	 * locale the program makes, given or the default it sets, may write a number's digits
+	 * its own way; else {@code null}.
+	 */
+	private static @Nullable JavaFormatPieces pieces(Context lowering, Typed control, Typed arguments,
+			@Nullable Typed locale, boolean apart, int pos) {
+		return (locale != null || lowering.reaches(LOCALE_CHOOSE)) && foreignLocales(lowering) ? null
+				: JavaFormatPieces.of(lowering, control, arguments, apart, pos);
 	}
 
 	/**
@@ -2025,8 +2051,10 @@ final class JavaIntrinsics {
 	 * leaves to the library goes with a format only in a program whose controls can name
 	 * one, or that makes a class one reads.
 	 */
-	private static LispVal formatted(Context lowering, Typed control, Typed arguments) {
-		return formatted(lowering, control, arguments, defaultFormats(lowering, control));
+	private static LispVal formatted(Context lowering, Typed control, Typed arguments, int pos) {
+		JavaFormatPieces pieces = pieces(lowering, control, arguments, null, false, pos);
+		return pieces != null ? pieces.text()
+				: formatted(lowering, control, arguments, defaultFormats(lowering, control));
 	}
 
 	/**
@@ -2170,7 +2198,7 @@ final class JavaIntrinsics {
 		ArrayType characters = new ArrayType(Primitive.CHAR);
 		ArrayType bytes = new ArrayType(Primitive.BYTE);
 		JavaEmitter format = (lowering, call) -> formatted(lowering, java.util.Objects.requireNonNull(call.receiver()),
-				call.arguments().get(0));
+				call.arguments().get(0), call.pos());
 		// before an index below zero no text is asked for
 		JavaEmitter startsAt = (lowering, call) -> {
 			boolean present = lowering.present(call.argument(0)) == call.argument(0);
@@ -2287,8 +2315,9 @@ final class JavaIntrinsics {
 			.method("formatted", string, format, new ArrayType(object))
 			.varargs()
 			.statik("format", string,
-					(lowering, call) -> formatted(lowering, call.arguments().get(0), call.arguments().get(1)), string,
-					new ArrayType(object))
+					(lowering, call) -> formatted(lowering, call.arguments().get(0), call.arguments().get(1),
+							call.pos()),
+					string, new ArrayType(object))
 			.varargs()
 			.statik("join", string,
 					(lowering, call) -> runtimeCall("join", presentText(lowering, call, 0, true), call.argument(1),

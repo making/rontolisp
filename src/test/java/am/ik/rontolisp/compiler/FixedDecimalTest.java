@@ -71,6 +71,19 @@ class FixedDecimalTest {
 	}
 
 	@Test
+	void theOtherRuleRoundsTheShortestDigitsHalfUp() {
+		// %shortest-decimal, _shortdec and _shortest_dec.
+		assertThat(FixedDecimal.shortest(0.25, 1)).isEqualTo("0.3");
+		assertThat(FixedDecimal.shortest(1.005, 2)).isEqualTo("1.01");
+		assertThat(FixedDecimal.shortest(2.5, 0)).isEqualTo("3");
+		assertThat(FixedDecimal.shortest(1e21, 2)).isEqualTo("1" + "0".repeat(21) + ".00");
+		assertThat(FixedDecimal.shortest(-0.0, 1)).isEqualTo("-0.0");
+		assertThat(FixedDecimal.shortest(-0.001, 2)).isEqualTo("-0.00");
+		assertThat(FixedDecimal.shortest(-Double.NaN, 2)).isEqualTo("NaN");
+		assertThat(FixedDecimal.shortest(Double.NEGATIVE_INFINITY, 2)).isEqualTo("-Infinity");
+	}
+
+	@Test
 	void aNanRendersAsZeroBecauseTheTruncationYieldsZero() {
 		assertThat(FixedDecimal.render(Double.NaN, 2, 1, false)).isEqualTo("0.00");
 	}

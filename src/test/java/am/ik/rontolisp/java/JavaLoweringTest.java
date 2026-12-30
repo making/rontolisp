@@ -1014,23 +1014,46 @@ class JavaLoweringTest {
 				        System.err.printf("%d%n", 4).flush();
 				    }
 				}
-				""", "L5.java")).contains(
-				"(DEFUN |L5.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T (*))) |args|)) "
-						+ "(PROGN (WRITE-LINE \"1\") (WRITE-STRING (RONTOLISP::%JAVA-FORMAT "
-						+ "\"%d%n\" (VECTOR 2) #'|%string| NIL)) (LET ((|out| (|java.io.StandardOutput.out()|))) "
-						+ "(|java.io.PrintStream.println(int)| (OR |out| (RONTOLISP::%JAVA-NPE)) 3) "
-						+ "(|java.io.StandardOutput.flush()| (OR (|java.io.PrintStream.printf(String,Object[])| "
-						+ "(OR (|java.io.StandardOutput.err()|) (RONTOLISP::%JAVA-NPE)) \"%d%n\" (VECTOR 4)) "
-						+ "(RONTOLISP::%JAVA-NPE))))))",
-				"(DEFUN |java.io.StandardOutput.text(String,boolean)| (|this| |s| |line|) (PROGN "
-						+ "(WRITE-STRING |s| (IF (|java.io.StandardOutput.error| (THE |java.io.StandardOutput| "
-						+ "|this|)) *ERROR-OUTPUT* *STANDARD-OUTPUT*)) (IF |line| (WRITE-CHAR (CODE-CHAR 10) "
-						+ "(IF (|java.io.StandardOutput.error| (THE |java.io.StandardOutput| |this|)) "
-						+ "*ERROR-OUTPUT* *STANDARD-OUTPUT*)))))");
-		// A double's conversions, %f and %e, are a function of the run time a format is
-		// handed only where a control of the program can name one -- the NIL of the
-		// program above, whose controls name %d alone -- and with the library's where
-		// a control is no constant.
+				""", "L5.java"))
+			.contains("(DEFUN |L5.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T (*))) |args|)) "
+					+ "(PROGN (WRITE-LINE \"1\") (WRITE-LINE \"2\") (LET ((|out| (|java.io.StandardOutput.out()|))) "
+					+ "(|java.io.PrintStream.println(int)| (OR |out| (RONTOLISP::%JAVA-NPE)) 3) "
+					+ "(|java.io.StandardOutput.flush()| (OR (|java.io.PrintStream.printf(String,Object[])| "
+					+ "(OR (|java.io.StandardOutput.err()|) (RONTOLISP::%JAVA-NPE)) \"%d%n\" (VECTOR 4)) "
+					+ "(RONTOLISP::%JAVA-NPE))))))",
+					"(DEFUN |java.io.StandardOutput.text(String,boolean)| (|this| |s| |line|) (PROGN "
+							+ "(WRITE-STRING |s| (IF (|java.io.StandardOutput.error| (THE |java.io.StandardOutput| "
+							+ "|this|)) *ERROR-OUTPUT* *STANDARD-OUTPUT*)) (IF |line| (WRITE-CHAR (CODE-CHAR 10) "
+							+ "(IF (|java.io.StandardOutput.error| (THE |java.io.StandardOutput| |this|)) "
+							+ "*ERROR-OUTPUT* *STANDARD-OUTPUT*)))))");
+		// A format of a constant control whose conversions the types of its arguments
+		// decide is the text of each of its pieces (JavaFormatPieces); a printf writes
+		// them one by one, the arguments evaluated ahead of them, but in a program
+		// another thread of which can write between two. A long one stays the walk's in a
+		// program that holds the walk.
+		String printed = """
+				class L5 {
+				    static int count() {
+				        return 3;
+				    }
+
+				    public static void main(String[] args) {
+				        System.out.printf("%%d of %%s!%%n", count(), "it");%s
+				    }
+				}
+				""";
+		assertThat(lower(printed.formatted(""), "L5.java")).anyMatch(form -> Pattern.compile(
+				"\\(LET\\* \\(\\((\\S+) \\(\\|L5\\.count\\(\\)\\|\\)\\)\\) \\(DECLARE \\(TYPE \\(SIGNED-BYTE 32\\) \\1\\)\\) "
+						+ "\\(WRITE-STRING \\(%DECIMAL-PIECE \\1\\)\\) \\(WRITE-LINE \" of it!\"\\)\\)")
+			.matcher(form)
+			.find()).noneMatch(form -> form.contains("%JAVA-FORMAT"));
+		assertThat(lower(printed.formatted("Thread.yield();"), "L5.java")).anyMatch(
+				form -> form.contains("(WRITE-STRING (%STRING-CONCAT (%DECIMAL-PIECE (|L5.count()|)) \" of it!\n\"))"));
+		assertThat(lower(printed.formatted("System.out.printf(args[0]);"), "L5.java"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED \"%d of %s!%n\" "));
+		// A double's conversions, %f and %e, are a function of the run time a format it
+		// walks is handed only where a control of the program can name one, and with the
+		// library's where a control is no constant.
 		String doubles = """
 				class L5 {
 				    public static void main(String[] args) {
@@ -1038,8 +1061,11 @@ class JavaLoweringTest {
 				    }
 				}
 				""";
-		assertThat(lower(doubles.formatted("\"%.2f\""), "L5.java")).anyMatch(form -> form
-			.contains("(RONTOLISP::%JAVA-FORMAT \"%.2f\" (VECTOR 1.5) #'|%string| #'RONTOLISP::%JAVA-FORMAT-FLOAT)"));
+		assertThat(lower(doubles.formatted("\"%.2f\""), "L5.java"))
+			.anyMatch(form -> form.contains("(%SHORTEST-DECIMAL 1.5 2)"))
+			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
+		assertThat(lower(doubles.formatted("\"%.2e\""), "L5.java")).anyMatch(form -> form
+			.contains("(RONTOLISP::%JAVA-FORMAT \"%.2e\" (VECTOR 1.5) #'|%string| #'RONTOLISP::%JAVA-FORMAT-FLOAT)"));
 		assertThat(lower(doubles.formatted("\"%s %1$E\""), "L5.java"))
 			.anyMatch(form -> form.contains("#'|%string| #'RONTOLISP::%JAVA-FORMAT-FLOAT)"));
 		assertThat(lower(doubles.formatted("args[0]"), "L5.java")).anyMatch(
@@ -1047,7 +1073,7 @@ class JavaLoweringTest {
 		// A format checks its control where it runs only in a program one of whose
 		// controls is no constant, or a constant one a JDK refuses
 		// (JavaFormatControls): the programs above hold no check
-		assertThat(lower(doubles.formatted("\"%.2f\""), "L5.java"))
+		assertThat(lower(doubles.formatted("\"%.2e\""), "L5.java"))
 			.noneMatch(form -> form.contains("%JAVA-FORMAT-CHECKED"));
 		assertThat(lower(doubles.formatted("args[0]"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));

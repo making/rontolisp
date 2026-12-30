@@ -494,6 +494,16 @@ cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the a
   rendered text in `format-control` and nil `format-arguments`, on BOTH paths
   ([error-handling.md](error-handling.md)).
 
+### `%shortest-decimal`: Java's `%.nf`, another rule
+`(%shortest-decimal value places)` rounds the digits of `Double.toString` half up and writes zeros
+behind them (`java.util.Formatter`, "Float and Double"): 1/4 at one place is `0.3`, 1.005 at two
+`1.01`, where `%fixed-decimal` rounds `x * 10^d` half to even, so neither can be the other. The sign is
+the double's highest bit (`-0.00`), no places leave no point, a NaN and an infinity are their names.
+`FixedDecimal.shortest`, `_shortdec`, `_shortest_dec`; `FixedDecimalTest`. The WASM body holds no data --
+it writes its text from the last character to the first and its names are `i64` constants -- and
+interning a string while a runtime body is built is too late: the data is fixed by then. Only a program
+naming the primitive holds the body, at `--optimize=off` too.
+
 ## The float printer: one Schubfach selection on all four backends
 Free-format float text (`print`/`princ`/`prin1`, `princ-to-string`, `format ~A`/`~S`, the array
 printers, jzon JSON output) is **byte-identical on all four backends**: the shortest decimal that

@@ -1138,6 +1138,7 @@ final class JvmExprCompiler {
 				JvmArrayCompiler.emitToMutStr(ctx, className);
 			}
 			case LispNames.FIXED_DECIMAL -> JvmFixedDecimalCompiler.compile(cons, ctx, className);
+			case LispNames.SHORTEST_DECIMAL -> JvmFixedDecimalCompiler.compileShortest(cons, ctx, className);
 			case LispNames.TEXT_CONTROL_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, false);
 			case LispNames.CONTROL_TEXT_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, true);
 			case LispNames.DATUM_TEXT_INTERNAL -> JvmTextControlCompiler.compileDatumText(cons, ctx, className);
