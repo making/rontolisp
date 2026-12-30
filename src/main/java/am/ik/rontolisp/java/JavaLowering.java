@@ -8722,6 +8722,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
+	@Override
+	public Typed asks(Typed receiver, String name) {
+		JavaClass through = ((ClassType) receiver.type()).declaration();
+		Method method = plainMethod(through, name);
+		return new Typed(virtual(through, method, receiver.form(), List.of()), method.returnType);
+	}
+
 	/**
 	 * A shallow copy of the receiver -- its fields as they are, a new identity -- where
 	 * its class is {@code Cloneable}, else the {@code CloneNotSupportedException} naming
@@ -28334,7 +28341,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// an array is read by a counter; anything else is asked for its iterator
 		LispVal next = through == null ? elementRead(element, call("aref", items, index))
 				: virtual(this.classes.library("java.util.Iterator"),
-						iteratorMethod(this.classes.library("java.util.Iterator"), "next"), items, List.of());
+						plainMethod(this.classes.library("java.util.Iterator"), "next"), items, List.of());
 		LispVal value = assign(new Typed(next, element), type, loop.pos());
 		this.targets.push(target);
 		List<LispVal> body = scoped(loop.body(), false);
@@ -28356,10 +28363,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					counted);
 		}
 		else {
-			LispVal walked = virtual(through.declaration(), iteratorMethod(through.declaration(), "iterator"),
+			LispVal walked = virtual(through.declaration(), plainMethod(through.declaration(), "iterator"),
 					iterable.form(), iterable.form(), List.of());
 			LispVal test = virtual(this.classes.library("java.util.Iterator"),
-					iteratorMethod(this.classes.library("java.util.Iterator"), "hasNext"), items, List.of());
+					plainMethod(this.classes.library("java.util.Iterator"), "hasNext"), items, List.of());
 			this.resumable.asks.put(test, items);
 			this.resumable.takes.put(next, items);
 			form = list(cl("let*"), list(list(items, walked)), form(cl("while"), prepend(test, round)));
@@ -28398,8 +28405,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		return lowered;
 	}
 
-	/** A method of no argument the enhanced {@code for} calls: of a class, by name. */
-	private Method iteratorMethod(JavaClass declaration, String name) {
+	/** The instance method of no parameter a class has, by name. */
+	private Method plainMethod(JavaClass declaration, String name) {
 		for (Method method : methods(declaration, name)) {
 			if (method.parameters.isEmpty() && !method.isStatic) {
 				return method;

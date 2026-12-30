@@ -786,9 +786,10 @@ final class JavaIntrinsics {
 	 * MessageFormat's DecimalFormat or ChoiceFormat written back or chosen through where
 	 * it makes one.
 	 */
-	private static final Map<String, String> MADE = Map.of("java.time.format.Texts.quarters()",
-			"java.time.temporal.IsoFields.Field", "java.time.format.Parsed.periods()",
-			"java.time.format.Step.DayPeriod", "java.time.format.Parsed.zoneTexts()", "java.time.format.Step.ZoneText",
+	private static final Map<String, String> MADE = Map.of(CONVERSIONS + ".regions()", "java.time.ZoneRegion",
+			"java.time.format.Texts.quarters()", "java.time.temporal.IsoFields.Field",
+			"java.time.format.Parsed.periods()", "java.time.format.Step.DayPeriod",
+			"java.time.format.Parsed.zoneTexts()", "java.time.format.Step.ZoneText",
 			"java.time.format.Step.zoneTexts()", "java.time.format.Step.ZoneText", "java.time.format.Step.templated()",
 			"java.time.format.Step.Templated", "java.time.format.Parsed.calendarsRead()",
 			"java.time.format.Step.CalendarName", "java.text.MessageFormat.decimals()", "java.text.DecimalFormat",
@@ -2113,8 +2114,9 @@ final class JavaIntrinsics {
 	 */
 	private static @Nullable JavaFormatPieces pieces(Context lowering, Typed control, Typed arguments,
 			@Nullable Typed locale, boolean apart, int pos) {
-		return (locale != null || lowering.reaches(LOCALE_CHOOSE)) && foreignLocales(lowering) ? null
-				: JavaFormatPieces.of(lowering, control, arguments, apart, pos);
+		boolean chosen = locale != null || lowering.reaches(LOCALE_CHOOSE);
+		return chosen && foreignLocales(lowering) ? null : JavaFormatPieces.of(lowering, control, arguments,
+				!chosen || (locale != null && lowering.readsEnglish(locale.form())), apart, pos);
 	}
 
 	/**

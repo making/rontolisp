@@ -1159,15 +1159,22 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |java.util.Conversions.more(")
 					&& form.contains("(RONTOLISP::%JAVA-FORMAT-EXACT "))
 			.noneMatch(form -> form.contains("java.util.Conversions.Moment"));
-		assertThat(lower("""
+		String timed = """
 				import java.time.LocalDate;
 				class L5 {
 				    public static void main(String[] args) {
-				        System.out.println(String.format("%tF", LocalDate.of(2026, 11, 21)));
+				        %s date = LocalDate.of(2026, 11, 21);
+				        System.out.println(String.format("%%tF", date));
 				    }
 				}
-				""", "L5.java")).anyMatch(form -> form.startsWith("(DEFUN |java.util.Conversions.Accessor.get("))
+				""";
+		assertThat(lower(timed.formatted("java.time.temporal.Temporal"), "L5.java"))
+			.anyMatch(form -> form.startsWith("(DEFUN |java.util.Conversions.Accessor.get("))
 			.noneMatch(form -> form.contains("rontolisp.internal.Dates.fields("));
+		// a type that tells its fields has them asked of it, with no walk
+		assertThat(lower(timed.formatted("LocalDate"), "L5.java"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-ISO-YEAR "))
+			.noneMatch(form -> form.contains("%JAVA-FORMAT") || form.contains("java.util.Conversions"));
 		// A MessageFormat makes a NumberFormat or a ChoiceFormat only in a program whose
 		// patterns can name the type: a constant pattern given to a member taking one
 		// (MessageFormat's, Logger's with parameters) names its types, a computed one or

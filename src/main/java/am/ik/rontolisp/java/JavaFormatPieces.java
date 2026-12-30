@@ -1,9 +1,15 @@
 package am.ik.rontolisp.java;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
@@ -15,6 +21,7 @@ import am.ik.rontolisp.java.JavaEmitter.Invocation;
 import am.ik.rontolisp.java.JavaEmitter.Typed;
 import am.ik.rontolisp.java.JavaFormatControls.Refusal;
 import am.ik.rontolisp.java.JavaFormatControls.Specifier;
+import am.ik.rontolisp.java.JavaType.ArrayType;
 import am.ik.rontolisp.java.JavaType.ClassType;
 import am.ik.rontolisp.java.JavaType.Primitive;
 import org.jspecify.annotations.Nullable;
@@ -31,13 +38,14 @@ import static am.ik.rontolisp.java.JavaForms.string;
  * where it is called to the text of each of its pieces. The run time's walk of a control
  * ({@code %java-format} in {@code java.lisp}) holds every conversion a control can name;
  * a call read here holds the ones it names, each as the static type of its argument
- * decides it: the text of a number, an object or a {@code char}, the refusal of a class
- * the conversion does not take, or, of an argument whose class is known only where the
- * program runs, the run time's part of the walk for that one conversion. What a JDK
+ * decides it: the text of a number, an object, a date or a {@code char}, the refusal of a
+ * class the conversion does not take, or, of an argument whose class is known only where
+ * the program runs, the run time's part of the walk for that one conversion. What a JDK
  * refuses of the control before it writes anything, and an argument the control lacks,
  * are refusals here too. The walk is left a control computed where the program runs, an
- * array of arguments given as it is, a {@code Formattable}'s {@code %s}, a {@code %t},
- * and a long control of a program that holds the walk.
+ * array of arguments given as it is, a {@code Formattable}'s {@code %s}, a {@code %t} of
+ * what no type tells the fields of or in the words of a locale, and a long control of a
+ * program that holds the walk.
  *
  * <p>
  * What each conversion writes is the walk's rule for that type ({@code %java-format-one}
@@ -77,12 +85,24 @@ final class JavaFormatPieces {
 
 	private final int pos;
 
+	/**
+	 * Whether the program runs nothing of its own between the texts: a {@code Date} it
+	 * may change there is read where each text is written.
+	 */
+	private final boolean quiet;
+
 	/** The variables holding arguments, the type of each and what each is bound to. */
 	private final List<LispSymbol> variables = new ArrayList<>();
 
 	private final List<JavaType> types = new ArrayList<>();
 
 	private final List<LispVal> bindings = new ArrayList<>();
+
+	/** The variables of {@link #variables} that hold no {@code null}. */
+	private final Set<LispVal> present = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The variables holding the fields of an instant's milliseconds, by its argument. */
+	private final Map<Integer, LispVal> fields = new HashMap<>();
 
 	/** What is asked once the arguments have their values, ahead of the first text. */
 	private final List<LispVal> asked = new ArrayList<>();
@@ -144,8 +164,9 @@ final class JavaFormatPieces {
 
 	}
 
-	private JavaFormatPieces(Context lowering, int pos) {
+	private JavaFormatPieces(Context lowering, boolean quiet, int pos) {
 		this.lowering = lowering;
+		this.quiet = quiet;
 		this.pos = pos;
 	}
 
@@ -154,11 +175,14 @@ final class JavaFormatPieces {
 	 * @param lowering the lowering the format is called from
 	 * @param control the control
 	 * @param array the array of the arguments
+	 * @param english whether a {@code %t} writes English's words: no locale is given or
+	 * set that may have others
 	 * @param apart whether each text is written on its own ({@link #written})
 	 * @param pos the call's position
 	 * @return the pieces, or {@code null}
 	 */
-	static @Nullable JavaFormatPieces of(Context lowering, Typed control, Typed array, boolean apart, int pos) {
+	static @Nullable JavaFormatPieces of(Context lowering, Typed control, Typed array, boolean english, boolean apart,
+			int pos) {
 		List<Typed> arguments = lowering.spread(array);
 		List<String> texts = arguments == null ? null : lowering.knownTexts(control);
 		if (arguments == null || texts == null) {
@@ -168,17 +192,20 @@ final class JavaFormatPieces {
 		List<Object> all = controls.stream().flatMap(List::stream).toList();
 		if (!all.stream()
 			.allMatch(step -> !(step instanceof Taken taken)
-					|| writes(lowering, taken.specifier(), arguments.get(taken.argument()).type()))) {
+					|| writes(lowering, taken.specifier(), arguments.get(taken.argument()).type(), english))) {
 			return null;
 		}
 		boolean told = all.stream()
 			.anyMatch(step -> step instanceof Taken taken
 					&& isTold(lowering, taken.specifier(), arguments.get(taken.argument()).type()));
-		if ((told || all.size() > FEW) && all.stream().allMatch(step -> walked(lowering, step))
-				&& lowering.walksFormats(arguments)) {
+		if ((told || all.stream().mapToInt(JavaFormatPieces::parts).sum() > FEW)
+				&& all.stream().allMatch(step -> walked(lowering, step)) && lowering.walksFormats(arguments)) {
 			return null;
 		}
-		JavaFormatPieces pieces = new JavaFormatPieces(lowering, pos);
+		boolean quiet = all.stream()
+			.allMatch(step -> !(step instanceof Taken taken) || taken.specifier().suffix() != 0
+					|| settled(arguments.get(taken.argument()).type()));
+		JavaFormatPieces pieces = new JavaFormatPieces(lowering, quiet, pos);
 		pieces.choose(control, texts, arguments);
 		List<List<Taken>> taken = controls.stream()
 			.map(steps -> steps.stream().filter(Taken.class::isInstance).map(Taken.class::cast).toList())
@@ -249,27 +276,54 @@ final class JavaFormatPieces {
 		return spaced;
 	}
 
-	/**
-	 * Whether the walk a program holds writes a part of a control with nothing the
-	 * program would hold for it alone: a double's conversion or a hash code's only where
-	 * another control names it. A refusal is never the walk's: it holds none of a
-	 * control's own unless a control computed where the program runs can be refused.
-	 */
-	private static boolean walked(Context lowering, Object step) {
-		return !(step instanceof Refusal) && (!(step instanceof Taken taken)
-				|| "hgfeca".indexOf(Character.toLowerCase(taken.specifier().conversion())) < 0
-				|| lowering.namesConversion(Character.toLowerCase(taken.specifier().conversion())));
+	/** How many parts of a text a step is: those a date's letter writes. */
+	private static int parts(Object step) {
+		return step instanceof Taken taken && taken.specifier().suffix() != 0
+				? JavaFormatTimes.parts(taken.specifier().suffix()) : 1;
 	}
 
-	/** Whether a conversion of an argument of a type is one written here. */
-	private static boolean writes(Context lowering, Specifier specifier, JavaType type) {
+	/**
+	 * Whether the walk a program holds writes a part of a control with nothing the
+	 * program would hold for it alone: a double's conversion, a hash code's or a date's
+	 * only where another control names it. A refusal is never the walk's: it holds none
+	 * of a control's own unless a control computed where the program runs can be refused.
+	 */
+	private static boolean walked(Context lowering, Object step) {
+		if (!(step instanceof Taken taken)) {
+			return !(step instanceof Refusal);
+		}
+		char conversion = Character.toLowerCase(taken.specifier().conversion());
+		return ("hgfecat".indexOf(conversion) < 0 || lowering.namesConversion(conversion))
+				&& ("Zc".indexOf(taken.specifier().suffix()) < 0 || lowering.namesConversion('Z'));
+	}
+
+	/**
+	 * Whether a conversion of an argument of a type is one written here.
+	 * @param english whether the words of a date are English's
+	 */
+	private static boolean writes(Context lowering, Specifier specifier, JavaType type, boolean english) {
 		return switch (specifier.conversion()) {
 			// an object that writes itself is asked where the walk is
 			case 's', 'S' -> held(type) != null || isNamed(type, STRING) || type == JavaType.Null.NULL
 					|| !lowering.makesUnder(JavaIntrinsics.FORMATTABLE);
-			case 't', 'T' -> false;
+			case 't', 'T' -> (english || !JavaFormatTimes.isWord(specifier.suffix()))
+					&& (type == JavaType.Null.NULL || JavaFormatTimes.tells(type) || timeless(type) != null);
 			default -> true;
 		};
+	}
+
+	/**
+	 * The name of the class of every value of a type that no {@code %t} takes, or
+	 * {@code null} where only the run tells what it is.
+	 */
+	private static @Nullable String timeless(JavaType type) {
+		Primitive held = held(type);
+		if (held != null) {
+			return boxName(held);
+		}
+		return type instanceof ClassType named && named.declaration().isFinal
+				&& !named.declaration().isUnder("java.time.temporal.TemporalAccessor") ? named.declaration().binaryName
+						: null;
 	}
 
 	/**
@@ -366,9 +420,24 @@ final class JavaFormatPieces {
 		for (int i = 0; i < arguments.size(); i++) {
 			Typed argument = arguments.get(i);
 			held.add(argument.constant() != null || stays(argument.form(), arguments.subList(i + 1, arguments.size()))
-					? argument : new Typed(bound(argument.form(), argument.type()), argument.type()));
+					? argument : new Typed(boundPresent(argument), argument.type()));
 		}
 		return held;
+	}
+
+	/** A variable bound to an argument, known to be no {@code null} where that is. */
+	private LispSymbol boundPresent(Typed argument) {
+		boolean present = isPresent(argument);
+		LispSymbol variable = bound(argument.form(), argument.type());
+		if (present) {
+			this.present.add(variable);
+		}
+		return variable;
+	}
+
+	private boolean isPresent(Typed argument) {
+		return argument.type() instanceof Primitive || this.present.contains(argument.form())
+				|| this.lowering.present(argument.form()) == argument.form();
 	}
 
 	/** Whether a form is a variable none of the arguments evaluated after it assigns. */
@@ -453,7 +522,7 @@ final class JavaFormatPieces {
 				if (step instanceof Taken taken) {
 					Pieces one = new Pieces();
 					convert(one, taken, arguments);
-					texts.add(one.refused != null ? one.refused : one.texts.isEmpty() ? string("") : one.texts.get(0));
+					texts.add(one.refused != null ? one.refused : one.texts.isEmpty() ? string("") : joined(one.texts));
 				}
 				else {
 					texts.add(string((String) step));
@@ -486,7 +555,7 @@ final class JavaFormatPieces {
 		return runtimeCall("raise", string(exception), string(message));
 	}
 
-	/** The refusal of an argument of a class: of a date's conversion under its letter. */
+	/** The refusal of an argument of a class. */
 	private LispVal refuse(Specifier specifier, String type) {
 		return refuse(CONVERSION, Character.toLowerCase(specifier.conversion()) + " != " + type);
 	}
@@ -508,6 +577,9 @@ final class JavaFormatPieces {
 		}
 		else if (conversion == 'b') {
 			pieces.add(truth(specifier, argument, JavaIntrinsics.unboxed(type)), false);
+		}
+		else if (conversion == 't' && type != JavaType.Null.NULL) {
+			time(pieces, taken, argument);
 		}
 		else if (type instanceof Primitive primitive) {
 			LispVal refused = refused(specifier, primitive);
@@ -536,6 +608,55 @@ final class JavaFormatPieces {
 					string(known(NULL, specifier)));
 			pieces.add(variable == form ? text : JavaForms.let(variable, form, List.of(text)), false);
 		}
+	}
+
+	/**
+	 * Adds what a {@code %t} writes of an argument ({@link JavaFormatTimes}), or the
+	 * refusal of its class: where it is {@code null}, that name.
+	 */
+	private void time(Pieces pieces, Taken taken, Typed argument) {
+		Specifier specifier = taken.specifier();
+		JavaType type = argument.type();
+		boolean told = JavaFormatTimes.tells(type);
+		Character letter = told ? JavaFormatTimes.refused(specifier.suffix(), type) : (Character) specifier.suffix();
+		boolean present = isPresent(argument);
+		// an argument of a form of its own is the only one
+		LispVal value = JavaForms.isSimple(argument.form()) ? argument.form() : boundPresent(argument);
+		List<LispVal> texts;
+		if (letter != null) {
+			LispVal refused = refuse(CONVERSION, letter + " != "
+					+ (told ? ((ClassType) type).declaration().binaryName : Objects.requireNonNull(timeless(type))));
+			if (present) {
+				pieces.refused = refused;
+				return;
+			}
+			texts = List.of(refused);
+		}
+		else {
+			List<LispVal> read = new ArrayList<>();
+			Function<LispVal, LispVal> fields = this.quiet || held(type) != null ? form -> this.fields.computeIfAbsent(
+					taken.argument(),
+					at -> bound(present ? form : call("if", value, form, JavaForms.NIL), new ArrayType(Primitive.LONG)))
+					: form -> {
+						if (read.isEmpty()) {
+							read.add(this.lowering.temporary());
+							read.add(form);
+						}
+						return read.get(0);
+					};
+			texts = new JavaFormatTimes(this.lowering, new Typed(value, type), specifier.conversion() == 'T', fields)
+				.texts(specifier.suffix());
+			if (!read.isEmpty()) {
+				texts = List.of(JavaForms.let((LispSymbol) read.get(0), read.get(1), List.of(joined(texts))));
+			}
+		}
+		if (present && specifier.width() == null) {
+			boolean made = texts.size() > 1 || !JavaFormatTimes.isWord(specifier.suffix());
+			texts.forEach(text -> pieces.add(text, made));
+			return;
+		}
+		LispVal text = padded(joined(texts), specifier, false);
+		pieces.add(present ? text : call("if", value, text, string(known(NULL, specifier))), false);
 	}
 
 	/**
@@ -856,11 +977,16 @@ final class JavaFormatPieces {
 		if (texts.isEmpty()) {
 			return string("");
 		}
+		LispVal text = joined(texts);
+		return texts.size() > 1 || pieces.made ? text : call("%string-concat", text, string(""));
+	}
+
+	private static LispVal joined(List<LispVal> texts) {
 		LispVal text = texts.get(0);
 		for (LispVal more : texts.subList(1, texts.size())) {
 			text = call("%string-concat", text, more);
 		}
-		return texts.size() > 1 || pieces.made ? text : call("%string-concat", text, string(""));
+		return text;
 	}
 
 	/**

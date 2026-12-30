@@ -6,8 +6,10 @@ package java.util;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.TextStyle;
 import java.time.temporal.ChronoField;
@@ -48,6 +50,9 @@ final class Conversions {
 
     /** Whether the program makes a BigInteger or a BigDecimal. */
     private static native boolean exacts();
+
+    /** A zone that is no offset. */
+    private static native boolean regions();
 
     /** A java.util.Date. */
     private static native boolean dates();
@@ -104,6 +109,48 @@ final class Conversions {
 
     static String whole(BigInteger value, int radix) {
         return value.toString(radix);
+    }
+
+    // What a %t of a constant control calls (JavaFormatTimes), its argument's type telling
+    // the field: an array made where a word is asked for is fewer bytes than a held one.
+
+    static String month(int month) {
+        return new String[] { "January", "February", "March", "April", "May", "June", "July", "August", "September",
+                "October", "November", "December" }[month - 1];
+    }
+
+    static String shortMonth(int month) {
+        return new String[] { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                "Dec" }[month - 1];
+    }
+
+    /** A day of the week, 0 Sunday. */
+    static String day(int day) {
+        return new String[] { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }[day];
+    }
+
+    static String shortDay(int day) {
+        return new String[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }[day];
+    }
+
+    static int weekday(LocalDate date) {
+        // 1970-01-01 was a Thursday
+        return (int) Math.floorMod(date.toEpochDay() + 4, 7L);
+    }
+
+    static String zone(ZonedDateTime time) {
+        ZoneId zone = time.getZone();
+        if (regions() && !(zone instanceof ZoneOffset)) {
+            return universal(zone) ? "GMT"
+                    : new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT).toFormatter().format(time);
+        }
+        return zone.getId();
+    }
+
+    /** UT and an offset behind UTC or UT, which a JDK's %tZ names GMT, whatever the locale. */
+    private static boolean universal(ZoneId zone) {
+        String id = zone.getId();
+        return id.startsWith("UT") && !id.equals("UTC");
     }
 
     /**
@@ -636,22 +683,24 @@ final class Conversions {
             if (zone == null) {
                 mismatched(letter, temporal);
             }
-            if (zone instanceof ZoneOffset) {
-                return zone.getId();
+            if (regions() && !(zone instanceof ZoneOffset)) {
+                return universal(zone) ? "GMT"
+                        : new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT).toFormatter().format(temporal);
             }
-            return new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT).toFormatter().format(temporal);
+            return zone.getId();
         }
 
-        /** The same in a locale, whose formatter's z a JDK's %tZ writes in every zone. */
+        /** The same in a locale, whose formatter's z a JDK's %tZ writes in every region. */
         String zone(char letter, Locale l) {
             ZoneId zone = temporal.query(TemporalQueries.zone());
             if (zone == null) {
                 mismatched(letter, temporal);
             }
-            if (zone instanceof ZoneOffset) {
-                return zone.getId();
+            if (regions() && !(zone instanceof ZoneOffset)) {
+                return universal(zone) ? "GMT"
+                        : new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT).toFormatter(l).format(temporal);
             }
-            return new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT).toFormatter(l).format(temporal);
+            return zone.getId();
         }
 
         /** The proleptic year as ISO writes it: four digits at least, a sign past 9999. */

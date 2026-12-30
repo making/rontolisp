@@ -124,6 +124,13 @@ interface JavaEmitter {
 		LispVal objectMethod(String signature, Typed receiver, Invocation call);
 
 		/**
+		 * A call of an instance method with no parameter, by its name, of the class of
+		 * the library's Java source a receiver's type names.
+		 * @param receiver the receiver, no {@code null}
+		 */
+		Typed asks(Typed receiver, String name);
+
+		/**
 		 * {@code Object.clone()} of a receiver of a class around the call or under one,
 		 * whose class does not override it.
 		 */
