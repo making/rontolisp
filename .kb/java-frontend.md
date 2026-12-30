@@ -8281,7 +8281,10 @@ Four leads, each measured first (wasm):
   every region 90,405 -> 53,865 characters, one region 517 B more for the lookup. The regions
   are told by their places in the table of rules (`ZoneChanges.place`, `JavaZones.order`), not by
   their ids again, and the root's city that is the last part of the id (356 of 562) is in no
-  group, so regions of one offset share one (2026-12-25, p77): 53,865 -> 37,827 characters. Not
+  group, so regions of one offset share one (2026-12-25, p77): 53,865 -> 37,827 characters. The city
+  is the region's own column, a mark in the names that begin with it (`JavaZoneNames.CITY`), so zones
+  of no metazone share their groups (2026-12-30): 570 groups -> 257, 37,827 -> 23,899; spring-di at the size level 937,038 / 567,263 -> 935,053 /
+  565,313 raw / gzip -9. Not
   taken: `Los_Angeles` for `Los Angeles` too (393 B less in rest-controller's packed data, but
   `String.replace` is 900 B of code in a program of one region).
 - **The names read are two tables, short and in full** (`ZoneNames.shorts0`, `fulls0`, 2026-12-25,
