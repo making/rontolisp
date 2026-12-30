@@ -504,7 +504,7 @@ own" is a number of our own, not a JDK's.
 - **k95 `Duration.dividedBy`, a format's relative index, `usePattern`, `namedGroups`, the
   empty collections' fields**: `MatchResult`'s members by name are the defaults its
   documentation states. **A format's control refused before it writes**
-  (`JavaFormatControls`, `%java-format-check`): which flags, widths and precisions a
+  (`JavaFormatControls`, `%java-format-walk`): which flags, widths and precisions a
   conversion takes is the `Formatter` documentation's table; the order of the refusals, their
   words, the text after a `%` that is no specifier and a number past an int are JDK 25's
   answers (`fmt/`), as the Clojure front end's table of steps was; what a print has written before

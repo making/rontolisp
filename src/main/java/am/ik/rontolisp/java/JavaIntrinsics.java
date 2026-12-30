@@ -682,6 +682,9 @@ final class JavaIntrinsics {
 	/** The member keeping the default locale a program sets. */
 	private static final String LOCALE_CHOOSE = "java.util.Locale.choose";
 
+	/** What a {@code Formatter}'s format appends each text by. */
+	private static final String FORMATTER_PUT = "java.util.Formatter.put";
+
 	private static final String STANDARD_OUTPUT = "java.io.StandardOutput";
 
 	private static final String STANDARD_INPUT = "java.io.StandardInput";
@@ -861,7 +864,8 @@ final class JavaIntrinsics {
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
 				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST) || GROUP_ASKING.contains(member)
-				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member) || member.equals(UNITS);
+				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member) || member.equals(UNITS)
+				|| member.equals(FORMATTER_PUT);
 	}
 
 	/**
@@ -2150,7 +2154,10 @@ final class JavaIntrinsics {
 		if (locale == null && !lowering.formats(JavaEmitter.Formatted.ANY)) {
 			return runtimeCall("format-bare", control.form());
 		}
-		String format = lowering.checksFormats() ? "format-checked" : "format";
+		// a Formatter's walk and an argument that writes itself into one take a builder,
+		// which no other format needs
+		String walk = lowering.reaches(FORMATTER_PUT) || lowering.makesUnder(FORMATTABLE) ? "format-built" : "format";
+		String format = lowering.checksFormats() ? walk + "-checked" : walk;
 		if (locale == null) {
 			return runtimeCall(format, control.form(), arguments.form(), lowering.formattedString(),
 					lowering.formatFunction());
@@ -4031,10 +4038,11 @@ final class JavaIntrinsics {
 					}
 					LispVal write = JavaForms.list(JavaForms.cl("lambda"), JavaForms.list(piece),
 							lowering.library("java.util.Formatter", "put", piece));
-					return runtimeCall(lowering.checksFormats() ? "format-to-checked" : "format-to", call.argument(0),
-							write, call.argument(2), call.argument(3), lowering.formattedString(),
+					return runtimeCall("format-walk", call.argument(0), write, call.argument(2), call.argument(3),
+							lowering.formattedString(),
 							lowering.namesConversion('t') ? lowering.formatFunction(call.argument(1))
-									: lowering.formatFunction());
+									: lowering.formatFunction(),
+							lowering.checksFormats() ? JavaForms.T : JavaForms.NIL, JavaForms.T);
 				});
 		// a date or a time is asked its calendar only where the program can ask it
 		for (String calendars : CALENDARS) {

@@ -6665,11 +6665,10 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   zero (`native` members over `truncate`, `floor` and `mod`: the longest duration times a
   long takes 128 bits); by one, the duration itself. `Div.java`: 0 of 435 grid lines and 0
   of 400,000 seeded draws differ from that rule; the refusals' words are its answers.
-- **The relative index** (`%java-format-to`): the argument the specifier before took,
+- **The relative index** (`%java-format-walk`): the argument the specifier before took,
   whatever index is written beside the flag; the specifiers with no index count on apart;
   `%n` and `%%` take none. With nothing before it: `MissingFormatArgumentException`, its
-  text the specifier as written without the index (a JDK writes the flags in its own
-  order, `- # + space 0 , ( <`, an index after them: not taken, as before; `deviations.md`).
+  text the specifier without the index.
 - **`usePattern`** (`%regex-matcher-use`, [regex-engine.md](regex-engine.md)) is a new
   matcher of the engine standing where the old one stands. `start()` and `end()` are the
   bounds of the last match, which a JDK keeps while every group is lost (`start(0)` is -1,
@@ -6684,7 +6683,7 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   makes no empty collection and holds none of their classes. A program using the class and
   no field is byte-identical.
 - **A scan written in line was 0.5 to 2.2 KB of wasm a call site**: `position` 474 B (0.9 KB
-  inside `%java-format-to`), `find` 558, `parse-integer` 2,186, where `count`, `search`,
+  inside the walk of a control), `find` 558, `parse-integer` 2,186, where `count`, `search`,
   `remove` and `member` are calls of 80 to 220 B (measured 2026-12-03, a defun of the one
   call each; on the JVM a `position` is 2.8 KB of class). A program of two sites now calls
   one function of each ([position-runtime.md](position-runtime.md)). `java.lisp` tested a format's
@@ -6748,12 +6747,12 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
 - **Where the check is**: `JavaFormatControls` parses every constant control the lowering
   names (`namesFormat`). A program with a control computed where it runs (`everyFormat`), one
   the library formats unseen (`unseenFormat`), a session, or a constant control refused
-  formats through `%java-format-checked` / `%java-format-to-checked`, which run
-  `%java-format-check` over the whole control after the arguments are evaluated
-  (`checksFormats`); any other is the bytes it was. The two parses are one rule written twice,
-  each held to a JDK: the Java one by `JavaLoweringTest#aConstantControlIsRefusedWhereAJdkRefusesIt`
-  (every conversion, every set of flags in both orders, an index none, `1$`, `0$`, a width, a
-  precision, and the syntax's edges), the Lisp one on the four backends by the corpus case
+  has `%java-format-walk` read the whole control for its refusals after the arguments are
+  evaluated, ahead of the walk that writes (`checksFormats`). The two parses are one rule
+  written twice, each held to a JDK: the Java one by
+  `JavaLoweringTest#aConstantControlIsRefusedWhereAJdkRefusesIt` (every conversion, every set
+  of flags in both orders, an index none, `1$`, `0$`, a width, a precision, and the syntax's
+  edges), the Lisp one on the four backends by the corpus case
   `a-formatter-writes-to-an-appendable-and-a-format-has-every-conversion` (every set of at most
   two flags; the full grid, `Grid.java`, was run on the four by hand). `Conversions.check` (a
   refusal of `%h %g %a %t` made where the walk reached it) is gone.
@@ -6787,8 +6786,8 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   point 287 B, `%java-format-one` 258 B); a computed control: 150,394 -> 154,977 / 152,719 ->
   157,281 / 161,004 -> 169,865 (`%java-format-checked-one` 2,335 B, `-steps` 1,216 B with their
   integers declared; 6.4 KB undeclared); catching and formatting: +806 / +682 / +812.
-- **Not made, measured**: a `MissingFormatArgumentException` spelled as a JDK spells it
-  (`%java-format-spelled` reached from `%java-format-to`): +560 B in every program that formats;
+- **Not made, measured**: a `MissingFormatArgumentException` spelled as a JDK spells it by a walk
+  that checks nothing (`%java-format-spelled`): 270 B of a program (2026-12-31);
   a class of the program named in an `IllegalFormatConversionException` (`%java-structure-name`
   from `%java-class-name-or`): +580 B. A print of a format refused at an argument writes
   nothing, where a JDK writes the text before it: `printf` makes the whole text first.
@@ -6890,10 +6889,29 @@ the program makes (`foreignLocales`), goes to the walk whole.
   `more`, `%java-format-flags`, `-hash`, `-float`, last `-none`, which refuses a conversion no
   argument of the program can take; `%s` and `%h` of texts and boxes alone are
   `%java-number-string`, `%java-value-string` and `%java-value-hash`, unless the program asks an
-  object of any class for its text anyway (`objectStrings`). At `size`, from 45.6 KB each:
-  `printf(args[0])` 13,363, `printf("Hello " + args[0] + "%n")` 10,160, a computed control given
-  an `int` or a `String` 21,925, a `double` 33,426 (its `%a` some 3 KB). The walk of a constant
-  control a type does not decide: `%d` of a `Number` 28,299 -> 25,723.
+  object of any class for its text anyway (`objectStrings`).
+- **One function reads a control, twice where it is checked** (`%java-format-walk`, 2026-12-31). What
+  a program's walks differ in (`checked`, `given`, the `sink` of a `Formatter`) is a constant of
+  every call of one program, so `WasmConstantParams` folds it: a walk that checks nothing holds no
+  refusal, one given no argument (`%java-format-bare`) no conversion, and a text is joined where the
+  program has no `Formatter`'s walk and no `Formattable` (else a builder, `%java-format-built`). The
+  text it reads ends in a character no specifier has, so that no place is tested against a length;
+  every integer is declared. Before, the check and the walk each parsed, and the walk's builder and
+  undeclared integers brought a character vector's code and that of integers of any size. Raw /
+  gzip -9 at `size`:
+
+  | A computed control | before | after |
+  |---|---|---|
+  | given an `int` | 21,929 / 13,048 | 17,584 / 10,982 |
+  | given a `double` | 33,448 / 19,028 | 32,776 / 18,822 |
+  | given nothing, `printf(args[0])` | 13,363 / 7,049 | 13,318 / 7,031 |
+  | `"%" + w + "d%n"` | 21,813 / 13,030 | 17,489 / 10,946 |
+  | a method's `String control, Object... args` | 27,880 / 15,822 | 25,723 / 14,693 |
+
+  A walk that checks nothing: `%tF` of a `LocalDate` 46,970 -> 46,823; spring-di 1,019,407 ->
+  1,019,163. 22,042 controls drawn at random over the specifiers' characters, five ways of giving
+  arguments, were a JDK 25's on the four backends but for 27 of a `t` or `T` a digit follows behind a
+  flag or a width, which a JDK names as the character 0.
 - Programs (raw at `size` but the first two, default): `examples/java/shop` 96,044 -> 88,043,
   `http/Server.java` as a component 188,944 -> 178,855, `hello-servlet` 132,183 -> 130,322,
   spring-di 1,025,610 -> 1,023,971. 200,000 formats of random doubles on wasm at the default
