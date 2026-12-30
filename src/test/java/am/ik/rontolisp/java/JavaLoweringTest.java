@@ -1026,9 +1026,10 @@ class JavaLoweringTest {
 		// decide is the text of each of its pieces (JavaFormatPieces); a printf writes
 		// them one by one, the arguments evaluated ahead of them, but in a program
 		// another thread of which can write between two. A long one stays the walk's in a
-		// program that holds the walk. A local no body assigns is the constant it is
-		// declared with; a computed control no format of the program gives an argument
-		// is read by a function of its own.
+		// program that holds the walk. A local and a field of the program's own are the
+		// texts they are declared with and assigned, and a conditional and a switch
+		// those of their arms, a piece of each where they differ; a computed control no
+		// format of the program gives an argument is read by a function of its own.
 		String printed = """
 				class L5 {
 				    static int count() {
@@ -1053,14 +1054,38 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
 		assertThat(lower(printed.formatted("String f = \"%x\"; System.out.printf(f, 1); f = null;"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED |f| "));
+		assertThat(lower(printed.formatted("""
+				int n = count();
+				System.out.printf(n == 1 ? "%d item%n" : "%d items%n", n);
+				System.out.printf(items, n);
+				String f = "%x";
+				if (n > 1) {
+				    f = "%o";
+				}
+				System.out.printf(f, 4);
+				}
+
+				static String items = "%05d";
+
+				static void more() {
+				"""), "L5.java")).anyMatch(form -> Pattern.compile(
+				"\\(\\((\\S+) \\(IF \\(= \\|n\\| 1\\) T NIL\\)\\)\\) \\(WRITE-STRING \\(%DECIMAL-PIECE \\|n\\|\\)\\) "
+						+ "\\(WRITE-LINE \\(IF \\1 \" item\" \" items\"\\)\\)\\)")
+			.matcher(form)
+			.find()
+				&& form
+					.contains("(PROGN (OR |L5.items| (RONTOLISP::%JAVA-NPE)) (WRITE-STRING (RONTOLISP::%JAVA-ZERO-PAD ")
+				&& form.contains("(WRITE-STRING (IF (EQUAL |f| \"%x\") (RONTOLISP::%JAVA-BIT-DIGITS "))
+			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
 		assertThat(lower(printed.formatted("System.out.printf(args[0]);"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-BARE "))
 			.noneMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
 		// A double's conversions, %f, %e and %g, are primitives where a piece writes
-		// them, and a function of the run time a format it walks is handed only where a
-		// control of the program can name one, with the library's %a where a control is
-		// no constant. The text of an argument is one of a number, a text and a box where
-		// no format of the program is given an object.
+		// them, and a function of the run time a format it walks -- a member of the
+		// library's, of a control handed on -- is handed only where a control of the
+		// program can name one, with the library's %a where a control is no constant. The
+		// text of an argument is one of a number, a text and a box where no format of the
+		// program is given an object.
 		String doubles = """
 				class L5 {
 				    public static void main(String[] args) {
@@ -1073,26 +1098,48 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
 		assertThat(lower(doubles.formatted("\"%(.3e|%1$+08.0f|%1$G|%1$h|%1$.2b\""), "L5.java"))
 			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
-		// a conversion refusing its argument sends the whole control to the walk
-		assertThat(lower(doubles.formatted("\"%.2e%1$c\""), "L5.java")).anyMatch(form -> form.contains(
-				"(RONTOLISP::%JAVA-FORMAT \"%.2e%1$c\" (VECTOR 1.5) #'RONTOLISP::%JAVA-NUMBER-STRING #'RONTOLISP::%JAVA-FORMAT-FLOAT)"));
-		assertThat(lower(doubles.formatted("\"%s %1$c\""), "L5.java"))
-			.anyMatch(form -> form.contains("\"%s %1$c\" (VECTOR 1.5) #'RONTOLISP::%JAVA-NUMBER-STRING NIL)"));
+		String handed = """
+				class L5 {
+				    public static void main(String[] args) {
+				        java.io.PrintStream out = System.out;
+				        out.printf(%s, 1.5);
+				    }
+				}
+				""";
+		assertThat(lower(handed.formatted("\"%.2e%1$c\""), "L5.java")).anyMatch(form -> form.contains(
+				"(RONTOLISP::%JAVA-FORMAT |format| |args| #'RONTOLISP::%JAVA-NUMBER-STRING #'RONTOLISP::%JAVA-FORMAT-FLOAT)"));
+		assertThat(lower(handed.formatted("\"%s %1$c\""), "L5.java")).anyMatch(form -> form
+			.contains("(RONTOLISP::%JAVA-FORMAT |format| |args| #'RONTOLISP::%JAVA-NUMBER-STRING NIL)"));
 		assertThat(lower(doubles.formatted("args[0]"), "L5.java"))
 			.anyMatch(form -> form.contains("#'RONTOLISP::%JAVA-NUMBER-STRING (LAMBDA (")
 					&& form.contains("(RONTOLISP::%JAVA-FORMAT-FLOAT "));
 		// A format checks its control where it runs only in a program one of whose
 		// controls is no constant, or a constant one a JDK refuses
 		// (JavaFormatControls): the programs above hold no check
-		assertThat(lower(doubles.formatted("\"%.2e%1$c\""), "L5.java"))
+		assertThat(lower(handed.formatted("\"%.2e%1$c\""), "L5.java"))
 			.noneMatch(form -> form.contains("%JAVA-FORMAT-CHECKED"));
 		assertThat(lower(doubles.formatted("args[0]"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
-		assertThat(lower(doubles.formatted("\"%.2d\""), "L5.java"))
-			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED \"%.2d\" (VECTOR 1.5) "));
-		// The conversions a format leaves to the library are branches of
-		// java.util.Conversions.more, which a format is handed only where a control can
-		// name one or the program makes what one reads -- the NIL of the program above:
+		assertThat(lower(handed.formatted("\"%.2d\""), "L5.java"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED |format| |args| "));
+		// What a constant control is refused for, and an argument's class its conversion
+		// does not take, is raised where the pieces reach it; of an argument whose class
+		// only the run tells, the run time takes the value the one conversion writes.
+		assertThat(lower(doubles.formatted("\"%.2d\""), "L5.java")).anyMatch(
+				form -> form.contains("(RONTOLISP::%JAVA-RAISE \"java.util.IllegalFormatPrecisionException\" \"2\")"))
+			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
+		assertThat(lower(doubles.formatted("\"%.2e%1$c\""), "L5.java"))
+			.anyMatch(form -> form.contains("(PROGN (%SHORTEST-SCIENTIFIC 1.5 2) "
+					+ "(RONTOLISP::%JAVA-RAISE \"java.util.IllegalFormatConversionException\" \"c != java.lang.Double\"))"))
+			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
+		assertThat(lower(doubles.formatted("\"%d%c\", (Object) args.length, args.length"), "L5.java"))
+			.anyMatch(
+					form -> form.contains("(%DECIMAL-PIECE (THE (SIGNED-BYTE 64) (RONTOLISP::%JAVA-FORMAT-WHOLE #\\d ")
+							&& form.contains("(RONTOLISP::%JAVA-FORMAT-CODE-POINT "))
+			.noneMatch(form -> form.contains("%JAVA-FORMAT-ONE"));
+		// The conversions a walk leaves to the library are branches of
+		// java.util.Conversions.more, which a walk is handed only where a control can
+		// name one or the program makes what one reads -- the NIL of a program above:
 		// a program formatting a BigInteger holds the branch of its digits and no %t, one
 		// writing a date of java.time by %t no reading of the host's zone, which only a
 		// long or a Date given to a format needs.
@@ -1100,7 +1147,8 @@ class JavaLoweringTest {
 				import java.math.BigInteger;
 				class L5 {
 				    public static void main(String[] args) {
-				        System.out.println(String.format("%d %c", new BigInteger("1"), 1));
+				        java.io.PrintStream out = System.out;
+				        out.printf("%d %c", new BigInteger("1"), 1);
 				    }
 				}
 				""", "L5.java");

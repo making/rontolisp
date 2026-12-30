@@ -381,13 +381,17 @@ has room for: a `Scanner` of a `File` whose bytes stop being text past its first
 characters gives the tokens before another read than a JDK's does.
 
 **A format refuses what a JDK refuses, a few in other words.** It reads the whole control
-before it writes anything, as a JDK does. A `MissingFormatArgumentException` names its
-specifier as the control writes it, where a JDK writes the flags in an order of its own and an
-index after them. An `IllegalFormatConversionException` names an object of a class of the
-program, an array and a lambda as `an object`, where a JDK names the class, and its
-`getArgumentClass()` is `null`. A print of a format (`printf` and `format` of a `PrintStream`
-or a `PrintWriter`) refused at an argument has written nothing, where a JDK has written the
-text before that argument; a `Formatter` has appended it, as a JDK's has. A width counts the
+before it writes anything, as a JDK does. Three things differ where the compiler does not
+write the format conversion by conversion, which it does for a constant control or a choice
+between constants: a `MissingFormatArgumentException` names its specifier as the control
+writes it, where a JDK writes the flags in an order of its own and an index after them; an
+`IllegalFormatConversionException` names an object of a class of the program, an array and a
+lambda as `an object`, where a JDK names the class; and a print of a format (`printf` and
+`format` of a `PrintStream` or a `PrintWriter`) refused at an argument has written nothing,
+where a JDK has written the text before that argument. A `Formatter` has appended that text,
+as a JDK's has. A format written conversion by conversion names the class of an argument
+declared of a `final` class and `an object` for another. The `getArgumentClass()` of the
+exception a format raises is `null`. A width counts the
 code points of the text, where a JDK counts UTF-16 units. A converted argument is appended as
 one text with its padding, where a JDK appends each character of the padding by itself. `%tZ` and `%tc` of a `long` or a `Date`
 name the zone as `Date.toString()` does. The default locale is `Locale.US` until the program

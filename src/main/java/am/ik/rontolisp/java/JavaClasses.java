@@ -541,6 +541,12 @@ final class JavaClasses {
 	/** Whether the program writes a format, of any control. */
 	boolean formats;
 
+	/**
+	 * The refusals of a format, by their classes' names, that a format of the program
+	 * written in pieces can raise ({@code JavaFormatPieces}).
+	 */
+	final Set<String> formatRefusals = new java.util.TreeSet<>();
+
 	/** Whether the program writes a format of a control computed where it runs. */
 	boolean everyFormat;
 
@@ -615,6 +621,15 @@ final class JavaClasses {
 	 * by their declarations.
 	 */
 	final Set<Object> assignedVariables = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The texts known where the program is compiled that its bodies assign the locals and
+	 * the fields of {@code String}, by their declarations.
+	 */
+	final Map<Object, Set<String>> assignedTexts = new IdentityHashMap<>();
+
+	/** The locals and the fields of {@code String} some body assigns any other text. */
+	final Set<Object> computedTexts = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
 	 * The methods of the library some pass reached that a question of the library is

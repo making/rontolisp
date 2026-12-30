@@ -377,12 +377,14 @@ length 2` で拒みます。JDK は `IndexOutOfBoundsException: Index: 2 Size: 2
 それより前のトークンを JDK とは異なる読み込みの区切りまで返します。
 
 **書式は JDK が拒否するものを拒否します。いくつかは言葉が違います。** JDK と同じく、何かを書く前に
-制御文字列全体を読みます。`MissingFormatArgumentException` は、指定子を制御文字列に書かれたとおりに
-示します。JDK はフラグを JDK 自身の順序に並べ、添字をその後に置いて示します。
+制御文字列全体を読みます。制御文字列が定数か、定数どうしの選択であるとき、コンパイラは書式を変換ごとに
+書きます。そうでないときは次の 3 点が異なります。`MissingFormatArgumentException` は、指定子を制御文字列に
+書かれたとおりに示します。JDK はフラグを JDK 自身の順序に並べ、添字をその後に置いて示します。
 `IllegalFormatConversionException` は、プログラムのクラスのオブジェクト、配列、ラムダを `an object`
-と示します。JDK はそのクラスを示します。また、その `getArgumentClass()` は `null` です。引数で拒否された
-書式の出力（`PrintStream` と `PrintWriter` の `printf` と `format`）は何も書いていません。JDK はその
-引数より前のテキストを書いています。`Formatter` は JDK と同じくそのテキストを追記しています。幅は
+と示します。JDK はそのクラスを示します。引数で拒否された書式の出力（`PrintStream` と `PrintWriter` の
+`printf` と `format`）は何も書いていません。JDK はその引数より前のテキストを書いています。`Formatter` は
+JDK と同じくそのテキストを追記しています。変換ごとに書いた書式は、`final` のクラスで宣言された引数のクラスを
+示し、それ以外は `an object` と示します。書式が送出するこの例外の `getArgumentClass()` は `null` です。幅は
 テキストのコードポイントを数えます。JDK は UTF-16 の単位を数えます。変換した引数はパディングを含めて
 1 つのテキストとして追記します。JDK はパディングを 1 文字ずつ追記します。`long` と `Date` の `%tZ` と `%tc` は、
 `Date.toString()` と同じ方法でゾーンを書きます。デフォルトのロケールは、プログラムが設定する
