@@ -1231,10 +1231,7 @@ final class WasmArrayCompiler {
 				// else through the checks and the dispatch below.
 				compileSubscript(subscript, ctx, reportsBounds(ctx));
 				int idxSlot = setTemp(ctx);
-				emitSimpleVectorAccess(ctx, arrSlot, idxSlot, -1, () -> {
-					emitReadChecks(ctx, arrSlot, idxSlot, subscriptCount);
-					emitAref1FromSlots(ctx, arrSlot, idxSlot, reportsBounds(ctx));
-				});
+				emitSimpleVectorAccess(ctx, arrSlot, idxSlot, -1, () -> emitVectorRef(ctx, arrSlot, idxSlot));
 				return;
 			}
 			int idxSlot = compileReadSubscript(subscript, ctx, arrSlot, subscriptCount);
@@ -1270,6 +1267,23 @@ final class WasmArrayCompiler {
 		emitCheckedFlatIndex(ctx, subs, k -> generalBound(ctx, arrSlot, k));
 		callArrGet(ctx);
 		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * The element of the rank-1 array in {@code arrSlot}, of a representation nothing
+	 * pins, at the boxed subscript in {@code idxSlot}: one call of {@code _vec_ref}
+	 * ({@link WasmBulkRuntimeBuilder#VECTOR_REF}) under the access's operator. It checks
+	 * the subscript's type in a module that {@link #reportsBounds} only.
+	 * @param ctx the compile context
+	 * @param arrSlot the local holding the array
+	 * @param idxSlot the local holding the boxed subscript
+	 */
+	static void emitVectorRef(WasmLispCompiler.Ctx ctx, int arrSlot, int idxSlot) {
+		getLocal(ctx, arrSlot);
+		getLocal(ctx, idxSlot);
+		i32Const(ctx, 1 | WasmOperandTypes.operatorId(ctx) << 8);
+		boxI31(ctx);
+		callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VECTOR_REF);
 	}
 
 	// Calls the shared _arr_check_rank(arr, given) -> arr (FUNC_ARR_CHECK_RANK,

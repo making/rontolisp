@@ -9193,10 +9193,12 @@ class WasmLispCompilerIntegrationTest {
 	// ELEMENT (_str_char_ref -> _arr_get); the site used to render the whole vector into
 	// a fresh string per index (_charvec_to_str), which made a scan O(n^2). The cost half
 	// is 655,360 stores into a 65,536-character buffer, as many reads of it and as many
-	// of a string in string form, each made where the character stands: 201 M fuel
-	// measured 2026-12-25 against a budget of 300 M, 397 M where a read or a store calls
-	// for its checks (.kb/string-index-cost.md, "In place"), and rendering per index is
-	// 65,536^2 element copies.
+	// of a string in string form, each made where the character stands, then ten rounds
+	// each of an aref loop, a count and a position over that string: 378 M fuel measured
+	// 2026-12-31 against a budget of 450 M, 564 M where an aref goes through the checks
+	// and the dispatch of a site and count lists the string by one such read an element,
+	// 196 M more where a char or a store calls for its checks (.kb/string-index-cost.md,
+	// "In place"), and rendering per index is 65,536^2 element copies.
 	@Test
 	void aCharacterVectorIndexAgreesAcrossTheFourSpellings() throws Exception {
 		assertThat(compileAndRun("""
@@ -9215,6 +9217,11 @@ class WasmLispCompilerIntegrationTest {
 				    (dotimes (i (length s))
 				      (setq total (+ total (char-code (char s i)))))
 				    total))
+				(defun cv-aref-sum (s)
+				  (let ((total 0))
+				    (dotimes (i (length s))
+				      (setq total (+ total (char-code (aref s i)))))
+				    total))
 				(defun cv-rewrite (s)
 				  (dotimes (i (length s) s)
 				    (setf (char s i) #\\b)))
@@ -9224,8 +9231,12 @@ class WasmLispCompilerIntegrationTest {
 				  (print sum)
 				  (let ((text (concatenate 'string buffer "")) (sum 0))
 				    (dotimes (round 10) (setq sum (+ sum (cv-scan-sum text))))
+				    (print sum)
+				    (dotimes (round 10)
+				      (setq sum (+ sum (cv-aref-sum text) (count #\\b text) (or (position #\\a text) 1))))
 				    (print sum)))
-				""", 300_000_000L)).isEqualTo("%d\n%d\n%d".formatted(65536 * 97, 655360 * 98, 655360 * 98));
+				""", 450_000_000L))
+			.isEqualTo("%d\n%d\n%d\n%d".formatted(65536 * 97, 655360 * 98, 655360 * 98, 655360 * 197 + 10));
 	}
 
 	// An out-of-range index signals CHAR's type-error naming the capacity, and the
@@ -20243,6 +20254,50 @@ class WasmLispCompilerIntegrationTest {
 				(vector-push #\\z *s*)
 				(print (list (elt *s* 1) (coerce *s* 'list)))
 				""")).isEqualTo("(#\\y (#\\x #\\y #\\z))");
+		// Every representation of a vector as a list, and its element 1 by aref: a
+		// character of one to four bytes in a literal, a string in string form, one
+		// written since and a view; a general vector, short of its end by a fill
+		// pointer, adjustable and a view; and the packed ones.
+		assertThat(compileAndRun("""
+				(defun shown (x) (if (characterp x) (char-code x) x))
+				(defun each (v)
+				  (format t "~S ~S ~S~%" (mapcar #'shown (coerce v 'list)) (shown (aref v 1)) (count (aref v 1) v)))
+				(let* ((text (concatenate 'string "aé" "あ😀b")) (written (copy-seq text)))
+				  (setf (char written 0) #\\😀)
+				  (each "aé")
+				  (each "xあ😀é")
+				  (each text)
+				  (each written)
+				  (each (make-array 3 :element-type 'character :displaced-to text :displaced-index-offset 2)))
+				(each (vector 1 nil 3))
+				(each (make-array 3 :fill-pointer 2 :initial-contents '(1 2 3)))
+				(each (make-array 2 :adjustable t :initial-contents '(1 2)))
+				(each (make-array 2 :displaced-to (vector 1 2 3) :displaced-index-offset 1))
+				(each (make-array 2 :element-type '(unsigned-byte 8) :initial-contents '(1 255)))
+				(each (make-array 2 :element-type '(unsigned-byte 16) :initial-contents '(1 65535)))
+				(each (make-array 2 :element-type '(unsigned-byte 32) :initial-contents '(1 4294967295)))
+				(each (make-array 2 :element-type 'double-float :initial-contents '(1.5d0 2.5d0)))
+				(each (make-array 2 :element-type 'single-float :initial-contents '(1.5f0 2.5f0)))
+				(each (make-array 3 :element-type 'bit :initial-contents '(1 0 1)))
+				(each (make-array 2 :displaced-index-offset 1 :element-type '(unsigned-byte 32) :displaced-to
+				                    (make-array 3 :element-type '(unsigned-byte 32) :initial-element 4294967295)))
+				""")).isEqualTo("""
+				(97 233) 233 1
+				(120 12354 128512 233) 12354 1
+				(97 233 12354 128512 98) 233 1
+				(128512 233 12354 128512 98) 233 1
+				(12354 128512 98) 128512 1
+				(1 NIL 3) NIL 1
+				(1 2) 2 1
+				(1 2) 2 1
+				(2 3) 3 1
+				(1 255) 255 1
+				(1 65535) 65535 1
+				(1 4294967295) 4294967295 1
+				(1.5 2.5) 2.5 1
+				(1.5 2.5) 2.5 1
+				(1 0 1) 0 1
+				(4294967295 4294967295) 4294967295 2""");
 	}
 
 	@Test

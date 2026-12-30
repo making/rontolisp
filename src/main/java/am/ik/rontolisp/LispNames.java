@@ -5016,6 +5016,12 @@ public final class LispNames {
 	public static final String SEQ_LIST_TO_VECTOR = "%SEQ-LIST-TO-VECTOR";
 
 	/**
+	 * The {@code (%vector-to-list vector)} internal operator, a function of the wasm-GC
+	 * runtime at the speed levels: {@link #SEQ_TO_LIST} of a value known to be a vector.
+	 */
+	public static final String VECTOR_TO_LIST = "%VECTOR-TO-LIST";
+
+	/**
 	 * The {@code (%list-as-sequence list type 'op)} internal operator: the elements of a
 	 * list as the sequence a result type known only at run time names, which is what
 	 * {@code map} makes of what it collected. A type naming no sequence is {@code op}'s

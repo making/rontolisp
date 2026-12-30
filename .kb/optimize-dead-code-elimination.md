@@ -482,7 +482,8 @@ sites in hello-clack, some 100 in httpbin, ~65 B each, most of them arms a dispa
 with none 108).
 
 - **At the size levels an id test is a call**: `_sym_is(x, id)`; `_obj_is(x, record)` for one layout
-  record, `_obj_in(x, start, span)` for a run of them. The type-test fold is told what each answers by
+  record, `_obj_in(x, start, span)` for a run of them; `_chr_is(x, code)` and `_chr_in(x, start, mask)`
+  for characters ([eq-numbers.md](eq-numbers.md), "A set of characters"). The type-test fold is told what each answers by
   its argument's type (`WasmBulkRuntimeBuilder.idTestAnswers`; "A classifier" in
   [wasm-ref-type-fold.md](wasm-ref-type-fold.md)) and the peepholes that it is pure, or a test of a value
   of known type stays: a dead `when` over a vector was 483 -> 668 B.
@@ -491,7 +492,7 @@ with none 108).
   25 four. A call a tag made a small module with one `handler-case` larger than its tests in line had.
 - An id test moves to its only site in a runtime function as well (`inlineLast`'s `tests`), where its
   instructions stood in line; else a module with one site pays for the function (11 B).
-- The three's body is a `ref.test` and an `if`, not one `br_on_cast_fail`: a byte less, but three more
+- Their body is a `ref.test` and an `if`, not one `br_on_cast_fail`: a byte less, but three more
   where a module's only site takes the body in line.
 
 Measured 2026-12-25, raw / `gzip -9`, none larger; 58 of the ci-spec's cases one by one, 795,941 ->
@@ -639,12 +640,15 @@ use and arm numbers. A key an earlier arm tests is dead and dropped. `WasmKeyDis
 compiles it on wasm-GC as one `br_table` over `[lo, hi]` where its bytes, counted as written,
 are fewer than the chain's counted short (a key boxed as a 3-byte `global.get`; a key test 11 B
 with its `if`, an `or` link 6 more): the subject tested `ref.test i31` once (anything else is the
-miss, as `ref.eq` against a boxed fixnum is), `i31.get_s`, the bias an i64 constant (an
-`i32.const` can pin a string-blob range, "Sparse arity ladders"), **the miss's block innermost**
+miss, as `ref.eq` against a boxed fixnum is), `i31.get_s`, the bias an `i32.const` written a byte longer than
+it needs (`WasmEmitHelper.number`: a shorter one can pin a string-blob range, "Sparse arity ladders"),
+**the miss's block innermost**
 so a hole is the one-byte label 0, arms of most keys next (one-byte labels), each arm ended by
 `return` in tail position outside a catch region (1 B against `br` 2-3), the last arm falling
 through (the miss outermost, holes the label `n`, two bytes past 127 arms, and every arm
 branching out: the Spring Boot Worker 9,077 B larger).
+**Character keys** (2026-12-31): `ref.test $char` and the code, else the same; a chain ends where its keys
+change kind, what is behind being the miss.
 Only a subject in a plain eqref local, or in an unboxed local of no shadow whose range is within
 32 bits (`rawLocal`, 2026-12-25): the slot less the smallest key, wrapped to 32 bits, is the
 index with no test in front -- an integer of 32 bits less a fixnum is its low 32 bits and no
@@ -675,7 +679,8 @@ the lite hello-mvcfn 258,775 / 113,557 -> 258,563 / 113,525; spring-di Preview 1
 -3.5 KB, ASM's `ClassReader.readCode` switch -3.2 KB, each `%jdk-methods%N` -1.2 to -2.2 KB. The
 first request CPU the same or less (5 runs each, node 24, load 22: 1.89-2.07 s against
 1.92-2.31). Pinned by `WasmLispCompilerTest#aChainOverIntegerKeysIsATable` (256 arms over keys
-0..255 against keys 1,000 apart: 2,140 B apart, 310 as two chains) and ci-spec
+0..255 against keys 1,000 apart: 2,140 B apart, 310 as two chains; 256 characters in a row against 80
+apart) and ci-spec
 `case-over-integer-keys-as-a-table` (multi-key clauses, a dead key, negative keys, an `or`, a key
 first, `eq`, and subjects of no key -- a fixnum past the table, a bignum, a float, a ratio, a
 character, a string, nil -- in tail, value and effect position, on the four backends and SBCL).
@@ -2666,7 +2671,9 @@ whatever locals the operands are in.
   behind a store answers what was stored, not where a packed field or element cuts it.
 - **A function is asked what it did where it came back** (`Doing`): what stands in front of a throw
   or a trap in one frame, no branch between the two, it did not do. So a checked access whose miss
-  signals stores nothing, `_car` and `_cdr` among them. A `try_table` around the call sees what one
+  signals stores nothing, `_car` and `_cdr` among them, nor one whose miss calls what never comes back
+  (`WasmDeadEnds.never`, 2026-12-31): `_chr_code(v, op)`, asked again of one value at 55 of hello-clack's 78
+  sites, -231 B at size. A `try_table` around the call sees what one
   that threw had done (`Module.thrown`), in the function too: all in front of the exception's edge
   counts.
 - **A frame that only computes is one value** (`whole`), of its instructions, the values of the locals

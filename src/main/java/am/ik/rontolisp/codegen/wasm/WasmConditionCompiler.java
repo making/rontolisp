@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.KeyDispatch;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -165,6 +166,9 @@ final class WasmConditionCompiler {
 				return true;
 			}
 			case LispNames.AND, LispNames.OR -> {
+				if (LispNames.OR.equals(head.name()) && tryCompileKeys(test, ctx, negated)) {
+					return true;
+				}
 				compileChain(args.subList(1, args.size()), LispNames.AND.equals(head.name()), ctx);
 				if (negated) {
 					ctx.writer.write(Instruction.I32_EQZ);
@@ -173,6 +177,9 @@ final class WasmConditionCompiler {
 			}
 			case LispNames.MEMBER -> {
 				return tryCompileMember(args, ctx, negated);
+			}
+			case LispNames.FIND -> {
+				return tryCompileFind(args, ctx, negated);
 			}
 			case LispNames.IF -> {
 				return tryCompileIf(cons, args, ctx, negated);
@@ -185,6 +192,9 @@ final class WasmConditionCompiler {
 						&& tryCompile(LispMacroExpander.expandTypep(cons, ctx.closRegistry), ctx, negated);
 			}
 			case LispNames.LET -> {
+				if (tryCompileKeys(test, ctx, negated)) {
+					return true;
+				}
 				WasmExprCompiler.compileAsForm(cons, ctx, () -> WasmLetCompiler.compileTest(cons, ctx, negated));
 				return true;
 			}
@@ -234,9 +244,11 @@ final class WasmConditionCompiler {
 	 */
 	private static final int MAX_MEMBER_NAMES = 32;
 
-	// (member x '(a b c)) as a test: literal symbols compare by id, so neither the list
-	// nor the walk over it is there, the item's id read once and compared with each
-	// name's. A list of one is `eql` of the item and the element.
+	// (member x '(a b c)) as a test: literal symbols compare by id and characters by
+	// code,
+	// so neither the list nor the walk over it is there. A list of one is `eql` of the
+	// item
+	// and the element.
 	private static boolean tryCompileMember(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean negated) {
 		if (args.size() != 3 || !(args.get(2) instanceof LispCons quote) || !quote.isProperList()
 				|| !(quote.car() instanceof LispSymbol head) || !LispNames.QUOTE.equals(head.name())
@@ -251,16 +263,55 @@ final class WasmConditionCompiler {
 		if (elements.size() == 1) {
 			return WasmEmitHelper.tryEmitDirectComparison(List.of(head, args.get(1), elements.get(0)), ctx, negated);
 		}
-		List<String> names = elements.stream()
+		return tryCompileAmong(args.get(1), elements, ctx, negated);
+	}
+
+	// Whether the item is eql to one of two or more literals, all symbols or all
+	// characters: the item's id or code read once and compared with each.
+	private static boolean tryCompileAmong(LispVal item, List<LispVal> literals, WasmLispCompiler.Ctx ctx,
+			boolean negated) {
+		if (ctx.asyncResume != null) {
+			return false;
+		}
+		int[] codes = literals.stream()
+			.map(WasmEmitHelper::literalCharacter)
+			.filter(java.util.Objects::nonNull)
+			.mapToInt(am.ik.rontolisp.LispChar::codePoint)
+			.toArray();
+		if (codes.length == literals.size()) {
+			WasmCharacterSet.emitTest(item, codes, ctx, negated);
+			return true;
+		}
+		List<String> names = literals.stream()
 			.map(WasmEmitHelper::literalSymbolName)
 			.filter(java.util.Objects::nonNull)
 			.toList();
-		if (names.size() < elements.size() || names.size() > MAX_MEMBER_NAMES || ctx.asyncResume != null) {
+		if (names.size() < literals.size() || names.size() > MAX_MEMBER_NAMES) {
 			return false;
 		}
 		int[] ids = names.stream().mapToInt(name -> WasmEmitHelper.internSpelledLiteral(name, ctx).offset()).toArray();
-		WasmSymbolApiCompiler.emitStringIdAmongTest(args.get(1), ids, ctx, negated);
+		WasmSymbolApiCompiler.emitStringIdAmongTest(item, ids, ctx, negated);
 		return true;
+	}
+
+	// (find x "ab") as a test: a character of the string's, which neither walks it nor
+	// makes one of its characters to compare.
+	private static boolean tryCompileFind(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean negated) {
+		if (ctx.asyncResume != null || args.size() != 3 || !(args.get(2) instanceof am.ik.rontolisp.LispString string)
+				|| !WasmCharacterSet.replacesWalk(string.value(), ctx)) {
+			return false;
+		}
+		WasmCharacterSet.emitTest(args.get(1), string.value().codePoints().toArray(), ctx, negated);
+		return true;
+	}
+
+	// (or (eql v #\a) (eql v #\b)), what a `case` arm of several keys asks, as `member`
+	// of
+	// the keys.
+	private static boolean tryCompileKeys(LispVal test, WasmLispCompiler.Ctx ctx, boolean negated) {
+		List<LispVal> keys = new java.util.ArrayList<>();
+		LispSymbol subject = KeyDispatch.testedLiterals(test, keys);
+		return subject != null && keys.size() > 1 && tryCompileAmong(subject, keys, ctx, negated);
 	}
 
 	/**

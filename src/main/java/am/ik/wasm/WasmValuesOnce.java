@@ -151,23 +151,32 @@ public final class WasmValuesOnce {
 		}
 		int bodies = entries.size();
 		int imported = functionTypes.length - bodies;
-		Module of = Module.of(types, functionTypes, WasmCodeModel.globalTypes(sections), stored, entries, boxer);
-		byte[][] done = new byte[bodies][];
+		WasmFrameEnds.Context context = new WasmFrameEnds.Context(types, functionTypes, imported,
+				WasmCodeModel.globalTypes(sections));
+		@Nullable WasmBodyTree[] trees = new WasmBodyTree[bodies];
+		@Nullable WasmBodyTree[] measured = new WasmBodyTree[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
-			byte[] entry = entries.get(d);
-			done[d] = entry;
-			FuncType type = types.func(functionTypes[imported + d]);
-			@Nullable WasmBodyTree tree = null;
 			try {
-				tree = WasmBodyTree.of(entry, type, types, functionTypes);
+				WasmBodyTree tree = WasmBodyTree.of(entries.get(d), context.function(imported + d), types,
+						functionTypes);
+				trees[d] = tree;
+				measured[d] = tree != null && tree.measure() ? tree : null;
 			}
 			catch (RuntimeException ex) {
 				// A body outside the code model's subset stays as it is.
 			}
+		});
+		Module of = Module.of(context, stored, entries, boxer,
+				WasmDeadEnds.never(measured, context, WasmParallel.threads()));
+		byte[][] done = new byte[bodies][];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
+			byte[] entry = entries.get(d);
+			done[d] = entry;
+			@Nullable WasmBodyTree tree = trees[d];
 			if (tree == null) {
 				return;
 			}
-			@Nullable List<ValType> locals = new Body(of, tree, type.params().size()).rewrite();
+			@Nullable List<ValType> locals = new Body(of, tree, context.function(imported + d).params().size()).rewrite();
 			if (locals != null) {
 				byte[] out = tree.write(locals);
 				if (out.length < entry.length) {
@@ -224,10 +233,12 @@ public final class WasmValuesOnce {
 	private record Module(TypeSection types, int[] functionTypes, List<GlobalType> globals, WasmStoredFields stored,
 			int[] effects, int[] thrown, int boxer, int box, int[] readers) {
 
-		static Module of(TypeSection types, int[] functionTypes, List<GlobalType> globals, WasmStoredFields stored,
-				List<byte[]> entries, int boxer) {
+		static Module of(WasmFrameEnds.Context context, WasmStoredFields stored, List<byte[]> entries, int boxer,
+				BitSet never) {
+			TypeSection types = context.types();
+			int[] functionTypes = context.functionTypes();
 			int bodies = entries.size();
-			int imported = functionTypes.length - bodies;
+			int imported = context.imported();
 			int[] effects = new int[functionTypes.length];
 			Arrays.fill(effects, STORES);
 			int[] thrown = effects.clone();
@@ -236,11 +247,11 @@ public final class WasmValuesOnce {
 			for (int d = 0; box >= 0 && d < bodies; d++) {
 				readers[imported + d] = WasmBoxedReads.width(entries.get(d), box);
 			}
-			Module of = new Module(types, functionTypes, globals, stored, effects, thrown, box < 0 ? -1 : boxer, box,
-					readers);
+			Module of = new Module(types, functionTypes, context.globals(), stored, effects, thrown,
+					box < 0 ? -1 : boxer, box, readers);
 			Doing[] doings = new Doing[bodies];
 			WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
-				Doing doing = new Doing(of);
+				Doing doing = new Doing(of, never);
 				try {
 					doing.read(WasmCodeModel.decode(entries.get(d), types).code());
 					effects[imported + d] = doing.back;
@@ -361,13 +372,16 @@ public final class WasmValuesOnce {
 
 	/**
 	 * What a body does besides computing its value, its direct calls aside: ever, and
-	 * where it comes back. What stands in front of a throw or a trap in one frame, with
-	 * no branch between the two, it did not do where it came back, but for what may leave
-	 * for the catch of a {@code try_table}.
+	 * where it comes back. What stands in front of a throw, a trap or a call that does
+	 * not come back ({@link WasmDeadEnds}) in one frame, with no branch between the two,
+	 * it did not do where it came back, but for what may leave for the catch of a
+	 * {@code try_table}.
 	 */
 	private static final class Doing {
 
 		private final Module of;
+
+		private final BitSet never;
 
 		int ever = COMPUTES;
 
@@ -382,8 +396,9 @@ public final class WasmValuesOnce {
 		/** Those that may throw what it catches. */
 		final Set<Integer> tried = new HashSet<>();
 
-		Doing(Module of) {
+		Doing(Module of, BitSet never) {
 			this.of = of;
+			this.never = never;
 		}
 
 		void read(List<Instr> code) {
@@ -417,7 +432,7 @@ public final class WasmValuesOnce {
 					within = within == open.size() ? 0 : within;
 				}
 				else if (in.op == Instruction.UNREACHABLE || in.op == Instruction.THROW
-						|| in.op == Instruction.THROW_REF) {
+						|| in.op == Instruction.THROW_REF || within == 0 && calls(in) && this.never.get((int) in.a)) {
 					run.clear();
 				}
 				else {

@@ -803,22 +803,24 @@ final class WasmSymbolApiCompiler {
 		LispCons quoted = (LispCons) parts.get(2);
 		String name = ((LispSymbol) ((LispCons) quoted.cdr()).car()).name();
 		ctx.valueMakers.noteTested(name);
-		emitStringIdTest(parts.get(1), ctx.stringTable.addString(name).offset(), ctx, negated);
+		emitIdTest(parts.get(1), WasmLispCompiler.TYPE_STRING, ctx.stringTable.addString(name).offset(), ctx, negated);
 	}
 
 	/**
-	 * The operand is a string struct whose id is {@code offset}, as an i32 truth value
-	 * (the complement when {@code negated}): in line at the speed levels, a call at the
-	 * size levels.
+	 * The operand is a struct of {@code type} whose first field is {@code id} -- a string
+	 * at a string-table offset, a character of a code --, as an i32 truth value (the
+	 * complement when {@code negated}): in line at the speed levels, a call at the size
+	 * levels.
 	 * @param operand the form to compile
-	 * @param offset the string-table offset
+	 * @param type {@code TYPE_STRING} or {@code TYPE_CHAR}
+	 * @param id the string-table offset or the code
 	 * @param ctx the compilation context
 	 * @param negated whether to answer the complement
 	 */
-	static void emitStringIdTest(LispVal operand, int offset, WasmLispCompiler.Ctx ctx, boolean negated) {
+	static void emitIdTest(LispVal operand, int type, int id, WasmLispCompiler.Ctx ctx, boolean negated) {
 		if (ctx.optimize.prefersSizeOverSpeed()) {
 			WasmExprCompiler.compileExpr(operand, ctx);
-			emitSymbolIsCall(offset, ctx);
+			emitIdTestCall(type, id, ctx);
 			if (negated) {
 				ctx.writer.write(Instruction.I32_EQZ);
 			}
@@ -832,7 +834,7 @@ final class WasmSymbolApiCompiler {
 			ctx.writer.writeUnsignedLeb128(slot);
 		}
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.writeHeapType(type);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.write(Type.I32);
 		if (slot < 0) {
@@ -843,12 +845,11 @@ final class WasmSymbolApiCompiler {
 			ctx.writer.writeUnsignedLeb128(slot);
 		}
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.writeHeapType(type);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.writeUnsignedLeb128(type);
 		ctx.writer.writeUnsignedLeb128(0);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(offset);
+		pushId(type, id, ctx);
 		ctx.writer.write(negated ? Instruction.I32_NE : Instruction.I32_EQ);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.I32_CONST);
@@ -878,7 +879,7 @@ final class WasmSymbolApiCompiler {
 			for (int i = 0; i < offsets.length; i++) {
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(item);
-				emitSymbolIsCall(offsets[i], ctx);
+				emitIdTestCall(WasmLispCompiler.TYPE_STRING, offsets[i], ctx);
 				if (i > 0) {
 					ctx.writer.write(Instruction.I32_OR);
 				}
@@ -936,12 +937,24 @@ final class WasmSymbolApiCompiler {
 		ctx.nextI64Local = savedI64Locals;
 	}
 
-	// The call of _sym_is over the value on the stack.
-	private static void emitSymbolIsCall(int id, WasmLispCompiler.Ctx ctx) {
+	// A string's id is an i32.const, which keeps the name's string through the tree
+	// shaker
+	// as a name dispatch's does (WasmNameDispatchCompiler); a code is a number.
+	private static void pushId(int type, int id, WasmLispCompiler.Ctx ctx) {
+		if (type == WasmLispCompiler.TYPE_CHAR) {
+			WasmEmitHelper.number(ctx, id);
+			return;
+		}
 		ctx.writer.write(Instruction.I32_CONST);
 		ctx.writer.writeSignedLeb128(id);
+	}
+
+	// The call of _sym_is or _chr_is over the value on the stack.
+	private static void emitIdTestCall(int type, int id, WasmLispCompiler.Ctx ctx) {
+		pushId(type, id, ctx);
 		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.SYMBOL_IS);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + (type == WasmLispCompiler.TYPE_CHAR
+				? WasmBulkRuntimeBuilder.CHARACTER_IS : WasmBulkRuntimeBuilder.SYMBOL_IS));
 	}
 
 	/** {@code (%symbol-is x 'NAME)} as a Lisp boolean. */

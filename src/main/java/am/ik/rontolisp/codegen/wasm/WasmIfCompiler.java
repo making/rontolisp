@@ -159,8 +159,8 @@ final class WasmIfCompiler {
 			}
 			am.ik.rontolisp.compiler.KeyDispatch keys = WasmKeyDispatchCompiler.match(ifCons, ctx, tail);
 			if (keys != null) {
-				// A chain over integer keys, at the head or down the else spine: a table
-				// over the keys where that is fewer bytes than a test a key.
+				// A chain over integer or character keys, at the head or down the else
+				// spine: a table over the keys where that takes fewer bytes.
 				WasmKeyDispatchCompiler.compile(keys, ctx, tail, true);
 				break;
 			}
