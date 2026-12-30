@@ -5,40 +5,44 @@ the prose below it is [`../notes/wasm-flags.md`](../notes/wasm-flags.md).
 How the report is built and run: [../README.md](../README.md).
 
 - measured: 2026-12-30
-- rontolisp: 0.1.0-SNAPSHOT (`fe7a33d`)
+- rontolisp: 0.1.0-SNAPSHOT (`2ad68d4`)
 - validated on: wasmtime 51.0.0 (32656dc48 2026-11-20)
 
 | Program | Flags | Module | WASI | Size (bytes) |
 | --- | --- | --- | --- | ---: |
-| hello_world | `--optimize=off` | core (command) | Preview 1 | 232,854 |
+| hello_world | `--optimize=off` | core (command) | Preview 1 | 234,610 |
 | hello_world | `--optimize` | core (command) | Preview 1 | 329 |
 | hello_world | `--optimize=size` | core (command) | Preview 1 | 335 |
-| hello_world | `--component --optimize=size` | component (command) | Preview 3 | 1,137 |
+| hello_world | `--component --optimize=size` | component (command) | Preview 3 | 1,125 |
 | hello_world (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 166 |
-| hello_world (Java) | `--optimize=off` | core (command) | Preview 1 | 250,369 |
+| hello_world (Java) | `--optimize=off` | core (command) | Preview 1 | 252,125 |
 | hello_world (Java) | `--optimize` | core (command) | Preview 1 | 329 |
 | hello_world (Java) | `--optimize=size` | core (command) | Preview 1 | 335 |
-| hello_world (Java) | `--component --optimize=size` | component (command) | Preview 3 | 1,137 |
+| hello_world (Java) | `--component --optimize=size` | component (command) | Preview 3 | 1,125 |
 | hello_world (Java, nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 169 |
-| pi_approx | `--optimize=off` | core (command) | Preview 1 | 233,215 |
-| pi_approx | `--optimize` | core (command) | Preview 1 | 1,755 |
+| pi_approx | `--optimize=off` | core (command) | Preview 1 | 234,971 |
+| pi_approx | `--optimize` | core (command) | Preview 1 | 2,774 |
 | pi_approx | `--optimize=size` | core (command) | Preview 1 | 1,606 |
-| pi_approx | `--component --optimize=size` | component (command) | Preview 3 | 2,378 |
+| pi_approx | `--component --optimize=size` | component (command) | Preview 3 | 2,366 |
 | pi_approx (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 1,123 |
-| pi_approx (Java) | `--optimize=off` | core (command) | Preview 1 | 251,000 |
-| pi_approx (Java) | `--optimize` | core (command) | Preview 1 | 1,601 |
+| pi_approx (Java) | `--optimize=off` | core (command) | Preview 1 | 252,756 |
+| pi_approx (Java) | `--optimize` | core (command) | Preview 1 | 2,620 |
 | pi_approx (Java) | `--optimize=size` | core (command) | Preview 1 | 1,395 |
-| pi_approx (Java) | `--component --optimize=size` | component (command) | Preview 3 | 2,207 |
+| pi_approx (Java) | `--component --optimize=size` | component (command) | Preview 3 | 2,195 |
 | pi_approx (Java, nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 1,132 |
-| zlib | `--optimize=off` | core (command) | Preview 1 | 417,167 |
+| zlib | `--optimize=off` | core (command) | Preview 1 | 418,923 |
 | zlib | `--optimize` | core (command) | Preview 1 | 80,931 |
 | zlib | `--optimize=size` | core (command) | Preview 1 | 47,971 |
-| zlib | `--component --optimize=size` | component (command) | Preview 3 | 49,616 |
-| dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 234,269 |
+| zlib | `--component --optimize=size` | component (command) | Preview 3 | 49,610 |
+| zlib (Java) | `--optimize=off` | core (command) | Preview 1 | 473,338 |
+| zlib (Java) | `--optimize` | core (command) | Preview 1 | 106,768 |
+| zlib (Java) | `--optimize=size` | core (command) | Preview 1 | 33,547 |
+| zlib (Java) | `--component --optimize=size` | component (command) | Preview 3 | 35,162 |
+| dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 236,025 |
 | dom_reactor | `--no-wasi --optimize` | core (reactor) | none | 3,101 |
 | dom_reactor | `--no-wasi --optimize=size` | core (reactor) | none | 2,382 |
 | dom_reactor | `--no-gc --no-wasi --optimize=size` | core (reactor) | none | 847 |
-| dom_reactor (Java) | `--no-wasi --optimize=off` | core (reactor) | none | 238,667 |
+| dom_reactor (Java) | `--no-wasi --optimize=off` | core (reactor) | none | 240,423 |
 | dom_reactor (Java) | `--no-wasi --optimize` | core (reactor) | none | 2,904 |
 | dom_reactor (Java) | `--no-wasi --optimize=size` | core (reactor) | none | 2,058 |
 | dom_reactor (Java) | `--no-gc --no-wasi --optimize=size` | core (reactor) | none | 847 |
@@ -52,12 +56,12 @@ How the report is built and run: [../README.md](../README.md).
 | [`programs/hello_world/`](../programs/hello_world) | Write `Hello, World!` to stdout, and nothing else |
 | [`programs/pi_approx/`](../programs/pi_approx) | Approximate pi with the Leibniz series, 1,000,000 terms, to 15 decimal places |
 | [`programs/dom_reactor/`](../programs/dom_reactor) | A browser-facing reactor: four host DOM imports, four exports a page calls, a recursive `fib`. No stdout, no `_start`, nothing to print -- the shape a module takes when the host is a web page |
-| [`programs/zlib/`](../programs/zlib) | Read gzip data from stdin, decompress it with [chipz](https://github.com/froydnj/chipz) 0.8, write the octets to stdout |
+| [`programs/zlib/`](../programs/zlib) | Read gzip data from stdin, decompress it -- the Lisp program with [chipz](https://github.com/froydnj/chipz) 0.8, the Java one with `java.util.zip` -- and write the octets to stdout |
 
-Each but `zlib` is written twice, in Common Lisp and in Java (`(Java)` in the
-table): the same program, checked by the same line. A `.java` file is the Java
-program, and a JDK runs it to the same output -- `java HelloWorld.java`,
-`java PiApprox.java`, and [`JdkPage`](../programs/dom_reactor/JdkPage.java) for
+Each is written twice, in Common Lisp and in Java (`(Java)` in the table): the
+same program, checked by the same line. A `.java` file is the Java program, and a
+JDK runs it to the same output -- `java HelloWorld.java`, `java PiApprox.java`,
+`java Zlib.java`, and [`JdkPage`](../programs/dom_reactor/JdkPage.java) for
 `dom_reactor`, whose page a JDK does not have.
 
 The two micro programs follow
@@ -84,15 +88,17 @@ imports anything: [`dom.wit`](../programs/dom_reactor/dom.wit), the interface
 So its imports are `page:dom/env`'s `js-log` where the Lisp ones are `env`'s
 `js_log`, and [`host.mjs`](../programs/dom_reactor/host.mjs) answers either.
 
-**There is no `zlib` in Java**: a Java program would decompress with
-`java.util.zip`, which rontolisp's Java library does not have yet.
-
 **`zlib` is the same program as its upstream namesake**, down to the 8192-byte
 input buffer the C and Zig versions use: read all of stdin, inflate, write the
-octets to stdout. Nothing is embedded and nothing is reported, so the row
-measures an inflate state machine over typed bit buffers, the Huffman tables, a
-32 KB window and CRC32, compiled in from a third-party library's unmodified
-sources. It also **carries the runtime, not just the library**: chipz calls
+octets to stdout. Nothing is embedded and nothing is reported.
+
+**The Java row is a decompressor written for this**: rontolisp's own
+`java.util.zip` over a streaming decoder in its runtime, whose input and output
+are a buffer at a time where the Lisp program holds both whole.
+
+**The Lisp row is a third-party library**: an inflate state machine over typed bit
+buffers, the Huffman tables, a 32 KB window and CRC32, compiled in from its
+unmodified sources. It also **carries the runtime, not just the library**: chipz calls
 `apply`, which turns the embedded `eval` runtime on, and uses `catch`/`throw`,
 which puts the module in EH mode -- hence the exception-handling flag at run time
 and why the unoptimized row is hundreds of KB rather than the ~100 KB the inflate
@@ -211,10 +217,13 @@ measured here, section by section.
 ### pi_approx
 
 A float-PRINTING program carries the shortest-round-trip digit selection
-(Schubfach, ~0.7 KB of code and no table; `.kb/format.md`). The `--no-gc`
-rows print the digits it selects. The GC rows render 15 places: Lisp's `~,15F`
-rounds the scaled value and needs the selection for a large one only, Java's
-`%.15f` rounds the selected digits half up.
+(Schubfach; `.kb/format.md`): the default level and `--optimize=off` recompose
+the powers of ten from a 523-byte table (about 1 KB for a program that prints a
+float), `--optimize=size` makes the products in a 272-byte window of linear
+memory instead. The `--no-gc` rows print the digits it selects. The GC rows
+render 15 places: Lisp's `~,15F` rounds the scaled value and needs the
+selection for a large one only, Java's `%.15f` rounds the selected digits half
+up.
 
 | Language | WASI | Size (bytes) |
 | --- | --- | ---: |
@@ -227,9 +236,9 @@ rounds the scaled value and needs the selection for a large one only, Java's
 ### zlib
 
 Same program in every row -- gzip on stdin, decompressed octets on stdout -- with
-one thing worth keeping in view: the rontolisp row is a dynamic language's whole
-runtime plus a library that pulls in `eval` and exceptions, where the others are
-a decompressor and nothing else.
+one thing worth keeping in view: the rontolisp row in Lisp is a dynamic language's
+whole runtime plus a library that pulls in `eval` and exceptions, where the others,
+the one in Java too, are a decompressor and nothing else.
 
 | Language | WASI | Size (bytes) | What it does |
 | --- | --- | ---: | --- |

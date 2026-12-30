@@ -543,16 +543,22 @@ each member's words, as a JDK does; a negative index words what a JDK words by i
 capacity (`Index -1 out of bounds for length 10`) with the size, since the list keeps no
 capacity.
 
-**The standard streams are streams of characters.** `System.in` reads the characters of
-the host's standard input as the bytes of their UTF-8, so input that is no text does not
-come through as its bytes; a byte written to `System.out` or `System.err` is a byte of
-UTF-8, and its character is written once its last byte is. A read of several bytes from
-`System.in` waits for the first and takes what is at hand after it; a `.wasm` cannot ask
-its host what is at hand and reads to the end of the line. `System.out` and `System.err`
-stay open after `close()`, and what `main` leaves uncaught is written to the host's standard
-error whatever `System.setErr` was given. A closed `System.in`
-is at its end, so a `Scanner` made over it again has no token, as under a JDK, whose read
-throws `IOException` there.
+**The standard streams are the host's.** Their bytes are read and written as they are, and a
+printed character is its UTF-8. A read of several bytes from `System.in` waits for the first
+and takes what is at hand after it; a `.wasm` cannot ask its host what is at hand and reads
+to the next line feed. `System.out` and `System.err` stay open after `close()`, and what
+`main` leaves uncaught is written to the host's standard error whatever `System.setErr` was
+given. A closed `System.in` is at its end, so a `Scanner` made over it again has no token, as
+under a JDK, whose read throws `IOException` there.
+
+**A `GZIPInputStream` always looks for a further member.** It reads on behind a member until
+the stream beneath ends or fails, or gives bytes that are no member's header, and reads
+`cat a.gz b.gz` whole on every target. A JDK asks the stream's `available()`, and where that is
+0 it drops a further member of which it holds fewer than 19 bytes; it does not wait for a stream
+that stays open behind a member and sends nothing, as a socket's may. The constructor reads
+a whole buffer, and `inf` counts the headers, the trailers and all members. In both
+decompressing streams a wrong checksum is refused at every read, where a JDK's second read of a
+zlib stream says that the input ended.
 
 **A `PrintStream` writes without calling its own other members.** A class of the program that extends
 it and overrides `print(String)` sees the calls of `print(String)`, where a JDK's `println`,

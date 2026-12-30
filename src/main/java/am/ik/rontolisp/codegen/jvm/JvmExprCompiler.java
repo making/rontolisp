@@ -751,13 +751,13 @@ final class JvmExprCompiler {
 					compileRunProgram(cons, ctx, className);
 					return;
 				}
-				if (JvmLispCompiler.INFLATE_METHODS.containsKey(qn.member())) {
-					// The streaming DEFLATE decoder of a compressed HTTP reply:
-					// runtime/RontoInflate, which travels with the class (the wasm
-					// targets
-					// splice the Lisp decoder instead, eval/InflateLibrary).
+				JvmLispCompiler.InflateMethod inflate = JvmLispCompiler.INFLATE_METHODS.get(qn.member());
+				if (inflate != null) {
+					// The streaming DEFLATE decoder: runtime/RontoInflate, which travels
+					// with the class (the wasm targets splice the Lisp decoder instead,
+					// eval/InflateLibrary).
 					List<LispVal> items = cons.toList();
-					int arity = LispNames.INFLATE_UPDATE_INTERNAL.equals(qn.member()) ? 3 : 1;
+					int arity = inflate.arity();
 					if (items.size() != arity + 1) {
 						throw new UnsupportedOperationException(
 								qn.member().toLowerCase(java.util.Locale.ROOT) + " expects " + arity + " argument"
@@ -767,9 +767,7 @@ final class JvmExprCompiler {
 						compileExpr(items.get(i), ctx, className);
 					}
 					ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(JvmLispCompiler.INFLATE_CLASS),
-							JvmLispCompiler.INFLATE_METHODS.get(qn.member()),
-							(arity == 1) ? JvmAsyncRuntimeBuilder.UNARY_DESC
-									: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"));
+							inflate.name(), inflate.descriptor()));
 					return;
 				}
 				boolean entropyByte = LispNames.RANDOM_BYTE_INTERNAL.equals(qn.member());

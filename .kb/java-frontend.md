@@ -299,6 +299,10 @@ the program's own files refused where written.** Asked for YAVI
   signature does not resolve (a lost overload can change a call's pick: `f(null)` beside
   `f(Object)`), and refusing the class (YAVI's `ValidatorBuilder` named `java.time` in its
   `constraint` overloads while the library lacked it: no program would have got past it).
+- **A method takes over the one above it only where it overrides it** (JLS 8.4.8.1;
+  `JavaLowering.takesOver`): a private one overrides none, one of package access is overridden
+  in its package alone. A program's `void more()` in a subclass of a library class took over
+  that class's package-private `boolean more()`, and its reads never ended.
 - **A method of an interface overrides the one of an interface above it among a class's
   supertypes** (JLS 8.4.8), whichever the walk met first (`JavaLowering.methods`,
   `overrides`): Byte Buddy's `InDefinedShape.AbstractBase` calls `getDeclaringType()`, which
@@ -3930,7 +3934,10 @@ and the annotations of members" above.
   place holds `== null`; `x instanceof C` of a variable and a class of Java source of which the
   program makes no instance, nor of one under it (`isLive`), a class made later lowering the
   asking body again (2026-12-23: hello-mvcfn-spring's Worker 743,400 -> 742,758 B raw, 415,956 ->
-  415,323 `gzip -9`; the JDK's own library tests a list's kind so at no cost). **Trap (2026-12-10)**: the second was once asked of a class's
+  415,323 `gzip -9`; the JDK's own library tests a list's kind so at no cost). A `catch` clause of
+  a dependency's asks the same of its exceptions (`takesNothing`): one whose every class the
+  program makes no instance of, and the run time raises none of, is not lowered (2026-12-31:
+  spring-di `--optimize=size` 1,019,861 -> 1,018,308 raw, 615,415 -> 614,536). **Trap (2026-12-10)**: the second was once asked of a class's
   annotations alone, so Spring's `Nullness` asking a parameter's annotated type for JSpecify's
   `TYPE_USE` `@Nullable` was answered `false`, and `@EnableWebMvc`'s `@Qualifier(..) @Nullable
   ApiVersionStrategy` parameter injected as required (no bean). Cost of the wider census (raw /
@@ -8720,8 +8727,10 @@ it.** The classes: `doc/en/java/classes.md`; files: "Files" below.
   PrintWriter(System.out)` has no type); `System` as source (every program would hold the
   class and its initialization).
 - **`StandardOutput`** buffers nothing, nor do the direct forms, so their lines keep their
-  order; `close()` flushes and leaves it open (`deviations.md`).
-- **`StandardInput`**: a read of several goes on while `%java-input-more` says so: `listen` on
+  order; its byte writes are `write-byte` / `write-sequence` of the standard stream, octets as
+  they are; `close()` flushes and leaves it open (`deviations.md`).
+- **`StandardInput`**: its byte reads are `read-byte`, octets as they are, its characters
+  `read-char`. A read of several goes on while `%java-input-more` says so: `listen` on
   the interpreter and the JVM, to the line's end on wasm, where `listen` of the standard
   input traps (measured, wasmtime 49 and 51.0.0); so a bulk `System.in.read(buf)` mixed with
   another reader splits otherwise on wasm (`deviations.md`).
@@ -8770,6 +8779,23 @@ it.** The classes: `doc/en/java/classes.md`; files: "Files" below.
   pair's halves appended one `char` at a time are one character on every backend (a JDK: 2
   units); a string constant holding a lone surrogate keeps it on wasm ("The copies of `copyOf`
   and the halves of a surrogate pair").
+
+## java.util.zip (2026-12-30, q97)
+
+**`Inflater` is the decoder of `.kb/fetch-http.md`, "Decompression", counted and worded;
+`InflaterInputStream` feeds it a buffer at a time; `GZIPInputStream` gives it the whole file,
+headers and trailers too, and says what an end of the input means at each phase.** Every
+behaviour with its ground, and what differs from a JDK:
+`.todo/artefacts/q97-java-util-zip/BEHAVIOUR.md`; the visible part in `deviations.md`.
+
+- A `ByteBuffer`'s input is a class of its own (`BufferSupply`), so a program that gives arrays
+  holds no buffer; `CRC32`'s table is made at its first octet, so a `GZIPInputStream`, whose
+  `crc` asks the decoder, holds none.
+- `new GZIPInputStream(System.in, 8192).transferTo(System.out)`
+  (`size-report/programs/zlib/Zlib.java`), raw / gzip -9: `--optimize=size` 33,547 / 18,418,
+  its component 35,162 / 19,226, the default level 106,768 / 32,811; 23 MB of text out of 4.5:
+  wasm 14.1 s at `size`, 4.3 s at the default level, the JVM 6.3 s.
+- **Pinned by** java-spec `java-util-zip-decompresses-what-a-jdk-writes` and the decoder's tests.
 
 ## Files (2026-11-21, k86)
 

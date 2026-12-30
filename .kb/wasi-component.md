@@ -170,14 +170,20 @@ The names alone were 3,180 octets of http-handler and are 99.
   `reading-past-end-of-file-answers-eof-every-time` and by the example's
   `wasm-component-run` leg (that RUN token exists because of this bug -- see
   `examples/examples.yaml`'s header).
-- **A `stream.write` takes what the host has room for; `-write` writes on until the host
-  has it all** (`emitStreamWrite`), so its answer is short of the length only where the reader
-  has gone. Taken of one write (2026-12-23, wasmtime 51.0.0 `run` and `serve`, Spin 4.3.0): a
-  served body and a fetched request body 1,048,576 octets of any more; a TCP socket what its
-  send buffer held -- 14,769,714 of 16,000,038 in two writes to a peer reading at once,
-  10,613,713 to one that began a second late, 15,998,982 of 16,000,006 in writes of 10,000 and
-  less; stdout, stderr and a file all of 80,000,000 (the adapters' ignored counts lose
-  nothing). A caller that ignored the count cut the body at status 200.
+- **A `stream.write` takes what the host has room for; `-write` and the adapters' `fd_write`
+  write on until the host has it all** (`emitStreamWrite`; `$push_iov` in `adapter.wat`, the same
+  loop in `adapter-http-server-p1.wat` and `bridge-nogc-print.wat`), so the answer is short of the
+  length only where the reader has gone. Taken of one write (2026-12-23, wasmtime 51.0.0 `run` and
+  `serve`, Spin 4.3.0): a served body and a fetched request body 1,048,576 octets of any more; a
+  TCP socket what its send buffer held -- 14,769,714 of 16,000,038 in two writes to a peer reading
+  at once, 10,613,713 to one that began a second late, 15,998,982 of 16,000,006 in writes of 10,000
+  and less; stderr and a file all of 80,000,000. `wasmtime run`'s standard output takes all of a
+  write without a newline, but one with 1,024 octets or more behind its last newline only up to
+  that newline (2026-12-30, 51.0.0; `serve`'s output, stderr and a file take all). A caller that
+  ignored the count cut the body at status 200; the adapters lost the rest of such a line at exit
+  0 -- 5,031 of 22,970,832 octets of a gunzip's text, the same ones every run. Pinned by
+  `WasmLispCompilerIntegrationTest#componentPrintsString` and
+  `#noGcComponentPrintCrossesTheBridgeChunkCap`.
 - **A wait in a wrapper holds the instance; a write left in flight does not**: a host enters an
   instance for another request only between a callback task's turns. So every body `http.lisp`
   writes, served or fetched, whole or in chunks, goes through `-write-behind`

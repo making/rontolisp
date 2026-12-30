@@ -3,8 +3,8 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.io;
 
-// System.in: the host's standard input, a stream of characters, read as the bytes of
-// their UTF-8. A read of several bytes or characters waits for the first and goes on
+// System.in: the host's standard input, read as its bytes or, by a reader over it, as the
+// characters of their UTF-8. A read of several of either waits for the first and goes on
 // while the host has the next at hand; where the host cannot say (wasm), to the end of
 // the line -- so that a program reading lines does not wait for more than one. Once
 // closed it is at its end (a Scanner closed over it closes it), where a JDK's refuses a
@@ -14,13 +14,6 @@ final class StandardInput extends InputStream {
     private static StandardInput in;
 
     private boolean closed;
-
-    // the bytes of the character read last that no read has taken yet
-    private final byte[] left = new byte[4];
-
-    private int leftAt;
-
-    private int leftEnd;
 
     // the low surrogate of a character outside the BMP whose high one was read, or -1
     private int low = -1;
@@ -75,6 +68,9 @@ final class StandardInput extends InputStream {
     // The next character of the standard input, -1 at its end.
     private static native int read0();
 
+    // The next octet of the standard input, -1 at its end.
+    private static native int octet0();
+
     private static native boolean ready0();
 
     // Whether a read of several goes on after the byte or character read last.
@@ -85,32 +81,7 @@ final class StandardInput extends InputStream {
     }
 
     public int read() {
-        if (closed) {
-            return -1;
-        }
-        if (leftAt < leftEnd) {
-            return left[leftAt++] & 0xff;
-        }
-        int c = low >= 0 ? low : read0();
-        low = -1;
-        if (c < 0x80) {
-            return c;
-        }
-        leftAt = 0;
-        leftEnd = 0;
-        if (c < 0x800) {
-            left[leftEnd++] = (byte) (0x80 | (c & 0x3f));
-            return 0xc0 | (c >> 6);
-        }
-        if (c < 0x10000) {
-            left[leftEnd++] = (byte) (0x80 | ((c >> 6) & 0x3f));
-            left[leftEnd++] = (byte) (0x80 | (c & 0x3f));
-            return 0xe0 | (c >> 12);
-        }
-        left[leftEnd++] = (byte) (0x80 | ((c >> 12) & 0x3f));
-        left[leftEnd++] = (byte) (0x80 | ((c >> 6) & 0x3f));
-        left[leftEnd++] = (byte) (0x80 | (c & 0x3f));
-        return 0xf0 | (c >> 18);
+        return closed ? -1 : octet0();
     }
 
     public int read(byte[] b, int off, int len) {
@@ -125,7 +96,7 @@ final class StandardInput extends InputStream {
                 return count == 0 ? -1 : count;
             }
             b[off + count++] = (byte) next;
-            if (leftAt >= leftEnd && !more0(next)) {
+            if (!more0(next)) {
                 break;
             }
         }
@@ -133,15 +104,12 @@ final class StandardInput extends InputStream {
     }
 
     public int available() {
-        if (closed) {
-            return 0;
-        }
-        return leftEnd - leftAt > 0 ? leftEnd - leftAt : ready0() ? 1 : 0;
+        return !closed && ready0() ? 1 : 0;
     }
 
     // Whether no part of a character waits to be read.
     boolean whole() {
-        return low < 0 && leftAt >= leftEnd;
+        return low < 0;
     }
 
     // The next line without the \n that ends it, null at the end.
@@ -160,11 +128,6 @@ final class StandardInput extends InputStream {
             int unit = low;
             low = -1;
             return unit;
-        }
-        if (leftAt < leftEnd) {
-            // bytes of a character a read of bytes left: its characters are lost
-            leftAt = leftEnd;
-            return 0xfffd;
         }
         int c = read0();
         if (c < 0x10000) {

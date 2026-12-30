@@ -3552,12 +3552,21 @@ class JavaLoweringTest {
 						    public static String run(Object o) { return o instanceof Base ? "base" : "none"; }
 						    // a class nothing makes, and one a body lowered after this one makes
 						    public static String held(Object o) {
-						        if (!(o instanceof Unmade unmade)) { return o instanceof Late ? "late" : "none"; }
-						        return Hidden.three() + unmade.toString();
+						        try {
+						            if (!(o instanceof Unmade unmade)) { return o instanceof Late ? "late" : "none"; }
+						            return Hidden.three() + unmade.toString();
+						        }
+						        catch (Unthrown | java.util.zip.ZipException ex) { return Hidden.three() + ex; }
+						        catch (Thrown ex) { return "thrown"; }
 						    }
-						    public static Object late() { return new Late(); }
+						    public static Object late() {
+						        if (Math.random() > 2) { throw new Thrown(); }
+						        return new Late();
+						    }
 						    static class Unmade { }
 						    static class Late { }
+						    static class Unthrown extends RuntimeException { }
+						    static class Thrown extends RuntimeException { }
 						}
 						""",
 				// a class whose code takes a value of a class under one nobody has as
@@ -3640,7 +3649,7 @@ class JavaLoweringTest {
 		// what they are. An annotation of the library's own type is dropped. A static
 		// final field a native image's property decides is decided where the program is
 		// compiled, what the other answer runs not lowered; nor is what is done with an
-		// instance of a class the program makes none of.
+		// instance of a class the program makes none of, a catch clause's too.
 		List<String> forms = Java.read("""
 				package app;
 				import lib.Lists;
@@ -3653,8 +3662,9 @@ class JavaLoweringTest {
 		assertThat(forms)
 			.contains("(DEFUN |lib.Lists.twice(int)| (|x|) (DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (%MASK-SIGNED-FIELD "
 					+ "32 (* 2 |x|)))");
-		assertThat(String.join("\n", forms)).contains("(|lib.Walk.Late?| |o|)")
-			.doesNotContain("lib.Lists.unused", "lib.Hidden", "lib.Lists.today", "lib.Walk.Unmade");
+		assertThat(String.join("\n", forms)).contains("(|lib.Walk.Late?| |o|)", "\"thrown\"")
+			.doesNotContain("lib.Lists.unused", "lib.Hidden", "lib.Lists.today", "lib.Walk.Unmade", "lib.Walk.Unthrown",
+					"ZipException");
 		// what the program reaches is found in one pass, which the next confirms: the
 		// body each class implements a call over its interface with, the class made by
 		// the body before it; a lookup by the names a method's parameters give, which its

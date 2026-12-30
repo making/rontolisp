@@ -120,10 +120,11 @@ public final class InternalCallShapes {
 				LispNames.FUNCTION_LAMBDA_LIST_INTERNAL, LispNames.FUTURE_FORCE_INTERNAL,
 				LispNames.FUTURE_SETTLED_INTERNAL, LispNames.HOST_LOOKUP_INTERNAL, LispNames.HOST_NAME_OF_INTERNAL,
 				LispNames.HTTP_SERVER_ADDRESS, LispNames.HTTP_SERVER_FIELDS, LispNames.HTTP_SERVER_JOIN,
-				LispNames.HTTP_SERVER_PORT, LispNames.INFLATE_FINISH_INTERNAL, LispNames.INFLATE_NEW_INTERNAL,
-				LispNames.OCTETS_TO_STRING_INTERNAL, LispNames.OCTETS_TO_STRING_PACKED_INTERNAL,
-				LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL, LispNames.SWANK_STOP,
-				LispNames.THREAD_NAME_INTERNAL }) {
+				LispNames.HTTP_SERVER_PORT, LispNames.INFLATE_CHECK_VALUE_INTERNAL, LispNames.INFLATE_FINISH_INTERNAL,
+				LispNames.INFLATE_MESSAGE_INTERNAL, LispNames.INFLATE_NEW_INTERNAL, LispNames.INFLATE_PHASE_INTERNAL,
+				LispNames.INFLATE_REMAINING_INTERNAL, LispNames.OCTETS_TO_STRING_INTERNAL,
+				LispNames.OCTETS_TO_STRING_PACKED_INTERNAL, LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL,
+				LispNames.SWANK_STOP, LispNames.THREAD_NAME_INTERNAL }) {
 			add(rows, internal(name), 1, 1);
 		}
 		for (String name : new String[] { LispNames.ARRAY_JAVA_COMPONENT, LispNames.FIND_SYMBOL_STATUS,
@@ -190,7 +191,9 @@ public final class InternalCallShapes {
 				LispNames.SORT_BY_KEYS, LispNames.STRING_COUNT, LispNames.WRITE_SEQUENCE_PACKED }) {
 			add(rows, name, 4, 4);
 		}
-		for (String name : new String[] { LispNames.HTTP_SERVER_HEAD, LispNames.TCP_CONNECT_SOCKET_INTERNAL }) {
+		for (String name : new String[] { LispNames.HTTP_SERVER_HEAD, LispNames.INFLATE_DICTIONARY_INTERNAL,
+				LispNames.INFLATE_INPUT_INTERNAL, LispNames.INFLATE_INTO_INTERNAL,
+				LispNames.TCP_CONNECT_SOCKET_INTERNAL }) {
 			add(rows, internal(name), 4, 4);
 		}
 		for (String name : new String[] { LispNames.HOST_STUB_CLASS_INTERNAL, LispNames.TCP_READ_SOME_INTERNAL }) {

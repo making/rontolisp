@@ -2541,6 +2541,19 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-read-character ()
   (let ((c (read-char *standard-input* nil nil))) (if c (char-code c) -1)))
 
+;; An octet of the standard input, -1 at the end: what System.in's byte reads take.
+(defun rontolisp::%java-standard-input-octet ()
+  (read-byte *standard-input* nil -1))
+
+;; An octet, or BYTES[START..END), to the standard error or the standard output: what
+;; System.err's and System.out's byte writes give.
+(defun rontolisp::%java-standard-octet (error b)
+  (write-byte (logand b 255) (if error *error-output* *standard-output*)))
+(defun rontolisp::%java-standard-octets (error bytes start end)
+  (write-sequence bytes (if error *error-output* *standard-output*)
+                  :start start
+                  :end end))
+
 ;; Whether the standard input has a character at hand with no wait.
 #-rontolisp-wasm
 (defun rontolisp::%java-input-ready () (if (listen *standard-input*) t nil))

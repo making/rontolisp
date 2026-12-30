@@ -298,26 +298,27 @@
     (i32.add (i32.const 0x51b00)
       (i32.sub (local.get $fd) (i32.const 100))))
 
-  ;; Push every iovec through the writable end, signal EOF by dropping it, and answer the
-  ;; total byte count. Shared by the stdio and the file half of fd_write.
-  (func $push_iovs (param $tx i32) (param $iov i32) (param $cnt i32) (result i32)
-    (local $i i32) (local $base i32) (local $ptr i32) (local $len i32) (local $total i32)
-    (block $done
-      (loop $l
-        (br_if $done (i32.ge_u (local.get $i) (local.get $cnt)))
-        (local.set $base (i32.add (local.get $iov) (i32.mul (local.get $i) (i32.const 8))))
-        (local.set $ptr (i32.load (local.get $base)))
-        (local.set $len (i32.load offset=4 (local.get $base)))
-        (if (local.get $len)
-          (then (drop (call $stream_write (local.get $tx) (local.get $ptr) (local.get $len)))))
-        (local.set $total (i32.add (local.get $total) (local.get $len)))
-        (local.set $i (i32.add (local.get $i) (i32.const 1)))
-        (br $l)))
+  ;; Push the iovec -- the core hands over one a call -- through the writable end, signal
+  ;; EOF by dropping it, and answer its byte count. A write takes what the host has room
+  ;; for (count << 4 | status), so what it left is written again until the host has it
+  ;; all, or a status says that it reads no more. Shared by the stdio and the file half of
+  ;; fd_write.
+  (func $push_iov (param $tx i32) (param $iov i32) (result i32)
+    (local $ptr i32) (local $len i32) (local $ret i32)
+    (local.set $ptr (i32.load (local.get $iov)))
+    (local.set $len (i32.load offset=4 (local.get $iov)))
+    (loop $rest
+      (if (local.get $len)
+        (then
+          (local.set $ret (call $stream_write (local.get $tx) (local.get $ptr) (local.get $len)))
+          (local.set $ptr (i32.add (local.get $ptr) (i32.shr_u (local.get $ret) (i32.const 4))))
+          (local.set $len (i32.sub (local.get $len) (i32.shr_u (local.get $ret) (i32.const 4))))
+          (br_if $rest (i32.eqz (i32.and (local.get $ret) (i32.const 0xf)))))))
     (call $stream_drop_w (local.get $tx))
-    (local.get $total))
+    (i32.load offset=4 (local.get $iov)))
 
   ;; The stdio half of fd_write: fd 1 is stdout, anything else stderr (only 1 and 2 ever
-  ;; reach it). One full stream per call -- open it with write-via-stream, push every
+  ;; reach it). One full stream per call -- open it with write-via-stream, push the
   ;; iovec, then await the operation future through the wasi:cli built-ins, which is the
   ;; error-code stdout and stderr share.
   ;;
@@ -342,7 +343,7 @@
       (if (result i32) (i32.eq (local.get $fd) (i32.const 1))
         (then (call $stdout_write (local.get $rx)))
         (else (call $stderr_write (local.get $rx)))))
-    (i32.store (local.get $nw) (call $push_iovs (local.get $tx) (local.get $iov) (local.get $cnt)))
+    (i32.store (local.get $nw) (call $push_iov (local.get $tx) (local.get $iov)))
     (drop (call $future_read_cli (local.get $fut) (i32.const 0x50000)))
     (call $future_drop_cli (local.get $fut))
     (i32.const 0))
@@ -362,13 +363,11 @@
   ;; instructions, in BOTH shaken adapters -- measured, +21 B each. The two bodies are
   ;; deliberately adjacent so a change to the write/await discipline is made twice.
   (func $fd_write_stdout (param $fd i32) (param $iov i32) (param $cnt i32) (param $nw i32) (result i32)
-    (local $r64 i64) (local $rx i32) (local $tx i32) (local $fut i32)
+    (local $r64 i64) (local $tx i32) (local $fut i32)
     (if (i32.ne (local.get $fd) (i32.const 1)) (then (unreachable)))
-    (local.set $r64 (call $stream_new))
-    (local.set $rx (i32.wrap_i64 (local.get $r64)))
+    (local.set $fut (call $stdout_write (i32.wrap_i64 (local.tee $r64 (call $stream_new)))))
     (local.set $tx (i32.wrap_i64 (i64.shr_u (local.get $r64) (i64.const 32))))
-    (local.set $fut (call $stdout_write (local.get $rx)))
-    (i32.store (local.get $nw) (call $push_iovs (local.get $tx) (local.get $iov) (local.get $cnt)))
+    (i32.store (local.get $nw) (call $push_iov (local.get $tx) (local.get $iov)))
     (drop (call $future_read_cli (local.get $fut) (i32.const 0x50000)))
     (call $future_drop_cli (local.get $fut))
     (i32.const 0))
@@ -389,7 +388,7 @@
       (then (call $file_append (i32.load (local.get $sl)) (local.get $rx)))
       (else (call $file_write (i32.load (local.get $sl)) (local.get $rx)
               (i64.load (call $offset_cell (local.get $fd)))))))
-    (i32.store (local.get $nw) (call $push_iovs (local.get $tx) (local.get $iov) (local.get $cnt)))
+    (i32.store (local.get $nw) (call $push_iov (local.get $tx) (local.get $iov)))
     (drop (call $future_read_fs (local.get $fut) (i32.const 0x50000)))
     (call $future_drop_fs (local.get $fut))
     ;; The tracked byte position advances by what was written: for an append that is the

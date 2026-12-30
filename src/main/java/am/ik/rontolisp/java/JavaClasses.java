@@ -43,14 +43,17 @@ import org.jspecify.annotations.Nullable;
  */
 final class JavaClasses {
 
-	/** The packages of the library: what {@code import module java.base} imports. */
-	private static final List<String> LIBRARY_PACKAGES = List.of("java.lang", "java.lang.annotation", "java.lang.ref",
-			"java.lang.reflect", "java.util", "java.util.function", "java.io", "java.nio.charset",
-			"java.util.concurrent", "java.util.concurrent.atomic", "java.util.concurrent.locks", "java.net",
-			"java.time", "java.time.chrono", "java.time.format", "java.time.temporal", "java.time.zone",
-			"java.security", "java.security.spec", "java.util.stream", "java.text", "java.math", "java.nio",
-			"java.nio.file", "java.nio.file.attribute", "javax.net", "javax.crypto", "javax.crypto.interfaces",
-			"javax.crypto.spec", "javax.security.auth");
+	/**
+	 * The packages of {@code java.base} the library has classes of: what
+	 * {@code import module java.base} imports.
+	 */
+	static final List<String> LIBRARY_PACKAGES = List.of("java.lang", "java.lang.annotation", "java.lang.invoke",
+			"java.lang.module", "java.lang.ref", "java.lang.reflect", "java.util", "java.util.function", "java.io",
+			"java.nio.charset", "java.util.concurrent", "java.util.concurrent.atomic", "java.util.concurrent.locks",
+			"java.net", "java.time", "java.time.chrono", "java.time.format", "java.time.temporal", "java.time.zone",
+			"java.security", "java.security.spec", "java.util.regex", "java.util.stream", "java.util.zip", "java.text",
+			"java.math", "java.nio", "java.nio.file", "java.nio.file.attribute", "javax.net", "javax.crypto",
+			"javax.crypto.interfaces", "javax.crypto.spec", "javax.security.auth");
 
 	/**
 	 * What the qualified name of a class with a file of the library starts with
