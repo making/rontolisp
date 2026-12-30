@@ -36,8 +36,7 @@ final class WasmBFloat16Compiler {
 	 */
 	static void compileBits(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		WasmEmitHelper.castFloatGetF64(ctx);
+		WasmDeclaredDoubles.pushArgument(args.get(1), ctx);
 		ctx.writer.write(Instruction.I64_REINTERPRET_F64);
 		int savedI64Locals = ctx.nextI64Local;
 		int bitsSlot = ctx.allocI64Temp();

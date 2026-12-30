@@ -123,17 +123,8 @@ final class WasmComparisonCompiler {
 			return true;
 		}
 		if (leftDouble && rightDouble) {
-			if (WasmDeclaredDoubles.active(ctx)) {
-				// In scope of a float declaration each double computes raw.
-				WasmDeclaredDoubles.pushF64(args.get(1), ctx);
-				WasmDeclaredDoubles.pushF64(args.get(2), ctx);
-			}
-			else {
-				WasmExprCompiler.compileExpr(args.get(1), ctx);
-				WasmEmitHelper.castFloatGetF64(ctx);
-				WasmExprCompiler.compileExpr(args.get(2), ctx);
-				WasmEmitHelper.castFloatGetF64(ctx);
-			}
+			WasmDeclaredDoubles.pushArgument(args.get(1), ctx);
+			WasmDeclaredDoubles.pushArgument(args.get(2), ctx);
 			ctx.writer.write(f64Opcode);
 			return true;
 		}

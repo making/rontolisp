@@ -103,8 +103,7 @@ final class WasmTranscendentalCompiler {
 	 * @param fn the function
 	 */
 	static void compileArg(LispVal arg, WasmLispCompiler.Ctx ctx, Fn fn) {
-		WasmExprCompiler.compileExpr(arg, ctx);
-		WasmEmitHelper.castFloatGetF64(ctx);
+		WasmDeclaredDoubles.pushArgument(arg, ctx);
 		call(ctx, fn);
 		WasmEmitHelper.boxF64(ctx);
 	}

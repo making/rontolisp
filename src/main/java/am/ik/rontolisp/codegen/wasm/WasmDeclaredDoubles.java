@@ -33,9 +33,14 @@ import org.jspecify.annotations.Nullable;
  * ({@code .kb/declarations-type-checks.md}): a true declaration never changes a result,
  * and a false one traps where the declared representation meets the value -- the cast of
  * a read or a store -- never coercing it. One softening, the JVM's: an integer literal
- * stored into a declared float widens at compile time. Nothing here applies at top level,
- * under {@code --dynamic} or in an async body, and a program declaring no float compiles
- * as it did. Every optimize level takes it: the raw emission is the smaller one too.
+ * stored into a declared float widens at compile time. No declaration is read at top
+ * level, under {@code --dynamic} or in an async body. Every optimize level takes it: the
+ * raw emission is the smaller one too.
+ *
+ * <p>
+ * With no declaration in scope an operation a float literal proves, and one over a single
+ * {@code f64}, still take their operands raw ({@link #computesRaw},
+ * {@link #pushArgument}).
  */
 final class WasmDeclaredDoubles {
 
@@ -54,8 +59,8 @@ final class WasmDeclaredDoubles {
 
 	/**
 	 * Whether a float declaration is in scope, or an array of doubles unpacked
-	 * ({@link WasmDoubleArrayViews}): what turns the float sites' raw emission on, so a
-	 * function declaring neither compiles as it did.
+	 * ({@link WasmDoubleArrayViews}): a variable or an element may then prove a site a
+	 * double, which is asked ahead of the integer fusion.
 	 * @param ctx the compile context
 	 * @return whether a declared float is in scope
 	 */
@@ -147,6 +152,11 @@ final class WasmDeclaredDoubles {
 			return false;
 		}
 		if (WasmDoubleArrayViews.tryCompileRaw(cons, ctx)) {
+			return true;
+		}
+		LispVal converted = WasmFloatConvCompiler.converted(cons);
+		if (converted != null) {
+			WasmExprCompiler.compileAsForm(cons, ctx, () -> pushArgument(converted, ctx));
 			return true;
 		}
 		RawSite site = rawSite(cons, ctx);
@@ -251,6 +261,45 @@ final class WasmDeclaredDoubles {
 		}
 		WasmExprCompiler.compileExpr(operand, ctx);
 		WasmEmitHelper.castFloatGetF64(ctx);
+	}
+
+	/**
+	 * Pushes the argument of an operation over an {@code f64} that no declaration need be
+	 * in scope of, as {@link #pushF64} pushes an operand; boxed and converted where
+	 * nothing computes raw.
+	 * @param argument the argument form
+	 * @param ctx the compile context
+	 */
+	static void pushArgument(LispVal argument, WasmLispCompiler.Ctx ctx) {
+		if (computesRaw(ctx)) {
+			pushF64(argument, ctx);
+			return;
+		}
+		WasmExprCompiler.compileExpr(argument, ctx);
+		WasmEmitHelper.castFloatGetF64(ctx);
+	}
+
+	/**
+	 * Pushes an argument that is a double as an {@code f64}: raw where it is computed so,
+	 * else unboxed through the cast that traps on anything else.
+	 * @param argument the argument form
+	 * @param ctx the compile context
+	 */
+	static void pushDouble(LispVal argument, WasmLispCompiler.Ctx ctx) {
+		if (computesRaw(ctx) && tryCompileRaw(argument, ctx)) {
+			return;
+		}
+		WasmExprCompiler.compileExpr(argument, ctx);
+		emitStrictUnbox(ctx);
+	}
+
+	/**
+	 * Whether the body compiled may hold a raw value over the evaluation of a form.
+	 * @param ctx the compile context
+	 * @return whether a float operation computes over raw values
+	 */
+	static boolean computesRaw(WasmLispCompiler.Ctx ctx) {
+		return !ctx.dynamic && ctx.asyncResume == null;
 	}
 
 	/**

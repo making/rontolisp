@@ -170,7 +170,8 @@ final class WasmCountedLoopCompiler {
 			// one step past the last that passed the test. Both have to box exactly as
 			// an i31.
 			long last = bound.extreme() + delta;
-			return fits(last) ? new Induction(name, start, Math.min(start, last), Math.max(start, last), null) : null;
+			return fits(last) && stepped.holds(start, last)
+					? new Induction(name, start, Math.min(start, last), Math.max(start, last), null) : null;
 		}
 		if (limits == null) {
 			return null;
@@ -184,17 +185,34 @@ final class WasmCountedLoopCompiler {
 		}
 		// A counted read boxes by range, so the range need not be the i31 one.
 		long last = bound.extreme() + delta;
-		return new Induction(name, start, Math.min(start, last), Math.max(start, last), bound.limit());
+		return stepped.holds(start, last)
+				? new Induction(name, start, Math.min(start, last), Math.max(start, last), bound.limit()) : null;
 	}
 
-	/** The one {@code while} that steps a variable, and the literal it adds each trip. */
-	private record Stepped(LispCons loop, long delta) {
+	/**
+	 * The one {@code while} that steps a variable, the {@code setq} that does, the
+	 * literal it adds each trip, and the width of the signed field the sum is taken in,
+	 * if it is ({@link #signedField}): such a variable is an exact local as it stands,
+	 * with no range to prove and no copy of its loop to make.
+	 */
+	private record Stepped(LispCons loop, LispCons step, long delta, @Nullable LispInteger field) {
+
+		/** Whether each sum from one to the other is what the field makes of it. */
+		boolean holds(long from, long to) {
+			if (this.field == null || this.field.value() >= Long.SIZE) {
+				return true;
+			}
+			int unused = Long.SIZE - (int) this.field.value();
+			return from << unused >> unused == from && to << unused >> unused == to;
+		}
+
 	}
 
 	/**
 	 * The step of a variable whose one assignment in the forms is
-	 * {@code (setq VAR (+ VAR LITERAL))} -- or the other spellings of {@link #stepDelta}
-	 * -- as a direct element of one {@code while}'s body list, or null.
+	 * {@code (setq VAR (+ VAR LITERAL))} -- or the other spellings of {@link #stepDelta},
+	 * a signed field of the sum among them, as a Java {@code i++} is -- as a direct
+	 * element of one {@code while}'s body list, or null.
 	 */
 	private static @Nullable Stepped stepped(String name, List<LispVal> forms, WasmLispCompiler.Ctx ctx) {
 		List<LispCons> writers = new ArrayList<>();
@@ -222,7 +240,9 @@ final class WasmCountedLoopCompiler {
 		for (LispVal form : forms) {
 			collectLoopsStepping(form, step, loops);
 		}
-		return loops.size() == 1 ? new Stepped(loops.get(0), delta) : null;
+		List<LispVal> field = signedField(stepParts.get(2));
+		return loops.size() == 1
+				? new Stepped(loops.get(0), step, delta, field == null ? null : (LispInteger) field.get(1)) : null;
 	}
 
 	/**
@@ -257,7 +277,7 @@ final class WasmCountedLoopCompiler {
 	static WasmIntFusionCompiler.@Nullable Range steppedRange(String name, WasmIntFusionCompiler.Range start,
 			List<LispVal> bodyExprs, WasmLispCompiler.Ctx ctx) {
 		Stepped own = stepped(name, bodyExprs, ctx);
-		if (own == null || wide(start.lo(), start.hi()) == null) {
+		if (own == null || own.field() != null || wide(start.lo(), start.hi()) == null) {
 			return null;
 		}
 		java.util.Map<String, LispVal> path = new java.util.LinkedHashMap<>();
@@ -296,7 +316,7 @@ final class WasmCountedLoopCompiler {
 			}
 			for (String counter : path.keySet()) {
 				Stepped beside = stepped(counter, bodyExprs, ctx);
-				if (beside == null || beside.loop() != own.loop()) {
+				if (beside == null || beside.field() != null || beside.loop() != own.loop()) {
 					continue;
 				}
 				WasmIntFusionCompiler.Range from = starts.apply(counter);
@@ -457,12 +477,14 @@ final class WasmCountedLoopCompiler {
 
 	/**
 	 * The literal amount the value of a {@code setq} of {@code name} adds to it per
-	 * iteration -- {@code (+ VAR n)}, {@code (+ n VAR)} or {@code (- VAR n)} -- and 0 for
-	 * every other shape, including a zero step (which never terminates and never needed
-	 * an unboxed counter).
+	 * iteration -- {@code (+ VAR n)}, {@code (+ n VAR)} or {@code (- VAR n)}, or the
+	 * signed field of one ({@link #signedField}) -- and 0 for every other shape,
+	 * including a zero step (which never terminates and never needed an unboxed counter).
 	 */
 	private static long stepDelta(LispVal valueExpr, String name) {
-		if (!(WasmIntFusionCompiler.withoutThe(valueExpr) instanceof LispCons value) || !value.isProperList()) {
+		List<LispVal> field = signedField(valueExpr);
+		if (!(WasmIntFusionCompiler.withoutThe(field == null ? valueExpr : field.get(2)) instanceof LispCons value)
+				|| !value.isProperList()) {
 			return 0;
 		}
 		List<LispVal> parts = operands(value);
@@ -482,6 +504,16 @@ final class WasmCountedLoopCompiler {
 			return fits(by.value()) ? by.value() : 0;
 		}
 		return 0;
+	}
+
+	/** The parts of {@code (%mask-signed-field W ..)}, W a positive literal, or null. */
+	private static @Nullable List<LispVal> signedField(LispVal form) {
+		if (!(WasmIntFusionCompiler.withoutThe(form) instanceof LispCons field) || !field.isProperList()
+				|| !(field.car() instanceof LispSymbol op) || !LispNames.MASK_SIGNED_FIELD.equals(op.name())) {
+			return null;
+		}
+		List<LispVal> parts = field.toList();
+		return parts.size() == 3 && parts.get(1) instanceof LispInteger width && width.value() > 0 ? parts : null;
 	}
 
 	/**
@@ -693,23 +725,20 @@ final class WasmCountedLoopCompiler {
 	}
 
 	/**
-	 * Whether the loop is small enough to compile twice: its forms but the test and the
-	 * step hold what a {@code dotimes} body may ({@link WasmDotimesCompiler}).
+	 * Whether the loop is worth compiling twice ({@link Stepped}) and small enough to:
+	 * its forms but the test and the step hold what a {@code dotimes} body may
+	 * ({@link WasmDotimesCompiler}).
 	 */
 	private static boolean withinCopyCap(Induction induction, List<LispVal> bodyExprs, List<LispVal> copied,
 			WasmLispCompiler.Ctx ctx) {
-		List<LispCons> writers = new ArrayList<>();
-		for (LispVal form : bodyExprs) {
-			collectWriters(form, induction.name(), ctx, writers);
+		Stepped stepped = stepped(induction.name(), bodyExprs, ctx);
+		if (stepped == null || stepped.field() != null) {
+			return false;
 		}
-		List<LispCons> loops = new ArrayList<>();
-		for (LispVal form : bodyExprs) {
-			collectLoopsStepping(form, writers.get(0), loops);
-		}
-		LispVal test = ((LispCons) loops.get(0).cdr()).car();
+		LispVal test = ((LispCons) stepped.loop().cdr()).car();
 		int cap = WasmDotimesCompiler.MAX_VERSIONED_CONSES
 				+ WasmDotimesCompiler.conses(List.of(test), Integer.MAX_VALUE)
-				+ WasmDotimesCompiler.conses(List.of(writers.get(0)), Integer.MAX_VALUE);
+				+ WasmDotimesCompiler.conses(List.of(stepped.step()), Integer.MAX_VALUE);
 		return WasmDotimesCompiler.conses(copied, cap) <= cap;
 	}
 

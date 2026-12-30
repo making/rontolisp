@@ -217,8 +217,8 @@ A float site (`JvmArithCompiler.compileOperands`, `WasmArithCompiler.compileOper
 plan in `compiler/FloatFold.waiting`) holds back only an operand whose conversion -- or, for a
 boxed operand, generic step -- can fail and that has an observable operand after it; those, up to the last observable one, wait in temporaries and convert in order
 afterwards, every other operand converts where it stands. An inner float-literal operation
-is applied where it stands, under its own operator (on the JVM it is inlined raw, so its
-`_dbl` calls go through its own operator's wrapper). Why this shape: the conversion is the
+is applied where it stands, under its own operator (inlined raw: on the JVM its `_dbl`
+calls go through its own operator's wrapper). Why this shape: the conversion is the
 only step that moves -- the same calls on the same values, no test and no allocation added
 -- and a temporary costs no machine work once compiled. A site without such a pair emits
 what it did before, so float code whose operands are literals, declared floats and

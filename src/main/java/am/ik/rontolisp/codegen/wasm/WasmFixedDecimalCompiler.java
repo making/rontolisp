@@ -40,7 +40,7 @@ final class WasmFixedDecimalCompiler {
 		if (args.size() != 3) {
 			throw new UnsupportedOperationException("%shortest-decimal expects 2 arguments, got " + (args.size() - 1));
 		}
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		WasmDeclaredDoubles.pushDouble(args.get(1), ctx);
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
 		WasmEmitHelper.castI31GetS(ctx.writer);
 		ctx.writer.write(Instruction.CALL);
@@ -57,12 +57,7 @@ final class WasmFixedDecimalCompiler {
 			throw new UnsupportedOperationException(
 					(single ? "%single-text" : "%double-text") + " expects 1 argument, got " + (args.size() - 1));
 		}
-		WasmExprCompiler.compileExpr(args.get(1), ctx);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_FLOAT);
-		ctx.writer.writeUnsignedLeb128(0);
+		WasmDeclaredDoubles.pushDouble(args.get(1), ctx);
 		if (single) {
 			ctx.writer.write(Instruction.F32_DEMOTE_F64);
 		}

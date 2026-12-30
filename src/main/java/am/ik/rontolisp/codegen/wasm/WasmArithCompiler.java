@@ -110,8 +110,7 @@ final class WasmArithCompiler {
 		if (operands.size() == 1 && ratioFunc == WasmLispCompiler.FUNC_RAT_DIV) {
 			ctx.writer.write(Instruction.F64_CONST);
 			ctx.writer.writeF64(1.0);
-			WasmExprCompiler.compileExpr(operands.get(0), ctx);
-			WasmEmitHelper.castFloatGetF64(ctx);
+			WasmDeclaredDoubles.pushArgument(operands.get(0), ctx);
 			ctx.writer.write(f64Opcode);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
 			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_FLOAT);
@@ -120,8 +119,7 @@ final class WasmArithCompiler {
 		// Unary (- x) is IEEE negation: f64.neg. (Falling through to the loop
 		// below would return x unchanged, and 0 - x would turn -0.0 into +0.0.)
 		if (operands.size() == 1 && ratioFunc == WasmLispCompiler.FUNC_RAT_SUB) {
-			WasmExprCompiler.compileExpr(operands.get(0), ctx);
-			WasmEmitHelper.castFloatGetF64(ctx);
+			WasmDeclaredDoubles.pushArgument(operands.get(0), ctx);
 			ctx.writer.write(Instruction.F64_NEG);
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
 			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_FLOAT);
@@ -174,7 +172,7 @@ final class WasmArithCompiler {
 	private static void compileFold(List<LispVal> operands, int prefix, WasmLispCompiler.Ctx ctx, int f64Opcode,
 			int ratioFunc) {
 		boolean f64Fold = prefix < operands.size();
-		compileFold(operands, prefix, ctx, f64Opcode, ratioFunc, false);
+		compileFold(operands, prefix, ctx, f64Opcode, ratioFunc, f64Fold && WasmDeclaredDoubles.computesRaw(ctx));
 		if (f64Fold) {
 			WasmEmitHelper.boxF64(ctx);
 		}

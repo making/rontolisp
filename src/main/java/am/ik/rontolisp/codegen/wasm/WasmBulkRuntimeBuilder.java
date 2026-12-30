@@ -292,7 +292,7 @@ final class WasmBulkRuntimeBuilder {
 			case ARRAY_OF -> WasmLispCompiler.TYPE_CALLABLE_BASE + 4;
 			case ARRAY_KIND, SIMPLE_ARRAY_KIND -> WasmLispCompiler.TYPE_RAT_GET;
 			case GROW -> WasmLispCompiler.TYPE_PRINT_I32;
-			case SYMBOL_IS, OBJ_IS -> WasmLispCompiler.TYPE_ID_TEST;
+			case SYMBOL_IS, OBJ_IS -> WasmLispCompiler.TYPE_STR_TO_MEM;
 			case OBJ_IN -> WasmLispCompiler.TYPE_RUN_TEST;
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};

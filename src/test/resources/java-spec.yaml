@@ -806,6 +806,28 @@ cases:
               } while (true);
           }
 
+          // A counter a constant bounds: a subscript, converted, boxed, and stepped past
+          // the end of its type, where it wraps.
+          static String counted() {
+              int[] squares = new int[4];
+              for (int i = 0; i < 4; i++) squares[i] = i * i;
+              double halves = 0;
+              float thirds = 0;
+              for (int i = 1; i <= 10; i++) {
+                  halves += i / 2.0;
+                  thirds += (float) (i * 7) / 3;
+              }
+              Object boxed = null;
+              for (int i = 10; i > 0; i -= 3) boxed = i;
+              int bytes = 0;
+              for (byte b = 120; b > 0; b++) bytes += b;
+              int ints = 0;
+              for (int i = Integer.MAX_VALUE - 2; i > 0; i++) ints++;
+              long longs = 0;
+              for (long l = 0; l < 3_000_000_000L; l += 1_000_000_000L) longs += l;
+              return squares[3] + " " + halves + " " + thirds + " " + boxed + " " + bytes + " " + ints + " " + longs;
+          }
+
           public static void main(String[] args) {
               int n = 0, i = 0;
               while (true) {
@@ -858,6 +880,7 @@ cases:
               if (count > 0) ; else count = -1;
               System.out.println(total + " " + text + count);
               System.out.println(assigned(1, true) + " | " + assigned(2, false) + " | " + spin(2));
+              System.out.println(counted());
           }
       }
     expected: |
@@ -865,6 +888,7 @@ cases:
       8 105 5 ABC 1 -1
       26 t26
       1 2 10 2 both5 11 1 100 | 2 3 20 4 none 22 2 200 | -2
+      9 27.5 128.33333 1 988 3 3000000000
   # extends is :include, a field a slot with its type's default, a constructor a
   # function run on a made instance: this(..) or super(..) first, then the field
   # initializers, then its body. A field named as one of a class above it is a slot of
