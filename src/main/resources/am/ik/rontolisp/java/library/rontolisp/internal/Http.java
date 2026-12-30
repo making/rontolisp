@@ -43,6 +43,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 
 public final class Http {
 
@@ -990,6 +992,22 @@ public final class Http {
             }
             this.jar = new RoutedJar(jar, proxySelector);
             return this;
+        }
+
+        // no program has a context to give (SSLContext)
+        public ClientBuilder sslContext(SSLContext sslContext) {
+            if (sslContext == null) {
+                throw new NullPointerException();
+            }
+            return this;
+        }
+
+        public ClientBuilder sslParameters(SSLParameters sslParameters) {
+            if (sslParameters == null) {
+                throw new NullPointerException();
+            }
+            throw new UnsupportedOperationException("the SSLParameters of an HttpClient are not supported by the"
+                    + " experimental Java subset yet: the TLS of a connection is the host's");
         }
 
         public HttpClient build() {

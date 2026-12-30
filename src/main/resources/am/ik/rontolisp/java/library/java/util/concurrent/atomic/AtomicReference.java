@@ -33,6 +33,14 @@ public class AtomicReference<V> implements Serializable {
         set(newValue);
     }
 
+    public final V getPlain() {
+        return get();
+    }
+
+    public final void setPlain(V newValue) {
+        set(newValue);
+    }
+
     public final synchronized V getAndSet(V newValue) {
         V previous = this.value;
         this.value = newValue;

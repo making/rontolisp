@@ -5779,7 +5779,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * owner's type parameters replaced by what the class gives them, then erased. What an
 	 * override shares with the method it overrides, whichever of the two is written with
 	 * a type parameter: {@code compareTo(T)} of {@code Comparable<T>} is
-	 * {@code compareTo(A)} in a class implementing {@code Comparable<A>}.
+	 * {@code compareTo(A)} in a class implementing {@code Comparable<A>}, and so is
+	 * {@code <E extends T> compareTo(E)}.
 	 */
 	private String signatureIn(JavaClass viewer, Method method) {
 		if (method.owner == viewer || method.owner.typeParameters.isEmpty()) {
@@ -5792,10 +5793,25 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<TypeParameter, JavaType> bindings = this.types.bindings(above);
 		StringBuilder signature = new StringBuilder(method.name).append('(');
 		for (int i = 0; i < method.parameters.size(); i++) {
-			signature.append(i > 0 ? "," : "")
-				.append(JavaTypes.substitute(method.parameters.get(i), bindings).erasure());
+			signature.append(i > 0 ? "," : "").append(erased(method.parameters.get(i), bindings));
 		}
 		return signature.append(')').toString();
+	}
+
+	/**
+	 * The erasure of a type whose class's type parameters are bound: a type parameter of
+	 * the method's own that one of those bounds has the bound's.
+	 */
+	private static String erased(JavaType type, Map<TypeParameter, JavaType> bindings) {
+		if (type instanceof ArrayType array) {
+			return erased(array.element(), bindings) + "[]";
+		}
+		if (type instanceof Variable variable && !bindings.containsKey(variable.parameter())
+				&& !variable.parameter().bounds.isEmpty()
+				&& variable.parameter().bounds.get(0) instanceof Variable bound) {
+			return erased(bound, bindings);
+		}
+		return JavaTypes.substitute(type, bindings).erasure();
 	}
 
 	/**
@@ -12844,9 +12860,9 @@ final class JavaLowering implements JavaEmitter.Context {
 						.anyMatch(method -> method.isProtected && method.name.equals(name)))) {
 				// a member the library does not have yet; an interface has no protected
 				// method of Object's
-				throw JavaClasses.missing(this.unit.source(), pos,
+				throw JavaClasses.missingMember(this.unit.source(), pos,
 						(isConstructor ? "new " + in.simpleName() : in.simpleName() + "." + name) + "(" + given + ")",
-						null);
+						in);
 			}
 			if ((in.intrinsic || isLibrary(in)) && ofArity > 0
 					&& jdkOverloads(in, name, count, isConstructor) > candidates.stream()
@@ -12854,9 +12870,9 @@ final class JavaLowering implements JavaEmitter.Context {
 						.count()) {
 				// an overload the JDK's class declares beside those the library has:
 				// Currency.getInstance(Locale) beside getInstance(String)
-				throw JavaClasses.missing(this.unit.source(), pos,
+				throw JavaClasses.missingMember(this.unit.source(), pos,
 						(isConstructor ? "new " + in.simpleName() : in.simpleName() + "." + name) + "(" + given + ")",
-						null);
+						in);
 			}
 			JavaJdkMembers.Type above = ofArity == 0 && !isConstructor ? jdkDeclaring(in, name, count) : null;
 			if (above != null) {

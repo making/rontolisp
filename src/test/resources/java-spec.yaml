@@ -4581,6 +4581,17 @@ cases:
               return value -> value != null;
           }
 
+          interface Writes<T> {
+              <E extends T> String write(E value, E[] more);
+          }
+
+          // the method of the interface for the type the class gives it (JLS 8.4.2)
+          static final Writes<Number> NUMBERS = new Writes<Number>() {
+              public <E extends Number> String write(E value, E[] more) {
+                  return value.intValue() + " of " + more.length;
+              }
+          };
+
           // U is under the CharSequence of the Match and() is called on
           static <T extends String> Match<T> word() {
               return nonEmpty().and(present());
@@ -4922,6 +4933,7 @@ cases:
           }
 
           public static void main(String[] args) {
+              System.out.println(NUMBERS.write(3.5, new Double[2]));
               beside();
               arrays(args.length == 0);
               Map<String, List<Integer>> groups = new HashMap<>();
@@ -4990,6 +5002,7 @@ cases:
           }
       }
     expected: |
+      3 of 2
       Flat[w=2] string 1 [] Integer Character Integer true z
       7 2Serializable Serializable Object int[] int[] Serializable1
       [1] [n0, n1, n2] 2 0 0 0
@@ -25579,7 +25592,9 @@ standalone:
               AtomicInteger hits = new AtomicInteger();
               AtomicLong total = new AtomicLong(10);
               AtomicBoolean once = new AtomicBoolean();
-              AtomicReference<String> first = new AtomicReference<>("none");
+              AtomicReference<String> first = new AtomicReference<>("some");
+              first.setPlain("none");
+              System.out.println(hits.getPlain() + " " + total.getPlain() + " " + once.getPlain() + " " + first.getPlain());
               Thread[] workers = new Thread[4];
               for (int i = 0; i < workers.length; i++) {
                   int id = i;
@@ -25797,6 +25812,7 @@ standalone:
       }
     stdout: |
       main true false 5 true
+      0 10 false none
       worker-0 false false
       2000 2000 4000 2000 2000 499010 true set once true written
       7 false false
@@ -41434,7 +41450,9 @@ standalone:
         import java.util.Optional;
         import java.util.concurrent.CompletableFuture;
 
+        import org.assertj.core.api.AssertProvider;
         import org.assertj.core.api.InstanceOfAssertFactories;
+        import org.assertj.core.api.IntegerAssert;
         import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
         import org.junit.jupiter.api.MethodOrderer;
         import org.junit.jupiter.api.Test;
@@ -41450,6 +41468,14 @@ standalone:
             }
 
             record Box(String name, Object content) {
+            }
+
+            record Degrees(int value) implements AssertProvider<IntegerAssert> {
+
+                public IntegerAssert assertThat() {
+                    return new IntegerAssert(value).as("degrees");
+                }
+
             }
 
             static class Person {
@@ -41539,6 +41565,7 @@ standalone:
 
             @Test
             void aRecursiveComparison() {
+                shown(() -> assertThat(new Degrees(20)).isPositive().isGreaterThan(30));
                 shown(() -> assertThat(new Point(1, 2)).usingRecursiveComparison().isEqualTo(new Point(1, 3)));
                 Person ann = new Person("ann", 1);
                 Person bob = new Person("bob", 2);
@@ -44127,6 +44154,12 @@ standalone:
       q.ConvertedTest.vABackwardRange <<< ERROR!
       org.junit.platform.commons.PreconditionViolationException: Invalid enum range: 'from' (L) must come before 'to' (M) in the natural order of enum constants.
       Running q.AssertjTest
+      java.lang.AssertionError:[degrees] 
+      Expecting actual:
+        20
+      to be greater than:
+        30
+
       java.lang.AssertionError:
       Expecting actual:
         Point[x=1, y=2]
@@ -44740,7 +44773,7 @@ standalone:
       - actual and expected objects and their fields were compared field by field recursively even if they were not of the same type, this allows for example to compare a Person to a PersonDto (call strictTypeChecking(true) to change that behavior).
       - the introspection strategy used was: DefaultRecursiveComparisonIntrospectionStrategy
 
-      	at q.AssertjTest.fARecursiveFailure(AssertjTest.java:288)
+      	at q.AssertjTest.fARecursiveFailure(AssertjTest.java:299)
       Running q.FactoryTest
       before f01single() single after f01single()
       before f02stream() a b after f02stream()

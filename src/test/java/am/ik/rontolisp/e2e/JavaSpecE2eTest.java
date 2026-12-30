@@ -818,6 +818,14 @@ class JavaSpecE2eTest {
 						+ "@ExtendWith(X.class) int i; @Test void t() { } } class X implements Extension { }",
 						"@ExtendWith",
 						"the annotation org.junit.jupiter.api.extension.ExtendWith on what is no class or method" },
+				{ "import org.junit.jupiter.api.Test; import static org.mockito.Mockito.mock; class T { "
+						+ "@Test void t() { mock(Runnable.class); } }", "org.mockito", "the class org.mockito.Mockito",
+						" is not supported by the experimental Java subset yet: Mockito makes the class of a mock while "
+								+ "the tests run, which a compiled program cannot" },
+				{ "import org.assertj.core.api.*; import org.junit.jupiter.api.Test; class T { @Test void t() { "
+						+ "Assertions.assertThat(\"a\").isASCII(); } }", "isASCII", "AbstractStringAssert.isASCII()",
+						" is not supported by the experimental Java subset yet: --assertj-from-source-path, the Maven "
+								+ "plugin's assertjFromSourcePath, reads the program's own AssertJ from its sources jar" },
 				{ "import org.junit.jupiter.api.*; import org.junit.jupiter.api.extension.*; @ExtendWith(X.class) "
 						+ "class T { @Test void t(TestReporter r) { } } class X implements Extension { }", "r)",
 						"a TestReporter parameter" },

@@ -1,0 +1,8 @@
+null name java.lang.NullPointerException: null protocol name
+no such java.security.NoSuchAlgorithmException: Foo SSLContext not available
+null ctx java.lang.NullPointerException
+null params java.lang.NullPointerException
+null ctor null
+none null null
+copied true true[a, b]
+same true

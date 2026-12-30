@@ -29,6 +29,11 @@ public class Assertions implements InstanceOfAssertFactories {
     protected Assertions() {
     }
 
+    // The assertion a value makes of itself.
+    public static <T> T assertThat(AssertProvider<T> component) {
+        return component.assertThat();
+    }
+
     public static AbstractStringAssert<?> assertThat(String actual) {
         return new StringAssert(actual);
     }
