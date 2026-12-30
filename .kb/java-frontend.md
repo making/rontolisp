@@ -125,9 +125,11 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
 - **`Object`'s methods** through a type none of whose classes declares one are the program-wide
   `%string` / `%equals` / `%hash` (the declaring classes deepest first, then `%java-to-string` /
   `-equals` / `-hash-code`; a structure's identity is a number an `eq` table keeps from the first
-  ask). `super.toString()` / `.equals(o)` / `.hashCode()` with no class above declaring it is the
-  run-time function on `this`, `super.getClass()` (`Name.super.getClass()` too) `getClass()` of
-  the object (`askedForItsClass`), a class read like any other. **A
+  ask), a text only where the type does not tell its classes or the program holds `%string` anyway
+  ("The text of an object whose type tells its classes"). `super.toString()` / `.equals(o)` /
+  `.hashCode()` with no class above declaring it is the run-time function on `this`,
+  `super.getClass()` (`Name.super.getClass()` too) `getClass()` of the object
+  (`askedForItsClass`), a class read like any other. **A
   class compared with a class, or asked its name, is its name**: compared (`==`, `!=`, `.equals`:
   `equal` binary names, `JavaLowering.sameClass`) or before `.getName()` / `.getSimpleName()`,
   `getClass()` and a class literal make no object, elsewhere the class object ("A class as a value"
@@ -6975,6 +6977,74 @@ the program makes (`foreignLocales`), goes to the walk whole.
   brings its class and a builder (`printf("%5d%n", n)` 13,014 -> 7,635 B, at `size` 9,770 ->
   6,025).
 
+## The text of an object whose type tells its classes (2026-12-31)
+
+**Invariant: the text of one class's object brings no other value's.** `%string` ends in
+`%java-to-string`, 10 KB at `size`: a double's digits, every box, an array, a lambda.
+
+- `JavaLowering.told(type)`: a class or an interface of Java source, or a type variable such a one
+  bounds, with no lambda made for one under it and no Lisp value under it. In a program that holds
+  `%string` nowhere (`JavaClasses.objectStrings`) its text is `|C.toString()%s|` -- the test for null,
+  then the one body or `|C.toString()%v|` over the bodies under the type --, the body's call alone
+  where the object is no null; `Object`'s own arm is `%java-identity-string`. A program that holds
+  `%string` calls it: the shorter call, and what it brings is there. A body lowered before another
+  asks the text of any object is lowered again (`toldStrings`).
+- A type under which no class declares `toString()` keeps `(%java-to-string x)`: a function of the type
+  over `%java-identity-string` was 58 B more. A box and a `StringBuilder` are the text of their value
+  by the same rule (`boxString`).
+- **Null** (JLS 5.1.11, 15.18.1): a null object, and a `toString()` that answers null, is `"null"` in a
+  concatenation, `append`, `insert`, a record's text, a plain `%s`, `println`; `toString()`,
+  `String.valueOf(Object)` and `Objects.toString` answer that null, and `print` (`PrintStream`,
+  `PrintWriter`, `IO`), a width, a precision and a capital conversion refuse it with
+  `NullPointerException`. `stringOf` is the first, `textOf` the second (`JavaEmitter.Context`). Not
+  so: a program's `CharSequence` whose `toString()` answers null, which breaks that interface's
+  contract; `PrintWriter.write((String) null)` and a width or a precision of a control the run time
+  walks, which write `null` where a JDK throws.
+- **The test a null-answering `toString()` needs is made only where one can answer it**
+  (`textsPresent`; else `|%text|`, which is `%string` or `"null"`). `presence()`, at the end of a pass
+  thrown away, tells the methods and the locals whose every value is an instance made, a constant, a
+  concatenation, a member that answers none (`JavaIntrinsics.isPresent`, a `toString()` of the library
+  that returns a variable) or a call of such a method: the most of them that hold together. A pass that
+  took one for such and finds it is none lowers again (`JavaClasses.nullable`). A dereference of one
+  makes no test either. A field is never one: `return name;` of a program's class may answer null. Nor
+  is a native of the library (`nativeTexts`), whose text is trusted only where it is read at once:
+  `Matcher.group0` answers null, and nothing says so but the member of its class that asks.
+- **A local that is assigned is dereferenced as `(progn x)`, not as its variable** (`presentLocals`): an
+  emitter reads a receiver that is a bare variable behind the arguments, and
+  `text.charAt((text = "abcdef").length() - 5)` reads the text of before the assignment. One never
+  assigned (`assignedLocals`) stays its variable.
+- Raw / gzip -9 at `size`, one text printed:
+
+  | Program | before | after |
+  |---|---|---|
+  | a record | 14,865 / 7,595 | 4,333 / 2,477 |
+  | a record holding records | 17,465 / 8,829 | 4,582 / 2,614 |
+  | an enum with a body | 18,960 / 9,616 | 7,484 / 4,192 |
+  | a sealed interface | 14,962 / 7,647 | 4,506 / 2,573 |
+  | an exception caught | 24,403 / 13,433 | 13,433 / 7,846 |
+  | a `LocalDate` | 23,852 / 13,068 | 15,735 / 9,074 |
+  | an `Integer` | 13,384 / 6,946 | 3,583 / 2,084 |
+  | a class that declares no `toString()` | 13,410 / 6,918 | the same |
+  | a `List` (its elements are any object) | 26,379 / 14,304 | the same |
+- Programs, none larger (raw / gzip -9): spring-di 1,017,582 / 614,311 -> 1,016,337 / 613,962; the
+  Workers `hello-servlet` 130,154 / 71,635 -> 129,925 / 71,519, `hello-mvcfn` 160,486 / 90,075 ->
+  160,352 / 90,036, `hello-session` 155,489 / 85,400 -> 155,214 / 85,384, `hello-mvcfn-spring`
+  451,003 / 308,842 -> 450,911 / 308,789, `rest-controller` 1,242,419 / 775,510 -> 1,241,134 /
+  775,187, `spring-boot-webmvc` 2,989,903 / 1,798,790 -> 2,986,363 / 1,797,428;
+  `examples/java/shop` 55,639 / 31,252 -> 55,568 / 31,178, `logging` 128,563 / 72,282 -> 128,439 /
+  72,249, `http/Server.java` 96,623 / 52,951 -> 96,565 / 52,933. All but the last hold `%string`
+  anyway: what they lose is tests for null. It costs spring-di one more pass of the front end
+  (2 -> 3, 4.6 s of its compile's 97).
+- Not worth more (spring-di at `size`, 1,017,751 / 614,331 B): with no test for null of a variable at
+  all (8,997 of 13,235) it was 4,619 / 2,544 B less, with none of another form 4,101 / 1,586, with no
+  `(or x "null")` 3,120 / 1,477. What a constructor is given and a field holds would be the next step.
+- **`equals` and `hashCode` through such a type** (raw / gzip -9 at `size`): `%java-equals` is small --
+  `Objects.equals` of two records 3,871 / 2,268 B, `a.equals(b)` 3,797 / 2,229 --, and a record's
+  component of a record's type calls its body. The hash code is not: `hashCode()` of an interface's
+  value 12,007 / 6,096, `Objects.hashCode(p)` 11,667 / 5,918 and `Objects.hash(x, s)` 11,347 / 5,825
+  hold `%java-hash-code`, 7.5 KB more than a record's own (4,184 / 2,427), in a program with no hash
+  map; one with a map holds `%hash` for its keys.
+
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
 
 **Invariant: `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer` and
@@ -12799,7 +12869,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
 | `a + b` (int) | `(%mask-signed-field 32 (+ a b))`, a call or a field operand as `(the (signed-byte 32) ..)`; `/` is `truncate` asserted `(integer -2147483648 2147483648)`, `%` `rem` |
 | `int x = v;`, `int f(int p)` | `(let ((x v)) (declare (type (signed-byte 32) x)) ..)`; `(defun .. (p) (declare (type (signed-byte 32) p)) ..)`; a `double` `double-float`, a `float` `single-float` |
 | `a << n`, `a >>> n` | `(ash a n)` wrapped; `(ash (logand a mask) (- n))` wrapped; a variable count `(logand n 31)` |
-| `s + x` | `(%string-concat s' x')`, each operand by its type: `(or s "null")`, `(%decimal-piece i)`, `(%java-char-string c)`, `(if b "true" "false")`, `(%double-text d)`, `(%string o)` |
+| `s + x` | `(%string-concat s' x')`, each operand by its type: `(or s "null")`, `(%decimal-piece i)`, `(%java-char-string c)`, `(if b "true" "false")`, `(%double-text d)`, `(%string o)` or, of a type that tells its classes, `(C.toString()%s o)` |
 | `a && b`, `a & b` (boolean) | `(and a b)`; both operands bound first unless the second runs nothing |
 | `x op= v`, `x++` | the place's operands bound once (`let*`) when more than a variable; the result cast to the place's type |
 | `a * b` (long), `a >>> 3` | `(%mask-signed-field 64 (* a b))`; `(logand (ash a -3) 2305843009213693951)` |

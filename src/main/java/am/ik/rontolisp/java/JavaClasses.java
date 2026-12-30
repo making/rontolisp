@@ -733,6 +733,27 @@ final class JavaClasses {
 	final Set<Object> assignedVariables = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
+	 * The methods of Java source that answer no {@code null}, and the declarations of the
+	 * locals that hold none, as the last pass thrown away found
+	 * ({@code JavaLowering.presence}).
+	 */
+	final Set<Object> present = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** Whether a pass found {@link #present}. */
+	boolean presenceKnown;
+
+	/**
+	 * What a pass took for one of {@link #present} and then found to be none.
+	 */
+	final Set<Object> nullable = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The locals declared with no {@code null} that some body assigns, by their
+	 * declarations.
+	 */
+	final Set<Object> assignedLocals = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
 	 * The texts known where the program is compiled that its bodies assign the locals and
 	 * the fields of {@code String}, by their declarations.
 	 */

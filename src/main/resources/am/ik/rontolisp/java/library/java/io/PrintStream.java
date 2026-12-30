@@ -216,7 +216,8 @@ public class PrintStream extends FilterOutputStream implements Appendable {
     }
 
     public void print(Object obj) {
-        text(String.valueOf(obj), false);
+        // toString(): refused where the object's own answers null
+        text(String.valueOf(obj).toString(), false);
     }
 
     public void println() {
@@ -256,7 +257,8 @@ public class PrintStream extends FilterOutputStream implements Appendable {
     }
 
     public void println(Object obj) {
-        text(String.valueOf(obj), true);
+        // the text of a text: null where the object's own toString() answers it
+        text(String.valueOf(String.valueOf(obj)), true);
     }
 
     public PrintStream append(CharSequence csq) {

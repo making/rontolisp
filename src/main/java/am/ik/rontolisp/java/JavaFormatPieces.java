@@ -523,7 +523,11 @@ final class JavaFormatPieces {
 			pieces.add(string(known(NULL, specifier)), false);
 		}
 		else if (conversion == 's') {
-			pieces.add(text(specifier, this.lowering.stringOf(argument, this.pos)), false);
+			// a toString() answering null is its name where nothing is done to the text
+			boolean plain = specifier.width() == null && specifier.precision() == null
+					&& conversion == specifier.conversion();
+			pieces.add(text(specifier, plain ? this.lowering.stringOf(argument, this.pos)
+					: this.lowering.present(this.lowering.textOf(argument, this.pos))), false);
 		}
 		else {
 			// null writes its name

@@ -337,6 +337,27 @@ final class JavaIntrinsics {
 	}
 
 	/**
+	 * The methods of the library's Java source that answer a field or what a native does,
+	 * which their bodies do not tell to be no {@code null}, and answer none by what is
+	 * specified of them.
+	 */
+	private static final Set<String> PRESENT = Set.of("java.lang.Enum.name()", "java.lang.Enum.toString()",
+			"java.lang.Class.getName()", "java.lang.Class.getTypeName()", "java.lang.Class.getSimpleName()",
+			"java.lang.reflect.Method.getName()", "java.lang.reflect.Field.getName()",
+			"java.math.BigInteger.toString()", "java.security.SecureRandom.toString()", "java.time.ZoneId.toString()",
+			"java.time.ZoneOffset.toString()", "java.util.Locale.toString()");
+
+	/** Whether a method of the library is one of {@link #PRESENT}. */
+	static boolean isPresent(String member) {
+		return PRESENT.contains(member);
+	}
+
+	/** Whether a class is one of the two whose values are texts that grow. */
+	static boolean isBuilder(JavaClass declaration) {
+		return declaration.name.equals("java.lang.StringBuilder") || declaration.name.equals(STRING_BUFFER);
+	}
+
+	/**
 	 * The function testing that a value is an instance of an intrinsic class, or
 	 * {@code null} for a class holding no value.
 	 */
@@ -1725,6 +1746,7 @@ final class JavaIntrinsics {
 					.method("toString", classes.libraryType(STRING),
 							(lowering, call) -> lowering.objectMethod("toString()",
 									java.util.Objects.requireNonNull(call.receiver()), call))
+					.nullable()
 					.method("equals", Primitive.BOOLEAN,
 							(lowering, call) -> lowering.objectMethod("equals(Object)",
 									java.util.Objects.requireNonNull(call.receiver()), call),
@@ -1939,6 +1961,8 @@ final class JavaIntrinsics {
 				// an array of chars is an object to IO, where a PrintStream prints its
 				// characters
 				JavaEmitter said = (lowering, call) -> lowering.stringOf(call.arguments().get(0), call.pos());
+				JavaEmitter printed = (lowering, call) -> lowering
+					.present(lowering.textOf(call.arguments().get(0), call.pos()));
 				return new Builder(name, false, classes)
 					.any("println", true, Primitive.VOID, object,
 							(lowering, call) -> say(lowering, said.emit(lowering, call), true))
@@ -1946,7 +1970,7 @@ final class JavaIntrinsics {
 							(lowering, call) -> lowering.reaches(OUT_REPLACE)
 									? lowering.library(STANDARD_OUTPUT, "say", List.of()) : newline(lowering, OUT))
 					.any("print", true, Primitive.VOID, object,
-							(lowering, call) -> say(lowering, said.emit(lowering, call), false))
+							(lowering, call) -> say(lowering, printed.emit(lowering, call), false))
 					.statik("readln", string, (lowering, call) -> readln(lowering))
 					.nullable()
 					.statik("readln", string,
@@ -1996,8 +2020,16 @@ final class JavaIntrinsics {
 				: stream.equals(OUT) ? call("terpri") : call("terpri", stream);
 	}
 
+	/**
+	 * A print of any argument: a {@code toString()} answering null ends a line as
+	 * {@code null}, where a print of it alone is refused.
+	 */
 	private static LispVal print(Context lowering, Invocation call, boolean line, LispVal stream) {
-		return write(lowering, text(lowering, call, 0), line, stream);
+		Typed argument = call.arguments().get(0);
+		boolean characters = argument.type().equals(new ArrayType(Primitive.CHAR));
+		return write(lowering,
+				line || characters ? text(lowering, call, 0) : lowering.present(lowering.textOf(argument, call.pos())),
+				line, stream);
 	}
 
 	/**
@@ -2187,7 +2219,9 @@ final class JavaIntrinsics {
 				&& (lowering.namesConversion('t') || lowering.makesUnder(FORMATTABLE));
 	}
 
-	/** An argument as the text {@code String.valueOf} makes of it. */
+	/**
+	 * An argument as the text concatenation makes of it, an array of chars as its own.
+	 */
 	private static LispVal text(Context lowering, Invocation call, int index) {
 		Typed argument = call.arguments().get(index);
 		if (argument.type().equals(new ArrayType(Primitive.CHAR))) {
@@ -2207,7 +2241,8 @@ final class JavaIntrinsics {
 				|| argument.type() instanceof ClassType type && type.declaration().name.equals(STRING)) {
 			return asked ? argument.form() : lowering.present(argument.form());
 		}
-		return lowering.stringOf(new Typed(lowering.present(argument.form()), argument.type()), call.pos());
+		LispVal text = lowering.textOf(new Typed(lowering.present(argument.form()), argument.type()), call.pos());
+		return asked ? text : lowering.present(text);
 	}
 
 	/**
@@ -2375,7 +2410,10 @@ final class JavaIntrinsics {
 					characters)
 			.statik("copyValueOf", string, runtime("chars-string"), characters, i, i)
 			.statik("valueOf", string, runtime("chars-string"), characters, i, i)
-			.any("valueOf", true, string, object, (lowering, call) -> text(lowering, call, 0)).made;
+			.any("valueOf", true, string, object,
+					(lowering, call) -> call.arguments().get(0).type().equals(new ArrayType(Primitive.CHAR))
+							? text(lowering, call, 0) : lowering.textOf(call.arguments().get(0), call.pos()))
+			.nullable().made;
 	}
 
 	/**
