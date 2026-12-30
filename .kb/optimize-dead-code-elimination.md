@@ -2077,6 +2077,19 @@ first; a module with a table comes back as it is.
   place of four spring-di 185 B smaller and others up to 56 larger.
 - **A boxed constant alone is no run** (`isBox`): a place reads one from a global in the bytes of a call, and
   an argument may lose its box. Made runs, they left five ci-spec cases of 278 up to 21 B larger.
+- **Counted on spring-di at the size level and not built (2026-12-30), at most**: a run that differs by a
+  constant in its middle, the constant a parameter, 1,711 B in 79 functions; whole bodies that differ
+  by constants alone 127 B, by constants and callees 1,075; a function answering a boolean as `i32`
+  1,094 B (168 of 499 such functions pay).
+- **The size levels' levers of 2026-12-30 together** -- the literals in one array
+  ([wasm-gc-strings.md](wasm-gc-strings.md)), the runs of four bytes, the bare structures
+  ([instance-syntax.md](instance-syntax.md)), a failed dispatch unnamed, the texts of lines and the zones'
+  cities ([java-frontend.md](java-frontend.md)) --, raw / gzip -9: spring-di 1,016,337 / 613,962 -> 933,594 /
+  564,588, the Workers hello-mvcfn-spring 450,911 / 308,789 -> 430,813 / 297,690, rest-controller 1,241,134 /
+  775,187 -> 1,170,399 / 729,884, hello-servlet 129,925 / 71,519 -> 121,739 / 67,183, hello-clack 144,116 /
+  80,065 -> 138,637 / 78,617, hello-ningle 490,063 / 246,407 -> 464,427 / 238,847, httpbin 70,342 / 36,037 ->
+  68,964 / 35,722. spring-boot-webmvc is 2,616,906 / 1,671,191 with its start-up run where it is compiled;
+  the 2,986,363 / 1,797,428 before was of a tree that refused to.
 
 Measured 2026-12-11 (raw / gzip -9), `--optimize=closed` Workers: rest-controller 4,222,981 /
 1,387,351 -> 3,583,359 / 1,306,099 (15,299 -> 17,239 functions, the code section 2,542,572 ->

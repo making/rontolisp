@@ -174,8 +174,8 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
     declaration and the store: which ones is known only once the runs that hold a read are functions.
   - A literal whose global something else writes keeps the global, stored from the array; one that
     overlaps the literal in front of it is built as before.
-  - spring-di 1,017,582 / 614,311 -> 987,815 / 606,178, hello-ningle's Worker 490,063 / 246,920 ->
-    469,193 / 240,308, hello-clack's 144,116 / 80,008 -> 139,560 / 78,511.
+  - spring-di 1,017,582 / 614,311 -> 987,815 / 606,178, hello-ningle's Worker 490,063 / 246,407 ->
+    469,193 / 240,462, hello-clack's 144,116 / 80,065 -> 139,560 / 78,185.
 - Pin: `WasmLiteralTableTest` (a run across two functions, an overlapping literal, the gate; the array,
   a held literal, one built at its site, `settle`);
   `WasmTreeShakerCorpusTest` (the corpus module carries it and validates).
