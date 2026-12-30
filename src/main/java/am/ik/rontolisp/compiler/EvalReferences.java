@@ -1432,6 +1432,12 @@ public final class EvalReferences {
 		}
 
 		private void list(LispCons list, boolean anywhere) {
+			LispCons setf = namedStore(list);
+			if (setf != null) {
+				named((LispSymbol) list.car());
+				list(setf, anywhere);
+				return;
+			}
 			if (list.car() instanceof LispSymbol head && list.cdr() instanceof LispCons rest) {
 				String name = standardName(head);
 				if (name != null && READERS.contains(name)) {
@@ -1483,6 +1489,23 @@ public final class EvalReferences {
 			}
 			if (anywhere && cursor instanceof LispSymbol end) {
 				piece(end, LispNil.INSTANCE);
+			}
+		}
+
+		/**
+		 * The {@code (setf (accessor argument...) value)} the row of {@code %setf} makes
+		 * of the {@code (%setf 'accessor argument... value)} {@code macroexpand-1}
+		 * answers, which stores where it is written, or null for any other list.
+		 */
+		private static @Nullable LispCons namedStore(LispCons list) {
+			if (!(list.car() instanceof LispSymbol head) || !LispNames.SETF_INTERNAL.equals(head.name())) {
+				return null;
+			}
+			try {
+				return (LispCons) LispMacroExpander.foldNativeExpansion(list);
+			}
+			catch (IllegalArgumentException malformed) {
+				return null;
 			}
 		}
 

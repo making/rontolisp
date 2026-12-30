@@ -45152,6 +45152,86 @@ standalone:
       "101"
       :EOF
       (INTEGER 2)
+  - name: eval-runs-what-macroexpand-1-answers
+    source: |
+      ;; Standalone: the corpus reads forms at run time, which selects what these spell. In
+      ;; a package of its own, whose data spells the implementation's operators all the same.
+      (defpackage :ci-rme (:use :cl))
+      (in-package :ci-rme)
+      (defmacro run-expansions (&rest forms)
+        `(dolist (form (list ,@(mapcar (lambda (form) `(macroexpand-1 ',form)) forms)))
+           (print (handler-case (eval form) (error (c) (princ-to-string c))))))
+      (defvar *h* (make-hash-table))
+      (defvar *v* (vector 1 2))
+      (defvar *m* (make-array '(2 2) :initial-element 0))
+      (defvar *f* (make-array 3 :fill-pointer 3 :initial-element 0))
+      (defvar *b* (make-array 2 :element-type 'bit :initial-element 0))
+      (defvar *s* (copy-seq "abc"))
+      (defvar *l* (list 1 2))
+      (defvar *p* (list :a 1 :b 2))
+      ;; the store of a place
+      (run-expansions
+        (setf (gethash :a *h*) 1) (setf (svref *v* 0) 3) (setf (aref *m* 1 1) 4) (setf (char *s* 0) #\z)
+        (setf (elt (identity *v*) 1) 5) (setf (row-major-aref *m* 0) 6) (setf (fill-pointer *f*) 1)
+        (setf (apply #'aref *m* '(0 1)) 7) (setf (apply #'bit *b* '(0)) 1)
+        (functionp (setf (symbol-function (intern "LATE" :ci-rme)) (lambda () 8)))
+        (functionp (setf (symbol-function 'later) (lambda () 9))))
+      (print (list (gethash :a *h*) *v* *m* *s* *f* *b* (funcall 'late) (funcall 'later)))
+      ;; what the others call
+      (run-expansions
+        (pushnew 3 *l*) (pushnew 1 *l*) (pushnew 1 *s*) (remf *p* :b)
+        (loop for x in *l* collect (* x 2)) (loop for x in 5 collect x)
+        (with-output-to-string (s) (princ 1 s)) (with-input-from-string (s "abc") (read-char s))
+        (with-standard-io-syntax (list *print-base* (readtablep *readtable*)))
+        (destructuring-bind (a b) '(1) (list a b)) (destructuring-bind (a) '(1 2) a)
+        (check-type (car (list 3)) string) (with-open-file (s "/nonexistent/f") (read-char s)))
+      (print (list *l* *p*))
+      ;; and the tests of a type no predicate of cl's answers
+      (dolist (x (list *v* *m* *s* #p"x" (make-string-output-stream) 1.5 '(1)))
+        (print (mapcar (lambda (form) (eval (subst (list 'quote x) 'x form)))
+                       (list (macroexpand-1 '(typecase x (string :string) (simple-vector :simple-vector) (vector :vector)
+                                                         (array :array) (pathname :pathname) (stream :stream)
+                                                         (single-float :single-float) (t :other)))
+                             (macroexpand-1 '(etypecase x ((or list array) :list-or-array) (string-stream :string-stream)
+                                                          ((or pathname number) :else)))))))
+      ;; A definition is compiled with the program, as the one it expands is.
+      (eval (macroexpand-1 '(defclass thing () ((part :initarg :part :reader thing-part)))))
+      (print (thing-part (make-instance 'thing :part 10)))
+    stdout: |
+      1
+      3
+      4
+      #\z
+      5
+      6
+      1
+      7
+      1
+      T
+      T
+      (1 #(3 5) #2A((6 7) (0 4)) "zbc" #(0) #*10 8 9)
+      (3 1 2)
+      (3 1 2)
+      "PUSHNEW: The value \"zbc\" is not of type LIST"
+      T
+      (6 2 4)
+      "ENDP: The value 5 is not of type LIST"
+      "1"
+      #\a
+      (10 T)
+      "Function expects at least 2 arguments, got 1"
+      "Function expects at most 1 argument, got 2"
+      "The value of (CAR (LIST 3)) is 3, which is not of type STRING."
+      "OPEN: cannot open file /nonexistent/f"
+      ((3 1 2) (:A 1))
+      (:SIMPLE-VECTOR :LIST-OR-ARRAY)
+      (:ARRAY :LIST-OR-ARRAY)
+      (:STRING :LIST-OR-ARRAY)
+      (:PATHNAME :ELSE)
+      (:STREAM :STRING-STREAM)
+      (:SINGLE-FLOAT :ELSE)
+      (:OTHER :LIST-OR-ARRAY)
+      10
   - name: eval-runs-what-a-quoted-reader-or-a-string-named-eval-reads
     source: |
       ;; Standalone: the program reads text at run time only through a reader inside quoted

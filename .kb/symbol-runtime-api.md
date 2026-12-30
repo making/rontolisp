@@ -790,16 +790,33 @@ undefined; and the type of a walked `deftype` or `define-condition` was unknown.
 **`%setf` stands for every one-pair `setf` the expansion refuses to make without the program**
 (`CONTEXT_FREE`, or `setf does not support place`): a slot by a literal name (its index is the class
 table's), `get` and the other places a definition writes, an element a string may hold, `(setf (fdefinition
-'name) ...)`. A place of the program's own expanders and macros is expanded instead
+'name) ...)` -- **and for one whose expansion calls an operator of the implementation's**
+(`callsInternalOperator`, a name of `InternalCallShapes`): `gethash`, `svref`, `char`, `fill-pointer`, a computed
+`symbol-function`. By the same test a clause of a walked `typecase` or `check-type` no standard predicate
+decides (`vector`, `pathname`, `single-float`) is a `typep`, and `with-open-file` answers the `open` written, not
+the one naming its mode by position. A place of the program's own expanders and macros is expanded instead
 ([user-setf-places.md](user-setf-places.md)). Until 2026-12-30 iterate's walk of `(setf (slot-value o 'n) v)`,
 and of a `push` or `incf` of it, signalled `The slot N is missing`, and `(setf (get ...) v)` stopped the
 compile. `--no-wasi --optimize=size`, stores into arrays, tables and accessors inside `iter`: 288,226 /
 156,766 -> 288,292 / 156,810 (`aref` and `elt` have the string arm the native form has). CL's own
 `handler-case` expansion (`handler-bind` + a cross-lambda `go`) was rejected: a `handler-bind` puts the
-whole program in restart mode and the `go` forces EH mode on WASM. The compiled `eval` folds them in
-rows of its table (`%eval-row-%handler-case`, ...), carried where the program's data spells the
-internal name; `EvalMacroRows.operators()`, what a program evaluating a form it reads carries, leaves
-them out. Pins: `IterateE2eTest`,
+whole program in restart mode and the `go` forces EH mode on WASM.
+**The compiled `eval` runs the answers by rows of its table**: one folds an internal form
+(`%eval-row-%handler-case`, ...), one calls the same operator compiled in a function of `eval-macros.lisp`
+(`%check-list`, `%remf-tail`, `%program-error`, the pieces of `check-type`'s report) or the standard function
+it is (the string streams, `copy-readtable` for `%obj-new`). Each is carried where the program's data spells
+the internal name; `EvalMacroRows.operators()`, what a program evaluating a form it reads carries, leaves
+every cl internal out, so **an operator an answer calls is one** (`PackageRegistry.CL_INTERNALS`; `%text-control`
+was not, 2026-12-30).
+- `(eval (macroexpand-1 'FORM))`, 2026-12-30, JVM and wasm against the interpreter, 354 forms **each in a program of
+  its own** (one form's data selects what another lacks): 91 differed, 8 left -- `pprint-logical-block`, a
+  `deftype` and `(setf file-position)`, `(setf stream-external-format)` as when evaluated as written, two
+  texts, on wasm `(defun (setf name) ..)` (`.todo/r01`). An `aref` through `apply` and a quoted `symbol-function` had
+  stored nothing without a signal. The multiple-value macros still answer one value (`.todo/r00`).
+- hello-clack, hello-ningle and their Workers, httpbin's, spring-di, `(print (eval (read)))` and the ci-spec cases that
+  expand no literal keep every byte; four programs of walked `defun`s, `--optimize=size`: +1, 0, +11 and 0 B.
+- Trap: a computed operator of `%operand-type-error` is an i31 row id on wasm; a symbol traps. A row names it.
+Pins: `IterateE2eTest`, ci-spec standalone `eval-runs-what-macroexpand-1-answers`,
 `LispEvaluatorTest#macroFunctionAndSpecialOperatorPPartitionTheOperators`, ci-spec
 `macro-function-and-special-operator-p`, `a-walker-expanding-with-slots-keeps-the-names-in-scope`.
 
