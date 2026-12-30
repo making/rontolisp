@@ -1,0 +1,61 @@
+InflateProbe.java:15: warning: [deprecation] getTotalIn() in Inflater has been deprecated
+        return "totalIn=" + inf.getTotalIn() + " totalOut=" + inf.getTotalOut() + " rem=" + inf.getRemaining()
+                               ^
+InflateProbe.java:15: warning: [deprecation] getTotalOut() in Inflater has been deprecated
+        return "totalIn=" + inf.getTotalIn() + " totalOut=" + inf.getTotalOut() + " rem=" + inf.getRemaining()
+                                                                 ^
+InflateProbe.java:120: warning: [deprecation] getTotalIn() in Inflater has been deprecated
+        report("after end getTotalIn", () -> System.out.println(g.getTotalIn()));
+                                                                 ^
+3 warnings
+zlen=21 rawlen=15 adler=1
+== zlib whole ==
+fresh: totalIn=0 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=0 bw=0
+after setInput: totalIn=0 totalOut=0 rem=21 needIn=false needDict=false fin=false adler=1 br=0 bw=0
+inflate=23 totalIn=21 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1753024709 br=21 bw=23 text=hello hello hello world
+inflate2=0 totalIn=21 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1753024709 br=21 bw=23
+== zlib 1 byte at a time ==
+reset: totalIn=0 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=0 bw=0
+0: inflate=1 totalIn=5 totalOut=1 rem=16 needIn=false needDict=false fin=false adler=6881385 br=5 bw=1
+1: inflate=1 totalIn=6 totalOut=2 rem=15 needIn=false needDict=false fin=false adler=20381902 br=6 bw=2
+2: inflate=1 totalIn=7 totalOut=3 rem=14 needIn=false needDict=false fin=false adler=40960314 br=7 bw=3
+3: inflate=1 totalIn=8 totalOut=4 rem=13 needIn=false needDict=false fin=false adler=68616614 br=8 bw=4
+4: inflate=1 totalIn=9 totalOut=5 rem=12 needIn=false needDict=false fin=false adler=103547413 br=9 bw=5
+5: inflate=1 totalIn=10 totalOut=6 rem=11 needIn=false needDict=false fin=false adler=140575285 br=10 bw=6
+6: inflate=1 totalIn=12 totalOut=7 rem=9 needIn=false needDict=false fin=false adler=184418973 br=12 bw=7
+7: inflate=1 totalIn=12 totalOut=8 rem=9 needIn=false needDict=false fin=false adler=234881794 br=12 bw=8
+8: inflate=1 totalIn=12 totalOut=9 rem=9 needIn=false needDict=false fin=false adler=292422510 br=12 bw=9
+9: inflate=1 totalIn=12 totalOut=10 rem=9 needIn=false needDict=false fin=false adler=357041114 br=12 bw=10
+10: inflate=1 totalIn=12 totalOut=11 rem=9 needIn=false needDict=false fin=false adler=428934217 br=12 bw=11
+11: inflate=1 totalIn=12 totalOut=12 rem=9 needIn=false needDict=false fin=false adler=502924393 br=12 bw=12
+12: inflate=1 totalIn=12 totalOut=13 rem=9 needIn=false needDict=false fin=false adler=583730385 br=12 bw=13
+13: inflate=1 totalIn=12 totalOut=14 rem=9 needIn=false needDict=false fin=false adler=671155510 br=12 bw=14
+14: inflate=1 totalIn=12 totalOut=15 rem=9 needIn=false needDict=false fin=false adler=765658530 br=12 bw=15
+15: inflate=1 totalIn=12 totalOut=16 rem=9 needIn=false needDict=false fin=false adler=867239438 br=12 bw=16
+16: inflate=1 totalIn=12 totalOut=17 rem=9 needIn=false needDict=false fin=false adler=976094845 br=12 bw=17
+17: inflate=1 totalIn=13 totalOut=18 rem=8 needIn=false needDict=false fin=false adler=1087047325 br=13 bw=18
+18: inflate=1 totalIn=14 totalOut=19 rem=7 needIn=false needDict=false fin=false adler=1205798676 br=14 bw=19
+19: inflate=1 totalIn=15 totalOut=20 rem=6 needIn=false needDict=false fin=false adler=1331824515 br=15 bw=20
+20: inflate=1 totalIn=16 totalOut=21 rem=5 needIn=false needDict=false fin=false adler=1465321461 br=16 bw=21
+21: inflate=1 totalIn=17 totalOut=22 rem=4 needIn=false needDict=false fin=false adler=1605896289 br=17 bw=22
+22: inflate=1 totalIn=21 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1753024709 br=21 bw=23
+finished at 22
+== raw whole ==
+inflate=23 totalIn=15 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=0 br=15 bw=23
+== trailing bytes ==
+zlib+5: inflate=23 totalIn=21 totalOut=23 rem=5 needIn=false needDict=false fin=true adler=1753024709 br=21 bw=23
+again=0 totalIn=21 totalOut=23 rem=5 needIn=false needDict=false fin=true adler=1753024709 br=21 bw=23
+raw+5: inflate=23 totalIn=15 totalOut=23 rem=5 needIn=false needDict=false fin=true adler=0 br=15 bw=23
+again=0 totalIn=15 totalOut=23 rem=5 needIn=false needDict=false fin=true adler=0 br=15 bw=23
+== input cut short ==
+cut: inflate=23 totalIn=18 totalOut=23 rem=0 needIn=true needDict=false fin=false adler=1753024709 br=18 bw=23
+again=0 totalIn=18 totalOut=23 rem=0 needIn=true needDict=false fin=false adler=1753024709 br=18 bw=23
+more: inflate=0 totalIn=21 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1753024709 br=21 bw=23
+== setInput while remaining ==
+set2: totalIn=0 totalOut=0 rem=2 needIn=false needDict=false fin=false adler=1 br=0 bw=0
+after2: totalIn=0 totalOut=0 rem=19 needIn=false needDict=false fin=false adler=1 br=0 bw=0
+Exception in thread "main" java.util.zip.DataFormatException: incorrect header check
+	at java.base/java.util.zip.Inflater.inflateBytesBytes(Native Method)
+	at java.base/java.util.zip.Inflater.inflate(Inflater.java:354)
+	at java.base/java.util.zip.Inflater.inflate(Inflater.java:449)
+	at InflateProbe.main(InflateProbe.java:88)

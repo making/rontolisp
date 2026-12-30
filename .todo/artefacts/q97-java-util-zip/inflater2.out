@@ -1,0 +1,47 @@
+Inflater2.java:15: warning: [deprecation] getTotalIn() in Inflater has been deprecated
+        sb.append("totalIn="); try { sb.append(inf.getTotalIn()); } catch (Throwable t) { sb.append(t.getClass().getSimpleName() + ":" + t.getMessage()); }
+                                                  ^
+Inflater2.java:16: warning: [deprecation] getTotalOut() in Inflater has been deprecated
+        sb.append(" totalOut="); try { sb.append(inf.getTotalOut()); } catch (Throwable t) { sb.append(t.getClass().getSimpleName() + ":" + t.getMessage()); }
+                                                    ^
+2 warnings
+== DFE state ==
+DFE incorrect header check
+after DFE: totalIn=2 totalOut=0 rem=3 needIn=false needDict=false fin=false adler=1 br=2 bw=0
+DFE incorrect header check
+state2: totalIn=2 totalOut=0 rem=3 needIn=false needDict=false fin=false adler=1 br=2 bw=0
+after setInput: totalIn=2 totalOut=0 rem=21 needIn=false needDict=false fin=false adler=1 br=2 bw=0
+DFE incorrect header check
+after reset: totalIn=0 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=0 bw=0
+n=23
+state ok: totalIn=21 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1753024709 br=21 bw=23
+== end() all members ==
+getAdler threw java.lang.IllegalStateException: Inflater has been closed
+getBytesRead threw java.lang.IllegalStateException: Inflater has been closed
+getBytesWritten threw java.lang.IllegalStateException: Inflater has been closed
+setDictionary threw java.lang.IllegalStateException: Inflater has been closed
+setDictionary3 threw java.lang.IllegalStateException: Inflater has been closed
+reset threw java.lang.IllegalStateException: Inflater has been closed
+fresh ended: totalIn=IllegalStateException:Inflater has been closed totalOut=IllegalStateException:Inflater has been closed rem=0 needIn=true needDict=false fin=false adler=IllegalStateException:Inflater has been closed br=IllegalStateException:Inflater has been closed bw=IllegalStateException:Inflater has been closed
+fresh ended inflate threw java.lang.IllegalStateException: Inflater has been closed
+closed fresh: totalIn=IllegalStateException:Inflater has been closed totalOut=IllegalStateException:Inflater has been closed rem=0 needIn=true needDict=false fin=false adler=IllegalStateException:Inflater has been closed br=IllegalStateException:Inflater has been closed bw=IllegalStateException:Inflater has been closed
+== dictionary timing ==
+setDict before needsDict threw java.lang.IllegalArgumentException: null
+after early setDict: totalIn=0 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=0 bw=0
+setDict short len threw java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2
+after bad dict: totalIn=6 totalOut=0 rem=10 needIn=false needDict=true fin=false adler=1753024709 br=6 bw=0
+dict full: totalIn=6 totalOut=0 rem=10 needIn=false needDict=false fin=false adler=1753024709 br=6 bw=0
+k=0 totalIn=6 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=6 bw=0
+setDict after finished threw java.lang.IllegalArgumentException: null
+after finished dict: totalIn=6 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=6 bw=0
+== deflater-produced preset dict variants ==
+dl=1 len=12 n=0 totalIn=6 totalOut=0 rem=6 needIn=false needDict=true fin=false adler=131074 br=6 bw=0
+dl=1 after: totalIn=6 totalOut=0 rem=6 needIn=false needDict=true fin=false adler=131074 br=6 bw=0
+dl=3 len=12 n=0 totalIn=6 totalOut=0 rem=6 needIn=false needDict=true fin=false adler=2424857 br=6 bw=0
+dl=3 after: totalIn=6 totalOut=0 rem=6 needIn=false needDict=true fin=false adler=2424857 br=6 bw=0
+== reset then reuse ==
+raw n=23 totalIn=15 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=0 br=15 bw=23
+reset: totalIn=0 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=0 br=0 bw=0
+again n=23 totalIn=15 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=0 br=15 bw=23
+== raw: getAdler always 0? ==
+raw partial n=5 totalIn=7 totalOut=5 rem=8 needIn=false needDict=false fin=false adler=0 br=7 bw=5

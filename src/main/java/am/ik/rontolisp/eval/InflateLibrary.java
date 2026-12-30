@@ -38,7 +38,9 @@ import org.jspecify.annotations.Nullable;
 public final class InflateLibrary {
 
 	private static final Set<String> ENTRIES = Set.of(LispNames.INFLATE_NEW_INTERNAL, LispNames.INFLATE_UPDATE_INTERNAL,
-			LispNames.INFLATE_FINISH_INTERNAL);
+			LispNames.INFLATE_FINISH_INTERNAL, LispNames.INFLATE_FEED_INTERNAL, LispNames.INFLATE_CONTINUE_INTERNAL,
+			LispNames.INFLATE_DROP_INTERNAL, LispNames.INFLATE_REMAINING_INTERNAL, LispNames.INFLATE_ADLER_INTERNAL,
+			LispNames.INFLATE_NEEDS_DICTIONARY_INTERNAL, LispNames.INFLATE_SET_DICTIONARY_INTERNAL);
 
 	private static volatile @Nullable List<LispVal> forms;
 

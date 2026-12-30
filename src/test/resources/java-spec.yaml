@@ -49286,6 +49286,317 @@ standalone:
     stdout: |
       other ready
       field ready
+  # java.util.zip: CRC-32 and Adler-32, Inflater (zlib, raw, preset dictionary,
+  # malformed streams), InflaterInputStream and GZIPInputStream (concatenated members,
+  # header fields, trailer checks, cut streams) as a JDK 25 answers them.
+  - name: java-util-zip-decompresses-what-a-jdk-writes
+    file: JavaUtilZip.java
+    source: |
+      import java.io.*;
+      import java.nio.ByteBuffer;
+      import java.util.*;
+      import java.util.zip.*;
+
+      public class java_util_zip {
+          static byte[] hex(String s) {
+              byte[] b = new byte[s.length() / 2];
+              for (int i = 0; i < b.length; i++) {
+                  b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
+              }
+              return b;
+          }
+
+          interface Step {
+              void run() throws Exception;
+          }
+
+          static void tryIt(String label, Step step) {
+              try {
+                  step.run();
+              }
+              catch (Throwable e) {
+                  System.out.println(label + " threw " + e.getClass().getName() + ": " + e.getMessage());
+              }
+          }
+
+          static void tryItType(String label, Step step) {
+              try {
+                  step.run();
+              }
+              catch (Throwable e) {
+                  System.out.println(label + " threw " + e.getClass().getName());
+              }
+          }
+
+          static String readAll(InputStream in) throws IOException {
+              ByteArrayOutputStream out = new ByteArrayOutputStream();
+              byte[] b = new byte[64];
+              int n;
+              while ((n = in.read(b)) >= 0) {
+                  out.write(b, 0, n);
+              }
+              return out.toString();
+          }
+
+          public static void main(String[] args) throws Exception {
+              String zlibHex = "789ccb48cdc9c957c84022cbf38b725200687d08c5";
+              String rawHex = "cb48cdc9c957c84022cbf38b725200";
+              String g1Hex = "1f8b08000000000000ff4bcb2c2a2e010057ee719205000000";
+              String g2Hex = "1f8b08000000000000ff2b4e4dcecf4b010069111fb606000000";
+              String gEmptyHex = "1f8b08000000000000ff03000000000000000000";
+              String gFieldsHex = "1f8b081e010203040703050041426e616d6500636f6d6d656e7400080b4bcb4ccd4929060088e3e57e06000000";
+              String zDictHex = "78bb687d08c54362220b030069e708d9";
+              byte[] z = hex(zlibHex);
+              byte[] r = hex(rawHex);
+              byte[] g1 = hex(g1Hex);
+              byte[] g2 = hex(g2Hex);
+              byte[] gEmpty = hex(gEmptyHex);
+              byte[] gFields = hex(gFieldsHex);
+              byte[] zDict = hex(zDictHex);
+              byte[] dict = "hello hello hello world".getBytes();
+
+              CRC32 crc = new CRC32();
+              System.out.println("crc fresh " + crc.getValue());
+              crc.update("abc".getBytes());
+              System.out.println("crc abc " + crc.getValue());
+              crc.update(0xff);
+              System.out.println("crc ff " + crc.getValue());
+              crc.reset();
+              crc.update(256);
+              System.out.println("crc 256 " + crc.getValue());
+              crc.update(new byte[] { 1, 2, 3, 4, 5 }, 1, 3);
+              System.out.println("crc slice " + crc.getValue());
+              crc.update(new byte[] { 1, 2, 3, 4, 5 }, 4, 1);
+              System.out.println("crc one " + crc.getValue());
+              CRC32 crcBuf = new CRC32();
+              ByteBuffer bb = ByteBuffer.wrap(new byte[] { 1, 2, 3, 4, 5 });
+              bb.position(1).limit(4);
+              crcBuf.update(bb);
+              System.out.println("crc buffer " + crcBuf.getValue() + " " + bb.position() + " " + bb.limit());
+              ByteBuffer ro = ByteBuffer.wrap(new byte[] { 9, 8, 7, 6, 5 }).asReadOnlyBuffer();
+              ro.position(1).limit(3);
+              crcBuf.reset();
+              crcBuf.update(ro);
+              System.out.println("crc readonly " + crcBuf.getValue() + " " + ro.position());
+              tryItType("crc null", () -> new CRC32().update((byte[]) null));
+              tryIt("crc range", () -> new CRC32().update(new byte[3], 2, 2));
+              tryIt("crc len0 bad", () -> new CRC32().update(new byte[3], 4, 0));
+
+              Adler32 adler = new Adler32();
+              System.out.println("adler fresh " + adler.getValue());
+              adler.update("abc".getBytes());
+              System.out.println("adler abc " + adler.getValue());
+              adler.update(0xff);
+              System.out.println("adler ff " + adler.getValue());
+              adler.reset();
+              adler.update(new byte[] { 1, 2, 3, 4, 5 }, 1, 3);
+              System.out.println("adler slice " + adler.getValue());
+              ByteBuffer ab = ByteBuffer.wrap(new byte[] { 1, 2, 3, 4 });
+              ab.position(1).limit(3);
+              Adler32 abuf = new Adler32();
+              abuf.update(ab);
+              System.out.println("adler buffer " + abuf.getValue() + " " + ab.position());
+              tryIt("adler range", () -> new Adler32().update(new byte[3], -1, 1));
+
+              Inflater inf = new Inflater();
+              System.out.println("inflater fresh " + inf.needsInput() + " " + inf.getRemaining() + " " + inf.getAdler() + " " + inf.finished() + " " + inf.needsDictionary());
+              inf.setInput(z);
+              System.out.println("inflater set " + inf.needsInput() + " " + inf.getRemaining());
+              byte[] out = new byte[100];
+              int n = inf.inflate(out);
+              System.out.println("inflater zlib " + n + " " + new String(out, 0, n) + " totalIn=" + inf.getTotalIn() + " totalOut=" + inf.getTotalOut() + " rem=" + inf.getRemaining() + " finished=" + inf.finished() + " needIn=" + inf.needsInput() + " adler=" + inf.getAdler());
+              System.out.println("inflater again " + inf.inflate(out) + " bytes=" + inf.getBytesRead() + "/" + inf.getBytesWritten());
+              inf.reset();
+              System.out.println("inflater reset " + inf.getTotalIn() + " " + inf.getTotalOut() + " " + inf.getRemaining() + " " + inf.getAdler() + " " + inf.finished());
+              inf.setInput(z);
+              StringBuilder small = new StringBuilder();
+              while (!inf.finished()) {
+                  int k = inf.inflate(out, 0, 5);
+                  small.append(new String(out, 0, k));
+              }
+              System.out.println("inflater small " + small + " totalIn=" + inf.getTotalIn() + " totalOut=" + inf.getTotalOut() + " rem=" + inf.getRemaining());
+              byte[] zt = new byte[z.length + 2];
+              System.arraycopy(z, 0, zt, 0, z.length);
+              zt[z.length] = 9;
+              zt[z.length + 1] = 9;
+              inf.reset();
+              inf.setInput(zt);
+              n = inf.inflate(out);
+              System.out.println("inflater trailing " + n + " finished=" + inf.finished() + " rem=" + inf.getRemaining() + " totalIn=" + inf.getTotalIn());
+
+              Inflater raw = new Inflater(true);
+              raw.setInput(r);
+              n = raw.inflate(out);
+              System.out.println("raw " + n + " " + new String(out, 0, n) + " totalIn=" + raw.getTotalIn() + " rem=" + raw.getRemaining() + " finished=" + raw.finished() + " adler=" + raw.getAdler());
+
+              Inflater d = new Inflater();
+              d.setInput(zDict);
+              int dk = d.inflate(out);
+              System.out.println("dict " + dk + " needDict=" + d.needsDictionary() + " rem=" + d.getRemaining() + " totalIn=" + d.getTotalIn() + " adler=" + d.getAdler() + " needIn=" + d.needsInput());
+              tryIt("dict wrong", () -> d.setDictionary("wrong".getBytes()));
+              d.setDictionary(dict);
+              System.out.println("dict set needDict=" + d.needsDictionary() + " adler=" + d.getAdler() + " needIn=" + d.needsInput());
+              dk = d.inflate(out);
+              System.out.println("dict inflate " + dk + " " + new String(out, 0, dk) + " finished=" + d.finished() + " totalIn=" + d.getTotalIn() + " totalOut=" + d.getTotalOut() + " adler=" + d.getAdler());
+              tryIt("dict after finished", () -> d.setDictionary(dict));
+
+              Inflater bad = new Inflater();
+              bad.setInput(hex("799c010203"));
+              tryIt("bad header", () -> bad.inflate(out));
+              tryIt("bad header again", () -> bad.inflate(out));
+              bad.reset();
+              bad.setInput(z);
+              System.out.println("after reset " + bad.inflate(out));
+              Inflater badRaw = new Inflater(true);
+              badRaw.setInput(hex("07"));
+              tryIt("bad raw", () -> badRaw.inflate(out));
+              tryIt("closed getTotalIn", () -> {
+                  Inflater closed = new Inflater();
+                  closed.end();
+                  closed.getTotalIn();
+              });
+              tryIt("closed inflate", () -> {
+                  Inflater closed = new Inflater();
+                  closed.end();
+                  closed.inflate(out);
+              });
+              Inflater closed2 = new Inflater();
+              closed2.end();
+              System.out.println("closed state " + closed2.needsInput() + " " + closed2.needsDictionary() + " " + closed2.finished() + " " + closed2.getRemaining());
+              tryIt("setInput range", () -> new Inflater().setInput(z, z.length, 1));
+              tryIt("inflate range", () -> new Inflater().inflate(new byte[3], 2, 2));
+
+              InflaterInputStream iis = new InflaterInputStream(new ByteArrayInputStream(z));
+              System.out.println("iis " + iis.markSupported() + " " + iis.available() + " " + (char) iis.read() + " " + iis.skip(5) + " " + readAll(iis) + " avail=" + iis.available() + " eof=" + iis.read());
+              tryIt("iis reset", () -> iis.reset());
+              iis.close();
+              tryIt("iis closed read", () -> iis.read());
+              tryIt("iis closed avail", () -> iis.available());
+              tryIt("iis skip neg", () -> new InflaterInputStream(new ByteArrayInputStream(z)).skip(-1));
+              tryIt("iis size 0", () -> new InflaterInputStream(new ByteArrayInputStream(z), new Inflater(), 0));
+              tryIt("iis cut", () -> {
+                  InflaterInputStream cut = new InflaterInputStream(new ByteArrayInputStream(Arrays.copyOf(z, z.length - 3)));
+                  byte[] b = new byte[100];
+                  System.out.println("iis cut first " + cut.read(b) + " " + new String(b, 0, 23));
+                  cut.read(b);
+              });
+              tryIt("iis corrupt", () -> readAll(new InflaterInputStream(new ByteArrayInputStream(hex("799c010203")))));
+              tryIt("iis dict", () -> readAll(new InflaterInputStream(new ByteArrayInputStream(zDict))));
+              tryIt("iis raw", () -> readAll(new InflaterInputStream(new ByteArrayInputStream(r), new Inflater(true))));
+
+              GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(g1));
+              System.out.println("gzip " + gz.markSupported() + " " + gz.available() + " " + (char) gz.read() + " " + gz.skip(2) + " " + readAll(gz) + " avail=" + gz.available() + " eof=" + gz.read());
+              gz.close();
+              tryIt("gzip closed", () -> gz.read());
+              GZIPInputStream two = new GZIPInputStream(new ByteArrayInputStream(concat(g1, g2)));
+              System.out.println("gzip two " + readAll(two));
+              GZIPInputStream twoSmall = new GZIPInputStream(new ByteArrayInputStream(concat(g1, g2)), 4);
+              System.out.println("gzip two small " + readAll(twoSmall));
+              GZIPInputStream emptyThen = new GZIPInputStream(new ByteArrayInputStream(concat(gEmpty, g2)));
+              System.out.println("gzip empty then " + readAll(emptyThen));
+              System.out.println("gzip fields " + readAll(new GZIPInputStream(new ByteArrayInputStream(gFields))));
+              System.out.println("gzip garbage " + readAll(new GZIPInputStream(new ByteArrayInputStream(concat(g1, new byte[] { 1, 2, 3 })))));
+              System.out.println("gzip one 1f " + readAll(new GZIPInputStream(new ByteArrayInputStream(concat(g1, new byte[] { 0x1f })))));
+              tryIt("gzip empty", () -> new GZIPInputStream(new ByteArrayInputStream(new byte[0])));
+              tryIt("gzip header cut", () -> new GZIPInputStream(new ByteArrayInputStream(Arrays.copyOf(g1, 9))));
+              tryIt("gzip bad magic", () -> new GZIPInputStream(new ByteArrayInputStream(new byte[] { 0x1f, 0x00, 8, 0, 0, 0, 0, 0, 0, 0 })));
+              tryIt("gzip bad method", () -> new GZIPInputStream(new ByteArrayInputStream(new byte[] { 0x1f, (byte) 0x8b, 7, 0, 0, 0, 0, 0, 0, 0 })));
+              tryIt("gzip bad hcrc", () -> {
+                  byte[] badHcrc = gFields.clone();
+                  badHcrc[27] ^= 1;
+                  new GZIPInputStream(new ByteArrayInputStream(badHcrc));
+              });
+              tryIt("gzip bad crc", () -> {
+                  byte[] badCrc = g1.clone();
+                  badCrc[badCrc.length - 8] ^= 1;
+                  readAll(new GZIPInputStream(new ByteArrayInputStream(badCrc)));
+              });
+              tryIt("gzip bad size", () -> {
+                  byte[] badSize = g1.clone();
+                  badSize[badSize.length - 1] ^= 1;
+                  readAll(new GZIPInputStream(new ByteArrayInputStream(badSize)));
+              });
+              tryIt("gzip cut body", () -> readAll(new GZIPInputStream(new ByteArrayInputStream(Arrays.copyOf(g1, g1.length - 10)))));
+              tryIt("gzip cut trailer", () -> {
+                  GZIPInputStream s = new GZIPInputStream(new ByteArrayInputStream(Arrays.copyOf(g1, g1.length - 3)));
+                  readAll(s);
+              });
+          }
+
+          static byte[] concat(byte[] a, byte[] b) {
+              byte[] c = new byte[a.length + b.length];
+              System.arraycopy(a, 0, c, 0, a.length);
+              System.arraycopy(b, 0, c, a.length, b.length);
+              return c;
+          }
+      }
+    stdout: |
+      crc fresh 0
+      crc abc 891568578
+      crc ff 2321516509
+      crc 256 3523407757
+      crc slice 243309736
+      crc one 2053877828
+      crc buffer 3498416806 4 4
+      crc readonly 392432980 3
+      crc null threw java.lang.NullPointerException
+      crc range threw java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+      crc len0 bad threw java.lang.ArrayIndexOutOfBoundsException: Range [4, 4 + 0) out of bounds for length 3
+      adler fresh 1
+      adler abc 38600999
+      adler ff 74646054
+      adler slice 1245194
+      adler buffer 589830 3
+      adler range threw java.lang.ArrayIndexOutOfBoundsException: Range [-1, -1 + 1) out of bounds for length 3
+      inflater fresh true 0 1 false false
+      inflater set false 21
+      inflater zlib 23 hello hello hello world totalIn=21 totalOut=23 rem=0 finished=true needIn=true adler=1753024709
+      inflater again 0 bytes=21/23
+      inflater reset 0 0 0 1 false
+      inflater small hello hello hello world totalIn=21 totalOut=23 rem=0
+      inflater trailing 23 finished=true rem=2 totalIn=21
+      raw 23 hello hello hello world totalIn=15 rem=0 finished=true adler=0
+      dict 0 needDict=true rem=10 totalIn=6 adler=1753024709 needIn=false
+      dict wrong threw java.lang.IllegalArgumentException: null
+      dict set needDict=false adler=1753024709 needIn=false
+      dict inflate 23 hello world hello world finished=true totalIn=16 totalOut=23 adler=1776748761
+      dict after finished threw java.lang.IllegalArgumentException: null
+      bad header threw java.util.zip.DataFormatException: incorrect header check
+      bad header again threw java.util.zip.DataFormatException: incorrect header check
+      after reset 23
+      bad raw threw java.util.zip.DataFormatException: invalid block type
+      closed getTotalIn threw java.lang.IllegalStateException: Inflater has been closed
+      closed inflate threw java.lang.IllegalStateException: Inflater has been closed
+      closed state true false false 0
+      setInput range threw java.lang.ArrayIndexOutOfBoundsException: Range [21, 21 + 1) out of bounds for length 21
+      inflate range threw java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+      iis false 1 h 5 hello hello world avail=0 eof=-1
+      iis reset threw java.io.IOException: mark/reset not supported
+      iis closed read threw java.io.IOException: Stream closed
+      iis closed avail threw java.io.IOException: Stream closed
+      iis skip neg threw java.lang.IllegalArgumentException: negative skip length
+      iis size 0 threw java.lang.IllegalArgumentException: buffer size <= 0
+      iis cut first 23 hello hello hello world
+      iis cut threw java.io.EOFException: Unexpected end of ZLIB input stream
+      iis corrupt threw java.util.zip.ZipException: incorrect header check
+      gzip false 1 f 2 st avail=0 eof=-1
+      gzip closed threw java.io.IOException: Stream closed
+      gzip two firstsecond
+      gzip two small firstsecond
+      gzip empty then second
+      gzip fields fields
+      gzip garbage first
+      gzip one 1f first
+      gzip empty threw java.io.EOFException: null
+      gzip header cut threw java.io.EOFException: null
+      gzip bad magic threw java.util.zip.ZipException: Not in GZIP format
+      gzip bad method threw java.util.zip.ZipException: Unsupported compression method
+      gzip bad hcrc threw java.util.zip.ZipException: Corrupt GZIP header
+      gzip bad crc threw java.util.zip.ZipException: Corrupt GZIP trailer
+      gzip bad size threw java.util.zip.ZipException: Corrupt GZIP trailer
+      gzip cut body threw java.io.EOFException: Unexpected end of ZLIB input stream
+      gzip cut trailer threw java.io.EOFException: null
+
 refused:
   scaffold: |
     class Refused {

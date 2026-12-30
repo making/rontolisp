@@ -1,0 +1,50 @@
+== setInput while remaining ==
+set2: totalIn=0 totalOut=0 rem=2 needIn=false needDict=false fin=false adler=1 br=0 bw=0
+replace: totalIn=0 totalOut=0 rem=5 needIn=false needDict=false fin=false adler=1 br=0 bw=0
+set10: totalIn=0 totalOut=0 rem=10 needIn=false needDict=false fin=false adler=1 br=0 bw=0
+inflate10=7 totalIn=10 totalOut=7 rem=0 needIn=true needDict=false fin=false adler=184418973 br=10 bw=7
+after append? totalIn=10 totalOut=7 rem=11 needIn=false needDict=false fin=false adler=184418973 br=10 bw=7
+inflate rest=16 totalIn=21 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1753024709 br=21 bw=23
+== empty setInput ==
+set null threw java.lang.NullPointerException: Cannot read the array length because "input" is null
+set null off threw java.lang.NullPointerException: Cannot read the array length because "input" is null
+set off neg threw java.lang.ArrayIndexOutOfBoundsException: Range [-1, -1 + 1) out of bounds for length 21
+set len neg threw java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + -1) out of bounds for length 21
+set range threw java.lang.ArrayIndexOutOfBoundsException: Range [21, 21 + 1) out of bounds for length 21
+set range2 threw java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 21) out of bounds for length 21
+after len0: totalIn=0 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=0 bw=0
+set len0 null threw java.lang.NullPointerException: Cannot read the array length because "input" is null
+after len0 null: totalIn=0 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=0 bw=0
+== inflate arg checks ==
+inflate null threw java.lang.NullPointerException: Cannot read the array length because "output" is null
+inflate null3 threw java.lang.NullPointerException: Cannot read the array length because "output" is null
+inflate off neg threw java.lang.ArrayIndexOutOfBoundsException: Range [-1, -1 + 1) out of bounds for length 100
+inflate len neg threw java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + -1) out of bounds for length 100
+inflate range threw java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + 101) out of bounds for length 100
+inflate range2 threw java.lang.ArrayIndexOutOfBoundsException: Range [100, 100 + 1) out of bounds for length 100
+len0=0
+len0=0
+noinput=0
+true
+0
+after end getTotalIn threw java.lang.IllegalStateException: Inflater has been closed
+false
+after end inflate threw java.lang.IllegalStateException: Inflater has been closed
+after end reset threw java.lang.IllegalStateException: Inflater has been closed
+== corrupt ==
+n=0 totalIn=5 totalOut=0 rem=0 needIn=true needDict=false fin=false adler=1 br=5 bw=0
+n=0
+DFE incorrect header check
+DFE invalid block type
+== preset dictionary ==
+dict stream len=16 header=120,187
+n=0 totalIn=6 totalOut=0 rem=10 needIn=false needDict=true fin=false adler=1753024709 br=6 bw=0
+after setDictionary: totalIn=6 totalOut=0 rem=10 needIn=false needDict=false fin=false adler=1753024709 br=6 bw=0
+n=23 text=hello world hello world totalIn=16 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1776748761 br=16 bw=23
+n=0 totalIn=6 totalOut=0 rem=10 needIn=false needDict=true fin=false adler=1753024709 br=6 bw=0 adler=1753024709
+setDatabase null threw java.lang.NullPointerException: Cannot read the array length because "dictionary" is null
+setDatabase bounds threw java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2
+== large ==
+n=100000 totalIn=100041 totalOut=100000 rem=0 needIn=true needDict=false fin=true adler=470370433 br=100041 bw=100000
+== multi-call chunked input ==
+pos=57 k=3000 got=3000 totalIn=57 totalOut=3000 rem=0 needIn=true needDict=false fin=true adler=2006713136 br=57 bw=3000
