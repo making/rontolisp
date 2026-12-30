@@ -14911,6 +14911,47 @@ cases:
                    (translate-logical-pathname "ci-lp:doc;readme.txt.newest")
                    (namestring (logical-pathname "CI-LP:SRC;FOO.LISP"))
                    (load-logical-pathname-translations "ci-lp")))
+      ;; A logical pathname where a file is named: every file operator
+      ;; translates it to the physical name the host's rule gives, while the
+      ;; pathnames it answers stay what CL says (a truename physical, the
+      ;; defaulted name of rename-file logical). A wildcard * component is
+      ;; refused with file-error by the one-file operators.
+      (setf (logical-pathname-translations "CI-FILES")
+            '(("**;*.*.*" "ci-lp-files/**/*.*")))
+      (ensure-directories-exist "ci-lp-files/")
+      (defun lp-rel (p) (and p (pathname (enough-namestring p (truename "")))))
+      (print (list (typep (pathname "CI-FILES:a.txt") 'logical-pathname)
+                   (typep "CI-FILES:a.txt" 'logical-pathname)
+                   (typep (pathname "ci-lp-files/a.txt") 'logical-pathname)))
+      (print (list (namestring (parse-namestring "ci-files:temp.dat.newest"))
+                   (typep (parse-namestring "ci-files:temp.dat.newest") 'logical-pathname)))
+      (let ((x (logical-pathname "CI-FILES:BAR")))
+        (print (list (eql x (logical-pathname x)) (namestring x))))
+      (with-open-file (s "CI-FILES:a.txt" :direction :output :if-exists :supersede :if-does-not-exist :create)
+        (write-line "x" s))
+      (print (list (lp-rel (probe-file "CI-FILES:a.txt")) (lp-rel (truename "CI-FILES:a.txt"))))
+      (print (let ((s (open "CI-FILES:a.txt" :direction :input)))
+               (prog1 (list (equalp (logical-pathname s) (logical-pathname "CI-FILES:a.txt"))
+                            (typep (logical-pathname s) 'logical-pathname))
+                 (close s))))
+      (with-open-file (s "CI-FILES:b.txt" :direction :output :if-exists :supersede :if-does-not-exist :create)
+        (write-line "x" s))
+      (let ((r (multiple-value-list (rename-file "CI-FILES:b.txt" "CI-FILES:c.txt"))))
+        (print (list (probe-file "CI-FILES:b.txt") (if (probe-file "CI-FILES:c.txt") t nil)
+                     (typep (first r) 'logical-pathname) (lp-rel (second r))
+                     (typep (second r) 'logical-pathname) (lp-rel (third r))
+                     (if (probe-file (first r)) t nil))))
+      (print (list (delete-file "CI-FILES:c.txt") (probe-file "CI-FILES:c.txt")))
+      (print (let ((s (open "CI-FILES:a.txt" :direction :input)))
+               (close s) (delete-file s)))
+      (print (list (probe-file "CI-FILES:a.txt")
+                   (handler-case (probe-file "CI-FILES:*.txt") (file-error () :file-error))
+                   (handler-case (probe-file #P"*.txt") (file-error () :file-error))
+                   (handler-case (truename #P"*.txt") (file-error () :file-error))
+                   (handler-case (file-write-date #P"*.txt") (file-error () :file-error))
+                   (handler-case (ensure-directories-exist (make-pathname :directory '(:relative :wild)))
+                     (file-error () :file-error))
+                   (directory "CI-FILES:*.txt")))
     expected: |
       (NIL NIL NIL)
       (T NIL T)
@@ -14928,6 +14969,15 @@ cases:
       (T NIL T NIL T T NIL)
       :TYPE-ERROR
       (#P"/opt/ci/src/a/foo.lisp" #P"/opt/ci/doc/readme.txt" "CI-LP:SRC;FOO.LISP" NIL)
+      (T NIL NIL)
+      ("CI-FILES:TEMP.DAT.NEWEST" T)
+      (T "CI-FILES:BAR")
+      (#P"ci-lp-files/a.txt" #P"ci-lp-files/a.txt")
+      (T T)
+      (NIL T T #P"ci-lp-files/b.txt" NIL #P"ci-lp-files/c.txt" T)
+      (T NIL)
+      T
+      (NIL :FILE-ERROR :FILE-ERROR :FILE-ERROR :FILE-ERROR :FILE-ERROR NIL)
   - name: uiop-pathname-algebra
     sbcl: 'extension: bundled uiop (uiop/pathname.md: *wild* "*", unspecific type nil); SBCL also shows its cwd'
     source: |
@@ -15660,6 +15710,21 @@ cases:
                              (make-broadcast-stream f *standard-output*)
                              (make-broadcast-stream (make-broadcast-stream f))
                              (make-broadcast-stream)))))
+      ;; Closing a composite stream closes only it, leaving its components open;
+      ;; a component that is no stream is a type-error of stream.
+      (let ((i (make-string-input-stream "x")) (o (make-string-output-stream)))
+        (let ((tw (make-two-way-stream i o)))
+          (print (list (close tw) (open-stream-p tw) (if (open-stream-p i) t nil)
+                       (if (open-stream-p o) t nil)))))
+      (let ((es (make-echo-stream (make-string-input-stream "a") (make-string-output-stream))))
+        (print (list (if (open-stream-p es) t nil) (close es) (open-stream-p es))))
+      (let ((cs (make-concatenated-stream)))
+        (print (list (prog1 (close cs) (close cs)) (open-stream-p cs))))
+      (let* ((s1 (make-string-input-stream "abc")) (cs (make-concatenated-stream s1)))
+        (print (list (if (open-stream-p s1) t nil) (if (open-stream-p cs) t nil) (close cs)
+                     (if (open-stream-p s1) t nil) (open-stream-p cs))))
+      (print (handler-case (make-broadcast-stream nil)
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
     expected: |
       "hi!"
       (#\a #\b "ab")
@@ -15673,6 +15738,11 @@ cases:
       (1 (97 0) 2 #(0 98) T)
       (1 (97 0) 2 #(0 98) T)
       ((UNSIGNED-BYTE 8) CHARACTER (UNSIGNED-BYTE 8) T)
+      (T NIL T T)
+      (T T NIL)
+      (T NIL)
+      (T T T T NIL)
+      (NIL STREAM)
 
   - name: open-if-exists-if-does-not-exist-and-probe
     # The whole :if-exists / :if-does-not-exist table plus :direction

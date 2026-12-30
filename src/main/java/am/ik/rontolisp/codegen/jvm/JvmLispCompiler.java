@@ -1365,10 +1365,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		// chunk. Grows the same way: a form is added once.
 		Set<Integer> topBreaks = new HashSet<>();
 		this.readsUndefined = false;
+		Boolean outerLogicalPathnames = LispMacroExpander.LOGICAL_PATHNAMES.get();
+		LispMacroExpander.LOGICAL_PATHNAMES.set(programUsesSymbol(program, LispNames.LOGICAL_PATHNAME_P_INTERNAL));
 		try {
 			return compileAttempts(program, forced, outline, topOutline, topBreaks);
 		}
 		finally {
+			LispMacroExpander.LOGICAL_PATHNAMES.set(outerLogicalPathnames);
 			JvmClassFileLookup classes = this.javaClasses;
 			if (classes != null) {
 				classes.close();

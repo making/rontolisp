@@ -45,10 +45,116 @@ public final class GrayStreamsLibrary {
 			synchronized (GrayStreamsLibrary.class) {
 				cached = forms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource(), Features.INTERPRETER));
+					// The interpreter always gets the composite-aware close and
+					// open-stream-p dispatchers; a compiled program only where it uses a
+					// composite stream (process), so every other keeps its bytes.
+					List<LispVal> interpreter = new java.util.ArrayList<>();
+					for (LispVal form : baseForms()) {
+						String helper = dispatchDefunName(form);
+						if (CLOSE_DISPATCH.equals(helper)) {
+							interpreter.add(compositeForm(COMPOSITE_CLOSE_DISPATCH));
+						}
+						else if (OPEN_STREAM_P_DISPATCH.equals(helper)) {
+							interpreter.add(compositeForm(COMPOSITE_OPEN_STREAM_P_DISPATCH));
+						}
+						else {
+							interpreter.add(form);
+						}
+					}
+					interpreter.addAll(compositeHelperForms());
+					cached = List.copyOf(interpreter);
 					forms = cached;
 				}
 			}
+		}
+		return cached;
+	}
+
+	private static List<LispVal> baseFormsCache;
+
+	private static List<LispVal> baseForms() {
+		List<LispVal> cached = baseFormsCache;
+		if (cached == null) {
+			cached = List.copyOf(LispReader.readAllFromString(readSource(), Features.INTERPRETER));
+			baseFormsCache = cached;
+		}
+		return cached;
+	}
+
+	/** The composite-stream constructors whose use activates the closed mark. */
+	private static final java.util.Set<String> COMPOSITE_CONSTRUCTORS = java.util.Set.of(
+			LispNames.MAKE_BROADCAST_STREAM, LispNames.MAKE_TWO_WAY_STREAM, LispNames.MAKE_ECHO_STREAM,
+			LispNames.MAKE_CONCATENATED_STREAM);
+
+	private static boolean usesCompositeStreams(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (namesAnyOf(form, COMPOSITE_CONSTRUCTORS)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean namesAnyOf(LispVal form, java.util.Set<String> names) {
+		while (form instanceof am.ik.rontolisp.LispCons cons) {
+			if (cons.car() instanceof am.ik.rontolisp.LispSymbol sym ? names.contains(sym.unqualifiedName())
+					: namesAnyOf(cons.car(), names)) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return false;
+	}
+
+	private static final String COMPOSITE_CLOSE_HELPERS = """
+			;; The four composite streams carry a closed slot (the slot past their own
+			;; components: %broadcast-stream 1, %concatenated-stream 1, %two-way-stream 2,
+			;; %echo-stream 2) that close sets and open-stream-p reads; every other Gray
+			;; stream holds nothing and answers open. Spliced only where the program uses
+			;; a composite stream.
+			(defun rontolisp::%gray-composite-close (stream)
+			  (cond ((%obj-is stream '|%class-%BROADCAST-STREAM|) (%obj-set stream 1 t) t)
+			        ((%obj-is stream '|%class-%CONCATENATED-STREAM|) (%obj-set stream 1 t) t)
+			        ((%obj-is stream '|%class-%TWO-WAY-STREAM|) (%obj-set stream 2 t) t)
+			        ((%obj-is stream '|%class-%ECHO-STREAM|) (%obj-set stream 2 t) t)
+			        (t nil)))
+			(defun rontolisp::%gray-composite-closed-p (stream)
+			  (cond ((%obj-is stream '|%class-%BROADCAST-STREAM|) (eq (%obj-ref stream 1) t))
+			        ((%obj-is stream '|%class-%CONCATENATED-STREAM|) (eq (%obj-ref stream 1) t))
+			        ((%obj-is stream '|%class-%TWO-WAY-STREAM|) (eq (%obj-ref stream 2) t))
+			        ((%obj-is stream '|%class-%ECHO-STREAM|) (eq (%obj-ref stream 2) t))
+			        (t nil)))
+			""";
+
+	private static final String COMPOSITE_CLOSE_DISPATCH = """
+			(defun rontolisp::%gray-close-dispatch (stream)
+			  (if (if (%obj-p stream) (not (%obj-is stream '%STREAM)) nil)
+			      (if (streamp stream)
+			          (progn (rontolisp::%gray-composite-close stream) t)
+			          (%operand-type-error stream 'close 'stream))
+			      (close stream)))
+			""";
+
+	private static final String COMPOSITE_OPEN_STREAM_P_DISPATCH = """
+			(defun rontolisp::%gray-open-stream-p-dispatch (stream)
+			  (if (%obj-p (%stream-target stream))
+			      (if (streamp stream)
+			          (not (rontolisp::%gray-composite-closed-p stream))
+			          (%operand-type-error stream 'open-stream-p 'stream))
+			      (open-stream-p stream)))
+			""";
+
+	private static LispVal compositeForm(String source) {
+		return LispReader.readAllFromString(source, Features.INTERPRETER).get(0);
+	}
+
+	@Nullable private static volatile List<LispVal> compositeHelpers;
+
+	private static List<LispVal> compositeHelperForms() {
+		List<LispVal> cached = compositeHelpers;
+		if (cached == null) {
+			cached = List.copyOf(LispReader.readAllFromString(COMPOSITE_CLOSE_HELPERS, Features.INTERPRETER));
+			compositeHelpers = cached;
 		}
 		return cached;
 	}
@@ -231,6 +337,7 @@ public final class GrayStreamsLibrary {
 			return program;
 		}
 		java.util.Set<String> owned = ownedOperators(program);
+		boolean composites = usesCompositeStreams(program);
 		// whether each standard stream is bound: two walks that read the program alone,
 		// side by side where the threads pay
 		final List<LispVal> scanned = program;
@@ -278,8 +385,13 @@ public final class GrayStreamsLibrary {
 			}
 		}
 		boolean ownReadLine = definesOwnReadLineMethod(program);
+		if (composites) {
+			out.addAll(compositeHelperForms());
+		}
 		for (String helper : usedHelpers) {
-			LispVal defun = dispatchDefun(helper);
+			LispVal defun = composites && CLOSE_DISPATCH.equals(helper) ? compositeForm(COMPOSITE_CLOSE_DISPATCH)
+					: composites && OPEN_STREAM_P_DISPATCH.equals(helper)
+							? compositeForm(COMPOSITE_OPEN_STREAM_P_DISPATCH) : dispatchDefun(helper);
 			out.add(ownReadLine && READ_LINE_DISPATCH.equals(helper) ? consumingMethodValues(defun) : defun);
 		}
 		java.util.List<LispVal> defaults = new java.util.ArrayList<>();
@@ -564,7 +676,7 @@ public final class GrayStreamsLibrary {
 	 */
 	public static List<LispVal> protocolForms() {
 		java.util.List<LispVal> out = new java.util.ArrayList<>();
-		for (LispVal form : forms()) {
+		for (LispVal form : baseForms()) {
 			if (dispatchDefunName(form) == null) {
 				out.add(form);
 			}
@@ -573,7 +685,7 @@ public final class GrayStreamsLibrary {
 	}
 
 	private static LispVal dispatchDefun(String helperName) {
-		for (LispVal form : forms()) {
+		for (LispVal form : baseForms()) {
 			if (helperName.equals(dispatchDefunName(form))) {
 				return form;
 			}

@@ -21,4 +21,5 @@ without writing. The components are recoverable with
 [`echo-stream-output-stream`](echo-stream-output-stream.md).
 
 Each component must stream in the right direction: an input stream that is not
-one, or an output stream that is not one, signals a `type-error`.
+one, or an output stream that is not one, signals a `type-error`. Closing the
+stream closes only it and leaves the components open.

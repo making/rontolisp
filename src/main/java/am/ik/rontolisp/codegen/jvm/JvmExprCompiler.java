@@ -3155,7 +3155,10 @@ final class JvmExprCompiler {
 	}
 
 	private static LispCons coercePathArgWhenGated(LispCons cons, int argIndex, JvmLispCompiler.Ctx ctx) {
-		return ctx.mayUseInstances ? LispMacroExpander.coercePathArg(cons, argIndex) : cons;
+		LispCons coerced = ctx.mayUseInstances ? LispMacroExpander.coercePathArg(cons, argIndex) : cons;
+		return ctx.functions.containsKey(LispNames.FILE_PATH_NAMESTRING_INTERNAL)
+				? LispMacroExpander.translatePathArg(coerced, argIndex, LispNames.FILE_PATH_NAMESTRING_INTERNAL)
+				: coerced;
 	}
 
 }

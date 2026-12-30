@@ -6601,6 +6601,32 @@ public final class LispNames {
 	 */
 	public static final String LOGICAL_HOST_ENTRY = "%LOGICAL-HOST-ENTRY";
 
+	/** The prelude table variable {@link #LOGICAL_HOST_ENTRY} reads and writes. */
+	public static final String LOGICAL_HOSTS_VAR = "%LOGICAL-HOSTS";
+
+	/**
+	 * The internal {@code (%logical-pathname-p x)} predicate: whether {@code x} is a
+	 * pathname whose namestring names a host defined in {@link #LOGICAL_HOST_ENTRY} --
+	 * the runtime test {@code typep} 'logical-pathname compiles to in a program that can
+	 * define a host ({@code .kb/pathnames.md}).
+	 */
+	public static final String LOGICAL_PATHNAME_P_INTERNAL = "%LOGICAL-PATHNAME-P";
+
+	/**
+	 * The internal {@code (%physical-namestring designator)} helper: the designator's
+	 * namestring translated through {@link #TRANSLATE_LOGICAL_PATHNAME} when its host is
+	 * defined, and the namestring itself otherwise -- what the file operators hand the
+	 * host so a logical pathname names its physical file.
+	 */
+	public static final String PHYSICAL_NAMESTRING_INTERNAL = "%PHYSICAL-NAMESTRING";
+
+	/**
+	 * The internal {@code (%file-path-namestring designator)} helper: the physical
+	 * namestring a file operation on ONE file opens, signalling the {@code file-error} CL
+	 * prescribes when a component names the wildcard {@code *} exactly.
+	 */
+	public static final String FILE_PATH_NAMESTRING_INTERNAL = "%FILE-PATH-NAMESTRING";
+
 	/**
 	 * The {@code pathname-match-p} built-in: component-wise wildcard matching over the
 	 * flat namestring, the same per-component rule {@link #TRANSLATE_PATHNAME} matches by

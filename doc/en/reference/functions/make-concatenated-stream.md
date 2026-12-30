@@ -17,3 +17,4 @@ and `read-char` walk the components seamlessly. The components are recoverable
 with [`concatenated-stream-streams`](concatenated-stream-streams.md).
 
 Every component must be an input stream; one that is not signals a `type-error`.
+Closing the stream closes only it and leaves the components open.

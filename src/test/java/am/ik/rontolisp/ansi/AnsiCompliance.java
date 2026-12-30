@@ -144,12 +144,19 @@ public final class AnsiCompliance {
 		// leave that litter in the repository root.
 		// The suite runs in its sandbox/, whose data files the tests open, load and
 		// delete,
-		// so each start of a chapter gets them afresh.
+		// so each start of a chapter gets them afresh. The data sit in the working
+		// directory, and sandbox/ is a link to it: that is where the logical-pathname
+		// translations universe.lsp defines (merge-pathnames "sandbox/" ...) point, so a
+		// logical name and the relative one beside it resolve to the same file.
 		Path work = Files.createDirectories(workRoot.resolve(chapter + suffix(backend)));
 		try (var sandbox = Files.list(suite.resolve("sandbox"))) {
 			for (Path file : sandbox.toList()) {
 				Files.copy(file, work.resolve(file.getFileName().toString()), StandardCopyOption.REPLACE_EXISTING);
 			}
+		}
+		Path sandboxLink = work.resolve("sandbox");
+		if (!Files.exists(sandboxLink, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+			Files.createSymbolicLink(sandboxLink, Path.of("."));
 		}
 		List<String> command = new ArrayList<>(
 				List.of(ProcessHandle.current().info().command().orElse("java"), "-cp", classpath, "-Xss64m"));

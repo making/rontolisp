@@ -23,6 +23,10 @@ same queries answer the last component.
   :done) ; => :DONE
 ```
 
+A component that is not an output stream signals a `type-error` (of `stream`
+when it is not a stream at all). Closing the stream closes only it and leaves
+the components open.
+
 A broadcast stream WITH components is a [Gray stream](../../guides/gray-streams.md),
 so it takes the whole output protocol: [`format`](../macros/format.md),
 [`princ`](princ.md), [`prin1`](prin1.md), [`print`](print.md),

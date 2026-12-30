@@ -9957,6 +9957,9 @@ public final class LispMacroExpander {
 		LispSymbol streamVar = new LispSymbol(OPEN_STREAM_VAR);
 		LispVal namestring = instances ? makeIf(objIs(fileVar, List.of(LispLayout.PATHNAME_TAG)), objRef(fileVar, 0),
 				streamPath ? unwrappingStreamPath(fileVar) : fileVar) : fileVar;
+		if (LOGICAL_PATHNAMES.get()) {
+			namestring = callOf(LispNames.PHYSICAL_NAMESTRING_INTERNAL, namestring);
+		}
 		List<LispVal> call = new ArrayList<>();
 		call.add(new LispSymbol(LispNames.OPEN_OR_NIL_INTERNAL));
 		call.add(nsVar);
@@ -10157,6 +10160,9 @@ public final class LispMacroExpander {
 		LispSymbol doneVar = new LispSymbol(LOAD_DONE_VAR);
 		LispVal namestring = instances
 				? makeIf(objIs(fileVar, List.of(LispLayout.PATHNAME_TAG)), objRef(fileVar, 0), fileVar) : fileVar;
+		if (LOGICAL_PATHNAMES.get()) {
+			namestring = callOf(LispNames.PHYSICAL_NAMESTRING_INTERNAL, namestring);
+		}
 		LispVal load = sources ? callOf(LispNames.LOAD_SOURCE_INTERNAL, fileVar, nsVar) : callOf(LispNames.LOAD, nsVar);
 		LispVal bindings = listToCons(List.of(listToCons(List.of(fileVar, parts.get(1))),
 				listToCons(List.of(nsVar, namestring)), listToCons(List.of(doneVar, load))));
@@ -13256,7 +13262,11 @@ public final class LispMacroExpander {
 	 * @return the probe expression
 	 */
 	private static LispVal existenceProbe(String pathVar) {
-		return coercePathArg((LispCons) callOf(LispNames.PROBE_FILE_INTERNAL, new LispSymbol(pathVar)), 0);
+		LispVal arg = new LispSymbol(pathVar);
+		if (LOGICAL_PATHNAMES.get()) {
+			arg = callOf(LispNames.PHYSICAL_NAMESTRING_INTERNAL, arg);
+		}
+		return coercePathArg((LispCons) callOf(LispNames.PROBE_FILE_INTERNAL, arg), 0);
 	}
 
 	/**
@@ -25883,6 +25893,17 @@ public final class LispMacroExpander {
 	 */
 	static final ThreadLocal<Boolean> CONTEXT_FREE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
+	/**
+	 * Whether the forms being expanded can define a logical host (the program spells
+	 * logical-pathname-translations): a {@code typep} of 'logical-pathname then tests
+	 * {@link LispNames#LOGICAL_PATHNAME_P_INTERNAL} where it runs, and the open/load
+	 * existence guards translate through {@link LispNames#PHYSICAL_NAMESTRING_INTERNAL}.
+	 * Set by the compiled backends around a compile from whether the program carries the
+	 * helper, and by the interpreter around its expansions (which resolve the prelude
+	 * lazily).
+	 */
+	public static final ThreadLocal<Boolean> LOGICAL_PATHNAMES = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
 	/** An expansion only a consumer can make ({@link #CONTEXT_FREE}). */
 	static final class LeftToTheConsumer extends RuntimeException {
 
@@ -30449,6 +30470,26 @@ public final class LispMacroExpander {
 		LispVal unwrap = makeIf(objIs(var, List.of(LispLayout.PATHNAME_TAG)), objRef(var, 0), var);
 		List<LispVal> wrapped = new java.util.ArrayList<>(parts);
 		wrapped.set(partIndex, makeLet(PATH_ARG_VAR, parts.get(partIndex), unwrap));
+		return (LispCons) listToCons(wrapped);
+	}
+
+	/**
+	 * Wraps argument {@code argIndex} of a path-taking builtin call in
+	 * {@link LispNames#PHYSICAL_NAMESTRING_INTERNAL}, so a logical namestring names its
+	 * physical file ({@code .kb/pathnames.md}). Applied by the compilers only where the
+	 * program carries the helper.
+	 * @param cons the call form
+	 * @param argIndex the 0-based argument position to wrap
+	 * @return the call with that argument wrapped
+	 */
+	public static LispCons translatePathArg(LispCons cons, int argIndex, String helper) {
+		List<LispVal> parts = cons.toList();
+		int partIndex = argIndex + 1;
+		if (parts.size() <= partIndex) {
+			return cons;
+		}
+		List<LispVal> wrapped = new java.util.ArrayList<>(parts);
+		wrapped.set(partIndex, callOf(helper, parts.get(partIndex)));
 		return (LispCons) listToCons(wrapped);
 	}
 
@@ -50081,6 +50122,12 @@ public final class LispMacroExpander {
 		// A package's own type of a standard type's name is another type (coalton's
 		// Pathname, Vector and Symbol).
 		String name = sym.standardTypeName();
+		if (LOGICAL_PATHNAMES.get() && "LOGICAL-PATHNAME".equals(name)) {
+			// A logical pathname is a pathname whose namestring names a defined host
+			// (.kb/pathnames.md); a program that cannot define one keeps the empty test.
+			return makeIf(objIs(value, List.of(LispLayout.PATHNAME_TAG)),
+					callOf(LispNames.LOGICAL_PATHNAME_P_INTERNAL, value), LispNil.INSTANCE);
+		}
 		switch (name) {
 			case "BOOLEAN":
 				// (or (null value) (eq value t))

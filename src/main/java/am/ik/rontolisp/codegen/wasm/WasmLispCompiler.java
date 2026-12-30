@@ -3691,6 +3691,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (InstanceGateRefusal): the set strictly grows too.
 		Set<String> unforeseenInstances = new LinkedHashSet<>();
 		this.readsUndefined = false;
+		Boolean outerLogicalPathnames = LispMacroExpander.LOGICAL_PATHNAMES.get();
+		LispMacroExpander.LOGICAL_PATHNAMES.set(programUsesSymbol(program, LispNames.LOGICAL_PATHNAME_P_INTERNAL));
+		try {
+			return compileLoop(program, outline, reportsUncaught, unforeseenInstances);
+		}
+		finally {
+			LispMacroExpander.LOGICAL_PATHNAMES.set(outerLogicalPathnames);
+		}
+	}
+
+	private byte[] compileLoop(List<LispVal> program, Map<String, AstOutliner.Budget> outline, boolean reportsUncaught,
+			Set<String> unforeseenInstances) {
 		while (true) {
 			CompileWarnings.startAttempt();
 			try {

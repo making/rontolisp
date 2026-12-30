@@ -12,9 +12,13 @@
 ; => "APP:SRC;FOO.LISP"
 ```
 
-返り値は名前文字列を持つ通常のパス名の値です。型とクラスの `logical-pathname` はありますが、属する値はありません。
-物理パス名への変換は [`translate-logical-pathname`](translate-logical-pathname.md) が
-行います。
+返り値は名前文字列を持つ通常のパス名の値です。`(typep p 'logical-pathname)` は名前文字列の
+ホストが定義済みなら `t`、それ以外の値では `nil` です。ファイルストリームも指定子として
+受け付け、パス名を与えるとそれ自身を返します。`open`、`probe-file`、`truename`、
+`delete-file`、`rename-file`、`directory`、`ensure-directories-exist`、`file-write-date`、
+`load` は、論理パス名を [`translate-logical-pathname`](translate-logical-pathname.md) で
+物理ファイルに変換して使います。トゥルーネームと rename-file が返す新しい真名は物理のまま、
+rename-file の既定の新しい名前は論理のままです。
 
 ## バックエンドサポート
 
