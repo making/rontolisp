@@ -5532,7 +5532,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		if (evalRunsForms) {
 			Set<String> conditionalNames = new HashSet<>(namespaceNestedDefuns);
-			if (programUsesSymbol(program, LispNames.FMAKUNBOUND)) {
+			conditionalNames.addAll(redefinedDefuns);
+			if (programUsesSymbol(program, LispNames.FMAKUNBOUND) && RedefinedDefuns.writesComputedNames(program)) {
 				conditionalNames.addAll(userDefinedNames);
 			}
 			// The entry, which the eval runtime finds by name, then what finds the

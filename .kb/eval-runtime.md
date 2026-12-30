@@ -425,8 +425,9 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   the 61 values gone were the segments, bodies of methods the compiler names (`%setf-PKG:%NAME--mN`, which no
   form can ask for) and what those alone reached. On wasm a module that makes no symbol at run time (`usesIntern` false,
   `_intern` a stub that answers its address) keeps the arms (`segmentedNameDispatch`), each the quoted symbol, asked for
-  with `fboundp` where a definition below the top level makes the function or the program can retire it; its programs are
-  small. On the JVM one chain of arms was 159 bytes an arm, past the 64 KB limit over dexador's 451 (2026-11-06). Pinned by
+  with `fboundp` where a definition below the top level makes the function or the program writes or retires it
+  (`RedefinedDefuns`); its programs are small. On the JVM one chain of arms was 159 bytes an arm, past the 64 KB limit
+  over dexador's 451 (2026-11-06). Pinned by
   `JvmLispCompilerTest#anEvaldSetfFindsItsSetfFunctionByTheSymbolThatNamesIt`.
   An eval'd `(defun (setf name) ...)` binds `%setf-name` (both `defun` arms; wasm's
   `emitSetfFunctionSymbol` is `%setf-function-symbol`'s build), the symbol a computed `fdefinition` /
@@ -450,7 +451,8 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   data and its strings spell. `%eval-function-named` answers the `function` of anything but a symbol: `nil` is undefined, a
   number a `program-error`. Each is carried only where a form can need it (`EvalMacroRows.Needs.storedPlaces`,
   `storesAnywhere`, `definesSetf`, `namesFunctions`): an operator the program's own definitions give a writer asks for none,
-  but where a `defun` below the top level makes the function again or the program can retire it (`EvalReferences.removeWritten`):
+  but where a `defun` below the top level makes the function again or a `fmakunbound` can retire it, one of another quoted
+  name not counted (`EvalReferences.removeWritten`; counted, it was +2,046 B in a program that had been right):
   an eval'd store in one answered its value and stored nothing, on the JVM and wasm, or signalled `%setf-NAME` undefined
   (2026-12-30; ci-spec standalone `an-evaluated-store-calls-the-setf-function-a-run-defines-again`; such a program is
   +50 B to +1.5 KB at the size level).
