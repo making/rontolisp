@@ -1042,7 +1042,13 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			// nobody ahead of them all: its value is what the peepholes then drop.
 			module = am.ik.wasm.WasmLocalSink.sink(am.ik.wasm.WasmInliner
 				.inline(am.ik.wasm.WasmPeephole.rewrite(am.ik.wasm.WasmWriteOnlyGlobals.rewrite(module))), true);
-			module = am.ik.wasm.WasmLocalSink.sink(am.ik.wasm.WasmTreeShaker.shake(module));
+			module = am.ik.wasm.WasmTreeShaker.shake(module);
+			byte[] unread = am.ik.wasm.WasmWriteOnlyGlobals.rewrite(module);
+			if (unread != module) {
+				// the reader the shake took leaves its writer a global of its own
+				module = am.ik.wasm.WasmTreeShaker.shake(am.ik.wasm.WasmPeephole.rewrite(unread));
+			}
+			module = am.ik.wasm.WasmLocalSink.sink(module);
 			module = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(module));
 			module = am.ik.wasm.WasmPeephole.finish(module);
 		}

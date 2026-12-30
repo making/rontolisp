@@ -4033,10 +4033,13 @@ Left as they are:
 `global.get G; i32.const K; i32.add|sub; global.set G` goes whole. The shake then drops the global.
 Exported and imported globals stay. A `(defvar *x* (f))` keeps its call. A start function it leaves
 empty goes with its section (`WasmTreeShaker.dropUnreachable`), e.g. `_lit_init` when every literal
-it built was a dead body's (`.kb/wasm-gc-strings.md`, "A literal is one object"). Two peepholes
-behind it: `call <pure>; drop` goes for what `peepholePureNonNullCalls` vouches for (a `drop` per
-parameter in its place), and `i32.const K; ref.i31; ref.cast (ref i31); i31.get_s` is `i32.const K`
-where K fits 31 bits. Pins: `WasmWriteOnlyGlobalsTest`,
+it built was a dead body's (`.kb/wasm-gc-strings.md`, "A literal is one object"). **It runs again
+behind the first shake** (2026-12-30, both backends' pipelines), over the globals whose readers that
+took: raw, `--optimize=size`, hello-ningle 492,763 -> 490,641, spring-di 1,026,047 -> 1,025,614, the
+`--no-gc` Java `dom_reactor` 866 -> 847 (a static the start function set, and with it that function).
+Two peepholes behind the first pass: `call <pure>; drop` goes for what `peepholePureNonNullCalls`
+vouches for (a `drop` per parameter in its place), and `i32.const K; ref.i31; ref.cast (ref i31);
+i31.get_s` is `i32.const K` where K fits 31 bits. Pins: `WasmWriteOnlyGlobalsTest`,
 `WasmPeepholeTest#foldsALiteralBoxedForAParameterThatUnboxesIt`.
 
 ### A declared fixnum binding compared raw (`--optimize=size`)

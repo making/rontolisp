@@ -12470,8 +12470,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		for (int f : finished(peepholePureNonNullCalls(importShift), emitted, kept)) {
 			pure.set(f);
 		}
-		byte[] swept = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds
-			.mark(am.ik.wasm.WasmIdleHandlers.drop(reached.module(), WasmLispCompiler::onlyReturns)));
+		byte[] swept = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds.mark(am.ik.wasm.WasmIdleHandlers
+			.drop(am.ik.wasm.WasmWriteOnlyGlobals.rewrite(reached.module()), WasmLispCompiler::onlyReturns)));
 		swept = am.ik.wasm.WasmPeephole.rewrite(am.ik.wasm.WasmLocalSink.sink(swept), pure::get);
 		// Last, over the shaken bodies, the locals: the ones of a type never live at once
 		// share a slot (Ctx.allocTemp never recycles one, and V8's baseline compiler
