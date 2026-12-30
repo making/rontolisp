@@ -15,3 +15,5 @@ extensions are the files of the `java-spec.yaml` case
   `sslContext` and `sslParameters` say of `null` and of a protocol there is none of, and what
   `SSLParameters` copies.
 - `enclosing-method/Enclosing.java`: which classes `Class.getEnclosingMethod` tells `null` of.
+- `maven-build-e2e.patch`: the leg of `MavenBuildE2eTest` for `examples/java/spring-boot-test`, not run
+  yet.
