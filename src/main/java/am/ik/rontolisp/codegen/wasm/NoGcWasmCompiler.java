@@ -1050,7 +1050,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			}
 			module = am.ik.wasm.WasmLocalSink.sink(module);
 			module = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(module));
-			module = am.ik.wasm.WasmPeephole.finish(module);
+			// Behind those, the constants, each where it takes the fewest bytes.
+			module = am.ik.wasm.WasmSharedConstants.settle(am.ik.wasm.WasmPeephole.finish(module),
+					this.optimize.prefersSizeOverSpeed());
 		}
 		if (this.component) {
 			// Post-stage wrap: the core module is byte-identical to the non-component

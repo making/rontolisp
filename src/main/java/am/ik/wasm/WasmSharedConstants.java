@@ -2,6 +2,7 @@ package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -25,8 +26,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * Where a module's constants are made: once, in an immutable global, each place that
  * needs one a {@code global.get} of it, where the places pay for the global; at every
- * place where they do not. A constant is a number one instruction pushes or a boxed
- * fixnum, {@code i32.const K; ref.i31}, adjacent. A {@code ref.i31} has no identity
+ * place where they do not. A constant is a number one instruction pushes -- in a body, a
+ * float an {@code i32} is by that and its conversion, where they are fewer bytes -- or a
+ * boxed fixnum, {@code i32.const K; ref.i31}, adjacent. A {@code ref.i31} has no identity
  * ({@code ref.eq} compares the value it holds), so sharing one box per constant changes
  * nothing a program sees, and the initializer of another global needs a constant as a
  * body does.
@@ -126,17 +128,20 @@ public final class WasmSharedConstants {
 					WasmSections.initializer(payload, global) - global.start(), constants, kinds, unboxes);
 		});
 		long[] uses = new long[constants.length];
-		Map<Constant, Integer> places = new HashMap<>();
+		Map<Constant, Places> places = new HashMap<>();
 		Set<Constant> written = new HashSet<>();
 		Set<Constant> read = new HashSet<>();
-		for (Site[] each : sites) {
-			for (Site site : each) {
+		boolean shortest = true;
+		for (int i = 0; i < sites.length; i++) {
+			for (Site site : sites[i]) {
 				if (site.constant() == null) {
 					uses[site.global()]++;
 					continue;
 				}
-				places.merge(site.constant(), 1, Integer::sum);
+				boolean body = i < bodies.size();
+				places.merge(site.constant(), body ? new Places(1, 0) : new Places(0, 1), Places::plus);
 				(site.global() < 0 ? written : read).add(site.constant());
+				shortest &= site.global() >= 0 || !body || site.end() - site.start() == site.constant().placed().length;
 			}
 		}
 		List<Constant> chosen = chosen(places, read,
@@ -145,7 +150,7 @@ public final class WasmSharedConstants {
 					.mapToLong(g -> uses[g])
 					.toArray(),
 				SHORT_INDICES - imported);
-		if (Collections.disjoint(chosen, written) && chosen.containsAll(read)) {
+		if (shortest && Collections.disjoint(chosen, written) && chosen.containsAll(read)) {
 			return module;
 		}
 
@@ -161,13 +166,13 @@ public final class WasmSharedConstants {
 			remap[g] = constants[g] == null ? next++ : -1;
 		}
 		WasmParallel.forEach(code.length, WasmParallel.threads(),
-				i -> code[i] = rewrite(code[i], sites[i], remap, globalOf));
+				i -> code[i] = rewrite(code[i], sites[i], remap, globalOf, i < bodies.size()));
 		ByteArrayOutputStream entries = new UnsynchronizedByteArrayOutputStream(payload.length);
 		WasmSections.writeU(entries, next - imported);
 		for (Constant constant : chosen) {
 			WasmSections.writeRaw(entries, constant.kind().type);
 			entries.write(Mutability.CONST.code());
-			constant.write(entries);
+			WasmSections.writeRaw(entries, constant.pushed());
 			entries.write(Instruction.END);
 		}
 		for (int g = 0; g < globals.size(); g++) {
@@ -204,7 +209,7 @@ public final class WasmSharedConstants {
 	 * @param others how often it names each of its other globals
 	 * @param shortIndices the one-byte indices they share
 	 */
-	private static List<Constant> chosen(Map<Constant, Integer> places, Set<Constant> read, long[] others,
+	private static List<Constant> chosen(Map<Constant, Places> places, Set<Constant> read, long[] others,
 			int shortIndices) {
 		// What a one-byte index saves: a global that stands anyway a byte a use, a
 		// constant that has none without one its places. Of two that save the same the
@@ -220,7 +225,7 @@ public final class WasmSharedConstants {
 			long even = read.contains(constant) ? 0 : 1;
 			if (constant.saving(n, 2) >= even) {
 				chosen.add(constant);
-				claims.add(new Claim(null, n, 1));
+				claims.add(new Claim(null, n.count(), 1));
 			}
 			else if (constant.saving(n, 1) >= even) {
 				claims.add(new Claim(constant, constant.saving(n, 1), read.contains(constant) ? 0 : 2));
@@ -232,12 +237,12 @@ public final class WasmSharedConstants {
 				chosen.add(claim.constant());
 			}
 		}
-		ToIntFunction<Constant> placesOf = constant -> places.getOrDefault(constant, 0);
 		if (others.length == 0 && chosen.stream()
-			.mapToLong(constant -> constant.saving(placesOf.applyAsInt(constant), 1))
+			.mapToLong(constant -> constant.saving(places.getOrDefault(constant, Places.NONE), 1))
 			.sum() <= SECTION_BYTES) {
 			return List.of();
 		}
+		ToIntFunction<Constant> placesOf = constant -> places.getOrDefault(constant, Places.NONE).count();
 		return chosen.stream()
 			.sorted(Comparator.comparing(Constant::kind)
 				.thenComparing(Comparator.comparingInt(placesOf).reversed())
@@ -265,10 +270,31 @@ public final class WasmSharedConstants {
 	}
 
 	/**
+	 * How often a module needs a constant.
+	 *
+	 * @param bodies in its bodies
+	 * @param initializers in the initializers of its other globals, which hold no
+	 * conversion
+	 */
+	private record Places(int bodies, int initializers) {
+
+		static final Places NONE = new Places(0, 0);
+
+		Places plus(Places other) {
+			return new Places(this.bodies + other.bodies, this.initializers + other.initializers);
+		}
+
+		int count() {
+			return this.bodies + this.initializers;
+		}
+
+	}
+
+	/**
 	 * A constant.
 	 *
 	 * @param kind what it is
-	 * @param push the instructions that push it, as the module writes them
+	 * @param push the instructions that push it, as an initializer takes it
 	 */
 	private record Constant(Kind kind, ByteBuffer push) implements Comparable<Constant> {
 
@@ -278,24 +304,76 @@ public final class WasmSharedConstants {
 		 */
 		static @Nullable Constant at(byte[] code, int[] starts, int i, Set<Kind> kinds) {
 			@Nullable Kind kind = switch (code[starts[i]]) {
-				case Instruction.I32_CONST -> WasmSections.isBoxing(code, starts[i + 1]) ? Kind.BOX : Kind.I32;
+				case Instruction.I32_CONST -> switch (code[starts[i + 1]] & 0xFF) {
+					case Instruction.F64_CONVERT_S_I32 -> Kind.F64;
+					case Instruction.F32_CONVERT_S_I32 -> Kind.F32;
+					default -> WasmSections.isBoxing(code, starts[i + 1]) ? Kind.BOX : Kind.I32;
+				};
 				case Instruction.I64_CONST -> Kind.I64;
 				case Instruction.F32_CONST -> Kind.F32;
 				case Instruction.F64_CONST -> Kind.F64;
 				default -> null;
 			};
-			return kind == null || !kinds.contains(kind) ? null : new Constant(kind,
+			if (kind == null || !kinds.contains(kind)) {
+				return null;
+			}
+			if (code[starts[i]] == Instruction.I32_CONST && (kind == Kind.F64 || kind == Kind.F32)) {
+				int whole = WasmSections.readS(code, new int[] { starts[i] + 1 });
+				ByteBuffer push = ByteBuffer.allocate(kind == Kind.F64 ? 1 + Double.BYTES : 1 + Float.BYTES)
+					.order(ByteOrder.LITTLE_ENDIAN);
+				return new Constant(kind, (kind == Kind.F64 ? push.put((byte) Instruction.F64_CONST).putDouble(whole)
+						: push.put((byte) Instruction.F32_CONST).putFloat(whole))
+					.flip());
+			}
+			return new Constant(kind,
 					ByteBuffer.wrap(WasmSections.slice(code, starts[i], starts[kind == Kind.BOX ? i + 2 : i + 1])));
 		}
 
 		/** What its global saves with an index of so many bytes. */
-		long saving(int places, int index) {
-			int bytes = this.push.limit();
-			return places * (bytes - 1L - index) - (this.kind.type.length + 1 + bytes + 1);
+		long saving(Places places, int index) {
+			return places.bodies() * (placed().length - 1L - index)
+					+ places.initializers() * (pushed().length - 1L - index)
+					- (this.kind.type.length + 1 + this.push.limit() + 1);
 		}
 
-		void write(ByteArrayOutputStream out) {
-			out.write(this.push.array(), 0, this.push.limit());
+		/** The instructions that push it, as an initializer takes it. */
+		byte[] pushed() {
+			return this.push.array();
+		}
+
+		/**
+		 * The instructions that push it in a body: of a float an {@code i32} is, that and
+		 * its conversion where they are fewer bytes.
+		 */
+		byte[] placed() {
+			if (this.kind != Kind.F64 && this.kind != Kind.F32) {
+				return pushed();
+			}
+			ByteBuffer number = this.push.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+			int whole;
+			boolean exact;
+			int conversion;
+			if (this.kind == Kind.F64) {
+				double value = number.getDouble(1);
+				whole = (int) value;
+				exact = Double.doubleToRawLongBits(whole) == Double.doubleToRawLongBits(value);
+				conversion = Instruction.F64_CONVERT_S_I32;
+			}
+			else {
+				float value = number.getFloat(1);
+				whole = (int) value;
+				exact = Float.floatToRawIntBits(whole) == Float.floatToRawIntBits(value);
+				conversion = Instruction.F32_CONVERT_S_I32;
+			}
+			int bytes = 2 + WasmSections.sizeS(whole);
+			if (!exact || bytes >= this.push.limit()) {
+				return pushed();
+			}
+			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(bytes);
+			out.write(Instruction.I32_CONST);
+			WasmSections.writeS(out, whole);
+			out.write(conversion);
+			return out.toByteArray();
 		}
 
 		@Override
@@ -331,7 +409,9 @@ public final class WasmSharedConstants {
 			}
 			@Nullable Constant constant = Constant.at(code, starts, i, kinds);
 			if (constant != null) {
-				int end = starts[i] + constant.push().limit();
+				// A box and a conversion are two instructions.
+				int end = starts[code[starts[i]] == Instruction.I32_CONST && constant.kind() != Kind.I32 ? i + 2
+						: i + 1];
 				if (constant.kind() != Kind.BOX || !isUnboxed(code, end, unboxes)) {
 					sites.add(new Site(starts[i], end, constant, -1));
 				}
@@ -359,7 +439,8 @@ public final class WasmSharedConstants {
 		return f -> f >= imported && !types.func(typeOf[f]).params().isEmpty();
 	}
 
-	private static byte[] rewrite(byte[] code, Site[] sites, int[] remap, Map<Constant, Integer> globalOf) {
+	private static byte[] rewrite(byte[] code, Site[] sites, int[] remap, Map<Constant, Integer> globalOf,
+			boolean body) {
 		if (sites.length == 0) {
 			return code;
 		}
@@ -374,7 +455,7 @@ public final class WasmSharedConstants {
 			}
 			@Nullable Integer global = globalOf.get(site.constant());
 			if (global == null) {
-				site.constant().write(out);
+				WasmSections.writeRaw(out, body ? site.constant().placed() : site.constant().pushed());
 			}
 			else {
 				out.write(Instruction.GET_GLOBAL);
