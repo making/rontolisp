@@ -759,6 +759,13 @@ final class JavaClasses {
 	 */
 	final Map<Object, Set<String>> assignedTexts = new IdentityHashMap<>();
 
+	/**
+	 * The locals of a text read as what it is joined of
+	 * ({@code JavaLowering.readsJoined}), by their declarations: the numbers of one are
+	 * held in locals of their own.
+	 */
+	final Set<Object> heldTexts = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
 	/** The locals and the fields of {@code String} some body assigns any other text. */
 	final Set<Object> computedTexts = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 

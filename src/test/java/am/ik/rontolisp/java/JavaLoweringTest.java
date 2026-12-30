@@ -1051,6 +1051,14 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED \"%d of %s!%n\" "));
 		assertThat(lower(printed.formatted("String f = \"%x\"; System.out.printf(f, 1);"), "L5.java"))
 			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
+		// one joined of texts and whole numbers holds the numbers, and is not made
+		assertThat(
+				lower(printed.formatted("String f = \"%-\" + count() + \"s|%n\"; System.out.printf(f, 1);"), "L5.java"))
+			.anyMatch(form -> Pattern.compile(
+					"\\(LET \\(\\((\\S+) \\(\\|L5\\.count\\(\\)\\|\\)\\)\\) .*\\(RONTOLISP::%JAVA-PAD \"1\" \\1 T \" \"\\)")
+				.matcher(form)
+				.find() && !form.contains("|f|"))
+			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
 		assertThat(lower(printed.formatted("String f = \"%x\"; System.out.printf(f, 1); f = null;"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED |f| "));
 		assertThat(lower(printed.formatted("""

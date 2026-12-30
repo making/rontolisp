@@ -2933,6 +2933,13 @@ Caused by: " (%substring line 27 (length line)))
       (setq fill (%string-concat fill fill)))
     text))
 
+;; A text at the width a control was joined of: a negative one is a flag of its own, -.
+(defun rontolisp::%java-pad-either (text width)
+  (declare (type (signed-byte 32) width))
+  (if (< width 0)
+      (rontolisp::%java-pad text (%mask-signed-field 32 (- 0 width)) t " ")
+      (rontolisp::%java-pad text width nil " ")))
+
 ;; The text of a number at WIDTH, zeros behind its sign; a NaN's and an infinity's behind
 ;; spaces.
 (defun rontolisp::%java-zero-pad (text width)

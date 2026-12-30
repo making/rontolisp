@@ -91,6 +91,11 @@ final class JavaFormatPieces {
 	 */
 	private final boolean quiet;
 
+	/**
+	 * The widths and the precisions only the run knows, {@code null} where it knows none.
+	 */
+	private final @Nullable JavaFormatNumbers numbers;
+
 	/** The variables holding arguments, the type of each and what each is bound to. */
 	private final List<LispSymbol> variables = new ArrayList<>();
 
@@ -164,8 +169,9 @@ final class JavaFormatPieces {
 
 	}
 
-	private JavaFormatPieces(Context lowering, boolean quiet, int pos) {
+	private JavaFormatPieces(Context lowering, @Nullable JavaFormatNumbers numbers, boolean quiet, int pos) {
 		this.lowering = lowering;
+		this.numbers = numbers;
 		this.quiet = quiet;
 		this.pos = pos;
 	}
@@ -185,6 +191,12 @@ final class JavaFormatPieces {
 			int pos) {
 		List<Typed> arguments = lowering.spread(array);
 		List<String> texts = arguments == null ? null : lowering.knownTexts(control);
+		JavaFormatNumbers numbers = null;
+		if (arguments != null && texts == null && !lowering.walksEvery(arguments)) {
+			List<Object> parts = lowering.joinedTexts(control);
+			numbers = parts == null ? null : JavaFormatNumbers.of(parts);
+			texts = numbers == null ? null : List.of(numbers.control());
+		}
 		if (arguments == null || texts == null) {
 			return null;
 		}
@@ -195,18 +207,29 @@ final class JavaFormatPieces {
 					|| writes(lowering, taken.specifier(), arguments.get(taken.argument()).type(), english))) {
 			return null;
 		}
-		boolean told = all.stream()
-			.anyMatch(step -> step instanceof Taken taken
-					&& isTold(lowering, taken.specifier(), arguments.get(taken.argument()).type()));
-		if ((told || all.stream().mapToInt(JavaFormatPieces::parts).sum() > FEW)
-				&& all.stream().allMatch(step -> walked(lowering, step)) && lowering.walksFormats(arguments)) {
-			return null;
+		if (numbers != null) {
+			JavaFormatNumbers given = numbers;
+			if (!all.stream().allMatch(step -> writes(given, step))) {
+				return null;
+			}
+			lowering.readsJoined(control);
 		}
-		boolean quiet = all.stream()
-			.allMatch(step -> !(step instanceof Taken taken) || taken.specifier().suffix() != 0
-					|| settled(arguments.get(taken.argument()).type()));
-		JavaFormatPieces pieces = new JavaFormatPieces(lowering, quiet, pos);
-		pieces.choose(control, texts, arguments);
+		else {
+			boolean told = all.stream()
+				.anyMatch(step -> step instanceof Taken taken
+						&& isTold(lowering, taken.specifier(), arguments.get(taken.argument()).type()));
+			if ((told || all.stream().mapToInt(JavaFormatPieces::parts).sum() > FEW)
+					&& all.stream().allMatch(step -> walked(lowering, step)) && lowering.walksFormats(arguments)) {
+				return null;
+			}
+		}
+		JavaFormatPieces pieces = new JavaFormatPieces(lowering, numbers, isQuiet(all, arguments), pos);
+		if (numbers != null) {
+			pieces.count(numbers, arguments);
+		}
+		else {
+			pieces.choose(control, texts, arguments);
+		}
 		List<List<Taken>> taken = controls.stream()
 			.map(steps -> steps.stream().filter(Taken.class::isInstance).map(Taken.class::cast).toList())
 			.toList();
@@ -214,7 +237,7 @@ final class JavaFormatPieces {
 				: pieces.held(arguments);
 		boolean alike = all.stream().noneMatch(Refusal.class::isInstance)
 				&& taken.stream().allMatch(each -> each.size() == taken.get(0).size());
-		if (alike) {
+		if (alike && numbers == null) {
 			pieces.controls.add(pieces.chosen(controls.stream().map(JavaFormatPieces::spaced).toList(), held));
 		}
 		else {
@@ -274,6 +297,41 @@ final class JavaFormatPieces {
 			}
 		}
 		return spaced;
+	}
+
+	/**
+	 * Whether a step of a control joined of numbers is written here: not a point of its
+	 * own behind the digits of a precision that can be zero, nor a refusal naming one.
+	 */
+	private static boolean writes(JavaFormatNumbers numbers, Object step) {
+		return step instanceof Taken taken
+				? taken.specifier().flags().indexOf('#') < 0 || !numbers.isGiven(taken.specifier().precision())
+				: !(step instanceof Refusal refusal) || !numbers.isNamed(refusal);
+	}
+
+	/** Whether no conversion of a format runs what the program declares. */
+	private static boolean isQuiet(List<Object> steps, List<Typed> arguments) {
+		return steps.stream()
+			.allMatch(step -> !(step instanceof Taken taken) || taken.specifier().suffix() != 0
+					|| settled(arguments.get(taken.argument()).type()));
+	}
+
+	/**
+	 * Binds the numbers a control is joined of ahead of the arguments, and asks of each
+	 * what a JDK refuses.
+	 */
+	private void count(JavaFormatNumbers numbers, List<Typed> arguments) {
+		List<Typed> given = numbers.given();
+		for (int i = 0; i < given.size(); i++) {
+			List<Typed> later = new ArrayList<>(given.subList(i + 1, given.size()));
+			later.addAll(arguments);
+			LispVal number = given.get(i).form();
+			numbers.holds(stays(number, later) ? number : bound(number, Primitive.INT));
+		}
+		this.asked.addAll(numbers.refusals((exception, message) -> {
+			this.lowering.raisesRefusal(exception);
+			return runtimeCall("raise", string(exception), message);
+		}));
 	}
 
 	/** How many parts of a text a step is: those a date's letter writes. */
@@ -543,7 +601,8 @@ final class JavaFormatPieces {
 			switch (step) {
 				case Taken taken -> convert(pieces, taken, arguments);
 				case Refusal refusal -> pieces.refused = refuse(refusal.exception(), refusal.message());
-				default -> pieces.add(string((String) step), false);
+				default -> (this.numbers == null ? List.of(string((String) step)) : this.numbers.forms((String) step))
+					.forEach(text -> pieces.add(text, this.numbers != null));
 			}
 		}
 		return pieces;
@@ -592,7 +651,7 @@ final class JavaFormatPieces {
 			}
 		}
 		else if (type == JavaType.Null.NULL) {
-			pieces.add(string(known(NULL, specifier)), false);
+			pieces.add(known(NULL, specifier), false);
 		}
 		else if (conversion == 's') {
 			// a toString() answering null is its name where nothing is done to the text
@@ -605,7 +664,7 @@ final class JavaFormatPieces {
 			// null writes its name
 			LispSymbol variable = form instanceof LispSymbol symbol ? symbol : this.lowering.temporary();
 			LispVal text = call("if", variable, present(specifier, new Typed(variable, type), argument),
-					string(known(NULL, specifier)));
+					known(NULL, specifier));
 			pieces.add(variable == form ? text : JavaForms.let(variable, form, List.of(text)), false);
 		}
 	}
@@ -656,7 +715,7 @@ final class JavaFormatPieces {
 			return;
 		}
 		LispVal text = padded(joined(texts), specifier, false);
-		pieces.add(present ? text : call("if", value, text, string(known(NULL, specifier))), false);
+		pieces.add(present ? text : call("if", value, text, known(NULL, specifier)), false);
 	}
 
 	/**
@@ -745,13 +804,12 @@ final class JavaFormatPieces {
 	 * width too; {@code null} of any other object.
 	 */
 	private LispVal exact(Specifier specifier, LispVal value) {
-		Integer width = specifier.width();
 		Integer precision = specifier.precision();
 		this.lowering.raisesRefusal(CONVERSION);
 		return this.lowering.library(JavaIntrinsics.CONVERSIONS,
 				Character.toLowerCase(specifier.conversion()) == 'g' ? "exactGeneral" : "exact",
-				List.of(value, integer(specifier.conversion()), string(specifier.flags()),
-						integer(width == null ? 0 : width), integer(precision == null ? -1 : precision)));
+				List.of(value, integer(specifier.conversion()), flags(specifier), width(specifier),
+						count(precision == null ? -1 : precision)));
 	}
 
 	/**
@@ -762,25 +820,25 @@ final class JavaFormatPieces {
 		Integer precision = specifier.precision();
 		int places = precision == null ? PLACES : precision;
 		return switch (Character.toLowerCase(specifier.conversion())) {
-			case 'f' -> exactly("fixed", value, places);
-			case 'e' -> exactly("scientific", value, places);
-			case 'g' -> exactly("general", value, Math.max(0, places - 1));
-			case 'd' -> exactly("whole", value, 10);
-			case 'o' -> exactly("whole", value, 8);
-			default -> exactly("whole", value, 16);
+			case 'f' -> exactly("fixed", value, count(places));
+			case 'e' -> exactly("scientific", value, count(places));
+			case 'g' -> exactly("general", value, general(places));
+			case 'd' -> exactly("whole", value, integer(10));
+			case 'o' -> exactly("whole", value, integer(8));
+			default -> exactly("whole", value, integer(16));
 		};
 	}
 
-	private LispVal exactly(String member, LispVal value, int count) {
-		return this.lowering.library(JavaIntrinsics.CONVERSIONS, member, List.of(value, integer(count)));
+	private LispVal exactly(String member, LispVal value, LispVal count) {
+		return this.lowering.library(JavaIntrinsics.CONVERSIONS, member, List.of(value, count));
 	}
 
 	/** {@code %b}: false of a null and of a false, true of anything else. */
-	private static LispVal truth(Specifier specifier, Typed argument, @Nullable Primitive boxed) {
+	private LispVal truth(Specifier specifier, Typed argument, @Nullable Primitive boxed) {
 		LispVal form = argument.form();
 		JavaType type = argument.type();
-		LispVal yes = string(known("true", specifier));
-		LispVal no = string(known("false", specifier));
+		LispVal yes = known("true", specifier);
+		LispVal no = known("false", specifier);
 		if (type instanceof Primitive && type != Primitive.BOOLEAN) {
 			return JavaForms.isSimple(form) ? yes : JavaForms.progn(List.of(form, yes));
 		}
@@ -792,7 +850,7 @@ final class JavaFormatPieces {
 	}
 
 	/** {@code %h} of a value of a hash code. */
-	private static LispVal hashed(Specifier specifier, LispVal code) {
+	private LispVal hashed(Specifier specifier, LispVal code) {
 		return text(specifier, digits(specifier, code, Primitive.INT), false);
 	}
 
@@ -838,10 +896,9 @@ final class JavaFormatPieces {
 				case BOOLEAN -> call("if", form, integer(1231), integer(1237));
 				default -> form;
 			});
-			case 'f' -> number(specifier, call("%shortest-decimal", form, integer(places)));
-			case 'e' -> number(specifier, call("%shortest-scientific", form, integer(places)));
-			// a precision of 0 is one of 1
-			case 'g' -> number(specifier, call("%shortest-general", form, integer(Math.max(0, places - 1))));
+			case 'f' -> number(specifier, call("%shortest-decimal", form, count(places)));
+			case 'e' -> number(specifier, call("%shortest-scientific", form, count(places)));
+			case 'g' -> number(specifier, call("%shortest-general", form, general(places)));
 			case 'a' -> hexadecimal(specifier, form);
 			case 'd' -> number(specifier, this.lowering.stringOf(new Typed(form, type, argument.constant()), this.pos));
 			case 'c' -> {
@@ -857,17 +914,15 @@ final class JavaFormatPieces {
 
 	/** {@code %a} of a double, a float's its double. */
 	private LispVal hexadecimal(Specifier specifier, LispVal value) {
-		Integer width = specifier.width();
 		Integer precision = specifier.precision();
 		return capitals(
 				this.lowering.library(JavaIntrinsics.CONVERSIONS, "hex",
-						List.of(value, string(specifier.flags()), integer(width == null ? 0 : width),
-								integer(precision == null ? -1 : precision))),
+						List.of(value, flags(specifier), width(specifier), count(precision == null ? -1 : precision))),
 				Character.isUpperCase(specifier.conversion()));
 	}
 
 	/** {@code %x} or {@code %o} of the digits of a number of a width of its own. */
-	private static LispVal radix(Specifier specifier, LispVal digits) {
+	private LispVal radix(Specifier specifier, LispVal digits) {
 		String flags = specifier.flags();
 		boolean zeros = flags.indexOf('0') >= 0;
 		if (flags.indexOf('#') < 0) {
@@ -881,7 +936,7 @@ final class JavaFormatPieces {
 		Integer width = specifier.width();
 		return zeros && width != null
 				? call("%string-concat", string(prefix),
-						runtimeCall("pad", digits, integer(width - prefix.length()), JavaForms.NIL, string("0")))
+						runtimeCall("pad", digits, less(width, prefix.length()), JavaForms.NIL, string("0")))
 				: padded(call("%string-concat", string(prefix), digits), specifier, false);
 	}
 
@@ -900,7 +955,7 @@ final class JavaFormatPieces {
 	 * The text of a number under the flags of its conversion, at its width.
 	 * @param digits the number's text, a sign ahead of a negative one's
 	 */
-	private static LispVal number(Specifier specifier, LispVal digits) {
+	private LispVal number(Specifier specifier, LispVal digits) {
 		String flags = specifier.flags();
 		Integer precision = specifier.precision();
 		Integer width = specifier.width();
@@ -917,7 +972,7 @@ final class JavaFormatPieces {
 		if (flags.indexOf('(') >= 0) {
 			text = runtimeCall("parenthesized", text);
 		}
-		return flags.indexOf('0') >= 0 && width != null ? runtimeCall("zero-pad", text, integer(width))
+		return flags.indexOf('0') >= 0 && width != null ? runtimeCall("zero-pad", text, count(width))
 				: padded(text, specifier, false);
 	}
 
@@ -925,22 +980,25 @@ final class JavaFormatPieces {
 	 * A text cut to a specifier's precision, in capitals where it asks for them, at its
 	 * width.
 	 */
-	private static LispVal text(Specifier specifier, LispVal text) {
+	private LispVal text(Specifier specifier, LispVal text) {
 		return text(specifier, text, Character.isUpperCase(specifier.conversion()));
 	}
 
-	private static LispVal text(Specifier specifier, LispVal text, boolean capitals) {
+	private LispVal text(Specifier specifier, LispVal text, boolean capitals) {
 		Integer precision = specifier.precision();
-		return padded(capitals(precision == null ? text : runtimeCall("cut", text, integer(precision)), capitals),
+		return padded(capitals(precision == null ? text : runtimeCall("cut", text, count(precision)), capitals),
 				specifier, false);
 	}
 
 	/** {@link #text} of a text of ASCII letters known here. */
-	private static String known(String text, Specifier specifier) {
+	private LispVal known(String text, Specifier specifier) {
 		Integer precision = specifier.precision();
-		String cut = precision != null && precision < text.length() ? text.substring(0, precision) : text;
-		return padded(Character.isUpperCase(specifier.conversion()) ? cut.toUpperCase(java.util.Locale.ROOT) : cut,
-				specifier);
+		String cased = Character.isUpperCase(specifier.conversion()) ? text.toUpperCase(java.util.Locale.ROOT) : text;
+		if (this.numbers != null && (this.numbers.isGiven(precision) || this.numbers.isGiven(specifier.width()))) {
+			return text(specifier, string(cased), false);
+		}
+		String cut = precision != null && precision < text.length() ? cased.substring(0, precision) : cased;
+		return string(padded(cut, specifier));
 	}
 
 	private static LispVal capitals(LispVal text, boolean capitals) {
@@ -948,10 +1006,50 @@ final class JavaFormatPieces {
 	}
 
 	/** A text at a specifier's width, spaces or zeros filling it. */
-	private static LispVal padded(LispVal text, Specifier specifier, boolean zeros) {
+	private LispVal padded(LispVal text, Specifier specifier, boolean zeros) {
 		Integer width = specifier.width();
-		return width == null ? text : runtimeCall("pad", text, integer(width),
+		if (width != null && isEither(width)) {
+			return runtimeCall("pad-either", text, count(width));
+		}
+		return width == null ? text : runtimeCall("pad", text, count(width),
 				specifier.flags().indexOf('-') >= 0 ? JavaForms.T : JavaForms.NIL, string(zeros ? "0" : " "));
+	}
+
+	/** Whether a width is one a number of the run's below zero is the {@code -} of. */
+	private boolean isEither(int width) {
+		return this.numbers != null && this.numbers.isEither(width);
+	}
+
+	/** A specifier's flags for what writes its width too. */
+	private LispVal flags(Specifier specifier) {
+		Integer width = specifier.width();
+		LispVal flags = string(specifier.flags());
+		return width != null && isEither(width)
+				? call("if", call("<", count(width), integer(0)), string("-" + specifier.flags()), flags) : flags;
+	}
+
+	/** A specifier's width for what is given its {@link #flags}, 0 for none. */
+	private LispVal width(Specifier specifier) {
+		Integer width = specifier.width();
+		return width == null ? integer(0) : isEither(width) ? call("abs", count(width)) : count(width);
+	}
+
+	/** A width or a precision, the run's as its variable. */
+	private LispVal count(int number) {
+		return this.numbers == null ? integer(number) : this.numbers.form(number);
+	}
+
+	private LispVal less(int number, int by) {
+		return this.numbers == null || !this.numbers.isGiven(number) ? integer(number - by)
+				: JavaForms.wrap(Primitive.INT, call("-", count(number), integer(by)));
+	}
+
+	/**
+	 * The places of a {@code %g} behind its first digit: a precision of 0 is one of 1.
+	 */
+	private LispVal general(int places) {
+		return this.numbers == null || !this.numbers.isGiven(places) ? integer(Math.max(0, places - 1))
+				: call("if", call("=", count(places), integer(0)), integer(0), less(places, 1));
 	}
 
 	/** A text known here at a specifier's width, spaces filling it. */

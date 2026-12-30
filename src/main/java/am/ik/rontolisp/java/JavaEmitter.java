@@ -107,6 +107,12 @@ interface JavaEmitter {
 		boolean walksFormats(List<Typed> arguments);
 
 		/**
+		 * {@link #walksFormats} where the walk writes every conversion: a control of the
+		 * program's is one only the run knows.
+		 */
+		boolean walksEvery(List<Typed> arguments);
+
+		/**
 		 * Whether the program can have a thread beside the one it starts on, which can
 		 * write between two writes of the other's.
 		 */
@@ -425,6 +431,21 @@ interface JavaEmitter {
 		 * too, ahead of its first ({@link #holdsNull}).
 		 */
 		@Nullable List<String> knownTexts(Typed text);
+
+		/**
+		 * What a text only the run knows is joined of, in order, where that is texts
+		 * known here, each a {@code String}, and whole numbers no wider than an
+		 * {@code int}, each a {@code Typed}: a concatenation, or a local declared with
+		 * one nothing assigns, of which {@link #readsJoined} is told; {@code null} for
+		 * any other expression.
+		 */
+		@Nullable List<Object> joinedTexts(Typed text);
+
+		/**
+		 * Tells that a text is read as its {@link #joinedTexts}: the numbers a local is
+		 * declared with are read where it is, not where it is declared.
+		 */
+		void readsJoined(Typed text);
 
 		/**
 		 * Which of its {@link #knownTexts} a conditional or a switch of constants
