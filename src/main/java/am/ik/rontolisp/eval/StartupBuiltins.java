@@ -33,6 +33,7 @@ final class StartupBuiltins {
 			"ARRAYP", "ATOM", "CHARACTERP", "CONSP", "EQ", "EQL", "EQUAL", "EQUALP", "FUNCTIONP", "HASH-TABLE-P",
 			"IDENTITY", "KEYWORDP", "LISTP", "NOT", "NULL", "SIMPLE-STRING-P", "STREAMP", "STRINGP", "SYMBOLP",
 			"VECTORP", "%ARRAYP", "%ARRAY-TYPE-P", "%SIMPLE-ARRAY-P", "RONTOLISP:FUTUREP",
+			"RONTOLISP:QUANTIZED-MATRIX-P",
 			// lists
 			"ACONS", "APPEND", "ASSOC", "ASSOC-IF", "BUTLAST", "CAR", "CDR", "CONS", "COPY-ALIST", "COPY-LIST",
 			"EIGHTH", "ENDP", "FIFTH", "FIRST", "FOURTH", "GETF", "LAST", "LIST", "MAKE-LIST", "MAPC", "MAPCAN",
@@ -80,11 +81,14 @@ final class StartupBuiltins {
 			"APPLY", "ERROR", "FUNCALL", "SIGNAL", "SIMPLE-CONDITION-FORMAT-ARGUMENTS",
 			"SIMPLE-CONDITION-FORMAT-CONTROL", "VALUES", "VALUES-LIST", "WARN", "%ERROR", "%MAKE-CONDITION-RUNTIME",
 			"%OPERAND-TYPE-ERROR", "%WARN",
-			// text written on a standard stream, which the run records, or into a string
+			// text or octets written on a standard stream, which the run records (no
+			// other
+			// stream of octets is a start-up's: opening one ends the run), or text into a
+			// string
 			"FINISH-OUTPUT", "FORCE-OUTPUT", "FORMAT", "FRESH-LINE", "GET-OUTPUT-STREAM-STRING", "INPUT-STREAM-P",
 			"MAKE-STRING-OUTPUT-STREAM", "OPEN-STREAM-P", "OUTPUT-STREAM-P", "PRIN1", "PRINC", "PRINT", "TERPRI",
-			"WRITE-LINE", "WRITE-STRING", "%CHECK-STREAM", "%MAKE-STRING-OUTPUT-STREAM", "%OPEN-STREAM-P-RAW",
-			"%STRING-STREAM-CONTENTS", "%STRING-STREAM-PIECE",
+			"WRITE-BYTE", "WRITE-LINE", "WRITE-STRING", "%WRITE-SEQUENCE-PACKED", "%CHECK-STREAM",
+			"%MAKE-STRING-OUTPUT-STREAM", "%OPEN-STREAM-P-RAW", "%STRING-STREAM-CONTENTS", "%STRING-STREAM-PIECE",
 			// the directives of a module's surface: they run nothing, and a function one
 			// imports is the host's (StartupImage.Run.hosted)
 			"RONTOLISP:JVM-EXPORT", "RONTOLISP:WASM-EXPORT", "RONTOLISP:WASM-IMPORT",

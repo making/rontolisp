@@ -139,22 +139,25 @@ Java library: `.kb/java-frontend-provenance.md`).
   trust store); `verify-full` adds the JDK's `HTTPS` endpoint identification; `ssl=true` is
   `verify-full` (pgjdbc's documentation). An octet after `S` is a protocol violation (buffer
   stuffing, CVE-2021-23222); an `E` answer is not shown and `prefer` reconnects in the clear.
-  A cancel request goes over TLS when its session does. **On the subset** (no
-  `javax.net.ssl`, `.todo/l15`) the one statement of `Tls.of` naming it throws
-  `NoClassDefFoundError` ([java-frontend.md](java-frontend.md), "What a library's body names
-  that the subset lacks"), caught: `prefer` / `allow` connect in the clear and send no
-  SSLRequest, `require` on is `SQLFeatureNotSupportedException` (0A000). When l15 gives the
+  A cancel request goes over TLS when its session does. **On the subset**
+  (`.todo/l15`) `SSLContext.getInstance` throws `NoSuchAlgorithmException`: the type is there
+  for the libraries naming it in a signature (Spring's HTTP client settings), no protocol is.
+  `Tls.of` catches it, and the `NoClassDefFoundError` of a run time without the class
+  ([java-frontend.md](java-frontend.md), "What a library's body names that the subset
+  lacks"): `prefer` / `allow` connect in the clear and send no SSLRequest, `require` on is
+  `SQLFeatureNotSupportedException` (0A000). **Trap**: giving the subset the type turned the
+  one error into the other, and every connection failed with "TLS cannot be set up" until
+  the second was caught (2026-12-31; `ClPostgresE2eTest`'s JDBC legs). When l15 gives the
   subset `javax.net.ssl`, TLS works there with no change here. Rejected: a class reached by
   name (reflection needs reachability metadata on both the subset and GraalVM) and a factory
   the program hands in (a program moving from pgjdbc sets `sslmode` and nothing else).
   Measured (Hello probe: six modes against an `ssl=on` server, interpreter, JVM, `--native`,
   component, each printing the subset's lines; the JDK `prefer` / `require` true):
-  - **One warning a compile** (`Tls.java:..: the class javax.net.ssl.SSLContext is not
-    supported ..; where it runs, it throws java.lang.NoClassDefFoundError` and its five
-    `reached through` lines). Ten while `Tls` held the `SSLContext` built in `of` and its
-    instance methods were lowered: a class is made only by a `new` the lowering keeps, so
-    `new Tls(SSLContext.getInstance("TLS"), ..)` in one deferred statement leaves `wrap`,
-    `endPoint` and `AnyCertificate` unlowered.
+  - **Four warnings a compile** (`AnyCertificate`, `SSLSocket`, `TrustManagerFactory`,
+    `SSLContext.getSocketFactory`), one while the subset had no `SSLContext`: a class is made
+    only by a `new` the lowering keeps, and it keeps `new Tls(SSLContext.getInstance("TLS"), ..)`
+    once the argument compiles, so `Tls`'s instance methods are lowered. `examples/java/jdbc`
+    as a component at `--optimize=size`: 214,251 / 125,252 -> 214,533 / 125,445 B (2026-12-31).
   - **Trap: a nested class implementing an interface the subset lacks withdraws its
     top-level class** (`Tls` with `X509TrustManager` inside it: every statement naming `Tls`
     threw, `disable` too; 675,425 B of `examples/java/jdbc` component against 1,024,155,

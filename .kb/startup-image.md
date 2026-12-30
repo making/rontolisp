@@ -61,7 +61,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   another program's run here, their output replayed. Spring Boot registers one in every
   application. Test: `StartupImageTest`, the clock's test.
 - **The built-ins are an allowlist, fail-closed (`StartupBuiltins.SAME`)**: of the interpreter's
-  721 built-in functions the run may call 324 (and the `%CHECK-KEYWORDS-` checks); every other is
+  721 built-in functions the run may call 327 (and the `%CHECK-KEYWORDS-` checks); every other is
   replaced before the run by one that ends it. A built-in is on the list when it reads its
   arguments and the heap and nothing of its host (clock, entropy, file, socket, environment,
   thread), answers on the interpreter what a `--no-wasi` module answers, and leaves only heap or
@@ -85,6 +85,13 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   readable half's `%print-readable-raw`; the module's is that defun where the program prints
   readably, else `%prin1-to-string`, the same text with `*print-readably*` nil). Test:
   `StartupImageTest`, the clock's test.
+- **Octets on a standard stream are listed** (2026-12-31): `write-byte`,
+  `%write-sequence-packed` and the `quantized-matrix-p` its bounds check asks. `System.out`'s
+  byte writes became these when they stopped going through a string, and logback writes its
+  lines so: every Spring Boot start-up ended there, seen only as `FetchSpecE2eTest#javaHttpServer`'s
+  "compiled without its start-up image". The run records them as it records text; octets that
+  are no UTF-8 decline the image. No other stream of octets is a start-up's, since opening one
+  ends the run. Test: `StartupImageTest`, the heap's test.
 - **`type-of` is not a start-up's to call**: `%class-designator` is the interpreter's own
   dispatch. The Java library reached it from `Object.toString()` of a
   class with none (`%java-structure-name`), which ended the run of every start-up printing such

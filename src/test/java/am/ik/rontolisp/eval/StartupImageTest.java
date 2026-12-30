@@ -1072,6 +1072,8 @@ class StartupImageTest {
 			        });
 			        server.start();
 			        System.err.println("on the error stream");
+			        System.out.write(new byte[] { 111, 99, 116, 101, 116, 115 }, 0, 6);
+			        System.out.write(10);
 			        System.out.println("listening " + server.getAddress().getPort());
 			    }
 
@@ -1313,6 +1315,8 @@ class StartupImageTest {
 		}
 		List<String> forms = outcome.program().stream().map(LispVal::print).toList();
 		assertThat(forms).contains(HOST_STORE.print());
+		// octets written on a standard stream are what the module writes, as text is
+		assertThat(forms).anyMatch(form -> form.startsWith("(WRITE-STRING \"octets\nlistening "));
 		// the flag the start-up set decides the handler's test: its other arm is a trap,
 		// and so is the body of a closure the start-up left that no run calls -- the
 		// server's turn, which a module the host calls for each request never takes
@@ -1516,7 +1520,7 @@ class StartupImageTest {
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
 		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
-		assertThat(made.written()).isEqualTo(started.written()).isEqualTo("[error] on the error stream\nlistening 0\n");
+		assertThat(made.written()).isEqualTo(started.written()).isEqualTo("[error] on the error stream\noctets\nlistening 0\n");
 		List<String> globals = new ArrayList<>();
 		for (LispVal form : program.forms()) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
