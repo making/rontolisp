@@ -1656,7 +1656,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.reporter != null) {
 			made.add(this.reporter);
 		}
-		if (this.suspended && this.session == null && !this.loaded && !this.classes.callsLisp) {
+		if (this.suspended && isJavaAlone()) {
 			// a module whose program is Java alone: a failure of its code is the
 			// exception it is where it is met
 			made.add(rawFailure(LispNames.RAW_FAILURE_INTERNAL, "raw-failure", new LispSymbol("datum")));
@@ -1729,12 +1729,11 @@ final class JavaLowering implements JavaEmitter.Context {
 						namesake.declaration == null ? 0 : namesake.declaration.pos(),
 						"a class named as the class of the lambdas of " + target.name + ",");
 			}
-			forms.add(list(cl("defstruct"),
-					list(lambdaStructure(target),
-							list(new LispSymbol(":CONSTRUCTOR"), lambdaMaker(target), list(LAMBDA_FUNCTION)),
-							list(new LispSymbol(":PREDICATE"), lambdaTest(target)),
-							list(new LispSymbol(":COPIER"), NIL), UNNAMED_MISS),
-					LAMBDA_FUNCTION));
+			List<LispVal> header = new ArrayList<>(List.of(lambdaStructure(target),
+					list(new LispSymbol(":CONSTRUCTOR"), lambdaMaker(target), list(LAMBDA_FUNCTION)),
+					list(new LispSymbol(":PREDICATE"), lambdaTest(target)), list(new LispSymbol(":COPIER"), NIL)));
+			header.addAll(structureOptions());
+			forms.add(list(cl("defstruct"), list(header), LAMBDA_FUNCTION));
 		}
 		forms.addAll(made);
 		if (this.suspended && scheduled() && !runs) {
@@ -3179,7 +3178,23 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * so the failure of an accessor names nothing, and the accessors of one slot index
 	 * are one body of a module that holds no field's name.
 	 */
-	private static final LispVal UNNAMED_MISS = list(new LispSymbol(":%UNNAMED-MISS"));
+	private static final LispVal UNNAMED_MISS = list(new LispSymbol(LispNames.DEFSTRUCT_UNNAMED_MISS));
+
+	/**
+	 * What it ends with behind that in a program that is Java alone: {@code toString} is
+	 * what prints an object there, so no field's name is data of the program.
+	 */
+	private static final LispVal BARE = list(new LispSymbol(LispNames.DEFSTRUCT_BARE));
+
+	/** Whether no Common Lisp but the library's meets an object of the program. */
+	private boolean isJavaAlone() {
+		return this.session == null && !this.loaded && !this.classes.callsLisp;
+	}
+
+	/** The options a structure's header ends with. */
+	private List<LispVal> structureOptions() {
+		return isJavaAlone() ? List.of(UNNAMED_MISS, BARE) : List.of(UNNAMED_MISS);
+	}
 
 	/** The tags of the structures of the classes, as a list. */
 	private static LispVal structureTags(List<JavaClass> classes) {
@@ -3205,7 +3220,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		header.add(list(new LispSymbol(":CONSTRUCTOR"), JavaNames.allocator(declaration), NIL));
 		header.add(list(new LispSymbol(":PREDICATE"), tested == null ? JavaNames.predicate(declaration) : NIL));
 		header.add(list(new LispSymbol(":COPIER"), NIL));
-		header.add(UNNAMED_MISS);
+		header.addAll(structureOptions());
 		List<LispVal> structure = new ArrayList<>();
 		structure.add(cl("defstruct"));
 		structure.add(list(header));

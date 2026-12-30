@@ -533,11 +533,11 @@ class JavaLoweringTest {
 						"L1.java"))
 			.contains(
 					"(DEFSTRUCT (|Base| (:CONC-NAME |Base.|) (:CONSTRUCTOR |%make-Base| NIL) (:PREDICATE |Base?|) "
-							+ "(:COPIER NIL) (:%UNNAMED-MISS)) (|label| NIL))",
+							+ "(:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|label| NIL))",
 					"(DEFSTRUCT (|Circle| (:INCLUDE |Base|) (:CONC-NAME |Circle.|) (:CONSTRUCTOR |%make-Circle| "
-							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|r| 0.0))",
+							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|r| 0.0))",
 					"(DEFSTRUCT (|j%L1| (:CONC-NAME L1.) (:CONSTRUCTOR |%make-L1| NIL) (:PREDICATE |j%L1?|) (:COPIER "
-							+ "NIL) (:%UNNAMED-MISS)))",
+							+ "NIL) (:%UNNAMED-MISS) (:%BARE)))",
 					"(DEFVAR |Base.count| 0)",
 					"(DEFUN |Base.<init>(String)| (|this| |label|) (PROGN (SETF (|Base.label| |this|) \"b\") (SETF "
 							+ "(|Base.label| |this|) |label|) (SETQ |Base.count| (%MASK-SIGNED-FIELD 32 (+ (THE "
@@ -788,11 +788,11 @@ class JavaLoweringTest {
 						"L2.java"))
 			.contains(
 					"(DEFSTRUCT (|Circle| (:INCLUDE |java.lang.Record|) (:CONC-NAME |Circle.|) (:CONSTRUCTOR |%make-Circle| "
-							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|r| 0.0))",
+							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|r| 0.0))",
 					"(DEFSTRUCT (|L2$Inner| (:CONC-NAME |L2.Inner.|) (:CONSTRUCTOR |%make-L2.Inner| NIL) (:PREDICATE "
-							+ "|L2.Inner?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|this$0| NIL))",
+							+ "|L2.Inner?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|this$0| NIL))",
 					"(DEFSTRUCT (|j%L2$1| (:CONC-NAME L2$1.) (:CONSTRUCTOR |%make-L2$1| NIL) (:PREDICATE |j%L2$1?|) "
-							+ "(:COPIER NIL) (:%UNNAMED-MISS)) (|val$step$0| NIL))",
+							+ "(:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|val$step$0| NIL))",
 					"(DEFUN |Circle.toString()| (|this|) (%STRING-CONCAT (%STRING-CONCAT "
 							+ "\"Circle[r=\" (%DOUBLE-TEXT (|Circle.r| (THE " + "|Circle| |this|)))) \"]\"))",
 					"(DEFUN |Circle.equals(Object)| (|this| |$o|) (LET ((|$that| NIL)) (AND (AND "
@@ -893,7 +893,7 @@ class JavaLoweringTest {
 						"L3.java"))
 			.contains(
 					"(DEFSTRUCT (|Named$$Lambda| (:CONSTRUCTOR |%make-Named$$Lambda| (|%f|)) (:PREDICATE |Named$$Lambda?|) "
-							+ "(:COPIER NIL) (:%UNNAMED-MISS)) |%f|)",
+							+ "(:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) |%f|)",
 					"(DEFUN |Box.above(Comparable)| (|this| |other|) (> (THE (SIGNED-BYTE 32) "
 							+ "(|Comparable.compareTo(Object)%v| (|Box.held| (THE |Box| |this|)) " + "|other|)) 0))",
 					"(DEFUN |Box.with(java.util.function.Function)| (|this| |f|) (FUNCALL (OR |f| "
@@ -960,7 +960,7 @@ class JavaLoweringTest {
 		assertThat(forms).contains(
 				"(DEFSTRUCT (|java.util.ArrayList| (:INCLUDE |java.util.AbstractList|) (:CONC-NAME |java.util.ArrayList.|) "
 						+ "(:CONSTRUCTOR |%make-java.util.ArrayList| NIL) (:PREDICATE |java.util.ArrayList?|) (:COPIER "
-						+ "NIL) (:%UNNAMED-MISS)) (|items| NIL) (|count| 0))",
+						+ "NIL) (:%UNNAMED-MISS) (:%BARE)) (|items| NIL) (|count| 0))",
 				"(DEFUN |Bag.iterator()| (|this|) (|java.util.ArrayList.iterator()| (OR "
 						+ "(|Bag.items| (THE |Bag| |this|)) (RONTOLISP::%JAVA-NPE))))",
 				"(DEFUN |L4.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T (*))) |args|)) "
@@ -2426,7 +2426,7 @@ class JavaLoweringTest {
 				}
 				""", "demo/app/Main.java")).contains(
 				"(DEFSTRUCT (|demo.app.T| (:CONC-NAME |demo.app.T.|) (:CONSTRUCTOR |%make-demo.app.T| NIL) "
-						+ "(:PREDICATE |demo.app.T?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|j%CAR| 0))",
+						+ "(:PREDICATE |demo.app.T?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|j%CAR| 0))",
 				"(DEFUN |demo.app.T.CDR(int)| (|this| |j%LIST|) (DECLARE (TYPE (SIGNED-BYTE 32) "
 						+ "|j%LIST|)) (%MASK-SIGNED-FIELD 32 (+ (%MASK-SIGNED-FIELD 32 (+ |j%LIST| "
 						+ "(THE (SIGNED-BYTE 32) (|demo.app.T.j%CAR| (THE |demo.app.T| |this|))))) " + "16)))",

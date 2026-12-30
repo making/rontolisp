@@ -242,7 +242,16 @@ public final class LispInstance implements LispVal {
 	 */
 	boolean rendersItsSlots() {
 		return this.layout.kind() != LispLayout.Kind.PATHNAME && this.layout.kind() != LispLayout.Kind.OPAQUE
-				&& !isNamedClass();
+				&& !printsBare() && !isNamedClass();
+	}
+
+	/**
+	 * Whether this prints as its type's name alone for its layout's sake
+	 * ({@link LispLayout#bare()}): not where a text is printed to be read back, which has
+	 * the slots.
+	 */
+	private boolean printsBare() {
+		return this.layout.bare() && !RenderCycleGuard.readingBack();
 	}
 
 	private String renderUnlabelled(boolean escape) {
@@ -255,7 +264,7 @@ public final class LispInstance implements LispVal {
 		// fd there, a wasm linear-memory address) and must never reach the output
 		// (.kb/emitted-output-determinism.md); the same text as the async stream tag and
 		// both compiled backends.
-		if (this.layout.kind() == LispLayout.Kind.OPAQUE) {
+		if (this.layout.kind() == LispLayout.Kind.OPAQUE || printsBare()) {
 			return "#<" + this.layout.printName() + ">";
 		}
 		// A class object in a program printed to be read back (RenderCycleGuard.readBack)

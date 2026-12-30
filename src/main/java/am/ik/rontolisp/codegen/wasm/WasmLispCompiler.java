@@ -5959,9 +5959,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// which are consumed by runtime helper bodies built after their append -- these
 		// addresses must exist before any body is compiled. (Like them, the append must
 		// also land before the data segment is snapshotted.)
-		WasmInstanceLayouts.Baked baked = this.usesInstances
-				? WasmInstanceLayouts.emit(closRegistry, stringTable, bakedLayoutTags, packsWrittenShapes())
-				: WasmInstanceLayouts.Baked.NONE;
+		// slot-exists-p of a name computed at run time expands to %obj-slot-index inside
+		// Pass 2.
+		boolean slotsByName = bakedLayoutTags == null || programUsesSymbol(program, LispNames.OBJ_SLOT_INDEX)
+				|| programUsesSymbol(program, LispNames.SLOT_EXISTS_P);
+		WasmInstanceLayouts.Baked baked = this.usesInstances ? WasmInstanceLayouts.emit(closRegistry, stringTable,
+				bakedLayoutTags, packsWrittenShapes(), slotsByName) : WasmInstanceLayouts.Baked.NONE;
 		Map<String, Integer> layoutAddresses = baked.addresses();
 		this.layoutFormat = baked.format();
 		this.layoutBarredKeys = baked.barredKeys();

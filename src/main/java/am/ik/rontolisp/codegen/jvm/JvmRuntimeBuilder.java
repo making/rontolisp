@@ -3595,6 +3595,9 @@ final class JvmRuntimeBuilder {
 	 * @param pathnameKindStr the {@code "P"} kind marker of the pathname layout
 	 * @param pathnamePrefixStr the {@code "#P"} prefix a pathname prints under prin1, or
 	 * null for the princ variant (CLHS 22.1.3.11: princ writes the bare namestring)
+	 * @param opaqueTest the method of the kind marker that tells an OPAQUE layout's by
+	 * {@code opaqueKindStr}: {@code objectEquals}, or {@code String.endsWith} where a
+	 * bare structure's ({@code LispLayout.bare}) is told too
 	 * @param opaqueKindStr the {@code "O"} kind marker of an OPAQUE layout (the
 	 * {@code %STREAM} value): it prints {@code #<NAME>} with NO slots in either escape
 	 * mode -- its HANDLE slot is backend-local and must never reach the output
@@ -3612,8 +3615,8 @@ final class JvmRuntimeBuilder {
 			MethodRefEntry sbToString, MethodRefEntry objectEquals, MethodRefEntry elementFormatter,
 			StringEntry structKindStr, StringEntry openStructStr, StringEntry openClassStr, StringEntry closeStructStr,
 			StringEntry closeClassStr, StringEntry keySepStr, StringEntry spaceStr, StringEntry pathnameKindStr,
-			@org.jspecify.annotations.Nullable StringEntry pathnamePrefixStr, StringEntry opaqueKindStr,
-			@org.jspecify.annotations.Nullable MethodRefEntry slotKeyEscaper,
+			@org.jspecify.annotations.Nullable StringEntry pathnamePrefixStr, MethodRefEntry opaqueTest,
+			StringEntry opaqueKindStr, @org.jspecify.annotations.Nullable MethodRefEntry slotKeyEscaper,
 			@org.jspecify.annotations.Nullable MethodRefEntry namedKeys, RenderGuardRefs guard) {
 		MethodCode code = new MethodCode();
 		// layout = (String[]) arr[0]
@@ -3665,7 +3668,7 @@ final class JvmRuntimeBuilder {
 		code.iconst_2();
 		code.aaload();
 		code.ldc(opaqueKindStr);
-		code.invokevirtual(objectEquals);
+		code.invokevirtual(opaqueTest);
 		MethodCode.Label ifNotOpaque = code.newLabel();
 		code.ifeq(ifNotOpaque);
 		// return new StringBuilder("#<").append(layout[1]).append(">").toString()

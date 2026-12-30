@@ -21399,6 +21399,31 @@ class WasmLispCompilerIntegrationTest {
 		String printed = "((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)";
 		assertThat(compileAndRun(frames)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
+		// A structure of a program that prints its objects itself: its layout a word, and
+		// a record like the others' where a slot's name may be computed.
+		String bare = """
+				(defstruct point x y)
+				(defstruct (quiet (:%bare)) s |t u|)
+				(defstruct (loud (:include quiet)) v)
+				(defun bump (q) (setf (quiet-s q) (1+ (quiet-s q))) q)
+				(let ((q (bump (make-quiet :s 1 :|t u| "A"))) (h (make-hash-table :test 'equalp)))
+				  (setf (gethash q h) :found)
+				  (print (list q (%obj-tag q) (type-of q) (%obj-slots q) (%obj-print-frame q)
+				               (make-point :x q) (typep (make-loud :s 5) 'quiet) (make-loud :s 5)))
+				  (print (list (equal q (copy-structure q)) (equalp q (make-quiet :s 2 :|t u| "a")) (equalp q (make-point :x 2))
+				               (gethash (make-quiet :s 2 :|t u| "a") h)
+				               (handler-case (read-from-string "#S(QUIET :S 1)") (error () :no-literal)))))
+				""";
+		printed = """
+				(#<QUIET> |%struct-QUIET| QUIET (2 "A") NIL #S(POINT :X #<QUIET> :Y NIL) T #S(LOUD :S 5 :|t u| NIL :V NIL))
+				(NIL T NIL :FOUND :NO-LITERAL)""";
+		assertThat(compileAndRun(bare)).isEqualTo(printed);
+		assertThat(compileAndRunPackedReactor(bare)).isEqualTo(printed);
+		String named = bare + """
+				(print (slot-value (make-quiet :s 7) (intern "S")))
+				""";
+		assertThat(compileAndRun(named)).isEqualTo(printed + "\n7");
+		assertThat(compileAndRunPackedReactor(named)).isEqualTo(printed + "\n7");
 		// Slot names that need bars, of both kinds of keys: told apart by where the
 		// layouts' records lie (the wide ones: scheme-spec.yaml).
 		assertThat(compileAndRunPackedReactor("""

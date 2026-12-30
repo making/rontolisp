@@ -47,6 +47,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `:include`; a field named as one above it is the slot `name%n`
   (`JavaClass.Field.slot`), the static type it is read through picking the accessor (`super.x` is
   `this` typed as the class above). A constructor doing nothing is never called.
+- **A program that is Java alone has bare structures** (`(:%bare)`, `JavaLowering.isJavaAlone`: no session, no
+  file Common Lisp loads, no `native` method of a class of the program; 2026-12-30): `toString` prints its
+  objects, so the names of the fields are no data ([instance-syntax.md](instance-syntax.md), "A bare
+  structure"). Where Common Lisp meets an object it prints with its slots, and `json-stringify` reads them.
 - **A structure's header ends `(:%unnamed-miss)`** ([defstruct.md](defstruct.md), "Accessors
   check their object"; 2026-12-10): a field read or written through null is the table's
   `NullPointerException` whatever the field, so no accessor's failure names it or its class. What

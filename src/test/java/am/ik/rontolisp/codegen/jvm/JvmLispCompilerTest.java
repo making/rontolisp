@@ -14835,6 +14835,26 @@ class JvmLispCompilerTest {
 				(print (list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				             (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5)))
 				""")).isEqualTo("((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)");
+		// A structure of a program that prints its objects itself.
+		assertThat(compileAndRun(
+				"""
+						(defstruct point x y)
+						(defstruct (quiet (:%bare)) s |t u|)
+						(defstruct (loud (:include quiet)) v)
+						(let ((q (make-quiet :s 2 :|t u| "A")) (h (make-hash-table :test 'equalp)))
+						  (setf (gethash q h) :found)
+						  (print (list q (%obj-tag q) (type-of q) (%obj-slots q) (%obj-print-frame q)
+						               (make-point :x q) (typep (make-loud :s 5) 'quiet) (make-loud :s 5)))
+						  (print (list (equal q (copy-structure q)) (equalp q (make-quiet :s 2 :|t u| "a")) (equalp q (make-point :x 2))
+						               (gethash (make-quiet :s 2 :|t u| "a") h)
+						               (handler-case (read-from-string "#S(QUIET :S 1)") (error () :no-literal))))
+						  (print (slot-value q (intern "S"))))
+						"""))
+			.isEqualTo(
+					"""
+							(#<QUIET> |%struct-QUIET| QUIET (2 "A") NIL #S(POINT :X #<QUIET> :Y NIL) T #S(LOUD :S 5 :|t u| NIL :V NIL))
+							(NIL T NIL :FOUND :NO-LITERAL)
+							2""");
 	}
 
 	// A program with BOTH a layout constant and a condition channel shares one <clinit>;
