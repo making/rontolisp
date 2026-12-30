@@ -97,7 +97,9 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   class it uses is refused.
 - **The program is closed, so a call is direct when it can be**: one body under the receiver's
   static type is a plain call, several a `cond` over the structure predicates, deepest owner
-  first, ending in `%java-no-receiver`; a receiver that can be a lambda is tested by `functionp`
+  first, ending in `%java-no-receiver` -- null is a `NullPointerException`, a value an unchecked type
+  argument let through a `ClassCastException` with no message, as where a field is read, so no method's
+  signature is data (2026-12-30: spring-di at the size level 948,606 / 578,389 -> 940,441 / 570,792 raw / gzip -9); a receiver that can be a lambda is tested by `functionp`
   first ("Lambdas" below). `super.m()` and a `private` method are direct.
 - **Overloads** go by the arguments fitting with no boxing, else with it, else as variable arity
   elements, then the one whose parameters convert to every other's, else
@@ -11328,7 +11330,7 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   stream (8.5 KB).
   - **No print site of the run time's keeps them alone** (2026-12-04; `Throws` 47,843 B, its IR
     compiled back 48,145): every print operator of such a program calls `%print-object-str`
-    (`expandPrintObjectHook`), here from `%java-raise`'s and `%java-no-receiver`'s
+    (`expandPrintObjectHook`), here from `%java-raise`'s
     `(error "~A" ..)`, the loop's `%decimal-piece`, `%struct-type-error` (the checked accessor
     in `getMessage()`), and the `:report` arms of `type-error`, `unbound-slot` and
     `no-applicable-method-error`: the readers of `%java-throwable` are generic functions over

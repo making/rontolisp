@@ -611,9 +611,9 @@ class JavaLoweringTest {
 							+ "(|Throwable.getLocalizedMessage()| |this|))) (IF (NULL |text|) |name| (%STRING-CONCAT (%STRING-CONCAT "
 							+ "|name| \": \") (OR |text| \"null\"))))))",
 					"(DEFUN |Base.area()%v| (|%o|) (COND ((|Circle?| |%o|) (|Circle.area()| |%o|)) ((|Rect?| "
-							+ "|%o|) (|Rect.area()| |%o|)) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o| \"area()\"))))",
+							+ "|%o|) (|Rect.area()| |%o|)) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 					"(DEFUN |Shape.area()%v| (|%o|) (COND ((|Circle?| |%o|) (|Circle.area()| |%o|)) ((|Rect?| "
-							+ "|%o|) (|Rect.area()| |%o|)) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o| \"area()\"))))",
+							+ "|%o|) (|Rect.area()| |%o|)) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 					"(DEFUN |%string| (|%o|) (COND ((|Base?| |%o|) (|Base.toString()| |%o|)) ((|Throwable?| |%o|) "
 							+ "(|Throwable.toString()| |%o|)) (T (RONTOLISP::%JAVA-TO-STRING |%o|))))",
 					"(DEFUN |%lisp-error| (|%c|) (LET ((|%e| (RONTOLISP::%JAVA-EXCEPTION-OF |%c|))) (COND ((EQUAL "
@@ -916,7 +916,7 @@ class JavaLoweringTest {
 							+ "|big| |len|))) (LET ((|%t1| (|L3.pick(Object,Object)| 1 2))) (IF |%t1| (%DECIMAL-PIECE |%t1|) "
 							+ "\"null\"))))) (FUNCALL (OR |task| (RONTOLISP::%JAVA-NPE)))))))))))",
 					"(DEFUN |Named.name()%v| (|%o|) (COND ((|Named$$Lambda?| |%o|) (FUNCALL (|Named$$Lambda-%f| "
-							+ "|%o|))) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o| \"name()\"))))",
+							+ "|%o|))) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 					"(DEFUN |Comparable.compareTo(Object)%v| (|%o| |%a0|) (COND ((|Version?| |%o|) (IF (OR (NULL |%a0|) "
 							+ "(|Version?| |%a0|)) (|Version.compareTo(Version)| |%o| |%a0|) (|%cast-refused| |%a0| \"Version\"))) "
 							+ "((SIMPLE-STRING-P |%o|) (IF (OR (NULL |%a0|) (SIMPLE-STRING-P |%a0|)) (RONTOLISP::%JAVA-STRING-COMPARE "
@@ -924,7 +924,7 @@ class JavaLoweringTest {
 							+ "(NULL |%a0|) (RONTOLISP::%JAVA-LONG-P |%a0|)) (RONTOLISP::%JAVA-COMPARE (CAR |%o|) (CAR |%a0|)) "
 							+ "(|%cast-refused| |%a0| \"java.lang.Long\"))) ((INTEGERP |%o|) (IF (OR (NULL |%a0|) (INTEGERP |%a0|)) "
 							+ "(RONTOLISP::%JAVA-COMPARE |%o| |%a0|) (|%cast-refused| |%a0| \"java.lang.Integer\"))) (T "
-							+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o| \"compareTo(Object)\"))))",
+							+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 					"(DEFUN |%cast-refused| (|%v| |%t|) (RONTOLISP::%JAVA-THROW (|ClassCastException.new(String)| (IF (OR "
 							+ "(FUNCTIONP |%v|) (|Named$$Lambda?| |%v|)) NIL (%STRING-CONCAT (%STRING-CONCAT \"class \" (|%class-name| "
 							+ "|%v|)) (%STRING-CONCAT \" cannot be cast to class \" |%t|)))) #'|Throwable.toString()|))",
@@ -3163,7 +3163,7 @@ class JavaLoweringTest {
 						+ "\"java.lang.IllegalStateException\") ((|ExceptionInInitializerError?| |%o|) "
 						+ "\"java.lang.ExceptionInInitializerError\") ((|Lazy?| |%o|) \"Lazy\") ((|Late?| |%o|) "
 						+ "\"Late\") ((|Cells?| |%o|) \"Cells\") ((|j%T2?| |%o|) \"T2\") (T "
-						+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o| \"getClass()\"))))",
+						+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 				"(DEFUN |%uncaught| (|%c| |%text|) (RONTOLISP::%JAVA-INIT-LINE (RONTOLISP::%JAVA-UNCAUGHT-THROWN-LINE "
 						+ "|%c| (LET ((|%o| (RONTOLISP::%JAVA-THROWN |%c|))) (IF |%o| (|Throwable.trace(Throwable)| |%o|) "
 						+ "|%text|)))))",

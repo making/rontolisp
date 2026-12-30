@@ -2090,6 +2090,14 @@ cases:
               void run() throws Exception;
           }
 
+          interface Named {
+              String name();
+          }
+
+          record Cat(String name) implements Named { }
+
+          record Dog(String name) implements Named { }
+
           static void attempt(String what, Step step) {
               try {
                   step.run();
@@ -2223,6 +2231,14 @@ cases:
               } catch (RuntimeException e) {
                   System.out.println("polluted " + e.getClass().getName());
               }
+              raw.addAll(List.of(new Cat("tama"), new Dog("pochi")));
+              List<Named> named = raw;
+              try {
+                  System.out.println(named.get(1).name() + " " + named.get(2).name());
+                  System.out.println(named.get(0).name());
+              } catch (RuntimeException e) {
+                  System.out.println("polluted receiver " + e.getClass().getName());
+              }
               Runnable nothing = args.length > 5 ? () -> { } : null;
               attempt("function", () -> nothing.run());
           }
@@ -2273,6 +2289,8 @@ cases:
       -9223372036854775807 -9223372036854775804 [-9223372036854775808, -9223372036854775807, -9223372036854775808] [-9223372036854775808, -9223372036854775807]
       multi-catch NullPointerException
       polluted java.lang.ClassCastException
+      tama pochi
+      polluted receiver java.lang.ClassCastException
       function: java.lang.NullPointerException true
   # try-with-resources is the statement the language specifies: the resources closed in
   # reverse, a null one skipped, an exception of close suppressed by the body's, a

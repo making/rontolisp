@@ -409,10 +409,12 @@ Caused by: " (%substring line 27 (length line)))
          (if (or (char= c quote) (char= c #\\)) (write-char #\\ out))
          (write-char c out))))
 
-(defun rontolisp::%java-no-receiver (object signature)
-  (if (null object)
-      (rontolisp::%java-npe)
-      (error "~A has no implementation for its receiver" signature)))
+;; A call of a method no class of its receiver has: the receiver is null, or a value an
+;; unchecked type argument let through.
+(defun rontolisp::%java-no-receiver (object)
+  (if object
+      (rontolisp::%java-raise "java.lang.ClassCastException" nil)
+      (rontolisp::%java-npe)))
 
 ;; new T[n]: a negative length is the language's exception.
 (defun rontolisp::%java-array-length (n)

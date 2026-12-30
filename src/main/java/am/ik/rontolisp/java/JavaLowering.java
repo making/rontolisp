@@ -4928,7 +4928,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			LispVal otherwise = this.namesOfAny.contains(name)
 					? runtimeCall("class-name", RECEIVER, name == CLASS_NAME ? T : NIL)
-					: runtimeCall("no-receiver", RECEIVER, string("getClass()"));
+					: runtimeCall("no-receiver", RECEIVER);
 			LispSymbol held = new LispSymbol("%c");
 			LispVal named = list(slotAccessor(this.classes.library(CLASS), name == CLASS_NAME ? "name" : "simpleName"),
 					held);
@@ -27104,7 +27104,7 @@ final class JavaLowering implements JavaEmitter.Context {
 									.emit(this, new Invocation(new Typed(RECEIVER, intrinsic.getKey().self()),
 											List.copyOf(arguments), false, 0)))));
 			}
-			arms.add(list(T, runtimeCall("no-receiver", RECEIVER, string(method.signature()))));
+			arms.add(list(T, runtimeCall("no-receiver", RECEIVER)));
 			LispVal dispatch = list(arms);
 			if (searched) {
 				dispatch = structureDispatch(clauses(armed), calls, dispatch);

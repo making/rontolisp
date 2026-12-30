@@ -4260,8 +4260,7 @@ message path, and its removal changes an answer.
   `%java-substring` etc.). `conditionNarrowing` bailed to `none()` on `(error FAILURE)` (computed
   datum, java.lisp `%java-http-failed` and the delayed responder; it no longer does,
   [error-handling.md](error-handling.md), "The condition floor"), so the renderer was not
-  declined; literal-datum signals with format args (`%java-no-receiver`'s
-  `(error "~A has no implementation for its receiver" signature)`, `(error "~A" failure)`) call
+  declined; literal-datum signals with format args (`(error "~A" failure)`) call
   the renderer at the signal site whatever `declineRenderer` says.
 - `%JAVA-FLOAT-STRING`: direct calls from `HashMap.<init>(int,float)` (called 27x; the
   "Illegal load factor: " branch), `WeakHashMap.<init>(int,float)` (reflection),
