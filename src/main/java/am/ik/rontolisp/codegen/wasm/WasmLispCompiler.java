@@ -12687,17 +12687,22 @@ public final class WasmLispCompiler implements LispCompiler {
 			// functions, as a run; what the pass appends takes the indices its calls
 			// earn.
 			java.util.function.IntPredicate whole = keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld);
+			java.util.BitSet runs = outlined.made();
 			byte[] unboxed = am.ik.wasm.WasmI31Arguments.unbox(shaken, f -> !whole.test(f));
 			if (unboxed != shaken) {
 				am.ik.wasm.WasmIndexOrder.Reordered again = am.ik.wasm.WasmIndexOrder.reorder(unboxed);
 				shaken = again.module();
 				finalRemap = composed(finalRemap, again.funcRemap());
+				runs = finished(runs, again.funcRemap());
 			}
 			// Then the single-call-site move again, whatever the size of the body, no
 			// pass behind it making one of two (.kb/optimize-dead-code-elimination.md,
 			// "The single-call-site move"): not into the runtime's functions, which every
 			// path of a program runs through, but for an id test, a few instructions
-			// that stood in line there, and not where the tables below read.
+			// that stood in line there, and not where the tables below read. Into a run
+			// too: what a run alone calls it calls wherever it stood.
+			java.util.function.IntPredicate stays = keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld);
+			java.util.BitSet taking = runs;
 			java.util.BitSet idTests = new java.util.BitSet();
 			for (int f : finished(WasmBulkRuntimeBuilder.idTests(importShift), finalRemap)) {
 				idTests.set(f);
@@ -12706,7 +12711,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					finished(java.util.stream.IntStream
 						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
 						.toArray(), finalRemap),
-					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld), idTests::get,
+					f -> stays.test(f) && !taking.get(f), idTests::get,
 					among(finished(siteBodies, finalRemap)));
 			if (moved != shaken) {
 				// As behind the first one: an argument handed over in a local goes where

@@ -18,13 +18,12 @@ import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.TypeDef;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmCodeModel.ValType;
-import am.ik.wasm.WasmLiteralTable.Found;
-import am.ik.wasm.WasmLiteralTable.Literal;
-import am.ik.wasm.WasmLiteralTable.Run;
 import am.ik.wasm.WasmSections.GlobalEntry;
 import am.ik.wasm.WasmSections.Ref;
 import am.ik.wasm.WasmSections.RefKind;
 import am.ik.wasm.WasmSections.Section;
+import am.ik.wasm.WasmStartLiterals.Literal;
+import am.ik.wasm.WasmStartLiterals.Run;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -86,7 +85,7 @@ public final class WasmLiteralArray {
 	private record Site(int start, int end, Text text) {
 	}
 
-	private final Found found;
+	private final WasmStartLiterals found;
 
 	private final TypeSection types;
 
@@ -104,7 +103,7 @@ public final class WasmLiteralArray {
 	/** The element the number 0 names. */
 	private int base;
 
-	private WasmLiteralArray(Found found) {
+	private WasmLiteralArray(WasmStartLiterals found) {
 		this.found = found;
 		this.types = WasmCodeModel.parseTypeSection(found.section(SEC_TYPE).payload());
 		for (Run run : found.runs()) {
@@ -122,7 +121,7 @@ public final class WasmLiteralArray {
 	 * @return the module, or null where it would be no smaller once the globals nothing
 	 * names any more are gone and {@link #settle} has made the ones that pay
 	 */
-	static byte @Nullable [] rewrite(Found found, int least) {
+	static byte @Nullable [] rewrite(WasmStartLiterals found, int least) {
 		return new WasmLiteralArray(found).rewrite(least);
 	}
 
@@ -526,8 +525,8 @@ public final class WasmLiteralArray {
 		for (Section s : this.found.sections()) {
 			switch (s.id()) {
 				case SEC_TYPE -> out.add(new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(), this.addedTypes)));
-				case SEC_FUNCTION -> out.add(WasmLiteralTable.append(s, 1, function));
-				case SEC_GLOBAL -> out.add(WasmLiteralTable.append(s, 1, global));
+				case SEC_FUNCTION -> out.add(WasmSections.append(s, 1, function));
+				case SEC_GLOBAL -> out.add(WasmSections.append(s, 1, global));
 				case SEC_DATA_COUNT -> {
 					// Written in front of the code.
 				}
@@ -535,7 +534,7 @@ public final class WasmLiteralArray {
 					out.add(new Section(SEC_DATA_COUNT, dataCount.toByteArray()));
 					out.add(code(bodies));
 				}
-				case SEC_DATA -> out.add(WasmLiteralTable.append(s, 1, data));
+				case SEC_DATA -> out.add(WasmSections.append(s, 1, data));
 				default -> out.add(s);
 			}
 		}
@@ -559,8 +558,8 @@ public final class WasmLiteralArray {
 	/**
 	 * Gives the elements a finished module reads in many places a global each, which the
 	 * start function fills behind the array.
-	 * @param module a module {@link WasmLiteralTable#rewrite} made, whose indices are to
-	 * be ordered by use again
+	 * @param module a module with such an array, whose indices are to be ordered by use
+	 * again
 	 * @return the module, the input itself where it has no such array or no element pays
 	 */
 	public static byte[] settle(byte[] module) {
@@ -667,7 +666,7 @@ public final class WasmLiteralArray {
 			bodies.set(e.getKey(), out.toByteArray());
 		}
 		return WasmSections.assemble(sections.stream().map(s -> switch (s.id()) {
-			case SEC_GLOBAL -> WasmLiteralTable.append(s, globalOf.size(), declarations);
+			case SEC_GLOBAL -> WasmSections.append(s, globalOf.size(), declarations);
 			case SEC_CODE -> code(bodies);
 			default -> s;
 		}).toList());

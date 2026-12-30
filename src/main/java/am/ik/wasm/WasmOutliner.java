@@ -145,8 +145,9 @@ public final class WasmOutliner {
 	 * @param module the module, its indices ordered by use again
 	 * @param funcRemap the function index the input had to the one the module has,
 	 * imports included; null when the functions kept their indices
+	 * @param made the functions that are runs, by the index the module has
 	 */
-	public record Outlined(byte[] module, int @Nullable [] funcRemap) {
+	public record Outlined(byte[] module, int @Nullable [] funcRemap, BitSet made) {
 	}
 
 	/** Which windows of a function the pass takes. */
@@ -238,7 +239,7 @@ public final class WasmOutliner {
 
 	private static Outlined outline(byte[] module, Scope scope, int threads) {
 		if (hasTable(module)) {
-			return new Outlined(module, null);
+			return new Outlined(module, null, new BitSet());
 		}
 		int functions = WasmSections.functionCount(module);
 		int @Nullable [] remap = null;
@@ -262,7 +263,12 @@ public final class WasmOutliner {
 			}
 			current = ordered.module();
 		}
-		return new Outlined(current, remap);
+		BitSet made = new BitSet();
+		made.set(0, WasmSections.functionCount(current));
+		for (int f = 0; f < functions; f++) {
+			made.clear(remap == null ? f : remap[f]);
+		}
+		return new Outlined(current, remap, made);
 	}
 
 	private static boolean hasTable(byte[] module) {
@@ -485,6 +491,16 @@ public final class WasmOutliner {
 	 * its beginning, and what the code around it was.
 	 */
 	private record Frame(@Nullable Node base, int height, BlockType type, boolean loop, boolean outerDead) {
+	}
+
+	/**
+	 * Whether two instructions are a boxed constant: a place reads one from a global in
+	 * the bytes of a call ({@link WasmSharedConstants}), and a function that takes one as
+	 * an argument may take the number ({@link WasmI31Arguments}).
+	 */
+	private static boolean isBox(Instr in, Instr next) {
+		return in.op == Instruction.I32_CONST && next.op == Instruction.GC_PREFIX
+				&& next.sub == Instruction.I31_REF_NEW;
 	}
 
 	/**
@@ -1181,7 +1197,7 @@ public final class WasmOutliner {
 					break;
 				}
 				int results = fn.results(j, minLow);
-				if (results > 1 || body < (cold ? MIN_BODY : fn.least)) {
+				if (results > 1 || body < (cold ? MIN_BODY : fn.least) || j == i + 1 && isBox(code.get(i), in)) {
 					continue;
 				}
 				int left = names.left(fn, j + 1);

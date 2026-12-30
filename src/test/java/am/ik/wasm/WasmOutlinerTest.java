@@ -153,6 +153,7 @@ class WasmOutlinerTest {
 		validate(outlined.module());
 		assertThat(outlined.module().length).isLessThan(module.length);
 		assertThat(outlined.funcRemap()).isNull();
+		assertThat(outlined.made().stream()).containsExactly(5);
 		List<byte[]> entries = entries(outlined.module());
 		assertThat(entries).hasSize(6);
 		// A place: what it had under the run, the locals in the order the run first

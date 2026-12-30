@@ -1044,7 +1044,9 @@ What it leaves is a function nothing names, which `WasmOperandParams.merge` drop
 - **None into the runtime's functions** (`keptWhole`), which every path runs through: one hot start-up
   function of 376 -> 824 B was 5,160 -> 23,836 B of optimized code, `_initialize` 5 ms longer and the
   process 20-29. The rule costs 0.6-0.85 KB a module. An id test is the exception ("A test is compiled
-  as a test" above).
+  as a test" above). A run of instructions made a function takes a body as well (`WasmOutliner.Outlined.made`,
+  2026-12-30), though no index of the emitted module is its: what it alone calls it calls wherever it
+  stood. Else a `cdr` in front of a `car`, five times, was 8 B larger than with no run made.
 - **An argument pushed right in front of the call is written again although one in front of it is
   computed**, in this move only: hello-clack 254 B smaller, `http/Server.java` 149; with the first move
   doing it as well they are 529 and 80 B larger than that (more bodies move than the merges get back).
@@ -2073,6 +2075,8 @@ first; a module with a table comes back as it is.
   6 -> 4 is spring-di 987,815 -> 977,901 B, hello-clack's Worker 139,560 -> 139,002, for a Macro
   bench of 3.75 -> 3.79 s of CPU. 3 make six modules of eight larger (+527 B in all), ten rounds in
   place of four spring-di 185 B smaller and others up to 56 larger.
+- **A boxed constant alone is no run** (`isBox`): a place reads one from a global in the bytes of a call, and
+  an argument may lose its box. Made runs, they left five ci-spec cases of 278 up to 21 B larger.
 
 Measured 2026-12-11 (raw / gzip -9), `--optimize=closed` Workers: rest-controller 4,222,981 /
 1,387,351 -> 3,583,359 / 1,306,099 (15,299 -> 17,239 functions, the code section 2,542,572 ->
