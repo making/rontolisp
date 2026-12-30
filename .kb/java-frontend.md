@@ -8743,9 +8743,9 @@ behaviour with its ground, and what differs from a JDK:
   holds no buffer; `CRC32`'s table is made at its first octet, so a `GZIPInputStream`, whose
   `crc` asks the decoder, holds none.
 - `new GZIPInputStream(System.in, 8192).transferTo(System.out)`
-  (`size-report/programs/zlib/Zlib.java`), raw / gzip -9: `--optimize=size` 33,532 / 18,420,
-  its component 35,158 / 19,250; 23 MB of text out of 4.5: wasm 14.1 s at `size`, 4.3 s at the
-  default level, the JVM 6.3 s.
+  (`size-report/programs/zlib/Zlib.java`), raw / gzip -9: `--optimize=size` 33,547 / 18,418,
+  its component 35,162 / 19,226, the default level 106,768 / 32,811; 23 MB of text out of 4.5:
+  wasm 14.1 s at `size`, 4.3 s at the default level, the JVM 6.3 s.
 - **Pinned by** java-spec `java-util-zip-decompresses-what-a-jdk-writes` and the decoder's tests.
 
 ## Files (2026-11-21, k86)
