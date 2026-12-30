@@ -105,7 +105,7 @@ positional, so it cannot misfire). A CONSTANT test decides at compile time.
 ## Strings
 A string is an `i32` pointer to `[len:i32 LE][UTF-8 bytes]`; literals laid out back to back,
 UNALIGNED (an unaligned `i32.load` is legal), from `STR_DATA_BASE`=8, so addr 0 is a valid empty
-string (nil in string context). The Schubfach tables after the literals keep alignment (hot
+string (nil in string context). The fdlibm tables after the literals keep alignment (hot
 i64/f64 reads).
 
 **Bytes 4 to 7 of the memory are the program's** (documented): the one address a program knows
@@ -432,9 +432,11 @@ print never moves the bump heap.
   nothing hardcodes the shift.** `__write_stdout(ptr,len)` is **the sole caller of the fd_write
   import**.
 - Print-pool fragments arrive on first use (`PrintUse`); a fragment written only as a region has
-  no header, while `__ftoa`'s specials and `princ-to-string`'s `T`/`NIL` stay headered.
-- `Mem.ftoaUsed` emits `__ftoa` + `__schub_*` + `SchubfachTables` (`Mem.schubBase`), shared with
-  GC (`WasmSchubfachRuntimeBuilder`): float text byte-identical at every magnitude.
+  no header, while `princ-to-string`'s `T`/`NIL` stay headered.
+- `Mem.ftoaUsed` emits `__ftoa` over `__dec_scale`, `__dec` and `__dec_fmt`, shared with GC
+  (`WasmSchubfachRuntimeBuilder`), and reserves their window (`Mem.floatWindow`): float text
+  byte-identical at every magnitude, no data. `__ftoa` takes the exponent's letter (`e`, or `E` for
+  `%double-text`).
 - The fd_write iov scratch (`Mem.iovAddr`, 16 bytes) sits between static data and `heapBase`;
   printing an INT/FLOAT brackets its transient string in a mark/reset. So `Mem.allocates()` means
   "prints an INT/FLOAT", and a literal-only printing module has no heap global under

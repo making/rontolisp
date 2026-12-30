@@ -432,7 +432,7 @@ close to the price.
 **The obstacle is not who else reads the literal bytes out of linear memory.** That list is
 real -- `_intern` / `_rd_memeq` under `usesRead`, `_lit_stage` for a literal `:string` import
 argument ([[wasm-import]]), and the word-read blobs appended into the SAME segment (the
-Schubfach float tables, the instance-layout records, the reader's char-name table and struct
+fdlibm tables, the instance-layout records, the reader's char-name table and struct
 directory, the eval funcId->name registry, the runtime intern table's rows) -- but a
 `memory.init` in a start function, or a gate of the `Ctx.charvecPossible` kind, answers it for
 about 25 bytes.

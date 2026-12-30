@@ -1481,6 +1481,8 @@ final class WasmExprCompiler {
 			case LispNames.STRING_CONCAT -> WasmStringConcatCompiler.compile(cons, ctx);
 			case LispNames.FIXED_DECIMAL -> WasmFixedDecimalCompiler.compile(cons, ctx);
 			case LispNames.SHORTEST_DECIMAL -> WasmFixedDecimalCompiler.compileShortest(cons, ctx);
+			case LispNames.DOUBLE_TEXT -> WasmFixedDecimalCompiler.compileText(cons, ctx, false);
+			case LispNames.SINGLE_TEXT -> WasmFixedDecimalCompiler.compileText(cons, ctx, true);
 			// A rendered text as its format-control, and back, and a computed datum's
 			// text (WasmStringRuntimeBuilder.buildTildeBody).
 			case LispNames.TEXT_CONTROL_INTERNAL, LispNames.CONTROL_TEXT_INTERNAL, LispNames.DATUM_TEXT_INTERNAL -> {

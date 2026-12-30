@@ -36,6 +36,8 @@ public final class WasmSections {
 
 	private static final int SEC_DATA = 11;
 
+	private static final int SEC_TAG = 13;
+
 	// Import / export descriptor kinds.
 	static final int KIND_FUNC = 0x00;
 
@@ -105,6 +107,16 @@ public final class WasmSections {
 			}
 		}
 		return count;
+	}
+
+	/**
+	 * Whether the module declares an exception tag: a shaken module that does not can
+	 * neither throw one nor catch one by its tag.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @return whether it has a tag section
+	 */
+	public static boolean hasTags(byte[] module) {
+		return find(parseSections(module), SEC_TAG) != null;
 	}
 
 	/**

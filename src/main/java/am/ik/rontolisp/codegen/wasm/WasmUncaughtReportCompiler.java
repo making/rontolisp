@@ -53,9 +53,10 @@ final class WasmUncaughtReportCompiler {
 	}
 
 	/**
-	 * Whether an entry function carries this landing pad, given the module's EH mode --
-	 * and with it, whether the compiled program can WRITE file descriptor 2 whatever its
-	 * source spells.
+	 * Whether an entry function is given this landing pad, by the module's EH mode -- and
+	 * with it, whether the compiled program can WRITE file descriptor 2 whatever its
+	 * source spells, unless the shake drops the pad with the last throw
+	 * ({@code WasmSections#hasTags}).
 	 *
 	 * <p>
 	 * The pad is a producer of the reserved {@code *error-output*} handle that the

@@ -187,8 +187,12 @@ builds it; the destination is still evaluated and checked first.
   and of 10.5 `10.`, where no zero is a leading one. The text with 0 is the answer unless it is
   shorter than `w`. A literal `w` and `d` decide at expansion (`fixedInWidthExpr`), so the site is one
   call; at `w = d + 2` the sign decides, at run time.
-- Cost (2026-12-02): `_fixed_dec` now reaches the Schubfach selection. A program whose only float
-  op is one `~,2F` grew 1,344 -> 3,267 B (P1); one that also prints a float, +79 B.
+- Cost (2026-12-30): `_fixed_dec` reaches the shortest-decimal selection. A program whose only
+  float op is one `~,2F` is 1,825 B (P1, default) and 1,661 (`size`); printing a float beside it
+  adds 409 and 388.
+- `_fixed_dec` cuts the shortest digits behind the places one division at a time: a value below
+  1e-308 asks for more of them than one power of ten holds, and its digits stood at the wrong
+  place on wasm (ci-spec `format-fixed-decimal-negative-cross-backend`).
 - Not matched: a tie rounds half to even (`~,0F` of 2.5 `2.`, SBCL `3.`), and so does a value whose
   product rounds onto one (`~,1F` of 0.95 `1.0`; the value is below the tie, SBCL `0.9`); `-0.0`
   prints unsigned (`minusp` is false; SBCL `-0.00`); `~:$` prints the sign against the digits (SBCL
@@ -514,27 +518,31 @@ lowercase exponent marker. Authority: `am.ik.rontolisp.FloatText` (`doubleText` 
 `Double.toString` + the `E -> e` rewrite, `singleText` likewise).
 
 - Interpreter `LispDouble.print()` / `Environment.displayString`/`printString`; JVM
-  `_lispToString`/`_lispToDisplayString`; WASM GC and `--no-gc` a hand-emitted Schubfach
-  (`WasmSchubfachRuntimeBuilder`: `_f64_dec` selects digits+exponent, `_dec_fmt` renders, with
-  `_schub_umulhi`/`_schub_g`/`_schub_rop` beneath). The selection follows the author's own
-  implementation (Raffaello Giulietti's `todec`, MIT; its notice heads `SchubfachTables` and
-  `WasmSchubfachRuntimeBuilder`), every statement of it found there under the same names;
-  the table's compression, the division by 10 and the formatter are ours
-  (`.kb/java-frontend-provenance.md`).
-- The 617-entry 126-bit power table compresses to a **523-byte blob** (`SchubfachTables`): every
-  28th entry exactly (`5^27` is the last power an i64 holds) and a 2-bit correction per entry derived at emit
-  time by comparing a bit-exact replay of the runtime recomposition against the exact BigInteger
-  value -- **the build fails if a correction ever leaves 2 bits**, so the table cannot drift.
-  `SchubfachTables` also mirrors the u64 instruction sequence the wasm bodies perform, pinned by
-  `SchubfachTablesTest` against `FloatText` over millions of values (exhaustive tiny denormals
-  included), plus ci-spec `ieee-float-shortest-round-trip-printing`. The `5^j` a recomposition
-  multiplies by is multiplied up, at most 27 times: its table was 224 of 755 bytes until 2026-12-30,
-  and 500,000 `Double.toString`s take what they took (2.5 to 2.8 s of CPU either way).
+  `_lispToString`/`_lispToDisplayString`; WASM GC and `--no-gc` one hand-emitted runtime
+  (`WasmSchubfachRuntimeBuilder`): `_dec` selects digits and exponent for both widths, over
+  `_dec_scale`; `_dec_fmt` writes the text. The selection is Raffaello Giulietti's (`todec`, MIT;
+  its notice heads the file, `.kb/java-frontend-provenance.md`).
+- **No table of powers of ten** (2026-12-30): `_dec_scale` makes each of the three products exactly
+  in a 272-byte window of linear memory, a factor of ten a pass; at the GC backend's default level
+  a pass takes up to 10^9. The 523-byte table and its arithmetic cost pi_approx 957 B raw, a
+  program that prints one computed double 1,577 (2,944 -> 1,367), `--no-gc` 1,845.
+  Time, 200,000 `Double.toString` on wasmtime, before -> after at the default and `size` levels:
+  two-digit decimals 0.45/0.33 -> 0.37/0.35 s, quotients 0.12/0.18 -> 0.14/0.19 s, random bit
+  patterns, whose exponents are hundreds of powers away, 1.06/1.18 -> 3.54/5.93 s.
+- A division goes down to sixteen bytes of fraction, and eight of them answer "is there one": the
+  exact quotient says otherwise for three doubles, whose digits are the same either way.
+- `ShortestDecimalTest` mirrors the arithmetic against `Double.toString` / `Float.toString`; ci-spec
+  `ieee-float-shortest-round-trip-printing` and java-spec
+  `a-double-prints-as-the-shortest-text-that-reads-back` run the emitted code. A longer run of the
+  mirror: 12.5 million edge and random doubles, 24 million decimals and quotients, 165 million
+  floats.
+- **`(%double-text d)` / `(%single-text f)`** (internal) are the text with the letter `E`: a Java
+  `Double.toString`. `_dec_fmt` takes the letter as an argument, a constant where a program holds
+  one spelling; a literal operand folds (`PureBuiltinFolder`). `--no-gc` has only `%double-text`.
 - **Single-float width**: scalars are all `double-float`, but a packed `#f(...)` element prints at
   its **f32** width (`FloatText.singleText`, `_f32_dec` on wasm, a transient `Float`/`TYPE_F32BOX`
   box on the JVM/GC print path) so `#f(0.1)` round-trips; `aref` still answers the widened double.
-- The shortest renderers cost a small body plus the table; a program whose only prints are
-  literals folds them to static
-  text (`WasmLiteralPrint`) and carries none of it. Not touched: `~F`/`~$`/`~E` keep their
+- A program whose only prints are literals folds them to static text (`WasmLiteralPrint`) and
+  carries none of it. Not touched: `~F`/`~$`/`~E` keep their
   fixed-decimal renderers (a REQUESTED digit count), and `read`/`parse` stay on the
   eisel-lemire/parseDouble side.

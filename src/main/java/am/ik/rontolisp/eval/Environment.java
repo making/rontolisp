@@ -7496,6 +7496,15 @@ public final class Environment implements Scope {
 			requireArgCount(LispNames.SHORTEST_DECIMAL, args, 2);
 			return new LispString(FixedDecimal.shortest(asDouble(args.get(0)), (int) asLong(args.get(1))));
 		}));
+		// %double-text and %single-text: a double's or a float's text as Java spells it.
+		env.defineFunction(LispNames.DOUBLE_TEXT, new LispFunction(LispNames.DOUBLE_TEXT, args -> {
+			requireArgCount(LispNames.DOUBLE_TEXT, args, 1);
+			return new LispString(Double.toString(asDouble(args.get(0))));
+		}));
+		env.defineFunction(LispNames.SINGLE_TEXT, new LispFunction(LispNames.SINGLE_TEXT, args -> {
+			requireArgCount(LispNames.SINGLE_TEXT, args, 1);
+			return new LispString(Float.toString((float) asDouble(args.get(0))));
+		}));
 		// %seq-string: one character sequence as a string. The compile paths generate
 		// calls to it around every non-literal concatenate 'string argument; the
 		// interpreter never sees those, but the name is a cl internal, so it answers

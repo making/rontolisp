@@ -4523,7 +4523,7 @@ is a trap", "Exact mode"), so no backend learns a Java name.**
   `contains`, `Integer.parseInt`, `Long.parseLong`, `Character.digit` and a `double` in a `+`
   answer as a JDK; a test of a float is refused, an index outside a `double[]` traps, a null
   `String` result traps. A `float` computes (`%single-float`: demote and promote, as on wasm-GC);
-  its text refuses (`rational` in `%java-float-string`).
+  its text refuses (`%single-text`).
 - **`%java-unicode-digit`'s zeros are a string** (2026-11-26), read with `char`: a quoted list is
   conses, which `--no-gc` has none of ("`Character.digit`" below, with what it measured).
 - **Outside the subset, refused where the backend meets it**: a read of an object (`reads a
@@ -6589,8 +6589,7 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   digits are read by `%java-whole`. `%string-search` is no replacement: it answers -1 for
   a miss and nil for "not decided" (the interpreter's answer to any bound). Over two whole
   strings it is decided everywhere, and every Java program holds it (`%java-text-at`, the
-  reports'): `%java-double-string` finds its exponent's letter by it, where the helper's
-  string indexing was +114 B in a program that only concatenates a double.
+  reports').
 - **A double's conversions are a function of their own** (`%java-format-float`, the
   eight-argument protocol of a format's `to-more`): `JavaLowering.formatFunction` hands it
   to a format where a control of the program names `%f` or `%e` (`namesFormat`; a computed
@@ -6612,9 +6611,12 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   before and 6.0 to 6.5 s after (load 70, in turn). Of 82 java-spec cases compiled one by
   one, 10 are the same bytes, 70 no larger (1.0 to 1.4 KB less where `%string` holds a
   double's arm, 20 to 33 KB where the case formats) and two larger on Preview 1 (+16 and
-  +95 B):
-  the search's literal `"e"` stays in the literal table where the shaker drops
-  `%java-double-string` itself, and a global more moves others past a one-byte index.
+  +95 B).
+- **A double's text is `%double-text`, a float's `%single-text`** (2026-12-30; the shared
+  printer writing `E`, [format.md](format.md)). A Java function that looked for the `e` of
+  `princ-to-string`'s answer and joined the pieces again cost pi_approx's `--no-gc` module 849 B.
+  With the printer's own shrinking, pi_approx raw before -> after: default 2,728 -> 1,734, `size`
+  2,711 -> 1,701, `--component` 3,697 -> 2,675, `--no-gc` 3,847 -> 1,163.
 - **Not made, measured**: `"ß".toUpperCase()` as `SS`. A JDK 25 maps 102 code points to
   several characters in upper case and one (`İ`) in lower case, and a final sigma by what
   stands around it (`Cases.java`): a table and its scan in every program calling
@@ -12529,7 +12531,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
 | `a + b` (int) | `(%mask-signed-field 32 (+ a b))`, a call or a field operand as `(the (signed-byte 32) ..)`; `/` is `truncate` asserted `(integer -2147483648 2147483648)`, `%` `rem` |
 | `int x = v;`, `int f(int p)` | `(let ((x v)) (declare (type (signed-byte 32) x)) ..)`; `(defun .. (p) (declare (type (signed-byte 32) p)) ..)`; a `double` `double-float`, a `float` `single-float` |
 | `a << n`, `a >>> n` | `(ash a n)` wrapped; `(ash (logand a mask) (- n))` wrapped; a variable count `(logand n 31)` |
-| `s + x` | `(%string-concat s' x')`, each operand by its type: `(or s "null")`, `(%decimal-piece i)`, `(%java-char-string c)`, `(if b "true" "false")`, `(%java-double-string d)`, `(%string o)` |
+| `s + x` | `(%string-concat s' x')`, each operand by its type: `(or s "null")`, `(%decimal-piece i)`, `(%java-char-string c)`, `(if b "true" "false")`, `(%double-text d)`, `(%string o)` |
 | `a && b`, `a & b` (boolean) | `(and a b)`; both operands bound first unless the second runs nothing |
 | `x op= v`, `x++` | the place's operands bound once (`let*`) when more than a variable; the result cast to the place's type |
 | `a * b` (long), `a >>> 3` | `(%mask-signed-field 64 (* a b))`; `(logand (ash a -3) 2305843009213693951)` |

@@ -14,6 +14,7 @@ import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import am.ik.wasm.Instruction;
+import am.ik.wasm.ModuleCalls;
 import am.ik.wasm.Type;
 import am.ik.wasm.UnpackedData;
 import org.junit.jupiter.api.Test;
@@ -153,6 +154,9 @@ class WasmLispCompilerTest {
 		// ...and the widening stays keyed to that fact: a program with no landing pad
 		// still drops the surface at both levels.
 		assertThat(componentImportNames(compileComponent("(print 1)", OptimizeLevel.SIZE)))
+			.doesNotContain("wasi:cli/stderr@0.3.0");
+		// ...one the shake took it from too: EH mode, with nothing left that throws
+		assertThat(componentImportNames(compileComponent("(handler-case (print 1) (error (e) (print e)))")))
 			.doesNotContain("wasi:cli/stderr@0.3.0");
 	}
 
@@ -1828,24 +1832,19 @@ class WasmLispCompilerTest {
 
 	@Test
 	void anIntegerLiteralEqualToARuntimeTableAddressDoesNotKeepTheTable() {
-		// The fdlibm reduction tables and the Schubfach tables are read by known runtime
-		// bodies that cite their BASE word. The shaker used to probe that word by
-		// observation, so a live user literal equal to the address pinned a table no
-		// reachable function reads: chipz's `2048` held ~990 dead bytes of fdlibm tables
-		// the day a 52-byte string shift moved their base there. Neither table is read
-		// here -- nothing reaches sin, and nothing prints a float.
-		for (byte[] table : List.of(WasmFdlibmRuntimeBuilder.tables(), SchubfachTables.blob())) {
-			byte[] prefix = Arrays.copyOf(table, 16);
-			int base = WasmModuleInspector.dataAddressOf(compileBumping(0, OptimizeLevel.NONE), prefix);
-			assertThat(base).as("the unoptimized module places the table").isPositive();
-			assertThat(WasmModuleInspector.dataAddressOf(compileBumping(base, OptimizeLevel.DEFAULT), prefix))
-				.as("a literal %d equal to the table's address keeps it", base)
-				.isEqualTo(-1);
-		}
+		// The fdlibm reduction tables are read by known runtime bodies that cite their
+		// BASE word. The shaker used to probe that word by observation, so a live user
+		// literal equal to the address pinned a table no reachable function reads:
+		// chipz's `2048` held ~990 dead bytes of them the day a 52-byte string shift
+		// moved their base there. Nothing reaches sin here.
+		byte[] prefix = Arrays.copyOf(WasmFdlibmRuntimeBuilder.tables(), 16);
+		int base = WasmModuleInspector.dataAddressOf(compileBumping(0, OptimizeLevel.NONE), prefix);
+		assertThat(base).as("the unoptimized module places the table").isPositive();
+		assertThat(WasmModuleInspector.dataAddressOf(compileBumping(base, OptimizeLevel.DEFAULT), prefix))
+			.as("a literal %d equal to the table's address keeps it", base)
+			.isEqualTo(-1);
 		byte[] trig = compile("(print (sin (float (length (list 1 2)))))");
-		assertThat(indexOf(UnpackedData.of(trig), Arrays.copyOf(WasmFdlibmRuntimeBuilder.tables(), 16)))
-			.as("a reachable sin keeps its tables")
-			.isPositive();
+		assertThat(indexOf(UnpackedData.of(trig), prefix)).as("a reachable sin keeps its tables").isPositive();
 	}
 
 	@Test
@@ -2191,16 +2190,7 @@ class WasmLispCompilerTest {
 	// How many call instructions of _store an unoptimized module spells (no shake, so
 	// the fixed index stays the index).
 	private static int storeCalls(String source) {
-		byte[] module = compile(source, OptimizeLevel.NONE);
-		ByteArrayOutputStream call = new ByteArrayOutputStream();
-		call.write(Instruction.CALL);
-		for (int v = WasmLispCompiler.FUNC_STORE;; v >>>= 7) {
-			call.write((v >>> 7) == 0 ? v & 0x7f : (v & 0x7f) | 0x80);
-			if ((v >>> 7) == 0) {
-				break;
-			}
-		}
-		return count(module, call.toByteArray());
+		return ModuleCalls.of(compile(source, OptimizeLevel.NONE), WasmLispCompiler.FUNC_STORE);
 	}
 
 	@Test

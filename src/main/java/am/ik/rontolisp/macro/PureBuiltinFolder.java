@@ -1048,6 +1048,10 @@ public final class PureBuiltinFolder {
 		t.put(LispNames.PRIN1_TO_STRING, args -> args.size() == 1 ? renderedFresh(args.get(0), true) : null);
 		t.put(LispNames.PRINC_PIECE_INTERNAL, args -> args.size() == 1 ? renderedLiteral(args.get(0), false) : null);
 		t.put(LispNames.PRIN1_PIECE_INTERNAL, args -> args.size() == 1 ? renderedLiteral(args.get(0), true) : null);
+		t.put(LispNames.DOUBLE_TEXT, args -> args.size() == 1 && args.get(0) instanceof LispDouble d
+				? new LispString(Double.toString(d.value())) : null);
+		t.put(LispNames.SINGLE_TEXT, args -> args.size() == 1 && args.get(0) instanceof LispDouble d
+				? new LispString(Float.toString((float) d.value())) : null);
 		t.put(LispNames.STRING_UPCASE, args -> caseFoldString(args, true));
 		t.put(LispNames.STRING_DOWNCASE, args -> caseFoldString(args, false));
 		t.put(LispNames.CONCATENATE, args -> {
@@ -1628,9 +1632,9 @@ public final class PureBuiltinFolder {
 	/**
 	 * The text a value renders as, for the types whose emitted renderer reproduces
 	 * {@link LispVal#print()} / {@code display()} exactly -- the same set
-	 * {@code WasmLiteralPrint} folds. A FLOAT folds too: every backend's printer now
-	 * selects the same Schubfach shortest decimal as {@code LispDouble.print()}
-	 * ({@code FloatText}), so one spelling exists.
+	 * {@code WasmLiteralPrint} folds. A FLOAT folds too: every backend's printer selects
+	 * the same shortest decimal as {@code LispDouble.print()} ({@code FloatText}), so one
+	 * spelling exists.
 	 */
 	private static @Nullable LispVal renderedLiteral(LispVal value, boolean readably) {
 		String text = switch (value) {

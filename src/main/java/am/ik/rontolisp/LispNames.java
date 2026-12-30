@@ -4704,6 +4704,19 @@ public final class LispNames {
 	public static final String SHORTEST_DECIMAL = "%SHORTEST-DECIMAL";
 
 	/**
+	 * The {@code %double-text} internal helper: a double as {@code Double.toString}
+	 * spells it, {@code (%double-text value)} -- the digits every printer prints, an
+	 * {@code E} in front of an exponent.
+	 */
+	public static final String DOUBLE_TEXT = "%DOUBLE-TEXT";
+
+	/**
+	 * The {@code %single-text} internal helper: a double that is a float's value as
+	 * {@code Float.toString} spells the float, {@code (%single-text value)}.
+	 */
+	public static final String SINGLE_TEXT = "%SINGLE-TEXT";
+
+	/**
 	 * The {@code %seq-string} internal helper: one character sequence (a string, a cons
 	 * list, a vector, or nil -- the empty list) as a string. It is what makes the
 	 * {@code concatenate 'string} family take any sequence argument without planting a
