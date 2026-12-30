@@ -5,8 +5,8 @@ the prose below it is [`../notes/cloudflare-workers.md`](../notes/cloudflare-wor
 What each Worker is: [examples/cloudflare-workers/](../../examples/cloudflare-workers/).
 How the report is built and run: [../README.md](../README.md).
 
-- measured: 2026-12-29
-- rontolisp: 0.1.0-SNAPSHOT (`1acb3f0`)
+- measured: 2026-12-30
+- rontolisp: 0.1.0-SNAPSHOT (`50332fc`)
 - gzip: `gzip -9 -n` (what Cloudflare counts against the 3 MB compressed bundle limit)
 
 | Worker | Flags | raw (B) | gzip (B) | % of the 3 MB limit |
@@ -16,13 +16,13 @@ How the report is built and run: [../README.md](../README.md).
 | hello-clack | `--no-wasi --optimize=size` | 148,110 | 81,648 | 2.6% |
 | hello-tiny-routes | `--no-wasi --optimize=size` | 156,057 | 86,430 | 2.7% |
 | hello-tiny-routes (full tiny-routes) | `--no-wasi --optimize=size` | 237,893 | 125,247 | 4.0% |
-| hello-ningle | `--no-wasi --optimize=size` | 539,940 | 269,940 | 8.6% |
+| hello-ningle | `--no-wasi --optimize=size` | 539,023 | 270,249 | 8.6% |
 | httpbin | `--no-wasi --host-boundary=streaming --optimize=size` | 72,405 | 37,502 | 1.2% |
 | httpbin-clack | `--no-wasi --host-boundary=streaming --optimize=size` | 153,653 | 84,877 | 2.7% |
 | httpbin-clack-one-source | `--no-wasi --host-boundary=streaming --optimize=size` | 153,726 | 84,930 | 2.7% |
 | httpbin-tiny-routes | `--no-wasi --host-boundary=streaming --optimize=size` | 169,926 | 93,749 | 3.0% |
 | httpbin-tiny-routes (full tiny-routes) | `--no-wasi --host-boundary=streaming --optimize=size` | 248,578 | 129,906 | 4.1% |
-| httpbin-ningle | `--no-wasi --host-boundary=streaming --optimize=size` | 541,948 | 271,158 | 8.6% |
+| httpbin-ningle | `--no-wasi --host-boundary=streaming --optimize=size` | 541,029 | 270,895 | 8.6% |
 | dog-fetcher | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 160,979 | 89,299 | 2.8% |
 | dog-relay | `--no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size` | 160,648 | 89,206 | 2.8% |
 | btc-ticker | `--no-wasi --host-fetch --optimize=size` | 152,660 | 84,205 | 2.7% |
