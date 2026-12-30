@@ -362,8 +362,9 @@ back.
 
 ### Optimizing for Size (`--optimize=size`)
 
-Eleven wasm-GC emissions deliberately spend bytes to gain speed, and all eleven
-are on at `--optimize=off` and `--optimize=default` alike:
+Eleven wasm-GC emissions and one trade of the WASM float printers deliberately
+spend bytes to gain speed, and all twelve are on at `--optimize=off` and
+`--optimize=default` alike:
 
 - an integer expression tree like `(logand (+ (ash x 7) i) #xFFFFFFFF)` compiles
   **twice** — once as a single unboxed `i64` computation, and once through the
@@ -405,11 +406,17 @@ are on at `--optimize=off` and `--optimize=default` alike:
   around the call, 10 bytes a site;
 - a Java member reached through a reference that may be `null` tests it
   inline, ahead of the member: about 9 bytes a site, or 4 where the tests of a
-  function share the code that reports the `null`.
+  function share the code that reports the `null`;
+- a float printed on either WASM backend (`--no-gc` included) selects its
+  shortest-decimal digits with the products recomposed from a 523-byte table of
+  powers of ten, where `--optimize=size` makes each product exactly in a
+  272-byte window of linear memory, a pass of ten a multiplication. The table
+  costs about 1 KB for a program that prints a float and is several times
+  faster on random bit patterns (`.kb/format.md`).
 
-`--optimize=size` declines all eleven — the last two become one shared function
-a helper and operator, and one the `null` report — except where the first is
-the smaller code:
+`--optimize=size` declines all twelve — the operator table and the `null`
+report each become one shared function — except where the first is the smaller
+code:
 the compiler measures each integer tree both ways and keeps it unboxed when that
 is fewer bytes — a tree with nothing to fall back from, such as a Java `int`
 operation over declared operands, is one `i64` instruction there and a call into
@@ -479,9 +486,10 @@ seconds for megabytes of memory. The program behaves the same.
 decodes its memory as it starts.
 
 The level is accepted on every backend, so a build script need not know which
-one it targets, but only wasm-GC (Preview 1 and `--component`) has anything to
-trade: the [JVM](jvm.md) and [`--no-gc`](../guides/wasm-nogc.md) outputs are
-byte-for-byte what `--optimize=default` produces.
+one it targets, but only the WASM backends have anything to trade: wasm-GC
+(Preview 1 and `--component`) the twelve above, and
+[`--no-gc`](../guides/wasm-nogc.md) the float printer's table. The
+[JVM](jvm.md) output is byte-for-byte what `--optimize=default` produces.
 
 ### No Thread Switch Inside a Function (`--optimize=closed`)
 

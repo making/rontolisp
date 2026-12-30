@@ -262,7 +262,10 @@ segment as one active segment per surviving run, **each at the address it alread
   (the `addressesTables` functions) and the operand-type operator table (`_type_err`), each kept while a
   registered reader (`StringTable.readBlob`) survives, and what `_fun_name` alone reads of the
   functions' names (`WasmFunctionNames.Span`) -- probed instead, a live constant equal to the
-  base (chipz's `2048`) pinned dead tables. **Two obligations**: every body handed the base
+  base (chipz's `2048`) pinned dead tables. The table printer's 523-byte powers are the same
+  shape as the case-fold tables: an `OwnedDataSegment` behind the character tables, owned by
+  `FUNC_DEC_G`, so a module that never prints a float drops it without moving any other address.
+  **Two obligations**: every body handed the base
   registers (for fdlibm,
   `WasmLispCompilerTest#everyFdlibmBodyThatCitesTheTablesIsOneTheShakerCountsAsTheirReader`), and
   `shakeCore` pins each reader against `WasmInliner`, which would otherwise move a small reader

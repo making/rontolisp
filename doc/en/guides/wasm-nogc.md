@@ -277,7 +277,10 @@ $ wasmtime run --invoke show show.wasm 4
 
 Floats print through the same digit-extraction printer as the GC backend,
 including the IEEE edges (`NaN`, `Infinity`/`-Infinity`, `-0.0`; a magnitude
-≥ 2^63 uses the WASM backends' `E`-notation shape). Each `print` of a
+≥ 2^63 uses the WASM backends' `E`-notation shape). At `--optimize=size` the
+digits are selected in a 272-byte window of linear memory; at every other level
+the powers of ten come from a 523-byte table, which is faster on float-heavy
+printing (`../compiling/wasm.md#optimizing-for-size---optimizesize`). Each `print` of a
 number renders its text into a transient string that is reclaimed
 immediately, so a print loop does not grow the heap.
 

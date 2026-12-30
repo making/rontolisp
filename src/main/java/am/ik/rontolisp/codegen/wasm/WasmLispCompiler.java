@@ -1462,7 +1462,10 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	// The shortest-decimal runtime behind the float printers: digit selection identical
 	// to Double.toString/Float.toString, so all four backends print byte-identical float
-	// text. Bodies in WasmSchubfachRuntimeBuilder.
+	// text. Bodies in WasmSchubfachRuntimeBuilder. At the levels that prefer size
+	// (--optimize=size, closed) _dec_scale and _dec select the digits in a 272-byte
+	// window; elsewhere the same slots hold the table printer's _schub_umulhi and
+	// _schub_rop, and FUNC_DEC_G holds _schub_g.
 	static final int FUNC_DEC_SCALE = FUNC_PRINT_F64_NO_NL + 1;
 
 	static final int FUNC_DEC = FUNC_DEC_SCALE + 1;
@@ -2737,6 +2740,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// shifts, and shaken when no site calls it.
 	static final int FUNC_NTHCDR = FUNC_NTHCDR_STEP + 1;
 
+	// _schub_g of the table printer (FUNC_DEC_G): the one runtime slot the window
+	// printer has no use for, appended after the last fixed helper so no index above
+	// shifts; the window printer emits an unreachable body there and the tree shaker
+	// drops it.
+	static final int FUNC_DEC_G = FUNC_NTHCDR + 1;
+
 	/**
 	 * The fixed function index of an fdlibm function.
 	 * @param fn the function
@@ -2767,7 +2776,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// above keeps its value; the user defuns below shift by
 	// WasmVecSimdRuntimeBuilder.FUNC_COUNT when the block is present. Read the base
 	// through userFuncBase(), never FUNC_USER_BASE.
-	static final int FUNC_VEC_BASE = FUNC_NTHCDR + 1;
+	static final int FUNC_VEC_BASE = FUNC_DEC_G + 1;
 
 	// User defuns start after the dispatch functions, the plist helper, the two
 	// hash-table runtime helpers, the two mod/rem helpers, the gensym helper, the
@@ -2798,7 +2807,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// under --simd, the vec: SIMD block, and the conditional helpers (the _arity_* /
 	// _undefined_function / _unbound_variable / _lit_stage / _funcref chain and the
 	// complex block). Use userFuncBase(), which adds those offsets.
-	static final int FUNC_USER_BASE = FUNC_NTHCDR + 1;
+	static final int FUNC_USER_BASE = FUNC_DEC_G + 1;
 
 	// Type indices
 	static final int TYPE_FD_WRITE = 0;
@@ -3149,9 +3158,13 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	// The shortest-decimal runtime's types. Unconditional, like the
 	// printer itself; the tree shaker removes what a program does not reach.
-	static final int TYPE_DEC_SCALE = IARR_TYPE_LAST + 1; // (i64, i32, i32) -> i64
+	// TYPE_DEC_SCALE / TYPE_DEC carry the shape of whichever printer the level picks:
+	// (i64, i32, i32) -> i64 and (i64, i64, i32) -> (i64, i32) for the window printer's
+	// _dec_scale / _dec, (i64, i64) -> i64 and (i64, i64, i64) -> i64 for the table
+	// printer's _schub_umulhi / _schub_rop.
+	static final int TYPE_DEC_SCALE = IARR_TYPE_LAST + 1;
 
-	static final int TYPE_DEC = TYPE_DEC_SCALE + 1; // (i64, i64, i32) -> (i64, i32)
+	static final int TYPE_DEC = TYPE_DEC_SCALE + 1;
 
 	static final int TYPE_F64_DEC = TYPE_DEC + 1; // (f64) -> (i64, i32)
 
@@ -3206,7 +3219,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int TYPE_RUN_TEST = TYPE_OSTREAM_ROOM + 1; // ((ref null eq), i32, i32)
 															// -> i32
 
-	static final int SCHUB_TYPE_LAST = TYPE_RUN_TEST;
+	// TYPE_DEC_G: _schub_g (i32 k) -> (i64 g1, i64 g0), the table printer's one slot
+	// with no window twin
+	static final int TYPE_DEC_G = TYPE_RUN_TEST + 1;
+
+	static final int SCHUB_TYPE_LAST = TYPE_DEC_G;
 
 	// --- the --simd block (see WasmVecSimdRuntimeBuilder) -------------------------
 	//
@@ -5929,6 +5946,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					|| (symbolBuildersForTrig && programSpellsStringLiteral(program, name))
 					|| walkSpellings.contains(name);
 		}
+		boolean windowPrinter = this.optimize.prefersSizeOverSpeed();
 		int fdlibmTablesBase = mayReachTrig ? stringTable.appendReaderOwnedBlob(WasmFdlibmRuntimeBuilder.tables()) : -1;
 		// Bake the instance layouts into the data segment BEFORE Pass 2a: %obj-new
 		// emits a record's address as an i32.const inside an ordinary function body, so
@@ -8570,9 +8588,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		// which a pass over the finished module writes there (WasmKeyedConstants): behind
 		// the tables, up to staticEnd, nothing else stands.
 		int keyedConstantsBase = digitOffset + digitBytes.length;
+		// The table printer's 523-byte powers sit after the character tables, inside the
+		// legacy layout floor, as their own segment owned by _schub_g: the shaker drops
+		// the segment of a module that cannot print a float, leaving every other address
+		// (and the module) as the window printer's.
+		final byte[] schubBlobBytes = windowPrinter ? new byte[0] : SchubfachTables.blob();
+		final int schubBlobBase = (keyedConstantsBase + 3) & ~3;
 		int staticEnd = Math.max(
-				keyedConstantsBase + (this.optimize.prefersSizeOverSpeed() ? stringTable.keyedConstantsBytes() : 0),
-				upperFoldOffset + WasmCaseFoldRuntimeBuilder.legacyLayoutBytes());
+				Math.max(
+						keyedConstantsBase
+								+ (this.optimize.prefersSizeOverSpeed() ? stringTable.keyedConstantsBytes() : 0),
+						upperFoldOffset + WasmCaseFoldRuntimeBuilder.legacyLayoutBytes()),
+				windowPrinter ? 0 : schubBlobBase + schubBlobBytes.length);
 		// The literal :string staging block, between that and the intern table: the
 		// widest single lowered call site's regions, reserved once because they all
 		// belong to ONE host call and nothing else ever writes there
@@ -8592,6 +8619,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				: litStageEnd;
 		// The window a float's digits are made in (WasmSchubfachRuntimeBuilder), above
 		// them all: no constant of a body but its own moves by it.
+		// Reserved at every level: the table printer does not use the window, but the
+		// addresses above it (and so every module that does not print a float) stay put.
 		int floatWindowBase = stdinBufferEnd;
 		int floatWindowEnd = floatWindowBase + WasmSchubfachRuntimeBuilder.WINDOW_BYTES;
 		int rtInternBase = Math.max(RT_INTERN_MIN_BASE, (floatWindowEnd + 15) & ~15);
@@ -9075,10 +9104,18 @@ public final class WasmLispCompiler implements LispCompiler {
 				types.addFunc(new Type[] { Type.I32, Type.I32, Type.I32, Type.I32, Type.I32, Type.I32 },
 						new Type[] { Type.I32 });
 				// The shortest-decimal runtime, in constant order.
-				// TYPE_DEC_SCALE: (i64 c, i32 p, i32 k) -> i64
-				types.addFunc(new Type[] { Type.I64, Type.I32, Type.I32 }, new Type[] { Type.I64 });
-				// TYPE_DEC: (i64 b, i64 bits, i32 bias) -> (i64 digits, i32 k)
-				types.addFunc(new Type[] { Type.I64, Type.I64, Type.I32 }, new Type[] { Type.I64, Type.I32 });
+				if (this.optimize.prefersSizeOverSpeed()) {
+					// TYPE_DEC_SCALE: _dec_scale (i64 c, i32 p, i32 k) -> i64
+					types.addFunc(new Type[] { Type.I64, Type.I32, Type.I32 }, new Type[] { Type.I64 });
+					// TYPE_DEC: _dec (i64 b, i64 bits, i32 bias) -> (i64 digits, i32 k)
+					types.addFunc(new Type[] { Type.I64, Type.I64, Type.I32 }, new Type[] { Type.I64, Type.I32 });
+				}
+				else {
+					// TYPE_DEC_SCALE: _schub_umulhi (i64 a, i64 b) -> i64
+					types.addFunc(new Type[] { Type.I64, Type.I64 }, new Type[] { Type.I64 });
+					// TYPE_DEC: _schub_rop (i64 g1, i64 g0, i64 cp) -> i64
+					types.addFunc(new Type[] { Type.I64, Type.I64, Type.I64 }, new Type[] { Type.I64 });
+				}
 				// TYPE_F64_DEC: (f64) -> (i64 digits, i32 k)
 				types.addFunc(new Type[] { Type.F64 }, new Type[] { Type.I64, Type.I32 });
 				// TYPE_F32_DEC: (f32) -> (i64 digits, i32 k)
@@ -9165,6 +9202,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.write(1);
 					w.write(Type.I32);
 				});
+				// TYPE_DEC_G: _schub_g (i32 k) -> (i64 g1, i64 g0)
+				types.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I64, Type.I64 });
 				if (this.simd) {
 					// type 48 (TYPE_V128ARR): array (mut v128) -- the lane-group storage
 					// of a packed float array. Declaring it at all requires the SIMD
@@ -9975,6 +10014,7 @@ public final class WasmLispCompiler implements LispCompiler {
 															// (FUNC_NTHCDR_STEP)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _nthcdr (count, list) ->
 															// value (FUNC_NTHCDR)
+				fnDef.addFunction(TYPE_DEC_G); // _schub_g (k) -> (g1, g0) (FUNC_DEC_G)
 				// vec: SIMD block (--simd only): the three element helpers + twelve
 				// kernels
 				if (this.simd) {
@@ -10680,6 +10720,21 @@ public final class WasmLispCompiler implements LispCompiler {
 						});
 					}
 				}
+				// The two digit printers: the window at the size levels, the table at the
+				// rest (.kb/format.md). Slots FUNC_DEC_SCALE / FUNC_DEC hold _dec_scale
+				// and
+				// _dec or _schub_umulhi and _schub_rop; FUNC_DEC_G (at the end of the
+				// fixed
+				// block) holds _schub_g or an unreachable body.
+				byte[] scaleOrUmulhiBody = windowPrinter
+						? WasmSchubfachRuntimeBuilder.buildScaleBody(floatWindowBase, true, false)
+						: WasmSchubfachRuntimeBuilder.buildSchubUmulhiBody();
+				byte[] decOrRopBody = windowPrinter ? WasmSchubfachRuntimeBuilder.buildDecBody(FUNC_DEC_SCALE)
+						: WasmSchubfachRuntimeBuilder.buildSchubRopBody(FUNC_DEC_SCALE);
+				byte[] f64DecBody = windowPrinter ? WasmSchubfachRuntimeBuilder.buildF64DecBody(FUNC_DEC)
+						: WasmSchubfachRuntimeBuilder.buildTableF64DecBody(FUNC_DEC_G, FUNC_DEC);
+				byte[] f32DecBody = windowPrinter ? WasmSchubfachRuntimeBuilder.buildF32DecBody(FUNC_DEC)
+						: WasmSchubfachRuntimeBuilder.buildTableF32DecBody(FUNC_DEC_G, FUNC_DEC_SCALE);
 				code.addFunction(finalStartBytes)
 					.addFunction(printI32Body)
 					.addFunction(writeStrBody)
@@ -10687,11 +10742,10 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(printI32NoNlBody)
 					.addFunction(WasmSchubfachRuntimeBuilder.buildPrintBody(false, FUNC_F64_DEC, FUNC_DEC_FMT,
 							FUNC_WRITE_STR, FLOAT_TEXT_END))
-					.addFunction(WasmSchubfachRuntimeBuilder.buildScaleBody(floatWindowBase, true,
-							!this.optimize.prefersSizeOverSpeed()))
-					.addFunction(WasmSchubfachRuntimeBuilder.buildDecBody(FUNC_DEC_SCALE))
-					.addFunction(WasmSchubfachRuntimeBuilder.buildF64DecBody(FUNC_DEC))
-					.addFunction(WasmSchubfachRuntimeBuilder.buildF32DecBody(FUNC_DEC))
+					.addFunction(scaleOrUmulhiBody)
+					.addFunction(decOrRopBody)
+					.addFunction(f64DecBody)
+					.addFunction(f32DecBody)
 					.addFunction(WasmSchubfachRuntimeBuilder.buildDecFmtBody(FLOAT_TEXT_END))
 					.addFunction(WasmSchubfachRuntimeBuilder.buildTextBody(false, FUNC_F64_DEC, FUNC_DEC_FMT,
 							FUNC_STR_FRESH, FLOAT_TEXT_END))
@@ -11247,6 +11301,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				// sites.
 				code.addFunction(WasmConsRuntimeBuilder.buildNthcdrBody(operandOpGlobalIndex,
 						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0), nthcdrCountType));
+				// _schub_g of the table printer, or the window printer's empty slot
+				// (FUNC_DEC_G): shaken from a module that never prints a float.
+				code.addFunction(windowPrinter ? UNREACHABLE_BODY
+						: WasmSchubfachRuntimeBuilder.buildSchubGBody(FUNC_DEC_SCALE, schubBlobBase));
 				// vec: SIMD block bodies (--simd only), in FUNC_VEC_BASE index order.
 				if (this.simd) {
 					for (int i = 0; i < WasmVecSimdRuntimeBuilder.FUNC_COUNT; i++) {
@@ -11435,6 +11493,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				data.addActiveData(0, canonOffset, canonBytes);
 				data.addActiveData(0, alphaOffset, alphaBytes);
 				data.addActiveData(0, digitOffset, digitBytes);
+				if (schubBlobBytes.length > 0) {
+					data.addActiveData(0, schubBlobBase, schubBlobBytes);
+				}
 			});
 		byte[] coreModule = out.toByteArray();
 		if (this.checks) {
@@ -11490,7 +11551,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// fixed
 		// seed cells, then the string data (when present), then the five tables.
 		int upperFoldSegIndex = stringData.length > 0 ? 3 : 2;
-		List<am.ik.wasm.WasmTreeShaker.OwnedDataSegment> caseFoldSegments = List.of(
+		List<am.ik.wasm.WasmTreeShaker.OwnedDataSegment> caseFoldSegments = new java.util.ArrayList<>(List.of(
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex,
 						new int[] { FUNC_CHAR_UPCASE + hostImports.size() }),
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 1,
@@ -11500,7 +11561,11 @@ public final class WasmLispCompiler implements LispCompiler {
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 3,
 						new int[] { FUNC_CHAR_ALPHA_P + hostImports.size() }),
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 4,
-						new int[] { FUNC_CHAR_DIGIT + hostImports.size() }));
+						new int[] { FUNC_CHAR_DIGIT + hostImports.size() })));
+		if (!windowPrinter) {
+			caseFoldSegments.add(new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 5,
+					new int[] { FUNC_DEC_G + hostImports.size() }));
+		}
 		// A string interned by a body Pass 2a-2c emitted, and by nothing else, goes when
 		// that body does. The compile-time intern table, which _intern hashes on its
 		// first call, names EVERY entry, by its length: the byte it holds for a

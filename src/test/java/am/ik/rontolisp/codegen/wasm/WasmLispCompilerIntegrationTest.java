@@ -2,11 +2,15 @@ package am.ik.rontolisp.codegen.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -17,6 +21,7 @@ import java.util.stream.Stream;
 import am.ik.rontolisp.AsyncCombinatorOperandFixture;
 import am.ik.rontolisp.AsyncStreamOperandFixture;
 import am.ik.rontolisp.FastPathEvaluationOrderFixture;
+import am.ik.rontolisp.FloatText;
 import am.ik.rontolisp.CharacterFilePositionFixture;
 import am.ik.rontolisp.HelperWrapperFixture;
 import am.ik.rontolisp.ServedOctetBodyFixture;
@@ -45,13 +50,17 @@ import am.ik.rontolisp.SubseqBoundsFixture;
 import am.ik.rontolisp.BoundedStringBoundsFixture;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.JvmSourceCompiler;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.macro.FoldDifferential;
+import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.AwaitValuesMatrix;
 import am.ik.rontolisp.testsupport.CorpusFixtures;
+import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.DeclaredArityReportPrograms;
 import am.ik.rontolisp.testsupport.DeclaredFloatProgram;
 import am.ik.rontolisp.testsupport.DeclaredIntegerProgram;
@@ -66,6 +75,7 @@ import am.ik.rontolisp.testsupport.LoweredBuiltinValues;
 import am.ik.rontolisp.testsupport.StringStreamPrograms;
 import am.ik.rontolisp.testsupport.HostWasmtime.ExecResult;
 import am.ik.rontolisp.testsupport.ProcessScratch;
+import am.ik.rontolisp.testsupport.ThreadStdio;
 import am.ik.wasm.UnpackedData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -27119,6 +27129,107 @@ class WasmLispCompilerIntegrationTest {
 				""";
 		assertThat(compileAndRun(chain)).isEqualTo(":CPS");
 		assertThat(compileComponentAndRun(chain)).isEqualTo(":CPS");
+	}
+
+	// The two WASM digit printers -- the table of powers of ten at the default level
+	// and the 272-byte window at --optimize=size -- print the same text as the
+	// interpreter, the JVM and each other, over random bit patterns, subnormals and the
+	// boundaries, single floats included, and --no-gc follows the same two levels.
+	@Test
+	void theTableAndWindowFloatPrintersAgreeOnEveryBackend() throws Exception {
+		Random random = new Random(20261230L);
+		List<Double> doubles = new ArrayList<>(List.of(0.0, -0.0, Double.MIN_VALUE, Double.MIN_NORMAL, Double.MAX_VALUE,
+				1.0, -1.0, 0.1, 1.0 / 3.0, 9.9e-323, 4.9e-324, 1e300, 1e-300));
+		while (doubles.size() < 120) {
+			double value = Double.longBitsToDouble(random.nextLong());
+			if (Double.isFinite(value)) {
+				doubles.add(value);
+			}
+		}
+		List<Float> singles = new ArrayList<>(
+				List.of(0.0f, -0.0f, Float.MIN_VALUE, Float.MIN_NORMAL, Float.MAX_VALUE, 0.1f, 1.0f / 3.0f));
+		while (singles.size() < 40) {
+			float value = Float.intBitsToFloat(random.nextInt());
+			if (Float.isFinite(value)) {
+				singles.add(value);
+			}
+		}
+		StringBuilder source = new StringBuilder();
+		StringBuilder expected = new StringBuilder();
+		for (double value : doubles) {
+			source.append("(print ").append(FloatText.doubleText(value)).append(")\n");
+			expected.append(FloatText.doubleText(value)).append('\n');
+		}
+		source.append("(print (/ 1.0 0.0))\n(print (/ -1.0 0.0))\n(print (/ 0.0 0.0))\n");
+		expected.append("Infinity\n-Infinity\nNaN\n");
+		source.append("(print #f(");
+		expected.append("#f(");
+		for (int i = 0; i < singles.size(); i++) {
+			String text = (i == 0 ? "" : " ") + FloatText.singleText(singles.get(i));
+			source.append(text);
+			expected.append(text);
+		}
+		source.append("))\n");
+		expected.append(")\n");
+		String program = source.toString();
+		String want = expected.toString().trim();
+		String interpreted = CliStack.call("float-printer-interpreter", () -> {
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
+			for (LispVal form : LispReader.readAllFromString(program)) {
+				evaluator.eval(form);
+			}
+			return out.toString(StandardCharsets.UTF_8).trim();
+		});
+		assertThat(interpreted).as("interpreter").isEqualTo(want);
+		JvmSourceCompiler.Result compiled = CliStack.call("float-printer-jvm-compile",
+				() -> CompileFrontendAccess.compile(new JvmSourceCompiler("FloatPrinterProbe"), program));
+		String onJvm = CliStack.call("float-printer-jvm-run", () -> {
+			ClassLoader loader = new CompiledClasses(compiled, WasmLispCompilerIntegrationTest.class.getClassLoader());
+			Method main = loader.loadClass(compiled.className()).getMethod("main", String[].class);
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			try (ThreadStdio.Scope ignored = ThreadStdio.out(out)) {
+				main.invoke(null, (Object) new String[0]);
+			}
+			return out.toString(StandardCharsets.UTF_8).trim();
+		});
+		assertThat(onJvm).as("JVM").isEqualTo(want);
+		byte[] blob = SchubfachTables.blob();
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			byte[] module = compile(program, level);
+			assertThat(run(module, program)).as("wasm %s", level.spelling()).isEqualTo(want);
+			byte[] component = compile(new WasmSourceCompiler().component(true).optimize(level), program);
+			assertThat(run(component, program)).as("component %s", level.spelling()).isEqualTo(want);
+			// the default level carries the table printer's blob; size the window, no
+			// blob
+			assertThat(contains(UnpackedData.of(module), blob)).as("table blob at %s", level.spelling())
+				.isEqualTo(level == OptimizeLevel.DEFAULT);
+		}
+		StringBuilder noGcSource = new StringBuilder("(defun probe ()\n");
+		StringBuilder noGcExpected = new StringBuilder();
+		for (double value : doubles) {
+			noGcSource.append("  (print ").append(FloatText.doubleText(value)).append(")\n");
+			noGcExpected.append(FloatText.doubleText(value)).append('\n');
+		}
+		noGcSource.append("  nil)\n(rontolisp:wasm-export 'probe :params '() :returns :void)\n");
+		String noGcProgram = noGcSource.toString();
+		String noGcWant = noGcExpected.toString().trim();
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(compileNoGcAndInvoke(level, noGcProgram, "probe")).as("no-gc %s", level.spelling())
+				.isEqualTo(noGcWant);
+		}
+	}
+
+	private static boolean contains(byte[] haystack, byte[] needle) {
+		outer: for (int i = 0; i + needle.length <= haystack.length; i++) {
+			for (int j = 0; j < needle.length; j++) {
+				if (haystack[i + j] != needle[j]) {
+					continue outer;
+				}
+			}
+			return true;
+		}
+		return false;
 	}
 
 }
