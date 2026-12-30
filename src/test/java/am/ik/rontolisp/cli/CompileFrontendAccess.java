@@ -105,6 +105,20 @@ public final class CompileFrontendAccess {
 		return expandCorpus(source, features, wasm, noWasi, entryFile).program();
 	}
 
+	/**
+	 * The front end's answer to whether an {@code open} of the program's own source forms
+	 * can take a file stream as its filespec
+	 * ({@link CompileFrontend.Result#pathMayTakeStream()}).
+	 * @param source the program text
+	 * @param features the target feature set
+	 * @param wasm whether the target is a {@code .wasm} output
+	 * @param noWasi {@code --no-wasi}
+	 * @return whether a stream can reach an {@code open} of the program
+	 */
+	public static boolean sourcePathMayTakeStream(String source, Features features, boolean wasm, boolean noWasi) {
+		return expandCorpus(source, features, wasm, noWasi, null).pathMayTakeStream();
+	}
+
 	private static CompileFrontend.Result expandCorpus(String source, Features features, boolean wasm, boolean noWasi,
 			@Nullable String entryFile) {
 		// The read is the CLI's (LoadInliner.inlineSource): #. in the corpus rides the

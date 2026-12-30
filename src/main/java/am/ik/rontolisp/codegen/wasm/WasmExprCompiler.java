@@ -1698,12 +1698,13 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(recording, ctx);
 					break;
 				}
-				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission);
+				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission, ctx.pathMayTakeStream);
 				if (lowered != null) {
 					WasmExprCompiler.compileExpr(lowered, ctx);
 					break;
 				}
-				LispVal checked = LispMacroExpander.expandOpenFileErrorSignal(cons, ctx.instanceTypeIndex >= 0);
+				LispVal checked = LispMacroExpander.expandOpenFileErrorSignal(cons, ctx.instanceTypeIndex >= 0,
+						ctx.pathMayTakeStream);
 				LispVal registered = registeredOpenLeaf(cons, checked, ctx);
 				if (registered != null) {
 					// Already the stream VALUE (%file-stream-register answers it).
@@ -3521,7 +3522,7 @@ final class WasmExprCompiler {
 	// JVM twin's rule (JvmExprCompiler.recordsStreamPaths).
 	private static boolean recordsStreamPaths(WasmLispCompiler.Ctx ctx) {
 		return ctx.usesStreamValues && ctx.instanceTypeIndex >= 0
-				&& LispMacroExpander.recordsStreamPaths(ctx.functions::containsKey);
+				&& LispMacroExpander.recordsStreamPaths(ctx.functions::containsKey, ctx.pathMayTakeStream);
 	}
 
 	private static void wrapStreamValue(WasmLispCompiler.Ctx ctx, String kind) {

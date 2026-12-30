@@ -828,6 +828,7 @@ public final class WasmSourceCompiler {
 			.reportLocations(this.reportLocations)
 			.runtimeFeatures(frontend.features().names())
 			.writtenInternals(frontend.writtenInternals())
+			.sourcePathMayTakeStream(frontend.pathMayTakeStream())
 			.checks(checks)
 			.build();
 		List<LispVal> startupLeft = frontend.startupLeft();

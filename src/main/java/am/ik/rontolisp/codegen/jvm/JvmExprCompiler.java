@@ -1352,12 +1352,13 @@ final class JvmExprCompiler {
 					JvmExprCompiler.compileExpr(recording, ctx, className);
 					break;
 				}
-				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission);
+				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission, ctx.pathMayTakeStream);
 				if (lowered != null) {
 					JvmExprCompiler.compileExpr(lowered, ctx, className);
 					break;
 				}
-				LispVal checked = LispMacroExpander.expandOpenFileErrorSignal(cons, ctx.mayUseInstances);
+				LispVal checked = LispMacroExpander.expandOpenFileErrorSignal(cons, ctx.mayUseInstances,
+						ctx.pathMayTakeStream);
 				LispVal registered = registeredOpenLeaf(cons, checked, ctx);
 				if (registered != null) {
 					// Already the stream VALUE (%file-stream-register answers it).
@@ -3144,7 +3145,7 @@ final class JvmExprCompiler {
 	// pathname reader can both exist.
 	private static boolean recordsStreamPaths(JvmLispCompiler.Ctx ctx) {
 		return ctx.usesStreamValues && ctx.mayUseInstances
-				&& LispMacroExpander.recordsStreamPaths(ctx.functions::containsKey);
+				&& LispMacroExpander.recordsStreamPaths(ctx.functions::containsKey, ctx.pathMayTakeStream);
 	}
 
 	private static void wrapStreamValue(JvmLispCompiler.Ctx ctx, String className, String kind) {

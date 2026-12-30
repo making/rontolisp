@@ -15740,6 +15740,16 @@ cases:
       (let ((s (io-open "ioboth.txt" :direction :probe)))
         (print (list (and s t) (open-stream-p s))))
       (print (io-open "ioboth-gone.txt" :direction :probe))
+      ;; A file stream is a pathname designator: open of it reopens the file it names,
+      ;; directly and as a form built at run time.
+      (let ((in (open (concatenate 'string "ioboth" ".txt") :direction :input)))
+        (let ((again (open in)))
+          (print (read-line again))
+          (close again))
+        (let ((opened (eval (list 'open in))))
+          (print (read-line opened))
+          (close opened))
+        (close in))
     expected: |
       4
       "wxyzefghij"
@@ -15754,6 +15764,8 @@ cases:
       :FILE-ERROR
       (T NIL)
       NIL
+      "Rbc"
+      "Rbc"
 
   - name: stream-operators-clear-input-and-friends
     sbcl: 'deviation: t counts as a stream (functions/streamp.md, interactive-stream-p.md)'
@@ -26158,6 +26170,10 @@ cases:
       (print (handler-case (funcall (compile nil (read-from-string "(lambda () (dolist (x cocn-unbound-list) x))")))
                (undefined-function () :undefined)
                (unbound-variable () :unbound)))
+      ;; A literal text a keyword or an escape keeps from being held reads its names too,
+      ;; and its malformed forms are judged as held text's are.
+      (print (handler-case (funcall (compile nil (read-from-string "(lambda () (pop 5))" nil nil :start 0)))
+               (program-error (c) (princ-to-string c))))
     expected: |
       (#\a #\b #\C #\D (#\x #\y #\Z))
       (:TYPE-ERROR "ab")
@@ -26187,6 +26203,7 @@ cases:
       :ERROR
       1
       :UNBOUND
+      "setf expects a symbol or accessor form as place"
   - name: compile-definition-time-method-construction
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -43030,6 +43047,17 @@ cases:
                (let ((c (gensym)) (v (gensym)))
                  (values (list c) (list `(last ,x)) (list v) `(setf (car ,c) ,v) `(car ,c)))))
       (print (eval '(let ((l (list 1 2 3))) (list (setf (em-last l) 9 (em-second l) 8) l))))
+      ;; An updating macro reads and stores a place an eval'd define-setf-expander defines
+      ;; through the expander's access and store forms, whatever names a function.
+      (print (eval '(let ((l (list 1 2 3))) (list (incf (em-last l)) l))))
+      (print (eval '(let ((l (list 1 2 3))) (list (decf (em-last l) 4) l))))
+      (print (eval '(let ((l (list 1 2 3))) (list (push 0 (em-last l)) l))))
+      (print (eval '(let ((l (list 1 (list 2 3)))) (list (pop (em-last l)) l))))
+      (print (eval '(let* ((p (list :a 1 :b 2)) (l (list 1 p))) (list (remf (em-last l) :a) l))))
+      (eval '(define-modify-macro em-append (y) (lambda (x y) (append x (list y)))))
+      (print (eval '(let ((l (list 1 (list 2 3)))) (list (em-append (em-last l) 9) l))))
+      (print (eval '(let ((l (list 1 (list 2 3)))) (list (rotatef (first l) (em-last l)) l))))
+      (print (eval '(let ((l (list 1 (list 2 3)))) (list (shiftf (first l) (em-last l) '(8)) l))))
       ;; The places setf stores in through other places, and the ones a structure, a class and
       ;; a (setf name) function of any origin define.
       (defstruct em-point x (y 2 :read-only t))
@@ -43198,6 +43226,14 @@ cases:
       (1 6 3)
       (1 4 2 3)
       (8 (1 8 9))
+      (4 (1 2 4))
+      (-1 (1 2 -1))
+      ((0 . 3) (1 2 (0 . 3)))
+      (2 (1 (3)))
+      (T (1 (:B 2)))
+      ((2 3 9) (1 (2 3 9)))
+      (NIL ((2 3) 1))
+      (1 ((2 3) (8)))
       (((5 6) 5 2 (6 2)) (12 12 48 #(0 48)) ((1 A B 4) ("yzcd" "wxab")))
       ((6 6 7 1) (6 6 (1 2 7)))
       (8 9 (0 9) 0 5 (0 9))
@@ -45091,6 +45127,19 @@ standalone:
       "101"
       :EOF
       (INTEGER 2)
+  - name: eval-runs-what-a-quoted-reader-or-a-string-named-eval-reads
+    source: |
+      ;; Standalone: the program reads text at run time only through a reader inside quoted
+      ;; data or beside eval built from a string, so its forms name the operators they use.
+      (print (eval '(eval (read-from-string "(typep 1 'integer)"))))
+      (defparameter *er-form* "(list (typep 1 'integer) (coerce 1 'float) (sqrt 4))")
+      (print (eval '(eval (read-from-string *er-form*))))
+      (let ((er-text "(list (subtypep 'integer 'number) (format nil \"~a\" 1))"))
+        (print (funcall (intern "EVAL") (read-from-string er-text))))
+    expected: |
+      T
+      (T 1.0 2.0)
+      (T "1")
   - name: eval-names-what-the-text-the-program-holds-spells
     source: |
       ;; Standalone: every text and name is the program's own, so it names what they spell.

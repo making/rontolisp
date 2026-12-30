@@ -302,8 +302,13 @@ public final class EvalReferences {
 		List<LispVal> userForms = new ArrayList<>();
 		scan(program, user, library, userForms);
 		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
-		boolean readForms = readForms(user, spelledByUser, program);
 		Set<String> stringNamed = stringNamed(user, spelledByUser);
+		if (stringNamed.contains(LispNames.EVAL)) {
+			// A string the program's symbol builder spells as EVAL builds the function
+			// that evaluates what a form of the reader carries.
+			user.evaluates = true;
+		}
+		boolean readForms = readForms(user, spelledByUser, program);
 		if (!readForms && !runsForms(user, library) && stringNamed.isEmpty()) {
 			return program;
 		}
@@ -419,8 +424,12 @@ public final class EvalReferences {
 			List<LispVal> userForms = new ArrayList<>();
 			scan(program, user, library, userForms);
 			SymbolCensus spelledByUser = SymbolCensus.of(userForms);
+			Set<String> stringNamed = stringNamed(user, spelledByUser);
+			if (stringNamed.contains(LispNames.EVAL)) {
+				user.evaluates = true;
+			}
 			boolean readForms = readForms(user, spelledByUser, program);
-			if (readForms || runsForms(user, library) || !stringNamed(user, spelledByUser).isEmpty()) {
+			if (readForms || runsForms(user, library) || !stringNamed.isEmpty()) {
 				macroRows(macros, readForms, userForms, user, rows);
 			}
 		}
@@ -1008,7 +1017,16 @@ public final class EvalReferences {
 					this.reads = this.reads || name != null && READERS.contains(name);
 					if (LispNames.READ_FROM_STRING.equals(name) && cons.cdr() instanceof LispCons argument
 							&& argument.car() instanceof LispString unseen) {
-						FunctionDesignators.namesRead(unseen.value()).forEach(this::nameIn);
+						if (heldText(cons) != null) {
+							FunctionDesignators.namesRead(unseen.value()).forEach(this::nameIn);
+						}
+						else {
+							// Not held text (a keyword after the text, or an escape in
+							// it): its tokens are held and its forms judged as held
+							// text's
+							// are.
+							holdTokens(unseen.value());
+						}
 					}
 					this.namesLoad = this.namesLoad || LispNames.LOAD.equals(name);
 					this.loads = this.loads || this.namesLoad;
@@ -1416,6 +1434,11 @@ public final class EvalReferences {
 		private void list(LispCons list, boolean anywhere) {
 			if (list.car() instanceof LispSymbol head && list.cdr() instanceof LispCons rest) {
 				String name = standardName(head);
+				if (name != null && READERS.contains(name)) {
+					// A reader handed to a form evaluated at run time reads text the
+					// compile does not see (EvalReferences for quoted data).
+					this.reads = true;
+				}
 				if (LispNames.QUOTE.equals(name)) {
 					// 'f in a form is the function its funcall or mapcar is handed.
 					datum(rest.car());

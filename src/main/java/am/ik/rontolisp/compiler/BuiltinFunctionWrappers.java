@@ -3297,6 +3297,37 @@ public final class BuiltinFunctionWrappers {
 		return wrappers.stream().map(BuiltinFunctionWrappers::withPathnameCheck).toList();
 	}
 
+	/**
+	 * The wrappers with the first parameter of each {@link #PATH_TAKING} operator bound
+	 * to the namestring it designates when it is a file stream
+	 * ({@link LispMacroExpander#unwrappingStreamPath}): a file stream is a pathname
+	 * designator, so a computed {@code open}, {@code load} or {@code file-write-date} of
+	 * one reads the file the stream names. Applied where stream values can exist, ahead
+	 * of {@link #withPathnameChecks} (the stream passes that check).
+	 * @param wrappers the wrapper forms
+	 * @return the forms, those operators' unwrapping a stream
+	 */
+	public static List<LispVal> withStreamPathUnwrap(List<LispVal> wrappers) {
+		return wrappers.stream().map(BuiltinFunctionWrappers::withStreamPathUnwrap).toList();
+	}
+
+	// (setq name (lambda (path ...) body)) -> (setq name (lambda (path ...) (let ((path
+	// <unwrapped>)) body)))
+	private static LispVal withStreamPathUnwrap(LispVal wrapper) {
+		if (!(wrapper instanceof LispCons setq) || !(setq.toList().get(1) instanceof LispSymbol name)
+				|| !PATH_TAKING.contains(name.name())) {
+			return wrapper;
+		}
+		List<LispVal> lambda = new ArrayList<>(((LispCons) setq.toList().get(2)).toList());
+		LispSymbol path = (LispSymbol) ((LispCons) lambda.get(1)).car();
+		int last = lambda.size() - 1;
+		LispVal rebind = listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of(listToCons(List.of(path, LispMacroExpander.unwrappingStreamPath(path))))),
+				lambda.get(last)));
+		lambda.set(last, rebind);
+		return listToCons(List.of(setq.car(), name, listToCons(lambda)));
+	}
+
 	// (setq name (lambda (path ...) body)), whose body becomes the check's.
 	private static LispVal withPathnameCheck(LispVal wrapper) {
 		if (!(wrapper instanceof LispCons setq) || !(setq.toList().get(1) instanceof LispSymbol name)

@@ -26,17 +26,32 @@ The other chapters: `.todo/715`, "The compile paths" (2026-12-25).
 
 ## Left (no ANSI test)
 
-| shape | where |
-|---|---|
-| `adjust-array` of a packed vector: CL answers a fresh array of the same element type (SBCL: new slots zero); the interpreter and the JVM refuse it (`not applicable to a packed ... array`), wasm traps (`WasmLispCompilerIntegrationTest#compileAdjustArrayTrapsOnAPackedFloatArray`). `expandAdjustArray` writes the whole copy at each site; a prelude function over `%array-alike` behind one representation test per site would do. The Workers' own sources (`examples/cloudflare-workers`) spell no `adjust-array` (2026-12-24); the systems they splice were not searched, so build the two clack Workers before and after | all four |
-| an eval'd `(incf (lst x))` or another updating macro of a place an eval'd `define-setf-expander` defined calls `lst` to read it, not the access form, so an accessor that names no function is undefined (documented); compiled code reads through the access form. The rows would build on the expander's five values instead of `%eval-once-place` | both |
-| `(eval (list 'open stream))` of a file stream -- and a direct `(open stream)` too (re-measured 2026-12-30): a `type-error` on the JVM, a trap on wasm; the interpreter and SBCL open the file the stream names | both |
-| what the rule of `EvalReferences` does not count: a reader inside quoted data (`(eval '(eval (read-from-string s)))`), and `eval` reached by a string beside a reader (`(funcall (intern "EVAL") (read))`; counting the string "EVAL" would make a reader of anything of every program that prints it). Such a program names only what its data spells | both |
-| a malformed form in text a string literal holds, in a program that reads no other: only its names are read, so it is not judged (`.kb/eval-runtime.md`, "Argument counts") | both |
+Four of the five rows are fixed on `todo/n66` (2026-12-30):
+`open` of a file stream reopens the file it names (directly and eval'd); an eval'd updating macro of a
+place an eval'd `define-setf-expander` defines reads/stores through the expander's five values; a
+reader in quoted data and `eval` named by a string beside a reader count for `EvalReferences`;
+non-held literal `read-from-string` text holds its tokens and is judged. 4 backends verified
+(interpreter, JVM, wasm P1, component); `WasmTreeShakerCorpusTest` and
+`JvmDeadMethodEliminationCorpusTest` green.
 
-Every backend answers alike and SBCL differently (2026-12-27): `((lambda (&key #1=#:foo) #1#) :foo 12)` refuses `:foo`;
-`(let ((x 1 2)) x)` and `(lambda (x x) 1)` are taken; `(return-from nowhere 1)` and `(tagbody (go nowhere))` under `eval`
-are a `simple-error`, `(5 6)` a `type-error`, each a `program-error` there.
+Size 2026-12-30 (raw / `gzip -9 -n`): byte-identical to 4c8c8f0222 (`hello-clack` 148,096 / 81,707,
+`hello-ningle` 532,964 / 266,870, `httpbin` 72,405 / 37,502, `spring-di` 1,030,600 / 622,517) and,
+after merging 1870c4b393, byte-identical to a build of 1870c4b393 (`hello-clack` 146,876 / 81,728,
+`hello-ningle` 495,753 / 250,427, `httpbin` and `spring-di` the same). The `open` stream-path
+changes are gated on `LispMacroExpander.pathMayTakeStream`, scanned on the program's own source forms
+before the bundled libraries are spliced (so java.lisp's `%java-file-open` is not a program's
+`open`), and the stream unwrap in the open lowering and wrappers shares that gate; see
+`.kb/pathnames.md`.
+
+**Left open: `adjust-array` of a packed array.** The packed `adjust-array` support of the first pass
+was reverted: it is gated on `adjustsPackedArray` (packed arrays exist and the program names
+`adjust-array`), and hello-ningle's cl-ppcre names `adjust-array` on general/character arrays, so
+`hello-ningle` grew 532,964 / 266,870 -> 533,049 / 266,959 (+85 / +89) and was not byte-identical.
+A symbol-presence gate cannot separate cl-ppcre's `MAYBE-ACCUMULATE` / `GATHER-STRINGS` calls (their
+first arguments are a CLOS slot and a `let*` variable); separating them needs a flow predicate for
+"a packed array can reach `adjust-array`" or one runtime helper per program. Packed arrays still
+refuse `adjust-array` as before (interpreter and JVM signal, wasm traps; `.kb/adjustable-arrays.md`).
+Not run: native rebuild + `CiSpecE2eTest` native leg (ci-spec.yaml changed), `DocExamplesTest`.
 
 ## Documented or decided
 
