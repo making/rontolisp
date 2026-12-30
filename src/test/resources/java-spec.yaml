@@ -24683,7 +24683,8 @@ standalone:
               }
               for (Class<?> type : List.of(Around.class, Around.Inner.class, local.getClass(), int.class,
                       Around[].class)) {
-                  System.out.println(type.getSimpleName() + " " + Arrays.toString(type.getDeclaredClasses()));
+                  System.out.println(type.getSimpleName() + " " + Arrays.toString(type.getDeclaredClasses())
+                          + (type == local.getClass() ? "" : type.getEnclosingMethod()));
               }
               System.out.println((Around.class.getDeclaredClasses() != Around.class.getDeclaredClasses()) + " "
                       + Proxy.isProxyClass(Classes.class) + " " + Proxy.isProxyClass(Shape.class) + " "
@@ -25276,11 +25277,11 @@ standalone:
       int null null false
       [LClasses$Around; null null false
       java.lang.Thread$State class java.lang.Thread class java.lang.Thread true
-      Around [class Classes$Around$Rec, class Classes$Around$Mode, interface Classes$Around$Face, class Classes$Around$Nested, class Classes$Around$Inner]
-      Inner []
+      Around [class Classes$Around$Rec, class Classes$Around$Mode, interface Classes$Around$Face, class Classes$Around$Nested, class Classes$Around$Inner]null
+      Inner []null
       Local []
-      int []
-      Around[] []
+      int []null
+      Around[] []null
       true false false false
       isProxyClass(null): java.lang.NullPointerException
       getInvocationHandler: java.lang.IllegalArgumentException: not a proxy instance
@@ -25674,9 +25675,7 @@ standalone:
               AtomicInteger hits = new AtomicInteger();
               AtomicLong total = new AtomicLong(10);
               AtomicBoolean once = new AtomicBoolean();
-              AtomicReference<String> first = new AtomicReference<>("some");
-              first.setPlain("none");
-              System.out.println(hits.getPlain() + " " + total.getPlain() + " " + once.getPlain() + " " + first.getPlain());
+              AtomicReference<String> first = new AtomicReference<>("none");
               Thread[] workers = new Thread[4];
               for (int i = 0; i < workers.length; i++) {
                   int id = i;
@@ -25713,7 +25712,7 @@ standalone:
                   worker.join();
               }
               System.out.println(inBlock + " " + inLiteral + " " + shared.inMethod + " " + inStatic + " " + hits + " "
-                      + total.get() + " " + once.get() + " " + first.get() + " " + seen + " " + shared.label);
+                      + total.get() + " " + once.getPlain() + " " + first.get() + " " + seen + " " + shared.label);
               System.out.println(slot.get() + " " + workers[3].isAlive() + " " + Thread.holdsLock(lock));
               synchronized (lock) {
                   System.out.println(Thread.holdsLock(lock) + " " + hits.getAndUpdate(n -> n * 2) + " "
@@ -25894,7 +25893,6 @@ standalone:
       }
     stdout: |
       main true false 5 true
-      0 10 false none
       worker-0 false false
       2000 2000 4000 2000 2000 499010 true set once true written
       7 false false

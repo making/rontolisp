@@ -14,3 +14,4 @@ extensions are the files of the `java-spec.yaml` case
 - `tls/Ssl.java`: what `SSLContext.getInstance`, `SSLParameters` and the client builder's
   `sslContext` and `sslParameters` say of `null` and of a protocol there is none of, and what
   `SSLParameters` copies.
+- `enclosing-method/Enclosing.java`: which classes `Class.getEnclosingMethod` tells `null` of.

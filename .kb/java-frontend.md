@@ -5364,7 +5364,10 @@ its packages). On the command line the user puts them there.
   `put` (Spring's subclass overrides it), `ProxySelector`, `SourceVersion`, the types of
   `javax.xml.transform` a field or a signature names, a class literal of an absent class kept as
   the cause of what its use throws, `AtomicBoolean.getPlain`, `HttpClient.Builder.sslContext` (a
-  method reference naming it is evaluated though no context is ever given).
+  method reference naming it is evaluated though no context is ever given),
+  `Class.getEnclosingMethod` (Jackson asks it of a top-level record a body is read into: `null`;
+  of a local or an anonymous class, whose method the subset does not know, it is refused where it
+  runs).
 - **json-smart's writers override `<E extends T> void write(E, ..)` of `Writer<T>`**: such a
   parameter's erasure is the one of the type the class gives `T` (`JavaLowering.erased`), in the
   method implemented as in the call.

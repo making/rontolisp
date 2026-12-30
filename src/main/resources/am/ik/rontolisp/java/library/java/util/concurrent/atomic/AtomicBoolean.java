@@ -35,10 +35,6 @@ public class AtomicBoolean implements Serializable {
         return get();
     }
 
-    public final void setPlain(boolean newValue) {
-        set(newValue);
-    }
-
     public final synchronized boolean getAndSet(boolean newValue) {
         boolean previous = this.value;
         this.value = newValue;
