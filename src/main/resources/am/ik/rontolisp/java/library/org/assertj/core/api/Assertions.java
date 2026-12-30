@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.assertj.core.data.MapEntry;
@@ -36,6 +37,18 @@ public class Assertions implements InstanceOfAssertFactories {
 
     public static AbstractStringAssert<?> assertThat(String actual) {
         return new StringAssert(actual);
+    }
+
+    public static AbstractCharSequenceAssert<?, ? extends CharSequence> assertThat(CharSequence actual) {
+        return new CharSequenceAssert(actual);
+    }
+
+    public static AbstractCharSequenceAssert<?, ? extends CharSequence> assertThat(StringBuilder actual) {
+        return new CharSequenceAssert(actual);
+    }
+
+    public static AbstractCharSequenceAssert<?, ? extends CharSequence> assertThat(StringBuffer actual) {
+        return new CharSequenceAssert(actual);
     }
 
     public static AbstractBooleanAssert<?> assertThat(boolean actual) {
@@ -112,6 +125,11 @@ public class Assertions implements InstanceOfAssertFactories {
 
     public static <ELEMENT> ListAssert<ELEMENT> assertThat(List<? extends ELEMENT> actual) {
         return new ListAssert<>(actual);
+    }
+
+    // The elements a stream has left, as a list.
+    public static <ELEMENT> ListAssert<ELEMENT> assertThat(Stream<? extends ELEMENT> actual) {
+        return new ListAssert<>(actual == null ? null : actual.toList());
     }
 
     public static <K, V> MapAssert<K, V> assertThat(Map<K, V> actual) {

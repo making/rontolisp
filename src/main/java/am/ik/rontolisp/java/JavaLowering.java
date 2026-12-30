@@ -919,6 +919,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	private @Nullable Session session;
 
 	/**
+	 * Whether the program is lowered again against its own AssertJ where the library's
+	 * part of it does not suffice.
+	 */
+	private boolean falls;
+
+	/**
 	 * Lowers a program, a session's buffer when {@code session} is given: then no
 	 * {@code main} is looked for, every class is initialized at its first use, and only
 	 * the classes the buffer declares or never initialized are set up.
@@ -986,6 +992,44 @@ final class JavaLowering implements JavaEmitter.Context {
 			@Nullable Session session, boolean loaded, java.util.function.@Nullable Consumer<String> warnings,
 			boolean suspended, java.util.function.@Nullable Consumer<JavaResumable.Census> counted,
 			JavaBoundary boundary, @Nullable String tests, List<String> testFiles) {
+		// a run of tests has the library's part of AssertJ while it suffices (the whole
+		// is slow to compile), else the program's own
+		boolean ownAssertj = files.ownAssertj();
+		boolean falls = tests != null && !ownAssertj && files.library(ASSERTJ) != null;
+		try {
+			return lowered(tree, source, file, files, session, loaded, warnings, suspended, counted, boundary, tests,
+					testFiles, ownAssertj, falls);
+		}
+		catch (LispReadException ex) {
+			if (!falls || !JavaClasses.ownAssertjAnswers(ex)) {
+				throw ex;
+			}
+			if (warnings != null) {
+				warnings
+					.accept("note: the subset's part of AssertJ does not suffice, so the run reads the program's own "
+							+ "(at once with --assertj-from-source-path): "
+							+ String.valueOf(ex.getMessage()).replace(JavaClasses.OWN_ASSERTJ_ANSWERS, "") + "\n");
+			}
+			return lowered(tree, source, file, files, session, loaded, warnings, suspended, counted, boundary, tests,
+					testFiles, true, false);
+		}
+	}
+
+	/** Where AssertJ's sources are known to be on the source path. */
+	private static final String ASSERTJ = "org/assertj/core/api/Assertions.java";
+
+	/**
+	 * The lowering against the library's part of AssertJ or the program's own.
+	 * @param ownAssertj whether {@code org.assertj.core} is read from the source path
+	 * @param falls whether a refusal of what the library's part lacks has the program
+	 * lowered again against its own: a library's statement naming such a member, which
+	 * would throw where it runs, is then refused too where the program's own code calls
+	 * the method it is in
+	 */
+	private static Lowered lowered(CompilationUnit tree, String source, @Nullable String file, JavaFiles files,
+			@Nullable Session session, boolean loaded, java.util.function.@Nullable Consumer<String> warnings,
+			boolean suspended, java.util.function.@Nullable Consumer<JavaResumable.Census> counted,
+			JavaBoundary boundary, @Nullable String tests, List<String> testFiles, boolean ownAssertj, boolean falls) {
 		Source program = new Source(file, source, JavaClass.Origin.PROGRAM);
 		if (tree.classes().isEmpty()) {
 			throw JavaClasses.error(program, 0, "the file declares no class");
@@ -1019,7 +1063,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		long totalWalks = 0;
 		int totalArms = 0;
 		while (true) {
-			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
+			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, ownAssertj,
+					JavaTypes::new);
 			if (first && session == null) {
 				base = classes.foreseesAnnotations();
 			}
@@ -1079,6 +1124,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				lowering.loaded = loaded;
 				lowering.suspended = suspended;
 				lowering.counted = counted;
+				lowering.falls = falls;
 				List<LispVal> forms;
 				classes.wit.startPass();
 				try {
@@ -2879,6 +2925,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			at = missing.location();
 		}
 		else {
+			return null;
+		}
+		if (this.falls && directlyReached() && JavaClasses.ownAssertjAnswers(why)) {
 			return null;
 		}
 		String file = this.unit.source().file();
@@ -8300,13 +8349,25 @@ final class JavaLowering implements JavaEmitter.Context {
 		throw error(pos, method.signature() + " has protected access in " + method.owner.simpleName());
 	}
 
+	/**
+	 * The classes a member may be of by its simple name: those the static imports on
+	 * demand name, and the ones around.
+	 */
+	private List<JavaClass> scopes() {
+		List<JavaClass> scopes = new ArrayList<>(this.unit.staticOnDemand());
+		for (JavaClass around = this.currentClass; around != null; around = around.outer) {
+			scopes.add(around);
+		}
+		return scopes;
+	}
+
 	/** A simple name read as a value. */
 	private Typed read(Name written) {
 		String name = written.identifier();
 		int pos = written.pos();
 		Named variable = variable(name, pos, false);
 		return switch (variable) {
-			case null -> throw this.classes.unknown(name, pos, this.unit);
+			case null -> throw this.classes.unknown(name, pos, this.unit, scopes());
 			case LocalRef found -> {
 				this.facts.variables.put(written, found.local().key);
 				yield new Typed(found.local().symbol(), found.local().type(), found.local().constant);
@@ -9912,8 +9973,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			Field field = field(named, select.name());
 			if (field == null) {
 				throw named.intrinsic || isLibrary(named)
-						? JavaClasses.missingField(this.unit.source(), select.pos(),
-								named.simpleName() + "." + select.name())
+						? JavaClasses.missingField(this.unit.source(), select.pos(), select.name(), named)
 						: error(select.pos(),
 								"cannot find symbol: variable " + select.name() + " in class " + named.simpleName());
 			}
@@ -10016,8 +10076,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				if (field == null) {
 					throw type.declaration().intrinsic || isLibrary(type.declaration())
-							? JavaClasses.missingField(this.unit.source(), select.pos(),
-									type.declaration().simpleName() + "." + select.name())
+							? JavaClasses.missingField(this.unit.source(), select.pos(), select.name(),
+									type.declaration())
 							: error(select.pos(), "cannot find symbol: variable " + select.name() + " in class "
 									+ type.declaration().simpleName());
 				}
@@ -13062,6 +13122,12 @@ final class JavaLowering implements JavaEmitter.Context {
 						above.name.substring(above.name.lastIndexOf('.') + 1).replace('$', '.') + "." + name + "("
 								+ given + ")",
 						null);
+			}
+			JavaClass own = isConstructor ? null : this.classes
+				.ownDeclares(candidates.isEmpty() && in == this.currentClass ? scopes() : List.of(in), name);
+			if (own != null) {
+				throw JavaClasses.missingMember(this.unit.source(), pos,
+						own.simpleName() + "." + name + "(" + given + ")", own);
 			}
 			if (candidates.isEmpty()) {
 				throw error(pos, "cannot find symbol: " + what + "(" + given + ")");
@@ -22999,7 +23065,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			text.append(text.isEmpty() ? "" : ";")
 				.append(member.modifiers() | (isAbstract ? CONSTRUCTOR_ABSTRACT : 0))
-				.append(implementation == null ? "l" : held ? "" : "a")
+				.append(held ? "" : "a")
 				.append(use)
 				.append(' ')
 				.append(jdkPlaces(member.parameters(), true, reached, made, inits, forms))
@@ -23198,8 +23264,6 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int CONSTRUCTOR_INNER = 1 << 24;
 
 	private static final int MEMBER_JDK = 1 << 26;
-
-	private static final int MEMBER_LACKING = 1 << 27;
 
 	private static final int MEMBER_ABSENT = 1 << 28;
 
@@ -23920,13 +23984,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The flags of a method of a class of the JDK as the library reads them
 	 * ({@code AccessibleObject.flags}): its modifiers, then a letter for each of the
-	 * lowering's bits -- {@code d} an interface's default, {@code l} the library lacks
-	 * it, {@code a} the program does not hold it ({@link #inProgram}). Its class's bits
-	 * are the table's ({@link #jdkFlags(JavaJdkMembers.Type)}).
+	 * lowering's bits -- {@code d} an interface's default, {@code a} the program does not
+	 * hold it ({@link #inProgram}), the library may lack it --. Its class's bits are the
+	 * table's ({@link #jdkFlags(JavaJdkMembers.Type)}).
 	 */
 	private String jdkFlags(JavaClass declaration, JavaJdkMembers.Member member, @Nullable Method implementation) {
 		return member.modifiers() + (member.isDefault() ? "d" : "")
-				+ (implementation == null ? "l" : inProgram(declaration, implementation) ? "" : "a");
+				+ (implementation != null && inProgram(declaration, implementation) ? "" : "a");
 	}
 
 	/**
@@ -24243,7 +24307,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		StringBuilder text = new StringBuilder();
 		for (JavaJdkMembers.Member member : row.fields) {
 			Field implementation = jdkField(declaration, member);
-			String flags = member.modifiers() + (implementation == null ? "l" : readable(implementation) ? "" : "a");
+			String flags = member.modifiers() + (implementation != null && readable(implementation) ? "" : "a");
 			text.append(text.isEmpty() ? "" : ";")
 				.append(member.name())
 				.append(' ')
@@ -24351,7 +24415,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			maker = jdkMaker(declaration, member, Objects.requireNonNull(implementation));
 		}
 		int flags = member.modifiers() | jdkFlags(row) | (isAbstract ? CONSTRUCTOR_ABSTRACT : 0)
-				| (implementation == null ? MEMBER_LACKING : held ? 0 : MEMBER_ABSENT);
+				| (held ? 0 : MEMBER_ABSENT);
 		return library(CONSTRUCTOR, "found", List.of(object, integer(member.index()), vector(types), vector(thrown),
 				integer(flags), string(""), string(row.module), maker));
 	}

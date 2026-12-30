@@ -520,7 +520,8 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `javaSourcePath` | | | `--java-source-path`: directories and sources jars searched before the dependencies' sources jars |
 | `systemPath` | | | `--system-path`: more directories a Lisp test's systems are found in |
 | `dists` | | | `--dist`: the dists `ql:quickload` may download from |
-| `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: the Java tests' AssertJ from the sources jar of the project's dependency instead of the subset's part of it ([Testing a Java program](../java/testing.md)) |
+| `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: the Java tests' AssertJ from the sources jar of the project's dependency at once, not first the subset's part of it ([Testing a Java program](../java/testing.md)) |
+| `optimize` | `rontolisp.testOptimize` | `off` | [`--optimize`](wasm.md#optimize-tree-shaking) of a compiled backend's artifact, which is run once: `off` compiles it soonest; `default` or `size` as the program is compiled |
 | `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/test/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>` |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |
 | `skipTests` | `skipTests` | `false` | Skips the goal, as it skips surefire |

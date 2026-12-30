@@ -333,8 +333,8 @@ public final class Method extends Executable {
         }
         // a member of a class of the JDK nothing of which is in the compiled program: no
         // function to ask of the object
-        if ((found.flags & (LACKING | ABSENT)) != 0) {
-            throw new UnsupportedOperationException(missing(found.flags, "invoke",
+        if ((found.flags & ABSENT) != 0) {
+            throw new UnsupportedOperationException(missing("invoke",
                     method.declaring.getName() + "." + method.name + "(" + names(found.parameterTypes) + ")"));
         }
         if (!isStatic && !test0(found.invoker, obj)) {
@@ -371,8 +371,8 @@ public final class Method extends Executable {
     // throws is thrown as it is
     static Object handled(Method method, Object obj, Object[] args) throws Throwable {
         Found found = method.known("invoke(..)");
-        if ((found.flags & (LACKING | ABSENT)) != 0) {
-            throw new UnsupportedOperationException(missing(found.flags, "invoke",
+        if ((found.flags & ABSENT) != 0) {
+            throw new UnsupportedOperationException(missing("invoke",
                     method.declaring.getName() + "." + method.name + "(" + names(found.parameterTypes) + ")"));
         }
         if (found.invoker == null) {

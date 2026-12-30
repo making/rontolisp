@@ -53,7 +53,9 @@ bodies are the emitters' `MethodCode` records, with their line tables), and
 - **The scan** (`JvmClassSplitter.Scan`) reads every body's entries once: the own-call
   graph (`OwnCallGraph`) answers `unresolvedSelfMethods` (the gate check, on every build) and
   the shake (every `--optimize` level but `off`), and each method's closure of master entries
-  is what placement counts.
+  is what placement counts: a list of indexes, not a `BitSet` over the master pool (a Spring
+  Boot application's tests, 74 MB of classes: 17.4 GB at the peak, 4.9 GB as lists, the
+  classes byte-identical, 2026-12-31).
 - **Each class is built with a pool of its own** (`ClassFile.build`, a fresh
   `ConstantPoolBuilder`), holding exactly the entries its members reference in write order --
   so `--optimize=off` output is compacted too. `CodeReplay` plays every body's records into

@@ -89,14 +89,17 @@ $ rontolisp test --java-source-path src/main/java src/test/java/shop/CartTest.ja
 error: src/test/java/shop/CartTest.java:12:5: the class org.junit.jupiter.api.Test is not on the source path: JUnit Jupiter is a dependency of the program, compiled from its sources (--java-source-dep org.junit.jupiter:junit-jupiter-params:VERSION)
 ```
 
-AssertJ は、ソース jar がソースパスにあっても（Maven プロジェクトではテスト依存がそこに
-置かれます）ソースパスからは読みません。サブセットがその一部を、同じ名前で自前で持っています
-（[AssertJ のうちあるもの](#what-there-is-of-assertj)）。
+サブセットは AssertJ の一部を、同じ名前で自前で持っています
+（[AssertJ のうちあるもの](#what-there-is-of-assertj)）。AssertJ のソース jar がソースパスに
+あっても（Maven プロジェクトではテスト依存がそこに置かれます）、テストの実行にはこの一部を
+使います。テストがそこにないものを使うときは、代わりにプロジェクト自身の AssertJ をその jar から
+JUnit Jupiter と同じように読み、opentest4j も一緒に読みます。何が足りなかったかは注記で
+知らせます。jar がなければ、足りないものを拒否します。
 
-`--assertj-from-source-path` を付けると、代わりにプロジェクト自身の AssertJ を JUnit Jupiter と
-同じくソースパスから読み、opentest4j も一緒に読みます。検査はすべて AssertJ のもので、文言も、
-失敗が投げるクラスも AssertJ のものです。その分、実行は数倍大きく、コンパイルも数倍遅くなります
-（10 個の検査で、`.wasm` は 0.33 MB に対して 3.0 MB、コンパイルは 8 秒に対して 43 秒）。
+プロジェクト自身の AssertJ を読むと、検査はすべて AssertJ のもので、文言も、失敗が投げるクラスも
+AssertJ のものです。その分、実行は数倍大きく、コンパイルも数倍遅くなります（10 個の検査で、
+`.wasm` は 0.33 MB に対して 3.0 MB、コンパイルは 8 秒に対して 43 秒）。
+`--assertj-from-source-path` を付けると、最初からプロジェクト自身の AssertJ を読みます。
 
 ```bash
 rontolisp test --assertj-from-source-path --java-source-path src/main/java \
@@ -267,12 +270,19 @@ Spring Boot アプリケーションのテストは、書かれたまま実行�
 | テスト | |
 | --- | --- |
 | `@SpringBootTest(webEnvironment = RANDOM_PORT)` | `RestTestClient` (`@AutoConfigureRestTestClient`) か `TestRestTemplate` でサーバーにリクエストを送ります。WebAssembly ではプログラムの中で届けます ([上](#on-the-four-backends)) |
-| `@SpringBootTest` (モック環境) | `MockMvc` (`@AutoConfigureMockMvc`) と `RestTestClient` を使えます。`jsonPath` や `content().json(..)` による検証もできます |
+| `@SpringBootTest` (モック環境) | `MockMvc` (`@AutoConfigureMockMvc`)、`MockMvcTester`、`RestTestClient` を使えます。`jsonPath` や `content().json(..)` による検証もできます |
 | `@SpringBootTest(webEnvironment = NONE)` | Bean を直接呼び出します |
 | `@WebMvcTest` | コントローラだけのコンテキストです。使えるものはモック環境と同じです |
+| `@JsonTest`、`@RestClientTest` | `JacksonTester` と、クライアントがリクエストを送るサーバーの代わりの `MockRestServiceServer` を使えます |
+| `@SpringJUnitConfig` | Spring だけのコンテキストです |
 | `@TestBean` | コンテキストの Bean を、テストが作るものに置き換えます |
-| `MockMvcTester` | プロジェクト自身の AssertJ が必要です。`--assertj-from-source-path`、Maven プラグインでは `-Drontolisp.assertjFromSourcePath=true` を指定します |
 | `@MockitoBean`、`@Mock`、Mockito | 名前を挙げて拒否します。Mockito はテストの実行中にモックのクラスを作りますが、コンパイルしたプログラムではクラスを作れません。代わりに、テストで宣言したクラスを `@TestBean` でコンテキストに入れます |
+
+`@Nested` クラス、コンストラクタの `@Autowired`、`@LocalServerPort`、`@TestConfiguration`、
+`@Import`、`@ActiveProfiles`、`@TestPropertySource`、`@DynamicPropertySource`、
+`@DirtiesContext`、`@RecordApplicationEvents`、`OutputCaptureExtension` は JDK と同じように
+動きます。`MockMvcTester` にはサブセットの AssertJ では足りないので、それを使うテストの実行では
+プロジェクト自身の AssertJ を読みます。
 
 コンパイルしたプログラムは、クラスパスをスキャンできず、クラスも作れません。そのため
 コンテキストには、ネイティブイメージのテストと同じく、Spring の AOT エンジンがテストクラスから
@@ -280,12 +290,14 @@ Spring Boot アプリケーションのテストは、書かれたまま実行�
 [`test`](../compiling/maven-plugin.md#junit-jupiter-tests-srctestjava) ゴールは、エンジンを自分で
 実行します。コマンドラインでは、`spring-boot-maven-plugin` の `process-test-aot` でエンジンを
 実行し、`target/test-classes` と生成されたソース (`target/spring-aot/test/sources`) をソースパスの
-先頭に置きます。
+先頭に置きます。`@RecordApplicationEvents` のテストが受け取る `ApplicationEvents` はプロキシで、
+プラグインのゴールはこれを登録しますが、`process-test-aot` は登録しません。その場合は
+プログラムの `RuntimeHintsRegistrar` で登録します。
 
 [`examples/java/spring-boot-test`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-test)
 は、このようなテストを持つプロジェクトです。テストの実行では、Spring もアプリケーションと一緒に
-コンパイルします。インタプリタでは 1、2 分かかります。コンポーネントのコンパイルには約 6 分と
-10 GB のメモリが必要で、できたコンポーネントの実行は数秒です。
+コンパイルします。インタプリタでは 1、2 分かかります。コンポーネントのコンパイルには約 4 分と
+8 GB のメモリが必要で、できたコンポーネントの実行は 30 秒ほどです。
 
 ## AssertJ のうちあるもの
 
@@ -303,10 +315,10 @@ Spring Boot アプリケーションのテストは、書かれたまま実行�
 | 任意の値 | `isEqualTo` (配列どうしは要素で比較)、`isNotEqualTo`、`isNull`、`isNotNull`、`isSameAs`、`isNotSameAs`、`isInstanceOf`、`isNotInstanceOf`、`isExactlyInstanceOf`、`isInstanceOfSatisfying`、`isIn`、`isNotIn` (値の並びか `Iterable`)、`hasToString`、`doesNotHaveToString`、`matches`、`satisfies` (渡した要件をすべて実行し、失敗をまとめて投げます)、`asInstanceOf`、および `as`、`describedAs`、`withFailMessage`、`overridingErrorMessage` |
 | オブジェクト | 関数を取る `extracting` とプロパティかフィールドの名前を取る `extracting` (複数の名前ならリスト)、`hasFieldOrProperty`、`hasFieldOrPropertyWithValue`、`usingRecursiveComparison` (`Map`、`Iterable`、オブジェクトの配列、`Optional` にもあります) とその `isEqualTo`、`isNotEqualTo`、`ignoringFields`、`comparingOnlyFields`、`ignoringActualNullFields`、`ignoringExpectedNullFields`、`ignoringCollectionOrder`、`withStrictTypeChecking` |
 | プログラムの `Comparable` (列挙型を含む) | `isGreaterThan`、`isGreaterThanOrEqualTo`、`isLessThan`、`isLessThanOrEqualTo`、`isBetween`、`isStrictlyBetween`、`isEqualByComparingTo`、`isNotEqualByComparingTo` |
-| `String` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`isBlank`、`isNotBlank`、`hasSize` とその 4 つの比較、`contains`、`doesNotContain`、`containsIgnoringCase`、`containsSubsequence`、`startsWith`、`doesNotStartWith`、`endsWith`、`doesNotEndWith`、`isEqualToIgnoringCase`、`matches`、`doesNotMatch` |
+| `String` とほかの `CharSequence` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`isBlank`、`isNotBlank`、`hasSize` とその 4 つの比較、`contains`、`doesNotContain`、`containsIgnoringCase`、`containsSubsequence`、`startsWith`、`doesNotStartWith`、`endsWith`、`doesNotEndWith`、`isEqualToIgnoringCase`、`matches`、`doesNotMatch` |
 | `int`、`long`、`float`、`double` とそのボックス | `isZero`、`isNotZero`、`isOne`、`isPositive`、`isNegative`、`isNotNegative`、`isNotPositive`、`isGreaterThan`、`isGreaterThanOrEqualTo`、`isLessThan`、`isLessThanOrEqualTo`、`isBetween`、`isStrictlyBetween`、`isEqualByComparingTo`、`isCloseTo`、`isNotCloseTo`。`double` と `float` には許容差を取る `isEqualTo`。`double` には `isNaN`、`isNotNaN` |
 | `char`、`boolean` | `isGreaterThan`、`isLessThan`。`isTrue`、`isFalse` |
-| `Iterable`、`List` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`hasSize` とその 4 つの比較、`contains`、`containsAll`、`doesNotContain`、`containsExactly`、`containsExactlyElementsOf`、`containsExactlyInAnyOrder`、`containsExactlyInAnyOrderElementsOf`、`containsOnly`、`containsSequence`、`containsSubsequence`、`anyMatch`、`allMatch`、`noneMatch`、`allSatisfy`、`anySatisfy`、`extracting` (名前を取るものは要素ごとに `Tuple`)、`map`、述語か名前と値を取る `filteredOn`、`first`、`last`、`element`、`singleElement` |
+| `Iterable`、`List`、`Stream` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`hasSize` とその 4 つの比較、`contains`、`containsAll`、`doesNotContain`、`containsExactly`、`containsExactlyElementsOf`、`containsExactlyInAnyOrder`、`containsExactlyInAnyOrderElementsOf`、`containsOnly`、`containsSequence`、`containsSubsequence`、`anyMatch`、`allMatch`、`noneMatch`、`allSatisfy`、`anySatisfy`、`extracting` (名前を取るものは要素ごとに `Tuple`)、`map`、述語か名前と値を取る `filteredOn`、`first`、`last`、`element`、`singleElement` |
 | オブジェクトの配列と、`byte`、`int`、`long`、`char`、`double` の配列 | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`hasSize`、`contains`、`doesNotContain`、`containsExactly`、`containsExactlyInAnyOrder`。オブジェクトの配列には `containsOnly`、プリミティブ型の配列には `startsWith` |
 | `Map` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`hasSize`、`containsKey`、`containsKeys`、`doesNotContainKey`、`doesNotContainKeys`、`containsValue`、`doesNotContainValue`、`containsEntry`、`doesNotContainEntry`、`contains`、`containsAllEntriesOf`、`containsOnly`、`containsOnlyKeys`、`containsExactly` |
 | `Optional` | `isPresent`、`isNotEmpty`、`isEmpty`、`isNotPresent`、`contains`、`hasValue`、`hasValueSatisfying`、`get` |
@@ -437,8 +449,8 @@ AssertJ との違いは次のとおりです。
 ## ないもの
 
 JUnit のアノテーションのうちテストの実行が扱わないもの、扱うアノテーションの要素のうち読まない
-もの、AssertJ のクラスや検査のうちサブセットにないもの、Mockito は、ファイルをコンパイルする
-ときに名前を挙げて拒否します。黙って飛ばすことはありません。
+もの、AssertJ のクラスや検査のうちサブセットにもソースパスにもないもの、Mockito は、ファイルを
+コンパイルするときに名前を挙げて拒否します。黙って飛ばすことはありません。
 
 ```console
 $ rontolisp test --java-source-dep org.junit.jupiter:junit-jupiter-api:6.0.3 \

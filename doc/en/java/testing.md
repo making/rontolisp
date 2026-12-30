@@ -86,14 +86,17 @@ $ rontolisp test --java-source-path src/main/java src/test/java/shop/CartTest.ja
 error: src/test/java/shop/CartTest.java:12:5: the class org.junit.jupiter.api.Test is not on the source path: JUnit Jupiter is a dependency of the program, compiled from its sources (--java-source-dep org.junit.jupiter:junit-jupiter-params:VERSION)
 ```
 
-AssertJ is not read from the source path, even where its sources jar is there (as a Maven
-project's test dependencies put it): the subset has a part of it of its own, under its names
-([What there is of AssertJ](#what-there-is-of-assertj)).
+The subset has a part of AssertJ of its own, under its names
+([What there is of AssertJ](#what-there-is-of-assertj)), and a run uses it even where
+AssertJ's sources jar is on the source path (as a Maven project's test dependencies put it).
+Where the tests need more than that part, the run reads the project's own AssertJ from the
+jar instead, as JUnit Jupiter is read, and opentest4j with it, and says in a note what was
+missing. With no such jar, what is missing is refused.
 
-`--assertj-from-source-path` reads the project's own AssertJ from the source path instead,
-as JUnit Jupiter is read, and opentest4j with it: every check is AssertJ's, and so is every
-message and the class each failure throws. A run is then several times larger and slower
-to compile (ten checks: a `.wasm` of 3.0 MB against 0.33 MB, a compile of 43 s against 8 s):
+With the project's own AssertJ every check is AssertJ's, and so is every message and the
+class each failure throws. A run is then several times larger and slower to compile (ten
+checks: a `.wasm` of 3.0 MB against 0.33 MB, a compile of 43 s against 8 s).
+`--assertj-from-source-path` reads it at once:
 
 ```bash
 rontolisp test --assertj-from-source-path --java-source-path src/main/java \
@@ -265,24 +268,33 @@ compiled from its sources jars with the application's:
 | Test | |
 | --- | --- |
 | `@SpringBootTest(webEnvironment = RANDOM_PORT)` | The server asked by `RestTestClient` (`@AutoConfigureRestTestClient`) or `TestRestTemplate`; on WebAssembly inside the program ([above](#on-the-four-backends)) |
-| `@SpringBootTest`, its mock environment | `MockMvc` (`@AutoConfigureMockMvc`), `jsonPath` and `content().json(..)` among its matchers, and `RestTestClient` |
+| `@SpringBootTest`, its mock environment | `MockMvc` (`@AutoConfigureMockMvc`), `jsonPath` and `content().json(..)` among its matchers, `MockMvcTester`, and `RestTestClient` |
 | `@SpringBootTest(webEnvironment = NONE)` | The beans |
 | `@WebMvcTest` | The controllers alone, as in the mock environment |
+| `@JsonTest`, `@RestClientTest` | `JacksonTester`; a `MockRestServiceServer` in the place of the server a client asks |
+| `@SpringJUnitConfig` | A context of Spring's alone |
 | `@TestBean` | A bean of the context replaced by one the test makes |
-| `MockMvcTester` | With the project's own AssertJ: `--assertj-from-source-path`, the Maven plugin's `-Drontolisp.assertjFromSourcePath=true` |
 | `@MockitoBean`, `@Mock`, Mockito | Refused by name: Mockito makes the class of a mock while the tests run, which a compiled program cannot. A class the test declares, put in the context by `@TestBean`, takes its place |
+
+`@Nested` classes, `@Autowired` constructors, `@LocalServerPort`, `@TestConfiguration`, `@Import`,
+`@ActiveProfiles`, `@TestPropertySource`, `@DynamicPropertySource`, `@DirtiesContext`,
+`@RecordApplicationEvents` and `OutputCaptureExtension` do what they do on a JDK.
+`MockMvcTester` needs more of AssertJ than the subset has, so a run with it reads the
+project's own.
 
 A compiled program scans no class path and makes no class, so the contexts are the ones
 Spring's AOT engine generates from the test classes, as for the tests of a native image. The
 Maven plugin's [`test`](../compiling/maven-plugin.md#junit-jupiter-tests-srctestjava) goal runs
 the engine itself. On the command line, `process-test-aot` of `spring-boot-maven-plugin` runs it,
 and `target/test-classes` and the sources it generated (`target/spring-aot/test/sources`) come
-first on the source path.
+first on the source path. It does not declare the proxy that `@RecordApplicationEvents` gives a
+test as its `ApplicationEvents`, as the plugin's goal does: a `RuntimeHintsRegistrar` of the
+program's has to.
 
 [`examples/java/spring-boot-test`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-test)
 is a project with such tests. A run compiles Spring with the application: one or two minutes on
-the interpreter, about six minutes and 10 GB of memory for a component, which then runs in
-seconds.
+the interpreter, about four minutes and 8 GB of memory for a component, which then runs in half a
+minute.
 
 ## What there is of AssertJ
 
@@ -300,10 +312,10 @@ seconds.
 | any value | `isEqualTo` (two arrays by their elements), `isNotEqualTo`, `isNull`, `isNotNull`, `isSameAs`, `isNotSameAs`, `isInstanceOf`, `isNotInstanceOf`, `isExactlyInstanceOf`, `isInstanceOfSatisfying`, `isIn`, `isNotIn` (of values or an `Iterable`), `hasToString`, `doesNotHaveToString`, `matches`, `satisfies` (every group of requirements is run and their failures are thrown together), `asInstanceOf`, and `as`, `describedAs`, `withFailMessage`, `overridingErrorMessage` |
 | an object | `extracting` with a function or by the names of properties or fields (several make a list), `hasFieldOrProperty`, `hasFieldOrPropertyWithValue`, `usingRecursiveComparison` (also of a `Map`, an `Iterable`, an array of objects, an `Optional`) and on it `isEqualTo`, `isNotEqualTo`, `ignoringFields`, `comparingOnlyFields`, `ignoringActualNullFields`, `ignoringExpectedNullFields`, `ignoringCollectionOrder`, `withStrictTypeChecking` |
 | a `Comparable` of the program's (an enum too) | `isGreaterThan`, `isGreaterThanOrEqualTo`, `isLessThan`, `isLessThanOrEqualTo`, `isBetween`, `isStrictlyBetween`, `isEqualByComparingTo`, `isNotEqualByComparingTo` |
-| a `String` | `isEmpty`, `isNotEmpty`, `isNullOrEmpty`, `isBlank`, `isNotBlank`, `hasSize` and its four comparisons, `contains`, `doesNotContain`, `containsIgnoringCase`, `containsSubsequence`, `startsWith`, `doesNotStartWith`, `endsWith`, `doesNotEndWith`, `isEqualToIgnoringCase`, `matches`, `doesNotMatch` |
+| a `String` or another `CharSequence` | `isEmpty`, `isNotEmpty`, `isNullOrEmpty`, `isBlank`, `isNotBlank`, `hasSize` and its four comparisons, `contains`, `doesNotContain`, `containsIgnoringCase`, `containsSubsequence`, `startsWith`, `doesNotStartWith`, `endsWith`, `doesNotEndWith`, `isEqualToIgnoringCase`, `matches`, `doesNotMatch` |
 | an `int`, `long`, `float`, `double` or its box | `isZero`, `isNotZero`, `isOne`, `isPositive`, `isNegative`, `isNotNegative`, `isNotPositive`, `isGreaterThan`, `isGreaterThanOrEqualTo`, `isLessThan`, `isLessThanOrEqualTo`, `isBetween`, `isStrictlyBetween`, `isEqualByComparingTo`, `isCloseTo`, `isNotCloseTo`; of a `double` and a `float` `isEqualTo` with an offset; of a `double` `isNaN`, `isNotNaN` |
 | a `char`, a `boolean` | `isGreaterThan`, `isLessThan`; `isTrue`, `isFalse` |
-| an `Iterable`, a `List` | `isEmpty`, `isNotEmpty`, `isNullOrEmpty`, `hasSize` and its four comparisons, `contains`, `containsAll`, `doesNotContain`, `containsExactly`, `containsExactlyElementsOf`, `containsExactlyInAnyOrder`, `containsExactlyInAnyOrderElementsOf`, `containsOnly`, `containsSequence`, `containsSubsequence`, `anyMatch`, `allMatch`, `noneMatch`, `allSatisfy`, `anySatisfy`, `extracting` (by names, a `Tuple` an element), `map`, `filteredOn` with a predicate or a name and a value, `first`, `last`, `element`, `singleElement` |
+| an `Iterable`, a `List`, a `Stream` | `isEmpty`, `isNotEmpty`, `isNullOrEmpty`, `hasSize` and its four comparisons, `contains`, `containsAll`, `doesNotContain`, `containsExactly`, `containsExactlyElementsOf`, `containsExactlyInAnyOrder`, `containsExactlyInAnyOrderElementsOf`, `containsOnly`, `containsSequence`, `containsSubsequence`, `anyMatch`, `allMatch`, `noneMatch`, `allSatisfy`, `anySatisfy`, `extracting` (by names, a `Tuple` an element), `map`, `filteredOn` with a predicate or a name and a value, `first`, `last`, `element`, `singleElement` |
 | an array of objects, of `byte`, `int`, `long`, `char` or `double` | `isEmpty`, `isNotEmpty`, `isNullOrEmpty`, `hasSize`, `contains`, `doesNotContain`, `containsExactly`, `containsExactlyInAnyOrder`; of objects `containsOnly`, of a primitive type `startsWith` |
 | a `Map` | `isEmpty`, `isNotEmpty`, `isNullOrEmpty`, `hasSize`, `containsKey`, `containsKeys`, `doesNotContainKey`, `doesNotContainKeys`, `containsValue`, `doesNotContainValue`, `containsEntry`, `doesNotContainEntry`, `contains`, `containsAllEntriesOf`, `containsOnly`, `containsOnlyKeys`, `containsExactly` |
 | an `Optional` | `isPresent`, `isNotEmpty`, `isEmpty`, `isNotPresent`, `contains`, `hasValue`, `hasValueSatisfying`, `get` |
@@ -434,8 +446,8 @@ Where it differs from AssertJ:
 ## What is not there
 
 An annotation of JUnit's that a run does not run, an element of one that it does not read,
-a class or a check of AssertJ that the subset lacks, and Mockito are refused by name when the
-file is compiled, never skipped:
+a class or a check of AssertJ that the subset lacks where the source path has no AssertJ, and
+Mockito are refused by name when the file is compiled, never skipped:
 
 ```console
 $ rontolisp test --java-source-dep org.junit.jupiter:junit-jupiter-api:6.0.3 \

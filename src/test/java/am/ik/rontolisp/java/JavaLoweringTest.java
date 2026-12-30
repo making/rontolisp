@@ -1868,7 +1868,8 @@ class JavaLoweringTest {
 		// why
 		// it may not be called: one a call of the program's reaches is called through the
 		// number of its use (length), one it calls nowhere is refused where it runs
-		// (isBlank: a), one the library lacks too (l); the type a member answers is a
+		// (isBlank: a), as is one the library lacks: a member added to the library moves
+		// nothing of a program that does not call it; the type a member answers is a
 		// class object, whose own members are not answered. Reflection's own classes
 		// answer none of theirs.
 		List<String> reflecting = lower("""
@@ -1904,7 +1905,7 @@ class JavaLoweringTest {
 		List<String> placed = List.of(types.substring(types.indexOf("(VECTOR ") + 8, types.indexOf(")")).split(" "));
 		String line = text.split("\n")[placed.indexOf("|String%class|")];
 		assertThat(line).startsWith("+0|chars 1a 0 1;")
-			.contains(";describeConstable 1l ", ";isBlank 1a ", ";length 1u1 ")
+			.contains(";describeConstable 1a ", ";isBlank 1a ", ";length 1u1 ")
 			.doesNotContain("\n");
 		assertThat(placed).doesNotContain("|Class%class|").contains("|java.util.stream.Stream%class|");
 		List<String> lines = List.of(text.split("\n", -1));
@@ -2248,7 +2249,7 @@ class JavaLoweringTest {
 		// public member of the running JDK's class of the name is asked, by reflection,
 		// which checked exceptions it throws, and the member a call of it reaches here
 		// has to declare the same.
-		JavaClasses table = new JavaClasses(JavaIntrinsics.LIBRARY, JavaFiles.NONE, null, "", JavaTypes::new);
+		JavaClasses table = new JavaClasses(JavaIntrinsics.LIBRARY, JavaFiles.NONE, null, "", false, JavaTypes::new);
 		List<String> names = new ArrayList<>(List.of("java.lang.Object", "java.lang.String", "java.lang.StringBuilder",
 				"java.lang.StringBuffer", "java.lang.Math", "java.lang.StrictMath", "java.lang.Number",
 				"java.lang.Integer", "java.lang.Long", "java.lang.Double", "java.lang.Float", "java.lang.Byte",

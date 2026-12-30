@@ -20,9 +20,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -382,7 +385,7 @@ public final class JvmClassSplitter {
 			if (!keptMethod[m] || pinned.test(scan.methods.get(m)) || scan.staysInMain(m)) {
 				continue;
 			}
-			BitSet closure = scan.methodClosure(m);
+			int[] closure = scan.methodClosure(m);
 			boolean table = scan.stringsIn(closure) >= TABLE_STRINGS;
 			int last = table ? lastTable : lastCode;
 			if (last < 0 || !parts.get(last).takes(closure, budget, stringLimit)) {
@@ -416,9 +419,7 @@ public final class JvmClassSplitter {
 			if (!keptField[f] || !movedField[f]) {
 				continue;
 			}
-			BitSet closure = new BitSet();
-			scan.close(scan.fields.get(f).name(), closure);
-			scan.close(scan.fields.get(f).descriptor(), closure);
+			int[] closure = scan.closure(scan.fields.get(f).name(), scan.fields.get(f).descriptor());
 			if (lastFields < 0 || !parts.get(lastFields).takes(closure, budget, stringLimit)) {
 				Part part = new Part(scan, main.name + "$Part" + parts.size());
 				if (part.sizeWith(closure) > budget) {
@@ -436,8 +437,7 @@ public final class JvmClassSplitter {
 	}
 
 	private static void includeField(Part part, Scan scan, int f) {
-		part.include(scan.closure(scan.fields.get(f).name()));
-		part.include(scan.closure(scan.fields.get(f).descriptor()));
+		part.include(scan.closure(scan.fields.get(f).name(), scan.fields.get(f).descriptor()));
 	}
 
 	/**
@@ -612,7 +612,10 @@ public final class JvmClassSplitter {
 		/** The master-pool indexes of the String entries the walk has met. */
 		private final BitSet strings = new BitSet();
 
-		private final @Nullable BitSet[] closures;
+		private final int[] @Nullable [] closures;
+
+		/** The indexes of the closure being made, empty between two. */
+		private final BitSet closing = new BitSet();
 
 		Scan(ClassDefinition definition) {
 			this.definition = definition;
@@ -642,7 +645,7 @@ public final class JvmClassSplitter {
 				this.graph.method(member(method.name(), method.descriptor()), calls, valueCalls, body.values(),
 						fieldUses);
 			}
-			this.closures = new BitSet[this.methods.size()];
+			this.closures = new int[this.methods.size()][];
 		}
 
 		/** The entry of every instruction of a body that names one, in order. */
@@ -736,24 +739,34 @@ public final class JvmClassSplitter {
 		 */
 		BitSet oneClass(boolean[] keptMethod, boolean[] keptField) {
 			BitSet all = new BitSet();
-			this.close(this.definition.thisClass(), all);
-			this.close(this.definition.superClass(), all);
-			this.close(this.definition.codeName(), all);
+			IntPredicate into = index -> {
+				boolean added = !all.get(index);
+				all.set(index);
+				return added;
+			};
+			this.close(this.definition.thisClass(), into);
+			this.close(this.definition.superClass(), into);
+			this.close(this.definition.codeName(), into);
 			for (ClassEntry iface : this.definition.interfaces()) {
-				this.close(iface, all);
+				this.close(iface, into);
 			}
 			for (int f = 0; f < this.fields.size(); f++) {
 				if (keptField[f]) {
-					this.close(this.fields.get(f).name(), all);
-					this.close(this.fields.get(f).descriptor(), all);
+					this.close(this.fields.get(f).name(), into);
+					this.close(this.fields.get(f).descriptor(), into);
 				}
 			}
 			for (int m = 0; m < this.methods.size(); m++) {
 				if (keptMethod[m]) {
-					this.closeMethod(m, all);
+					this.closeMethod(m, into);
 				}
 			}
 			return all;
+		}
+
+		/** The slots an entry takes. */
+		int slots(int index) {
+			return this.wide.get(index) ? 2 : 1;
 		}
 
 		/** The pool size a set of entries makes, a two-slot entry counting two. */
@@ -768,27 +781,56 @@ public final class JvmClassSplitter {
 			return both.cardinality();
 		}
 
+		/** The String entries of a closure. */
+		int stringsIn(int[] closure) {
+			int count = 0;
+			for (int index : closure) {
+				if (this.strings.get(index)) {
+					count++;
+				}
+			}
+			return count;
+		}
+
 		/** The two-slot entries among a set, each counting one slot more. */
-		int wideIn(BitSet entries) {
+		private int wideIn(BitSet entries) {
 			BitSet both = (BitSet) entries.clone();
 			both.and(this.wide);
 			return both.cardinality();
 		}
 
 		/**
-		 * The entries a method's presence puts in a class's pool, components included.
+		 * The entries a method's presence puts in a class's pool, components included: a
+		 * list of their indexes, each once, as a method names a few hundred of the
+		 * million a large program's pool holds.
 		 */
-		BitSet methodClosure(int m) {
-			BitSet closure = this.closures[m];
+		int[] methodClosure(int m) {
+			int[] closure = this.closures[m];
 			if (closure == null) {
-				closure = new BitSet();
-				this.closeMethod(m, closure);
+				closure = this.closed(into -> this.closeMethod(m, into));
 				this.closures[m] = closure;
 			}
 			return closure;
 		}
 
-		private void closeMethod(int m, BitSet into) {
+		private int[] closed(Consumer<IntPredicate> walk) {
+			IntStream.Builder found = IntStream.builder();
+			walk.accept(index -> {
+				if (this.closing.get(index)) {
+					return false;
+				}
+				this.closing.set(index);
+				found.add(index);
+				return true;
+			});
+			int[] closure = found.build().toArray();
+			for (int index : closure) {
+				this.closing.clear(index);
+			}
+			return closure;
+		}
+
+		private void closeMethod(int m, IntPredicate into) {
 			ClassDefinition.Method method = this.methods.get(m);
 			this.close(method.name(), into);
 			this.close(method.descriptor(), into);
@@ -806,18 +848,23 @@ public final class JvmClassSplitter {
 			}
 		}
 
-		BitSet closure(PoolEntry entry) {
-			BitSet closure = new BitSet();
-			this.close(entry, closure);
-			return closure;
+		int[] closure(PoolEntry... entries) {
+			return this.closed(into -> {
+				for (PoolEntry entry : entries) {
+					this.close(entry, into);
+				}
+			});
 		}
 
-		private void close(PoolEntry entry, BitSet into) {
+		/**
+		 * Adds an entry and its components to what is being gathered.
+		 * @param into adds an index, {@code false} where it is there already
+		 */
+		private void close(PoolEntry entry, IntPredicate into) {
 			int index = entry.index();
-			if (into.get(index)) {
+			if (!into.test(index)) {
 				return;
 			}
-			into.set(index);
 			switch (entry) {
 				case ClassEntry type -> this.close(type.name(), into);
 				case StringEntry string -> {
@@ -886,31 +933,40 @@ public final class JvmClassSplitter {
 		}
 
 		/** The pool size this class would have with {@code closure} added. */
-		int sizeWith(BitSet closure) {
-			return this.size + this.scan.sizeOf(this.added(closure));
+		int sizeWith(int[] closure) {
+			int size = this.size;
+			for (int index : closure) {
+				if (!this.entries.get(index)) {
+					size += this.scan.slots(index);
+				}
+			}
+			return size;
 		}
 
 		/**
 		 * Whether {@code closure} joins this class within {@code budget} entries and
 		 * {@code stringLimit} String entries.
 		 */
-		boolean takes(BitSet closure, int budget, int stringLimit) {
-			BitSet added = this.added(closure);
-			return this.size + this.scan.sizeOf(added) <= budget
-					&& (!this.holdsMethods || this.strings + this.scan.stringsIn(added) <= stringLimit);
+		boolean takes(int[] closure, int budget, int stringLimit) {
+			int strings = this.strings;
+			for (int index : closure) {
+				if (!this.entries.get(index) && this.scan.strings.get(index)) {
+					strings++;
+				}
+			}
+			return this.sizeWith(closure) <= budget && (!this.holdsMethods || strings <= stringLimit);
 		}
 
-		void include(BitSet closure) {
-			BitSet added = this.added(closure);
-			this.size += this.scan.sizeOf(added);
-			this.strings += this.scan.stringsIn(added);
-			this.entries.or(closure);
-		}
-
-		private BitSet added(BitSet closure) {
-			BitSet added = (BitSet) closure.clone();
-			added.andNot(this.entries);
-			return added;
+		void include(int[] closure) {
+			for (int index : closure) {
+				if (!this.entries.get(index)) {
+					this.entries.set(index);
+					this.size += this.scan.slots(index);
+					if (this.scan.strings.get(index)) {
+						this.strings++;
+					}
+				}
+			}
 		}
 
 	}

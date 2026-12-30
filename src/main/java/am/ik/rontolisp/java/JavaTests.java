@@ -340,8 +340,9 @@ final class JavaTests {
 	/**
 	 * Refuses, in a file of the program whose classes a run of tests runs, what the run
 	 * does not run, each where it is written: an annotation of a package of JUnit's that
-	 * it has not, an element of one it has that it does not read, and an extension
-	 * written on what is no class, method or annotation type.
+	 * it has not, an element of one it has that it does not read, an extension written on
+	 * what is no class, method or annotation type, and a library's annotation that asks
+	 * for a mock of Mockito's.
 	 */
 	private void check(Unit unit) {
 		if (!this.checked.add(unit)) {
@@ -353,6 +354,9 @@ final class JavaTests {
 		onMethods(unit.tree().classes(), unit.tree().declarationAnnotations(), onMethods);
 		for (Annotation written : unit.tree().annotations()) {
 			JavaClass type = type(written, null, unit);
+			if (type != null && this.classes.mocks(type)) {
+				throw this.classes.mocking(unit, written.pos(), type);
+			}
 			if (type == null || !type.name.startsWith(JUNIT)) {
 				continue;
 			}
