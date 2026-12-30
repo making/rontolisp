@@ -456,7 +456,8 @@ byte-identical): per-export alias/type/sync `canonLift`/export, no import block,
 - **Print -- the print micro-adapter (WASI 0.3)**, gated on `mem.printUsed()`: import block
   `import-block-nogc-print.bin` plus three fixed core modules `src/wasm-component/*-nogc-print.wat`
   (`regen.sh`); `bridge-nogc-print.wat` implements `fd_write` as one stream cycle per call,
-  parking on `waitable-set.wait` when BLOCKED.
+  parking on `waitable-set.wait` when BLOCKED and writing on until the host has the whole iovec
+  (`.kb/wasi-component.md`, "A `stream.write` takes what the host has room for").
   - Only an async-typed task may block, so **EVERY export of a printing program lifts as ASYNC**
     (`asyncFuncTypeScalars`). Needs wasmtime 46+; **jco 1.25.2 cannot call these exports** --
     keep jco/browser programs print-free.

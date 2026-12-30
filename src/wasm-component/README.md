@@ -263,8 +263,8 @@ src/main/resources/.../component/
 `bridge-nogc-print.wat` is the `adapter.wat` cli path in miniature: fd 1 only
 (`--no-gc` rejects every other I/O at compile time, so fd 2 / `wasi:cli/stderr` would
 be dead weight), one full stream cycle per `fd_write` — `stream.new`,
-`write-via-stream(readable)`, the ASYNC `stream.write` built-in, drop the writable end,
-await + drop the operation future — parking on a blocking `waitable-set.wait` when a
+`write-via-stream(readable)`, the ASYNC `stream.write` built-in until the host has every
+byte, drop the writable end, await + drop the operation future — parking on a blocking `waitable-set.wait` when a
 built-in reports BLOCKED. Only an async-typed task may block, so
 `NoGcWasmComponentBuilder` lifts every export of a printing program against an async
 function type (the GC `:async t` shape; same flat core signature, post-return intact).
