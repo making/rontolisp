@@ -7,9 +7,9 @@ package am.ik.rontolisp;
  * Schubfach), and the exponent marker is spelled lowercase {@code e} as Common Lisp
  * prints it ({@code 1.0e10}, not {@code 1.0E10}). The interpreter and the JVM-emitted
  * runtime call {@code Double.toString} plus the same marker rewrite; the two WASM
- * backends emit the identical Schubfach selection as wasm bytes ({@code SchubfachTables}
- * carries the shared constants), so all four produce byte-identical text. Scalars are
- * always {@code double-float}; the single-float width exists only as a packed-array
+ * backends emit the identical selection as wasm bytes
+ * ({@code WasmSchubfachRuntimeBuilder}), so all four produce byte-identical text. Scalars
+ * are always {@code double-float}; the single-float width exists only as a packed-array
  * element type, and {@code singleText} is what those elements print with so that
  * {@code #f(0.1)} round-trips instead of showing the widened double's digits.
  */

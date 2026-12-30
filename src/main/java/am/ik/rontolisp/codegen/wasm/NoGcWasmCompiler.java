@@ -351,7 +351,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			LispNames.SIN, LispNames.COS, LispNames.TAN, LispNames.ASIN, LispNames.ACOS, LispNames.ATAN, LispNames.SINH,
 			LispNames.COSH, LispNames.TANH, LispNames.EXPT, LispNames.MASK_SIGNED_FIELD, LispNames.EQ_GENERAL,
 			LispNames.EQL, LispNames.EQUAL, LispNames.STRING, LispNames.STRING_RAW, LispNames.SINGLE_FLOAT_INTERNAL,
-			NoGcInternalForms.STRING_SEARCH);
+			LispNames.DOUBLE_TEXT, NoGcInternalForms.STRING_SEARCH);
 
 	/**
 	 * The forms that handle a condition, which the scalar backend has none of: an error
@@ -1877,7 +1877,8 @@ public final class NoGcWasmCompiler implements LispCompiler {
 				return Ty.STRING;
 			}
 			// subseq, princ-to-string and string always yield a string.
-			case LispNames.SUBSEQ, LispNames.PRINC_TO_STRING, LispNames.STRING, LispNames.STRING_RAW -> {
+			case LispNames.SUBSEQ, LispNames.PRINC_TO_STRING, LispNames.DOUBLE_TEXT, LispNames.STRING,
+					LispNames.STRING_RAW -> {
 				for (int i = 1; i < args.size(); i++) {
 					typeOf(args.get(i), env, tc);
 				}
@@ -2302,7 +2303,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	private record Mem(Map<String, Integer> literals, Map<String, Integer> regions, byte[] data, int dataBase,
 			int heapBase, int iovAddr, int funcBase, int allocIndex, int memcpyIndex, int streqIndex, int itoaIndex,
 			int strlenIndex, int byteOffsetIndex, int charAtIndex, int markIndex, int resetIndex, int rontoAllocIndex,
-			int ftoaIndex, int schubBase, int fdlibmBase, List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns,
+			int ftoaIndex, int floatWindow, int fdlibmBase, List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns,
 			int fdlibmTablesBase, int writeStdoutIndex, int charStringIndex, int searchIndex, boolean used,
 			boolean printUsed, boolean ftoaUsed, boolean hostArena, boolean allocates, boolean programOwnsHeap) {
 
@@ -2331,26 +2332,18 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			return this.fdlibmBase + at;
 		}
 
-		// The five Schubfach helpers behind __ftoa, appended right after it
-		// in this order; bodies come from WasmSchubfachRuntimeBuilder.
-		int schubUmulhiIndex() {
+		// The three helpers behind __ftoa, appended right after it in this order; bodies
+		// come from WasmSchubfachRuntimeBuilder.
+		int decScaleIndex() {
 			return this.ftoaIndex + 1;
 		}
 
-		int schubGIndex() {
+		int decIndex() {
 			return this.ftoaIndex + 2;
 		}
 
-		int schubRopIndex() {
+		int decFmtIndex() {
 			return this.ftoaIndex + 3;
-		}
-
-		int schubF64DecIndex() {
-			return this.ftoaIndex + 4;
-		}
-
-		int schubDecFmtIndex() {
-			return this.ftoaIndex + 5;
 		}
 
 		/**
@@ -2397,7 +2390,8 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	 * @param data the static data-segment bytes (laid out from {@code STR_DATA_BASE})
 	 * @param heapBase the initial bump-allocator pointer (just past the static data)
 	 * @param iovAddr the address of the 16-byte fd_write scratch; 0 when print is unused
-	 * @param schubBase the address of the Schubfach tables (0 when no float is rendered)
+	 * @param floatWindow the address of the window a float's digits are made in (0 when
+	 * no float is rendered)
 	 * @param used whether the module uses linear memory at all
 	 * @param printUsed whether the module prints (fd_write import + __write_stdout)
 	 * @param ftoaUsed whether the module renders a float to text (__ftoa)
@@ -2423,9 +2417,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	 * {@value WasmMemoryIntrinsic#MODULE}, so no export wrapper restores the heap for it
 	 */
 	private record MemLayout(Map<String, Integer> literals, Map<String, Integer> regions, byte[] data, int heapBase,
-			int iovAddr, int schubBase, int fdlibmTablesBase, List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns, boolean used,
-			boolean printUsed, boolean ftoaUsed, boolean strlenUsed, boolean byteOffsetUsed, boolean charAtUsed,
-			boolean charStringUsed, boolean searchUsed, boolean hostArena, boolean allocates, boolean programOwnsHeap) {
+			int iovAddr, int floatWindow, int fdlibmTablesBase, List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns,
+			boolean used, boolean printUsed, boolean ftoaUsed, boolean strlenUsed, boolean byteOffsetUsed,
+			boolean charAtUsed, boolean charStringUsed, boolean searchUsed, boolean hostArena, boolean allocates,
+			boolean programOwnsHeap) {
 
 		boolean arenaHelpers() {
 			return this.hostArena || this.programOwnsHeap;
@@ -2444,9 +2439,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			DataPlan plan = layoutData(this.regions.keySet(), headerFree, this.ftoaUsed, this.printUsed,
 					this.fdlibmTablesBase != 0);
 			return new MemLayout(plan.literals(), plan.regions(), plan.data(), plan.heapBase(), plan.iovAddr(),
-					plan.schubBase(), plan.fdlibmTablesBase(), this.fdlibmFns, this.used, this.printUsed, this.ftoaUsed,
-					this.strlenUsed, this.byteOffsetUsed, this.charAtUsed, this.charStringUsed, this.searchUsed,
-					this.hostArena, this.allocates, this.programOwnsHeap);
+					plan.floatWindow(), plan.fdlibmTablesBase(), this.fdlibmFns, this.used, this.printUsed,
+					this.ftoaUsed, this.strlenUsed, this.byteOffsetUsed, this.charAtUsed, this.charStringUsed,
+					this.searchUsed, this.hostArena, this.allocates, this.programOwnsHeap);
 		}
 	}
 
@@ -2454,15 +2449,15 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	 * The data-segment half of a {@link MemLayout}, as {@link #layoutData} answers it.
 	 */
 	private record DataPlan(Map<String, Integer> literals, Map<String, Integer> regions, byte[] data, int heapBase,
-			int iovAddr, int schubBase, int fdlibmTablesBase) {
+			int iovAddr, int floatWindow, int fdlibmTablesBase) {
 	}
 
 	private static final int STR_DATA_BASE = 8;
 
 	/**
 	 * Lays the literals out from {@link #STR_DATA_BASE} in the given order -- each
-	 * headered, or its bytes alone when named in {@code headerFree} -- then the Schubfach
-	 * tables and the fd_write scratch.
+	 * headered, or its bytes alone when named in {@code headerFree} -- then the scratch
+	 * of the printers.
 	 */
 	private static DataPlan layoutData(Collection<String> literals, Set<String> headerFree, boolean ftoaUsed,
 			boolean printUsed, boolean fdlibmTables) {
@@ -2475,9 +2470,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			// the `i32.load align=2` that reads the [len] header, and in wasm the
 			// alignment immediate is a HINT: an unaligned address is legal and every
 			// engine serves it. Padding to it cost a byte per odd-length literal and
-			// bought nothing. (The Schubfach tables below keep their alignment: those
-			// are i64/f64 table reads in the float renderer's inner loop, where the hint
-			// is worth honouring.)
+			// bought nothing.
 			byte[] bytes = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
 			if (!headerFree.contains(s)) {
 				offsets.put(s, cursor);
@@ -2488,20 +2481,8 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			data.write(bytes, 0, bytes.length);
 			cursor += bytes.length;
 		}
-		// The Schubfach tables behind __ftoa: raw bytes after the literals.
-		int schubBase = 0;
-		if (ftoaUsed) {
-			while ((cursor & 3) != 0) {
-				data.write(0);
-				cursor++;
-			}
-			schubBase = cursor;
-			byte[] blob = SchubfachTables.blob();
-			data.write(blob, 0, blob.length);
-			cursor += blob.length;
-		}
 		// The fdlibm trig reduction's tables and scratch (WasmFdlibmRuntimeBuilder):
-		// raw bytes after the Schubfach tables, only when a vec: trig kernel reaches
+		// raw bytes after the literals, only when a vec: trig kernel reaches
 		// them; 8-aligned for the f64 scratch arrays.
 		int fdlibmTablesBase = 0;
 		if (fdlibmTables) {
@@ -2522,7 +2503,13 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			iovAddr = heapBase;
 			heapBase += 16;
 		}
-		return new DataPlan(offsets, regions, data.toByteArray(), heapBase, iovAddr, schubBase, fdlibmTablesBase);
+		// and the window behind __ftoa
+		int floatWindow = 0;
+		if (ftoaUsed) {
+			floatWindow = heapBase;
+			heapBase += WasmSchubfachRuntimeBuilder.WINDOW_BYTES;
+		}
+		return new DataPlan(offsets, regions, data.toByteArray(), heapBase, iovAddr, floatWindow, fdlibmTablesBase);
 	}
 
 	/**
@@ -2622,13 +2609,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	}
 
 	/**
-	 * The fixed text fragments the runtime helpers hand out -- the printer's five, and
-	 * {@code __ftoa}'s IEEE specials -- pooled only when used. The print five arrive one
-	 * by one on the {@link PrintUse} gates above; the float specials still arrive whole
-	 * on {@code ftoaUsed} (any f64 can be a NaN). Order is the old whole-pool order, so a
-	 * module that uses everything keeps its exact bytes.
+	 * The printer's fixed text fragments, each pooled only when used, on the
+	 * {@link PrintUse} gates above.
 	 */
-	private static List<String> runtimeLiterals(PrintUse use, boolean ftoaUsed) {
+	private static List<String> runtimeLiterals(PrintUse use) {
 		List<String> out = new ArrayList<>();
 		if (use.newline()) {
 			out.add("\n");
@@ -2644,31 +2628,20 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		if (use.boolNil() || use.boolToString()) {
 			out.add("NIL");
 		}
-		if (ftoaUsed) {
-			out.add("NaN");
-			out.add("Infinity");
-			out.add("-Infinity");
-		}
 		return out;
 	}
 
 	/**
 	 * The literals the runtime helpers hand out as HEADER pointers and therefore pin
-	 * headered: {@code __ftoa}'s IEEE specials, and {@code T}/{@code NIL} while a
-	 * {@code princ-to-string} of a boolean answers them. Every other print fragment is
-	 * written as a region (two constants) and may drop its header like a folded program
-	 * literal.
+	 * headered: {@code T}/{@code NIL} while a {@code princ-to-string} of a boolean
+	 * answers them. Every other print fragment is written as a region (two constants) and
+	 * may drop its header like a folded program literal.
 	 */
-	private static List<String> headerPinnedLiterals(PrintUse use, boolean ftoaUsed) {
+	private static List<String> headerPinnedLiterals(PrintUse use) {
 		List<String> out = new ArrayList<>();
 		if (use.boolToString()) {
 			out.add("T");
 			out.add("NIL");
-		}
-		if (ftoaUsed) {
-			out.add("NaN");
-			out.add("Infinity");
-			out.add("-Infinity");
 		}
 		return out;
 	}
@@ -2735,7 +2708,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		}
 		PrintUse printUse = collectPrintUse(reachable, defuns, imports, types);
 		this.printUse = printUse;
-		literals.addAll(runtimeLiterals(printUse, ftoaUsed));
+		literals.addAll(runtimeLiterals(printUse));
 		List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns = fdlibmFunctions(reachable, defuns, imports);
 		// Every literal headered for now. Which ones can drop the header depends on the
 		// import fold, and the fold is sized against THIS plan (chooseFoldedImports), so
@@ -2879,7 +2852,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			}
 		}
 		return new MemLayout(plan.literals(), plan.regions(), plan.data(), plan.heapBase(), plan.iovAddr(),
-				plan.schubBase(), plan.fdlibmTablesBase(), fdlibmFns, used, printUsed, ftoaUsed, strlenUsed,
+				plan.floatWindow(), plan.fdlibmTablesBase(), fdlibmFns, used, printUsed, ftoaUsed, strlenUsed,
 				byteOffsetUsed, charAtUsed, charStringUsed, searchUsed, hostArena, allocates, programOwnsHeap);
 	}
 
@@ -2949,9 +2922,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		int rontoAllocIndex = layout.arenaHelpers() ? next++ : -1;
 		// The printing helpers append after the arena pair, again gated.
 		int ftoaIndex = layout.ftoaUsed() ? next : -1;
-		// __ftoa is followed by its five Schubfach helpers (see Mem.schub*Index).
+		// __ftoa is followed by its three helpers (Mem.dec*Index).
 		if (layout.ftoaUsed()) {
-			next += 6;
+			next += 4;
 		}
 		// The fdlibm functions the vec: transcendental kernels call, in
 		// MemLayout.fdlibmFns order (Mem.fdlibmIndex), after the printing helpers.
@@ -2965,7 +2938,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		int searchIndex = layout.searchUsed() ? next : -1;
 		return new Mem(layout.literals(), layout.regions(), layout.data(), STR_DATA_BASE, layout.heapBase(),
 				layout.iovAddr(), funcBase, allocIndex, memcpyIndex, streqIndex, itoaIndex, strlenIndex,
-				byteOffsetIndex, charAtIndex, markIndex, resetIndex, rontoAllocIndex, ftoaIndex, layout.schubBase(),
+				byteOffsetIndex, charAtIndex, markIndex, resetIndex, rontoAllocIndex, ftoaIndex, layout.floatWindow(),
 				fdlibmBase, layout.fdlibmFns(), layout.fdlibmTablesBase(), writeStdoutIndex, charStringIndex,
 				searchIndex, layout.used(), layout.printUsed(), layout.ftoaUsed(), layout.hostArena(),
 				layout.allocates(), layout.programOwnsHeap());
@@ -3002,6 +2975,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 
 	private boolean rendersFloatWalk(LispVal v, Map<String, Ty> env, TC tc) {
 		while (v instanceof LispCons c) {
+			if (c.car() instanceof LispSymbol s && LispNames.DOUBLE_TEXT.equals(s.name())) {
+				return true;
+			}
 			if (c.car() instanceof LispSymbol s
 					&& (PRINT_OPS.contains(s.name()) || LispNames.PRINC_TO_STRING.equals(s.name()))) {
 				List<LispVal> args = c.toList();
@@ -3131,7 +3107,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 
 	/** String-producing operators that require linear memory even with no literal. */
 	private static final Set<String> STRING_PRODUCING_OPS = Set.of(LispNames.CONCATENATE, LispNames.SUBSEQ,
-			LispNames.PRINC_TO_STRING, LispNames.STRING, LispNames.STRING_RAW);
+			LispNames.PRINC_TO_STRING, LispNames.DOUBLE_TEXT, LispNames.STRING, LispNames.STRING_RAW);
 
 	private static boolean usesStringOp(LispVal v) {
 		while (v instanceof LispCons c) {
@@ -3352,7 +3328,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		int utf8Helpers = (mem.strlenIndex() >= 0 ? 1 : 0) + (mem.byteOffsetIndex() >= 0 ? 1 : 0)
 				+ (mem.charAtIndex() >= 0 ? 1 : 0);
 		int localFuncCount = internalCount + wrapperBodies.size() + (mem.used() ? 4 : 0) + utf8Helpers
-				+ (mem.arenaHelpers() ? 3 : 0) + (mem.ftoaUsed() ? 6 : 0) + mem.fdlibmFns().size()
+				+ (mem.arenaHelpers() ? 3 : 0) + (mem.ftoaUsed() ? 4 : 0) + mem.fdlibmFns().size()
 				+ (mem.printUsed() ? 1 : 0) + (mem.charStringIndex() >= 0 ? 1 : 0) + (mem.searchIndex() >= 0 ? 1 : 0);
 		// Canonical string ABI for --component :string exports:
 		// cabi_realloc (the host lowers string arguments through it), one retptr shim
@@ -3451,18 +3427,16 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I32 }, new Type[] { Type.I32 });
 		}
 		if (mem.ftoaUsed()) {
-			// __ftoa (f64) -> i32 (a fresh [len][bytes] string pointer), then its five
-			// Schubfach helpers in Mem.schub*Index order: __schub_umulhi (i64, i64) ->
-			// i64, __schub_g (i32) -> (i64, i64), __schub_rop (i64, i64, i64) -> i64,
-			// __schub_f64_dec (f64) -> (i64, i32), __schub_dec_fmt (i64, i32, i32, i32)
-			// -> i32.
-			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.F64 }, new Type[] { Type.I32 });
-			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I64 }, new Type[] { Type.I64 });
-			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I32 }, new Type[] { Type.I64, Type.I64 });
-			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I64, Type.I64 },
+			// __ftoa (f64, i32) -> i32 (a fresh [len][bytes] string pointer), then its
+			// three helpers in Mem.dec*Index order: _dec_scale (i64, i32, i32) -> i64,
+			// _dec (i64, i64, i32) -> (i64, i32), _dec_fmt (f64, i64, i32, i32, i32) ->
+			// i32.
+			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.F64, Type.I32 }, new Type[] { Type.I32 });
+			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I32, Type.I32 },
 					new Type[] { Type.I64 });
-			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.F64 }, new Type[] { Type.I64, Type.I32 });
-			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I32, Type.I32, Type.I32 },
+			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I64, Type.I32 },
+					new Type[] { Type.I64, Type.I32 });
+			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.F64, Type.I64, Type.I32, Type.I32, Type.I32 },
 					new Type[] { Type.I32 });
 		}
 		// The fdlibm functions (Mem.fdlibmIndex order), each its own f64/i32 shape.
@@ -3671,13 +3645,11 @@ public final class NoGcWasmCompiler implements LispCompiler {
 					code.addFunction(rontoAllocBody(mem.allocIndex()));
 				}
 				if (mem.ftoaUsed()) {
-					code.addFunction(ftoaBody(mem));
-					code.addFunction(WasmSchubfachRuntimeBuilder.buildUmulhiBody());
-					code.addFunction(WasmSchubfachRuntimeBuilder.buildGBody(mem.schubUmulhiIndex(), mem.schubBase()));
-					code.addFunction(WasmSchubfachRuntimeBuilder.buildRopBody(mem.schubUmulhiIndex()));
-					code.addFunction(
-							WasmSchubfachRuntimeBuilder.buildF64DecBody(mem.schubGIndex(), mem.schubRopIndex()));
-					code.addFunction(WasmSchubfachRuntimeBuilder.buildDecFmtBody());
+					code.addFunction(WasmSchubfachRuntimeBuilder.buildFtoaBody(mem.decIndex(), mem.decFmtIndex(),
+							mem.allocIndex()));
+					code.addFunction(WasmSchubfachRuntimeBuilder.buildScaleBody(mem.floatWindow(), false, false));
+					code.addFunction(WasmSchubfachRuntimeBuilder.buildDecBody(mem.decScaleIndex()));
+					code.addFunction(WasmSchubfachRuntimeBuilder.buildDecFmtBody(null));
 				}
 				for (WasmFdlibmRuntimeBuilder.Fn fn : mem.fdlibmFns()) {
 					code.addFunction(WasmFdlibmRuntimeBuilder.build(fn, mem::fdlibmIndex, mem.fdlibmTablesBase()));
@@ -4576,103 +4548,6 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		return withLocals(b.toByteArray(), List.of(Ty.STRING, Ty.STRING, Ty.STRING));
 	}
 
-	// __ftoa(v f64) -> i32: render the float as a fresh [len][bytes] string carrying
-	// the FloatText spelling -- the Schubfach shortest decimal (__schub_f64_dec) laid
-	// out by __schub_dec_fmt -- so print/princ-to-string output matches the other
-	// three backends byte for byte. The IEEE specials return their static
-	// literal header directly and the sign comes from the sign BIT so -0.0 prints
-	// "-0.0". Param 0=v; locals 1=p (i32 result), 2=c (i32 write cursor),
-	// 3=len (i32), 4=digits (i64), 5=k (i32).
-	private static byte[] ftoaBody(Mem mem) {
-		final int P = 1, C = 2, LEN = 3, DIGITS = 4, K = 5;
-		ByteArrayOutputStream b = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		WasmWriter w = new WasmWriter(b);
-		Runnable getV = () -> w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(0);
-		// NaN: value != value -> the static "NaN" literal (no allocation).
-		getV.run();
-		getV.run();
-		w.write(Instruction.F64_NE);
-		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.I32_CONST).writeSignedLeb128(Objects.requireNonNull(mem.literals().get("NaN")));
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		// +Infinity / -Infinity: the static literals.
-		getV.run();
-		w.write(Instruction.F64_CONST).writeF64(Double.POSITIVE_INFINITY);
-		w.write(Instruction.F64_EQ);
-		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.I32_CONST).writeSignedLeb128(Objects.requireNonNull(mem.literals().get("Infinity")));
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		getV.run();
-		w.write(Instruction.F64_CONST).writeF64(Double.NEGATIVE_INFINITY);
-		w.write(Instruction.F64_EQ);
-		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.I32_CONST).writeSignedLeb128(Objects.requireNonNull(mem.literals().get("-Infinity")));
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		// p = __alloc(48): 4 header + at most 25 text bytes ('-' + 24) + digit scratch
-		// at p + 28 (17 bytes); c = p + 4.
-		w.write(Instruction.I32_CONST).writeSignedLeb128(48);
-		w.write(Instruction.CALL).writeUnsignedLeb128(mem.allocIndex());
-		w.write(Instruction.SET_LOCAL).writeUnsignedLeb128(P);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(P);
-		w.write(Instruction.I32_CONST).writeSignedLeb128(4);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.SET_LOCAL).writeUnsignedLeb128(C);
-		// Negative by the sign BIT (so -0.0 keeps its '-'): write it, then negate.
-		getV.run();
-		w.write(Instruction.I64_REINTERPRET_F64);
-		w.write(Instruction.I64_CONST).writeSignedLeb128(0);
-		w.write(Instruction.I64_LT_S);
-		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(C);
-		w.write(Instruction.I32_CONST).writeSignedLeb128('-');
-		w.write(Instruction.I32_STORE8, 0x00, 0x00);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(C);
-		w.write(Instruction.I32_CONST).writeSignedLeb128(1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.SET_LOCAL).writeUnsignedLeb128(C);
-		getV.run();
-		w.write(Instruction.F64_NEG);
-		w.write(Instruction.SET_LOCAL).writeUnsignedLeb128(0);
-		w.write(Instruction.END);
-		// Nonzero: (digits, k) = __schub_f64_dec(v); zero keeps the locals (0, 0),
-		// which the formatter renders as "0.0".
-		getV.run();
-		w.write(Instruction.F64_CONST).writeF64(0.0);
-		w.write(Instruction.F64_NE);
-		w.write(Instruction.IF, 0x40);
-		getV.run();
-		w.write(Instruction.CALL).writeUnsignedLeb128(mem.schubF64DecIndex());
-		w.write(Instruction.SET_LOCAL).writeUnsignedLeb128(K);
-		w.write(Instruction.SET_LOCAL).writeUnsignedLeb128(DIGITS);
-		w.write(Instruction.END);
-		// len = __schub_dec_fmt(digits, k, p + 28, c)
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(DIGITS);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(K);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(P);
-		w.write(Instruction.I32_CONST).writeSignedLeb128(28);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(C);
-		w.write(Instruction.CALL).writeUnsignedLeb128(mem.schubDecFmtIndex());
-		w.write(Instruction.SET_LOCAL).writeUnsignedLeb128(LEN);
-		// Store the length header: p.len = (c + len) - p - 4; return p.
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(P);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(C);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(LEN);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(P);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_CONST).writeSignedLeb128(4);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(P);
-		w.write(Instruction.END);
-		return withLocalsRaw(b.toByteArray(),
-				List.of(Type.I32.code(), Type.I32.code(), Type.I32.code(), Type.I64.code(), Type.I32.code()));
-	}
-
 	// __write_stdout(ptr i32, len i32): the ONE funnel through which every printing op
 	// writes -- the sole caller of the imported fd_write (also the --component seam: a
 	// component variant swaps this implementation, never the print ops). Fills the iov
@@ -5327,7 +5202,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 				headerFree.add(s);
 			}
 		}
-		headerFree.removeAll(headerPinnedLiterals(this.printUse, layout.ftoaUsed()));
+		headerFree.removeAll(headerPinnedLiterals(this.printUse));
 		return headerFree;
 	}
 
@@ -6219,6 +6094,12 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			case LispNames.CHAR_CODE, LispNames.CHAR_INT, LispNames.CODE_CHAR -> compileCharIdentity(name, args, fn);
 			case LispNames.CHAR_EQ -> compileComparison(cons, args, fn, Instruction.I64_EQ, Instruction.F64_EQ);
 			case LispNames.PRINC_TO_STRING -> compilePrincToString(args, fn);
+			case LispNames.DOUBLE_TEXT -> {
+				requireArgc(args, 2, name, fn);
+				compileCoerced(args.get(1), fn, Ty.FLOAT);
+				emitDoubleText(fn, 'E');
+				yield Ty.STRING;
+			}
 			case LispNames.STRING, LispNames.STRING_RAW -> compileString(args, fn);
 			case LispNames.PRINT, LispNames.PRINC -> compilePrintOp(name, args, fn);
 			case LispNames.TERPRI -> compileTerpri(args, fn);
@@ -9249,6 +9130,14 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		return Ty.STRING;
 	}
 
+	// The fresh string of the double pushed, a letter in front of an exponent: a small
+	// one
+	// where Lisp prints, a capital where Java does.
+	private static void emitDoubleText(Fn fn, char letter) {
+		fn.writer.write(Instruction.I32_CONST).writeSignedLeb128(letter);
+		fn.writer.write(Instruction.CALL).writeUnsignedLeb128(fn.mem.ftoaIndex());
+	}
+
 	// (princ-to-string x): a boolean answers the static "T"/"NIL" header, an integer
 	// renders via the __itoa helper, a float via the __ftoa helper (the GC backend's
 	// digit-extraction algorithm); a string passes through unchanged.
@@ -9264,7 +9153,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		}
 		if (argTy == Ty.FLOAT) {
 			compileCoerced(args.get(1), fn, Ty.FLOAT);
-			fn.writer.write(Instruction.CALL).writeUnsignedLeb128(fn.mem.ftoaIndex());
+			emitDoubleText(fn, 'e');
 			return Ty.STRING;
 		}
 		if (argTy == Ty.BOOL) {
@@ -9351,7 +9240,12 @@ public final class NoGcWasmCompiler implements LispCompiler {
 				w.write(Instruction.GET_GLOBAL, 0x00).write(Instruction.SET_LOCAL).writeUnsignedLeb128(mark);
 				int s = fn.allocLocal(Ty.STRING);
 				w.write(Instruction.GET_LOCAL).writeUnsignedLeb128(v);
-				w.write(Instruction.CALL).writeUnsignedLeb128(t == Ty.FLOAT ? fn.mem.ftoaIndex() : fn.mem.itoaIndex());
+				if (t == Ty.FLOAT) {
+					emitDoubleText(fn, 'e');
+				}
+				else {
+					w.write(Instruction.CALL).writeUnsignedLeb128(fn.mem.itoaIndex());
+				}
 				w.write(Instruction.SET_LOCAL).writeUnsignedLeb128(s);
 				emitWriteString(fn, s);
 				if (print) {

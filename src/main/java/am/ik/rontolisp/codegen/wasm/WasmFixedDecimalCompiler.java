@@ -47,4 +47,27 @@ final class WasmFixedDecimalCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_SHORTEST_DEC);
 	}
 
+	/**
+	 * Compiles {@code %double-text} or {@code %single-text}: the runtime function over
+	 * the number unboxed.
+	 */
+	static void compileText(LispCons cons, WasmLispCompiler.Ctx ctx, boolean single) {
+		List<LispVal> args = cons.toList();
+		if (args.size() != 2) {
+			throw new UnsupportedOperationException(
+					(single ? "%single-text" : "%double-text") + " expects 1 argument, got " + (args.size() - 1));
+		}
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_FLOAT);
+		ctx.writer.writeUnsignedLeb128(0);
+		if (single) {
+			ctx.writer.write(Instruction.F32_DEMOTE_F64);
+		}
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(single ? WasmLispCompiler.FUNC_F32_TEXT : WasmLispCompiler.FUNC_F64_TEXT);
+	}
+
 }

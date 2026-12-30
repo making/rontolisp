@@ -11229,10 +11229,10 @@ cases:
       #d((((1.0 2.0 1.0) (2.0 4.0 2.0) (1.0 2.0 1.0))))
   # ~f / ~$ render through the ONE %fixed-decimal primitive (.kb/format.md), and
   # its whole contract is that four backends produce the same digits: the scale is
-  # the same repeated multiplication, the rounding the same half-to-even, and the
-  # double-to-integer conversion the same SATURATING one -- which is why 1e30 at
-  # two places is Long.MAX_VALUE's digits rather than a wrap or a trap. -0.0 is
-  # unsigned (the test is `value < 0.0`) and ~,3$ zero-pads the integer part.
+  # the same repeated multiplication, the rounding the same half-to-even, and past
+  # 2^53 the digits are the shortest that read back, those behind the places cut
+  # off. -0.0 is unsigned (the test is `value < 0.0`) and ~,3$ zero-pads the
+  # integer part.
   #
   # The bare (- 0 (round (* -5.0 100.0))) below is what the directive USED to
   # expand to, kept as a direct form: the compile-time double-path classifier
@@ -11250,12 +11250,15 @@ cases:
         (print (- 0 (round (* -5.0 100.0))))
         (print (+ 1 (floor 2.5))))
       (ci-format-neg)
+      (defun ci-format-places (x places) (format nil "~,vf" places x))
+      (print (list (ci-format-places 123456789012345.67 2) (count #\0 (ci-format-places 4.9e-324 311))))
     expected: |
       -1.2500   -5.0 3.75
       1000000000000000000000000000000.00|0.00|-000.50|3.141591653589774
       3.|-0.|1000000000000000000000000000000.
       500
       3
+      ("123456789012345.67" 312)
   # length is a sequence operation: it returns the element count of a vector (rank-1
   # array) just as for a list or string. A rank-2 array is not a sequence, so length
   # signals a type-error on it (see sequence-and-accessor-operators-name-their-wrong-type-argument).

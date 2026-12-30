@@ -122,7 +122,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 		set(w, L_M);
 		// z = 0, the zeros below m's digits. A finite x whose scaled magnitude is past
 		// 2^53 (no longer exact to the unit) takes its shortest digits instead,
-		// (m, z) = _f64_dec(|x|), and z += d.
+		// (m, z) = _f64_dec(x), and z += d.
 		i32(w, 0);
 		set(w, L_Z);
 		get(w, L_X);
@@ -142,15 +142,26 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.write(Instruction.I32_AND);
 		w.write(Instruction.IF, 0x40);
 		get(w, L_X);
-		w.write(Instruction.F64_ABS);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_F64_DEC);
-		set(w, L_Z);
-		set(w, L_M);
-		get(w, L_Z);
 		get(w, L_D);
 		w.write(Instruction.I32_ADD);
 		set(w, L_Z);
+		set(w, L_M);
+		// The digits past the places, zeros, go: while (z < 0) { m /= 10; z++ }
+		w.write(Instruction.LOOP, 0x40);
+		get(w, L_Z);
+		i32(w, 0);
+		w.write(Instruction.I32_LT_S);
+		w.write(Instruction.IF, 0x40);
+		get(w, L_M);
+		i64(w, 10);
+		w.write(Instruction.I64_DIV_U);
+		set(w, L_M);
+		bump(w, L_Z, 1);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
 		w.write(Instruction.END);
 		// total = z + the number of digits in m, none for a zero
 		get(w, L_Z);
@@ -352,28 +363,20 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.write(Instruction.I32_SUB);
 		set(w, S_POS);
 		get(w, S_POS);
-		i64(w, characters("NaN\""));
-		i64(w, characters("Infinity"));
+		i64(w, WasmSchubfachRuntimeBuilder.characters("NaN\""));
+		i64(w, WasmSchubfachRuntimeBuilder.characters("Infinity"));
 		notANumber(w);
 		w.write(Instruction.SELECT);
 		w.write(Instruction.I64_STORE, 0x00, 0x00);
 		w.write(Instruction.ELSE);
-		// (m, z) = _f64_dec(|x|), a zero's both zero; z += places
+		// (m, z) = _f64_dec(x); z += places
 		get(w, S_X);
-		get(w, S_Y);
-		w.write(Instruction.F64_NE);
-		w.write(Instruction.IF, 0x40);
-		get(w, S_X);
-		w.write(Instruction.F64_ABS);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_F64_DEC);
-		set(w, S_Z);
-		set(w, S_M);
-		w.write(Instruction.END);
-		get(w, S_Z);
 		get(w, P_PLACES);
 		w.write(Instruction.I32_ADD);
 		set(w, S_Z);
+		set(w, S_M);
 		// The digits past the places go one by one, a half added in front of the last:
 		// while (z < 0) { m = (m + (z == -1 ? 5 : 0)) / 10; z++ }
 		w.write(Instruction.BLOCK, 0x40);
@@ -473,15 +476,6 @@ final class WasmFixedDecimalRuntimeBuilder {
 		get(w, S_X);
 		get(w, S_X);
 		w.write(Instruction.F64_NE);
-	}
-
-	// Up to eight characters as the i64 a store writes them with.
-	private static long characters(String text) {
-		long bytes = 0;
-		for (int i = text.length() - 1; i >= 0; i--) {
-			bytes = bytes << Byte.SIZE | text.charAt(i);
-		}
-		return bytes;
 	}
 
 	private static void i64(WasmWriter w, long value) {

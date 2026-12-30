@@ -1458,30 +1458,29 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	static final int FUNC_PRINT_I32_NO_NL = FUNC_PRINT_VAL + 1;
 
-	static final int FUNC_PRINT_F64 = FUNC_PRINT_I32_NO_NL + 1;
+	static final int FUNC_PRINT_F64_NO_NL = FUNC_PRINT_I32_NO_NL + 1;
 
-	static final int FUNC_PRINT_F64_NO_NL = FUNC_PRINT_F64 + 1;
+	// The shortest-decimal runtime behind the float printers: digit selection identical
+	// to Double.toString/Float.toString, so all four backends print byte-identical float
+	// text. Bodies in WasmSchubfachRuntimeBuilder.
+	static final int FUNC_DEC_SCALE = FUNC_PRINT_F64_NO_NL + 1;
 
-	// The Schubfach shortest-decimal runtime behind the float printers:
-	// digit selection identical to Double.toString/Float.toString, so all four
-	// backends print byte-identical float text. Bodies in WasmSchubfachRuntimeBuilder,
-	// tables in SchubfachTables.
-	static final int FUNC_SCHUB_UMULHI = FUNC_PRINT_F64_NO_NL + 1;
+	static final int FUNC_DEC = FUNC_DEC_SCALE + 1;
 
-	static final int FUNC_SCHUB_G = FUNC_SCHUB_UMULHI + 1;
-
-	static final int FUNC_SCHUB_ROP = FUNC_SCHUB_G + 1;
-
-	static final int FUNC_F64_DEC = FUNC_SCHUB_ROP + 1;
+	static final int FUNC_F64_DEC = FUNC_DEC + 1;
 
 	static final int FUNC_F32_DEC = FUNC_F64_DEC + 1;
 
 	static final int FUNC_DEC_FMT = FUNC_F32_DEC + 1;
 
-	static final int FUNC_WRITE_DEC = FUNC_DEC_FMT + 1;
+	// %double-text and %single-text: the string of a double or of a float, as Java
+	// spells it.
+	static final int FUNC_F64_TEXT = FUNC_DEC_FMT + 1;
+
+	static final int FUNC_F32_TEXT = FUNC_F64_TEXT + 1;
 
 	// Prints a single-float (a packed #f array element) at its f32 width.
-	static final int FUNC_PRINT_F32_NO_NL = FUNC_WRITE_DEC + 1;
+	static final int FUNC_PRINT_F32_NO_NL = FUNC_F32_TEXT + 1;
 
 	static final int FUNC_APPEND = FUNC_PRINT_F32_NO_NL + 1;
 
@@ -3147,23 +3146,23 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	static final int IARR_TYPE_LAST = TYPE_PATH_RENAME;
 
-	// The Schubfach float-printer runtime types. Unconditional, like the
+	// The shortest-decimal runtime's types. Unconditional, like the
 	// printer itself; the tree shaker removes what a program does not reach.
-	static final int TYPE_SCHUB_UMULHI = IARR_TYPE_LAST + 1; // (i64, i64) -> i64
+	static final int TYPE_DEC_SCALE = IARR_TYPE_LAST + 1; // (i64, i32, i32) -> i64
 
-	static final int TYPE_SCHUB_G = TYPE_SCHUB_UMULHI + 1; // (i32) -> (i64, i64)
+	static final int TYPE_DEC = TYPE_DEC_SCALE + 1; // (i64, i64, i32) -> (i64, i32)
 
-	static final int TYPE_SCHUB_ROP = TYPE_SCHUB_G + 1; // (i64, i64, i64) -> i64
-
-	static final int TYPE_F64_DEC = TYPE_SCHUB_ROP + 1; // (f64) -> (i64, i32)
+	static final int TYPE_F64_DEC = TYPE_DEC + 1; // (f64) -> (i64, i32)
 
 	static final int TYPE_F32_DEC = TYPE_F64_DEC + 1; // (f32) -> (i64, i32)
 
-	static final int TYPE_DEC_FMT = TYPE_F32_DEC + 1; // (i64, i32, i32, i32) -> i32
+	static final int TYPE_DEC_FMT = TYPE_F32_DEC + 1; // (f64, i64, i32, i32) -> i32
 
-	static final int TYPE_WRITE_DEC = TYPE_DEC_FMT + 1; // (i64, i32) -> ()
+	static final int TYPE_F64_TEXT = TYPE_DEC_FMT + 1; // (f64) -> (ref null eq)
 
-	static final int TYPE_PRINT_F32 = TYPE_WRITE_DEC + 1; // (f32) -> ()
+	static final int TYPE_F32_TEXT = TYPE_F64_TEXT + 1; // (f32) -> (ref null eq)
+
+	static final int TYPE_PRINT_F32 = TYPE_F32_TEXT + 1; // (f32) -> ()
 
 	// struct {f32}: the transient box a packed single-float array element prints
 	// through, so the generic printer can spell it at its f32 width. No Lisp value
@@ -3171,7 +3170,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int TYPE_F32BOX = TYPE_PRINT_F32 + 1;
 
 	// The fdlibm runtime's five signatures (WasmFdlibmRuntimeBuilder), appended after
-	// the Schubfach block so no fixed type index above moves.
+	// the shortest-decimal block so no fixed type index above moves.
 	static final int TYPE_FD_UNARY = TYPE_F32BOX + 1; // (f64) -> f64
 
 	static final int TYPE_FD_BINARY = TYPE_FD_UNARY + 1; // (f64, f64) -> f64
@@ -3318,6 +3317,12 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	// Memory layout
 	static final int PRINT_BUF_OFFSET = 0;
+
+	/**
+	 * The address behind a float's text, in front of the iovec: at most 24 characters and
+	 * a quote on each side.
+	 */
+	static final int FLOAT_TEXT_END = PRINT_BUF_OFFSET + 31;
 
 	static final int IOV_OFFSET = 32;
 
@@ -5878,12 +5883,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				stringTable.addBodyString(am.ik.rontolisp.compiler.OperandTypes.VECTOR_TYPE),
 				stringTable.addBodyString(am.ik.rontolisp.compiler.OperandTypes.ARRAY_TYPE),
 				stringTable.addBodyString(am.ik.rontolisp.compiler.OperandTypes.WILDCARD)) : null;
-		// The Schubfach float-printer tables: ONE reader-owned blob whose one
-		// reader is the _schub_g body built later, so a program that never prints a
-		// float carries no table bytes. Appended here, BEFORE any user body
-		// compiles, so a user literal blob (a packed lookup table) stays the LAST
-		// aligned append and its marginal per-element cost stays exact.
-		int schubBlobBase = stringTable.appendReaderOwnedBlob(SchubfachTables.blob());
 		// The fdlibm trig reduction's tables (WasmFdlibmRuntimeBuilder.tables()): the
 		// same shape of blob, placed only when a name that can reach sin/cos/tan is
 		// spelled at all (the real trig, and the arms of exp/expt/cis/sinh/cosh/tanh
@@ -8044,18 +8043,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				stringTable.readBlob(fdlibmTablesBase, fdlibmFunc(fn));
 			}
 		}
-		byte[] schubUmulhiBody = WasmSchubfachRuntimeBuilder.buildUmulhiBody();
-		byte[] schubGBody = WasmSchubfachRuntimeBuilder.buildGBody(FUNC_SCHUB_UMULHI,
-				stringTable.readBlob(schubBlobBase, FUNC_SCHUB_G));
-		byte[] schubRopBody = WasmSchubfachRuntimeBuilder.buildRopBody(FUNC_SCHUB_UMULHI);
-		byte[] f64DecBody = WasmSchubfachRuntimeBuilder.buildF64DecBody(FUNC_SCHUB_G, FUNC_SCHUB_ROP);
-		byte[] f32DecBody = WasmSchubfachRuntimeBuilder.buildF32DecBody(FUNC_SCHUB_G, FUNC_SCHUB_UMULHI);
-		byte[] decFmtBody = WasmSchubfachRuntimeBuilder.buildDecFmtBody();
-		byte[] writeDecBody = WasmSchubfachRuntimeBuilder.buildWriteDecBody(FUNC_DEC_FMT, FUNC_WRITE_STR,
-				OUT_BUF_OFFSET, PRINT_BUF_OFFSET);
-		byte[] printF32NoNlBody = WasmRuntimeBuilder.buildPrintF32Core(stringTable);
-		byte[] printF64Body = WasmRuntimeBuilder.buildPrintF64Core(true, stringTable);
-		byte[] printF64NoNlBody = WasmRuntimeBuilder.buildPrintF64Core(false, stringTable);
 		// (a non-list lands in _type_err_list under APPEND in EH mode)
 		byte[] appendBody = WasmRuntimeBuilder.buildAppendBody(this.usesIdentityHashTables, operandOpGlobalIndex,
 				operandOperators.ids().getOrDefault(LispNames.APPEND, 0));
@@ -8582,7 +8569,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		int stdinBufferBase = usesStdinBuffer ? (litStageEnd + 15) & ~15 : -1;
 		int stdinBufferEnd = usesStdinBuffer ? stdinBufferBase + WasmStdinBufferRuntimeBuilder.REGION_BYTES
 				: litStageEnd;
-		int rtInternBase = Math.max(RT_INTERN_MIN_BASE, (stdinBufferEnd + 15) & ~15);
+		// The window a float's digits are made in (WasmSchubfachRuntimeBuilder), above
+		// them all: no constant of a body but its own moves by it.
+		int floatWindowBase = stdinBufferEnd;
+		int floatWindowEnd = floatWindowBase + WasmSchubfachRuntimeBuilder.WINDOW_BYTES;
+		int rtInternBase = Math.max(RT_INTERN_MIN_BASE, (floatWindowEnd + 15) & ~15);
 		int heapBase = rtInternBase + rtInternRegionSize;
 
 		// Pass 2c numbered the lambdas, and every function past them: code compiled after
@@ -8688,7 +8679,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					w.writeRefType(true, Type.EQ);
 					w.write(0);
 				});
-				// type 10: _print_f64 / _print_f64_no_nl
+				// type 10: _print_f64_no_nl
 				types.addFunc(new Type[] { Type.F64 }, new Type[] {});
 				// types 11-21: callable types for arities 0-10 (MAX_CALLABLE_ARITY).
 				// Each: (ref null eq)^(arity+1) -> (ref null eq)
@@ -9062,21 +9053,33 @@ public final class WasmLispCompiler implements LispCompiler {
 				// i32, so this six-i32 shape is the only new entry.
 				types.addFunc(new Type[] { Type.I32, Type.I32, Type.I32, Type.I32, Type.I32, Type.I32 },
 						new Type[] { Type.I32 });
-				// The Schubfach float-printer runtime, in constant order.
-				// TYPE_SCHUB_UMULHI: (i64, i64) -> i64
-				types.addFunc(new Type[] { Type.I64, Type.I64 }, new Type[] { Type.I64 });
-				// TYPE_SCHUB_G: (i32) -> (i64 g1, i64 g0)
-				types.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I64, Type.I64 });
-				// TYPE_SCHUB_ROP: (i64, i64, i64) -> i64
-				types.addFunc(new Type[] { Type.I64, Type.I64, Type.I64 }, new Type[] { Type.I64 });
+				// The shortest-decimal runtime, in constant order.
+				// TYPE_DEC_SCALE: (i64 c, i32 p, i32 k) -> i64
+				types.addFunc(new Type[] { Type.I64, Type.I32, Type.I32 }, new Type[] { Type.I64 });
+				// TYPE_DEC: (i64 b, i64 bits, i32 bias) -> (i64 digits, i32 k)
+				types.addFunc(new Type[] { Type.I64, Type.I64, Type.I32 }, new Type[] { Type.I64, Type.I32 });
 				// TYPE_F64_DEC: (f64) -> (i64 digits, i32 k)
 				types.addFunc(new Type[] { Type.F64 }, new Type[] { Type.I64, Type.I32 });
 				// TYPE_F32_DEC: (f32) -> (i64 digits, i32 k)
 				types.addFunc(new Type[] { Type.F32 }, new Type[] { Type.I64, Type.I32 });
-				// TYPE_DEC_FMT: (i64 digits, i32 k, i32 scratch, i32 out) -> i32 len
-				types.addFunc(new Type[] { Type.I64, Type.I32, Type.I32, Type.I32 }, new Type[] { Type.I32 });
-				// TYPE_WRITE_DEC: (i64 digits, i32 k) -> ()
-				types.addFunc(new Type[] { Type.I64, Type.I32 }, new Type[] {});
+				// TYPE_DEC_FMT: (f64 v, i64 digits, i32 k, i32 letter) -> i32 start
+				types.addFunc(new Type[] { Type.F64, Type.I64, Type.I32, Type.I32 }, new Type[] { Type.I32 });
+				// TYPE_F64_TEXT: (f64) -> (ref null eq)
+				types.add(w -> {
+					w.write(Type.FUNC);
+					w.write(1);
+					w.write(Type.F64);
+					w.write(1);
+					w.writeRefType(true, Type.EQ);
+				});
+				// TYPE_F32_TEXT: (f32) -> (ref null eq)
+				types.add(w -> {
+					w.write(Type.FUNC);
+					w.write(1);
+					w.write(Type.F32);
+					w.write(1);
+					w.writeRefType(true, Type.EQ);
+				});
 				// TYPE_PRINT_F32: (f32) -> ()
 				types.addFunc(new Type[] { Type.F32 }, new Type[] {});
 				// TYPE_F32BOX: struct {f32} -- the transient single-float print box
@@ -9576,15 +9579,14 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(TYPE_WRITE_STR) // _write_str
 					.addFunction(TYPE_PRINT_VAL) // _print_val
 					.addFunction(TYPE_PRINT_I32) // _print_i32_no_nl
-					.addFunction(TYPE_PRINT_F64) // _print_f64
 					.addFunction(TYPE_PRINT_F64) // _print_f64_no_nl
-					.addFunction(TYPE_SCHUB_UMULHI) // _schub_umulhi
-					.addFunction(TYPE_SCHUB_G) // _schub_g
-					.addFunction(TYPE_SCHUB_ROP) // _schub_rop
+					.addFunction(TYPE_DEC_SCALE) // _dec_scale
+					.addFunction(TYPE_DEC) // _dec
 					.addFunction(TYPE_F64_DEC) // _f64_dec
 					.addFunction(TYPE_F32_DEC) // _f32_dec
 					.addFunction(TYPE_DEC_FMT) // _dec_fmt
-					.addFunction(TYPE_WRITE_DEC) // _write_dec
+					.addFunction(TYPE_F64_TEXT) // _f64_text
+					.addFunction(TYPE_F32_TEXT) // _f32_text
 					.addFunction(TYPE_PRINT_F32) // _print_f32_no_nl
 					.addFunction(TYPE_CALLABLE_BASE + 1) // _append
 					.addFunction(TYPE_CALLABLE_BASE + 0) // _read_line (stream) -> value
@@ -10660,16 +10662,20 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(writeStrBody)
 					.addFunction(printValBody)
 					.addFunction(printI32NoNlBody)
-					.addFunction(printF64Body)
-					.addFunction(printF64NoNlBody)
-					.addFunction(schubUmulhiBody)
-					.addFunction(schubGBody)
-					.addFunction(schubRopBody)
-					.addFunction(f64DecBody)
-					.addFunction(f32DecBody)
-					.addFunction(decFmtBody)
-					.addFunction(writeDecBody)
-					.addFunction(printF32NoNlBody)
+					.addFunction(WasmSchubfachRuntimeBuilder.buildPrintBody(false, FUNC_F64_DEC, FUNC_DEC_FMT,
+							FUNC_WRITE_STR, FLOAT_TEXT_END))
+					.addFunction(WasmSchubfachRuntimeBuilder.buildScaleBody(floatWindowBase, true,
+							!this.optimize.prefersSizeOverSpeed()))
+					.addFunction(WasmSchubfachRuntimeBuilder.buildDecBody(FUNC_DEC_SCALE))
+					.addFunction(WasmSchubfachRuntimeBuilder.buildF64DecBody(FUNC_DEC))
+					.addFunction(WasmSchubfachRuntimeBuilder.buildF32DecBody(FUNC_DEC))
+					.addFunction(WasmSchubfachRuntimeBuilder.buildDecFmtBody(FLOAT_TEXT_END))
+					.addFunction(WasmSchubfachRuntimeBuilder.buildTextBody(false, FUNC_F64_DEC, FUNC_DEC_FMT,
+							FUNC_STR_FRESH, FLOAT_TEXT_END))
+					.addFunction(WasmSchubfachRuntimeBuilder.buildTextBody(true, FUNC_F32_DEC, FUNC_DEC_FMT,
+							FUNC_STR_FRESH, FLOAT_TEXT_END))
+					.addFunction(WasmSchubfachRuntimeBuilder.buildPrintBody(true, FUNC_F32_DEC, FUNC_DEC_FMT,
+							FUNC_WRITE_STR, FLOAT_TEXT_END))
 					.addFunction(appendBody)
 					.addFunction(readLineBody)
 					.addFunction(princValBody)
@@ -18465,18 +18471,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// and the closing paren reuse space/rparen).
 		final StringEntry complexPrefix;
 
-		final StringEntry minus;
-
-		final StringEntry period;
-
 		final StringEntry slash;
-
-		// Float printing: the IEEE specials and the exponent marker.
-		final StringEntry nanStr;
-
-		final StringEntry infinityStr;
-
-		final StringEntry expE;
 
 		// Character printing: the "#\" prefix and the standard names for the non-graphic
 		// characters that prin1 spells out (see WasmRuntimeBuilder.emitPrintChar).
@@ -18533,12 +18528,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.sfPrefix = addBodyString("#f(");
 			this.bitPrefix = addBodyString("#*");
 			this.complexPrefix = addBodyString("#C(");
-			this.minus = addBodyString("-");
-			this.period = addBodyString(".");
 			this.slash = addBodyString("/");
-			this.nanStr = addBodyString("NaN");
-			this.infinityStr = addBodyString("Infinity");
-			this.expE = addBodyString("e");
 			this.charPrefix = addBodyString("#\\");
 			this.charSpace = addBodyString("Space");
 			this.charNewline = addBodyString("Newline");

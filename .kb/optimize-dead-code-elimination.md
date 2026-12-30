@@ -258,9 +258,8 @@ segment as one active segment per surviving run, **each at the address it alread
   grows the hello-clack Worker by ~11.5 KB, so it keeps the `" on "` separator
   (`LispMacroExpander.noApplicableMethod`).
 - **A runtime table whose readers the compiler builds is decided by THOSE READERS, not observed**
-  (`StringTable.appendReaderOwnedBlob`, `DroppableDataRange.readBy`): the Schubfach tables
-  (`_schub_g`), the fdlibm reduction tables (the `addressesTables` functions) and the operand-type
-  operator table (`_type_err`), each kept while a
+  (`StringTable.appendReaderOwnedBlob`, `DroppableDataRange.readBy`): the fdlibm reduction tables
+  (the `addressesTables` functions) and the operand-type operator table (`_type_err`), each kept while a
   registered reader (`StringTable.readBlob`) survives, and what `_fun_name` alone reads of the
   functions' names (`WasmFunctionNames.Span`) -- probed instead, a live constant equal to the
   base (chipz's `2048`) pinned dead tables. **Two obligations**: every body handed the base

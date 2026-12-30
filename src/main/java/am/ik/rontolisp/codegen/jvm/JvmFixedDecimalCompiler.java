@@ -1,5 +1,7 @@
 package am.ik.rontolisp.codegen.jvm;
 
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.MethodRefEntry;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
@@ -36,6 +38,29 @@ final class JvmFixedDecimalCompiler {
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
 		ctx.body.invokestatic(ctx.numOp(JvmNumericRuntimeBuilder.SHORTEST_DEC));
+	}
+
+	/**
+	 * Compiles {@code %double-text} or {@code %single-text}: the host's own text of the
+	 * number, between the two quotes a compiled string carries.
+	 */
+	static void compileText(LispCons cons, JvmLispCompiler.Ctx ctx, String className, boolean single) {
+		List<LispVal> args = cons.toList();
+		if (args.size() != 2) {
+			throw new UnsupportedOperationException(
+					(single ? "%single-text" : "%double-text") + " expects 1 argument, got " + (args.size() - 1));
+		}
+		MethodRefEntry concat = JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+		ClassEntry number = ctx.cp.classEntry("java/lang/Number");
+		JvmEmitHelper.compileStringLiteral("\"", ctx);
+		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		ctx.body.checkcast(number)
+			.invokevirtual(ctx.cp.methodRef(number, single ? "floatValue" : "doubleValue", single ? "()F" : "()D"))
+			.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(single ? "java/lang/Float" : "java/lang/Double"),
+					"toString", single ? "(F)Ljava/lang/String;" : "(D)Ljava/lang/String;"))
+			.invokevirtual(concat);
+		JvmEmitHelper.compileStringLiteral("\"", ctx);
+		ctx.body.invokevirtual(concat);
 	}
 
 }

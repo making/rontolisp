@@ -428,18 +428,6 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; --- text -------------------------------------------------------------------------
 
-;; The host prints a double with the shortest digits that read back, in the layout
-;; the language specifies but for the exponent's letter, found by the search every
-;; program holds for its reports: a position here was a scan of any sequence in line,
-;; 0.8 to 1.3 KB of wasm in every program with a double's text.
-(defun rontolisp::%java-double-string (d)
-  (let ((text (%princ-piece d)))
-    (let ((e (rontolisp::%java-text-at "e" text)))
-      (if (>= e 0)
-          (%string-concat (%string-concat (%substring text 0 e) "E")
-                          (%substring text (+ e 1) (length text)))
-          text))))
-
 (defun rontolisp::%java-char-string (code)
   (%normalize-string (%string (code-char code))))
 
@@ -499,10 +487,10 @@ Caused by: " (%substring line 27 (length line)))
   (cond ((null x) "null")
         ((stringp x) (if (simple-string-p x) x (rontolisp::%java-sb-string x)))
         ((integerp x) (%decimal-piece x))
-        ((floatp x) (rontolisp::%java-double-string x))
+        ((floatp x) (%double-text x))
         ((consp x)
          (if (eq (cdr x) :float)
-             (rontolisp::%java-float-string (car x))
+             (%single-text (car x))
              (%decimal-piece (car x))))
         ((eq x t) "true")
         ((eq x :false) "false")
@@ -1608,61 +1596,6 @@ Caused by: " (%substring line 27 (length line)))
         ;; past these the result is an infinity or a zero whatever n is
         (let ((power (+ e (max -2200 (min 2200 n)))))
           (rontolisp::%java-scaled-binary (* s m) power wide)))))
-
-;; The integers C with C * SCALE between LO and HI, the ends included when INCLUSIVE:
-;; (first . last).
-(defun rontolisp::%java-scaled-range (lo hi scale inclusive)
-  (let ((a (/ lo scale)) (b (/ hi scale)))
-    (let ((first (ceiling a)) (last (floor b)))
-      (if (and (null inclusive) (= first a)) (setq first (+ first 1)))
-      (if (and (null inclusive) (= last b)) (setq last (- last 1)))
-      (cons first last))))
-
-;; Float.toString as the API specifies it: of the decimals that read back as the
-;; float, the shortest -- of two digits at least -- and of those the nearest, a tie to
-;; the even last digit; laid out as a double's text, which that decimal's nearest
-;; double prints.
-(defun rontolisp::%java-float-string (f)
-  (if (or (/= f f) (= f 0d0) (rontolisp::%java-infinite-p f))
-      (rontolisp::%java-double-string f)
-      (let ((v (rational (abs f))))
-        (multiple-value-bind (mantissa exponent) (integer-decode-float (abs f))
-          (let ((k (+ (integer-length mantissa) exponent -1)))
-            ;; the last place of the float, and the gap to the float below it
-            (let ((ulp (expt 2 (- (max k -126) 23)))
-                  (e (floor (* k 0.3010299956639812d0))))
-              (while (> (expt 10 e) v) (setq e (- e 1)))
-              (while (<= (expt 10 (+ e 1)) v) (setq e (+ e 1)))
-              (let ((below (if (and (> k -126) (= v (expt 2 k))) (/ ulp 2) ulp))
-                    (inclusive (evenp (/ v ulp)))
-                    (n 1)
-                    (range nil))
-                (let ((lo (- v (/ below 2))) (hi (+ v (/ ulp 2))))
-                  (while (null range)
-                    (let ((r
-                           (rontolisp::%java-scaled-range lo hi
-                                                          (expt 10 (- e n -1))
-                                                          inclusive)))
-                      (if (<= (car r) (cdr r))
-                          (setq range r)
-                          (setq n (+ n 1)))))
-                  (if (= n 1)
-                      (progn
-                        (setq n 2)
-                        (setq range
-                              (rontolisp::%java-scaled-range lo hi
-                                                             (expt 10 (- e 1))
-                                                             inclusive))))
-                  (let ((scale (expt 10 (- e n -1))))
-                    (let ((c (round (/ v scale))))
-                      (if (< c (car range)) (setq c (car range)))
-                      (if (> c (cdr range)) (setq c (cdr range)))
-                      (let ((value (* c scale)))
-                        (let ((d
-                               (rontolisp::%java-nearest-double
-                                (numerator value) (denominator value))))
-                          (rontolisp::%java-double-string
-                           (if (< f 0d0) (- d) d))))))))))))))
 
 ;; Math.round: the nearest long, a tie toward positive infinity.
 (defun rontolisp::%java-round (d)
@@ -3099,7 +3032,7 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-scientific-digits (value precision)
   (let ((exponent 0))
     (if (> value 0d0)
-        (let ((text (rontolisp::%java-double-string value)))
+        (let ((text (%double-text value)))
           (let ((e (rontolisp::%java-find-char #\E text 0))
                 (point (rontolisp::%java-find-char #\. text 0)))
             (if e
@@ -3155,7 +3088,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The digits of VALUE / 10^EXPONENT with PRECISION places, as %java-fixed-digits.
 (defun rontolisp::%java-fixed-digits-scaled (value exponent precision)
-  (let ((text (rontolisp::%java-double-string value)))
+  (let ((text (%double-text value)))
     (let ((e (rontolisp::%java-find-char #\E text 0))
           (point (rontolisp::%java-find-char #\. text 0)))
       (let ((written (if e (rontolisp::%java-whole text (+ e 1)) 0))
