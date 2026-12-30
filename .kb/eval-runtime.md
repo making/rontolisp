@@ -423,15 +423,25 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   for each `(setf name)` function was what made each a value; with the lookup the registry row does, and
   `WasmLispCompiler.nameProducers` keeps that wherever a name can come out of data. `hello-ningle` lost none of its 255:
   the 61 values gone were the segments, bodies of methods the compiler names (`%setf-PKG:%NAME--mN`, which no
-  form can ask for) and what those alone reached. A module without `_intern` makes no symbol, so it keeps
-  the arms (`segmentedNameDispatch`), each now the quoted symbol; its programs are small. On the JVM one chain of arms was
-  159 bytes an arm, past the 64 KB limit over dexador's 451 (2026-11-06). Pinned by
+  form can ask for) and what those alone reached. On wasm a module that makes no symbol at run time (`usesIntern` false,
+  `_intern` a stub that answers its address) keeps the arms (`segmentedNameDispatch`), each the quoted symbol, asked for
+  with `fboundp` where a definition below the top level makes the function or the program can retire it; its programs are
+  small. On the JVM one chain of arms was 159 bytes an arm, past the 64 KB limit over dexador's 451 (2026-11-06). Pinned by
   `JvmLispCompilerTest#anEvaldSetfFindsItsSetfFunctionByTheSymbolThatNamesIt`.
   An eval'd `(defun (setf name) ...)` binds `%setf-name` (both `defun` arms; wasm's
   `emitSetfFunctionSymbol` is `%setf-function-symbol`'s build), the symbol a computed `fdefinition` /
   `fboundp` of the list probes. Until 2026-11-07 it bound the list, which no lookup compares:
   `(fdefinition (list 'setf n))` signalled undefined-function on the JVM, P1 and the component (typo's
   `ensure-fdefinition`; ci-spec `eval-defun-then-call`).
+  In a wasm module that makes no symbol, the arm compares the place with the names `evaluatedSetfFunctions` gives (those
+  the program holds as values, whose `%setf-NAME` its code or a table names) and binds that symbol; a function no code
+  names is bound to nothing. Through the stub the function was under a symbol no lookup has, so the program's code did not
+  find it (2026-12-30: 44 of 224 programs wrong on P1 and on the component, now none; ci-spec standalone
+  `a-setf-function-an-evaluated-defun-makes-is-the-one-the-code-names`). To intern there instead is +1,249 B raw at
+  `--optimize=size` (80,829 -> 82,078), +2,748 B at the default level; the rows are -99 B in a program that evaluates forms
+  and names no such function, -51 to -53 B in one that names one. **Trap:** a program that builds the list
+  (`` `(setf ,name) ``), evaluates a store in a place it defines no function for, or evaluates one beside `fmakunbound`
+  interns: a test of this holds none of them.
 - **A place nothing stores in is the undefined function `(setf name)`, and `#'(setf f)` is a function** (2026-12-27, agrees
   with SBCL 2.2.9; ANSI `fdefinition.5`; ci-spec `eval-expands-the-built-in-macros`). Before, an eval'd store in one
   assigned nothing in silence, and `(eval '#'(setf f))` was a null dereference on the JVM and a trap on wasm. The finder
@@ -439,7 +449,11 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   generated only when asked for (`referencedStructWriterDefuns`): with `%eval-no-setf` in the program, by the accessors its
   data and its strings spell. `%eval-function-named` answers the `function` of anything but a symbol: `nil` is undefined, a
   number a `program-error`. Each is carried only where a form can need it (`EvalMacroRows.Needs.storedPlaces`,
-  `storesAnywhere`, `definesSetf`, `namesFunctions`): an operator the program's own definitions give a writer asks for none.
+  `storesAnywhere`, `definesSetf`, `namesFunctions`): an operator the program's own definitions give a writer asks for none,
+  but where a `defun` below the top level makes the function again or the program can retire it (`EvalReferences.removeWritten`):
+  an eval'd store in one answered its value and stored nothing, on the JVM and wasm, or signalled `%setf-NAME` undefined
+  (2026-12-30; ci-spec standalone `an-evaluated-store-calls-the-setf-function-a-run-defines-again`; such a program is
+  +50 B to +1.5 KB at the size level).
   `storesAnywhere` is a storing operator apart from its place, as `(list 'incf place)` and the template of a macro spell it:
   it can store in every place the data spells, a `(the type place)` too (`EvalReferencesTest#aPlaceIsAMacroCallOnlyWhereAFormCanStoreInOne`).
   Counted for `setf` alone, `(eval (list 'incf '(ldb (byte 4 4) w)))` was `undefined-function`, or stored nothing where the

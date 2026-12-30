@@ -334,7 +334,10 @@ public final class EvalReferences {
 				|| rowOperators.contains(LispNames.DEFINE_SYMBOL_MACRO);
 		boolean declaredPlaces = readForms || user.declaredPlaces
 				|| user.storesAnywhere && user.symbols.contains(LispNames.THE);
-		program.forEach(form -> removeWritten(form, user.storedPlaces));
+		// A function the program can retire is not always there for a store to find.
+		if (!(user.definesSetf || library.definesSetf) || !SymbolCensus.of(program).holds(LispNames.FMAKUNBOUND)) {
+			removeWritten(program, user.storedPlaces);
+		}
 		EvalMacroRows.Needs needs = new EvalMacroRows.Needs(
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
@@ -582,8 +585,48 @@ public final class EvalReferences {
 	}
 
 	/**
+	 * Takes the operators whose {@code (setf name)} function the program always has out
+	 * of those a store has to find one for. One a {@code defun} below the top level makes
+	 * too stays: once that ran, the run-time function namespace holds the function.
+	 */
+	private static void removeWritten(List<LispVal> program, Set<String> stored) {
+		if (stored.isEmpty()) {
+			return;
+		}
+		Set<String> below = new TreeSet<>();
+		program.forEach(form -> writtenBelow(form, true, below));
+		below.retainAll(stored);
+		program.forEach(form -> removeWritten(form, stored));
+		stored.addAll(below);
+	}
+
+	/**
+	 * Collects the operators whose {@code (setf name)} function a {@code defun} below the
+	 * top level makes.
+	 */
+	private static void writtenBelow(LispVal form, boolean topLevel, Set<String> written) {
+		if (!(form instanceof LispCons list)) {
+			return;
+		}
+		String operator = list.car() instanceof LispSymbol head ? standardName(head) : null;
+		if (LispNames.QUOTE.equals(operator)) {
+			return;
+		}
+		if (!topLevel && LispNames.DEFUN.equals(operator) && list.cdr() instanceof LispCons definition) {
+			LispSymbol place = LambdaLists.setfFunctionPlaceName(definition.car());
+			if (place != null) {
+				written.add(place.name());
+			}
+		}
+		boolean ofTopLevel = topLevel && LispNames.PROGN.equals(operator);
+		for (LispVal cursor = list; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+			writtenBelow(cell.car(), ofTopLevel, written);
+		}
+	}
+
+	/**
 	 * Takes the operators whose {@code (setf name)} function a definition makes -- by its
-	 * name, or as the accessor of a slot -- out of those a store has to find one for.
+	 * name, or as the accessor of a slot -- out of {@code stored}.
 	 */
 	private static void removeWritten(LispVal form, Set<String> stored) {
 		if (!(form instanceof LispCons definition && definition.car() instanceof LispSymbol definer

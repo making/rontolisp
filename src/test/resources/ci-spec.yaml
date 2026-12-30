@@ -45123,6 +45123,50 @@ standalone:
       T
       #<function CLOSE>
       #<function LENGTH>
+  - name: a-setf-function-an-evaluated-defun-makes-is-the-one-the-code-names
+    source: |
+      ;; Standalone: nothing here makes a symbol at run time, so the evaluator binds the one
+      ;; the code names the function by.
+      (defpackage :sfe-pkg (:use :cl) (:export :ext))
+      (defun sfe-store ()
+        (handler-case (setf (sfe-made 1) 2) (undefined-function (c) (cell-error-name c))))
+      (print (sfe-store))
+      (eval '(defun (setf sfe-made) (v x) (list :made v x)))
+      (print (list (sfe-store) (funcall #'(setf sfe-made) 2 1)
+                   (apply (fdefinition '(setf sfe-made)) '(2 1)) (if (fboundp '(setf sfe-made)) t nil)))
+      (eval '(defun (setf sfe-made) (v x) (list :again v x)))
+      (print (sfe-store))
+      (eval '(defun (setf sfe-pkg:ext) (v x) (list :ext v x)))
+      (eval '(defun (setf sfe-pkg::int) (v x) (list :int v x)))
+      (print (list (setf (sfe-pkg:ext 1) 2) (setf (sfe-pkg::int 1) 2)))
+      ;; the program's own function, defined again
+      (defun (setf sfe-own) (v x) (list :old v x))
+      (print (list (setf (sfe-own 1) 2) (eval '(setf (sfe-own 1) 2))))
+      (eval '(defun (setf sfe-own) (v x) (list :new v x)))
+      (print (list (setf (sfe-own 1) 2) (funcall #'(setf sfe-own) 2 1) (eval '(setf (sfe-own 1) 2))))
+    stdout: |
+      (SETF SFE-MADE)
+      ((:MADE 2 1) (:MADE 2 1) (:MADE 2 1) T)
+      (:AGAIN 2 1)
+      ((:EXT 2 1) (:INT 2 1))
+      ((:OLD 2 1) (:OLD 2 1))
+      ((:NEW 2 1) (:NEW 2 1) (:NEW 2 1))
+  - name: an-evaluated-store-calls-the-setf-function-a-run-defines-again
+    source: |
+      ;; Standalone: the only place a form stores in is the program's own, and nothing makes
+      ;; a symbol at run time, so the store finds the function among those the code defines.
+      (defun sfr-store (form)
+        (handler-case (eval form) (undefined-function (c) (cell-error-name c))))
+      (print (sfr-store '(setf (sfr-own 1) 2)))
+      (defun (setf sfr-own) (v x) (list :old v x))
+      (defun sfr-define () (defun (setf sfr-own) (v x) (list :new v x)))
+      (print (sfr-store '(setf (sfr-own 1) 2)))
+      (sfr-define)
+      (print (sfr-store '(setf (sfr-own 1) 2)))
+    stdout: |
+      (SETF SFR-OWN)
+      (:OLD 2 1)
+      (:NEW 2 1)
   - name: a-method-on-a-lowered-built-in-answers-a-form-eval-runs
     source: |
       ;; Standalone: a form's call reaches the method, past eval's own arms too, and the
