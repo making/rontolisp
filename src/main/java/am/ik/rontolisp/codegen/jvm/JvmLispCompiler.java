@@ -212,15 +212,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	static final String INFLATE_CLASS = "am/ik/rontolisp/runtime/RontoInflate";
 
 	/** Each {@code %inflate-} primitive's method of {@link #INFLATE_CLASS}. */
-	static final Map<String, String> INFLATE_METHODS = Map.ofEntries(
-			Map.entry(LispNames.INFLATE_NEW_INTERNAL, "create"), Map.entry(LispNames.INFLATE_UPDATE_INTERNAL, "update"),
-			Map.entry(LispNames.INFLATE_FINISH_INTERNAL, "finish"), Map.entry(LispNames.INFLATE_FEED_INTERNAL, "feed"),
-			Map.entry(LispNames.INFLATE_CONTINUE_INTERNAL, "continueDecoding"),
-			Map.entry(LispNames.INFLATE_DROP_INTERNAL, "drop"),
-			Map.entry(LispNames.INFLATE_REMAINING_INTERNAL, "remaining"),
-			Map.entry(LispNames.INFLATE_ADLER_INTERNAL, "adlerOf"),
-			Map.entry(LispNames.INFLATE_NEEDS_DICTIONARY_INTERNAL, "needsDictionary"),
-			Map.entry(LispNames.INFLATE_SET_DICTIONARY_INTERNAL, "setDictionaryOf"));
+	static final Map<String, String> INFLATE_METHODS = Map.of(LispNames.INFLATE_NEW_INTERNAL, "create",
+			LispNames.INFLATE_UPDATE_INTERNAL, "update", LispNames.INFLATE_FINISH_INTERNAL, "finish");
 
 	/**
 	 * The runtime class files a program that decompresses carries beside it: the decoder
@@ -1897,9 +1890,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 		boolean usesFetch = programUsesSymbol(program, fetchQualified);
 		// The decoder answers packed octet vectors, which the _iv* dispatch reads.
-		boolean usesInflate = programUsesSymbol(program, LispNames.INFLATE_NEW_INTERNAL_QUALIFIED)
-				|| programUsesSymbol(program, LispNames.INFLATE_FEED_INTERNAL_QUALIFIED)
-				|| programUsesSymbol(program, LispNames.INFLATE_CONTINUE_INTERNAL_QUALIFIED);
+		boolean usesInflate = programUsesSymbol(program, LispNames.INFLATE_NEW_INTERNAL_QUALIFIED);
 		boolean usesAsyncSpawn = programUsesSymbol(program, LispNames.ASYNC_RUN_QUALIFIED) || usesHttpHandler;
 		boolean usesStreamOps = programUsesSymbol(program,
 				PackageRegistry.qualify(LispNames.RONTOLISP_PKG, LispNames.MAKE_STREAM))

@@ -758,11 +758,6 @@ final class JvmExprCompiler {
 					// splice the Lisp decoder instead, eval/InflateLibrary).
 					List<LispVal> items = cons.toList();
 					int arity = LispNames.INFLATE_UPDATE_INTERNAL.equals(qn.member()) ? 3 : 1;
-					if (LispNames.INFLATE_CONTINUE_INTERNAL.equals(qn.member())
-							|| LispNames.INFLATE_FEED_INTERNAL.equals(qn.member())
-							|| LispNames.INFLATE_SET_DICTIONARY_INTERNAL.equals(qn.member())) {
-						arity = 2;
-					}
 					if (items.size() != arity + 1) {
 						throw new UnsupportedOperationException(
 								qn.member().toLowerCase(java.util.Locale.ROOT) + " expects " + arity + " argument"
@@ -771,11 +766,10 @@ final class JvmExprCompiler {
 					for (int i = 1; i <= arity; i++) {
 						compileExpr(items.get(i), ctx, className);
 					}
-					String descriptor = (arity == 1) ? JvmAsyncRuntimeBuilder.UNARY_DESC
-							: (arity == 2) ? "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
-									: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
 					ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(JvmLispCompiler.INFLATE_CLASS),
-							JvmLispCompiler.INFLATE_METHODS.get(qn.member()), descriptor));
+							JvmLispCompiler.INFLATE_METHODS.get(qn.member()),
+							(arity == 1) ? JvmAsyncRuntimeBuilder.UNARY_DESC
+									: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"));
 					return;
 				}
 				boolean entropyByte = LispNames.RANDOM_BYTE_INTERNAL.equals(qn.member());
