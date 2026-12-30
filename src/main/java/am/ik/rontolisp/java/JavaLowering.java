@@ -6951,7 +6951,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean doubles = (namesConversion('f') || namesConversion('e') || namesConversion('g')
 				|| this.classes.unseenFormat) && (objects || formats(JavaEmitter.Formatted.DOUBLE));
 		List<LispVal> parameters = new ArrayList<>();
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < 7; i++) {
 			parameters.add(temporary());
 		}
 		// a number written by its own digits and a Formattable are the library's before
@@ -6970,7 +6970,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (namesConversion('h')) {
 			List<LispVal> arguments = new ArrayList<>(parameters);
-			arguments.set(7, formattedHash());
+			arguments.set(6, formattedHash());
 			parts.add(form(JavaForms.runtime("format-hash"), arguments));
 		}
 		if (doubles) {

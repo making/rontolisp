@@ -27,7 +27,7 @@ import rontolisp.internal.Locales;
 // locale bound in (a %t's words, a Formattable's Formatter).
 //
 // What a specifier refuses of its flags, width and precision is refused before the
-// format writes anything (JavaFormatControls, %java-format-check): what is refused here
+// format writes anything (JavaFormatControls, %java-format-walk): what is refused here
 // is what an argument is refused, as the format reaches it.
 final class Conversions {
 
@@ -115,12 +115,12 @@ final class Conversions {
 
     /**
      * A conversion of the run time's format: its letter, the letter after a t or T (0
-     * after any other), the flags as written, the index written (0 where none is), the
+     * after any other), the flags, the
      * width (0 where none is given), the precision (-1 where none is given), the argument
      * and what the format is written to -- the builder of String.format or the
      * Formatter. Answers the text, or null where the conversion is the run time's own.
      */
-    static String more(int conversion, int suffix, String flags, int index, int width, int precision,
+    static String more(int conversion, int suffix, String flags, int width, int precision,
             Object argument, Object out) {
         char c = (char) conversion;
         char kind = lower(c);
@@ -175,7 +175,7 @@ final class Conversions {
      * locale's words, a Formattable into a Formatter of the locale; anything else as more
      * writes it, which is English.
      */
-    static String moreIn(Locale l, int conversion, int suffix, String flags, int index, int width, int precision,
+    static String moreIn(Locale l, int conversion, int suffix, String flags, int width, int precision,
             Object argument, Object out) {
         char c = (char) conversion;
         if (times() && lower(c) == 't') {
@@ -193,7 +193,7 @@ final class Conversions {
         if (formattables() && argument instanceof Formattable && !(out instanceof Formatter)) {
             out = new Formatter((StringBuilder) out, l);
         }
-        return more(conversion, suffix, flags, index, width, precision, argument, out);
+        return more(conversion, suffix, flags, width, precision, argument, out);
     }
 
     /**
