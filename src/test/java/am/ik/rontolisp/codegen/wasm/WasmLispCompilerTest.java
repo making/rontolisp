@@ -2258,12 +2258,16 @@ class WasmLispCompilerTest {
 		// symbol's global is one reference to and intern another, and a member over a
 		// quoted list, which neither holds the list nor walks it (measured 66 for one
 		// name and 83 for three, the pop included; 98 of t, 171 and 181 of the lists).
-		// At the size level each is a call, one the type-test fold still decides: of a
-		// vector every one of them is nothing.
+		// And over literal characters, by code: in a list, in a string and as the keys of
+		// a case's arm, codes near each other one test of a mask. At the size level each
+		// is a call, one the type-test fold still decides: of a vector every one of them
+		// is nothing.
 		String unknown = "(defvar *u* (list 1 'foo t nil))\n";
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			int name = marginalBytesPerSite(unknown, "(when (eq (pop *u*) 'foo) (print i))", level);
-			for (String test : List.of("(eq %s t)", "(member %s '(foo))", "(member %s '(foo bar baz))")) {
+			for (String test : List.of("(eq %s t)", "(member %s '(foo))", "(member %s '(foo bar baz))", "(eql %s #\\a)",
+					"(member %s '(#\\Space #\\Tab #\\Newline #\\Return))", "(find %s \"0123456789\")",
+					"(let ((c %s)) (or (eql c #\\a) (eql c #\\e) (eql c #\\i) (eql c #\\o) (eql c #\\u)))")) {
 				assertThat(marginalBytesPerSite(unknown, "(when " + test.formatted("(pop *u*)") + " (print i))", level))
 					.as("%s at %s", test, level)
 					.isLessThan(name + 25);
@@ -2344,6 +2348,20 @@ class WasmLispCompilerTest {
 		}
 		assertThat(unboxed[1] - unboxed[0]).isGreaterThan(256 * 3);
 		assertThat((unboxed[1] - unboxed[2]) / 192).isLessThan(20);
+		// And over characters, by their codes: in a row a table, 80 apart a test a key or
+		// at the size level a search.
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			int[] characters = new int[2];
+			for (int i = 0; i < characters.length; i++) {
+				int step = i == 0 ? 1 : 80;
+				characters[i] = compile(java.util.stream.IntStream.range(0, 256)
+					.mapToObj(k -> "(#\\" + Character.toString(0x4E00 + k * step) + " " + k * 3 + ")")
+					.collect(java.util.stream.Collectors.joining(" ", "(defun kdt (x) (case x ",
+							" (t nil)))\n(print (kdt (char (princ-to-string 7) 0)))\n")),
+						level).length;
+			}
+			assertThat(characters[1] - characters[0]).as("characters at %s", level).isGreaterThan(256 * 3);
+		}
 	}
 
 	/**

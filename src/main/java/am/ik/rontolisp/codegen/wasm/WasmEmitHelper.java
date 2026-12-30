@@ -1023,13 +1023,23 @@ final class WasmEmitHelper {
 	}
 
 	/**
+	 * The character an {@code eq} or {@code eql} operand spells, bare or quoted.
+	 * @param operand the operand as written
+	 * @return the character, or null for any other operand
+	 */
+	static am.ik.rontolisp.@Nullable LispChar literalCharacter(LispVal operand) {
+		return unquoted(operand) instanceof am.ik.rontolisp.LispChar character ? character : null;
+	}
+
+	/**
 	 * {@code eq} or {@code eql} of two operands, one of which the comparison needs no
 	 * object or call for, as an i32 truth value. Against a literal symbol the other
 	 * operand is a string struct at the name's offset: what {@link #emitEqlComparison}
 	 * answers for that pair, without an object for the literal. The name is recorded as a
 	 * literal the program spelled, so the gates read the same program whichever way the
-	 * comparison is written. Against an integer in the i31 range -- a literal, or what a
-	 * {@code length} answers -- it is that i31, since {@code _int_new} never boxes one
+	 * comparison is written. Against a literal character it is a character of that code.
+	 * Against an integer in the i31 range -- a literal, or what a {@code length} answers
+	 * -- it is that i31, since {@code _int_new} never boxes one
 	 * ({@link WasmBignumRuntimeBuilder}). An unboxed local that is an integer wherever it
 	 * is read compares its slot with an integer literal, with no box to compare.
 	 * @param args the call form's elements, the operator first
@@ -1059,7 +1069,14 @@ final class WasmEmitHelper {
 			LispVal other = args.get(firstIsLiteral ? 2 : 1);
 			String name = literalSymbolName(literal);
 			if (name != null) {
-				WasmSymbolApiCompiler.emitStringIdTest(other, internSpelledLiteral(name, ctx).offset(), ctx, negated);
+				WasmSymbolApiCompiler.emitIdTest(other, WasmLispCompiler.TYPE_STRING,
+						internSpelledLiteral(name, ctx).offset(), ctx, negated);
+				return true;
+			}
+			am.ik.rontolisp.LispChar character = literalCharacter(literal);
+			if (character != null) {
+				WasmSymbolApiCompiler.emitIdTest(other, WasmLispCompiler.TYPE_CHAR, character.codePoint(), ctx,
+						negated);
 				return true;
 			}
 			WasmExprCompiler.compileExpr(other, ctx);
@@ -1131,7 +1148,8 @@ final class WasmEmitHelper {
 	}
 
 	private static boolean isComparedWithoutAnObject(LispVal operand) {
-		return literalSymbolName(operand) != null || isI31Literal(unquoted(operand));
+		return literalSymbolName(operand) != null || literalCharacter(operand) != null
+				|| isI31Literal(unquoted(operand));
 	}
 
 	private static boolean isLengthCall(LispVal operand) {

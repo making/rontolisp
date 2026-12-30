@@ -15,19 +15,19 @@ import am.ik.wasm.Type;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A chain over integer keys ({@link KeyDispatch}) as a {@code br_table}: the variable
- * read once as an i31 (anything else goes straight to the miss), the key less the
- * smallest one indexing a table of the arms' blocks. A chain's arm was a test a key --
- * the variable, the boxed key, {@code ref.eq} and the {@code if} around the arm, some 11
- * B -- where a table's is a label a key between the smallest and the largest, and a block
- * around the arm, three bytes and a {@code br} out.
+ * A chain over integer or character keys ({@link KeyDispatch}) as a {@code br_table}: the
+ * variable read once as an i31, or as a character's code (anything else goes straight to
+ * the miss), the key less the smallest one indexing a table of the arms' blocks. A
+ * chain's arm was a test a key -- the variable, the boxed key, {@code ref.eq} and the
+ * {@code if} around the arm, some 11 B -- where a table's is a label a key between the
+ * smallest and the largest, and a block around the arm, three bytes and a {@code br} out.
  *
  * <pre>
  * block $out (result eqref)          ;; void for effect
  *   block $a_{n-1} .. block $a_0
  *     block $miss
  *       v ref.test i31  i32.eqz  br_if $miss
- *       v ref.cast i31  i31.get_s  [i64.extend_i32_s i64.const LO i64.sub i32.wrap_i64]
+ *       v ref.cast i31  i31.get_s  [i32.const LO i32.sub]
  *       br_table (key - LO -> $a_i, a hole -> $miss) $miss
  *     end  MISS  br $out              ;; return where the dispatch is the function's value
  *   end  ARM_0  br $out
@@ -40,13 +40,13 @@ import org.jspecify.annotations.Nullable;
  * labels -- is the one-byte label 0; the arms of the most keys are the next, one-byte
  * labels up to 127. Taken only where its bytes are fewer than the chain's: the chain's
  * are counted short (a key boxed as a {@code global.get} of a hoisted constant,
- * {@code WasmSharedConstants}), the table's as written. The smallest key is an i64
- * constant, as a dispatcher's bias ({@code WasmRuntimeBuilder.emitCaseSelector}): the
- * tree shaker keeps a string-blob range any surviving {@code i32.const} lands in. Only a
- * variable in a plain local or in an unboxed one of 32 bits and no shadow, whose slot
- * less the smallest key is the index with no test in front (a chain over it compares the
- * slot with each key, {@link WasmEmitHelper#tryEmitDirectComparison}); a cell, a capture,
- * a global or any other unboxed local reads otherwise.
+ * {@code WasmSharedConstants}), the table's as written. The smallest key is no address
+ * ({@link WasmEmitHelper#number}): the tree shaker keeps a string-blob range any other
+ * surviving {@code i32.const} lands in. Only a variable in a plain local or in an unboxed
+ * one of 32 bits and no shadow, whose slot less the smallest key is the index with no
+ * test in front (a chain over it compares the slot with each key,
+ * {@link WasmEmitHelper#tryEmitDirectComparison}); a cell, a capture, a global or any
+ * other unboxed local reads otherwise.
  * <p>
  * At the levels that give up speed for size, keys too spread for a table are searched:
  * each less the smallest in three bytes of the data, in order, halved by a loop to the
@@ -147,7 +147,7 @@ final class WasmKeyDispatchCompiler {
 	 */
 	private static @Nullable Form form(KeyDispatch d, WasmLispCompiler.Ctx ctx, int slot,
 			WasmIntFusionCompiler.@Nullable RawLocal raw, long lo, long hi, boolean tail) {
-		int chain = raw != null ? rawChainBytes(d) : chainBytes(d, slot);
+		int chain = raw != null ? rawChainBytes(d) : chainBytes(d, slot, ctx.optimize.prefersSizeOverSpeed());
 		boolean returns = returns(ctx, tail);
 		if (hi - lo + 1 <= MAX_SPAN && tableBytes(d, slot, raw != null, lo, hi, returns) < chain) {
 			return Form.TABLE;
@@ -194,7 +194,7 @@ final class WasmKeyDispatchCompiler {
 		ctx.wasmCtrlDepth++;
 		int saved = ctx.nextI64Local;
 		long[] keys = searched ? sortedKeys(d) : new long[0];
-		int place = searched ? emitSearch(ctx, slot, keys, lo) : -1;
+		int place = searched ? emitSearch(d, ctx, slot, keys, lo) : -1;
 		for (int i = 0; i <= n; i++) {
 			// the arms' blocks, the miss's innermost
 			ctx.writer.write(Instruction.BLOCK, 0x40);
@@ -225,22 +225,14 @@ final class WasmKeyDispatchCompiler {
 				ctx.writer.write(Instruction.I32_WRAP_I64);
 			}
 			else {
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(slot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-				ctx.writer.writeHeapType(Type.I31);
+				emitIsKeyed(d, ctx, slot);
 				ctx.writer.write(Instruction.I32_EQZ);
 				ctx.writer.write(Instruction.BR_IF);
 				ctx.writer.writeUnsignedLeb128(0);
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(slot);
-				WasmEmitHelper.castI31GetS(ctx);
+				emitKeyOf(d, ctx, slot);
 				if (lo != 0) {
-					ctx.writer.write(Instruction.I64_EXTEND_S_I32);
-					ctx.writer.write(Instruction.I64_CONST);
-					ctx.writer.writeSignedLeb128(lo);
-					ctx.writer.write(Instruction.I64_SUB);
-					ctx.writer.write(Instruction.I32_WRAP_I64);
+					WasmEmitHelper.number(ctx, (int) lo);
+					ctx.writer.write(Instruction.I32_SUB);
 				}
 			}
 			ctx.writer.write(Instruction.BR_TABLE);
@@ -274,10 +266,10 @@ final class WasmKeyDispatchCompiler {
 	/**
 	 * In front of the arms' blocks: the place of the subject among the sorted keys
 	 * written in the data, in an i64 local whose index this answers; the keys' count --
-	 * the table's default, the miss -- for a subject that is no fixnum or none of the
-	 * keys.
+	 * the table's default, the miss -- for a subject that is no fixnum or character or
+	 * none of the keys.
 	 */
-	private static int emitSearch(WasmLispCompiler.Ctx ctx, int slot, long[] keys, long lo) {
+	private static int emitSearch(KeyDispatch d, WasmLispCompiler.Ctx ctx, int slot, long[] keys, long lo) {
 		byte[] table = new byte[keys.length * KEY_BYTES + 1];
 		for (int i = 0; i < keys.length; i++) {
 			long key = keys[i] - lo;
@@ -294,14 +286,9 @@ final class WasmKeyDispatchCompiler {
 		am.ik.wasm.WasmWriter w = ctx.writer;
 		i64Const(ctx, keys.length);
 		setI64(ctx, first);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(slot);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31);
+		emitIsKeyed(d, ctx, slot);
 		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(slot);
-		WasmEmitHelper.castI31GetS(ctx);
+		emitKeyOf(d, ctx, slot);
 		w.write(Instruction.I64_EXTEND_S_I32);
 		if (lo != 0) {
 			i64Const(ctx, lo);
@@ -346,6 +333,35 @@ final class WasmKeyDispatchCompiler {
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 		return first;
+	}
+
+	// Whether the subject a local holds can be a key: a fixnum, or a character.
+	private static void emitIsKeyed(KeyDispatch d, WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		if (d.characters()) {
+			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
+		}
+		else {
+			ctx.writer.writeHeapType(Type.I31);
+		}
+	}
+
+	// The key such a subject is, as an i32: the fixnum, or the character's code.
+	private static void emitKeyOf(KeyDispatch d, WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		if (d.characters()) {
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CHAR);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
+			ctx.writer.writeUnsignedLeb128(0);
+		}
+		else {
+			WasmEmitHelper.castI31GetS(ctx);
+		}
 	}
 
 	// The key of a place a local holds: four bytes at TABLE + place * 3, the last masked
@@ -436,8 +452,8 @@ final class WasmKeyDispatchCompiler {
 	 */
 	private static WasmIntFusionCompiler.@Nullable RawLocal rawLocal(KeyDispatch d, WasmLispCompiler.Ctx ctx) {
 		WasmIntFusionCompiler.RawLocal raw = ctx.rawLocals.get(d.subject().name());
-		return raw != null && !raw.shadowed() && raw.lo() >= Integer.MIN_VALUE && raw.hi() <= Integer.MAX_VALUE ? raw
-				: null;
+		return raw != null && !d.characters() && !raw.shadowed() && raw.lo() >= Integer.MIN_VALUE
+				&& raw.hi() <= Integer.MAX_VALUE ? raw : null;
 	}
 
 	/**
@@ -479,9 +495,9 @@ final class WasmKeyDispatchCompiler {
 		}
 		else {
 			bytes += read + 3 + 1 + 2;
-			bytes += read + 3 + 2;
+			bytes += read + keyBytes(d);
 			if (lo != 0) {
-				bytes += 1 + 1 + signedLebBytes(lo) + 1 + 1;
+				bytes += 1 + signedLebBytes(lo) + 1;
 			}
 		}
 		Map<Long, Integer> labels = labels(d, order);
@@ -517,7 +533,7 @@ final class WasmKeyDispatchCompiler {
 		int bytes = 2 + 2 * (n + 1);
 		bytes += count + 1 + local;
 		bytes += read + 3 + 2;
-		bytes += read + 3 + 2 + 1;
+		bytes += read + keyBytes(d) + 1;
 		if (lo != 0) {
 			bytes += 1 + signedLebBytes(lo) + 1;
 		}
@@ -541,17 +557,28 @@ final class WasmKeyDispatchCompiler {
 		return bytes + 1 + keys.length * KEY_BYTES + 1;
 	}
 
+	/** The bytes of {@link #emitKeyOf} behind the subject's read. */
+	private static int keyBytes(KeyDispatch d) {
+		return d.characters() ? 3 + 4 : 3 + 2;
+	}
+
 	/**
 	 * The bytes of the chain's tests, counted short: each key the variable read, a boxed
 	 * key of three bytes (a hoisted constant's {@code global.get}; {@code i32.const} and
-	 * {@code ref.i31} are four or more) and {@code ref.eq}; a further key of an arm's
-	 * {@code or} the {@code if (result i32)}, {@code i32.const 1}, {@code else} and
-	 * {@code end} around it; each arm the test's {@code i32.eqz} and the {@code if},
-	 * {@code else} and {@code end} around the arm.
+	 * {@code ref.i31} are four or more) and {@code ref.eq}, or for a character the code
+	 * and the call of {@code _chr_is}, in line the type test and the {@code if} around
+	 * the code's read and compare; a further key of an arm's {@code or} the
+	 * {@code if (result i32)}, {@code i32.const 1}, {@code else} and {@code end} around
+	 * it; each arm the test's {@code i32.eqz} and the {@code if}, {@code else} and
+	 * {@code end} around the arm.
 	 */
-	private static int chainBytes(KeyDispatch d, int slot) {
+	private static int chainBytes(KeyDispatch d, int slot, boolean size) {
 		int read = 1 + unsignedLebBytes(slot);
-		return d.tests() * (read + 3 + 1) + (d.tests() - d.levels()) * 6 + d.levels() * 5;
+		int test = read + 3 + 1;
+		if (d.characters()) {
+			test = read + 2 + 2 + (size ? 0 : 3 + 2 + read + 3 + 4 + 1 + 4);
+		}
+		return d.tests() * test + (d.tests() - d.levels()) * 6 + d.levels() * 5;
 	}
 
 	/**
@@ -577,7 +604,7 @@ final class WasmKeyDispatchCompiler {
 		return bytes;
 	}
 
-	private static int signedLebBytes(long value) {
+	static int signedLebBytes(long value) {
 		int bytes = 1;
 		while (value < -64 || value > 63) {
 			value >>= 7;
