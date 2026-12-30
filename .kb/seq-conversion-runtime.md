@@ -111,19 +111,19 @@ per call ([seq-coerce-runtime.md](seq-coerce-runtime.md)).
 - The sequence is a snapshot, as before: a function that changes it during the walk is not seen by the walk
   (SBCL's walks in place).
 
-A thousand elements, 3,000 calls, ms, the least of five (load 50 on 64 cores), before and now with
+A thousand elements, 3,000 calls, ms, the least of five (load 25 on 64 cores), before and now with
 `_vec_ref` ([string-index-cost.md](string-index-cost.md), "In place"):
 
 | | before | now |
 | --- | ---: | ---: |
-| `count` of a string in string form | 188 | 78 |
-| the same of 5 characters, 600,000 calls | 301 | 108 |
-| of a general / a packed vector | 59 / 95 | 44 / 64 |
-| `every` of the string / the vector / the packed one | 235 / 55 / 84 | 111 / 33 / 42 |
-| `some`, true of the first character | 228 | 48 |
-| `reduce` with a `:key` over the string | 300 | 107 |
-| `remove` / `substitute` of a character in it | 285 / 299 | 169 / 180 |
-| the program, raw / `gzip -9` | 23,132 / 10,087 | 21,834 / 9,457 |
+| `count` of a string in string form | 182 | 74 |
+| the same of 5 characters, 600,000 calls | 265 | 107 |
+| of a general / a packed vector | 58 / 87 | 35 / 46 |
+| `every` of the string / the vector / the packed one | 221 / 54 / 84 | 109 / 32 / 43 |
+| `some`, true of the first character | 157 | 49 |
+| `reduce` with a `:key` over the string | 214 | 108 |
+| `remove` / `substitute` of a character in it | 271 / 302 | 171 / 170 |
+| the program, raw / `gzip -9` | 23,132 / 10,087 | 21,825 / 9,450 |
 
 `(every #'characterp s)` alone 5,071 -> 4,029 B. A list costs what it did.
 
