@@ -79,10 +79,9 @@ COPY、配列、更新可能な結果セット）は
 - **TLS がありません。** Java のサブセットにはまだ `javax.net.ssl` がないので、コンパイルした
   ドライバーは `sslmode=prefer`（既定）と `allow` では平文で接続し、`require`、`verify-ca`、
   `verify-full`、`ssl=true` は `SQLFeatureNotSupportedException` で拒否します。JDK の下では同じ
-  ドライバーが TLS で接続します。コンパイルは、TLS を用意する 1 つの文について警告します
-  （`Tls.java:..: the class javax.net.ssl.SSLContext is not supported by the experimental Java
-  subset yet; where it runs, it throws java.lang.NoClassDefFoundError`）。ドライバーはこれを
-  TLS のない実行環境と受け取ります。
+  ドライバーが TLS で接続します。コンパイルは、TLS を用意する `Tls.java` の文について警告しますが、
+  実行がそこに達することはありません。サブセットの `SSLContext.getInstance` は
+  `NoSuchAlgorithmException` を投げ、ドライバーはこれを TLS のない実行環境と受け取ります。
 - **コンポーネントにはホストのネットワークが必要です。** `-S inherit-network=y` を付け、
   URL がサーバーを名前で指すときは `-S allow-ip-name-lookup=y` も付けます。
 - **JDK の外では、大きな結果をたどるのに時間がかかります。** 1 メガバイト（10,000 行）の

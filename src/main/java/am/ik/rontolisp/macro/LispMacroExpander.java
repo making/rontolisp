@@ -9451,22 +9451,19 @@ public final class LispMacroExpander {
 			atEnd = listToCons(List.of(new LispSymbol(LispNames.OR), atEnd, pastEnd));
 		}
 		LispVal endClause = listToCons(List.of(atEnd, LispNil.INSTANCE));
-		// The indexed read is spelled as its own two-way dispatch rather than (elt ...):
-		// the lenv arm implies "not a list", so elt's list arm (a %elt-cell walk)
+		// The indexed read is an aref, a string one more vector to it, rather than an
+		// elt: the lenv arm implies "not a list", so elt's list arm (a %elt-cell walk)
 		// and its let scaffolding would be dead bytes at every position/find site --
 		// the site-size budget in
 		// WasmLispCompilerTest.aSequenceOperatorSiteDoesNotCarryItsOwnCopyOfTheSharedConversions
 		// is what catches the difference.
-		// With no array in the program the vector arm cannot be taken (the
-		// expandElt rule), so the read is the string one alone -- an injected wrapper
-		// body must not reference an array helper the JVM gate did not emit.
-		LispVal indexedRead = arraysExist
-				? makeIf(callOf(LispNames.STRINGP, lst), listToCons(List.of(new LispSymbol(LispNames.CHAR), lst, idx)),
-						listToCons(List.of(new LispSymbol(LispNames.AREF), lst, idx)))
-				: listToCons(List.of(new LispSymbol(LispNames.CHAR), lst, idx));
+		// With no array in the program the sequence is a string (the expandElt rule), so
+		// the read is char -- an injected wrapper body must not reference an array helper
+		// the JVM gate did not emit.
+		LispVal indexedRead = callOf(arraysExist ? LispNames.AREF : LispNames.CHAR, lst, idx);
 		LispVal elemRead = makeIf(lenv, indexedRead, callOf(LispNames.CAR, cur));
 		// The shared scan reads the element once into a variable: its answer may be the
-		// element too, chosen at run time, and the read is a three-way dispatch.
+		// element too, chosen at run time, and the read is a dispatch.
 		LispSymbol elem = new LispSymbol("__pos_elem");
 		LispVal elemForm = choice != null ? elem : elemRead;
 		LispVal keyedElem = keyedForm(keyForm, elemForm);
@@ -23153,9 +23150,11 @@ public final class LispMacroExpander {
 	 * {@code %reversed-chars-to-string} answers a mutable string where the JVM's answers
 	 * an immutable one and whose {@code %seq-list-to-vector} is a runtime function,
 	 * defined here for the JVM alone
+	 * @param speed whether the module trades bytes for speed: a vector is then listed by
+	 * {@code %vector-to-list}, wasm-GC's alone
 	 * @return the helper definitions, wrapper-shaped
 	 */
-	public static List<LispVal> seqConversionWrappers(boolean wasm) {
+	public static List<LispVal> seqConversionWrappers(boolean wasm, boolean speed) {
 		LispSymbol xl = new LispSymbol("%stl_x");
 		LispSymbol xs = new LispSymbol("%sts_x");
 		LispSymbol xf = new LispSymbol("%stf_x");
@@ -23170,11 +23169,15 @@ public final class LispMacroExpander {
 		LispVal vector = makeIf(callOf(LispNames.LISTP, xv), callOf(LispNames.SEQ_LIST_TO_VECTOR, xv),
 				checkedSequenceOf(xv, LispNames.COERCE));
 
-		List<LispVal> wrappers = new java.util.ArrayList<>(
-				List.of(conversionWrapper(LispNames.SEQ_TO_LIST, xl, coerceToListBody(xl, true)),
-						conversionWrapper(LispNames.SEQ_TO_STRING, xs, string),
-						conversionWrapper(LispNames.SEQ_TO_FRESH_STRING, xf, fresh),
-						conversionWrapper(LispNames.SEQ_TO_VECTOR, xv, vector)));
+		List<LispVal> wrappers = new java.util.ArrayList<>(List.of(
+				conversionWrapper(LispNames.SEQ_TO_LIST, xl,
+						wasm && speed
+								? makeIf(callOf(LispNames.LISTP, xl), xl,
+										callOf(LispNames.VECTOR_TO_LIST, checkedSequenceOf(xl, LispNames.COERCE)))
+								: coerceToListBody(xl, true)),
+				conversionWrapper(LispNames.SEQ_TO_STRING, xs, string),
+				conversionWrapper(LispNames.SEQ_TO_FRESH_STRING, xf, fresh),
+				conversionWrapper(LispNames.SEQ_TO_VECTOR, xv, vector)));
 		if (!wasm) {
 			wrappers.add(conversionWrapper(LispNames.SEQ_LIST_TO_VECTOR, lv, coerceListToVector(lv)));
 		}
@@ -45312,9 +45315,9 @@ public final class LispMacroExpander {
 
 	/**
 	 * Like {@link #expandCoerce(LispCons, boolean)}, but answers a CALL to the matching
-	 * one of the {@linkplain #seqConversionWrappers(boolean) shared conversions} when the
-	 * program carries them ({@code helpersPresent}) instead of inlining the conversion
-	 * body.
+	 * one of the {@linkplain #seqConversionWrappers(boolean, boolean) shared conversions}
+	 * when the program carries them ({@code helpersPresent}) instead of inlining the
+	 * conversion body.
 	 *
 	 * <p>
 	 * The two answers are the same conversion; the caller decides only where it lives. A
@@ -45575,8 +45578,9 @@ public final class LispMacroExpander {
 	 * the shape {@code concatenate}'s runtime designator already uses
 	 * ({@code BuiltinFunctionWrappers.concatenateWrapper},
 	 * {@code .kb/concatenate-result-families.md}), and the sequence families are the same
-	 * set. With the {@linkplain #seqConversionWrappers(boolean) shared conversions}
-	 * present each conversion arm is a call to one, the same routing as the literal path.
+	 * set. With the {@linkplain #seqConversionWrappers(boolean, boolean) shared
+	 * conversions} present each conversion arm is a call to one, the same routing as the
+	 * literal path.
 	 * @param valueForm the value expression
 	 * @param typeForm the result-type expression
 	 * @param arraysExist whether a general array can exist in this program
@@ -47131,8 +47135,7 @@ public final class LispMacroExpander {
 		// setq persists through). A LIST operand was read with (nth i s), an nth walk
 		// from the head per element, so (map 'list ...) over a list -- and (map 'vector
 		// ...), which routes through it -- was O(n^2) on every backend that runs this
-		// expansion. A non-list operand pins a non-cons cursor and keeps reading through
-		// the stringp/listp/aref three-way exactly as before, so nothing else moves.
+		// expansion. A non-list operand pins a non-cons cursor and is read by index.
 		List<LispSymbol> curVars = new java.util.ArrayList<>();
 		for (int k = 0; k < seqVars.size(); k++) {
 			LispSymbol cv = new LispSymbol("__map_c" + k);
@@ -47141,19 +47144,17 @@ public final class LispMacroExpander {
 		}
 
 		// call = (funcall fn (read s0) (read s1) ...) where each read is the cursor above
-		// over a stringp/listp/aref three-way (arrays read with aref, like expandElt).
+		// over an aref, a string one more vector to it; a list the function cut short
+		// under the walk is read by nth.
 		List<LispVal> callParts = new java.util.ArrayList<>();
 		callParts.add(new LispSymbol(LispNames.FUNCALL));
 		callParts.add(fnVar);
 		for (int k = 0; k < seqVars.size(); k++) {
 			LispSymbol sv = seqVars.get(k);
-			LispVal stringElt = listToCons(List.of(new LispSymbol(LispNames.CHAR), sv, iVar));
-			LispVal listElt = listToCons(List.of(new LispSymbol(LispNames.NTH), iVar, sv));
-			LispVal arrayElt = listToCons(List.of(new LispSymbol(LispNames.AREF), sv, iVar));
-			LispVal listOrArray = arraysExist
-					? makeIf(listToCons(List.of(new LispSymbol(LispNames.LISTP), sv)), listElt, arrayElt) : listElt;
-			LispVal indexed = makeIf(listToCons(List.of(new LispSymbol(LispNames.STRINGP), sv)), stringElt,
-					listOrArray);
+			LispVal listElt = callOf(LispNames.NTH, iVar, sv);
+			LispVal indexed = arraysExist
+					? makeIf(callOf(LispNames.LISTP, sv), listElt, callOf(LispNames.AREF, sv, iVar))
+					: makeIf(callOf(LispNames.STRINGP, sv), callOf(LispNames.CHAR, sv, iVar), listElt);
 			callParts.add(cursorRead(curVars.get(k), indexed));
 		}
 		LispVal call = listToCons(callParts);

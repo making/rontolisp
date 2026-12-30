@@ -1492,11 +1492,12 @@ class WasmLispCompilerTest {
 		// compiles and runs correctly, and the only difference is how many times the
 		// shared body is spelled out (.kb/subseq-runtime.md).
 		//
-		// The general-array arm of aref / %aset calls _arr_get / _arr_set rather than
-		// re-emitting the displacement-chain walk, ~105-140 bytes of it per site;
-		// measured 202 and 187 here, so re-inlining the walk overshoots the bound.
-		assertThat(marginalBytesPerSite("(aref *v* i)")).isLessThan(260);
-		assertThat(marginalBytesPerSite("(%aset *v* i 1)")).isLessThan(260);
+		// The general-array arm of %aset calls _arr_set rather than re-emitting the
+		// displacement-chain walk, ~105-140 bytes of it per site, and behind the inline
+		// arm of an aref is one call of _vec_ref, which holds the checks and the dispatch
+		// over the representations: measured 62 and 38 here.
+		assertThat(marginalBytesPerSite("(aref *v* i)")).isLessThan(100);
+		assertThat(marginalBytesPerSite("(%aset *v* i 1)")).isLessThan(100);
 		// A subseq site is one call to %subseq-runtime; the array arm it used to inline
 		// -- a %array-alike plus a copy loop built out of exactly those two accessors --
 		// was 2,316 bytes per site. Measured 11.
@@ -1572,6 +1573,12 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite("(position i *v*)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(find i *v* :start 1)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(parse-integer *v* :start i)")).isLessThan(150);
+		// A vector is listed by a function of the runtime, not by a loop over aref, which
+		// brought the checks and the dispatch of one and a generic subtraction: measured
+		// 4,029, and 5,071 with the loop.
+		assertThat(compile(
+				"(defun f (s) (every #'characterp s))" + "(print (list (f (vector 1 2)) (f (list 1 2)) (f \"ab\")))"))
+			.hasSizeLessThan(4_500);
 		// A list becomes a vector by one loop over its cells into the storage the shared
 		// maker of vectors is given, so a program that has no array operator has none of
 		// the generic element accesses either: over the same program calling vector,
@@ -2258,12 +2265,16 @@ class WasmLispCompilerTest {
 		// symbol's global is one reference to and intern another, and a member over a
 		// quoted list, which neither holds the list nor walks it (measured 66 for one
 		// name and 83 for three, the pop included; 98 of t, 171 and 181 of the lists).
-		// At the size level each is a call, one the type-test fold still decides: of a
-		// vector every one of them is nothing.
+		// And over literal characters, by code: in a list, in a string and as the keys of
+		// a case's arm, codes near each other one test of a mask. At the size level each
+		// is a call, one the type-test fold still decides: of a vector every one of them
+		// is nothing.
 		String unknown = "(defvar *u* (list 1 'foo t nil))\n";
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			int name = marginalBytesPerSite(unknown, "(when (eq (pop *u*) 'foo) (print i))", level);
-			for (String test : List.of("(eq %s t)", "(member %s '(foo))", "(member %s '(foo bar baz))")) {
+			for (String test : List.of("(eq %s t)", "(member %s '(foo))", "(member %s '(foo bar baz))", "(eql %s #\\a)",
+					"(member %s '(#\\Space #\\Tab #\\Newline #\\Return))", "(find %s \"0123456789\")",
+					"(let ((c %s)) (or (eql c #\\a) (eql c #\\e) (eql c #\\i) (eql c #\\o) (eql c #\\u)))")) {
 				assertThat(marginalBytesPerSite(unknown, "(when " + test.formatted("(pop *u*)") + " (print i))", level))
 					.as("%s at %s", test, level)
 					.isLessThan(name + 25);
@@ -2344,6 +2355,20 @@ class WasmLispCompilerTest {
 		}
 		assertThat(unboxed[1] - unboxed[0]).isGreaterThan(256 * 3);
 		assertThat((unboxed[1] - unboxed[2]) / 192).isLessThan(20);
+		// And over characters, by their codes: in a row a table, 80 apart a test a key or
+		// at the size level a search.
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			int[] characters = new int[2];
+			for (int i = 0; i < characters.length; i++) {
+				int step = i == 0 ? 1 : 80;
+				characters[i] = compile(java.util.stream.IntStream.range(0, 256)
+					.mapToObj(k -> "(#\\" + Character.toString(0x4E00 + k * step) + " " + k * 3 + ")")
+					.collect(java.util.stream.Collectors.joining(" ", "(defun kdt (x) (case x ",
+							" (t nil)))\n(print (kdt (char (princ-to-string 7) 0)))\n")),
+						level).length;
+			}
+			assertThat(characters[1] - characters[0]).as("characters at %s", level).isGreaterThan(256 * 3);
+		}
 	}
 
 	/**

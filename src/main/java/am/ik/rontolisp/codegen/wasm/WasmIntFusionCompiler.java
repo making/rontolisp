@@ -5327,11 +5327,17 @@ final class WasmIntFusionCompiler {
 				// the bound and the read.
 				WasmOperandTypes.withOperator(ctx, LispNames.AREF, () -> {
 					Runnable read = () -> {
-						if (!(index instanceof ConstLeaf) && WasmEmitHelper.checksConsFields(ctx)) {
+						boolean shared = speedTradesEnabled(ctx);
+						if (!(index instanceof ConstLeaf) && WasmEmitHelper.checksConsFields(ctx)
+								&& !(shared && WasmArrayCompiler.reportsBounds(ctx))) {
 							ctx.writer.write(Instruction.GET_LOCAL);
 							ctx.writer.writeUnsignedLeb128(idxSlot);
 							WasmEmitHelper.emitIndexCheck(ctx);
 							ctx.writer.write(Instruction.DROP);
+						}
+						if (shared) {
+							WasmArrayCompiler.emitVectorRef(ctx, leaf.arrSlot, idxSlot);
+							return;
 						}
 						WasmArrayCompiler.emitRank1Check(ctx, leaf.arrSlot);
 						WasmArrayCompiler.emitAref1FromSlots(ctx, leaf.arrSlot, idxSlot, false);

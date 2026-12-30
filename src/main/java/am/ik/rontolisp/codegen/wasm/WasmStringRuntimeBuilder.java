@@ -3719,6 +3719,53 @@ final class WasmStringRuntimeBuilder {
 		a.end().op(Instruction.DROP).end();
 	}
 
+	/**
+	 * Answers element {@code i} of {@code v} where that is a string -- an immutable one,
+	 * or the one a string in string form holds -- and {@code i} in its bound, and falls
+	 * through with nothing changed where not: the byte where it stands, as
+	 * {@link #emitCharacterInPlace} reads it, or through the string's cursor. In a module
+	 * that reports no bound the read traps past it by itself.
+	 * @param a the body
+	 * @param v the local holding the value
+	 * @param i the local holding the boxed subscript
+	 * @param operatorGlobal the operator register, cleared on success, or -1
+	 */
+	static void emitStringElement(Asm a, int v, int i, int operatorGlobal) {
+		int cons = WasmLispCompiler.TYPE_CONS;
+		int string = WasmLispCompiler.TYPE_STRING;
+		int octets = WasmLispCompiler.TYPE_STR_BYTES;
+		int k = a.local(Kind.I32);
+		int header = a.local(Kind.CONS);
+		int text = a.local(Kind.STRING);
+		int bytes = a.local(Kind.BYTES);
+		int counted = a.local(Kind.I32);
+		a.block("general").blockEq("other");
+		a.get(i).brOnCastFail("other", Type.I31).i31Get().set(k);
+		a.blockEq("string");
+		a.get(v).brOnCastFail("string", WasmLispCompiler.TYPE_CELL).structGet(WasmLispCompiler.TYPE_CELL, 0);
+		a.brOnCastFail("other", cons).tee(header).structGet(cons, 0);
+		a.brOnCastFail("other", WasmLispCompiler.TYPE_HASH_BUCKETS).op(Instruction.DROP);
+		a.get(header).structGet(cons, 1).refCast(cons).structGet(cons, 1);
+		a.end();
+		a.brOnCastFail("other", string).tee(text).structGet(string, 2).refCast(octets);
+		// framed: a symbol's name is no string
+		a.tee(bytes).i32(0).arrayGetU(octets).i32('"').op(Instruction.I32_NE).brIf("general");
+		a.get(k).get(text).structGet(string, CURSOR_CHAR).tee(counted).op(Instruction.I32_LT_U);
+		a.get(text).structGet(string, CURSOR_BYTE).get(counted).i32(1).op(Instruction.I32_ADD);
+		a.op(Instruction.I32_EQ).op(Instruction.I32_AND).ifI32();
+		a.get(bytes).get(k).i32(1).op(Instruction.I32_ADD).arrayGetU(octets);
+		a.elseArm();
+		if (operatorGlobal >= 0) {
+			a.get(k).get(text).call(WasmLispCompiler.FUNC_STR_CHAR_COUNT).op(Instruction.I32_GE_U).brIf("general");
+		}
+		a.get(text).get(k);
+		WasmEmitHelper.emitStrCharAtCall(a.w);
+		a.end();
+		emitClearOperator(a, operatorGlobal);
+		a.structNew(WasmLispCompiler.TYPE_CHAR).ret();
+		a.end().op(Instruction.DROP).end();
+	}
+
 	private static void emitClearOperator(Asm a, int operatorGlobal) {
 		if (operatorGlobal >= 0) {
 			a.i32(0).op(Instruction.SET_GLOBAL);
