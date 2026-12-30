@@ -6231,36 +6231,6 @@ measured programs.
   its length (a string's elements are code points). `Members.java` beside `Dur.java`: 866
   lines, a JDK 25's on four backends. Still refused: `.todo/k95`, "The members met and left".
 
-## java.util.zip (2026-12-30)
-
-- `Checksum`, `CRC32`, `Adler32` (RFC 1952 section 8's polynomial, RFC 1950 section 9's
-  sums), `DataFormatException`, `ZipException`, `Inflater`, `InflaterInputStream`,
-  `GZIPInputStream` in library source over `rontolisp.internal.Inflate`'s natives into the
-  shared decoder (`eval/inflate.lisp` on wasm, `RontoInflate` on the interpreter and JVM).
-  No encoder (`Deflater`, `GZIPOutputStream`, `ZipOutputStream`, `ZipFile` are absent).
-  Probes of JDK 25 and the corpus case: `.todo/artefacts/q97-java-util-zip/`, java-spec
-  `java-util-zip-decompresses-what-a-jdk-writes` (JDK, interpreter, JVM, wasm, component).
-- Refusals and messages are a JDK 25's: bounds are `ArrayIndexOutOfBoundsException` with
-  the `Range [..)` message for the byte[] methods (`Inflate.range`) and
-  `IndexOutOfBoundsException` (`Objects.checkFromIndexSize`) for streams; `Inflater`'s
-  closed methods throw `IllegalStateException` "Inflater has been closed" but `needsInput`
-  (true), `needsDictionary` (false), `finished` (false), `getRemaining` (0) do not;
-  `setDictionary` verifies the preset dictionary's Adler-32 id (`IllegalArgumentException`,
-  message null) and raw `nowrap` accepts any; `InflateInputStream.close` does not call
-  `Inflater.end`; `GZIPInputStream` tries a next member after a trailer only when
-  `in.available() > 0 || inf.getRemaining() > 26`, and ignores a malformed or cut next
-  header (verified boundary: fill remaining 26 -> end, 27 -> next).
-- Deviations ([deviations.md](../doc/en/java/deviations.md#java-util-zip)): unit rollback
-  makes `getRemaining()`/`getTotalIn()` after a cut unit include its bytes; `inflate` with a
-  zero-length buffer consumes nothing; `inflate(ByteBuffer)` does not advance a
-  `setInput(ByteBuffer)` buffer's position; NPE texts for null arrays are the front end's.
-- **Size report (2026-12-30)**: `size-report/programs/zlib/Zlib.java` is
-  `new GZIPInputStream(System.in, 8192).transferTo(System.out)`; its rows (jar of this
-  tree, raw / gzip -9): `--optimize=size` 37,995 / 20,734 (below the Lisp chipz row
-  48,117 / 25,170), component 39,749 / 21,678, `--optimize` 101,880 / 32,844,
-  `--optimize=off` 497,867 / 145,361. `System.in`'s byte reads take raw octets
-  (`%java-stdin-byte`), which is what makes the program read a gzip stream.
-
 ## The sorted collections (2026-11-20, k47)
 
 **Invariant: a `TreeMap` is the red-black tree its documentation names (Cormen, Leiserson and
@@ -6794,6 +6764,10 @@ to the walk whole.
   `printf(args[0])` 13,363, `printf("Hello " + args[0] + "%n")` 10,160, a computed control given
   an `int` or a `String` 21,925, a `double` 33,426 (its `%a` some 3 KB). The walk of a constant
   control a type does not decide: `%d` of a `Number` 28,299 -> 25,723.
+- Programs (raw at `size` but the first two, default): `examples/java/shop` 96,044 -> 88,043,
+  `http/Server.java` as a component 188,944 -> 178,855, `hello-servlet` 132,183 -> 130,322,
+  spring-di 1,025,610 -> 1,023,971. 200,000 formats of random doubles on wasm at the default
+  level, CPU: `%e` 7.3 -> 3.9 s, `%g` 13.5 -> 4.1 s.
 - A width is filled from `make-string`, not by `String.repeat`, whose refusal of a negative count
   brings its class and a builder (`printf("%5d%n", n)` 13,014 -> 7,635 B, at `size` 9,770 ->
   6,025).
@@ -6830,11 +6804,6 @@ and JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-prov
   transparent, non-anchoring bounds (`Scan8.java`); `toString()`'s text (`Scan3.java`).
   `match()` after a number has no group, a JDK's its pattern's (35 for an `int`, 132 for a
   `double`: `deviations.md`).
-- **`System.in`'s byte reads are the host's octets** (2026-12-30): `read()`/`read(byte[])` take
-  raw bytes through `%java-stdin-byte` (`(read-byte *standard-input*)`, the one buffered stdin
-  on wasm), while readers still decode UTF-8 through `%java-read-character`; binary stdin
-  (gzip, `java.util.zip`) works on all four backends. Pinned by java-spec
-  `the-standard-input-is-read-as-bytes-and-through-a-reader` and `java-util-zip-...`.
 - **`System.in` closed is at its end**: a `Scanner` over it again has no token, as under a JDK,
   whose read throws `IOException("Stream closed")`; not thrown, measured: a program reading
   `System.in.read()` 21,588 B of wasm, 53,180 throwing (the exception classes).

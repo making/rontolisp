@@ -1,5 +1,6 @@
 package am.ik.rontolisp.maven;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -10,14 +11,23 @@ import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import java.util.zip.GZIPOutputStream;
 
+import am.ik.rontolisp.cli.ProgressLines;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.java.JavaFastClassFiles;
@@ -68,10 +78,16 @@ public final class WasmProgram {
 	/** The native binary the program is compiled by, or {@code null}: by this JVM. */
 	private @Nullable BinaryCompile binary;
 
+	/** Who is told what a compile does while it runs, or {@code null}: nobody. */
+	private @Nullable CompileListener listener;
+
 	/**
 	 * Where this build wrote the full warning list, or {@code null} where it left none.
 	 */
 	private @Nullable Path warnings;
+
+	/** How long this build's compile took, in nanoseconds. */
+	private long took;
 
 	/**
 	 * A compile in the JVM that takes the place of the native binary's is one at a time:
@@ -116,10 +132,21 @@ public final class WasmProgram {
 	}
 
 	/**
-	 * @return whether the native binary compiles the program, where it can
+	 * Has a listener told what the compile does while it runs.
+	 * @param listener the listener
+	 * @return this program
 	 */
-	boolean compiledByBinary() {
-		return this.binary != null;
+	WasmProgram telling(CompileListener listener) {
+		this.listener = listener;
+		return this;
+	}
+
+	/**
+	 * @return the native binary's compile of the program, or {@code null} where the JVM
+	 * compiles it
+	 */
+	@Nullable BinaryCompile binary() {
+		return this.binary;
 	}
 
 	/**
@@ -145,7 +172,7 @@ public final class WasmProgram {
 		for (Path root : this.sourcePath) {
 			String absolute = root.toAbsolutePath().normalize().toString();
 			roots.add(absolute);
-			status.add("sourcePath " + absolute);
+			status.add(SOURCE_PATH + absolute);
 			if (Files.isDirectory(root)) {
 				for (Path source : sources(root)) {
 					status.add("  " + relative(root, source) + " " + digest(source));
@@ -158,23 +185,38 @@ public final class WasmProgram {
 				throw new IllegalArgumentException("javaSourcePath: no such directory or jar: " + root);
 			}
 		}
-		if (upToDate(jars, status)) {
+		String stale = stale(jars, status);
+		if (stale == null) {
 			return false;
 		}
+		if (this.listener != null) {
+			this.listener.started(stale);
+		}
+		long began = System.nanoTime();
 		Path warningsFile = warningsFile(this.statusFile);
 		Boolean omitted = this.binary == null || !entry.isAbsolute() ? null
-				: this.binary.compile(entry, roots, this.output, warningsFile);
+				: this.binary.compile(entry, roots, this.output, warningsFile, this.listener);
+		String compiler = omitted == null ? "in the JVM" : "with the native binary";
 		long seconds = -1;
-		if (omitted == null && this.binary != null) {
-			synchronized (IN_PLACE_OF_A_BINARY) {
-				omitted = compiledHere(entry, roots, warningsFile);
+		if (omitted == null) {
+			long from = System.nanoTime();
+			try (ProgressLines progress = this.listener == null ? null
+					: new ProgressLines(this.listener::progress, this.listener.details())) {
+				if (this.binary == null) {
+					omitted = compiledHere(entry, roots, warningsFile, progress);
+					seconds = (System.nanoTime() - from) / 1_000_000_000L;
+				}
+				else {
+					if (progress != null) {
+						progress.stage("waiting for the compile of another execution in this JVM");
+					}
+					synchronized (IN_PLACE_OF_A_BINARY) {
+						omitted = compiledHere(entry, roots, warningsFile, progress);
+					}
+				}
 			}
 		}
-		else if (omitted == null) {
-			long from = System.nanoTime();
-			omitted = compiledHere(entry, roots, warningsFile);
-			seconds = (System.nanoTime() - from) / 1_000_000_000L;
-		}
+		this.took = System.nanoTime() - began;
 		Path statusParent = this.statusFile.getParent();
 		if (statusParent != null) {
 			Files.createDirectories(statusParent);
@@ -184,6 +226,8 @@ public final class WasmProgram {
 		if (seconds >= 0) {
 			Files.writeString(tookFile(this.statusFile), Long.toString(seconds), StandardCharsets.UTF_8);
 		}
+		Files.writeString(beside(this.statusFile, ".last"), ProgressLines.time(this.took) + " " + compiler,
+				StandardCharsets.UTF_8);
 		if (omitted) {
 			this.warnings = warningsFile;
 		}
@@ -196,19 +240,27 @@ public final class WasmProgram {
 
 	/**
 	 * The compile in this JVM.
+	 * @param progress what is told the stages of it, or {@code null}
 	 * @return whether it left library statements out of the warnings it told, the full
 	 * list then written to the file
 	 */
-	private boolean compiledHere(Path entry, List<String> roots, Path warningsFile) throws IOException {
+	private boolean compiledHere(Path entry, List<String> roots, Path warningsFile, @Nullable ProgressLines progress)
+			throws IOException {
 		WasmSourceCompiler compiler = new WasmSourceCompiler();
 		Path parent = entry.toAbsolutePath().getParent();
 		compiler.baseDir(parent == null ? null : parent.toString());
 		compiler.javaSourcePath(roots);
 		CompileWarnings.FullWarningList[] full = new CompileWarnings.FullWarningList[1];
 		compiler.fullWarnings(report -> full[0] = report);
+		if (progress != null) {
+			compiler.progress(progress);
+		}
 		this.configure.accept(compiler);
 		try {
 			compiler.compile(Files.readString(entry, StandardCharsets.UTF_8), entry.toString()).write(this.output);
+			if (progress != null) {
+				progress.done();
+			}
 		}
 		catch (UncheckedIOException ex) {
 			throw ex.getCause();
@@ -230,6 +282,13 @@ public final class WasmProgram {
 	 */
 	public @Nullable Path warningsFile() {
 		return this.warnings;
+	}
+
+	/**
+	 * @return how long this build's compile took, in nanoseconds
+	 */
+	long took() {
+		return this.took;
 	}
 
 	/**
@@ -266,23 +325,86 @@ public final class WasmProgram {
 	}
 
 	/**
-	 * Whether the last build compiled this: the same configuration and the same files
-	 * with the same contents, which the status says line by line, and no jar newer than
-	 * it.
+	 * Why the output is to be compiled, or {@code null} where the last build compiled
+	 * this: the same configuration and the same files with the same contents, which the
+	 * status says line by line, and no jar newer than it.
 	 */
-	private boolean upToDate(List<Path> jars, List<String> status) throws IOException {
-		if (!Files.isRegularFile(this.statusFile) || !Files.isRegularFile(this.output)
-				|| !Files.readAllLines(this.statusFile, StandardCharsets.UTF_8).equals(status)) {
-			return false;
+	private @Nullable String stale(List<Path> jars, List<String> status) throws IOException {
+		if (!Files.isRegularFile(this.output)) {
+			return "the output is not there";
+		}
+		if (!Files.isRegularFile(this.statusFile)) {
+			return "no compile of the output is on record in " + this.statusFile;
+		}
+		List<String> last = Files.readAllLines(this.statusFile, StandardCharsets.UTF_8);
+		if (!last.equals(status)) {
+			return changes(last, status);
 		}
 		long stamp = Files.getLastModifiedTime(this.statusFile).toMillis();
 		for (Path jar : jars) {
 			if (Files.getLastModifiedTime(jar).toMillis() > stamp) {
-				return false;
+				return jar + " is newer than the last compile";
 			}
 		}
-		return true;
+		return null;
 	}
+
+	/**
+	 * What differs between two statuses: the settings that changed, or the files, the
+	 * first few by name.
+	 */
+	private static String changes(List<String> last, List<String> status) {
+		if (last.isEmpty() || !last.get(0).equals(status.get(0))) {
+			Set<String> settings = new LinkedHashSet<>(Arrays.asList(status.get(0).split(" ")));
+			settings.removeAll(last.isEmpty() ? Set.of() : new HashSet<>(Arrays.asList(last.get(0).split(" "))));
+			return "the configuration changed: " + String.join(" ", settings);
+		}
+		Map<String, String> before = files(last);
+		Map<String, String> now = files(status);
+		List<String> changed = new ArrayList<>();
+		now.forEach((file, digest) -> {
+			String was = before.remove(file);
+			if (was == null) {
+				changed.add(file + " was added");
+			}
+			else if (!was.equals(digest)) {
+				changed.add(file + " changed");
+			}
+		});
+		before.keySet().forEach(file -> changed.add(file + " was removed"));
+		if (changed.isEmpty()) {
+			return "the source path is in another order";
+		}
+		return String.join(", ", changed.subList(0, Math.min(changed.size(), CHANGES_NAMED)))
+				+ (changed.size() > CHANGES_NAMED ? " and " + (changed.size() - CHANGES_NAMED) + " more" : "");
+	}
+
+	/** How many changed files are named. */
+	private static final int CHANGES_NAMED = 5;
+
+	/**
+	 * The files a status lists, each with its digest: below the root it is of, a root of
+	 * the source path with none.
+	 */
+	private static Map<String, String> files(List<String> status) {
+		Map<String, String> files = new LinkedHashMap<>();
+		String root = "";
+		for (String line : status.subList(1, status.size())) {
+			if (line.startsWith(SOURCE_PATH)) {
+				root = line.substring(SOURCE_PATH.length());
+				files.put(root, "");
+				root += "/";
+			}
+			else {
+				int digest = line.lastIndexOf(' ');
+				files.put(root + line.substring(0, digest).strip(), line.substring(digest));
+			}
+		}
+		return files;
+	}
+
+	/** What starts the status's line of a root of the source path. */
+	private static final String SOURCE_PATH = "sourcePath ";
 
 	/**
 	 * A file's content as the status says it: its SHA-256, in hexadecimal. A class file
@@ -304,6 +426,25 @@ public final class WasmProgram {
 	}
 
 	/**
+	 * How large an output is, as a build says it: its bytes, and those of a module
+	 * compressed as a host's upload or response is.
+	 * @param output the output
+	 * @return {@code 2,769,484 bytes (1,004,112 gzipped)}
+	 * @throws IOException if the output cannot be read
+	 */
+	static String size(Path output) throws IOException {
+		if (!output.toString().endsWith(".wasm")) {
+			return String.format(Locale.ROOT, "%,d bytes", Files.size(output));
+		}
+		byte[] module = Files.readAllBytes(output);
+		ByteArrayOutputStream gzipped = new ByteArrayOutputStream();
+		try (GZIPOutputStream out = new GZIPOutputStream(gzipped)) {
+			out.write(module);
+		}
+		return String.format(Locale.ROOT, "%,d bytes (%,d gzipped)", module.length, gzipped.size());
+	}
+
+	/**
 	 * How long the last compile of an output took in this JVM, where no native binary was
 	 * there to compile it: what tells a program worth downloading one for.
 	 * @param statusFile the output's status file
@@ -318,18 +459,35 @@ public final class WasmProgram {
 		}
 	}
 
+	/**
+	 * How long the last compile of an output took and what compiled it, in words, for who
+	 * waits for the next.
+	 * @param statusFile the output's status file
+	 * @return {@code 2 min 41 s in the JVM}, or {@code null} where none is on record
+	 */
+	static @Nullable String lastCompile(Path statusFile) {
+		try {
+			return Files.readString(beside(statusFile, ".last"), StandardCharsets.UTF_8).strip();
+		}
+		catch (IOException ex) {
+			return null;
+		}
+	}
+
 	/** Where a compile in the JVM notes its seconds: {@code <output>.took}. */
 	private static Path tookFile(Path statusFile) {
-		String name = statusFile.getFileName().toString();
-		String base = name.endsWith(".status") ? name.substring(0, name.length() - ".status".length()) : name;
-		return statusFile.resolveSibling(base + ".took");
+		return beside(statusFile, ".took");
 	}
 
 	/** The warnings file beside the status file: {@code <output>.warnings}. */
 	private static Path warningsFile(Path statusFile) {
+		return beside(statusFile, ".warnings");
+	}
+
+	private static Path beside(Path statusFile, String extension) {
 		String name = statusFile.getFileName().toString();
 		String base = name.endsWith(".status") ? name.substring(0, name.length() - ".status".length()) : name;
-		return statusFile.resolveSibling(base + ".warnings");
+		return statusFile.resolveSibling(base + extension);
 	}
 
 	private static String relative(Path directory, Path source) {

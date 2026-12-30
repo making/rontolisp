@@ -538,10 +538,10 @@ each member's words, as a JDK does; a negative index words what a JDK words by i
 capacity (`Index -1 out of bounds for length 10`) with the size, since the list keeps no
 capacity.
 
-**The standard streams are streams of characters.** `System.in`'s byte reads take the
-host's standard input's octets as they are, and a reader over it decodes them as UTF-8; a
-byte written to `System.out` or `System.err` is a byte of UTF-8, and its character is
-written once its last byte is. A read of several bytes from
+**The standard streams are streams of characters.** `System.in` reads the characters of
+the host's standard input as the bytes of their UTF-8, so input that is no text does not
+come through as its bytes; a byte written to `System.out` or `System.err` is a byte of
+UTF-8, and its character is written once its last byte is. A read of several bytes from
 `System.in` waits for the first and takes what is at hand after it; a `.wasm` cannot ask
 its host what is at hand and reads to the end of the line. `System.out` and `System.err`
 stay open after `close()`, and what `main` leaves uncaught is written to the host's standard
@@ -1741,17 +1741,6 @@ the same.
 **A `Currency` has no locale.** `getInstance(Locale)`, `getSymbol`, `getDisplayName` and
 `availableCurrencies` are not there. A code is refused with a JDK's words, counted in UTF-16
 units: a code holding a character beyond the BMP has a length other than a JDK's.
-
-## java.util.zip
-
-**`Inflater` counts the bytes a unit has not used as remaining.** A DEFLATE unit (a block
-header, a symbol, a match, a header or trailer) that the input runs out inside is decoded
-again when more arrives, so `getRemaining()` and `getTotalIn()` after a cut-short input
-include those bytes where a JDK has consumed them into its bit buffer. `inflate` with a
-zero-length buffer consumes nothing where a JDK reads the header and the start of the block
-into its bit buffer. The position of a `ByteBuffer` passed to `setInput(ByteBuffer)` is not
-advanced by `inflate(ByteBuffer)`. The messages of the front end's `NullPointerException`
-for a null array differ from a JDK's.
 
 ## What is refused
 

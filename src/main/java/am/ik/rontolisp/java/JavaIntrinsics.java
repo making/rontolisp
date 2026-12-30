@@ -3253,7 +3253,6 @@ final class JavaIntrinsics {
 		natives.put("java.io.StandardOutput.flush0(boolean)",
 				(lowering, call) -> call("finish-output", standard(call.argument(0))));
 		natives.put("java.io.StandardInput.read0()", runtime("read-character"));
-		natives.put("java.io.StandardInput.rawRead0()", runtime("stdin-byte"));
 		natives.put("java.io.StandardInput.line0()", runtime("readln"));
 		natives.put("java.io.StandardInput.ready0()", runtime("input-ready"));
 		natives.put("java.io.StandardInput.more0(int)", runtime("input-more"));
@@ -3803,27 +3802,6 @@ final class JavaIntrinsics {
 		// (eval/unicode-normalization.lisp)
 		natives.put("java.text.Normalizer.normalize0(String,boolean,boolean)",
 				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%UNORM-NORMALIZE"), operands(call)));
-		// java.util.zip over the shared streaming DEFLATE decoder (the primitives of
-		// eval/inflate.lisp and runtime/RontoInflate)
-		String zipInflate = "rontolisp.internal.Inflate.";
-		natives.put(zipInflate + "create(int)",
-				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-NEW"), operands(call)));
-		natives.put(zipInflate + "feed(Object,byte[])",
-				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-FEED"), operands(call)));
-		natives.put(zipInflate + "drop(Object)",
-				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-DROP"), operands(call)));
-		natives.put(zipInflate + "remaining(Object)",
-				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-REMAINING"), operands(call)));
-		natives.put(zipInflate + "adler(Object)",
-				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-ADLER"), operands(call)));
-		natives.put(zipInflate + "needsDictionary(Object)", (lowering, call) -> JavaForms
-			.form(new LispSymbol("RONTOLISP::%INFLATE-NEEDS-DICTIONARY"), operands(call)));
-		natives.put(zipInflate + "setDictionary(Object,byte[])", (lowering, call) -> JavaForms
-			.form(new LispSymbol("RONTOLISP::%INFLATE-SET-DICTIONARY"), operands(call)));
-		natives.put(zipInflate + "continueDecoding(Object,int)",
-				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-CONTINUE"), operands(call)));
-		natives.put(zipInflate + "finished(Object)", (lowering, call) -> call("null",
-				JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-FINISH"), operands(call))));
 		// a double against a decimal, exactly: whether the double's own value stands
 		// above,
 		// at or below digits times ten to a power (a DecimalFormat's tie)

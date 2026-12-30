@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import am.ik.rontolisp.cli.ProgressLines;
 import am.ik.rontolisp.cli.RontoLispCli;
 import org.jspecify.annotations.Nullable;
 
@@ -103,15 +104,21 @@ public final class TestRuns {
 
 	private final Consumer<String> log;
 
+	private final @Nullable Consumer<String> details;
+
 	/**
 	 * @param baseDirectory the project's directory, where every process runs
 	 * @param outputDirectory where the compiled runs are written
-	 * @param log what is told each line a run prints
+	 * @param log what is told each line a run prints, and what the run is doing
+	 * @param details what is told the command lines and what each stage of a compile made
+	 * ({@code --progress=details}), or {@code null} where nobody asks for it
 	 */
-	public TestRuns(Path baseDirectory, Path outputDirectory, Consumer<String> log) {
+	public TestRuns(Path baseDirectory, Path outputDirectory, Consumer<String> log,
+			@Nullable Consumer<String> details) {
 		this.baseDirectory = baseDirectory;
 		this.outputDirectory = outputDirectory;
 		this.log = log;
+		this.details = details;
 	}
 
 	/**
@@ -253,11 +260,13 @@ public final class TestRuns {
 				List.of(java, "-cp", rontolispJar(), RontoLispCli.class.getName(), "test"));
 		command.addAll(arguments);
 		@Nullable List<String> artifact = null;
+		Path compiled = null;
 		if (backend != Backend.INTERPRETER) {
 			Path output = directory.resolve(backend.name().toLowerCase(Locale.ROOT));
 			Files.createDirectories(output);
-			Path compiled = output.resolve(backend == Backend.JVM ? CLASS_NAME + ".class" : "tests.wasm");
-			command.addAll(List.of("-o", compiled.toString()));
+			compiled = output.resolve(backend == Backend.JVM ? CLASS_NAME + ".class" : "tests.wasm");
+			command
+				.addAll(List.of("-o", compiled.toString(), this.details == null ? "--progress" : "--progress=details"));
 			if (backend == Backend.COMPONENT) {
 				command.add("--component");
 			}
@@ -267,9 +276,10 @@ public final class TestRuns {
 							? List.of("wasmtime", "run", "--dir", "/tmp::/tmp", compiled.toString())
 							: List.of("wasmtime", "run", compiled.toString());
 		}
-		Ended ended = ended(command, problem, summary);
+		Ended ended = compiled == null ? ran("reading and running the tests", command, problem, summary)
+				: compiled(command, compiled, problem, summary);
 		if (ended.status() == 0 && artifact != null) {
-			ended = ended(artifact, problem, summary);
+			ended = ran("running the tests", artifact, problem, summary);
 		}
 		if (ended.status() == 0) {
 			return null;
@@ -284,9 +294,41 @@ public final class TestRuns {
 	private record Ended(int status, List<String> problems, List<String> errors) {
 	}
 
-	/** Runs a process in the project's directory, telling each line it prints. */
-	private Ended ended(List<String> command, Pattern problem, boolean summary)
+	/** Compiles the tests to an artifact, telling the stages of the compile. */
+	private Ended compiled(List<String> command, Path artifact, Pattern problem, boolean summary)
 			throws IOException, InterruptedException {
+		long started = System.nanoTime();
+		String shown = artifact.startsWith(this.baseDirectory) ? this.baseDirectory.relativize(artifact).toString()
+				: artifact.toString();
+		this.log.accept("  compiling the tests to " + shown);
+		Ended ended = ended(command, problem, summary, true);
+		if (ended.status() == 0) {
+			this.log.accept("  compiled the tests to " + shown + ": " + WasmProgram.size(artifact) + " in "
+					+ ProgressLines.time(System.nanoTime() - started));
+		}
+		return ended;
+	}
+
+	/** Runs the tests, telling how long they run. */
+	private Ended ran(String stage, List<String> command, Pattern problem, boolean summary)
+			throws IOException, InterruptedException {
+		try (ProgressLines progress = new ProgressLines(line -> this.log.accept("  " + line), null)) {
+			progress.stage(stage);
+			Ended ended = ended(command, problem, summary, false);
+			progress.done();
+			return ended;
+		}
+	}
+
+	/**
+	 * Runs a process in the project's directory, telling each line it prints: of a
+	 * compile, the stage it is in ({@code --progress}) as the build says one.
+	 */
+	private Ended ended(List<String> command, Pattern problem, boolean summary, boolean compile)
+			throws IOException, InterruptedException {
+		if (this.details != null) {
+			this.details.accept("running " + BinaryCompile.withoutCredentials(String.join(" ", command)));
+		}
 		Process process;
 		try {
 			process = new ProcessBuilder(command).directory(this.baseDirectory.toFile())
@@ -302,6 +344,14 @@ public final class TestRuns {
 		boolean summarized = !summary;
 		try (BufferedReader lines = process.inputReader(StandardCharsets.UTF_8)) {
 			for (String line; (line = lines.readLine()) != null;) {
+				if (compile && line.startsWith(BinaryCompile.PROGRESS)) {
+					this.log.accept("  " + line.substring(BinaryCompile.PROGRESS.length()));
+					continue;
+				}
+				if (compile && this.details != null && line.startsWith(BinaryCompile.DETAIL)) {
+					this.details.accept("  " + line.substring(BinaryCompile.DETAIL.length()));
+					continue;
+				}
 				this.log.accept(line);
 				summarized |= line.equals("Summary:");
 				Matcher matched = problem.matcher(line);

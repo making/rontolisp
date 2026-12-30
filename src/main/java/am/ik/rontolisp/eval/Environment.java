@@ -12669,58 +12669,6 @@ public final class Environment implements Scope {
 			int f = inflateDecoder(LispNames.INFLATE_FINISH_INTERNAL, args.get(0)).finish();
 			return (f == 0) ? LispNil.INSTANCE : new LispInteger(f);
 		}));
-		String decode = LispNames.INFLATE_CONTINUE_INTERNAL_QUALIFIED;
-		env.defineFunction(decode, new LispFunction(decode, args -> {
-			requireArgCount(LispNames.INFLATE_CONTINUE_INTERNAL, args, 2);
-			RontoInflate decoder = inflateDecoder(LispNames.INFLATE_CONTINUE_INTERNAL, args.get(0));
-			int limit = (args.get(1) instanceof LispNil) ? -1
-					: requireIndex(LispNames.INFLATE_CONTINUE_INTERNAL, args.get(1));
-			return inflateAnswer(decoder.update(new byte[0], 0, 0, limit));
-		}));
-		String feed = LispNames.INFLATE_FEED_INTERNAL_QUALIFIED;
-		env.defineFunction(feed, new LispFunction(feed, args -> {
-			requireArgCount(LispNames.INFLATE_FEED_INTERNAL, args, 2);
-			RontoInflate decoder = inflateDecoder(LispNames.INFLATE_FEED_INTERNAL, args.get(0));
-			LispIntVector octets = asOctetVector(LispNames.INFLATE_FEED_INTERNAL, args.get(1));
-			if (decoder.error().isEmpty()) {
-				decoder.feedOctets(octets.octets(), 0, octets.length());
-			}
-			return LispNil.INSTANCE;
-		}));
-		String drop = LispNames.INFLATE_DROP_INTERNAL_QUALIFIED;
-		env.defineFunction(drop, new LispFunction(drop, args -> {
-			requireArgCount(LispNames.INFLATE_DROP_INTERNAL, args, 1);
-			inflateDecoder(LispNames.INFLATE_DROP_INTERNAL, args.get(0)).dropInput();
-			return LispNil.INSTANCE;
-		}));
-		String remaining = LispNames.INFLATE_REMAINING_INTERNAL_QUALIFIED;
-		env.defineFunction(remaining, new LispFunction(remaining, args -> {
-			requireArgCount(LispNames.INFLATE_REMAINING_INTERNAL, args, 1);
-			return new LispInteger(inflateDecoder(LispNames.INFLATE_REMAINING_INTERNAL, args.get(0)).remainingInput());
-		}));
-		String adler = LispNames.INFLATE_ADLER_INTERNAL_QUALIFIED;
-		env.defineFunction(adler, new LispFunction(adler, args -> {
-			requireArgCount(LispNames.INFLATE_ADLER_INTERNAL, args, 1);
-			return new LispInteger(inflateDecoder(LispNames.INFLATE_ADLER_INTERNAL, args.get(0)).adlerValue());
-		}));
-		String needs = LispNames.INFLATE_NEEDS_DICTIONARY_INTERNAL_QUALIFIED;
-		env.defineFunction(needs, new LispFunction(needs, args -> {
-			requireArgCount(LispNames.INFLATE_NEEDS_DICTIONARY_INTERNAL, args, 1);
-			return inflateDecoder(LispNames.INFLATE_NEEDS_DICTIONARY_INTERNAL, args.get(0)).needsDictionary()
-					? LispTrue.INSTANCE : LispNil.INSTANCE;
-		}));
-		String setDictionary = LispNames.INFLATE_SET_DICTIONARY_INTERNAL_QUALIFIED;
-		env.defineFunction(setDictionary, new LispFunction(setDictionary, args -> {
-			requireArgCount(LispNames.INFLATE_SET_DICTIONARY_INTERNAL, args, 2);
-			RontoInflate decoder = inflateDecoder(LispNames.INFLATE_SET_DICTIONARY_INTERNAL, args.get(0));
-			LispIntVector octets = asOctetVector(LispNames.INFLATE_SET_DICTIONARY_INTERNAL, args.get(1));
-			decoder.setDictionary(octets.octets());
-			return LispNil.INSTANCE;
-		}));
-	}
-
-	private static LispVal inflateAnswer(Object answer) {
-		return (answer instanceof String message) ? new LispString(message) : LispIntVector.wrapOctets((byte[]) answer);
 	}
 
 	private static RontoInflate inflateDecoder(String fn, LispVal state) {

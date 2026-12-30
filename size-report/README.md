@@ -14,7 +14,7 @@ last run. Example READMEs link here; they quote no byte counts of their own.
 
 | File | What it measures |
 | --- | --- |
-| [`results/wasm-flags.md`](results/wasm-flags.md) | Two micro programs, a browser reactor and a gunzip filter -- each in Common Lisp and in Java -- across every size-relevant compiler flag -- what `--optimize`, `--component` and `--no-gc` are each worth |
+| [`results/wasm-flags.md`](results/wasm-flags.md) | Two micro programs, a browser reactor -- each in Common Lisp and in Java -- and one real library (chipz gunzip) across every size-relevant compiler flag -- what `--optimize`, `--component` and `--no-gc` are each worth |
 | [`results/cloudflare-workers.md`](results/cloudflare-workers.md) | The [Cloudflare Worker](../examples/cloudflare-workers) modules, raw and gzipped -- what a web framework costs in a bundle |
 | [`results/sizes.json`](results/sizes.json) | The same numbers, machine-readable |
 
