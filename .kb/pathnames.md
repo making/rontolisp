@@ -113,8 +113,10 @@ registry entry, and a wasm descriptor is reused by the next `open`.
   get the same unwrap on their path parameter (ahead of `withPathnameChecks`), so the `#'open`
   wrapper's existence probe reads the namestring too. ci-spec
   `open-direction-io-and-if-exists-overwrite`; `JvmSourceCompilerTest#onlyTheProgramsOwnPathOperatorsCountForStreamPaths`.
-  Size 2026-12-30 (`--optimize=size`, raw / `gzip -9 -n`, baseline 4c8c8f0222): spring-di
-  1,030,600 / 622,517 byte-identical, the three Workers byte-identical.
+  Size 2026-12-30 (`--optimize=size`, raw / `gzip -9 -n`): byte-identical to 4c8c8f0222
+  (spring-di 1,030,600 / 622,517, httpbin 72,405 / 37,502, hello-clack 148,096 / 81,707,
+  hello-ningle 532,964 / 266,870) and to a 1870c4b393 build after the merge (hello-clack
+  146,876 / 81,728, hello-ningle 495,753 / 250,427, httpbin and spring-di the same).
 - The value is the namestring AS GIVEN (our `open` merges nothing); SBCL's is merged with its
   defaults, so absolute. A string stream designates none and signals, as SBCL's type check does.
   Not done: a synonym stream (SBCL's `pathname` takes one).
