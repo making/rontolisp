@@ -3279,11 +3279,10 @@
                                       (gethash '(:c%keyword "ancestors") h)
                                       classes)))))
                  (rontolisp::%clojure-class-isa h child parent table))))
-          (t
-           (let ((found nil))
-             (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent)))
-               (if (and (not found) (c%h-isa? h child k)) (setq found t)))
-             found)))))
+          (t (let ((found nil))
+               (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent)))
+                 (if (and (not found) (c%h-isa? h child k)) (setq found t)))
+               found)))))
 
 (defun rontolisp::%clojure-host-class-parents (h k table)
   "What parents adds for K in a program that can hold a host class object: a
@@ -17226,7 +17225,9 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                                   (rontolisp::%clojure-ref-validator var))))
                             (if through
                                 (setf (car through) back)
-                                (funcall (gethash var rontolisp::%clojure-var-setters) back))
+                                (funcall
+                                 (gethash var rontolisp::%clojure-var-setters)
+                                 back))
                             (rontolisp::%clojure-ref-notify var now back))))
                       restores))
           (rontolisp::%clojure-ref-notify v old new))))

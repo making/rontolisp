@@ -1482,6 +1482,10 @@ public final class EvalReferences {
 				else if (cell == list) {
 					call(symbol, cursor);
 				}
+				else if (LispNames.IGNORED_VALUES.equals(symbol.name())) {
+					// It stands in a lambda list, and selects the row of the call around.
+					named(symbol);
+				}
 				if (LispNames.EVAL_WHEN.equals(standardName(symbol)) && cursor instanceof LispCons situations) {
 					// (compile load eval) is a list of situations, no call of compile.
 					cursor = situations.cdr();

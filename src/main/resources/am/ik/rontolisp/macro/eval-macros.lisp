@@ -2172,6 +2172,19 @@
 (defun %eval-row-multiple-value-call (args env)
   `(apply ,(car args) (append ,@(mapcar #'%eval-values-form (cdr args)))))
 
+;; The row that stands in for it where a form can be the call macroexpand-1 makes of a
+;; multiple-value-bind (EvalMacroRows): _eval's lambda would bind its lambda-list
+;; keywords as variables.
+(defun %eval-expanded-multiple-value-call (args env)
+  (let* ((callee (car args))
+         (definition (if (consp callee) (cadr callee)))
+         (names (if (consp definition) (cadr definition))))
+    (if (and (consp names) (eq (car (last names)) '%ignored-values))
+        `(multiple-value-bind ,(ldiff (cdr names) (member '&rest names))
+             ,(cadr args)
+           ,@(cddr definition))
+        (%eval-row-multiple-value-call args env))))
+
 (defun %eval-row-multiple-value-prog1 (args env)
   `(let ((%eval-values ,(%eval-values-form (car args))))
      ,@(cdr args)

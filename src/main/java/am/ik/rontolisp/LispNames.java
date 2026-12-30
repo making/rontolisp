@@ -4138,6 +4138,15 @@ public final class LispNames {
 	public static final String DEFINITION_INTERNAL = "%DEFINITION";
 
 	/**
+	 * The {@code &rest} variable of the {@code lambda} in {@code macroexpand-1}'s answer
+	 * for {@link #MULTIPLE_VALUE_BIND}:
+	 * {@code (multiple-value-call #'(lambda (&optional v... &rest %ignored-values) (declare (ignore %ignored-values)) . body) form)}.
+	 * It tells that call from any other where the answer is folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String IGNORED_VALUES = "%IGNORED-VALUES";
+
+	/**
 	 * The {@code ignore-errors} macro: sugar over {@code (handler-case (progn forms...)
 	 * (error (c) (values nil c)))}. Interpreter and JVM backends only, like
 	 * {@link #HANDLER_CASE}.
