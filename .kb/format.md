@@ -508,6 +508,13 @@ it writes its text from the last character to the first and its names are `i64` 
 interning a string while a runtime body is built is too late: the data is fixed by then. Only a program
 naming the primitive holds the body, at `--optimize=off` too.
 
+`%shortest-scientific` (Java's `%.{places}e`) and `%shortest-general` (`%.{places + 1}g`) round the same
+digits half up. All three are one function `_shortest_dec` of `(f64, i32)` on WASM, whose body holds the
+forms the program names and reads which from the number: `places`, `~(places * 2)`, `~(places * 2 + 1)`;
+a program naming `%shortest-decimal` alone holds the body it had. The exponent is told after rounding
+(9.995 at two places is `1.00e+01`), and `%g`'s form by the rounded number (999999.5 of six digits is `1.00000e+06`).
+The interpreter and the JVM ask `String.format` with no locale.
+
 ## The float printer: one Schubfach selection on all four backends
 Free-format float text (`print`/`princ`/`prin1`, `princ-to-string`, `format ~A`/`~S`, the array
 printers, jzon JSON output) is **byte-identical on all four backends**: the shortest decimal that

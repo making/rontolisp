@@ -2002,6 +2002,27 @@ final class JavaIntrinsics {
 		return runtimeCall("utf8-bytes", lowering.halvesPairs() ? runtimeCall("encodable", text) : text);
 	}
 
+	/**
+	 * An emitter of a number's two's complement in base two, eight or sixteen.
+	 * @param shift the bits of a digit
+	 * @param size the bits of the number
+	 */
+	private static JavaEmitter bitDigits(int shift, int size) {
+		return (lowering, call) -> bitDigits(call.argument(0), shift, size, false);
+	}
+
+	/**
+	 * The digits of a number's two's complement ({@code %java-bit-digits}).
+	 * @param number the number
+	 * @param shift the bits of a digit
+	 * @param size the bits of the number
+	 * @param capitals whether a digit past nine is a capital letter
+	 */
+	static LispVal bitDigits(LispVal number, int shift, int size, boolean capitals) {
+		return runtimeCall("bit-digits", number, integer((1 << shift) - 1), integer((1L << (size - shift)) - 1),
+				integer((capitals ? 'A' : 'a') - 10));
+	}
+
 	/** An emitter of what takes a text apart into UTF-16 units. */
 	private static JavaEmitter units(JavaEmitter taken) {
 		return (lowering, call) -> {
@@ -2564,12 +2585,9 @@ final class JavaIntrinsics {
 			.statik("getInteger", self, property("intProperty", null), string, self)
 			.statik("toString", string, host("%decimal-piece"), i)
 			.statik("toString", string, runtime("radix-string"), i, i)
-			.statik("toBinaryString", string,
-					(lowering, call) -> runtimeCall("unsigned-string", call.argument(0), integer(2), integer(32)), i)
-			.statik("toHexString", string,
-					(lowering, call) -> runtimeCall("unsigned-string", call.argument(0), integer(16), integer(32)), i)
-			.statik("toOctalString", string,
-					(lowering, call) -> runtimeCall("unsigned-string", call.argument(0), integer(8), integer(32)), i)
+			.statik("toBinaryString", string, bitDigits(1, 32), i)
+			.statik("toHexString", string, bitDigits(4, 32), i)
+			.statik("toOctalString", string, bitDigits(3, 32), i)
 			.statik("valueOf", self, (lowering, call) -> call.argument(0), i)
 			.statik("compare", i, runtime("compare"), i, i)
 			.statik("signum", i, host("signum"), i)
@@ -2620,8 +2638,7 @@ final class JavaIntrinsics {
 			.statik("toUnsignedString", string,
 					(lowering, call) -> runtimeCall("unsigned-string", call.argument(0), call.argument(1), integer(64)),
 					l, i)
-			.statik("toOctalString", string,
-					(lowering, call) -> runtimeCall("unsigned-string", call.argument(0), integer(8), integer(64)), l)
+			.statik("toOctalString", string, bitDigits(3, 64), l)
 			.statik("parseLong", l,
 					(lowering, call) -> lowering.library(SUPPORT, "parseLong", List.of(call.argument(0), integer(10))),
 					string)
@@ -2634,10 +2651,8 @@ final class JavaIntrinsics {
 					string)
 			.statik("toString", string, host("%decimal-piece"), l)
 			.statik("toString", string, runtime("radix-string"), l, i)
-			.statik("toBinaryString", string,
-					(lowering, call) -> runtimeCall("unsigned-string", call.argument(0), integer(2), integer(64)), l)
-			.statik("toHexString", string,
-					(lowering, call) -> runtimeCall("unsigned-string", call.argument(0), integer(16), integer(64)), l)
+			.statik("toBinaryString", string, bitDigits(1, 64), l)
+			.statik("toHexString", string, bitDigits(4, 64), l)
 			.statik("hashCode", i, runtime("long-hash"), l)
 			.statik("valueOf", self, (lowering, call) -> call("cons", call.argument(0), JavaForms.BOXED_LONG), l)
 			.statik("compare", i, runtime("compare"), l, l)
@@ -3931,7 +3946,9 @@ final class JavaIntrinsics {
 		natives.put(CONVERSIONS + ".refuse(String,String)", runtime("raise"));
 		natives.put(CONVERSIONS + ".exact0(int,String,int,int,Object[])", runtime("format-exact"));
 		natives.put(CONVERSIONS + ".exactGeneral0(int,String,int,int,Object[])", runtime("format-exact-general"));
-		natives.put(CONVERSIONS + ".general0(double,String,int,int)", runtime("format-general"));
+		natives.put(CONVERSIONS + ".fixed0(Object[],int)", runtime("exact-fixed"));
+		natives.put(CONVERSIONS + ".scientific0(Object[],int)", runtime("exact-scientific"));
+		natives.put(CONVERSIONS + ".general0(Object[],int)", runtime("exact-general"));
 		// a Formatter's locale is handed to the conversions that write its words where
 		// the program's controls can name %t; its Formattable gets a Formatter of the
 		// locale from the Formatter itself

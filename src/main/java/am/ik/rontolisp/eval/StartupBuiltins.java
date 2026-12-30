@@ -59,7 +59,7 @@ final class StartupBuiltins {
 			// a value's text
 			"PRIN1-TO-STRING", "PRINC-TO-STRING", "WRITE-TO-STRING", "%PC-CLOSE", "%PC-OPEN", "%PC-RADIXED",
 			"%DOUBLE-TEXT", "%PRIN1-PIECE", "%PRIN1-TO-STRING", "%PRINC-PIECE", "%PRINC-TO-STRING", "%SHORTEST-DECIMAL",
-			"%SINGLE-TEXT",
+			"%SHORTEST-GENERAL", "%SHORTEST-SCIENTIFIC", "%SINGLE-TEXT",
 			// the printer's fast path: the package a symbol is read under, the heap's as
 			// the module's form reads it (LispMacroExpander.expandPrintPackageRawP), and
 			// the raw text, the readable half's defun here and the module's where the

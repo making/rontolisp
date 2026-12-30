@@ -9,6 +9,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.java.JavaEmitter.Context;
+import am.ik.rontolisp.java.JavaEmitter.Invocation;
 import am.ik.rontolisp.java.JavaEmitter.Typed;
 import am.ik.rontolisp.java.JavaFormatControls.Specifier;
 import am.ik.rontolisp.java.JavaType.ClassType;
@@ -27,21 +28,27 @@ import static am.ik.rontolisp.java.JavaForms.string;
  * pieces. The run time's walk of a control ({@code %java-format} in {@code java.lisp})
  * holds every conversion a control can name; a call read here holds the ones it names.
  * That is a control whose every conversion the static type of its argument decides, and
- * that refuses nothing: a text or an object under {@code %s}, a whole number under
- * {@code %d} and {@code %x}, a floating one under {@code %f}, a {@code char} under
- * {@code %c} and a {@code boolean} under {@code %b}, the box of each too. Any other goes
- * to the walk whole, and so does a long one of a program that holds the walk.
+ * that refuses nothing: anything under {@code %s}, {@code %b} and {@code %h}, a whole
+ * number under {@code %d}, {@code %x} and {@code %o}, a floating one or a
+ * {@code BigDecimal} under {@code %f}, {@code %e} and {@code %g}, a {@code char} under
+ * {@code %c}, the box of each too. Any other goes to the walk whole, and so does a long
+ * one of a program that holds the walk.
  *
  * <p>
  * What each conversion writes is the walk's rule for that type ({@code %java-format-one}
- * and {@code %java-format-float}); {@code format-renders-the-conversions-programs-write}
- * of {@code java-spec.yaml} asks both, beside a JDK.
+ * and {@code %java-format-float}), a flag a function of the text of a number both call;
+ * {@code format-renders-the-conversions-programs-write} of {@code java-spec.yaml} asks
+ * both, beside a JDK.
  */
 final class JavaFormatPieces {
 
 	private static final String NULL = "null";
 
-	/** The digits a {@code %f} of no precision has behind its point. */
+	private static final String DECIMAL = "java.math.BigDecimal";
+
+	private static final String INTEGER = "java.math.BigInteger";
+
+	/** The digits a double's conversion of no precision has. */
 	private static final int PLACES = 6;
 
 	/**
@@ -128,11 +135,12 @@ final class JavaFormatPieces {
 
 	/**
 	 * Whether the walk a program holds writes a part of a control with nothing the
-	 * program would hold for it alone: a double's conversion only where another control
-	 * names it.
+	 * program would hold for it alone: a double's conversion or a hash code's only where
+	 * another control names it.
 	 */
 	private static boolean walked(Context lowering, Object part) {
-		return !(part instanceof Specifier specifier) || "fcC".indexOf(specifier.conversion()) < 0
+		return !(part instanceof Specifier specifier)
+				|| "hgfec".indexOf(Character.toLowerCase(specifier.conversion())) < 0
 				|| lowering.namesConversion(Character.toLowerCase(specifier.conversion()));
 	}
 
@@ -147,24 +155,30 @@ final class JavaFormatPieces {
 	private static boolean writes(Context lowering, Specifier specifier, JavaType type) {
 		Primitive boxed = JavaIntrinsics.unboxed(type);
 		Primitive held = type instanceof Primitive primitive ? primitive : boxed;
+		boolean whole = held != null && held.isIntegral() && held != Primitive.CHAR;
 		String flags = specifier.flags();
-		boolean plain = flags.indexOf('#') < 0 && flags.indexOf('+') < 0 && flags.indexOf(' ') < 0
-				&& flags.indexOf('(') < 0;
-		return plain && switch (specifier.conversion()) {
-			// an object that writes itself is asked where the walk is
-			case 's', 'S' -> specifier.precision() == null
+		return switch (specifier.conversion()) {
+			// an object that writes itself is asked where the walk is, and # is for one
+			case 's', 'S' -> flags.indexOf('#') < 0
 					&& (held != null || isString(type) || !lowering.makesUnder(JavaIntrinsics.FORMATTABLE));
-			case 'd' -> held != null && held.isIntegral() && held != Primitive.CHAR;
-			case 'x', 'X' -> held != null && held.isIntegral() && held != Primitive.CHAR;
-			case 'f' -> held != null && held.isFloating();
+			case 'b', 'B', 'h', 'H' -> true;
+			case 'd' -> whole || isNamed(type, INTEGER);
+			// a number of a width of its own takes no sign, a BigInteger's 0x stands
+			// behind it
+			case 'x', 'X', 'o' -> whole ? flags.indexOf('+') < 0 && flags.indexOf(' ') < 0 && flags.indexOf('(') < 0
+					: isNamed(type, INTEGER) && flags.indexOf('#') < 0;
+			case 'f', 'e', 'E', 'g', 'G' -> (held != null && held.isFloating()) || isNamed(type, DECIMAL);
 			case 'c', 'C' -> held == Primitive.CHAR;
-			case 'b', 'B' -> held == Primitive.BOOLEAN && specifier.precision() == null;
 			default -> false;
 		};
 	}
 
 	private static boolean isString(JavaType type) {
-		return type instanceof ClassType named && named.declaration().name.equals("java.lang.String");
+		return isNamed(type, "java.lang.String");
+	}
+
+	private static boolean isNamed(JavaType type, String name) {
+		return type instanceof ClassType named && named.declaration().name.equals(name);
 	}
 
 	/**
@@ -213,78 +227,191 @@ final class JavaFormatPieces {
 
 	/** The text of an argument under a conversion {@link #writes} answers for. */
 	private LispVal converted(Specifier specifier, Typed argument) {
-		boolean capitals = Character.isUpperCase(specifier.conversion());
+		char conversion = Character.toLowerCase(specifier.conversion());
 		JavaType type = argument.type();
 		Primitive boxed = JavaIntrinsics.unboxed(type);
-		this.made = type instanceof Primitive && type != Primitive.BOOLEAN && argument.constant() == null;
+		this.made = conversion != 'b' && type instanceof Primitive && type != Primitive.BOOLEAN
+				&& argument.constant() == null;
+		if (conversion == 'b') {
+			return truth(specifier, argument, boxed);
+		}
 		if (type instanceof Primitive primitive) {
 			return converted(specifier, primitive, argument);
 		}
-		if (boxed == null || Character.toLowerCase(specifier.conversion()) == 's') {
-			return padded(capitals(this.lowering.stringOf(argument, this.pos), capitals), specifier, null);
+		if (conversion == 's') {
+			return text(specifier, this.lowering.stringOf(argument, this.pos));
 		}
-		if (boxed == Primitive.BOOLEAN) {
-			return converted(specifier, boxed, new Typed(call("eq", argument.form(), JavaForms.T), boxed));
-		}
-		// a box: null writes its name, cut to the precision
+		// null writes its name, else a box's value is written, or an object's hash code
 		LispVal form = argument.form();
 		LispSymbol variable = form instanceof LispSymbol symbol ? symbol : this.lowering.temporary();
-		LispVal value = boxed == Primitive.CHAR ? call("char-code", variable)
-				: JavaForms.boxTag(boxed) != null ? call("car", variable) : variable;
-		Integer precision = specifier.precision();
-		String none = precision != null && precision < NULL.length() ? NULL.substring(0, precision) : NULL;
-		LispVal text = call("if", variable, converted(specifier, boxed, new Typed(value, boxed)),
-				string(padded(capitals ? "NULL" : none, specifier)));
+		LispVal present;
+		if (boxed != null) {
+			LispVal value = boxed == Primitive.BOOLEAN ? call("eq", variable, JavaForms.T) : boxed == Primitive.CHAR
+					? call("char-code", variable) : JavaForms.boxTag(boxed) != null ? call("car", variable) : variable;
+			present = converted(specifier, boxed, new Typed(value, boxed));
+		}
+		else if (conversion != 'h') {
+			present = number(specifier, exactly(specifier, variable));
+		}
+		else {
+			present = hashed(specifier,
+					isString(type) ? runtimeCall("string-hash", variable) : this.lowering.objectMethod("hashCode()",
+							new Typed(variable, type), new Invocation(argument, List.of(), false, this.pos)));
+		}
+		LispVal text = call("if", variable, present, string(known(NULL, specifier)));
 		return variable == form ? text : JavaForms.let(variable, form, List.of(text));
+	}
+
+	/**
+	 * The digits of a {@code BigDecimal} or a {@code BigInteger} under a number's
+	 * conversion.
+	 */
+	private LispVal exactly(Specifier specifier, LispVal value) {
+		Integer precision = specifier.precision();
+		int places = precision == null ? PLACES : precision;
+		return switch (Character.toLowerCase(specifier.conversion())) {
+			case 'f' -> exactly("fixed", value, places);
+			case 'e' -> exactly("scientific", value, places);
+			case 'g' -> exactly("general", value, Math.max(0, places - 1));
+			case 'd' -> exactly("whole", value, 10);
+			case 'o' -> exactly("whole", value, 8);
+			default -> exactly("whole", value, 16);
+		};
+	}
+
+	private LispVal exactly(String member, LispVal value, int count) {
+		return this.lowering.library(JavaIntrinsics.CONVERSIONS, member, List.of(value, integer(count)));
+	}
+
+	/** {@code %b}: false of a null and of a false, true of anything else. */
+	private static LispVal truth(Specifier specifier, Typed argument, @Nullable Primitive boxed) {
+		LispVal form = argument.form();
+		JavaType type = argument.type();
+		LispVal yes = string(known("true", specifier));
+		LispVal no = string(known("false", specifier));
+		if (type instanceof Primitive && type != Primitive.BOOLEAN) {
+			return JavaForms.isSimple(form) ? yes : JavaForms.progn(List.of(form, yes));
+		}
+		if (type == Primitive.BOOLEAN || isString(type) || (boxed != null && boxed != Primitive.BOOLEAN)) {
+			return call("if", form, yes, no);
+		}
+		return boxed != null ? call("if", call("eq", form, JavaForms.T), yes, no)
+				: call("if", call("eq", call("or", form, JavaForms.BOXED_FALSE), JavaForms.BOXED_FALSE), no, yes);
+	}
+
+	/** {@code %h} of a value of a hash code. */
+	private static LispVal hashed(Specifier specifier, LispVal code) {
+		return text(specifier, digits(specifier, code, Primitive.INT), false);
 	}
 
 	private LispVal converted(Specifier specifier, Primitive type, Typed argument) {
 		LispVal form = argument.form();
-		boolean grouped = specifier.flags().indexOf(',') >= 0;
-		boolean zeros = specifier.flags().indexOf('0') >= 0;
-		boolean capitals = Character.isUpperCase(specifier.conversion());
+		String flags = specifier.flags();
+		Integer precision = specifier.precision();
+		int places = precision == null ? PLACES : precision;
+		boolean zeros = flags.indexOf('0') >= 0;
 		return switch (Character.toLowerCase(specifier.conversion())) {
-			case 'x' -> padded(
-					capitals(runtimeCall("digits", call("logand", form, integer(bits(type))), integer(16)), capitals),
-					specifier, zeros ? JavaForms.T : null);
-			case 'f' -> {
-				Integer precision = specifier.precision();
-				LispVal text = call("%shortest-decimal", form, integer(precision == null ? PLACES : precision));
-				text = grouped ? runtimeCall("grouped-text", text) : text;
-				if (!zeros) {
-					yield padded(text, specifier, null);
+			case 'x', 'o' -> {
+				LispVal digits = digits(specifier, form, type);
+				boolean octal = specifier.conversion() == 'o';
+				Integer width = specifier.width();
+				if (flags.indexOf('#') >= 0 && octal) {
+					digits = call("%string-concat", string("0"), digits);
 				}
-				// a NaN and an infinity are padded with spaces
-				LispSymbol variable = this.lowering.temporary();
-				yield JavaForms.let(variable, text,
-						List.of(padded(variable, specifier, runtimeCall("ends-in-digit", variable))));
+				if (flags.indexOf('#') < 0 || octal) {
+					yield padded(digits, specifier, zeros);
+				}
+				// the zeros of a width stand behind the 0x
+				String prefix = "0" + specifier.conversion();
+				yield zeros && width != null
+						? call("%string-concat", string(prefix),
+								runtimeCall("pad", digits, integer(width - prefix.length()), JavaForms.NIL,
+										string("0")))
+						: padded(call("%string-concat", string(prefix), digits), specifier, false);
 			}
-			default -> {
-				LispVal text = this.lowering.stringOf(new Typed(form, type, argument.constant()), this.pos);
-				yield padded(capitals(grouped ? runtimeCall("grouped-text", text) : text, capitals), specifier,
-						zeros ? JavaForms.T : null);
-			}
+			case 'h' -> hashed(specifier, switch (type) {
+				case LONG -> runtimeCall("long-hash", form);
+				case DOUBLE -> runtimeCall("double-hash", form);
+				case FLOAT -> runtimeCall("float-bits", form);
+				case BOOLEAN -> call("if", form, integer(1231), integer(1237));
+				default -> form;
+			});
+			case 'f' -> number(specifier, call("%shortest-decimal", form, integer(places)));
+			case 'e' -> number(specifier, call("%shortest-scientific", form, integer(places)));
+			// a precision of 0 is one of 1
+			case 'g' -> number(specifier, call("%shortest-general", form, integer(Math.max(0, places - 1))));
+			case 'd' -> number(specifier, this.lowering.stringOf(new Typed(form, type, argument.constant()), this.pos));
+			default -> text(specifier, this.lowering.stringOf(new Typed(form, type, argument.constant()), this.pos));
 		};
 	}
 
-	/** The bits a whole number of a type is held in, all of them set. */
-	private static java.math.BigInteger bits(Primitive type) {
-		int size = type == Primitive.LONG ? Long.SIZE
-				: type == Primitive.BYTE ? Byte.SIZE : type == Primitive.SHORT ? Short.SIZE : Integer.SIZE;
-		return java.math.BigInteger.ONE.shiftLeft(size).subtract(java.math.BigInteger.ONE);
+	/**
+	 * The digits of the bits a whole number of a type is held in: base eight or sixteen.
+	 */
+	private static LispVal digits(Specifier specifier, LispVal form, Primitive type) {
+		// a byte and a short as the int of their bits
+		LispVal bits = type == Primitive.BYTE ? call("logand", form, integer(0xff))
+				: type == Primitive.SHORT ? call("logand", form, integer(0xffff)) : form;
+		return JavaIntrinsics.bitDigits(bits, specifier.conversion() == 'o' ? 3 : 4,
+				type == Primitive.LONG ? Long.SIZE : Integer.SIZE, Character.isUpperCase(specifier.conversion()));
+	}
+
+	/**
+	 * The text of a number under the flags of its conversion, at its width.
+	 * @param digits the number's text, a sign ahead of a negative one's
+	 */
+	private static LispVal number(Specifier specifier, LispVal digits) {
+		String flags = specifier.flags();
+		Integer precision = specifier.precision();
+		Integer width = specifier.width();
+		LispVal text = capitals(digits, Character.isUpperCase(specifier.conversion()));
+		if (flags.indexOf('#') >= 0 && precision != null && precision == 0) {
+			text = runtimeCall("pointed", text);
+		}
+		if (flags.indexOf(',') >= 0) {
+			text = runtimeCall("grouped-text", text);
+		}
+		if (flags.indexOf('+') >= 0 || flags.indexOf(' ') >= 0) {
+			text = runtimeCall("signed-text", text, string(flags.indexOf('+') >= 0 ? "+" : " "));
+		}
+		if (flags.indexOf('(') >= 0) {
+			text = runtimeCall("parenthesized", text);
+		}
+		return flags.indexOf('0') >= 0 && width != null ? runtimeCall("zero-pad", text, integer(width))
+				: padded(text, specifier, false);
+	}
+
+	/**
+	 * A text cut to a specifier's precision, in capitals where it asks for them, at its
+	 * width.
+	 */
+	private static LispVal text(Specifier specifier, LispVal text) {
+		return text(specifier, text, Character.isUpperCase(specifier.conversion()));
+	}
+
+	private static LispVal text(Specifier specifier, LispVal text, boolean capitals) {
+		Integer precision = specifier.precision();
+		return padded(capitals(precision == null ? text : runtimeCall("cut", text, integer(precision)), capitals),
+				specifier, false);
+	}
+
+	/** {@link #text} of a text of ASCII letters known here. */
+	private static String known(String text, Specifier specifier) {
+		Integer precision = specifier.precision();
+		String cut = precision != null && precision < text.length() ? text.substring(0, precision) : text;
+		return padded(Character.isUpperCase(specifier.conversion()) ? cut.toUpperCase(java.util.Locale.ROOT) : cut,
+				specifier);
 	}
 
 	private static LispVal capitals(LispVal text, boolean capitals) {
 		return capitals ? call("%string-upcase-piece", text) : text;
 	}
 
-	/** A text at a specifier's width, zeros filling it where {@code zeros} answers so. */
-	private static LispVal padded(LispVal text, Specifier specifier, @Nullable LispVal zeros) {
+	/** A text at a specifier's width, spaces or zeros filling it. */
+	private static LispVal padded(LispVal text, Specifier specifier, boolean zeros) {
 		Integer width = specifier.width();
-		return width == null ? text
-				: runtimeCall("pad", text, integer(width),
-						specifier.flags().indexOf('-') >= 0 ? JavaForms.T : JavaForms.NIL,
-						zeros == null ? JavaForms.NIL : zeros);
+		return width == null ? text : runtimeCall("pad", text, integer(width),
+				specifier.flags().indexOf('-') >= 0 ? JavaForms.T : JavaForms.NIL, string(zeros ? "0" : " "));
 	}
 
 	/** A text known here at a specifier's width, spaces filling it. */

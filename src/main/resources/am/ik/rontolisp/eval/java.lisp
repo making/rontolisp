@@ -431,7 +431,7 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-char-string (code)
   (%normalize-string (%string (code-char code))))
 
-(defun rontolisp::%java-hex (n) (rontolisp::%java-digits n 16))
+(defun rontolisp::%java-hex (n) (rontolisp::%java-bit-digits n 15 268435455 87))
 
 (defvar rontolisp::%java-identities nil)
 
@@ -1583,15 +1583,25 @@ Caused by: " (%substring line 27 (length line)))
    ((<= d -9223372036854775808d0) -9223372036854775808)
    (t (let ((below (floor d))) (if (>= (- d below) 0.5d0) (+ below 1) below)))))
 
+;; A whole number of any size in base RADIX, a sign ahead of a negative one.
 (defun rontolisp::%java-digits (n radix)
-  (%normalize-string (string-downcase (%print-in-base n radix))))
+  (let ((digits "") (rest (abs n)) (more t))
+    (while more
+      (let ((digit (mod rest radix)))
+        (setq digits
+              (%string-concat
+               (rontolisp::%java-char-string (+ digit (if (< digit 10) 48 87)))
+               digits)))
+      (setq rest (floor rest radix))
+      (setq more (> rest 0)))
+    (if (< n 0) (%string-concat "-" digits) digits)))
 
 ;; Integer.toString(n, radix) and Long.toString(n, radix).
 (defun rontolisp::%java-radix-string (n radix)
   (rontolisp::%java-digits n (if (and (>= radix 2) (<= radix 36)) radix 10)))
 
-;; toBinaryString, toHexString, toOctalString, toUnsignedString: the two's complement
-;; of BITS bits, in base ten where RADIX is no radix.
+;; toUnsignedString: the two's complement of BITS bits, in base ten where RADIX is no
+;; radix. toHexString, toOctalString and toBinaryString are %java-bit-digits.
 (defun rontolisp::%java-unsigned-string (n radix bits)
   (rontolisp::%java-digits (logand n (- (ash 1 bits) 1))
                            (if (and (>= radix 2) (<= radix 36)) radix 10)))
@@ -1899,8 +1909,8 @@ Caused by: " (%substring line 27 (length line)))
       (rontolisp::%java-raise "java.lang.IllegalArgumentException"
                               (%string-concat
                                "Not a valid Unicode code point: 0x"
-                               (%normalize-string
-                                (%print-in-base (logand code 4294967295) 16)))))
+                               (rontolisp::%java-bit-digits code 15 268435455
+                                                            55))))
   code)
 
 ;; What the Unicode tables say of a code point: its general category in the low five
@@ -2894,49 +2904,111 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; --- String.format ---------------------------------------------------------------------
 
-(defun rontolisp::%java-pad (text width left zero)
-  (let ((missing (- width (length text))))
-    (if (<= missing 0)
-        text
-        (let ((fill
-               (make-string missing :initial-element (if zero #\0 #\Space))))
-          (cond (left (%string-concat text fill))
-                ((and zero (> (length text) 0)
-                      (or (char= (char text 0) #\-) (char= (char text 0) #\+)
-                          (char= (char text 0) #\Space)
-                          (char= (char text 0) #\()))
-                 (%string-concat (%string-concat (%substring text 0 1) fill)
-                                 (%substring text 1 (length text))))
-                (t (%string-concat fill text)))))))
+;; TEXT at WIDTH characters: what it lacks stands behind it where LEFT, else ahead of
+;; it, as ONE, a text of a character. What fills it doubles while it fits and starts
+;; over, so that no width is long to fill, by lengths alone: a string of a character and
+;; a count is an array's code, a kilobyte of wasm no other text of a small program holds.
+(defun rontolisp::%java-pad (text width left one)
+  (declare (type (signed-byte 32) width))
+  (let ((fill one))
+    (while (< (length text) width)
+      (if (> (%mask-signed-field 32
+                                 (+ (the (signed-byte 32) (length text))
+                                    (the (signed-byte 32) (length fill))))
+             width)
+          (setq fill one))
+      (setq text
+            (if left (%string-concat text fill) (%string-concat fill text)))
+      (setq fill (%string-concat fill fill)))
+    text))
 
-;; The digits of a whole number with a comma between each three.
-(defun rontolisp::%java-grouped (digits)
-  (let ((n (length digits)))
-    (if (<= n 3)
-        digits
-        (%string-concat (%string-concat (rontolisp::%java-grouped
-                                         (%substring digits 0 (- n 3))) ",")
-                        (%substring digits (- n 3) n)))))
+;; The text of a number at WIDTH, zeros behind its sign; a NaN's and an infinity's behind
+;; spaces.
+(defun rontolisp::%java-zero-pad (text width)
+  (declare (type (signed-byte 32) width))
+  (let ((at (if (char< (char text 0) #\0) 1 0)))
+    (declare (type (signed-byte 32) at))
+    ;; a digit of base sixteen can be a letter too
+    (if (or (char= (char text at) #\I) (char= (char text at) #\N))
+        (rontolisp::%java-pad text width nil " ")
+        (%string-concat (%substring text 0 at)
+                        (rontolisp::%java-pad (%substring text at (length text))
+                         (%mask-signed-field 32 (- width at)) nil "0")))))
+
+;; The digits of the low bits of N in base sixteen, eight or two: LOW is the bits of one
+;; digit, MASK those left of the number behind the last one, a digit past nine a letter
+;; from LETTERS and ten on. The arithmetic is a long's and an int's: a shift of N by a
+;; count, or a sum of no width, would hold that of whole numbers of any size.
+(defun rontolisp::%java-bit-digits (n low mask letters)
+  (declare (type (signed-byte 64) n mask) (type (integer 1 15) low)
+           (type (signed-byte 32) letters))
+  (let ((digits "") (more t))
+    (while more
+      (let ((digit (logand n low)))
+        (declare (type (signed-byte 32) digit))
+        (setq digits
+              (%string-concat (rontolisp::%java-char-string
+                               (if (< digit 10)
+                                   (%mask-signed-field 32 (+ 48 digit))
+                                   (%mask-signed-field 32 (+ letters digit))))
+                              digits)))
+      (setq n (logand (truncate (logand n (lognot low)) (+ low 1)) mask))
+      (setq more (/= n 0)))
+    digits))
+
+;; The place behind the digits the text of a number starts with, behind its sign where
+;; it has one: 1 where it is a NaN's or an infinity's.
+(defun rontolisp::%java-whole-end (text)
+  (let ((i 1))
+    (declare (type (signed-byte 32) i))
+    (while (and (< i (length text)) (char<= #\0 (char text i) #\9))
+      (setq i (%mask-signed-field 32 (+ i 1))))
+    i))
 
 ;; The text of a number with a comma between each three digits ahead of its point; a NaN's
 ;; or an infinity's as it is.
 (defun rontolisp::%java-grouped-text (text)
   (let ((from (if (char= (char text 0) #\-) 1 0))
-        (to (or (rontolisp::%java-find-char #\. text 0) (length text))))
-    (if (char> (char text from) #\9)
-        text
-        (%string-concat (%string-concat (%substring text 0 from)
-                         (rontolisp::%java-grouped (%substring text from to)))
-                        (%substring text to (length text))))))
+        (at (rontolisp::%java-whole-end text)))
+    (declare (type (signed-byte 32) from at))
+    (while (> (setq at (%mask-signed-field 32 (- at 3))) from)
+      (setq text (rontolisp::%java-inserted text at ",")))
+    text))
 
-;; Whether the text of a number ends in a digit, as a NaN's and an infinity's do not.
-(defun rontolisp::%java-ends-in-digit (text)
-  (char<= (char text (- (length text) 1)) #\9))
+;; TEXT with PIECE ahead of the character at AT.
+(defun rontolisp::%java-inserted (text at piece)
+  (%string-concat (%string-concat (%substring text 0 at) piece)
+                  (%substring text at (length text))))
+
+;; The text of a number behind SIGN, a plus or a space, where it has no sign of its own;
+;; a NaN's, which has none, as it is.
+(defun rontolisp::%java-signed-text (text sign)
+  (if (or (char= (char text 0) #\-) (char= (char text 0) #\N))
+      text
+      (%string-concat sign text)))
+
+;; The text of a number, a negative one's in parentheses for its sign.
+(defun rontolisp::%java-parenthesized (text)
+  (if (char= (char text 0) #\-)
+      (%string-concat (%string-concat "(" (%substring text 1 (length text)))
+                      ")")
+      text))
+
+;; The text of a number that has no point with one behind its digits, ahead of an
+;; exponent; a NaN's or an infinity's as it is.
+(defun rontolisp::%java-pointed (text)
+  (if (char> (char text (- (length text) 1)) #\9)
+      text
+      (rontolisp::%java-inserted text (rontolisp::%java-whole-end text) ".")))
+
+;; The first PRECISION characters of TEXT, or all of it.
+(defun rontolisp::%java-cut (text precision)
+  (if (< precision (length text)) (%substring text 0 precision) text))
 
 ;; The index of the character C in TEXT at START or after it, nil where there is none:
-;; a flag in a specifier's flags, the next specifier of a control, the point of a
-;; number's text. One function for all of them: a position written at each is a scan
-;; of any sequence in line, 0.5 to 0.9 KB of wasm a site.
+;; a flag in a specifier's flags, the next specifier of a control. One function for all
+;; of them: a position written at each is a scan of any sequence in line, 0.5 to 0.9 KB
+;; of wasm a site.
 (defun rontolisp::%java-find-char (c text start)
   (let ((i start) (n (length text)) (found nil))
     (while (and (< i n) (null found))
@@ -2944,153 +3016,199 @@ Caused by: " (%substring line 27 (length line)))
       (setq i (+ i 1)))
     found))
 
-;; A sign's text ahead of the digits of a number that is not negative.
-(defun rontolisp::%java-format-sign (negative flags digits)
-  (cond
-   ((and negative (rontolisp::%java-find-char #\( flags 0))
-    (%string-concat (%string-concat "(" digits) ")"))
-   (negative (%string-concat "-" digits))
-   ((rontolisp::%java-find-char #\+ flags 0) (%string-concat "+" digits))
-   ((rontolisp::%java-find-char #\Space flags 0) (%string-concat " " digits))
-   (t digits)))
+;; What a conversion of the walk of a control writes of a number: its text under the
+;; FLAGS, at WIDTH.
+(defun rontolisp::%java-format-flagged (text flags width)
+  (if (rontolisp::%java-find-char #\, flags 0)
+      (setq text (rontolisp::%java-grouped-text text)))
+  (if (rontolisp::%java-find-char #\+ flags 0)
+      (setq text (rontolisp::%java-signed-text text "+")))
+  (if (rontolisp::%java-find-char #\Space flags 0)
+      (setq text (rontolisp::%java-signed-text text " ")))
+  (if (rontolisp::%java-find-char #\( flags 0)
+      (setq text (rontolisp::%java-parenthesized text)))
+  (if (rontolisp::%java-find-char #\0 flags 0)
+      (rontolisp::%java-zero-pad text width)
+      (rontolisp::%java-pad text width (rontolisp::%java-find-char #\- flags 0)
+                            " ")))
 
-;; The whole number the digits of TEXT from START write, a minus sign ahead of them or
-;; none: what parse-integer answers for such a text, and one function where that is a
-;; reader of any text in line, 2.2 KB of wasm a site.
-(defun rontolisp::%java-whole (text start)
-  (let ((i start) (n (length text)) (value 0) (negative nil))
-    (if (and (< i n) (char= (char text i) #\-))
-        (progn
-          (setq negative t)
-          (setq i (+ i 1))))
-    (while (< i n)
-      (setq value (+ (* value 10) (- (char-code (char text i)) 48)))
-      (setq i (+ i 1)))
-    (if negative (- value) value)))
+;; What %f, %e and %g of the walk write of the digits TEXT of a number that has PLACES of
+;; them behind its point.
+(defun rontolisp::%java-format-real (text conversion flags width places)
+  (if (and (= places 0) (rontolisp::%java-find-char #\# flags 0))
+      (setq text (rontolisp::%java-pointed text)))
+  (rontolisp::%java-format-flagged (rontolisp::%java-cased text conversion)
+                                   flags width))
 
-;; The digits of a double that is not negative with PRECISION digits after the point:
-;; the shortest digits that read back, rounded half up. Answers (whole . fraction).
-(defun rontolisp::%java-fixed-digits (d precision)
-  (rontolisp::%java-fixed-digits-scaled d 0 precision))
+;; What a conversion of the walk writes of a text: cut to PRECISION, nil for none, in
+;; capitals under an uppercase CONVERSION, at WIDTH.
+(defun rontolisp::%java-format-text (text conversion flags width precision)
+  (if precision (setq text (rontolisp::%java-cut text precision)))
+  (rontolisp::%java-pad (rontolisp::%java-cased text conversion) width
+                        (rontolisp::%java-find-char #\- flags 0) " "))
 
-(defun rontolisp::%java-format-fixed (d flags precision)
-  (cond ((/= d d) "NaN")
-        ((rontolisp::%java-infinite-p d)
-         (rontolisp::%java-format-sign (< d 0d0) flags "Infinity"))
+(defun rontolisp::%java-cased (text conversion)
+  (if (char< conversion #\a) (%string-upcase-piece text) text))
+
+;; %f, %e, %E, %g and %G of a format: the text of ARGUMENT, or nil for any other
+;; conversion. A format's TO-MORE, or a part of it, where a control of the program can
+;; name one of them, so that a program formatting no double holds none of a double's
+;; digits.
+(defun rontolisp::%java-format-float
+    (code suffix flags index width precision argument out)
+  (let ((conversion (code-char code)))
+    (cond ((not (rontolisp::%java-find-char conversion "feEgG" 0)) nil)
+          ((null argument)
+           (rontolisp::%java-format-text "null" conversion flags width
+                                         (if (< precision 0) nil precision)))
+          (t
+           (let ((d
+                  (cond ((floatp argument) argument)
+                   ((rontolisp::%java-float-p argument) (car argument))
+                   (t (rontolisp::%java-format-mismatch conversion argument))))
+                 (places (if (< precision 0) 6 precision)))
+             (let ((text
+                    (cond ((char= conversion #\f) (%shortest-decimal d places))
+                          ((or (char= conversion #\e) (char= conversion #\E))
+                           (%shortest-scientific d places))
+                          ;; a precision of 0 is one of 1
+                          ((= places 0) (%shortest-general d 0))
+                          (t (%shortest-general d (- places 1))))))
+               (rontolisp::%java-format-real text conversion flags width
+                                             places)))))))
+
+;; One conversion of a format the run time writes itself over its argument: every one
+;; but a double's (%java-format-float) and the library's.
+(defun rontolisp::%java-format-one
+    (conversion flags width precision argument to-string)
+  (cond ((or (char= conversion #\s) (char= conversion #\S))
+         (rontolisp::%java-format-text
+          (if (null argument) "null" (funcall to-string argument)) conversion
+          flags width precision))
+        ((or (char= conversion #\b) (char= conversion #\B))
+         (rontolisp::%java-format-text
+          (if (or (null argument) (eq argument :false)) "false" "true")
+          conversion flags width precision))
+        ((null argument)
+         (rontolisp::%java-format-text "null" conversion flags width precision))
+        ((or (char= conversion #\c) (char= conversion #\C))
+         (let ((text
+                (cond
+                 ((characterp argument) (%normalize-string (%string argument)))
+                 ((integerp argument)
+                  (rontolisp::%java-format-code-point argument))
+                 ((and (consp argument)
+                   (or (eq (cdr argument) :byte) (eq (cdr argument) :short)))
+                  (rontolisp::%java-format-code-point (car argument)))
+                 (t (rontolisp::%java-format-mismatch conversion argument)))))
+           (rontolisp::%java-format-text text conversion flags width nil)))
         (t
-         (rontolisp::%java-fixed-text
-          (or (< d 0d0) (and (= d 0d0) (< (/ 1d0 d) 0d0)))
-          (rontolisp::%java-fixed-digits (abs d) precision) flags precision))))
+         ;; d, x, X, o
+         (let ((n
+                (cond ((integerp argument) argument)
+                 ((and (consp argument) (integerp (car argument)))
+                  (car argument))
+                 (t (rontolisp::%java-format-mismatch conversion argument)))))
+           (if (char= conversion #\d)
+               (rontolisp::%java-format-flagged (%decimal-piece n) flags width)
+               (rontolisp::%java-format-bits n
+                (if (consp argument) (cdr argument) nil) conversion flags
+                width))))))
 
-;; %f of the digits (whole . fraction) of a number that is NEGATIVE or not.
-(defun rontolisp::%java-fixed-text (negative parts flags precision)
-  (let ((whole
-         (if (rontolisp::%java-find-char #\, flags 0)
-             (rontolisp::%java-grouped (car parts))
-             (car parts))))
-    (rontolisp::%java-format-sign negative flags
-                                  (if (or (> precision 0)
-                                       (rontolisp::%java-find-char #\# flags 0))
-                                      (%string-concat (%string-concat whole ".")
-                                                      (cdr parts))
-                                      whole))))
-
-;; %e: one digit, the point, PRECISION digits, the exponent of at least two digits.
-(defun rontolisp::%java-format-scientific (d flags precision)
-  (cond ((/= d d) "NaN")
-        ((rontolisp::%java-infinite-p d)
-         (rontolisp::%java-format-sign (< d 0d0) flags "Infinity"))
-        (t
-         (let ((rounded (rontolisp::%java-scientific-digits (abs d) precision)))
-           (rontolisp::%java-scientific-text
-            (or (< d 0d0) (and (= d 0d0) (< (/ 1d0 d) 0d0))) (cdr rounded)
-            (car rounded) flags precision)))))
-
-;; The digits of a double that is not negative rounded to one digit and PRECISION more:
-;; (exponent . (one . fraction)).
-(defun rontolisp::%java-scientific-digits (value precision)
-  (let ((exponent 0))
-    (if (> value 0d0)
-        (let ((text (%double-text value)))
-          (let ((e (rontolisp::%java-find-char #\E text 0))
-                (point (rontolisp::%java-find-char #\. text 0)))
-            (if e
-                (setq exponent (rontolisp::%java-whole text (+ e 1)))
-                (if (>= value 1d0)
-                    (setq exponent (- point 1))
-                    (let ((k (+ point 1)))
-                      (while (char= (char text k) #\0) (setq k (+ k 1)))
-                      (setq exponent (- point k))))))))
-    (let ((parts
-           (rontolisp::%java-fixed-digits-scaled value exponent precision)))
-      ;; rounding can carry into a second digit ahead of the point
-      (if (> (length (car parts)) 1)
+;; %x, %X and %o of the bits of N, a whole number of a box of TAG, nil for an int's: a
+;; byte's and a short's as the int of them.
+(defun rontolisp::%java-format-bits (n tag conversion flags width)
+  (let ((octal (char= conversion #\o)))
+    (let ((digits
+           (rontolisp::%java-bit-digits (cond ((eq tag :byte) (logand n 255))
+                                              ((eq tag :short) (logand n 65535))
+                                              (t n)) (if octal 7 15)
+                                        (if (eq tag :long)
+                                            (if octal
+                                                2305843009213693951
+                                                1152921504606846975)
+                                            (if octal 536870911 268435455))
+                                        (if (char= conversion #\X) 55 87)))
+          (zeros (rontolisp::%java-find-char #\0 flags 0)))
+      (if (rontolisp::%java-find-char #\# flags 0)
           (progn
-            (setq exponent (+ exponent 1))
-            (setq parts
-             (rontolisp::%java-fixed-digits-scaled value exponent precision))))
-      (cons exponent parts))))
+            ;; the zeros of a width stand after the 0x
+            (if (and zeros (not octal))
+                (setq digits (rontolisp::%java-pad digits (- width 2) nil "0")))
+            (setq digits
+                  (%string-concat
+                   (cond (octal "0") ((char= conversion #\X) "0X") (t "0x"))
+                   digits))))
+      (rontolisp::%java-pad digits width
+                            (rontolisp::%java-find-char #\- flags 0)
+                            (if zeros "0" " ")))))
 
-;; %g of a double, padded to WIDTH: PRECISION significant digits (6 where it is -1, 1
-;; where it is 0) of the shortest digits rounded half up, in %f's form where the number
-;; so rounded is zero or from 10^-4 up to 10^PRECISION, in %e's otherwise.
-(defun rontolisp::%java-format-general (d flags width precision)
-  (let ((places
-         (cond ((< precision 0) 5) ((= precision 0) 0) (t (- precision 1))))
-        (finite (and (= d d) (not (rontolisp::%java-infinite-p d)))))
-    (let ((exponent
-           (if (and finite (/= d 0d0))
-               (car (rontolisp::%java-scientific-digits (abs d) places))
-               0)))
-      (rontolisp::%java-pad
-       (if (and (>= exponent -4) (<= exponent places))
-           (rontolisp::%java-format-fixed d flags (- places exponent))
-           (rontolisp::%java-format-scientific d flags places)) width
-       (rontolisp::%java-find-char #\- flags 0)
-       (and finite (rontolisp::%java-find-char #\0 flags 0))))))
+;; --- a format over a number written by its own digits ----------------------------------
 
-;; %e of the digits (one . fraction) of a number and its exponent.
-(defun rontolisp::%java-scientific-text
-    (negative parts exponent flags precision)
-  (let ((digits
-         (if (or (> precision 0) (rontolisp::%java-find-char #\# flags 0))
-             (%string-concat (%string-concat (car parts) ".") (cdr parts))
-             (car parts)))
-        (power (%decimal-piece (abs exponent))))
-    (rontolisp::%java-format-sign negative flags
-                                  (%string-concat (%string-concat
-                                                   (%string-concat digits "e")
-                                                   (if (< exponent 0) "-" "+"))
-                                                  (if (< (length power) 2)
-                                                      (%string-concat "0" power)
-                                                      power)))))
-
-;; The digits of VALUE / 10^EXPONENT with PRECISION places, as %java-fixed-digits.
-(defun rontolisp::%java-fixed-digits-scaled (value exponent precision)
-  (let ((text (%double-text value)))
-    (let ((e (rontolisp::%java-find-char #\E text 0))
-          (point (rontolisp::%java-find-char #\. text 0)))
-      (let ((written (if e (rontolisp::%java-whole text (+ e 1)) 0))
-            (whole (%substring text 0 point))
-            (fraction (%substring text (+ point 1) (if e e (length text)))))
-        (rontolisp::%java-rounded-digits
-         (rontolisp::%java-whole (%string-concat whole fraction) 0)
-         (+ (- (length fraction) written) exponent) precision)))))
-
-;; DIGITS / 10^SCALE with PRECISION places, rounded half up: (whole . fraction).
+;; DIGITS / 10^SCALE, not negative, with PRECISION places, rounded half up:
+;; (whole . fraction).
 (defun rontolisp::%java-rounded-digits (digits scale precision)
   (let ((shifted (- scale precision)))
     (let ((rounded
            (cond ((<= shifted 0) (* digits (expt 10 (- shifted))))
                  (t (floor (+ digits (floor (expt 10 shifted) 2))
                            (expt 10 shifted))))))
-      (let ((all (%decimal-piece rounded)))
-        (if (<= (length all) precision)
-            (setq all
-                  (%string-concat (rontolisp::%java-repeat "0"
-                                   (- (+ precision 1) (length all))) all)))
+      (let ((all
+             (rontolisp::%java-pad (%decimal-piece rounded) (+ precision 1) nil
+                                   "0")))
         (cons (%substring all 0 (- (length all) precision))
               (%substring all (- (length all) precision) (length all)))))))
+
+;; The text of the digits (whole . fraction) of a number that is NEGATIVE or not.
+(defun rontolisp::%java-exact-text (negative parts)
+  (%string-concat (if negative "-" "")
+                  (if (> (length (cdr parts)) 0)
+                      (%string-concat (%string-concat (car parts) ".")
+                                      (cdr parts))
+                      (car parts))))
+
+;; %f of a number written by its own digits, EXACT #(digits scale), before its flags.
+(defun rontolisp::%java-exact-fixed (exact places)
+  (let ((digits (aref exact 0)))
+    (rontolisp::%java-exact-text (< digits 0)
+     (rontolisp::%java-rounded-digits (abs digits) (aref exact 1) places))))
+
+;; %e of one: the exponent is the place of its first digit, of a zero the place its scale
+;; gives it.
+(defun rontolisp::%java-exact-scientific (exact places)
+  (let ((size (abs (aref exact 0))) (scale (aref exact 1)))
+    (let ((exponent (- (- (length (%decimal-piece size)) 1) scale)))
+      (let ((parts
+             (rontolisp::%java-rounded-digits size (+ scale exponent) places)))
+        ;; rounding can carry into a second digit ahead of the point
+        (if (> (length (car parts)) 1)
+            (progn
+              (setq exponent (+ exponent 1))
+              (setq parts
+                    (rontolisp::%java-rounded-digits size (+ scale exponent)
+                                                     places))))
+        (%string-concat
+         (%string-concat
+          (rontolisp::%java-exact-text (< (aref exact 0) 0) parts)
+          (if (< exponent 0) "e-" "e+"))
+         (rontolisp::%java-pad (%decimal-piece (abs exponent)) 2 nil "0"))))))
+
+;; %g of one of PLACES digits and one more: %f's form where the number so rounded is
+;; from 10^-4 up to 10^(PLACES + 1), %e's otherwise -- a zero's too, but that of the
+;; scale 0.
+(defun rontolisp::%java-exact-general (exact places)
+  (let ((size (abs (aref exact 0))) (scale (aref exact 1)))
+    (let ((exponent (- (- (length (%decimal-piece size)) 1) scale)))
+      (if (> (length
+              (car
+               (rontolisp::%java-rounded-digits size (+ scale exponent)
+                                                places))) 1)
+          (setq exponent (+ exponent 1)))
+      ;; a zero of no scale is the one zero %f's form writes
+      (if (and (or (/= size 0) (= scale 0)) (>= exponent -4)
+               (<= exponent places))
+          (rontolisp::%java-exact-fixed exact (- places exponent))
+          (rontolisp::%java-exact-scientific exact places)))))
 
 ;; A conversion of a format over a number written by its own digits, which only a program
 ;; that makes one holds (java.util.Conversions): CODE is the conversion's character
@@ -3100,123 +3218,75 @@ Caused by: " (%substring line 27 (length line)))
 ;; %java-format-exact-general's.
 (defun rontolisp::%java-format-exact (code flags width precision exact)
   (let ((conversion (code-char code))
-        (left (rontolisp::%java-find-char #\- flags 0))
-        (zero (rontolisp::%java-find-char #\0 flags 0))
-        (digits (aref exact 0))
         (scale (aref exact 1))
         (places (if (< precision 0) 6 precision)))
-    (cond ((or (char= conversion #\d) (char= conversion #\x)
-               (char= conversion #\X) (char= conversion #\o))
+    (cond ((rontolisp::%java-find-char conversion "dxXo" 0)
            (cond (scale (rontolisp::%java-format-refused conversion
                          "java.math.BigDecimal"))
                  ((char= conversion #\d)
-                  (let ((text (%decimal-piece (abs digits))))
-                    (rontolisp::%java-pad (rontolisp::%java-format-sign
-                                           (< digits 0) flags
-                                           (if (rontolisp::%java-find-char #\,
-                                                                           flags
-                                                                           0)
-                                               (rontolisp::%java-grouped text)
-                                               text)) width left zero)))
-                 (t (rontolisp::%java-exact-radix digits conversion flags width
-                                                  left zero))))
-          ((or (char= conversion #\f) (char= conversion #\e)
-               (char= conversion #\E))
+                  (rontolisp::%java-format-flagged
+                   (%decimal-piece (aref exact 0)) flags width))
+                 (t (rontolisp::%java-exact-radix (aref exact 0) conversion
+                                                  flags width))))
+          ((rontolisp::%java-find-char conversion "feE" 0)
            (if (null scale)
                (rontolisp::%java-format-refused conversion
                                                 "java.math.BigInteger")
-               (let ((text
-                      (if (char= conversion #\f)
-                          (rontolisp::%java-fixed-text (< digits 0)
-                           (rontolisp::%java-rounded-digits (abs digits) scale
-                                                            places) flags
-                           places)
-                          (rontolisp::%java-exact-scientific digits scale flags
-                                                             places))))
-                 (rontolisp::%java-pad
-                  (if (char= conversion #\E) (%string-upcase-piece text) text)
-                  width left zero))))
-          ((or (char= conversion #\c) (char= conversion #\C)
-               (char= conversion #\a) (char= conversion #\A))
+               (rontolisp::%java-format-real (if (char= conversion #\f)
+                                                 (rontolisp::%java-exact-fixed
+                                                  exact places)
+                                                 (rontolisp::%java-exact-scientific
+                                                  exact places)) conversion
+                                             flags width places)))
+          ((rontolisp::%java-find-char conversion "cCaA" 0)
            (rontolisp::%java-format-refused conversion
             (if scale "java.math.BigDecimal" "java.math.BigInteger")))
           (t nil))))
 
-;; %g and %G of a number written by its own digits, as %java-format-exact: %f's form
-;; where the number rounded to PRECISION significant digits is from 10^-4 up to
-;; 10^PRECISION, %e's otherwise -- a zero's too, but that of the scale 0. A BigInteger is
-;; refused.
+;; %g and %G of a number written by its own digits, as %java-format-exact. A BigInteger
+;; is refused.
 (defun rontolisp::%java-format-exact-general (code flags width precision exact)
   (if (null (aref exact 1))
-      (rontolisp::%java-format-refused (code-char code) "java.math.BigInteger")
-      (let ((text
-             (rontolisp::%java-exact-general (aref exact 0) (aref exact 1) flags
-                                             precision)))
-        (rontolisp::%java-pad (if (= code 71) (%string-upcase-piece text) text)
-                              width (rontolisp::%java-find-char #\- flags 0)
-                              (rontolisp::%java-find-char #\0 flags 0)))))
-
-(defun rontolisp::%java-exact-general (digits scale flags precision)
+      (rontolisp::%java-format-refused (code-char code) "java.math.BigInteger"))
   (let ((places
-         (cond ((< precision 0) 5) ((= precision 0) 0) (t (- precision 1))))
-        (size (abs digits)))
-    (let ((exponent (- (- (length (%decimal-piece size)) 1) scale)))
-      (if (> (length
-              (car
-               (rontolisp::%java-rounded-digits size (+ scale exponent)
-                                                places))) 1)
-          (setq exponent (+ exponent 1)))
-      ;; a zero of no scale is the one zero %f's form writes
-      (if (and (or (/= digits 0) (null scale) (= scale 0)) (>= exponent -4)
-               (<= exponent places))
-          (rontolisp::%java-fixed-text (< digits 0)
-           (rontolisp::%java-rounded-digits size scale (- places exponent))
-           flags (- places exponent))
-          (rontolisp::%java-exact-scientific digits scale flags places)))))
-
-;; %e of DIGITS / 10^SCALE: the exponent is the place of its first digit, of a zero the
-;; place its scale gives it.
-(defun rontolisp::%java-exact-scientific (digits scale flags precision)
-  (let ((size (abs digits)))
-    (let ((exponent (- (- (length (%decimal-piece size)) 1) scale)))
-      (let ((parts
-             (rontolisp::%java-rounded-digits size (+ scale exponent)
-                                              precision)))
-        ;; rounding can carry into a second digit ahead of the point
-        (if (> (length (car parts)) 1)
-            (progn
-              (setq exponent (+ exponent 1))
-              (setq parts
-                    (rontolisp::%java-rounded-digits size (+ scale exponent)
-                                                     precision))))
-        (rontolisp::%java-scientific-text (< digits 0) parts exponent flags
-                                          precision)))))
+         (cond ((< precision 0) 5) ((= precision 0) 0) (t (- precision 1)))))
+    (rontolisp::%java-format-real (rontolisp::%java-exact-general exact places)
+                                  (code-char code) flags width 1)))
 
 ;; %x and %o of a whole number of any size: its sign, then its digits, where an int
 ;; and a long are written as the bits they are held in. The zeros that fill a width
 ;; stand between the prefix and the digits.
-(defun rontolisp::%java-exact-radix (n conversion flags width left zero)
+(defun rontolisp::%java-exact-radix (n conversion flags width)
   (let ((digits
          (rontolisp::%java-digits (abs n) (if (char= conversion #\o) 8 16)))
         (prefix
          (cond ((not (rontolisp::%java-find-char #\# flags 0)) "")
                ((char= conversion #\o) "0")
-               (t "0x"))))
-    (if (and zero (not left))
+               (t "0x")))
+        (left (rontolisp::%java-find-char #\- flags 0)))
+    (if (and (rontolisp::%java-find-char #\0 flags 0) (not left))
         (let ((missing
                (- width
                   (length
-                   (rontolisp::%java-format-sign (< n 0) flags
+                   (rontolisp::%java-exact-signed (< n 0) flags
                     (%string-concat prefix digits))))))
-          (if (> missing 0)
-              (setq digits
-               (%string-concat (rontolisp::%java-repeat "0" missing) digits)))))
+          (setq digits
+           (rontolisp::%java-pad digits (+ (length digits) missing) nil "0"))))
     (let ((text
-           (rontolisp::%java-format-sign (< n 0) flags
-                                         (%string-concat prefix digits))))
-      (rontolisp::%java-pad
-       (if (char= conversion #\X) (%string-upcase-piece text) text) width left
-       nil))))
+           (rontolisp::%java-exact-signed (< n 0) flags
+                                          (%string-concat prefix digits))))
+      (rontolisp::%java-pad (rontolisp::%java-cased text conversion) width left
+                            " "))))
+
+;; The sign's text the FLAGS ask for, and the digits.
+(defun rontolisp::%java-exact-signed (negative flags digits)
+  (cond
+   ((and negative (rontolisp::%java-find-char #\( flags 0))
+    (%string-concat (%string-concat "(" digits) ")"))
+   (negative (%string-concat "-" digits))
+   ((rontolisp::%java-find-char #\+ flags 0) (%string-concat "+" digits))
+   ((rontolisp::%java-find-char #\Space flags 0) (%string-concat " " digits))
+   (t digits)))
 
 ;; The class a conversion names for an argument it does not take.
 (defun rontolisp::%java-format-mismatch (conversion argument)
@@ -3240,141 +3310,12 @@ Caused by: " (%substring line 27 (length line)))
         ((characterp x) "java.lang.Character")
         (t "an object")))
 
-;; The text of a null argument: null, cut to PRECISION characters, in capitals under an
-;; uppercase conversion.
-(defun rontolisp::%java-format-null (conversion width precision left)
-  (rontolisp::%java-pad (if (and precision (< precision 4))
-                            (%substring
-                             (if (upper-case-p conversion) "NULL" "null") 0
-                             precision)
-                            (if (upper-case-p conversion) "NULL" "null")) width
-                        left nil))
-
-;; %f, %e and %E of a format: the text of ARGUMENT, or nil for any other conversion. A
-;; format's TO-MORE, or a part of it, where a control of the program can name one of the
-;; three, so that a program formatting no double holds none of a double's digits.
-(defun rontolisp::%java-format-float
-    (code suffix flags index width precision argument out)
-  (let ((conversion (code-char code)))
-    (cond ((not (rontolisp::%java-find-char conversion "feE" 0)) nil)
-          ((null argument)
-           (rontolisp::%java-format-null conversion width
-            (if (< precision 0) nil precision)
-            (rontolisp::%java-find-char #\- flags 0)))
-          (t
-           (let ((d
-                  (cond ((floatp argument) argument)
-                   ((rontolisp::%java-float-p argument) (car argument))
-                   (t (rontolisp::%java-format-mismatch conversion argument))))
-                 (digits (if (< precision 0) 6 precision)))
-             (rontolisp::%java-pad (cond ((char= conversion #\f)
-                                          (rontolisp::%java-format-fixed d flags
-                                           digits))
-                                         ((char= conversion #\E)
-                                          (%string-upcase-piece
-                                           (rontolisp::%java-format-scientific d
-                                            flags digits)))
-                                         (t (rontolisp::%java-format-scientific
-                                             d flags digits))) width
-                                   (rontolisp::%java-find-char #\- flags 0)
-                                   (and (rontolisp::%java-find-char #\0 flags 0)
-                                    (= d d)
-                                    (not (rontolisp::%java-infinite-p d)))))))))
-
-;; One conversion of a format the run time writes itself over its argument: every one
-;; but a double's (%java-format-float).
-(defun rontolisp::%java-format-one
-    (conversion flags width precision argument to-string)
-  (let ((left (rontolisp::%java-find-char #\- flags 0))
-        (zero (rontolisp::%java-find-char #\0 flags 0)))
-    (cond ((or (char= conversion #\s) (char= conversion #\S))
-           (let ((text
-                  (if (null argument) "null" (funcall to-string argument))))
-             (if (and precision (< precision (length text)))
-                 (setq text (%substring text 0 precision)))
-             (rontolisp::%java-pad
-              (if (char= conversion #\S) (%string-upcase-piece text) text) width
-              left nil)))
-          ((or (char= conversion #\b) (char= conversion #\B))
-           (let ((text
-                  (if (or (null argument) (eq argument :false))
-                      "false"
-                      "true")))
-             (if (and precision (< precision (length text)))
-                 (setq text (%substring text 0 precision)))
-             (rontolisp::%java-pad
-              (if (char= conversion #\B) (%string-upcase-piece text) text) width
-              left nil)))
-          ((not (rontolisp::%java-find-char conversion "dxXocC" 0))
-           (rontolisp::%java-raise "java.util.UnknownFormatConversionException"
-                                   (%string-concat (%string-concat
-                                                    "Conversion = '"
-                                                    (%normalize-string
-                                                     (%string conversion)))
-                                                   "'")))
-          ((null argument)
-           (rontolisp::%java-format-null conversion width precision left))
-          ((char= conversion #\d)
-           (let ((n
-                  (cond ((integerp argument) argument)
-                   ((and (consp argument) (integerp (car argument)))
-                    (car argument))
-                   (t (rontolisp::%java-format-mismatch conversion argument)))))
-             (let ((digits (%decimal-piece (abs n))))
-               (rontolisp::%java-pad (rontolisp::%java-format-sign (< n 0) flags
-                                      (if (rontolisp::%java-find-char #\, flags
-                                                                      0)
-                                          (rontolisp::%java-grouped digits)
-                                          digits)) width left zero))))
-          ((or (char= conversion #\x) (char= conversion #\X)
-               (char= conversion #\o))
-           (let ((n
-                  (cond ((integerp argument) (logand argument 4294967295))
-                   ((and (consp argument) (integerp (car argument)))
-                    (logand (car argument)
-                            (cond ((eq (cdr argument) :byte) 255)
-                                  ((eq (cdr argument) :short) 65535)
-                                  (t 18446744073709551615))))
-                   (t (rontolisp::%java-format-mismatch conversion argument)))))
-             (let ((digits
-                    (rontolisp::%java-digits n
-                                             (if (char= conversion #\o) 8 16))))
-               (if (rontolisp::%java-find-char #\# flags 0)
-                   (setq digits
-                         (if (char= conversion #\o)
-                             (%string-concat "0" digits)
-                             ;; the zeros of a width stand after the 0x
-                             (%string-concat "0x"
-                                             (if zero
-                                                 (rontolisp::%java-pad digits
-                                                  (- width 2) nil t)
-                                                 digits)))))
-               (rontolisp::%java-pad
-                (if (char= conversion #\X) (%string-upcase-piece digits) digits)
-                width left zero))))
-          (t
-           (let ((text
-                  (cond
-                   ((characterp argument)
-                    (%normalize-string (%string argument)))
-                   ((integerp argument)
-                    (rontolisp::%java-format-code-point argument))
-                   ((and (consp argument)
-                     (or (eq (cdr argument) :byte) (eq (cdr argument) :short)))
-                    (rontolisp::%java-format-code-point (car argument)))
-                   (t (rontolisp::%java-format-mismatch conversion argument)))))
-             (rontolisp::%java-pad
-              (if (char= conversion #\C) (%string-upcase-piece text) text) width
-              left nil))))))
-
 ;; %c of an int, a byte or a short: the character of the code point, a number that is
 ;; none refused as a JDK refuses it.
 (defun rontolisp::%java-format-code-point (code)
   (if (or (< code 0) (> code 1114111))
       (rontolisp::%java-raise "java.util.IllegalFormatCodePointException"
-                              (%string-concat "Code point = 0x"
-                                              (rontolisp::%java-digits
-                                               (logand code 4294967295) 16)))
+       (%string-concat "Code point = 0x" (rontolisp::%java-hex code)))
       (rontolisp::%java-char-string code)))
 
 ;; Appends TEXT from START to END, or all of it where END is nil, to OUT: a builder, or,
@@ -3460,21 +3401,9 @@ Caused by: " (%substring line 27 (length line)))
                               (+ (* precision 10)
                                (rontolisp::%java-ascii-digit (char control j))))
                         (setq j (+ j 1)))))
-                (if (>= j n)
-                    (rontolisp::%java-raise
-                     "java.util.UnknownFormatConversionException"
-                     "Conversion = '%'"))
                 (let ((conversion (char control j)))
                   (if (or (char= conversion #\t) (char= conversion #\T))
                       (progn
-                        (if (>= (+ j 1) n)
-                            (rontolisp::%java-raise
-                             "java.util.UnknownFormatConversionException"
-                             (%string-concat (%string-concat "Conversion = '"
-                                                             (%normalize-string
-                                                              (string
-                                                               conversion)))
-                                             "'")))
                         (setq j (+ j 1))
                         (setq suffix (char control j))))
                   (cond ((char= conversion #\n)
@@ -3483,7 +3412,7 @@ Caused by: " (%substring line 27 (length line)))
                         ((char= conversion #\%)
                          (rontolisp::%java-format-put out appender
                           (rontolisp::%java-pad "%" width
-                           (rontolisp::%java-find-char #\- flags 0) nil) 0 nil))
+                           (rontolisp::%java-find-char #\- flags 0) " ") 0 nil))
                         (t
                          (let ((at
                                 (cond (index index)

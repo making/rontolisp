@@ -1,5 +1,7 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.Locale;
+
 /**
  * The one definition of what the internal {@code %fixed-decimal} built-in renders: a
  * fixed-point decimal string, sign included, built straight out of a {@code double}.
@@ -37,6 +39,8 @@ package am.ik.rontolisp.compiler;
  *
  * @see am.ik.rontolisp.LispNames#FIXED_DECIMAL
  * @see am.ik.rontolisp.LispNames#SHORTEST_DECIMAL
+ * @see am.ik.rontolisp.LispNames#SHORTEST_SCIENTIFIC
+ * @see am.ik.rontolisp.LispNames#SHORTEST_GENERAL
  */
 public final class FixedDecimal {
 
@@ -121,6 +125,36 @@ public final class FixedDecimal {
 			.setScale(places, java.math.RoundingMode.HALF_UP)
 			.toPlainString();
 		return Double.doubleToRawLongBits(value) < 0 ? "-".concat(digits) : digits;
+	}
+
+	/**
+	 * Renders {@code value} as one digit, a point, {@code places} digits and an exponent
+	 * of two digits at least, out of the digits {@link #shortest} rounds and by its rule:
+	 * the {@code %shortest-scientific} built-in, a {@link java.util.Formatter}'s
+	 * {@code %e}. No places leave no point, and what is no number of digits is its name.
+	 * The JVM backend asks the same formatter; {@code _shortest_dec} on WASM rounds and
+	 * writes it.
+	 * @param value the number to render
+	 * @param places the digits behind the point, not negative
+	 * @return the rendered text, without the storage quotes the compile backends frame a
+	 * string with
+	 */
+	public static String scientific(double value, int places) {
+		return String.format((Locale) null, "%." + places + "e", value);
+	}
+
+	/**
+	 * Renders {@code value} of {@code places} digits and one more: as {@link #shortest}
+	 * does where the number so rounded is a zero or from {@code 10^-4} up to
+	 * {@code 10^(places + 1)}, as {@link #scientific} does elsewhere. The
+	 * {@code %shortest-general} built-in, a {@link java.util.Formatter}'s {@code %g}.
+	 * @param value the number to render
+	 * @param places one less than the digits, not negative
+	 * @return the rendered text, without the storage quotes the compile backends frame a
+	 * string with
+	 */
+	public static String general(double value, int places) {
+		return String.format((Locale) null, "%." + (places + 1) + "g", value);
 	}
 
 	private static int clamp(int n) {

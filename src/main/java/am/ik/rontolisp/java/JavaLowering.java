@@ -402,9 +402,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			FORMAT_CODE_POINT);
 
 	/**
-	 * The run time's function of a double's conversions, {@code %f} and {@code %e}: a
-	 * format is handed it only where a control of the program can name one of them, so a
-	 * program formatting no double holds none of a double's digits.
+	 * The run time's function of a double's conversions, {@code %f}, {@code %e} and
+	 * {@code %g}: a format is handed it only where a control of the program can name one
+	 * of them, so a program formatting no double holds none of a double's digits.
 	 */
 	private static final LispSymbol FORMAT_FLOAT = JavaForms.runtime("format-float");
 
@@ -6886,7 +6886,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * constant controls does, or the library formats a control nothing named.
 	 */
 	private boolean formatsDoubles() {
-		return namesConversion('f') || namesConversion('e') || this.classes.unseenFormat;
+		return namesConversion('f') || namesConversion('e') || namesConversion('g') || this.classes.unseenFormat;
 	}
 
 	/**

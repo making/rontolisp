@@ -6587,17 +6587,16 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   call each; on the JVM a `position` is 2.8 KB of class). A program of two sites now calls
   one function of each ([position-runtime.md](position-runtime.md)). `java.lisp` tested a format's
   flags by `position` at 19 sites: they ask `%java-find-char` (one loop over a string),
-  which also finds the next specifier, an exponent's letter and a point; a double's
-  digits are read by `%java-whole`. `%string-search` is no replacement: it answers -1 for
+  which also finds the next specifier. `%string-search` is no replacement: it answers -1 for
   a miss and nil for "not decided" (the interpreter's answer to any bound). Over two whole
   strings it is decided everywhere, and every Java program holds it (`%java-text-at`, the
   reports').
 - **A double's conversions are a function of their own** (`%java-format-float`, the
   eight-argument protocol of a format's `to-more`): `JavaLowering.formatFunction` hands it
-  to a format where a control of the program names `%f` or `%e` (`namesFormat`; a computed
-  control names all), alone or after `Conversions.more`, whose answer for a number written
-  by its own digits comes first. `%java-format-one` knows no `f` or `e`: one that reaches
-  it is an unknown conversion, as `%g` in a program naming none. **A control the library
+  to a format where a control of the program names `%f`, `%e` or `%g` (`namesFormat`; a
+  computed control names all), alone or after `Conversions.more`, whose answer for a number
+  written by its own digits comes first, and which names the class of what `%g` refuses.
+  `%java-format-one` knows none of the three. **A control the library
   hands on that no call of the program names keeps the function**
   (`JavaClasses.unseenFormat`: a computed control formatted in a reached method that is no
   member of `FORMAT_CONTROLS`): a library on the source path may format what it is given.
@@ -6707,16 +6706,29 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
 ## A format of a constant control is its pieces (2026-12-30)
 
 **Invariant: a call whose control is a constant the static types of its arguments decide writes
-what `%java-format` would, without it.** `JavaFormatPieces`: `%s` and `%S` with no precision, `%d`
-`%x` of a whole number, `%f`, `%c`, `%b` of its own type and the boxes of these, with a width,
-`-`, `0`, `,`, an index and `<`, `%n`, `%%`. A control with one part outside that, a value the walk
-refuses or a locale the program makes (`foreignLocales`) goes to the walk whole.
+what `%java-format` would, without it.** `JavaFormatPieces`: `%s`, `%b` and `%h` of anything, `%d`
+`%x` `%o` of a whole number or a `BigInteger`, `%f` `%e` `%g` of a floating number or a `BigDecimal`,
+`%c` of a `char`, the boxes of these, with every flag, width, precision and index a JDK takes, `%n`,
+`%%`. A control with one part outside that (`%a`, `%t`, `%c` of an `int`, a `Number` under `%d`, a
+`Formattable`'s `%s`), a value the walk refuses or a locale the program makes (`foreignLocales`) goes
+to the walk whole.
 
-- **One rule written twice** (the pieces and `%java-format-one` / `%java-format-float`), both held
-  to a JDK by java-spec's `format-renders-the-conversions-programs-write`: `pieces()` writes each
-  conversion by a constant control, and the walk writes the same controls computed.
-- `%.nf` is `(%shortest-decimal value places)`, a primitive of every backend
-  ([format.md](format.md)).
+- **The pieces and the walk share a flag's function over the number's text** (`%java-grouped-text`,
+  `-signed-text`, `-parenthesized`, `-pointed`, `-zero-pad`, `-cut`, `-pad`): what differs is who asks
+  for it, the lowering or `%java-format-flagged`. Both are held to a JDK by java-spec's
+  `format-renders-the-conversions-programs-write`: `pieces()` writes each conversion by a constant
+  control, and the walk writes the same controls computed. Beside it a grid of every flag, width and
+  precision over each type (35 programs, JDK 25) was run on the interpreter, the JVM and wasm, pieces
+  and walk: the one difference is the width of a character outside the first plane, a JDK's two units.
+- `%.nf`, `%.ne` and `%.ng` are `(%shortest-decimal value places)`, `%shortest-scientific` and
+  `%shortest-general`, primitives of every backend ([format.md](format.md)); a `BigDecimal`'s are
+  `%java-exact-fixed`, `-scientific` and `-general` of its digits (`Conversions.fixed` ..).
+- `%x` and `%o`, `toHexString`, `toOctalString`, `toBinaryString` and an identity hash are
+  `%java-bit-digits`: the arithmetic of a long, where `%print-in-base` with `string-downcase` was
+  8.9 KB of a program (`Integer.toHexString` printed 13,209 -> 4,293 B at `size`).
+- **What brings the code of whole numbers of any size into such a function** at `size` (0.8 to 1.1
+  KB): a sum of declared `(signed-byte 32)` locals outside `(%mask-signed-field 32 ..)`, `(ash n k)`,
+  `(logand local 1)`; `make-string` brings a character vector's (1 KB), a `%substring` `subseq` (0.5).
 - `printf` writes each text on its own, the last with the line's end, only where nothing can
   write between two (`threaded()`: the program reaches no thread) and no pair of halves may be cut
   (`halvesPairs()`); else it joins them. Every argument is evaluated before the first write
@@ -6731,6 +6743,12 @@ refuses or a locale the program makes (`foreignLocales`) goes to the walk whole.
   24,159 -> 2,728 / 2,028, at `size` 37,105 / 21,690 -> 2,711 / 2,050; `String.format("%d items",
   n)` printed 61,429 / 27,099 -> 4,757 / 2,610; `%-8s|%5d|%.2f%n` 66,639 / 28,638 -> 10,146 /
   5,857. A control outside it, at `size`: `%+d` 41,138 B, `%e` 42,781, `printf(args[0])` 48,992.
+- With every conversion a type decides (2026-12-30, raw at `size`, one `String.format` printed):
+  `%+d` 28,282 -> 4,601, `%#x` 28,283 -> 4,282, `%o` 28,276 -> 4,293, `%x` 12,784 -> 4,293, `%h` of a
+  `String` 37,748 -> 5,594, `%.3s` 28,331 -> 5,298, `%e` 37,291 -> 4,170, `%g` 38,350 -> 4,192, `%+.2f`
+  37,282 -> 4,939, `%d` of a `BigInteger` 37,854 -> 7,130, `%.2f` of a `BigDecimal` 47,776 -> 38,522, six
+  of them 36,363 -> 5,626. The walk itself: `%d` of a `Number` 28,299 -> 25,717, `printf(args[0])`
+  45,658 -> 41,466.
 - A width is filled from `make-string`, not by `String.repeat`, whose refusal of a negative count
   brings its class and a builder (`printf("%5d%n", n)` 13,014 -> 7,635 B, at `size` 9,770 ->
   6,025).
@@ -6993,7 +7011,7 @@ bad index `Array index out of range: i`; `listIterator` unchanged (`Index: 4`).
 ## java.util.Formatter and the conversions a format lacked (2026-11-21, k85)
 
 **Invariant: every conversion of a format is written and refused as a JDK 25 writes and refuses
-it -- `%java-format` writes `%s %d %x %o %c %b %n %%`, `%java-format-float` `%f %e` (k95: "What
+it -- `%java-format` writes `%s %d %x %o %c %b %n %%`, `%java-format-float` `%f %e %g` (k95: "What
 k82 left"), one Java method of the library (`java.util.Conversions.more`) the rest -- and a
 program holds a branch of that method only where a control of its own can name the conversion
 and it makes what the branch reads.** Written from the API documentation; what it leaves open

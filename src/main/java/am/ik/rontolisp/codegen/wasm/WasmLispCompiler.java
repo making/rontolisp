@@ -2126,7 +2126,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int FUNC_FIXED_DEC = FUNC_UB_READ + 1;
 
 	// _shortest_dec (f64, i32 places) -> (ref null eq): the
-	// %shortest-decimal primitive, the same builder's.
+	// %shortest-decimal primitive and its two siblings of an exponent, the same
+	// builder's.
 	static final int FUNC_SHORTEST_DEC = FUNC_FIXED_DEC + 1;
 
 	// _as_f64 ((ref null eq) value) -> f64: the shared numeric-to-f64 coercion ladder
@@ -4579,6 +4580,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (.kb/time-environment-builtins.md).
 		boolean usesHostEnviron = !this.component && programUsesSymbol(program, LispNames.HOST_ENVIRON);
 		boolean usesShortestDecimal = programUsesSymbol(program, LispNames.SHORTEST_DECIMAL);
+		boolean usesShortestScientific = programUsesSymbol(program, LispNames.SHORTEST_SCIENTIFIC);
+		boolean usesShortestGeneral = programUsesSymbol(program, LispNames.SHORTEST_GENERAL);
 		// The bulk character read behind read-sequence: emitted for real only where a
 		// read-sequence exists to call it. Over-emitting costs bytes and under-emitting
 		// costs speed, so neither direction can be wrong about behavior.
@@ -10921,9 +10924,11 @@ public final class WasmLispCompiler implements LispCompiler {
 				// %fixed-decimal runtime helper body (FUNC_FIXED_DEC)
 				code.addFunction(WasmFixedDecimalRuntimeBuilder.build());
 				// %shortest-decimal runtime helper body (FUNC_SHORTEST_DEC), only where
-				// the program names it: Java's formats do
-				code.addFunction(
-						usesShortestDecimal ? WasmFixedDecimalRuntimeBuilder.buildShortest() : UNREACHABLE_BODY);
+				// the program names it or one of its two siblings: Java's formats do
+				code.addFunction(usesShortestDecimal || usesShortestScientific || usesShortestGeneral
+						? WasmFixedDecimalRuntimeBuilder.buildShortest(usesShortestDecimal, usesShortestScientific,
+								usesShortestGeneral)
+						: UNREACHABLE_BODY);
 				// shared numeric-to-f64 coercion body (FUNC_AS_F64)
 				code.addFunction(WasmEmitHelper.buildAsF64Body());
 				// shared general-array element access bodies (FUNC_ARR_GET/FUNC_ARR_SET)

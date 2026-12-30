@@ -3,6 +3,8 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.util;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -15,8 +17,8 @@ import rontolisp.internal.Dates;
 import rontolisp.internal.Exact;
 import rontolisp.internal.Locales;
 
-// The conversions of a format the run time does not write itself (%s %d %x %o %f %e %c
-// %b are its own): %h, %g, %a, %t, a Formattable's %s and a BigInteger's or a
+// The conversions of a format the run time does not write itself (%s %d %x %o %f %e %g
+// %c %b are its own): %h, %a, %t, a Formattable's %s and a BigInteger's or a
 // BigDecimal's own digits. Each is a branch behind a question the lowering answers while
 // it lowers this class (JavaIntrinsics): whether a control of the program can name the
 // conversion, whether the program makes a class the branch reads. A program holds the
@@ -75,15 +77,40 @@ final class Conversions {
     private static native String exactGeneral0(int conversion, String flags, int width, int precision,
             Object[] digits);
 
+    /** The run time's %f of a number by its own digits, before its flags. */
+    private static native String fixed0(Object[] digits, int places);
+
+    /** The run time's %e of one. */
+    private static native String scientific0(Object[] digits, int places);
+
+    /** The run time's %g of one, of so many digits and one more. */
+    private static native String general0(Object[] digits, int places);
+
+    // What a format of a constant control calls where the type of an argument decides the
+    // conversion (JavaFormatPieces): the text of the number before the conversion's flags.
+
+    static String fixed(BigDecimal value, int places) {
+        return fixed0(value.digits(), places);
+    }
+
+    static String scientific(BigDecimal value, int places) {
+        return scientific0(value.digits(), places);
+    }
+
+    static String general(BigDecimal value, int places) {
+        return general0(value.digits(), places);
+    }
+
+    static String whole(BigInteger value, int radix) {
+        return value.toString(radix);
+    }
+
     /**
      * Raises an exception of the format's as the run time raises its own: a refusal is
      * no object of the program's until a catch takes it, so a program that formats
      * holds no code throwing one (JavaLowering.RAISED).
      */
     private static native void refuse(String exception, String message);
-
-    /** The run time's %g of a double, padded. */
-    private static native String general0(double d, String flags, int width, int precision);
 
     /**
      * A conversion of the run time's format: its letter, the letter after a t or T (0
@@ -113,15 +140,14 @@ final class Conversions {
                 return text;
             }
         }
+        // a double's digits are the run time's, the class of what is none is named here
+        if (generals() && kind == 'g' && argument != null && !(argument instanceof Double)
+                && !(argument instanceof Float)) {
+            mismatched(kind, argument);
+        }
         if (hashes() && kind == 'h') {
             String text = argument == null ? "null" : Integer.toHexString(argument.hashCode());
             return pad(cased(cut(text, precision), c), width, flags);
-        }
-        if (generals() && kind == 'g') {
-            if (argument == null) {
-                return pad(cased(cut("null", precision), c), width, flags);
-            }
-            return cased(general0(real(argument, c), flags, width, precision), c);
         }
         if (hexes() && kind == 'a') {
             if (argument == null) {
@@ -230,7 +256,7 @@ final class Conversions {
         return flags.indexOf('-') >= 0 ? text + fill : fill + text;
     }
 
-    /** The double a %g or %a writes of its argument. */
+    /** The double a %a writes of its argument. */
     private static double real(Object argument, char conversion) {
         if (argument instanceof Double d) {
             return d;
