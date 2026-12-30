@@ -381,12 +381,14 @@ has room for: a `Scanner` of a `File` whose bytes stop being text past its first
 characters gives the tokens before another read than a JDK's does.
 
 **A format refuses what a JDK refuses, a few in other words.** It reads the whole control
-before it writes anything, as a JDK does. Two things differ where the compiler does not
-write the format conversion by conversion, which it does for a constant control or a choice
-between constants: an `IllegalFormatConversionException` names an object of a class of the
-program, an array and a lambda as `an object`, where a JDK names the class; and a print of a
-format (`printf` and `format` of a `PrintStream` or a `PrintWriter`) refused at an argument
-has written nothing, where a JDK has written the text before that argument. A `Formatter`
+before it writes anything, as a JDK does. The compiler writes a format conversion by
+conversion where its control is a constant, a choice between constants, or constants joined
+to `int`s (`"%" + width + "d"`). Of any other an `IllegalFormatConversionException` names an
+object of a class of the program, an array and a lambda as `an object`, where a JDK names the
+class. A print of a format (`printf` and `format` of a `PrintStream` or a `PrintWriter`)
+refused at an argument has written nothing, where a JDK has written the text before that
+argument; `System.out.printf` and `System.err.printf` have written it where the compiler
+writes the format conversion by conversion. A `Formatter`
 has appended that text, as a JDK's has. A format written conversion by conversion names the
 class of an argument declared of a `final` class and `an object` for another. The
 `getArgumentClass()` of the exception a format raises is `null`. The
