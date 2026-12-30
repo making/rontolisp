@@ -3548,7 +3548,10 @@ rest, and a program with `path_open` keeps the WIDE one and therefore stderr. *T
 list being complete* (`.kb/standard-output-redirect.md`), and **a producer the compiler INJECTS
 cannot join a scan of the user's text** -- the EH-mode landing pad (`WasmUncaughtReportCompiler`)
 contributes its own emission fact (`emittedFor(ehMode)`, OR-ed into `reachesStandardError`), or
-`--component --optimize` prunes the interface out from under the uncaught-condition report. Pinned
+`--component --optimize` prunes the interface out from under the uncaught-condition report. The pad
+counts only while the finished core still has a tag section (`WasmSections.hasTags`): no throw
+reaches a module without one, and the shaker has dropped its handlers by then. A Java `main` that
+throws nothing imported the interface for it until 2026-12-30 (hello_world 1,299 -> 1,137 B). Pinned
 by `anOptimizedComponentWithAnUncaughtReportLandingPadKeepsTheStderrSurface`,
 `anOptimizedComponentStillReportsAnUncaughtConditionOfItsEntryAndOfAnExport`.
 **The shared `cabi_realloc`, 142 B**, is kept only when a canonical option references it

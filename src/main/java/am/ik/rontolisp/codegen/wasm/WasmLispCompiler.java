@@ -11597,15 +11597,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			// variable, by warn's report, by the _start seed the variable's own binding
 			// installs, and by the entry function's uncaught-condition landing pad (all
 			// go through StreamDesignators.STANDARD_ERROR_HANDLE) -- so naming the two
-			// source spellings covers the first three, and the fourth ANSWERS FOR
-			// ITSELF: it is injected by the compiler, its text is never in the program,
-			// and it contributes the same uncaughtReportPad the emission is gated on
-			// rather than a scan that would have to remember it exists. --dynamic makes
-			// every symbol reachable at run time, which no source scan can bound, so it
-			// keeps the wider surface.
+			// source spellings covers the first three. The fourth is injected by the
+			// compiler and its text is never in the program, but it catches by the tag:
+			// a shaken module that has none has no pad left, which is every program
+			// nothing is thrown in. --dynamic makes every symbol reachable at run time,
+			// which no source scan can bound, so it keeps the wider surface.
 			WasmComponentBuilder.Narrowing narrowing = new WasmComponentBuilder.Narrowing(
 					this.optimize.eliminatesDeadCode(),
-					this.dynamic || uncaughtReportPad || programUsesSymbol(program, LispNames.ERROR_OUTPUT_VAR)
+					this.dynamic || uncaughtReportPad && am.ik.wasm.WasmSections.hasTags(coreModule)
+							|| programUsesSymbol(program, LispNames.ERROR_OUTPUT_VAR)
 							|| programUsesSymbol(program, LispNames.WARN)
 							|| programUsesSymbol(program, LispNames.WARN_INTERNAL),
 					this.dynamic || programUsesSymbol(program, LispNames.FILE_STAT_INTERNAL));

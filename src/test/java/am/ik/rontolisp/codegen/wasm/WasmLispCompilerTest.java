@@ -155,6 +155,9 @@ class WasmLispCompilerTest {
 		// still drops the surface at both levels.
 		assertThat(componentImportNames(compileComponent("(print 1)", OptimizeLevel.SIZE)))
 			.doesNotContain("wasi:cli/stderr@0.3.0");
+		// ...one the shake took it from too: EH mode, with nothing left that throws
+		assertThat(componentImportNames(compileComponent("(handler-case (print 1) (error (e) (print e)))")))
+			.doesNotContain("wasi:cli/stderr@0.3.0");
 	}
 
 	@Test
