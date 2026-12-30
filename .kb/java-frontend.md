@@ -6764,6 +6764,10 @@ to the walk whole.
   `printf(args[0])` 13,363, `printf("Hello " + args[0] + "%n")` 10,160, a computed control given
   an `int` or a `String` 21,925, a `double` 33,426 (its `%a` some 3 KB). The walk of a constant
   control a type does not decide: `%d` of a `Number` 28,299 -> 25,723.
+- Programs (raw at `size` but the first two, default): `examples/java/shop` 96,044 -> 88,043,
+  `http/Server.java` as a component 188,944 -> 178,855, `hello-servlet` 132,183 -> 130,322,
+  spring-di 1,025,610 -> 1,023,971. 200,000 formats of random doubles on wasm at the default
+  level, CPU: `%e` 7.3 -> 3.9 s, `%g` 13.5 -> 4.1 s.
 - A width is filled from `make-string`, not by `String.repeat`, whose refusal of a negative count
   brings its class and a builder (`printf("%5d%n", n)` 13,014 -> 7,635 B, at `size` 9,770 ->
   6,025).
