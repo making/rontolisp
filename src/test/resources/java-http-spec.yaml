@@ -182,6 +182,8 @@ programs:
               refused("client", () -> CLIENT.send(null, HttpResponse.BodyHandlers.ofString()));
               refused("client", () -> CLIENT.send(to("/hello").build(), null));
               refused("client", () -> HttpClient.newBuilder().followRedirects(null));
+              refused("client", () -> HttpClient.newBuilder().sslContext(null));
+              refused("client", () -> HttpClient.newBuilder().sslParameters(null));
               Map<String, List<String>> twice = new HashMap<>();
               twice.put("a", List.of("1"));
               twice.put("A", List.of("2"));
@@ -493,6 +495,8 @@ programs:
       method: java.lang.IllegalArgumentException: method CONNECT is not supported
       method: java.lang.NullPointerException
       range: java.lang.IndexOutOfBoundsException: Range [3, 3 + 3) out of bounds for length 5
+      client: java.lang.NullPointerException
+      client: java.lang.NullPointerException
       client: java.lang.NullPointerException
       client: java.lang.NullPointerException
       client: java.lang.NullPointerException
@@ -1202,6 +1206,19 @@ programs:
               catch (UnsupportedOperationException e) {
                   System.out.println("refused where it is sent");
               }
+              javax.net.ssl.SSLParameters tls = new javax.net.ssl.SSLParameters(null, new String[] { "TLSv1.3" });
+              try {
+                  HttpClient.newBuilder().sslParameters(tls);
+              }
+              catch (UnsupportedOperationException e) {
+                  System.out.println(tls.getCipherSuites() + " " + tls.getProtocols()[0] + " " + e.getMessage());
+              }
+              try {
+                  javax.net.ssl.SSLContext.getInstance("TLS");
+              }
+              catch (java.security.NoSuchAlgorithmException e) {
+                  System.out.println(e.getMessage());
+              }
               // a reply's version is not told: HTTP_1_1 whatever the transport spoke
               System.out.println(CLIENT.send(to("/hello").build(), text).version());
           }
@@ -1215,4 +1232,6 @@ programs:
       the timeout of an HttpRequest of a program's own class is not supported by the experimental Java subset: HttpRequest.Builder makes the requests a client times
       a BodySubscriber of a program's own class is not supported by the experimental Java subset: HttpResponse.BodySubscribers makes the ones a client reads
       refused where it is sent
+      null TLSv1.3 the SSLParameters of an HttpClient are not supported by the experimental Java subset yet: the TLS of a connection is the host's
+      an SSLContext is not supported by the experimental Java subset yet: the TLS of a connection is the host's
       HTTP_1_1

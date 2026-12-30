@@ -805,6 +805,16 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return getDeclaringClass() != null;
     }
 
+    // the method whose code declares a local or an anonymous class, which the subset does
+    // not know; none of any other class
+    public Method getEnclosingMethod() {
+        if (canonical != null && canonical.isEmpty() && !isSynthetic()) {
+            throw new UnsupportedOperationException("getEnclosingMethod() of " + name
+                    + ", a local or an anonymous class, is not supported by the experimental Java subset yet");
+        }
+        return null;
+    }
+
     private static native Object enclosing0(Class<?> type);
 
     // the member classes the class declares -- not its local or anonymous ones --, a new

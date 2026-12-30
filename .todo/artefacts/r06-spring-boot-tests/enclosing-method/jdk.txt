@@ -1,0 +1,16 @@
+Enclosing null
+Enclosing$Member null
+Enclosing$Held null
+Enclosing$Mode null
+int null
+[I null
+[LEnclosing$Member; null
+java.lang.Runnable null
+java.lang.String null
+Enclosing$$Lambda null
+Enclosing$Mode$1 null
+Enclosing$1 null
+Enclosing$1Local null
+Enclosing$2Local static java.lang.Object Enclosing.local()
+Enclosing$2 static java.lang.Object Enclosing.anonymous(int)
+Enclosing$1Row public static void Enclosing.main(java.lang.String[])

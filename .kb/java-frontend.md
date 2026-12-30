@@ -5336,9 +5336,11 @@ Pinned by `x/HttpTest.java` of the case above.
 
 **Invariant: the sources of a Spring Boot test pass under `rontolisp test` unchanged, in the way
 a native image runs them: `SpringExtension` is called as any extension, the context is the one
-Spring's AOT engine generated.** No code names Spring. The generated sources, resources and
-classes (Spring Boot's `process-test-aot`: `target/spring-aot/test`, `target/test-classes`) are on
-the source path.
+Spring's AOT engine generated.** No code names Spring but the plugin's `test` goal, which runs the
+engine (`SpringTestAot.java`, a `TestAotProcessor` over the test classes the goal selects) where
+Spring Boot's own `process-test-aot` is not in the build, and puts its sources, resources and
+classes on the source path, ahead of the program's sources (the generated bean definitions are in
+its packages). On the command line the user puts them there.
 
 - **Measured** (a `@SpringBootTest(webEnvironment = RANDOM_PORT)` with `RestTestClient`, Spring
   Boot 4.2.1, `servlet-httpserver` as the web server, this machine at load 15-30): the engine
@@ -5353,10 +5355,29 @@ the source path.
 
   A wasm run is mostly wasmtime's own compile of the module. 382 statements of the libraries
   throw where they run, none reached.
+- **The shapes, on the interpreter and in one component of six test classes and five contexts**
+  (2026-12-31): PASS `RANDOM_PORT` with `RestTestClient` and with `TestRestTemplate`, the mock
+  environment with `MockMvc` (`jsonPath`, `content().json(..)`) and with `RestTestClient`, `NONE`,
+  `@WebMvcTest`, `@TestBean`. `MockMvcTester` with the project's own AssertJ only
+  (`--assertj-from-source-path`, interpreter 1:31 against 1:25 without): Spring's assertion classes
+  extend and call what the library's part of AssertJ lacks (`AbstractMapAssert`,
+  `AbstractCollectionAssert`, `Failures`, `BasicErrorMessageFactory`, `usingElementComparator`), and
+  the refusal says so. Its bean is in every context with `MockMvc`, so the part has `AssertProvider`,
+  which a member class of it implements.
+- **Mockito is refused by name** wherever it is (`JavaClasses.isPlatform`, `instead`): its sources
+  compile, and every mock would fail where it makes its class. A name looked for by reflection is
+  not found, so Spring's listener resetting mocks does nothing, as on a class path without it.
 - **What the test's libraries needed of the JDK's library**: `Properties.load` storing through
   `put` (Spring's subclass overrides it), `ProxySelector`, `SourceVersion`, the types of
   `javax.xml.transform` a field or a signature names, a class literal of an absent class kept as
-  the cause of what its use throws.
+  the cause of what its use throws, `AtomicBoolean.getPlain`, `HttpClient.Builder.sslContext` (a
+  method reference naming it is evaluated though no context is ever given),
+  `Class.getEnclosingMethod` (Jackson asks it of a top-level record a body is read into: `null`;
+  of a local or an anonymous class, whose method the subset does not know, it is refused where it
+  runs).
+- **json-smart's writers override `<E extends T> void write(E, ..)` of `Writer<T>`**: such a
+  parameter's erasure is the one of the type the class gives `T` (`JavaLowering.erased`), in the
+  method implemented as in the call.
 
 ## Declarations and statements past the first slice (2026-11-17)
 

@@ -259,6 +259,34 @@ JUnit との違いは次のとおりです。ほかのエクステンション�
 1 行です。実行全体にわたって保持するもの (ルートのコンテキストのストアに入れたもの) を閉じられ
 なかったときは、その例外で実行が終わります。
 
+## Spring Boot のテスト
+
+Spring Boot アプリケーションのテストは、書かれたまま実行できます。Spring の TestContext
+フレームワークは、アプリケーションと同じく sources jar からコンパイルします。
+
+| テスト | |
+| --- | --- |
+| `@SpringBootTest(webEnvironment = RANDOM_PORT)` | `RestTestClient` (`@AutoConfigureRestTestClient`) か `TestRestTemplate` でサーバーにリクエストを送ります。WebAssembly ではプログラムの中で届けます ([上](#on-the-four-backends)) |
+| `@SpringBootTest` (モック環境) | `MockMvc` (`@AutoConfigureMockMvc`) と `RestTestClient` を使えます。`jsonPath` や `content().json(..)` による検証もできます |
+| `@SpringBootTest(webEnvironment = NONE)` | Bean を直接呼び出します |
+| `@WebMvcTest` | コントローラだけのコンテキストです。使えるものはモック環境と同じです |
+| `@TestBean` | コンテキストの Bean を、テストが作るものに置き換えます |
+| `MockMvcTester` | プロジェクト自身の AssertJ が必要です。`--assertj-from-source-path`、Maven プラグインでは `-Drontolisp.assertjFromSourcePath=true` を指定します |
+| `@MockitoBean`、`@Mock`、Mockito | 名前を挙げて拒否します。Mockito はテストの実行中にモックのクラスを作りますが、コンパイルしたプログラムではクラスを作れません。代わりに、テストで宣言したクラスを `@TestBean` でコンテキストに入れます |
+
+コンパイルしたプログラムは、クラスパスをスキャンできず、クラスも作れません。そのため
+コンテキストには、ネイティブイメージのテストと同じく、Spring の AOT エンジンがテストクラスから
+生成したものを使います。Maven プラグインの
+[`test`](../compiling/maven-plugin.md#junit-jupiter-tests-srctestjava) ゴールは、エンジンを自分で
+実行します。コマンドラインでは、`spring-boot-maven-plugin` の `process-test-aot` でエンジンを
+実行し、`target/test-classes` と生成されたソース (`target/spring-aot/test/sources`) をソースパスの
+先頭に置きます。
+
+[`examples/java/spring-boot-test`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-test)
+は、このようなテストを持つプロジェクトです。テストの実行では、Spring もアプリケーションと一緒に
+コンパイルします。インタプリタでは 1、2 分かかります。コンポーネントのコンパイルには約 6 分と
+10 GB のメモリが必要で、できたコンポーネントの実行は数秒です。
+
 ## AssertJ のうちあるもの
 
 `org.assertj.core.api.Assertions` には、下の表の種類の `assertThat`、`assertThatThrownBy`、
@@ -409,8 +437,8 @@ AssertJ との違いは次のとおりです。
 ## ないもの
 
 JUnit のアノテーションのうちテストの実行が扱わないもの、扱うアノテーションの要素のうち読まない
-もの、AssertJ のクラスや検査のうちサブセットにないものは、ファイルをコンパイルするときに名前を
-挙げて拒否します。黙って飛ばすことはありません。
+もの、AssertJ のクラスや検査のうちサブセットにないもの、Mockito は、ファイルをコンパイルする
+ときに名前を挙げて拒否します。黙って飛ばすことはありません。
 
 ```console
 $ rontolisp test --java-source-dep org.junit.jupiter:junit-jupiter-api:6.0.3 \
