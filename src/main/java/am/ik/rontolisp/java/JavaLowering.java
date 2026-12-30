@@ -17459,7 +17459,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<Long> places = clause.size() == 2 ? kindPlaces(clause.get(0)) : List.of();
 			LispVal answer = clause.size() == 2 ? clause.get(1) : NIL;
 			boolean literal = answer instanceof LispInteger number && number.value() >= 0 && number.value() < 1 << 24
-					|| answer instanceof LispString
+					|| answer instanceof LispString text && text.value().indexOf('\n') < 0
 					|| answer instanceof LispSymbol object && texts.places.containsKey(object.name());
 			if (places.isEmpty() || !literal) {
 				break;
@@ -17601,20 +17601,37 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * A text of lines a place ({@code %java-text-line}): the count of digits a number is
-	 * written with, where each line ends among them in characters (code points, as the
-	 * run time counts them), then the lines.
+	 * The places of a group of a text of lines ({@link #linesText}), where size is
+	 * preferred and where speed is: a line is found behind the others of its group in
+	 * front of it.
 	 */
-	private static String linesText(List<String> lines) {
+	private static final int SMALL_TEXT_GROUP = 16;
+
+	private static final int FAST_TEXT_GROUP = 4;
+
+	/**
+	 * A text of lines a place ({@code %java-text-line}): a text of numbers, the places of
+	 * a group and where the lines of each group behind the first begin among the lines,
+	 * in characters (code points, as the run time counts them), then each line and a
+	 * newline, which no line holds.
+	 */
+	private String linesText(List<String> lines) {
+		int group = this.classes.wit.boundary.prefersSizeOverSpeed() ? SMALL_TEXT_GROUP : FAST_TEXT_GROUP;
+		List<Integer> numbers = new ArrayList<>(List.of(group));
 		StringBuilder joined = new StringBuilder();
-		List<Integer> ends = new ArrayList<>();
-		int end = 0;
-		for (String line : lines) {
-			joined.append(line);
-			end += line.codePointCount(0, line.length());
-			ends.add(end);
+		int at = 0;
+		for (int i = 0; i < lines.size(); i++) {
+			String line = lines.get(i);
+			if (line.indexOf('\n') >= 0) {
+				throw new IllegalStateException("a line of a text of lines holds a newline: " + line);
+			}
+			if (i > 0 && i % group == 0) {
+				numbers.add(at);
+			}
+			joined.append(line).append('\n');
+			at += line.codePointCount(0, line.length()) + 1;
 		}
-		return numbersText(ends) + joined;
+		return numbersText(numbers) + joined;
 	}
 
 	/**
@@ -19979,10 +19996,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol JDK_GENERICS = new LispSymbol("%jdk-generics");
 
 	/**
-	 * The text of the JDK's generic signatures ({@link #JDK_GENERICS}): the count of
-	 * digits an offset is written with, then where each place's line ends among the
-	 * lines, in digits of a base of 64 from {@code 0}, then the lines one after another,
-	 * so that a line is found by its place alone: skipping lines by their ends took 400
+	 * The text of the JDK's generic signatures ({@link #JDK_GENERICS}), a text of lines
+	 * ({@link #linesText}): skipping every line in front of the one asked took 400
 	 * microseconds a call on wasm.
 	 */
 	private void jdkGenericText(List<LispVal> inits, List<LispVal> forms) {

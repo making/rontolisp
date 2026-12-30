@@ -58,22 +58,19 @@ class JavaLoweringTest {
 
 	/**
 	 * A class's line of the text of the JDK's generic signatures, as the form setting it
-	 * prints: the count of digits an offset is written with, where each place's line
-	 * ends, in digits of a base of 64 from {@code 0}, then the lines.
+	 * prints: the count of digits a number is written with, the places of a group and
+	 * where the lines of each group behind the first begin, in digits of a base of 64
+	 * from {@code 0}, then each line and a newline.
 	 */
 	private static String jdkGenericLine(String form, List<String> placed, String type) {
 		String text = form.substring(form.indexOf('"') + 1, form.lastIndexOf('"')).replace("\\\\", "\\");
 		int width = text.charAt(0) - '0';
-		java.util.function.IntUnaryOperator ended = place -> {
-			int end = 0;
-			for (int at = 1 + place * width; at <= (place + 1) * width; at++) {
-				end = end * 64 + text.charAt(at) - '0';
-			}
-			return end;
-		};
-		int place = placed.indexOf(type);
-		int lines = 1 + placed.size() * width;
-		return text.substring(lines + (place == 0 ? 0 : ended.applyAsInt(place - 1)), lines + ended.applyAsInt(place));
+		int group = 0;
+		for (int at = 1; at <= width; at++) {
+			group = group * 64 + text.charAt(at) - '0';
+		}
+		int numbers = 1 + (placed.size() - 1) / group;
+		return text.substring(1 + numbers * width).split("\n", -1)[placed.indexOf(type)];
 	}
 
 	@Test
@@ -277,7 +274,8 @@ class JavaLoweringTest {
 						+ "(RONTOLISP::%JAVA-TEXT-LINE \"")
 					&& form.contains("(|java.lang.reflect.Constructor.lined(Class,String,Object)| |%o| |%line| "
 							+ "(LAMBDA NIL (|%class-constructor%placed%make| (ASH |%kind| -8))))")
-					&& form.contains("0|||40|||4") && !form.contains("|Main") && !form.contains("(EQL |%kind| "))
+					&& form.contains("0|||4\n0|||4\n0|||4\n") && !form.contains("|Main")
+					&& !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
 					&& form.endsWith("\"Main$C0\" \"C0\" \"Main.C0\" 1792 |Object%class| (VECTOR) NIL NIL NIL))"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "

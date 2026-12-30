@@ -2906,6 +2906,11 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   are 5.0 KB of wasm (`%java-array-read` 2.7 KB): a table of fewer arms is smaller as arms.
   java-spec with every such table a text (the threshold 1): the JDK's lines on the four
   backends.
+  **A text of lines has where each group of places begins, not where each line does** (2026-12-30,
+  `linesText`; `%java-text-line`, `Types.line`): 3 digits a place were what no compressor takes. A line is found
+  behind the newlines of its group in front of it, 16 places a group at the size levels and 4 elsewhere, by the
+  backend's own search (`%java-index-of-char`). spring-di at the size level
+  940,441 / 570,792 -> 937,038 / 567,263.
   **Rejected (2026-12-08): a text's words written each as one character** (U+0100 up, the
   word at its code less 255 of a text of the words; `%java-text-line`'s three tables over 1
   KB saved): the lines repeat names (`toString` 646 times among Spring's declared methods),
