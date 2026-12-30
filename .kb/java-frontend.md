@@ -1910,8 +1910,8 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   lookup naming a member by constants** (`String.class.getMethod("length")`) puts it in
   (`literalLookup`), as GraalVM's native image folds it. Any other use is refused where the
   program runs, the member still found with its types: `invoke of java.lang.String.isBlank() is
-  not supported by the experimental Java subset where the program uses it only by reflection`; a
-  member the library lacks `.. is not supported by the experimental Java subset yet`;
+  not supported by the experimental Java subset where the program uses it only by reflection`, of
+  a member the library lacks too, which the record does not tell from it (below);
   `Object.getClass()` always (it would carry every class's class object, k89).
 - **The representation (measured, m18)**: for the lookups by a name, ONE text of methods and one
   of fields (`%jdk-named-methods`, `%jdk-named-fields`), a line a class by its class object's place
@@ -1919,7 +1919,7 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   a class in `%class-method` and `%class-field` (an `eq` test of some 45 B of wasm, the call) cost
   the shiori 73 KB. A line: `+`/`-` public, the class's test number, a module other than
   `java.base`, `|`, entries `name flags returned index [exceptions]` (fields `name flags type`), the
-  flags `d` default, `l` the library lacks it, `a` the program does not hold it, `uN` its use. The
+  flags `d` default, `a` the program does not hold it, `uN` its use. The
   calls are three functions of a number (`jdkFunctions`): `%jdk-tests` a class's instance test,
   `%jdk-methods` a method's call, `%jdk-fields` a field's read and write; numbered by member, kept
   across a session's buffers (`Session.jdkNumbers`: a `Method` a variable holds calls by its
@@ -1982,17 +1982,18 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `StringBuilder` is `Object`), though `getMethods` gathers by the JDK's; a JDK's private and
   package members (none usable: `setAccessible` of one is refused under a JDK) and its order of
   `getDeclaredMethods` (ours by name).
-- **A member added to a JDK class of the library turns one `l` of its record to `a`** in every
-  program holding the record, called or not: the code is the same and the packed data moves
-  (2026-12-31, `AtomicBoolean.getPlain` and nothing else, two bytes of the unpacked module:
-  hello-mvcfn-spring's Worker 451,703 -> 451,809; the eight `getPlain` and `setPlain` of the
-  four atomics: rest-controller's 1,245,562 -> 1,245,600, that one alone 1,245,561).
+- **A member added to a JDK class of the library moves no byte of a program that does not call
+  it**: the record says `a` of a member the library lacks as of one the program does not hold.
+  With a letter of its own for the first (`l`, until 2026-12-31) the packed data of every
+  program holding the record moved: `AtomicBoolean.getPlain` alone was +106 B of
+  hello-mvcfn-spring's Worker. The letter gone, with seven more such members: that Worker
+  451,809 -> 451,032 B, rest-controller's 1,245,561 -> 1,244,078.
 - Pins: java-spec `a-class-is-a-value` (`jdk()`: the answers above against a JDK's on four
   backends, a template engine's walk to `Enum.name`, a name alone past `Serializable` and `Iterable`
   (and past `Proxy` in `a-program-uses-a-library-read-as-source-from-its-source-path`), the protected members of `AbstractList` and
   `Object.clone` from under and outside, the `String[]` of `split` and an enum's `values()`
   cast and named); `JavaLoweringTest` (`L14`: a member called is in the
-  class's function, one called nowhere `a`, one the library lacks `l`, a member's type and `Class`
+  class's function, one called nowhere or not in the library `a`, a member's type and `Class`
   answer none); `JavaJdkMembersTest` (the table and the algorithms against the JDK).
 
 ## java.lang.reflect.Array and java.lang.invoke (2026-11-25, l65)

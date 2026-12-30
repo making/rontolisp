@@ -25686,7 +25686,9 @@ standalone:
               AtomicInteger hits = new AtomicInteger();
               AtomicLong total = new AtomicLong(10);
               AtomicBoolean once = new AtomicBoolean();
-              AtomicReference<String> first = new AtomicReference<>("none");
+              AtomicReference<String> first = new AtomicReference<>("some");
+              first.setPlain("none");
+              System.out.println(hits.getPlain() + " " + total.getPlain() + " " + once.getPlain() + " " + first.getPlain());
               Thread[] workers = new Thread[4];
               for (int i = 0; i < workers.length; i++) {
                   int id = i;
@@ -25723,7 +25725,7 @@ standalone:
                   worker.join();
               }
               System.out.println(inBlock + " " + inLiteral + " " + shared.inMethod + " " + inStatic + " " + hits + " "
-                      + total.get() + " " + once.getPlain() + " " + first.get() + " " + seen + " " + shared.label);
+                      + total.get() + " " + once.get() + " " + first.get() + " " + seen + " " + shared.label);
               System.out.println(slot.get() + " " + workers[3].isAlive() + " " + Thread.holdsLock(lock));
               synchronized (lock) {
                   System.out.println(Thread.holdsLock(lock) + " " + hits.getAndUpdate(n -> n * 2) + " "
@@ -25904,6 +25906,7 @@ standalone:
       }
     stdout: |
       main true false 5 true
+      0 10 false none
       worker-0 false false
       2000 2000 4000 2000 2000 499010 true set once true written
       7 false false

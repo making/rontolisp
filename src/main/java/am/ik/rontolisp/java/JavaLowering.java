@@ -22999,7 +22999,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			text.append(text.isEmpty() ? "" : ";")
 				.append(member.modifiers() | (isAbstract ? CONSTRUCTOR_ABSTRACT : 0))
-				.append(implementation == null ? "l" : held ? "" : "a")
+				.append(held ? "" : "a")
 				.append(use)
 				.append(' ')
 				.append(jdkPlaces(member.parameters(), true, reached, made, inits, forms))
@@ -23198,8 +23198,6 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int CONSTRUCTOR_INNER = 1 << 24;
 
 	private static final int MEMBER_JDK = 1 << 26;
-
-	private static final int MEMBER_LACKING = 1 << 27;
 
 	private static final int MEMBER_ABSENT = 1 << 28;
 
@@ -23920,13 +23918,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The flags of a method of a class of the JDK as the library reads them
 	 * ({@code AccessibleObject.flags}): its modifiers, then a letter for each of the
-	 * lowering's bits -- {@code d} an interface's default, {@code l} the library lacks
-	 * it, {@code a} the program does not hold it ({@link #inProgram}). Its class's bits
-	 * are the table's ({@link #jdkFlags(JavaJdkMembers.Type)}).
+	 * lowering's bits -- {@code d} an interface's default, {@code a} the program does not
+	 * hold it ({@link #inProgram}), the library may lack it --. Its class's bits are the
+	 * table's ({@link #jdkFlags(JavaJdkMembers.Type)}).
 	 */
 	private String jdkFlags(JavaClass declaration, JavaJdkMembers.Member member, @Nullable Method implementation) {
 		return member.modifiers() + (member.isDefault() ? "d" : "")
-				+ (implementation == null ? "l" : inProgram(declaration, implementation) ? "" : "a");
+				+ (implementation != null && inProgram(declaration, implementation) ? "" : "a");
 	}
 
 	/**
@@ -24243,7 +24241,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		StringBuilder text = new StringBuilder();
 		for (JavaJdkMembers.Member member : row.fields) {
 			Field implementation = jdkField(declaration, member);
-			String flags = member.modifiers() + (implementation == null ? "l" : readable(implementation) ? "" : "a");
+			String flags = member.modifiers() + (implementation != null && readable(implementation) ? "" : "a");
 			text.append(text.isEmpty() ? "" : ";")
 				.append(member.name())
 				.append(' ')
@@ -24351,7 +24349,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			maker = jdkMaker(declaration, member, Objects.requireNonNull(implementation));
 		}
 		int flags = member.modifiers() | jdkFlags(row) | (isAbstract ? CONSTRUCTOR_ABSTRACT : 0)
-				| (implementation == null ? MEMBER_LACKING : held ? 0 : MEMBER_ABSENT);
+				| (held ? 0 : MEMBER_ABSENT);
 		return library(CONSTRUCTOR, "found", List.of(object, integer(member.index()), vector(types), vector(thrown),
 				integer(flags), string(""), string(row.module), maker));
 	}
