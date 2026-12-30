@@ -1,0 +1,48 @@
+contains: passed
+contains x: java.lang.AssertionError: |Expecting actual:|  "John joined"|to contain:|  "Paul" 
+contains xs: java.lang.AssertionError: |Expecting actual:|  "John joined"|to contain:|  ["John", "Paul", "Ringo"]|but could not find:|  ["Paul", "Ringo"]| 
+not contains: java.lang.AssertionError: |Expecting actual:|  "John joined"|not to contain:|  "John"|
+isEmpty: java.lang.AssertionError: |Expecting empty but was: "John joined"
+isNullOrEmpty: java.lang.AssertionError: |Expecting null or empty but was: "John joined"
+isNotEmpty: java.lang.AssertionError: |Expecting actual not to be empty
+isBlank: java.lang.AssertionError: |Expecting blank but was: "John joined"
+isNotBlank: java.lang.AssertionError: |Expecting not blank but was: " "
+hasSize: java.lang.AssertionError: |Expected size: 3 but was: 11 in:|"John joined"
+hasSizeLessThan: java.lang.AssertionError: |Expecting size of:|  "John joined"|to be less than 3 but was 11
+startsWith: java.lang.AssertionError: |Expecting actual:|  "John joined"|to start with:|  "joined"|
+endsWith: java.lang.AssertionError: |Expecting actual:|  "John joined"|to end with:|  "John"|
+containsSubsequence: java.lang.AssertionError: |Expecting actual:|  "John joined"|to contain the following CharSequences in this order (possibly with other values between them):|  ["joined", "John"]|but "John" was found before "joined"|
+containsIgnoringCase: java.lang.AssertionError: |Expecting actual:|  "John joined"|to contain:|  "PAUL"| (ignoring case)
+isEqualToIgnoringCase: org.opentest4j.AssertionFailedError: |expected: "PAUL"| but was: "John joined"|ignoring case considerations
+isEqualToIgnoringCase same: passed
+matches: java.lang.AssertionError: |Expecting actual:|  "John joined"|to match pattern:|  "[a-z]+"
+doesNotMatch: java.lang.AssertionError: |Expecting actual:|  "John joined"|not to match pattern:|  "John.*"
+isEqualTo: org.opentest4j.AssertionFailedError: |expected: ""John joined" (String@de0a01f)"| but was: ""John joined" (Text@4ca8195f)"
+isEqualTo other: org.opentest4j.AssertionFailedError: |expected: "Paul joined"| but was: "John joined"
+null contains: java.lang.AssertionError: |Expecting actual not to be null
+null isNull: passed
+null isNullOrEmpty: passed
+as: java.lang.AssertionError: [the output] |Expecting actual:|  "John joined"|to contain:|  "Paul" 
+builder: java.lang.AssertionError: |Expecting actual:|  "abc"|to contain:|  "x" 
+builder equal: org.opentest4j.AssertionFailedError: |expected: ""abc" (String@2d6a9952)"| but was: ""abc" (StringBuilder@47d384ee)"
+isSameAs: java.lang.AssertionError: |Expecting actual:|  "John joined"|and:|  "John joined"|to refer to the same object
+isInstanceOf: java.lang.AssertionError: |Expecting actual:|  "John joined"|to be an instance of:|  java.lang.String|but was instance of:|  CharSeq.Text
+satisfies: org.assertj.core.error.AssertJMultipleFailuresError: |Multiple Failures (1 failure)|-- failure 1 --|expected: 3| but was: 11|at CharSeq.lambda$main$30(CharSeq.java:57)
+lines: java.lang.AssertionError: |Expecting actual:|  "a|b"|to contain:|  "c" 
+doesNotStartWith: java.lang.AssertionError: |Expecting actual:|  "John joined"|not to start with:|  "John"|
+doesNotEndWith: java.lang.AssertionError: |Expecting actual:|  "John joined"|not to end with:|  "joined"|
+org.assertj.core.api.CharSequenceAssert org.assertj.core.api.CharSequenceAssert
+=====
+containsExactly: passed
+containsExactly x: org.opentest4j.AssertionFailedError: |Expecting actual:|  ["a", "b"]|to contain exactly (and in same order):|  ["a", "c"]|but some elements were not found:|  ["c"]|and others were not expected:|  ["b"]|
+hasSize: java.lang.AssertionError: |Expected size: 1 but was: 2 in:|["a", "b"]
+isEmpty: java.lang.AssertionError: |Expecting empty but was: ["a", "b"]
+isEmpty passes: passed
+null: passed
+null contains: java.lang.AssertionError: |Expecting actual not to be null
+extracting: passed
+closed: java.lang.IllegalStateException: stream has already been operated upon or closed
+isEqualTo: passed
+isEqualTo other: org.opentest4j.AssertionFailedError: |expected: ["b"]| but was: ["a"]
+first: org.opentest4j.AssertionFailedError: [List check first element] |expected: "b"| but was: "a"
+org.assertj.core.api.ListAssert

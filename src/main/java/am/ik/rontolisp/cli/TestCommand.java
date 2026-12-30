@@ -106,7 +106,7 @@ final class TestCommand {
 	 */
 	/**
 	 * The option that makes a run of Java tests read AssertJ from the source path as any
-	 * library, the project's own, instead of the Java subset's part of it.
+	 * library, the project's own, without first trying the Java subset's part of it.
 	 */
 	static final String OWN_ASSERTJ = "--assertj-from-source-path";
 
@@ -496,8 +496,8 @@ final class TestCommand {
 		out.println("                     the code under test (--java-source-dep");
 		out.println("                     org.junit.jupiter:junit-jupiter-params:VERSION,");
 		out.println("                     --java-source-path); AssertJ is the Java");
-		out.println("                     subset's own part of it, unless");
-		out.println("                     --assertj-from-source-path");
+		out.println("                     subset's own part of it or, where the tests");
+		out.println("                     need more, the project's from the source path");
 		out.println();
 		out.println("Options:");
 		out.println("  -r, --reporter S   rove reporter style: spec (default), dot or none");
@@ -513,9 +513,10 @@ final class TestCommand {
 		out.println("                     --optimize=off, ...); a .wasm compiles in EH mode,");
 		out.println("                     since rove's handler-bind puts it there");
 		out.println("  --assertj-from-source-path");
-		out.println("                     A Java run's AssertJ is the project's own, read");
-		out.println("                     from the source path like JUnit Jupiter");
-		out.println("                     (--java-source-dep org.assertj:assertj-core:V)");
+		out.println("                     A Java run's AssertJ is the project's own at");
+		out.println("                     once, read from the source path like JUnit");
+		out.println("                     Jupiter (--java-source-dep");
+		out.println("                     org.assertj:assertj-core:VERSION)");
 		out.println("  --system-path DIRS Directories searched for NAME.asd (like PATH)");
 		out.println("  --dist DISTS       Dists ql:quickload may download from, beside");
 		out.println("                     quicklisp: a name (ultralisp) or a distinfo URL");

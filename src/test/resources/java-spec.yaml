@@ -5074,7 +5074,7 @@ cases:
   # only through a raw type -- gives the erasure, which converts to a parameterized type
   # unchecked. A private constructor of another top-level class is no candidate. A capture
   # whose bound names itself (an EnumSet<?>'s element) is of that bound, the capture a
-  # wildcard in it.
+  # wildcard in it. ? extends Object is ?, a type argument's argument too.
   - name: a-wildcard-is-captured-where-a-member-is-read-through-it
     main: Wildcards
     source: |
@@ -5195,6 +5195,16 @@ cases:
               return "<" + o + ">";
           }
 
+          static <E> Holder<List<? extends E>> under(Class<E> type) {
+              return new Holder<>(new ArrayList<>());
+          }
+
+          static final Holder<List<?>> UNDER = under(Object.class);
+
+          static int held(Holder<List<? extends Object>> holder) {
+              return holder.held.size();
+          }
+
           static <T> void copy(List<? super T> to, List<? extends T> from) {
               for (T each : from) {
                   to.add(each);
@@ -5247,14 +5257,15 @@ cases:
               Collection<Color> none = approximate(List.of(), Color.class);
               none.add(Color.RED);
               System.out.println(colors + " " + sorted + " " + none + " " + store(new ArrayList<>(List.of("x")), "v") + " " + store(new ArrayDeque<>(List.of("q")), null) + " " + compare("a", "b") + " " + streamed(Stream.of(1, 2)).toList() + streamed("s").toList() + " " + WildcardsOther.fail().getMessage());
-              System.out.println(element(EnumSet.of(Color.GREEN)));
+              List<List<?>> unbound = new ArrayList<List<? extends Object>>(List.of(circles));
+              System.out.println(element(EnumSet.of(Color.GREEN)) + " " + held(UNDER) + " " + unbound.size());
           }
       }
     expected: |
       18.0 [9, 1, 2, x] 104 0
       [x, 2, 1, 9] 2 18.0 <set> <1> set 5 <x>
       [GREEN] [b, a] [RED] [v, v] 3 first q -1 [1, 2][s] circular[]
-      constant GREEN 1
+      constant GREEN 1 0 1
   # A lambda is a function. Where instanceof, a cast or a default method tells which
   # interface a lambda was made for, the lambdas of that interface are structures
   # holding the function, each tested by its own predicate. One cast to an intersection
@@ -25724,7 +25735,9 @@ standalone:
               AtomicInteger hits = new AtomicInteger();
               AtomicLong total = new AtomicLong(10);
               AtomicBoolean once = new AtomicBoolean();
-              AtomicReference<String> first = new AtomicReference<>("none");
+              AtomicReference<String> first = new AtomicReference<>("some");
+              first.setPlain("none");
+              System.out.println(hits.getPlain() + " " + total.getPlain() + " " + once.getPlain() + " " + first.getPlain());
               Thread[] workers = new Thread[4];
               for (int i = 0; i < workers.length; i++) {
                   int id = i;
@@ -25761,7 +25774,7 @@ standalone:
                   worker.join();
               }
               System.out.println(inBlock + " " + inLiteral + " " + shared.inMethod + " " + inStatic + " " + hits + " "
-                      + total.get() + " " + once.getPlain() + " " + first.get() + " " + seen + " " + shared.label);
+                      + total.get() + " " + once.get() + " " + first.get() + " " + seen + " " + shared.label);
               System.out.println(slot.get() + " " + workers[3].isAlive() + " " + Thread.holdsLock(lock));
               synchronized (lock) {
                   System.out.println(Thread.holdsLock(lock) + " " + hits.getAndUpdate(n -> n * 2) + " "
@@ -25942,6 +25955,7 @@ standalone:
       }
     stdout: |
       main true false 5 true
+      0 10 false none
       worker-0 false false
       2000 2000 4000 2000 2000 499010 true set once true written
       7 false false
@@ -41772,6 +41786,11 @@ standalone:
                 shown(() -> assertThat((Object) 5).asInstanceOf(InstanceOfAssertFactories.ITERABLE));
                 shown(() -> assertThat((Object) Map.of("a", 1)).asInstanceOf(InstanceOfAssertFactories.map(String.class,
                         Integer.class)).containsEntry("a", 2));
+                StringBuilder output = new StringBuilder("John joined");
+                shown(() -> assertThat((CharSequence) output).contains("John").doesNotContain("Paul").hasSize(11)
+                    .endsWith("John"));
+                shown(() -> assertThat(output).isNotBlank().containsIgnoringCase("JOHN").contains("Paul", "joined"));
+                shown(() -> assertThat(java.util.stream.Stream.of("a", "b")).hasSize(2).containsExactly("a", "c"));
                 System.out.println(InstanceOfAssertFactories.list(String.class) + " | " + MAP);
                 shown(() -> assertThat(1.0).isCloseTo(1.2, within(0.1)));
                 shown(() -> assertThat(1.0).isCloseTo(1.1, within(0.1)));
@@ -44587,6 +44606,30 @@ standalone:
         ["a"=2]
       but the following map entries had different values:
         ["a"=1 (expected: 2)]
+      java.lang.AssertionError:
+      Expecting actual:
+        "John joined"
+      to end with:
+        "John"
+
+      java.lang.AssertionError:
+      Expecting actual:
+        "John joined"
+      to contain:
+        ["Paul", "joined"]
+      but could not find:
+        ["Paul"]
+       
+      org.opentest4j.AssertionFailedError:
+      Expecting actual:
+        ["a", "b"]
+      to contain exactly (and in same order):
+        ["a", "c"]
+      but some elements were not found:
+        ["c"]
+      and others were not expected:
+        ["b"]
+
       InstanceOfAssertFactory for java.util.List<java.lang.String> | InstanceOfAssertFactory for java.util.Map<java.lang.Object, java.lang.Object>
       java.lang.AssertionError:
       Expecting actual:
@@ -44902,7 +44945,7 @@ standalone:
       - actual and expected objects and their fields were compared field by field recursively even if they were not of the same type, this allows for example to compare a Person to a PersonDto (call strictTypeChecking(true) to change that behavior).
       - the introspection strategy used was: DefaultRecursiveComparisonIntrospectionStrategy
 
-      	at q.AssertjTest.fARecursiveFailure(AssertjTest.java:299)
+      	at q.AssertjTest.fARecursiveFailure(AssertjTest.java:304)
       Running q.FactoryTest
       before f01single() single after f01single()
       before f02stream() a b after f02stream()
@@ -50229,8 +50272,9 @@ standalone:
   # (`rontolisp test --assertj-from-source-path`; the Maven plugin's `assertjFromSourcePath`),
   # where every other run of tests has the subset's part of it: a run naming
   # `org.assertj:assertj-core` among its dependencies takes it from there, and opentest4j
-  # from JUnit's. What passes, what each failing check says -- a group's failures each with
-  # the line naming where it was made -- and the class of what each throws:
+  # from JUnit's; the interpreter's leg does not ask for it, the run finding that its own
+  # part lacks isASCII. What passes, what each failing check says -- a group's failures each
+  # with the line naming where it was made -- and the class of what each throws:
   # opentest4j's AssertionFailedError where AssertJ finds it by name, AssertJ's own
   # multiple failures where it finds opentest4j's.
   - name: a-project-s-own-assertj-from-its-sources-jar-says-what-it-says-under-a-jdk
@@ -50261,7 +50305,7 @@ standalone:
           @Test
           void passes() {
               assertThat(1 + 1).isEqualTo(2);
-              assertThat("abc").startsWith("a").contains("b").hasSize(3);
+              assertThat("abc").startsWith("a").contains("b").hasSize(3).isASCII();
               assertThat(List.of(1, 2, 3)).containsExactly(1, 2, 3).doesNotContain(4);
               assertThat(Map.of("k", 1)).containsEntry("k", 1);
               assertThat(Optional.of("v")).contains("v");

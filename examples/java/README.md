@@ -55,8 +55,8 @@ exported function under a JDK and on rontolisp's interpreter (the plugin's `test
 `spring-boot-webmvc/`, `spring-boot-rest-client/`, `spring-boot-runtime-hints/` and
 `spring-boot-test/` are Maven projects too, with the parent Spring Initializr gives them,
 `spring-boot-starter-parent`: `mvn spring-boot:run` runs one on the JDK, and `mvn package`
-builds a component (and the first two's Cloudflare Worker). `spring-boot-webmvc/` and
-`spring-boot-runtime-hints/` are
+builds a component (and the first two's Cloudflare Worker). `spring-boot-webmvc/`,
+`spring-boot-runtime-hints/` and `spring-boot-test/` are
 checked by the Maven plugin's build test (`MavenBuildE2eTest`), not by `examples.yaml`;
 `spring-boot-webmvc/` and `spring-boot-rest-client/` are served on every target, beside a
 JDK, by `FetchSpecE2eTest#javaHttpServer` under `-Drontolisp.fetch-spec.profiles=spring`.

@@ -32,6 +32,14 @@ public class AtomicInteger extends Number {
         set(newValue);
     }
 
+    public final int getPlain() {
+        return get();
+    }
+
+    public final void setPlain(int newValue) {
+        set(newValue);
+    }
+
     public final synchronized int getAndSet(int newValue) {
         int previous = this.value;
         this.value = newValue;

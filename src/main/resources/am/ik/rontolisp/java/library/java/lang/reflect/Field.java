@@ -291,8 +291,8 @@ public final class Field extends AccessibleObject implements Member {
         if (!isAccessible()) {
             checkAccess(declaring, flags, packageName, topLevel, obj, callerPackage, callerTopLevel, caller, under);
         }
-        if ((flags & (LACKING | ABSENT)) != 0) {
-            throw new UnsupportedOperationException(missing(flags, use, declaring.getName() + "." + name));
+        if ((flags & ABSENT) != 0) {
+            throw new UnsupportedOperationException(missing(use, declaring.getName() + "." + name));
         }
     }
 

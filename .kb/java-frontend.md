@@ -1912,8 +1912,8 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   lookup naming a member by constants** (`String.class.getMethod("length")`) puts it in
   (`literalLookup`), as GraalVM's native image folds it. Any other use is refused where the
   program runs, the member still found with its types: `invoke of java.lang.String.isBlank() is
-  not supported by the experimental Java subset where the program uses it only by reflection`; a
-  member the library lacks `.. is not supported by the experimental Java subset yet`;
+  not supported by the experimental Java subset where the program uses it only by reflection`, of
+  a member the library lacks too, which the record does not tell from it (below);
   `Object.getClass()` always (it would carry every class's class object, k89).
 - **The representation (measured, m18)**: for the lookups by a name, ONE text of methods and one
   of fields (`%jdk-named-methods`, `%jdk-named-fields`), a line a class by its class object's place
@@ -1921,7 +1921,7 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   a class in `%class-method` and `%class-field` (an `eq` test of some 45 B of wasm, the call) cost
   the shiori 73 KB. A line: `+`/`-` public, the class's test number, a module other than
   `java.base`, `|`, entries `name flags returned index [exceptions]` (fields `name flags type`), the
-  flags `d` default, `l` the library lacks it, `a` the program does not hold it, `uN` its use. The
+  flags `d` default, `a` the program does not hold it, `uN` its use. The
   calls are three functions of a number (`jdkFunctions`): `%jdk-tests` a class's instance test,
   `%jdk-methods` a method's call, `%jdk-fields` a field's read and write; numbered by member, kept
   across a session's buffers (`Session.jdkNumbers`: a `Method` a variable holds calls by its
@@ -1984,17 +1984,18 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `StringBuilder` is `Object`), though `getMethods` gathers by the JDK's; a JDK's private and
   package members (none usable: `setAccessible` of one is refused under a JDK) and its order of
   `getDeclaredMethods` (ours by name).
-- **A member added to a JDK class of the library turns one `l` of its record to `a`** in every
-  program holding the record, called or not: the code is the same and the packed data moves
-  (2026-12-31, `AtomicBoolean.getPlain` and nothing else, two bytes of the unpacked module:
-  hello-mvcfn-spring's Worker 451,703 -> 451,809; the eight `getPlain` and `setPlain` of the
-  four atomics: rest-controller's 1,245,562 -> 1,245,600, that one alone 1,245,561).
+- **A member added to a JDK class of the library moves no byte of a program that does not call
+  it**: the record says `a` of a member the library lacks as of one the program does not hold.
+  With a letter of its own for the first (`l`, until 2026-12-31) the packed data of every
+  program holding the record moved: `AtomicBoolean.getPlain` alone was +106 B of
+  hello-mvcfn-spring's Worker. The letter gone, with seven more such members: that Worker
+  451,809 -> 451,032 B, rest-controller's 1,245,561 -> 1,244,078.
 - Pins: java-spec `a-class-is-a-value` (`jdk()`: the answers above against a JDK's on four
   backends, a template engine's walk to `Enum.name`, a name alone past `Serializable` and `Iterable`
   (and past `Proxy` in `a-program-uses-a-library-read-as-source-from-its-source-path`), the protected members of `AbstractList` and
   `Object.clone` from under and outside, the `String[]` of `split` and an enum's `values()`
   cast and named); `JavaLoweringTest` (`L14`: a member called is in the
-  class's function, one called nowhere `a`, one the library lacks `l`, a member's type and `Class`
+  class's function, one called nowhere or not in the library `a`, a member's type and `Class`
   answer none); `JavaJdkMembersTest` (the table and the algorithms against the JDK).
 
 ## java.lang.reflect.Array and java.lang.invoke (2026-11-25, l65)
@@ -4611,9 +4612,9 @@ JDK in the front end's semantics, the library and the host.
   `java.lang.AssertionError` where the JDK run (opentest4j on its class path) throws
   `org.opentest4j.AssertionFailedError`, 8 `NoSuchMethodError` (`Thread.getStackTrace()` in the
   text of a group's check), 29 another text (a stack trace's frames, the opentest4j classes).
-  **Decided**: the library's part answers `org.assertj` in a run of tests and a project's
-  AssertJ on the source path is not read for it (`JavaClasses.isPlatform`): 14x the module
-  and 5x the compile for ten checks, and fewer messages AssertJ's own.
+  **Decided**: the library's part answers `org.assertj` in a run of tests while it suffices,
+  and a project's AssertJ on the source path is not read for it (`JavaClasses.isPlatform`):
+  14x the module and 5x the compile for ten checks, and fewer messages AssertJ's own.
 - **A project's own AssertJ, as its choice: measured** (AssertJ 3.27.7, JUnit 6.0.3, JDK 25,
   2026-11-29; pinned by the `tests:` case
   `a-project-s-own-assertj-from-its-sources-jar-says-what-it-says-under-a-jdk`, four backends
@@ -4626,6 +4627,16 @@ JDK in the front end's semantics, the library and the host.
   library-origin class). Not "AssertJ on the source path": the plugin puts every test
   dependency's sources jar there. A case naming `org.assertj:assertj-core` in
   `dependencies:` runs so (`Standalone.ownAssertj`).
+  - **A run falls back to it by itself** (2026-12-31, `JavaLowering.lowered`; the case's
+    interpreter leg, `JavaSpecE2eTest.whatThePartOfAssertjLacksIsReadFromTheProgramsOwn`): where
+    what the library's part lacks is refused and AssertJ's sources are on the source path, the
+    lowering starts over against the program's own and says so in a note. A static import and a name
+    under one on demand carry no class to blame, so there the program's own files are asked for the
+    name (`JavaClasses.ownDeclares`, `missingName`): `Assertions.*` is how most tests name it. A
+    library's statement naming such a member, a warning and a throw elsewhere, counts where the
+    program's own code calls the method it is in (`directlyReached`): Spring's `JsonContentAssert`
+    and `MvcTestResultAssert` extend AssertJ's classes, and a run failing where it runs would be
+    worse than a longer one. A project never asks for it, and pays one more reading of its sources.
   - **What decides a failure's class, asked of AssertJ under a JDK** (`probes/jdk/`: a
     loader printing what `Class.forName` asks, AssertJ's public `ConstructorInvoker` and
     `AssertionErrorCreator` given a logging invoker and a watched `MultipleFailuresError`):
@@ -4662,11 +4673,10 @@ JDK in the front end's semantics, the library and the host.
     `Throwable`'s): -36,017 B (2%), for a flow of a local holding `forName`'s result.
   - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
     `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; soft
-    assertions: `new SoftAssertions()` throws `ExceptionInInitializerError` where it runs
-    (Byte Buddy's class file version of the running VM: `Java version property is not set`,
-    `System.getProperty` answering `null`; 2026-12-01), and Byte Buddy could not make a class
-    where the program runs anyway (it was refused at compile time until the inference read a
-    bound on the type called on, 2026-11-29). A `Date` is written and compared as on a JDK
+    assertions: `new SoftAssertions()` throws `NoClassDefFoundError` where it runs, of the class
+    `SoftProxies`, and the warning says why: Byte Buddy, which could make no class where the
+    program runs, is read from no source path in a run with the program's own AssertJ
+    (`JavaClasses.isPlatform`, 2026-12-31). A `Date` is written and compared as on a JDK
     (AssertJ's `DateUtil` through `SimpleDateFormat`, 2026-12-25). `JavaTests`' code for the soft extension and
     `JavaLowering.softCheck` are written for the library's part (the extension with the
     program's own AssertJ: not measured).
@@ -5362,18 +5372,28 @@ its packages). On the command line the user puts them there.
 
   A wasm run is mostly wasmtime's own compile of the module. 382 statements of the libraries
   throw where they run, none reached.
-- **The shapes, on the interpreter and in one component of six test classes and five contexts**
-  (2026-12-31): PASS `RANDOM_PORT` with `RestTestClient` and with `TestRestTemplate`, the mock
-  environment with `MockMvc` (`jsonPath`, `content().json(..)`) and with `RestTestClient`, `NONE`,
-  `@WebMvcTest`, `@TestBean`. `MockMvcTester` with the project's own AssertJ only
-  (`--assertj-from-source-path`, interpreter 1:31 against 1:25 without): Spring's assertion classes
-  extend and call what the library's part of AssertJ lacks (`AbstractMapAssert`,
-  `AbstractCollectionAssert`, `Failures`, `BasicErrorMessageFactory`, `usingElementComparator`), and
-  the refusal says so. Its bean is in every context with `MockMvc`, so the part has `AssertProvider`,
-  which a member class of it implements.
+- **The shapes, on the interpreter and in one component of seventeen test classes, each against the
+  JDK's run** (2026-12-31): PASS `RANDOM_PORT` with `RestTestClient` (a record, a `Map` and a text as
+  JSON, a `List` of records and a `ProblemDetail` back) and with `TestRestTemplate`, the mock
+  environment with `MockMvc` (`jsonPath`, `content().json(..)`), `MockMvcTester` and
+  `RestTestClient`, `NONE`, `@WebMvcTest`, `@JsonTest`, `@RestClientTest`, `@SpringJUnitConfig`,
+  `standaloneSetup`, `@TestBean`, `@TestConfiguration` nested and by `@Import`, `@Nested`, a
+  constructor given beans, `@ActiveProfiles`, `@TestPropertySource`, `@DynamicPropertySource`,
+  `@DirtiesContext`, `@LocalServerPort`, `OutputCaptureExtension`, `@RecordApplicationEvents`.
+  `MockMvcTester` alone needs the project's own AssertJ, which the run falls back to: Spring's
+  assertion classes extend and call what the library's part lacks (`AbstractMapAssert`,
+  `AbstractCollectionAssert`, `Failures`, `BasicErrorMessageFactory`, `usingElementComparator`). Its
+  bean is in every context with `MockMvc`, so the part has `AssertProvider`, which a member class of
+  it implements.
+- **A proxy the test asks for**: `ApplicationEvents` is a JDK proxy made where the test runs, which
+  the engine's hints do not name, so `SpringTestAot` registers a proxy of every interface a test
+  class asks a bean of (an `@Autowired` field, a parameter of a constructor or a method).
 - **Mockito is refused by name** wherever it is (`JavaClasses.isPlatform`, `instead`): its sources
   compile, and every mock would fail where it makes its class. A name looked for by reflection is
-  not found, so Spring's listener resetting mocks does nothing, as on a class path without it.
+  not found, so Spring's listener resetting mocks does nothing, as on a class path without it. An
+  annotation of a library's that asks for a mock (`@MockitoBean`; `JavaClasses.mocks`: its file, or
+  the file of an element's type, imports Mockito) is refused where it is written: what makes the
+  mock is the library's code, which failed only where the context was made, after the whole compile.
 - **What the test's libraries needed of the JDK's library**: `Properties.load` storing through
   `put` (Spring's subclass overrides it), `ProxySelector`, `SourceVersion`, the types of
   `javax.xml.transform` a field or a signature names, a class literal of an absent class kept as
