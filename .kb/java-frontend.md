@@ -1982,6 +1982,11 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `StringBuilder` is `Object`), though `getMethods` gathers by the JDK's; a JDK's private and
   package members (none usable: `setAccessible` of one is refused under a JDK) and its order of
   `getDeclaredMethods` (ours by name).
+- **A member added to a JDK class of the library turns one `l` of its record to `a`** in every
+  program holding the record, called or not: the code is the same and the packed data moves
+  (2026-12-31, `AtomicBoolean.getPlain` and nothing else, two bytes of the unpacked module:
+  hello-mvcfn-spring's Worker 451,703 -> 451,809; the eight `getPlain` and `setPlain` of the
+  four atomics: rest-controller's 1,245,562 -> 1,245,600, that one alone 1,245,561).
 - Pins: java-spec `a-class-is-a-value` (`jdk()`: the answers above against a JDK's on four
   backends, a template engine's walk to `Enum.name`, a name alone past `Serializable` and `Iterable`
   (and past `Proxy` in `a-program-uses-a-library-read-as-source-from-its-source-path`), the protected members of `AbstractList` and
