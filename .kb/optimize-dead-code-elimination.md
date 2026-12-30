@@ -320,6 +320,9 @@ and each names a function, a type or an address. The sweep: `WasmIdleHandlers.dr
   | hello-ningle's | 495,775 / 250,433 | 495,468 / 249,918 |
   | spring-di at `size` | 1,030,600 / 622,517 | 1,028,651 / 620,557 |
 
+CPU of a whole compile, before / after: hello-ningle's Worker 133.6 / 133.3 s, spring-di at `size`
+258.0 / 249.6 s.
+
 Pins: `WasmIdleHandlersTest`, `WasmTreeShakerTest#everySpellingOfHelloWorldReachesTheSameFloor`.
 
 ### The print family's literal fold
@@ -1208,6 +1211,9 @@ target; size-report every row equal or smaller raw (Workers -2 to -111 KB, zlib 
 `--optimize=off` rows -14 B with gzip +4 to +12 B). The parameters the passes behind it leave
 unread, and those a constant or another stands for: below, "What every call of a function does".
 Pins: `WasmUnusedParamsTest`, `WasmTreeShakerCorpusTest` (the corpus validates at every level).
+
+An argument made where it is passed (`struct.new`, `struct.new_default`, `array.new_fixed`,
+`ref.i31`) goes too: a `drop` stands behind it, which the peepholes and the sink take apart.
 
 ### The initial memory, packed
 `am.ik.wasm.WasmDataPack.pack`, the last step of `shakeCore` (after `WasmLiteralTable`): the

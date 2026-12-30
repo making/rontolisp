@@ -511,13 +511,15 @@ lowercase exponent marker. Authority: `am.ik.rontolisp.FloatText` (`doubleText` 
   `WasmSchubfachRuntimeBuilder`), every statement of it found there under the same names;
   the table's compression, the division by 10 and the formatter are ours
   (`.kb/java-frontend-provenance.md`).
-- The 617-entry 126-bit power table compresses to a **~755-byte blob** (`SchubfachTables`): every
-  27th entry exactly, a `5^j` multiplier table, and a 2-bit correction per entry derived at emit
+- The 617-entry 126-bit power table compresses to a **523-byte blob** (`SchubfachTables`): every
+  28th entry exactly (`5^27` is the last power an i64 holds) and a 2-bit correction per entry derived at emit
   time by comparing a bit-exact replay of the runtime recomposition against the exact BigInteger
   value -- **the build fails if a correction ever leaves 2 bits**, so the table cannot drift.
   `SchubfachTables` also mirrors the u64 instruction sequence the wasm bodies perform, pinned by
   `SchubfachTablesTest` against `FloatText` over millions of values (exhaustive tiny denormals
-  included), plus ci-spec `ieee-float-shortest-round-trip-printing`.
+  included), plus ci-spec `ieee-float-shortest-round-trip-printing`. The `5^j` a recomposition
+  multiplies by is multiplied up, at most 27 times: its table was 224 of 755 bytes until 2026-12-30,
+  and 500,000 `Double.toString`s take what they took (2.5 to 2.8 s of CPU either way).
 - **Single-float width**: scalars are all `double-float`, but a packed `#f(...)` element prints at
   its **f32** width (`FloatText.singleText`, `_f32_dec` on wasm, a transient `Float`/`TYPE_F32BOX`
   box on the JVM/GC print path) so `#f(0.1)` round-trips; `aref` still answers the widened double.

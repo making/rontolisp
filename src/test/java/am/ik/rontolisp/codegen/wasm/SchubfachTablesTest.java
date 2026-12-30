@@ -139,7 +139,7 @@ class SchubfachTablesTest {
 	void blobLayoutIsStable() {
 		byte[] blob = SchubfachTables.blob();
 		assertThat(blob).hasSize(SchubfachTables.BLOB_SIZE);
-		assertThat(SchubfachTables.BLOB_SIZE).isLessThan(800);
+		assertThat(SchubfachTables.BLOB_SIZE).isLessThan(530);
 	}
 
 }
