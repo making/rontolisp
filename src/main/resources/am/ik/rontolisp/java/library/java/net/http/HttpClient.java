@@ -5,8 +5,8 @@
 // The one client there is makes its requests through the host's fetch
 // (rontolisp.internal.Http): a connection, its version and its pool are the
 // transport's, so what configures them has no member here but the time a connection
-// may take, which fetch hands every transport, and the cookie handler and the proxy
-// selector, which the client asks itself.
+// may take, which fetch hands every transport, the cookie handler and the proxy
+// selector, which the client asks itself, and the settings of its TLS, which are refused.
 package java.net.http;
 
 import java.io.IOException;
@@ -16,6 +16,8 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import rontolisp.internal.Http;
 
 public abstract class HttpClient implements AutoCloseable {
@@ -43,6 +45,10 @@ public abstract class HttpClient implements AutoCloseable {
         Builder cookieHandler(CookieHandler cookieHandler);
 
         Builder proxy(ProxySelector proxySelector);
+
+        Builder sslContext(SSLContext sslContext);
+
+        Builder sslParameters(SSLParameters sslParameters);
 
         HttpClient build();
     }

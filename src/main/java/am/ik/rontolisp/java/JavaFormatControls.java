@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * or {@code T} and its letter, and the first refusal of the control in a JDK's class and
  * words. The lowering asks it of every constant control: a program whose controls are all
  * constant and none is refused formats with no check where it runs, any other with the
- * run time's ({@code %java-format-check} in {@code java.lisp}), which refuses what this
+ * run time's ({@code %java-format-walk} in {@code java.lisp}), which refuses what this
  * does.
  *
  * <p>

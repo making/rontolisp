@@ -11,3 +11,9 @@ extensions are the files of the `java-spec.yaml` case
   parameters under JUnit Jupiter 6.1.3, run by `JavaTestOracle`: where each is registered among
   the class's, and what a `null` one throws.
 - `properties/Put.java`: which of `Properties`' readers go through a subclass's `put`.
+- `tls/Ssl.java`: what `SSLContext.getInstance`, `SSLParameters` and the client builder's
+  `sslContext` and `sslParameters` say of `null` and of a protocol there is none of, and what
+  `SSLParameters` copies.
+- `enclosing-method/Enclosing.java`: which classes `Class.getEnclosingMethod` tells `null` of.
+- `maven-build-e2e.patch`: the leg of `MavenBuildE2eTest` for `examples/java/spring-boot-test`, not run
+  yet.

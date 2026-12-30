@@ -2,8 +2,6 @@ package am.ik.rontolisp.maven;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -122,7 +120,7 @@ public class ProcessAotMojo extends AbstractMojo {
 		getLog().info("Running Spring's AOT engine on " + this.mainClass);
 		try (ProgressLines progress = new ProgressLines(line -> getLog().info("  " + line), null)) {
 			progress.stage("generating the bean definitions");
-			String initializer = generate(driver(work), classPath, work.resolve("staging"));
+			String initializer = generate(work, classPath, work.resolve("staging"));
 			boolean changed = sync(work.resolve("staging").resolve("sources"), sources);
 			sync(work.resolve("staging").resolve("resources"), resources);
 			sync(work.resolve("staging").resolve("classes"), path(this.generatedClasses));
@@ -164,22 +162,32 @@ public class ProcessAotMojo extends AbstractMojo {
 		if (generated instanceof List<?> directories) {
 			return (List<Path>) directories;
 		}
+		Path sources = springBoot(project, "process-aot", "main");
+		return (sources != null) ? List.of(sources) : List.of();
+	}
+
+	/**
+	 * Where a goal of Spring Boot's plugin that the build runs writes the sources the
+	 * engine generates, or {@code null} where no execution of the plugin has the goal.
+	 * @param of the directory's name under {@code target/spring-aot}, by default
+	 */
+	static @Nullable Path springBoot(MavenProject project, String goal, String of) {
 		Plugin springBoot = project.getPlugin(SPRING_BOOT_PLUGIN);
 		if (springBoot == null) {
-			return List.of();
+			return null;
 		}
 		for (PluginExecution execution : springBoot.getExecutions()) {
-			if (execution.getGoals().contains("process-aot")) {
+			if (execution.getGoals().contains(goal)) {
 				String sources = configured(execution.getConfiguration());
 				if (sources == null) {
 					sources = configured(springBoot.getConfiguration());
 				}
 				Path directory = (sources != null) ? Path.of(sources)
-						: Path.of(project.getBuild().getDirectory(), "spring-aot", "main", "sources");
-				return List.of(project.getBasedir().toPath().resolve(directory));
+						: Path.of(project.getBuild().getDirectory(), "spring-aot", of, "sources");
+				return project.getBasedir().toPath().resolve(directory);
 			}
 		}
-		return List.of();
+		return null;
 	}
 
 	/**
@@ -208,62 +216,18 @@ public class ProcessAotMojo extends AbstractMojo {
 		return List.copyOf(entries);
 	}
 
-	/** {@code SpringAot.java}, written out for the source launcher. */
-	private static Path driver(Path work) throws IOException {
-		Path driver = work.resolve(DRIVER);
-		try (InputStream in = Objects.requireNonNull(ProcessAotMojo.class.getResourceAsStream(DRIVER), DRIVER)) {
-			byte[] text = in.readAllBytes();
-			if (!Files.isRegularFile(driver) || !Arrays.equals(Files.readAllBytes(driver), text)) {
-				Files.createDirectories(work);
-				Files.write(driver, text);
-			}
-		}
-		return driver;
-	}
-
 	/**
 	 * Runs the engine on the class path into {@code staging}, whose directories it
 	 * clears.
 	 * @return the initializer's name, the last line it printed
 	 */
-	private String generate(Path driver, List<String> classPath, Path staging)
-			throws IOException, MojoFailureException {
+	private String generate(Path work, List<String> classPath, Path staging) throws IOException, MojoFailureException {
 		MavenProject project = required(this.project, "project");
 		String main = required(this.mainClass, "mainClass");
-		List<String> command = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
-				String.join(File.pathSeparator, classPath), driver.toString(), main,
-				staging.resolve("sources").toString(), staging.resolve("resources").toString(),
-				staging.resolve("classes").toString(), project.getGroupId(), project.getArtifactId());
-		getLog().debug("running " + String.join(" ", command));
-		Process process = new ProcessBuilder(command).redirectErrorStream(true)
-			.redirectInput(ProcessBuilder.Redirect.from(new File(isWindows() ? "NUL" : "/dev/null")))
-			.start();
-		// a line is said as it is printed, but for the last so far: the last of all is
-		// the
-		// initializer's name, or part of what a failure says
-		List<String> output = new ArrayList<>();
-		try (var lines = process.inputReader(StandardCharsets.UTF_8)) {
-			for (String line; (line = lines.readLine()) != null;) {
-				if (!output.isEmpty()) {
-					getLog().info(output.get(output.size() - 1));
-				}
-				output.add(line);
-			}
-		}
-		int status;
-		try {
-			status = process.waitFor();
-		}
-		catch (InterruptedException ex) {
-			process.destroyForcibly();
-			Thread.currentThread().interrupt();
-			throw new IOException("interrupted", ex);
-		}
-		if (status != 0 || output.isEmpty()) {
-			throw new MojoFailureException(
-					"Spring's AOT engine failed on " + main + " (exit " + status + "):\n" + String.join("\n", output));
-		}
-		return output.get(output.size() - 1);
+		return SpringAotEngine.run(DRIVER, work, project.getBasedir().toPath(), classPath,
+				List.of(main, staging.resolve("sources").toString(), staging.resolve("resources").toString(),
+						staging.resolve("classes").toString(), project.getGroupId(), project.getArtifactId()),
+				main, getLog());
 	}
 
 	/**
@@ -356,10 +320,6 @@ public class ProcessAotMojo extends AbstractMojo {
 		try (Stream<Path> tree = Files.walk(directory)) {
 			return tree.filter(Files::isRegularFile).sorted(Comparator.comparing(Path::toString)).toList();
 		}
-	}
-
-	private static boolean isWindows() {
-		return System.getProperty("os.name", "").startsWith("Windows");
 	}
 
 	private static Path path(@Nullable File file) {

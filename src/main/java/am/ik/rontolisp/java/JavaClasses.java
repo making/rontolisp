@@ -52,8 +52,8 @@ final class JavaClasses {
 			"java.nio.charset", "java.util.concurrent", "java.util.concurrent.atomic", "java.util.concurrent.locks",
 			"java.net", "java.time", "java.time.chrono", "java.time.format", "java.time.temporal", "java.time.zone",
 			"java.security", "java.security.spec", "java.util.regex", "java.util.stream", "java.util.zip", "java.text",
-			"java.math", "java.nio", "java.nio.file", "java.nio.file.attribute", "javax.net", "javax.crypto",
-			"javax.crypto.interfaces", "javax.crypto.spec", "javax.security.auth");
+			"java.math", "java.nio", "java.nio.file", "java.nio.file.attribute", "javax.net", "javax.net.ssl",
+			"javax.crypto", "javax.crypto.interfaces", "javax.crypto.spec", "javax.security.auth");
 
 	/**
 	 * What the qualified name of a class with a file of the library starts with
@@ -89,12 +89,14 @@ final class JavaClasses {
 	 * does not have is refused by name, and no file of the program is looked for. Beside
 	 * {@code java} and {@code javax}, the Java SE modules export {@code org.w3c.dom},
 	 * {@code org.xml.sax} ({@code java.xml}) and {@code org.ietf.jgss}
-	 * ({@code java.security.jgss}) and their subpackages.
+	 * ({@code java.security.jgss}) and their subpackages. Mockito's are refused so too,
+	 * wherever they are ({@link #instead}).
 	 */
 	boolean isPlatform(String name) {
 		return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith(SERVER_PACKAGE + ".")
 				|| name.startsWith("org.w3c.dom.") || name.startsWith("org.xml.sax.")
-				|| name.startsWith("org.ietf.jgss.") || (testLibrary(name) && !this.files.ownAssertj());
+				|| name.startsWith("org.ietf.jgss.") || name.startsWith(MOCKITO)
+				|| (testLibrary(name) && !this.files.ownAssertj());
 	}
 
 	/**
@@ -113,6 +115,25 @@ final class JavaClasses {
 	private static final String ASSERTJ = "org.assertj.core.";
 
 	private static final String OPENTEST4J = "org.opentest4j.";
+
+	private static final String MOCKITO = "org.mockito.";
+
+	/**
+	 * What is said behind the refusal of a class of a test library, or of a member of
+	 * one: what reads the whole of AssertJ, and why no run has Mockito -- its mocks are
+	 * of classes it makes while the tests run, so its sources would compile and every
+	 * mock fail.
+	 */
+	private static String instead(@Nullable String className) {
+		if (className != null && className.startsWith(ASSERTJ)) {
+			return ": --assertj-from-source-path, the Maven plugin's assertjFromSourcePath, reads the program's own "
+					+ "AssertJ from its sources jar";
+		}
+		if (className != null && className.startsWith(MOCKITO)) {
+			return ": Mockito makes the class of a mock while the tests run, which a compiled program cannot";
+		}
+		return "";
+	}
 
 	/**
 	 * The classes a program's own AssertJ finds by name and makes and calls by
@@ -1092,9 +1113,15 @@ final class JavaClasses {
 	 * @param named the class, or {@code null} for a member
 	 */
 	static LispReadException missing(@Nullable Source source, int pos, String what, @Nullable String named) {
-		return new Missing(what + " is not supported by the experimental Java subset yet",
+		return new Missing(what + " is not supported by the experimental Java subset yet" + instead(named),
 				source == null ? null : SourceLocation.at(source.file(), pos, source.text()),
 				named == null ? NO_METHOD : NO_CLASS, named);
+	}
+
+	/** {@link #missing} of a method or a constructor of a class. */
+	static LispReadException missingMember(@Nullable Source source, int pos, String what, JavaClass in) {
+		return new Missing(what + " is not supported by the experimental Java subset yet" + instead(in.name),
+				source == null ? null : SourceLocation.at(source.file(), pos, source.text()), NO_METHOD, null);
 	}
 
 	/**
@@ -1656,6 +1683,9 @@ final class JavaClasses {
 		}
 		JavaClass type = staticallyImported(typeName, unit, at);
 		if (type == null) {
+			if (typeName.startsWith(MOCKITO)) {
+				throw missing(unit.source(), at, "the class " + typeName, typeName);
+			}
 			String junit = junitMissing(typeName, unit);
 			throw error(unit.source(), at, junit != null ? junit
 					: "cannot find symbol: class " + typeName.substring(typeName.lastIndexOf('.') + 1));

@@ -1120,6 +1120,10 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("%JAVA-FORMAT-CHECKED"));
 		assertThat(lower(doubles.formatted("args[0]"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
+		// a Formatter's walk is the one walk of a program that has it
+		assertThat(lower(doubles.formatted("args[0], new java.util.Formatter().format(args[1], 1)"), "L5.java"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-BUILT-CHECKED ")
+					&& !form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
 		assertThat(lower(handed.formatted("\"%.2d\""), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED |format| |args| "));
 		// What a constant control is refused for, and an argument's class its conversion

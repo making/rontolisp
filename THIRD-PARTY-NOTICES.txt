@@ -688,6 +688,7 @@ Files:
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractThrowableAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AfterAssertionErrorCollected.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AssertFactory.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AssertProvider.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AssertionErrorCollector.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/Assertions.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java

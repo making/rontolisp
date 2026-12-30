@@ -25,6 +25,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 - [`spring-di/`](spring-di/README.md): beans made by Spring Framework's `AnnotationConfigApplicationContext`
 - [`reflection/`](reflection/README.md): classes chosen by name through reflection, as GraalVM reachability metadata declares them
 - [`spring-boot-runtime-hints/`](spring-boot-runtime-hints/README.md): a Spring Boot application that finds a class by a computed name, declared in Java by a `RuntimeHintsRegistrar`
+- [`spring-boot-test/`](spring-boot-test/README.md): a Spring Boot application's tests, with `RestTestClient` and `MockMvc`, run on a JDK and as rontolisp compiles them
 - [`logging/`](logging/README.md): `java.util.logging`, SLF4J and Commons Logging through it, and the same records in the host's `wasi:logging`
 - [`shiori/`](shiori/README.md): a web application on PostgreSQL, `db/shiori` in Java
 - [`spin-postgres/`](spin-postgres/README.md): JDBC through Spin's connection, TLS included: a servlet whose driver runs on `spin:postgres/postgres`
@@ -51,10 +52,11 @@ profile, and `hello-java` builds the Preview 1 module only. `rust-calls-java/` h
 main class either: it is a component exporting a WIT world, and its test calls the
 exported function under a JDK and on rontolisp's interpreter (the plugin's `test` goal).
 
-`spring-boot-webmvc/`, `spring-boot-rest-client/` and `spring-boot-runtime-hints/` are Maven
-projects too, with the parent Spring Initializr gives them, `spring-boot-starter-parent`:
-`mvn spring-boot:run` runs one on the JDK, and `mvn package` builds a component (and the
-first two's Cloudflare Worker). `spring-boot-webmvc/` and `spring-boot-runtime-hints/` are
+`spring-boot-webmvc/`, `spring-boot-rest-client/`, `spring-boot-runtime-hints/` and
+`spring-boot-test/` are Maven projects too, with the parent Spring Initializr gives them,
+`spring-boot-starter-parent`: `mvn spring-boot:run` runs one on the JDK, and `mvn package`
+builds a component (and the first two's Cloudflare Worker). `spring-boot-webmvc/` and
+`spring-boot-runtime-hints/` are
 checked by the Maven plugin's build test (`MavenBuildE2eTest`), not by `examples.yaml`;
 `spring-boot-webmvc/` and `spring-boot-rest-client/` are served on every target, beside a
 JDK, by `FetchSpecE2eTest#javaHttpServer` under `-Drontolisp.fetch-spec.profiles=spring`.

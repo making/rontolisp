@@ -467,6 +467,13 @@ $ mvn test
   sources jar of each dependency javac compiles the tests against, JUnit Jupiter's among
   them. A dependency with no sources jar is a warning.
 - A `.wasm` runs with `/tmp` preopened, where a `@TempDir` is made.
+- In a project whose tests have Spring's TestContext framework (`spring-test`, which
+  `spring-boot-starter-test` brings), Spring's AOT engine first generates the application
+  contexts the test classes ask for, as it does for a native image's tests, in a JVM of its
+  own on the tests' class path. They land under `target/rontolisp/test/spring-aot`, on the
+  source path before the project's sources, and the project needs no execution for it. Where the
+  build has one of `spring-boot-maven-plugin`'s `process-test-aot`, what that goal generated is
+  read instead ([Spring Boot tests](../java/testing.md#spring-boot-tests)).
 
 ## Parameters
 
