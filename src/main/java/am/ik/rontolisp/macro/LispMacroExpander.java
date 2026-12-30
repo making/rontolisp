@@ -247,10 +247,12 @@ public final class LispMacroExpander {
 	 * What {@code macroexpand-1} alone answers for a CL macro, where that is not the
 	 * {@link #expandBuiltinMacro} expansion the compile passes read. A code walker that
 	 * trusts {@code macro-function} emits the answer where the form stood, so it runs on
-	 * every backend as the form does there, whatever the program defines:
+	 * every backend as the form does there, whatever the program defines, and so it does
+	 * in the {@code eval} of a compiled program:
 	 * <ul>
 	 * <li>a type test of a type a program can define, or define a subtype of, is a
-	 * {@code typep}, asked where it runs ({@link #typeTestIn});
+	 * {@code typep}, asked where it runs, and so is one no standard predicate makes
+	 * ({@link #typeTestIn});
 	 * <li>{@code with-slots} and {@code with-accessors} have CL's own shape, a
 	 * {@code let} of the instance around a {@code symbol-macrolet} of the variables. A
 	 * walker expands the body after it, and keeps the names in scope for what a
@@ -261,6 +263,8 @@ public final class LispMacroExpander {
 	 * <li>a macro the evaluator and the compilers run natively answers the expansion
 	 * every backend lowers it to, or the CL one where the native form has none
 	 * ({@code return}, {@code lambda});
+	 * <li>{@code with-open-file} opens by CL's own call, not by one that names its mode
+	 * by position;
 	 * <li>{@code handler-case}, the definers and the forms that establish handlers and
 	 * restarts, which the scans of a program look for by name, and a {@code setf} of a
 	 * place whose store is read off the program ({@link #expandSetfForWalker}) answer a
@@ -288,6 +292,7 @@ public final class LispMacroExpander {
 			case LispNames.SETF -> cons.isProperList() ? expandSetfForWalker(cons) : null;
 			case LispNames.PSETF -> expandPsetf(cons);
 			case LispNames.SHIFTF -> expandShiftf(cons);
+			case LispNames.WITH_OPEN_FILE -> expandWithOpenFile(cons, true, OpenAdmission.NATIVE, true);
 			case LispNames.WITH_OPEN_STREAM -> expandWithOpenStream(cons, true);
 			case LispNames.PRINT_UNREADABLE_OBJECT -> expandPrintUnreadableObject(cons);
 			case LispNames.WITH_PACKAGE_ITERATOR -> expandWithPackageIterator(cons);
@@ -322,10 +327,11 @@ public final class LispMacroExpander {
 
 	/**
 	 * A {@code setf} as {@link #expandForWalker} answers it: of several pairs one
-	 * {@code setf} a pair, of one pair its expansion where a program has no say in it.
-	 * The store of a slot is found through the program's classes, that of {@code get}
-	 * through a definition, and the functions {@code (setf (fdefinition 'name) ...)}
-	 * defines are read off the form, so those are
+	 * {@code setf} a pair, of one pair its expansion where that calls standard operators
+	 * alone and a program has no say in it. The store of a slot is found through the
+	 * program's classes, that of {@code get} through a definition, and the functions
+	 * {@code (setf (fdefinition 'name) ...)} defines are read off the form; that of
+	 * {@code gethash} or {@code aref} is an operator of the implementation's. Those are
 	 * {@code (%setf 'accessor argument... value)}, a call to a walker as the place is.
 	 */
 	private static LispVal expandSetfForWalker(LispCons cons) {
@@ -333,23 +339,60 @@ public final class LispMacroExpander {
 		if (pairs != null) {
 			return pairs;
 		}
+		List<LispVal> parts = cons.toList();
+		List<LispVal> operands = new ArrayList<>();
+		if (parts.size() == 3) {
+			if (undeclaredPlace(parts.get(1)) instanceof LispCons place && place.isProperList()) {
+				operands.addAll(place.toList().subList(1, place.toList().size()));
+			}
+			operands.add(parts.get(2));
+		}
 		Boolean outer = CONTEXT_FREE.get();
 		CONTEXT_FREE.set(Boolean.TRUE);
 		try {
-			return expandSetf(cons, java.util.Map.of(), EMPTY_CLOS_REGISTRY, false, true, true, ANY_VARIABLE);
+			LispVal expansion = expandSetf(cons, java.util.Map.of(), EMPTY_CLOS_REGISTRY, false, true, true,
+					ANY_VARIABLE);
+			if (!callsInternalOperator(expansion, operands)) {
+				return expansion;
+			}
 		}
 		catch (LeftToTheConsumer | UnsupportedOperationException ex) {
-			List<LispVal> parts = cons.toList();
-			List<LispVal> place = ((LispCons) undeclaredPlace(parts.get(1))).toList();
-			List<LispVal> call = new ArrayList<>(
-					List.of(new LispSymbol(LispNames.SETF_INTERNAL), quoteOf(place.get(0))));
-			call.addAll(place.subList(1, place.size()));
-			call.add(parts.get(2));
-			return listToCons(call);
+			// As one that calls such an operator: the store is its consumer's.
 		}
 		finally {
 			CONTEXT_FREE.set(outer);
 		}
+		List<LispVal> call = new ArrayList<>(List.of(new LispSymbol(LispNames.SETF_INTERNAL),
+				quoteOf(((LispCons) undeclaredPlace(parts.get(1))).car())));
+		call.addAll(operands);
+		return listToCons(call);
+	}
+
+	/**
+	 * Whether an expansion calls an operator of the implementation's that a compiler has
+	 * the code of where the call stands and no function for ({@link InternalCallShapes}):
+	 * a compiled program's {@code eval} finds none.
+	 * @param expansion the expansion
+	 * @param operands the program's own forms in it, which are not looked into
+	 */
+	private static boolean callsInternalOperator(LispVal expansion, List<LispVal> operands) {
+		if (!(expansion instanceof LispCons cons) || operands.stream().anyMatch(operand -> operand == expansion)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol operator) {
+			if (LispNames.isQuote(operator.name())) {
+				return false;
+			}
+			if (InternalCallShapes.of(operator.name()) != null) {
+				return true;
+			}
+		}
+		for (LispVal cursor = cons; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+			if (callsInternalOperator(cell.car(), operands)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -12400,6 +12443,13 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandWithOpenFile(LispCons cons, boolean unwindProtect, OpenAdmission admission) {
+		return expandWithOpenFile(cons, unwindProtect, admission, false);
+	}
+
+	// openAsWritten: the open is the (open filespec . options) of CLHS, not the call
+	// naming its mode by position a backend compiles.
+	private static LispVal expandWithOpenFile(LispCons cons, boolean unwindProtect, OpenAdmission admission,
+			boolean openAsWritten) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec)) {
 			throw new IllegalArgumentException(
@@ -12432,6 +12482,9 @@ public final class LispMacroExpander {
 			// compiled call, which leaves out what open ignores and hands a computed key
 			// to the function.
 			return buildWithOpenFileFrom(var, open, parts.subList(2, parts.size()), unwindProtect, true);
+		}
+		if (openAsWritten) {
+			return buildWithOpenFileFrom(var, open, parts.subList(2, parts.size()), unwindProtect, false);
 		}
 		KeywordTail leftmost = KeywordTail.leftmost(specParts, 2, "__kwl");
 		if (leftmost != null) {
@@ -50031,10 +50084,15 @@ public final class LispMacroExpander {
 	 * value may define its class where classes are defined as the program runs -- a call
 	 * into a library not loaded yet, the body a handler stands around --, so there a type
 	 * a program can define is a {@code typep}, made where the test runs, and the
-	 * expansion is a function of the form alone.
+	 * expansion is a function of the form alone. For {@link #expandForWalker}, which
+	 * hands over that registry itself, a test that calls an operator of the
+	 * implementation's is one too.
 	 */
 	private static LispVal typeTestIn(LispVal value, LispVal typeSpec, ClosRegistry closRegistry) {
-		return makeTypeTest(value, typeSpec, closRegistry.definesTypesAsItRuns() ? ASKED_WHERE_IT_RUNS : closRegistry);
+		LispVal test = makeTypeTest(value, typeSpec,
+				closRegistry.definesTypesAsItRuns() ? ASKED_WHERE_IT_RUNS : closRegistry);
+		return closRegistry == ASKED_WHERE_IT_RUNS && callsInternalOperator(test, List.of()) ? typepOf(value, typeSpec)
+				: test;
 	}
 
 	private static LispVal typepOf(LispVal value, LispVal typeSpec) {

@@ -33,6 +33,8 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   `#'L`. The macro-time evaluator defines the function too:
   a compile-time `eval-when` (the suite's `report-and-ignore-errors`) runs the form as `eval`
   would have. Ids nest (`3-1` inside site 3), stable across reruns.
+- `(eval (macroexpand-1 'FORM))` is judged as the `eval` of the expansion the walk makes, an internal form folded
+  to the native one first (`evalExpansion`): a definer is compiled ahead as it is written.
 - Left to `_eval`: a site inside a `macrolet`, `symbol-macrolet` or a macro-shadowing `flet`
   (its local macros are no part of the null lexical environment); a form holding an object, a
   `#S`, a circle or a read-time evaluation; a form naming an operator the compile paths take only
@@ -518,6 +520,8 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   Cost: a program whose data spells nothing more is byte-identical (the 1,431 ci-spec cases one by one, the clack,
   ningle and postgres examples). `eval` inside a list or a vector of the data evaluates where the program calls a
   computed designator (`turnsDataIntoCalls`). A `coerce` evaluates only where its type can be `function`.
+- **`(%setf 'accessor argument... value)` in the data is scanned as the `setf` it folds to** (`Scan.namedStore`): the
+  place rows and the stores' gates look for `setf`, and without it a place no other form named stored nothing.
 - **What `uiop` evaluates counts as what `eval` does** (`evaluatesByUiop`): the library is spliced behind the pass,
   which sees the program's call alone. `eval-input`, `eval-thunk`, `standard-eval-thunk`, `load-from-string`, `load*`:
   a literal text or a quoted form is the program's data, a `lambda` or `#'` is called, anything else reads.

@@ -2962,6 +2962,68 @@
                      (append (cddr named) (cdr function)))))
           (%eval-walked-names args)))
 
+;; ---- what the other answers of macroexpand-1 call ----
+
+;; The implementation's operators the expansions call. A compiler writes the code of one
+;; where the call stands, so a function here holds such a call, or a standard function
+;; does the same.
+(defun %eval-row-%check-list (args env)
+  (list
+   (if (eq (cadr (cadr args)) 'endp) '%eval-loop-check-list '%eval-check-list)
+   (car args)))
+
+(defun %eval-check-list (list) (%check-list list 'pushnew))
+
+(defun %eval-row-%remf-tail (args env) (cons '%eval-remf-tail args))
+
+(defun %eval-remf-tail (plist indicator) (%remf-tail plist indicator))
+
+(defun %eval-row-%make-string-output-stream (args env)
+  '(make-string-output-stream))
+
+(defun %eval-row-%string-stream-contents (args env)
+  (cons 'get-output-stream-string args))
+
+(defun %eval-row-%make-string-input-stream (args env)
+  (cons 'make-string-input-stream args))
+
+;; The one object an expansion makes is the readtable of with-standard-io-syntax.
+(defun %eval-row-%obj-new (args env) '(copy-readtable nil))
+
+;; The message of a wrong count is a call with the counts, any other a string.
+(defun %eval-row-%program-error (args env)
+  (let ((message (car args)))
+    (cond ((not (consp message)) (list '%eval-signal-program-error message))
+          ((eq (car message) '%arity-surplus-message)
+           (cons '%eval-surplus (cdr message)))
+          (t (list* '%eval-wrong-count "least" (cdr message))))))
+
+(defun %eval-surplus (limit counted rest)
+  (while (consp rest)
+    (setq counted (+ counted 1))
+    (setq rest (cdr rest)))
+  (%eval-wrong-count "most" limit counted))
+
+(defun %eval-signal-program-error (message) (%program-error message))
+
+;; The report of a check-type.
+(defun %eval-row-%pc-without-readably (args env)
+  `(%eval-without-readably (lambda () ,(car args))))
+
+(defun %eval-without-readably (thunk) (%pc-without-readably (funcall thunk)))
+
+(defun %eval-row-%string-concat (args env) (cons '%eval-string-concat args))
+
+(defun %eval-string-concat (text more) (%string-concat text more))
+
+(defun %eval-row-%prin1-piece (args env) (cons 'prin1-to-string args))
+
+(defun %eval-row-%princ-piece (args env) (cons 'princ-to-string args))
+
+(defun %eval-row-%text-control (args env) (cons '%eval-text-control args))
+
+(defun %eval-text-control (text) (%text-control text))
+
 ;; ---- streams ----
 
 (defun %eval-row-with-open-file (args env)

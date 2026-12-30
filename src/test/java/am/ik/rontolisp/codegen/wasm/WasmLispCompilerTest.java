@@ -235,7 +235,7 @@ class WasmLispCompilerTest {
 		// is its protected form.
 		byte[] region = { Instruction.TRY_TABLE, (byte) Type.EQ.code(), 1, Instruction.CATCH_REF, 0, 0 };
 		byte[] seven = { Instruction.I32_CONST, (byte) 0xE1, 0x3C }; // 7777
-		byte[] module = compile("(unwind-protect 1 (princ (list 7777)))");
+		byte[] module = compile("(unwind-protect (error \"x\") (princ (list 7777)))");
 		assertThat(count(module, region)).isOne();
 		assertThat(count(module, seven)).isOne();
 		assertThat(count(compile("(unwind-protect (princ 7777))"), region)).isZero();
@@ -252,10 +252,11 @@ class WasmLispCompilerTest {
 	@Test
 	void ehModeEmitsTagSectionAndPlainModuleDoesNot() {
 		// The EH machinery (tag section id 13) is emitted ONLY when the program uses a
-		// catching/cleanup form; a program without them stays byte-identical to a
-		// build that never knew about EH and in particular carries no tag section.
+		// catching/cleanup form around what can throw; a program without them stays
+		// byte-identical to a build that never knew about EH and in particular carries
+		// no tag section.
 		byte[] plain = compile("(print 1)");
-		byte[] eh = compile("(print (ignore-errors 1))");
+		byte[] eh = compile("(print (ignore-errors (error \"x\")))");
 		assertThat(containsSection(plain, 13)).isFalse();
 		assertThat(containsSection(eh, 13)).isTrue();
 	}

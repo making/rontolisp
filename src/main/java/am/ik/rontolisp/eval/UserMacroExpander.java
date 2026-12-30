@@ -3581,6 +3581,37 @@ public final class UserMacroExpander {
 		}
 	}
 
+	/**
+	 * The form a call of {@code macroexpand} or {@code macroexpand-1} the walk answers
+	 * expands: a literal one, but a symbol read through a computed environment.
+	 * @param form a form
+	 * @return the literal, or null for any other form
+	 */
+	static @Nullable LispVal expandedLiteral(LispVal form) {
+		if (!isOperator(form, LispNames.MACROEXPAND) && !isOperator(form, LispNames.MACROEXPAND_1)
+				|| !((LispCons) form).isProperList()) {
+			return null;
+		}
+		List<LispVal> parts = ((LispCons) form).toList();
+		return (parts.size() == 2 || parts.size() == 3) && parts.get(1) instanceof LispCons quoted
+				&& quoted.car() instanceof LispSymbol qs && LispNames.QUOTE.equals(qs.name())
+				&& quoted.cdr() instanceof LispCons datum
+				&& !(datum.car() instanceof LispSymbol && parts.size() == 3 && !(parts.get(2) instanceof LispNil))
+						? datum.car() : null;
+	}
+
+	/**
+	 * What a call {@link #expandedLiteral} has the form of answers.
+	 * @param call the call
+	 * @param literal the form it expands
+	 * @param macroEval the macro-time evaluator
+	 * @return the expansion, the literal itself where it is no macro call
+	 */
+	static LispVal expansionOfLiteral(LispCons call, LispVal literal, LispEvaluator macroEval) {
+		return isOperator(call, LispNames.MACROEXPAND) ? macroEval.macroexpand(literal)
+				: macroEval.macroexpand1(literal);
+	}
+
 	/** Walks what a form holds that is no macro call. */
 	private static LispVal expandSubforms(LispCons cons, LispEvaluator macroEval, boolean topLevel) {
 		if (cons.car() instanceof LispSymbol sym) {
@@ -3810,13 +3841,9 @@ public final class UserMacroExpander {
 					// symbol read through a computed environment, whose answer is the
 					// environment's (a helper a macro hands its &environment to), and
 					// which the prelude defun answers unchanged at run time.
-					if ((parts.size() == 2 || parts.size() == 3) && parts.get(1) instanceof LispCons quoted
-							&& quoted.car() instanceof LispSymbol qs && LispNames.QUOTE.equals(qs.name())
-							&& quoted.cdr() instanceof LispCons quotedCdr && !(quotedCdr.car() instanceof LispSymbol
-									&& parts.size() == 3 && !(parts.get(2) instanceof LispNil))) {
-						LispVal target = quotedCdr.car();
-						LispVal expanded = LispNames.MACROEXPAND.equals(sym.name()) ? macroEval.macroexpand(target)
-								: macroEval.macroexpand1(target);
+					LispVal target = expandedLiteral(cons);
+					if (target != null) {
+						LispVal expanded = expansionOfLiteral(cons, target, macroEval);
 						// CL's expanded-p rides along as a literal second value (both
 						// expanders answer the SAME reference when nothing expanded), so
 						// the fold answers what the interpreter answers -- and a literal
