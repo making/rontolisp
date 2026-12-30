@@ -4,7 +4,7 @@ Each chapter compiled as one program (`-o chapter.jar`) and run with `java -jar 
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**20,754 / 21,933 tests pass (94.6%)** -- 757 fail, 422 signal an error, 0 were refused by the compiler, 0 ended the run.
+**20,754 / 21,933 tests pass (94.6%)** -- 757 fail, 421 signal an error, 0 were refused by the compiler, 1 ended the run.
 
 0 top-level forms could not be read, 18 could not be compiled or ended the run, 3 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -27,7 +27,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | objects | 863 | 670 | 72 | 121 | 0 | 0 | 77.6% | 17 |
 | packages | 499 | 467 | 17 | 15 | 0 | 0 | 93.6% | 1 |
 | pathnames | 215 | 193 | 21 | 1 | 0 | 0 | 89.8% | 0 |
-| printer | 2,445 | 2,292 | 134 | 19 | 0 | 0 | 93.7% | 1 |
+| printer | 2,445 | 2,292 | 134 | 18 | 0 | 1 | 93.7% | 1 |
 | rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 1 |
 | reader | 674 | 558 | 88 | 28 | 0 | 0 | 82.8% | 0 |
 | sequences | 3,287 | 3,266 | 2 | 19 | 0 | 0 | 99.4% | 0 |
@@ -38,7 +38,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | system-construction | 77 | 41 | 9 | 27 | 0 | 0 | 53.2% | 0 |
 | types-and-classes | 626 | 497 | 115 | 14 | 0 | 0 | 79.4% | 0 |
 | shared auxiliary files | | | | | | | | 0 |
-| **total** | **21,933** | **20,754** | **757** | **422** | **0** | **0** | **94.6%** | **21** |
+| **total** | **21,933** | **20,754** | **757** | **421** | **0** | **1** | **94.6%** | **21** |
 
 ## Gap against the interpreter
 
@@ -50,10 +50,11 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | environment | 157 | 139 | 18 | 74.8% | 66.2% |
 | iteration | 838 | 834 | 4 | 99.4% | 98.9% |
 | printer | 2,296 | 2,292 | 4 | 93.9% | 93.7% |
-| data-and-control-flow | 1,392 | 1,389 | 3 | 97.5% | 97.3% |
 | arrays | 1,354 | 1,352 | 2 | 99.9% | 99.7% |
 | misc | 734 | 732 | 2 | 99.2% | 98.9% |
 | system-construction | 43 | 41 | 2 | 55.8% | 53.2% |
+| data-and-control-flow | 1,390 | 1,389 | 1 | 97.3% | 97.3% |
+| packages | 468 | 467 | 1 | 93.6% | 93.6% |
 | streams | 781 | 780 | 1 | 97.4% | 97.3% |
 | strings | 472 | 471 | 1 | 92.7% | 92.5% |
 | characters | 255 | 255 | 0 | 98.5% | 98.5% |
@@ -68,10 +69,9 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | structures | 1,344 | 1,344 | 0 | 96.4% | 96.4% |
 | symbols | 1,121 | 1,121 | 0 | 97.9% | 97.9% |
 | sequences | 3,265 | 3,266 | -1 | 99.3% | 99.4% |
-| packages | 464 | 467 | -3 | 92.8% | 93.6% |
-| types-and-classes | 490 | 497 | -7 | 78.3% | 79.4% |
+| types-and-classes | 493 | 497 | -4 | 78.8% | 79.4% |
 | objects | 625 | 670 | -45 | 72.4% | 77.6% |
-| **total** | **20,816** | **20,754** | **62** | **94.9%** | **94.6%** |
+| **total** | **20,821** | **20,754** | **67** | **94.9%** | **94.6%** |
 
 ## Most frequent failure reasons
 
@@ -110,6 +110,7 @@ One row per test.
 | 3 | `The assertion (X (X X::X) 'X) failed.` |
 | 3 | `The function CL-TEST::DMC-GF-04 is undefined` |
 | 3 | `X: no clause matches A` |
+| 3 | `X: no clause matches X` |
 | 2 | `No active restart: X` |
 | 2 | `The function CL-TEST::INSPECT is undefined` |
 | 2 | `The value (X X X) is not of type X` |
@@ -117,7 +118,6 @@ One row per test.
 | 2 | `The variable CL-TEST::*DMC-TIMES* is unbound` |
 | 2 | `X cannot load module X at run time on the compiled backends (modules are spliced at compile time)` |
 | 2 | `X: no clause matches T` |
-| 2 | `X: no clause matches X` |
 | 1 | `#. read-time evaluation is not supported` |
 
 ## Top-level forms lost
