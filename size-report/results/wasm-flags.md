@@ -5,7 +5,7 @@ the prose below it is [`../notes/wasm-flags.md`](../notes/wasm-flags.md).
 How the report is built and run: [../README.md](../README.md).
 
 - measured: 2026-12-30
-- rontolisp: 0.1.0-SNAPSHOT (`fe7a33d`)
+- rontolisp: 0.1.0-SNAPSHOT (`c77d79b`)
 - validated on: wasmtime 51.0.0 (32656dc48 2026-11-20)
 
 | Program | Flags | Module | WASI | Size (bytes) |
@@ -30,10 +30,10 @@ How the report is built and run: [../README.md](../README.md).
 | pi_approx (Java) | `--optimize=size` | core (command) | Preview 1 | 1,395 |
 | pi_approx (Java) | `--component --optimize=size` | component (command) | Preview 3 | 2,207 |
 | pi_approx (Java, nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 1,132 |
-| zlib | `--optimize=off` | core (command) | Preview 1 | 417,167 |
-| zlib | `--optimize` | core (command) | Preview 1 | 80,931 |
-| zlib | `--optimize=size` | core (command) | Preview 1 | 47,971 |
-| zlib | `--component --optimize=size` | component (command) | Preview 3 | 49,616 |
+| zlib | `--optimize=off` | core (command) | Preview 1 | 423,016 |
+| zlib | `--optimize` | core (command) | Preview 1 | 84,183 |
+| zlib | `--optimize=size` | core (command) | Preview 1 | 48,777 |
+| zlib | `--component --optimize=size` | component (command) | Preview 3 | 50,418 |
 | dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 234,269 |
 | dom_reactor | `--no-wasi --optimize` | core (reactor) | none | 3,101 |
 | dom_reactor | `--no-wasi --optimize=size` | core (reactor) | none | 2,382 |
