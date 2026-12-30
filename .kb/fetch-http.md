@@ -304,6 +304,12 @@ header/trailer messages, concatenated members, a zlib preset dictionary read as 
   answer depend on buffer boundaries. The decoders stay with always-try: the only rule that is a
   function of the octets (keeps the chunk invariant below) and reports a cut reply instead of
   dropping it. `InflateCases.oracle` answers `available()` 1 so every JDK reads that way.
+- **The Java library's `java.util.zip` sits over the primitives** (2026-12-30): `Inflater` on
+  `%inflate-new`/`%inflate-feed`/`%inflate-continue`/`%inflate-drop`/`%inflate-remaining`/
+  `%inflate-adler`/`%inflate-needs-dictionary`/`%inflate-set-dictionary`/`%inflate-finish`;
+  zlib preset dictionaries (`FDICT`, phase 7 `NEED_DICT`) seed the last 32 KB of the window;
+  `%inflate-finish` still answers nil at phase 7 so the Clojure reader's "dictionary read as
+  the end" does not change. A DONE decoder keeps trailing octets unread (`getRemaining`).
 - **Two implementations, unit for unit**: `runtime/RontoInflate` (pure Java, not `Inflater`: native
   zlib is not in the playground's Web Image) for the interpreter (`Environment.defineInflate`) and the
   JVM (classes TRAVEL, `JvmLispCompiler.INFLATE_RUNTIME_CLASS_FILES`); `eval/inflate.lisp`, spliced

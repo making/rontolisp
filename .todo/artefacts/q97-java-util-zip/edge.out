@@ -1,0 +1,66 @@
+EdgeProbe.java:22: warning: [deprecation] getTotalIn() in Inflater has been deprecated
+    static String st(Inflater inf) { return "totalIn=" + inf.getTotalIn() + " totalOut=" + inf.getTotalOut() + " rem=" + inf.getRemaining() + " needIn=" + inf.needsInput() + " needDict=" + inf.needsDictionary() + " fin=" + inf.finished() + " adler=" + inf.getAdler(); }
+                                                            ^
+EdgeProbe.java:22: warning: [deprecation] getTotalOut() in Inflater has been deprecated
+    static String st(Inflater inf) { return "totalIn=" + inf.getTotalIn() + " totalOut=" + inf.getTotalOut() + " rem=" + inf.getRemaining() + " needIn=" + inf.needsInput() + " needDict=" + inf.needsDictionary() + " fin=" + inf.finished() + " adler=" + inf.getAdler(); }
+                                                                                              ^
+2 warnings
+== inflate len0 ==
+before: totalIn=0 totalOut=0 rem=21 needIn=false needDict=false fin=false adler=1
+len0 k=0 after: totalIn=4 totalOut=0 rem=17 needIn=false needDict=false fin=false adler=1
+len0 again k=0 after: totalIn=4 totalOut=0 rem=17 needIn=false needDict=false fin=false adler=1
+empty array k=0 after: totalIn=4 totalOut=0 rem=17 needIn=false needDict=false fin=false adler=1
+normal k=23 after: totalIn=21 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1753024709
+raw before: totalIn=0 totalOut=0 rem=15 needIn=false needDict=false fin=false adler=0
+raw len0 k=0 after: totalIn=2 totalOut=0 rem=13 needIn=false needDict=false fin=false adler=0
+== inflate len0 when output buffer param invalid ==
+len0 bad off: THREW java.lang.ArrayIndexOutOfBoundsException: Range [6, 6 + 0) out of bounds for length 5
+len0 neg len: THREW java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + -1) out of bounds for length 5
+null len0: THREW java.lang.NullPointerException: Cannot read the array length because "output" is null
+== setInput ByteBuffer position ==
+bb pos2: pos=2 rem=19 totalIn=0 totalOut=0 rem=19 needIn=false needDict=false fin=false adler=1
+bb readonly: pos=0 rem=21
+bb null: THREW java.lang.NullPointerException: null
+== setDictionary ==
+wrong dict: totalIn=6 totalOut=0 rem=10 needIn=false needDict=true fin=false adler=1753024709 -> THREW java.lang.IllegalArgumentException:null after totalIn=6 totalOut=0 rem=10 needIn=false needDict=true fin=false adler=1753024709
+empty dict: THREW java.lang.IllegalArgumentException: null
+right dict partial slice: THREW java.lang.IllegalArgumentException: null
+bytebuffer dict pos: ok totalIn=6 totalOut=0 rem=10 needIn=false needDict=false fin=false adler=1753024709 bbpos=23
+bytebuffer dict null: THREW java.lang.NullPointerException: Cannot invoke "java.nio.ByteBuffer.position()" because "dictionary" is null
+setDictionary twice: second ok totalIn=6 totalOut=0 rem=10 needIn=false needDict=false fin=false adler=1753024709
+inflate after wrong dict then right: k=23 totalIn=16 totalOut=23 rem=0 needIn=true needDict=false fin=true adler=1776748761
+== gzip read chunk sizes ==
+single read 512 two members: n=5 text=first
+single read 6 two members: n=5 text=first
+single read 5 then 512: n=5 text=first then m=6 text=second
+single read 4 two members avail0 buf512: n=4 text=firs then m=1 text=t
+avail0 buf512 garble len=65 p=20: n=20 m=4 total=24 textEnd=tail
+avail0 buf512 garble len=66 p=21: n=21 m=4 total=25 textEnd=tail
+avail0 buf512 garble len=67 p=22: n=22 m=4 total=26 textEnd=tail
+avail0 buf512 garble len=75 p=30: n=30 m=4 total=34 textEnd=tail
+avail0 buf512 garble len=107 p=60: n=60 m=4 total=64 textEnd=tail
+empty1+x buf=25 avail0: 0: (all=41)
+empty1+x buf=26 avail0: 0: (all=41)
+empty1+x buf=27 avail0: 0: (all=41)
+empty1+x buf=28 avail0: 0: (all=41)
+empty1+x buf=29 avail0: 1:x (all=41)
+empty1+x buf=30 avail0: 1:x (all=41)
+empty1+x buf=31 avail0: 1:x (all=41)
+== gzip next member errors ==
+second cut body avail1: THREW java.io.EOFException: null
+second cut body avail0 buf512: THREW java.io.EOFException: null
+second bad trailer avail0: THREW java.util.zip.ZipException: Corrupt GZIP trailer
+second bad trailer avail1: THREW java.util.zip.ZipException: Corrupt GZIP trailer
+second hdr cut mid fextra avail1: 5:first
+== gzip flag/header order ==
+bad magic bad method: THREW java.util.zip.ZipException: Not in GZIP format
+ftext only header ok: java.util.zip.GZIPInputStream@5aabbb29
+os/mtime arbitrary: java.util.zip.GZIPInputStream@1ac85b0c
+fextra trunc size: THREW java.io.EOFException: null
+fextra trunc data: THREW java.io.EOFException: null
+fname unterminated: THREW java.io.EOFException: null
+fcomment unterminated: THREW java.io.EOFException: null
+fhcrc short: THREW java.io.EOFException: null
+== InflaterInputStream read loop ==
+iis read with len big returns how many: k=1000 available=0
+iis read small buf returns: k=10

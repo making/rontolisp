@@ -10362,6 +10362,78 @@ public final class LispNames {
 	public static final String INFLATE_FINISH_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_FINISH_INTERNAL;
 
 	/**
+	 * The internal {@code rontolisp::%inflate-feed} primitive:
+	 * {@code (%inflate-feed decoder octets)} appends octets to the decoder's input
+	 * without decoding them, answering nil.
+	 */
+	public static final String INFLATE_FEED_INTERNAL = "%INFLATE-FEED";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-continue} primitive:
+	 * {@code (%inflate-continue decoder limit)} decodes the input the decoder already
+	 * holds, as {@code %inflate-update} with no new octets does.
+	 */
+	public static final String INFLATE_CONTINUE_INTERNAL = "%INFLATE-CONTINUE";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-drop} primitive:
+	 * {@code (%inflate-drop decoder)} discards the unread input bytes the decoder holds,
+	 * keeping its bit state.
+	 */
+	public static final String INFLATE_DROP_INTERNAL = "%INFLATE-DROP";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-remaining} primitive:
+	 * {@code (%inflate-remaining decoder)} answers the unread input bytes the decoder
+	 * holds.
+	 */
+	public static final String INFLATE_REMAINING_INTERNAL = "%INFLATE-REMAINING";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-adler} primitive:
+	 * {@code (%inflate-adler decoder)} answers the current check value (zlib's Adler-32,
+	 * the dictionary id while waiting for one, 0 for raw).
+	 */
+	public static final String INFLATE_ADLER_INTERNAL = "%INFLATE-ADLER";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-needs-dictionary} primitive:
+	 * {@code (%inflate-needs-dictionary decoder)} answers t when a zlib preset dictionary
+	 * header waits for its dictionary.
+	 */
+	public static final String INFLATE_NEEDS_DICTIONARY_INTERNAL = "%INFLATE-NEEDS-DICTIONARY";
+
+	/**
+	 * The internal {@code rontolisp::%inflate-set-dictionary} primitive:
+	 * {@code (%inflate-set-dictionary decoder octets)} seeds the window with the last 32
+	 * KB of a preset dictionary and resumes, answering nil.
+	 */
+	public static final String INFLATE_SET_DICTIONARY_INTERNAL = "%INFLATE-SET-DICTIONARY";
+
+	/** The canonical spelling of {@code rontolisp::%inflate-feed}. */
+	public static final String INFLATE_FEED_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_FEED_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-continue}. */
+	public static final String INFLATE_CONTINUE_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_CONTINUE_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-drop}. */
+	public static final String INFLATE_DROP_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_DROP_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-remaining}. */
+	public static final String INFLATE_REMAINING_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_REMAINING_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-adler}. */
+	public static final String INFLATE_ADLER_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + INFLATE_ADLER_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-needs-dictionary}. */
+	public static final String INFLATE_NEEDS_DICTIONARY_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::"
+			+ INFLATE_NEEDS_DICTIONARY_INTERNAL;
+
+	/** The canonical spelling of {@code rontolisp::%inflate-set-dictionary}. */
+	public static final String INFLATE_SET_DICTIONARY_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::"
+			+ INFLATE_SET_DICTIONARY_INTERNAL;
+
+	/**
 	 * The {@code wasm-import} directive provided by the {@code rontolisp} package. Used
 	 * as {@code (rontolisp:wasm-import 'name :from "module" :as "field" :params '(...)
 	 * :returns ...)} to declare a host function imported into the compiled WASM module

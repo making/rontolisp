@@ -55,6 +55,8 @@ public final class RontoInflate {
 
 	private static final int DONE = 6;
 
+	private static final int NEED_DICT = 7;
+
 	private static final int[] LENGTH_BASE = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59,
 			67, 83, 99, 115, 131, 163, 195, 227, 258 };
 
@@ -134,6 +136,12 @@ public final class RontoInflate {
 	 */
 	private String error = "";
 
+	/** zlib: the dictionary id of a preset dictionary header. */
+	private int dictId;
+
+	/** zlib: a dictionary was set and no decode has run since. */
+	private boolean dictPending;
+
 	private byte[] out = NO_OCTETS;
 
 	private int opos;
@@ -207,20 +215,10 @@ public final class RontoInflate {
 		if (!this.error.isEmpty()) {
 			return this.error;
 		}
-		int left = this.in.length - this.pos;
-		if (left == 0) {
-			this.in = java.util.Arrays.copyOfRange(octets, off, off + len);
+		feedOctets(octets, off, len);
+		if (this.phase != NEED_DICT) {
+			this.dictPending = false;
 		}
-		else if (len > 0) {
-			byte[] joined = new byte[left + len];
-			System.arraycopy(this.in, this.pos, joined, 0, left);
-			System.arraycopy(octets, off, joined, left, len);
-			this.in = joined;
-		}
-		else if (this.pos > 0) {
-			this.in = java.util.Arrays.copyOfRange(this.in, this.pos, this.in.length);
-		}
-		this.pos = 0;
 		this.out = new byte[Math.max(1024, 4 * this.in.length)];
 		this.opos = 0;
 		this.sumFrom = 0;
@@ -243,13 +241,133 @@ public final class RontoInflate {
 		return answer;
 	}
 
+	/** The message of the malformed stream found, empty while there is none. */
+	public String error() {
+		return this.error;
+	}
+
+	/** Appends octets to the decoder's input buffer without decoding them. */
+	public void feedOctets(byte[] octets, int off, int len) {
+		int left = this.in.length - this.pos;
+		if (left == 0) {
+			this.in = java.util.Arrays.copyOfRange(octets, off, off + len);
+		}
+		else if (len > 0) {
+			byte[] joined = new byte[left + len];
+			System.arraycopy(this.in, this.pos, joined, 0, left);
+			System.arraycopy(octets, off, joined, left, len);
+			this.in = joined;
+		}
+		else if (this.pos > 0) {
+			this.in = java.util.Arrays.copyOfRange(this.in, this.pos, this.in.length);
+		}
+		this.pos = 0;
+	}
+
+	/** Discards the unread input bytes the decoder holds, keeping its bit state. */
+	public void dropInput() {
+		this.in = NO_OCTETS;
+		this.pos = 0;
+		this.markPos = 0;
+		this.markHold = this.hold;
+		this.markBits = this.bits;
+	}
+
+	/** The unread input bytes the decoder holds. */
+	public int remainingInput() {
+		return this.in.length - this.pos;
+	}
+
+	/** Whether a zlib preset dictionary header is waiting for its dictionary. */
+	public boolean needsDictionary() {
+		return this.kind == ZLIB && this.phase == NEED_DICT;
+	}
+
+	/**
+	 * The current check value: zlib's Adler-32, the dictionary id while waiting for one.
+	 */
+	public int adlerValue() {
+		if (this.kind != ZLIB) {
+			return 0;
+		}
+		if (this.phase == NEED_DICT || this.dictPending) {
+			return this.dictId;
+		}
+		return (this.checkB << 16) | this.checkA;
+	}
+
+	/** Seeds the window with the last 32 KB of a preset dictionary and resumes. */
+	public void setDictionary(byte[] dictionary) {
+		if (this.phase != NEED_DICT) {
+			return;
+		}
+		int take = Math.min(dictionary.length, 32768);
+		int from = dictionary.length - take;
+		int start = (32768 - take) & 32767;
+		for (int i = 0; i < take; i++) {
+			this.window[(start + i) & 32767] = dictionary[from + i];
+		}
+		this.wpos = 0;
+		this.have = take;
+		this.checkA = 1;
+		this.checkB = 0;
+		this.dictPending = true;
+		this.phase = BLOCK;
+	}
+
+	/** {@code %inflate-feed} in the JVM backend's representation. */
+	@SuppressWarnings("NullAway")
+	public static Object feed(Object state, Object octets) {
+		byte[] bytes = (byte[]) octets;
+		RontoInflate decoder = (RontoInflate) state;
+		if (decoder.error.isEmpty()) {
+			decoder.feedOctets(bytes, 0, bytes.length);
+		}
+		return null;
+	}
+
+	/** {@code %inflate-drop} in the JVM backend's representation. */
+	@SuppressWarnings("NullAway")
+	public static Object drop(Object state) {
+		((RontoInflate) state).dropInput();
+		return null;
+	}
+
+	/** {@code %inflate-remaining} in the JVM backend's representation. */
+	public static Object remaining(Object state) {
+		return Long.valueOf(((RontoInflate) state).remainingInput());
+	}
+
+	/** {@code %inflate-adler} in the JVM backend's representation. */
+	public static Object adlerOf(Object state) {
+		return Long.valueOf(((RontoInflate) state).adlerValue());
+	}
+
+	/** {@code %inflate-needs-dictionary} in the JVM backend's representation. */
+	@SuppressWarnings("NullAway")
+	public static Object needsDictionary(Object state) {
+		return ((RontoInflate) state).needsDictionary() ? "T" : null;
+	}
+
+	/** {@code %inflate-set-dictionary} in the JVM backend's representation. */
+	@SuppressWarnings("NullAway")
+	public static Object setDictionaryOf(Object state, Object octets) {
+		((RontoInflate) state).setDictionary((byte[]) octets);
+		return null;
+	}
+
+	/** {@code %inflate-continue} in the JVM backend's representation. */
+	public static Object continueDecoding(Object state, Object limit) {
+		return update(state, NO_OCTETS, limit);
+	}
+
 	/**
 	 * Whether the compressed input given so far is whole.
 	 * @return 0 when it is, {@link #SHORT_HEADER} when a gzip header or trailer is cut
 	 * short, {@link #SHORT_DATA} when the compressed data is
 	 */
 	public int finish() {
-		if (this.phase == DONE || this.phase == NEXT) {
+		if (this.phase == DONE || this.phase == NEXT || this.phase == NEED_DICT) {
 			return 0;
 		}
 		if (this.kind == GZIP && (this.phase == HEADER || this.phase == CHECK)) {
@@ -282,9 +400,11 @@ public final class RontoInflate {
 				case HEADER -> header();
 				case CHECK -> check();
 				case NEXT -> next();
+				case NEED_DICT -> {
+					return;
+				}
 				default -> {
-					// done: whatever follows is not read
-					this.pos = this.in.length;
+					// done: whatever follows is not read, and stays unread
 					return;
 				}
 			}
@@ -343,11 +463,13 @@ public final class RontoInflate {
 				throw fail("invalid window size");
 			}
 			if ((flg & 32) != 0) {
-				// a preset dictionary's id, after which java.util.zip reads nothing
+				// a preset dictionary's id, after which the stream waits for it
+				int id = 0;
 				for (int i = 0; i < 4; i++) {
-					octet();
+					id = (id << 8) | octet();
 				}
-				this.phase = DONE;
+				this.dictId = id;
+				this.phase = NEED_DICT;
 			}
 			else {
 				this.phase = BLOCK;

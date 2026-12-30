@@ -75,6 +75,9 @@ final class StandardInput extends InputStream {
     // The next character of the standard input, -1 at its end.
     private static native int read0();
 
+    // The next octet of the standard input, -1 at its end.
+    private static native int rawRead0();
+
     private static native boolean ready0();
 
     // Whether a read of several goes on after the byte or character read last.
@@ -91,11 +94,11 @@ final class StandardInput extends InputStream {
         if (leftAt < leftEnd) {
             return left[leftAt++] & 0xff;
         }
-        int c = low >= 0 ? low : read0();
-        low = -1;
-        if (c < 0x80) {
-            return c;
+        if (low < 0) {
+            return rawRead0();
         }
+        int c = low;
+        low = -1;
         leftAt = 0;
         leftEnd = 0;
         if (c < 0x800) {

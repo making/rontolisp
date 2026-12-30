@@ -527,9 +527,9 @@ JDK はそれと異なる日付や時刻を拒否します。
 `ArrayIndexOutOfBoundsException` で拒否します。負の添字は JDK では配列の容量で表現される文言
 (`Index -1 out of bounds for length 10`) ですが、容量を持たないため、ここでは要素数で表現します。
 
-**標準ストリームは文字のストリームです。** `System.in` は、ホストの標準入力の文字を、その
-UTF-8 のバイト列として読みます。そのため、テキストでない入力は元のバイト列のままでは
-読めません。`System.out` と `System.err` に書いたバイトは UTF-8 のバイトとして扱い、文字は
+**標準ストリームは文字のストリームです。** `System.in` のバイト読み込みは、ホストの
+標準入力のオクテットをそのまま返します。その上のリーダーはそれを UTF-8 としてデコードします。
+`System.out` と `System.err` に書いたバイトは UTF-8 のバイトとして扱い、文字は
 その最後のバイトが書かれたときに出力します。`System.in` から複数のバイトを読むと、最初の
 1 バイトを待ち、その時点で読めるバイトまでを返します。`.wasm` は読めるバイトの有無をホストに
 問い合わせられないため、行末まで読みます。`System.out` と `System.err` には `close()` の後も
@@ -1774,6 +1774,17 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
 **`Currency` はロケールを持ちません。** `getInstance(Locale)`、`getSymbol`、`getDisplayName`、
 `availableCurrencies` はありません。コードの拒否のメッセージは JDK と同じですが、長さは UTF-16
 の単位で数えます。BMP の外の文字を含むコードの長さは JDK と異なります。
+
+## java.util.zip
+
+**`Inflater` は使わなかったユニットのバイトを未読として数えます。** 入力が途中で尽きた
+DEFLATE のユニット（ブロックヘッダー、シンボル、マッチ、ヘッダー、トレイラー）は、続きが
+届いたときに読み直します。そのため途中で切れた入力のあとの `getRemaining()` と
+`getTotalIn()` は、JDK がビットバッファーへ取り込んでいるバイトも未読に含めます。
+長さ 0 のバッファーでの `inflate` は何も消費しませんが、JDK はヘッダーとブロックの先頭を
+ビットバッファーへ読み込みます。`setInput(ByteBuffer)` に渡した `ByteBuffer` の位置は、
+`inflate(ByteBuffer)` では進みません。null の配列に対するフロントエンドの
+`NullPointerException` のメッセージは JDK と異なります。
 
 ## 拒否される構文
 

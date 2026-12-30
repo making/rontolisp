@@ -1,0 +1,75 @@
+CLASS java.util.zip.Checksum :: public abstract interface extends - implements []
+  m public abstract long getValue() throws 
+  m public abstract void reset() throws 
+  m public abstract void update(byte[],int,int) throws 
+  m public abstract void update(int) throws 
+  m public void update(byte[]) throws 
+  m public void update(java.nio.ByteBuffer) throws 
+CLASS java.util.zip.CRC32 :: public extends java.lang.Object implements [interface java.util.zip.Checksum]
+  k public () throws 
+  m public long getValue() throws 
+  m public void reset() throws 
+  m public void update(byte[],int,int) throws 
+  m public void update(int) throws 
+  m public void update(java.nio.ByteBuffer) throws 
+CLASS java.util.zip.Adler32 :: public extends java.lang.Object implements [interface java.util.zip.Checksum]
+  k public () throws 
+  m public long getValue() throws 
+  m public void reset() throws 
+  m public void update(byte[],int,int) throws 
+  m public void update(int) throws 
+  m public void update(java.nio.ByteBuffer) throws 
+CLASS java.util.zip.DataFormatException :: public extends java.lang.Exception implements []
+  k public () throws 
+  k public (java.lang.String) throws 
+CLASS java.util.zip.ZipException :: public extends java.io.IOException implements []
+  k public () throws 
+  k public (java.lang.String) throws 
+CLASS java.util.zip.Inflater :: public extends java.lang.Object implements [interface java.lang.AutoCloseable]
+  k public () throws 
+  k public (boolean) throws 
+  m public boolean finished() throws 
+  m public boolean needsDictionary() throws 
+  m public boolean needsInput() throws 
+  m public int getAdler() throws 
+  m public int getRemaining() throws 
+  m public int getTotalIn() throws 
+  m public int getTotalOut() throws 
+  m public int inflate(byte[]) throws java.util.zip.DataFormatException
+  m public int inflate(byte[],int,int) throws java.util.zip.DataFormatException
+  m public int inflate(java.nio.ByteBuffer) throws java.util.zip.DataFormatException
+  m public long getBytesRead() throws 
+  m public long getBytesWritten() throws 
+  m public void close() throws 
+  m public void end() throws 
+  m public void reset() throws 
+  m public void setDictionary(byte[]) throws 
+  m public void setDictionary(byte[],int,int) throws 
+  m public void setDictionary(java.nio.ByteBuffer) throws 
+  m public void setInput(byte[]) throws 
+  m public void setInput(byte[],int,int) throws 
+  m public void setInput(java.nio.ByteBuffer) throws 
+CLASS java.util.zip.InflaterInputStream :: public extends java.io.FilterInputStream implements []
+  k public (java.io.InputStream) throws 
+  k public (java.io.InputStream,java.util.zip.Inflater) throws 
+  k public (java.io.InputStream,java.util.zip.Inflater,int) throws 
+  m protected void fill() throws java.io.IOException
+  m public boolean markSupported() throws 
+  m public int available() throws java.io.IOException
+  m public int read() throws java.io.IOException
+  m public int read(byte[],int,int) throws java.io.IOException
+  m public long skip(long) throws java.io.IOException
+  m public void close() throws java.io.IOException
+  m public void mark(int) throws 
+  m public void reset() throws java.io.IOException
+  f protected byte[] buf
+  f protected int len
+  f protected java.util.zip.Inflater inf
+CLASS java.util.zip.GZIPInputStream :: public extends java.util.zip.InflaterInputStream implements []
+  k public (java.io.InputStream) throws java.io.IOException
+  k public (java.io.InputStream,int) throws java.io.IOException
+  m public int read(byte[],int,int) throws java.io.IOException
+  m public void close() throws java.io.IOException
+  f protected boolean eos
+  f protected java.util.zip.CRC32 crc
+  f public static final int GZIP_MAGIC

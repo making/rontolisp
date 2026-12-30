@@ -5,7 +5,7 @@ the prose below it is [`../notes/wasm-flags.md`](../notes/wasm-flags.md).
 How the report is built and run: [../README.md](../README.md).
 
 - measured: 2026-12-30
-- rontolisp: 0.1.0-SNAPSHOT (`fe7a33d`)
+- rontolisp: 0.1.0-SNAPSHOT (`c340fa9`)
 - validated on: wasmtime 51.0.0 (32656dc48 2026-11-20)
 
 | Program | Flags | Module | WASI | Size (bytes) |
@@ -34,6 +34,10 @@ How the report is built and run: [../README.md](../README.md).
 | zlib | `--optimize` | core (command) | Preview 1 | 80,931 |
 | zlib | `--optimize=size` | core (command) | Preview 1 | 47,971 |
 | zlib | `--component --optimize=size` | component (command) | Preview 3 | 49,616 |
+| zlib (Java) | `--optimize=off` | core (command) | Preview 1 | 497,867 |
+| zlib (Java) | `--optimize` | core (command) | Preview 1 | 101,880 |
+| zlib (Java) | `--optimize=size` | core (command) | Preview 1 | 37,995 |
+| zlib (Java) | `--component --optimize=size` | component (command) | Preview 3 | 39,749 |
 | dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 234,269 |
 | dom_reactor | `--no-wasi --optimize` | core (reactor) | none | 3,101 |
 | dom_reactor | `--no-wasi --optimize=size` | core (reactor) | none | 2,382 |
@@ -52,10 +56,10 @@ How the report is built and run: [../README.md](../README.md).
 | [`programs/hello_world/`](../programs/hello_world) | Write `Hello, World!` to stdout, and nothing else |
 | [`programs/pi_approx/`](../programs/pi_approx) | Approximate pi with the Leibniz series, 1,000,000 terms, to 15 decimal places |
 | [`programs/dom_reactor/`](../programs/dom_reactor) | A browser-facing reactor: four host DOM imports, four exports a page calls, a recursive `fib`. No stdout, no `_start`, nothing to print -- the shape a module takes when the host is a web page |
-| [`programs/zlib/`](../programs/zlib) | Read gzip data from stdin, decompress it with [chipz](https://github.com/froydnj/chipz) 0.8, write the octets to stdout |
+| [`programs/zlib/`](../programs/zlib) | Read gzip data from stdin, decompress it with [chipz](https://github.com/froydnj/chipz) 0.8 in Common Lisp or `java.util.zip.GZIPInputStream` in Java, write the octets to stdout |
 
-Each but `zlib` is written twice, in Common Lisp and in Java (`(Java)` in the
-table): the same program, checked by the same line. A `.java` file is the Java
+Each is written twice, in Common Lisp and in Java (`(Java)` in the table): the same
+program, checked by the same line. A `.java` file is the Java
 program, and a JDK runs it to the same output -- `java HelloWorld.java`,
 `java PiApprox.java`, and [`JdkPage`](../programs/dom_reactor/JdkPage.java) for
 `dom_reactor`, whose page a JDK does not have.
@@ -84,8 +88,10 @@ imports anything: [`dom.wit`](../programs/dom_reactor/dom.wit), the interface
 So its imports are `page:dom/env`'s `js-log` where the Lisp ones are `env`'s
 `js_log`, and [`host.mjs`](../programs/dom_reactor/host.mjs) answers either.
 
-**There is no `zlib` in Java**: a Java program would decompress with
-`java.util.zip`, which rontolisp's Java library does not have yet.
+**`zlib`'s Java row decompresses with `java.util.zip`**, written in the subset
+itself over the shared DEFLATE decoder (`eval/inflate.lisp` on wasm,
+`RontoInflate` on the interpreter and the JVM), where the Lisp row carries chipz
+and its `eval` runtime.
 
 **`zlib` is the same program as its upstream namesake**, down to the 8192-byte
 input buffer the C and Zig versions use: read all of stdin, inflate, write the

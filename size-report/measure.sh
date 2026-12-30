@@ -158,7 +158,7 @@ pi_nogc_expected='3.1415916535897743'
 # before printing the line below. Same source on both backends.
 #
 # A Java row is the same program as the Lisp ones above it, checked by the same
-# line. zlib has none: the Java library has no java.util.zip.
+# line.
 dom_host='node:programs/dom_reactor/host.mjs'
 dom_expected='OK 8 host calls'
 
@@ -187,6 +187,10 @@ wasm_builds=(
   "zlib_optimize|programs/zlib/zlib.lisp|--optimize||filter"
   "zlib_size|programs/zlib/zlib.lisp|--optimize=size||filter"
   "zlib_component|programs/zlib/zlib.lisp|--component --optimize=size||filter"
+  "zlib_java_plain|programs/zlib/Zlib.java|--optimize=off||filter"
+  "zlib_java_optimize|programs/zlib/Zlib.java|--optimize||filter"
+  "zlib_java_size|programs/zlib/Zlib.java|--optimize=size||filter"
+  "zlib_java_component|programs/zlib/Zlib.java|--component --optimize=size||filter"
   "dom_reactor_plain|programs/dom_reactor/dom_reactor.lisp|--no-wasi --optimize=off|$dom_host|$dom_expected"
   "dom_reactor_optimize|programs/dom_reactor/dom_reactor.lisp|--no-wasi --optimize|$dom_host|$dom_expected"
   "dom_reactor_size|programs/dom_reactor/dom_reactor.lisp|--no-wasi --optimize=size|$dom_host|$dom_expected"
