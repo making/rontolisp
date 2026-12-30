@@ -21,10 +21,11 @@ import org.jspecify.annotations.Nullable;
  * program's compile.
  * <p>
  * What the process says on its standard error is what the compile in the JVM tells the
- * build: a line {@code rontolisp: ...} is a notice, the line naming the file of the full
- * warning list is kept for the caller to word, the lines from the last {@code error: } on
- * are the failure of a process that ends with another status than 0, and every other line
- * is a warning's.
+ * build: a line {@code rontolisp: ...} is a notice, {@code progress: ...} the stage the
+ * compile is in and {@code detail: ...} what a stage made, both as they are written; the
+ * line naming the file of the full warning list is kept for the caller to word, the lines
+ * from the last {@code error: } on are the failure of a process that ends with another
+ * status than 0, and every other line is a warning's.
  * <p>
  * A compile the binary cannot be given, cannot start or does not end as a compile ends is
  * no failure of the build: {@link #compile} answers {@code null} and says why, and the
@@ -34,6 +35,12 @@ final class BinaryCompile {
 
 	/** What starts a notice among the lines the binary writes. */
 	private static final String NOTICE = "rontolisp: ";
+
+	/** What starts a line on the stage of the compile, under {@code --progress}. */
+	static final String PROGRESS = "progress: ";
+
+	/** What starts a line on what a stage found or made. */
+	static final String DETAIL = "detail: ";
 
 	/** What starts the failure of a compile among the lines the binary writes. */
 	private static final String FAILURE = "error: ";
@@ -77,17 +84,34 @@ final class BinaryCompile {
 	}
 
 	/**
+	 * @return the native binary
+	 */
+	Path path() {
+		return this.binary;
+	}
+
+	/**
+	 * @param line a line of settings, as a debug log shows them
+	 * @return the line with the user and the password of a URL in it left out
+	 */
+	static String withoutCredentials(String line) {
+		return line.replaceAll("://[^/@\\s]*@", "://***@");
+	}
+
+	/**
 	 * Compiles a program to an output.
 	 * @param entry the file the program starts at
 	 * @param roots the source path, absolute, in the order it is searched
 	 * @param output the module
 	 * @param warningsFile where the full warning list is written
+	 * @param listener who is told the stages of the compile, or {@code null}
 	 * @return whether the compile left statements out of the warnings it told, so that
 	 * the full list is the file's; {@code null} where the binary did not compile, and the
 	 * caller does
 	 * @throws CompileFailure where the compile failed, with what it said
 	 */
-	@Nullable Boolean compile(Path entry, List<String> roots, Path output, Path warningsFile) {
+	@Nullable Boolean compile(Path entry, List<String> roots, Path output, Path warningsFile,
+			@Nullable CompileListener listener) {
 		String unfit = unfit(roots, output);
 		if (unfit != null) {
 			this.declined.accept(unfit);
@@ -103,6 +127,13 @@ final class BinaryCompile {
 			command.addAll(List.of("--java-source-path", String.join(File.pathSeparator, roots)));
 		}
 		command.addAll(List.of("--warnings-file", warningsFile.toString()));
+		Consumer<String> details = listener == null ? null : listener.details();
+		if (listener != null) {
+			command.add(details == null ? "--progress" : "--progress=details");
+		}
+		if (details != null) {
+			details.accept("running " + withoutCredentials(String.join(" ", command)));
+		}
 		ProcessBuilder builder = new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.INHERIT);
 		builder.environment().putAll(this.environment);
 		Process process;
@@ -113,8 +144,6 @@ final class BinaryCompile {
 			this.declined.accept("cannot run " + this.binary + ": " + ex.getMessage());
 			return null;
 		}
-		this.notices.accept("Compiling with the rontolisp native binary " + this.binary
-				+ " (rontolisp.engine=embedded compiles in this JVM)");
 		// a build that ends while the binary compiles takes it along
 		Thread ending = new Thread(process::destroyForcibly, "rontolisp-binary-ending");
 		Runtime.getRuntime().addShutdownHook(ending);
@@ -135,6 +164,12 @@ final class BinaryCompile {
 				}
 				else if (line.equals(FULL_LIST + warningsFile)) {
 					omitted = true;
+				}
+				else if (listener != null && line.startsWith(PROGRESS)) {
+					listener.progress(line.substring(PROGRESS.length()));
+				}
+				else if (details != null && line.startsWith(DETAIL)) {
+					details.accept(line.substring(DETAIL.length()));
 				}
 				else {
 					tell(List.of(line));

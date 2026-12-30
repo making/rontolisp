@@ -49,6 +49,9 @@ public class TestMojo extends AbstractMojo {
 	private static final Set<String> SOURCE_SCOPES = Set.of(Artifact.SCOPE_COMPILE, Artifact.SCOPE_PROVIDED,
 			Artifact.SCOPE_SYSTEM, Artifact.SCOPE_TEST);
 
+	/** How many files of a run are named. */
+	private static final int FILES_NAMED = 10;
+
 	/** Skips the goal. */
 	@Parameter(property = "rontolisp.skip", defaultValue = "false")
 	private boolean skip;
@@ -67,8 +70,8 @@ public class TestMojo extends AbstractMojo {
 	 * {@code wasmtime} on {@code PATH}. The interpreter by default, the quickest: it has
 	 * no compile.
 	 */
-	@Parameter(property = "rontolisp.backends", defaultValue = "interpreter")
-	private List<String> backends = List.of("interpreter");
+	@Parameter(property = "rontolisp.backends")
+	private List<String> backends = new ArrayList<>();
 
 	/** The Java test tree: the source tree of the program the tests are. */
 	@Parameter(defaultValue = "${project.build.testSourceDirectory}", required = true)
@@ -148,6 +151,9 @@ public class TestMojo extends AbstractMojo {
 	@Component
 	private @Nullable RepositorySystem repositorySystem;
 
+	/** Whether this run of the goal said that the backend is the default. */
+	private boolean defaultSaid;
+
 	@Override
 	public void execute() throws MojoExecutionException, MojoFailureException {
 		if (this.skip || this.skipTests || this.mavenTestSkip) {
@@ -156,7 +162,8 @@ public class TestMojo extends AbstractMojo {
 		}
 		List<TestRuns.Backend> chosen = new ArrayList<>();
 		try {
-			for (String names : this.backends) {
+			for (String names : this.backends.isEmpty() ? List.of(TestRuns.Backend.INTERPRETER.name())
+					: this.backends) {
 				for (String name : names.split(",")) {
 					if (!name.isBlank()) {
 						chosen.add(TestRuns.Backend.parse(name));
@@ -169,7 +176,8 @@ public class TestMojo extends AbstractMojo {
 		}
 		MavenProject project = required(this.project, "project");
 		TestRuns runs = new TestRuns(project.getBasedir().toPath(),
-				required(this.outputDirectory, "outputDirectory").toPath(), getLog()::info);
+				required(this.outputDirectory, "outputDirectory").toPath(), getLog()::info,
+				getLog().isDebugEnabled() ? getLog()::debug : null);
 		Path lispTree = required(this.lispTestSourceDirectory, "lispTestSourceDirectory").toPath();
 		List<String> failures = new ArrayList<>();
 		try {
@@ -202,10 +210,11 @@ public class TestMojo extends AbstractMojo {
 			return;
 		}
 		List<Path> sourcePath = sourcePath(tree);
+		sourcePath.forEach(root -> getLog().debug("source path: " + root));
 		for (TestRuns.Backend backend : backends) {
-			getLog()
-				.info("rontolisp test on " + backend + ": " + files.size() + " file" + (files.size() == 1 ? "" : "s")
-						+ " of " + required(this.project, "project").getBasedir().toPath().relativize(tree));
+			started(backend, files.size() + " file" + (files.size() == 1 ? "" : "s") + " of "
+					+ required(this.project, "project").getBasedir().toPath().relativize(tree));
+			getLog().info("  files: " + named(tree, files));
 			String failure = runs.java(files, sourcePath, backend, this.assertjFromSourcePath,
 					this.javaParameters != null ? this.javaParameters
 							: JavacParameters.of(required(this.project, "project"), "default-testCompile"));
@@ -213,6 +222,28 @@ public class TestMojo extends AbstractMojo {
 				failures.add(failure);
 			}
 		}
+	}
+
+	/**
+	 * Says that a run starts: on which backend, of what. The first run on the default
+	 * backend says how to choose another.
+	 */
+	private void started(TestRuns.Backend backend, String what) {
+		getLog().info("rontolisp test on " + backend + ": " + what);
+		if (this.backends.isEmpty() && !this.defaultSaid) {
+			this.defaultSaid = true;
+			getLog().info("  (the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)");
+		}
+	}
+
+	/** The files of a run, below their tree; of many, the first few. */
+	private String named(Path tree, List<Path> files) {
+		List<String> names = files.stream().map(file -> tree.relativize(file).toString()).toList();
+		if (names.size() <= FILES_NAMED) {
+			return String.join(", ", names);
+		}
+		names.forEach(name -> getLog().debug("  " + name));
+		return String.join(", ", names.subList(0, FILES_NAMED)) + " and " + (names.size() - FILES_NAMED) + " more";
 	}
 
 	private void lisp(TestRuns runs, Path tree, List<TestRuns.Backend> backends, List<String> failures)
@@ -232,10 +263,10 @@ public class TestMojo extends AbstractMojo {
 		for (String directory : this.systemPath) {
 			systemPath.add(Path.of(directory));
 		}
+		systemPath.forEach(directory -> getLog().debug("system path: " + directory));
 		for (TestRuns.Backend backend : backends) {
 			for (Path file : files) {
-				getLog().info("rontolisp test on " + backend + ": "
-						+ required(this.project, "project").getBasedir().toPath().relativize(file));
+				started(backend, required(this.project, "project").getBasedir().toPath().relativize(file).toString());
 				String failure = runs.lisp(file, tree, systemPath, this.dists, backend);
 				if (failure != null) {
 					failures.add(failure);

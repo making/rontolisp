@@ -52,6 +52,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.rontolisp.compiler.FunctionDesignators;
@@ -485,11 +486,13 @@ public final class StartupImage {
 	}
 
 	/**
-	 * Says a line of what came of a start-up on standard error, under
+	 * Says a line of what came of a start-up to whoever asks for the details of the
+	 * compile ({@link CompileProgress#detail}), and on standard error under
 	 * {@code -Drontolisp.startup-image.debug=true}.
 	 * @param line makes the line, where it is said
 	 */
 	public static void said(Supplier<String> line) {
+		CompileProgress.detail(line);
 		if (DEBUG) {
 			System.err.println("startup-image: " + line.get());
 		}
@@ -534,6 +537,7 @@ public final class StartupImage {
 				return new Outcome(program, "a top-level form defines inside it: " + head(form));
 			}
 		}
+		CompileProgress.stage("running the program's start-up");
 		Run run = new Run(features, sourceDateEpoch, level);
 		SecondRun second = secondRunStackBytes > 0
 				? new SecondRun(run, program, entry, budgetSteps, secondRunStackBytes) : null;
@@ -561,6 +565,7 @@ public final class StartupImage {
 		List<Restamp> restamps = List.of();
 		List<Remake> remakes = List.of();
 		if (run.clockRead) {
+			CompileProgress.stage("running the start-up at another time, to see what depends on the clock");
 			Clocked clocked = clockDependence(run, second, program, entry, budgetSteps);
 			String depends = clocked.differences().isEmpty() ? null : String.join("; ", clocked.differences());
 			said(() -> depends != null ? "the start-up read the clock; " + depends : clocked.restamps().isEmpty()
@@ -583,6 +588,7 @@ public final class StartupImage {
 				remakes = clocked.remakes();
 			}
 		}
+		CompileProgress.stage("writing the objects the start-up left into the program");
 		try {
 			Image image = new Image(run, program, entry, restamps, remakes);
 			image.preparedAhead = prepared;

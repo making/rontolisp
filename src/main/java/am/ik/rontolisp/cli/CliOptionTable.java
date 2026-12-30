@@ -343,6 +343,12 @@ final class CliOptionTable {
 				argument count, an undefined function, ...). Every warning
 				is still printed; a spliced library's or a dist-installed
 				system's warnings never count"""),
+		optional("--progress", "details", COMPILED, """
+				With -o: say on standard error what the compile does, a
+				line a stage with the time it took (progress: expanding
+				macros: 1.8 s), and one every 15 seconds while a stage
+				lasts. --progress=details adds what the stages found and
+				made: classes, functions, bytes"""),
 		value("--warnings-file", "FILE", COMPILED, """
 				With -o: write the complete list of the compiler's warnings to
 				FILE, UTF-8 -- every statement of the libraries the program

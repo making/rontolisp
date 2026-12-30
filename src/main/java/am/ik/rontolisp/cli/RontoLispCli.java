@@ -36,6 +36,7 @@ import am.ik.rontolisp.ReadBackSharing;
 import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.CurrentPackageIntern;
 import am.ik.rontolisp.compiler.HostBoundary;
@@ -479,21 +480,28 @@ public final class RontoLispCli {
 						+ "' given): it writes " + HostGlueEmitter.WORKER_ENTRY
 						+ " beside the -o module, the main a wrangler.jsonc names");
 			}
-			compileToFile(source, baseDir, systemPath, dists, features, outputFile, options.contains("--dynamic"),
-					options.contains("--component"), options.contains("--no-wasi"),
-					OptimizeLevel.parse(options.get("--optimize")), options.contains("--no-gc"), nativeTarget(options),
-					options.contains("--simd"), options.contains("--blas"), options.contains("--gpu"),
-					options.contains("--parallel"), options.contains("--no-prune"), options.contains("--no-main"),
-					options.contains("--emit-wit"), options.contains("--emit-js-glue"),
-					options.contains("--emit-worker-entry"), options.contains("--host-random"),
-					options.contains("--host-output"), options.contains("--host-fetch"),
-					options.contains("--host-sockets"), options.contains("--host-timer"),
-					options.contains("--wasi-logging"), options.contains("--reentrant"),
-					options.contains("--host-boundary") ? HostBoundary.parse(options.get("--host-boundary")) : null,
-					options.contains("--report-locations")
-							? WasmReportLocations.parse(options.get("--report-locations")) : null,
-					JvmArtifactOptions.from(options), javaResolution, options.contains("--warnings-as-errors"),
-					inputFile, sourceLanguage, standards, dumpIr, options.get("--warnings-file"));
+			try (ProgressLines progress = progressLines(options.get("--progress"));
+					CompileProgress.Scope told = progress == null ? null : CompileProgress.listen(progress)) {
+				compileToFile(source, baseDir, systemPath, dists, features, outputFile, options.contains("--dynamic"),
+						options.contains("--component"), options.contains("--no-wasi"),
+						OptimizeLevel.parse(options.get("--optimize")), options.contains("--no-gc"),
+						nativeTarget(options), options.contains("--simd"), options.contains("--blas"),
+						options.contains("--gpu"), options.contains("--parallel"), options.contains("--no-prune"),
+						options.contains("--no-main"), options.contains("--emit-wit"),
+						options.contains("--emit-js-glue"), options.contains("--emit-worker-entry"),
+						options.contains("--host-random"), options.contains("--host-output"),
+						options.contains("--host-fetch"), options.contains("--host-sockets"),
+						options.contains("--host-timer"), options.contains("--wasi-logging"),
+						options.contains("--reentrant"),
+						options.contains("--host-boundary") ? HostBoundary.parse(options.get("--host-boundary")) : null,
+						options.contains("--report-locations")
+								? WasmReportLocations.parse(options.get("--report-locations")) : null,
+						JvmArtifactOptions.from(options), javaResolution, options.contains("--warnings-as-errors"),
+						inputFile, sourceLanguage, standards, dumpIr, options.get("--warnings-file"));
+				if (progress != null) {
+					progress.done();
+				}
+			}
 		}
 		else {
 			// A side-artifact flag names a file to write BESIDE the output, so without
@@ -539,6 +547,9 @@ public final class RontoLispCli {
 				throw new UnsupportedOperationException("--warnings-file writes the warnings of a COMPILE, so it"
 						+ " needs -o <file>; the interpreter warns about nothing before it runs");
 			}
+			if (options.contains("--progress")) {
+				throw new UnsupportedOperationException("--progress says what a COMPILE does, so it needs -o <file>");
+			}
 			if (options.contains("--no-main")) {
 				throw new UnsupportedOperationException("--no-main compiles a JVM library class (no main method), so"
 						+ " it needs -o <file>.class or -o <file>.jar");
@@ -557,6 +568,23 @@ public final class RontoLispCli {
 					commandLine(inputFile, programArguments), sourceLanguage, standards,
 					javaResolution.warnReflection(), javaClassPath(javaResolution));
 		}
+	}
+
+	/**
+	 * What {@code --progress} says of a compile on standard error, each line behind its
+	 * label: {@code progress: } a stage, {@code detail: } what a stage found or made.
+	 * @param option the option's value, empty for the bare flag, or {@code null} where it
+	 * is not given
+	 */
+	private static @Nullable ProgressLines progressLines(@Nullable String option) {
+		if (option == null) {
+			return null;
+		}
+		if (!option.isEmpty() && !option.equals("details")) {
+			throw new IllegalArgumentException("--progress takes no value but details, not '" + option + "'");
+		}
+		return new ProgressLines(line -> System.err.println("progress: " + line),
+				option.isEmpty() ? null : line -> System.err.println("detail: " + line));
 	}
 
 	/**
@@ -1661,6 +1689,7 @@ public final class RontoLispCli {
 			if (outputPath.getParent() != null) {
 				Files.createDirectories(outputPath.getParent());
 			}
+			CompileProgress.stage("writing the output");
 			if (outputFile.endsWith(".jar")) {
 				// A jar is the same bytecode with the packaging a consumer needs around
 				// it: the manifest, the runtime classes (which the .class path writes

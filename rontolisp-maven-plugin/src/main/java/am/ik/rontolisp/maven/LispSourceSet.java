@@ -17,6 +17,8 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.cli.JvmSourceCompiler;
+import am.ik.rontolisp.compiler.CompileProgress;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One directory of {@code .lisp} sources compiled into one directory of {@code .class}
@@ -59,6 +61,31 @@ public final class LispSourceSet {
 
 	private final Consumer<JvmSourceCompiler> configuration;
 
+	private @Nullable Listener listener;
+
+	/** Who is told what a compilation does while it runs. */
+	public interface Listener {
+
+		/**
+		 * The compilation starts: something is stale.
+		 * @param sources how many {@code .lisp} files the source directory holds
+		 * @param because why, as the end of a sentence
+		 */
+		void started(int sources, String because);
+
+		/**
+		 * A file's compile starts.
+		 * @param source the file, relative to the source directory
+		 */
+		void source(String source);
+
+		/**
+		 * @return who is told the stages of a file's compile, or {@code null} for nobody
+		 */
+		CompileProgress.@Nullable Listener stages();
+
+	}
+
 	/**
 	 * @param sourceDirectory the directory holding the {@code .lisp} tree
 	 * @param outputDirectory where the {@code .class} files go
@@ -75,6 +102,16 @@ public final class LispSourceSet {
 		this.statusFile = statusFile;
 		this.noMain = noMain;
 		this.configuration = configuration;
+	}
+
+	/**
+	 * Has a listener told what a compilation does while it runs.
+	 * @param listener the listener
+	 * @return this source set
+	 */
+	public LispSourceSet telling(Listener listener) {
+		this.listener = listener;
+		return this;
 	}
 
 	/**
@@ -110,14 +147,22 @@ public final class LispSourceSet {
 		if (sources.isEmpty()) {
 			return new Result(0, List.of(), List.of(), true);
 		}
-		Optional<Result> unchanged = upToDate(sources);
-		if (unchanged.isPresent()) {
-			return unchanged.get();
+		List<String> recorded = Files.isRegularFile(this.statusFile)
+				? Files.readAllLines(this.statusFile, StandardCharsets.UTF_8) : List.of();
+		String stale = stale(sources, recorded);
+		if (stale == null) {
+			return upToDate(recorded);
+		}
+		if (this.listener != null) {
+			this.listener.started(sources.size(), stale);
 		}
 		List<String> classes = new ArrayList<>();
 		List<String> uncompiled = new ArrayList<>();
 		List<String> status = new ArrayList<>();
 		for (Path source : sources) {
+			if (this.listener != null) {
+				this.listener.source(relative(source));
+			}
 			Optional<String> compiled = compileOne(source);
 			(compiled.isPresent() ? classes : uncompiled).add(compiled.orElseGet(() -> relative(source)));
 			status.add(relative(source) + STATUS_SEPARATOR + compiled.orElse(NO_CLASS));
@@ -179,38 +224,50 @@ public final class LispSourceSet {
 	}
 
 	/**
-	 * The previous run's result when nothing has changed, and empty when anything has: a
-	 * source added or removed, a source touched since the status file was written, or a
-	 * class it recorded no longer in the output directory (someone cleaned it).
+	 * Why the sources are to be compiled, or {@code null} when nothing has changed since
+	 * the previous run: a source added or removed, a source touched since the status file
+	 * was written, or a class it recorded no longer in the output directory (someone
+	 * cleaned it).
 	 */
-	private Optional<Result> upToDate(List<Path> sources) throws IOException {
-		if (!Files.isRegularFile(this.statusFile)) {
-			return Optional.empty();
+	private @Nullable String stale(List<Path> sources, List<String> recorded) throws IOException {
+		if (recorded.isEmpty()) {
+			return "no compile is on record in " + this.statusFile;
+		}
+		if (recorded.size() != sources.size()) {
+			return "there were " + recorded.size() + " sources and are " + sources.size();
 		}
 		long stamp = Files.getLastModifiedTime(this.statusFile).toMillis();
+		for (int i = 0; i < sources.size(); i++) {
+			String source = relative(sources.get(i));
+			String[] entry = recorded.get(i).split(STATUS_SEPARATOR, 2);
+			if (entry.length != 2 || !entry[0].equals(source)) {
+				return source + " was added";
+			}
+			if (Files.getLastModifiedTime(sources.get(i)).toMillis() > stamp) {
+				return source + " changed";
+			}
+			if (!NO_CLASS.equals(entry[1])
+					&& !Files.isRegularFile(this.outputDirectory.resolve(entry[1].replace('.', '/') + ".class"))) {
+				return entry[1] + " is not in " + this.outputDirectory;
+			}
+		}
+		return null;
+	}
+
+	/** The previous run's result, of sources that did not change since. */
+	private static Result upToDate(List<String> recorded) {
 		List<String> classes = new ArrayList<>();
 		List<String> uncompiled = new ArrayList<>();
-		List<String> recorded = Files.readAllLines(this.statusFile, StandardCharsets.UTF_8);
-		if (recorded.size() != sources.size()) {
-			return Optional.empty();
-		}
-		for (int i = 0; i < sources.size(); i++) {
-			String[] entry = recorded.get(i).split(STATUS_SEPARATOR, 2);
-			if (entry.length != 2 || !entry[0].equals(relative(sources.get(i)))
-					|| Files.getLastModifiedTime(sources.get(i)).toMillis() > stamp) {
-				return Optional.empty();
-			}
+		for (String line : recorded) {
+			String[] entry = line.split(STATUS_SEPARATOR, 2);
 			if (NO_CLASS.equals(entry[1])) {
 				uncompiled.add(entry[0]);
 			}
-			else if (Files.isRegularFile(this.outputDirectory.resolve(entry[1].replace('.', '/') + ".class"))) {
+			else {
 				classes.add(entry[1]);
 			}
-			else {
-				return Optional.empty();
-			}
 		}
-		return Optional.of(new Result(sources.size(), List.copyOf(classes), List.copyOf(uncompiled), true));
+		return new Result(recorded.size(), List.copyOf(classes), List.copyOf(uncompiled), true);
 	}
 
 	/**
@@ -225,6 +282,10 @@ public final class LispSourceSet {
 		// the command line.
 		Path parent = source.toAbsolutePath().getParent();
 		compiler.baseDir(parent == null ? null : parent.toString());
+		CompileProgress.Listener stages = this.listener == null ? null : this.listener.stages();
+		if (stages != null) {
+			compiler.progress(stages);
+		}
 		this.configuration.accept(compiler);
 		Optional<JvmSourceCompiler.Result> compiled;
 		try {

@@ -56,6 +56,18 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  */
 class MavenBuildE2eTest {
 
+	/** Has the goals log what {@code -X} shows of them, and Maven no more than ever. */
+	private static final String DEBUG = "-Dorg.slf4j.simpleLogger.log.am.ik.rontolisp.maven=debug";
+
+	/** What the test goal says of its backends where the build names none. */
+	private static final String BACKENDS = "(the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)";
+
+	/** An output's size, as the goals say it. */
+	private static final String SIZE = "[\\d,]+ bytes \\([\\d,]+ gzipped\\)";
+
+	/** What a stage of a compile made, a line of the debug log. */
+	private static final String MADE = "\\[DEBUG] {5}\\d+ functions in \\d+ bytes optimized \\(after ";
+
 	@TempDir
 	Path project;
 
@@ -63,7 +75,10 @@ class MavenBuildE2eTest {
 	void aRealBuildCompilesTheLispBeforeTheJavaAndJarsBoth() throws Exception {
 		Ready ready = assumeReady();
 		writeProject(ready.version(), ready.lifecyclePlugins());
-		run(this.project, ready.maven("-o", "-q", "package"));
+		assertThat(run(this.project, ready.maven("-o", "package")))
+			.contains("Compiling 2 Lisp sources of ", "  options: --optimize=default --no-main\n")
+			.containsPattern("compiling com/example/Kernels\\.lisp: \\d+\\.\\d s\n")
+			.containsPattern("Compiled 1 of 2 Lisp sources to .* in \\d+\\.\\d s\n");
 
 		Path jar = this.project.resolve("target/consumer-1.0.0.jar");
 		assertThat(jar).exists();
@@ -77,16 +92,20 @@ class MavenBuildE2eTest {
 
 		// And the second build compiles nothing, because nothing is stale; the rove
 		// suite of src/test/lisp runs on the interpreter at test, as the test goal runs
-		// it, and a failed test fails the build by its name.
+		// it, and a failed test fails the build by its name. Two suites are told once how
+		// to choose a backend.
 		assertThat(run(this.project, ready.maven("-o", "package"))).contains("Nothing to compile")
 			.contains("rontolisp test on the interpreter: src/test/lisp/com/example/scale-test.lisp")
+			.contains(BACKENDS)
 			.contains("All 1 test passed");
 		Path test = this.project.resolve("src/test/lisp/com/example/scale-test.lisp");
+		Files.copy(test, test.resolveSibling("scale-again-test.lisp"));
 		Files.writeString(test, Files.readString(test).replace("6", "7"));
 		ProcessResult failed = runAllowingFailure(this.project, ready.maven("-o", "test"));
 		assertThat(failed.status()).isNotZero();
 		// rove spells the name, with its package since the 2026-12-26 dist.
-		assertThat(failed.output())
+		assertThat(failed.output()).containsOnlyOnce(BACKENDS)
+			.contains("rontolisp test on the interpreter: src/test/lisp/com/example/scale-again-test.lisp")
 			.containsPattern("rontolisp test on the interpreter: failed: (?i:(scale-test::)?scale-by-doubles)");
 	}
 
@@ -254,7 +273,14 @@ class MavenBuildE2eTest {
 		assertThat(run(this.project,
 				ready.maven("-o", "-Drontolisp.concurrent=true", "-Drontolisp.engine=embedded",
 						"-Drontolisp.binary=" + binary, "package")))
+			.contains("Compiling app.Main to target/javaapp-1.0.0.wasm\n",
+					"  options: --optimize=default --java-parameters\n",
+					"  compiler: rontolisp " + ready.version() + " (")
 			.contains("Compiling the execution component at the same time")
+			// the compile that runs ahead of its turn says its stages while it runs
+			.containsPattern("\\[INFO] {3}\\[component] generating WebAssembly( \\.\\.\\.|: )")
+			.containsPattern("Compiled app\\.Main to target/javaapp-1\\.0\\.0\\.wasm: " + SIZE + " in \\d")
+			.containsPattern("Compiled app\\.Main to target/javaapp-component\\.wasm: " + SIZE + " in \\d")
 			.doesNotContain("native binary");
 
 		String expected = run(this.project, List.of(javaExecutable().toString(), "-cp",
@@ -271,18 +297,25 @@ class MavenBuildE2eTest {
 		Files.writeString(this.project.resolve("src/main/resources/app.properties"),
 				"name=shop v${project.version}!\n");
 		assertThat(run(this.project,
-				ready.maven("-o", "-Drontolisp.concurrent=false", "-Drontolisp.binary=" + ended, "package")))
+				ready.maven("-o", DEBUG, "-Drontolisp.concurrent=false", "-Drontolisp.binary=" + ended, "package")))
 			.doesNotContain("at the same time")
-			.contains("compiling in this JVM: " + ended + " ended with status 137");
+			.contains(
+					"[DEBUG] compiling because " + this.project.resolve("target/classes/app.properties") + " changed\n")
+			.contains("  the last compile took ")
+			.contains("compiling in this JVM: " + ended + " ended with status 137")
+			.containsPattern(MADE);
 		assertThat(run(this.project, List.of(wasmtime, "run", "target/javaapp-1.0.0.wasm"))).contains("shop v1.0.0!");
 		// and an execution whose output the next one reads -- a module in the classes
 		// directory, first on the source path -- compiles before it, whatever the build
 		// says
 		assertThat(run(this.project,
-				ready.maven("-o", "-Drontolisp.concurrent=true", "-Drontolisp.binary=" + binary,
+				ready.maven("-o", DEBUG, "-Drontolisp.concurrent=true", "-Drontolisp.binary=" + binary,
 						"-Drontolisp.outputFile=" + this.project.resolve("target/classes/shop.wasm"), "package")))
 			.doesNotContain("at the same time")
-			.contains("Compiling with the rontolisp native binary " + binary);
+			.contains("  compiler: the rontolisp native binary " + binary + ", ")
+			.contains("[DEBUG]   running " + binary + " ")
+			.containsPattern("\\[INFO] {3}generating WebAssembly \\.\\.\\.")
+			.containsPattern(MADE);
 		assertThat(this.project.resolve("target/classes/shop.wasm"))
 			.hasSameBinaryContentAs(this.project.resolve("target/javaapp-1.0.0.wasm"));
 		assertThat(run(this.project, List.of(wasmtime, "run", "target/classes/shop.wasm"))).contains("shop v1.0.0!");
@@ -471,7 +504,10 @@ class MavenBuildE2eTest {
 		// the libraries' statements are counted, and the full list is in the status
 		// directory; the program's own warnings come as Maven's [WARNING] lines
 		Path libraryWarnings = this.project.resolve("target/rontolisp/springapp-1.0.0.wasm.warnings");
-		assertThat(built).contains("[WARNING] warning: ")
+		assertThat(built).contains("Running Spring's AOT engine on app.App\n")
+			.containsPattern("Spring's AOT engine generated app\\.App__ApplicationContextInitializer in .*: "
+					+ "\\d+ sources, \\d+ resources and \\d+ classes in \\d")
+			.contains("[WARNING] warning: ")
 			.contains("statements of the libraries the program uses throw where they run")
 			.contains("[WARNING] the full list is in target/rontolisp/springapp-1.0.0.wasm.warnings");
 		assertThat(libraryWarnings).exists();
@@ -782,8 +818,9 @@ class MavenBuildE2eTest {
 		String built = run(example, ready.maven("-nsu", "-Drontolisp.version=" + ready.version(), "package"));
 		assertThat(built).contains("Tests run: 1, Failures: 0")
 			.contains("rontolisp test on the interpreter: 1 file of src/test/java")
+			.contains("  files: com/example/vowels/CounterTest.java\n", BACKENDS)
 			.contains("Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in com.example.vowels.CounterTest")
-			.contains("Compiled the @WitExport classes of");
+			.contains("Compiled the @WitExport classes of src/main/java to target/rust-calls-java.wasm: ");
 		assertThat(run(example,
 				List.of("wasmtime", "run", "--invoke", "vowel-count(\"hello world\")", "target/rust-calls-java.wasm")))
 			.isEqualTo("3\n");
@@ -817,7 +854,11 @@ class MavenBuildE2eTest {
 			.contains("rontolisp test on the interpreter: failed: com.example.other.OtherTest.countsTwice",
 					"rontolisp test on the JVM: failed: com.example.other.OtherTest.countsTwice",
 					"rontolisp test on WASM Preview 1: failed: com.example.other.OtherTest.countsTwice",
-					"rontolisp test on the WASI 0.3 component: failed: com.example.other.OtherTest.countsTwice");
+					"rontolisp test on the WASI 0.3 component: failed: com.example.other.OtherTest.countsTwice")
+			.contains("  compiling the tests to target/rontolisp/test/java/component/tests.wasm\n")
+			.containsPattern(
+					"compiled the tests to target/rontolisp/test/java/component/tests\\.wasm: " + SIZE + " in \\d")
+			.doesNotContain(BACKENDS);
 		assertThat(run(example, ready.maven("-o", "-Drontolisp.version=" + ready.version(), "-DskipTests", "test")))
 			.contains("Tests are skipped (rontolisp test)");
 	}

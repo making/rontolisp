@@ -1148,6 +1148,9 @@ final class JavaLowering implements JavaEmitter.Context {
 						session.everyRegion = classes.everyRegion;
 					}
 					lowering.reportWarnings(program, warnings);
+					if (warnings instanceof Java.WarningSink told) {
+						told.lowered(classes.all().size(), lowering.loweredMethods.size(), totalPasses + passes);
+					}
 					return new Lowered(forms, totalPasses + passes, totalDecisions, totalWalks, totalArms);
 				}
 			}

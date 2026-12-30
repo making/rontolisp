@@ -13,9 +13,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 
 import am.ik.artifact.ArtifactCache;
 import am.ik.rontolisp.Version;
+import am.ik.rontolisp.cli.ProgressLines;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
 import am.ik.rontolisp.compiler.HostBoundary;
@@ -30,6 +32,7 @@ import org.apache.maven.plugin.MavenPluginManager;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugin.logging.Log;
 import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -412,6 +415,12 @@ public class WasmMojo extends AbstractMojo {
 	@Component
 	private @Nullable BuildPluginManager buildPluginManager;
 
+	/**
+	 * What a line on the stage of the compile begins with: the execution's id where
+	 * another compiles beside it, so that each line says whose it is.
+	 */
+	private String label = "  ";
+
 	@Override
 	public void execute() throws MojoExecutionException, MojoFailureException {
 		if (this.skip) {
@@ -422,9 +431,19 @@ public class WasmMojo extends AbstractMojo {
 		CompileAhead ahead = startedAhead(output);
 		WasmProgram program = ahead != null ? ahead.program() : program(output);
 		boolean beside = startNext(output, program) || ahead != null;
+		if (beside) {
+			this.label = label();
+		}
+		if (ahead != null) {
+			ahead.log().replay(getLog());
+		}
 		boolean compiled;
 		try {
 			compiled = ahead != null ? ahead.await() : program.compile();
+			getLog().info(compiled
+					? "Compiled " + entryPoint() + " to " + shown(output.toPath()) + ": "
+							+ WasmProgram.size(output.toPath()) + " in " + ProgressLines.time(program.took())
+					: "Nothing to compile - " + output + " is up to date");
 		}
 		catch (OutOfMemoryError ex) {
 			if (!beside) {
@@ -443,17 +462,103 @@ public class WasmMojo extends AbstractMojo {
 			throw new MojoFailureException(
 					ex.getMessage() == null ? ex.getClass().getName() : Objects.requireNonNull(ex.getMessage()), ex);
 		}
-		finally {
-			if (ahead != null) {
-				ahead.log().replay(getLog());
-			}
-		}
-		getLog().info(compiled ? "Compiled "
-				+ (this.mainClass == null ? "the @WitExport classes of " + this.sourceDirectory : this.mainClass)
-				+ " to " + output : "Nothing to compile - " + output + " is up to date");
 		if (compiled && program.warningsFile() != null) {
 			getLog().warn("the full list is in " + shown(program.warningsFile()));
 		}
+	}
+
+	/** What the compile starts at, as a line of the build names it. */
+	private String entryPoint() {
+		return this.mainClass != null ? this.mainClass
+				: "the @WitExport classes of " + shown(required(this.sourceDirectory, "sourceDirectory").toPath());
+	}
+
+	/** What a line of this execution begins with where another compiles beside it. */
+	private String label() {
+		return "  [" + required(this.execution, "execution").getExecutionId() + "] ";
+	}
+
+	/**
+	 * What the build says of a compile while it runs: what it compiles, with which
+	 * options and where as it starts, then each stage. The stages of a compile that runs
+	 * ahead of its turn are said as they are told, beside those of the one before it, and
+	 * the rest of its lines at its turn ({@link BufferedLog}).
+	 */
+	private CompileListener listener(File output, Path statusFile, List<Path> sourcePath,
+			@Nullable BinaryCompile binary) {
+		return new CompileListener() {
+
+			@Override
+			public void started(String because) {
+				Log log = getLog();
+				log.info("Compiling " + entryPoint() + " to " + shown(output.toPath()));
+				log.info("  options: " + options());
+				log.info("  compiler: "
+						+ (binary == null ? "rontolisp " + version() + " in this JVM, Java " + Runtime.version()
+								: "the rontolisp native binary " + binary.path() + ", " + version()
+										+ "; rontolisp.engine=embedded compiles in this JVM"));
+				String last = WasmProgram.lastCompile(statusFile);
+				if (last != null) {
+					log.info("  the last compile took " + last);
+				}
+				log.debug("compiling because " + BinaryCompile.withoutCredentials(because));
+				log.debug("sources: " + WasmMojo.this.sourceDirectory);
+				sourcePath.forEach(root -> log.debug("source path: " + root));
+				log.debug("configuration: " + BinaryCompile.withoutCredentials(configuration()));
+			}
+
+			@Override
+			public void progress(String line) {
+				if (getLog() instanceof BufferedLog ahead) {
+					ahead.sayNow(WasmMojo.this.label + line);
+				}
+				else {
+					getLog().info(WasmMojo.this.label + line);
+				}
+			}
+
+			@Override
+			public @Nullable Consumer<String> details() {
+				return getLog().isDebugEnabled() ? line -> getLog().debug(WasmMojo.this.label + line) : null;
+			}
+
+		};
+	}
+
+	/** The rontolisp the plugin holds: its version and its commit. */
+	private static String version() {
+		return Version.getVersion() + " (" + Version.getGitCommit() + ")";
+	}
+
+	/**
+	 * The options in effect as the build says them: the flags as the command line spells
+	 * them -- the ones left at their default are left out, but for {@code --optimize} --
+	 * and the start-up image's level where it is named or has a say.
+	 */
+	private String options() {
+		List<String> options = flags();
+		flag(options, this.nativeExecutable, "--native");
+		if (this.nativeTarget != null) {
+			options.add("--native-target=" + this.nativeTarget);
+		}
+		if (this.nativeCpu != null) {
+			options.add("--native-cpu=" + this.nativeCpu);
+		}
+		String level = startupLevel();
+		if (level != null || (this.noWasi || this.component) && OptimizeLevel.parse(this.optimize).assumesOneThread()) {
+			options.add("startupImage=" + (level != null ? level : "auto"));
+		}
+		return String.join(" ", options);
+	}
+
+	/**
+	 * How much of its host the start-up may take, as the build or its JVM's
+	 * {@code -Drontolisp.startup-image} names it, or {@code null} where neither does.
+	 */
+	private @Nullable String startupLevel() {
+		String level = this.startupImage == null || this.startupImage.isBlank()
+				? System.getProperty(StartupImage.LEVEL_PROPERTY) : this.startupImage;
+		return level == null || level.isBlank() ? null : level.strip();
 	}
 
 	/**
@@ -469,10 +574,13 @@ public class WasmMojo extends AbstractMojo {
 		Path statusFile = required(this.buildDirectory, "buildDirectory").toPath()
 			.resolve("rontolisp")
 			.resolve(output.getName() + ".status");
+		List<Path> sourcePath = sourcePath();
+		BinaryCompile binary = binaryCompile(repository, statusFile);
 		return new WasmProgram(required(this.sourceDirectory, "sourceDirectory").toPath(), this.mainClass,
-				output.toPath(), statusFile, sourcePath(), configuration(),
+				output.toPath(), statusFile, sourcePath, configuration(),
 				compiler -> configure(compiler.javaMetadataRepository(repository, this.dependencies)))
-			.compiledBy(binaryCompile(repository, statusFile));
+			.compiledBy(binary)
+			.telling(listener(output, statusFile, sourcePath, binary));
 	}
 
 	/**
@@ -488,9 +596,9 @@ public class WasmMojo extends AbstractMojo {
 		if (!Set.of(AUTO, EMBEDDED, BINARY).contains(engine)) {
 			throw new MojoFailureException("engine: expected auto, embedded or binary: " + this.engine);
 		}
-		if (engine.equals(EMBEDDED) || this.nativeExecutable || repository != null
-				|| Version.UNKNOWN.equals(Version.getVersion()) || Version.UNKNOWN.equals(Version.getGitCommit())
-				|| Version.UNKNOWN.equals(Version.getSourceDigest())) {
+		String unfit = unfit(engine, repository);
+		if (unfit != null) {
+			getLog().debug("no rontolisp native binary compiles: " + unfit);
 			return null;
 		}
 		CompilerBinary binaries = new CompilerBinary(ArtifactCache.defaultRoot().resolve("compiler"),
@@ -502,12 +610,24 @@ public class WasmMojo extends AbstractMojo {
 		}
 		else {
 			String asset = CompilerBinary.asset(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
-			if (asset == null || engine.equals(AUTO) && !asset.contains("-linux-")) {
+			if (asset == null) {
+				getLog().debug("no rontolisp native binary compiles: none is published for this platform");
+				return null;
+			}
+			if (engine.equals(AUTO) && !asset.contains("-linux-")) {
+				getLog().debug("no rontolisp native binary compiles: rontolisp.engine=auto takes one on Linux alone"
+						+ " (rontolisp.engine=binary takes one here)");
 				return null;
 			}
 			// unasked, a binary is downloaded only for a program whose compile is long
-			boolean keptOnly = required(this.session, "session").isOffline()
-					|| engine.equals(AUTO) && WasmProgram.secondsInTheJvm(statusFile) < SLOW_COMPILE_SECONDS;
+			long seconds = WasmProgram.secondsInTheJvm(statusFile);
+			boolean offline = required(this.session, "session").isOffline();
+			boolean keptOnly = offline || engine.equals(AUTO) && seconds < SLOW_COMPILE_SECONDS;
+			if (keptOnly) {
+				getLog().debug("no rontolisp native binary is downloaded: " + (offline ? "the build is offline"
+						: "it is once a compile of the output took " + SLOW_COMPILE_SECONDS + " s in the JVM, and "
+								+ (seconds < 0 ? "none is on record" : "the last took " + seconds + " s")));
+			}
 			String published;
 			try {
 				published = CompilerBinary.published(CompilerBinary.class.getResourceAsStream(CompilerBinary.PUBLISHED))
@@ -539,9 +659,8 @@ public class WasmMojo extends AbstractMojo {
 		}
 		Map<String, String> environment = new LinkedHashMap<>();
 		try {
-			String level = this.startupImage == null || this.startupImage.isBlank()
-					? System.getProperty(StartupImage.LEVEL_PROPERTY) : this.startupImage;
-			if (level != null && !level.isBlank()) {
+			String level = startupLevel();
+			if (level != null) {
 				options.add("-D" + StartupImage.LEVEL_PROPERTY + "="
 						+ StartupImage.Level.parse(level).name().toLowerCase(Locale.ROOT));
 			}
@@ -555,6 +674,27 @@ public class WasmMojo extends AbstractMojo {
 		}
 		return new BinaryCompile(found, options, flags(), environment, line -> getLog().info(line),
 				line -> getLog().warn(line), reason -> getLog().warn("compiling in this JVM: " + reason));
+	}
+
+	/**
+	 * Why no native binary can compile this execution, whichever is there, or
+	 * {@code null} where one can.
+	 */
+	private @Nullable String unfit(String engine, @Nullable String repository) {
+		if (engine.equals(EMBEDDED)) {
+			return "rontolisp.engine is embedded";
+		}
+		if (this.nativeExecutable) {
+			return "the output is a native executable";
+		}
+		if (repository != null) {
+			return "the metadata repository is read for coordinates only the build knows";
+		}
+		if (Version.UNKNOWN.equals(Version.getVersion()) || Version.UNKNOWN.equals(Version.getGitCommit())
+				|| Version.UNKNOWN.equals(Version.getSourceDigest())) {
+			return "the plugin's rontolisp does not know what build it is of";
+		}
+		return null;
 	}
 
 	/**
@@ -591,7 +731,8 @@ public class WasmMojo extends AbstractMojo {
 		return flags;
 	}
 
-	private static void flag(List<String> flags, boolean set, String flag) {
+	/** Adds a flag that is set, as the command line spells it. */
+	static void flag(List<String> flags, boolean set, String flag) {
 		if (set) {
 			flags.add(flag);
 		}
@@ -625,6 +766,7 @@ public class WasmMojo extends AbstractMojo {
 		if (ahead == null || ahead.of(build(), identity(output))) {
 			return ahead;
 		}
+		getLog().info("Waiting for the compile of this execution an earlier build left running");
 		try {
 			ahead.ended();
 		}
@@ -665,8 +807,8 @@ public class WasmMojo extends AbstractMojo {
 					session, next);
 			boolean started = false;
 			try {
-				started = configured instanceof WasmMojo mojo && mojo.startAhead(this, output,
-						program.compiledByBinary(), () -> manager.releaseMojo(configured, next));
+				started = configured instanceof WasmMojo mojo && mojo.startAhead(this, output, program.binary() != null,
+						() -> manager.releaseMojo(configured, next));
 			}
 			finally {
 				if (!started) {
@@ -702,22 +844,39 @@ public class WasmMojo extends AbstractMojo {
 	private boolean startAhead(WasmMojo earlier, File earlierOutput, boolean earlierByBinary, Runnable after)
 			throws MojoExecutionException, MojoFailureException {
 		File output = output();
-		if (this.skip || Boolean.FALSE.equals(this.concurrent)
-				|| output.getAbsoluteFile().equals(earlierOutput.getAbsoluteFile()) || reads(earlierOutput)
+		if (this.skip || Boolean.FALSE.equals(this.concurrent)) {
+			return false;
+		}
+		String id = required(this.execution, "execution").getExecutionId();
+		if (output.getAbsoluteFile().equals(earlierOutput.getAbsoluteFile()) || reads(earlierOutput)
 				|| earlier.reads(output) || this.emitWorkerEntry && earlier.emitWorkerEntry && Objects.equals(
 						output.getAbsoluteFile().getParentFile(), earlierOutput.getAbsoluteFile().getParentFile())) {
+			earlier.getLog()
+				.debug("the execution " + id
+						+ " compiles at its turn: one of the two writes what the other reads or writes");
 			return false;
 		}
-		BufferedLog log = new BufferedLog();
+		BufferedLog log = new BufferedLog(earlier.getLog());
 		setLog(log);
+		this.label = label();
 		WasmProgram program = program(output);
-		if (earlier.concurrent == null
-				&& (earlierByBinary && program.compiledByBinary() ? machineMemoryBytes() < CONCURRENT_MEMORY_BYTES
-						: Runtime.getRuntime().maxMemory() < CONCURRENT_HEAP_BYTES)) {
+		boolean byBinaries = earlierByBinary && program.binary() != null;
+		if (earlier.concurrent == null && (byBinaries ? machineMemoryBytes() < CONCURRENT_MEMORY_BYTES
+				: Runtime.getRuntime().maxMemory() < CONCURRENT_HEAP_BYTES)) {
+			earlier.getLog()
+				.debug("the execution " + id + " compiles at its turn: two at once take "
+						+ (byBinaries ? "a machine of " + (CONCURRENT_MEMORY_BYTES >> 30) + " GiB"
+								: "a heap of " + (CONCURRENT_HEAP_BYTES >> 30) + " GiB, and this JVM's is of "
+										+ (Runtime.getRuntime().maxMemory() >> 20) + " MiB")
+						+ " (rontolisp.concurrent=true compiles them at once)");
 			return false;
 		}
-		return CompileAhead.start("rontolisp-wasm-" + required(this.execution, "execution").getExecutionId(),
-				aheadKey(), build(), identity(output), program, log, after);
+		return CompileAhead.start("rontolisp-wasm-" + id, aheadKey(), build(), identity(output), program, log, () -> {
+			if (program.took() > 0) {
+				log.sayBefore(this.label + "compiled in " + ProgressLines.time(program.took()));
+			}
+			after.run();
+		});
 	}
 
 	/**

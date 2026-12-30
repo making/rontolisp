@@ -131,12 +131,18 @@ public class App {
 $ mvn package
 ...
 [INFO] --- rontolisp:{{rontolisp-release}}:compile (default) @ kernels ---
-[INFO] Compiled 1 of 2 Lisp sources to .../target/classes
+[INFO] Compiling 2 Lisp sources of .../src/main/lisp
+[INFO]   options: --optimize=default --no-main
+[INFO]   compiling com/example/Kernels.lisp: 2.0 s
+[INFO] Compiled 1 of 2 Lisp sources to .../target/classes in 2.0 s
 [INFO] 1 Lisp source declare no (rontolisp:jvm-export ...) and stay Lisp
 ...
 [INFO] --- rontolisp:{{rontolisp-release}}:test (default) @ kernels ---
 [INFO] rontolisp test on the interpreter: src/test/lisp/com/example/scale-test.lisp
+[INFO]   (the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)
+...
 [INFO]   All 1 test passed.
+[INFO]   reading and running the tests: 2.9 s
 ...
 $ java -cp target/kernels-1.0.0-SNAPSHOT.jar app.App
 12.0
@@ -272,6 +278,37 @@ $ wasmtime run target/hello-java.wasm
 Hello World!
 ```
 
+大きなプログラムのコンパイルには数分かかるので、ゴールは進行状況をログに出します。最初に、
+有効なオプション、コンパイルを実行するもの（Maven を実行する JVM か、後述のネイティブ
+バイナリ）、同じ出力の前回のコンパイルの所要時間を示します。続いて段階ごとに所要時間を示し、
+長い段階では 15 秒ごとに経過時間も示します。次は Spring Boot アプリケーションの例です。
+
+```console
+[INFO] Compiling com.example.demo.DemoApplication to target/demo.wasm
+[INFO]   options: --component --optimize=closed --java-parameters startupImage=config
+[INFO]   compiler: rontolisp {{rontolisp-release}} (...) in this JVM, Java 25.0.5
+[INFO]   the last compile took 3 min 51 s in the JVM
+[INFO]   reading the Java source ...
+[INFO]   still reading the Java source, 15 s so far
+...
+[INFO]   reading the Java source: 48.2 s
+[INFO]   expanding macros ...
+[INFO]   expanding macros: 6.4 s
+...
+[INFO] Compiled com.example.demo.DemoApplication to target/demo.wasm: 3,066,244 bytes (1,837,345 gzipped) in 3 min 42 s
+```
+
+デバッグログには、さらに次の内容が出ます。
+
+- ソースパスと、すべての設定値
+- コンパイルし直す理由（`com/example/demo/DemoApplication.java changed`）
+- ネイティブバイナリを使う、または使わない理由と、バイナリを起動するコマンドライン
+- 各段階で読んだ量と作った量（`8937 classes read, 40280 methods reached, in 2 passes`）
+
+`-X` では Maven 自身のデバッグログも一緒に出ます。このプラグインの分だけを見るには
+`-Dorg.slf4j.simpleLogger.log.am.ik.rontolisp.maven=debug` を使います。ほかのゴールも同じ形で
+進行状況を出します。
+
 出力ごとに execution を 1 つ書きます。次の 2 つで Preview 1 モジュールとコンポーネントを
 ビルドします。
 
@@ -304,7 +341,9 @@ Hello World!
   コンパイルする場合は、マシンのメモリが 12 GiB 以上のときです。`<concurrent>` に `true` か
   `false` を書くと、メモリの量にかかわらずそのとおりになります
   （`-Drontolisp.concurrent=false`）。一方が書き出すファイルを他方が書き出すか読む 2 つの
-  execution は、1 つずつコンパイルします。
+  execution は、1 つずつコンパイルします。同時にコンパイルしている間は、両方の段階が
+  ログに出ます。各行の先頭には execution の id が付きます
+  （`[component] expanding macros: 10.5 s`）。
 - プラグインが持つ rontolisp と同じビルドのネイティブバイナリがそのプラットフォームにあれば、
   プラグインは各 execution を、Maven を実行する JVM の中ではなく、そのバイナリのプロセスで
   コンパイルします。出力はバイト単位で同じで、プロセッサ時間はおよそ半分になります。JVM での
@@ -381,6 +420,8 @@ Hello World!
 - `interpreter`（既定。事前のコンパイルがないので最も速い）、`jvm`、`wasm`（WASI Preview 1）、
   `component`（WASI 0.3）です。最後の 2 つは `PATH` 上の `wasmtime` が必要です。
 - `-Drontolisp.backends=interpreter,jvm,wasm,component` で 4 つすべてで実行します。
+  コンパイルするバックエンドでは、テストの実行の前に、コンパイルの各段階と出力の大きさが
+  ログに出ます。
 - 失敗したテストは、バックエンドごとにその名前を示してビルドを失敗させます。`-DskipTests`、
   `-Dmaven.test.skip=true`、`-Drontolisp.skip=true` でゴールを飛ばします。
 
@@ -418,6 +459,8 @@ $ mvn test
 ...
 [INFO] --- rontolisp:{{rontolisp-release}}:test (rontolisp-test) @ shop ---
 [INFO] rontolisp test on the interpreter: 2 files of src/test/java
+[INFO]   (the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)
+[INFO]   files: shop/CartTest.java, shop/PriceTest.java
 [INFO] Running shop.CartTest
 [INFO] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CartTest
 ...

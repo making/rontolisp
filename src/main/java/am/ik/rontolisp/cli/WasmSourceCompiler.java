@@ -16,6 +16,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.wasm.NoGcWasmCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.FetchResponseShape;
 import am.ik.rontolisp.compiler.HostBoundary;
@@ -88,6 +89,8 @@ public final class WasmSourceCompiler {
 	private @Nullable Consumer<String> warnings;
 
 	private @Nullable Consumer<CompileWarnings.FullWarningList> fullWarnings;
+
+	private CompileProgress.@Nullable Listener progress;
 
 	private @Nullable NativeTarget nativeTarget;
 
@@ -304,6 +307,17 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
+	 * Who is told which stage a compile, and a {@link Result#write write} of what it
+	 * made, is in ({@code --progress}); nobody by default.
+	 * @param progress the listener, {@link ProgressLines} for the lines of a log
+	 * @return this
+	 */
+	public WasmSourceCompiler progress(CompileProgress.Listener progress) {
+		this.progress = progress;
+		return this;
+	}
+
+	/**
 	 * {@code --native}: precompile the module into a native executable.
 	 * @param platform {@code --native-target}, or {@code null} for the host
 	 * @param cpu {@code --native-cpu}, or {@code null} for the baseline
@@ -484,7 +498,8 @@ public final class WasmSourceCompiler {
 		try (CompileWarnings.RedirectedOutput output = this.warnings == null ? null
 				: CompileWarnings.output(this.warnings);
 				CompileWarnings.CollectingFullWarnings full = this.fullWarnings == null ? null
-						: CompileWarnings.fullWarnings(this.fullWarnings)) {
+						: CompileWarnings.fullWarnings(this.fullWarnings);
+				CompileProgress.Scope told = this.progress == null ? null : CompileProgress.listen(this.progress)) {
 			return CompileDiagnostics.recording(dists, () -> {
 				try (JavaClassPath classPath = JavaClassPath.of(List.of())) {
 					// A compile failing on a literal form compiled ahead runs again
@@ -779,9 +794,11 @@ public final class WasmSourceCompiler {
 				// Lisp, not for the scalar dialect
 				.exact(frontend.lowered())
 				.build();
+			CompileProgress.stage("generating WebAssembly");
 			byte[] bytes = compiler.compile(program);
 			return new Result(bytes, this.nativeTarget,
-					this.emitWit ? Objects.requireNonNull(compiler.componentWit()) : null, null, null, this.notices);
+					this.emitWit ? Objects.requireNonNull(compiler.componentWit()) : null, null, null, this.notices,
+					this.progress);
 		}
 		// rontolisp:http-handler compiles to a wasi:http/incoming-handler component
 		// (--component only): the front end spliced http.lisp's %serve-handle
@@ -836,14 +853,14 @@ public final class WasmSourceCompiler {
 				: Compiled.of(backend.get(), program);
 		WasmLispCompiler compiler = compiled.compiler();
 		if (checks) {
-			return new Result(compiled.bytes(), this.nativeTarget, null, null, null, this.notices);
+			return new Result(compiled.bytes(), this.nativeTarget, null, null, null, this.notices, this.progress);
 		}
 		// The glue names the module by the file it is written to, which only the write
 		// knows.
 		return new Result(compiled.bytes(), this.nativeTarget,
 				this.emitWit ? Objects.requireNonNull(compiler.componentWit()) : null,
 				this.emitJsGlue || this.emitWorkerEntry ? compiler::hostGlueJs : null,
-				this.emitWorkerEntry ? compiler::workerEntryJs : null, this.notices);
+				this.emitWorkerEntry ? compiler::workerEntryJs : null, this.notices, this.progress);
 	}
 
 	/** A module and the compiler that made it, which knows its glue. */
@@ -871,6 +888,7 @@ public final class WasmSourceCompiler {
 		ForkedCompile<Attempt> leftRun = ForkedCompile.start("rontolisp-compile-as-it-came", this.stackBytes,
 				() -> Attempt.of(backend, left));
 		Attempt startedRun = Attempt.of(backend, started);
+		CompileProgress.stage("compiling the program with its start-up left to it, for the smaller of the two");
 		Attempt leftDone = leftRun.join();
 		// The program as it came first: a compile it fails is the program's own failure.
 		Compiled leftModule = leftDone.module();
@@ -977,15 +995,19 @@ public final class WasmSourceCompiler {
 
 		private final Consumer<String> notices;
 
+		private final CompileProgress.@Nullable Listener progress;
+
 		Result(byte[] module, @Nullable NativeTarget nativeTarget, @Nullable String wit,
 				@Nullable Function<String, @Nullable String> glue,
-				@Nullable Function<String, @Nullable String> workerEntry, Consumer<String> notices) {
+				@Nullable Function<String, @Nullable String> workerEntry, Consumer<String> notices,
+				CompileProgress.@Nullable Listener progress) {
 			this.module = module;
 			this.nativeTarget = nativeTarget;
 			this.wit = wit;
 			this.glue = glue;
 			this.workerEntry = workerEntry;
 			this.notices = notices;
+			this.progress = progress;
 		}
 
 		/**
@@ -1005,6 +1027,14 @@ public final class WasmSourceCompiler {
 		 * @throws IOException when a file cannot be written
 		 */
 		public void write(Path output) throws IOException {
+			try (CompileProgress.Scope told = this.progress == null ? null : CompileProgress.listen(this.progress)) {
+				CompileProgress
+					.stage(this.nativeTarget != null ? "compiling WebAssembly to machine code" : "writing the output");
+				writeHere(output);
+			}
+		}
+
+		private void writeHere(Path output) throws IOException {
 			// The entry is settled before anything is written: a module whose glue has no
 			// complete worker() is refused with nothing on disk.
 			String stem = output.toString().endsWith(".wasm")
