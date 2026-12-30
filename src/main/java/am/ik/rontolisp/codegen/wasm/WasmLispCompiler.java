@@ -175,6 +175,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	private final Set<String> writtenInternals;
 
 	/**
+	 * The front end's {@link LispMacroExpander#pathMayTakeStream} answer for the
+	 * program's own source forms, before any bundled library is spliced in front of them;
+	 * {@code null} to scan the program as given (a caller with no front end).
+	 */
+	private final @Nullable Boolean sourcePathMayTakeStream;
+
+	/**
 	 * Whether the compile is for what it says, not for its module
 	 * ({@link Builder#checks}).
 	 */
@@ -234,6 +241,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		this.reentrant = builder.reentrant;
 		this.runtimeFeatures = builder.runtimeFeatures;
 		this.writtenInternals = builder.writtenInternals;
+		this.sourcePathMayTakeStream = builder.sourcePathMayTakeStream;
 		this.checks = builder.checks;
 		// A component's calls are driven by the component-model scheduler, not by JSPI,
 		// and its per-call machinery (cabi marks, task records) is its own; the flag is
@@ -352,6 +360,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		private List<String> runtimeFeatures = LispMacroExpander.backendFeatures(true);
 
 		private Set<String> writtenInternals = Set.of();
+
+		private @Nullable Boolean sourcePathMayTakeStream;
 
 		private boolean checks;
 
@@ -612,6 +622,19 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		public Builder writtenInternals(Set<String> names) {
 			this.writtenInternals = Set.copyOf(names);
+			return this;
+		}
+
+		/**
+		 * The front end's {@link LispMacroExpander#pathMayTakeStream} answer for the
+		 * program's own source forms, before any bundled library is spliced in front of
+		 * them: {@code null} to scan the program as given.
+		 * @param sourcePathMayTakeStream whether a stream can reach an {@code open} of
+		 * the program's own forms
+		 * @return this builder
+		 */
+		public Builder sourcePathMayTakeStream(@Nullable Boolean sourcePathMayTakeStream) {
+			this.sourcePathMayTakeStream = sourcePathMayTakeStream;
 			return this;
 		}
 
@@ -4367,6 +4390,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// What a computed open option can be, beyond the six-leaf dispatch: decided on
 		// the program as written, before any open is lowered.
 		final OpenAdmission openAdmission = (OpenAdmission) gates[5];
+		final boolean pathMayTakeStream = usesStreamValues && (this.sourcePathMayTakeStream != null
+				? this.sourcePathMayTakeStream : LispMacroExpander.pathMayTakeStream(gatesProgram));
 		// Cut a defun an earlier attempt measured over FUNCTION_BODY_LIMIT_BYTES into
 		// pieces, exactly where the JVM backend cuts one over HotSpot's limit: before
 		// the lowering below, which turns a go/return-from LEAVING an outlined form into
@@ -5149,6 +5174,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withoutMapDispatch(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
+		if (pathMayTakeStream) {
+			generated = BuiltinFunctionWrappers.withStreamPathUnwrap(generated);
+		}
 		if (usesEval) {
 			generated = BuiltinFunctionWrappers.withPathnameChecks(generated);
 		}
@@ -6232,6 +6260,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.usesStreamValues(usesStreamValues)
 			.resolvesStreamDesignators(resolvesStreamDesignators)
 			.openAdmission(openAdmission)
+			.pathMayTakeStream(pathMayTakeStream)
 			.typedArrayCodes(typedArrayCodes)
 			.layoutAddresses(layoutAddresses)
 			.layoutFormat(this.layoutFormat)
@@ -15625,6 +15654,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
 
 		/**
+		 * Whether an {@code open} can take a file stream as its filespec
+		 * ({@link LispMacroExpander#pathMayTakeStream}): every {@code open} records its
+		 * path then.
+		 */
+		boolean pathMayTakeStream = false;
+
+		/**
 		 * The UPGRADED element types this program's {@code make-array} calls can leave on
 		 * a general array, as a bit mask over {@code ArrayElementTypes} codes
 		 * ({@link LispMacroExpander#makeArrayElementTypeCodes}); 0 when none does.
@@ -16466,6 +16502,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.usesStreamValues = builder.usesStreamValues;
 			this.resolvesStreamDesignators = builder.resolvesStreamDesignators;
 			this.openAdmission = builder.openAdmission;
+			this.pathMayTakeStream = builder.pathMayTakeStream;
 			this.typedArrayCodes = builder.typedArrayCodes;
 			this.usesSeqString = builder.usesSeqString;
 			this.mutableStringProducers = builder.mutableStringProducers;
@@ -16688,6 +16725,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
 
+			private boolean pathMayTakeStream = false;
+
 			private int typedArrayCodes = 0;
 
 			private boolean usesSeqString = false;
@@ -16902,6 +16941,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.usesStreamValues = proto.usesStreamValues;
 				this.resolvesStreamDesignators = proto.resolvesStreamDesignators;
 				this.openAdmission = proto.openAdmission;
+				this.pathMayTakeStream = proto.pathMayTakeStream;
 				this.typedArrayCodes = proto.typedArrayCodes;
 				this.usesSeqString = proto.usesSeqString;
 				this.mutableStringProducers = proto.mutableStringProducers;
@@ -17262,6 +17302,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder openAdmission(OpenAdmission openAdmission) {
 				this.openAdmission = openAdmission;
+				return this;
+			}
+
+			Builder pathMayTakeStream(boolean pathMayTakeStream) {
+				this.pathMayTakeStream = pathMayTakeStream;
 				return this;
 			}
 

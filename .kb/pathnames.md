@@ -97,8 +97,24 @@ registry entry, and a wasm descriptor is reused by the next `open`.
   `open` cases AHEAD of `lowerRuntimeOptions` (one record per source open; the inner open, whose
   filespec is the `__open_arg` temporary, comes back unrecorded). It also unwraps a file stream
   given as the filespec (ANSI `OPEN.66`). Gate `recordsStreamPaths`: stream values, instances,
-  and `pathname` / `namestring` / `%load-source` spliced -- the only readers -- so a
-  program that cannot ask keeps its bytes.
+  and (`pathname` / `namestring` / `%load-source` spliced, or `LispMacroExpander.pathMayTakeStream(sourceForms)`
+  -- an `open`, `load` or `file-write-date` whose path argument is no string literal or is taken as a
+  value: `(open s)`, `#'open`, or `'open` in evaluated forms -- on the program's OWN forms,
+  `CompileFrontend.Result.pathMayTakeStream`, before the bundled libraries are spliced) -- so a
+  program that cannot ask keeps its bytes. Every bundled library's own `open` takes a path or a
+  string (2026-12-30: java.lisp `%java-file-open`, scheme.lisp `open-*-file`, clojure.lisp
+  `%clojure-io-*` and `%clojure-reader` behind `streamp`, localtime.lisp `%tz-read-file`, uiop-stream
+  / safetensors / geom `with-open-file`; eval-macros' template is quasiquoted data and
+  pretty-printer's / starlark's `open` are variables), so library forms are not scanned: scanning
+  them counted java.lisp's `%java-file-open` in spring-di (299 B). `expandOpenFileErrorSignal(cons,
+  instances, streamPath)`, `OpenModes.lowerRuntimeOptions(cons, admission, streamPath)` and
+  `withStreamPathUnwrap` (applied when `pathMayTakeStream`, not to every stream program: 77 B of
+  spring-di) unwrap a stream to its recorded path; the `open` / `load` / `file-write-date` wrappers
+  get the same unwrap on their path parameter (ahead of `withPathnameChecks`), so the `#'open`
+  wrapper's existence probe reads the namestring too. ci-spec
+  `open-direction-io-and-if-exists-overwrite`; `JvmSourceCompilerTest#onlyTheProgramsOwnPathOperatorsCountForStreamPaths`.
+  Size 2026-12-30 (`--optimize=size`, raw / `gzip -9 -n`, baseline 4c8c8f0222): spring-di
+  1,030,600 / 622,517 byte-identical, the three Workers byte-identical.
 - The value is the namestring AS GIVEN (our `open` merges nothing); SBCL's is merged with its
   defaults, so absolute. A string stream designates none and signals, as SBCL's type check does.
   Not done: a synonym stream (SBCL's `pathname` takes one).

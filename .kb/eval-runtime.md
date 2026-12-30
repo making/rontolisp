@@ -469,8 +469,13 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   to a function answering the form that stores a value form in a place, the arguments bound ahead of the value.
   `%eval-ordered-store` asks it for each place of a `setf` that no local function or macro of the name shadows, ahead of
   the place's macro expansion; the other storing rows expand to a `setf`. `CompiledAheadForms.writtenAccessors` leaves a
-  literal form that uses such an accessor to `_eval`. Left: the updating rows read the place by calling its operator, not
-  through the access form. Cost, for a program carrying either row: one that reads forms 784,456 -> 788,919 B wasm raw,
+  literal form that uses such an accessor to `_eval`. `%eval-setf-expanders%` maps the accessor to the raw expander
+  (a function of `(place env)` answering the five values; `defsetf` expands to one); `%eval-each-store` stores
+  through `%eval-expander-store-form`. The updating rows (`%eval-step-place`, `%eval-row-%modify`, `push`, `pop`,
+  `pushnew`, `remf`, `rotatef`, `shiftf`) build on `%eval-update-place` / `%eval-update-places`: for a place an
+  expander defines, read through the ACCESS form and store through the STORE form with its temporaries bound to the
+  place's argument forms (2026-12-30); an accessor that names no function is no longer undefined. ci-spec
+  `eval-expands-the-built-in-macros`. Cost, for a program carrying either row: one that reads forms 784,456 -> 788,919 B wasm raw,
   234,697 -> 235,666 gzip -9 (JVM +7.9 KB of 1.58 MB); the five Workers are the same bytes.
 - **Restarts** (2026-11-05, ci-spec `eval-establishes-restarts`, agrees with SBCL 2.2.9 but for printing a restart object:
   on every backend it prints the record, SBCL its report). `%eval-restart-case` pushes the records the compile-time
@@ -553,8 +558,11 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
 - **What `Scan` counts as evaluating and reading** (2026-12-24, `EvalReferencesTest`): a quoted `eval` standing
   alone is the function a `funcall` or a `symbol-function` is handed, so it evaluates as a call does (before,
   `(funcall 'eval '(incf x))` carried no row, and `push` and `pop` are rows); `read-preserving-whitespace` and
-  `read-delimited-list` read as `read` does (`READERS`). Not counted: `eval` reached by a string
-  (`(funcall (intern "EVAL") (read))` names what the data spells), and a reader inside quoted data.
+  `read-delimited-list` read as `read` does (`READERS`), and so does one standing in quoted data
+  (`(eval '(eval (read-from-string s)))`: `Scan.list` sets `reads`). `eval` reached by a string beside a
+  reader (`(funcall (intern "EVAL") (read))`) counts as evaluating: `stringNamed` holding `EVAL` sets
+  `evaluates`, so `readForms` turns on like a direct `eval` (2026-12-30; ci-spec
+  `eval-runs-what-a-quoted-reader-or-a-string-named-eval-reads`).
 - **An argument tail needs a reference too** (`BuiltinFunctionWrappers.WIDENED_BY_REFERENCE`: `make-array`,
   `write-to-string`, `read-from-string`, `read-line`): the value of each takes what follows its first argument only
   beside a helper `(function op)` selects, so a quoted call passing more references it (`Scan.widened`), and read forms
@@ -725,7 +733,8 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   to `%eval-malformed`. `quote`, `if` and `return` keep dropping a surplus, as on every backend. Carried only where
   a form of the program's data is malformed, one is built with a wrong count (`(list 'push x)`), or a form is read at run
   time (`EvalReferences.Scan.malformed`). The text of a literal `read-from-string` is read for its forms
-  (`EvalMacroRows.heldForms`), and each is judged as one of the data. **Of a form the program's code builds only the count is
+  (`EvalMacroRows.heldForms`), and each is judged as one of the data -- also where a keyword argument or an
+  escape keeps the text from being held (`holdTokens`; 2026-12-30, ci-spec `character-and-compile-of-a-name`). **Of a form the program's code builds only the count is
   judged** (`judgeBuilt`): its pieces are variables of that code, and `(list 'lambda args body)` would mark every macro
   writer. `(list 'setf x)` is the name of a function.
   - **So is a form of the right count with a place, a binding, a clause, a name, a lambda list, a declaration or a definition

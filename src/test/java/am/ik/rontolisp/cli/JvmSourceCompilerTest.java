@@ -121,6 +121,22 @@ class JvmSourceCompilerTest {
 	}
 
 	@Test
+	void onlyTheProgramsOwnPathOperatorsCountForStreamPaths() {
+		// decode-universal-time splices localtime.lisp, whose %tz-read-file opens its
+		// path with a variable: a library's open is no program's open.
+		assertThat(CompileFrontendAccess.sourcePathMayTakeStream("(print (decode-universal-time 0))",
+				am.ik.rontolisp.reader.Features.WASM, true, false))
+			.isFalse();
+		// The program's own open or file-write-date of a variable may be handed a stream.
+		assertThat(CompileFrontendAccess.sourcePathMayTakeStream("(let ((s (open \"f\"))) (print (open s)))",
+				am.ik.rontolisp.reader.Features.JVM, false, false))
+			.isTrue();
+		assertThat(CompileFrontendAccess.sourcePathMayTakeStream("(let ((s (open \"f\"))) (print (file-write-date s)))",
+				am.ik.rontolisp.reader.Features.JVM, false, false))
+			.isTrue();
+	}
+
+	@Test
 	void warningsAsErrorsFailsAnEmbeddedCompileThatWarns() {
 		String source = """
 				(defun add (a b) (+ a b))

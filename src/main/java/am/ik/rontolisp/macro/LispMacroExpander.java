@@ -9938,13 +9938,15 @@ public final class LispMacroExpander {
 	 * </pre>
 	 *
 	 * The namestring is the pathname instance's own when the program can build one
-	 * ({@code instances}) and the designator itself otherwise, the {@link #coercePathArg}
-	 * rule, so the path is unwrapped exactly once.
+	 * ({@code instances}), a file stream's recorded path ({@link #recordingStreamPath})
+	 * when stream values can exist ({@code streamValues}), and the designator itself
+	 * otherwise, the {@link #coercePathArg} rule, so the path is unwrapped exactly once.
 	 * @param cons the {@code open} call
 	 * @param instances whether a pathname instance can exist in the program
+	 * @param streamPath whether a stream can reach an {@code open} as its filespec
 	 * @return the lowered form, or null when the call has no path argument
 	 */
-	public static @Nullable LispVal expandOpenFileErrorSignal(LispCons cons, boolean instances) {
+	public static @Nullable LispVal expandOpenFileErrorSignal(LispCons cons, boolean instances, boolean streamPath) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			return null;
@@ -9952,8 +9954,8 @@ public final class LispMacroExpander {
 		LispSymbol fileVar = new LispSymbol(OPEN_FILE_VAR);
 		LispSymbol nsVar = new LispSymbol(OPEN_NAMESTRING_VAR);
 		LispSymbol streamVar = new LispSymbol(OPEN_STREAM_VAR);
-		LispVal namestring = instances
-				? makeIf(objIs(fileVar, List.of(LispLayout.PATHNAME_TAG)), objRef(fileVar, 0), fileVar) : fileVar;
+		LispVal namestring = instances ? makeIf(objIs(fileVar, List.of(LispLayout.PATHNAME_TAG)), objRef(fileVar, 0),
+				streamPath ? unwrappingStreamPath(fileVar) : fileVar) : fileVar;
 		List<LispVal> call = new ArrayList<>();
 		call.add(new LispSymbol(LispNames.OPEN_OR_NIL_INTERNAL));
 		call.add(nsVar);
@@ -9963,6 +9965,31 @@ public final class LispMacroExpander {
 		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.FILE_ERROR_INTERNAL), fileVar, listToCons(
 				List.of(new LispSymbol(LispNames.STRING_CONCAT), new LispString(OPEN_FAILURE_PREFIX), nsVar))));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, makeIf(streamVar, streamVar, signal)));
+	}
+
+	/**
+	 * The namestring of a file stream value: its recorded path when it has one
+	 * ({@link LispLayout#STREAM_PATH_CELL}), else the value itself (a stream with no
+	 * recorded path is no pathname designator, and keeps the behaviour of a value that is
+	 * none). Any other value is itself. Built from the {@code %obj-*} primitives alone.
+	 * @param value the variable or value to unwrap
+	 * @return the unwrapped expression
+	 */
+	public static LispVal unwrappingStreamPath(LispVal value) {
+		return makeIf(objIs(value, List.of(LispLayout.STREAM_TAG)),
+				makeIf(objRef(value, LispLayout.STREAM_PATH_CELL), objRef(value, LispLayout.STREAM_PATH_CELL), value),
+				value);
+	}
+
+	/**
+	 * {@link #unwrappingStreamPath} of an expression, evaluated once.
+	 * @param expression the expression
+	 * @return {@code (let ((__stream_path_given expression)) <unwrap of it>)}
+	 */
+	public static LispVal unwrappingStreamPathOnce(LispVal expression) {
+		LispSymbol given = new LispSymbol("__stream_path_given");
+		return listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of(listToCons(List.of(given, expression)))), unwrappingStreamPath(given)));
 	}
 
 	/** Fixed temporaries of the path-recording {@code open} lowering. */
@@ -9976,14 +10003,70 @@ public final class LispMacroExpander {
 	 * Whether a compiled program records the namestring each file stream was opened with
 	 * ({@link #recordingStreamPath}): only where a reader of the record is spliced --
 	 * {@code pathname} or {@code namestring}, which every path-taking prelude operator
-	 * funnels through, or {@code %load-source} -- so a program that cannot ask keeps its
-	 * bytes.
+	 * funnels through, or {@code %load-source} -- or a file stream can reach a
+	 * path-taking operator as its path ({@code pathMayTakeStream}), a file stream being a
+	 * pathname designator: so a program that can use neither keeps its bytes.
 	 * @param defined whether the program defines a function of that name
+	 * @param pathMayTakeStream whether an operator can receive a stream value as its path
 	 * @return whether every {@code open} records its path
 	 */
-	public static boolean recordsStreamPaths(java.util.function.Predicate<String> defined) {
-		return defined.test(LispNames.PATHNAME) || defined.test(LispNames.NAMESTRING_CL)
+	public static boolean recordsStreamPaths(java.util.function.Predicate<String> defined, boolean pathMayTakeStream) {
+		return pathMayTakeStream || defined.test(LispNames.PATHNAME) || defined.test(LispNames.NAMESTRING_CL)
 				|| defined.test(LispNames.LOAD_SOURCE_INTERNAL);
+	}
+
+	/**
+	 * Whether {@code open}, {@code load} or {@code file-write-date} of the program can
+	 * take a file stream as its path: a call whose path argument is no string literal, or
+	 * one of those operators taken as a value (quoted, {@code #'open}, or in quoted data
+	 * a form evaluated at run time can hand it). The forms are the program's own (before
+	 * the bundled libraries are spliced in front of it): no bundled library hands a
+	 * stream to these operators, so its forms are not scanned.
+	 * @param program the program's own top-level forms
+	 * @return whether a stream can reach a path-taking operator as its path
+	 */
+	public static boolean pathMayTakeStream(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (pathMayTakeStream(form, false)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean mayTakeStreamAsPath(LispSymbol sym) {
+		String name = sym.unqualifiedName();
+		return LispNames.OPEN.equals(name) || LispNames.LOAD.equals(name) || LispNames.FILE_WRITE_DATE.equals(name);
+	}
+
+	private static boolean pathMayTakeStream(LispVal form, boolean quoted) {
+		if (form instanceof LispSymbol sym) {
+			return quoted && mayTakeStreamAsPath(sym);
+		}
+		if (form instanceof LispArray array) {
+			for (LispVal element : array.data()) {
+				if (pathMayTakeStream(element, true)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (!quoted) {
+			if (cons.car() instanceof LispSymbol head) {
+				if (mayTakeStreamAsPath(head) && cons.cdr() instanceof LispCons args
+						&& !(args.car() instanceof LispString)) {
+					return true;
+				}
+				if (LispNames.isQuote(head.name()) || LispNames.FUNCTION.equals(head.name())) {
+					return pathMayTakeStream(cons.cdr(), true);
+				}
+			}
+			return pathMayTakeStream(cons.car(), false) || pathMayTakeStream(cons.cdr(), false);
+		}
+		return pathMayTakeStream(cons.car(), true) || pathMayTakeStream(cons.cdr(), true);
 	}
 
 	/**

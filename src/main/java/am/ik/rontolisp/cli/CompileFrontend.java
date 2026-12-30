@@ -133,17 +133,15 @@ final class CompileFrontend {
 	 * live names, the program with them: what a compile says of the source, an error or a
 	 * warning, is what it says of this one ({@link CheckedCompile}); {@code null} where
 	 * nothing of the source is dead
+	 * @param pathMayTakeStream whether an {@code open} of the program's own source forms
+	 * (before any bundled library is spliced in front of them) can take a file stream as
+	 * its filespec ({@link LispMacroExpander#pathMayTakeStream}): the libraries' own
+	 * {@code open} calls take a path
 	 */
 	record Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
 			@Nullable String runTimeImage, boolean lowered, @Nullable List<LispVal> startupLeft,
-			Set<String> preludeFunctions, Set<String> writtenInternals, @Nullable List<LispVal> whole) {
-
-		Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
-				boolean lowered, @Nullable List<LispVal> startupLeft, Set<String> preludeFunctions,
-				Set<String> writtenInternals) {
-			this(program, serve, witWorld, reactor, features, null, lowered, startupLeft, preludeFunctions,
-					writtenInternals, null);
-		}
+			Set<String> preludeFunctions, Set<String> writtenInternals, @Nullable List<LispVal> whole,
+			boolean pathMayTakeStream) {
 
 		/**
 		 * This result for a program a JVM class lowers again as it runs.
@@ -152,7 +150,7 @@ final class CompileFrontend {
 		 */
 		Result lowersAtRunTime(String image) {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, image, this.lowered,
-					this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole);
+					this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole, this.pathMayTakeStream);
 		}
 
 		/**
@@ -161,7 +159,8 @@ final class CompileFrontend {
 		 */
 		Result ofLoweredSource() {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
-					true, this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole);
+					true, this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole,
+					this.pathMayTakeStream);
 		}
 
 		/**
@@ -171,7 +170,8 @@ final class CompileFrontend {
 		 */
 		Result of(List<LispVal> whole) {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
-					this.lowered, this.startupLeft, this.preludeFunctions, this.writtenInternals, whole);
+					this.lowered, this.startupLeft, this.preludeFunctions, this.writtenInternals, whole,
+					this.pathMayTakeStream);
 		}
 
 	}
@@ -1471,9 +1471,13 @@ final class CompileFrontend {
 		SymbolCensus.forget();
 		// A program holding a lowered Java program's run time is one, whatever its entry
 		// language; the scalar backend alone asks.
-		return new Result(program, source.serve(), spliced.witWorld(), spliced.reactor(), features,
+		// The stream-path gates scan the program's own forms, before any bundled library
+		// is spliced in front of them: a library's own open (java.lisp's
+		// %java-file-open, localtime.lisp's %tz-read-file) takes a path, never a stream.
+		boolean pathMayTakeStream = LispMacroExpander.pathMayTakeStream(source.forms());
+		return new Result(program, source.serve(), spliced.witWorld(), spliced.reactor(), features, null,
 				options.noGc() && JavaLibrary.runs(program), startupLeft, spliced.preludeFunctions(),
-				source.writtenInternals());
+				source.writtenInternals(), null, pathMayTakeStream);
 	}
 
 	/**

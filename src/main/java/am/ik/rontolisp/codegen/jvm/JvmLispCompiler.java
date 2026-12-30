@@ -151,6 +151,13 @@ public final class JvmLispCompiler implements LispCompiler {
 	private final Set<String> writtenInternals;
 
 	/**
+	 * The front end's {@link LispMacroExpander#pathMayTakeStream} answer for the
+	 * program's own source forms, before any bundled library is spliced in front of them;
+	 * {@code null} to scan the program as given (a caller with no front end).
+	 */
+	private final @Nullable Boolean sourcePathMayTakeStream;
+
+	/**
 	 * Whether the compile is for what it says, not for its class
 	 * ({@link Builder#checks}).
 	 */
@@ -779,6 +786,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		this.geomKernels = builder.geomKernels;
 		this.runtimeFeatures = builder.runtimeFeatures;
 		this.writtenInternals = builder.writtenInternals;
+		this.sourcePathMayTakeStream = builder.sourcePathMayTakeStream;
 		this.checks = builder.checks;
 		this.noMain = builder.noMain;
 		this.servletMode = builder.servlet;
@@ -842,6 +850,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		private List<String> runtimeFeatures = LispMacroExpander.backendFeatures(false);
 
 		private Set<String> writtenInternals = Set.of();
+
+		private @Nullable Boolean sourcePathMayTakeStream;
 
 		private boolean checks;
 
@@ -1014,6 +1024,19 @@ public final class JvmLispCompiler implements LispCompiler {
 		 */
 		public Builder writtenInternals(Set<String> names) {
 			this.writtenInternals = Set.copyOf(names);
+			return this;
+		}
+
+		/**
+		 * The front end's {@link LispMacroExpander#pathMayTakeStream} answer for the
+		 * program's own source forms, before any bundled library is spliced in front of
+		 * them: {@code null} to scan the program as given.
+		 * @param sourcePathMayTakeStream whether a stream can reach an {@code open} of
+		 * the program's own forms
+		 * @return this builder
+		 */
+		public Builder sourcePathMayTakeStream(@Nullable Boolean sourcePathMayTakeStream) {
+			this.sourcePathMayTakeStream = sourcePathMayTakeStream;
 			return this;
 		}
 
@@ -1672,6 +1695,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// What a computed open option can be, beyond the six-leaf dispatch: decided on
 		// the program as written, before any open is lowered.
 		final OpenAdmission openAdmission = OpenAdmission.of(program);
+		final boolean pathMayTakeStream = usesStreamValues && (this.sourcePathMayTakeStream != null
+				? this.sourcePathMayTakeStream : LispMacroExpander.pathMayTakeStream(program));
 		// Cut a function an earlier attempt measured over HotSpot's HugeMethodLimit
 		// into pieces small enough to be JIT-compiled: an oversized evaluated
 		// sub-form becomes a local function, which is what reaches the shape the
@@ -2522,6 +2547,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
+		if (pathMayTakeStream) {
+			generated = BuiltinFunctionWrappers.withStreamPathUnwrap(generated);
+		}
 		if (usesEval) {
 			generated = BuiltinFunctionWrappers.withPathnameChecks(generated);
 		}
@@ -3569,6 +3597,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			.usesStreamValues(usesStreamValues)
 			.resolvesStreamDesignators(resolvesStreamDesignators)
 			.openAdmission(openAdmission)
+			.pathMayTakeStream(pathMayTakeStream)
 			.asksStreamDirection(programUsesSymbol(program, LispNames.INPUT_STREAM_P)
 					|| programUsesSymbol(program, LispNames.OUTPUT_STREAM_P))
 			.mayUseAsyncValues(usesAsyncRuntime)
@@ -9832,6 +9861,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
 
 		/**
+		 * Whether an {@code open} can take a file stream as its filespec
+		 * ({@link LispMacroExpander#pathMayTakeStream}): every {@code open} records its
+		 * path then.
+		 */
+		boolean pathMayTakeStream = false;
+
+		/**
 		 * True when an async runtime value -- a stream or a stream-read token, both
 		 * {@code Object[3]} headed by an interned marker -- can exist in this class.
 		 * Gates the async-value exclusion in the cons-shaped predicates, so a program
@@ -10318,6 +10354,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.usesStreamValues = builder.usesStreamValues;
 			this.resolvesStreamDesignators = builder.resolvesStreamDesignators;
 			this.openAdmission = builder.openAdmission;
+			this.pathMayTakeStream = builder.pathMayTakeStream;
 			this.mayUseAsyncValues = builder.mayUseAsyncValues;
 			this.className = builder.className;
 			this.userDefunNames = builder.userDefunNames;
@@ -10926,6 +10963,8 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			private OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
 
+			private boolean pathMayTakeStream = false;
+
 			private boolean mayUseAsyncValues = false;
 
 			private String className = "";
@@ -11518,6 +11557,11 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			Builder openAdmission(OpenAdmission openAdmission) {
 				this.openAdmission = openAdmission;
+				return this;
+			}
+
+			Builder pathMayTakeStream(boolean pathMayTakeStream) {
+				this.pathMayTakeStream = pathMayTakeStream;
 				return this;
 			}
 
