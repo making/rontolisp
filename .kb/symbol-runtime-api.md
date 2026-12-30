@@ -418,10 +418,10 @@ interpreter's bindings always were this).
 - **The writers** (`writesComputedNames`, plus `eval` / run-time `load`) are read on the expanded
   program, so the compile runtime and the generic-function protocol count.
 - **The names** (`celledDefuns`): `NestedDefunNamespace`'s rule. A `%` name only where spelled,
-  `%setf-` writers excepted (nothing says data defines one, and they are most of a library); an
-  implementation name (`ImplementationNames`) only where the program's own values spell it, not where
-  a package walk's table does, which lists every one as an internal of `cl` (188 cells of hello-clack,
-  10,439 raw / 3,262 `gzip -9`, 2026-12-25). Never a method body or a forwarder. A cell costs the
+  `%setf-` writers excepted (nothing says data defines one, and they are most of a library); no package
+  walk's table spells an implementation name for the program (`.kb/packages.md`, "`cl` does not have its
+  implementation's names"; with them there, 188 cells of hello-clack, 10,439 raw / 3,262 `gzip -9`,
+  2026-12-25). Never a method body or a forwarder. A cell costs the
   module a publish row (15 B), a global (5 B) and, where a call goes through it, an entry (19 B and
   up), or at the size levels none of the three (below). A name assembled from computed pieces is the
   `RuntimeNameProducers`
@@ -724,16 +724,15 @@ values by folding the LITERAL name and package; a temp hid both (`CAR :INHERITED
 `COMMON-LISP:CAR :INTERNAL`).
 
 - **Interpreter**: the status half of `PackageResolver.accessible` (`memberStatus`), the same lookup
-  as the value half, so the pair is nil TOGETHER (CL's invariant). `cl` exports all standard symbols
-  but the `%` internals; through `cl-user` a standard symbol is `:inherited`; a recorded or defined
+  as the value half, so the pair is nil TOGETHER (CL's invariant). `cl` has the standard symbols alone,
+  every one `:external`; through `cl-user` a standard symbol is `:inherited`; a recorded or defined
   name `:internal`; else nil.
 
 **The `cl` arm admits the standard names `cl` exports WITHOUT implementing** (CLHS 11.1.2.1):
 `PackageRegistry.isClMemberName`, not `isClSymbol`. `(find-symbol "BIT-AND" 'common-lisp)` is
 `BIT-AND :EXTERNAL` on all four while `fboundp`, `macro-function`, `special-operator-p` answer nil --
 exported is not bound (`.kb/packages.md`, "The `cl` external list is the STANDARD's list"). The
-1-argument form and the `cl-user` arm stay on `isClSymbol` (nil where CL says `:inherited`),
-deliberately not widened.
+1-argument form and the `cl-user` arm say `:inherited` of them.
 - **JVM + WASM**: one shared fold, `expandFindSymbolStatus` -- a constant, never a runtime call.
   What it cannot decide reports the status of the spelling the lowering builds: `PKG:` ->
   `:external`, bare -> `:internal`; a package known whole answers its row's, nil for a name it lacks.
@@ -800,9 +799,7 @@ compile. `--no-wasi --optimize=size`, stores into arrays, tables and accessors i
 whole program in restart mode and the `go` forces EH mode on WASM. The compiled `eval` folds them in
 rows of its table (`%eval-row-%handler-case`, ...), carried where the program's data spells the
 internal name; `EvalMacroRows.operators()`, what a program evaluating a form it reads carries, leaves
-them out. **A new name of the kind goes into `PackageRegistry.CL_UNLISTED_INTERNALS`**: in
-`CL_INTERNALS` it stands in `cl`'s row of the baked package table, and three names there grew `(print
-(eval (read)))` by 2 B on P1 (679,514 raw). Pins: `IterateE2eTest`,
+them out. Pins: `IterateE2eTest`,
 `LispEvaluatorTest#macroFunctionAndSpecialOperatorPPartitionTheOperators`, ci-spec
 `macro-function-and-special-operator-p`, `a-walker-expanding-with-slots-keeps-the-names-in-scope`.
 

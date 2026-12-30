@@ -336,7 +336,7 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   corrections like the qualified half, both for the packages the program can make current alone.
   Rule: a name in `clUserSymbols` is qualified outside `cl-user`; any other prints bare under
   `clPackages`, and a standard name is qualified under the rest, the eight lambda-list keywords and
-  `quote` excepted (`PackageRegistry.readsClInEveryPackage`) but under `KEYWORD`. Corrections
+  `quote` excepted (`PackageRegistry.isClLambdaListKeyword`) but under `KEYWORD`. Corrections
   (`bareExtra`, `bareExcluded`) are asked of `printsBare` for the names that can differ: what the program
   can print, a standard name the package imports or shadows, and every standard name for a package using
   no `cl` with a non-empty use list.
@@ -345,7 +345,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
     `eq`, `eql`, `equal`, `typep` or `%obj-is` compares with is left out where the program can print no name it does
     not spell. A walk of every position
     was not taken: a spliced prelude's
-    local variables are bare `cl-user` symbols too, and they would all travel.
+    local variables are bare `cl-user` symbols too, and they would all travel. A `CL_INTERNALS` name is left out
+    (it prints bare): source read under any package spells it so.
   - `clPackages` is by majority: a package re-exporting most standard names (`closer-common-lisp`,
     `clim-lisp`) reads as `cl`, and what it misses is `bareExcluded`.
   - **The packages that can be current** (`compiler/CurrentPackageScan`): those the literal values of

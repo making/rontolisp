@@ -7,9 +7,10 @@ fail silently at the call site.
 ## Adding a Built-in Function
 
 1. `LispNames` constant + `PackageRegistry.CL_SYMBOLS` entry (else it is misclassified as a
-   user symbol). An internal name (`%..`) only a lowering after name resolution emits goes into
-   `ImplementationNames`, not `CL_INTERNALS`: every name there is in `cl`'s symbol table, which a
-   program linking the table carries (`.kb/read-load-streams.md`).
+   user symbol). An internal name (`%..`) goes into `CL_INTERNALS` where a lowering ahead of name
+   resolution emits it, else into `ImplementationNames`: a `CL_INTERNALS` name reads bare in every
+   package, so none has a symbol of its own by it unless it defines one (`.kb/packages.md`, "A package
+   defining a name of `cl`'s implementation").
 2. `Environment.createGlobal()`: `env.define("name", new LispFunction(...))` -> `LispEvaluatorTest`
 3. `Jvm<Name>Compiler` + a case in `JvmExprCompiler.compileCons()` -> `JvmLispCompilerTest`.
    **A `rontolisp:`-package name does NOT go through that switch** -- it never reaches a

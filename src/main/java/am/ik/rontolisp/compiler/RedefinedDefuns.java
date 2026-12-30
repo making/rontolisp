@@ -333,7 +333,7 @@ public final class RedefinedDefuns {
 		// (ToplevelStatements.pruneFunctionReferences).
 		return isQuietValue(form) || form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.FUNCTION.equals(head.name()) && cons.cdr() instanceof LispCons named
-				&& named.car() instanceof LispSymbol name && PackageRegistry.isStandardName(name.name());
+				&& named.car() instanceof LispSymbol name && PackageRegistry.isClMemberName(name.name());
 	}
 
 	private static boolean isQuietValue(LispVal form) {

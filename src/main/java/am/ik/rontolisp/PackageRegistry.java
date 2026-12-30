@@ -332,10 +332,11 @@ public final class PackageRegistry {
 	private static final Set<String> CL_CONDITION_TYPES = Set.copyOf(ClosRegistry.CONDITION_CLASS_NAMES);
 
 	/**
-	 * Internal {@code %}-prefixed helpers owned by {@code cl} but excluded from the
-	 * introspection listings. Every name a built-in lowering emits belongs here: a
-	 * compile-path pass may run the lowering before the package resolver, inside the
-	 * user's package, where a name {@code cl} does not own resolves into that package.
+	 * The {@code %} names of {@code cl}'s implementation, read bare in every package.
+	 * Every name a built-in lowering emits belongs here: a compile-path pass may run the
+	 * lowering before the package resolver, inside the user's package, where any other
+	 * name resolves into that package. None is a symbol of the {@code cl} package, which
+	 * has the standard names alone ({@link #isClMemberName}).
 	 */
 	private static final Set<String> CL_INTERNALS = Set.of(LispNames.REMF_TAIL, LispNames.STRING_CONCAT,
 			LispNames.FIXED_DECIMAL, LispNames.SEQ_STRING, LispNames.SEQ_INT_VECTOR, LispNames.SEQ_FLOAT_VECTOR,
@@ -472,16 +473,8 @@ public final class PackageRegistry {
 			LispNames.PP_PRETTY_VAR, LispNames.FMT_APPLY, LispNames.FMT_STARTS_FRESH, LispNames.FMT_EXP_FIELD,
 			LispNames.FMT_EXP_FREE, LispNames.FMT_GENERAL_FREE, LispNames.FMT_FIXED_FIELD, LispNames.FMT_RADIX_TEXT,
 			LispNames.STRICT_MATH_INTERNAL, LispNames.REGISTER_COMPILED_TEMPLATE, LispNames.TEMPLATE_HOLE,
-			LispNames.TEMPLATE_GENSYM);
-
-	/**
-	 * The {@code cl} internals no listing of the package holds. Every program that
-	 * carries the packages at run time carries the listing, so a name only an answer of
-	 * {@code macroexpand-1} spells ({@code LispMacroExpander.foldNativeExpansion})
-	 * belongs here.
-	 */
-	private static final Set<String> CL_UNLISTED_INTERNALS = Set.of(LispNames.HANDLER_BIND_INTERNAL,
-			LispNames.RESTART_CASE_INTERNAL, LispNames.RESTART_BIND_INTERNAL, LispNames.SETF_INTERNAL);
+			LispNames.TEMPLATE_GENSYM, LispNames.HANDLER_BIND_INTERNAL, LispNames.RESTART_CASE_INTERNAL,
+			LispNames.RESTART_BIND_INTERNAL, LispNames.SETF_INTERNAL);
 
 	/**
 	 * The standard lambda-list keywords: {@code cl}'s symbols, read as such in every
@@ -511,12 +504,12 @@ public final class PackageRegistry {
 			"IGNORABLE", "IGNORE", "INLINE", "NOTINLINE", "SPECIAL");
 
 	/**
-	 * The names of the symbols owned by the {@code cl} package, derived as the union of
-	 * the categorized sets above.
+	 * The names read as {@code cl}'s, derived as the union of the categorized sets above:
+	 * the symbols the package owns, and the names of its implementation.
 	 */
 	private static final Set<String> CL_SYMBOLS = union(CL_SPECIAL_FORMS, CL_MACROS, CL_FUNCTIONS, CL_VARIABLES,
-			CL_INTERNALS, CL_UNLISTED_INTERNALS, CL_TYPES, CL_CONDITION_TYPES, CL_LAMBDA_LIST_KEYWORDS,
-			CL_OPTIMIZE_NAMES, CL_DECLARATION_NAMES);
+			CL_INTERNALS, CL_TYPES, CL_CONDITION_TYPES, CL_LAMBDA_LIST_KEYWORDS, CL_OPTIMIZE_NAMES,
+			CL_DECLARATION_NAMES);
 
 	/**
 	 * The standard names the {@code cl} package EXPORTS without implementing: CLHS
@@ -528,7 +521,7 @@ public final class PackageRegistry {
 	 * and every resolution decision is made from, so a bare {@code bit-and} still interns
 	 * in the current package, a program may still {@code defun} one without meeting the
 	 * "cannot redefine the standard operator" guard, and {@code (bit-and a b)} still
-	 * signals an undefined function. {@link #isClMemberName} is the wider question --
+	 * signals an undefined function. {@link #isClMemberName} is the other question --
 	 * "does {@code cl} answer for this name?" -- and only the symbol API asks it.
 	 * <p>
 	 * Plain strings rather than {@link LispNames} constants, exactly because there is no
@@ -568,9 +561,9 @@ public final class PackageRegistry {
 	}
 
 	/**
-	 * The exported {@code cl} symbols: everything but the {@code %}-prefixed internals,
-	 * plus the car/cdr compositions and the standard names {@link #CL_EXPORTED_ONLY}
-	 * exports without implementing.
+	 * The symbols of the {@code cl} package, every one exported: {@link #CL_SYMBOLS} but
+	 * for the names of the implementation, plus the car/cdr compositions and the standard
+	 * names {@link #CL_EXPORTED_ONLY} exports without implementing.
 	 */
 	private static final Set<String> CL_EXTERNALS = union(CL_SPECIAL_FORMS, CL_MACROS, CL_FUNCTIONS, CL_VARIABLES,
 			CL_TYPES, CL_CONDITION_TYPES, CL_LAMBDA_LIST_KEYWORDS, CL_OPTIMIZE_NAMES, CL_DECLARATION_NAMES,
@@ -1158,12 +1151,9 @@ public final class PackageRegistry {
 	 */
 	@SuppressWarnings("unused")
 	private PackageRegistry(boolean seeding) {
-		// The owned set is the implemented symbols PLUS the export-only standard names,
-		// so the package's externals stay a subset of its symbols; the resolution
-		// predicate isClSymbol still reads CL_SYMBOLS alone.
-		Set<String> listed = new HashSet<>(union(CL_SYMBOLS, CL_EXPORTED_ONLY, CL_COMPOSITIONS));
-		listed.removeAll(CL_UNLISTED_INTERNALS);
-		define(new LispPackage(LispNames.CL_PKG, List.of(), Set.copyOf(listed), CL_EXTERNALS));
+		// The export-only standard names included; the resolution predicate isClSymbol
+		// still reads CL_SYMBOLS alone.
+		define(new LispPackage(LispNames.CL_PKG, List.of(), CL_EXTERNALS));
 		// cl-user exports nothing, like the Common Lisp COMMON-LISP-USER package: its
 		// symbols are reachable as cl-user::name, never cl-user:name.
 		define(new LispPackage(LispNames.CL_USER_PKG, List.of(LispNames.CL_PKG), new HashSet<>(), Set.of()));
@@ -2362,28 +2352,18 @@ public final class PackageRegistry {
 	 * @return true for an internal name
 	 */
 	public static boolean isClInternal(String name) {
-		return CL_INTERNALS.contains(name) || CL_UNLISTED_INTERNALS.contains(name);
+		return CL_INTERNALS.contains(name);
 	}
 
 	/**
-	 * Returns whether the name is a standard lambda-list keyword.
+	 * Returns whether the name is a standard lambda-list keyword: {@code cl}'s symbol
+	 * whatever package reads it, one that uses no {@code cl} included, since the lambda
+	 * lists of the expansions spell it.
 	 * @param name the symbol name
 	 * @return true for one of the names in {@code lambda-list-keywords}
 	 */
 	public static boolean isClLambdaListKeyword(String name) {
 		return CL_LAMBDA_LIST_KEYWORDS.contains(name);
-	}
-
-	/**
-	 * Returns whether the name is {@code cl}'s whatever package reads it, one that uses
-	 * no {@code cl} included: an implementation-internal name, which expansions inject
-	 * into whatever package they run in, or a lambda-list keyword, which their lambda
-	 * lists spell.
-	 * @param name the bare symbol name
-	 * @return whether no package reads the name as a symbol of its own by default
-	 */
-	public static boolean readsClInEveryPackage(String name) {
-		return isClInternal(name) || isClLambdaListKeyword(name);
 	}
 
 	/**
@@ -2412,17 +2392,19 @@ public final class PackageRegistry {
 	}
 
 	/**
-	 * Returns whether the {@code cl} package ANSWERS for the given name -- the question
-	 * {@code find-symbol} / {@code intern} / {@code do-external-symbols} ask, which is
-	 * wider than {@link #isClSymbol}: it also admits the standard names the package
-	 * exports without implementing ({@link #CL_EXPORTED_ONLY}). Resolution never asks
-	 * this; a reference to such a name still interns in the current package and still
-	 * signals an undefined function when called.
+	 * Returns whether the {@code cl} package ANSWERS for the given name, one of
+	 * {@link #standardNames} -- the question {@code find-symbol} / {@code intern} /
+	 * {@code symbol-package} and the package walks ask. {@link #isClSymbol} differs both
+	 * ways: a standard name the package exports without implementing
+	 * ({@link #CL_EXPORTED_ONLY}) is a member, though a reference to it still interns in
+	 * the current package and still signals an undefined function when called, and a name
+	 * of the implementation ({@link #isClInternal}) is none, though every package reads
+	 * it bare: like any other bare name it is {@code cl-user}'s.
 	 * @param name the symbol name
 	 * @return {@code true} if the {@code cl} package provides the name
 	 */
 	public static boolean isClMemberName(String name) {
-		return isClSymbol(name) || CL_EXPORTED_ONLY.contains(name);
+		return CL_EXTERNALS.contains(name);
 	}
 
 	/**
@@ -2464,30 +2446,11 @@ public final class PackageRegistry {
 	}
 
 	/**
-	 * Returns whether {@code cl} exports the name, what {@link #standardNames} lists.
-	 * @param name the symbol name
-	 * @return whether the name is exported from {@code cl}
-	 */
-	public static boolean isStandardName(String name) {
-		return isClMemberName(name) && !isClInternal(name);
-	}
-
-	/**
 	 * Returns the standard names the {@code cl} package exports without implementing.
 	 * @return the export-only standard names
 	 */
 	public static Set<String> clExportedOnlyNames() {
 		return CL_EXPORTED_ONLY;
-	}
-
-	/**
-	 * Returns the fixed set of {@code cl}-package symbol names (functions, macros,
-	 * special forms, variables, type specifiers). Excludes the car/cdr compositions,
-	 * which are a pattern rather than a set (see {@link LispNames#isCarCdrComposition}).
-	 * @return the {@code cl} symbol names
-	 */
-	public static Set<String> clSymbols() {
-		return CL_SYMBOLS;
 	}
 
 	/**

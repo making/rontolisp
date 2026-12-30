@@ -3,6 +3,7 @@ package am.ik.rontolisp.macro;
 import am.ik.rontolisp.Binary32;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.ClConstants;
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispBigInteger;
@@ -18772,8 +18773,8 @@ public final class LispMacroExpander {
 			// literal
 			// name folds to the interpreter's answer here instead of taking the
 			// build-a-spelling deviation: nil for a name cl does not own, which is what
-			// keeps this value and %find-symbol-status nil together. "Owns" is the wide
-			// reading: cl exports every standard name, implemented or not.
+			// keeps this value and %find-symbol-status nil together. It owns every
+			// standard name, implemented or not, and no name of the implementation's.
 			return PackageRegistry.isClMemberName(str.value()) ? symbolFormOfSpelling(str.value()) : LispNil.INSTANCE;
 		}
 		if (LispNames.CL_PKG.equalsIgnoreCase(pkg) && servesStandardRow(definedFunction, access)) {
@@ -18807,14 +18808,22 @@ public final class LispMacroExpander {
 	private static PackageResolver.@Nullable Accessible clUserLiteral(String name, java.util.Set<String> userDefunNames,
 			BakedSymbolAccess access) {
 		if (PackageRegistry.isClMemberName(name)) {
-			return new PackageResolver.Accessible(name,
-					name.startsWith("%") ? LispNames.STATUS_INTERNAL : LispNames.STATUS_INHERITED);
+			return new PackageResolver.Accessible(name, LispNames.STATUS_INHERITED);
 		}
 		String spelling = LispSymbol.clUserSpelling(name);
-		if (userDefunNames.contains(spelling)) {
+		if (definesInClUser(spelling, userDefunNames)) {
 			return new PackageResolver.Accessible(spelling, LispNames.STATUS_INTERNAL);
 		}
 		return access.answer(LispNames.CL_USER_PKG, name);
+	}
+
+	/**
+	 * Whether a bare name is a function the program defines in {@code cl-user}, a symbol
+	 * the package has: one of the implementation's names never is, since no program may
+	 * define it there.
+	 */
+	private static boolean definesInClUser(String name, java.util.Set<String> userDefunNames) {
+		return userDefunNames.contains(name) && !ImplementationNames.contains(name);
 	}
 
 	/**
@@ -19216,10 +19225,7 @@ public final class LispMacroExpander {
 
 	/** The status of a literal name in the {@code cl} package: nil unless cl owns it. */
 	private static LispVal clPackageStatus(String name) {
-		if (!PackageRegistry.isClMemberName(name)) {
-			return LispNil.INSTANCE;
-		}
-		return new LispSymbol(name.startsWith("%") ? LispNames.STATUS_INTERNAL : LispNames.STATUS_EXTERNAL);
+		return PackageRegistry.isClMemberName(name) ? new LispSymbol(LispNames.STATUS_EXTERNAL) : LispNil.INSTANCE;
 	}
 
 	/**
@@ -19254,9 +19260,9 @@ public final class LispMacroExpander {
 			return new LispSymbol(LispNames.STATUS_EXTERNAL);
 		}
 		if (PackageRegistry.isClMemberName(name)) {
-			return new LispSymbol(name.startsWith("%") ? LispNames.STATUS_INTERNAL : standardStatus);
+			return new LispSymbol(standardStatus);
 		}
-		if (userDefunNames.contains(name)) {
+		if (definesInClUser(name, userDefunNames)) {
 			return new LispSymbol(LispNames.STATUS_INTERNAL);
 		}
 		PackageResolver.Accessible present = presentInClUser(name, userDefunNames, access);
@@ -19271,7 +19277,7 @@ public final class LispMacroExpander {
 	private static PackageResolver.@Nullable Accessible presentInClUser(String name,
 			java.util.Set<String> userDefunNames, BakedSymbolAccess access) {
 		boolean answeredElsewhere = (!name.isEmpty() && name.charAt(0) == ':') || PackageRegistry.isClMemberName(name)
-				|| userDefunNames.contains(name);
+				|| definesInClUser(name, userDefunNames);
 		return answeredElsewhere ? null : access.answer(LispNames.CL_USER_PKG, name);
 	}
 
@@ -20326,8 +20332,7 @@ public final class LispMacroExpander {
 	private static boolean definesImplementationName(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons rest
-				&& rest.car() instanceof LispSymbol defined
-				&& am.ik.rontolisp.ImplementationNames.contains(defined.name());
+				&& rest.car() instanceof LispSymbol defined && ImplementationNames.contains(defined.name());
 	}
 
 	/**

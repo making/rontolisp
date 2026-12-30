@@ -113,7 +113,7 @@ Pinned by ci-spec `a-standard-name-read-in-a-package-using-no-cl-is-its-own`,
 `LispMacroExpanderTest#aLetBindingTOrNilIsRefusedForEveryBackend`.
 
 ## A package defining a name of `cl`'s implementation
-`PackageRegistry.CL_INTERNALS` (names lowerings emit) read as `cl`'s in every package, since an
+`PackageRegistry.CL_INTERNALS` (names lowerings emit) read bare in every package, since an
 expansion may land anywhere. A program defining one (cxml's `%error`) would otherwise call the
 operator: `resolveProgram` first lists top-level `defun`/`defmacro`/`defgeneric`/`defmethod`/
 `rontolisp:wasm-import` of such names per `in-package` (`definedClInternals`), and there the name is
@@ -247,9 +247,9 @@ initform fails `in POINT`, a macro `eval` expands `in GEO:M`; a form handed to `
   (`<base>-<k>`, call-only) and the `rontolisp::%make-<record>` the Java front end gives its records.
 
 ## External vs internal (`:` / `::`)
-- `cl` exports `CL_EXTERNALS` (= `CL_SYMBOLS` minus `CL_INTERNALS`, plus `CL_EXPORTED_ONLY` and the
-  28 car/cdr compositions `CL_COMPOSITIONS`); `cl-user` exports nothing; `rontolisp`/`java` export
-  everything registered.
+- `cl`'s symbols are `CL_EXTERNALS`, every one external (= `CL_SYMBOLS` minus `CL_INTERNALS`, plus
+  `CL_EXPORTED_ONLY` and the 28 car/cdr compositions `CL_COMPOSITIONS`); `cl-user` exports nothing;
+  `rontolisp`/`java` export everything registered.
 - `pkg::anything` interns permissively. The JVM mangler maps `:` to `$colon`.
 - `CL_SYMBOLS` is the union of the category sets (single source of truth). `CL_CONDITION_TYPES` is
   `Set.copyOf(ClosRegistry.CONDITION_CLASS_NAMES)` -- required: a runtime `(typep c ty)` matches the
@@ -271,6 +271,26 @@ and `(function-keywords x)` signals `undefined-function`. "Does `cl` ANSWER for 
 the compile paths' literal `find-symbol` fold (`expandFindSymbolInPackage`/`clPackageStatus`) --
 these must move together or interpreter and compilers disagree. `fboundp`/`macro-function`/
 `special-operator-p` answer nil. `cl:function-keywords` resolves (the symbol exists).
+
+**`cl` does not have its implementation's names** (2026-12-30): `isClSymbol` takes the `CL_INTERNALS`,
+`isClMemberName` none. No package answers for one (`find-symbol`, the walks, `find-all-symbols`,
+`apropos`, SWANK's listings) until the program reads or interns it; then `cl-user` does, its home
+(`symbol-package`) as any bare name's, whatever package it was read under. What only an expansion
+spells is the same symbol, in no package's table. `definedInImage` and the literal folds leave
+`ImplementationNames` out: what the image or a library defines by one is no definition of the program's.
+- Before, `cl` listed 382: `:internal` on the interpreter, `:inherited` to a compiled
+  `with-package-iterator`, nil to a compiled `find-symbol`.
+- Kept: source read under another package `P` spells `cl-user`'s symbol, no member of `P`; on the
+  interpreter so do a run-time read and an `intern` (status nil every time), and an expansion printed and
+  read back anywhere is the same symbol. A compiled run-time read or `intern` under `P` makes `P::%X`, as
+  SBCL does, while an expansion's `%X` prints bare there: read back under `P` it names no helper.
+- Raw / `gzip -9`, `--optimize=size`: `(do-symbols (s :common-lisp) ..)` 22,802 / 15,666 -> 20,921 / 13,640
+  (the JVM's classes 74,178 / 34,083 -> 69,834 / 31,791), a `find-all-symbols` 50,987 / 36,965 -> 49,097 /
+  35,005, `(print (eval (read)))` 337,263 / 179,243 -> 333,762 / 175,973. The same bytes: hello-clack,
+  hello-ningle, httpbin's Worker, spring-di.
+- Pins: ci-spec `package-walks-list-the-car-cdr-compositions` (978 and `while`),
+  `an-enumeration-sees-a-symbol-the-program-only-read`,
+  `with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types`; `PackageRegistryTest`.
 
 **A type or class name is owned (`CL_TYPES`), implemented as a type or not**: read as the program's own,
 it is no `eq` of what `type-of` and `class-name` answer and names no class to `find-class`
@@ -513,8 +533,8 @@ directive a macro expands to directly is top level, member by member
 ## Resolution order and imports
 - `resolveUnqualified` order: `current.imports()`, shadows, the `cl` table, `current.owns()`, use
   list. In a package without `cl`, a `cl`-table name tries the use list before being the package's
-  own -- except `CL_INTERNALS` (`isClInternal`), `cl`'s in every package because expansions inject
-  them anywhere.
+  own -- except `CL_INTERNALS` (`isClInternal`), one bare symbol in every package because expansions
+  inject them anywhere.
 - **Use-list visibility checks `exports`, not `owns`.** Conflicts: first-wins in `:use` order (CL
   signals). `resolveQualified` redirects through `imports` after the externality check. `#:g1` passes
   through unresolved.
@@ -912,8 +932,7 @@ drivers; the continuation line is blanked to the same width. Pinned by
     (`looksPackagesUp`), so a program whose calls name those keeps its bytes. One that only quotes an
     operator's name keeps its size; its strings move.
   - `%REQUIRE-PACKAGES` is an `ImplementationNames` entry, not a `cl` internal: only the expression
-    compilers emit it, and a reading module lists every `cl` internal (as one: hello-clack +9 B,
-    hello-tiny-routes +50 B raw).
+    compilers emit it.
   - P1 raw / `gzip -9`, 2026-12-25: a program of one computed `export` 1,530 / 930 -> 7,826 / 3,365, behind
     a handler 2,347 / 1,329 -> 11,549 / 5,976 (it answered `t` for any name). The Workers at the size level, on
     the merged tree: hello-clack 490,716 / 220,775 -> 490,693 / 220,902, hello-tiny-routes 510,241 /
@@ -1123,10 +1142,9 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
   of a package without one, which uses `cl` if the program defines the package and itself otherwise. So the
   rows written are those of a package that is not known whole, of `KEYWORD`, whose every name is a symbol,
   and of a seeded package that uses `cl` (`asdf`: `(:ASDF "")`). Asked of every symbol
-  `with-package-iterator` lists, `find-symbol` answers what the walk says in `cl-user`, `asdf`, `uiop`,
-  `rontolisp`, `closer-common-lisp` and a package of the program's, on the four backends (2026-12-27). Not in
-  `cl`: a compiled walk lists 380 `%` names there as `:inherited`, where `find-symbol` answers nil; the
-  interpreter says `:internal` to both.
+  `with-package-iterator` lists, `find-symbol` answers what the walk says in `cl`, `cl-user`, `asdf`, `uiop`,
+  `rontolisp`, `closer-common-lisp` and a package of the program's, on the four backends (2026-12-27; `cl`
+  2026-12-30).
 - **Two sources** (`PackageResolver.WholeRows`). `ROWS`: every present name in the row's PRESENT
   string. `COLUMNS`, where `%baked-packages%` already carries the accessible symbols of every package
   (`carriesSymbolColumns`): `%baked-access-column` reads the package's row there into the table --
@@ -1353,7 +1371,8 @@ The table IS `LispPackage.symbols` (own present names, a mutable concurrent set,
 
 Readers -- ONE lookup, `PackageResolver.accessible(pkg, name, definedProbe)`, so `find-symbol`, its
 status, the enumerations and conflict checks cannot disagree: keyword; `cl`; PRESENT (`presentIn`:
-import redirect, own member, the interpreter's `definedInImage` probe -- a definition is an interning);
+import redirect, own member, the interpreter's `definedInImage` probe -- a definition is an interning, but
+for the implementation's bare names);
 INHERITED (`inheritedFrom`, use order). `cl-user` answers `:inherited` for standard names, `:internal`
 for recorded/defined names, else nil. `memberSpelling`/`memberStatus` are views; `accessibleEntries`
 is the same rule over the package. `symbolPackageName` reads the home off the spelling
