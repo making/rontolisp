@@ -8,17 +8,17 @@ interpreter and SBCL and `(1)` on the JVM and both wasm backends, without a sign
 variable `%mv-spill` (`.kb/multiple-values.md`), which to the compiled `_eval` is a global of its own that no return
 writes.
 
-Measured 2026-12-30, JVM against the interpreter, the three macros over 66 producers, each form in a program of its
-own:
+Measured 2026-12-30, JVM against the interpreter, the three macros over 76 producers, each form in a program of its
+own (`multiple-value-setq` is right with every one):
 
 | producer | compiled answer |
 | --- | --- |
 | a call, `if`, `let`, `progn`, `block`, `catch`, `handler-case`, `unwind-protect`, `the`, `values-list`, `parse-integer`, `get-properties`, `decode-float`, `decode-universal-time`, `get-setf-expansion` .. | one value |
-| `intern`, `find-symbol` | `%FIND-SYMBOL-STATUS` undefined |
-| `array-displacement` | `%SIMPLE-ARRAY-P` undefined (then `%ARRAY-DISP-TARGET`, `%ARRAY-DISP-OFFSET`) |
-| `read-line` | `%READ-LINE-PAIR` undefined |
-| `read-from-string` | `%READ-FROM-STRING-END` undefined |
-| `subtypep` | `%SUBTYPEP-VALID` undefined |
+| `intern`, `find-symbol` | signals, `%FIND-SYMBOL-STATUS` is undefined |
+| `array-displacement` | `%SIMPLE-ARRAY-P` (then `%ARRAY-DISP-TARGET`, `%ARRAY-DISP-OFFSET`) |
+| `read-line` | `%READ-LINE-PAIR` |
+| `read-from-string` | `%READ-FROM-STRING-END` |
+| `subtypep` | `%SUBTYPEP-VALID` |
 | `values`, the `floor` family, `gethash` | right |
 
 ## Plan
