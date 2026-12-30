@@ -5025,7 +5025,7 @@ cases:
   # only through a raw type -- gives the erasure, which converts to a parameterized type
   # unchecked. A private constructor of another top-level class is no candidate. A capture
   # whose bound names itself (an EnumSet<?>'s element) is of that bound, the capture a
-  # wildcard in it.
+  # wildcard in it. ? extends Object is ?, a type argument's argument too.
   - name: a-wildcard-is-captured-where-a-member-is-read-through-it
     main: Wildcards
     source: |
@@ -5146,6 +5146,16 @@ cases:
               return "<" + o + ">";
           }
 
+          static <E> Holder<List<? extends E>> under(Class<E> type) {
+              return new Holder<>(new ArrayList<>());
+          }
+
+          static final Holder<List<?>> UNDER = under(Object.class);
+
+          static int held(Holder<List<? extends Object>> holder) {
+              return holder.held.size();
+          }
+
           static <T> void copy(List<? super T> to, List<? extends T> from) {
               for (T each : from) {
                   to.add(each);
@@ -5198,14 +5208,15 @@ cases:
               Collection<Color> none = approximate(List.of(), Color.class);
               none.add(Color.RED);
               System.out.println(colors + " " + sorted + " " + none + " " + store(new ArrayList<>(List.of("x")), "v") + " " + store(new ArrayDeque<>(List.of("q")), null) + " " + compare("a", "b") + " " + streamed(Stream.of(1, 2)).toList() + streamed("s").toList() + " " + WildcardsOther.fail().getMessage());
-              System.out.println(element(EnumSet.of(Color.GREEN)));
+              List<List<?>> unbound = new ArrayList<List<? extends Object>>(List.of(circles));
+              System.out.println(element(EnumSet.of(Color.GREEN)) + " " + held(UNDER) + " " + unbound.size());
           }
       }
     expected: |
       18.0 [9, 1, 2, x] 104 0
       [x, 2, 1, 9] 2 18.0 <set> <1> set 5 <x>
       [GREEN] [b, a] [RED] [v, v] 3 first q -1 [1, 2][s] circular[]
-      constant GREEN 1
+      constant GREEN 1 0 1
   # A lambda is a function. Where instanceof, a cast or a default method tells which
   # interface a lambda was made for, the lambdas of that interface are structures
   # holding the function, each tested by its own predicate. One cast to an intersection

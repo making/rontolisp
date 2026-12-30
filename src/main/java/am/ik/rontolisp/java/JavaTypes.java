@@ -567,7 +567,9 @@ final class JavaTypes implements JavaClasses.Relations {
 					&& left.stream().allMatch(bound -> right.stream().anyMatch(other -> sameType(bound, other)));
 		}
 		if (a instanceof Wildcard left && b instanceof Wildcard right) {
-			return sameType(left.upper(), right.upper()) && sameType(left.lower(), right.lower());
+			// ? is ? extends Object (JLS 4.5.1)
+			return sameType(left.upper() != null ? left.upper() : this.object,
+					right.upper() != null ? right.upper() : this.object) && sameType(left.lower(), right.lower());
 		}
 		return false;
 	}
