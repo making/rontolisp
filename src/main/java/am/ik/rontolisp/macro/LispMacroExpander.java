@@ -10087,33 +10087,38 @@ public final class LispMacroExpander {
 	}
 
 	private static boolean pathMayTakeStream(LispVal form, boolean quoted) {
-		if (form instanceof LispSymbol sym) {
-			return quoted && mayTakeStreamAsPath(sym);
-		}
-		if (form instanceof LispArray array) {
-			for (LispVal element : array.data()) {
-				if (pathMayTakeStream(element, true)) {
-					return true;
-				}
+		// The cdr is walked by the loop, so a wide list costs no stack per element.
+		while (true) {
+			if (form instanceof LispSymbol sym) {
+				return quoted && mayTakeStreamAsPath(sym);
 			}
-			return false;
-		}
-		if (!(form instanceof LispCons cons)) {
-			return false;
-		}
-		if (!quoted) {
-			if (cons.car() instanceof LispSymbol head) {
+			if (form instanceof LispArray array) {
+				for (LispVal element : array.data()) {
+					if (pathMayTakeStream(element, true)) {
+						return true;
+					}
+				}
+				return false;
+			}
+			if (!(form instanceof LispCons cons)) {
+				return false;
+			}
+			if (!quoted && cons.car() instanceof LispSymbol head) {
 				if (mayTakeStreamAsPath(head) && cons.cdr() instanceof LispCons args
 						&& !(args.car() instanceof LispString)) {
 					return true;
 				}
 				if (LispNames.isQuote(head.name()) || LispNames.FUNCTION.equals(head.name())) {
-					return pathMayTakeStream(cons.cdr(), true);
+					form = cons.cdr();
+					quoted = true;
+					continue;
 				}
 			}
-			return pathMayTakeStream(cons.car(), false) || pathMayTakeStream(cons.cdr(), false);
+			if (pathMayTakeStream(cons.car(), quoted)) {
+				return true;
+			}
+			form = cons.cdr();
 		}
-		return pathMayTakeStream(cons.car(), true) || pathMayTakeStream(cons.cdr(), true);
 	}
 
 	/**
