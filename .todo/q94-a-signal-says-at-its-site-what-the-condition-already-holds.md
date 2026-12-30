@@ -8,7 +8,8 @@ the known string of a written `:format-control`, which the report renders anyway
 
 Measured 2026-12-30 over the 467 ci-spec programs that spell a condition's operator, at `--optimize`, with both sites
 handing nil and `%signal-text` naming the type -- `Condition `, the initarg list or `of type C`, ` was signalled.` in one
-concatenation: 307 smaller, -19,232 B raw and -7,305 gzip -9, `read-from-string-refuses-malformed-text` -2,286 the most;
+concatenation: 307 smaller, -19,232 B raw and -7,305 deflated (the JDK's zlib at level 9, not gzip -9),
+`read-from-string-refuses-malformed-text` -2,286 the most;
 136 the same; 23 larger, 3 to 57 B, 536 B together. The larger ones hold nothing more: other passes choose differently
 behind the change. The 57 is `runtime-read-of-a-long-list`, then `read-suppress-consumes-one-datum` 51 and
 `handlers-run-once-while-a-cleanup-signals` 45.
