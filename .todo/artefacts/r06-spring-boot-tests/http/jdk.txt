@@ -1,0 +1,108 @@
+bound any /0:0:0:0:0:0:0:0 true true host 0:0:0:0:0:0:0:0
+get 200 [GET /echo?q=a%20b&r=%E3%81%82 HTTP/1.1
+  Connection: [Upgrade, HTTP2-Settings]
+  Host: [localhost:PORT]
+  Http2-settings: [AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA]
+  Upgrade: [h2c]
+  User-agent: [Java-http-client/25.0.5.1]
+  X-q: [1, 2]
+  local /127.0.0.1 true
+  remote /127.0.0.1 true
+  body 
+  thread HTTP-Dispatcher] [content-length, date, x-one, x-two] [328] null null HTTP_1_1
+post 200 [POST /echo HTTP/1.1
+  Connection: [Upgrade, HTTP2-Settings]
+  Content-length: [6]
+  Content-type: [text/plain; charset=utf-8]
+  Host: [localhost:PORT]
+  Http2-settings: [AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA]
+  Upgrade: [h2c]
+  User-agent: [Java-http-client/25.0.5.1]
+  local /127.0.0.1 true
+  remote /127.0.0.1 true
+  body héllo
+  thread HTTP-Dispatcher] [content-length, date, x-one, x-two] [367] null null HTTP_1_1
+postempty 200 [POST /echo HTTP/1.1
+  Connection: [Upgrade, HTTP2-Settings]
+  Content-length: [0]
+  Host: [localhost:PORT]
+  Http2-settings: [AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA]
+  Upgrade: [h2c]
+  User-agent: [Java-http-client/25.0.5.1]
+  local /127.0.0.1 true
+  remote /127.0.0.1 true
+  body 
+  thread HTTP-Dispatcher] [content-length, date, x-one, x-two] [317] null null HTTP_1_1
+Dec 30, 2026 1:19:31 PM sun.net.httpserver.ExchangeImpl sendResponseHeaders
+WARNING: sendResponseHeaders: being invoked with a content length for a HEAD request
+head 200 [] [date, x-one, x-two] null null null HTTP_1_1
+ip 200 [GET /echo HTTP/1.1
+  Connection: [Upgrade, HTTP2-Settings]
+  Host: [127.0.0.1:PORT]
+  Http2-settings: [AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA]
+  Upgrade: [h2c]
+  User-agent: [Java-http-client/25.0.5.1]
+  local /127.0.0.1 true
+  remote /127.0.0.1 true
+  body 
+  thread HTTP-Dispatcher] [content-length, date, x-one, x-two] [294] null null HTTP_1_1
+chunks 200 [one two] [date, transfer-encoding] null [chunked] null HTTP_1_1
+none 204 [] [date] null null null HTTP_1_1
+empty 200 [] [content-length, date] [0] null null HTTP_1_1
+404 404 [<h1>404 Not Found</h1>No context found for request] [connection, content-length, content-type] [50] null [close] HTTP_1_1
+moved 200 [GET /echo?moved=1 HTTP/1.1
+  Connection: [Upgrade, HTTP2-Settings]
+  Host: [localhost:PORT]
+  Http2-settings: [AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA]
+  Upgrade: [h2c]
+  User-agent: [Java-http-client/25.0.5.1]
+  local /127.0.0.1 true
+  remote /127.0.0.1 true
+  body 
+  thread HTTP-Dispatcher] [content-length, date, x-one, x-two] [302] null null HTTP_1_1
+throws java.io.IOException: HTTP/1.1 header parser received no bytes / java.io.IOException: HTTP/1.1 header parser received no bytes
+cut java.io.IOException: chunked transfer encoding, state: READING_LENGTH / java.io.IOException: chunked transfer encoding, state: READING_LENGTH
+late java.net.http.HttpTimeoutException: request timed out / null
+slow 200 [ok] [content-length, date] [2] null null HTTP_1_1
+async one two 200
+second java.net.BindException: Address already in use
+stopped java.net.ConnectException / java.net.ConnectException
+bound localhost /127.0.0.1 127.0.0.1
+not started true
+pool 200 [root /x] [content-length, date] [7] null null HTTP_1_1
+early false
+early GET Host: [localhost:PORT]
+GET none 200 [GET Content-length: [0] Host: [localhost:PORT]] [content-length, date] [47] null null HTTP_1_1
+GET body 200 [GET Content-length: [1] Host: [localhost:PORT]] [content-length, date] [47] null null HTTP_1_1
+HEAD none 200 [] [date] null null null HTTP_1_1
+POST none 200 [POST Content-length: [0] Host: [localhost:PORT]] [content-length, date] [48] null null HTTP_1_1
+POST body 200 [POST Content-length: [1] Host: [localhost:PORT]] [content-length, date] [48] null null HTTP_1_1
+PUT none 200 [PUT Content-length: [0] Host: [localhost:PORT]] [content-length, date] [47] null null HTTP_1_1
+PUT body 200 [PUT Content-length: [1] Host: [localhost:PORT]] [content-length, date] [47] null null HTTP_1_1
+DELETE none 200 [DELETE Content-length: [0] Host: [localhost:PORT]] [content-length, date] [50] null null HTTP_1_1
+DELETE body 200 [DELETE Content-length: [1] Host: [localhost:PORT]] [content-length, date] [50] null null HTTP_1_1
+OPTIONS none 200 [OPTIONS Content-length: [0] Host: [localhost:PORT]] [content-length, date] [51] null null HTTP_1_1
+OPTIONS body 200 [OPTIONS Content-length: [1] Host: [localhost:PORT]] [content-length, date] [51] null null HTTP_1_1
+PATCH none 200 [PATCH Content-length: [0] Host: [localhost:PORT]] [content-length, date] [49] null null HTTP_1_1
+PATCH body 200 [PATCH Content-length: [1] Host: [localhost:PORT]] [content-length, date] [49] null null HTTP_1_1
+len 200 [abc] [content-length, date] [3] null null HTTP_1_1
+len head 200 [] [content-length, date] [7] null null HTTP_1_1
+status 200 200 [] [content-length, date] [0] null null HTTP_1_1
+status 201 201 [] [content-length, date] [0] null null HTTP_1_1
+status 204 204 [] [date] null null null HTTP_1_1
+status 205 205 [] [content-length, date] [0] null null HTTP_1_1
+status 304 304 [] [date] null null null HTTP_1_1
+status 404 404 [] [content-length, date] [0] null null HTTP_1_1
+status 500 500 [] [content-length, date] [0] null null HTTP_1_1
+status 503 503 [] [content-length, date] [0] null null HTTP_1_1
+query 404 [<h1>404 Not Found</h1>No context found for request] [connection, content-length, content-type] [50] null [close] HTTP_1_1
+waiting /wait?1
+waiting /wait?1
+two latelate true
+waiting /wait?held
+held late
+inner 200 [inner late] [content-length, date] [10] null null HTTP_1_1
+many latelatelatelatelate true
+cut java.net.ConnectException
+elsewhere java.net.ConnectException / java.net.ConnectException
+done

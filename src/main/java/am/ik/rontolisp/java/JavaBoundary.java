@@ -163,6 +163,18 @@ public interface JavaBoundary {
 	}
 
 	/**
+	 * Whether a program run as a command can take a request on the target. Not on a wasm
+	 * one: a plain module has no transport, and a component takes requests as what
+	 * {@code wasmtime serve} runs, which is no command. A run of tests is a command, so
+	 * its server answers the client of its own there ({@code .kb/java-frontend.md}, "A
+	 * server in a run of tests").
+	 * @return {@code false} on a wasm target other than {@code --native}
+	 */
+	default boolean commandServes() {
+		return true;
+	}
+
+	/**
 	 * Whether the target runs the program on one thread ({@code --optimize=closed}): a
 	 * thread it starts runs to its end where the thread running waits or ends, so no
 	 * function is lowered to be suspended and resumed ({@code .kb/java-frontend.md}, "One

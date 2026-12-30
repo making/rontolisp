@@ -222,6 +222,13 @@ interface JavaEmitter {
 		boolean declaresBelow(String className, Set<String> names);
 
 		/**
+		 * Whether a class below one of the library's that is none of its own -- the
+		 * program's, or a library's on its source path -- declares an instance method of
+		 * a name.
+		 */
+		boolean givenOutside(String className, String name);
+
+		/**
 		 * A call of an instance member with no parameter of a class whose values are Lisp
 		 * values, found by its signature: the body the receiver's class has for it where
 		 * a class of Java source can be under that class, else the member's own form.
@@ -347,6 +354,30 @@ interface JavaEmitter {
 		 * waitable-set the waits there wait on.
 		 */
 		boolean repliesOnTheStack();
+
+		/**
+		 * Whether a server the program makes answers the program's own client, over the
+		 * library's {@code Loopback}: a run of tests on a target whose commands take no
+		 * request ({@link JavaBoundary#commandServes}).
+		 */
+		boolean servesItself();
+
+		/**
+		 * Whether servers can be bound beside each other: in a run of tests, but for a
+		 * wasm module whose requests its host's one server hands it ({@code --native}).
+		 */
+		boolean servesSeveral();
+
+		/**
+		 * Whether the program's client asks such a server first: where the program makes
+		 * one.
+		 */
+		boolean asksItself();
+
+		/**
+		 * Whether the target has a transport for a request the program sends its host.
+		 */
+		boolean fetches();
 
 		/**
 		 * Whether the program reads the static field whose initializer is being lowered.

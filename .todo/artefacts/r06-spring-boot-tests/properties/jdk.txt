@@ -1,0 +1,7 @@
+[b]=[1][a]=[2][b]=[3][c]=[4] {a=<2>, b=<3>, c=<4>}
+[b]=[1] {b=<1>} Malformed \uxxxx encoding.
+[x]=[y] {x=<y>}
+[k]=[v][k]=[w] {k=<w>}
+[k]=[v][k]=[w][s]=[t] {k=<w>, s=<t>}
+(set k) {b=1, k=v}
+ {i=j, m=n, p=q, r=s}

@@ -145,6 +145,15 @@ $T -o cart-tests-comp.wasm --component && \
 A `@TempDir` is made in `/tmp`, which a `.wasm` reaches only where it is preopened:
 `wasmtime run --dir /tmp cart-tests.wasm`.
 
+A test may start a server and ask it: a `com.sun.net.httpserver.HttpServer` and
+`java.net.http`, or what is built on them, such as a Spring Boot server on a random port. On
+the interpreter and the JVM they talk over the machine's sockets. A `.wasm` has no port to
+listen on, so its server is reached inside the program: a request to `localhost`,
+`127.0.0.1` or `[::1]` at the port of a server the run started is handed to it, and nothing
+outside the program can ask it. A component sends a request to any other address through
+`wasi:http`, and needs `wasmtime run -S http=y` whether it does or not; a Preview 1 module has
+no way to send one, which fails with an `IOException` saying so.
+
 A `@Timeout` interrupts a test that waits on every backend. In a `.wasm` threads take
 turns, so a test that never waits is not interrupted while it runs: it fails with the same
 `TimeoutException` when it ends.
@@ -159,7 +168,7 @@ names, and fails the build with the name of a failed test.
 
 | Annotation | What runs |
 | --- | --- |
-| `@Test` | A method of no parameter but a `@TempDir`, the `TestInfo` and, under AssertJ's extension, [soft assertions](#soft-assertions) |
+| `@Test` | A method of no parameter but a `@TempDir`, the `TestInfo`, under AssertJ's extension [soft assertions](#soft-assertions), and what an [extension](#extensions) resolves |
 | `@RepeatedTest` | The method `value` times, each run given its `RepetitionInfo` and named by `name` (`{displayName}`, `{currentRepetition}`, `{totalRepetitions}`); once `failureThreshold` runs failed, the rest are skipped, an instance still made for each as JUnit does. A `value` that is not positive, a threshold out of range or a blank name is an error of the test |
 | `@ParameterizedTest` | The method once for each row of its sources, then each argument that is `AutoCloseable` closed, the last first (not with `autoCloseArguments = false`): `@ValueSource` (one element, `classes` too), `@CsvSource` (every element; a quoted value may go on over lines, and a line of a `textBlock` starting with `commentCharacter` is a comment), `@CsvFileSource` (every element: `resources` found when the file is compiled, by the test's class, as a class literal's `getResourceAsStream` is; `files` read where the run runs), `@MethodSource` (static methods of the class named by string literals, or methods of its shared instance under `@TestInstance(PER_CLASS)`, or the one named as the test, or a static method of another class named `"pkg.Class#method"`: a `Stream`, an `Iterable`, an array, an `IntStream`, a `LongStream` or a `DoubleStream`, of `Arguments`, of arrays or of single arguments), `@FieldSource` (fields of the class named by string literals, or the one named as the test, static or of its shared instance under `@TestInstance(PER_CLASS)`, or a static field of another class named `"pkg.Class#field"`: an `Iterable`, an array, or a `Supplier` of a stream or of either), `@EnumSource` (`value`, `names`, `mode`, `from`, `to`), `@NullSource`, `@EmptySource`, `@NullAndEmptySource`, `@ArgumentsSource` (an `ArgumentsProvider` of the program's, made when its turn comes, given each annotation it consumes where it is an `AnnotationConsumer`, then asked for its rows with the test's `ExtensionContext` and, from JUnit 5.13, its `ParameterDeclarations`). A row of a method, a field or a provider runs before the next is asked for, so what the source prints, or throws after some rows, comes between their runs. An argument is converted as JUnit converts it: a text to a primitive type or its box (a number's underscores dropped), an enum, a type of the JDK's JUnit converts (`File`, `Path`, `URI`, `URL`, `UUID`, `BigDecimal`, `BigInteger`, `Charset`, `Locale` by its language tag, the `java.time` types), or a class with a static factory method or a constructor taking a `String`; a number widens to a primitive type, not to a box. What JUnit cannot convert is an error of the run, in JUnit's words. Each run is named as JUnit names it, which its `TestInfo` and that of what runs around it show: `name` (by default `[{index}] {argumentSetNameOrArgumentsWithNames}`) with its placeholders, a text quoted unless `quoteTextArguments = false`, a `Named` argument by its name, an argument set by its name, a CSV source's headers before the values where `useHeadersInDisplayName`; no argument is named by its parameter, as javac with no `-parameters` keeps none. A blank or invalid `name` is an error of the test |
 | `@TestFactory` | The tests a method makes: a `DynamicNode`, an array of them, or a `Stream`, an `Iterable` or an `Iterator` declared of them. Each `DynamicTest` is a test, counted, named by its place (`prices[2]`; in a `DynamicContainer`, `prices[2][1]`) and reported with its display name; `@BeforeEach` and `@AfterEach` run once around the factory, not around each of its tests, and a stream is closed after them. What the factory or a container throws while its tests are made is an error of its own, the tests made before it having run |
@@ -174,7 +183,7 @@ names, and fails the build with the name of a failed test.
 | `@Disabled` | A test counted as skipped, or a class: each of its tests and `@Nested` classes |
 | `@TempDir` | A field or a parameter of type `Path` or `File`, of a constructor too: a directory of its own in `/tmp` for each, a static field's and a shared instance's around the tests of its class, the others' around each test, deleted with what it holds after it; with `cleanup = NEVER` never, with `ON_SUCCESS` only where nothing of its test or class failed or was aborted. `factory`: JUnit's `TempDirFactory.Standard`, or a `TempDirFactory` of the program's: one made for each directory, given the field or the parameter (`AnnotatedElementContext`) and the `ExtensionContext` of the test or of the class, closed after its directory is deleted (or kept). One that throws or makes no directory is an error of the test, in JUnit's words, and is not closed |
 | `@DisplayName` | Of a test: written after the test's name where it fails; of a test or a class: the `TestInfo`'s display name. Stripped as JUnit strips it, a line break shown as `<CR>` or `<LF>` and any other control character as U+FFFD |
-| `@ExtendWith` | Of AssertJ's `SoftAssertionsExtension` alone, on a class or on a test method: [soft assertions](#soft-assertions) for each test of the class, of the classes under it and of its `@Nested` classes, or for that test |
+| `@ExtendWith` | On a class, an interface, a test method or an annotation type: the program's and its libraries' [extensions](#extensions), and AssertJ's `SoftAssertionsExtension`, whose [soft assertions](#soft-assertions) each test of the class, of the classes under it and of its `@Nested` classes, or that test, is given |
 
 A source written more than once gives its rows as JUnit gives them: the sources of one kind
 together, where the first of them is written. A `Named` argument is its payload.
@@ -186,14 +195,15 @@ the annotations written on it in the order written; the tags and the sources are
 them in that order, the sources still kind by kind, a kind where it is first found. Through
 an annotation type found before nothing more is found, and a repeated annotation of the
 program's (in its container) hides from a `@Test` or a `@DisplayName` what is on it, as it
-does under JUnit. `@ExtendWith` is not read on an annotation type.
+does under JUnit.
 
 The `ExtensionContext` a provider or a factory is told answers as JUnit's does: the display
 name and unique ID of the test, of the run of a template, or of the class, its class, method,
 element, tags, lifecycle and instance, the classes around it, the contexts above it up to
 the engine's; no configuration parameter and no execution exception. `getStore`,
 `publishReportEntry`, `publishFile`, `publishDirectory`, `getExecutableInvoker` and
-`getTestInstances` throw an `UnsupportedOperationException` naming the method.
+`getTestInstances` throw an `UnsupportedOperationException` naming the method, except in a
+class whose [extensions](#extensions) run.
 
 The assertions, the assumptions and the rest of JUnit Jupiter's API are JUnit's own,
 compiled from its sources, so a failed assertion says what that version of JUnit says. Of
@@ -209,6 +219,43 @@ the order declared, where JUnit runs them in an order of its own. An orderer of 
 program's orders the tests of a class when the class runs, where JUnit orders every class
 before the first test; a test it drops from the list still runs, after the others, and no
 run has a configuration parameter, so a random order has no seed to repeat it with.
+
+## Extensions
+
+An extension that `@ExtendWith` names, the program's or a library's (Spring's
+`SpringExtension`), is made and called where JUnit makes and calls it. Those of a class above
+and of an interface are registered before the class's own, those of the class around before a
+`@Nested` class's, a test method's last, and each type once.
+
+| Interface | Called |
+| --- | --- |
+| `ExecutionCondition` | For the class, for each test and for each run of a template; where it disables, that is counted as skipped |
+| `BeforeAllCallback`, `AfterAllCallback` | Around the `@BeforeAll` and `@AfterAll` methods |
+| `TestInstancePreConstructCallback`, `TestInstancePostProcessor`, `TestInstancePreDestroyCallback` | Before and after an instance is made, and when it is done with |
+| `ParameterResolver` | For each parameter of the constructor, of a test and of what runs around tests, but those a row of a parameterized test gives |
+| `BeforeEachCallback`, `AfterEachCallback` | Around the `@BeforeEach` and `@AfterEach` methods |
+| `BeforeTestExecutionCallback`, `AfterTestExecutionCallback` | Right around the test |
+| `TestExecutionExceptionHandler`, `LifecycleMethodExecutionExceptionHandler` | With what a test, or a method running around tests, throws |
+| `TestWatcher` | With how each test ended |
+
+What still runs once one of them throws, the exception the test ends with and the messages of
+the run's own exceptions are JUnit's. The `ExtensionContext` they are given has its stores,
+which close what they hold when the test, the class or the run ends, the instances of the
+test and the `ExecutableInvoker`; `publishReportEntry` writes nothing, `publishFile` and
+`publishDirectory` throw an `UnsupportedOperationException`.
+
+An extension is refused when the file is compiled where the run would not do all it does: one
+that implements another interface of JUnit's (`InvocationInterceptor`, `TestInstanceFactory`,
+`TestTemplateInvocationContextProvider`), one the run makes no instance of (an abstract or
+inner class, one with no constructor of no parameter), one that a field registers
+(`@RegisterExtension`), `@ExtendWith` on a field, on a parameter or on a method that is no
+test, and a `TestReporter` parameter.
+
+Where it differs from JUnit: the soft assertions of a class that has other extensions too are
+checked right after the test, before every `AfterTestExecutionCallback`; an
+`ExtensionContextException` has no cause; the warnings of a watcher that throws and of what a
+store closes take one line each; where a resource kept for the whole run (in the root
+context's store) cannot be closed, the run ends with that exception.
 
 ## What there is of AssertJ
 
@@ -369,16 +416,16 @@ $ rontolisp test --java-source-dep org.junit.jupiter:junit-jupiter-api:6.0.3 \
 error: src/test/java/shop/PrinterTest.java:13:5: the annotation org.junit.jupiter.api.condition.EnabledOnOs is not supported by the experimental Java subset yet
 ```
 
-Among them: the conditions (`@EnabledOnOs`, `@EnabledIf`), `@TestTemplate`, every extension
-but AssertJ's `SoftAssertionsExtension` and that one on a method that is no test, soft
+Among them: the conditions (`@EnabledOnOs`, `@EnabledIf`), `@TestTemplate`, the
+[extensions](#extensions) a run does not call, soft
 assertions given to what runs around tests or to a constructor, a
 `static` or `final` field of `@InjectSoftAssertions`, a
-`@Timeout` in a thread of its own (`threadMode = SEPARATE_THREAD`), `@ExtendWith` on an
-annotation type, an `ArgumentsProvider` or a `TempDirFactory` the run makes no instance of
+`@Timeout` in a thread of its own (`threadMode = SEPARATE_THREAD`), an `ArgumentsProvider`
+or a `TempDirFactory` the run makes no instance of
 (an abstract or inner class, one with no constructor of no parameter), an
 `AnnotationConsumer` whose annotation type it does not name, a format type in a parameterized test's `name` (`{0,number}`), a text given to a `Class` parameter, a
 parameter of a `@Test` or a `@TestFactory` method that is no `@TempDir`, `TestInfo` or soft
-assertions of the extension's, a
+assertions of the extension's in a class with no other extension, a
 `@TestFactory` method declared to return what names no `DynamicNode` (`Object`, a raw
 `Stream`), a parameter of a
 parameterized test whose type is JUnit's (`ArgumentsAccessor`) or that a row gives after one
@@ -386,8 +433,8 @@ JUnit gives, a `RepetitionInfo` given around a test that is not repeated;
 of AssertJ, the checks the table above does not name (`hasParent` of a
 `Path`, the recursive comparison's own comparators and introspection strategy, the checks
 of its own of a `ZonedDateTime`, a `URI` or a `BigDecimal`, which are a `Comparable`'s). A
-test class has one constructor, whose parameters may be the `TestInfo` and `@TempDir`
-directories, and a `static` class in a test class is run only as a file's own class is. A
+test class has one constructor, whose parameters may be the `TestInfo`, `@TempDir`
+directories and what an extension resolves, and a `static` class in a test class is run only as a file's own class is. A
 message of JUnit's that holds an annotation's text (a CSV that cannot be read, an unknown
 `encoding`) writes its elements in the order declared, where a JDK writes them in an order
 of its own.

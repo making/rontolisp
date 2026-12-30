@@ -284,10 +284,11 @@ public enum SourceLanguage {
 	 * them -- a WASM target's does ({@code .kb/java-frontend.md}, "WIT imports").
 	 */
 	static JavaHostBoundary javaBoundary(@Nullable SourceLoader loader, Features features, @Nullable String file) {
-		return new JavaHostBoundary(loader, features.contains("rontolisp-wasm"), features.contains(Features.COMPONENT),
+		boolean wasm = features.contains("rontolisp-wasm");
+		return new JavaHostBoundary(loader, wasm, features.contains(Features.COMPONENT),
 				features.contains("rontolisp-reactor"), features.contains(Features.WASI_LOGGING),
 				features.contains(Features.ONE_THREAD), features.contains(Features.REENTRANT),
-				features.contains(Features.PREFERS_SIZE), file);
+				features.contains(Features.PREFERS_SIZE), !wasm || features.contains(Features.NATIVE), file);
 	}
 
 	/**

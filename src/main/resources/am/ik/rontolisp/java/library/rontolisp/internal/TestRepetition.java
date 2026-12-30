@@ -56,6 +56,11 @@ public final class TestRepetition implements RepetitionInfo {
         return displayName;
     }
 
+    // Why the run does not run, or null: as many before it failed as the test allows.
+    public String exceeded() {
+        return failures >= threshold ? "Failure threshold [" + threshold + "] exceeded" : null;
+    }
+
     @Override
     public int getCurrentRepetition() {
         return current;

@@ -408,7 +408,8 @@ class JavaSpecE2eTest {
 
 		/**
 		 * What wasmtime runs the module with: its directory preopened under its own name,
-		 * and for a run of tests the directory a {@code @TempDir} is made in.
+		 * and for a run of tests the directory a {@code @TempDir} is made in and, for a
+		 * component, the {@code wasi:http} one whose tests ask a server imports.
 		 */
 		List<String> wasmtime(Path module, @Nullable Path dir) {
 			List<String> command = new ArrayList<>(List.of("wasmtime", "run"));
@@ -417,6 +418,9 @@ class JavaSpecE2eTest {
 			}
 			if (this.tests != null) {
 				command.addAll(List.of("--dir", "/tmp::/tmp"));
+				if (module.toString().endsWith(".component.wasm")) {
+					command.addAll(List.of("-S", "http=y"));
+				}
 			}
 			command.add(module.toString());
 			command.addAll(args());
@@ -754,16 +758,17 @@ class JavaSpecE2eTest {
 	 * What a run of tests does not run is refused by name where the file is compiled,
 	 * never skipped, with JUnit Jupiter itself on the source path: an annotation of
 	 * JUnit's the runner has not, wherever it is written; an element of one it has that
-	 * it does not read; an extension written on an annotation type; a test given its time
+	 * it does not read; an extension the run makes no instance of, one implementing an
+	 * interface it does not call, one a field registers or names; a test given its time
 	 * in a thread of its own; a RepetitionInfo given around a test that is not repeated;
 	 * a temporary directory a factory makes that the run makes no instance of; a
 	 * parameter of a parameterized test that JUnit would make of its own, or that a row
 	 * gives after one JUnit gives; a text a parameterized test's source gives to a class
-	 * parameter; an extension that is not AssertJ's of soft assertions, that one where
-	 * the run does not read it, and the soft assertions it gives nothing under JUnit. A
-	 * test factory JUnit would not run -- one declared to return what holds no test -- is
-	 * an error where it is declared, as is a source naming a factory method JUnit does
-	 * not find.
+	 * parameter; AssertJ's extension of soft assertions where the run does not read it,
+	 * and the soft assertions it gives nothing under JUnit; what publishes a test's
+	 * reports, which no resolver of the program's is asked for alone. A test factory
+	 * JUnit would not run -- one declared to return what holds no test -- is an error
+	 * where it is declared, as is a source naming a factory method JUnit does not find.
 	 */
 	@TestFactory
 	Stream<DynamicNode> whatARunOfTestsDoesNotRunIsRefusedByName() {
@@ -799,14 +804,25 @@ class JavaSpecE2eTest {
 				{ "import org.junit.jupiter.api.Test; import org.junit.jupiter.api.extension.*; "
 						+ "@ExtendWith(Extension.class) @interface E { } class T { @E @Test void t() { } }",
 						"@ExtendWith",
-						"the annotation org.junit.jupiter.api.extension.ExtendWith on an annotation type" },
+						"an Extension org.junit.jupiter.api.extension.Extension that the run makes no instance of" },
 				{ "import org.junit.jupiter.params.ParameterizedTest; import org.junit.jupiter.params.aggregator."
 						+ "ArgumentsAccessor; import org.junit.jupiter.params.provider.CsvSource; class T { "
 						+ "@ParameterizedTest @CsvSource(\"a, 1\") void t(ArgumentsAccessor row) { } }", "row)",
 						"a parameter of the type org.junit.jupiter.params.aggregator.ArgumentsAccessor" },
 				{ "import org.junit.jupiter.api.Test; import org.junit.jupiter.api.extension.*; "
-						+ "@ExtendWith(Extension.class) class T { @Test void t() { } }", "@ExtendWith",
-						"an @ExtendWith of Extension.class" },
+						+ "@ExtendWith(X.class) class T { @Test void t() { } } class X implements BeforeEachCallback, "
+						+ "InvocationInterceptor { public void beforeEach(ExtensionContext c) { } }", "@ExtendWith",
+						"the InvocationInterceptor X of an @ExtendWith" },
+				{ "import org.junit.jupiter.api.Test; import org.junit.jupiter.api.extension.*; class T { "
+						+ "@RegisterExtension Extension x = new Extension() { }; @Test void t() { } }",
+						"@RegisterExtension", "the annotation org.junit.jupiter.api.extension.RegisterExtension" },
+				{ "import org.junit.jupiter.api.Test; import org.junit.jupiter.api.extension.*; class T { "
+						+ "@ExtendWith(X.class) int i; @Test void t() { } } class X implements Extension { }",
+						"@ExtendWith",
+						"the annotation org.junit.jupiter.api.extension.ExtendWith on what is no class or method" },
+				{ "import org.junit.jupiter.api.*; import org.junit.jupiter.api.extension.*; @ExtendWith(X.class) "
+						+ "class T { @Test void t(TestReporter r) { } } class X implements Extension { }", "r)",
+						"a TestReporter parameter" },
 				{ "import org.assertj.core.api.junit.jupiter.*; import org.junit.jupiter.api.Test; import org.junit."
 						+ "jupiter.api.extension.*; class T { @ExtendWith(SoftAssertionsExtension.class) @org.junit.jupiter.api."
 						+ "BeforeEach void b() { } @Test void t() { } }", "@ExtendWith",

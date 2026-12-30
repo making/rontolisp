@@ -148,6 +148,16 @@ $T -o cart-tests-comp.wasm --component && \
 `@TempDir` のディレクトリは `/tmp` に作ります。`.wasm` から使うには `/tmp` をプリオープン
 します (`wasmtime run --dir /tmp cart-tests.wasm`)。
 
+テストの中でサーバーを起動し、そのサーバーにリクエストを送ることができます。
+`com.sun.net.httpserver.HttpServer` と `java.net.http` のほか、その上に作られたもの
+(ランダムなポートで起動する Spring Boot のサーバーなど) も同じです。インタプリタと JVM では、
+マシンのソケットで通信します。`.wasm` には待ち受けるポートがないため、サーバーにはプログラムの
+中で届けます。`localhost`、`127.0.0.1`、`[::1]` 宛てで、実行中に起動したサーバーのポートを
+指すリクエストは、そのサーバーに渡します。プログラムの外からそのサーバーにリクエストを送る
+ことはできません。それ以外のアドレスへのリクエストを、コンポーネントは `wasi:http` で送ります。
+送るかどうかにかかわらず `wasmtime run -S http=y` が必要です。Preview 1 のモジュールには送る
+手段がなく、その旨を示す `IOException` で失敗します。
+
 `@Timeout` は、待機しているテストにはどのバックエンドでも割り込みます。`.wasm` ではスレッドが
 交代で実行されるため、待機しないテストには実行中に割り込みません。そのテストは終了した時点で
 同じ `TimeoutException` で失敗します。
@@ -162,7 +172,7 @@ $T -o cart-tests-comp.wasm --component && \
 
 | アノテーション | 実行されるもの |
 | --- | --- |
-| `@Test` | `@TempDir`、`TestInfo`、および AssertJ のエクステンションが与える[ソフトアサーション](#soft-assertions)以外のパラメータのないメソッド |
+| `@Test` | `@TempDir`、`TestInfo`、AssertJ のエクステンションが与える[ソフトアサーション](#soft-assertions)、および[エクステンション](#extensions)が解決するもの以外のパラメータのないメソッド |
 | `@RepeatedTest` | メソッドを `value` 回実行します。各回には `RepetitionInfo` を与え、`name` (`{displayName}`、`{currentRepetition}`、`{totalRepetitions}`) で名前を付けます。失敗が `failureThreshold` 回に達すると残りはスキップします。JUnit と同じく、スキップする回にもインスタンスは作ります。`value` が正でない、しきい値が範囲外、名前が空白のときはテストのエラーです |
 | `@ParameterizedTest` | ソースが与える行ごとに 1 回ずつメソッドを実行し、そのあと `AutoCloseable` である引数を最後のものから閉じます (`autoCloseArguments = false` なら閉じません)。ソースは `@ValueSource` (要素は 1 つ。`classes` も可)、`@CsvSource` (全要素。引用符で囲んだ値は複数行にわたってよく、`textBlock` の行で `commentCharacter` から始まるものはコメント)、`@CsvFileSource` (全要素。`resources` はファイルのコンパイル時に、クラスリテラルの `getResourceAsStream` と同じくテストのクラスから探し、`files` は実行する場所で読む)、`@MethodSource` (文字列リテラルで名前を書いたそのクラスの static メソッドか、`@TestInstance(PER_CLASS)` なら共有インスタンスのメソッド、名前を省いてテストと同名のもの、または `"pkg.Class#method"` と書いた別のクラスの static メソッド。戻り値は `Arguments`・配列・単一の引数の、`Stream`、`Iterable`、配列、`IntStream`、`LongStream`、`DoubleStream`)、`@FieldSource` (文字列リテラルで名前を書いたそのクラスのフィールドか、名前を省いてテストと同名のもの。static か、`@TestInstance(PER_CLASS)` なら共有インスタンスのもの。`"pkg.Class#field"` と書いた別のクラスの static フィールドも可。値は `Iterable`、配列、またはストリームかそのどちらかを返す `Supplier`)、`@EnumSource` (`value`、`names`、`mode`、`from`、`to`)、`@NullSource`、`@EmptySource`、`@NullAndEmptySource`、`@ArgumentsSource` (プログラムの `ArgumentsProvider`。順番が来たときに作り、`AnnotationConsumer` ならそれが受け取るアノテーションを 1 つずつ渡してから、テストの `ExtensionContext` と、JUnit 5.13 以降ではその `ParameterDeclarations` を与えて行を求めます) です。メソッド・フィールド・プロバイダが与える行は、次の行を求める前に実行します。そのため、ソースが出力するものや、いくつかの行の後で投げる例外は、それらの実行の間に現れます。引数は JUnit と同じように変換します。文字列はプリミティブ型とそのボックス (数値の `_` は除く)、enum、JUnit が変換する JDK の型 (`File`、`Path`、`URI`、`URL`、`UUID`、`BigDecimal`、`BigInteger`、`Charset`、言語タグによる `Locale`、`java.time` の型)、`String` を取る static ファクトリメソッドかコンストラクタを持つクラスに変換します。数値はプリミティブ型には拡大変換し、ボックスにはしません。JUnit が変換できない値は、JUnit と同じ文言でその実行のエラーになります。各回には JUnit と同じ名前を付け、その回の `TestInfo` と前後に実行するメソッドの `TestInfo` が示します。名前は `name` (既定は `[{index}] {argumentSetNameOrArgumentsWithNames}`) とそのプレースホルダで作り、文字列は `quoteTextArguments = false` でなければ引用符で囲み、`Named` の引数と引数セットはその名前、`useHeadersInDisplayName` の CSV ソースでは値の前にヘッダを書きます。javac を `-parameters` なしで使ったときと同じく、引数にパラメータの名前は付けません。空白だけの `name` や不正な `name` はテストのエラーです |
 | `@TestFactory` | メソッドが作るテストを実行します。戻り値は `DynamicNode`、その配列、または `DynamicNode` の `Stream`・`Iterable`・`Iterator` です。`DynamicTest` はそれぞれ 1 つのテストとして数え、順番で名前を付け (`prices[2]`。`DynamicContainer` の中なら `prices[2][1]`)、表示名とともに報告します。`@BeforeEach` と `@AfterEach` は各テストの前後ではなく、ファクトリの前後で 1 回実行します。ストリームはテストの後で閉じます。テストを作る途中でファクトリやコンテナが投げた例外は、それ自身のエラーです。それまでに作られたテストは実行済みです |
@@ -177,7 +187,7 @@ $T -o cart-tests-comp.wasm --component && \
 | `@Disabled` | テストをスキップとして数えます。クラスなら、そのテストと `@Nested` クラスをそれぞれ数えます |
 | `@TempDir` | 型が `Path` か `File` のフィールドまたはパラメータ (コンストラクタのものも含む)。それぞれに専用のディレクトリを `/tmp` に作ります。static フィールドと共有インスタンスのものはそのクラスのテスト全体の前後、ほかは各テストの前後で、終わると中身ごと削除します。`cleanup = NEVER` なら削除せず、`ON_SUCCESS` ならそのテストやクラスで失敗も中断もなかったときだけ削除します。`factory` は JUnit の `TempDirFactory.Standard`、またはプログラムの `TempDirFactory` です。後者はディレクトリごとに 1 つ作り、フィールドかパラメータ (`AnnotatedElementContext`) と、テストかクラスの `ExtensionContext` を与え、ディレクトリを削除した (または残した) 後で閉じます。例外を投げたものやディレクトリを作らなかったものは、JUnit と同じ文言でテストのエラーになり、閉じません |
 | `@DisplayName` | テストに付けたものは、失敗したときにテスト名の後ろに書かれます。テストやクラスに付けたものは `TestInfo` の表示名になります。JUnit と同じく前後の空白を除き、改行は `<CR>` か `<LF>`、ほかの制御文字は U+FFFD と表示します |
-| `@ExtendWith` | AssertJ の `SoftAssertionsExtension` だけを、クラスかテストメソッドに付けた場合に扱います。クラスに付けると、そのクラス、その下位クラス、その `@Nested` クラスの各テストに、テストメソッドに付けると、そのテストに[ソフトアサーション](#soft-assertions)を与えます |
+| `@ExtendWith` | クラス、インタフェース、テストメソッド、アノテーション型に付けます。プログラムとライブラリの[エクステンション](#extensions)と、AssertJ の `SoftAssertionsExtension` を扱います。後者は、クラスに付けるとそのクラス、その下位クラス、その `@Nested` クラスの各テストに、テストメソッドに付けるとそのテストに[ソフトアサーション](#soft-assertions)を与えます |
 
 同じソースを複数回書いたときは、JUnit と同じ順で行を与えます。同じ種類のソースをまとめて、
 そのうち最初のものを書いた位置で使います。`Named` の引数は、その中身を渡します。
@@ -188,15 +198,14 @@ $T -o cart-tests-comp.wasm --component && \
 最初に見つかったものです。タグとソースは、その順で見つかるものすべてです。ソースは種類ごとに
 まとめ、種類は最初に見つかった位置で使います。一度たどったアノテーション型からは何も見つけず、
 プログラムのアノテーションを繰り返して書いたもの (コンテナに入ります) に付いたものは、JUnit と
-同じく `@Test` や `@DisplayName` としては見つかりません。アノテーション型に付けた
-`@ExtendWith` は読みません。
+同じく `@Test` や `@DisplayName` としては見つかりません。
 
 プロバイダやファクトリに与える `ExtensionContext` は JUnit と同じ値を返します。テスト、テンプレートの
 各回、またはクラスの表示名と一意な ID、そのクラス・メソッド・要素・タグ・ライフサイクル・
 インスタンス、囲むクラス、エンジンまでの上位のコンテキストです。設定パラメータと実行時の例外は
 ありません。`getStore`、`publishReportEntry`、`publishFile`、`publishDirectory`、
-`getExecutableInvoker`、`getTestInstances` は、メソッド名を示す `UnsupportedOperationException`
-を投げます。
+`getExecutableInvoker`、`getTestInstances` は、[エクステンション](#extensions)を実行するクラスの
+ものを除き、メソッド名を示す `UnsupportedOperationException` を投げます。
 
 アサーションとアサンプションをはじめ JUnit Jupiter の API は、ソースからコンパイルした JUnit
 自身のものです。そのため、失敗したアサーションはそのバージョンの JUnit と同じメッセージを
@@ -212,6 +221,43 @@ default メソッドと、static の `@BeforeAll`・`@AfterAll`)。アノテー�
 最初のテストより前にすべてのクラスを並べます。順序付けがリストから外したテストも、ほかの
 テストの後で実行されます。実行に構成パラメータはないので、ランダムな順序を再現するシードは
 指定できません。
+
+## エクステンション
+
+`@ExtendWith` が挙げるエクステンションは、プログラムのものもライブラリのもの (Spring の
+`SpringExtension` など) も、JUnit と同じ時点で作り、同じ時点で呼び出します。登録の順は、上位
+クラスとインタフェースのものがクラス自身のものより先、囲むクラスのものが `@Nested` クラスの
+ものより先、テストメソッドのものが最後で、同じ型は 1 回だけ登録します。
+
+| インタフェース | 呼び出す時点 |
+| --- | --- |
+| `ExecutionCondition` | クラス、各テスト、テンプレートの各回の前。無効とされたものはスキップとして数えます |
+| `BeforeAllCallback`、`AfterAllCallback` | `@BeforeAll` メソッドの前と `@AfterAll` メソッドの後 |
+| `TestInstancePreConstructCallback`、`TestInstancePostProcessor`、`TestInstancePreDestroyCallback` | インスタンスを作る前と作った後、使い終わったとき |
+| `ParameterResolver` | コンストラクタ、テスト、テストの前後に実行するメソッドの各パラメータ。パラメータ化テストの行が与えるものは除きます |
+| `BeforeEachCallback`、`AfterEachCallback` | `@BeforeEach` メソッドの前と `@AfterEach` メソッドの後 |
+| `BeforeTestExecutionCallback`、`AfterTestExecutionCallback` | テストの直前と直後 |
+| `TestExecutionExceptionHandler`、`LifecycleMethodExecutionExceptionHandler` | テストや、その前後に実行するメソッドが例外を投げたとき |
+| `TestWatcher` | 各テストの結果が決まったとき |
+
+どれかが例外を投げた後に何を実行するか、テストがどの例外で終わるか、実行そのものが作る例外の
+文言は、JUnit と同じです。エクステンションに渡す `ExtensionContext` は、ストア (テスト、クラス、
+実行全体の終わりに、保持しているものを閉じます)、テストのインスタンス、`ExecutableInvoker` を
+返します。`publishReportEntry` は何も書かず、`publishFile` と `publishDirectory` は
+`UnsupportedOperationException` を投げます。
+
+エクステンションのすることの一部でも実行できないときは、ファイルをコンパイルするときに拒否
+します。JUnit のほかのインタフェース (`InvocationInterceptor`、`TestInstanceFactory`、
+`TestTemplateInvocationContextProvider`) を実装するもの、インスタンスを作れないもの (抽象クラス、
+内部クラス、パラメータのないコンストラクタを持たないクラス)、フィールドで登録するもの
+(`@RegisterExtension`)、フィールド、パラメータ、テストでないメソッドに付けた `@ExtendWith`、
+`TestReporter` のパラメータです。
+
+JUnit との違いは次のとおりです。ほかのエクステンションもあるクラスのソフトアサーションは、テストの
+直後、すべての `AfterTestExecutionCallback` より前に検査します。`ExtensionContextException` には
+原因がありません。例外を投げた `TestWatcher` と、ストアが閉じるものについての警告は、それぞれ
+1 行です。実行全体にわたって保持するもの (ルートのコンテキストのストアに入れたもの) を閉じられ
+なかったときは、その例外で実行が終わります。
 
 ## AssertJ のうちあるもの
 
@@ -373,21 +419,21 @@ error: src/test/java/shop/PrinterTest.java:13:5: the annotation org.junit.jupite
 ```
 
 ないものの例は次のとおりです。条件 (`@EnabledOnOs`、`@EnabledIf`)、`@TestTemplate`、
-AssertJ の `SoftAssertionsExtension` 以外のエクステンションとテストでないメソッドに付けた
-`SoftAssertionsExtension`、テストの前後に実行するメソッドやコンストラクタに与える
+実行が呼び出さない[エクステンション](#extensions)、テストの前後に実行するメソッドや
+コンストラクタに与える
 ソフトアサーション、`static` や `final` の `@InjectSoftAssertions` フィールド、
 別スレッドで実行する `@Timeout` (`threadMode = SEPARATE_THREAD`)、
-アノテーション型に付けた `@ExtendWith`、実行がインスタンスを作れない `ArgumentsProvider` や
+実行がインスタンスを作れない `ArgumentsProvider` や
 `TempDirFactory` (抽象クラス、内部クラス、パラメータのないコンストラクタを持たないクラス)、
 アノテーション型を明示しない `AnnotationConsumer`、パラメータ化テストの `name` の書式型 (`{0,number}`)、`Class` のパラメータに与える文字列、`@TempDir`
 でも `TestInfo` でもエクステンションのソフトアサーションでもない `@Test` メソッドや
-`@TestFactory` メソッドのパラメータ、戻り値の型が
+`@TestFactory` メソッドのパラメータ (ほかのエクステンションのないクラスで)、戻り値の型が
 `DynamicNode` を示さない `@TestFactory` メソッド (`Object`、型引数のない `Stream`)、型が JUnit のもの (`ArgumentsAccessor`) か、
 JUnit が与えるパラメータの後ろで行が与えるパラメータ化テストのパラメータ、繰り返しでないテストの
 前後で与える `RepetitionInfo`。AssertJ では、上の表にない検査 (`Path` の
 `hasParent`、再帰比較の独自のコンパレータとイントロスペクション戦略、`ZonedDateTime`・`URI`・
 `BigDecimal` に固有の検査。これらの値は `Comparable` として扱います)。テストクラスのコンストラクタは 1 つで、
-パラメータは `TestInfo` と `@TempDir` のディレクトリにできます。テストクラスの中の `static` クラスは、ファイル直下のクラスとして
+パラメータは `TestInfo`、`@TempDir` のディレクトリ、エクステンションが解決するものにできます。テストクラスの中の `static` クラスは、ファイル直下のクラスとして
 書いたときだけ実行されます。アノテーションの文字列を含む JUnit のメッセージ (読めない CSV、
 不明な `encoding`) は要素を宣言順に書きます。JDK は独自の順で書きます。
 
