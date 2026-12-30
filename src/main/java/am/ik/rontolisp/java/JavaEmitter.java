@@ -405,10 +405,27 @@ interface JavaEmitter {
 		String libraryText(String className, String field);
 
 		/**
-		 * The text an expression has whatever the program does: a constant's, or that a
-		 * local variable no body assigns is declared with; {@code null} for any other.
+		 * The texts an expression can have whatever the program does: a constant's alone,
+		 * those a conditional or a switch of constants chooses among, those a local
+		 * variable or a field is declared with and assigned where every one of them is
+		 * known so; {@code null} for any other expression. A field's can be {@code null}
+		 * too, ahead of its first ({@link #holdsNull}).
 		 */
-		@Nullable String knownText(Typed text);
+		@Nullable List<String> knownTexts(Typed text);
+
+		/**
+		 * Which of its {@link #knownTexts} a conditional or a switch of constants
+		 * chooses, asked without making the text: a form answering the text's place among
+		 * them, or, of two, whether it is the first; {@code null} for an expression of
+		 * any other form.
+		 */
+		@Nullable LispVal choice(Typed text, List<String> texts);
+
+		/**
+		 * Whether an expression of {@link #knownTexts} can be {@code null} instead: a
+		 * field's read.
+		 */
+		boolean holdsNull(Typed text);
 
 		/**
 		 * Notes what a text given where this is called names: a known one's by itself;
@@ -461,6 +478,12 @@ interface JavaEmitter {
 		boolean formats(Formatted kind);
 
 		/**
+		 * Whether a value of a type can be a text or a box, of whatever class: one of
+		 * {@code Object}, {@code Number}, {@code Comparable}, of a type variable.
+		 */
+		boolean holdsBoxes(JavaType type);
+
+		/**
 		 * The function a format the run time walks makes {@code %s} of an argument by:
 		 * {@link #stringFunction}, or one that knows a text and the boxes alone where the
 		 * program's formats are given nothing else.
@@ -491,6 +514,12 @@ interface JavaEmitter {
 		 * {@code #} for {@code %#s}.
 		 */
 		boolean namesConversion(char conversion);
+
+		/**
+		 * Notes that a format written in pieces can raise a refusal of this class where
+		 * this is called: a {@code catch} above it makes the class.
+		 */
+		void raisesRefusal(String exception);
 
 		/**
 		 * Whether a format of the program checks its control where it runs: one of its

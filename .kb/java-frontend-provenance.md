@@ -507,7 +507,9 @@ own" is a number of our own, not a JDK's.
   (`JavaFormatControls`, `%java-format-check`): which flags, widths and precisions a
   conversion takes is the `Formatter` documentation's table; the order of the refusals, their
   words, the text after a `%` that is no specifier and a number past an int are JDK 25's
-  answers (`fmt/`), as the Clojure front end's table of steps was. **The sort of objects**
+  answers (`fmt/`), as the Clojure front end's table of steps was; what a print has written before
+  the argument it is refused at, that a refused control's arguments are evaluated and how a
+  specifier with no argument is spelled are answers to a program of ours. **The sort of objects**
   (`rontolisp.internal.Sorting`, the insertion of `Arrays.merge`): the description of the list
   sort `Arrays.sort`'s documentation names (Tim Peters, `listsort.txt`, a text of CPython's
   source, read as text), what it leaves open settled by the pairs a JDK's comparator is asked
