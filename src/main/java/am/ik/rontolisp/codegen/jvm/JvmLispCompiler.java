@@ -2836,7 +2836,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (usesEval) {
 			// The entry, which the eval runtime finds by name, then what finds the
 			// function's name, which only it and the macro table call.
-			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, true);
+			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, Set.of(), true);
 			for (int i = 0; i < evalSetfRuntime.size(); i++) {
 				inject(evalSetfRuntime.get(i), defuns, injectedForms, specialVars);
 				if (i > 0) {

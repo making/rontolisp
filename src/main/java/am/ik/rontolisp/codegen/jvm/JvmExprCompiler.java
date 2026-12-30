@@ -1145,6 +1145,8 @@ final class JvmExprCompiler {
 			}
 			case LispNames.FIXED_DECIMAL -> JvmFixedDecimalCompiler.compile(cons, ctx, className);
 			case LispNames.SHORTEST_DECIMAL -> JvmFixedDecimalCompiler.compileShortest(cons, ctx, className);
+			case LispNames.SHORTEST_SCIENTIFIC, LispNames.SHORTEST_GENERAL ->
+				JvmFixedDecimalCompiler.compileFormatted(cons, ctx, className, sym.name());
 			case LispNames.DOUBLE_TEXT -> JvmFixedDecimalCompiler.compileText(cons, ctx, className, false);
 			case LispNames.SINGLE_TEXT -> JvmFixedDecimalCompiler.compileText(cons, ctx, className, true);
 			case LispNames.TEXT_CONTROL_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, false);

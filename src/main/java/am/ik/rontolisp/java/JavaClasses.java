@@ -584,11 +584,19 @@ final class JavaClasses {
 	boolean comparisonsTold;
 
 	/**
-	 * Whether a format of the program can be given a {@code long} or a {@code Date},
-	 * which {@code %t} reads in the host's zone: an argument of a type that can hold one,
-	 * or an array of arguments given as it is.
+	 * The kinds of argument a format the run time walks can be given, by the types of the
+	 * arguments of the program's calls: every kind where an array is given as it is.
 	 */
-	boolean formatsMillis;
+	final Set<JavaEmitter.Formatted> formatted = java.util.EnumSet.noneOf(JavaEmitter.Formatted.class);
+
+	/**
+	 * Whether the program asks an object of any class for its text elsewhere than where a
+	 * format does.
+	 */
+	boolean objectStrings;
+
+	/** {@link #objectStrings} of a hash code. */
+	boolean objectHashes;
 
 	/**
 	 * The parameters of static and private methods whose texts name something to the
@@ -599,8 +607,9 @@ final class JavaClasses {
 	final Map<JavaClass.Method, Map<Integer, Set<JavaEmitter.Naming>>> namingParameters = new IdentityHashMap<>();
 
 	/**
-	 * The parameters some body assigns, and the locals holding a class a constant names
-	 * ({@code JavaLowering.heldName}) some body assigns, by their declarations.
+	 * The parameters some body assigns, and the locals declared with a constant text or
+	 * holding a class a constant names ({@code JavaLowering.heldName}) some body assigns,
+	 * by their declarations.
 	 */
 	final Set<Object> assignedVariables = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 

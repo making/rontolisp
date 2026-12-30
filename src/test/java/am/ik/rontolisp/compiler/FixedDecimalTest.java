@@ -81,6 +81,15 @@ class FixedDecimalTest {
 		assertThat(FixedDecimal.shortest(-0.001, 2)).isEqualTo("-0.00");
 		assertThat(FixedDecimal.shortest(-Double.NaN, 2)).isEqualTo("NaN");
 		assertThat(FixedDecimal.shortest(Double.NEGATIVE_INFINITY, 2)).isEqualTo("-Infinity");
+		// %shortest-scientific and %shortest-general: a carry moves the exponent, and
+		// the form is the rounded number's
+		assertThat(FixedDecimal.scientific(9.995, 2)).isEqualTo("1.00e+01");
+		assertThat(FixedDecimal.scientific(-0.0, 0)).isEqualTo("-0e+00");
+		assertThat(FixedDecimal.scientific(-1.5e-300, 1)).isEqualTo("-1.5e-300");
+		assertThat(FixedDecimal.general(0.00009999995, 5)).isEqualTo("0.000100000");
+		assertThat(FixedDecimal.general(0.00009999994, 5)).isEqualTo("9.99999e-05");
+		assertThat(FixedDecimal.general(999999.5, 5)).isEqualTo("1.00000e+06");
+		assertThat(FixedDecimal.general(Double.NaN, 5)).isEqualTo("NaN");
 	}
 
 	@Test

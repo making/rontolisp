@@ -5,6 +5,7 @@ import java.lang.classfile.constantpool.MethodRefEntry;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispVal;
 
 /**
@@ -38,6 +39,48 @@ final class JvmFixedDecimalCompiler {
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
 		ctx.body.invokestatic(ctx.numOp(JvmNumericRuntimeBuilder.SHORTEST_DEC));
+	}
+
+	/**
+	 * Compiles {@code %shortest-scientific} or {@code %shortest-general}: the host's own
+	 * {@code %e} or {@code %g} of the number with no locale, between the two quotes a
+	 * compiled string carries.
+	 */
+	static void compileFormatted(LispCons cons, JvmLispCompiler.Ctx ctx, String className, String operator) {
+		List<LispVal> args = cons.toList();
+		if (args.size() != 3) {
+			throw new UnsupportedOperationException(operator + " expects 2 arguments, got " + (args.size() - 1));
+		}
+		boolean general = LispNames.SHORTEST_GENERAL.equals(operator);
+		MethodRefEntry concat = JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+		ClassEntry number = ctx.cp.classEntry("java/lang/Number");
+		ClassEntry string = ctx.cp.classEntry("java/lang/String");
+		ctx.body.aconst_null();
+		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		ctx.body.checkcast(number)
+			.invokevirtual(ctx.cp.methodRef(number, "doubleValue", "()D"))
+			.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry("java/lang/Double"), "valueOf", "(D)Ljava/lang/Double;"));
+		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+		ctx.body.checkcast(number).invokevirtual(ctx.cp.methodRef(number, "intValue", "()I"));
+		if (general) {
+			// %g counts the digit ahead of the point too
+			ctx.body.iconst_1().iadd();
+		}
+		ctx.body.invokestatic(ctx.cp.methodRef(string, "valueOf", "(I)Ljava/lang/String;"));
+		JvmEmitHelper.compileUnspelledLiteral("\"%.", ctx);
+		ctx.body.swap().invokevirtual(concat);
+		JvmEmitHelper.compileUnspelledLiteral(general ? "g\"" : "e\"", ctx);
+		ctx.body.invokevirtual(concat)
+			.swap()
+			.iconst_1()
+			.anewarray(ctx.objectClass)
+			.dup_x1()
+			.swap()
+			.iconst_0()
+			.swap()
+			.aastore()
+			.invokestatic(ctx.cp.methodRef(string, "format",
+					"(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;"));
 	}
 
 	/**

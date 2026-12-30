@@ -4713,6 +4713,24 @@ public final class LispNames {
 	public static final String SHORTEST_DECIMAL = "%SHORTEST-DECIMAL";
 
 	/**
+	 * The {@code %shortest-scientific} internal helper: a double as one digit, a point, a
+	 * given number of places and an exponent of two digits at least,
+	 * {@code (%shortest-scientific value places)}, out of the digits
+	 * {@link #SHORTEST_DECIMAL} rounds and by its rule
+	 * ({@code compiler/FixedDecimal.scientific}).
+	 */
+	public static final String SHORTEST_SCIENTIFIC = "%SHORTEST-SCIENTIFIC";
+
+	/**
+	 * The {@code %shortest-general} internal helper: a double of one digit and a given
+	 * number of places more, {@code (%shortest-general value places)}, as
+	 * {@link #SHORTEST_DECIMAL} writes it where the number so rounded is a zero or from a
+	 * ten-thousandth up to ten to those digits' count, as {@link #SHORTEST_SCIENTIFIC}
+	 * does elsewhere ({@code compiler/FixedDecimal.general}).
+	 */
+	public static final String SHORTEST_GENERAL = "%SHORTEST-GENERAL";
+
+	/**
 	 * The {@code %double-text} internal helper: a double as {@code Double.toString}
 	 * spells it, {@code (%double-text value)} -- the digits every printer prints, an
 	 * {@code E} in front of an exponent.

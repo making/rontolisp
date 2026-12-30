@@ -7496,6 +7496,14 @@ public final class Environment implements Scope {
 			requireArgCount(LispNames.SHORTEST_DECIMAL, args, 2);
 			return new LispString(FixedDecimal.shortest(asDouble(args.get(0)), (int) asLong(args.get(1))));
 		}));
+		env.defineFunction(LispNames.SHORTEST_SCIENTIFIC, new LispFunction(LispNames.SHORTEST_SCIENTIFIC, args -> {
+			requireArgCount(LispNames.SHORTEST_SCIENTIFIC, args, 2);
+			return new LispString(FixedDecimal.scientific(asDouble(args.get(0)), (int) asLong(args.get(1))));
+		}));
+		env.defineFunction(LispNames.SHORTEST_GENERAL, new LispFunction(LispNames.SHORTEST_GENERAL, args -> {
+			requireArgCount(LispNames.SHORTEST_GENERAL, args, 2);
+			return new LispString(FixedDecimal.general(asDouble(args.get(0)), (int) asLong(args.get(1))));
+		}));
 		// %double-text and %single-text: a double's or a float's text as Java spells it.
 		env.defineFunction(LispNames.DOUBLE_TEXT, new LispFunction(LispNames.DOUBLE_TEXT, args -> {
 			requireArgCount(LispNames.DOUBLE_TEXT, args, 1);

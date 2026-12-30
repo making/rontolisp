@@ -155,8 +155,9 @@ public final class InternalCallShapes {
 				LispNames.PRINT_CASED_TYPE_NAME_INTERNAL, LispNames.REGISTER_CLASS_METAOBJECT, LispNames.REMF_TAIL,
 				LispNames.RENAME_FILE_INTERNAL, LispNames.SET_COMPILER_MACRO_FUNCTION, LispNames.SET_FILL_POINTER,
 				LispNames.SET_FIND_CLASS, LispNames.SET_SYMBOL_FUNCTION_INTERNAL, LispNames.SHORTEST_DECIMAL,
-				LispNames.SLOT_VALUE_RUNTIME, LispNames.STRING_CODE, LispNames.STRING_CONCAT, LispNames.STRING_JOIN,
-				LispNames.STRING_ORDER, LispNames.SUBTYPEP_VALID, MethodCombinations.QUALIFIERS_MATCH }) {
+				LispNames.SHORTEST_GENERAL, LispNames.SHORTEST_SCIENTIFIC, LispNames.SLOT_VALUE_RUNTIME,
+				LispNames.STRING_CODE, LispNames.STRING_CONCAT, LispNames.STRING_JOIN, LispNames.STRING_ORDER,
+				LispNames.SUBTYPEP_VALID, MethodCombinations.QUALIFIERS_MATCH }) {
 			add(rows, name, 2, 2);
 		}
 		for (String name : new String[] { LispNames.CONDITION_NOTIFY_INTERNAL, LispNames.HTTP_SERVER_FINISH,

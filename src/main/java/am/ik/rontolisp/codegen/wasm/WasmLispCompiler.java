@@ -2126,7 +2126,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int FUNC_FIXED_DEC = FUNC_UB_READ + 1;
 
 	// _shortest_dec (f64, i32 places) -> (ref null eq): the
-	// %shortest-decimal primitive, the same builder's.
+	// %shortest-decimal primitive and its two siblings of an exponent, the same
+	// builder's.
 	static final int FUNC_SHORTEST_DEC = FUNC_FIXED_DEC + 1;
 
 	// _as_f64 ((ref null eq) value) -> f64: the shared numeric-to-f64 coercion ladder
@@ -4579,6 +4580,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (.kb/time-environment-builtins.md).
 		boolean usesHostEnviron = !this.component && programUsesSymbol(program, LispNames.HOST_ENVIRON);
 		boolean usesShortestDecimal = programUsesSymbol(program, LispNames.SHORTEST_DECIMAL);
+		boolean usesShortestScientific = programUsesSymbol(program, LispNames.SHORTEST_SCIENTIFIC);
+		boolean usesShortestGeneral = programUsesSymbol(program, LispNames.SHORTEST_GENERAL);
 		// The bulk character read behind read-sequence: emitted for real only where a
 		// read-sequence exists to call it. Over-emitting costs bytes and under-emitting
 		// costs speed, so neither direction can be wrong about behavior.
@@ -5531,9 +5534,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (evalRunsForms) {
+			Set<String> conditionalNames = new HashSet<>(namespaceNestedDefuns);
+			conditionalNames.addAll(redefinedDefuns);
+			if (programUsesSymbol(program, LispNames.FMAKUNBOUND) && RedefinedDefuns.writesComputedNames(program)) {
+				conditionalNames.addAll(userDefinedNames);
+			}
 			// The entry, which the eval runtime finds by name, then what finds the
 			// function's name, which only it and the macro table call.
-			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, usesIntern);
+			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, conditionalNames,
+					usesIntern);
 			for (int i = 0; i < evalSetfRuntime.size(); i++) {
 				inject(evalSetfRuntime.get(i), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 				if (i > 0) {
@@ -8257,7 +8266,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				offsetsBuilder.add(stringTable, forwarded);
 			}
 			evalHooks = new WasmEvalRuntimeBuilder.EvalHooks(globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					evalRuntimeIndices(functions));
+					evalRuntimeIndices(functions),
+					usesIntern ? null : evaluatedSetfFunctions(stringTable, spelledLiterals));
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
 			}
@@ -10921,9 +10931,11 @@ public final class WasmLispCompiler implements LispCompiler {
 				// %fixed-decimal runtime helper body (FUNC_FIXED_DEC)
 				code.addFunction(WasmFixedDecimalRuntimeBuilder.build());
 				// %shortest-decimal runtime helper body (FUNC_SHORTEST_DEC), only where
-				// the program names it: Java's formats do
-				code.addFunction(
-						usesShortestDecimal ? WasmFixedDecimalRuntimeBuilder.buildShortest() : UNREACHABLE_BODY);
+				// the program names it or one of its two siblings: Java's formats do
+				code.addFunction(usesShortestDecimal || usesShortestScientific || usesShortestGeneral
+						? WasmFixedDecimalRuntimeBuilder.buildShortest(usesShortestDecimal, usesShortestScientific,
+								usesShortestGeneral)
+						: UNREACHABLE_BODY);
 				// shared numeric-to-f64 coercion body (FUNC_AS_F64)
 				code.addFunction(WasmEmitHelper.buildAsF64Body());
 				// shared general-array element access bodies (FUNC_ARR_GET/FUNC_ARR_SET)
@@ -14247,6 +14259,29 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		return carried;
+	}
+
+	/**
+	 * The {@code (setf name)} functions a {@code defun} the program evaluates can define
+	 * and its code names, in a module that makes no symbol at run time: those whose name
+	 * is a value of the program beside {@code defun}, and whose own symbol a compiled
+	 * body or a table holds.
+	 * @param stringTable the strings of every compiled body
+	 * @param spelledLiterals the literal spellings those hold as run-time values
+	 */
+	private static List<WasmEvalRuntimeBuilder.SetfFunction> evaluatedSetfFunctions(StringTable stringTable,
+			Set<String> spelledLiterals) {
+		List<WasmEvalRuntimeBuilder.SetfFunction> evaluated = new ArrayList<>();
+		if (spelledLiterals.contains(LispNames.DEFUN)) {
+			for (String name : new java.util.TreeSet<>(spelledLiterals)) {
+				StringTable.StringEntry symbol = stringTable.find(LispMacroExpander.setfFunctionName(name));
+				if (symbol != null) {
+					evaluated.add(new WasmEvalRuntimeBuilder.SetfFunction(stringTable.offsetOrNone(name),
+							symbol.offset(), symbol.length()));
+				}
+			}
+		}
+		return evaluated;
 	}
 
 	/**
@@ -18326,8 +18361,13 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		/** The offset of a string this table holds, -1 for one it does not. */
 		int offsetOrNone(String text) {
-			StringEntry entry = this.cache.get(text);
+			StringEntry entry = find(text);
 			return entry == null ? -1 : entry.offset();
+		}
+
+		/** A string this table holds, null for one it does not. */
+		@Nullable StringEntry find(String text) {
+			return this.cache.get(text);
 		}
 
 		/**

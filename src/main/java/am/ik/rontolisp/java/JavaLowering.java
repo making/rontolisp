@@ -180,6 +180,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		 */
 		@Nullable Object constant;
 
+		/**
+		 * The text it has where no body assigns it
+		 * ({@link JavaClasses#assignedVariables}): that of the constant it is declared
+		 * with, {@code final} or not.
+		 */
+		@Nullable String text;
+
 		/** The method it is a written parameter of, or {@code null}. */
 		@Nullable Method parameterOf;
 
@@ -381,10 +388,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	static final List<String> INITIALIZATION_RAISED = List.of("java.lang.ExceptionInInitializerError",
 			"java.lang.NoClassDefFoundError");
 
-	/** The classes and interfaces above {@code Long} or {@code java.util.Date}. */
-	private static final Set<String> MILLIS_HOLDERS = Set.of("java.lang.Object", "java.lang.Number",
+	/** The classes and interfaces above a box, a {@code String} or a {@code Date}. */
+	private static final Set<String> BOX_HOLDERS = Set.of("java.lang.Object", "java.lang.Number",
 			"java.lang.Comparable", "java.io.Serializable", "java.lang.Cloneable", "java.lang.constant.Constable",
-			"java.lang.constant.ConstantDesc", "java.lang.Long", "java.util.Date");
+			"java.lang.constant.ConstantDesc");
 
 	/**
 	 * The refusals of a format, raised only in a program that formats: an argument of a
@@ -402,11 +409,22 @@ final class JavaLowering implements JavaEmitter.Context {
 			FORMAT_CODE_POINT);
 
 	/**
-	 * The run time's function of a double's conversions, {@code %f} and {@code %e}: a
-	 * format is handed it only where a control of the program can name one of them, so a
-	 * program formatting no double holds none of a double's digits.
+	 * The run time's function of a double's conversions, {@code %f}, {@code %e} and
+	 * {@code %g}: a format is handed it only where a control of the program can name one
+	 * of them, so a program formatting no double holds none of a double's digits.
 	 */
 	private static final LispSymbol FORMAT_FLOAT = JavaForms.runtime("format-float");
+
+	/**
+	 * What a format makes of a text or a box -- of a double's and a float's too, or of
+	 * the others -- in a program whose formats are given no other object: the text of any
+	 * object holds the names of the arrays' classes and the identity hash codes.
+	 */
+	private static final LispSymbol NUMBER_STRING = JavaForms.runtime("number-string");
+
+	private static final LispSymbol VALUE_STRING = JavaForms.runtime("value-string");
+
+	private static final LispSymbol VALUE_HASH = JavaForms.runtime("value-hash");
 
 	/**
 	 * The classes whose intrinsic and {@code native} members read or write what is
@@ -6802,8 +6820,19 @@ final class JavaLowering implements JavaEmitter.Context {
 		return text;
 	}
 
-	private LispVal objectString(Typed value) {
+	/** Notes that the program holds the text of any object. */
+	private void notesObjectString() {
 		this.generated.add(OBJECT_STRING);
+		if (!this.classes.objectStrings) {
+			this.classes.objectStrings = true;
+			if (this.questions.containsKey("objectStrings")) {
+				this.classes.changed();
+			}
+		}
+	}
+
+	private LispVal objectString(Typed value) {
+		notesObjectString();
 		return list(OBJECT_STRING, value.form());
 	}
 
@@ -6848,54 +6877,85 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public LispVal stringFunction() {
-		this.generated.add(OBJECT_STRING);
+		notesObjectString();
 		return function(OBJECT_STRING);
 	}
 
 	@Override
-	public LispVal formatFunction() {
-		boolean library = namesConversion('h') || namesConversion('g') || namesConversion('a') || namesConversion('t')
-				|| namesConversion('#') || namesConversion('(') || makesUnder(JavaIntrinsics.EXACT)
-				|| makesUnder(JavaIntrinsics.FORMATTABLE);
-		if (!library) {
-			return formatsDoubles() ? function(FORMAT_FLOAT) : NIL;
+	public LispVal formattedString() {
+		if (formats(JavaEmitter.Formatted.OBJECT) || holdsObjectStrings()) {
+			return stringFunction();
 		}
-		List<LispVal> parameters = new ArrayList<>();
-		for (int i = 0; i < 8; i++) {
-			parameters.add(temporary());
+		return function(formats(JavaEmitter.Formatted.DOUBLE) ? NUMBER_STRING : VALUE_STRING);
+	}
+
+	/** The hash code of an argument of a format, as {@link #formattedString} its text. */
+	private LispVal formattedHash() {
+		if (formats(JavaEmitter.Formatted.OBJECT) || formats(JavaEmitter.Formatted.DOUBLE)
+				|| asked("objectHashes", () -> this.classes.session || this.classes.objectHashes)) {
+			this.generated.add(OBJECT_HASH);
+			return function(OBJECT_HASH);
 		}
-		return list(cl("lambda"), list(parameters),
-				withDoubles(library(JavaIntrinsics.CONVERSIONS, "more", parameters), parameters));
+		return function(VALUE_HASH);
+	}
+
+	private boolean holdsObjectStrings() {
+		return asked("objectStrings", () -> this.classes.session || this.classes.objectStrings);
 	}
 
 	@Override
-	public LispVal formatFunction(LispVal locale) {
+	public LispVal formatFunction() {
+		return formatFunction(null);
+	}
+
+	@Override
+	public LispVal formatFunction(@Nullable LispVal locale) {
+		if (!formats(JavaEmitter.Formatted.ANY)) {
+			return NIL;
+		}
+		boolean objects = formats(JavaEmitter.Formatted.OBJECT);
+		boolean hexes = convertsIn('a');
+		boolean times = convertsIn('t');
+		boolean doubles = (namesConversion('f') || namesConversion('e') || namesConversion('g')
+				|| this.classes.unseenFormat) && (objects || formats(JavaEmitter.Formatted.DOUBLE));
 		List<LispVal> parameters = new ArrayList<>();
 		for (int i = 0; i < 8; i++) {
 			parameters.add(temporary());
 		}
-		List<LispVal> arguments = new ArrayList<>();
-		arguments.add(locale);
-		arguments.addAll(parameters);
+		// a number written by its own digits and a Formattable are the library's before
+		// any other part's
+		List<LispVal> parts = new ArrayList<>();
+		if (locale != null || hexes || times || convertsIn('g') || makesUnder(JavaIntrinsics.EXACT)
+				|| makesUnder(JavaIntrinsics.FORMATTABLE)) {
+			List<LispVal> arguments = new ArrayList<>(parameters);
+			if (locale != null) {
+				arguments.add(0, locale);
+			}
+			parts.add(library(JavaIntrinsics.CONVERSIONS, locale == null ? "more" : "moreIn", arguments));
+		}
+		if (namesConversion('#') || namesConversion('(')) {
+			parts.add(form(JavaForms.runtime("format-flags"), parameters));
+		}
+		if (namesConversion('h')) {
+			List<LispVal> arguments = new ArrayList<>(parameters);
+			arguments.set(7, formattedHash());
+			parts.add(form(JavaForms.runtime("format-hash"), arguments));
+		}
+		if (doubles) {
+			if (parts.isEmpty()) {
+				return function(FORMAT_FLOAT);
+			}
+			parts.add(form(FORMAT_FLOAT, parameters));
+		}
+		if ((!hexes && namesConversion('a')) || (!times && namesConversion('t'))
+				|| (!doubles && (namesConversion('f') || namesConversion('e') || namesConversion('g')))) {
+			parts.add(form(JavaForms.runtime("format-none"), parameters));
+		}
+		if (parts.isEmpty()) {
+			return NIL;
+		}
 		return list(cl("lambda"), list(parameters),
-				withDoubles(library(JavaIntrinsics.CONVERSIONS, "moreIn", arguments), parameters));
-	}
-
-	/**
-	 * Whether a control of the program can name a double's conversion: one of its
-	 * constant controls does, or the library formats a control nothing named.
-	 */
-	private boolean formatsDoubles() {
-		return namesConversion('f') || namesConversion('e') || this.classes.unseenFormat;
-	}
-
-	/**
-	 * The library's answer to a conversion, and where it has none the run time's for a
-	 * double's, in a program whose controls can name one: the library's comes first, a
-	 * number written by its own digits being its.
-	 */
-	private LispVal withDoubles(LispVal answered, List<LispVal> parameters) {
-		return formatsDoubles() ? list(cl("or"), answered, form(FORMAT_FLOAT, parameters)) : answered;
+				parts.size() == 1 ? parts.get(0) : call("or", parts.toArray(new LispVal[0])));
 	}
 
 	@Override
@@ -6966,49 +7026,70 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public void formatsArguments(Typed arguments) {
-		if (this.classes.formatsMillis || this.unit.source().library()) {
-			// the library's own formats pass on the arguments a call of the program's
-			// gave
-			return;
-		}
+	public void formatsArguments(Typed arguments, boolean computed) {
+		// the library's own formats pass on the arguments a call of the program's gave
+		boolean library = this.unit.source().library();
+		Set<JavaEmitter.Formatted> kinds = java.util.EnumSet.noneOf(JavaEmitter.Formatted.class);
 		List<Typed> given = this.spread.get(arguments.form());
-		boolean millis = given == null;
-		for (Typed argument : given == null ? List.<Typed>of() : given) {
-			millis |= holdsMillis(argument.type());
+		if (given == null || !given.isEmpty()) {
+			kinds.add(JavaEmitter.Formatted.ANY);
 		}
-		if (millis) {
-			this.classes.formatsMillis = true;
+		if (given == null && !library) {
+			kinds.addAll(List.of(JavaEmitter.Formatted.values()));
+		}
+		else if (given != null && !(library && computed)) {
+			given.forEach(argument -> kinds.addAll(kinds(argument.type())));
+			if (library) {
+				kinds.remove(JavaEmitter.Formatted.MILLIS);
+			}
+		}
+		if (this.classes.formatted.addAll(kinds)) {
 			this.classes.changed();
 		}
 	}
 
 	/**
-	 * Whether a value of a type can be a {@code long} or a {@code Date}, which {@code %t}
-	 * reads as milliseconds: the primitive, or a class above {@code Long} or
-	 * {@code Date}, or under {@code Date}.
+	 * The kinds of argument a value of a type can be: a box's and a text's own, those a
+	 * class above one of them can hold, an object's otherwise.
 	 */
-	private boolean holdsMillis(JavaType type) {
-		if (type == Primitive.LONG) {
-			return true;
+	private static Set<JavaEmitter.Formatted> kinds(JavaType type) {
+		Primitive held = type instanceof Primitive primitive ? primitive : JavaIntrinsics.unboxed(type);
+		if (held != null) {
+			return held.isFloating() ? Set.of(JavaEmitter.Formatted.DOUBLE)
+					: held == Primitive.LONG ? Set.of(JavaEmitter.Formatted.MILLIS) : Set.of();
+		}
+		if (type == JavaType.Null.NULL) {
+			return Set.of();
 		}
 		if (!(type instanceof ClassType named)) {
-			return !(type instanceof Primitive) && !(type instanceof ArrayType);
+			return type instanceof ArrayType ? Set.of(JavaEmitter.Formatted.OBJECT)
+					: Set.of(JavaEmitter.Formatted.values());
 		}
-		if (MILLIS_HOLDERS.contains(named.declaration().name)) {
-			return true;
+		if (named.declaration().name.equals("java.lang.String")) {
+			return Set.of();
+		}
+		if (BOX_HOLDERS.contains(named.declaration().name)) {
+			return Set.of(JavaEmitter.Formatted.values());
 		}
 		for (JavaClass above = named.declaration(); above != null; above = above.superclass) {
 			if (above.name.equals("java.util.Date")) {
-				return true;
+				return Set.of(JavaEmitter.Formatted.MILLIS, JavaEmitter.Formatted.OBJECT);
 			}
 		}
-		return false;
+		return Set.of(JavaEmitter.Formatted.OBJECT);
 	}
 
 	@Override
-	public boolean formatsMillis() {
-		return asked("formatsMillis", () -> this.classes.session || this.classes.formatsMillis);
+	public boolean convertsIn(char conversion) {
+		return namesConversion(conversion) && (formats(JavaEmitter.Formatted.OBJECT)
+				|| (conversion == 'a' && formats(JavaEmitter.Formatted.DOUBLE))
+				|| ((conversion == 't' || conversion == 'Z') && formats(JavaEmitter.Formatted.MILLIS)));
+	}
+
+	@Override
+	public boolean formats(JavaEmitter.Formatted kind) {
+		return asked("formats " + kind, () -> this.classes.session || this.classes.formatted.contains(kind)
+				|| (this.classes.unseenFormat && kind != JavaEmitter.Formatted.MILLIS));
 	}
 
 	@Override
@@ -7177,8 +7258,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public boolean walksFormats() {
-		return asked("walksFormats", () -> this.classes.formats);
+	public boolean walksFormats(List<Typed> arguments) {
+		return formats(JavaEmitter.Formatted.ANY)
+				&& arguments.stream().allMatch(argument -> kinds(argument.type()).stream().allMatch(this::formats));
 	}
 
 	@Override
@@ -7304,9 +7386,19 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public void names(Typed text, JavaEmitter.Naming naming) {
+	public @Nullable String knownText(Typed text) {
 		if (text.constant() instanceof String constant) {
-			naming.name(this, constant);
+			return constant;
+		}
+		Local local = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
+		return local == null || this.classes.assignedVariables.contains(local.key) ? null : local.text;
+	}
+
+	@Override
+	public void names(Typed text, JavaEmitter.Naming naming) {
+		String known = knownText(text);
+		if (known != null) {
+			naming.name(this, known);
 			return;
 		}
 		Local parameter = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
@@ -7835,6 +7927,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					return runtimeCall("hash-code", receiver.form());
 				}
 				this.generated.add(OBJECT_HASH);
+				if (!this.classes.objectHashes) {
+					this.classes.objectHashes = true;
+					if (this.questions.containsKey("objectHashes")) {
+						this.classes.changed();
+					}
+				}
 				return list(OBJECT_HASH, receiver.form());
 		}
 	}
@@ -9618,11 +9716,13 @@ final class JavaLowering implements JavaEmitter.Context {
 						if (local.isFinal) {
 							throw error(name.pos(), "cannot assign a value to final variable " + name.identifier());
 						}
-						if ((local.parameterOf != null || local.key instanceof JavaSyntax.Declarator declarator
-								&& this.namingCalls.containsKey(declarator.initializer()))
+						if ((local.parameterOf != null || local.text != null
+								|| local.key instanceof JavaSyntax.Declarator declarator
+										&& this.namingCalls.containsKey(declarator.initializer()))
 								&& this.classes.assignedVariables.add(local.key)) {
-							// a text read from it is no longer what the calls pass,
-							// a class object no longer the one a constant names
+							// a text read from it is no longer what the calls pass or
+							// it is declared with, a class object no longer the one a
+							// constant names
 							this.classes.grown();
 						}
 						return call("setq", local.symbol(), value);
@@ -25575,7 +25675,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		Integer control = JavaIntrinsics.formatControl(method.owner.name + "." + method.signature());
 		if (control != null) {
 			names(resolved.arguments().get(control), JavaIntrinsics.FORMAT_NAMING);
-			formatsArguments(resolved.arguments().get(control + 1));
+			formatsArguments(resolved.arguments().get(control + 1),
+					knownText(resolved.arguments().get(control)) == null);
 		}
 		namesMessagePattern(method, resolved.arguments());
 		if (method.isStatic || method.isPrivate) {
@@ -26811,6 +26912,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaType type = inferred ? null : type(variable.type());
 		LispVal value;
 		Object constant = null;
+		String text = null;
 		boolean throwing = false;
 		Expression initializer = declarator.initializer();
 		if (initializer == null) {
@@ -26847,10 +26949,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			this.patternVariables = saved;
 			constant = variable.isFinal() ? constantValue(initial, type) : null;
+			text = initial.constant() instanceof String written ? written : null;
 		}
 		Local local = bind(declarator.name(), type, declarator.pos(), declarator);
 		local.isFinal = variable.isFinal() && initializer != null;
 		local.constant = constant;
+		local.text = text;
 		// said last: an initializer's own locals said theirs meanwhile
 		this.throwingInitializer = throwing;
 		return new Declared(local, value);

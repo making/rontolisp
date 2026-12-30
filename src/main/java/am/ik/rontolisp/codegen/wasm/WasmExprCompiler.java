@@ -1480,7 +1480,8 @@ final class WasmExprCompiler {
 			case LispNames.PRIN1_TO_STRING_RAW -> WasmPrin1ToStringCompiler.compile(cons, ctx, false);
 			case LispNames.STRING_CONCAT -> WasmStringConcatCompiler.compile(cons, ctx);
 			case LispNames.FIXED_DECIMAL -> WasmFixedDecimalCompiler.compile(cons, ctx);
-			case LispNames.SHORTEST_DECIMAL -> WasmFixedDecimalCompiler.compileShortest(cons, ctx);
+			case LispNames.SHORTEST_DECIMAL, LispNames.SHORTEST_SCIENTIFIC, LispNames.SHORTEST_GENERAL ->
+				WasmFixedDecimalCompiler.compileShortest(cons, ctx, sym.name());
 			case LispNames.DOUBLE_TEXT -> WasmFixedDecimalCompiler.compileText(cons, ctx, false);
 			case LispNames.SINGLE_TEXT -> WasmFixedDecimalCompiler.compileText(cons, ctx, true);
 			// A rendered text as its format-control, and back, and a computed datum's
@@ -3159,7 +3160,11 @@ final class WasmExprCompiler {
 				}
 			}
 			case LispNames.MASK_SIGNED_FIELD -> {
-				if (!WasmIntFusionCompiler.tryCompile(cons, ctx)) {
+				LispVal number = signedDoubleBits(cons);
+				if (number != null) {
+					compileExpr(list(new LispSymbol(LispNames.IEEE754_DOUBLE_BITS_SIGNED), number), ctx);
+				}
+				else if (!WasmIntFusionCompiler.tryCompile(cons, ctx)) {
 					compileExpansion(LispMacroExpander.expandMaskSignedField(cons), ctx, tail);
 				}
 			}
@@ -3569,6 +3574,19 @@ final class WasmExprCompiler {
 			out = new LispCons(items[i], out);
 		}
 		return (LispCons) out;
+	}
+
+	/**
+	 * The double whose bits {@code (%mask-signed-field 64 (%ieee754-double-bits x))}
+	 * reads as a signed integer, {@code null} for any other form: they are an {@code i64}
+	 * already, which nothing has to lift into the unsigned range first.
+	 */
+	private static @org.jspecify.annotations.Nullable LispVal signedDoubleBits(LispCons cons) {
+		java.util.List<LispVal> parts = cons.toList();
+		return parts.size() == 3 && parts.get(1) instanceof LispInteger size && size.value() == Long.SIZE
+				&& parts.get(2) instanceof LispCons bits && bits.car() instanceof LispSymbol operator
+				&& LispNames.IEEE754_DOUBLE_BITS.equals(operator.name()) && bits.toList().size() == 2
+						? bits.toList().get(1) : null;
 	}
 
 	// (let ((var init)) body)
