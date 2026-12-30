@@ -36264,6 +36264,10 @@ standalone:
               public void println(String s) {
                   super.println(s.toUpperCase());
               }
+
+              public PrintStream format(String format, Object... args) {
+                  return super.format("[" + format + "]", args);
+              }
           }
 
           static String captured(Act act) throws Exception {
@@ -36317,6 +36321,7 @@ standalone:
               System.out.println("loud");
               System.out.println(5);
               out.println("imported");
+              System.out.printf("%d of %s%n", 1, "two");
               System.out.println((Object) "object");
               System.setOut(new PrintStream(FIRST, true, "UTF-8"));
               System.out.println("こんにちは \uD83D\uDE00 é");
@@ -36480,7 +36485,8 @@ standalone:
       LOUD
       5
       IMPORTED
-      object
+      [1 of two
+      ]object
       こんにちは 😀 é
       charset
       [to err, xjava.lang.IllegalStateException: boom, Exception in thread "worker" java.lang.IllegalArgumentException: in thread]
@@ -51791,10 +51797,11 @@ standalone:
       0 null 1099511627776 2.5 c truefalsenull 1.53
   # A format whose control is known where it is called is the text of each of its pieces,
   # in a program that holds no walk of a control: a %t is read from the fields the type of
-  # its argument tells.
+  # its argument tells, and a stream or a writer held in a variable is handed the text.
   - name: a-format-of-a-known-control-is-written-in-pieces
     file: Pieces.java
     source: |
+      import java.io.*;
       import java.time.*;
       import java.util.*;
 
@@ -51865,8 +51872,39 @@ standalone:
               }
           }
 
+          static PrintStream named(String name) {
+              System.out.print("<" + name + ">");
+              return System.out;
+          }
+
+          // a stream and a writer held in a variable are handed the text their calls make
+          static void streams(PrintStream given, PrintStream none, PrintWriter writer, StringWriter text) {
+              given.printf("%d %s%n", 1, "chained").format("%.2f ", 1.5).printf(Locale.US, "%tB%n", LocalDate.of(2026, 5, 1)).println("after");
+              named("stream").printf("%tF of %tR%n", day(9), LocalTime.NOON);
+              writer.printf("to a writer %05d|", 42).format(Locale.ROOT, "%x", 255).flush();
+              PrintStream same = given.printf("%n%s ", "plain");
+              System.out.println((same == given) + " " + (writer.printf("") == writer));
+              PrintWriter flushing = new PrintWriter(new BufferedWriter(text), true), held = new PrintWriter(new BufferedWriter(text));
+              held.printf("%d-%s", 1, "held");
+              flushing.printf("%d-%s|", 2, "flushed");
+              System.out.println(text);
+              held.flush();
+              System.out.println(text);
+              for (int i = 0; i < 2; i++) {
+                  given.printf(i == 0 ? "%d item%n" : "%d items of %s%n", i, "many");
+              }
+              System.out.println(tried(() -> given.printf("%d", "text").toString()) + "|" + tried(() -> given.printf("%s %q", "unread").toString()));
+              try {
+                  none.printf("%d%n", 1);
+              }
+              catch (NullPointerException e) {
+                  System.out.println("no stream");
+              }
+          }
+
           public static void main(String[] args) {
               dates(null, null, "text");
+              streams(System.out, null, new PrintWriter(System.out), new StringWriter());
           }
       }
     stdout: |
@@ -51889,6 +51927,18 @@ standalone:
       <3><0>2026-02-03|null
       <4><5><6>H != java.time.LocalDate|null|H != java.time.LocalDate|F != java.time.LocalTime|Z != java.time.LocalDateTime|D != java.lang.Integer|Y != java.lang.String|Conversion = 'tq'|Format specifier '%tF'
       <7><8>2026-02-07 and H != java.time.LocalDate
+      1 chained
+      1.50 May
+      after
+      <stream><9>2026-02-09 of 12:00
+      to a writer 00042|ff
+      plain true true
+      2-flushed|
+      2-flushed|1-held
+      0 item
+      1 items of many
+      d != java.lang.String|Conversion = 'q'
+      no stream
   # A final instance field every construction of the program sets to one constant
   # folds; a subclass's constructor, a final field written after setAccessible(true),
   # and an instance a new by reflection makes keep the field.

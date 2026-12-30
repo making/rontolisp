@@ -2096,7 +2096,7 @@ final class JavaIntrinsics {
 		JavaFormatPieces pieces = pieces(lowering, control, arguments, locale, apart, call.pos());
 		if (pieces != null) {
 			LispVal written = apart ? pieces.written((text, line) -> write(lowering, text, line, call.self()))
-					: write(lowering, pieces.text(), false, call.self());
+					: write(lowering, pieces.handed(), false, call.self());
 			return locale == null ? written : after(locale.form(), written);
 		}
 		if (locale != null && !foreignLocales(lowering) && !localized(lowering, locale)) {
@@ -2105,6 +2105,31 @@ final class JavaIntrinsics {
 		LispVal text = formatted(lowering, control, arguments,
 				locale == null ? defaultFormats(lowering, control) : locale);
 		return write(lowering, text, false, call.self());
+	}
+
+	/** The classes writing a format as one text ({@link #streamed}). */
+	private static final Set<String> STREAMS = Set.of("java.io.PrintStream", "java.io.PrintWriter");
+
+	/**
+	 * A print of a format to a {@code PrintStream} or a {@code PrintWriter} of the
+	 * library's Java source, where its pieces can be written: one text, made where it is
+	 * called and handed to the class, whose own {@code printf} is the walk of any
+	 * control. A class of the program that prints its formats itself is asked to.
+	 * @param owner the class
+	 * @param control the index of the control among the arguments, a locale ahead of it
+	 * @param stream what is written to, no {@code null}
+	 * @return the print, the stream its value, or {@code null}
+	 */
+	static @Nullable LispVal streamed(Context lowering, String owner, int control, LispVal stream,
+			List<Typed> arguments, int pos) {
+		if (!STREAMS.contains(owner) || lowering.declaresBelow(owner, Set.of("printf", "format"))) {
+			return null;
+		}
+		Typed locale = control == 0 ? null : arguments.get(0);
+		JavaFormatPieces pieces = pieces(lowering, arguments.get(control), arguments.get(control + 1), locale, false,
+				pos);
+		return pieces == null ? null : lowering.library(owner, "formatted",
+				List.of(stream, locale == null ? pieces.handed() : after(locale.form(), pieces.handed())));
 	}
 
 	/**

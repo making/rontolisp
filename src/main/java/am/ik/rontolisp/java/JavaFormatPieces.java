@@ -963,10 +963,19 @@ final class JavaFormatPieces {
 
 	/** The format's text: a string of its own, as a concatenation is. */
 	LispVal text() {
-		return bound(List.of(chosen(this.controls.stream().map(JavaFormatPieces::text).toList())));
+		return text(true);
 	}
 
-	private static LispVal text(Pieces pieces) {
+	/** The format's text, for what reads it and is done: no string of its own. */
+	LispVal handed() {
+		return text(false);
+	}
+
+	private LispVal text(boolean own) {
+		return bound(List.of(chosen(this.controls.stream().map(pieces -> text(pieces, own)).toList())));
+	}
+
+	private static LispVal text(Pieces pieces, boolean own) {
 		List<LispVal> texts = pieces.texts;
 		if (pieces.refused != null) {
 			// what is written ahead of the refusal can be refused itself
@@ -978,7 +987,7 @@ final class JavaFormatPieces {
 			return string("");
 		}
 		LispVal text = joined(texts);
-		return texts.size() > 1 || pieces.made ? text : call("%string-concat", text, string(""));
+		return !own || texts.size() > 1 || pieces.made ? text : call("%string-concat", text, string(""));
 	}
 
 	private static LispVal joined(List<LispVal> texts) {

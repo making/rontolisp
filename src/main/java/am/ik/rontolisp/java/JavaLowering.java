@@ -26529,6 +26529,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal form;
 		Integer control = JavaIntrinsics.formatControl(method.owner.name + "." + method.signature());
+		if (control != null && !method.isStatic && mark == null) {
+			LispVal stream = Objects.requireNonNull(receiver).form();
+			LispVal written = JavaIntrinsics.streamed(this, method.owner.name, control,
+					call.target() == null ? stream : dereferenced(stream), resolved.arguments(), pos);
+			if (written != null) {
+				LispVal placed = located(written, pos);
+				this.nonNull.add(placed);
+				return answered(resolved, placed);
+			}
+		}
 		if (control != null) {
 			names(resolved.arguments().get(control), JavaIntrinsics.FORMAT_NAMING);
 			formatsArguments(resolved.arguments().get(control + 1),

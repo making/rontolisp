@@ -1014,8 +1014,8 @@ class JavaLoweringTest {
 			.contains("(DEFUN |L5.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T (*))) |args|)) "
 					+ "(PROGN (WRITE-LINE \"1\") (WRITE-LINE \"2\") (LET ((|out| (|java.io.StandardOutput.out()|))) "
 					+ "(|java.io.PrintStream.println(int)| (OR |out| (RONTOLISP::%JAVA-NPE)) 3) "
-					+ "(|java.io.StandardOutput.flush()| (|java.io.PrintStream.printf(String,Object[])| "
-					+ "(OR (|java.io.StandardOutput.err()|) (RONTOLISP::%JAVA-NPE)) \"%d%n\" (VECTOR 4))))))",
+					+ "(|java.io.StandardOutput.flush()| (|java.io.PrintStream.formatted(java.io.PrintStream,String)| "
+					+ "(OR (|java.io.StandardOutput.err()|) (RONTOLISP::%JAVA-NPE)) \"4\n\")))))",
 					"(DEFUN |java.io.StandardOutput.text(String,boolean)| (|this| |s| |line|) (PROGN "
 							+ "(WRITE-STRING |s| (IF (|java.io.StandardOutput.error| (THE |java.io.StandardOutput| "
 							+ "|this|)) *ERROR-OUTPUT* *STANDARD-OUTPUT*)) (IF |line| (WRITE-CHAR (CODE-CHAR 10) "
@@ -1081,8 +1081,9 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
 		// A double's conversions, %f, %e and %g, are primitives where a piece writes
 		// them, and a function of the run time a format it walks -- a member of the
-		// library's, of a control handed on -- is handed only where a control of the
-		// program can name one, with the library's %a where a control is no constant. The
+		// library's, of a control handed on where a class of the program's declares
+		// another -- is handed only where a control of the program can name one, with the
+		// library's %a where a control is no constant. The
 		// text of an argument is one of a number, a text and a box where no format of the
 		// program is given an object.
 		String doubles = """
@@ -1100,7 +1101,12 @@ class JavaLoweringTest {
 		String handed = """
 				class L5 {
 				    public static void main(String[] args) {
-				        java.io.PrintStream out = System.out;
+				        java.io.PrintStream out = new java.io.PrintStream(System.out) {
+				            @Override
+				            public java.io.PrintStream format(java.util.Locale l, String format, Object... args) {
+				                return this;
+				            }
+				        };
 				        out.printf(%s, 1.5);
 				    }
 				}
@@ -1146,15 +1152,8 @@ class JavaLoweringTest {
 		// a program formatting a BigInteger holds the branch of its digits and no %t, one
 		// writing a date of java.time by %t no reading of the host's zone, which only a
 		// long or a Date given to a format needs.
-		List<String> big = lower("""
-				import java.math.BigInteger;
-				class L5 {
-				    public static void main(String[] args) {
-				        java.io.PrintStream out = System.out;
-				        out.printf("%d %c", new BigInteger("1"), 1);
-				    }
-				}
-				""", "L5.java");
+		List<String> big = lower(handed.replace("1.5", "new java.math.BigInteger(\"1\"), 1").formatted("\"%d %c\""),
+				"L5.java");
 		assertThat(big).anyMatch(form -> form.contains("#'|%string| (LAMBDA ("))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.util.Conversions.more(")
 					&& form.contains("(RONTOLISP::%JAVA-FORMAT-EXACT "))
