@@ -36,6 +36,7 @@ package am.ik.rontolisp.compiler;
  * </ul>
  *
  * @see am.ik.rontolisp.LispNames#FIXED_DECIMAL
+ * @see am.ik.rontolisp.LispNames#SHORTEST_DECIMAL
  */
 public final class FixedDecimal {
 
@@ -95,6 +96,31 @@ public final class FixedDecimal {
 		out.append(digits, 0, split);
 		out.append('.').append(digits, split, digits.length());
 		return out.toString();
+	}
+
+	/**
+	 * Renders {@code value} with exactly {@code places} fractional digits by the other
+	 * rule there is: the shortest digits that read back as the value
+	 * ({@link Double#toString}) rounded half up, zeros behind them where there are fewer.
+	 * The {@code %shortest-decimal} built-in, whose steps are the JVM backend's
+	 * ({@code _shortdec}) and the WASM backend's ({@code _shortest_dec}). The two rules
+	 * part at a tie of the digits ({@code 0.25} to one place is {@code 0.3}) and where
+	 * the double lies beside the tie its digits name ({@code 1.005} to two is
+	 * {@code 1.01}). A negative value, {@code -0.0} too, carries its sign, no places
+	 * leave no point, and what is no number of digits is its name.
+	 * @param value the number to render
+	 * @param places fractional digits, not negative
+	 * @return the rendered text, without the storage quotes the compile backends frame a
+	 * string with
+	 */
+	public static String shortest(double value, int places) {
+		if (!Double.isFinite(value)) {
+			return Double.toString(value);
+		}
+		String digits = new java.math.BigDecimal(Double.toString(Math.abs(value)))
+			.setScale(places, java.math.RoundingMode.HALF_UP)
+			.toPlainString();
+		return Double.doubleToRawLongBits(value) < 0 ? "-".concat(digits) : digits;
 	}
 
 	private static int clamp(int n) {

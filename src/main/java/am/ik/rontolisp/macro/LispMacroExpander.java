@@ -26016,6 +26016,13 @@ public final class LispMacroExpander {
 					LispNames.DEFCLASS + " expects a class name and a superclass list: " + cons.print());
 		}
 		String className = nameSym.name();
+		String refused = defclassFormProblem(cons, parts, className);
+		if (refused != null) {
+			// CLHS 7.5.1 / SBCL 2.2.9: a duplicate slot name, a repeated slot option or
+			// default initarg and an unknown class option are a program-error where the
+			// definition runs; nothing is registered.
+			return List.of(programErrorForm(cons, LispNames.DEFCLASS + " " + refused));
+		}
 		// Superclass list. The FIRST superclass provides the layout prefix; the others
 		// contribute their remaining slots after it (see the merge below). A superclass
 		// that is not registered yet is a forward reference (ANSI allows it): the name
@@ -27895,6 +27902,92 @@ public final class LispMacroExpander {
 		LispSymbol datum = new LispSymbol("__datum");
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.STRUCT_MISS_INTERNAL),
 				listToCons(List.<LispVal>of(datum)), structTypeError(datum, "slot", "STRUCTURE-OBJECT", false)));
+	}
+
+	/**
+	 * The program-error message for a defclass form SBCL 2.2.9 refuses before registering
+	 * anything, or null when the form is well formed: a slot named twice, a
+	 * single-occurrence slot option ({@code :initform}, {@code :type},
+	 * {@code :documentation}, {@code :allocation}) repeated, a default initarg named
+	 * twice, a non-keyword slot option, a second {@code :documentation} class option or
+	 * an unknown class option (no {@code :metaclass} absorbs those).
+	 */
+	private static @Nullable String defclassFormProblem(LispCons cons, List<LispVal> parts, String className) {
+		boolean metaclassOption = false;
+		for (int i = 4; i < parts.size(); i++) {
+			if (parts.get(i) instanceof LispCons optCons && optCons.car() instanceof LispSymbol optSym
+					&& ":METACLASS".equals(plainTypeName(optSym))) {
+				metaclassOption = true;
+			}
+		}
+		java.util.Set<String> defaultInitargs = new java.util.HashSet<>();
+		int documentationOptions = 0;
+		for (int i = 4; i < parts.size(); i++) {
+			if (!(parts.get(i) instanceof LispCons optCons) || !(optCons.car() instanceof LispSymbol optSym)) {
+				continue;
+			}
+			String key = plainTypeName(optSym);
+			if (":DEFAULT-INITARGS".equals(key)) {
+				List<LispVal> pairs = optCons.toList();
+				for (int j = 1; j + 1 < pairs.size(); j += 2) {
+					if (pairs.get(j) instanceof LispSymbol arg && !defaultInitargs.add(arg.name())) {
+						return "Duplicate initialization argument name " + arg.name() + " in :DEFAULT-INITARGS";
+					}
+				}
+			}
+			else if (":DOCUMENTATION".equals(key)) {
+				if (++documentationOptions > 1) {
+					return "Multiple :DOCUMENTATION options in " + className;
+				}
+			}
+			else if (!":METACLASS".equals(key) && !STATIC_SUPERCLASSES_OPTION.equals(optSym.unqualifiedName())
+					&& !ABSORBED_SLOTS_OPTION.equals(optSym.unqualifiedName()) && !metaclassOption) {
+				return "option is not supported: " + parts.get(i).print();
+			}
+		}
+		if (parts.size() <= 3 || !(parts.get(3) instanceof LispCons slotsCons)) {
+			return null;
+		}
+		java.util.Set<String> slotNames = new java.util.HashSet<>();
+		for (LispVal spec : slotsCons.toList()) {
+			LispSymbol slotSym;
+			if (spec instanceof LispSymbol s) {
+				slotSym = s;
+			}
+			else if (spec instanceof LispCons specCons && specCons.car() instanceof LispSymbol s) {
+				slotSym = s;
+			}
+			else {
+				continue;
+			}
+			PackageRegistry.QualifiedName slotQn = slotSym.qualifiedName();
+			String baseName = slotQn == null ? slotSym.name() : slotQn.member();
+			if (!slotNames.add(baseName)) {
+				return "Multiple slots named " + baseName + " in " + className;
+			}
+			if (!(spec instanceof LispCons specCons)) {
+				continue;
+			}
+			List<LispVal> specParts = specCons.toList();
+			for (int i = 1; i + 1 < specParts.size(); i += 2) {
+				if (!(specParts.get(i) instanceof LispSymbol keySym)) {
+					return "expects a keyword slot option, got " + specParts.get(i).print();
+				}
+				if (!keySym.isKeyword()) {
+					return "expects a keyword slot option, got " + specParts.get(i).print();
+				}
+				String option = keySym.name();
+				if (!":INITARG".equals(option) && !":READER".equals(option) && !":ACCESSOR".equals(option)
+						&& !":WRITER".equals(option)) {
+					for (int j = 1; j < i; j += 2) {
+						if (specParts.get(j) instanceof LispSymbol earlier && option.equals(earlier.name())) {
+							return "Duplicate slot option " + option + " for slot " + baseName + " in " + className;
+						}
+					}
+				}
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -33294,31 +33387,18 @@ public final class LispMacroExpander {
 					parts.subList(2, Math.min(llIndex, parts.size())).stream().map(LispVal::print).toList());
 		}
 		else if (parts.get(2) instanceof LispSymbol qSym) {
-			String qName = plainTypeName(qSym);
-			if (combination != null && combination.equals(qName)) {
-				qualifier = qName;
-				llIndex = 3;
-			}
-			else if (combination != null && (":BEFORE".equals(qName) || ":AFTER".equals(qName))) {
-				throw new UnsupportedOperationException(LispNames.DEFMETHOD + " " + nameSym.name() + ": " + qName
-						+ " is not allowed under the " + combination + " method combination (only "
-						+ combination.toLowerCase(java.util.Locale.ROOT) + " and :around)");
-			}
-			else if (":BEFORE".equals(qName) || ":AFTER".equals(qName) || ":AROUND".equals(qName)) {
-				qualifier = qName;
-				llIndex = 3;
-			}
-			else {
-				throw new UnsupportedOperationException(
-						LispNames.DEFMETHOD + " qualifier is not supported (only :before/:after/:around"
-								+ (combination == null ? "" : "/" + combination.toLowerCase(java.util.Locale.ROOT))
-								+ "): " + qName + " in " + cons.print());
-			}
+			// Any symbol there is a qualifier; whether the method combination recognizes
+			// it is judged where the generic is called (CLHS 7.6.5: SBCL 2.2.9 adds a
+			// method with an invalid qualifier and signals an invalid-method error when
+			// a call's applicable methods include it).
+			qualifier = plainTypeName(qSym);
+			llIndex = 3;
 		}
 		else if (combination != null) {
-			throw new UnsupportedOperationException(LispNames.DEFMETHOD + " " + nameSym.name()
-					+ ": a primary method under the " + combination + " method combination must carry "
-					+ combination.toLowerCase(java.util.Locale.ROOT) + " as its qualifier");
+			// A lambda list directly: no qualifier, which a short-form combination
+			// refuses at the call like any other invalid qualifier.
+			qualifier = "";
+			llIndex = 2;
 		}
 		if (parts.size() <= llIndex) {
 			throw new IllegalArgumentException(LispNames.DEFMETHOD + " expects a lambda list: " + cons.print());
@@ -34554,19 +34634,6 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether a {@code defmethod} form's body mentions {@code call-next-method} or
-	 * {@code next-method-p} anywhere -- a macro argument included, where only the
-	 * expansion can tell whether it calls it.
-	 * @param defmethod the form
-	 * @return true when the body names one of them
-	 */
-	public static boolean defmethodMentionsNextMethod(LispCons defmethod) {
-		List<LispVal> parts = defmethod.toList();
-		int lambdaList = defmethodLambdaListIndex(parts);
-		return lambdaList >= 0 && usesNextMethod(parts.subList(lambdaList + 1, parts.size()));
-	}
-
-	/**
 	 * The index of a {@code defmethod} form's lambda list (after the name and the
 	 * qualifiers), or -1 when it has none.
 	 * @param parts the form's elements
@@ -35197,7 +35264,7 @@ public final class LispMacroExpander {
 
 	/** Whether a dispatcher over the generic's table needs the method combination. */
 	private static boolean combines(ClosRegistry.GenericInfo generic) {
-		return generic.methodCombinationExpander() != null
+		return generic.methodCombinationExpander() != null || generic.methodCombination() != null
 				|| generic.methods().values().stream().anyMatch(m -> !m.isPrimary() || m.usesNext());
 	}
 
@@ -36136,6 +36203,10 @@ public final class LispMacroExpander {
 		if (generic.methodCombinationExpander() != null) {
 			return definedCombinationEffectiveMethod(generic, branchRep, params, closRegistry);
 		}
+		LispVal invalidQualifier = invalidQualifierMethod(generic, branchRep, params, closRegistry);
+		if (invalidQualifier != null) {
+			return invalidQualifier;
+		}
 		List<ClosRegistry.MethodInfo> arounds = applicableMethods(generic, branchRep, ":AROUND", closRegistry);
 		String combination = generic.methodCombination();
 		if (combination != null) {
@@ -36238,7 +36309,9 @@ public final class LispMacroExpander {
 		}
 		LispVal core;
 		if (primaries.isEmpty()) {
-			core = listToCons(List.of(new LispSymbol(LispNames.ERROR),
+			// No primary method applicable: the error is signalled before any :around
+			// method runs (CLHS 7.6.6.2; SBCL 2.2.9 signals no-primary-method-error).
+			return listToCons(List.of(new LispSymbol(LispNames.ERROR),
 					textDatum("No applicable primary method: " + generic.name())));
 		}
 		else {
@@ -36256,6 +36329,39 @@ public final class LispMacroExpander {
 		LispVal coreThunk = lambdaOf(params, core, variadic);
 		LispVal next = buildNextChain(arounds, 1, coreThunk, params, variadic);
 		return callWithNext(arounds.get(0).functionName(), next, params, variadic);
+	}
+
+	/**
+	 * The error form for a branch whose applicable methods include one the generic's
+	 * method combination does not recognize, or null when every applicable method's
+	 * qualifier is legal. The standard combination takes no qualifier, {@code :before},
+	 * {@code :after} and {@code :around}; a short form takes its own name and
+	 * {@code :around} (CLHS 7.6.4). A method with an invalid qualifier is registered
+	 * where its form runs, and a call that would use it signals (SBCL 2.2.9).
+	 */
+	private static @Nullable LispVal invalidQualifierMethod(ClosRegistry.GenericInfo generic,
+			ClosRegistry.@Nullable MethodInfo branchRep, List<LispVal> params, ClosRegistry closRegistry) {
+		String combination = generic.methodCombination();
+		for (ClosRegistry.MethodInfo m : generic.methods().values()) {
+			if (!appliesToBranch(m, branchRep, closRegistry)) {
+				continue;
+			}
+			String q = m.qualifier();
+			boolean valid;
+			if (combination != null) {
+				valid = q.equals(combination) || ":AROUND".equals(q);
+			}
+			else {
+				valid = q.isEmpty() || ":BEFORE".equals(q) || ":AFTER".equals(q) || ":AROUND".equals(q);
+			}
+			if (!valid) {
+				return listToCons(List.of(new LispSymbol(LispNames.ERROR),
+						textDatum("The method " + generic.name() + " with qualifier " + (q.isEmpty() ? "NIL" : q)
+								+ " has an invalid qualifier for the "
+								+ (combination == null ? "STANDARD" : combination) + " method combination")));
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -39538,7 +39644,8 @@ public final class LispMacroExpander {
 		List<LispVal> runs = new java.util.ArrayList<>();
 		for (int i = start; i < out.size(); i++) {
 			if (isNamedForm(out.get(i), LispNames.ENSURE_CLASS_WITH_METACLASS)
-					|| isNamedForm(out.get(i), LispNames.SLOT_PROTOCOL_INHERIT_INITFUNCTIONS)) {
+					|| isNamedForm(out.get(i), LispNames.SLOT_PROTOCOL_INHERIT_INITFUNCTIONS)
+					|| isNamedForm(out.get(i), LispNames.PROGRAM_ERROR_INTERNAL)) {
 				runs.add(out.get(i));
 				out.set(i, LispNil.INSTANCE);
 			}

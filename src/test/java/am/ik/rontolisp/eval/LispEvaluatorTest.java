@@ -21854,8 +21854,12 @@ class LispEvaluatorTest {
 				(defmethod describe-chain ((x base)) (list :base (next-method-p)))
 				(defmethod describe-chain ((x mid)) (cons :mid (call-next-method)))
 				(defmethod describe-chain ((x leaf)) (cons :leaf (call-next-method)))
-				(describe-chain (make-instance 'leaf))
-				""").print()).isEqualTo("(:LEAF :MID :BASE NIL)");
+				(defgeneric describe-hidden (x))
+				(defmacro cnm-hidden () '(call-next-method))
+				(defmethod describe-hidden ((x integer)) (list :hidden (cnm-hidden)))
+				(defmethod describe-hidden ((x t)) :base)
+				(list (describe-chain (make-instance 'leaf)) (describe-hidden 1))
+				""").print()).isEqualTo("((:LEAF :MID :BASE NIL) (:HIDDEN :BASE))");
 	}
 
 	@Test
@@ -23149,6 +23153,33 @@ class LispEvaluatorTest {
 		assertThatThrownBy(() -> eval("(defclass a () ((x :allocation :dynamic)))"))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageContaining(":allocation expects :instance or :class");
+		// CLHS 7.5.1 and SBCL 2.2.9: a slot named twice, a single-occurrence slot option
+		// repeated and a default initarg named twice are a program-error (ANSI objects
+		// defclass.error.*); repeated :initarg/:reader stay legal.
+		assertThatThrownBy(() -> eval("(defclass a () (x y x))")).isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("Multiple slots named X")
+			.extracting(ex -> ((LispEvalException) ex).conditionClassName())
+			.isEqualTo(ClosRegistry.PROGRAM_ERROR_CLASS_NAME);
+		assertThatThrownBy(() -> eval("(defclass a () ((x :initform 1 :initform 2)))"))
+			.isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("Duplicate slot option :INITFORM for slot X")
+			.extracting(ex -> ((LispEvalException) ex).conditionClassName())
+			.isEqualTo(ClosRegistry.PROGRAM_ERROR_CLASS_NAME);
+		assertThatThrownBy(() -> eval("(defclass a () ((x :allocation :class :allocation :instance)))"))
+			.isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("Duplicate slot option :ALLOCATION for slot X");
+		assertThatThrownBy(() -> eval("(defclass a () ((x :initarg :a)) (:default-initargs :a 1 :a 2))"))
+			.isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("Duplicate initialization argument name :A");
+		assertThatThrownBy(() -> eval("(defclass a () () (:frobnicate 1))")).isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("option is not supported")
+			.extracting(ex -> ((LispEvalException) ex).conditionClassName())
+			.isEqualTo(ClosRegistry.PROGRAM_ERROR_CLASS_NAME);
+		assertThat(evalMulti("""
+				(defclass ok-dups () ((s :initarg :a :initarg :b :reader ok-dups-r :reader ok-dups-s)))
+				(defclass ok-sub (ok-dups) ((s :initform 5)))
+				(slot-value (make-instance 'ok-sub :a 7) 's)
+				""").print()).isEqualTo("7");
 	}
 
 	@Test
@@ -26531,7 +26562,8 @@ class LispEvaluatorTest {
 	@Test
 	void evalShortFormMethodCombinationWrapsInAround() {
 		// :around is the one other legal qualifier: its call-next-method reaches the
-		// COMBINED form, not the most specific primary.
+		// COMBINED form, not the most specific primary. With no applicable primary the
+		// error is signalled before the :around method runs (CLHS 7.6.6.2; SBCL 2.2.9).
 		assertThat(evalMulti("""
 				(defvar *mc-log* nil)
 				(defclass mc-base () ())
@@ -26539,19 +26571,38 @@ class LispEvaluatorTest {
 				(defmethod mc-trace progn ((x mc-base)) (push :inner *mc-log*))
 				(defmethod mc-trace :around ((x mc-base))
 				  (push :in *mc-log*) (call-next-method) (push :out *mc-log*))
+				(defgeneric mc-around-only (x) (:method-combination progn))
+				(defmethod mc-around-only :around ((x mc-base)) (push :around *mc-log*) :around)
 				(mc-trace (make-instance 'mc-base))
-				(reverse *mc-log*)
-				""").print()).isEqualTo("(:IN :INNER :OUT)");
+				(list (reverse *mc-log*)
+				      (handler-case (mc-around-only 1) (error () :no-primary))
+				      *mc-log*)
+				""").print()).isEqualTo("((:IN :INNER :OUT) :NO-PRIMARY (:OUT :INNER :IN))");
 	}
 
 	@Test
-	void evalShortFormMethodCombinationRejectsBeforeAndAfter() {
-		// CLHS: only the combination name and :around are legal qualifiers there.
-		assertThatThrownBy(() -> evalMulti("""
+	void evalShortFormMethodCombinationJudgesQualifiersAtCall() {
+		// CLHS 7.6.4/7.6.5: only the combination name and :around are legal qualifiers
+		// under a short form, and the standard combination takes none/:before/:after/
+		// :around. SBCL 2.2.9 accepts the method where it is defined and signals an error
+		// when a call's applicable methods include it (ANSI objects
+		// defgeneric-method-combination.*.10-.12); an inapplicable one is ignored.
+		assertThat(evalMulti("""
 				(defclass mc-base () ())
 				(defgeneric mc-trace (x) (:method-combination progn))
-				(defmethod mc-trace :before ((x mc-base)) nil)
-				""")).hasMessageContaining("not allowed under the PROGN method combination");
+				(defgeneric mc-std (x))
+				(defgeneric mc-bad (x))
+				(defmethod mc-bad nonsense ((x integer)) :bad)
+				(defmethod mc-bad ((x t)) :base)
+				(list
+				 (handler-case (progn (defmethod mc-trace :before ((x mc-base)) nil) :added)
+				   (error () :define-error))
+				 (handler-case (mc-trace (make-instance 'mc-base)) (error () :call-error))
+				 (handler-case (progn (defmethod mc-std nonsense ((x t)) :bad) :added)
+				   (error () :define-error))
+				 (handler-case (mc-std 1) (error () :call-error))
+				 (mc-bad "s"))
+				""").print()).isEqualTo("(:ADDED :CALL-ERROR :ADDED :CALL-ERROR :BASE)");
 	}
 
 	@Test

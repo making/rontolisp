@@ -3,7 +3,7 @@ name: Size report
 # Re-measure every artifact size-report/ tracks and commit the result, so the
 # numbers age with the compiler instead of with whoever last edited a README.
 #
-# Daily rather than per-push: the run compiles ~20 modules, ql:quickloads
+# Daily rather than per-push: the run compiles ~50 modules, ql:quickloads
 # clack / lack / tiny-routes / ningle and builds the Spring Boot example's Worker
 # with Maven, which is minutes, so a size that moved is worth seeing as one daily
 # diff rather than as noise on every commit. A day whose numbers did not move

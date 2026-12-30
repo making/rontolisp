@@ -288,6 +288,207 @@ final class WasmFixedDecimalRuntimeBuilder {
 		return body.toByteArray();
 	}
 
+	// The locals of _shortest_dec: two f64, one i64, four i32.
+	private static final int S_X = 2, S_Y = 3, S_M = 4, S_Z = 5, S_K = 6, S_END = 7, S_POS = 8;
+
+	/** More characters than the integer digits, the sign and the point of any double. */
+	private static final int SHORTEST_ROOM = 400;
+
+	/**
+	 * Builds the {@code _shortest_dec} body, the {@code %shortest-decimal} primitive: the
+	 * steps of {@link FixedDecimal#shortest} over the digits {@code _f64_dec} gives,
+	 * written from the last character to the first. The names of what has no digits are
+	 * constants of the body, so no other module's data moves by them.
+	 * @return the function body (signature {@code (eqref, i32) -> eqref})
+	 */
+	static byte[] buildShortest() {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(3); // three local groups
+		w.write(2);
+		w.write(Type.F64);
+		w.write(1);
+		w.write(Type.I64);
+		w.write(4);
+		w.write(Type.I32);
+
+		// x = the double, y = x - x: a zero, or a NaN where x has no digits
+		get(w, P_VALUE);
+		WasmEmitHelper.castFloatGetF64(w);
+		set(w, S_X);
+		get(w, S_X);
+		get(w, S_X);
+		w.write(Instruction.F64_SUB);
+		set(w, S_Y);
+		// pos = end = the closing quote's place, in the heap scratch
+		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
+		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		get(w, P_PLACES);
+		w.write(Instruction.I32_ADD);
+		// subtracted below zero: a constant no string's address can be
+		i32(w, -SHORTEST_ROOM);
+		w.write(Instruction.I32_SUB);
+		set(w, S_END);
+		get(w, S_END);
+		set(w, S_POS);
+		WasmEmitHelper.emitGrowHeapTo(w, () -> {
+			get(w, S_END);
+			i32(w, Long.BYTES);
+			w.write(Instruction.I32_ADD);
+		});
+		get(w, S_END);
+		i32(w, '"');
+		w.write(Instruction.I32_STORE8, 0x00, 0x00);
+		get(w, S_Y);
+		get(w, S_Y);
+		w.write(Instruction.F64_NE);
+		w.write(Instruction.IF, 0x40);
+		// "NaN" and the quote behind it, or "Infinity" in front of the one there is
+		get(w, S_POS);
+		i32(w, "NaN".length());
+		i32(w, "Infinity".length());
+		notANumber(w);
+		w.write(Instruction.SELECT);
+		w.write(Instruction.I32_SUB);
+		set(w, S_POS);
+		get(w, S_POS);
+		i64(w, characters("NaN\""));
+		i64(w, characters("Infinity"));
+		notANumber(w);
+		w.write(Instruction.SELECT);
+		w.write(Instruction.I64_STORE, 0x00, 0x00);
+		w.write(Instruction.ELSE);
+		// (m, z) = _f64_dec(|x|), a zero's both zero; z += places
+		get(w, S_X);
+		get(w, S_Y);
+		w.write(Instruction.F64_NE);
+		w.write(Instruction.IF, 0x40);
+		get(w, S_X);
+		w.write(Instruction.F64_ABS);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_F64_DEC);
+		set(w, S_Z);
+		set(w, S_M);
+		w.write(Instruction.END);
+		get(w, S_Z);
+		get(w, P_PLACES);
+		w.write(Instruction.I32_ADD);
+		set(w, S_Z);
+		// The digits past the places go one by one, a half added in front of the last:
+		// while (z < 0) { m = (m + (z == -1 ? 5 : 0)) / 10; z++ }
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.LOOP, 0x40);
+		get(w, S_Z);
+		i32(w, 0);
+		w.write(Instruction.I32_GE_S);
+		w.write(Instruction.BR_IF, 1);
+		get(w, S_M);
+		i64(w, 5);
+		i64(w, 0);
+		get(w, S_Z);
+		i32(w, -1);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.SELECT);
+		w.write(Instruction.I64_ADD);
+		i64(w, 10);
+		w.write(Instruction.I64_DIV_U);
+		set(w, S_M);
+		bump(w, S_Z, 1);
+		w.write(Instruction.BR, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		// do { put('0' + (k < z ? 0 : (m, m /= 10) % 10)); if (++k == places) put('.') }
+		// while (m != 0 || k <= places)
+		w.write(Instruction.LOOP, 0x40);
+		put(w, () -> {
+			get(w, S_K);
+			get(w, S_Z);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.IF, Type.I32.code());
+			i32(w, '0');
+			w.write(Instruction.ELSE);
+			get(w, S_M);
+			i64(w, 10);
+			w.write(Instruction.I64_REM_U);
+			w.write(Instruction.I32_WRAP_I64);
+			i32(w, '0');
+			w.write(Instruction.I32_ADD);
+			get(w, S_M);
+			i64(w, 10);
+			w.write(Instruction.I64_DIV_U);
+			set(w, S_M);
+			w.write(Instruction.END);
+		});
+		bump(w, S_K, 1);
+		get(w, S_K);
+		get(w, P_PLACES);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.IF, 0x40);
+		put(w, () -> i32(w, '.'));
+		w.write(Instruction.END);
+		get(w, S_K);
+		get(w, P_PLACES);
+		w.write(Instruction.I32_LE_S);
+		get(w, S_M);
+		i64(w, 0);
+		w.write(Instruction.I64_NE);
+		w.write(Instruction.I32_OR);
+		w.write(Instruction.BR_IF, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		// the sign of whatever is a number, a zero's too
+		get(w, S_X);
+		w.write(Instruction.I64_REINTERPRET_F64);
+		i64(w, 0);
+		w.write(Instruction.I64_LT_S);
+		get(w, S_X);
+		get(w, S_X);
+		w.write(Instruction.F64_EQ);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.IF, 0x40);
+		put(w, () -> i32(w, '-'));
+		w.write(Instruction.END);
+		put(w, () -> i32(w, '"'));
+		get(w, S_POS);
+		get(w, S_END);
+		get(w, S_POS);
+		w.write(Instruction.I32_SUB);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		WasmEmitHelper.emitStrFreshCall(w);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	// mem[--pos] = the character pushed
+	private static void put(WasmWriter w, Runnable character) {
+		bump(w, S_POS, -1);
+		get(w, S_POS);
+		character.run();
+		w.write(Instruction.I32_STORE8, 0x00, 0x00);
+	}
+
+	// Pushes 1 where x is a NaN, else 0.
+	private static void notANumber(WasmWriter w) {
+		get(w, S_X);
+		get(w, S_X);
+		w.write(Instruction.F64_NE);
+	}
+
+	// Up to eight characters as the i64 a store writes them with.
+	private static long characters(String text) {
+		long bytes = 0;
+		for (int i = text.length() - 1; i >= 0; i--) {
+			bytes = bytes << Byte.SIZE | text.charAt(i);
+		}
+		return bytes;
+	}
+
+	private static void i64(WasmWriter w, long value) {
+		w.write(Instruction.I64_CONST);
+		w.writeSignedLeb128(value);
+	}
+
 	// Pushes 1 once the digit loop is past the z trailing zeros (k >= z), else 0.
 	private static void pastZeros(WasmWriter w) {
 		get(w, L_K);

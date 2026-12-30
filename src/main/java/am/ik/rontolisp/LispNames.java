@@ -4696,6 +4696,14 @@ public final class LispNames {
 	public static final String FIXED_DECIMAL = "%FIXED-DECIMAL";
 
 	/**
+	 * The {@code %shortest-decimal} internal helper: a double as a decimal string of a
+	 * given number of places, {@code (%shortest-decimal value places)}, out of its
+	 * shortest digits rounded half up -- the rule of a {@code printf} whose digits are
+	 * the ones the number prints as ({@code compiler/FixedDecimal.shortest}).
+	 */
+	public static final String SHORTEST_DECIMAL = "%SHORTEST-DECIMAL";
+
+	/**
 	 * The {@code %seq-string} internal helper: one character sequence (a string, a cons
 	 * list, a vector, or nil -- the empty list) as a string. It is what makes the
 	 * {@code concatenate 'string} family take any sequence argument without planting a

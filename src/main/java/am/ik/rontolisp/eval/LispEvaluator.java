@@ -11724,18 +11724,17 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The defmethod form with its body's user macros and global symbol macros expanded
-	 * when the body names {@code call-next-method} or {@code next-method-p}: the method's
-	 * expansion binds them by rewriting their calls, and a macro can build such a call --
-	 * contextl's figure-editor hands its {@code call-and-update} macro
-	 * {@code call-next-method} by name, and {@code with-inactive-layers} puts the call in
-	 * a closure -- or an assignment to a parameter, whose value the call then keeps. The
-	 * compile paths expand both before a method is registered.
+	 * The defmethod form with its body's user macros and global symbol macros expanded:
+	 * the method's expansion binds {@code call-next-method} and {@code next-method-p} by
+	 * rewriting their calls, and a macro can build such a call -- contextl's
+	 * figure-editor hands its {@code call-and-update} macro {@code call-next-method} by
+	 * name, and {@code with-inactive-layers} puts the call in a closure -- or an
+	 * assignment to a parameter, whose value the call then keeps. The body is expanded
+	 * whether or not it names them, as the compile paths do before a method is
+	 * registered: a macro-hidden call is invisible until its macro expands (ANSI objects
+	 * call-next-method).
 	 */
 	private LispCons withNextMethodMacrosExpanded(LispCons defmethod) {
-		if (!LispMacroExpander.defmethodMentionsNextMethod(defmethod)) {
-			return defmethod;
-		}
 		List<LispVal> parts = defmethod.toList();
 		int lambdaList = LispMacroExpander.defmethodLambdaListIndex(parts);
 		List<LispVal> expanded = new java.util.ArrayList<>(parts.subList(0, lambdaList + 1));

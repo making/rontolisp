@@ -3463,6 +3463,16 @@ class NoGcWasmCompilerTest {
 				""");
 		assertThat(viaForwarder).isEqualTo(direct);
 		assertThat(marshalsAStringHeader(viaForwarder)).isFalse();
+		// A parameter the helper does not hand on, a method's receiver, is read by
+		// nobody:
+		// neither it nor the global that held it is left.
+		assertThat(compile("""
+				(rontolisp:wasm-import 'emit :from "host" :as "emit" :params '(:string :string) :returns :void)
+				(defvar *page* 1)
+				(defun say (page element-id text) (emit element-id text))
+				(defun go (n) (say *page* "id" "one") (say *page* "id" "two") n)
+				(rontolisp:wasm-export 'go :params '(:int) :returns :int)
+				""")).isEqualTo(direct);
 	}
 
 	@Test

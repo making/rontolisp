@@ -71,9 +71,9 @@ import org.jspecify.annotations.Nullable;
  * EVERY registered layout is baked, not just the ones the program references, because the
  * tags a program uses only become known during Pass 2 (a {@code make-instance} or an
  * {@code error} deep inside a function body expands then), which is after the addresses
- * have to exist. The cost is the ~21 seeded condition layouts plus their names; the JVM
- * backend can afford to intern on demand only because its layout constants are minted
- * while bodies are compiled.
+ * have to exist. The shake takes the ones no body names; without it the cost is the ~21
+ * seeded condition layouts plus their names. The JVM backend can afford to intern on
+ * demand only because its layout constants are minted while bodies are compiled.
  */
 final class WasmInstanceLayouts {
 
@@ -247,11 +247,20 @@ final class WasmInstanceLayouts {
 			// (LispLayout.printNameOfTag), so it is interned as a VIEW into the tag's own
 			// bytes instead of a second copy -- checked against the layout rather than
 			// assumed, since the record carries the two strings independently.
-			StringEntry tag = stringTable.addString(layout.tag());
+			StringEntry tag = stringTable.addLayoutText(layout.tag());
 			StringEntry name = layout.printName().equals(LispLayout.printNameOfTag(layout.tag()))
 					? stringTable.addTailOf(layout.tag(), layout.tag().length() - layout.printName().length())
-					: stringTable.addString(layout.printName());
-			return new Interned(layout, tag, name, layout.slotNames().stream().map(stringTable::addString).toList());
+					: stringTable.addLayoutText(layout.printName());
+			return new Interned(layout, tag, name,
+					layout.slotNames().stream().map(stringTable::addLayoutText).toList());
+		}
+
+		/** The texts the record names. */
+		List<StringEntry> texts() {
+			List<StringEntry> texts = new ArrayList<>(this.slots);
+			texts.add(this.tag);
+			texts.add(this.name);
+			return texts;
 		}
 
 		byte[] record(Format format) {
@@ -323,13 +332,17 @@ final class WasmInstanceLayouts {
 			// reserved first and written once the offsets exist: the records take the
 			// lowest addresses, where the i32.const %obj-new bakes is shortest, and lie
 			// side by side, which compresses better than each after its own texts.
+			int from = stringTable.nextOffset();
 			int at = stringTable
 				.reserveBlob(shipped.stream().mapToInt(layout -> Format.PACKED.size(layout.slotNames().size())).sum());
 			for (LispLayout layout : shipped) {
-				byte[] record = Interned.of(layout, stringTable).record(Format.PACKED);
+				Interned texts = Interned.of(layout, stringTable);
+				byte[] record = texts.record(Format.PACKED);
 				stringTable.patch(at, record);
+				stringTable.addLayoutRecord(from, at, at + record.length, texts.texts());
 				addresses.put(layout.tag(), at);
 				at += record.length;
+				from = at;
 			}
 			format = Format.PACKED;
 		}
@@ -337,8 +350,11 @@ final class WasmInstanceLayouts {
 			for (LispLayout layout : shipped) {
 				// Every string is interned BEFORE a record is serialized: the record
 				// holds their offsets.
-				addresses.put(layout.tag(),
-						stringTable.appendBlob(Interned.of(layout, stringTable).record(Format.WIDE)));
+				Interned texts = Interned.of(layout, stringTable);
+				int from = stringTable.nextOffset();
+				int at = stringTable.appendBlob(texts.record(Format.WIDE));
+				stringTable.addLayoutRecord(from, at, stringTable.nextOffset(), texts.texts());
+				addresses.put(layout.tag(), at);
 			}
 			format = Format.WIDE;
 		}

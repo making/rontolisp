@@ -121,13 +121,13 @@ final class WasmSchubfachRuntimeBuilder {
 	 */
 	static byte[] buildGBody(int umulhiIdx, int blobBase) {
 		int sparseBase = blobBase + SchubfachTables.SPARSE_OFF;
-		int pow5Base = blobBase + SchubfachTables.POW5_OFF;
 		int corrBase = blobBase + SchubfachTables.CORR_OFF;
 		Asm a = new Asm();
 		a.locals(new int[] { 3, Type.I32.code() }, new int[] { 10, Type.I64.code() });
 		// i32: 1=idx 2=m/j 3=addr ; i64: 4=gsLo 5=gsHi 6=p5 7=lo 8=mid 9=hi 10=t/shift
 		// 11=gLo 12=gHi 13=d
-		a.get(0).i32(-SchubfachTables.K_MIN).op(Instruction.I32_ADD).set(1);
+		// a constant of a body that no string's address can be: subtracted, below zero
+		a.get(0).i32(SchubfachTables.K_MIN).op(Instruction.I32_SUB).set(1);
 		a.get(1)
 			.i32(SchubfachTables.PERIOD - 1)
 			.op(Instruction.I32_ADD)
@@ -139,7 +139,16 @@ final class WasmSchubfachRuntimeBuilder {
 		a.get(3).load64(8).set(5);
 		// j = m*PERIOD - idx
 		a.get(2).i32(SchubfachTables.PERIOD).op(Instruction.I32_MUL).get(1).op(Instruction.I32_SUB).set(2);
-		a.get(2).i32(8).op(Instruction.I32_MUL).i32(pow5Base).op(Instruction.I32_ADD).load64(0).set(6);
+		// p5 = 5^j, multiplied up: a table of the 28 is 224 bytes
+		a.i64(1).set(6);
+		a.blockVoid();
+		a.loopVoid();
+		a.get(2).op(Instruction.I32_EQZ).brIf(1);
+		a.get(6).i64(5).op(Instruction.I64_MUL).set(6);
+		a.get(2).i32(1).op(Instruction.I32_SUB).set(2);
+		a.br(0);
+		a.end();
+		a.end();
 		// lo = gsLo * p5 ; mid0 = umulhi(gsLo, p5) ; t = gsHi * p5 ; hi = umulhi(gsHi,
 		// p5)
 		a.get(4).get(6).op(Instruction.I64_MUL).set(7);
@@ -209,17 +218,12 @@ final class WasmSchubfachRuntimeBuilder {
 		a.blockVoid(); // $strip
 		a.get(0).op(Instruction.I64_REINTERPRET_F64).set(13);
 		a.get(13).i64((1L << 52) - 1).op(Instruction.I64_AND).set(1);
-		a.get(13)
-			.i64(52)
-			.op(Instruction.I64_SHR_U)
-			.op(Instruction.I32_WRAP_I64)
-			.i32(0x7FF)
-			.op(Instruction.I32_AND)
-			.set(14);
+		a.get(13).i64(52).op(Instruction.I64_SHR_U).op(Instruction.I32_WRAP_I64).set(14);
 		a.get(14).ifVoid();
 		{
-			// normal: mq = 1075 - bq, c = 2^52 | t
-			a.i32(1075).get(14).op(Instruction.I32_SUB).set(20);
+			// normal: q = bq - 1075, mq = -q, c = 2^52 | t
+			a.get(14).i32(-1075).op(Instruction.I32_ADD).set(15);
+			a.i32(0).get(15).op(Instruction.I32_SUB).set(20);
 			a.i64(1L << 52).get(1).op(Instruction.I64_OR).set(2);
 			a.get(20)
 				.i32(0)
@@ -243,7 +247,6 @@ final class WasmSchubfachRuntimeBuilder {
 				a.end();
 			}
 			a.end();
-			a.i32(0).get(20).op(Instruction.I32_SUB).set(15);
 		}
 		a.elseOp();
 		{
@@ -277,10 +280,11 @@ final class WasmSchubfachRuntimeBuilder {
 		a.blockVoid(); // $strip
 		a.get(0).op(Instruction.I32_REINTERPRET_F32).set(20); // bits (i32) in 20
 		a.get(20).i32((1 << 23) - 1).op(Instruction.I32_AND).op(Instruction.I64_EXTEND_U_I32).set(1);
-		a.get(20).i32(23).op(Instruction.I32_SHR_U).i32(0xFF).op(Instruction.I32_AND).set(14);
+		a.get(20).i32(23).op(Instruction.I32_SHR_U).set(14);
 		a.get(14).ifVoid();
 		{
-			a.i32(150).get(14).op(Instruction.I32_SUB).set(20);
+			a.get(14).i32(-150).op(Instruction.I32_ADD).set(15);
+			a.i32(0).get(15).op(Instruction.I32_SUB).set(20);
 			a.i64(1 << 23).get(1).op(Instruction.I64_OR).set(2);
 			a.get(20)
 				.i32(0)
@@ -303,7 +307,6 @@ final class WasmSchubfachRuntimeBuilder {
 				a.end();
 			}
 			a.end();
-			a.i32(0).get(20).op(Instruction.I32_SUB).set(15);
 		}
 		a.elseOp();
 		{

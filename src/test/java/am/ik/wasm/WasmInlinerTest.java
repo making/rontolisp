@@ -901,7 +901,7 @@ class WasmInlinerTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = { false, true })
-	void aTrailingTailCallInAMovedBodyNeedsABlockOnlyOverAnotherValue(boolean over) {
+	void aTrailingExitInAMovedBodyNeedsABlockOnlyOverAnotherValue(boolean over) {
 		// A forwarder, as the emitter spells one: `local.get 0; return_call 2; end`. The
 		// tail call is the body's last instruction, so as a plain call it falls off the
 		// end exactly as the tail call left -- no wrapping block, no branch, and the
@@ -933,6 +933,18 @@ class WasmInlinerTest {
 				decode(inlined, 1).code().stream().filter(in -> in.op == Instruction.CALL).findFirst().orElseThrow().a)
 			.isEqualTo(2L);
 		assertThat(definedFunctions(WasmTreeShaker.shake(inlined))).isEqualTo(2);
+		// A `return` in its place leaves the same way.
+		byte[] returning = body(0, w -> {
+			if (over) {
+				constant(w, 9);
+			}
+			op(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.RETURN);
+		});
+		byte[] returned = inlineAndValidate(module(new int[] { 1, 2 }, List.of(returning, caller), Map.of("g", 1)));
+		assertThat(opcodes(returned, 1))
+			.isEqualTo(over ? List.of(Instruction.BLOCK, Instruction.I32_CONST, Instruction.I32_CONST, Instruction.BR,
+					Instruction.END, Instruction.END) : List.of(Instruction.I32_CONST, Instruction.END));
 	}
 
 }
