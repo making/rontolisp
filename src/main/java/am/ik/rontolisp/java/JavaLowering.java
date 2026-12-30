@@ -7258,8 +7258,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public boolean walksFormats() {
-		return asked("walksFormats", () -> this.classes.formats);
+	public boolean walksFormats(List<Typed> arguments) {
+		return formats(JavaEmitter.Formatted.ANY)
+				&& arguments.stream().allMatch(argument -> kinds(argument.type()).stream().allMatch(this::formats));
 	}
 
 	@Override

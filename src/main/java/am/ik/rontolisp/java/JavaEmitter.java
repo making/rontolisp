@@ -94,10 +94,11 @@ interface JavaEmitter {
 		@Nullable List<Typed> spread(Typed array);
 
 		/**
-		 * Whether the run time walks a control of the program's anyway: one that is no
-		 * constant, or names a conversion only the walk writes.
+		 * Whether the run time walks a control of the program's anyway -- one that is no
+		 * constant, or names a conversion only the walk writes -- over arguments of every
+		 * kind these are of.
 		 */
-		boolean walksFormats();
+		boolean walksFormats(List<Typed> arguments);
 
 		/**
 		 * Whether the program can have a thread beside the one it starts on, which can

@@ -6735,8 +6735,10 @@ to the walk whole.
   (`held`), a mutable object's text after the last argument.
 - `String.format` answers a string of its own (`==` a literal is false, as on a JDK): a lone piece
   that is another's text is copied, a number's is not.
-- **More than four parts go to the walk where the program holds it anyway** (`walksFormats()`, and
-  every conversion of the control one the walk has there): spring-di at `size`, 1,028,651 B
+- **More than four parts go to the walk where the program holds it anyway, for arguments of
+  those kinds** (`walksFormats(arguments)`, and every conversion of the control one the walk has
+  there; a `%.2f` and a `%s` in five parts beside a computed control given an `int` brought the
+  walk a double's half, 33,532 B at `size`, in pieces 22,995): spring-di at `size`, 1,028,651 B
   before any of this, is 1,028,951 with pieces for every control, and with the walk wherever it
   is held 1,028,590, from four parts on 1,028,547, from five on 1,028,516.
 - Measured (raw / gzip -9): `printf("pi = %.15f%n", x)` in size-report's Java `pi_approx` 52,411 /

@@ -98,7 +98,8 @@ final class JavaFormatPieces {
 		if (arguments == null || parts == null) {
 			return null;
 		}
-		if (parts.size() > FEW && lowering.walksFormats() && parts.stream().allMatch(part -> walked(lowering, part))) {
+		if (parts.size() > FEW && lowering.walksFormats(arguments)
+				&& parts.stream().allMatch(part -> walked(lowering, part))) {
 			return null;
 		}
 		// the argument each conversion takes, by the rules of an index and of <
