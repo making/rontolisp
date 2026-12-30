@@ -14681,11 +14681,50 @@ cases:
       ;; function caller is (funcall #'definer ...)).
       (print (list (multiple-value-list (funcall #'clos-mc-two (make-instance 'clos-mc-dog)))
                    (multiple-value-list (apply #'clos-mc-two (list (make-instance 'clos-mc-dog))))))
+      ;; A macro that hides call-next-method is expanded before the method's body is
+      ;; rewritten, as on the compile paths (ANSI objects call-next-method).
+      (defmacro clos-mc-hidden () '(call-next-method))
+      (defgeneric clos-mc-hidden-g (x))
+      (defmethod clos-mc-hidden-g ((x integer)) (list :hidden (clos-mc-hidden)))
+      (defmethod clos-mc-hidden-g ((x t)) :base)
+      (print (clos-mc-hidden-g 1))
+      ;; A qualifier the method combination does not recognize is judged where the
+      ;; generic is called, and an inapplicable such method is ignored (SBCL 2.2.9;
+      ;; ANSI objects defgeneric-method-combination.*.10-.12).
+      (defgeneric clos-mc-bad-short (x) (:method-combination progn))
+      (print (list (handler-case (progn (defmethod clos-mc-bad-short ((x t)) :bad) :added)
+                     (error () :define-error))
+                   (handler-case (clos-mc-bad-short 1) (error () :call-error))))
+      (defclass clos-mc-c1 () ())
+      (defclass clos-mc-c3 () ())
+      (defgeneric clos-mc-bad-std (x))
+      (defmethod clos-mc-bad-std nonsense ((x clos-mc-c3)) :bad)
+      (defmethod clos-mc-bad-std ((x clos-mc-c1)) :one)
+      (print (list (handler-case (clos-mc-bad-std (make-instance 'clos-mc-c1)) (error () :call-error))
+                   (handler-case (clos-mc-bad-std (make-instance 'clos-mc-c3)) (error () :call-error))))
+      ;; No applicable primary method: the error comes before any :around method runs.
+      (defgeneric clos-mc-around-only (x) (:method-combination and))
+      (defmethod clos-mc-around-only :around ((x t)) :around-ran)
+      (print (handler-case (clos-mc-around-only 1) (error () :no-primary)))
+      ;; Duplicate slot names, slot options and default initargs are a program-error
+      ;; (CLHS 7.5.1; ANSI objects defclass.error.*).
+      (print (handler-case (eval '(defclass clos-dup-bad () (a b a))) (program-error () :program-error)))
+      (print (handler-case (eval '(defclass clos-dup-bad2 () ((s :initform 1 :initform 2))))
+               (program-error () :program-error)))
+      (print (handler-case (eval '(defclass clos-dup-bad3 () ((s :initarg :a)) (:default-initargs :a 1 :a 2)))
+               (program-error () :program-error)))
     expected: |
       (:AROUND :DONE T)
       (:BEFORE-DOG :BEFORE-ANIMAL :PRIMARY-DOG :PRIMARY-ANIMAL :AFTER-ANIMAL :AFTER-DOG)
       ((1 2) :AFTER-TWO)
       ((1 2) (1 2))
+      (:HIDDEN :BASE)
+      (:ADDED :CALL-ERROR)
+      (:ONE :CALL-ERROR)
+      :NO-PRIMARY
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
+      :PROGRAM-ERROR
   - name: pathname-family-and-broadcast-streams
     source: |
       ;; The pathname DECOMPOSITION rule: the LAST dot separates the type, and a
@@ -45136,7 +45175,7 @@ standalone:
       (print (eval '(eval (read-from-string *er-form*))))
       (let ((er-text "(list (subtypep 'integer 'number) (format nil \"~a\" 1))"))
         (print (funcall (intern "EVAL") (read-from-string er-text))))
-    expected: |
+    stdout: |
       T
       (T 1.0 2.0)
       (T "1")

@@ -59,7 +59,7 @@ An optional `:before`, `:after`, or `:around` **qualifier** before the lambda li
 - then the most specific applicable primary (unqualified) method runs — its value is the result;
 - then every `:after` method runs for effect, **least** specific first.
 
-Under a short-form [`:method-combination`](defgeneric.md) the qualifier set is different: a primary method carries the COMBINATION NAME instead (`(defmethod total + ((x account)) ...)`), `:around` still wraps, and `:before`/`:after` are rejected.
+Under a short-form [`:method-combination`](defgeneric.md) the qualifier set is different: a primary method carries the COMBINATION NAME instead (`(defmethod total + ((x account)) ...)`) and `:around` still wraps. A qualifier the generic's method combination does not recognize — `:before`/`:after` there, a short-form primary without the combination name, or any unknown qualifier under the standard combination — is accepted where the method is defined and signals an error when a call's applicable methods include it (an inapplicable one is ignored); a call with no applicable primary method signals an error before any `:around` method runs.
 
 Inside a primary or `:around` method, `(call-next-method)` invokes the next less specific method (passing the arguments the method was called with, whatever its parameters have been assigned or rebound to since, or new ones if given as `(call-next-method arg...)`), and `(next-method-p)` returns whether such a method exists. `#'call-next-method` and `#'next-method-p` are function values. Calling `call-next-method` with no next method signals an error.
 

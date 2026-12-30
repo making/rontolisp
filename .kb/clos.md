@@ -520,8 +520,10 @@ Three congruence rules:
   changes none is the defun it was. `ChangedVariables` decides, one scan on every path. It expands
   nothing (a temporary an analysis numbers renames the output) and misses nothing: an operator it
   does not list that is no function changes every name in its form. It reads the program's macros
-  expanded, so the interpreter expands the body first (`withNextMethodMacrosExpanded`, inline
-  `(:method ...)` clauses and global symbol macros included). Deviation: SBCL 2.2.9 passes a SPECIAL
+  expanded, so the interpreter expands the body first at every `defmethod` definition
+  (`withNextMethodMacrosExpanded`, inline `(:method ...)` clauses and global symbol macros
+  included) -- unconditionally: a macro-hidden `(call-next-method)` is invisible to the textual
+  `usesNextMethod` check otherwise (ANSI objects `call-next-method`). Deviation: SBCL 2.2.9 passes a SPECIAL
   parameter's current value; here the method's own assignment or binding does not reach the call,
   a callee's does. Pins: ci-spec `clos-call-next-method-optional-and-meet-branch` (SBCL agrees),
   `LispMacroExpanderTest.aBareNextMethodCallReadsACopyOfOnlyAParameterTheMethodMayChange`.
@@ -711,6 +713,14 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   of the program, so it stays out of the shared corpus).
 
 ## Slot shadowing, `:default-initargs`, `with-slots`/`with-accessors`, slot options
+- **Duplicate checks are one place, `expandDefclass`'s `defclassFormProblem`**: a slot named twice,
+  a single-occurrence slot option (`:initform`/`:type`/`:documentation`/`:allocation`) repeated, a
+  default initarg named twice, a non-keyword slot option, a second `:documentation` class option or
+  an unknown class option without `:metaclass` returns `(%program-error "DEFCLASS ...")` as the
+  definition's only form -- nothing is registered (CLHS 7.5.1, SBCL 2.2.9; ANSI objects
+  `defclass.error.*`). Repeated `:initarg`/`:reader`/`:accessor`/`:writer` stay legal. A hoisted
+  nested definition's `%PROGRAM-ERROR` moves into its marker's runs
+  (`placeClassDefinitionRuns`), so it signals where the form stands.
 - **A subclass may re-declare an inherited slot** (CLHS 7.5.3): STORAGE stays the inherited slot
   (descendants keep the baked index); initform overrides, initargs and readers are the union
   (`shadowSlot`).
@@ -893,11 +903,18 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
 NAME in `ClosRegistry.SHORT_FORM_COMBINATIONS`, or one `define-method-combination` defined; any
 other is REJECTED at `defgeneric` time. `registerDefgeneric` records the option BEFORE the inline
 `(:method ...)` clauses expand.
-- Legal qualifiers: the NAME and `:around`; `:before`/`:after` and an unqualified method are
-  REJECTED (CLHS). Short-form primaries have no `call-next-method` (CLHS); an `:around`'s next is
-  the combined form (`shortFormEffectiveMethod`).
-- No applicable method is the ordinary error, NOT an empty `(progn)`: an empty `(and)` answers `t`
-  and an empty `(+)` zero, hiding a missing method.
+- Legal qualifiers: the NAME and `:around`; short-form primaries have no `call-next-method`
+  (CLHS); an `:around`'s next is the combined form (`shortFormEffectiveMethod`). **A qualifier
+  the combination does not recognize is judged AT CALL, not at `defmethod`** (`invalidQualifierMethod`
+  in the dispatcher's branch): `:before`/`:after`/an unqualified method under a short form and any
+  unknown qualifier under either combination are accepted where defined; a call whose applicable
+  methods include one signals `error` (SBCL 2.2.9; ANSI objects
+  `defgeneric-method-combination.*.10-.13`), an inapplicable one is ignored. `combines()` includes
+  every short-form generic for this. Residual: SBCL also signals for an inapplicable invalid method
+  on a built-in TYPE specializer (`(fixnum)`); here applicability decides.
+- No applicable primary method is the ordinary error, NOT an empty `(progn)`: an empty `(and)`
+  answers `t` and an empty `(+)` zero, hiding a missing method. The error comes **before any
+  `:around` method runs** (CLHS 7.6.6.2; SBCL `no-primary-method-error`).
 
 ## MOP boundary — what is IN
 `find-class` AND `class-of` answer a memoized `standard-class` or `built-in-class` instance on all

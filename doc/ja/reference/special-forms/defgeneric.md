@@ -6,7 +6,7 @@
 
 ラムダリストは必須引数の後に `&optional`/`&rest`/`&key` を続けられ（ディスパッチャは末尾を選択されたメソッドへ転送します）、インラインの `(:method [qualifier] (param...) body...)` 節で `defgeneric` 内にメソッドを定義できます。`(:documentation "...")` は記録して無視され、`(declare ...)` も無視されます。`(:argument-precedence-order param...)` は必須引数の特定子を比較する順序を、優先度の高いものから指定します(既定は左から順)。`(:argument-precedence-order y x)` なら、適用可能な 2 つのメソッドのうち `y` の特定子がより特定的なほうが先に実行されます。`(:generic-function-class C)` と `(:method-class C)` は総称関数とそのメソッドのメタオブジェクトのクラスを指定します([`add-method`](../functions/add-method.md) を参照)。
 
-`(:method-combination NAME [:most-specific-first | :most-specific-last])` は CLHS の**短形式**メソッド結合 — `progn`、`and`、`or`、`+`、`list`、`nconc`、`append`、`max`、`min` — を選択します。この場合、有効メソッドは「結合名を修飾子に持つ適用可能なすべてのメソッド」をその演算子で結合したものになり、順序は特定的なものから先（`:most-specific-last` を指定すると逆順）です。`:around` メソッドは通常どおり結合結果全体を包みますが、`:before`/`:after` は CLHS の規定どおり拒否されます。プライマリメソッドは結合名を修飾子として持たなければなりません: `(defmethod encode-slots progn ((o point)) ...)`。
+`(:method-combination NAME [:most-specific-first | :most-specific-last])` は CLHS の**短形式**メソッド結合 — `progn`、`and`、`or`、`+`、`list`、`nconc`、`append`、`max`、`min` — を選択します。この場合、有効メソッドは「結合名を修飾子に持つ適用可能なすべてのメソッド」をその演算子で結合したものになり、順序は特定的なものから先（`:most-specific-last` を指定すると逆順）です。`:around` メソッドは通常どおり結合結果全体を包みます。結合が認識しない修飾子を持つメソッド（結合名のないプライマリや `:before`/`:after`）は定義された位置で追加され、適用されるメソッドにそれが含まれる呼び出しでエラーをシグナルします。適用できるプライマリメソッドがない呼び出しは、どの `:around` メソッドも実行される前にエラーをシグナルします（CLHS 7.6.4–7.6.6）。プライマリメソッドは結合名を修飾子として持ちます: `(defmethod encode-slots progn ((o point)) ...)`。
 
 ```lisp
 (defclass shape () ())
