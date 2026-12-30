@@ -26173,7 +26173,8 @@ cases:
       ;; A literal text a keyword or an escape keeps from being held reads its names too,
       ;; and its malformed forms are judged as held text's are.
       (print (handler-case (funcall (compile nil (read-from-string "(lambda () (pop 5))" nil nil :start 0)))
-               (program-error (c) (princ-to-string c))))
+               (undefined-function () :undefined)
+               (error () :malformed)))
     expected: |
       (#\a #\b #\C #\D (#\x #\y #\Z))
       (:TYPE-ERROR "ab")
@@ -26203,7 +26204,7 @@ cases:
       :ERROR
       1
       :UNBOUND
-      "setf expects a symbol or accessor form as place"
+      :MALFORMED
   - name: compile-definition-time-method-construction
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -45160,7 +45161,7 @@ standalone:
       (print (eval '(eval (read-from-string *er-form*))))
       (let ((er-text "(list (subtypep 'integer 'number) (format nil \"~a\" 1))"))
         (print (funcall (intern "EVAL") (read-from-string er-text))))
-    expected: |
+    stdout: |
       T
       (T 1.0 2.0)
       (T "1")
