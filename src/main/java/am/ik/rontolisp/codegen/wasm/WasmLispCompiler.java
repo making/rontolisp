@@ -5383,7 +5383,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// coerce case routes a site to them exactly when they are present
 		// (.kb/seq-conversion-runtime.md).
 		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST) && hasSeqConversion) {
-			List<LispVal> conversions = LispMacroExpander.seqConversionWrappers(true);
+			List<LispVal> conversions = LispMacroExpander.seqConversionWrappers(true,
+					!this.optimize.prefersSizeOverSpeed());
 			if (LispMacroExpander.programRebuildsVector(sharedProgram)) {
 				conversions.add(LispMacroExpander.simpleVectorConversionWrapper());
 			}
@@ -11273,7 +11274,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.layoutFormat, operandOpGlobalIndex,
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH, 0),
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH_EXTEND, 0), rawSentinelGlobalIndex,
-						typedArrayCodes, extensionCompiled[0]);
+						typedArrayCodes, extensionCompiled[0],
+						ehMode && operandOperators.indexed() ? operandOpGlobalIndex : -1);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.

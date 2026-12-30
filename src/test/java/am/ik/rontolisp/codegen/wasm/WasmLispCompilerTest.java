@@ -1492,11 +1492,12 @@ class WasmLispCompilerTest {
 		// compiles and runs correctly, and the only difference is how many times the
 		// shared body is spelled out (.kb/subseq-runtime.md).
 		//
-		// The general-array arm of aref / %aset calls _arr_get / _arr_set rather than
-		// re-emitting the displacement-chain walk, ~105-140 bytes of it per site;
-		// measured 202 and 187 here, so re-inlining the walk overshoots the bound.
-		assertThat(marginalBytesPerSite("(aref *v* i)")).isLessThan(260);
-		assertThat(marginalBytesPerSite("(%aset *v* i 1)")).isLessThan(260);
+		// The general-array arm of %aset calls _arr_set rather than re-emitting the
+		// displacement-chain walk, ~105-140 bytes of it per site, and behind the inline
+		// arm of an aref is one call of _vec_ref, which holds the checks and the dispatch
+		// over the representations: measured 62 and 38 here.
+		assertThat(marginalBytesPerSite("(aref *v* i)")).isLessThan(100);
+		assertThat(marginalBytesPerSite("(%aset *v* i 1)")).isLessThan(100);
 		// A subseq site is one call to %subseq-runtime; the array arm it used to inline
 		// -- a %array-alike plus a copy loop built out of exactly those two accessors --
 		// was 2,316 bytes per site. Measured 11.
@@ -1572,6 +1573,12 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite("(position i *v*)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(find i *v* :start 1)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(parse-integer *v* :start i)")).isLessThan(150);
+		// A vector is listed by a function of the runtime, not by a loop over aref, which
+		// brought the checks and the dispatch of one and a generic subtraction: measured
+		// 4,029, and 5,071 with the loop.
+		assertThat(compile(
+				"(defun f (s) (every #'characterp s))" + "(print (list (f (vector 1 2)) (f (list 1 2)) (f \"ab\")))"))
+			.hasSizeLessThan(4_500);
 		// A list becomes a vector by one loop over its cells into the storage the shared
 		// maker of vectors is given, so a program that has no array operator has none of
 		// the generic element accesses either: over the same program calling vector,

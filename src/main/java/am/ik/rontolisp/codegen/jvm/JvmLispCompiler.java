@@ -2679,7 +2679,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				&& (programUsesAnyArrayOp(program) || forcedGroups.contains(GROUP_ARRAYS))
 				&& (LispMacroExpander.programUsesSeqConversion(program)
 						|| LispMacroExpander.programUsesSeqConversion(wrappers))) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers(false)) {
+			for (LispVal helper : LispMacroExpander.seqConversionWrappers(false, false)) {
 				inject(helper, defuns, injectedForms, specialVars);
 			}
 			if (LispMacroExpander.programRebuildsVector(program)) {

@@ -15,8 +15,9 @@ Precedent: [[subseq-runtime]] (its mechanics first; this file is the deltas),
   `remove`/`substitute`/`remove-duplicates` families, the `sort`/`stable-sort` string wrap) and
   `seqAsListForm` (`position`/`find`, `count`, `every`/`some`/`notany`/`notevery`, `reduce`'s
   keyword forms). Inlined, a conversion is KB-scale wasm-GC PER SITE.
-- `LispMacroExpander.seqConversionWrappers(wasm)` answers the definitions. A sequence
-  is READ by one loop, `%seq-to-list`'s backwards `aref` scan (a string is one more vector to it),
+- `LispMacroExpander.seqConversionWrappers(wasm, speed)` answers the definitions. A sequence
+  is READ by one loop, `%seq-to-list`'s backwards `aref` scan (a string is one more vector to it;
+  on wasm at the speed levels a runtime function, "The list of a vector on wasm" below),
   and a string BUILT by one, `stringOfList` over `%reversed-chars-to-string`
   ([map-family.md](map-family.md)). **Trap: none may contain a literal `coerce` form** -- that
   re-enters the routing forever -- **nor a `map`**, whose arms for the other kinds of sequence come
@@ -93,6 +94,41 @@ propagation takes"):
 
 The 71 small programs: 622,850 -> 602,697 raw at the default level, 567,859 -> 552,098 at
 `--optimize=size`, none larger at either; their JVM classes are the same bytes.
+
+## The list of a vector on wasm, at the speed levels (2026-12-31)
+`_vec_to_list` (`WasmBulkRuntimeBuilder.VECTOR_TO_LIST`, spelled `%vector-to-list` in `%seq-to-list`'s
+body) lists a vector from its last element down, so the conses come out in order. A vector with storage of
+its own is read off the storage, its fill pointer the length; a string's bytes, or those a string in string
+form holds, are decoded backwards where they stand; a packed vector and a view go element by element. The
+scan it stands for made an `aref` an element -- `_idx_ref`, then `_arr_get` or `_str_char_at` -- and is what
+`count`, `reduce` with a keyword, `every` / `some`, `remove` / `substitute` and a `:key` over a sequence pay
+per call ([seq-coerce-runtime.md](seq-coerce-runtime.md)).
+- **It takes every representation.** With the packed vectors and the views left to the scan, the scan stayed
+  in every module: +452 B, and a packed vector no faster.
+- **Not at the size levels**, where the scan shares its calls with the module's other accesses: with a body
+  that makes the same calls, httpbin's Worker +61 B and a jzon parse and stringify +83, a program with no
+  other access -120 to -630.
+- The sequence is a snapshot, as before: a function that changes it during the walk is not seen by the walk
+  (SBCL's walks in place).
+
+A thousand elements, 3,000 calls, ms, the least of five (load 50 on 64 cores), before and now with
+`_vec_ref` ([string-index-cost.md](string-index-cost.md), "In place"):
+
+| | before | now |
+| --- | ---: | ---: |
+| `count` of a string in string form | 188 | 78 |
+| the same of 5 characters, 600,000 calls | 301 | 108 |
+| of a general / a packed vector | 59 / 95 | 44 / 64 |
+| `every` of the string / the vector / the packed one | 235 / 55 / 84 | 111 / 33 / 42 |
+| `some`, true of the first character | 228 | 48 |
+| `reduce` with a `:key` over the string | 300 | 107 |
+| `remove` / `substitute` of a character in it | 285 / 299 | 169 / 180 |
+| the program, raw / `gzip -9` | 23,132 / 10,087 | 21,834 / 9,457 |
+
+`(every #'characterp s)` alone 5,071 -> 4,029 B. A list costs what it did.
+
+Pinned by the fuel of `WasmLispCompilerIntegrationTest#aCharacterVectorIndexAgreesAcrossTheFourSpellings`
+and, over every representation, by `#compileCharVectorEltAndCoerce`.
 
 ## What `coerce` answers
 **An object of the type is itself; any other is what the type's family converts it to; what is then not

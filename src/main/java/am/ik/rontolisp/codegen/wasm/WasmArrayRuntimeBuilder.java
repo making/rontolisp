@@ -3,6 +3,8 @@ package am.ik.rontolisp.codegen.wasm;
 import java.io.ByteArrayOutputStream;
 
 import am.ik.rontolisp.ArrayElementTypes;
+import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Asm;
+import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Kind;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -432,6 +434,44 @@ final class WasmArrayRuntimeBuilder {
 		call(w, WasmLispCompiler.FUNC_IDX_IN);
 		w.write(Instruction.DROP);
 		w.write(Instruction.BR, 1);
+	}
+
+	/**
+	 * Builds {@code _vec_ref (array, subscript, given) -> element}
+	 * ({@link WasmBulkRuntimeBuilder#VECTOR_REF}): a rank-1 {@code aref} of no known
+	 * representation behind the arm its site has in line, that of a general vector with
+	 * storage of its own ({@link WasmArrayCompiler#emitSimpleVectorAccess}). A character
+	 * in the bound of a string, or of the one a string in string form holds, is read
+	 * first: the byte where it stands as {@code _str_char_ref} reads it, or by the
+	 * string's cursor. Anything else goes through the checks a site makes --
+	 * {@code _idx_ref} over {@code given}, {@code _arr_check_rank}'s argument as an i31,
+	 * or outside EH mode the rank's -- and is a general array's element or a packed
+	 * one's.
+	 * @param operatorGlobal the operator register of a module that reports a bound, else
+	 * -1
+	 * @param simd whether packed floats are vector blocks
+	 * @return the function body (the ternary callable's signature)
+	 */
+	static byte[] buildVectorRefBody(int operatorGlobal, boolean simd) {
+		Asm a = new Asm(3);
+		WasmStringRuntimeBuilder.emitStringElement(a, 0, 1, operatorGlobal);
+		if (operatorGlobal >= 0) {
+			a.get(0).get(1).get(2).call(WasmLispCompiler.FUNC_IDX_REF).op(Instruction.DROP);
+		}
+		else {
+			a.get(0).get(2).unI31().call(WasmLispCompiler.FUNC_ARR_CHECK_RANK).op(Instruction.DROP);
+			if (simd) {
+				a.get(0).get(1).call(WasmLispCompiler.FUNC_IDX_BOUND).op(Instruction.DROP);
+			}
+		}
+		int at = a.local(Kind.I32);
+		a.get(1).unI31().set(at);
+		a.get(0).refTest(WasmLispCompiler.TYPE_CELL).ifEq();
+		a.get(0).refCast(WasmLispCompiler.TYPE_CELL).structGet(WasmLispCompiler.TYPE_CELL, 0);
+		a.get(at).call(WasmLispCompiler.FUNC_ARR_GET);
+		a.elseArm();
+		emitPackedTargetRead(a.w, 0, at, simd);
+		return a.end().finish();
 	}
 
 	/**
@@ -1460,7 +1500,7 @@ final class WasmArrayRuntimeBuilder {
 	// TYPE_FLOAT. This is the same element semantics the site-level packed arms
 	// (WasmArrayCompiler's emitPackedIntRead / emitPackedReadF64) give for a direct
 	// access -- the view just reaches the storage through one more indirection.
-	private static void emitPackedTargetRead(WasmWriter w, int targetSlot, int flatSlot, boolean simd) {
+	static void emitPackedTargetRead(WasmWriter w, int targetSlot, int flatSlot, boolean simd) {
 		get(w, targetSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_FARRAY);
