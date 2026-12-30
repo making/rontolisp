@@ -2,7 +2,12 @@ package am.ik.rontolisp.eval;
 
 import java.util.Set;
 
+import am.ik.rontolisp.ClConstants;
+import am.ik.rontolisp.LispDouble;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispVal;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What a start-up run where its program is compiled may use of the interpreter's own
@@ -232,7 +237,18 @@ final class StartupBuiltins {
 	 * @return whether it holds where the program is compiled what the module's holds
 	 */
 	static boolean named(String name) {
-		return VARIABLES.contains(name);
+		return VARIABLES.contains(name) || constant(name) != null;
+	}
+
+	/**
+	 * The number a constant variable of Common Lisp is in the module: some are the
+	 * backend's ({@code most-positive-fixnum}), so the run is given the module's.
+	 * @param name the variable's name
+	 * @return the number, or {@code null} where the name is no constant of a number
+	 */
+	static @Nullable LispVal constant(String name) {
+		LispVal value = ClConstants.value(name, true);
+		return value instanceof LispInteger || value instanceof LispDouble ? value : null;
 	}
 
 	/**

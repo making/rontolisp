@@ -92,6 +92,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   "compiled without its start-up image". The run records them as it records text; octets that
   are no UTF-8 decline the image. No other stream of octets is a start-up's, since opening one
   ends the run. Test: `StartupImageTest`, the heap's test.
+- **A constant variable of a number has the module's value in the run** (`StartupBuiltins.constant`,
+  2026-12-31): `most-positive-fixnum` and the limits are the backend's (`ClConstants.value`), and
+  naming one ended the run as naming any global of the interpreter does. `inflate.lisp` did, so every
+  program with the HTTP client lost its image. Test: `StartupImageTest`, the heap's test.
 - **`type-of` is not a start-up's to call**: `%class-designator` is the interpreter's own
   dispatch. The Java library reached it from `Object.toString()` of a
   class with none (`%java-structure-name`), which ended the run of every start-up printing such

@@ -1288,6 +1288,12 @@ class StartupImageTest {
 		// an interface of the host the start-up asks nothing of is imported as it was
 		List<LispVal> importing = new ArrayList<>(program.forms());
 		importing.add(0, HOST_STORE);
+		// a constant that is the backend's is the module's where the start-up runs
+		LispVal limit = LispReader.readAllFromString("(defvar |Heap.limit| most-positive-fixnum)").get(0);
+		importing.add(1, limit);
+		StartupImage.Run constants = new StartupImage.Run(program.features());
+		assertThat(constants.evaluate(List.of(limit), 0)).isNull();
+		assertThat(constants.valueOf(new LispSymbol("Heap.limit"))).isEqualTo(new LispInteger((1L << 30) - 1));
 		StartupImage.Outcome outcome = StartupImage.apply(importing, program.features(), StartupImage.Level.CONFIG,
 				null);
 		assertThat(outcome.declined()).isNull();
@@ -1520,7 +1526,8 @@ class StartupImageTest {
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
 		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
-		assertThat(made.written()).isEqualTo(started.written()).isEqualTo("[error] on the error stream\noctets\nlistening 0\n");
+		assertThat(made.written()).isEqualTo(started.written())
+			.isEqualTo("[error] on the error stream\noctets\nlistening 0\n");
 		List<String> globals = new ArrayList<>();
 		for (LispVal form : program.forms()) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
