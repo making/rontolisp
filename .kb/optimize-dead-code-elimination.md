@@ -1991,7 +1991,7 @@ again between its rounds, four at most; `outlineAside`, the speed levels' last s
 runs of the cold code and of the misses alone. A run's parameters are the values it takes off the stack, then the
 locals whose value it reads; it leaves one value at most, what a `try_table` of it catches lands
 inside it, and it branches to no label outside itself and holds no `return` or tail call but where
-it leaves its function (below); 8 parameters and 48 instructions at most, 6 body bytes a place at
+it leaves its function (below); 8 parameters and 48 instructions at most, 4 body bytes a place at
 least. A run is taken where its places pay for the calls, the body, a type and
 the indices (`Selection.saving`, by use tier as `WasmIndexOrder` gives them), the most saving
 first; a module with a table comes back as it is.
@@ -2001,7 +2001,7 @@ first; a module with a table comes back as it is.
   `return` from there to the function's end (`Fn.exits`). Its place is a `return_call`, a `br` or
   `return` right behind it gone, and it may leave from inside its blocks by a return, a tail call or
   a branch to such an end that carries what the function returns (`Fn.leaving`), each the made
-  function's own. No frame is added: 4 body bytes a place are enough and any call in it may come
+  function's own. No frame is added: any call in it may come
   back. **Never under a `try_table` of the function** (`Fn.guarded`): what is thrown behind a tail
   call passes the catch by. A last call that answers all a run leaves is the made function's tail
   call wherever the run stands, so a last `call X` and a last `return_call X` are one run; a host's
@@ -2014,7 +2014,7 @@ first; a module with a table comes back as it is.
   `WasmLocalFlow.MAX_BITS`.
 - **Cold code** (`WasmColdCode`, the literals' too: [wasm-gc-strings.md](wasm-gc-strings.md), "A
   literal read in one place that runs once"): its runs are held to neither of the next two
-  rules, and 4 bytes a place are enough, the frame being paid once or with a throw. **What only a
+  rules, the frame being paid once or with a throw. **What only a
   loop or a recursion separates from the exit is not cold**: a rule that called everything every
   path from which ends in a throw or in `System.exit` cold took a server's loop and all behind a
   `main` that ends in an exit.
@@ -2065,10 +2065,14 @@ first; a module with a table comes back as it is.
 - **Rejected, each measured on rest-controller** (saving 651,253 B with the decoder outlined):
   no run calling a whole function 381,432; none calling a `WasmBracketedCalls` function 558,680
   (the first request's made calls 6.0 M -> 3.3 M); none calling a function an earlier round
-  made 575,110, the two together 497,787. The least body bytes a place: 4 saves 687,883 (decoder whole) for 4.65 M made calls
-  in the first request and 95 K a warm one, 6 saves 639,596 for 2.88 M and 47 K, 8 saves
-  565,147 for 2.05 M and 35 K. The window, the parameters, the rounds and the least saving of
+  made 575,110, the two together 497,787. The window, the parameters, the rounds and the least saving of
   a run move the result by under 300 B.
+- **The least body bytes a place are 4**, a call and an index being 3 (2026-12-30). On rest-controller 4 saved
+  687,883 (decoder whole) for 4.65 M made calls in the first request and 95 K a warm one, 6 saved 639,596
+  for 2.88 M and 47 K, 8 saved 565,147 for 2.05 M and 35 K. With what the passes in front leave now,
+  6 -> 4 is spring-di 987,815 -> 977,901 B, hello-clack's Worker 139,560 -> 139,002, for a Macro
+  bench of 3.75 -> 3.79 s of CPU. 3 make six modules of eight larger (+527 B in all), ten rounds in
+  place of four spring-di 185 B smaller and others up to 56 larger.
 
 Measured 2026-12-11 (raw / gzip -9), `--optimize=closed` Workers: rest-controller 4,222,981 /
 1,387,351 -> 3,583,359 / 1,306,099 (15,299 -> 17,239 functions, the code section 2,542,572 ->
