@@ -3411,16 +3411,6 @@ Caused by: " (%substring line 27 (length line)))
        (%string-concat "Code point = 0x" (rontolisp::%java-hex code)))
       (rontolisp::%java-char-string code)))
 
-;; Appends TEXT from START to END, or all of it where END is nil, to OUT: a builder, or,
-;; where APPENDER is a function, the Formatter OUT through it.
-(defun rontolisp::%java-format-put (out appender text start end)
-  (if appender
-      (funcall appender out text start (if end end -1))
-      (let ((i start) (n (if end end (length text))))
-        (while (< i n)
-          (vector-push-extend (char text i) out)
-          (setq i (+ i 1))))))
-
 ;; The walk of a control: the text, each %[index$][flags][width][.precision]conversion
 ;; -- a date and time one a t or T and its letter -- replaced by its argument's text, or
 ;; where SINK is a function each text given to it with OUT, a run of the control as a
@@ -3496,7 +3486,7 @@ Caused by: " (%substring line 27 (length line)))
                 (progn
                   (setq suffix (char ended (+ j 1)))
                   (setq j (%mask-signed-field 32 (+ j 1)))))
-            (if checked
+            (if (and checked (not writing))
                 (progn
                   (if (not (rontolisp::%java-format-letter (char ended j)))
                       (rontolisp::%java-format-unknown
@@ -3523,14 +3513,9 @@ Caused by: " (%substring line 27 (length line)))
                   (if (= precision -2)
                       (rontolisp::%java-raise
                        "java.util.IllegalFormatPrecisionException"
-                       "-2147483648"))
-                  (setq flags
-                        (rontolisp::%java-format-among flags "-#+ 0,(<"))))
+                       "-2147483648"))))
             (if (rontolisp::%java-find-char #\< flags 0) (setq index 0))
             (let ((conversion (char ended (if suffix (- j 1) j))))
-              (if checked
-                  (rontolisp::%java-format-steps flags index width precision
-                                                 conversion suffix))
               (setq j (%mask-signed-field 32 (+ j 1)))
               (if (or (not checked) writing)
                   (let ((piece nil))
@@ -3579,8 +3564,10 @@ Caused by: " (%substring line 27 (length line)))
                                 (%string-concat
                                  (if checked
                                      (%string-concat "Format specifier '"
-                                      (rontolisp::%java-format-spelled flags
-                                       index width precision conversion suffix))
+                                      (rontolisp::%java-format-spelled
+                                       (rontolisp::%java-format-among flags
+                                        "-#+ 0,(<") index width precision
+                                       conversion suffix))
                                      (%string-concat "Format specifier '%"
                                                      (%substring control
                                                                  (if (= index 0)
@@ -3592,7 +3579,10 @@ Caused by: " (%substring line 27 (length line)))
                                  "'")))))
                     (if sink
                         (funcall sink out piece 0 -1)
-                        (setq text (%string-concat text piece)))))
+                        (setq text (%string-concat text piece))))
+                  (rontolisp::%java-format-steps
+                   (rontolisp::%java-format-among flags "-#+ 0,(<") index width
+                   precision conversion suffix))
               (setq at (rontolisp::%java-find-char #\% control j))))))
     (if sink
         (if (< start (length control))

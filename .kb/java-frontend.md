@@ -6903,16 +6903,18 @@ the program makes (`foreignLocales`), goes to the walk whole.
   refusal, one given no argument (`%java-format-bare`) no conversion, and a text is joined where the
   program has no `Formatter`'s walk and no `Formattable` (else a builder, `%java-format-built`). The
   text it reads ends in a character no specifier has, so that no place is tested against a length;
-  every integer is declared. Before, the check and the walk each parsed, and the walk's builder and
+  every integer is declared. The refusals are the first reading's alone: at both, 300,000 formats of
+  five specifiers took 9.8 s of CPU on wasm at the default level, where once is 7.5 (5.4 and 4.2 on
+  the JVM), for 8 to 20 B. Before, the check and the walk each parsed, and the walk's builder and
   undeclared integers brought a character vector's code and that of integers of any size. Raw /
   gzip -9 at `size`:
 
   | A computed control | before | after |
   |---|---|---|
-  | given an `int` | 21,929 / 13,048 | 17,584 / 10,982 |
-  | given a `double` | 33,448 / 19,028 | 32,776 / 18,822 |
-  | given nothing, `printf(args[0])` | 13,363 / 7,049 | 13,318 / 7,031 |
-  | `"%" + w + "d%n"` | 21,813 / 13,030 | 17,489 / 10,946 |
+  | given an `int` | 21,929 / 13,048 | 17,592 / 10,984 |
+  | given a `double` | 33,448 / 19,028 | 32,784 / 18,831 |
+  | given nothing, `printf(args[0])` | 13,363 / 7,049 | 13,338 / 7,035 |
+  | `"%" + w + "d%n"` | 21,813 / 13,030 | 17,497 / 10,940 |
   | a method's `String control, Object... args` | 27,880 / 15,822 | 25,723 / 14,693 |
 
   A walk that checks nothing: `%tF` of a `LocalDate` 46,970 -> 46,823; spring-di 1,019,407 ->

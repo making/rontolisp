@@ -15,7 +15,7 @@ Measured 2026-12-31 at `--optimize=size`, raw / gzip -9 B, one format printed (a
 | `%tF %<tT` of a `long` | 40,410 / 24,157 | 36,216 / 20,916 (a `Date` printed) |
 | `printf("%d items%n", n)` of a `PrintStream` in a variable | 14,479 / 9,018 | 5,453 / 3,137 (`print` of a concatenation) |
 | the same of a `PrintWriter` over a `StringWriter` | 28,879 / 16,460 | 22,060 / 11,887 |
-| `"%" + w + "d%n"` of an `int` | 17,489 / 10,946 | |
+| `"%" + w + "d%n"` of an `int` | 17,497 / 10,940 | |
 
 ## Plan
 

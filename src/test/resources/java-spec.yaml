@@ -38022,7 +38022,7 @@ standalone:
                                                   : "eEfgGaA".contains(conversion) ? (Object) 1.5 : (Object) "v");
                                   String kind = written.endsWith(")") ? written.substring(0, written.indexOf('(')) : "written";
                                   counts.merge(kind, 1, Integer::sum);
-                                  hash = 31 * hash + (kind.equals("written") || kind.equals("MissingFormatArgumentException") ? 0 : written.hashCode());
+                                  hash = 31 * hash + (kind.equals("written") ? 0 : written.hashCode());
                               }
                           }
                       }
@@ -38174,33 +38174,33 @@ standalone:
       en_CA: September Sep SEP Thursday Thu a.m. A.M.|09:05:06 A.M.|THU SEP 03 09:05:06 BST 2026|p.m. CEST +02:00 CDT VET
       null: September Sep SEP Thursday Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 BST 2026|pm CEST +02:00 CDT GMT-04:00
       Sept BST|Sep GMT+01:00|Sept|a.m.|Sep|(1, 2)@en_US 09:05:06 A.M.|Thu|Thu Sept 03 09:05:06 BST 2026|(1, 2)@en_GB|Sept Sep
-      b {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} f7d84178
-      B {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} 83557978
-      h {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} d68d0678
-      H {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} 620a3e78
-      s {FormatFlagsConversionMismatchException=232, MissingFormatArgumentException=20, MissingFormatWidthException=32, written=12} 7351cca0
-      S {FormatFlagsConversionMismatchException=232, MissingFormatArgumentException=20, MissingFormatWidthException=32, written=12} 7fc20ca0
-      c {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} 23e9451
-      C {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} 45fb33d1
-      d {FormatFlagsConversionMismatchException=28, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=60} ad0e2870
-      o {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} 26c4b280
-      x {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} fb2253c8
-      X {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} 5879fdc8
-      e {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} 32068018
-      E {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} 8f5e2a18
-      f {IllegalFormatFlagsException=12, MissingFormatArgumentException=56, MissingFormatWidthException=60, written=168} 21f7d558
-      g {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} 58b81f18
-      G {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} b60fc918
-      a {FormatFlagsConversionMismatchException=104, IllegalFormatFlagsException=12, MissingFormatArgumentException=40, MissingFormatWidthException=60, written=80} 442dee18
-      A {FormatFlagsConversionMismatchException=104, IllegalFormatFlagsException=12, MissingFormatArgumentException=40, MissingFormatWidthException=60, written=80} a1859818
+      b {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} db1d0c20
+      B {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} ff282c20
+      h {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} bd3735a0
+      H {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} e14255a0
+      s {FormatFlagsConversionMismatchException=232, MissingFormatArgumentException=20, MissingFormatWidthException=32, written=12} 5eb598b8
+      S {FormatFlagsConversionMismatchException=232, MissingFormatArgumentException=20, MissingFormatWidthException=32, written=12} 6bedb0b8
+      c {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} e5b5bfbd
+      C {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} ed3bd7fd
+      d {FormatFlagsConversionMismatchException=28, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=60} 9c8f3678
+      o {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} 75301c0
+      x {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} 92d043b0
+      X {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} 2c2940b0
+      e {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} f3b23bb8
+      E {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} f21385b8
+      f {IllegalFormatFlagsException=12, MissingFormatArgumentException=56, MissingFormatWidthException=60, written=168} e0923a28
+      g {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} 9faa48b8
+      G {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} 81cb92b8
+      a {FormatFlagsConversionMismatchException=104, IllegalFormatFlagsException=12, MissingFormatArgumentException=40, MissingFormatWidthException=60, written=80} 77ae4a08
+      A {FormatFlagsConversionMismatchException=104, IllegalFormatFlagsException=12, MissingFormatArgumentException=40, MissingFormatWidthException=60, written=80} 5925a408
       % {IllegalFormatFlagsException=140, IllegalFormatPrecisionException=148, MissingFormatWidthException=2, written=6} 4d667c74
       n {IllegalFormatFlagsException=72, IllegalFormatPrecisionException=148, IllegalFormatWidthException=74, written=2} 77dc9f28
-      tH {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} bea046cf
-      TH {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} f277974f
-      Th {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} 8704a5cf
+      tH {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} dbc5b681
+      TH {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} c502a641
+      Th {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} 598fb4c1
       tq {IllegalFormatPrecisionException=148, UnknownFormatConversionException=148} 76f94560
       Tq {IllegalFormatPrecisionException=148, UnknownFormatConversionException=148} 76f94560
-      Tc {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} ca641477
+      Tc {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} 23869e47
       t {UnknownFormatConversionException=296} aec36e00
       q {UnknownFormatConversionException=296} 5e85e680
       a%sb%.2dc [] java.util.IllegalFormatPrecisionException: 2
