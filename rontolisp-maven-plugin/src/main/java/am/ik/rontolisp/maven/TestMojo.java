@@ -81,6 +81,17 @@ public class TestMojo extends AbstractMojo {
 	@Parameter(property = "rontolisp.backends")
 	private List<String> backends = new ArrayList<>();
 
+	/**
+	 * {@code --optimize}: the level a compiled backend's tests are compiled at --
+	 * {@code off}, {@code default}, {@code size} or {@code closed}. {@code off} by
+	 * default: a module run once is not worth the time the levels take to make it small.
+	 * It is a property of its own, as a level of the program's need not be one its tests
+	 * run at: {@code closed} assumes one thread, where a test's client and server are
+	 * two.
+	 */
+	@Parameter(property = "rontolisp.testOptimize", defaultValue = "off")
+	private String optimize = "off";
+
 	/** The Java test tree: the source tree of the program the tests are. */
 	@Parameter(defaultValue = "${project.build.testSourceDirectory}", required = true)
 	private @Nullable File testSourceDirectory;
@@ -184,7 +195,7 @@ public class TestMojo extends AbstractMojo {
 		}
 		MavenProject project = required(this.project, "project");
 		TestRuns runs = new TestRuns(project.getBasedir().toPath(),
-				required(this.outputDirectory, "outputDirectory").toPath(), getLog()::info,
+				required(this.outputDirectory, "outputDirectory").toPath(), this.optimize, getLog()::info,
 				getLog().isDebugEnabled() ? getLog()::debug : null);
 		Path lispTree = required(this.lispTestSourceDirectory, "lispTestSourceDirectory").toPath();
 		List<String> failures = new ArrayList<>();

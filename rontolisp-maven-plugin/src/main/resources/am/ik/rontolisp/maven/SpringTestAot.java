@@ -10,13 +10,22 @@
 // each context. The ones inside no class named are left out. The generated sources, the
 // reachability metadata of the runtime hints and the generated classes land in the three
 // directories, each cleared first. The last line printed is how many classes there were.
+//
+// An interface a test class asks its context for that no bean is of is answered by a proxy
+// the context makes where the test runs (ApplicationEvents), which the engine has no hint
+// for: the interfaces a test class asks for are declared here.
 
+import java.lang.reflect.Executable;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import org.springframework.aot.hint.RuntimeHints;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.test.context.aot.TestAotProcessor;
+import org.springframework.test.context.aot.TestContextAotGenerator;
 
 public class SpringTestAot extends TestAotProcessor {
 
@@ -27,6 +36,31 @@ public class SpringTestAot extends TestAotProcessor {
     SpringTestAot(Path testClasses, Settings settings, Set<String> named) {
         super(Set.of(testClasses), settings);
         this.named = named;
+    }
+
+    @Override
+    protected void performAotProcessing() {
+        List<Class<?>> classes = scanClasspathRoots().toList();
+        TestContextAotGenerator generator = new TestContextAotGenerator(createFileSystemGeneratedFiles());
+        generator.processAheadOfTime(classes.stream());
+        RuntimeHints hints = generator.getRuntimeHints();
+        classes.stream().flatMap(SpringTestAot::asked).distinct().forEach(hints.proxies()::registerJdkProxy);
+        writeHints(hints);
+    }
+
+    private static Stream<Class<?>> asked(Class<?> type) {
+        Stream<Class<?>> asked = Stream.empty();
+        for (Class<?> each = type; each != null; each = each.getSuperclass()) {
+            asked = Stream.concat(asked,
+                    Stream.concat(
+                            Stream.of(each.getDeclaredFields())
+                                .filter(field -> AnnotatedElementUtils.hasAnnotation(field, Autowired.class))
+                                .map(field -> field.getType()),
+                            Stream.<Executable>concat(Stream.of(each.getDeclaredConstructors()),
+                                    Stream.of(each.getDeclaredMethods()))
+                                .flatMap(member -> Stream.of(member.getParameterTypes()))));
+        }
+        return asked.filter(each -> each.isInterface() && !each.getName().startsWith("java."));
     }
 
     @Override

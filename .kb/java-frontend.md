@@ -5370,18 +5370,28 @@ its packages). On the command line the user puts them there.
 
   A wasm run is mostly wasmtime's own compile of the module. 382 statements of the libraries
   throw where they run, none reached.
-- **The shapes, on the interpreter and in one component of six test classes and five contexts**
-  (2026-12-31): PASS `RANDOM_PORT` with `RestTestClient` and with `TestRestTemplate`, the mock
-  environment with `MockMvc` (`jsonPath`, `content().json(..)`) and with `RestTestClient`, `NONE`,
-  `@WebMvcTest`, `@TestBean`. `MockMvcTester` with the project's own AssertJ only
-  (`--assertj-from-source-path`, interpreter 1:31 against 1:25 without): Spring's assertion classes
-  extend and call what the library's part of AssertJ lacks (`AbstractMapAssert`,
-  `AbstractCollectionAssert`, `Failures`, `BasicErrorMessageFactory`, `usingElementComparator`), and
-  the refusal says so. Its bean is in every context with `MockMvc`, so the part has `AssertProvider`,
-  which a member class of it implements.
+- **The shapes, on the interpreter and in one component of seventeen test classes, each against the
+  JDK's run** (2026-12-31): PASS `RANDOM_PORT` with `RestTestClient` (a record, a `Map` and a text as
+  JSON, a `List` of records and a `ProblemDetail` back) and with `TestRestTemplate`, the mock
+  environment with `MockMvc` (`jsonPath`, `content().json(..)`), `MockMvcTester` and
+  `RestTestClient`, `NONE`, `@WebMvcTest`, `@JsonTest`, `@RestClientTest`, `@SpringJUnitConfig`,
+  `standaloneSetup`, `@TestBean`, `@TestConfiguration` nested and by `@Import`, `@Nested`, a
+  constructor given beans, `@ActiveProfiles`, `@TestPropertySource`, `@DynamicPropertySource`,
+  `@DirtiesContext`, `@LocalServerPort`, `OutputCaptureExtension`, `@RecordApplicationEvents`.
+  `MockMvcTester` alone needs the project's own AssertJ, which the run falls back to: Spring's
+  assertion classes extend and call what the library's part lacks (`AbstractMapAssert`,
+  `AbstractCollectionAssert`, `Failures`, `BasicErrorMessageFactory`, `usingElementComparator`). Its
+  bean is in every context with `MockMvc`, so the part has `AssertProvider`, which a member class of
+  it implements.
+- **A proxy the test asks for**: `ApplicationEvents` is a JDK proxy made where the test runs, which
+  the engine's hints do not name, so `SpringTestAot` registers a proxy of every interface a test
+  class asks a bean of (an `@Autowired` field, a parameter of a constructor or a method).
 - **Mockito is refused by name** wherever it is (`JavaClasses.isPlatform`, `instead`): its sources
   compile, and every mock would fail where it makes its class. A name looked for by reflection is
-  not found, so Spring's listener resetting mocks does nothing, as on a class path without it.
+  not found, so Spring's listener resetting mocks does nothing, as on a class path without it. An
+  annotation of a library's that asks for a mock (`@MockitoBean`; `JavaClasses.mocks`: its file, or
+  the file of an element's type, imports Mockito) is refused where it is written: what makes the
+  mock is the library's code, which failed only where the context was made, after the whole compile.
 - **What the test's libraries needed of the JDK's library**: `Properties.load` storing through
   `put` (Spring's subclass overrides it), `ProxySelector`, `SourceVersion`, the types of
   `javax.xml.transform` a field or a signature names, a class literal of an absent class kept as

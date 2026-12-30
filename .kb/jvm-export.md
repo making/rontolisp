@@ -488,6 +488,20 @@ failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) o
   (interpreter / JVM / P1 / component), `UrlCodecTest` 2.5 / 5.3 / 6.3 / 6.6, `ScramTest`
   3.0 / 6.7 / 7.8 / 7.9; a rove file of one test 2.9 / 14.1 / 16.8 / 16.6 (rove compiled
   in: 3.7 MB class, 3.1 MB wasm).
+- **A compiled backend's tests are compiled at `off`: measured** (2026-12-31, load 40-60; compile
+  wall / CPU s, then the run's wall; `<optimize>`, `rontolisp.testOptimize`): the artifact runs
+  once, and what the levels save in it they cost several times over in the compile.
+
+  | | `default` | `off` |
+  |---|---|---|
+  | `CounterTest`, component | 9.8 / 67, 0.1 | 8.1 / 40, 0.5 |
+  | a rove file of one test, component | 25.2 / 212, 0.7 | 16.7 / 86, 1.0 |
+  | the same, JVM | 15.3 / 85 | 11.4 / 73 |
+  | `examples/java/spring-boot-test`, component | 333 / 1,545, 10.5 GB, 36.3 | 255 / 844, 7.3 GB, 36.7 |
+
+  In 4 GB of heap the last compiles at `off` too (`-Xmx4g`, 4.9 GB resident). A property of its
+  own, not the program's `rontolisp.optimize`: `closed` assumes one thread, where a test's server
+  and client are two. `wasmtime -O opt-level=0` saves nothing of the run (34.6 against 36.3 s).
 - Skipped by `rontolisp.skip`, `skipTests` and `maven.test.skip`; no staleness (surefire
   runs every time).
 - `MavenBuildE2eTest#anExampleWithNoMainClassBuildsToTheComponentOfItsWorld` (the example's
