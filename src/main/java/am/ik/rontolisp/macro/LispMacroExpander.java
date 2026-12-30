@@ -10204,7 +10204,10 @@ public final class LispMacroExpander {
 		LispVal namestring = instances
 				? makeIf(objIs(fileVar, List.of(LispLayout.PATHNAME_TAG)), objRef(fileVar, 0), fileVar) : fileVar;
 		if (LOGICAL_PATHNAMES.get()) {
-			namestring = callOf(LispNames.PHYSICAL_NAMESTRING_INTERNAL, namestring);
+			// A stream source stays as it is (%load-source reads streams); a path or
+			// namestring is translated.
+			namestring = makeIf(callOf(LispNames.STREAMP, fileVar), fileVar,
+					callOf(LispNames.PHYSICAL_NAMESTRING_INTERNAL, namestring));
 		}
 		LispVal load = sources ? callOf(LispNames.LOAD_SOURCE_INTERNAL, fileVar, nsVar) : callOf(LispNames.LOAD, nsVar);
 		LispVal bindings = listToCons(List.of(listToCons(List.of(fileVar, parts.get(1))),

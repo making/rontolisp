@@ -70,7 +70,7 @@ public final class GrayStreamsLibrary {
 		return cached;
 	}
 
-	private static List<LispVal> baseFormsCache;
+	@Nullable private static volatile List<LispVal> baseFormsCache;
 
 	private static List<LispVal> baseForms() {
 		List<LispVal> cached = baseFormsCache;
@@ -143,6 +143,29 @@ public final class GrayStreamsLibrary {
 			          (%operand-type-error stream 'open-stream-p 'stream))
 			      (open-stream-p stream)))
 			""";
+
+	private static final String COMPOSITE_OWNABLE_METHODS = """
+			(defmethod close ((stream rontolisp:fundamental-stream) &key abort)
+			  (declare (ignore abort))
+			  (rontolisp::%gray-composite-close stream)
+			  t)
+			(defmethod open-stream-p ((stream rontolisp:fundamental-stream))
+			  (not (rontolisp::%gray-composite-closed-p stream)))
+			""";
+
+	static @Nullable LispVal compositeOwnableDefaultMethod(String operator) {
+		if (!LispNames.CLOSE.equals(operator) && !LispNames.OPEN_STREAM_P.equals(operator)) {
+			return null;
+		}
+		for (LispVal form : LispReader.readAllFromString(COMPOSITE_OWNABLE_METHODS, Features.INTERPRETER)) {
+			if (form instanceof am.ik.rontolisp.LispCons cons && cons.cdr() instanceof am.ik.rontolisp.LispCons rest
+					&& rest.car() instanceof am.ik.rontolisp.LispSymbol name
+					&& operator.equals(name.unqualifiedName())) {
+				return form;
+			}
+		}
+		return null;
+	}
 
 	private static LispVal compositeForm(String source) {
 		return LispReader.readAllFromString(source, Features.INTERPRETER).get(0);
@@ -397,7 +420,9 @@ public final class GrayStreamsLibrary {
 		java.util.List<LispVal> defaults = new java.util.ArrayList<>();
 		if (!hostProtocol) {
 			for (String op : new java.util.TreeSet<>(ctx.owned())) {
-				defaults.add(java.util.Objects.requireNonNull(ownableDefaultMethod(op)));
+				LispVal compositeDefault = composites ? compositeOwnableDefaultMethod(op) : null;
+				defaults.add(compositeDefault != null ? compositeDefault
+						: java.util.Objects.requireNonNull(ownableDefaultMethod(op)));
 			}
 		}
 		if (defaultsAt < 0) {

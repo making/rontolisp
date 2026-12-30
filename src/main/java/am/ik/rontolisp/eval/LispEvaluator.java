@@ -11329,7 +11329,10 @@ public final class LispEvaluator {
 		if (!this.grayStreamsLoaded || this.grayOwnableDefaults.contains(genericName)) {
 			return;
 		}
-		LispVal method = GrayStreamsLibrary.ownableDefaultMethod(genericName);
+		LispVal method = GrayStreamsLibrary.compositeOwnableDefaultMethod(genericName);
+		if (method == null) {
+			method = GrayStreamsLibrary.ownableDefaultMethod(genericName);
+		}
 		if (method != null) {
 			this.grayOwnableDefaults.add(genericName);
 			eval(method, this.globalEnv);
