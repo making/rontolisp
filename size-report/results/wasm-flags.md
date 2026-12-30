@@ -5,43 +5,43 @@ the prose below it is [`../notes/wasm-flags.md`](../notes/wasm-flags.md).
 How the report is built and run: [../README.md](../README.md).
 
 - measured: 2026-12-30
-- rontolisp: 0.1.0-SNAPSHOT (`49a3edb`)
+- rontolisp: 0.1.0-SNAPSHOT (`fe7a33d`)
 - validated on: wasmtime 51.0.0 (32656dc48 2026-11-20)
 
 | Program | Flags | Module | WASI | Size (bytes) |
 | --- | --- | --- | --- | ---: |
-| hello_world | `--optimize=off` | core (command) | Preview 1 | 235,286 |
+| hello_world | `--optimize=off` | core (command) | Preview 1 | 232,854 |
 | hello_world | `--optimize` | core (command) | Preview 1 | 329 |
 | hello_world | `--optimize=size` | core (command) | Preview 1 | 335 |
 | hello_world | `--component --optimize=size` | component (command) | Preview 3 | 1,137 |
 | hello_world (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 166 |
-| hello_world (Java) | `--optimize=off` | core (command) | Preview 1 | 252,797 |
+| hello_world (Java) | `--optimize=off` | core (command) | Preview 1 | 250,369 |
 | hello_world (Java) | `--optimize` | core (command) | Preview 1 | 329 |
 | hello_world (Java) | `--optimize=size` | core (command) | Preview 1 | 335 |
-| hello_world (Java) | `--component --optimize=size` | component (command) | Preview 3 | 1,299 |
+| hello_world (Java) | `--component --optimize=size` | component (command) | Preview 3 | 1,137 |
 | hello_world (Java, nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 169 |
-| pi_approx | `--optimize=off` | core (command) | Preview 1 | 235,674 |
-| pi_approx | `--optimize` | core (command) | Preview 1 | 2,796 |
-| pi_approx | `--optimize=size` | core (command) | Preview 1 | 2,654 |
-| pi_approx | `--component --optimize=size` | component (command) | Preview 3 | 3,446 |
-| pi_approx (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 2,998 |
-| pi_approx (Java) | `--optimize=off` | core (command) | Preview 1 | 253,481 |
-| pi_approx (Java) | `--optimize` | core (command) | Preview 1 | 2,728 |
-| pi_approx (Java) | `--optimize=size` | core (command) | Preview 1 | 2,711 |
-| pi_approx (Java) | `--component --optimize=size` | component (command) | Preview 3 | 3,697 |
-| pi_approx (Java, nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 3,847 |
-| zlib | `--optimize=off` | core (command) | Preview 1 | 419,650 |
-| zlib | `--optimize` | core (command) | Preview 1 | 80,957 |
-| zlib | `--optimize=size` | core (command) | Preview 1 | 48,006 |
-| zlib | `--component --optimize=size` | component (command) | Preview 3 | 49,622 |
-| dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 236,701 |
+| pi_approx | `--optimize=off` | core (command) | Preview 1 | 233,215 |
+| pi_approx | `--optimize` | core (command) | Preview 1 | 1,755 |
+| pi_approx | `--optimize=size` | core (command) | Preview 1 | 1,606 |
+| pi_approx | `--component --optimize=size` | component (command) | Preview 3 | 2,378 |
+| pi_approx (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 1,123 |
+| pi_approx (Java) | `--optimize=off` | core (command) | Preview 1 | 251,000 |
+| pi_approx (Java) | `--optimize` | core (command) | Preview 1 | 1,601 |
+| pi_approx (Java) | `--optimize=size` | core (command) | Preview 1 | 1,395 |
+| pi_approx (Java) | `--component --optimize=size` | component (command) | Preview 3 | 2,207 |
+| pi_approx (Java, nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 1,132 |
+| zlib | `--optimize=off` | core (command) | Preview 1 | 417,167 |
+| zlib | `--optimize` | core (command) | Preview 1 | 80,931 |
+| zlib | `--optimize=size` | core (command) | Preview 1 | 47,971 |
+| zlib | `--component --optimize=size` | component (command) | Preview 3 | 49,616 |
+| dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 234,269 |
 | dom_reactor | `--no-wasi --optimize` | core (reactor) | none | 3,101 |
 | dom_reactor | `--no-wasi --optimize=size` | core (reactor) | none | 2,382 |
 | dom_reactor | `--no-gc --no-wasi --optimize=size` | core (reactor) | none | 847 |
-| dom_reactor (Java) | `--no-wasi --optimize=off` | core (reactor) | none | 241,095 |
-| dom_reactor (Java) | `--no-wasi --optimize` | core (reactor) | none | 2,972 |
-| dom_reactor (Java) | `--no-wasi --optimize=size` | core (reactor) | none | 2,126 |
-| dom_reactor (Java) | `--no-gc --no-wasi --optimize=size` | core (reactor) | none | 866 |
+| dom_reactor (Java) | `--no-wasi --optimize=off` | core (reactor) | none | 238,667 |
+| dom_reactor (Java) | `--no-wasi --optimize` | core (reactor) | none | 2,904 |
+| dom_reactor (Java) | `--no-wasi --optimize=size` | core (reactor) | none | 2,058 |
+| dom_reactor (Java) | `--no-gc --no-wasi --optimize=size` | core (reactor) | none | 847 |
 
 ## What is measured
 
@@ -211,7 +211,7 @@ measured here, section by section.
 ### pi_approx
 
 A float-PRINTING program carries the shortest-round-trip digit selection
-(Schubfach, ~0.9 KB of code plus a ~0.5 KB table; `.kb/format.md`). The `--no-gc`
+(Schubfach, ~0.7 KB of code and no table; `.kb/format.md`). The `--no-gc`
 rows print the digits it selects. The GC rows render 15 places: Lisp's `~,15F`
 rounds the scaled value and needs the selection for a large one only, Java's
 `%.15f` rounds the selected digits half up.
