@@ -17603,11 +17603,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The places of a group of a text of lines ({@link #linesText}), where size is
 	 * preferred and where speed is: a line is found behind the others of its group in
-	 * front of it.
+	 * front of it, so where speed is there are none.
 	 */
 	private static final int SMALL_TEXT_GROUP = 16;
 
-	private static final int FAST_TEXT_GROUP = 4;
+	private static final int FAST_TEXT_GROUP = 1;
 
 	/**
 	 * A text of lines a place ({@code %java-text-line}): a text of numbers, the places of
