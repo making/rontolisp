@@ -161,6 +161,13 @@ final class JvmNumericRuntimeBuilder {
 	 */
 	static final String FIXED_DEC = "_fixdec";
 
+	/**
+	 * Renders a double by its shortest digits rounded half up, the
+	 * {@code %shortest-decimal} primitive
+	 * ({@link am.ik.rontolisp.compiler.FixedDecimal#shortest}).
+	 */
+	static final String SHORTEST_DEC = "_shortdec";
+
 	/** Truncates a rational toward zero. */
 	static final String RAT_TRUNC = "_rtrunc";
 
@@ -674,6 +681,8 @@ final class JvmNumericRuntimeBuilder {
 		Utf8Entry nLogbitp = cp.utf8Entry(LOGBITP);
 		Utf8Entry nFixDec = cp.utf8Entry(FIXED_DEC);
 		Utf8Entry dFixDec = cp.utf8Entry("(" + OBJ + OBJ + OBJ + OBJ + ")Ljava/lang/String;");
+		Utf8Entry nShortDec = cp.utf8Entry(SHORTEST_DEC);
+		Utf8Entry dShortDec = cp.utf8Entry("(" + OBJ + OBJ + ")Ljava/lang/String;");
 		Utf8Entry dBinary = cp.utf8Entry(BINARY_DESC);
 		Utf8Entry dUnary = cp.utf8Entry(UNARY_DESC);
 		Utf8Entry dCmp = cp.utf8Entry("(" + OBJ + OBJ + ")I");
@@ -722,6 +731,7 @@ final class JvmNumericRuntimeBuilder {
 		MethodRefEntry rIntLen = cp.methodRef(thisClass, nIntLen, dUnary);
 		MethodRefEntry rLogbitp = cp.methodRef(thisClass, nLogbitp, dCmp);
 		MethodRefEntry rFixDec = cp.methodRef(thisClass, nFixDec, dFixDec);
+		MethodRefEntry rShortDec = cp.methodRef(thisClass, nShortDec, dShortDec);
 
 		List<NumericMethod> methods = new ArrayList<>();
 		methods.add(buildBig(nBig, dBig, longClass, bigClass, longValue, biValueOf, typeErrRefs));
@@ -860,6 +870,7 @@ final class JvmNumericRuntimeBuilder {
 		methods.add(buildLogbitp(cp, nLogbitp, dCmp, longClass, bigClass, longValue, rBig, biValueOf, biTestBit,
 				biSignum, typeErrRefs));
 		methods.add(buildFixedDec(cp, nFixDec, dFixDec, mathClass, longClass, numberClass, numDoubleValue, rDbl));
+		methods.add(buildShortestDec(cp, nShortDec, dShortDec, mathClass, numberClass, numDoubleValue));
 
 		Map<String, MethodRefEntry> ops = new LinkedHashMap<>();
 		ops.put(ADD, rAdd);
@@ -907,6 +918,7 @@ final class JvmNumericRuntimeBuilder {
 		ops.put(INTEGER_LENGTH, rIntLen);
 		ops.put(LOGBITP, rLogbitp);
 		ops.put(FIXED_DEC, rFixDec);
+		ops.put(SHORTEST_DEC, rShortDec);
 		return new NumericRuntime(methods, ops);
 	}
 
@@ -4391,6 +4403,70 @@ final class JvmNumericRuntimeBuilder {
 		a.astore(out);
 		// return out.concat("\"") -- the closing frame quote
 		a.aload(out);
+		a.ldc(cp.stringEntry("\""));
+		a.invokevirtual(strConcat);
+		a.areturn();
+		return new NumericMethod(name, desc, a);
+	}
+
+	/**
+	 * Builds {@code _shortdec(value, places) -> String}: the {@code %shortest-decimal}
+	 * primitive, {@link am.ik.rontolisp.compiler.FixedDecimal#shortest} with the frame
+	 * quotes added around the text.
+	 */
+	private static NumericMethod buildShortestDec(ConstantPool cp, Utf8Entry name, Utf8Entry desc, ClassEntry mathClass,
+			ClassEntry numberClass, MethodRefEntry numDoubleValue) {
+		ClassEntry stringClass = cp.classEntry("java/lang/String");
+		ClassEntry doubleClass = cp.classEntry("java/lang/Double");
+		ClassEntry bigDecimalClass = cp.classEntry("java/math/BigDecimal");
+		ClassEntry roundingClass = cp.classEntry("java/math/RoundingMode");
+		MethodRefEntry strConcat = cp.methodRef(stringClass, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+		MethodRefEntry doubleToString = cp.methodRef(doubleClass, "toString", "(D)Ljava/lang/String;");
+		final int x = 2, out = 4;
+		MethodCode a = new MethodCode();
+		a.aload(0);
+		a.checkcast(numberClass);
+		a.invokevirtual(numDoubleValue);
+		a.dstore(x);
+		// x - x is a NaN for what has no digits: its name, else the digits of |x|
+		MethodCode.Label digits = a.newLabel(), positive = a.newLabel(), framed = a.newLabel();
+		a.dload(x);
+		a.dload(x);
+		a.dsub();
+		a.dconst_0();
+		a.dcmpl();
+		a.ifeq(digits);
+		a.ldc(cp.stringEntry("\""));
+		a.dload(x);
+		a.invokestatic(doubleToString);
+		a.goto_(framed);
+		a.labelBinding(digits);
+		// the sign's quote: that of the double's highest bit
+		a.dload(x);
+		a.invokestatic(cp.methodRef(doubleClass, "doubleToRawLongBits", "(D)J"));
+		a.lconst_0();
+		a.lcmp();
+		a.ldc(cp.stringEntry("\""));
+		a.astore(out);
+		a.ifge(positive);
+		a.ldc(cp.stringEntry("\"-"));
+		a.astore(out);
+		a.labelBinding(positive);
+		a.aload(out);
+		a.new_(bigDecimalClass);
+		a.dup();
+		a.dload(x);
+		a.invokestatic(cp.methodRef(mathClass, "abs", "(D)D"));
+		a.invokestatic(doubleToString);
+		a.invokespecial(cp.methodRef(bigDecimalClass, "<init>", "(Ljava/lang/String;)V"));
+		a.aload(1);
+		a.checkcast(numberClass);
+		a.invokevirtual(cp.methodRef(numberClass, "intValue", "()I"));
+		a.getstatic(cp.fieldRef(roundingClass, "HALF_UP", "Ljava/math/RoundingMode;"));
+		a.invokevirtual(cp.methodRef(bigDecimalClass, "setScale", "(ILjava/math/RoundingMode;)Ljava/math/BigDecimal;"));
+		a.invokevirtual(cp.methodRef(bigDecimalClass, "toPlainString", "()Ljava/lang/String;"));
+		a.labelBinding(framed);
+		a.invokevirtual(strConcat);
 		a.ldc(cp.stringEntry("\""));
 		a.invokevirtual(strConcat);
 		a.areturn();

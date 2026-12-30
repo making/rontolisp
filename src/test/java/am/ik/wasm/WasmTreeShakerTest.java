@@ -113,6 +113,19 @@ class WasmTreeShakerTest {
 		assertThat(WasmTreeShaker.shake(module, List.of(), List.of(cited, cited.followedBy(5, 6))))
 			.as("a cited string keeps the byte that follows it")
 			.isSameAs(module);
+		// A string two records name goes when both have, unless a body cites it itself.
+		WasmTreeShaker.DroppableDataRange record = new WasmTreeShaker.DroppableDataRange(0, 4, 6);
+		WasmTreeShaker.DroppableDataRange another = new WasmTreeShaker.DroppableDataRange(0, 6, 8);
+		assertThat(dataSectionText(WasmTreeShaker.shake(module, List.of(),
+				List.of(record, another, WasmTreeShaker.DroppableDataRange.namedBy(0, 8, 12, List.of(record, another)),
+						WasmTreeShaker.DroppableDataRange.namedBy(0, 0, 4, List.of(record))))))
+			.as("the string of two records gone")
+			.contains("ABCD")
+			.doesNotContain("EF", "GH", "IJKL");
+		assertThat(WasmTreeShaker.shake(module, List.of(),
+				List.of(cited, WasmTreeShaker.DroppableDataRange.namedBy(0, 8, 12, List.of(cited)))))
+			.as("a record a body names keeps the string it names")
+			.isSameAs(module);
 	}
 
 	@Test
@@ -1096,15 +1109,23 @@ class WasmTreeShakerTest {
 		// program spells "write this constant", none of them may reference the generic
 		// printer (WasmLiteralPrint). Before it was shared, the princ / format spellings
 		// carried the whole runtime printer -- 4.8 KB against print's 0.65 KB -- and a
-		// format argument hid its literal behind a `let` temp on top of that.
-		List<String> spellings = List.of("(print \"Hello World!\")", "(princ \"Hello World!\") (terpri)",
-				"(format t \"Hello World!~%\")", "(write-line \"Hello World!\")", "(write-string \"Hello World!\")",
-				"(format t \"Hello, ~a!~%\" \"World\")", "(format t \"~a~%\" 42)",
-				"(format t \"~s~%\" \"Hello World!\")");
+		// format argument hid its literal behind a `let` temp on top of that. Nor does
+		// what a program defines and never makes stay, or a handler around what cannot
+		// signal: a structure's layout, a condition's, the tag.
+		List<String> spellings = List
+			.of("(print \"Hello World!\")", "(princ \"Hello World!\") (terpri)", "(format t \"Hello World!~%\")",
+					"(write-line \"Hello World!\")", "(write-string \"Hello World!\")",
+					"(format t \"Hello, ~a!~%\" \"World\")", "(format t \"~a~%\" 42)",
+					"(format t \"~s~%\" \"Hello World!\")", "(defstruct point x y) (write-line \"Hello World!\")",
+					"(define-condition boom (error) ((why :initarg :why))) (defun fail () (error 'boom :why 1)) "
+							+ "(write-line \"Hello World!\")",
+					"(handler-case (write-line \"Hello World!\") (error () 1))");
 		for (String spelling : spellings) {
 			byte[] module = compile(spelling, false, OptimizeLevel.DEFAULT);
 			Module.parse(module).assertWellFormed();
-			assertThat(module.length).describedAs(spelling).isLessThan(1024);
+			assertThat(module.length).describedAs(spelling).isLessThan(512);
+			assertThat(contains(dataSectionPayload(module), "%")).describedAs(spelling).isFalse();
+			assertThat(WasmSections.find(WasmSections.parseSections(module), 13)).describedAs(spelling).isNull();
 		}
 	}
 

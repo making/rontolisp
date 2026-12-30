@@ -156,6 +156,9 @@ pi_nogc_expected='3.1415916535897743'
 # node host instead of wasmtime flags, and that host pins the whole transcript --
 # every string the module hands out, not just the two integers it returns --
 # before printing the line below. Same source on both backends.
+#
+# A Java row is the same program as the Lisp ones above it, checked by the same
+# line. zlib has none: the Java library has no java.util.zip.
 dom_host='node:programs/dom_reactor/host.mjs'
 dom_expected='OK 8 host calls'
 
@@ -165,11 +168,21 @@ wasm_builds=(
   "hello_world_size|programs/hello_world/hello_world.lisp|--optimize=size||$hello_expected"
   "hello_world_component|programs/hello_world/hello_world.lisp|--component --optimize=size||$hello_expected"
   "hello_world_nogc|programs/hello_world/hello_world-nogc.lisp|--no-gc --optimize=size|--invoke say-hello|$hello_expected"
+  "hello_world_java_plain|programs/hello_world/HelloWorld.java|--optimize=off||$hello_expected"
+  "hello_world_java_optimize|programs/hello_world/HelloWorld.java|--optimize||$hello_expected"
+  "hello_world_java_size|programs/hello_world/HelloWorld.java|--optimize=size||$hello_expected"
+  "hello_world_java_component|programs/hello_world/HelloWorld.java|--component --optimize=size||$hello_expected"
+  "hello_world_java_nogc|programs/hello_world/HelloWorldNogc.java|--no-gc --optimize=size|--invoke sayHello|$hello_expected"
   "pi_approx_plain|programs/pi_approx/pi_approx.lisp|--optimize=off||$pi_expected"
   "pi_approx_optimize|programs/pi_approx/pi_approx.lisp|--optimize||$pi_expected"
   "pi_approx_size|programs/pi_approx/pi_approx.lisp|--optimize=size||$pi_expected"
   "pi_approx_component|programs/pi_approx/pi_approx.lisp|--component --optimize=size||$pi_expected"
   "pi_approx_nogc|programs/pi_approx/pi_approx-nogc.lisp|--no-gc --optimize=size|--invoke approx-pi|$pi_nogc_expected"
+  "pi_approx_java_plain|programs/pi_approx/PiApprox.java|--optimize=off||$pi_expected"
+  "pi_approx_java_optimize|programs/pi_approx/PiApprox.java|--optimize||$pi_expected"
+  "pi_approx_java_size|programs/pi_approx/PiApprox.java|--optimize=size||$pi_expected"
+  "pi_approx_java_component|programs/pi_approx/PiApprox.java|--component --optimize=size||$pi_expected"
+  "pi_approx_java_nogc|programs/pi_approx/PiApproxNogc.java|--no-gc --optimize=size|--invoke approxPi|$pi_nogc_expected"
   "zlib_plain|programs/zlib/zlib.lisp|--optimize=off||filter"
   "zlib_optimize|programs/zlib/zlib.lisp|--optimize||filter"
   "zlib_size|programs/zlib/zlib.lisp|--optimize=size||filter"
@@ -178,7 +191,20 @@ wasm_builds=(
   "dom_reactor_optimize|programs/dom_reactor/dom_reactor.lisp|--no-wasi --optimize|$dom_host|$dom_expected"
   "dom_reactor_size|programs/dom_reactor/dom_reactor.lisp|--no-wasi --optimize=size|$dom_host|$dom_expected"
   "dom_reactor_nogc|programs/dom_reactor/dom_reactor.lisp|--no-gc --no-wasi --optimize=size|$dom_host|$dom_expected"
+  "dom_reactor_java_plain|programs/dom_reactor/DomReactor.java|--no-wasi --optimize=off|$dom_host|$dom_expected"
+  "dom_reactor_java_optimize|programs/dom_reactor/DomReactor.java|--no-wasi --optimize|$dom_host|$dom_expected"
+  "dom_reactor_java_size|programs/dom_reactor/DomReactor.java|--no-wasi --optimize=size|$dom_host|$dom_expected"
+  "dom_reactor_java_nogc|programs/dom_reactor/DomReactor.java|--no-gc --no-wasi --optimize=size|$dom_host|$dom_expected"
 )
+
+# The library a Java program is compiled with, by SOURCE: the one whose annotation
+# declares a host import, read as source from this checkout. It is no flag of the
+# program, so the table does not show it.
+program_libraries() {
+  case "$1" in
+    */DomReactor.java) echo "--java-source-path $repo_root/rontolisp-java-wit/src/main/java" ;;
+  esac
+}
 
 # The gzip stream the zlib rows read from stdin, and the plaintext their output
 # has to equal. Generated rather than checked in: the artifact never sees it (the
@@ -205,8 +231,8 @@ measure_wasm_family() {
   for row in "${wasm_builds[@]}"; do
     IFS='|' read -r name src flags _runargs _check <<<"$row"
     printf '%-24s %s\n' "$name" "${flags:-(no flags)}"
-    # shellcheck disable=SC2086 -- flags is a deliberate word list
-    "${ronto[@]}" "$here/$src" -o "$out/$name.wasm" $flags
+    # shellcheck disable=SC2086,SC2046 -- flags and libraries are deliberate word lists
+    "${ronto[@]}" "$here/$src" -o "$out/$name.wasm" $flags $(program_libraries "$src")
   done
 
   echo ""
@@ -286,7 +312,11 @@ measure_wasm_family() {
       kind="$(module_kind "$out/$name.wasm")"
       wasi="$(module_wasi "$out/$name.wasm")"
       prog="$(basename "$(dirname "$src")")"
-      [[ "$src" == *-nogc.lisp ]] && prog="$prog (nogc source)"
+      case "$src" in
+        *-nogc.lisp) prog="$prog (nogc source)" ;;
+        *Nogc.java) prog="$prog (Java, nogc source)" ;;
+        *.java) prog="$prog (Java)" ;;
+      esac
       printf '| %s | %s | %s | %s | %s |\n' \
         "$prog" "$(flag_cell "$flags")" "$kind" "$wasi" "$(commas "$size")"
       json_rows+=("{\"family\":\"wasm\",\"name\":\"$name\",\"flags\":\"${flags:-}\",\"module\":\"$kind\",\"wasi\":\"$wasi\",\"bytes\":$size}")

@@ -1194,6 +1194,8 @@ class JavaWitImportTest {
 			assertThat(run.exitCode()).as("wasmtime: %s", run.stderr()).isZero();
 			assertThat(run.stdout()).as(call.get(0)).isEqualTo(call.getLast() + "\n");
 		}
+		// the field holds the binding from the start: no read of it is tested
+		assertThat(Files.readString(scalar, StandardCharsets.ISO_8859_1)).doesNotContain("NullPointerException");
 	}
 
 	/**

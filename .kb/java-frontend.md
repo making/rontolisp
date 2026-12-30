@@ -4220,8 +4220,13 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   `Echo` 256,140 -> 239,204, `java-calls-rust`'s `App` 172,395 -> 129,017. Byte-identical: the
   counter (GC and `--no-gc` components), `Worker` (`--no-gc`, `--no-wasi`), `Hello`,
   `page-hits.lisp`. A `--no-gc` core module imports as a Preview 1 one (bare names, `--preload`).
+  **A `static final` field declared as the lookup holds the binding from the start of the
+  program** (`holdsBinding`, 2026-12-30), as a decided field holds its value, so no read of it is
+  tested for `null`: size-report's `DomReactor` `--no-wasi` 3,128 -> 2,972 B, at `size` 2,250 ->
+  2,126, `--no-gc` 1,526 -> 866 with the receiver gone too ([no-gc-scalar-wasm.md](no-gc-scalar-wasm.md),
+  "Host imports").
   Pins: `JavaWitImportTest.aFlatInterfaceIsACoreModulesImportFromItsHost` (the `--no-gc`
-  module, a static field and `.get()`), `.aClassImplementsTheWorldAComponentExports` (the clock
+  module, a static field and `.get()`, untested for `null`), `.aClassImplementsTheWorldAComponentExports` (the clock
   wait, the program's own provider beside it).
 - **An interface of the component's own WASI surface** (`wasi:filesystem`, the base world's
   `wasi:cli` / `wasi:clocks` / `wasi:random`; 2026-11-28): its binding is lowered from the
@@ -6690,6 +6695,37 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   (`translateEscapes`); `JavaLoweringTest#aConstantControlIsRefusedWhereAJdkRefusesIt`,
   `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (where the checked entry is lowered),
   `JavaJdkMembersTest` (the three public exceptions).
+
+## A format of a constant control is its pieces (2026-12-30)
+
+**Invariant: a call whose control is a constant the static types of its arguments decide writes
+what `%java-format` would, without it.** `JavaFormatPieces`: `%s` and `%S` with no precision, `%d`
+`%x` of a whole number, `%f`, `%c`, `%b` of its own type and the boxes of these, with a width,
+`-`, `0`, `,`, an index and `<`, `%n`, `%%`. A control with one part outside that, a value the walk
+refuses or a locale the program makes (`foreignLocales`) goes to the walk whole.
+
+- **One rule written twice** (the pieces and `%java-format-one` / `%java-format-float`), both held
+  to a JDK by java-spec's `format-renders-the-conversions-programs-write`: `pieces()` writes each
+  conversion by a constant control, and the walk writes the same controls computed.
+- `%.nf` is `(%shortest-decimal value places)`, a primitive of every backend
+  ([format.md](format.md)).
+- `printf` writes each text on its own, the last with the line's end, only where nothing can
+  write between two (`threaded()`: the program reaches no thread) and no pair of halves may be cut
+  (`halvesPairs()`); else it joins them. Every argument is evaluated before the first write
+  (`held`), a mutable object's text after the last argument.
+- `String.format` answers a string of its own (`==` a literal is false, as on a JDK): a lone piece
+  that is another's text is copied, a number's is not.
+- **More than four parts go to the walk where the program holds it anyway** (`walksFormats()`, and
+  every conversion of the control one the walk has there): spring-di at `size`, 1,028,651 B
+  before any of this, is 1,028,951 with pieces for every control, and with the walk wherever it
+  is held 1,028,590, from four parts on 1,028,547, from five on 1,028,516.
+- Measured (raw / gzip -9): `printf("pi = %.15f%n", x)` in size-report's Java `pi_approx` 52,411 /
+  24,159 -> 2,728 / 2,028, at `size` 37,105 / 21,690 -> 2,711 / 2,050; `String.format("%d items",
+  n)` printed 61,429 / 27,099 -> 4,757 / 2,610; `%-8s|%5d|%.2f%n` 66,639 / 28,638 -> 10,146 /
+  5,857. A control outside it, at `size`: `%+d` 41,138 B, `%e` 42,781, `printf(args[0])` 48,992.
+- A width is filled from `make-string`, not by `String.repeat`, whose refusal of a negative count
+  brings its class and a builder (`printf("%5d%n", n)` 13,014 -> 7,635 B, at `size` 9,770 ->
+  6,025).
 
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
 

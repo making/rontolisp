@@ -23,11 +23,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class WasmUnusedParamsTest {
 
-	// Type 0: (i32 i32) -> i32; type 1: (i32) -> i32; type 2: () -> i32.
+	// Type 0: (i32 i32) -> i32; type 1: (i32) -> i32; type 2: () -> i32; type 3:
+	// ((ref null eq) i32) -> i32.
 	private static final Consumer<TypeDef> TYPES = types -> types
 		.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
 		.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I32 })
-		.addFunc(new Type[] {}, new Type[] { Type.I32 });
+		.addFunc(new Type[] {}, new Type[] { Type.I32 })
+		.addFunc(new Type[] { Type.EQ, Type.I32 }, new Type[] { Type.I32 });
 
 	private static byte[] module(int[] funcTypes, List<byte[]> bodies, Map<String, Integer> exports) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -141,6 +143,19 @@ class WasmUnusedParamsTest {
 		assertThat(code(dropped, 1)).containsExactly("41 7", "10 0", "0b");
 		assertThat(code(dropped, 2)).containsExactly("41 9", "10 0", "0b");
 		assertThat(WasmUnusedParams.drop(dropped)).isEqualTo(dropped);
+
+		// What a call makes where it pushes it is dropped where it is made: the
+		// instructions that made it are the peephole's to take apart.
+		byte[] made = body(0, w -> {
+			constant(w, 5);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+			constant(w, 7);
+			op(w, Instruction.CALL, 0);
+		});
+		byte[] ofMade = WasmUnusedParams.drop(module(new int[] { 3, 2 }, List.of(second, made), Map.of("a", 1)));
+		validate(ofMade);
+		assertThat(functionTypes(ofMade)).containsExactly(1, 2);
+		assertThat(code(ofMade, 1)).containsExactly("41 5", "fb", "1a", "41 7", "10 0", "0b");
 	}
 
 	@Test

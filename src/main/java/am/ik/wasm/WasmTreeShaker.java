@@ -7,10 +7,12 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import am.ik.wasm.WasmSections.ImportEntry;
 import am.ik.wasm.WasmSections.IntList;
@@ -147,9 +149,10 @@ public final class WasmTreeShaker {
 	 * single-call-site inliner) must pin it, as for an {@code OwnedDataSegment} owner.
 	 *
 	 * <p>
-	 * A range that {@code follows} another is cut exactly when that one is, whatever
-	 * cites either: a byte a table holds for a string, which its reader must find zero
-	 * where the string's bytes are ({@link #followedBy}).
+	 * A range that {@code follows} others is cut only where every one of them is,
+	 * whatever cites those: a byte a table holds for a string, which its reader must find
+	 * zero where the string's bytes are ({@link #followedBy}), and the texts a record
+	 * points at, cut with the last record naming them ({@link #namedBy}).
 	 *
 	 * <p>
 	 * A cut of fewer bytes than the segment it would open costs is not a cut of the
@@ -165,11 +168,11 @@ public final class WasmTreeShaker {
 	 * well
 	 * @param readerFuncIndices global function indices (pre-shake) whose reachability
 	 * decides the range in place of the probe, or null to decide it by observation
-	 * @param follows the range whose fate this one shares, or null for a range decided on
-	 * its own
+	 * @param follows the ranges this one is cut with the last of, each ahead of it in the
+	 * list the shake is given; empty for a range decided on its own
 	 */
 	public record DroppableDataRange(int segmentIndex, int start, int end, int probeStart, int probeEnd,
-			boolean ownCitationKeeps, int @Nullable [] readerFuncIndices, @Nullable DroppableDataRange follows) {
+			boolean ownCitationKeeps, int @Nullable [] readerFuncIndices, List<DroppableDataRange> follows) {
 
 		/**
 		 * A range decided on its own.
@@ -186,7 +189,7 @@ public final class WasmTreeShaker {
 		 */
 		public DroppableDataRange(int segmentIndex, int start, int end, int probeStart, int probeEnd,
 				boolean ownCitationKeeps, int @Nullable [] readerFuncIndices) {
-			this(segmentIndex, start, end, probeStart, probeEnd, ownCitationKeeps, readerFuncIndices, null);
+			this(segmentIndex, start, end, probeStart, probeEnd, ownCitationKeeps, readerFuncIndices, List.of());
 		}
 
 		/**
@@ -196,7 +199,22 @@ public final class WasmTreeShaker {
 		 * @return the range
 		 */
 		public DroppableDataRange followedBy(int start, int end) {
-			return new DroppableDataRange(this.segmentIndex, start, end, start, end, false, null, this);
+			return new DroppableDataRange(this.segmentIndex, start, end, start, end, false, null, List.of(this));
+		}
+
+		/**
+		 * The named form: bytes the words of other ranges point at, where the scan sees
+		 * no citation. They are cut when every one of those ranges is and no body cites
+		 * the bytes themselves.
+		 * @param segmentIndex index of the segment within the data section
+		 * @param start offset of the range within that segment's bytes
+		 * @param end end offset (exclusive) of the range within that segment's bytes
+		 * @param records the ranges whose words point at the bytes, at least one
+		 * @return the range
+		 */
+		public static DroppableDataRange namedBy(int segmentIndex, int start, int end,
+				List<DroppableDataRange> records) {
+			return new DroppableDataRange(segmentIndex, start, end, start, end, true, null, List.copyOf(records));
 		}
 
 		/**
@@ -242,6 +260,30 @@ public final class WasmTreeShaker {
 				boolean ownCitationKeeps) {
 			return new DroppableDataRange(segmentIndex, start, end, start, end, ownCitationKeeps,
 					readerFuncIndices.clone());
+		}
+
+		/**
+		 * The ranges of a module whose functions were renumbered since, each decided as
+		 * before.
+		 * @param ranges the ranges, one that follows others behind them
+		 * @param renumbered the readers of a range as the module numbers them now, the
+		 * ones it no longer has left out
+		 * @return the ranges, in their order
+		 */
+		public static List<DroppableDataRange> renumbered(List<DroppableDataRange> ranges,
+				UnaryOperator<int[]> renumbered) {
+			Map<DroppableDataRange, DroppableDataRange> now = new IdentityHashMap<>();
+			List<DroppableDataRange> out = new ArrayList<>(ranges.size());
+			for (DroppableDataRange r : ranges) {
+				int @Nullable [] readers = r.readerFuncIndices();
+				DroppableDataRange range = readers == null && r.follows().isEmpty() ? r
+						: new DroppableDataRange(r.segmentIndex(), r.start(), r.end(), r.probeStart(), r.probeEnd(),
+								r.ownCitationKeeps(), readers == null ? null : renumbered.apply(readers),
+								r.follows().stream().map(now::get).toList());
+				now.put(r, range);
+				out.add(range);
+			}
+			return out;
 		}
 
 		/**
@@ -1101,27 +1143,20 @@ public final class WasmTreeShaker {
 		}
 		int[] sorted = live.toSortedArray();
 		List<DroppableDataRange> dead = new ArrayList<>();
-		Set<DroppableDataRange> deadLeaders = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		Set<DroppableDataRange> cut = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 		for (DroppableDataRange r : candidates) {
-			if (r.follows() != null || r.end() <= r.start() || r.probeEnd() <= r.probeStart()
-					|| deadSegments.contains(r.segmentIndex())) {
+			if (r.end() <= r.start() || r.probeEnd() <= r.probeStart() || deadSegments.contains(r.segmentIndex())) {
 				continue;
 			}
 			int base = segments.get(r.segmentIndex()).offset();
 			int address = base + r.probeStart();
 			int @Nullable [] readers = r.readerFuncIndices();
-			boolean probeCited = readers != null ? anyOwnerAlive(readers, reachable, reachable.length)
-					: containsInRange(sorted, address, address + (r.probeEnd() - r.probeStart()) - 1);
-			boolean ownCited = r.ownCitationKeeps() && containsInRange(sorted, base + r.start(), base + r.end() - 1);
-			if (!probeCited && !ownCited) {
+			boolean read = !r.follows().isEmpty() ? !cut.containsAll(r.follows())
+					: readers != null ? anyOwnerAlive(readers, reachable, reachable.length)
+							: containsInRange(sorted, address, address + (r.probeEnd() - r.probeStart()) - 1);
+			if (!read && !(r.ownCitationKeeps() && containsInRange(sorted, base + r.start(), base + r.end() - 1))) {
 				dead.add(r);
-				deadLeaders.add(r);
-			}
-		}
-		for (DroppableDataRange r : candidates) {
-			@Nullable DroppableDataRange leader = r.follows();
-			if (leader != null && r.end() > r.start() && deadLeaders.contains(leader)) {
-				dead.add(r);
+				cut.add(r);
 			}
 		}
 		return dead;

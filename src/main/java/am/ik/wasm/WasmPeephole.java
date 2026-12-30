@@ -10,6 +10,7 @@ import java.util.function.IntUnaryOperator;
 import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.BlockType;
 import am.ik.wasm.WasmCodeModel.Instr;
+import am.ik.wasm.WasmCodeModel.StructType;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmSections.Section;
 import org.jspecify.annotations.Nullable;
@@ -60,6 +61,9 @@ import org.jspecify.annotations.Nullable;
  * caller names {@code F} a pure producer of a non-null reference, or when F's whole body
  * is one pure value, as the first pass leaves it: a constant built from constant
  * arguments, or a global read, for nobody goes whole.</li>
+ * <li>an object made only to be dropped -- {@code struct.new}, {@code array.new_fixed} or
+ * {@code ref.i31}, then {@code drop} -- -&gt; one {@code drop} per value it was made of,
+ * where that is no more bytes: an instance a body moved here never reads.</li>
  * <li>{@code ref.i31; ref.cast (ref i31)} -&gt; {@code ref.i31}: the operand's type says
  * so, and {@code i32.const K; ref.i31; i31.get_s} -&gt; {@code i32.const K} for a K the
  * box holds: a literal boxed for a parameter that unboxes it.</li>
@@ -104,6 +108,9 @@ public final class WasmPeephole {
 	private static final int SEC_FUNCTION = 3;
 
 	private static final int SEC_CODE = 10;
+
+	/** More values than an instruction takes. */
+	private static final int MANY = Integer.MAX_VALUE;
 
 	/**
 	 * Rewrites every code entry of a core module, with no call treated as pure.
@@ -171,7 +178,8 @@ public final class WasmPeephole {
 			pureBodies[d] = pureBody(entries.get(d));
 		}
 		PureCalls pure = new PureCalls(pureNonNullCall, f -> f >= imported && pureBodies[f - imported],
-				f -> f < imported ? -1 : types.func(defTypeIdx[f - imported]).params().size(), finished);
+				f -> f < imported ? -1 : types.func(defTypeIdx[f - imported]).params().size(),
+				t -> types.types().get(t) instanceof StructType struct ? struct.fields().size() : MANY, finished);
 		// The functions each body the first pass left alone calls (null for a body it
 		// changed): such a body can only change again at a call of a constant function.
 		Object[] first = new Object[bodies];
@@ -299,11 +307,11 @@ public final class WasmPeephole {
 	/**
 	 * The calls a caller named pure producers of a non-null reference, the functions
 	 * whose whole body is one pure value, each function's parameter count (-1 for an
-	 * import, which is never either), and whether the module is finished
-	 * ({@link #finish}).
+	 * import, which is never either), each struct type's field count, and whether the
+	 * module is finished ({@link #finish}).
 	 */
 	private record PureCalls(java.util.function.IntPredicate pure, java.util.function.IntPredicate pureBody,
-			IntUnaryOperator paramCount, boolean finished) {
+			IntUnaryOperator paramCount, IntUnaryOperator fieldCount, boolean finished) {
 
 		boolean test(int function) {
 			return this.pure.test(function);
@@ -494,6 +502,22 @@ public final class WasmPeephole {
 			}
 			return true;
 		}
+		int parts = b.opcode == Instruction.DROP ? parts(a, pureNonNullCall) : MANY;
+		if (parts != MANY) {
+			// As many drops as the two are bytes, and one more for each value pushed
+			// right in front of them, which goes with it.
+			for (int i = a.in.end - a.in.start + 1, at = n - 3; i < parts; i++, at--) {
+				if (at < 0 || !isPure(out.get(at))) {
+					return false;
+				}
+			}
+			out.remove(n - 1);
+			out.remove(n - 2);
+			for (int i = parts; i > 0; i--) {
+				add(out, new Op(a.in, Instruction.DROP, new byte[] { (byte) Instruction.DROP }), pureNonNullCall);
+			}
+			return true;
+		}
 		if (isGc(a, Instruction.I31_REF_NEW) && isGc(b, Instruction.REF_CAST) && b.in.a == WasmCodeModel.HEAP_I31) {
 			out.remove(n - 1);
 			return true;
@@ -642,6 +666,21 @@ public final class WasmPeephole {
 
 	private static boolean isGc(Op op, int sub) {
 		return op.opcode == Instruction.GC_PREFIX && op.bytes == null && op.in.sub == sub;
+	}
+
+	// How many values the object an instruction makes takes off the stack, MANY for any
+	// other instruction.
+	private static int parts(Op op, PureCalls module) {
+		if (op.opcode != Instruction.GC_PREFIX || op.bytes != null) {
+			return MANY;
+		}
+		return switch (op.in.sub) {
+			case Instruction.STRUCT_NEW -> module.fieldCount().applyAsInt((int) op.in.a);
+			case Instruction.STRUCT_NEW_DEFAULT -> 0;
+			case Instruction.ARRAY_NEW_FIXED -> (int) op.in.b;
+			case Instruction.I31_REF_NEW -> 1;
+			default -> MANY;
+		};
 	}
 
 	// Whether a constant is what `ref.i31; i31.get_s` answers for it.

@@ -322,7 +322,8 @@ final class NoGcInternalForms {
 		return list(List.of(items));
 	}
 
-	private static LispVal list(List<LispVal> items) {
+	/** A list of forms. */
+	static LispVal list(List<LispVal> items) {
 		LispVal result = LispNil.INSTANCE;
 		for (int i = items.size() - 1; i >= 0; i--) {
 			result = new LispCons(items.get(i), result);

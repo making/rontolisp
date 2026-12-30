@@ -24,9 +24,12 @@ import org.jspecify.annotations.Nullable;
  * start function, no table: the module's own {@code call} and {@code return_call} are
  * every caller), its body never names the local, and every call site pushes the argument
  * with one instruction that reads nothing a later instruction could miss and cannot trap
- * -- {@code ref.null}, a constant, {@code local.get}, {@code global.get}. The argument's
- * instruction is deleted, the function takes a type without the parameter (one the module
- * has, else one appended), and its remaining locals are renumbered.
+ * -- {@code ref.null}, a constant, {@code local.get}, {@code global.get} -- or makes it
+ * where it is pushed: a struct, an array of the elements under it, an {@code i31}. The
+ * argument's instruction is deleted, or a {@code drop} written behind the one that makes
+ * it, which {@link WasmPeephole} takes apart with it; the function takes a type without
+ * the parameter (one the module has, else one appended), and its remaining locals are
+ * renumbered.
  * <p>
  * The argument is found by following the operand stack from the start of the body: each
  * value remembers the instruction that pushed it, a value a branch may carry out of its
@@ -53,6 +56,12 @@ public final class WasmUnusedParams {
 
 	/** A stack value no single deletable instruction stands for. */
 	private static final int OPAQUE = -1;
+
+	/** Beside the index of an instruction that made the value out of ones under it. */
+	private static final int MADE = 1 << 30;
+
+	/** What becomes of an instruction: it goes, or a {@code drop} follows it. */
+	private static final byte DELETED = 1, DROPPED = 2;
 
 	private WasmUnusedParams() {
 	}
@@ -232,13 +241,14 @@ public final class WasmUnusedParams {
 			}
 			newDefType[f - imported] = index;
 		}
-		// Per body: the instructions to leave out.
-		Map<Integer, boolean[]> deleted = new HashMap<>();
+		// Per body: the instructions to leave out or to drop the value of.
+		Map<Integer, byte[]> deleted = new HashMap<>();
 		for (Map.Entry<Integer, List<int[]>> e : producers.entrySet()) {
 			int callee = e.getKey();
 			for (int[] site : e.getValue()) {
 				if ((dropped[callee] & (1L << site[2])) != 0) {
-					deleted.computeIfAbsent(site[0], k -> new boolean[bodies[k].code().size()])[site[1]] = true;
+					deleted.computeIfAbsent(site[0], k -> new byte[bodies[k].code().size()])[site[1]
+							& ~MADE] = (site[1] & MADE) != 0 ? DROPPED : DELETED;
 				}
 			}
 		}
@@ -246,7 +256,7 @@ public final class WasmUnusedParams {
 		WasmParallel.forEach(bodies0, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
 			long gone = dropped[imported + d];
-			boolean[] skip = deleted.get(d);
+			byte[] skip = deleted.get(d);
 			trimmed[d] = gone == 0 && skip == null ? entry
 					: rewrite(entry, java.util.Objects.requireNonNull(bodies[d]), skip, gone);
 		});
@@ -282,14 +292,14 @@ public final class WasmUnusedParams {
 
 	// A code entry without the deleted instructions, its locals renumbered past the
 	// parameters it no longer takes.
-	private static byte[] rewrite(byte[] entry, Body body, boolean @Nullable [] skip, long gone) {
+	private static byte[] rewrite(byte[] entry, Body body, byte @Nullable [] skip, long gone) {
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 		List<Instr> code = body.code();
 		int start = code.isEmpty() ? entry.length : code.get(0).start;
 		out.write(entry, 0, start);
 		for (int i = 0; i < code.size(); i++) {
 			Instr in = code.get(i);
-			if (skip != null && skip[i]) {
+			if (skip != null && skip[i] == DELETED) {
 				continue;
 			}
 			if (gone != 0 && (in.op == 0x20 || in.op == 0x21 || in.op == 0x22)) {
@@ -300,6 +310,9 @@ public final class WasmUnusedParams {
 				continue;
 			}
 			out.write(entry, in.start, in.end - in.start);
+			if (skip != null && skip[i] == DROPPED) {
+				out.write(0x1A);
+			}
 		}
 		return out.toByteArray();
 	}
@@ -333,8 +346,8 @@ public final class WasmUnusedParams {
 		/**
 		 * @param callee the function called
 		 * @param param an unread parameter of it
-		 * @param producer the index of the one instruction that pushed the argument, or
-		 * {@link #OPAQUE}
+		 * @param producer the index of the one instruction that pushed the argument, with
+		 * {@link #MADE} where it made it of values under it, or {@link #OPAQUE}
 		 */
 		void argument(int callee, int param, int producer);
 
@@ -343,7 +356,8 @@ public final class WasmUnusedParams {
 	/**
 	 * The operand stack of one body, followed instruction by instruction: each value is
 	 * the index of the instruction that pushed it when that instruction alone made it and
-	 * may be deleted, else {@link #OPAQUE}.
+	 * may be deleted, or made it of values under it and may be dropped ({@link #MADE}),
+	 * else {@link #OPAQUE}.
 	 */
 	static final class Operands {
 
@@ -535,7 +549,7 @@ public final class WasmUnusedParams {
 					push(OPAQUE);
 				}
 				case 0xFB -> {
-					return gc(in, types);
+					return gc(i, in, types);
 				}
 				case 0xFC -> {
 					if (in.sub <= 0x07) {
@@ -569,17 +583,21 @@ public final class WasmUnusedParams {
 			return true;
 		}
 
-		private boolean gc(Instr in, TypeSection types) {
+		private boolean gc(int i, Instr in, TypeSection types) {
 			switch (in.sub) {
 				case 0x00 -> { // struct.new
 					if (!(types.types().get((int) in.a) instanceof StructType st)) {
 						return false;
 					}
 					pop(st.fields().size());
-					push(OPAQUE);
+					push(i | MADE);
 				}
-				case 0x01 -> push(OPAQUE); // struct.new_default
-				case 0x02, 0x03, 0x04, 0x07, 0x0F, 0x14, 0x15, 0x16, 0x17, 0x1C, 0x1D, 0x1E -> {
+				case 0x01 -> push(i | MADE); // struct.new_default
+				case 0x1C -> { // ref.i31
+					pop(1);
+					push(i | MADE);
+				}
+				case 0x02, 0x03, 0x04, 0x07, 0x0F, 0x14, 0x15, 0x16, 0x17, 0x1D, 0x1E -> {
 					pop(1);
 					push(OPAQUE);
 				}
@@ -590,7 +608,7 @@ public final class WasmUnusedParams {
 				}
 				case 0x08 -> { // array.new_fixed
 					pop((int) in.b);
-					push(OPAQUE);
+					push(i | MADE);
 				}
 				case 0x0E -> pop(3); // array.set
 				case 0x10 -> pop(4); // array.fill

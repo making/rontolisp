@@ -413,9 +413,17 @@ public final class CompiledAheadForms {
 		if (!(call.car() instanceof LispSymbol head) || macroEval.inLocalMacroScope()) {
 			return null;
 		}
-		if (LispNames.EVAL.equals(head.name()) && parts.size() == 2
-				&& quotedDatum(parts.get(1)) instanceof LispVal datum && plain(datum)) {
-			return evalAhead(call, datum, macroEval);
+		if (LispNames.EVAL.equals(head.name()) && parts.size() == 2) {
+			LispVal argument = parts.get(1);
+			LispVal expanded = UserMacroExpander.expandedLiteral(argument);
+			if (expanded != null) {
+				return evalExpansion(call,
+						UserMacroExpander.expansionOfLiteral((LispCons) argument, expanded, macroEval), macroEval);
+			}
+			if (quotedDatum(argument) instanceof LispVal datum && plain(datum)) {
+				return evalAhead(call, datum, macroEval);
+			}
+			return null;
 		}
 		if (LispNames.COMPILE.equals(head.name()) && parts.size() == 3
 				&& quotedDatum(parts.get(2)) instanceof LispCons lambda && isLambdaExpression(lambda, false)
@@ -423,6 +431,19 @@ public final class CompiledAheadForms {
 			return compileAhead(call, parts, lambda, macroEval);
 		}
 		return null;
+	}
+
+	/**
+	 * {@code (eval (macroexpand-1 'FORM))}, whose expansion the walk makes: the
+	 * {@code eval} of the expansion, as the form it stands for where a compiler finds
+	 * that by its name ({@link LispMacroExpander#foldNativeExpansion}).
+	 */
+	private LispVal evalExpansion(LispCons call, LispVal expansion, LispEvaluator macroEval) {
+		LispVal folded = LispMacroExpander.foldNativeExpansion(expansion);
+		LispVal form = folded != null ? folded : expansion;
+		LispVal ahead = plain(form) ? evalAhead(call, form, macroEval) : null;
+		return ahead != null ? ahead
+				: SourceProvenance.inherit(call, list(call.car(), list(ReaderSymbols.QUOTE, form)));
 	}
 
 	/** {@code (eval 'FORM)}: the call of FORM's function, or null to leave it. */

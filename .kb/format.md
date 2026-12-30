@@ -494,6 +494,16 @@ cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the a
   rendered text in `format-control` and nil `format-arguments`, on BOTH paths
   ([error-handling.md](error-handling.md)).
 
+### `%shortest-decimal`: Java's `%.nf`, another rule
+`(%shortest-decimal value places)` rounds the digits of `Double.toString` half up and writes zeros
+behind them (`java.util.Formatter`, "Float and Double"): 1/4 at one place is `0.3`, 1.005 at two
+`1.01`, where `%fixed-decimal` rounds `x * 10^d` half to even, so neither can be the other. The sign is
+the double's highest bit (`-0.00`), no places leave no point, a NaN and an infinity are their names.
+`FixedDecimal.shortest`, `_shortdec`, `_shortest_dec`; `FixedDecimalTest`. The WASM body holds no data --
+it writes its text from the last character to the first and its names are `i64` constants -- and
+interning a string while a runtime body is built is too late: the data is fixed by then. Only a program
+naming the primitive holds the body, at `--optimize=off` too.
+
 ## The float printer: one Schubfach selection on all four backends
 Free-format float text (`print`/`princ`/`prin1`, `princ-to-string`, `format ~A`/`~S`, the array
 printers, jzon JSON output) is **byte-identical on all four backends**: the shortest decimal that
@@ -511,13 +521,15 @@ lowercase exponent marker. Authority: `am.ik.rontolisp.FloatText` (`doubleText` 
   `WasmSchubfachRuntimeBuilder`), every statement of it found there under the same names;
   the table's compression, the division by 10 and the formatter are ours
   (`.kb/java-frontend-provenance.md`).
-- The 617-entry 126-bit power table compresses to a **~755-byte blob** (`SchubfachTables`): every
-  27th entry exactly, a `5^j` multiplier table, and a 2-bit correction per entry derived at emit
+- The 617-entry 126-bit power table compresses to a **523-byte blob** (`SchubfachTables`): every
+  28th entry exactly (`5^27` is the last power an i64 holds) and a 2-bit correction per entry derived at emit
   time by comparing a bit-exact replay of the runtime recomposition against the exact BigInteger
   value -- **the build fails if a correction ever leaves 2 bits**, so the table cannot drift.
   `SchubfachTables` also mirrors the u64 instruction sequence the wasm bodies perform, pinned by
   `SchubfachTablesTest` against `FloatText` over millions of values (exhaustive tiny denormals
-  included), plus ci-spec `ieee-float-shortest-round-trip-printing`.
+  included), plus ci-spec `ieee-float-shortest-round-trip-printing`. The `5^j` a recomposition
+  multiplies by is multiplied up, at most 27 times: its table was 224 of 755 bytes until 2026-12-30,
+  and 500,000 `Double.toString`s take what they took (2.5 to 2.8 s of CPU either way).
 - **Single-float width**: scalars are all `double-float`, but a packed `#f(...)` element prints at
   its **f32** width (`FloatText.singleText`, `_f32_dec` on wasm, a transient `Float`/`TYPE_F32BOX`
   box on the JVM/GC print path) so `#f(0.1)` round-trips; `aref` still answers the widened double.

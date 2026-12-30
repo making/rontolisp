@@ -51,21 +51,18 @@ import java.nio.ByteOrder;
  * every entry as a literal), the division by 10 where the original multiplies by a
  * reciprocal, unsigned comparisons at the double width, and the trailing-zero strip in
  * place of the original's formatting. The full table in that formulation is 617 entries
- * of 126 bits (~9.9 KB). What is emitted instead is a SPARSE table of every 27th entry
- * plus a 5^j multiplier table and a 2-bit correction per k -- ~0.75 KB -- and
- * {@code g(k)} is recomposed at runtime as {@code round(gSparse * 5^j)} normalized to 126
- * bits plus the correction. The corrections are derived here at emit time by comparing
- * the exact BigInteger value with a bit-exact replay of the runtime recomposition, and
- * asserted to fit two bits, so the compressed table cannot silently disagree with the
- * exact one.
+ * of 126 bits (~9.9 KB). What is emitted instead is a SPARSE table of every 28th entry
+ * and a 2-bit correction per k -- ~0.5 KB -- and {@code g(k)} is recomposed at runtime as
+ * {@code round(gSparse * 5^j)} normalized to 126 bits plus the correction, 5^j multiplied
+ * up. The corrections are derived here at emit time by comparing the exact BigInteger
+ * value with a bit-exact replay of the runtime recomposition, and asserted to fit two
+ * bits, so the compressed table cannot silently disagree with the exact one.
  *
  * <p>
  * Blob layout (little-endian):
  * <ul>
- * <li>{@code [SPARSE_OFF, POW5_OFF)}: {@code SPARSE_COUNT} entries of 16 bytes, the
+ * <li>{@code [SPARSE_OFF, CORR_OFF)}: {@code SPARSE_COUNT} entries of 16 bytes, the
  * 126-bit {@code g} for {@code k = K_MIN + m*PERIOD} as (low i64, high i64);</li>
- * <li>{@code [POW5_OFF, CORR_OFF)}: {@code 5^j} for {@code j} in {@code [0, PERIOD)} as
- * i64;</li>
  * <li>{@code [CORR_OFF, BLOB_SIZE)}: the per-k corrections, {@code corr + 1} in 2 bits,
  * packed four per byte, indexed by {@code k - K_MIN}.</li>
  * </ul>
@@ -82,16 +79,14 @@ final class SchubfachTables {
 	static final int K_MAX = 292;
 
 	/** Sparse-table stride; 5^(PERIOD-1) must fit in an unsigned i64. */
-	static final int PERIOD = 27;
+	static final int PERIOD = 28;
 
 	/** Sparse entries, covering k up to K_MIN + (SPARSE_COUNT-1)*PERIOD >= K_MAX. */
 	static final int SPARSE_COUNT = (K_MAX - K_MIN + PERIOD - 1) / PERIOD + 1;
 
 	static final int SPARSE_OFF = 0;
 
-	static final int POW5_OFF = SPARSE_COUNT * 16;
-
-	static final int CORR_OFF = POW5_OFF + PERIOD * 8;
+	static final int CORR_OFF = SPARSE_COUNT * 16;
 
 	static final int BLOB_SIZE = CORR_OFF + (K_MAX - K_MIN + 4) / 4;
 
@@ -102,8 +97,6 @@ final class SchubfachTables {
 	// sparse[m] = {lo, hi} of g(K_MIN + m*PERIOD)
 	private static final long[][] SPARSE = new long[SPARSE_COUNT][2];
 
-	private static final long[] POW5 = new long[PERIOD];
-
 	// corr[k - K_MIN] in {-1, 0, 1}
 	private static final byte[] CORR = new byte[K_MAX - K_MIN + 1];
 
@@ -112,10 +105,6 @@ final class SchubfachTables {
 			BigInteger g = gExact(K_MIN + m * PERIOD);
 			SPARSE[m][0] = g.longValue();
 			SPARSE[m][1] = g.shiftRight(64).longValue();
-		}
-		POW5[0] = 1L;
-		for (int j = 1; j < PERIOD; j++) {
-			POW5[j] = POW5[j - 1] * 5L;
 		}
 		for (int k = K_MIN; k <= K_MAX; k++) {
 			long[] approx = composeNoCorrection(k);
@@ -157,7 +146,10 @@ final class SchubfachTables {
 		int j = m * PERIOD - idx;
 		long gsLo = SPARSE[m][0];
 		long gsHi = SPARSE[m][1];
-		long p5 = POW5[j];
+		long p5 = 1;
+		for (int i = 0; i < j; i++) {
+			p5 *= 5;
+		}
 		long lo = gsLo * p5;
 		long mid0 = Math.unsignedMultiplyHigh(gsLo, p5);
 		long t1 = gsHi * p5;
@@ -214,9 +206,6 @@ final class SchubfachTables {
 		for (long[] entry : SPARSE) {
 			buf.putLong(entry[0]);
 			buf.putLong(entry[1]);
-		}
-		for (long p : POW5) {
-			buf.putLong(p);
 		}
 		byte[] out = buf.array();
 		for (int idx = 0; idx < CORR.length; idx++) {

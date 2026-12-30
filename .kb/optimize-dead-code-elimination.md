@@ -224,10 +224,16 @@ segment as one active segment per surviving run, **each at the address it alread
   is the same -- a cut reads as zeros either way, and a packed module's image is byte for
   byte what it was -- and a dead string is as absent. What made it due: the intern table's
   byte of a cut string, a cut of one byte.
-- **A range may follow another** (`DroppableDataRange.followedBy`): cut exactly when its
-  leader is, whatever cites either. For a byte a table holds of a string, which the table's
-  reader must find zero where the string's bytes are. Both pinned by
-  `WasmTreeShakerTest#aRangeProbedElsewhereStaysWhileItsOwnBytesAreStillCited`.
+- **A range may follow others** (`DroppableDataRange.followedBy`, `namedBy`): cut exactly when
+  each of them is. For a byte a table holds of a string, which the table's reader must find zero
+  where the string's bytes are, whatever cites either; and for a string that records of the data
+  name, which a body's own citation keeps as well. The leaders stand in front of it in the list.
+  All pinned by `WasmTreeShakerTest#aRangeProbedElsewhereStaysWhileItsOwnBytesAreStillCited`.
+- **An instance layout is a candidate, and each text the layouts name follows them** (2026-12-30,
+  `StringTable.addLayoutRecord`, `addLayoutText`): a record's address is in the body that makes or
+  tests the instance. Two blobs hold such addresses where no scan sees them and pin what they name
+  (`pinLayoutRecord`): the `#S` reader's directory and the image's instance maker's table. A new
+  one owes the same.
 - **A closure's funcId is such a constant** (the `TYPE_CLOSURE` field is i32): on Preview 1 /
   `--no-wasi` the funcIds (~330 on a small program) fall inside the blob that starts at 256, so each
   live one keeps the string it lands in. Exact size equality across a funcId shift holds only under
@@ -238,9 +244,8 @@ segment as one active segment per surviving run, **each at the address it alread
 - **The COMPILER decides candidacy through a window**: `StringTable.attributing(true/false)`
   brackets passes 2a-2c, where a body's own `i32.const` is the only consumer;
   `StringTable.addBodyString` is the same grant spelled explicitly. **Interning with the window
-  CLOSED retracts candidacy for good**, whichever came first -- which the instance-layout blob
-  (built BEFORE Pass 2a), the `_lookup` rows, the `eval` special-form offsets and the reader's
-  char-name / struct-directory tables rely on.
+  CLOSED retracts candidacy for good**, whichever came first -- which the `_lookup` rows, the
+  `eval` special-form offsets and the reader's char-name / struct-directory tables rely on.
 - **A baked packed-vector literal is a candidate too** (`StringTable.appendShakeableBlob`): a
   literal `(unsigned-byte 8|16|32)` table of 16+ elements, raw little-endian, never deduplicated.
   **The loop must take its base from an `i32.const`, not the load's memarg offset** -- the probe
@@ -284,6 +289,41 @@ segment as one active segment per surviving run, **each at the address it alread
   behaviorally `optimizedProgramKeepsEveryStringALiveBodyStillAddresses` +
   `optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo` -- differential, because a wrongly-cut
   range prints garbage rather than trapping.
+
+### The shake, twice (every level)
+`shakeCore` shakes the module, sweeps the bodies left, and shakes again. The passes in front of
+the first leave a handler nothing is thrown to, a store nobody reads and an object only dropped,
+and each names a function, a type or an address. The sweep: `WasmIdleHandlers.drop`,
+`WasmDeadEnds.mark`, `WasmUntargetedBlocks.unwrap`, `WasmLocalSink.sink`, `WasmPeephole.rewrite`.
+
+- **The data is cut by the second alone, and must be cut there**: `WasmKeyedConstants` and
+  `WasmLiteralTable`, behind it, move constants out of the bodies, where no scan finds them.
+- A claim on a function (`OwnedDataSegment`, `readBy`, the pure calls) is in the first shake's
+  input's numbers: `finished` and `DroppableDataRange.renumbered` take it over.
+- **A `try_table` nothing is thrown in is a `block`** (`am.ik.wasm.WasmIdleHandlers`). What throws: a
+  `throw`, a call of a function value, of a function holding one, of an import -- but a preview-1
+  function other than `proc_exit`, which only returns. A Java `main` stands in a handler that
+  reports the uncaught exception: the reporter, the tag and the exceptions' types of a program that
+  throws nothing.
+- Measured 2026-12-30 with the layouts above and the rule for a dropped object below (raw /
+  gzip -9), none larger:
+
+  | program | before | after |
+  | --- | --- | --- |
+  | Java's hello world, default level | 1,148 / 740 | 329 / 300 |
+  | the same with `main(String[])` | 1,204 / 776 | 329 / 300 |
+  | `(handler-case (write-line ..) (error ..))` | 1,278 | 456 |
+  | size-report's hello world | 336 | 329 |
+  | its zlib, default / `size` | 81,501 / 32,061, 48,298 / 25,390 | 81,178 / 31,802, 48,121 / 25,172 |
+  | httpbin's Worker | 72,405 / 37,502 | 72,300 / 37,368 |
+  | hello-clack's | 146,876 / 81,728 | 146,459 / 81,385 |
+  | hello-ningle's | 495,775 / 250,433 | 495,468 / 249,918 |
+  | spring-di at `size` | 1,030,600 / 622,517 | 1,028,651 / 620,557 |
+
+CPU of a whole compile, before / after: hello-ningle's Worker 133.6 / 133.3 s, spring-di at `size`
+258.0 / 249.6 s.
+
+Pins: `WasmIdleHandlersTest`, `WasmTreeShakerTest#everySpellingOfHelloWorldReachesTheSameFloor`.
 
 ### The print family's literal fold
 An output built-in whose argument is a LITERAL does not call the generic printer: the text is a
@@ -392,6 +432,10 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   54,251, `http/Server.java`'s 156,597 / 75,916 -> 156,373 / 75,859, hello-clack's 533,278 / 230,110
   -> 532,828 / 229,973, hello-ningle's 1,078,139 / 438,833 -> 1,077,566 / 438,660; `--no-gc` 0-1 B. A
   run over Boot's 3.2 MB is 0.4 s of CPU.
+- **An object made only to be dropped is the drops of its values** (2026-12-30): a constructor moved
+  to its one call leaves `struct.new; drop` where nothing reads the instance (Java's `new Main()` in
+  front of an instance `main`). Declined past as many values as the two instructions are bytes, but
+  for those pushed right in front.
 - `call F` of a function whose whole body is `i32.const K` is a SECOND pass (the fold's debris hides
   the constant). The case is `_eql_tail` in a module with no boxed number or character
   (`.kb/eq-numbers.md`): **a never-taken call still costs the caller ~8-10% in a tight loop**
@@ -887,7 +931,9 @@ smaller than caller plus callee, so the pass cannot grow the code or function se
   the wrapper block would cost exactly what the move saves. Over another value it takes the branch:
   the value left with the callee's frame, and an `end` finds both ("A null test as the branch" below
   leaves `ref.null eq; X; br_on_null 0; return_call F`). At a tail site a body ending in a tail call
-  takes no `return` behind it, unless a branch to its own label leaves the wrapper there.
+  takes no `return` behind it, unless a branch to its own label leaves the wrapper there. A
+  trailing `return` over nothing but the results falls off the end the same way (2026-12-30): behind
+  the wrapper's `br` no pass in front of the shake saw what the body answered dropped.
 
 **Two things the measured decision alone does not see, both measured on `zlib`.**
 
@@ -1165,6 +1211,9 @@ target; size-report every row equal or smaller raw (Workers -2 to -111 KB, zlib 
 `--optimize=off` rows -14 B with gzip +4 to +12 B). The parameters the passes behind it leave
 unread, and those a constant or another stands for: below, "What every call of a function does".
 Pins: `WasmUnusedParamsTest`, `WasmTreeShakerCorpusTest` (the corpus validates at every level).
+
+An argument made where it is passed (`struct.new`, `struct.new_default`, `array.new_fixed`,
+`ref.i31`) goes too: a `drop` stands behind it, which the peepholes and the sink take apart.
 
 ### The initial memory, packed
 `am.ik.wasm.WasmDataPack.pack`, the last step of `shakeCore` (after `WasmLiteralTable`): the

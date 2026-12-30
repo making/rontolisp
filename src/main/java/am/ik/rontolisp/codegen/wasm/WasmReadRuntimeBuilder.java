@@ -196,6 +196,7 @@ final class WasmReadRuntimeBuilder {
 				if (layoutAddr == null) {
 					throw new IllegalStateException("Layout not baked for the reader directory: " + layout.tag());
 				}
+				st.pinLayoutRecord(layoutAddr);
 				int initsRel = 0;
 				if (isStruct) {
 					initsRel = headerSize + inits.size();

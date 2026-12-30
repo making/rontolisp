@@ -7491,6 +7491,11 @@ public final class Environment implements Scope {
 			return new LispString(FixedDecimal.render(asDouble(args.get(0)), (int) asLong(args.get(1)),
 					(int) asLong(args.get(2)), !(args.get(3) instanceof LispNil)));
 		}));
+		// %shortest-decimal: the same out of the shortest digits, rounded half up.
+		env.defineFunction(LispNames.SHORTEST_DECIMAL, new LispFunction(LispNames.SHORTEST_DECIMAL, args -> {
+			requireArgCount(LispNames.SHORTEST_DECIMAL, args, 2);
+			return new LispString(FixedDecimal.shortest(asDouble(args.get(0)), (int) asLong(args.get(1))));
+		}));
 		// %seq-string: one character sequence as a string. The compile paths generate
 		// calls to it around every non-literal concatenate 'string argument; the
 		// interpreter never sees those, but the name is a cl internal, so it answers

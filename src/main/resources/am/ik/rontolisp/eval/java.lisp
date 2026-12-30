@@ -2986,7 +2986,8 @@ Caused by: " (%substring line 27 (length line)))
   (let ((missing (- width (length text))))
     (if (<= missing 0)
         text
-        (let ((fill (rontolisp::%java-repeat (if zero "0" " ") missing)))
+        (let ((fill
+               (make-string missing :initial-element (if zero #\0 #\Space))))
           (cond (left (%string-concat text fill))
                 ((and zero (> (length text) 0)
                       (or (char= (char text 0) #\-) (char= (char text 0) #\+)
@@ -3004,6 +3005,21 @@ Caused by: " (%substring line 27 (length line)))
         (%string-concat (%string-concat (rontolisp::%java-grouped
                                          (%substring digits 0 (- n 3))) ",")
                         (%substring digits (- n 3) n)))))
+
+;; The text of a number with a comma between each three digits ahead of its point; a NaN's
+;; or an infinity's as it is.
+(defun rontolisp::%java-grouped-text (text)
+  (let ((from (if (char= (char text 0) #\-) 1 0))
+        (to (or (rontolisp::%java-find-char #\. text 0) (length text))))
+    (if (char> (char text from) #\9)
+        text
+        (%string-concat (%string-concat (%substring text 0 from)
+                         (rontolisp::%java-grouped (%substring text from to)))
+                        (%substring text to (length text))))))
+
+;; Whether the text of a number ends in a digit, as a NaN's and an infinity's do not.
+(defun rontolisp::%java-ends-in-digit (text)
+  (char<= (char text (- (length text) 1)) #\9))
 
 ;; The index of the character C in TEXT at START or after it, nil where there is none:
 ;; a flag in a specifier's flags, the next specifier of a control, the point of a

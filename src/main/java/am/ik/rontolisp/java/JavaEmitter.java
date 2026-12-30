@@ -73,6 +73,25 @@ interface JavaEmitter {
 		LispVal stringOf(Typed value, int pos);
 
 		/**
+		 * The arguments a call's variable arity took, by the array made of them: each as
+		 * it is written, before the array's element type boxed it, and {@code null} for
+		 * an array the program made.
+		 */
+		@Nullable List<Typed> spread(Typed array);
+
+		/**
+		 * Whether the run time walks a control of the program's anyway: one that is no
+		 * constant, or names a conversion only the walk writes.
+		 */
+		boolean walksFormats();
+
+		/**
+		 * Whether the program can have a thread beside the one it starts on, which can
+		 * write between two writes of the other's.
+		 */
+		boolean threaded();
+
+		/**
 		 * A reference a member refuses where it is {@code null}: tested, unless it surely
 		 * is none (a constant, a concatenation, what the run time's own members answer).
 		 */

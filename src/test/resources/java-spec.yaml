@@ -15976,6 +15976,7 @@ cases:
               }
               hashes();
               relative();
+              pieces(null, null, null, null, null, true);
               // the zeros that fill a width stand inside a negative number's parentheses
               System.out.println(String.format("%(010d|%(08.2f|%(,012.1f|%(010d|%(,d|%(.3e|%(8d|%-(8d|", -5, -2.5, -1234.56, 5, -1234567, -0.5, -42, -42));
           }
@@ -16013,6 +16014,68 @@ cases:
               refused("%<s", (Object[]) null);
           }
 
+          static int evaluated;
+
+          static int next(String name) {
+              System.out.print(name);
+              return ++evaluated;
+          }
+
+          record Told(String name) {
+              public String toString() {
+                  System.out.print("(" + this.name + ")");
+                  return this.name;
+              }
+          }
+
+          // a constant control whose conversions the types of the arguments decide is
+          // written piece by piece where it is called, a computed one by the walk of it
+          static void same(String text, String control, Object... arguments) {
+              String walked = String.format(control, arguments);
+              System.out.println(text.equals(walked) ? text : text + " but " + walked);
+          }
+
+          static void pieces(Integer none, Double noDouble, Character noChar, Boolean noBoolean, String noText, boolean yes) {
+              final String doubles = "%.0f|%.1f|%.2f|%9.3f|%-9.3f|%09.3f|%,.2f|%,12.1f|%f";
+              for (double d : new double[] {-0.0, 2.5, 1.005, -1234567.895, 1e21, 1e-7, Double.NaN, Double.NEGATIVE_INFINITY}) {
+                  same(String.format(doubles, d, d, d, d, d, d, d, d, d), doubles, d, d, d, d, d, d, d, d, d);
+              }
+              final String wholes = "%d|%9d|%-9d|%09d|%,d|%x|%X|%012x|%4x";
+              for (long l : new long[] {0, -42, 1234567, Long.MIN_VALUE}) {
+                  int i = (int) l;
+                  same(String.format(wholes, l, l, i, i, l, l, i, i, i), wholes, l, l, i, i, l, l, i, i, i);
+              }
+              byte b = -1;
+              short s = -2;
+              float f = 1.1f;
+              char c = 'x';
+              final String others = "%d %x %d %x %.9f %s %c%3C|%-3c|%b %6B %s %S %5s|%-5s|%S%5%|%-3%|%%%n";
+              same(String.format(others, b, b, s, s, f, f, c, c, c, yes, !yes, c, yes, "ab", "cd", "ef"), others, b, b, s, s, f, f, c, c, c, yes, !yes, c, yes, "ab", "cd", "ef");
+              Long big = 1L << 33;
+              Byte small = -3;
+              Character q = 'q';
+              Float half = 0.5f;
+              final String boxes = "%d %,d %x %.2f %c %B|%d %5d %-5X|%.2f %.4f %6.1f %f|%c %C %b %s %S [%6s]";
+              same(String.format(boxes, big, big, small, half, q, Boolean.FALSE, none, none, none, noDouble, noDouble, noDouble, noDouble, noChar, noChar, noBoolean, noText, none, noText), boxes, big, big, small, half, q, Boolean.FALSE, none, none, none, noDouble, noDouble, noDouble, noDouble, noChar, noChar, noBoolean, noText, none, noText);
+              // the arguments are evaluated in order, ahead of the first text written
+              int i = 5;
+              System.out.printf("a %d b %d c%n", next("one "), next("two "));
+              System.out.printf("%2$d %1$d %<d%n", next("three "), next("four "));
+              System.out.printf("%d of two%n", next("five "), next("six "));
+              System.out.printf("%d %d %d%n%n", i, i++, i);
+              System.out.println(String.format("%s and %s", new Told("x"), new Told("y")) + String.format("%s", noText == null ? "z" : noText).equals("z") + String.format("") + String.format("plain"));
+              // each a string of its own, whatever text it repeats
+              String same = noText == null ? "same" : noText;
+              System.out.println((String.format("same") == "same") + " " + (String.format("%s", same) == same) + " " + ("%2s".formatted(same) == same) + " " + (String.format("%d", 7) == "7") + " " + (String.format("%b", yes) == "true"));
+              System.out.printf("%s then %s%n", new Told("p"), next("told "));
+              try {
+                  System.out.printf("before %d after %d%n", next("seven "), 1 / (i - i));
+              }
+              catch (ArithmeticException e) {
+                  System.out.println(e.getMessage());
+              }
+          }
+
           static void hashes() {
               System.out.println(String.format("%h %h %h %H %h %h %10h|%-10h|%h %h %.2h", "hello", 255, null, "hello", 3.5, 'c', "x", "y", true, 100000L, 123456789) + " " + "%h".formatted(new Keyed(10)) + " " + String.format("%s %h", List.of(1), List.of(1)));
           }
@@ -16046,6 +16109,30 @@ cases:
       %s %s %<s java.util.MissingFormatArgumentException: Format specifier '%s'
       %s %<d java.util.IllegalFormatConversionException: d != java.lang.String
       %<s java.util.MissingFormatArgumentException: Format specifier '%<s'
+      -0|-0.0|-0.00|   -0.000|-0.000   |-0000.000|-0.00|        -0.0|-0.000000
+      3|2.5|2.50|    2.500|2.500    |00002.500|2.50|         2.5|2.500000
+      1|1.0|1.01|    1.005|1.005    |00001.005|1.01|         1.0|1.005000
+      -1234568|-1234567.9|-1234567.90|-1234567.895|-1234567.895|-1234567.895|-1,234,567.90|-1,234,567.9|-1234567.895000
+      1000000000000000000000|1000000000000000000000.0|1000000000000000000000.00|1000000000000000000000.000|1000000000000000000000.000|1000000000000000000000.000|1,000,000,000,000,000,000,000.00|1,000,000,000,000,000,000,000.0|1000000000000000000000.000000
+      0|0.0|0.00|    0.000|0.000    |00000.000|0.00|         0.0|0.000000
+      NaN|NaN|NaN|      NaN|NaN      |      NaN|NaN|         NaN|NaN
+      -Infinity|-Infinity|-Infinity|-Infinity|-Infinity|-Infinity|-Infinity|   -Infinity|-Infinity
+      0|        0|0        |000000000|0|0|0|000000000000|   0
+      -42|      -42|-42      |-00000042|-42|ffffffffffffffd6|FFFFFFD6|0000ffffffd6|ffffffd6
+      1234567|  1234567|1234567  |001234567|1,234,567|12d687|12D687|00000012d687|12d687
+      -9223372036854775808|-9223372036854775808|0        |000000000|-9,223,372,036,854,775,808|8000000000000000|0|000000000000|   0
+      -1 ff -2 fffe 1.100000024 1.1 x  X|x  |true  FALSE x TRUE    ab|cd   |EF    %|%  |%
+
+      8589934592 8,589,934,592 fd 0.50 q FALSE|null  null NULL |nu null      n null|null NULL false null NULL [  null]
+      one two a 1 b 2 c
+      three four 4 3 3
+      five six 5 of two
+      5 5 6
+
+      (x)(y)x and ytrueplain
+      false false false false false
+      told (p)p then 7
+      seven / by zero
       (00000005)|(002.50)|(0001,234.6)|0000000005|(1,234,567)|(5.000e-01)|    (42)|(42)    |
   # The members of the boxes and of Math; a failed parse and an exact operation that
   # overflows throw the library's exceptions; a double's bits and hash are the

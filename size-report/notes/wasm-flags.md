@@ -9,6 +9,12 @@
 | [`programs/dom_reactor/`](../programs/dom_reactor) | A browser-facing reactor: four host DOM imports, four exports a page calls, a recursive `fib`. No stdout, no `_start`, nothing to print -- the shape a module takes when the host is a web page |
 | [`programs/zlib/`](../programs/zlib) | Read gzip data from stdin, decompress it with [chipz](https://github.com/froydnj/chipz) 0.8, write the octets to stdout |
 
+Each but `zlib` is written twice, in Common Lisp and in Java (`(Java)` in the
+table): the same program, checked by the same line. A `.java` file is the Java
+program, and a JDK runs it to the same output -- `java HelloWorld.java`,
+`java PiApprox.java`, and [`JdkPage`](../programs/dom_reactor/JdkPage.java) for
+`dom_reactor`, whose page a JDK does not have.
+
 The two micro programs follow
 [wado-lang/wado `wasm-size/`](https://github.com/wado-lang/wado/tree/main/wasm-size),
 a cross-language Wasm size comparison, so the rows can be read next to C, Rust,
@@ -24,7 +30,17 @@ there. `dom_reactor` needs no companion for the opposite reason: it is already
 inside the subset, so ONE source measures both lowerings of the same program and
 the two rows differ only in the backend. It has no `--component` row either --
 its import names are the page's (`js_set_text`), and the component model wants
-lower-kebab-case.
+lower-kebab-case. A Java program has a companion where the Lisp one has: `--no-gc`
+takes a class of public static methods and no `main`, and has no `printf`.
+
+**`dom_reactor` in Java declares its imports in WIT**, the way a Java program
+imports anything: [`dom.wit`](../programs/dom_reactor/dom.wit), the interface
+[`Page`](../programs/dom_reactor/Page.java) over it, and a `ServiceLoader` lookup.
+So its imports are `page:dom/env`'s `js-log` where the Lisp ones are `env`'s
+`js_log`, and [`host.mjs`](../programs/dom_reactor/host.mjs) answers either.
+
+**There is no `zlib` in Java**: a Java program would decompress with
+`java.util.zip`, which rontolisp's Java library does not have yet.
 
 **`zlib` is the same program as its upstream namesake**, down to the 8192-byte
 input buffer the C and Zig versions use: read all of stdin, inflate, write the
@@ -149,11 +165,11 @@ measured here, section by section.
 
 ### pi_approx
 
-A float-PRINTING program carries the shortest-round-trip float printer
-(Schubfach digit selection, ~2.7 KB of code plus a ~0.75 KB table;
-`.kb/format.md`). The `--no-gc` row prints via `princ`, so its floor includes
-that printer; the GC rows render through `~,15F`'s fixed-decimal primitive and
-shake the free-format printer out.
+A float-PRINTING program carries the shortest-round-trip digit selection
+(Schubfach, ~0.9 KB of code plus a ~0.5 KB table; `.kb/format.md`). The `--no-gc`
+rows print the digits it selects. The GC rows render 15 places: Lisp's `~,15F`
+rounds the scaled value and needs the selection for a large one only, Java's
+`%.15f` rounds the selected digits half up.
 
 | Language | WASI | Size (bytes) |
 | --- | --- | ---: |
