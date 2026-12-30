@@ -38239,6 +38239,7 @@ public final class LispMacroExpander {
 				java.util.Set<SignalFallback> fallbacks = dynamic ? java.util.EnumSet.allOf(SignalFallback.class)
 						: signalFallbacks(out, closRegistry);
 				closRegistry.setListsSignalledInitargs(fallbacks.contains(SignalFallback.INITARGS));
+				closRegistry.setNamesSignalledType(fallbacks.contains(SignalFallback.TYPE));
 				out.add(signalTextDefun(fallbacks));
 			}
 			else {
@@ -43177,10 +43178,8 @@ public final class LispMacroExpander {
 		}
 		LispVal held = heldCondition(datum);
 		if (held != null) {
-			// The dispatch another datum brought has the condition arm already.
-			return closRegistry.dispatchesRuntimeDatum(opName)
-					? mvCall(runtimeSignalName(opName), held, LispNil.INSTANCE) : expandObjectSignal(internalName, held,
-							closRegistry, signalHook, null, signalsHandlerCase, ObjectDatum.KNOWN_CONDITION);
+			return expandObjectSignal(internalName, held, closRegistry, signalHook, null, signalsHandlerCase,
+					ObjectDatum.KNOWN_CONDITION);
 		}
 		if (runtimeTypeDispatch) {
 			// Interpreter only: the datum is a runtime value. A SYMBOL value is a
@@ -43532,8 +43531,9 @@ public final class LispMacroExpander {
 			// The fallback is the same text this site signalled before there was a
 			// renderer, so a class the renderer does not cover (no report anywhere, no
 			// format-control) is unchanged. A class that INHERITS a report always renders
-			// one (a string, or a stream's contents), so its fallback is dead and not
-			// built: the wasm-GC signal compiles the fallback into every site's payload.
+			// one (a string, or a stream's contents), and so does one that renders a
+			// control that is a string: that fallback is dead and not built, since the
+			// wasm-GC signal compiles the fallback into every site's payload.
 			// A class reporting nothing carries the initarg list, and one whose
 			// format-control may be neither a string nor a function the condition:
 			// %signal-text renders both, since printing a value runs that value's
@@ -43550,14 +43550,15 @@ public final class LispMacroExpander {
 						conditionReportOr(condVar, fallback)));
 			}
 			else {
+				LispVal control = suppliedFormatControl(cls, items);
+				LispSymbol ownText = inherits || control == null || hasKeyword(items, ":FORMAT-ARGUMENTS") ? null
+						: textControlVariable(control, bindings);
 				boolean listed = closRegistry.listsSignalledInitargs();
 				LispVal fallback = inherits ? LispNil.INSTANCE
 						: formatControlMessage(typeSym, cls, items, bindings, passedInitargs, listed,
 								condVar) instanceof LispVal supplied ? supplied
 										: listed ? signalledInitargs(typeSym, items, bindings, passedInitargs)
 												: legacySignalMessage(typeSym, items, bindings, false, passedInitargs);
-				LispSymbol ownText = hasKeyword(items, ":FORMAT-ARGUMENTS") ? null
-						: textControlVariable(fallback, bindings);
 				message = ownText != null ? ownText : signalText(condVar, fallback);
 			}
 		}
@@ -43741,18 +43742,23 @@ public final class LispMacroExpander {
 	 * plist ({@code passedInitargs}) the slot read is there whether or not the call
 	 * passed the key, so the message is its value only when the plist carries it, and the
 	 * legacy text over the plist otherwise.
-	 * @param uncontrolled the message of a control that is neither a string nor a
-	 * function, or null for its value. A class without the arguments' slot has no report
-	 * to render a string, which is its message here.
+	 * @param uncontrolled the message of a control that may be neither a string nor a
+	 * function, nil being that of one that is, which the report renders; null for the
+	 * control's value. A class without the arguments' slot has no report to render a
+	 * string, which is its message here.
 	 */
 	private static @Nullable LispVal formatControlMessage(LispSymbol typeSym, ClosRegistry.@Nullable ClassInfo cls,
 			List<LispVal> items, List<LispVal> bindings, @Nullable LispSymbol passedInitargs, boolean routed,
 			@Nullable LispVal uncontrolled) {
 		LispVal supplied = suppliedFormatControl(cls, items);
-		if (supplied != null && uncontrolled != null
-				&& (passedInitargs != null || !isKnownControl(boundForm(supplied, bindings)))) {
-			supplied = slotIndexOf(java.util.Objects.requireNonNull(cls), "FORMAT-ARGUMENTS") < 0
-					? makeIf(callOf(LispNames.STRINGP, supplied), supplied, uncontrolled) : uncontrolled;
+		if (supplied != null && uncontrolled != null) {
+			boolean known = passedInitargs == null && isKnownControl(boundForm(supplied, bindings));
+			if (slotIndexOf(java.util.Objects.requireNonNull(cls), "FORMAT-ARGUMENTS") >= 0) {
+				supplied = known ? LispNil.INSTANCE : uncontrolled;
+			}
+			else if (!known) {
+				supplied = makeIf(callOf(LispNames.STRINGP, supplied), supplied, uncontrolled);
+			}
 		}
 		if (supplied == null || passedInitargs == null) {
 			return supplied;
@@ -43820,8 +43826,9 @@ public final class LispMacroExpander {
 	 * {@code Condition of type ... was signalled.} shape derived from the instance tag
 	 * otherwise. When the program routes condition reports the message is the datum's
 	 * REPORT, rendered by the generated renderer -- the type is not statically known
-	 * here, so a runtime dispatch is the only thing that can consult it -- with the
-	 * shapes above as the fallback for a class that reports nothing.
+	 * here, so a runtime dispatch is the only thing that can consult it. Of a class that
+	 * reports nothing {@code %signal-text} says the shape above itself, but for a signal
+	 * the scan sizing it did not find ({@link ClosRegistry#namesSignalledType()}).
 	 * <p>
 	 * Per CL a STRING datum is a format control and the rest are its format arguments,
 	 * whatever the datum's shape in the source -- so when the datum turns out to be a
@@ -43863,10 +43870,11 @@ public final class LispMacroExpander {
 		LispVal stringMessage = readOnce ? datumText : new LispSymbol(SIG_MSG_VAR);
 		LispVal message = LispNil.INSTANCE;
 		if (readsSignalText(internalName, closRegistry)) {
-			message = heldConditionText(condVar);
-			if (closRegistry.routesConditionReports()) {
-				message = warn ? conditionReportOr(condVar, message) : signalText(condVar, message);
-			}
+			boolean reports = closRegistry.routesConditionReports();
+			// Nil is a condition's type, which an unchecked datum may not have.
+			boolean named = reports && !warn && known != ObjectDatum.UNCHECKED && closRegistry.namesSignalledType();
+			LispVal text = named ? LispNil.INSTANCE : heldConditionText(condVar, reports);
+			message = !reports ? text : warn ? conditionReportOr(condVar, text) : signalText(condVar, text);
 		}
 		LispVal stringCase;
 		LispVal conditionCase;
@@ -43981,20 +43989,27 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * What {@link #expandObjectSignal} says of a condition whose class reports nothing:
-	 * the message a simple condition carries, else the type.
+	 * What {@link #expandObjectSignal} says of a condition no report covers, where
+	 * {@code %signal-text} does not: its type, and the message a simple condition carries
+	 * where the program has no reports, which render it.
 	 */
-	private static LispVal heldConditionText(LispSymbol condVar) {
+	private static LispVal heldConditionText(LispSymbol condVar, boolean reports) {
+		// A value that is not an instance at all has no tag to name, so it signals as its
+		// own printed representation rather than off the end of a nil tag.
+		LispVal named = makeIf(callOf(LispNames.OBJ_P, condVar), namedCondition(conditionTypeName(condVar)),
+				callOf(LispNames.PRINC_PIECE_INTERNAL, condVar));
+		if (reports) {
+			return named;
+		}
 		LispVal slotMsg = objRef(condVar, 0);
 		LispVal isSimpleWithMessage = listToCons(List.of(new LispSymbol(LispNames.AND),
 				objIs(condVar, SIMPLE_CONDITION_TAGS), callOf(LispNames.STRINGP, slotMsg)));
-		LispVal typeMessage = concatOf(new LispString("Condition of type "), conditionTypeName(condVar),
-				new LispString(" was signalled."));
-		// A value that is not an instance at all has no tag to name, so it signals as its
-		// own printed representation rather than off the end of a nil tag.
-		LispVal fallback = makeIf(listToCons(List.of(new LispSymbol(LispNames.OBJ_P), condVar)), typeMessage,
-				callOf(LispNames.PRINC_PIECE_INTERNAL, condVar));
-		return makeIf(isSimpleWithMessage, callOf(LispNames.CONTROL_TEXT_INTERNAL, slotMsg), fallback);
+		return makeIf(isSimpleWithMessage, callOf(LispNames.CONTROL_TEXT_INTERNAL, slotMsg), named);
+	}
+
+	/** The text of a signalled condition whose class reports nothing. */
+	private static LispVal namedCondition(LispVal typeName) {
+		return concatOf(new LispString("Condition of type "), typeName, new LispString(" was signalled."));
 	}
 
 	/**
@@ -46278,7 +46293,8 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The designator position's coercion of {@code arg}: a literal string as it is, else
+	 * The designator position's coercion of {@code arg}: a literal string as it is, and a
+	 * {@code %substring}, which answers one, else
 	 * {@code (%string arg (%unspelled-quote OPERATOR))} -- which a hand-written
 	 * {@code (string x)} becomes rather than gaining a second coercion, naming
 	 * {@code STRING}. Only the characters are read there, so the fresh string
@@ -46287,7 +46303,8 @@ public final class LispMacroExpander {
 	 * designator type reports ({@link #designatorOperator}).
 	 */
 	private static LispVal designatorCoercion(LispVal arg, String operator) {
-		if (arg instanceof LispString) {
+		if (arg instanceof LispString || arg instanceof LispCons cut && cut.car() instanceof LispSymbol head
+				&& LispNames.SUBSTRING_INTERNAL.equals(head.name())) {
 			return arg;
 		}
 		if (arg instanceof LispCons cons && cons.car() instanceof LispSymbol op
@@ -48818,8 +48835,11 @@ public final class LispMacroExpander {
 		return List.of(formatConditionDefun(narrowing.declineRenderer(), functionControls), reportDefun);
 	}
 
-	/** What a signal can hand {@code %signal-text} besides a string or nil. */
+	/** What a signal can hand {@code %signal-text} besides a string. */
 	private enum SignalFallback {
+
+		/** Nil, for a condition signalled as it is: its type is the text. */
+		TYPE,
 
 		/**
 		 * The condition, where a written {@code :format-control} may be neither a string
@@ -48834,29 +48854,41 @@ public final class LispMacroExpander {
 
 	/**
 	 * {@code (%signal-text c fallback)}: the text a signal of {@code c} reports, whoever
-	 * asks -- the instance's report, else what the site could say of it: the
-	 * {@code (type initarg value ...)} list {@link #signalledInitargs} built, a message,
-	 * or the condition itself, whose text is what {@code princ} prints. Rendering runs
-	 * program code, so it happens only where the text is read, never at the signal. A
-	 * report that fails is itself the text ({@code #<error printing a C: ...>}, SBCL's
+	 * asks -- the instance's report, else what the site could say of it: a message, nil
+	 * for its type, the {@code (type initarg value ...)} list {@link #signalledInitargs}
+	 * built, or the condition itself, whose text is what {@code princ} prints. Rendering
+	 * runs program code, so it happens only where the text is read, never at the signal.
+	 * A report that fails is itself the text ({@code #<error printing a C: ...>}, SBCL's
 	 * words), so no reader has to answer for a second condition while reporting the
 	 * first.
-	 * @param fallbacks what a site can hand it ({@link #signalFallbacks}); both need the
-	 * printer
+	 * @param fallbacks what a site can hand it besides a message
+	 * ({@link #signalFallbacks}); the list and the condition need the printer
 	 */
 	private static LispVal signalTextDefun(java.util.Set<SignalFallback> fallbacks) {
 		LispSymbol condition = new LispSymbol("__stc");
 		LispSymbol fallback = new LispSymbol("__stm");
 		LispSymbol report = new LispSymbol("__str");
-		LispVal className = conditionTypeName(condition);
-		boolean conditions = fallbacks.contains(SignalFallback.CONDITION);
-		LispVal said = conditions ? callOf(LispNames.PRINC_PIECE_INTERNAL, fallback) : fallback;
-		if (fallbacks.contains(SignalFallback.INITARGS)) {
+		boolean types = fallbacks.contains(SignalFallback.TYPE);
+		boolean lists = fallbacks.contains(SignalFallback.INITARGS);
+		// Named once where both its report failing and its reporting nothing name it.
+		LispSymbol typeVar = new LispSymbol("__stn");
+		LispVal typeName = types ? typeVar : conditionTypeName(condition);
+		LispVal said = fallbacks.contains(SignalFallback.CONDITION) ? callOf(LispNames.PRINC_PIECE_INTERNAL, fallback)
+				: fallback;
+		if (types && lists) {
+			LispVal isList = callOf(LispNames.CONSP, fallback);
+			LispVal what = makeIf(isList,
+					callOf(LispNames.PRINT_WITHOUT_READABLY_INTERNAL, callOf(LispNames.PRIN1_PIECE_INTERNAL, fallback)),
+					mvCall(LispNames.STRING_CONCAT, new LispString("of type "), typeName));
+			said = makeIf(listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NULL, fallback), isList)),
+					concatOf(new LispString("Condition "), what, new LispString(" was signalled.")), said);
+		}
+		else if (types) {
+			said = makeIf(fallback, said, namedCondition(typeName));
+		}
+		else if (lists) {
 			said = makeIf(callOf(LispNames.CONSP, fallback),
 					formatMessagePieces("Condition ~s was signalled.", List.of(fallback)), said);
-		}
-		if (!conditions) {
-			said = makeIf(fallback, said, new LispString("NIL"));
 		}
 		LispVal rendered = makeLet(report.name(), callOf(LispNames.CONDITION_REPORT_STR_INTERNAL, condition),
 				makeIf(report, report, said));
@@ -48865,10 +48897,13 @@ public final class LispMacroExpander {
 		LispVal innerReport = listToCons(List.of(new LispSymbol(LispNames.HANDLER_CASE),
 				callOf(LispNames.CONDITION_REPORT_STR_INTERNAL, failure),
 				listToCons(List.of(new LispSymbol(LispNames.ERROR), LispNil.INSTANCE, LispNil.INSTANCE))));
-		LispVal failed = makeLet(inner.name(), innerReport, concatOf(new LispString("#<error printing a "), className,
+		LispVal failed = makeLet(inner.name(), innerReport, concatOf(new LispString("#<error printing a "), typeName,
 				makeIf(inner, concatOf(new LispString(": "), inner, new LispString(">")), new LispString(">"))));
 		LispVal guarded = listToCons(List.of(new LispSymbol(LispNames.HANDLER_CASE), rendered,
 				listToCons(List.of(new LispSymbol(LispNames.ERROR), listToCons(List.<LispVal>of(failure)), failed))));
+		if (types) {
+			guarded = makeLet(typeVar.name(), conditionTypeName(condition), guarded);
+		}
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SIGNAL_TEXT_INTERNAL),
 				listToCons(List.of(condition, fallback)), guarded));
 	}
@@ -48890,12 +48925,17 @@ public final class LispMacroExpander {
 	 * class with a report or passes a known {@code :format-control}, but for the
 	 * {@code type-error} of a datum that is no condition's
 	 * ({@link #signalCanSignalTypeError}). A generated dispatch over a computed datum
-	 * ({@link #runtimeSignalDefuns}) is expanded already.
+	 * ({@link #runtimeSignalDefuns}) is expanded already, and signals a condition as it
+	 * is.
 	 */
 	private static java.util.Set<SignalFallback> signalFallbacks(List<LispVal> program, ClosRegistry closRegistry) {
 		java.util.Set<SignalFallback> found = java.util.EnumSet.noneOf(SignalFallback.class);
 		if (signalCanSignalTypeError(program, closRegistry)) {
 			found.add(SignalFallback.INITARGS);
+		}
+		if (closRegistry.dispatchesRuntimeDatum(LispNames.ERROR)
+				|| closRegistry.dispatchesRuntimeDatum(LispNames.SIGNAL) && closRegistry.readsSignalText()) {
+			found.add(SignalFallback.TYPE);
 		}
 		for (LispVal form : program) {
 			if (isGeneratedErrorRuntimeDefun(form) && usesSymbol(form, SIGNALLED_INITARGS_VAR)) {
@@ -48921,7 +48961,7 @@ public final class LispMacroExpander {
 		if (said instanceof LispSymbol last && SIGNAL_COND_VAR.equals(last.name())) {
 			return SignalFallback.CONDITION;
 		}
-		// A made condition is signalled as the object it is, whose text is a string. Its
+		// A made condition is signalled as the object it is, whose text is its type. Its
 		// control is one more: a reader-error takes over that of a simple-error signalled
 		// under its read.
 		boolean made = LispNames.MAKE_CONDITION.equals(member) || LispNames.MAKE_INSTANCE.equals(member);
@@ -48931,6 +48971,9 @@ public final class LispMacroExpander {
 			return null;
 		}
 		List<LispVal> parts = call.toList();
+		if (!made && parts.size() > at && heldCondition(parts.get(at)) != null) {
+			return SignalFallback.TYPE;
+		}
 		if (!made && parts.size() > at && parts.get(at) instanceof LispCons make && make.car() instanceof LispSymbol op
 				&& LispNames.MAKE_CONDITION.equals(op.name()) && make.isProperList()) {
 			parts = make.toList();
@@ -49059,9 +49102,12 @@ public final class LispMacroExpander {
 	 * @return the message form
 	 */
 	private static LispVal conditionReportOr(LispVal value, LispVal fallback) {
+		LispVal report = callOf(LispNames.CONDITION_REPORT_STR_INTERNAL, value);
+		if (fallback instanceof LispNil) {
+			return report;
+		}
 		LispSymbol reportVar = new LispSymbol("__crm" + MV_COUNTER.getAndIncrement());
-		return makeLet(reportVar.name(), callOf(LispNames.CONDITION_REPORT_STR_INTERNAL, value),
-				makeIf(reportVar, reportVar, fallback));
+		return makeLet(reportVar.name(), report, makeIf(reportVar, reportVar, fallback));
 	}
 
 	/**

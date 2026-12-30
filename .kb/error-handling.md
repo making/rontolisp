@@ -344,10 +344,11 @@ is IMPOSSIBILITY-based.
   90,519 / 37,113, `examples/clojure/macros.clj` 170,461 / 91,230 -> 149,577 / 78,082. Pin:
   `LispMacroExpanderTest#aComputedDatumConstructsWhatItsDispatchNames`.
 - **A condition that is held is signalled without the dispatch**: `(error (the rontolisp::%condition c))`
-  (`heldCondition`) is the condition arm alone, or the call of a dispatch another datum of the operator
-  brought (a copy of the arm is 90 B more). `HeldConditions` marks a handler's variable that is lexical and
-  that no form of the body assigns or binds again; the run time's Lisp and `JavaResumable` mark what they
-  hold in any other one. Not a `warn`'s datum, which has to be a warning.
+  (`heldCondition`) is the condition arm alone, beside a dispatch another datum of the operator brought
+  too: the arm hands over no text, so its copy is 56 to 78 B smaller than that dispatch's call, in restart
+  mode as well (seven programs, 2026-12-30). `HeldConditions` marks a handler's variable that is lexical
+  and that no form of the body assigns or binds again; the run time's Lisp and `JavaResumable` mark what
+  they hold in any other one. Not a `warn`'s datum, which has to be a warning.
   - Preview 1, raw / gzip -9 (2026-12-28), the variable unmarked -> marked: `(car 5)` caught, signalled again
     and printed 13,996 / 7,158 -> 10,934 / 5,208; `parse-integer` of a bad text 19,652 / 9,855 ->
     16,391 / 7,702; `examples/clojure/macros.clj` 364,021 / 106,651 -> 335,640 / 98,672, with
@@ -436,6 +437,10 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   evaluates `fallback` alone. `%signal-text` (`signalTextDefun`) answers the report, else the
   fallback. A literal `:report` string and a `(%text-control v)` control with no arguments are plain
   messages.
+- **A site hands over nothing the condition holds**: nil for a condition signalled as it is, whose type
+  `%signal-text` names, and nil for a `:format-control` that is a string (`isKnownControl`) in a class with
+  the arguments' slot, which the report renders. In a class without that slot the string is the message,
+  since no report reads it.
 - **Where it is read**: interpreter, `LispEvalException.getMessage` (once). JVM,
   `RontoSignal.getMessage`, once. wasm-GC, the entry pad, of an `error` alone: a `signal` is thrown
   only at a `handler-case` that takes it.
@@ -452,7 +457,9 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   words, on all four. `%signal-text` holds one `handler-case`; a raw failure's classes stay in its
   narrowing (`withRawFailures`). `princ` of the same condition still signals, as on SBCL.
 - **`%signal-text` has the arms its sites need** (`LispMacroExpander.signalFallbacks`, over the
-  program and the reports), none where none does, both under `--dynamic`:
+  program and the reports), none where none does, all under `--dynamic`; a message it always takes:
+  - `Condition of type C was signalled.`, for nil: where a dispatch takes a computed datum or a signal a
+    held condition (`(error c)`). Its type is named once, for this and for the failing report.
   - `Condition (C :A 1) was signalled.`, which takes the printer, where one hands it the
     `(type initarg ...)` list: a class that reports nothing, with no `:format-control` a slot of its
     takes; an unknown class; a generated dispatch over such classes; a datum that may be no
@@ -471,8 +478,10 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
     module already (`declineRenderer`); a literal nil, which has not, 8,720 / 5,130 -> 12,152 / 6,164.
     Of the 467 ci-spec programs that spell a condition's operator 442 keep their bytes, 24 with an
     unknown control are 5 to 181 B smaller, and that nil alone is larger.
-- **A site the scan did not find hands over no list**: where it found none,
-  `ClosRegistry.listsSignalledInitargs` is false and a site renders the list itself.
+- **A site the scan did not find says it itself**: where it found no such arm,
+  `ClosRegistry.listsSignalledInitargs` / `namesSignalledType` is false and a site hands over the text.
+  None of the 467 ci-spec programs has one, nor a signal of a class the reports' narrowing leaves out,
+  whose text would be nil (traced 2026-12-30).
 - Measured 2026-12-28 (raw / gzip -9, the last five at `--optimize=size`), with the shake's change
   of the same day (`optimize-dead-code-elimination.md`, "a number"), which the httpbin Worker needs:
   the arms alone made it 5 to 50 B larger.
@@ -490,6 +499,24 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
   Of 888 of the 1,545 ci-spec programs at `--optimize`, the 450 that spell a condition's operator
   among them, 498 are smaller and none larger, 56,180,774 -> 56,033,487 B raw, most of it the data
   pack's floor; of the other 35 modules of `size-report/measure.sh` 22 are, and none larger.
+- Measured 2026-12-30 (raw / gzip -9, ci-spec at `--optimize`, the programs behind it at
+  `--optimize=size`): nothing handed over that the condition holds, with that day's order of the frames'
+  ends (`optimize-dead-code-elimination.md`, "The end of a frame"), without which 23 programs grew.
+
+  | program | before | after |
+  | --- | --- | --- |
+  | 467 ci-spec programs that spell a condition's operator | 43,794,589 / 16,809,544 | 43,708,803 / 16,777,284 |
+  | ci-spec `a-handler-signals-the-condition-it-holds-again` | 28,110 / 13,155 | 27,484 / 12,852 |
+  | ci-spec `runtime-read-of-a-long-list` | 47,418 / 22,830 | 46,853 / 22,581 |
+  | `size-report/programs/zlib/zlib.lisp` | 48,298 / 25,390 | 48,184 / 25,349 |
+  | hello-clack | 146,876 / 81,728 | 146,732 / 81,701 |
+  | hello-ningle | 495,701 / 250,306 | 495,188 / 250,180 |
+  | httpbin | 72,405 / 37,502 | 72,322 / 37,474 |
+  | spring-di | 1,030,600 / 622,517 | 1,030,554 / 622,706 |
+
+  Of the 467, 356 are smaller, 110 the same and one 10 B larger, by the ends' order; at `size`, of every
+  third of them, 121 of 159 are smaller and none larger. Of every third of the other ci-spec programs, 76
+  of 344 are smaller and one 11 B larger, by that order too.
 - **wasm-GC's "handlers ran" payload** is a cons opening on nil (`WasmErrorCompiler.emitSaysHandlersRan`):
   the initarg list is a cons too, opening on its type.
 - **Deliberate differences**:
@@ -498,7 +525,6 @@ effects happened for a condition nothing printed. Matches SBCL 2.2.9 on all four
     taker was rejected: code on every typed signal in hot methods, and no taker is not no reader (an
     `await`, a Java catch).
   - `warn` renders at its write, as SBCL does.
-  - The object arm `(error c)` still evaluates its fallback at the site.
 - Pinned: ci-spec `a-signal-renders-no-report`, `standalone:` `uncaught-failing-report-is-the-report`,
   `uncaught-control-that-is-no-control-report`, `uncaught-initargs-past-the-handler-bind-handlers`;
   `ComputedConditionTypeReportFixture`, `JvmClassSplitterTest`,
@@ -694,11 +720,11 @@ as `cl`'s").
   on zlib `--optimize=size`: +17.2%, taken deliberately. Narrowing to classes that can ESCAPE buys
   nothing: without a catching form every constructible class escapes.
 - **A class that reports nothing is reported by its SIGNAL SITE**: `Condition (C :INITARG v) was
-  signalled.` (typed signal) / `Condition of type C was signalled.` (`(error c)`), from the site's
-  fallback, compiled into the payload cdr. **The text is built in ONE place per shape**
-  (`signalTextDefun` over `signalledInitargs`, `legacySignalMessage` for `warn`,
-  `expandObjectSignal`'s `typeMessage`): a change to its shape changes all four together. Chosen over
-  a pad-side fallback because the typed text names the initargs AS WRITTEN, which a built instance
+  signalled.` (typed signal), from the list the site hands over in the payload cdr, or `Condition of type C
+  was signalled.` (`(error c)`), from the instance. **The text is built in ONE place per shape**
+  (`signalTextDefun` over `signalledInitargs`, `legacySignalMessage` for `warn`, `namedCondition` for
+  the type): a change to its shape changes all four together. The list comes from the site
+  because the typed text names the initargs AS WRITTEN, which a built instance
   cannot reproduce. A COMPUTED type lists the plist itself, and `:format-control` counts only
   when the plist carries the key (`ComputedConditionTypeReportFixture`). A class that INHERITS a report
   builds no fallback (`inheritsConditionReport`).
@@ -1981,11 +2007,17 @@ same condition with the same text** (wasm-GC: in EH mode).
   (STRING for a bare `%string` too) with `OperandTypes.siteKind` (`PROGV` SYMBOL, the trims
   SEQUENCE) so the landing can select that text.
 - **The designator coercion names its operator**: `LispMacroExpander.designatorCoercion` emits
-  `(%string x (%unspelled-quote OP))` (`designatorOperator` reads it); the string-comparison
-  prelude defuns coerce their two arguments before `%string-compare`, naming themselves. The
-  miss: JVM one shared `_strDesErr(x, op)` per class; wasm EH one builder function per module
-  (`WasmQuoteCompiler.emitTypeErrorCall`, the type built there), a site ~12 B. Outside EH mode the
-  arm stays `(error "STRING expects a string designator")` and the module its bytes.
+  `(%string x (%unspelled-quote OP))` (`designatorOperator` reads it), but takes a literal and a
+  `%substring` as they are (the check of the prefix `conditionTypeName` compares was 45 to 180 B a
+  module); the string-comparison prelude defuns coerce their two arguments before `%string-compare`,
+  naming themselves. The miss: JVM one shared `_strDesErr(x, op)` per class; wasm EH one builder
+  function per module (`WasmQuoteCompiler.emitTypeErrorCall`, the type built there), a site ~12 B.
+  Outside EH mode the arm stays `(error "STRING expects a string designator")` and the module its
+  bytes.
+  Not made (2026-12-30): every call that answers a string taken as it is (`string-downcase`,
+  `symbol-name`, `princ-to-string`, `(format nil ...)`). hello-clack, hello-ningle, httpbin and
+  spring-di keep their bytes; of 159 ci-spec programs the 8 that are smaller, 249 to 415 B, carry the
+  run-time evaluator, 352 to 697 KB, and one is 2 B larger.
 - **`progv`**: `LispMacroExpander.progvChecks` walks both lists ahead of the bind loop (the
   shared `%progv-bind` and the inline one); interpreter `LispEvaluator.progvListElements`, both
   forms evaluated first.
