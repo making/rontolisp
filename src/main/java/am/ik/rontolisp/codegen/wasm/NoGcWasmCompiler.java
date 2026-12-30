@@ -2311,9 +2311,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	private record Mem(Map<String, Integer> literals, Map<String, Integer> regions, byte[] data, int dataBase,
 			int heapBase, int iovAddr, int funcBase, int allocIndex, int memcpyIndex, int streqIndex, int itoaIndex,
 			int strlenIndex, int byteOffsetIndex, int charAtIndex, int markIndex, int resetIndex, int rontoAllocIndex,
-			int ftoaIndex, int floatWindow, int fdlibmBase, List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns,
-			int fdlibmTablesBase, int writeStdoutIndex, int charStringIndex, int searchIndex, boolean used,
-			boolean printUsed, boolean ftoaUsed, boolean hostArena, boolean allocates, boolean programOwnsHeap) {
+			int ftoaIndex, int floatWindow, int schubBase, boolean floatTable, int fdlibmBase,
+			List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns, int fdlibmTablesBase, int writeStdoutIndex,
+			int charStringIndex, int searchIndex, boolean used, boolean printUsed, boolean ftoaUsed, boolean hostArena,
+			boolean allocates, boolean programOwnsHeap) {
 
 		/**
 		 * Whether the bodies behind the arena API are emitted: for the exports, or for
@@ -2340,18 +2341,32 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			return this.fdlibmBase + at;
 		}
 
-		// The three helpers behind __ftoa, appended right after it in this order; bodies
-		// come from WasmSchubfachRuntimeBuilder.
+		// The helpers behind __ftoa, appended right after it in this order; bodies come
+		// from WasmSchubfachRuntimeBuilder. The window printer: _dec_scale, _dec,
+		// _dec_fmt. The table printer: _schub_umulhi, _schub_g, _schub_rop,
+		// _f64_dec, _dec_fmt.
 		int decScaleIndex() {
 			return this.ftoaIndex + 1;
 		}
 
-		int decIndex() {
+		int schubUmulhiIndex() {
+			return this.ftoaIndex + 1;
+		}
+
+		int schubGIndex() {
 			return this.ftoaIndex + 2;
 		}
 
-		int decFmtIndex() {
+		int schubRopIndex() {
 			return this.ftoaIndex + 3;
+		}
+
+		int decIndex() {
+			return this.ftoaIndex + (this.floatTable ? 4 : 2);
+		}
+
+		int decFmtIndex() {
+			return this.ftoaIndex + (this.floatTable ? 5 : 3);
 		}
 
 		/**
@@ -2425,10 +2440,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	 * {@value WasmMemoryIntrinsic#MODULE}, so no export wrapper restores the heap for it
 	 */
 	private record MemLayout(Map<String, Integer> literals, Map<String, Integer> regions, byte[] data, int heapBase,
-			int iovAddr, int floatWindow, int fdlibmTablesBase, List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns,
-			boolean used, boolean printUsed, boolean ftoaUsed, boolean strlenUsed, boolean byteOffsetUsed,
-			boolean charAtUsed, boolean charStringUsed, boolean searchUsed, boolean hostArena, boolean allocates,
-			boolean programOwnsHeap) {
+			int iovAddr, int floatWindow, int schubBase, boolean floatTable, int fdlibmTablesBase,
+			List<WasmFdlibmRuntimeBuilder.Fn> fdlibmFns, boolean used, boolean printUsed, boolean ftoaUsed,
+			boolean strlenUsed, boolean byteOffsetUsed, boolean charAtUsed, boolean charStringUsed, boolean searchUsed,
+			boolean hostArena, boolean allocates, boolean programOwnsHeap) {
 
 		boolean arenaHelpers() {
 			return this.hostArena || this.programOwnsHeap;
@@ -2445,11 +2460,11 @@ public final class NoGcWasmCompiler implements LispCompiler {
 				return this;
 			}
 			DataPlan plan = layoutData(this.regions.keySet(), headerFree, this.ftoaUsed, this.printUsed,
-					this.fdlibmTablesBase != 0);
+					this.floatTable, this.fdlibmTablesBase != 0);
 			return new MemLayout(plan.literals(), plan.regions(), plan.data(), plan.heapBase(), plan.iovAddr(),
-					plan.floatWindow(), plan.fdlibmTablesBase(), this.fdlibmFns, this.used, this.printUsed,
-					this.ftoaUsed, this.strlenUsed, this.byteOffsetUsed, this.charAtUsed, this.charStringUsed,
-					this.searchUsed, this.hostArena, this.allocates, this.programOwnsHeap);
+					plan.floatWindow(), plan.schubBase(), this.floatTable, plan.fdlibmTablesBase(), this.fdlibmFns,
+					this.used, this.printUsed, this.ftoaUsed, this.strlenUsed, this.byteOffsetUsed, this.charAtUsed,
+					this.charStringUsed, this.searchUsed, this.hostArena, this.allocates, this.programOwnsHeap);
 		}
 	}
 
@@ -2457,18 +2472,19 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	 * The data-segment half of a {@link MemLayout}, as {@link #layoutData} answers it.
 	 */
 	private record DataPlan(Map<String, Integer> literals, Map<String, Integer> regions, byte[] data, int heapBase,
-			int iovAddr, int floatWindow, int fdlibmTablesBase) {
+			int iovAddr, int floatWindow, int schubBase, int fdlibmTablesBase) {
 	}
 
 	private static final int STR_DATA_BASE = 8;
 
 	/**
 	 * Lays the literals out from {@link #STR_DATA_BASE} in the given order -- each
-	 * headered, or its bytes alone when named in {@code headerFree} -- then the scratch
-	 * of the printers.
+	 * headered, or its bytes alone when named in {@code headerFree} -- then the table
+	 * printer's powers (the table printer only), the fdlibm tables and the scratch of the
+	 * printers.
 	 */
 	private static DataPlan layoutData(Collection<String> literals, Set<String> headerFree, boolean ftoaUsed,
-			boolean printUsed, boolean fdlibmTables) {
+			boolean printUsed, boolean floatTable, boolean fdlibmTables) {
 		LinkedHashMap<String, Integer> offsets = new LinkedHashMap<>();
 		LinkedHashMap<String, Integer> regions = new LinkedHashMap<>();
 		ByteArrayOutputStream data = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
@@ -2488,6 +2504,19 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			regions.put(s, cursor);
 			data.write(bytes, 0, bytes.length);
 			cursor += bytes.length;
+		}
+		// The table printer's Schubfach tables behind __ftoa: raw bytes after the
+		// literals, 4-aligned for their i64 reads.
+		int schubBase = 0;
+		if (ftoaUsed && floatTable) {
+			while ((cursor & 3) != 0) {
+				data.write(0);
+				cursor++;
+			}
+			schubBase = cursor;
+			byte[] blob = SchubfachTables.blob();
+			data.write(blob, 0, blob.length);
+			cursor += blob.length;
 		}
 		// The fdlibm trig reduction's tables and scratch (WasmFdlibmRuntimeBuilder):
 		// raw bytes after the literals, only when a vec: trig kernel reaches
@@ -2511,13 +2540,14 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			iovAddr = heapBase;
 			heapBase += 16;
 		}
-		// and the window behind __ftoa
+		// and the window behind __ftoa (the window printer only)
 		int floatWindow = 0;
-		if (ftoaUsed) {
+		if (ftoaUsed && !floatTable) {
 			floatWindow = heapBase;
 			heapBase += WasmSchubfachRuntimeBuilder.WINDOW_BYTES;
 		}
-		return new DataPlan(offsets, regions, data.toByteArray(), heapBase, iovAddr, floatWindow, fdlibmTablesBase);
+		return new DataPlan(offsets, regions, data.toByteArray(), heapBase, iovAddr, floatWindow, schubBase,
+				fdlibmTablesBase);
 	}
 
 	/**
@@ -2721,7 +2751,8 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		// Every literal headered for now. Which ones can drop the header depends on the
 		// import fold, and the fold is sized against THIS plan (chooseFoldedImports), so
 		// the caller re-lays the same order once the fold is decided (withHeaderFree).
-		DataPlan plan = layoutData(literals, Set.of(), ftoaUsed, printUsed,
+		boolean floatTable = !this.optimize.prefersSizeOverSpeed();
+		DataPlan plan = layoutData(literals, Set.of(), ftoaUsed, printUsed, floatTable,
 				WasmFdlibmRuntimeBuilder.needsTables(fdlibmFns));
 
 		boolean boundaryString = false;
@@ -2860,8 +2891,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			}
 		}
 		return new MemLayout(plan.literals(), plan.regions(), plan.data(), plan.heapBase(), plan.iovAddr(),
-				plan.floatWindow(), plan.fdlibmTablesBase(), fdlibmFns, used, printUsed, ftoaUsed, strlenUsed,
-				byteOffsetUsed, charAtUsed, charStringUsed, searchUsed, hostArena, allocates, programOwnsHeap);
+				plan.floatWindow(), plan.schubBase(), floatTable, plan.fdlibmTablesBase(), fdlibmFns, used, printUsed,
+				ftoaUsed, strlenUsed, byteOffsetUsed, charAtUsed, charStringUsed, searchUsed, hostArena, allocates,
+				programOwnsHeap);
 	}
 
 	/**
@@ -2930,9 +2962,10 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		int rontoAllocIndex = layout.arenaHelpers() ? next++ : -1;
 		// The printing helpers append after the arena pair, again gated.
 		int ftoaIndex = layout.ftoaUsed() ? next : -1;
-		// __ftoa is followed by its three helpers (Mem.dec*Index).
+		// __ftoa is followed by its helpers: three for the window printer, five for the
+		// table printer (Mem.dec*Index / schub*Index).
 		if (layout.ftoaUsed()) {
-			next += 4;
+			next += layout.floatTable() ? 6 : 4;
 		}
 		// The fdlibm functions the vec: transcendental kernels call, in
 		// MemLayout.fdlibmFns order (Mem.fdlibmIndex), after the printing helpers.
@@ -2947,9 +2980,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		return new Mem(layout.literals(), layout.regions(), layout.data(), STR_DATA_BASE, layout.heapBase(),
 				layout.iovAddr(), funcBase, allocIndex, memcpyIndex, streqIndex, itoaIndex, strlenIndex,
 				byteOffsetIndex, charAtIndex, markIndex, resetIndex, rontoAllocIndex, ftoaIndex, layout.floatWindow(),
-				fdlibmBase, layout.fdlibmFns(), layout.fdlibmTablesBase(), writeStdoutIndex, charStringIndex,
-				searchIndex, layout.used(), layout.printUsed(), layout.ftoaUsed(), layout.hostArena(),
-				layout.allocates(), layout.programOwnsHeap());
+				layout.schubBase(), layout.floatTable(), fdlibmBase, layout.fdlibmFns(), layout.fdlibmTablesBase(),
+				writeStdoutIndex, charStringIndex, searchIndex, layout.used(), layout.printUsed(), layout.ftoaUsed(),
+				layout.hostArena(), layout.allocates(), layout.programOwnsHeap());
 	}
 
 	/** The printing operators that gate the fd_write import. */
@@ -3336,8 +3369,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		int utf8Helpers = (mem.strlenIndex() >= 0 ? 1 : 0) + (mem.byteOffsetIndex() >= 0 ? 1 : 0)
 				+ (mem.charAtIndex() >= 0 ? 1 : 0);
 		int localFuncCount = internalCount + wrapperBodies.size() + (mem.used() ? 4 : 0) + utf8Helpers
-				+ (mem.arenaHelpers() ? 3 : 0) + (mem.ftoaUsed() ? 4 : 0) + mem.fdlibmFns().size()
-				+ (mem.printUsed() ? 1 : 0) + (mem.charStringIndex() >= 0 ? 1 : 0) + (mem.searchIndex() >= 0 ? 1 : 0);
+				+ (mem.arenaHelpers() ? 3 : 0) + (mem.ftoaUsed() ? (mem.floatTable() ? 6 : 4) : 0)
+				+ mem.fdlibmFns().size() + (mem.printUsed() ? 1 : 0) + (mem.charStringIndex() >= 0 ? 1 : 0)
+				+ (mem.searchIndex() >= 0 ? 1 : 0);
 		// Canonical string ABI for --component :string exports:
 		// cabi_realloc (the host lowers string arguments through it), one retptr shim
 		// per :string-RETURNING export (MAX_FLAT_RESULTS = 1, so the lifted core
@@ -3436,14 +3470,25 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		}
 		if (mem.ftoaUsed()) {
 			// __ftoa (f64, i32) -> i32 (a fresh [len][bytes] string pointer), then its
-			// three helpers in Mem.dec*Index order: _dec_scale (i64, i32, i32) -> i64,
-			// _dec (i64, i64, i32) -> (i64, i32), _dec_fmt (f64, i64, i32, i32, i32) ->
-			// i32.
+			// helpers in Mem.dec*Index / schub*Index order. Window printer: _dec_scale
+			// (i64, i32, i32) -> i64, _dec (i64, i64, i32) -> (i64, i32), _dec_fmt (f64,
+			// i64, i32, i32, i32) -> i32. Table printer: _schub_umulhi (i64, i64) -> i64,
+			// _schub_g (i32) -> (i64, i64), _schub_rop (i64, i64, i64) -> i64, _f64_dec
+			// (f64) -> (i64, i32), _dec_fmt.
 			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.F64, Type.I32 }, new Type[] { Type.I32 });
-			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I32, Type.I32 },
-					new Type[] { Type.I64 });
-			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I64, Type.I32 },
-					new Type[] { Type.I64, Type.I32 });
+			if (mem.floatTable()) {
+				funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I64 }, new Type[] { Type.I64 });
+				funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I32 }, new Type[] { Type.I64, Type.I64 });
+				funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I64, Type.I64 },
+						new Type[] { Type.I64 });
+				funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.F64 }, new Type[] { Type.I64, Type.I32 });
+			}
+			else {
+				funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I32, Type.I32 },
+						new Type[] { Type.I64 });
+				funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.I64, Type.I64, Type.I32 },
+						new Type[] { Type.I64, Type.I32 });
+			}
 			funcTypes[nextFunc++] = typeTable.intern(new Type[] { Type.F64, Type.I64, Type.I32, Type.I32, Type.I32 },
 					new Type[] { Type.I32 });
 		}
@@ -3653,11 +3698,24 @@ public final class NoGcWasmCompiler implements LispCompiler {
 					code.addFunction(rontoAllocBody(mem.allocIndex()));
 				}
 				if (mem.ftoaUsed()) {
-					code.addFunction(WasmSchubfachRuntimeBuilder.buildFtoaBody(mem.decIndex(), mem.decFmtIndex(),
-							mem.allocIndex()));
-					code.addFunction(WasmSchubfachRuntimeBuilder.buildScaleBody(mem.floatWindow(), false, false));
-					code.addFunction(WasmSchubfachRuntimeBuilder.buildDecBody(mem.decScaleIndex()));
-					code.addFunction(WasmSchubfachRuntimeBuilder.buildDecFmtBody(null));
+					if (mem.floatTable()) {
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildTableFtoaBody(mem.decIndex(),
+								mem.decFmtIndex(), mem.allocIndex()));
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildSchubUmulhiBody());
+						code.addFunction(
+								WasmSchubfachRuntimeBuilder.buildSchubGBody(mem.schubUmulhiIndex(), mem.schubBase()));
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildSchubRopBody(mem.schubUmulhiIndex()));
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildTableF64DecBody(mem.schubGIndex(),
+								mem.schubRopIndex()));
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildDecFmtBody(null));
+					}
+					else {
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildFtoaBody(mem.decIndex(), mem.decFmtIndex(),
+								mem.allocIndex()));
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildScaleBody(mem.floatWindow(), false, false));
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildDecBody(mem.decScaleIndex()));
+						code.addFunction(WasmSchubfachRuntimeBuilder.buildDecFmtBody(null));
+					}
 				}
 				for (WasmFdlibmRuntimeBuilder.Fn fn : mem.fdlibmFns()) {
 					code.addFunction(WasmFdlibmRuntimeBuilder.build(fn, mem::fdlibmIndex, mem.fdlibmTablesBase()));

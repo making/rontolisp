@@ -7,6 +7,7 @@ import java.util.Set;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.JvmExportDirective;
 import am.ik.rontolisp.compiler.OptimizeLevel;
@@ -71,6 +72,8 @@ public final class JvmSourceCompiler {
 	private SourceStandards standards = SourceStandards.DEFAULT;
 
 	private @Nullable Integer javaRelease;
+
+	private CompileProgress.@Nullable Listener progress;
 
 	private List<java.nio.file.Path> javaClasspath = List.of();
 
@@ -361,6 +364,15 @@ public final class JvmSourceCompiler {
 	}
 
 	/**
+	 * @param progress who is told which stage a compile is in ({@code --progress});
+	 * nobody by default
+	 */
+	public JvmSourceCompiler progress(CompileProgress.Listener progress) {
+		this.progress = progress;
+		return this;
+	}
+
+	/**
 	 * @param stackBytes the stack of the thread {@link #compileProgram} is called on, for
 	 * a second compile beside it (the {@code --stack} the command line's thread has)
 	 */
@@ -407,8 +419,11 @@ public final class JvmSourceCompiler {
 		// whatever thread it has -- 1 MiB for Maven's main thread on linux-x64 -- and the
 		// program's nesting must meet the ceiling the command line gives it
 		// (.kb/interpreter-stack.md).
-		return SizedThread.call("rontolisp-compile", SizedThread.WORKER_STACK_BYTES,
-				() -> compileRecording(source, entryFile, onlyIfExported));
+		return SizedThread.call("rontolisp-compile", SizedThread.WORKER_STACK_BYTES, () -> {
+			try (CompileProgress.Scope told = this.progress == null ? null : CompileProgress.listen(this.progress)) {
+				return compileRecording(source, entryFile, onlyIfExported);
+			}
+		});
 	}
 
 	private Optional<Result> compileRecording(String source, @Nullable String entryFile, boolean onlyIfExported) {
@@ -490,6 +505,7 @@ public final class JvmSourceCompiler {
 	private Result compileProgram(List<LispVal> program, Features features, Set<String> writtenInternals,
 			List<java.nio.file.Path> javaClasspath, @Nullable String runTimeImage,
 			@Nullable Boolean sourcePathMayTakeStream) {
+		CompileProgress.stage("generating JVM bytecode");
 		JvmLispCompiler compiler = backend(features, writtenInternals, javaClasspath, runTimeImage,
 				sourcePathMayTakeStream)
 			.build();

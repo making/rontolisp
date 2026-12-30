@@ -357,7 +357,7 @@ class JavaClassPathCliTest {
 	}
 
 	@Test
-	void aWarningFileHoldsEveryLibraryStatementLikeTheDefaultSays() throws Exception {
+	void aCompileSaysItsWarningsAndItsStages() throws Exception {
 		Path root = Files.createDirectories(this.tempDir.resolve("src-root"));
 		Files.writeString(Files.createDirectories(root.resolve("lib")).resolve("Geo.java"), """
 				package lib;
@@ -382,7 +382,7 @@ class JavaClassPathCliTest {
 		ByteArrayOutputStream warned = new ByteArrayOutputStream();
 		try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
 			runCli(program.toString(), "-o", this.tempDir.resolve("out/Main.class").toString(), "--java-source-path",
-					root.toString(), "--warnings-file", warningsFile.toString());
+					root.toString(), "--warnings-file", warningsFile.toString(), "--progress=details");
 		}
 		String errors = warned.toString(StandardCharsets.UTF_8);
 		String direct = "warning: lib/Geo.java:3:";
@@ -390,14 +390,22 @@ class JavaClassPathCliTest {
 			.contains("reached through lib.Geo.direct()\n")
 			.contains("warning: 1 statements of the libraries the program uses throw where they run\n")
 			.doesNotContain("lib/Geo.java:5:")
-			.contains("warning: the full list is in " + warningsFile + "\n");
+			.contains("warning: the full list is in " + warningsFile + "\n")
+			.containsSubsequence("progress: reading the Java source ...\n", "detail:   ", " classes read, ",
+					"progress: expanding macros ...\n", "progress: generating JVM bytecode ...\n",
+					"progress: writing the output ...\n");
 		assertThat(Files.readString(warningsFile)).contains(direct)
 			.contains("lib/Geo.java:5:")
 			.contains("reached through lib.Geo.today()")
 			.contains("reached through lib.Geo.deep()");
-		assertThatThrownBy(() -> runCli(program.toString(), "--warnings-file", "w.txt"))
-			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("needs -o <file>");
+		for (String option : List.of("--warnings-file=w.txt", "--progress")) {
+			assertThatThrownBy(() -> runCli(program.toString(), option))
+				.isInstanceOf(UnsupportedOperationException.class)
+				.hasMessageContaining("needs -o <file>");
+		}
+		assertThatThrownBy(() -> runCli(program.toString(), "-o", "never-written.class", "--progress=yes"))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("--progress takes no value but details, not 'yes'");
 	}
 
 	@Test

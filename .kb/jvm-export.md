@@ -229,9 +229,10 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
   `--java-source-path`'s does.
 - **An execution right after another compiles beside it** (`WasmMojo.concurrent`,
   `CompileAhead`, 2026-12-22). **Invariant: the output, the status file and the log lines
-  under each execution's header are those of one compile after the other; only the time and
-  the memory differ.** Maven runs executions in sequence, so the earlier one starts the next
-  one's compile on a daemon thread and the later one takes it at its turn:
+  under each execution's header are those of one compile after the other, but for the stage
+  lines (below); only the time and the memory differ.** Maven runs executions in sequence,
+  so the earlier one starts the next one's compile on a daemon thread and the later one
+  takes it at its turn:
   - The next execution is the build plan's (`LifecycleExecutor.calculateExecutionPlan` of
     the session's goals), taken only where it is the `wasm` goal of this plugin directly
     after this one; its mojo is the one Maven configures
@@ -239,7 +240,9 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     plan's plugin descriptor is a copy without the class loader), so no parameter is read
     twice. Whatever of this fails (another Maven, a parameter missing), nothing is started
     and the execution compiles and fails at its turn.
-  - What it says while it compiles goes to a `BufferedLog`, said again at its turn.
+  - What it says while it compiles goes to a `BufferedLog`, said at its turn and from then
+    on as it is told. Its stage lines are said at once, to the log of the execution before
+    it, under `[<execution id>]`, as that one's are while the two compile.
   - Nothing is started where one of the two would write what the other reads or writes,
     which one after the other they do in the build's order: one output for both, an output
     under the other's source tree, classes directory, AOT sources or `javaSourcePath`
@@ -280,20 +283,22 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
   because a downloaded binary runs where its digest is the one the plugin carries**
   (below; user, 2026-12-22): without that check the default is `embedded`.
   **Invariant: the output and the status
-  file are the JVM compile's, and so is what the build says but for one line naming the
-  binary; with no binary of the build, or one that ends as no compile ends, the JVM
+  file are the JVM compile's, and so is what the build says but for the line naming what
+  compiles; with no binary of the build, or one that ends as no compile ends, the JVM
   compiles, and nothing of the binary fails a build.** Why: half the CPU of a compile in
   the JVM is its JIT's, and the binary has none
   ([spring-native-lessons.md](spring-native-lessons.md), "The build's time").
   - **The compile is the command line**: `<binary> <options> <entry> -o <output> <flags>
-    --java-source-path <roots> --warnings-file <status dir>/<output>.warnings`, the flags
-    spelt by `WasmMojo.flags` from the parameters `configure` sets, the start-up level as
+    --java-source-path <roots> --warnings-file <status dir>/<output>.warnings
+    --progress[=details]`, the flags spelt by `WasmMojo.flags` from the parameters
+    `configure` sets, the start-up level as
     `-Drontolisp.startup-image=`, the build's clock as `SOURCE_DATE_EPOCH`, every
     `rontolisp.*` system property of Maven's JVM as a `-D`; the working directory and the
     environment are Maven's.
   - **What the binary writes on its standard error is what the JVM compile tells the
     build**: `rontolisp: X` is the notice X; `warning: the full list is in <the file
-    given>` says statements were left out (the goal words its own line); the lines from
+    given>` says statements were left out (the goal words its own line); `progress: X` and
+    `detail: X` are the stage lines X, info and debug; the lines from
     the last `error: ` on are the failure of a status other than 0, a
     `MojoFailureException` of the same words; every other line is a `[WARNING]`.
   - **Left to the JVM** (`BinaryCompile.compile` answers `null`; `WasmProgram.compiledHere`
@@ -425,6 +430,33 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
   (`session-workflow.md`). The tests that compile an example on the CLI read the pom
   (`running-backends.md`, `ExampleProject`).
 
+- **What a compile says while it runs** (`compiler/CompileProgress`, `cli/ProgressLines`,
+  `--progress`, 2026-12-30). A pass says that its stage begins (`stage`) and what it found or
+  made (`detail`, evaluated only where a log asks); one listener a thread hears it, the clock
+  is the listener's, and with none both do nothing. **Invariant: the stages are said in the
+  pipeline's own code, once, for the command line, the plugin and the binary's process
+  alike; the bytes are the same with a listener and without** (a Spring Boot component of
+  3,067,589 B, `examples/java/yavi`, `hello-java`, `hello-clack`; the CPU time no further
+  apart than that of two runs of one jar).
+  - A compile forked beside another (`ForkedCompile`: `CheckedCompile`,
+    `WasmSourceCompiler.smaller`) has no listener and says nothing; the wait for it is a
+    stage of the thread that waits.
+  - The lines' labels on standard error are `progress: ` and `detail: `, not `rontolisp: `,
+    which `TestRuns` takes for an error and `BinaryCompile` for a notice.
+  - Where the time goes, a Spring Boot component of 3.07 MB at `closed` in the JVM (222 s,
+    load about 25): reading the Java source 48, macros 6, libraries 7, pruning 3, the
+    start-up's run 24, code generation 39, the folds and the move 29, what is left of the
+    functions 6, the data pack 36, the outliner 14, the rest 9. The last five are
+    `WasmLispCompiler.shakeCore`, one stage of 112 s in a slower run until each had its own.
+  - `target/rontolisp/<output>.last` holds the last compile's time in words, for the next
+    build's header; `.took`, which decides the download of the binary, stays the JVM
+    compile's alone.
+  - **Trap: a `List` parameter with no default that the build leaves unset is an empty list,
+    not `null`** (`TestMojo.backends`, whose default is said and not declared so that the
+    log can tell it from a choice).
+  - Pinned by `MavenBuildE2eTest` (each goal's lines in the cases above),
+    `JavaClassPathCliTest#aCompileSaysItsWarningsAndItsStages`.
+
 ## The plugin's `test` goal -- `rontolisp test` at `test` (2026-11-24, l82)
 
 `TestMojo` (Maven) over `TestRuns` (no Maven type): after surefire, the project's tests run
@@ -434,7 +466,8 @@ working directory; an in-process interpreter run would read a relative path agai
 directory Maven was started in), and for a compiled backend the artifact after it
 (`target/rontolisp/test/...`: `java -cp`, `wasmtime run`). Every line is logged at INFO; a
 failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) or the
-`error:` line is the `MojoFailureException`, every backend run first.
+`error:` line is the `MojoFailureException`, every backend run first. A compile runs under
+`--progress`, its lines said as the `wasm` goal says a stage.
 
 - **Which half**: a project with `src/test/lisp` is a Lisp one -- each file of it whose text
   holds a `deftest` is a run (`rontolisp test` takes one rove target), `--system-path

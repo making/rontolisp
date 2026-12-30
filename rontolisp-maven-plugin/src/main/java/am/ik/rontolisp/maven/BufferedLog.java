@@ -7,9 +7,12 @@ import org.apache.maven.plugin.logging.Log;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A log that keeps what it is told, in order, and says it again to another log
- * ({@link #replay}): what an execution's compile said while it ran before its turn
- * ({@link CompileAhead}), said where Maven reaches the execution, under its header.
+ * A log that keeps what it is told, in order, until it is given the log to say it to
+ * ({@link #replay}), and from then on says each line there as it is told: what an
+ * execution's compile says while it runs before its turn ({@link CompileAhead}), said
+ * where Maven reaches the execution, under its header. The stage the compile is in is
+ * said as it is told, to the log of the execution before it ({@link #sayNow}): a compile
+ * that ran unsaid would leave who waits for it guessing.
  */
 final class BufferedLog implements Log {
 
@@ -24,20 +27,55 @@ final class BufferedLog implements Log {
 
 	private final List<Line> lines = new ArrayList<>();
 
+	/** Where a line is said as it is told: before the turn, for {@link #sayNow} alone. */
+	private Log live;
+
+	private boolean replayed;
+
 	/**
-	 * Says every line kept so far to a log, in the order it was told, and forgets it.
+	 * @param live the log of the execution compiled beside this one's
+	 */
+	BufferedLog(Log live) {
+		this.live = live;
+	}
+
+	/**
+	 * Says a line as it is told, whatever is kept.
+	 * @param line the line
+	 */
+	synchronized void sayNow(String line) {
+		this.live.info(line);
+	}
+
+	/**
+	 * Says a line as it is told where the turn has not come, and nothing where it has.
+	 * @param line the line
+	 */
+	synchronized void sayBefore(String line) {
+		if (!this.replayed) {
+			this.live.info(line);
+		}
+	}
+
+	/**
+	 * Says every line kept so far to a log, in the order it was told, and each line told
+	 * from now on.
 	 * @param log the log
 	 */
 	synchronized void replay(Log log) {
-		for (Line line : this.lines) {
-			switch (line.level()) {
-				case DEBUG -> say(line, log::debug, log::debug, log::debug);
-				case INFO -> say(line, log::info, log::info, log::info);
-				case WARN -> say(line, log::warn, log::warn, log::warn);
-				case ERROR -> say(line, log::error, log::error, log::error);
-			}
-		}
+		this.live = log;
+		this.replayed = true;
+		this.lines.forEach(line -> say(line, log));
 		this.lines.clear();
+	}
+
+	private static void say(Line line, Log log) {
+		switch (line.level()) {
+			case DEBUG -> say(line, log::debug, log::debug, log::debug);
+			case INFO -> say(line, log::info, log::info, log::info);
+			case WARN -> say(line, log::warn, log::warn, log::warn);
+			case ERROR -> say(line, log::error, log::error, log::error);
+		}
 	}
 
 	private static void say(Line line, java.util.function.Consumer<CharSequence> content,
@@ -54,12 +92,18 @@ final class BufferedLog implements Log {
 	}
 
 	private synchronized void keep(Level level, @Nullable CharSequence content, @Nullable Throwable error) {
-		this.lines.add(new Line(level, content == null ? null : content.toString(), error));
+		Line line = new Line(level, content == null ? null : content.toString(), error);
+		if (this.replayed) {
+			say(line, this.live);
+		}
+		else {
+			this.lines.add(line);
+		}
 	}
 
 	@Override
-	public boolean isDebugEnabled() {
-		return true;
+	public synchronized boolean isDebugEnabled() {
+		return this.live.isDebugEnabled();
 	}
 
 	@Override

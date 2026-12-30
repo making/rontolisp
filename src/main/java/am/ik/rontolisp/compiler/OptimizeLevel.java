@@ -67,9 +67,10 @@ public enum OptimizeLevel {
 
 	/**
 	 * {@code --optimize=size}: {@link #DEFAULT} plus the speed-for-size trades. Only the
-	 * wasm-GC backends (Preview 1 and {@code --component}) have any — the JVM backend and
-	 * {@code --no-gc} emit the same bytes as {@link #DEFAULT}, which the docs state
-	 * rather than leaving a reader to measure.
+	 * WASM backends have any — the wasm-GC ones (Preview 1 and {@code --component}) and
+	 * the float printer both WASM backends share, which {@code --no-gc} lowers too. The
+	 * JVM backend emits the same bytes as {@link #DEFAULT}, which the docs state rather
+	 * than leaving a reader to measure.
 	 */
 	SIZE("size"),
 

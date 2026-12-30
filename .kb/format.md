@@ -187,9 +187,9 @@ builds it; the destination is still evaluated and checked first.
   and of 10.5 `10.`, where no zero is a leading one. The text with 0 is the answer unless it is
   shorter than `w`. A literal `w` and `d` decide at expansion (`fixedInWidthExpr`), so the site is one
   call; at `w = d + 2` the sign decides, at run time.
-- Cost (2026-12-30): `_fixed_dec` reaches the shortest-decimal selection. A program whose only
-  float op is one `~,2F` is 1,825 B (P1, default) and 1,661 (`size`); printing a float beside it
-  adds 409 and 388.
+- Cost (2026-12-30): `_fixed_dec` reaches the shortest-decimal selection. `(format t "~,2F"
+  (/ 1.0 3.0))` is 2,615 B (P1, default, with the table printer) and 1,463 (`size`, window);
+  printing a float beside it adds 44 and 37.
 - `_fixed_dec` cuts the shortest digits behind the places one division at a time: a value below
   1e-308 asks for more of them than one power of ten holds, and its digits stood at the wrong
   place on wasm (ci-spec `format-fixed-decimal-negative-cross-backend`).
@@ -526,16 +526,26 @@ lowercase exponent marker. Authority: `am.ik.rontolisp.FloatText` (`doubleText` 
 
 - Interpreter `LispDouble.print()` / `Environment.displayString`/`printString`; JVM
   `_lispToString`/`_lispToDisplayString`; WASM GC and `--no-gc` one hand-emitted runtime
-  (`WasmSchubfachRuntimeBuilder`): `_dec` selects digits and exponent for both widths, over
-  `_dec_scale`; `_dec_fmt` writes the text. The selection is Raffaello Giulietti's (`todec`, MIT;
-  its notice heads the file, `.kb/java-frontend-provenance.md`).
-- **No table of powers of ten** (2026-12-30): `_dec_scale` makes each of the three products exactly
-  in a 272-byte window of linear memory, a factor of ten a pass; at the GC backend's default level
-  a pass takes up to 10^9. The 523-byte table and its arithmetic cost pi_approx 957 B raw, a
-  program that prints one computed double 1,577 (2,944 -> 1,367), `--no-gc` 1,845.
-  Time, 200,000 `Double.toString` on wasmtime, before -> after at the default and `size` levels:
-  two-digit decimals 0.45/0.33 -> 0.37/0.35 s, quotients 0.12/0.18 -> 0.14/0.19 s, random bit
-  patterns, whose exponents are hundreds of powers away, 1.06/1.18 -> 3.54/5.93 s.
+  (`WasmSchubfachRuntimeBuilder`): `_dec_fmt` writes the text after either digit printer below.
+  The selection is Raffaello Giulietti's (`todec`, MIT; its notice heads the files,
+  `.kb/java-frontend-provenance.md`).
+- **The table at the default level, the window at `size`** (2026-12-30): the default level and
+  `--optimize=off` select with the 523-byte sparse table of powers of ten (`SchubfachTables`;
+  `_schub_umulhi`/`_schub_g`/`_schub_rop`, `_f64_dec`/`_f32_dec`); `--optimize=size` and `closed`
+  keep the 272-byte window (`_dec_scale` over `_dec`, one factor of ten a pass). Both print the
+  same text (probe over random bits, subnormals, max/min, powers of two on interpreter, JVM, P1
+  and component, plus `--no-gc`; `WasmLispCompilerIntegrationTest.`
+  `theTableAndWindowFloatPrintersAgreeOnEveryBackend`). `--no-gc` follows the same two levels.
+  A module that prints no float is byte-identical across levels: GC places the table as an
+  `OwnedDataSegment` behind the character tables (owned by `FUNC_DEC_G`) and keeps the window
+  reserved for address stability; `--no-gc` lays the table only when `ftoaUsed`.
+- Size (raw / gzip -9, 2026-12-30): pi_approx default 1,755/1,197 -> 2,774/2,061, PiApprox
+  1,601/1,121 -> 2,620/1,969 (+1,019 raw); every `--optimize=size` row and the Workers
+  (hello-clack, hello-ningle, httpbin, spring-di) byte-identical; every `--optimize=off` row
+  +1,756 raw (the unshaken module carries the table). Time, 200,000 `princ-to-string` of a double
+  on wasmtime 51, CPU s minimum of 5 runs: two-digit decimals 0.10 / 0.15, quotients 0.12 / 0.21,
+  random bit patterns 0.15 / 4.98 at default(table) / size(window); the pre-change default
+  window (nine powers a pass) took 2.59 on random.
 - A division goes down to sixteen bytes of fraction, and eight of them answer "is there one": the
   exact quotient says otherwise for three doubles, whose digits are the same either way.
 - `ShortestDecimalTest` mirrors the arithmetic against `Double.toString` / `Float.toString`; ci-spec

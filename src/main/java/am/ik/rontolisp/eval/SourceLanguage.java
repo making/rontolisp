@@ -19,6 +19,7 @@ import am.ik.rontolisp.clojure.Clojure;
 import am.ik.rontolisp.clojure.ClojureFiles;
 import am.ik.rontolisp.clojure.ClojureJavaClasses;
 import am.ik.rontolisp.clojure.ClojureRepositories;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.JavaClassLookup;
 import am.ik.rontolisp.java.Java;
@@ -308,6 +309,12 @@ public enum SourceLanguage {
 		@Override
 		public void full(String text, int omittedStatements) {
 			CompileWarnings.fullWarnings(text, omittedStatements);
+		}
+
+		@Override
+		public void lowered(int classes, int methods, int passes) {
+			CompileProgress
+				.detail(() -> classes + " classes read, " + methods + " methods reached, in " + passes + " passes");
 		}
 
 	};
@@ -1066,6 +1073,19 @@ public enum SourceLanguage {
 			return JAVA;
 		}
 		return COMMON_LISP;
+	}
+
+	/**
+	 * @return the language's name as prose writes it ({@code Common Lisp})
+	 */
+	public String title() {
+		return switch (this) {
+			case COMMON_LISP -> "Common Lisp";
+			case SCHEME -> "Scheme";
+			case CLOJURE -> "Clojure";
+			case STARLARK -> "Starlark";
+			case JAVA -> "Java";
+		};
 	}
 
 	/**

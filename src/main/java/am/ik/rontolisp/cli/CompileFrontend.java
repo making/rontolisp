@@ -11,6 +11,7 @@ import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.CurrentPackageIntern;
@@ -851,6 +852,7 @@ final class CompileFrontend {
 		// The read itself is the source-language seam's: the entry file's language
 		// (its extension, or the CLI override), read with the target's features.
 		SourceLanguage language = SourceLanguage.forFile(entryFile, request.sourceLanguage());
+		CompileProgress.stage("reading the " + language.title() + " source");
 		if (language == SourceLanguage.SCHEME && noGc) {
 			// Every Scheme program needs what the scalar backend does not have: the
 			// lowering's first form binds the false value, and a list is a cons.
@@ -938,7 +940,10 @@ final class CompileFrontend {
 	 * @return the expanded program and what a backend needs to know about it
 	 */
 	static Result expand(Loaded input, Options options) {
+		CompileProgress.stage("expanding macros");
 		List<LispVal> loaded = input.forms();
+		int read = loaded.size();
+		CompileProgress.detail(() -> read + " top-level forms read");
 		// The program's own definitions, before any library is spliced in front of them:
 		// the interpreter refuses the same form as it reaches it. The load inliner asked
 		// its forms before the ASDF runtime it splices.
@@ -1219,6 +1224,7 @@ final class CompileFrontend {
 		}
 		Expanded unspliced = new Expanded(expanded, new RewrittenRows(macros[0], leavesClUser), serve, objcHost,
 				writtenInternals);
+		CompileProgress.detail(() -> unspliced.forms().size() + " top-level forms expanded");
 		if (dynamic || noPrune) {
 			Spliced spliced = splice(unspliced, input, options);
 			return finish(spliced, LibraryDefunPruner.stripSystemMarkers(spliced.program()), unspliced, input, options);
@@ -1231,7 +1237,7 @@ final class CompileFrontend {
 				: LibraryDefunPruner.pruneAhead(expanded, unspliced.macros());
 		Expanded source = unspliced.with(ahead.whole());
 		Spliced spliced = splice(source, input, options);
-		LibraryDefunPruner.Pruned pruned = LibraryDefunPruner.prune(spliced.program());
+		LibraryDefunPruner.Pruned pruned = prune(spliced);
 		Result whole = finish(spliced, pruned.whole(), source, input, options);
 		if (ahead.live() == null && pruned.live() == null || input.linked() != null || input.lowersAtRunTime()
 				|| options.carriesConsumedDefinitions()) {
@@ -1242,14 +1248,23 @@ final class CompileFrontend {
 		// dead definition has to say (CheckedCompile). What this half of the front end
 		// says of the one, it said of the other.
 		CompileWarnings.Held said = CompileWarnings.hold();
+		CompileProgress.detail(() -> "the program has definitions of its own nothing uses: again without them");
 		try (said) {
 			Spliced without = spliced;
 			if (ahead.live() != null) {
 				without = splice(source.with(ahead.live()), input, options);
-				pruned = LibraryDefunPruner.prune(without.program());
+				pruned = prune(without);
 			}
 			return finish(without, pruned.reached(), source, input, options).of(whole.program());
 		}
+	}
+
+	private static LibraryDefunPruner.Pruned prune(Spliced spliced) {
+		CompileProgress.stage("removing unused definitions");
+		LibraryDefunPruner.Pruned pruned = LibraryDefunPruner.prune(spliced.program());
+		CompileProgress
+			.detail(() -> pruned.reached().size() + " of " + spliced.program().size() + " top-level forms reached");
+		return pruned;
 	}
 
 	/**
@@ -1286,6 +1301,7 @@ final class CompileFrontend {
 	 * tree-shaker.
 	 */
 	private static Spliced splice(Expanded source, Loaded input, Options options) {
+		CompileProgress.stage("adding the libraries the program uses");
 		List<LispVal> expanded = source.forms();
 		Features features = input.features();
 		String baseDir = options.baseDir();

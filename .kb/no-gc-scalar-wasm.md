@@ -433,10 +433,12 @@ print never moves the bump heap.
   import**.
 - Print-pool fragments arrive on first use (`PrintUse`); a fragment written only as a region has
   no header, while `princ-to-string`'s `T`/`NIL` stay headered.
-- `Mem.ftoaUsed` emits `__ftoa` over `__dec_scale`, `__dec` and `__dec_fmt`, shared with GC
-  (`WasmSchubfachRuntimeBuilder`), and reserves their window (`Mem.floatWindow`): float text
-  byte-identical at every magnitude, no data. `__ftoa` takes the exponent's letter (`e`, or `E` for
-  `%double-text`).
+- `Mem.ftoaUsed` emits `__ftoa` over the window printer's `__dec_scale`, `__dec` and `__dec_fmt`
+  at `--optimize=size`/`closed` (reserving their window, `Mem.floatWindow`, no data) or over the
+  table printer's `__schub_umulhi`/`__schub_g`/`__schub_rop`/`__f64_dec` and `__dec_fmt` at every
+  other level (placing the 523-byte `SchubfachTables` blob behind the literals, 4-aligned), shared
+  with GC (`WasmSchubfachRuntimeBuilder`): float text byte-identical at every magnitude. `__ftoa`
+  takes the exponent's letter (`e`, or `E` for `%double-text`).
 - The fd_write iov scratch (`Mem.iovAddr`, 16 bytes) sits between static data and `heapBase`;
   printing an INT/FLOAT brackets its transient string in a mark/reset. So `Mem.allocates()` means
   "prints an INT/FLOAT", and a literal-only printing module has no heap global under

@@ -272,12 +272,13 @@ Nobody read OpenJDK's source of any of these; a JDK probe's verdict is a test.
   refusal steps per conversion and one generic walk. WHAT is refused is the documentation's
   flag table; the ORDER and the words are a JDK's answers over all 86,016 specifiers
   (`ClojureFormatLoweringTest`).
-- **Schubfach** (`WasmSchubfachRuntimeBuilder`): the selection -- four times the value and the
-  ends of its interval in units of a power of ten, the odd bit of an inexact one, the coarser
-  multiple before the finer -- is Raffaello Giulietti's own implementation's
-  (`github.com/c4f7fcce9cb06515/Schubfach`, `todec`, MIT, 2018-2020), adapted: its notice heads the
-  file (rule 5). The products made in a window of memory instead of its powers of ten, the one loop
-  over the steps and the formatter are ours.
+- **Schubfach** (`SchubfachTables`, `WasmSchubfachRuntimeBuilder`): the selection -- four times
+  the value and the ends of its interval in units of a power of ten, the odd bit of an inexact
+  one, the coarser multiple before the finer -- is Raffaello Giulietti's own implementation's
+  (`github.com/c4f7fcce9cb06515/Schubfach`, `todec`, MIT, 2018-2020), adapted: its notice heads
+  both files (rule 5). The table compression (`SchubfachTables`), the products made in a window
+  of memory instead of its powers of ten, the one loop over the steps and the formatter are
+  ours.
 - **`Random()`'s seed** (Java library): a JDK's constants are in no specification; ours is a
   counter stepped by 2^64 over the golden ratio, mixed with the clock.
 - **`Hashtable(Map)`'s capacity**: the order a copy walks in is observable and the corpus
