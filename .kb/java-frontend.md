@@ -3934,7 +3934,10 @@ and the annotations of members" above.
   place holds `== null`; `x instanceof C` of a variable and a class of Java source of which the
   program makes no instance, nor of one under it (`isLive`), a class made later lowering the
   asking body again (2026-12-23: hello-mvcfn-spring's Worker 743,400 -> 742,758 B raw, 415,956 ->
-  415,323 `gzip -9`; the JDK's own library tests a list's kind so at no cost). **Trap (2026-12-10)**: the second was once asked of a class's
+  415,323 `gzip -9`; the JDK's own library tests a list's kind so at no cost). A `catch` clause of
+  a dependency's asks the same of its exceptions (`takesNothing`): one whose every class the
+  program makes no instance of, and the run time raises none of, is not lowered (2026-12-31:
+  spring-di `--optimize=size` 1,019,861 -> 1,018,308 raw, 615,415 -> 614,536). **Trap (2026-12-10)**: the second was once asked of a class's
   annotations alone, so Spring's `Nullness` asking a parameter's annotated type for JSpecify's
   `TYPE_USE` `@Nullable` was answered `false`, and `@EnableWebMvc`'s `@Qualifier(..) @Nullable
   ApiVersionStrategy` parameter injected as required (no bean). Cost of the wider census (raw /

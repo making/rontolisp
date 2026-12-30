@@ -27628,6 +27628,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispSymbol entered = this.suite != null ? temporary() : null;
 			List<LispVal> clauses = new ArrayList<>();
 			for (Catch clause : attempt.catches()) {
+				if (takesNothing(clause)) {
+					continue;
+				}
 				List<JavaClass> taken = new ArrayList<>();
 				JavaType type = null;
 				boolean takesLispErrors = false;
@@ -27844,6 +27847,27 @@ final class JavaLowering implements JavaEmitter.Context {
 			field = field(this.currentClass, select.name());
 		}
 		return field != null && field.isFinal ? field : null;
+	}
+
+	/**
+	 * Whether nothing thrown is of a class a library's clause names: the program makes no
+	 * instance of one, nor of a class under it, and none is an exception of the run
+	 * time's. A class made later has the body that asked lowered again.
+	 */
+	private boolean takesNothing(Catch clause) {
+		if (!this.unit.source().dependency() || this.classes.session) {
+			return false;
+		}
+		for (TypeName written : clause.types()) {
+			if (type(written) instanceof ClassType named && named.declaration().absent != null) {
+				continue;
+			}
+			JavaClass one = caught(written);
+			if (one.intrinsic || asked("live " + one.name, () -> isLive(one)) || takesRaised(one)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** The class a {@code catch} names, which is a {@code Throwable}. */
