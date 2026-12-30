@@ -2,7 +2,7 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**20,821 / 21,933 tests pass (94.9%)** -- 767 fail, 345 signal an error.
+**20,823 / 21,933 tests pass (94.9%)** -- 768 fail, 342 signal an error.
 
 0 top-level forms could not be read, 1 could not be evaluated, 3 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -14,7 +14,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | characters | 259 | 255 | 4 | 0 | 98.5% | 0 |
 | conditions | 673 | 615 | 22 | 36 | 91.4% | 0 |
 | cons | 1,882 | 1,876 | 6 | 0 | 99.7% | 0 |
-| data-and-control-flow | 1,428 | 1,390 | 21 | 17 | 97.3% | 0 |
+| data-and-control-flow | 1,428 | 1,392 | 21 | 15 | 97.5% | 0 |
 | environment | 210 | 157 | 13 | 40 | 74.8% | 0 |
 | eval-and-compile | 318 | 298 | 17 | 3 | 93.7% | 0 |
 | files | 87 | 63 | 10 | 14 | 72.4% | 0 |
@@ -34,9 +34,9 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | structures | 1,394 | 1,344 | 50 | 0 | 96.4% | 0 |
 | symbols | 1,145 | 1,121 | 19 | 5 | 97.9% | 0 |
 | system-construction | 77 | 43 | 8 | 26 | 55.8% | 0 |
-| types-and-classes | 626 | 493 | 128 | 5 | 78.8% | 0 |
+| types-and-classes | 626 | 493 | 129 | 4 | 78.8% | 0 |
 | shared auxiliary files | | | | | | 0 |
-| **total** | **21,933** | **20,821** | **767** | **345** | **94.9%** | **4** |
+| **total** | **21,933** | **20,823** | **768** | **342** | **94.9%** | **4** |
 
 ## Most frequent failure reasons
 
@@ -69,6 +69,7 @@ One row per test.
 | 3 | `The assertion (X (X X::X) 'X) failed.` |
 | 3 | `The methods of X cannot be added or removed at run time under its method combination X::X, which define-method` |
 | 3 | `X: no clause matches A` |
+| 3 | `X: no clause matches X` |
 | 2 | `No active restart: X` |
 | 2 | `No applicable method: %setf-#:X on X` |
 | 2 | `No applicable method: %setfX::X on X` |
@@ -77,13 +78,12 @@ One row per test.
 | 2 | `The value X is not of type X` |
 | 2 | `UnsupportedOperationException: X qualifier is not supported (only :before/:after/:around/append): X in (X X::X` |
 | 2 | `X: no clause matches T` |
-| 2 | `X: no clause matches X` |
-| 2 | `the value is not of the expected type` |
 | 1 | `#X :X X :X X` |
 | 1 | `#X cannot be printed readably.` |
 | 1 | `(setf symbol-function) expects a symbol name, got 0` |
 | 1 | `Invalid method combination: No method of the required group X::X in the method combination X::X` |
 | 1 | `Invalid syntax after #: A` |
+| 1 | `Invalid syntax after #: P` |
 
 ## Top-level forms lost
 

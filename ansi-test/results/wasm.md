@@ -48,13 +48,14 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 |---|---:|---:|---:|---:|---:|
 | reader | 639 | 558 | 81 | 94.8% | 82.8% |
 | environment | 157 | 134 | 23 | 74.8% | 63.8% |
-| data-and-control-flow | 1,392 | 1,384 | 8 | 97.5% | 96.9% |
+| data-and-control-flow | 1,390 | 1,384 | 6 | 97.3% | 96.9% |
 | numbers | 1,345 | 1,340 | 5 | 93.1% | 92.8% |
 | iteration | 838 | 834 | 4 | 99.4% | 98.9% |
 | misc | 734 | 731 | 3 | 99.2% | 98.8% |
 | printer | 2,296 | 2,293 | 3 | 93.9% | 93.8% |
 | system-construction | 43 | 41 | 2 | 55.8% | 53.2% |
 | eval-and-compile | 298 | 297 | 1 | 93.7% | 93.4% |
+| packages | 468 | 467 | 1 | 93.6% | 93.6% |
 | streams | 781 | 780 | 1 | 97.4% | 97.3% |
 | strings | 472 | 471 | 1 | 92.7% | 92.5% |
 | arrays | 1,354 | 1,354 | 0 | 99.9% | 99.9% |
@@ -67,11 +68,10 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
 | structures | 1,344 | 1,344 | 0 | 96.4% | 96.4% |
 | sequences | 3,265 | 3,266 | -1 | 99.3% | 99.4% |
-| packages | 464 | 467 | -3 | 92.8% | 93.6% |
 | symbols | 1,121 | 1,124 | -3 | 97.9% | 98.2% |
-| types-and-classes | 490 | 496 | -6 | 78.3% | 79.2% |
+| types-and-classes | 493 | 496 | -3 | 78.8% | 79.2% |
 | objects | 625 | 670 | -45 | 72.4% | 77.6% |
-| **total** | **20,816** | **20,742** | **74** | **94.9%** | **94.6%** |
+| **total** | **20,821** | **20,742** | **79** | **94.9%** | **94.6%** |
 
 ## Most frequent failure reasons
 
@@ -101,12 +101,12 @@ One row per test.
 | 5 | `The function CL-TEST::INVOKE-RESTART-INTERACTIVELY is undefined` |
 | 5 | `The function CL-TEST::ROOM is undefined` |
 | 5 | `X: no clause matches 1` |
-| 5 | `X: no clause matches X` |
 | 4 | `The assertion X::X failed.` |
 | 4 | `The value X is not of type (X X X X X)` |
 | 4 | `X: The value 1 is not of type (X 0 (1))` |
 | 4 | `X: The value X is not of type X` |
 | 4 | `X: cannot open file scratch/foo.txt` |
+| 4 | `X: no clause matches X` |
 | 4 | `macroexpand: a compiled program cannot expand a macro at run time` |
 | 4 | `upgraded-complex-part-type cannot upgrade #X :X X :X X :X X :X X :X X` |
 | 3 | `The assertion (X (X X::X) 'X) failed.` |
