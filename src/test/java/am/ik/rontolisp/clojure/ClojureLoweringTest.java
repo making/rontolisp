@@ -1490,8 +1490,8 @@ class ClojureLoweringTest {
 	void theClassWalkTakesTheDescendantsRefusalAndTheHostOnlyWhereTheProgramNeedsThem() {
 		// descendants' refusal is an exception of the exception runtime, so it is in
 		// the walk only where descendants is read (before, a program reading none
-		// compiled C%E-NEW as an undefined call); the host class walk and its kinds
-		// only where a java: operator can make a class object
+		// compiled C%E-NEW as an undefined call); the host class walk only where a
+		// java: operator can make a class object
 		String spelled = lowered("(isa? (class '(1)) java.util.List)");
 		assertThat(spelled).contains("(RONTOLISP::%CLOJURE-CLASS-ISA ")
 			.doesNotContain("DESCENDANTS-REFUSAL")
@@ -1501,7 +1501,7 @@ class ClojureLoweringTest {
 		String host = lowered("(derive :a :b) (println (java.util.ArrayList.))");
 		assertThat(host).contains("(RONTOLISP::%CLOJURE-HOST-CLASS-ISA ")
 			.contains("(RONTOLISP::%CLOJURE-HOST-CLASS-ANCESTORS ")
-			.contains("(SETQ C%H-KINDS '((\"AFunction\" . \"function\") (\"Atom\" . \"atom\")")
+			.doesNotContain("C%H-KINDS")
 			.doesNotContain("DESCENDANTS-REFUSAL");
 		assertThat(lowered("(derive :a :b) (descendants (class (java.util.ArrayList.)))"))
 			.contains("(RONTOLISP::%CLOJURE-HOST-NAMES-CLASS-P ");
@@ -2936,8 +2936,13 @@ class ClojureLoweringTest {
 		// kind's keyword reaches through the class rows alone: the dispatcher's isa?
 		// walks them though the program reads no other class (a list missed the ISeq
 		// method of tools.analyzer's -analyze-form)
-		assertThat(lowered("(defmulti m class) (defmethod m clojure.lang.ISeq [s] :seq) (m '(1))"))
+		assertThat(lowered("(defmulti m class) (defmethod m clojure.lang.IPersistentCollection [s] :seq) (m '(1))"))
 			.containsPattern("%CLOJURE-(HOST-)?CLASS-ISA");
+		// a class only one kind's values have, which no other asked class splits,
+		// spells back as the kind's keyword: the ISeq row is the :list one
+		assertThat(lowered("(defmulti m class) (defmethod m clojure.lang.ISeq [s] :seq) (m '(1))"))
+			.doesNotContain("CLASS-ISA")
+			.contains(":C%KEYWORD \"list\"");
 		assertThat(lowered("(defmulti m class) (defmethod m String [s] s) (m \"s\")")).doesNotContain("CLASS-ISA");
 	}
 

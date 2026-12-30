@@ -977,9 +977,10 @@ final class ClojureDispatchLowering {
 		if (type != null) {
 			return ClojureProtocolLowering.typeTagForm(ctx, type);
 		}
-		String fqn = ClojureNamespaceLowering.resolveClass(ctx, name);
-		String kind = DISPATCH_CLASS_KEYWORDS.get(fqn.substring(fqn.lastIndexOf('.') + 1));
+		String fqn = ClojureProtocolLowering.walkedName(ctx, name);
+		String kind = ClojureValueClasses.kindOfClass(fqn);
 		if (kind != null) {
+			ctx.noteSpelledKind(kind);
 			return ClojureCollectionLowering.keywordForm(kind);
 		}
 		return chainedClassKey(ctx, fqn);
@@ -993,7 +994,7 @@ final class ClojureDispatchLowering {
 	 * ({@link ClojureLowering#recordSpelledClass}); null for any other class.
 	 */
 	static @Nullable LispVal chainedClassKey(ClojureLowering ctx, String fqn) {
-		if (!ClojureClassBases.isChained(fqn)) {
+		if (!ClojureClassBases.isTabled(fqn)) {
 			return null;
 		}
 		ctx.recordSpelledClass(fqn);
@@ -1056,6 +1057,12 @@ final class ClojureDispatchLowering {
 			if (name.startsWith(":")) {
 				return ClojureCollectionLowering
 					.keywordForm(ClojureCollectionLowering.resolveKeywordSpelling(ctx, name));
+			}
+			if (ctx.typeDefOf(name) == null && isObjectClassName(ctx, name)) {
+				// in a dispatch vector Object is the class every class value isa,
+				// which the whole-value dispatch value leaves to the object fallback
+				ctx.recordSpelledClass(ClojureClassBases.OBJECT);
+				return ClojureCollectionLowering.keywordForm(ClojureClassBases.OBJECT);
 			}
 			LispVal cls = dispatchClassKey(ctx, name);
 			if (cls != null) {

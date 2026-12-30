@@ -735,7 +735,7 @@ class ClojureInteropTest {
 		assertBothEqual("(def f (clojure.java.io/file \"a/b.txt\"))"
 				+ " (prn (str (.toPath f)) (str (.getFileName (.toPath f))) (java.util.Objects/toString f))"
 				+ " (prn (.compareTo (.getParentFile (java.io.File/createTempFile \"jio\" \".tmp\"))"
-				+ " (clojure.java.io/file (System/getProperty \"java.io.tmpdir\"))))"
+				+ " (clojure.java.io/file (str (.getParentFile (java.io.File/createTempFile \"jio\" \".tmp\"))))))"
 				+ " (def t (java.io.File/createTempFile \"jio\" \".txt\")) (spit t \"one\\ntwo\")"
 				+ " (prn (slurp t) (with-open [r (clojure.java.io/reader t)] (doall (line-seq r))))"
 				+ " (prn (= (clojure.java.io/file (str t)) (clojure.java.io/as-file t)) (instance? java.io.File t))"

@@ -245,17 +245,23 @@
  （`clojure.lang.Var`、`clojure.lang.Delay`、`java.util.Date`）もオラクルのスーパータイプをたどるので、
  `(isa? clojure.lang.Var clojure.lang.IDeref)` は `true` です。ここでどの値も持たない
  `clojure.lang` のクラス（`clojure.lang.PersistentVector$ChunkedSeq`）の `defmethod` は一致しません。
- record や deftype は
- ここでは 1 つの値にならないホストクラス群を表します。`Object` と、本体で実装する各プロトコルの
- インタフェース（`user.P`。そのためインタフェースのメソッドはオラクルと同じくそれに届きます）に
- `isa?` で、`ancestors` は `Object` を加えますが、ホストクラスのそれ以外のスーパータイプは
- モデル化しません。ここではクラスのタグがキーワードなので、`:java.lang.Exception` と綴った
- キーワードもそのクラスとしてディスパッチします。ホストの
- クラスオブジェクト（ホストオブジェクトの `class`、インタプリタと JVM）はその名前の
- キーワードと、単純名を通じてコアの種類のキーワードと同じクラスなので、
- `(isa? (class (java.util.ArrayList.)) java.util.List)` は `true` です。同じく `:list` と
- 綴る `clojure.lang.IPersistentList` にも `isa?` で、オラクルは `false` を返します。それ以外の
-クラス（`java.util.AbstractList`）はディスパッチ値でもクラスオブジェクトで、オラクル通りです。プロトコルの
+ record や deftype のクラスは、オラクルの基底に `isa?` で答えます。`Object`、本体で
+ 名指すインタフェース（プロトコルの `user.P`。そのためインタフェースのメソッドは届きます）、
+ 続いてレコードでは `IRecord` の 6 つ・`java.util.Map`・`java.io.Serializable`、deftype では
+ `IType` です。ここではクラスのタグがキーワードなので、`:java.lang.Exception` と綴った
+ キーワードもそのクラスとしてディスパッチします。ディスパッチ値・階層の引数・ディスパッチ
+ ベクターに書いたクラス名が種類のキーワードに降低されるのは、`class` がある種類の値に
+ 答えるクラス（完全名で `String`・`PersistentVector`・`PersistentArrayMap` など）だけです。
+ それ以外のクラスはインタフェース（`IFn`・`Fn`・`Sequential`・`Map`・`IPersistentList` など）
+ を含め完全名のキーワードのままで、クラスの行（オラクルの基底）をたどるので、
+ `(isa? (class [1]) clojure.lang.Sequential)` は `true` で、`IFn` のメソッドはキーワード・
+ 関数・ベクターに届きます。種類のクラスのクラス値（値の `class`、クラスリテラル）は依然その
+ 種類のキーワードとして読めるので、同じ種類の別のクラスと一致します（オラクルでは一致しません）。
+ ベクターと `clojure.lang.Map$Entry`、リストと `clojure.lang.LazySeq`、マップやセットと
+ そのソート・ハッシュのクラスがそうです。ホストのクラスオブジェクト（ホストオブジェクトの
+ `class`、インタプリタと JVM）はオラクル通りそのクラスのキーワードと種類のキーワードの下に
+ 立ち、`(isa? (class (java.util.ArrayList.)) java.util.List)` は `true` です。それ以外の
+ クラス（`java.util.AbstractList`）はディスパッチ値でもクラスオブジェクトで、オラクル通りです。プロトコルの
  ディスパッチは階層（`derive`）を読まず、タグの完全一致の次はプロトコルを extend した
  クラスだけを試し、それから `Object` 既定です。1つの値が実装する2つの `clojure.lang` インタフェースは
  それぞれが受ける値の種類で順序づけます（`IRef` が `IDeref` より先）。`clojure.lang` は
@@ -264,7 +270,11 @@
   （`defmulti` の var。alias や refer 経由も可）を降低時に読むため、`defmulti` が作っていない
   名前はそこで拒否します。それ以外の引数（ローカル、var の deref）は値と同じく下の実行時
   レジストリを読みます。`methods` が返すマップは、クラスを書いて格納した行をオラクルと同じく
-  そのクラスで引きます。`prefers` は各ディスパッチ値と
+  そのクラスで引きます。そのキーはここではクラス名と型のタグが格納するキーワードまたは
+  `(:C%CLASS name)` 指示子（`:clojure.lang.Fn`・`:map`）として印字され、オラクルはクラス
+  オブジェクト（`interface clojure.lang.Fn`・`class clojure.lang.PersistentArrayMap`）を
+  印字します。複数メソッドの拒否ではディスパッチ値をそのキーワード（`:vector`）で示し、
+  一致したメソッドのクラスを列挙しません。`prefers` は各ディスパッチ値と
   優先される値の集合の対応を答え、`remove-all-methods` はメソッドと優先指定を消して
   multimethod を返します。どちらも名前の取り方は同じです。値としては（`methods`・
   `get-method`・`remove-method`・`prefer-method`・`prefers`・`remove-all-methods`）

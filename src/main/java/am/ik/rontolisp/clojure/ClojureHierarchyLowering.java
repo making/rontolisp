@@ -10,9 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 
-import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispHashTable;
@@ -316,24 +314,10 @@ final class ClojureHierarchyLowering {
 				hfn("IF", hfn("BAD?", hfn("CAR", cs), cands), acc, hfn("CONS", hfn("CAR", cs), acc)))));
 		runtime.add(hdefun("C%H-SURVIVORS", List.of(cands, hier, prefers),
 				hlabels(List.of(badFn, keepFn), hfn("KEEP", cands, ClojureLowering.NIL_CONST))));
-		// (defun c%h-kind-row-ok? (dv k) ...): whether a kind keyword's method row K
-		// answers the dispatch value DV. A record's, deftype's or reify site's class
-		// reaches every kind its interfaces stand for, and the oracle's class takes the
-		// interface's row, not the kind's: it takes K only when its own kind answers it
-		runtime.add(hdefun("C%H-KIND-ROW-OK?", List.of(x, y), hfn("IF",
-				hfn("AND", hfn("CONSP", y), hfn("EQ", hfn("CAR", y), new LispSymbol(":C%KEYWORD")),
-						hfn("NOT", hfn("POSITION", new LispChar('.'), hfn("CAR", hfn("CDR", y))))),
-				hfn("IF", hfn("RONTOLISP::%CLOJURE-TYPE-CLASS-P", x),
-						hfn("EQUAL", hfn("RONTOLISP::%CLOJURE-KIND-OF-CLASS", x), y), ClojureLowering.TRUE_CONST),
-				ClojureLowering.TRUE_CONST)));
 		// (defun c%h-candidates (methods hier dv) ...): methods the value descends from
 		LispVal candWalk = hfnDef("WALK", List.of(p, acc),
-				hfn("IF", hfn("NULL", p), acc,
-						hfn("WALK", hfn("CDR", hfn("CDR", p)),
-								hfn("IF",
-										hfn("AND", hfn("C%H-KIND-ROW-OK?", dv, hfn("CAR", p)),
-												hfn("C%H-ISA?", hier, dv, hfn("CAR", p))),
-										hfn("CONS", hfn("CAR", p), acc), acc))));
+				hfn("IF", hfn("NULL", p), acc, hfn("WALK", hfn("CDR", hfn("CDR", p)),
+						hfn("IF", hfn("C%H-ISA?", hier, dv, hfn("CAR", p)), hfn("CONS", hfn("CAR", p), acc), acc))));
 		runtime.add(hdefun("C%H-CANDIDATES", List.of(methods, hier, dv),
 				hlet(List.of(ClojureLowerUtil.list(pl, ClojureCollectionLowering.tablePlist(methods))),
 						hlabels(List.of(candWalk), hfn("WALK", pl, ClojureLowering.NIL_CONST)))));
@@ -413,14 +397,6 @@ final class ClojureHierarchyLowering {
 	 */
 	static final String CLASS_SUPERS = "C%H-SUPERS";
 
-	/**
-	 * The core kinds a class's simple name stands for in a hierarchy position
-	 * ({@link ClojureDispatchLowering#DISPATCH_CLASS_KEYWORDS}) as
-	 * {@code ((simple-name . kind) ...)}, which a host class object's walk reads
-	 * ({@code clojure.lisp}, "Host classes").
-	 */
-	static final String CLASS_KINDS = "C%H-KINDS";
-
 	/** {@code clojure.lisp}'s class keywords to host class objects ("Class values"). */
 	private static final String HOST_VALUES = "RONTOLISP::%CLOJURE-CLASS-HOST-VALUES";
 
@@ -459,8 +435,7 @@ final class ClojureHierarchyLowering {
 		LispSymbol child = new LispSymbol("child");
 		LispSymbol parent = new LispSymbol("parent");
 		LispSymbol rows = new LispSymbol(CLASS_SUPERS);
-		LispVal classArm = host
-				? hfn("RONTOLISP::%CLOJURE-HOST-CLASS-ISA", h, child, parent, rows, new LispSymbol(CLASS_KINDS))
+		LispVal classArm = host ? hfn("RONTOLISP::%CLOJURE-HOST-CLASS-ISA", h, child, parent, rows)
 				: hfn("RONTOLISP::%CLOJURE-CLASS-ISA", h, child, parent, rows);
 		// a record's or deftype's class isa a protocol interface its body implements:
 		// an arm a program making no interface value sheds
@@ -557,10 +532,8 @@ final class ClojureHierarchyLowering {
 		LispVal ancestors = hfn("C%H-GET-SET", hfn("GETHASH", hkey("ancestors"), h), child);
 		LispVal descendants = hfn("C%H-NOT-EMPTY", hfn("C%H-GET-SET", hfn("GETHASH", hkey("descendants"), h), child));
 		if (host) {
-			LispSymbol kinds = new LispSymbol(CLASS_KINDS);
-			parents = hfn("C%H-ADD-ALL", parents, hfn("RONTOLISP::%CLOJURE-HOST-CLASS-PARENTS", h, child, rows, kinds));
-			ancestors = hfn("C%H-ADD-ALL", ancestors,
-					hfn("RONTOLISP::%CLOJURE-HOST-CLASS-ANCESTORS", h, child, rows, kinds));
+			parents = hfn("C%H-ADD-ALL", parents, hfn("RONTOLISP::%CLOJURE-HOST-CLASS-PARENTS", h, child, rows));
+			ancestors = hfn("C%H-ADD-ALL", ancestors, hfn("RONTOLISP::%CLOJURE-HOST-CLASS-ANCESTORS", h, child, rows));
 			if (refuses) {
 				descendants = hfn("IF", hfn("RONTOLISP::%CLOJURE-HOST-NAMES-CLASS-P", child, rows),
 						hfn("RONTOLISP::%CLOJURE-CLASS-DESCENDANTS-REFUSAL"), descendants);
@@ -616,13 +589,6 @@ final class ClojureHierarchyLowering {
 		List<LispVal> runtime = new ArrayList<>();
 		runtime.add(isaDefun(true, host, objects && !host));
 		runtime.addAll(readerDefuns(true, host, ctx.readsDescendants || ctx.open, objects));
-		if (host) {
-			List<LispVal> kinds = new ArrayList<>();
-			new TreeMap<>(ClojureDispatchLowering.DISPATCH_CLASS_KEYWORDS).forEach(
-					(simple, kind) -> kinds.add(new LispCons(LispString.literal(simple), LispString.literal(kind))));
-			runtime.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), new LispSymbol(CLASS_KINDS),
-					ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), ClojureLowerUtil.list(kinds))));
-		}
 		return runtime;
 	}
 
@@ -929,11 +895,12 @@ final class ClojureHierarchyLowering {
 	/**
 	 * {@code prefer-method} as a value: over a multimethod and two dispatch values, like
 	 * the call -- the preference stored under the same key the call's shape stores (nil
-	 * to the marker, a class object or designator to the keyword a class spelling
-	 * stores), answering the multimethod. {@code print-method}'s value, which the
-	 * registry holds no tables for, stores the printer's preference like the call of its
-	 * name (an arm a program naming no {@code print-method} value sheds,
-	 * {@link ClojureArms.Family#PRINT_METHOD_VALUE}: schema's {@code (doseq [m
+	 * to the marker, a class object or designator to the keyword a class spelling stores,
+	 * then both through {@code C%H-PREF-KEY} like the lookup), answering the multimethod.
+	 * {@code print-method}'s value, which the registry holds no tables for, stores the
+	 * printer's preference like the call of its name (an arm a program naming no
+	 * {@code print-method} value sheds, {@link ClojureArms.Family#PRINT_METHOD_VALUE}:
+	 * schema's {@code (doseq [m
 	 * [print-method ...]] (prefer-method m ...))}). Any other function the registry holds
 	 * no tables for refuses at run time, like before. The count is checked first, in the
 	 * call's words.
@@ -945,10 +912,12 @@ final class ClojureHierarchyLowering {
 		LispSymbol record = new LispSymbol(ClojureLowering.mangle("prefer-method-record"));
 		LispVal prefers = ClojureDispatchLowering.recordGetter(record, "cadr");
 		LispVal pair = ClojureLowerUtil.list(ClojureLowerUtil.sym("cons"),
-				ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.DISPATCH_VALUE),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("cadr"), args)),
-				ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.DISPATCH_VALUE),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("caddr"), args)));
+				ClojureLowerUtil.list(new LispSymbol("C%H-PREF-KEY"),
+						ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.DISPATCH_VALUE),
+								ClojureLowerUtil.list(ClojureLowerUtil.sym("cadr"), args))),
+				ClojureLowerUtil.list(new LispSymbol("C%H-PREF-KEY"),
+						ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.DISPATCH_VALUE),
+								ClojureLowerUtil.list(ClojureLowerUtil.sym("caddr"), args))));
 		LispVal store = ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"),
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), pair, prefers),

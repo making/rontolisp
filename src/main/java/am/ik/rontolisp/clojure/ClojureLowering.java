@@ -3,6 +3,7 @@ package am.ik.rontolisp.clojure;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -1389,7 +1390,11 @@ public final class ClojureLowering {
 		recordClass(name);
 		this.namedClasses.add(name);
 		this.usedClassChains = true;
-		if (name.equals(ClojureClassBases.OBJECT)) {
+		if (name.equals(ClojureClassBases.OBJECT) || !ClojureClassBases.isChained(name)
+				|| ClojureClassBases.KINDS.stream()
+					.anyMatch(kind -> ClojureValueClasses.keywordKinds(kind)
+						.stream()
+						.anyMatch(one -> one.classes.contains(name)))) {
 			this.allClassRows = true;
 			return;
 		}
@@ -1409,6 +1414,15 @@ public final class ClojureLowering {
 	 * not one as a value, which reads as the kind.
 	 */
 	private final Set<String> namedClasses = new LinkedHashSet<>();
+
+	/**
+	 * The kinds whose values' own class the program spells ({@link #noteSpelledKind}).
+	 */
+	private final Set<String> spelledKinds = new HashSet<>();
+
+	void noteSpelledKind(String kind) {
+		this.spelledKinds.add(kind);
+	}
 
 	/** The classes of the exceptions the program constructs, catches or tests for. */
 	private final Set<String> ownClasses = new HashSet<>();
@@ -1460,6 +1474,91 @@ public final class ClojureLowering {
 	}
 
 	/**
+	 * Spells each asked class the values of one kind alone have as that kind's keyword,
+	 * which {@code class} answers for them in a dispatch function: a
+	 * {@code clojure.lang.IPersistentMap} method of a program defining no record is the
+	 * row a map's tag finds, and no class is walked for it. A class another asked one
+	 * splits the kind with -- neither extends the other, or both are the kind's alone --
+	 * keeps its own keyword, so the search meets the two like the oracle's.
+	 */
+	private void settleSoleKinds() {
+		if (this.askedClasses == null || this.classObjects) {
+			return;
+		}
+		Map<String, Set<String>> supers = new LinkedHashMap<>();
+		for (String kind : ClojureClassBases.KINDS) {
+			Set<String> classes = new HashSet<>();
+			for (String base : ClojureValueClasses.kindBases(kind)) {
+				classes.add(base);
+				classes.addAll(ClojureClassBases.supersOf(base));
+			}
+			supers.put(kind, classes);
+		}
+		Set<String> values = new LinkedHashSet<>(ClojureClassBases.NUMBERS);
+		ClojureClassBases.valueClasses().values().forEach(values::addAll);
+		values.addAll(this.ownClasses);
+		for (TypeDef type : this.types.values()) {
+			Set<String> classes = new HashSet<>();
+			for (String base : ClojureProtocolLowering.typeBases(type)) {
+				classes.add(base);
+				classes.addAll(ClojureClassBases.supersOf(base));
+			}
+			supers.put(type.className(), classes);
+		}
+		for (String value : values) {
+			Set<String> classes = new HashSet<>(ClojureClassBases.supersOf(value));
+			classes.add(value);
+			supers.put(value, classes);
+		}
+		Map<String, Set<String>> below = new LinkedHashMap<>();
+		for (String asked : this.askedClasses) {
+			Set<String> having = new LinkedHashSet<>();
+			supers.forEach((value, classes) -> {
+				if (classes.contains(asked)) {
+					having.add(value);
+				}
+			});
+			below.put(asked, having);
+		}
+		Map<String, String> sole = new LinkedHashMap<>();
+		below.forEach((asked, having) -> {
+			if (having.size() != 1) {
+				return;
+			}
+			String kind = having.iterator().next();
+			if (!ClojureClassBases.KINDS.contains(kind) || this.spelledKinds.contains(kind)) {
+				return;
+			}
+			Set<String> above = ClojureClassBases.supersOf(asked);
+			for (Map.Entry<String, Set<String>> other : below.entrySet()) {
+				if (!other.getKey().equals(asked) && other.getValue().contains(kind) && !above.contains(other.getKey())
+						&& !other.getKey().equals(ClojureClassBases.OBJECT)) {
+					return;
+				}
+			}
+			sole.put(asked, kind);
+		});
+		if (sole.isEmpty()) {
+			return;
+		}
+		this.askedClasses.removeAll(sole.keySet());
+		this.forms.forEach(form -> spellKinds(form, sole));
+	}
+
+	private static void spellKinds(LispVal form, Map<String, String> sole) {
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (cons.car() == ClojureCollectionLowering.KEYWORD_TAG && cons.cdr() instanceof LispCons spelling
+					&& spelling.car() instanceof LispString name && sole.containsKey(name.value())) {
+				spelling.setCar(LispString.literal(sole.get(name.value())));
+				return;
+			}
+			spellKinds(cons.car(), sole);
+			rest = cons.cdr();
+		}
+	}
+
+	/**
 	 * Whether a class that meets a hierarchy verb has a row when any class has an answer
 	 * there: the program asks about the classes it names alone and holds no class value,
 	 * which reads as its name's keyword off the table itself.
@@ -1506,9 +1605,11 @@ public final class ClojureLowering {
 			if (!this.hostClassWalk) {
 				this.namedClasses.forEach(this::recordClass);
 			}
-			if (this.askedClasses == null || this.askedClasses.contains(ClojureClassBases.OBJECT)) {
-				this.types.values().stream().map(TypeDef::className).sorted().forEach(opaque::add);
-			}
+			this.types.values().stream().sorted(Comparator.comparing(TypeDef::className)).forEach(type -> {
+				List<String> bases = ClojureProtocolLowering.typeBases(type);
+				this.classBases.putIfAbsent(type.className(), bases);
+				bases.forEach(this::recordClass);
+			});
 		}
 		Map<String, List<String>> fresh = new LinkedHashMap<>();
 		this.classBases.forEach((name, bases) -> {
@@ -2384,6 +2485,7 @@ public final class ClojureLowering {
 		lowering.usedExInfo |= lowering.usedClassChains && lowering.readsDescendants;
 		if (lowering.usedHierarchy) {
 			lowering.noteAskedClasses();
+			lowering.settleSoleKinds();
 			// the hierarchy runtime runs before anything else, like the false value
 			lowering.forms.addAll(1, ClojureHierarchyLowering.hierarchyRuntime(lowering));
 		}
@@ -4962,6 +5064,14 @@ public final class ClojureLowering {
 				return calls;
 			}
 			List<LispVal> items = ClojureLowerUtil.items(form);
+			if (items != null && !items.isEmpty() && items.get(0) instanceof LispSymbol head
+					&& qualifierSlash(head.name()) < 0 && !ClojureMacroLowering.SPECIAL_FORMS.contains(head.name())
+					&& !ClojureMacroLowering.SYNTAX_QUOTE_HEADS.contains(head.name())
+					&& (isLocal(head.name()) || resolveVar(head.name()) != null)) {
+				// a program definition or local binding shadows the core head, a
+				// macro of a core name (an excluded defmulti) included, like lowerRow
+				return List.of(lower(form));
+			}
 			if (items != null && !items.isEmpty() && (ClojureLowerUtil.isSymbolNamed(items.get(0), "defn")
 					|| ClojureLowerUtil.isSymbolNamed(items.get(0), "defn-"))) {
 				List<LispVal> defuns = new ArrayList<>(ClojureBindingLowering.defuns(this, form, items));

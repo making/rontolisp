@@ -2448,11 +2448,16 @@ final class ClojureProtocolLowering {
 	 * here, the body's, is one it may answer. The interfaces the program defines follow,
 	 * whose bases are none.
 	 */
-	private static LispVal typeBasesNote(ClojureLowering ctx, ClojureLowering.TypeDef def, TypeBody body) {
+	static List<String> typeBases(ClojureLowering.TypeDef def) {
 		Set<String> bases = new LinkedHashSet<>();
 		bases.add("java.lang.Object");
-		bases.addAll(body.named());
+		bases.addAll(def.interfaces());
 		bases.addAll(def.record() ? RECORD_INTERFACES : List.of("clojure.lang.IType"));
+		return List.copyOf(bases);
+	}
+
+	private static LispVal typeBasesNote(ClojureLowering ctx, ClojureLowering.TypeDef def, TypeBody body) {
+		List<String> bases = typeBases(def);
 		List<LispVal> names = new ArrayList<>();
 		for (String base : bases) {
 			names.add(LispString.literal(base));
@@ -2491,7 +2496,7 @@ final class ClojureProtocolLowering {
 	 * The binary name of a class spelling as {@code instance?} resolves it: an import, a
 	 * {@code java.lang} default, else a bare {@code clojure.lang} simple name.
 	 */
-	private static String walkedName(ClojureLowering ctx, String typeName) {
+	static String walkedName(ClojureLowering ctx, String typeName) {
 		String resolved = ClojureNamespaceLowering.resolveClass(ctx, typeName);
 		String lang = resolved.indexOf('.') < 0 ? ClojureValueClasses.clojureLang(resolved) : null;
 		return lang != null ? lang : resolved;
