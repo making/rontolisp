@@ -18881,3 +18881,118 @@ cases:
       (java.lang.Object clojure.lang.IRecord clojure.lang.IHashEq clojure.lang.IObj clojure.lang.ILookup clojure.lang.IKeywordLookup clojure.lang.IPersistentMap java.util.Map java.io.Serializable) (java.lang.Object clojure.lang.IType)
       spec.hostclass.HR spec.hostclass.HT true true false
       spec.hostclass.HR true (java.lang.Object clojure.lang.IRecord clojure.lang.IHashEq clojure.lang.IObj clojure.lang.ILookup clojure.lang.IKeywordLookup clojure.lang.IPersistentMap java.util.Map java.io.Serializable)
+  - name: class-dispatch-and-isa-ask-the-oracle-class-chain
+    # A class spelled in a dispatch value, a hierarchy argument or a dispatch
+    # vector lowers to the keyword class answers for its values only for a class
+    # class answers for a kind's values, by full name; any other interface or
+    # class keeps its own class keyword and is read off the class rows (the
+    # oracle's bases), so an interface method reaches the values implementing it
+    # and a record's or deftype's class walks its bases. Oracle-identical (clj
+    # 1.12.6, 2026-12-30).
+    source: |
+      (println (isa? (class [1]) clojure.lang.Sequential) (isa? (class [1]) clojure.lang.IPersistentCollection) (isa? (class [1]) java.util.List))
+      (println (isa? (class {:a 1}) clojure.lang.IPersistentMap) (isa? (class {:a 1}) java.util.Map) (isa? (class {:a 1}) clojure.lang.Sequential))
+      (println (isa? (class '(1)) clojure.lang.IPersistentList) (isa? (class "s") java.lang.CharSequence) (isa? (class "s") java.lang.Comparable))
+      (println (isa? (class "s") java.io.Serializable) (isa? (class 1) java.lang.Comparable) (isa? (class true) java.io.Serializable))
+      (println (isa? (class :k) clojure.lang.IFn) (isa? (class :k) clojure.lang.Fn) (isa? (class (fn [x] x)) clojure.lang.IFn))
+      (println (isa? java.util.ArrayList java.util.List))
+      (defrecord P87R [a])
+      (deftype P87T [a])
+      (println (isa? P87R clojure.lang.IRecord) (isa? P87R java.util.Map) (isa? P87R java.lang.Object))
+      (println (isa? P87T clojure.lang.IType) (isa? P87T java.lang.Object))
+      (defmulti p87-ifn class)
+      (defmethod p87-ifn clojure.lang.IFn [x] :ifn)
+      (defmethod p87-ifn :default [x] :dflt)
+      (println (p87-ifn :k) (p87-ifn (fn [x] x)) (p87-ifn "s"))
+      (defmulti p87-seq class)
+      (defmethod p87-seq clojure.lang.Sequential [x] :seq)
+      (defmethod p87-seq :default [x] :dflt)
+      (println (p87-seq [1]) (p87-seq '(1)) (p87-seq (lazy-seq [1])) (p87-seq {:a 1}))
+      (defmulti p87-map class)
+      (defmethod p87-map java.util.Map [x] :map)
+      (defmethod p87-map :default [x] :dflt)
+      (println (p87-map {:a 1}) (p87-map [1]) (p87-map "(a)"))
+      (defmulti p87-rec class)
+      (defmethod p87-rec clojure.lang.IRecord [x] :rec)
+      (defmethod p87-rec clojure.lang.IPersistentMap [x] :pm)
+      (prefer-method p87-rec clojure.lang.IRecord clojure.lang.IPersistentMap)
+      (defmethod p87-rec :default [x] :dflt)
+      (println (p87-rec (->P87R 1)) (p87-rec {:a 1}) (p87-rec [1]))
+    expected: |
+      true true true
+      true true false
+      true true true
+      true true true
+      true false true
+      true
+      true true true
+      true true
+      :ifn :ifn :dflt
+      :seq :seq :seq :dflt
+      :map :dflt :dflt
+      :rec :pm :dflt
+  - name: with-redefs-fn-of-a-with-local-vars-cell-changes-its-root
+    # with-redefs-fn of a with-local-vars cell replaces the var's root, like the
+    # oracle's alter-var-root, while its thread-local binding stays what the
+    # extent binds: a deref or var-get inside reads the binding, and the root is
+    # restored after. Oracle-identical (clj 1.12.6, 2026-12-30).
+    source: |
+      (with-local-vars [p87v 1]
+        (println @p87v (var-get p87v))
+        (with-redefs-fn {p87v 2} (fn [] (println @p87v (var-get p87v))))
+        (println @p87v (var-get p87v))
+        (var-set p87v 5)
+        (with-redefs-fn {p87v 2} (fn [] (println @p87v (var-get p87v))))
+        (println @p87v (var-get p87v)))
+      (with-local-vars [p87w 1]
+        (with-redefs-fn {p87w 2} (fn [] (var-set p87w 3) (println @p87w)))
+        (println @p87w))
+    expected: |
+      1 1
+      1 1
+      1 1
+      5 5
+      5 5
+      3
+      3
+  - name: a-dot-call-of-a-public-field-with-no-method-reads-the-field
+    # (.x p) of a public field with no zero-argument method of the name reads the
+    # field, like (.-x p) and (. p x), where the host is (the oracle's reflector).
+    # Oracle-identical (clj 1.12.6, 2026-12-30).
+    skip:
+      wasm: a wasm module makes no host object, so a java.awt.Point construction is a call-time refusal
+      wasm_component: a wasm module makes no host object, so a java.awt.Point construction is a call-time refusal
+    source: |
+      (let [p (java.awt.Point. 3 4)] (println (.x p) (. p y) (.-x p) (.getX p)))
+    expected: |
+      3 4 3 3.0
+  - name: a-program-macro-shadows-an-excluded-core-definition-head
+    # A top-level datum headed by an excluded core definition name
+    # (defmulti, defonce) is the program's macro, not the core form. Oracle-
+    # identical (clj 1.12.6, 2026-12-30).
+    source: |
+      (ns p87macro (:refer-clojure :exclude [defmulti defonce]))
+      (defmacro defmulti [x] (list 'println :defmulti x))
+      (defmacro defonce [x] (list 'println :defonce x))
+      (defmulti 1)
+      (defonce 2)
+      (in-ns 'auto)
+    expected: |
+      :defmulti 1
+      :defonce 2
+  - name: object-in-a-dispatch-vector-matches-every-class
+    # Object as an element of a dispatch vector matches every class value, like
+    # isa? of a class on Object. Oracle-identical (clj 1.12.6, 2026-12-30).
+    source: |
+      (defmulti p87obj (fn [a b] [(class a) (class b)]))
+      (defmethod p87obj [java.util.List Object] [x y] :hit)
+      (defmethod p87obj [Object java.util.List] [x y] :hit2)
+      (defmethod p87obj :default [x y] :dflt)
+      (println (p87obj '(1) "s") (p87obj "s" '(1)) (p87obj "s" 1))
+      (defmulti p87obj2 (fn [a b] [(class a) (class b)]))
+      (defmethod p87obj2 [Object Object] [x y] :both)
+      (defmethod p87obj2 :default [x y] :dflt)
+      (println (p87obj2 "s" 1) (p87obj2 nil "s"))
+    expected: |
+      :hit :hit2 :dflt
+      :both :dflt

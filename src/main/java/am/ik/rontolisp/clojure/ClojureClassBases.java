@@ -458,6 +458,15 @@ final class ClojureClassBases {
 	}
 
 	/**
+	 * Whether a table here holds the class: one whose spelling lowers to its class
+	 * keyword ({@link #isChained}), or a class or an interface over the core kinds'
+	 * values ({@link #LANG}, {@link #OTHERS}).
+	 */
+	static boolean isTabled(String name) {
+		return isChained(name) || LANG.containsKey(name) || OTHERS.containsKey(name);
+	}
+
+	/**
 	 * The classes of the instants below the class: what a spelling of
 	 * {@code java.util.Date} records beside its own row, so the class keyword of a
 	 * Timestamp walks to it, while a spelling of {@code Object} or an interface, which

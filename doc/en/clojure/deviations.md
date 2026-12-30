@@ -257,17 +257,25 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   oracle's supers too, so `(isa? clojure.lang.Var clojure.lang.IDeref)` is `true`. A `defmethod` on a
   `clojure.lang` class no value here has (`clojure.lang.PersistentVector$ChunkedSeq`) never
   matches.
-  A record or a deftype stands for host classes that are no one value here: it `isa?`
-  `Object` and the interface of each protocol its body implements (`user.P`, so a method on
-  the interface takes it, like the oracle's), and its `ancestors` add `Object`, but its host
-  class's other supers are not modeled. Since a class's tag is a keyword here, a keyword
-  spelled `:java.lang.Exception` dispatches as that class too.
-  A host class object (`class` of a host object, interpreter and JVM) is the same class as
-  its name's keyword and, by its simple name, a core kind's, so
-  `(isa? (class (java.util.ArrayList.)) java.util.List)` is `true` -- and so is its `isa?`
-  of `clojure.lang.IPersistentList`, which also spells `:list`, where the oracle answers
-  `false`. Any other class (`java.util.AbstractList`) is its class object, in a dispatch value too,
-  like the oracle.
+  A record's or deftype's class `isa?` the oracle's bases: `Object`, the interfaces its
+  body names (a protocol's `user.P`, so a method on the interface takes it), then
+  `IRecord`'s six, `java.util.Map` and `java.io.Serializable` for a record, `IType` for a
+  deftype. Since a class's tag is a keyword here, a keyword spelled `:java.lang.Exception`
+  dispatches as that class too.
+  A class spelling in a dispatch value, a hierarchy argument or a dispatch vector lowers to
+  the kind keyword only for a class `class` answers for a kind's values, by full name
+  (`String`, `PersistentVector`, `PersistentArrayMap` ...); any other class, an interface
+  included (`IFn`, `Fn`, `Sequential`, `Map`, `IPersistentList` ...), keeps a keyword of its
+  full name and is read off the class rows, the oracle's bases, so `(isa? (class [1])
+  clojure.lang.Sequential)` is `true` and a method on `IFn` takes a keyword, a function
+  and a vector. A class value (`class` of a value, a class literal) of a kind's class still
+  reads as the kind's keyword, so it matches every other class of the same kind where the
+  oracle's does not: a vector against `clojure.lang.Map$Entry`, a list against
+  `clojure.lang.LazySeq`, a map or set against its sorted or hash class.
+  A host class object (`class` of a host object, interpreter and JVM) stands under its class
+  keyword and its kind keyword, like the oracle, so `(isa? (class (java.util.ArrayList.))
+  java.util.List)` is `true`. Any other class (`java.util.AbstractList`) is its class
+  object, in a dispatch value too, like the oracle.
   Protocol dispatch reads no hierarchy (`derive`): past the exact tag it tries only the
   classes the protocol was extended to, then the `Object` default. Two
   `clojure.lang` interfaces one value implements are ordered by the kinds of value each
@@ -276,7 +284,12 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   name (a `defmulti` var, through an alias or a referred one) where the program lowers, so
   a name no `defmulti` made is refused there; any other argument (a local, a var's deref)
   reads the run-time registry below, like the values. The map `methods` answers keys a row
-  a class spelling stored by the class, like the oracle's.
+  a class spelling stored by the class, like the oracle's. Its keys print here as the
+  keywords or `(:C%CLASS name)` designators a class spelling and a type's tag store
+  (`:clojure.lang.Fn`, `:map`), where the oracle's print class objects (`interface
+  clojure.lang.Fn`, `class clojure.lang.PersistentArrayMap`), and a multiple-methods
+  refusal names the dispatch value as that keyword (`:vector`) without listing the matching
+  methods' classes.
   `prefers` answers each dispatch value with the set preferred over it, and
   `remove-all-methods` clears the methods and the preferences, answering the
   multimethod; both take the name the same way. As values (`methods`,

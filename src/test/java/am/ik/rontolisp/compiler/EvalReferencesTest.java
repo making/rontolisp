@@ -263,6 +263,14 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval '(incf (car (ldb a b))))")).doesNotContain("%EVAL-PLACE-LDB");
 		assertThat(definitions("(eval (list 'incf '(ldb (byte 4 4) x)))")).contains("%EVAL-PLACE-LDB");
 		assertThat(definitions("(eval (list 'setf '(the fixnum x) 5))")).contains(LispNames.EVAL_MACRO_PLACE);
+		// The program's own function takes a store, where it always has one.
+		String own = "(defun (setf f) (v x) (list v x)) (eval '(setf (f 1) 2))";
+		assertThat(definitions(own + " (fboundp '(setf f)) (fmakunbound 'g)")).doesNotContain(LispNames.EVAL_NO_SETF);
+		assertThat(definitions(own + " (eval '(defun (setf f) (v x) v))")).doesNotContain(LispNames.EVAL_NO_SETF);
+		assertThat(definitions(own + " (defun g () (defun (setf f) (v x) v))")).contains(LispNames.EVAL_NO_SETF);
+		assertThat(definitions(own + " (progn (when g (defun (setf f) (v x) v)))")).contains(LispNames.EVAL_NO_SETF);
+		assertThat(definitions(own + " (fmakunbound '(setf f))")).contains(LispNames.EVAL_NO_SETF);
+		assertThat(definitions(own + " (fmakunbound (car '((setf f))))")).contains(LispNames.EVAL_NO_SETF);
 	}
 
 	@Test

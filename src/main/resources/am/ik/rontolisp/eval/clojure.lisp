@@ -892,9 +892,9 @@
   "A reader over (java.io.StringReader. TEXT): a string input stream."
   (make-string-input-stream text))
 
-(defun rontolisp::%clojure-string-builder-1 (class-name x)
+(defun rontolisp::%clojure-string-builder-1 (builder-class x)
   "A one-argument java.lang.StringBuilder or java.lang.StringBuffer construction
-   of X (CLASS-NAME its name for the refusal): a string is written into a fresh
+   of X (BUILDER-CLASS its name for the refusal): a string is written into a fresh
    string output stream, an integer is a capacity (ignored, the stream starts
    empty), anything else the oracle's no-such-constructor refusal."
   (cond ((stringp x)
@@ -904,7 +904,7 @@
         ((integerp x) (make-string-output-stream))
         (t (rontolisp::%clojure-illegal-argument-exception
             (concatenate 'string "No matching ctor found for class "
-                         class-name)))))
+                         builder-class)))))
 
 (defun rontolisp::%clojure-string-writer-1 (x)
   "A one-argument java.io.StringWriter construction of X: a number is a
@@ -1753,13 +1753,13 @@
                         (java:call x "getName"))
         (error () nil))))
 
-(defun rontolisp::%clojure-host-instance-p (x class-name)
-  "Whether X is a host object of the class CLASS-NAME (inst?, uuid?, uri?,
+(defun rontolisp::%clojure-host-instance-p (x host-class)
+  "Whether X is a host object of the class HOST-CLASS (inst?, uuid?, uri?,
    class?). A host arm like %clojure-host-class: a program with no java:
    operator gets a body answering NIL, since no host object exists there."
   (if (not (rontolisp::%clojure-lisp-value-p x))
       (handler-case (java:call
-                     (java:static "java.lang.Class" "forName" class-name)
+                     (java:static "java.lang.Class" "forName" host-class)
                      "isInstance" x)
         (error () nil))))
 
@@ -2747,13 +2747,13 @@
 ;; call casts its receiver to the host class CLASS-NAME (the hint the oracle's
 ;; compiler resolved the method against): the oracle's ClassCastException;
 ;; nil is its NullPointerException, as for %clojure-no-method.
-(defun rontolisp::%clojure-cast-failure (x class-name method)
+(defun rontolisp::%clojure-cast-failure (x target-class method)
   (if (null x)
       (rontolisp::%clojure-null-pointer-exception
        (format nil "NullPointerException: ~A of nil" method)))
   (rontolisp::%clojure-class-cast-exception
    (concatenate 'string "class " (rontolisp::%clojure-class-name-of x)
-                " cannot be cast to class " class-name)))
+                " cannot be cast to class " target-class)))
 
 ;; Whether X is a record or deftype declaring FIELD (a keyword): its declared
 ;; list holds the immutable fields only, since a mutable one is private.
@@ -3064,8 +3064,9 @@
   "The binary name of the class value K: a class keyword's, a designator's, or a
    host class object's name; NIL for anything else."
   (cond ((and (consp k) (eq (car k) :c%keyword)) (car (cdr k)))
-        ;; an arm of the class-designator family
-        ((rontolisp::%clojure-designator-p k) (car (cdr k)))
+        ;; a record's or deftype's tag is a designator even where the program
+        ;; holds no class value (a multimethod dispatching on class)
+        ((and (consp k) (eq (car k) :C%CLASS)) (car (cdr k)))
         (t (rontolisp::%clojure-host-class-name k))))
 
 (defun rontolisp::%clojure-class-value-p (x)
@@ -3179,20 +3180,14 @@
               (rontolisp::%clojure-designator-supers base (cons base acc)))))
   acc)
 
-(defun rontolisp::%clojure-host-class-keys (c kinds)
+(defun rontolisp::%clojure-host-class-keys (c)
   "The keys the class value C (a host class object or a designator) stands under
    in a hierarchy: C, its class keyword, and the kind keyword class answers for
-   its values (%clojure-kind-of-class), else the one of the core kind KINDS
-   gives its simple name."
-  (let* ((name (rontolisp::%clojure-class-value-name c))
-         (dot (position #\. name :from-end t))
-         (simple (if dot (subseq name (+ dot 1)) name))
-         (kind (rontolisp::%clojure-kind-of-class c)))
-    (if (not kind)
-        (dolist (entry kinds)
-          (if (equal (car entry) simple)
-              (setq kind (list :c%keyword (cdr entry))))))
-    (cons c (cons (list :c%keyword name) (if kind (list kind))))))
+   its values (%clojure-kind-of-class)."
+  (let ((kind (rontolisp::%clojure-kind-of-class c)))
+    (cons c
+          (cons (list :c%keyword (rontolisp::%clojure-class-value-name c))
+                (if kind (list kind))))))
 
 (defun rontolisp::%clojure-host-class-supers (c acc)
   "ACC plus the supers of the host class object C (the oracle's supers: every
@@ -3206,16 +3201,16 @@
                 (rontolisp::%clojure-host-class-supers base (cons base acc))))))
   acc)
 
-(defun rontolisp::%clojure-host-class-derived (table classes kinds)
+(defun rontolisp::%clojure-host-class-derived (table classes)
   "What the hierarchy TABLE (parents or ancestors) holds under any key of the
    host class objects CLASSES, as a list."
   (let ((out nil))
     (dolist (c classes)
-      (dolist (k (rontolisp::%clojure-host-class-keys c kinds))
+      (dolist (k (rontolisp::%clojure-host-class-keys c))
         (setq out (append (c%h-set-list (c%h-get-set table k)) out))))
     out))
 
-(defun rontolisp::%clojure-host-class-isa (h child parent table kinds)
+(defun rontolisp::%clojure-host-class-isa (h child parent table)
   "isa? of CHILD on PARENT past the hierarchy H's own walk, in a program that
    can hold a host class object: a host class CHILD isa java.lang.Object (the
    oracle's isAssignableFrom: unless primitive) and whatever it or one of its
@@ -3224,7 +3219,7 @@
    walks the class table TABLE (%clojure-class-isa)."
   (cond ((or (rontolisp::%clojure-designator-p child)
              (rontolisp::%clojure-designator-p parent))
-         (rontolisp::%clojure-class-designator-isa h child parent table kinds))
+         (rontolisp::%clojure-class-designator-isa h child parent table))
         ((rontolisp::%clojure-host-class-name child)
          (if (equal parent '(:c%keyword "java.lang.Object"))
              (not (java:call child "isPrimitive"))
@@ -3233,45 +3228,29 @@
                           (rontolisp::%clojure-host-class-supers child nil)))
                    (found nil))
                (dolist (c classes)
-                 ;; a record's, deftype's or reify site's class stands only under its
-                 ;; own keys: the kinds its interfaces stand for are the core kinds'
-                 ;; own (the oracle's class isa a record's class no keyword)
-                 (dolist (k
-                          (rontolisp::%clojure-host-class-keys c
-                           (if (gethash (java:call c "getName")
-                                        rontolisp::%clojure-type-classes)
-                               nil
-                               kinds)))
+                 (dolist (k (rontolisp::%clojure-host-class-keys c))
                    (if (equal k parent) (setq found t))))
                (or found
                    (c%h-mem? parent
                              (rontolisp::%clojure-host-class-derived
-                              (gethash '(:c%keyword "ancestors") h) classes
-                              kinds))))))
+                              (gethash '(:c%keyword "ancestors") h)
+                              classes))))))
         ((rontolisp::%clojure-host-class-name parent)
          (let ((found nil))
-           (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent kinds)))
+           (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent)))
              (if (and (not found) (c%h-isa? h child k)) (setq found t)))
            found))
         (t (rontolisp::%clojure-class-isa h child parent table))))
 
-(defun rontolisp::%clojure-class-name-isa-key-p (h c name kinds)
+(defun rontolisp::%clojure-class-name-isa-key-p (c name)
   "Whether one of the keys the class value C stands under (its kind's keyword
-   among them, but for a program type) names the class NAME."
+   among them) names the class NAME."
   (let ((found nil))
-    ;; a record's, deftype's or reify site's class stands only under its own keys:
-    ;; the kinds its interfaces stand for are the core kinds' own (the oracle's
-    ;; class isa a record's class no keyword)
-    (dolist (k
-             (rontolisp::%clojure-host-class-keys c
-              (if (gethash (rontolisp::%clojure-class-value-name c)
-                           rontolisp::%clojure-type-classes)
-                  nil
-                  kinds)))
+    (dolist (k (rontolisp::%clojure-host-class-keys c))
       (if (equal (rontolisp::%clojure-class-value-name k) name) (setq found t)))
     found))
 
-(defun rontolisp::%clojure-class-designator-isa (h child parent table kinds)
+(defun rontolisp::%clojure-class-designator-isa (h child parent table)
   "isa? where one side is a class designator (a class value the host makes none
    of: a native image's, and a java: program holds it beside the host's own
    classes): a designator CHILD isa java.lang.Object (the oracle's
@@ -3291,23 +3270,21 @@
                            (found nil))
                        (dolist (c classes)
                          (if (and (not found)
-                                  (rontolisp::%clojure-class-name-isa-key-p h c
-                                   parent-name kinds))
+                                  (rontolisp::%clojure-class-name-isa-key-p c
+                                   parent-name))
                              (setq found t)))
                        (or found
                            (c%h-mem? parent
                                      (rontolisp::%clojure-host-class-derived
                                       (gethash '(:c%keyword "ancestors") h)
-                                      classes kinds)))))
+                                      classes)))))
                  (rontolisp::%clojure-class-isa h child parent table))))
-          (t
-           (let ((found nil))
-             (dolist (k
-                      (cdr (rontolisp::%clojure-host-class-keys parent kinds)))
-               (if (and (not found) (c%h-isa? h child k)) (setq found t)))
-             found)))))
+          (t (let ((found nil))
+               (dolist (k (cdr (rontolisp::%clojure-host-class-keys parent)))
+                 (if (and (not found) (c%h-isa? h child k)) (setq found t)))
+               found)))))
 
-(defun rontolisp::%clojure-host-class-parents (h k table kinds)
+(defun rontolisp::%clojure-host-class-parents (h k table)
   "What parents adds for K in a program that can hold a host class object: a
    host class's bases (the oracle's bases) and what any of its keys derives
    from in the hierarchy H; anything else %clojure-class-parents."
@@ -3316,17 +3293,17 @@
            (if bases
                (append bases
                        (rontolisp::%clojure-host-class-derived
-                        (gethash '(:c%keyword "parents") h) (list k) kinds))
+                        (gethash '(:c%keyword "parents") h) (list k)))
                (rontolisp::%clojure-class-parents k table))))
         ((rontolisp::%clojure-host-class-name k)
          (let ((super (java:call k "getSuperclass")))
            (append (if super (list super))
                    (coerce (java:call k "getInterfaces") 'list)
                    (rontolisp::%clojure-host-class-derived
-                    (gethash '(:c%keyword "parents") h) (list k) kinds))))
+                    (gethash '(:c%keyword "parents") h) (list k)))))
         (t (rontolisp::%clojure-class-parents k table))))
 
-(defun rontolisp::%clojure-host-class-ancestors (h k table kinds)
+(defun rontolisp::%clojure-host-class-ancestors (h k table)
   "What ancestors adds for K in a program that can hold a host class object: a
    host class's supers and what any key of it or of one of them derives from in
    the hierarchy H; anything else %clojure-class-ancestors."
@@ -3336,15 +3313,14 @@
                (let ((supers (rontolisp::%clojure-designator-supers k nil)))
                  (append supers
                          (rontolisp::%clojure-host-class-derived
-                          (gethash '(:c%keyword "ancestors") h) (cons k supers)
-                          kinds)))
+                          (gethash '(:c%keyword "ancestors") h)
+                          (cons k supers))))
                (rontolisp::%clojure-class-ancestors h k table))))
         ((rontolisp::%clojure-host-class-name k)
          (let ((supers (rontolisp::%clojure-host-class-supers k nil)))
            (append supers
                    (rontolisp::%clojure-host-class-derived
-                    (gethash '(:c%keyword "ancestors") h) (cons k supers)
-                    kinds))))
+                    (gethash '(:c%keyword "ancestors") h) (cons k supers)))))
         (t (rontolisp::%clojure-class-ancestors h k table))))
 
 (defun rontolisp::%clojure-host-names-class-p (k table)
@@ -3387,15 +3363,20 @@
   "X as a hierarchy key where the walk is not the host's: a class value of a
    kind's class its kind keyword, of a class TABLE knows the bases of its class
    keyword -- a designator, and on the interpreter a host class object of a
-   program naming no java: operator -- anything else X."
-  (let ((name
-         (if (rontolisp::%clojure-designator-p x)
-             (car (cdr x))
-             (rontolisp::%clojure-host-class-name x))))
-    (if name
-        (or (rontolisp::%clojure-kind-of-class x)
-            (if (listp (gethash name table t)) (list :c%keyword name) x))
-        x)))
+   program naming no java: operator -- anything else X. A record's or
+   deftype's tag and a protocol interface's class value stay themselves, which
+   the protocol interface's test and the registry read them by."
+  (if (or (gethash x rontolisp::%clojure-protocol-type-tags)
+          (rontolisp::%clojure-protocol-interface-p x))
+      x
+      (let ((name
+             (if (rontolisp::%clojure-designator-p x)
+                 (car (cdr x))
+                 (rontolisp::%clojure-host-class-name x))))
+        (if name
+            (or (rontolisp::%clojure-kind-of-class x)
+                (if (listp (gethash name table t)) (list :c%keyword name) x))
+            x))))
 
 ;;;; Equality: the = family over every value shape.
 
@@ -8720,27 +8701,6 @@
    the run-time dispatch value DV reaches, or nil. FN is registered."
   (funcall (nth 4 (gethash fn rontolisp::%clojure-multimethods)) dv))
 
-;; Simple class names to the kind keyword spelling a class spelling stores
-;; under (clojure/ClojureDispatchLowering, DISPATCH_CLASS_KEYWORDS): a
-;; run-time class object or class designator reads back as the same keyword,
-;; so a value arm finds the row the literal spelling stored. java.lang.Object
-;; is not in the map (the lowering special-cases it to :object) and is tested
-;; by its full name below.
-(defvar rontolisp::%clojure-dispatch-class-names
-  '(("String" . "string") ("CharSequence" . "string") ("Boolean" . "boolean")
-    ("Keyword" . "keyword") ("Symbol" . "symbol") ("Character" . "char")
-    ("Char" . "char") ("Map" . "map") ("IPersistentMap" . "map")
-    ("Vector" . "vector") ("IPersistentVector" . "vector") ("Set" . "set")
-    ("IPersistentSet" . "set") ("List" . "list") ("Seq" . "list")
-    ("Sequential" . "list") ("Collection" . "list") ("IPersistentList" . "list")
-    ("IPersistentCollection" . "list") ("Fn" . "function") ("IFn" . "function")
-    ("Function" . "function") ("Atom" . "atom") ("PersistentVector" . "vector")
-    ("PersistentArrayMap" . "map") ("PersistentHashMap" . "map")
-    ("PersistentTreeMap" . "map") ("PersistentHashSet" . "set")
-    ("PersistentTreeSet" . "set") ("PersistentList" . "list")
-    ("LazySeq" . "list") ("AFunction" . "function"))
-  "Simple class names to the kind keyword spelling dispatch stores.")
-
 (defun rontolisp::%clojure-dispatch-name (dv)
   "The host class name DV names, or nil: a class designator's name, else a
    host class object's (nil where no host object can exist, so the designator
@@ -8749,12 +8709,6 @@
            (stringp (car (cdr dv))))
       (car (cdr dv))
       (rontolisp::%clojure-host-class-name dv)))
-
-(defun rontolisp::%clojure-dispatch-simple-name (name)
-  "NAME past its last dot: the simple name a host class object or class
-   designator spells."
-  (let ((dot (position #\. name :from-end t)))
-    (if dot (subseq name (+ dot 1)) name)))
 
 (defun rontolisp::%clojure-dispatch-value (dv)
   "The methods-table key a run-time dispatch value DV reads: nil to the
@@ -8773,16 +8727,10 @@
                 ;; family
                 (rontolisp::%clojure-protocol-interface-p dv))
             dv
-            (let ((kind
-                   (cdr
-                    (assoc (rontolisp::%clojure-dispatch-simple-name name)
-                           rontolisp::%clojure-dispatch-class-names
-                           :test #'equal))))
-              (if kind
-                  (list :c%keyword kind)
-                  (if (equal name "java.lang.Object")
-                      (list :c%keyword "object")
-                      (list :c%keyword name))))))))
+            (or (rontolisp::%clojure-kind-of-class dv)
+                (if (equal name "java.lang.Object")
+                    (list :c%keyword "object")
+                    (list :c%keyword name)))))))
 
 (defun rontolisp::%clojure-dispatch-key (dv table)
   "The key TABLE holds DV's row under: the run-time dispatch value through
@@ -17224,8 +17172,9 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   "(with-redefs-fn binding-map f): F called with each var of the map bound to
    its value, restored after -- the validations and notifications of bindRoot.
    A var stores through the root setter a site of it registered, its value
-   cell, so a direct call sees the rebound root; a with-local-vars cell swaps
-   its getter. Any other var is refused by name before the first store, like
+   cell, so a direct call sees the rebound root; a with-local-vars cell's
+   root through its root setter, its thread-local binding untouched. Any other
+   var is refused by name before the first store, like
    alter-var-root's: nothing the program reads goes through it, so a swap
    would rebind nothing. A binding failure leaves the earlier ones bound, like
    the oracle's."
@@ -17253,27 +17202,32 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
             (rontolisp::%clojure-class-cast-exception-of
              (concatenate 'string "class " (rontolisp::%clojure-class-name-of v)
                           " cannot be cast to class clojure.lang.Var") v))
-        (let* ((old (rontolisp::%clojure-var-get v))
-               (new
-                (rontolisp::%clojure-stm-validate n
-                 (rontolisp::%clojure-ref-validator v)))
+        (let* ((cell (car (cdr (cdr v))))
                (setter
                 (rontolisp:with-mutex (rontolisp::%clojure-var-guard)
                   (values (gethash v rontolisp::%clojure-var-setters))))
-               (getter (aref (car (cdr (cdr v))) 0)))
-          (if setter
-              (funcall setter new)
-              (setf (aref (car (cdr (cdr v))) 0) (let ((n new)) (lambda () n))))
+               (root (if (or setter (<= (length cell) 4)) nil (aref cell 4)))
+               (old (if root (car root) (rontolisp::%clojure-var-get v)))
+               (new
+                (rontolisp::%clojure-stm-validate n
+                 (rontolisp::%clojure-ref-validator v))))
+          (if root
+              (setf (car root) new)
+              (if setter
+                  (funcall setter new)
+                  (setf (aref cell 0) (let ((n new)) (lambda () n)))))
           (setq restores
-                (cons (let ((var v) (was old) (had getter) (through setter))
+                (cons (let ((var v) (was old) (through root))
                         (lambda ()
                           (let ((now (rontolisp::%clojure-var-get var))
                                 (back
                                  (rontolisp::%clojure-stm-validate was
                                   (rontolisp::%clojure-ref-validator var))))
                             (if through
-                                (funcall through back)
-                                (setf (aref (car (cdr (cdr var))) 0) had))
+                                (setf (car through) back)
+                                (funcall
+                                 (gethash var rontolisp::%clojure-var-setters)
+                                 back))
                             (rontolisp::%clojure-ref-notify var now back))))
                       restores))
           (rontolisp::%clojure-ref-notify v old new))))

@@ -3072,6 +3072,33 @@ final class ClojureInteropLowering {
 	}
 
 	/**
+	 * Whether a zero-argument instance member of a class is a public field read: the
+	 * class has a public field of the name and no public zero-argument instance method of
+	 * it, so {@code (.x p)} reads the field where the oracle's reflector does.
+	 * @param cls the receiver's class
+	 * @param member the member name
+	 * @return {@code true} for a field read
+	 */
+	static boolean isInstanceFieldRead(String cls, String member) {
+		ClojureJavaClasses.JavaClass found = ClojureHostClasses.find(cls);
+		if (found == null) {
+			return false;
+		}
+		try {
+			for (ClojureJavaClasses.Member method : found.methods()) {
+				if (method.name().equals(member) && !method.isStatic() && method.parameterCount() == 0) {
+					return false;
+				}
+			}
+			ClojureJavaClasses.Field field = found.field(member);
+			return field != null && !field.isStatic();
+		}
+		catch (LinkageError | SecurityException _) {
+			return false;
+		}
+	}
+
+	/**
 	 * An instance call with an explicit known receiver class (a {@code ..} step's
 	 * declared return): null to read it off the receiver instead, like
 	 * {@link #instanceCallLowered}.
@@ -3121,6 +3148,14 @@ final class ClojureInteropLowering {
 			// where no host is a StringJoiner is the portable deftype, whose methods
 			// the type rows answer
 			cls = null;
+		}
+		if (args.isEmpty() && cls != null && isInstanceFieldRead(cls, method)) {
+			// no method of the name takes no arguments, but a public field of it:
+			// (.x p) reads the field, like (.-x p) and (. p x)
+			return ClojureLowerUtil.list(ClojureLowerUtil.sym("let"),
+					ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(recv, receiver))),
+					ctx.hostTarget ? fieldCall(ctx, recv, method, true)
+							: ClojureValueMethodLowering.refusal(recv, method, true, List.of()));
 		}
 		if (args.isEmpty() && EXCEPTION_METHODS.contains(method) && (cls == null || plainThrowable(cls) != null)) {
 			// a caught runtime error, an ex-info and a throwable construction are

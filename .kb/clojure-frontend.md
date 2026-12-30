@@ -2495,10 +2495,11 @@ real `Class` objects, so a class value of another shape would be unequal to them
   stub's interfaces ("Class values"), and `%clojure-class-value-bases` reads a
   host class object's name too, so a session whose library keeps the host arms
   (`LispEvaluator.loadClojureLibrary`) answers `parents` of a record's class rather than nil. A
-  kind keyword's method row is taken by a program type's class only when its own kind answers
-  it (`C%H-KIND-ROW-OK?`), which keeps a `:map`/`:list` row off a record that merely implements
-  the interfaces; `prefer-method` keeps its keys by class name (`C%H-PREF-KEY`), so a preference
-  over a class spelling meets a library's row stored under the class.
+  kind keyword's method row is not reached by a program type's class: its row lists class
+  keywords (`ClojureProtocolLowering.typeBases`), never a kind keyword; `prefer-method` keeps its
+  keys by class name (`C%H-PREF-KEY`), so a preference over a class spelling meets a library's
+  row stored under the class, a `prefer-method` called as a value included (it normalizes both
+  sides with `C%H-PREF-KEY`; without that the protocol interface tag did not meet the method key).
 - **Across the `java:` boundary** (interpreter, JVM): where the class value is the host's stub it
   crosses as itself; a designator crosses as the host's `Class` of its name where the host has
   one (`%clojure-designator-class-object`), so a member taking `java.lang.Class` takes it and a
@@ -3395,17 +3396,21 @@ function replacement.
   `ClojureInteropTest#instanceOfAHostClassObjectAsksTheHost`,
   `ClojureLoweringTest#instanceOfAClassValueTestsTheValueAgainstItAtRunTime`.
 - **Class chains**. A class spelling as a dispatch value or a hierarchy verb's argument lowers
-  (`classKey`) to the keyword `class` answers for its values: a core class its kind, a record its
-  tag, a throwable, a stream class, an interface among their supers or `Object` its own name. Like
+  (`classKey`) to the keyword `class` answers for its values: a class `class` answers for a kind's
+  values (`ClojureValueClasses.kindOfClass`, by full name) its kind, a record its tag, a throwable,
+  a stream class, an interface among their supers or `Object` its own name -- any other class, an
+  interface among the kind's values included (`IFn`, `Sequential`, `Map`), its own full name's
+  keyword, read off the rows (the simple-name map serves protocol extension alone). A class only
+  one kind's values have, no other asked class splitting it, spells back as the kind's keyword
+  (`settleSoleKinds`; the common `IPersistentMap` method keeps its one `gethash`). Like
   the oracle's, `descendants` of a class refuses and the three readers answer nil for nothing
   (`not-empty`). Here `C%H-SUPERS` is an `equal` table, class name -> the names of its bases,
   filled from the direct bases `ClojureClassBases` resolves (tables pinned to reflection by
   `ClojureClassBasesTest`) and read by `clojure.lisp`'s "Class chains". Every class there `isa?`
   `Object`, an interface too (`isAssignableFrom`), while an interface's supers stop short of it.
-  A record, deftype or `reify` stands at `t`: its host
-  classes are no one value here, so its supers are `Object` alone (the documented deviation; a
-  protocol interface its body implements answers ahead of the table, "The interface as a class
-  value"). A core kind stands at the bases of its values' classes
+  A record's or deftype's row holds its oracle bases (`ClojureProtocolLowering.typeBases`: `Object`,
+  its body's interfaces, `RECORD_INTERFACES` or `IType`); a `reify` stands at `t` (a protocol
+  interface its body implements answers ahead of the table, "The interface as a class value"). A core kind stands at the bases of its values' classes
   (`ClojureValueClasses.kindBases`, read off the oracle on JDK 25). Any class of the oracle's jar (`ClojureLangJar`: 715 `clojure.lang`
   classes, nested ones included) reads in value position as a keyword no value answers, so methods
   on it load and never match, while a typo stays `unknown name` (pin: clojure-spec
@@ -3435,15 +3440,30 @@ function replacement.
   40 programs of clojure-spec -35,116 / -13,349 B in all (JVM classes -34,786), 11 smaller and six
   larger by 17-309 B: a program naming one class with few rows, where filling the table costs more
   than the scan did.
+- **Traps (lowering)**: `topLevelsOf` lets a program definition or macro shadow the core heads
+  (`defmulti`, `defprotocol`, `defrecord`, `deftype`, `defonce`, `defstruct`) before the core
+  branches, the `lowerRow` rule; `Object` in a dispatch vector lowers to `:java.lang.Object` and
+  the `Object` row (the whole-value `Object` row is the `%object` slot alone); `(.x p)` with no
+  zero-argument instance method and a public field lowers to a field read (`isInstanceFieldRead`);
+  `with-redefs-fn` of a `with-local-vars` cell stores its root cons (cell slot 4), not its getter,
+  leaving the thread binding; no parameter of `clojure.lisp` may be named `class-name` (the CL
+  prelude splice then adds `class-name` after the `%NO-APPLICABLE-METHOD` splice, a warning).
+  Pins: clojure-spec `class-dispatch-and-isa-ask-the-oracle-class-chain`,
+  `with-redefs-fn-of-a-with-local-vars-cell-changes-its-root`,
+  `a-dot-call-of-a-public-field-with-no-method-reads-the-field`,
+  `a-program-macro-shadows-an-excluded-core-definition-head`,
+  `object-in-a-dispatch-vector-matches-every-class`; `ClojureDispatchKindsTest`.
 - **Host classes**. `class` of a host non-throwable (interpreter, JVM) is its host class OBJECT.
   A program using a hierarchy and naming a `java:` operator (a session cumulatively) sets
   `hostClassWalk`, which swaps the walk's arms for `clojure.lisp`'s "Host classes". A class object
   stands under three keys (`%clojure-host-class-keys`): itself, its name's keyword, and the kind
   keyword its values answer (`java.util.regex.Pattern` is `:pattern`, which no row names among
-  its bases, so a method keyed by the object is reached from the tag through it), else the one of
-  its simple name (`java.util.List` spells `:list`, so `ArrayList` reaches it -- and
-  `IPersistentList`, also `:list`: the documented deviation; pin: `ClojureSpecE2eTest`'s
-  `type-of-a-pattern-is-the-pattern-class`). A non-chained spelling (`java.util.AbstractList`) is a class
+  its bases, so a method keyed by the object is reached from the tag through it). Traps:
+  `%clojure-class-designator-key` keeps a record's or deftype's tag and a protocol interface's
+  class value as themselves (the protocol-interface test reads them by value), or a record's
+  `isa?` on a protocol interface fails on wasm; `%clojure-class-value-name` reads `(:C%CLASS name)`
+  by shape, since `%clojure-designator-p` folds away in a program with no class value and a
+  multimethod on `class` still dispatches a record's tag designator. A non-chained spelling (`java.util.AbstractList`) is a class
   object, in a dispatch value too: the exact lookup hits it (`equal` is identity on two class
   objects), the miss search walks its supers, so `AbstractList` beats `java.util.List` for an
   `ArrayList`. Its `defmethod` makes the program a `java:` program (wasm: a call-time

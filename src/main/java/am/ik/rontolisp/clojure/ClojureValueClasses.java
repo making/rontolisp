@@ -304,6 +304,10 @@ final class ClojureValueClasses {
 	 * @param keywordName the kind's keyword, without the colon
 	 * @return the binary names
 	 */
+	static List<Kind> keywordKinds(String keywordName) {
+		return Objects.requireNonNull(KEYWORD_KINDS.get(keywordName));
+	}
+
 	static List<String> kindBases(String keywordName) {
 		Set<String> bases = new LinkedHashSet<>();
 		List<Kind> kinds = Objects.requireNonNull(KEYWORD_KINDS.get(keywordName));
@@ -323,10 +327,29 @@ final class ClojureValueClasses {
 	 * @return {@code true} for one
 	 */
 	static boolean isKindClass(String className) {
-		return className.equals("clojure.lang.AFunction") || KEYWORD_KINDS.values()
-			.stream()
-			.flatMap(List::stream)
-			.anyMatch(kind -> kind != Kind.MAP_ENTRY && kind.own.contains(className));
+		return kindOfClass(className) != null;
+	}
+
+	/**
+	 * The keyword {@code class} answers in a dispatch function for the values of a class
+	 * ({@code clojure.lisp}, {@code %clojure-class-kinds}), or null for a class no kind
+	 * with a keyword has ({@link #isKindClass}) -- an interface or a superclass of a
+	 * kind's class among them, which other values may have too.
+	 * @param className the class's binary name
+	 * @return the keyword's name, or null
+	 */
+	static @Nullable String kindOfClass(String className) {
+		if (className.equals("clojure.lang.AFunction")) {
+			return "function";
+		}
+		for (Map.Entry<String, List<Kind>> entry : KEYWORD_KINDS.entrySet()) {
+			for (Kind kind : entry.getValue()) {
+				if (kind != Kind.MAP_ENTRY && kind.own.contains(className)) {
+					return entry.getKey();
+				}
+			}
+		}
+		return null;
 	}
 
 	/**

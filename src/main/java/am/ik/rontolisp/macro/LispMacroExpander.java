@@ -7420,17 +7420,15 @@ public final class LispMacroExpander {
 	 * that makes no symbol at run time compares the place with those of the program's
 	 * functions instead ({@link #segmentedNameDispatch}).
 	 * @param definedNames every name the program defines
+	 * @param conditionalNames the names whose function is there only once a definition
+	 * below the top level ran, or until the program retires it
 	 * @param makesSymbols whether the module can make a symbol at run time
 	 * @return the definitions, wrapper-shaped, the entry first; none when no form of the
 	 * program can store by such a function
 	 */
-	public static List<LispVal> evalSetfRuntime(java.util.Collection<String> definedNames, boolean makesSymbols) {
-		List<String> places = new ArrayList<>();
-		for (String name : new java.util.TreeSet<>(definedNames)) {
-			if (name.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX) && !MintedName.isMinted(name)) {
-				places.add(name.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()));
-			}
-		}
+	public static List<LispVal> evalSetfRuntime(java.util.Collection<String> definedNames,
+			java.util.Collection<String> conditionalNames, boolean makesSymbols) {
+		Set<String> places = setfFunctionPlaces(definedNames);
 		boolean carried = definedNames.contains(LispNames.EVAL_SETF_NAME);
 		boolean refused = definedNames.contains(LispNames.EVAL_NO_SETF);
 		if (places.isEmpty() && !carried && !refused && !definedNames.contains(LispNames.EVAL_LOCAL_SETF_FORM)) {
@@ -7457,10 +7455,27 @@ public final class LispMacroExpander {
 					makeIf(callOf(LispNames.FBOUNDP, symbol), symbol, miss)));
 		}
 		else {
-			out.addAll(segmentedNameDispatch(LispNames.EVAL_SETF_NAME, List.of(op), places,
-					place -> quoteOf(setfFunctionName(place.name())), miss));
+			// Where no store is refused, each is of a function the program always has.
+			Set<String> conditional = refused ? setfFunctionPlaces(conditionalNames) : Set.of();
+			places.addAll(conditional);
+			out.addAll(segmentedNameDispatch(LispNames.EVAL_SETF_NAME, List.of(op), new ArrayList<>(places), place -> {
+				LispVal symbol = quoteOf(setfFunctionName(place.name()));
+				return conditional.contains(place.name()) ? makeIf(callOf(LispNames.FBOUNDP, symbol), symbol, miss)
+						: symbol;
+			}, miss));
 		}
 		return out;
+	}
+
+	/** The places whose {@code (setf name)} function one of the names is, in order. */
+	private static Set<String> setfFunctionPlaces(java.util.Collection<String> names) {
+		Set<String> places = new java.util.TreeSet<>();
+		for (String name : names) {
+			if (name.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX) && !MintedName.isMinted(name)) {
+				places.add(name.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()));
+			}
+		}
+		return places;
 	}
 
 	/**

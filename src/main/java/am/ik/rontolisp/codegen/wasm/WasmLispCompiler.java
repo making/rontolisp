@@ -5534,9 +5534,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (evalRunsForms) {
+			Set<String> conditionalNames = new HashSet<>(namespaceNestedDefuns);
+			conditionalNames.addAll(redefinedDefuns);
+			if (programUsesSymbol(program, LispNames.FMAKUNBOUND) && RedefinedDefuns.writesComputedNames(program)) {
+				conditionalNames.addAll(userDefinedNames);
+			}
 			// The entry, which the eval runtime finds by name, then what finds the
 			// function's name, which only it and the macro table call.
-			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, usesIntern);
+			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, conditionalNames,
+					usesIntern);
 			for (int i = 0; i < evalSetfRuntime.size(); i++) {
 				inject(evalSetfRuntime.get(i), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 				if (i > 0) {
@@ -8260,7 +8266,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				offsetsBuilder.add(stringTable, forwarded);
 			}
 			evalHooks = new WasmEvalRuntimeBuilder.EvalHooks(globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					evalRuntimeIndices(functions));
+					evalRuntimeIndices(functions),
+					usesIntern ? null : evaluatedSetfFunctions(stringTable, spelledLiterals));
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
 			}
@@ -14255,6 +14262,29 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
+	 * The {@code (setf name)} functions a {@code defun} the program evaluates can define
+	 * and its code names, in a module that makes no symbol at run time: those whose name
+	 * is a value of the program beside {@code defun}, and whose own symbol a compiled
+	 * body or a table holds.
+	 * @param stringTable the strings of every compiled body
+	 * @param spelledLiterals the literal spellings those hold as run-time values
+	 */
+	private static List<WasmEvalRuntimeBuilder.SetfFunction> evaluatedSetfFunctions(StringTable stringTable,
+			Set<String> spelledLiterals) {
+		List<WasmEvalRuntimeBuilder.SetfFunction> evaluated = new ArrayList<>();
+		if (spelledLiterals.contains(LispNames.DEFUN)) {
+			for (String name : new java.util.TreeSet<>(spelledLiterals)) {
+				StringTable.StringEntry symbol = stringTable.find(LispMacroExpander.setfFunctionName(name));
+				if (symbol != null) {
+					evaluated.add(new WasmEvalRuntimeBuilder.SetfFunction(stringTable.offsetOrNone(name),
+							symbol.offset(), symbol.length()));
+				}
+			}
+		}
+		return evaluated;
+	}
+
+	/**
 	 * The function index of a definition the eval runtime calls with {@code params}
 	 * arguments, as {@link LispNames#GLOBAL_ACCESS_RUNTIME} it reaches a variable by name
 	 * through, or -1 when the module does not carry it.
@@ -18331,8 +18361,13 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		/** The offset of a string this table holds, -1 for one it does not. */
 		int offsetOrNone(String text) {
-			StringEntry entry = this.cache.get(text);
+			StringEntry entry = find(text);
 			return entry == null ? -1 : entry.offset();
+		}
+
+		/** A string this table holds, null for one it does not. */
+		@Nullable StringEntry find(String text) {
+			return this.cache.get(text);
 		}
 
 		/**
