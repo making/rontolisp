@@ -46161,7 +46161,7 @@ standalone:
       ("open-stream-p" "OPEN-STREAM-P: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ttt("print-unreadable-object" "WRITE-STRING: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("pprint-newline" "PPRINT-NEWLINE: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
-      ("make-broadcast-stream" "The value 3 is not of type (SATISFIES OUTPUT-STREAM-P)" :TYPE-ERROR :TYPE-ERROR)
+      ("make-broadcast-stream" "The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("#'write-char" "WRITE-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("#'read-char" "READ-CHAR: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
       ("#'read-byte" "READ-BYTE: The value 3 is not of type STREAM" :TYPE-ERROR :TYPE-ERROR)
