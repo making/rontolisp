@@ -6805,15 +6805,30 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (where the checked entry is lowered),
   `JavaJdkMembersTest` (the three public exceptions).
 
-## A format of a constant control is its pieces (2026-12-30)
+## A format of a known control is its pieces (2026-12-31)
 
-**Invariant: a call whose control is a constant the static types of its arguments decide writes
-what `%java-format` would, without it.** `JavaFormatPieces`: `%s`, `%b` and `%h` of anything, `%d`
-`%x` `%o` of a whole number or a `BigInteger`, `%f` `%e` `%g` of a floating number or a `BigDecimal`,
-`%c` of a `char`, the boxes of these, with every flag, width, precision and index a JDK takes, `%n`,
-`%%`. A control with one part outside that (`%a`, `%t`, `%c` of an `int`, a `Number` under `%d`, a
-`Formattable`'s `%s`), a value the walk refuses or a locale the program makes (`foreignLocales`) goes
-to the walk whole.
+**Invariant: a call whose control the lowering knows writes what `%java-format` would, without
+it.** Known is a constant, and each text a conditional, a `switch`, a local or a field of the
+program's own can be (`Context.knownTexts`). `JavaFormatPieces` writes every conversion but `%t`
+and, in a program that makes a `Formattable`, the `%s` of a type that can be one, with every flag,
+width, precision and index a JDK takes, `%n`, `%%`. A control with one of those two, or a locale
+the program makes (`foreignLocales`), goes to the walk whole.
+
+- **What the static type does not decide is not the walk's either**: of an `Object`, a `Number` or
+  a `Comparable` under a number's or a character's conversion the run time takes the value or
+  refuses it (`%java-format-whole`, `-double`, `-character`, `-bits`, which the walk's
+  `%java-format-one` and `-float` call too), the library's exact numbers tried first
+  (`Conversions.exact`) where the program makes one; of a type the conversion does not take, the
+  refusal is a constant raise. A control a JDK refuses is its raise after the arguments; a missing
+  argument is one behind the texts before it, spelled as a JDK spells it. A program whose walk no
+  computed control needs has no check for either (`classes.formatRefusals` makes their classes).
+- **A choice of texts** is tested once: by the conditional's own test, bound ahead of the arguments,
+  else by the length of the text where the lengths differ, else by `equal`. Controls of as many
+  conversions as one share them, a text or a conversion that differs an `if` of the two; others are
+  an `if` of the whole formats.
+- **A field's texts** are its declaration's and every assignment's, all known: `private` or
+  package-private, not `volatile`, in a program that is no session and whose reflection writes no
+  field (`declaredTexts`). One that can be `null` is asked after the arguments.
 
 - **The pieces and the walk share a flag's function over the number's text** (`%java-grouped-text`,
   `-signed-text`, `-parenthesized`, `-pointed`, `-zero-pad`, `-cut`, `-pad`): what differs is who asks
@@ -6837,12 +6852,12 @@ to the walk whole.
   (`held`), a mutable object's text after the last argument.
 - `String.format` answers a string of its own (`==` a literal is false, as on a JDK): a lone piece
   that is another's text is copied, a number's is not.
-- **More than four parts go to the walk where the program holds it anyway, for arguments of
-  those kinds** (`walksFormats(arguments)`, and every conversion of the control one the walk has
-  there; a `%.2f` and a `%s` in five parts beside a computed control given an `int` brought the
-  walk a double's half, 33,532 B at `size`, in pieces 22,995): spring-di at `size`, 1,028,651 B
-  before any of this, is 1,028,951 with pieces for every control, and with the walk wherever it
-  is held 1,028,590, from four parts on 1,028,547, from five on 1,028,516.
+- **More than three parts, and an argument only the run tells, go to the walk where the program
+  holds it anyway, for arguments of those kinds** (`walksFormats(arguments)`, and every conversion
+  of the control one the walk has there; a `%.2f` and a `%s` in five parts beside a computed
+  control given an `int` brought the walk a double's half, 33,532 B at `size`, in pieces 22,995).
+  spring-di at `size`, 1,023,971 B before `formatted` of a literal was known: 1,023,979 with four
+  parts in pieces, 1,023,835 with three, 1,023,897 with two.
 - Measured (raw / gzip -9): `printf("pi = %.15f%n", x)` in size-report's Java `pi_approx` 52,411 /
   24,159 -> 2,728 / 2,028, at `size` 37,105 / 21,690 -> 2,711 / 2,050; `String.format("%d items",
   n)` printed 61,429 / 27,099 -> 4,757 / 2,610; `%-8s|%5d|%.2f%n` 66,639 / 28,638 -> 10,146 /
@@ -6852,9 +6867,22 @@ to the walk whole.
   `String` 37,748 -> 5,594, `%.3s` 28,331 -> 5,298, `%e` 37,291 -> 4,170, `%g` 38,350 -> 4,192, `%+.2f`
   37,282 -> 4,939, `%d` of a `BigInteger` 37,854 -> 7,130, `%.2f` of a `BigDecimal` 47,776 -> 38,522, six
   of them 36,363 -> 5,626.
-- **A local no body assigns is the constant it is declared with** (`Context.knownText`,
-  `classes.assignedVariables`), `final` or not, for the pieces and for what a control names:
-  `String f = "%d items%n"; printf(f, n)` 45,543 -> 4,115 B at `size`.
+- With what the types do not decide (2026-12-31, raw / gzip -9 at `size`, one format printed; the
+  first column is a walk of a constant control):
+
+  | Format | before | after |
+  |---|---|---|
+  | `%c` of an `int` | 18,530 / 10,882 | 4,423 / 2,567 |
+  | `%c` of an `Object` | 25,719 | 4,767 / 2,750 |
+  | `%a` of a `double` | 24,331 | 13,824 / 7,347 |
+  | `%d` of a `Number` | 25,723 | 4,905 / 2,821 |
+  | `%.2f` of a `Number` | 28,954 | 5,035 / 3,048 |
+  | `"%d items".formatted(n)` | 21,778 / 13,001 | 4,109 / 2,329 |
+  | `n == 1 ? "%d item%n" : "%d items%n"` | 21,809 | 4,275 / 2,440 |
+  | a `switch` of three controls | 21,821 | 4,317 / 2,464 |
+  | `static String fmt = "%d items%n"`, never assigned | 21,804 / 13,017 | 4,167 / 2,378 |
+  | a specifier with no argument | 18,543 | 4,312 / 2,459 |
+  | a control a JDK refuses | 21,006 / 12,546 | 3,503 / 2,039 |
 - **What the walk holds for a computed control is decided by what the program's formats are
   given** (`JavaEmitter.Formatted`, by the static types where each is called; an array given as
   it is may hold anything): no argument at all is `%java-format-bare` (the check, the `%n` and

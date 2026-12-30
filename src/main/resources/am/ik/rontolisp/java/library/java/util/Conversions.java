@@ -77,8 +77,18 @@ final class Conversions {
     /** The run time's %g of one, of so many digits and one more. */
     private static native String general0(Object[] digits, int places);
 
-    // What a format of a constant control calls where the type of an argument decides the
-    // conversion (JavaFormatPieces): the text of the number before the conversion's flags.
+    // What a format of a constant control calls (JavaFormatPieces): of a number of any size
+    // whose static type tells it is one, its text before the conversion's flags; of an
+    // object that can be one, the conversion's text whole, null where it is none.
+
+    static String exact(Object argument, int conversion, String flags, int width, int precision) {
+        return argument instanceof Exact exact ? exact0(conversion, flags, width, precision, exact.digits()) : null;
+    }
+
+    static String exactGeneral(Object argument, int conversion, String flags, int width, int precision) {
+        return argument instanceof Exact exact ? exactGeneral0(conversion, flags, width, precision, exact.digits())
+                : null;
+    }
 
     static String fixed(BigDecimal value, int places) {
         return fixed0(value.digits(), places);
@@ -250,7 +260,7 @@ final class Conversions {
      * precision asks for written after the zeros that fill the width, which a JDK counts
      * without them.
      */
-    private static String hex(double d, String flags, int width, int precision) {
+    static String hex(double d, String flags, int width, int precision) {
         String plus = flags.indexOf('+') >= 0 ? "+" : flags.indexOf(' ') >= 0 ? " " : "";
         if (d != d) {
             return pad("NaN", width, flags);

@@ -16040,6 +16040,14 @@ cases:
               }
               hashes();
               relative();
+              Object[] values = {null, 65, -66L, (short) 67, (byte) -68, 1.5, -2.5f, 'q', "text", true};
+              for (Object each : values) {
+                  told(each, each instanceof Number number ? number : null, each instanceof Comparable<?> compared ? compared : null);
+              }
+              for (int i = 0; i < 3; i++) {
+                  chosen(i, "text");
+              }
+              refusals();
               pieces(null, null, null, null, null, true);
               // the zeros that fill a width stand inside a negative number's parentheses
               System.out.println(String.format("%(010d|%(08.2f|%(,012.1f|%(010d|%(,d|%(.3e|%(8d|%-(8d|", -5, -2.5, -1234.56, 5, -1234567, -0.5, -42, -42));
@@ -16155,6 +16163,60 @@ cases:
               }
           }
 
+          interface Text {
+              String of();
+          }
+
+          static String tried(Text text) {
+              try {
+                  return text.of();
+              }
+              catch (java.util.IllegalFormatException e) {
+                  return e instanceof java.util.IllegalFormatConversionException ? e.getMessage() : e.getClass().getSimpleName() + ": " + e.getMessage();
+              }
+          }
+
+          // a conversion of an argument whose class only the run tells takes the value out
+          // of its box, or refuses its class where the format reaches it; a refusal known
+          // where the program is compiled is raised there too
+          static void told(Object o, Number n, Comparable<?> c) {
+              System.out.println(o + ": " + tried(() -> String.format("%d", o)) + "|" + tried(() -> String.format("%,+9d<", n)) + "|" + tried(() -> String.format("%x", o)) + "|" + tried(() -> String.format("%#010X", n))
+                      + "|" + tried(() -> String.format("%#o", n)) + "|" + tried(() -> String.format("%c", o)) + "|" + tried(() -> String.format("%-3C<", c)) + "|" + tried(() -> String.format("%.2f", o)) + "|" + tried(() -> String.format("%(8.1e", n))
+                      + "|" + tried(() -> String.format("%.3G", o)) + "|" + tried(() -> String.format("%A", n)) + "|" + tried(() -> String.format("%.2a", o)) + "|" + tried(() -> String.format("%+x", n)) + "|" + tried(() -> String.format("%h %s", c, n)));
+          }
+
+          static String noted = "%d noted";
+
+          private static String given;
+
+          private String own = "<%s>";
+
+          // the controls a conditional, a switch, a local and a field can be
+          static void chosen(int n, CharSequence text) {
+              System.out.printf(n == 1 ? "%d item%n" : "%d items%n", n);
+              System.out.printf(next("control ") > 0 && n == 1 ? "one%n" : "%d of %s%n", next("argument "), "many");
+              String control = n == 0 ? "none" : n == 1 ? "%05d" : "%-5d<";
+              given = n == 0 ? "%x" : "%o";
+              String later;
+              if (n == 0) {
+                  later = "%c %S";
+              }
+              else {
+                  later = "%2$s %1$s";
+              }
+              System.out.println(String.format(control, n + 8) + "|" + control.formatted(n) + "|" + String.format(given, 20) + "|" + String.format(later, n + 97, text) + "|" + String.format(switch (n) {
+                  case 0 -> "zero %b";
+                  case 1 -> "one %h";
+                  default -> "two %s";
+              }, "x") + "|" + String.format(noted, n) + "|" + String.format(new Formats().own, text) + "|" + tried(() -> String.format(n == 0 ? "%d" : "%s", text)) + "|" + tried(() -> String.format("%c", n == 0 ? -1 : n + 64)));
+          }
+
+          static void refusals() {
+              System.out.println(tried(() -> String.format("%d %d", next("first "))) + "|" + tried(() -> String.format("%2$-+,9d", 1)) + "|" + tried(() -> String.format("%s %y", next("evaluated "), 2)) + "|" + tried(() -> String.format("%-d", 1))
+                      + "|" + tried(() -> String.format("%c", 1L << 40)) + "|" + tried(() -> String.format("%d", 'c')) + "|" + tried(() -> String.format("%.1f", (Integer) 3)) + "|" + tried(() -> String.format("%x", (Double) null)) + "|" + tried(() -> String.format("%#s", "s"))
+                      + "|" + tried(() -> String.format("%(o", (short) 1)) + "|" + tried(() -> String.format("%c%c%C", 0x1F600, (byte) 65, (short) 98)) + "|" + tried(() -> String.format("%c %d", 0x110000, "s")) + "|" + tried(() -> String.format("%a %.0a %12.1A", 0.1, -1.75f, 1e300)));
+          }
+
           static void hashes() {
               System.out.println(String.format("%h %h %h %H %h %h %10h|%-10h|%h %h %.2h", "hello", 255, null, "hello", 3.5, 'c', "x", "y", true, 100000L, 123456789) + " " + "%h".formatted(new Keyed(10)) + " " + String.format("%s %h", List.of(1), List.of(1)));
           }
@@ -16188,6 +16250,26 @@ cases:
       %s %s %<s java.util.MissingFormatArgumentException: Format specifier '%s'
       %s %<d java.util.IllegalFormatConversionException: d != java.lang.String
       %<s java.util.MissingFormatArgumentException: Format specifier '%<s'
+      null: null|     null<|null|      NULL|null|null|NULL<|nu|       n|NUL|NULL|nu|null|null null
+      65: 65|      +65<|41|0X00000041|0101|A|A  <|f != java.lang.Integer|e != java.lang.Integer|g != java.lang.Integer|a != java.lang.Integer|a != java.lang.Integer|FormatFlagsConversionMismatchException: Conversion = x, Flags = +|41 65
+      -66: -66|      -66<|ffffffffffffffbe|0XFFFFFFFFFFFFFFBE|01777777777777777777676|c != java.lang.Long|c != java.lang.Long|f != java.lang.Long|e != java.lang.Long|g != java.lang.Long|a != java.lang.Long|a != java.lang.Long|FormatFlagsConversionMismatchException: Conversion = x, Flags = +|41 -66
+      67: 67|      +67<|43|0X00000043|0103|C|C  <|f != java.lang.Short|e != java.lang.Short|g != java.lang.Short|a != java.lang.Short|a != java.lang.Short|FormatFlagsConversionMismatchException: Conversion = x, Flags = +|43 67
+      -68: -68|      -68<|bc|0X000000BC|0274|IllegalFormatCodePointException: Code point = 0xffffffbc|IllegalFormatCodePointException: Code point = 0xffffffbc|f != java.lang.Byte|e != java.lang.Byte|g != java.lang.Byte|a != java.lang.Byte|a != java.lang.Byte|FormatFlagsConversionMismatchException: Conversion = x, Flags = +|ffffffbc -68
+      1.5: d != java.lang.Double|d != java.lang.Double|x != java.lang.Double|x != java.lang.Double|o != java.lang.Double|c != java.lang.Double|c != java.lang.Double|1.50| 1.5e+00|1.50|0X1.8P0|0x1.80p0|x != java.lang.Double|3ff80000 1.5
+      -2.5: d != java.lang.Float|d != java.lang.Float|x != java.lang.Float|x != java.lang.Float|o != java.lang.Float|c != java.lang.Float|c != java.lang.Float|-2.50|(2.5e+00)|-2.50|-0X1.4P1|-0x1.40p1|x != java.lang.Float|c0200000 -2.5
+      q: d != java.lang.Character|     null<|x != java.lang.Character|      NULL|null|q|Q  <|f != java.lang.Character|       n|g != java.lang.Character|NULL|a != java.lang.Character|null|71 null
+      text: d != java.lang.String|     null<|x != java.lang.String|      NULL|null|c != java.lang.String|c != java.lang.String|f != java.lang.String|       n|g != java.lang.String|NULL|a != java.lang.String|null|36452d null
+      true: d != java.lang.Boolean|     null<|x != java.lang.Boolean|      NULL|null|c != java.lang.Boolean|c != java.lang.Boolean|f != java.lang.Boolean|       n|g != java.lang.Boolean|NULL|a != java.lang.Boolean|null|4cf null
+      0 items
+      control argument 2 of many
+      none|none|14|a TEXT|zero true|0 noted|<text>|d != java.lang.String|IllegalFormatCodePointException: Code point = 0xffffffff
+      1 item
+      control argument one
+      00009|00001|24|text 98|one 78|1 noted|<text>|text|A
+      2 items
+      control argument 6 of many
+      10   <|2    <|24|text 99|two x|2 noted|<text>|text|B
+      first evaluated MissingFormatArgumentException: Format specifier '%d'|MissingFormatArgumentException: Format specifier '%-+,2$9d'|UnknownFormatConversionException: Conversion = 'y'|MissingFormatWidthException: %-d|c != java.lang.Long|d != java.lang.Character|f != java.lang.Integer|null|FormatFlagsConversionMismatchException: Conversion = s, Flags = #|FormatFlagsConversionMismatchException: Conversion = o, Flags = (|😀AB|IllegalFormatCodePointException: Code point = 0x110000|0x1.999999999999ap-4 -0x1.cp0    0X1.8P996
       -0|-0.0|-0.00|   -0.000|-0.000   |-0000.000|-0.00|        -0.0|-0.000000
       3|2.5|2.50|    2.500|2.500    |00002.500|2.50|         2.5|2.500000
       1|1.0|1.01|    1.005|1.005    |00001.005|1.01|         1.0|1.005000
@@ -16220,14 +16302,14 @@ cases:
       8589934592 8,589,934,592 fd 0.50 q FALSE|null  null NULL |nu null      n null|null NULL false null NULL [  null]
       +8589934592 8589934592 375 5.000000e-01 0.500000 2 71 q| null null    null|nu          N nul      |null null null fffffffd 3f000000 4cf
       eight nine true t
-      one two a 3 b 4 c
-      three four 6 5 5
-      five six 7 of two
+      one two a 11 b 12 c
+      three four 14 13 13
+      five six 15 of two
       5 5 6
 
       (x)(y)x and ytrueplain
       false false false false false
-      told (p)p then 9
+      told (p)p then 17
       seven / by zero
       (00000005)|(002.50)|(0001,234.6)|0000000005|(1,234,567)|(5.000e-01)|    (42)|(42)    |
   # The members of the boxes and of Math; a failed parse and an exact operation that

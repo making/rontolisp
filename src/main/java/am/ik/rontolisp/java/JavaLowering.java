@@ -181,11 +181,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		@Nullable Object constant;
 
 		/**
-		 * The text it has where no body assigns it
-		 * ({@link JavaClasses#assignedVariables}): that of the constant it is declared
-		 * with, {@code final} or not.
+		 * The texts it can be declared with ({@link JavaLowering#knownTexts}), none where
+		 * it is a {@code String} declared with nothing; {@code null} where it can be
+		 * another.
 		 */
-		@Nullable String text;
+		@Nullable List<String> texts;
 
 		/** The method it is a written parameter of, or {@code null}. */
 		@Nullable Method parameterOf;
@@ -7086,6 +7086,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean holdsBoxes(JavaType type) {
+		return !(type instanceof ArrayType)
+				&& (!(type instanceof ClassType named) || BOX_HOLDERS.contains(named.declaration().name));
+	}
+
+	@Override
 	public boolean convertsIn(char conversion) {
 		return namesConversion(conversion) && (formats(JavaEmitter.Formatted.OBJECT)
 				|| (conversion == 'a' && formats(JavaEmitter.Formatted.DOUBLE))
@@ -7139,6 +7145,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	public boolean namesConversion(char conversion) {
 		return asked("namesConversion " + conversion, () -> this.classes.session || this.classes.everyFormat
 				|| this.classes.formatConversions.contains(conversion));
+	}
+
+	@Override
+	public void raisesRefusal(String exception) {
+		if (this.classes.formatRefusals.add(exception)) {
+			// a catch lowered before it made no class of the refusal's
+			this.classes.changed();
+		}
 	}
 
 	@Override
@@ -7412,19 +7426,160 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public @Nullable String knownText(Typed text) {
+	public @Nullable List<String> knownTexts(Typed text) {
+		List<String> texts = this.fieldTexts.get(text.form());
+		return texts != null ? texts : chosenTexts(text);
+	}
+
+	@Override
+	public boolean holdsNull(Typed text) {
+		return this.fieldTexts.containsKey(text.form());
+	}
+
+	/** {@link #knownTexts} of a value that is no field's read. */
+	private @Nullable List<String> chosenTexts(Typed text) {
 		if (text.constant() instanceof String constant) {
-			return constant;
+			return List.of(constant);
+		}
+		if (text.form() instanceof LispString literal) {
+			return List.of(literal.value());
 		}
 		Local local = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
-		return local == null || this.classes.assignedVariables.contains(local.key) ? null : local.text;
+		return local == null ? this.choiceTexts.get(text.form()) : assignedTexts(local.key, local.texts);
+	}
+
+	/**
+	 * The texts a local or a field can have by those it is declared with and those the
+	 * program's bodies assign it; {@code null} where one can be another.
+	 */
+	private @Nullable List<String> assignedTexts(Object key, @Nullable List<String> declared) {
+		if (declared == null || this.classes.computedTexts.contains(key)) {
+			return null;
+		}
+		Set<String> texts = new LinkedHashSet<>(declared);
+		texts.addAll(this.classes.assignedTexts.getOrDefault(key, Set.of()));
+		return texts.isEmpty() ? null : List.copyOf(texts);
+	}
+
+	/** The texts of the conditionals and the switches of {@link #knownTexts}. */
+	private final Map<LispVal, List<String>> choiceTexts = new IdentityHashMap<>();
+
+	/** The texts of the fields read of {@link #knownTexts}. */
+	private final Map<LispVal, List<String>> fieldTexts = new IdentityHashMap<>();
+
+	/** Notes that a value is one of others, where each is of {@link #chosenTexts}. */
+	private void choosesTexts(LispVal form, List<Typed> values) {
+		Set<String> texts = new LinkedHashSet<>();
+		for (Typed value : values) {
+			List<String> known = chosenTexts(value);
+			if (known == null) {
+				return;
+			}
+			texts.addAll(known);
+		}
+		this.choiceTexts.put(form, List.copyOf(texts));
+	}
+
+	@Override
+	public @Nullable LispVal choice(Typed text, List<String> texts) {
+		return this.choiceTexts.containsKey(text.form()) ? chosen(text.form(), texts) : null;
+	}
+
+	/**
+	 * {@link #choice} of a value's form: its operands' and arms' texts by their places.
+	 */
+	private @Nullable LispVal chosen(LispVal form, List<String> texts) {
+		String text = form instanceof LispString literal ? literal.value() : null;
+		for (Map.Entry<String, LispSymbol> held : this.interned.entrySet()) {
+			text = held.getValue() == form ? held.getKey() : text;
+		}
+		if (text != null) {
+			int at = texts.indexOf(text);
+			return texts.size() == 2 ? at == 0 ? T : NIL : integer(at);
+		}
+		List<LispVal> parts = elements(form);
+		if (parts.isEmpty() || !(parts.get(0) instanceof LispSymbol operator)) {
+			return null;
+		}
+		if (parts.size() == 1 && operator.equals(JavaForms.runtime("no-match"))) {
+			// what no arm of a switch takes
+			return form;
+		}
+		// the parts a value is one of: a conditional's operands, the last form of a
+		// sequence and of each clause
+		boolean clauses = operator.equals(cl("cond"));
+		int from = operator.equals(cl("if")) && parts.size() == 4 ? 2
+				: clauses ? 1 : operator.equals(PROGN_OP) || operator.equals(cl("let")) || operator.equals(cl("let*"))
+						? parts.size() - 1 : parts.size();
+		if (from >= parts.size()) {
+			return null;
+		}
+		for (int i = from; i < parts.size(); i++) {
+			List<LispVal> clause = clauses ? elements(parts.get(i)) : List.of(parts.get(i));
+			LispVal chosen = clause.isEmpty() ? null : chosen(clause.get(clause.size() - 1), texts);
+			if (chosen == null) {
+				return null;
+			}
+			if (clauses) {
+				clause.set(clause.size() - 1, chosen);
+			}
+			parts.set(i, clauses ? list(clause) : chosen);
+		}
+		return list(parts);
+	}
+
+	/**
+	 * Notes that a field is read of the texts it can have: one only the program's own
+	 * assignments change, no other language, no reflection and no {@code final} one,
+	 * whose constant is read as it is.
+	 */
+	private void readsText(Field field, LispVal read) {
+		List<String> texts = this.unit.source().library() || !ownText(field) ? null
+				: assignedTexts(field, declaredTexts(field.initializer));
+		if (texts != null) {
+			this.fieldTexts.put(read, texts);
+		}
+		else {
+			// a static's variable is one form wherever it is read
+			this.fieldTexts.remove(read);
+		}
+	}
+
+	private boolean ownText(Field field) {
+		return !field.isFinal && field.declaration != null && field.type.equals(this.stringType)
+				&& !this.classes.session && !this.classes.reflectsFieldWrites && !isVolatile(field)
+				&& !field.declaration.modifiers().contains("public")
+				&& !field.declaration.modifiers().contains("protected");
+	}
+
+	private static @Nullable List<String> declaredTexts(@Nullable Expression initializer) {
+		String text = joinedLiterals(initializer);
+		return text != null ? List.of(text) : initializer == null ? List.of() : null;
+	}
+
+	/**
+	 * The texts of the value the assignment being lowered gives, {@code null} where they
+	 * are not known or it is no plain one.
+	 */
+	private @Nullable List<String> assignedValue;
+
+	/**
+	 * Notes that a local or a field of {@code String} is assigned where this is called.
+	 */
+	private void assignsText(Object key) {
+		List<String> texts = this.assignedValue;
+		if (texts == null ? this.classes.computedTexts.add(key)
+				: this.classes.assignedTexts.computeIfAbsent(key, variable -> new LinkedHashSet<>()).addAll(texts)) {
+			// a text read from it can be one more
+			this.classes.grown();
+		}
 	}
 
 	@Override
 	public void names(Typed text, JavaEmitter.Naming naming) {
-		String known = knownText(text);
+		List<String> known = knownTexts(text);
 		if (known != null) {
-			naming.name(this, known);
+			known.forEach(each -> naming.name(this, each));
 			return;
 		}
 		Local parameter = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
@@ -8790,6 +8945,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				List<LispVal> bindings = new ArrayList<>();
 				read = bound(bindings, ordered(list(JavaNames.accessor(field), stabilized(object, true, bindings))));
 			}
+			readsText(field, read);
 			return new Typed(read,
 					inScope(this.types.upward(this.types.memberType(field.type, site, field.owner)), pos));
 		}
@@ -8811,10 +8967,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal read = isVolatile(field) ? ordered(global) : global;
 		LispVal first = initializationFor(field);
 		if (first != null) {
-			return new Typed(call("progn", first, read), field.type);
+			LispVal initialized = call("progn", first, read);
+			readsText(field, initialized);
+			return new Typed(initialized, field.type);
 		}
 		// a static's variable is no local, which a declaration would cover
 		LispVal asserted = JavaForms.asserted(field.type, read);
+		readsText(field, asserted);
 		if (field.owner.name.equals("java.util.Locale") && (field.name.equals("US") || field.name.equals("ENGLISH"))) {
 			this.englishReads.add(asserted);
 		}
@@ -9759,7 +9918,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						if (local.isFinal) {
 							throw error(name.pos(), "cannot assign a value to final variable " + name.identifier());
 						}
-						if ((local.parameterOf != null || local.text != null
+						if ((local.parameterOf != null || (local.texts != null && !local.texts.isEmpty())
 								|| local.key instanceof JavaSyntax.Declarator declarator
 										&& this.namingCalls.containsKey(declarator.initializer()))
 								&& this.classes.assignedVariables.add(local.key)) {
@@ -9767,6 +9926,9 @@ final class JavaLowering implements JavaEmitter.Context {
 							// it is declared with, a class object no longer the one a
 							// constant names
 							this.classes.grown();
+						}
+						if (local.texts != null) {
+							assignsText(local.key);
 						}
 						return call("setq", local.symbol(), value);
 					}, bindings);
@@ -9909,6 +10071,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (field.isStatic || object != THIS || this.constructing != field.owner) {
 				this.comparisons.stores();
 			}
+			if (field.type.equals(this.stringType)) {
+				assignsText(field);
+			}
 			if (!field.isStatic) {
 				if (isVolatile(field)) {
 					// the object, then the value, then the store alone ordered
@@ -9976,7 +10141,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					assignment.pos())
 				.form();
 		}
-		return new Typed(bound(place.bindings(), place.store(stored, discard)), place.type());
+		this.assignedValue = simple ? chosenTexts(value) : null;
+		LispVal store = place.store(stored, discard);
+		this.assignedValue = null;
+		return new Typed(bound(place.bindings(), store), place.type());
 	}
 
 	private Typed unary(Unary unary, boolean discard) {
@@ -10405,8 +10573,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		LispVal form = branch(test.form(), whenTrue, whenFalse);
-		if (type.equals(this.stringType) && this.nonNull.contains(whenTrue) && this.nonNull.contains(whenFalse)) {
-			this.nonNull.add(form);
+		if (type.equals(this.stringType)) {
+			if (this.nonNull.contains(whenTrue) && this.nonNull.contains(whenFalse)) {
+				this.nonNull.add(form);
+			}
+			choosesTexts(form, List.of(a, b));
 		}
 		if (!conditional.parenthesized() && !(test.constant() instanceof Boolean) && type == Primitive.FLOAT
 				&& (roundedByFloat(a) || roundedByFloat(b))) {
@@ -25742,7 +25913,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (control != null) {
 			names(resolved.arguments().get(control), JavaIntrinsics.FORMAT_NAMING);
 			formatsArguments(resolved.arguments().get(control + 1),
-					knownText(resolved.arguments().get(control)) == null);
+					knownTexts(resolved.arguments().get(control)) == null);
 		}
 		namesMessagePattern(method, resolved.arguments());
 		if (method.isStatic || method.isPrivate) {
@@ -26468,7 +26639,12 @@ final class JavaLowering implements JavaEmitter.Context {
 				|| (form instanceof LispSymbol symbol && symbol.name().startsWith("*"))) {
 			return form;
 		}
-		return call("or", form, runtimeCall("npe"));
+		LispVal present = call("or", form, runtimeCall("npe"));
+		List<String> texts = knownTexts(new Typed(form, this.stringType));
+		if (texts != null) {
+			this.choiceTexts.put(present, texts);
+		}
+		return present;
 	}
 
 	/**
@@ -26978,7 +27154,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaType type = inferred ? null : type(variable.type());
 		LispVal value;
 		Object constant = null;
-		String text = null;
+		List<String> texts = null;
 		boolean throwing = false;
 		Expression initializer = declarator.initializer();
 		if (initializer == null) {
@@ -26986,6 +27162,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				throw error(declarator.pos(), "cannot infer type for local variable " + declarator.name());
 			}
 			value = defaultValue(type);
+			texts = type.equals(this.stringType) ? List.of() : null;
 		}
 		else {
 			List<Local> saved = this.patternVariables;
@@ -27015,12 +27192,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			this.patternVariables = saved;
 			constant = variable.isFinal() ? constantValue(initial, type) : null;
-			text = initial.constant() instanceof String written ? written : null;
+			texts = chosenTexts(initial);
 		}
 		Local local = bind(declarator.name(), type, declarator.pos(), declarator);
 		local.isFinal = variable.isFinal() && initializer != null;
 		local.constant = constant;
-		local.text = text;
+		local.texts = texts;
 		// said last: an initializer's own locals said theirs meanwhile
 		this.throwingInitializer = throwing;
 		return new Declared(local, value);
@@ -27863,7 +28040,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						|| makesUnder(JavaIntrinsics.FORMATTABLE);
 				default -> checksFormats();
 			};
-			if (made) {
+			if (made || this.classes.formatRefusals.contains(name)) {
 				raised.add(name);
 			}
 		}
@@ -28274,8 +28451,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.yields.add(value);
 			return value.form();
 		}
+		if (this.armTexts != null) {
+			this.armTexts.add(value);
+		}
 		return assign(value, Objects.requireNonNull(this.yieldType), pos);
 	}
+
+	/**
+	 * The values the arms of a switch expression of {@code String} being lowered give.
+	 */
+	private @Nullable List<Typed> armTexts;
 
 	/**
 	 * A switch expression: a {@code cond} whose clauses' values are the arms'. Its type
@@ -28291,7 +28476,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.patternVariables.subList(mark, this.patternVariables.size()).clear();
 			type = switchType(results, block.pos());
 		}
+		List<Typed> savedTexts = this.armTexts;
+		this.armTexts = type.equals(this.stringType) ? new ArrayList<>() : null;
 		Typed value = new Typed(located(switchArms(block, type, null), block.pos()), type);
+		if (this.armTexts != null) {
+			choosesTexts(value.form(), this.armTexts);
+		}
+		this.armTexts = savedTexts;
 		JavaType alone = type;
 		if (results.stream().anyMatch(result -> !result.type().equals(alone))) {
 			this.choices.put(value.form(), results.stream().flatMap(result -> results(result).stream()).toList());

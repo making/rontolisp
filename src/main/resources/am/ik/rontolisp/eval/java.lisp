@@ -3062,10 +3062,7 @@ Caused by: " (%substring line 27 (length line)))
            (rontolisp::%java-format-text "null" conversion flags width
                                          (if (< precision 0) nil precision)))
           (t
-           (let ((d
-                  (cond ((floatp argument) argument)
-                   ((rontolisp::%java-float-p argument) (car argument))
-                   (t (rontolisp::%java-format-mismatch conversion argument))))
+           (let ((d (rontolisp::%java-format-double conversion argument))
                  (places (if (< precision 0) 6 precision)))
              (let ((text
                     (cond ((char= conversion #\f) (%shortest-decimal d places))
@@ -3154,56 +3151,73 @@ Caused by: " (%substring line 27 (length line)))
         ((null argument)
          (rontolisp::%java-format-text "null" conversion flags width precision))
         ((or (char= conversion #\c) (char= conversion #\C))
-         (let ((text
-                (cond
-                 ((characterp argument) (%normalize-string (%string argument)))
-                 ((integerp argument)
-                  (rontolisp::%java-format-code-point argument))
-                 ((and (consp argument)
-                   (or (eq (cdr argument) :byte) (eq (cdr argument) :short)))
-                  (rontolisp::%java-format-code-point (car argument)))
-                 (t (rontolisp::%java-format-mismatch conversion argument)))))
-           (rontolisp::%java-format-text text conversion flags width nil)))
+         (rontolisp::%java-format-text
+          (rontolisp::%java-format-character argument) conversion flags width
+          nil))
         (t
          ;; d, x, X, o
-         (let ((n
-                (cond ((integerp argument) argument)
-                 ((and (consp argument) (integerp (car argument)))
-                  (car argument))
-                 (t (rontolisp::%java-format-mismatch conversion argument)))))
+         (let ((n (rontolisp::%java-format-whole conversion argument)))
+           (declare (type (signed-byte 64) n))
            (if (char= conversion #\d)
                (rontolisp::%java-format-flagged (%decimal-piece n) flags width)
-               (rontolisp::%java-format-bits n
-                (if (consp argument) (cdr argument) nil) conversion flags
-                width))))))
+               (rontolisp::%java-format-radix
+                (rontolisp::%java-format-bits n argument conversion) conversion
+                flags width))))))
 
-;; %x, %X and %o of the bits of N, a whole number of a box of TAG, nil for an int's: a
+;; %x, %X and %o of the DIGITS of a number.
+(defun rontolisp::%java-format-radix (digits conversion flags width)
+  (let ((octal (char= conversion #\o))
+        (zeros (rontolisp::%java-find-char #\0 flags 0)))
+    (if (rontolisp::%java-find-char #\# flags 0)
+        (progn
+          ;; the zeros of a width stand after the 0x
+          (if (and zeros (not octal))
+              (setq digits (rontolisp::%java-pad digits (- width 2) nil "0")))
+          (setq digits
+                (%string-concat
+                 (cond (octal "0") ((char= conversion #\X) "0X") (t "0x"))
+                 digits))))
+    (rontolisp::%java-pad digits width (rontolisp::%java-find-char #\- flags 0)
+                          (if zeros "0" " "))))
+
+;; What a conversion takes of an ARGUMENT, no null, whose class only the run time knows,
+;; or its refusal of the class: the walk's, and a piece's of a constant control
+;; (JavaFormatPieces).
+
+;; The whole number of %d, %x or %o.
+(defun rontolisp::%java-format-whole (conversion argument)
+  (let ((n (if (consp argument) (car argument) argument)))
+    (if (integerp n) n (rontolisp::%java-format-mismatch conversion argument))))
+
+;; The double of %f, %e, %g or %a.
+(defun rontolisp::%java-format-double (conversion argument)
+  (let ((d (if (consp argument) (car argument) argument)))
+    (if (floatp d) d (rontolisp::%java-format-mismatch conversion argument))))
+
+;; The text of %c: of a character, or of the code point an int, a byte or a short is.
+(defun rontolisp::%java-format-character (argument)
+  (cond ((characterp argument) (%normalize-string (%string argument)))
+        ((integerp argument) (rontolisp::%java-format-code-point argument))
+        ((and (consp argument)
+              (or (eq (cdr argument) :byte) (eq (cdr argument) :short)))
+         (rontolisp::%java-format-code-point (car argument)))
+        (t (rontolisp::%java-format-mismatch #\c argument))))
+
+;; The digits of %x, %X or %o: of the bits the number N of the box ARGUMENT is held in, a
 ;; byte's and a short's as the int of them.
-(defun rontolisp::%java-format-bits (n tag conversion flags width)
-  (let ((octal (char= conversion #\o)))
-    (let ((digits
-           (rontolisp::%java-bit-digits (cond ((eq tag :byte) (logand n 255))
-                                              ((eq tag :short) (logand n 65535))
-                                              (t n)) (if octal 7 15)
-                                        (if (eq tag :long)
-                                            (if octal
-                                                2305843009213693951
-                                                1152921504606846975)
-                                            (if octal 536870911 268435455))
-                                        (if (char= conversion #\X) 55 87)))
-          (zeros (rontolisp::%java-find-char #\0 flags 0)))
-      (if (rontolisp::%java-find-char #\# flags 0)
-          (progn
-            ;; the zeros of a width stand after the 0x
-            (if (and zeros (not octal))
-                (setq digits (rontolisp::%java-pad digits (- width 2) nil "0")))
-            (setq digits
-                  (%string-concat
-                   (cond (octal "0") ((char= conversion #\X) "0X") (t "0x"))
-                   digits))))
-      (rontolisp::%java-pad digits width
-                            (rontolisp::%java-find-char #\- flags 0)
-                            (if zeros "0" " ")))))
+(defun rontolisp::%java-format-bits (n argument conversion)
+  (declare (type (signed-byte 64) n))
+  (let ((tag (if (consp argument) (cdr argument) nil))
+        (octal (char= conversion #\o)))
+    (rontolisp::%java-bit-digits (cond ((eq tag :byte) (logand n 255))
+                                       ((eq tag :short) (logand n 65535))
+                                       (t n)) (if octal 7 15)
+                                 (if (eq tag :long)
+                                     (if octal
+                                         2305843009213693951
+                                         1152921504606846975)
+                                     (if octal 536870911 268435455))
+                                 (if (char= conversion #\X) 55 87))))
 
 ;; --- a format over a number written by its own digits ----------------------------------
 
@@ -3356,7 +3370,7 @@ Caused by: " (%substring line 27 (length line)))
                                    (rontolisp::%java-class-name-or argument)))
 
 (defun rontolisp::%java-format-refused (conversion class)
-  (rontolisp::%java-format-letter-refused (char-code (char-downcase conversion))
+  (rontolisp::%java-format-letter-refused (logior (char-code conversion) 32)
                                           class))
 
 ;; What names the conversion is the letter of the code LETTER: of a date and time's the
