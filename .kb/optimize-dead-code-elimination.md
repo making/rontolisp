@@ -2394,6 +2394,15 @@ source does not say:
   (`KEPT`), those an earlier round left counted, or every round leaves eight more: 4, 16 and 64
   give +670, -306 and -436 B on rest-controller's Worker.
 - The order of the rules is worth 0.04 % at most (twelve tried).
+- **What arms end in is taken from the last `if` of a frame to the first** (`tails`, 2026-12-30). Of `if`s
+  in a row that leave, the last arms often share a longer end than all of them do. From the first on, the
+  short end all share moved behind the first `if`; the code that lost it no longer ended as the later arms
+  do, and their longer end stayed written out: 3 instructions shared by all of a failed read's arms, 46 by
+  the later ones. At the default level 351 of the 467 ci-spec programs that spell a condition's operator
+  are smaller, -24,841 B raw. Two of these and 344 others are larger,
+  `open-if-exists-if-does-not-exist-and-probe` 10 B and `mask-field-and-scale-float` 11: smaller up to
+  the outliner, which finds less to share. hello-clack's Worker 146,876 -> 146,732 B, hello-ningle's
+  495,701 -> 495,188, httpbin's 72,405 -> 72,322.
 - **CPU**, spring-boot-webmvc's Worker by the native binary, pairs started together (2026-12-24),
   user s. From `5c6862fb9`, in front of the ends, the null tests, the operands' order, the tables by
   the key and the dead stores, to `102682547`: 447, 420, 435 -> 472, 447, 448, the module 272 KB

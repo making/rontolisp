@@ -117,7 +117,7 @@ public final class ToplevelStatements {
 					&& LispNames.FUNCTION.equals(op.name()) && cons.cdr() instanceof LispCons rest
 					&& rest.car() instanceof LispSymbol name && rest.cdr() instanceof LispNil
 					&& defined.test(name.name())
-					&& (PackageRegistry.isStandardName(name.name()) || !writable.test(name.name())))) {
+					&& (PackageRegistry.isClMemberName(name.name()) || !writable.test(name.name())))) {
 				kept.add(form);
 			}
 		}

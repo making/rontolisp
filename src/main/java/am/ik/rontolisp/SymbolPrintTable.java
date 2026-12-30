@@ -28,7 +28,7 @@ import java.util.SequencedMap;
  * prints {@link #CL_USER_PREFIX qualified} outside {@code cl-user}. Any other bare symbol
  * prints bare under {@code cl-user} and the {@link #clPackages}, and a standard name
  * {@link #CL_PREFIX qualified} under every other package, unless the resolver reads the
- * name as {@code cl}'s in every package ({@link PackageRegistry#readsClInEveryPackage}),
+ * name as {@code cl}'s in every package ({@link PackageRegistry#isClLambdaListKeyword}),
  * {@code KEYWORD} excepted: nothing but a keyword is accessible there. {@link #bareExtra}
  * and {@link #bareExcluded} correct that rule for the bare symbols the program spells and
  * the standard names a package imports, shadows or inherits from another.

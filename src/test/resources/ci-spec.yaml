@@ -26212,7 +26212,8 @@ cases:
       ;; A literal text a keyword or an escape keeps from being held reads its names too,
       ;; and its malformed forms are judged as held text's are.
       (print (handler-case (funcall (compile nil (read-from-string "(lambda () (pop 5))" nil nil :start 0)))
-               (program-error (c) (princ-to-string c))))
+               (undefined-function () :undefined)
+               (error () :malformed)))
     expected: |
       (#\a #\b #\C #\D (#\x #\y #\Z))
       (:TYPE-ERROR "ab")
@@ -26242,7 +26243,7 @@ cases:
       :ERROR
       1
       :UNBOUND
-      "setf expects a symbol or accessor form as place"
+      :MALFORMED
   - name: compile-definition-time-method-construction
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -32892,6 +32893,16 @@ cases:
       (print (list (length (ci-ccu-names (loop for s being the external-symbols of :cl collect (symbol-name s))))
                    (length (ci-ccu-names (loop for s being each symbol in :ci-ccu-a collect (symbol-name s))))
                    (loop for s being the external-symbols of :ci-ccu-a count t)))
+      ;; The walk of cl lists the standard's 978 symbols, beside rontolisp's while, and no
+      ;; name its implementation is made of.
+      (let ((standard 0) (implementation '()))
+        (do-symbols (s :cl)
+          (cond ((string= (symbol-name s) "WHILE"))
+                ((eq (nth-value 1 (find-symbol (symbol-name s) :cl)) :external) (incf standard))
+                ((eql (position #\% (symbol-name s)) 0) (push s implementation))))
+        (print (list standard implementation)))
+      (print (list (find-all-symbols "%RD-DATUM") (apropos-list "%RD-DATUM") (find-symbol "%RD-DATUM")
+                   (find-symbol "%RD-DATUM" :cl) (find-symbol (string-upcase "%rd-datum") :cl-user)))
     expected: |
       28
       ("CAAAAR" "CDDR")
@@ -32909,6 +32920,8 @@ cases:
       T
       (CAADR :INHERITED)
       (28 28 0)
+      (978 NIL)
+      (NIL NIL NIL NIL NIL)
   - name: export-of-an-inherited-standard-name
     source: |
       (defpackage :ci-rsn-x (:use :cl) (:export #:car #:list #:print #:boole #:ci-rsn-own))
@@ -37942,6 +37955,16 @@ cases:
       (print (multiple-value-list (find-symbol "CI-EOR-QUOTED")))
       (print (multiple-value-list (find-symbol "CI-EOR-NEVER-READ")))
       (print (apropos-list "%PSW-PAT"))
+      ;; One the program reads is a symbol of the package that read it, and none of cl's.
+      (print (list '%remf-tail
+                   (multiple-value-list (find-symbol "%REMF-TAIL"))
+                   (multiple-value-list (find-symbol (string-upcase "%remf-tail") :cl-user))
+                   (multiple-value-list (find-symbol "%REMF-TAIL" :cl))
+                   (eq (symbol-package '%remf-tail) (find-package :cl-user))))
+      ;; What an expansion spells is the symbol an intern or a read of its name answers.
+      (let ((op (car (macroexpand-1 '(setf (gethash 1 ci-eor-table) 2)))))
+        (print (list (eq op (read-from-string (prin1-to-string op)))
+                     (eq op (intern (symbol-name op) (symbol-package op))))))
       (print '|ci-eor-𝒳|)
       (print (find-all-symbols "ci-eor-𝒳"))
     expected: |
@@ -37958,6 +37981,8 @@ cases:
       (CI-EOR-QUOTED :INTERNAL)
       (NIL NIL)
       NIL
+      (%REMF-TAIL (%REMF-TAIL :INTERNAL) (%REMF-TAIL :INTERNAL) (NIL NIL) T)
+      (T T)
       |ci-eor-𝒳|
       (|ci-eor-𝒳|)
   # What a package holds depends on what the program read and compiled before (on SBCL
@@ -48280,7 +48305,8 @@ standalone:
       (defun agree (sym access pkg)
         (multiple-value-bind (sym2 access2) (find-symbol (symbol-name sym) pkg)
           (unless (and (eq sym sym2) (eq access access2)) (push sym *bad*))))
-      (with-package-iterator (next (list (find-package "COMMON-LISP-USER")) :internal :external :inherited)
+      (with-package-iterator (next (list (find-package "COMMON-LISP-USER") (find-package "COMMON-LISP"))
+                                   :internal :external :inherited)
         (loop (multiple-value-bind (more sym access pkg) (next)
                 (unless more (return))
                 (agree sym access pkg))))

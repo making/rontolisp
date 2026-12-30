@@ -1416,12 +1416,12 @@ class LispMacroExpanderTest {
 		return printed;
 	}
 
-	/** What {@code %signal-text} prints of what is neither a string nor nil. */
-	private static String signalTextArm(SignalMessages messages, String source) {
+	/** What {@code %signal-text} makes a text of. */
+	private static String signalTextArms(SignalMessages messages, String source) {
 		return expandedSignal(messages, source).stream()
 			.filter(form -> form.startsWith("(DEFUN " + LispNames.SIGNAL_TEXT_INTERNAL))
-			.map(form -> List.of("none", "list", "condition", "both")
-				.get((form.contains("%PRIN1-PIECE") ? 1 : 0) + (form.contains("%PRINC-PIECE") ? 2 : 0)))
+			.map(form -> (form.contains("of type \"") ? "type " : "") + (form.contains("%PRIN1-PIECE") ? "list " : "")
+					+ (form.contains("%PRINC-PIECE") ? "condition " : "") + "message")
 			.collect(java.util.stream.Collectors.joining());
 	}
 
@@ -1437,39 +1437,58 @@ class LispMacroExpanderTest {
 				.isEqualTo(errors);
 			assertThat(expandedSignal(messages, q + signal).getLast().contains("(LIST 'Q :N ")).as("%s", messages)
 				.isEqualTo(signals);
-			assertThat(String.join("", expandedSignal(messages, q + "(error *q*)")).contains("\"Condition of type \""))
-				.as("%s", messages)
-				.isEqualTo(errors);
-			assertThat(signalTextArm(messages, q + error)).as("%s", messages).isEqualTo(errors ? "list" : "");
-			assertThat(signalTextArm(messages, q + signal)).as("%s", messages)
-				.isEqualTo(signals ? "list" : errors ? "none" : "");
+			assertThat(signalTextArms(messages, q + error)).as("%s", messages).isEqualTo(errors ? "list message" : "");
+			assertThat(signalTextArms(messages, q + signal)).as("%s", messages)
+				.isEqualTo(signals ? "list message" : errors ? "message" : "");
+			assertThat(signalTextArms(messages, q + "(error *q*)")).as("%s", messages)
+				.isEqualTo(errors ? "type message" : "");
+			assertThat(signalTextArms(messages, q + "(signal *q*)")).as("%s", messages)
+				.isEqualTo(signals ? "type message" : errors ? "message" : "");
 		}
 		String control = "(define-condition q (error) ((format-control :initarg :format-control))) (defvar *v* 1) ";
+		String held = "(error (the " + LispNames.CONDITION_TYPE_INTERNAL_QUALIFIED + " *q*))";
 		Map<String, String> arms = new java.util.LinkedHashMap<>();
-		arms.put("(error 'simple-error :format-control \"boom\")", "none");
-		arms.put("(error 'simple-error :format-control (if (car nil) \"boom\" (format nil \"~a\" 1)))", "none");
-		arms.put("(error 'unbound-slot :name 'x)", "none");
-		arms.put("(error 'simple-error :format-control nil)", "condition");
-		arms.put(control + "(error (make-condition 'q :format-control \"boom\"))", "none");
-		arms.put(control + "(error 'q :format-control *v*)", "condition");
-		arms.put(control + "(error (make-condition 'q :format-control *v*))", "condition");
+		arms.put("(error 'simple-error :format-control \"boom\")", "message");
+		arms.put("(error 'simple-error :format-control (if (car nil) \"boom\" (format nil \"~a\" 1)))", "message");
+		arms.put("(error 'unbound-slot :name 'x)", "message");
+		arms.put("(error 'simple-error :format-control nil)", "condition message");
+		arms.put(control + "(error (make-condition 'q :format-control \"boom\"))", "message");
+		arms.put(control + "(error 'q :format-control *v*)", "condition message");
+		arms.put(control + "(error (make-condition 'q :format-control *v*))", "condition message");
 		// A class without the slot reports what it was passed, a control or not.
-		arms.put(q + "(error 'q :format-control \"boom\")", "list");
-		arms.put(q + "(define-condition r (error) () (:report (lambda (c s) (error 'q :n c)))) (error 'r)", "list");
-		// A computed datum names a class the program quotes, and a datum may name none.
-		arms.put(q + "(error (if *q* 'q nil) :n 1)", "list");
-		arms.put(control + "(error (if *v* 'q nil) :format-control \"boom\")", "both");
-		arms.put("(define-condition q (error) () (:report \"r\")) (defvar *q* 1) (error (if *q* 'q nil))", "none");
-		arms.put("(error 'integer)", "list");
-		arms.forEach((source, arm) -> assertThat(signalTextArm(SignalMessages.ERRORS_RENDERED, source)).as(source)
+		arms.put(q + "(error 'q :format-control \"boom\")", "list message");
+		arms.put(q + "(define-condition r (error) () (:report (lambda (c s) (error 'q :n c)))) (error 'r)",
+				"list message");
+		// A computed datum may be a condition, names a class the program quotes, or none.
+		arms.put(q + held, "type message");
+		arms.put(q + "(error (if *q* 'q nil) :n 1)", "type list message");
+		arms.put(control + "(error (if *v* 'q nil) :format-control \"boom\")", "type list condition message");
+		arms.put("(define-condition q (error) () (:report \"r\")) (defvar *q* 1) (error (if *q* 'q nil))",
+				"type message");
+		arms.put("(error 'integer)", "list message");
+		arms.forEach((source, arm) -> assertThat(signalTextArms(SignalMessages.ERRORS_RENDERED, source)).as(source)
 			.isEqualTo(arm));
+		// A site says nothing the condition holds: its control where that is a string its
+		// report renders, its type. A class without the arguments' slot has no report.
+		String nothing = "(%SIGNAL-TEXT |__signal_cond| NIL)))";
+		assertThat(List.of(q + held, q + "(defun boom (x) (error x)) " + held,
+				"(error 'simple-error :format-control \"boom\")",
+				"(error 'simple-error :format-control (format nil \"~a\" 1) :format-arguments nil)"))
+			.allSatisfy(source -> assertThat(expandedSignal(SignalMessages.ERRORS_RENDERED, source).getLast())
+				.endsWith(nothing));
+		assertThat(List.of(control + "(error 'q :format-control \"boom\")", "(error 'simple-error :format-control nil)",
+				q + error))
+			.allSatisfy(source -> assertThat(expandedSignal(SignalMessages.ERRORS_RENDERED, source).getLast())
+				.doesNotEndWith(nothing));
 		// A signal the scan of the program did not see says it itself.
 		ClosRegistry registry = new ClosRegistry();
 		LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(q + "(error \"boom\")"),
 				new HashMap<>(), registry);
-		assertThat(
-				LispMacroExpander.expandError((LispCons) LispReader.readAllFromString(error).get(0), registry).print())
-			.contains("\"Condition \"", "%PRIN1-PIECE");
+		Map.of(error, List.of("\"Condition \"", "%PRIN1-PIECE"), held, List.of("\"Condition of type \""))
+			.forEach((source,
+					said) -> assertThat(LispMacroExpander
+						.expandError((LispCons) LispReader.readAllFromString(source).get(0), registry)
+						.print()).contains(said));
 	}
 
 	@Test

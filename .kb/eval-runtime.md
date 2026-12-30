@@ -158,7 +158,7 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   revision): `cons` 1,626 -> 1,794, `arrays` 1,265 -> 1,332.
 - **Trap: what a `define-modify-macro` expands to is `CL-USER::%MODIFY` in the code of another package**, no name of
   `cl`'s: `EvalReferences.standardName` counts it as the operator, or the program carries no row of it. A name of
-  `PackageRegistry.CL_INTERNALS` would read bare everywhere and cost every program that links `cl`'s symbol table.
+  `PackageRegistry.CL_INTERNALS` would read bare everywhere.
 - **Corpus contract** (`UndefinedWarnings.forbid`): the ci-spec program compiles with no undefined-function warning, and
   one a source-spelled variable excuses is only the variable's. So a ci-spec case never calls directly a function
   only an `eval` defines (`(uem-t1)` warned): it calls it by name (`(mapcar #'funcall '(uem-t1 ...))`). The row's

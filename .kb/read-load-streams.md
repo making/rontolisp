@@ -579,9 +579,8 @@ mode — the dispatch IS the mechanism.
   on 13 example programs (uiop's computed `with-open-file` beside alexandria `deftype`s, ironclad
   `(list 'unsigned-byte n)`, `'fixnum` in a `declaim`), +2..10 KB each; measured 2026-12-09.
 - **The four names (`%open-element-entry`, `%file-stream-retype`, `%integer-type-range`/`-bound`)
-  are `ImplementationNames`, not `CL_INTERNALS`**: every cl internal is a name in `cl`'s symbol
-  table, which a program that links the table pays for unused (`httpbin-clos` wasm +76 B for the
-  four, 2026-12-09). The emitted calls resolve in a program package and through a user macro on
+  are `ImplementationNames`, not `CL_INTERNALS`**: only a lowering after name resolution emits
+  them. The emitted calls resolve in a program package and through a user macro on
   all four backends (probed).
 - **The interpreter's `with-open-file` hands any non-folded option list to its own `open`**
   (`OpenAdmission.NATIVE`), which takes every value; its messages are `open`'s. `open` refuses an

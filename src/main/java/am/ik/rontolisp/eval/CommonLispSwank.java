@@ -29,6 +29,7 @@ import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispBigInteger;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
@@ -1199,7 +1200,7 @@ public final class CommonLispSwank implements SwankLisp {
 	/**
 	 * Every symbol accessible in a package with its status, by member name: the
 	 * registry's entries, and the image's definitions homed there, since a definition
-	 * interns its name.
+	 * interns its name -- the implementation's own aside, which no package lists.
 	 * @param pkg the package's canonical name
 	 * @return the symbols, in member name order
 	 */
@@ -1227,7 +1228,7 @@ public final class CommonLispSwank implements SwankLisp {
 			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(spelling);
 			if (qn == null) {
 				if (clUser && !spelling.startsWith(":") && !spelling.startsWith("#:")
-						&& !PackageRegistry.isClMemberName(spelling)) {
+						&& !PackageRegistry.isClMemberName(spelling) && !ImplementationNames.contains(spelling)) {
 					symbols.putIfAbsent(spelling, new PackageResolver.Accessible(spelling, LispNames.STATUS_INTERNAL));
 				}
 				continue;

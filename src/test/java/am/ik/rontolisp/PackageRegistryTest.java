@@ -66,14 +66,11 @@ class PackageRegistryTest {
 	}
 
 	@Test
-	void theClPackageExportsNothingBeyondTheStandardNamesExceptTheDocumentedExtensions() throws IOException {
+	void theClPackageHasNothingBeyondTheStandardNamesExceptTheDocumentedExtensions() throws IOException {
 		Set<String> standard = standardNames();
-		List<String> extra = new PackageRegistry().get(LispNames.CL_PKG)
-			.externals()
-			.stream()
-			.filter(name -> !standard.contains(name))
-			.sorted()
-			.toList();
+		LispPackage cl = new PackageRegistry().get(LispNames.CL_PKG);
+		assertThat(cl.symbols()).isEqualTo(cl.externals());
+		List<String> extra = cl.symbols().stream().filter(name -> !standard.contains(name)).sorted().toList();
 		// while is rontolisp's own loop primitive and lives in cl because that is where
 		// the built-in operators live, which makes the suite's
 		// no-extra-symbols-exported-from-common-lisp fail; see .kb/packages.md.
@@ -92,6 +89,10 @@ class PackageRegistryTest {
 		assertThat(PackageRegistry.isClSymbol("FUNCTION-KEYWORDS")).isFalse();
 		assertThat(PackageRegistry.isClMemberName("CAR")).isTrue();
 		assertThat(PackageRegistry.isClMemberName("NO-SUCH-NAME")).isFalse();
+		// A name of the implementation is the other way round: read bare in every
+		// package, and no symbol of cl's.
+		assertThat(PackageRegistry.isClSymbol("%PUTHASH")).isTrue();
+		assertThat(PackageRegistry.isClMemberName("%PUTHASH")).isFalse();
 	}
 
 }

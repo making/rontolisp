@@ -587,7 +587,7 @@ public final class PackageResolver {
 		return LispTrees.rewriteDatumSymbols(form, symbol -> {
 			PackageRegistry.QualifiedName name = symbol.qualifiedName();
 			if (name == null || !(LispNames.CL_PKG.equals(name.pkg()) || "COMMON-LISP".equals(name.pkg()))
-					|| !PackageRegistry.isStandardName(name.member())
+					|| !PackageRegistry.isClMemberName(name.member())
 					|| PackageRegistry.isClExtensionName(name.member())) {
 				return symbol;
 			}
@@ -2046,8 +2046,8 @@ public final class PackageResolver {
 	 * The home package a spelling names, before any {@code unintern} is considered: the
 	 * qualifier of a qualified spelling (resolved to the registered name when the
 	 * registry knows it), {@code keyword} for a keyword, {@code cl} for a standard name
-	 * (the exported-only ones included), {@code cl-user} for any other bare name, null
-	 * for an uninterned ({@code #:}) symbol.
+	 * (the exported-only ones included), {@code cl-user} for any other bare name, one of
+	 * the implementation's included, null for an uninterned ({@code #:}) symbol.
 	 */
 	private @Nullable String homeOf(String spelling) {
 		if (spelling.startsWith("#:")) {
@@ -4754,10 +4754,13 @@ public final class PackageResolver {
 				}
 			}
 			// An implementation-internal name a package does not define itself
-			// (currentDefinesClInternal) stays cl's, as do the others no package reads as
-			// its own by default: the macro-function table appended under contextl-user
-			// runs in a package using no cl.
-			if (currentUsesCl() || PackageRegistry.readsClInEveryPackage(name)) {
+			// (currentDefinesClInternal) is one symbol whatever package reads it: an
+			// expansion may land in any, one using no cl included. Its home is cl-user,
+			// which has it from the read on.
+			if (PackageRegistry.isClInternal(name)) {
+				return mint(LispNames.CL_USER_PKG, name);
+			}
+			if (currentUsesCl() || PackageRegistry.isClLambdaListKeyword(name)) {
 				return new LispSymbol(name);
 			}
 			// A package that does not use cl may still inherit a symbol of this name
@@ -5474,7 +5477,7 @@ public final class PackageResolver {
 		boolean unhomed = this.registry.isUnhomed(pkg, member);
 		if (LispNames.CL_PKG.equals(pkg)) {
 			if (PackageRegistry.isClMemberName(member)) {
-				return new Accessible(member, clSymbolStatus(member, false));
+				return new Accessible(member, LispNames.STATUS_EXTERNAL);
 			}
 			return !unhomed && p.owns(member) ? new Accessible(canonical(pkg, member).name(), LispNames.STATUS_INTERNAL)
 					: null;
@@ -5492,15 +5495,15 @@ public final class PackageResolver {
 			}
 		}
 		if (!unhomed) {
-			if (LispNames.CL_USER_PKG.equals(pkg) && PackageRegistry.isClMemberName(member)) {
-				// A standard name reaches cl-user through its use of cl -- inherited,
-				// except for cl's %-prefixed helpers, which are internal wherever
-				// they are reached from.
-				return new Accessible(member, clSymbolStatus(member, true));
+			boolean clUser = LispNames.CL_USER_PKG.equals(pkg);
+			if (clUser && PackageRegistry.isClMemberName(member)) {
+				// A standard name reaches cl-user through its use of cl.
+				return new Accessible(member, LispNames.STATUS_INHERITED);
 			}
-			String defined = LispNames.CL_USER_PKG.equals(pkg) ? LispSymbol.clUserSpelling(member)
-					: PackageRegistry.qualifyInternal(pkg, member);
-			if (definedProbe.test(defined)) {
+			String defined = clUser ? LispSymbol.clUserSpelling(member) : PackageRegistry.qualifyInternal(pkg, member);
+			// A bare name of the implementation's is cl-user's where the program read it,
+			// not because the image defines it.
+			if (!(clUser && ImplementationNames.contains(member)) && definedProbe.test(defined)) {
 				return new Accessible(defined, LispNames.STATUS_INTERNAL);
 			}
 		}
@@ -6289,18 +6292,6 @@ public final class PackageResolver {
 		return found == null ? null : found.status();
 	}
 
-	/**
-	 * The status of a {@code cl} symbol read through {@code cl} itself or through a user.
-	 */
-	private static String clSymbolStatus(String member, boolean throughUseList) {
-		// The %-prefixed helpers are owned by cl but not exported, so they are internal
-		// wherever they are reached from.
-		if (member.startsWith("%")) {
-			return LispNames.STATUS_INTERNAL;
-		}
-		return throughUseList ? LispNames.STATUS_INHERITED : LispNames.STATUS_EXTERNAL;
-	}
-
 	private static String operatorMember(LispSymbol op) {
 		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		return qn == null ? op.name() : qn.member();
@@ -6676,8 +6667,8 @@ public final class PackageResolver {
 					if (unasked && !clUserSymbol) {
 						continue;
 					}
-					boolean rule = clUserSymbol ? LispNames.CL_USER_PKG.equals(pkg) : readsCl
-							|| !PackageRegistry.isStandardName(name) || PackageRegistry.readsClInEveryPackage(name);
+					boolean rule = clUserSymbol ? LispNames.CL_USER_PKG.equals(pkg)
+							: readsCl || PackageRegistry.isClLambdaListKeyword(name);
 					// cl-user's name holding a colon or starting with a double quote is
 					// asked by its own spelling
 					boolean truth = printsBare(clUserSymbol && !name.isEmpty() && LispSymbol.needsClUserFrame(name)
@@ -6747,7 +6738,7 @@ public final class PackageResolver {
 		for (LispVal form : resolvedProgram) {
 			collectPrintableBareSymbols(form, names, true);
 		}
-		return names.stream().filter(PackageRegistry::isStandardName).toList();
+		return names.stream().filter(PackageRegistry::isClMemberName).toList();
 	}
 
 	/**

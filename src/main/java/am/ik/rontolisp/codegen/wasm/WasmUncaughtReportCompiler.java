@@ -234,13 +234,12 @@ final class WasmUncaughtReportCompiler {
 		// A message is a string, a character vector or nil, and %string-concat takes only
 		// the first two: a nil message renders as princ writes it, which is what the
 		// interpreter and the JVM print.
-		LispVal message = list(new LispSymbol(LispNames.IF), msgVar, msgVar, new LispString("NIL"));
-		LispVal text = message;
+		LispVal message = msgVar;
 		if (ctx.closRegistry.routesConditionReports()) {
-			// (if cond (%signal-text cond msg) message)
-			text = list(new LispSymbol(LispNames.IF), condVar,
-					list(new LispSymbol(LispNames.SIGNAL_TEXT_INTERNAL), condVar, msgVar), message);
+			message = list(new LispSymbol(LispNames.IF), condVar,
+					list(new LispSymbol(LispNames.SIGNAL_TEXT_INTERNAL), condVar, msgVar), msgVar);
 		}
+		LispVal text = list(new LispSymbol(LispNames.OR), message, new LispString("NIL"));
 		if (reporter != null) {
 			// The program's own line, of the instance the payload carries and the text.
 			return list(new LispSymbol(LispNames.WARN_INTERNAL), reporter.lineForm(condVar, text));

@@ -52,6 +52,7 @@ import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.FloatArrayAccessHook;
 import am.ik.rontolisp.FloatText;
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispBFloat16Array;
 import am.ik.rontolisp.LispBigInteger;
@@ -5704,17 +5705,14 @@ public final class Environment implements Scope {
 		// find-symbol: the resolver-less fallback, like intern above -- the
 		// LispEvaluator registration (registry-backed, package-aware) replaces it. It
 		// exists so the #'find-symbol wrapper's name is a Java-backed builtin on a bare
-		// Environment too (the ShadowedBuiltins parity pin): known = a cl symbol, a
-		// keyword, or a global function/variable binding under the verbatim name.
+		// Environment too (the ShadowedBuiltins parity pin).
 		env.defineFunction(LispNames.FIND_SYMBOL, new LispFunction(LispNames.FIND_SYMBOL, args -> {
 			if (args.isEmpty() || args.size() > 2) {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.FIND_SYMBOL + " expects 1 or 2 arguments, got " + args.size());
 			}
 			String name = requireStringOperand(LispNames.FIND_SYMBOL, args.get(0));
-			boolean known = PackageRegistry.isClSymbol(name) || (!name.isEmpty() && name.charAt(0) == ':')
-					|| env.lookupFunctionOrNull(name) != null || env.hasBinding(name);
-			return known ? new LispSymbol(name) : LispNil.INSTANCE;
+			return statusWithoutPackages(env, name) == null ? LispNil.INSTANCE : new LispSymbol(name);
 		}));
 		// The status second value, on the same resolver-less terms as find-symbol above:
 		// nil for exactly the names that one answers nil for.
@@ -5727,15 +5725,8 @@ public final class Environment implements Scope {
 				// No name, no status: the primary beside it signals its own type-error.
 				return LispNil.INSTANCE;
 			}
-			String name = requireStringOperand(LispNames.FIND_SYMBOL, args.get(0));
-			if (!name.isEmpty() && name.charAt(0) == ':') {
-				return new LispSymbol(LispNames.STATUS_EXTERNAL);
-			}
-			if (PackageRegistry.isClSymbol(name)) {
-				return new LispSymbol(name.startsWith("%") ? LispNames.STATUS_INTERNAL : LispNames.STATUS_EXTERNAL);
-			}
-			return env.lookupFunctionOrNull(name) != null || env.hasBinding(name)
-					? new LispSymbol(LispNames.STATUS_INTERNAL) : LispNil.INSTANCE;
+			String status = statusWithoutPackages(env, requireStringOperand(LispNames.FIND_SYMBOL, args.get(0)));
+			return status == null ? LispNil.INSTANCE : new LispSymbol(status);
 		}));
 		env.defineFunction(LispNames.COPY_LIST, new LispFunction(LispNames.COPY_LIST, args -> {
 			requireArgCount(LispNames.COPY_LIST, args, 1);
@@ -6116,6 +6107,20 @@ public final class Environment implements Scope {
 			return str.value();
 		}
 		throw new LispEvalException(name + " expects a string, got: " + val.print());
+	}
+
+	/**
+	 * The status {@code find-symbol} finds a name with where no resolver answers for the
+	 * packages: that of a standard name, of a keyword, or of a global function or
+	 * variable bound under the verbatim name, one of the implementation's own aside.
+	 * @return the accessibility status, or null for a name not found
+	 */
+	private static @Nullable String statusWithoutPackages(Environment env, String name) {
+		if (name.startsWith(":") || PackageRegistry.isClMemberName(name)) {
+			return LispNames.STATUS_EXTERNAL;
+		}
+		boolean bound = env.lookupFunctionOrNull(name) != null || env.hasBinding(name);
+		return bound && !ImplementationNames.contains(name) ? LispNames.STATUS_INTERNAL : null;
 	}
 
 	/**
