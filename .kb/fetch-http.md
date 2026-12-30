@@ -298,10 +298,9 @@ Clojure client reads through** (`.kb/clojure-frontend.md`, "HTTP client"):
 octets up to a limit, or a sticky message string), `%inflate-finish` (nil, 1 gzip header/trailer
 cut, 2 data cut). Semantics are `java.util.zip`'s, the oracle: zlib's messages, `GZIPInputStream`'s
 header/trailer messages, concatenated members, a zlib preset dictionary read as the end.
-- **`GZIPInputStream` after a trailer is not one rule across JDKs**: GraalVM 25.0.4 / OpenJDK 21
-  always try a next member; GraalVM 25.0.5.0.3 (and jdk master by default,
-  `jdk.util.gzip.tryReadAheadAfterTrailer`) only when `in.available() > 0 || n > 26`, which makes the
-  answer depend on buffer boundaries. The decoders stay with always-try: the only rule that is a
+- **What `GZIPInputStream` reads after a trailer may hang on its buffer**: over a stream whose
+  `available()` answers 0, GraalVM 25.0.5.1 ends after the first of two members with a 4- or 16-octet
+  buffer and reads both with 512 octets (probe, 2026-12-30). The decoders stay with always-try: the only rule that is a
   function of the octets (keeps the chunk invariant below) and reports a cut reply instead of
   dropping it. `InflateCases.oracle` answers `available()` 1 so every JDK reads that way.
 - **Two implementations, unit for unit**: `runtime/RontoInflate` (pure Java, not `Inflater`: native

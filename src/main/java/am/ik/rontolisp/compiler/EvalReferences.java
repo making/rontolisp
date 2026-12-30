@@ -334,7 +334,7 @@ public final class EvalReferences {
 				|| rowOperators.contains(LispNames.DEFINE_SYMBOL_MACRO);
 		boolean declaredPlaces = readForms || user.declaredPlaces
 				|| user.storesAnywhere && user.symbols.contains(LispNames.THE);
-		program.forEach(form -> removeWritten(form, user.storedPlaces));
+		removeWritten(program, user.storedPlaces, user.definesSetf || library.definesSetf);
 		EvalMacroRows.Needs needs = new EvalMacroRows.Needs(
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
@@ -582,8 +582,54 @@ public final class EvalReferences {
 	}
 
 	/**
+	 * Takes the operators whose {@code (setf name)} function the program always has out
+	 * of those a store has to find one for. One a {@code defun} below the top level makes
+	 * too, or a {@code fmakunbound} retires, stays: the run-time function namespace holds
+	 * the function, and not at all times.
+	 * @param named whether the data names a {@code (setf name)} function, one a
+	 * {@code fmakunbound} of a computed name can retire
+	 */
+	private static void removeWritten(List<LispVal> program, Set<String> stored, boolean named) {
+		if (stored.isEmpty() || named && SymbolCensus.of(program).holds(LispNames.FMAKUNBOUND)
+				&& RedefinedDefuns.writesComputedNames(program)) {
+			return;
+		}
+		Set<String> conditional = new TreeSet<>();
+		program.forEach(form -> conditionalPlaces(form, true, conditional));
+		conditional.retainAll(stored);
+		program.forEach(form -> removeWritten(form, stored));
+		stored.addAll(conditional);
+	}
+
+	/**
+	 * Collects the operators whose {@code (setf name)} function a {@code defun} below the
+	 * top level makes or a {@code fmakunbound} retires.
+	 */
+	private static void conditionalPlaces(LispVal form, boolean topLevel, Set<String> conditional) {
+		if (!(form instanceof LispCons list)) {
+			return;
+		}
+		String operator = list.car() instanceof LispSymbol head ? standardName(head) : null;
+		if (LispNames.QUOTE.equals(operator)) {
+			return;
+		}
+		if (list.cdr() instanceof LispCons arguments) {
+			LispVal name = LispNames.FMAKUNBOUND.equals(operator) ? Scan.quoted(arguments.car())
+					: !topLevel && LispNames.DEFUN.equals(operator) ? arguments.car() : null;
+			LispSymbol place = name == null ? null : LambdaLists.setfFunctionPlaceName(name);
+			if (place != null) {
+				conditional.add(place.name());
+			}
+		}
+		boolean ofTopLevel = topLevel && LispNames.PROGN.equals(operator);
+		for (LispVal cursor = list; cursor instanceof LispCons cell; cursor = cell.cdr()) {
+			conditionalPlaces(cell.car(), ofTopLevel, conditional);
+		}
+	}
+
+	/**
 	 * Takes the operators whose {@code (setf name)} function a definition makes -- by its
-	 * name, or as the accessor of a slot -- out of those a store has to find one for.
+	 * name, or as the accessor of a slot -- out of {@code stored}.
 	 */
 	private static void removeWritten(LispVal form, Set<String> stored) {
 		if (!(form instanceof LispCons definition && definition.car() instanceof LispSymbol definer

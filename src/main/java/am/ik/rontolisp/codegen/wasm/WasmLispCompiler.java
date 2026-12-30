@@ -59,6 +59,7 @@ import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ClRedefinitionWarnings;
 import am.ik.rontolisp.compiler.PackagePrinter;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.DefvarGuards;
 import am.ik.rontolisp.compiler.CompileWarnings;
@@ -2126,7 +2127,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int FUNC_FIXED_DEC = FUNC_UB_READ + 1;
 
 	// _shortest_dec (f64, i32 places) -> (ref null eq): the
-	// %shortest-decimal primitive, the same builder's.
+	// %shortest-decimal primitive and its two siblings of an exponent, the same
+	// builder's.
 	static final int FUNC_SHORTEST_DEC = FUNC_FIXED_DEC + 1;
 
 	// _as_f64 ((ref null eq) value) -> f64: the shared numeric-to-f64 coercion ladder
@@ -3721,6 +3723,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			catch (FunctionTooLarge signal) {
 				CompileWarnings.discardAttempt();
 				outline.putAll(signal.budgets);
+				CompileProgress
+					.detail(() -> "functions too large for a module: again, " + outline.keySet() + " in parts");
 			}
 			catch (UncaughtReportUnforeseen signal) {
 				CompileWarnings.discardAttempt();
@@ -3754,6 +3758,7 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	private byte[] compileProgram(List<LispVal> program, Map<String, AstOutliner.Budget> outlineBudgets,
 			boolean reportsUncaughtUnforeseen, Set<String> unforeseenInstances) {
+		CompileProgress.stage("generating WebAssembly");
 		// The load-context brackets LoadInliner put around each spliced file become
 		// assignments of *load-pathname* / *load-truename* -- when the program reads
 		// either; otherwise they are dropped here and nothing downstream sees them.
@@ -4579,6 +4584,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (.kb/time-environment-builtins.md).
 		boolean usesHostEnviron = !this.component && programUsesSymbol(program, LispNames.HOST_ENVIRON);
 		boolean usesShortestDecimal = programUsesSymbol(program, LispNames.SHORTEST_DECIMAL);
+		boolean usesShortestScientific = programUsesSymbol(program, LispNames.SHORTEST_SCIENTIFIC);
+		boolean usesShortestGeneral = programUsesSymbol(program, LispNames.SHORTEST_GENERAL);
 		// The bulk character read behind read-sequence: emitted for real only where a
 		// read-sequence exists to call it. Over-emitting costs bytes and under-emitting
 		// costs speed, so neither direction can be wrong about behavior.
@@ -5531,9 +5538,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			callOnlyRuntimes.add(defuns.getLast().name);
 		}
 		if (evalRunsForms) {
+			Set<String> conditionalNames = new HashSet<>(namespaceNestedDefuns);
+			conditionalNames.addAll(redefinedDefuns);
+			if (programUsesSymbol(program, LispNames.FMAKUNBOUND) && RedefinedDefuns.writesComputedNames(program)) {
+				conditionalNames.addAll(userDefinedNames);
+			}
 			// The entry, which the eval runtime finds by name, then what finds the
 			// function's name, which only it and the macro table call.
-			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, usesIntern);
+			List<LispVal> evalSetfRuntime = LispMacroExpander.evalSetfRuntime(userDefinedNames, conditionalNames,
+					usesIntern);
 			for (int i = 0; i < evalSetfRuntime.size(); i++) {
 				inject(evalSetfRuntime.get(i), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 				if (i > 0) {
@@ -8257,7 +8270,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				offsetsBuilder.add(stringTable, forwarded);
 			}
 			evalHooks = new WasmEvalRuntimeBuilder.EvalHooks(globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					evalRuntimeIndices(functions));
+					evalRuntimeIndices(functions),
+					usesIntern ? null : evaluatedSetfFunctions(stringTable, spelledLiterals));
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
 			}
@@ -10921,9 +10935,11 @@ public final class WasmLispCompiler implements LispCompiler {
 				// %fixed-decimal runtime helper body (FUNC_FIXED_DEC)
 				code.addFunction(WasmFixedDecimalRuntimeBuilder.build());
 				// %shortest-decimal runtime helper body (FUNC_SHORTEST_DEC), only where
-				// the program names it: Java's formats do
-				code.addFunction(
-						usesShortestDecimal ? WasmFixedDecimalRuntimeBuilder.buildShortest() : UNREACHABLE_BODY);
+				// the program names it or one of its two siblings: Java's formats do
+				code.addFunction(usesShortestDecimal || usesShortestScientific || usesShortestGeneral
+						? WasmFixedDecimalRuntimeBuilder.buildShortest(usesShortestDecimal, usesShortestScientific,
+								usesShortestGeneral)
+						: UNREACHABLE_BODY);
 				// shared numeric-to-f64 coercion body (FUNC_AS_F64)
 				code.addFunction(WasmEmitHelper.buildAsF64Body());
 				// shared general-array element access bodies (FUNC_ARR_GET/FUNC_ARR_SET)
@@ -11547,6 +11563,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
 						am.ik.wasm.WasmSections.importedFunctionCount(coreModule), null);
 			}
+			CompileProgress.stage("wrapping the module as a component");
 			if (this.serve) {
 				// rontolisp:http-handler: wrap the core (which exports %http-dispatch)
 				// into a wasi:http/handler@0.3 component (wasmtime serve). A program that
@@ -12278,6 +12295,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			ValueDispatchers dispatchers, Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers,
 			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int[] siteBodies,
 			java.util.BitSet runOnce) {
+		CompileProgress.stage("optimizing WebAssembly");
+		measured("generated", coreModule);
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -12466,6 +12485,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the shake again, which decides the data by what is left.
 		am.ik.wasm.WasmTreeShaker.ShakeResult reached = am.ik.wasm.WasmTreeShaker.shakeWithRemap(coreModule, List.of(),
 				List.of(), hostCellHooks);
+		measured("reached", reached.module());
+		CompileProgress.stage("simplifying the functions the program reaches");
 		int @Nullable [] kept = reached.funcRemap();
 		java.util.BitSet pure = new java.util.BitSet();
 		for (int f : finished(peepholePureNonNullCalls(importShift), emitted, kept)) {
@@ -12553,16 +12574,20 @@ public final class WasmLispCompiler implements LispCompiler {
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
 		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
+		measured("simplified", shaken);
 		if (packData) {
+			CompileProgress.stage("packing the data");
 			// Last, the initial memory packed: the active data segments one passive
 			// segment of LZ77 sequences the start function writes back first
 			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
 			// At the size levels the Huffman-coded stream competes and the smaller raw
 			// module wins; the default level keeps LZ4.
 			shaken = am.ik.wasm.WasmDataPack.pack(shaken, prefersSize);
+			measured("with its data packed", shaken);
 		}
 		int @Nullable [] finalRemap = remap;
 		if (prefersSize) {
+			CompileProgress.stage("sharing repeated code");
 			// At the size level the indices by use here already, for the passes that
 			// weigh an index by its bytes.
 			am.ik.wasm.WasmIndexOrder.Reordered ordered = am.ik.wasm.WasmIndexOrder.reorder(shaken);
@@ -12585,6 +12610,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(merged.module(),
 					merged.whole()::get, finished(runOnce, finalRemap)::get);
 			shaken = outlined.module();
+			measured("with its repeated code shared", shaken);
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 			// Then the calls that box a function's last argument pass the i32, the callee
 			// boxing it (.kb/optimize-dead-code-elimination.md, "A boxed last argument,
@@ -12623,6 +12649,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(moved));
 			}
 		}
+		CompileProgress.stage("shortening the code");
 		// Every level's last step: the code behind a call that does not come back
 		// (.kb/optimize-dead-code-elimination.md, "A call that does not come back") or a
 		// transfer and the blocks no branch names, which the folds above leave, and what
@@ -12733,7 +12760,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, reached.importedFunctionCount(), finalRemap);
 		}
+		measured("optimized", shaken);
 		return shaken;
+	}
+
+	/** Tells how large the module {@link #shakeCore} works on is by now. */
+	private static void measured(String how, byte[] module) {
+		CompileProgress.detail(() -> am.ik.wasm.WasmSections.functionCount(module) + " functions in " + module.length
+				+ " bytes " + how);
 	}
 
 	// The shared bodies whose sites the program's forms count, dead ones too: with one
@@ -14247,6 +14281,29 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		return carried;
+	}
+
+	/**
+	 * The {@code (setf name)} functions a {@code defun} the program evaluates can define
+	 * and its code names, in a module that makes no symbol at run time: those whose name
+	 * is a value of the program beside {@code defun}, and whose own symbol a compiled
+	 * body or a table holds.
+	 * @param stringTable the strings of every compiled body
+	 * @param spelledLiterals the literal spellings those hold as run-time values
+	 */
+	private static List<WasmEvalRuntimeBuilder.SetfFunction> evaluatedSetfFunctions(StringTable stringTable,
+			Set<String> spelledLiterals) {
+		List<WasmEvalRuntimeBuilder.SetfFunction> evaluated = new ArrayList<>();
+		if (spelledLiterals.contains(LispNames.DEFUN)) {
+			for (String name : new java.util.TreeSet<>(spelledLiterals)) {
+				StringTable.StringEntry symbol = stringTable.find(LispMacroExpander.setfFunctionName(name));
+				if (symbol != null) {
+					evaluated.add(new WasmEvalRuntimeBuilder.SetfFunction(stringTable.offsetOrNone(name),
+							symbol.offset(), symbol.length()));
+				}
+			}
+		}
+		return evaluated;
 	}
 
 	/**
@@ -18326,8 +18383,13 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		/** The offset of a string this table holds, -1 for one it does not. */
 		int offsetOrNone(String text) {
-			StringEntry entry = this.cache.get(text);
+			StringEntry entry = find(text);
 			return entry == null ? -1 : entry.offset();
+		}
+
+		/** A string this table holds, null for one it does not. */
+		@Nullable StringEntry find(String text) {
+			return this.cache.get(text);
 		}
 
 		/**

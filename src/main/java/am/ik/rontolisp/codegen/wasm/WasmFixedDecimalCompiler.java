@@ -3,6 +3,8 @@ package am.ik.rontolisp.codegen.wasm;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispVal;
 import am.ik.wasm.Instruction;
 
@@ -35,14 +37,38 @@ final class WasmFixedDecimalCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_FIXED_DEC);
 	}
 
-	static void compileShortest(LispCons cons, WasmLispCompiler.Ctx ctx) {
+	/**
+	 * Compiles {@code %shortest-decimal}, {@code %shortest-scientific} or
+	 * {@code %shortest-general}: the runtime function over the number unboxed, the form
+	 * in the sign and the last bit of the places
+	 * ({@link WasmFixedDecimalRuntimeBuilder#buildShortest}).
+	 */
+	static void compileShortest(LispCons cons, WasmLispCompiler.Ctx ctx, String operator) {
 		List<LispVal> args = cons.toList();
 		if (args.size() != 3) {
-			throw new UnsupportedOperationException("%shortest-decimal expects 2 arguments, got " + (args.size() - 1));
+			throw new UnsupportedOperationException(operator + " expects 2 arguments, got " + (args.size() - 1));
 		}
 		WasmDeclaredDoubles.pushDouble(args.get(1), ctx);
-		WasmExprCompiler.compileExpr(args.get(2), ctx);
-		WasmEmitHelper.castI31GetS(ctx.writer);
+		int form = LispNames.SHORTEST_GENERAL.equals(operator) ? 1 : 0;
+		if (LispNames.SHORTEST_DECIMAL.equals(operator)) {
+			WasmExprCompiler.compileExpr(args.get(2), ctx);
+			WasmEmitHelper.castI31GetS(ctx.writer);
+		}
+		else if (args.get(2) instanceof LispInteger places) {
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(~((int) places.value() << 1 | form));
+		}
+		else {
+			WasmExprCompiler.compileExpr(args.get(2), ctx);
+			WasmEmitHelper.castI31GetS(ctx.writer);
+			// ~(places * 2 + form)
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(-2);
+			ctx.writer.write(Instruction.I32_MUL);
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(-1 - form);
+			ctx.writer.write(Instruction.I32_ADD);
+		}
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_SHORTEST_DEC);
 	}

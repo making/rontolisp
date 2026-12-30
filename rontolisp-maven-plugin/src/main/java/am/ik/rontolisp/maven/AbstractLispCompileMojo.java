@@ -6,14 +6,19 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import am.ik.rontolisp.cli.JvmSourceCompiler;
+import am.ik.rontolisp.cli.ProgressLines;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Parameter;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What the {@code compile} and {@code testCompile} goals share: every flag that reaches
@@ -192,8 +197,11 @@ abstract class AbstractLispCompileMojo extends AbstractMojo {
 		LispSourceSet sourceSet = new LispSourceSet(sourceDirectory.toPath(), outputDirectory().toPath(),
 				statusFile().toPath(), this.noMain && !this.servlet, this::configure);
 		LispSourceSet.Result result;
-		try {
-			result = sourceSet.compile();
+		long started = System.nanoTime();
+		try (ProgressLines progress = new ProgressLines(line -> getLog().info("  " + line),
+				getLog().isDebugEnabled() ? line -> getLog().debug("  " + line) : null)) {
+			result = sourceSet.telling(listener(progress)).compile();
+			progress.done();
 		}
 		catch (LispCompilationException ex) {
 			// The rontolisp diagnostic verbatim: it already carries file:line:column, so
@@ -216,7 +224,8 @@ abstract class AbstractLispCompileMojo extends AbstractMojo {
 			return;
 		}
 		getLog().info("Compiled " + result.classes().size() + " of " + result.sources() + " Lisp source"
-				+ (result.sources() == 1 ? "" : "s") + " to " + outputDirectory());
+				+ (result.sources() == 1 ? "" : "s") + " to " + outputDirectory() + " in "
+				+ ProgressLines.time(System.nanoTime() - started));
 		for (String className : result.classes()) {
 			getLog().debug("  " + className);
 		}
@@ -229,6 +238,65 @@ abstract class AbstractLispCompileMojo extends AbstractMojo {
 				getLog().debug("  " + source);
 			}
 		}
+	}
+
+	/** What the build says of the compile while it runs: each file, and what is in it. */
+	private LispSourceSet.Listener listener(ProgressLines progress) {
+		return new LispSourceSet.Listener() {
+
+			@Override
+			public void started(int sources, String because) {
+				getLog().info("Compiling " + sources + " " + description() + (sources == 1 ? "" : "s") + " of "
+						+ sourceDirectory());
+				getLog().info("  options: " + String.join(" ", options()));
+				getLog().debug("compiling because " + because);
+				if (AbstractLispCompileMojo.this.systemPath != null) {
+					AbstractLispCompileMojo.this.systemPath
+						.forEach(directory -> getLog().debug("system path: " + directory));
+				}
+			}
+
+			@Override
+			public void source(String source) {
+				progress.stage("compiling " + source);
+			}
+
+			@Override
+			public CompileProgress.@Nullable Listener stages() {
+				return !getLog().isDebugEnabled() ? null : new CompileProgress.Listener() {
+
+					@Override
+					public void stage(String name) {
+						progress.detail(() -> name);
+					}
+
+					@Override
+					public void detail(Supplier<String> text) {
+						progress.detail(text);
+					}
+
+				};
+			}
+
+		};
+	}
+
+	/**
+	 * The options in effect as the command line spells them, the ones left at their
+	 * default left out but for {@code --optimize}.
+	 */
+	private List<String> options() {
+		List<String> options = new ArrayList<>(List.of("--optimize=" + this.optimize));
+		WasmMojo.flag(options, this.noMain && !this.servlet, "--no-main");
+		WasmMojo.flag(options, this.servlet, "servlet=true");
+		WasmMojo.flag(options, this.simd, "--simd");
+		WasmMojo.flag(options, this.blas, "--blas");
+		WasmMojo.flag(options, this.gpu, "--gpu");
+		WasmMojo.flag(options, this.parallel, "--parallel");
+		WasmMojo.flag(options, this.dynamic, "--dynamic");
+		WasmMojo.flag(options, this.noPrune, "--no-prune");
+		WasmMojo.flag(options, this.warningsAsErrors, "--warnings-as-errors");
+		return options;
 	}
 
 	private void configure(JvmSourceCompiler compiler) {

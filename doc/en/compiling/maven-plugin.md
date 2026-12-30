@@ -130,12 +130,18 @@ public class App {
 $ mvn package
 ...
 [INFO] --- rontolisp:{{rontolisp-release}}:compile (default) @ kernels ---
-[INFO] Compiled 1 of 2 Lisp sources to .../target/classes
+[INFO] Compiling 2 Lisp sources of .../src/main/lisp
+[INFO]   options: --optimize=default --no-main
+[INFO]   compiling com/example/Kernels.lisp: 2.0 s
+[INFO] Compiled 1 of 2 Lisp sources to .../target/classes in 2.0 s
 [INFO] 1 Lisp source declare no (rontolisp:jvm-export ...) and stay Lisp
 ...
 [INFO] --- rontolisp:{{rontolisp-release}}:test (default) @ kernels ---
 [INFO] rontolisp test on the interpreter: src/test/lisp/com/example/scale-test.lisp
+[INFO]   (the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)
+...
 [INFO]   All 1 test passed.
+[INFO]   reading and running the tests: 2.9 s
 ...
 $ java -cp target/kernels-1.0.0-SNAPSHOT.jar app.App
 12.0
@@ -269,6 +275,37 @@ $ wasmtime run target/hello-java.wasm
 Hello World!
 ```
 
+A compile of a large program takes minutes, so the goal logs what it is doing: first the
+options in effect, what compiles (the JVM running Maven or the native binary, below) and how
+long the last compile of the output took, then each stage with its time, and a line every 15
+seconds while a stage lasts. A Spring Boot application's:
+
+```console
+[INFO] Compiling com.example.demo.DemoApplication to target/demo.wasm
+[INFO]   options: --component --optimize=closed --java-parameters startupImage=config
+[INFO]   compiler: rontolisp {{rontolisp-release}} (...) in this JVM, Java 25.0.5
+[INFO]   the last compile took 3 min 51 s in the JVM
+[INFO]   reading the Java source ...
+[INFO]   still reading the Java source, 15 s so far
+...
+[INFO]   reading the Java source: 48.2 s
+[INFO]   expanding macros ...
+[INFO]   expanding macros: 6.4 s
+...
+[INFO] Compiled com.example.demo.DemoApplication to target/demo.wasm: 3,066,244 bytes (1,837,345 gzipped) in 3 min 42 s
+```
+
+The debug log adds:
+
+- the source path and every setting
+- why the output is compiled again (`com/example/demo/DemoApplication.java changed`)
+- why the native binary compiles it or does not, and the binary's command line
+- what each stage found and made (`8937 classes read, 40280 methods reached, in 2 passes`)
+
+`-X` shows it among Maven's own debug lines,
+`-Dorg.slf4j.simpleLogger.log.am.ik.rontolisp.maven=debug` alone. The other goals log in the
+same form.
+
 One execution per output; two build a Preview 1 module and a component:
 
 ```xml
@@ -299,7 +336,9 @@ One execution per output; two build a Preview 1 module and a component:
   a quarter of the machine's memory), and for two compiles by the native binary (below)
   where the machine has 12 GiB of memory or more; `<concurrent>` says `true` or `false`
   whatever the memory (`-Drontolisp.concurrent=false`). Two executions of which one writes
-  a file the other writes or reads compile one after the other.
+  a file the other writes or reads compile one after the other. While two compile, the
+  stages of both are said as they run, each line under the id of its execution
+  (`[component] expanding macros: 10.5 s`).
 - Where the rontolisp native binary of the plugin's own build is there for the platform,
   it compiles each execution, a process of its own, in the place of the JVM running
   Maven: the same bytes for about half the processor time, because half the processor
@@ -373,7 +412,8 @@ the project's directory, once per backend `<backends>` names:
 
 - `interpreter` (the default, the quickest: it compiles nothing first), `jvm`, `wasm`
   (WASI Preview 1) and `component` (WASI 0.3); the last two need `wasmtime` on `PATH`.
-- `-Drontolisp.backends=interpreter,jvm,wasm,component` runs on all four.
+- `-Drontolisp.backends=interpreter,jvm,wasm,component` runs on all four. A compiled run
+  says the stages of its compile, and the size of the artifact, before the tests run.
 - A failed test fails the build with its name, for each backend. `-DskipTests`,
   `-Dmaven.test.skip=true` and `-Drontolisp.skip=true` skip the goal.
 
@@ -410,6 +450,8 @@ $ mvn test
 ...
 [INFO] --- rontolisp:{{rontolisp-release}}:test (rontolisp-test) @ shop ---
 [INFO] rontolisp test on the interpreter: 2 files of src/test/java
+[INFO]   (the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)
+[INFO]   files: shop/CartTest.java, shop/PriceTest.java
 [INFO] Running shop.CartTest
 [INFO] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CartTest
 ...

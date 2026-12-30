@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
+import am.ik.rontolisp.cli.ProgressLines;
 import am.ik.rontolisp.java.JavaFastClassFiles;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.model.Plugin;
@@ -117,12 +118,16 @@ public class ProcessAotMojo extends AbstractMojo {
 		Path sources = path(this.generatedSources);
 		Path resources = path(this.generatedResources);
 		Path classes = path(this.classesDirectory);
-		try {
+		long started = System.nanoTime();
+		getLog().info("Running Spring's AOT engine on " + this.mainClass);
+		try (ProgressLines progress = new ProgressLines(line -> getLog().info("  " + line), null)) {
+			progress.stage("generating the bean definitions");
 			String initializer = generate(driver(work), classPath, work.resolve("staging"));
 			boolean changed = sync(work.resolve("staging").resolve("sources"), sources);
 			sync(work.resolve("staging").resolve("resources"), resources);
 			sync(work.resolve("staging").resolve("classes"), path(this.generatedClasses));
 			if (changed || !compiled(sources, classes)) {
+				progress.stage("compiling the generated sources with javac");
 				// the sources name the classes the engine wrote (CGLIB's of a proxied
 				// configuration), which join the classes directory after them
 				List<String> compileClassPath = new ArrayList<>(List.of(path(this.generatedClasses).toString()));
@@ -131,7 +136,13 @@ public class ProcessAotMojo extends AbstractMojo {
 						project.getProperties().getProperty("maven.compiler.release"));
 			}
 			copy(path(this.generatedClasses), classes);
-			getLog().info("Spring's AOT engine generated " + initializer + " in " + sources);
+			progress.done();
+			List<Path> generated = files(sources);
+			getLog().info("Spring's AOT engine generated " + initializer + " in " + sources + ": " + generated.size()
+					+ " sources, " + files(resources).size() + " resources and "
+					+ files(path(this.generatedClasses)).size() + " classes in "
+					+ ProgressLines.time(System.nanoTime() - started));
+			generated.forEach(source -> getLog().debug("  " + sources.relativize(source)));
 		}
 		catch (IOException ex) {
 			throw new MojoExecutionException("Spring's AOT processing failed: " + ex.getMessage(), ex);
@@ -223,12 +234,21 @@ public class ProcessAotMojo extends AbstractMojo {
 				String.join(File.pathSeparator, classPath), driver.toString(), main,
 				staging.resolve("sources").toString(), staging.resolve("resources").toString(),
 				staging.resolve("classes").toString(), project.getGroupId(), project.getArtifactId());
+		getLog().debug("running " + String.join(" ", command));
 		Process process = new ProcessBuilder(command).redirectErrorStream(true)
 			.redirectInput(ProcessBuilder.Redirect.from(new File(isWindows() ? "NUL" : "/dev/null")))
 			.start();
-		List<String> output;
+		// a line is said as it is printed, but for the last so far: the last of all is
+		// the
+		// initializer's name, or part of what a failure says
+		List<String> output = new ArrayList<>();
 		try (var lines = process.inputReader(StandardCharsets.UTF_8)) {
-			output = lines.lines().toList();
+			for (String line; (line = lines.readLine()) != null;) {
+				if (!output.isEmpty()) {
+					getLog().info(output.get(output.size() - 1));
+				}
+				output.add(line);
+			}
 		}
 		int status;
 		try {
@@ -243,7 +263,6 @@ public class ProcessAotMojo extends AbstractMojo {
 			throw new MojoFailureException(
 					"Spring's AOT engine failed on " + main + " (exit " + status + "):\n" + String.join("\n", output));
 		}
-		output.subList(0, output.size() - 1).forEach(getLog()::info);
 		return output.get(output.size() - 1);
 	}
 

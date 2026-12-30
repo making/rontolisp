@@ -16104,10 +16104,16 @@ cases:
               for (double d : new double[] {-0.0, 2.5, 1.005, -1234567.895, 1e21, 1e-7, Double.NaN, Double.NEGATIVE_INFINITY}) {
                   same(String.format(doubles, d, d, d, d, d, d, d, d, d), doubles, d, d, d, d, d, d, d, d, d);
               }
+              final String exponents = "%e|%.0e|%12.3E|%-12.2e|%012.1e|%+e|% .1E|%(.2e|%#.0e|%g|%.0g|%12.3G|%-12.2g|%012.4g|%,.9g|%+g|%(.3g|%+.2f|% 9.1f|%(,014.2f|%#.0f";
+              for (double d : new double[] {-0.0, 9.995, -1234567.895, 0.00009999995, 9.5e99, Double.MIN_VALUE, Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY}) {
+                  same(String.format(exponents, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d), exponents, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d);
+              }
               final String wholes = "%d|%9d|%-9d|%09d|%,d|%x|%X|%012x|%4x";
+              final String signs = "%+d|% d|%(d|%(09d|%+,d|%o|%#o|%#x|%#X|%#022x|%-#8o|%024o|%h|%H";
               for (long l : new long[] {0, -42, 1234567, Long.MIN_VALUE}) {
                   int i = (int) l;
                   same(String.format(wholes, l, l, i, i, l, l, i, i, i), wholes, l, l, i, i, l, l, i, i, i);
+                  same(String.format(signs, l, i, l, i, l, l, i, l, i, l, i, l, i, l), signs, l, i, l, i, l, l, i, l, i, l, i, l, i, l);
               }
               byte b = -1;
               short s = -2;
@@ -16115,12 +16121,21 @@ cases:
               char c = 'x';
               final String others = "%d %x %d %x %.9f %s %c%3C|%-3c|%b %6B %s %S %5s|%-5s|%S%5%|%-3%|%%%n";
               same(String.format(others, b, b, s, s, f, f, c, c, c, yes, !yes, c, yes, "ab", "cd", "ef"), others, b, b, s, s, f, f, c, c, c, yes, !yes, c, yes, "ab", "cd", "ef");
+              final String cuts = "%.3s|%6.1S|%.0s|%.9s|%.2s|%.2b|%-7.3B|%b|%b|%b|%b|%o %h|%#o %h|%h %h|%h %H|%.2h|%10h|%-10H|%h|%h|%.1h";
+              same(String.format(cuts, "abcdef", "xyz", "gone", List.of(1), 12345, yes, !yes, "text", s, List.of(), noText, b, b, s, s, f, 2.5, c, c, "hello", new Keyed(20), new Keyed(9), yes, noBoolean, noText), cuts, "abcdef", "xyz", "gone", List.of(1), 12345, yes, !yes, "text", s, List.of(), noText, b, b, s, s, f, 2.5, c, c, "hello", new Keyed(20), new Keyed(9), yes, noBoolean, noText);
+              Object known = noText == null ? (Object) Boolean.FALSE : noText;
+              final String unknown = "%s %b %h|%b|%5b|%.1b|%h";
+              same(String.format(unknown, known, known, known, null, noText, 'c', null), unknown, known, known, known, null, noText, 'c', null);
               Long big = 1L << 33;
               Byte small = -3;
               Character q = 'q';
               Float half = 0.5f;
               final String boxes = "%d %,d %x %.2f %c %B|%d %5d %-5X|%.2f %.4f %6.1f %f|%c %C %b %s %S [%6s]";
               same(String.format(boxes, big, big, small, half, q, Boolean.FALSE, none, none, none, noDouble, noDouble, noDouble, noDouble, noChar, noChar, noBoolean, noText, none, noText), boxes, big, big, small, half, q, Boolean.FALSE, none, none, none, noDouble, noDouble, noDouble, noDouble, noChar, noChar, noBoolean, noText, none, noText);
+              final String more = "%+d %(d %o %e %g %h %H %.1s|%+5d %-6o %05d|%.2e %10.1E %.3g %05.0f|%h %h %h %h %h %h";
+              same(String.format(more, big, big, small, half, half, big, q, q, none, none, none, noDouble, noDouble, noDouble, noDouble, none, noDouble, noChar, small, half, Boolean.TRUE), more, big, big, small, half, half, big, q, q, none, none, none, noDouble, noDouble, noDouble, noDouble, none, noDouble, noChar, small, half, Boolean.TRUE);
+              // an argument no conversion writes is evaluated all the same
+              System.out.printf("%b %.1b%n", next("eight "), next("nine "));
               // the arguments are evaluated in order, ahead of the first text written
               int i = 5;
               System.out.printf("a %d b %d c%n", next("one "), next("two "));
@@ -16181,21 +16196,38 @@ cases:
       0|0.0|0.00|    0.000|0.000    |00000.000|0.00|         0.0|0.000000
       NaN|NaN|NaN|      NaN|NaN      |      NaN|NaN|         NaN|NaN
       -Infinity|-Infinity|-Infinity|-Infinity|-Infinity|-Infinity|-Infinity|   -Infinity|-Infinity
+      -0.000000e+00|-0e+00|  -0.000E+00|-0.00e+00   |-00000.0e+00|-0.000000e+00|-0.0E+00|(0.00e+00)|-0.e+00|-0.00000|-0|       -0.00|-0.0        |-0000000.000|-0.00000000|-0.00000|(0.00)|-0.00|     -0.0|(000000000.00)|-0.
+      9.995000e+00|1e+01|   9.995E+00|1.00e+01    |000001.0e+01|+9.995000e+00| 1.0E+01|1.00e+01|1.e+01|9.99500|1e+01|        10.0|10          |00000009.995|9.99500000|+9.99500|10.0|+10.00|     10.0|00000000010.00|10.
+      -1.234568e+06|-1e+06|  -1.235E+06|-1.23e+06   |-00001.2e+06|-1.234568e+06|-1.2E+06|(1.23e+06)|-1.e+06|-1.23457e+06|-1e+06|   -1.23E+06|-1.2e+06    |-001.235e+06|-1,234,567.90|-1.23457e+06|(1.23e+06)|-1234567.90|-1234567.9|(1,234,567.90)|-1234568.
+      9.999995e-05|1e-04|   1.000E-04|1.00e-04    |000001.0e-04|+9.999995e-05| 1.0E-04|1.00e-04|1.e-04|0.000100000|0.0001|    0.000100|0.00010     |0000.0001000|9.99999500e-05|+0.000100000|0.000100|+0.00|      0.0|00000000000.00|0.
+      9.500000e+99|1e+100|   9.500E+99|9.50e+99    |000009.5e+99|+9.500000e+99| 9.5E+99|9.50e+99|1.e+100|9.50000e+99|1e+100|    9.50E+99|9.5e+99     |0009.500e+99|9.50000000e+99|+9.50000e+99|9.50e+99|+9500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.00| 9500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.0|9,500,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000.00|9500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.
+      4.900000e-324|5e-324|  4.900E-324|4.90e-324   |00004.9e-324|+4.900000e-324| 4.9E-324|4.90e-324|5.e-324|4.90000e-324|5e-324|   4.90E-324|4.9e-324    |004.900e-324|4.90000000e-324|+4.90000e-324|4.90e-324|+0.00|      0.0|00000000000.00|0.
+      NaN|NaN|         NAN|NaN         |         NaN|NaN|NAN|NaN|NaN|NaN|NaN|         NAN|NaN         |         NaN|NaN|NaN|NaN|NaN|      NaN|           NaN|NaN
+      -Infinity|-Infinity|   -INFINITY|-Infinity   |   -Infinity|-Infinity|-INFINITY|(Infinity)|-Infinity|-Infinity|-Infinity|   -INFINITY|-Infinity   |   -Infinity|-Infinity|-Infinity|(Infinity)|-Infinity|-Infinity|    (Infinity)|-Infinity
+      Infinity|Infinity|    INFINITY|Infinity    |    Infinity|+Infinity| INFINITY|Infinity|Infinity|Infinity|Infinity|    INFINITY|Infinity    |    Infinity|Infinity|+Infinity|Infinity|+Infinity| Infinity|      Infinity|Infinity
       0|        0|0        |000000000|0|0|0|000000000000|   0
+      +0| 0|0|000000000|+0|0|00|0x0|0X0|0x00000000000000000000|00      |000000000000000000000000|0|0
       -42|      -42|-42      |-00000042|-42|ffffffffffffffd6|FFFFFFD6|0000ffffffd6|ffffffd6
+      -42|-42|(42)|(0000042)|-42|1777777777777777777726|037777777726|0xffffffffffffffd6|0XFFFFFFD6|0x0000ffffffffffffffd6|037777777726|001777777777777777777726|ffffffd6|29
       1234567|  1234567|1234567  |001234567|1,234,567|12d687|12D687|00000012d687|12d687
+      +1234567| 1234567|1234567|001234567|+1,234,567|4553207|04553207|0x12d687|0X12D687|0x0000000000000012d687|04553207|000000000000000004553207|12d687|12D687
       -9223372036854775808|-9223372036854775808|0        |000000000|-9,223,372,036,854,775,808|8000000000000000|0|000000000000|   0
+      -9223372036854775808| 0|(9223372036854775808)|000000000|-9,223,372,036,854,775,808|1000000000000000000000|00|0x8000000000000000|0X0|0x00008000000000000000|00      |001000000000000000000000|0|80000000
       -1 ff -2 fffe 1.100000024 1.1 x  X|x  |true  FALSE x TRUE    ab|cd   |EF    %|%  |%
 
+      abc|     X||[1]|12|tr|FAL    |true|true|true|false|377 ffffffff|0177776 fffffffe|3f8ccccd 40040000|78 78|5e|       141|91        |4cf|null|n
+      false false 4d5|false|false|t|null
       8589934592 8,589,934,592 fd 0.50 q FALSE|null  null NULL |nu null      n null|null NULL false null NULL [  null]
-      one two a 1 b 2 c
-      three four 4 3 3
-      five six 5 of two
+      +8589934592 8589934592 375 5.000000e-01 0.500000 2 71 q| null null    null|nu          N nul      |null null null fffffffd 3f000000 4cf
+      eight nine true t
+      one two a 3 b 4 c
+      three four 6 5 5
+      five six 7 of two
       5 5 6
 
       (x)(y)x and ytrueplain
       false false false false false
-      told (p)p then 7
+      told (p)p then 9
       seven / by zero
       (00000005)|(002.50)|(0001,234.6)|0000000005|(1,234,567)|(5.000e-01)|    (42)|(42)    |
   # The members of the boxes and of Math; a failed parse and an exact operation that
@@ -16225,7 +16257,7 @@ cases:
               constructed();
               System.out.println(Integer.toBinaryString(10) + " " + Integer.toHexString(-1) + " " + Integer.toOctalString(8) + " " + Integer.toString(255, 16) + " " + Integer.toString(-255, 2) + " " + Integer.parseInt("ff", 16) + " " + Integer.parseInt("+12") + " " + Integer.valueOf("12") + " " + Long.parseLong("-9000000000") + " " + Long.toBinaryString(5L) + " " + Long.toHexString(-1L) + " " + Integer.bitCount(255) + " " + Long.bitCount(-1L) + " " + Integer.signum(-9) + " " + Integer.compare(1, 2) + " " + Integer.sum(1, 2) + Integer.max(1, 2) + Integer.min(1, 2) + " " + Long.MAX_VALUE + " " + Integer.MIN_VALUE);
               System.out.println(Double.parseDouble("3.25e2") + " " + Double.parseDouble("0.1") + " " + Double.parseDouble(" -1.5 ") + " " + Double.parseDouble("1e-320") + " " + Double.parseDouble("1.7976931348623157e308") + " " + Double.parseDouble("123456789012345678901234567890") + " " + Double.valueOf("1.5") + " " + Double.MAX_VALUE + " " + Double.MIN_VALUE + " " + Double.POSITIVE_INFINITY + " " + Double.NEGATIVE_INFINITY + " " + Double.NaN + " " + Double.isNaN(0.0 / 0.0) + " " + Double.isInfinite(1 / 0.0) + " " + Double.isFinite(1.5) + " " + Double.compare(0.0, -0.0) + " " + Double.toString(1e21) + " " + Double.sum(1.5, 2) + " " + Double.max(-0.0, 0.0) + " " + Double.min(-0.0, 0.0) + " " + Double.parseDouble("0x1.8p1") + " " + Double.parseDouble("-0X.4P-2") + " " + Float.parseFloat("0x1.fffffep127f") + " " + Double.parseDouble("0x1p-1074d") + " " + Double.parseDouble("0".repeat(400) + "1") + " " + Float.parseFloat("0." + "0".repeat(450) + "1e450"));
-              System.out.println(Double.doubleToLongBits(1.0) + " " + Double.doubleToLongBits(-0.0) + " " + Double.doubleToLongBits(5e-324) + " " + Double.doubleToLongBits(-2.5) + " " + Double.doubleToLongBits(1e308) + " " + Double.valueOf(2.5).hashCode() + " " + Double.hashCode(0.1) + " " + Double.valueOf(0.0).equals(-0.0) + " " + Double.valueOf(Double.NaN).equals(Double.NaN) + " " + new SourceListsPoint(1, "a").hashCode());
+              System.out.println(Double.doubleToLongBits(1.0) + " " + Double.doubleToLongBits(-0.0) + " " + Double.doubleToLongBits(5e-324) + " " + Double.doubleToLongBits(-2.5) + " " + Double.doubleToLongBits(1e308) + " " + Double.doubleToLongBits(-1 / 0.0) + " " + Double.doubleToLongBits(-(0.0 / 0.0)) + " " + Double.doubleToLongBits(-2.2250738585072011e-308) + " " + Float.floatToIntBits(-0.0f) + " " + Float.floatToIntBits(-3.4028235e38f) + " " + Float.floatToIntBits(1e-45f) + " " + Float.floatToIntBits(0.0f / 0.0f) + " " + Long.hashCode(-4294967297L) + " " + Long.hashCode(Long.MIN_VALUE + 7) + " " + Double.valueOf(2.5).hashCode() + " " + Double.hashCode(0.1) + " " + Double.valueOf(0.0).equals(-0.0) + " " + Double.valueOf(Double.NaN).equals(Double.NaN) + " " + new SourceListsPoint(1, "a").hashCode());
               System.out.println(Boolean.parseBoolean("TRUE") + " " + Boolean.parseBoolean("yes") + " " + Boolean.TRUE + " " + Boolean.valueOf("true").compareTo(false) + " " + Boolean.logicalXor(true, false) + " " + Boolean.toString(false) + " " + Character.isDigit('7') + " " + Character.isLetter('x') + " " + Character.isLetterOrDigit('_') + " " + Character.isWhitespace(' ') + " " + Character.isUpperCase('Q') + " " + Character.isLowerCase('Q') + " " + Character.toUpperCase('q') + Character.toLowerCase('Q') + " " + Character.getNumericValue('9') + " " + Character.digit('f', 16) + " " + (int) Character.forDigit(11, 16) + " " + Character.valueOf('x').compareTo('y') + " " + Character.toString('c') + " " + (int) Character.MAX_VALUE);
               Number n = 42;
               Number m = 2.5;
@@ -16343,7 +16375,7 @@ cases:
       For input string: "x1"; For input string: ""; For input string: "x"; Value out of range. Value:"70000" Radix:10; Value out of range. Value:"200" Radix:10; For input string: "f"; 
       1010 ffffffff 10 ff -11111111 255 12 12 -9000000000 101 ffffffffffffffff 8 64 -1 -1 321 9223372036854775807 -2147483648
       325.0 0.1 -1.5 1.0E-320 1.7976931348623157E308 1.2345678901234568E29 1.5 1.7976931348623157E308 4.9E-324 Infinity -Infinity NaN true true true 1 1.0E21 3.5 0.0 -0.0 3.0 -0.0625 3.4028235E38 4.9E-324 1.0 0.1
-      4607182418800017408 -9223372036854775808 1 -4610560118520545280 9214871658872686752 1074003968 -1507852285 false true 128
+      4607182418800017408 -9223372036854775808 1 -4610560118520545280 9214871658872686752 -4503599627370496 9221120237041090560 -9218868437227405313 -2147483648 -8388609 1 2143289344 1 -2147483641 1074003968 -1507852285 false true 128
       true false true 1 true false true true false true true false Qq 9 15 98 -1 c 65535
       42 2 7.0 42.0 2 true false true 5 7.0 7 7 -1
       3 -2 0 -2.0 2.0 2.0 1024.0 NaN 1.4142135623730951 NaN 2 -4 5.0 2.5 7 2 1.5 -1.0 3.0 1.0 1.0 3.0 NaN 0.0 1.0 0.7853981633974483 180.0 3.141592653589793 true
@@ -20078,6 +20110,10 @@ standalone:
               String imageKey = "org.graalvm.nativeimage." + (args.length >= 0 ? "imagecode" : "none");
               System.setProperty(imageKey, "agent");
               System.out.println("image computed " + LateCode.code);
+              // a control the program computes, and no format of it given an argument
+              for (String control : new String[] { "a%nb", "%%|%5%|%-5%|" + key, key + "%q%", "%", "%5n", "%-%", "%s %q", "%n%05d %s", "%1$<s", "%TY", "%99999999999d", "%0$d" }) {
+                  System.out.println(refused(() -> System.out.print(String.format(control))));
+              }
           }
       }
     stdout: |
@@ -20096,6 +20132,19 @@ standalone:
       number null d ClassCastException
       computed TRUE true set
       image computed agent
+      a
+      btaken
+      %|    %|%    |two wordstaken
+      UnknownFormatConversionException Conversion = 'q'
+      UnknownFormatConversionException Conversion = '%'
+      IllegalFormatWidthException 5
+      MissingFormatWidthException %-%
+      UnknownFormatConversionException Conversion = 'q'
+      MissingFormatArgumentException Format specifier '%05d'
+      MissingFormatArgumentException Format specifier '%<s'
+      MissingFormatArgumentException Format specifier '%TY'
+      IllegalFormatWidthException -2147483648
+      IllegalFormatArgumentIndexException Illegal format argument index = 0
   # An EnumSet or an EnumMap whose enum its call names -- by a reference, a call, a
   # creation, a class under the map -- takes that enum's constants from its class object,
   # in a program that never reaches getEnumConstants, so no other enum's class object
@@ -30310,6 +30359,7 @@ standalone:
       import java.io.InputStreamReader;
       import java.io.OutputStreamWriter;
       import java.io.PrintWriter;
+      import java.util.IllegalFormatException;
 
       public class ReadsInput {
           public static void main(String[] args) throws IOException {
@@ -30340,6 +30390,15 @@ standalone:
               PrintWriter out = new PrintWriter(new BufferedWriter(new OutputStreamWriter(System.out)));
               out.printf("%d lines%n", n);
               out.flush();
+              // a control the program computes, its formats given a text and boxes alone
+              for (String control : new String[] { "%s %s %s %s %s %s", "%4$h %h %h %h %h %6$h", "%b%2$6S%c%3$C%5$b%6$b", "%o %5$x %5$,d%4$c", "%1$#o %6$d %6$f %6$tY", "%2$d", "%3$f", "%4$e", "%1$tY", "%2$tB", "%4$a", "%5$g", "%5$(x", "%#s" }) {
+                  try {
+                      System.out.println(String.format(control, n, "text", 'c', true, -5_000_000_000L, null));
+                  }
+                  catch (IllegalFormatException e) {
+                      System.out.println(e.getMessage());
+                  }
+              }
           }
       }
     stdin: "h\u00e9\n2\n1 2 3\n4 5\ncrlf\r\nold\rmac\nxy z\nh\u00e9llo \u20ac\n\nlast line without end"
@@ -30353,6 +30412,20 @@ standalone:
       -1 -1
       at the end: null
       2 lines
+      2 text c true -5000000000 null
+      4cf 2 36452d 63 4cf null
+      c != java.lang.String
+      c != java.lang.Boolean
+      02 null null null
+      d != java.lang.String
+      f != java.lang.Character
+      e != java.lang.Boolean
+      Y != java.lang.Integer
+      B != java.lang.String
+      a != java.lang.Boolean
+      g != java.lang.Long
+      Conversion = x, Flags = (
+      Conversion = s, Flags = #
   # A Scanner over System.in reads what a program of a contest reads -- a count, the
   # numbers, the rest of a line, words, a line ending in \r\n, the last line with no end --
   # and closing it closes System.in, whose next read is refused, as a JDK's is.

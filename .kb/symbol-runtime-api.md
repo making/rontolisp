@@ -809,10 +809,9 @@ the internal name. **Rule: an operator an answer calls is a function, has a row 
 `typep`; one with a row is in `PackageRegistry.CL_INTERNALS`**, which `EvalMacroRows.operators()`, what a program
 evaluating a form it reads carries, leaves out (`%text-control` was not there, 2026-12-30).
 - `(eval (macroexpand-1 'FORM))`, 2026-12-30, JVM and wasm against the interpreter, 354 forms **each in a program of
-  its own** (one form's data selects what another lacks): 91 differed, 8 left -- `pprint-logical-block`, a
+  its own** (one form's data selects what another lacks): 91 differed, 7 left -- `pprint-logical-block`, a
   `deftype` and `(setf file-position)`, `(setf stream-external-format)` as when evaluated as written, two
-  texts, on wasm `(defun (setf name) ..)` (`.todo/r01`). An `aref` through `apply` and a quoted `symbol-function` had
-  stored nothing without a signal.
+  texts. An `aref` through `apply` and a quoted `symbol-function` had stored nothing without a signal.
 - **The multiple-value macros answer CL's `multiple-value-call`, never a read of `%mv-spill`**
   (`expandMultipleValuesForWalker`): that global is not the channel `_eval` reads, so an evaluated expansion had one
   value, without a signal. `foldMultipleValueCall` makes the native form of the call again, so a walker's program keeps

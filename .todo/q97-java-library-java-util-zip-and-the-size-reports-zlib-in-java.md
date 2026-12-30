@@ -26,3 +26,6 @@ measure another program.
    .transferTo(System.out)`, run by a JDK to the same bytes, its four rows in `size-report/measure.sh` (check `filter`)
    and `size-report/notes/wasm-flags.md`, which says today that it is missing.
 4. Bring the row to the Lisp one's size or below: the module should hold the decoder, two streams and no report.
+
+The two streams are designed from their public pages, the RFCs and probes alone: a rule a probe shows is stated as the
+answers it gives, and every behaviour names its page, RFC section or probe.

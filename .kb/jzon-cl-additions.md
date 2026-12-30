@@ -32,7 +32,8 @@ name on the compilers.
   `--native`'s `objc:data` of a packed float array needs the single's bits). A double's bits are
   UNSIGNED: the wasm lowering reinterprets to a signed i64 (`%ieee754-double-bits-signed`, a
   backend-internal name) and adds 2^64 to a negative one, and `-from-bits` subtracts it back
-  (`%ieee754-double-from-signed-bits`). Pins `JvmLispCompilerTest#compileAndRunIeee754Bits` and its
+  (`%ieee754-double-from-signed-bits`). `(%mask-signed-field 64 (%ieee754-double-bits x))`, what
+  Java reads (`%java-double-bits`), is the reinterpretation alone. Pins `JvmLispCompilerTest#compileAndRunIeee754Bits` and its
   `WasmLispCompilerIntegrationTest` twin, one expectation. `--no-gc` still signals.
 - Fill-pointered/adjustable strings on the compilers = general array marked "character
   vector" (JVM length-4 header + `_strv`; WASM meta-offset-1 marker + `_charvec_to_str`).

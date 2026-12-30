@@ -59,6 +59,15 @@ public final class Java {
 		default void full(String text, int omittedStatements) {
 		}
 
+		/**
+		 * How much the lowering read and made, told once it has ended.
+		 * @param classes how many classes were read, the program's and its libraries'
+		 * @param methods how many of their methods the program reaches
+		 * @param passes how many times those were gone over
+		 */
+		default void lowered(int classes, int methods, int passes) {
+		}
+
 	}
 
 	/**

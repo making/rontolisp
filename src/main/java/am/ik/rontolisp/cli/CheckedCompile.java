@@ -3,6 +3,7 @@ package am.ik.rontolisp.cli;
 import java.util.Objects;
 import java.util.function.Supplier;
 
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +35,7 @@ final class CheckedCompile {
 		ForkedCompile<Attempt<Object>> check = ForkedCompile.start("rontolisp-compile-whole", stackBytes,
 				() -> Attempt.of(whole));
 		Attempt<T> made = Attempt.of(shipped);
+		CompileProgress.stage("checking the definitions nothing uses");
 		Attempt<Object> checked = check.join();
 		if (checked.thrown() instanceof RuntimeException failure) {
 			check.adoptFailure(failure);

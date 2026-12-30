@@ -299,30 +299,83 @@ final class WasmFixedDecimalRuntimeBuilder {
 		return body.toByteArray();
 	}
 
-	// The parameter and the locals of _shortest_dec: one f64, one i64, four i32.
-	private static final int S_X = 0, S_Y = 2, S_M = 3, S_Z = 4, S_K = 5, S_END = 6, S_POS = 7;
+	// The parameter and the first locals of _shortest_dec: one f64, one i64.
+	private static final int S_X = 0, S_Y = 2, S_M = 3;
 
 	/** More characters than the integer digits, the sign and the point of any double. */
 	private static final int SHORTEST_ROOM = 400;
 
 	/**
-	 * Builds the {@code _shortest_dec} body, the {@code %shortest-decimal} primitive: the
-	 * steps of {@link FixedDecimal#shortest} over the digits {@code _f64_dec} gives,
-	 * written from the last character to the first. The names of what has no digits are
-	 * constants of the body, so no other module's data moves by them.
+	 * Builds the {@code _shortest_dec} body: the {@code %shortest-decimal},
+	 * {@code %shortest-scientific} and {@code %shortest-general} primitives, those of
+	 * them a program names. The steps are {@link FixedDecimal#shortest}'s over the digits
+	 * {@code _f64_dec} gives, written from the last character to the first; an exponent's
+	 * form counts the digits to find where they are rounded, once more where the rounding
+	 * carries. The names of what has no digits are constants of the body, so no other
+	 * module's data moves by them.
+	 * @param fixed whether the body writes {@code %shortest-decimal}, whose second
+	 * argument is the places
+	 * @param scientific whether it writes {@code %shortest-scientific}, whose second
+	 * argument is {@code ~(places * 2)}
+	 * @param general whether it writes {@code %shortest-general}, whose second argument
+	 * is {@code ~(places * 2 + 1)}
 	 * @return the function body (signature {@code (f64, i32) -> eqref})
 	 */
-	static byte[] buildShortest() {
+	static byte[] buildShortest(boolean fixed, boolean scientific, boolean general) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
+		boolean exponents = scientific || general;
+		// the digits left while they are counted, then the i32: the zeros behind the
+		// digits, a count of characters, the closing quote's place and the next one's
+		int slot = S_M + 1;
+		int rest = exponents ? slot++ : -1;
+		int z = slot++, k = slot++, end = slot++, pos = slot++;
+		// the exponent of the last digit and of the first, its sign, -1 where the form is
+		// not the fixed one, 1 where the exponent is written whatever it is
+		int unit = exponents ? slot++ : -1, e = exponents ? slot++ : -1, sign = exponents ? slot++ : -1;
+		int moved = exponents && fixed ? slot++ : -1, always = scientific && general ? slot++ : -1;
 		w.write(3); // three local groups
 		w.write(1);
 		w.write(Type.F64);
-		w.write(1);
+		w.write(z - S_M);
 		w.write(Type.I64);
-		w.write(4);
+		w.write(slot - z);
 		w.write(Type.I32);
 
+		if (exponents) {
+			if (fixed) {
+				get(w, P_PLACES);
+				i32(w, 31);
+				w.write(Instruction.I32_SHR_S);
+				set(w, moved);
+			}
+			if (always >= 0) {
+				get(w, P_PLACES);
+				if (fixed) {
+					get(w, moved);
+					w.write(Instruction.I32_AND);
+				}
+				i32(w, 1);
+				w.write(Instruction.I32_AND);
+				set(w, always);
+			}
+			// places = the form's bit taken off
+			get(w, P_PLACES);
+			if (fixed) {
+				get(w, moved);
+				w.write(Instruction.I32_XOR);
+				i32(w, 0);
+				get(w, moved);
+				w.write(Instruction.I32_SUB);
+			}
+			else {
+				i32(w, -1);
+				w.write(Instruction.I32_XOR);
+				i32(w, 1);
+			}
+			w.write(Instruction.I32_SHR_U);
+			set(w, P_PLACES);
+		}
 		// y = x - x: a zero, or a NaN where x has no digits
 		get(w, S_X);
 		get(w, S_X);
@@ -336,15 +389,15 @@ final class WasmFixedDecimalRuntimeBuilder {
 		// subtracted below zero: a constant no string's address can be
 		i32(w, -SHORTEST_ROOM);
 		w.write(Instruction.I32_SUB);
-		set(w, S_END);
-		get(w, S_END);
-		set(w, S_POS);
+		set(w, end);
+		get(w, end);
+		set(w, pos);
 		WasmEmitHelper.emitGrowHeapTo(w, () -> {
-			get(w, S_END);
+			get(w, end);
 			i32(w, Long.BYTES);
 			w.write(Instruction.I32_ADD);
 		});
-		get(w, S_END);
+		get(w, end);
 		i32(w, '"');
 		w.write(Instruction.I32_STORE8, 0x00, 0x00);
 		get(w, S_Y);
@@ -352,57 +405,171 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.write(Instruction.F64_NE);
 		w.write(Instruction.IF, 0x40);
 		// "NaN" and the quote behind it, or "Infinity" in front of the one there is
-		get(w, S_POS);
+		get(w, pos);
 		i32(w, "NaN".length());
 		i32(w, "Infinity".length());
 		notANumber(w);
 		w.write(Instruction.SELECT);
 		w.write(Instruction.I32_SUB);
-		set(w, S_POS);
-		get(w, S_POS);
+		set(w, pos);
+		get(w, pos);
 		i64(w, WasmSchubfachRuntimeBuilder.characters("NaN\""));
 		i64(w, WasmSchubfachRuntimeBuilder.characters("Infinity"));
 		notANumber(w);
 		w.write(Instruction.SELECT);
 		w.write(Instruction.I64_STORE, 0x00, 0x00);
 		w.write(Instruction.ELSE);
-		// (m, z) = _f64_dec(x); z += places
 		get(w, S_X);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_F64_DEC);
-		get(w, P_PLACES);
-		w.write(Instruction.I32_ADD);
-		set(w, S_Z);
-		set(w, S_M);
-		// The digits past the places go one by one, a half added in front of the last:
-		// while (z < 0) { m = (m + (z == -1 ? 5 : 0)) / 10; z++ }
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		get(w, S_Z);
-		i32(w, 0);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.BR_IF, 1);
-		get(w, S_M);
-		i64(w, 5);
-		i64(w, 0);
-		get(w, S_Z);
-		i32(w, -1);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.SELECT);
-		w.write(Instruction.I64_ADD);
-		i64(w, 10);
-		w.write(Instruction.I64_DIV_U);
-		set(w, S_M);
-		bump(w, S_Z, 1);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
+		if (exponents) {
+			// (m, unit) = _f64_dec(x)
+			set(w, unit);
+			set(w, S_M);
+			w.write(Instruction.LOOP, 0x40);
+			// e = the exponent of the first digit
+			get(w, unit);
+			i32(w, 1);
+			w.write(Instruction.I32_SUB);
+			set(w, e);
+			get(w, S_M);
+			set(w, rest);
+			w.write(Instruction.LOOP, 0x40);
+			bump(w, e, 1);
+			get(w, rest);
+			i64(w, 10);
+			w.write(Instruction.I64_DIV_U);
+			set(w, rest);
+			get(w, rest);
+			i64(w, 0);
+			w.write(Instruction.I64_NE);
+			w.write(Instruction.BR_IF, 0);
+			w.write(Instruction.END);
+			if (fixed) {
+				get(w, e);
+				get(w, moved);
+				w.write(Instruction.I32_AND);
+				set(w, e);
+			}
+			// z = unit + places - e; where digits are left past the places, one goes, a
+			// half added in front of the last, and the rest are counted again
+			get(w, unit);
+			get(w, P_PLACES);
+			w.write(Instruction.I32_ADD);
+			get(w, e);
+			w.write(Instruction.I32_SUB);
+			set(w, z);
+			get(w, z);
+			i32(w, 0);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.IF, 0x40);
+			dropDigit(w, z);
+			bump(w, unit, 1);
+			w.write(Instruction.BR, 1);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+			// the exponent is written under %e, and under %g where it is below -4 or past
+			// the places; else the point moves there
+			if (always >= 0) {
+				get(w, always);
+			}
+			if (general) {
+				get(w, e);
+				i32(w, 4);
+				w.write(Instruction.I32_ADD);
+				get(w, P_PLACES);
+				i32(w, 4);
+				w.write(Instruction.I32_ADD);
+				w.write(Instruction.I32_GT_U);
+			}
+			if (always >= 0) {
+				w.write(Instruction.I32_OR);
+			}
+			if (scientific && fixed && !general) {
+				get(w, moved);
+			}
+			if (general || fixed) {
+				w.write(Instruction.IF, 0x40);
+			}
+			// sign = e >> 31; e = |e|
+			get(w, e);
+			i32(w, 31);
+			w.write(Instruction.I32_SHR_S);
+			set(w, sign);
+			get(w, e);
+			get(w, sign);
+			w.write(Instruction.I32_XOR);
+			get(w, sign);
+			w.write(Instruction.I32_SUB);
+			set(w, e);
+			// do { put('0' + e % 10) } while ((e /= 10) != 0 || fewer than two are there)
+			w.write(Instruction.LOOP, 0x40);
+			put(w, pos, () -> {
+				get(w, e);
+				i32(w, 10);
+				w.write(Instruction.I32_REM_U);
+				i32(w, '0');
+				w.write(Instruction.I32_ADD);
+			});
+			get(w, e);
+			i32(w, 10);
+			w.write(Instruction.I32_DIV_U);
+			set(w, e);
+			get(w, e);
+			get(w, end);
+			get(w, pos);
+			w.write(Instruction.I32_SUB);
+			i32(w, 2);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.I32_OR);
+			w.write(Instruction.BR_IF, 0);
+			w.write(Instruction.END);
+			// '-' is two past '+'
+			put(w, pos, () -> {
+				i32(w, '+');
+				get(w, sign);
+				w.write(Instruction.I32_SUB);
+				get(w, sign);
+				w.write(Instruction.I32_SUB);
+			});
+			put(w, pos, () -> i32(w, 'e'));
+			if (general) {
+				w.write(Instruction.ELSE);
+				get(w, P_PLACES);
+				get(w, e);
+				w.write(Instruction.I32_SUB);
+				set(w, P_PLACES);
+			}
+			if (general || fixed) {
+				w.write(Instruction.END);
+			}
+		}
+		else {
+			// (m, z) = _f64_dec(x); z += places
+			get(w, P_PLACES);
+			w.write(Instruction.I32_ADD);
+			set(w, z);
+			set(w, S_M);
+			// The digits past the places go one by one, a half added in front of the
+			// last: while (z < 0) { m = (m + (z == -1 ? 5 : 0)) / 10; z++ }
+			w.write(Instruction.BLOCK, 0x40);
+			w.write(Instruction.LOOP, 0x40);
+			get(w, z);
+			i32(w, 0);
+			w.write(Instruction.I32_GE_S);
+			w.write(Instruction.BR_IF, 1);
+			dropDigit(w, z);
+			bump(w, z, 1);
+			w.write(Instruction.BR, 0);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+		}
 		// do { put('0' + (k < z ? 0 : (m, m /= 10) % 10)); if (++k == places) put('.') }
 		// while (m != 0 || k <= places)
 		w.write(Instruction.LOOP, 0x40);
-		put(w, () -> {
-			get(w, S_K);
-			get(w, S_Z);
+		put(w, pos, () -> {
+			get(w, k);
+			get(w, z);
 			w.write(Instruction.I32_LT_S);
 			w.write(Instruction.IF, Type.I32.code());
 			i32(w, '0');
@@ -419,14 +586,14 @@ final class WasmFixedDecimalRuntimeBuilder {
 			set(w, S_M);
 			w.write(Instruction.END);
 		});
-		bump(w, S_K, 1);
-		get(w, S_K);
+		bump(w, k, 1);
+		get(w, k);
 		get(w, P_PLACES);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF, 0x40);
-		put(w, () -> i32(w, '.'));
+		put(w, pos, () -> i32(w, '.'));
 		w.write(Instruction.END);
-		get(w, S_K);
+		get(w, k);
 		get(w, P_PLACES);
 		w.write(Instruction.I32_LE_S);
 		get(w, S_M);
@@ -446,12 +613,12 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.write(Instruction.F64_EQ);
 		w.write(Instruction.I32_AND);
 		w.write(Instruction.IF, 0x40);
-		put(w, () -> i32(w, '-'));
+		put(w, pos, () -> i32(w, '-'));
 		w.write(Instruction.END);
-		put(w, () -> i32(w, '"'));
-		get(w, S_POS);
-		get(w, S_END);
-		get(w, S_POS);
+		put(w, pos, () -> i32(w, '"'));
+		get(w, pos);
+		get(w, end);
+		get(w, pos);
 		w.write(Instruction.I32_SUB);
 		i32(w, 1);
 		w.write(Instruction.I32_ADD);
@@ -460,10 +627,25 @@ final class WasmFixedDecimalRuntimeBuilder {
 		return body.toByteArray();
 	}
 
+	// m = (m + (z == -1 ? 5 : 0)) / 10
+	private static void dropDigit(WasmWriter w, int z) {
+		get(w, S_M);
+		i64(w, 5);
+		i64(w, 0);
+		get(w, z);
+		i32(w, -1);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.SELECT);
+		w.write(Instruction.I64_ADD);
+		i64(w, 10);
+		w.write(Instruction.I64_DIV_U);
+		set(w, S_M);
+	}
+
 	// mem[--pos] = the character pushed
-	private static void put(WasmWriter w, Runnable character) {
-		bump(w, S_POS, -1);
-		get(w, S_POS);
+	private static void put(WasmWriter w, int pos, Runnable character) {
+		bump(w, pos, -1);
+		get(w, pos);
 		character.run();
 		w.write(Instruction.I32_STORE8, 0x00, 0x00);
 	}

@@ -122,13 +122,17 @@ final class WasmEvalRuntimeBuilder {
 	 * @param carried the definitions of the run-time macro table and of the runtimes made
 	 * beside it the program carries, by name with their function indexes: an arm of a
 	 * form only one of them gives a meaning stands where the program has it
+	 * @param setfFunctions in a module that makes no symbol at run time, the
+	 * {@code (setf name)} functions a {@code defun} can define and the module's code asks
+	 * for; null in one that does, whose {@code defun} makes the symbol
 	 */
-	record EvalHooks(int valueChannel, Map<String, Integer> carried) {
+	record EvalHooks(int valueChannel, Map<String, Integer> carried, @Nullable List<SetfFunction> setfFunctions) {
 
-		static final EvalHooks NONE = new EvalHooks(-1, Map.of());
+		static final EvalHooks NONE = new EvalHooks(-1, Map.of(), null);
 
 		EvalHooks {
 			carried = Map.copyOf(carried);
+			setfFunctions = setfFunctions == null ? null : List.copyOf(setfFunctions);
 		}
 
 		/** Whether the program carries the definition. */
@@ -166,6 +170,16 @@ final class WasmEvalRuntimeBuilder {
 			emitCallDefined(w, java.util.Objects.requireNonNull(this.carried.get(name), name), args);
 		}
 
+	}
+
+	/**
+	 * A {@code (setf name)} function the module's code names.
+	 *
+	 * @param name the offset of the name
+	 * @param symbol the offset of the symbol the function is stored under
+	 * @param length the length of that symbol
+	 */
+	record SetfFunction(int name, int symbol, int length) {
 	}
 
 	/**
@@ -415,6 +429,54 @@ final class WasmEvalRuntimeBuilder {
 		getLocal(w, slot);
 		refCast(w, WasmLispCompiler.TYPE_CONS);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
+	}
+
+	/**
+	 * Pushes what a {@code defun} binds the function to: the name in {@code nameSlot}, or
+	 * for a {@code (setf place)} list the symbol such a function is stored under, as
+	 * every other lookup of the name spells it. A module that makes no symbol at run time
+	 * has only those its code names, and the list itself, which
+	 * {@code _set_symbol_function} binds nothing to, stands for a function no code asks
+	 * for. Clobbers {@code tmpSlot} and the i32 locals {@code addrSlot} and
+	 * {@code lenSlot}.
+	 */
+	private static void emitDefinedName(WasmWriter w, EvalHooks hooks, int nameSlot, int tmpSlot, int addrSlot,
+			int lenSlot) {
+		List<SetfFunction> functions = hooks.setfFunctions();
+		if (functions != null && functions.isEmpty()) {
+			getLocal(w, nameSlot);
+			return;
+		}
+		getLocal(w, nameSlot);
+		refTest(w, WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ);
+		if (functions == null) {
+			emitSetfFunctionSymbol(w, hooks, nameSlot, tmpSlot, addrSlot, lenSlot);
+		}
+		else {
+			emitCdrOf(w, nameSlot);
+			setLocal(w, tmpSlot);
+			emitCarOf(w, tmpSlot);
+			refCast(w, WasmLispCompiler.TYPE_STRING);
+			structGet(w, WasmLispCompiler.TYPE_STRING, 0);
+			setLocal(w, addrSlot);
+			for (SetfFunction function : functions) {
+				getLocal(w, addrSlot);
+				i32(w, function.name());
+				w.write(Instruction.I32_EQ);
+				w.write(Instruction.IF, 0x40);
+				i32(w, function.symbol());
+				i32(w, function.length());
+				WasmEmitHelper.emitStrBuildCall(w);
+				w.write(Instruction.BR, 1);
+				w.write(Instruction.END);
+			}
+			getLocal(w, nameSlot);
+		}
+		w.write(Instruction.ELSE);
+		getLocal(w, nameSlot);
+		w.write(Instruction.END);
 	}
 
 	/**
@@ -1123,20 +1185,11 @@ final class WasmEvalRuntimeBuilder {
 		openSpecial(w, OFF, off.of(LispNames.DEFUN));
 		emitCarOf(w, REST); // name symbol
 		setLocal(w, ACC);
-		// The binding's name: a (setf place) function is stored under its writer's
-		// symbol, "%setf-" + place, as every other lookup of such a name spells it.
 		if (hooks.malformed()) {
 			hooks.emitCall(w, LispNames.EVAL_DEFINED_NAME, ACC);
 		}
 		else {
-			getLocal(w, ACC);
-			refTest(w, WasmLispCompiler.TYPE_CONS);
-			w.write(Instruction.IF);
-			w.writeRefType(true, Type.EQ);
-			emitSetfFunctionSymbol(w, hooks, ACC, TMP, ADDR, LEN);
-			w.write(Instruction.ELSE);
-			getLocal(w, ACC);
-			w.write(Instruction.END);
+			emitDefinedName(w, hooks, ACC, TMP, ADDR, LEN);
 		}
 		if (hooks.carries(LispNames.EVAL_DEFUN_LAMBDA)) {
 			hooks.emitCall(w, LispNames.EVAL_DEFUN_LAMBDA, REST);
