@@ -52,8 +52,8 @@ final class JavaClasses {
 			"java.nio.charset", "java.util.concurrent", "java.util.concurrent.atomic", "java.util.concurrent.locks",
 			"java.net", "java.time", "java.time.chrono", "java.time.format", "java.time.temporal", "java.time.zone",
 			"java.security", "java.security.spec", "java.util.regex", "java.util.stream", "java.util.zip", "java.text",
-			"java.math", "java.nio", "java.nio.file", "java.nio.file.attribute", "javax.net", "javax.crypto",
-			"javax.crypto.interfaces", "javax.crypto.spec", "javax.security.auth");
+			"java.math", "java.nio", "java.nio.file", "java.nio.file.attribute", "javax.net", "javax.net.ssl",
+			"javax.crypto", "javax.crypto.interfaces", "javax.crypto.spec", "javax.security.auth");
 
 	/**
 	 * What the qualified name of a class with a file of the library starts with
