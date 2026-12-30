@@ -2,13 +2,18 @@ package am.ik.rontolisp.runtime;
 
 /**
  * A streaming DEFLATE decoder (RFC 1951) with the zlib (RFC 1950) and gzip (RFC 1952)
- * wrappers: the interpreter's and the JVM backend's {@code rontolisp::%inflate-new},
- * {@code %inflate-update} and {@code %inflate-finish}, whose wasm half is the Lisp
- * decoder {@code inflate.lisp} ({@code .kb/fetch-http.md}, "Decompression"). Both are
- * written the same way, unit for unit, and report what {@code java.util.zip} reports --
- * the decoders babashka.http-client reads a compressed reply through: zlib's messages for
- * malformed data, {@code GZIPInputStream}'s for a gzip header and trailer, and which
- * input was cut short where.
+ * wrappers: the interpreter's and the JVM backend's {@code rontolisp::%inflate-}
+ * primitives, whose wasm half is the Lisp decoder {@code inflate.lisp}
+ * ({@code .kb/fetch-http.md}, "Decompression"). Both are written the same way, unit for
+ * unit, and report what {@code java.util.zip} reports: zlib's messages for malformed
+ * data, {@code GZIPInputStream}'s for a gzip header and trailer, and which input was cut
+ * short where.
+ *
+ * <p>
+ * Two ways in: {@link #update(byte[], int, int, int)} takes a chunk and answers its
+ * octets (a compressed HTTP reply), {@link #input(byte[], int, int)} and
+ * {@link #into(byte[], int, int)} decode what is at hand into an array of the caller's
+ * ({@code java.util.zip} of the Java library).
  *
  * <p>
  * Pure Java, not {@code java.util.zip}: an {@code Inflater} is native zlib, which the
@@ -54,6 +59,9 @@ public final class RontoInflate {
 	private static final int NEXT = 5;
 
 	private static final int DONE = 6;
+
+	/** A zlib stream waiting for its dictionary, whose id is in the check sums. */
+	private static final int DICTIONARY = 7;
 
 	private static final int[] LENGTH_BASE = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59,
 			67, 83, 99, 115, 131, 163, 195, 227, 258 };
@@ -117,6 +125,7 @@ public final class RontoInflate {
 
 	private int copyLen;
 
+	/** The distance of the pending copy; under 0 a literal, -1 less it. */
 	private int copyDist;
 
 	/** zlib: the Adler-32 sums (a, b); gzip: the CRC-32 register. */
@@ -133,6 +142,9 @@ public final class RontoInflate {
 	 * The message of the malformed stream this decoder found, empty while it has none.
 	 */
 	private String error = "";
+
+	/** Whether the last run ended inside a unit, for want of input. */
+	private boolean cut;
 
 	private byte[] out = NO_OCTETS;
 
@@ -198,15 +210,111 @@ public final class RontoInflate {
 	 * @param octets the next compressed octets
 	 * @param off where they start
 	 * @param len how many there are
-	 * @param limit the most octets to answer, or a negative value for no limit (0 reads
-	 * the header and stops)
+	 * @param limit the most octets to answer, or a negative value for no limit (0 reads a
+	 * gzip header and stops)
 	 * @return the decoded octets, or the message of a malformed stream, after which the
 	 * decoder answers that message again
 	 */
 	public Object update(byte[] octets, int off, int len, int limit) {
-		if (!this.error.isEmpty()) {
-			return this.error;
+		if (this.error.isEmpty()) {
+			buffer(octets, off, len);
+			decoded(new byte[Math.max(1024, 4 * this.in.length)], 0, limit);
 		}
+		byte[] answer = java.util.Arrays.copyOf(this.out, this.opos);
+		this.out = NO_OCTETS;
+		this.opos = 0;
+		return this.error.isEmpty() ? answer : this.error;
+	}
+
+	/**
+	 * Takes octets as the input at hand, in place of what of it is unread; a unit the
+	 * input before ended inside goes on with them.
+	 * @param octets the array they are in
+	 * @param start where they start
+	 * @param end where they end
+	 */
+	public void input(byte[] octets, int start, int end) {
+		if (!this.cut) {
+			this.pos = this.in.length;
+		}
+		this.cut = false;
+		buffer(octets, start, end - start);
+	}
+
+	/**
+	 * Decodes the input at hand into the caller's array.
+	 * @param target the array
+	 * @param start where the octets go
+	 * @param end where they end at the latest
+	 * @return how many octets that made, or for a malformed stream -1 less how many came
+	 * before the fault, which {@link #message()} names
+	 */
+	public int into(byte[] target, int start, int end) {
+		if (!this.error.isEmpty()) {
+			return -1;
+		}
+		decoded(target, start, end);
+		int made = this.opos - start;
+		this.out = NO_OCTETS;
+		return this.error.isEmpty() ? made : -1 - made;
+	}
+
+	/**
+	 * What is wrong with a malformed stream.
+	 * @return the message, empty while nothing is
+	 */
+	public String message() {
+		return this.error;
+	}
+
+	/**
+	 * The octets of the input at hand that are unread.
+	 * @return their number, none of a unit they end inside
+	 */
+	public int remaining() {
+		return this.cut ? 0 : this.in.length - this.pos;
+	}
+
+	/**
+	 * Where the decoder is.
+	 * @return 0 in a header, 4 in the check behind the data, 5 behind a gzip member, 6 at
+	 * the end, 7 waiting for a preset dictionary, another number inside the data
+	 */
+	public int phase() {
+		return this.phase;
+	}
+
+	/**
+	 * The check of the octets decoded so far.
+	 * @return a gzip member's CRC-32 or zlib's Adler-32 -- the id of the dictionary a
+	 * zlib stream waits for -- as an unsigned number; 0 of a raw stream
+	 */
+	public long checkValue() {
+		int value = switch (this.kind) {
+			case GZIP -> ~this.crc;
+			case ZLIB -> (this.checkB << 16) | this.checkA;
+			default -> 0;
+		};
+		return value & 0xffffffffL;
+	}
+
+	/**
+	 * Puts a preset dictionary behind what is decoded next.
+	 * @param octets the array it is in
+	 * @param start where it starts
+	 * @param end where it ends
+	 */
+	public void dictionary(byte[] octets, int start, int end) {
+		history(octets, Math.max(start, end - 32768), end);
+		if (this.phase == DICTIONARY) {
+			this.checkA = 1;
+			this.checkB = 0;
+			this.phase = BLOCK;
+		}
+	}
+
+	/** Octets behind the unread input at hand. */
+	private void buffer(byte[] octets, int off, int len) {
 		int left = this.in.length - this.pos;
 		if (left == 0) {
 			this.in = java.util.Arrays.copyOfRange(octets, off, off + len);
@@ -221,26 +329,69 @@ public final class RontoInflate {
 			this.in = java.util.Arrays.copyOfRange(this.in, this.pos, this.in.length);
 		}
 		this.pos = 0;
-		this.out = new byte[Math.max(1024, 4 * this.in.length)];
-		this.opos = 0;
-		this.sumFrom = 0;
+	}
+
+	/** Decodes the input at hand into an array from {@code start} on, up to a limit. */
+	private void decoded(byte[] target, int start, int limit) {
+		this.out = target;
+		this.opos = start;
+		this.sumFrom = start;
+		this.cut = false;
 		try {
 			run(limit);
 		}
 		catch (Stop stop) {
-			if (!stop.message.isEmpty()) {
-				this.out = NO_OCTETS;
-				this.error = stop.message;
-				return this.error;
+			this.error = stop.message;
+			if (this.error.isEmpty()) {
+				this.cut = true;
+				this.pos = this.markPos;
+				this.hold = this.markHold;
+				this.bits = this.markBits;
 			}
-			this.pos = this.markPos;
-			this.hold = this.markHold;
-			this.bits = this.markBits;
 		}
 		sum();
-		byte[] answer = java.util.Arrays.copyOf(this.out, this.opos);
-		this.out = NO_OCTETS;
-		return answer;
+	}
+
+	/** {@code %inflate-input} in the JVM backend's representation. */
+	// nil is null in the compiled representation (see finish)
+	@SuppressWarnings("NullAway")
+	public static Object input(Object state, Object octets, Object start, Object end) {
+		((RontoInflate) state).input((byte[]) octets, ((Long) start).intValue(), ((Long) end).intValue());
+		return null;
+	}
+
+	/** {@code %inflate-into} in the JVM backend's representation. */
+	public static Object into(Object state, Object target, Object start, Object end) {
+		return Long
+			.valueOf(((RontoInflate) state).into((byte[]) target, ((Long) start).intValue(), ((Long) end).intValue()));
+	}
+
+	/** {@code %inflate-message} in the JVM backend's representation. */
+	public static Object message(Object state) {
+		return "\"" + ((RontoInflate) state).message() + "\"";
+	}
+
+	/** {@code %inflate-remaining} in the JVM backend's representation. */
+	public static Object remaining(Object state) {
+		return Long.valueOf(((RontoInflate) state).remaining());
+	}
+
+	/** {@code %inflate-phase} in the JVM backend's representation. */
+	public static Object phase(Object state) {
+		return Long.valueOf(((RontoInflate) state).phase());
+	}
+
+	/** {@code %inflate-check-value} in the JVM backend's representation. */
+	public static Object checkValue(Object state) {
+		return Long.valueOf(((RontoInflate) state).checkValue());
+	}
+
+	/** {@code %inflate-dictionary} in the JVM backend's representation. */
+	// nil is null in the compiled representation (see finish)
+	@SuppressWarnings("NullAway")
+	public static Object dictionary(Object state, Object octets, Object start, Object end) {
+		((RontoInflate) state).dictionary((byte[]) octets, ((Long) start).intValue(), ((Long) end).intValue());
+		return null;
 	}
 
 	/**
@@ -249,7 +400,7 @@ public final class RontoInflate {
 	 * short, {@link #SHORT_DATA} when the compressed data is
 	 */
 	public int finish() {
-		if (this.phase == DONE || this.phase == NEXT) {
+		if (this.phase >= NEXT) {
 			return 0;
 		}
 		if (this.kind == GZIP && (this.phase == HEADER || this.phase == CHECK)) {
@@ -259,9 +410,20 @@ public final class RontoInflate {
 	}
 
 	private void run(int limit) {
+		// decodes until the input runs out (an underflow), the stream is done or the
+		// output reaches LIMIT, where what makes no octet is still taken -- a block
+		// header, the end of the data and zlib's check -- and one symbol more, which
+		// waits for room. Under a LIMIT a gzip stream also stops where a member's octets
+		// end, before its trailer is judged, and a run that is to make no octet reads its
+		// header alone.
+		int start = this.opos;
 		while (true) {
 			mark();
-			if (limit >= 0 && this.opos >= limit && this.phase != HEADER) {
+			boolean full = limit >= 0 && this.opos >= limit;
+			if (this.phase >= DONE || full && (this.copyLen > 0 || this.phase == STORED && this.remaining > 0)
+					|| this.kind == GZIP && limit >= 0
+							&& ((this.opos > start) ? this.phase == CHECK : full && this.phase != HEADER)) {
+				// done, at the limit or at a member's end: what follows stays unread
 				return;
 			}
 			if (this.copyLen > 0) {
@@ -270,8 +432,8 @@ public final class RontoInflate {
 			}
 			switch (this.phase) {
 				case CODES -> {
-					if (limit < 0 && this.pos + 10 <= this.in.length) {
-						fast();
+					if (this.pos + 10 <= this.in.length && (limit < 0 || this.opos + 258 <= limit)) {
+						fast(limit);
 					}
 					else {
 						codes(limit);
@@ -281,12 +443,7 @@ public final class RontoInflate {
 				case STORED -> stored(limit);
 				case HEADER -> header();
 				case CHECK -> check();
-				case NEXT -> next();
-				default -> {
-					// done: whatever follows is not read
-					this.pos = this.in.length;
-					return;
-				}
+				default -> next();
 			}
 		}
 	}
@@ -343,11 +500,14 @@ public final class RontoInflate {
 				throw fail("invalid window size");
 			}
 			if ((flg & 32) != 0) {
-				// a preset dictionary's id, after which java.util.zip reads nothing
-				for (int i = 0; i < 4; i++) {
-					octet();
-				}
-				this.phase = DONE;
+				// a preset dictionary's id, its Adler-32
+				int b0 = octet();
+				int b1 = octet();
+				int b2 = octet();
+				int b3 = octet();
+				this.checkB = b0 * 256 + b1;
+				this.checkA = b2 * 256 + b3;
+				this.phase = DICTIONARY;
 			}
 			else {
 				this.phase = BLOCK;
@@ -384,10 +544,11 @@ public final class RontoInflate {
 			}
 		}
 		if ((flg & 2) != 0) {
-			int v = ~crc(~0, this.in, start, this.pos) & 0xffff;
+			int end = this.pos;
 			int got = octet();
 			got += 256 * octet();
-			if (v != got) {
+			this.crc = crc(~0, this.in, start, end);
+			if ((~this.crc & 0xffff) != got) {
 				throw fail("Corrupt GZIP header");
 			}
 		}
@@ -588,21 +749,28 @@ public final class RontoInflate {
 	}
 
 	private void copy(int limit) {
+		// the pending match, or literal, copied while the output is under LIMIT; a match
+		// that reaches too far back is malformed once it has room to begin
+		if (this.copyDist > this.have && (limit < 0 || this.opos < limit)) {
+			throw fail("invalid distance too far back");
+		}
 		while (this.copyLen > 0 && (limit < 0 || this.opos < limit)) {
-			put(this.window[(this.wpos - this.copyDist) & 32767] & 0xff);
+			put((this.copyDist < 0) ? -1 - this.copyDist : this.window[(this.wpos - this.copyDist) & 32767] & 0xff);
 			this.copyLen--;
 		}
 	}
 
 	private void codes(int limit) {
 		// one unit of a Huffman block: a literal, a match (copied while the output is
-		// under LIMIT) or the block's end
+		// under LIMIT, pending past it) or the block's end
 		int sym = decode(this.lens);
 		if (sym < 0) {
 			throw fail("invalid literal/length code");
 		}
 		if (sym < 256) {
-			put(sym);
+			this.copyLen = 1;
+			this.copyDist = -1 - sym;
+			copy(limit);
 			return;
 		}
 		if (sym == 256) {
@@ -618,26 +786,25 @@ public final class RontoInflate {
 			throw fail("invalid distance code");
 		}
 		int dist = DIST_BASE[d] + bits(DIST_EXTRA[d]);
-		if (dist > this.have) {
-			throw fail("invalid distance too far back");
-		}
 		this.copyLen = len;
 		this.copyDist = dist;
 		copy(limit);
 	}
 
-	private void fast() {
+	private void fast(int limit) {
 		// zlib's inflate_fast: Huffman symbols decoded while at least ten octets of input
-		// are left, which no symbol can run past
+		// are left, which no symbol can run past, and room for the longest match under
+		// LIMIT
 		byte[] input = this.in;
 		int end = input.length - 10;
+		int roomy = (limit < 0) ? Integer.MAX_VALUE : limit - 258;
 		int p = this.pos;
 		int h = this.hold;
 		int b = this.bits;
 		Code lcode = this.lens;
 		Code dcode = this.dists;
 		String failure = null;
-		while (failure == null && p <= end) {
+		while (failure == null && p <= end && this.opos <= roomy) {
 			while (b < 16) {
 				h |= (input[p++] & 0xff) << b;
 				b += 8;
@@ -647,6 +814,7 @@ public final class RontoInflate {
 				e = lcode.lookup(h);
 			}
 			if (e < 0) {
+				b += e;
 				failure = "invalid literal/length code";
 				break;
 			}
@@ -691,14 +859,14 @@ public final class RontoInflate {
 			if (e2 == 0) {
 				e2 = dcode.lookup(h);
 			}
-			if (e2 < 0 || (e2 >> 4) > 29) {
+			int d = e2 >> 4;
+			int dl = (e2 < 0) ? -e2 : e2 & 15;
+			h >>>= dl;
+			b -= dl;
+			if (d < 0 || d > 29) {
 				failure = "invalid distance code";
 				break;
 			}
-			int d = e2 >> 4;
-			int dl = e2 & 15;
-			h >>>= dl;
-			b -= dl;
 			int dist = DIST_BASE[d];
 			int dx = DIST_EXTRA[d];
 			if (dx > 0) {
@@ -723,8 +891,13 @@ public final class RontoInflate {
 			}
 			this.have = Math.min(32768, this.have + len);
 		}
+		// the octets taken ahead of the symbols go back
+		while (b >= 8) {
+			b -= 8;
+			p--;
+		}
 		this.pos = p;
-		this.hold = h;
+		this.hold = h & ((1 << b) - 1);
 		this.bits = b;
 		if (failure != null) {
 			throw fail(failure);
@@ -741,16 +914,7 @@ public final class RontoInflate {
 		room(k);
 		System.arraycopy(this.in, this.pos, this.out, this.opos, k);
 		this.opos += k;
-		int from = this.pos;
-		int n = k;
-		while (n > 0) {
-			int chunk = Math.min(n, 32768 - this.wpos);
-			System.arraycopy(this.in, from, this.window, this.wpos, chunk);
-			this.wpos = (this.wpos + chunk) & 32767;
-			from += chunk;
-			n -= chunk;
-		}
-		this.have = Math.min(32768, this.have + k);
+		history(this.in, this.pos, this.pos + k);
 		this.pos += k;
 		this.remaining -= k;
 		if (this.remaining == 0) {
@@ -760,6 +924,18 @@ public final class RontoInflate {
 			mark();
 			throw UNDERFLOW;
 		}
+	}
+
+	private void history(byte[] octets, int start, int end) {
+		// octets into the window
+		int from = start;
+		while (from < end) {
+			int chunk = Math.min(end - from, 32768 - this.wpos);
+			System.arraycopy(octets, from, this.window, this.wpos, chunk);
+			this.wpos = (this.wpos + chunk) & 32767;
+			from += chunk;
+		}
+		this.have = Math.min(32768, this.have + end - start);
 	}
 
 	private void sum() {
@@ -906,7 +1082,8 @@ public final class RontoInflate {
 
 		/**
 		 * The symbol the bits of {@code hold} (at least the longest code's) start with,
-		 * as {@code (symbol << 4) | length}; -1 for bits no symbol has.
+		 * as {@code (symbol << 4) | length}; for bits no symbol has, less how many were
+		 * looked at.
 		 */
 		int lookup(int hold) {
 			if (this.max == 0) {
@@ -925,7 +1102,7 @@ public final class RontoInflate {
 				first = (first + k) << 1;
 				c <<= 1;
 				if (len >= this.max) {
-					return -1;
+					return -len;
 				}
 			}
 		}

@@ -205,15 +205,35 @@ public final class JvmLispCompiler implements LispCompiler {
 	private boolean needsAsyncRuntime;
 
 	/**
-	 * The decoder of a compressed HTTP reply ({@code rontolisp::%inflate-new},
-	 * {@code %inflate-update}, {@code %inflate-finish}), in internal form: the class
+	 * The decoder of compressed data (the {@code rontolisp::%inflate-} primitives of an
+	 * HTTP reply and of {@code java.util.zip}), in internal form: the class
 	 * {@code JvmExprCompiler} calls them on, which travels with the output.
 	 */
 	static final String INFLATE_CLASS = "am/ik/rontolisp/runtime/RontoInflate";
 
 	/** Each {@code %inflate-} primitive's method of {@link #INFLATE_CLASS}. */
-	static final Map<String, String> INFLATE_METHODS = Map.of(LispNames.INFLATE_NEW_INTERNAL, "create",
-			LispNames.INFLATE_UPDATE_INTERNAL, "update", LispNames.INFLATE_FINISH_INTERNAL, "finish");
+	static final Map<String, InflateMethod> INFLATE_METHODS = Map.of(LispNames.INFLATE_NEW_INTERNAL,
+			new InflateMethod("create", 1), LispNames.INFLATE_UPDATE_INTERNAL, new InflateMethod("update", 3),
+			LispNames.INFLATE_FINISH_INTERNAL, new InflateMethod("finish", 1), LispNames.INFLATE_INPUT_INTERNAL,
+			new InflateMethod("input", 4), LispNames.INFLATE_INTO_INTERNAL, new InflateMethod("into", 4),
+			LispNames.INFLATE_MESSAGE_INTERNAL, new InflateMethod("message", 1), LispNames.INFLATE_REMAINING_INTERNAL,
+			new InflateMethod("remaining", 1), LispNames.INFLATE_PHASE_INTERNAL, new InflateMethod("phase", 1),
+			LispNames.INFLATE_CHECK_VALUE_INTERNAL, new InflateMethod("checkValue", 1),
+			LispNames.INFLATE_DICTIONARY_INTERNAL, new InflateMethod("dictionary", 4));
+
+	/**
+	 * A static method of {@link #INFLATE_CLASS}: objects in, an object out.
+	 *
+	 * @param name its name
+	 * @param arity how many arguments it takes
+	 */
+	record InflateMethod(String name, int arity) {
+
+		String descriptor() {
+			return "(" + "Ljava/lang/Object;".repeat(this.arity) + ")Ljava/lang/Object;";
+		}
+
+	}
 
 	/**
 	 * The runtime class files a program that decompresses carries beside it: the decoder

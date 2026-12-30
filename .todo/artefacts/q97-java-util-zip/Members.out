@@ -1,0 +1,271 @@
+each cell: octets decoded, then a = available() was asked, r = the stream beneath was read again
+first empty(0) 20 octets, second second(6) 26 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        1 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        2 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        3 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        4 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        5 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        6 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        7 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        8 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+        9 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       10 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       11 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       12 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       13 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       14 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       15 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       16 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       17 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       18 | 0a- | 0a- | 0a- | 6ar | 6ar | 6ar |
+       19 | 6ar | 6ar | 6ar | 6ar | 6ar | 6ar |
+       20 | 6ar | 6ar | 6ar | 6ar | 6ar | 6ar |
+       21 | 6ar | 6ar | 6ar | 6ar | 6ar | 6ar |
+       22 | 6ar | 6ar | 6ar | 6ar | 6ar | 6ar |
+       23 | 6ar | 6ar | 6ar | 6ar | 6ar | 6ar |
+       24 | 6ar | 6ar | 6ar | 6ar | 6ar | 6ar |
+first empty(0) 20 octets, second empty(0) 20 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        1 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        2 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        3 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        4 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        5 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        6 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        7 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        8 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+        9 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       10 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       11 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       12 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       13 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       14 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       15 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       16 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       17 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       18 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+       19 | 0ar | 0ar | 0ar | 0ar | 0ar | 0ar |
+       20 | 0a- | 0a- | 0a- | 0ar | 0ar | 0ar |
+first empty(0) 20 octets, second noise(200) 223 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        1 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        2 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        3 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        4 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        5 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        6 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        7 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        8 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+        9 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       10 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       11 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       12 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       13 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       14 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       15 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       16 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       17 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       18 | 0a- | 0a- | 0a- | 200ar | 200ar | 200ar |
+       19 | 200ar | 200ar | 200ar | 200ar | 200ar | 200ar |
+       20 | 200ar | 200ar | 200ar | 200ar | 200ar | 200ar |
+       21 | 200ar | 200ar | 200ar | 200ar | 200ar | 200ar |
+       22 | 200ar | 200ar | 200ar | 200ar | 200ar | 200ar |
+       23 | 200ar | 200ar | 200ar | 200ar | 200ar | 200ar |
+       24 | 200ar | 200ar | 200ar | 200ar | 200ar | 200ar |
+first first(5) 25 octets, second second(6) 26 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        1 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        2 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        3 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        4 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        5 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        6 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        7 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        8 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+        9 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       10 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       11 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       12 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       13 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       14 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       15 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       16 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       17 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       18 | 5a- | 5a- | 5a- | 11ar | 11ar | 11ar |
+       19 | 11ar | 11ar | 11ar | 11ar | 11ar | 11ar |
+       20 | 11ar | 11ar | 11ar | 11ar | 11ar | 11ar |
+       21 | 11ar | 11ar | 11ar | 11ar | 11ar | 11ar |
+       22 | 11ar | 11ar | 11ar | 11ar | 11ar | 11ar |
+       23 | 11ar | 11ar | 11ar | 11ar | 11ar | 11ar |
+       24 | 11ar | 11ar | 11ar | 11ar | 11ar | 11ar |
+first first(5) 25 octets, second empty(0) 20 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        1 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        2 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        3 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        4 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        5 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        6 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        7 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        8 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+        9 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       10 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       11 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       12 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       13 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       14 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       15 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       16 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       17 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       18 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+       19 | 5ar | 5ar | 5ar | 5ar | 5ar | 5ar |
+       20 | 5a- | 5a- | 5a- | 5ar | 5ar | 5ar |
+first first(5) 25 octets, second noise(200) 223 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        1 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        2 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        3 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        4 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        5 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        6 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        7 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        8 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+        9 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       10 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       11 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       12 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       13 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       14 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       15 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       16 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       17 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       18 | 5a- | 5a- | 5a- | 205ar | 205ar | 205ar |
+       19 | 205ar | 205ar | 205ar | 205ar | 205ar | 205ar |
+       20 | 205ar | 205ar | 205ar | 205ar | 205ar | 205ar |
+       21 | 205ar | 205ar | 205ar | 205ar | 205ar | 205ar |
+       22 | 205ar | 205ar | 205ar | 205ar | 205ar | 205ar |
+       23 | 205ar | 205ar | 205ar | 205ar | 205ar | 205ar |
+       24 | 205ar | 205ar | 205ar | 205ar | 205ar | 205ar |
+first noise(200) 223 octets, second second(6) 26 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        1 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        2 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        3 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        4 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        5 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        6 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        7 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        8 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+        9 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       10 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       11 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       12 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       13 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       14 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       15 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       16 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       17 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       18 | 200a- | 200a- | 200a- | 206ar | 206ar | 206ar |
+       19 | 206ar | 206ar | 206ar | 206ar | 206ar | 206ar |
+       20 | 206ar | 206ar | 206ar | 206ar | 206ar | 206ar |
+       21 | 206ar | 206ar | 206ar | 206ar | 206ar | 206ar |
+       22 | 206ar | 206ar | 206ar | 206ar | 206ar | 206ar |
+       23 | 206ar | 206ar | 206ar | 206ar | 206ar | 206ar |
+       24 | 206ar | 206ar | 206ar | 206ar | 206ar | 206ar |
+first noise(200) 223 octets, second empty(0) 20 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        1 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        2 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        3 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        4 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        5 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        6 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        7 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        8 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+        9 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       10 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       11 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       12 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       13 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       14 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       15 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       16 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       17 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       18 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+       19 | 200ar | 200ar | 200ar | 200ar | 200ar | 200ar |
+       20 | 200a- | 200a- | 200a- | 200ar | 200ar | 200ar |
+first noise(200) 223 octets, second noise(200) 223 octets
+  at hand | available()=0: buffer 300 | 512 | 8192 | available()=1: buffer 300 | 512 | 8192
+        0 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        1 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        2 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        3 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        4 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        5 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        6 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        7 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        8 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+        9 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       10 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       11 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       12 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       13 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       14 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       15 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       16 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       17 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       18 | 200a- | 200a- | 200a- | 400ar | 400ar | 400ar |
+       19 | 400ar | 400ar | 400ar | 400ar | 400ar | 400ar |
+       20 | 400ar | 400ar | 400ar | 400ar | 400ar | 400ar |
+       21 | 400ar | 400ar | 400ar | 400ar | 400ar | 400ar |
+       22 | 400ar | 400ar | 400ar | 400ar | 400ar | 400ar |
+       23 | 400ar | 400ar | 400ar | 400ar | 400ar | 400ar |
+       24 | 400ar | 400ar | 400ar | 400ar | 400ar | 400ar |
+what follows is no member: at hand | available()=0 | available()=1
+  1f: 0 | 5a- | 5ar
+  1f: 1 | 5a- | 5ar
+  1f 8b: 0 | 5a- | 5ar
+  1f 8b: 1 | 5a- | 5ar
+  1f 8b: 2 | 5a- | 5ar
+  a body cut at 15: 0 | 5a- | EOFException:Unexpected end of ZLIB input stream
+  a body cut at 15: 1 | 5a- | EOFException:Unexpected end of ZLIB input stream
+  a body cut at 15: 2 | 5a- | EOFException:Unexpected end of ZLIB input stream
+  a body cut at 15: 9 | 5a- | EOFException:Unexpected end of ZLIB input stream
+  a body cut at 15: 15 | 5a- | EOFException:Unexpected end of ZLIB input stream
+  a header cut at 9: 0 | 5a- | 5ar
+  a header cut at 9: 1 | 5a- | 5ar
+  a header cut at 9: 2 | 5a- | 5ar
+  a header cut at 9: 9 | 5a- | 5ar
+  a trailer cut by 2: 0 | 5a- | EOFException:null
+  a trailer cut by 2: 1 | 5a- | EOFException:null
+  a trailer cut by 2: 2 | 5a- | EOFException:null
+  a trailer cut by 2: 9 | 5a- | EOFException:null
+  a trailer cut by 2: 15 | 5a- | EOFException:null
+  a trailer cut by 2: 18 | 5a- | EOFException:null
+  a trailer cut by 2: 19 | EOFException:null | EOFException:null
+  a trailer cut by 2: 24 | EOFException:null | EOFException:null
+  garbage: 0 | 5a- | 5ar
+  garbage: 1 | 5a- | 5ar
+  garbage: 2 | 5a- | 5a-
+  garbage: 9 | 5a- | 5a-
+  garbage: 15 | 5a- | 5a-
+  garbage: 18 | 5a- | 5a-
+  garbage: 19 | 5a- | 5a-
+  garbage: 24 | 5a- | 5a-
+  garbage: 39 | 5a- | 5a-
+available() that throws
+  at hand 0: THREW java.io.IOException: no answer
+    then THREW java.io.IOException: no answer
+  at hand 18: THREW java.io.IOException: no answer
+    then THREW java.io.IOException: no answer
+  at hand 19: THREW java.io.IOException: no answer
+    then THREW java.io.IOException: no answer

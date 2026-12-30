@@ -3250,9 +3250,12 @@ final class JavaIntrinsics {
 						standard(call.argument(0))));
 		natives.put("java.io.StandardOutput.put0(boolean,int)", (lowering, call) -> call("write-char",
 				call("code-char", call.argument(1)), standard(call.argument(0))));
+		natives.put("java.io.StandardOutput.octet0(boolean,int)", runtime("standard-octet"));
+		natives.put("java.io.StandardOutput.octets0(boolean,byte[],int,int)", runtime("standard-octets"));
 		natives.put("java.io.StandardOutput.flush0(boolean)",
 				(lowering, call) -> call("finish-output", standard(call.argument(0))));
 		natives.put("java.io.StandardInput.read0()", runtime("read-character"));
+		natives.put("java.io.StandardInput.octet0()", runtime("standard-input-octet"));
 		natives.put("java.io.StandardInput.line0()", runtime("readln"));
 		natives.put("java.io.StandardInput.ready0()", runtime("input-ready"));
 		natives.put("java.io.StandardInput.more0(int)", runtime("input-more"));
@@ -3802,6 +3805,13 @@ final class JavaIntrinsics {
 		// (eval/unicode-normalization.lisp)
 		natives.put("java.text.Normalizer.normalize0(String,boolean,boolean)",
 				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%UNORM-NORMALIZE"), operands(call)));
+		// java.util.zip's decompressor: the streaming DEFLATE decoder every front end
+		// shares (eval/inflate.lisp, runtime/RontoInflate)
+		Map.of("create(int)", "NEW", "input(Object,byte[],int,int)", "INPUT", "into(Object,byte[],int,int)", "INTO",
+				"message(Object)", "MESSAGE", "remaining(Object)", "REMAINING", "phase(Object)", "PHASE",
+				"check(Object)", "CHECK-VALUE", "dictionary(Object,byte[],int,int)", "DICTIONARY")
+			.forEach((member, primitive) -> natives.put("rontolisp.internal.Inflate." + member, (lowering,
+					call) -> JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-" + primitive), operands(call))));
 		// a double against a decimal, exactly: whether the double's own value stands
 		// above,
 		// at or below digits times ten to a power (a DecimalFormat's tie)

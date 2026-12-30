@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -104,7 +105,8 @@ class JavaSpecE2eTest {
 	 * interpreter and the JVM ({@code File.java:line in Class.method(types)}), or
 	 * {@code null} when it is not checked
 	 * @param files the other files of its source tree, by path, or {@code null}
-	 * @param stdin what it reads from the standard input, or {@code null} for nothing
+	 * @param stdin what it reads from the standard input, its octets after a leading
+	 * {@code hex:}, or {@code null} for nothing
 	 * @param warnings what a compiler warns of before the program runs: the start of the
 	 * standard error under the JDK and the interpreter, what a compile prints for the JVM
 	 * and wasm; {@code null} when not checked
@@ -1163,12 +1165,19 @@ class JavaSpecE2eTest {
 		return ended(process, null);
 	}
 
+	// The octets of a case's standard input: a text's UTF-8, or those after "hex:".
+	private static byte[] octets(@Nullable String stdin) {
+		if (stdin == null) {
+			return new byte[0];
+		}
+		return stdin.startsWith("hex:") ? HexFormat.of().parseHex(stdin.substring(4))
+				: stdin.getBytes(StandardCharsets.UTF_8);
+	}
+
 	// What a process printed and how it ended, once it has read the standard input given.
 	private static Ended ended(Process process, @Nullable String stdin) throws Exception {
 		try (OutputStream in = process.getOutputStream()) {
-			if (stdin != null) {
-				in.write(stdin.getBytes(StandardCharsets.UTF_8));
-			}
+			in.write(octets(stdin));
 		}
 		Path errors = Files.createTempFile(workDir, "java-spec", ".err");
 		Path output = Files.createTempFile(workDir, "java-spec", ".out");
@@ -1280,8 +1289,7 @@ class JavaSpecE2eTest {
 			// wait for ever fails its leg, and the run goes on
 			assertThat(CliStack.callWithin("java-spec", () -> {
 				LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8),
-						new ByteArrayInputStream(
-								(s.stdin() == null ? "" : s.stdin()).getBytes(StandardCharsets.UTF_8)));
+						new ByteArrayInputStream(octets(s.stdin())));
 				List<String> argv = new ArrayList<>(List.of(file.toString()));
 				argv.addAll(s.args());
 				evaluator.setCommandLineArguments(argv);

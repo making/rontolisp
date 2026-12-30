@@ -1,0 +1,138 @@
+InflaterInputStream, what a subclass sees
+  made -> len=0 buf=16 inf rem=0 in=0 out=0 fin=false needs=true
+  read 5 -> 5 hello | len=16 buf=16 inf rem=7 in=9 out=5 fin=false needs=false
+  read 100 -> 17  hello hello worl | len=16 buf=16 inf rem=0 in=16 out=22 fin=false needs=true
+  read 100 -> 1 d | len=7 buf=16 inf rem=2 in=21 out=23 fin=true needs=false
+  read 100 -> -1 | len=7 buf=16 inf rem=2 in=21 out=23 fin=true needs=false
+  cut: read 100 -> 7 hello h | len=10 buf=16 inf rem=0 in=10 out=7 fin=false needs=true
+  cut: read 100 -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  cut: then -> len=-1 buf=16 inf rem=0 in=10 out=7 fin=false needs=true
+  fill() called by the subclass -> len=21 buf=512 inf rem=21 in=0 out=0 fin=false needs=false
+  then read -> 23 hello hello hello world
+  fill() at the end -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  then -> len=-1 buf=512 inf rem=0 in=21 out=23 fin=true needs=true
+a fill() of the subclass
+  sets buf and len, gives inf nothing -> THREW java.io.IOException: asked again
+  gives inf its own octets -> 23 hello hello hello world then -1
+  a dummy octet after a raw stream -> hello hello hello world
+GZIPInputStream, what a subclass sees
+ two members, buffer 512
+  made -> crc=0 eos=false len=0 buf=512 inf rem=0 in=0 out=0 fin=false needs=true fills=0
+  read 2 -> 2 fi | crc=1175455522 eos=false len=41 buf=512 inf rem=37 in=4 out=2 fin=false needs=false fills=1
+  read 3 -> 3 rst | crc=2456940119 eos=false len=41 buf=512 inf rem=34 in=7 out=5 fin=true needs=false fills=1
+  read 100 -> 6 second | crc=3055489385 eos=false len=41 buf=512 inf rem=8 in=8 out=6 fin=true needs=false fills=1
+  read 100 -> -1 | crc=3055489385 eos=true len=41 buf=512 inf rem=8 in=8 out=6 fin=true needs=false fills=1
+  read 100 -> -1 | crc=3055489385 eos=true len=41 buf=512 inf rem=8 in=8 out=6 fin=true needs=false fills=1
+  close -> crc=3055489385 eos=true len=41
+ two members, buffer 9
+  made -> crc=0 eos=false len=0 buf=9 inf rem=0 in=0 out=0 fin=false needs=true fills=0
+  read 2 -> 2 fi | crc=1175455522 eos=false len=9 buf=9 inf rem=5 in=4 out=2 fin=false needs=false fills=1
+  read 3 -> 3 rst | crc=2456940119 eos=false len=9 buf=9 inf rem=2 in=7 out=5 fin=true needs=false fills=1
+  read 100 -> 6 second | crc=3055489385 eos=false len=9 buf=9 inf rem=1 in=8 out=6 fin=true needs=false fills=2
+  read 100 -> -1 | crc=3055489385 eos=true len=9 buf=9 inf rem=1 in=8 out=6 fin=true needs=false fills=2
+  read 100 -> -1 | crc=3055489385 eos=true len=9 buf=9 inf rem=1 in=8 out=6 fin=true needs=false fills=2
+  close -> crc=3055489385 eos=true len=9
+octets or the exception first
+  raw, abc then a bad block: read 100 -> THREW java.util.zip.ZipException: invalid block type
+    again -> THREW java.util.zip.ZipException: invalid block type
+    again -> THREW java.util.zip.ZipException: invalid block type
+  raw, abc then a bad block: read 3 -> THREW java.util.zip.ZipException: invalid block type
+    again -> THREW java.util.zip.ZipException: invalid block type
+    again -> THREW java.util.zip.ZipException: invalid block type
+  raw, abc then a bad block: read 2 -> 2 ab
+    again -> THREW java.util.zip.ZipException: invalid block type
+    again -> THREW java.util.zip.ZipException: invalid block type
+  zlib, a bad check: read 100 -> THREW java.util.zip.ZipException: incorrect data check
+    again -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+    again -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  zlib, a bad check: read 23 -> THREW java.util.zip.ZipException: incorrect data check
+    again -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+    again -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  zlib, a bad check: read 22 -> 22 hello hello hello worl
+    again -> THREW java.util.zip.ZipException: incorrect data check
+    again -> THREW java.util.zip.ZipException: incorrect data check
+  gzip, a bad trailer: read 100 -> 5 first crc=2456940119 eos=false len=15
+    again -> THREW java.util.zip.ZipException: Corrupt GZIP trailer
+    again -> THREW java.util.zip.ZipException: Corrupt GZIP trailer
+    available -> 0 crc=2456940119 eos=false len=15
+  gzip, a bad trailer: read 5 -> 5 first crc=2456940119 eos=false len=15
+    again -> THREW java.util.zip.ZipException: Corrupt GZIP trailer
+    again -> THREW java.util.zip.ZipException: Corrupt GZIP trailer
+    available -> 0 crc=2456940119 eos=false len=15
+  gzip, a bad trailer: read 4 -> 4 firs crc=2886384798 eos=false len=15
+    again -> 1 t
+    again -> THREW java.util.zip.ZipException: Corrupt GZIP trailer
+    available -> 0 crc=2456940119 eos=false len=15
+  gzip, a cut trailer: read 100 -> 5 first
+    again -> THREW java.io.EOFException: null
+    again -> THREW java.io.EOFException: null
+    then -> 0 crc=2456940119 eos=false len=12
+  gzip, a cut body: read 100 -> 3 fir
+    again -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+    again -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  gzip, a bad block in the second member: read 100 -> 5 first
+    again -> THREW java.util.zip.ZipException: invalid block type
+    again -> THREW java.util.zip.ZipException: invalid block type
+a second member whose header is malformed
+  header check wrong: all -> first crc=44330908 eos=true len=57
+  method 7: all -> first crc=2921916796 eos=true len=55
+  zeros: all -> first crc=1104745215 eos=true len=57
+a stream beneath that throws
+  at 5 -> THREW java.io.IOException: boom at 5
+  at 12 -> f then java.io.IOException: boom at 12
+  at 20 -> first then java.io.IOException: boom at 20
+  at 25 -> first and the end
+  at 27 -> first and the end
+  at 40 -> firstseco then java.io.IOException: boom at 40
+a stream beneath that answers no octet
+  zlib -> hello hello hello world
+  gzip -> first
+a preset dictionary
+  available -> 1
+  read 100 -> -1 needs a dictionary: true
+  available -> 0
+  read() -> -1
+  skip(3) -> 0
+  given it: read 100 -> available 0 23 hello hello hello world
+  read 100 -> -1
+closing
+  own Inflater: close -> THREW java.io.IOException: close 1
+    read -> THREW java.lang.IllegalStateException: Inflater has been closed
+    close -> THREW java.io.IOException: close 2
+    given still open -> 0
+    closes -> 2
+  given Inflater: close -> THREW java.io.IOException: close 1
+    read -> 104
+    close -> THREW java.io.IOException: close 2
+    given still open -> 5
+    closes -> 2
+  gzip: close -> THREW java.io.IOException: close 1
+    read -> THREW java.lang.IllegalStateException: Inflater has been closed
+    close -> THREW java.io.IOException: close 2
+    given still open -> 0
+    closes -> 2
+  closed: read(null,0,1) -> THREW java.io.IOException: Stream closed
+  closed: read(b,0,2) of one -> THREW java.io.IOException: Stream closed
+  closed: skip(-1) -> THREW java.lang.IllegalArgumentException: negative skip length
+  closed: skip(0) -> THREW java.io.IOException: Stream closed
+  closed: skip(1) -> THREW java.io.IOException: Stream closed
+  closed: mark, markSupported -> false
+  closed: reset -> THREW java.io.IOException: mark/reset not supported
+  gzip closed: read(b,0,0) -> THREW java.io.IOException: Stream closed
+  gzip closed: read(null,0,1) -> THREW java.io.IOException: Stream closed
+  gzip closed: skip(0) -> THREW java.io.IOException: Stream closed
+at the end
+  read(b,0,0) -> 0
+  read(null,0,1) -> THREW java.lang.NullPointerException: null
+  read(b,0,2) of one -> THREW java.lang.IndexOutOfBoundsException: Range [0, 0 + 2) out of bounds for length 1
+  skip(1) -> 0
+  gzip read(b,0,0) -> -1
+  gzip read(null,0,1) -> -1
+  gzip read(b,0,2) of one -> -1
+others
+  the octet ff read as -> 255
+  skip past an int -> 23
+  a given inflater with input -> 23 hello hello hello world
+  read() calls the subclass's read(b,off,len) -> 1, with skip(3) 2
+  a null stream in a subclass's constructor -> THREW java.lang.NullPointerException: null
+  a null inflater and size 0 -> THREW java.lang.NullPointerException: null

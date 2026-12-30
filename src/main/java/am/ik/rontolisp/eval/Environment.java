@@ -12639,12 +12639,12 @@ public final class Environment implements Scope {
 	 * @return the octets as a packed {@code (unsigned-byte 8)} vector
 	 */
 	/**
-	 * {@code rontolisp::%inflate-new}, {@code %inflate-update} and
-	 * {@code %inflate-finish}: the streaming DEFLATE decoder a compressed HTTP reply is
-	 * read through ({@code rontolisp.http-client}). Here, and on the JVM, it is
+	 * The {@code rontolisp::%inflate-} primitives: the streaming DEFLATE decoder a
+	 * compressed HTTP reply is read through ({@code rontolisp.http-client}) and the Java
+	 * library's {@code java.util.zip} is written over. Here, and on the JVM, it is
 	 * {@link RontoInflate}; the wasm targets compile the Lisp decoder
 	 * {@link InflateLibrary} splices, pinned to this one by {@code InflateLibraryTest}.
-	 * The decoder is a host object no Lisp code but those three looks into.
+	 * The decoder is a host object no Lisp code but the primitives looks into.
 	 */
 	private static void defineInflate(Environment env) {
 		String create = LispNames.INFLATE_NEW_INTERNAL_QUALIFIED;
@@ -12668,6 +12668,49 @@ public final class Environment implements Scope {
 			requireArgCount(LispNames.INFLATE_FINISH_INTERNAL, args, 1);
 			int f = inflateDecoder(LispNames.INFLATE_FINISH_INTERNAL, args.get(0)).finish();
 			return (f == 0) ? LispNil.INSTANCE : new LispInteger(f);
+		}));
+		String input = LispNames.INFLATE_INPUT_INTERNAL_QUALIFIED;
+		env.defineFunction(input, new LispFunction(input, args -> {
+			String fn = LispNames.INFLATE_INPUT_INTERNAL;
+			requireArgCount(fn, args, 4);
+			inflateDecoder(fn, args.get(0)).input(asOctetVector(fn, args.get(1)).octets(),
+					requireIndex(fn, args.get(2)), requireIndex(fn, args.get(3)));
+			return LispNil.INSTANCE;
+		}));
+		String into = LispNames.INFLATE_INTO_INTERNAL_QUALIFIED;
+		env.defineFunction(into, new LispFunction(into, args -> {
+			String fn = LispNames.INFLATE_INTO_INTERNAL;
+			requireArgCount(fn, args, 4);
+			return new LispInteger(inflateDecoder(fn, args.get(0)).into(asOctetVector(fn, args.get(1)).octets(),
+					requireIndex(fn, args.get(2)), requireIndex(fn, args.get(3))));
+		}));
+		String message = LispNames.INFLATE_MESSAGE_INTERNAL_QUALIFIED;
+		env.defineFunction(message, new LispFunction(message, args -> {
+			requireArgCount(LispNames.INFLATE_MESSAGE_INTERNAL, args, 1);
+			return new LispString(inflateDecoder(LispNames.INFLATE_MESSAGE_INTERNAL, args.get(0)).message());
+		}));
+		String remaining = LispNames.INFLATE_REMAINING_INTERNAL_QUALIFIED;
+		env.defineFunction(remaining, new LispFunction(remaining, args -> {
+			requireArgCount(LispNames.INFLATE_REMAINING_INTERNAL, args, 1);
+			return new LispInteger(inflateDecoder(LispNames.INFLATE_REMAINING_INTERNAL, args.get(0)).remaining());
+		}));
+		String phase = LispNames.INFLATE_PHASE_INTERNAL_QUALIFIED;
+		env.defineFunction(phase, new LispFunction(phase, args -> {
+			requireArgCount(LispNames.INFLATE_PHASE_INTERNAL, args, 1);
+			return new LispInteger(inflateDecoder(LispNames.INFLATE_PHASE_INTERNAL, args.get(0)).phase());
+		}));
+		String checkValue = LispNames.INFLATE_CHECK_VALUE_INTERNAL_QUALIFIED;
+		env.defineFunction(checkValue, new LispFunction(checkValue, args -> {
+			requireArgCount(LispNames.INFLATE_CHECK_VALUE_INTERNAL, args, 1);
+			return new LispInteger(inflateDecoder(LispNames.INFLATE_CHECK_VALUE_INTERNAL, args.get(0)).checkValue());
+		}));
+		String dictionary = LispNames.INFLATE_DICTIONARY_INTERNAL_QUALIFIED;
+		env.defineFunction(dictionary, new LispFunction(dictionary, args -> {
+			String fn = LispNames.INFLATE_DICTIONARY_INTERNAL;
+			requireArgCount(fn, args, 4);
+			inflateDecoder(fn, args.get(0)).dictionary(asOctetVector(fn, args.get(1)).octets(),
+					requireIndex(fn, args.get(2)), requireIndex(fn, args.get(3)));
+			return LispNil.INSTANCE;
 		}));
 	}
 
