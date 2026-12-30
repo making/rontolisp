@@ -60,6 +60,12 @@ public final class EvalMacroRows {
 	 */
 	private static final String SCOPED_PREFIX = "%EVAL-SCOPED-";
 
+	/**
+	 * The row that stands in for that of {@link #ROW_PREFIX} in a program whose data
+	 * spells {@link LispNames#IGNORED_VALUES}: {@code multiple-value-call}'s.
+	 */
+	private static final String EXPANDED_PREFIX = "%EVAL-EXPANDED-";
+
 	private static final String PLACE_PREFIX = "%EVAL-PLACE-";
 
 	private static final String COUNTED = "%EVAL-COUNTED";
@@ -427,11 +433,12 @@ public final class EvalMacroRows {
 
 	/**
 	 * Whether a form spelling {@code name} needs the table.
-	 * @param name a standard operator's name
-	 * @return true when a row or a place row holds it
+	 * @param name a standard operator's name, or {@link LispNames#IGNORED_VALUES}
+	 * @return true when a row or a place row holds it, or one stands in for another where
+	 * it is spelled
 	 */
 	public static boolean holds(String name) {
-		return ROW_OPERATORS.contains(name) || PLACE_OPERATORS.contains(name);
+		return ROW_OPERATORS.contains(name) || PLACE_OPERATORS.contains(name) || LispNames.IGNORED_VALUES.equals(name);
 	}
 
 	/**
@@ -537,6 +544,9 @@ public final class EvalMacroRows {
 			if (LOOP_WORD_WALKS.containsValue(operator)) {
 				queue.add(operator);
 			}
+		}
+		if (operators.contains(LispNames.IGNORED_VALUES)) {
+			queue.add(EXPANDED_PREFIX + LispNames.MULTIPLE_VALUE_CALL);
 		}
 		if (needs.specialLet() || needs.specialLambda() || operators.contains(LispNames.DEFVAR)
 				|| operators.contains(LispNames.DEFPARAMETER) || operators.contains(LispNames.DECLAIM)) {
@@ -675,7 +685,7 @@ public final class EvalMacroRows {
 		Map<String, String> rows = new TreeMap<>();
 		for (String operator : selectedOperators(selected, ROW_PREFIX)) {
 			rows.put(operator,
-					Stream.of(CORRECTABLE_PREFIX, SCOPED_PREFIX)
+					Stream.of(CORRECTABLE_PREFIX, SCOPED_PREFIX, EXPANDED_PREFIX)
 						.map(prefix -> prefix + operator)
 						.filter(selected::contains)
 						.findFirst()

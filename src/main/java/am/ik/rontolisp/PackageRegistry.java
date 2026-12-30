@@ -474,7 +474,8 @@ public final class PackageRegistry {
 			LispNames.FMT_EXP_FIELD, LispNames.FMT_EXP_FREE, LispNames.FMT_GENERAL_FREE, LispNames.FMT_FIXED_FIELD,
 			LispNames.FMT_RADIX_TEXT, LispNames.STRICT_MATH_INTERNAL, LispNames.REGISTER_COMPILED_TEMPLATE,
 			LispNames.TEMPLATE_HOLE, LispNames.TEMPLATE_GENSYM, LispNames.HANDLER_BIND_INTERNAL,
-			LispNames.RESTART_CASE_INTERNAL, LispNames.RESTART_BIND_INTERNAL, LispNames.SETF_INTERNAL);
+			LispNames.RESTART_CASE_INTERNAL, LispNames.RESTART_BIND_INTERNAL, LispNames.SETF_INTERNAL,
+			LispNames.IGNORED_VALUES);
 
 	/**
 	 * The standard lambda-list keywords: {@code cl}'s symbols, read as such in every

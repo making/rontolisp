@@ -265,6 +265,9 @@ public final class LispMacroExpander {
 	 * ({@code return}, {@code lambda});
 	 * <li>{@code with-open-file} opens by CL's own call, not by one that names its mode
 	 * by position;
+	 * <li>{@code multiple-value-list}, {@code multiple-value-bind} and {@code nth-value}
+	 * answer CL's own ({@link #expandMultipleValuesForWalker}), not the reads of the
+	 * spill channel they lower to, which mean nothing outside compiled code;
 	 * <li>{@code handler-case}, the definers and the forms that establish handlers and
 	 * restarts, which the scans of a program look for by name, and a {@code setf} of a
 	 * place whose store is read off the program ({@link #expandSetfForWalker}) answer a
@@ -284,6 +287,8 @@ public final class LispMacroExpander {
 			case LispNames.CHECK_TYPE -> expandCheckType(cons, ASKED_WHERE_IT_RUNS);
 			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true);
 			case LispNames.WITH_ACCESSORS -> expandWithAccessors(cons, true);
+			case LispNames.MULTIPLE_VALUE_LIST, LispNames.MULTIPLE_VALUE_BIND, LispNames.NTH_VALUE ->
+				expandMultipleValuesForWalker(cons, sym.name());
 			case LispNames.RETURN ->
 				new LispCons(new LispSymbol(LispNames.RETURN_FROM), new LispCons(LispNil.INSTANCE, cons.cdr()));
 			case LispNames.LAMBDA -> listToCons(List.of(new LispSymbol(LispNames.FUNCTION), cons));
@@ -310,6 +315,70 @@ public final class LispMacroExpander {
 			default -> QUOTED_DEFINERS.contains(sym.name())
 					? listToCons(List.of(new LispSymbol(LispNames.DEFINITION_INTERNAL), quoteOf(cons))) : null;
 		};
+	}
+
+	/**
+	 * A multiple-value macro as {@link #expandForWalker} answers it, or null for
+	 * arguments it does not take, which its native expansion reports. The {@code &rest}
+	 * variable is always {@link LispNames#IGNORED_VALUES}: by it
+	 * {@link #foldMultipleValueCall}, and the {@code eval} of a compiled program, whose
+	 * {@code lambda} takes no lambda-list keyword, know the call for a
+	 * {@code multiple-value-bind}.
+	 *
+	 * <pre>
+	 * (multiple-value-list form)
+	 * -&gt; (multiple-value-call #'list form)
+	 * (multiple-value-bind (a b) form body...)
+	 * -&gt; (multiple-value-call #'(lambda (&amp;optional a b &amp;rest %ignored-values)
+	 *                             (declare (ignore %ignored-values)) body...)
+	 *      form)
+	 * (nth-value n form)
+	 * -&gt; (nth n (multiple-value-list form))
+	 * </pre>
+	 */
+	private static @Nullable LispVal expandMultipleValuesForWalker(LispCons cons, String operator) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		LispSymbol call = new LispSymbol(LispNames.MULTIPLE_VALUE_CALL);
+		switch (operator) {
+			case LispNames.MULTIPLE_VALUE_LIST: {
+				return parts.size() != 2 ? null
+						: listToCons(List.of(call,
+								listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.LIST))),
+								parts.get(1)));
+			}
+			case LispNames.NTH_VALUE: {
+				return parts.size() != 3 ? null : listToCons(List.of(new LispSymbol(LispNames.NTH), parts.get(1),
+						listToCons(List.of(new LispSymbol(LispNames.MULTIPLE_VALUE_LIST), parts.get(2)))));
+			}
+			default: {
+				List<LispVal> variables = parts.size() < 3 ? null : valueVariables(parts.get(1));
+				if (variables == null) {
+					return null;
+				}
+				LispSymbol ignored = new LispSymbol(LispNames.IGNORED_VALUES);
+				List<LispVal> lambdaList = new ArrayList<>();
+				lambdaList.add(new LispSymbol(LispNames.LAMBDA_OPTIONAL));
+				lambdaList.addAll(variables);
+				lambdaList.add(new LispSymbol(LispNames.LAMBDA_REST));
+				lambdaList.add(ignored);
+				List<LispVal> body = new ArrayList<>();
+				body.add(listToCons(List.of(new LispSymbol(LispNames.DECLARE),
+						listToCons(List.of(new LispSymbol("IGNORE"), ignored)))));
+				body.addAll(parts.subList(3, parts.size()));
+				return listToCons(List.of(call,
+						functionOfLambda(new LispCons(listToCons(lambdaList), listToCons(body))), parts.get(2)));
+			}
+		}
+	}
+
+	/** The elements of a list of symbols a value can be bound to, or null. */
+	private static @Nullable List<LispVal> valueVariables(LispVal list) {
+		if (list instanceof LispNil) {
+			return List.of();
+		}
+		return list instanceof LispCons cons && cons.isProperList()
+				&& cons.toList().stream().allMatch(v -> v instanceof LispSymbol symbol && !symbol.isKeyword())
+						? cons.toList() : null;
 	}
 
 	/**
@@ -615,7 +684,8 @@ public final class LispMacroExpander {
 	 * The native form behind an expansion {@link #expandForWalker} answered for a CL
 	 * macro rontolisp runs as a special form or finds by name ({@code %handler-case},
 	 * {@code %handler-bind}, {@code %restart-case}, {@code %restart-bind}, {@code %setf},
-	 * {@code %defun}, {@code %definition}), whatever a walker did to the sub-forms it
+	 * {@code %defun}, {@code %definition}) or lowers to better code than the CL call it
+	 * is ({@link #foldMultipleValueCall}), whatever a walker did to the sub-forms it
 	 * exposes; null for any other form. The interpreter evaluates the answer in the
 	 * expansion's place and the compile path folds it before any pass that looks for the
 	 * native head.
@@ -634,6 +704,7 @@ public final class LispMacroExpander {
 			case LispNames.SETF_INTERNAL -> foldSetf(cons);
 			case LispNames.DEFUN_INTERNAL -> foldDefun(cons);
 			case LispNames.DEFINITION_INTERNAL -> foldDefinition(cons);
+			case LispNames.MULTIPLE_VALUE_CALL -> foldMultipleValueCall(cons);
 			default -> null;
 		};
 	}
@@ -747,6 +818,55 @@ public final class LispMacroExpander {
 		}
 		defun.addAll(body.subList(forms, body.size()));
 		return listToCons(defun);
+	}
+
+	/**
+	 * The {@code multiple-value-list} or {@code multiple-value-bind} a
+	 * {@code multiple-value-call} is ({@link #expandMultipleValuesForWalker}), which
+	 * binds the values where it stands: the call makes a function of the body and spreads
+	 * a list of the values. Null for any other call.
+	 */
+	private static @Nullable LispVal foldMultipleValueCall(LispCons cons) {
+		if (cons.properLength() != 3) {
+			return null;
+		}
+		List<LispVal> parts = cons.toList();
+		LispVal form = parts.get(2);
+		if (parts.get(1) instanceof LispCons function && function.car() instanceof LispSymbol head
+				&& LispNames.FUNCTION.equals(head.name()) && function.cdr() instanceof LispCons name
+				&& name.cdr() instanceof LispNil && isNamed(name.car(), LispNames.LIST)) {
+			return listToCons(List.of(new LispSymbol(LispNames.MULTIPLE_VALUE_LIST), form));
+		}
+		LispCons lambda = functionLambda(parts.get(1));
+		if (lambda == null) {
+			return null;
+		}
+		List<LispVal> lambdaParts = lambda.toList();
+		List<LispVal> names = valueVariables(lambdaParts.get(1));
+		if (names == null) {
+			return null;
+		}
+		int rest = names.size() - 2;
+		if (rest < 1 || !isNamed(names.get(0), LispNames.LAMBDA_OPTIONAL)
+				|| !isNamed(names.get(rest), LispNames.LAMBDA_REST)
+				|| !isNamed(names.get(rest + 1), LispNames.IGNORED_VALUES)) {
+			return null;
+		}
+		List<LispVal> bind = new ArrayList<>();
+		bind.add(new LispSymbol(LispNames.MULTIPLE_VALUE_BIND));
+		bind.add(consList(names.subList(1, rest)));
+		bind.add(form);
+		// The declaration of the variable that is gone.
+		boolean declared = lambdaParts.size() > 2 && lambdaParts.get(2) instanceof LispCons declare
+				&& isNamed(declare.car(), LispNames.DECLARE) && declare.properLength() == 2
+				&& declare.toList().get(1) instanceof LispCons ignore && ignore.properLength() == 2
+				&& isNamed(ignore.toList().get(1), LispNames.IGNORED_VALUES);
+		bind.addAll(lambdaParts.subList(declared ? 3 : 2, lambdaParts.size()));
+		return listToCons(bind);
+	}
+
+	private static boolean isNamed(LispVal form, String name) {
+		return form instanceof LispSymbol symbol && name.equals(symbol.name());
 	}
 
 	private static LispVal foldDefinition(LispCons cons) {
@@ -64629,7 +64749,9 @@ public final class LispMacroExpander {
 	 * runtime spreading. A literal function name ({@code #'name}, {@code 'name}) stays in
 	 * the call itself, so the call names its target: a backend calls it directly, and in
 	 * tail position as its own tail call (a jump back to a defun's start on the JVM). The
-	 * name is then resolved after the arguments, as SBCL resolves it.
+	 * name is then resolved after the arguments, as SBCL resolves it. A call that is a
+	 * {@code multiple-value-list} or a {@code multiple-value-bind} becomes that one
+	 * ({@link #foldMultipleValueCall}).
 	 *
 	 * <pre>
 	 * (multiple-value-call #'list 1 (values 2 3))
@@ -64644,6 +64766,10 @@ public final class LispMacroExpander {
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException(
 					LispNames.MULTIPLE_VALUE_CALL + " expects a function form: " + cons.print());
+		}
+		LispVal folded = foldMultipleValueCall(cons);
+		if (folded != null) {
+			return folded;
 		}
 		String prefix = "__mv" + MV_COUNTER.getAndIncrement();
 		List<MvBinding> bindings = new java.util.ArrayList<>();

@@ -45225,6 +45225,25 @@ standalone:
         (destructuring-bind (a b) '(1) (list a b)) (destructuring-bind (a) '(1 2) a)
         (check-type (car (list 3)) string) (with-open-file (s "/nonexistent/f") (read-char s)))
       (print (list *l* *p*))
+      ;; every value of the form a multiple-value macro takes, a special variable among
+      ;; those it binds
+      (defun two (a b) (values a b))
+      (defun with-l (x) (list *l* x))
+      (defmacro run-takers (&rest producers)
+        `(dolist (forms (list ,@(mapcar (lambda (producer)
+                                          `(list (macroexpand-1 '(multiple-value-list ,producer))
+                                                 (macroexpand-1 '(multiple-value-bind (a b) ,producer
+                                                                   (declare (ignorable a))
+                                                                   (list b a)))
+                                                 (macroexpand-1 '(nth-value 1 ,producer))))
+                                        producers)))
+           (print (mapcar #'eval forms))))
+      (run-takers
+        (two 1 2) (if *l* (two 1 2) 3) (catch 'out (throw 'out (two 1 2))) (values) (values 1 2 3) (floor 7 2)
+        (gethash :a *h*) (intern "CAR" :cl) (find-symbol "CAR" :cl) (array-displacement *v*)
+        (read-line (make-string-input-stream "ab")) (read-from-string "ab cd") (subtypep 'integer 'number))
+      (run-expansions
+        (multiple-value-bind (*l* b) (two 3 4) (with-l b)) (multiple-value-bind () (two 3 4)))
       ;; and the tests of a type no predicate of cl's answers
       (dolist (x (list *v* *m* *s* #p"x" (make-string-output-stream) 1.5 '(1)))
         (print (mapcar (lambda (form) (eval (subst (list 'quote x) 'x form)))
@@ -45263,6 +45282,21 @@ standalone:
       "The value of (CAR (LIST 3)) is 3, which is not of type STRING."
       "OPEN: cannot open file /nonexistent/f"
       ((3 1 2) (:A 1))
+      ((1 2) (2 1) 2)
+      ((1 2) (2 1) 2)
+      ((1 2) (2 1) 2)
+      (NIL (NIL NIL) NIL)
+      ((1 2 3) (2 1) 2)
+      ((3 1) (1 3) 1)
+      ((1 T) (T 1) T)
+      ((CAR :EXTERNAL) (:EXTERNAL CAR) :EXTERNAL)
+      ((CAR :EXTERNAL) (:EXTERNAL CAR) :EXTERNAL)
+      ((NIL 0) (0 NIL) 0)
+      (("ab" T) (T "ab") T)
+      ((AB 3) (3 AB) 3)
+      ((T T) (T T) T)
+      (3 4)
+      NIL
       (:SIMPLE-VECTOR :LIST-OR-ARRAY)
       (:ARRAY :LIST-OR-ARRAY)
       (:STRING :LIST-OR-ARRAY)
