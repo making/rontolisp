@@ -148,6 +148,11 @@ final class JavaNames {
 		return symbol(receiver.lispName() + "." + method.signature() + "%v");
 	}
 
+	/** The function answering a type's values as text, {@code "null"} for a null. */
+	static LispSymbol text(JavaClass receiver) {
+		return symbol(receiver.lispName() + ".toString()%s");
+	}
+
 	/** The function answering {@code instanceof} of an interface. */
 	static LispSymbol interfaceTest(JavaClass declaration) {
 		return symbol(declaration.lispName() + "%is");
