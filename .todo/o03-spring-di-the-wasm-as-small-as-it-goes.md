@@ -10,15 +10,14 @@ smaller module is also a shorter Cranelift compile, which is spring-di's start-u
 wasmtime's cache.
 
 By the compiler's classes, `-o x.wasm` (raw / gzip -9): the tree the seventh round began from
-(2026-12-30) and the tree with that round and the text of an object whose type tells its classes
-(the default level's at `4954b4a354`):
+(2026-12-30) and the tree with that round and the text of an object whose type tells its classes:
 
 | flags | 2026-12-08 | `ebd76ce737` | the seventh round |
 |---|---|---|---|
 | `--optimize=size` | 3,107,859 / 1,163,608 | 1,017,582 / 614,311 | 933,594 / 564,588 |
 | `--component --optimize=size` | 3,114,157 / 1,163,445 | 1,025,565 / 619,175 | 943,853 / 570,231 |
-| default | 4,340,602 / 1,457,509 | 2,032,433 / 848,551 | 1,973,608 / 799,491 |
-| `--component` | 4,347,537 / 1,458,234 | 2,040,849 / 852,985 | 1,986,348 / 804,317 |
+| default | 4,340,602 / 1,457,509 | 2,032,433 / 848,551 | 1,988,924 / 812,495 |
+| `--component` | 4,347,537 / 1,458,234 | 2,040,849 / 852,985 | 2,001,668 / 817,140 |
 
 The round's levers, each with its bytes, are in `.kb/wasm-gc-strings.md` ("At the size levels the
 literals are elements of one array"), `.kb/optimize-dead-code-elimination.md` ("The least body bytes
@@ -87,7 +86,11 @@ it, a `catch_ref` for each pair of handlers (1.6 KB, another meaning).
      answer the type tells, a branch on a null that is none, 2.4 KB. The pass has the types, not an
      edit that drops one instruction.
    - **The literals in one array** (`WasmLiteralArray`) with the read in line: some 8 KB. Not timed.
-3. **The run time's Lisp with its counters and lengths declared**: the reads that bail and the dual
+3. **Where each line of a text of lines begins** (`JavaLowering.linesText`): three digits a place. By groups
+   of four 15,316 B less, and a fifth more CPU of a loop over generic signatures, for a line is searched
+   behind the others of its group; a line's place told by its group's and its own offset in it is not
+   measured.
+4. **The run time's Lisp with its counters and lengths declared**: the reads that bail and the dual
    locals are its (`%regex-gr-next`, `%java-utf8-string`, `%java-format-to`, `%java-nearest-binary`,
    `%java-read-number`). A false declaration traps on wasm where no handler catches it, so each needs
    what the callers can hand in; `LispFormatterTest`.

@@ -2910,8 +2910,8 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   `linesText`; `%java-text-line`, `Types.line`): 3 digits a place were what no compressor takes. A line is found
   behind the newlines of its group in front of it, by the backend's own search (`%java-index-of-char`): 16
   places a group at the size levels, where spring-di is 940,441 / 570,792 -> 937,038 / 567,263, and one
-  elsewhere, for 4 saved a small program 172 B and took a loop over generic signatures from 0.140 to
-  0.170 s of CPU.
+  elsewhere: 4 would be 15,316 B less of spring-di there, and took a loop over generic signatures from
+  0.140 to 0.170 s of CPU.
   **Rejected (2026-12-08): a text's words written each as one character** (U+0100 up, the
   word at its code less 255 of a text of the words; `%java-text-line`'s three tables over 1
   KB saved): the lines repeat names (`toString` 646 times among Spring's declared methods),

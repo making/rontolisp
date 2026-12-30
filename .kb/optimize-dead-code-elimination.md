@@ -2088,8 +2088,8 @@ first; a module with a table comes back as it is.
   564,588, the Workers hello-mvcfn-spring 450,911 / 308,789 -> 430,813 / 297,690, rest-controller 1,241,134 /
   775,187 -> 1,170,399 / 729,884, hello-servlet 129,925 / 71,519 -> 121,739 / 67,183, hello-clack 144,116 /
   80,065 -> 138,637 / 78,617, hello-ningle 490,063 / 246,407 -> 464,427 / 238,847, httpbin 70,342 / 36,037 ->
-  68,964 / 35,722. spring-boot-webmvc is 2,616,906 / 1,671,191 with its start-up run where it is compiled;
-  the 2,986,363 / 1,797,428 before was of a tree that refused to.
+  68,964 / 35,722, spring-boot-webmvc 2,752,121 / 1,769,577 -> 2,616,906 / 1,671,191 (its start-up run where
+  it is compiled; the 2,986,363 / 1,797,428 of the tree before was of one that refused to).
 
 Measured 2026-12-11 (raw / gzip -9), `--optimize=closed` Workers: rest-controller 4,222,981 /
 1,387,351 -> 3,583,359 / 1,306,099 (15,299 -> 17,239 functions, the code section 2,542,572 ->
