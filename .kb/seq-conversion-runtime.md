@@ -160,6 +160,8 @@ httpbin, jzon, spring-di.
 | `(count #\a string)` | 3,106 | 3,013 | 3,307 |
 | `(reduce #'+ string :key #'char-code)` | 5,577 | 5,462 | 5,775 |
 
+- CPU ms of 3,000 calls over 1,000 characters at that level, the least of five: `every` 174 -> 158, over a simple
+  vector 131 -> 117, `count` 226 -> 187.
 - **In place in every module** is not taken: hello-clack +4 B, jzon +18 (its other copy of the scan, of
   `make-array`'s `:initial-contents`, is then no longer the same body), httpbin -4. With the index an i64 +17, +31
   and +8.
