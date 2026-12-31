@@ -111,6 +111,28 @@ CL-USER> (split-sequence:split-sequence #\, "a,b,c")
 できたライブラリでも、そのソースが下記のサポート範囲に収まっている場合にのみロード
 できます。
 
+## ロードに足りないシステムを取得する
+
+[`asdf:load-system`](../reference/functions/asdf-load-system.md) と `:depends-on` は
+ネットワークに接続しません。検索で見つからないシステムがあるとロードは失敗し
+(`asdf:missing-component`、依存システムの場合は `asdf:missing-dependency`)、メッセージが
+ダウンロードするためのオプションを示します。上のプロジェクトの `:depends-on` に
+`:split-sequence` を加えた例です:
+
+```console
+$ rontolisp app/run.lisp --system-path registry/base
+Unhandled condition: Component "split-sequence" not found, required by my-app (tried: app/split-sequence.asd, registry/base/split-sequence.asd); add its directory to --system-path or RONTOLISP_SOURCE_REGISTRY, or try --fetch-systems (or RONTOLISP_FETCH_SYSTEMS=1), which downloads it if an installed dist (quicklisp) has it (not checked)
+  at run.lisp:1
+$ rontolisp app/run.lisp --system-path registry/base --fetch-systems
+42
+```
+
+`--fetch-systems` を付けるか、環境変数 `RONTOLISP_FETCH_SYSTEMS=1` を設定すると、システムの
+ロードはどれも、検索で見つからないものを `ql:quickload` と同じようにダウンロードします。
+対象は、プログラムの実行、`-e`、REPL、`rontolisp test`、`rontolisp build`、そして `-o` の
+コンパイル (コンパイル時にダウンロード) です。どの dist にもないシステムのロードは同じ
+コンディションで失敗し、メッセージは dist にもなかったことを示します。
+
 ## dist を追加する (Ultralisp)
 
 Quicklisp の dist 形式を話すディストリビューションは 1 つではなく、2 つ目として

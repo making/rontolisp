@@ -1041,23 +1041,18 @@ class AsdfSystemsTest {
 	@Test
 	void locateSearchesDirectoriesInOrder() {
 		SourceLoader loader = loaderOf(Map.of("registry/lib.asd", "(defsystem :lib)"));
-		AsdfSystems.LocatedAsd asd = AsdfSystems.locate("lib", List.of("proj", "registry"), loader);
-		assertThat(asd.path()).isEqualTo("registry/lib.asd");
+		assertThat(AsdfSystems.locate("lib", List.of("proj", "registry"), loader)).isNotNull()
+			.extracting(AsdfSystems.LocatedAsd::path)
+			.isEqualTo("registry/lib.asd");
+		assertThat(AsdfSystems.locate("lib", List.of("proj"), loader)).isNull();
 	}
 
 	@Test
 	void locateUsesThePrimaryNameForASecondarySystem() {
 		SourceLoader loader = loaderOf(Map.of("lib.asd", "(defsystem :lib)"));
-		assertThat(AsdfSystems.locate("lib/tests", List.of(""), loader).path()).isEqualTo("lib.asd");
-	}
-
-	@Test
-	void locateReportsTheTriedPaths() {
-		assertThatThrownBy(() -> AsdfSystems.locate("lib", List.of("a", "b"), loaderOf(Map.of())))
-			.isInstanceOf(IllegalStateException.class)
-			.hasMessageContaining("system 'lib' not found")
-			.hasMessageContaining("a/lib.asd")
-			.hasMessageContaining("b/lib.asd");
+		assertThat(AsdfSystems.locate("lib/tests", List.of(""), loader)).isNotNull()
+			.extracting(AsdfSystems.LocatedAsd::path)
+			.isEqualTo("lib.asd");
 	}
 
 	@Test

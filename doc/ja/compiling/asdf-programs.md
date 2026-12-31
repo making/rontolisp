@@ -37,7 +37,7 @@ rontolisp build app -o app.wasm
 rontolisp build app --native-target linux-aarch64 --optimize=size
 ```
 
-コンパイラのフラグはすべて、`-o` のときと同じようにビルドに渡ります。`rontolisp build app.asd` は、その `.asd` と同じ名前のシステムをビルドします。`:build-operation` が `program-op`(またはそのサブクラス)でないシステムの `rontolisp build` は失敗します。`asdf:make` はそのシステムをロードするだけだからです。
+コンパイラのフラグはすべて、`-o` のときと同じようにビルドに渡ります。`--fetch-systems` を付けると、[検索パスにないシステムをダウンロードします](../guides/asdf-systems.md#fetching-what-a-load-lacks)。`rontolisp build app.asd` は、その `.asd` と同じ名前のシステムをビルドします。`:build-operation` が `program-op`(またはそのサブクラス)でないシステムの `rontolisp build` は失敗します。`asdf:make` はそのシステムをロードするだけだからです。
 
 ## ビルドのしくみ
 

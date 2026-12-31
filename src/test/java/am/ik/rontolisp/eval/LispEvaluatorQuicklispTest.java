@@ -40,7 +40,7 @@ class LispEvaluatorQuicklispTest {
 	}
 
 	@Test
-	void quickloadDownloadsWhatTheSearchDoesNotFind(@TempDir Path base) throws IOException {
+	void onlyWhatTheSearchDoesNotFindIsDownloaded(@TempDir Path base) throws IOException {
 		// A project of its own on the system path, which no dist lists: nothing of it is
 		// asked of the dists but what it lacks, including a dependency the dist index
 		// never names (a secondary system's).
@@ -54,6 +54,11 @@ class LispEvaluatorQuicklispTest {
 
 		assertThat(run("(ql:quickload \"app\") (print (app-answer))", new DistClient(base, dist), project.toString()))
 			.contains("42");
+
+		// asdf:load-system is that load where the run fetches missing systems.
+		DistClient fetching = new DistClient(base.resolve("fetched"), dist);
+		fetching.setMissingSystems(DistClient.MissingSystems.FETCH);
+		assertThat(run("(asdf:load-system \"app\") (print (app-answer))", fetching, project.toString())).contains("42");
 	}
 
 	@Test
@@ -100,8 +105,7 @@ class LispEvaluatorQuicklispTest {
 					.ultralisp("fresh fresh fresh\n", "fresh " + FRESH_URL + " {sums} fresh-1.0 fresh\n", Map.of())));
 
 		assertThatThrownBy(() -> run("(ql:quickload \"fresh\")", client)).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("fresh")
-			.hasMessageContaining("installed dists (quicklisp)");
+			.hasMessage("QL:QUICKLOAD: system 'fresh' is not in the installed dists (quicklisp)");
 	}
 
 }

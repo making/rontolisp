@@ -57,7 +57,7 @@ warning about code a macro built counts at the macro call. These are printed but
 count:
 
 - a warning in a library rontolisp splices in
-- a warning in a system `ql:quickload` downloaded from a dist, which you cannot fix
+- a warning in a system downloaded from a dist, which you cannot fix
 - a line that is not about the source: the `:async t` and `--host-fetch` host
   obligations, and `warning: no JDK found` (no JDK's `lib/ct.sym` found: `java:`
   sites resolve at run time, Clojure host forms lower from the image's reflection)

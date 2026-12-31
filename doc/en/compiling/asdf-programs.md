@@ -41,10 +41,11 @@ rontolisp build app -o app.wasm
 rontolisp build app --native-target linux-aarch64 --optimize=size
 ```
 
-Every compiler flag reaches the build as it reaches `-o`. `rontolisp build app.asd`
-builds the system the `.asd` is named after; `rontolisp build` of a system whose
-`:build-operation` is not `program-op` (or a subclass) fails, since `asdf:make`
-would only load it.
+Every compiler flag reaches the build as it reaches `-o`. `--fetch-systems`
+[downloads the systems the search path lacks](../guides/asdf-systems.md#fetching-what-a-load-lacks).
+`rontolisp build app.asd` builds the system the `.asd` is named after;
+`rontolisp build` of a system whose `:build-operation` is not `program-op` (or a
+subclass) fails, since `asdf:make` would only load it.
 
 ## How it is built
 

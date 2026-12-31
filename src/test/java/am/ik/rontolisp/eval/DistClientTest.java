@@ -18,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 /**
  * The dist downloader behind {@code ql:quickload}: dist-index parsing, tarball download +
@@ -211,10 +212,11 @@ class DistClientTest {
 		List<String> alexandriaFirst = quickloadPath(base.resolve("b"), "alexandria", "iterate");
 
 		// Both orders resolve "alexandria" to alexandria's own release.
-		assertThat(AsdfSystems.locate("alexandria", iterateFirst, DistClientTest::readFile).source())
-			.contains("(:file \"alexandria\")");
-		assertThat(AsdfSystems.locate("alexandria", alexandriaFirst, DistClientTest::readFile).source())
-			.contains("(:file \"alexandria\")");
+		for (List<String> path : List.of(iterateFirst, alexandriaFirst)) {
+			assertThat(AsdfSystems.locate("alexandria", path, DistClientTest::readFile)).isNotNull()
+				.extracting(AsdfSystems.LocatedAsd::source, STRING)
+				.contains("(:file \"alexandria\")");
+		}
 	}
 
 	/** The search path a program gets by quickloading the named systems in order. */
@@ -445,7 +447,6 @@ class DistClientTest {
 		Path software = base.resolve("quicklisp").resolve("software");
 
 		assertThatThrownBy(() -> client.ensureAvailable("mylib")).isInstanceOf(IOException.class)
-			.hasMessageContaining("ql:quickload")
 			.hasMessageContaining(MYLIB_TARBALL_URL)
 			.hasMessageContaining("size");
 		assertThat(software.resolve("mylib-1.0")).doesNotExist();
@@ -469,7 +470,6 @@ class DistClientTest {
 		Path software = base.resolve("quicklisp").resolve("software");
 
 		assertThatThrownBy(() -> client.ensureAvailable("mylib")).isInstanceOf(IOException.class)
-			.hasMessageContaining("ql:quickload")
 			.hasMessageContaining("MD5")
 			.hasMessageContaining(MYLIB_TARBALL_URL);
 		assertThat(software.resolve("mylib-1.0")).doesNotExist();

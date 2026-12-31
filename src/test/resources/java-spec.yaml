@@ -1216,7 +1216,8 @@ cases:
       null 5 [5, 3.0, 5, 5.0, 5] 5.0 6.0 5.0
   # One implementation under the receiver's static type is a plain call; several are one
   # function testing the structure predicates, deepest class first. super.m() and a
-  # private method are direct.
+  # private method are direct. A null receiver is refused behind the arguments (JLS
+  # 15.12.4.4), and a bound method reference's where the reference stands (15.13.3).
   - name: a-call-is-direct-when-one-body-can-run-and-dispatched-otherwise
     main: Dispatch
     source: |
@@ -1324,6 +1325,116 @@ cases:
           int sum() {
               return next == null ? value : value + next.sum();
           }
+
+          DispatchNode link(DispatchNode other) {
+              next = other;
+              return this;
+          }
+
+          int add(int more, int... others) {
+              return value += more + others.length;
+          }
+
+          <T> T held(T one, Object two) {
+              return one;
+          }
+
+          private void drop(Object one) {
+              value = 0;
+          }
+
+          class Part {
+              Part(int size) {
+                  value = size;
+              }
+          }
+
+          static StringBuilder seen = new StringBuilder();
+          static DispatchNode shared;
+          static int zero;
+
+          static <T> T next(T value) {
+              seen.append(value);
+              shared = new DispatchNode(0, null);
+              return value;
+          }
+
+          static DispatchNode none() {
+              seen.append("none ");
+              return null;
+          }
+
+          static void tried(Runnable call) {
+              seen.setLength(0);
+              shared = null;
+              String raised = "none";
+              try {
+                  call.run();
+              }
+              catch (RuntimeException e) {
+                  raised = e.getClass().getSimpleName();
+              }
+              System.out.println(seen + ": " + raised);
+          }
+
+          static void order(DispatchNode node, DispatchScaled scaled, DispatchPlain plain, String text, StringBuilder built, Integer number, Object object, java.util.function.Function<Integer, Integer> function, int[] array) {
+              tried(() -> none().add(next(1), next(2), next(3)));
+              tried(() -> node.held(next(1), 2).toString());
+              tried(() -> node.held(1, next(2)));
+              tried(() -> node.drop(next(1)));
+              tried(() -> node.link(none().link(new DispatchNode(next(4), null))));
+              tried(() -> shared.link(new DispatchNode(next(5), null)));
+              tried(() -> {
+                  DispatchNode one = null;
+                  one.link(one = new DispatchNode(next(6), null));
+              });
+              tried(() -> scaled.scaled(next(1.5)));
+              tried(() -> plain.plain(next("p")));
+              tried(() -> text.charAt(next(1)));
+              tried(() -> text.concat(next("s")));
+              tried(() -> text.equals(next("e")));
+              tried(() -> built.append(next(1)).append(next(2)));
+              tried(() -> number.compareTo(next(1)));
+              tried(() -> object.equals(next(1)));
+              tried(() -> function.apply(next(1)));
+              tried(() -> node.add(1 / zero));
+              tried(() -> node.add(next(1), (new int[0])[next(2)]));
+              tried(() -> node.held((String) (Object) next(1), 2));
+              tried(() -> node.held(new int[next(-1)], 2));
+              tried(() -> node.add(node.value, next(1)));
+              tried(() -> node.new Part(next(1)));
+              tried(() -> {
+                  Runnable sum = none()::sum;
+                  next("late");
+              });
+              tried(() -> next(array.clone()));
+              java.io.PrintStream out = null;
+              tried(() -> out.printf("%s|%s%n", next(1), node));
+              tried(() -> out.printf("%" + next(5) + "d%n", 1));
+              tried(() -> {
+                  String held = next("a");
+                  java.util.function.Supplier<Integer> length = held::length;
+                  held = "bbb";
+                  next(length.get());
+              });
+              int at = 0;
+              try {
+                  text.charAt(at++);
+              }
+              catch (NullPointerException e) {
+                  System.out.println("at " + at);
+              }
+          }
+      }
+
+      interface DispatchPlain {
+          Object plain(String text);
+      }
+
+      record DispatchOnly(int value) implements DispatchPlain {
+          public Object plain(String text) {
+              return text + value;
+          }
       }
 
       class Dispatch {
@@ -1339,6 +1450,8 @@ cases:
               DispatchRect rect = new DispatchSquare(1);
               System.out.println(total + " " + DispatchBase.count + " " + base.describe() + " " + scaled.scaled(2).area() + " " + scaled.scaled(2).name() + " " + rect.scaled(3).area() + " " + rect.name());
               System.out.println(new DispatchNode(1, new DispatchNode(2, new DispatchNode(3, null))).sum());
+              System.out.println(new DispatchOnly(1).plain("only"));
+              DispatchNode.order(null, null, null, null, null, null, null, null, null);
           }
       }
     expected: |
@@ -1347,6 +1460,35 @@ cases:
       SQUARE/square 16.0 true true
       28.75 6 SQUARE/square[4.0]/4~ 36.0 SQUARE/square 9.0 SQUARE/square
       6
+      only1
+      none 123: NullPointerException
+      1: NullPointerException
+      2: NullPointerException
+      1: NullPointerException
+      none 4: NullPointerException
+      5: NullPointerException
+      6: NullPointerException
+      1.5: NullPointerException
+      p: NullPointerException
+      1: NullPointerException
+      s: NullPointerException
+      e: NullPointerException
+      1: NullPointerException
+      1: NullPointerException
+      1: NullPointerException
+      1: NullPointerException
+      : ArithmeticException
+      12: ArrayIndexOutOfBoundsException
+      1: ClassCastException
+      -1: NegativeArraySizeException
+      : NullPointerException
+      : NullPointerException
+      none : NullPointerException
+      : NullPointerException
+      1: NullPointerException
+      5: NullPointerException
+      a1: none
+      at 1
   # instanceof of a class is its structure predicate, of an interface the predicates of
   # the classes implementing it; a cast that can fail tests the same and throws
   # ClassCastException; null passes a cast and fails instanceof.

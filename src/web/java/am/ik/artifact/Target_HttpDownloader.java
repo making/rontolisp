@@ -13,7 +13,7 @@ import com.oracle.svm.core.annotate.TargetClass;
  * Substituting {@link HttpDownloader#get(String, HttpAccess)}, where every download
  * converges, removes the only path to {@code HttpClient} and the proxy tunnel's sockets
  * and refuses every download; each consumer prefixes the refusal with its own operation
- * ({@code ql:quickload: ...}), so the failure lands at the call site that asked. Compiled
+ * ({@code QL:QUICKLOAD: ...}), so the failure lands at the call site that asked. Compiled
  * only under the {@code web} Maven profile (it lives in {@code src/web/java}); the JVM and
  * regular native-image builds use the real {@link HttpDownloader}.
  */

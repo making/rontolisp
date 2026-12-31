@@ -100,7 +100,8 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   first, ending in `%java-no-receiver` -- null is a `NullPointerException`, a value an unchecked type
   argument let through a `ClassCastException` with no message, as where a field is read, so no method's
   signature is data (2026-12-30: spring-di at the size level 948,606 / 578,389 -> 940,441 / 570,792 raw / gzip -9); a receiver that can be a lambda is tested by `functionp`
-  first ("Lambdas" below). `super.m()` and a `private` method are direct.
+  first ("Lambdas" below). `super.m()` and a `private` method are direct. Where a null receiver
+  is refused: "A call through `null`" below.
 - **Overloads** go by the arguments fitting with no boxing, else with it, else as variable arity
   elements, then the one whose parameters convert to every other's, else
   `reference to .. is ambiguous`; a lambda and a method reference wait for the chosen parameter's
@@ -11307,7 +11308,8 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   site was measured and not made** (j82): an index test before every `aref` 9 ns an access on
   wasm (the host's check is an inline compare already), a zero test 2.6 ns a division, a null
   test free. Raised at the site where the host says nothing or the wrong thing (free): a null
-  receiver of a direct call, an intrinsic or an array's length; a negative array length;
+  receiver of a direct call or an intrinsic ("A call through `null`" below), an array's length; a
+  negative array length;
   `charAt` ("`charAt` is one read" below); a failed cast, `class A cannot be cast to class B`
   without the modules and loaders a JDK adds.
 - **A `catch` is a `handler-case` clause of type `(satisfies %catch<n>)`**
@@ -11572,6 +11574,63 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   set-then-get no program here writes. `AssertionError`, `ArrayStoreException`,
   `StackOverflowError`, `OutOfMemoryError`, `SecurityException`, `FileNotFoundException`,
   `InputMismatchException`: nothing of the run time raises them.
+
+## A call through `null` (2026-12-31)
+
+- **A null receiver is refused behind the arguments** (JLS 15.12.4.4): what evaluating one does
+  is seen first. A dispatcher answers so by itself (its last arm is `%java-no-receiver`). A direct
+  call, an intrinsic and a lambda's call test behind the LAST argument whose evaluation a program
+  can see, one that calls, assigns or raises another exception: `(C.f p (prog1 a (or p
+  (%java-npe))) b)`, a computed receiver in a `let`. With no such argument the test stays at the
+  receiver, which is the same and shorter: variables, constants, fields, arithmetic but a division,
+  a local assigned where no `try` of its body is around (`s.charAt(i++)`), the initialization of a
+  class of `java.*`.
+- **What a call does is known once the program is lowered** (`JavaReceivers.settle`, behind the
+  last pass): where the functions the arguments call only compute (a getter, a dispatcher of
+  getters) the early form is put back cons for cons, so the module is the bytes it was.
+- **In a wasm module a method two or more such calls are left of tests its receiver itself**,
+  first of all it does, and the calls do not (spring-di `--optimize=size`: 934,510 with every test
+  at its call, 934,057 with a lone call's in the method too, 933,823 so). Only of calls handing it
+  the arguments as they are (a stream's `printf` makes the text first), and not under
+  `--report-locations` (`Features.REPORTS_LOCATIONS`): `function` would name the method called, and
+  `line` the caller's caller where the call is a tail call. The JVM and the interpreter keep the
+  test at the call.
+- Trap: an operator may read an operand before it evaluates the next (the JVM's `%string-concat`
+  casts its first, `%java-unbox-boolean` raises of itself). An intrinsic takes the late test only
+  where `isKeptUntil` finds the receiver untouched up to it; else its arguments are bound first.
+- Trap: what `JavaResumable` knows of a form is its by identity, so `settle` tells what took
+  another's place (`Facts.rewritten`); and what a call asks of its argument by the form (the texts
+  it can be, what a resource's name starts and ends with) is copied to the form refusing behind it
+  (`JavaLowering.valued`), or a computed name carries the whole source tree. A format takes the
+  elements of its array and the numbers its control is joined of one by one: the test is behind the
+  last of them, ahead of the text (`toString()` is not called).
+- **A bound method reference evaluates its receiver, and refuses a null one, where it stands**
+  (JLS 15.13.3): a local or a static field that is assigned is bound as a computed one is
+  (`held::length`, then `held = "bbb"`, read the later value).
+- Not told apart, so tested first: an argument that can only raise a `NullPointerException` of its
+  own (the same class, neither with a message), and a dispatcher refusing a value an unchecked type
+  argument let through.
+- Pins: java-spec `a-call-is-direct-when-one-body-can-run-and-dispatched-otherwise`,
+  `WasmReportLocationsTest#aFrontEndsProgramNamesTheFunctionHoldingTheForm`.
+- Sizes, raw / gzip -9; the 44 other programs of size-report and the Workers of
+  hello-java, hello-clack, hello-ningle and httpbin are the same bytes:
+
+  | program | before | after | raw |
+  |---|---|---|---|
+  | spring-di `--optimize=size` | 933,594 / 564,588 | 933,837 / 564,965 | +243 (0.03 %) |
+  | spring-di default | 1,988,924 / 812,495 | 1,989,702 / 812,696 | +778 (0.04 %) |
+  | hello-mvcfn-spring | 430,813 / 297,690 | 431,008 / 297,854 | +195 (0.05 %) |
+  | rest-controller | 1,170,399 / 729,884 | 1,171,310 / 730,397 | +911 (0.08 %) |
+  | spring-boot-webmvc | 2,616,906 / 1,671,191 | 2,618,031 / 1,672,781 | +1,125 (0.04 %) |
+  | hello-servlet | 121,739 / 67,122 | 121,780 / 67,150 | +41 (0.03 %) |
+  | hello-mvcfn | 149,928 / 83,098 | 150,009 / 83,129 | +81 (0.05 %) |
+  | java-server | 92,647 / 51,103 | 92,681 / 51,144 | +34 (0.04 %) |
+  | yavi Booking | 196,545 / 117,870 | 196,593 / 117,917 | +48 (0.02 %) |
+  | shop | 52,621 / 28,956 | 52,659 / 28,998 | +38 (0.07 %) |
+  | mustache | 91,835 / 53,464 | 91,847 / 53,470 | +12 (0.01 %) |
+
+  What grows is the calls left, a `call` and one or two `local.get` each: about 700 in
+  rest-controller, 560 of them straight to a method.
 
 ## Threads (2026-11-17, j76)
 
@@ -13050,7 +13109,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
 | `xs.get(i)` on a `List` | `(java.util.ArrayList.get(int) xs i)` while `ArrayList` is the one list the program makes, else `(java.util.List.get(int)%v xs i)` |
 | `a == b` (strings) | `(eq a b)`; every string constant of such a program is a global `%string<n>` set to `(%java-intern "text")` before `main` |
 | `try { .. } catch (A \| B e) { .. }` | `(handler-case .. ((satisfies %catch0) (%t1) (let ((e (or (%java-thrown %t1) (%lisp-error %t1)))) ..)))`, `(defun %catch0 (%c) (let ((%thrown (or (%java-thrown %c) (%lisp-error %c)))) (or (A? %thrown) (B? %thrown))))` |
-| `p.get()`, `xs.length`, `s.charAt(i)` | `(C.get() (or p (%java-npe)))`; `(length (or xs (%java-npe)))`; `(let* ((%t0 (%string-code s i))) (if (< %t0 0) (%java-string-index i s) %t0))` |
+| `p.get()`, `p.put(f())`, `xs.length`, `s.charAt(i)` | `(C.get() (or p (%java-npe)))`; `(C.put(Object) p (prog1 (C.f()) (or p (%java-npe))))`; `(length (or xs (%java-npe)))`; `(let* ((%t0 (%string-code s i))) (if (< %t0 0) (%java-string-index i s) %t0))` |
 | `sb.append(x)` on a `StringBuffer` | `(let* ((%t0 sb) (%t1 x')) (let ((%t2 (%java-monitor-enter %t0))) (unwind-protect (progn (%java-sb-append %t0 %t1)) (%java-monitor-exit %t2))))`; a `StringBuilder`'s form in a program reaching no member of `Thread` |
 | `synchronized (o) { .. }`, a `synchronized` method | `(let ((%t1 (%java-monitor-enter o))) (unwind-protect (progn ..) (%java-monitor-exit %t1)))`, the lock `this`, `'Class` for a static method and `Class.class`; `(progn (or o (%java-npe)) ..)` in a program reaching no member of `Thread` |
 | a `volatile` field read, written | `(rontolisp:with-mutex ((%java-volatile)) (C.f o))`; `(let* ((%t0 v)) (rontolisp:with-mutex ((%java-volatile)) (setf (C.f o) %t0)))`; the plain access in a program reaching no member of `Thread` |
