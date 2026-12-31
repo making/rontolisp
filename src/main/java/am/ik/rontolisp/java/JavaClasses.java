@@ -739,6 +739,16 @@ final class JavaClasses {
 	record Handing(int control, int arguments, boolean copied) {
 	}
 
+	/**
+	 * The kinds of argument the methods of {@link #handing} are given where no copy is
+	 * called -- any of an array whose elements only the run tells or the body changes --:
+	 * their formats read them where they run.
+	 */
+	final Map<JavaClass.Method, Set<JavaEmitter.Formatted>> handed = new IdentityHashMap<>();
+
+	/** Those of {@link #handing} whose bodies can change the array they are given. */
+	final Set<JavaClass.Method> handingChanged = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
 	/** The copies of the methods {@link #handing} has, by what each is told. */
 	final Map<JavaClass.Method, Map<List<Object>, JavaClass.Method>> copies = new IdentityHashMap<>();
 
@@ -749,10 +759,95 @@ final class JavaClasses {
 	boolean walks;
 
 	/**
-	 * The fields of {@code String} whose texts name something, each with what a text
-	 * given it names: every assignment names what it gives.
+	 * The fields and the locals of {@code String} whose texts name something, by their
+	 * declarations, each with what a text given it names: every assignment names what it
+	 * gives.
 	 */
-	final Map<JavaClass.Field, Set<JavaEmitter.Naming>> namingFields = new IdentityHashMap<>();
+	final Map<Object, Set<JavaEmitter.Naming>> namingVariables = new IdentityHashMap<>();
+
+	/**
+	 * The methods of the program answering a {@code String} whose texts name something,
+	 * each with what a text it returns names.
+	 */
+	final Map<JavaClass.Method, Set<JavaEmitter.Naming>> namingAnswers = new IdentityHashMap<>();
+
+	/** A parameter of a method or a constructor. */
+	record Passed(JavaClass.Method method, int index) {
+	}
+
+	/** A local, the one it is: two files can hold declarations equal to the place. */
+	record Declared(Object declaration) {
+
+		@Override
+		public boolean equals(@Nullable Object other) {
+			return other instanceof Declared local && local.declaration == this.declaration;
+		}
+
+		@Override
+		public int hashCode() {
+			return System.identityHashCode(this.declaration);
+		}
+
+	}
+
+	/**
+	 * The texts the program gives what a format's control is read of: a parameter
+	 * ({@link Passed}), a field, a local ({@link Declared}) by its assignments, the
+	 * callers of a method.
+	 */
+	final Map<Object, Given> given = new HashMap<>();
+
+	/** The {@link Given#readers} of what was found to be given another text since. */
+	final Set<Object> outdated = new java.util.LinkedHashSet<>();
+
+	/** The few texts the program gives a value, as far as its passes found them. */
+	final class Given implements JavaEmitter.Naming {
+
+		/** The most texts a control is written by the pieces of each of. */
+		static final int MOST = 16;
+
+		private JavaEmitter.@Nullable Texts texts;
+
+		/** The bodies of a library lowered for the texts found so far. */
+		final Set<Object> readers = new java.util.LinkedHashSet<>();
+
+		/**
+		 * @param absent whether it can be {@code null} whatever it is given
+		 */
+		Given(boolean absent) {
+			this.texts = new JavaEmitter.Texts(List.of(), absent);
+		}
+
+		/** Them, {@code null} where one is computed where the program runs. */
+		JavaEmitter.@Nullable Texts texts() {
+			return this.texts;
+		}
+
+		/** Gives it more, {@code null} a text computed where the program runs. */
+		void give(JavaEmitter.@Nullable Texts more) {
+			JavaEmitter.Texts known = this.texts;
+			JavaEmitter.Texts all = known == null || more == null ? null : either(known, more);
+			if (known != null && !known.equals(all)) {
+				this.texts = all;
+				// what was lowered for the texts found so far is lowered again
+				changed();
+				outdated.addAll(this.readers);
+			}
+		}
+
+		@Override
+		public void name(JavaEmitter.Context lowering, @Nullable String text) {
+			give(text == null ? null : new JavaEmitter.Texts(List.of(text), false));
+		}
+
+		/** The texts of a value that is one of two, {@code null} for many. */
+		static JavaEmitter.@Nullable Texts either(JavaEmitter.Texts one, JavaEmitter.Texts other) {
+			Set<String> each = new java.util.LinkedHashSet<>(one.each());
+			each.addAll(other.each());
+			return each.size() > MOST ? null : new JavaEmitter.Texts(List.copyOf(each), one.absent() || other.absent());
+		}
+
+	}
 
 	/**
 	 * The parameters some body assigns, and the locals declared with a constant text or
@@ -794,6 +889,9 @@ final class JavaClasses {
 	 * held in locals of their own.
 	 */
 	final Set<Object> heldTexts = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The locals a format's control was read of ({@code JavaLowering.givenTexts}). */
+	final Set<Object> controls = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/** The locals and the fields of {@code String} some body assigns any other text. */
 	final Set<Object> computedTexts = java.util.Collections.newSetFromMap(new IdentityHashMap<>());

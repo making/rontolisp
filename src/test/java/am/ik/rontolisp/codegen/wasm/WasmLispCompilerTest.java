@@ -1603,10 +1603,13 @@ class WasmLispCompilerTest {
 		assertThat(compile(scan.formatted(" (f #\\b \"ab\")"))).hasSizeLessThan(5_000);
 		// A vector is listed by a function of the runtime, not by a loop over aref, which
 		// brought the checks and the dispatch of one and a generic subtraction: measured
-		// 4,029, and 5,071 with the loop.
-		assertThat(compile(
-				"(defun f (s) (every #'characterp s))" + "(print (list (f (vector 1 2)) (f (list 1 2)) (f \"ab\")))"))
-			.hasSizeLessThan(4_500);
+		// 4,029, and 5,071 with the loop. At the size level it is the loop, whose index
+		// steps where it stands in a module that calls the generic subtraction nowhere
+		// else: measured 4,251, and 4,821 with the call.
+		String listed = "(defun f (s) (every #'characterp s))"
+				+ "(print (list (f (vector 1 2)) (f (list 1 2)) (f \"ab\")))";
+		assertThat(compile(listed)).hasSizeLessThan(4_500);
+		assertThat(compile(listed, OptimizeLevel.SIZE)).hasSizeLessThan(4_500);
 		// A list becomes a vector by one loop over its cells into the storage the shared
 		// maker of vectors is given, so a program that has no array operator has none of
 		// the generic element accesses either: over the same program calling vector,
