@@ -1723,7 +1723,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (!searchesClasses()) {
 			for (JavaClass declaration : defined) {
-				structure(declaration, null, forms);
+				structure(declaration, null, named, forms);
 			}
 		}
 		else {
@@ -1734,7 +1734,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			for (JavaClass declaration : structureOrder(defined, under)) {
 				List<JavaClass> subtree = new ArrayList<>();
 				preorder(declaration, under, subtree);
-				structure(declaration, subtree.size() > 1 ? subtree : null, forms);
+				structure(declaration, subtree.size() > 1 ? subtree : null, named, forms);
 				if (subtree.size() > 1) {
 					tests.add(structureTest(JavaNames.predicate(declaration), subtree));
 				}
@@ -3320,18 +3320,25 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * A class's structure.
+	 * A class's structure. One no form makes an instance of -- an abstract class, a class
+	 * only tested or read -- has no constructor, so no layout number: the ones there are
+	 * lie side by side ({@code .kb/instance-syntax.md}). A session's next form may make
+	 * one.
 	 * @param tested the structures its test lists, where it is a function of its own
 	 * ({@link #structureTest}); {@code null} for the one {@code defstruct} makes
+	 * @param named the names of the program's forms
 	 */
-	private void structure(JavaClass declaration, @Nullable List<JavaClass> tested, List<LispVal> out) {
+	private void structure(JavaClass declaration, @Nullable List<JavaClass> tested, Set<String> named,
+			List<LispVal> out) {
 		List<LispVal> header = new ArrayList<>();
 		header.add(JavaNames.structure(declaration));
 		if (declaration.superclass != null) {
 			header.add(list(new LispSymbol(":INCLUDE"), JavaNames.structure(declaration.superclass)));
 		}
 		header.add(list(new LispSymbol(":CONC-NAME"), JavaNames.accessorPrefix(declaration)));
-		header.add(list(new LispSymbol(":CONSTRUCTOR"), JavaNames.allocator(declaration), NIL));
+		LispSymbol allocator = JavaNames.allocator(declaration);
+		header.add(this.session != null || named.contains(allocator.name())
+				? list(new LispSymbol(":CONSTRUCTOR"), allocator, NIL) : list(new LispSymbol(":CONSTRUCTOR"), NIL));
 		header.add(list(new LispSymbol(":PREDICATE"), tested == null ? JavaNames.predicate(declaration) : NIL));
 		header.add(list(new LispSymbol(":COPIER"), NIL));
 		header.addAll(structureOptions());

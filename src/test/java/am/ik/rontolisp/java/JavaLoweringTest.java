@@ -486,7 +486,8 @@ class JavaLoweringTest {
 	@Test
 	void theLoweringTable() {
 		// A class is a structure, extends its :include, a field a slot with its type's
-		// default, a static field a global set before main; a method's function has
+		// default, one whose allocator no constructor's function calls has none, a static
+		// field a global set before main; a method's function has
 		// its signature in its name; a call is direct with one body and a function
 		// over the structure predicates with several, a funcall where the receiver can
 		// only be a lambda; + is by the operands' static types; an unboxing tests for
@@ -540,7 +541,7 @@ class JavaLoweringTest {
 						""",
 						"L1.java"))
 			.contains(
-					"(DEFSTRUCT (|Base| (:CONC-NAME |Base.|) (:CONSTRUCTOR |%make-Base| NIL) (:PREDICATE |Base?|) "
+					"(DEFSTRUCT (|Base| (:CONC-NAME |Base.|) (:CONSTRUCTOR NIL) (:PREDICATE |Base?|) "
 							+ "(:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|label| NIL))",
 					"(DEFSTRUCT (|Circle| (:INCLUDE |Base|) (:CONC-NAME |Circle.|) (:CONSTRUCTOR |%make-Circle| "
 							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|r| 0.0))",

@@ -2330,6 +2330,16 @@ more; four rounds at most.
   (`WasmOutliner.savingByFunction`, once; a factor for a pair saves less): uncharged, the
   ci-spec corpus grew 2,916 B. Behind the tables the bytes are counted as they stay, so no
   module grows. The second merge alone saves four fifths of what the two do.
+- **And what the last move would** (`WasmInliner.savingByFunction`: each function called once,
+  weighed alone over the bodies as they are), of each member and of each function they push,
+  which stays once it is named; and for each they are the first to name a byte a call, six at
+  most, as nothing is taken from around its calls any more (`WasmCallSites`,
+  `WasmI31Arguments`). Uncharged, a group counted as saving 12 B pushed nine functions called
+  once and made the shop 60 B larger. 2026-12-31, spring-di at the size level 909,643 / 542,696
+  -> 906,478 / 539,862, the move's part 2,146 B; for the naming, 2 / 4 / 6 / 12 B whatever the
+  calls save 497 / 1,020 / 836 / 287, a byte a call up to six 1,019 and none of it on the
+  ci-spec cases that evaluate. The least saving a byte lower gives ten of 278 cases 4 B back and
+  takes 26 of spring-di.
 - **A group at the margin flips with any change of the program**: its charge moves with the
   bodies elsewhere, so a small change can show a few hundred bytes that are not its own.
 - **No operand where a table takes the call, or the first request pays**: an arm that pushes
