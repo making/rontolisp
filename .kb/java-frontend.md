@@ -3434,6 +3434,12 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   turn, the LZ4-packed modules of the day before). Pinned by
   `WasmLispCompilerIntegrationTest#compileAndRunInstancePrimitives` (201 runs as one search
   against 101 and 100 as two, at the default and the size level).
+  - **Numbers one after another whose clauses follow each other are one run at every level** (2026-12-31,
+    `Clauses.following`): its leaf subtracts a constant. A record's address has its bytes between it and the next, so
+    this is a bare structure's alone: `%structure-place` of 1,300 structures is a compare or two.
+  - **Counted, not built** (2026-12-31, spring-di at the size level): the trees of 16 to 127 runs in a test position, 14
+    of 554 runs, are some 3.4 KB of code in nine functions; a search shared by all, over a table of where the runs begin
+    (two bytes each, a number's), would be some 60 B and 11 B a test.
 - **And the arms behind the search are one call through a table of functions** at the size
   levels (`am.ik.wasm.WasmTabledArms`,
   [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
