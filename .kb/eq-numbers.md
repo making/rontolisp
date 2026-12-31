@@ -8,9 +8,11 @@ identity (interned offset on wasm); a number or a character by type and value. `
 `assq` lower to `eq`).
 
 **wasm-GC needs no object for a literal operand** (`WasmEmitHelper.tryEmitDirectComparison`,
-value and test position, so `case` and `ecase` too). A keyword or quoted symbol is a `ref.test` of the
+value and test position, so `case` and `ecase` too). Against `nil` it is `null`. A keyword or quoted
+symbol is a `ref.test` of the
 other operand and its id against the name's offset, `%symbol-is`'s test, with the name still
-recorded as spelled so the gates read the same program. So is `t`: `ref.eq` with the global that holds
+recorded as spelled so the gates read the same program (not one the implementation quotes,
+`%unspelled-quote`). So is `t`: `ref.eq` with the global that holds
 it would be wrong, `(intern "T")` is another reference of the same id. A character is the test of its
 type and of its code ("A set of characters", below). An integer in the i31 range is `ref.eq`
 alone, since `_int_new` never boxes one; a quoted fixnum (`case` quotes its keys) is the bare one,
@@ -49,6 +51,11 @@ compared. Where only the truth is asked, all is the code read once:
   `WasmCharacterSet`. In line, `i64.eq` a code, or a bit of one 64-bit mask for more than three codes of an
   aligned window of 64; at the size levels `_chr_is`, or `_chr_in(x, start, mask)` for those within 32 of
   the least. A `find` of more than eight tests, or at size of more bytes than its string and its call, stays a walk.
+- **Literals of several kinds, a `member`'s list or a `case` arm's keys, are a test a kind joined by `i32.or`**
+  (`WasmConditionCompiler.tryCompileAmong`): `null`, the characters', the symbols' ids', a `ref.eq` an integer. Each
+  reads the item from a local: a plain one, or an unboxed one of no shadow (its slot, 5 bytes a key), where it is, and
+  any other form bound once. The walk is left to an element of another kind (a float, a bignum, a string, a cons), to
+  more than 32 elements that are no characters, to an async body, and to a `member` asked for its value.
 - A dispatch over characters is a table where that is fewer bytes ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
   "A chain over integer keys, a table").
 
@@ -63,21 +70,40 @@ gzip cuts its blocks); hello-clack's Worker 144,535 / 80,155 -> 144,129 / 80,080
 490,532 / 246,401 -> 490,127 / 246,485, httpbin's 70,500 / 36,101 -> 70,355 / 36,042. jzon's parse, the
 least / the median of 7: 254 / 280 -> 191 / 212 ms, stringify 35 / 35 -> 27 / 28.
 
-Pins: `WasmLispCompilerTest#aNameDispatchArmIsAnOffsetCompare` (no global and no list or string left),
+Pins: `WasmLispCompilerTest#aNameDispatchArmIsAnOffsetCompare` (no global and no list or string left; an `eql` with
+nil the bytes of `null`),
 ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice` and
 `a-test-over-literal-symbols-and-through-a-let`.
 
-Left: a character local is a box; `char=` chains and `case` over a mix of kinds are tests one by one; a
-`find` whose answer is used walks, and so does a `member` of a literal list that is neither all characters nor
-all symbols. ns a test, its loop and the read of the element taken off (2026-12-31, the default level, 10,000,000
-elements, the least of nine):
+**What the tests of several kinds took off** (2026-12-31, against `4f25449133`, raw / `gzip -9`): a jzon parse and
+stringify 242,963 / 93,470 -> 241,760 / 93,035, at size 129,969 / 72,240 -> 129,747 / 72,130; at size hello-ningle's
+Worker 461,876 / 236,975 -> 461,690 / 236,776, hello-clack's 138,025 / 78,073 -> 137,953 / 78,028, spring-di 852,555 ->
+852,509; zlib 79,176 / 31,251 -> 79,076 / 31,227; httpbin's and the Java rows of `size-report` the same bytes. No program
+larger at any level, the rows and 160 small ones; a list's site 60 to 128 B less at the default level and 56 to 66 at
+size, an `or` of six kinds 23 and none, an `eql` with nil 5 and none. CPU ns a test, its loop in it (the least of five,
+10,000,000 elements), the walk of a list of nil, integers, characters and symbols -> the tests, by where the item is:
+
+| the list | the first | the middle | none of it |
+|---|---|---|---|
+| 2 | 11 -> 7 | 30 -> 9 (the last) | 31 -> 8 |
+| 4 | 12 -> 9 | 51 -> 11 | 57 -> 12 |
+| 8 | 13 -> 12 | 67 -> 12 | 113 -> 11 |
+| 16 | 11 -> 13 | 97 -> 15 | 224 -> 12 |
+| 32 | 12 -> 12 | 184 -> 16 | 421 -> 19 |
+
+`(eql x nil)` 11 -> 5. At size, where the loop is 36 to 40: of 4, 49 -> 63, 101 -> 79 and 100 -> 49; of 16 the first
+50 -> 103 and none 273 -> 69. Every test is made, so a hit on the first element of a long list is the one case that
+costs more.
+
+Left: a character local is a box; a `char=` chain is a test a comparison; a `find` whose answer is used walks. ns a test,
+its loop and the read of the element taken off (2026-12-31, the default level, 10,000,000 elements, the least of nine):
 
 | test | ns |
 |---|---|
 | `(char= c x)`, `(eql c #\e)`, `(eql c x)` of one object | 1 |
 | `(eql c x)`, two characters neither a literal; of symbols; of integers | 7; 4; 0.3 |
 | `(member c '(#\e #\Newline))`; `(or (null c) (eql c #\Newline))` | 2; 2 |
-| `(member c '(nil #\Newline))`; `(member c x)`, X a list of two | 25; 27 |
+| `(member c '(nil #\Newline))`; `(member c x)`, X a list of two | 2; 27 |
 | `(find c "eq,;")`, its truth; its value | 3; 40 |
 
 `(eql (char s i) x)` is 9 more than `(char= (char s i) x)`: the character is made to be compared. No site of a jzon
