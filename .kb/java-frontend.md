@@ -5450,9 +5450,9 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   classes that ask for a mock (`JavaMocks.asks`: `@Mock`, `@Spy`, and one of a library whose file,
   or the file of an element's type, imports Mockito -- Spring's, by no name), what their elements
   name, the calls of `Mockito.mock`, `spy`, `mockStatic` and `mockConstruction` by their argument's
-  `Class<T>`, by the element type of
-  the array `mock()` finds its type by (`JavaLowering.reified`), through a method's own `Class`
-  parameter (`JavaMocks.passed`), and the classes an object given to `spy` can be of. Under
+  `Class<T>`, by the element type of the array `mock()` finds its type by (`JavaLowering.reified`),
+  through a method's own `Class` parameter (`JavaMocks.passed`), and the classes an object given to
+  `spy` can be of. Under
   `RETURNS_DEEP_STUBS`, `RETURNS_MOCKS` or `RETURNS_SMART_NULLS` (their name in a file of the
   program) also what a call on a mocked type answers. Any other is an
   `UnsupportedOperationException` naming the type.
@@ -5474,9 +5474,10 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   what the library's source calls (a JDK's `ZonedDateTime.parse` answers by the mocked `from`).
 - **Refused where it runs**: extra interfaces, enums, local and anonymous classes, sealed interfaces
   and abstract classes (Mockito's inline maker refuses these too), a type no call names, a class of
-  the library with a `native` method, which no override is asked for (`Scanner`, `ClassLoader`); the static
-  methods and the construction of a class with no source in the library (`JavaClass.intrinsic`) and of
-  a local one, the construction of an inner one, whose constructor takes more than is written.
+  the library with a `native` method, which no override is asked for (`Scanner`, `ClassLoader`); the
+  static methods and the construction of a class with no source in the library
+  (`JavaClass.intrinsic`) and of a local one, the construction of an inner one, whose constructor
+  takes more than is written.
   `String`, `Class` and the boxes are refused in Mockito's words, by its own `isTypeMockable`, and so
   are the static methods of `System` and `Thread`.
 - **Mockito is compiled only where the tests name it** (`JavaMocks.any`: a file of their tree, one
