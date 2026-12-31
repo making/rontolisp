@@ -704,12 +704,18 @@ final class JavaClasses {
 	boolean objectHashes;
 
 	/**
-	 * The parameters of static and private methods whose texts name something to the
+	 * The parameters of methods and constructors whose texts name something to the
 	 * lowering (a formatter's pattern, a zone's id), by method and index, each with what
 	 * a text passed there names: a call of the method names what it passes, any other way
 	 * to it what a text computed where the program runs names.
 	 */
 	final Map<JavaClass.Method, Map<Integer, Set<JavaEmitter.Naming>>> namingParameters = new IdentityHashMap<>();
+
+	/**
+	 * The fields of {@code String} whose texts name something, each with what a text
+	 * given it names: every assignment names what it gives.
+	 */
+	final Map<JavaClass.Field, Set<JavaEmitter.Naming>> namingFields = new IdentityHashMap<>();
 
 	/**
 	 * The parameters some body assigns, and the locals declared with a constant text or
@@ -2142,6 +2148,11 @@ final class JavaClasses {
 		// JLS 8.9: an enum is sealed where a constant has a body and final where none has
 		boolean bodied = made.isEnum && declaration.constants().stream().anyMatch(constant -> constant.body() != null);
 		made.isSealed = modifiers.contains("sealed") || bodied;
+		// JDK 25 answers Class.isSealed() true for this class, which its source does not
+		// write (probe, 2026-12-31)
+		if (made.name.equals("java.lang.invoke.MethodHandle")) {
+			made.isSealed = true;
+		}
 		made.isFinal = modifiers.contains("final") || made.isRecord || (made.isEnum && !bodied);
 		this.units.put(made, unit);
 		this.unitsRead.add(unit);

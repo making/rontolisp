@@ -23016,7 +23016,9 @@ standalone:
   # vector or hash table handed where Java takes an Iterable, a List or a Map is a view of
   # it, NIL the empty list: a change of a list keeps its first cell, a vector's length is
   # fixed. A collection Java hands back is a list, a map an EQUAL hash table, a view the
-  # Lisp value it shows -- a native method's arguments and value included.
+  # Lisp value it shows -- a native method's arguments and value included. A format's
+  # control and a formatter's pattern Lisp gives a constructor or a method have what the
+  # Java file's own have not.
   - name: common-lisp-and-java-call-each-other
     file: main.lisp
     source: |
@@ -23054,6 +23056,9 @@ standalone:
         (format t "~a~%" (|Geometry.count(java.util.Map,java.util.List)| tally (list "a" "b" "c" "a")))
         (format t "~a ~a~%" (gethash "a" tally) (gethash "c" tally)))
       (format t "~s~%" (gethash "squares" (|Geometry.squares(int)| 3)))
+      (let ((label (|Label.new(String)| "%.2f|%1$e")))
+        (format t "~a ~a ~a~%" (|Label.own()|) (|Label.of(Object)| label 1.5d0)
+                (|Label.on(String,int)| label "EEE d" 5)))
     stdout: |
       12
       HI! 49 true Q
@@ -23079,14 +23084,38 @@ standalone:
       3 [a, c, b, a]
       2 1
       (1 4 9)
+      1 2026 1.50|1.500000e+00 Mon 5
     files:
       Geometry.java: |
+        import java.time.LocalDate;
+        import java.time.format.DateTimeFormatter;
         import java.util.ArrayList;
         import java.util.HashMap;
         import java.util.List;
         import java.util.Map;
 
         record Point(int x, int y) { }
+
+        class Label {
+            private final String control;
+
+            Label(String control) {
+                this.control = control;
+            }
+
+            String of(Object value) {
+                return String.format(control, value);
+            }
+
+            String on(String pattern, int day) {
+                return DateTimeFormatter.ofPattern(pattern).format(LocalDate.of(2026, 1, day));
+            }
+
+            static String own() {
+                Label own = new Label("%d");
+                return own.of(1) + " " + own.on("yyyy", 1);
+            }
+        }
 
         class Geometry {
             static native int square(int n);
@@ -23974,6 +24003,7 @@ standalone:
               });
               reflect("String.charAt", () -> String.class.getMethod("charAt", int.class).invoke("abc", 1));
               reflect("String.valueOf", () -> String.class.getMethod("valueOf", int.class).invoke(null, 42));
+              reflect("String.format", () -> String.class.getMethod("format", String.class, Object[].class).invoke(null, "%05d|%.2f|%h", new Object[] { 7, 1.5, "x" }));
               reflect("String.compareTo", () -> {
                   Method bridge = String.class.getMethod("compareTo", Object.class);
                   return bridge + " " + bridge.isBridge() + " " + bridge.isSynthetic() + " " + bridge.invoke("a", "b");
@@ -25286,6 +25316,7 @@ standalone:
       String.length: public int java.lang.String.length() 1 -> 4 (String)
       String.charAt: b (Character)
       String.valueOf: 42 (String)
+      String.format: 00007|1.50|78 (String)
       String.compareTo: public int java.lang.String.compareTo(java.lang.Object) true true -1 (String)
       String.missing: java.lang.NoSuchMethodException: java.lang.String.missing()
       Integer.MAX_VALUE: public static final int java.lang.Integer.MAX_VALUE -> 2147483647 (String)
@@ -52386,6 +52417,147 @@ standalone:
            2|00000000000002
               3|000000000000003
           2|11   |
+  # A control a program hands on -- to a constructor and the field it sets, a record's
+  # component, a body its receiver chooses, a text joined to others -- is what every call
+  # gives it: the format holds the conversions those name, and answers a JDK's text.
+  - name: a-control-handed-on-is-what-its-calls-give-it
+    file: Handed.java
+    source: |
+      import java.util.*;
+
+      public class Handed {
+          static abstract class Message {
+              protected final String format;
+
+              Message(String format) {
+                  this.format = Objects.requireNonNull(format, "no format");
+              }
+
+              static Message of(String format, Object one) {
+                  return new One(format, one);
+              }
+
+              static Message of(String format, Object one, Object two) {
+                  return new Two(format, one, two);
+              }
+          }
+
+          static final class One extends Message {
+              final Object one;
+
+              One(String format, Object one) {
+                  super(format);
+                  this.one = one;
+              }
+
+              @Override
+              public String toString() {
+                  return String.format(this.format, this.one);
+              }
+          }
+
+          static final class Two extends Message {
+              final Object one, two;
+
+              Two(String format, Object one, Object two) {
+                  super(format);
+                  this.one = one;
+                  this.two = two;
+              }
+
+              @Override
+              public String toString() {
+                  return String.format(this.format, this.one, this.two);
+              }
+          }
+
+          enum Unit {
+              METER("%.1f m"), FOOT("%,.0f ft"), NONE(null);
+
+              private final String format;
+
+              Unit(String format) {
+                  this.format = format;
+              }
+
+              String of(double length) {
+                  return format == null ? "none" : format.formatted(length);
+              }
+          }
+
+          record Row(String format, int cells) {
+              String of(Object... values) {
+                  return String.format("|" + format + "|" + cells + "%n", values);
+              }
+          }
+
+          interface Log {
+              void log(String control, Object... args);
+          }
+
+          static class Named implements Log {
+              private final String name;
+
+              Named(String name) {
+                  this.name = name;
+              }
+
+              @Override
+              public void log(String control, Object... args) {
+                  System.out.printf(name + ": " + control + "%n", args);
+              }
+          }
+
+          static class Loud extends Named {
+              Loud() {
+                  super("loud");
+              }
+
+              @Override
+              public void log(String control, Object... args) {
+                  super.log(control + "!", args);
+              }
+          }
+
+          static void check(boolean ok, String control, Object... args) {
+              if (!ok) {
+                  throw new IllegalStateException(String.format(control, args));
+              }
+          }
+
+          public static void main(String[] args) {
+              int n = 1;
+              System.out.println(Message.of("%d item", n) + "|" + Message.of("%2$s of %1$05d", 12, "many") + "|" + Message.of("%S", null));
+              try {
+                  System.out.println(Message.of("%d: %c", 1, true));
+              }
+              catch (IllegalFormatException e) {
+                  System.out.println(e.getMessage());
+              }
+              for (Unit unit : Unit.values()) {
+                  System.out.print(unit.of(1234.56) + ";");
+              }
+              System.out.print(new Row("%-6s|%4d", 2).of("ab", 12) + new Row("%x", 1).of(255));
+              for (Log log : new Log[] {new Named("main"), new Loud()}) {
+                  log.log("%s and %b", "text", n > 0);
+              }
+              try {
+                  check(n == 1, "%d arguments", n);
+                  check(n > 1, "%d arguments of %h", n, "hi");
+              }
+              catch (IllegalStateException e) {
+                  System.out.println(e.getMessage());
+              }
+          }
+      }
+    stdout: |
+      1 item|many of 00012|NULL
+      c != java.lang.Boolean
+      1234.6 m;1,235 ft;none;|ab    |  12|2
+      |ff|1
+      main: text and true
+      loud: text and true!
+      1 arguments of d01
   # A final instance field every construction of the program sets to one constant
   # folds; a subclass's constructor, a final field written after setAccessible(true),
   # and an instance a new by reflection makes keep the field.
@@ -53037,7 +53209,7 @@ standalone:
     image:
       static: "UnsupportedOperationException: a mock of the static methods of class java.lang.Integer is not supported by the experimental Java subset"
       construction: "UnsupportedOperationException: a mock of the construction of class java.lang.String is not supported by the experimental Java subset"
-      scanner: "UnsupportedOperationException: a mock of the class java.util.Scanner is not supported by the experimental Java subset yet"
+      methodhandle: "UnsupportedOperationException: a mock of the sealed abstract class java.lang.invoke.MethodHandle is not supported by the experimental Java subset yet"
       enum: "UnsupportedOperationException: a mock of the enum p.MockTest$Color is not supported by the experimental Java subset yet"
       sealed: "UnsupportedOperationException: a mock of the sealed interface p.MockTest$Mark is not supported by the experimental Java subset yet"
       extra: "UnsupportedOperationException: a mock of interface p.Repo with the extra interfaces [interface p.MockTest$Inner] is not supported by the experimental Java subset"
@@ -53208,8 +53380,16 @@ standalone:
       import static org.mockito.Mockito.withSettings;
 
       import java.io.IOException;
+      import java.lang.invoke.MethodHandle;
+      import java.lang.reflect.Constructor;
+      import java.lang.reflect.Field;
+      import java.lang.reflect.Method;
+      import java.net.URL;
       import java.time.LocalDate;
       import java.time.ZonedDateTime;
+      import java.time.format.DateTimeFormatter;
+      import java.time.format.DateTimeFormatterBuilder;
+      import java.time.format.ResolverStyle;
       import java.util.ArrayList;
       import java.util.List;
       import java.util.Map;
@@ -53308,6 +53488,24 @@ standalone:
 
           }
 
+          class Part {
+
+              final int seed;
+
+              Part() {
+                  this.seed = 0;
+              }
+
+              Part(int seed) {
+                  this.seed = seed;
+              }
+
+              int value() {
+                  return this.seed;
+              }
+
+          }
+
           // What a mock is made of, or why none is.
           static void made(String what, Executable mock) {
               String said = "made";
@@ -53399,6 +53597,47 @@ standalone:
           }
 
           @Test
+          void aClassWithNativeMethods() throws Exception {
+              Scanner scanner = mock(Scanner.class);
+              when(scanner.next("a")).thenReturn("x");
+              when(scanner.hasNext("a")).thenReturn(true);
+              when(scanner.useDelimiter("d")).thenReturn(scanner);
+              when(scanner.nextLine()).thenReturn("line");
+              System.out.println(scanner.next("a") + " " + scanner.hasNext("a") + " " + (scanner.useDelimiter("d") == scanner)
+                      + " " + scanner.nextLine() + " " + scanner.hasNext() + " " + scanner.next() + " "
+                      + (scanner.getClass() == Scanner.class));
+              verify(scanner).next("a");
+              DateTimeFormatter formatter = mock(DateTimeFormatter.class);
+              DateTimeFormatter other = mock(DateTimeFormatter.class);
+              when(formatter.withResolverStyle(ResolverStyle.LENIENT)).thenReturn(other);
+              DateTimeFormatterBuilder builder = mock(DateTimeFormatterBuilder.class);
+              DateTimeFormatterBuilder appended = mock(DateTimeFormatterBuilder.class);
+              when(builder.appendPattern("yyyy")).thenReturn(appended);
+              System.out.println((formatter.withResolverStyle(ResolverStyle.LENIENT) == other) + " "
+                      + (builder.appendPattern("yyyy") == appended) + " " + builder.appendPattern("MM"));
+              Field field = mock(Field.class);
+              when(field.get(null)).thenReturn("v");
+              when(field.getInt(null)).thenReturn(7);
+              when(field.getName()).thenReturn("n");
+              System.out.println(field.get(null) + " " + field.getInt(null) + " " + field.getName() + " "
+                      + field.getBoolean(null));
+              ClassLoader loader = mock(ClassLoader.class);
+              URL url = new URL("https://example.com/a");
+              when(loader.getResource("a")).thenReturn(url);
+              System.out.println(loader.getResource("a") + " " + loader.getResource("b") + " "
+                      + loader.getResourceAsStream("c"));
+              Method method = mock(Method.class);
+              when(method.getName()).thenReturn("m");
+              when(method.getParameterCount()).thenReturn(2);
+              System.out.println(method.getName() + " " + method.getParameterCount() + " " + method.getModifiers());
+              Constructor<?> constructor = mock(Constructor.class);
+              when(constructor.getName()).thenReturn("c");
+              when(constructor.getParameterCount()).thenReturn(3);
+              System.out.println(constructor.getName() + " " + constructor.getParameterCount() + " "
+                      + constructor.getModifiers());
+          }
+
+          @Test
           void anInterface() {
               Repo repo = mock();
               System.out.println(repo.find("a") + " " + repo.all() + " " + repo.save(null) + " " + repo.count());
@@ -53480,10 +53719,27 @@ standalone:
           }
 
           @Test
+          void innerConstructions() {
+              try (MockedConstruction<Part> made = mockConstruction(Part.class, (part, context) -> {
+                  System.out.println(context.getCount() + " " + context.constructor() + " " + context.arguments().size() + " "
+                          + (context.arguments().get(0) == this));
+                  when(part.value()).thenReturn(context.getCount());
+              })) {
+                  Part first = new Part();
+                  Part second = new Part(5);
+                  Part outer = this.new Part(7);
+                  System.out.println(first.value() + " " + second.value() + " " + outer.value() + " " + made.constructed().size()
+                          + " " + (first instanceof Part) + " " + (first.getClass() == Part.class));
+              }
+              System.out.println(new Part(2).value() + " " + new Part().value());
+          }
+
+          @Test
           void made() {
               made("static", () -> mockStatic(Integer.class).close());
               made("construction", () -> mockConstruction(String.class).close());
               made("scanner", () -> mock(Scanner.class));
+              made("methodhandle", () -> mock(MethodHandle.class));
               made("enum", () -> mock(Color.class));
               made("sealed", () -> mock(Mark.class));
               made("extra", () -> mock(Repo.class, withSettings().extraInterfaces(Inner.class)));
@@ -53631,6 +53887,12 @@ standalone:
       true false Inherited p.MockTest$Inherited
       false true true false true
       true
+      x true true line false null true
+      true true null
+      v 7 n false
+      https://example.com/a null null
+      m 2 0
+      c 3 0
       Optional.empty [] null 0
       20 1
       points 3
@@ -53652,9 +53914,15 @@ standalone:
       5 2 [made]
       b9
       [2]
+      1 p.MockTest$Part(p.MockTest) 1 true
+      2 p.MockTest$Part(p.MockTest,int) 2 true
+      3 p.MockTest$Part(p.MockTest,int) 2 true
+      1 2 3 3 true true
+      2 0
       static: made
       construction: made
       scanner: made
+      methodhandle: MockitoException: 
       enum: made
       sealed: MockitoException: 
       extra: made
@@ -53666,42 +53934,42 @@ standalone:
       15
       NoInteractionsWanted: 
       No interactions wanted here:
-      -> at p.MockTest.lambda$staticMethods$3(MockTest.java:346)
+      -> at p.MockTest.lambda$staticMethods$3(MockTest.java:430)
       But found this interaction on mock 'Prices.class':
-      -> at p.MockTest.staticMethods(MockTest.java:337)
+      -> at p.MockTest.staticMethods(MockTest.java:421)
       ***
       For your reference, here is the list of all invocations ([?] - means unverified).
       1. -> at p.Shop.billed(Shop.java:25)
-      2. [?]-> at p.MockTest.staticMethods(MockTest.java:337)
+      2. [?]-> at p.MockTest.staticMethods(MockTest.java:421)
       3. -> at p.Shop.billed(Shop.java:25)
       4. [?]-> at p.Prices.taxed(Prices.java:32)
 
       15 MockitoException: It is not possible to mock static methods of java.lang.Thread to avoid interfering with class loading what leads to infinite loops
       2026-12-31T10:00Z null 3
-      Tests run: 12, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
+      Tests run: 14, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
       p.MockTest.aClassNothingIsUnder <<< ERROR!
       org.mockito.exceptions.base.MockitoException: 
       Cannot call abstract real method on java object!
       Calling real methods is only possible when mocking non abstract method.
         //correct example:
         when(mockOfConcreteClass.nonAbstractMethod()).thenCallRealMethod();
-      	at p.MockTest.aClassNothingIsUnder(MockTest.java:204)
+      	at p.MockTest.aClassNothingIsUnder(MockTest.java:230)
       p.MockTest.verifyFails <<< FAILURE!
 
       Argument(s) are different! Wanted:
       repo.find("b");
-      -> at p.MockTest.verifyFails(MockTest.java:363)
+      -> at p.MockTest.verifyFails(MockTest.java:447)
       Actual invocations have different arguments:
       repo.find("a");
       -> at p.Shop.has(Shop.java:29)
       repo.find("a");
       -> at p.Shop.has(Shop.java:29)
 
-      	at p.MockTest.verifyFails(MockTest.java:363)
+      	at p.MockTest.verifyFails(MockTest.java:447)
       p.MockTest.verifyFailsForMore <<< FAILURE!
 
       No interactions wanted here:
-      -> at p.MockTest.verifyFailsForMore(MockTest.java:370)
+      -> at p.MockTest.verifyFailsForMore(MockTest.java:454)
       But found this interaction on mock 'repo':
       -> at p.Shop.has(Shop.java:29)
       ***
@@ -53709,15 +53977,15 @@ standalone:
       1. [?]-> at p.Shop.has(Shop.java:29)
       2. [?]-> at p.Shop.has(Shop.java:29)
 
-      	at p.MockTest.verifyFailsForMore(MockTest.java:370)
+      	at p.MockTest.verifyFailsForMore(MockTest.java:454)
       p.MockTest.verifyFailsForNone <<< FAILURE!
 
       Wanted but not invoked:
       repo.all();
-      -> at p.MockTest.verifyFailsForNone(MockTest.java:376)
+      -> at p.MockTest.verifyFailsForNone(MockTest.java:460)
       Actually, there were zero interactions with this mock.
 
-      	at p.MockTest.verifyFailsForNone(MockTest.java:376)
+      	at p.MockTest.verifyFailsForNone(MockTest.java:460)
       Running p.StrictTest
       30
       Item[id=a, price=30] repo
@@ -53733,7 +54001,7 @@ standalone:
           -> at p.Shop.raise(Shop.java:15)
        - has following stubbing(s) with different arguments:
           1. repo.find("a"); stubbed with: [Returns: Optional[Item[id=a, price=10]]]
-            -> at p.StrictTest.xAnotherArgument(MockTest.java:431)
+            -> at p.StrictTest.xAnotherArgument(MockTest.java:515)
       Typically, stubbing argument mismatch indicates user mistake when writing tests.
       Mockito fails early so that you can debug potential problem easily.
       However, there are legit scenarios when this exception generates false negative signal:
@@ -53742,18 +54010,18 @@ standalone:
         - stubbed method is intentionally invoked with different arguments by code under test
           Please use default or 'silent' JUnit Rule (equivalent of Strictness.LENIENT).
       For more information see javadoc for PotentialStubbingProblem class.
-      	at p.StrictTest.xAnotherArgument(MockTest.java:432)
+      	at p.StrictTest.xAnotherArgument(MockTest.java:516)
       p.StrictTest.yUnusedStub <<< ERROR!
       org.mockito.exceptions.misusing.UnnecessaryStubbingException: 
       Unnecessary stubbings detected.
       Clean & maintainable test code requires zero unnecessary code.
       Following stubbings are unnecessary (click to navigate to relevant line of code):
-        1. -> at p.StrictTest.yUnusedStub(MockTest.java:437)
+        1. -> at p.StrictTest.yUnusedStub(MockTest.java:521)
       Please remove unnecessary stubbings or use 'lenient' strictness. More info: javadoc for UnnecessaryStubbingException class.
 
       Results:
 
-      Tests run: 19, Failures: 3, Errors: 3, Skipped: 0
+      Tests run: 21, Failures: 3, Errors: 3, Skipped: 0
 refused:
   scaffold: |
     class Refused {

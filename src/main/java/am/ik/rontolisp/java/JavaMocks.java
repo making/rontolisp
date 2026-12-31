@@ -83,6 +83,26 @@ final class JavaMocks {
 	record Bound(JavaClass.Method told, Map<JavaClass.Method, JavaClass.Method> handing) {
 	}
 
+	/**
+	 * What the emitter instance methods of a class are told by: a class written beside
+	 * it, whose static methods take the object first and test whether it is a mock, the
+	 * method of the class each call goes to, and its place among the real calls.
+	 *
+	 * @param declaration the class written beside the class
+	 * @param handing the method of it each method of the class hands a call to
+	 * @param natives the place of each method among the real calls
+	 */
+	record Instance(JavaClass declaration, Map<JavaClass.Method, JavaClass.Method> handing,
+			Map<JavaClass.Method, Integer> natives) {
+	}
+
+	/**
+	 * The real call of an emitter method of a mock: the class written beside its class
+	 * and its place there.
+	 */
+	private record NativeCall(JavaClass declaration, int index) {
+	}
+
 	/** A method of a mock's class. */
 	private static final class Handed {
 
@@ -180,6 +200,12 @@ final class JavaMocks {
 	private final Map<JavaClass, Optional<Bound>> boundStatics = new HashMap<>();
 
 	private final Map<JavaClass, Optional<Bound>> boundConstructions = new HashMap<>();
+
+	/**
+	 * What the emitter instance methods of a class are told by, by the class, once
+	 * written.
+	 */
+	private final Map<JavaClass, Optional<Instance>> instances = new HashMap<>();
 
 	/** The types spied whose objects are of any class under them the program makes. */
 	private final Set<JavaClass> spiedUnder = new LinkedHashSet<>();
@@ -754,10 +780,6 @@ final class JavaMocks {
 			return null;
 		}
 		for (Handed handed : methods.values()) {
-			if (handed.first.emitter != null && !handed.first.owner.intrinsic) {
-				// the compiler answers a call of it in its place, whatever the object is
-				return new Made(null, "a mock of the class " + type.binaryName);
-			}
 			List<JavaType> all = new ArrayList<>(handed.parameters);
 			all.addAll(handed.found);
 			all.addAll(handed.returns);
@@ -765,27 +787,206 @@ final class JavaMocks {
 				return null;
 			}
 		}
-		String packageName = this.classes.packageOf(type);
-		String binary = type.binaryName;
-		String simple = (packageName == null ? binary : binary.substring(packageName.length() + 1)) + "$MockitoMock$0";
-		String name = packageName == null ? simple : packageName + "." + simple;
-		this.files.add(name.replace('.', '/') + ".java");
+		// the library classes whose emitter instance methods a call of a mock's goes to a
+		// class written beside them instead ({@link #instance})
+		Map<JavaClass, List<Handed>> emitters = new LinkedHashMap<>();
+		for (Handed handed : methods.values()) {
+			JavaClass.Method first = handed.first;
+			if (first.emitter != null && !first.owner.intrinsic) {
+				emitters.computeIfAbsent(first.owner, key -> new ArrayList<>()).add(handed);
+			}
+		}
+		Map<JavaClass.Method, NativeCall> natives = new HashMap<>();
 		try {
-			this.classes.declareGenerated(name, simple, text(packageName, simple, type, methods, types));
+			for (Map.Entry<JavaClass, List<Handed>> each : emitters.entrySet()) {
+				Instance instance = this.instances.get(each.getKey()) instanceof Optional<Instance> known
+						? known.orElse(null) : null;
+				if (instance == null) {
+					instance = writeInstance(each.getKey(), each.getValue());
+					this.instances.put(each.getKey(), Optional.of(instance));
+				}
+				for (Handed handed : each.getValue()) {
+					Integer index = instance.natives().get(handed.first);
+					if (index != null) {
+						natives.put(handed.first, new NativeCall(instance.declaration(), index));
+					}
+				}
+			}
+			String packageName = this.classes.packageOf(type);
+			String binary = type.binaryName;
+			String simple = (packageName == null ? binary : binary.substring(packageName.length() + 1))
+					+ "$MockitoMock$0";
+			String name = packageName == null ? simple : packageName + "." + simple;
+			this.files.add(name.replace('.', '/') + ".java");
+			this.classes.declareGenerated(name, simple, text(packageName, simple, type, methods, types, natives));
+			JavaClass declaration = this.classes.qualified(name);
+			if (declaration == null) {
+				return null;
+			}
+			this.written.put(type, declaration);
+			for (Handed handed : methods.values()) {
+				this.classes.proxies.declaring.add(handed.first.owner);
+			}
+			this.classes.grown();
+			return new Made(declaration, null);
 		}
 		catch (LispReadException | JavaClass.Absent ex) {
 			return null;
 		}
-		JavaClass declaration = this.classes.qualified(name);
-		if (declaration == null) {
+	}
+
+	/**
+	 * The method a call of an emitter instance method of a class goes to where a mock of
+	 * the class, or of one under it, is made: the static method written beside the class
+	 * ({@link #writeInstance}), which tests whether the object is a mock; {@code null}
+	 * for any other method.
+	 */
+	JavaClass.@Nullable Method instance(JavaClass.Method method, JavaTypes types,
+			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		if (method.isStatic || method.emitter == null || method.owner.intrinsic) {
 			return null;
 		}
-		this.written.put(type, declaration);
-		for (Handed handed : methods.values()) {
-			this.classes.proxies.declaring.add(handed.first.owner);
+		Optional<Instance> known = this.instances.get(method.owner);
+		if (known == null) {
+			for (JavaClass type : List.copyOf(this.asked)) {
+				if (type == method.owner || type.isSubclassOf(method.owner)) {
+					of(type, types, reflected);
+					known = this.instances.get(method.owner);
+					if (known != null && known.isPresent()) {
+						break;
+					}
+				}
+			}
+		}
+		return known == null || known.isEmpty() ? null : known.get().handing().get(method);
+	}
+
+	/**
+	 * Writes the class of a class's emitter instance methods ({@link #instance}): each
+	 * method takes the object first and hands a call of a mock to its handler, the real
+	 * method being the call that emits the native, which no {@code super} call does.
+	 */
+	private Instance writeInstance(JavaClass owner, List<Handed> methods) {
+		String packageName = this.classes.packageOf(owner);
+		String binary = owner.binaryName;
+		String simple = (packageName == null ? binary : binary.substring(packageName.length() + 1))
+				+ "$MockitoInstance$0";
+		String name = packageName == null ? simple : packageName + "." + simple;
+		this.files.add(name.replace('.', '/') + ".java");
+		this.classes.declareGenerated(name, simple, instanceText(packageName, simple, owner, methods));
+		JavaClass declaration = Objects.requireNonNull(this.classes.qualified(name));
+		Map<String, JavaClass.Method> made = new HashMap<>();
+		for (JavaClass.Method method : declaration.methods) {
+			made.put(method.name, method);
+		}
+		Map<JavaClass.Method, JavaClass.Method> handing = new IdentityHashMap<>();
+		Map<JavaClass.Method, Integer> natives = new IdentityHashMap<>();
+		int index = 0;
+		for (Handed handed : methods) {
+			handing.put(handed.first, Objects.requireNonNull(made.get("$" + index)));
+			natives.put(handed.first, index);
+			index++;
 		}
 		this.classes.grown();
-		return new Made(declaration, null);
+		return new Instance(declaration, handing, natives);
+	}
+
+	/**
+	 * The source of what {@link #writeInstance} writes: a method of each emitter method
+	 * taking the object first and its arguments, handing the call to the handler; the
+	 * call site tests whether the object is a mock, the real call being emitted there,
+	 * and the native of the handler's real method is the case of {@code $native}.
+	 */
+	private static String instanceText(@Nullable String packageName, String simple, JavaClass owner,
+			List<Handed> methods) {
+		Set<String> unpackaged = new LinkedHashSet<>();
+		String of = JavaProxies.name(new ClassType(owner, List.of()), unpackaged);
+		StringBuilder found = new StringBuilder();
+		StringBuilder members = new StringBuilder();
+		StringBuilder real = new StringBuilder();
+		int index = 0;
+		for (Handed handed : methods) {
+			JavaClass.Method method = handed.first;
+			JavaProxies.lookup(found, method.owner, method.name, handed.found, unpackaged);
+			JavaType returns = handed.returns.get(0);
+			String returned = JavaProxies.name(returns, unpackaged);
+			StringBuilder taken = new StringBuilder();
+			StringBuilder given = new StringBuilder();
+			StringBuilder read = new StringBuilder();
+			for (int i = 0; i < handed.parameters.size(); i++) {
+				JavaType parameter = handed.parameters.get(i);
+				String type = JavaProxies.name(parameter, unpackaged);
+				taken.append(", ").append(type).append(" $p").append(i);
+				given.append(i == 0 ? "" : ", ").append("$p").append(i);
+				read.append("                    ")
+					.append(type)
+					.append(" $p")
+					.append(i)
+					.append(" = (")
+					.append(parameter instanceof Primitive primitive ? JavaProxies.boxed(primitive) : type)
+					.append(") $a[")
+					.append(i)
+					.append("];\n");
+			}
+			real.append("            case ")
+				.append(index)
+				.append(": {\n")
+				.append(read)
+				.append("                ")
+				.append(returns == Primitive.VOID ? "" : "return ")
+				.append("$self.")
+				.append(method.name)
+				.append('(')
+				.append(given)
+				.append(");\n")
+				.append(returns == Primitive.VOID ? "                return null;\n" : "")
+				.append("            }\n");
+			members.append("    public static ")
+				.append(returned)
+				.append(" $")
+				.append(index)
+				.append('(')
+				.append(of)
+				.append(" $self")
+				.append(taken)
+				.append(") throws java.lang.Throwable {\n")
+				.append("        java.lang.Object[] $a = new java.lang.Object[] { ")
+				.append(given)
+				.append(" };\n        ")
+				.append(returns == Primitive.VOID ? "" : "java.lang.Object $r = ")
+				.append("rontolisp.internal.Mocking.handedReal($self, $M[")
+				.append(index)
+				.append("], () -> $native(")
+				.append(index)
+				.append(", $self, $a), $a);\n")
+				.append(answered(returns, unpackaged))
+				.append("    }\n");
+			index++;
+		}
+		StringBuilder text = new StringBuilder();
+		if (packageName != null) {
+			text.append("package ").append(packageName).append(";\n");
+			unpackaged.forEach(each -> text.append("import ").append(each).append(";\n"));
+		}
+		return text.append("public final class ")
+			.append(simple)
+			.append(" {\n    private static final ")
+			.append(METHOD)
+			.append("[] $M = $members();\n    private static ")
+			.append(METHOD)
+			.append("[] $members() {\n        try {\n            return new ")
+			.append(METHOD)
+			.append("[] {\n")
+			.append(found)
+			.append("\n            };\n        }\n        catch (java.lang.NoSuchMethodException missing) {\n")
+			.append("            throw new java.lang.IllegalStateException(missing);\n        }\n    }\n")
+			.append(members)
+			.append("    public static java.lang.Object $native(int $m, ")
+			.append(of)
+			.append(" $self, java.lang.Object[] $a) throws java.lang.Throwable {\n        switch ($m) {\n")
+			.append(real)
+			.append("        }\n        throw new java.lang.IllegalStateException();\n    }\n}\n")
+			.toString();
 	}
 
 	/**
@@ -802,8 +1003,8 @@ final class JavaMocks {
 
 	/**
 	 * What a mock of the construction of a type's objects is told by, as
-	 * {@link #statics}: {@code null} for a type no mock is of, for an inner class, whose
-	 * constructors take more than they are written with, and for an enum.
+	 * {@link #statics}: {@code null} for a type no mock is of, for an inner class
+	 * extending an inner one, and for an enum.
 	 */
 	@Nullable Bound constructions(JavaClass type, JavaTypes types,
 			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
@@ -823,7 +1024,7 @@ final class JavaMocks {
 	private @Nullable Bound bind(JavaClass type, boolean construction, JavaTypes types,
 			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
 		if (type.absent != null || type.intrinsic || !JavaProxies.nameable(type) || type.name.equals("java.lang.Thread")
-				|| (construction && (type.isEnum || type.hasOuterInstance()))) {
+				|| (construction && (type.isEnum || type.superOuterGiven))) {
 			return null;
 		}
 		Made mock = construction ? of(type, types, reflected) : null;
@@ -844,6 +1045,16 @@ final class JavaMocks {
 				// an
 				// enum a compiler writes
 				continue;
+			}
+			if (construction && type.hasOuterInstance()) {
+				// an inner class's constructor takes the instance around it first, which
+				// the type's maker is given first too
+				JavaType outer = types.erased(new ClassType(Objects.requireNonNull(type.outer), List.of()));
+				parameters.add(0, outer);
+				List<JavaType> enclosing = new ArrayList<>();
+				enclosing.add(outer);
+				enclosing.addAll(found);
+				found = enclosing;
 			}
 			if ((construction && method.emitter != null)
 					|| !Stream.concat(parameters.stream(), found.stream()).allMatch(JavaProxies::nameable)) {
@@ -1126,7 +1337,7 @@ final class JavaMocks {
 	 * local of it is of a name no package has: a variable obscures one (JLS 6.4.2).
 	 */
 	private String text(@Nullable String packageName, String simple, JavaClass type, Map<String, Handed> methods,
-			JavaTypes types) {
+			JavaTypes types, Map<JavaClass.Method, NativeCall> natives) {
 		// a class of no package is named from another one by an import alone
 		Set<String> unpackaged = new LinkedHashSet<>();
 		String mocked = JavaProxies.name(new ClassType(type, List.of()), unpackaged);
@@ -1183,7 +1394,15 @@ final class JavaMocks {
 					.append(";\n");
 			}
 			members.append("    }\n");
-			if (!first.isAbstract) {
+			NativeCall realCall = natives.get(first);
+			if (realCall != null) {
+				String nativeCall = realCall.declaration().name + ".$native(" + realCall.index() + ", this, $a)";
+				real.append("            case ").append(index).append(":\n");
+				real.append(returns == Primitive.VOID
+						? "                " + nativeCall + ";\n                return null;\n"
+						: "                return " + nativeCall + ";\n");
+			}
+			else if (!first.isAbstract) {
 				String through = (type.isInterface ? mocked + ".super." : "super.") + first.name + "(" + taken + ")";
 				real.append("            case ").append(index).append(":\n");
 				real.append(

@@ -3,50 +3,31 @@
 Difficulty: Medium
 
 A format whose control the lowering knows is written in pieces (`JavaFormatPieces`; `.kb/java-frontend.md`, "A format of
-a known control is its pieces"). These hold `%java-format-walk`, most with every conversion it has. Measured 2026-12-31 at
-`--optimize=size`, raw / gzip -9 B, one program each (`println` of one text by a concatenation is 4,109 / 2,325). Items 1
-and 2 of the plan were written and measured, item 2 on top of item 1; neither is in the tree:
+a known control is its pieces"). A control handed on names what its calls and fields give it ("A text handed on names what
+its calls give it"), so the walk holds those conversions alone, but `%java-format-walk` is still held. Measured 2026-12-31
+at `--optimize=size`, raw / gzip -9 B, one program each (`println` of one text by a concatenation is 4,109 / 2,327). The
+copies are item 1's, written and measured but not in the tree; they were measured before 45e60be8d0 packed the tables, when
+the first column was some 1,100 B more:
 
-| format | now | item 1 | items 1 and 2 |
-| --- | --- | --- | --- |
-| two calls of `log(String control, Object... args)` that calls `String.format(control, args)` | 22,289 / 12,794 | the same | 4,603 / 2,643 |
-| the same method printing `control + "%n"` | 50,252 / 30,120 | 22,307 / 12,727 | 4,658 / 2,685 |
-| an instance method of a class nothing extends | 50,340 / 30,190 | 22,405 / 12,886 | 4,903 / 2,823 |
-| `info` and `warn` handing on to `log(String level, String control, Object... args)` | 22,320 / 12,898 | the same | 4,711 / 2,712 |
-| `check(boolean ok, String control, Object... args)` that throws | 29,318 / 16,955 | the same | 12,933 / 7,106 |
-| an exception's constructor `(String control, Object... args)` | 50,837 / 30,487 | 27,424 / 15,789 | 17,370 / 10,688 |
-| `printf(name + ": %d items%n", n)` of a `String` parameter `name` | 17,221 / 10,813 | 13,482 / 8,337 | |
-| `printf("%d of %s%n", row)` of an `Object[]` in a variable | 22,299 / 12,815 | | |
-| `printf("%-10s %5d%n", row)` of each `Object[]` of a list | 30,979 / 17,699 | | |
-| `new Formatter(builder).format("%d items%n", n)` | 28,993 / 16,656 | | |
-| `"%" + w + "d"` where `w` is an `Integer` or a `long` | 17,207 / 10,865 | | |
-| `String.format(Locale.FRANCE, "%d items", n)` | 37,386 / 21,471 | | |
-| `%tF` of an `Object` | 57,796 / 34,344 | | |
-| spring-di | 933,799 / 565,046 | 885,691 / 533,120 | |
-| `hello-mvcfn-spring` | 431,008 / 297,854 | 425,909 / 294,669 | |
-| `rest-controller` | 1,171,164 / 730,320 | 1,157,086 / 719,997 | |
-| the Boot Worker | 2,617,896 / 1,672,827 | 2,618,241 / 1,672,350 | |
-
-The other 53 programs compared (size-report, the listed Lisp programs, the Java and Lisp Workers, `examples/java`) are the
-same bytes under item 1.
+| format | now | in copies |
+| --- | --- | --- |
+| two calls of `log(String control, Object... args)` that calls `String.format(control, args)` | 21,207 / 11,922 | 4,603 / 2,643 |
+| the same method printing `control + "%n"` | 21,248 / 12,013 | 4,658 / 2,685 |
+| an instance method of a class nothing extends | 21,370 / 12,072 | 4,903 / 2,823 |
+| `info` and `warn` handing on to `log(String level, String control, Object... args)` | 21,233 / 11,990 | 4,711 / 2,712 |
+| `check(boolean ok, String control, Object... args)` that throws | 28,073 / 15,987 | 12,933 / 7,106 |
+| an exception's constructor `(String control, Object... args)` | 26,170 / 14,658 | 17,370 / 10,688 |
+| `printf("%d of %s%n", row)` of an `Object[]` in a variable | 21,201 / 11,892 | |
+| `printf("%-10s %5d%n", row)` of each `Object[]` of a list | 29,730 / 16,707 | |
+| `new Formatter(builder).format("%d items%n", n)` | 27,756 / 15,673 | |
+| `printf(name + ": %d items%n", n)` of a `String` parameter `name` | 13,483 / 8,336 | |
+| `"%" + w + "d"` where `w` is an `Integer` or a `long` | 17,192 / 10,832 | |
+| `String.format(Locale.FRANCE, "%d items", n)` | 37,068 / 21,151 | |
+| `%tF` of an `Object` | 55,906 / 32,838 | |
 
 ## Plan
 
-1. **The control followed to what gives it.** A control that is a parameter of any method or constructor of the program's, a
-   field of `String`, or texts joined names the conversions of what each call and assignment gives it
-   (`JavaClasses.namingParameters` for every method, the same for fields), where it names every conversion now; reflection
-   holds `String.format` only in a program that formats by a control nothing tells. A method a host calls, a program Common
-   Lisp loads and a field a write by reflection reaches take any text. Tested on the four backends.
-   - **What holds it back: the Boot Worker, +345 B raw, -477 gzip -9.** Not what it holds: its lowered program has the same
-     90,493 forms, 16,800 characters fewer in the 86 that differ in more than numbers, and those that grew are the tables
-     read by a class's number (one method apart, 93 characters). Six of its 5,482 classes are met at another place, and so
-     numbered: `PatternSyntaxException`, three of `Conversions`, `TemporalQueries.Question`, `ZoneChanges.Region`. That
-     the numbers make the whole of the 345 B is by elimination, not shown: with the first four back in their places the
-     module is 926 B larger than now, and with its 35 `"..".formatted(..)` left to the walk 463 B.
-   - With the tables and literals packed as they are since 45e60be8d0 it costs more: 2,555,725 / 1,623,220 -> 2,556,547 /
-     1,623,582 (+822 B raw, +362 gzip -9). An order of the classes that does not follow the lowering is the cure to try
-     (item 7 meets the same).
-2. **A copy of the method for each text of its control and each types of its arguments**, in a program that would hold the
+1. **A copy of the method for each text of its control and each types of its arguments**, in a program that would hold the
    walk for such calls alone. The method notes that it hands the parameters on; a call with a constant control and an array
    its variable arity made calls a copy that takes the elements one by one and has the text as its control's constant, so
    the format in it is pieces. One call that cannot be told so has every call take the method itself.
@@ -59,16 +40,23 @@ same bytes under item 1.
      notes every kind. Test each in a program that formats no other `double`: another call's hides it.
    - A copy's name must read as the method's where an uncaught exception is reported (`UncaughtReport.functionName`), and a
      local class in the body reads the control from a variable.
+   - A call the lowering does not see gives any text: what names every conversion today has every call take the method.
    - Tried against a JDK on the four backends: chains, recursion, `null`, the order of evaluation, a refusal caught and one
      not. Sizes of the larger programs and the tests of the corpora are not measured.
-3. An array in a variable the same way: its length is asked once.
-4. `Formatter.format` of a known control appends the pieces; a refused argument leaves the text before it appended.
-5. A `long` or a boxed number joined to a control: the digits past an `int`'s and the text `null` are refusals of their own
+2. An array in a variable the same way: its length is asked once.
+3. `Formatter.format` of a known control appends the pieces; a refused argument leaves the text before it appended.
+4. A `long` or a boxed number joined to a control: the digits past an `int`'s and the text `null` are refusals of their own
    (ask a JDK), the rest is `JavaFormatNumbers`.
-6. A locale of the program's own whose numbers a JDK writes with ASCII digits: `%d` and `%s` without a flag read nothing of
+5. A locale of the program's own whose numbers a JDK writes with ASCII digits: `%d` and `%s` without a flag read nothing of
    it.
-7. The walk's names of regions only where the program makes one (`Conversions.regions` asked in `Accessor.zone`): `%tF` of
-   an `Object` is 55,139 / 32,680 then, but the order the Boot Worker's classes are reached in changes and with it how its
-   tables of classes pack (+959 B).
+6. The walk's names of regions only where the program makes one (`Conversions.regions` asked in `Accessor.zone`): 2,657 B
+   less for `%tF` of an `Object`, but 959 B more on the Boot Worker by item 7. Do item 7 first.
+7. **An order of the classes that does not follow the lowering.** A class is numbered where the lowering first meets it, and
+   the tables read by that number, the tests for a range of classes and a dispatch's constants pack by which classes stand
+   together. So a change that only meets a class elsewhere moves the Boot Worker by hundreds of bytes: following the
+   controls cost it 822 B (361 B gzip -9) though it holds less. Number them after the last pass by what no pass moves: the
+   classes under one type together, then by their files. That the numbers are the whole cause is by elimination, so show it
+   first, with all six classes back in their places. Measure the Boot Worker, `rest-controller`, spring-di and the size
+   report; no program may grow.
 8. Each held to a JDK in java-spec's standalone cases beside `a-format-of-a-known-control-is-written-in-pieces`; no program
    may grow.

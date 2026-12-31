@@ -97,6 +97,16 @@ class JavaReactorTest {
 			                + new java.util.Date(0);
 			    }
 
+			    /** A control and a pattern the host gives, which no call of the program's has. */
+			    public static String shown(String control, String pattern, double x) {
+			        return String.format(control, x) + " "
+			                + java.time.format.DateTimeFormatter.ofPattern(pattern).format(java.time.LocalDate.of(2026, 1, 5));
+			    }
+
+			    public static String plain(double x) {
+			        return shown("%s", "yyyy", x);
+			    }
+
 			    static int hidden() {
 			        return 0;
 			    }
@@ -131,6 +141,7 @@ class JavaReactorTest {
 			        Calc.reset();
 			        System.out.println(Calc.count());
 			        System.out.println(Calc.parse(" 42 "));
+			        System.out.println(Calc.plain(1.5) + " " + Calc.shown("%.2f|%1$e", "EEE d", 1.5));
 			    }
 			}
 			""";
@@ -158,6 +169,7 @@ class JavaReactorTest {
 			calc.reset();
 			console.log(String(calc.count()));
 			console.log(String(calc.parse(" 42 ")));
+			console.log(calc.plain(1.5) + " " + calc.shown("%.2f|%1$e", "EEE d", 1.5));
 			console.log(calc.zone(false));
 			console.log(calc.zone(true));
 			console.log(Object.keys(calc.exports).filter((name) => /^[a-z]/.test(name)).sort().join(" "));
@@ -378,7 +390,7 @@ class JavaReactorTest {
 		Path calc = write("Calc.java", CALC);
 		Path main = write("CalcMain.java", CALC_MAIN);
 		String expected = "-2147483648\n-9223372036709301616\n2.5\ntrue false\n-128\n-25536\ngreeting Java\n"
-				+ "Hello, Java!\ngreeting Lisp ☃\nHello, Lisp ☃!\n2\n0\n42\n";
+				+ "Hello, Java!\ngreeting Lisp ☃\nHello, Lisp ☃!\n2\n0\n42\n" + "1.5 2026 1.50|1.500000e+00 Mon 5\n";
 		assertThat(jdk(main)).isEqualTo(expected);
 		assertThat(HostBoundaryRuns.cli(main.toString())).isEqualTo(expected);
 		assertThat(HostBoundaryRuns.jvm(main, Files.createDirectories(this.dir.resolve("classes")), "CalcMain"))
@@ -416,7 +428,7 @@ class JavaReactorTest {
 		assertThat(HostBoundaryRuns.node(this.dir, "host.js"))
 			.isEqualTo(expected + "GMT GMT Thu Jan 01 00:00:00 GMT 1970\n"
 					+ "Asia/Tokyo Asia/Tokyo Thu Jan 01 09:00:00 GMT+09:00 1970\n"
-					+ "add audit count even greet half memory next parse reset square wide zone\n");
+					+ "add audit count even greet half memory next parse plain reset shown square wide zone\n");
 		// its logger's records are the host's where the build says so, the console's
 		// method by the level
 		HostBoundaryRuns.cli(calc.toString(), "-o", this.dir.resolve("logged.wasm").toString(), "--no-wasi",

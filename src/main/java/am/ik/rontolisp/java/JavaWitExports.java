@@ -2,12 +2,14 @@ package am.ik.rontolisp.java;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
@@ -624,6 +626,31 @@ final class JavaWitExports {
 					JavaForms.T, new LispSymbol(":ENVELOPE"), JavaForms.T));
 		}
 		return forms;
+	}
+
+	/** What {@link #exports(JavaClass.Method)} answers of, once asked. */
+	private @Nullable Set<JavaClass.Method> exported;
+
+	/**
+	 * Whether a host calls a method: an export of a world, of whichever class it is, or
+	 * the wrapper around one.
+	 */
+	boolean exports(JavaClass.Method method) {
+		if (!this.entries) {
+			return false;
+		}
+		Set<JavaClass.Method> known = this.exported;
+		if (known == null) {
+			known = Collections.newSetFromMap(new IdentityHashMap<>());
+			known.addAll(wrappers().values());
+			for (JavaClass declaration : annotated()) {
+				for (Bound bound : Objects.requireNonNull(of(declaration)).exports()) {
+					known.add(bound.method());
+				}
+			}
+			this.exported = known;
+		}
+		return known.contains(method);
 	}
 
 	/**

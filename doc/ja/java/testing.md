@@ -335,8 +335,8 @@ JDK では、Mockito がテストの実行中にモックのクラスを作り�
 
 | | |
 | --- | --- |
-| モックにできるもの | インタフェース、抽象クラス、具象クラス (いずれも JDK のものを含む)、`final` のクラスとメソッド、レコード。クラスとインタフェースの static メソッド (`mockStatic`)。クラスのコンストラクタで作るオブジェクト (`mockConstruction`) |
-| 実行した時点で、名前を挙げた `UnsupportedOperationException` になるもの | `extraInterfaces` を付けたモック、enum、ローカルクラスと匿名クラス、`ClassLoader`、`Scanner`、`DateTimeFormatter`、`java.lang.reflect` のクラス、実行するまで決まらない型。ローカルクラスの `mockStatic`、ローカルクラスと内部クラスの `mockConstruction`、`String`、`StringBuilder`、`Math`、ラッパークラスの `mockStatic` と `mockConstruction`。シールされたインタフェースと抽象クラスは、JDK でも Mockito が拒否します |
+| モックにできるもの | インタフェース、抽象クラス、具象クラス (いずれも JDK のものを含む)、`final` のクラスとメソッド、レコード。`native` メソッドを持つクラス (モックに対するその呼び出しは Mockito のハンドラが答えます: `Scanner`、`DateTimeFormatter` とそのビルダー、`Field`、`Method`、`Constructor`、`ClassLoader`)。クラスとインタフェースの static メソッド (`mockStatic`)。クラスのコンストラクタで作るオブジェクト (`mockConstruction`)。内部クラスのものも含み、その context の引数とコンストラクタのパラメータには、JDK と同じく外側のインスタンスが最初に並びます |
+| 実行した時点で、名前を挙げた `UnsupportedOperationException` になるもの | `extraInterfaces` を付けたモック、enum、ローカルクラスと匿名クラス、実行するまで決まらない型。ローカルクラスの `mockStatic`、ローカルクラスの `mockConstruction`、`String`、`StringBuilder`、`Math`、ラッパークラスの `mockStatic` と `mockConstruction`。シールされたインタフェースと抽象クラスは、JDK でも Mockito が拒否します (JDK では `MethodHandle` がそれに当たります) |
 
 JDK との違いは次のとおりです。
 

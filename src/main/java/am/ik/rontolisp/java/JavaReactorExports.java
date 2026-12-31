@@ -29,6 +29,12 @@ final class JavaReactorExports {
 	 */
 	@Nullable JavaClass entry;
 
+	/** Whether a host calls a method: a public static one of the entry class. */
+	boolean exports(JavaClass.Method method) {
+		return method.owner == this.entry && method.declaration != null && method.isStatic && !method.isConstructor()
+				&& !method.isPrivate && (method.owner.isInterface || method.declaration.modifiers().contains("public"));
+	}
+
 	/**
 	 * The directive exporting each public static method of the entry class, in the order
 	 * the class declares them.
@@ -40,11 +46,10 @@ final class JavaReactorExports {
 		Map<String, JavaClass.Method> named = new LinkedHashMap<>();
 		List<LispVal> forms = new ArrayList<>();
 		for (JavaClass.Method method : declaration.methods) {
-			JavaSyntax.Method written = method.declaration;
-			if (written == null || !method.isStatic || method.isConstructor() || method.isPrivate
-					|| !(declaration.isInterface || written.modifiers().contains("public"))) {
+			if (!exports(method)) {
 				continue;
 			}
+			JavaSyntax.Method written = Objects.requireNonNull(method.declaration);
 			String what = method.name + " is an export of the reactor " + declaration.simpleName()
 					+ ", a public static method";
 			JavaClass.Method other = named.put(method.name, method);

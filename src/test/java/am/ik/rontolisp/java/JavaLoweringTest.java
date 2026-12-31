@@ -23,6 +23,9 @@ import am.ik.rontolisp.eval.JavaLibrary;
 import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.eval.LocalTimeLibrary;
 import am.ik.rontolisp.eval.RegexLibrary;
+import am.ik.rontolisp.eval.SourceLanguage;
+import am.ik.rontolisp.eval.SourceLoader;
+import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.eval.UnicodeNormalizationLibrary;
 import am.ik.rontolisp.eval.UriLibrary;
 import am.ik.rontolisp.reader.Features;
@@ -1138,6 +1141,82 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("%JAVA-FORMAT-CHECKED"));
 		assertThat(lower(doubles.formatted("args[0]"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
+		// A control handed on -- to a constructor and the field it sets, to the body a
+		// receiver chooses, joined to a text, of a literal the program compares by
+		// reference -- names what every call gives it: the walk checks nothing and holds
+		// those conversions, until one is computed or reflection looks a format up by
+		// constants. One found by a computed name is refused, as what no call holds.
+		String handedOn = """
+				class L5 {
+				    interface Log {
+				        void log(String control, Object... args);
+				    }
+
+				    static class Out implements Log {
+				        private final String control;
+
+				        Out(String control) {
+				            this.control = java.util.Objects.requireNonNull(control);
+				        }
+
+				        @Override
+				        public void log(String control, Object... args) {
+				            System.out.println(this.control.formatted(1.5));
+				            System.out.printf(control + "%%n", args);
+				        }
+				    }
+
+				    public static void main(String[] args) throws Exception {
+				        Log log = new Out(%s);
+				        log.log(%s, 1);
+				        System.out.println("a" == log.toString());%s
+				    }
+				}
+				""";
+		String twoDigits = "\"%.2f\"";
+		String looked = "System.out.println(String.class.getMethod(%s, String.class, Object[].class).invoke(null, \"%%d\", 1));";
+		for (String more : new String[] { "", looked.formatted("args[0]") }) {
+			assertThat(lower(handedOn.formatted(twoDigits, "\"%d\"", more), "L5.java"))
+				.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT ") && form.contains("FORMAT-FLOAT"))
+				.noneMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED ") || form.contains("FORMAT-HASH"));
+		}
+		// so is what an updater or reflection writes, what the library passes, and what a
+		// host gives a method it calls: one of an interface is public unwritten
+		String updated = """
+				java.util.concurrent.atomic.AtomicReferenceFieldUpdater.newUpdater(Out.class, String.class, "control")
+				    .set((Out) log, args[0]);""";
+		String reflected = """
+				java.lang.reflect.Field field = Out.class.getDeclaredField("control");
+				field.setAccessible(true);
+				field.set(log, args[0]);""";
+		String byLibrary = """
+				class Each implements java.util.function.Consumer<String> {
+				    public void accept(String control) {
+				        System.out.printf(control, 1);
+				    }
+				}
+				java.util.List.of(args).forEach(new Each());""";
+		for (String any : List.of(handedOn.formatted("args[0]", "\"%d\"", ""),
+				handedOn.formatted(twoDigits, "args[0]", ""),
+				handedOn.formatted(twoDigits, "\"%d\"", looked.formatted("\"format\"")),
+				handedOn.formatted(twoDigits, "\"%d\"", updated).replace("private final", "volatile"),
+				handedOn.formatted(twoDigits, "\"%d\"", reflected),
+				handedOn.formatted(twoDigits, "\"%d\"", byLibrary))) {
+			assertThat(lower(any, "L5.java")).anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "))
+				.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-HASH "));
+		}
+		assertThat(SourceLanguage.JAVA.read("""
+				interface L5 {
+				    static String shown(String control, int n) {
+				        return String.format(control, n);
+				    }
+
+				    static String plain(int n) {
+				        return shown("%d", n);
+				    }
+				}
+				""", Features.WASM_REACTOR, "L5.java", SourceStandards.DEFAULT, SourceLoader.fileSystem()))
+			.anyMatch(form -> form.print().contains("(RONTOLISP::%JAVA-FORMAT-HASH "));
 		// a Formatter's walk is the one walk of a program that has it
 		assertThat(lower(doubles.formatted("args[0], new java.util.Formatter().format(args[1], 1)"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-BUILT-CHECKED ")
