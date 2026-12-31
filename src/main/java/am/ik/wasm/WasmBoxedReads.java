@@ -106,15 +106,8 @@ public final class WasmBoxedReads {
 		int imported = importedFunctions(sections);
 		int bodyCount = entries.size();
 		Object[] scanned = new Object[bodyCount];
-		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> {
-			try {
-				scanned[d] = scan(d, WasmCodeModel.decode(entries.get(d), types));
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-				scanned[d] = new Scan(List.of(), new int[0]);
-			}
-		});
+		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> scanned[d] = WasmBodyRefusal
+			.attempt(new Scan(List.of(), new int[0]), () -> scan(d, WasmCodeModel.decode(entries.get(d), types))));
 		// The two blocks' types, then what a site saves: its span less the blocks, the
 		// branch, the i31 arm and the call.
 		FuncType reads = new FuncType(List.of(ValType.abstractRef(0x6D)), List.of(ValType.I64));

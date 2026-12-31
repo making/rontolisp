@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntPredicate;
 
+import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
@@ -133,14 +134,12 @@ public final class WasmI31Arguments {
 			if (imported + d == start || !mayBox(entry)) {
 				return;
 			}
-			List<Instr> code;
-			try {
-				code = WasmCodeModel.decode(entry, types).code();
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset: the body keeps its calls.
+			@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+			if (body == null) {
+				// It keeps its calls.
 				return;
 			}
+			List<Instr> code = body.code();
 			List<Site> found = new ArrayList<>();
 			for (int i = 1; i < code.size(); i++) {
 				Instr in = code.get(i);
@@ -322,19 +321,15 @@ public final class WasmI31Arguments {
 		return false;
 	}
 
-	// The reads of local `param` in an entry, or -1 where the entry writes it or cannot
-	// be
-	// decoded.
+	// The reads of local `param` in an entry, or -1 where the entry writes it or is not
+	// read by the code model.
 	private static int reads(byte[] entry, TypeSection types, int param) {
-		List<Instr> code;
-		try {
-			code = WasmCodeModel.decode(entry, types).code();
-		}
-		catch (RuntimeException ex) {
+		@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+		if (body == null) {
 			return -1;
 		}
 		int reads = 0;
-		for (Instr in : code) {
+		for (Instr in : body.code()) {
 			if (in.a == param && (in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL)) {
 				return -1;
 			}

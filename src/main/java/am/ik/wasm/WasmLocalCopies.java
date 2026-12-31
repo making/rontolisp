@@ -52,15 +52,7 @@ public final class WasmLocalCopies {
 		Object[] done = new Object[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			byte[] out = entry;
-			try {
-				out = rewrite(entry, WasmCodeModel.decode(entry, types).code());
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-				out = entry;
-			}
-			done[d] = out;
+			done[d] = WasmBodyRefusal.attempt(entry, () -> rewrite(entry, WasmCodeModel.decode(entry, types).code()));
 		});
 		List<byte[]> rewritten = new ArrayList<>(bodies);
 		boolean changed = false;

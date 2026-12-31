@@ -91,15 +91,8 @@ public final class WasmLocalCoalesce {
 		Object[] done = new Object[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			byte[] out;
-			try {
-				out = coalesceEntry(entry, types.func(defTypeIdx[d]).params().size());
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset: the body stays as it is.
-				out = entry;
-			}
-			done[d] = out;
+			done[d] = WasmBodyRefusal.attempt(entry,
+					() -> coalesceEntry(entry, types.func(defTypeIdx[d]).params().size()));
 		});
 		List<byte[]> rewritten = new ArrayList<>(bodies);
 		boolean changed = false;

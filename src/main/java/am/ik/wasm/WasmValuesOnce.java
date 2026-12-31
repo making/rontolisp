@@ -156,15 +156,13 @@ public final class WasmValuesOnce {
 		@Nullable WasmBodyTree[] trees = new WasmBodyTree[bodies];
 		@Nullable WasmBodyTree[] measured = new WasmBodyTree[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
-			try {
-				WasmBodyTree tree = WasmBodyTree.of(entries.get(d), context.function(imported + d), types,
+			@Nullable WasmBodyTree tree = WasmBodyRefusal.attempt(null, () -> {
+				WasmBodyTree read = WasmBodyTree.of(entries.get(d), context.function(imported + d), types,
 						functionTypes);
-				trees[d] = tree;
-				measured[d] = tree != null && tree.measure() ? tree : null;
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-			}
+				measured[d] = read != null && read.measure() ? read : null;
+				return read;
+			});
+			trees[d] = tree;
 		});
 		Module of = Module.of(context, stored, entries, boxer,
 				WasmDeadEnds.never(measured, context, WasmParallel.threads()));
@@ -250,18 +248,15 @@ public final class WasmValuesOnce {
 			Module of = new Module(types, functionTypes, context.globals(), stored, effects, thrown,
 					box < 0 ? -1 : boxer, box, readers);
 			Doing[] doings = new Doing[bodies];
-			WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
-				Doing doing = new Doing(of, never);
-				try {
-					doing.read(WasmCodeModel.decode(entries.get(d), types).code());
-					effects[imported + d] = doing.back;
-					thrown[imported + d] = doing.ever;
-				}
-				catch (RuntimeException ex) {
-					// Nothing is known of a body outside the code model's subset.
-				}
-				doings[d] = doing;
-			});
+			// Nothing is known of a body that is not read.
+			WasmParallel.forEach(bodies, WasmParallel.threads(),
+					d -> doings[d] = WasmBodyRefusal.attempt(new Doing(of, never), () -> {
+						Doing doing = new Doing(of, never);
+						doing.read(WasmCodeModel.decode(entries.get(d), types).code());
+						effects[imported + d] = doing.back;
+						thrown[imported + d] = doing.ever;
+						return doing;
+					}));
 			for (boolean more = true; more;) {
 				more = false;
 				for (int d = 0; d < bodies; d++) {

@@ -101,13 +101,10 @@ public final class WasmLadderArms {
 			List<byte[]> current = entries;
 			@Nullable Edits[] plans = new @Nullable Edits[bodies];
 			WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
-				try {
-					if (types.types().get(defTypeIdx[d]) instanceof FuncType type) {
-						plans[d] = new Planner(current.get(d), types, type.params()).plan();
-					}
-				}
-				catch (RuntimeException ex) {
-					// A body outside the code model's subset stays as it is.
+				if (types.types().get(defTypeIdx[d]) instanceof FuncType type) {
+					@Nullable Edits plan = WasmBodyRefusal.attempt(null,
+							() -> new Planner(current.get(d), types, type.params()).plan());
+					plans[d] = plan;
 				}
 			});
 			// The block types, numbered in the bodies' order: what one thread answers.

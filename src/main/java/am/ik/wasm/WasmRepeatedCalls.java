@@ -72,8 +72,7 @@ public final class WasmRepeatedCalls {
 		int callers = 0;
 		boolean found = false;
 		for (int d = 0; d < reachable.length; d++) {
-			List<Run> own = new ArrayList<>();
-			runs.add(own);
+			runs.add(List.of());
 			if (!reachable[d]) {
 				continue;
 			}
@@ -87,17 +86,18 @@ public final class WasmRepeatedCalls {
 			if (calls < MIN_RUN) {
 				continue;
 			}
-			try {
-				@Nullable WasmBodyTree tree = WasmBodyTree.of(entries.get(d), types.func(functionTypes[imported + d]), types,
-						functionTypes);
+			int defined = d;
+			List<Run> own = WasmBodyRefusal.attempt(List.of(), () -> {
+				@Nullable WasmBodyTree tree = WasmBodyTree.of(entries.get(defined), types.func(functionTypes[imported + defined]),
+						types, functionTypes);
+				List<Run> of = new ArrayList<>();
 				if (tree != null && tree.measure()) {
-					find(tree.root.body, applied, own);
-					found |= !own.isEmpty();
+					find(tree.root.body, applied, of);
 				}
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-			}
+				return of;
+			});
+			runs.set(d, own);
+			found |= !own.isEmpty();
 		}
 		if (callers < 2 || !found) {
 			return module;

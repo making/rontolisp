@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntPredicate;
 
+import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
@@ -367,14 +368,11 @@ public final class WasmConstantParams {
 			if (!reach[d] || f == start || keptFlag[d] || entry.length > longest) {
 				return;
 			}
-			List<Instr> code;
-			try {
-				code = WasmCodeModel.decode(entry, types).code();
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset: the function stays as it is.
+			@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+			if (body == null) {
 				return;
 			}
+			List<Instr> code = body.code();
 			int constants = 0;
 			for (Instr in : code) {
 				if (isConstant(in)) {

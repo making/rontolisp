@@ -186,12 +186,8 @@ public final class WasmPeephole {
 		Object[] firstCallees = new Object[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			Body body;
-			try {
-				body = WasmCodeModel.decode(entry, types);
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
+			@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+			if (body == null) {
 				first[d] = entry;
 				firstCallees[d] = new int[0];
 				return;

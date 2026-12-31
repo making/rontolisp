@@ -612,18 +612,15 @@ public final class WasmCallSites {
 	}
 
 	private @Nullable Body read(int d) {
-		try {
-			WasmBodyTree tree = tree(d);
-			if (tree.measure()) {
-				return new Reader(tree, this.entries[d], this.imported + d).read();
-			}
-		}
-		catch (RuntimeException ex) {
-			// A body outside the code model's subset: what it names stays as it is.
-		}
-		return null;
+		// What a body that is not read names stays as it is.
+		return WasmBodyRefusal.attempt(null, () -> {
+			WasmBodyTree tree = WasmBodyTree.of(this.entries[d], this.context.function(this.imported + d), this.types,
+					this.functionTypes);
+			return tree != null && tree.measure() ? new Reader(tree, this.entries[d], this.imported + d).read() : null;
+		});
 	}
 
+	// A body that has been read, as a tree of its own.
 	private WasmBodyTree tree(int d) {
 		return Objects.requireNonNull(WasmBodyTree.of(this.entries[d], this.context.function(this.imported + d),
 				this.types, this.functionTypes));

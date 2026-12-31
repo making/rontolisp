@@ -330,14 +330,10 @@ public final class WasmFrameParams {
 	}
 
 	private static @Nullable WasmBodyTree read(byte[] entry, FuncType type, WasmFrameEnds.Context context) {
-		try {
+		return WasmBodyRefusal.attempt(null, () -> {
 			WasmBodyTree tree = WasmBodyTree.of(entry, type, context.types(), context.functionTypes());
 			return tree != null && tree.measure() ? tree : null;
-		}
-		catch (RuntimeException ex) {
-			// A body outside the code model's subset stays as it is.
-			return null;
-		}
+		});
 	}
 
 	// The stores to try, the one that saves the most first, or to move at once.

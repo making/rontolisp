@@ -13,8 +13,9 @@ import org.jspecify.annotations.Nullable;
  * verbatim) and the matching {@code else}/{@code end} of every block opener.
  * <p>
  * The instruction subset is exactly the one {@code WasmSections.scanInstr} accepts -- the
- * finite set the rontolisp backends emit. An opcode outside it throws, so a newly emitted
- * instruction is caught by the corpus tests rather than mis-framed here.
+ * finite set the rontolisp backends emit. A body with an opcode outside it is refused
+ * ({@link WasmBodyRefusal}), so a newly emitted instruction is caught by the corpus tests
+ * rather than mis-framed here.
  */
 final class WasmCodeModel {
 
@@ -69,7 +70,7 @@ final class WasmCodeModel {
 		if ((b >= 0x7B && b <= 0x7F) || b == 0x77 || b == 0x78) {
 			return new ValType(b, 0, false);
 		}
-		throw new IllegalStateException(String.format("WasmCodeModel: unhandled value type 0x%02X", b));
+		throw new WasmBodyRefusal(String.format("WasmCodeModel: unhandled value type 0x%02X", b));
 	}
 
 	// The abstract heap-type codes as the s33 a heaptype immediate decodes to (the
@@ -364,9 +365,8 @@ final class WasmCodeModel {
 		/**
 		 * The labels this names, a {@code try_table}'s counted from outside it.
 		 * @return the labels, none for an instruction that names no block
-		 * @throws IllegalStateException for an instruction listed neither here nor as
-		 * {@linkplain #isPlain() plain}: it may name one, so that a pass leaves a body
-		 * holding it as it is
+		 * @throws IllegalStateException for an instruction the decoder reads and neither
+		 * this nor {@link #isPlain()} lists: it may name one
 		 */
 		int[] named() {
 			if (isBranch()) {
@@ -600,6 +600,16 @@ final class WasmCodeModel {
 	}
 
 	/**
+	 * Decodes one code entry for a pass that leaves a body this does not read as it is.
+	 * @param entry the code entry (locals + instruction stream)
+	 * @param types the type section, for the {@code typeidx} block-type form
+	 * @return the decoded body, or null for one that is refused
+	 */
+	static @Nullable Body tryDecode(byte[] entry, TypeSection types) {
+		return WasmBodyRefusal.attempt(null, () -> decode(entry, types));
+	}
+
+	/**
 	 * Decodes one code entry for a pass that reads its control structure and its locals
 	 * only, before the module it goes into has a type section: a {@code typeidx} block
 	 * type decodes with NO parameters and NO results, so such a caller must not read a
@@ -722,7 +732,7 @@ final class WasmCodeModel {
 								catches.add(new Catch(kind, tag, label));
 							}
 							case 0x02, 0x03 -> catches.add(new Catch(kind, -1, WasmSections.readU(buf, p)));
-							default -> throw new IllegalStateException(
+							default -> throw new WasmBodyRefusal(
 									String.format("WasmCodeModel: unhandled catch clause kind 0x%02X", kind));
 						}
 					}
@@ -795,7 +805,7 @@ final class WasmCodeModel {
 						case 0x0B -> p[0]++;
 						default -> {
 							if (sub > 0x07) {
-								throw new IllegalStateException(
+								throw new WasmBodyRefusal(
 										String.format("WasmCodeModel: unhandled misc opcode 0xFC 0x%02X", sub));
 							}
 						}
@@ -803,7 +813,7 @@ final class WasmCodeModel {
 					yield new Instr(op, sub, start);
 				}
 				case 0xFD -> decodeSimd(buf, p, start);
-				default -> throw new IllegalStateException(String.format("WasmCodeModel: unhandled opcode 0x%02X", op));
+				default -> throw new WasmBodyRefusal(String.format("WasmCodeModel: unhandled opcode 0x%02X", op));
 			};
 		}
 		in.end = p[0];
@@ -825,7 +835,7 @@ final class WasmCodeModel {
 			case 0x18, 0x19 -> { // br_on_cast / br_on_cast_fail: flags, label, ht1, ht2
 				int flags = buf[p[0]++] & 0xff;
 				if ((flags & ~0x03) != 0) {
-					throw new IllegalStateException(String.format("WasmCodeModel: br_on_cast flags 0x%02X", flags));
+					throw new WasmBodyRefusal(String.format("WasmCodeModel: br_on_cast flags 0x%02X", flags));
 				}
 				in.a = WasmSections.readU(buf, p);
 				int from = WasmSections.readS(buf, p);
@@ -833,10 +843,10 @@ final class WasmCodeModel {
 				in.cast = new CastBranch((flags & 0x01) != 0, from, (flags & 0x02) != 0, to);
 			}
 			// any.convert_extern / extern.convert_any (0x1A/0x1B) would let a host value
-			// enter the eq hierarchy; the data-segment array constructors carry a
-			// dataidx. The backend emits none of them.
-			default ->
-				throw new IllegalStateException(String.format("WasmCodeModel: unhandled GC opcode 0xFB 0x%02X", sub));
+			// enter the eq hierarchy: the backend emits neither. The array constructors
+			// that read a data segment stand in the few bodies that unpack a finished
+			// module's data.
+			default -> throw new WasmBodyRefusal(String.format("WasmCodeModel: unhandled GC opcode 0xFB 0x%02X", sub));
 		}
 		return in;
 	}
@@ -855,8 +865,7 @@ final class WasmCodeModel {
 					0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5 ->
 				{
 				}
-			default ->
-				throw new IllegalStateException(String.format("WasmCodeModel: unhandled SIMD opcode 0xFD 0x%X", sub));
+			default -> throw new WasmBodyRefusal(String.format("WasmCodeModel: unhandled SIMD opcode 0xFD 0x%X", sub));
 		}
 		return in;
 	}

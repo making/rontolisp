@@ -916,7 +916,7 @@ public final class WasmSections {
 							skipLeb(buf, p);
 						}
 						case 0x02, 0x03 -> skipLeb(buf, p); // catch_all / catch_all_ref
-						default -> throw new IllegalStateException(
+						default -> throw new WasmBodyRefusal(
 								String.format("WasmSections: unhandled catch clause kind 0x%02X", kind));
 					}
 				}
@@ -976,27 +976,27 @@ public final class WasmSections {
 					// finished module's body has them.
 					case 0x08 -> {
 						if (!dataIndices) {
-							throw new IllegalStateException("WasmSections: unhandled misc opcode 0xFC 0x08");
+							throw new WasmBodyRefusal("WasmSections: unhandled misc opcode 0xFC 0x08");
 						}
 						recordDataRef(buf, p, refs);
 						p[0]++;
 					}
 					case 0x09 -> {
 						if (!dataIndices) {
-							throw new IllegalStateException("WasmSections: unhandled misc opcode 0xFC 0x09");
+							throw new WasmBodyRefusal("WasmSections: unhandled misc opcode 0xFC 0x09");
 						}
 						recordDataRef(buf, p, refs);
 					}
 					default -> {
 						if (sub > 0x07) {
-							throw new IllegalStateException(
+							throw new WasmBodyRefusal(
 									String.format("WasmSections: unhandled misc opcode 0xFC 0x%02X", sub));
 						}
 					}
 				}
 			}
 			case 0xFD -> skipSimd(buf, p); // fixed-width SIMD prefix
-			default -> throw new IllegalStateException(String.format("WasmSections: unhandled opcode 0x%02X", op));
+			default -> throw new WasmBodyRefusal(String.format("WasmSections: unhandled opcode 0x%02X", op));
 		}
 	}
 
@@ -1100,10 +1100,8 @@ public final class WasmSections {
 			// array.new_data / array.new_elem / array.init_data / array.init_elem carry a
 			// dataidx / elemidx this pass does not renumber -- and it DOES drop data
 			// segments (see OwnedDataSegment), so accepting one would silently corrupt
-			// the module. The backend emits them only in WasmLiteralTable, after the
-			// last pass that decodes a body.
-			default ->
-				throw new IllegalStateException(String.format("WasmSections: unhandled GC opcode 0xFB 0x%02X", sub));
+			// the module. Only a finished module's bodies have them.
+			default -> throw new WasmBodyRefusal(String.format("WasmSections: unhandled GC opcode 0xFB 0x%02X", sub));
 		}
 	}
 
@@ -1134,8 +1132,7 @@ public final class WasmSections {
 					0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5 ->
 				{
 				}
-			default ->
-				throw new IllegalStateException(String.format("WasmSections: unhandled SIMD opcode 0xFD 0x%X", sub));
+			default -> throw new WasmBodyRefusal(String.format("WasmSections: unhandled SIMD opcode 0xFD 0x%X", sub));
 		}
 	}
 
