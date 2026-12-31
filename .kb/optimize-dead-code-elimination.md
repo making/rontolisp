@@ -3655,9 +3655,25 @@ A pass reads a body inside `WasmBodyRefusal.attempt`, the one catch of `am.ik.wa
   instruction the decoder learnt and they do not list.
 - A body nested past `WasmBodyTree.MAX_DEPTH` (one of `spring-boot-webmvc`'s Worker is) is no tree, null,
   and no refusal: a `requireNonNull` of it in an attempt is a defect.
-- What throws behind the attempt fails the compile whether assertions are on or not: the rules of
-  `WasmFrameEnds` under `WasmCallSites` and `WasmFrameParams`, which shorten one body and catch nothing,
-  the rewriting of a pass that only reads in it (`WasmFieldsOnce`, `WasmValuesOnce`, `WasmMissLandings`).
+- **A whole-module pass answers the module it was given where it throws.** `WasmLispCompiler.shakeCore`
+  wraps every pass from one module to the next in `WasmBodyRefusal.attempt` with the input module as what
+  stands for it (`pass`), so a defect anywhere in a pass -- including the rewriting behind a body read
+  (`WasmFieldsOnce`, `WasmValuesOnce`, `WasmMissLandings`, `WasmDeadEnds`, `WasmLocalOrder`, `WasmPeephole`,
+  `WasmBoxedReads`) and the frame shortening inside `WasmFrameParams.enter` and `WasmCallSites.absorb` --
+  leaves the longer module where assertions are off and fails with `AssertionError` where they are on. The
+  passes that decide over the whole module (`WasmCallSites`, `WasmUnusedParams`, `WasmConstantParams`,
+  `WasmOperandParams`) are wrapped there too and answer what they would have for no change (no remap, the
+  same whole-function set), since a body left alone would not fit its callers. The wrapper reads no state
+  the pass owns: a module's bytes are never written in place, the arrays and predicates a pass is handed
+  are read only, and the remap, the `funcNames` map and the runtime predicate are updated by the caller
+  only after the pass answers.
+- **Not wrapped in `shakeCore`: the shaker (`WasmTreeShaker.shakeWithRemap`) and the renumbering
+  (`WasmIndexOrder.reorder`).** A reachability shake or index order gone wrong would emit a wrong module,
+  and the shaker's remap is what every later `finished(...)` claim reads, so failing the compile is the
+  safer outcome. (`WasmOutliner`'s internal `WasmIndexOrder.reorder` runs inside its wrapper, which
+  discards the whole pass's answer.)
+- `WasmBodyRefusalTest` pins a defect's `AssertionError` where assertions are on, and with assertions off
+  the module given back byte for byte and executable.
 
 ### What the passes cost on a large module
 The ci-spec corpus (17,573 functions) at the default level by the native binary, 4 processors,
