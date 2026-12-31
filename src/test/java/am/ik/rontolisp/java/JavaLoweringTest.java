@@ -1197,7 +1197,7 @@ class JavaLoweringTest {
 				        @Override
 				        public void log(String control, Object... args) {
 				            System.out.println(this.control.formatted(1.5));
-				            System.out.printf(control + "%%n", args);
+				            System.out.printf(control + args.length + "%%n", args);
 				        }
 				    }
 
@@ -1318,8 +1318,9 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("(String,Object[])%1|"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
 		// not where its body can change the array -- no call of these programs gives a
-		// double, so the walk of one that forgot the change refuses the one written --
-		// nor where a call the lowering does not see gives what it is given
+		// double, so a format that forgot the change refuses the one written -- nor where
+		// a call the lowering does not see gives what it is given: the array is read
+		// where each conversion is written, by the walk where the control is not known
 		String given = "(\"%s\", new Object[] { 2.5 });";
 		for (String[] any : new String[][] { { "args[0] = 2.5;", "" }, { "Object[] same = args; same[0] = 2.5;", "" },
 				{ "put(args);", "" }, { "java.util.Arrays.fill(args, 2.5);", "" },
@@ -1336,8 +1337,47 @@ class JavaLoweringTest {
 					making.formatted(any[0], any[any.length - 1]))) {
 				assertThat(lower(program, "L5.java")).as(program)
 					.noneMatch(form -> form.contains("(String,Object[])%1|"))
-					.anyMatch(form -> form.contains("FORMAT-FLOAT"));
+					.anyMatch(form -> any[0].isEmpty() ? form.contains("FORMAT-FLOAT")
+							: form.contains("(RONTOLISP::%JAVA-FORMAT-ARGUMENT |args| 0 \"%d\")")
+									&& form.contains("(RONTOLISP::%JAVA-FORMAT-DOUBLE "));
 			}
+		}
+		// So is the array of any other, and the one of a method whose body only the
+		// receiver tells, whose texts are of the kinds its calls give; a print to a
+		// stream and a Formatter's format are written so too
+		String received = """
+				class L5 {
+				    interface Log { void log(String control, Object... args); }
+
+				    static class Out implements Log {
+				        public void log(String control, Object... args) { %s(control, args); }
+				    }
+
+				    static class None implements Log {
+				        public void log(String control, Object... args) { }
+				    }
+
+				    public static void main(String[] args) {
+				        Log log = args.length > 1 ? new Out() : new None();
+				        log.log("%%s of %%2$d", "a", 1);
+				        %s
+				    }
+				}
+				""";
+		for (String[] one : new String[][] { { "System.out.printf", "", "RONTOLISP::%JAVA-VALUE-STRING |%t" },
+				{ "new java.io.PrintStream(System.out).printf", "log.log(\"%.1f\", 2.5);",
+						"RONTOLISP::%JAVA-NUMBER-STRING |%t" },
+				{ "new java.util.Formatter().format", "log.log(\"%s\", log);",
+						"|%string| (RONTOLISP::%JAVA-FORMAT-ARGUMENT |args| 0 " },
+				{ "System.out.printf", "Object[] row = { 1, 2 }; log.log(\"%d\", row);",
+						"|%string| (RONTOLISP::%JAVA-FORMAT-ARGUMENT |args| 0 " } }) {
+			assertThat(lower(received.formatted(one[0], one[1]), "L5.java")).as(one[0] + one[1])
+				.anyMatch(form -> form.contains("(" + one[2])
+						&& form.contains("(RONTOLISP::%JAVA-FORMAT-ARGUMENT |args| 0 \"%s\")")
+						&& form.contains("(RONTOLISP::%JAVA-FORMAT-ARGUMENT |args| 1 \"%2$d\")"))
+				.noneMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT ")
+						|| form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED ")
+						|| form.contains("(RONTOLISP::%JAVA-FORMAT-WALK "));
 		}
 		// A control the whole program gives a few texts is written by the pieces of each:
 		// a parameter by its calls, a field and a local by their assignments, a call by

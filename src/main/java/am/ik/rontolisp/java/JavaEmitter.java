@@ -98,6 +98,15 @@ interface JavaEmitter {
 
 	}
 
+	/**
+	 * What a format reads of an array of its arguments.
+	 *
+	 * @param type the type of its elements
+	 * @param kinds the kinds of argument they can be
+	 */
+	record Elements(JavaType type, Set<Formatted> kinds) {
+	}
+
 	/** What a member asks of the lowering it is called from. */
 	interface Context {
 
@@ -129,9 +138,39 @@ interface JavaEmitter {
 		/**
 		 * The arguments a call's variable arity took, by the array made of them: each as
 		 * it is written, before the array's element type boxed it, and {@code null} for
-		 * an array the program made.
+		 * an array the program made elsewhere.
 		 */
 		@Nullable List<Typed> spread(Typed array);
+
+		/**
+		 * The elements of an array of a format's arguments that is no {@link #spread}
+		 * one, for the format to read them where it runs: {@code null} where it is what
+		 * the method being lowered is given and every call calls a copy told them.
+		 */
+		@Nullable Elements elementsRead(Typed array);
+
+		/** {@link #walksFormats(List)} of arguments of some kinds. */
+		boolean walksFormats(Set<Formatted> kinds);
+
+		/**
+		 * Whether so many parts of a format more, of a control or an array only the run
+		 * tells, are still fewer than the walk they spare the program: where they are
+		 * not, the program holds the walk.
+		 */
+		boolean sparesWalk(int parts);
+
+		/**
+		 * The text of an argument of a format that is not {@code null} by the function
+		 * writing those of some kinds, or {@code null} where it is the one writing any
+		 * object's.
+		 */
+		@Nullable LispVal formattedText(LispVal argument, Set<Formatted> kinds);
+
+		/** The hash code of an argument, by the same rule. */
+		@Nullable LispVal formattedHash(LispVal argument, Set<Formatted> kinds);
+
+		/** Whether a form is a variable that only the method being lowered assigns. */
+		boolean isLocal(LispVal form);
 
 		/**
 		 * Whether the run time walks a control of the program's anyway -- one that is no

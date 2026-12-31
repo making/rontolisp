@@ -2153,6 +2153,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private final Map<String, Question> lateQuestions = new HashMap<>();
 
+	/**
+	 * The questions asked again only where the pass ends ({@link #lastly()}): what the
+	 * program's formats are found to be, which nearly every pass answers otherwise behind
+	 * the bodies that ask.
+	 */
+	private final Map<String, Question> lastQuestions = new HashMap<>();
+
 	/** The table's version where this pass's program started ({@link #program}). */
 	private int startVersion;
 
@@ -2222,7 +2229,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * ({@link #asked}): only in a pass whose table changed since it started, so the kept
 	 * pass lowers each body once, and only where the table or the class objects asked for
 	 * moved since the questions were last asked, the facts that answer them otherwise.
-	 * @param questions {@link #questions} or {@link #lateQuestions}
+	 * @param questions {@link #questions}, {@link #lateQuestions} or
+	 * {@link #lastQuestions}
 	 * @return whether a body is lowered again
 	 */
 	private boolean reasked(Map<String, Question> questions) {
@@ -2499,10 +2507,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				&& !this.unit.source().library() ? arguments : null;
 		JavaClasses.Handing handing = this.classes.handing.get(method);
 		if (handing != null) {
-			handed(handing, given);
+			handed(method, handing, given);
 		}
 		Map<Integer, Set<JavaEmitter.Naming>> namings = this.classes.namingParameters.get(method);
-		if (arguments != null && method.parameters.contains(this.stringType)) {
+		if (arguments != null && isGiven(method)) {
 			gives(method);
 		}
 		if (namings != null) {
@@ -2751,7 +2759,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.dispatching.computeIfAbsent(receiver, type -> new HashMap<>())
 			.computeIfAbsent(method, call -> Collections.newSetFromMap(new IdentityHashMap<>()))
 			.add(this.effects);
-		if (method.parameters.contains(this.stringType)) {
+		if (isGiven(method)) {
 			gives(new Called(receiver, method));
 		}
 		Map<Method, Dispatched> methods = this.dispatched.computeIfAbsent(receiver, type -> new LinkedHashMap<>());
@@ -2828,7 +2836,8 @@ final class JavaLowering implements JavaEmitter.Context {
 						Set<Object> given = this.givers.getOrDefault(new Called(type, call.getKey()), Set.of());
 						if (!given.isEmpty()) {
 							this.givers.computeIfAbsent(body, key -> new LinkedHashSet<>()).addAll(given);
-							if (this.classes.namingParameters.containsKey(body)) {
+							if (this.classes.namingParameters.containsKey(body)
+									|| this.classes.handing.containsKey(body)) {
 								this.lastly.addAll(given);
 							}
 						}
@@ -8096,6 +8105,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public @Nullable LispVal formattedText(LispVal argument, Set<JavaEmitter.Formatted> kinds) {
+		return kinds.contains(JavaEmitter.Formatted.OBJECT) || holdsObjectStrings() ? null
+				: list(kinds.contains(JavaEmitter.Formatted.DOUBLE) ? NUMBER_STRING : VALUE_STRING, argument);
+	}
+
+	@Override
 	public LispVal formattedString() {
 		if (formats(JavaEmitter.Formatted.OBJECT) || holdsObjectStrings()) {
 			LispVal string = stringFunction();
@@ -8108,10 +8123,19 @@ final class JavaLowering implements JavaEmitter.Context {
 		return function(formats(JavaEmitter.Formatted.DOUBLE) ? NUMBER_STRING : VALUE_STRING);
 	}
 
+	@Override
+	public @Nullable LispVal formattedHash(LispVal argument, Set<JavaEmitter.Formatted> kinds) {
+		return holdsHashes(kinds) ? null : list(VALUE_HASH, argument);
+	}
+
+	private boolean holdsHashes(Set<JavaEmitter.Formatted> kinds) {
+		return kinds.contains(JavaEmitter.Formatted.OBJECT) || kinds.contains(JavaEmitter.Formatted.DOUBLE)
+				|| asked("objectHashes", () -> this.classes.session || this.classes.objectHashes);
+	}
+
 	/** The hash code of an argument of a format, as {@link #formattedString} its text. */
 	private LispVal formattedHash() {
-		if (formats(JavaEmitter.Formatted.OBJECT) || formats(JavaEmitter.Formatted.DOUBLE)
-				|| asked("objectHashes", () -> this.classes.session || this.classes.objectHashes)) {
+		if (holdsHashes(this.classes.formatted)) {
 			this.generated.add(OBJECT_HASH);
 			return function(OBJECT_HASH);
 		}
@@ -8281,8 +8305,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public void walksFormat(Typed control, Typed arguments) {
 		names(control, JavaIntrinsics.FORMAT_NAMING);
-		if (!handsOn(control, arguments)) {
-			formatsArguments(arguments, knownTexts(control) == null);
+		if (!handsOn(control, arguments) || elementsRead(arguments) != null) {
+			formats(formatted(arguments, knownTexts(control) == null));
 			walks();
 		}
 	}
@@ -8302,7 +8326,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * control or whose arguments only the program tells.
 	 */
 	private boolean holdsWalk() {
-		return asked("walks", () -> this.classes.walks);
+		return (Boolean) noted(this.lastQuestions, "walks", () -> this.classes.walks);
 	}
 
 	/**
@@ -8310,24 +8334,94 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * ({@link JavaClasses#handing}): what they are is what each call of it gives.
 	 */
 	private boolean handsOn(@Nullable Typed control, Typed arguments) {
-		Local given = arguments.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
-		Method method = given == null ? null : given.parameterOf;
-		if (given == null || method == null || this.unit.source().library() || this.classes.session || this.loaded
-				|| startedByHost(method) || this.classes.assignedVariables.contains(given.key)) {
+		Local given = given(arguments);
+		if (given == null) {
 			return false;
 		}
+		Method method = Objects.requireNonNull(given.parameterOf);
 		int at = control == null ? -1 : handedIn(control, method);
 		JavaClasses.Handing known = this.classes.handing.get(method);
 		if (known == null) {
 			this.classes.handing.put(method, new JavaClasses.Handing(at, given.parameterIndex,
 					!isPartial(method.owner) && method.typeParameters.isEmpty() && method.told == null));
+			// the calls lowered so far noted nothing of the array they pass there
 			this.classes.changed();
+			this.lastly.addAll(this.givers.getOrDefault(method, Set.of()));
 			return true;
 		}
 		if (known.control() != at) {
 			copiesNone(method);
 		}
 		return known.arguments() == given.parameterIndex;
+	}
+
+	/**
+	 * The parameter of the method being lowered an array is, where the calls of the
+	 * program are what gives it, or {@code null}.
+	 */
+	private @Nullable Local given(Typed array) {
+		Local given = array.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
+		return given == null || given.parameterOf == null || this.unit.source().library() || this.classes.session
+				|| this.loaded || startedByHost(given.parameterOf) || this.classes.assignedVariables.contains(given.key)
+						? null : given;
+	}
+
+	@Override
+	public JavaEmitter.@Nullable Elements elementsRead(Typed array) {
+		if (!(array.type() instanceof ArrayType type) || this.unit.source().library()) {
+			return null;
+		}
+		Local given = given(array);
+		JavaClasses.Handing known = given == null ? null : this.classes.handing.get(given.parameterOf);
+		Set<JavaEmitter.Formatted> kinds;
+		if (given == null || (known != null && known.arguments() != given.parameterIndex)) {
+			kinds = java.util.EnumSet.of(JavaEmitter.Formatted.ANY);
+			kinds.addAll(kinds(type.element()));
+		}
+		else {
+			kinds = this.classes.handed.get(given.parameterOf);
+		}
+		return kinds == null ? null : new JavaEmitter.Elements(type.element(), kinds);
+	}
+
+	/** The kinds of argument of a format that can be any. */
+	private static final Set<JavaEmitter.Formatted> ANYTHING = Set.of(JavaEmitter.Formatted.values());
+
+	@Override
+	public boolean walksFormats(Set<JavaEmitter.Formatted> kinds) {
+		return formats(JavaEmitter.Formatted.ANY) && kinds.stream()
+			.allMatch(kind -> formats(kind) || (kind == JavaEmitter.Formatted.MILLIS && !namesConversion('t')));
+	}
+
+	@Override
+	public boolean sparesWalk(int parts) {
+		this.copied += parts * PART;
+		if (this.copied > COPIED) {
+			walks();
+		}
+		return this.copied <= COPIED;
+	}
+
+	/** The conses of a part of a format, about. */
+	private static final int PART = 12;
+
+	@Override
+	public boolean isLocal(LispVal form) {
+		return form instanceof LispSymbol symbol && localOf(symbol) != null;
+	}
+
+	/** Notes what a method that hands a format its arguments is given but by a copy. */
+	private void readsKinds(Method method, Set<JavaEmitter.Formatted> kinds) {
+		Set<JavaEmitter.Formatted> known = this.classes.handed.get(method);
+		if (known == null || !known.containsAll(kinds)) {
+			Set<JavaEmitter.Formatted> all = java.util.EnumSet.noneOf(JavaEmitter.Formatted.class);
+			all.addAll(known == null ? Set.of() : known);
+			all.addAll(kinds);
+			this.classes.handed.put(method, all);
+			// its formats, and what it hands the array on to, were told of fewer
+			this.classes.changed();
+			this.lastly.add(method);
+		}
 	}
 
 	/** Whether a host calls a method, giving it what no call of the program tells. */
@@ -8343,7 +8437,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaClasses.Handing handing = this.classes.handing.get(method);
 		if (handing != null && !leaves(body, parameters.get(handing.arguments()).symbol())) {
 			copiesNone(method);
-			handed(handing, null);
+			readsKinds(method, ANYTHING);
+			if (this.classes.handingChanged.add(method)) {
+				// a body handing the array on to this one can change it
+				this.classes.changed();
+				this.lastly.addAll(this.givers.getOrDefault(method, Set.of()));
+			}
 		}
 	}
 
@@ -8355,28 +8454,41 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean leaves(LispVal form, LispVal array) {
 		LispVal head = form instanceof LispCons cons ? cons.car() : NIL;
+		if (head.equals(cl("declare"))) {
+			return true;
+		}
+		boolean binds = head.equals(cl("let")) || head.equals(cl("let*"));
 		LispVal rest = form;
 		for (int i = 0; rest instanceof LispCons cons; rest = cons.cdr(), i++) {
 			LispVal part = cons.car();
-			if (isValueOf(part, array) ? !isRead(head, i) : !leaves(part, array)) {
+			if (i == 1 && binds ? !holds(part, cons.cdr(), array)
+					: isValueOf(part, array) ? !isRead(head, i) : !leaves(part, array)) {
 				return false;
 			}
 			if (i == 1 && head.equals(cl("setf")) && part instanceof LispCons place
 					&& place.cdr() instanceof LispCons of && isValueOf(of.car(), array)) {
 				return false;
 			}
-			if (i == 1 && head.equals(cl("let")) && !holds(part, cons.cdr(), array)) {
-				return false;
-			}
 		}
 		return !rest.equals(array);
 	}
 
-	/** Whether the variables a {@code let} binds to an array are only read. */
+	/**
+	 * Whether the values of a {@code let}'s variables leave an array and those that are
+	 * it are only read.
+	 */
 	private boolean holds(LispVal bindings, LispVal body, LispVal array) {
 		for (LispVal rest = bindings; rest instanceof LispCons cons; rest = cons.cdr()) {
-			if (cons.car() instanceof LispCons binding && binding.cdr() instanceof LispCons value
-					&& isValueOf(value.car(), array) && !leaves(body, binding.car())) {
+			LispVal value = cons.car() instanceof LispCons binding && binding.cdr() instanceof LispCons given
+					? given.car() : NIL;
+			if (!isValueOf(value, array)) {
+				if (!leaves(value, array)) {
+					return false;
+				}
+				continue;
+			}
+			LispVal variable = ((LispCons) cons.car()).car();
+			if (!leaves(cons.cdr(), variable) || !leaves(body, variable)) {
 				return false;
 			}
 		}
@@ -8403,7 +8515,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		return (index == 1 && ARRAY_READS.contains(symbol)) || symbol.name().startsWith(FORMAT_WALKS)
 				|| this.classes.handing.entrySet()
 					.stream()
-					.anyMatch(each -> isRead(each.getKey(), each.getValue().arguments(), symbol, index));
+					.anyMatch(each -> isRead(each.getKey(), each.getValue().arguments(), symbol, index)
+							&& !this.classes.handingChanged.contains(each.getKey()));
 	}
 
 	/**
@@ -8454,19 +8567,27 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/** Notes the arguments a call gives a method that hands them to a format. */
-	private void handed(JavaClasses.Handing handing, @Nullable List<Typed> given) {
+	private void handed(Method method, JavaClasses.Handing handing, @Nullable List<Typed> given) {
 		if (given == null || this.unit.source().library()) {
-			if (this.classes.formatted.addAll(List.of(JavaEmitter.Formatted.values()))) {
-				this.classes.changed();
-			}
-			walks();
+			readsKinds(method, ANYTHING);
 			return;
 		}
 		Typed arguments = given.get(handing.arguments());
 		Typed control = handing.control() < 0 ? null : given.get(handing.control());
-		if (!handsOn(control, arguments) && !(control != null && isTextless(control))) {
-			formatsArguments(arguments, false);
-			walks();
+		if (this.spread.get(arguments.form()) != null) {
+			if (control == null || !isTextless(control)) {
+				readsKinds(method, formatted(arguments, false));
+			}
+		}
+		else if (!handsOn(control, arguments)) {
+			readsKinds(method, ANYTHING);
+		}
+		else {
+			// what the calls of the method around give it
+			JavaEmitter.Elements elements = elementsRead(arguments);
+			if (elements != null) {
+				readsKinds(method, elements.kinds());
+			}
 		}
 	}
 
@@ -8689,11 +8810,22 @@ final class JavaLowering implements JavaEmitter.Context {
 		return count;
 	}
 
+	/** Notes the kinds of the arguments of a format the run time walks. */
+	private void formats(Set<JavaEmitter.Formatted> kinds) {
+		if (this.classes.formatted.addAll(kinds)) {
+			this.classes.changed();
+		}
+	}
+
 	/**
-	 * Notes the arguments of a format the run time walks.
+	 * The kinds of the arguments of a format the run time walks.
 	 * @param computed whether the control is no constant
 	 */
-	private void formatsArguments(Typed arguments, boolean computed) {
+	private Set<JavaEmitter.Formatted> formatted(Typed arguments, boolean computed) {
+		JavaEmitter.Elements elements = this.spread.get(arguments.form()) == null ? elementsRead(arguments) : null;
+		if (elements != null) {
+			return elements.kinds();
+		}
 		// the library's own formats pass on the arguments a call of the program's gave
 		boolean library = this.unit.source().library();
 		Set<JavaEmitter.Formatted> kinds = java.util.EnumSet.noneOf(JavaEmitter.Formatted.class);
@@ -8710,9 +8842,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				kinds.remove(JavaEmitter.Formatted.MILLIS);
 			}
 		}
-		if (this.classes.formatted.addAll(kinds)) {
-			this.classes.changed();
-		}
+		return kinds;
 	}
 
 	/**
@@ -9629,9 +9759,19 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The bodies of a library this pass lowered that give a text to a parameter of each
-	 * method, called straight or through a type ({@link Called}), and to each field of
-	 * {@code String}, by the method, the call and the field.
+	 * Whether what a call gives a method is asked for where the method is found to name
+	 * something by a text, or to hand a format an array.
+	 */
+	private boolean isGiven(Method method) {
+		return method.parameters.stream()
+			.anyMatch(type -> type.equals(this.stringType)
+					|| type instanceof ArrayType array && array.element().isReference());
+	}
+
+	/**
+	 * The bodies of a library this pass lowered that give a text or an array to a
+	 * parameter of each method, called straight or through a type ({@link Called}), and a
+	 * text to each field of {@code String}, by the method, the call and the field.
 	 */
 	private final Map<Object, Set<Object>> givers = new HashMap<>();
 
@@ -9666,7 +9806,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean lastly() {
 		boolean again = false;
-		while (!this.lastly.isEmpty() || !this.classes.outdated.isEmpty()) {
+		while (reasked(this.lastQuestions) || !this.lastly.isEmpty() || !this.classes.outdated.isEmpty()) {
 			this.lastly.addAll(this.classes.outdated);
 			this.classes.outdated.clear();
 			List<Object> bodies = List.copyOf(this.lastly);
@@ -10197,7 +10337,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			JavaClass above = this.classes.library(className);
 			for (JavaClass declaration : List.copyOf(this.classes.all())) {
-				if (!isLibrary(declaration) && declaration.isSubclassOf(above)
+				if (!isLibrary(declaration) && !declaration.intrinsic && declaration.isSubclassOf(above)
 						&& declaration.methods.stream().anyMatch(own -> !own.isStatic && own.name.equals(name))) {
 					return true;
 				}
@@ -10957,10 +11097,21 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private Typed arrayInitializer(ArrayInitializer initializer, ArrayType type) {
 		List<LispVal> elements = new ArrayList<>();
+		List<Typed> given = new ArrayList<>();
+		boolean boxes = JavaIntrinsics.unboxed(type.element()) != null;
 		for (Expression element : initializer.elements()) {
-			elements.add(elementStored(type.element(), assigned(element, type.element(), element.pos())));
+			int since = this.warnings.size();
+			Typed value = expression(element, type.element());
+			LispVal held = assign(value, type.element(), element.pos(), element, since);
+			elements.add(elementStored(type.element(), held));
+			given.add(boxes ? new Typed(held, type.element())
+					: new Typed(value.form(), this.types.ground(value.type()), value.constant()));
 		}
-		return new Typed(arrayOf(type, elements), type);
+		LispVal array = arrayOf(type, elements);
+		if (type.element().isReference()) {
+			this.spread.put(array, given);
+		}
+		return new Typed(array, type);
 	}
 
 	/**
@@ -28584,7 +28735,14 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		if (control != null) {
-			walksFormat(resolved.arguments().get(control), resolved.arguments().get(control + 1));
+			Typed text = resolved.arguments().get(control);
+			Typed array = resolved.arguments().get(control + 1);
+			if (!holdsWalk() && handsOn(text, array) && elementsRead(array) == null) {
+				// the calls of the method are its copies', or not found yet: what is
+				// written here never runs
+				return answered(resolved, located(runtimeCall("npe"), pos));
+			}
+			walksFormat(text, array);
 		}
 		namesMessagePattern(method, resolved.arguments());
 		Callee callee = callee(method, resolved.arguments(), method.isStatic || method.isPrivate ? null : in);
@@ -31101,8 +31259,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		boolean takes = false;
 		List<String> raised = new ArrayList<>(RAISED);
-		boolean formats = asked("formats", () -> this.classes.session || this.classes.formats);
-		Object refusals = noted("formatRefusals", () -> Set.copyOf(this.classes.formatRefusals));
+		boolean formats = (Boolean) noted(this.lastQuestions, "formats",
+				() -> this.classes.session || this.classes.formats);
+		Object refusals = noted(this.lastQuestions, "formatRefusals", () -> Set.copyOf(this.classes.formatRefusals));
 		for (String name : FORMAT_RAISED) {
 			boolean made = switch (name) {
 				case FORMAT_CONVERSION, FORMAT_UNKNOWN, FORMAT_MISSING -> formats;

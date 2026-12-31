@@ -17,6 +17,8 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.java.JavaEmitter.Context;
+import am.ik.rontolisp.java.JavaEmitter.Elements;
+import am.ik.rontolisp.java.JavaEmitter.Formatted;
 import am.ik.rontolisp.java.JavaEmitter.Invocation;
 import am.ik.rontolisp.java.JavaEmitter.Texts;
 import am.ik.rontolisp.java.JavaEmitter.Typed;
@@ -92,6 +94,12 @@ final class JavaFormatPieces {
 	 */
 	private final boolean quiet;
 
+	/** The array each conversion reads its argument of, or {@code null}. */
+	private @Nullable LispVal array;
+
+	/** The kinds of argument it holds, {@code null} where its type tells them. */
+	private @Nullable Set<Formatted> kinds;
+
 	/**
 	 * The widths and the precisions only the run knows, {@code null} where it knows none.
 	 */
@@ -160,8 +168,10 @@ final class JavaFormatPieces {
 	 *
 	 * @param specifier its specifier, what names its argument left out
 	 * @param argument the place of the argument it takes
+	 * @param written the specifier as the refusal of a missing argument spells it, where
+	 * only the run tells whether there is one, else {@code null}
 	 */
-	private record Taken(Specifier specifier, int argument) {
+	private record Taken(Specifier specifier, int argument, @Nullable String written) {
 
 		Taken {
 			specifier = new Specifier(null, specifier.flags().replace("<", ""), specifier.width(),
@@ -185,21 +195,28 @@ final class JavaFormatPieces {
 	 * @param english whether a {@code %t} writes English's words: no locale is given or
 	 * set that may have others
 	 * @param apart whether each text is written on its own ({@link #written})
+	 * @param opened what refuses the format once the arguments have their values, ahead
+	 * of anything else, or {@code null}
 	 * @param pos the call's position
 	 * @return the pieces, or {@code null}
 	 */
 	static @Nullable JavaFormatPieces of(Context lowering, Typed control, Typed array, boolean english, boolean apart,
-			int pos) {
-		List<Typed> arguments = lowering.spread(array);
-		List<String> texts = arguments == null ? null : lowering.knownTexts(control);
+			@Nullable LispVal opened, int pos) {
+		List<Typed> spread = lowering.spread(array);
+		Elements elements = spread != null ? null : lowering.elementsRead(array);
+		if (spread == null && elements == null) {
+			return null;
+		}
+		List<String> texts = lowering.knownTexts(control);
 		JavaFormatNumbers numbers = null;
-		if (arguments != null && texts == null && !lowering.walksEvery(arguments)) {
+		if (spread != null && texts == null && !lowering.walksEvery(spread)) {
 			List<Object> parts = lowering.joinedTexts(control);
 			numbers = parts == null ? null : JavaFormatNumbers.of(parts);
 			texts = numbers == null ? null : List.of(numbers.control());
 		}
 		boolean absent = lowering.holdsNull(control);
-		if (arguments != null && texts == null) {
+		boolean told = texts != null;
+		if (texts == null) {
 			Texts given = lowering.givenTexts(control);
 			if (given != null) {
 				// one given no text is null, or read where nothing runs
@@ -207,14 +224,19 @@ final class JavaFormatPieces {
 				texts = given.each().isEmpty() ? List.of("") : given.each();
 			}
 		}
-		if (arguments == null || texts == null) {
+		if (texts == null) {
 			return null;
 		}
-		List<List<Object>> controls = texts.stream().map(text -> steps(text, arguments.size())).toList();
+		int count = spread != null ? spread.size() : Integer.MAX_VALUE;
+		List<List<Object>> controls = texts.stream().map(text -> steps(text, count)).toList();
 		List<Object> all = controls.stream().flatMap(List::stream).toList();
+		// of an array each conversion reads its own argument (element)
+		List<Typed> arguments = spread != null ? spread : Collections.nCopies(
+				all.stream().mapToInt(step -> step instanceof Taken taken ? taken.argument() + 1 : 1).max().orElse(1),
+				new Typed(array.form(), Objects.requireNonNull(elements).type()));
 		if (!all.stream()
-			.allMatch(step -> !(step instanceof Taken taken)
-					|| writes(lowering, taken.specifier(), arguments.get(taken.argument()).type(), english))) {
+			.allMatch(step -> !(step instanceof Taken taken) || ((spread != null || taken.specifier().suffix() == 0)
+					&& writes(lowering, taken.specifier(), arguments.get(taken.argument()).type(), english)))) {
 			return null;
 		}
 		if (numbers != null) {
@@ -225,26 +247,38 @@ final class JavaFormatPieces {
 			lowering.readsJoined(control);
 		}
 		else {
-			boolean told = all.stream()
+			boolean asked = spread == null || all.stream()
 				.anyMatch(step -> step instanceof Taken taken
 						&& isTold(lowering, taken.specifier(), arguments.get(taken.argument()).type()));
-			if ((told || all.stream().mapToInt(JavaFormatPieces::parts).sum() > FEW)
-					&& all.stream().allMatch(step -> walked(lowering, step)) && lowering.walksFormats(arguments)) {
+			if ((asked || all.stream().mapToInt(JavaFormatPieces::parts).sum() > FEW)
+					&& all.stream().allMatch(step -> walked(lowering, step)) && (elements == null
+							? lowering.walksFormats(arguments) : lowering.walksFormats(elements.kinds()))) {
 				return null;
 			}
 		}
+		if ((!told || spread == null) && !lowering.sparesWalk(all.stream().mapToInt(JavaFormatPieces::parts).sum())) {
+			return null;
+		}
 		JavaFormatPieces pieces = new JavaFormatPieces(lowering, numbers, isQuiet(all, arguments), pos);
+		if (opened != null) {
+			pieces.asked.add(opened);
+		}
 		if (numbers != null) {
 			pieces.count(numbers, arguments);
 		}
 		else {
-			pieces.choose(control, texts, absent, arguments);
+			pieces.choose(control, texts, absent, spread != null ? spread : List.of(array));
+		}
+		if (elements != null) {
+			pieces.kinds = lowering.holdsBoxes(elements.type()) ? elements.kinds() : null;
+			pieces.array = pieces.moves(array.form()) || !JavaForms.isSimple(array.form())
+					? pieces.bound(array.form(), array.type()) : array.form();
 		}
 		List<List<Taken>> taken = controls.stream()
 			.map(steps -> steps.stream().filter(Taken.class::isInstance).map(Taken.class::cast).toList())
 			.toList();
-		List<Typed> held = pieces.asked.isEmpty() && inline(controls, taken, arguments, apart) ? arguments
-				: pieces.held(arguments);
+		List<Typed> held = spread == null || (pieces.asked.isEmpty() && inline(controls, taken, arguments, apart))
+				? arguments : pieces.held(arguments);
 		boolean alike = all.stream().noneMatch(Refusal.class::isInstance)
 				&& taken.stream().allMatch(each -> each.size() == taken.get(0).size());
 		if (alike && numbers == null) {
@@ -261,6 +295,7 @@ final class JavaFormatPieces {
 	 * side by side, and its conversions ({@link Taken}), in order. The refusal of what a
 	 * JDK refuses before it writes anything stands alone; that of a missing argument ends
 	 * them, spelled as a JDK spells it.
+	 * @param arguments how many, the greatest {@code int} where only the run tells
 	 */
 	private static List<Object> steps(String control, int arguments) {
 		List<Object> parts = JavaFormatControls.parts(control);
@@ -279,7 +314,8 @@ final class JavaFormatPieces {
 					steps.add(JavaFormatControls.missing(specifier));
 					return steps;
 				}
-				steps.add(new Taken(specifier, last));
+				steps.add(new Taken(specifier, last,
+						arguments == Integer.MAX_VALUE ? JavaFormatControls.spelled(specifier) : null));
 				continue;
 			}
 			String text = !(part instanceof Specifier specifier) ? (String) part
@@ -544,9 +580,7 @@ final class JavaFormatPieces {
 		if (count == 1 && !absent && JavaForms.isSimple(control.form())) {
 			return;
 		}
-		// a static field's variable is what the program last gave it wherever it is read
-		boolean moves = absent && count > 1 && (!this.quiet || this.lowering.threaded());
-		LispVal held = stays(control.form(), arguments) && !moves ? control.form()
+		LispVal held = stays(control.form(), arguments) && (count == 1 || !moves(control.form())) ? control.form()
 				: bound(control.form(), control.type());
 		if (absent) {
 			this.asked.add(this.lowering.present(held));
@@ -556,6 +590,14 @@ final class JavaFormatPieces {
 			this.tests.add(texts.stream().filter(other -> length(other) == length).count() == 1
 					? call("=", call("length", held), integer(length)) : call("equal", held, string(text)));
 		}
+	}
+
+	/**
+	 * Whether a variable can be another between two of its reads by a format: a static
+	 * field's, which a conversion that runs the program's code can assign, or a thread.
+	 */
+	private boolean moves(LispVal form) {
+		return (!this.quiet || this.lowering.threaded()) && !this.lowering.isLocal(form);
 	}
 
 	private static int length(String text) {
@@ -639,7 +681,7 @@ final class JavaFormatPieces {
 	/** Adds the text of an argument under a conversion, or its refusal whatever it is. */
 	private void convert(Pieces pieces, Taken taken, List<Typed> arguments) {
 		Specifier specifier = taken.specifier();
-		Typed argument = arguments.get(taken.argument());
+		Typed argument = argument(taken, arguments);
 		char conversion = Character.toLowerCase(specifier.conversion());
 		JavaType type = argument.type();
 		LispVal form = argument.form();
@@ -665,7 +707,7 @@ final class JavaFormatPieces {
 		else if (type == JavaType.Null.NULL) {
 			pieces.add(known(NULL, specifier), false);
 		}
-		else if (conversion == 's') {
+		else if (conversion == 's' && (this.kinds == null || this.lowering.formattedText(form, this.kinds) == null)) {
 			// a toString() answering null is its name where nothing is done to the text
 			boolean plain = specifier.width() == null && specifier.precision() == null
 					&& conversion == specifier.conversion();
@@ -679,6 +721,19 @@ final class JavaFormatPieces {
 					known(NULL, specifier));
 			pieces.add(variable == form ? text : JavaForms.let(variable, form, List.of(text)), false);
 		}
+	}
+
+	/**
+	 * The argument a conversion takes, of an array read where the conversion is written.
+	 */
+	private Typed argument(Taken taken, List<Typed> arguments) {
+		Typed argument = arguments.get(taken.argument());
+		if (this.array == null) {
+			return argument;
+		}
+		this.lowering.raisesRefusal(JavaFormatControls.MISSING);
+		return new Typed(runtimeCall("format-argument", this.array, integer(taken.argument()),
+				string(Objects.requireNonNull(taken.written()))), argument.type());
 	}
 
 	/**
@@ -742,6 +797,15 @@ final class JavaFormatPieces {
 		JavaType type = held.type();
 		LispVal variable = held.form();
 		Primitive boxed = JavaIntrinsics.unboxed(type);
+		if (conversion == 's') {
+			return text(specifier,
+					Objects.requireNonNull(this.lowering.formattedText(variable, Objects.requireNonNull(this.kinds))));
+		}
+		LispVal hash = conversion != 'h' || this.kinds == null ? null
+				: this.lowering.formattedHash(variable, this.kinds);
+		if (hash != null) {
+			return hashed(specifier, hash);
+		}
 		if (conversion == 'h') {
 			return boxed != null ? converted(specifier, boxed, new Typed(unboxed(variable, boxed), boxed))
 					: hashed(specifier, isNamed(type, STRING) ? runtimeCall("string-hash", variable) : this.lowering
@@ -927,10 +991,13 @@ final class JavaFormatPieces {
 	/** {@code %a} of a double, a float's its double. */
 	private LispVal hexadecimal(Specifier specifier, LispVal value) {
 		Integer precision = specifier.precision();
-		return capitals(
-				this.lowering.library(JavaIntrinsics.CONVERSIONS, "hex",
-						List.of(value, flags(specifier), width(specifier), count(precision == null ? -1 : precision))),
-				Character.isUpperCase(specifier.conversion()));
+		return padded(
+				capitals(
+						this.lowering.library(JavaIntrinsics.CONVERSIONS, "hex",
+								List.of(value, flags(specifier), width(specifier),
+										count(precision == null ? -1 : precision))),
+						Character.isUpperCase(specifier.conversion())),
+				specifier, false);
 	}
 
 	/** {@code %x} or {@code %o} of the digits of a number of a width of its own. */
@@ -1106,6 +1173,20 @@ final class JavaFormatPieces {
 			text = call("%string-concat", text, more);
 		}
 		return text;
+	}
+
+	/**
+	 * The format written, each text on its own: what is refused is refused behind the
+	 * texts ahead of it.
+	 */
+	LispVal written(Function<LispVal, LispVal> writer) {
+		return bound(List.of(chosen(this.controls.stream().map(pieces -> {
+			List<LispVal> writes = new ArrayList<>(pieces.texts.stream().map(writer).toList());
+			if (pieces.refused != null) {
+				writes.add(pieces.refused);
+			}
+			return JavaForms.progn(writes);
+		}).toList())));
 	}
 
 	/**

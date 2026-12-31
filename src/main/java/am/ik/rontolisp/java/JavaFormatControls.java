@@ -111,9 +111,16 @@ final class JavaFormatControls {
 
 	/** The refusal of a specifier whose argument is missing, made where it is reached. */
 	static Refusal missing(Specifier specifier) {
-		return new Refusal("java.util.MissingFormatArgumentException",
-				"Format specifier '" + spelled(specifier.flags(), specifier.index(), specifier.width(),
-						specifier.precision(), specifier.conversion(), specifier.suffix()) + "'");
+		return new Refusal(MISSING, "Format specifier '" + spelled(specifier) + "'");
+	}
+
+	/** The exception refusing a specifier whose argument is missing. */
+	static final String MISSING = "java.util.MissingFormatArgumentException";
+
+	/** A specifier as its refusal spells it. */
+	static String spelled(Specifier specifier) {
+		return spelled(specifier.flags(), specifier.index(), specifier.width(), specifier.precision(),
+				specifier.conversion(), specifier.suffix());
 	}
 
 	/** The specifier at a {@code %}, or its refusal. */

@@ -739,6 +739,16 @@ final class JavaClasses {
 	record Handing(int control, int arguments, boolean copied) {
 	}
 
+	/**
+	 * The kinds of argument the methods of {@link #handing} are given where no copy is
+	 * called -- any of an array whose elements only the run tells or the body changes --:
+	 * their formats read them where they run.
+	 */
+	final Map<JavaClass.Method, Set<JavaEmitter.Formatted>> handed = new IdentityHashMap<>();
+
+	/** Those of {@link #handing} whose bodies can change the array they are given. */
+	final Set<JavaClass.Method> handingChanged = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
 	/** The copies of the methods {@link #handing} has, by what each is told. */
 	final Map<JavaClass.Method, Map<List<Object>, JavaClass.Method>> copies = new IdentityHashMap<>();
 

@@ -3424,6 +3424,19 @@ Caused by: " (%substring line 27 (length line)))
    ((rontolisp::%java-find-char #\Space flags 0) (%string-concat " " digits))
    (t digits)))
 
+;; The argument at PLACE of an array of them, nil of no array as a JDK takes it: past
+;; its end the refusal of the SPECIFIER.
+(defun rontolisp::%java-format-argument (arguments place specifier)
+  (declare (type (signed-byte 32) place))
+  (if arguments
+      (if (< place (length (the (simple-array t (*)) arguments)))
+          (aref (the (simple-array t (*)) arguments) place)
+          (rontolisp::%java-raise "java.util.MissingFormatArgumentException"
+                                  (%string-concat (%string-concat
+                                                   "Format specifier '"
+                                                   specifier) "'")))
+      nil))
+
 ;; The class a conversion names for an argument it does not take.
 (defun rontolisp::%java-format-mismatch (conversion argument)
   (rontolisp::%java-format-refused conversion
