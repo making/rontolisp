@@ -871,11 +871,6 @@ class MavenBuildE2eTest {
 						}
 						""");
 		String passed = run(tested, ready.maven("-nsu", "-Drontolisp.version=" + ready.version(), "test"));
-		// The reading of Spring's sources is most of the run: the native binary's where
-		// there is one, and a build that has none is told what brings it.
-		if (LINUX) {
-			assertThat(passed).contains("no rontolisp native binary is downloaded yet: ");
-		}
 		assertThat(passed).contains("  interpreter: rontolisp " + ready.version() + " (")
 			.contains("Spring's AOT engine made the application contexts of 4 test classes in ")
 			.contains("rontolisp test on the interpreter: 3 files of src/test/java")
@@ -951,11 +946,12 @@ class MavenBuildE2eTest {
 				"rontolisp test on the JVM: failed: com.example.other.OtherTest.countsTwice",
 				"rontolisp test on WASM Preview 1: failed: com.example.other.OtherTest.countsTwice",
 				"rontolisp test on the WASI 0.3 component: failed: com.example.other.OtherTest.countsTwice" };
-		// After a compile of ten seconds in the JVM the goal asks for a binary, on Linux,
-		// and there is none: no server is at the address, and the plugin built here
-		// carries no digest of one.
-		Path records = example.resolve("target/rontolisp");
-		Files.writeString(records.resolve("slow.wasm.took"), "10");
+		// After a run of ten seconds in a JVM the goal asks for a binary, on Linux, and
+		// there is none: no server is at the address, and the plugin built here carries
+		// no digest of one.
+		Path records = example.resolve("target/rontolisp/test/java");
+		assertThat(records.resolve("interpreter.took")).content().containsOnlyDigits();
+		Files.writeString(records.resolve("interpreter.took"), "10");
 		ProcessResult failed = runAllowingFailure(example,
 				ready.maven("-nsu", "-Drontolisp.version=" + ready.version(), "-Dmaven.test.failure.ignore=true",
 						"-Drontolisp.backends=interpreter,jvm,wasm,component",
@@ -970,21 +966,22 @@ class MavenBuildE2eTest {
 					"compiled the tests to target/rontolisp/test/java/component/tests\\.wasm: " + SIZE + " in \\d")
 			.doesNotContain(BACKENDS);
 		if (LINUX) {
-			assertThat(failed.output()).containsOnlyOnce(": compiling in a JVM of its own\n");
+			assertThat(failed.output()).containsOnlyOnce(": using a JVM of its own\n");
 		}
-		assertThat(records.resolve("test/java/component/tests.wasm.took")).content().containsOnlyDigits();
+		assertThat(records.resolve("component/tests.wasm.took")).content().containsOnlyDigits();
 
-		// The same by the native binary, which a build that names it has interpret too;
-		// what a signal ends is a JVM's.
-		Path binary = nativeBinary("rontolisp-ending-once", "case \"$*\" in */wasm/tests.wasm*) exit 137 ;; esac");
+		// The same by the native binary where one is there; what a signal ends is a
+		// JVM's. The interpreter has a stack deeper than the command's own.
+		Path binary = nativeBinary("rontolisp-ending-once",
+				"case \"$*\" in */wasm/tests.wasm*) exit 137 ;; -v|*' -o '*|--stack=64' '*) ;; *) exit 9 ;; esac");
 		ProcessResult byTheBinary = runAllowingFailure(example,
 				ready.maven("-o", "-Drontolisp.version=" + ready.version(), "-Dmaven.test.failure.ignore=true",
-						"-Drontolisp.backends=interpreter,jvm,wasm,component", "-Drontolisp.engine=binary",
-						"-Drontolisp.binary=" + binary, "test"));
+						"-Drontolisp.backends=interpreter,jvm,wasm,component", "-Drontolisp.binary=" + binary, "test"));
 		assertThat(byTheBinary.status()).isNotZero();
 		assertThat(byTheBinary.output()).contains(failures)
 			.contains("  interpreter: the rontolisp native binary " + binary + ", ",
 					"  compiler: the rontolisp native binary " + binary + ", ")
+			.doesNotContain("interpreting in a JVM of its own")
 			.containsOnlyOnce("[WARNING] compiling in a JVM of its own: " + binary
 					+ " ended with status 137 and no error of the compile\n");
 		assertThat(run(example, ready.maven("-o", "-Drontolisp.version=" + ready.version(), "-DskipTests", "test")))

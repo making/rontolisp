@@ -57,10 +57,11 @@ for `rontolisp`.
 ## Download the executable JAR
 
 Each release also has the self-contained executable JAR, `rontolisp-exec.jar`. It needs a
-Java 25+ runtime but works on any platform, and it is the only artifact that can
-*interpret* the JVM-only [`java:` interop package](../guides/java-interop.md) — the native
-binaries carry no reflection metadata, so interpreting `java:` forms fails there (both
-artifacts can still compile a `java:` program to a `.class` that runs under `java`).
+Java 25+ runtime but works on any platform, and it is the artifact to *interpret* the
+JVM-only [`java:` interop package](../guides/java-interop.md) with — the native binaries
+hold only a part of the JDK's classes and members for reflection, so interpreting a `java:`
+form may fail there (both artifacts can still compile a `java:` program to a `.class` that
+runs under `java`).
 
 ```bash
 wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-exec.jar

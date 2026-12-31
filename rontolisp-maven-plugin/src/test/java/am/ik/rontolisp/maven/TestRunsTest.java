@@ -17,7 +17,7 @@ class TestRunsTest {
 	Path project;
 
 	@Test
-	void fewSourcesAreCompiledByTheFirstTierAloneUnlessTheEnvironmentNamesATier() throws Exception {
+	void whatTheSourcesAndTheEnvironmentSayOfTheJvmOfARun() throws Exception {
 		Path sources = Files.createDirectories(this.project.resolve("src/main/java"));
 		Files.writeString(Files.createDirectory(sources.resolve("app")).resolve("App.java"),
 				"package app; class App { }");
@@ -40,6 +40,15 @@ class TestRunsTest {
 		assertThat(TestRuns.compileOptions(false, Map.of())).isEmpty();
 		assertThat(TestRuns.compileOptions(true, Map.of("JAVA_TOOL_OPTIONS", "-XX:TieredStopAtLevel=4"))).isEmpty();
 		assertThat(TestRuns.compileOptions(true, Map.of("JDK_JAVA_OPTIONS", "-XX:-TieredCompilation"))).isEmpty();
+
+		for (String properties : List.of("-Xmx4g -Dhttps.proxyHost=proxy", "\"-Djavax.net.ssl.trustStore=my ca.p12\"",
+				"@options")) {
+			assertThat(TestRuns.settingProperties(Map.of("JDK_JAVA_OPTIONS", properties)))
+				.isEqualTo("JDK_JAVA_OPTIONS");
+		}
+		assertThat(TestRuns.settingProperties(Map.of("JAVA_TOOL_OPTIONS", "-Xmx4g -javaagent:/opt/a-Dir/agent.jar",
+				"MAVEN_OPTS", "-Dhttps.proxyHost=proxy")))
+			.isNull();
 	}
 
 }

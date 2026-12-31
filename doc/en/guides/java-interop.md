@@ -20,10 +20,13 @@ the screen without any bespoke Java glue.
 > The WASM backend cannot lower host references, so
 > compiling `java:` to `.wasm` remains a `Cannot compile: java:...` error. The
 > GraalVM native binary (`rontolisp program.lisp`) can **compile** a `java:`
-> program to a `.class`, but cannot **interpret** one: a native image only
-> contains the classes and members its build registered for reflection, and
-> rontolisp's build registers none for interop, so there even `(java:static
-> "java.lang.Math" "max" 3 7)` fails with `No such class`.
+> program to a `.class`, but is not the one to **interpret** it: a native image
+> reflects only on the classes and members its build registered. Some of the
+> JDK's are there, so `(java:static "java.lang.Math" "max" 3 7)` answers `7`. A
+> call of any other fails with `No such class` or `No matching method`, or ends
+> the program with `MissingReflectionRegistrationError`; `java:proxy`,
+> `java:reify`, `java:subclass` and a function passed where an interface is
+> expected fail too.
 
 ## The functions
 
@@ -1008,9 +1011,10 @@ shape the program uses, or declare the types so the calls resolve.
 
 - **JVM only**: the interpreter (`java -jar rontolisp.jar`) and JVM-compiled
   classes (`java Prog`). Not on the WASM backend, and not when interpreting in
-  the GraalVM native binary, whose image carries no reflection metadata for the
-  interop classes (the native binary can still *compile* a `java:` program to a
-  `.class`).
+  the GraalVM native binary, which holds only a part of the JDK's classes and
+  members (it can still *compile* a `java:` program to a `.class`). A receiver
+  declared of a class that is not there is taken as of its run-time class, so a
+  call there may even select another overload.
 - In a compiled class the `java:` functions work in call position only: they have
   no first-class value, so `#'java:call` or `(funcall 'java:new ...)` is a
   compile error (wrap them in your own `defun` instead), and the embedded

@@ -58,11 +58,11 @@ rontolisp --version
 ## 実行可能 JAR のダウンロード
 
 どのリリースにも、すべての依存関係を含む実行可能 JAR（`rontolisp-exec.jar`）があります。
-Java 25 以降のランタイムが必要ですが、どのプラットフォームでも動作します。また、JVM
-専用の [`java:` 連携パッケージ](../guides/java-interop.md)を*インタプリタ実行*できる唯一の
-成果物です。ネイティブバイナリはリフレクションのメタデータを持たないため、`java:`
-フォームのインタプリタ実行はそこでは失敗します (どちらの成果物でも `java:` プログラムを
-`.class` にコンパイルして `java` で実行することは可能です)。
+Java 25 以降のランタイムが必要ですが、どのプラットフォームでも動作します。JVM 専用の
+[`java:` 連携パッケージ](../guides/java-interop.md)を*インタプリタ実行*するときは、この JAR を
+使ってください。ネイティブバイナリがリフレクションで扱えるのは JDK の一部のクラスとメンバー
+だけなので、`java:` フォームのインタプリタ実行は失敗することがあります (どちらの成果物でも
+`java:` プログラムを `.class` にコンパイルして `java` で実行することは可能です)。
 
 ```bash
 wget https://github.com/making/rontolisp/releases/latest/download/rontolisp-exec.jar

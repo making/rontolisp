@@ -140,7 +140,7 @@ class CompilerBinaryTest {
 			assertThat(requests).hasValue(3);
 			assertThat(said).anyMatch(line -> line.contains("is the file it held before, has the SHA-256 "
 					+ firstPublished.substring(0, 12) + ", and the plugin's build published "
-					+ secondPublished.substring(0, 12) + ": compiling in this JVM"));
+					+ secondPublished.substring(0, 12) + ": using this JVM"));
 			// nor read where the server sends it whatever it is asked
 			conditional.set(false);
 			Files.setLastModifiedTime(note, hoursAgo);
