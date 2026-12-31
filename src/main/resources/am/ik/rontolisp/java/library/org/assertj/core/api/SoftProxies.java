@@ -11,7 +11,7 @@ import rontolisp.internal.SoftProxy;
 // class the program makes softly is written where the program is compiled
 // (JavaSoftProxies), and an instance of it is made here, as AssertJ's own SoftProxies
 // makes one by Byte Buddy. What the classes do is measured of AssertJ 3.27 under a JDK
-// (.kb/java-frontend.md, "Soft assertions").
+// ({@code .kb/java-frontend.md}).
 public class SoftProxies {
 
     private final AssertionErrorCollector assertionErrorCollector;

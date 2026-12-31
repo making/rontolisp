@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * collects a failure and answers the assertion or its type's default -- and a method
  * changing the object under test answers a proxied assertion through AssertJ's
  * {@code ProxifyMethodChangingTheObjectUnderTest}. Which methods are which is AssertJ
- * 3.27's ({@code .kb/java-frontend.md}, "Soft assertions").
+ * 3.27's ({@code .kb/java-frontend.md}).
  */
 final class JavaSoftProxies {
 
