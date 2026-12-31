@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Consumer;
 
 import am.ik.artifact.ArtifactCache;
 import am.ik.rontolisp.Version;
@@ -36,12 +35,13 @@ abstract class AbstractEngineMojo extends AbstractMojo {
 	private static final String AUTO = "auto";
 
 	/**
-	 * How long a compile in the JVM takes from which {@code auto} downloads the native
-	 * binary for the next build: a program of a few seconds gains less than the download
-	 * costs, one of a quarter of a minute is compiled in six tenths of the time for three
-	 * tenths of the processor time ({@code .kb/jvm-export.md}, "The plugin's wasm goal").
+	 * How long a compile in the JVM, or a run of tests, takes from which {@code auto}
+	 * downloads the native binary for the next build: a program of a few seconds gains
+	 * less than the download costs, one of a quarter of a minute is compiled in six
+	 * tenths of the time for three tenths of the processor time
+	 * ({@code .kb/jvm-export.md}, "The plugin's wasm goal").
 	 */
-	private static final long SLOW_COMPILE_SECONDS = 10;
+	private static final long SLOW_SECONDS = 10;
 
 	/**
 	 * The collector threads a native binary's compile is given on a machine of more
@@ -62,16 +62,20 @@ abstract class AbstractEngineMojo extends AbstractMojo {
 	 * publishes ({@link CompilerBinary#PUBLISHED}; a plugin built elsewhere publishes
 	 * none and downloads none); {@code auto}, the binary where {@link #binary} names one,
 	 * and on Linux, whose binary collects with G1, the one kept, downloaded once a
-	 * compile of the output ({@code test}: of any of the project) has taken ten seconds
-	 * in the JVM (the default). The output is the same bytes whatever compiles. Where
-	 * there is no binary of this build -- another platform, an offline build with none
-	 * kept, a {@code SNAPSHOT} whose release is of other sources --, where the output is
-	 * a native executable or {@code metadataRepository} is read, and where the binary
-	 * does not end as a compile ends, the JVM compiles.
+	 * compile of the output ({@code test}: any of the project, or a run of its JUnit
+	 * tests on the interpreter) has taken ten seconds in the JVM (the default). The
+	 * output is the same bytes whatever compiles. Where there is no binary of this build
+	 * -- another platform, an offline build with none kept, a {@code SNAPSHOT} whose
+	 * release is of other sources --, where the output is a native executable or
+	 * {@code metadataRepository} is read, and where the binary does not end as a compile
+	 * ends, the JVM compiles.
 	 * <p>
 	 * JUnit tests on the interpreter, which are not compiled, are run by the binary where
-	 * this is {@code binary} or their sources are many, as those of a Spring application
-	 * are; rove suites on the interpreter by a JVM.
+	 * there is one, and rove suites on the interpreter by a JVM. {@code embedded} is for
+	 * tests that compute for tens of seconds on a machine with processors to spare, which
+	 * a JVM's JIT compiler makes code of. {@code auto} leaves the tests to a JVM where
+	 * the environment sets system properties for one
+	 * ({@code JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=proxy}).
 	 */
 	@Parameter(property = "rontolisp.engine", defaultValue = AUTO)
 	private String engine = AUTO;
@@ -106,15 +110,13 @@ abstract class AbstractEngineMojo extends AbstractMojo {
 	 * {@code null} where a JVM compiles: {@code embedded} says so, no binary of the
 	 * plugin's build is there, or the compile is none a binary makes.
 	 * @param unfit why no binary makes it, whichever is there, or {@code null}
-	 * @param secondsInTheJvm how long the last compile took in the JVM, -1 where none is
-	 * on record: unasked, a binary is downloaded only for one that is long
-	 * @param jvm the JVM that compiles where no binary does, as a line of the build names
+	 * @param secondsInTheJvm how long the last took in the JVM, -1 where none is on
+	 * record: unasked, a binary is downloaded only for one that is long
+	 * @param jvm the JVM that takes the place of a binary, as a line of the build names
 	 * it ({@code this JVM})
-	 * @param notYet what is told that a binary is not there only because the build has
-	 * not asked for one and no compile has been long
 	 */
-	final @Nullable NativeBinary nativeBinary(@Nullable String unfit, long secondsInTheJvm, String jvm,
-			Consumer<String> notYet) throws MojoFailureException {
+	final @Nullable NativeBinary nativeBinary(@Nullable String unfit, long secondsInTheJvm, String jvm)
+			throws MojoFailureException {
 		String engine = engine();
 		if (engine.equals(EMBEDDED)) {
 			return none("rontolisp.engine is embedded");
@@ -141,7 +143,7 @@ abstract class AbstractEngineMojo extends AbstractMojo {
 			if (engine.equals(AUTO) && !asset.contains("-linux-")) {
 				return none("rontolisp.engine=auto takes one on Linux alone (rontolisp.engine=binary takes one here)");
 			}
-			boolean unasked = engine.equals(AUTO) && secondsInTheJvm < SLOW_COMPILE_SECONDS;
+			boolean unasked = engine.equals(AUTO) && secondsInTheJvm < SLOW_SECONDS;
 			String published;
 			try {
 				published = CompilerBinary.published(CompilerBinary.class.getResourceAsStream(CompilerBinary.PUBLISHED))
@@ -156,8 +158,8 @@ abstract class AbstractEngineMojo extends AbstractMojo {
 				return none("none is kept, and the build is offline");
 			}
 			if (found == null && unasked) {
-				notYet.accept("no rontolisp native binary is downloaded yet: one is after a compile of "
-						+ SLOW_COMPILE_SECONDS + " s in the JVM, and "
+				return none("none is downloaded before a compile or a run of tests has taken " + SLOW_SECONDS
+						+ " s in the JVM, and "
 						+ (secondsInTheJvm < 0 ? "none is on record" : "the last took " + secondsInTheJvm + " s")
 						+ " (rontolisp.engine=binary downloads one at once)");
 			}
@@ -193,7 +195,7 @@ abstract class AbstractEngineMojo extends AbstractMojo {
 
 	/** No binary, and why, which a debugged build logs. */
 	private @Nullable NativeBinary none(String why) {
-		getLog().debug("no rontolisp native binary compiles: " + why);
+		getLog().debug("no rontolisp native binary: " + why);
 		return null;
 	}
 

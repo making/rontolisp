@@ -119,6 +119,20 @@ public final class TestRuns {
 	/** The name of the class a JVM run compiles to. */
 	private static final String CLASS_NAME = "RontolispTests";
 
+	/**
+	 * What the interpreter is given ahead of a run of tests. The stack it has of its own
+	 * holds fewer calls than a JDK's thread may of a recursion run once, and by the
+	 * native binary, whose frames are larger than those of a JVM's JIT compiler, fewer
+	 * than in a JVM.
+	 */
+	private static final String STACK = "--stack=64";
+
+	/** The variables a JVM reads options from. */
+	private static final List<String> JVM_OPTIONS = List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS");
+
+	/** An option that sets a system property, or a file of options that may. */
+	private static final Pattern PROPERTY = Pattern.compile("(^|[\\s\"'])(-D|@)");
+
 	/** What few sources hold at most, in bytes of their files and jars ({@link #few}). */
 	private static final long FEW_SOURCES = 4_000_000;
 
@@ -328,9 +342,24 @@ public final class TestRuns {
 	 * @return the options
 	 */
 	static List<String> compileOptions(boolean few, Map<String, String> environment) {
-		boolean said = Stream.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS")
-			.anyMatch(name -> environment.getOrDefault(name, "").contains("Tiered"));
+		boolean said = JVM_OPTIONS.stream().anyMatch(name -> environment.getOrDefault(name, "").contains("Tiered"));
 		return few && !said && isVmOption("TieredStopAtLevel") ? List.of("-XX:TieredStopAtLevel=1") : List.of();
+	}
+
+	/**
+	 * What sets system properties for every JVM of the environment: tests that reach the
+	 * network run by a proxy's, or trust a store's certificates, which the native binary
+	 * does not read there.
+	 * @param environment the environment the tests run in
+	 * @return the variable's name, or {@code null}
+	 */
+	static @Nullable String settingProperties(Map<String, String> environment) {
+		for (String name : JVM_OPTIONS) {
+			if (PROPERTY.matcher(environment.getOrDefault(name, "")).find()) {
+				return name;
+			}
+		}
+		return null;
 	}
 
 	/** Whether the JVM of this build, which every run is started with, has an option. */
@@ -384,8 +413,14 @@ public final class TestRuns {
 		if (backend == Backend.INTERPRETER) {
 			NativeBinary interpreter = this.interprets ? this.binary : null;
 			this.log.accept("  interpreter: " + NativeBinary.shown(interpreter, "interprets", JVM));
+			test.addFirst(STACK);
+			long started = System.nanoTime();
 			ended = ran("reading and running the tests", interpreter == null ? null : interpreter.command(test),
 					inAJvm(List.of(), test), tests);
+			if (this.interprets && interpreter == null && ended.reported()) {
+				Files.createDirectories(directory);
+				WasmProgram.tookInTheJvm(directory.resolve("interpreter.status"), seconds(started));
+			}
 		}
 		else {
 			Path output = directory.resolve(backend.name().toLowerCase(Locale.ROOT));
@@ -481,8 +516,7 @@ public final class TestRuns {
 		long took = System.nanoTime() - started;
 		if (ended.status() == 0) {
 			if (this.binary == null) {
-				WasmProgram.tookInTheJvm(artifact.resolveSibling(artifact.getFileName() + ".status"),
-						took / 1_000_000_000L);
+				WasmProgram.tookInTheJvm(artifact.resolveSibling(artifact.getFileName() + ".status"), seconds(started));
 			}
 			this.log.accept("  compiled the tests to " + shown + ": " + WasmProgram.size(artifact) + " in "
 					+ ProgressLines.time(took));
@@ -570,6 +604,11 @@ public final class TestRuns {
 			}
 		}
 		return new Ended(process.waitFor(), problems, errors, reported);
+	}
+
+	/** The whole seconds since a time of {@link System#nanoTime()}. */
+	private static long seconds(long started) {
+		return (System.nanoTime() - started) / 1_000_000_000L;
 	}
 
 	private static String joined(List<Path> paths) {

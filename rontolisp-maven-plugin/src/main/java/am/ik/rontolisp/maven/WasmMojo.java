@@ -518,10 +518,9 @@ public class WasmMojo extends AbstractEngineMojo {
 	private @Nullable BinaryCompile binaryCompile(@Nullable String repository, Path statusFile)
 			throws MojoFailureException {
 		NativeBinary binary = nativeBinary(
-				this.nativeExecutable ? "the output is a native executable"
-						: repository != null ? "the metadata repository is read for coordinates only the build knows"
-								: null,
-				WasmProgram.secondsInTheJvm(statusFile), "this JVM", line -> getLog().debug(line));
+				this.nativeExecutable ? "the output is a native executable" : repository != null
+						? "the metadata repository is read for coordinates only the build knows" : null,
+				WasmProgram.secondsInTheJvm(statusFile), "this JVM");
 		if (binary == null) {
 			return null;
 		}

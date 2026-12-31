@@ -229,7 +229,9 @@ public class TestMojo extends AbstractEngineMojo {
 		}
 		List<Path> sourcePath = sourcePath(tree, springContexts(tree, files));
 		sourcePath.forEach(root -> getLog().debug("source path: " + root));
-		engine(runs, backends, asksForTheBinary() || !TestRuns.few(sourcePath, this.assertjFromSourcePath));
+		String properties = asksForTheBinary() ? null : TestRuns.settingProperties(System.getenv());
+		engine(runs, backends, properties == null ? null
+				: properties + " sets system properties, which a JVM has and the native binary has not");
 		for (TestRuns.Backend backend : backends) {
 			started(backend, files.size() + " file" + (files.size() == 1 ? "" : "s") + " of "
 					+ required(this.project, "project").getBasedir().toPath().relativize(tree));
@@ -244,29 +246,22 @@ public class TestMojo extends AbstractEngineMojo {
 	}
 
 	/**
-	 * Has the rontolisp native binary do what it does sooner than a JVM, where the
-	 * conditions of the {@code wasm} goal find one: the long compile in the JVM after
-	 * which it is downloaded unasked is one of that goal's outputs or of these tests.
-	 * @param interprets whether it runs the interpreter's tests too: those of Java
-	 * sources that are many, whose reading is most of the run, and any where the build
-	 * asks for the binary. Tests that compute for a minute or more are sooner through in
-	 * a JVM, whose JIT compiler makes code of them, and a rove file may call Java
-	 * classes, which the binary interprets few of
+	 * Has the rontolisp native binary do what a JVM does otherwise, where the conditions
+	 * of the {@code wasm} goal find one: what took long in a JVM, after which it is
+	 * downloaded unasked, is a compile of that goal's or a run of these.
+	 * @param interpretedByAJvm why the binary, though it compiles the tests, does not run
+	 * the interpreter's, or {@code null} where it runs those too
 	 */
-	private void engine(TestRuns runs, List<TestRuns.Backend> backends, boolean interprets)
+	private void engine(TestRuns runs, List<TestRuns.Backend> backends, @Nullable String interpretedByAJvm)
 			throws MojoFailureException {
+		if (interpretedByAJvm != null && backends.contains(TestRuns.Backend.INTERPRETER)) {
+			getLog().debug("a JVM interprets the tests: " + interpretedByAJvm);
+		}
 		boolean compiles = backends.stream().anyMatch(backend -> backend != TestRuns.Backend.INTERPRETER);
-		runs.by(nativeBinary(compiles || interprets ? null : "a JVM interprets the tests",
+		runs.by(nativeBinary(compiles ? null : interpretedByAJvm,
 				WasmProgram
 					.longestInTheJvm(Path.of(required(this.project, "project").getBuild().getDirectory(), "rontolisp")),
-				TestRuns.JVM, line -> {
-					if (interprets) {
-						getLog().info(line);
-					}
-					else {
-						getLog().debug(line);
-					}
-				}), interprets, line -> getLog().warn(line));
+				TestRuns.JVM), interpretedByAJvm == null, line -> getLog().warn(line));
 	}
 
 	/**
@@ -309,7 +304,7 @@ public class TestMojo extends AbstractEngineMojo {
 			systemPath.add(Path.of(directory));
 		}
 		systemPath.forEach(directory -> getLog().debug("system path: " + directory));
-		engine(runs, backends, false);
+		engine(runs, backends, "a rove file may call Java classes the native binary does not hold");
 		for (TestRuns.Backend backend : backends) {
 			for (Path file : files) {
 				started(backend, required(this.project, "project").getBasedir().toPath().relativize(file).toString());

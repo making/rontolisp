@@ -142,7 +142,8 @@ leading `test`); `javaSources` compiles an example's own Java library onto `--ja
 `cli` always names a program: build flags go in `compileFlags` (appended to every leg's own), since a
 command line naming none reads stdin and exits 0. A compile leg asserts its output file exists.
 `javaInterop: true` marks a program calling Java as it runs: under the native binary (CI's
-driver) its `interpreter` leg is skipped, since the binary interprets no `java:`; the exec jar
+driver) its `interpreter` leg is skipped, since the binary interprets a part of `java:` alone
+([java-interop.md](java-interop.md), "Native image"); the exec jar
 runs it (`ExamplesE2eTest#javaInteropGatesTheInterpreterLegOfTheNativeBinaryOnly`). Added
 2026-10-12, when `clojure/http-client.clj` (`java.net.ServerSocket`) and
 `clojure/java-library/main.clj` failed that leg in CI.

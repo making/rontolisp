@@ -371,7 +371,7 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     its download left (`.<asset>*.download`) the next download removes, an hour old. Measured against a local server, the Linux binary (252,184,984
     B): 6 s in a JVM of `-Xmx256m` (the body goes to a file), 60 ms for the 304.
   - **`auto` downloads for a program worth it**: with no binary kept, the release is asked
-    only once a compile of the output has taken 10 s in the JVM (`SLOW_COMPILE_SECONDS`;
+    only once a compile of the output has taken 10 s in the JVM (`SLOW_SECONDS`;
     `<output>.took` beside the status file, written by a compile in the JVM alone), so a
     build's first compile is what it was and a program of seconds downloads nothing;
     `binary` asks whatever a compile took. Measured (2026-12-22, `examples/java/yavi`'s
@@ -603,32 +603,61 @@ in any locale, and a JVM in a C locale printed a `?` for each letter outside ASC
     and 1.6 GB, with `-Xms2g` 151 and 1.9.
 - **The native binary does a JVM's work where the `wasm` goal would have one** (2027-01-01;
   `AbstractEngineMojo`: `engine`, `binary`, `binaryReleases` and the look-up, both goals';
-  `TestRuns.by`). It compiles the tests of every compiled backend, and it interprets the Java tests
-  whose sources are not few (`TestRuns.few`, the tier's 4 MB) or, under `engine=binary`, all of them.
-  - **No condition of download of its own**: `auto` asks the release once a compile of the project
-    took 10 s in a JVM -- the longest `.took` under `target/rontolisp`
-    (`WasmProgram.longestInTheJvm`), an output's of the `wasm` goal or `test/**/<artifact>.took`,
-    which a compile of tests in a JVM writes where no binary was there. An interpreted run writes
-    none; where many sources wait for a binary for that reason alone, the build says so and how to
-    ask for one. Where a JVM would do it all, none is looked for.
+  `TestRuns.by`). It compiles the tests of every compiled backend and interprets the Java tests.
+  - **What took 10 s in a JVM brings it**: `auto` asks the release after a compile of the project, or
+    a run of its Java tests on the interpreter, that long -- the longest `.took` under
+    `target/rontolisp` (`WasmProgram.longestInTheJvm`): an output's of the `wasm` goal,
+    `test/**/<artifact>.took`, `test/java/interpreter.took`, each written where no binary was there.
+    A run notes its time only if it reported its tests: one refused in a second tells nothing of the
+    next. So a run a JVM ends in seconds downloads nothing. Where a JVM would do it all, none is
+    looked for. **Seen once from the release** (2027-01-01, this plugin over the published snapshot's
+    jar and digests): a run of 14.9 s in a JVM; the next build downloaded 226 MiB in 23 s and ran by
+    the binary; the third, and an offline one, found it, and so did another project's first build
+    (0.8 s for `CounterTest`). With none kept, offline or the asset not there (404): a JVM.
+  - **Two kinds of run on the interpreter stay a JVM's**: a rove file, whatever `engine` says, and
+    under `auto` Java tests where `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or `_JAVA_OPTIONS` sets a
+    system property (`TestRuns.settingProperties`). The binary reads none of them, and the proxies and
+    the trust store of `java.net.http` reach a test (measured; `user.timezone`, `user.language`,
+    `file.encoding`, `java.io.tmpdir`, `-Xint` and `-ea` change no line of one).
   - **What the binary does not end as rontolisp ends is run again in a JVM**, under a `[WARNING]`:
     any status but 0, 2, and 1 with a report of the tests or an `error: ` line (a signal; out of
     memory, which is a trace and status 1 in both). What the front end refuses it refuses in both,
     so a Java compile's `error: ` stands; **a rove file's compile that the binary refuses is made
     again**, since a macro may call a Java class it does not hold (`AtomicLong`'s constructor), and a
     rove file on the interpreter is a JVM's whatever `engine` says.
-  - **Few sources are interpreted in a JVM under `auto`, though tests of seconds take the binary a
-    fifth to three quarters of the time**: nothing tells before a run what its tests compute, and one
-    that computes for a minute or more is later through where the JIT has processors to spare (4 to 16%
-    on 64, not on 4). Where the sources are many, reading them is most of the run, and the binary was
-    ahead with such a test too. Interpreted, wall / CPU s and resident size, a JVM against the published
-    binary (its profile: [spring-native-lessons.md](spring-native-lessons.md)), in turn at load 12-54,
-    4 processors by `taskset`:
+  - **Both say the same** (2027-01-01, a JVM and a binary built here; every line, the status and how
+    the build ends): `java-spec.yaml`'s corpus as one program (4,333 lines, 102 s and 49) and its 80
+    standalone Java cases (585 s and 194, four at once), the suites of
+    `JavaSpecE2eTest#theSuitesOfTheTreesModulesRunUnchanged`, `CounterTest`, `AppTest` of
+    `examples/java/java-calls-rust`, and through the goal probes of failures of JUnit and AssertJ,
+    causes, `printStackTrace`, both standard streams, system properties, the environment, the working
+    directory, `@TempDir`, charsets, `TZ`, locales, threads and sockets. What differs:
+    - A JVM in a locale that is not UTF-8's (`C`, `ja_JP.eucJP`) garbles an environment value outside
+      it and has no file of such a name, whatever `-Dsun.jnu.encoding` says; the binary reads UTF-8
+      in any, as a compiled module does. Such tests pass by the binary alone; the binary keeps them.
+    - An overflow of the stack comes at another depth, the same `error: stack overflow` in both.
+      **So a run has `--stack=64`** (`TestRuns.STACK`), not the command's own 16 MiB, where the
+      published binary held 7,200 to 14,400 calls of four shapes of recursion and a JVM 8,400 to
+      17,100 once compiled; a JDK's own thread (1 MiB) holds 4,800 to 17,600 the first time. At 64
+      the binary holds 27,000 to 58,000, a JVM 22,000 to 44,000 the first time (one shape 70,000
+      once compiled). On a thread a test starts, `--stack` says nothing: a JVM interprets some
+      1,000 calls there, the binary 4,000 and more.
+    - A test that calls `System.exit(3)` leaves no report, so it runs again in a JVM and fails the same.
+  - **Tests that compute for long are the JVM's gain** (`engine=embedded`, which the manual names for
+    them): the JIT has processors to spare, and a run of 15 s of calls alone, or of 70 s, is up to a
+    sixth sooner there; nothing tells before a run what its tests compute. Interpreted, wall / CPU s
+    and resident size, a JVM against the published binary (its profile:
+    [spring-native-lessons.md](spring-native-lessons.md)), in turn at load 12-54, 4 processors by
+    `taskset`:
 
     | | a JVM | the binary |
     |---|---|---|
-    | `CounterTest` | 3.5-4.3 / 20-21, 0.8 GB | 0.7-0.9 / 0.7-0.9, 0.35 GB |
+    | `CounterTest` | 3.0-4.3 / 20-21, 0.8 GB | 0.7-0.9 / 0.7-0.9, 0.35 GB |
+    | `AppTest` (by a binary built here) | 10.4-10.6 | 3.4-3.9 |
+    | the tree's suites (the same) | 3.8-8.3 | 1.0-2.4 |
     | a test that computes for 10 s | 12.0-15.4 / 43-50 | 9.4-11.2 / 11-12 |
+    | `fib(34)` | 14.3-17.6 / 38-39, 1.7 GB | 17.0-18.9 / 17-19, 1.6 GB |
+    | the same on 4 processors | 15.2-16.6 / 22-24, 1.9 GB | 17.0-17.4 / 17, 1.6 GB |
     | for 70 s (calls, arrays, maps, a sort, doubles) | 72-75 / 110-113, 2.3 GB | 75-87 / 82-93, 1.6 GB |
     | the same on 4 processors | 102 / 117 | 87 / 87 |
     | `examples/java/spring-boot-test` | 131-140 / 457-466, 4.0-4.6 GB | 104-114 / 138-150, 2.4-2.7 GB |
@@ -664,8 +693,8 @@ in any locale, and a JVM in a C locale printed a `?` for each letter outside ASC
   stands for the binary, one compile of it ended by a signal; `-DskipTests`),
   `#aRealBuildCompilesTheLispBeforeTheJavaAndJarsBoth` (a rove file, passing then failing; a
   compile the binary refuses) and
-  `#aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage` (many sources
-  interpreted by a binary that is there).
+  `#aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage` (Spring's
+  sources interpreted by a binary that is there); `TestRunsTest` (what the environment sets).
 
 ## Tests
 

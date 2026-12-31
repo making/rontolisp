@@ -58,7 +58,7 @@ public final class WasmProgram {
 	/** The extension of the file a class is read from. */
 	public static final String EXTENSION = ".java";
 
-	/** What ends the name of the file a compile in the JVM notes its seconds in. */
+	/** What ends the name of the file that notes how long the JVM took, in seconds. */
 	private static final String TOOK = ".took";
 
 	/** An annotation {@code @WitExport} written in a file, by either of its names. */
@@ -458,9 +458,9 @@ public final class WasmProgram {
 	}
 
 	/**
-	 * Notes how long a compile of an output took in the JVM, where no native binary was
-	 * there to compile it ({@link #secondsInTheJvm}).
-	 * @param statusFile the output's status file
+	 * Notes how long a compile of an output, or a run of tests, took in the JVM, where no
+	 * native binary was there to do it ({@link #secondsInTheJvm}).
+	 * @param statusFile the output's status file, or a run's, beside which it is noted
 	 * @param seconds the seconds
 	 */
 	static void tookInTheJvm(Path statusFile, long seconds) throws IOException {
@@ -468,10 +468,10 @@ public final class WasmProgram {
 	}
 
 	/**
-	 * How long the longest of the last compiles in the JVM took, of the outputs whose
-	 * status files are in a directory or below it.
+	 * How long the longest took of what the JVM did last, the compiles and the runs of
+	 * tests whose status files are in a directory or below it.
 	 * @param directory the directory, which may not be there
-	 * @return the seconds, or -1 where no compile in the JVM is on record
+	 * @return the seconds, or -1 where none is on record
 	 */
 	static long longestInTheJvm(Path directory) {
 		try (Stream<Path> files = Files.walk(directory)) {
@@ -485,7 +485,7 @@ public final class WasmProgram {
 		}
 	}
 
-	/** The seconds a compile in the JVM noted in a file, or -1. */
+	/** The seconds noted in a file, or -1. */
 	private static long seconds(Path took) {
 		try {
 			return Long.parseLong(Files.readString(took, StandardCharsets.UTF_8).strip());

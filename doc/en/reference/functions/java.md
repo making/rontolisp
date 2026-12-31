@@ -6,8 +6,8 @@ JVM-compiled classes (a call resolved at compile time becomes a direct call, a
 `java:reify`, `java:proxy` or `java:subclass` a class generated for it, and the others go through
 a reflection bridge the compiler writes beside the generated `.class`), but not
 on the WASM backend, and the GraalVM native binary
-carries no reflection metadata to interpret it — and **not part of Common
-Lisp**; reference its functions with the `java:`
+interprets only the calls of the classes and members it holds — and **not part of
+Common Lisp**; reference its functions with the `java:`
 qualifier. Each name below links to its own page; the [Java interop
 guide](../../guides/java-interop.md) covers marshalling, overload resolution and
 limitations.

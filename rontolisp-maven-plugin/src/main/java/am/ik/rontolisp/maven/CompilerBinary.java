@@ -126,7 +126,7 @@ final class CompilerBinary {
 	 * @param version the version of the rontolisp the plugin holds
 	 * @param commit its commit
 	 * @param digest the digest of its sources
-	 * @param jvm the JVM that compiles where no binary does, as a line of the build names
+	 * @param jvm the JVM that takes the place of a binary, as a line of the build names
 	 * it ({@code this JVM})
 	 * @param info what is told a line of the build
 	 * @param debug what is told why there is no binary
@@ -330,7 +330,7 @@ final class CompilerBinary {
 	 * What the build does with no binary, which ends the line saying why there is none.
 	 */
 	private String instead() {
-		return ": compiling in " + this.jvm;
+		return ": using " + this.jvm;
 	}
 
 	/** The SHA-256 of a file's bytes, in hexadecimal. */
@@ -449,7 +449,7 @@ final class CompilerBinary {
 							.mapToObj(length -> ", " + (length >> 20) + " MiB")
 							.findFirst()
 							.orElse("")
-						+ " (rontolisp.engine=embedded compiles in " + this.jvm + ")");
+						+ " (rontolisp.engine=embedded uses " + this.jvm + ")");
 				return HttpResponse.BodySubscribers.mapping(HttpResponse.BodySubscribers.ofFile(file), path -> true);
 			});
 			long size = -1;
