@@ -45,6 +45,12 @@ against the containing form.
   line itself (`SourceProvenance.warningLocation`: the subject's position, else the innermost
   located form a backend `enterForm`ed) and counts it for `--warnings-as-errors` when the unit
   is the program's (`readingProgramSource`) -- [compile-warnings.md](compile-warnings.md).
+- **The table is dropped once the module is generated** (`SourceProvenance.releaseForms`,
+  called by the wasm-GC compile before the optimizer; [jvm-export.md](jvm-export.md), "The
+  forms are let go before the optimizer"). It holds every cons ever recorded or rewritten,
+  so it would keep the lowered program alive. The last top-level form's location is kept
+  as `State.releasedTopLevel` for `failureLocation`'s fallback; the scope goes on
+  recording a later read (a retried compile). Pinned by `SourceProvenanceTest#releasingTheFormsKeepsTheFailureFallback`.
 
 **Half 1 — the cons-identity rule every AST pass must honour.** A pass that changes
 nothing must return the object it was given: a rebuilt parent forces rebuilt children, so

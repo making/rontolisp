@@ -144,6 +144,10 @@ final class JavaNames {
 
 	/** The function making an instance and running a constructor on it. */
 	static LispSymbol creator(JavaClass.Method constructor) {
+		JavaClass.Method.Told told = constructor.told;
+		if (told != null) {
+			return new LispSymbol(creator(told.of()).name() + "%" + told.number());
+		}
 		String name = constructor.owner.lispName() + ".new" + constructor.parameterList();
 		return symbol(constructor.lispEntry ? name + JAVA_SIDE : name);
 	}

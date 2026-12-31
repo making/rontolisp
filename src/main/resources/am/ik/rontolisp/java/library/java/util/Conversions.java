@@ -159,15 +159,22 @@ final class Conversions {
      */
     private static native void refuse(String exception, String message);
 
+    /** The run time's writing of a conversion's text: its case, its width. */
+    private static native String written0(String text, int conversion, String flags, int width, int precision);
+
     /**
      * A conversion of the run time's format: its letter, the letter after a t or T (0
      * after any other), the flags, the
      * width (0 where none is given), the precision (-1 where none is given), the argument
      * and what the format is written to -- the builder of String.format or the
-     * Formatter. Answers the text, or null where the conversion is the run time's own.
+     * Formatter. Answers the text, or null where the conversion is the run time's own, as
+     * that of a null is.
      */
     static String more(int conversion, int suffix, String flags, int width, int precision,
             Object argument, Object out) {
+        if (argument == null) {
+            return null;
+        }
         char c = (char) conversion;
         char kind = lower(c);
         if (exacts() && argument instanceof Exact exact) {
@@ -179,27 +186,16 @@ final class Conversions {
             }
         }
         // a double's digits are the run time's, the class of what is none is named here
-        if (generals() && kind == 'g' && argument != null && !(argument instanceof Double)
-                && !(argument instanceof Float)) {
+        if (generals() && kind == 'g' && !(argument instanceof Double) && !(argument instanceof Float)) {
             mismatched(kind, argument);
         }
         if (hexes() && kind == 'a') {
-            if (argument == null) {
-                return pad(cased(cut("null", precision), c), width, flags);
-            }
-            return cased(hex(real(argument, c), flags, width, precision), c);
+            return written0(hex(real(argument, c), flags, width, precision), conversion, flags, width, -1);
         }
         if (times() && kind == 't') {
-            String text;
-            if (argument == null) {
-                text = "null";
-            }
-            else {
-                StringBuilder written = new StringBuilder();
-                moment(argument, (char) suffix).print(written, (char) suffix);
-                text = written.toString();
-            }
-            return pad(cased(text, c), width, flags);
+            StringBuilder written = new StringBuilder();
+            moment(argument, (char) suffix).print(written, (char) suffix);
+            return written0(written.toString(), conversion, flags, width, -1);
         }
         if (formattables() && kind == 's' && argument instanceof Formattable formattable) {
             Formatter formatter = out instanceof Formatter given ? given.written()
@@ -223,17 +219,12 @@ final class Conversions {
      */
     static String moreIn(Locale l, int conversion, int suffix, String flags, int width, int precision,
             Object argument, Object out) {
-        char c = (char) conversion;
-        if (times() && lower(c) == 't') {
+        if (times() && argument != null && lower((char) conversion) == 't') {
             int kind = words(l);
             if (kind != 1) {
-                String text = "null";
-                if (argument != null) {
-                    StringBuilder written = new StringBuilder();
-                    moment(argument, (char) suffix).print(written, (char) suffix, kind, l);
-                    text = written.toString();
-                }
-                return pad(cased(text, c), width, flags);
+                StringBuilder written = new StringBuilder();
+                moment(argument, (char) suffix).print(written, (char) suffix, kind, l);
+                return written0(written.toString(), conversion, flags, width, -1);
             }
         }
         if (formattables() && argument instanceof Formattable && !(out instanceof Formatter)) {
@@ -268,23 +259,6 @@ final class Conversions {
         refuse("java.util.IllegalFormatConversionException", conversion + " != " + argument.getClass().getName());
     }
 
-
-    private static String cut(String text, int precision) {
-        return precision >= 0 && precision < text.length() ? text.substring(0, precision) : text;
-    }
-
-    private static String cased(String text, char conversion) {
-        return conversion != lower(conversion) ? text.toUpperCase() : text;
-    }
-
-    private static String pad(String text, int width, String flags) {
-        if (text.length() >= width) {
-            return text;
-        }
-        String fill = " ".repeat(width - text.length());
-        return flags.indexOf('-') >= 0 ? text + fill : fill + text;
-    }
-
     /** The double a %a writes of its argument. */
     private static double real(Object argument, char conversion) {
         if (argument instanceof Double d) {
@@ -304,15 +278,15 @@ final class Conversions {
      * given, and otherwise the precision's count of them (at least one, a subnormal's
      * after its first bit) rounded half to even; their last zeros are dropped and those a
      * precision asks for written after the zeros that fill the width, which a JDK counts
-     * without them.
+     * without them. The spaces of a width are the caller's to write.
      */
     static String hex(double d, String flags, int width, int precision) {
         String plus = flags.indexOf('+') >= 0 ? "+" : flags.indexOf(' ') >= 0 ? " " : "";
         if (d != d) {
-            return pad("NaN", width, flags);
+            return "NaN";
         }
         if (d == Double.POSITIVE_INFINITY || d == Double.NEGATIVE_INFINITY) {
-            return pad((d < 0 ? "-" : plus) + "Infinity", width, flags);
+            return (d < 0 ? "-" : plus) + "Infinity";
         }
         long bits = Double.doubleToLongBits(d);
         String sign = bits < 0 ? "-" : plus;
@@ -358,7 +332,7 @@ final class Conversions {
         int missing = width - sign.length() - 3 - lead.length() - digits.length() - tail.length();
         String zeros = flags.indexOf('0') >= 0 && missing > 0 ? "0".repeat(missing) : "";
         String asked = precision > digits.length() ? "0".repeat(precision - digits.length()) : "";
-        return pad(sign + "0x" + zeros + lead + "." + digits + asked + tail, width, flags);
+        return sign + "0x" + zeros + lead + "." + digits + asked + tail;
     }
 
     private static String hexDigits(long value, int count) {

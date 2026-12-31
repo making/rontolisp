@@ -532,6 +532,26 @@ failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) o
   what a lever would lower: while the module is optimized 0.8 of the 2.1 GB are the program's
   lowered forms and their positions, which nothing reads any more.
 
+  **The forms are let go before the optimizer** (2026-12-31). The wasm-GC compile takes the
+  program in a `WasmLispCompiler.ProgramForms` holder; at the end of generation it empties
+  the holder (and the front end's list through `CompileFrontend.Result#releaseProgram`),
+  drops the recorded positions (`SourceProvenance.releaseForms`; the last top-level form's
+  location stays as a failure's fallback) and forgets the symbol census, then
+  `WasmLispCompiler.finishModule` optimizes and wraps the bytes alone. Every retry of the
+  attempt loop (oversized function, unforeseen uncaught report, instance gate, undefined
+  read) is thrown while generating, before that release. Live objects at the optimizer
+  (class histogram 15 s / 35 s in, the mocks' compile, 4 GB heap): 1.89 / 2.14 GB -> 0.77 /
+  0.89 GB (`LispCons` 18.6M -> 1.03M, `LispSymbol` 7.5M -> 0.58M). Measured 2026-12-31,
+  `-Xss8m`, load 20-53, the same bytes throughout: the mocks' compile at `-Xmx4g`, CPU s
+  1,774.8 / 1,922.9 -> 1,681.7 / 1,569.9 and peak RSS MB 5,256 / 5,426 -> 5,015 / 5,082
+  (wall in the noise); at `-Xmx3g` both before runs ended in `OutOfMemoryError` (304.9 and
+  309.7 s, 4,055 and 4,716 CPU s) where both after runs finished (277.2 and 280.1 s, 1,590
+  and 1,631 CPU s, 4,202 and 4,126 MB); `rest-controller`'s closed Worker at `-Xmx4g`,
+  1,037.3 / 1,071.8 -> 979.8 / 1,012.1 CPU s and 4,724 / 5,223 -> 3,196 / 3,747 MB. The
+  native binary was not measured. Pinned by
+  `WasmLispCompilerTest#aReleasableHolderIsEmptiedAndItsPositionsDropped`,
+  `#aReleasableHolderSurvivesARetryAndADirectCompileKeepsItsCallersList`.
+
   In 4 GB of heap the last compiles at `off` too (`-Xmx4g`, 4.9 GB resident). A property of its
   own, not the program's `rontolisp.optimize`: `closed` assumes one thread, where a test's server
   and client are two. `wasmtime -O opt-level=0` saves nothing of the run (34.6 against 36.3 s).

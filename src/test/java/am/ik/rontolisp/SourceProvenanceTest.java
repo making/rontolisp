@@ -128,6 +128,21 @@ class SourceProvenanceTest {
 	}
 
 	@Test
+	void releasingTheFormsKeepsTheFailureFallback() {
+		SourceProvenance.startRecording();
+		List<LispVal> forms = read("(print 1)\n(print 2)");
+		SourceProvenance.enterTopLevelForm(forms.get(1));
+		SourceProvenance.releaseForms();
+		assertThat(SourceProvenance.locate(forms.get(0))).isNull();
+		// A failure after the release is still placed at the last top-level form.
+		assertThat(SourceProvenance.failureLocation(new IllegalStateException("boom")))
+			.isEqualTo(new SourceLocation("prog.lisp", 2, 1));
+		// The scope goes on recording what is read after a release.
+		List<LispVal> more = read("(print 3)");
+		assertThat(SourceProvenance.locate(more.get(0))).isEqualTo(new SourceLocation("prog.lisp", 1, 1));
+	}
+
+	@Test
 	void aReadWithNoOriginFileRecordsAPositionButNoPrefix() {
 		// A REPL buffer has line/column but nothing worth naming, so the message stays
 		// bare -- the same rule reader errors follow.

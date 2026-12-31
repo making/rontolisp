@@ -765,15 +765,19 @@ public final class WasmSourceCompiler {
 	 */
 	Result compileProgram(CompileFrontend.Result frontend) {
 		List<LispVal> whole = frontend.whole();
-		return whole == null ? compileProgram(frontend, frontend.program(), false)
-				: CheckedCompile.of(() -> compileProgram(frontend, frontend.program(), false),
-						() -> compileProgram(frontend, whole, true), this.stackBytes);
+		return whole == null
+				? compileProgram(frontend,
+						WasmLispCompiler.ProgramForms.releasable(frontend.program(), frontend::releaseProgram), false)
+				: CheckedCompile.of(() -> compileProgram(frontend,
+						WasmLispCompiler.ProgramForms.releasable(frontend.program(), frontend::releaseProgram), false),
+						() -> compileProgram(frontend, WasmLispCompiler.ProgramForms.of(whole), true), this.stackBytes);
 	}
 
 	/**
 	 * @param checks whether the compile is for what it says, its module going nowhere
 	 */
-	private Result compileProgram(CompileFrontend.Result frontend, List<LispVal> program, boolean checks) {
+	private Result compileProgram(CompileFrontend.Result frontend, WasmLispCompiler.ProgramForms program,
+			boolean checks) {
 		if (this.noGc) {
 			// --no-gc selects the separate scalar (non-GC) lowering: a plain MVP module
 			// with no wasm-GC types, no imports and no memory, for pure-numeric
@@ -796,7 +800,7 @@ public final class WasmSourceCompiler {
 				.exact(frontend.lowered())
 				.build();
 			CompileProgress.stage("generating WebAssembly");
-			byte[] bytes = compiler.compile(program);
+			byte[] bytes = compiler.compile(program.forms());
 			return new Result(bytes, this.nativeTarget,
 					this.emitWit ? Objects.requireNonNull(compiler.componentWit()) : null, null, null, this.notices,
 					this.progress);
@@ -850,7 +854,9 @@ public final class WasmSourceCompiler {
 			.checks(checks)
 			.build();
 		List<LispVal> startupLeft = frontend.startupLeft();
-		Compiled compiled = (startupLeft != null) ? smaller(backend, program, startupLeft)
+		Compiled compiled = (startupLeft != null)
+				? smaller(backend, program,
+						WasmLispCompiler.ProgramForms.releasable(startupLeft, frontend::releaseStartupLeft))
 				: Compiled.of(backend.get(), program);
 		WasmLispCompiler compiler = compiled.compiler();
 		if (checks) {
@@ -867,7 +873,7 @@ public final class WasmSourceCompiler {
 	/** A module and the compiler that made it, which knows its glue. */
 	private record Compiled(WasmLispCompiler compiler, byte[] bytes) {
 
-		static Compiled of(WasmLispCompiler compiler, List<LispVal> program) {
+		static Compiled of(WasmLispCompiler compiler, WasmLispCompiler.ProgramForms program) {
 			return new Compiled(compiler, compiler.compile(program));
 		}
 
@@ -885,7 +891,8 @@ public final class WasmSourceCompiler {
 	 * @param left the program with its start-up left to the module
 	 * @return the module kept
 	 */
-	private Compiled smaller(Supplier<WasmLispCompiler> backend, List<LispVal> started, List<LispVal> left) {
+	private Compiled smaller(Supplier<WasmLispCompiler> backend, WasmLispCompiler.ProgramForms started,
+			WasmLispCompiler.ProgramForms left) {
 		ForkedCompile<Attempt> leftRun = ForkedCompile.start("rontolisp-compile-as-it-came", this.stackBytes,
 				() -> Attempt.of(backend, left));
 		Attempt startedRun = Attempt.of(backend, started);
@@ -934,7 +941,7 @@ public final class WasmSourceCompiler {
 	 */
 	private record Attempt(@Nullable Compiled module, @Nullable Throwable thrown, CompileWarnings.Held lines) {
 
-		static Attempt of(Supplier<WasmLispCompiler> backend, List<LispVal> program) {
+		static Attempt of(Supplier<WasmLispCompiler> backend, WasmLispCompiler.ProgramForms program) {
 			CompileWarnings.Held lines = CompileWarnings.hold();
 			try (lines) {
 				return new Attempt(Compiled.of(backend.get(), program), null, lines);

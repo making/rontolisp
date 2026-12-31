@@ -5909,8 +5909,12 @@ and a text that is `null` by a class made later (five before 2026-12-31) by
 - **What the pass's end lowers again** (`lastly`, with its local classes): the bodies that give a text
   to a parameter or a field found since to name something (`givers`; by the method, by the
   dispatched call, by the field) -- a control handed on through a chain of methods was a pass a
-  link --, and a body of a local class whose questions are answered otherwise by then
-  (`localsLowered`: a local class is lowered once a pass). **Trap: not where the fact is found**: what
+  link --, a method whose answer is found so, what was lowered for fewer texts than a control was found
+  to be (`JavaClasses.Given.readers`), what gives a method an array it is found to hand a format, the
+  method itself where that is of another kind (`handed`), and a body of a local class whose questions are answered
+  otherwise by then (`localsLowered`: a local class is lowered once a pass). Whether the walk of a format is
+  held and which refusals of one a `catch` takes are asked again there alone (`lastQuestions`). **Trap: not
+  where the fact is found**: what
   the body reaches is met before what the next pass meets first, and the kept forms follow that order
   (above).
 - **Passes before and after both** (2026-12-31, base `9f69d0484a`; the passes' s of one run each):
@@ -7112,8 +7116,9 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
 
 **Invariant: a call whose control the lowering knows writes what `%java-format` would, without
 it.** Known is a constant, each text a conditional, a `switch`, a local or a field of the
-program's own can be (`Context.knownTexts`), and constants joined to whole numbers no wider than an
-`int` (`Context.joinedTexts`). `JavaFormatPieces` writes every conversion with every flag, width,
+program's own can be (`Context.knownTexts`), constants joined to whole numbers no wider than an
+`int` (`Context.joinedTexts`), and the few texts the whole program gives a value
+(`Context.givenTexts`, below: "A text handed on names what its calls give it"). `JavaFormatPieces` writes every conversion with every flag, width,
 precision and index a JDK takes, `%n`, `%%`, but the `%s` of a type that can be a `Formattable` in a
 program that makes one, and a `%t` whose argument's type does not tell its fields. A control with
 one of those two, or a locale the program makes (`foreignLocales`), goes to the walk whole.
@@ -7126,13 +7131,23 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   refusal is a constant raise. A control a JDK refuses is its raise after the arguments; a missing
   argument is one behind the texts before it, spelled as a JDK spells it. A program whose walk no
   computed control needs has no check for either (`classes.formatRefusals` makes their classes).
+- **An array of arguments only the run knows is read where each conversion is written**
+  (`Context.elementsRead`, `%java-format-argument`): one of a local, a field, a parameter, a call's
+  answer. A null array is a `null` for each specifier, a place past its end the refusal that spells
+  it, and a `toString()` that changes the array is seen by the next conversion, each as a JDK's (asked
+  by a program of ours). `Elements.kinds` is what the elements can be, by the array's type or by the
+  calls that give them: the text of boxes and texts alone is `%java-value-string`, with a `double`
+  `%java-number-string` (neither takes `null`), else `%string` (10 KB). A `%t`, and a control joined to
+  a number, over an array are the walk's.
 - **A choice of texts** is tested once: by the conditional's own test, bound ahead of the arguments,
   else by the length of the text where the lengths differ, else by `equal`. Controls of as many
   conversions as one share them, a text or a conversion that differs an `if` of the two; others are
   an `if` of the whole formats.
 - **A field's texts** are its declaration's and every assignment's, all known: `private` or
   package-private, not `volatile`, in a program that is no session and whose reflection writes no
-  field (`declaredTexts`). One that can be `null` is asked after the arguments.
+  field (`declaredTexts`). One that can be `null` is asked after the arguments. A static field is held
+  in a variable where a conversion runs the program's code or a thread can: a `toString()` may assign it
+  between two tests of what the control is.
 
 - **A `%t` is the fields its argument's static type has** (`JavaFormatTimes`): what a JDK 25 takes and
   refuses of each class of `java.time` was asked by a program of ours. A composite (`R T r D F c`) is
@@ -7150,6 +7165,10 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
 - **A stream or a writer held in a variable is handed the joined text** (`JavaIntrinsics.streamed`,
   `PrintStream.formatted`), unless a class of the program declares a `printf` or a `format` below its
   type. Refused at an argument it has written nothing, as the walk has; `System.out`'s own has.
+- **A `Formatter` is handed each piece** (`Formatter.opened`, then `piece`): whether it is closed is asked
+  once the arguments have their values, a refusal leaves the text ahead of it appended. A program whose
+  own `Appendable` or `Writer` can count what it is given keeps the walk (`givenOutside`), as does a
+  `%t` with words of no locale given.
 - **A control joined of texts and numbers** (`"%-" + w + "s"`, `JavaFormatNumbers`) is read with a number
   of no program's own standing for each, 2,147,480,000 on. What a JDK refuses of zero, of a negative
   number and of the least `int` is asked of `JavaFormatControls` with each in the number's place, of
@@ -7189,7 +7208,10 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   of the control one the walk has there; a `%.2f` and a `%s` in five parts beside a computed
   control given an `int` brought the walk a double's half, 33,532 B at `size`, in pieces 22,995).
   spring-di at `size`, 1,023,971 B before `formatted` of a literal was known: 1,023,979 with four
-  parts in pieces, 1,023,835 with three, 1,023,897 with two.
+  parts in pieces, 1,023,835 with three, 1,023,897 with two. An argument of a constructor of a
+  `Throwable` goes there from three parts on (`isExceptional`; 2027-01-01, the Spring Boot Worker
+  2,499,741 / 1,578,590 -> 2,499,498 / 1,578,394): made where something failed, its speed does not count
+  (100,000 thrown and caught, start-up included: 0.13 -> 0.51 s in wasm, 0.89 -> 2.01 on a JVM).
 - Measured (raw / gzip -9): `printf("pi = %.15f%n", x)` in size-report's Java `pi_approx` 52,411 /
   24,159 -> 2,728 / 2,028, at `size` 37,105 / 21,690 -> 2,711 / 2,050; `String.format("%d items",
   n)` printed 61,429 / 27,099 -> 4,757 / 2,610; `%-8s|%5d|%.2f%n` 66,639 / 28,638 -> 10,146 /
@@ -7281,7 +7303,7 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
 **Invariant: the walk of a format holds the conversions of the texts its controls can be, and no
 others, where the lowering can follow each control to what gives it.** `Context.names(text, naming)`
 follows a parameter of any method or constructor of the program's own (`namingParameters`), a field of
-`String` (`namingFields`), `Objects.requireNonNull`'s and a tested value (`standsFor`), and for a
+`String` (`namingVariables`), `Objects.requireNonNull`'s and a tested value (`standsFor`), and for a
 control the texts a concatenation is joined of (`Naming.ofOperands`: each a text in which every
 specifier of it ends; a number and a `boolean` name nothing). A formatter's pattern and a zone's id are
 followed alike. The bodies that gave a parameter or a field found so its texts are lowered again where the
@@ -7328,17 +7350,48 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
   2.73 -> 2.02 s; held by a field (300,000) 2.03 -> 0.71 s and 2.76 -> 1.69 s; `"..".formatted(..)` where
   strings are compared by reference (300,000) 2.17 -> 0.15 s and 3.00 -> 0.93 s. What checks nothing reads
   the control once, and pieces do not read it.
-- **A method that hands a format its control and its arguments is called in copies told them**
-  (`JavaClasses.handing`, `JavaLowering.callee`, `Method.Told`): one for each constant text and erased types of
-  the elements, which it takes one by one, so its formats are pieces and the program holds no walk.
+- **A control can be one of the few texts the whole program gives it** (`Context.givenTexts`,
+  `JavaClasses.Given`; at most 16): a parameter's by its calls, a field's by its declaration and its
+  assignments, a local's, a method's answer by the `return`s of every body the call can run, a
+  conditional's by its arms, and what is joined of them, each text of one behind each of the other. They are
+  collected by the same namings, so what gives another text above gives a text only the run knows here.
+  - **A fact is never taken back**: a text found later lowers the program again, and until one is found the
+    value is one of none (`Texts.each()` empty), as one given only `null` is. Its format is the pieces of `""`
+    behind the test for `null`, which notes nothing: noting "computed" there put the walk in every program
+    whose method was lowered ahead of its calls.
+  - `Texts.absent`: a field, a method that returns `null`, an assigned `null`. Joined, it is the text `null`.
+  - Asked only while the program holds no walk (`JavaClasses.walks`), and of the program's own source, not of a
+    session, of a program Common Lisp loads or of a run of tests with mocks.
+  - The walk's still: a control a class in the body captures or a lambda takes, one read of an array, a
+    collection or a map, one joined to a number and to a text given, one passed as a `CharSequence`, more than 16
+    texts, a recursion that joins one more each time (it stops at 16).
+  - Raw / gzip -9 at `size`, before and after:
+
+    | A program with | before | after |
+    |---|---|---|
+    | `String.format(control(wide), n)`, `control` returning one of two | 17,193 / 10,847 | 4,639 / 2,633 |
+    | `String.format(format, v)` of a record's component | 13,653 / 8,402 | 5,548 / 3,122 |
+    | the same of an enum constant's field, a `double` | 19,230 / 11,351 | 10,101 / 5,601 |
+    | both by their accessors | 33,006 / 19,034 | 10,947 / 5,985 |
+    | `printf(name + ": %d items%n", n)`, `name` a parameter | 13,467 / 8,343 | 4,330 / 2,481 |
+- **A method or a constructor that hands a format its control and its arguments is called in copies told them**
+  (`JavaClasses.handing`, `JavaLowering.callee`, `Method.Told`): one for each set of texts and erased types of
+  the elements, which it takes one by one, so its formats are pieces and the program holds no walk. A copy told
+  one text does not take the control. A constructor's is called by `new`, `super(..)`, `this(..)` and an
+  anonymous class, whose own constructor hands on what the site gives (`gives`).
   `callee` answers the method itself for what cannot be told: a text only the run knows, an array given as it is,
-  a receiver with another body, recursion, a constructor. The walk being there for any reason
+  a receiver with another body, recursion, a type parameter. Its format then reads the array, of the kinds
+  those calls give (`JavaClasses.handed`), and only a control the program does not tell is the walk's. The walk being
+  there for any reason
   (`JavaClasses.walks`), no copy is called, each being larger than a call: one call that cannot be told has every
   call take the method.
   - **An array the body can change holds what no call says**: `leaves` takes a body for one that only reads it
     where each form around the array is a length, an element, a test for `null`, a local of the same kind, a format
-    or such a method; of any other -- a store, `put(args)`, `Arrays.fill`, a class capturing it -- every kind of
-    argument is noted. Forgetting one refuses a `double` a JDK formats, in a program formatting no other.
+    or such a method that only reads it too (`handingChanged`); of any other -- a store, `put(args)`, `Arrays.fill`,
+    a class capturing it -- and of a call the lowering does not see, every kind of argument is noted. Forgetting one
+    refuses a `double` a JDK formats, in a program formatting no other.
+  - **Trap: a format of the library's own (`PrintStream.printf`, `Formatter.format`) reaches the walk by being
+    called**, and that is not taken back: handed an array no call is found to give yet, it is no call of it.
   - **The text told is no constant of the language's** (`Local.told`): `while (control == "%d")` over a constant
     would be a loop without an end, the statement behind it unreachable. A text joined to it is told on, but in a
     program that compares strings by reference, where a JDK joins a new one. A `null` is told only where it is
@@ -7348,7 +7401,8 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
   - A copy's function is the method's and `%n`, which `UncaughtReport.functionName` reads as the method's; the
     body is lowered once more, so a class in it reads the text from a variable.
   - Bounds: 3,000 conses of all copies (`COPIED`; at most 2.4 B each at the default level, a walk 12 KB and
-    more), four copies calling one another (`DEPTH`, a pass each).
+    more), with 12 for each part of a format of a control given or of an array read (`sparesWalk`); four copies
+    calling one another (`DEPTH`, a pass each).
   - Raw / gzip -9 at `size`, before and after:
 
     | A program with | before | after |
@@ -7358,13 +7412,25 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
     | an instance method of a class nothing extends | 21,370 / 12,072 | 4,870 / 2,797 |
     | `info` and `warn` handing on to `log(String level, String control, Object... args)` | 21,233 / 11,990 | 4,711 / 2,711 |
     | `check(boolean ok, String control, Object... args)` that throws | 28,028 / 15,936 | 12,821 / 7,060 |
-    | an exception's constructor, whose walk holds what its calls give | 26,127 / 14,727 | 17,291 / 10,583 |
+    | an exception's constructor (2026-12-31; its text joined in place: 8,366 / 4,829) | 17,291 / 10,583 | 9,794 / 5,517 |
+    | `log(PrintStream out, String control, Object... args)` (this and below 2027-01-01) | 22,588 / 12,937 | 5,751 / 3,313 |
+    | an interface's `info(String control, Object... args)` of two bodies, given an `int` | 13,565 / 8,408 | 6,429 / 3,703 |
+    | the same given a `String` too | 13,575 / 8,414 | 6,729 / 3,879 |
+    | the same given a `double` too | 17,036 / 10,365 | 9,384 / 5,438 |
+    | the same given an object of the program's too | 21,890 / 12,307 | 16,636 / 8,469 |
+    | `printf("%d of %s%n", row)` of an `Object[]` local | 21,201 / 11,892 | 15,951 / 8,167 |
+    | `printf("%-10s %5d%n", row)` of each of a `List<Object[]>` | 29,652 / 16,631 | 25,011 / 13,178 |
+    | `new Formatter(builder).format("%d items%n", n)` | 27,675 / 15,603 | 21,914 / 11,160 |
 
     CPU at the default level, start-up included, the least of five alternating runs on a loaded machine, wasm and
     the JVM: 400,000 formats of an `int` and a `String`, half of them through a second such method, 1.70 -> 0.26 s
     and 2.77 -> 0.90; 100,000 of `"%.2f of %d"` 0.46 -> 0.08 and 1.79 -> 0.76.
 - Pins: java-spec `a-control-handed-on-is-what-its-calls-give-it`,
   `a-method-handing-on-a-control-is-told-it-by-its-calls`,
+  `a-constructor-handing-on-a-control-is-told-it-by-its-calls`,
+  `a-control-the-program-gives-a-few-texts-is-written-by-the-pieces-of-each`,
+  `a-format-given-an-array-reads-each-argument-where-it-is-written`,
+  `a-formatter-given-a-known-control-appends-its-pieces`,
   `common-lisp-and-java-call-each-other` (`Label`), `a-class-is-a-value` (the lookup);
   `JavaReactorTest` (`shown`, `plain`); `JavaWitImportTest` (`drawn`);
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches`.
@@ -7723,6 +7789,10 @@ is a JDK's answers to probes.
   `long` or a `Date`. `printf` and `format` of `PrintStream`, `PrintWriter` and `Formatter` name
   their control where called (`JavaIntrinsics.FORMAT_CONTROLS`), so the library's computed
   controls name nothing (a program's own `PrintStream` -5,812 B).
+- **A `null`, a case and a width are the run time's to write**: `more` answers `null` for a `null`
+  argument, and `written0` is `%java-format-text` (2027-01-01: a program with `%tF` of an `Object`
+  55,744 -> 55,428 B, one with a constant `%a` 13,740 -> 13,657; one whose only widths are a
+  constant `%a`'s, `%-20a|%20.2A`, 16,868 -> 16,900).
 - **A refusal is the run time's raise** (`Conversions.refuse` is `%java-raise`): with
   `throw new` a program formatting `%h` was 195,388 B, with raises 168,278 (a thrown object
   brings the condition report and its printer).

@@ -2217,7 +2217,9 @@ final class JavaIntrinsics {
 	 * A print of a format to a {@code PrintStream} or a {@code PrintWriter} of the
 	 * library's Java source, where its pieces can be written: one text, made where it is
 	 * called and handed to the class, whose own {@code printf} is the walk of any
-	 * control. A class of the program that prints its formats itself is asked to.
+	 * control. A class of the program that prints its formats itself is asked to. A
+	 * {@code Formatter} is given each piece, as the walk gives it them, but in a program
+	 * whose own {@code Appendable} tells how many it is given.
 	 * @param owner the class
 	 * @param control the index of the control among the arguments, a locale ahead of it
 	 * @param stream what is written to, no {@code null}
@@ -2225,10 +2227,27 @@ final class JavaIntrinsics {
 	 */
 	static @Nullable LispVal streamed(Context lowering, String owner, int control, LispVal stream,
 			List<Typed> arguments, int pos) {
+		Typed locale = control == 0 ? null : arguments.get(0);
+		if (owner.equals("java.util.Formatter")) {
+			// of no locale given, by its own
+			LispSymbol formatter = lowering.temporary();
+			JavaFormatPieces pieces = foreignLocales(lowering)
+					|| lowering.givenOutside("java.lang.Appendable", "append")
+					|| lowering.givenOutside("java.lang.Appendable", "write")
+							? null
+							: JavaFormatPieces.of(lowering, arguments.get(control), arguments.get(control + 1),
+									locale != null && lowering.readsEnglish(locale.form()), true,
+									lowering.library(owner, "opened", List.of(formatter)), pos);
+			if (pieces == null) {
+				return null;
+			}
+			LispVal written = pieces.written(text -> lowering.library(owner, "piece", List.of(formatter, text)));
+			return JavaForms.let(formatter, stream,
+					List.of(locale == null ? written : after(locale.form(), written), formatter));
+		}
 		if (!STREAMS.contains(owner) || lowering.declaresBelow(owner, Set.of("printf", "format"))) {
 			return null;
 		}
-		Typed locale = control == 0 ? null : arguments.get(0);
 		JavaFormatPieces pieces = pieces(lowering, arguments.get(control), arguments.get(control + 1), locale, false,
 				pos);
 		return pieces == null ? null : lowering.library(owner, "formatted",
@@ -2244,7 +2263,7 @@ final class JavaIntrinsics {
 			@Nullable Typed locale, boolean apart, int pos) {
 		boolean chosen = locale != null || lowering.reaches(LOCALE_CHOOSE);
 		return chosen && foreignLocales(lowering) ? null : JavaFormatPieces.of(lowering, control, arguments,
-				!chosen || (locale != null && lowering.readsEnglish(locale.form())), apart, pos);
+				!chosen || (locale != null && lowering.readsEnglish(locale.form())), apart, null, pos);
 	}
 
 	/**
@@ -4218,6 +4237,9 @@ final class JavaIntrinsics {
 		natives.put(MILLIS,
 				(lowering, call) -> lowering.formats(JavaEmitter.Formatted.MILLIS) ? JavaForms.T : JavaForms.NIL);
 		natives.put(CONVERSIONS + ".refuse(String,String)", runtime("raise"));
+		natives.put(CONVERSIONS + ".written0(String,int,String,int,int)",
+				(lowering, call) -> runtimeCall("format-text", call.argument(0), call("code-char", call.argument(1)),
+						call.argument(2), call.argument(3), call.argument(4)));
 		natives.put(CONVERSIONS + ".exact0(int,String,int,int,Object[])", runtime("format-exact"));
 		natives.put(CONVERSIONS + ".exactGeneral0(int,String,int,int,Object[])", runtime("format-exact-general"));
 		natives.put(CONVERSIONS + ".fixed0(Object[],int)", runtime("exact-fixed"));
