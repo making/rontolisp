@@ -5312,9 +5312,9 @@ JDK in the front end's semantics, the library and the host.
     also calls `Where.calledBy` with the receiver (AssertJ's frame filter, which a real
     stack answers). Measured: the library-part case's two files (`q/SoftTest`,
     `q/SoftExtensionTest`) against the oracle on the interpreter, all 1,375 lines equal,
-    93 proxies, 35 s; the new case's two files: class 7,510,970 B (compile 1 m 30 s), wasm
-    4,163,111 B (1 m 45 s), component 4,169,964 B (1 m 48 s); `TotalsTest` wasm 3,986,267
-    B. `SoftProxy.running` is one flag for every thread.
+    93 proxies; the new case's two files: class 7,563,638 B, wasm 4,144,052 B, component
+    4,150,911 B, each compile 2 m 46-58 s under load 130. `SoftProxy.running` is one flag
+    for every thread.
   - **Why a case of its own**: a program that makes a soft assertion lowers every check
     another way, so the main case keeps the plain lowering. (That case with these two
     files, 1,456 class objects, overflowed a 1 MiB stack in the wasm compile: `.todo/n11`.)
