@@ -444,7 +444,7 @@ public final class ClojureLowering {
 	 * How many dynamic vars the pass had declared when its first capture standing where
 	 * it is called lowered ({@code ClojureStateLowering.captureHere}), or -1 before any.
 	 * The set only grows, so every such capture named every dynamic var exactly when the
-	 * pass ends with as many. A frame read through the program's one function
+	 * pass ends with as many. One read through the program's one function
 	 * ({@link #frameCaptures}) needs no count.
 	 */
 	int capturedDynamics = -1;

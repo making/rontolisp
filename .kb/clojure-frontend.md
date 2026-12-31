@@ -1180,10 +1180,13 @@ every body, the namespace's own 19 included (on the interpreter only the ones a 
   51 s CPU. The same day before the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU,
   an open pass of 72-84 s (24.5 s with them). `-o P.class` of the one-line probe: 1 min 36 s wall
   and 4 min 29 s CPU, 43 class files of 15.2 MB (2 min 36 s and 5 min 21 s before them).
-- **The native binary refuses it** (2026-12-25): `error reading field TYPE:
-  java.lang.NoSuchFieldException: TYPE` (`Void/TYPE`) at the namespace's first go block, 7 s
-  in. Registering reflection does not suffice: the analyzer proxies `ThreadLocal`, a class
-  made at run time, and calls `org.objectweb.asm.Type` of a dependency's jar.
+- **The native binary refuses it**: `error reading field TYPE:
+  java.lang.NoSuchFieldException: TYPE` (`Void/TYPE`) at the first go block it lowers, the
+  program's own since the late bodies (4 s in, 2027-01-01; the namespace's first, 7 s in,
+  2026-12-25). A program of channels and `thread` alone lowers in 3 s and stops as it runs, at
+  `(ThreadLocal.)` of `impl.dispatch`. Registering reflection does not suffice for a go block:
+  the analyzer proxies `ThreadLocal`, a class made at run time, and calls
+  `org.objectweb.asm.Type` of a dependency's jar.
 - **Where the open pass went** (sampled 2026-12-25 by the name of the function the image
   runs and by `expandMacro`'s CPU): 80.5 of 83.7 s were macro bodies, 78.7 s of it the 20
   go blocks of `clojure.core.async` (0.46 s for the probe's own, 1.0-12.9 s for one of the
@@ -1229,8 +1232,10 @@ every body, the namespace's own 19 included (on the interpreter only the ones a 
   4. A frame is read through one function defined when the pass ends ("Vars and metadata",
      `Var`'s frame statics): a `^:dynamic` var the program declares below its go blocks
      lowered the open pass again.
-  Still a pass more: a dynamic var declared below a `bound-fn*` or a `future` (a capture
-  standing where it is called).
+  A dynamic var declared below a `bound-fn*` or a `future` lowers only what a compiler takes
+  once more ("Vars and metadata", "Bound functions"); on the interpreter the probe with one
+  took 19.9 s before that and 10.3 s since (2027-01-01). Still a pass more, and no late body:
+  an `alter-var-root` of a var no `#'x` names (27.9 s, 8.7 GB).
 - **Size of what uses none of it** (2026-12-25, against the tree before): `examples/clojure`'s
   `demo.clj`, `collections.clj`, `state.clj`, `text.clj`, `java-interop.clj` and `macros.clj`
   byte-identical as wasm P1 and as JVM classes (`macros.clj` 558,662 B and 1,916,665 B),
@@ -4887,11 +4892,13 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   `with-local-vars` cells. A core special is
   captured by its `clojure.core/` var, so a program var shadowing its name (tools.reader's
   `*suppress-read*`) is captured as itself. A capture standing where it is called (`bound-fn*`,
-  a future's conveyance; `captureHere`) enumerates the `ClojureLowering.dynamicVars` declared so
+  a future's conveyance; `captureHere`) calls the frame function above in an open program the
+  interpreter runs; anywhere else it enumerates the `ClojureLowering.dynamicVars` declared so
   far, so a pass declaring more after the first one lowers again (`capturedDynamics`; a pass
-  declaring none after it does not); depth counters start at zero before
-  anything runs, so a capture ahead of a `def` skips that var. Pin: clojure-spec
-  `bound-fn-captures-the-creation-bindings`.
+  declaring none after it does not), since the call would move every compiled capture's bytes.
+  Depth counters start at zero before anything runs, so a capture ahead of a `def` skips that
+  var. Pins: clojure-spec `bound-fn-captures-the-creation-bindings`,
+  `ClojureLoweringTest#aClosedPassStopsWhereItsProgramTurnsOutOpen` (the passes).
 - **Local vars**: `with-local-vars` runs the inits after every cell exists and lowers the body
   behind the `try` barrier. A cell carries a root of its own, the fifth slot of its vector,
   starting as the unbound root: deref reads the bound value under the extent and the root
