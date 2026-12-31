@@ -853,8 +853,7 @@ final class WasmInstanceCompiler {
 			emitInRuns(ctx, objSlot, runsOf(ctx.layoutRecords, clauseOf.keySet()));
 			return;
 		}
-		List<Clauses> each = runs(ctx, clauseOf);
-		List<Clauses> runs = joined(each);
+		List<Clauses> runs = joined(runs(ctx, clauseOf));
 		int savedI64Locals = ctx.nextI64Local;
 		int key = ctx.allocI64Temp();
 		getLocal(ctx, objSlot);
@@ -868,8 +867,8 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.I64_EXTEND_S_I32);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writeI64LocalIndex(key);
-		if (!asI32 && searchesATable(ctx, each, runs.size())) {
-			emitRunTable(ctx, each, key);
+		if (!asI32 && searchesATable(ctx, runs)) {
+			emitRunTable(ctx, runs, key);
 		}
 		else {
 			emitRunNode(am.ik.rontolisp.compiler.NameDispatch
@@ -924,7 +923,7 @@ final class WasmInstanceCompiler {
 	 * call compiles whole. Below it the tree stays, a test or a dispatch a program runs
 	 * often being a few compares the processor predicts.
 	 */
-	static final int RUN_TABLE_MIN = 128;
+	static final int RUN_TABLE_MIN = 32;
 
 	/** The bytes of a run in a table: its start, then its clause. */
 	private static final int RUN_BYTES = 5;
@@ -935,16 +934,24 @@ final class WasmInstanceCompiler {
 	/** The clause a table writes for a run answering nil. */
 	private static final int NO_CLAUSE = 0xFFFF;
 
-	private static boolean searchesATable(WasmLispCompiler.Ctx ctx, List<Clauses> runs, int joined) {
-		return ctx.optimize.prefersSizeOverSpeed() && joined >= RUN_TABLE_MIN && runs.stream()
-			.allMatch(run -> run.start() >= -START_LIMIT && run.start() < START_LIMIT && run.clause() < NO_CLAUSE);
+	/**
+	 * What a table adds to the clause of a run whose clauses follow each other, above
+	 * every clause it writes.
+	 */
+	private static final int FOLLOWING = 0x8000;
+
+	private static boolean searchesATable(WasmLispCompiler.Ctx ctx, List<Clauses> runs) {
+		return ctx.optimize.prefersSizeOverSpeed() && runs.size() >= RUN_TABLE_MIN
+				&& runs.stream()
+					.allMatch(run -> run.start() >= -START_LIMIT && run.start() < START_LIMIT
+							&& run.clause() < NO_CLAUSE - FOLLOWING);
 	}
 
 	/**
 	 * The search of {@link #emitRunNode} as a loop over the runs written in the data,
-	 * each its start in three bytes and its clause in two ({@link #NO_CLAUSE} for nil),
-	 * in order: the last run starting at or below the key answers. No layout is below the
-	 * first, so the loop never reads its start.
+	 * each its start in three bytes and its clause in two ({@link #NO_CLAUSE} for nil,
+	 * {@link #FOLLOWING}), in order: the last run starting at or below the key answers.
+	 * No layout is below the first, so the loop never reads its start.
 	 *
 	 * <pre>
 	 * i64.const 0  local.set $lo   i64.const N  local.set $hi
@@ -960,7 +967,12 @@ final class WasmInstanceCompiler {
 	 * end
 	 * i32.const TABLE  local.get $lo  i64.const 5  i64.mul  i32.wrap_i64  i32.add
 	 * i64.load16_u offset=3  local.tee $mid  i64.const 0xFFFF  i64.eq
-	 * if (result eqref)  ref.null eq  else  local.get $mid  i32.wrap_i64  ref.i31  end
+	 * if (result eqref)  ref.null eq  else
+	 *   ;; where the clauses of a run follow each other:
+	 *   local.get $mid  i64.const 0x8000  i64.ge_u
+	 *   if  local.get $mid  i64.const 0x8000  i64.sub  local.get $k  i64.add  START  i64.sub  local.set $mid  end
+	 *   local.get $mid  i32.wrap_i64  ref.i31
+	 * end
 	 * </pre>
 	 *
 	 * The table's address is the one {@code i32.const} of the loop: what keeps its bytes
@@ -971,7 +983,8 @@ final class WasmInstanceCompiler {
 		byte[] table = new byte[runs.size() * RUN_BYTES];
 		for (int i = 0; i < runs.size(); i++) {
 			long start = runs.get(i).start();
-			int clause = runs.get(i).clause() < 0 ? NO_CLAUSE : runs.get(i).clause();
+			int clause = runs.get(i).clause() < 0 ? NO_CLAUSE
+					: runs.get(i).clause() + (runs.get(i).following() ? FOLLOWING : 0);
 			table[i * RUN_BYTES] = (byte) start;
 			table[i * RUN_BYTES + 1] = (byte) (start >>> 8);
 			table[i * RUN_BYTES + 2] = (byte) (start >>> 16);
@@ -998,12 +1011,7 @@ final class WasmInstanceCompiler {
 		getI64(ctx, lo);
 		w.write(Instruction.I64_NE);
 		w.write(Instruction.IF, 0x40);
-		pushRunAddress(ctx, address, mid);
-		w.write(Instruction.I64_LOAD32_U, 0x00, 0x00);
-		i64Const(ctx, 40);
-		w.write(Instruction.I64_SHL);
-		i64Const(ctx, 40);
-		w.write(Instruction.I64_SHR_S);
+		pushRunStart(ctx, address, mid);
 		getI64(ctx, key);
 		w.write(Instruction.I64_GT_S);
 		w.write(Instruction.IF, 0x40);
@@ -1027,10 +1035,35 @@ final class WasmInstanceCompiler {
 		w.writeRefType(true, Type.EQ);
 		refNull(ctx);
 		w.write(Instruction.ELSE);
+		if (runs.stream().anyMatch(Clauses::following)) {
+			getI64(ctx, mid);
+			i64Const(ctx, FOLLOWING);
+			w.write(Instruction.I64_GE_U);
+			w.write(Instruction.IF, 0x40);
+			getI64(ctx, mid);
+			i64Const(ctx, FOLLOWING);
+			w.write(Instruction.I64_SUB);
+			getI64(ctx, key);
+			w.write(Instruction.I64_ADD);
+			pushRunStart(ctx, address, lo);
+			w.write(Instruction.I64_SUB);
+			setI64(ctx, mid);
+			w.write(Instruction.END);
+		}
 		getI64(ctx, mid);
 		w.write(Instruction.I32_WRAP_I64);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.END);
+	}
+
+	// The start of the run a local numbers: three bytes, signed.
+	private static void pushRunStart(WasmLispCompiler.Ctx ctx, int table, int index) {
+		pushRunAddress(ctx, table, index);
+		ctx.writer.write(Instruction.I64_LOAD32_U, 0x00, 0x00);
+		i64Const(ctx, 40);
+		ctx.writer.write(Instruction.I64_SHL);
+		i64Const(ctx, 40);
+		ctx.writer.write(Instruction.I64_SHR_S);
 	}
 
 	// The address of the run a local numbers: table + index * 5.

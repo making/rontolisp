@@ -21349,24 +21349,29 @@ class WasmLispCompilerIntegrationTest {
 				(print (eq (%obj-tag p) (%obj-tag (%obj-new '|%struct-POINT| 1 2))))
 				""")).isEqualTo("10\n99\n99\nT\nT\nNIL\n|%struct-POINT|\n(T NIL NIL NIL)\nT");
 		// %obj-which over 200 structures, a clause each but the last: one search of 201
-		// runs of records, and the same clauses as two searches of 101 and 100. At the
+		// runs of records, and the same clauses as eight searches of 26 or fewer. At the
 		// size level the long one is a loop over a table in the data
 		// (WasmInstanceCompiler.emitRunTable: five bytes a run where a split and its
-		// leaf are some sixteen of code) and the two short ones stay trees, so the module
+		// leaf are some sixteen of code) and the short ones stay trees, so the module
 		// of one search is the smaller by more than a kilobyte; at the default level
-		// both are trees. Each answers a structure's clause, and nil for the structure
+		// all are trees. Each answers a structure's clause, and nil for the structure
 		// of no clause and for what is no structure. %obj-is compares with a run of
 		// records once: of three, of one, and of the last two.
 		StringBuilder structures = new StringBuilder();
-		StringBuilder[] clauses = { new StringBuilder(), new StringBuilder(), new StringBuilder() };
+		StringBuilder clauses = new StringBuilder();
+		StringBuilder parts = new StringBuilder("(or");
 		for (int i = 0; i < 200; i++) {
 			structures.append("(defstruct sw").append(i).append(")\n");
 			if (i < 199) {
 				String clause = " '(|%struct-SW" + i + "|)";
-				clauses[0].append(clause);
-				clauses[i < 100 ? 1 : 2].append(clause);
+				clauses.append(clause);
+				parts
+					.append(i % 25 == 0
+							? (i == 0 ? "" : "))) (if w (+ w " + (i - 25) + ") nil))") + " (let ((w (%obj-which o" : "")
+					.append(clause);
 			}
 		}
+		parts.append("))) (if w (+ w 175) nil)))");
 		String asked = "(print (list (sw-which (make-sw0)) (sw-which (make-sw1)) (sw-which (make-sw77))"
 				+ " (sw-which (make-sw100)) (sw-which (make-sw198)) (sw-which (make-sw199)) (sw-which 5)"
 				+ " (sw-which nil) (sw-which \"s\")))\n"
@@ -21374,27 +21379,43 @@ class WasmLispCompilerIntegrationTest {
 				+ " '|%struct-SW4| '|%struct-SW199|) 1 0))\n"
 				+ "(print (mapcar #'sw-is (list (make-sw2) (make-sw3) (make-sw4) (make-sw5) (make-sw6) (make-sw8)"
 				+ " (make-sw9) (make-sw10) (make-sw197) (make-sw198) (make-sw199) 5 nil \"s\")))\n";
-		String one = structures + "(defun sw-which (o) (%obj-which o" + clauses[0] + "))\n" + asked;
-		String two = structures + "(defun sw-which (o) (or (%obj-which o" + clauses[1] + ") (let ((w (%obj-which o"
-				+ clauses[2] + "))) (if w (+ w 100) nil))))\n" + asked;
+		String one = structures + "(defun sw-which (o) (%obj-which o" + clauses + "))\n" + asked;
+		String eight = structures + "(defun sw-which (o) " + parts + ")\n" + asked;
 		String answered = "(0 1 77 100 198 NIL NIL NIL NIL)\n(0 1 1 1 0 0 1 0 0 1 1 0 0 0)";
 		int[] sizes = new int[4];
 		int at = 0;
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
-			for (String program : List.of(one, two)) {
+			for (String program : List.of(one, eight)) {
 				byte[] module = compile(program, level);
 				assertThat(runModule(module, "which-" + at + ".wasm")).as("%s, search %d", level, at % 2 + 1)
 					.isEqualTo(answered);
 				sizes[at++] = module.length;
 			}
 		}
-		assertThat(sizes[3] - sizes[2]).as("two trees against one table").isGreaterThan(1000);
-		assertThat(Math.abs(sizes[1] - sizes[0])).as("two trees against one tree").isLessThan(400);
+		assertThat(sizes[3] - sizes[2]).as("eight trees against one table").isGreaterThan(1000);
+		assertThat(Math.abs(sizes[1] - sizes[0])).as("eight trees against one tree").isLessThan(800);
 		// The same structures bare are numbers one after another: the clause is computed.
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			byte[] module = compile(one.replaceAll("\\(defstruct (sw\\d+)\\)", "(defstruct ($1 (:%bare)))"), level);
 			assertThat(runModule(module, "which-bare.wasm")).as("%s, numbers", level).isEqualTo(answered);
 			assertThat(module.length).isLessThan(sizes[level == OptimizeLevel.SIZE ? 2 : 0] - 1000);
+		}
+		// Numbers whose clauses follow each other three at a time: a table has a run for
+		// the three, whose clause is computed there too.
+		StringBuilder threes = new StringBuilder("(defun sw-which (o) (%obj-which o");
+		StringBuilder each = new StringBuilder("(print (list");
+		StringBuilder expected = new StringBuilder();
+		for (int i = 0; i < 198; i++) {
+			int three = i / 3 ^ 1;
+			threes.append(" '(|%struct-SW").append(three * 3 + i % 3).append("|)");
+			each.append(" (sw-which (make-sw").append(i).append("))");
+			expected.append(i == 0 ? "(" : " ").append(three * 3 + i % 3);
+		}
+		String bare = structures.toString().replaceAll("\\(defstruct (sw\\d+)\\)", "(defstruct ($1 (:%bare)))") + threes
+				+ "))\n" + each + " (sw-which (make-sw198)) (sw-which (make-sw199))))\n";
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(runModule(compile(bare, level), "which-threes.wasm")).as("%s, threes", level)
+				.isEqualTo(expected + " NIL NIL)");
 		}
 		// A test of structures that lie among others, as an interface's classes do, names
 		// a table of their runs at the size level (WasmBulkRuntimeBuilder.OBJ_AMONG): 46

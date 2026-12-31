@@ -282,6 +282,9 @@ final class JavaClass {
 		 */
 		@Nullable JavaClasses reachedIn;
 
+		/** What it is told where it is a copy of another, or {@code null}. */
+		@Nullable Told told;
+
 		/** The types of its {@code throws} clause: classes and type variables. */
 		List<JavaType> thrown = List.of();
 
@@ -291,6 +294,24 @@ final class JavaClass {
 		 * holds no such class.
 		 */
 		List<String> raises = List.of();
+
+		/**
+		 * What a copy of a method that hands a format its arguments is told: the text of
+		 * the parameter the control is, which the copy does not take, and the types of
+		 * the elements of the array the arguments are, which it takes one by one.
+		 *
+		 * @param of the method
+		 * @param number the copy's number among the method's, from 1
+		 * @param control the index of the control's parameter, -1 where it is none
+		 * @param text the control's text, {@code null} where it is no parameter
+		 * @param arguments the index of the array's parameter
+		 * @param types the types of the array's elements
+		 * @param depth how many copies call one another to reach it, 1 for one a method
+		 * that is none calls
+		 */
+		record Told(Method of, int number, int control, @Nullable String text, int arguments, List<JavaType> types,
+				int depth) {
+		}
 
 		Method(JavaClass owner, String name, List<JavaType> parameters, JavaType returnType, boolean isStatic,
 				boolean isAbstract, JavaSyntax.@Nullable Method declaration, @Nullable JavaEmitter emitter,

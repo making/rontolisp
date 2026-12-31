@@ -99,6 +99,11 @@ final class JavaNames {
 	 * A method's function; a constructor's is the one run on an instance made already.
 	 */
 	static LispSymbol function(JavaClass.Method method) {
+		JavaClass.Method.Told told = method.told;
+		if (told != null) {
+			// which the report of where a condition passed reads as the method's own name
+			return new LispSymbol(function(told.of()).name() + "%" + told.number());
+		}
 		String name = method.owner.lispName() + "." + method.signature();
 		return symbol(method.lispEntry && !method.isConstructor() ? name + JAVA_SIDE : name);
 	}
