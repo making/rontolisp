@@ -54,7 +54,7 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 
 | # | family | rows | owner |
 |---|---|---:|---|
-| 2 | the object system: a subclass of a class defined again reads another slot's value, `call-next-method` a macro hides (interpreter), an `eval`'d `defmethod` whose error ends the interpreter (27), `define-method-combination` (32), `defclass`'s duplicates (8) | ~70 | `.todo/p56` |
+| 2 | the object system: `defgeneric` over an ordinary function or a macro replaces it (3), `add-method` checks no lambda list (2), an odd initarg list is accepted (1); the rest of the chapter is decided or a form `eval` computes (2027-01-01) | ~10 | `.todo/p56` |
 | 3 | small wrong answers: `#'bit` of another rank, a modify macro's order, `sort` and `subseq` of a dotted list (the ~75 rows counted 2026-12-25 are answered but `gensym`'s five, `.todo/156`'s; the suite not run again) | - | `.todo/p84` |
 | 4 | types: `coerce` to a literal type answers another type, `(subtypep x 'atom)`, the intervals of the float types | 140, 73 of them the intervals | `.todo/035` |
 | 5 | logical pathnames as files (11), `close` of a composite stream (4), a wild name where one file is named (7), the version of a pathname (12) | ~40 | `.todo/p58` |
@@ -93,7 +93,7 @@ runtime, so most causes coincide; measure a fix on both.
 | cause | wasm | JVM | owner |
 |---|---:|---:|---|
 | `set-syntax-from-char` of a pair of characters | 81 | 81 | `.todo/h77` |
-| `objects`: a method combination defined inside a `handler-case` is unknown to the `defgeneric` beside it, which refuses the build (28), the forms of `make-load-form-saving-slots` under `eval` (11), a malformed `defmethod` under `eval` (13), a class whose superclass comes later (4) | 60 | 60 | `.todo/p56` |
+| `objects`: a `defmethod` (13), a `defgeneric` (7) or a `defclass` (6) of a form `eval` computes, two literal `defgeneric`s, `change-class.error.4` (2027-01-01) | 29 | 29 | stays out (`doc/en/guides/eval-limitations.md`), `.todo/p56` |
 | a definition made of data the program computes (`documentation.*` in `environment`) | 20 | 20 | stays out (`.kb/eval-runtime.md`) |
 | an `eval`'d `defgeneric` or `defclass` of a computed name (`complement.9`, `psetf.35`, `rotatef.35`; the `defsetf` and `constantp` rows of this line pass, 2026-12-27) | 3 | 3 | stays out (`doc/en/guides/eval-limitations.md`) |
 | `misc.162`/`.175`/`.176`/`.280`/`.527`/`.530`/`.533`: random `(compile nil lambda)` forms | 7 | 7 | none: find the causes first |

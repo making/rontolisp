@@ -527,6 +527,9 @@ Three congruence rules:
   parameter's current value; here the method's own assignment or binding does not reach the call,
   a callee's does. Pins: ci-spec `clos-call-next-method-optional-and-meet-branch` (SBCL agrees),
   `LispMacroExpanderTest.aBareNextMethodCallReadsACopyOfOnlyAParameterTheMethodMayChange`.
+- **Arguments of other classes than the method's are not checked.** SBCL 2.2.9 signals only at
+  `(safety 3)`, which the ANSI suite declaims (`call-next-method.error.1`/`.2`), and at 0 to 2 answers
+  as the four backends do; a check would stand in every method that hands on a changed argument.
 
 **`describe-object`** is a callable system generic of the same kind (system method
 `%describe-object-default`, SBCL 2.2.9's first two lines); `describe` answers no values
