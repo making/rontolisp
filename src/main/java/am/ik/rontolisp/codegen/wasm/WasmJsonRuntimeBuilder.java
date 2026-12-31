@@ -2313,6 +2313,12 @@ final class WasmJsonRuntimeBuilder {
 			return this;
 		}
 
+		Asm arrayGetS(int type) {
+			gc(Instruction.ARRAY_GET_S);
+			this.w.writeUnsignedLeb128(type);
+			return this;
+		}
+
 		Asm arraySet(int type) {
 			gc(Instruction.ARRAY_SET);
 			this.w.writeUnsignedLeb128(type);

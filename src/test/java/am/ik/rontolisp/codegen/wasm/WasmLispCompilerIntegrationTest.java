@@ -9194,11 +9194,13 @@ class WasmLispCompilerIntegrationTest {
 	// a fresh string per index (_charvec_to_str), which made a scan O(n^2). The cost half
 	// is 655,360 stores into a 65,536-character buffer, as many reads of it and as many
 	// of a string in string form, each made where the character stands, then ten rounds
-	// each of an aref loop, a count and a position over that string: 378 M fuel measured
-	// 2026-12-31 against a budget of 450 M, 564 M where an aref goes through the checks
-	// and the dispatch of a site and count lists the string by one such read an element,
-	// 196 M more where a char or a store calls for its checks (.kb/string-index-cost.md,
-	// "In place"), and rendering per index is 65,536^2 element copies.
+	// each of an aref loop, a count and a position over that string: 308 M fuel measured
+	// 2026-12-31 against a budget of 340 M, 371 M where position reads an element at a
+	// time and not the string's bytes (.kb/position-runtime.md), 193 M more where an aref
+	// goes through the checks and the dispatch of a site and count lists the string by
+	// one such read an element, 196 M more where a char or a store calls for its checks
+	// (.kb/string-index-cost.md, "In place"), and rendering per index is 65,536^2 element
+	// copies.
 	@Test
 	void aCharacterVectorIndexAgreesAcrossTheFourSpellings() throws Exception {
 		assertThat(compileAndRun("""
@@ -9235,7 +9237,7 @@ class WasmLispCompilerIntegrationTest {
 				    (dotimes (round 10)
 				      (setq sum (+ sum (cv-aref-sum text) (count #\\b text) (or (position #\\a text) 1))))
 				    (print sum)))
-				""", 450_000_000L))
+				""", 340_000_000L))
 			.isEqualTo("%d\n%d\n%d\n%d".formatted(65536 * 97, 655360 * 98, 655360 * 98, 655360 * 197 + 10));
 	}
 
@@ -20254,14 +20256,17 @@ class WasmLispCompilerIntegrationTest {
 				(vector-push #\\z *s*)
 				(print (list (elt *s* 1) (coerce *s* 'list)))
 				""")).isEqualTo("(#\\y (#\\x #\\y #\\z))");
-		// Every representation of a vector as a list, and its element 1 by aref: a
-		// character of one to four bytes in a literal, a string in string form, one
-		// written since and a view; a general vector, short of its end by a fill
-		// pointer, adjustable and a view; and the packed ones.
+		// Every representation of a vector as a list, its element 1 by aref, and where
+		// that is found: a character of one to four bytes in a literal, a string in
+		// string form, one written since and a view; a general vector, short of its end
+		// by a fill pointer, adjustable and a view; and the packed ones.
 		assertThat(compileAndRun("""
 				(defun shown (x) (if (characterp x) (char-code x) x))
 				(defun each (v)
-				  (format t "~S ~S ~S~%" (mapcar #'shown (coerce v 'list)) (shown (aref v 1)) (count (aref v 1) v)))
+				  (let ((x (aref v 1)))
+				    (format t "~S ~S ~S ~S~%" (mapcar #'shown (coerce v 'list)) (shown x) (count x v)
+				            (list (position x v) (position x v :start 1 :from-end t) (position x v :end 1)
+				                  (shown (find x v :start 1 :end 2))))))
 				(let* ((text (concatenate 'string "aé" "あ😀b")) (written (copy-seq text)))
 				  (setf (char written 0) #\\😀)
 				  (each "aé")
@@ -20282,22 +20287,35 @@ class WasmLispCompilerIntegrationTest {
 				(each (make-array 2 :displaced-index-offset 1 :element-type '(unsigned-byte 32) :displaced-to
 				                    (make-array 3 :element-type '(unsigned-byte 32) :initial-element 4294967295)))
 				""")).isEqualTo("""
-				(97 233) 233 1
-				(120 12354 128512 233) 12354 1
-				(97 233 12354 128512 98) 233 1
-				(128512 233 12354 128512 98) 233 1
-				(12354 128512 98) 128512 1
-				(1 NIL 3) NIL 1
-				(1 2) 2 1
-				(1 2) 2 1
-				(2 3) 3 1
-				(1 255) 255 1
-				(1 65535) 65535 1
-				(1 4294967295) 4294967295 1
-				(1.5 2.5) 2.5 1
-				(1.5 2.5) 2.5 1
-				(1 0 1) 0 1
-				(4294967295 4294967295) 4294967295 2""");
+				(97 233) 233 1 (1 1 NIL 233)
+				(120 12354 128512 233) 12354 1 (1 1 NIL 12354)
+				(97 233 12354 128512 98) 233 1 (1 1 NIL 233)
+				(128512 233 12354 128512 98) 233 1 (1 1 NIL 233)
+				(12354 128512 98) 128512 1 (1 1 NIL 128512)
+				(1 NIL 3) NIL 1 (1 1 NIL NIL)
+				(1 2) 2 1 (1 1 NIL 2)
+				(1 2) 2 1 (1 1 NIL 2)
+				(2 3) 3 1 (1 1 NIL 3)
+				(1 255) 255 1 (1 1 NIL 255)
+				(1 65535) 65535 1 (1 1 NIL 65535)
+				(1 4294967295) 4294967295 1 (1 1 NIL 4294967295)
+				(1.5 2.5) 2.5 1 (1 1 NIL 2.5)
+				(1.5 2.5) 2.5 1 (1 1 NIL 2.5)
+				(1 0 1) 0 1 (1 1 NIL 0)
+				(4294967295 4294967295) 4294967295 2 (0 1 0 4294967295)""");
+		// A program's only scan is compiled where it stands.
+		assertThat(compileAndRun("""
+				(defun at (x s i j end) (position x s :start i :end j :from-end end))
+				(let ((s (concatenate 'string "aé\\"" "あ😀é")))
+				  (print (list (at #\\é s 0 nil nil) (at #\\é s 0 nil t) (at #\\é s 2 5 t) (at #\\😀 s 4 5 nil)
+				               (at #\\" s 2 nil t) (at #\\" "" 0 0 nil) (at #\\© s 0 6 nil) (at 97 s 0 nil nil)
+				               (at #\\é (list #\\a #\\é) 1 nil nil) (at #\\é (vector #\\é 1 #\\é) 0 nil t)))
+				  (print (mapcar (lambda (s j) (handler-case (at #\\a s 1 j nil) (type-error (e) (princ-to-string e))))
+				                 (list s s 'a) '(7 0 nil))))
+				""")).isEqualTo(
+				"""
+						(1 5 NIL 4 2 NIL NIL NIL 1 2)
+						("SUBSEQ: invalid bounds 1, 7 for string of length 6" "SUBSEQ: invalid bounds 1, 0 for string of length 6" "POSITION: The value A is not of type SEQUENCE")""");
 	}
 
 	@Test

@@ -40,8 +40,8 @@ locals (`.kb/wasm-unboxed-locals.md`),
 both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)` (declined too in a defun
 whose head declares `(declare (optimize (speed 0)))` at the speed levels, and in a leaf's
 cold copy: `Ctx.declinesSpeedTrades`); the smaller inline fast paths
-(vector element access, `length`, defstruct predicates/readers, comparison fixnum arms, host string
-copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and four
+(vector element access, `length`, defstruct predicates/readers, comparison fixnum arms, a `position` of a
+character in a string, host string copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and four
 module passes in `shakeCore` (`prefersSize`) call one function where sites repeated a shape: the
 operator register's, a null test's, a trusted read's and, last, any run of instructions (below);
 a fifth makes functions the same but for their constants one, a sixth lets the calls that box

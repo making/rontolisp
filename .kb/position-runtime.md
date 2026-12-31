@@ -30,7 +30,8 @@ helpers.** The answers are the in-line expansion's on all four backends.
 - **The gate counts the program's sites, not the wrappers'** (`sharesPositionRuntime`,
   `sharesParseIntegerRuntime`): every builtin wrapper is generated and few are reached, and a
   `#'parse-integer` alone spells two sites. A wrapper's site still calls a helper that is there.
-- Not served: `:test`, `:test-not`, `:key` (a literal designator is called directly in line),
+- Not served, by the helper or by `%string-position`: `:test`, `:test-not`, `:key` (a literal designator is called
+  directly in line),
   the `-if` / `-if-not` variants, `--no-gc` (`NoGcInternalForms` rewrites an exact module's
   `position` to its own search first), the interpreter.
 
@@ -53,6 +54,50 @@ helpers.** The answers are the in-line expansion's on all four backends.
   110.6 M -> 117.0 M (+6%, the call); `parse-integer` 328.1 M -> 329.4 M. JVM wall time within
   run-to-run noise (20 M iterations, three rounds alternated).
 
+## A character in a string, at the wasm speed levels (`%string-position`)
+**Invariant: at the speed levels a scan by `eql` (no `:test`, `:test-not` or `:key`) whose item is a character and
+whose sequence is no list asks `_str_position` first: the index, -1 where the string holds none, or nil for what it
+does not decide. The checks and the walk run behind a nil alone, so every type-error is still theirs.** Not decided: a
+character vector with storage of its own, a view, what is no string, a bound that is no fixnum or none of the string's.
+The size levels and a defun declared `(speed 0)` never ask, and their modules are byte-identical.
+
+- **Asked in front of `vectorp`, `length` and the bounds checks**, which an answer makes unnecessary. Behind them a
+  module is 25-30 B smaller, and 150,000 misses in 8 characters take 26 ms where they take 16.
+- **`characterp` of the item, then `listp` of the sequence, as the value of a variable**: the type fold
+  ([wasm-ref-type-fold.md](wasm-ref-type-fold.md)) then drops question, variable and function from a program whose items
+  are no characters or whose sequences are no strings, to the byte. `listp` first, or a block the answer leaves, kept
+  3 to 13 B in programs over lists.
+- **A character is one number**: its bytes are folded as they pass (the first with its sign, then 64 times that plus the
+  next with its sign) and compared to the wanted code plus a constant of its width (`foldOffset`). No character's is
+  another's or that of a longer one's first bytes (checked over every code), so the comparison need not ask where a
+  character ends.
+- **The walk ends at the character count, not at the closing quote**: every reader of octets decodes, so a string holds
+  no malformed ones ([tcp-sockets.md](tcp-sockets.md)). A symbol's name is told by byte 0, which is always there
+  ([symbol-runtime-api.md](symbol-runtime-api.md)).
+
+CPU ms less the start-up (2026-12-31, wasmtime 51, 3,000,000 elements at 1,000 and 64, 150,000 calls at 8, the least of
+five), before -> now; `find` as `position`:
+
+| string of | 8 | 64 | 1,000 |
+|---|---|---|---|
+| ASCII, no hit | 61 -> 16 | 115 -> 16 | 117 -> 14 |
+| ASCII, the first | 20 -> 12 | 24 -> 14 | |
+| ASCII, the middle one | 51 -> 13 | 99 -> 13 | 115 -> 11 |
+| 3-byte characters, no hit | 92 -> 22 | 176 -> 32 | 167 -> 34 |
+| `:from-end t`, the last / no hit | | | 110 -> 8 / 111 -> 9 |
+
+Lists, general vectors, packed ones, buffers and views: unchanged. Whole programs: lines cut at commas by `position` and
+`subseq` 317 -> 192 ms, `bench-report/heldout/words.lisp` 437 -> 345.
+
+Raw bytes at the default level: the function 245-252, the question 53-64 (once, in `%position-runtime`, where a program
+has two sites): +244 to +329 for a program that looks for a character in a string (`words.lisp` 12,782 / 6,091 gzip ->
+13,074 / 6,237), nothing for any other (`size-report`'s rows, a jzon parse and stringify). At `--optimize=off`, which
+drops nothing, +379 for every module.
+
+Tried and not taken: the wanted bytes compared as a word that rolls (+386 to +414 B, no faster); a walk for one-byte
+characters alone (85 B less, a multi-byte string as slow as before). An arm for a character vector with storage would
+be some 100 B; its elements are objects already, 20 ns each, as a list's.
+
 ## `elt` (2026-12-25)
 - **On the wasm size levels an `elt` site is a call of `%elt-runtime`** (`LispMacroExpander.eltRuntimeWrapper`, body
   `%elt-read`: `(if (listp seq) (car (%elt-cell seq idx)) (aref seq (%elt-index seq idx)))`), injected whenever dead code is
@@ -69,9 +114,11 @@ helpers.** The answers are the in-line expansion's on all four backends.
 
 ## Pinning tests
 - `WasmLispCompilerTest.aSequenceOperatorSiteDoesNotCarryItsOwnCopyOfTheSharedConversions`:
-  the per-site budgets.
+  the per-site budgets, and that a program looking for no character holds nothing of `%string-position`.
+- `WasmLispCompilerIntegrationTest.aCharacterVectorIndexAgreesAcrossTheFourSpellings` (the fuel of a scan of a string),
+  `#compileCharVectorEltAndCoerce` (every representation, bounds, both ends, a program's only site).
 - ci-spec `position-find-and-parse-integer-decide-their-keywords-at-run-time`: `:from-end`,
   `:start` / `:end` and a nil `:end`, `find`'s element, the call's evaluation order, bounds and
-  non-sequence type-errors, both values, a computed radix and `:junk-allowed` (checked against
-  SBCL). Every other ci-spec case of the three runs through the helpers too: the corpus is one
+  non-sequence type-errors, characters of one to four bytes, both values, a computed radix and `:junk-allowed` (checked
+  against SBCL). Every other ci-spec case of the three runs through the helpers too: the corpus is one
   program.

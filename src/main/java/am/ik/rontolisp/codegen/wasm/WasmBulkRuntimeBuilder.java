@@ -1,5 +1,6 @@
 package am.ik.rontolisp.codegen.wasm;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import am.ik.rontolisp.ArrayElementTypes;
@@ -229,7 +230,15 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int VECTOR_TO_LIST = VECTOR_REF + 1;
 
-	static final int FUNC_COUNT = VECTOR_TO_LIST + 1;
+	/**
+	 * {@code _str_position (character, sequence, start, end, from-end) -> index}: the
+	 * {@code %string-position} operator. The string is the immutable one or the one a
+	 * string in string form holds: a character vector with storage of its own, whose
+	 * elements are characters already, and a view are not decided.
+	 */
+	static final int STRING_POSITION = VECTOR_TO_LIST + 1;
+
+	static final int FUNC_COUNT = STRING_POSITION + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -327,7 +336,7 @@ final class WasmBulkRuntimeBuilder {
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
 			case JOIN, SLOT_INDEX -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
-			case ARRAY_OF -> WasmLispCompiler.TYPE_CALLABLE_BASE + 4;
+			case ARRAY_OF, STRING_POSITION -> WasmLispCompiler.TYPE_CALLABLE_BASE + 4;
 			case ARRAY_KIND, SIMPLE_ARRAY_KIND -> WasmLispCompiler.TYPE_RAT_GET;
 			case GROW -> WasmLispCompiler.TYPE_PRINT_I32;
 			case SYMBOL_IS, OBJ_IS, CHARACTER_IS -> WasmLispCompiler.TYPE_STR_TO_MEM;
@@ -405,6 +414,7 @@ final class WasmBulkRuntimeBuilder {
 			case CHARACTER_IN -> buildCharacterIn();
 			case VECTOR_REF -> WasmArrayRuntimeBuilder.buildVectorRefBody(flags.boundsOperator(), flags.simd());
 			case VECTOR_TO_LIST -> buildVectorToList(flags);
+			case STRING_POSITION -> buildStringPosition();
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
@@ -882,6 +892,86 @@ final class WasmBulkRuntimeBuilder {
 		a.get(list);
 		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
 		return a.set(list);
+	}
+
+	// _str_position (character, sequence, start, end, from-end): one walk of the bytes,
+	// each
+	// character's folded into one number as they are passed (fold) and compared to the
+	// wanted one's. A string is TYPE_STRING behind its frame -- a symbol's name has none
+	// --
+	// or what a string in string form holds.
+	private static byte[] buildStringPosition() {
+		int character = 0;
+		int sequence = 1;
+		int start = 2;
+		int end = 3;
+		int fromEnd = 4;
+		Asm a = new Asm(5);
+		int text = a.local(Kind.STRING);
+		int bytes = a.local(Kind.BYTES);
+		int index = a.local(Kind.I32);
+		int limit = a.local(Kind.I32);
+		int at = a.local(Kind.I32);
+		int octet = a.local(Kind.I32);
+		int folded = a.local(Kind.I32);
+		int wanted = a.local(Kind.I32);
+		int hit = a.local(Kind.I32);
+		a.block("undecided").blockEq("refused").blockEq("held");
+		a.get(sequence).brOnCastFail("held", CELL).structGet(CELL, 0).brOnCastFail("refused", CONS);
+		a.structGet(CONS, 1).brOnCastFail("refused", CONS).structGet(CONS, 1);
+		a.end();
+		a.brOnCastFail("refused", STRING).tee(text).structGet(STRING, 2).refCast(BYTES).tee(bytes);
+		a.i32(0).arrayGetU(BYTES).i32(QUOTE).op(Instruction.I32_NE).brIf("undecided");
+		// the characters from the start to the end, or to the last
+		a.get(text).call(WasmLispCompiler.FUNC_STR_CHAR_COUNT).set(limit);
+		a.get(end).isNull().op(Instruction.I32_EQZ).ifVoid();
+		a.get(end).brOnCastFail("refused", I31).i31Get().tee(at).get(limit).op(Instruction.I32_GT_U).brIf("undecided");
+		a.get(at).set(limit).end();
+		a.i32(1).set(at);
+		a.get(start).brOnCastFail("refused", I31).i31Get().tee(index).ifVoid();
+		a.get(index).get(limit).op(Instruction.I32_GT_U).brIf("undecided");
+		a.get(text).get(index).call(WasmLispCompiler.FUNC_STR_CHAR_BYTE_OFFSET).set(at).end();
+		a.get(character).refCast(CHAR).structGet(CHAR, 0).tee(folded);
+		a.i32(0).i32(foldOffset(0x80)).i32(foldOffset(0x800)).i32(foldOffset(0x10000));
+		a.get(folded).i32(0x10000).op(Instruction.I32_LT_U).op(Instruction.SELECT);
+		a.get(folded).i32(0x800).op(Instruction.I32_LT_U).op(Instruction.SELECT);
+		a.get(folded).i32(0x80).op(Instruction.I32_LT_U).op(Instruction.SELECT);
+		a.op(Instruction.I32_ADD).set(wanted);
+		a.get(index).i32(1).op(Instruction.I32_SUB).set(index);
+		a.i32(-1).set(hit);
+		a.block("done").loop("scan");
+		a.get(bytes).get(at).arrayGetS(BYTES).tee(octet).i32(LEAD).op(Instruction.I32_LT_S).ifI32();
+		a.get(folded).i32(6).op(Instruction.I32_SHL).get(octet).op(Instruction.I32_ADD);
+		a.elseArm();
+		// the closing quote leads no character of the string's, the end stands before it
+		a.get(index).i32(1).op(Instruction.I32_ADD).tee(index).get(limit).op(Instruction.I32_EQ).brIf("done");
+		a.get(octet);
+		a.end().tee(folded).get(wanted).op(Instruction.I32_EQ).ifVoid();
+		a.get(index).set(hit);
+		a.get(fromEnd).isNull().brIf("done");
+		a.end();
+		increment(a, at);
+		a.br("scan").end().end();
+		a.get(hit).i31().ret();
+		a.end().op(Instruction.DROP).end();
+		return a.refNull().finish();
+	}
+
+	// The least a byte that leads a character is with its sign: 0x80 to 0xBF continue
+	// one.
+	private static final int LEAD = -64;
+
+	// The number the bytes of a character fold to -- the first with its sign, then 64
+	// times
+	// that and the next -- less its code. It is one number for a width, and no
+	// character's
+	// is another's or what the first bytes of a longer one fold to.
+	private static int foldOffset(int character) {
+		int folded = 0;
+		for (byte octet : Character.toString(character).getBytes(StandardCharsets.UTF_8)) {
+			folded = octet < LEAD ? (folded << 6) + octet : octet;
+		}
+		return folded - character;
 	}
 
 	// _vec_put (data, start, run): array.copy of the whole run to data[start ..], then

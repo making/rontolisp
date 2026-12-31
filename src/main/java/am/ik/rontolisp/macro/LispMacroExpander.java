@@ -8453,12 +8453,19 @@ public final class LispMacroExpander {
 
 	/** {@link #expandFind(LispCons)} with the array-gate flag (see expandPosition). */
 	public static LispVal expandFind(LispCons cons, boolean arraysExist) {
+		return expandItemScan(cons, LispNames.FIND, PositionResult.ELEMENT, arraysExist, false);
+	}
+
+	private static LispVal expandItemScan(LispCons cons, String op, PositionResult resultKind, boolean arraysExist,
+			boolean asksString) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.FIND, parts, 3);
+		LispVal keywordError = keywordTailError(cons, op, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
-		return buildPositionScan(parts, PositionMode.ITEM, PositionResult.ELEMENT, arraysExist);
+		KeywordTail tail = KeywordTail.of(parts, 3, "__pos");
+		return tail
+			.wrap(positionScan(tail.parts(), PositionMode.ITEM, resultKind, arraysExist, true, null, asksString));
 	}
 
 	/**
@@ -8530,12 +8537,7 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandPosition(LispCons cons, boolean arraysExist) {
-		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.POSITION, parts, 3);
-		if (keywordError != null) {
-			return keywordError;
-		}
-		return buildPositionScan(parts, PositionMode.ITEM, PositionResult.INDEX, arraysExist);
+		return expandItemScan(cons, LispNames.POSITION, PositionResult.INDEX, arraysExist, false);
 	}
 
 	/**
@@ -8545,25 +8547,31 @@ public final class LispMacroExpander {
 	 * @param cons the position expression
 	 * @param arraysExist whether a general array can exist in this program
 	 * @param helperPresent whether the program defines {@code %position-runtime}
+	 * @param asksString whether the backend has {@link LispNames#STRING_POSITION}, which
+	 * a scan by {@code eql} asks before it walks
 	 * @return the expanded expression
 	 */
-	public static LispVal expandPosition(LispCons cons, boolean arraysExist, boolean helperPresent) {
+	public static LispVal expandPosition(LispCons cons, boolean arraysExist, boolean helperPresent,
+			boolean asksString) {
 		LispVal call = helperPresent ? positionRuntimeCall(cons, false) : null;
-		return call != null ? call : expandPosition(cons, arraysExist);
+		return call != null ? call
+				: expandItemScan(cons, LispNames.POSITION, PositionResult.INDEX, arraysExist, asksString);
 	}
 
 	/**
 	 * {@link #expandFind(LispCons, boolean)}, or a call of the shared
 	 * {@link #positionRuntimeWrapper()} as
-	 * {@link #expandPosition(LispCons, boolean, boolean)} makes one.
+	 * {@link #expandPosition(LispCons, boolean, boolean, boolean)} makes one.
 	 * @param cons the find expression
 	 * @param arraysExist whether a general array can exist in this program
 	 * @param helperPresent whether the program defines {@code %position-runtime}
+	 * @param asksString whether the backend has {@link LispNames#STRING_POSITION}
 	 * @return the expanded expression
 	 */
-	public static LispVal expandFind(LispCons cons, boolean arraysExist, boolean helperPresent) {
+	public static LispVal expandFind(LispCons cons, boolean arraysExist, boolean helperPresent, boolean asksString) {
 		LispVal call = helperPresent ? positionRuntimeCall(cons, true) : null;
-		return call != null ? call : expandFind(cons, arraysExist);
+		return call != null ? call
+				: expandItemScan(cons, LispNames.FIND, PositionResult.ELEMENT, arraysExist, asksString);
 	}
 
 	/**
@@ -8606,9 +8614,10 @@ public final class LispMacroExpander {
 	 * element answered where {@code find} is.
 	 * @param cons the scan form
 	 * @param arraysExist whether a general array can exist in this program
+	 * @param asksString whether the backend has {@link LispNames#STRING_POSITION}
 	 * @return the expanded expression
 	 */
-	public static LispVal expandPositionScan(LispCons cons, boolean arraysExist) {
+	public static LispVal expandPositionScan(LispCons cons, boolean arraysExist, boolean asksString) {
 		List<LispVal> args = cons.toList();
 		if (args.size() != 8) {
 			throw new IllegalArgumentException("%position-scan expects seven arguments: " + cons.print());
@@ -8617,7 +8626,7 @@ public final class LispMacroExpander {
 				new LispSymbol(LispNames.START_KEYWORD), args.get(3), new LispSymbol(LispNames.END_KEYWORD),
 				args.get(4), new LispSymbol(LispNames.FROM_END_KEYWORD), args.get(5));
 		return positionScan(parts, PositionMode.ITEM, PositionResult.INDEX, arraysExist, true,
-				new PositionChoice(args.get(6), args.get(7)));
+				new PositionChoice(args.get(6), args.get(7)), asksString);
 	}
 
 	/**
@@ -9396,7 +9405,7 @@ public final class LispMacroExpander {
 	private static LispVal buildPositionScan(List<LispVal> callParts, PositionMode mode, PositionResult resultKind,
 			boolean arraysExist, boolean checkBounds) {
 		KeywordTail tail = KeywordTail.of(callParts, 3, "__pos");
-		return tail.wrap(positionScan(tail.parts(), mode, resultKind, arraysExist, checkBounds, null));
+		return tail.wrap(positionScan(tail.parts(), mode, resultKind, arraysExist, checkBounds, null, false));
 	}
 
 	/**
@@ -9412,10 +9421,12 @@ public final class LispMacroExpander {
 	 * The scan of {@link #buildPositionScan}, over a call whose keyword values are inert
 	 * (hoisted, or literal). With a {@code choice} the bounds check and the answer are
 	 * the run-time forms it names, and the operator a type-error names is the one the
-	 * {@code find} form picks.
+	 * {@code find} form picks. With {@code asksString} a scan by {@code eql} for a
+	 * character asks {@link LispNames#STRING_POSITION} first, and walks where that does
+	 * not decide.
 	 */
 	private static LispVal positionScan(List<LispVal> parts, PositionMode mode, PositionResult resultKind,
-			boolean arraysExist, boolean checkBounds, @Nullable PositionChoice choice) {
+			boolean arraysExist, boolean checkBounds, @Nullable PositionChoice choice, boolean asksString) {
 		TestSpec testForm = testSpec(parts, 3);
 		LispVal keyForm = keywordValue(parts, 3, LispNames.KEY_KEYWORD);
 		LispVal startForm = keywordValue(parts, 3, LispNames.START_KEYWORD);
@@ -9513,6 +9524,23 @@ public final class LispMacroExpander {
 		}
 		result = makeLet(endv.name(), endForm == null ? LispNil.INSTANCE : endForm, result);
 		result = makeLet(lenv.name(), lenvInit, result);
+		if (asksString && testForm.form() == null && keyForm == null) {
+			// In front of the checks, which the answer of a string and bounds in it makes
+			// unnecessary. The item is asked about first: where the type flow of a
+			// program
+			// has no character or no string here, the fold drops the whole question.
+			LispSymbol at = new LispSymbol("__pos_at");
+			LispVal asked = listToCons(List.of(new LispSymbol(LispNames.STRING_POSITION), item, lst, startv,
+					endForm == null ? LispNil.INSTANCE : endForm,
+					fromEndForm == null ? LispNil.INSTANCE : fromEndForm));
+			LispVal answered = choice != null ? makeIf(choice.find(), item, at)
+					: resultKind == PositionResult.ELEMENT ? item : at;
+			LispVal none = callOf(LispNames.EQ_GENERAL, at, new LispInteger(-1));
+			result = makeLet(at.name(),
+					makeIf(callOf(LispNames.CHARACTERP, item),
+							makeIf(callOf(LispNames.LISTP, lst), LispNil.INSTANCE, asked), LispNil.INSTANCE),
+					makeIf(at, makeIf(none, LispNil.INSTANCE, answered), result));
+		}
 		result = makeLet(startv.name(), startForm == null ? new LispInteger(0) : startForm, result);
 		result = makeLet(lst.name(), parts.get(2), result);
 		return makeLet(item.name(), parts.get(1), result);
