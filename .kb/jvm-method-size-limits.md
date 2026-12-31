@@ -364,7 +364,7 @@ byte writer and the pool's own storage. Per-slice history lives in git history.
   stopped `-o Probe.class` with `method _top$1: method code exceeds the JVM's
   65535-byte limit: 69502`. A chunk measured past `TOP_CHUNK_LIMIT_BYTES` (60,000,
   the cap less the writer's widening margin) is now re-compiled with its largest
-  form cut by `AstOutliner.outlineTopLevel` (`TopLevelTooLarge`, riding the
+  form cut by `AstOutliner.outlineTopLevel` (`MethodTooLarge`'s `topBudgets`, riding the
   `GateUnderpredicted` retry loop): the branches of a large `case`/`cond`/`if` and
   the arguments of a long call each become a method of their own closing over
   nothing but the form's own `let`s, calibrated to `TOP_OUTLINE_TARGET_BYTES`
@@ -389,7 +389,7 @@ byte writer and the pool's own storage. Per-slice history lives in git history.
   call fits some 8,000 elements of a 3 B push ([array-literals.md](array-literals.md), "A
   `vector` call") and past that is its elements' stores (below).
   **Such a form that fits a method alone starts a chunk of its own** on the retry
-  (`TopLevelTooLarge`'s breaks, 2026-12-12): appended to a chunk under the budget it took the
+  (`MethodTooLarge`'s `topBreaks`, 2026-12-12): appended to a chunk under the budget it took the
   chunk past the cap. rest-controller's `WebMvcApplication` through Spring's AOT engine: the
   `%class-objects` vector, 3,685 class objects at 14 B a read (a special read in a program
   with threads, `_dget`), 50.5 KB after 20.7 KB of forms, `_top$14` 71,236 B. A program with

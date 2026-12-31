@@ -1658,6 +1658,7 @@ public final class RontoLispCli {
 					.nativePlatform(nativeTarget != null ? nativeTarget.platform() : null)
 					.oneThread(optimize.assumesOneThread())
 					.prefersSize(wasmOutput && optimize.prefersSizeOverSpeed())
+					.reportsLocations(reportLocations != null)
 					.startupStackBytes(this.stackBytes)
 					// A dump is printed, never compiled: it holds what the macro pass
 					// consumed, for the reader that keeps its macros as it runs.

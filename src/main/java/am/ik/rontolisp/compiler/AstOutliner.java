@@ -149,6 +149,24 @@ public final class AstOutliner {
 		}
 
 		/**
+		 * {@return the top-level forms as given}
+		 */
+		public List<LispVal> input() {
+			return this.input;
+		}
+
+		/**
+		 * {@return the top-level defuns of these names as given, in program order}
+		 * @param names the names
+		 */
+		public List<LispVal> uncut(Set<String> names) {
+			return this.input.stream().filter(form -> {
+				String name = defunName(form);
+				return name != null && names.contains(name);
+			}).toList();
+		}
+
+		/**
 		 * {@return the rewritten top-level forms}
 		 */
 		public List<LispVal> program() {

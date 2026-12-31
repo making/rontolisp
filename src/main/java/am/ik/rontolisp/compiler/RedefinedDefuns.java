@@ -66,12 +66,17 @@ public final class RedefinedDefuns {
 	 * is the standard one -- and the generated definitions. A {@code (fmakunbound 'n)}
 	 * counts for a definition the program has: a {@code defun}, or a generic function,
 	 * which each later definition of it binds again ({@link #rewrite}).
-	 * @param program the top-level forms
+	 * @param program the census of the top-level forms
 	 * @return the names, empty when the program writes none
 	 */
-	public static Set<String> names(List<LispVal> program) {
+	public static Set<String> names(SymbolCensus program) {
+		List<LispVal> writing = program.formsHolding(0, LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION,
+				LispNames.FMAKUNBOUND, LispNames.COMPILE);
+		if (writing.isEmpty()) {
+			return new LinkedHashSet<>();
+		}
 		Set<String> defined = new HashSet<>();
-		for (LispVal form : program) {
+		for (LispVal form : program.forms()) {
 			String name = topLevelDefinitionName(form);
 			if (name != null) {
 				defined.add(name);
@@ -79,7 +84,7 @@ public final class RedefinedDefuns {
 		}
 		Set<String> written = new LinkedHashSet<>();
 		Set<String> retired = new LinkedHashSet<>();
-		for (LispVal form : program) {
+		for (LispVal form : writing) {
 			collectWrites(form, !defined.contains(LispNames.COMPILE), written, retired);
 		}
 		retired.retainAll(defined);

@@ -499,6 +499,26 @@ failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) o
   | the same, JVM | 15.3 / 85 | 11.4 / 73 |
   | `examples/java/spring-boot-test`, component | 333 / 1,545, 10.5 GB, 36.3 | 255 / 844, 7.3 GB, 36.7 |
 
+  The last row since (2026-12-31, the compiler before and after, compile wall / CPU s and resident
+  size, the outputs the same bytes; in turn at load 12-20, the mocks' at 16-55 and then 55-70, the
+  JVM's under the flight recorder at 20-47):
+
+  | | before | after |
+  |---|---|---|
+  | its component at `off` | 196 / 762, 8.2 GB | 177 / 718, 4.7 GB |
+  | its JVM classes | 594 / 1,399, 5.4 GB | 290 / 906, 4.2 GB |
+  | four test classes with `@MockitoBean`, component at `default` | 440 / 1,818, 17.8 GB | 423 / 1,875, 13.3 GB |
+
+  The mocks' second run was at the higher load, so its time tells nothing; its memory does.
+  The JVM's were six whole compiles for the methods over the limit and are two
+  ([hot-path-method-size.md](hot-path-method-size.md), "The branch cut"); a component's memory was
+  the readers `JavaResumable` keeps ([java-frontend.md](java-frontend.md)) and its time the scans of
+  `expandTopLevelDefinitions`, 29 s of the main thread and now 9
+  ([startup-image.md](startup-image.md), "A question of names is a look-up"). What is left of the
+  component: the reading 88 s, of which the lowering's four passes 60 and the analysis of what can
+  suspend a fifth, the generating 71, flat. More than half of the CPU is the JIT's, by what the
+  samples of the other threads leave of it.
+
   In 4 GB of heap the last compiles at `off` too (`-Xmx4g`, 4.9 GB resident). A property of its
   own, not the program's `rontolisp.optimize`: `closed` assumes one thread, where a test's server
   and client are two. `wasmtime -O opt-level=0` saves nothing of the run (34.6 against 36.3 s).

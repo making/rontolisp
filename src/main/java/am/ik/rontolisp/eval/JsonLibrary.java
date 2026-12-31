@@ -406,7 +406,7 @@ public final class JsonLibrary {
 		static OwnFunctions of(List<LispVal> program, SymbolCensus census) {
 			List<LispVal> naming = census.formsHolding(0, NAMES);
 			Set<String> replaced = structureFunctions(program, census);
-			Set<String> rebound = libraryNames(RedefinedDefuns.names(naming));
+			Set<String> rebound = libraryNames(RedefinedDefuns.names(SymbolCensus.apart(naming)));
 			for (LispVal form : naming) {
 				String name = definedName(form);
 				if (name != null) {

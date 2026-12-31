@@ -6912,12 +6912,20 @@ public final class LispMacroExpander {
 	 * @return true when a {@code set} site can occur
 	 */
 	public static boolean programUsesSet(java.util.Collection<LispVal> forms) {
-		for (LispVal form : forms) {
-			if (callsSet(form) || containsSymbolValueWrite(form, true)) {
-				return true;
-			}
-		}
-		return false;
+		return forms.stream().anyMatch(LispMacroExpander::usesSet);
+	}
+
+	/**
+	 * {@link #programUsesSet(java.util.Collection)} of the forms of a census.
+	 * @param census the census
+	 * @return true when a {@code set} site can occur
+	 */
+	public static boolean programUsesSet(SymbolCensus census) {
+		return census.anyHolding(LispMacroExpander::usesSet, LispNames.SET, LispNames.SYMBOL_VALUE);
+	}
+
+	private static boolean usesSet(LispVal form) {
+		return callsSet(form) || containsSymbolValueWrite(form, true);
 	}
 
 	/**
@@ -29999,17 +30007,18 @@ public final class LispMacroExpander {
 	 * {@link #expandTopLevelDefinitions} injects the shared runtime-slot-name defuns (the
 	 * call sites lower to them during the backend passes). Quoted data is skipped.
 	 */
-	private static boolean needsRuntimeSlotNameDispatch(List<LispVal> program, ClosRegistry closRegistry) {
+	private static boolean needsRuntimeSlotNameDispatch(SymbolCensus census, ClosRegistry closRegistry) {
 		// The slot-access protocol's system methods read through the defuns, and so do
 		// the accessors that serve two definitions of a class.
 		if (closRegistry.slotProtocol() || closRegistry.findsSlotsByName()) {
 			return true;
 		}
 		// #'slot-value / #'slot-boundp: the wrapper's slot name is a parameter.
-		return program.stream()
-			.anyMatch(form -> containsRuntimeSlotName(form, closRegistry)
-					|| containsFunctionReference(form, LispNames.SLOT_VALUE)
-					|| containsFunctionReference(form, LispNames.SLOT_BOUNDP));
+		return census.anyHolding(
+				form -> containsRuntimeSlotName(form, closRegistry)
+						|| containsFunctionReference(form, LispNames.SLOT_VALUE)
+						|| containsFunctionReference(form, LispNames.SLOT_BOUNDP),
+				LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS);
 	}
 
 	/**
@@ -30022,16 +30031,17 @@ public final class LispMacroExpander {
 	 * {@code with-slots} naming an ambiguous slot. An exotic spelling that reaches the
 	 * expansion without the defun fails loudly at compile time rather than silently.
 	 */
-	private static boolean needsRuntimeSlotSetDispatch(List<LispVal> program, ClosRegistry closRegistry) {
+	private static boolean needsRuntimeSlotSetDispatch(SymbolCensus census, ClosRegistry closRegistry) {
 		// The slot-access protocol's system methods write through the defun, and so do
 		// the accessors that serve two definitions of a class.
 		if (closRegistry.slotProtocol() || closRegistry.findsSlotsByName()) {
 			return true;
 		}
 		// #'slot-makunbound: the wrapper writes through a parameter slot name.
-		return program.stream()
-			.anyMatch(form -> containsRuntimeSlotSet(form, closRegistry)
-					|| containsFunctionReference(form, LispNames.SLOT_MAKUNBOUND));
+		return census.anyHolding(
+				form -> containsRuntimeSlotSet(form, closRegistry)
+						|| containsFunctionReference(form, LispNames.SLOT_MAKUNBOUND),
+				LispNames.SLOT_VALUE, LispNames.SLOT_MAKUNBOUND, LispNames.WITH_SLOTS);
 	}
 
 	private static boolean containsRuntimeSlotSet(LispVal form, ClosRegistry closRegistry) {
@@ -31726,7 +31736,7 @@ public final class LispMacroExpander {
 	 * @return whether a condition instance can exist
 	 */
 	public static boolean mayCreateConditions(List<LispVal> program, ClosRegistry closRegistry) {
-		return conditionValueGate(program, closRegistry, false);
+		return conditionValueGate(SymbolCensus.of(program), closRegistry, false);
 	}
 
 	/**
@@ -31750,7 +31760,7 @@ public final class LispMacroExpander {
 	 * @param closRegistry the class registry
 	 * @return whether program code can hold a condition instance
 	 */
-	public static boolean mayHoldConditions(List<LispVal> program, ClosRegistry closRegistry) {
+	public static boolean mayHoldConditions(SymbolCensus program, ClosRegistry closRegistry) {
 		return conditionValueGate(program, closRegistry, true);
 	}
 
@@ -31771,13 +31781,14 @@ public final class LispMacroExpander {
 		switch (signalMessages) {
 			case RENDERED, ERRORS_RENDERED, HANDLED ->
 				closRegistry.setRoutesConditionReports(mayCreateConditions(program, closRegistry));
-			case LAZY -> closRegistry.setRoutesConditionReports(mayHoldConditions(program, closRegistry));
+			case LAZY ->
+				closRegistry.setRoutesConditionReports(mayHoldConditions(SymbolCensus.of(program), closRegistry));
 			case ENTRY_REPORT -> closRegistry.setRoutesConditionReports(mayCreateConditions(program, closRegistry),
-					mayHoldConditions(program, closRegistry));
+					mayHoldConditions(SymbolCensus.of(program), closRegistry));
 		}
 	}
 
-	private static boolean conditionValueGate(List<LispVal> program, ClosRegistry closRegistry, boolean holdOnly) {
+	private static boolean conditionValueGate(SymbolCensus program, ClosRegistry closRegistry, boolean holdOnly) {
 		// One whole-program answer, because ignore-errors hands its condition back as a
 		// SECONDARY value and nothing but a consumer can read one.
 		boolean multipleValues = receivesMultipleValues(program);
@@ -31789,7 +31800,7 @@ public final class LispMacroExpander {
 		// whole answer true.
 		java.util.Set<LispVal> exemptForms = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 		java.util.Map<LispVal, String> constructors = new java.util.IdentityHashMap<>();
-		for (LispVal form : program) {
+		for (LispVal form : program.formsHolding(0, LispNames.OBJ_NEW)) {
 			String name = conditionConstructorName(form, closRegistry);
 			if (name != null) {
 				constructors.put(form, name);
@@ -31797,26 +31808,34 @@ public final class LispMacroExpander {
 		}
 		for (java.util.Map.Entry<LispVal, String> ctor : constructors.entrySet()) {
 			String member = memberOf(ctor.getValue());
-			for (LispVal other : program) {
-				if (other != ctor.getKey() && referencesFunction(other, member)) {
-					return true;
-				}
-			}
-		}
-		exemptForms.addAll(constructors.keySet());
-		for (LispVal form : program) {
-			if (exemptForms.contains(form)) {
-				continue;
-			}
-			if (mayCreateCondition(form, closRegistry, multipleValues, holdOnly)) {
-				if (holdOnly && Boolean.getBoolean("rontolisp.debug.holdgate")) {
-					System.err.println("[holdgate] " + form.print());
-				}
+			if (program.anyHolding(other -> other != ctor.getKey() && referencesFunction(other, member), member)) {
 				return true;
 			}
 		}
-		return false;
+		exemptForms.addAll(constructors.keySet());
+		return program.anyHolding(form -> {
+			boolean may = !exemptForms.contains(form)
+					&& mayCreateCondition(form, closRegistry, multipleValues, holdOnly);
+			if (may && holdOnly && Boolean.getBoolean("rontolisp.debug.holdgate")) {
+				System.err.println("[holdgate] " + form.print());
+			}
+			return may;
+		}, CONDITION_SITES);
 	}
+
+	/**
+	 * The operators {@link #constructsCondition} and what it asks answer for, a
+	 * {@code #'} reference naming one too.
+	 */
+	private static final String[] CONDITION_SITES = { LispNames.OBJ_NEW, LispNames.HANDLER_CASE, LispNames.HANDLER_BIND,
+			LispNames.IGNORE_ERRORS, LispNames.MAKE_INSTANCE, LispNames.ALLOCATE_INSTANCE, LispNames.CHANGE_CLASS,
+			LispNames.MAKE_CONDITION, LispNames.ERROR, LispNames.CERROR, LispNames.WARN, LispNames.SIGNAL,
+			LispNames.ASSERT, LispNames.LOAD, LispNames.MAKE_SYNONYM_STREAM, LispNames.READ, LispNames.READ_FROM_STRING,
+			LispNames.READ_CHAR, LispNames.READ_CHAR_NO_HANG, LispNames.READ_BYTE, LispNames.READ_LINE,
+			LispNames.PEEK_CHAR, LispNames.PEEK_CHAR_INTERNAL, LispNames.READ_CHAR_RAW_INTERNAL,
+			LispNames.READ_BYTE_RAW_INTERNAL, LispNames.PEEK_CHAR_RAW_INTERNAL, LispNames.READ_LINE_RAW_INTERNAL,
+			LispNames.READ_SEQUENCE, LispNames.WRITE_SEQUENCE, LispNames.READ_SEQUENCE_RAW_INTERNAL,
+			LispNames.WRITE_SEQUENCE_RAW_INTERNAL, LispNames.AREF, LispNames.ARRAY_ROW_MAJOR_INDEX };
 
 	/**
 	 * The defun name when the form is a spliced condition-class keyword constructor in
@@ -32126,17 +32145,12 @@ public final class LispMacroExpander {
 	 * @param program the top-level forms
 	 * @return whether some multiple-value consumer is present
 	 */
-	private static boolean receivesMultipleValues(List<LispVal> program) {
-		for (String name : List.of(LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_LIST,
-				LispNames.MULTIPLE_VALUE_CALL, LispNames.MULTIPLE_VALUE_SETQ, LispNames.MULTIPLE_VALUE_PROG1,
-				LispNames.NTH_VALUE, LispNames.MV_SPILL)) {
-			for (LispVal form : program) {
-				if (usesSymbol(form, name)) {
-					return true;
-				}
-			}
-		}
-		return false;
+	private static boolean receivesMultipleValues(SymbolCensus program) {
+		return java.util.stream.Stream
+			.of(LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_LIST, LispNames.MULTIPLE_VALUE_CALL,
+					LispNames.MULTIPLE_VALUE_SETQ, LispNames.MULTIPLE_VALUE_PROG1, LispNames.NTH_VALUE,
+					LispNames.MV_SPILL)
+			.anyMatch(name -> usesSymbol(program, program.forms(), name));
 	}
 
 	/** Whether the named class is registered and descends from {@code condition}. */
@@ -37964,6 +37978,7 @@ public final class LispMacroExpander {
 		// by its marker's id: filled at the definition, which precedes its form.
 		java.util.Map<Integer, List<LispVal>> nestedRuns = new java.util.HashMap<>();
 		int formIndex = -1;
+		java.util.BitSet namesMethodDefiner = census.placesHolding(LispNames.DEFMETHOD, LispNames.DEFGENERIC);
 		// Where each form's output begins, and the written program's.
 		java.util.TreeSet<Integer> formStarts = new java.util.TreeSet<>();
 		int prologue = program.size() - writtenForms;
@@ -37989,6 +38004,7 @@ public final class LispMacroExpander {
 				if (nestedClasses.marked().contains(rawForm)) {
 					form = NestedClassDefinitions.substitute(form, nestedRuns);
 				}
+				boolean mayHoldMethods = form != rawForm || namesMethodDefiner.get(formIndex);
 				Integer nestedId = nestedClasses.ids().get(rawForm);
 				int definitionStart = out.size();
 				if (isSetfFunctionDefun(form)) {
@@ -38110,7 +38126,7 @@ public final class LispMacroExpander {
 					// (eql +name+) specializer resolves to it (CLHS 7.6.2); the form
 					// itself is untouched and still defines the global.
 					registerDefconstant((LispCons) form, closRegistry);
-					if (holdsNestedMethodDefinition(form)) {
+					if (mayHoldMethods && holdsNestedMethodDefinition(form)) {
 						expandNestedDefmethods((LispCons) form, closRegistry, out, dispatcherSlots, placedDispatchers,
 								structAccessors);
 					}
@@ -38118,7 +38134,7 @@ public final class LispMacroExpander {
 						out.add(form);
 					}
 				}
-				else if (holdsNestedMethodDefinition(form)) {
+				else if (mayHoldMethods && holdsNestedMethodDefinition(form)) {
 					// The closure-over-let method idiom (cl-ppcre's
 					// build-replacement-template capturing reg-scanner): each defmethod
 					// (and defgeneric) in the let's body is registered and expanded in
@@ -38405,9 +38421,7 @@ public final class LispMacroExpander {
 			out.addAll(classSlotAccess);
 			closRegistry.outlineClassSlotAccess();
 		}
-		if ((closRegistry.slotProtocol() || closRegistry.findsSlotsByName()
-				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS))
-				&& needsRuntimeSlotNameDispatch(program, closRegistry)) {
+		if (needsRuntimeSlotNameDispatch(census, closRegistry)) {
 			// The sites of a slot-value/slot-boundp over a name known at run time lower
 			// to calls of these during the backend passes. The registry is complete
 			// here, which their arms of the shared cells need; position-independent
@@ -38415,9 +38429,7 @@ public final class LispMacroExpander {
 			out.addAll(runtimeSlotValueDefuns(closRegistry));
 			out.addAll(runtimeSlotBoundpDefuns(closRegistry));
 		}
-		if ((closRegistry.slotProtocol() || closRegistry.findsSlotsByName()
-				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_MAKUNBOUND, LispNames.WITH_SLOTS))
-				&& needsRuntimeSlotSetDispatch(program, closRegistry)) {
+		if (needsRuntimeSlotSetDispatch(census, closRegistry)) {
 			// The write-side twin, separately gated so read-only programs stay
 			// byte-identical.
 			out.addAll(runtimeSlotValueSetDefuns(closRegistry));
@@ -38485,7 +38497,7 @@ public final class LispMacroExpander {
 				out.addAll(0, deftypeAliasTableForms(deftypes));
 			}
 		}
-		else if (readsSequenceTypesAtRunTime(program, census)) {
+		else if (readsSequenceTypesAtRunTime(census)) {
 			// The computed result type of a map or a make-sequence is read through the
 			// resolver alone, for the aliases of a sequence type.
 			RuntimeDeftypeTable deftypes = narrowedDeftypeAliases(closRegistry, spelledSymbolNames(out)).ofSequences();
@@ -38547,10 +38559,10 @@ public final class LispMacroExpander {
 		// The (setf accessor) functions of the defstruct slots the program takes as
 		// functions, ahead of the scan below: each checks its object as the place does.
 		out.addAll(referencedStructWriterDefuns(out, structAccessors, closRegistry));
-		if (out.stream().anyMatch(f -> usesSymbol(f, LispNames.STRUCT_MISS_INTERNAL))) {
+		if (programUsesSymbol(out, LispNames.STRUCT_MISS_INTERNAL)) {
 			out.add(signalled ? rawFailureDefun(LispNames.STRUCT_MISS_INTERNAL, 1, 0) : structMissDefun());
 		}
-		if (out.stream().anyMatch(f -> usesSymbol(f, LispNames.STRUCT_TYPE_ERROR_INTERNAL))) {
+		if (programUsesSymbol(out, LispNames.STRUCT_TYPE_ERROR_INTERNAL)) {
 			out.add(signalled ? rawFailureDefun(LispNames.STRUCT_TYPE_ERROR_INTERNAL, 4, 0)
 					: structTypeErrorDefun(signalMessages != SignalMessages.LAZY));
 		}
@@ -38563,7 +38575,9 @@ public final class LispMacroExpander {
 		// a condition constructor), and BEFORE the report renderer below, whose
 		// narrowing must see the construction or a caught-and-printed accessor error
 		// would lose its report text.
-		if (out.stream().anyMatch(f -> referencesFunction(f, LispNames.NO_APPLICABLE_METHOD_RUNTIME))) {
+		if (SymbolCensus.of(out)
+			.anyHolding(f -> referencesFunction(f, LispNames.NO_APPLICABLE_METHOD_RUNTIME),
+					LispNames.NO_APPLICABLE_METHOD_RUNTIME)) {
 			if (signalled) {
 				out.add(rawFailureDefun(LispNames.NO_APPLICABLE_METHOD_RUNTIME, 2, 1));
 			}
@@ -38607,9 +38621,9 @@ public final class LispMacroExpander {
 		// or routes condition reports. Emitted here so the tag list is the COMPLETE
 		// method set, whatever order the defmethods came in.
 		if (!printObjectTags(closRegistry).isEmpty() || closRegistry.printsConditionReports()) {
-			boolean printReadably = (census.holdsMember(LispNames.PRINT_READABLY_VAR)
-					|| census.holds(LispNames.WRITE_TO_STRING))
-					&& program.stream().anyMatch(form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR));
+			boolean printReadably = census.anyHolding(
+					form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR), LispNames.PRINT_READABLY_VAR,
+					LispNames.WRITE_TO_STRING);
 			for (LispVal form : printObjectStrDefuns(closRegistry, usesPrintControls(program),
 					programUsesGeneralArrayOp(out),
 					!printObjectTags(closRegistry).isEmpty() || closRegistry.definesInstanceTypes(), printReadably,
@@ -38925,22 +38939,23 @@ public final class LispMacroExpander {
 	private static List<LispVal> withFormatRenderer(List<LispVal> forms, ClosRegistry closRegistry, boolean dynamic) {
 		List<LispVal> scanned = new java.util.ArrayList<>(forms);
 		scanned.addAll(closRegistry.conditionReports().values());
-		for (LispVal form : scanned) {
-			if (FormatRenderer.isUsed(form) || reachesFormatRenderer(form)) {
-				List<LispVal> withRenderer = new java.util.ArrayList<>(forms);
-				withRenderer.addAll(FormatRenderer.defuns());
-				withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
-						? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
-				withRenderer.addAll(FormatRenderer.floatDefuns());
-				withRenderer.addAll(FormatRenderer.radixDefuns());
-				for (LispVal defun : FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
-						: FormatRenderer.prettyStubDefuns()) {
-					withRenderer.add(FormatRenderer.writingWith(closRegistry.textWriter(), defun));
-				}
-				withRenderer.addAll(dynamic || FormatRenderer.spellsJustification(scanned)
-						? FormatRenderer.justifyDefuns() : FormatRenderer.justifyStubDefuns());
-				return withRenderer;
+		java.util.function.Predicate<LispVal> reaches = form -> FormatRenderer.isUsed(form)
+				|| reachesFormatRenderer(form);
+		if (closRegistry.conditionReports().values().stream().anyMatch(reaches)
+				|| SymbolCensus.of(forms).anyHolding(reaches, FORMAT_RENDERER_SITES)) {
+			List<LispVal> withRenderer = new java.util.ArrayList<>(forms);
+			withRenderer.addAll(FormatRenderer.defuns());
+			withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
+					? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
+			withRenderer.addAll(FormatRenderer.floatDefuns());
+			withRenderer.addAll(FormatRenderer.radixDefuns());
+			for (LispVal defun : FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
+					: FormatRenderer.prettyStubDefuns()) {
+				withRenderer.add(FormatRenderer.writingWith(closRegistry.textWriter(), defun));
 			}
+			withRenderer.addAll(dynamic || FormatRenderer.spellsJustification(scanned) ? FormatRenderer.justifyDefuns()
+					: FormatRenderer.justifyStubDefuns());
+			return withRenderer;
 		}
 		boolean floatDefuns = FormatRenderer.spellsFloatDirective(scanned);
 		boolean radixDefuns = FormatRenderer.spellsRadixDirective(scanned);
@@ -39365,6 +39380,14 @@ public final class LispMacroExpander {
 			form = cons.cdr();
 		}
 	}
+
+	/**
+	 * The names {@link FormatRenderer#isUsed} and {@link #reachesFormatRenderer} look
+	 * for.
+	 */
+	private static final String[] FORMAT_RENDERER_SITES = { LispNames.FMT_RENDER, LispNames.FMT_RENDER_TO,
+			LispNames.FMT_APPLY, LispNames.FORMAT, LispNames.FORMATTER, LispNames.WITH_SIMPLE_RESTART, LispNames.ERROR,
+			LispNames.WARN, LispNames.SIGNAL, LispNames.CERROR, LispNames.ASSERT };
 
 	private static boolean reachesFormatRenderer(LispVal form) {
 		return CallSiteWalk.anyCall(form, (call, head) -> {
@@ -40352,19 +40375,9 @@ public final class LispMacroExpander {
 	 */
 	private static List<LispVal> renameNestedSetfFunctionDefuns(List<LispVal> program,
 			java.util.Map<String, Integer> structAccessors) {
-		List<LispVal> out = null;
-		for (int i = 0; i < program.size(); i++) {
-			LispVal form = program.get(i);
-			LispVal renamed = isNamedForm(form, LispNames.QUOTE) ? form
-					: renameSetfFunctionDefunsBelow(form, structAccessors);
-			if (renamed != form && out == null) {
-				out = new java.util.ArrayList<>(program);
-			}
-			if (out != null) {
-				out.set(i, renamed);
-			}
-		}
-		return out == null ? program : out;
+		return SymbolCensus.of(program)
+			.rewrite(program, form -> isNamedForm(form, LispNames.QUOTE) ? form
+					: renameSetfFunctionDefunsBelow(form, structAccessors), LispNames.SETF);
 	}
 
 	private static LispVal renameSetfFunctionDefunsBelow(LispVal form, java.util.Map<String, Integer> structAccessors) {
@@ -47241,16 +47254,18 @@ public final class LispMacroExpander {
 	 * @param census the program's census
 	 * @return whether it does
 	 */
-	private static boolean readsSequenceTypesAtRunTime(List<LispVal> program, SymbolCensus census) {
+	private static boolean readsSequenceTypesAtRunTime(SymbolCensus census) {
 		boolean maps = census.holds(LispNames.MAP);
 		if (!maps && !census.holds(LispNames.LIST_AS_SEQUENCE_INTERNAL) && !census.holds(LispNames.MAKE_SEQUENCE)
 				&& !census.holds(LispNames.CONCATENATE)) {
 			return false;
 		}
-		return countSites(program,
+		return countSites(
+				census.formsHolding(0, LispNames.MAP, LispNames.LIST_AS_SEQUENCE_INTERNAL, LispNames.MAKE_SEQUENCE,
+						LispNames.CONCATENATE),
 				cons -> buildsSequenceOfComputedType(cons) || makesSequenceOfComputedType(cons)
 						|| takesFunction(cons, LispNames.MAP) || takesFunction(cons, LispNames.CONCATENATE)) > 0
-				|| maps && runsFormsAtRunTime(program);
+				|| maps && runsFormsAtRunTime(census);
 	}
 
 	/**
@@ -48429,7 +48444,7 @@ public final class LispMacroExpander {
 			return ConditionNarrowing.none();
 		}
 		ConditionTagScan scan = new ConditionTagScan(closRegistry);
-		for (LispVal form : program) {
+		for (LispVal form : SymbolCensus.of(program).formsHolding(0, ConditionTagScan.NAMES)) {
 			// Its catching form guards a report: no landing pad a failure reaches.
 			if (isSignalTextDefun(form)) {
 				continue;
@@ -48642,6 +48657,22 @@ public final class LispMacroExpander {
 	}
 
 	private static final class ConditionTagScan implements CallSiteWalk.Rewriter {
+
+		/**
+		 * Every name the scan reads something off. A designator of the signalling ones is
+		 * read whatever marks its name.
+		 */
+		static final String[] NAMES = java.util.stream.Stream
+			.of(java.util.stream.Stream.of("", ":", "#:")
+				.flatMap(mark -> CONDITION_SIGNAL_FAMILY.stream().map(mark::concat)),
+					java.util.stream.Stream.of(LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION, LispNames.EVAL,
+							LispNames.CCASE, LispNames.CTYPECASE, LispNames.ASSERT, LispNames.CHECK_TYPE,
+							LispNames.MAKE_INSTANCE, LispNames.CHANGE_CLASS, LispNames.OBJ_NEW),
+					LANDING_PAD_HEADS.stream(), PACKAGE_ERROR_SITES.stream(), PARSE_ERROR_SITES.stream(),
+					CONTROL_ERROR_SITES.stream(), READ_FROM_STRING_FAILURE_SITES.stream(), FILE_ERROR_SITES.stream(),
+					END_OF_FILE_SITES.stream())
+			.flatMap(names -> names)
+			.toArray(String[]::new);
 
 		private final ClosRegistry closRegistry;
 
@@ -49286,14 +49317,17 @@ public final class LispMacroExpander {
 	 */
 	private static java.util.Set<SignalFallback> signalFallbacks(List<LispVal> program, ClosRegistry closRegistry) {
 		java.util.Set<SignalFallback> found = java.util.EnumSet.noneOf(SignalFallback.class);
-		if (signalCanSignalTypeError(program, closRegistry)) {
+		SymbolCensus census = SymbolCensus.of(program);
+		if (signalCanSignalTypeError(census, closRegistry)) {
 			found.add(SignalFallback.INITARGS);
 		}
 		if (closRegistry.dispatchesRuntimeDatum(LispNames.ERROR)
 				|| closRegistry.dispatchesRuntimeDatum(LispNames.SIGNAL) && closRegistry.readsSignalText()) {
 			found.add(SignalFallback.TYPE);
 		}
-		for (LispVal form : program) {
+		for (LispVal form : census.formsHolding(0, SIGNALLED_INITARGS_VAR, LispNames.SIGNAL_TEXT_INTERNAL,
+				LispNames.MAKE_INSTANCE, LispNames.MAKE_CONDITION, LispNames.ERROR, LispNames.SIGNAL, LispNames.CERROR,
+				LispNames.ASSERT)) {
 			if (isGeneratedErrorRuntimeDefun(form) && usesSymbol(form, SIGNALLED_INITARGS_VAR)) {
 				found.add(SignalFallback.INITARGS);
 			}
@@ -52951,18 +52985,17 @@ public final class LispMacroExpander {
 	 * @return true when the program (not the renderer) names a variable
 	 */
 	public static boolean mentionsPrintControlVariable(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (isPrintCasedRendererDefun(form)) {
-				continue;
-			}
-			for (String name : PRINT_CONTROL_VARS) {
-				if (mentionsPrinterVariable(form, name)) {
-					return true;
-				}
-			}
-		}
-		return false;
+		return SymbolCensus.of(program)
+			.anyHolding(
+					form -> !isPrintCasedRendererDefun(form)
+							&& PRINT_CONTROL_VARS.stream().anyMatch(name -> mentionsPrinterVariable(form, name)),
+					PRINT_CONTROL_MENTIONS);
 	}
+
+	/** Every name {@link #mentionsPrinterVariable} finds a control variable by. */
+	private static final String[] PRINT_CONTROL_MENTIONS = java.util.stream.Stream
+		.concat(PRINT_CONTROL_VARS.stream(), java.util.stream.Stream.of(LispNames.WRITE_TO_STRING))
+		.toArray(String[]::new);
 
 	/**
 	 * Whether the form is a {@code (defun %print-cased ...)} or a
@@ -53639,6 +53672,16 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * {@link #runsFormsAtRunTime(List)} of the forms of a census.
+	 * @param program the census
+	 * @return whether it does
+	 */
+	public static boolean runsFormsAtRunTime(SymbolCensus program) {
+		return program.anyHolding(form -> formContainsOperator(form, RUN_TIME_FORM_OPERATORS, true),
+				RUN_TIME_FORM_OPERATORS.toArray(String[]::new));
+	}
+
+	/**
 	 * Whether the form contains, in operator position of an evaluated sub-form, one of
 	 * the operators, or with {@code functionValues} a {@code #'} reference of one.
 	 */
@@ -53659,8 +53702,9 @@ public final class LispMacroExpander {
 	 * @param closRegistry the class registry
 	 * @return whether it can
 	 */
-	public static boolean signalCanSignalTypeError(List<LispVal> program, ClosRegistry closRegistry) {
-		return program.stream().anyMatch(form -> formCanSignalDesignatorTypeError(form, closRegistry));
+	public static boolean signalCanSignalTypeError(SymbolCensus program, ClosRegistry closRegistry) {
+		return program.anyHolding(form -> formCanSignalDesignatorTypeError(form, closRegistry), LispNames.ERROR,
+				LispNames.WARN, LispNames.SIGNAL, LispNames.MAKE_CONDITION, LispNames.CERROR, LispNames.ASSERT);
 	}
 
 	private static boolean formCanSignalDesignatorTypeError(LispVal form, ClosRegistry closRegistry) {
@@ -65150,6 +65194,47 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * How each form of a program answers and passes on several values: the part of
+	 * {@link #injectMvSpillGlobal} that asks nothing of the other forms.
+	 * @param program the top-level forms
+	 * @param channel whether the program has the {@code %mv-spill} global
+	 * @param restartMode whether the program uses the restart system
+	 * @return the forms, each rewritten
+	 */
+	public static List<LispVal> lowerMultipleValues(List<LispVal> program, boolean channel, boolean restartMode) {
+		// Library source's %quiet-values / %quiet-multiple-value-list: the real
+		// operators where the program has the channel, their primary-value spellings
+		// where it does not -- the choice injectMvSpillGlobal's scan made, which they do
+		// not take part in.
+		program = SymbolCensus.of(program)
+			.rewrite(program, form -> spellQuietMultipleValues(form, channel),
+					QUIET_MV_OPERATORS.toArray(String[]::new));
+		if (!channel) {
+			return program;
+		}
+		// A name a symbol-macrolet or a with-accessors binds stands for a form that
+		// may answer several values, which the walks below have to see.
+		program = SymbolCensus.of(program)
+			.rewrite(program, LispMacroExpander::substituteSymbolMacrolets, LispNames.SYMBOL_MACROLET,
+					LispNames.WITH_ACCESSORS);
+		// A return, return-from or throw leaves with its value however deep it sits.
+		program = SymbolCensus.of(program)
+			.rewrite(program, form -> settleExits(form, restartMode), LispNames.RETURN, LispNames.RETURN_FROM,
+					LispNames.THROW, LispNames.NLX_THROW_INTERNAL);
+		// Every defun's tail settles the spill: a syntactic producer publishes its
+		// secondary value so it survives the function return (defmethod bodies are
+		// defuns by this point), a single-valued tail clears what a non-tail form
+		// published. Only with the channel: without a consumer nothing can observe the
+		// spill, and the emitted output stays byte-identical.
+		program = settleDefunTails(program, restartMode);
+		// A lambda's or a flet/labels function's tail publishes the same way
+		// (the interpreter's evalLambdaForm runs the same rewrite).
+		return SymbolCensus.of(program)
+			.rewrite(program, form -> settleLambdaTails(form, restartMode), LispNames.LAMBDA, LispNames.ASYNC_LAMBDA,
+					LispNames.FLET, LispNames.LABELS);
+	}
+
+	/**
 	 * Injects the top-level {@code (setq %mv-spill nil)} /
 	 * {@code (setq *read-default-float-format* ...)} /
 	 * {@code (defvar *package* :cl-user)} / {@code (defvar *features* '(...))} globals
@@ -65177,7 +65262,6 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> injectMvSpillGlobal(List<LispVal> program, List<String> runtimeFeatures,
 			boolean restartMode) {
-		boolean usesMv = false;
 		// The printer-mode variables the program actually mentions, in PRINTER_MODE_VARS
 		// order so the emitted program stays deterministic
 		// (.kb/emitted-output-determinism.md).
@@ -65192,47 +65276,13 @@ public final class LispMacroExpander {
 		// lookup, esrap's (member "SWANK-INDENTATION" *modules*) editor probe) compiles.
 		// *readtable* holds a standard readtable, as on the interpreter.
 		java.util.List<String> loadContextVars = new java.util.ArrayList<>();
-		boolean quiet = false;
-		for (LispVal form : program) {
-			// Its handler-case has no :no-error clause, so it consumes no values.
-			usesMv = usesMv || !isSignalTextDefun(form) && usesMvOperator(form);
-			quiet = quiet || usesAnySymbol(form, QUIET_MV_OPERATORS);
-		}
-		if (quiet) {
-			// Library source's %quiet-values / %quiet-multiple-value-list: the real
-			// operators where the program has the channel, their primary-value
-			// spellings where it does not -- the choice the scan above just made, which
-			// they do not take part in.
-			boolean channel = usesMv;
-			program = SymbolCensus.of(program)
-				.rewrite(program, form -> spellQuietMultipleValues(form, channel),
-						QUIET_MV_OPERATORS.toArray(String[]::new));
-		}
-		if (usesMv) {
-			// A name a symbol-macrolet or a with-accessors binds stands for a form that
-			// may answer several values, which the walks below have to see.
-			program = SymbolCensus.of(program)
-				.rewrite(program, LispMacroExpander::substituteSymbolMacrolets, LispNames.SYMBOL_MACROLET,
-						LispNames.WITH_ACCESSORS);
-			// A return, return-from or throw leaves with its value however deep it sits.
-			List<LispVal> exitsSettled = new java.util.ArrayList<>(program.size());
-			for (LispVal form : program) {
-				exitsSettled.add(settleExits(form, restartMode));
-			}
-			program = exitsSettled;
-			// Every defun's tail settles the spill: a syntactic producer publishes its
-			// secondary value so it survives the function return (defmethod bodies are
-			// defuns by this point), a single-valued tail clears what a non-tail form
-			// published. Gated on usesMv: without a consumer nothing can observe the
-			// spill, and the emitted output stays byte-identical.
-			program = settleDefunTails(program, restartMode);
-			// A lambda's or a flet/labels function's tail publishes the same way
-			// (the interpreter's evalLambdaForm runs the same rewrite).
-			List<LispVal> lambdaSettled = new java.util.ArrayList<>(program.size());
-			for (LispVal form : program) {
-				lambdaSettled.add(settleLambdaTails(form, restartMode));
-			}
-			program = lambdaSettled;
+		SymbolCensus census = SymbolCensus.of(program);
+		// The signal text's handler-case has no :no-error clause, so it consumes no
+		// values.
+		boolean usesMv = census.anyHolding(form -> !isSignalTextDefun(form) && usesMvOperator(form),
+				MV_OPERATORS.toArray(String[]::new));
+		if (usesMv || QUIET_MV_OPERATORS.stream().anyMatch(census::holds)) {
+			program = lowerMultipleValues(program, usesMv, restartMode);
 		}
 		// Every symbol name the program mentions: each question below is "does the
 		// program name X anywhere", asked for some forty names.
@@ -65674,36 +65724,22 @@ public final class LispMacroExpander {
 	}
 
 	private static boolean usesMvOperator(LispVal form) {
-		if (form instanceof LispSymbol sym) {
-			return switch (sym.name()) {
-				// values-list spreads through the spill and the parse-integer
-				// expansion returns its end position via a literal values, so both
-				// need the global too.
-				case LispNames.VALUES, LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_LIST,
-						LispNames.MULTIPLE_VALUE_CALL, LispNames.NTH_VALUE, LispNames.VALUES_LIST,
-						LispNames.PARSE_INTEGER ->
-					true;
-				// handler-case's :no-error clause is a multiple-value consumer (.kb/
-				// multiple-values.md): the protected form's VALUES ride the spill,
-				// so the global must exist whenever a handler-case is reachable.
-				// multiple-value-setq is a consumer like multiple-value-bind: without
-				// the global a callee's secondary value never reaches it.
-				case LispNames.HANDLER_CASE, LispNames.MULTIPLE_VALUE_SETQ -> true;
-				default -> false;
-			};
-		}
-		if (form instanceof LispCons cons) {
-			for (LispVal cur = cons; cur instanceof LispCons cell; cur = cell.cdr()) {
-				if (usesMvOperator(cell.car())) {
-					return true;
-				}
-				if (!(cell.cdr() instanceof LispCons) && usesMvOperator(cell.cdr())) {
-					return true;
-				}
-			}
-		}
-		return false;
+		return usesAnySymbol(form, MV_OPERATORS);
 	}
+
+	/**
+	 * {@code values-list} spreads through the spill and the {@code parse-integer}
+	 * expansion returns its end position via a literal {@code values}, so both need the
+	 * global too. {@code handler-case}'s {@code :no-error} clause is a multiple-value
+	 * consumer ({@code .kb/multiple-values.md}): the protected form's {@code values} ride
+	 * the spill, so the global must exist whenever a {@code handler-case} is reachable.
+	 * {@code multiple-value-setq} is a consumer like {@code multiple-value-bind}: without
+	 * the global a callee's secondary value never reaches it.
+	 */
+	private static final java.util.Set<String> MV_OPERATORS = java.util.Set.of(LispNames.VALUES,
+			LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_LIST, LispNames.MULTIPLE_VALUE_CALL,
+			LispNames.NTH_VALUE, LispNames.VALUES_LIST, LispNames.PARSE_INTEGER, LispNames.HANDLER_CASE,
+			LispNames.MULTIPLE_VALUE_SETQ);
 
 	/**
 	 * Splices top-level {@code progn}/{@code eval-when} forms into the surrounding

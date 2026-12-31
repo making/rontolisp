@@ -555,6 +555,7 @@ public final class WasmSourceCompiler {
 			.nativePlatform(this.nativeTarget != null ? this.nativeTarget.platform() : null)
 			.oneThread(this.optimize.assumesOneThread())
 			.prefersSize(this.optimize.prefersSizeOverSpeed())
+			.reportsLocations(this.reportLocations != null)
 			.startupImage(this.startupImage)
 			.sourceDateEpoch(this.sourceDateEpoch)
 			.startupStackBytes(this.stackBytes);

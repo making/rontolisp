@@ -1,5 +1,7 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -16,6 +18,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -58,12 +61,13 @@ public final class DefvarGuards {
 
 	/**
 	 * The guarded names of a program.
-	 * @param program the program's forms, top-level {@code defun}s included, in source
-	 * order, with top-level {@code progn}s spliced
+	 * @param census the census of the program's forms, top-level {@code defun}s included,
+	 * in source order, with top-level {@code progn}s spliced
 	 * @return the names, in first-{@code defvar} order; empty for a program whose every
 	 * {@code defvar} the compile-time decision answers
 	 */
-	public static LinkedHashSet<String> collect(List<LispVal> program) {
+	public static LinkedHashSet<String> collect(SymbolCensus census) {
+		List<LispVal> program = census.forms();
 		LinkedHashSet<String> names = new LinkedHashSet<>();
 		Set<String> nested = new HashSet<>();
 		Map<String, Integer> firstTopLevel = new HashMap<>();
@@ -74,7 +78,8 @@ public final class DefvarGuards {
 				topLevelDefined.add(definer);
 			}
 		}
-		for (int i = 0; i < program.size(); i++) {
+		BitSet defining = census.placesHolding(LispNames.DEFVAR, LispNames.DEFPARAMETER);
+		for (int i = defining.nextSetBit(0); i >= 0; i = defining.nextSetBit(i + 1)) {
 			LispVal form = program.get(i);
 			String own = valuedDefvarName(form);
 			if (own != null) {
@@ -94,7 +99,7 @@ public final class DefvarGuards {
 		// makunbound can take a value a defvar gave, between two of its defvars as
 		// before the first: the name it quotes, or any name it computes.
 		Set<String> unbound = new HashSet<>();
-		for (LispVal form : program) {
+		for (LispVal form : census.formsHolding(0, LispNames.MAKUNBOUND)) {
 			if (makunbounds(form, unbound)) {
 				return names;
 			}
@@ -113,7 +118,11 @@ public final class DefvarGuards {
 		for (int index : firstTopLevel.values()) {
 			last = Math.max(last, index);
 		}
-		for (int i = 0; i < last; i++) {
+		// What stores a candidate names it, or computes the name.
+		List<String> storing = new ArrayList<>(names);
+		storing.addAll(List.of(LispNames.SET, LispNames.SYMBOL_VALUE));
+		BitSet stores = census.placesHolding(storing.toArray(String[]::new));
+		for (int i = stores.nextSetBit(0); i >= 0 && i < last; i = stores.nextSetBit(i + 1)) {
 			LispVal form = program.get(i);
 			boolean defun = isHead(form, LispNames.DEFUN);
 			// The point from which this form's stores can have run: at once, or once a

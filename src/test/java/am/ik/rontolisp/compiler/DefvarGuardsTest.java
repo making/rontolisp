@@ -1,5 +1,6 @@
 package am.ik.rontolisp.compiler;
 
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DefvarGuardsTest {
 
 	private static String guarded(String source) {
-		return String.join(" ", DefvarGuards.collect(LispReader.readAllFromString(source)));
+		return String.join(" ", DefvarGuards.collect(SymbolCensus.apart(LispReader.readAllFromString(source))));
 	}
 
 	@Test

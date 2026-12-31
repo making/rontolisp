@@ -101,7 +101,8 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   first, ending in `%java-no-receiver` -- null is a `NullPointerException`, a value an unchecked type
   argument let through a `ClassCastException` with no message, as where a field is read, so no method's
   signature is data (2026-12-30: spring-di at the size level 948,606 / 578,389 -> 940,441 / 570,792 raw / gzip -9); a receiver that can be a lambda is tested by `functionp`
-  first ("Lambdas" below). `super.m()` and a `private` method are direct.
+  first ("Lambdas" below). `super.m()` and a `private` method are direct. Where a null receiver
+  is refused: "A call through `null`" below.
 - **Overloads** go by the arguments fitting with no boxing, else with it, else as variable arity
   elements, then the one whose parameters convert to every other's, else
   `reference to .. is ambiguous`; a lambda and a method reference wait for the chosen parameter's
@@ -5784,6 +5785,15 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   makes by its own walk from the program's classes: the bodies of one call are taken in the
   table's order of the classes made under it, so such a walk inherits the order it starts
   from; a canonical order (by name) reorders every program, one pass or not.
+- **What holds no `null` is told from what a pass took to answer it** (`presence`), and the first
+  pass takes too little for it: a class made later whose `toString()` may answer `null`, a local
+  assigned below the loop that reads it, an instance of a class no JVM links. The next pass finds
+  them and is made again. **Not kept: a first pass that notes every call and every value**
+  (2026-12-31). The Spring Boot tests of `examples/java/spring-boot-test` were lowered in 3 passes
+  instead of 4 (12 s of 80), to the same bytes, but spring-di (3 -> 2) came out 49 B larger: the
+  pass saved was the one that used what the second had learned (`Method.toString()` answers its
+  text once the program makes a method in full, `full0`), and 34 functions asked `%text` where they
+  ask `%string`.
 - **The reordering, measured as a size lever** (2026-12-15: the Java examples' `mvn package`
   and the size report's Java Workers, before and after the in-pass reach): the Spring outputs
   smaller -- `spring-boot-webmvc`'s component -18,683 B raw / -25,143 gzip -9, its Worker
@@ -7183,10 +7193,24 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   `(or x "null")` 3,120 / 1,477. What a constructor is given and a field holds would be the next step.
 - **`equals` and `hashCode` through such a type** (raw / gzip -9 at `size`): `%java-equals` is small --
   `Objects.equals` of two records 3,871 / 2,268 B, `a.equals(b)` 3,797 / 2,229 --, and a record's
-  component of a record's type calls its body. The hash code is not: `hashCode()` of an interface's
-  value 12,007 / 6,096, `Objects.hashCode(p)` 11,667 / 5,918 and `Objects.hash(x, s)` 11,347 / 5,825
-  hold `%java-hash-code`, 7.5 KB more than a record's own (4,184 / 2,427), in a program with no hash
-  map; one with a map holds `%hash` for its keys.
+  component of a record's type calls its body. The hash code of a value whose static type tells its
+  classes (`toldHash`/`toldHashOf`) is the one `hashCode()` body under the type, or the dispatcher
+  whose last arm is `%java-identity-hash`; a null raises `NullPointerException` (no object under the
+  type at all raises too, and is 0 for `Objects.hashCode`/`Objects.hash`). Only where the program
+  holds no `%hash` anywhere (`holdsObjectHashes`; `notesObjectHash` re-lowers past bodies, as
+  `toldStrings`). `Objects.hashCode` and `Objects.hash` are by their arguments' static types
+  (`JavaIntrinsics.objectHash`, `JavaEmitter.Context.spread`/`hashOf`): 0 for a null, the value's
+  own for a primitive, a box or a text, the body of a told type, the loop's `31 * h + e` unrolled
+  with int wraps; the library's own bodies where an argument tells nothing or `%hash` is held. One
+  hash code printed: `hashCode()` through an interface of two records 10,796 / 5,512 -> 3,114 /
+  1,931; `Objects.hashCode(p)` 10,681 / 5,451 -> 2,955 / 1,847; `Objects.hash(x, s)` 11,056 / 5,637
+  -> 2,937 / 1,690; a record holding records 3,158 / 1,923 and a record's own 2,929 / 1,823
+  unchanged. `%java-hash-code` is 7.5 KB and `%java-identity-hash`'s table almost as much: an enum's
+  identity hash 9,263 / 4,773 -> 9,176 / 4,699 and an array's 8,141 / 4,186 are not small, and a
+  program hashing an array, a lambda, a `StringBuilder` or an `Object` keeps the run time's hash of
+  every value (`%java-hash-code`, or `%hash`, whose last arm is it; a map holds `%hash` for its
+  keys). The numbers are the public specifications' (the boxes', `Objects.hashCode`'s,
+  `Arrays.hashCode`'s `31 * h + e`); identity hashes are compared with themselves, never printed.
 
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
 
@@ -11303,7 +11327,8 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   site was measured and not made** (j82): an index test before every `aref` 9 ns an access on
   wasm (the host's check is an inline compare already), a zero test 2.6 ns a division, a null
   test free. Raised at the site where the host says nothing or the wrong thing (free): a null
-  receiver of a direct call, an intrinsic or an array's length; a negative array length;
+  receiver of a direct call or an intrinsic ("A call through `null`" below), an array's length; a
+  negative array length;
   `charAt` ("`charAt` is one read" below); a failed cast, `class A cannot be cast to class B`
   without the modules and loaders a JDK adds.
 - **A `catch` is a `handler-case` clause of type `(satisfies %catch<n>)`**
@@ -11568,6 +11593,63 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   set-then-get no program here writes. `AssertionError`, `ArrayStoreException`,
   `StackOverflowError`, `OutOfMemoryError`, `SecurityException`, `FileNotFoundException`,
   `InputMismatchException`: nothing of the run time raises them.
+
+## A call through `null` (2026-12-31)
+
+- **A null receiver is refused behind the arguments** (JLS 15.12.4.4): what evaluating one does
+  is seen first. A dispatcher answers so by itself (its last arm is `%java-no-receiver`). A direct
+  call, an intrinsic and a lambda's call test behind the LAST argument whose evaluation a program
+  can see, one that calls, assigns or raises another exception: `(C.f p (prog1 a (or p
+  (%java-npe))) b)`, a computed receiver in a `let`. With no such argument the test stays at the
+  receiver, which is the same and shorter: variables, constants, fields, arithmetic but a division,
+  a local assigned where no `try` of its body is around (`s.charAt(i++)`), the initialization of a
+  class of `java.*`.
+- **What a call does is known once the program is lowered** (`JavaReceivers.settle`, behind the
+  last pass): where the functions the arguments call only compute (a getter, a dispatcher of
+  getters) the early form is put back cons for cons, so the module is the bytes it was.
+- **In a wasm module a method two or more such calls are left of tests its receiver itself**,
+  first of all it does, and the calls do not (spring-di `--optimize=size`: 934,510 with every test
+  at its call, 934,057 with a lone call's in the method too, 933,823 so). Only of calls handing it
+  the arguments as they are (a stream's `printf` makes the text first), and not under
+  `--report-locations` (`Features.REPORTS_LOCATIONS`): `function` would name the method called, and
+  `line` the caller's caller where the call is a tail call. The JVM and the interpreter keep the
+  test at the call.
+- Trap: an operator may read an operand before it evaluates the next (the JVM's `%string-concat`
+  casts its first, `%java-unbox-boolean` raises of itself). An intrinsic takes the late test only
+  where `isKeptUntil` finds the receiver untouched up to it; else its arguments are bound first.
+- Trap: what `JavaResumable` knows of a form is its by identity, so `settle` tells what took
+  another's place (`Facts.rewritten`); and what a call asks of its argument by the form (the texts
+  it can be, what a resource's name starts and ends with) is copied to the form refusing behind it
+  (`JavaLowering.valued`), or a computed name carries the whole source tree. A format takes the
+  elements of its array and the numbers its control is joined of one by one: the test is behind the
+  last of them, ahead of the text (`toString()` is not called).
+- **A bound method reference evaluates its receiver, and refuses a null one, where it stands**
+  (JLS 15.13.3): a local or a static field that is assigned is bound as a computed one is
+  (`held::length`, then `held = "bbb"`, read the later value).
+- Not told apart, so tested first: an argument that can only raise a `NullPointerException` of its
+  own (the same class, neither with a message), and a dispatcher refusing a value an unchecked type
+  argument let through.
+- Pins: java-spec `a-call-is-direct-when-one-body-can-run-and-dispatched-otherwise`,
+  `WasmReportLocationsTest#aFrontEndsProgramNamesTheFunctionHoldingTheForm`.
+- Sizes, raw / gzip -9; the 44 other programs of size-report and the Workers of
+  hello-java, hello-clack, hello-ningle and httpbin are the same bytes:
+
+  | program | before | after | raw |
+  |---|---|---|---|
+  | spring-di `--optimize=size` | 933,594 / 564,588 | 933,837 / 564,965 | +243 (0.03 %) |
+  | spring-di default | 1,988,924 / 812,495 | 1,989,702 / 812,696 | +778 (0.04 %) |
+  | hello-mvcfn-spring | 430,813 / 297,690 | 431,008 / 297,854 | +195 (0.05 %) |
+  | rest-controller | 1,170,399 / 729,884 | 1,171,310 / 730,397 | +911 (0.08 %) |
+  | spring-boot-webmvc | 2,616,906 / 1,671,191 | 2,618,031 / 1,672,781 | +1,125 (0.04 %) |
+  | hello-servlet | 121,739 / 67,122 | 121,780 / 67,150 | +41 (0.03 %) |
+  | hello-mvcfn | 149,928 / 83,098 | 150,009 / 83,129 | +81 (0.05 %) |
+  | java-server | 92,647 / 51,103 | 92,681 / 51,144 | +34 (0.04 %) |
+  | yavi Booking | 196,545 / 117,870 | 196,593 / 117,917 | +48 (0.02 %) |
+  | shop | 52,621 / 28,956 | 52,659 / 28,998 | +38 (0.07 %) |
+  | mustache | 91,835 / 53,464 | 91,847 / 53,470 | +12 (0.01 %) |
+
+  What grows is the calls left, a `call` and one or two `local.get` each: about 700 in
+  rest-controller, 560 of them straight to a method.
 
 ## Threads (2026-11-17, j76)
 
@@ -12296,6 +12378,13 @@ reaches every socket of the program: in a JDBC program any read of any stream su
   once, awaited or not, so one `InputStreamReader` of a socket makes `InputStreamReader.fill()`
   resumable for every reader; slots per place would buy nothing until a function is lowered once
   per what its receiver may be.
+- **Who read a cell is a list of places while they are few** (`JavaResumable.Places`), and a flow's
+  sets are made where they are first added to: a bit set is as long as its last place, 11.5 KB of the
+  Spring Boot tests' 92,596 functions and lambdas for each of 420,000 cells most of which one or two
+  functions read. The probe's and the rewrite's were the compile's peak: the heap after a GC at
+  most 4.56 GB with them, 1.87 without; resident 8.2 GB, now 4.7. The analysis itself some 15%
+  shorter (by samples), still a fifth of the reading; what is left of it is flat, the lists made
+  of each form visited the most (13%).
 - **Flows first, then suspensions**: in one fixed point an arm read while a receiver was still
   nothing (so every arm) stayed read -- the shiori 213 resumable against 168.
 - **A call reading only arms that do not suspend reads the dispatcher's value only where the
@@ -13046,7 +13135,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
 | `xs.get(i)` on a `List` | `(java.util.ArrayList.get(int) xs i)` while `ArrayList` is the one list the program makes, else `(java.util.List.get(int)%v xs i)` |
 | `a == b` (strings) | `(eq a b)`; every string constant of such a program is a global `%string<n>` set to `(%java-intern "text")` before `main` |
 | `try { .. } catch (A \| B e) { .. }` | `(handler-case .. ((satisfies %catch0) (%t1) (let ((e (or (%java-thrown %t1) (%lisp-error %t1)))) ..)))`, `(defun %catch0 (%c) (let ((%thrown (or (%java-thrown %c) (%lisp-error %c)))) (or (A? %thrown) (B? %thrown))))` |
-| `p.get()`, `xs.length`, `s.charAt(i)` | `(C.get() (or p (%java-npe)))`; `(length (or xs (%java-npe)))`; `(let* ((%t0 (%string-code s i))) (if (< %t0 0) (%java-string-index i s) %t0))` |
+| `p.get()`, `p.put(f())`, `xs.length`, `s.charAt(i)` | `(C.get() (or p (%java-npe)))`; `(C.put(Object) p (prog1 (C.f()) (or p (%java-npe))))`; `(length (or xs (%java-npe)))`; `(let* ((%t0 (%string-code s i))) (if (< %t0 0) (%java-string-index i s) %t0))` |
 | `sb.append(x)` on a `StringBuffer` | `(let* ((%t0 sb) (%t1 x')) (let ((%t2 (%java-monitor-enter %t0))) (unwind-protect (progn (%java-sb-append %t0 %t1)) (%java-monitor-exit %t2))))`; a `StringBuilder`'s form in a program reaching no member of `Thread` |
 | `synchronized (o) { .. }`, a `synchronized` method | `(let ((%t1 (%java-monitor-enter o))) (unwind-protect (progn ..) (%java-monitor-exit %t1)))`, the lock `this`, `'Class` for a static method and `Class.class`; `(progn (or o (%java-npe)) ..)` in a program reaching no member of `Thread` |
 | a `volatile` field read, written | `(rontolisp:with-mutex ((%java-volatile)) (C.f o))`; `(let* ((%t0 v)) (rontolisp:with-mutex ((%java-volatile)) (setf (C.f o) %t0)))`; the plain access in a program reaching no member of `Thread` |

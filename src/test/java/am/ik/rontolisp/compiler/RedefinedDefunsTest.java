@@ -9,6 +9,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.PackedSpellings;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +24,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RedefinedDefunsTest {
 
 	private static String names(String source) {
-		return String.join(" ", RedefinedDefuns.names(LispReader.readAllFromString(source)));
+		return String.join(" ", names(LispReader.readAllFromString(source)));
+	}
+
+	private static Set<String> names(List<LispVal> program) {
+		return RedefinedDefuns.names(SymbolCensus.apart(program));
 	}
 
 	private static boolean computed(String source) {
@@ -32,12 +37,12 @@ class RedefinedDefunsTest {
 
 	private static String celled(String source, Map<String, String> dispatchers) {
 		List<LispVal> program = LispReader.readAllFromString(source);
-		return String.join(" ", RedefinedDefuns.celledDefuns(program, RedefinedDefuns.names(program),
+		return String.join(" ", RedefinedDefuns.celledDefuns(program, names(program),
 				RedefinedDefuns.writesComputedNames(program) || source.contains("(eval "), dispatchers));
 	}
 
 	private static List<LispVal> rewrite(List<LispVal> program, Set<String> celled, Map<String, String> dispatchers) {
-		return RedefinedDefuns.rewrite(program, RedefinedDefuns.names(program), celled, dispatchers, name -> false);
+		return RedefinedDefuns.rewrite(program, names(program), celled, dispatchers, name -> false);
 	}
 
 	private static String rewritten(String source, Set<String> celled) {

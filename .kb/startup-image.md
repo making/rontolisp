@@ -3104,14 +3104,15 @@ which.** Parallel now:
   program's symbols spell and the forms each stands in. A pass or a question none of whose
   operators is spelled hands the program back, or answers no, without a walk of its own, and
   one for an operator reads only the forms that hold it (`rewrite`, `formsHolding`,
-  `placesHolding`): the front end's library splices (`eval/PackageReferences` for the
+  `placesHolding`, `anyHolding`): the front end's library splices (`eval/PackageReferences` for the
   bundled packages), `boundp`, the async and package passes, the pruner, and every
   `programUsesSymbol` of both backends. The last program's census is kept (`of`), known by
   its form objects, and the census of the program a pass makes of that one reads only the
   forms the pass made. **Invariants**:
   - a guard names every spelling the walk behind it matches -- `holds` a whole name,
     `holdsMember` an unqualified one -- so it is only ever a necessary condition and the
-    output is what the walk gives;
+    output is what the walk gives. `anyHolding` asserts it: with assertions on (surefire; a
+    CLI run by `-ea:am.ik.rontolisp.macro.SymbolCensus`) no form without the names passes;
   - a name counts wherever a program can take it from: a list's element or dotted end, a
     vector's element, a structure literal's slot. A runtime gate that counted elements of
     lists alone left out what `(a . cos)` or `#(typep)` calls;

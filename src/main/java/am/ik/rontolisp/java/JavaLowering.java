@@ -100,6 +100,7 @@ import am.ik.rontolisp.java.JavaTypes.Inference;
 import am.ik.rontolisp.reader.LispReadException;
 import org.jspecify.annotations.Nullable;
 
+import static am.ik.rontolisp.java.JavaForms.BOXED_FALSE;
 import static am.ik.rontolisp.java.JavaForms.BREAK_BLOCK;
 import static am.ik.rontolisp.java.JavaForms.CONTINUE_BLOCK;
 import static am.ik.rontolisp.java.JavaForms.FUNCTION_BLOCK;
@@ -241,6 +242,9 @@ final class JavaLowering implements JavaEmitter.Context {
 
 		/** Whether it is an initializer, which no {@code return} leaves. */
 		boolean initializer;
+
+		/** How many {@code try} statements of the body are around what is lowered. */
+		int attempts;
 
 	}
 
@@ -559,6 +563,9 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** The forms known to be no {@code null}. */
 	private final Set<LispVal> nonNull = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The receivers refused behind an argument. */
+	private final JavaReceivers receivers = new JavaReceivers();
 
 	/**
 	 * The constant text a string concatenation's value starts and ends with, by its form:
@@ -1170,6 +1177,8 @@ final class JavaLowering implements JavaEmitter.Context {
 						totalPasses += passes;
 						break;
 					}
+					lowering.resumable
+						.rewritten(lowering.receivers.settle(forms, suspended && !boundary.reportsLocations()));
 					forms = lowering.resumed(forms);
 					// every @WitImport interface is checked against its WIT, used or not;
 					// the
@@ -7125,6 +7134,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
+	/** Notes that the program holds the hash code of any object ({@code %hash}). */
+	private void notesObjectHash() {
+		this.generated.add(OBJECT_HASH);
+		if (!this.classes.objectHashes) {
+			this.classes.objectHashes = true;
+			if (this.toldHashes || this.questions.containsKey("objectHashes")) {
+				this.classes.changed();
+			}
+		}
+	}
+
 	private LispVal objectString(Typed value) {
 		notesObjectString();
 		return list(OBJECT_STRING, value.form());
@@ -7516,27 +7536,193 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispSymbol name = JavaNames.dispatcher(type, method);
 		if (!this.dispatchers.containsKey(name.name())) {
-			List<LispVal> arms = new ArrayList<>();
-			arms.add(cl("cond"));
-			List<JavaClass> armed = new ArrayList<>();
-			List<LispVal> calls = new ArrayList<>();
-			for (Body body : bodies) {
-				LispVal call = list(JavaNames.function(body.method()), RECEIVER);
-				armed.add(body.tested());
-				calls.add(call);
-				arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER), call));
-			}
-			LispVal otherwise = own ? runtimeCall("identity-string", RECEIVER, runtimeCall("structure-name", RECEIVER))
-					: calls.get(calls.size() - 1);
-			if (!own) {
-				arms.remove(arms.size() - 1);
-			}
-			arms.add(list(T, otherwise));
-			this.dispatchers.put(name.name(),
-					list(cl("defun"), name, list(RECEIVER), searchesClasses() && calls.size() >= DISPATCH_SEARCH
-							? structureDispatch(clauses(armed), calls, otherwise) : list(arms)));
+			this.dispatchers.put(name.name(), dispatchDefun(name, bodies,
+					own ? runtimeCall("identity-string", RECEIVER, runtimeCall("structure-name", RECEIVER)) : null));
 		}
 		return list(name, object);
+	}
+
+	/**
+	 * The function choosing a body by the receiver's class, deepest first: each arm calls
+	 * its body, and the last answers {@code own} where some class under the type runs
+	 * none, else the last body.
+	 * @param own what the last arm answers where a class runs no body, or {@code null}
+	 * where every one does
+	 */
+	private LispVal dispatchDefun(LispSymbol name, List<Body> bodies, @Nullable LispVal own) {
+		List<LispVal> arms = new ArrayList<>();
+		arms.add(cl("cond"));
+		List<JavaClass> armed = new ArrayList<>();
+		List<LispVal> calls = new ArrayList<>();
+		for (Body body : bodies) {
+			LispVal call = list(JavaNames.function(body.method()), RECEIVER);
+			armed.add(body.tested());
+			calls.add(call);
+			arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER), call));
+		}
+		LispVal otherwise = own != null ? own : calls.get(calls.size() - 1);
+		if (own == null) {
+			arms.remove(arms.size() - 1);
+		}
+		arms.add(list(T, otherwise));
+		return list(cl("defun"), name, list(RECEIVER), searchesClasses() && calls.size() >= DISPATCH_SEARCH
+				? structureDispatch(clauses(armed), calls, otherwise) : list(arms));
+	}
+
+	/**
+	 * A call of {@code hashCode()} on an object of a type that tells its classes
+	 * ({@link #told}): as {@link #toldCall}, a null raises {@code NullPointerException}.
+	 */
+	private LispVal toldHash(JavaClass type, LispVal object) {
+		Method method = ofObject("hashCode()");
+		if (bodies(type, method).isEmpty() && !runsObjectsOwn(type, method)) {
+			// no object of the type: only a null, whose hashCode() raises
+			dispatches(type, method, false);
+			return JavaForms.isSimple(object) ? runtimeCall("npe")
+					: JavaForms.progn(List.of(object, runtimeCall("npe")));
+		}
+		LispSymbol held = JavaForms.isSimple(object) ? null : temporary();
+		LispVal value = held == null ? object : held;
+		LispVal answer = call("if", value, toldHashOf(type, value), runtimeCall("npe"));
+		return held == null ? answer : JavaForms.let(held, object, List.of(answer));
+	}
+
+	/**
+	 * The hash code of an object of a type that tells its classes ({@link #told}), no
+	 * {@code null}: the one {@code hashCode()} body under the type, or the function
+	 * choosing by the class whose last arm is {@code Object}'s own
+	 * ({@link #java-identity-hash}). Evaluates {@code value} once.
+	 */
+	private LispVal toldHashOf(JavaClass type, LispVal value) {
+		Method method = ofObject("hashCode()");
+		List<Body> bodies = bodies(type, method);
+		dispatches(type, method, false);
+		for (Body body : bodies) {
+			called(body.method());
+		}
+		boolean own = runsObjectsOwn(type, method);
+		if (bodies.isEmpty()) {
+			// no object of the type at all: the test for null raises
+			return own ? runtimeCall("identity-hash", value) : JavaForms.progn(List.of(value, runtimeCall("npe")));
+		}
+		if (bodies.size() == 1 && !own) {
+			return list(JavaNames.function(bodies.get(0).method()), value);
+		}
+		LispSymbol name = JavaNames.dispatcher(type, method);
+		if (!this.dispatchers.containsKey(name.name())) {
+			this.dispatchers.put(name.name(),
+					dispatchDefun(name, bodies, own ? runtimeCall("identity-hash", RECEIVER) : null));
+		}
+		return list(name, value);
+	}
+
+	@Override
+	public @Nullable LispVal hashCodeOf(Typed value, int pos) {
+		if (holdsObjectHashes()) {
+			return null;
+		}
+		JavaType type = value.type();
+		LispVal form = value.form();
+		if (type == JavaType.Null.NULL) {
+			return integer(0);
+		}
+		if (type instanceof Primitive primitive) {
+			// the argument as its parameter took it: a primitive's box
+			if (primitive == Primitive.BOOLEAN) {
+				return call("if", call("eq", form, T), integer(1231), integer(1237));
+			}
+			if (primitive == Primitive.CHAR) {
+				return call("char-code", form);
+			}
+			if (primitive == Primitive.DOUBLE) {
+				return runtimeCall("double-hash", form);
+			}
+			LispVal number = JavaForms.boxTag(primitive) != null ? call("car", form) : form;
+			return primitive == Primitive.LONG ? runtimeCall("long-hash", number)
+					: primitive == Primitive.FLOAT ? runtimeCall("float-bits", number) : number;
+		}
+		return hashOfValue(value);
+	}
+
+	@Override
+	public @Nullable LispVal hashOf(Typed value, int pos) {
+		if (holdsObjectHashes()) {
+			return null;
+		}
+		if (value.type() instanceof Primitive primitive) {
+			LispVal form = value.form();
+			return switch (primitive) {
+				case BOOLEAN -> call("if", form, integer(1231), integer(1237));
+				case CHAR -> form;
+				case LONG -> runtimeCall("long-hash", form);
+				case FLOAT -> runtimeCall("float-bits", form);
+				case DOUBLE -> runtimeCall("double-hash", form);
+				default -> form;
+			};
+		}
+		return hashOfValue(value);
+	}
+
+	/**
+	 * A value's hash code as {@code Objects.hashCode} and {@code Objects.hash} take it: 0
+	 * for a null, a box's or a text's own, the {@code hashCode()} of the classes a static
+	 * type tells; {@code null} where the type tells none.
+	 */
+	private @Nullable LispVal hashOfValue(Typed value) {
+		JavaType type = value.type();
+		LispVal form = value.form();
+		if (form == NIL) {
+			// a null of any reference type, cast from the literal
+			return integer(0);
+		}
+		Primitive boxed = JavaIntrinsics.unboxed(type);
+		if (boxed != null) {
+			if (isPresent(form)) {
+				return boxedHash(boxed, form);
+			}
+			return nullGuarded(form, object -> boxedHash(boxed, object));
+		}
+		if (type.equals(this.stringType)) {
+			if (value.constant() instanceof String text) {
+				return integer(text.hashCode());
+			}
+			if (isPresent(form)) {
+				return runtimeCall("string-hash", form);
+			}
+			return nullGuarded(form, object -> runtimeCall("string-hash", object));
+		}
+		JavaClass told = told(type);
+		if (told == null) {
+			return null;
+		}
+		if (isPresent(form)) {
+			return toldHashOf(told, form);
+		}
+		return nullGuarded(form, object -> toldHashOf(told, object));
+	}
+
+	/**
+	 * {@code hash} of {@code object}, or 0 where it is a null: the object taken once in a
+	 * temporary where its form is no variable or literal.
+	 */
+	private LispVal nullGuarded(LispVal form, Function<LispVal, LispVal> hash) {
+		LispSymbol held = JavaForms.isSimple(form) ? null : temporary();
+		LispVal object = held == null ? form : held;
+		LispVal guarded = call("if", call("null", object), integer(0), hash.apply(object));
+		return held == null ? guarded : JavaForms.let(held, form, List.of(guarded));
+	}
+
+	/** The hash code of a box's value, no null. */
+	private static LispVal boxedHash(Primitive primitive, LispVal object) {
+		return switch (primitive) {
+			case BOOLEAN -> call("if", call("eq", object, T), integer(1231), integer(1237));
+			case CHAR -> call("char-code", object);
+			case LONG -> runtimeCall("long-hash", call("car", object));
+			case FLOAT -> runtimeCall("float-bits", call("car", object));
+			case DOUBLE -> runtimeCall("double-hash", object);
+			case BYTE, SHORT -> call("car", object);
+			default -> object;
+		};
 	}
 
 	/** Whether a class made under a type runs {@code Object}'s own of a method. */
@@ -7626,10 +7812,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * Whether the program holds the hash code of any object ({@code %hash}): asked of a
+	 * body lowered for a program that holds none now.
+	 */
+	private boolean holdsObjectHashes() {
+		boolean held = asked("objectHashes", () -> this.classes.session || this.classes.objectHashes);
+		this.toldHashes |= !held;
+		return held;
+	}
+
+	/**
 	 * Whether a body of this pass was lowered for a program that holds the text of any
 	 * object nowhere: lowered again once something does.
 	 */
 	private boolean toldStrings;
+
+	/**
+	 * Whether a body of this pass was lowered for a program that holds no hash code of
+	 * any object: lowered again once something does.
+	 */
+	private boolean toldHashes;
 
 	@Override
 	public LispVal formatFunction() {
@@ -8899,16 +9101,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.generated.add(OBJECT_EQUALS);
 				return list(OBJECT_EQUALS, receiver.form(), call.argument(0));
 			default:
+				JavaClass hashed = told(receiver.type());
+				if (hashed != null && !holdsObjectHashes()) {
+					return toldHash(hashed, receiver.form());
+				}
 				if (plain) {
 					return runtimeCall("hash-code", receiver.form());
 				}
-				this.generated.add(OBJECT_HASH);
-				if (!this.classes.objectHashes) {
-					this.classes.objectHashes = true;
-					if (this.questions.containsKey("objectHashes")) {
-						this.classes.changed();
-					}
-				}
+				notesObjectHash();
 				return list(OBJECT_HASH, receiver.form());
 		}
 	}
@@ -12733,9 +12933,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		else {
 			Typed direct = directReceiver(written, reference.name(), discard);
 			Typed receiver = direct != null ? direct : expression(written, null);
-			if (!isSimple(receiver.form())) {
+			if (!stays(receiver.form())) {
+				// evaluated, and refused where it is null, where the reference stands
+				// (JLS 15.13.3)
 				LispSymbol held = temporary();
-				bindings.add(list(held, receiver.form()));
+				bindings.add(list(held, dereferenced(receiver.form())));
+				this.nonNull.add(held);
 				receiver = new Typed(held, receiver.type());
 			}
 			// what the receiver's own expression throws is thrown where the reference
@@ -26922,11 +27125,12 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				else if (receiver.type() instanceof ArrayType array) {
 					if (call.name().equals("clone") && call.arguments().isEmpty()) {
+						LispVal cloned = dereferenced(receiver.form());
 						if (isExact(array) || !this.classes.arrayTypes) {
-							return new Typed(call("copy-seq", receiver.form()), array);
+							return new Typed(call("copy-seq", cloned), array);
 						}
 						LispSymbol original = temporary();
-						return new Typed(JavaForms.let(original, receiver.form(),
+						return new Typed(JavaForms.let(original, cloned,
 								List.of(arrayLike(call("copy-seq", original), original))), array);
 					}
 					in = this.objectType.declaration();
@@ -27093,6 +27297,20 @@ final class JavaLowering implements JavaEmitter.Context {
 			method = asking;
 			resolved = new Resolved(asking, resolved.arguments(), resolved.returnType(), resolved.thrown());
 		}
+		if (method.emitter == null && mark == null && method.isStatic) {
+			// Objects.hashCode and Objects.hash by the static types of their arguments,
+			// or the library's body where an argument tells none or %hash is held
+			JavaIntrinsics.LibraryEmitter hash = JavaIntrinsics
+				.objectHash(method.owner.name + "." + method.signature());
+			LispVal told = hash == null ? null
+					: hash.emit(this, new Invocation(null, resolved.arguments(), discard, pos));
+			if (told != null) {
+				uses(method.owner);
+				LispVal placed = located(told, pos);
+				LispVal answer = through == null ? placed : call("progn", through, placed);
+				return answered(resolved, answer);
+			}
+		}
 		if (method.emitter != null) {
 			if (VISIBLE.contains(method.owner.name)) {
 				this.effects.visible = true;
@@ -27106,12 +27324,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			else if (mark != null && receiver != null && !method.isStatic) {
 				receiver = new Typed(call("prog1", receiver.form(), mark), receiver.type(), receiver.constant());
 			}
-			if (receiver != null && call.target() != null) {
-				receiver = new Typed(dereferenced(receiver.form()), receiver.type());
-			}
 			this.classes.intrinsicsCalled.add(method);
-			LispVal form = intrinsicCall(method,
-					new Invocation(method.isStatic ? null : receiver, given, discard, pos));
+			Method intrinsic = method;
+			LispVal form = method.isStatic || receiver == null
+					? intrinsicCall(method, new Invocation(null, given, discard, pos))
+					: Objects.requireNonNull(refusing(receiver, given, call.target() != null, pos, (self,
+							arguments) -> intrinsicCall(intrinsic, new Invocation(self, arguments, discard, pos))));
 			LispVal placed = located(form, pos);
 			LispVal answer = through == null ? placed : call("progn", through, placed);
 			boolean text = resolved.returnType().equals(this.stringType) && method.returnType.equals(this.stringType);
@@ -27127,9 +27345,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal form;
 		Integer control = JavaIntrinsics.formatControl(method.owner.name + "." + method.signature());
 		if (control != null && !method.isStatic && mark == null) {
-			LispVal stream = Objects.requireNonNull(receiver).form();
-			LispVal written = JavaIntrinsics.streamed(this, method.owner.name, control,
-					call.target() == null ? stream : dereferenced(stream), resolved.arguments(), pos);
+			String stream = method.owner.name;
+			LispVal written = refusing(Objects.requireNonNull(receiver), resolved.arguments(), call.target() != null,
+					pos,
+					(self, arguments) -> JavaIntrinsics.streamed(this, stream, control, self.form(), arguments, pos));
 			if (written != null) {
 				LispVal placed = located(written, pos);
 				this.nonNull.add(placed);
@@ -27182,7 +27401,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& WALKS.containsKey(method.name)
 							? library(STACK_WALKER, Objects.requireNonNull(WALKS.get(method.name)),
 									callingFrame(object, arguments.get(0), caret >= 0 ? caret : pos))
-							: virtual(in, method, call.target() != null ? object : null, object, arguments);
+							: virtual(in, method, call.target() != null ? object : null, object, arguments, pos);
 		}
 		if (calling != 0) {
 			this.mockMarked = true;
@@ -27889,7 +28108,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private LispVal virtual(JavaClass receiver, Method method, LispVal object, List<LispVal> arguments) {
-		return virtual(receiver, method, null, object, arguments);
+		return virtual(receiver, method, null, object, arguments, 0);
 	}
 
 	/**
@@ -27898,12 +28117,173 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * call going straight to a body tests it, where a dispatcher's last arm answers it
 	 */
 	private LispVal virtual(JavaClass receiver, Method method, @Nullable LispVal written, LispVal object,
-			List<LispVal> arguments) {
+			List<LispVal> arguments, int pos) {
 		LispSymbol target = target(receiver, method);
 		boolean dispatched = target != null && this.dispatchers.containsKey(target.name());
-		LispVal checked = written == null || dispatched ? object : dereferenced(object);
-		return target == null ? calledThrough(receiver, false, form(cl("funcall"), prepend(checked, arguments)))
-				: form(target, prepend(checked, arguments));
+		boolean tested = written != null && !dispatched;
+		LispVal early = applied(receiver, target, prepend(tested ? dereferenced(object) : object, arguments));
+		int last = tested && isNullable(object) ? lastSeen(arguments) : -1;
+		if (last < 0) {
+			return early;
+		}
+		// refused once the arguments have their values (JLS 15.12.4.4)
+		LispSymbol held = object instanceof LispSymbol variable && JavaNames.isLocal(variable.name())
+				&& arguments.stream().noneMatch(argument -> assigns(argument, variable)) ? variable : temporary();
+		List<LispVal> given = prepend(held, arguments);
+		given.set(last + 1, call("prog1", arguments.get(last), located(call("or", held, runtimeCall("npe")), pos)));
+		LispVal form = applied(receiver, target, given);
+		if (held != object) {
+			form = list(cl("let"), list(list(held, object)), located(form, pos));
+		}
+		form = located(form, pos);
+		this.receivers.refuses(form, early, arguments, leaves());
+		return form;
+	}
+
+	/** The last of the arguments of a call lowered here whose evaluation is seen. */
+	private int lastSeen(List<LispVal> arguments) {
+		return this.receivers.lastSeen(arguments, leaves());
+	}
+
+	/** Whether what is thrown here leaves the body, and its variables with it. */
+	private boolean leaves() {
+		Frame frame = this.frames.peek();
+		return frame != null && frame.attempts == 0;
+	}
+
+	/** A call of a method's function, or of the function a lambda is. */
+	private LispVal applied(JavaClass receiver, @Nullable LispSymbol target, List<LispVal> operands) {
+		return target == null ? calledThrough(receiver, false, form(cl("funcall"), operands)) : form(target, operands);
+	}
+
+	/** Whether a form assigns a variable. */
+	private static boolean assigns(LispVal form, LispSymbol variable) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol operator && operator.name().equals("SETQ")
+				&& cons.cdr() instanceof LispCons place && variable.equals(place.car())) {
+			return true;
+		}
+		for (LispVal rest = cons; rest instanceof LispCons each; rest = each.cdr()) {
+			if (assigns(each.car(), variable)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Makes a call from its receiver and its arguments. */
+	private interface Calling {
+
+		/** The call, or {@code null} where it cannot be made of these. */
+		@Nullable LispVal of(Typed receiver, List<Typed> arguments);
+
+	}
+
+	/**
+	 * A call the lowering makes itself, its receiver refused where it is {@code null}:
+	 * once the arguments have their values (JLS 15.12.4.4).
+	 * @param written whether the call names the receiver: any other is no {@code null}
+	 */
+	private @Nullable LispVal refusing(Typed receiver, List<Typed> given, boolean written, int pos, Calling calling) {
+		List<LispVal> arguments = given.stream().map(Typed::form).toList();
+		int last = written && isNullable(receiver.form()) ? lastSeen(arguments) : -1;
+		LispVal early = calling.of(written ? new Typed(dereferenced(receiver.form()), receiver.type()) : receiver,
+				given);
+		LispVal late = early == null || last < 0 ? null : refusing(receiver, given, last, pos, calling);
+		if (early == null || late == null) {
+			return early;
+		}
+		LispVal form = located(late, pos);
+		this.receivers.refuses(form, early, arguments, leaves());
+		return form;
+	}
+
+	/**
+	 * {@link #refusing(Typed, List, boolean, int, Calling)} behind an argument.
+	 * @param last the last argument a program sees evaluated
+	 */
+	private @Nullable LispVal refusing(Typed receiver, List<Typed> given, int last, int pos, Calling calling) {
+		LispSymbol held = temporary();
+		List<String> texts = knownTexts(new Typed(receiver.form(), this.stringType));
+		if (texts != null) {
+			this.choiceTexts.put(held, texts);
+		}
+		Typed argument = given.get(last);
+		Typed refusing = refusing(held, argument, pos);
+		LispVal test = refusing.form();
+		// a format takes the elements of its array, and the numbers its control is
+		// joined of, one by one
+		List<Typed> elements = this.spread.get(argument.form());
+		if (elements != null) {
+			int element = Math.max(lastSeen(elements.stream().map(Typed::form).toList()), 0);
+			List<Typed> apart = new ArrayList<>(elements);
+			apart.set(element, refusing(held, elements.get(element), pos));
+			this.spread.put(refusing.form(), apart);
+		}
+		List<Object> joined = this.joinedTexts.get(argument.form());
+		int number = joined == null ? -1
+				: lastSeen(joined.stream().map(part -> part instanceof Typed one ? one.form() : NIL).toList());
+		if (joined != null && number >= 0) {
+			Typed one = refusing(held, (Typed) joined.get(number), pos);
+			List<Object> apart = new ArrayList<>(joined);
+			apart.set(number, one);
+			this.joinedTexts.put(refusing.form(), apart);
+			test = one.form();
+		}
+		List<Typed> arguments = new ArrayList<>(given);
+		arguments.set(last, refusing);
+		this.nonNull.add(held);
+		LispVal form = calling.of(new Typed(held, receiver.type()), arguments);
+		if (form == null) {
+			return null;
+		}
+		if (elements != null || JavaReceivers.isKeptUntil(form, held, refusing.form())
+				|| JavaReceivers.isKeptUntil(form, held, test)) {
+			return list(cl("let"), list(list(held, receiver.form())), form);
+		}
+		// an operator may read the receiver ahead of the arguments: they come first
+		this.nonNull.remove(held);
+		List<LispVal> bindings = new ArrayList<>(List.of(list(held, receiver.form())));
+		for (int i = 0; i <= last; i++) {
+			Typed first = given.get(i);
+			if (i == last || !isSimple(first.form()) || first.form() instanceof LispSymbol) {
+				LispSymbol evaluated = temporary();
+				bindings.add(list(evaluated, first.form()));
+				first = new Typed(valued(evaluated, first.form()), first.type(), first.constant());
+			}
+			arguments.set(i, first);
+		}
+		LispVal behind = calling.of(new Typed(located(dereferenced(held), pos), receiver.type()), arguments);
+		return behind == null ? null : list(cl("let*"), list(bindings), behind);
+	}
+
+	/** An argument, behind which the receiver a variable holds is refused. */
+	private Typed refusing(LispSymbol held, Typed argument, int pos) {
+		LispVal form = call("prog1", argument.form(), located(call("or", held, runtimeCall("npe")), pos));
+		return new Typed(valued(form, argument.form()), argument.type(), argument.constant());
+	}
+
+	/** A form of another's value: what a call asks of its argument is known of it. */
+	private LispVal valued(LispVal form, LispVal value) {
+		if (isPresent(value)) {
+			this.nonNull.add(form);
+		}
+		if (this.nativeTexts.contains(value)) {
+			this.nativeTexts.add(form);
+		}
+		copy(this.affixes, value, form);
+		copy(this.choiceTexts, value, form);
+		copy(this.fieldTexts, value, form);
+		return form;
+	}
+
+	private static <T> void copy(Map<LispVal, T> known, LispVal from, LispVal to) {
+		T value = known.get(from);
+		if (value != null) {
+			known.put(to, value);
+		}
 	}
 
 	/**
@@ -27917,8 +28297,18 @@ final class JavaLowering implements JavaEmitter.Context {
 		return dereferenced(form);
 	}
 
+	/** Whether a member's receiver may be {@code null} as far as the pass knows. */
+	private boolean isNullable(LispVal form) {
+		return !isPresent(form) && !this.nativeTexts.contains(form) && form != T && form != BOXED_FALSE;
+	}
+
+	/** Whether a form is no {@code null} and the same value wherever it is read. */
+	private boolean stays(LispVal form) {
+		return isSimple(form) && isPresent(form) && !this.presentLocals.contains(form);
+	}
+
 	private LispVal dereferenced(LispVal form) {
-		if (isPresent(form) || this.nativeTexts.contains(form)) {
+		if (!isNullable(form)) {
 			if (!this.presentLocals.contains(form)) {
 				return form;
 			}
@@ -28929,8 +29319,16 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.effects.visible = true;
 				return List.of(located(raise(thrown.form()), exit.pos()));
 			}
-			case Try attempt:
-				return List.of(located(attempt(attempt), attempt.pos()));
+			case Try attempt: {
+				Frame frame = Objects.requireNonNull(this.frames.peek());
+				frame.attempts++;
+				try {
+					return List.of(located(attempt(attempt), attempt.pos()));
+				}
+				finally {
+					frame.attempts--;
+				}
+			}
 			case JavaSyntax.Synchronized held: {
 				LispVal lock;
 				JavaResumable.Lock known = null;
@@ -29064,7 +29462,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		else {
 			LispVal walked = virtual(through.declaration(), plainMethod(through.declaration(), "iterator"),
-					iterable.form(), iterable.form(), List.of());
+					iterable.form(), iterable.form(), List.of(), 0);
 			LispVal test = virtual(this.classes.library("java.util.Iterator"),
 					plainMethod(this.classes.library("java.util.Iterator"), "hasNext"), items, List.of());
 			this.resumable.asks.put(test, items);

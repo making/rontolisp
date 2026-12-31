@@ -101,6 +101,20 @@ chunker can adopt it.
   re-learning -- until the flat-`cond` cut below. **Only a DEFUN is
   reported** (a lambda's `_lambda_<funcId>` cannot be pointed back at a form), and
   `lack/util:find-package-or-load` answers `pieces=0` -- no branch to cut, stays marginally over.
+- **The cuts are settled before the next whole attempt** (`JvmLispCompiler.settled`): the
+  functions an attempt measured over the limit, and no others, are cut and compiled again in
+  that attempt's contexts until each fits or has nothing left to cut, then the top level once.
+  A retry a target was a whole compile per target: the Spring Boot tests of
+  `examples/java/spring-boot-test` took 6, now 2; spring-di 3, now 2. **Invariant: the size
+  settling measures is the one the next attempt would**, so the class files are what the
+  attempts one by one gave. Where it might not be, that function's settling stops and the
+  attempts go on as before: a program of fewer than 128 functions (`NARROW_NUMBERS`: a pushed
+  number of one byte grows with what the pieces add), an exit across a lambda in a program that
+  had none, a tail group that fits only by one of its two layouts, a name defined twice.
+  `--progress=details` says a retry (`code too large for a method: again, ...`),
+  `-Drontolisp.debug.outline=true` each size settled. Measured in
+  [jvm-export.md](jvm-export.md), "The plugin's `test` goal". Pin
+  `JvmLispCompilerTest#aFlatCondPastTheMethodSizeBudgetSplitsItsClauseList` (the retry's lines).
 - **A flat `cond` has its clause LIST cut** (`Cutter.splitClauses`): once the clauses big enough
   to move (`MIN_CUT_NODES`) have moved, a `cond` still over budget becomes
   `(cond c1 .. ck (t <piece: (cond ck+1 .. cn)>))` -- the longest prefix that fits, the rest a

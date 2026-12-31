@@ -1799,6 +1799,44 @@ class JavaLoweringTest {
 		assertThat(lower(told.formatted(" System.out.println((Object) args.length);"), "L10.java"))
 			.contains("(DEFUN |L10.show(L10.Shape)| (|shape|) (%STRING-CONCAT \"shape \" (|%string| |shape|)))")
 			.noneMatch(form -> form.contains("toString()%s|"));
+		// The hash code of an object whose static type tells its classes is what those
+		// answer, and Objects.hashCode and Objects.hash by the static types of their
+		// arguments -- 0 for a null, a primitive's own, a text's characters, the
+		// hashCode() bodies of the classes under the type, whose last arm is Object's own
+		// and raises on a null --, in a program that holds the hash code of any object
+		// nowhere; one that does calls the library's methods and holds %hash.
+		String hashed = """
+				import java.util.Objects;
+				class L13 {
+				    interface Shape { }
+				    record Dot(int x) implements Shape { }
+				    record Line(Dot from, Dot to) implements Shape { }
+				    enum Color { RED, BLUE }
+				    static class Plain { }
+				    static int via(Shape shape) { return shape.hashCode(); }
+				    static int plain(Plain p) { return p.hashCode(); }
+				    public static void main(String[] args) {
+				        Dot dot = new Dot(1);
+				        Plain p = new Plain();
+				        System.out.println(dot.hashCode() + " " + via(dot) + " " + Objects.hashCode(dot) + " " + Objects.hash(1, "s") + " " + Color.RED.hashCode() + " " + plain(p));%s }
+				}
+				""";
+		assertThat(lower(hashed.formatted(""), "L13.java"))
+			.contains("(DEFUN |L13.Shape.hashCode()%v| (|%o|) (COND ((|L13.Dot?| |%o|) (|L13.Dot.hashCode()| |%o|)) "
+					+ "(T (|L13.Line.hashCode()| |%o|))))")
+			.anyMatch(form -> form.startsWith("(DEFUN |L13.plain(L13.Plain)| ")
+					&& form.contains("RONTOLISP::%JAVA-IDENTITY-HASH") && form.contains("RONTOLISP::%JAVA-NPE"))
+			.anyMatch(form -> form.startsWith("(DEFUN |L13.via(L13.Shape)| ")
+					&& form.contains("(|L13.Shape.hashCode()%v|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |L13.main(String[])| ")
+					&& form.contains("(|L13.Dot.hashCode()| |dot|)") && form.contains("(%DECIMAL-PIECE 1107)")
+					&& form.contains("RONTOLISP::%JAVA-IDENTITY-HASH"))
+			.noneMatch(form -> form.contains("|%hash|") || form.contains("%JAVA-HASH-CODE"));
+		assertThat(lower(hashed.formatted(" System.out.println(((Object) dot).hashCode());"), "L13.java"))
+			.anyMatch(form -> form.startsWith("(DEFUN |L13.main(String[])| ") && form.contains("(|%hash| |dot|)")
+					&& form.contains("(|java.util.Objects.hashCode(Object)| |dot|)")
+					&& form.contains("(|java.util.Objects.hash(Object[])| (VECTOR 1 \"s\"))"))
+			.anyMatch(form -> form.startsWith("(DEFUN |%hash| "));
 		// newUpdater of a field updater is lowered where it is called, of a class
 		// literal and a constant name: the updater made holds the field's name -- its
 		// accessor's symbol -- and the program's function swaps the field of a name
@@ -3031,7 +3069,7 @@ class JavaLoweringTest {
 				"Waited.other() passes");
 		assertThat(regions.apply(entering,
 				new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, true, false, false, true, false, false,
-						null)))
+						false, null)))
 			.containsExactly("Slept.sleep()", "Slept.other()", "Asleep.under()", "Turned.turn()", "Turned.again()",
 					"Asked.asks()", "Asked.plain()", "Free.asks()", "Free.plain()", "Free.ofClass()");
 		// a loop whose one suspension is its turn is a function of its own, called until

@@ -223,6 +223,15 @@ public final class Features {
 	 */
 	public static final String PREFERS_SIZE = "rontolisp-prefers-size";
 
+	/**
+	 * The feature naming a wasm-GC module that reports where an uncaught exception was
+	 * raised ({@code --report-locations}): the Java front end leaves the test of a
+	 * receiver at its call there, which the method called makes for several of its calls
+	 * otherwise ({@code .kb/java-frontend.md}, "A call through {@code null}"). It follows
+	 * the flag, which no target feature can.
+	 */
+	public static final String REPORTS_LOCATIONS = "rontolisp-reports-locations";
+
 	private static final String STATIC_SPELLING = "static";
 
 	private static final String RUNTIME_SPELLING = "runtime";
