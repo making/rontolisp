@@ -337,8 +337,10 @@ given to `spy`. `mockStatic` and `mockConstruction` name theirs in the same ways
 
 Where it differs from a JDK:
 
-- `mock.getClass()` is the class written for the mock (`Repo$MockitoMock$0`), also of a mock of
-  a concrete class, whose class is the mocked one under Mockito's default there.
+- `getClass()` of a mock of a concrete class (made by `mock`, `spy` or a constructor, copied, or
+  made by `mockConstruction`) is the mocked class, of a spy the class of the object, as under a
+  JDK. Of a mock of an interface or an abstract class it is the class written for the mock
+  (`Repo$MockitoMock$0`), where a JDK names the one it makes with a changing suffix.
 - Where `verify` fails on a mock of a class or of its static methods, the line `-> at` below
   `Wanted but not invoked:` or `Never wanted here:` is that of the `verify`, as of a mock of an
   interface. A JDK writes the first line of the mocked class's own method there.
