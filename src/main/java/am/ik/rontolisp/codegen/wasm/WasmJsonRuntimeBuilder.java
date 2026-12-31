@@ -2129,6 +2129,13 @@ final class WasmJsonRuntimeBuilder {
 			return this;
 		}
 
+		Asm loopI32(String label) {
+			this.w.write(Instruction.LOOP);
+			this.w.write(Type.I32);
+			this.labels.add(label);
+			return this;
+		}
+
 		Asm ifVoid() {
 			this.w.write(Instruction.IF);
 			this.w.write(0x40);

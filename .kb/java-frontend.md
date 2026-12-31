@@ -3422,9 +3422,8 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   code, which an engine compiling a function at its first call compiles whole
   ([startup-image.md](startup-image.md), "The first request"). The table's address is the
   loop's one `i32.const`, what keeps its bytes through the data's shake; every other constant
-  is an `i64`, no address. The tree stays below 128 runs, in a test position (an interface's
-  test, a class's predicate: a few compares the processor predicts), at the default level, in
-  a resume body (no `i64` local) and where an address passes 2^24 or a clause 65,534.
+  is an `i64`, no address. The tree stays below 128 runs, at the default level, in a resume
+  body (no `i64` local) and where an address passes 2^24 or a clause 65,534.
   Spring Boot's Worker (raw / gzip -9): 4,488,665 / 2,169,779 -> 4,417,104 / 2,147,333, six
   functions' searches: `%string` 46,823 -> 19,394 B, `%equals` 40,822 -> 18,105, `%hash`
   36,326 -> 14,020, `Retention.value()` and `Target.value()` 5,227 -> 1,256 and 5,094 ->
@@ -3439,9 +3438,18 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   - **Numbers one after another whose clauses follow each other are one run at every level** (2026-12-31,
     `Clauses.following`): its leaf subtracts a constant. A record's address has its bytes between it and the next, so
     this is a bare structure's alone.
-  - **Counted, not built** (2026-12-31, spring-di at the size level): the trees of 16 to 127 runs in a test position, 14
-    of 554 runs, are some 3.4 KB of code in nine functions; a search shared by all, over a table of where the runs begin
-    (two bytes each, a number's), would be some 60 B and 11 B a test.
+  - **In a test position no tree** (2026-12-31, the size levels; `WasmInstanceCompiler.emitInRuns`): a run is a call of
+    `_obj_in`, 10 B where it was 14 and 18 a tree, and several runs of numbers one call of `_obj_among(x, table)`, 9 B:
+    from the last number down how many are in no run and how many are in one, in turn, a byte each, none of the other
+    kind between two bytes of a longer one. The table reaches the first number and a record's address is above them all,
+    so the walk ends without a count. The reader is 75 B and a table hardly packs (a byte of it 0.8 to 1.3 of the pack),
+    so tables are taken where the forms' tests save 300 B by them (`tabulatesRuns`; a test may stand in a body the shake
+    drops): at 150 `examples/java/http`'s server was 27 B larger. The reader has the slot of `_vec_ref`, which these
+    levels never call, so `--optimize=off` holds no function more. raw / gzip -9: spring-di 906,478 / 539,862 ->
+    902,033 / 537,774 (31 tests of 2 to 61 runs, 209 of one), JMustache's `Shelf` 88,283 / 50,567 -> 88,130 / 50,442,
+    hello-mvcfn's Worker 147,087 / 80,573 -> 146,975 / 80,478; none of 50 programs larger. A test that walks 93 bytes is
+    150 ns where the tree was 20, one that ends at the first the same; spring-di's start the same CPU time. Pinned by
+    `compileAndRunInstancePrimitives` (46 runs, more numbers than a byte counts, a record).
 - **And the arms behind the search are one call through a table of functions** at the size
   levels (`am.ik.wasm.WasmTabledArms`,
   [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
