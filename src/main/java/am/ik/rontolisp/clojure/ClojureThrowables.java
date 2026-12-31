@@ -35,14 +35,18 @@ final class ClojureThrowables {
 	 * failed future's {@code ExecutionException} under {@code deref}, the
 	 * {@code CompletionException} {@code :async-catch} is handed), of the two its
 	 * {@code :timeout} throws ({@code HttpTimeoutException},
-	 * {@code HttpConnectTimeoutException}) and of the three {@code clojure.java.io}
-	 * refuses a file, a charset and a URL with, and of the two a compressed reply the
-	 * client cannot read throws ({@code ZipException}, {@code EOFException}). A table,
-	 * not reflection, so a host that reflects only what its image holds (a native image,
-	 * the browser) resolves these alike; {@code ClojureThrowablesTest} pins the
-	 * {@code java} rows to reflection. The {@code clojure.lang} rows are what no host
-	 * here can reflect: {@code ExceptionInfo} is what {@code ex-info} builds,
-	 * {@code ArityException} what a wrong argument count throws.
+	 * {@code HttpConnectTimeoutException}), of the three {@code clojure.java.io} refuses
+	 * a file, a charset and a URL with, of the two a compressed reply the client cannot
+	 * read throws ({@code ZipException}, {@code EOFException}), and of the classes the
+	 * format helpers, {@code re-pattern}, {@code jar:} URLs and the XML parser refuse
+	 * with ({@code IllegalFormatException} and its subclasses,
+	 * {@code PatternSyntaxException}, {@code FileSystemException}, {@code SAXException},
+	 * read off the same oracle, 2026-12-31). A table, not reflection, so a host that
+	 * reflects only what its image holds (a native image, the browser) resolves these
+	 * alike; {@code ClojureThrowablesTest} pins the {@code java} rows to reflection. The
+	 * {@code clojure.lang} rows are what no host here can reflect: {@code ExceptionInfo}
+	 * is what {@code ex-info} builds, {@code ArityException} what a wrong argument count
+	 * throws.
 	 */
 	static final Map<String, String> PARENTS = Map.ofEntries(
 			Map.entry("java.lang.AbstractMethodError", "java.lang.IncompatibleClassChangeError"),
@@ -100,11 +104,27 @@ final class ClojureThrowables {
 			Map.entry("java.io.UnsupportedEncodingException", "java.io.IOException"),
 			Map.entry("java.nio.charset.UnsupportedCharsetException", "java.lang.IllegalArgumentException"),
 			Map.entry("java.nio.charset.IllegalCharsetNameException", "java.lang.IllegalArgumentException"),
+			Map.entry("java.nio.file.FileSystemException", "java.io.IOException"),
+			Map.entry("java.nio.file.NoSuchFileException", "java.nio.file.FileSystemException"),
 			Map.entry("java.net.MalformedURLException", "java.io.IOException"),
 			Map.entry("java.net.ProtocolException", "java.io.IOException"),
 			Map.entry("java.net.http.HttpTimeoutException", "java.io.IOException"),
 			Map.entry("java.net.http.HttpConnectTimeoutException", "java.net.http.HttpTimeoutException"),
 			Map.entry("java.util.NoSuchElementException", "java.lang.RuntimeException"),
+			Map.entry("java.util.IllegalFormatException", "java.lang.IllegalArgumentException"),
+			Map.entry("java.util.IllegalFormatConversionException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.UnknownFormatConversionException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.MissingFormatWidthException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.MissingFormatArgumentException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.IllegalFormatFlagsException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.DuplicateFormatFlagsException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.FormatFlagsConversionMismatchException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.IllegalFormatPrecisionException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.IllegalFormatWidthException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.IllegalFormatArgumentIndexException", "java.util.IllegalFormatException"),
+			Map.entry("java.util.regex.PatternSyntaxException", "java.lang.IllegalArgumentException"),
+			Map.entry("org.xml.sax.SAXException", "java.lang.Exception"),
+			Map.entry("org.xml.sax.SAXParseException", "org.xml.sax.SAXException"),
 			Map.entry("java.util.concurrent.ExecutionException", "java.lang.Exception"),
 			Map.entry("java.util.concurrent.CompletionException", "java.lang.RuntimeException"),
 			Map.entry("clojure.lang.ExceptionInfo", "java.lang.RuntimeException"),

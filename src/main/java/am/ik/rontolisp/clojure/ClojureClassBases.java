@@ -304,15 +304,24 @@ final class ClojureClassBases {
 	}
 
 	/**
-	 * The classes a runtime error's or an {@code ex-info}'s class may be
-	 * ({@code clojure.lisp}, {@code %clojure-error-chain} and
-	 * {@code %clojure-condition-chain}), which a value has without the program naming
-	 * them.
+	 * The classes a condition's class may answer without the program naming them: every
+	 * class the run-time library and the lowering throw -- the refusal carriers'
+	 * ({@link ClojureRefusals#CLASSES}), the runtime errors'
+	 * ({@code %clojure-error-chain}), {@code ex-info}'s {@code ExceptionInfo} and the
+	 * classes of a failed future, the HTTP client's timeouts and a cut compressed reply.
+	 * Each has its row wherever a class the program asks about is above it, so a
+	 * condition's class value walks to them on every backend.
 	 */
-	static final List<String> RUNTIME_THROWABLES = List.of("java.lang.ArithmeticException",
-			"java.lang.ClassCastException", "java.lang.NullPointerException", "java.lang.IndexOutOfBoundsException",
-			"java.lang.UnsupportedOperationException", "clojure.lang.ArityException", "java.io.FileNotFoundException",
-			"clojure.lang.ExceptionInfo");
+	static final List<String> RUNTIME_THROWABLES = runtimeThrowables();
+
+	private static List<String> runtimeThrowables() {
+		List<String> classes = new ArrayList<>(new java.util.TreeSet<>(ClojureRefusals.CLASSES.values()));
+		classes.addAll(List.of("clojure.lang.ExceptionInfo", "java.io.EOFException",
+				"java.net.http.HttpConnectTimeoutException", "java.net.http.HttpTimeoutException",
+				"java.util.concurrent.CompletionException", "java.util.concurrent.ExecutionException"));
+		classes.sort(null);
+		return List.copyOf(classes);
+	}
 
 	/**
 	 * The keywords {@code class} answers for a core kind (the
