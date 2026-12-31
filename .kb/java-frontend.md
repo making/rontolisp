@@ -3389,6 +3389,32 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   arm's index"); the arms no structure takes (lambdas, Lisp values) and the miss stay a
   chain behind it. `JavaResumable` reads a
   searched predicate's structure off its first tag, and a searched dispatcher as one arm.
+- **The structures' order is the program's, not the lowering's** (2026-12-31, `JavaStructureOrder`, asked
+  for by `JavaLowering.structuresPlaced` in the pass that is kept). A search costs its runs, and a run is
+  classes side by side answered alike. So each class stands ahead of those under it, and of the classes
+  under one those the searches answer most alike side by side: the interfaces' tests, `Object`'s three
+  methods and the searched dispatchers are asked (`Searched`), classes no search tells apart stand by
+  their names, the rest are a path from class to class, the nearest next, then shortened by moving up to
+  three at a time. A dispatcher's arms of one depth follow that order, so its clauses follow each other
+  too; class objects of no structure are placed by name. A class was numbered where the lowering first
+  met it: a change that met six of 5,482 elsewhere moved the Boot Worker by 822 B. Nothing the order is
+  made of may be an identity or a pass's: `Map.of` and a map by `JavaClass` iterate otherwise each run.
+  Raw / gzip -9 as they ship, with the table below from 32 runs and the copies of the methods that hand on
+  a format's control (below):
+
+  | Program | in the lowering's order | in its own |
+  |---|---|---|
+  | the Boot Worker | 2,524,981 / 1,601,650 | 2,500,023 / 1,578,974 |
+  | `rest-controller` | 1,133,019 / 700,054 | 1,129,207 / 696,856 |
+  | spring-di (`size`) | 854,662 / 507,077 | 852,555 / 504,271 |
+  | `hello-mvcfn-spring` | 417,404 / 286,409 | 415,480 / 284,473 |
+  | 220 classes, each of some of six interfaces (`size`) | 45,752 / 23,348 | 36,920 / 19,898 |
+
+  By names alone, or the classes of an interface together and then by names, less was gained
+  (`hello-mvcfn-spring` -257 and +2,304 B). Of its 391 tests' 1,822 runs 1,295 are left. The path takes
+  0.3-0.4 s of its compile. Pinned by
+  `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` (70 classes written and
+  met in two orders).
 - **Measured** (2026-12-01, `examples/java/spring-di`, 64 cores): Preview 1 7,575,040 ->
   7,294,582 B, the component 7,538,495 -> 7,248,202, the JVM jar 4,140,512 -> 4,092,122
   (classes 18,600,535 -> 18,321,888, with the bound on a tail group's copies,
@@ -3414,7 +3440,7 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   examples +5-14 KB), and filled in `<clinit>` beside each layout constant (it pushed the
   layouts' `<clinit>` into segment methods of their own and their strings into parts: YAVI
   `Booking` +47 KB).
-- **At the size levels a search of 128 runs or more is a table in the data** (2026-12-22,
+- **At the size levels a search of 32 runs or more is a table in the data** (2026-12-22,
   `WasmInstanceCompiler.emitRunTable`, `RUN_TABLE_MIN`; wasm-GC alone, the form and the other
   backends as they were): the runs in address order, five bytes each -- its start in three,
   its clause in two, `0xFFFF` for none -- halved by a loop, the last run starting at or below
@@ -3422,8 +3448,11 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   code, which an engine compiling a function at its first call compiles whole
   ([startup-image.md](startup-image.md), "The first request"). The table's address is the
   loop's one `i32.const`, what keeps its bytes through the data's shake; every other constant
-  is an `i64`, no address. The tree stays below 128 runs, at the default level, in a resume
-  body (no `i64` local) and where an address passes 2^24 or a clause 65,534.
+  is an `i64`, no address. The tree stays below 32 runs, at the default level, in a resume
+  body (no `i64` local) and where an address passes 2^24 or a clause 32,766. It was 128 runs until
+  the structures' order left two dispatchers of 151 runs 88 and 86: trees, they had
+  `hello-mvcfn-spring` 1,116 B larger. A dispatch over 220 classes takes the same time either way
+  (wasmtime, `equals` and `hashCode`, 180-400 ns a call).
   Spring Boot's Worker (raw / gzip -9): 4,488,665 / 2,169,779 -> 4,417,104 / 2,147,333, six
   functions' searches: `%string` 46,823 -> 19,394 B, `%equals` 40,822 -> 18,105, `%hash`
   36,326 -> 14,020, `Retention.value()` and `Target.value()` 5,227 -> 1,256 and 5,094 ->
@@ -3434,10 +3463,10 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   has optimized them: 6.9-7.0 ms where 6.7-6.9 (the least of 300 rounds, three series in
   turn, the LZ4-packed modules of the day before). Pinned by
   `WasmLispCompilerIntegrationTest#compileAndRunInstancePrimitives` (201 runs as one search
-  against 101 and 100 as two, at the default and the size level).
+  against eight of 26 or fewer, at the default and the size level, and runs of three).
   - **Numbers one after another whose clauses follow each other are one run at every level** (2026-12-31,
-    `Clauses.following`): its leaf subtracts a constant. A record's address has its bytes between it and the next, so
-    this is a bare structure's alone.
+    `Clauses.following`): its leaf subtracts a constant, a table marks its clause (`FOLLOWING`). A record's address has
+    its bytes between it and the next, so this is a bare structure's alone.
   - **In a test position no tree** (2026-12-31, the size levels; `WasmInstanceCompiler.emitInRuns`): a run is a call of
     `_obj_in`, 10 B where it was 14 and 18 a tree, and several runs of numbers one call of `_obj_among(x, table)`, 9 B:
     from the last number down how many are in no run and how many are in one, in turn, a byte each, none of the other
@@ -7237,13 +7266,8 @@ followed alike. The first parameter or field found so lowers the program again.
   | `rest-controller` | 1,160,497 / 722,201 | 1,145,784 / 711,342 |
   | the Boot Worker | 2,555,741 / 1,623,227 | 2,556,563 / 1,623,588 |
 
-- **The Boot Worker grows by where its classes are numbered, not by what it holds; accepted for what the
-  others lose.** The lowered program has the same 90,493 forms, 16,800 characters fewer, and those that
-  grew are the tables read by a class's number; six of 5,482 classes are first met elsewhere
-  (`PatternSyntaxException`, three of `Conversions`, `TemporalQueries.Question`, `ZoneChanges.Region`).
-  By elimination, not shown (measured where it was +345 B): with four of the six back in their places
-  +926 B, with the 35 `"..".formatted(..)` it compares by reference left to the walk +463 B. The cure is
-  an order of the classes that does not follow the lowering.
+  The Boot Worker holds less and grew by where its classes were numbered then ("The structures' order is the
+  program's, not the lowering's").
 - **What grows is what was refused or wrong**: a host's call of an exported method that hands on its
   control (trapped: 36,904 -> 68,945; one of an exported interface 16,216 -> 30,542), a lookup by
   constants of `String.format` (99,309 -> 114,763).
@@ -7252,7 +7276,43 @@ followed alike. The first parameter or field found so lowers the program again.
   2.73 -> 2.02 s; held by a field (300,000) 2.03 -> 0.71 s and 2.76 -> 1.69 s; `"..".formatted(..)` where
   strings are compared by reference (300,000) 2.17 -> 0.15 s and 3.00 -> 0.93 s. What checks nothing reads
   the control once, and pieces do not read it.
+- **A method that hands a format its control and its arguments is called in copies told them**
+  (`JavaClasses.handing`, `JavaLowering.callee`, `Method.Told`): one for each constant text and erased types of
+  the elements, which it takes one by one, so its formats are pieces and the program holds no walk.
+  `callee` answers the method itself for what cannot be told: a text only the run knows, an array given as it is,
+  a receiver with another body, recursion, a constructor. The walk being there for any reason
+  (`JavaClasses.walks`), no copy is called, each being larger than a call: one call that cannot be told has every
+  call take the method.
+  - **An array the body can change holds what no call says**: `leaves` takes a body for one that only reads it
+    where each form around the array is a length, an element, a test for `null`, a local of the same kind, a format
+    or such a method; of any other -- a store, `put(args)`, `Arrays.fill`, a class capturing it -- every kind of
+    argument is noted. Forgetting one refuses a `double` a JDK formats, in a program formatting no other.
+  - **The text told is no constant of the language's** (`Local.told`): `while (control == "%d")` over a constant
+    would be a loop without an end, the statement behind it unreachable. A text joined to it is told on, but in a
+    program that compares strings by reference, where a JDK joins a new one. A `null` is told only where it is
+    written: `flag() ? null : null` is evaluated.
+  - **A method a host calls hands on what no call says** (`startedByHost`: exported, a component's, the launched
+    `main`), as one of a program Common Lisp loads or of a session does.
+  - A copy's function is the method's and `%n`, which `UncaughtReport.functionName` reads as the method's; the
+    body is lowered once more, so a class in it reads the text from a variable.
+  - Bounds: 3,000 conses of all copies (`COPIED`; at most 2.4 B each at the default level, a walk 12 KB and
+    more), four copies calling one another (`DEPTH`, a pass each).
+  - Raw / gzip -9 at `size`, before and after:
+
+    | A program with | before | after |
+    |---|---|---|
+    | two calls of `log(String control, Object... args)` | 21,207 / 11,922 | 4,603 / 2,640 |
+    | the same printing `control + "%n"` | 21,248 / 12,013 | 4,658 / 2,681 |
+    | an instance method of a class nothing extends | 21,370 / 12,072 | 4,870 / 2,797 |
+    | `info` and `warn` handing on to `log(String level, String control, Object... args)` | 21,233 / 11,990 | 4,711 / 2,711 |
+    | `check(boolean ok, String control, Object... args)` that throws | 28,028 / 15,936 | 12,821 / 7,060 |
+    | an exception's constructor, whose walk holds what its calls give | 26,127 / 14,727 | 17,291 / 10,583 |
+
+    CPU at the default level, start-up included, the least of five alternating runs on a loaded machine, wasm and
+    the JVM: 400,000 formats of an `int` and a `String`, half of them through a second such method, 1.70 -> 0.26 s
+    and 2.77 -> 0.90; 100,000 of `"%.2f of %d"` 0.46 -> 0.08 and 1.79 -> 0.76.
 - Pins: java-spec `a-control-handed-on-is-what-its-calls-give-it`,
+  `a-method-handing-on-a-control-is-told-it-by-its-calls`,
   `common-lisp-and-java-call-each-other` (`Label`), `a-class-is-a-value` (the lookup);
   `JavaReactorTest` (`shown`, `plain`); `JavaWitImportTest` (`drawn`);
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches`.
@@ -11063,10 +11123,8 @@ object.**
   functions for 3,794 on hello-mvcfn with Spring (430,813 -> 978,726 B; pinned by
   `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`). Of an object nothing is known of it answers every
   place, not those of the instances alone: up to 128 class objects are kept apart, each walked for by every method of
-  a class. **Its order has holes in a large program** (2026-12-31, found, not built): an abstract class, or one a test
-  or a slot alone names, has a constructor nobody calls, so a number and no place. spring-di's
-  126 of 1,409 make 1,395 runs of `%structure-place`, 6,977 B of the memory and 3,967 of the pack; without those
-  constructors the module is 4,082 B less (913,725 / 546,755 -> 909,643 / 542,696), JMustache's `Shelf` 621, the shop 60 more.
+  a class. Its order has no holes: a class nobody makes has no constructor, so no number
+  ([instance-syntax.md](instance-syntax.md)).
   Exact by construction: a structure is named by its class, a lambda's (`$$Lambda`) and
   the run time's are no key. Measured (Preview 1 / component / JVM classes, B): spring-di
   -58,469 / -58,410 / -29,864, the shiori -22,640 / -22,616 / -22,814, mvcfn -5,850,

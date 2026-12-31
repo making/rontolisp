@@ -27,7 +27,9 @@ literal is one object"), `_vec_of` / `_vec_put`, what a `vector` call compiles t
 ([array-literals.md](array-literals.md), "A `vector` call"), `_charvec_of`, `_vec_of` over
 characters, `_arr_of`, the maker of every other general array
 ([adjustable-arrays.md](adjustable-arrays.md), "What an element access costs"), `_list_to_vec`, the vector of a list
-([seq-conversion-runtime.md](seq-conversion-runtime.md), "The vector's fill on wasm"), and
+([seq-conversion-runtime.md](seq-conversion-runtime.md), "The vector's fill on wasm"),
+`_str_position`, what a `position` or `find` of a character asks
+([position-runtime.md](position-runtime.md), "A character in a string"), and
 `_rev_chars_to_string`, what every string built of a list of characters is made by
 ([map-family.md](map-family.md)).
 

@@ -9194,11 +9194,13 @@ class WasmLispCompilerIntegrationTest {
 	// a fresh string per index (_charvec_to_str), which made a scan O(n^2). The cost half
 	// is 655,360 stores into a 65,536-character buffer, as many reads of it and as many
 	// of a string in string form, each made where the character stands, then ten rounds
-	// each of an aref loop, a count and a position over that string: 378 M fuel measured
-	// 2026-12-31 against a budget of 450 M, 564 M where an aref goes through the checks
-	// and the dispatch of a site and count lists the string by one such read an element,
-	// 196 M more where a char or a store calls for its checks (.kb/string-index-cost.md,
-	// "In place"), and rendering per index is 65,536^2 element copies.
+	// each of an aref loop, a count and a position over that string: 308 M fuel measured
+	// 2026-12-31 against a budget of 340 M, 371 M where position reads an element at a
+	// time and not the string's bytes (.kb/position-runtime.md), 193 M more where an aref
+	// goes through the checks and the dispatch of a site and count lists the string by
+	// one such read an element, 196 M more where a char or a store calls for its checks
+	// (.kb/string-index-cost.md, "In place"), and rendering per index is 65,536^2 element
+	// copies.
 	@Test
 	void aCharacterVectorIndexAgreesAcrossTheFourSpellings() throws Exception {
 		assertThat(compileAndRun("""
@@ -9235,7 +9237,7 @@ class WasmLispCompilerIntegrationTest {
 				    (dotimes (round 10)
 				      (setq sum (+ sum (cv-aref-sum text) (count #\\b text) (or (position #\\a text) 1))))
 				    (print sum)))
-				""", 450_000_000L))
+				""", 340_000_000L))
 			.isEqualTo("%d\n%d\n%d\n%d".formatted(65536 * 97, 655360 * 98, 655360 * 98, 655360 * 197 + 10));
 	}
 
@@ -20254,14 +20256,17 @@ class WasmLispCompilerIntegrationTest {
 				(vector-push #\\z *s*)
 				(print (list (elt *s* 1) (coerce *s* 'list)))
 				""")).isEqualTo("(#\\y (#\\x #\\y #\\z))");
-		// Every representation of a vector as a list, and its element 1 by aref: a
-		// character of one to four bytes in a literal, a string in string form, one
-		// written since and a view; a general vector, short of its end by a fill
-		// pointer, adjustable and a view; and the packed ones.
+		// Every representation of a vector as a list, its element 1 by aref, and where
+		// that is found: a character of one to four bytes in a literal, a string in
+		// string form, one written since and a view; a general vector, short of its end
+		// by a fill pointer, adjustable and a view; and the packed ones.
 		assertThat(compileAndRun("""
 				(defun shown (x) (if (characterp x) (char-code x) x))
 				(defun each (v)
-				  (format t "~S ~S ~S~%" (mapcar #'shown (coerce v 'list)) (shown (aref v 1)) (count (aref v 1) v)))
+				  (let ((x (aref v 1)))
+				    (format t "~S ~S ~S ~S~%" (mapcar #'shown (coerce v 'list)) (shown x) (count x v)
+				            (list (position x v) (position x v :start 1 :from-end t) (position x v :end 1)
+				                  (shown (find x v :start 1 :end 2))))))
 				(let* ((text (concatenate 'string "aé" "あ😀b")) (written (copy-seq text)))
 				  (setf (char written 0) #\\😀)
 				  (each "aé")
@@ -20282,22 +20287,35 @@ class WasmLispCompilerIntegrationTest {
 				(each (make-array 2 :displaced-index-offset 1 :element-type '(unsigned-byte 32) :displaced-to
 				                    (make-array 3 :element-type '(unsigned-byte 32) :initial-element 4294967295)))
 				""")).isEqualTo("""
-				(97 233) 233 1
-				(120 12354 128512 233) 12354 1
-				(97 233 12354 128512 98) 233 1
-				(128512 233 12354 128512 98) 233 1
-				(12354 128512 98) 128512 1
-				(1 NIL 3) NIL 1
-				(1 2) 2 1
-				(1 2) 2 1
-				(2 3) 3 1
-				(1 255) 255 1
-				(1 65535) 65535 1
-				(1 4294967295) 4294967295 1
-				(1.5 2.5) 2.5 1
-				(1.5 2.5) 2.5 1
-				(1 0 1) 0 1
-				(4294967295 4294967295) 4294967295 2""");
+				(97 233) 233 1 (1 1 NIL 233)
+				(120 12354 128512 233) 12354 1 (1 1 NIL 12354)
+				(97 233 12354 128512 98) 233 1 (1 1 NIL 233)
+				(128512 233 12354 128512 98) 233 1 (1 1 NIL 233)
+				(12354 128512 98) 128512 1 (1 1 NIL 128512)
+				(1 NIL 3) NIL 1 (1 1 NIL NIL)
+				(1 2) 2 1 (1 1 NIL 2)
+				(1 2) 2 1 (1 1 NIL 2)
+				(2 3) 3 1 (1 1 NIL 3)
+				(1 255) 255 1 (1 1 NIL 255)
+				(1 65535) 65535 1 (1 1 NIL 65535)
+				(1 4294967295) 4294967295 1 (1 1 NIL 4294967295)
+				(1.5 2.5) 2.5 1 (1 1 NIL 2.5)
+				(1.5 2.5) 2.5 1 (1 1 NIL 2.5)
+				(1 0 1) 0 1 (1 1 NIL 0)
+				(4294967295 4294967295) 4294967295 2 (0 1 0 4294967295)""");
+		// A program's only scan is compiled where it stands.
+		assertThat(compileAndRun("""
+				(defun at (x s i j end) (position x s :start i :end j :from-end end))
+				(let ((s (concatenate 'string "aé\\"" "あ😀é")))
+				  (print (list (at #\\é s 0 nil nil) (at #\\é s 0 nil t) (at #\\é s 2 5 t) (at #\\😀 s 4 5 nil)
+				               (at #\\" s 2 nil t) (at #\\" "" 0 0 nil) (at #\\© s 0 6 nil) (at 97 s 0 nil nil)
+				               (at #\\é (list #\\a #\\é) 1 nil nil) (at #\\é (vector #\\é 1 #\\é) 0 nil t)))
+				  (print (mapcar (lambda (s j) (handler-case (at #\\a s 1 j nil) (type-error (e) (princ-to-string e))))
+				                 (list s s 'a) '(7 0 nil))))
+				""")).isEqualTo(
+				"""
+						(1 5 NIL 4 2 NIL NIL NIL 1 2)
+						("SUBSEQ: invalid bounds 1, 7 for string of length 6" "SUBSEQ: invalid bounds 1, 0 for string of length 6" "POSITION: The value A is not of type SEQUENCE")""");
 	}
 
 	@Test
@@ -21331,24 +21349,29 @@ class WasmLispCompilerIntegrationTest {
 				(print (eq (%obj-tag p) (%obj-tag (%obj-new '|%struct-POINT| 1 2))))
 				""")).isEqualTo("10\n99\n99\nT\nT\nNIL\n|%struct-POINT|\n(T NIL NIL NIL)\nT");
 		// %obj-which over 200 structures, a clause each but the last: one search of 201
-		// runs of records, and the same clauses as two searches of 101 and 100. At the
+		// runs of records, and the same clauses as eight searches of 26 or fewer. At the
 		// size level the long one is a loop over a table in the data
 		// (WasmInstanceCompiler.emitRunTable: five bytes a run where a split and its
-		// leaf are some sixteen of code) and the two short ones stay trees, so the module
+		// leaf are some sixteen of code) and the short ones stay trees, so the module
 		// of one search is the smaller by more than a kilobyte; at the default level
-		// both are trees. Each answers a structure's clause, and nil for the structure
+		// all are trees. Each answers a structure's clause, and nil for the structure
 		// of no clause and for what is no structure. %obj-is compares with a run of
 		// records once: of three, of one, and of the last two.
 		StringBuilder structures = new StringBuilder();
-		StringBuilder[] clauses = { new StringBuilder(), new StringBuilder(), new StringBuilder() };
+		StringBuilder clauses = new StringBuilder();
+		StringBuilder parts = new StringBuilder("(or");
 		for (int i = 0; i < 200; i++) {
 			structures.append("(defstruct sw").append(i).append(")\n");
 			if (i < 199) {
 				String clause = " '(|%struct-SW" + i + "|)";
-				clauses[0].append(clause);
-				clauses[i < 100 ? 1 : 2].append(clause);
+				clauses.append(clause);
+				parts
+					.append(i % 25 == 0
+							? (i == 0 ? "" : "))) (if w (+ w " + (i - 25) + ") nil))") + " (let ((w (%obj-which o" : "")
+					.append(clause);
 			}
 		}
+		parts.append("))) (if w (+ w 175) nil)))");
 		String asked = "(print (list (sw-which (make-sw0)) (sw-which (make-sw1)) (sw-which (make-sw77))"
 				+ " (sw-which (make-sw100)) (sw-which (make-sw198)) (sw-which (make-sw199)) (sw-which 5)"
 				+ " (sw-which nil) (sw-which \"s\")))\n"
@@ -21356,27 +21379,43 @@ class WasmLispCompilerIntegrationTest {
 				+ " '|%struct-SW4| '|%struct-SW199|) 1 0))\n"
 				+ "(print (mapcar #'sw-is (list (make-sw2) (make-sw3) (make-sw4) (make-sw5) (make-sw6) (make-sw8)"
 				+ " (make-sw9) (make-sw10) (make-sw197) (make-sw198) (make-sw199) 5 nil \"s\")))\n";
-		String one = structures + "(defun sw-which (o) (%obj-which o" + clauses[0] + "))\n" + asked;
-		String two = structures + "(defun sw-which (o) (or (%obj-which o" + clauses[1] + ") (let ((w (%obj-which o"
-				+ clauses[2] + "))) (if w (+ w 100) nil))))\n" + asked;
+		String one = structures + "(defun sw-which (o) (%obj-which o" + clauses + "))\n" + asked;
+		String eight = structures + "(defun sw-which (o) " + parts + ")\n" + asked;
 		String answered = "(0 1 77 100 198 NIL NIL NIL NIL)\n(0 1 1 1 0 0 1 0 0 1 1 0 0 0)";
 		int[] sizes = new int[4];
 		int at = 0;
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
-			for (String program : List.of(one, two)) {
+			for (String program : List.of(one, eight)) {
 				byte[] module = compile(program, level);
 				assertThat(runModule(module, "which-" + at + ".wasm")).as("%s, search %d", level, at % 2 + 1)
 					.isEqualTo(answered);
 				sizes[at++] = module.length;
 			}
 		}
-		assertThat(sizes[3] - sizes[2]).as("two trees against one table").isGreaterThan(1000);
-		assertThat(Math.abs(sizes[1] - sizes[0])).as("two trees against one tree").isLessThan(400);
+		assertThat(sizes[3] - sizes[2]).as("eight trees against one table").isGreaterThan(1000);
+		assertThat(Math.abs(sizes[1] - sizes[0])).as("eight trees against one tree").isLessThan(800);
 		// The same structures bare are numbers one after another: the clause is computed.
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			byte[] module = compile(one.replaceAll("\\(defstruct (sw\\d+)\\)", "(defstruct ($1 (:%bare)))"), level);
 			assertThat(runModule(module, "which-bare.wasm")).as("%s, numbers", level).isEqualTo(answered);
 			assertThat(module.length).isLessThan(sizes[level == OptimizeLevel.SIZE ? 2 : 0] - 1000);
+		}
+		// Numbers whose clauses follow each other three at a time: a table has a run for
+		// the three, whose clause is computed there too.
+		StringBuilder threes = new StringBuilder("(defun sw-which (o) (%obj-which o");
+		StringBuilder each = new StringBuilder("(print (list");
+		StringBuilder expected = new StringBuilder();
+		for (int i = 0; i < 198; i++) {
+			int three = i / 3 ^ 1;
+			threes.append(" '(|%struct-SW").append(three * 3 + i % 3).append("|)");
+			each.append(" (sw-which (make-sw").append(i).append("))");
+			expected.append(i == 0 ? "(" : " ").append(three * 3 + i % 3);
+		}
+		String bare = structures.toString().replaceAll("\\(defstruct (sw\\d+)\\)", "(defstruct ($1 (:%bare)))") + threes
+				+ "))\n" + each + " (sw-which (make-sw198)) (sw-which (make-sw199))))\n";
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(runModule(compile(bare, level), "which-threes.wasm")).as("%s, threes", level)
+				.isEqualTo(expected + " NIL NIL)");
 		}
 		// A test of structures that lie among others, as an interface's classes do, names
 		// a table of their runs at the size level (WasmBulkRuntimeBuilder.OBJ_AMONG): 46

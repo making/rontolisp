@@ -722,6 +722,33 @@ final class JavaClasses {
 	final Map<JavaClass.Method, Map<Integer, Set<JavaEmitter.Naming>>> namingParameters = new IdentityHashMap<>();
 
 	/**
+	 * The methods of the program that hand a format the arguments they are given: a call
+	 * notes what it gives, and one whose control and arguments the lowering can tell
+	 * calls a copy of the method that is told them ({@link #copies}).
+	 */
+	final Map<JavaClass.Method, Handing> handing = new IdentityHashMap<>();
+
+	/**
+	 * What a method hands a format.
+	 *
+	 * @param control the index of the parameter the control is or is joined of, -1 for
+	 * none
+	 * @param arguments the index of the parameter the array of the arguments is
+	 * @param copied whether a copy of the method can be told them
+	 */
+	record Handing(int control, int arguments, boolean copied) {
+	}
+
+	/** The copies of the methods {@link #handing} has, by what each is told. */
+	final Map<JavaClass.Method, Map<List<Object>, JavaClass.Method>> copies = new IdentityHashMap<>();
+
+	/**
+	 * Whether the program holds the walk of a format whatever the copies
+	 * ({@link #copies}): it then calls none, each being larger than a call of the walk.
+	 */
+	boolean walks;
+
+	/**
 	 * The fields of {@code String} whose texts name something, each with what a text
 	 * given it names: every assignment names what it gives.
 	 */

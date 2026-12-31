@@ -182,6 +182,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		@Nullable Object constant;
 
 		/**
+		 * Its value where it is a parameter a copy of the method is told
+		 * ({@link Method.Told}): no constant of the language's, which would make a
+		 * condition over it one.
+		 */
+		@Nullable String told;
+
+		/**
 		 * The texts it can be declared with ({@link JavaLowering#knownTexts}), none where
 		 * it is a {@code String} declared with nothing; {@code null} where it can be
 		 * another.
@@ -2448,10 +2455,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.classes.census != null) {
 			this.classes.census.names(method, censusPlace());
 		}
+		List<Typed> given = arguments != null && arguments.size() == method.parameters.size()
+				&& !this.unit.source().library() ? arguments : null;
+		JavaClasses.Handing handing = this.classes.handing.get(method);
+		if (handing != null) {
+			handed(handing, given);
+		}
 		Map<Integer, Set<JavaEmitter.Naming>> namings = this.classes.namingParameters.get(method);
 		if (namings != null) {
-			List<Typed> given = arguments != null && arguments.size() == method.parameters.size()
-					&& !this.unit.source().library() ? arguments : null;
 			new TreeMap<>(namings).forEach((index, each) -> List.copyOf(each).forEach(naming -> {
 				if (given == null) {
 					namesAny(method.owner, naming);
@@ -3177,14 +3188,13 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * Classes in the order their structures are written where the program searches its
-	 * classes: each before the classes under it, the classes under one, and those under
-	 * none, in the table's order.
+	 * classes ({@link JavaStructureOrder}).
 	 * @param classes the classes, the classes above each among them
 	 * @param under where the classes directly under each are put
 	 */
 	private List<JavaClass> structureOrder(Set<JavaClass> classes, Map<JavaClass, List<JavaClass>> under) {
 		List<JavaClass> roots = new ArrayList<>();
-		for (JavaClass declaration : this.classes.all()) {
+		for (JavaClass declaration : ordered(this.classes.all())) {
 			if (!classes.contains(declaration)) {
 				continue;
 			}
@@ -3201,6 +3211,114 @@ final class JavaLowering implements JavaEmitter.Context {
 			preorder(root, under, order);
 		}
 		return order;
+	}
+
+	/**
+	 * Each class's place in the order of the structures ({@link #structuresPlaced}),
+	 * empty where the program searches none.
+	 */
+	private Map<JavaClass, Integer> structurePlaces = Map.of();
+
+	/** Classes in the order of the structures, those of no structure last. */
+	private List<JavaClass> ordered(Collection<JavaClass> classes) {
+		List<JavaClass> ordered = new ArrayList<>(classes);
+		if (!this.structurePlaces.isEmpty()) {
+			ordered.sort(Comparator.comparingInt(each -> this.structurePlaces.getOrDefault(each, Integer.MAX_VALUE)));
+		}
+		return ordered;
+	}
+
+	/**
+	 * Places the structures where the program searches its classes: by what the tests of
+	 * the interfaces, {@code Object}'s methods and the searched dispatchers answer of
+	 * each, the dispatchers' own arms then in that order too.
+	 */
+	private void structuresPlaced() {
+		this.structurePlaces = Map.of();
+		if (discarded() || !searchesClasses()) {
+			return;
+		}
+		List<JavaClass> structures = this.classes.all()
+			.stream()
+			.filter(declaration -> !declaration.intrinsic && !declaration.isInterface)
+			.toList();
+		JavaStructureOrder order = new JavaStructureOrder();
+		List<JavaClass> tests = new ArrayList<>(this.interfaceTests);
+		tests.sort(Comparator.comparing(each -> each.binaryName));
+		for (JavaClass tested : tests) {
+			Map<JavaClass, Boolean> under = new HashMap<>();
+			order.search(List.of(structures.stream().filter(each -> each.isSubclassOf(tested, under)).toList()));
+		}
+		List<JavaClass> deepestFirst = deepestFirst();
+		for (String signature : List.of("toString()", "equals(Object)", "hashCode()")) {
+			order.search(clauses(deepestFirst.stream().filter(each -> declared(each, signature) != null).toList()));
+		}
+		for (Searched searched : this.searched.values()) {
+			order.search(clauses(searched.armed()));
+		}
+		this.structurePlaces = order.of(structures);
+		this.searched.forEach((name, searched) -> this.dispatchers.put(name, searched.ordered(this)));
+	}
+
+	/** An instance method a class declares with a body, or {@code null}. */
+	private static @Nullable Method declared(JavaClass declaration, String signature) {
+		for (Method method : declaration.methods) {
+			if (!method.isStatic && !method.isAbstract && method.signature().equals(signature)) {
+				return method;
+			}
+		}
+		return null;
+	}
+
+	/** The classes that can have instances, those under others first. */
+	private List<JavaClass> deepestFirst() {
+		return ordered(this.classes.all()).stream()
+			.filter(declaration -> !declaration.intrinsic && !declaration.isInterface && isLive(declaration))
+			.sorted(Comparator.comparingInt(JavaClass::depth).reversed())
+			.toList();
+	}
+
+	/**
+	 * A dispatcher that searches the receiver's class ({@link #structureDispatch}).
+	 *
+	 * @param name its name
+	 * @param parameters its parameters
+	 * @param armed the class each arm tests, deepest first
+	 * @param calls the arms
+	 * @param otherwise what it answers for a value of no class of them
+	 */
+	private record Searched(LispSymbol name, List<LispVal> parameters, List<JavaClass> armed, List<LispVal> calls,
+			LispVal otherwise) {
+
+		LispVal form(JavaLowering lowering) {
+			return list(cl("defun"), this.name, list(this.parameters),
+					structureDispatch(lowering.clauses(this.armed), this.calls, this.otherwise));
+		}
+
+		/** The form with the arms of one depth in the order of the structures. */
+		LispVal ordered(JavaLowering lowering) {
+			Map<JavaClass, LispVal> calls = new LinkedHashMap<>();
+			for (int i = 0; i < this.armed.size(); i++) {
+				calls.putIfAbsent(this.armed.get(i), this.calls.get(i));
+			}
+			List<JavaClass> armed = lowering.ordered(calls.keySet());
+			armed.sort(Comparator.comparingInt(JavaClass::depth).reversed());
+			return new Searched(this.name, this.parameters, armed,
+					armed.stream().map(each -> Objects.requireNonNull(calls.get(each))).toList(), this.otherwise)
+				.form(lowering);
+		}
+
+	}
+
+	/** The dispatchers that search the receiver's class, by their names. */
+	private final Map<String, Searched> searched = new LinkedHashMap<>();
+
+	/** Makes a dispatcher that searches the receiver's class. */
+	private LispVal searching(LispSymbol name, List<LispVal> parameters, List<JavaClass> armed, List<LispVal> calls,
+			LispVal otherwise) {
+		Searched made = new Searched(name, List.copyOf(parameters), List.copyOf(armed), List.copyOf(calls), otherwise);
+		this.searched.put(name.name(), made);
+		return made.form(this);
 	}
 
 	/** A class, then the classes under it, each before the classes under it. */
@@ -3900,6 +4018,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private List<Local> bindParameters(Method method) {
+		if (method.told != null) {
+			return bindTold(method, method.told);
+		}
 		List<Local> locals = new ArrayList<>();
 		JavaSyntax.Method written = method.declaration;
 		for (int i = 0; i < method.parameters.size(); i++) {
@@ -4080,9 +4201,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaSyntax.Method written = Objects.requireNonNull(method.declaration);
 		// with <>, every method an anonymous class declares that is not private
 		// overrides one
-		if ((written.modifiers().contains("@Override")
-				|| (!method.isPrivate && this.inferredLowerings.containsKey(method.owner))) && !isPartial(method.owner)
-				&& !overrides(method)) {
+		Method.Told told = method.told;
+		if (told == null
+				&& (written.modifiers().contains("@Override")
+						|| (!method.isPrivate && this.inferredLowerings.containsKey(method.owner)))
+				&& !isPartial(method.owner) && !overrides(method)) {
 			throw error(written.pos(), "method does not override or implement a method from a supertype");
 		}
 		this.staticContext = method.isStatic;
@@ -4095,7 +4218,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Effects saved = this.effects;
 		this.effects = new Effects();
 		this.methodEffects.put(method, this.effects);
-		JavaComparisons.Body compared = this.comparisons.entered(method);
+		JavaComparisons.Body compared = this.comparisons.entered(told != null ? told.of() : method);
 		this.scopes.push(new Scope(null));
 		List<LispVal> parameters = new ArrayList<>();
 		if (!method.isStatic) {
@@ -4106,11 +4229,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		Values savedValues = this.values;
 		this.values = new Values();
 		LispVal body = framed(() -> functionBody(Objects.requireNonNull(written.body())));
+		if (told != null) {
+			body = toldBody(told, body);
+		}
+		else {
+			handsOnUnchanged(method, bound, body);
+		}
 		this.comparisons.left(compared);
 		LispSymbol name = JavaNames.function(method);
 		// the check of an assertion that may be a soft one: its body is a function of its
 		// own, called by what hands a failure of it to the assertion's collector
-		LispSymbol thrown = isCheck(method, written) ? new LispSymbol(name.name() + "%thrown") : null;
+		LispSymbol thrown = told == null && isCheck(method, written) ? new LispSymbol(name.name() + "%thrown") : null;
 		LispVal check = thrown == null ? null : softCheck(method, written, form(thrown, parameters));
 		JavaMocks.Bound mocked = method.isStatic && this.classes.mocks.statics.contains(method.owner)
 				? this.classes.mocks.statics(method.owner, this.types, this::reflectedBy) : null;
@@ -4145,6 +4274,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		this.functions
 			.add(form(cl("defun"), prepend(name, prepend(list(parameters), declaring(bound, List.of(body))))));
+		if (told == null) {
+			copies(method);
+		}
 	}
 
 	private static final String ABSTRACT_ASSERT = "org.assertj.core.api.AbstractAssert";
@@ -4456,6 +4588,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.currentConstructor = savedConstructor;
 		}
 		this.comparisons.left(compared);
+		handsOnUnchanged(constructor, bound, body);
 		this.targets.addAll(savedTargets);
 		this.frames.pop();
 		this.scopes.pop();
@@ -5047,11 +5180,8 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private List<LispVal> generatedFunctions() {
 		List<LispVal> forms = new ArrayList<>();
-		List<JavaClass> deepestFirst = this.classes.all()
-			.stream()
-			.filter(declaration -> !declaration.intrinsic && !declaration.isInterface && isLive(declaration))
-			.sorted(Comparator.comparingInt(JavaClass::depth).reversed())
-			.toList();
+		structuresPlaced();
+		List<JavaClass> deepestFirst = deepestFirst();
 		// ahead of the tests it may ask for: a reference field's type
 		for (LispSymbol name : List.of(FIELD_GET, FIELD_SET, FIELD_SWAP)) {
 			if (this.generated.contains(name)) {
@@ -5223,15 +5353,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> calls = new ArrayList<>();
 		List<Method> methods = new ArrayList<>();
 		for (JavaClass declaration : deepestFirst) {
-			for (Method method : declaration.methods) {
-				if (!method.isStatic && !method.isAbstract && method.signature().equals(signature)) {
-					reach(method);
-					LispVal call = form(JavaNames.function(method), all);
-					arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), call));
-					declaring.add(declaration);
-					calls.add(call);
-					methods.add(method);
-				}
+			Method method = declared(declaration, signature);
+			if (method != null) {
+				reach(method);
+				LispVal call = form(JavaNames.function(method), all);
+				arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), call));
+				declaring.add(declaration);
+				calls.add(call);
+				methods.add(method);
 			}
 		}
 		if (!discarded() && searchesClasses() && declaring.size() >= DISPATCH_SEARCH) {
@@ -7599,8 +7728,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			arms.remove(arms.size() - 1);
 		}
 		arms.add(list(T, otherwise));
-		return list(cl("defun"), name, list(RECEIVER), searchesClasses() && calls.size() >= DISPATCH_SEARCH
-				? structureDispatch(clauses(armed), calls, otherwise) : list(arms));
+		return searchesClasses() && calls.size() >= DISPATCH_SEARCH
+				? searching(name, List.of(RECEIVER), armed, calls, otherwise)
+				: list(cl("defun"), name, list(RECEIVER), list(arms));
 	}
 
 	/**
@@ -8000,7 +8130,359 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public void formatsArguments(Typed arguments, boolean computed) {
+	public void walksFormat(Typed control, Typed arguments) {
+		names(control, JavaIntrinsics.FORMAT_NAMING);
+		if (!handsOn(control, arguments)) {
+			formatsArguments(arguments, knownTexts(control) == null);
+			walks();
+		}
+	}
+
+	/** Notes that the program holds the walk of a format. */
+	private void walks() {
+		if (!this.classes.walks) {
+			this.classes.walks = true;
+			if (!this.classes.copies.isEmpty()) {
+				this.classes.changed();
+			}
+		}
+	}
+
+	/**
+	 * Whether the arguments of a format are the array the method being lowered is given
+	 * ({@link JavaClasses#handing}): what they are is what each call of it gives.
+	 */
+	private boolean handsOn(@Nullable Typed control, Typed arguments) {
+		Local given = arguments.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
+		Method method = given == null ? null : given.parameterOf;
+		if (given == null || method == null || this.unit.source().library() || this.classes.session || this.loaded
+				|| startedByHost(method) || this.classes.assignedVariables.contains(given.key)) {
+			return false;
+		}
+		int at = control == null ? -1 : handedIn(control, method);
+		JavaClasses.Handing known = this.classes.handing.get(method);
+		if (known == null) {
+			this.classes.handing.put(method, new JavaClasses.Handing(at, given.parameterIndex, !method.isConstructor()
+					&& !isPartial(method.owner) && method.typeParameters.isEmpty() && method.told == null));
+			this.classes.changed();
+			return true;
+		}
+		if (known.control() != at) {
+			copiesNone(method);
+		}
+		return known.arguments() == given.parameterIndex;
+	}
+
+	/** Whether a host calls a method, giving it what no call of the program tells. */
+	private boolean startedByHost(Method method) {
+		return this.classes.reactor.exports(method) || this.classes.exports.exports(method)
+				|| (method.name.equals("main") && method.equals(mainOf(launched())));
+	}
+
+	/**
+	 * Notes any argument for a method that hands a format an array its body can have
+	 * changed: what the array holds there need not be what the call gave it.
+	 */
+	private void handsOnUnchanged(Method method, List<Local> parameters, LispVal body) {
+		JavaClasses.Handing handing = this.classes.handing.get(method);
+		if (handing != null && !leaves(body, parameters.get(handing.arguments()).symbol())) {
+			copiesNone(method);
+			handed(handing, null);
+		}
+	}
+
+	/**
+	 * Whether a form does nothing with an array that could change its elements: it reads
+	 * the length or an element, tests the array for {@code null}, holds it in a variable
+	 * it does no more with, or hands it on to a format or to a method that does no more
+	 * ({@link #handsOnUnchanged}). A form of any other kind could keep it or pass it on.
+	 */
+	private boolean leaves(LispVal form, LispVal array) {
+		LispVal head = form instanceof LispCons cons ? cons.car() : NIL;
+		LispVal rest = form;
+		for (int i = 0; rest instanceof LispCons cons; rest = cons.cdr(), i++) {
+			LispVal part = cons.car();
+			if (isValueOf(part, array) ? !isRead(head, i) : !leaves(part, array)) {
+				return false;
+			}
+			if (i == 1 && head.equals(cl("setf")) && part instanceof LispCons place
+					&& place.cdr() instanceof LispCons of && isValueOf(of.car(), array)) {
+				return false;
+			}
+			if (i == 1 && head.equals(cl("let")) && !holds(part, cons.cdr(), array)) {
+				return false;
+			}
+		}
+		return !rest.equals(array);
+	}
+
+	/** Whether the variables a {@code let} binds to an array are only read. */
+	private boolean holds(LispVal bindings, LispVal body, LispVal array) {
+		for (LispVal rest = bindings; rest instanceof LispCons cons; rest = cons.cdr()) {
+			if (cons.car() instanceof LispCons binding && binding.cdr() instanceof LispCons value
+					&& isValueOf(value.car(), array) && !leaves(body, binding.car())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Whether a form is a variable's value, through a test for {@code null} or a type.
+	 */
+	private boolean isValueOf(LispVal form, LispVal variable) {
+		LispVal value = this.standsFor.get(form);
+		if (value == null && form instanceof LispCons cons && cons.car().equals(cl("the"))
+				&& cons.cdr() instanceof LispCons type && type.cdr() instanceof LispCons typed) {
+			value = typed.car();
+		}
+		return value == null ? form.equals(variable) : isValueOf(value, variable);
+	}
+
+	/** Whether a call of a function only reads the array it takes at an index. */
+	private boolean isRead(LispVal function, int index) {
+		if (!(function instanceof LispSymbol symbol)) {
+			return false;
+		}
+		return (index == 1 && ARRAY_READS.contains(symbol)) || symbol.name().startsWith(FORMAT_WALKS)
+				|| this.classes.handing.entrySet()
+					.stream()
+					.anyMatch(each -> index == each.getValue().arguments() + (each.getKey().isStatic ? 1 : 2)
+							&& JavaNames.function(each.getKey()).equals(symbol));
+	}
+
+	private static final Set<LispSymbol> ARRAY_READS = Set.of(cl("length"), cl("aref"), cl("null"), cl("not"));
+
+	private static final String FORMAT_WALKS = JavaForms.runtime("format").name();
+
+	/** Makes no copy of a method that hands on its arguments. */
+	private void copiesNone(Method method) {
+		JavaClasses.Handing known = Objects.requireNonNull(this.classes.handing.get(method));
+		if (known.copied()) {
+			this.classes.handing.put(method, new JavaClasses.Handing(known.control(), known.arguments(), false));
+			this.classes.changed();
+		}
+	}
+
+	/**
+	 * The index of the parameter of a method a control is or is joined of, or -1.
+	 */
+	private int handedIn(Typed control, Method method) {
+		LispVal form = control.form();
+		for (LispVal value = form; value != null; value = this.standsFor.get(value)) {
+			form = value;
+		}
+		for (Typed operand : this.concatenated.getOrDefault(form, List.of())) {
+			int at = handedIn(operand, method);
+			if (at >= 0) {
+				return at;
+			}
+		}
+		Local local = form instanceof LispSymbol symbol ? localOf(symbol) : null;
+		return local != null && local.parameterOf == method && !this.classes.assignedVariables.contains(local.key)
+				? local.parameterIndex : -1;
+	}
+
+	/** Notes the arguments a call gives a method that hands them to a format. */
+	private void handed(JavaClasses.Handing handing, @Nullable List<Typed> given) {
+		if (given == null || this.unit.source().library()) {
+			if (this.classes.formatted.addAll(List.of(JavaEmitter.Formatted.values()))) {
+				this.classes.changed();
+			}
+			walks();
+			return;
+		}
+		Typed arguments = given.get(handing.arguments());
+		if (!handsOn(handing.control() < 0 ? null : given.get(handing.control()), arguments)) {
+			formatsArguments(arguments, false);
+			walks();
+		}
+	}
+
+	/**
+	 * The most conses of a program's copies together: at up to 2.4 bytes each at the
+	 * default level, where the walk they spare a program is 12 KB and more.
+	 */
+	private static final int COPIED = 3000;
+
+	/** The most copies that call one another: each takes a pass more to be found. */
+	private static final int DEPTH = 4;
+
+	/** The conses of the copies lowered in this pass. */
+	private int copied;
+
+	/**
+	 * What a call of a method goes to: the method, or the copy of one that hands a format
+	 * its arguments that is told the text its control is and the types of its arguments,
+	 * in a program that would hold the walk of a format for such calls alone.
+	 * @param in the class the method is called in
+	 */
+	private Method callee(Method method, List<Typed> arguments, JavaClass in) {
+		JavaClasses.Handing handing = this.classes.handing.get(method);
+		if (handing == null || !handing.copied() || this.classes.walks || this.classes.mocks.any()
+				|| this.classes.softProxies || arguments.size() != method.parameters.size()) {
+			return method;
+		}
+		if (!method.isStatic && !method.isPrivate) {
+			List<Body> bodies = in.isInterface ? List.of() : bodies(in, method);
+			if (bodies.size() != 1 || bodies.get(0).method() != method) {
+				return method;
+			}
+		}
+		String text = null;
+		if (handing.control() >= 0) {
+			Typed control = arguments.get(handing.control());
+			text = control.constant() instanceof String constant ? constant : literalText(control.form());
+			if (text == null) {
+				return method;
+			}
+		}
+		List<Typed> elements = this.spread.get(arguments.get(handing.arguments()).form());
+		if (elements == null) {
+			return method;
+		}
+		// a null is told, not given, where it is written: evaluating it does nothing
+		List<JavaType> types = elements.stream()
+			.map(element -> element.type() != JavaType.Null.NULL ? this.types.erased(element.type())
+					: element.form().equals(NIL) ? element.type() : this.objectType)
+			.toList();
+		Map<List<Object>, Method> copies = this.classes.copies.computeIfAbsent(method, key -> new LinkedHashMap<>());
+		List<Object> told = Arrays.asList(text, types);
+		Method known = copies.get(told);
+		if (known != null) {
+			return known;
+		}
+		Method.Told around = this.currentMethod == null ? null : this.currentMethod.told;
+		int depth = around == null ? 1 : around.depth() + 1;
+		if (depth > DEPTH || (around != null && around.of() == method)) {
+			return method;
+		}
+		List<JavaType> parameters = new ArrayList<>();
+		for (int i = 0; i < method.parameters.size(); i++) {
+			if (i == handing.arguments()) {
+				types.stream().filter(type -> type != JavaType.Null.NULL).forEach(parameters::add);
+			}
+			else if (i != handing.control()) {
+				parameters.add(method.parameters.get(i));
+			}
+		}
+		Method made = new Method(method.owner, method.name, List.copyOf(parameters), method.returnType, method.isStatic,
+				false, method.declaration, null, method.raw);
+		// the one body a call of it runs is known, as a private method's is
+		made.isPrivate = true;
+		made.thrown = method.thrown;
+		made.told = new Method.Told(method, copies.size() + 1, handing.control(), text, handing.arguments(), types,
+				depth);
+		copies.put(told, made);
+		this.classes.changed();
+		return made;
+	}
+
+	/**
+	 * What a call gives a copy: the elements of the array apart, the control left out.
+	 */
+	private List<Typed> toldApart(Method.Told told, List<Typed> arguments) {
+		List<Typed> given = new ArrayList<>();
+		for (int i = 0; i < arguments.size(); i++) {
+			if (i == told.arguments()) {
+				List<Typed> elements = Objects.requireNonNull(this.spread.get(arguments.get(i).form()));
+				for (int j = 0; j < elements.size(); j++) {
+					if (told.types().get(j) != JavaType.Null.NULL) {
+						given.add(elements.get(j));
+					}
+				}
+			}
+			else if (i != told.control()) {
+				given.add(arguments.get(i));
+			}
+		}
+		return given;
+	}
+
+	/** The parameters of a copy, with what it is told in scope. */
+	private List<Local> bindTold(Method method, Method.Told told) {
+		List<Local> locals = new ArrayList<>();
+		List<Parameter> written = Objects.requireNonNull(method.declaration).parameters();
+		for (int i = 0; i < written.size(); i++) {
+			Parameter parameter = written.get(i);
+			Local local = bind(parameter.name(), told.of().inside(told.of().parameters.get(i)), parameter.pos(),
+					parameter);
+			local.isFinal = parameter.isFinal();
+			if (i == told.control()) {
+				local.told = told.text();
+			}
+			else if (i == told.arguments()) {
+				List<Typed> elements = new ArrayList<>();
+				for (JavaType type : told.types()) {
+					if (type == JavaType.Null.NULL) {
+						elements.add(new Typed(NIL, type));
+						continue;
+					}
+					Local element = bind("%e" + elements.size(), type, 0, new Object());
+					element.parameterOf = method;
+					element.parameterIndex = locals.size();
+					locals.add(element);
+					elements.add(new Typed(element.symbol(), type));
+				}
+				this.spread.put(local.symbol(), List.copyOf(elements));
+				this.nonNull.add(local.symbol());
+			}
+			else {
+				local.parameterOf = method;
+				local.parameterIndex = locals.size();
+				locals.add(local);
+			}
+		}
+		return locals;
+	}
+
+	/**
+	 * A copy's body with the text it is told bound where it is read. One that reads the
+	 * array otherwise than for its elements and its length has no copy.
+	 */
+	private LispVal toldBody(Method.Told told, LispVal body) {
+		List<Parameter> written = Objects.requireNonNull(told.of().declaration).parameters();
+		if (reads(body, written.get(told.arguments()))) {
+			copiesNone(told.of());
+		}
+		return told.text() == null || !reads(body, written.get(told.control())) ? body
+				: list(cl("let"), list(
+						list(JavaNames.symbol(written.get(told.control()).name()), constantString(told.text()).form())),
+						body);
+	}
+
+	private static boolean reads(LispVal body, Parameter parameter) {
+		return LispTrees.anyDatumNode(body, JavaNames.symbol(parameter.name())::equals);
+	}
+
+	/** Lowers the copies of a method, as many as are smaller than the walk. */
+	private void copies(Method method) {
+		for (Method copy : List.copyOf(this.classes.copies.getOrDefault(method, Map.of()).values())) {
+			if (this.classes.walks || !Objects.requireNonNull(this.classes.handing.get(method)).copied()) {
+				return;
+			}
+			method(copy);
+			this.copied += conses(this.functions.get(this.functions.size() - 1));
+			if (this.copied > COPIED) {
+				walks();
+			}
+		}
+	}
+
+	private static int conses(LispVal form) {
+		int count = 0;
+		LispVal rest = form;
+		for (; rest instanceof LispCons cons; rest = cons.cdr()) {
+			count += 1 + conses(cons.car());
+		}
+		return count;
+	}
+
+	/**
+	 * Notes the arguments of a format the run time walks.
+	 * @param computed whether the control is no constant
+	 */
+	private void formatsArguments(Typed arguments, boolean computed) {
 		// the library's own formats pass on the arguments a call of the program's gave
 		boolean library = this.unit.source().library();
 		Set<JavaEmitter.Formatted> kinds = java.util.EnumSet.noneOf(JavaEmitter.Formatted.class);
@@ -8468,11 +8950,23 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * An operand of a concatenation as a part of {@link #joinedTexts}, or {@code null}.
 	 */
 	private @Nullable List<Object> joinedParts(Typed operand) {
-		if (operand.constant() != null) {
-			return List.of(String.valueOf(operand.constant()));
+		String text = toldText(operand);
+		if (text != null) {
+			return List.of(text);
 		}
 		return operand.type() == Primitive.INT || operand.type().isBelowInt() && operand.type() != Primitive.CHAR
 				? List.of(operand) : isString(operand) ? this.joinedTexts.get(operand.form()) : null;
+	}
+
+	/**
+	 * The text of a constant operand of a concatenation or, in a copy of a method, of the
+	 * text it is told; else {@code null}.
+	 */
+	private @Nullable String toldText(Typed operand) {
+		if (operand.constant() != null) {
+			return String.valueOf(operand.constant());
+		}
+		return this.currentMethod != null && this.currentMethod.told != null ? literalText(operand.form()) : null;
 	}
 
 	/** The texts of the fields read of {@link #knownTexts}. */
@@ -9432,7 +9926,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			case null -> throw this.classes.unknown(name, pos, this.unit, scopes());
 			case LocalRef found -> {
 				this.facts.variables.put(written, found.local().key);
-				yield new Typed(found.local().symbol(), found.local().type(), found.local().constant);
+				yield found.local().told != null
+						? new Typed(constantString(found.local().told).form(), found.local().type())
+						: new Typed(found.local().symbol(), found.local().type(), found.local().constant);
 			}
 			case CaptureRef found -> found.read();
 			case FieldRef found -> {
@@ -11114,6 +11610,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				// a field may be given its value ahead of this(..) or super(..)
 				Typed object = assigning && this.early && select.target() instanceof This
 						? new Typed(THIS, this.currentClass.self()) : expression(select.target(), null);
+				List<Typed> elements = object.type() instanceof ArrayType && this.currentMethod != null
+						&& this.currentMethod.told != null && select.name().equals("length")
+								? this.spread.get(object.form()) : null;
+				if (elements != null && object.form() instanceof LispSymbol) {
+					return new Place(Primitive.INT, integer(elements.size()), value -> {
+						throw error(select.pos(), "cannot assign a value to final variable length");
+					}, bindings);
+				}
 				if (object.type() instanceof ArrayType && select.name().equals("length")) {
 					return new Place(Primitive.INT,
 							call("length", JavaForms.vector(object.type(), dereferenced(object.form()))), value -> {
@@ -11386,23 +11890,29 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (left.constant() != null && right.constant() != null) {
 				return constantString(String.valueOf(left.constant()) + right.constant());
 			}
+			String first = toldText(left);
+			String second = toldText(right);
+			if (first != null && second != null && !this.classes.identicalStrings) {
+				return new Typed(constantString(first + second).form(), this.stringType);
+			}
 			LispVal joined = call("%string-concat", stringOf(left, pos), stringOf(right, pos));
 			this.nonNull.add(joined);
 			if (!this.unit.source().library()) {
 				this.concatenated.put(joined, List.of(left, right));
 			}
-			List<Object> first = joinedParts(left);
-			List<Object> last = joinedParts(right);
-			if (first != null && last != null) {
-				List<Object> parts = new ArrayList<>(first);
-				parts.addAll(last);
+			List<Object> before = joinedParts(left);
+			List<Object> behind = joinedParts(right);
+			if (before != null && behind != null) {
+				List<Object> parts = new ArrayList<>(before);
+				parts.addAll(behind);
 				this.joinedTexts.put(joined, parts);
 			}
 			// a constant operand joins the other's prefix or suffix
-			Affixes before = affixes(left);
-			Affixes after = affixes(right);
-			Affixes known = new Affixes(left.constant() != null ? before.prefix() + after.prefix() : before.prefix(),
-					right.constant() != null ? before.suffix() + after.suffix() : after.suffix());
+			Affixes prefixed = affixes(left);
+			Affixes suffixed = affixes(right);
+			Affixes known = new Affixes(
+					left.constant() != null ? prefixed.prefix() + suffixed.prefix() : prefixed.prefix(),
+					right.constant() != null ? prefixed.suffix() + suffixed.suffix() : suffixed.suffix());
 			if (!known.equals(Affixes.NONE)) {
 				this.affixes.put(joined, known);
 			}
@@ -17048,8 +17558,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				throw new IllegalStateException("two classes an object can be of have one class object");
 			}
 		}
-		for (LispVal object : made.values()) {
-			String name = ((LispSymbol) object).name();
+		// the others by their names where the structures are placed, else as they were
+		// made
+		List<String> others = new ArrayList<>(
+				made.values().stream().map(object -> ((LispSymbol) object).name()).toList());
+		if (!this.structurePlaces.isEmpty()) {
+			Collections.sort(others);
+		}
+		for (String name : others) {
 			if (lazy || tested.contains(name)) {
 				places.putIfAbsent(name, (long) places.size() + 1);
 			}
@@ -27576,12 +28092,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		if (control != null) {
-			names(resolved.arguments().get(control), JavaIntrinsics.FORMAT_NAMING);
-			formatsArguments(resolved.arguments().get(control + 1),
-					knownTexts(resolved.arguments().get(control)) == null);
+			walksFormat(resolved.arguments().get(control), resolved.arguments().get(control + 1));
 		}
 		namesMessagePattern(method, resolved.arguments());
-		List<LispVal> arguments = toldCaller(method, resolved.forms());
+		Method callee = callee(method, resolved.arguments(), in);
+		List<Typed> given = callee.told == null ? resolved.arguments() : toldApart(callee.told, resolved.arguments());
+		List<LispVal> arguments = callee.told == null ? toldCaller(method, resolved.forms())
+				: given.stream().map(Typed::form).toList();
 		if (mark != null && !arguments.isEmpty()) {
 			arguments = markedLast(arguments, mark);
 			mark = null;
@@ -27590,12 +28107,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal here = calling == 0 ? NIL : call("setq", MOCK_MARK,
 				integer((long) calling * MARK_LINES + lineOf(this.unit.source(), caret >= 0 ? caret : pos)));
 		if (method.isStatic) {
-			called(method, resolved.arguments());
+			called(callee, given);
 			uses(method.owner);
 			if (calling != 0 && !arguments.isEmpty()) {
 				arguments = markedLast(arguments, here);
 			}
-			form = form(JavaNames.function(method), arguments);
+			form = form(JavaNames.function(callee), arguments);
 			if (calling != 0 && arguments.isEmpty()) {
 				form = call("progn", here, form);
 			}
@@ -27618,8 +28135,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& WALKS.containsKey(method.name)
 							? library(STACK_WALKER, Objects.requireNonNull(WALKS.get(method.name)),
 									callingFrame(object, arguments.get(0), caret >= 0 ? caret : pos))
-							: virtual(in, method, call.target() != null ? object : null, object, arguments, pos,
-									resolved.arguments());
+							: virtual(in, callee, call.target() != null ? object : null, object, arguments, pos, given);
 			if (!isLibrary(this.currentClass)) {
 				if (method.owner.name.equals("java.lang.Thread") && method.name.equals("getStackTrace")
 						&& method.parameters.isEmpty() && (this.classes.softProxies || this.classes.ownAssertj)) {
@@ -27657,7 +28173,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			placed = call("progn", mark, placed);
 		}
 		LispVal answer = through == null ? placed : call("progn", through, placed);
-		answersReference(in, method, answer);
+		answersReference(in, callee, answer);
 		return answered(resolved, answer);
 	}
 
@@ -28219,11 +28735,8 @@ final class JavaLowering implements JavaEmitter.Context {
 											List.copyOf(arguments), false, 0)))));
 			}
 			arms.add(list(T, runtimeCall("no-receiver", RECEIVER)));
-			LispVal dispatch = list(arms);
-			if (searched) {
-				dispatch = structureDispatch(clauses(armed), calls, dispatch);
-			}
-			this.dispatchers.put(name.name(), list(cl("defun"), name, list(parameters), dispatch));
+			this.dispatchers.put(name.name(), searched ? searching(name, parameters, armed, calls, list(arms))
+					: list(cl("defun"), name, list(parameters), list(arms)));
 		}
 		return name;
 	}
@@ -28330,9 +28843,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			LispVal own = emitter.emit(this, new Invocation(new Typed(RECEIVER, through.self()), arguments, false, 0));
 			arms.add(list(T, own));
-			LispVal dispatch = searchesClasses() && bodies.size() >= DISPATCH_SEARCH
-					? structureDispatch(clauses(armed), calls, own) : list(arms);
-			this.dispatchers.put(name.name(), list(cl("defun"), name, list(parameters), dispatch));
+			this.dispatchers.put(name.name(),
+					searchesClasses() && bodies.size() >= DISPATCH_SEARCH
+							? searching(name, parameters, armed, calls, own)
+							: list(cl("defun"), name, list(parameters), list(arms)));
 		}
 		List<LispVal> forms = new ArrayList<>();
 		forms.add(call.self());

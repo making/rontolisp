@@ -387,7 +387,10 @@ characters gives the tokens before another read than a JDK's does.
 **A format refuses what a JDK refuses, a few in other words.** It reads the whole control
 before it writes anything, as a JDK does. The compiler writes a format conversion by
 conversion where its control is a constant, a choice between constants, or constants joined
-to `int`s (`"%" + width + "d"`). Of any other an `IllegalFormatConversionException` names an
+to `int`s (`"%" + width + "d"`), and so where a method hands on the control and the arguments
+it is given (`log(String control, Object... args)`) if every call in the program gives such a
+method a constant and the arguments one by one. Of any other an
+`IllegalFormatConversionException` names an
 object of a class of the program, an array and a lambda as `an object`, where a JDK names the
 class. A print of a format (`printf` and `format` of a `PrintStream` or a `PrintWriter`)
 refused at an argument has written nothing, where a JDK has written the text before that
