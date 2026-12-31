@@ -109,9 +109,12 @@ rontolisp test --assertj-from-source-path --java-source-path src/main/java \
 
 このとき JDK 上の AssertJ と違う点: 例外の `getStackTrace()` はフレームを 1 つ、その例外を
 作ったテスト自身のフレームだけを返すので、メッセージに出るトレース (`hasMessage` が検査する
-例外のもの) にはフレームがありません。AssertJ が実行時に Byte Buddy のプロキシで作る
-ソフトアサーションは、実行した位置で `NoClassDefFoundError` を投げ、コンパイルはその警告を
-出します。
+例外のもの) にはフレームがありません。`Thread.currentThread().getStackTrace()` は
+`Thread.getStackTrace` のフレームを 6 つ返します (AssertJ の検査が読む深さです。
+`SpliteratorAssert` のメッセージは `spliterator characteristics` ではなく `spliterator` と
+書きます)。ソフトアサーションは動きます: プログラムがソフトにするアサーションクラスの下の
+クラスを、プログラムをコンパイルする場所で (AssertJ が実行時に Byte Buddy で作るのと
+同じように) 書くので、それを使うプログラムのコンパイルはさらに遅く大きくなります。
 
 終了ステータスは、全テストが通れば **0**、1 つでも失敗したとき・コンパイルが拒否されたとき・
 テストが 1 つも実行されなかったときは **1**、コマンドラインが誤っていれば **2** です。
@@ -519,7 +522,7 @@ AssertJ の `AssertJMultipleFailuresError` (`MultipleFailuresError` の下位ク
 そのクラスのフィールドを与えます。テストが例外を投げずに終わると、`@AfterEach` の前に、
 集めた失敗をまとめて投げます。
 
-AssertJ との違いは次のとおりです。
+サブセットの AssertJ の一部が答える場合、次の点が AssertJ と違います。
 
 - この行が示すのは、テスト自身のソースツリーのうち最も内側のフレームです。AssertJ は、
   AssertJ と JDK の外にある最初のフレームを示すので、検査をメインコードが呼んだ場合は
@@ -534,6 +537,10 @@ AssertJ との違いは次のとおりです。
   `last`、`element`、`singleElement` は、AssertJ と同じく失敗を集めて `null` を返します。
 - ソフトアサーションの検査は、それを作ったスレッドで行ってください。2 つのスレッドが同時に
   行う検査は区別しません。
+
+プログラム自身の AssertJ を読む場合 (`--assertj-from-source-path`、またはサブセットの一部
+では足りない実行)、ソフトアサーションは AssertJ 自身のもので、失敗も AssertJ のものとして
+読まれます。残る違いは、上のスレッドの制限だけです。
 
 ## ないもの
 

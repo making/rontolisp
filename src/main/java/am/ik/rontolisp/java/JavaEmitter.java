@@ -211,6 +211,12 @@ interface JavaEmitter {
 		boolean testRun();
 
 		/**
+		 * Whether the program makes soft assertions of its own AssertJ, whose throwables
+		 * keep the frames {@code setStackTrace} set.
+		 */
+		boolean softProxies();
+
+		/**
 		 * The functions of the program's assertion classes that are running, in a run of
 		 * tests: the variable holding them, {@code NIL} outside a run.
 		 */

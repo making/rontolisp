@@ -2371,9 +2371,16 @@ class JavaLoweringTest {
 			.filter(entry -> jars.stream().anyMatch(Path.of(entry).getFileName().toString()::startsWith))
 			.collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
 		Path library = Path.of("src/main/resources/am/ik/rontolisp/java/library");
+		// SoftProxies stands for AssertJ's own class of that name and names the classes
+		// of the program's own AssertJ (JavaSoftProxies writes its proxies with them),
+		// which a run reads from the source path: javac alone cannot compile it.
+		Path softProxies = library.resolve("org/assertj/core/api/SoftProxies.java");
 		List<Path> sources;
 		try (java.util.stream.Stream<Path> files = java.nio.file.Files.walk(library)) {
-			sources = files.filter(file -> file.toString().endsWith(".java")).sorted().toList();
+			sources = files.filter(file -> file.toString().endsWith(".java"))
+				.filter(file -> !file.equals(softProxies))
+				.sorted()
+				.toList();
 		}
 		assertThat(sources).hasSizeGreaterThan(130)
 			.allMatch(source -> JavaClasses
