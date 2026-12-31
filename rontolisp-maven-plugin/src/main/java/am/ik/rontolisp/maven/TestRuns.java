@@ -3,6 +3,7 @@ package am.ik.rontolisp.maven;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -18,6 +20,7 @@ import java.util.stream.Stream;
 
 import am.ik.rontolisp.cli.ProgressLines;
 import am.ik.rontolisp.cli.RontoLispCli;
+import com.sun.management.HotSpotDiagnosticMXBean;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -97,6 +100,19 @@ public final class TestRuns {
 
 	/** The name of the class a JVM run compiles to. */
 	private static final String CLASS_NAME = "RontolispTests";
+
+	/**
+	 * What the sources a program is read from hold at most, in bytes of their files and
+	 * jars, for its compile to end before the code of the JIT's top tier has paid for
+	 * being made: JUnit, Mockito and a small library are fewer, Spring is more.
+	 */
+	private static final long FEW_SOURCES = 4_000_000;
+
+	/**
+	 * The jars of AssertJ and of what it needs, which a program reads only where its
+	 * AssertJ is the project's own.
+	 */
+	private static final Pattern ASSERTJ = Pattern.compile("(assertj-core|byte-buddy)-.*");
 
 	private final Path baseDirectory;
 
@@ -225,7 +241,50 @@ public final class TestRuns {
 		for (Path file : files) {
 			command.add(file.toString());
 		}
-		return run(command, this.outputDirectory.resolve("java"), backend, JAVA_PROBLEM, false);
+		return run(command, compileOptions(sourcePath, ownAssertj, System.getenv()),
+				this.outputDirectory.resolve("java"), backend, JAVA_PROBLEM, false);
+	}
+
+	/**
+	 * The options of the JVM that compiles a program: the JIT's first tier alone where
+	 * the sources are few, a quarter less of the time and of the CPU a quarter is left.
+	 * What the environment says of the tiers stands: an option of the command line would
+	 * win over it.
+	 * @param sourcePath the directories and jars the program is read from
+	 * @param ownAssertj whether AssertJ is read from them
+	 * @param environment the environment the JVM is started in
+	 * @return the options
+	 * @throws IOException if a directory cannot be read
+	 */
+	static List<String> compileOptions(List<Path> sourcePath, boolean ownAssertj, Map<String, String> environment)
+			throws IOException {
+		boolean said = Stream.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS")
+			.anyMatch(name -> environment.getOrDefault(name, "").contains("Tiered"));
+		if (said || !isVmOption("TieredStopAtLevel")) {
+			return List.of();
+		}
+		long bytes = 0;
+		for (Path root : sourcePath) {
+			try (Stream<Path> files = Files.exists(root) ? Files.walk(root) : Stream.empty()) {
+				bytes += files.map(Path::toFile)
+					.filter(file -> file.getName().matches(".*\\.(java|jar)"))
+					.filter(file -> ownAssertj || !ASSERTJ.matcher(file.getName()).matches())
+					.mapToLong(File::length)
+					.sum();
+			}
+		}
+		return bytes <= FEW_SOURCES ? List.of("-XX:TieredStopAtLevel=1") : List.of();
+	}
+
+	/** Whether the JVM of this build, which every run is started with, has an option. */
+	private static boolean isVmOption(String name) {
+		HotSpotDiagnosticMXBean vm = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
+		try {
+			return vm != null && vm.getVMOption(name) != null;
+		}
+		catch (IllegalArgumentException ex) {
+			return false;
+		}
 	}
 
 	/**
@@ -249,20 +308,24 @@ public final class TestRuns {
 			command.addAll(List.of("--dist", dist));
 		}
 		String relative = tree.relativize(file).toString().replace(File.separatorChar, '/');
-		return run(command, this.outputDirectory.resolve("lisp").resolve(relative.replaceFirst("\\.lisp$", "")),
-				backend, ROVE_FAILED, true);
+		return run(command, List.of(),
+				this.outputDirectory.resolve("lisp").resolve(relative.replaceFirst("\\.lisp$", "")), backend,
+				ROVE_FAILED, true);
 	}
 
 	/**
 	 * {@code rontolisp test} with the arguments, on a backend: the run itself, or its
-	 * compile into the directory and then the artifact.
+	 * compile into the directory, in a JVM of the options, and then the artifact.
 	 * @return the failure, or {@code null} where the run ended with 0
 	 */
-	private @Nullable String run(List<String> arguments, Path directory, Backend backend, Pattern problem,
-			boolean summary) throws IOException, InterruptedException {
+	private @Nullable String run(List<String> arguments, List<String> compileOptions, Path directory, Backend backend,
+			Pattern problem, boolean summary) throws IOException, InterruptedException {
 		String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-		List<String> command = new ArrayList<>(
-				List.of(java, "-cp", rontolispJar(), RontoLispCli.class.getName(), "test"));
+		List<String> command = new ArrayList<>(List.of(java));
+		if (backend != Backend.INTERPRETER) {
+			command.addAll(compileOptions);
+		}
+		command.addAll(List.of("-cp", rontolispJar(), RontoLispCli.class.getName(), "test"));
 		command.addAll(arguments);
 		@Nullable List<String> artifact = null;
 		Path compiled = null;
