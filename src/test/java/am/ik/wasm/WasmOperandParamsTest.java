@@ -114,13 +114,30 @@ class WasmOperandParamsTest {
 		assertThat(WasmOutliner.savingByFunction(module, f -> true)[1]).isPositive();
 		WasmOperandParams.Merged ahead = WasmOperandParams.mergeAhead(module, -1, new int[0], f -> false);
 		assertThat(ahead.module()).isSameAs(module);
-		// Behind the runs, or of functions none is taken out of, the shared body is
-		// theirs.
+		// Behind the runs, or of functions none is taken out of and called where none
+		// moves,
+		// the shared body is theirs.
 		assertThat(WasmOperandParams.merge(module, -1).funcRemap()).containsExactly(0, -1, -1, 1, 2, 3, 4);
-		WasmOperandParams.Merged whole = WasmOperandParams.mergeAhead(module, -1, new int[0], f -> f <= 2);
+		WasmOperandParams.Merged whole = WasmOperandParams.mergeAhead(module, -1, new int[0], f -> f < 3 || f == 6);
 		assertThat(whole.funcRemap()).containsExactly(0, -1, -1, 1, 2, 3, 4);
-		assertThat(whole.whole().stream()).containsExactly(0, 5);
+		assertThat(whole.whole().stream()).containsExactly(0, 4, 5);
 		assertThat(invoke(this.tempDir, whole.module(), "run")).isIn(null, invoke(this.tempDir, module, "run"));
+
+		// Nor where what the members push is called once: each such callee moves into its
+		// caller behind the merge, but not one a member names.
+		List<byte[]> bodies = new ArrayList<>();
+		Map<String, Integer> exports = new TreeMap<>();
+		for (int f = 0; f < 10; f++) {
+			bodies.add(fiveCalls(10 + 5 * f));
+			exports.put("f" + f, f);
+		}
+		for (int f = 10; f < 60; f++) {
+			bodies.add(add(f));
+		}
+		byte[] once = module(new int[60], bodies, exports, -1);
+		assertThat(WasmInliner.savingByFunction(once, new int[0], f -> false, 1)).containsOnly(0, 8);
+		assertThat(WasmOperandParams.merge(once, -1).module().length).isLessThan(once.length);
+		assertThat(WasmOperandParams.mergeAhead(once, -1, new int[0], f -> false).module()).isSameAs(once);
 	}
 
 	// ((callee(x) + G) + low 32 bits of the number) * 3 + 7, each step in a local.
@@ -183,6 +200,20 @@ class WasmOperandParamsTest {
 			w.write(Instruction.I32_MUL);
 			constant(w, 5);
 			w.write(Instruction.I32_ADD);
+		});
+	}
+
+	// Between its calls of the five functions from `first` too little for the outliner.
+	private static byte[] fiveCalls(int first) {
+		int[] ops = { Instruction.I32_ADD, Instruction.I32_MUL, Instruction.I32_XOR, Instruction.I32_OR,
+				Instruction.I32_SUB };
+		return body(0, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			for (int i = 0; i < 5; i++) {
+				op(w, Instruction.CALL, first + i);
+				op(w, Instruction.GET_LOCAL, 0);
+				w.write(ops[i]);
+			}
 		});
 	}
 

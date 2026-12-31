@@ -1453,6 +1453,7 @@ class JavaWitImportTest {
 				a dot has no area
 				Err[error=BLUE]
 				a green dot called spot of 256
+				1.50|1.500000e+00
 				Summary[count=2, total=4.0, widest=-1, initial=120, mean=2.0]
 				3
 				remembered -5 five
@@ -1477,26 +1478,26 @@ class JavaWitImportTest {
 		write("shapes/Shapes.java", SHAPES);
 		write("shapes/shapes.wit", SHAPES_WIT.replace("summary", "totals"));
 		assertThatThrownBy(() -> read(shapes, true)).hasMessageEndingWith(
-				"Shapes.java:20:27: summarize (summarize of world shapes, shapes.wit:47): its result is totals, which is "
+				"Shapes.java:20:27: summarize (summarize of world shapes, shapes.wit:48): its result is totals, which is "
 						+ "Shapes.Totals in Java, a record the class Shapes declares; it declares none of that name");
 		// what no export carries is refused at its WIT line, and so is every compound
 		// type by the scalar backend, which has no value for one
 		write("shapes/shapes.wit",
 				SHAPES_WIT.replace("export remembered: func() -> string;", "export remembered: func() -> stream<u8>;"));
 		assertThatThrownBy(() -> read(shapes, true)).hasMessageEndingWith(
-				"Shapes.java:9:1: @WitExport: shapes.wit:50: export 'remembered': the WIT type of the result holds a "
+				"Shapes.java:9:1: @WitExport: shapes.wit:51: export 'remembered': the WIT type of the result holds a "
 						+ "stream, which an export does not carry (carried: every primitive type, a handle of a "
 						+ "resource the world exports or the component imports, and a list, an option, a result, a "
 						+ "tuple, a record, a variant, an enum or flags of them)");
 		write("shapes/shapes.wit", SHAPES_WIT.replace("export remembered: func() -> string;",
 				"export remembered: func() -> option<bool>;"));
 		assertThatThrownBy(() -> read(shapes, true)).hasMessageContaining(
-				"remembered (remembered of world shapes, shapes.wit:50): its result is option<bool>, an option of a type "
+				"remembered (remembered of world shapes, shapes.wit:51): its result is option<bool>, an option of a type "
 						+ "one of whose values the boundary cannot tell from none");
 		write("shapes/shapes.wit", SHAPES_WIT);
 		assertThatThrownBy(() -> HostBoundaryRuns.cli("--java-source-path", API, shapes.toString(), "-o",
 				this.dir.resolve("shapes-scalar.wasm").toString(), "--component", "--no-gc"))
-			.hasMessageContaining("shapes.wit:46: export 'flip': the WIT type of p is not one --no-gc can carry");
+			.hasMessageContaining("shapes.wit:47: export 'flip': the WIT type of p is not one --no-gc can carry");
 		// A resource of an exported interface is a static member class of the
 		// interface's class: its constructor the WIT constructor, its instance methods
 		// the methods, its static methods the static functions, close() the destructor,
@@ -1656,6 +1657,7 @@ class JavaWitImportTest {
 				"\"a green dot called spot of 256\"");
 		answers.put("settle(ok(7))", "ok");
 		answers.put("settle(err(\"no\"))", "err");
+		answers.put("drawn(\"%.2f|%1$e\", 1.5)", "\"1.50|1.500000e+00\"");
 		// a u64 in a compound answer is the long's bits
 		answers.put("summarize([1.5, 2.5])",
 				"{count: 2, total: 4, widest: 18446744073709551615, initial: 'x', mean: 2}");
@@ -1963,6 +1965,7 @@ class JavaWitImportTest {
 			  checked: func(s: shape) -> result<f64, color>;
 			  caption: func(t: tagged) -> string;
 			  settle: func(r: result<u32, string>) -> result;
+			  drawn: func(control: string, x: f64) -> string;
 			}
 
 			world shapes {
@@ -2121,6 +2124,11 @@ class JavaWitImportTest {
 			                throw new WitException("unsettled: " + err.error(), null);
 			            }
 			        }
+
+			        // a control only the host has
+			        public static String drawn(String control, double x) {
+			            return String.format(control, x);
+			        }
 			    }
 			}
 			""";
@@ -2150,6 +2158,7 @@ class JavaWitImportTest {
 			        System.out.println(Shapes.Geometry.caption(new Shapes.Geometry.Tagged(new Shapes.Geometry.Shape.Dot(),
 			                Shapes.Geometry.Color.GREEN, Optional.of("spot"), new byte[] { 1, (byte) 255 })));
 			        Shapes.Geometry.settle(new WitResult.Ok<>(7));
+			        System.out.println(Shapes.Geometry.drawn("%.2f|%1$e", 1.5));
 			        System.out.println(Shapes.summarize(List.of(1.5, 2.5)));
 			        System.out.println(Shapes.octets(new byte[] { 1, 2, 3 })[0]);
 			        Shapes.remember(new Shapes.Noted(-5, "five"));

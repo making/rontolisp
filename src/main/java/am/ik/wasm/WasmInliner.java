@@ -248,6 +248,32 @@ public final class WasmInliner {
 				(caller, callee) -> dispatching.get(caller) || whole.test(caller) && !tests.test(callee));
 	}
 
+	/**
+	 * What {@link #inlineLast} would save by moving each function, every move weighed
+	 * alone over the bodies as they are: what a pass in front of it gives away that names
+	 * a function a second time.
+	 * @param module a core WASM module with no table
+	 * @param dispatchers functions that neither move nor take a body
+	 * @param whole functions that take no body
+	 * @param threads the threads the per-function work may use
+	 * @return the bytes, by function; 0 for one that stays
+	 */
+	static int[] savingByFunction(byte[] module, int[] dispatchers, IntPredicate whole, int threads) {
+		int[] saved = new int[WasmSections.functionCount(module)];
+		@Nullable Moves moves = Moves.of(module, dispatchers, null, true);
+		if (moves != null) {
+			WasmParallel.forEach(moves.order().size(), threads, i -> {
+				int callee = moves.order().get(i);
+				int caller = moves.callerOf()[callee];
+				if (!whole.test(caller) && moves.entry(caller).length + moves.entry(callee).length <= MAX_CALLER) {
+					@Nullable Moved moved = moves.moved(callee, false, true);
+					saved[callee] = moved == null ? 0 : moved.saved();
+				}
+			});
+		}
+		return saved;
+	}
+
 	/** Whether a function takes no body of another. */
 	private interface Refusal {
 
@@ -262,174 +288,221 @@ public final class WasmInliner {
 
 	}
 
+	/**
+	 * A caller's code entry with the body of a function at its call.
+	 *
+	 * @param saved the bytes the two entries were more than it
+	 */
+	private record Moved(byte[] entry, int saved) {
+	}
+
+	/**
+	 * A module as the moves read it.
+	 *
+	 * @param entries the code entries of the functions it defines
+	 * @param imported how many it imports
+	 * @param callerOf the function that holds the last call of each
+	 * @param order the functions called once that may move, each behind the ones that
+	 * move into it
+	 */
+	private record Moves(List<Section> sections, TypeSection types, int[] functionTypes, List<byte[]> entries,
+			int imported, int[] callerOf, List<Integer> order) {
+
+		// null where nothing of the module moves. `last`: whether this is the move over
+		// the finished module.
+		static @Nullable Moves of(byte[] module, int[] pinnedFuncIndices, @Nullable Left left, boolean last) {
+			List<Section> sections = WasmSections.parseSections(module);
+			@Nullable Section typeSec = null;
+			@Nullable Section functionSec = null;
+			@Nullable Section codeSec = null;
+			@Nullable Section exportSec = null;
+			@Nullable Section startSec = null;
+			@Nullable Section globalSec = null;
+			for (Section s : sections) {
+				if (s.id() == SEC_TABLE || s.id() == SEC_ELEMENT && !last) {
+					// A function reachable other than by a direct call: this pass cannot
+					// see that call site, so it cannot know a callee has only one. A
+					// finished module without a table declares what its `ref.func`s
+					// name there.
+					return null;
+				}
+				switch (s.id()) {
+					case SEC_TYPE -> typeSec = s;
+					case SEC_FUNCTION -> functionSec = s;
+					case SEC_CODE -> codeSec = s;
+					case SEC_EXPORT -> exportSec = s;
+					case SEC_START -> startSec = s;
+					case SEC_GLOBAL -> globalSec = s;
+					default -> {
+					}
+				}
+			}
+			if (typeSec == null || functionSec == null || codeSec == null) {
+				return null;
+			}
+			int numImports = WasmSections.importedFunctionCount(module);
+			int[] defTypeIdx = WasmSections.parseFunctionSection(functionSec.payload());
+			List<byte[]> entries = new ArrayList<>(WasmSections.parseCodeEntries(codeSec.payload()));
+			TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
+			int total = numImports + entries.size();
+			if (defTypeIdx.length != entries.size()) {
+				return null;
+			}
+			int[] functionTypes = WasmSections.functionTypes(sections);
+
+			// One call-site census over the untouched module: how many `call f` it holds,
+			// and -- when that is one -- which defined function holds it. A function a
+			// `ref.func` names is not gone when no call names it: it keeps its body, and
+			// a direct call site that is not there is nothing to move into. Where this
+			// is the only move the module gets, the calls of a body nothing reaches are
+			// none: the shake drops them with it. At the size levels they count: the
+			// merges behind this one take the functions they leave there, and the last
+			// move what the merges leave.
+			boolean only = left == null && !last;
+			boolean @Nullable [] reachable = only ? WasmTreeShaker.reachableBodies(sections, entries) : null;
+			int[] callCount = new int[total];
+			int[] callerOf = new int[total];
+			java.util.Arrays.fill(callerOf, -1);
+			boolean[] refFuncNamed = new boolean[total];
+			for (int d = 0; d < entries.size(); d++) {
+				if (reachable != null && !reachable[d]) {
+					continue;
+				}
+				byte[] entry = entries.get(d);
+				for (Ref r : last ? WasmSections.scanFinishedBody(entry) : WasmSections.scanBody(entry)) {
+					if (r.kind() != RefKind.FUNC || r.index() < 0 || r.index() >= total) {
+						continue;
+					}
+					int op = entry[r.start() - 1] & 0xff;
+					if (op == OP_CALL || op == OP_RETURN_CALL) {
+						callCount[r.index()]++;
+						callerOf[r.index()] = numImports + d;
+					}
+					else {
+						refFuncNamed[r.index()] = true;
+					}
+				}
+			}
+
+			if (globalSec != null) {
+				for (Ref r : WasmSections.scanGlobalSection(globalSec.payload())) {
+					if (r.kind() == RefKind.FUNC) {
+						refFuncNamed[r.index()] = true;
+					}
+				}
+			}
+
+			boolean[] blocked = new boolean[total];
+			for (int f = 0; f < total; f++) {
+				if (refFuncNamed[f]) {
+					blocked[f] = true;
+				}
+			}
+			for (int root : exportedFunctions(exportSec)) {
+				if (root >= 0 && root < total) {
+					blocked[root] = true;
+				}
+			}
+			if (startSec != null) {
+				int[] p = { 0 };
+				int root = WasmSections.readU(startSec.payload(), p);
+				if (root >= 0 && root < total) {
+					blocked[root] = true;
+				}
+			}
+			for (int pinned : pinnedFuncIndices) {
+				if (pinned >= 0 && pinned < total) {
+					blocked[pinned] = true;
+				}
+			}
+
+			// A body the shake's duplicate fold is going to reclaim anyway is worth
+			// nothing here and costs the caller its whole size: see the note on
+			// WasmBodyFolder above.
+			boolean[] twinned = twinnedBodies(entries, reachable, defTypeIdx, typeSec.payload(), numImports, total);
+			if (left != null) {
+				boolean[] moved = new boolean[total];
+				for (int f = numImports; f < total; f++) {
+					moved[f] = !blocked[f] && !twinned[f] && callCount[f] == 1 && callerOf[f] >= numImports
+							&& callerOf[f] != f && entries.get(f - numImports).length <= MAX_MOVED_BODY;
+				}
+				left.of(module, f -> moved[f]).stream().forEach(f -> twinned[f] = true);
+			}
+
+			List<Integer> candidates = new ArrayList<>();
+			for (int f = numImports; f < total; f++) {
+				if (!blocked[f] && !twinned[f] && callCount[f] == 1 && callerOf[f] >= numImports && callerOf[f] != f) {
+					candidates.add(f);
+				}
+			}
+			return candidates.isEmpty() ? null : new Moves(sections, types, functionTypes, entries, numImports,
+					callerOf, bottomUp(candidates, callerOf, total));
+		}
+
+		byte[] entry(int function) {
+			return this.entries.get(function - this.imported);
+		}
+
+		// The callee moved to its only call, or null where its place refuses it or no
+		// byte is saved. `rewritten`: whether another moved into the caller before.
+		@Nullable Moved moved(int callee, boolean rewritten, boolean last) {
+			int caller = this.callerOf[callee];
+			byte[] callerEntry = entry(caller);
+			byte[] calleeEntry = entry(callee);
+			byte @Nullable [] merged;
+			try {
+				merged = merge(callerEntry, rewritten, calleeEntry, this.functionTypes[caller],
+						this.functionTypes[callee], this.types, this.functionTypes, callee, last);
+			}
+			catch (RuntimeException ex) {
+				// An opcode outside the model's subset, in either body: leave the pair
+				// alone rather than taking the whole module out of the pass.
+				return null;
+			}
+			if (merged == null) {
+				return null;
+			}
+			int was = lebLen(callerEntry.length) + callerEntry.length + lebLen(calleeEntry.length) + calleeEntry.length
+					+ lebLen(this.functionTypes[callee]);
+			int now = lebLen(merged.length) + merged.length;
+			return now < was ? new Moved(merged, was - now) : null;
+		}
+
+	}
+
 	// `last`: whether a function takes no body of another in the last move, null for the
 	// one in front of the shake.
 	private static byte[] inline(byte[] module, int[] pinnedFuncIndices, IntPredicate shared, @Nullable Left left,
 			@Nullable Refusal last) {
-		List<Section> sections = WasmSections.parseSections(module);
-		@Nullable Section typeSec = null;
-		@Nullable Section functionSec = null;
-		@Nullable Section codeSec = null;
-		@Nullable Section exportSec = null;
-		@Nullable Section startSec = null;
-		@Nullable Section globalSec = null;
-		for (Section s : sections) {
-			if (s.id() == SEC_TABLE || s.id() == SEC_ELEMENT && last == null) {
-				// A function reachable other than by a direct call: this pass cannot see
-				// that call site, so it cannot know a callee has only one. A finished
-				// module without a table declares what its `ref.func`s name there.
-				return module;
-			}
-			switch (s.id()) {
-				case SEC_TYPE -> typeSec = s;
-				case SEC_FUNCTION -> functionSec = s;
-				case SEC_CODE -> codeSec = s;
-				case SEC_EXPORT -> exportSec = s;
-				case SEC_START -> startSec = s;
-				case SEC_GLOBAL -> globalSec = s;
-				default -> {
-				}
-			}
-		}
-		if (typeSec == null || functionSec == null || codeSec == null) {
+		@Nullable Moves moves = Moves.of(module, pinnedFuncIndices, left, last != null);
+		if (moves == null) {
 			return module;
 		}
-		int numImports = WasmSections.importedFunctionCount(module);
-		int[] defTypeIdx = WasmSections.parseFunctionSection(functionSec.payload());
-		List<byte[]> entries = new ArrayList<>(WasmSections.parseCodeEntries(codeSec.payload()));
-		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
-		int total = numImports + entries.size();
-		if (defTypeIdx.length != entries.size()) {
-			return module;
-		}
-		int[] functionTypes = WasmSections.functionTypes(sections);
-
-		// One call-site census over the untouched module: how many `call f` it holds, and
-		// -- when that is one -- which defined function holds it. A function a `ref.func`
-		// names is not gone when no call names it: it keeps its body, and a direct call
-		// site that is not there is nothing to move into. Where this is the only move the
-		// module gets, the calls of a body nothing reaches are none: the shake drops them
-		// with it. At the size levels they count: the merges behind this one take the
-		// functions they leave there, and the last move what the merges leave.
+		List<byte[]> entries = moves.entries();
+		int numImports = moves.imported();
 		boolean only = left == null && last == null;
-		boolean @Nullable [] reachable = only ? WasmTreeShaker.reachableBodies(sections, entries) : null;
-		int[] callCount = new int[total];
-		int[] callerOf = new int[total];
-		java.util.Arrays.fill(callerOf, -1);
-		boolean[] refFuncNamed = new boolean[total];
-		for (int d = 0; d < entries.size(); d++) {
-			if (reachable != null && !reachable[d]) {
-				continue;
-			}
-			byte[] entry = entries.get(d);
-			for (Ref r : last == null ? WasmSections.scanBody(entry) : WasmSections.scanFinishedBody(entry)) {
-				if (r.kind() != RefKind.FUNC || r.index() < 0 || r.index() >= total) {
-					continue;
-				}
-				int op = entry[r.start() - 1] & 0xff;
-				if (op == OP_CALL || op == OP_RETURN_CALL) {
-					callCount[r.index()]++;
-					callerOf[r.index()] = numImports + d;
-				}
-				else {
-					refFuncNamed[r.index()] = true;
-				}
-			}
-		}
-
-		if (globalSec != null) {
-			for (Ref r : WasmSections.scanGlobalSection(globalSec.payload())) {
-				if (r.kind() == RefKind.FUNC) {
-					refFuncNamed[r.index()] = true;
-				}
-			}
-		}
-
-		boolean[] blocked = new boolean[total];
-		for (int f = 0; f < total; f++) {
-			if (refFuncNamed[f]) {
-				blocked[f] = true;
-			}
-		}
-		for (int root : exportedFunctions(exportSec)) {
-			if (root >= 0 && root < total) {
-				blocked[root] = true;
-			}
-		}
-		if (startSec != null) {
-			int[] p = { 0 };
-			int root = WasmSections.readU(startSec.payload(), p);
-			if (root >= 0 && root < total) {
-				blocked[root] = true;
-			}
-		}
-		for (int pinned : pinnedFuncIndices) {
-			if (pinned >= 0 && pinned < total) {
-				blocked[pinned] = true;
-			}
-		}
-
-		// A body the shake's duplicate fold is going to reclaim anyway is worth nothing
-		// here and costs the caller its whole size: see the note on WasmBodyFolder above.
-		boolean[] twinned = twinnedBodies(entries, reachable, defTypeIdx, typeSec.payload(), numImports, total);
-		if (left != null) {
-			boolean[] moved = new boolean[total];
-			for (int f = numImports; f < total; f++) {
-				moved[f] = !blocked[f] && !twinned[f] && callCount[f] == 1 && callerOf[f] >= numImports
-						&& callerOf[f] != f && entries.get(f - numImports).length <= MAX_MOVED_BODY;
-			}
-			left.of(module, f -> moved[f]).stream().forEach(f -> twinned[f] = true);
-		}
-
-		List<Integer> candidates = new ArrayList<>();
-		for (int f = numImports; f < total; f++) {
-			if (!blocked[f] && !twinned[f] && callCount[f] == 1 && callerOf[f] >= numImports && callerOf[f] != f) {
-				candidates.add(f);
-			}
-		}
-		if (candidates.isEmpty()) {
-			return module;
-		}
-		List<Integer> order = bottomUp(candidates, callerOf, total);
-
 		boolean changed = false;
 		// What each body had of its own: where this is the only move, the budget is for
 		// that, so a small body that took another is still moved.
 		int[] own = entries.stream().mapToInt(entry -> entry.length).toArray();
 		// The callers a move has rewritten: such a body is read off its instruction
 		// boundaries alone (Caller.scanned), not decoded again for each callee it takes.
-		boolean[] rewritten = new boolean[total];
-		for (int callee : order) {
-			int caller = callerOf[callee];
-			byte[] callerEntry = entries.get(caller - numImports);
-			byte[] calleeEntry = entries.get(callee - numImports);
-			boolean big = last == null ? (only ? own[callee - numImports] : calleeEntry.length) > MAX_MOVED_BODY
-					: callerEntry.length + calleeEntry.length > MAX_CALLER;
+		boolean[] rewritten = new boolean[numImports + entries.size()];
+		for (int callee : moves.order()) {
+			int caller = moves.callerOf()[callee];
+			int length = moves.entry(callee).length;
+			boolean big = last == null ? (only ? own[callee - numImports] : length) > MAX_MOVED_BODY
+					: moves.entry(caller).length + length > MAX_CALLER;
 			if (big && !shared.test(callee) || last != null && last.of(caller, callee)) {
 				// never moved, whatever the move would save: no merge, which decodes both
 				// bodies, is made for it
 				continue;
 			}
-			byte @Nullable [] merged;
-			try {
-				merged = merge(callerEntry, rewritten[caller], calleeEntry, functionTypes[caller],
-						functionTypes[callee], types, functionTypes, callee, last != null);
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset, in either body: leave the pair
-				// alone rather than taking the whole module out of the pass.
-				merged = null;
-			}
-			if (merged == null) {
+			@Nullable Moved moved = moves.moved(callee, rewritten[caller], last != null);
+			if (moved == null) {
 				continue;
 			}
-			int was = lebLen(callerEntry.length) + callerEntry.length + lebLen(calleeEntry.length) + calleeEntry.length
-					+ lebLen(defTypeIdx[callee - numImports]);
-			int now = lebLen(merged.length) + merged.length;
-			if (now >= was) {
-				continue;
-			}
-			entries.set(caller - numImports, merged);
+			entries.set(caller - numImports, moved.entry());
 			if (last != null) {
 				entries.set(callee - numImports, GONE);
 			}
@@ -445,8 +518,8 @@ public final class WasmInliner {
 			WasmSections.writeU(body, entry.length);
 			WasmSections.writeRaw(body, entry);
 		}
-		List<Section> rebuilt = new ArrayList<>(sections.size());
-		for (Section s : sections) {
+		List<Section> rebuilt = new ArrayList<>(moves.sections().size());
+		for (Section s : moves.sections()) {
 			rebuilt.add(s.id() == SEC_CODE ? new Section(SEC_CODE, body.toByteArray()) : s);
 		}
 		return WasmSections.assemble(rebuilt);
