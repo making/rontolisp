@@ -115,6 +115,8 @@ final class CompilerBinary {
 
 	private final String digest;
 
+	private final String jvm;
+
 	private final Consumer<String> info;
 
 	private final Consumer<String> debug;
@@ -124,15 +126,18 @@ final class CompilerBinary {
 	 * @param version the version of the rontolisp the plugin holds
 	 * @param commit its commit
 	 * @param digest the digest of its sources
+	 * @param jvm the JVM that compiles where no binary does, as a line of the build names
+	 * it ({@code this JVM})
 	 * @param info what is told a line of the build
 	 * @param debug what is told why there is no binary
 	 */
-	CompilerBinary(Path cache, String version, String commit, String digest, Consumer<String> info,
+	CompilerBinary(Path cache, String version, String commit, String digest, String jvm, Consumer<String> info,
 			Consumer<String> debug) {
 		this.cache = cache;
 		this.version = version;
 		this.commit = commit;
 		this.digest = digest;
+		this.jvm = jvm;
 		this.info = info;
 		this.debug = debug;
 	}
@@ -225,7 +230,7 @@ final class CompilerBinary {
 		}
 		if (published == null) {
 			this.info.accept("the plugin publishes no SHA-256 of " + asset
-					+ " (a plugin built outside the project's deploy), so it downloads none: compiling in this JVM");
+					+ " (a plugin built outside the project's deploy), so it downloads none" + instead());
 			return null;
 		}
 		Path note = versions.resolve(asset + ".release");
@@ -281,8 +286,7 @@ final class CompilerBinary {
 			}
 			catch (IOException ex) {
 				held.stringPropertyNames().forEach(name -> holds.putIfAbsent(name, held.getProperty(name)));
-				this.info
-					.accept("no rontolisp binary from " + url + " (" + ex.getMessage() + "): compiling in this JVM");
+				this.info.accept("no rontolisp binary from " + url + " (" + ex.getMessage() + ")" + instead());
 			}
 			finally {
 				Files.deleteIfExists(downloaded);
@@ -313,13 +317,20 @@ final class CompilerBinary {
 	/** Why a binary of a build other than the plugin's is not compiled with. */
 	private String other(@Nullable String build) {
 		return (build == null ? " does not answer what build it is of" : " is of the build " + shown(build))
-				+ ", and the plugin's rontolisp of " + shown(build()) + ": compiling in this JVM";
+				+ ", and the plugin's rontolisp of " + shown(build()) + instead();
 	}
 
 	/** Why a release's file that is not the one published is not compiled with. */
-	private static String notPublished(@Nullable String digest, String published) {
+	private String notPublished(@Nullable String digest, String published) {
 		return "has the SHA-256 " + (digest == null ? "of no file noted" : digest.substring(0, 12))
-				+ ", and the plugin's build published " + published.substring(0, 12) + ": compiling in this JVM";
+				+ ", and the plugin's build published " + published.substring(0, 12) + instead();
+	}
+
+	/**
+	 * What the build does with no binary, which ends the line saying why there is none.
+	 */
+	private String instead() {
+		return ": compiling in " + this.jvm;
 	}
 
 	/** The SHA-256 of a file's bytes, in hexadecimal. */
@@ -438,7 +449,7 @@ final class CompilerBinary {
 							.mapToObj(length -> ", " + (length >> 20) + " MiB")
 							.findFirst()
 							.orElse("")
-						+ " (rontolisp.engine=embedded compiles in this JVM)");
+						+ " (rontolisp.engine=embedded compiles in " + this.jvm + ")");
 				return HttpResponse.BodySubscribers.mapping(HttpResponse.BodySubscribers.ofFile(file), path -> true);
 			});
 			long size = -1;

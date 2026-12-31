@@ -48,9 +48,7 @@ final class BinaryCompile {
 	/** The line the binary names the file of the full warning list with. */
 	private static final String FULL_LIST = "warning: the full list is in ";
 
-	private final Path binary;
-
-	private final List<String> options;
+	private final NativeBinary binary;
 
 	private final List<String> flags;
 
@@ -63,19 +61,17 @@ final class BinaryCompile {
 	private final Consumer<String> declined;
 
 	/**
-	 * @param binary the native binary, of the build of the rontolisp the plugin holds
-	 * @param options what sizes and configures the binary's own run, ahead of its
-	 * arguments ({@code -Xmx4g}, {@code -Drontolisp.startup-image=all})
+	 * @param binary the native binary, with what sizes and configures its own run
+	 * ({@code -Xmx4g}, {@code -Drontolisp.startup-image=all})
 	 * @param flags the compile's flags, as the command line spells them
 	 * @param environment variables the process is given beside the build's own
 	 * @param notices what a notice is told
 	 * @param warnings what each line of a warning is told
 	 * @param declined what is told why a compile is left to the JVM
 	 */
-	BinaryCompile(Path binary, List<String> options, List<String> flags, Map<String, String> environment,
-			Consumer<String> notices, Consumer<String> warnings, Consumer<String> declined) {
+	BinaryCompile(NativeBinary binary, List<String> flags, Map<String, String> environment, Consumer<String> notices,
+			Consumer<String> warnings, Consumer<String> declined) {
 		this.binary = binary;
-		this.options = List.copyOf(options);
 		this.flags = List.copyOf(flags);
 		this.environment = Map.copyOf(environment);
 		this.notices = notices;
@@ -86,7 +82,7 @@ final class BinaryCompile {
 	/**
 	 * @return the native binary
 	 */
-	Path path() {
+	NativeBinary binary() {
 		return this.binary;
 	}
 
@@ -117,20 +113,17 @@ final class BinaryCompile {
 			this.declined.accept(unfit);
 			return null;
 		}
-		List<String> command = new ArrayList<>();
-		command.add(this.binary.toString());
-		command.addAll(this.options);
-		command.add(entry.toString());
-		command.addAll(List.of("-o", output.toString()));
-		command.addAll(this.flags);
+		List<String> arguments = new ArrayList<>(List.of(entry.toString(), "-o", output.toString()));
+		arguments.addAll(this.flags);
 		if (!roots.isEmpty()) {
-			command.addAll(List.of("--java-source-path", String.join(File.pathSeparator, roots)));
+			arguments.addAll(List.of("--java-source-path", String.join(File.pathSeparator, roots)));
 		}
-		command.addAll(List.of("--warnings-file", warningsFile.toString()));
+		arguments.addAll(List.of("--warnings-file", warningsFile.toString()));
 		Consumer<String> details = listener == null ? null : listener.details();
 		if (listener != null) {
-			command.add(details == null ? "--progress" : "--progress=details");
+			arguments.add(details == null ? "--progress" : "--progress=details");
 		}
+		List<String> command = this.binary.command(arguments);
 		if (details != null) {
 			details.accept("running " + withoutCredentials(String.join(" ", command)));
 		}
@@ -141,7 +134,7 @@ final class BinaryCompile {
 			process = builder.start();
 		}
 		catch (IOException ex) {
-			this.declined.accept("cannot run " + this.binary + ": " + ex.getMessage());
+			this.declined.accept("cannot run " + this.binary.path() + ": " + ex.getMessage());
 			return null;
 		}
 		// a build that ends while the binary compiles takes it along
@@ -179,13 +172,13 @@ final class BinaryCompile {
 		}
 		catch (IOException ex) {
 			process.destroyForcibly();
-			this.declined.accept("what " + this.binary + " says cannot be read: " + ex.getMessage());
+			this.declined.accept("what " + this.binary.path() + " says cannot be read: " + ex.getMessage());
 			return null;
 		}
 		catch (InterruptedException ex) {
 			process.destroyForcibly();
 			Thread.currentThread().interrupt();
-			throw new CompileFailure("interrupted while " + this.binary + " compiles");
+			throw new CompileFailure("interrupted while " + this.binary.path() + " compiles");
 		}
 		finally {
 			try {
@@ -201,7 +194,7 @@ final class BinaryCompile {
 		}
 		if (failure.isEmpty()) {
 			// no compile ends so: the process was ended, or ran out of memory
-			this.declined.accept(this.binary + " ended with status " + status + " and no error of the compile");
+			this.declined.accept(this.binary.path() + " ended with status " + status + " and no error of the compile");
 			return null;
 		}
 		throw new CompileFailure(String.join("\n", failure).substring(FAILURE.length()));

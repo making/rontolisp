@@ -414,6 +414,16 @@ the project's directory, once per backend `<backends>` names:
   (WASI Preview 1) and `component` (WASI 0.3); the last two need `wasmtime` on `PATH`.
 - `-Drontolisp.backends=interpreter,jvm,wasm,component` runs on all four. A compiled run
   says the stages of its compile, and the size of the artifact, before the tests run.
+- The rontolisp native binary compiles the tests in the place of a JVM where `<engine>`,
+  `<binary>` and `<binaryReleases>` find one, as they do for the `wasm` goal
+  ([A Java project](#a-java-project)); `auto` downloads it once a compile of the project, of
+  an output or of the tests, has taken ten seconds in a JVM. It also runs the interpreter's
+  Java tests whose sources are more than 4 MB, as Spring's are: reading them is most of such
+  a run. `-Drontolisp.engine=binary` has it run the smaller ones too, which is quicker
+  unless the tests compute for a minute or more; `embedded` leaves everything to JVMs. Rove
+  suites on the interpreter always run in a JVM, where `java:` reaches every class. The log
+  names the one at work (`interpreter: ...`, `compiler: ...`); the tests print the same, and
+  the build ends the same.
 - A failed test fails the build with its name, for each backend. `-DskipTests`,
   `-Dmaven.test.skip=true` and `-Drontolisp.skip=true` skip the goal.
 
@@ -452,6 +462,7 @@ $ mvn test
 [INFO] rontolisp test on the interpreter: 2 files of src/test/java
 [INFO]   (the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)
 [INFO]   files: shop/CartTest.java, shop/PriceTest.java
+[INFO]   interpreter: rontolisp {{rontolisp-release}} (...) in a JVM of its own, Java 25.0.5
 [INFO] Running shop.CartTest
 [INFO] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CartTest
 ...
@@ -521,6 +532,9 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `systemPath` | | | `--system-path`: more directories a Lisp test's systems are found in |
 | `dists` | | | `--dist`: the dists `ql:quickload` may download from |
 | `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: the Java tests' AssertJ from the sources jar of the project's dependency at once, not first the subset's part of it ([Testing a Java program](../java/testing.md)) |
+| `engine` | `rontolisp.engine` | `auto` | What compiles the tests, as for [`wasm`](#wasm), `embedded` being a JVM of the run's own. The native binary also runs the interpreter's Java tests, all of them under `binary`, those of more than 4 MB of sources under `auto` |
+| `binary` | `rontolisp.binary` | | The native binary to use in the place of the release's, as for `wasm` |
+| `binaryReleases` | `rontolisp.binaryReleases` | the project's releases | Where the binary is downloaded from, as for `wasm` |
 | `optimize` | `rontolisp.testOptimize` | `off` | [`--optimize`](wasm.md#optimize-tree-shaking) of a compiled backend's artifact, which is run once: `off` compiles it soonest; `default` or `size` as the program is compiled |
 | `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/test/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>` |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |

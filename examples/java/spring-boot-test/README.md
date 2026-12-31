@@ -21,10 +21,13 @@ Nothing in the tests or in the pom is written for the second run but the plugin'
 It first has Spring's AOT engine generate the tests' application contexts, as a native image's
 tests have them, under `target/rontolisp/test/spring-aot`.
 
-The interpreter takes one or two minutes. A component takes two or three minutes and 4 GB of
-memory to compile, and half a minute to run: what a build server checks before a release,
-rather than what a developer runs at each change. On WebAssembly the server of
-`ApplicationTests` is asked inside the module, which has no port to listen on
-([On the four backends](../../../doc/en/java/testing.md#on-the-four-backends)). What other
-Spring tests run, and which do not, is in
+By the rontolisp native binary, which the goal uses where it can
+([Tests](../../../doc/en/compiling/maven-plugin.md#tests)), the interpreter takes about two
+minutes. A component takes about three minutes and 3 GB of memory to compile, and half a minute
+to run: what a build server checks before a release, rather than what a developer runs at each
+change. A JVM takes 4 GB, and up to twice the time on a machine of few processors.
+
+On WebAssembly the server of `ApplicationTests` is asked inside the module, which has no port
+to listen on ([On the four backends](../../../doc/en/java/testing.md#on-the-four-backends)).
+What other Spring tests run, and which do not, is in
 [Spring Boot tests](../../../doc/en/java/testing.md#spring-boot-tests).
