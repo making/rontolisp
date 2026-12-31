@@ -575,7 +575,12 @@ failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) o
 
     One run each of the last column, at loads that do not compare. The compact headers have no
     class-data archive in this JDK (0.2 s of each start), the parallel collector takes 40 % more
-    memory.
+    memory. A larger heap to begin with gains nothing on 4 processors, which begin with 256 MB:
+    `CounterTest` at the first tier 6.0-6.9 / 9-10, with `-Xms1g` 7.0-7.4 / 10; spring-di 156 CPU s
+    and 1.6 GB, with `-Xms2g` 151 and 1.9.
+  - **The native binary takes a third to a half of the first tier's time** (one of 2026-12-30; load
+    25-33): `CounterTest` 2.0 / 2.0 as a component, 1.7 / 1.8 as JVM classes, 0.9 / 1.1 interpreted
+    (a JVM 3.2 / 21); a test with a mock 5.2 / 7.2; spring-di 23 / 36. The goal does not start it yet.
 - Skipped by `rontolisp.skip`, `skipTests` and `maven.test.skip`; no staleness (surefire
   runs every time).
 - `MavenBuildE2eTest#anExampleWithNoMainClassBuildsToTheComponentOfItsWorld` (the example's
