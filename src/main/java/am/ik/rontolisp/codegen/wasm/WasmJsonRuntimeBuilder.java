@@ -2337,6 +2337,11 @@ final class WasmJsonRuntimeBuilder {
 			return this;
 		}
 
+		Asm load32() {
+			this.w.write(Instruction.I32_LOAD, 0x00, 0x00);
+			return this;
+		}
+
 		Asm load64() {
 			this.w.write(Instruction.I64_LOAD, 0x00, 0x00);
 			return this;

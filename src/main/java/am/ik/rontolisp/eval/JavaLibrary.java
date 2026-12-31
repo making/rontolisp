@@ -184,8 +184,14 @@ public final class JavaLibrary {
 		 */
 		private static final String MONITORS_FEATURE = "rontolisp-java-monitors";
 
+		/**
+		 * The feature a program that defines {@link #STRUCTURE_NAME} itself reads
+		 * java.lisp with.
+		 */
+		private static final String NAMED_FEATURE = "rontolisp-java-named";
+
 		List<LispVal> forms(boolean groups, boolean served) {
-			return forms(groups, served, false, false, true);
+			return forms(groups, served, false, false, true, false);
 		}
 
 		/**
@@ -197,9 +203,11 @@ public final class JavaLibrary {
 		 * sleeps or starts threads beside a server or a host wait
 		 * @param alone whether the program signals the raw failures of its module itself
 		 * @param monitors whether the program enters a monitor
+		 * @param named whether the program names its structures itself
 		 * @return the forms, read once
 		 */
-		List<LispVal> forms(boolean groups, boolean served, boolean timer, boolean alone, boolean monitors) {
+		List<LispVal> forms(boolean groups, boolean served, boolean timer, boolean alone, boolean monitors,
+				boolean named) {
 			List<String> uses = new ArrayList<>();
 			if (monitors || this == HOST) {
 				uses.add(MONITORS_FEATURE);
@@ -215,6 +223,9 @@ public final class JavaLibrary {
 			}
 			if (alone) {
 				uses.add(ALONE_FEATURE);
+			}
+			if (named) {
+				uses.add(NAMED_FEATURE);
 			}
 			return this.read.computeIfAbsent(List.copyOf(uses),
 					key -> List.copyOf(LispReader.readAllFromString(readSource(), this.features.with(key))));
@@ -281,11 +292,11 @@ public final class JavaLibrary {
 			all.addAll(variant.forms(true, false));
 			all.addAll(variant.forms(false, true));
 			all.addAll(variant.forms(true, true));
-			all.addAll(variant.forms(false, false, false, false, false));
+			all.addAll(variant.forms(false, false, false, false, false, false));
 		}
 		// The definitions a component of more than one thread reads only with the timer.
-		all.addAll(Variant.COMPONENT.forms(false, false, true, false, true));
-		all.addAll(Variant.COMPONENT.forms(true, false, true, false, true));
+		all.addAll(Variant.COMPONENT.forms(false, false, true, false, true, false));
+		all.addAll(Variant.COMPONENT.forms(true, false, true, false, true, false));
 		return all;
 	}
 
@@ -356,11 +367,12 @@ public final class JavaLibrary {
 		// wait.lisp is spliced ahead of this pass (WaitForLibrary), a user defun stands
 		// as it is: either way a timer exists for %java-thread-nap to call.
 		boolean timer = Variant.of(target) == Variant.COMPONENT && definesWaitFor(program);
+		boolean named = program.stream().anyMatch(JavaLibrary::namesStructures);
 		for (LispVal form : program) {
 			if (references(form)) {
 				List<LispVal> out = new ArrayList<>(Variant.of(target)
 					.forms(groups, served, timer, LispMacroExpander.signalsRawFailures(program),
-							entersMonitors(program)));
+							entersMonitors(program), named));
 				out.addAll(program);
 				return out;
 			}
@@ -409,6 +421,20 @@ public final class JavaLibrary {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The function answering the name of an object's structure, which the lowering of a
+	 * wasm module that is Java alone defines of the structures it has: the library's
+	 * reads the tag of the object.
+	 */
+	private static final String STRUCTURE_NAME = "RONTOLISP::%JAVA-STRUCTURE-NAME";
+
+	/** Whether a form of the lowered program defines {@link #STRUCTURE_NAME}. */
+	private static boolean namesStructures(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && isDefunHead(head.name())
+				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+				&& name.name().equals(STRUCTURE_NAME);
 	}
 
 	/** What a program that enters or passes a monitor, or asks who holds one, names. */

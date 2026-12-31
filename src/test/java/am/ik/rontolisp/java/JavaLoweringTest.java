@@ -128,8 +128,10 @@ class JavaLoweringTest {
 		// each one search over their structures (%obj-which). On a target of one stack
 		// each class object is made where it is first asked for, of a record of a text
 		// and its name (as many names as these are one text: the packages, then each
-		// name's package number and rest), by its place: no variable holds one, and an
-		// object's tag finds the place. A class object whose instances are structures
+		// name's package number and rest), by its place: no variable holds one. The
+		// objects' classes have the first places, in the order of their structures, so
+		// that which structure an object is of is its class's place, and its name's: no
+		// tag is read. A class object whose instances are structures
 		// alone holds no test of an instance: isInstance reads the value's class off the
 		// table and walks the classes above it. The class of an array is found by its
 		// name among those of the array types' places, a text where they are 32 or more
@@ -348,17 +350,21 @@ class JavaLoweringTest {
 		assertThat(asked)
 			.noneMatch(form -> form.startsWith("(SETQ |Main.C0%class| ") || form.startsWith("(DEFVAR |Main.C0%class| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |Main.<init>()| (|this|) (SETF (|Main.all| |this|) "
-					+ "(VECTOR (|%class-object| 7) (|%class-object| 8) "))
+					+ "(VECTOR (|%class-object| 2) (|%class-object| 3) "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-object| (|%p|) (OR (SVREF |%class-objects| |%p|) "
 					+ "(|Class.made(int,Class[],String,String[],Object[][],Object[])| |%p| |%class-objects| \""))
 			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (MAKE-ARRAY "))
 			.anyMatch(form -> form.startsWith("(SETQ |%class-names| (RONTOLISP::%JAVA-CLASS-NAMES \"1")
-					&& form.contains(" java.lang. java.io. ") && form.contains(" 11121000")
-					&& form.contains(" Integer Comparable Number Serializable Object Main$I Main$C0 Main$C1 "))
-			.contains("(DEFUN |Object%class-of%instance| (|%o|) (|%class-object-of| "
-					+ "(RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)))")
-			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-PLACES-BY-TAG \"")
-					&& form.endsWith("\" #'|%class-object-name| NIL))"))
+					&& form.contains(" java.lang. java.lang.reflect. ") && form.contains(". 0000000")
+					&& form.contains(" Main Main$C0 Main$C1 Main$C2 ") && form.contains(" Integer Comparable "))
+			.contains("(DEFUN |Object%class-of%instance| (|%o|) (|%structure-class| |%o|))",
+					"(DEFUN |%structure-class| (|%o|) (LET ((|%p| (|%structure-place| |%o|))) "
+							+ "(IF |%p| (|%class-object| |%p|) NIL)))",
+					"(DEFUN RONTOLISP::%JAVA-STRUCTURE-NAME (|%o|) (LET ((|%p| (|%structure-place| |%o|))) "
+							+ "(SVREF |%class-names| |%p|)))")
+			.anyMatch(form -> form.startsWith("(DEFUN |%structure-place| (|%o|) (%OBJ-WHICH |%o| 'NIL "
+					+ "'(|%struct-Main|) '(|%struct-Main$C0|) '(|%struct-Main$C1|) "))
+			.noneMatch(form -> form.contains("(%OBJ-TAG "))
 			.noneMatch(form -> form.contains("(LAMBDA (|%o|) (|Main.C0?| |%o|))")
 					|| form.contains("(LAMBDA (|%o|) (|Main.I%is| |%o|))"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Class.isInstance(Object)| (|this| |value|) ")
@@ -383,7 +389,8 @@ class JavaLoweringTest {
 							+ " IO.println(named.call()); turn.join();");
 		assertThat(Java.read(waiting, "Main.java", JavaFiles.NONE, null, true).stream().map(LispVal::print).toList())
 			.anyMatch(form -> form.startsWith("(RONTOLISP:ASYNC-DEFUN |Main.main()| (|this|) ") && form
-				.contains("(LET ((|named| (LAMBDA NIL (|Main.waited(Class)| |this| (|%class-object| 1))))) "
+				.replaceFirst("\\(\\|%class-object\\| \\d+\\)", "|the place's|")
+				.contains("(LET ((|named| (LAMBDA NIL (|Main.waited(Class)| |this| |the place's|)))) "
 						+ "(LET* ((|%w0| (OR (RONTOLISP:AWAIT (FUNCALL (OR |named| (RONTOLISP::%JAVA-NPE)))) \"null\"))) "
 						+ "(WRITE-LINE |%w0|))"));
 	}

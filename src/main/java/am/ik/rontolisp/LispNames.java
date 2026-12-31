@@ -12384,7 +12384,10 @@ public final class LispNames {
 	/**
 	 * The internal instance tag reader: {@code (%obj-tag obj)} yields the
 	 * {@code %struct-<name>} / {@code %class-<name>} symbol of an instance, or nil for a
-	 * non-instance. {@code %class-designator} is built on it.
+	 * non-instance. {@code %class-designator} is built on it. {@code (%obj-tag obj t)}
+	 * says that the instance is of no bare structure ({@link LispLayout#bare()}), a
+	 * condition: a wasm module has the tags of those only where the tag of an object that
+	 * may be of one is asked for.
 	 */
 	public static final String OBJ_TAG = "%OBJ-TAG";
 
@@ -12395,6 +12398,14 @@ public final class LispNames {
 	 * for a non-instance.
 	 */
 	public static final String OBJ_TYPE = "%OBJ-TYPE";
+
+	/**
+	 * Internal, no public contract. {@code (%obj-bare-name obj)}: the name of the bare
+	 * structure ({@link LispLayout#bare()}) an object is of, a string, or nil for any
+	 * other value. A wasm module that asks no more of those than their names has no other
+	 * text of them.
+	 */
+	public static final String OBJ_BARE_NAME = "%OBJ-BARE-NAME";
 
 	/**
 	 * The internal instance predicate: {@code (%obj-p x)} is {@code t} for any instance

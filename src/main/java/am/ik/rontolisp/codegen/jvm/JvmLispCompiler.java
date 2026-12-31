@@ -9011,7 +9011,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		 * as every kind is that starts with an {@code S}, printed with no slot as every
 		 * one is that ends with an {@code O}.
 		 */
-		private static final String BARE_KIND = "SO";
+		static final String BARE_KIND = "SO";
 
 		/**
 		 * One interned layout: the field name constant, the fieldref to load it, and the

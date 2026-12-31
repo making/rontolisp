@@ -49522,7 +49522,9 @@ public final class LispMacroExpander {
 								listToCons(List.of(new LispSymbol(LispNames.SUBSTRING_INTERNAL), name,
 										new LispInteger(0), new LispInteger(prefix.length()))),
 								new LispString(prefix)))));
-		return makeLet(name.name(), callOf(LispNames.SYMBOL_NAME_RAW, objTag(value)),
+		return makeLet(name.name(),
+				callOf(LispNames.SYMBOL_NAME_RAW,
+						listToCons(List.of(new LispSymbol(LispNames.OBJ_TAG), value, LispTrue.INSTANCE))),
 				makeIf(prefixed, listToCons(List.of(new LispSymbol(LispNames.SUBSTRING_INTERNAL), name,
 						new LispInteger(prefix.length()), callOf(LispNames.LENGTH, name))), name));
 	}

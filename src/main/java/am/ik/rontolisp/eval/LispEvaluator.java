@@ -2700,12 +2700,17 @@ public final class LispEvaluator {
 			return clause == null ? LispNil.INSTANCE : new LispInteger(clause);
 		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_TAG, new LispFunction(LispNames.OBJ_TAG, args -> {
-			requireSingleArg(LispNames.OBJ_TAG, args);
+			Environment.requireCallShape(LispNames.OBJ_TAG, args);
 			return args.get(0) instanceof LispInstance inst ? new LispSymbol(inst.layout().tag()) : LispNil.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_TYPE, new LispFunction(LispNames.OBJ_TYPE, args -> {
 			requireSingleArg(LispNames.OBJ_TYPE, args);
 			return args.get(0) instanceof LispInstance inst ? inst.layout().type() : LispNil.INSTANCE;
+		}));
+		this.globalEnv.defineFunction(LispNames.OBJ_BARE_NAME, new LispFunction(LispNames.OBJ_BARE_NAME, args -> {
+			requireSingleArg(LispNames.OBJ_BARE_NAME, args);
+			return args.get(0) instanceof LispInstance inst && inst.layout().bare()
+					? new LispString(inst.layout().printName()) : LispNil.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_P, new LispFunction(LispNames.OBJ_P, args -> {
 			requireSingleArg(LispNames.OBJ_P, args);

@@ -129,6 +129,15 @@ final class WasmConditionCompiler {
 				}
 				return true;
 			}
+			case LispNames.EQUAL -> {
+				if (!WasmInstanceCompiler.tryEmitSameTag(args, ctx)) {
+					return WasmComparisonCompiler.tryCompileConditionI32(test, ctx, negated);
+				}
+				if (negated) {
+					ctx.writer.write(Instruction.I32_EQZ);
+				}
+				return true;
+			}
 			case LispNames.CHAR_EQ, LispNames.CHAR_LT, LispNames.CHAR_LE, LispNames.CHAR_GT, LispNames.CHAR_GE,
 					LispNames.CHAR_NE -> {
 				if (args.size() != 3) {

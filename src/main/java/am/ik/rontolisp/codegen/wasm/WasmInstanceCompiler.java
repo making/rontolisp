@@ -657,7 +657,7 @@ final class WasmInstanceCompiler {
 			while (++i < at.length && at[i] == last + 1) {
 				last++;
 			}
-			int behind = last + 1 < records.length ? records[last + 1] : records[last] + 1;
+			int behind = last + 1 < records.length && records[last] >= 0 ? records[last + 1] : records[last] + 1;
 			runs.add(new Run(records[first], last == first ? 0 : behind - records[first]));
 		}
 		return runs;
@@ -696,20 +696,23 @@ final class WasmInstanceCompiler {
 	}
 
 	/**
-	 * The clause of each layout record, as a search over their addresses: the record of
-	 * the object's layout is read once, into an i64 scratch local, and a binary search
-	 * over the runs of records answering one clause -- the records of a class and the
-	 * classes under it, written one after another, are one run -- finds its clause. A
-	 * test of {@code n} tags costs {@code log2} of the runs in compares, where
-	 * {@code %obj-is} costs {@code n}. A tag no baked record carries is in no run
-	 * (nothing is an instance of it); an address past the runs answers nil.
+	 * The clause of each layout, as a search over their records' addresses and their
+	 * numbers ({@link WasmInstanceLayouts}): the layout of the object is read once, into
+	 * an i64 scratch local, and a binary search over the runs of records answering one
+	 * clause -- the records of a class and the classes under it, written one after
+	 * another, are one run -- finds its clause. A test of {@code n} tags costs
+	 * {@code log2} of the runs in compares, where {@code %obj-is} costs {@code n}.
+	 * Numbers one after another whose clauses follow each other as they do are one run
+	 * too, which computes its clause. A tag no baked record carries is in no run (nothing
+	 * is an instance of it); an address past the runs answers nil.
 	 *
 	 * <pre>
 	 * local.get obj  ref.test $instance
 	 * if (result eqref)                       ;; i32 in a test position
-	 *   local.get obj  ref.cast $instance  struct.get $instance 0  i64.extend_i32_u  local.set $k
-	 *   ;; a split:  local.get $k  i64.const START  i64.lt_u  if (result eqref) ... else ... end
+	 *   local.get obj  ref.cast $instance  struct.get $instance 0  i64.extend_i32_s  local.set $k
+	 *   ;; a split:  local.get $k  i64.const START  i64.lt_s  if (result eqref) ... else ... end
 	 *   ;; a run:    i32.const CLAUSE  ref.i31  (ref.null eq where no clause)
+	 *   ;;           local.get $k  i64.const START-CLAUSE  i64.sub  i32.wrap_i64  ref.i31
 	 * else ref.null eq end
 	 * </pre>
 	 */
@@ -721,7 +724,7 @@ final class WasmInstanceCompiler {
 				for (String tag : quotedTags(args.get(i), LispNames.OBJ_WHICH)) {
 					Integer address = ctx.layoutAddresses.get(tag);
 					if (address != null) {
-						clauseOf.putIfAbsent(address, i - 2);
+						clauseOf.putIfAbsent(address, asI32 ? 0 : i - 2);
 					}
 				}
 			}
@@ -745,11 +748,8 @@ final class WasmInstanceCompiler {
 			emitClausesInTurn(ctx, objSlot, args.subList(2, args.size()), 0, asI32);
 			return;
 		}
-		List<long[]> runs = runs(ctx, clauseOf);
-		long[] starts = new long[runs.size()];
-		for (int i = 0; i < starts.length; i++) {
-			starts[i] = runs.get(i)[0];
-		}
+		List<Clauses> each = runs(ctx, clauseOf);
+		List<Clauses> runs = joined(each);
 		int savedI64Locals = ctx.nextI64Local;
 		int key = ctx.allocI64Temp();
 		getLocal(ctx, objSlot);
@@ -760,20 +760,56 @@ final class WasmInstanceCompiler {
 		ctx.wasmCtrlDepth++;
 		getLocal(ctx, objSlot);
 		pushLayoutAddress(ctx);
-		ctx.writer.write(Instruction.I64_EXTEND_U_I32);
+		ctx.writer.write(Instruction.I64_EXTEND_S_I32);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writeI64LocalIndex(key);
-		if (!asI32 && searchesATable(ctx, runs)) {
-			emitRunTable(ctx, runs, key);
+		if (!asI32 && searchesATable(ctx, each, runs.size())) {
+			emitRunTable(ctx, each, key);
 		}
 		else {
-			emitRunNode(am.ik.rontolisp.compiler.NameDispatch.searchTree(starts, 1), runs, key, ctx, asI32);
+			emitRunNode(am.ik.rontolisp.compiler.NameDispatch
+				.searchTree(runs.stream().mapToLong(Clauses::start).toArray(), 1), runs, key, ctx, asI32);
 		}
 		ctx.writer.write(Instruction.ELSE);
 		emitClause(ctx, -1, asI32);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END);
 		ctx.nextI64Local = savedI64Locals;
+	}
+
+	/**
+	 * Layouts no other stands among and the clause each answers: the clause, or one more
+	 * for each layout behind the first.
+	 *
+	 * @param start the first layout
+	 * @param clause its clause, -1 answering nil
+	 * @param following whether the clauses follow each other
+	 */
+	private record Clauses(long start, int clause, boolean following) {
+	}
+
+	/**
+	 * Runs with those of one layout and the next clause each joined. Only numbers are one
+	 * after another: the bytes of a record are between two addresses.
+	 */
+	private static List<Clauses> joined(List<Clauses> runs) {
+		List<Clauses> joined = new java.util.ArrayList<>();
+		for (int i = 0; i < runs.size();) {
+			Clauses first = runs.get(i);
+			int count = 1;
+			while (i + count < runs.size() && first.clause() >= 0
+					&& runs.get(i + count).start() == first.start() + count
+					&& runs.get(i + count).clause() == first.clause() + count) {
+				count++;
+			}
+			// the last of them is one layout where the run behind it starts at the next
+			if (count > 1 && (i + count == runs.size() || runs.get(i + count).start() != first.start() + count)) {
+				count--;
+			}
+			joined.add(count == 1 ? first : new Clauses(first.start(), first.clause(), true));
+			i += count;
+		}
+		return joined;
 	}
 
 	/**
@@ -788,26 +824,22 @@ final class WasmInstanceCompiler {
 	/** The bytes of a run in a table: its start, then its clause. */
 	private static final int RUN_BYTES = 5;
 
+	/** What a run's start in a table is below, and not below its negative. */
+	private static final int START_LIMIT = 1 << 23;
+
 	/** The clause a table writes for a run answering nil. */
 	private static final int NO_CLAUSE = 0xFFFF;
 
-	private static boolean searchesATable(WasmLispCompiler.Ctx ctx, List<long[]> runs) {
-		if (!ctx.optimize.prefersSizeOverSpeed() || runs.size() < RUN_TABLE_MIN) {
-			return false;
-		}
-		for (long[] run : runs) {
-			if (run[0] >= 1 << 24 || run[1] >= NO_CLAUSE) {
-				return false;
-			}
-		}
-		return true;
+	private static boolean searchesATable(WasmLispCompiler.Ctx ctx, List<Clauses> runs, int joined) {
+		return ctx.optimize.prefersSizeOverSpeed() && joined >= RUN_TABLE_MIN && runs.stream()
+			.allMatch(run -> run.start() >= -START_LIMIT && run.start() < START_LIMIT && run.clause() < NO_CLAUSE);
 	}
 
 	/**
 	 * The search of {@link #emitRunNode} as a loop over the runs written in the data,
 	 * each its start in three bytes and its clause in two ({@link #NO_CLAUSE} for nil),
-	 * in address order: the last run starting at or below the key answers. The first run
-	 * starts at 0, so the loop never reads its start.
+	 * in order: the last run starting at or below the key answers. No layout is below the
+	 * first, so the loop never reads its start.
 	 *
 	 * <pre>
 	 * i64.const 0  local.set $lo   i64.const N  local.set $hi
@@ -816,7 +848,7 @@ final class WasmInstanceCompiler {
 	 *   local.get $lo  i64.ne
 	 *   if
 	 *     i32.const TABLE  local.get $mid  i64.const 5  i64.mul  i32.wrap_i64  i32.add
-	 *     i64.load32_u  i64.const 0xFFFFFF  i64.and  local.get $k  i64.gt_u
+	 *     i64.load32_u  i64.const 40  i64.shl  i64.const 40  i64.shr_s  local.get $k  i64.gt_s
 	 *     if  local.get $mid  local.set $hi  else  local.get $mid  local.set $lo  end
 	 *     br 1
 	 *   end
@@ -830,11 +862,11 @@ final class WasmInstanceCompiler {
 	 * through the data's shake, and every other constant an {@code i64}, which is no
 	 * address ({@code WasmTreeShaker.DroppableDataRange}).
 	 */
-	private static void emitRunTable(WasmLispCompiler.Ctx ctx, List<long[]> runs, int key) {
+	private static void emitRunTable(WasmLispCompiler.Ctx ctx, List<Clauses> runs, int key) {
 		byte[] table = new byte[runs.size() * RUN_BYTES];
 		for (int i = 0; i < runs.size(); i++) {
-			long start = runs.get(i)[0];
-			long clause = runs.get(i)[1] < 0 ? NO_CLAUSE : runs.get(i)[1];
+			long start = runs.get(i).start();
+			int clause = runs.get(i).clause() < 0 ? NO_CLAUSE : runs.get(i).clause();
 			table[i * RUN_BYTES] = (byte) start;
 			table[i * RUN_BYTES + 1] = (byte) (start >>> 8);
 			table[i * RUN_BYTES + 2] = (byte) (start >>> 16);
@@ -863,10 +895,12 @@ final class WasmInstanceCompiler {
 		w.write(Instruction.IF, 0x40);
 		pushRunAddress(ctx, address, mid);
 		w.write(Instruction.I64_LOAD32_U, 0x00, 0x00);
-		i64Const(ctx, 0xFFFFFF);
-		w.write(Instruction.I64_AND);
+		i64Const(ctx, 40);
+		w.write(Instruction.I64_SHL);
+		i64Const(ctx, 40);
+		w.write(Instruction.I64_SHR_S);
 		getI64(ctx, key);
-		w.write(Instruction.I64_GT_U);
+		w.write(Instruction.I64_GT_S);
 		w.write(Instruction.IF, 0x40);
 		getI64(ctx, mid);
 		setI64(ctx, hi);
@@ -920,11 +954,11 @@ final class WasmInstanceCompiler {
 	}
 
 	/**
-	 * The runs of baked records answering one clause, in address order: each
-	 * {@code {start, clause}}, a clause of {@code -1} answering nil. The first starts at
-	 * 0, below every record; the last at the address past the last record a clause lists.
+	 * The runs of layouts answering one clause, in the order of their numbers and their
+	 * records' addresses. No layout is below the first; the last, answering nil, starts
+	 * past the last one a clause lists.
 	 */
-	private static List<long[]> runs(WasmLispCompiler.Ctx ctx, Map<Integer, Integer> clauseOf) {
+	private static List<Clauses> runs(WasmLispCompiler.Ctx ctx, Map<Integer, Integer> clauseOf) {
 		int[] addresses = ctx.layoutRecords;
 		int first = -1;
 		int last = -1;
@@ -936,25 +970,28 @@ final class WasmInstanceCompiler {
 				last = i;
 			}
 		}
-		List<long[]> runs = new java.util.ArrayList<>();
+		List<Clauses> runs = new java.util.ArrayList<>();
 		if (first < 0) {
-			runs.add(new long[] { 0, -1 });
+			runs.add(new Clauses(0, -1, false));
 			return runs;
 		}
 		if (addresses[first] > 0) {
-			runs.add(new long[] { 0, -1 });
+			runs.add(new Clauses(Math.min(0, addresses[0]), -1, false));
+		}
+		else if (first > 0) {
+			runs.add(new Clauses(addresses[0], -1, false));
 		}
 		for (int i = first; i <= last; i++) {
 			int clause = clauseOf.getOrDefault(addresses[i], -1);
-			if (runs.isEmpty() || runs.get(runs.size() - 1)[1] != clause) {
-				runs.add(new long[] { addresses[i], clause });
+			if (runs.isEmpty() || runs.get(runs.size() - 1).clause() != clause) {
+				runs.add(new Clauses(addresses[i], clause, false));
 			}
 		}
-		runs.add(new long[] { addresses[last] + 1L, -1 });
+		runs.add(new Clauses(addresses[last] + 1L, -1, false));
 		return runs;
 	}
 
-	private static void emitRunNode(am.ik.rontolisp.compiler.NameDispatch.Node node, List<long[]> runs, int key,
+	private static void emitRunNode(am.ik.rontolisp.compiler.NameDispatch.Node node, List<Clauses> runs, int key,
 			WasmLispCompiler.Ctx ctx, boolean asI32) {
 		switch (node) {
 			case am.ik.rontolisp.compiler.NameDispatch.Split split -> {
@@ -964,12 +1001,13 @@ final class WasmInstanceCompiler {
 				ctx.writer.writeSignedLeb128(split.pivot());
 				if (asI32 && split.below() instanceof am.ik.rontolisp.compiler.NameDispatch.Leaf below
 						&& split.atOrAbove() instanceof am.ik.rontolisp.compiler.NameDispatch.Leaf above
-						&& (runs.get(below.from())[1] >= 0) != (runs.get(above.from())[1] >= 0)) {
+						&& (runs.get(below.from()).clause() >= 0) != (runs.get(above.from()).clause() >= 0)) {
 					// Two leaves that disagree: the compare is the answer.
-					ctx.writer.write(runs.get(below.from())[1] >= 0 ? Instruction.I64_LT_U : Instruction.I64_GE_U);
+					ctx.writer
+						.write(runs.get(below.from()).clause() >= 0 ? Instruction.I64_LT_S : Instruction.I64_GE_S);
 					return;
 				}
-				ctx.writer.write(Instruction.I64_LT_U);
+				ctx.writer.write(Instruction.I64_LT_S);
 				ctx.writer.write(Instruction.IF);
 				writeResultType(ctx, asI32);
 				ctx.wasmCtrlDepth++;
@@ -979,8 +1017,18 @@ final class WasmInstanceCompiler {
 				ctx.wasmCtrlDepth--;
 				ctx.writer.write(Instruction.END);
 			}
-			case am.ik.rontolisp.compiler.NameDispatch.Leaf leaf ->
-				emitClause(ctx, (int) runs.get(leaf.from())[1], asI32);
+			case am.ik.rontolisp.compiler.NameDispatch.Leaf leaf -> {
+				Clauses run = runs.get(leaf.from());
+				if (!run.following()) {
+					emitClause(ctx, run.clause(), asI32);
+					return;
+				}
+				getI64(ctx, key);
+				i64Const(ctx, run.start() - run.clause());
+				ctx.writer.write(Instruction.I64_SUB);
+				ctx.writer.write(Instruction.I32_WRAP_I64);
+				ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+			}
 		}
 	}
 
@@ -1102,28 +1150,110 @@ final class WasmInstanceCompiler {
 		return !gateOff(ctx);
 	}
 
-	/** {@code (%obj-tag obj)}: the tag symbol, or nil for a non-instance. */
+	/**
+	 * {@code (%obj-tag obj)}: the tag symbol, or nil for a non-instance;
+	 * {@code (%obj-tag obj t)} for an instance of no bare structure, whose layout is a
+	 * record's address.
+	 */
 	static void compileTag(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compileLayoutSymbol(cons, ctx, ctx.layoutFormat::tag);
+		compileLayoutSymbol(cons, ctx, false);
+	}
+
+	/**
+	 * Pushes whether two variables' values are of one type, which
+	 * {@code (equal (%obj-tag a) (%obj-tag b))} asks: a tag has one layout. Two values
+	 * that are no instances are of one, as their tags are both nil. Only where a bare
+	 * structure has no tag to read: elsewhere reading the two is the smaller, by the code
+	 * the module shares.
+	 * @param args the {@code equal} form's elements
+	 * @param ctx the compile context
+	 * @return {@code false}, with nothing pushed, where the form is another
+	 */
+	static boolean tryEmitSameTag(List<LispVal> args, WasmLispCompiler.Ctx ctx) {
+		if (gateOff(ctx) || !ctx.layoutFormat.numbers() || args.size() != 3 || !isTagOfVariable(args.get(1))
+				|| !isTagOfVariable(args.get(2))) {
+			return false;
+		}
+		for (LispVal tag : args.subList(1, 3)) {
+			WasmExprCompiler.compileExpr(((LispCons) tag).toList().get(1), ctx);
+			int objSlot = ctx.allocTemp();
+			setLocal(ctx, objSlot);
+			getLocal(ctx, objSlot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			ctx.writer.writeHeapType(ctx.instanceTypeIndex);
+			ctx.writer.write(Instruction.IF);
+			ctx.writer.write(Type.I32);
+			pushLayout(ctx, objSlot);
+			ctx.writer.write(Instruction.ELSE);
+			i32Const(ctx, 0);
+			ctx.writer.write(Instruction.END);
+		}
+		ctx.writer.write(Instruction.I32_EQ);
+		return true;
+	}
+
+	private static boolean isTagOfVariable(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.OBJ_TAG.equals(head.name()) && cons.cdr() instanceof LispCons object
+				&& object.car() instanceof LispSymbol && object.cdr() instanceof LispNil;
 	}
 
 	/** {@code (%obj-type obj)}: the type's name, or nil for a non-instance. */
 	static void compileType(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compileLayoutSymbol(cons, ctx, ctx.layoutFormat::name);
+		compileLayoutSymbol(cons, ctx, true);
 	}
 
-	/** A text of a layout record: {@link WasmInstanceLayouts.Format#tag} or the name. */
-	private interface LayoutText {
-
-		void read(WasmWriter w, Consumer<WasmWriter> address, Consumer<WasmWriter> result, Consumer<WasmWriter> taken);
-
+	/**
+	 * {@code (%obj-bare-name obj)}: the name of the bare structure an object is of, a
+	 * string, or nil for any other value.
+	 */
+	static void compileBareName(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		LispVal object = cons.toList().get(1);
+		if (gateOff(ctx) || !ctx.layoutFormat.hasBare()) {
+			evaluateForEffectThenNil(object, ctx);
+			return;
+		}
+		WasmExprCompiler.compileExpr(object, ctx);
+		if (ctx.layoutFormat.numbers()) {
+			refNull(ctx);
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.BARE_NAME);
+			return;
+		}
+		int objSlot = ctx.allocTemp();
+		setLocal(ctx, objSlot);
+		getLocal(ctx, objSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
+		ctx.writer.write(Instruction.IF);
+		ctx.writer.write(Type.I32);
+		pushLayout(ctx, objSlot);
+		ctx.layoutFormat.kind(ctx.writer);
+		i32Const(ctx, WasmInstanceLayouts.KIND_BARE);
+		ctx.writer.write(Instruction.I32_EQ);
+		ctx.writer.write(Instruction.ELSE);
+		i32Const(ctx, 0);
+		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.IF);
+		ctx.writer.writeRefType(true, Type.EQ);
+		emitFramedString(ctx, () -> ctx.layoutFormat.nameOffset(ctx.writer, w -> pushLayout(ctx, objSlot)),
+				() -> ctx.layoutFormat.nameLength(ctx.writer, w -> pushLayout(ctx, objSlot)));
+		ctx.writer.write(Instruction.ELSE);
+		refNull(ctx);
+		ctx.writer.write(Instruction.END);
 	}
 
-	private static void compileLayoutSymbol(LispCons cons, WasmLispCompiler.Ctx ctx, LayoutText text) {
+	private static void compileLayoutSymbol(LispCons cons, WasmLispCompiler.Ctx ctx, boolean name) {
 		List<LispVal> args = cons.toList();
 		if (gateOff(ctx)) {
 			evaluateForEffectThenNil(args.get(1), ctx);
 			return;
+		}
+		if (ctx.layoutFormat.numbers() && args.size() == 2) {
+			// the object may be of a bare structure, which has a record in a module that
+			// asks for its symbols: another compile, told so
+			throw InstanceGateRefusal.of(LispLayout.STRUCT_TAG_PREFIX,
+					"the tag or the type of an object whose layout is a number is asked: " + cons.print());
 		}
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int objSlot = ctx.allocTemp();
@@ -1133,21 +1263,19 @@ final class WasmInstanceCompiler {
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.writeRefType(true, Type.EQ);
-		pushLayoutSymbol(ctx, objSlot, text);
+		// _str_build (NOT _str_fresh): WasmInstanceLayouts interned the text, so the
+		// symbol's id is the interned offset and it is eq to the same symbol spelled in
+		// the program or interned at run time.
+		if (name) {
+			ctx.layoutFormat.name(ctx.writer, w -> pushLayout(ctx, objSlot));
+		}
+		else {
+			ctx.layoutFormat.tag(ctx.writer, w -> pushLayout(ctx, objSlot));
+		}
+		WasmEmitHelper.emitStrBuildCall(ctx.writer);
 		ctx.writer.write(Instruction.ELSE);
 		refNull(ctx);
 		ctx.writer.write(Instruction.END);
-	}
-
-	/**
-	 * Pushes a symbol the layout record of the instance in {@code objSlot} cites.
-	 * {@code _str_build} (NOT {@code _str_fresh}): {@link WasmInstanceLayouts} interned
-	 * the text, so the symbol's id is the interned offset and it is {@code eq} to the
-	 * same symbol spelled in the program or interned at run time.
-	 */
-	private static void pushLayoutSymbol(WasmLispCompiler.Ctx ctx, int objSlot, LayoutText text) {
-		text.read(ctx.writer, w -> pushLayout(ctx, objSlot), w -> w.writeRefType(true, Type.EQ),
-				WasmEmitHelper::emitStrBuildCall);
 	}
 
 	/**
@@ -1176,9 +1304,9 @@ final class WasmInstanceCompiler {
 		setLocal(ctx, listSlot);
 		// The cursor starts at the LAYOUT's slot count, not at array.len: a
 		// change-class-reserved slots array is longer than the layout describes.
-		// A word has no count, and its structure no such room.
-		if (ctx.layoutFormat.words()) {
-			ctx.layoutFormat.isWord(ctx.writer, w -> pushLayout(ctx, objSlot));
+		// A number has no count, and its structure no such room.
+		if (ctx.layoutFormat.numbers()) {
+			ctx.layoutFormat.isNumber(ctx.writer, w -> pushLayout(ctx, objSlot));
 			ctx.writer.write(Instruction.IF);
 			ctx.writer.write(Type.I32);
 			getLocal(ctx, objSlot);
@@ -1188,7 +1316,7 @@ final class WasmInstanceCompiler {
 		}
 		pushLayout(ctx, objSlot);
 		ctx.layoutFormat.slotCount(ctx.writer);
-		if (ctx.layoutFormat.words()) {
+		if (ctx.layoutFormat.numbers()) {
 			ctx.writer.write(Instruction.END);
 		}
 		i32Const(ctx, 1);
@@ -1267,10 +1395,7 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.IF, 0x40);
-		pushLayout(ctx, objSlot);
-		ctx.layoutFormat.kind(ctx.writer);
-		i32Const(ctx, WasmInstanceLayouts.KIND_CLASS);
-		ctx.writer.write(Instruction.I32_LE_U);
+		ctx.layoutFormat.printsSlots(ctx.writer, w -> pushLayout(ctx, objSlot));
 		ctx.writer.write(Instruction.IF, 0x40);
 		pushLayout(ctx, objSlot);
 		ctx.layoutFormat.slotCount(ctx.writer);
@@ -1333,10 +1458,7 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.BR, 0);
 		ctx.writer.write(Instruction.END); // end loop
 		ctx.writer.write(Instruction.END); // end block
-		pushLayout(ctx, objSlot);
-		ctx.layoutFormat.nameOffset(ctx.writer);
-		pushLayout(ctx, objSlot);
-		ctx.layoutFormat.nameLength(ctx.writer);
+		ctx.layoutFormat.name(ctx.writer, w -> pushLayout(ctx, objSlot));
 		WasmEmitHelper.emitStrBuildCall(ctx.writer);
 		getLocal(ctx, listSlot);
 		WasmEmitHelper.emitNewCons(ctx);

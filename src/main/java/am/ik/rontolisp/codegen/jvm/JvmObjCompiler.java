@@ -772,6 +772,37 @@ final class JvmObjCompiler {
 		compileGuarded(cons, ctx, className, 1);
 	}
 
+	/**
+	 * {@code (%obj-bare-name obj)}: the name of the bare structure an object is of, a
+	 * string, or nil for any other value.
+	 */
+	static void compileBareName(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		LispVal object = cons.toList().get(1);
+		if (gateOff(ctx)) {
+			evaluateForEffectThenNil(object, ctx, className);
+			return;
+		}
+		JvmExprCompiler.compileExpr(object, ctx, className);
+		int objSlot = ctx.allocTemp();
+		ctx.body.astore(objSlot);
+		int hdrSlot = ctx.allocTemp();
+		MethodCode.Label toFalse = ctx.body.newLabel();
+		MethodCode.Label toEnd = ctx.body.newLabel();
+		emitInstanceGuard(ctx, objSlot, hdrSlot, toFalse);
+		ctx.body.aload(hdrSlot).checkcast(ctx.layoutPool.stringArrayClass(ctx.cp)).iconst_2().aaload();
+		JvmEmitHelper.compileStringLiteral(JvmLispCompiler.LayoutPool.BARE_KIND, ctx);
+		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, "equals", "(Ljava/lang/Object;)Z")).ifeq(toFalse);
+		MethodRefEntry concat = JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+		JvmEmitHelper.compileStringLiteral("\"", ctx);
+		ctx.body.aload(hdrSlot).checkcast(ctx.layoutPool.stringArrayClass(ctx.cp)).iconst_1().aaload();
+		ctx.body.invokevirtual(concat);
+		JvmEmitHelper.compileStringLiteral("\"", ctx);
+		ctx.body.invokevirtual(concat).goto_(toEnd);
+		ctx.body.labelBinding(toFalse);
+		ctx.body.aconst_null();
+		ctx.body.labelBinding(toEnd);
+	}
+
 	/** {@code (%obj-p obj)}. */
 	static void compileP(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		compileGuarded(cons, ctx, className, -1);

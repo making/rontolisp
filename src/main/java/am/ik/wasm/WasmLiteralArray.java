@@ -39,6 +39,11 @@ import org.jspecify.annotations.Nullable;
  * highest first, the high bit set in every byte but its last. A literal that starts
  * before the one in front of it ends has no element.
  * <p>
+ * Where that is fewer bytes ({@link #shape}) the numbers are of runs: a literal whose
+ * text is a double quote, no other and a double quote tells its own length, so those that
+ * stand one behind another are their count, any other literal its length, shifted left by
+ * two, the low bit telling which and the next the gap.
+ * <p>
  * The passes behind see one shape for every literal. {@link #settle} gives the ones the
  * finished module still reads in many places a global again.
  */
@@ -65,6 +70,9 @@ public final class WasmLiteralArray {
 
 	/** The bytes that declare a literal's global. */
 	private static final int DECLARATION = 5;
+
+	/** The bytes of a literal the start function looks for the end of are fewer. */
+	private static final int SCANNED = 1024;
 
 	/** The memory's bytes a literal is made of. */
 	private record Text(int offset, int length) implements Comparable<Text> {
@@ -131,7 +139,7 @@ public final class WasmLiteralArray {
 			return null;
 		}
 		BitSet held = held();
-		List<int[]> memory = initialized();
+		List<DataPackSegments.Segment> memory = initialized();
 		List<byte[]> entries = this.found.entries();
 		Object[] scanned = new Object[entries.size()];
 		WasmParallel.forEach(entries.size(), WasmParallel.threads(),
@@ -147,7 +155,6 @@ public final class WasmLiteralArray {
 		}
 		this.base = base(elements.stream().mapToInt(reads::get).toArray());
 		elements.forEach(text -> this.numbers.put(text, this.numbers.size() - this.base));
-		byte[] table = table(elements);
 
 		int arrayType = type(arrayOf(this.found.result()),
 				def -> def instanceof ArrayType a && a.elem().mutable() && a.elem().storage().equals(element));
@@ -158,6 +165,8 @@ public final class WasmLiteralArray {
 		int array = this.found.importedGlobals() + count(SEC_GLOBAL);
 		int read = this.found.importedFuncs() + this.found.funcTypes().length;
 		int segment = count(SEC_DATA);
+		Shape shape = shape(elements, arrayType, bytesType, segment, array);
+		byte[] table = shape.table();
 
 		List<byte[]> rewritten = new ArrayList<>(entries);
 		for (int d = 0; d < scanned.length; d++) {
@@ -165,7 +174,7 @@ public final class WasmLiteralArray {
 			ByteArrayOutputStream body = new UnsynchronizedByteArrayOutputStream();
 			@Nullable Run run = this.runs.get(d);
 			if (run == this.found.runs().get(0)) {
-				fill(body, entry, run, arrayType, bytesType, segment, table.length, array, elements.get(0).offset());
+				fill(body, entry, run, bytesType, shape);
 				this.literals.values()
 					.stream()
 					.filter(literal -> held.get(literal.global()) || !this.numbers.containsKey(new Text(literal)))
@@ -238,22 +247,27 @@ public final class WasmLiteralArray {
 		return held;
 	}
 
-	/** The memory the active segments write, as ranges of addresses. */
-	private List<int[]> initialized() {
-		List<int[]> ranges = new ArrayList<>();
+	/**
+	 * The active segments: what they write is in the memory where the array is filled.
+	 */
+	private List<DataPackSegments.Segment> initialized() {
 		@Nullable List<DataPackSegments.Segment> segments = DataPackSegments.parseData(this.found.section(SEC_DATA).payload());
-		if (segments != null) {
-			for (DataPackSegments.Segment s : segments) {
-				if (s.active()) {
-					ranges.add(new int[] { s.offset(), s.offset() + s.bytes().length });
-				}
+		return segments == null ? List.of() : segments.stream().filter(DataPackSegments.Segment::active).toList();
+	}
+
+	/** The segment that writes all of a literal's bytes, or null. */
+	private static DataPackSegments.@Nullable Segment holding(List<DataPackSegments.Segment> memory, Text text) {
+		for (DataPackSegments.Segment s : memory) {
+			if (text.offset() >= s.offset()
+					&& (long) text.offset() + text.length() <= (long) s.offset() + s.bytes().length) {
+				return s;
 			}
 		}
-		return ranges;
+		return null;
 	}
 
 	/** The places a body answers a literal at, in order, behind the run it opens with. */
-	private List<Site> sites(byte[] entry, @Nullable Run run, BitSet held, List<int[]> memory) {
+	private List<Site> sites(byte[] entry, @Nullable Run run, BitSet held, List<DataPackSegments.Segment> memory) {
 		List<Site> sites = new ArrayList<>();
 		int from = run == null ? 0 : run.end();
 		int[] starts = {};
@@ -276,8 +290,7 @@ public final class WasmLiteralArray {
 				}
 				Text text = new Text(WasmSections.readS(entry, new int[] { starts[at - 2] + 1 }),
 						WasmSections.readS(entry, new int[] { starts[at - 1] + 1 }));
-				if (memory.stream()
-					.anyMatch(m -> text.offset() >= m[0] && (long) text.offset() + text.length() <= m[1])) {
+				if (holding(memory, text) != null) {
 					sites.add(new Site(starts[at - 2], r.end(), text));
 				}
 			}
@@ -299,7 +312,7 @@ public final class WasmLiteralArray {
 		List<Text> elements = new ArrayList<>();
 		long end = 0;
 		for (Text text : texts) {
-			if (text.offset() >= end && text.length() >= 0 && text.length() <= Integer.MAX_VALUE >> 1) {
+			if (text.offset() >= end && text.length() >= 0 && text.length() <= Integer.MAX_VALUE >> 2) {
 				elements.add(text);
 				end = (long) text.offset() + text.length();
 			}
@@ -330,13 +343,85 @@ public final class WasmLiteralArray {
 		return base;
 	}
 
-	/** The segment the start function reads the elements' places from. */
-	private static byte[] table(List<Text> elements) {
+	/**
+	 * How the start function finds the elements: the segment it reads their places from,
+	 * and its loop over that, behind the array the segment is made.
+	 */
+	private record Shape(byte[] table, byte[] loop) {
+
+		int size() {
+			return this.table.length + this.loop.length;
+		}
+
+	}
+
+	/** The shape of fewer bytes. */
+	private Shape shape(List<Text> elements, int arrayType, int bytesType, int segment, int array) {
+		int locals = locals();
+		byte[] lengths = lengths(elements);
+		Shape spelled = new Shape(lengths,
+				filling(locals, elements.get(0).offset(), arrayType, bytesType, segment, lengths.length, array, false));
+		byte[] runs = runs(elements, initialized());
+		Shape scanned = new Shape(runs,
+				filling(locals, elements.get(0).offset(), arrayType, bytesType, segment, runs.length, array, true));
+		return scanned.size() < spelled.size() ? scanned : spelled;
+	}
+
+	/**
+	 * The segment of a loop that finds the end of a literal by its quotes: of each run of
+	 * such ones its length, of any other literal its bytes, shifted left by two, with 1
+	 * for the literal and 2 where a gap follows, then the gap.
+	 */
+	private static byte[] runs(List<Text> elements, List<DataPackSegments.Segment> memory) {
+		ByteArrayOutputStream table = new UnsynchronizedByteArrayOutputStream();
+		for (int i = 0; i < elements.size();) {
+			int run = 0;
+			while (i + run < elements.size() && quoted(elements.get(i + run), memory)
+					&& (run == 0 || gap(elements, i + run - 1) == 0)) {
+				run++;
+			}
+			int number = run > 0 ? run << 2 : elements.get(i).length() << 2 | 1;
+			i += Math.max(1, run);
+			int gap = gap(elements, i - 1);
+			septets(table, number | (gap != 0 ? 2 : 0));
+			if (gap != 0) {
+				septets(table, gap);
+			}
+		}
+		return table.toByteArray();
+	}
+
+	/** The bytes between an element and the next. */
+	private static int gap(List<Text> elements, int i) {
+		Text text = elements.get(i);
+		return i + 1 == elements.size() ? 0 : elements.get(i + 1).offset() - text.offset() - text.length();
+	}
+
+	/** Whether a literal ends at the first double quote behind the one it begins with. */
+	private static boolean quoted(Text text, List<DataPackSegments.Segment> memory) {
+		DataPackSegments.@Nullable Segment s = text.length() < 2 || text.length() >= SCANNED ? null
+				: holding(memory, text);
+		if (s == null) {
+			return false;
+		}
+		int from = text.offset() - s.offset();
+		int last = from + text.length() - 1;
+		if (s.bytes()[from] != '"') {
+			return false;
+		}
+		int at = from + 1;
+		while (s.bytes()[at] != '"' && at < last) {
+			at++;
+		}
+		return at == last && s.bytes()[at] == '"';
+	}
+
+	/** The segment of a loop that reads the length of each literal. */
+	private static byte[] lengths(List<Text> elements) {
 		ByteArrayOutputStream table = new UnsynchronizedByteArrayOutputStream();
 		for (int i = 0; i < elements.size(); i++) {
-			Text text = elements.get(i);
-			int gap = i + 1 == elements.size() ? 0 : elements.get(i + 1).offset() - text.offset() - text.length();
-			septets(table, text.length() << 1 | (gap != 0 ? 1 : 0));
+			int gap = gap(elements, i);
+			septets(table, elements.get(i).length() << 1 | (gap != 0 ? 1 : 0));
 			if (gap != 0) {
 				septets(table, gap);
 			}
@@ -391,34 +476,59 @@ public final class WasmLiteralArray {
 		indexed(body, Instruction.CALL, this.found.build());
 	}
 
+	/** The locals of the start function's first function, its parameters none. */
+	private int locals() {
+		List<ValType> declared = new ArrayList<>();
+		Run run = this.found.runs().get(0);
+		WasmCodeModel.readLocals(this.found.entries().get(run.func() - this.found.importedFuncs()), declared);
+		return declared.size();
+	}
+
+	/** The start function's locals, those of the loop behind them, and the loop. */
+	private static void fill(ByteArrayOutputStream body, byte[] entry, Run run, int bytesType, Shape shape) {
+		int[] p = { 0 };
+		WasmSections.writeU(body, WasmSections.readU(entry, p) + 2);
+		body.write(entry, p[0], run.start() - p[0]);
+		WasmSections.writeU(body, FILLING);
+		body.write(Type.I32.code());
+		WasmSections.writeU(body, 1);
+		body.write(0x63);
+		WasmSections.writeS(body, bytesType);
+		WasmSections.writeRaw(body, shape.loop());
+	}
+
+	/** The {@code i32} locals of the loop. */
+	private static final int FILLING = 8;
+
 	/**
-	 * The start function's locals, those of the loop behind them, and the loop: <pre>
+	 * The loop that fills the array: <pre>
 	 * x = the next number
 	 * gap = gap ? 0 : (array[i++] = build(end, x >> 1), x &amp; 1); a length is x >> 1
 	 * end += x
+	 * </pre> or, where the literals are looked for ({@code scanned}): <pre>
+	 * x = the next number
+	 * if gap: end += x; gap = 0
+	 * else: gap = x &amp; 2; n = x >> 2
+	 *   do: at = x &amp; 1 ? (at = end + n, n = 1, at) : behind the first quote behind end
+	 *     array[i++] = build(end, at - end); end = at
+	 *   while --n
 	 * </pre>
+	 * @param first the local the loop's begin at
+	 * @param offset where the first element is
 	 */
-	private void fill(ByteArrayOutputStream body, byte[] entry, Run run, int arrayType, int bytesType, int segment,
-			int size, int array, int first) {
-		List<ValType> declared = new ArrayList<>();
-		WasmCodeModel.readLocals(entry, declared);
-		int i = declared.size();
+	private byte[] filling(int first, int offset, int arrayType, int bytesType, int segment, int size, int array,
+			boolean scanned) {
+		int i = first;
 		int pos = i + 1;
 		int end = i + 2;
 		int x = i + 3;
 		int gap = i + 4;
 		int b = i + 5;
-		int bytes = i + 6;
-		int[] p = { 0 };
-		WasmSections.writeU(body, WasmSections.readU(entry, p) + 2);
-		body.write(entry, p[0], run.start() - p[0]);
-		WasmSections.writeU(body, 6);
-		body.write(Type.I32.code());
-		WasmSections.writeU(body, 1);
-		body.write(0x63);
-		WasmSections.writeS(body, bytesType);
-
-		i32(body, first);
+		int n = i + 6;
+		int at = i + 7;
+		int bytes = i + FILLING;
+		ByteArrayOutputStream body = new UnsynchronizedByteArrayOutputStream();
+		i32(body, offset);
 		indexed(body, Instruction.SET_LOCAL, end);
 		i32(body, 0);
 		i32(body, size);
@@ -448,27 +558,81 @@ public final class WasmLiteralArray {
 		body.write(Instruction.END);
 		indexed(body, Instruction.GET_LOCAL, gap);
 		body.write(Instruction.IF);
-		body.write(Type.I32.code());
-		i32(body, 0);
-		body.write(Instruction.ELSE);
-		indexed(body, Instruction.GET_GLOBAL, array);
-		indexed(body, Instruction.GET_LOCAL, i);
-		indexed(body, Instruction.GET_LOCAL, end);
-		half(body, x);
-		indexed(body, Instruction.CALL, this.found.build());
-		gc(body, Instruction.ARRAY_SET, arrayType);
-		increment(body, i);
-		indexed(body, Instruction.GET_LOCAL, x);
-		i32(body, 1);
-		body.write(Instruction.I32_AND);
-		half(body, x);
-		indexed(body, Instruction.SET_LOCAL, x);
-		body.write(Instruction.END);
-		indexed(body, Instruction.SET_LOCAL, gap);
-		indexed(body, Instruction.GET_LOCAL, end);
-		indexed(body, Instruction.GET_LOCAL, x);
-		body.write(Instruction.I32_ADD);
-		indexed(body, Instruction.SET_LOCAL, end);
+		if (scanned) {
+			body.write(0x40);
+			sum(body, end, x);
+			indexed(body, Instruction.SET_LOCAL, end);
+			i32(body, 0);
+			indexed(body, Instruction.SET_LOCAL, gap);
+			body.write(Instruction.ELSE);
+			masked(body, x, 2);
+			indexed(body, Instruction.SET_LOCAL, gap);
+			shifted(body, x, 2);
+			indexed(body, Instruction.SET_LOCAL, n);
+			body.write(Instruction.LOOP);
+			body.write(0x40);
+			masked(body, x, 1);
+			body.write(Instruction.IF);
+			body.write(0x40);
+			sum(body, end, n);
+			indexed(body, Instruction.SET_LOCAL, at);
+			i32(body, 1);
+			indexed(body, Instruction.SET_LOCAL, n);
+			body.write(Instruction.ELSE);
+			indexed(body, Instruction.GET_LOCAL, end);
+			i32(body, 1);
+			body.write(Instruction.I32_ADD);
+			indexed(body, Instruction.SET_LOCAL, at);
+			body.write(Instruction.LOOP);
+			body.write(0x40);
+			indexed(body, Instruction.GET_LOCAL, at);
+			body.write(Instruction.I32_LOAD8_U);
+			body.write(0);
+			body.write(0);
+			increment(body, at);
+			i32(body, '"');
+			body.write(Instruction.I32_NE);
+			indexed(body, Instruction.BR_IF, 0);
+			body.write(Instruction.END);
+			body.write(Instruction.END);
+			indexed(body, Instruction.GET_GLOBAL, array);
+			indexed(body, Instruction.GET_LOCAL, i);
+			indexed(body, Instruction.GET_LOCAL, end);
+			indexed(body, Instruction.GET_LOCAL, at);
+			indexed(body, Instruction.GET_LOCAL, end);
+			body.write(Instruction.I32_SUB);
+			indexed(body, Instruction.CALL, this.found.build());
+			gc(body, Instruction.ARRAY_SET, arrayType);
+			increment(body, i);
+			indexed(body, Instruction.GET_LOCAL, at);
+			indexed(body, Instruction.SET_LOCAL, end);
+			indexed(body, Instruction.GET_LOCAL, n);
+			i32(body, 1);
+			body.write(Instruction.I32_SUB);
+			indexed(body, Instruction.TEE_LOCAL, n);
+			indexed(body, Instruction.BR_IF, 0);
+			body.write(Instruction.END);
+			body.write(Instruction.END);
+		}
+		else {
+			body.write(Type.I32.code());
+			i32(body, 0);
+			body.write(Instruction.ELSE);
+			indexed(body, Instruction.GET_GLOBAL, array);
+			indexed(body, Instruction.GET_LOCAL, i);
+			indexed(body, Instruction.GET_LOCAL, end);
+			shifted(body, x, 1);
+			indexed(body, Instruction.CALL, this.found.build());
+			gc(body, Instruction.ARRAY_SET, arrayType);
+			increment(body, i);
+			masked(body, x, 1);
+			shifted(body, x, 1);
+			indexed(body, Instruction.SET_LOCAL, x);
+			body.write(Instruction.END);
+			indexed(body, Instruction.SET_LOCAL, gap);
+			sum(body, end, x);
+			indexed(body, Instruction.SET_LOCAL, end);
+		}
 		i32(body, 0);
 		indexed(body, Instruction.SET_LOCAL, x);
 		indexed(body, Instruction.GET_LOCAL, i);
@@ -476,6 +640,19 @@ public final class WasmLiteralArray {
 		body.write(Instruction.I32_NE);
 		indexed(body, Instruction.BR_IF, 0);
 		body.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	private static void sum(ByteArrayOutputStream body, int local, int other) {
+		indexed(body, Instruction.GET_LOCAL, local);
+		indexed(body, Instruction.GET_LOCAL, other);
+		body.write(Instruction.I32_ADD);
+	}
+
+	private static void masked(ByteArrayOutputStream body, int local, int bit) {
+		indexed(body, Instruction.GET_LOCAL, local);
+		i32(body, bit);
+		body.write(Instruction.I32_AND);
 	}
 
 	private static void increment(ByteArrayOutputStream body, int local) {
@@ -485,9 +662,9 @@ public final class WasmLiteralArray {
 		indexed(body, Instruction.SET_LOCAL, local);
 	}
 
-	private static void half(ByteArrayOutputStream body, int local) {
+	private static void shifted(ByteArrayOutputStream body, int local, int bits) {
 		indexed(body, Instruction.GET_LOCAL, local);
-		i32(body, 1);
+		i32(body, bits);
 		body.write(Instruction.I32_SHR_U);
 	}
 

@@ -1911,7 +1911,7 @@ signals a `type-error` for every row.
   closed stream, `(symbol-name 3)` was `"3"`, and the component refused an `await` among the arguments
   of a `(%f ...)` (`WasmAwaitNormalizer` asks the same). The Java front end's generated functions have
   bare `%` names no table holds: one that hands a checked built-in a value it made itself does so in
-  `java.lisp` (`%java-hold-class-of-tag`), or its module pays for the check.
+  `java.lisp`, or its module pays for the check.
   Raw / gzip -9 of a Worker, 2026-12-25: the checks alone hello-ningle +155 / -42 B (19 stream checks in
   `local-time` and `yason`, two symbol checks in `alexandria`); with the open string stream, the split
   helper and the helpers off the name table (`.kb/optimize-dead-code-elimination.md`, "A registry row

@@ -1730,22 +1730,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			// the structures of a class and of the classes under it one after another, so
 			// the layouts a class's test lists are one run of a search over them
 			Map<JavaClass, List<JavaClass>> under = new HashMap<>();
-			List<JavaClass> roots = new ArrayList<>();
-			for (JavaClass declaration : defined) {
-				JavaClass above = declaration.superclass;
-				if (above != null && defined.contains(above)) {
-					under.computeIfAbsent(above, key -> new ArrayList<>()).add(declaration);
-				}
-				else {
-					roots.add(declaration);
-				}
-			}
-			List<JavaClass> preorder = new ArrayList<>();
-			for (JavaClass root : roots) {
-				preorder(root, under, preorder);
-			}
 			List<LispVal> tests = new ArrayList<>();
-			for (JavaClass declaration : preorder) {
+			for (JavaClass declaration : structureOrder(defined, under)) {
 				List<JavaClass> subtree = new ArrayList<>();
 				preorder(declaration, under, subtree);
 				structure(declaration, subtree.size() > 1 ? subtree : null, forms);
@@ -1773,6 +1759,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			header.addAll(structureOptions());
 			forms.add(list(cl("defstruct"), list(header), LAMBDA_FUNCTION));
 		}
+		structureNames(forms);
 		forms.addAll(made);
 		if (this.suspended && scheduled() && !runs) {
 			throw unsupported(0, "a program with no main starting threads or a server on a target with one stack");
@@ -3181,6 +3168,34 @@ final class JavaLowering implements JavaEmitter.Context {
 		defined.add(declaration);
 	}
 
+	/**
+	 * Classes in the order their structures are written where the program searches its
+	 * classes: each before the classes under it, the classes under one, and those under
+	 * none, in the table's order.
+	 * @param classes the classes, the classes above each among them
+	 * @param under where the classes directly under each are put
+	 */
+	private List<JavaClass> structureOrder(Set<JavaClass> classes, Map<JavaClass, List<JavaClass>> under) {
+		List<JavaClass> roots = new ArrayList<>();
+		for (JavaClass declaration : this.classes.all()) {
+			if (!classes.contains(declaration)) {
+				continue;
+			}
+			JavaClass above = declaration.superclass;
+			if (above != null && classes.contains(above)) {
+				under.computeIfAbsent(above, key -> new ArrayList<>()).add(declaration);
+			}
+			else {
+				roots.add(declaration);
+			}
+		}
+		List<JavaClass> order = new ArrayList<>();
+		for (JavaClass root : roots) {
+			preorder(root, under, order);
+		}
+		return order;
+	}
+
 	/** A class, then the classes under it, each before the classes under it. */
 	private static void preorder(JavaClass declaration, Map<JavaClass, List<JavaClass>> under, List<JavaClass> out) {
 		out.add(declaration);
@@ -3232,6 +3247,75 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** The options a structure's header ends with. */
 	private List<LispVal> structureOptions() {
 		return isJavaAlone() ? List.of(UNNAMED_MISS, BARE) : List.of(UNNAMED_MISS);
+	}
+
+	/**
+	 * Where a structure tells the place of its class's object
+	 * ({@link #placedStructures}), the function answering the place,
+	 * {@link #STRUCTURE_PLACE}, and in a module that is Java alone the one answering the
+	 * name of an object's structure: the class objects' names, whose own texts are then
+	 * no data of it.
+	 * @param forms where the functions go
+	 */
+	private void structureNames(List<LispVal> forms) {
+		List<JavaClass> placed = this.placedStructures;
+		Map<String, Long> places = this.lazyObjects;
+		if (placed == null || places == null) {
+			return;
+		}
+		// no structure is at place 0; a mock's is at its class's
+		Map<JavaClass, List<JavaClass>> answering = new HashMap<>();
+		for (JavaClass declaration : Objects.requireNonNull(this.taggedClasses)) {
+			answering.computeIfAbsent(this.classes.mocks.reported(declaration), of -> new ArrayList<>())
+				.add(declaration);
+		}
+		List<LispVal> which = new ArrayList<>(List.of(cl("%obj-which"), RECEIVER, quote(NIL)));
+		for (JavaClass declaration : placed) {
+			which.add(quote(structureTags(Objects.requireNonNull(answering.get(declaration)))));
+		}
+		List<JavaClass> lambdas = List.copyOf(this.classes.taggedLambdas);
+		for (JavaClass target : lambdas) {
+			which.add(quote(list(new LispSymbol(STRUCT_TAG + lambdaStructure(target).name()))));
+		}
+		forms.add(list(cl("defun"), STRUCTURE_PLACE, list(RECEIVER), list(which)));
+		if (!isJavaAlone()) {
+			return;
+		}
+		LispVal name = call("svref", CLASS_NAMES, PLACE);
+		if (!lambdas.isEmpty()) {
+			// a lambda's class is named after its interface, whose class object is not
+			// always made
+			List<Integer> interfaces = lambdaPlaces(places);
+			List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+			arms.add(list(call("<=", PLACE, integer(placed.size())), name));
+			for (int i = 0; i < interfaces.size(); i++) {
+				if (interfaces.get(i) == 0) {
+					arms.add(list(call("eql", PLACE, integer(placed.size() + i + 1)),
+							string(lambdas.get(i).binaryName + JavaNames.LAMBDAS)));
+				}
+			}
+			arms.add(list(T,
+					list(cl("%string-concat"), call("svref", CLASS_NAMES, runtimeCall("text-placed",
+							string(numbersText(interfaces)), call("-", PLACE, integer(placed.size())))),
+							string(JavaNames.LAMBDAS))));
+			name = list(arms);
+		}
+		forms.add(list(cl("defun"), runtime("structure-name"), list(RECEIVER),
+				JavaForms.let(PLACE, list(STRUCTURE_PLACE, RECEIVER), List.of(name))));
+	}
+
+	/**
+	 * Of each lambda that is a structure the place of its interface's class object, 0 for
+	 * one that has no class ({@link #classedLambdas}) or is of an intersection.
+	 */
+	private List<Integer> lambdaPlaces(Map<String, Long> places) {
+		List<Integer> found = new ArrayList<>();
+		for (JavaClass target : this.classes.taggedLambdas) {
+			boolean placed = this.classes.classedLambdas.contains(target) && !this.classes.isIntersection(target);
+			found
+				.add(placed ? Objects.requireNonNull(places.get(classValue(raw(target), false).name())).intValue() : 0);
+		}
+		return found;
 	}
 
 	/** The tags of the structures of the classes, as a list. */
@@ -16242,6 +16326,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Effects saved = this.effects;
 		this.effects = new Effects();
 		this.taggedClasses = null;
+		this.placedStructures = null;
 		// the table Object's function finds an object's class by, which the functions of
 		// the other classes of many classes under them read too
 		long instantiable = deepestFirst.stream()
@@ -16255,10 +16340,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.classedLambdas = classed;
 			this.classes.grown();
 		}
-		// the table is then of places (placed): the class objects of the classes it
-		// holds, TEXT_TABLE or more, are made where first asked for
-		this.lambdasByTag = this.suspended && this.session == null && this.classesTagged
-				&& classed.stream().filter(target -> !this.classes.isIntersection(target)).count() >= LAMBDAS_TAGGED;
+		// the class objects of the classes an object can be of, TEXT_TABLE or more, are
+		// then made where first asked for (placed), and a structure tells its class
+		this.lambdasByPlace = this.suspended && this.session == null && this.classesTagged;
 		Map<JavaClass, List<JavaClass>> under = this.classes.classOfs.isEmpty() ? null
 				: underEach(deepestFirst, declaration -> !declaration.isAbstract);
 		for (JavaClass of : List.copyOf(this.classes.classOfs)) {
@@ -16481,31 +16565,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			forms.add(annotationLineFunction());
 		}
 		List<JavaClass> tagged = this.taggedClasses;
-		Map<String, Long> lazy = this.lazyObjects;
-		if (tagged != null && lazy != null) {
-			// of each tag the place of the class's object, made where it is first asked:
-			// the tags of the names the objects are made with
-			List<Integer> named = new ArrayList<>();
-			List<LispVal> renamed = new ArrayList<>(List.of(cl("list")));
-			for (JavaClass declaration : tagged) {
-				JavaClass reported = this.classes.mocks.reported(declaration);
-				long place = Objects.requireNonNull(lazy.get(classValue(raw(reported)).name()));
-				String structure = JavaNames.structure(declaration).name();
-				if (reported == declaration && structure.equals(declaration.binaryName)) {
-					named.add((int) place);
-				}
-				else {
-					renamed.add(integer(place));
-					renamed.add(string("%struct-" + structure));
-				}
-			}
-			forms.add(list(cl("defvar"), CLASSES_BY_TAG, NIL));
-			inits.add(call("setq", CLASSES_BY_TAG, runtimeCall("places-by-tag", string(numbersText(named)),
-					function(CLASS_OBJECT_NAME), renamed.size() > 1 ? list(renamed) : NIL)));
-			forms.add(
-					list(cl("defun"), CLASS_OBJECT_OF, list(PLACE), call("if", PLACE, list(CLASS_OBJECT, PLACE), NIL)));
-		}
-		else if (tagged != null) {
+		if (tagged != null && this.lazyObjects == null) {
 			// after the objects it holds; a structure is named as its class's binary name
 			// but where that has no lower-case letter (JavaNames.mangle): its tag written
 			List<LispVal> named = new ArrayList<>(List.of(cl("vector")));
@@ -16813,10 +16873,27 @@ final class JavaLowering implements JavaEmitter.Context {
 			return;
 		}
 		Map<String, Long> places = new HashMap<>();
+		List<JavaClass> structures = lazy ? this.taggedClasses : null;
+		if (structures != null) {
+			// an object's structure tells the place of its class's object
+			Set<JavaClass> above = new HashSet<>();
+			for (JavaClass declaration : structures) {
+				structured(declaration, above);
+			}
+			Set<JavaClass> answered = new HashSet<>();
+			structures.forEach(declaration -> answered.add(this.classes.mocks.reported(declaration)));
+			this.placedStructures = structureOrder(above, new HashMap<>()).stream().filter(answered::contains).toList();
+			for (JavaClass declaration : this.placedStructures) {
+				places.put(classValue(raw(declaration)).name(), (long) places.size() + 1);
+			}
+			if (places.size() != this.placedStructures.size()) {
+				throw new IllegalStateException("two classes an object can be of have one class object");
+			}
+		}
 		for (LispVal object : made.values()) {
 			String name = ((LispSymbol) object).name();
 			if (lazy || tested.contains(name)) {
-				places.put(name, (long) places.size() + 1);
+				places.putIfAbsent(name, (long) places.size() + 1);
 			}
 		}
 		this.objectsAsked = lazy;
@@ -16938,6 +17015,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * are made before anything of the program runs.
 	 */
 	private @Nullable Map<String, Long> lazyObjects;
+
+	/**
+	 * The classes an object can be of in the order of their structures, whose class
+	 * objects have the first places in that order, where the program finds a class by an
+	 * object's structure ({@link #structureClass}).
+	 */
+	private @Nullable List<JavaClass> placedStructures;
 
 	/** Whether the tables {@link #placed} rewrites ask an object by its place. */
 	private boolean objectsAsked;
@@ -17221,10 +17305,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * A form with each read of a class object's variable a read of its place, where the
 	 * objects are made where each is first asked for ({@link #lazyObjects}): the
 	 * variables are gone. A read of {@link #JDK_TYPES} is a call making them, and a class
-	 * object found by a tag is found by its place. A form made anew around a read is told
-	 * ({@code rewritten}), each once however many forms share it: what the lowering knows
-	 * of a form by its identity ({@link JavaResumable.Facts}) it knows of the one made of
-	 * it.
+	 * object found by an object's tag is found by its structure's place. A form made anew
+	 * around a read is told ({@code rewritten}), each once however many forms share it:
+	 * what the lowering knows of a form by its identity ({@link JavaResumable.Facts}) it
+	 * knows of the one made of it.
 	 */
 	private static LispVal objectsAsked(LispVal form, Map<String, Long> places, boolean jdkTypes,
 			Map<LispVal, LispVal> rewritten) {
@@ -17274,8 +17358,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			made.add(each);
 		}
 		LispVal asked = changed ? list(made) : form;
-		return form.car().equals(CLASS_OF_TAG_OP) && elements.get(2).equals(CLASSES_BY_TAG)
-				? list(CLASS_OBJECT_OF, asked) : asked;
+		if (form.car().equals(CLASS_OF_TAG_OP) && elements.get(2).equals(CLASSES_BY_TAG)) {
+			// (%obj-tag value) told the class
+			return list(STRUCTURE_CLASS, ((LispCons) ((LispCons) asked).toList().get(1)).toList().get(1));
+		}
+		return asked;
 	}
 
 	/** The class objects' names by their places, slices of {@link #OBJECTS_SLICE}. */
@@ -17291,10 +17378,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol CLASS_OBJECT = new LispSymbol("%class-object");
 
 	/**
-	 * The function answering the class object at a place, or {@code nil} for none: what
-	 * an object's tag finds.
+	 * The function answering the class of an object by its structure, or {@code nil} for
+	 * a value that is none, where the class objects are made where first asked for
+	 * ({@link #structureClass}).
 	 */
-	private static final LispSymbol CLASS_OBJECT_OF = new LispSymbol("%class-object-of");
+	private static final LispSymbol STRUCTURE_CLASS = new LispSymbol("%structure-class");
+
+	/**
+	 * The function answering which of the program's structures an object is of, from 1,
+	 * or {@code nil}: the place of its class's object ({@link #placedStructures}), or of
+	 * a lambda one behind the last of those.
+	 */
+	private static final LispSymbol STRUCTURE_PLACE = new LispSymbol("%structure-place");
 
 	/**
 	 * The function answering whether a value is the class object at a place, which makes
@@ -26524,7 +26619,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<LispVal> functions = new ArrayList<>();
 		LispVal instances = list(arms);
-		if (any ? arms.size() > TEXT_TABLE : this.classesTagged && arms.size() - 1 > TAGGED_UNDER) {
+		boolean lambdas = false;
+		for (JavaClass target : this.classes.classedLambdas) {
+			lambdas |= any || target.isSubclassOf(of);
+		}
+		if (any ? arms.size() > TEXT_TABLE
+				: this.classesTagged && (arms.size() - 1 > TAGGED_UNDER || lambdas && this.lambdasByPlace)) {
 			// the object of the class an object's structure is of, found by its tag: an
 			// arm a class was a test of its structure and the class's objects below it.
 			// Object's function makes the table; of another class, an object's structure
@@ -26540,10 +26640,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			instances = runtimeCall("class-of-tag", list(cl("%obj-tag"), RECEIVER), CLASSES_BY_TAG);
 			arms = new ArrayList<>(List.of(cl("cond"), list(instances)));
-		}
-		boolean lambdas = false;
-		for (JavaClass target : this.classes.classedLambdas) {
-			lambdas |= any || target.isSubclassOf(of);
+			// a lambda's structure tells its class as an object's does
+			lambdas &= !this.lambdasByPlace;
 		}
 		if (any && (this.generated.contains(CLASS_NAME) || this.generated.contains(SIMPLE_NAME))) {
 			// the class of an object of the program's classes, which getClass().getName()
@@ -26596,14 +26694,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** That class, or {@code nil} for any other value ({@link #lambdaClasses}). */
 	private static final LispSymbol LAMBDA_CLASS_OF = new LispSymbol("%lambda-class-of");
 
+	/**
+	 * The classes of the lambdas {@link #structureClass} made, by how far their
+	 * structures are behind the classes'.
+	 */
+	private static final LispSymbol LAMBDA_CLASSES = new LispSymbol("%lambda-classes");
+
 	/** The function making the class of the lambdas of some interfaces. */
 	private static final LispSymbol LAMBDAS_OF = new LispSymbol("%lambdas-of");
-
-	/**
-	 * The interfaces' places by the tags of their lambdas' structures, and a class made
-	 * in its interface's place, where {@link #lambdasByTag}.
-	 */
-	private static final LispSymbol LAMBDAS_BY_TAG = new LispSymbol("%lambdas-by-tag");
 
 	/**
 	 * The kind of a lambdas' class ({@code Class}'s {@code kind}): a bit above every
@@ -26614,20 +26712,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int LAMBDAS_KIND = 1 << 29 | CLASS_PROGRAM;
 
 	/**
-	 * From how many interfaces the classes of their lambdas are found by the structure's
-	 * tag ({@link #lambdasByTag}): an arm is some 60 B of wasm, an interface in the table
-	 * two, and the table some 400 B -- 750 where a start-up image would have dropped what
-	 * makes it (measured 2026-12-13).
+	 * Whether the class of a lambda is found by its structure as a class's object is
+	 * ({@link #structureClass}).
 	 */
-	private static final int LAMBDAS_TAGGED = 8;
-
-	/**
-	 * Whether the class of a lambda made for one interface is found by its structure's
-	 * tag, as a class's object is ({@link #CLASSES_BY_TAG}): where the program makes that
-	 * table of the places of class objects made where first asked for
-	 * ({@link #lazyObjects}), which name each place.
-	 */
-	private boolean lambdasByTag;
+	private boolean lambdasByPlace;
 
 	/**
 	 * The interfaces whose lambdas have a class: one class for the lambdas of an
@@ -26705,24 +26793,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * whether the value is a lambda of the class, as it asks the class of a structure
 	 * ({@code Class.test0}, {@code structureClass0}). {@link #LAMBDA_CLASS_OF} has an arm
 	 * for an interface -- the test of its lambdas' structure and a variable holding the
-	 * class once it is made (some 50 B of wasm an arm) -- but where the program finds a
-	 * structure's class by its tag ({@link #lambdasByTag}): the tag of the lambdas of one
-	 * interface then finds the interface's place in a table of its own
-	 * ({@code %java-places-by-tag} of the classes' names with {@code $$Lambda}; a
-	 * character or two of a text an interface), which holds the class in the place's
-	 * stead once it is made, and the arms are the intersections'. The table is made where
-	 * a value is first asked: a start-up asking none leaves nothing in its image. On a
-	 * target of threads the classes are made before the program runs: two threads asking
-	 * at once would make two.
+	 * class once it is made (some 50 B of wasm an arm) -- but where the structure tells
+	 * the class ({@link #structureClass}), whose arms are the intersections'. On a target
+	 * of threads the classes are made before the program runs: two threads asking at once
+	 * would make two.
 	 */
 	private void lambdaClasses(List<LispVal> forms, List<LispVal> inits) {
+		boolean byPlace = this.lambdasByPlace;
 		if (this.classes.classedLambdas.isEmpty()) {
+			if (byPlace) {
+				forms.add(structureClass(NIL));
+			}
 			return;
-		}
-		// the class objects' places, where a lambda's class is found by its tag
-		Map<String, Long> byTag = this.lambdasByTag ? this.lazyObjects : null;
-		if (this.lambdasByTag && byTag == null) {
-			throw new IllegalStateException("a lambda's class is found by a table the pass does not make");
 		}
 		JavaClass type = this.classes.library(CLASS);
 		Method constructor = constructors(type).get(0);
@@ -26737,15 +26819,13 @@ final class JavaLowering implements JavaEmitter.Context {
 				list(cl("%string-concat"), list(slotAccessor(type, "name"), first), string(JavaNames.LAMBDAS)),
 				List.of(form(JavaNames.creator(constructor), List.of(name, simple, string(""), integer(LAMBDAS_KIND),
 						classValue(this.objectType, false), call("or", all, call("vector", first)), NIL, NIL, NIL))))));
-		List<Integer> places = new ArrayList<>();
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		for (JavaClass target : this.classes.classedLambdas) {
 			List<JavaClass> implemented = implemented(target);
-			LispSymbol held = classValue(raw(implemented.get(0)), false);
-			if (byTag != null && implemented.size() == 1) {
-				places.add(Objects.requireNonNull(byTag.get(held.name())).intValue());
+			if (byPlace && implemented.size() == 1) {
 				continue;
 			}
+			LispSymbol held = classValue(raw(implemented.get(0)), false);
 			LispVal interfaces = NIL;
 			if (implemented.size() > 1) {
 				List<LispVal> each = new ArrayList<>(List.of(cl("vector")));
@@ -26764,25 +26844,52 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		LispVal armed = arms.size() > 1 ? list(arms) : NIL;
-		if (byTag != null) {
-			// a structure's tag is "%struct-" and its name: the class's
-			LispVal named = list(cl("lambda"), list(PLACE),
-					list(cl("%string-concat"), list(CLASS_OBJECT_NAME, PLACE), string(JavaNames.LAMBDAS)));
-			LispSymbol tag = new LispSymbol("%g");
-			forms.add(list(cl("defvar"), LAMBDAS_BY_TAG, NIL));
-			armed = JavaForms
-				.let(tag, list(cl("%obj-tag"), RECEIVER),
-						List.of(JavaForms.let(PLACE, runtimeCall("class-of-tag", tag, call("or", LAMBDAS_BY_TAG,
-								call("setq", LAMBDAS_BY_TAG,
-										runtimeCall("places-by-tag", string(numbersText(places)), named, NIL)))),
-								List.of(call("if", call("integerp", PLACE),
-										runtimeCall("hold-class-of-tag", tag, LAMBDAS_BY_TAG,
-												list(LAMBDAS_OF, list(CLASS_OBJECT, PLACE), NIL)),
-										call("or", PLACE, armed))))));
+		if (byPlace) {
+			forms.add(list(cl("defvar"), LAMBDA_CLASSES, NIL));
+			inits.add(call("setq", LAMBDA_CLASSES, call("make-array", integer(this.classes.taggedLambdas.size() + 1),
+					new LispSymbol(":INITIAL-ELEMENT"), NIL)));
+			forms.add(structureClass(armed));
+			armed = list(STRUCTURE_CLASS, RECEIVER);
 		}
 		forms.add(list(cl("defun"), LAMBDA_CLASS_OF, list(RECEIVER), armed));
 		forms.add(list(cl("defun"), LAMBDA_CLASS, list(RECEIVER),
 				call("or", list(LAMBDA_CLASS_OF, RECEIVER), runtimeCall("no-class", RECEIVER))));
+	}
+
+	/**
+	 * The function answering the class of an object by its structure
+	 * ({@link #STRUCTURE_PLACE}), {@code nil} for any other value: the class object at
+	 * the place. A structure of the lambdas of one interface tells the interface's place
+	 * by a text of numbers, whose lambdas' class is made where it is first asked.
+	 * @param otherwise the class of a lambda of no such interface
+	 */
+	private LispVal structureClass(LispVal otherwise) {
+		Map<String, Long> places = this.lazyObjects;
+		List<JavaClass> placed = this.placedStructures;
+		if (places == null || placed == null) {
+			throw new IllegalStateException("a structure tells no place of a class object made before the program");
+		}
+		LispVal object = list(CLASS_OBJECT, PLACE);
+		if (!this.classes.taggedLambdas.isEmpty()) {
+			List<Integer> interfaces = lambdaPlaces(places);
+			LispVal lambda = otherwise;
+			if (interfaces.stream().anyMatch(place -> place > 0)) {
+				LispSymbol at = new LispSymbol("%k");
+				LispSymbol of = new LispSymbol("%i");
+				LispVal made = call("setf", call("svref", LAMBDA_CLASSES, at),
+						list(LAMBDAS_OF, list(CLASS_OBJECT, of), NIL));
+				lambda = JavaForms
+					.let(at, call("-", PLACE, integer(placed.size())),
+							List.of(call("or", call("svref", LAMBDA_CLASSES, at),
+									JavaForms.let(of, runtimeCall("text-placed", string(numbersText(interfaces)), at),
+											List.of(interfaces.contains(0)
+													? call("if", call(">", of, integer(0)), made, otherwise)
+													: made)))));
+			}
+			object = call("if", call("<=", PLACE, integer(placed.size())), object, lambda);
+		}
+		return list(cl("defun"), STRUCTURE_CLASS, list(RECEIVER),
+				JavaForms.let(PLACE, list(STRUCTURE_PLACE, RECEIVER), List.of(call("if", PLACE, object, NIL))));
 	}
 
 	/** Whether a kind ({@code Class}'s) is a lambdas' class's. */

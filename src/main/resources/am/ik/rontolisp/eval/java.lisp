@@ -465,12 +465,18 @@ Caused by: " (%substring line 27 (length line)))
           (setf (gethash object rontolisp::%java-identities)
                 rontolisp::%java-identity-count)))))
 
-;; The name a structure of the program was declared with, off the tag of its instance
-;; ("%struct-" before the name): the lowering escapes a name holding no lowercase letter
-;; behind "j%". No value of a Java program but an instance of one comes here.
+;; The name a structure of the program was declared with: the lowering escapes a name
+;; holding no lowercase letter behind "j%". No value of a Java program but an instance of
+;; one comes here. A wasm module that is Java alone has no tag of a structure
+;; (%obj-bare-name), elsewhere the name is behind the tag's "%struct-"; and one that makes
+;; its class objects where they are first asked for defines this function itself.
+#-rontolisp-java-named
 (defun rontolisp::%java-structure-name (object)
-  (let* ((tag (symbol-name (%obj-tag object)))
-         (name (if (> (length tag) 8) (%substring tag 8 (length tag)) tag)))
+  (let ((name
+         #+rontolisp-java-alone (%obj-bare-name object)
+         #-rontolisp-java-alone
+         (let ((tag (symbol-name (%obj-tag object))))
+           (if (> (length tag) 8) (%substring tag 8 (length tag)) tag))))
     (if (and (> (length name) 2) (char= (char name 0) #\j)
              (char= (char name 1) #\%))
         (%substring name 2 (length name))
@@ -537,25 +543,6 @@ Caused by: " (%substring line 27 (length line)))
       (let ((class (svref classes i)))
         (setf (gethash (%string-concat "%struct-" (funcall name class)) table)
               class))
-      (setq i (+ i 1)))
-    (while renamed
-      (setf (gethash (car (cdr renamed)) table) (car renamed))
-      (setq renamed (cdr (cdr renamed))))
-    table))
-
-;; Of each class an object can be of, the place of its class object by the tag of the
-;; objects' structure, where the class objects are made where first asked for: of the
-;; places TEXT lists (a text of numbers) "%struct-" and the binary name NAME answers of
-;; the place; RENAMED holds each other place and its tag after it.
-(defun rontolisp::%java-places-by-tag (text name renamed)
-  (let ((table (make-hash-table :test 'equal))
-        (i 0)
-        (n (truncate (- (length text) 1) (- (char-code (char text 0)) 48))))
-    (declare (type (signed-byte 32) i n))
-    (while (< i n)
-      (let ((place (rontolisp::%java-text-number text i)))
-        (setf (gethash (%string-concat "%struct-" (funcall name place)) table)
-              place))
       (setq i (+ i 1)))
     (while renamed
       (setf (gethash (car (cdr renamed)) table) (car renamed))
@@ -635,10 +622,6 @@ Caused by: " (%substring line 27 (length line)))
 ;; tag, or one of no class there.
 (defun rontolisp::%java-class-of-tag (tag table)
   (if tag (values (gethash (symbol-name tag) table)) nil))
-
-;; CLASS, the answer for TAG among TABLE's from now on.
-(defun rontolisp::%java-hold-class-of-tag (tag table class)
-  (setf (gethash (symbol-name tag) table) class))
 
 ;; getClass() read as a value of what no class object stands for: a lambda.
 (defun rontolisp::%java-no-class (x)

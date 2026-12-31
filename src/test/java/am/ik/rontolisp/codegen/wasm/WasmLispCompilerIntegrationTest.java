@@ -21372,6 +21372,12 @@ class WasmLispCompilerIntegrationTest {
 		}
 		assertThat(sizes[3] - sizes[2]).as("two trees against one table").isGreaterThan(1000);
 		assertThat(Math.abs(sizes[1] - sizes[0])).as("two trees against one tree").isLessThan(400);
+		// The same structures bare are numbers one after another: the clause is computed.
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			byte[] module = compile(one.replaceAll("\\(defstruct (sw\\d+)\\)", "(defstruct ($1 (:%bare)))"), level);
+			assertThat(runModule(module, "which-bare.wasm")).as("%s, numbers", level).isEqualTo(answered);
+			assertThat(module.length).isLessThan(sizes[level == OptimizeLevel.SIZE ? 2 : 0] - 1000);
+		}
 	}
 
 	// The instance-descending equalp is pinned by the ci-spec case
@@ -21399,8 +21405,9 @@ class WasmLispCompilerIntegrationTest {
 		String printed = "((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)";
 		assertThat(compileAndRun(frames)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
-		// A structure of a program that prints its objects itself: its layout a word, and
-		// a record like the others' where a slot's name may be computed.
+		// A structure of a program that prints its objects itself: its layout a number
+		// and its name the only text the module has of it, or a record like the others'
+		// where the tag, the type or a slot of a computed name is asked.
 		String bare = """
 				(defstruct point x y)
 				(defstruct (quiet (:%bare)) s |t u|)
@@ -21408,17 +21415,30 @@ class WasmLispCompilerIntegrationTest {
 				(defun bump (q) (setf (quiet-s q) (1+ (quiet-s q))) q)
 				(let ((q (bump (make-quiet :s 1 :|t u| "A"))) (h (make-hash-table :test 'equalp)))
 				  (setf (gethash q h) :found)
-				  (print (list q (%obj-tag q) (type-of q) (%obj-slots q) (%obj-print-frame q)
+				  (print (list q (%obj-bare-name q) (%obj-slots q) (%obj-print-frame q)
 				               (make-point :x q) (typep (make-loud :s 5) 'quiet) (make-loud :s 5)))
 				  (print (list (equal q (copy-structure q)) (equalp q (make-quiet :s 2 :|t u| "a")) (equalp q (make-point :x 2))
-				               (gethash (make-quiet :s 2 :|t u| "a") h)
-				               (handler-case (read-from-string "#S(QUIET :S 1)") (error () :no-literal)))))
+				               (equalp (make-loud :s 2) (make-quiet :s 2)) (gethash (make-quiet :s 2 :|t u| "a") h)
+				               (mapcar (lambda (o) (%obj-bare-name o)) (list (make-point) (make-loud) 5 nil "s")))))
 				""";
 		printed = """
-				(#<QUIET> |%struct-QUIET| QUIET (2 "A") NIL #S(POINT :X #<QUIET> :Y NIL) T #S(LOUD :S 5 :|t u| NIL :V NIL))
-				(NIL T NIL :FOUND :NO-LITERAL)""";
+				(#<QUIET> "QUIET" (2 "A") NIL #S(POINT :X #<QUIET> :Y NIL) T #S(LOUD :S 5 :|t u| NIL :V NIL))
+				(NIL T NIL NIL :FOUND (NIL NIL NIL NIL NIL))""";
 		assertThat(compileAndRun(bare)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(bare)).isEqualTo(printed);
+		assertThat(new String(UnpackedData.of(compile(bare)), StandardCharsets.ISO_8859_1)).contains("\"QUIET\"")
+			.contains("%struct-POINT")
+			.doesNotContain("%struct-QUIET");
+		String described = bare + """
+				(print (list (%obj-tag (make-quiet)) (type-of (make-quiet))
+				             (handler-case (read-from-string "#S(QUIET :S 1)") (error () :no-literal))))
+				""";
+		assertThat(compileAndRun(described)).isEqualTo(printed + "\n(|%struct-QUIET| QUIET :NO-LITERAL)");
+		assertThat(compileAndRunPackedReactor(described)).isEqualTo(printed + "\n(|%struct-QUIET| QUIET :NO-LITERAL)");
+		String tagged = bare + """
+				(print (%obj-tag (make-quiet)))
+				""";
+		assertThat(compileAndRun(tagged)).isEqualTo(printed + "\n|%struct-QUIET|");
 		String named = bare + """
 				(print (slot-value (make-quiet :s 7) (intern "S")))
 				""";

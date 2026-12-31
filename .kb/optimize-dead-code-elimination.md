@@ -2090,6 +2090,15 @@ first; a module with a table comes back as it is.
   80,065 -> 138,637 / 78,617, hello-ningle 490,063 / 246,407 -> 464,427 / 238,847, httpbin 70,342 / 36,037 ->
   68,964 / 35,722, spring-boot-webmvc 2,752,121 / 1,769,577 -> 2,616,906 / 1,671,191 (its start-up run where
   it is compiled; the 2,986,363 / 1,797,428 of the tree before was of one that refused to).
+- **Those of 2026-12-31** -- a structure and its class by a number ([instance-syntax.md](instance-syntax.md),
+  [java-frontend.md](java-frontend.md), "That object is found") and the literals that tell their own lengths
+  ([wasm-gc-strings.md](wasm-gc-strings.md)) --, raw / gzip -9, over one tree: spring-di 933,551 / 564,616 -> 913,466
+  / 546,382, the Workers hello-servlet 121,739 / 67,122 -> 120,782 / 66,285, hello-mvcfn (lite) 149,928 / 83,098 ->
+  147,937 / 81,069, hello-clack 138,637 / 78,278 -> 138,026 / 77,794, hello-ningle 464,427 / 238,767 -> 462,771 /
+  237,393, httpbin 68,964 / 35,376 -> 68,946 / 35,329; hello-mvcfn-spring 430,813 / 297,690 -> 423,319 / 290,343; the
+  numbers alone rest-controller 1,170,399 / 729,884 -> 1,160,763 / 722,757, spring-boot-webmvc 2,616,906 / 1,671,191
+  -> 2,555,313 / 1,622,007. None of the 50 programs measured is larger. At the default level the code of the benches
+  differs in its constants, and by two instructions less where a layout's kind is asked.
 
 Measured 2026-12-11 (raw / gzip -9), `--optimize=closed` Workers: rest-controller 4,222,981 /
 1,387,351 -> 3,583,359 / 1,306,099 (15,299 -> 17,239 functions, the code section 2,542,572 ->

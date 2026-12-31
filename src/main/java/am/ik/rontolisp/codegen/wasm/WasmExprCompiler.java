@@ -2903,6 +2903,7 @@ final class WasmExprCompiler {
 			case LispNames.OBJ_WHICH -> WasmInstanceCompiler.compileWhich(cons, ctx);
 			case LispNames.OBJ_TAG -> WasmInstanceCompiler.compileTag(cons, ctx);
 			case LispNames.OBJ_TYPE -> WasmInstanceCompiler.compileType(cons, ctx);
+			case LispNames.OBJ_BARE_NAME -> WasmInstanceCompiler.compileBareName(cons, ctx);
 			case LispNames.OBJ_P -> WasmInstanceCompiler.compileP(cons, ctx);
 			case LispNames.OBJ_SLOTS -> WasmInstanceCompiler.compileSlots(cons, ctx);
 			case LispNames.OBJ_SLOT_INDEX -> WasmInstanceCompiler.compileSlotIndex(cons, ctx);

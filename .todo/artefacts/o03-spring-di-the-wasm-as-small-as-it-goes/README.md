@@ -17,6 +17,9 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `tools/Rows.java OUTDIR ROWFILE [PREFIX...]`, `tools/rows.txt` | the programs none of which may grow (size-report's, the Workers, Java's) compiled in one JVM from the repository's root by the classes in front of it, their bytes, gzip -9 and hash; its class is of `am.ik.rontolisp.cli`; set `SOURCE_DATE_EPOCH` |
 | `tools/texts.py MODULE [N]` | the longest texts of a module's memory image, written in front of `WasmDataPack`, and what each costs of it compressed |
 | `tools/PackSize.java IMAGE...` | the bytes the size levels' packer makes of an image, one edited by hand against another; its class is of `am.ik.wasm` |
+| `tools/cost.py MODULE COSTS`, `tools/PackCost.java IMAGE OUT` | what the pack's codes cost each kind of literal and the longest other regions of the memory: the bits a byte of the image, written by `PackCost` (of `am.ik.wasm`), summed over what `tools/mod.py` reads of the module `WasmDataPack` takes (a copy of it edited to write its argument to a file) |
+| `tools/litorder.py MODULE OUTDIR`, `tools/litscan.py MODULE OUTDIR` | the memory's images with the literals in other orders, and with those that tell their own lengths in one block, for `PackSize` |
+| `tools/cmprows.py BEFORE AFTER` | the programs two outputs of `tools/Rows.java` tell apart |
 | `tools/fn.py DUMP INDEX [FROM] [TO]` | one function's instructions, indented by frame |
 | `tools/bcompile.sh`, `tools/btime.py` | the programs of `bench/` compiled and precompiled under a tag, then their CPU (user + sys) over N rounds with the tags taken in turn: the least and the median |
 | `bench/FieldBench.java` | slot reads through `this` and through another reference |

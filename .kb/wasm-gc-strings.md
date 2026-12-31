@@ -174,10 +174,22 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
     declaration and the store: which ones is known only once the runs that hold a read are functions.
   - A literal whose global something else writes keeps the global, stored from the array; one that
     overlaps the literal in front of it is built as before.
+  - **A literal tells its own length** (2026-12-31, `WasmLiteralArray.Shape`): a text is framed in double quotes, so of
+    the ones with no quote inside that stand one behind another the table has their count alone, and the loop looks for
+    each one's end; the others (a symbol's bare name, a text with a quote in it, one of 1,024 bytes or more) keep their
+    length. The loop is some 60 B longer, so the shape of fewer bytes is taken: from some 60 literals. spring-di's table,
+    which no pack takes, 5,454 -> 634 B of 4,739 literals.
+  - **In the order of their characters they pack better, and not in every program** (2026-12-31, not built): the
+    literals below 200 bytes in one block 2,126 B less of spring-di's memory, the packer over the edited image; by
+    length, then characters, the same as they are (168,760 for 168,508), a list of how many there are of each length
+    435 B. Interned in that order in front of the code (`WasmLispCompiler`, pass 2) nothing has to be moved, but a text
+    whose code is dropped leaves a hole among the others: spring-di -1,451 B (gzip +135), JMustache's `Shelf` -85,
+    hello-servlet's Worker -35, but hello-clack's +112, `jzlib` +40, the shop +16. So it is to be done behind the shake,
+    and kept where the pack is smaller.
   - spring-di 1,017,582 / 614,311 -> 987,815 / 606,178, hello-ningle's Worker 490,063 / 246,407 ->
     469,193 / 240,462, hello-clack's 144,116 / 80,065 -> 139,560 / 78,185.
 - Pin: `WasmLiteralTableTest` (a run across two functions, an overlapping literal, the gate; the array,
-  a held literal, one built at its site, `settle`);
+  a held literal, one built at its site, the texts that tell their lengths, `settle`);
   `WasmTreeShakerCorpusTest` (the corpus module carries it and validates).
 - Pin: `WasmLispCompilerIntegrationTest.aLiteralIsOneObjectAndAPieceOfAStringIsNoByteLoop` (fuel over
   10,000 rounds); ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice` (a literal in a function

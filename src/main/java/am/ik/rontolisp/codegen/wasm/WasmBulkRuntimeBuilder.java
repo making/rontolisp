@@ -178,6 +178,14 @@ final class WasmBulkRuntimeBuilder {
 	static final int SLOT_INDEX = OBJ_IN + 1;
 
 	/**
+	 * {@code _bare_name (x, unused) -> string}: the name of the bare structure X is of,
+	 * nil for any other value ({@link WasmInstanceCompiler#compileBareName}), of a module
+	 * whose bare structures are numbers, which has no {@code _slot_index}: the one reader
+	 * of {@link WasmInstanceLayouts.Names}.
+	 */
+	static final int BARE_NAME = SLOT_INDEX;
+
+	/**
 	 * {@code _vec_push (value, vector, extension) -> index}: a push of
 	 * {@code vector-push} or {@code vector-push-extend}
 	 * ({@link WasmArrayCompiler#compilePush}). The extension is null where none was given
@@ -278,6 +286,7 @@ final class WasmBulkRuntimeBuilder {
 	 * @param simd whether a packed float array's data is a vblock
 	 * @param instanceType the type index of an instance, -1 where the module has none
 	 * @param layoutFormat the shape of the module's layout records
+	 * @param bareNames the names of its bare structures that are numbers
 	 * @param operatorGlobal the operator register, -1 outside EH mode
 	 * @param pushRow {@code vector-push}'s row in the operator table, or 0
 	 * @param pushExtendRow {@code vector-push-extend}'s
@@ -291,8 +300,9 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
 			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
-			WasmInstanceLayouts.Format layoutFormat, int operatorGlobal, int pushRow, int pushExtendRow,
-			int sentinelGlobal, int typedArrayCodes, boolean extensionAsked, int boundsOperator) {
+			WasmInstanceLayouts.Format layoutFormat, WasmInstanceLayouts.Names bareNames, int operatorGlobal,
+			int pushRow, int pushExtendRow, int sentinelGlobal, int typedArrayCodes, boolean extensionAsked,
+			int boundsOperator) {
 
 		private boolean remembers(int... codes) {
 			for (int code : codes) {
@@ -387,7 +397,8 @@ final class WasmBulkRuntimeBuilder {
 			case SYMBOL_IS -> buildIdTest(STRING, false);
 			case OBJ_IS -> buildIdTest(flags.instanceType(), false);
 			case OBJ_IN -> buildIdTest(flags.instanceType(), true);
-			case SLOT_INDEX -> buildSlotIndex(flags.instanceType(), flags.layoutFormat());
+			case SLOT_INDEX -> flags.layoutFormat().numbers() ? buildBareName(flags)
+					: buildSlotIndex(flags.instanceType(), flags.layoutFormat());
 			case VEC_PUSH -> buildVectorPush(flags);
 			case ARRAY_ZERO -> buildArrayZero(flags);
 			case CHARACTER_IS -> buildIdTest(CHAR, false);
@@ -457,6 +468,25 @@ final class WasmBulkRuntimeBuilder {
 		a.get(2).get(0).refCast(CHAR).structGet(CHAR, 0).get(1).op(Instruction.I32_SUB).tee(1);
 		a.op(Instruction.I32_SHR_U).get(1).i32(Integer.SIZE).op(Instruction.I32_LT_U).op(Instruction.I32_AND);
 		return a.elseArm().i32(0).end().finish();
+	}
+
+	// _bare_name (x, unused): a number's word tells where its text lies.
+	private static byte[] buildBareName(Flags flags) {
+		int instance = flags.instanceType();
+		WasmInstanceLayouts.Names names = flags.bareNames();
+		Asm a = new Asm(2);
+		int layout = a.local(Kind.I32);
+		int word = a.local(Kind.I32);
+		a.get(0).refTest(instance).ifEq();
+		a.get(0).refCast(instance).structGet(instance, 0).set(layout);
+		flags.layoutFormat().isNumber(a.w, w -> a.get(layout));
+		a.ifEq();
+		a.get(layout).i32(2).op(Instruction.I32_SHL).i32(names.words()).op(Instruction.I32_ADD).load32().tee(word);
+		a.i32(0xFFFFFF).op(Instruction.I32_AND).i32(names.address()).op(Instruction.I32_ADD);
+		a.get(word).i32(24).op(Instruction.I32_SHR_U);
+		WasmEmitHelper.emitStrBuildCall(a.w);
+		a.elseArm().refNull().end();
+		return a.elseArm().refNull().end().finish();
 	}
 
 	// _slot_index (x, name): the symbol's member against the names of x's layout record,

@@ -369,7 +369,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   characters, a cut costing 6); the own text is the remaining parts, longest first, a part
   another holds found by `indexOf`. **Why**: before, a text no literal spelt was a new literal,
   and the class tags and names the start-up computes from one compact text
-  (`%java-classes-by-tag`'s `%struct-` keys, `%java-class-names`) were in the module again whole
+  (`%java-class-names`, then the tags as keys of a table) were in the module again whole
   -- 5,511 texts, 286,811 characters on Spring's hello world, which made `rest-controller` LARGER
   with the image (+86 KB). Now 4 new texts, the own text 35,296 characters for 8,345 strings.
   **Every string the decoder makes is immutable** (2026-12-22): a Java `char[]` is a packed
@@ -1629,8 +1629,10 @@ budget's unit.
   where the value is the answer (an `if`'s arms, `and`'s last, `or`'s each, a local bound to
   an answer) from a test. Spring Boot's hello world had eleven such methods (`self()`,
   `normalized()`, `asMap()`, `%http-reactor-source`): -42 B; the other Spring Workers'
-  IR the same but the clock their start-up read. Pinned:
-  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Once`).
+  IR the same but the clock their start-up read. Nor is a function answering what
+  `%obj-which` finds among several lists: which one it is, told where it is called
+  (`Defun.search`). Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Once`; `held()`).
 - **A write through the container standing for a place is a write into each** (2026-12-12).
   The container of a place with no receivers behind it stands for every container of the
   place: a value of more than eight of one place holds it, and a walk for a class makes it.
@@ -2700,8 +2702,8 @@ budget's unit.
   call a listed pure built-in. Traps it found:
   - **A signalling call's arguments run before it signals**: the scan first let any
     argument of `error` / `%java-throw` through (no run reaches it where the evaluation
-    answered); an evaluation that then signalled had filled `%lambdas-by-tag` (the lambda
-    classes' table, made at its first use) in the interpreter's heap, and the image held it
+    answered); an evaluation that then signalled had filled the lambda classes' table, made at
+    its first use then, in the interpreter's heap, and the image held it
     (the hello world's image +1,403 characters, `mvcfn`'s +1,529). Every path is scanned
     now, and an evaluation that changes a global's binding answers nothing, the binding
     restored.
@@ -2730,8 +2732,8 @@ budget's unit.
   `%unorm-mappings` and `mime.types`: a zone, a form or a type goes only where it is asked by a
   constant name. Each is a raw lever of 1% or less, and a text written shorter that deflate had
   already shortened grows the gzip. The framed strings' intern entries (`StringTable.internTable`)
-  are no data to drop by the reach alone: `_intern` reads them, `%java-structure-name` reads the
-  `symbol-name` of a tag, and a symbol's name may begin with a double quote.
+  are no data to drop by the reach alone: `_intern` reads them, and a symbol's name may begin with
+  a double quote.
 - **An escaped heap group's members are handed out once** (2026-12-20,
   `StartupFold.handOut`, `Group.handedOut`). `handOut(El)` walked every member of a group
   on every call: `WebMvcApplication`'s fold made 20.8 M `handOut(El)` calls, 0.29 M of them
@@ -2901,8 +2903,9 @@ them it is given up for the walk without them, whose budget is what the 200,000,
 3. A method of no receiver walked for each class object a parameter past its first is given
    (`eachClassObject`), as a method is for its receiver.
 4. A key the start-up left in a table answers its value, no nil beside it, while reached code
-   neither stores in nor removes from the table (`gethash`, `removesKeys`): `getClass()` of a
-   known object is its class object (`%classes-by-tag`). Not of `%java-interned`, of which the
+   neither stores in nor removes from the table (`gethash`, `removesKeys`). `getClass()` of a
+   known object is its class object by its structure (`StartupFold.searched`,
+   [java-frontend.md](java-frontend.md), "That object is found"). Not of `%java-interned`, of which the
    image holds less than the heap (`keepPooled`).
 5. What 16 questions about a class object answer (`CLASS_QUESTIONS`: its interfaces, members,
    annotations and generic types, `isAssignableFrom`), evaluated by the start-up's interpreter

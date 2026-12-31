@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
@@ -29,8 +30,9 @@ class WasmLiteralTableTest {
 	 * half itself and the rest in the function it calls last; {@code sum} answers
 	 * {@code Σ global_k * (k + 1)}, global 7 added {@link #AGAIN} times more, and what it
 	 * builds of the memory's first four bytes. A function nothing calls assigns global 3.
+	 * @param memory what the memory begins with
 	 */
-	private static byte[] module(List<int[]> literals) {
+	private static byte[] module(List<int[]> literals, byte[] memory) {
 		int half = literals.size() / 2;
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm")
@@ -77,7 +79,7 @@ class WasmLiteralTableTest {
 				code.addFunction(body(
 						w -> w.write(Instruction.I32_CONST, 1, Instruction.SET_GLOBAL, literals.size() > 3 ? 3 : 0)));
 			})
-			.writeDataSection(data -> data.addActiveData(0, 0, new byte[] { 1, 1, 1, 1 }));
+			.writeDataSection(data -> data.addActiveData(0, 0, memory));
 		return out.toByteArray();
 	}
 
@@ -117,7 +119,7 @@ class WasmLiteralTableTest {
 		// instructions.
 		List<int[]> literals = new ArrayList<>();
 		int offset = 100;
-		for (int k = 0; k < 100; k++) {
+		for (int k = 0; k < 150; k++) {
 			int length = k == 50 ? 200 : 1 + k % 9;
 			literals.add(new int[] { offset, length });
 			offset += length + (k % 10 == 9 ? 5 : 0) + (k == 70 ? 300 : 0);
@@ -128,14 +130,15 @@ class WasmLiteralTableTest {
 		for (int k = 0; k < literals.size(); k++) {
 			expected += (literals.get(k)[0] * 1000 + literals.get(k)[1]) * (k + 1);
 		}
-		byte[] module = module(literals);
+		byte[] unquoted = { 1, 1, 1, 1 };
+		byte[] module = module(literals, unquoted);
 
 		byte[] tabled = WasmLiteralTable.rewrite(module, f -> f == 0);
 
 		assertThat(tabled.length).isLessThan(module.length);
 		assertThat(sum(tabled, "tabled")).isEqualTo(sum(module, "spelled")).isEqualTo(String.valueOf(expected));
 		// A table costs more than two literals save.
-		byte[] few = module(literals.subList(0, 2));
+		byte[] few = module(literals.subList(0, 2), unquoted);
 		assertThat(WasmLiteralTable.rewrite(few, f -> f == 0)).isSameAs(few);
 
 		// At the size levels the literals are elements of one array, the one built where
@@ -147,11 +150,33 @@ class WasmLiteralTableTest {
 		assertThat(held.length).isLessThan(WasmIndexOrder.reorder(tabled).module().length);
 		assertThat(settled.length).isLessThan(held.length);
 		assertThat(sum(held, "held")).isEqualTo(sum(settled, "settled")).isEqualTo(String.valueOf(expected));
-		assertThat(globals(module)).isEqualTo(101);
+		assertThat(globals(module)).isEqualTo(151);
 		assertThat(globals(held)).isEqualTo(3);
 		assertThat(globals(settled)).isEqualTo(4);
 		assertThat(WasmLiteralArray.settle(tabled)).isSameAs(tabled);
 		assertThat(WasmLiteralTable.rewrite(few, f -> f == 0, true)).isSameAs(few);
+
+		// A text between two double quotes tells its own length: of those the table has
+		// how many stand one behind another, and the length of one that is a quote alone,
+		// of one with a quote inside and of the ones no quote is around.
+		byte[] texts = new byte[offset];
+		Arrays.fill(texts, (byte) 'x');
+		Arrays.fill(texts, 0, 4, (byte) 1);
+		for (int[] literal : literals) {
+			if (literal[1] < 200) {
+				texts[literal[0]] = '"';
+				texts[literal[0] + literal[1] - 1] = '"';
+			}
+			if (literal[1] == 9) {
+				texts[literal[0] + 3] = '"';
+			}
+		}
+		byte[] written = module(literals, texts);
+		byte[] counted = WasmLiteralTable.rewrite(written, f -> f == 0, true);
+		assertThat(written.length - counted.length)
+			.isGreaterThan(module.length - WasmLiteralTable.rewrite(module, f -> f == 0, true).length);
+		assertThat(sum(counted, "counted")).isEqualTo(String.valueOf(expected));
+		assertThat(sum(WasmLiteralArray.settle(counted), "counted-settled")).isEqualTo(String.valueOf(expected));
 	}
 
 	private static int globals(byte[] module) {

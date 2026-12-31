@@ -9,11 +9,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler.StringTable.StringEntry;
 import am.ik.wasm.Instruction;
+import am.ik.wasm.WasmLateConstants;
+import am.ik.wasm.WasmTreeShaker;
 import am.ik.wasm.WasmWriter;
 import org.jspecify.annotations.Nullable;
 
@@ -25,7 +28,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * An instance carries that address in field 0, so it is self-describing: {@code %obj-tag}
  * reads the tag text out of the record and the printer reads the type name and the slot
- * names, with no per-struct dispatch and no lookup table to keep in sync.
+ * names, with no per-struct dispatch and no lookup table to keep in sync. An instance of
+ * a bare structure ({@link LispLayout#bare()}), which prints as its name alone, carries a
+ * number instead: -2 for the last one registered, one less for each before it, so that a
+ * class and the ones under it stay a run of them. No memory is read to tell it
+ * ({@link Format}). Its name is a text of {@link Names}, a segment of its own.
  *
  * <p>
  * Record shape (little-endian, 4-byte aligned), one {@link Format} for every record of a
@@ -46,8 +53,6 @@ import org.jspecify.annotations.Nullable;
  * +0  u8 kind, +1 u8 nameLen, +2 u8 tagLen, +3 u8 slotCount
  * +4  u32 tagOff, +8 u32 nameOff
  * +12 slotCount * u32 { slotNameLen | slotNameOff &lt;&lt; 8 }
- * WORD, of a bare structure ({@link LispLayout#bare()}), beside records of either shape:
- * +0  u32 5 + nameLen | tagOff &lt;&lt; 8   (the name is the tag behind its "%struct-")
  * </pre>
  *
  * PACKED where the module's data stays as it is written (a served component) or for a
@@ -55,11 +60,9 @@ import org.jspecify.annotations.Nullable;
  * slot name at 2^24 or past it, no record of 256 slots. The packed records are one block
  * ahead of the texts they cite. WIDE where {@code WasmDataPack} packs the data (every
  * other target): its LZ4 already squeezes the zeros, and the packed shape came out larger
- * there ({@code .kb/instance-syntax.md}). The words are a block of their own at the
- * lowest addresses of all, whatever the shape of the others: an instance's maker and
- * every test of its class hold a record's address. A program that may ask for a slot by a
- * name it computes ({@code %obj-slot-index}) has no words, its bare structures records
- * like any other's but for their kind.
+ * there ({@code .kb/instance-syntax.md}). A program that may ask of a bare structure more
+ * than its name -- its tag, its type, a slot by a name it computes -- numbers none: they
+ * have records like any other's but for their kind.
  *
  * <p>
  * Both the tag and the print name are stored: {@code %obj-tag} must yield the tag while
@@ -109,17 +112,13 @@ final class WasmInstanceLayouts {
 	static final int KIND_OPAQUE = 3;
 
 	/**
-	 * The kind of a bare structure ({@link LispLayout#bare()}) that has a record of the
-	 * others' shape: printed as an {@link #KIND_OPAQUE} one, compared as a
-	 * {@link #KIND_STRUCT} one. A greater number is a word's.
+	 * The kind of a bare structure ({@link LispLayout#bare()}) that has a record: printed
+	 * as an {@link #KIND_OPAQUE} one, compared as a {@link #KIND_STRUCT} one.
 	 */
 	static final int KIND_BARE = 4;
 
-	/** What the low byte of a word is over the length of the name. */
-	private static final int WORD_BASE = KIND_BARE + 1;
-
-	/** The bytes of a structure's tag in front of its type's name. */
-	private static final int STRUCT_PREFIX = LispLayout.STRUCT_TAG_PREFIX.length();
+	/** The number of the last bare structure. -1 is a constant of many a body. */
+	private static final int LAST_NUMBER = -2;
 
 	/** The largest slot name offset a packed record holds, plus one. */
 	private static final int PACKED_OFFSETS = 1 << 24;
@@ -127,32 +126,41 @@ final class WasmInstanceLayouts {
 	/** The longest text, and the most slots, a packed record holds, plus one. */
 	private static final int PACKED_LENGTHS = 1 << 8;
 
-	/** Which kinds the bare structures of a module add. */
+	/** What the bare structures of a module are told by. */
 	private enum Bare {
 
-		/** There is no bare structure. */
+		/** There is none. */
 		NONE,
 
-		/** {@link #KIND_BARE}. */
+		/** A record of {@link #KIND_BARE}. */
 		RECORDS,
 
-		/** Words. */
-		WORDS
+		/** A number. */
+		NUMBERS
 
 	}
 
 	/**
 	 * The shape of a module's records. The readers a module emits read the one its
-	 * records have; each method below consumes the address it reads from the stack and
-	 * pushes an {@code i32}, or is given what pushes the address.
+	 * records have; a method below consumes the address it reads from the stack and
+	 * pushes an {@code i32}, or is given what pushes the layout an instance carries: a
+	 * record's address, or a number.
+	 *
+	 * <p>
+	 * Where bare structures are numbers the records of the pathname and of the opaque
+	 * values lie last, in that order, so that one comparison of the layout tells what
+	 * reading its kind does elsewhere, and no number is read as an address: a number is
+	 * below every address, and above every one as an unsigned integer.
 	 *
 	 * @param packed 12 bytes and 4 a slot, against 24 and 8
-	 * @param bareStructures the kinds its bare structures add
+	 * @param bareStructures what the bare structures are told by
+	 * @param pathname where they are numbers, the address the pathname's record lies at
+	 * @param opaque where they are numbers, the address the first opaque value's lies at
 	 */
-	record Format(boolean packed, Bare bareStructures) {
+	record Format(boolean packed, Bare bareStructures, int pathname, int opaque) {
 
 		/** The wide records, of a module with no bare structure. */
-		static final Format WIDE = new Format(false, Bare.NONE);
+		static final Format WIDE = new Format(false, Bare.NONE, 0, 0);
 
 		private int header() {
 			return this.packed ? 12 : 24;
@@ -162,107 +170,133 @@ final class WasmInstanceLayouts {
 			return this.packed ? 4 : 8;
 		}
 
-		/** Whether an instance can be of a bare structure. */
-		boolean bare() {
+		/** Whether the module has a bare structure. */
+		boolean hasBare() {
 			return this.bareStructures != Bare.NONE;
 		}
 
-		/** Whether a record can be a word. */
-		boolean words() {
-			return this.bareStructures == Bare.WORDS;
+		/** Whether the layout of an instance can be a number. */
+		boolean numbers() {
+			return this.bareStructures == Bare.NUMBERS;
 		}
 
 		/**
-		 * Pushes whether a record is a word, where one can be.
+		 * Pushes whether a layout is a number, where one can be.
 		 * @param w the code
-		 * @param address pushes the record's address
+		 * @param layout pushes the layout
 		 */
-		void isWord(WasmWriter w, Consumer<WasmWriter> address) {
-			address.accept(w);
+		void isNumber(WasmWriter w, Consumer<WasmWriter> layout) {
+			layout.accept(w);
+			compared(w, 0, Instruction.I32_LT_S);
+		}
+
+		/**
+		 * Pushes whether {@code equal} compares the instances of a layout by identity: a
+		 * structure's and a class's.
+		 * @param w the code
+		 * @param layout pushes the layout
+		 */
+		void comparesByIdentity(WasmWriter w, Consumer<WasmWriter> layout) {
+			layout.accept(w);
+			if (numbers()) {
+				compared(w, this.pathname, Instruction.I32_LT_S);
+				return;
+			}
 			kind(w);
+			if (this.bareStructures == Bare.NONE) {
+				compared(w, KIND_PATHNAME, Instruction.I32_LT_U);
+				return;
+			}
+			// neither of the two kinds between a class's and a bare structure's
+			compared(w, KIND_PATHNAME, Instruction.I32_SUB);
+			compared(w, KIND_OPAQUE - KIND_PATHNAME, Instruction.I32_GT_U);
+		}
+
+		/**
+		 * Pushes whether an instance of a layout prints with its slots.
+		 * @param w the code
+		 * @param layout pushes the layout
+		 */
+		void printsSlots(WasmWriter w, Consumer<WasmWriter> layout) {
+			layout.accept(w);
+			if (numbers()) {
+				compared(w, this.pathname, Instruction.I32_LT_U);
+				return;
+			}
+			kind(w);
+			compared(w, KIND_CLASS, Instruction.I32_LE_U);
+		}
+
+		/**
+		 * Pushes whether a layout is the pathname's.
+		 * @param w the code
+		 * @param layout pushes the layout
+		 */
+		void isPathname(WasmWriter w, Consumer<WasmWriter> layout) {
+			layout.accept(w);
+			if (numbers()) {
+				// no address, which would keep the record; no layout is 0
+				WasmLateConstants.writeNumber(w, this.pathname < this.opaque ? this.pathname : 0);
+				w.write(Instruction.I32_EQ);
+				return;
+			}
+			kind(w);
+			compared(w, KIND_PATHNAME, Instruction.I32_EQ);
+		}
+
+		/**
+		 * Pushes whether an instance of a layout prints as its type's name alone.
+		 * @param w the code
+		 * @param layout pushes the layout
+		 */
+		void printsName(WasmWriter w, Consumer<WasmWriter> layout) {
+			layout.accept(w);
+			if (numbers()) {
+				compared(w, this.opaque, Instruction.I32_GE_U);
+				return;
+			}
+			kind(w);
+			compared(w, KIND_OPAQUE, this.bareStructures == Bare.NONE ? Instruction.I32_EQ : Instruction.I32_GE_U);
+		}
+
+		private static void compared(WasmWriter w, int with, int comparison) {
 			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(KIND_BARE);
-			w.write(Instruction.I32_GT_U);
+			w.writeSignedLeb128(with);
+			w.write(comparison);
 		}
 
 		/**
-		 * Pushes the offset and the length of a record's tag text and has them taken.
+		 * Pushes the offset and the length of a record's tag text.
 		 * @param w the code
 		 * @param address pushes the record's address
-		 * @param result writes the block type of what {@code taken} leaves
-		 * @param taken takes the two
 		 */
-		void tag(WasmWriter w, Consumer<WasmWriter> address, Consumer<WasmWriter> result, Consumer<WasmWriter> taken) {
-			text(w, address, 0, STRUCT_PREFIX, result, taken, record -> {
-				address.accept(record);
-				record.write(Instruction.I32_LOAD, 0x02, 4);
-				address.accept(record);
-				field(record, 2, 8);
-			});
+		void tag(WasmWriter w, Consumer<WasmWriter> address) {
+			address.accept(w);
+			w.write(Instruction.I32_LOAD, 0x02, 4);
+			address.accept(w);
+			field(w, 2, 8);
 		}
 
 		/**
-		 * Pushes the offset and the length of a record's printed type name and has them
-		 * taken, as {@link #tag} does.
+		 * Pushes the offset and the length of a record's printed type name.
 		 * @param w the code
 		 * @param address pushes the record's address
-		 * @param result writes the block type of what {@code taken} leaves
-		 * @param taken takes the two
 		 */
-		void name(WasmWriter w, Consumer<WasmWriter> address, Consumer<WasmWriter> result, Consumer<WasmWriter> taken) {
-			text(w, address, STRUCT_PREFIX, 0, result, taken, record -> {
-				address.accept(record);
-				nameOffset(record);
-				address.accept(record);
-				nameLength(record);
-			});
+		void name(WasmWriter w, Consumer<WasmWriter> address) {
+			nameOffset(w, address);
+			nameLength(w, address);
 		}
 
-		/**
-		 * Over the address of a record that is no word: the offset of its printed type
-		 * name.
-		 */
-		void nameOffset(WasmWriter w) {
+		/** Pushes the first half of {@link #name}. */
+		void nameOffset(WasmWriter w, Consumer<WasmWriter> address) {
+			address.accept(w);
 			w.write(Instruction.I32_LOAD, 0x02, this.packed ? 8 : 12);
 		}
 
-		/** Over the address of a record that is no word: the length of that name. */
-		void nameLength(WasmWriter w) {
+		/** Pushes the second half of {@link #name}. */
+		void nameLength(WasmWriter w, Consumer<WasmWriter> address) {
+			address.accept(w);
 			field(w, 1, 16);
-		}
-
-		/** A text of a record: a word's by what it is behind and beyond the name's. */
-		private void text(WasmWriter w, Consumer<WasmWriter> address, int behindTag, int beyondName,
-				Consumer<WasmWriter> result, Consumer<WasmWriter> taken, Consumer<WasmWriter> ofRecord) {
-			if (words()) {
-				isWord(w, address);
-				w.write(Instruction.IF);
-				result.accept(w);
-				address.accept(w);
-				w.write(Instruction.I32_LOAD, 0x02, 0);
-				w.write(Instruction.I32_CONST);
-				w.writeSignedLeb128(8);
-				w.write(Instruction.I32_SHR_U);
-				added(w, behindTag);
-				address.accept(w);
-				w.write(Instruction.I32_LOAD8_U, 0x00, 0);
-				added(w, beyondName - WORD_BASE);
-				taken.accept(w);
-				w.write(Instruction.ELSE);
-			}
-			ofRecord.accept(w);
-			taken.accept(w);
-			if (words()) {
-				w.write(Instruction.END);
-			}
-		}
-
-		private static void added(WasmWriter w, int more) {
-			if (more != 0) {
-				w.write(Instruction.I32_CONST);
-				w.writeSignedLeb128(more);
-				w.write(Instruction.I32_ADD);
-			}
 		}
 
 		/** The bytes a record of {@code slots} slots takes. */
@@ -270,14 +304,12 @@ final class WasmInstanceLayouts {
 			return header() + slotBytes() * slots;
 		}
 
-		/**
-		 * Over a record's address: its kind, a number above {@link #KIND_BARE} a word's.
-		 */
+		/** Over a record's address: its kind. */
 		void kind(WasmWriter w) {
 			field(w, 0, 0);
 		}
 
-		/** Over the address of a record that is no word: its slot count. */
+		/** Over a record's address: its slot count. */
 		void slotCount(WasmWriter w) {
 			field(w, 3, 20);
 		}
@@ -322,17 +354,88 @@ final class WasmInstanceLayouts {
 	/**
 	 * What {@link #emit} baked.
 	 *
-	 * @param addresses each instance tag's record address
+	 * @param addresses each instance tag's layout: its record's address, or a number
+	 * @param numbered the names of the bare structures that are numbers, in the order of
+	 * those
 	 * @param format the shape of every record
 	 * @param barredKeys whether a shipped layout has a slot name that needs {@code |...|}
 	 * bars, which its key has under {@code prin1}
 	 * @param keywordsBelow the {@link #keywordsBelow} of the shipped layouts, whose keys
 	 * have them under {@code princ} too
 	 */
-	record Baked(Map<String, Integer> addresses, Format format, boolean barredKeys, int keywordsBelow) {
+	record Baked(Map<String, Integer> addresses, List<String> numbered, Format format, boolean barredKeys,
+			int keywordsBelow) {
 
 		/** A module that bakes no layout. */
-		static final Baked NONE = new Baked(Map.of(), Format.WIDE, false, 0);
+		static final Baked NONE = new Baked(Map.of(), List.of(), Format.WIDE, false, 0);
+
+	}
+
+	/**
+	 * The names of the bare structures that are numbers, in a segment of its own behind
+	 * the static data every module has: a word each, where its text begins behind the
+	 * words' own address and, in the high byte, how long it is; then the texts, each
+	 * between the quotes a string's bytes have. {@link WasmBulkRuntimeBuilder#BARE_NAME}
+	 * is its one reader, so a module that asks no object for its name has none of it. In
+	 * the middle of the strings the hole it leaves would part them for the data's pack.
+	 *
+	 * @param address where the segment lies
+	 * @param offsets the offset of each name's text in the segment
+	 * @param bytes the segment, empty where there is no such name
+	 */
+	record Names(int address, int[] offsets, byte[] bytes) {
+
+		/**
+		 * The segment of a module.
+		 * @param numbered the names, in the order of their numbers
+		 * @param address where the segment lies
+		 * @return the segment
+		 */
+		static Names of(List<String> numbered, int address) {
+			ByteArrayOutputStream words = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+			ByteArrayOutputStream texts = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+			int[] offsets = new int[numbered.size()];
+			for (int i = 0; i < offsets.length; i++) {
+				byte[] text = quoted(numbered.get(i));
+				offsets[i] = numbered.size() * Integer.BYTES + texts.size();
+				write32(words, offsets[i] | text.length << 24);
+				texts.writeBytes(text);
+			}
+			words.writeBytes(texts.toByteArray());
+			return new Names(address, offsets, words.toByteArray());
+		}
+
+		private static byte[] quoted(String name) {
+			return WasmLispCompiler.StringTable.encoded('"' + name + '"');
+		}
+
+		/** What four times a number is behind, over the address of its word. */
+		int words() {
+			return this.address + Integer.BYTES * (this.offsets.length - 1 - LAST_NUMBER);
+		}
+
+		/**
+		 * What the shake may take of the segment where its reader stays: the word and the
+		 * text of each number no body holds.
+		 * @param segment the segment's index
+		 * @param held whether something the shake does not see holds a number
+		 * @return the ranges
+		 */
+		List<WasmTreeShaker.DroppableDataRange> ranges(int segment, IntPredicate held) {
+			List<WasmTreeShaker.DroppableDataRange> ranges = new ArrayList<>();
+			int count = this.offsets.length;
+			for (int i = 0; i < count; i++) {
+				int number = LAST_NUMBER - (count - 1 - i);
+				if (held.test(number)) {
+					continue;
+				}
+				WasmTreeShaker.DroppableDataRange word = new WasmTreeShaker.DroppableDataRange(segment,
+						Integer.BYTES * i, Integer.BYTES * (i + 1), number - this.address, number + 1 - this.address);
+				ranges.add(word);
+				ranges.add(word.followedBy(this.offsets[i], i + 1 < count ? this.offsets[i + 1] : this.bytes.length));
+			}
+			return ranges;
+		}
 
 	}
 
@@ -425,11 +528,11 @@ final class WasmInstanceLayouts {
 	 * @param packable whether the module's data stays as it is written: then the records
 	 * are packed when every one fits, as one block ahead of the texts they cite;
 	 * otherwise each is wide and follows its own texts
-	 * @param slotsByName whether the program may ask for the slot of a name it computes
+	 * @param described whether the program may ask of a bare structure more than its name
 	 * @return each instance tag's record address, and the records' shape
 	 */
 	static Baked emit(ClosRegistry registry, WasmLispCompiler.StringTable stringTable, @Nullable Set<String> usedTags,
-			boolean packable, boolean slotsByName) {
+			boolean packable, boolean described) {
 		List<LispLayout> shipped = new ArrayList<>();
 		for (LispLayout layout : registry.layouts().values()) {
 			// A layout outside the two prefixed families (the unbound marker, PATHNAME)
@@ -442,13 +545,29 @@ final class WasmInstanceLayouts {
 		}
 		Map<String, Integer> addresses = new LinkedHashMap<>();
 		Bare bareStructures = shipped.stream().noneMatch(LispLayout::bare) ? Bare.NONE
-				: !slotsByName && emitWords(shipped, stringTable, addresses) ? Bare.WORDS : Bare.RECORDS;
+				: !described && fitsNumbers(shipped) ? Bare.NUMBERS : Bare.RECORDS;
+		List<String> numbered = List.of();
+		if (bareStructures == Bare.NUMBERS) {
+			List<LispLayout> bare = shipped.stream().filter(LispLayout::bare).toList();
+			for (LispLayout layout : bare) {
+				addresses.put(layout.tag(), LAST_NUMBER + 1 - bare.size() + addresses.size());
+			}
+			numbered = bare.stream().map(LispLayout::printName).toList();
+			shipped.removeIf(LispLayout::bare);
+		}
 		LispLayout.Keys keys = LispLayout.Keys.of(shipped);
 		if (keys == LispLayout.Keys.BOTH) {
 			shipped.sort(Comparator.comparing(LispLayout::namedKeys));
 		}
+		if (bareStructures == Bare.NUMBERS) {
+			shipped.sort(Comparator.comparingInt(layout -> switch (layout.kind()) {
+				case STRUCT, CLASS -> 0;
+				case PATHNAME -> 1;
+				case OPAQUE -> 2;
+			}));
+		}
 		Format format = new Format(packable && !shipped.isEmpty() && fitsPacked(shipped, stringTable.nextOffset()),
-				bareStructures);
+				bareStructures, 0, 0);
 		if (format.packed()) {
 			// A record's size is known before its texts are interned, so the block is
 			// reserved first and written once the offsets exist: the records take the
@@ -478,46 +597,28 @@ final class WasmInstanceLayouts {
 				addresses.put(layout.tag(), at);
 			}
 		}
-		return new Baked(addresses, format, keys != LispLayout.Keys.TEXT, keywordsBelow(keys, shipped, addresses));
+		int opaque = firstOf(shipped, addresses, LispLayout.Kind.OPAQUE, Integer.MAX_VALUE);
+		return new Baked(addresses, numbered,
+				bareStructures != Bare.NUMBERS ? format
+						: new Format(format.packed(), bareStructures,
+								firstOf(shipped, addresses, LispLayout.Kind.PATHNAME, opaque), opaque),
+				keys != LispLayout.Keys.TEXT, keywordsBelow(keys, shipped, addresses));
 	}
 
-	/**
-	 * Places the bare structures' words, a block ahead of their tags, and takes their
-	 * layouts out of the ones left to place.
-	 * @param shipped the layouts to place
-	 * @param stringTable the module's string table
-	 * @param addresses takes each word's address by tag
-	 * @return whether they are placed: not where one does not fit its word
-	 */
-	private static boolean emitWords(List<LispLayout> shipped, WasmLispCompiler.StringTable stringTable,
-			Map<String, Integer> addresses) {
-		List<LispLayout> bare = shipped.stream().filter(LispLayout::bare).toList();
-		long bound = stringTable.nextOffset() + 3L + (long) Integer.BYTES * bare.size();
-		for (LispLayout layout : bare) {
-			int tag = WasmLispCompiler.StringTable.encoded(layout.tag()).length;
-			if (tag - STRUCT_PREFIX + WORD_BASE >= PACKED_LENGTHS
-					|| !layout.tag().equals(LispLayout.STRUCT_TAG_PREFIX + layout.printName())) {
-				return false;
-			}
-			bound += tag;
-		}
-		if (bound >= PACKED_OFFSETS) {
-			return false;
-		}
-		int from = stringTable.nextOffset();
-		int at = stringTable.reserveBlob(Integer.BYTES * bare.size());
-		for (LispLayout layout : bare) {
-			StringEntry tag = stringTable.addLayoutText(layout.tag());
-			ByteArrayOutputStream word = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-			write32(word, tag.length() - STRUCT_PREFIX + WORD_BASE | tag.offset() << 8);
-			stringTable.patch(at, word.toByteArray());
-			stringTable.addLayoutRecord(from, at, at + Integer.BYTES, List.of(tag));
-			addresses.put(layout.tag(), at);
-			at += Integer.BYTES;
-			from = at;
-		}
-		shipped.removeAll(bare);
-		return true;
+	private static int firstOf(List<LispLayout> shipped, Map<String, Integer> addresses, LispLayout.Kind kind,
+			int none) {
+		return shipped.stream()
+			.filter(layout -> layout.kind() == kind)
+			.mapToInt(layout -> addresses.get(layout.tag()))
+			.min()
+			.orElse(none);
+	}
+
+	/** Whether the bare structures can be numbers: the length of a name is a byte. */
+	private static boolean fitsNumbers(List<LispLayout> shipped) {
+		return shipped.stream()
+			.filter(LispLayout::bare)
+			.allMatch(layout -> Names.quoted(layout.printName()).length < PACKED_LENGTHS);
 	}
 
 	/**
@@ -533,7 +634,7 @@ final class WasmInstanceLayouts {
 			if (tag >= PACKED_LENGTHS || name >= PACKED_LENGTHS || layout.slotNames().size() >= PACKED_LENGTHS) {
 				return false;
 			}
-			bound += tag + name + new Format(true, Bare.NONE).size(layout.slotNames().size());
+			bound += tag + name + new Format(true, Bare.NONE, 0, 0).size(layout.slotNames().size());
 			for (String slot : layout.slotNames()) {
 				int length = WasmLispCompiler.StringTable.encoded(slot).length;
 				if (length >= PACKED_LENGTHS) {

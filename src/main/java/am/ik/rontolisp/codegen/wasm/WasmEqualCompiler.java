@@ -19,6 +19,10 @@ final class WasmEqualCompiler {
 
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
+		if (WasmInstanceCompiler.tryEmitSameTag(args, ctx)) {
+			WasmEmitHelper.emitBoolFromI32(ctx);
+			return;
+		}
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
 		ctx.writer.write(Instruction.CALL);
