@@ -86,13 +86,15 @@ CPU ms less the start-up (2026-12-31, wasmtime 51, the least of five; as many ca
 | 3-byte characters, no hit | 92 -> 22 | 176 -> 32 | 167 -> 34 |
 | `:from-end t`, the last / no hit | | | 110 -> 8 / 111 -> 9 |
 
-Lists, general vectors, packed ones, buffers and views: unchanged. Whole programs: lines cut at commas by `position` and
-`subseq` 317 -> 192 ms, `bench-report/heldout/words.lisp` 437 -> 345.
+Lists, general vectors, packed ones, buffers and views: unchanged. `(find c "eq,;")` asked for its value 153 -> 40 ns.
+Whole programs: lines cut at commas by `position` and `subseq` 317 -> 192 ms, `bench-report/heldout/words.lisp`
+437 -> 345.
 
-Raw bytes at the default level: the function 245-252, the question 53-64 (once, in `%position-runtime`, where a program
-has two sites): +244 to +329 for a program that looks for a character in a string (`words.lisp` 12,782 / 6,091 gzip ->
-13,074 / 6,237), nothing for any other (`size-report`'s rows, a jzon parse and stringify). At `--optimize=off`, which
-drops nothing, +379 for every module.
+Raw / `gzip -9` at the default level: the function 245-252 B, the question 53-64 (once, in `%position-runtime`, where a
+program has two sites), so +244 to +357 for a program that looks for a character in a string: `words.lisp` 12,782 / 6,091
+-> 13,074 / 6,237, httpbin 107,412 / 42,034 -> 107,717 / 42,182, hello-clack 241,298 / 98,133 -> 241,653 / 98,258,
+hello-ningle 1,210,248 / 349,863 -> 1,210,605 / 350,032. Nothing for any other (`size-report`'s rows, a jzon parse and
+stringify). At `--optimize=off`, which drops nothing, +379 for every module.
 
 Tried and not taken: the wanted bytes compared as a word that rolls (+386 to +414 B, no faster); a walk for one-byte
 characters alone (85 B less, a multi-byte string as slow as before). An arm for a character vector with storage would

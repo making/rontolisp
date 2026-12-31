@@ -68,7 +68,21 @@ ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice` and
 `a-test-over-literal-symbols-and-through-a-let`.
 
 Left: a character local is a box; `char=` chains and `case` over a mix of kinds are tests one by one; a
-`find` whose answer is used walks.
+`find` whose answer is used walks, and so does a `member` of a literal list that is neither all characters nor
+all symbols. ns a test, its loop and the read of the element taken off (2026-12-31, the default level, 10,000,000
+elements, the least of nine):
+
+| test | ns |
+|---|---|
+| `(char= c x)`, `(eql c #\e)`, `(eql c x)` of one object | 1 |
+| `(eql c x)`, two characters neither a literal; of symbols; of integers | 7; 4; 0.3 |
+| `(member c '(#\e #\Newline))`; `(or (null c) (eql c #\Newline))` | 2; 2 |
+| `(member c '(nil #\Newline))`; `(member c x)`, X a list of two | 25; 27 |
+| `(find c "eq,;")`, its truth; its value | 3; 40 |
+
+`(eql (char s i) x)` is 9 more than `(char= (char s i) x)`: the character is made to be compared. No site of a jzon
+parse and stringify, hello-clack or `words.lisp` has such an operand, and jzon's 58 calls of `_eql_tail` would
+each grow by an arm in line.
 
 ## Host objects (interpreter and JVM; wasm has none)
 

@@ -37,14 +37,32 @@ apart: the lowerings spell `aref` too (`position`, `map`, `elt`), so the source 
 
 ## 2. Comparisons that still make or call for an object (wasm)
 
-- `eql` of two characters neither of which is a literal, outside the walk of a string's bytes: `_eql_tail`.
-- `position` / `find` with `:test #'char=` or `#'eql` spelled, or a `:key`, read a string by element: 35 ns a
-  character where the scan with no test has 5. So does one with no test over what `_str_position` does not
-  decide: 19 ns for a written `make-string` or a buffer with a fill pointer, a list's 17, and 80 for a view.
-- `(member c '(nil #\Linefeed))`, a list of characters and others, and a `find` in a literal string asked
-  for its value walk as before.
+What each costs: `.kb/eq-numbers.md` ("A set of characters", its table). In the order to take them:
+
+- **A `member` asked for its truth over a literal list that is neither all characters nor all symbols, and
+  an `eql` with nil: fewer bytes at every level, so do it first.** `WasmConditionCompiler.tryCompileMember`
+  leaves a list with an integer or nil in it, or characters beside symbols, to the walk: 25 ns and 203 to 234 B
+  a site at the default level, 43 to 69 at size, where the `or` of its `eql`s is 2 ns, 53 B and 22.
+  `(eql x 'nil)`, what every `(case x ((nil) ..))` expands to, is the generic comparison where `null` is a
+  `ref.is_null`. A prototype split the list by kind -- `null` for nil, the character set, the id test, an `eql`
+  for each integer of the i31 range, over the item in a variable -- and left a list with an element of another
+  kind, or an async body, to the walk. Raw / `gzip -9` (2026-12-31): a jzon parse and stringify 242,963 /
+  93,470 -> 241,972 / 93,154, at size 129,969 / 72,240 -> 129,854 / 72,180; at size hello-ningle 461,876 /
+  236,975 -> 461,752 / 236,903, hello-clack 138,025 / 78,073 -> 137,976 / 78,053, httpbin the same bytes. Its answers
+  were SBCL's over 19 values. Missing: the pins (`WasmLispCompilerTest#aNameDispatchArmIsAnOffsetCompare`),
+  the other backends' run, the rest of `size-report`.
+- `position` / `find` with a test spelled. `:test #'eq` or `#'eql` is the scan with none on every backend, and
+  keeps the site out of `%position-runtime`: 411 to 483 B a site at the default level where a call is 4. Over a
+  string so is `#'char=`, 35 ns a character where the scan with no test has 5; the item must be a character
+  before the string is asked, for its type-error. A `:key` stays a walk.
+- `position` / `find` of a character in what `_str_position` does not decide: 19 ns an element of a written
+  `make-string` or of a buffer with a fill pointer, a list's 17, and 80 of a view. An arm for the storage of
+  the first two is some 100 B.
 - A chain or an `or` of `char=` reads the code once a comparison.
 - `(if (eql c #\a) t nil)` beside other pure tests is a branch where an `i32.or` would do.
+
+`eql` of two characters neither of which is a literal is 7 ns and stays: no program measured has a site it
+matters to.
 
 ## 3. An access through a view (wasm)
 
