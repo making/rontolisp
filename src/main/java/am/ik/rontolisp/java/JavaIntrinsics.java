@@ -2292,8 +2292,7 @@ final class JavaIntrinsics {
 	 * locale's own data for.
 	 */
 	private static LispVal formatted(Context lowering, Typed control, Typed arguments, @Nullable Typed locale) {
-		lowering.names(control, FORMAT_NAMING);
-		lowering.formatsArguments(arguments, lowering.knownTexts(control) == null);
+		lowering.walksFormat(control, arguments);
 		if (locale == null && !lowering.formats(JavaEmitter.Formatted.ANY)) {
 			return runtimeCall("format-bare", control.form());
 		}

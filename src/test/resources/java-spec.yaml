@@ -53677,6 +53677,195 @@ standalone:
       main: text and true
       loud: text and true!
       1 arguments of d01
+  # A program whose every format is told its control and its arguments by the calls of the
+  # methods that hand them on, and so holds no walk: each argument is evaluated once and in
+  # order, a text is refused where the format is, and what nothing catches is reported in
+  # the method.
+  - name: a-method-handing-on-a-control-is-told-it-by-its-calls
+    file: Told.java
+    source: |
+      import java.util.*;
+      import java.util.function.Supplier;
+
+      public class Told {
+          static int calls;
+
+          static int next(int n) {
+              System.out.print("<" + n + ">");
+              return n;
+          }
+
+          static void log(String control, Object... args) {
+              System.out.println("[" + ++calls + "] " + String.format(control, args));
+          }
+
+          static void say(String level, String control, Object... args) {
+              String text = args.length == 0 ? control : String.format(control, args);
+              System.out.println(level + ": " + text + " (" + args.length + ")");
+          }
+
+          private static void line(String control, Object... args) {
+              System.out.printf("| " + control + " |%n", args);
+          }
+
+          static void info(String control, Object... args) {
+              line("info: " + control, args);
+          }
+
+          static void row(Object... cells) {
+              System.out.printf("%-6s|%5d|%n", cells);
+          }
+
+          static void check(boolean ok, String control, Object... args) {
+              if (!ok) {
+                  throw new IllegalStateException(String.format(control, args));
+              }
+          }
+
+          static Supplier<String> later(String control, Object... args) {
+              return () -> String.format(control, args);
+          }
+
+          static String twice(int n, String control, Object... args) {
+              return n == 0 ? "" : String.format(control, args) + "," + twice(n - 1, control, args);
+          }
+
+          interface Teller {
+              String name();
+
+              default void tell(String control, Object... args) {
+                  Object told = new Object() {
+                      @Override
+                      public String toString() {
+                          return name() + control.length() + " ";
+                      }
+                  };
+                  System.out.println(told + String.format(control, args));
+              }
+          }
+
+          record Named(String name) implements Teller {
+          }
+
+          static class Log {
+              final String name;
+              private int lines;
+
+              Log(String name) {
+                  this.name = name;
+              }
+
+              public void info(String control, Object... args) {
+                  lines++;
+                  System.out.println(name + " " + lines + ": " + String.format(control, args));
+              }
+
+              private void quiet(String control, Object... args) {
+                  System.out.println(name + " " + control.length() + " " + String.format(control, args));
+              }
+
+              void both(int n) {
+                  quiet("%d", n);
+                  this.info("%s", "both");
+              }
+          }
+
+          public static void main(String[] args) {
+              int n = args.length + 2;
+              String s = "a" + n;
+              log("%d items", next(n));
+              log("%s of %d: %s", s, next(3), next(4));
+              log("nothing");
+              log("100%%");
+              log("%s and %s", null, 'c');
+              log("%.2f %5.1e %x %c %b", 1.5, 2.5f, 255L, 'x', true);
+              say("INFO", "%d%% done", next(50));
+              say("WARN", "100%");
+              say(next(1) + "", "%s|%<s", s);
+              line("%05d", n);
+              line("%s", List.of(1, 2));
+              info("%d and %s", n, s);
+              info("none");
+              row(s, n);
+              row("left", (byte) 7);
+              check(n == 2, "%d is not two", next(n));
+              try {
+                  check(n > 2, "%d is not over %d", next(n), next(2));
+              }
+              catch (IllegalStateException e) {
+                  System.out.println(e.getMessage());
+              }
+              for (String control : new String[] {"a", "b"}) {
+                  try {
+                      if (control.equals("a")) {
+                          log("%d", next(1) + "x");
+                      }
+                      else {
+                          log("%d %s", next(1));
+                      }
+                  }
+                  catch (IllegalFormatException e) {
+                      System.out.println(e.getMessage() + " " + calls);
+                  }
+              }
+              Supplier<String> late = later("%d then %s", n, s);
+              n = 9;
+              System.out.println(late.get() + late.get() + later("%d", n).get());
+              System.out.println(twice(3, "%d%s", n, "x"));
+              Log log = new Log("main");
+              log.info("%d items", n);
+              log.info("%s of %d", s, n);
+              log.both(4);
+              Log none = args.length > 5 ? log : null;
+              try {
+                  none.info("%d", next(7));
+              }
+              catch (NullPointerException e) {
+                  System.out.println("no log");
+              }
+              Object boxed = 5;
+              Integer absent = null;
+              log("%s %s %d", boxed, absent, (Integer) 6);
+              log("%d %5d", absent, absent);
+              log("%s %5s|", next(8) > 8 ? null : null, null);
+              new Named("n").tell("%d", next(n));
+              new Named("m").tell("%s and %s", 'c', s);
+              check(n < 9, "%d arguments", n);
+          }
+      }
+    stdout: |
+      <2>[1] 2 items
+      <3><4>[2] a2 of 3: 4
+      [3] nothing
+      [4] 100%
+      [5] null and c
+      [6] 1.50 2.5e+00 ff x true
+      <50>INFO: 50% done (1)
+      WARN: 100% (0)
+      <1>1: a2|a2 (1)
+      | 00002 |
+      | [1, 2] |
+      | info: 2 and a2 |
+      | info: none |
+      a2    |    2|
+      left  |    7|
+      <2><2><2>2 is not over 2
+      <1>d != java.lang.String 7
+      <1>Format specifier '%s' 8
+      2 then a22 then a29
+      9x,9x,9x,
+      main 1: 9 items
+      main 2: a2 of 9
+      main 2 4
+      main 3: both
+      <7>no log
+      [9] 5 null 6
+      [10] null  null
+      <8>[11] null  null|
+      <9>n2 9
+      m9 c and a2
+    error: "java.lang.IllegalStateException: 9 arguments"
+    at: "Told.java:35 in Told.check(boolean,String,Object[])"
   # A final instance field every construction of the program sets to one constant
   # folds; a subclass's constructor, a final field written after setAccessible(true),
   # and an instance a new by reflection makes keep the field.

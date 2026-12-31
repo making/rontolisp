@@ -1252,6 +1252,50 @@ class JavaLoweringTest {
 				}
 				""", Features.WASM_REACTOR, "L5.java", SourceStandards.DEFAULT, SourceLoader.fileSystem()))
 			.anyMatch(form -> form.print().contains("(RONTOLISP::%JAVA-FORMAT-HASH "));
+		// A method that hands a format its control and its arguments is called in a copy
+		// told
+		// both, one for each text and types of the elements, where every call of the
+		// program's can be told so
+		String handing = """
+				class L5 {
+				    static void put(Object[] into) { into[0] = 2.5; }
+
+				    static void log(String control, Object... args) {
+				        %s
+				        System.out.println(args.length + String.format(control, args));
+				    }
+
+				    public static void main(String[] args) throws Exception {
+				        log("%%d", 1);
+				        log("%%d", args.length);
+				        log("%%.1f", 2L);
+				        %s
+				    }
+				}
+				""";
+		assertThat(lower(handing.formatted("", "log(\"none\");"), "L5.java"))
+			.anyMatch(form -> form.contains("L5.log(String,Object[])%3|"))
+			.noneMatch(form -> form.contains("L5.log(String,Object[])%4|") || form.contains("%JAVA-FORMAT-CHECKED"));
+		assertThat(lower(handing.formatted("", "log(args[0]);"), "L5.java"))
+			.noneMatch(form -> form.contains("L5.log(String,Object[])%1|"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
+		// not where its body can change the array -- no call of these programs gives a
+		// double, so the walk of one that forgot the change refuses the one written --
+		// nor
+		// where a call the lowering does not see gives what it is given
+		for (String[] any : new String[][] { { "args[0] = 2.5;", "" }, { "Object[] same = args; same[0] = 2.5;", "" },
+				{ "put(args);", "" }, { "java.util.Arrays.fill(args, 2.5);", "" },
+				{ "java.util.Arrays.asList(args).set(0, 2.5);", "" },
+				{ "System.arraycopy(new Object[] { 2.5 }, 0, args, 0, 1);", "" },
+				{ "Runnable write = () -> args[0] = 2.5; write.run();", "" },
+				{ "", "L5.class.getDeclaredMethod(\"log\", String.class, Object[].class)"
+						+ ".invoke(null, \"%s\", new Object[] { 2.5 });" },
+				{ "", "java.util.function.BiConsumer<String, Object[]> any = L5::log;"
+						+ " any.accept(\"%s\", new Object[] { 2.5 });" } }) {
+			assertThat(lower(handing.formatted((Object[]) any), "L5.java")).as("%s%s", (Object[]) any)
+				.noneMatch(form -> form.contains("L5.log(String,Object[])%1|"))
+				.anyMatch(form -> form.contains("FORMAT-FLOAT"));
+		}
 		// a Formatter's walk is the one walk of a program that has it
 		assertThat(lower(doubles.formatted("args[0], new java.util.Formatter().format(args[1], 1)"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-BUILT-CHECKED ")

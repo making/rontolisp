@@ -151,14 +151,22 @@ public final class UncaughtReport {
 	static final String JAVA_SIDE = ")%java";
 
 	/**
+	 * What a number follows at the end of the function of a copy of a Java method
+	 * ({@code java/JavaNames.function}), the signature's closing parenthesis ahead of it:
+	 * the method's own name less both.
+	 */
+	private static final String JAVA_COPY = ")%";
+
+	/**
 	 * The name a location line calls a function by, given the name it was defined under:
 	 * the program's own spelling where a lowering renamed it -- what a function was made
 	 * from ({@link MintedName}: the generic function of a method body, the class of a
 	 * constructor, the name a top-level defun a nested one redefines had), a
 	 * {@code (setf name)} function is that list, not the internal name it is stored under
 	 * ({@link ClosRegistry#functionNameForReport}), and the Java method whose function a
-	 * Common Lisp caller reaches through another is that method ({@link #JAVA_SIDE}). One
-	 * mapping for every backend, so their lines stay identical.
+	 * Common Lisp caller reaches through another, or that has a copy, is that method
+	 * ({@link #JAVA_SIDE}, {@link #JAVA_COPY}). One mapping for every backend, so their
+	 * lines stay identical.
 	 * @param defined the name the function was defined under
 	 * @return the name to report, or {@code null} for a form handed to {@code eval} and
 	 * compiled ahead, which is written in no function
@@ -166,6 +174,11 @@ public final class UncaughtReport {
 	public static @Nullable String functionName(String defined) {
 		if (defined.endsWith(JAVA_SIDE)) {
 			return defined.substring(0, defined.length() - JAVA_SIDE.length() + 1);
+		}
+		int copy = defined.lastIndexOf(JAVA_COPY);
+		if (copy >= 0 && copy + JAVA_COPY.length() < defined.length()
+				&& defined.chars().skip(copy + JAVA_COPY.length()).allMatch(digit -> digit >= '0' && digit <= '9')) {
+			return defined.substring(0, copy + 1);
 		}
 		MintedName.Reading minted = MintedName.read(defined);
 		if (minted == null) {

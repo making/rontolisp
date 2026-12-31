@@ -3399,15 +3399,16 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   too; class objects of no structure are placed by name. A class was numbered where the lowering first
   met it: a change that met six of 5,482 elsewhere moved the Boot Worker by 822 B. Nothing the order is
   made of may be an identity or a pass's: `Map.of` and a map by `JavaClass` iterate otherwise each run.
-  Raw / gzip -9 as they ship, with the table below from 32 runs:
+  Raw / gzip -9 as they ship, with the table below from 32 runs and the copies of the methods that hand on
+  a format's control (below):
 
   | Program | in the lowering's order | in its own |
   |---|---|---|
-  | the Boot Worker | 2,541,215 / 1,610,040 | 2,503,347 / 1,582,636 |
-  | `rest-controller` | 1,138,752 / 702,921 | 1,130,550 / 697,897 |
-  | spring-di (`size`) | 858,911 / 509,381 | 853,358 / 505,148 |
-  | `hello-mvcfn-spring` | 417,839 / 286,854 | 415,784 / 284,769 |
-  | 220 classes, each of some of six interfaces (`size`) | 49,071 / 25,255 | 37,096 / 20,008 |
+  | the Boot Worker | 2,524,981 / 1,601,650 | 2,500,023 / 1,578,974 |
+  | `rest-controller` | 1,133,019 / 700,054 | 1,129,207 / 696,856 |
+  | spring-di (`size`) | 854,662 / 507,077 | 852,555 / 504,271 |
+  | `hello-mvcfn-spring` | 417,404 / 286,409 | 415,480 / 284,473 |
+  | 220 classes, each of some of six interfaces (`size`) | 45,752 / 23,348 | 36,920 / 19,898 |
 
   By names alone, or the classes of an interface together and then by names, less was gained
   (`hello-mvcfn-spring` -257 and +2,304 B). Of its 391 tests' 1,822 runs 1,295 are left. The path takes
@@ -7275,7 +7276,43 @@ followed alike. The first parameter or field found so lowers the program again.
   2.73 -> 2.02 s; held by a field (300,000) 2.03 -> 0.71 s and 2.76 -> 1.69 s; `"..".formatted(..)` where
   strings are compared by reference (300,000) 2.17 -> 0.15 s and 3.00 -> 0.93 s. What checks nothing reads
   the control once, and pieces do not read it.
+- **A method that hands a format its control and its arguments is called in copies told them**
+  (`JavaClasses.handing`, `JavaLowering.callee`, `Method.Told`): one for each constant text and erased types of
+  the elements, which it takes one by one, so its formats are pieces and the program holds no walk.
+  `callee` answers the method itself for what cannot be told: a text only the run knows, an array given as it is,
+  a receiver with another body, recursion, a constructor. The walk being there for any reason
+  (`JavaClasses.walks`), no copy is called, each being larger than a call: one call that cannot be told has every
+  call take the method.
+  - **An array the body can change holds what no call says**: `leaves` takes a body for one that only reads it
+    where each form around the array is a length, an element, a test for `null`, a local of the same kind, a format
+    or such a method; of any other -- a store, `put(args)`, `Arrays.fill`, a class capturing it -- every kind of
+    argument is noted. Forgetting one refuses a `double` a JDK formats, in a program formatting no other.
+  - **The text told is no constant of the language's** (`Local.told`): `while (control == "%d")` over a constant
+    would be a loop without an end, the statement behind it unreachable. A text joined to it is told on, but in a
+    program that compares strings by reference, where a JDK joins a new one. A `null` is told only where it is
+    written: `flag() ? null : null` is evaluated.
+  - **A method a host calls hands on what no call says** (`startedByHost`: exported, a component's, the launched
+    `main`), as one of a program Common Lisp loads or of a session does.
+  - A copy's function is the method's and `%n`, which `UncaughtReport.functionName` reads as the method's; the
+    body is lowered once more, so a class in it reads the text from a variable.
+  - Bounds: 3,000 conses of all copies (`COPIED`; at most 2.4 B each at the default level, a walk 12 KB and
+    more), four copies calling one another (`DEPTH`, a pass each).
+  - Raw / gzip -9 at `size`, before and after:
+
+    | A program with | before | after |
+    |---|---|---|
+    | two calls of `log(String control, Object... args)` | 21,207 / 11,922 | 4,603 / 2,640 |
+    | the same printing `control + "%n"` | 21,248 / 12,013 | 4,658 / 2,681 |
+    | an instance method of a class nothing extends | 21,370 / 12,072 | 4,870 / 2,797 |
+    | `info` and `warn` handing on to `log(String level, String control, Object... args)` | 21,233 / 11,990 | 4,711 / 2,711 |
+    | `check(boolean ok, String control, Object... args)` that throws | 28,028 / 15,936 | 12,821 / 7,060 |
+    | an exception's constructor, whose walk holds what its calls give | 26,127 / 14,727 | 17,291 / 10,583 |
+
+    CPU at the default level, start-up included, the least of five alternating runs on a loaded machine, wasm and
+    the JVM: 400,000 formats of an `int` and a `String`, half of them through a second such method, 1.70 -> 0.26 s
+    and 2.77 -> 0.90; 100,000 of `"%.2f of %d"` 0.46 -> 0.08 and 1.79 -> 0.76.
 - Pins: java-spec `a-control-handed-on-is-what-its-calls-give-it`,
+  `a-method-handing-on-a-control-is-told-it-by-its-calls`,
   `common-lisp-and-java-call-each-other` (`Label`), `a-class-is-a-value` (the lookup);
   `JavaReactorTest` (`shown`, `plain`); `JavaWitImportTest` (`drawn`);
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches`.
