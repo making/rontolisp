@@ -2183,7 +2183,7 @@ final class WasmExprCompiler {
 				compileClassSite(cons, LispNames.CLASS_DESIGNATOR_RUNTIME, ctx, tail);
 			case LispNames.SLOT_VALUES_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandSlotValues(cons, ctx.closRegistry), ctx, tail);
-			case LispNames.SLOT_BOUNDP ->
+			case LispNames.SLOT_BOUNDP, LispNames.SLOT_HELD_P_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandSlotBoundp(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.SLOT_EXISTS_P ->
 				compileExpansion(LispMacroExpander.expandSlotExistsP(cons, ctx.closRegistry), ctx, tail);

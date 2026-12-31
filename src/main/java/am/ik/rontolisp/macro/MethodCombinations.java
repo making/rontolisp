@@ -6,6 +6,7 @@ import java.util.Map;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
@@ -50,25 +51,55 @@ public final class MethodCombinations {
 
 	private static final LispSymbol ORDER = new LispSymbol("%MC-ORDER");
 
+	private static final LispSymbol CADR = new LispSymbol("CADR");
+
+	private static final LispSymbol CDDR = new LispSymbol("CDDR");
+
 	private MethodCombinations() {
 	}
 
 	/**
-	 * The lambda of a {@code define-method-combination} form, taking the generic's name,
-	 * the {@code :method-combination} options, one {@code (method . qualifiers)} per
-	 * applicable method, most specific first, and the forms of the generic's arguments,
-	 * and answering the effective method form.
-	 * @param form the {@code define-method-combination} form
-	 * @return the lambda expression
+	 * What a {@code define-method-combination} form becomes. The lambda takes the
+	 * generic's name, the {@code :method-combination} options, one
+	 * {@code (method key . qualifiers)} per applicable method, most specific first, the
+	 * key one integer per list of specializers, and
+	 * {@code (optional-count tail required...)}, the forms of the generic's arguments:
+	 * the tail that of the list of all past the required ones, the first optional-count
+	 * of which are the optional ones. Its answer is the effective method form, but for
+	 * {@link #around}.
+	 *
+	 * @param lambda the lambda expression
+	 * @param arguments the {@code :arguments} lambda list the effective method binds, or
+	 * null where the lambda binds its variables to the arguments' forms
 	 */
-	public static LispVal expanderLambda(LispCons form) {
+	public record Expander(LispVal lambda, @org.jspecify.annotations.Nullable LispVal arguments) {
+
+		/**
+		 * The effective method form of what the lambda answered.
+		 * @param form the answer
+		 * @param arguments the argument forms the lambda was given
+		 * @return the form
+		 */
+		public LispVal around(LispVal form, LispVal arguments) {
+			return this.arguments == null ? form
+					: ArgumentsLambdaList.parse(this.arguments).around(form, listOf(arguments));
+		}
+
+	}
+
+	/**
+	 * The expander of a {@code define-method-combination} form.
+	 * @param form the {@code define-method-combination} form
+	 * @return what an evaluator runs for an effective method form
+	 */
+	public static Expander expander(LispCons form) {
 		List<LispVal> parts = form.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispSymbol name)) {
 			throw new IllegalArgumentException(
 					LispNames.DEFINE_METHOD_COMBINATION + " expects a name: " + form.print());
 		}
 		if (parts.size() == 2 || (parts.get(2) instanceof LispSymbol option && option.isKeyword())) {
-			return expanderLambda(shortFormAsLongForm(name, parts.subList(2, parts.size()), form));
+			return expander(shortFormAsLongForm(name, parts.subList(2, parts.size()), form));
 		}
 		if (parts.size() < 4 || !isList(parts.get(2)) || !isList(parts.get(3))) {
 			throw new IllegalArgumentException(LispNames.DEFINE_METHOD_COMBINATION
@@ -76,20 +107,34 @@ public final class MethodCombinations {
 		}
 		int bodyAt = 4;
 		List<LispVal> bindings = new ArrayList<>();
+		LispVal boundArguments = null;
 		while (bodyAt < parts.size() && parts.get(bodyAt) instanceof LispCons option
 				&& option.car() instanceof LispSymbol key && key.isKeyword()) {
-			bindings.addAll(optionBindings(key, option, form));
+			if (":GENERIC-FUNCTION".equals(key.name()) && option.isProperList() && option.toList().size() == 2) {
+				bindings.add(list(option.toList().get(1), list(new LispSymbol(LispNames.AND),
+						list(new LispSymbol(LispNames.FBOUNDP), GF), list(new LispSymbol(LispNames.FDEFINITION), GF))));
+			}
+			else if (":ARGUMENTS".equals(key.name())) {
+				ArgumentsLambdaList arguments = ArgumentsLambdaList.parse(option.cdr());
+				bindings.addAll(arguments.bindings());
+				boundArguments = arguments.bindsAroundTheForm() ? option.cdr() : null;
+			}
+			else {
+				throw new IllegalArgumentException(
+						LispNames.DEFINE_METHOD_COMBINATION + " option is not supported: " + option.print());
+			}
 			bodyAt++;
 		}
 		List<MethodGroup> groups = new ArrayList<>();
 		for (LispVal spec : listOf(parts.get(3))) {
-			groups.add(MethodGroup.parse(spec, form));
+			groups.add(MethodGroup.parse(spec, groups.size(), form));
 		}
 		for (MethodGroup group : groups) {
 			bindings.add(list(group.variable(), LispNil.INSTANCE));
+			bindings.add(list(group.key(), LispNil.INSTANCE));
 		}
 		List<LispVal> forms = new ArrayList<>();
-		forms.add(classification(groups));
+		forms.add(classification(groups, name));
 		for (MethodGroup group : groups) {
 			forms.add(group.finish(name));
 		}
@@ -102,8 +147,10 @@ public final class MethodCombinations {
 		let.add(new LispSymbol(LispNames.LET));
 		let.add(toList(bindings));
 		let.addAll(forms);
-		return list(new LispSymbol(LispNames.LAMBDA), list(GF, OPTIONS, METHODS, ARGUMENTS),
-				list(new LispSymbol(LispNames.DESTRUCTURING_BIND), parts.get(2), OPTIONS, toList(let)));
+		return new Expander(
+				list(new LispSymbol(LispNames.LAMBDA), list(GF, OPTIONS, METHODS, ARGUMENTS),
+						list(new LispSymbol(LispNames.DESTRUCTURING_BIND), parts.get(2), OPTIONS, toList(let))),
+				boundArguments);
 	}
 
 	/**
@@ -262,61 +309,48 @@ public final class MethodCombinations {
 		return ((LispCons) makeMethod).cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
 	}
 
-	/** The bindings of a {@code (:arguments ...)} or {@code (:generic-function v)}. */
-	private static List<LispVal> optionBindings(LispSymbol key, LispCons option, LispCons form) {
-		List<LispVal> bindings = new ArrayList<>();
-		List<LispVal> items = listOf(option.cdr());
-		if (":GENERIC-FUNCTION".equals(key.name()) && items.size() == 1) {
-			bindings.add(list(items.get(0), list(new LispSymbol(LispNames.AND),
-					list(new LispSymbol(LispNames.FBOUNDP), GF), list(new LispSymbol(LispNames.FDEFINITION), GF))));
-			return bindings;
-		}
-		if (!":ARGUMENTS".equals(key.name())) {
-			throw new IllegalArgumentException(
-					LispNames.DEFINE_METHOD_COMBINATION + " option is not supported: " + option.print());
-		}
-		// Each variable holds a form that evaluates to the argument (CLHS): the variable
-		// the effective method binds it to, the last argument form being the rest list's.
-		for (int i = 0; i < items.size(); i++) {
-			if (!(items.get(i) instanceof LispSymbol variable)) {
-				throw new IllegalArgumentException(LispNames.DEFINE_METHOD_COMBINATION
-						+ " :arguments takes required parameters and &rest: " + form.print());
-			}
-			if (LispNames.LAMBDA_REST.equals(memberOf(variable)) && i + 2 == items.size()) {
-				bindings.add(list(items.get(i + 1),
-						list(new LispSymbol(LispNames.CAR), list(new LispSymbol(LispNames.LAST), ARGUMENTS))));
-				return bindings;
-			}
-			if (variable.isLambdaListKeyword()) {
-				throw new IllegalArgumentException(LispNames.DEFINE_METHOD_COMBINATION
-						+ " :arguments takes required parameters and &rest: " + form.print());
-			}
-			bindings.add(
-					list(variable, list(new LispSymbol(LispNames.NTH), new am.ik.rontolisp.LispInteger(i), ARGUMENTS)));
-		}
-		return bindings;
-	}
-
-	/** The {@code dolist} putting each method in the first group it matches. */
-	private static LispVal classification(List<MethodGroup> groups) {
+	/**
+	 * The {@code dolist} putting each method in the first group it matches. Two methods
+	 * of one group with the same specializers have no order the combination could rely
+	 * on, which signals (CLHS) unless one group takes any qualifiers, as in SBCL.
+	 */
+	private static LispVal classification(List<MethodGroup> groups, LispSymbol combination) {
+		boolean ordered = groups.size() > 1 || !groups.isEmpty() && !groups.get(0).takesAnyQualifiers();
 		List<LispVal> clauses = new ArrayList<>();
 		clauses.add(new LispSymbol(LispNames.COND));
-		LispVal qualifiers = list(new LispSymbol(LispNames.CDR), PAIR);
+		LispVal qualifiers = list(CDDR, PAIR);
+		LispVal key = list(CADR, PAIR);
 		LispVal method = list(new LispSymbol(LispNames.CAR), PAIR);
 		for (MethodGroup group : groups) {
-			clauses.add(list(group.test(qualifiers), list(new LispSymbol(LispNames.SETQ), group.variable(),
-					list(new LispSymbol(LispNames.CONS), method, group.variable()))));
+			List<LispVal> clause = new ArrayList<>(List.of(group.test(qualifiers)));
+			if (ordered) {
+				clause.add(list(new LispSymbol(LispNames.IF), list(new LispSymbol(LispNames.EQL), group.key(), key),
+						combinationError("More than one method of the group " + group.variable().print()
+								+ " in the method combination " + combination.print() + " has the same specializers."),
+						LispNil.INSTANCE));
+			}
+			clause.add(list(new LispSymbol(LispNames.SETQ), group.key(), key, group.variable(),
+					list(new LispSymbol(LispNames.CONS), method, group.variable())));
+			clauses.add(toList(clause));
 		}
 		clauses.add(list(am.ik.rontolisp.LispTrue.INSTANCE, list(new LispSymbol(LispNames.INVALID_METHOD_ERROR), method,
 				new LispString("The qualifiers ~S match no method group."), qualifiers)));
 		return list(new LispSymbol(LispNames.DOLIST), list(PAIR, METHODS), toList(clauses));
 	}
 
+	private static LispVal combinationError(String message) {
+		return list(new LispSymbol(LispNames.METHOD_COMBINATION_ERROR), new LispString(message.replace("~", "~~")));
+	}
+
 	/** {@code (name lambda-list groups body)} of the short form's options. */
 	private static LispCons shortFormAsLongForm(LispSymbol name, List<LispVal> options, LispCons form) {
 		LispVal operator = name;
 		LispVal identity = LispNil.INSTANCE;
-		for (int i = 0; i + 1 < options.size(); i += 2) {
+		if (options.size() % 2 != 0) {
+			throw new IllegalArgumentException(
+					LispNames.DEFINE_METHOD_COMBINATION + " expects an even number of options: " + form.print());
+		}
+		for (int i = 0; i < options.size(); i += 2) {
 			switch (options.get(i) instanceof LispSymbol key ? key.name() : "") {
 				case ":OPERATOR" -> operator = options.get(i + 1);
 				case ":IDENTITY-WITH-ONE-ARGUMENT" -> identity = options.get(i + 1);
@@ -407,10 +441,10 @@ public final class MethodCombinations {
 	 * One method group specifier: {@code (variable {pattern+ | predicate} [:description
 	 * d] [:order o] [:required r])}.
 	 */
-	private record MethodGroup(LispVal variable, List<LispVal> selectors,
+	private record MethodGroup(LispVal variable, LispSymbol key, List<LispVal> selectors,
 			@org.jspecify.annotations.Nullable LispVal order, @org.jspecify.annotations.Nullable LispVal required) {
 
-		static MethodGroup parse(LispVal spec, LispCons form) {
+		static MethodGroup parse(LispVal spec, int index, LispCons form) {
 			if (!(spec instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol)) {
 				throw new IllegalArgumentException(
 						LispNames.DEFINE_METHOD_COMBINATION + " expects a method group specifier, got " + spec.print());
@@ -437,7 +471,12 @@ public final class MethodCombinations {
 							+ " method group option is not supported: " + parts.get(i).print());
 				}
 			}
-			return new MethodGroup(parts.get(0), selectors, order, required);
+			return new MethodGroup(parts.get(0), new LispSymbol("%MC-KEY-" + index), selectors, order, required);
+		}
+
+		/** Whether {@code *} is all the group asks of the qualifiers. */
+		boolean takesAnyQualifiers() {
+			return this.selectors.size() == 1 && isStar(this.selectors.get(0));
 		}
 
 		/** Whether a method with these qualifiers belongs to the group. */
@@ -455,16 +494,22 @@ public final class MethodCombinations {
 
 		/**
 		 * The group in its order, most specific first unless {@code :order} says
-		 * otherwise, and refused when empty and {@code :required}.
+		 * otherwise, any other answer of which is refused, and so is a group left empty
+		 * and {@code :required}.
 		 */
 		LispVal finish(LispSymbol combination) {
 			LispVal reversed = list(new LispSymbol(LispNames.REVERSE), this.variable);
 			LispVal ordered = reversed;
+			String of = this.variable.print() + " in the method combination " + combination.print();
 			if (this.order != null) {
 				ordered = list(new LispSymbol(LispNames.LET), list(list(ORDER, this.order)), list(
-						new LispSymbol(LispNames.IF),
-						list(new LispSymbol(LispNames.EQ_GENERAL), ORDER, new LispSymbol(":MOST-SPECIFIC-LAST")),
-						this.variable, reversed));
+						new LispSymbol(LispNames.COND), list(orderIs(":MOST-SPECIFIC-FIRST"), reversed),
+						list(orderIs(":MOST-SPECIFIC-LAST"), this.variable),
+						list(am.ik.rontolisp.LispTrue.INSTANCE,
+								list(new LispSymbol(LispNames.METHOD_COMBINATION_ERROR),
+										new LispString("The :order of the group " + of.replace("~", "~~")
+												+ " is neither :most-specific-first nor :most-specific-last: ~S"),
+										ORDER))));
 			}
 			LispVal assign = list(new LispSymbol(LispNames.SETQ), this.variable, ordered);
 			if (this.required == null) {
@@ -474,10 +519,195 @@ public final class MethodCombinations {
 					list(new LispSymbol(LispNames.IF),
 							list(new LispSymbol(LispNames.AND), this.required,
 									list(new LispSymbol(LispNames.NULL), this.variable)),
-							list(new LispSymbol(LispNames.METHOD_COMBINATION_ERROR),
-									new LispString("No method of the required group " + this.variable.print()
-											+ " in the method combination " + combination.print() + ".")),
-							LispNil.INSTANCE));
+							combinationError("No method of the required group " + of + "."), LispNil.INSTANCE));
+		}
+
+		private static LispVal orderIs(String keyword) {
+			return list(new LispSymbol(LispNames.EQ_GENERAL), ORDER, new LispSymbol(keyword));
+		}
+
+	}
+
+	/**
+	 * An {@code :arguments} lambda list (CLHS): each parameter takes the argument at its
+	 * position in the same section of the generic's lambda list, the required, the
+	 * optional, or what is past both. A required parameter past the generic's is nil, an
+	 * optional one its default.
+	 */
+	private record ArgumentsLambdaList(@org.jspecify.annotations.Nullable LispSymbol whole, List<LispSymbol> required,
+			List<Defaulted> optional, @org.jspecify.annotations.Nullable LispSymbol rest, List<LispVal> keys,
+			List<LispVal> aux) {
+
+		static ArgumentsLambdaList parse(LispVal lambdaList) {
+			LispSymbol whole = null;
+			LispSymbol rest = null;
+			List<LispSymbol> required = new ArrayList<>();
+			List<Defaulted> optional = new ArrayList<>();
+			List<LispVal> keys = new ArrayList<>();
+			List<LispVal> aux = new ArrayList<>();
+			String section = "";
+			for (LispVal item : listOf(lambdaList)) {
+				if (item instanceof LispSymbol keyword && keyword.isLambdaListKeyword()) {
+					section = memberOf(keyword);
+					continue;
+				}
+				switch (section) {
+					case LispNames.LAMBDA_OPTIONAL -> optional.add(Defaulted.parse(item, lambdaList));
+					case LispNames.LAMBDA_KEY -> keys.add(item);
+					case LispNames.LAMBDA_AUX -> aux.add(item);
+					default -> {
+						LispSymbol variable = variable(item, lambdaList);
+						switch (section) {
+							case "" -> required.add(variable);
+							case LispNames.LAMBDA_WHOLE -> {
+								whole = variable;
+								section = "";
+							}
+							case LispNames.LAMBDA_REST, LispNames.LAMBDA_BODY -> rest = variable;
+							default -> throw malformed(lambdaList);
+						}
+					}
+				}
+			}
+			return new ArgumentsLambdaList(whole, required, optional, rest, keys, aux);
+		}
+
+		private static LispSymbol variable(LispVal item, LispVal lambdaList) {
+			if (item instanceof LispSymbol variable) {
+				return variable;
+			}
+			throw malformed(lambdaList);
+		}
+
+		private static IllegalArgumentException malformed(LispVal lambdaList) {
+			return new IllegalArgumentException(
+					LispNames.DEFINE_METHOD_COMBINATION + " :arguments is not a lambda list: " + lambdaList.print());
+		}
+
+		/**
+		 * Whether the effective method binds the variables: one of them may have a
+		 * default to compute, which may name another.
+		 */
+		boolean bindsAroundTheForm() {
+			return !this.optional.isEmpty() || !this.keys.isEmpty() || !this.aux.isEmpty();
+		}
+
+		/** What each variable is bound to as the combination's forms run: a form. */
+		List<LispVal> bindings() {
+			List<LispVal> bindings = new ArrayList<>();
+			if (bindsAroundTheForm()) {
+				for (LispSymbol variable : variables()) {
+					bindings.add(list(variable, quoted(variable)));
+				}
+				return bindings;
+			}
+			LispVal optionalCount = list(new LispSymbol(LispNames.CAR), ARGUMENTS);
+			LispVal tail = list(CADR, ARGUMENTS);
+			if (this.whole != null) {
+				bindings.add(list(this.whole,
+						list(new LispSymbol(LispNames.CONS), quoted(new LispSymbol(LispNames.LIST_STAR)),
+								list(new LispSymbol(LispNames.APPEND), list(CDDR, ARGUMENTS),
+										list(new LispSymbol(LispNames.LIST), tail)))));
+			}
+			for (int i = 0; i < this.required.size(); i++) {
+				bindings.add(list(this.required.get(i),
+						list(new LispSymbol(LispNames.NTH), new LispInteger(i + 2), ARGUMENTS)));
+			}
+			if (this.rest != null) {
+				bindings.add(list(this.rest,
+						list(new LispSymbol(LispNames.IF),
+								list(new LispSymbol(LispNames.EQL), new LispInteger(0), optionalCount), tail,
+								list(new LispSymbol(LispNames.LIST), quoted(new LispSymbol(LispNames.NTHCDR)),
+										optionalCount, tail))));
+			}
+			return bindings;
+		}
+
+		private List<LispSymbol> variables() {
+			List<LispSymbol> variables = new ArrayList<>(this.required);
+			if (this.whole != null) {
+				variables.add(this.whole);
+			}
+			if (this.rest != null) {
+				variables.add(this.rest);
+			}
+			this.optional.forEach(parameter -> variables.addAll(parameter.variables()));
+			for (LispVal key : this.keys) {
+				LispVal named = key instanceof LispCons spec && spec.car() instanceof LispCons explicit
+						&& explicit.cdr() instanceof LispCons variable ? new LispCons(variable.car(), spec.cdr()) : key;
+				variables.addAll(Defaulted.parse(named, toList(this.keys)).variables());
+			}
+			this.aux.forEach(item -> variables.addAll(Defaulted.parse(item, toList(this.aux)).variables()));
+			return variables;
+		}
+
+		/** The form in the scope of the variables, over the arguments' forms. */
+		LispVal around(LispVal form, List<LispVal> arguments) {
+			long optionalCount = ((LispInteger) arguments.get(0)).value();
+			LispVal tail = arguments.get(1);
+			List<LispVal> given = arguments.subList(2, arguments.size());
+			List<LispVal> bindings = new ArrayList<>();
+			if (this.whole != null) {
+				List<LispVal> all = new ArrayList<>(List.of(new LispSymbol(LispNames.LIST_STAR)));
+				all.addAll(given);
+				all.add(tail);
+				bindings.add(list(this.whole, toList(all)));
+			}
+			for (int i = 0; i < this.required.size(); i++) {
+				bindings.add(list(this.required.get(i), i < given.size() ? given.get(i) : LispNil.INSTANCE));
+			}
+			for (int i = 0; i < this.optional.size(); i++) {
+				bindings.addAll(this.optional.get(i).bindings(i < optionalCount ? past(tail, i) : LispNil.INSTANCE));
+			}
+			if (this.rest != null) {
+				bindings.add(list(this.rest, past(tail, optionalCount)));
+			}
+			LispVal body = this.aux.isEmpty() ? form : list(new LispSymbol(LispNames.LET_STAR), toList(this.aux), form);
+			if (!this.keys.isEmpty()) {
+				List<LispVal> keyed = new ArrayList<>(List.of(new LispSymbol(LispNames.LAMBDA_KEY)));
+				keyed.addAll(this.keys);
+				keyed.add(new LispSymbol(LispNames.LAMBDA_ALLOW_OTHER_KEYS));
+				body = list(new LispSymbol(LispNames.DESTRUCTURING_BIND), toList(keyed), past(tail, optionalCount),
+						body);
+			}
+			return list(new LispSymbol(LispNames.LET_STAR), toList(bindings), body);
+		}
+
+		private static LispVal past(LispVal list, long count) {
+			return count == 0 || list instanceof LispNil ? list
+					: list(new LispSymbol(LispNames.NTHCDR), new LispInteger(count), list);
+		}
+
+	}
+
+	/** A parameter {@code variable} or {@code (variable [default [supplied-p]])}. */
+	private record Defaulted(LispSymbol variable, LispVal value,
+			@org.jspecify.annotations.Nullable LispSymbol supplied) {
+
+		static Defaulted parse(LispVal item, LispVal lambdaList) {
+			List<LispVal> parts = item instanceof LispSymbol ? List.of(item) : listOf(item);
+			if (parts.isEmpty() || parts.size() > 3) {
+				throw ArgumentsLambdaList.malformed(lambdaList);
+			}
+			return new Defaulted(ArgumentsLambdaList.variable(parts.get(0), lambdaList),
+					parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE,
+					parts.size() > 2 ? ArgumentsLambdaList.variable(parts.get(2), lambdaList) : null);
+		}
+
+		List<LispSymbol> variables() {
+			return this.supplied == null ? List.of(this.variable) : List.of(this.variable, this.supplied);
+		}
+
+		/** Over the list its argument is the first of; nil where it has none. */
+		List<LispVal> bindings(LispVal from) {
+			List<LispVal> bindings = new ArrayList<>();
+			bindings.add(list(this.variable, from instanceof LispNil ? this.value
+					: list(new LispSymbol(LispNames.IF), from, list(new LispSymbol(LispNames.CAR), from), this.value)));
+			if (this.supplied != null) {
+				bindings.add(list(this.supplied, from instanceof LispNil ? from : list(new LispSymbol(LispNames.IF),
+						from, am.ik.rontolisp.LispTrue.INSTANCE, LispNil.INSTANCE)));
+			}
+			return bindings;
 		}
 
 	}

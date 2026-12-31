@@ -394,13 +394,15 @@
           nil))
     hit))
 
-(defun %gf-check-combination (key)
-  ;; A combination define-method-combination defined is applied where the dispatcher
-  ;; is generated.
-  (let ((combination (%gf-defined-combination key)))
-    (if combination
-        (error "The methods of ~S cannot be added or removed at run time under its method combination ~S, which define-method-combination defined."
-               key combination)
+(defun %gf-check-combination (row args order combination)
+  ;; What the dispatcher of a generic asks of a call whose COMBINATION
+  ;; define-method-combination defined: it was applied where the dispatcher was
+  ;; generated, whose answer stands while the ROW has no method for the arguments.
+  (dolist (element (cdr row))
+    (if (%gf-runtime-entry (if (consp element) (car element) element) args
+                           order)
+        (error "~S: the method combination ~S, which define-method-combination defined, cannot combine a method added or removed at run time."
+               (car row) combination)
         nil)))
 
 (defun %gf-table-set (key elements)
@@ -504,11 +506,11 @@
            (error "~S is a method of ~S: it cannot be added to ~S." method owner
                   gf))
           (t
-           (if (and declared
+           (if (and old declared
                     (equal (%gf-key (slot-value method '%static-key)) key))
                ;; What was OLD in the dispatcher is METHOD now.
-               (if old (setf (slot-value old '%static-key) nil) nil)
-               (%gf-check-combination key))
+               (setf (slot-value old '%static-key) nil)
+               nil)
            (if old (remove-method gf old) nil)
            (setf (slot-value method 'generic-function) gf)
            (setf (slot-value gf 'methods)
@@ -541,7 +543,6 @@
   (if (member method (%gf-methods gf (%gf-static-table gf gf)) :test #'eq)
       (let* ((key (%gf-key (slot-value gf 'name)))
              (row (cdr (%gf-runtime-methods key))))
-        (if (slot-value method '%static-key) (%gf-check-combination key) nil)
         (setf (slot-value gf 'methods)
               (remove method (slot-value gf 'methods) :test #'eq))
         (%gf-table-set key
