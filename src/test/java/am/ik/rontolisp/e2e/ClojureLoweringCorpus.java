@@ -14,7 +14,6 @@ import javax.tools.ToolProvider;
 
 import am.ik.rontolisp.testsupport.ClojureScriptPortFixture;
 import am.ik.rontolisp.testsupport.YamlResources;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -135,9 +134,9 @@ final class ClojureLoweringCorpus {
 	private static String specProgram() throws IOException {
 		try (InputStream in = ClojureLoweringCorpus.class.getResourceAsStream("/clojure-spec.yaml")) {
 			assertThat(in).as("the clojure-spec.yaml test resource").isNotNull();
-			YamlResources.Spec spec = new YAMLMapper().readValue(
-					YamlResources.safeReader(new String(in.readAllBytes(), StandardCharsets.UTF_8)),
-					YamlResources.Spec.class);
+			YamlResources.Spec spec = YamlResources.mapper()
+				.readValue(YamlResources.safeReader(new String(in.readAllBytes(), StandardCharsets.UTF_8)),
+						YamlResources.Spec.class);
 			StringBuilder program = new StringBuilder();
 			for (YamlResources.Case c : spec.cases()) {
 				program.append(c.source());

@@ -224,7 +224,7 @@ class ExamplesE2eTest {
 	/** Per example, why its {@code javaSourceDep} cannot be had: resolved once a run. */
 	private static final Map<String, Optional<String>> SOURCE_DEPENDENCIES = new ConcurrentHashMap<>();
 
-	private static final YAMLMapper MAPPER = YAMLMapper.builder()
+	private static final YAMLMapper MAPPER = am.ik.rontolisp.testsupport.YamlResources.mapperBuilder()
 		.enable(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
 		.build();
 
