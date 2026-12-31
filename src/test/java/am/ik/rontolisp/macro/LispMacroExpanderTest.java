@@ -286,13 +286,15 @@ class LispMacroExpanderTest {
 		for (String typeError : List.of("(warn 'simple-error)", "(warn (make-condition 'simple-error))",
 				"(error 'no-such-class)", "(signal 'no-such-class)", "(warn 'no-such-class)",
 				"(make-condition 'no-such-class)", "(cerror \"c\" 'no-such-class)")) {
-			assertThat(LispMacroExpander.signalCanSignalTypeError(LispReader.readAllFromString(typeError), registry))
+			assertThat(LispMacroExpander
+				.signalCanSignalTypeError(SymbolCensus.apart(LispReader.readAllFromString(typeError)), registry))
 				.as(typeError)
 				.isTrue();
 		}
 		for (String signal : List.of("(warn \"w\")", "(warn 'style-warning)", "(warn (make-condition 'simple-warning))",
 				"(print '(warn 'simple-error))", "(warn x)", "(error 'simple-error)", "(funcall #'warn \"w\")")) {
-			assertThat(LispMacroExpander.signalCanSignalTypeError(LispReader.readAllFromString(signal), registry))
+			assertThat(LispMacroExpander
+				.signalCanSignalTypeError(SymbolCensus.apart(LispReader.readAllFromString(signal)), registry))
 				.as(signal)
 				.isFalse();
 		}
@@ -1400,7 +1402,7 @@ class LispMacroExpanderTest {
 		return List.of(LispMacroExpander.conditionNarrowing(expanded, registry, false),
 				LispMacroExpander.mayCreateInstances(program, new ClosRegistry()),
 				LispMacroExpander.mayCreateConditions(program, new ClosRegistry()),
-				LispMacroExpander.signalCanSignalTypeError(program, registry),
+				LispMacroExpander.signalCanSignalTypeError(SymbolCensus.apart(program), registry),
 				LispMacroExpander.handlersTakeEveryThrow(program, registry),
 				expanded.stream()
 					.filter(form -> form instanceof LispCons cons && cons.car() instanceof LispSymbol op

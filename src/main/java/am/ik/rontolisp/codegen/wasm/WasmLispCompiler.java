@@ -4159,8 +4159,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				() -> programUsesEhForm(scannedProgram), () -> scannedNames.holds(LispNames.CATCH),
 				() -> scannedNames.holds(LispNames.THROW), () -> WasmUncaughtLocations.readsAnyFile(scannedProgram),
 				() -> RuntimeNameProducers.anyNameResolvable(scannedNames::holds),
-				() -> LispMacroExpander.mayHoldConditions(scannedProgram, closRegistry),
-				() -> RedefinedDefuns.names(scannedProgram));
+				() -> LispMacroExpander.mayHoldConditions(scannedNames, closRegistry),
+				() -> RedefinedDefuns.names(scannedNames));
 		// Whether the degenerate tier's first-class stream value can exist: the program
 		// names %stream-new, its one producer. Outside asyncMode only -- a --component
 		// async program builds TYPE_WASI_STREAMs from the same primitive instead.
@@ -4484,7 +4484,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean namesReadLine = programUsesSymbol(program, LispNames.READ_LINE)
 				|| programUsesSymbol(program,
 						PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.READ_LINE_RAW_INTERNAL))
-				|| LispMacroExpander.runsFormsAtRunTime(program);
+				|| LispMacroExpander.runsFormsAtRunTime(SymbolCensus.of(program));
 		this.usesReadLinePairs = programUsesSymbol(program, LispNames.READ_LINE_PAIR_INTERNAL)
 				|| (LispMacroExpander.declaresMvSpill(program) && namesReadLine);
 		// Take the arguments of too-wide defuns as one rest list so real-library
@@ -5248,6 +5248,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The pure scans of the program and the final wrappers run together where the
 		// threads pay: each reads both lists alone.
 		final List<LispVal> sharedProgram = program;
+		SymbolCensus sharedNames = SymbolCensus.of(program);
 		Object[] shared = ParallelScans.run(sharedProgram.size() + finalWrappers.size(),
 				() -> LispMacroExpander.programUsesSort(sharedProgram)
 						|| LispMacroExpander.programUsesSort(finalWrappers),
@@ -5269,7 +5270,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						|| LispMacroExpander.programCallsPprintLogicalBlock(sharedProgram),
 				() -> LispMacroExpander.programUsesSubseq(sharedProgram)
 						|| LispMacroExpander.programUsesSubseq(finalWrappers),
-				() -> LispMacroExpander.programUsesSet(sharedProgram),
+				() -> LispMacroExpander.programUsesSet(sharedNames),
 				() -> LispMacroExpander.programUsesComputedSymbolValue(sharedProgram),
 				() -> LispMacroExpander.programCallsProgv(sharedProgram),
 				() -> getfCallers(defuns, finalWrappers, wrapperReached),
@@ -13849,7 +13850,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// the longest first, one that reads another's answer behind it
 			this.census = asked(() -> SymbolCensus.of(program));
 			this.specials = asked(() -> SpecialVarCollector.collect(program));
-			this.guardedDefvars = asked(() -> DefvarGuards.collect(program));
+			this.guardedDefvars = asked(() -> DefvarGuards.collect(this.census.get()));
 			this.quotedSharing = asked(
 					() -> java.util.Optional.ofNullable(am.ik.rontolisp.compiler.QuotedSharing.of(program)));
 			this.symbolReaderTaken = asked(() -> takesSymbolReaderAsFunction(program, this.census.get()));
@@ -13858,7 +13859,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.nestedDefuns = asked(() -> GlobalVarCollector.collectAllNestedDefunNames(program));
 			this.symbolBuilder = asked(() -> RuntimeNameProducers.anySymbolBuilder(program));
 			this.nameAsGiven = asked(() -> RuntimeNameProducers.anyNameAsGiven(program));
-			this.typeErrorSignalled = asked(() -> LispMacroExpander.signalCanSignalTypeError(program, closRegistry));
+			this.typeErrorSignalled = asked(
+					() -> LispMacroExpander.signalCanSignalTypeError(this.census.get(), closRegistry));
 			this.runtimeFunctionBox = asked(() -> LispMacroExpander.usesRuntimeFunctionBox(program));
 			this.functionFormRun = asked(() -> EvalReferences.evaluates(program, LispNames.FUNCTION));
 			this.arrayAccessorApplied = asked(() -> (uses(LispNames.AREF) || uses(LispNames.SVREF))
@@ -13868,7 +13870,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.stringFunctionTaken = asked(() -> BuiltinFunctionWrappers.takesStringFunction(program));
 			this.functionValues = asked(() -> BuiltinFunctionWrappers.functionValueNames(program));
 			this.designatedFunctions = asked(() -> BuiltinFunctionWrappers.functionDesignatorNames(program));
-			this.formsRun = asked(() -> LispMacroExpander.runsFormsAtRunTime(program));
+			this.formsRun = asked(() -> LispMacroExpander.runsFormsAtRunTime(this.census.get()));
 			this.freshLineNamed = asked(() -> BuiltinFunctionWrappers.namesFreshLine(program)
 					|| BuiltinFunctionWrappers.namesFreshLine(reports));
 			this.symbolNameNamed = asked(() -> this.census.get().holds(LispNames.SYMBOL_NAME)

@@ -247,6 +247,35 @@ public final class SymbolCensus {
 	}
 
 	/**
+	 * Whether some form passes a test that only a form holding one of some names passes:
+	 * it is made of those alone. Assertions, which the tests run with, make it of the
+	 * others too.
+	 * @param test the test, which changes nothing
+	 * @param names the names, as {@link LispSymbol#unqualifiedName()} gives them: every
+	 * spelling the test looks for
+	 * @return whether one passes
+	 */
+	public boolean anyHolding(Predicate<LispVal> test, String... names) {
+		BitSet holding = placesHolding(names);
+		assert passesNoOther(test, holding) : "a form holding none of " + List.of(names) + " passes";
+		for (int i = holding.nextSetBit(0); i >= 0; i = holding.nextSetBit(i + 1)) {
+			if (test.test(this.forms.get(i))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean passesNoOther(Predicate<LispVal> test, BitSet holding) {
+		for (int i = holding.nextClearBit(0); i < this.forms.size(); i = holding.nextClearBit(i + 1)) {
+			if (test.test(this.forms.get(i))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * A program after a pass that changes only forms holding one of some names: the pass
 	 * is made of those alone.
 	 * @param program the program this is the census of

@@ -2124,7 +2124,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The program's own defuns it replaces or retires by a literal name, read before
 		// the expansion adds the definitions that are no defun of its own.
 		boolean linkedCompile = this.runTimeImage != null || this.fragment != null;
-		Set<String> redefinedDefuns = linkedCompile ? Set.of() : RedefinedDefuns.names(program);
+		Set<String> redefinedDefuns = linkedCompile ? Set.of() : RedefinedDefuns.names(SymbolCensus.of(program));
 		if (!linkedCompile) {
 			closRegistry.markGenericDefinitions();
 		}
@@ -2914,7 +2914,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// run
 		// time (compiler/DefvarGuards): its name starts as the UNBOUND marker, and a
 		// literal boundp of it reads that variable.
-		SequencedSet<String> guardedDefvars = DefvarGuards.collect(program);
+		SequencedSet<String> guardedDefvars = DefvarGuards.collect(SymbolCensus.of(program));
 		boolean boundpReadsMirror = programUsesSymbol(program, LispNames.BOUNDP) && LispMacroExpander
 			.boundpReachesMirror(program, GlobalVarCollector.collectProbedUnboundBeforeInjection(program,
 					closRegistry.conditionReports().values(), specialVars, usesThreads, guardedDefvars));
@@ -3277,7 +3277,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
 		defuns.subList(firstRuntime, defuns.size()).forEach(helper -> callOnlyRuntimes.add(helper.name));
-		boolean usesSet = LispMacroExpander.programUsesSet(program) || LispMacroExpander.programUsesSet(injectedForms);
+		boolean usesSet = LispMacroExpander.programUsesSet(SymbolCensus.of(program))
+				|| LispMacroExpander.programUsesSet(injectedForms);
 		// A computed symbol-value reads through the shared accessor injected with the
 		// global set below (LispMacroExpander.dynamicFirstSymbolValue).
 		boolean computedSymbolValue = LispMacroExpander.programUsesComputedSymbolValue(program)
@@ -5312,12 +5313,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		// that names read-line, or runs forms whose call reaches the settled wrapper.
 		final boolean usesReadLinePairs = programUsesSymbol(program, LispNames.READ_LINE_PAIR_INTERNAL)
 				|| (LispMacroExpander.declaresMvSpill(program) && (programUsesSymbol(program, LispNames.READ_LINE)
-						|| LispMacroExpander.runsFormsAtRunTime(program)));
+						|| LispMacroExpander.runsFormsAtRunTime(SymbolCensus.of(program))));
 		this.needsSocketRuntime = usesSockets;
 		// _peekChar's socket arm, where a peek can be compiled or run.
 		final boolean usesPeekChars = usesSockets && (programUsesSymbol(program, LispNames.PEEK_CHAR)
 				|| programUsesSymbol(program, LispNames.PEEK_CHAR_INTERNAL)
-				|| LispMacroExpander.runsFormsAtRunTime(program));
+				|| LispMacroExpander.runsFormsAtRunTime(SymbolCensus.of(program)));
 		final JvmSocketRuntimeBuilder.@Nullable SocketRuntime socketRuntime = usesSockets
 				? JvmSocketRuntimeBuilder.build(cp, thisClass, stringClass, longClass, longValueOf, longValue,
 						stringLengthForIo, stringSubstring, stringConcat, usesArrays, usesReadLinePairs, usesPeekChars)
@@ -8348,7 +8349,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * @return {@code true} when a {@code (function op)} or {@code (quote op)} occurs
 	 */
 	private static boolean referencesFunctionDesignator(List<LispVal> program, ClosRegistry closRegistry, String op) {
-		return program.stream().anyMatch(expr -> BuiltinFunctionWrappers.referencesFunctionDesignator(expr, op))
+		return SymbolCensus.of(program)
+			.anyHolding(expr -> BuiltinFunctionWrappers.referencesFunctionDesignator(expr, op), op)
 				|| closRegistry.conditionReports()
 					.values()
 					.stream()
@@ -8356,7 +8358,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	}
 
 	private static boolean spellsSymbolConstant(List<LispVal> program, ClosRegistry closRegistry, Set<String> names) {
-		return program.stream().anyMatch(expr -> BuiltinFunctionWrappers.spellsSymbolConstant(expr, names))
+		return SymbolCensus.of(program)
+			.anyHolding(expr -> BuiltinFunctionWrappers.spellsSymbolConstant(expr, names), names.toArray(String[]::new))
 				|| closRegistry.conditionReports()
 					.values()
 					.stream()
