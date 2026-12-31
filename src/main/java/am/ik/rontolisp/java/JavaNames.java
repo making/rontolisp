@@ -155,7 +155,42 @@ final class JavaNames {
 
 	/** The function answering {@code instanceof} of an interface. */
 	static LispSymbol interfaceTest(JavaClass declaration) {
-		return symbol(declaration.lispName() + "%is");
+		return symbol(declaration.lispName() + INTERFACE_TEST);
+	}
+
+	private static final String INTERFACE_TEST = "%is";
+
+	/**
+	 * Whether a function reads a slot ({@link #accessor}), tests a class or makes a
+	 * structure of the slots it is given: a name none of the others has.
+	 */
+	static boolean isRead(String function) {
+		if (function.indexOf('(') >= 0 || function.indexOf(':') >= 0) {
+			return false;
+		}
+		if (function.startsWith("%make-") || function.endsWith("?") || function.endsWith(INTERFACE_TEST)) {
+			return true;
+		}
+		String slot = function.substring(function.lastIndexOf('.') + 1);
+		if (slot.length() == function.length()) {
+			return false;
+		}
+		// a slot's name is an identifier, escaped, or numbered where it hides another
+		String named = slot.startsWith(PREFIX) ? slot.substring(PREFIX.length())
+				: slot.startsWith("%") ? slot.substring(1) : slot;
+		int hiding = named.indexOf('%');
+		return isIdentifier(hiding < 0 ? named : named.substring(0, hiding))
+				&& (hiding < 0 || named.substring(hiding + 1).chars().allMatch(Character::isDigit));
+	}
+
+	/** Whether a variable is a method's own, a local or a temporary: no static field. */
+	static boolean isLocal(String variable) {
+		return variable.indexOf('.') < 0 && variable.indexOf(':') < 0 && !variable.startsWith("*");
+	}
+
+	private static boolean isIdentifier(String name) {
+		return !name.isEmpty() && Character.isJavaIdentifierStart(name.charAt(0))
+				&& name.chars().allMatch(Character::isJavaIdentifierPart);
 	}
 
 }

@@ -221,6 +221,39 @@ class WasmReportLocationsTest {
 		assertThat(interpreterReport(starlark)).isEqualTo(located);
 		assertThat(wasmReport(starlark, "--report-locations=line")).isEqualTo(located);
 		assertThat(wasmReport(starlark, "--report-locations=line", "--component")).isEqualTo(located);
+		// A module that reports no line leaves the null receiver of put's calls to put
+		// itself, which the tail call has left the caller for.
+		Path java = write("Calls.java", """
+				public class Calls {
+				    Calls put(String text) {
+				        System.out.println(text);
+				        return this;
+				    }
+
+				    static Calls made(String text) {
+				        return text.isEmpty() ? null : new Calls();
+				    }
+
+				    static String next(String text) {
+				        System.out.println(text);
+				        return text;
+				    }
+
+				    static Calls puts(String text) {
+				        made("a").put(next("b"));
+				        return made(text).put(next("c"));
+				    }
+
+				    public static void main(String[] args) {
+				        puts("");
+				    }
+				}
+				""");
+		List<String> refused = List.of("  at Calls.java:18 in Calls.puts(String)");
+		assertThat(interpreterReport(java)).isEqualTo(refused);
+		assertThat(wasmReport(java, "--report-locations=line")).isEqualTo(refused);
+		assertThat(wasmReport(java, "--report-locations=function"))
+			.isEqualTo(List.of("  at Calls.java:17 in Calls.puts(String)"));
 	}
 
 	@Test

@@ -3010,7 +3010,7 @@ class JavaLoweringTest {
 				"Waited.other() passes");
 		assertThat(regions.apply(entering,
 				new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, true, false, false, true, false, false,
-						null)))
+						false, null)))
 			.containsExactly("Slept.sleep()", "Slept.other()", "Asleep.under()", "Turned.turn()", "Turned.again()",
 					"Asked.asks()", "Asked.plain()", "Free.asks()", "Free.plain()", "Free.ofClass()");
 		// a loop whose one suspension is its turn is a function of its own, called until

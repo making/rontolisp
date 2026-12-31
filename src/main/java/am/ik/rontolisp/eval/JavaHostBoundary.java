@@ -50,6 +50,8 @@ public final class JavaHostBoundary implements JavaBoundary {
 
 	private final boolean commandServes;
 
+	private final boolean reportsLocations;
+
 	private final @Nullable String entry;
 
 	/**
@@ -66,7 +68,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, @Nullable String entry) {
-		this(loader, hostImports, component, reactor, hostLogs, false, false, false, true, entry);
+		this(loader, hostImports, component, reactor, hostLogs, false, false, false, true, false, entry);
 	}
 
 	/**
@@ -83,7 +85,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, boolean oneThread, @Nullable String entry) {
-		this(loader, hostImports, component, reactor, hostLogs, oneThread, false, false, true, entry);
+		this(loader, hostImports, component, reactor, hostLogs, oneThread, false, false, true, false, entry);
 	}
 
 	/**
@@ -99,11 +101,13 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 * ({@code --reentrant})
 	 * @param prefersSizeOverSpeed whether the level prefers size over speed
 	 * @param commandServes whether a program run as a command can take a request
+	 * @param reportsLocations whether an uncaught exception is reported with where it was
+	 * raised ({@code --report-locations})
 	 * @param entry the file the program starts at, or {@code null} for none
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, boolean oneThread, boolean overlapped, boolean prefersSizeOverSpeed,
-			boolean commandServes, @Nullable String entry) {
+			boolean commandServes, boolean reportsLocations, @Nullable String entry) {
 		this.loader = loader;
 		this.hostImports = hostImports;
 		this.component = component;
@@ -113,6 +117,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 		this.overlapped = overlapped;
 		this.prefersSizeOverSpeed = prefersSizeOverSpeed;
 		this.commandServes = commandServes;
+		this.reportsLocations = reportsLocations;
 		this.entry = entry;
 	}
 
@@ -188,6 +193,11 @@ public final class JavaHostBoundary implements JavaBoundary {
 	@Override
 	public boolean commandServes() {
 		return this.commandServes;
+	}
+
+	@Override
+	public boolean reportsLocations() {
+		return this.reportsLocations;
 	}
 
 	@Override
