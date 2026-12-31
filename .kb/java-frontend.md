@@ -7197,8 +7197,9 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   -> 2,937 / 1,690; a record holding records 3,158 / 1,923 and a record's own 2,929 / 1,823
   unchanged. `%java-hash-code` is 7.5 KB and `%java-identity-hash`'s table almost as much: an enum's
   identity hash 9,263 / 4,773 -> 9,176 / 4,699 and an array's 8,141 / 4,186 are not small, and a
-  program hashing an array, a lambda, a `StringBuilder` or an `Object` holds `%hash` (a map holds it
-  for its keys). The numbers are the public specifications' (the boxes', `Objects.hashCode`'s,
+  program hashing an array, a lambda, a `StringBuilder` or an `Object` keeps the run time's hash of
+  every value (`%java-hash-code`, or `%hash`, whose last arm is it; a map holds `%hash` for its
+  keys). The numbers are the public specifications' (the boxes', `Objects.hashCode`'s,
   `Arrays.hashCode`'s `31 * h + e`); identity hashes are compared with themselves, never printed.
 
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
