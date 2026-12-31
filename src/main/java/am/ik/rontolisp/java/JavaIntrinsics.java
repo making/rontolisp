@@ -23,7 +23,9 @@ import am.ik.rontolisp.java.JavaEmitter.Typed;
 import am.ik.rontolisp.java.JavaType.ArrayType;
 import am.ik.rontolisp.java.JavaType.ClassType;
 import am.ik.rontolisp.java.JavaType.Primitive;
+import am.ik.rontolisp.java.JavaType.TypeParameter;
 import am.ik.rontolisp.java.JavaType.Variable;
+import am.ik.rontolisp.java.JavaType.Wildcard;
 import org.jspecify.annotations.Nullable;
 
 import static am.ik.rontolisp.java.JavaForms.call;
@@ -358,6 +360,8 @@ final class JavaIntrinsics {
 	private static final String LOCALE = "java.util.Locale";
 
 	private static final String COMPARATOR = "java.util.Comparator";
+
+	private static final String FUNCTION = "java.util.function.Function";
 
 	private static final String SYSTEM = "java.lang.System";
 
@@ -1170,6 +1174,9 @@ final class JavaIntrinsics {
 		if (intrinsic.equals(STRING) && member.equals("CASE_INSENSITIVE_ORDER")) {
 			return List.of(COMPARATOR);
 		}
+		if (intrinsic.equals(STRING) && member.equals("transform")) {
+			return List.of(FUNCTION);
+		}
 		if (intrinsic.equals(SYSTEM) && member.equals("getProperties")) {
 			return List.of(PROPERTIES_CLASS);
 		}
@@ -1320,6 +1327,18 @@ final class JavaIntrinsics {
 					new ClassType(named, List.of(new ClassType(intrinsic, List.of()))), true, true, null, null);
 			order.accessor = new JavaClass.Accessor("rontolisp.internal.CaseInsensitive", "order");
 			intrinsic.fields.add(order);
+		}
+		if (named.name.equals(FUNCTION) && text) {
+			TypeParameter made = new TypeParameter("R", true, false);
+			JavaClass.Method transform = new JavaClass.Method(intrinsic, "transform",
+					List.of(new ClassType(named,
+							List.of(new Wildcard(null, new ClassType(intrinsic, List.of())),
+									new Wildcard(new Variable(made), null)))),
+					new Variable(made), false, false, null,
+					(lowering, call) -> lowering.library(SUPPORT, "transform", List.of(call.self(), call.argument(0))),
+					false);
+			transform.typeParameters = List.of(made);
+			intrinsic.methods.add(transform);
 		}
 		if (named.name.equals("java.lang.Iterable") && text) {
 			intrinsic.methods.add(new JavaClass.Method(intrinsic, "join",

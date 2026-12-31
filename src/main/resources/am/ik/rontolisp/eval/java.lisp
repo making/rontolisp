@@ -1322,8 +1322,8 @@ Caused by: " (%substring line 27 (length line)))
 
 (defun rontolisp::%java-null-switch () (rontolisp::%java-npe))
 
-;; A switch that covers its selector's type by its cases reaches this only when the
-;; lowering is wrong.
+;; What no case takes though the switch covers its selector's type: a record whose
+;; component is null where the cases name the component's subtypes (JLS 14.11.3).
 (defun rontolisp::%java-no-match ()
   (rontolisp::%java-raise "java.lang.MatchException" nil))
 

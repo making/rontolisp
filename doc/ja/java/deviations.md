@@ -271,6 +271,10 @@ Caused by: java.lang.IllegalStateException: insufficient funds: 30
 表示するのは呼び出し、変換、キャスト、可変長引数の
 [unchecked の警告](index.md#unchecked-warnings)と、到達しない `catch` 節の警告だけです。
 
+**レコードパターンの中でアクセサが例外をスローすると**、その例外がそのまま伝わります。JDK は
+`MatchException` で包みます。レコードが宣言したアクセサは、パターンを調べる `case` ごとに 1 回呼び出されます。
+JDK は、先頭が同じ複数の `case` に対して 1 回しか呼び出さないことがあります。
+
 **レコードの `hashCode`** は、コンポーネントを宣言順に `31 * h + hash` で畳み込んだ値です。
 言語仕様はこの値を定めていません。`Locale` の `hashCode` は独自の値です。JDK も独自の値を返します。
 
