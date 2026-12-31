@@ -43,8 +43,9 @@ same bytes under item 1.
      numbered: `PatternSyntaxException`, three of `Conversions`, `TemporalQueries.Question`, `ZoneChanges.Region`. That
      the numbers make the whole of the 345 B is by elimination, not shown: with the first four back in their places the
      module is 926 B larger than now, and with its 35 `"..".formatted(..)` left to the walk 463 B.
-   - Measure it again first: the tables and literals are packed otherwise since. An order of the classes that does not
-     follow the lowering is the cure (item 7 meets the same).
+   - With the tables and literals packed as they are since 45e60be8d0 it costs more: 2,555,725 / 1,623,220 -> 2,556,547 /
+     1,623,582 (+822 B raw, +362 gzip -9). An order of the classes that does not follow the lowering is the cure to try
+     (item 7 meets the same).
 2. **A copy of the method for each text of its control and each types of its arguments**, in a program that would hold the
    walk for such calls alone. The method notes that it hands the parameters on; a call with a constant control and an array
    its variable arity made calls a copy that takes the elements one by one and has the text as its control's constant, so
