@@ -25,7 +25,7 @@ rontolisp --help=frontend:java,backend:wasm   # 共通オプション、Java、W
 | グループ | オプション |
 |---|---|
 | `common` | `-h`, `-v`, `-e`, `-o`, `--source-language`, `--dump-ir` |
-| `frontend:common-lisp` | `--system-path`, `--dist`, `--feature`, `--swank` |
+| `frontend:common-lisp` | `--system-path`, `--dist`, `--fetch-systems`, `--feature`, `--swank` |
 | `frontend:clojure` | `-A`, `-M`, `-X`, `--nrepl`, `--java-update-snapshots` |
 | `frontend:scheme` | `--scheme-standard` |
 | `frontend:starlark` | `--starlark-standard` |

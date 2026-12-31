@@ -38,7 +38,7 @@ class ClojureClassBasesTest {
 		names.add(ClojureClassBases.NUMBER);
 		names.addAll(List.of(ClojureThrowables.THROWABLE, ClojureClassBases.OBJECT));
 		for (String name : names) {
-			if (name.startsWith("java.")) {
+			if (name.startsWith("java.") || name.startsWith("org.xml.")) {
 				assertThat(ClojureClassBases.basesOf(name)).as(name).isEqualTo(reflected(name));
 			}
 		}

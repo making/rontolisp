@@ -1,5 +1,8 @@
 package am.ik.rontolisp.cli;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -10,6 +13,7 @@ import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.UserMacroExpander;
 import am.ik.rontolisp.eval.DistTestSupport;
+import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.eval.SourceLoader;
 import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.reader.Features;
@@ -106,7 +110,7 @@ class LoadInlinerTest {
 		assertThatThrownBy(() -> LoadInliner.inline(LispReader.readAllFromString("""
 				(asdf:initialize-source-registry '(:source-registry :ignore-inherited-configuration))
 				(asdf:load-system :first)"""), loader, null, systemPath))
-			.hasMessageContaining("system 'first' not found");
+			.hasMessageContaining("Component \"first\" not found");
 		assertThat(LoadInliner.inline(LispReader.readAllFromString("""
 				(asdf:initialize-source-registry '(:source-registry :ignore-inherited-configuration))
 				(asdf:clear-source-registry)
@@ -116,7 +120,7 @@ class LoadInlinerTest {
 				(asdf:initialize-source-registry
 				 (list :source-registry (list :directory *where*) :inherit-configuration))
 				(asdf:load-system :third)""".formatted(behind)), loader, null, systemPath))
-			.hasMessageContaining("system 'third' not found");
+			.hasMessageContaining("Component \"third\" not found");
 	}
 
 	@Test
@@ -462,9 +466,56 @@ class LoadInlinerTest {
 	}
 
 	@Test
-	void loadSystemMissingSystemNamesTheTriedPaths() {
-		assertThatThrownBy(() -> inline("(asdf:load-system :nope)", Map.of())).isInstanceOf(IllegalStateException.class)
-			.hasMessageContaining("system 'nope' not found");
+	void aMissingSystemIsReportedInTheInterpretersWords(@TempDir Path home) throws Exception {
+		Path project = DistTestSupport.localProject(home.resolve("project"));
+		String path = "; add its directory to --system-path or RONTOLISP_SOURCE_REGISTRY";
+		DistTestSupport.RecordingDownloader dist = DistTestSupport.secondaryDependencyDist();
+		assertMissing(project, distClient(home, dist, DistClient.MissingSystems.REPORT), path);
+		assertMissing(project, distClient(home, dist, DistClient.MissingSystems.SUGGEST),
+				path + ", or try --fetch-systems (or RONTOLISP_FETCH_SYSTEMS=1), which downloads it if an installed"
+						+ " dist (quicklisp) has it (not checked)");
+		assertThat(dist.hits).isEmpty();
+
+		assertMissing(project,
+				distClient(home, DistTestSupport.dist("", "", Map.of()), DistClient.MissingSystems.FETCH),
+				", nor is it in the installed dists (quicklisp)" + path + ", or a dist that has it with --dist");
+		assertMissing(project,
+				distClient(home.resolve("down"), new DistTestSupport.RecordingDownloader(Map.of()),
+						DistClient.MissingSystems.FETCH),
+				", and downloading it from the installed dists (quicklisp) failed: no fake response for "
+						+ DistTestSupport.DISTINFO_URL + path);
+	}
+
+	private static DistClient distClient(Path home, DistTestSupport.RecordingDownloader dist,
+			DistClient.MissingSystems missingSystems) {
+		DistClient client = new DistClient(home, dist);
+		client.setMissingSystems(missingSystems);
+		return client;
+	}
+
+	/**
+	 * Loads the {@code mylib} nothing holds and the local project's {@code app}, which
+	 * depends on it.
+	 * @param rest what the report says behind the paths the search tried
+	 */
+	private static void assertMissing(Path project, DistClient dists, String rest) {
+		String inProject = project + "/mylib.asd)" + rest;
+		Map<String, String> reports = Map.of("mylib", "Component \"mylib\" not found (tried: mylib.asd, " + inProject,
+				"app", "Component \"mylib\" not found, required by app (tried: " + inProject);
+		reports.forEach((system, report) -> {
+			String load = "(asdf:load-system \"" + system + "\")";
+			assertThatThrownBy(() -> LoadInliner.inline(LispReader.readAllFromString(load), SourceLoader.fileSystem(),
+					null, List.of(project.toString()), Features.JVM, dists))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage(report);
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
+			evaluator.setDistClient(dists);
+			evaluator.setSystemPath(List.of(project.toString()));
+			evaluator.eval(LispReader
+				.readFromString("(handler-case " + load + " (asdf:missing-component (condition) (princ condition)))"));
+			assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo(report);
+		});
 	}
 
 	@Test
@@ -657,16 +708,22 @@ class LoadInlinerTest {
 	}
 
 	@Test
-	void quickloadProgramCompilesAndRunsOnJvm(@TempDir Path home) throws Exception {
+	void aProgramWhoseLoadDownloadsCompilesAndRunsOnJvm(@TempDir Path home) throws Exception {
 		// A project of its own on the system path, which no dist lists: what it lacks is
 		// downloaded, including a dependency the dist index never names (a secondary
-		// system's).
-		List<LispVal> program = LoadInliner.inline(
-				LispReader.readAllFromString("(ql:quickload \"app\") (print (app-answer))"), SourceLoader.fileSystem(),
-				null, List.of(DistTestSupport.localProject(home.resolve("project")).toString()), Features.JVM,
-				new DistClient(home, DistTestSupport.secondaryDependencyDist()));
-		byte[] classBytes = new JvmLispCompiler("TestQuickload").compile(program);
-		assertThat(runMain(classBytes, "TestQuickload")).isEqualTo("42");
+		// system's). asdf:load-system is that load where the run fetches missing systems.
+		String project = DistTestSupport.localProject(home.resolve("project")).toString();
+		for (DistClient.MissingSystems missingSystems : List.of(DistClient.MissingSystems.REPORT,
+				DistClient.MissingSystems.FETCH)) {
+			String load = missingSystems == DistClient.MissingSystems.FETCH ? "asdf:load-system" : "ql:quickload";
+			List<LispVal> program = LoadInliner.inline(
+					LispReader.readAllFromString("(" + load + " \"app\") (print (app-answer))"),
+					SourceLoader.fileSystem(), null, List.of(project), Features.JVM,
+					distClient(home.resolve(missingSystems.name()), DistTestSupport.secondaryDependencyDist(),
+							missingSystems));
+			byte[] classBytes = new JvmLispCompiler("TestQuickload").compile(program);
+			assertThat(runMain(classBytes, "TestQuickload")).as(load).isEqualTo("42");
+		}
 	}
 
 	@Test

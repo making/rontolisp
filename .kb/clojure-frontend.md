@@ -330,7 +330,9 @@ order; anything else passes on.
 - Class chains are resolved at LOWERING time (`ClojureThrowables`' comment, `PARENTS` a table
   because a native image reflects only what it holds: a `Class.forName` test image lacked
   `StackOverflowError`; `ClojureThrowablesTest` pins its rows to reflection and its
-  completeness to `JAVA_LANG`); other classes: "Host classes". `(clojure.lang.ExceptionInfo.
+  completeness to `JAVA_LANG`); the classes the format helpers, `re-pattern`, `jar:` URLs and the
+  XML parser refuse with are rows too (`org.xml` rows pinned to reflection as the `java` ones,
+  2026-12-31); other classes: "Host classes". `(clojure.lang.ExceptionInfo.
   ...)` is `ex-info`'s value (schema's `error!`). An unknown or non-throwable catch class is
   the oracle's refusal.
 - `(catch C e body)` lowers to `((and error (satisfies |C%E-CATCHES-<C>|)) (e) body)`: a
@@ -3415,7 +3417,15 @@ function replacement.
   classes, nested ones included) reads in value position as a keyword no value answers, so methods
   on it load and never match, while a typo stays `unknown name` (pin: clojure-spec
   `create-with-check-builds-checking-duplicate-keys`). Rows are recorded per class a program
-  names plus the classes a value may have unnamed (`ClojureClassBases.implicitClasses`);
+  names plus the classes a value may have unnamed (`ClojureClassBases.implicitClasses`, whose
+  `RUNTIME_THROWABLES` is every class the run-time library and the lowering throw -- the refusal
+  carriers' `ClojureRefusals.CLASSES`, `ExceptionInfo`, a future's
+  `ExecutionException`/`CompletionException`, the HTTP client's timeouts, `EOFException`, 47
+  classes -- so a condition's class walks to an asked superclass though the program names no
+  class of the exception; the 18 classes the format helpers, `re-pattern`, `jar:` URLs and the
+  XML parser refuse with also have rows in `%clojure-class-bases-text`, so `supers`/`bases` of
+  a designator answer them where the host is not; clojure-spec
+  `a-runtime-exceptions-class-walks-to-the-classes-a-program-asks-about`);
   `Object`, an `isa?` or a hierarchy reader records them all, since a class keyword can always
   reach them. The classes only some programs' values have (a var, a delay, a volatile, an
   instant ...: `ClojureClassBases.valueClasses`) are a statement per arm family, shed with the
@@ -3440,6 +3450,18 @@ function replacement.
   40 programs of clojure-spec -35,116 / -13,349 B in all (JVM classes -34,786), 11 smaller and six
   larger by 17-309 B: a program naming one class with few rows, where filling the table costs more
   than the scan did.
+  Size of the runtime throwable rows, measured 2026-12-31 (wasm P1, raw / `gzip -9`), the 85
+  throwables of `ClojureThrowables.PARENTS` against the 47 runtime ones: `(isa? (class (try
+  (Long/parseLong "x") (catch Exception e e))) IllegalArgumentException)` 86,057 / 35,053
+  against 85,085 / 34,349 (before 84,190 / 33,728; `--optimize=size` 56,820 / 30,587 against
+  55,990 / 29,984, before 55,206 / 29,345), against `Exception` 86,056 / 35,043 against 85,009
+  / 34,287, against `Throwable` 81,832 / 32,838 against 81,026 / 32,286, a `defmethod
+  IllegalArgumentException` on `class` 93,159 / 36,213 against 92,862 / 36,009 (before 91,999 /
+  35,365); `supers`/`bases` of `PatternSyntaxException` +236 / +200. `examples/clojure/
+  bundled-namespaces.clj` +847 / +552 (clojure.pprint's `defmulti ... class` on `clojure.lang`
+  interfaces makes `allClassRows`, its catches ask Exception, RuntimeException,
+  IllegalArgumentException and IOException); the other nine examples and the four CL/Java ones
+  identical.
 - **Traps (lowering)**: `topLevelsOf` lets a program definition or macro shadow the core heads
   (`defmulti`, `defprotocol`, `defrecord`, `deftype`, `defonce`, `defstruct`) before the core
   branches, the `lowerRow` rule; `Object` in a dispatch vector lowers to `:java.lang.Object` and

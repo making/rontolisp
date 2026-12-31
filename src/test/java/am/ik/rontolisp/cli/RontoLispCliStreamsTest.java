@@ -3,18 +3,24 @@ package am.ik.rontolisp.cli;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import am.ik.rontolisp.compiler.UncaughtReport;
+import am.ik.rontolisp.eval.DistClient;
+import am.ik.rontolisp.eval.DistTestSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -1164,6 +1170,53 @@ class RontoLispCliStreamsTest {
 			assertThat(result[0]).as("%s", String.join(" ", args)).isEqualTo("2");
 			assertThat(result[2]).as("%s", String.join(" ", args)).startsWith("rontolisp: " + args[0] + ": ");
 		}
+	}
+
+	@Test
+	void aLoadThatLacksASystemNamesTheOptionThatFetchesItAtEveryEntryPoint() throws Exception {
+		Path project = DistTestSupport.localProject(this.tempDir.resolve("project"));
+		Files.writeString(project.resolve("tool.asd"), """
+				(defsystem "tool" :depends-on ("app") :build-operation "program-op" :entry-point "app-answer")
+				(defsystem "tool/tests" :depends-on ("app" "rove") :components ((:file "tests")))
+				""");
+		Files.writeString(project.resolve("tests.lisp"), "(rove:deftest answer (rove:ok (= 42 (app-answer))))");
+		String forms = "(asdf:load-system \"app\") (print (app-answer))";
+		Path program = this.tempDir.resolve("prog.lisp");
+		Files.writeString(program, forms);
+		Path resources = Path.of("src", "test", "resources").toAbsolutePath();
+		String systemPath = Stream
+			.of(project, resources.resolve("rove"), resources.resolve("dissect"), resources.resolve("cl-ppcre"))
+			.map(Path::toString)
+			.collect(Collectors.joining(File.pathSeparator));
+		// a file, -e, the REPL, -o, build and test
+		for (List<String> entry : List.of(List.of(program.toString()), List.of("-e", forms), List.<String>of(),
+				List.of(program.toString(), "-o", this.tempDir.resolve("Prog.class").toString()),
+				List.of("build", "tool", "-o", this.tempDir.resolve("tool.jar").toString()),
+				List.of("test", "tool/tests"))) {
+			String input = entry.isEmpty() ? forms + "\n" : "";
+			DistTestSupport.RecordingDownloader dist = DistTestSupport.secondaryDependencyDist();
+			Path home = Files.createTempDirectory(this.tempDir, "home");
+			List<String> args = new ArrayList<>(entry);
+			args.addAll(List.of("--system-path", systemPath));
+			String[] missing = runOverDist(home, dist, input, args);
+			assertThat(missing[0]).as("%s", args).isEqualTo("1");
+			assertThat(missing[2]).as("%s", args)
+				.contains("Component \"mylib\" not found, required by app (tried: ")
+				.contains(", or try --fetch-systems (or RONTOLISP_FETCH_SYSTEMS=1), ");
+			assertThat(dist.hits).as("%s", args).isEmpty();
+
+			args.add("--fetch-systems");
+			String[] fetched = runOverDist(home, dist, input, args);
+			assertThat(fetched[0]).as("%s: %s", args, fetched[2]).isEqualTo("0");
+			assertThat(dist.hits).as("%s", args).isNotEmpty();
+		}
+	}
+
+	private String[] runOverDist(Path home, DistTestSupport.RecordingDownloader dist, String input, List<String> args) {
+		RontoLispCli cli = new RontoLispCli(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+				new PrintStream(this.stdout, true, StandardCharsets.UTF_8));
+		cli.distClients(specs -> new DistClient(home, dist));
+		return runReporting(cli, args.toArray(String[]::new));
 	}
 
 	@Test

@@ -207,6 +207,16 @@ public interface JavaBoundary {
 	}
 
 	/**
+	 * Whether a wasm-GC target reports where an uncaught exception was raised
+	 * ({@code --report-locations}): a call through {@code null} is then refused in the
+	 * caller, never in the method called.
+	 * @return {@code true} where the module reports it
+	 */
+	default boolean reportsLocations() {
+		return false;
+	}
+
+	/**
 	 * The house representation of a WIT type, the compiler's {@code WitTypeMapper.Rep}
 	 * spelled member for member (the implementation maps one onto the other by name).
 	 */

@@ -242,7 +242,7 @@ invariants and test names is at its resting size.
   (`program-op`, `asdf:make`, `rontolisp build`: the interpreter's image compiled by `uiop:dump-image`;
   deploy's build-time and boot hooks)
 - [uiop.md](uiop.md) -- uiop as the 15-sub-package bundle upstream is
-- [dists.md](dists.md) -- the download half of `ql:quickload`; `am.ik.artifact`, the fetch-and-cache layer every downloader shares (size + MD5 verification, timeouts, tar.gz/zip, atomic install)
+- [dists.md](dists.md) -- the download half of `ql:quickload` and `--fetch-systems`; `am.ik.artifact`, the fetch-and-cache layer every downloader shares (size + MD5 verification, timeouts, tar.gz/zip, atomic install)
 - [git-fetcher.md](git-fetcher.md) -- `am.ik.artifact.GitFetcher`: a repository at a full sha into the cache through the `git` CLI (why not forge archives), the clone/checkout layout and key, tag checks, the resolver's questions (a revision's commit, a tag, the descendant of two commits), the refusals
 - [maven-resolver.md](maven-resolver.md) -- `am.ik.maven`: coordinates to descriptors, a collected graph and jars through `~/.m2`; Maven 3.9's model building replicated (profiles, inheritance, interpolation, BOM imports, the super POM, plugin merges, `relativePath`, validation) and measured against Maven; the MXParser-compatible XML reader (why not `java.xml`); deliberate differences; `maven-metadata.xml` (ranges, SNAPSHOT, LATEST/RELEASE); `settings.xml` (mirrors, proxies, servers, encrypted passwords)
 - [time-environment-builtins.md](time-environment-builtins.md) -- time/environment built-ins, the universal-time codec and the local time zone per backend, and the environment-enquiry family
