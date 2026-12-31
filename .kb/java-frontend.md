@@ -12287,6 +12287,11 @@ reaches every socket of the program: in a JDBC program any read of any stream su
   once, awaited or not, so one `InputStreamReader` of a socket makes `InputStreamReader.fill()`
   resumable for every reader; slots per place would buy nothing until a function is lowered once
   per what its receiver may be.
+- **Who read a cell is a list of places while they are few** (`JavaResumable.Places`), and a flow's
+  sets are made where they are first added to: a bit set is as long as its last place, 11.5 KB of the
+  Spring Boot tests' 92,596 functions and lambdas for each of 420,000 cells most of which one or two
+  functions read. The probe's and the rewrite's were the compile's peak: the heap after a GC at
+  most 4.56 GB with them, 1.87 without; resident 7.6-9.9 GB, now 3.9.
 - **Flows first, then suspensions**: in one fixed point an arm read while a receiver was still
   nothing (so every arm) stayed read -- the shiori 213 resumable against 168.
 - **A call reading only arms that do not suspend reads the dispatcher's value only where the
