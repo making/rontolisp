@@ -11637,6 +11637,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		WasmFunctionInfo getf = functions.get(LispNames.GETF_RUNTIME);
 		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches = getf == null ? Map.of() : Map
 			.of(getf.funcIndex() + hostImports.size(), new am.ik.wasm.WasmRefTypeFolder.Search(1, 2, TYPE_CONS, 0));
+		WasmFunctionInfo toList = functions.get(LispNames.SEQ_TO_LIST);
+		int lister = toList == null ? -1 : toList.funcIndex() + hostImports.size();
 		// The type tests that are calls: an array's, and an id's.
 		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers = new HashMap<>(
 				WasmArrayKind.classifiers(arrayKindsAsked, hostImports.size()));
@@ -11650,7 +11652,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers,
 								callsByNumber, symfuncrefFuncIndex()),
-						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
+						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR, lister,
 						siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 			}
 			else if (funcSizeNames != null) {
@@ -11748,7 +11750,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers,
 							callsByNumber, symfuncrefFuncIndex()),
-					classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
+					classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR, lister,
 					siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 		}
 		if (funcSizeNames != null) {
@@ -12387,7 +12389,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
 			ValueDispatchers dispatchers, Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers,
-			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int[] siteBodies,
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int lister, int[] siteBodies,
 			java.util.BitSet runOnce) {
 		CompileProgress.stage("optimizing WebAssembly");
 		measured("generated", coreModule);
@@ -12449,6 +12451,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (prefersSize) {
 			coreModule = am.ik.wasm.WasmRepeatedCalls.count(coreModule, nthcdrStep + importShift,
 					FUNC_NTHCDR + importShift);
+			// The index a vector is listed by steps where it stands in a module that has
+			// the generic difference for nothing else (.kb/seq-conversion-runtime.md,
+			// "The list of a vector at the size level").
+			coreModule = am.ik.wasm.WasmIndexSteps.inPlace(coreModule, FUNC_RAT_SUB + importShift, lister);
 		}
 		// A literal's global is assigned by the start function, _lit_init, before any
 		// body reads it: the fold takes the string it holds for what a read answers. And
