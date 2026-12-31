@@ -52659,8 +52659,9 @@ standalone:
 
   # Mockito's own sources, read from its sources jars, make mocks in a compiled run through
   # the subset's maker of them: of an interface, a class with no constructor run, a final
-  # class, a record; what stubs answer, what checks of the calls say, a call the code under
-  # test makes named where it stands; copies of objects, mocks a constructor makes; and
+  # class, a record; of static methods and of the construction of objects; what stubs answer,
+  # what checks of the calls say, a call the code under test makes named where it stands;
+  # copies of objects, mocks a constructor makes; and
   # Mockito's extension of JUnit, whose strict stubs fail a test. The lines `image` holds are
   # what no mock is made of here, each refused by name.
   - name: mockito-s-mocks-do-in-a-compiled-run-what-they-do-under-a-jdk
@@ -52670,8 +52671,9 @@ standalone:
     dependencies:
       - org.mockito:mockito-junit-jupiter:5.24.0
     image:
-      static: "UnsupportedOperationException: a mock of the static methods of class p.MockTest$Clock is not supported by the experimental Java subset"
-      construction: "UnsupportedOperationException: a mock of the construction of class p.MockTest$Clock is not supported by the experimental Java subset"
+      static: "UnsupportedOperationException: a mock of the static methods of class java.lang.Integer is not supported by the experimental Java subset"
+      construction: "UnsupportedOperationException: a mock of the construction of class java.lang.String is not supported by the experimental Java subset"
+      scanner: "UnsupportedOperationException: a mock of the class java.util.Scanner is not supported by the experimental Java subset yet"
       enum: "UnsupportedOperationException: a mock of the enum p.MockTest$Color is not supported by the experimental Java subset yet"
       sealed: "UnsupportedOperationException: a mock of the sealed interface p.MockTest$Mark is not supported by the experimental Java subset yet"
       extra: "UnsupportedOperationException: a mock of interface p.Repo with the extra interfaces [interface p.MockTest$Inner] is not supported by the experimental Java subset"
@@ -52703,6 +52705,14 @@ standalone:
             public Prices(int factor) {
                 this();
                 this.factor = factor;
+            }
+
+            public static int rate() {
+                return 10;
+            }
+
+            public static int taxed(int price) {
+                return price + rate();
             }
 
             void note(String line) {
@@ -52779,6 +52789,14 @@ standalone:
                 return this.repo.save(new Repo.Item(id, this.prices.of(item.price()))).price();
             }
 
+            static Shop open() {
+                return new Shop(null, new Prices());
+            }
+
+            public int billed(int price) {
+                return Prices.taxed(price);
+            }
+
             public boolean has(String id) {
                 return this.repo.find(id) != null && this.repo.find(id).isPresent();
             }
@@ -52826,10 +52844,16 @@ standalone:
       import static org.mockito.Mockito.withSettings;
 
       import java.io.IOException;
+      import java.time.LocalDate;
+      import java.time.ZonedDateTime;
       import java.util.ArrayList;
       import java.util.List;
       import java.util.Map;
       import java.util.Optional;
+      import java.util.Scanner;
+      import java.util.concurrent.FutureTask;
+      import java.util.function.Function;
+      import java.util.function.IntFunction;
       import java.util.function.Supplier;
 
       import org.junit.jupiter.api.MethodOrderer;
@@ -52842,6 +52866,8 @@ standalone:
       import org.mockito.InOrder;
       import org.mockito.InjectMocks;
       import org.mockito.Mock;
+      import org.mockito.MockedConstruction;
+      import org.mockito.MockedStatic;
       import org.mockito.Spy;
       import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -52854,10 +52880,6 @@ standalone:
 
               long now() {
                   return 1;
-              }
-
-              static long zone() {
-                  return 9;
               }
 
           }
@@ -53039,7 +53061,7 @@ standalone:
               verify(prices, times(2)).told(4);
               Prices under = spy((Prices) new Inherited());
               System.out.println(under.of(1) + " " + (under instanceof Inherited) + " " + under.log);
-              Prices made = mock(Prices.class, withSettings().useConstructor(5).defaultAnswer(CALLS_REAL_METHODS));
+              Prices made = mock(withSettings().useConstructor(5).defaultAnswer(CALLS_REAL_METHODS));
               System.out.println(made.of(1) + " " + spy(Prices.class).of(1) + " " + made.log);
               List<String> list = spy(new ArrayList<>(List.of("a")));
               list.add("b");
@@ -53055,9 +53077,24 @@ standalone:
           }
 
           @Test
+          void constructions() {
+              try (MockedConstruction<Prices> made = mockConstruction(Prices.class, (prices, context) -> {
+                  System.out.println(context.getCount() + " " + context.constructor() + " " + context.arguments());
+                  when(prices.of(3)).thenReturn(context.getCount());
+              })) {
+                  IntFunction<Prices> by = Prices::new;
+                  System.out.println(new Prices().of(3) + " " + by.apply(8).of(3) + " " + new Inherited().of(3));
+                  verify(made.constructed().get(1)).of(3);
+                  System.out.println(made.constructed().size() + " " + thrown(() -> mockConstruction(Prices.class)));
+              }
+              System.out.println(new Prices(4).of(3) + " " + thrown(() -> mockConstruction(Shape.class)));
+          }
+
+          @Test
           void made() {
-              made("static", () -> mockStatic(Clock.class).close());
-              made("construction", () -> mockConstruction(Clock.class).close());
+              made("static", () -> mockStatic(Integer.class).close());
+              made("construction", () -> mockConstruction(String.class).close());
+              made("scanner", () -> mock(Scanner.class));
               made("enum", () -> mock(Color.class));
               made("sealed", () -> mock(Mark.class));
               made("extra", () -> mock(Repo.class, withSettings().extraInterfaces(Inner.class)));
@@ -53069,6 +53106,34 @@ standalone:
               made("passed", () -> mocked(Dot.class));
               Class<?> type = List.of(Unseen.class).get(0);
               made("computed", () -> mock(type));
+          }
+
+          @Test
+          void staticMethods() throws Exception {
+              Shop shop = new Shop(null, null);
+              LocalDate day = LocalDate.of(2026, 12, 31);
+              try (MockedStatic<Prices> prices = mockStatic(Prices.class);
+                      MockedStatic<LocalDate> days = mockStatic(LocalDate.class, CALLS_REAL_METHODS)) {
+                  System.out.println(shop.billed(5) + " " + Prices.rate());
+                  prices.when(() -> Prices.taxed(anyInt())).thenCallRealMethod();
+                  prices.when(Prices::rate).thenReturn(7);
+                  days.when(LocalDate::now).thenReturn(day);
+                  System.out.println(shop.billed(5) + " " + LocalDate.now() + " " + LocalDate.of(2027, 1, 1));
+                  FutureTask<Integer> other = new FutureTask<>(() -> Prices.taxed(5));
+                  new Thread(other).start();
+                  System.out.println(other.get());
+                  prices.verify(() -> Prices.taxed(5), times(2));
+                  System.out.println(thrown(() -> prices.verifyNoMoreInteractions()));
+              }
+              System.out.println(shop.billed(5) + " " + thrown(() -> mockStatic(Thread.class)));
+              ZonedDateTime at = ZonedDateTime.parse("2026-12-31T10:00:00Z");
+              try (MockedStatic<ZonedDateTime> times = mockStatic();
+                      MockedStatic<Shop> shops = mockStatic(Shop.class, RETURNS_DEEP_STUBS)) {
+                  times.when(() -> ZonedDateTime.parse("a")).thenReturn(at);
+                  shops.when(() -> Shop.open().raise("a")).thenReturn(3);
+                  Function<CharSequence, ZonedDateTime> parse = ZonedDateTime::parse;
+                  System.out.println(ZonedDateTime.parse("a") + " " + parse.apply("b") + " " + Shop.open().raise("a"));
+              }
           }
 
           @Test
@@ -53111,6 +53176,9 @@ standalone:
           @Captor
           ArgumentCaptor<Repo.Item> saved;
 
+          @Mock
+          MockedStatic<Prices> statics;
+
           @Test
           void aLenientStub() {
               lenient().when(this.repo.count()).thenReturn(1);
@@ -53124,6 +53192,12 @@ standalone:
               verify(this.repo).save(this.saved.capture());
               System.out.println(this.saved.getValue() + " " + this.repo);
               verify(this.prices).of(10);
+          }
+
+          @Test
+          void ofStaticMethods() {
+              this.statics.when(Prices::rate).thenReturn(1);
+              System.out.println(Prices.rate() + " " + this.prices.of(1));
           }
 
           @Test
@@ -53170,6 +53244,14 @@ standalone:
       [1, null, 4, ab]
       12 null
       [InvalidUseOfMatchersException: , Invalid use of argument matchers!, 2 matchers expected, 1 recorded:]
+      1 public p.Prices() []
+      2 public p.Prices(int) [8]
+      1 2 15
+      2 MockitoException: 
+      For p.Prices, static mocking is already registered in the current thread
+
+      To create a new mock, the existing static mock registration must be deregistered
+      12 MockitoException: It is not possible to construct primitive types or abstract types: p.MockTest$Shape
       9 12 yen [made]
       100 yen
       11 true [made]
@@ -53178,58 +53260,77 @@ standalone:
       [2]
       static: made
       construction: made
+      scanner: made
       enum: made
       sealed: MockitoException: 
       extra: made
       local: made
       passed: made
       computed: made
-      Tests run: 9, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
+      0 0
+      12 2026-12-31 2027-01-01
+      15
+      NoInteractionsWanted: 
+      No interactions wanted here:
+      -> at p.MockTest.lambda$staticMethods$3(MockTest.java:321)
+      But found this interaction on mock 'Prices.class':
+      -> at p.MockTest.staticMethods(MockTest.java:312)
+      ***
+      For your reference, here is the list of all invocations ([?] - means unverified).
+      1. -> at p.Shop.billed(Shop.java:25)
+      2. [?]-> at p.MockTest.staticMethods(MockTest.java:312)
+      3. -> at p.Shop.billed(Shop.java:25)
+      4. [?]-> at p.Prices.taxed(Prices.java:32)
+
+      15 MockitoException: It is not possible to mock static methods of java.lang.Thread to avoid interfering with class loading what leads to infinite loops
+      2026-12-31T10:00Z null 3
+      Tests run: 11, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
       p.MockTest.aClassNothingIsUnder <<< ERROR!
       org.mockito.exceptions.base.MockitoException: 
       Cannot call abstract real method on java object!
       Calling real methods is only possible when mocking non abstract method.
         //correct example:
         when(mockOfConcreteClass.nonAbstractMethod()).thenCallRealMethod();
-      	at p.MockTest.aClassNothingIsUnder(MockTest.java:200)
+      	at p.MockTest.aClassNothingIsUnder(MockTest.java:204)
       p.MockTest.verifyFails <<< FAILURE!
 
       Argument(s) are different! Wanted:
       repo.find("b");
-      -> at p.MockTest.verifyFails(MockTest.java:291)
+      -> at p.MockTest.verifyFails(MockTest.java:338)
       Actual invocations have different arguments:
       repo.find("a");
-      -> at p.Shop.has(Shop.java:21)
+      -> at p.Shop.has(Shop.java:29)
       repo.find("a");
-      -> at p.Shop.has(Shop.java:21)
+      -> at p.Shop.has(Shop.java:29)
 
-      	at p.MockTest.verifyFails(MockTest.java:291)
+      	at p.MockTest.verifyFails(MockTest.java:338)
       p.MockTest.verifyFailsForMore <<< FAILURE!
 
       No interactions wanted here:
-      -> at p.MockTest.verifyFailsForMore(MockTest.java:298)
+      -> at p.MockTest.verifyFailsForMore(MockTest.java:345)
       But found this interaction on mock 'repo':
-      -> at p.Shop.has(Shop.java:21)
+      -> at p.Shop.has(Shop.java:29)
       ***
       For your reference, here is the list of all invocations ([?] - means unverified).
-      1. [?]-> at p.Shop.has(Shop.java:21)
-      2. [?]-> at p.Shop.has(Shop.java:21)
+      1. [?]-> at p.Shop.has(Shop.java:29)
+      2. [?]-> at p.Shop.has(Shop.java:29)
 
-      	at p.MockTest.verifyFailsForMore(MockTest.java:298)
+      	at p.MockTest.verifyFailsForMore(MockTest.java:345)
       p.MockTest.verifyFailsForNone <<< FAILURE!
 
       Wanted but not invoked:
       repo.all();
-      -> at p.MockTest.verifyFailsForNone(MockTest.java:304)
+      -> at p.MockTest.verifyFailsForNone(MockTest.java:351)
       Actually, there were zero interactions with this mock.
 
-      	at p.MockTest.verifyFailsForNone(MockTest.java:304)
+      	at p.MockTest.verifyFailsForNone(MockTest.java:351)
       Running p.StrictTest
       30
       Item[id=a, price=30] repo
+      1 3
       given
       [MockitoException: , Cannot mock/spy class java.lang.String, Mockito cannot mock/spy because :,  - Cannot mock primitive wrapper types, String, Class, or WeakReference]
-      Tests run: 6, Failures: 0, Errors: 2, Skipped: 0 <<< FAILURE! -- in p.StrictTest
+      Tests run: 7, Failures: 0, Errors: 2, Skipped: 0 <<< FAILURE! -- in p.StrictTest
       p.StrictTest.xAnotherArgument <<< ERROR!
       org.mockito.exceptions.misusing.PotentialStubbingProblem: 
       Strict stubbing argument mismatch. Please check:
@@ -53238,7 +53339,7 @@ standalone:
           -> at p.Shop.raise(Shop.java:15)
        - has following stubbing(s) with different arguments:
           1. repo.find("a"); stubbed with: [Returns: Optional[Item[id=a, price=10]]]
-            -> at p.StrictTest.xAnotherArgument(MockTest.java:350)
+            -> at p.StrictTest.xAnotherArgument(MockTest.java:406)
       Typically, stubbing argument mismatch indicates user mistake when writing tests.
       Mockito fails early so that you can debug potential problem easily.
       However, there are legit scenarios when this exception generates false negative signal:
@@ -53247,18 +53348,18 @@ standalone:
         - stubbed method is intentionally invoked with different arguments by code under test
           Please use default or 'silent' JUnit Rule (equivalent of Strictness.LENIENT).
       For more information see javadoc for PotentialStubbingProblem class.
-      	at p.StrictTest.xAnotherArgument(MockTest.java:351)
+      	at p.StrictTest.xAnotherArgument(MockTest.java:407)
       p.StrictTest.yUnusedStub <<< ERROR!
       org.mockito.exceptions.misusing.UnnecessaryStubbingException: 
       Unnecessary stubbings detected.
       Clean & maintainable test code requires zero unnecessary code.
       Following stubbings are unnecessary (click to navigate to relevant line of code):
-        1. -> at p.StrictTest.yUnusedStub(MockTest.java:356)
+        1. -> at p.StrictTest.yUnusedStub(MockTest.java:412)
       Please remove unnecessary stubbings or use 'lenient' strictness. More info: javadoc for UnnecessaryStubbingException class.
 
       Results:
 
-      Tests run: 15, Failures: 3, Errors: 3, Skipped: 0
+      Tests run: 18, Failures: 3, Errors: 3, Skipped: 0
 refused:
   scaffold: |
     class Refused {

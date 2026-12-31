@@ -3524,6 +3524,7 @@ final class JavaIntrinsics {
 		natives.put(mocking + "mock0(Class)", (lowering, call) -> lowering.classReflection(call, 59));
 		natives.put(mocking + "type0(Class)", (lowering, call) -> lowering.classReflection(call, 60));
 		natives.put(mocking + "fields0(Class,Object,Object)", (lowering, call) -> lowering.classReflection(call, 61));
+		natives.put(mocking + "bound0(Class,boolean)", (lowering, call) -> lowering.classReflection(call, 62));
 		arrays(natives);
 		nativesB(natives);
 		nativesC(natives);

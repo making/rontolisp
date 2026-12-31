@@ -227,7 +227,8 @@ the program was launched by, on the thread running it and once it is called: the
 the class declaring it, the method's name and, to a walker made with
 `RETAIN_CLASS_REFERENCE`, that class; it names no file, line or bytecode index. Any other
 thread, a run of tests and a program no `main` launches walk no frame; a run with
-[mocks](testing.md#mockito) walks the code that called the walker and the test's own frame.
+[mocks](testing.md#mockito) walks the code that called the walker and the test's own frame,
+or, where no code of the test runs, a frame of the run.
 A library finds the class a program started at so (Spring Boot's `SpringApplication`).
 
 ```java
