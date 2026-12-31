@@ -99,6 +99,12 @@ final class CliOptionTable {
 				Searched in the order given, quicklisp first unless named;
 				each caches under ~/.rontolisp/<dist> (RONTOLISP_DIST_HOME).
 				A program can install one itself: (ql-dist:install-dist NAME)""")),
+		flag("--fetch-systems", List.of(COMMON_LISP), """
+				Have asdf:load-system and :depends-on download from those
+				distributions, as ql:quickload does, a system no searched
+				directory holds (RONTOLISP_FETCH_SYSTEMS=1 in the environment
+				does the same). Without it such a load reaches no network:
+				it fails, naming this option"""),
 		repeatable(value("--feature", "NAMES", List.of(COMMON_LISP), """
 				Read-time features to ADD, comma-separated and repeatable, so
 				that #+NAME reads as true (and *features* holds it at run

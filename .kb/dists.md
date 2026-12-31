@@ -2,8 +2,8 @@
 
 **Invariant: `eval/DistClient` is the ONLY thing that downloads a system, and it downloads
 from a LIST of Quicklisp-format distributions rather than from Quicklisp.**
-`LispEvaluator.locateAsd` and `LoadInliner.locateAsd` (`Ctx.dists`) call
-`ensureAvailable(system)` for `.asd` directories; the rest is `.kb/asdf.md`.
+`LispEvaluator.askDists` and `LoadInliner.askDists` (`Ctx.dists`) ask it for `.asd`
+directories; the rest is `.kb/asdf.md`.
 
 Format, not vendor: distinfo (`name:`, `system-index-url:`, `release-index-url:`) ->
 `systems.txt` (`project system-file system-name dep...`) + `releases.txt`
@@ -21,9 +21,9 @@ Format, not vendor: distinfo (`name:`, `system-index-url:`, `release-index-url:`
   ordering API. No `ql-dist:preference`.
 
 ## What is downloaded: what the search does not find
-**`ql:quickload` is `asdf:load-system` with `quickloadDepth` up**, and only then do the two
-`locateAsd` answer a missing `.asd` by `ensureAvailable` of the name and a second search. A plain
-`asdf:load-system` never downloads. So, as with Quicklisp's client:
+**`ql:quickload` is `asdf:load-system` with `quickloadDepth` up**: the two `locateAsd` answer a
+missing `.asd` by asking the dists (`askDists`) and a second search. Under a quickload that is
+`ensureAvailable`, whose failure is the quickload's error. So, as with Quicklisp's client:
 - a system the search finds needs no dist: a project of its own, listed in none (rove's
   `run-system` quickloads the test system it runs, from the 2026-12-26 dist on), and with
   everything on the search path no request at all;
@@ -34,8 +34,25 @@ Format, not vendor: distinfo (`name:`, `system-index-url:`, `release-index-url:`
   frameworks.
 
 Pinned over the `secondaryDependencyDist` and `localProject` fixtures by
-`LispEvaluatorQuicklispTest.quickloadDownloadsWhatTheSearchDoesNotFind` and
-`LoadInlinerTest.quickloadProgramCompilesAndRunsOnJvm`.
+`LispEvaluatorQuicklispTest.onlyWhatTheSearchDoesNotFindIsDownloaded` and
+`LoadInlinerTest.aProgramWhoseLoadDownloadsCompilesAndRunsOnJvm`.
+
+## Any other load: `--fetch-systems`
+**`asdf:load-system` and `:depends-on` reach no network unless the user says so** (user decision,
+2026-12-31). Outside a quickload the question is `fetchMissing`, answered as `setMissingSystems` says:
+- `FETCH`: `--fetch-systems` or `RONTOLISP_FETCH_SYSTEMS=1`. Any other value is off, unlike this
+  repo's other switches: what opens the network must not be `=0`, and the report spells `=1`.
+- `SUGGEST`, the command line's default: the report names the option and that nothing was checked.
+- `REPORT`, a client's default, and an evaluator without a client: neither, for a caller with no
+  such option (`JvmSourceCompiler`/`WasmSourceCompiler` and so the Maven goals, the playground).
+
+A name no dist lists and a failed download leave the system missing: the condition classes of a
+missing system, the reason in the text. **The report is one text**, `AsdfSystems.notFound`: the
+interpreter hands its tail to asdf.lisp's `:detail`, a compile path fails with the whole
+(`LoadInlinerTest.aMissingSystemIsReportedInTheInterpretersWords`). `find-system`,
+`:weakly-depends-on` and a compiled program's run time never ask. Every entry point:
+`RontoLispCliStreamsTest.aLoadThatLacksASystemNamesTheOptionThatFetchesItAtEveryEntryPoint`
+(`RontoLispCli.distClients` takes an in-memory dist).
 
 ## What a release contributes
 - **Only the `.asd` files its dist index NAMES** (`releases.txt`'s trailing `file...`
@@ -77,8 +94,8 @@ consumer, the Maven resolver (`.kb/maven-resolver.md`) and the git fetcher build
 `HttpDownloader` (a non-200 status is an `HttpStatusException`, `isNotFound()` for 404, so a
 consumer searching several repositories tells "not here" from a failure), `Checksum`,
 `Archives` (tar.gz incl. GNU `L` and PAX `path`; zip; `safeResolve`), `AtomicInstall`
-(`installDirectory` via `.staging-*` + rename, `writeFile`). Layer messages name no
-caller; DistClient prefixes `ql:quickload:` (`quickloadStep`).
+(`installDirectory` via `.staging-*` + rename, `writeFile`). Layer and DistClient messages
+name no operation; the two `askDists` prefix a quickload's with `QL:QUICKLOAD:`.
 - **Verification: size + `file-md5`, never the `sha1` column.** Checked 2026-10-08: on
   Quicklisp (alexandria, split-sequence) and Ultralisp (4 releases) the archive's size
   and MD5 match the index; the archive's SHA-1 never does. Quicklisp's `content-sha1` is
@@ -101,7 +118,7 @@ caller; DistClient prefixes `ql:quickload:` (`quickloadStep`).
 - Web profile: `Target_HttpDownloader` substitutes `get(String, HttpAccess)` (the only path to
   `HttpClient` and `ProxyTunnel`)
   and refuses every download; the consumer's prefix makes it land on its own call site
-  (`ql:quickload: downloading ... is not available in the browser playground`).
+  (`QL:QUICKLOAD: downloading ... is not available in the browser playground`).
   `Target_Checksum` keeps the JCA `MessageDigest` lookup out of the image (why
   `Checksum` validates digest length from a table, not `MessageDigest`).
 
@@ -109,7 +126,8 @@ caller; DistClient prefixes `ql:quickload:` (`quickloadStep`).
 `DistClientTest` (fixtures write `{sums}`, filled by `DistTestSupport` with the served
 tarball's size and MD5), `LispEvaluatorQuicklispTest`,
 `LoadInlinerTest.installDistIsConsumedAtCompileTimeAndTheQuickloadBelowItUsesTheDist`,
-`RontoLispCliTest.distSpecsReadTheOptionThenTheEnvironment`. **No automated E2E hits the
-real network**; the four-backend Ultralisp check is manual. Docs:
+`RontoLispCliTest.theDistsAndWhatIsFetchedFromThemReadTheOptionThenTheEnvironment`. **No
+automated E2E hits the real network**; the four-backend Ultralisp check is manual, and so is
+`--fetch-systems` with cl-postgres as a `:depends-on` from Quicklisp (2026-12-31). Docs:
 `guides/asdf-systems.md`, `reference/functions/ql-dist-install-dist.md`,
 `reference/functions/ql-update-dist.md`, `reference/packages.md`.

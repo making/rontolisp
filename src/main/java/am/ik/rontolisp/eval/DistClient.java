@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
  * Quicklisp-format distributions into a local cache, extracts the release tarballs, and
  * then hands the extracted {@code .asd} directories to the {@link AsdfSystems} loader --
  * so {@code ql:quickload} is exactly {@code asdf:load-system} with an auto-download step
- * in front of it.
+ * in front of it. Every other load downloads too, or not, as {@link #setMissingSystems}
+ * says.
  *
  * <p>
  * A <em>dist</em> is the Quicklisp dist metadata format, which more than one distribution
@@ -139,12 +140,56 @@ public final class DistClient {
 	private record Located(Dist dist, SystemEntry entry) {
 	}
 
+	/**
+	 * What {@code asdf:load-system} and a {@code :depends-on} do about a system the
+	 * search does not find. {@code ql:quickload} downloads it in any case.
+	 */
+	public enum MissingSystems {
+
+		/** Report it: an embedder's run, which takes no option that fetches it. */
+		REPORT,
+
+		/** Report it, naming the option that fetches it. */
+		SUGGEST,
+
+		/** Fetch it from the installed dists ({@code --fetch-systems}). */
+		FETCH
+
+	}
+
+	/**
+	 * What the dists have to do with a system the search does not find: the directories a
+	 * download brought in, or what the report of the missing system says of them.
+	 *
+	 * @param asdDirs the {@code .asd} directories to search next, empty when nothing was
+	 * downloaded
+	 * @param outcome what came of asking the dists, which the report puts behind where
+	 * the search looked; empty when they were not asked
+	 * @param advice what the report offers beside the search path, empty for nothing
+	 */
+	public record Answer(List<String> asdDirs, String outcome, String advice) {
+
+		/** The dists were not asked, and nothing the run takes would ask them. */
+		static final Answer NONE = new Answer(List.of());
+
+		/**
+		 * The answer of a download.
+		 * @param asdDirs the {@code .asd} directories to search next
+		 */
+		public Answer(List<String> asdDirs) {
+			this(asdDirs, "", "");
+		}
+
+	}
+
 	private final ArtifactCache cache;
 
 	private final Map<String, Path> homeOverrides;
 
 	/** The installed dists, in search order. */
 	private final List<Dist> dists = new ArrayList<>();
+
+	private MissingSystems missingSystems = MissingSystems.REPORT;
 
 	/**
 	 * Creates a client rooted at {@code base} (one subdirectory per dist), downloading
@@ -258,15 +303,73 @@ public final class DistClient {
 	}
 
 	/**
+	 * Says what a load that is no {@code ql:quickload} does about a system the search
+	 * does not find: the command line's to decide ({@code --fetch-systems}).
+	 * @param missingSystems what it does; {@link MissingSystems#REPORT} until this is
+	 * called
+	 */
+	public synchronized void setMissingSystems(MissingSystems missingSystems) {
+		this.missingSystems = missingSystems;
+	}
+
+	/**
+	 * Answers a load that is no {@code ql:quickload} and whose search does not find a
+	 * system, as {@link #setMissingSystems} says. The network is reached under
+	 * {@link MissingSystems#FETCH} alone. A download that fails is part of the answer,
+	 * like a name no dist lists: either way the system stays missing, which is the
+	 * condition the load signals.
+	 * @param systemName the system
+	 * @return the directories to search next, or what the report says of the dists
+	 */
+	public synchronized Answer fetchMissing(String systemName) {
+		return switch (this.missingSystems) {
+			case REPORT -> Answer.NONE;
+			case SUGGEST -> new Answer(List.of(), "",
+					", or try --fetch-systems (or RONTOLISP_FETCH_SYSTEMS=1), which downloads it if an installed dist ("
+							+ String.join(", ", installedNames()) + ") has it (not checked)");
+			case FETCH -> {
+				try {
+					List<String> asdDirs = download(systemName);
+					yield asdDirs != null ? new Answer(asdDirs) : new Answer(List.of(),
+							", nor is it in " + installedDists(), ", or a dist that has it with --dist");
+				}
+				catch (IOException ex) {
+					yield new Answer(List.of(),
+							", and downloading it from " + installedDists() + " failed: " + ex.getMessage(), "");
+				}
+			}
+		};
+	}
+
+	/** The installed dists, as a message names them. */
+	private String installedDists() {
+		return "the installed dists (" + String.join(", ", installedNames()) + ")";
+	}
+
+	/**
 	 * Ensures the named system and its transitive dependencies are downloaded and
 	 * extracted, and returns the directories that contain {@code .asd} files -- to be
 	 * added to the {@code asdf:load-system} search path so the actual loading proceeds
 	 * through the {@link AsdfSystems} subset.
 	 * @param systemName the system to make available
 	 * @return the {@code .asd} directories (absolute paths), in a stable order
-	 * @throws IOException if the dist metadata or a tarball cannot be fetched/extracted
+	 * @throws IOException if no installed dist lists the system, or the dist metadata or
+	 * a tarball cannot be fetched/extracted. The message names no operation: that is the
+	 * caller's, which the user wrote.
 	 */
 	public synchronized List<String> ensureAvailable(String systemName) throws IOException {
+		List<String> asdDirs = download(systemName);
+		if (asdDirs == null) {
+			throw new IOException("system '" + systemName + "' is not in " + installedDists());
+		}
+		return asdDirs;
+	}
+
+	/**
+	 * {@link #ensureAvailable}, answering {@code null} for a system no installed dist
+	 * lists.
+	 */
+	@Nullable private List<String> download(String systemName) throws IOException {
 		String lookupName = systemName;
 		if (locate(lookupName) == null) {
 			// A secondary system (NAME/SUB) no dist index lists individually lives in
@@ -278,13 +381,12 @@ public final class DistClient {
 			int slash = lookupName.indexOf('/');
 			String primary = slash > 0 ? lookupName.substring(0, slash) : null;
 			if (primary == null || locate(primary) == null) {
-				throw new IOException("ql:quickload: system '" + systemName + "' is not in the installed dists ("
-						+ String.join(", ", installedNames()) + ")");
+				return null;
 			}
 			lookupName = primary;
 		}
 		LinkedHashMap<String, ProjectRef> projects = new LinkedHashMap<>();
-		collectProjects(lookupName, projects, new HashSet<>(), true);
+		collectProjects(lookupName, projects, new HashSet<>());
 		List<String> searchDirs = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
 		for (ProjectRef ref : projects.values()) {
@@ -329,24 +431,19 @@ public final class DistClient {
 	 * dependency the requested system's own dist lacks is taken from a later one. A
 	 * dependency that is in no dist is skipped (it is either built into Common Lisp or
 	 * genuinely unavailable -- the {@code asdf} loader reports it later if it is really
-	 * needed); the originally requested system must be present, so an unknown one there
-	 * is an error.
+	 * needed); the originally requested system is in one, which {@link #download} asked.
 	 */
-	private void collectProjects(String system, LinkedHashMap<String, ProjectRef> projects, Set<String> visited,
-			boolean required) throws IOException {
+	private void collectProjects(String system, LinkedHashMap<String, ProjectRef> projects, Set<String> visited)
+			throws IOException {
 		if (!visited.add(system)) {
 			return;
 		}
 		Located located = locate(system);
 		if (located == null) {
-			if (required) {
-				throw new IOException("ql:quickload: system '" + system + "' is not in the installed dists ("
-						+ String.join(", ", installedNames()) + ")");
-			}
 			return;
 		}
 		for (String dep : located.entry().deps()) {
-			collectProjects(dep, projects, visited, false);
+			collectProjects(dep, projects, visited);
 		}
 		String project = located.entry().project();
 		projects.putIfAbsent(located.dist().name + "/" + project, new ProjectRef(located.dist(), project));
@@ -369,8 +466,8 @@ public final class DistClient {
 	private Extracted ensureProject(ProjectRef ref) throws IOException {
 		ReleaseEntry release = releases(ref.dist()).get(ref.project());
 		if (release == null) {
-			throw new IOException("ql:quickload: no release found for project '" + ref.project() + "' in dist '"
-					+ ref.dist().name + "'");
+			throw new IOException(
+					"no release found for project '" + ref.project() + "' in dist '" + ref.dist().name + "'");
 		}
 		Path root = ref.dist().home.resolve("software").resolve(release.prefix());
 		if (Files.isDirectory(root)) {
@@ -383,50 +480,20 @@ public final class DistClient {
 			md5 = Checksum.md5(release.md5());
 		}
 		catch (IllegalArgumentException ex) {
-			throw new IOException(
-					"ql:quickload: the index line of release '" + ref.project() + "' in dist '" + ref.dist().name
-							+ "' has no valid size and MD5 ('" + release.size() + "', '" + release.md5() + "')",
-					ex);
+			throw new IOException("the index line of release '" + ref.project() + "' in dist '" + ref.dist().name
+					+ "' has no valid size and MD5 ('" + release.size() + "', '" + release.md5() + "')", ex);
 		}
-		byte[] tarGz = quickloadStep(() -> this.cache.download(release.url(), size, md5));
+		byte[] tarGz = this.cache.download(release.url(), size, md5);
 		AtomicInstall.installDirectory(root, staging -> {
-			quickloadStep(() -> {
-				Archives.extractTarGz(tarGz, staging);
-				return staging;
-			});
+			Archives.extractTarGz(tarGz, staging);
 			Path extracted = staging.resolve(release.prefix());
 			if (!Files.isDirectory(extracted)) {
-				throw new IOException("ql:quickload: archive for '" + ref.project()
-						+ "' did not contain the expected directory '" + release.prefix() + "'");
+				throw new IOException("archive for '" + ref.project() + "' did not contain the expected directory '"
+						+ release.prefix() + "'");
 			}
 			return extracted;
 		});
 		return new Extracted(root, release.asdFiles());
-	}
-
-	/** A step through the shared artifact layer, whose messages name no caller. */
-	@FunctionalInterface
-	private interface IoStep<T> {
-
-		T run() throws IOException;
-
-	}
-
-	/**
-	 * Runs {@code step}, prefixing a failure's message with {@code ql:quickload:} so the
-	 * error names the operation the user wrote.
-	 */
-	private static <T> T quickloadStep(IoStep<T> step) throws IOException {
-		try {
-			return step.run();
-		}
-		catch (IOException ex) {
-			throw new IOException("ql:quickload: " + ex.getMessage(), ex);
-		}
-	}
-
-	private byte[] fetch(String url) throws IOException {
-		return quickloadStep(() -> this.cache.download(url));
 	}
 
 	private Map<String, SystemEntry> systems(Dist dist) throws IOException {
@@ -452,11 +519,11 @@ public final class DistClient {
 		Path systemsFile = dist.home.resolve("systems.txt");
 		Path releasesFile = dist.home.resolve("releases.txt");
 		if (!Files.isRegularFile(systemsFile) || !Files.isRegularFile(releasesFile)) {
-			String distinfo = new String(fetch(dist.distinfoUrl), StandardCharsets.UTF_8);
+			String distinfo = new String(this.cache.download(dist.distinfoUrl), StandardCharsets.UTF_8);
 			String systemsUrl = distinfoValue(distinfo, "system-index-url");
 			String releasesUrl = distinfoValue(distinfo, "release-index-url");
-			byte[] systemsBytes = fetch(systemsUrl);
-			byte[] releasesBytes = fetch(releasesUrl);
+			byte[] systemsBytes = this.cache.download(systemsUrl);
+			byte[] releasesBytes = this.cache.download(releasesUrl);
 			// releases.txt first: a systems.txt that exists then implies a complete
 			// releases.txt beside it, from this fetch or a later one.
 			AtomicInstall.writeFile(releasesFile, releasesBytes);
@@ -568,7 +635,7 @@ public final class DistClient {
 				return line.substring(colon + 1).trim();
 			}
 		}
-		throw new IOException("ql:quickload: distinfo is missing '" + key + "'");
+		throw new IOException("distinfo is missing '" + key + "'");
 	}
 
 	/**

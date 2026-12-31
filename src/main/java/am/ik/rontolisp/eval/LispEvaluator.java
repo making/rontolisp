@@ -1109,7 +1109,7 @@ public final class LispEvaluator {
 	 */
 	private List<String> systemPath = List.of();
 
-	/** The directories a {@code ql:quickload} download brought in. */
+	/** The directories a download brought in ({@link #askDists}). */
 	private final List<String> distDirs = new java.util.ArrayList<>();
 
 	/**
@@ -1153,7 +1153,7 @@ public final class LispEvaluator {
 	/**
 	 * How many {@code ql:quickload} calls are loading right now: while one is, a system
 	 * no search directory holds is downloaded where it is first needed
-	 * ({@link #locateAsd}).
+	 * ({@link #askDists}).
 	 */
 	private int quickloadDepth;
 
@@ -2163,9 +2163,10 @@ public final class LispEvaluator {
 
 	/**
 	 * Installs the dist downloader used by {@code ql:quickload} and
-	 * {@code ql-dist:install-dist}. The CLI passes one carrying the {@code --dist} /
-	 * {@code RONTOLISP_DISTS} dists; a test injects one with an in-memory
-	 * {@link am.ik.artifact.Downloader} and a temporary cache directory. Left
+	 * {@code ql-dist:install-dist}, and by every other load of a system as far as the
+	 * client says ({@link DistClient#setMissingSystems}). The CLI passes one carrying the
+	 * {@code --dist} / {@code RONTOLISP_DISTS} dists; a test injects one with an
+	 * in-memory {@link am.ik.artifact.Downloader} and a temporary cache directory. Left
 	 * {@code null} otherwise, where the default client ({@link DistClient#createDefault})
 	 * is created on first use.
 	 * @param client the dist client
@@ -5454,14 +5455,9 @@ public final class LispEvaluator {
 			if (args.size() != 2 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(searchPathLocateName + " expects a system name string and a flag");
 			}
-			try {
-				return new LispString(
-						AsdfSystems.locate(key.value(), searchPathDirs(isTruthy(args.get(1))), this.sourceLoader)
-							.path());
-			}
-			catch (AsdfSystems.SystemNotFoundException ex) {
-				return LispNil.INSTANCE;
-			}
+			AsdfSystems.LocatedAsd asd = AsdfSystems.locate(key.value(), searchPathDirs(isTruthy(args.get(1))),
+					this.sourceLoader);
+			return asd == null ? LispNil.INSTANCE : new LispString(asd.path());
 		}));
 		String inferSystemName = LispNames.ASDF_INFER_SYSTEM_INTERNAL;
 		this.globalEnv.defineFunction(inferSystemName, new LispFunction(inferSystemName, args -> {
@@ -7324,7 +7320,7 @@ public final class LispEvaluator {
 	/**
 	 * Implements {@code ql:quickload}: {@link #loadSystem}, where what the search does
 	 * not find -- the named system or one it depends on -- is downloaded from the
-	 * installed dists first ({@link #locateAsd}).
+	 * installed dists ({@link #askDists}).
 	 */
 	private void quickload(String name) {
 		this.quickloadDepth++;
@@ -7337,43 +7333,52 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Downloads the named system and its index-listed dependencies and adds their
-	 * {@code .asd} directories to the system path.
-	 * @return the directories the download contributed
+	 * Asks the dists for a system the search does not find: a {@code ql:quickload}
+	 * downloads it, any other load does as the client says
+	 * ({@link DistClient#fetchMissing}), and an evaluator given no client has nothing to
+	 * ask. What a download brings in is searched from here on.
 	 */
-	private List<String> downloadQuicklisp(String name) {
-		List<String> asdDirs;
-		try {
-			asdDirs = distClient().ensureAvailable(name);
+	private DistClient.Answer askDists(String name) {
+		DistClient.Answer answer = DistClient.Answer.NONE;
+		if (this.quickloadDepth > 0) {
+			try {
+				answer = new DistClient.Answer(distClient().ensureAvailable(name));
+			}
+			catch (IOException ex) {
+				throw new LispEvalException(LispNames.QL_QUICKLOAD + ": " + ex.getMessage());
+			}
 		}
-		catch (IOException ex) {
-			throw new LispEvalException(LispNames.QL_QUICKLOAD + ": " + ex.getMessage());
+		else if (this.distClient != null) {
+			answer = this.distClient.fetchMissing(name);
 		}
-		for (String dir : asdDirs) {
+		for (String dir : answer.asdDirs()) {
 			if (!this.distDirs.contains(dir)) {
 				this.distDirs.add(dir);
 			}
 		}
-		return asdDirs;
+		return answer;
 	}
 
 	/**
-	 * Locates a system's {@code .asd}; under {@code ql:quickload}, one the search does
-	 * not find is downloaded first. Quicklisp's index lists a dependency by its PRIMARY
-	 * name only (cl-smtp's {@code frugal-uuid/non-frugal} is indexed as
-	 * {@code frugal-uuid}), so the download in front of the load misses what a secondary
-	 * system needs ({@code ironclad/prngs}); Quicklisp's client installs such a system
-	 * when ASDF reports it missing, and this is that step.
+	 * Locates a system's {@code .asd}, asking the dists for one the search does not find.
+	 * Quicklisp's index lists a dependency by its PRIMARY name only (cl-smtp's
+	 * {@code frugal-uuid/non-frugal} is indexed as {@code frugal-uuid}), so the download
+	 * of a system misses what a secondary system it depends on needs
+	 * ({@code ironclad/prngs}); Quicklisp's client installs such a system when ASDF
+	 * reports it missing, and this is that step.
+	 * @param requiredBy the system that depends on it, or {@code null}
 	 * @return the file, or {@code null} when the search registered the system itself
 	 */
-	private AsdfSystems.@Nullable LocatedAsd locateAsd(String name) {
+	private AsdfSystems.@Nullable LocatedAsd locateAsd(String name, @Nullable String requiredBy) {
 		AsdfSystems.LocatedAsd asd = searchSystemDefinition(name);
-		if (asd == null && !this.asdfSystems.containsKey(name) && this.quickloadDepth > 0) {
-			downloadQuicklisp(name);
-			asd = searchSystemDefinition(name);
-		}
 		if (asd == null && !this.asdfSystems.containsKey(name)) {
-			throw AsdfSystems.notFound(name, triedPaths(name));
+			DistClient.Answer dists = askDists(name);
+			if (!dists.asdDirs().isEmpty()) {
+				asd = searchSystemDefinition(name);
+			}
+			if (asd == null && !this.asdfSystems.containsKey(name)) {
+				throw AsdfSystems.notFound(name, requiredBy, searchedDirs(), dists);
+			}
 		}
 		return asd;
 	}
@@ -7398,17 +7403,11 @@ public final class LispEvaluator {
 		return asd;
 	}
 
-	/** The {@code .asd} paths a failed search reports having looked at. */
-	private List<String> triedPaths(String name) {
-		String fileName = AsdfSystems.primarySystemName(name) + ".asd";
-		List<String> tried = new java.util.ArrayList<>();
-		for (String dir : centralRegistryDirs()) {
-			tried.add(SourceLoader.resolve(dir, fileName));
-		}
-		for (String dir : searchPathDirs(true)) {
-			tried.add(SourceLoader.resolve(dir, fileName));
-		}
-		return tried.stream().distinct().toList();
+	/** The directories a failed search reports having looked in. */
+	private List<String> searchedDirs() {
+		List<String> dirs = new java.util.ArrayList<>(centralRegistryDirs());
+		dirs.addAll(searchPathDirs(true));
+		return dirs;
 	}
 
 	/**
@@ -8117,7 +8116,7 @@ public final class LispEvaluator {
 		if (located == null) {
 			AsdfSystems.LocatedAsd asd = null;
 			try {
-				asd = locateAsd(name);
+				asd = locateAsd(name, requiredBy);
 			}
 			catch (AsdfSystems.SystemNotFoundException ex) {
 				signalMissingSystem(name, requiredBy, ex.detail());

@@ -38,6 +38,7 @@ the command line itself was wrong.
 | `--disable-colors`, `--color` | Force the ANSI colors off / on. The default follows the destination: a terminal gets them, a pipe does not |
 | `--system-path DIRS` | Directories searched for `NAME.asd` (like `PATH`) |
 | `--dist DISTS` | Dists `ql:quickload` may download from beside quicklisp, e.g. `ultralisp` (see the [Systems guide](asdf-systems.md#adding-a-dist-ultralisp)) |
+| `--fetch-systems` | Download from those dists the systems the search path lacks (see the [Systems guide](asdf-systems.md#fetching-what-a-load-lacks)) |
 | `-o FILE` | Compile the run instead of performing it (see below) |
 | `--assertj-from-source-path` | A Java run's AssertJ is the project's own at once, read from the source path, not first the subset's part of it ([Testing a Java program](../java/testing.md)) |
 

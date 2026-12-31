@@ -319,9 +319,8 @@ public final class AsdfSystems {
 	}
 
 	/**
-	 * No directory on the search path holds the {@code .asd} a system name needs -- the
-	 * miss {@code ql:quickload} answers by downloading the system, as Quicklisp installs
-	 * a dependency its index never named.
+	 * No directory on the search path holds the {@code .asd} a system name needs, and no
+	 * download brought it in.
 	 */
 	public static final class SystemNotFoundException extends IllegalStateException {
 
@@ -335,8 +334,8 @@ public final class AsdfSystems {
 		}
 
 		/**
-		 * Where the search looked and how to widen it, for a report that names the system
-		 * itself.
+		 * The message behind what names the systems: where the search looked and how to
+		 * widen it.
 		 * @return the text
 		 */
 		public String detail() {
@@ -2093,30 +2092,29 @@ public final class AsdfSystems {
 	 * @param searchDirs the directories to search, in order (empty entries mean
 	 * working-directory-relative)
 	 * @param loader the loader used to read candidate files
-	 * @return the located {@code .asd} file
-	 * @throws SystemNotFoundException if no directory holds it
+	 * @return the located {@code .asd} file, or {@code null} if no directory holds it
 	 */
-	public static LocatedAsd locate(String name, List<String> searchDirs, SourceLoader loader) {
-		String fileName = primarySystemName(name) + ".asd";
-		List<String> tried = new ArrayList<>();
-		for (String dir : searchDirs) {
-			String path = SourceLoader.resolve(dir == null ? "" : dir, fileName);
-			if (tried.contains(path)) {
-				continue;
-			}
+	@Nullable public static LocatedAsd locate(String name, List<String> searchDirs, SourceLoader loader) {
+		for (String path : asdPaths(name, searchDirs)) {
 			try {
 				String source = loader.load(path);
 				// A .asd whose systems this subset cannot take as written (ironclad's):
 				// substitute the bundled replacement declaring the loadable slice,
 				// keeping the located path so component files resolve against the real
 				// library.
-				return new LocatedAsd(path, AsdOverrides.effectiveSource(fileName, source));
+				return new LocatedAsd(path, AsdOverrides.effectiveSource(primarySystemName(name) + ".asd", source));
 			}
-			catch (IOException ex) {
-				tried.add(path);
+			catch (IOException _) {
+				// not in this directory
 			}
 		}
-		throw notFound(name, tried);
+		return null;
+	}
+
+	/** Where a search of these directories looks for a system's {@code .asd}. */
+	private static List<String> asdPaths(String name, List<String> searchDirs) {
+		String fileName = primarySystemName(name) + ".asd";
+		return searchDirs.stream().map(dir -> SourceLoader.resolve(dir, fileName)).distinct().toList();
 	}
 
 	/**
@@ -2131,16 +2129,22 @@ public final class AsdfSystems {
 	}
 
 	/**
-	 * The failure of a search, naming where it looked.
+	 * The failure of a load whose search did not find a system, in the words of the
+	 * condition the interpreter signals for it ({@code asdf:missing-component},
+	 * asdf.lisp), which a compile path fails with.
 	 * @param name the system name
-	 * @param tried the {@code .asd} paths it tried
+	 * @param requiredBy the system that depends on it, or {@code null} when the program
+	 * asked for it
+	 * @param searchDirs the directories the search looked in, in order
+	 * @param dists what the dists have to do with the system
 	 * @return the exception to throw
 	 */
-	static SystemNotFoundException notFound(String name, List<String> tried) {
-		String detail = "(tried: " + String.join(", ", tried)
-				+ "); add its directory to --system-path or RONTOLISP_SOURCE_REGISTRY";
-		return new SystemNotFoundException(LispNames.ASDF_LOAD_SYSTEM + ": system '" + name + "' not found " + detail,
-				detail);
+	public static SystemNotFoundException notFound(String name, @Nullable String requiredBy, List<String> searchDirs,
+			DistClient.Answer dists) {
+		String detail = "(tried: " + String.join(", ", asdPaths(name, searchDirs)) + ")" + dists.outcome()
+				+ "; add its directory to --system-path or RONTOLISP_SOURCE_REGISTRY" + dists.advice();
+		return new SystemNotFoundException("Component " + new LispString(name).print() + " not found"
+				+ (requiredBy == null ? "" : ", required by " + requiredBy) + " " + detail, detail);
 	}
 
 	/**

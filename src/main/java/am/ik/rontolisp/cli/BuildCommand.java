@@ -133,6 +133,7 @@ final class BuildCommand {
 		out.println("  --optimize=LEVEL   As for -o: off, default (the default), size");
 		out.println("  --system-path DIRS Directories searched for NAME.asd (like PATH)");
 		out.println("  --dist DISTS       Dists ql:quickload may download from");
+		out.println("  --fetch-systems    Download from them the systems the search path lacks");
 		out.println("  --feature NAMES    Read-time features to add");
 		out.println("  -h, --help         Show this help message");
 		out.println();

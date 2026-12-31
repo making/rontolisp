@@ -34,6 +34,7 @@ import java.util.zip.ZipInputStream;
 
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.HostGlueEmitter;
+import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.testsupport.CliStack;
 import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.SplitPrograms;
@@ -2265,7 +2266,7 @@ class RontoLispCliTest {
 	}
 
 	@Test
-	void distSpecsReadTheOptionThenTheEnvironment() {
+	void theDistsAndWhatIsFetchedFromThemReadTheOptionThenTheEnvironment() {
 		// Comma-separated (a distinfo URL contains the path separator --system-path
 		// joins on), newline-separated where a repeated --dist accumulated, and
 		// deduplicated while keeping the order the search will follow.
@@ -2275,6 +2276,10 @@ class RontoLispCliTest {
 		assertThat(RontoLispCli.distSpecs("ultralisp\nquicklisp", null)).containsExactly("ultralisp", "quicklisp");
 		assertThat(RontoLispCli.distSpecs(" ultralisp , ", "ultralisp,other")).containsExactly("ultralisp", "other");
 		assertThat(RontoLispCli.distSpecs(null, null)).isEmpty();
+		assertThat(RontoLispCli.missingSystems(false, null)).isEqualTo(DistClient.MissingSystems.SUGGEST);
+		assertThat(RontoLispCli.missingSystems(true, null)).isEqualTo(DistClient.MissingSystems.FETCH);
+		assertThat(RontoLispCli.missingSystems(false, "1")).isEqualTo(DistClient.MissingSystems.FETCH);
+		assertThat(RontoLispCli.missingSystems(false, "0")).isEqualTo(DistClient.MissingSystems.SUGGEST);
 	}
 
 	@Test
