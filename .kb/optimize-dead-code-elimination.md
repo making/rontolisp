@@ -2469,6 +2469,9 @@ source does not say:
   transfer reach further than their operand**: they take the label's values along. Miss it and a
   constant slides under them.
 - A branch a rule writes counts among its frame's before the next rule asks whether the frame has any.
+- **A rule that throws leaves its body as it was, only longer, and nothing tells**: `shorten(module)`
+  takes it for a body the code model does not read. `WasmCallSites` and `WasmFrameParams` shorten one
+  body and catch nothing: there the compile fails.
 - `if A then B else 200` is not `A and B`: only 0 and 1 are truth values.
 - **An `if` a frame ends in is a `br_if` to that end where the condition's negation runs its one arm**
   (`i32.eqz` or an integer comparison in front of it, which answers the other way, or nothing in the first
@@ -2783,6 +2786,9 @@ they move over changes.
 - **X is pushes alone, from the height Q leaves on.** A frame that starts at that height and leaves
   a value (a `block i32` with a call in it) is Q's: moved with X, its call would run in front of
   P's.
+- **A load asked again may stand in front of the last store the walk came past.** Behind a move the
+  loads now ahead are asked once more, and with them the pushes they stand over, which the walk left
+  before Q stored their local: that store is not theirs, and they stay for the next round.
 - In the ends' rounds alone: held at the two places in front of them as well (below),
   hello-mvcfn-spring's Worker is 2.6 to 3.4 KB larger.
 - Left on spring-boot-webmvc's Worker, which had 1,282 such pairs and has 2: 2,520 stores of one

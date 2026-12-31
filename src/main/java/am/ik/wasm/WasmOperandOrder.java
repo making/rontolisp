@@ -141,7 +141,8 @@ public final class WasmOperandOrder {
 
 		/**
 		 * The number in {@code stores}, from 1, of the one a load of the local takes its
-		 * value from here; 0 where that is not known.
+		 * value from where the walk is; 0 where that is not known. A load in front of
+		 * that place may stand in front of the store too.
 		 */
 		private final int[] stored;
 
@@ -210,7 +211,8 @@ public final class WasmOperandOrder {
 			int least = load.before;
 			boolean pushes = true;
 			int i = j - 1;
-			for (Node node = nodes.get(i); node != store; node = nodes.get(--i)) {
+			for (; i >= 0 && nodes.get(i) != store; i--) {
+				Node node = nodes.get(i);
 				pushes &= node.computes();
 				least = Math.min(least, node.least);
 				if (pushes && node.before == least && nodes.get(first).before > least) {
@@ -220,6 +222,10 @@ public final class WasmOperandOrder {
 						|| j - i > MAX_WALK) {
 					return j;
 				}
+			}
+			if (i < 0) {
+				// The load is one looked at again, and the store stands behind it.
+				return j;
 			}
 			int height = store.least;
 			if (nodes.get(first).before > least || least < height && !this.holds) {
