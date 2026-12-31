@@ -93,6 +93,22 @@ interface JavaEmitter {
 		LispVal textOf(Typed value, int pos);
 
 		/**
+		 * The hash code of an argument as {@code Objects.hashCode} takes it: 0 for a
+		 * {@code null}, the value's own for a primitive, a box or a text, the
+		 * {@code hashCode()} of the classes a static type tells where the program holds
+		 * no hash code of any object; {@code null} where the type tells none or the
+		 * program holds one. The value is the argument as its parameter took it: a
+		 * primitive's is its box.
+		 */
+		@Nullable LispVal hashCodeOf(Typed value, int pos);
+
+		/**
+		 * The hash code of an element as {@code Objects.hash} takes it, as
+		 * {@link #hashCodeOf}, the value the argument as written (a primitive's its own).
+		 */
+		@Nullable LispVal hashOf(Typed value, int pos);
+
+		/**
 		 * The arguments a call's variable arity took, by the array made of them: each as
 		 * it is written, before the array's element type boxed it, and {@code null} for
 		 * an array the program made.

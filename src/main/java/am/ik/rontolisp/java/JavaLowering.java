@@ -7055,6 +7055,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
+	/** Notes that the program holds the hash code of any object ({@code %hash}). */
+	private void notesObjectHash() {
+		this.generated.add(OBJECT_HASH);
+		if (!this.classes.objectHashes) {
+			this.classes.objectHashes = true;
+			if (this.toldHashes || this.questions.containsKey("objectHashes")) {
+				this.classes.changed();
+			}
+		}
+	}
+
 	private LispVal objectString(Typed value) {
 		notesObjectString();
 		return list(OBJECT_STRING, value.form());
@@ -7446,27 +7457,193 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispSymbol name = JavaNames.dispatcher(type, method);
 		if (!this.dispatchers.containsKey(name.name())) {
-			List<LispVal> arms = new ArrayList<>();
-			arms.add(cl("cond"));
-			List<JavaClass> armed = new ArrayList<>();
-			List<LispVal> calls = new ArrayList<>();
-			for (Body body : bodies) {
-				LispVal call = list(JavaNames.function(body.method()), RECEIVER);
-				armed.add(body.tested());
-				calls.add(call);
-				arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER), call));
-			}
-			LispVal otherwise = own ? runtimeCall("identity-string", RECEIVER, runtimeCall("structure-name", RECEIVER))
-					: calls.get(calls.size() - 1);
-			if (!own) {
-				arms.remove(arms.size() - 1);
-			}
-			arms.add(list(T, otherwise));
-			this.dispatchers.put(name.name(),
-					list(cl("defun"), name, list(RECEIVER), searchesClasses() && calls.size() >= DISPATCH_SEARCH
-							? structureDispatch(clauses(armed), calls, otherwise) : list(arms)));
+			this.dispatchers.put(name.name(), dispatchDefun(name, bodies,
+					own ? runtimeCall("identity-string", RECEIVER, runtimeCall("structure-name", RECEIVER)) : null));
 		}
 		return list(name, object);
+	}
+
+	/**
+	 * The function choosing a body by the receiver's class, deepest first: each arm calls
+	 * its body, and the last answers {@code own} where some class under the type runs
+	 * none, else the last body.
+	 * @param own what the last arm answers where a class runs no body, or {@code null}
+	 * where every one does
+	 */
+	private LispVal dispatchDefun(LispSymbol name, List<Body> bodies, @Nullable LispVal own) {
+		List<LispVal> arms = new ArrayList<>();
+		arms.add(cl("cond"));
+		List<JavaClass> armed = new ArrayList<>();
+		List<LispVal> calls = new ArrayList<>();
+		for (Body body : bodies) {
+			LispVal call = list(JavaNames.function(body.method()), RECEIVER);
+			armed.add(body.tested());
+			calls.add(call);
+			arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER), call));
+		}
+		LispVal otherwise = own != null ? own : calls.get(calls.size() - 1);
+		if (own == null) {
+			arms.remove(arms.size() - 1);
+		}
+		arms.add(list(T, otherwise));
+		return list(cl("defun"), name, list(RECEIVER), searchesClasses() && calls.size() >= DISPATCH_SEARCH
+				? structureDispatch(clauses(armed), calls, otherwise) : list(arms));
+	}
+
+	/**
+	 * A call of {@code hashCode()} on an object of a type that tells its classes
+	 * ({@link #told}): as {@link #toldCall}, a null raises {@code NullPointerException}.
+	 */
+	private LispVal toldHash(JavaClass type, LispVal object) {
+		Method method = ofObject("hashCode()");
+		if (bodies(type, method).isEmpty() && !runsObjectsOwn(type, method)) {
+			// no object of the type: only a null, whose hashCode() raises
+			dispatches(type, method, false);
+			return JavaForms.isSimple(object) ? runtimeCall("npe")
+					: JavaForms.progn(List.of(object, runtimeCall("npe")));
+		}
+		LispSymbol held = JavaForms.isSimple(object) ? null : temporary();
+		LispVal value = held == null ? object : held;
+		LispVal answer = call("if", value, toldHashOf(type, value), runtimeCall("npe"));
+		return held == null ? answer : JavaForms.let(held, object, List.of(answer));
+	}
+
+	/**
+	 * The hash code of an object of a type that tells its classes ({@link #told}), no
+	 * {@code null}: the one {@code hashCode()} body under the type, or the function
+	 * choosing by the class whose last arm is {@code Object}'s own
+	 * ({@link #java-identity-hash}). Evaluates {@code value} once.
+	 */
+	private LispVal toldHashOf(JavaClass type, LispVal value) {
+		Method method = ofObject("hashCode()");
+		List<Body> bodies = bodies(type, method);
+		dispatches(type, method, false);
+		for (Body body : bodies) {
+			called(body.method());
+		}
+		boolean own = runsObjectsOwn(type, method);
+		if (bodies.isEmpty()) {
+			// no object of the type at all: the test for null raises
+			return own ? runtimeCall("identity-hash", value) : JavaForms.progn(List.of(value, runtimeCall("npe")));
+		}
+		if (bodies.size() == 1 && !own) {
+			return list(JavaNames.function(bodies.get(0).method()), value);
+		}
+		LispSymbol name = JavaNames.dispatcher(type, method);
+		if (!this.dispatchers.containsKey(name.name())) {
+			this.dispatchers.put(name.name(),
+					dispatchDefun(name, bodies, own ? runtimeCall("identity-hash", RECEIVER) : null));
+		}
+		return list(name, value);
+	}
+
+	@Override
+	public @Nullable LispVal hashCodeOf(Typed value, int pos) {
+		if (holdsObjectHashes()) {
+			return null;
+		}
+		JavaType type = value.type();
+		LispVal form = value.form();
+		if (type == JavaType.Null.NULL) {
+			return integer(0);
+		}
+		if (type instanceof Primitive primitive) {
+			// the argument as its parameter took it: a primitive's box
+			if (primitive == Primitive.BOOLEAN) {
+				return call("if", call("eq", form, T), integer(1231), integer(1237));
+			}
+			if (primitive == Primitive.CHAR) {
+				return call("char-code", form);
+			}
+			if (primitive == Primitive.DOUBLE) {
+				return runtimeCall("double-hash", form);
+			}
+			LispVal number = JavaForms.boxTag(primitive) != null ? call("car", form) : form;
+			return primitive == Primitive.LONG ? runtimeCall("long-hash", number)
+					: primitive == Primitive.FLOAT ? runtimeCall("float-bits", number) : number;
+		}
+		return hashOfValue(value);
+	}
+
+	@Override
+	public @Nullable LispVal hashOf(Typed value, int pos) {
+		if (holdsObjectHashes()) {
+			return null;
+		}
+		if (value.type() instanceof Primitive primitive) {
+			LispVal form = value.form();
+			return switch (primitive) {
+				case BOOLEAN -> call("if", form, integer(1231), integer(1237));
+				case CHAR -> form;
+				case LONG -> runtimeCall("long-hash", form);
+				case FLOAT -> runtimeCall("float-bits", form);
+				case DOUBLE -> runtimeCall("double-hash", form);
+				default -> form;
+			};
+		}
+		return hashOfValue(value);
+	}
+
+	/**
+	 * A value's hash code as {@code Objects.hashCode} and {@code Objects.hash} take it: 0
+	 * for a null, a box's or a text's own, the {@code hashCode()} of the classes a static
+	 * type tells; {@code null} where the type tells none.
+	 */
+	private @Nullable LispVal hashOfValue(Typed value) {
+		JavaType type = value.type();
+		LispVal form = value.form();
+		if (form == NIL) {
+			// a null of any reference type, cast from the literal
+			return integer(0);
+		}
+		Primitive boxed = JavaIntrinsics.unboxed(type);
+		if (boxed != null) {
+			if (isPresent(form)) {
+				return boxedHash(boxed, form);
+			}
+			return nullGuarded(form, object -> boxedHash(boxed, object));
+		}
+		if (type.equals(this.stringType)) {
+			if (value.constant() instanceof String text) {
+				return integer(text.hashCode());
+			}
+			if (isPresent(form)) {
+				return runtimeCall("string-hash", form);
+			}
+			return nullGuarded(form, object -> runtimeCall("string-hash", object));
+		}
+		JavaClass told = told(type);
+		if (told == null) {
+			return null;
+		}
+		if (isPresent(form)) {
+			return toldHashOf(told, form);
+		}
+		return nullGuarded(form, object -> toldHashOf(told, object));
+	}
+
+	/**
+	 * {@code hash} of {@code object}, or 0 where it is a null: the object taken once in a
+	 * temporary where its form is no variable or literal.
+	 */
+	private LispVal nullGuarded(LispVal form, Function<LispVal, LispVal> hash) {
+		LispSymbol held = JavaForms.isSimple(form) ? null : temporary();
+		LispVal object = held == null ? form : held;
+		LispVal guarded = call("if", call("null", object), integer(0), hash.apply(object));
+		return held == null ? guarded : JavaForms.let(held, form, List.of(guarded));
+	}
+
+	/** The hash code of a box's value, no null. */
+	private static LispVal boxedHash(Primitive primitive, LispVal object) {
+		return switch (primitive) {
+			case BOOLEAN -> call("if", call("eq", object, T), integer(1231), integer(1237));
+			case CHAR -> call("char-code", object);
+			case LONG -> runtimeCall("long-hash", call("car", object));
+			case FLOAT -> runtimeCall("float-bits", call("car", object));
+			case DOUBLE -> runtimeCall("double-hash", object);
+			case BYTE, SHORT -> call("car", object);
+			default -> object;
+		};
 	}
 
 	/** Whether a class made under a type runs {@code Object}'s own of a method. */
@@ -7556,10 +7733,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * Whether the program holds the hash code of any object ({@code %hash}): asked of a
+	 * body lowered for a program that holds none now.
+	 */
+	private boolean holdsObjectHashes() {
+		boolean held = asked("objectHashes", () -> this.classes.session || this.classes.objectHashes);
+		this.toldHashes |= !held;
+		return held;
+	}
+
+	/**
 	 * Whether a body of this pass was lowered for a program that holds the text of any
 	 * object nowhere: lowered again once something does.
 	 */
 	private boolean toldStrings;
+
+	/**
+	 * Whether a body of this pass was lowered for a program that holds no hash code of
+	 * any object: lowered again once something does.
+	 */
+	private boolean toldHashes;
 
 	@Override
 	public LispVal formatFunction() {
@@ -8829,16 +9022,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.generated.add(OBJECT_EQUALS);
 				return list(OBJECT_EQUALS, receiver.form(), call.argument(0));
 			default:
+				JavaClass hashed = told(receiver.type());
+				if (hashed != null && !holdsObjectHashes()) {
+					return toldHash(hashed, receiver.form());
+				}
 				if (plain) {
 					return runtimeCall("hash-code", receiver.form());
 				}
-				this.generated.add(OBJECT_HASH);
-				if (!this.classes.objectHashes) {
-					this.classes.objectHashes = true;
-					if (this.questions.containsKey("objectHashes")) {
-						this.classes.changed();
-					}
-				}
+				notesObjectHash();
 				return list(OBJECT_HASH, receiver.form());
 		}
 	}
@@ -27003,6 +27194,20 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!this.classes.mocks.wrote(this.unit.source().file()) && asking(method) instanceof Method asking) {
 			method = asking;
 			resolved = new Resolved(asking, resolved.arguments(), resolved.returnType(), resolved.thrown());
+		}
+		if (method.emitter == null && mark == null && method.isStatic) {
+			// Objects.hashCode and Objects.hash by the static types of their arguments,
+			// or the library's body where an argument tells none or %hash is held
+			JavaIntrinsics.LibraryEmitter hash = JavaIntrinsics
+				.objectHash(method.owner.name + "." + method.signature());
+			LispVal told = hash == null ? null
+					: hash.emit(this, new Invocation(null, resolved.arguments(), discard, pos));
+			if (told != null) {
+				uses(method.owner);
+				LispVal placed = located(told, pos);
+				LispVal answer = through == null ? placed : call("progn", through, placed);
+				return answered(resolved, answer);
+			}
 		}
 		if (method.emitter != null) {
 			if (VISIBLE.contains(method.owner.name)) {

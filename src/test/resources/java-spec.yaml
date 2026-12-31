@@ -51963,6 +51963,218 @@ standalone:
       refused 2
       somealsolostnulllosts0nullnull2l3refused
       0 null 1099511627776 2.5 c truefalsenull 1.53
+  # A program that asks for hash codes of objects whose static types tell their classes
+  # holds neither %hash nor the run time's hash code of every value: a record's own (a
+  # record holding records), a value through an interface of two records or one no class
+  # with a hashCode() implements, a class that declares one, inherits one or overrides
+  # one, an enum's identity, and what Objects.hashCode and Objects.hash take by the
+  # static types of their arguments -- 0 for a null, whose hashCode() raises.
+  - name: the-hash-code-of-an-object-whose-type-tells-its-class
+    file: OwnHashes.java
+    source: |
+      import java.util.Objects;
+
+      public class OwnHashes {
+          record Point(int x, String name) {
+          }
+
+          record Segment(Point from, Point to, String tag) {
+          }
+
+          interface Shape {
+          }
+
+          record Dot(int x) implements Shape {
+          }
+
+          record Line(Dot from, Dot to) implements Shape {
+          }
+
+          interface Other {
+          }
+
+          static class NoHash implements Other {
+          }
+
+          static class Base {
+              final int n;
+
+              Base(int n) {
+                  this.n = n;
+              }
+
+              @Override
+              public int hashCode() {
+                  return n * 7 + 1;
+              }
+          }
+
+          static class Sub extends Base {
+              Sub(int n) {
+                  super(n);
+              }
+          }
+
+          static class Over extends Base {
+              Over(int n) {
+                  super(n);
+              }
+
+              @Override
+              public int hashCode() {
+                  return super.hashCode() * 3 + 2;
+              }
+          }
+
+          enum Color {
+              RED, BLUE
+          }
+
+          static int shapeCode(Shape shape) {
+              return shape.hashCode();
+          }
+
+          static int otherCode(Other other) {
+              return other.hashCode();
+          }
+
+          static String refusedPoint(Point p) {
+              try {
+                  return "" + p.hashCode();
+              } catch (NullPointerException e) {
+                  return "npe";
+              }
+          }
+
+          static String refusedShape(Shape s) {
+              try {
+                  return "" + s.hashCode();
+              } catch (NullPointerException e) {
+                  return "npe";
+              }
+          }
+
+          static String refusedOther(Other o) {
+              try {
+                  return "" + o.hashCode();
+              } catch (NullPointerException e) {
+                  return "npe";
+              }
+          }
+
+          static String refusedEnum(Color c) {
+              try {
+                  return "" + c.hashCode();
+              } catch (NullPointerException e) {
+                  return "npe";
+              }
+          }
+
+          public static void main(String[] args) {
+              Point p = new Point(7, "hi"), empty = new Point(0, null);
+              Segment s = new Segment(p, empty, "tag");
+              System.out.println(p.hashCode() + " " + empty.hashCode() + " " + s.hashCode() + " " + Objects.hashCode(p) + " " + Objects.hashCode(null));
+              Dot dot = new Dot(3);
+              Line line = new Line(dot, null);
+              Shape shape = line;
+              System.out.println(dot.hashCode() + " " + line.hashCode() + " " + shape.hashCode() + " " + shapeCode(dot) + " " + shapeCode(line) + " " + Objects.hashCode(shape));
+              System.out.println(refusedPoint(null) + " " + refusedShape(null) + " " + Objects.hashCode((Point) null) + " " + Objects.hashCode((Shape) null));
+              Base base = new Base(5);
+              Sub sub = new Sub(6);
+              Over over = new Over(8);
+              System.out.println(base.hashCode() + " " + sub.hashCode() + " " + over.hashCode() + " " + Objects.hashCode(sub) + " " + Objects.hashCode(over));
+              NoHash noHash = new NoHash();
+              Other other = noHash;
+              System.out.println((noHash.hashCode() == noHash.hashCode()) + " " + (other.hashCode() == other.hashCode()) + " "
+                      + (otherCode(noHash) == otherCode(other)) + " " + refusedOther(null));
+              System.out.println((Color.RED.hashCode() == Color.RED.hashCode()) + " " + (Color.BLUE.hashCode() == Color.BLUE.hashCode()) + " "
+                      + refusedEnum(null) + " " + (Objects.hashCode(Color.RED) == Color.RED.hashCode()) + " "
+                      + (Objects.hashCode(Color.BLUE) == Color.BLUE.hashCode()) + " " + Objects.hashCode((Color) null));
+              int x = -7;
+              String text = "hello";
+              Integer boxed = 5;
+              Integer noBox = null;
+              Long wide = 1L << 40;
+              Double real = 2.5;
+              Float half = 1.5f;
+              Character letter = 'c';
+              Boolean yes = true, no = false;
+              Byte tiny = (byte) -3;
+              Short small = (short) 300;
+              System.out.println(Objects.hash() + " " + Objects.hash(x, text) + " " + Objects.hash(1, (String) null) + " "
+                      + Objects.hash(0L, 1.5, 2.5f, true, false, 'c', "s", 7, (Integer) null, 3L) + " "
+                      + Objects.hash(x, 2147483647, 31, 31, 31, 31, 31, 31, 31) + " "
+                      + Objects.hash(new Point(2, "a"), (String) null) + " " + Objects.hash((Point) null, (Dot) null));
+              System.out.println(Objects.hashCode(boxed) + " " + Objects.hashCode(noBox) + " " + Objects.hashCode(wide) + " "
+                      + Objects.hashCode(real) + " " + Objects.hashCode(half) + " " + Objects.hashCode(letter) + " "
+                      + Objects.hashCode(yes) + " " + Objects.hashCode(no) + " " + Objects.hashCode(tiny) + " "
+                      + Objects.hashCode(small) + " " + Objects.hashCode(text) + " " + Objects.hashCode(x) + " "
+                      + Objects.hashCode(wide) + " " + Objects.hashCode(3L));
+              System.out.println(Objects.hash(boxed, noBox, wide, real, half, letter, yes, no, tiny, small, text, x, 3L, (String) null));
+              System.out.println(Objects.hash(Objects.hashCode(p), Objects.hashCode(dot)));
+          }
+      }
+    stdout: |
+      3546 0 3522292 3546 0
+      3 93 93 3 93 93
+      npe npe 0 0
+      36 43 173 43 173
+      true true true npe
+      true true npe true true 0
+      1 99163066 992 1549127797 -1659630664 5890 961
+      5 0 256 1074003968 1069547520 99 1231 1237 -3 300 99162322 -7 256 3
+      1257767288
+      110890
+  # Hash codes by the run time, in a program that holds %hash or calls the hash code of
+  # an array, a lambda, a StringBuilder or an Object: an array and a lambda by identity,
+  # a box or a text by its value, Objects.hash as Arrays.hashCode of the arguments.
+  - name: the-hash-code-of-an-array-a-lambda-and-an-object
+    file: ArrayHashes.java
+    source: |
+      import java.util.Objects;
+
+      public class ArrayHashes {
+          record Point(int x, String name) {
+          }
+
+          interface Fn {
+              int get();
+          }
+
+          static int objectCode(Object o) {
+              return o.hashCode();
+          }
+
+          public static void main(String[] args) {
+              int[] a = {1, 2}, b = {1, 2};
+              String[] names = {"x", "y"};
+              Point p = new Point(7, "hi");
+              System.out.println((a.hashCode() == a.hashCode()) + " " + (a.hashCode() == Objects.hashCode(a)) + " "
+                      + (names.hashCode() == names.hashCode()) + " " + (names.hashCode() == Objects.hashCode(names)) + " "
+                      + ((Object) p).hashCode() + " " + (Objects.hashCode(p) == ((Object) p).hashCode()) + " "
+                      + (objectCode(p) == p.hashCode()));
+              int[] none = null;
+              try {
+                  System.out.println(none.hashCode());
+              } catch (NullPointerException e) {
+                  System.out.println("npe");
+              }
+              System.out.println(Objects.hashCode(none) + " "
+                      + (Objects.hash((Object) null, (Object) a, p) == 31 * (961 + a.hashCode()) + p.hashCode()));
+              Fn fn = () -> 7;
+              StringBuilder sb = new StringBuilder("x");
+              System.out.println((fn.hashCode() == fn.hashCode()) + " " + (fn.hashCode() == Objects.hashCode(fn)) + " "
+                      + (objectCode(fn) == fn.hashCode()) + " " + (sb.hashCode() == sb.hashCode()) + " "
+                      + (sb.hashCode() == Objects.hashCode(sb)) + " " + (objectCode(sb) == sb.hashCode()) + " "
+                      + (Objects.hashCode("abc") == "abc".hashCode()) + " " + Objects.hashCode(null) + " "
+                      + Objects.hashCode((Object) null));
+          }
+      }
+    stdout: |
+      true true true true 3546 true true
+      npe
+      0 true
+      true true true true true true true 0 0
   # A format whose control is known where it is called is the text of each of its pieces,
   # in a program that holds no walk of a control: a %t is read from the fields the type of
   # its argument tells, a stream or a writer held in a variable is handed the text, and a

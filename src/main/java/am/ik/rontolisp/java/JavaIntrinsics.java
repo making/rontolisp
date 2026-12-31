@@ -261,6 +261,56 @@ final class JavaIntrinsics {
 		return FORMAT_CONTROLS.get(member);
 	}
 
+	/**
+	 * A library member's lowering that may keep its own body: {@code null} for the body.
+	 */
+	@FunctionalInterface
+	interface LibraryEmitter {
+
+		@Nullable LispVal emit(JavaEmitter.Context lowering, JavaEmitter.Invocation call);
+
+	}
+
+	/**
+	 * {@code Objects.hashCode} and {@code Objects.hash} by the static types of their
+	 * arguments, or {@code null} for a member that is neither: the library's own body
+	 * where an argument's type tells none or the program holds the hash code of any
+	 * object.
+	 */
+	static @Nullable LibraryEmitter objectHash(String member) {
+		if (member.equals("java.util.Objects.hashCode(Object)")) {
+			return (lowering, call) -> lowering.hashCodeOf(call.arguments().get(0), call.pos());
+		}
+		if (member.equals("java.util.Objects.hash(Object[])")) {
+			return (lowering, call) -> {
+				List<Typed> given = lowering.spread(call.arguments().get(0));
+				if (given == null) {
+					return null;
+				}
+				LispVal accumulated = integer(1);
+				Integer constant = 1;
+				for (Typed element : given) {
+					LispVal hash = lowering.hashOf(element, call.pos());
+					if (hash == null) {
+						return null;
+					}
+					if (constant != null && hash instanceof LispInteger value) {
+						// the same wrapping of an int as the loop's 31 * hash + element
+						constant = 31 * constant + (int) value.value();
+						accumulated = integer(constant);
+					}
+					else {
+						accumulated = JavaForms.wrap(Primitive.INT,
+								call("+", JavaForms.wrap(Primitive.INT, call("*", integer(31), accumulated)), hash));
+						constant = null;
+					}
+				}
+				return accumulated;
+			};
+		}
+		return null;
+	}
+
 	private static final String STREAM = "java.util.stream.Stream";
 
 	private static final String INT_STREAM = "java.util.stream.IntStream";

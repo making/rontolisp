@@ -7192,10 +7192,24 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   `(or x "null")` 3,120 / 1,477. What a constructor is given and a field holds would be the next step.
 - **`equals` and `hashCode` through such a type** (raw / gzip -9 at `size`): `%java-equals` is small --
   `Objects.equals` of two records 3,871 / 2,268 B, `a.equals(b)` 3,797 / 2,229 --, and a record's
-  component of a record's type calls its body. The hash code is not: `hashCode()` of an interface's
-  value 12,007 / 6,096, `Objects.hashCode(p)` 11,667 / 5,918 and `Objects.hash(x, s)` 11,347 / 5,825
-  hold `%java-hash-code`, 7.5 KB more than a record's own (4,184 / 2,427), in a program with no hash
-  map; one with a map holds `%hash` for its keys.
+  component of a record's type calls its body. The hash code of a value whose static type tells its
+  classes (`toldHash`/`toldHashOf`) is the one `hashCode()` body under the type, or the dispatcher
+  whose last arm is `%java-identity-hash`; a null raises `NullPointerException` (no object under the
+  type at all raises too, and is 0 for `Objects.hashCode`/`Objects.hash`). Only where the program
+  holds no `%hash` anywhere (`holdsObjectHashes`; `notesObjectHash` re-lowers past bodies, as
+  `toldStrings`). `Objects.hashCode` and `Objects.hash` are by their arguments' static types
+  (`JavaIntrinsics.objectHash`, `JavaEmitter.Context.spread`/`hashOf`): 0 for a null, the value's
+  own for a primitive, a box or a text, the body of a told type, the loop's `31 * h + e` unrolled
+  with int wraps; the library's own bodies where an argument tells nothing or `%hash` is held. One
+  hash code printed: `hashCode()` through an interface of two records 10,796 / 5,512 -> 3,114 /
+  1,931; `Objects.hashCode(p)` 10,681 / 5,451 -> 2,955 / 1,847; `Objects.hash(x, s)` 11,056 / 5,637
+  -> 2,937 / 1,690; a record holding records 3,158 / 1,923 and a record's own 2,929 / 1,823
+  unchanged. `%java-hash-code` is 7.5 KB and `%java-identity-hash`'s table almost as much: an enum's
+  identity hash 9,263 / 4,773 -> 9,176 / 4,699 and an array's 8,141 / 4,186 are not small, and a
+  program hashing an array, a lambda, a `StringBuilder` or an `Object` keeps the run time's hash of
+  every value (`%java-hash-code`, or `%hash`, whose last arm is it; a map holds `%hash` for its
+  keys). The numbers are the public specifications' (the boxes', `Objects.hashCode`'s,
+  `Arrays.hashCode`'s `31 * h + e`); identity hashes are compared with themselves, never printed.
 
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
 
