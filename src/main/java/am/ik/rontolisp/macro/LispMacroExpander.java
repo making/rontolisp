@@ -65240,11 +65240,10 @@ public final class LispMacroExpander {
 		if (!channel) {
 			return program;
 		}
-		// A name a symbol-macrolet or a with-accessors binds stands for a form that
-		// may answer several values, which the walks below have to see.
+		// A name a with-accessors binds stands for a form that may answer several values,
+		// which the walks below have to see.
 		program = SymbolCensus.of(program)
-			.rewrite(program, LispMacroExpander::substituteSymbolMacrolets, LispNames.SYMBOL_MACROLET,
-					LispNames.WITH_ACCESSORS);
+			.rewrite(program, form -> CallSiteWalk.walk(form, ACCESSOR_VARIABLES), LispNames.WITH_ACCESSORS);
 		// A return, return-from or throw leaves with its value however deep it sits.
 		program = SymbolCensus.of(program)
 			.rewrite(program, form -> settleExits(form, restartMode), LispNames.RETURN, LispNames.RETURN_FROM,
@@ -65665,26 +65664,85 @@ public final class LispMacroExpander {
 			LispNames.QUIET_MULTIPLE_VALUE_LIST_INTERNAL);
 
 	/**
-	 * Every {@code symbol-macrolet} and {@code with-accessors} of a form replaced by its
-	 * expansion, which the backends would have made of it. Quoted data and macro
-	 * definitions are left alone, as is a list that only starts with one of the names.
+	 * Every {@code symbol-macrolet} of a form replaced by its expansion
+	 * ({@link #expandSymbolMacrolet}). A scan of what a form assigns goes by the name in
+	 * the place ({@link AssignedVariables} and every one like it), and a symbol macro is
+	 * another name of the variable, so such a scan reads what this leaves. Quoted data
+	 * and macro definitions are left alone, as is a list that only starts with the name.
+	 * @param form a form, resolved and with every user macro expanded
+	 * @return the form, itself when it holds none
 	 */
-	private static LispVal substituteSymbolMacrolets(LispVal form) {
-		return CallSiteWalk.walk(form, SYMBOL_MACROLET_SUBSTITUTION);
+	public static LispVal substituteSymbolMacrolets(LispVal form) {
+		return CallSiteWalk.walk(form, SYMBOL_MACROLETS);
 	}
 
-	private static final CallSiteWalk.Rewriter SYMBOL_MACROLET_SUBSTITUTION = new CallSiteWalk.Rewriter() {
+	/**
+	 * A program with every {@code symbol-macrolet} of it replaced
+	 * ({@link #substituteSymbolMacrolets}); the forms in the body of one at top level are
+	 * top-level forms too (CLHS 3.2.3.1). {@code UserMacroExpander} has left none in what
+	 * the compile path hands a backend; this keeps direct compiler invocations
+	 * equivalent.
+	 * @param program the resolved top-level forms
+	 * @return the forms, the program itself when it holds none
+	 */
+	public static List<LispVal> withoutSymbolMacrolets(List<LispVal> program) {
+		if (!SymbolCensus.of(program).holds(LispNames.SYMBOL_MACROLET)) {
+			return program;
+		}
+		List<LispVal> out = new java.util.ArrayList<>();
+		addWithoutSymbolMacrolets(program, out);
+		return out;
+	}
+
+	private static void addWithoutSymbolMacrolets(List<LispVal> program, List<LispVal> out) {
+		for (LispVal form : flattenTopLevel(program)) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()
+					&& LispNames.SYMBOL_MACROLET.equals(head.name())) {
+				try {
+					addWithoutSymbolMacrolets(List.of(splicedPart(cons, expandTopLevelSymbolMacrolet(cons))), out);
+				}
+				catch (IllegalArgumentException ex) {
+					throw SourceProvenance.noteFailure(cons, ex);
+				}
+			}
+			else {
+				out.add(substituteSymbolMacrolets(form));
+			}
+		}
+	}
+
+	private static final CallSiteWalk.Rewriter SYMBOL_MACROLETS = new Substitution(LispNames.SYMBOL_MACROLET, 2,
+			LispMacroExpander::expandSymbolMacrolet);
+
+	private static final CallSiteWalk.Rewriter ACCESSOR_VARIABLES = new Substitution(LispNames.WITH_ACCESSORS, 3,
+			LispMacroExpander::expandWithAccessors);
+
+	/**
+	 * Replaces the forms of an operator that binds names to forms, each ahead of those in
+	 * it. A malformed one, or one without a body, stays for what compiles it.
+	 *
+	 * @param operator the operator, whose bindings are the first argument
+	 * @param body the place of the first form of its body
+	 * @param expansion what such a form is with the names replaced
+	 */
+	private record Substitution(String operator, int body,
+			java.util.function.Function<LispCons, LispVal> expansion) implements CallSiteWalk.Rewriter {
 
 		@Override
 		public @Nullable LispVal call(LispCons form, LispSymbol head) {
-			boolean symbols = LispNames.SYMBOL_MACROLET.equals(head.name());
-			if (!symbols && !LispNames.WITH_ACCESSORS.equals(head.name())) {
+			if (!this.operator.equals(head.name())) {
 				return null;
 			}
 			List<LispVal> parts = form.toList();
-			return parts.size() > (symbols ? 2 : 3) && bindsPairs(parts.get(1)) ? substituteSymbolMacrolets(
-					SourceProvenance.inherit(form, symbols ? expandSymbolMacrolet(form) : expandWithAccessors(form)))
-					: null;
+			if (parts.size() <= this.body || !bindsPairs(parts.get(1))) {
+				return null;
+			}
+			try {
+				return CallSiteWalk.walk(SourceProvenance.inherit(form, this.expansion.apply(form)), this);
+			}
+			catch (IllegalArgumentException ex) {
+				throw SourceProvenance.noteFailure(form, ex);
+			}
 		}
 
 		@Override
@@ -65779,41 +65837,6 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> flattenTopLevel(List<LispVal> program) {
 		return flattenTopLevel(program, null);
-	}
-
-	/**
-	 * {@link #flattenTopLevel(List)} for what a backend compiles, past the macro pass: a
-	 * top-level {@code symbol-macrolet} can substitute there, and the forms of its body
-	 * are top-level forms too (CLHS 3.2.3.1). {@code UserMacroExpander} has done the same
-	 * to a program with macros, whose expansion has to see them.
-	 * @param program the top-level forms
-	 * @return the flattened top-level forms
-	 */
-	public static List<LispVal> flattenCompiledTopLevel(List<LispVal> program) {
-		List<LispVal> flat = flattenTopLevel(program);
-		if (flat.stream().noneMatch(LispMacroExpander::isSymbolMacroletForm)) {
-			return flat;
-		}
-		List<LispVal> out = new java.util.ArrayList<>();
-		for (LispVal form : flat) {
-			if (form instanceof LispCons cons && isSymbolMacroletForm(cons)) {
-				try {
-					out.addAll(flattenCompiledTopLevel(List.of(splicedPart(cons, expandTopLevelSymbolMacrolet(cons)))));
-				}
-				catch (IllegalArgumentException ex) {
-					throw SourceProvenance.noteFailure(cons, ex);
-				}
-			}
-			else {
-				out.add(form);
-			}
-		}
-		return out;
-	}
-
-	private static boolean isSymbolMacroletForm(LispVal form) {
-		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()
-				&& LispNames.SYMBOL_MACROLET.equals(clOperatorSpelling(head));
 	}
 
 	/**

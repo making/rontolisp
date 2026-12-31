@@ -23,6 +23,7 @@ import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispFloatArray;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -578,12 +579,16 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		// Resolve packages first, like the other backends, so qualified names
 		// (rontolisp:wasm-export) and in-package directives are canonical.
 		program = new PackageResolver().resolveProgram(program);
+		// A store through a symbol macro is one of the variable it stands for, like the
+		// other backends. The census it takes is this backend's only one.
+		program = LispMacroExpander.withoutSymbolMacrolets(program);
+		SymbolCensus.forget();
 		// This backend has no run-time table of package-local nicknames to build (no
 		// cons), and nothing to ask one.
 		program = LispMacroExpander.dropLocalNicknameEvents(program);
 		// Splice top-level (progn ...)/(eval-when ...) so nested defuns are collected,
 		// like the other backends.
-		program = LispMacroExpander.flattenCompiledTopLevel(program);
+		program = LispMacroExpander.flattenTopLevel(program);
 
 		// The async/await surface never: this backend has no futures, no suspension
 		// and no boxed values to represent them, so each name gets the clear error.

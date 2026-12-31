@@ -1997,6 +1997,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
+		// A store through a symbol macro is one of the variable it stands for: every pass
+		// from here on that asks what a form assigns reads it so.
+		program = LispMacroExpander.withoutSymbolMacrolets(program);
 		// A program whose symbols print by the current package alone has the answers as
 		// functions the raw prin1 asks (compiler/PackagePrinter); the classes of a linked
 		// compile print alike.
@@ -2044,7 +2047,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// Splice top-level (progn ...)/(eval-when ...) so Pass 1 collects the defuns
 		// nested in them (the CLI already flattens via UserMacroExpander; this keeps
 		// direct compiler invocations equivalent).
-		program = LispMacroExpander.flattenCompiledTopLevel(program);
+		program = LispMacroExpander.flattenTopLevel(program);
 		if (this.optimize.eliminatesDeadCode()) {
 			// A typecase clause whose type no call site's argument can have is dead code
 			// the class shaker cannot see, because its reachability is by NAME

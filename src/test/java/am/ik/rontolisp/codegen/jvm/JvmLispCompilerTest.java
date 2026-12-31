@@ -2566,13 +2566,22 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun("(let ((n 10)) (symbol-macrolet ((big (* n n))) (print (funcall (lambda () big)))))"))
 			.isEqualTo("100");
 		// The same shape inside a defun. The lambda body spells only the macro name, so
-		// the capture of n is visible only THROUGH the substitution: the capture walk
-		// expands it (FreeVarAnalyzer.collectCapturedVars), or the binding is left with
-		// no cell for the closure to load.
+		// the capture of n is visible only THROUGH the substitution.
 		assertThat(compileAndRun("""
 				(defun sm-square () (let ((n 10)) (symbol-macrolet ((big (* n n))) (funcall (lambda () big)))))
 				(print (sm-square))
 				""")).isEqualTo("100");
+		// A store through one is a store of the variable: the only one of a global, which
+		// boundp has to ask for, and one behind the read of a place's index.
+		assertThat(compileAndRun("""
+				(defun sm-store () (symbol-macrolet ((y *sm-global*)) (setq y 1)))
+				(print (boundp '*sm-global*))
+				(sm-store)
+				(print (boundp '*sm-global*))
+				(defun sm-place ()
+				  (let ((x 1) (a (vector 0 0 0))) (setf (aref a x) (symbol-macrolet ((y x)) (setq y 2) 9)) (list x a)))
+				(print (sm-place))
+				""")).isEqualTo("NIL\nT\n(2 #(0 9 0))");
 	}
 
 	@Test

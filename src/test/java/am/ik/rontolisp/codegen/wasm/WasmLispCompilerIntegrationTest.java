@@ -10076,7 +10076,9 @@ class WasmLispCompilerIntegrationTest {
 		// Substitution, let-shadowing, nesting, setq write-through, a lambda-body
 		// reference at top level and the same inside a defun (the capture of n is
 		// visible only THROUGH the substitution -- an unboxed local has no cell for the
-		// closure to load), and the dbi shape (setf through a slot-value expansion).
+		// closure to load), and the dbi shape (setf through a slot-value expansion). What
+		// is stored through one decides how the variable is held: a string in a local
+		// that began a fixnum, a loop's own variable, an array of another element type.
 		assertThat(compileAndRun("""
 				(symbol-macrolet ((x 42)) (print (list (let ((x 1)) x) x)))
 				(symbol-macrolet ((x 1)) (symbol-macrolet ((x 2)) (print x)))
@@ -10089,7 +10091,18 @@ class WasmLispCompilerIntegrationTest {
 				(symbol-macrolet ((auto-commit (slot-value *c* 'auto-commit)))
 				  (setf auto-commit 'on)
 				  (print auto-commit))
-				""")).isEqualTo("(1 42)\n2\n(99 2)\n100\n100\nON");
+				(defun sm-kind ()
+				  (let ((x 5)) (symbol-macrolet ((y x)) (setq y "s")) (typecase x (string :string) (otherwise :other))))
+				(print (sm-kind))
+				(defun sm-loop ()
+				  (let ((seen nil)) (dotimes (i 6) (push i seen) (symbol-macrolet ((y i)) (incf y))) seen))
+				(print (sm-loop))
+				(defun sm-array ()
+				  (let ((a (make-array 2 :element-type 'double-float :initial-element 1d0)))
+				    (symbol-macrolet ((b a)) (setq b (vector :x :y)))
+				    (aref a 1)))
+				(print (sm-array))
+				""")).isEqualTo("(1 42)\n2\n(99 2)\n100\n100\nON\n:STRING\n(4 2 0)\n:Y");
 	}
 
 	@Test

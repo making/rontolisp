@@ -43,8 +43,19 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   substitutes in `UserMacroExpander`'s walk, so a definition in the body is a top-level definition and a
   macro in a later form reaches it; the interpreter runs the expansion through `evalAtTopLevel`
   ([declarations-type-checks.md](declarations-type-checks.md), "An eval-when's position").
-- Wiring: evaluator case, `Jvm/WasmExprCompiler.compileCons`, `FreeVarAnalyzer`,
-  `rewriteLocalCalls`, `expandBuiltinMacro`.
+- **No pass behind the macro walk sees a `symbol-macrolet`** (2027-01-01): `UserMacroExpander.emitted`
+  leaves none (`LispMacroExpander.substituteSymbolMacrolets`), and `withoutSymbolMacrolets` is the first
+  thing a backend does with a resolved program. Every scan of what a form assigns goes by the name in
+  the place (`AssignedVariables`, `GlobalVarCollector`, `CompileTimeBoundp`, `TerminalDesignators`,
+  `mayAssign`, ...), and a symbol macro is another name of its variable: `(let ((x 1)) (symbol-macrolet
+  ((s x)) (setq s 2.5)) x)` left `x` a raw `i64` (a trap, or a stale operand), `boundp` of a global
+  stored only so folded to NIL, a rebound `*terminal-io*` was missed (JVM too). **A new scan needs no
+  arm for it; one that runs ahead of the walk substitutes first** (`UserMacroExpander.assignedNames`).
+  17,052 generated functions (assignment form x spelling x initial value x how the variable is read):
+  SBCL's answers on the JVM, P1 and the component, at every level. The size-report rows and the examples:
+  the same bytes.
+- Wiring: evaluator case, `rewriteLocalCalls`, `expandBuiltinMacro`. The arms in
+  `Jvm/WasmExprCompiler`, `FreeVarAnalyzer` and `JvmTailGroup` see a malformed one alone.
 - Lite: a special-variable name is substituted anyway.
 
 ## `macroexpand` through `&environment`
@@ -116,8 +127,8 @@ binding first, as the walk did for every binding, made it the macro's expansion 
 `symbol-macrolet` form (`setf does not support place: SYMBOL-MACROLET`, generic-cl's list
 iterators, on all four). Now `expandAll`'s `SYMBOL_MACROLET` case leaves such bindings as written
 (`bindsUserSetfPlace`), walks the body, substitutes there and walks what the body became, so the
-`SETF` case meets the place; every other `symbol-macrolet` keeps the old shape, substituted by the
-backends. The interpreter's arm takes the walk's answer as it is when the walk substituted.
+`SETF` case meets the place; every other `symbol-macrolet` is substituted when its form is emitted.
+The interpreter's arm takes the walk's answer as it is when the walk substituted.
 `LispEvaluator.expandUserMacroPlaces` (the interpreter's `setf` of a macro place) stops at an
 operator with a user setf expander for the same reason: `(setf (m ...) v)` itself failed there.
 The forms that write such a place: [user-setf-places.md](user-setf-places.md).
@@ -130,4 +141,5 @@ ci-spec `a-symbol-macro-naming-a-user-setf-place-writes-through-its-expander`.
 (+ `…EmittedByUserMacro`), `WasmLispCompilerIntegrationTest#symbolMacroletForms` /
 `#defineSymbolMacroForms`, `CffiSystemTest#defcvarReadsAndWritesARealCGlobal`, ci-spec
 `symbol-macrolet-substitution-and-setf`, `define-symbol-macro-read-and-write`,
-`macroexpand-environment-symbol-macros`.
+`macroexpand-environment-symbol-macros`, standalone `a-store-through-a-symbol-macro-is-one-of-its-variable`
+(and `UserMacroExpanderTest#macroCallsInsideDefunBodiesAreExpanded`: none is left).

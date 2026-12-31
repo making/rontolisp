@@ -290,7 +290,8 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   definer's form is that function's code (the lambda list's defaults, the body) and which names it binds.
   - Compile paths: evaluated inside the binding forms around it (`UserMacroExpander.inside`). The registration ahead of
     the walk takes them from the source, the walk from `CompiledAheadForms.binders` (a site's walk starts with none).
-    Of a `let` only a binding whose init is a constant and that the body never assigns is there; a name it binds to
+    Of a `let` only a binding whose init is a constant and that the body never assigns (`assignedNames`: any operator
+    that writes a place, through a `symbol-macrolet` too; not one a user macro makes, unexpanded there) is there; a name it binds to
     anything else, or any other form binds (`CallSiteWalk.boundVariables`: a parameter, a `dolist`'s, a clause's),
     hides the ones further out, so an expander reading it fails rather than takes an outer constant.
     A local function runs when its macro is called, so one that needs the running program fails the call, not the

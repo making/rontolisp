@@ -16,6 +16,7 @@ import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.compiler.EvalReferences;
+import am.ik.rontolisp.macro.AssignedVariables;
 import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.ExpanderDefinition;
@@ -156,7 +157,7 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(UserMacroExpander::usesMacroexpand),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesMacrolet),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesNoErrorLambdaList),
-				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.SYMBOL_MACROLET)),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesSymbolMacrolet),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesDefineSymbolMacro),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesReadEvalMarker),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesComputedDeftype),
@@ -962,13 +963,14 @@ public final class UserMacroExpander {
 			// The walk is identity-preserving (see rebuild), so an untouched form is the
 			// SAME object and needs no printing to recognize; the print comparison stays
 			// for a walk that rebuilt an equal form (a macro that expands to itself). A
-			// form that mentions a symbol macro cannot keep it either: the definition
-			// registered the resolved name, which the original spelling need not be (a
-			// bare SM under (in-package P), registered P::SM).
+			// form that mentions a symbol macro, or binds one, cannot keep it either: the
+			// definition registered the resolved name, which the original spelling need
+			// not be (a bare SM under (in-package P), registered P::SM).
 			emitCompiledTemplates();
 			if (!this.shallow) {
 				boolean untouched = !member && (expanded == resolved || expanded.print().equals(resolved.print()));
-				emit(untouched && !mentionsSymbolMacro(expanded) ? form : emitted(expanded));
+				emit(untouched && !mentionsSymbolMacro(expanded) && !usesSymbolMacrolet(expanded) ? form
+						: emitted(expanded));
 			}
 			// Drain the definition-time method constructions the form's macro-time
 			// evaluation captured (a :metaclass defclass whose finalize-inheritance hook
@@ -1113,7 +1115,10 @@ public final class UserMacroExpander {
 		}
 
 		/**
-		 * A resolved form as the program holds it. The symbol macros are substituted
+		 * A resolved form as the program holds it: with no symbol macro left, a global
+		 * one or a {@code symbol-macrolet}'s, so what reads the program from here on
+		 * reads a store through one as the store it is
+		 * ({@link LispMacroExpander#substituteSymbolMacrolets}). They are substituted
 		 * first: an expansion was resolved where it was defined, so a bare CL name in it
 		 * must survive the compilers' resolver in the package of the form it lands in.
 		 */
@@ -1124,6 +1129,9 @@ public final class UserMacroExpander {
 				if (form instanceof LispCons cons) {
 					substituted = SourceProvenance.inherit(cons, substituted);
 				}
+			}
+			if (usesSymbolMacrolet(substituted)) {
+				substituted = LispMacroExpander.substituteSymbolMacrolets(substituted);
 			}
 			return requalifyShadowedClNames(substituted, this.macroEval);
 		}
@@ -3274,7 +3282,8 @@ public final class UserMacroExpander {
 				Set<String> dropped = new java.util.HashSet<>(hidden);
 				if (!symbolMacros) {
 					head = new LispSymbol(LispNames.LET_STAR);
-					assignedNames(bindings.cdr(), dropped);
+					assignedNames(LispMacroExpander.substituteSymbolMacrolets(
+							new LispCons(new LispSymbol(LispNames.PROGN), bindings.cdr())), dropped);
 				}
 				List<LispVal> kept = new ArrayList<>();
 				for (LispVal node = bound; node instanceof LispCons cell; node = cell.cdr()) {
@@ -3302,7 +3311,8 @@ public final class UserMacroExpander {
 				&& (!(pair.cdr() instanceof LispCons init) || isConstantInit(init.car()));
 	}
 
-	// Every bare-symbol place an assignment form names in the form, scope-blind.
+	// Every variable an assignment form of the form stores into, scope-blind. What is
+	// quoted, a macro's template among it, assigns nothing here.
 	private static void assignedNames(LispVal form, Set<String> out) {
 		if (!(form instanceof LispCons cons)) {
 			return;
@@ -3311,8 +3321,9 @@ public final class UserMacroExpander {
 			if (LispNames.isQuote(head.name())) {
 				return;
 			}
-			if (am.ik.rontolisp.compiler.GlobalVarCollector.isAssignmentHead(head.name())) {
-				am.ik.rontolisp.compiler.GlobalVarCollector.assignedPlaces(head.name(), cons, out::add);
+			if (cons.isProperList() && AssignedVariables.writes(head.name(), false)) {
+				AssignedVariables.places(head.name(), cons.toList())
+					.forEach(place -> AssignedVariables.collectPlace(place, out));
 			}
 		}
 		for (LispVal node = cons; node instanceof LispCons cell; node = cell.cdr()) {
@@ -3333,6 +3344,25 @@ public final class UserMacroExpander {
 				return true;
 			}
 			if (usesMacrolet(cons.car())) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return false;
+	}
+
+	// A symbol-macrolet anywhere but in quoted data: what emitted leaves none of.
+	private static boolean usesSymbolMacrolet(LispVal form) {
+		while (form instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol head) {
+				if (LispNames.isQuote(head)) {
+					return false;
+				}
+				if (isOperator(cons, LispNames.SYMBOL_MACROLET)) {
+					return true;
+				}
+			}
+			else if (usesSymbolMacrolet(cons.car())) {
 				return true;
 			}
 			form = cons.cdr();
