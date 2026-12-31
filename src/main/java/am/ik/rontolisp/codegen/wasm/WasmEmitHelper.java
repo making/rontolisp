@@ -4,6 +4,7 @@ import java.util.List;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
@@ -1023,6 +1024,21 @@ final class WasmEmitHelper {
 	}
 
 	/**
+	 * The string-table offset a literal symbol compares by, its name recorded as a
+	 * literal the program spelled unless its quote says it is none
+	 * ({@link LispNames#UNSPELLED_QUOTE}).
+	 * @param operand an operand {@link #literalSymbolName} names
+	 * @param ctx the compilation context
+	 * @return the name's offset
+	 */
+	static int literalSymbolId(LispVal operand, WasmLispCompiler.Ctx ctx) {
+		String name = java.util.Objects.requireNonNull(literalSymbolName(operand));
+		boolean unspelled = operand instanceof LispCons quote && quote.car() instanceof LispSymbol head
+				&& LispNames.UNSPELLED_QUOTE.equals(head.name());
+		return (unspelled ? ctx.stringTable.addString(name) : internSpelledLiteral(name, ctx)).offset();
+	}
+
+	/**
 	 * The character an {@code eq} or {@code eql} operand spells, bare or quoted.
 	 * @param operand the operand as written
 	 * @return the character, or null for any other operand
@@ -1033,15 +1049,16 @@ final class WasmEmitHelper {
 
 	/**
 	 * {@code eq} or {@code eql} of two operands, one of which the comparison needs no
-	 * object or call for, as an i32 truth value. Against a literal symbol the other
-	 * operand is a string struct at the name's offset: what {@link #emitEqlComparison}
-	 * answers for that pair, without an object for the literal. The name is recorded as a
-	 * literal the program spelled, so the gates read the same program whichever way the
-	 * comparison is written. Against a literal character it is a character of that code.
-	 * Against an integer in the i31 range -- a literal, or what a {@code length} answers
-	 * -- it is that i31, since {@code _int_new} never boxes one
-	 * ({@link WasmBignumRuntimeBuilder}). An unboxed local that is an integer wherever it
-	 * is read compares its slot with an integer literal, with no box to compare.
+	 * object or call for, as an i32 truth value. Against {@code nil} it is what
+	 * {@code null} asks. Against a literal symbol the other operand is a string struct at
+	 * the name's offset: what {@link #emitEqlComparison} answers for that pair, without
+	 * an object for the literal. The name is recorded as a literal the program spelled,
+	 * so the gates read the same program whichever way the comparison is written. Against
+	 * a literal character it is a character of that code. Against an integer in the i31
+	 * range -- a literal, or what a {@code length} answers -- it is that i31, since
+	 * {@code _int_new} never boxes one ({@link WasmBignumRuntimeBuilder}). An unboxed
+	 * local that is an integer wherever it is read compares its slot with an integer
+	 * literal, with no box to compare.
 	 * @param args the call form's elements, the operator first
 	 * @param ctx the compilation context
 	 * @param negated whether to answer the complement
@@ -1067,10 +1084,13 @@ final class WasmEmitHelper {
 		else {
 			LispVal literal = args.get(firstIsLiteral ? 1 : 2);
 			LispVal other = args.get(firstIsLiteral ? 2 : 1);
-			String name = literalSymbolName(literal);
-			if (name != null) {
-				WasmSymbolApiCompiler.emitIdTest(other, WasmLispCompiler.TYPE_STRING,
-						internSpelledLiteral(name, ctx).offset(), ctx, negated);
+			if (unquoted(literal) instanceof LispNil) {
+				WasmConditionCompiler.compile(other, ctx, !negated);
+				return true;
+			}
+			if (literalSymbolName(literal) != null) {
+				WasmSymbolApiCompiler.emitIdTest(other, WasmLispCompiler.TYPE_STRING, literalSymbolId(literal, ctx),
+						ctx, negated);
 				return true;
 			}
 			am.ik.rontolisp.LispChar character = literalCharacter(literal);
@@ -1098,9 +1118,8 @@ final class WasmEmitHelper {
 	 */
 	private static boolean tryEmitRawLocalComparison(LispVal variable, LispVal literal, WasmLispCompiler.Ctx ctx,
 			boolean negated) {
-		if (!(variable instanceof LispSymbol symbol) || !(unquoted(literal) instanceof am.ik.rontolisp.LispInteger key)
-				|| !(ctx.rawLocals.get(symbol.name()) instanceof WasmIntFusionCompiler.RawLocal raw)
-				|| raw.shadowed()) {
+		if (!(unquoted(literal) instanceof am.ik.rontolisp.LispInteger key)
+				|| !(unshadowedRawLocal(variable, ctx) instanceof WasmIntFusionCompiler.RawLocal raw)) {
 			return false;
 		}
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -1109,6 +1128,18 @@ final class WasmEmitHelper {
 		ctx.writer.writeSignedLeb128(key.value());
 		ctx.writer.write(negated ? Instruction.I64_NE : Instruction.I64_EQ);
 		return true;
+	}
+
+	/**
+	 * The unboxed local a form reads whose slot is an integer wherever it is read.
+	 * @param form the form
+	 * @param ctx the compilation context
+	 * @return the local, or null when the form is anything else
+	 */
+	static WasmIntFusionCompiler.@Nullable RawLocal unshadowedRawLocal(LispVal form, WasmLispCompiler.Ctx ctx) {
+		WasmIntFusionCompiler.RawLocal raw = form instanceof LispSymbol symbol ? ctx.rawLocals.get(symbol.name())
+				: null;
+		return raw == null || raw.shadowed() ? null : raw;
 	}
 
 	/**
@@ -1147,9 +1178,16 @@ final class WasmEmitHelper {
 		return true;
 	}
 
-	private static boolean isComparedWithoutAnObject(LispVal operand) {
+	/**
+	 * Whether an {@code eq} or {@code eql} operand is a literal
+	 * {@link #tryEmitDirectComparison} compares another operand with: {@code nil}, a
+	 * symbol, a character or an integer of the i31 range.
+	 * @param operand the operand as written
+	 * @return whether no object is needed for it
+	 */
+	static boolean isComparedWithoutAnObject(LispVal operand) {
 		return literalSymbolName(operand) != null || literalCharacter(operand) != null
-				|| isI31Literal(unquoted(operand));
+				|| unquoted(operand) instanceof LispNil || isI31Literal(unquoted(operand));
 	}
 
 	private static boolean isLengthCall(LispVal operand) {
@@ -1163,7 +1201,7 @@ final class WasmEmitHelper {
 	 */
 	private static LispVal unquoted(LispVal operand) {
 		if (operand instanceof LispCons quote && quote.car() instanceof LispSymbol head
-				&& LispNames.QUOTE.equals(head.name()) && quote.isProperList() && quote.toList().size() == 2) {
+				&& LispNames.isQuote(head.name()) && quote.isProperList() && quote.toList().size() == 2) {
 			return quote.toList().get(1);
 		}
 		return operand;
