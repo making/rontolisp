@@ -784,7 +784,13 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `LispMacroExpander.expandForWalker`), since a code walker expands the body after it:
   under cl-environments' walker generic-cl's `remove-from-lazy-seq` compiled a bare unbound `TAIL`
   otherwise. ci-spec `a-walker-expanding-with-slots-keeps-the-names-in-scope`.
-- **`with-slots`' entry-time fallback binding is BOUNDNESS-GUARDED** (`boundOrNil`). **Not
+- **`with-slots` binds a variable to an entry-time read only where the substituted body still
+  mentions it** (a macrolet template, any quoted data; `mentionsBesideReads`), or, on the interpreter,
+  where a global symbol macro stands in the body, whose expansion may. A dead one is not free: a
+  two-slot body is 2,308 -> 2,171 bytes without them (gzip 1,380 -> 1,312), hello-ningle's Worker
+  461,681 -> 460,209 (236,769 -> 236,080), httpbin-ningle's component 660,111 -> 658,661. Under the
+  slot-access protocol it is also a call the program sees (ci-spec `slot-access-protocol-methods`).
+- **That fallback binding is BOUNDNESS-GUARDED** (`boundOrNil`). **Not
   cosmetic**: `with-slots` BINDS, never reads, so a body that only ASSIGNS an initform-less slot must
   not signal on entry (fast-io's `(with-slots (buffer) self (setf buffer ...))`). **`with-accessors`
   has no such binding**: an accessor has no boundness twin, and an unguarded read on entry refused a
@@ -1298,8 +1304,7 @@ a `:metaclass` class call the four generics.
 - Residuals: a class with `:default-initargs` in its precedence list keeps the constructor fill
   (`markDefaultInitargs`; driver-built initfunctions know no default initargs) then re-fills (extra
   writes, same values); a COMPUTED-class `make-instance` with no initialization generic keeps the
-  constructor in its compiled arm; `slot-exists-p` is not routed; `with-slots` tests and reads each
-  slot once on entry, SBCL only where the body names it; an interpreter accessor defined
+  constructor in its compiled arm; `slot-exists-p` is not routed; an interpreter accessor defined
   before the first protocol method is not routed; an inherited plain class's accessor is not routed
   for a `:metaclass` subclass instance.
 - Pinned by ci-spec standalone `slot-access-protocol-methods` (SBCL 2.2.9 `sb-mop` agrees) and

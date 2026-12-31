@@ -285,7 +285,7 @@ public final class LispMacroExpander {
 			case LispNames.ETYPECASE -> expandEtypecase(cons, ASKED_WHERE_IT_RUNS);
 			case LispNames.CTYPECASE -> expandCtypecase(cons, ASKED_WHERE_IT_RUNS);
 			case LispNames.CHECK_TYPE -> expandCheckType(cons, ASKED_WHERE_IT_RUNS);
-			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true);
+			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true, java.util.Set.of());
 			case LispNames.WITH_ACCESSORS -> expandWithAccessors(cons, true);
 			case LispNames.MULTIPLE_VALUE_LIST, LispNames.MULTIPLE_VALUE_BIND, LispNames.NTH_VALUE ->
 				expandMultipleValuesForWalker(cons, sym.name());
@@ -32256,15 +32256,26 @@ public final class LispMacroExpander {
 	 * The substitution is the shadow-aware walk behind {@code symbol-macrolet}, which is
 	 * what a slot variable is: an inner binding of the name stops it in its scope, a
 	 * nested {@code with-slots} of the same slot (prove's {@code with-additional-indent}
-	 * inside its own expansion) included. The entry-time fallback binding each variable
-	 * also gets is boundness-guarded -- see {@link #boundOrNil}. The instance temp's NAME
-	 * is chosen by {@link #freshObjVar(String, LispCons)} so a nested {@code with-slots}
-	 * cannot capture the enclosing one's.
+	 * inside its own expansion) included. A variable the walk leaves in the body gets an
+	 * entry-time fallback binding, boundness-guarded -- see {@link #boundOrNil}. The
+	 * instance temp's NAME is chosen by {@link #freshObjVar(String, LispCons)} so a
+	 * nested {@code with-slots} cannot capture the enclosing one's.
 	 * @param cons the with-slots expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandWithSlots(LispCons cons) {
-		return expandWithSlots(cons, false);
+		return expandWithSlots(cons, java.util.Set.of());
+	}
+
+	/**
+	 * {@link #expandWithSlots(LispCons)} where symbol macros may still stand in the body,
+	 * whose expansion may name a slot variable.
+	 * @param cons the with-slots expression
+	 * @param unexpanded the names of the symbol macros
+	 * @return the expanded expression
+	 */
+	public static LispVal expandWithSlots(LispCons cons, java.util.Set<String> unexpanded) {
+		return expandWithSlots(cons, false, unexpanded);
 	}
 
 	// (let ((OBJ instance)) (symbol-macrolet ((var expansion)...) body...)).
@@ -32276,7 +32287,7 @@ public final class LispMacroExpander {
 				concatForms(List.of(new LispSymbol(LispNames.SYMBOL_MACROLET), listToCons(bindings)), body)));
 	}
 
-	private static LispVal expandWithSlots(LispCons cons, boolean forWalker) {
+	private static LispVal expandWithSlots(LispCons cons, boolean forWalker, java.util.Set<String> unexpanded) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3) {
 			throw new IllegalArgumentException(
@@ -32320,13 +32331,21 @@ public final class LispMacroExpander {
 		for (LispVal form : parts.subList(3, parts.size())) {
 			body.add(substituteSymbolMacros(form, substitutions));
 		}
-		// The substituted body no longer mentions the slot variables textually, but code
-		// GENERATED at run time inside the body (a macrolet template mentioning a slot
-		// variable) still resolves them: the let binds each variable to an entry-time
-		// slot read as a fallback (reads only -- a write from generated code updates the
-		// local copy; textual writes went through the substitution).
-		LispVal inner = letBindings.isEmpty() ? prognOrNil(body)
-				: listToCons(concatForms(List.of(new LispSymbol(LispNames.LET), listToCons(letBindings)), body));
+		// The let binds a slot variable to an entry-time slot read, a fallback for code
+		// GENERATED at run time in the body (a macrolet template): reads only -- a write
+		// from generated code updates the local copy; textual writes went through the
+		// substitution. Nothing else reads it, so it stands only for a variable the body
+		// still mentions, or that a symbol macro standing there may.
+		if (unexpanded.isEmpty() || !SymbolCensus.apart(body).holdsAny(unexpanded::contains)) {
+			letBindings.removeIf(binding -> {
+				String variable = ((LispSymbol) ((LispCons) binding).car()).name();
+				return body.stream().noneMatch(form -> mentionsBesideReads(form, variable, objVar));
+			});
+		}
+		boolean declared = !body.isEmpty() && isDeclareForm(body.get(0));
+		LispVal inner = letBindings.isEmpty() && !declared ? prognOrNil(body)
+				: listToCons(concatForms(List.of(new LispSymbol(LispNames.LET),
+						letBindings.isEmpty() ? LispNil.INSTANCE : listToCons(letBindings)), body));
 		return makeLet(objVar, parts.get(2), inner);
 	}
 
@@ -32358,6 +32377,25 @@ public final class LispMacroExpander {
 			name = base + i;
 		}
 		return name;
+	}
+
+	/**
+	 * Whether {@code form} mentions the named slot variable anywhere, quoted data
+	 * included, but as the slot of a {@code (slot-value objVar 'slot)} its substitution
+	 * planted.
+	 */
+	private static boolean mentionsBesideReads(LispVal form, String name, String objVar) {
+		while (form instanceof LispCons cons) {
+			if (isNamed(cons.car(), LispNames.SLOT_VALUE) && cons.cdr() instanceof LispCons instance
+					&& isNamed(instance.car(), objVar)) {
+				return false;
+			}
+			if (mentionsBesideReads(cons.car(), name, objVar)) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return form instanceof LispSymbol sym && name.equals(sym.name());
 	}
 
 	/** Whether {@code form} mentions the named symbol anywhere, quoted data included. */

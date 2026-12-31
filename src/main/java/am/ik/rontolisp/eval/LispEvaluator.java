@@ -12244,7 +12244,8 @@ public final class LispEvaluator {
 									result = singleValue(evalSlotValue(cons, env));
 									break frame;
 								case LispNames.WITH_SLOTS:
-									next = expandSlotVariables(cons, env, LispMacroExpander::expandWithSlots);
+									next = expandSlotVariables(cons, env, form -> LispMacroExpander
+										.expandWithSlots(form, this.globalSymbolMacros.keySet()));
 									break dispatch;
 								case LispNames.WITH_ACCESSORS:
 									next = expandSlotVariables(cons, env, LispMacroExpander::expandWithAccessors);
@@ -15449,6 +15450,7 @@ public final class LispEvaluator {
 					LispNames.DEFINE_SYMBOL_MACRO + " cannot redefine the standard operator " + name.name());
 		}
 		this.globalSymbolMacros.put(name.name(), cons.toList().get(2));
+		this.macroTableEpoch++;
 		return name;
 	}
 

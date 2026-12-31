@@ -49268,7 +49268,10 @@ standalone:
         (print (list (slot-value p 'sap-none) (slot-value p name) (setf (slot-value p name) 5)
                      (slot-boundp p 'sap-none) (slot-boundp p name) (eq (slot-makunbound p name) p)))
         (print (reverse *sap-log*))
-        (print (with-slots (x sap-none) p x)))
+        ;; with-slots reads what its body reads.
+        (setq *sap-log* nil)
+        (print (with-slots (x sap-none) p x))
+        (print *sap-log*))
     stdout: |
       ((:WRITE X 1) :BOUNDP (:WRITE Y 2))
       (10 20 T)
@@ -49279,6 +49282,7 @@ standalone:
       (:MISSING :MISSING 5 T T T)
       ((SAP-NONE SLOT-VALUE) (SAP-NONE SLOT-VALUE) (SAP-NONE SETF 5) (SAP-NONE SLOT-BOUNDP) (SAP-NONE SLOT-BOUNDP) (SAP-NONE SLOT-MAKUNBOUND))
       10
+      ((:READ X))
   - name: slot-access-generics-called-with-no-method
     source: |
       ;; A program calling the slot-access protocol's generics has them with their system
