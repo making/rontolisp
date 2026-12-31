@@ -31,13 +31,15 @@ class TestRunsTest {
 		}
 		List<Path> few = List.of(this.project.resolve("no/such/root"), classes, sources, jar, assertj);
 
-		assertThat(TestRuns.compileOptions(few, false, Map.of("JAVA_TOOL_OPTIONS", "-Xmx4g")))
+		assertThat(TestRuns.few(few, false)).isTrue();
+		assertThat(TestRuns.few(few, true)).isFalse();
+		assertThat(TestRuns.few(List.of(sources, jar, jar), false)).isFalse();
+
+		assertThat(TestRuns.compileOptions(true, Map.of("JAVA_TOOL_OPTIONS", "-Xmx4g")))
 			.containsExactly("-XX:TieredStopAtLevel=1");
-		assertThat(TestRuns.compileOptions(few, true, Map.of())).isEmpty();
-		assertThat(TestRuns.compileOptions(List.of(sources, jar, jar), false, Map.of())).isEmpty();
-		assertThat(TestRuns.compileOptions(few, false, Map.of("JAVA_TOOL_OPTIONS", "-XX:TieredStopAtLevel=4")))
-			.isEmpty();
-		assertThat(TestRuns.compileOptions(few, false, Map.of("JDK_JAVA_OPTIONS", "-XX:-TieredCompilation"))).isEmpty();
+		assertThat(TestRuns.compileOptions(false, Map.of())).isEmpty();
+		assertThat(TestRuns.compileOptions(true, Map.of("JAVA_TOOL_OPTIONS", "-XX:TieredStopAtLevel=4"))).isEmpty();
+		assertThat(TestRuns.compileOptions(true, Map.of("JDK_JAVA_OPTIONS", "-XX:-TieredCompilation"))).isEmpty();
 	}
 
 }

@@ -36,14 +36,41 @@ final class JavaPatterns {
 	}
 
 	/**
+	 * Whether patterns cover the values of a type as the language asks of a switch: a
+	 * {@code null} component of a record may be left out (JLS 14.11.1.1).
+	 * @param patterns the patterns
+	 * @param type the selector's type
+	 * @param algebra the relations between types
+	 * @return whether the switch compiles
+	 */
+	static boolean covers(List<Shape> patterns, JavaType type, JavaTypes algebra) {
+		return covers(patterns.stream().map(List::of).toList(), List.of(type), algebra, false, false);
+	}
+
+	/**
+	 * Whether patterns take every value of a type but {@code null} itself, those with a
+	 * {@code null} component too: nothing is left for a {@code MatchException}.
+	 * @param patterns the patterns
+	 * @param type the selector's type
+	 * @param algebra the relations between types
+	 * @return whether some pattern takes each value
+	 */
+	static boolean takesAll(List<Shape> patterns, JavaType type, JavaTypes algebra) {
+		return covers(patterns.stream().map(List::of).toList(), List.of(type), algebra, true, false);
+	}
+
+	/**
 	 * Whether rows of patterns, one pattern a column, cover every tuple of values of the
 	 * columns' types.
 	 * @param rows the rows
 	 * @param types the columns' types
 	 * @param algebra the relations between types
+	 * @param nulls whether a {@code null} component counts
+	 * @param components whether the columns are a record's components, not the selector
 	 * @return whether no tuple is left out
 	 */
-	static boolean covers(List<List<Shape>> rows, List<JavaType> types, JavaTypes algebra) {
+	private static boolean covers(List<List<Shape>> rows, List<JavaType> types, JavaTypes algebra, boolean nulls,
+			boolean components) {
 		if (types.isEmpty()) {
 			return !rows.isEmpty();
 		}
@@ -51,6 +78,17 @@ final class JavaPatterns {
 			return false;
 		}
 		List<JavaType> rest = types.subList(1, types.size());
+		if (nulls && components && types.get(0).isReference()) {
+			// what takes a null is what takes every value of the component's type
+			List<List<Shape>> taking = rows.stream()
+				.filter(row -> row.get(0) instanceof Any
+						|| (row.get(0) instanceof OfType typed && algebra.isSubtype(types.get(0), typed.type())))
+				.map(row -> row.subList(1, row.size()))
+				.toList();
+			if (!covers(taking, rest, algebra, true, true)) {
+				return false;
+			}
+		}
 		for (JavaType leaf : leaves(types.get(0), algebra)) {
 			List<List<Shape>> applicable = new ArrayList<>();
 			JavaClass deconstructed = null;
@@ -90,7 +128,7 @@ final class JavaPatterns {
 				next.addAll(row.subList(1, row.size()));
 				narrowed.add(next);
 			}
-			if (!covers(narrowed, columns, algebra)) {
+			if (!covers(narrowed, columns, algebra, nulls, true)) {
 				return false;
 			}
 		}

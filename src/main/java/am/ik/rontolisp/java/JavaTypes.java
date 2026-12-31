@@ -733,11 +733,21 @@ final class JavaTypes implements JavaClasses.Relations {
 	 * {@code Object}.
 	 */
 	JavaType lub(JavaType a, JavaType b) {
+		return lub(a, b, true);
+	}
+
+	/**
+	 * @param bounded whether a type argument the two give different types is a wildcard
+	 * under what those share (JLS 4.10.4); not in turn inside such a bound, which may
+	 * name itself without end ({@code Comparable} of an {@code Integer} and a
+	 * {@code String})
+	 */
+	private JavaType lub(JavaType a, JavaType b, boolean bounded) {
 		if (isOpen(a) && ((Variable) a).parameter().lower != null) {
-			return lub(java.util.Objects.requireNonNull(((Variable) a).parameter().lower), b);
+			return lub(java.util.Objects.requireNonNull(((Variable) a).parameter().lower), b, bounded);
 		}
 		if (isOpen(b) && ((Variable) b).parameter().lower != null) {
-			return lub(a, java.util.Objects.requireNonNull(((Variable) b).parameter().lower));
+			return lub(a, java.util.Objects.requireNonNull(((Variable) b).parameter().lower), bounded);
 		}
 		if (a == JavaType.Null.NULL || isOpen(a)) {
 			return b;
@@ -746,24 +756,24 @@ final class JavaTypes implements JavaClasses.Relations {
 			return a;
 		}
 		if (isSubtype(a, b)) {
-			return b;
+			return told(b, a);
 		}
 		if (isSubtype(b, a)) {
-			return a;
+			return told(a, b);
 		}
 		if (a instanceof Variable variable && !isIntersection(a)) {
-			return lub(above(variable), b);
+			return lub(above(variable), b, bounded);
 		}
 		if (b instanceof Variable variable && !isIntersection(b)) {
-			return lub(a, above(variable));
+			return lub(a, above(variable), bounded);
 		}
 		if (a instanceof ArrayType left && b instanceof ArrayType right && left.element().isReference()
 				&& right.element().isReference()) {
-			return new ArrayType(lub(left.element(), right.element()));
+			return new ArrayType(lub(left.element(), right.element(), bounded));
 		}
 		if (a instanceof ArrayType && !(b instanceof ArrayType)) {
 			// the two above an array in its order
-			return lub(b, a);
+			return lub(b, a, bounded);
 		}
 		Set<JavaClass> above = new LinkedHashSet<>();
 		supertypes(a, above);
@@ -781,16 +791,44 @@ final class JavaTypes implements JavaClasses.Relations {
 		}
 		List<JavaType> bounds = new ArrayList<>();
 		for (JavaClass chosen : least) {
-			bounds.add(shared(a, b, chosen));
+			bounds.add(shared(a, b, chosen, bounded));
 		}
 		return bounds.size() == 1 ? bounds.get(0) : intersection(bounds);
+	}
+
+	/**
+	 * A type above another, what it leaves open read as what the other says of it: the
+	 * {@code List} of nothing beside an {@code ArrayList<Integer>} is a
+	 * {@code List<Integer>}. Two open variables are one above what both found.
+	 */
+	private JavaType told(JavaType above, JavaType below) {
+		if (!holdsOpen(above) || !(above instanceof ClassType wide)
+				|| !(asSuper(below, wide.declaration()) instanceof ClassType given)
+				|| given.arguments().size() != wide.arguments().size()) {
+			return above;
+		}
+		List<JavaType> arguments = new ArrayList<>();
+		for (int i = 0; i < wide.arguments().size(); i++) {
+			arguments.add(toldArgument(wide.arguments().get(i), given.arguments().get(i)));
+		}
+		return new ClassType(wide.declaration(), List.copyOf(arguments));
+	}
+
+	private JavaType toldArgument(JavaType above, JavaType below) {
+		if (!isOpen(above)) {
+			return told(above, below);
+		}
+		JavaType found = ((Variable) above).parameter().lower;
+		JavaType other = isOpen(below) ? ((Variable) below).parameter().lower : null;
+		return !isOpen(below) || found == null ? below
+				: other == null ? above : open(((Variable) above).parameter(), Map.of(), lub(found, other));
 	}
 
 	/**
 	 * A supertype two types share: its arguments where the two give it the same, a
 	 * wildcard where they do not, none where either is raw.
 	 */
-	private ClassType shared(JavaType left, JavaType right, JavaClass chosen) {
+	private ClassType shared(JavaType left, JavaType right, JavaClass chosen, boolean bounded) {
 		ClassType mine = java.util.Objects.requireNonNull(asSuper(left, chosen));
 		ClassType theirs = java.util.Objects.requireNonNull(asSuper(right, chosen));
 		if (mine.arguments().isEmpty() || theirs.arguments().isEmpty()) {
@@ -798,10 +836,22 @@ final class JavaTypes implements JavaClasses.Relations {
 		}
 		List<JavaType> arguments = new ArrayList<>();
 		for (int i = 0; i < mine.arguments().size(); i++) {
-			arguments.add(sameType(mine.arguments().get(i), theirs.arguments().get(i)) ? mine.arguments().get(i)
-					: new Wildcard(null, null));
+			JavaType a = mine.arguments().get(i);
+			JavaType b = theirs.arguments().get(i);
+			arguments.add(sameType(a, b) ? toldArgument(a, b) : new Wildcard(bounded ? bound(a, b) : null, null));
 		}
 		return new ClassType(chosen, List.copyOf(arguments));
+	}
+
+	/**
+	 * What two different type arguments are both under, wildcards by their upper bounds,
+	 * or {@code null} for {@code Object}.
+	 */
+	private @Nullable JavaType bound(JavaType a, JavaType b) {
+		JavaType left = a instanceof Wildcard wildcard ? wildcard.upper() : a;
+		JavaType right = b instanceof Wildcard wildcard ? wildcard.upper() : b;
+		JavaType shared = left == null || right == null ? this.object : lub(left, right, false);
+		return shared.equals(this.object) ? null : shared;
 	}
 
 	/**
@@ -1335,6 +1385,15 @@ final class JavaTypes implements JavaClasses.Relations {
 						// accessor taking ? super X) leaves it any type to the outer call
 						found.put(parameter,
 								open(parameter, withSite(found), this.lower.containsKey(parameter) ? type : null));
+					}
+				}
+				if (flexible) {
+					// a type made of one left open is open there too: the List<U> of
+					// mapping(f, toList())
+					for (Map.Entry<TypeParameter, JavaType> entry : this.exact.entrySet()) {
+						if (mentions(entry.getValue(), this.variables) && !isVariable(entry.getValue())) {
+							found.computeIfPresent(entry.getKey(), (key, type) -> substitute(entry.getValue(), found));
+						}
 					}
 				}
 			}

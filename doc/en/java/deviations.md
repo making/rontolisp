@@ -272,6 +272,11 @@ before it is no error, and its body never runs. Of the warnings a compiler print
 [unchecked ones](index.md#unchecked-warnings) of a call, a conversion, a cast and a
 variable arity parameter and the one of a `catch` clause nothing reaches are.
 
+**An accessor that throws inside a record pattern** ends the match with its own exception,
+where a JDK wraps it in a `MatchException`. A record pattern calls the accessors a record
+declares once for each `case` it is tested in; a JDK calls some once for several cases that
+begin alike.
+
 **A record's `hashCode`** is computed from its components in order, `31 * h + hash`; the
 language leaves the number unspecified. A `Locale`'s is a number of its own, as a JDK's
 is.

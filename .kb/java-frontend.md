@@ -5671,8 +5671,22 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   branch is duplicated or needs a block).
 - **What patterns cover** (`JavaPatterns.covers`): a sealed type when every type it permits
   is, a record when its record patterns cover its components together; a switch
-  expression, and a statement with a pattern or `null`, must cover, and then ends in
-  `%java-no-match`. The constants of an enum named in full over a type above it
+  expression, and a statement with a pattern or `null`, must cover. A `null` component may
+  be left out (JLS 14.11.1.1), so an expression ends in `%java-no-match`, and such a statement
+  too unless its cases take those values as well (`takesAll`). A guard that is constantly true
+  is none. A `null` is the case naming it wherever that stands (`namesNullAfter`), and over a
+  box the selector stays the box where a case is a pattern or `null`. Pinned: java-spec
+  `a-pattern-binds-where-its-test-holds`.
+  - Rejected: the last case taken with no test where the cases take every value (2026-12-31).
+    Shiori -254 B, YAVI's Booking -92 at `size`, but rest-controller's Worker +157 raw / +73
+    `gzip -9` and spring-boot-webmvc's +490 / +1,070: a constant nobody hands on is told by its
+    test, and what only it leads to (`DurationFormatterUtils.printComposite`) goes with it. It
+    would have to be dropped after the branches are.
+- **An accessor a record declares is called once per `case`, in the pattern's order** (JLS
+  14.30.2; a pattern's `tests` store it); a generated one is read again where it is bound. A
+  JDK calls some once for two cases that begin alike and wraps what one throws in a
+  `MatchException`: neither is done (`deviations.md`).
+- **The constants of an enum named in full** over a type above it
   (`qualifiedConstant`) cover the enum once all are named. Such a label initializes no enum
   (JDK probe), so its test asks the selector for `null` first: an enum not initialized has
   `null` in its constants' globals.
@@ -6136,17 +6150,39 @@ upper, else OPEN.
     Spring's too) byte-identical at default and `size`, +2 % of CPU time to compile them.
   - A block lambda's `return` is wanted as an expression lambda's value is (`Returning`,
     `found`; 2026-12-24): `toCollection(() -> { return new TreeSet<>(comparing(s -> ..)); })`.
-  - Left: `List<Object> o = s.collect(filtering(p, toList()))` (`toList()` learns the `Object`
-    only through `filtering`'s `R`).
+  - A type made of an open variable is open there (`Inference.solution`):
+    `List<Object> o = s.collect(filtering(p, toList()))`, whose `R` is the `List` of
+    `toList()`'s `T`.
+- **What a conditional or a switch chooses among, and each `return` of a lambda, is lowered as
+  an argument is** (JLS 15.25.3, 15.28.1, 18.2.1; `leavesOpen`, `operand`): an arm that is a
+  call leaves open what only its own arguments said, and waits where it needs its target.
+  An argument that waits hands its parameter and the call's inference to each arm
+  (`Waiting`), which says what it is there: `map(c ? String::trim : Function.identity())` was
+  a `Stream<Object>`.
+  The whole is of the lub of the arms: an argument one leaves open is what the other says
+  (`told`), two that differ are a wildcard under their lub (JLS 4.10.4; `shared`, once: such a
+  bound may name itself). `flatMap(x -> c ? Stream.of(x) : Stream.empty())` was a
+  `Stream<Object>`, `sum(c ? List.of(circle) : List.of(square))` refused. Pinned: java-spec
+  `a-type-argument-is-found-..` (`choices`).
+- **A lambda writes its parameters as any type its interface's wildcards take** (JLS 18.5.3;
+  `functional`, `writtenParameter`): `map((Shape s) -> ..)` over a `Stream<Round>`.
 - **A parameter an argument gave a value for takes what a lambda beside it gives** (JLS
   18.5.2.2; `returning`): `pick(new Round(1), () -> new Flat(2))`. The body is lowered against
   the type found, then against none; the other way round where that type is a `Byte`, a `Short`
   or a `Character`, which would narrow a constant (`kind(() -> 1, 'c')` is an `Integer`). What a
   lambda writes its parameters as is said before any argument that waits is lowered.
-- **An exact method reference says what the function takes** (`exact`, JLS 15.13.1);
+- **An exact method reference says what the function takes** (`exact`, JLS 15.13.1), one
+  through a value too -- its expression is lowered for its type only where nothing else says
+  what a type parameter is: `comparing(scale::weigh).reversed()`; a captured wildcard says
+  nothing, the reference's own lowering captures it anew (`anIterable::forEach`) --, one
+  through a parameterized type that its first is under that type
+  (`comparing(Map.Entry<String, Integer>::getValue)`);
   `this::name` is exact in a generic class too, its receiver bound (else
   `PropertyView.of(this::write, ..)` in YAVI's `ObjectInputValidator.Reversible<X>` erases
-  `X` to `Object`), one inherited from a generic superclass not.
+  `X` to `Object`), one inherited from a generic superclass not. `Type::name` that is one of
+  several and static taking any value says nothing (`takesAnything`):
+  `comparing(String::valueOf).reversed()` compares an `Object`, and `Type::name` of no static
+  one is taken for a `Type`.
 - **A reference through an expression or `super` takes a count of parameters only where a
   method of that name does** (`takes`, `searched`; 2026-12-13): the expression is lowered once
   for its type and what that made is dropped (as `givesNothing` lowers a lambda's body).

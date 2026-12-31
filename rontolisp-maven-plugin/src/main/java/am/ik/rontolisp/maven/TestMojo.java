@@ -12,7 +12,6 @@ import java.util.Set;
 import am.ik.rontolisp.cli.ProgressLines;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
-import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Component;
@@ -51,7 +50,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Mojo(name = "test", defaultPhase = LifecyclePhase.TEST, threadSafe = true,
 		requiresDependencyResolution = ResolutionScope.TEST)
-public class TestMojo extends AbstractMojo {
+public class TestMojo extends AbstractEngineMojo {
 
 	/** The scopes javac compiles {@code src/test/java} against. */
 	private static final Set<String> SOURCE_SCOPES = Set.of(Artifact.SCOPE_COMPILE, Artifact.SCOPE_PROVIDED,
@@ -230,6 +229,7 @@ public class TestMojo extends AbstractMojo {
 		}
 		List<Path> sourcePath = sourcePath(tree, springContexts(tree, files));
 		sourcePath.forEach(root -> getLog().debug("source path: " + root));
+		engine(runs, backends, asksForTheBinary() || !TestRuns.few(sourcePath, this.assertjFromSourcePath));
 		for (TestRuns.Backend backend : backends) {
 			started(backend, files.size() + " file" + (files.size() == 1 ? "" : "s") + " of "
 					+ required(this.project, "project").getBasedir().toPath().relativize(tree));
@@ -241,6 +241,32 @@ public class TestMojo extends AbstractMojo {
 				failures.add(failure);
 			}
 		}
+	}
+
+	/**
+	 * Has the rontolisp native binary do what it does sooner than a JVM, where the
+	 * conditions of the {@code wasm} goal find one: the long compile in the JVM after
+	 * which it is downloaded unasked is one of that goal's outputs or of these tests.
+	 * @param interprets whether it runs the interpreter's tests too: those of Java
+	 * sources that are many, whose reading is most of the run, and any where the build
+	 * asks for the binary. Tests that compute for a minute or more are sooner through in
+	 * a JVM, whose JIT compiler makes code of them, and a rove file may call Java
+	 * classes, which the binary interprets few of
+	 */
+	private void engine(TestRuns runs, List<TestRuns.Backend> backends, boolean interprets)
+			throws MojoFailureException {
+		boolean compiles = backends.stream().anyMatch(backend -> backend != TestRuns.Backend.INTERPRETER);
+		runs.by(nativeBinary(compiles || interprets ? null : "a JVM interprets the tests",
+				WasmProgram
+					.longestInTheJvm(Path.of(required(this.project, "project").getBuild().getDirectory(), "rontolisp")),
+				TestRuns.JVM, line -> {
+					if (interprets) {
+						getLog().info(line);
+					}
+					else {
+						getLog().debug(line);
+					}
+				}), interprets, line -> getLog().warn(line));
 	}
 
 	/**
@@ -266,7 +292,7 @@ public class TestMojo extends AbstractMojo {
 	}
 
 	private void lisp(TestRuns runs, Path tree, List<TestRuns.Backend> backends, List<String> failures)
-			throws IOException, InterruptedException {
+			throws IOException, InterruptedException, MojoFailureException {
 		List<Path> files = TestRuns.roveFiles(
 				TestRuns.select(tree, this.includes.isEmpty() ? TestRuns.LISP_INCLUDES : this.includes, this.excludes));
 		if (files.isEmpty()) {
@@ -283,6 +309,7 @@ public class TestMojo extends AbstractMojo {
 			systemPath.add(Path.of(directory));
 		}
 		systemPath.forEach(directory -> getLog().debug("system path: " + directory));
+		engine(runs, backends, false);
 		for (TestRuns.Backend backend : backends) {
 			for (Path file : files) {
 				started(backend, required(this.project, "project").getBasedir().toPath().relativize(file).toString());

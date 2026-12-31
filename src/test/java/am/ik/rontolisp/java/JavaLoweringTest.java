@@ -3715,6 +3715,8 @@ class JavaLoweringTest {
 						"1:39: the switch expression does not cover all possible input values" },
 				{ "sealed interface S { } record A() implements S { } record B() implements S { } void main() { S s = new A(); int k = switch (s) { case A a -> 1; }; }",
 						"1:117: the switch expression does not cover all possible input values" },
+				{ "void main() { Object o = 1; switch (o) { case Integer i when 1 > 2 -> { } default -> { } } }",
+						"1:64: this case label has a guard that is a constant expression with value 'false'" },
 				{ "sealed interface S permits A { } record A() implements S { } record B() implements S { } void main() { }",
 						"1:69: class is not allowed to extend sealed class: S (as it is not listed in its 'permits' clause)" },
 				{ "sealed interface S { } class A implements S { } void main() { }",

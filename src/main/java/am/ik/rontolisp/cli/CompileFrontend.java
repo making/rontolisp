@@ -171,8 +171,27 @@ final class CompileFrontend {
 		 */
 		Result of(List<LispVal> whole) {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
-					this.lowered, this.startupLeft, this.preludeFunctions, this.writtenInternals, whole,
-					this.pathMayTakeStream);
+					this.lowered, this.startupLeft, this.preludeFunctions, this.writtenInternals,
+					new ArrayList<>(whole), this.pathMayTakeStream);
+		}
+
+		/**
+		 * Empties {@link #program}: a backend that is done reading the forms calls this
+		 * through the holder it was handed ({@code WasmLispCompiler's}), so every frame
+		 * still holding this list lets the forms go.
+		 */
+		void releaseProgram() {
+			this.program.clear();
+		}
+
+		/**
+		 * Empties {@link #startupLeft}, as {@link #releaseProgram} empties
+		 * {@link #program}.
+		 */
+		void releaseStartupLeft() {
+			if (this.startupLeft != null) {
+				this.startupLeft.clear();
+			}
 		}
 
 	}
@@ -1511,8 +1530,9 @@ final class CompileFrontend {
 		// is spliced in front of them: a library's own open (java.lisp's
 		// %java-file-open, localtime.lisp's %tz-read-file) takes a path, never a stream.
 		boolean pathMayTakeStream = LispMacroExpander.pathMayTakeStream(source.forms());
-		return new Result(program, source.serve(), spliced.witWorld(), spliced.reactor(), features, null,
-				options.noGc() && JavaLibrary.runs(program), startupLeft, spliced.preludeFunctions(),
+		return new Result(new ArrayList<>(program), source.serve(), spliced.witWorld(), spliced.reactor(), features,
+				null, options.noGc() && JavaLibrary.runs(program),
+				startupLeft == null ? null : new ArrayList<>(startupLeft), spliced.preludeFunctions(),
 				source.writtenInternals(), null, pathMayTakeStream);
 	}
 

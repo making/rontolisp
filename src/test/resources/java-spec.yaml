@@ -3576,7 +3576,10 @@ cases:
       run 0L100 0 run 1L100 2 run 2L100 4 done Locals$6 Locals$7
   # A pattern's binding is a variable of its statement set where the test holds, in
   # scope where the language says: through &&, past a ! and an early exit, after a loop;
-  # a record pattern reads the components; a sealed type's cases need no default.
+  # a record pattern reads the components, each accessor the record declares once; a
+  # sealed type's cases need no default, a null component they leave out ending in a
+  # MatchException. A null goes to the case naming it wherever that stands, a constant
+  # stands beside patterns of its box, and a guard that is constantly true is none.
   - name: a-pattern-binds-where-its-test-holds
     main: Patterns
     source: |
@@ -3604,7 +3607,53 @@ cases:
           PatternFork(PatternNode left, PatternNode right) { this.left = left; this.right = right; }
       }
 
+      sealed interface PatternOption<T> permits PatternSome, PatternNone { }
+
+      record PatternSome<T>(T value) implements PatternOption<T> { }
+
+      record PatternNone<T>() implements PatternOption<T> { }
+
+      record PatternBox<T>(PatternOption<T> in, int size) { }
+
+      record PatternLoud(Object in, int size) {
+          public Object in() { System.out.print("in "); return in; }
+
+          public int size() { System.out.print("size "); return size; }
+      }
+
       class Patterns {
+          static final int LIMIT = 10;
+
+          static String opened(PatternBox<String> box) {
+              String answer = "";
+              switch (box) {
+                  case PatternBox(PatternSome(var text), int size) when size > LIMIT: answer = "large " + text; break;
+                  case PatternBox(PatternSome(String text), var size): answer = text + size; break;
+                  case PatternBox(PatternNone(), _): answer = "none";
+              }
+              return answer;
+          }
+
+          static String boxed(Integer i, Character c) {
+              return switch (i) {
+                  case 1, 2 -> "few";
+                  case Integer n when n > LIMIT -> "over " + n;
+                  case Integer n when LIMIT > 0 -> "n" + n;
+              } + switch (c) {
+                  case 'a' -> " a";
+                  case null -> " none";
+                  default -> " " + c;
+              };
+          }
+
+          static String text(String s) {
+              return switch (s) {
+                  case CharSequence c when c.length() > 3 -> "long";
+                  case CharSequence c -> "short " + c;
+                  case null -> "null";
+              };
+          }
+
           static double area(PatternShape s) {
               return switch (s) {
                   case PatternCircle c -> 3 * c.r() * c.r();
@@ -3669,6 +3718,11 @@ cases:
               while (!(o instanceof String text)) { o = "done"; }
               System.out.println(text + " " + size + " " + both + " " + (o instanceof Object any ? any : "null") + " " + (o instanceof PatternShape));
               try { area(null); } catch (RuntimeException e) { System.out.println("a pattern switch over null throws"); }
+              Object loud = new PatternLoud("t", 3);
+              if (loud instanceof PatternLoud(String in, int n) && n > 2) System.out.print(in + n + ", ");
+              System.out.println(opened(new PatternBox<>(new PatternSome<>("t"), 3)) + ", " + opened(new PatternBox<>(new PatternNone<>(), 3)));
+              try { opened(new PatternBox<>(null, 4)); } catch (MatchException e) { System.out.println(e); }
+              System.out.println(boxed(2, 'a') + ", " + boxed(7, 'b') + ", " + boxed(11, null) + ", " + text("text") + ", " + text("s") + ", " + text(null));
               System.out.println(PatternShape.class.isSealed() + " " + PatternNode.class.isSealed() + " "
                       + PatternCircle.class.isSealed() + " " + String[].class.isSealed() + " "
                       + int.class.isSealed() + " " + Object.class.isSealed());
@@ -3680,6 +3734,9 @@ cases:
       null!, big 42, int 7, str s, diag 3, pt 3, shape, ?
       empty text leaf4 other x<y 1 2 done point 1 true done false
       a pattern switch over null throws
+      in size t3, t3, none
+      java.lang.MatchException
+      few a, n7 b, over 11 none, long, short s, null
       true true false false false false
   # A class whose static initialization prints, or reads what another class can change,
   # is initialized at its first use, its superclass first and a cycle as the language
@@ -4767,7 +4824,9 @@ cases:
   # from the type the value is wanted as, and from the lambdas among the arguments, each
   # lowered once its own parameters are known. Overloads are chosen with them; no T makes
   # T[] an array of a primitive type. A method's type parameter bounded by a parameter of
-  # its class is under what that one is on the type the method is called on. What an array
+  # its class is under what that one is on the type the method is called on. What a
+  # conditional or a switch chooses among says each what the call may find; a lambda
+  # writes its parameters as any type a wildcard takes. What an array
   # and another type share is what an array is (JLS 4.10.4), two arrays of references an
   # array of what their elements share.
   - name: a-type-argument-is-found-from-the-arguments-the-target-and-the-lambdas
@@ -5119,6 +5178,70 @@ cases:
               System.out.println(same(new long[] { 7 })[0] + " " + kept.size() + shared(kept.get(1)) + " " + shared(on ? new int[0] : "s") + " " + shared(pick(new int[0], new Object())) + " " + copied(pick(new int[0], new long[0])) + " " + copied(ranks[0]) + " " + shared(words[0]) + words.length);
           }
 
+          static int sum(List<Shape> shapes) {
+              return shapes.stream().mapToInt(Inference::rank).sum();
+          }
+
+          static int rank(Shape shape) {
+              return shape instanceof Round(int r) ? r : 10;
+          }
+
+          // a call among what a conditional or a switch chooses is found as if it stood
+          // alone (JLS 15.25.3, 15.28.1, 18.2.1), and the values of a lambda each say
+          // what its interface answers
+          static void choices(boolean on) {
+              List<Integer> some = List.of(1, 2, 3);
+              System.out.println(some.stream().flatMap(n -> n > 1 ? Stream.of(n) : Stream.empty()).mapToInt(n -> n).sum() + " "
+                      + some.stream().flatMap(n -> n > 1 ? Stream.of(new Round(n)) : Stream.of(new Flat(n))).mapToInt(Inference::rank).sum() + " "
+                      + some.stream().flatMap(n -> switch (n) {
+                          case 1 -> Stream.of(new Round(n));
+                          case 2 -> Stream.empty();
+                          default -> Stream.of(new Flat(n));
+                      }).mapToInt(Inference::rank).sum() + " "
+                      + some.stream().map(n -> {
+                          if (n > 1) {
+                              return List.of(new Round(n));
+                          }
+                          return List.of(new Flat(n));
+                      }).mapToInt(l -> rank(l.get(0))).sum() + " "
+                      + sum(on ? List.of(new Round(5)) : List.of()) + " " + sum(on ? List.of(new Round(6)) : List.of(new Flat(1))) + " "
+                      + sum(switch (some.size()) {
+                          case 3 -> new ArrayList<>(List.of(new Flat(1)));
+                          default -> List.of(new Round(1));
+                      }) + " " + Stream.of("bb", "a").sorted(on ? Comparator.comparing(s -> s.length()) : Comparator.naturalOrder()).toList());
+              Map<String, Integer> ranks = new TreeMap<>(Map.of("a", 2, "b", 1));
+              System.out.println(ranks.entrySet().stream().sorted(Comparator.comparing(Map.Entry<String, Integer>::getValue).reversed()).toList() + " "
+                      + Stream.of(new Round(1), new Round(2)).filter((Object o) -> o != null).map((Shape s) -> rank(s)).toList());
+              // so is a function; a method reference through a value says what its
+              // function takes, one of several methods that takes any value nothing
+              // (JLS 15.13.1, 18.2.1)
+              Scale scale = new Scale(-1);
+              System.out.println(some.stream().map(on ? n -> "a" + n : String::valueOf).toList().get(0).length() + " "
+                      + Stream.of("b ", "c").map(on ? String::trim : Function.identity()).toList().get(0).length() + " "
+                      + some.stream().map(switch (some.size()) {
+                          case 3 -> n -> List.of(n + 1);
+                          case 4 -> n -> new ArrayList<Integer>();
+                          default -> {
+                              yield compose(n -> n, List::of);
+                          }
+                      }).toList().get(2).get(0).intValue() + " " + make(on ? () -> "m" : () -> "n").length() + " "
+                      + Stream.of("bb", "a", "ccc").sorted(Comparator.comparing(scale::weigh).reversed()).toList() + " "
+                      + Stream.of(10, 9, 2).sorted(Comparator.comparing(String::valueOf).reversed()).toList() + " "
+                      + compose(scale::weigh, n -> n + 1).apply("four") + " " + given(((Iterable<?>) some)::forEach));
+          }
+
+          static <E> int given(Consumer<Consumer<E>> each) {
+              List<E> all = new ArrayList<>();
+              each.accept(all::add);
+              return all.size();
+          }
+
+          record Scale(int by) {
+              int weigh(String s) {
+                  return this.by * s.length();
+              }
+          }
+
           static <T> T late(T other, Supplier<? extends T> made) {
               return made.get();
           }
@@ -5144,6 +5267,7 @@ cases:
           public static void main(String[] args) {
               System.out.println(NUMBERS.write(3.5, new Double[2]));
               beside();
+              choices(args.length == 0);
               arrays(args.length == 0);
               Map<String, List<Integer>> groups = new HashMap<>();
               groups.put("a", new ArrayList<>());
@@ -5213,6 +5337,9 @@ cases:
     expected: |
       3 of 2
       Flat[w=2] string 1 [] Integer Character Integer true z
+      5 15 11 15 5 6 10 [a, bb]
+      [a=2, b=1] [1, 2]
+      2 1 4 1 [a, bb, ccc] [9, 2, 10] -3 3
       7 2Serializable Serializable Object int[] int[] Serializable1
       [1] [n0, n1, n2] 2 0 0 0
       [0, 4, 16] [0.5, 1.5, 4.5, 9.5, 16.5] [2, 2, 2, 2, 3] 30 014916
@@ -10711,7 +10838,9 @@ cases:
               Map<?, ? extends Number> wild = fruit().collect(Collectors.toMap(s -> s, s -> s.length(), (a, b) -> a, TreeMap::new));
               List<Object> objects = fruit().collect(Collectors.toList());
               objects.add(1);
-              System.out.println(sizes + " " + wild + " " + objects);
+              List<Object> four = fruit().collect(Collectors.filtering(s -> s.length() > 3, Collectors.toList()));
+              Map<Integer, List<Comparable<?>>> firsts = fruit().collect(Collectors.groupingBy(s -> s.length(), Collectors.mapping(s -> s.charAt(0), Collectors.toList())));
+              System.out.println(sizes + " " + wild + " " + objects + " " + four + " " + firsts);
           }
 
           // a collector of the program's own class: its finisher is applied only where its
@@ -11240,7 +11369,7 @@ cases:
       }
     expected: |
       [5, 12, 4, 5, 5, 4, 5, 5, 5, 4, 5, 4]
-      7 9 11 5 6 {3=2, 4=1, 5=1} {apple=5, fig=3, pear=4} [pear, fig, apple, fig, 1]
+      7 9 11 5 6 {3=2, 4=1, 5=1} {apple=5, fig=3, pear=4} [pear, fig, apple, fig, 1] [pear, apple] {3=[f, f], 4=[p], 5=[a]}
       pearfigapplefig {3=figfig, 4=pear, 5=apple} {false=figfig, true=pearapple} pear.fig.apple.fig. [IDENTITY_FINISH][IDENTITY_FINISH]
       <pearfigapplefig> {3=<figfig>, 4=<pear>, 5=<apple>} {false=<figfig>, true=<pearapple>} <pear.fig.apple.fig.> [UNORDERED][]
       pearfigapplefig {3=figfig, 4=pear, 5=apple} <pearfigapplefig> false
@@ -15801,7 +15930,7 @@ cases:
                       System.out.println(ex);
                   }
               }
-              System.out.println("  a\n    b\n  ".stripIndent().replace("\n", "/") + "|" + " a\r\n\n  b \n ".stripIndent().replace("\n", "/") + "|" + "x\\ty\\101\\400\\\nz\\s".translateEscapes() + "|" + Character.toTitleCase('\u01C6') + Character.toTitleCase('q') + " " + Character.toTitleCase(0x10D0) + " " + Character.codePointAt(new StringBuilder("ab"), 1) + " " + Character.codePointCount("hello", 1, 4));
+              System.out.println("  a\n    b\n  ".stripIndent().replace("\n", "/") + "|" + " a\r\n\n  b \n ".stripIndent().replace("\n", "/") + "|" + "x\\ty\\101\\400\\\nz\\s".translateEscapes() + "|" + Character.toTitleCase('\u01C6') + Character.toTitleCase('q') + " " + Character.toTitleCase(0x10D0) + " " + Character.codePointAt(new StringBuilder("ab"), 1) + " " + Character.codePointCount("hello", 1, 4) + " " + "ab".transform(it -> it + it.length()).transform(String::length));
               Runnable[] refused = {() -> "a\\q".translateEscapes(), () -> Character.codePointCount(new StringBuilder("abc"), 2, 1)};
               for (Runnable each : refused) {
                   try {
@@ -15905,7 +16034,7 @@ cases:
       java.lang.IndexOutOfBoundsException
       java.lang.StringIndexOutOfBoundsException: Range [2, 7) out of bounds for length 6
       java.lang.StringIndexOutOfBoundsException: Range [-1, 2) out of bounds for length 6
-      a/  b/|a// b/|x	yA 0z |ǅQ 4304 98 3
+      a/  b/|a// b/|x	yA 0z |ǅQ 4304 98 3 3
       java.lang.IllegalArgumentException: Invalid escape sequence: \q \\u0071
       java.lang.IndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
       d83d \\uD83D
@@ -26329,8 +26458,9 @@ standalone:
               catch (IllegalArgumentException e) {
                   System.out.println(e);
               }
-              // a thread interrupted before it starts finds it out where it first sleeps
-              Thread sleeper = new Thread(() -> {
+              // a thread interrupted before it starts finds it out where it first sleeps, a
+              // virtual one with no words
+              Runnable sleeping = () -> {
                   System.out.println("starts interrupted " + Thread.currentThread().isInterrupted());
                   try {
                       Thread.sleep(10000);
@@ -26339,11 +26469,14 @@ standalone:
                   catch (InterruptedException e) {
                       System.out.println(e + " " + Thread.currentThread().isInterrupted());
                   }
-              });
-              sleeper.interrupt();
-              System.out.println(sleeper.isInterrupted());
-              sleeper.start();
-              sleeper.join();
+              };
+              Thread sleeper = new Thread(sleeping);
+              for (Thread each : new Thread[] { sleeper, Thread.ofVirtual().unstarted(sleeping) }) {
+                  each.interrupt();
+                  System.out.println(each.isInterrupted());
+                  each.start();
+                  each.join();
+              }
               // a thread waiting is interrupted by another
               Thread waiter = new Thread(() -> {
                   Thread self = Thread.currentThread();
@@ -26522,6 +26655,9 @@ standalone:
       true
       starts interrupted true
       java.lang.InterruptedException: sleep interrupted false
+      true
+      starts interrupted true
+      java.lang.InterruptedException false
       java.lang.InterruptedException false true
       wait null
       true false
@@ -54037,7 +54173,7 @@ standalone:
               throw new Worse("%d is the end", next(n));
           }
       }
-    stdout: |
+    stdout: |-
       (Bad)<2>2 is too many for a2 null no 1!2
       a2 and  1.50 java.lang.IllegalStateException: cause no 2!2
       <3>worse: 3% %d%% no 3!1
