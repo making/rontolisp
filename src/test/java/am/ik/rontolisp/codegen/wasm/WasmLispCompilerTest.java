@@ -1592,6 +1592,12 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite("(position i *v*)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(find i *v* :start 1)")).isLessThan(150);
 		assertThat(marginalBytesPerSite("(parse-integer *v* :start i)")).isLessThan(150);
+		// What finds a character in a string by its bytes is in no program that looks for
+		// none: measured 3,690, the bytes without it, and 4,864 once a character is
+		// looked for, 297 of them the scan and its question; the size levels never ask.
+		String scan = "(defun f (x s) (position x s)) (print (list (f 2 (list 1 2)) (f 'b (vector 'a 'b))%s))";
+		assertThat(compile(scan.formatted(""))).hasSizeLessThan(3_730);
+		assertThat(compile(scan.formatted(" (f #\\b \"ab\")"))).hasSizeLessThan(5_000);
 		// A vector is listed by a function of the runtime, not by a loop over aref, which
 		// brought the checks and the dispatch of one and a generic subtraction: measured
 		// 4,029, and 5,071 with the loop.

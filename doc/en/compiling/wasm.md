@@ -362,8 +362,8 @@ back.
 
 ### Optimizing for Size (`--optimize=size`)
 
-Eleven wasm-GC emissions and one trade of the WASM float printers deliberately
-spend bytes to gain speed, and all twelve are on at `--optimize=off` and
+Twelve wasm-GC emissions and one trade of the WASM float printers deliberately
+spend bytes to gain speed, and all thirteen are on at `--optimize=off` and
 `--optimize=default` alike:
 
 - an integer expression tree like `(logand (+ (ash x 7) i) #xFFFFFFFF)` compiles
@@ -395,6 +395,12 @@ spend bytes to gain speed, and all twelve are on at `--optimize=off` and
   than the call;
 - a comparison of two values neither of which is a literal compares two
   fixnums inline, about 40 bytes a site, ahead of the generic comparison;
+- a `position` or `find` with neither `:test` nor `:key`, where it may be asked
+  for a character of a string, first calls a function that compares the
+  string's bytes where they stand — about 250 bytes, held once, and 60 for the
+  call, which the sites of a program that has two or more share — ahead of the
+  walk that reads an element at a time; a program that never looks for a
+  character, or never in a string, has neither;
 - a `dotimes` in a function whose count is not a literal counts in a bare
   `i64`: a count whose integer range the compiler knows is unboxed once, and
   any other count is tested where the loop starts, a short body compiling
@@ -414,7 +420,7 @@ spend bytes to gain speed, and all twelve are on at `--optimize=off` and
   costs about 1 KB for a program that prints a float and is several times
   faster on random bit patterns (`.kb/format.md`).
 
-`--optimize=size` declines all twelve — the operator table and the `null`
+`--optimize=size` declines all thirteen — the operator table and the `null`
 report each become one shared function — except where the first is the smaller
 code:
 the compiler measures each integer tree both ways and keeps it unboxed when that

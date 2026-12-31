@@ -466,6 +466,12 @@ public final class AstOutliner {
 
 		private int measuredNodes;
 
+		/**
+		 * What one method may hold of the function or the form being cut, in nodes: the
+		 * budget of each piece, whatever is left where it was cut out.
+		 */
+		private int methodBudget;
+
 		private Cutter(boolean report) {
 			this.report = report;
 		}
@@ -495,6 +501,7 @@ public final class AstOutliner {
 					(int) ((long) nodes * budget.targetBytes() / budget.measuredBytes()));
 			this.measured = budget;
 			this.measuredNodes = nodes;
+			this.methodBudget = nodeBudget;
 			LispVal cut = cut(body, nodeBudget);
 			if (this.report) {
 				System.err.println("[outline] " + ((LispCons) defun.cdr()).car().print() + " nodes=" + nodes
@@ -535,6 +542,7 @@ public final class AstOutliner {
 					(int) ((long) nodes * budget.targetBytes() / budget.measuredBytes()));
 			this.measured = budget;
 			this.measuredNodes = nodes;
+			this.methodBudget = nodeBudget;
 			LispVal cut = cut(form, nodeBudget);
 			if (cut == form && isStatementRun(form)) {
 				// No branch and no argument list to cut, but a long run of small
@@ -594,6 +602,8 @@ public final class AstOutliner {
 		 * own local functions that what is left fits {@code budget} nodes}
 		 *
 		 * The same form back (by identity) when nothing could be cut.
+		 * @param budget what the method the form stands in still has room for: a piece
+		 * moved out of it has {@link #methodBudget} of its own
 		 */
 		private LispVal cut(LispVal form, int budget) {
 			if (!(form instanceof LispCons cons) || !cons.isProperList()) {
@@ -627,16 +637,18 @@ public final class AstOutliner {
 				}
 				int childNodes = nodes(child.form());
 				int rest = kept - childNodes;
-				if (rest <= budget && budget - rest >= budget / 2) {
+				if (rest <= budget && budget - rest >= this.methodBudget / 2) {
 					// Everything but this child already fits, and there is real room
 					// left for it: keep it in place and cut
 					// INSIDE it, so a form whose whole size is one nested sub-form (the
 					// (or (with-octets-parsing ...) (error 'eof)) spine) does not pay a
 					// closure for a cut that moves the problem rather than splitting it.
-					// Once the siblings have eaten half the budget the child is better
-					// off as its own method, where it gets the WHOLE budget again --
-					// without that floor an in-place descent hands the depths a budget
-					// of a dozen nodes and shreds them into closures.
+					// Once what stays has eaten half a method the child is better off as
+					// its own, where it gets a WHOLE method's budget again -- without
+					// that floor an in-place descent hands the depths a budget of a
+					// dozen nodes and shreds them into closures. A chain of ifs, each in
+					// the else arm of the one before, is so cut into runs of half a
+					// method, not into a closure an arm.
 					LispVal inner = cut(child.form(), budget - rest);
 					int innerNodes = nodes(inner);
 					if (rest + innerNodes > budget && (innerNodes <= budget || tailSplittable(inner))) {
@@ -659,7 +671,7 @@ public final class AstOutliner {
 					// Sorted largest first, so nothing bigger is left to try.
 					break;
 				}
-				replacements.put(child, wrap(cut(child.form(), budget)));
+				replacements.put(child, wrap(cut(child.form(), this.methodBudget)));
 				kept = rest + WRAP_NODES;
 			}
 			LispVal rebuilt = replacements.isEmpty() ? form : rebuild(parts, replacements);
@@ -727,7 +739,7 @@ public final class AstOutliner {
 			List<LispVal> out = new ArrayList<>();
 			out.add(new LispSymbol(LispNames.LIST_STAR));
 			out.addAll(parts.subList(1, keep));
-			out.add(wrap(cut(list(tail), budget)));
+			out.add(wrap(cut(list(tail), this.methodBudget)));
 			return list(out);
 		}
 
@@ -757,7 +769,7 @@ public final class AstOutliner {
 			tail.add(parts.get(0));
 			tail.addAll(parts.subList(keep, parts.size()));
 			List<LispVal> out = new ArrayList<>(parts.subList(0, keep));
-			out.add(list(List.of(LispTrue.INSTANCE, wrap(cut(list(tail), budget)))));
+			out.add(list(List.of(LispTrue.INSTANCE, wrap(cut(list(tail), this.methodBudget)))));
 			return list(out);
 		}
 

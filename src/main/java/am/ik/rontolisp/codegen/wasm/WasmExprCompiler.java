@@ -2626,16 +2626,19 @@ final class WasmExprCompiler {
 			case LispNames.REVERSE -> compileExpansion(LispMacroExpander.expandReverse(cons), ctx, tail);
 			case LispNames.MEMBER -> compileExpansion(LispMacroExpander.expandMember(cons), ctx, tail);
 			case LispNames.FIND -> compileExpansion(
-					LispMacroExpander.expandFind(cons, true, ctx.functions.containsKey(LispNames.POSITION_RUNTIME)),
+					LispMacroExpander.expandFind(cons, true, ctx.functions.containsKey(LispNames.POSITION_RUNTIME),
+							WasmIntFusionCompiler.speedTradesEnabled(ctx)),
 					ctx, tail);
 			case LispNames.FIND_IF -> compileExpansion(LispMacroExpander.expandFindIf(cons), ctx, tail);
 			case LispNames.FIND_IF_NOT -> compileExpansion(LispMacroExpander.expandFindIfNot(cons), ctx, tail);
 			case LispNames.MEMBER_IF -> compileExpansion(LispMacroExpander.expandMemberIf(cons), ctx, tail);
 			case LispNames.POSITION -> compileExpansion(
-					LispMacroExpander.expandPosition(cons, true, ctx.functions.containsKey(LispNames.POSITION_RUNTIME)),
+					LispMacroExpander.expandPosition(cons, true, ctx.functions.containsKey(LispNames.POSITION_RUNTIME),
+							WasmIntFusionCompiler.speedTradesEnabled(ctx)),
 					ctx, tail);
-			case LispNames.POSITION_SCAN ->
-				compileExpansion(LispMacroExpander.expandPositionScan(cons, true), ctx, tail);
+			case LispNames.POSITION_SCAN -> compileExpansion(
+					LispMacroExpander.expandPositionScan(cons, true, WasmIntFusionCompiler.speedTradesEnabled(ctx)),
+					ctx, tail);
 			case LispNames.POSITION_IF -> compileExpansion(LispMacroExpander.expandPositionIf(cons), ctx, tail);
 			case LispNames.POSITION_IF_NOT -> compileExpansion(LispMacroExpander.expandPositionIfNot(cons), ctx, tail);
 			case LispNames.COMPLEMENT -> compileExpansion(LispMacroExpander.expandComplement(cons), ctx, tail);
@@ -2746,6 +2749,7 @@ final class WasmExprCompiler {
 			case LispNames.SORT_BY_KEYS -> compileBulkCall(cons, 4, WasmBulkRuntimeBuilder.SORT, ctx);
 			case LispNames.SEQ_LIST_TO_VECTOR -> compileBulkCall(cons, 1, WasmBulkRuntimeBuilder.LIST_TO_VECTOR, ctx);
 			case LispNames.VECTOR_TO_LIST -> compileBulkCall(cons, 1, WasmBulkRuntimeBuilder.VECTOR_TO_LIST, ctx);
+			case LispNames.STRING_POSITION -> compileBulkCall(cons, 5, WasmBulkRuntimeBuilder.STRING_POSITION, ctx);
 			case LispNames.REVERSED_CHARS_TO_STRING_INTERNAL -> {
 				WasmEmitHelper.requireCharvecPossible(ctx, "%reversed-chars-to-string");
 				compileBulkCall(cons, 1, WasmBulkRuntimeBuilder.REVERSED_CHARS_TO_STRING, ctx);

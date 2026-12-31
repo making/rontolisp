@@ -1395,10 +1395,8 @@ class JavaLoweringTest {
 				class %s { static String of(int n) { String c = null; if (n > 1) { c = "%s%%d"; } return String.format(c, n); }
 				    public static void main(String[] args) { System.out.println(of(2) + L6.of(3)); } }
 				""";
-		assertThat(Java
-			.read(beside.formatted("L5", "a"), "L5.java",
-					(from, path) -> path.equals("L6.java")
-							? new JavaFiles.Source(path, beside.formatted("L6", "b")) : null)
+		assertThat(Java.read(beside.formatted("L5", "a"), "L5.java",
+				(from, path) -> path.equals("L6.java") ? new JavaFiles.Source(path, beside.formatted("L6", "b")) : null)
 			.stream()
 			.map(LispVal::print)).anyMatch(form -> form.startsWith("(DEFUN |L6.of(int)|") && form.contains("\"b\""));
 		// a Formatter's walk is the one walk of a program that has it
@@ -3882,6 +3880,39 @@ class JavaLoweringTest {
 						        return method(type, name);
 						    }
 						    public static String found() throws Exception { return named(Extra.class, "links").getName(); }
+						    interface Log { String log(String control, Object... args); }
+						    static final class Held implements Log {
+						        private final String prefix;
+						        Held(String prefix) { this.prefix = prefix; }
+						        public String log(String control, Object... args) { return shown(this.prefix + control, args); }
+						    }
+						    private static String shown(String control, Object... args) { return String.format(control, args); }
+						    private static String through(Log log, String control) { return log == null ? "" : log.log(control, 7); }
+						    private static String outer(String control) {
+						        return through(null, control) + through(new Held("%x "), control);
+						    }
+						    public static String handed() {
+						        String control = name();
+						        if (control.isEmpty()) { control = "%d"; }
+						        return outer("%s") + String.format(control, 7);
+						    }
+						    static final class Late { int n() { return 1; } }
+						    private static int asks(Object of) {
+						        return new Object() { int n() { return of instanceof Late late ? late.n() + told() : 0; } }.n();
+						    }
+						    private static int told() { return 2; }
+						    private static Object late() { return new Late(); }
+						    public static int local() { return asks("x") + asks(late()); }
+						    private static String name() { return "n"; }
+						    public static String assigned(String[] of) {
+						        String last = name();
+						        for (String each : of) { last = last.isEmpty() ? "e" : last.trim() + each.length(); }
+						        return last;
+						    }
+						    static final class Silent { public String toString() { return null; } }
+						    private static String text(Object of) { return of.toString(); }
+						    private static Object silent() { return new Silent(); }
+						    public static boolean texts() { return text("a").equals("a") && text(silent()) == null; }
 						}
 						class Hidden { static int three() { return 3; } }
 						""",
@@ -4024,12 +4055,17 @@ class JavaLoweringTest {
 		// the body before it; a lookup by the names a method's parameters give, which its
 		// callers pass on, the last a constant's; a body lowered before its question was
 		// answered otherwise (the formatter's initialization making its ISO_INSTANT once
-		// the last class reads it); what the report of what nothing caught reaches --
-		// each a pass of its own otherwise
+		// the last class reads it), a local class in one too; what the report of what
+		// nothing caught reaches; what gives a format its control through each method, a
+		// field and an interface whose class is made behind the call, and a local by what
+		// a method answers, with what is written by the texts they are; a local assigned
+		// below the value it is declared with and a text that is null by a class made
+		// behind the call that answers it -- each a pass of its own otherwise
 		String chained = """
 				package app;
 				public class Main { public static void main(String[] a) throws Exception {
-				    IO.println(lib.Extra.links() + lib.Extra.found()); } }
+				    IO.println(lib.Extra.links() + lib.Extra.found() + lib.Extra.handed() + lib.Extra.local()
+				            + lib.Extra.assigned(a) + lib.Extra.texts()); } }
 				""";
 		JavaLowering.Lowered lowered = JavaLowering.lowered(JavaParser.parse(chained, "app/Main.java", "Main"), chained,
 				"app/Main.java", files);

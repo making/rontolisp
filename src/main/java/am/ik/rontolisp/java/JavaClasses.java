@@ -787,6 +787,9 @@ final class JavaClasses {
 	 */
 	final Map<Object, Given> given = new HashMap<>();
 
+	/** The {@link Given#readers} of what was found to be given another text since. */
+	final Set<Object> outdated = new java.util.LinkedHashSet<>();
+
 	/** The few texts the program gives a value, as far as its passes found them. */
 	final class Given implements JavaEmitter.Naming {
 
@@ -794,6 +797,9 @@ final class JavaClasses {
 		static final int MOST = 16;
 
 		private JavaEmitter.@Nullable Texts texts;
+
+		/** The bodies of a library lowered for the texts found so far. */
+		final Set<Object> readers = new java.util.LinkedHashSet<>();
 
 		/**
 		 * @param absent whether it can be {@code null} whatever it is given
@@ -815,6 +821,7 @@ final class JavaClasses {
 				this.texts = all;
 				// what was lowered for the texts found so far is lowered again
 				changed();
+				outdated.addAll(this.readers);
 			}
 		}
 
