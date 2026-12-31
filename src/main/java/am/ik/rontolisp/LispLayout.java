@@ -43,9 +43,13 @@ import java.util.List;
  * it, and calling it calls the function in its {@link #FUNCALLABLE_CELL}
  * @param namedKeys whether a slot key prints as the type's name does ({@link Keys#NAME})
  * and not as the keyword Common Lisp's is
+ * @param bare whether an instance prints as its type's name alone, as one of
+ * {@link Kind#OPAQUE} does, and no {@code #S} a running program reads names the type: its
+ * slots are another language's fields ({@link LispNames#DEFSTRUCT_BARE}). A
+ * {@link Kind#STRUCT} in all else
  */
 public record LispLayout(String tag, String printName, Kind kind, List<String> slotNames, List<LispVal> initforms,
-		int capacity, boolean funcallable, boolean namedKeys) {
+		int capacity, boolean funcallable, boolean namedKeys, boolean bare) {
 
 	/**
 	 * How slot keys print, of one layout or of every layout of a program: what the
@@ -441,6 +445,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * @param funcallable whether instances are funcallable
 	 * @param namedKeys whether a slot key prints as the type's name does
 	 * ({@link Keys#NAME})
+	 * @param bare whether an instance prints as its type's name alone
 	 */
 	public LispLayout {
 		slotNames = List.copyOf(slotNames);
@@ -459,7 +464,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout(String tag, String printName, Kind kind, List<String> slotNames, List<LispVal> initforms,
 			int capacity) {
-		this(tag, printName, kind, slotNames, initforms, capacity, false, false);
+		this(tag, printName, kind, slotNames, initforms, capacity, false, false, false);
 	}
 
 	/**
@@ -499,7 +504,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout withCapacity(int reserved) {
 		return reserved <= this.capacity ? this : new LispLayout(this.tag, this.printName, this.kind, this.slotNames,
-				this.initforms, reserved, this.funcallable, this.namedKeys);
+				this.initforms, reserved, this.funcallable, this.namedKeys, this.bare);
 	}
 
 	/**
@@ -510,7 +515,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout printedAs(String name) {
 		return new LispLayout(this.tag, name, this.kind, this.slotNames, this.initforms, this.capacity,
-				this.funcallable, this.namedKeys);
+				this.funcallable, this.namedKeys, this.bare);
 	}
 
 	/**
@@ -520,7 +525,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout asFuncallable() {
 		return new LispLayout(this.tag, this.printName, this.kind, this.slotNames, this.initforms,
-				Math.max(this.capacity, slotCount() - FUNCALLABLE_CELL), true, this.namedKeys);
+				Math.max(this.capacity, slotCount() - FUNCALLABLE_CELL), true, this.namedKeys, this.bare);
 	}
 
 	/**
@@ -529,7 +534,16 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 */
 	public LispLayout withNamedKeys() {
 		return new LispLayout(this.tag, this.printName, this.kind, this.slotNames, this.initforms, this.capacity,
-				this.funcallable, true);
+				this.funcallable, true, this.bare);
+	}
+
+	/**
+	 * The same layout printing as its type's name alone ({@link #bare()}).
+	 * @return the bare layout
+	 */
+	public LispLayout asBare() {
+		return new LispLayout(this.tag, this.printName, this.kind, this.slotNames, this.initforms, this.capacity,
+				this.funcallable, this.namedKeys, true);
 	}
 
 	/**
@@ -564,6 +578,9 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * @return the rule, never {@link Keys#BOTH}
 	 */
 	public Keys keys() {
+		if (this.bare) {
+			return Keys.TEXT;
+		}
 		for (String name : this.slotNames) {
 			if (LispSymbol.requiresEscape(name)) {
 				return this.namedKeys ? Keys.NAME : Keys.KEYWORD;

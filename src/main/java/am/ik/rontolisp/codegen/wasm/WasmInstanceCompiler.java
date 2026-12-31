@@ -1104,16 +1104,22 @@ final class WasmInstanceCompiler {
 
 	/** {@code (%obj-tag obj)}: the tag symbol, or nil for a non-instance. */
 	static void compileTag(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compileLayoutSymbol(cons, ctx, WasmInstanceLayouts::tagOffset, ctx.layoutFormat::tagLength);
+		compileLayoutSymbol(cons, ctx, ctx.layoutFormat::tag);
 	}
 
 	/** {@code (%obj-type obj)}: the type's name, or nil for a non-instance. */
 	static void compileType(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compileLayoutSymbol(cons, ctx, ctx.layoutFormat::nameOffset, ctx.layoutFormat::nameLength);
+		compileLayoutSymbol(cons, ctx, ctx.layoutFormat::name);
 	}
 
-	private static void compileLayoutSymbol(LispCons cons, WasmLispCompiler.Ctx ctx, Consumer<WasmWriter> offset,
-			Consumer<WasmWriter> length) {
+	/** A text of a layout record: {@link WasmInstanceLayouts.Format#tag} or the name. */
+	private interface LayoutText {
+
+		void read(WasmWriter w, Consumer<WasmWriter> address, Consumer<WasmWriter> result, Consumer<WasmWriter> taken);
+
+	}
+
+	private static void compileLayoutSymbol(LispCons cons, WasmLispCompiler.Ctx ctx, LayoutText text) {
 		List<LispVal> args = cons.toList();
 		if (gateOff(ctx)) {
 			evaluateForEffectThenNil(args.get(1), ctx);
@@ -1127,7 +1133,7 @@ final class WasmInstanceCompiler {
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.writeRefType(true, Type.EQ);
-		pushLayoutSymbol(ctx, objSlot, offset, length);
+		pushLayoutSymbol(ctx, objSlot, text);
 		ctx.writer.write(Instruction.ELSE);
 		refNull(ctx);
 		ctx.writer.write(Instruction.END);
@@ -1139,13 +1145,9 @@ final class WasmInstanceCompiler {
 	 * the text, so the symbol's id is the interned offset and it is {@code eq} to the
 	 * same symbol spelled in the program or interned at run time.
 	 */
-	private static void pushLayoutSymbol(WasmLispCompiler.Ctx ctx, int objSlot, Consumer<WasmWriter> offset,
-			Consumer<WasmWriter> length) {
-		pushLayout(ctx, objSlot);
-		offset.accept(ctx.writer);
-		pushLayout(ctx, objSlot);
-		length.accept(ctx.writer);
-		WasmEmitHelper.emitStrBuildCall(ctx.writer);
+	private static void pushLayoutSymbol(WasmLispCompiler.Ctx ctx, int objSlot, LayoutText text) {
+		text.read(ctx.writer, w -> pushLayout(ctx, objSlot), w -> w.writeRefType(true, Type.EQ),
+				WasmEmitHelper::emitStrBuildCall);
 	}
 
 	/**
@@ -1174,8 +1176,21 @@ final class WasmInstanceCompiler {
 		setLocal(ctx, listSlot);
 		// The cursor starts at the LAYOUT's slot count, not at array.len: a
 		// change-class-reserved slots array is longer than the layout describes.
+		// A word has no count, and its structure no such room.
+		if (ctx.layoutFormat.words()) {
+			ctx.layoutFormat.isWord(ctx.writer, w -> pushLayout(ctx, objSlot));
+			ctx.writer.write(Instruction.IF);
+			ctx.writer.write(Type.I32);
+			getLocal(ctx, objSlot);
+			pushSlots(ctx);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+			ctx.writer.write(Instruction.ELSE);
+		}
 		pushLayout(ctx, objSlot);
 		ctx.layoutFormat.slotCount(ctx.writer);
+		if (ctx.layoutFormat.words()) {
+			ctx.writer.write(Instruction.END);
+		}
 		i32Const(ctx, 1);
 		ctx.writer.write(Instruction.I32_SUB);
 		refI31(ctx);
@@ -1318,7 +1333,11 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.BR, 0);
 		ctx.writer.write(Instruction.END); // end loop
 		ctx.writer.write(Instruction.END); // end block
-		pushLayoutSymbol(ctx, objSlot, ctx.layoutFormat::nameOffset, ctx.layoutFormat::nameLength);
+		pushLayout(ctx, objSlot);
+		ctx.layoutFormat.nameOffset(ctx.writer);
+		pushLayout(ctx, objSlot);
+		ctx.layoutFormat.nameLength(ctx.writer);
+		WasmEmitHelper.emitStrBuildCall(ctx.writer);
 		getLocal(ctx, listSlot);
 		WasmEmitHelper.emitNewCons(ctx);
 		setLocal(ctx, listSlot);

@@ -42,14 +42,11 @@ costs); an eager initialization raises such an error before `main`.
     `_prin1_to_str` alone, 544,150 with both), but a dispatcher's no-match arm is then
     `unreachable` and has to raise (`emitDispatchCases`, "End default block"; the spread
     `_arity_chk` likewise).
-  - `%java-no-receiver` makes a text out of the signature each generated dispatcher hands it
-    (`run() has no implementation for its receiver`); a JDK's answer is `ClassCastException`,
-    which needs neither (not measured).
 - **What an unchecked cast let through** is not yet a `ClassCastException` everywhere
-  (`deviations.md`, the artefacts' "raw/"): a call through an interface a class implements too
-  (`%java-no-receiver`) and of a lambda of another count are a `RuntimeException`, a value read
-  as a `boolean` a `NullPointerException` (`%java-unbox-boolean`), all on the four backends; an
-  unboxing as `int` and a call of an interface's method trap on wasm alone.
+  (`deviations.md`, the artefacts' "raw/"): a call of a lambda of another count is a
+  `RuntimeException`, a value read as a `boolean` a `NullPointerException`
+  (`%java-unbox-boolean`), both on the four backends; an unboxing as `int` and a call of an
+  interface's method trap on wasm alone.
 - **`Object.toString()` of a class overriding `hashCode()` alone** writes the identity hash on
   the four backends, a JDK's `hashCode()`'s (the artefacts' `raw/Digits.java`).
 - **Not run with a native binary** since a module of Java alone signals its raw failures itself:

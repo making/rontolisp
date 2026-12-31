@@ -26,11 +26,10 @@ final class ZoneNames {
      * The names the program writes for the regions it holds: the groups of six names a
      * kind of locale writes for a region, each once, separated by \u0001, ended by
      * \u0002, the last by \u0003; then for each region, in the order of their places, the
-     * number of its group of each kind (the root, English, British, Canadian) and its
-     * spans, separated by \u0001, ended by \u0002. A name is empty where English has the
-     * same, but the root's in full: that of the zone as a whole, its city, is empty where it
-     * is the last part of its id, those of standard and daylight time where they are its
-     * city's marked.
+     * number of its group of each kind (the root, English, British, Canadian), its city,
+     * empty where it is the last part of its id, and its spans, separated by \u0001, ended
+     * by \u0002. A name is empty where English has the same, and begins with \u0004 where it
+     * begins with the region's city.
      */
     private static native String written0();
 
@@ -173,18 +172,14 @@ final class ZoneNames {
         }
         int place = time * 2 + (full ? 1 : 0);
         String name = names(entry, kind)[place];
-        if (!name.isEmpty()) {
+        if (name.isEmpty()) {
+            name = names(entry, 1)[place];
+        }
+        if (name.isEmpty() || name.charAt(0) != '\u0004') {
             return name;
         }
-        if (kind == 0 && full) {
-            // the root's: the city, or the last part of the id, marked for a time
-            String city = names(entry, 0)[5];
-            if (city.isEmpty()) {
-                city = id.substring(id.lastIndexOf('/') + 1);
-            }
-            return time == 2 ? city : city + (time == 0 ? " (+0)" : " (+1)");
-        }
-        return names(entry, 1)[place];
+        String city = entry[4];
+        return (city.isEmpty() ? id.substring(id.lastIndexOf('/') + 1) : city) + name.substring(1);
     }
 
     /** The six names of a region's entry in a kind of locale: its group of them. */
@@ -200,7 +195,7 @@ final class ZoneNames {
     static boolean daylight(ZoneId zone, long second) {
         boolean daylight = zone.getRules().isDaylightSavings(Instant.ofEpochSecond(second));
         String[] entry = written(zone.getId());
-        String spans = entry == null ? "" : entry[4];
+        String spans = entry == null ? "" : entry[5];
         for (int at = 0; at < spans.length();) {
             int comma = spans.indexOf(',', at);
             int end = spans.indexOf(',', comma + 1);

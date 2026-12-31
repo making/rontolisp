@@ -83,8 +83,14 @@ interface JavaEmitter {
 	/** What a member asks of the lowering it is called from. */
 	interface Context {
 
-		/** A value as text, as string concatenation makes it. */
+		/** A value as text, as string concatenation makes it: no {@code null}. */
 		LispVal stringOf(Typed value, int pos);
+
+		/**
+		 * A value as text, as {@code String.valueOf} makes it: {@code null} where the
+		 * {@code toString()} of an object answers it.
+		 */
+		LispVal textOf(Typed value, int pos);
 
 		/**
 		 * The arguments a call's variable arity took, by the array made of them: each as

@@ -487,7 +487,52 @@ cases:
               System.out.println('c');
               System.out.println(1.5);
               System.out.println(n);
+              nothing(new StringsNothing(), args);
           }
+
+          // an object whose toString() answers null: a text where one is concatenated, null where
+          // it is asked for, refused where the text is taken apart
+          static void nothing(Object o, String[] args) {
+              String s = "a" + o + "b", valued = String.valueOf(o), own = o.toString();
+              s += o;
+              System.out.println(s + " " + (valued == null) + (own == null) + " " + valued + own + " " + new StringBuilder("c").append(o).insert(0, o) + " " + Objects.toString(o, "d") + " " + Arrays.asList(o, 1) + " " + new StringsHeld(o, "e") + " " + String.format("%s %b", o, o) + " " + String.format(args.length == 0 ? "%s|%s" : "", o, 1) + String.format(control(args), o) + " " + new IllegalStateException(String.valueOf(o)).getMessage());
+              System.out.println(o);
+              PrintStream held = System.out;
+              held.println(o);
+              String prints = "prints";
+              for (int refused = 0; refused < 7; refused++) {
+                  try {
+                      switch (refused) {
+                          case 0 -> System.out.print(o);
+                          case 1 -> System.out.print(String.format("%6s", o));
+                          case 2 -> System.out.print(String.format("%S", o));
+                          case 3 -> System.out.print(String.format(args.length == 0 ? "%.2s" : "", o));
+                          case 4 -> new PrintWriter(new StringWriter()).print(o);
+                          case 5 -> held.print(o);
+                          default -> System.out.print(valued.length());
+                      }
+                      prints += " taken";
+                  }
+                  catch (NullPointerException e) {
+                      prints += " refused";
+                  }
+              }
+              System.out.println(prints);
+          }
+
+          static String control(String[] args) {
+              return args.length == 0 ? "|%s" : args[0];
+          }
+      }
+
+      class StringsNothing {
+          @Override
+          public String toString() {
+              return null;
+          }
+      }
+
+      record StringsHeld(Object held, String text) {
       }
     expected: |
       null: null null null c121.5true 	|"q"\ é A312
@@ -499,6 +544,10 @@ cases:
       c
       1.5
       null
+      anullbnull truetrue nullnull nullcnull null [null, 1] StringsHeld[held=null, text=e] null true null|1|null null
+      null
+      null
+      prints refused refused refused refused refused refused refused
   # A static final field of a primitive type or String with a constant initializer is
   # inlined, so the order of the classes does not matter; any other static field is set
   # before main, in order.
@@ -2041,6 +2090,14 @@ cases:
               void run() throws Exception;
           }
 
+          interface Named {
+              String name();
+          }
+
+          record Cat(String name) implements Named { }
+
+          record Dog(String name) implements Named { }
+
           static void attempt(String what, Step step) {
               try {
                   step.run();
@@ -2174,6 +2231,14 @@ cases:
               } catch (RuntimeException e) {
                   System.out.println("polluted " + e.getClass().getName());
               }
+              raw.addAll(List.of(new Cat("tama"), new Dog("pochi")));
+              List<Named> named = raw;
+              try {
+                  System.out.println(named.get(1).name() + " " + named.get(2).name());
+                  System.out.println(named.get(0).name());
+              } catch (RuntimeException e) {
+                  System.out.println("polluted receiver " + e.getClass().getName());
+              }
               Runnable nothing = args.length > 5 ? () -> { } : null;
               attempt("function", () -> nothing.run());
           }
@@ -2224,6 +2289,8 @@ cases:
       -9223372036854775807 -9223372036854775804 [-9223372036854775808, -9223372036854775807, -9223372036854775808] [-9223372036854775808, -9223372036854775807]
       multi-catch NullPointerException
       polluted java.lang.ClassCastException
+      tama pochi
+      polluted receiver java.lang.ClassCastException
       function: java.lang.NullPointerException true
   # try-with-resources is the statement the language specifies: the resources closed in
   # reverse, a null one skipped, an exception of close suppressed by the body's, a
@@ -51506,6 +51573,246 @@ standalone:
     stdout: |
       own main boom
     status: 1
+  # A program that prints objects of types that tell their classes alone holds no text of
+  # any other value: each type's own function over the classes under it. A null object, and
+  # a toString() answering null where a text is concatenated, is "null"; String.valueOf and
+  # toString() answer that null, and a print or a width refuses it.
+  - name: the-text-of-an-object-whose-type-tells-its-class
+    file: OwnTexts.java
+    source: |
+      import java.time.Duration;
+      import java.time.LocalDate;
+
+      public class OwnTexts {
+          static StringBuilder log = new StringBuilder();
+
+          static class Base {
+              final String name;
+
+              Base(String name) {
+                  this.name = name;
+              }
+
+              @Override
+              public String toString() {
+                  log.append("t").append(name);
+                  return name;
+              }
+
+              String me() {
+                  return "me " + this;
+              }
+          }
+
+          static class Low extends Base {
+              Low(String name) {
+                  super(name);
+              }
+
+              @Override
+              public String toString() {
+                  return "low " + super.toString();
+              }
+          }
+
+          static class Refusing extends Base {
+              Refusing() {
+                  super("r");
+              }
+
+              @Override
+              public String toString() {
+                  throw new IllegalStateException("no text of " + name);
+              }
+          }
+
+          static class Bare {
+          }
+
+          static class Clothed extends Bare {
+              @Override
+              public String toString() {
+                  return "clothed";
+              }
+          }
+
+          static class Quiet {
+              final boolean quiet;
+
+              Quiet(boolean quiet) {
+                  this.quiet = quiet;
+              }
+
+              @Override
+              public String toString() {
+                  return quiet ? null : "loud";
+              }
+          }
+
+          sealed interface Tree permits Leaf, Node {
+          }
+
+          record Leaf(int value) implements Tree {
+          }
+
+          record Node(Tree left, Tree right, Color color, Integer weight, String text) implements Tree {
+          }
+
+          interface Named {
+              String name();
+          }
+
+          enum Color implements Named {
+              RED, GREEN {
+                  @Override
+                  public String toString() {
+                      return "green!";
+                  }
+              }
+          }
+
+          static Base make(String name) {
+              log.append("m").append(name);
+              return new Base(name);
+          }
+
+          static Base none(String name) {
+              log.append("n").append(name);
+              return null;
+          }
+
+          static <T extends Base> String bounded(T t) {
+              return "t " + t;
+          }
+
+          // what a method answers and a local holds is null where one of the values is
+          static String some(boolean b) {
+              return b ? "some" : also(b);
+          }
+
+          static String also(boolean b) {
+              return b ? some(b) : "also";
+          }
+
+          static String lost(boolean b) {
+              return b ? "lost" : gone(b);
+          }
+
+          static String gone(boolean b) {
+              return b ? lost(b) : null;
+          }
+
+          static String looped(int n) {
+              String s = "s";
+              for (int i = 0; i < n; i++) {
+                  s = i == 1 ? null : s + i;
+              }
+              return s;
+          }
+
+          static String tried(String t) {
+              String s;
+              try {
+                  s = "l" + t.length();
+              } catch (NullPointerException e) {
+                  s = "refused";
+              }
+              return s;
+          }
+
+          static void told(String text) {
+              System.out.println(text + " | " + log);
+              log = new StringBuilder();
+          }
+
+          public static void main(String[] args) {
+              Base base = new Base("b"), low = new Low("l"), none = null;
+              told(base + " " + low + " " + none + " " + low.me() + " " + bounded(low) + " " + bounded(null));
+              System.out.println(low);
+              System.out.println(none);
+              Bare bare = new Bare(), clothed = new Clothed();
+              String own = bare.toString();
+              System.out.println(own.substring(0, own.indexOf('@')) + " " + ("" + bare).equals(own) + " " + clothed + " " + clothed.toString());
+              Tree tree = new Node(new Leaf(1), new Node(new Leaf(2), null, null, null, null), Color.GREEN, 7, "x");
+              Named red = Color.RED, unnamed = new Named() {
+                  public String name() {
+                      return "n";
+                  }
+
+                  @Override
+                  public String toString() {
+                      return "unnamed " + args.length;
+                  }
+              };
+              System.out.println(tree + " " + tree.toString().length() + " " + red + " " + Color.GREEN + " " + unnamed);
+              LocalDate date = LocalDate.of(2026, 12, 31), undated = null;
+              System.out.println(date + " " + undated + " " + Duration.ofSeconds(90) + " " + date.getDayOfWeek());
+              Exception caught = null;
+              String text = "caught " + caught;
+              try {
+                  text += make("a") + "" + none("a") + new Refusing() + make("b");
+              } catch (RuntimeException e) {
+                  told(text + " " + e + " " + new Error(e));
+              }
+              // each once, from the left, its text made before the next operand is evaluated
+              Base changed = new Base("c");
+              Base[] bases = { make("e"), null, make("f") };
+              int i = 0;
+              text = changed + "-" + (changed = make("d")) + "-" + changed + bases[i++] + bases[i++] + bases[i++] + i;
+              told(text);
+              String held = "late";
+              System.out.println(held.charAt((held = "abcdef").length() - 5) + held + held.substring((held = "xy").length()) + held);
+              System.out.printf("%s %s %S|%4s|", make("u"), none("u"), make("v"), make("w"));
+              told(String.format("%s", make("x")) + String.valueOf(make("y")) + String.valueOf(none("y")));
+              told(new StringBuilder().append(make("h")).append(none("h")).insert(0, make("i")).toString());
+              // a toString() answering null is a text in a concatenation, null where it is asked for
+              Quiet quiet = new Quiet(true), loud = new Quiet(false), silent = null;
+              text = "q" + quiet + loud + silent;
+              text += quiet;
+              System.out.println(text + " " + (String.valueOf(quiet) == null) + " " + String.valueOf(silent) + " " + (quiet.toString() == null) + String.valueOf(loud) + " " + String.valueOf(quiet));
+              System.out.println(quiet);
+              System.out.println(new StringBuilder("s").append(quiet).append(loud).insert(0, quiet) + String.format("%s %5s", quiet, loud));
+              for (int refused = 0; refused < 3; refused++) {
+                  try {
+                      switch (refused) {
+                          case 0 -> System.out.print(quiet);
+                          case 1 -> System.out.println(String.format("%5s", quiet));
+                          default -> System.out.println("" + silent.toString());
+                      }
+                  } catch (NullPointerException e) {
+                      System.out.println("refused " + refused);
+                  }
+              }
+              System.out.println(some(true) + some(false) + lost(true) + lost(false) + gone(true) + looped(1) + looped(2) + looped(3) + tried("abc") + tried(looped(2)));
+              // a box is the text of its value
+              Integer number = args.length, noNumber = null;
+              Long wide = 1L << 40;
+              Double real = 2.5;
+              Character letter = 'c';
+              Boolean yes = true, no = false, unknown = null;
+              System.out.println(number + " " + noNumber + " " + wide + " " + real + " " + letter + " " + yes + no + unknown + " " + (Float) 1.5f + (Byte) (byte) 3);
+          }
+      }
+    stdout: |
+      b low l null me low l t low l t null | tbtltltl
+      low l
+      null
+      OwnTexts$Bare true clothed clothed
+      Node[left=Leaf[value=1], right=Node[left=Leaf[value=2], right=null, color=null, weight=null, text=null], color=green!, weight=7, text=x] 136 RED green! unnamed 0
+      2026-12-31 null PT1M30S THURSDAY
+      caught null java.lang.IllegalStateException: no text of r java.lang.Error: java.lang.IllegalStateException: no text of r | tlmatana
+      c-d-denullf3 | memftcmdtdtdtetf
+      aabcdefcdefxy
+      u null V|   w|xynull | munumvmwtutvtwmxtxmytyny
+      ihnull | mhthnhmiti
+      qnullloudnullnull true null trueloud null
+      null
+      nullsnullloudnull  loud
+      refused 0
+      refused 1
+      refused 2
+      somealsolostnulllosts0nullnull2l3refused
+      0 null 1099511627776 2.5 c truefalsenull 1.53
   # A final instance field every construction of the program sets to one constant
   # folds; a subclass's constructor, a final field written after setAccessible(true),
   # and an instance a new by reflection makes keep the field.

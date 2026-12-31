@@ -24555,6 +24555,9 @@ public final class LispMacroExpander {
 		// (:%named-keys): the slot keys print as the type's name does
 		// (see LispNames.DEFSTRUCT_NAMED_KEYS).
 		boolean namedKeys = false;
+		// (:%bare): an instance prints as the type's name alone
+		// (see LispNames.DEFSTRUCT_BARE).
+		boolean bareInstances = false;
 		if (parts.get(1) instanceof LispSymbol plain) {
 			nameSym = plain;
 		}
@@ -24711,6 +24714,13 @@ public final class LispMacroExpander {
 									LispNames.DEFSTRUCT + " option is not supported: " + option.print());
 						}
 						namedKeys = true;
+					}
+					case LispNames.DEFSTRUCT_BARE -> {
+						if (optParts.size() > 1) {
+							throw new UnsupportedOperationException(
+									LispNames.DEFSTRUCT + " option is not supported: " + option.print());
+						}
+						bareInstances = true;
 					}
 					default -> throw new UnsupportedOperationException(
 							LispNames.DEFSTRUCT + " option is not supported: " + option.print());
@@ -24898,7 +24908,7 @@ public final class LispMacroExpander {
 		// instance tag, so it is not a specializer/typep type (CL agrees -- a typed
 		// struct is not a structure-object).
 		if (closRegistry != null && !typedVector) {
-			closRegistry.registerStruct(structName, includeParent, slotBases, slotDefaults, namedKeys);
+			closRegistry.registerStruct(structName, includeParent, slotBases, slotDefaults, namedKeys, bareInstances);
 			closRegistry.registerStructReadOnlySlots(structName, readOnlySlots);
 		}
 		List<LispVal> forms = new java.util.ArrayList<>();
@@ -25730,7 +25740,8 @@ public final class LispMacroExpander {
 						concNameOverride = structConcName(optValue);
 					}
 					case ":PREDICATE", ":COPIER", ":PRINT-OBJECT", ":PRINT-FUNCTION", ":NAMED",
-							LispNames.DEFSTRUCT_UNNAMED_MISS, LispNames.DEFSTRUCT_NAMED_KEYS -> {
+							LispNames.DEFSTRUCT_UNNAMED_MISS, LispNames.DEFSTRUCT_NAMED_KEYS,
+							LispNames.DEFSTRUCT_BARE -> {
 						// Readers only: neither defines a slot writer (:named moves slots
 						// only
 						// beside :type, which is opaque on its own).

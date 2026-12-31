@@ -117,15 +117,9 @@ public final class WasmOutliner {
 
 	/**
 	 * The bytes a window must hold beyond the reads of its locals, which stay where it
-	 * stood: twice a call, so that a frame is not paid for a byte or two.
+	 * stood: one more than a call.
 	 */
-	private static final int MIN_BODY = 6;
-
-	/**
-	 * The same for a window of cold code, and for one whose place is a tail call, which
-	 * leaves no frame: one more than a call.
-	 */
-	private static final int MIN_COLD_BODY = 4;
+	private static final int MIN_BODY = 4;
 
 	/**
 	 * The same for a window of a miss, where a level that prefers speed takes it: enough
@@ -151,8 +145,9 @@ public final class WasmOutliner {
 	 * @param module the module, its indices ordered by use again
 	 * @param funcRemap the function index the input had to the one the module has,
 	 * imports included; null when the functions kept their indices
+	 * @param made the functions that are runs, by the index the module has
 	 */
-	public record Outlined(byte[] module, int @Nullable [] funcRemap) {
+	public record Outlined(byte[] module, int @Nullable [] funcRemap, BitSet made) {
 	}
 
 	/** Which windows of a function the pass takes. */
@@ -244,7 +239,7 @@ public final class WasmOutliner {
 
 	private static Outlined outline(byte[] module, Scope scope, int threads) {
 		if (hasTable(module)) {
-			return new Outlined(module, null);
+			return new Outlined(module, null, new BitSet());
 		}
 		int functions = WasmSections.functionCount(module);
 		int @Nullable [] remap = null;
@@ -268,7 +263,12 @@ public final class WasmOutliner {
 			}
 			current = ordered.module();
 		}
-		return new Outlined(current, remap);
+		BitSet made = new BitSet();
+		made.set(0, WasmSections.functionCount(current));
+		for (int f = 0; f < functions; f++) {
+			made.clear(remap == null ? f : remap[f]);
+		}
+		return new Outlined(current, remap, made);
 	}
 
 	private static boolean hasTable(byte[] module) {
@@ -368,9 +368,6 @@ public final class WasmOutliner {
 		 */
 		final int least;
 
-		/** The same for one whose place is a tail call. */
-		final int leastLeaving;
-
 		/**
 		 * The cold instructions; an {@code else} and an {@code end} count as such, what
 		 * opened them being in the window with them.
@@ -401,7 +398,6 @@ public final class WasmOutliner {
 			this.dead = new boolean[n];
 			this.hash = new long[n];
 			this.least = windows == Windows.ALL ? MIN_BODY : MIN_MISS_BODY;
-			this.leastLeaving = windows == Windows.ALL ? MIN_COLD_BODY : MIN_MISS_BODY;
 			for (int i = 0; i < n; i++) {
 				Instr in = code.get(i);
 				this.cold.set(i, in.op == Instruction.ELSE || in.op == Instruction.END || cold.get(in.start));
@@ -495,6 +491,16 @@ public final class WasmOutliner {
 	 * its beginning, and what the code around it was.
 	 */
 	private record Frame(@Nullable Node base, int height, BlockType type, boolean loop, boolean outerDead) {
+	}
+
+	/**
+	 * Whether two instructions are a boxed constant: a place reads one from a global in
+	 * the bytes of a call ({@link WasmSharedConstants}), and a function that takes one as
+	 * an argument may take the number ({@link WasmI31Arguments}).
+	 */
+	private static boolean isBox(Instr in, Instr next) {
+		return in.op == Instruction.I32_CONST && next.op == Instruction.GC_PREFIX
+				&& next.sub == Instruction.I31_REF_NEW;
 	}
 
 	/**
@@ -1191,7 +1197,7 @@ public final class WasmOutliner {
 					break;
 				}
 				int results = fn.results(j, minLow);
-				if (results > 1 || body < (cold ? MIN_COLD_BODY : fn.leastLeaving)) {
+				if (results > 1 || body < (cold ? MIN_BODY : fn.least) || j == i + 1 && isBox(code.get(i), in)) {
 					continue;
 				}
 				int left = names.left(fn, j + 1);
@@ -1202,8 +1208,7 @@ public final class WasmOutliner {
 				// is
 				// not the last thing in it and the place is none itself.
 				boolean ends = fn.endsInCall(j, left, results);
-				if (!fn.leaves(i, j, left, results)
-						&& (out || !cold && (body < fn.least || (ends ? recursed : recurses)))) {
+				if (!fn.leaves(i, j, left, results) && (out || !cold && (ends ? recursed : recurses))) {
 					continue;
 				}
 				visitor.window(fn, i, j,

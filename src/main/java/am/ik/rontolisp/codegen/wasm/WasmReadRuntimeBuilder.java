@@ -172,10 +172,13 @@ final class WasmReadRuntimeBuilder {
 			// directory), and its %PATHNAME tag carries neither name prefix. A layout the
 			// bake left out has no instance in the module, so no entry either: the
 			// registry can hold one the program never constructs (class-name's
-			// (typep x 'class) seeds the metaobject classes).
+			// (typep x 'class) seeds the metaobject classes). Nor is a bare one
+			// #S-readable
+			// (LispLayout.bare).
 			List<LispLayout> layouts = new ArrayList<>();
 			for (LispLayout layout : registry.layouts().values()) {
-				if (layout.kind() != LispLayout.Kind.PATHNAME && layoutAddresses.containsKey(layout.tag())) {
+				if (layout.kind() != LispLayout.Kind.PATHNAME && !layout.bare()
+						&& layoutAddresses.containsKey(layout.tag())) {
 					layouts.add(layout);
 				}
 			}

@@ -188,7 +188,8 @@ public class PrintWriter extends Writer {
     }
 
     public void print(Object obj) {
-        text(String.valueOf(obj), false);
+        // toString(): refused where the object's own answers null
+        text(String.valueOf(obj).toString(), false);
     }
 
     public void println() {
