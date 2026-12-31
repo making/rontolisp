@@ -1,0 +1,246 @@
+== list contains
+java.lang.AssertionError: 
+Expecting List12:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following element(s):
+  [3]
+
+== list containsOnly
+java.lang.AssertionError: 
+Expecting ArrayList:
+  [1, 2]
+to contain only:
+  [1, 3]
+element(s) not found:
+  [3]
+and element(s) not expected:
+  [2]
+
+== list containsAll
+java.lang.AssertionError: 
+Expecting List12:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following element(s):
+  [3]
+
+== list containsAnyOf
+java.lang.AssertionError: 
+Expecting actual:
+  [1, 2]
+to contain at least one of the following elements:
+  [3, 4]
+but none were found 
+== list containsExactly
+org.opentest4j.AssertionFailedError: 
+Expecting actual:
+  [1, 2]
+to contain exactly (and in same order):
+  [1, 3]
+but some elements were not found:
+  [3]
+and others were not expected:
+  [2]
+
+== list containsExactlyInAnyOrder
+java.lang.AssertionError: 
+Expecting actual:
+  [1, 2]
+to contain exactly in any order:
+  [1, 3]
+elements not found:
+  [3]
+and elements not expected:
+  [2]
+
+== list containsSequence
+java.lang.AssertionError: 
+Expecting actual:
+  [1, 2]
+to contain sequence:
+  [2, 1]
+
+== list containsSubsequence
+java.lang.AssertionError: 
+Expecting actual to contain the specified subsequence but failed to find the element at subsequence index 1 in actual:
+subsequence element not found in actual:
+  1
+actual:
+  [1, 2]
+subsequence:
+  [2, 1]
+== list allMatch
+java.lang.AssertionError: 
+Expecting all elements of:
+  [1, 2]
+to match given predicate but these elements did not:
+  [1, 2]
+== list anyMatch
+java.lang.AssertionError: 
+Expecting any elements of:
+  [1, 2]
+to match given predicate but none did.
+== list noneMatch
+java.lang.AssertionError: 
+Expecting no elements of:
+  [1, 2]
+to match given predicate but this element did:
+  1
+== array contains
+java.lang.AssertionError: 
+Expecting int[]:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following int(s):
+  [3]
+
+== array containsOnly
+java.lang.AssertionError: 
+Expecting int[]:
+  [1, 2]
+to contain only:
+  [1, 3]
+int(s) not found:
+  [3]
+and int(s) not expected:
+  [2]
+
+== array containsAnyOf
+java.lang.AssertionError: 
+Expecting actual:
+  [1, 2]
+to contain at least one of the following elements:
+  [3, 4]
+but none were found 
+== array containsExactly
+org.opentest4j.AssertionFailedError: 
+Expecting actual:
+  [1, 2]
+to contain exactly (and in same order):
+  [1, 3]
+but some elements were not found:
+  [3]
+and others were not expected:
+  [2]
+
+== array containsExactlyInAnyOrder
+java.lang.AssertionError: 
+Expecting actual:
+  [1, 2]
+to contain exactly in any order:
+  [1, 3]
+elements not found:
+  [3]
+and elements not expected:
+  [2]
+
+== obj array contains
+java.lang.AssertionError: 
+Expecting String[]:
+  ["a", "b"]
+to contain:
+  ["c"]
+but could not find the following string(s):
+  ["c"]
+
+== obj array containsOnly
+java.lang.AssertionError: 
+Expecting String[]:
+  ["a", "b"]
+to contain only:
+  ["a", "c"]
+string(s) not found:
+  ["c"]
+and string(s) not expected:
+  ["b"]
+
+== obj array containsExactly
+org.opentest4j.AssertionFailedError: 
+Expecting actual:
+  ["a", "b"]
+to contain exactly (and in same order):
+  ["a", "c"]
+but some elements were not found:
+  ["c"]
+and others were not expected:
+  ["b"]
+
+== obj array containsExactlyInAnyOrder
+java.lang.AssertionError: 
+Expecting actual:
+  ["a", "b"]
+to contain exactly in any order:
+  ["a", "c"]
+elements not found:
+  ["c"]
+and elements not expected:
+  ["b"]
+
+== map contains
+java.lang.AssertionError: 
+Expecting map:
+  {"k"=1}
+to contain entries:
+  ["j"=1]
+but could not find the following map entries:
+  ["j"=1]
+== map containsOnly
+java.lang.AssertionError: 
+Expecting map:
+  {"k"=1}
+to contain only:
+  ["j"=1]
+map entries not found:
+  ["j"=1]
+and map entries not expected:
+  ["k"=1]
+
+== map containsOnlyKeys
+java.lang.AssertionError: 
+Expecting actual:
+  {"k"=1}
+to contain only following keys:
+  ["j"]
+keys not found:
+  ["j"]
+and keys not expected:
+  ["k"]
+
+== map containsExactly
+java.lang.AssertionError: 
+Expecting actual:
+  {"k"=1}
+to contain exactly (and in same order):
+  ["j"=1]
+but some elements were not found:
+  ["j"=1]
+and others were not expected:
+  ["k"=1]
+
+== map containsAnyOf
+java.lang.AssertionError: 
+Expecting actual:
+  {"k"=1}
+to contain at least one of the following elements:
+  ["j"=1]
+but none were found
+== optional contains
+org.opentest4j.AssertionFailedError: 
+Expecting actual:
+  Optional[a]
+to contain:
+  "b"
+but did not.
+== iterable contains
+java.lang.AssertionError: 
+Expecting List12:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following element(s):
+  [3]
+
