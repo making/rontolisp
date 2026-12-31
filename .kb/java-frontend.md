@@ -5659,8 +5659,10 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
 with what the earlier ones learned: a class registered from the source path, a class of the
 library made (`makes`: the bodies a call can run), a lambda's target or placement, a capture.
 How many a program took: `JavaLowering.lowered(..).passes()`; pinned at two for a chain of four
-classes, a lookup passed on twice, a formatter's `ISO_INSTANT` read by the chain's last class
-and the report of what nothing caught (four passes before 2026-12-16) by
+classes, a lookup passed on twice, a formatter's `ISO_INSTANT` read by the chain's last class,
+the report of what nothing caught (four passes before 2026-12-16), a control handed on through
+methods, a field and an interface, a local class asking for one made later, a local assigned below
+and a text that is `null` by a class made later (five before 2026-12-31) by
 `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`.
 
 - **A class made reaches its bodies for the calls the pass already dispatched** (`reachMade`,
@@ -5844,15 +5846,37 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   makes by its own walk from the program's classes: the bodies of one call are taken in the
   table's order of the classes made under it, so such a walk inherits the order it starts
   from; a canonical order (by name) reorders every program, one pass or not.
-- **What holds no `null` is told from what a pass took to answer it** (`presence`), and the first
-  pass takes too little for it: a class made later whose `toString()` may answer `null`, a local
-  assigned below the loop that reads it, an instance of a class no JVM links. The next pass finds
-  them and is made again. **Not kept: a first pass that notes every call and every value**
-  (2026-12-31). The Spring Boot tests of `examples/java/spring-boot-test` were lowered in 3 passes
-  instead of 4 (12 s of 80), to the same bytes, but spring-di (3 -> 2) came out 49 B larger: the
-  pass saved was the one that used what the second had learned (`Method.toString()` answers its
-  text once the program makes a method in full, `full0`), and 34 functions asked `%text` where they
-  ask `%string`.
+- **What holds no `null` is told from every call and value the pass holds** (`presence`,
+  `isKnown`). In the pass that finds which methods answer none, what a call answers is taken for
+  none where the classes made so far say so and noted all the same, by the value and by the local or
+  the conditional it is one of: a class made later whose `toString()` answers `null`, a local
+  assigned below the loop that reads it, an instance of a class no JVM links are told where the pass
+  ends. Found by the next pass, each made it again. A body lowered again finds its values anew
+  (`foundIn`): what two lowerings of it found together is more than the next pass finds.
+  Not needed: one more pass where the end tells more than the pass was told (a dereference's tests
+  included). Counted (2026-12-31) over the 136 programs of `java-spec.yaml`, plain and on one stack,
+  spring-di, hello-mvcfn on Spring, the Spring Boot tests and Worker: never one.
+- **What the pass's end lowers again** (`lastly`, with its local classes): the bodies that give a text
+  to a parameter or a field found since to name something (`givers`; by the method, by the
+  dispatched call, by the field) -- a control handed on through a chain of methods was a pass a
+  link --, and a body of a local class whose questions are answered otherwise by then
+  (`localsLowered`: a local class is lowered once a pass). **Trap: not where the fact is found**: what
+  the body reaches is met before what the next pass meets first, and the kept forms follow that order
+  (above).
+- **Passes before and after both** (2026-12-31, base `9f69d0484a`; the passes' s of one run each):
+
+  | | before | after |
+  | --- | --- | --- |
+  | Spring Boot tests, component | 6: 32.3, 11.1, 10.4, 9.9, 9.1, 11.5 | 2: 38.4, 15.8 |
+  | Spring Boot Worker | 6: 28.7, 8.5, 8.1, 7.6, 6.9, 8.8 | 2: 29.9, 9.7 |
+  | rest-controller's Worker | 6: 11.7, 3.5, 2.9, 3.0, 2.7, 3.7 | 3: 12.5, 3.5, 3.3 |
+  | hello-mvcfn on Spring | 7 | 2 |
+  | spring-di | 5 | 2 |
+
+  The same forms (a digest) but for tests of `null` told away: 67 functions of the Spring Boot tests
+  (the component -87 B), 58 of the Worker, 5 of the 136 programs. A third pass is left where the
+  program's own `catch` meets a class of the run time's (hello-servlet, hello-mvcfn on the lite
+  library: 0.3 s) and where a resource's computed name is told more of (rest-controller).
 - **The reordering, measured as a size lever** (2026-12-15: the Java examples' `mvn package`
   and the size report's Java Workers, before and after the in-pass reach): the Spring outputs
   smaller -- `spring-boot-webmvc`'s component -18,683 B raw / -25,143 gzip -9, its Worker
@@ -7197,7 +7221,8 @@ follows a parameter of any method or constructor of the program's own (`namingPa
 `String` (`namingFields`), `Objects.requireNonNull`'s and a tested value (`standsFor`), and for a
 control the texts a concatenation is joined of (`Naming.ofOperands`: each a text in which every
 specifier of it ends; a number and a `boolean` name nothing). A formatter's pattern and a zone's id are
-followed alike. The first parameter or field found so lowers the program again.
+followed alike. The bodies that gave a parameter or a field found so its texts are lowered again where the
+pass ends (`JavaLowering.lastly`, "The lowering's passes").
 
 - **What can give another text names every conversion**: a body assigning the parameter; a field
   `public` or `protected` and not `final`; a write no assignment shows, by reflection -- a `final`
