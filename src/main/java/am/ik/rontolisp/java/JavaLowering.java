@@ -187,6 +187,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		 */
 		@Nullable List<String> texts;
 
+		/**
+		 * What it is joined of where it is declared ({@link JavaLowering#joinedTexts}),
+		 * or {@code null}.
+		 */
+		@Nullable List<Object> joined;
+
 		/** The method it is a written parameter of, or {@code null}. */
 		@Nullable Method parameterOf;
 
@@ -7915,6 +7921,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean walksEvery(List<Typed> arguments) {
+		return this.classes.everyFormat && walksFormats(arguments);
+	}
+
+	@Override
 	public boolean walksFormats(List<Typed> arguments) {
 		return formats(JavaEmitter.Formatted.ANY)
 				&& arguments.stream().allMatch(argument -> kinds(argument.type()).stream().allMatch(this::formats));
@@ -8100,6 +8111,38 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** The texts of the conditionals and the switches of {@link #knownTexts}. */
 	private final Map<LispVal, List<String>> choiceTexts = new IdentityHashMap<>();
+
+	/** What the concatenations of {@link #joinedTexts} are of. */
+	private final Map<LispVal, List<Object>> joinedTexts = new IdentityHashMap<>();
+
+	@Override
+	public @Nullable List<Object> joinedTexts(Typed text) {
+		Local local = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
+		if (local == null) {
+			return this.joinedTexts.get(text.form());
+		}
+		return this.classes.computedTexts.contains(local.key) || this.classes.assignedTexts.containsKey(local.key)
+				? null : local.joined;
+	}
+
+	@Override
+	public void readsJoined(Typed text) {
+		Local local = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
+		if (local != null && this.classes.heldTexts.add(local.key)) {
+			this.classes.grown();
+		}
+	}
+
+	/**
+	 * An operand of a concatenation as a part of {@link #joinedTexts}, or {@code null}.
+	 */
+	private @Nullable List<Object> joinedParts(Typed operand) {
+		if (operand.constant() != null) {
+			return List.of(String.valueOf(operand.constant()));
+		}
+		return operand.type() == Primitive.INT || operand.type().isBelowInt() && operand.type() != Primitive.CHAR
+				? List.of(operand) : isString(operand) ? this.joinedTexts.get(operand.form()) : null;
+	}
 
 	/** The texts of the fields read of {@link #knownTexts}. */
 	private final Map<LispVal, List<String>> fieldTexts = new IdentityHashMap<>();
@@ -8789,6 +8832,13 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				return list(OBJECT_HASH, receiver.form());
 		}
+	}
+
+	@Override
+	public Typed asks(Typed receiver, String name) {
+		JavaClass through = ((ClassType) receiver.type()).declaration();
+		Method method = plainMethod(through, name);
+		return new Typed(virtual(through, method, receiver.form(), List.of()), method.returnType);
 	}
 
 	/**
@@ -10595,7 +10645,7 @@ final class JavaLowering implements JavaEmitter.Context {
 							// constant names
 							this.classes.grown();
 						}
-						if (local.texts != null) {
+						if (local.texts != null || local.joined != null) {
 							assignsText(local.key);
 						}
 						assigns(local, value);
@@ -10904,6 +10954,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			LispVal joined = call("%string-concat", stringOf(left, pos), stringOf(right, pos));
 			this.nonNull.add(joined);
+			List<Object> first = joinedParts(left);
+			List<Object> last = joinedParts(right);
+			if (first != null && last != null) {
+				List<Object> parts = new ArrayList<>(first);
+				parts.addAll(last);
+				this.joinedTexts.put(joined, parts);
+			}
 			// a constant operand joins the other's prefix or suffix
 			Affixes before = affixes(left);
 			Affixes after = affixes(right);
@@ -26967,6 +27024,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal form;
 		Integer control = JavaIntrinsics.formatControl(method.owner.name + "." + method.signature());
+		if (control != null && !method.isStatic && mark == null) {
+			LispVal stream = Objects.requireNonNull(receiver).form();
+			LispVal written = JavaIntrinsics.streamed(this, method.owner.name, control,
+					call.target() == null ? stream : dereferenced(stream), resolved.arguments(), pos);
+			if (written != null) {
+				LispVal placed = located(written, pos);
+				this.nonNull.add(placed);
+				return answered(resolved, placed);
+			}
+		}
 		if (control != null) {
 			names(resolved.arguments().get(control), JavaIntrinsics.FORMAT_NAMING);
 			formatsArguments(resolved.arguments().get(control + 1),
@@ -28119,11 +28186,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				if (hoisted != null) {
 					for (Declarator declarator : variable.declarators()) {
-						Declared declared = declare(variable, declarator);
-						hoisted.add(list(declared.local().symbol(), defaultValue(declared.local().type())));
-						if (declarator.initializer() != null) {
-							forms.add(located(call("setq", declared.local().symbol(), declared.value()),
-									declarator.pos()));
+						List<Declared> locals = new ArrayList<>();
+						locals.add(declare(variable, declarator, locals));
+						for (Declared declared : locals) {
+							hoisted.add(list(declared.local().symbol(), defaultValue(declared.local().type())));
+							if (declarator.initializer() != null) {
+								forms.add(located(call("setq", declared.local().symbol(), declared.value()),
+										declarator.pos()));
+							}
 						}
 					}
 					continue;
@@ -28273,12 +28343,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	private record Declared(Local local, LispVal value) {
 	}
 
-	private Declared declare(LocalVariable variable, Declarator declarator) {
+	/**
+	 * Declares a local.
+	 * @param before takes what is bound ahead of it: the numbers of a text the program
+	 * reads as what it is joined of ({@link #readsJoined})
+	 */
+	private Declared declare(LocalVariable variable, Declarator declarator, List<Declared> before) {
 		boolean inferred = variable.type().name().equals("var") && variable.type().dimensions() == 0;
 		JavaType type = inferred ? null : type(variable.type());
 		LispVal value;
 		Object constant = null;
 		List<String> texts = null;
+		List<Object> joined = null;
 		boolean throwing = false;
 		Expression initializer = declarator.initializer();
 		if (initializer == null) {
@@ -28317,17 +28393,44 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.patternVariables = saved;
 			constant = variable.isFinal() ? constantValue(initial, type) : null;
 			texts = chosenTexts(initial);
+			joined = this.joinedTexts.get(value);
+			if (joined != null && this.classes.heldTexts.contains(declarator)) {
+				joined = joined.stream()
+					.map(part -> part instanceof Typed number ? held(number, before) : part)
+					.toList();
+				value = joinedText(joined, declarator.pos());
+			}
 		}
 		Local local = bind(declarator.name(), type, declarator.pos(), declarator);
 		local.isFinal = variable.isFinal() && initializer != null;
 		local.constant = constant;
 		local.texts = texts;
+		local.joined = joined;
 		if (type.isReference() && JavaIntrinsics.unboxed(type) == null) {
 			declares(local, initializer == null ? null : value);
 		}
 		// said last: an initializer's own locals said theirs meanwhile
 		this.throwingInitializer = throwing;
 		return new Declared(local, value);
+	}
+
+	/** A number held in a local no name reaches. */
+	private Typed held(Typed number, List<Declared> locals) {
+		Local local = new Local(temporary(), Primitive.INT, number);
+		locals.add(new Declared(local, number.form()));
+		return new Typed(local.symbol(), Primitive.INT);
+	}
+
+	/** The concatenation of {@link #joinedTexts} parts. */
+	private LispVal joinedText(List<Object> parts, int pos) {
+		LispVal text = null;
+		for (Object part : parts) {
+			LispVal next = part instanceof Typed number ? stringOf(number, pos) : JavaForms.string((String) part);
+			text = text == null ? next : call("%string-concat", text, next);
+		}
+		LispVal joined = Objects.requireNonNull(text);
+		this.nonNull.add(joined);
+		return joined;
 	}
 
 	/**
@@ -28339,7 +28442,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal localVariable(LocalVariable variable, List<Statement> statements, int rest, boolean tail) {
 		List<Declared> locals = new ArrayList<>();
 		for (Declarator declarator : variable.declarators()) {
-			Declared declared = declare(variable, declarator);
+			Declared declared = declare(variable, declarator, locals);
 			if (this.throwingInitializer) {
 				// what follows a local whose initializer throws where it runs never runs
 				// and is not lowered, as after a statement that does: the locals before
@@ -28348,7 +28451,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			locals.add(declared);
 		}
-		return boundInTurn(locals, sequence(statements, rest, tail), "let");
+		List<LispVal> body = sequence(statements, rest, tail);
+		// a text read only as what it is joined of is not made
+		List<LispVal> readers = new ArrayList<>(body);
+		locals.forEach(declared -> readers.add(declared.value()));
+		locals.removeIf(declared -> this.classes.heldTexts.contains(declared.local().key)
+				&& readers.stream().noneMatch(reader -> occurs(reader, declared.local().symbol())));
+		return boundInTurn(locals, body, "let");
 	}
 
 	private List<LispVal> scoped(Statement statement, boolean tail) {
@@ -28575,7 +28684,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				for (Statement initializer : loop.initializers()) {
 					if (initializer instanceof LocalVariable variable) {
 						for (Declarator declarator : variable.declarators()) {
-							locals.add(declare(variable, declarator));
+							locals.add(declare(variable, declarator, locals));
 						}
 					}
 					else {
@@ -28830,7 +28939,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// an array is read by a counter; anything else is asked for its iterator
 		LispVal next = through == null ? elementRead(element, call("aref", items, index))
 				: virtual(this.classes.library("java.util.Iterator"),
-						iteratorMethod(this.classes.library("java.util.Iterator"), "next"), items, List.of());
+						plainMethod(this.classes.library("java.util.Iterator"), "next"), items, List.of());
 		LispVal value = assign(new Typed(next, element), type, loop.pos());
 		this.targets.push(target);
 		List<LispVal> body = scoped(loop.body(), false);
@@ -28852,10 +28961,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					counted);
 		}
 		else {
-			LispVal walked = virtual(through.declaration(), iteratorMethod(through.declaration(), "iterator"),
+			LispVal walked = virtual(through.declaration(), plainMethod(through.declaration(), "iterator"),
 					iterable.form(), iterable.form(), List.of());
 			LispVal test = virtual(this.classes.library("java.util.Iterator"),
-					iteratorMethod(this.classes.library("java.util.Iterator"), "hasNext"), items, List.of());
+					plainMethod(this.classes.library("java.util.Iterator"), "hasNext"), items, List.of());
 			this.resumable.asks.put(test, items);
 			this.resumable.takes.put(next, items);
 			form = list(cl("let*"), list(list(items, walked)), form(cl("while"), prepend(test, round)));
@@ -28894,8 +29003,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		return lowered;
 	}
 
-	/** A method of no argument the enhanced {@code for} calls: of a class, by name. */
-	private Method iteratorMethod(JavaClass declaration, String name) {
+	/** The instance method of no parameter a class has, by name. */
+	private Method plainMethod(JavaClass declaration, String name) {
 		for (Method method : methods(declaration, name)) {
 			if (method.parameters.isEmpty() && !method.isStatic) {
 				return method;

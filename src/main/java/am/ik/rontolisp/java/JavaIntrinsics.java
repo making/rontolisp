@@ -786,9 +786,10 @@ final class JavaIntrinsics {
 	 * MessageFormat's DecimalFormat or ChoiceFormat written back or chosen through where
 	 * it makes one.
 	 */
-	private static final Map<String, String> MADE = Map.of("java.time.format.Texts.quarters()",
-			"java.time.temporal.IsoFields.Field", "java.time.format.Parsed.periods()",
-			"java.time.format.Step.DayPeriod", "java.time.format.Parsed.zoneTexts()", "java.time.format.Step.ZoneText",
+	private static final Map<String, String> MADE = Map.of(CONVERSIONS + ".regions()", "java.time.ZoneRegion",
+			"java.time.format.Texts.quarters()", "java.time.temporal.IsoFields.Field",
+			"java.time.format.Parsed.periods()", "java.time.format.Step.DayPeriod",
+			"java.time.format.Parsed.zoneTexts()", "java.time.format.Step.ZoneText",
 			"java.time.format.Step.zoneTexts()", "java.time.format.Step.ZoneText", "java.time.format.Step.templated()",
 			"java.time.format.Step.Templated", "java.time.format.Parsed.calendarsRead()",
 			"java.time.format.Step.CalendarName", "java.text.MessageFormat.decimals()", "java.text.DecimalFormat",
@@ -2095,7 +2096,7 @@ final class JavaIntrinsics {
 		JavaFormatPieces pieces = pieces(lowering, control, arguments, locale, apart, call.pos());
 		if (pieces != null) {
 			LispVal written = apart ? pieces.written((text, line) -> write(lowering, text, line, call.self()))
-					: write(lowering, pieces.text(), false, call.self());
+					: write(lowering, pieces.handed(), false, call.self());
 			return locale == null ? written : after(locale.form(), written);
 		}
 		if (locale != null && !foreignLocales(lowering) && !localized(lowering, locale)) {
@@ -2106,6 +2107,31 @@ final class JavaIntrinsics {
 		return write(lowering, text, false, call.self());
 	}
 
+	/** The classes writing a format as one text ({@link #streamed}). */
+	private static final Set<String> STREAMS = Set.of("java.io.PrintStream", "java.io.PrintWriter");
+
+	/**
+	 * A print of a format to a {@code PrintStream} or a {@code PrintWriter} of the
+	 * library's Java source, where its pieces can be written: one text, made where it is
+	 * called and handed to the class, whose own {@code printf} is the walk of any
+	 * control. A class of the program that prints its formats itself is asked to.
+	 * @param owner the class
+	 * @param control the index of the control among the arguments, a locale ahead of it
+	 * @param stream what is written to, no {@code null}
+	 * @return the print, the stream its value, or {@code null}
+	 */
+	static @Nullable LispVal streamed(Context lowering, String owner, int control, LispVal stream,
+			List<Typed> arguments, int pos) {
+		if (!STREAMS.contains(owner) || lowering.declaresBelow(owner, Set.of("printf", "format"))) {
+			return null;
+		}
+		Typed locale = control == 0 ? null : arguments.get(0);
+		JavaFormatPieces pieces = pieces(lowering, arguments.get(control), arguments.get(control + 1), locale, false,
+				pos);
+		return pieces == null ? null : lowering.library(owner, "formatted",
+				List.of(stream, locale == null ? pieces.handed() : after(locale.form(), pieces.handed())));
+	}
+
 	/**
 	 * The pieces of a format, where its control is a constant they can write and no
 	 * locale the program makes, given or the default it sets, may write a number's digits
@@ -2113,8 +2139,9 @@ final class JavaIntrinsics {
 	 */
 	private static @Nullable JavaFormatPieces pieces(Context lowering, Typed control, Typed arguments,
 			@Nullable Typed locale, boolean apart, int pos) {
-		return (locale != null || lowering.reaches(LOCALE_CHOOSE)) && foreignLocales(lowering) ? null
-				: JavaFormatPieces.of(lowering, control, arguments, apart, pos);
+		boolean chosen = locale != null || lowering.reaches(LOCALE_CHOOSE);
+		return chosen && foreignLocales(lowering) ? null : JavaFormatPieces.of(lowering, control, arguments,
+				!chosen || (locale != null && lowering.readsEnglish(locale.form())), apart, pos);
 	}
 
 	/**

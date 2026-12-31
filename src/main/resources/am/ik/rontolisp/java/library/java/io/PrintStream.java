@@ -286,12 +286,17 @@ public class PrintStream extends FilterOutputStream implements Appendable {
     }
 
     public PrintStream format(java.util.Locale l, String format, Object... args) {
-        text(String.format(l, format, args), false);
-        return this;
+        return formatted(this, String.format(l, format, args));
     }
 
     public PrintStream format(String format, Object... args) {
-        text(String.format(format, args), false);
-        return this;
+        return formatted(this, String.format(format, args));
+    }
+
+    // A format's text: what a call whose control is known where it is compiled hands
+    // the stream, with no walk of it (JavaIntrinsics.streamed).
+    static PrintStream formatted(PrintStream stream, String text) {
+        stream.text(text, false);
+        return stream;
     }
 }

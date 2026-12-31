@@ -6953,11 +6953,12 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
 ## A format of a known control is its pieces (2026-12-31)
 
 **Invariant: a call whose control the lowering knows writes what `%java-format` would, without
-it.** Known is a constant, and each text a conditional, a `switch`, a local or a field of the
-program's own can be (`Context.knownTexts`). `JavaFormatPieces` writes every conversion but `%t`
-and, in a program that makes a `Formattable`, the `%s` of a type that can be one, with every flag,
-width, precision and index a JDK takes, `%n`, `%%`. A control with one of those two, or a locale
-the program makes (`foreignLocales`), goes to the walk whole.
+it.** Known is a constant, each text a conditional, a `switch`, a local or a field of the
+program's own can be (`Context.knownTexts`), and constants joined to whole numbers no wider than an
+`int` (`Context.joinedTexts`). `JavaFormatPieces` writes every conversion with every flag, width,
+precision and index a JDK takes, `%n`, `%%`, but the `%s` of a type that can be a `Formattable` in a
+program that makes one, and a `%t` whose argument's type does not tell its fields. A control with
+one of those two, or a locale the program makes (`foreignLocales`), goes to the walk whole.
 
 - **What the static type does not decide is not the walk's either**: of an `Object`, a `Number` or
   a `Comparable` under a number's or a character's conversion the run time takes the value or
@@ -6975,13 +6976,41 @@ the program makes (`foreignLocales`), goes to the walk whole.
   package-private, not `volatile`, in a program that is no session and whose reflection writes no
   field (`declaredTexts`). One that can be `null` is asked after the arguments.
 
+- **A `%t` is the fields its argument's static type has** (`JavaFormatTimes`): what a JDK 25 takes and
+  refuses of each class of `java.time` was asked by a program of ours. A composite (`R T r D F c`) is
+  its letters, a width pads the whole. A `long`'s and a `Date`'s fields are read once
+  (`rontolisp.internal.Dates.fields`), a `Date`'s at each text where the program's own code runs
+  between two. Words of a locale not read as English, and a `Temporal`, an `Object` or a `Calendar`,
+  are the walk's. `%tZ` of `UT`, and of an offset behind `UTC` or `UT`, is `GMT` as a JDK's, walked
+  too; a piece in a program that makes no region holds no formatter for it (`Conversions.regions`).
+- **A walked `%t` holds that formatter in every program that writes a zone.** Asked there too,
+  `Conversions.regions()` (by its class's name: a question of the library's is answered of the class
+  named, or of the current one, so not in a nested class) takes `%tF` of an `Object` from 61,061 to
+  55,139 B and `%tc` of a handed `OffsetDateTime` from 72,141 to 60,481. Not done: a branch lowered
+  only once a region is made has the Boot Worker's classes reached in another order, and its tables of
+  classes, the same bytes in that order, pack to 959 B more (code 109 B less).
+- **A stream or a writer held in a variable is handed the joined text** (`JavaIntrinsics.streamed`,
+  `PrintStream.formatted`), unless a class of the program declares a `printf` or a `format` below its
+  type. Refused at an argument it has written nothing, as the walk has; `System.out`'s own has.
+- **A control joined of texts and numbers** (`"%-" + w + "s"`, `JavaFormatNumbers`) is read with a number
+  of no program's own standing for each, 2,147,480,000 on. What a JDK refuses of zero, of a negative
+  number and of the least `int` is asked of `JavaFormatControls` with each in the number's place, of
+  every two numbers together too, and tested of the number ahead of the first text: zero is a flag
+  or no width, a negative width the flag `-`, a negative precision refused by the character behind
+  the `%`. An index, a width of `%%` or `%n`, a number beside digits: the walk's. The numbers of a
+  local's text are held beside it only where a format reads them (`readsJoined`), and its text is not
+  made where nothing else does. Where the program's walk writes every conversion anyway
+  (`walksEvery`) such a control is the walk's.
 - **The pieces and the walk share a flag's function over the number's text** (`%java-grouped-text`,
   `-signed-text`, `-parenthesized`, `-pointed`, `-zero-pad`, `-cut`, `-pad`): what differs is who asks
-  for it, the lowering or `%java-format-flagged`. Both are held to a JDK by java-spec's
-  `format-renders-the-conversions-programs-write`: `pieces()` writes each conversion by a constant
-  control, and the walk writes the same controls computed. Beside it a grid of every flag, width and
-  precision over each type (35 programs, JDK 25) was run on the interpreter, the JVM and wasm, pieces
-  and walk: the one difference is the width of a character outside the first plane, a JDK's two units.
+  for it, the lowering or `%java-format-flagged`. The walk is held to a JDK by java-spec's
+  `format-renders-the-conversions-programs-write`, whose constant controls of more than three parts are
+  the walk's too (it holds computed ones); the pieces by the standalone
+  `a-format-of-a-known-control-is-written-in-pieces`, which holds no walk. Beside them a grid of every
+  flag, width and precision over each type (35 programs, JDK 25) was run on the interpreter, the JVM
+  and wasm, pieces and walk: the one difference is the width of a character outside the first plane, a
+  JDK's two units. Another, of every letter of `%t` over each class and of computed widths and
+  precisions (5,400 lines), on the four backends: none.
 - `%.nf`, `%.ne` and `%.ng` are `(%shortest-decimal value places)`, `%shortest-scientific` and
   `%shortest-general`, primitives of every backend ([format.md](format.md)); a `BigDecimal`'s are
   `%java-exact-fixed`, `-scientific` and `-general` of its digits (`Conversions.fixed` ..).
@@ -7028,6 +7057,27 @@ the program makes (`foreignLocales`), goes to the walk whole.
   | `static String fmt = "%d items%n"`, never assigned | 21,804 / 13,017 | 4,167 / 2,378 |
   | a specifier with no argument | 18,543 | 4,312 / 2,459 |
   | a control a JDK refuses | 21,006 / 12,546 | 3,503 / 2,039 |
+- Of a date, a stream and a computed number (2026-12-31, raw / gzip -9 at `size`, one format printed;
+  the first column is the walk):
+
+  | Format | before | after |
+  |---|---|---|
+  | `%tF` of a `LocalDate` | 46,751 / 27,235 | 15,061 / 8,624 (`%04d-%02d-%02d` of its getters 15,100) |
+  | `%tR` of a `LocalTime` | 45,931 | 9,238 (`%02d:%02d` 10,416) |
+  | `%tc` of a `ZonedDateTime` at `UTC` | 58,521 / 33,410 | 18,099 / 10,410 |
+  | `%tF %<tT` of a `long` | 40,359 / 24,130 | 28,610 / 16,962 |
+  | `out.printf("%d items%n", n)` of a `PrintStream` | 14,475 / 9,009 | 5,406 / 3,113 (`print` 5,406) |
+  | the same of a `PrintWriter` over a `StringWriter` | 20,542 / 12,306 | 14,000 / 7,565 (`print` 13,984) |
+  | `"%" + w + "d%n"` of an `int`, also in a local | 17,494 / 10,944 | 4,856 / 2,751 |
+  | `"%-" + w + "s|%n"` of a `String` | 17,518 | 4,122 / 2,408 |
+  | `"%." + p + "f%n"` of a `double` | 32,743 / 18,842 | 4,388 / 2,652 |
+
+  CPU at the default level: 300,000 of `"row %" + w + "d|%-" + v + "s|%x and %c of%%%n"` 6.7 -> 0.5 s,
+  100,000 of `%tF %<tT %d%n` of a `LocalDateTime` 0.79 -> 0.19, 200,000 of `row %5d|%-8s|%n` to a
+  `PrintStream` 1.06 -> 0.46; walked, both controls as before. Raw at the levels they ship at:
+  spring-di 1,016,016 -> 1,015,987, `rest-controller` 1,240,811 -> 1,240,628, the Boot Worker
+  2,752,121 -> 2,752,029, `hello-mvcfn-spring`, `hello-servlet`, `hello-mvcfn` and the listed Lisp
+  programs identical.
 - **What the walk holds for a computed control is decided by what the program's formats are
   given** (`JavaEmitter.Formatted`, by the static types where each is called; an array given as
   it is may hold anything): no argument at all is `%java-format-bare` (the check, the `%n` and

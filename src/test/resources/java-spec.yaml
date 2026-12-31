@@ -36290,6 +36290,10 @@ standalone:
               public void println(String s) {
                   super.println(s.toUpperCase());
               }
+
+              public PrintStream format(String format, Object... args) {
+                  return super.format("[" + format + "]", args);
+              }
           }
 
           static String captured(Act act) throws Exception {
@@ -36343,6 +36347,7 @@ standalone:
               System.out.println("loud");
               System.out.println(5);
               out.println("imported");
+              System.out.printf("%d of %s%n", 1, "two");
               System.out.println((Object) "object");
               System.setOut(new PrintStream(FIRST, true, "UTF-8"));
               System.out.println("こんにちは \uD83D\uDE00 é");
@@ -36506,7 +36511,8 @@ standalone:
       LOUD
       5
       IMPORTED
-      object
+      [1 of two
+      ]object
       こんにちは 😀 é
       charset
       [to err, xjava.lang.IllegalStateException: boom, Exception in thread "worker" java.lang.IllegalArgumentException: in thread]
@@ -38056,6 +38062,7 @@ standalone:
                       ZonedDateTime.of(2024, 7, 1, 23, 59, 59, 999999999, ZoneId.of("Europe/Paris")),
                       ZonedDateTime.of(2024, 1, 1, 12, 0, 0, 0, ZoneOffset.ofHours(5)),
                       ZonedDateTime.of(2024, 1, 1, 12, 0, 0, 0, ZoneId.of("UTC")),
+                      ZonedDateTime.of(2024, 1, 1, 12, 0, 0, 0, ZoneId.of("UT+09:00")),
                       OffsetDateTime.of(-5, 3, 1, 1, 2, 3, 0, ZoneOffset.ofHoursMinutes(-3, -30)),
                       OffsetTime.of(1, 2, 3, 4, ZoneOffset.ofHours(-8)), Instant.ofEpochSecond(1234567890L, 5),
                       Year.of(-12), YearMonth.of(12345, 12), MonthDay.of(2, 29), DayOfWeek.MONDAY, Month.MAY,
@@ -38256,6 +38263,7 @@ standalone:
       ZonedDateTime 23 11 23 11 59 59 999 999999999 pm +0200 CEST 1719871199 1719871199999 July Jul Jul Monday Mon 20 2024 24 183 07 01 1 23:59 23:59:59 11:59:59 PM 07/01/24 2024-07-01 Mon Jul 01 23:59:59 CEST 2024
       ZonedDateTime 12 12 12 12 00 00 000 000000000 pm +0500 +05:00 1704092400 1704092400000 January Jan Jan Monday Mon 20 2024 24 001 01 01 1 12:00 12:00:00 12:00:00 PM 01/01/24 2024-01-01 Mon Jan 01 12:00:00 +05:00 2024
       ZonedDateTime 12 12 12 12 00 00 000 000000000 pm +0000 UTC 1704110400 1704110400000 January Jan Jan Monday Mon 20 2024 24 001 01 01 1 12:00 12:00:00 12:00:00 PM 01/01/24 2024-01-01 Mon Jan 01 12:00:00 UTC 2024
+      ZonedDateTime 12 12 12 12 00 00 000 000000000 pm +0900 GMT 1704078000 1704078000000 January Jan Jan Monday Mon 20 2024 24 001 01 01 1 12:00 12:00:00 12:00:00 PM 01/01/24 2024-01-01 Mon Jan 01 12:00:00 GMT 2024
       OffsetDateTime 01 01 1 1 02 03 000 000000000 am -0330 -03:30 -62319871677 -62319871677000 March Mar Mar Wednesday Wed 00 0006 06 060 03 01 1 01:02 01:02:03 01:02:03 AM 03/01/06 -0005-03-01 Wed Mar 01 01:02:03 -03:30 0006
       OffsetTime 01 01 1 1 02 03 000 000000004 am -0800 -08:00 !s !Q !B !b !h !A !a !C !Y !y !j !m !d !e 01:02 01:02:03 01:02:03 AM !m !F !a
       Instant !H !I !k !l !M !S 000 000000005 !p !z !Z 1234567890 1234567890000 !B !b !h !A !a !C !Y !y !j !m !d !e !H !H !I !m !F !a
@@ -51813,6 +51821,207 @@ standalone:
       refused 2
       somealsolostnulllosts0nullnull2l3refused
       0 null 1099511627776 2.5 c truefalsenull 1.53
+  # A format whose control is known where it is called is the text of each of its pieces,
+  # in a program that holds no walk of a control: a %t is read from the fields the type of
+  # its argument tells, a stream or a writer held in a variable is handed the text, and a
+  # number joined to a control is its width, its precision or its text.
+  - name: a-format-of-a-known-control-is-written-in-pieces
+    file: Pieces.java
+    source: |
+      import java.io.*;
+      import java.time.*;
+      import java.util.*;
+
+      public class Pieces {
+          interface Text {
+              String of();
+          }
+
+          static String tried(Text text) {
+              try {
+                  return text.of();
+              }
+              catch (IllegalFormatException e) {
+                  return e.getMessage();
+              }
+          }
+
+          static final class Told {
+              final Date date;
+
+              Told(Date date) {
+                  this.date = date;
+              }
+
+              @Override
+              public String toString() {
+                  date.setTime(date.getTime() + 86_400_000);
+                  return "told";
+              }
+          }
+
+          static LocalDate day(int n) {
+              System.out.print("<" + n + ">");
+              return n == 0 ? null : LocalDate.of(2026, 2, n);
+          }
+
+          // a %t of a type that tells its fields is read from them: every letter each has, its
+          // words in capitals, in a width; a null is its name, a field it has not a refusal
+          static void dates(LocalDate noDate, Long noMillis, String text) {
+              for (LocalDate d : new LocalDate[] {LocalDate.of(2026, 1, 4), LocalDate.of(-44, 12, 31), LocalDate.of(12345, 9, 6), LocalDate.MIN, null}) {
+                  System.out.println(String.format("%tY %<tC %<ty %<tm %<td %<te %<tj %<tB %<Tb %<th %<tA %<Ta %<tD %<tF|%-<12tF|%<12TB|%<4tj|", d));
+              }
+              for (LocalTime t : new LocalTime[] {LocalTime.of(0, 5), LocalTime.of(12, 34, 56, 78_900_000), LocalTime.of(23, 9, 8, 7)}) {
+                  System.out.printf("%tH %<tI %<tk %<tl %<tM %<tS %<tL %<tN %<tp %<Tp %<tR %<tT %<tr|%<12Tr|%-<10tR|%n", t);
+              }
+              ZonedDateTime zoned = ZonedDateTime.of(1969, 12, 31, 1, 2, 3, 999_999_999, ZoneOffset.ofHoursMinutes(-3, -30));
+              OffsetDateTime offset = zoned.toOffsetDateTime();
+              System.out.println(String.format("%tc|%<Tc|%<tz %<tZ %<ts %<tQ|%tc %<tz %<ts %<tQ|%tF %<tR", zoned, offset, zoned.toLocalDateTime()));
+              System.out.println(String.format("%tT %<tz %<tZ|%ts %<tQ %<tN|%tB %<tY|%tY %<ty|%tm/%<td %<th %<te|%tB %<tm|%tA %<Ta|%tz %<tZ", offset.toOffsetTime(), offset.toInstant(), YearMonth.from(offset),
+                      Year.from(offset), MonthDay.from(offset), offset.getMonth(), offset.getDayOfWeek(), ZoneOffset.UTC));
+              System.out.println(String.format("%tc %<tZ|%tc|%tc", offset.atZoneSameInstant(ZoneId.of("UTC")), offset.atZoneSameInstant(ZoneId.of("UT+01:00")), offset.atZoneSameInstant(ZoneId.of("GMT+01:00"))));
+              TimeZone.setDefault(TimeZone.getTimeZone("GMT+09:00"));
+              Date date = new Date(-1);
+              System.out.println(String.format("%tF %<tT.%<tL %<tN %<tz %<tZ %<ts %<tQ|%tc %<tj %<TA|%tD %<Tr|%tY %<tB|%-12tF|", -1L, (Long) 1_798_761_599_999L, date, noMillis, -62_167_219_200_001L));
+              // the fields of a Date the program changes between the texts are read in order
+              System.out.println(String.format("%tF %s %1$tF %<td %s %1$tF", date, new Told(date), new Told(date)) + " " + date.getTime());
+              System.out.printf("%tF %tF%n", day(1), day(0));
+              for (int i = 0; i < 3; i++) {
+                  System.out.printf(i == 0 ? "%tF|%s%n" : i == 1 ? "%TB|%s%n" : "%s|%tD%n", day(i + 1), day(i * 4 % 8));
+              }
+              System.out.println(tried(() -> String.format("%tc", day(4))) + "|" + tried(() -> String.format("%tr", noDate)) + "|" + tried(() -> String.format("%tR %s", LocalDate.EPOCH, day(5))) + "|" + tried(() -> String.format("%tF", LocalTime.NOON))
+                      + "|" + tried(() -> String.format("%tZ", LocalDateTime.MIN)) + "|" + tried(() -> String.format("%tD", 5)) + "|" + tried(() -> String.format("%tY", text)) + "|" + tried(() -> String.format("%TY|%tq", noDate, 1)) + "|" + tried(() -> String.format("%tF %tF", day(6))));
+              try {
+                  System.out.printf("%tF and %tT%n", day(7), day(8));
+              }
+              catch (IllegalFormatException e) {
+                  System.out.println(e.getMessage());
+              }
+          }
+
+          static PrintStream named(String name) {
+              System.out.print("<" + name + ">");
+              return System.out;
+          }
+
+          // a stream and a writer held in a variable are handed the text their calls make
+          static void streams(PrintStream given, PrintStream none, PrintWriter writer, StringWriter text) {
+              given.printf("%d %s%n", 1, "chained").format("%.2f ", 1.5).printf(Locale.US, "%tB%n", LocalDate.of(2026, 5, 1)).println("after");
+              named("stream").printf("%tF of %tR%n", day(9), LocalTime.NOON);
+              writer.printf("to a writer %05d|", 42).format(Locale.ROOT, "%x", 255).flush();
+              PrintStream same = given.printf("%n%s ", "plain");
+              System.out.println((same == given) + " " + (writer.printf("") == writer));
+              PrintWriter flushing = new PrintWriter(new BufferedWriter(text), true), held = new PrintWriter(new BufferedWriter(text));
+              held.printf("%d-%s", 1, "held");
+              flushing.printf("%d-%s|", 2, "flushed");
+              System.out.println(text);
+              held.flush();
+              System.out.println(text);
+              for (int i = 0; i < 2; i++) {
+                  given.printf(i == 0 ? "%d item%n" : "%d items of %s%n", i, "many");
+              }
+              System.out.println(tried(() -> given.printf("%d", "text").toString()) + "|" + tried(() -> given.printf("%s %q", "unread").toString()));
+              try {
+                  none.printf("%d%n", 1);
+              }
+              catch (NullPointerException e) {
+                  System.out.println("no stream");
+              }
+          }
+
+          static int next(int n) {
+              System.out.print("<" + n + ">");
+              return n;
+          }
+
+          // a width, a precision and a number of the text joined to the control: each evaluated
+          // once and ahead of the arguments, what a JDK refuses of it asked before any text
+          static void widths(int n, double d, Object any, byte small) {
+              for (int w : new int[] {7, -7, 1, 0, Integer.MIN_VALUE}) {
+                  for (int p : new int[] {2, 0, -1}) {
+                      System.out.println(w + "." + p + " " + tried(() -> String.format("%" + w + "." + p + "f|%," + (w * 2) + "d|%." + p + "s|", d, 12345, "text")) + " " + tried(() -> String.format("%0" + w + "d|", 42))
+                              + " " + tried(() -> String.format("%-" + w + "." + p + "S|", "text")) + " " + tried(() -> String.format("%" + w + "s|%<#" + w + "x|", n)));
+                  }
+              }
+              System.out.println(String.format("%" + small + "." + n + "e|%." + n + "g|%" + small + "c|%-" + small + "b|%" + small + "tF|%" + small + "h|%" + small + "s|", d, d, 'c', true, LocalDate.EPOCH, "x", any));
+              System.out.printf("row " + n + ": %" + next(5) + "d|%" + next(-6) + "s|" + (n - 4) + "%n", next(1), next(2));
+              System.out.printf("row " + n + ": %2$d of %1$d%n", next(3), next(4));
+              System.out.println(tried(() -> String.format("%" + next(3) + "d %" + next(0) + "d", next(4), next(5))) + "|" + tried(() -> String.format("%" + next(4) + "d", "text")));
+              int w = n + 2;
+              String control = "%" + w + "d|%-" + w + "s|%n";
+              w = 9;
+              System.out.printf(control, 1, "a");
+              for (int i = 1; i < 4; i++) {
+                  String row = "%" + (i * 3) + "s|", last = "%0" + (i + small) + "d%n";
+                  System.out.print(String.format(row, i));
+                  System.out.printf(last, i);
+              }
+              Runnable late = () -> System.out.printf(control, 2, control.length());
+              late.run();
+          }
+
+          public static void main(String[] args) {
+              dates(null, null, "text");
+              streams(System.out, null, new PrintWriter(System.out), new StringWriter());
+              widths(3, 1234.5678, null, (byte) 12);
+          }
+      }
+    stdout: |
+      2026 20 26 01 04 4 004 January JAN Jan Sunday SUN 01/04/26 2026-01-04|2026-01-04  |     JANUARY| 004|
+      0045 00 45 12 31 31 366 December DEC Dec Monday MON 12/31/45 -0044-12-31|-0044-12-31 |    DECEMBER| 366|
+      12345 123 45 09 06 6 249 September SEP Sep Thursday THU 09/06/45 +12345-09-06|+12345-09-06|   SEPTEMBER| 249|
+      1000000000 10000000 00 01 01 1 001 January JAN Jan Monday MON 01/01/00 -999999999-01-01|-999999999-01-01|     JANUARY| 001|
+      null null null null null null null null NULL null null NULL null null|null        |        NULL|null|
+      00 12 0 12 05 00 000 000000000 am AM 00:05 00:05:00 12:05:00 AM| 12:05:00 AM|00:05     |
+      12 12 12 12 34 56 078 078900000 pm PM 12:34 12:34:56 12:34:56 PM| 12:34:56 PM|12:34     |
+      23 11 23 11 09 08 000 000000007 pm PM 23:09 23:09:08 11:09:08 PM| 11:09:08 PM|23:09     |
+      Wed Dec 31 01:02:03 -03:30 1969|WED DEC 31 01:02:03 -03:30 1969|-0330 -03:30 -70077 -70076001|Wed Dec 31 01:02:03 -03:30 1969 -0330 -70077 -70076001|1969-12-31 01:02
+      01:02:03 -0330 -03:30|-70077 -70076001 999999999|December 1969|1969 69|12/31 Dec 31|December 12|Wednesday WED|+0000 Z
+      Wed Dec 31 04:32:03 UTC 1969 UTC|Wed Dec 31 05:32:03 GMT 1969|Wed Dec 31 05:32:03 GMT+01:00 1969
+      1970-01-01 08:59:59.999 999000000 +0900 GMT+09:00 0 -1|Fri Jan 01 08:59:59 GMT+09:00 2027 001 FRIDAY|01/01/70 08:59:59 AM|null null|0001-01-03  |
+      1970-01-01 told 1970-01-02 02 told 1970-01-03 172799999
+      <1><0>2026-02-01 null
+      <1><0>2026-02-01|null
+      <2><4>FEBRUARY|2026-02-04
+      <3><0>2026-02-03|null
+      <4><5><6>H != java.time.LocalDate|null|H != java.time.LocalDate|F != java.time.LocalTime|Z != java.time.LocalDateTime|D != java.lang.Integer|Y != java.lang.String|Conversion = 'tq'|Format specifier '%tF'
+      <7><8>2026-02-07 and H != java.time.LocalDate
+      1 chained
+      1.50 May
+      after
+      <stream><9>2026-02-09 of 12:00
+      to a writer 00042|ff
+      plain true true
+      2-flushed|
+      2-flushed|1-held
+      0 item
+      1 items of many
+      d != java.lang.String|Conversion = 'q'
+      no stream
+      7.2 1234.57|        12,345|te| 0000042| TE     |       3|    0x3|
+      7.0    1235|        12,345|| 0000042|        |       3|    0x3|
+      7.-1 Conversion = '7' 0000042| Conversion = '-'       3|    0x3|
+      -7.2 1234.57|12,345        |te| Flags = '-0' Flags = '-' 3      |0x3    |
+      -7.0 1235   |12,345        || Flags = '-0' Flags = '-' 3      |0x3    |
+      -7.-1 Conversion = '-' Flags = '-0' Conversion = '-' 3      |0x3    |
+      1.2 1234.57|12,345|te| 42| TE| 3|0x3|
+      1.0 1235|12,345|| 42|  | 3|0x3|
+      1.-1 Conversion = '1' 42| Conversion = '-' 3|0x3|
+      0.2 %0.2f Flags = '0' %-0.2S Conversion = s, Flags = 0
+      0.0 %0.0f Flags = '0' %-0.0S Conversion = s, Flags = 0
+      0.-1 Conversion = '0' Flags = '0' Conversion = '-' Conversion = s, Flags = 0
+      -2147483648.2 -2147483648 -2147483648 Flags = '-' -2147483648
+      -2147483648.0 -2147483648 -2147483648 Flags = '-' -2147483648
+      -2147483648.-1 Conversion = '-' -2147483648 Conversion = '-' -2147483648
+         1.235e+03|1.23e+03|           c|true        |  1970-01-01|          78|        null|
+      <5><-6><1><2>row 3:     1|2     |-1
+      <3><4>row 3: 4 of 3
+      <3><0><4><5><4>%0d|d != java.lang.String
+          1|a    |
+        1|0000000000001
+           2|00000000000002
+              3|000000000000003
+          2|11   |
   # A final instance field every construction of the program sets to one constant
   # folds; a subclass's constructor, a final field written after setAccessible(true),
   # and an instance a new by reflection makes keep the field.

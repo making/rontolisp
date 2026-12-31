@@ -6,8 +6,10 @@ package java.util;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.TextStyle;
 import java.time.temporal.ChronoField;
@@ -48,6 +50,9 @@ final class Conversions {
 
     /** Whether the program makes a BigInteger or a BigDecimal. */
     private static native boolean exacts();
+
+    /** A zone that is no offset. */
+    private static native boolean regions();
 
     /** A java.util.Date. */
     private static native boolean dates();
@@ -104,6 +109,47 @@ final class Conversions {
 
     static String whole(BigInteger value, int radix) {
         return value.toString(radix);
+    }
+
+    // What a %t of a constant control calls (JavaFormatTimes), its argument's type telling
+    // the field: an array made where a word is asked for is fewer bytes than a held one.
+
+    static String month(int month) {
+        return new String[] { "January", "February", "March", "April", "May", "June", "July", "August", "September",
+                "October", "November", "December" }[month - 1];
+    }
+
+    static String shortMonth(int month) {
+        return new String[] { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                "Dec" }[month - 1];
+    }
+
+    /** A day of the week, 0 Sunday. */
+    static String day(int day) {
+        return new String[] { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }[day];
+    }
+
+    static String shortDay(int day) {
+        return new String[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }[day];
+    }
+
+    static int weekday(LocalDate date) {
+        // 1970-01-01 was a Thursday
+        return (int) Math.floorMod(date.toEpochDay() + 4, 7L);
+    }
+
+    static String zone(ZonedDateTime time) {
+        ZoneId zone = time.getZone();
+        if (regions() && !(zone instanceof ZoneOffset)) {
+            return universal(zone.getId()) ? "GMT"
+                    : new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT).toFormatter().format(time);
+        }
+        return zone.getId();
+    }
+
+    /** UT and an offset behind UTC or UT, which a JDK's %tZ names GMT, whatever the locale. */
+    private static boolean universal(String id) {
+        return id.startsWith("UT") && !id.equals("UTC");
     }
 
     /**
@@ -367,6 +413,9 @@ final class Conversions {
 
     private static final int DAY = 14;
 
+    /** The proleptic year, a temporal's alone. */
+    private static final int YEAR = 15;
+
     /**
      * An instant's or a temporal's fields as %t writes them. A letter that writes several
      * asks for each under its own letter, which is the one a refusal names, but F's year,
@@ -383,10 +432,8 @@ final class Conversions {
         /** A field, refused under a letter where the value has none. */
         abstract long get(int field, char letter);
 
-        abstract String zone(char letter);
-
         /** F's year. */
-        abstract String year(char letter);
+        abstract void year(StringBuilder into, char letter);
 
         static void digits(StringBuilder into, long value, int count) {
             String text = String.valueOf(value);
@@ -417,7 +464,7 @@ final class Conversions {
                 case 'Z' -> {
                     // named only where a control can name it
                     if (zoneTexts()) {
-                        into.append(zone(letter));
+                        into.append(zone(letter, null));
                     }
                 }
                 case 's' -> into.append(get(SECONDS, letter));
@@ -459,7 +506,8 @@ final class Conversions {
                     print(into, 'y');
                 }
                 case 'F' -> {
-                    into.append(year(letter)).append('-');
+                    year(into, letter);
+                    into.append('-');
                     print(into, 'm');
                     into.append('-');
                     print(into, 'd');
@@ -538,7 +586,7 @@ final class Conversions {
             }
         }
 
-        /** A zone's name in a locale. */
+        /** The zone's name in a locale, null the default's. */
         abstract String zone(char letter, Locale l);
     }
 
@@ -578,19 +626,13 @@ final class Conversions {
             };
         }
 
-        String zone(char letter) {
-            return Dates.zoneName(fields);
-        }
-
         /** The host's zone is named by its offset in every locale. */
         String zone(char letter, Locale l) {
             return Dates.zoneName(fields);
         }
 
-        String year(char letter) {
-            StringBuilder year = new StringBuilder();
-            digits(year, fields[0], 4);
-            return year.toString();
+        void year(StringBuilder into, char letter) {
+            digits(into, fields[0], 4);
         }
     }
 
@@ -605,24 +647,25 @@ final class Conversions {
 
         long get(int field, char letter) {
             try {
-                return switch (field) {
-                    case HOUR -> temporal.getLong(ChronoField.HOUR_OF_DAY);
-                    case CLOCK_HOUR -> temporal.getLong(ChronoField.CLOCK_HOUR_OF_AMPM);
-                    case MINUTE -> temporal.getLong(ChronoField.MINUTE_OF_HOUR);
-                    case SECOND -> temporal.getLong(ChronoField.SECOND_OF_MINUTE);
-                    case MILLI -> temporal.getLong(ChronoField.MILLI_OF_SECOND);
-                    case NANO -> temporal.getLong(ChronoField.NANO_OF_SECOND);
-                    case AFTERNOON -> temporal.getLong(ChronoField.AMPM_OF_DAY);
-                    case OFFSET -> temporal.getLong(ChronoField.OFFSET_SECONDS);
-                    case SECONDS -> temporal.getLong(ChronoField.INSTANT_SECONDS);
-                    case MILLIS -> temporal.getLong(ChronoField.INSTANT_SECONDS) * 1000
-                            + temporal.getLong(ChronoField.MILLI_OF_SECOND);
-                    case MONTH -> temporal.getLong(ChronoField.MONTH_OF_YEAR);
-                    case WEEKDAY -> temporal.getLong(ChronoField.DAY_OF_WEEK) % 7;
-                    case YEAR_OF_ERA -> temporal.getLong(ChronoField.YEAR_OF_ERA);
-                    case DAY_OF_YEAR -> temporal.getLong(ChronoField.DAY_OF_YEAR);
-                    default -> temporal.getLong(ChronoField.DAY_OF_MONTH);
-                };
+                long value = temporal.getLong(switch (field) {
+                    case HOUR -> ChronoField.HOUR_OF_DAY;
+                    case CLOCK_HOUR -> ChronoField.CLOCK_HOUR_OF_AMPM;
+                    case MINUTE -> ChronoField.MINUTE_OF_HOUR;
+                    case SECOND -> ChronoField.SECOND_OF_MINUTE;
+                    case MILLI -> ChronoField.MILLI_OF_SECOND;
+                    case NANO -> ChronoField.NANO_OF_SECOND;
+                    case AFTERNOON -> ChronoField.AMPM_OF_DAY;
+                    case OFFSET -> ChronoField.OFFSET_SECONDS;
+                    case SECONDS, MILLIS -> ChronoField.INSTANT_SECONDS;
+                    case MONTH -> ChronoField.MONTH_OF_YEAR;
+                    case WEEKDAY -> ChronoField.DAY_OF_WEEK;
+                    case YEAR_OF_ERA -> ChronoField.YEAR_OF_ERA;
+                    case DAY_OF_YEAR -> ChronoField.DAY_OF_YEAR;
+                    case YEAR -> ChronoField.YEAR;
+                    default -> ChronoField.DAY_OF_MONTH;
+                });
+                return field == MILLIS ? value * 1000 + temporal.getLong(ChronoField.MILLI_OF_SECOND)
+                        : field == WEEKDAY ? value % 7 : value;
             }
             catch (DateTimeException ex) {
                 mismatched(letter, temporal);
@@ -630,43 +673,31 @@ final class Conversions {
             }
         }
 
-        /** The offset's id, or a region's short name as a formatter's z writes it. */
-        String zone(char letter) {
-            ZoneId zone = temporal.query(TemporalQueries.zone());
-            if (zone == null) {
-                mismatched(letter, temporal);
-            }
-            if (zone instanceof ZoneOffset) {
-                return zone.getId();
-            }
-            return new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT).toFormatter().format(temporal);
-        }
-
-        /** The same in a locale, whose formatter's z a JDK's %tZ writes in every zone. */
+        /**
+         * The offset's id, or a region's short name as the z of a formatter of the locale
+         * writes it: a JDK's %tZ in every region.
+         */
         String zone(char letter, Locale l) {
             ZoneId zone = temporal.query(TemporalQueries.zone());
             if (zone == null) {
                 mismatched(letter, temporal);
             }
+            String id = zone.getId();
             if (zone instanceof ZoneOffset) {
-                return zone.getId();
+                return id;
             }
-            return new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT).toFormatter(l).format(temporal);
+            if (universal(id)) {
+                return "GMT";
+            }
+            DateTimeFormatterBuilder name = new DateTimeFormatterBuilder().appendZoneText(TextStyle.SHORT);
+            return (l == null ? name.toFormatter() : name.toFormatter(l)).format(temporal);
         }
 
         /** The proleptic year as ISO writes it: four digits at least, a sign past 9999. */
-        String year(char letter) {
-            long year;
-            try {
-                year = temporal.getLong(ChronoField.YEAR);
-            }
-            catch (DateTimeException ex) {
-                mismatched(letter, temporal);
-                return null;
-            }
-            StringBuilder text = new StringBuilder(year < 0 ? "-" : year > 9999 ? "+" : "");
-            digits(text, Math.abs(year), 4);
-            return text.toString();
+        void year(StringBuilder into, char letter) {
+            long year = get(YEAR, letter);
+            into.append(year < 0 ? "-" : year > 9999 ? "+" : "");
+            digits(into, Math.abs(year), 4);
         }
     }
 }
