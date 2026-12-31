@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
@@ -83,9 +84,12 @@ final class NestedClassDefinitions {
 	/** The class definitions below the top-level form being walked, by identity. */
 	private final Set<LispCons> definitions = Collections.newSetFromMap(new IdentityHashMap<>());
 
+	private final Function<LispCons, @Nullable LispVal> refusal;
+
 	private int cells;
 
-	private NestedClassDefinitions() {
+	private NestedClassDefinitions(Function<LispCons, @Nullable LispVal> refusal) {
+		this.refusal = refusal;
 	}
 
 	/**
@@ -172,10 +176,12 @@ final class NestedClassDefinitions {
 	 * top-level form it stood in, leaving a {@link #MARKER} in its place, followed by the
 	 * class object ({@code define-condition}: the name) where the form's value is used.
 	 * @param program the top-level forms
+	 * @param refusal the form that stands for a definition no registry takes, which
+	 * signals where the definition stood, or null for any other
 	 * @return the program and what the walk needs to put the markers back
 	 */
-	static Split split(List<LispVal> program) {
-		NestedClassDefinitions state = new NestedClassDefinitions();
+	static Split split(List<LispVal> program, Function<LispCons, @Nullable LispVal> refusal) {
+		NestedClassDefinitions state = new NestedClassDefinitions(refusal);
 		BitSet definers = SymbolCensus.of(program)
 			.placesHolding(LispNames.DEFCLASS, LispNames.DEFINE_CONDITION, LispNames.DEFSTRUCT, LispNames.DEFTYPE);
 		List<LispVal> out = null;
@@ -553,6 +559,10 @@ final class NestedClassDefinitions {
 	 * is used.
 	 */
 	private LispVal hoist(LispCons definition, Scope scope, boolean used) {
+		LispVal refused = this.refusal.apply(definition);
+		if (refused != null) {
+			return refused;
+		}
 		if (isTypeDefinition(definition)) {
 			// What a type is, is known at compile time: the definition registers it,
 			// and it answers nil where it stood, as a top-level one does.

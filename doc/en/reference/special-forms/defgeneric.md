@@ -17,7 +17,7 @@ The lambda list may continue past the required parameters with `&optional`/`&res
 (describe-parts (make-instance 'square)) ; => (SQUARE SHAPE)
 ```
 
-A combination [`define-method-combination`](../macros/define-method-combination.md) defined is selected the same way, with its arguments, and `standard` names the default one. The remaining options are errors.
+A combination [`define-method-combination`](../macros/define-method-combination.md) defined is selected the same way, with its arguments, and `standard` names the default one. Any other option is a `program-error` where the definition runs, and so are an option but `:method` and `declare` written twice, an `:argument-precedence-order` that does not name each required parameter once, and a combination that does not exist.
 
 ```lisp
 (defgeneric area (shape)

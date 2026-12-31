@@ -73,7 +73,7 @@
   ;; finalized: a superclass that is neither finalized nor a standard class.
   (let ((waits nil))
     (dolist (super (slot-value class 'direct-superclasses))
-      (if (or (and (slot-boundp super 'finalized-p)
+      (if (or (and (%slot-held-p super 'finalized-p)
                    (slot-value super 'finalized-p))
               (and (typep super 'standard-class)
                    (not (%mop-waits-for-a-class-p super))))
@@ -164,7 +164,7 @@
 ;; see them.
 (defmethod reinitialize-instance ((class standard-class) &rest initargs)
   (apply #'shared-initialize class nil initargs)
-  (if (and (slot-boundp class 'finalized-p) (slot-value class 'finalized-p))
+  (if (and (%slot-held-p class 'finalized-p) (slot-value class 'finalized-p))
       (%mop-refinalize class)
       nil)
   class)
@@ -212,11 +212,11 @@
   ;; :before keeps the previous ones, which its finalize-inheritance :after
   ;; compares to make the instances obsolete).
   (dolist (super (slot-value class 'direct-superclasses))
-    (if (and (slot-boundp super 'finalized-p) (slot-value super 'finalized-p))
+    (if (and (%slot-held-p super 'finalized-p) (slot-value super 'finalized-p))
         nil
         (closer-mop:finalize-inheritance super)))
   (let ((previous
-         (if (and (slot-boundp class 'finalized-p)
+         (if (and (%slot-held-p class 'finalized-p)
                   (slot-value class 'finalized-p))
              (slot-value class 'effective-slots)
              nil)))
@@ -367,7 +367,7 @@
           (%register-class-metaobject name class)
           ;; The system reinitialize-instance finalized it anew; one a user method
           ;; left unfinalized is finalized here.
-          (if (or (and (slot-boundp class 'finalized-p)
+          (if (or (and (%slot-held-p class 'finalized-p)
                        (slot-value class 'finalized-p))
                   (%mop-waits-for-a-class-p class))
               nil

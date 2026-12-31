@@ -2,7 +2,7 @@
 
 `(slot-missing class object slot-name operation &optional new-value)`
 
-オブジェクトのクラスが宣言していないスロットにアクセスしたときに呼ばれる総称関数です。スロット名は、リテラルでも実行時に計算したものでも構いません。[`slot-value`](../macros/slot-value.md) の読み出しは操作 `slot-value` を渡し、メソッドの返す値を返します。`setf` は `setf` と新しい値を渡し、新しい値を返します。[`slot-boundp`](../macros/slot-boundp.md) は `slot-boundp` を渡し、メソッドが真を返せば `t` を返します。[`slot-makunbound`](../macros/slot-makunbound.md) は `slot-makunbound` を渡し、オブジェクトを返します。システムメソッドはエラーをシグナルします。`slot-missing` のメソッドがないプログラムも同じエラーをシグナルしますが、`slot-boundp` は `nil` を返します。
+オブジェクトのクラスが宣言していないスロットにアクセスしたときに呼ばれる総称関数です。スロット名は、リテラルでも実行時に計算したものでも構いません。[`slot-value`](../macros/slot-value.md) の読み出しは操作 `slot-value` を渡し、メソッドの返す値を返します。`setf` は `setf` と新しい値を渡し、新しい値を返します。[`slot-boundp`](../macros/slot-boundp.md) は `slot-boundp` を渡し、メソッドが真を返せば `t` を返します。[`slot-makunbound`](../macros/slot-makunbound.md) は `slot-makunbound` を渡し、オブジェクトを返します。システムメソッドはエラーをシグナルします。`slot-missing` のメソッドがないプログラムも同じエラーをシグナルします。
 
 ```lisp
 (defclass sm-bag () ())

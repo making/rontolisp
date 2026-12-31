@@ -10570,25 +10570,26 @@ class WasmLispCompilerIntegrationTest {
 				+ " (print (list (%class-designator (make-instance 'co-pt :x 1)) (%class-designator 42)))"))
 			.isEqualTo("INTEGER\nSTRING\nSYMBOL\nKEYWORD\nFLOAT\nCONS\nNULL\nBOOLEAN\nHASH-TABLE\nFUNCTION\n"
 					+ "(T T T CO-PT)\n(|%class-CO-PT| INTEGER)");
-		// Real unboundness: the supplied slot is bound, an unknown one is
-		// not, and slot-makunbound puts it back to unbound.
-		assertThat(compileAndRun(
-				"(defclass sb-pt () ((x :initarg :x) (y :initarg :y)))" + " (let ((p (make-instance 'sb-pt :x 1 :y 2)))"
-						+ " (print (slot-boundp p 'x)) (print (slot-boundp p 'sb-absent))"
-						+ " (slot-makunbound p 'x) (print (slot-boundp p 'x)))"))
-			.isEqualTo("T\nNIL\nNIL");
+		// Real unboundness: the supplied slot is bound, slot-makunbound puts it back to
+		// unbound, and an unknown one is an error.
+		assertThat(compileAndRun("(defclass sb-pt () ((x :initarg :x) (y :initarg :y)))"
+				+ " (let ((p (make-instance 'sb-pt :x 1 :y 2)))" + " (print (slot-boundp p 'x))"
+				+ " (print (handler-case (slot-boundp p 'sb-absent) (error (e) (princ-to-string e))))"
+				+ " (slot-makunbound p 'x) (print (slot-boundp p 'x)))"))
+			.isEqualTo("T\n\"The slot SB-ABSENT is missing\"\nNIL");
 		// slot-exists-p: an unbound slot EXISTS, an undeclared one does not, a
 		// non-instance answers nil, and a RUNTIME name (mito's col-type probe) asks the
 		// instance's own layout: another class's slot is none of its own, to a read and
 		// a write alike, whatever the program's classes hold.
 		assertThat(compileAndRun("(defclass se-box () ((a :initarg :a) (b :initform 7)))"
 				+ " (defclass se-bag () ((c :initform 1) (d :initform 2) (e :initform 3)))"
-				+ " (defun se-look (o n) (list (slot-exists-p o n) (slot-boundp o n)"
+				+ " (defun se-look (o n) (list (slot-exists-p o n)"
+				+ " (handler-case (slot-boundp o n) (error () :none))"
 				+ " (handler-case (slot-value o n) (error () :none))"
 				+ " (handler-case (setf (slot-value o n) 9) (error () :none))))" + " (let ((o (make-instance 'se-box)))"
 				+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz) (slot-exists-p 42 'a)))"
 				+ " (print (mapcar (lambda (n) (se-look o n)) '(a b e))) (print (se-look 42 'a)))"))
-			.isEqualTo("(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL NIL :NONE :NONE))\n(NIL NIL :NONE :NONE)");
+			.isEqualTo("(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL :NONE :NONE :NONE))\n(NIL :NONE :NONE :NONE)");
 		// A slot NO class declares is a run-time error, never a compile-time one: the
 		// eagerly expanding compile path must not fail the build over a read that may
 		// never execute (fast-io's open-stream-p reads a typo'd slot name).

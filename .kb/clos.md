@@ -624,7 +624,7 @@ unrelated classes); added slots get initforms unless an initarg supplies them
   instance-initialization protocol").
 - **Only a standard instance changes its class** (`%change-class-source-tag`,
   `ClosRegistry.changesInstancesOf`): the untested tag read trapped on wasm for a number and turned a
-  cons (JVM) or a structure into the target. Residual: a class object is still accepted.
+  cons (JVM) or a structure into the target. A class object is accepted, as by SBCL 2.2.9.
 - **A method on `update-instance-for-different-class`** makes it a callable system generic: every
   `change-class` of the program then copies the instance before the swap, moves the slots both classes
   have, leaves the added ones unbound and calls it (`changeClassViaUpdateInstance`); the system method
@@ -708,6 +708,11 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   unguarded and reads or writes another class's position (`(slot-value b 'foo)` of a class lacking
   `foo` answers its slot 0): guarding every program's reads costs every `slot-value` a type test
   and changes every such program's bytes, for a program error. ANSI `slot-missing.1`/`.2`.
+- **Without the generic a `slot-boundp` of no slot is an error too** (SBCL 2.2.9), by a literal or a
+  computed name: its tag test stands there anyway, so only the miss changed, `nil` -> the report of
+  `slot-value`. What must not signal, or is asked only where the slot exists, asks `%slot-held-p`, the
+  same test without the report: the entry of `with-slots`, `mop-protocol.lisp`. A program naming no
+  `slot-boundp` is byte-identical. ci-spec `runtime-type-dispatch-residue`.
 - Residual: not verified together with the slot-access protocol (`%slot-protocol-*`).
 - ci-spec: standalone `clos-slot-unbound-and-slot-missing-methods` (a method reroutes every slot read
   of the program, so it stays out of the shared corpus).
@@ -721,6 +726,18 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `defclass.error.*`). Repeated `:initarg`/`:reader`/`:accessor`/`:writer` stay legal. A hoisted
   nested definition's `%PROGRAM-ERROR` moves into its marker's runs
   (`placeClassDefinitionRuns`), so it signals where the form stands.
+- **A type the standard names is refused the same way** (`ClosRegistry.namesStandardType`,
+  `LispMacroExpander.standardTypeRefusal`), in a `defclass`, `define-condition`, `defstruct` and
+  `deftype`: undefined consequences in CLHS 11.1.2.1.2, a package-lock error in SBCL. Registered, the
+  definition was what every reader of the name found: after the ANSI suite's `defclass` of each CL type
+  the interpreter ran no method on `integer`. A shadowing package's own `integer` is another symbol. One
+  below the top level signals where it stands (`NestedClassDefinitions.hoist`): hoisted, it ran outside
+  the `handler-case` around it.
+- **What `defgeneric` refuses** (`MacroCallShapes`, `Pieces.DEFINED_GENERIC`): a default or `&aux` in the
+  lambda list, an unknown option, one but `:method` and `declare` written twice, a precedence order that
+  is not each required parameter once. A combination that does not exist is refused at registration
+  (`registerDefgeneric`), which a `define-method-combination` of the program has to precede. All are
+  `program-error`s, SBCL's class but for a combination's (a plain error there).
 - **A subclass may re-declare an inherited slot** (CLHS 7.5.3): STORAGE stays the inherited slot
   (descendants keep the baked index); initform overrides, initargs and readers are the union
   (`shadowSlot`).
@@ -760,7 +777,9 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   subclass re-declaring with `:allocation :class` mints a new cell, one re-declaring WITHOUT reverts
   to `:instance` (CLHS 7.5.3). The slot KEEPS a layout index — a dead mirror — so index computations
   and `slot-exists-p` are untouched; every ACCESS routes to the cell (`checkedCellRead`,
-  `classSlotAccessByTag`, `sharedCellArms`, the interpreter's `CellSlotRef`).
+  `classSlotAccessByTag`, `sharedCellArms`, the interpreter's `CellSlotRef`). Re-declared with no
+  initform it takes the inherited one, a local slot's too. `make-instance` leaves a cell that
+  `slot-makunbound` emptied unbound, as SBCL 2.2.9's does; `shared-initialize` fills it.
   **Residual**: the instance PRINTER shows the mirror; `equalp`/`%obj-slots` walk mirrors.
 - **A literal-name access whose cell or index depends on the type is a call on the compile paths**:
   one `%class-slot-read-<name>`/`%class-slot-write-<name>` pair per such name, emitted after the walk
@@ -798,9 +817,16 @@ cached Quicklisp systems. No run-time part: what the body computes becomes the d
   branch no call reaches must not stop the definition.
 - **Qualifiers**: any atoms before the lambda list (`methodLambdaListIndex`),
   `GenericInfo.methodQualifiers`.
-- Residuals: `add-method` and `remove-method` signal for such a generic ("The generic-function
-  protocol"); a method object answers `method-qualifiers` only; SBCL's "More than one method of type X with the same specializers" is not
-  signalled; `:arguments` takes required parameters and `&rest`.
+- **`:arguments`** (`ArgumentsLambdaList`): each section is matched to the generic's section, by the
+  forms the dispatcher holds its parameters in; a missing optional or key takes its default, evaluated
+  around the form (`Expander.around`). Two methods of one group with the same specializers are an error
+  of the call but in a lone `*` group (`classification`, by the specializer index each method entry
+  carries), as is an `:order` that is neither keyword.
+- **The marker is a definition the walk already ran**: it goes out through `emitted`, or a definition
+  guarded by a `handler-case` in a package without `rontolisp` names was unknown to the `defgeneric`
+  beside it (28 rows of ANSI `objects`), and a `progn` holding it is evaluated member by member.
+- Residuals: a call that a run-time `add-method`/`remove-method` is for signals ("The generic-function
+  protocol"); a method object answers `method-qualifiers` only.
 - A qualifier pattern list matches element by element, `*` anywhere (CLHS); SBCL 2.2.9 honors `*` as
   the tail only, so `(:a *)` misses `(:a :x)` there.
 - Pinned by ci-spec `define-method-combination-long-and-short-forms` (SBCL 2.2.9 agrees).
@@ -1287,9 +1313,9 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   (`%gf-short-form-dispatch`), errors included, so nothing falls through to the compiled body;
   `and`/`or`/`progn` run one method after the other, any other operator is the function the entries'
   values go to. One `define-method-combination` defined (a short-form definition too) runs its function
-  where the dispatcher is generated, so `add-method`/`remove-method` signal there
-  (`%gf-check-combination` over `%gf-defined-combination`) but for a method a `defmethod` has just
-  handed over.
+  where the dispatcher is generated: `add-method`/`remove-method` record, and a call one of the recorded
+  methods applies to signals (`withRuntimeMethodsRefused`, `%gf-check-combination`), any other runs the
+  compiled body.
 - **One method per qualifiers and specializers, whichever came last** (AMOP `add-method`: an agreeing
   method is removed first; CLHS `remove-method`). A compiled method cannot leave its dispatcher, so the
   generic's ROW (`%gf-runtime-method-table%`) says it is out: `METHOD` added, `(METHOD)` the compiled
