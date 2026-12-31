@@ -22,4 +22,6 @@ The form it returns is the internal instance constructor — the same one the co
 ; => (3 "four")
 ```
 
-Lite: `:slot-names` is ignored — every slot travels — and `:environment` is accepted and unused. The object is rebuilt in one step rather than allocated and then filled, so it cannot carry a reference back to itself. A slot holding something the compiler cannot write out (a hash table, a stream) still fails the compile; a method that must skip such a slot builds its own form instead.
+`:slot-names` lists the slots to save; any other slot of the new object is unbound, a structure's too. Without it every slot travels, and a slot holding something the compiler cannot write out (a hash table, a stream) fails the compile. `:environment` is accepted and unused.
+
+[`eval`](eval.md) runs the form; in a compiled program, once the program has called this function with an object of that type. The object is rebuilt in one step rather than allocated and then filled, so it cannot carry a reference back to itself.

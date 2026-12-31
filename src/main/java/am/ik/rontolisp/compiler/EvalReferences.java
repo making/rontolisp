@@ -342,7 +342,7 @@ public final class EvalReferences {
 				readForms || user.ordersStores || symbolMacros, declaredPlaces, writesMacroFunctions(program),
 				LispMacroExpander.usesRestartSystem(program), user.storedPlaces, readForms || user.storesAnywhere,
 				readForms || user.definesSetf, readForms || user.namesFunctions, readForms || user.localSetf,
-				readForms || LispMacroExpander.indexesStringInput(program));
+				readForms || LispMacroExpander.indexesStringInput(program), savesObjects(spelledByUser, program));
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
@@ -507,6 +507,16 @@ public final class EvalReferences {
 		}
 		user.spellHeld();
 		return any;
+	}
+
+	/**
+	 * Whether the program's own forms call {@code make-load-form-saving-slots}, or
+	 * {@code make-load-form} where a method of a spliced system may.
+	 */
+	private static boolean savesObjects(SymbolCensus spelledByUser, List<LispVal> program) {
+		return spelledByUser.holds(LispNames.MAKE_LOAD_FORM_SAVING_SLOTS)
+				|| spelledByUser.holds(LispNames.MAKE_LOAD_FORM)
+						&& SymbolCensus.of(program).holds(LispNames.MAKE_LOAD_FORM_SAVING_SLOTS);
 	}
 
 	private static boolean mentions(LispVal form, Set<String> names) {

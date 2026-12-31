@@ -13978,7 +13978,6 @@ cases:
       14
       #S(CI-LIT-PKG::LIT-PT :X CI-LIT-PKG::LIT-FOO)
   - name: make-load-form-literal-object
-    sbcl: 'implementation-dependent: creation form make-load-form-saving-slots returns'
     source: |
       ;; CLHS 3.2.4.4: an object a macro splices into its own expansion is dumped
       ;; through its own make-load-form method, not by structure -- which is the only
@@ -14002,9 +14001,29 @@ cases:
       (defparameter *mlf-pt* (make-mlf-pt :x 3 :y "four"))
       (defmacro mlf-splice-pt () *mlf-pt*)
       (defmacro mlf-splice-pts () `'(,*mlf-pt* ,(make-mlf-pt :x *mlf-pt*)))
-      (print (multiple-value-list (make-load-form *mlf-pt*)))
       (print (list (mlf-pt-x (mlf-splice-pt)) (mlf-pt-y (mlf-splice-pt))
                    (eq (first (mlf-splice-pts)) (mlf-pt-x (second (mlf-splice-pts))))))
+      ;; Its forms evaluated as a loader does, the creation form and then the
+      ;; initialization form over what that made: a slot the caller does not name, or
+      ;; unbound in the object, is unbound, and one that no object has is no slot to save.
+      (defclass mlf-parts () ((a :initarg :a) (b :initarg :b) (c :initarg :c) (d :allocation :class :initform 9)))
+      (defun mlf-rebuilt (object &rest options)
+        (multiple-value-bind (creation initialization) (apply #'make-load-form-saving-slots object options)
+          (let ((new (eval creation)))
+            (eval (subst new object initialization))
+            (and (not (eq new object)) (eq (class-of new) (class-of object)) new))))
+      (defun mlf-slots (object)
+        (mapcar (lambda (slot) (and (slot-boundp object slot) (slot-value object slot))) '(a b c d)))
+      (print (list (mlf-pt-y (mlf-rebuilt *mlf-pt*)) (mlf-pt-x (mlf-rebuilt *mlf-pt* :slot-names '(x)))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :b 2 :c 3) :slot-names '(a c none)))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :b 2) :slot-names nil))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :c "3") :environment nil))))
+      ;; A method leaves out the slot nothing can spell.
+      (defclass mlf-kept () ((name :initarg :name) (cache :initarg :cache)))
+      (defmethod make-load-form ((k mlf-kept) &optional env)
+        (make-load-form-saving-slots k :slot-names '(name) :environment env))
+      (defmacro mlf-splice-kept () (make-instance 'mlf-kept :name "kept" :cache (make-hash-table)))
+      (print (slot-value (mlf-splice-kept) 'name))
       ;; A class of another package holding an object only its own method makes: the
       ;; tag its creation form quotes carries the package's name, which is no package
       ;; qualifier (coalton's source-file). The package has a cons of its own (coalton's
@@ -14036,8 +14055,9 @@ cases:
       (in-package :cl-user)
     expected: |
       "dumped"
-      ((%OBJ-NEW '|%struct-MLF-PT| '3 '"four") NIL)
       (3 "four" T)
+      ("four" 3 (1 NIL 3 9) (NIL NIL NIL 9) (1 NIL "3" 9))
+      "kept"
       (42 T "dumped" T :SPOTS 7 (:OWN 1 2))
       ("mlf/dir/" T T NIL T NIL)
   - name: setf-function-definitions
