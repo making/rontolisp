@@ -476,7 +476,8 @@ and the interpreter) and the corpus guard.
 the clauses of a `cond` and a compound `typep` are compiled as tests too; `(if test t nil)` is its test
 and `(if test nil t)` the complement (what a `typep` expands to: without it one costs `http/Server.java`
 83 B). `(member x '(a b ..))` over 1 to 32 literal symbols is the id of `x` against theirs, with no list
-in the module, as `eq` with `t` is ([eq-numbers.md](eq-numbers.md)). That was nearly all of the win: 523
+in the module, as `eq` with `t` is, and an integer, a character or nil among them is a test of its own
+([eq-numbers.md](eq-numbers.md)). The symbols were nearly all of the win: 523
 sites in hello-clack, some 100 in httpbin, ~65 B each, most of them arms a dispatch by a slot's name had
 ([clos.md](clos.md), "A slot name known at run time"; hello-clack at a bound of 16 names was 70 B larger,
 with none 108).

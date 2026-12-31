@@ -21,7 +21,7 @@ Nothing in the tests or in the pom is written for the second run but the plugin'
 It first has Spring's AOT engine generate the tests' application contexts, as a native image's
 tests have them, under `target/rontolisp/test/spring-aot`.
 
-The interpreter takes one or two minutes. A component takes about four minutes and 8 GB of
+The interpreter takes one or two minutes. A component takes two or three minutes and 4 GB of
 memory to compile, and half a minute to run: what a build server checks before a release,
 rather than what a developer runs at each change. On WebAssembly the server of
 `ApplicationTests` is asked inside the module, which has no port to listen on

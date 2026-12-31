@@ -7,7 +7,8 @@ simple vector behind its first whole reading are strings in STRING FORM, so a wh
 consumer renders nothing; at the speed levels a character is stored and read where it stands, by
 `char` and by `aref`, a sequence operator lists a vector by one function of the runtime, and a
 `position` or `find` of a character in a string compares the string's bytes; at every level a
-comparison with literal characters makes no object. The mechanisms, their traps, numbers and
+comparison with literals of the immediate kinds, one or a `member`'s list of them, makes no object and
+walks no list. The mechanisms, their traps, numbers and
 pinning tests: `.kb/string-write-runtime.md` ("String form (wasm-GC)", "A simple
 vector is rendered once", "In place"), `.kb/string-index-cost.md` ("In place"),
 `.kb/seq-conversion-runtime.md` ("The list of a vector on wasm, at the speed levels"),
@@ -39,18 +40,6 @@ apart: the lowerings spell `aref` too (`position`, `map`, `elt`), so the source 
 
 What each costs: `.kb/eq-numbers.md` ("A set of characters", its table). In the order to take them:
 
-- **A `member` asked for its truth over a literal list that is neither all characters nor all symbols, and
-  an `eql` with nil: fewer bytes at every level, so do it first.** `WasmConditionCompiler.tryCompileMember`
-  leaves a list with an integer or nil in it, or characters beside symbols, to the walk: 25 ns and 203 to 234 B
-  a site at the default level, 43 to 69 at size, where the `or` of its `eql`s is 2 ns, 53 B and 22.
-  `(eql x 'nil)`, what every `(case x ((nil) ..))` expands to, is the generic comparison where `null` is a
-  `ref.is_null`. A prototype split the list by kind -- `null` for nil, the character set, the id test, an `eql`
-  for each integer of the i31 range, over the item in a variable -- and left a list with an element of another
-  kind, or an async body, to the walk. Raw / `gzip -9` (2026-12-31): a jzon parse and stringify 242,963 /
-  93,470 -> 241,972 / 93,154, at size 129,969 / 72,240 -> 129,854 / 72,180; at size hello-ningle 461,876 /
-  236,975 -> 461,752 / 236,903, hello-clack 138,025 / 78,073 -> 137,976 / 78,053, httpbin the same bytes. Its answers
-  were SBCL's over 19 values. Missing: the pins (`WasmLispCompilerTest#aNameDispatchArmIsAnOffsetCompare`),
-  the other backends' run, the rest of `size-report`.
 - `position` / `find` with a test spelled. `:test #'eq` or `#'eql` is the scan with none on every backend, and
   keeps the site out of `%position-runtime`: 411 to 483 B a site at the default level where a call is 4. Over a
   string so is `#'char=`, 35 ns a character where the scan with no test has 5; the item must be a character

@@ -137,8 +137,13 @@ chunker can adopt it.
   it was cut out, each arm was a closure inside the one before: the chains of `%string`, `%equals`
   and `%hash` in the Spring Boot tests (1,764 arms the first) were 4,196 closures and are 46. The
   tests' run on the JVM, three in turn at load 54-95, the same output: 36-44 s, 110-118 CPU s, 1.5
-  GB -> 15-19, 56-62, 1.1; their compile as long as before, the classes 74.16 -> 74.14 MB. Pin
+  GB -> 15-19, 56-62, 1.1; their compile as long as before, the classes 74.16 -> 74.14 MB; spring-di
+  the same output in the same time, 10.72 -> 10.70 MB. Pin
   `AstOutlinerTest#aFlatCondOrListOrAChainOfIfsIsCutIntoAChainOfRuns`.
+  - **What is left over 8,000 bytes there costs the run nothing**: the three hold their
+    `%obj-which`, a binary search of up to 1,764 runs of ranks that is one form (24, 20 and 20 KB,
+    interpreted). With `-XX:-DontCompileHugeMethods` the tests' run is 13.2-14.0 s and 58-60 CPU s
+    against 12.3-18.4 and 54-64, three in turn (load 47-70), so no table was made of it.
 - **A `let`/`let*` binding's value is a cut position** (2026-11-06; only the body was): a piece
   called where the binding stands sees what the value would, the outer scope and, under `let*`,
   the bindings before it. A big binding value had nothing to cut, so the piece wrapping its `let`
