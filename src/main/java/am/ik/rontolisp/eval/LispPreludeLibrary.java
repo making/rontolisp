@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispInstance;
@@ -6928,6 +6929,34 @@ public final class LispPreludeLibrary {
 				  (cdr %rtr-last))
 
 				""");
+		// The (setf name) functions of the standard accessors whose place a setf lowers
+		// where it stands, for a program that names one (referencedBySurfaceForm). CLHS
+		// 5.1.2.9 leaves it to the implementation which exist; SBCL has each of these.
+		// bit, get, symbol-plist and the like have theirs beside the reader.
+		setfFunction(LispNames.AREF, "%sf-array &rest %sf-subscripts", "(apply #'aref %sf-array %sf-subscripts)");
+		setfFunction(LispNames.NTH, "%sf-n %sf-list", "(nth %sf-n %sf-list)");
+		setfFunction(LispNames.GETHASH, "%sf-key %sf-table &optional %sf-default", "(gethash %sf-key %sf-table)");
+		setfFunction(LispNames.SLOT_VALUE, "%sf-object %sf-slot", "(slot-value %sf-object %sf-slot)");
+		setfFunction(LispNames.DOCUMENTATION, "%sf-object %sf-type", "(documentation %sf-object %sf-type)");
+		setfFunction(LispNames.FIND_CLASS, "%sf-name &optional %sf-errorp %sf-environment", "(find-class %sf-name)");
+		for (String accessor : List.of(LispNames.CHAR, LispNames.SCHAR, LispNames.ELT, LispNames.SVREF,
+				LispNames.ROW_MAJOR_AREF)) {
+			setfFunction(accessor, "%sf-sequence %sf-index", "(" + accessor + " %sf-sequence %sf-index)");
+		}
+		for (String accessor : List.of(LispNames.MACRO_FUNCTION, LispNames.COMPILER_MACRO_FUNCTION)) {
+			setfFunction(accessor, "%sf-name &optional %sf-environment", "(" + accessor + " %sf-name)");
+		}
+		List<String> unary = new ArrayList<>(List.of(LispNames.FILL_POINTER, LispNames.SYMBOL_VALUE,
+				LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION, LispNames.CLASS_NAME, LispNames.FIRST,
+				LispNames.SECOND, LispNames.THIRD, LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH,
+				LispNames.SEVENTH, LispNames.EIGHTH, LispNames.NINTH, LispNames.TENTH, LispNames.REST));
+		for (List<String> paths = List.of("A", "D"); paths.get(0).length() <= 4;) {
+			paths.forEach(path -> unary.add("C" + path + "R"));
+			paths = paths.stream().flatMap(path -> java.util.stream.Stream.of("A" + path, "D" + path)).toList();
+		}
+		for (String accessor : unary) {
+			setfFunction(accessor, "%sf-object", "(" + accessor + " %sf-object)");
+		}
 		// equalp of two hash tables (CLHS): the same count and test, and every key of one
 		// found in the other by ITS test with an equalp value. The walk sets a flag
 		// rather than leaving maphash: a return-from out of the lambda would put every
@@ -6953,6 +6982,31 @@ public final class LispPreludeLibrary {
 				                      a)
 				             %eqp-same))))
 				""");
+	}
+
+	/**
+	 * The entries that are the {@code (setf name)} function of a standard accessor, by
+	 * the name each is stored under ({@code %setf-CAR}).
+	 */
+	static final List<String> SETF_FUNCTIONS = SOURCES.keySet()
+		.stream()
+		.filter(name -> name.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX))
+		.toList();
+
+	private static final String SETF_MACRO_FUNCTION = LispMacroExpander.setfFunctionName(LispNames.MACRO_FUNCTION);
+
+	private static final String SETF_COMPILER_MACRO_FUNCTION = LispMacroExpander
+		.setfFunctionName(LispNames.COMPILER_MACRO_FUNCTION);
+
+	/**
+	 * Adds the {@code (setf name)} function of an accessor: its place, stored in.
+	 * @param accessor the accessor
+	 * @param parameters its parameters, behind the new value
+	 * @param place its place, over the parameters
+	 */
+	private static void setfFunction(String accessor, String parameters, String place) {
+		String name = LispMacroExpander.setfFunctionName(accessor);
+		SOURCES.put(name, "(defun |" + name + "| (%sf-new " + parameters + ") (setf " + place + " %sf-new))");
 	}
 
 	/**
@@ -7457,6 +7511,17 @@ public final class LispPreludeLibrary {
 		return SOURCES.keySet()
 			.stream()
 			.filter(PackageRegistry::isClFunctionName)
+			.collect(java.util.stream.Collectors.toUnmodifiableSet());
+	}
+
+	/**
+	 * The standard accessors whose {@code (setf name)} function this library defines for
+	 * a program that spells the list.
+	 * @return their names
+	 */
+	public static java.util.Set<String> setfFunctionAccessors() {
+		return SETF_FUNCTIONS.stream()
+			.map(name -> name.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()))
 			.collect(java.util.stream.Collectors.toUnmodifiableSet());
 	}
 
@@ -8026,7 +8091,8 @@ public final class LispPreludeLibrary {
 	/**
 	 * The names the program may define a method on: a {@code defmethod} or
 	 * {@code defgeneric} of the name anywhere, or a slot's {@code :reader} or
-	 * {@code :accessor} of it. A prelude function so named is spliced behind a
+	 * {@code :accessor} of it, a {@code (setf name)} function's as it is stored. A
+	 * prelude function so named is spliced behind a
 	 * {@link LispMacroExpander#PRELUDE_DEFUN_MARKER}; a name no method is defined on in
 	 * the end loses only the marker.
 	 */
@@ -8052,14 +8118,24 @@ public final class LispPreludeLibrary {
 		if (form instanceof LispCons head && head.car() instanceof LispSymbol op
 				&& (LispNames.DEFMETHOD.equals(op.unqualifiedName())
 						|| LispNames.DEFGENERIC.equals(op.unqualifiedName()))
-				&& head.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
-			names.add(canonical ? name.name() : name.unqualifiedName());
+				&& head.cdr() instanceof LispCons rest) {
+			if (rest.car() instanceof LispSymbol name) {
+				names.add(canonical ? name.name() : name.unqualifiedName());
+			}
+			else if (LambdaLists.setfFunctionPlaceName(rest.car()) instanceof LispSymbol place) {
+				names.add(LispMacroExpander.setfFunctionName(canonical ? place.name() : place.unqualifiedName()));
+			}
 		}
 		LispVal cur = form;
 		while (cur instanceof LispCons cons) {
-			if ((":READER".equals(symbolName(cons.car())) || ":ACCESSOR".equals(symbolName(cons.car())))
-					&& cons.cdr() instanceof LispCons next && next.car() instanceof LispSymbol name) {
-				names.add(canonical ? name.name() : name.unqualifiedName());
+			boolean accessor = ":ACCESSOR".equals(symbolName(cons.car()));
+			if ((accessor || ":READER".equals(symbolName(cons.car()))) && cons.cdr() instanceof LispCons next
+					&& next.car() instanceof LispSymbol slot) {
+				String name = canonical ? slot.name() : slot.unqualifiedName();
+				names.add(name);
+				if (accessor) {
+					names.add(LispMacroExpander.setfFunctionName(name));
+				}
 			}
 			collectMethodedNames(cons.car(), canonical, names);
 			cur = cons.cdr();
@@ -8147,6 +8223,12 @@ public final class LispPreludeLibrary {
 	 */
 	static boolean referencedBySurfaceForm(String entry, Spellings spelled) {
 		boolean canonical = spelled.canonical;
+		// The (setf name) function of a standard accessor: named by that list. Where the
+		// program builds such lists, FunctionDesignators.referenceForSplices has written
+		// those of the names it holds.
+		if (entry.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX)) {
+			return spelled.namesSetfFunction(entry.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()));
+		}
 		// macro-function: compile-runtime.lisp, injected after this pass, asks it of the
 		// name (compile 'name) hands it.
 		if (LispNames.MACRO_FUNCTION.equals(entry)) {
@@ -8160,10 +8242,11 @@ public final class LispPreludeLibrary {
 					LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION);
 		}
 		// %set-macro-function: LispMacroExpander.expandSetf produces the call, inside the
-		// expression compilers.
+		// expression compilers, in the (setf name) function above too.
 		if (LispNames.SET_MACRO_FUNCTION.equals(entry)) {
 			return spelled.walkedAny("setf-macro-function",
-					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfMacroFunction, LispNames.MACRO_FUNCTION);
+					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfMacroFunction, LispNames.MACRO_FUNCTION)
+					|| referencedBySurfaceForm(SETF_MACRO_FUNCTION, spelled);
 		}
 		// %printed-type-name: print-unreadable-object's expansion calls it where :type
 		// can be true, inside the expression compilers; the generic-function runtime's
@@ -8184,7 +8267,8 @@ public final class LispPreludeLibrary {
 		if (LispNames.SET_COMPILER_MACRO_FUNCTION.equals(entry)) {
 			return spelled.walkedAny("setf-compiler-macro-function",
 					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfCompilerMacroFunction,
-					LispNames.COMPILER_MACRO_FUNCTION);
+					LispNames.COMPILER_MACRO_FUNCTION)
+					|| referencedBySurfaceForm(SETF_COMPILER_MACRO_FUNCTION, spelled);
 		}
 		// write: LispMacroExpander.expandPprintLogicalBlock's atom arm calls it, inside
 		// the expression compilers. The arm exists unless the object is spelled as a
@@ -9325,6 +9409,39 @@ public final class LispPreludeLibrary {
 				}
 			}
 			return false;
+		}
+
+		/**
+		 * Whether the program spells the list {@code (setf place)}, a function's name:
+		 * each form holding a {@code setf} is walked once, however often the program
+		 * grows.
+		 */
+		@SuppressWarnings("unchecked")
+		boolean namesSetfFunction(String place) {
+			Walked known = this.walks.get("setf-function-names");
+			java.util.Set<String> names = known == null ? new java.util.HashSet<>()
+					: (java.util.Set<String>) known.answer();
+			int covered = known == null ? 0 : known.covered();
+			int size = program().size();
+			if (covered < size) {
+				this.census.formsHolding(covered, LispNames.SETF)
+					.forEach(form -> collectSetfFunctionNames(form, names));
+				this.walks.put("setf-function-names", new Walked(names, size));
+			}
+			return names.contains(place);
+		}
+
+		private void collectSetfFunctionNames(LispVal form, java.util.Set<String> names) {
+			for (LispVal node = form; node instanceof LispCons cons; node = cons.cdr()) {
+				if (cons.car() instanceof LispCons inner) {
+					if (LambdaLists.setfFunctionPlaceName(inner) instanceof LispSymbol place) {
+						names.add(this.canonical ? place.name() : member(place.name()));
+					}
+					else {
+						collectSetfFunctionNames(inner, names);
+					}
+				}
+			}
 		}
 
 		/** Whether the program opens a stream of a literal wide element type. */

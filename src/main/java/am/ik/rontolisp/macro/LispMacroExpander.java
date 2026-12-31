@@ -40834,10 +40834,10 @@ public final class LispMacroExpander {
 
 	/**
 	 * Whether the program carries a {@code (setf (macro-function ...) ...)}, or a
-	 * {@code psetf}, {@code rotatef} or {@code shiftf} of the place, outside quoted data.
-	 * Asked once user macros are expanded, where the pass consumed every write that
-	 * defines a macro: what is left runs when the program does
-	 * ({@link LispNames#SET_MACRO_FUNCTION}).
+	 * {@code psetf}, {@code rotatef} or {@code shiftf} of the place, outside quoted data,
+	 * or names the function {@code (setf macro-function)}. Asked once user macros are
+	 * expanded, where the pass consumed every write that defines a macro: what is left
+	 * runs when the program does ({@link LispNames#SET_MACRO_FUNCTION}).
 	 * @param program the program
 	 * @return whether it can write macro-function at run time
 	 */
@@ -40847,7 +40847,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * Whether the program carries a {@code (setf (compiler-macro-function ...) ...)}
-	 * outside quoted data: it runs {@link LispNames#SET_COMPILER_MACRO_FUNCTION}, so its
+	 * outside quoted data, or names the function {@code (setf compiler-macro-function)}:
+	 * it runs {@link LispNames#SET_COMPILER_MACRO_FUNCTION}, so its
 	 * {@code compiler-macro-function} reads what that wrote.
 	 * @param program the program
 	 * @return whether it can write compiler-macro-function at run time
@@ -40858,10 +40859,13 @@ public final class LispMacroExpander {
 
 	private static boolean containsSetfOf(LispVal form, String accessorName) {
 		while (form instanceof LispCons cons) {
+			if (namesSetfFunction(cons, accessorName)) {
+				return true;
+			}
 			if (cons.car() instanceof LispSymbol op) {
 				String member = op.unqualifiedName();
 				if (LispNames.isQuote(op)) {
-					return false;
+					return cons.cdr() instanceof LispCons datum && namesSetfFunction(datum.car(), accessorName);
 				}
 				boolean pairs = LispNames.SETF.equals(member) || LispNames.PSETF.equals(member);
 				if (pairs || LispNames.ROTATEF.equals(member) || LispNames.SHIFTF.equals(member)) {
@@ -40880,6 +40884,11 @@ public final class LispMacroExpander {
 			form = cons.cdr();
 		}
 		return false;
+	}
+
+	private static boolean namesSetfFunction(LispVal name, String accessorName) {
+		return LambdaLists.setfFunctionPlaceName(name) instanceof LispSymbol accessor
+				&& accessorName.equals(plainTypeName(accessor));
 	}
 
 	/**
@@ -65750,7 +65759,7 @@ public final class LispMacroExpander {
 			return SourceProvenance.inherit(original, rebuilt);
 		}
 
-	};
+	}
 
 	/**
 	 * Whether the form is a list of {@code (name form)} pairs, the empty one included.

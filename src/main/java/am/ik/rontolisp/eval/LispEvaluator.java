@@ -18869,6 +18869,14 @@ public final class LispEvaluator {
 					return loaded;
 				}
 			}
+			// A (setf name) function that an entry defines beside its reader (bit, get).
+			if (name.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX)
+					&& loadPreludeAccessor(name.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()))) {
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
 			// The uiop family (uiop-*.lisp plus the not-implemented-error stubs
 			// UiopLibrary synthesizes for every export nothing implements yet) loads the
 			// same way, one definition at a time.
@@ -19369,14 +19377,25 @@ public final class LispEvaluator {
 		if (!(place instanceof LispCons placeCons)) {
 			return;
 		}
-		if (LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
-				&& LispPreludeLibrary.isPreludeFunction(head.name())
-				&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
-				&& this.loadedPreludeNames.add(head.name())) {
-			loadPreludeDefinition(head.name());
+		if (LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head) {
+			loadPreludeAccessor(head.name());
 		}
 		// (setf (getf (symbol-plist s) k) v) stores into (symbol-plist s) too.
 		LispMacroExpander.subplaces(placeCons).forEach(this::ensurePreludeSetfPlaceLoaded);
+	}
+
+	/**
+	 * Loads the prelude entry of an accessor, its writer with it.
+	 * @param name the accessor's name
+	 * @return whether it was loaded now: it is an entry, and nothing defined the name
+	 */
+	private boolean loadPreludeAccessor(String name) {
+		if (LispPreludeLibrary.isPreludeFunction(name) && this.globalEnv.lookupFunctionOrNull(name) == null
+				&& this.loadedPreludeNames.add(name)) {
+			loadPreludeDefinition(name);
+			return true;
+		}
+		return false;
 	}
 
 	/**

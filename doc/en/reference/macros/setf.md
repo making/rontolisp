@@ -34,3 +34,11 @@ Beyond the built-in places, a `defstruct` accessor, a CLOS `:accessor`, and a us
 (setf (my-mode) :html5)
 *mode* ; => :HTML5
 ```
+
+The standard accessors have a `(setf name)` function too, which takes the new value first: `car` and every other `c...r`, `first` to `tenth`, `rest`, `nth`, `elt`, `aref`, `svref`, `row-major-aref`, `char`, `schar`, `bit`, `sbit`, `fill-pointer`, `gethash`, `get`, `slot-value`, `symbol-value`, `symbol-plist`, `symbol-function`, `fdefinition`, `macro-function`, `compiler-macro-function`, `find-class`, `class-name`, `documentation`, `readtable-case`, `logical-pathname-translations`.
+
+```lisp
+(let ((v (vector 1 2 3)))
+  (mapc #'(setf svref) '(:a :b) (list v v) '(0 2))
+  v) ; => #(:A 2 :B)
+```

@@ -14048,9 +14048,53 @@ cases:
       (print *sf-mode*)
       (funcall #'(setf sf-mode) :sgml)
       (print *sf-mode*)
+      ;; The standard accessors have such functions too (CLHS 5.1.2.9 leaves which to the
+      ;; implementation; SBCL's): each answers the value and stores it where its place does.
+      ;; What is printed of a list is the accessors that did not.
+      (defun sf-tree (depth) (if (= depth 0) nil (cons (sf-tree (- depth 1)) (sf-tree (- depth 1)))))
+      (defmacro sf-not-stored (object &rest names)
+        `(append ,@(mapcar (lambda (name)
+                             `(let ((o ,object))
+                                (if (and (eq (funcall #'(setf ,name) :n o) :n) (eq (,name o) :n)) nil (list ',name))))
+                           names)))
+      (print (sf-not-stored (sf-tree 5) car cdr caar cadr cdar cddr caaar caadr cadar caddr cdaar cdadr cddar cdddr
+                            caaaar caaadr caadar caaddr cadaar cadadr caddar cadddr cdaaar cdaadr cdadar cdaddr
+                            cddaar cddadr cdddar cddddr))
+      (print (sf-not-stored (list 1 2 3 4 5 6 7 8 9 10) first second third fourth fifth sixth seventh eighth ninth
+                            tenth rest))
+      (let ((v (vector 1 2 3)) (m (make-array '(2 2) :initial-element 0)) (s (make-string 3 :initial-element #\a))
+            (o (make-array 3 :element-type '(unsigned-byte 8) :initial-element 0 :fill-pointer 3))
+            (l (list 1 2 3)) (h (make-hash-table)))
+        (print (list (mapcar #'(setf svref) '(:p :q) (list v v) '(0 2)) v))
+        (print (list (apply #'(setf aref) 5 m '(1 0)) (funcall #'(setf row-major-aref) 6 m 1) m))
+        (print (list (funcall #'(setf char) #\x s 0) (funcall #'(setf schar) #\y s 1) (funcall #'(setf elt) #\z s 2) s))
+        (print (list (funcall #'(setf aref) 200 o 0) (funcall #'(setf fill-pointer) 1 o) o))
+        (print (list (funcall #'(setf nth) :n 1 l) (funcall #'(setf elt) :e l 2) l))
+        (print (list (funcall #'(setf gethash) 1 :k h) (funcall #'(setf gethash) 2 :d h 0) (gethash :k h) (gethash :d h))))
+      (defclass sf-point () ((x :initform 1)))
+      (let ((p (make-instance 'sf-point)))
+        (print (list (funcall #'(setf slot-value) 5 p 'x) (slot-value p 'x))))
+      (mapc #'(setf symbol-value) '(1 2) '(sf-one sf-two))
+      (defun sf-installed () :defined)
+      (defun (setf sf-pair) (new x) (list :defined new x))
+      (funcall #'(setf symbol-function) (lambda () :installed) 'sf-installed)
+      (funcall #'(setf fdefinition) (lambda (new x) (list new x)) '(setf sf-pair))
+      (funcall #'(setf symbol-plist) (list :a 1) 'sf-one)
+      (print (list (symbol-value 'sf-one) (symbol-value 'sf-two) (sf-installed) (funcall #'(setf sf-pair) 1 2)
+                   (get 'sf-one :a)))
     expected: |
       :HTML5
       :SGML
+      NIL
+      NIL
+      ((:P :Q) #(:P 2 :Q))
+      (5 6 #2A((0 6) (5 0)))
+      (#\x #\y #\z "xyz")
+      (200 1 #(200))
+      (:N :E (1 :N :E))
+      (1 2 1 2)
+      (5 5)
+      (1 2 :INSTALLED (1 2) 1)
   - name: setf-apply-place-of-any-function
     source: |
       (defvar *sap-log* nil)

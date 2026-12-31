@@ -75,9 +75,10 @@ public final class SetfFunctionNameFixture {
 
 	/**
 	 * A {@code (setf name)} designator built when the program runs, to the same
-	 * operators, as a function value and for a {@code defstruct} slot writer; a computed
-	 * symbol still designates its function. The compiled backends took the list quoted
-	 * only: the JVM threw a raw {@code ClassCastException}, both wasm targets trapped.
+	 * operators, as a function value, for a {@code defstruct} slot writer and for a
+	 * standard accessor; a computed symbol still designates its function. The compiled
+	 * backends took the list quoted only: the JVM threw a raw {@code ClassCastException},
+	 * both wasm targets trapped.
 	 */
 	public static final String COMPUTED_DESIGNATOR = """
 			(defun (setf sfr-d) (v x) (list v x))
@@ -102,12 +103,14 @@ public final class SetfFunctionNameFixture {
 			(defstruct sfr-s a)
 			(let ((o (make-sfr-s :a 1)))
 			  (print (list (funcall (fdefinition (sfr-name 'sfr-s-a)) 9 o) (sfr-s-a o))))
+			(let ((l (list 1 2)))
+			  (print (list (funcall (fdefinition (sfr-name 'cadr)) 9 l) l (fboundp (sfr-name 'list)))))
 			""";
 
 	/** What {@link #COMPUTED_DESIGNATOR} prints, one value per line. */
 	public static final String COMPUTED_DESIGNATOR_EXPECTED = String.join("\n", "(1 2)", "(NIL NIL)", "(SETF SFR-NOPE)",
 			"(3 4)", "(NIL (:E 3 4))", "(SETF SFR-E)", "NIL", "(SETF SFR-E)", "(NIL (5 6))", "(SETF SFR-D)", "NIL",
-			"(8 NIL)", "(9 9)");
+			"(8 NIL)", "(9 9)", "(9 (1 9) NIL)");
 
 	/**
 	 * {@code (setf (name args...) v)} of a name no definition makes a place: the
