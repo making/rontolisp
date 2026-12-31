@@ -40,13 +40,23 @@ public final class Mocks implements MockMaker {
 
     @Override
     public MockHandler getHandler(Object mock) {
+        if (mock instanceof Class<?> type) {
+            Mocking.Statics statics = Mocking.statics(type);
+            return statics == null ? null : statics.mocking.handler;
+        }
         Mocking mocking = mock instanceof Mocked mocked ? mocked.$mocking() : null;
         return mocking == null ? null : mocking.handler;
     }
 
     @Override
     public void resetMock(Object mock, MockHandler newHandler, MockCreationSettings settings) {
-        ((Mocked) mock).$mocking(new Mocking(newHandler, settings));
+        Mocking mocking = new Mocking(newHandler, settings);
+        if (mock instanceof Class<?> type) {
+            Mocking.statics(type).mocking = mocking;
+        }
+        else {
+            ((Mocked) mock).$mocking(mocking);
+        }
     }
 
     // Which types no mock is of, in the words Mockito's own maker has (measured).
@@ -63,17 +73,15 @@ public final class Mocks implements MockMaker {
                         ? "Cannot mock primitive wrapper types, String, Class, or WeakReference" : null;
     }
 
-    // A call of a static method and the making of an object are bound where the program is
-    // compiled: neither can be told to a mock.
     @Override
     public StaticMockControl createStaticMock(Class type, MockCreationSettings settings, MockHandler handler) {
-        throw Mocking.unsupported("a mock of the static methods of " + type);
+        return new Mocking.Statics(type, new Mocking(handler, settings));
     }
 
     @Override
     public ConstructionMockControl createConstructionMock(Class type, Function settings, Function handler,
             MockedConstruction.MockInitializer initializer) {
-        throw Mocking.unsupported("a mock of the construction of " + type);
+        return new Mocking.Constructions(type, settings, handler, initializer);
     }
 
     @Override

@@ -327,20 +327,24 @@ a mock is asked of there: that of a field or a parameter under `@Mock`, `@Spy`,
 `@MockitoBean` or `@MockitoSpyBean`, one such an annotation names (`types = Repo.class`), the
 one `mock(Repo.class)` or `spy(Repo.class)` names, in a method that hands its own
 `Class<T>` parameter on too, the one `mock()` is assigned to, and the class of each object
-given to `spy`. Nothing has to be written for it.
+given to `spy`. `mockStatic` and `mockConstruction` name theirs in the same ways, a field
+`@Mock MockedStatic<Prices>` by its type argument. Nothing has to be written for it.
 
 | | |
 | --- | --- |
-| Mocked | An interface, an abstract or a concrete class, one of the JDK's too, a `final` class or method, a record |
-| Refused where the test runs, by an `UnsupportedOperationException` naming it | The static methods of a class (`mockStatic`), the construction of its objects (`mockConstruction`), a mock with `extraInterfaces`, of an enum, of a local or an anonymous class, or of a type only the running test knows; a sealed interface or abstract class, which Mockito refuses on a JDK too |
+| Mocked | An interface, an abstract or a concrete class, one of the JDK's too, a `final` class or method, a record; the static methods of a class or an interface (`mockStatic`); the objects a class's constructors make (`mockConstruction`) |
+| Refused where the test runs, by an `UnsupportedOperationException` naming it | A mock with `extraInterfaces`, of an enum, of a local or an anonymous class, of `ClassLoader`, `Scanner`, `DateTimeFormatter` or a class of `java.lang.reflect`, or of a type only the running test knows; the static methods of a local class, the construction of a local or an inner one, and both of `String`, `StringBuilder`, `Math` and the boxes; a sealed interface or abstract class, which Mockito refuses on a JDK too |
 
 Where it differs from a JDK:
 
 - `mock.getClass()` is the class written for the mock (`Repo$MockitoMock$0`), also of a mock of
   a concrete class, whose class is the mocked one under Mockito's default there.
-- Where `verify` fails on a mock of a class, the line `-> at` below `Wanted but not invoked:`
-  or `Never wanted here:` is that of the `verify`, as of a mock of an interface. A JDK writes
-  the first line of the mocked class's own method there.
+- Where `verify` fails on a mock of a class or of its static methods, the line `-> at` below
+  `Wanted but not invoked:` or `Never wanted here:` is that of the `verify`, as of a mock of an
+  interface. A JDK writes the first line of the mocked class's own method there.
+- A static method of the JDK's that runs for real while its class is mocked may call other
+  methods of the class than a JDK's does: there `ZonedDateTime.parse` answers by the mocked
+  `ZonedDateTime.from`.
 
 ## Spring Boot tests
 

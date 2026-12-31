@@ -16,7 +16,7 @@ import java.util.stream.StreamSupport;
 // running it and once it is called. A program launched by no main and any other thread
 // walk no frame. In a run of tests a walk hands two (walked): the code that called it,
 // which the compiler tells, and the code of the run's own files that is running, which
-// the run marks (rontolisp.internal.Where).
+// the run marks (rontolisp.internal.Where), or where none is, the run.
 public final class StackWalker {
 
     public enum Option {
@@ -129,8 +129,13 @@ public final class StackWalker {
         if (type != null) {
             frames.add(new Marked(new StackTraceElement(type, method, file, line), this.retains, this.drops));
         }
-        for (StackTraceElement running : rontolisp.internal.Where.running()) {
-            frames.add(new Marked(running, this.retains, this.drops));
+        StackTraceElement[] running = rontolisp.internal.Where.running();
+        if (running.length == 0) {
+            running = new StackTraceElement[] {
+                    new StackTraceElement("rontolisp.internal.TestRun", "test", "TestRun.java", -1) };
+        }
+        for (StackTraceElement frame : running) {
+            frames.add(new Marked(frame, this.retains, this.drops));
         }
         return frames;
     }

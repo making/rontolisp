@@ -6,6 +6,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
@@ -173,9 +174,9 @@ final class JavaReceivers {
 			if (lastSeen(refusal.arguments(), refusal.leaves()) < 0) {
 				settled.put(refusal.early(), become(refusal.form(), refusal.early()));
 			}
-			else if (shared && refusal.early().car() instanceof LispSymbol method) {
+			else if (shared && refusal.early().car() instanceof LispSymbol method && handsOver(refusal)) {
 				LispCons function = functions.get(method.name());
-				if (function != null && isTest(((LispCons) refusal.early().cdr()).car())) {
+				if (function != null) {
 					left.computeIfAbsent(function, calls -> new ArrayList<>()).add(refusal);
 				}
 			}
@@ -199,6 +200,18 @@ final class JavaReceivers {
 		this.bodies.clear();
 		this.seen.clear();
 		return settled;
+	}
+
+	/**
+	 * Whether a call hands a function the receiver tested and the arguments as they are:
+	 * what is done to one first -- a format's text made -- a null receiver is refused
+	 * ahead of.
+	 */
+	private static boolean handsOver(Refusal refusal) {
+		List<LispVal> operands = elements(refusal.early().cdr());
+		List<LispVal> arguments = refusal.arguments();
+		return operands.size() == arguments.size() + 1 && isTest(operands.get(0))
+				&& IntStream.range(0, arguments.size()).allMatch(i -> operands.get(i + 1) == arguments.get(i));
 	}
 
 	/** Whether a form is {@code (or receiver (%java-npe))}. */

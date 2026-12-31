@@ -2946,6 +2946,13 @@ Caused by: " (%substring line 27 (length line)))
       (setq fill (%string-concat fill fill)))
     text))
 
+;; A text at the width a control was joined of: a negative one is a flag of its own, -.
+(defun rontolisp::%java-pad-either (text width)
+  (declare (type (signed-byte 32) width))
+  (if (< width 0)
+      (rontolisp::%java-pad text (%mask-signed-field 32 (- 0 width)) t " ")
+      (rontolisp::%java-pad text width nil " ")))
+
 ;; The text of a number at WIDTH, zeros behind its sign; a NaN's and an infinity's behind
 ;; spaces.
 (defun rontolisp::%java-zero-pad (text width)
@@ -3244,6 +3251,50 @@ Caused by: " (%substring line 27 (length line)))
                                          1152921504606846975)
                                      (if octal 536870911 268435455))
                                  (if (char= conversion #\X) 55 87))))
+
+;; What a %t of a constant control writes of a field its argument's class told
+;; (JavaFormatTimes), as java.util.Conversions writes it for the walk.
+
+;; The hour of a clock of twelve.
+(defun rontolisp::%java-clock-hour (hour)
+  (declare (type (signed-byte 32) hour))
+  (let ((clock (rem hour 12)))
+    (declare (type (signed-byte 32) clock))
+    (if (= clock 0) 12 clock)))
+
+;; The year of its era: 0 is 1 before the common one.
+(defun rontolisp::%java-year-of-era (year)
+  (declare (type (signed-byte 32) year))
+  (if (> year 0) year (%mask-signed-field 32 (- 1 year))))
+
+;; The year of an ISO date: four digits at least, a sign past them.
+(defun rontolisp::%java-iso-year (year)
+  (declare (type (signed-byte 32) year))
+  (let ((digits
+         (rontolisp::%java-pad (%decimal-piece
+                                (if (< year 0)
+                                    (%mask-signed-field 32 (- 0 year))
+                                    year)) 4 nil "0")))
+    (cond ((< year 0) (%string-concat "-" digits))
+          ((> year 9999) (%string-concat "+" digits))
+          (t digits))))
+
+;; The hours and the minutes of an offset of SECONDS.
+(defun rontolisp::%java-offset-text (seconds)
+  (declare (type (signed-byte 32) seconds))
+  (let ((minutes
+         (truncate
+          (if (< seconds 0) (%mask-signed-field 32 (- 0 seconds)) seconds) 60)))
+    (declare (type (signed-byte 32) minutes))
+    (%string-concat (if (< seconds 0) "-" "+")
+                    (rontolisp::%java-pad (%decimal-piece
+                                           (%mask-signed-field 32
+                                                               (+ minutes
+                                                                  (* 40
+                                                                     (truncate
+                                                                      minutes
+                                                                      60))))) 4
+                                          nil "0"))))
 
 ;; --- a format over a number written by its own digits ----------------------------------
 
