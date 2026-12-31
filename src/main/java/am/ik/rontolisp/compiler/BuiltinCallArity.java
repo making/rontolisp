@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
@@ -60,6 +61,14 @@ public final class BuiltinCallArity {
 	 */
 	private static final Map<String, Integer> CALL_CHECKED_KEYWORD_TAILS = Map.of(LispNames.MAKE_ARRAY, 1,
 			LispNames.MAKE_HASH_TABLE, 0, LispNames.LOAD, 1, LispNames.OPEN, 1, LispNames.CLOSE, 1);
+
+	/**
+	 * The built-ins whose arguments from an index on are initialization arguments: a call
+	 * writes a name and a value there, and a name is a symbol. One it computes is not
+	 * judged, on any backend.
+	 */
+	private static final Map<String, Integer> INITARG_TAILS = Map.of(LispNames.MAKE_INSTANCE, 1, LispNames.CHANGE_CLASS,
+			2);
 
 	private BuiltinCallArity() {
 	}
@@ -120,6 +129,15 @@ public final class BuiltinCallArity {
 	 */
 	public static @Nullable Shape of(String name) {
 		return SHAPES.get(name);
+	}
+
+	/**
+	 * {@return whether a call of the operator has more to judge than its count: the
+	 * initialization arguments it writes}
+	 * @param name the operator's name
+	 */
+	public static boolean takesInitargs(String name) {
+		return INITARG_TAILS.containsKey(name);
 	}
 
 	/**
@@ -305,6 +323,11 @@ public final class BuiltinCallArity {
 			args.add(cell.car());
 		}
 		if (shape.accepts(args.size())) {
+			Integer initargs = INITARG_TAILS.get(head.name());
+			String misplaced = initargs == null ? null : initargProblem(head.name(), args, initargs);
+			if (misplaced != null) {
+				return signalAfterArguments(call, args, misplaced);
+			}
 			Integer tailStart = CALL_CHECKED_KEYWORD_TAILS.get(head.name());
 			if (tailStart == null || LispNames.OPEN.equals(head.name()) && (OpenModes.isPositional(args)
 					|| LispMacroExpander.hasComputedOpenOptionKey(args.subList(1, args.size())))) {
@@ -315,6 +338,23 @@ public final class BuiltinCallArity {
 					: signalAfterArguments(call, args, problem);
 		}
 		return signalAfterArguments(call, args, shape.message(operator(head.name()), args.size()));
+	}
+
+	private static @Nullable String initargProblem(String operator, List<LispVal> args, int start) {
+		for (int i = start; i < args.size(); i += 2) {
+			LispVal name = args.get(i);
+			LispVal datum = name instanceof LispCons quoted && quoted.car() instanceof LispSymbol quote
+					&& LispNames.isQuote(quote.name()) && quoted.cdr() instanceof LispCons rest ? rest.car() : name;
+			boolean computed = datum == name && name instanceof LispCons;
+			if (!computed && !(datum instanceof LispSymbol) && !(datum instanceof LispNil)
+					&& !(datum instanceof LispTrue)) {
+				return operator + " expects the name of an initialization argument, got " + datum.print();
+			}
+			if (i + 1 == args.size()) {
+				return operator + " expects a value after " + name.print();
+			}
+		}
+		return null;
 	}
 
 	/**

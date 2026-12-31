@@ -1723,6 +1723,17 @@ public final class PackageRegistry {
 	}
 
 	/**
+	 * Whether a name is a standard special operator's or a standard macro's: what a
+	 * {@code cl} function implemented as an operator here is not.
+	 * @param name the canonical name
+	 * @return whether no function can have the name
+	 */
+	public static boolean isStandardOperatorName(String name) {
+		return ANSI_SPECIAL_OPERATORS.contains(name)
+				|| SPECIAL_OPERATOR_NAMES.contains(name) && !NO_MACRO_FUNCTION.contains(name);
+	}
+
+	/**
 	 * Returns the 25 ANSI special operators -- the exact set {@code special-operator-p}
 	 * answers t for.
 	 * @return the ANSI special operator names

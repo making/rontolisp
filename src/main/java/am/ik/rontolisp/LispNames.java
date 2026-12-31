@@ -6005,6 +6005,12 @@ public final class LispNames {
 	public static final String SLOT_PROTOCOL_BOUNDP = "%SLOT-PROTOCOL-BOUNDP";
 
 	/**
+	 * {@code (%slot-protocol-held-p obj name)}: {@link #SLOT_HELD_P_INTERNAL} through the
+	 * protocol.
+	 */
+	public static final String SLOT_PROTOCOL_HELD_P = "%SLOT-PROTOCOL-HELD-P";
+
+	/**
 	 * {@code (%slot-protocol-makunbound obj name)}: a makunbound through the protocol.
 	 */
 	public static final String SLOT_PROTOCOL_MAKUNBOUND = "%SLOT-PROTOCOL-MAKUNBOUND";

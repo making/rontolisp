@@ -29959,7 +29959,9 @@ public final class LispMacroExpander {
 					LispNames.SLOT_BOUNDP + " expects (slot-boundp obj 'slot): " + cons.print());
 		}
 		if (closRegistry.slotProtocol()) {
-			return slotProtocolRoute(parts.get(1), parts.get(2), null, LispNames.SLOT_PROTOCOL_BOUNDP,
+			return slotProtocolRoute(parts.get(1), parts.get(2), null,
+					isNamed(parts.get(0), LispNames.SLOT_HELD_P_INTERNAL) ? LispNames.SLOT_PROTOCOL_HELD_P
+							: LispNames.SLOT_PROTOCOL_BOUNDP,
 					(o, n, v) -> expandSlotBoundpDirect(parts.get(0), o, n, closRegistry));
 		}
 		return expandSlotBoundpDirect(parts.get(0), parts.get(1), parts.get(2), closRegistry);
@@ -34187,22 +34189,53 @@ public final class LispMacroExpander {
 			@Nullable SymbolCensus census) {
 		List<LispVal> names = new java.util.ArrayList<>();
 		if (census != null) {
-			boolean byName = census.holdsMember(LispNames.FDEFINITION, LispNames.SYMBOL_FUNCTION);
-			java.util.Set<String> taken = new java.util.HashSet<>();
-			if (!byName) {
-				census.formsHolding(0, LispNames.FUNCTION).forEach(form -> collectFunctionsTaken(form, taken));
-			}
-			for (ClosRegistry.GenericInfo generic : closRegistry.generics().values()) {
-				String name = ClosRegistry.normalize(generic.name());
-				if (placedDispatchers.contains(name) && (byName || taken.contains(name))
-						&& genericNameForm(generic) instanceof LispCons quoted
-						&& quoted.cdr() instanceof LispCons datum) {
+			for (ClosRegistry.GenericInfo generic : takenGenerics(closRegistry, placedDispatchers, census)) {
+				if (genericNameForm(generic) instanceof LispCons quoted && quoted.cdr() instanceof LispCons datum) {
 					names.add(datum.car());
 				}
 			}
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol("%GF-GENERIC-NAMES"),
 				LispNil.INSTANCE, names.isEmpty() ? LispNil.INSTANCE : quotedData(listToCons(names))));
+	}
+
+	/**
+	 * The generics whose function, no metaobject, a program can hold: those it takes with
+	 * {@code #'}, all of them where it asks for a function by name.
+	 */
+	private static List<ClosRegistry.GenericInfo> takenGenerics(ClosRegistry closRegistry,
+			java.util.Set<String> placedDispatchers, SymbolCensus census) {
+		boolean byName = census.holdsMember(LispNames.FDEFINITION, LispNames.SYMBOL_FUNCTION);
+		java.util.Set<String> taken = new java.util.HashSet<>();
+		if (!byName) {
+			census.formsHolding(0, LispNames.FUNCTION).forEach(form -> collectFunctionsTaken(form, taken));
+		}
+		return closRegistry.generics().values().stream().filter(generic -> {
+			String name = ClosRegistry.normalize(generic.name());
+			return placedDispatchers.contains(name) && (byName || taken.contains(name));
+		}).toList();
+	}
+
+	/**
+	 * The compile paths' {@code %gf-static-lambda-list}: the lambda list a
+	 * {@code defgeneric} gave the generic of a name, for the metaobject whose methods
+	 * {@code add-method} compares with it. It knows the generics of
+	 * {@link #takenGenerics}, nil for any other.
+	 */
+	private static LispVal staticLambdaListDefun(ClosRegistry closRegistry, java.util.Set<String> placedDispatchers,
+			SymbolCensus census) {
+		LispSymbol key = new LispSymbol("%gsl_key");
+		List<LispVal> lambdaLists = new java.util.ArrayList<>();
+		for (ClosRegistry.GenericInfo generic : takenGenerics(closRegistry, placedDispatchers, census)) {
+			if (generic.genericFunctionClass() == null && generic.methodClass() == null
+					&& generic.declaredLambdaList() instanceof LispCons lambdaList) {
+				lambdaLists.add(new LispCons(new LispSymbol(generic.name()), lambdaList));
+			}
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol("%GF-STATIC-LAMBDA-LIST"),
+				listToCons(List.of(key)),
+				lambdaLists.isEmpty() ? LispNil.INSTANCE : mvCall(LispNames.CDR, mvCall(LispNames.ASSOC, key,
+						quotedData(listToCons(lambdaLists)), new LispSymbol(":TEST"), functionRef(LispNames.EQUAL)))));
 	}
 
 	/** The normalized names of the {@code #'name} and {@code #'(setf name)} in a form. */
@@ -37795,7 +37828,8 @@ public final class LispMacroExpander {
 			if (scans.census.holdsMember(GenericFunctions.METHOD_SET_CHANGERS.toArray(String[]::new))) {
 				closRegistry.recordMethodSetChanges();
 			}
-			List<LispVal> withGf = new java.util.ArrayList<>(GenericFunctions.forms());
+			List<LispVal> withGf = new java.util.ArrayList<>(GenericFunctions
+				.forms(scans.census.holdsMember(GenericFunctions.METHOD_ADDERS.toArray(String[]::new))));
 			withGf.add(classKeyRanksForm());
 			withGf.addAll(program);
 			program = withGf;
@@ -38420,6 +38454,9 @@ public final class LispMacroExpander {
 			out.addAll(staticMethodsDefuns(closRegistry, placedDispatchers, asksStaticMethods));
 			out.add(genericNamesDefun(closRegistry, placedDispatchers,
 					!asksStaticMethods && closRegistry.methodSetChanges() ? scans.census : null));
+			if (scans.census.holdsMember(GenericFunctions.METHOD_ADDERS.toArray(String[]::new))) {
+				out.add(staticLambdaListDefun(closRegistry, placedDispatchers, scans.census));
+			}
 		}
 		else if (methodConstructor) {
 			out.add(seededConstructorDefun(ClosRegistry.STANDARD_METHOD_NAME, closRegistry));

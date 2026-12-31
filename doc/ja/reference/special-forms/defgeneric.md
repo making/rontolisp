@@ -17,7 +17,7 @@
 (describe-parts (make-instance 'square)) ; => (SQUARE SHAPE)
 ```
 
-[`define-method-combination`](../macros/define-method-combination.md) で定義したコンビネーションも同じように引数付きで選べます。`standard` は既定のものを指します。その他のオプションは、定義が実行される位置で `program-error` をシグナルします。`:method` と `declare` 以外のオプションを 2 度書くこと、必須パラメータを 1 度ずつ挙げていない `:argument-precedence-order`、存在しないコンビネーションも同じです。
+[`define-method-combination`](../macros/define-method-combination.md) で定義したコンビネーションも同じように引数付きで選べます。`standard` は既定のものを指します。その他のオプションは、定義が実行される位置で `program-error` をシグナルします。`:method` と `declare` 以外のオプションを 2 度書くこと、必須パラメータを 1 度ずつ挙げていない `:argument-precedence-order`、存在しないコンビネーションも同じです。標準のマクロと特殊オペレータの名前（`when`、`if` など）は総称関数の名前にできません。その名前の `defgeneric` と `defmethod` も `program-error` です。
 
 ```lisp
 (defgeneric area (shape)

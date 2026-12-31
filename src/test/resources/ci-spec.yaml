@@ -14736,8 +14736,9 @@ cases:
                (program-error () :program-error)))
       (print (handler-case (eval '(defclass clos-dup-bad3 () ((s :initarg :a)) (:default-initargs :a 1 :a 2)))
                (program-error () :program-error)))
-      ;; So are the malformed options of a defgeneric, and a type the standard names is
-      ;; not the program's to define (CLHS 11.1.2.1.2): it stays what it is.
+      ;; So are the malformed options of a defgeneric, and a type or an operator the
+      ;; standard names is not the program's to define (CLHS 11.1.2.1.2): it stays what
+      ;; it is.
       (defmacro clos-mc-defined (form)
         `(handler-case (progn ,form :defined) (program-error () :program-error) (error () :error)))
       (print (list (clos-mc-defined (defgeneric clos-mc-bad (x y) (:argument-precedence-order x)))
@@ -14750,7 +14751,9 @@ cases:
                      (list (clos-mc-defined (defclass integer () ()))
                            (clos-mc-defined (define-condition type-error () ()))
                            (clos-mc-defined (defstruct (hash-table (:conc-name clos-mc-)) a))
-                           (clos-mc-defined (deftype symbol () 'string)))))
+                           (clos-mc-defined (deftype symbol () 'string))
+                           (clos-mc-defined (defgeneric when (x)))
+                           (clos-mc-defined (defmethod if ((x integer)) x)))))
       (defgeneric clos-mc-typed (x) (:method ((x integer)) :integer) (:method ((x hash-table)) :hash-table)
         (:method (x) :other))
       (print (list (clos-mc-typed 1) (clos-mc-typed (make-hash-table)) (clos-mc-typed "s") (typep "s" 'symbol)))
@@ -14767,7 +14770,7 @@ cases:
       :PROGRAM-ERROR
       :PROGRAM-ERROR
       (:PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR :DEFINED)
-      (T T T T)
+      (T T T T T T)
       (:INTEGER :HASH-TABLE :OTHER NIL)
   - name: pathname-family-and-broadcast-streams
     source: |
@@ -28973,6 +28976,16 @@ cases:
                        (handler-case (progn (change-class x 'clsurf-to) :changed) (error () :refused)))
                      (list (make-instance 'clsurf-kept) (make-clsurf-struct) (make-condition 'simple-error)
                            5 (list 1 2) "string" 'symbol #'car)))
+      ;; An initialization argument a call writes is a symbol and a value.
+      (print (let ((class 'clsurf-to))
+               (mapcar (lambda (thunk)
+                         (handler-case (progn (funcall thunk) :made) (program-error () :malformed)))
+                       (list (lambda () (make-instance 'clsurf-to :a))
+                             (lambda () (make-instance class :a))
+                             (lambda () (make-instance 'clsurf-to '(a) 1))
+                             (lambda () (change-class (make-instance 'clsurf-kept) 'clsurf-to :a))
+                             (lambda () (change-class (make-instance 'clsurf-kept) class '(a) 1))
+                             (lambda () (make-instance class :a 1))))))
     expected: |
       (CLSURF-SUB 1 42 7)
       (:T 42 1 NIL)
@@ -28985,6 +28998,7 @@ cases:
       (1 :CELL NIL)
       (:GIVEN 2 NIL)
       (:CHANGED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED)
+      (:MALFORMED :MALFORMED :MALFORMED :MALFORMED :MALFORMED :MADE)
   - name: clos-slot-options-and-metaobject-types
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -49245,6 +49259,16 @@ standalone:
                      (eq (closer-mop:slot-definition-name
                           (first (closer-mop:class-slots (class-of cell))))
                          'sap-other::v))))
+      ;; A slot the class does not have asks slot-missing, and none of the four generics.
+      (defmethod slot-missing ((class sap-meta) object name operation &optional (new nil new-p))
+        (push (if new-p (list name operation new) (list name operation)) *sap-log*)
+        :missing)
+      (let ((p (make-instance 'sap-point :x 1)) (name 'sap-none))
+        (setq *sap-log* nil)
+        (print (list (slot-value p 'sap-none) (slot-value p name) (setf (slot-value p name) 5)
+                     (slot-boundp p 'sap-none) (slot-boundp p name) (eq (slot-makunbound p name) p)))
+        (print (reverse *sap-log*))
+        (print (with-slots (x sap-none) p x)))
     stdout: |
       ((:WRITE X 1) :BOUNDP (:WRITE Y 2))
       (10 20 T)
@@ -49252,6 +49276,9 @@ standalone:
       (NIL (:UNBOUND X) 1 1)
       ((:READ X) (:READ Y) :BOUNDP (:WRITE X 3) (:WRITE Y 4) (:READ X) (:READ Y) :MAKUNBOUND :BOUNDP (:READ X))
       (50 T)
+      (:MISSING :MISSING 5 T T T)
+      ((SAP-NONE SLOT-VALUE) (SAP-NONE SLOT-VALUE) (SAP-NONE SETF 5) (SAP-NONE SLOT-BOUNDP) (SAP-NONE SLOT-BOUNDP) (SAP-NONE SLOT-MAKUNBOUND))
+      10
   - name: slot-access-generics-called-with-no-method
     source: |
       ;; A program calling the slot-access protocol's generics has them with their system
@@ -49683,6 +49710,28 @@ standalone:
                      (handler-case (add-method (ensure-generic-function 'gfp-only)
                                                (find-method *gfp-over* nil '(integer)))
                        (error () :signaled)))))
+      ;; A method's lambda list is congruent with the generic's, which has no method to
+      ;; compare: the last defgeneric's, whatever the metaobject was made with.
+      (defun gfp-added (gf lambda-list)
+        (handler-case
+            (progn
+              (add-method gf
+                          (make-instance 'standard-method :lambda-list lambda-list :qualifiers ()
+                                         :specializers (loop for parameter in lambda-list
+                                                             until (member parameter lambda-list-keywords)
+                                                             collect (find-class 'integer))
+                                         :function (constantly :added)))
+              (funcall gf 1))
+          (program-error () :incongruent)))
+      (defgeneric gfp-keyed (x &key a))
+      (print (mapcar (lambda (lambda-list) (gfp-added #'gfp-keyed lambda-list))
+                     '((x y) (x &optional a) (x) (x &key b) (x &key b (a 1)) (x &key &allow-other-keys) (x &rest a))))
+      (defgeneric gfp-rekeyed (x &key a) (:generic-function-class standard-generic-function)
+        (:method ((x symbol) &key a) (list a)))
+      (find-method #'gfp-rekeyed '() (list (find-class 'symbol)))
+      (defgeneric gfp-rekeyed (x) (:generic-function-class standard-generic-function)
+        (:method ((x symbol)) :symbol))
+      (print (list (gfp-added #'gfp-rekeyed '(x)) (gfp-rekeyed 'a)))
       ;; The classes below integer, float and the sequence classes are classes too.
       (defgeneric gfp-narrow (x))
       (defmethod gfp-narrow ((x integer)) (list :integer))
@@ -49824,6 +49873,8 @@ standalone:
       (:DEFMETHOD (:ADDED-BEFORE :DEFMETHOD))
       ((:DEFMETHOD-2 (:ADDED-BEFORE :DEFMETHOD-2)) NIL)
       ((:ERROR NIL) (((:BEFORE) (INTEGER))) :SIGNALED)
+      (:INCONGRUENT :INCONGRUENT :INCONGRUENT :INCONGRUENT :ADDED :ADDED :ADDED)
+      (:ADDED :SYMBOL)
       ((((NIL (FIXNUM)) (NIL (INTEGER))) (:FIXNUM :INTEGER)) (((NIL (DOUBLE-FLOAT)) (NIL (FLOAT))) (:DOUBLE-FLOAT :FLOAT)) (((NIL (SIMPLE-VECTOR)) (NIL (VECTOR))) (:SIMPLE-VECTOR :VECTOR)) (((NIL (VECTOR))) (:VECTOR)))
       ((:VECTOR) NIL)
       ((:SIMPLE-VECTOR :VECTOR) (:FIXNUM :INTEGER) (:DOUBLE-FLOAT :FLOAT))

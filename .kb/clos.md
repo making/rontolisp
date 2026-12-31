@@ -33,6 +33,14 @@ and per compilation (`Jvm/WasmLispCompiler.Ctx`).
   program signals it at the same form.
 - A `defmethod` under a top-level `let` is expanded in place on the compile paths, so a handler
   sees the refusal everywhere -- what the pins use.
+- **`add-method` is judged at run time** (`%gf-check-congruent`, `generic-functions.lisp`), against the
+  lambda list of the last `defgeneric` (`%gf-static-lambda-list`, `%gf-declarations%`), never the one the
+  metaobject was made with: a `defgeneric` of a declared class adds its inline methods with `add-method`,
+  so a second one with another lambda list was refused (`defgeneric.30`). A generic without one has a
+  method's, whose keywords are not its own. Read under `#+rontolisp-adds-methods`
+  (`GenericFunctions.METHOD_ADDERS`: the program names `add-method` or `ensure-method`): 91,463 -> 92,256
+  raw, 52,668 -> 53,017 gzip under `--optimize=size`; without the gate every program of the protocol grew
+  by 860. ci-spec `generic-function-protocol` (`gfp-keyed`, `gfp-rekeyed`).
 - **Compile-path residual**: a second `defgeneric` changing the required count (legal once its old
   methods are gone) is a compile-time `UnsupportedOperationException` -- one dispatcher per generic.
 - Deviation: SBCL signals a plain `error` when the required count differs from a generic that HAS
@@ -716,7 +724,10 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `slot-value`. What must not signal, or is asked only where the slot exists, asks `%slot-held-p`, the
   same test without the report: the entry of `with-slots`, `mop-protocol.lisp`. A program naming no
   `slot-boundp` is byte-identical. ci-spec `runtime-type-dispatch-residue`.
-- Residual: not verified together with the slot-access protocol (`%slot-protocol-*`).
+- **An instance of a `:metaclass` class asks it too**, and none of the four generics of the slot-access
+  protocol: `%slot-protocol-*` take the route of a name known at run time where the class has no slot
+  definition (`slot-value-using-class` got a nil one, and the method of `slot-missing` three calls with
+  wrong arguments). ci-spec `slot-access-protocol-methods`.
 - ci-spec: standalone `clos-slot-unbound-and-slot-missing-methods` (a method reroutes every slot read
   of the program, so it stays out of the shared corpus).
 
@@ -741,6 +752,11 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   is not each required parameter once. A combination that does not exist is refused at registration
   (`registerDefgeneric`), which a `define-method-combination` of the program has to precede. All are
   `program-error`s, SBCL's class but for a combination's (a plain error there).
+- **So is the name of a standard macro or special operator**, a `defmethod`'s too
+  (`PackageRegistry.isStandardOperatorName`): the operator takes every call, so nothing reached the
+  generic. The name of a function or a macro of the PROGRAM is not refused where SBCL signals
+  (`defgeneric.error.1`/`.2`): the definition replaces the function, as a second `defun` does, and a
+  built-in function's is an extension ("A user method on a BUILT-IN name").
 - **A subclass may re-declare an inherited slot** (CLHS 7.5.3): STORAGE stays the inherited slot
   (descendants keep the baked index); initform overrides, initargs and readers are the union
   (`shadowSlot`).
@@ -751,7 +767,12 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `acceptsInitarg` / `initargTailScan`.
 - **An initarg is any symbol** (CLHS 7.1.1; cl-vectors' `(rx :initarg rx)`): held as written,
   passed quoted (`initargForm`, `literalInitarg`; `.kb/lambda-lists.md`). Pinned by ci-spec
-  `defclass-default-initargs`.
+  `defclass-default-initargs`. `:initarg nil` declares none (`class-14.1`).
+- **The initargs a call WRITES are judged**: a name without a value and one that is no symbol are
+  `program-error`s where the `make-instance` or `change-class` runs (`BuiltinCallArity.INITARG_TAILS`),
+  on every backend; an odd list refused the whole build before. A computed list, one of
+  `reinitialize-instance` and its kind, and a call the compiled `eval` runs (`change-class.error.4`) are
+  not: the check would stand in every constructor. ci-spec `clos-computed-change-class`.
 - **`with-slots` resolves `defstruct` slots too** (`uniqueLayoutSlotIndex`, falling back to the tag
   dispatch).
 - **A slot variable is a symbol macro**: `substituteSymbolMacros`, the shadow-aware walk of
@@ -1277,7 +1298,8 @@ a `:metaclass` class call the four generics.
 - Residuals: a class with `:default-initargs` in its precedence list keeps the constructor fill
   (`markDefaultInitargs`; driver-built initfunctions know no default initargs) then re-fills (extra
   writes, same values); a COMPUTED-class `make-instance` with no initialization generic keeps the
-  constructor in its compiled arm; `slot-exists-p` is not routed; an interpreter accessor defined
+  constructor in its compiled arm; `slot-exists-p` is not routed; `with-slots` tests and reads each
+  slot once on entry, SBCL only where the body names it; an interpreter accessor defined
   before the first protocol method is not routed; an inherited plain class's accessor is not routed
   for a `:metaclass` subclass instance.
 - Pinned by ci-spec standalone `slot-access-protocol-methods` (SBCL 2.2.9 `sb-mop` agrees) and
