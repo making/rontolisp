@@ -24814,8 +24814,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (programClass(declaration) || (declaration.source != null && declaration.source.dependency())
 				|| (isReflection(declaration) && !this.classes.proxies.declaring.contains(declaration)
 						&& !(declaration.name.equals(PROXY) && !this.classes.proxies.membered.isEmpty())
-						&& !this.classes.declared.containsKey(declaration.binaryName)
-						&& !(this.jdkTabled.contains(declaration) && this.classes.mocks.any()))) {
+						&& !this.classes.declared.containsKey(declaration.binaryName) && !(this.classes.mocks.any()
+								&& (this.jdkTabled.contains(declaration) || this.held.contains(declaration))))) {
 			return null;
 		}
 		JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(declaration.binaryName);
@@ -27228,10 +27228,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			this.classes.intrinsicsCalled.add(method);
 			Method intrinsic = method;
+			Method binding = method.isStatic || receiver == null || this.classes.mocks.wrote(this.unit.source().file())
+					? null : this.classes.mocks.instance(method, this.types, this::reflectedBy);
+			JavaClass around = in;
+			Resolved result = resolved;
+			int reason = caret >= 0 ? caret : pos;
 			LispVal form = method.isStatic || receiver == null
 					? intrinsicCall(method, new Invocation(null, given, discard, pos))
-					: Objects.requireNonNull(refusing(receiver, given, call.target() != null, pos, (self,
-							arguments) -> intrinsicCall(intrinsic, new Invocation(self, arguments, discard, pos))));
+					: Objects.requireNonNull(refusing(receiver, given, call.target() != null, pos,
+							(self, arguments) -> boundIntrinsic(intrinsic, binding, self, arguments, discard, pos,
+									around, result, reason)));
 			LispVal placed = located(form, pos);
 			LispVal answer = through == null ? placed : call("progn", through, placed);
 			boolean text = resolved.returnType().equals(this.stringType) && method.returnType.equals(this.stringType);
@@ -28007,6 +28013,40 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		throw new IllegalStateException("no member " + signature + " of " + className);
+	}
+
+	/**
+	 * A call of an emitter instance method whose class a mock is asked of: whether the
+	 * object is a mock decides where it goes -- to the static method written beside the
+	 * class, which hands it to the handler, or through the emitter here, where what the
+	 * compiler answers in its place has the caller and the constants it had.
+	 */
+	private LispVal boundIntrinsic(Method intrinsic, @Nullable Method binding, Typed self, List<Typed> arguments,
+			boolean discard, int pos, JavaClass in, Resolved resolved, int caret) {
+		if (binding == null) {
+			return intrinsicCall(intrinsic, new Invocation(self, arguments, discard, pos));
+		}
+		called(binding);
+		uses(binding.owner);
+		LispSymbol held = temporary();
+		LispVal real = intrinsicCall(intrinsic,
+				new Invocation(new Typed(held, self.type(), self.constant()), arguments, discard, pos));
+		List<LispVal> mockArguments = new ArrayList<>();
+		mockArguments.add(held);
+		for (Typed argument : arguments) {
+			mockArguments.add(argument.form());
+		}
+		LispVal mocked = form(JavaNames.function(binding), mockArguments);
+		LispVal test = library("rontolisp.internal.Mocking", "mockedOf", List.of(held));
+		LispVal chosen = call("if", test, mocked, real);
+		if (callsMock(in, resolved)) {
+			this.mockMarked = true;
+			LispVal here = call("setq", MOCK_MARK,
+					integer((long) frameIndex() * MARK_LINES + lineOf(this.unit.source(), caret)));
+			chosen = call("if", test, form(cl("unwind-protect"),
+					List.of(call("progn", here, mocked), call("setq", MOCK_MARK, integer(0)))), real);
+		}
+		return JavaForms.let(held, self.form(), List.of(chosen));
 	}
 
 	private LispVal virtual(JavaClass receiver, Method method, LispVal object, List<LispVal> arguments) {

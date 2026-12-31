@@ -82,6 +82,29 @@ public final class Mocking {
         return new UnsupportedOperationException(what + " is not supported by the experimental Java subset");
     }
 
+    // The mock an object is, or null of any other object.
+    public static Mocked mockedOf(Object target) {
+        return target instanceof Mocked ? (Mocked) target : null;
+    }
+
+    // Hands a call of a mock whose real method is the one given -- a native the front end
+    // emits -- to its handler: whatever is thrown goes through as it is. Of a mock whose
+    // type a constructor is still making, the real method runs as it is.
+    public static Object handedReal(Object target, Method method, InvocationFactory.RealMethodBehavior real,
+            Object[] arguments) {
+        Mocked mock = mockedOf(target);
+        try {
+            Mocking mocking = mock.$mocking();
+            if (mocking == null) {
+                return Modifier.isAbstract(method.getModifiers()) ? null : real.call();
+            }
+            return mocking.handled(mock, method, real, arguments);
+        }
+        catch (Throwable thrown) {
+            throw Mocking.<RuntimeException>unchecked(thrown);
+        }
+    }
+
     // Hands a call of a mock to its handler: whatever is thrown goes through as it is.
     static Object handed(Mocked mock, int index, Method method, Object[] arguments) {
         try {

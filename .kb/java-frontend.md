@@ -5474,9 +5474,17 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   the mocked class as a JDK's (`JavaMocks.reported`); the `Wanted` line of a class's mock is the `verify`'s, where a JDK names the first line of the mocked
   method, whose code Mockito's inline maker changed; a static method of the JDK's run for real calls
   what the library's source calls (a JDK's `ZonedDateTime.parse` answers by the mocked `from`).
+- **Native methods of an object**: a call of one is what the compiler emits, so it asks no
+  override; on a type a mock is asked of, its calls go to a static method of a class written beside
+  the type (`JavaMocks.instance`, `$MockitoInstance$0`), which tests `Mocking.mockedOf`, hands a
+  mock's call to the handler with the real method `$native` (which emits the native; `super.`
+  refuses one), and runs the native otherwise. The mock class's `$real` calls `$native` too.
+  Measured: `mock(Scanner.class)` with its pattern natives, `DateTimeFormatter`,
+  `DateTimeFormatterBuilder`, `Field`, `Method`, `Constructor`, `ClassLoader` made and stubbed as a
+  JDK's. `Class.isSealed()` of `java.lang.invoke.MethodHandle` is true as a JDK's (probe,
+  2026-12-31), so Mockito refuses it in its own words.
 - **Refused where it runs**: extra interfaces, enums, local and anonymous classes, sealed interfaces
-  and abstract classes (Mockito's inline maker refuses these too), a type no call names, a class of
-  the library with a `native` method, which no override is asked for (`Scanner`, `ClassLoader`); the
+  and abstract classes (Mockito's inline maker refuses these too), a type no call names; the
   static methods and the construction of a class with no source in the library
   (`JavaClass.intrinsic`) and of a local one, the construction of an inner one, whose constructor
   takes more than is written.

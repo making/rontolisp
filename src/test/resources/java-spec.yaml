@@ -53027,7 +53027,7 @@ standalone:
     image:
       static: "UnsupportedOperationException: a mock of the static methods of class java.lang.Integer is not supported by the experimental Java subset"
       construction: "UnsupportedOperationException: a mock of the construction of class java.lang.String is not supported by the experimental Java subset"
-      scanner: "UnsupportedOperationException: a mock of the class java.util.Scanner is not supported by the experimental Java subset yet"
+      methodhandle: "UnsupportedOperationException: a mock of the sealed abstract class java.lang.invoke.MethodHandle is not supported by the experimental Java subset yet"
       enum: "UnsupportedOperationException: a mock of the enum p.MockTest$Color is not supported by the experimental Java subset yet"
       sealed: "UnsupportedOperationException: a mock of the sealed interface p.MockTest$Mark is not supported by the experimental Java subset yet"
       extra: "UnsupportedOperationException: a mock of interface p.Repo with the extra interfaces [interface p.MockTest$Inner] is not supported by the experimental Java subset"
@@ -53198,8 +53198,16 @@ standalone:
       import static org.mockito.Mockito.withSettings;
 
       import java.io.IOException;
+      import java.lang.invoke.MethodHandle;
+      import java.lang.reflect.Constructor;
+      import java.lang.reflect.Field;
+      import java.lang.reflect.Method;
+      import java.net.URL;
       import java.time.LocalDate;
       import java.time.ZonedDateTime;
+      import java.time.format.DateTimeFormatter;
+      import java.time.format.DateTimeFormatterBuilder;
+      import java.time.format.ResolverStyle;
       import java.util.ArrayList;
       import java.util.List;
       import java.util.Map;
@@ -53389,6 +53397,47 @@ standalone:
           }
 
           @Test
+          void aClassWithNativeMethods() throws Exception {
+              Scanner scanner = mock(Scanner.class);
+              when(scanner.next("a")).thenReturn("x");
+              when(scanner.hasNext("a")).thenReturn(true);
+              when(scanner.useDelimiter("d")).thenReturn(scanner);
+              when(scanner.nextLine()).thenReturn("line");
+              System.out.println(scanner.next("a") + " " + scanner.hasNext("a") + " " + (scanner.useDelimiter("d") == scanner)
+                      + " " + scanner.nextLine() + " " + scanner.hasNext() + " " + scanner.next() + " "
+                      + (scanner.getClass() == Scanner.class));
+              verify(scanner).next("a");
+              DateTimeFormatter formatter = mock(DateTimeFormatter.class);
+              DateTimeFormatter other = mock(DateTimeFormatter.class);
+              when(formatter.withResolverStyle(ResolverStyle.LENIENT)).thenReturn(other);
+              DateTimeFormatterBuilder builder = mock(DateTimeFormatterBuilder.class);
+              DateTimeFormatterBuilder appended = mock(DateTimeFormatterBuilder.class);
+              when(builder.appendPattern("yyyy")).thenReturn(appended);
+              System.out.println((formatter.withResolverStyle(ResolverStyle.LENIENT) == other) + " "
+                      + (builder.appendPattern("yyyy") == appended) + " " + builder.appendPattern("MM"));
+              Field field = mock(Field.class);
+              when(field.get(null)).thenReturn("v");
+              when(field.getInt(null)).thenReturn(7);
+              when(field.getName()).thenReturn("n");
+              System.out.println(field.get(null) + " " + field.getInt(null) + " " + field.getName() + " "
+                      + field.getBoolean(null));
+              ClassLoader loader = mock(ClassLoader.class);
+              URL url = new URL("https://example.com/a");
+              when(loader.getResource("a")).thenReturn(url);
+              System.out.println(loader.getResource("a") + " " + loader.getResource("b") + " "
+                      + loader.getResourceAsStream("c"));
+              Method method = mock(Method.class);
+              when(method.getName()).thenReturn("m");
+              when(method.getParameterCount()).thenReturn(2);
+              System.out.println(method.getName() + " " + method.getParameterCount() + " " + method.getModifiers());
+              Constructor<?> constructor = mock(Constructor.class);
+              when(constructor.getName()).thenReturn("c");
+              when(constructor.getParameterCount()).thenReturn(3);
+              System.out.println(constructor.getName() + " " + constructor.getParameterCount() + " "
+                      + constructor.getModifiers());
+          }
+
+          @Test
           void anInterface() {
               Repo repo = mock();
               System.out.println(repo.find("a") + " " + repo.all() + " " + repo.save(null) + " " + repo.count());
@@ -53474,6 +53523,7 @@ standalone:
               made("static", () -> mockStatic(Integer.class).close());
               made("construction", () -> mockConstruction(String.class).close());
               made("scanner", () -> mock(Scanner.class));
+              made("methodhandle", () -> mock(MethodHandle.class));
               made("enum", () -> mock(Color.class));
               made("sealed", () -> mock(Mark.class));
               made("extra", () -> mock(Repo.class, withSettings().extraInterfaces(Inner.class)));
@@ -53621,6 +53671,12 @@ standalone:
       true false Inherited p.MockTest$Inherited
       false true true false true
       true
+      x true true line false null true
+      true true null
+      v 7 n false
+      https://example.com/a null null
+      m 2 0
+      c 3 0
       Optional.empty [] null 0
       20 1
       points 3
@@ -53645,6 +53701,7 @@ standalone:
       static: made
       construction: made
       scanner: made
+      methodhandle: MockitoException: 
       enum: made
       sealed: MockitoException: 
       extra: made
@@ -53656,42 +53713,42 @@ standalone:
       15
       NoInteractionsWanted: 
       No interactions wanted here:
-      -> at p.MockTest.lambda$staticMethods$3(MockTest.java:346)
+      -> at p.MockTest.lambda$staticMethods$3(MockTest.java:396)
       But found this interaction on mock 'Prices.class':
-      -> at p.MockTest.staticMethods(MockTest.java:337)
+      -> at p.MockTest.staticMethods(MockTest.java:387)
       ***
       For your reference, here is the list of all invocations ([?] - means unverified).
       1. -> at p.Shop.billed(Shop.java:25)
-      2. [?]-> at p.MockTest.staticMethods(MockTest.java:337)
+      2. [?]-> at p.MockTest.staticMethods(MockTest.java:387)
       3. -> at p.Shop.billed(Shop.java:25)
       4. [?]-> at p.Prices.taxed(Prices.java:32)
 
       15 MockitoException: It is not possible to mock static methods of java.lang.Thread to avoid interfering with class loading what leads to infinite loops
       2026-12-31T10:00Z null 3
-      Tests run: 12, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
+      Tests run: 13, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
       p.MockTest.aClassNothingIsUnder <<< ERROR!
       org.mockito.exceptions.base.MockitoException: 
       Cannot call abstract real method on java object!
       Calling real methods is only possible when mocking non abstract method.
         //correct example:
         when(mockOfConcreteClass.nonAbstractMethod()).thenCallRealMethod();
-      	at p.MockTest.aClassNothingIsUnder(MockTest.java:204)
+      	at p.MockTest.aClassNothingIsUnder(MockTest.java:212)
       p.MockTest.verifyFails <<< FAILURE!
 
       Argument(s) are different! Wanted:
       repo.find("b");
-      -> at p.MockTest.verifyFails(MockTest.java:363)
+      -> at p.MockTest.verifyFails(MockTest.java:413)
       Actual invocations have different arguments:
       repo.find("a");
       -> at p.Shop.has(Shop.java:29)
       repo.find("a");
       -> at p.Shop.has(Shop.java:29)
 
-      	at p.MockTest.verifyFails(MockTest.java:363)
+      	at p.MockTest.verifyFails(MockTest.java:413)
       p.MockTest.verifyFailsForMore <<< FAILURE!
 
       No interactions wanted here:
-      -> at p.MockTest.verifyFailsForMore(MockTest.java:370)
+      -> at p.MockTest.verifyFailsForMore(MockTest.java:420)
       But found this interaction on mock 'repo':
       -> at p.Shop.has(Shop.java:29)
       ***
@@ -53699,15 +53756,15 @@ standalone:
       1. [?]-> at p.Shop.has(Shop.java:29)
       2. [?]-> at p.Shop.has(Shop.java:29)
 
-      	at p.MockTest.verifyFailsForMore(MockTest.java:370)
+      	at p.MockTest.verifyFailsForMore(MockTest.java:420)
       p.MockTest.verifyFailsForNone <<< FAILURE!
 
       Wanted but not invoked:
       repo.all();
-      -> at p.MockTest.verifyFailsForNone(MockTest.java:376)
+      -> at p.MockTest.verifyFailsForNone(MockTest.java:426)
       Actually, there were zero interactions with this mock.
 
-      	at p.MockTest.verifyFailsForNone(MockTest.java:376)
+      	at p.MockTest.verifyFailsForNone(MockTest.java:426)
       Running p.StrictTest
       30
       Item[id=a, price=30] repo
@@ -53723,7 +53780,7 @@ standalone:
           -> at p.Shop.raise(Shop.java:15)
        - has following stubbing(s) with different arguments:
           1. repo.find("a"); stubbed with: [Returns: Optional[Item[id=a, price=10]]]
-            -> at p.StrictTest.xAnotherArgument(MockTest.java:431)
+            -> at p.StrictTest.xAnotherArgument(MockTest.java:481)
       Typically, stubbing argument mismatch indicates user mistake when writing tests.
       Mockito fails early so that you can debug potential problem easily.
       However, there are legit scenarios when this exception generates false negative signal:
@@ -53732,18 +53789,18 @@ standalone:
         - stubbed method is intentionally invoked with different arguments by code under test
           Please use default or 'silent' JUnit Rule (equivalent of Strictness.LENIENT).
       For more information see javadoc for PotentialStubbingProblem class.
-      	at p.StrictTest.xAnotherArgument(MockTest.java:432)
+      	at p.StrictTest.xAnotherArgument(MockTest.java:482)
       p.StrictTest.yUnusedStub <<< ERROR!
       org.mockito.exceptions.misusing.UnnecessaryStubbingException: 
       Unnecessary stubbings detected.
       Clean & maintainable test code requires zero unnecessary code.
       Following stubbings are unnecessary (click to navigate to relevant line of code):
-        1. -> at p.StrictTest.yUnusedStub(MockTest.java:437)
+        1. -> at p.StrictTest.yUnusedStub(MockTest.java:487)
       Please remove unnecessary stubbings or use 'lenient' strictness. More info: javadoc for UnnecessaryStubbingException class.
 
       Results:
 
-      Tests run: 19, Failures: 3, Errors: 3, Skipped: 0
+      Tests run: 20, Failures: 3, Errors: 3, Skipped: 0
 refused:
   scaffold: |
     class Refused {

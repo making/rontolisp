@@ -2142,6 +2142,11 @@ final class JavaClasses {
 		// JLS 8.9: an enum is sealed where a constant has a body and final where none has
 		boolean bodied = made.isEnum && declaration.constants().stream().anyMatch(constant -> constant.body() != null);
 		made.isSealed = modifiers.contains("sealed") || bodied;
+		// JDK 25 answers Class.isSealed() true for this class, which its source does not
+		// write (probe, 2026-12-31)
+		if (made.name.equals("java.lang.invoke.MethodHandle")) {
+			made.isSealed = true;
+		}
 		made.isFinal = modifiers.contains("final") || made.isRecord || (made.isEnum && !bodied);
 		this.units.put(made, unit);
 		this.unitsRead.add(unit);
