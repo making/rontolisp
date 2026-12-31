@@ -5469,8 +5469,9 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   measured). Where no line of the run's own runs -- an extension making a
   `@Mock MockedStatic` field -- the walk hands a frame of the run (`TestRun.test`): Mockito throws
   where it finds no frame but its own.
-- **Kept different**: `getClass()` of a mock of a concrete class is the mock's own class; the
-  `Wanted` line of a class's mock is the `verify`'s, where a JDK names the first line of the mocked
+- **Kept different**: `getClass()` of a mock of an interface or an abstract class is the class
+  written for it (a JDK's is one it makes, with a changing suffix), of a concrete class's mock
+  the mocked class as a JDK's (`JavaMocks.reported`); the `Wanted` line of a class's mock is the `verify`'s, where a JDK names the first line of the mocked
   method, whose code Mockito's inline maker changed; a static method of the JDK's run for real calls
   what the library's source calls (a JDK's `ZonedDateTime.parse` answers by the mocked `from`).
 - **Refused where it runs**: extra interfaces, enums, local and anonymous classes, sealed interfaces

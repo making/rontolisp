@@ -5008,8 +5008,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			arms.add(cl("cond"));
 			for (JavaClass declaration : deepestFirst) {
 				if (!declaration.isAbstract && isMade(declaration)) {
+					JavaClass reported = this.classes.mocks.reported(declaration);
 					arms.add(list(list(JavaNames.predicate(declaration), RECEIVER),
-							string(name == CLASS_NAME ? declaration.binaryName : declaration.simpleName())));
+							string(name == CLASS_NAME ? reported.binaryName : reported.simpleName())));
 				}
 			}
 			arms.add(list(T, otherwise));
@@ -16482,9 +16483,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<Integer> named = new ArrayList<>();
 			List<LispVal> renamed = new ArrayList<>(List.of(cl("list")));
 			for (JavaClass declaration : tagged) {
-				long place = Objects.requireNonNull(lazy.get(classValue(raw(declaration)).name()));
+				JavaClass reported = this.classes.mocks.reported(declaration);
+				long place = Objects.requireNonNull(lazy.get(classValue(raw(reported)).name()));
 				String structure = JavaNames.structure(declaration).name();
-				if (structure.equals(declaration.binaryName)) {
+				if (reported == declaration && structure.equals(declaration.binaryName)) {
 					named.add((int) place);
 				}
 				else {
@@ -16504,9 +16506,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<LispVal> named = new ArrayList<>(List.of(cl("vector")));
 			List<LispVal> renamed = new ArrayList<>(List.of(cl("list")));
 			for (JavaClass declaration : tagged) {
-				LispVal object = classValue(raw(declaration));
+				JavaClass reported = this.classes.mocks.reported(declaration);
+				LispVal object = classValue(raw(reported));
 				String structure = JavaNames.structure(declaration).name();
-				if (structure.equals(declaration.binaryName)) {
+				if (reported == declaration && structure.equals(declaration.binaryName)) {
 					named.add(object);
 				}
 				else {
@@ -26510,7 +26513,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass declaration : any || under == null ? deepestFirst : under.getOrDefault(of, List.of())) {
 			if (!declaration.isAbstract && isMade(declaration)
 					&& (any || under != null || declaration.isSubclassOf(of))) {
-				arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), classValue(raw(declaration))));
+				arms.add(list(list(JavaNames.predicate(declaration), RECEIVER),
+						classValue(raw(this.classes.mocks.reported(declaration)))));
 			}
 		}
 		List<LispVal> functions = new ArrayList<>();

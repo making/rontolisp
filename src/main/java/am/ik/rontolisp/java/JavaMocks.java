@@ -670,6 +670,22 @@ final class JavaMocks {
 	}
 
 	/**
+	 * The class an object's {@code getClass()} answers with: of an instance of a mock's
+	 * class of a concrete class, the class the mock is of (measured: on a JDK with
+	 * Mockito's inline maker it is that class, of a mock, a spy, one made by a
+	 * constructor and one a construction made); any other object's own class.
+	 */
+	JavaClass reported(JavaClass declaration) {
+		for (Map.Entry<JavaClass, JavaClass> each : this.written.entrySet()) {
+			JavaClass mocked = each.getKey();
+			if (each.getValue() == declaration && !mocked.isAbstract && !mocked.isInterface) {
+				return mocked;
+			}
+		}
+		return declaration;
+	}
+
+	/**
 	 * Whether a constructor is the one of a mock's class that makes an instance and runs
 	 * no constructor of the mocked type.
 	 */
