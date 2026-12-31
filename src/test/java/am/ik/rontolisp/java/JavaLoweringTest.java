@@ -1815,21 +1815,18 @@ class JavaLoweringTest {
 				}
 				""";
 		assertThat(lower(hashed.formatted(""), "L13.java"))
-			.contains(
-					"(DEFUN |L13.Shape.hashCode()%v| (|%o|) (COND ((|L13.Dot?| |%o|) (|L13.Dot.hashCode()| |%o|)) "
-							+ "(T (|L13.Line.hashCode()| |%o|))))",
-					"(DEFUN |L13.plain(L13.Plain)| (|p|) (IF |p| (RONTOLISP::%JAVA-IDENTITY-HASH |p|) "
-							+ "(RONTOLISP::%JAVA-NPE)))")
+			.contains("(DEFUN |L13.Shape.hashCode()%v| (|%o|) (COND ((|L13.Dot?| |%o|) (|L13.Dot.hashCode()| |%o|)) "
+					+ "(T (|L13.Line.hashCode()| |%o|))))")
+			.anyMatch(form -> form.startsWith("(DEFUN |L13.plain(L13.Plain)| ")
+					&& form.contains("RONTOLISP::%JAVA-IDENTITY-HASH") && form.contains("RONTOLISP::%JAVA-NPE"))
+			.anyMatch(form -> form.startsWith("(DEFUN |L13.via(L13.Shape)| ")
+					&& form.contains("(|L13.Shape.hashCode()%v|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |L13.main(String[])| ")
-					&& form.contains("(|L13.Dot.hashCode()| |dot|)")
-					&& form.contains("(|L13.Shape.hashCode()%v| |dot|)")
-					&& form.contains("(%MASK-SIGNED-FIELD 32 (* 31 32)) (RONTOLISP::%JAVA-STRING-HASH \"s\")")
-					&& form.contains("(IF |L13.Color.RED| (RONTOLISP::%JAVA-IDENTITY-HASH |L13.Color.RED|) "
-							+ "(RONTOLISP::%JAVA-NPE))"))
+					&& form.contains("(|L13.Dot.hashCode()| |dot|)") && form.contains("(%DECIMAL-PIECE 1107)")
+					&& form.contains("RONTOLISP::%JAVA-IDENTITY-HASH"))
 			.noneMatch(form -> form.contains("|%hash|") || form.contains("%JAVA-HASH-CODE"));
 		assertThat(lower(hashed.formatted(" System.out.println(((Object) dot).hashCode());"), "L13.java"))
-			.contains("(DEFUN |L13.plain(L13.Plain)| (|p|) (%HASH |p|))")
-			.anyMatch(form -> form.startsWith("(DEFUN |L13.main(String[])| ") && form.contains("(%HASH |dot|)")
+			.anyMatch(form -> form.startsWith("(DEFUN |L13.main(String[])| ") && form.contains("(|%hash| |dot|)")
 					&& form.contains("(|java.util.Objects.hashCode(Object)| |dot|)")
 					&& form.contains("(|java.util.Objects.hash(Object[])| (VECTOR 1 \"s\"))"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%hash| "));
