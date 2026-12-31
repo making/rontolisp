@@ -330,3 +330,52 @@ Worker is the same bytes.
 | `members/Syms.java` | The number symbols and patterns of a JDK's 1,158 locales | 17 triples of zero digit, grouping and decimal separator |
 
 `fuzz/Four.java` runs a batch of generated programs under a JDK and on the legs asked for in one process.
+
+## The sixth round (2027-01-01, JDK 25.0.5.1)
+
+Generators with typed tests: `X.py SEED PROGRAMS TESTS OUT`, then `tidy.py OUT WORK` (drops what javac
+refuses), then `Four.java` (drops, and says, what the front end refuses; `REFUSED`). `batch.py` makes a
+batch of `.java` files. A test is a method; its lines are its answer.
+
+| Generator | What it writes | Refused and answered otherwise, before -> after |
+|---|---|---|
+| `fuzz/classes.py` | As above, seeds 3 .. 9 on the four backends | none of 96 programs |
+| `fuzz/patterns.py` | Switches and `instanceof` over random sealed hierarchies, records, generic records and enums: guards, nested patterns, `_`, `var`, `null` | seed 11 (389 tests) 0 and 3 -> none; seeds 11, 13 .. 17 (2,130 tests) none, 15 and 16 on the compiled backends too |
+| `fuzz/matching.py` | What stands around patterns: constants beside them, scopes, captures, nested switches, exceptions | seed 1 (330 tests) 5 and 5, seed 3 (519) 6 and 2 -> none; seeds 1 .. 8 (3,844 tests) none, 1 and 5 on the compiled backends |
+| `fuzz/streams.py` | Pipelines, nested collectors, comparators with no type written | seed 1 (573 tests) 6 and 0 -> none; seeds 1 .. 11 (7,949 tests) none, 5 and 6 on the compiled backends |
+| `fuzz/strings.py` | Compositions of the members of `String`, `StringBuilder`, `Character`, text blocks; a fifth argument makes the texts of wide characters | seed 1 (357 tests) 16 and 3 -> `describeConstable`, and `ß` in upper case (documented); seeds 1 .. 9 (4,149 tests) |
+| `fuzz/generics.py` | Generic classes and methods of a program, called one inside another | none of 3,130 tests, seeds 1 .. 5 |
+| `fuzz/functions.py` | Functions held, chosen, composed, curried; `Optional`'s chains; a map's members taking functions | seeds 2 .. 5 (3,616 tests) 11 refused -> 2 (below) |
+| `fuzz/futures.py` | Threads whose outcome no order of turns changes: `CompletableFuture` chains, executors, latches, barriers, queues, `Phaser`, `Exchanger`, interrupts | seeds 1 .. 3 (425 tests, four backends): an interrupted `sleep` of a virtual thread had words -> none, and what a `ForkJoinPool` throws again (below) |
+
+Compiled backends: the JVM, wasm at two levels, the component; not every one of a seed.
+
+Probes by hand: `fuzz/Acc.java` and `Any.java` (which accessors a record pattern calls, and when),
+`Refs.java` (a method reference as all that is known of a type parameter: 22 lines, did not compile -> the same).
+
+**What was wrong**, by cause:
+
+- Patterns: a `null` for a case that names it below a pattern; a nested record pattern that leaves out a
+  `null` component in a statement; a guard that is constant; constants beside patterns over a box; an
+  accessor the program wrote called twice or not in order.
+- Type arguments: what an arm of a conditional or of a switch, and each `return` of a lambda, says (a
+  function's too); a `List<Object>` wanted of a nested collector; a lambda writing a supertype for `? super
+  T`; `Map.Entry<String, Integer>::getValue`; a method reference through a value; one of several static methods
+  taking any value.
+- `String.transform` was not there.
+
+**Left** (each documented or rare):
+
+- A JDK calls an accessor once for two cases that begin alike and wraps what one throws in a
+  `MatchException` (`deviations.md`).
+- What a `ForkJoinPool`'s task throws is thrown again by the asker as an exception of its class around it in
+  a JDK, as often as the task crossed threads (another count at each run).
+- `String.valueOf(null)` is a JDK's `NullPointerException` (it picks `char[]`), `null` here.
+- Taken here and refused by javac: `map(Integer::toString)` (ambiguous), and some calls whose type arguments
+  javac does not find.
+- `show(id(o.map(x -> boom(x)).get()))` of an overloaded `show`, where nothing says what `boom` answers: `reference
+  to show is ambiguous` here, the `Object` overload in javac.
+- `twice(lift(x -> ..)::ap, id('a'))` for `<T> T twice(Function<T, T>, T)`: what a method reference answers
+  does not widen a `T` its parameter names too.
+- Members: `String.describeConstable`, `Executors.newWorkStealingPool`, `ExecutorCompletionService`,
+  `ConcurrentHashMap.reduceValues` and its kin.

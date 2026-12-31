@@ -5,7 +5,7 @@ Difficulty: High
 **Important -- licence and naming: read `.kb/java-frontend-provenance.md` before writing
 anything.** The library is Java source embedded in every compiled program.
 
-What follows is what j98, k03, k05, k12, k26, k47, k55, k60, k71, k82 and five rounds of this item
+What follows is what j98, k03, k05, k12, k26, k47, k55, k60, k71, k82 and six rounds of this item
 left, most valuable first. **Done** (each in `.kb/java-frontend.md`; the directory of the k95 artefacts
 in brackets, its README the numbers):
 
@@ -22,11 +22,16 @@ in brackets, its README the numbers):
   its iterator, or by the function it is given (`walks/`); each argument of a member evaluated once and in
   order (`fuzz/each.py`); a class initialized ahead of its constructor's arguments, an instance's constant
   variable, a static member named through an expression (`init/`, `fuzz/classes.py`).
+- 2027-01-01, the sixth: generators of patterns, streams, strings, generics, functions and threads (the
+  README's "The sixth round"), some 25,000 tests on the interpreter and a part of them on the compiled
+  backends, and what they told apart: a `null`, a constant or a guard among a switch's patterns, a record's
+  accessors, the type arguments a chosen value, a nested collector, a written lambda parameter or a method
+  reference says, `String.transform`.
 
-**The generators are the cheapest way on**: `fuzz/` writes programs, `Four.java` runs them under a JDK and
-on the four backends. `classes.py` was run over 39 programs only (seed 1 on the interpreter, 15 of seed 2
-on the JVM and wasm); streams, strings, text blocks, records' patterns, generics and concurrency have no
-generator yet.
+**The generators find nothing more** where they reach, but the few things the README's "Left" lists, each
+rare. What they do not reach yet, the likeliest first: programs of several files and packages; the numbers'
+and the dates' members composed (`BigDecimal`, `LocalDate`); `Collector.of` and gatherers of a program's own;
+annotations and reflection. New seeds of `functions.py` are the likeliest to refuse something more.
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -211,9 +216,9 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   only appended to a builder, one a dependency makes is its three bytes in `getBytes`, and on
   wasm on the standard output. Asking every program is a scan of each write (+1,275 B default,
   +493 `size`). A string read back to front by `charAt` gives code points.
-- **Type arguments not found** (`infer/`, 3 of 205 lines): a `List<Object>` wanted of
-  `filtering`, `mapping` or `partitioningBy` over `toList()` (`toList()` learns the `Object` only
-  through the outer collector's `R`).
+- **Type arguments not found** (the README's "Left" of the sixth round): what a method reference answers
+  where its function takes the same type parameter (`<T> T twice(Function<T, T>, T)`), and a type parameter
+  nothing says given to an overloaded method.
 - **`getNumericValue` of a number that is no digit** (`'Ⅷ'`, `'²'`, `'½'`) is -1 where a JDK
   answers 8, 2 and -2: 1,159 code points in some 520 runs (`NumericValues.java` of the k71
   probes), 4 KB as text, which would be in every program calling `getNumericValue` -- and
@@ -247,9 +252,7 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   lack** (`idiom/missing.py` lists a class's from `jdk-members.txt`, 2026-12-24), the likeliest met
   first: `Collections.checkedList` and its kin; `ExecutorCompletionService`,
   `Executors.newWorkStealingPool`, `ConcurrentHashMap`'s bulk operations, the plain, opaque,
-  acquire and release forms of the atomics; `String.transform` (a member of an intrinsic class
-  with a type parameter of its own: the builder of such classes has none) and
-  `splitWithDelimiters`, a builder's `codePointCount` and `offsetByCodePoints` (what the run
+  acquire and release forms of the atomics; `String.splitWithDelimiters`, a builder's `codePointCount` and `offsetByCodePoints` (what the run
   time raises as an `IndexOutOfBoundsException` no `catch` of that class takes: the classes it
   converts are `JavaLowering.RAISED`), `Math.powExact`,
   `Integer.parseUnsignedInt(CharSequence, int, int, int)` and `Long`'s, `new Float(double)`,
