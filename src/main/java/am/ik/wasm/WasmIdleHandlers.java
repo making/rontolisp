@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.function.BiPredicate;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
+import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.Catch;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
@@ -99,12 +100,8 @@ public final class WasmIdleHandlers {
 	private static @Nullable List<Instr>[] bodies(List<byte[]> entries, TypeSection types) {
 		@Nullable List<Instr>[] bodies = new List[entries.size()];
 		WasmParallel.forEach(bodies.length, WasmParallel.threads(), d -> {
-			try {
-				bodies[d] = WasmCodeModel.decode(entries.get(d), types).code();
-			}
-			catch (RuntimeException ex) {
-				bodies[d] = null;
-			}
+			@Nullable Body body = WasmCodeModel.tryDecode(entries.get(d), types);
+			bodies[d] = body == null ? null : body.code();
 		});
 		return bodies;
 	}

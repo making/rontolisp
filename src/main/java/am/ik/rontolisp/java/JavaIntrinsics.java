@@ -3361,10 +3361,18 @@ final class JavaIntrinsics {
 		natives.put(where + "checks()", (lowering, call) -> lowering.testChecks());
 		natives.put(where + "calling()", (lowering, call) -> lowering.mockMark());
 		natives.put("java.lang.StackWalker.launched0()", (lowering, call) -> lowering.launchedMain());
-		natives.put("java.lang.Throwable.frames0(Throwable)",
-				(lowering, call) -> lowering.testRun()
-						? lowering.library("rontolisp.internal.Where", "frames", List.of(call.argument(0)))
-						: call("progn", call.argument(0), JavaForms.NIL));
+		natives
+			.put("java.lang.Throwable.frames0(Throwable)",
+					(lowering, call) -> lowering.testRun()
+							? lowering.library("rontolisp.internal.Where",
+									lowering.softProxies() ? "framesKept" : "frames", List.of(call.argument(0)))
+							: call("progn", call.argument(0), JavaForms.NIL));
+		natives.put("rontolisp.internal.Where.stored(Throwable)", (lowering, call) -> lowering.softProxies()
+				? list(JavaLowering.THROWN_FRAMES, call.argument(0)) : JavaForms.NIL);
+		natives.put("rontolisp.internal.Where.store0(Throwable,StackTraceElement[])",
+				(lowering, call) -> lowering.softProxies()
+						? call("setf", list(JavaLowering.THROWN_FRAMES, call.argument(0)), call.argument(1))
+						: call("progn", call.argument(0), call.argument(1), JavaForms.NIL));
 		natives.put(where + "checkFrame(Object)", (lowering, call) -> call("car", call.argument(0)));
 		natives.put(where + "checkCalled(Object)", (lowering, call) -> call("cadr", call.argument(0)));
 		natives.put(where + "outerChecks(Object)", (lowering, call) -> call("cddr", call.argument(0)));
@@ -3609,6 +3617,9 @@ final class JavaIntrinsics {
 		natives.put(mocking + "type0(Class)", (lowering, call) -> lowering.classReflection(call, 60));
 		natives.put(mocking + "fields0(Class,Object,Object)", (lowering, call) -> lowering.classReflection(call, 61));
 		natives.put(mocking + "bound0(Class,boolean)", (lowering, call) -> lowering.classReflection(call, 62));
+		// the class written under an assertion class a program's own AssertJ makes softly
+		natives.put("org.assertj.core.api.SoftProxies.class0(Class)",
+				(lowering, call) -> lowering.classReflection(call, 63));
 		arrays(natives);
 		nativesB(natives);
 		nativesC(natives);

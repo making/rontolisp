@@ -1405,6 +1405,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	static final LispSymbol THROWN_MARK = new LispSymbol("Throwable." + THROWABLE_MARK);
 
 	/**
+	 * The slot of a throwable holding the frames {@code setStackTrace} set, in a program
+	 * that makes soft assertions of its own AssertJ only: its {@code Throwables} copies a
+	 * failure's trace, and the trace of a copy is the original's.
+	 */
+	static final String THROWABLE_FRAMES = "frames%";
+
+	static final LispSymbol THROWN_FRAMES = new LispSymbol("Throwable." + THROWABLE_FRAMES);
+
+	/**
 	 * The functions of the program's assertion classes running in a run of tests, the
 	 * innermost first: a list of the frame of each and the mark it was called at, which
 	 * each sets as it starts and puts back as it ends ({@link #framed}). What a check of
@@ -2502,6 +2511,12 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.classes.softAssertions = true;
 				this.classes.changed();
 			}
+			if (!this.classes.softProxies && method.owner.name.equals(JavaSoftProxies.SOFT_PROXIES)) {
+				// a program's own AssertJ makes a soft assertion by the class written
+				// under the assertion's: what can be one is gathered again
+				this.classes.softProxies = true;
+				this.classes.changed();
+			}
 			if (!this.classes.monitors && method.owner.name.equals(THREAD)) {
 				// what was lowered holding no monitor is lowered again holding one: a
 				// thread of the program's
@@ -2520,7 +2535,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		return JavaIntrinsics.watched(member) || JavaIntrinsics.watchedOutside(member)
 				|| method.name.equals("getAnnotation") || method.name.equals("getDeclaredAnnotation")
 				|| method.owner.name.equals(TEMPORAL_QUERIES) || method.owner.name.equals(SOFT)
-				|| method.owner.name.equals(THREAD);
+				|| method.owner.name.equals(JavaSoftProxies.SOFT_PROXIES) || method.owner.name.equals(THREAD);
 	}
 
 	/** Records that a class is initialized by what is being lowered. */
@@ -3370,6 +3385,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			// where in the run's own files a throwable was made, taken as it is made: the
 			// one frame of its trace a run of tests has
 			structure.add(list(JavaNames.slot(THROWABLE_MARK), TEST_MARK));
+			if (this.classes.softProxies) {
+				// the frames a copy of a failure kept
+				structure.add(list(JavaNames.slot(THROWABLE_FRAMES), NIL));
+			}
 		}
 		out.add(list(structure));
 	}
@@ -16440,6 +16459,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (reached.contains("mock0")) {
 			this.classes.mocks.gather(this::isMade);
 		}
+		if (reached.contains("softProxy0")) {
+			this.classes.soft.gather();
+		}
 		if (reached.stream().anyMatch(REFLECTED::contains)) {
 			declare(reached.contains("forName"));
 		}
@@ -16631,6 +16653,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			if (reached.contains("bound0")) {
 				generated.add(mockBoundFunction(making));
+			}
+			if (reached.contains("softProxy0")) {
+				generated.add(softProxyClassFunction(making));
 			}
 			if (this.classes.reflectionReport()) {
 				generated.add(classUnregisteredFunction(made));
@@ -19834,6 +19859,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 62:
 				asks("bound0");
 				return list(MOCK_BOUND, call.argument(0), call.argument(1));
+			case 63:
+				asks("softProxy0");
+				return list(SOFT_PROXY_CLASS, call.argument(0));
 			case 3:
 				break;
 			default:
@@ -19868,6 +19896,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * while no list had one ({@link #lowerAgain}).
 	 */
 	private final Set<Object> proxiesAsked = new LinkedHashSet<>();
+
+	/** Whether the program makes soft assertions of its own AssertJ. */
+	public boolean softProxies() {
+		return this.classes.softProxies;
+	}
 
 	private void asks(String member) {
 		if (this.classes.nativeReflection.add(member)) {
@@ -21907,6 +21940,28 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol MOCK_FIELDS = new LispSymbol("%mock-fields");
 
 	private static final LispSymbol MOCK_BOUND = new LispSymbol("%mock-bound");
+
+	private static final LispSymbol SOFT_PROXY_CLASS = new LispSymbol("%soft-proxy-class");
+
+	/**
+	 * The function the library's {@code SoftProxies} asks, of the class object of an
+	 * assertion class: the class object of the class written under it
+	 * ({@link JavaSoftProxies}); {@code NIL} for any other.
+	 */
+	private LispVal softProxyClassFunction(Making making) {
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (JavaClass type : List.copyOf(this.classes.soft.asked)) {
+			JavaClass proxy = this.classes.soft.of(type, this.types);
+			if (proxy == null) {
+				continue;
+			}
+			LispVal asked = classObject(raw(type), making);
+			LispVal made = classObject(raw(proxy), making);
+			arms.add(list(call("eq", RECEIVER, asked), made));
+		}
+		arms.add(list(T, NIL));
+		return list(cl("defun"), SOFT_PROXY_CLASS, list(RECEIVER), list(arms));
+	}
 
 	/**
 	 * The function Mockito's maker of mocks asks, of the class object of a type: an
@@ -26183,9 +26238,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * the metadata declares them ({@link #runs}).
 	 */
 	private boolean reflected(JavaClass declaration) {
-		return !declaration.annotationValueOnly
-				&& (programClass(declaration) || this.classes.proxies.membered.contains(declaration)
-						|| this.classes.fromClassFile(declaration) || declaredLibraryClass(declaration) != null);
+		return !declaration.annotationValueOnly && (programClass(declaration)
+				|| this.classes.proxies.membered.contains(declaration) || this.classes.soft.isProxy(declaration)
+				|| this.classes.fromClassFile(declaration) || declaredLibraryClass(declaration) != null);
 	}
 
 	/**
@@ -27565,10 +27620,32 @@ final class JavaLowering implements JavaEmitter.Context {
 									callingFrame(object, arguments.get(0), caret >= 0 ? caret : pos))
 							: virtual(in, method, call.target() != null ? object : null, object, arguments, pos,
 									resolved.arguments());
+			if (this.classes.softProxies && !isLibrary(this.currentClass)) {
+				if (method.owner.name.equals("java.lang.Thread") && method.name.equals("getStackTrace")
+						&& method.parameters.isEmpty()) {
+					// a program's own AssertJ reads a frame at a depth of the thread
+					// (GroupTypeDescription): frames a mark does not hold
+					form = call("progn", object, library("rontolisp.internal.Where", "stack", List.of()));
+				}
+				else if (method.owner.name.equals("java.lang.Throwable") && method.name.equals("setStackTrace")
+						&& method.parameters.size() == 1 && arguments.size() == 1) {
+					// AssertJ's Throwables keeps a failure's trace when it makes its copy
+					form = library("rontolisp.internal.Where", "setStackTrace", List.of(object, arguments.get(0)));
+				}
+			}
 		}
 		if (calling != 0) {
 			this.mockMarked = true;
 			form = form(cl("unwind-protect"), List.of(form, call("setq", MOCK_MARK, integer(0))));
+		}
+		if (this.classes.softProxies && !method.isStatic
+				&& method.owner.name.equals("org.assertj.core.api.AbstractAssert")
+				&& method.name.equals("removeCustomAssertRelatedElementsFromStackTraceIfNeeded") && receiver != null
+				&& !resolved.arguments().isEmpty()) {
+			// a failure a check of an assertion class of the program made: its mark is
+			// the code that called the check, past the assertion's own frames
+			form = call("progn", library("rontolisp.internal.Where", "calledBy",
+					List.of(resolved.arguments().get(0).form(), receiver.form())), form);
 		}
 		LispVal placed = located(form, pos);
 		if (!method.isStatic) {

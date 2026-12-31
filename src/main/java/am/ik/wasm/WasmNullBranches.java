@@ -58,20 +58,15 @@ public final class WasmNullBranches {
 		byte[][] done = new byte[bodies][];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			done[d] = entry;
-			try {
+			done[d] = WasmBodyRefusal.attempt(entry, () -> {
 				FuncType type = types.func(functionTypes[imported + d]);
 				WasmBodyTree tree = WasmBodyTree.of(entry, type, types, functionTypes);
-				if (tree != null && tree.measure() && new Body(tree, globals).rewrite()) {
-					byte[] out = tree.write();
-					if (out.length < entry.length) {
-						done[d] = out;
-					}
+				if (tree == null || !tree.measure() || !new Body(tree, globals).rewrite()) {
+					return entry;
 				}
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-			}
+				byte[] out = tree.write();
+				return out.length < entry.length ? out : entry;
+			});
 		});
 		boolean changed = false;
 		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();

@@ -115,8 +115,8 @@ level alone, never by the program:
   `WasmLocalSink` and `WasmPeephole` see an opaque instruction (an unknown stack effect ends an
   expression walk), which is all they need.
   The passes over a dispatch's arms (`WasmDispatchArms`, `WasmTabledArms`) read the labels off
-  `WasmCodeModel.Instr.named()`, which throws for a branch it does not list: the body stays as
-  it is.
+  `WasmCodeModel.Instr.named()`, which throws for an instruction the decoder reads and it does
+  not list.
 - `FUNC_CAR`/`FUNC_CDR` (`TYPE_CALLABLE_BASE + 0`, `WasmLispCompiler`) are appended after the
   last fixed helper, so no fixed index moves; unreferenced at every level but `size`, and
   the shaker drops them there (`WasmLispCompilerTest.aConsAccessSiteIsOneCallAtTheSizeLevelAndReadsAPlainLocalInPlaceOtherwise`

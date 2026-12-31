@@ -735,6 +735,7 @@ Files:
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/RecursiveComparisonAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/SoftAssertions.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/SoftAssertionsProvider.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/SoftProxies.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/SoftThrowableAssertAlternative.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/SoftThrowableTypeAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/StandardSoftAssertionsProvider.java

@@ -128,13 +128,13 @@ public final class WasmUnusedParams {
 		Object[] decoded = new Object[bodies0];
 		boolean[] badBody = new boolean[bodies0];
 		WasmParallel.forEach(bodies0, WasmParallel.threads(), d -> {
-			try {
-				decoded[d] = WasmCodeModel.decode(entries.get(d), types);
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset: keep the function and every
-				// call it makes as they are.
+			@Nullable Body body = WasmCodeModel.tryDecode(entries.get(d), types);
+			if (body == null) {
+				// The function and every call it makes stay as they are.
 				badBody[d] = true;
+			}
+			else {
+				decoded[d] = body;
 			}
 		});
 		Body @Nullable [] bodies = new Body[bodies0];

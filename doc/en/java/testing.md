@@ -106,9 +106,13 @@ rontolisp test --assertj-from-source-path --java-source-path src/main/java \
 
 What differs from AssertJ on a JDK there: a throwable's `getStackTrace()` answers one
 frame, the test's own where it was made, so the trace a message prints (that of the
-exception `hasMessage` checks) has no frame; soft assertions, which AssertJ makes with Byte
-Buddy proxies where they run, throw `NoClassDefFoundError` there, and the compilation warns
-of them.
+exception `hasMessage` checks) has no frame; `Thread.currentThread().getStackTrace()`
+answers frames of `Thread.getStackTrace` (six, the depth AssertJ's checks that read one
+look at; a `SpliteratorAssert` message then names a `spliterator` where AssertJ's names
+`spliterator characteristics`). Soft assertions work: the class under each assertion
+class the program makes softly is written where the program is compiled, as AssertJ makes
+it with Byte Buddy where it runs, so a program using them compiles slower and larger
+still.
 
 The status is **0** when every test passed, **1** when one failed, when what is compiled
 is refused or when no test ran, and **2** for a wrong command line. A test that throws an
@@ -514,7 +518,7 @@ of the test. On a test method it gives that test alone its parameters and the fi
 class. What was collected is thrown where the test ends without throwing, before
 `@AfterEach`.
 
-Where it differs from AssertJ:
+Where the subset's part of AssertJ answers, it differs from AssertJ:
 
 - That line names the innermost frame of the test's own source tree; AssertJ's names the
   first frame outside AssertJ and the JDK, which is the main code's where the main code
@@ -530,6 +534,10 @@ Where it differs from AssertJ:
   collect it and answer `null`, as AssertJ's do.
 - A soft assertion made by one thread is checked by that thread: the checks of two threads
   at once are not told apart.
+
+With the program's own AssertJ (`--assertj-from-source-path`, or a run that needs more
+than the subset's part), soft assertions are AssertJ's own and failures read as AssertJ's
+do; only the limit on two threads at once remains.
 
 ## What is not there
 

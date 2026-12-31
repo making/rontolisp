@@ -568,10 +568,10 @@ The pass: 0.5 s warm (1.8 cold) over the Boot module, 0.15 over `rest-controller
   is live from the entry, and two such hold one value until a write.
 - **Parameters keep their slots and take no local's**: a written parameter makes
   `WasmI31Arguments` skip its callee.
-- **The flow follows exactly `WasmCodeModel`'s subset**: the decoder throws on the rest (the
-  legacy `try`), the flow on an instruction that is neither a branch it knows nor `Instr.isPlain`,
-  and the body stays as it is. A call the decoder learns is plain: it has to be taught to this
-  flow, `calls`.
+- **The flow follows exactly `WasmCodeModel`'s subset**: the decoder refuses the rest (the
+  legacy `try`) and the body stays as it is. An instruction it reads that is neither a branch the
+  flow knows nor `Instr.isPlain` is a defect ("A body a pass leaves alone"). A call the decoder
+  learns is plain: it has to be taught to this flow, `calls`.
 - A body whose solution would take more than 2^27 bits (candidates x flow nodes, candidates
   squared) stays as it is.
 
@@ -1681,7 +1681,7 @@ Two more shapes the emitter leaves, each recovered by a module pass: at the size
 trusted 32-bit read and its two traps are one function a reader and width
 (`am.ik.wasm.WasmCheckedReads`, in front of the sink: [wasm-int-fusion.md](wasm-int-fusion.md),
 "The size level: the smaller emission of each site"); at the speed levels an inline slot read's
-miss takes the value its cast failed on (`am.ik.wasm.WasmCastMisses`, behind `WasmUnusedParams`:
+miss takes the value its cast failed on (`am.ik.wasm.WasmCastMisses`, behind `WasmLocalCopies`:
 [defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive").
 
 ### The size level's calls, measured at the default level (2026-12-24, none taken)
@@ -2489,9 +2489,6 @@ source does not say:
   transfer reach further than their operand**: they take the label's values along. Miss it and a
   constant slides under them.
 - A branch a rule writes counts among its frame's before the next rule asks whether the frame has any.
-- **A rule that throws leaves its body as it was, only longer, and nothing tells**: `shorten(module)`
-  takes it for a body the code model does not read. `WasmCallSites` and `WasmFrameParams` shorten one
-  body and catch nothing: there the compile fails.
 - `if A then B else 200` is not `A and B`: only 0 and 1 are truth values.
 - **An `if` a frame ends in is a `br_if` to that end where the condition's negation runs its one arm**
   (`i32.eqz` or an integer comparison in front of it, which answers the other way, or nothing in the first
@@ -3642,6 +3639,25 @@ still imports. The memory import is kept verbatim with every other non-function 
 **An export nothing aliases is a root for nothing**: a served core exported `run` and
 `__ronto_alloc`, a `--no-gc` component's `__ronto_alloc*`; component mode exports what the wrapper
 names and no more.
+
+### A body a pass leaves alone
+A pass reads a body inside `WasmBodyRefusal.attempt`, the one catch of `am.ik.wasm`
+(`WasmBodyRefusalTest`):
+
+- **Only a `WasmBodyRefusal` leaves the body as it was in silence**: an instruction or a type the
+  decoder does not read. A finished module has one or two such bodies, what unpacks its data
+  (`array.new_data`, `memory.init`); 578 compiles refuse nothing else and end in no defect (2026-12-31:
+  the examples at size and default, the size report, the ci-spec and java-spec programs, the three Java
+  Workers at size).
+- **Any other throw is a defect of the pass**: an `AssertionError` that ends the compile where
+  assertions are on -- the tests in process, the exec jar the examples' tests run --, a longer body where
+  they are off (`java -jar`, the native binary). `Instr.named()` and `WasmLocalFlow` throw one for an
+  instruction the decoder learnt and they do not list.
+- A body nested past `WasmBodyTree.MAX_DEPTH` (one of `spring-boot-webmvc`'s Worker is) is no tree, null,
+  and no refusal: a `requireNonNull` of it in an attempt is a defect.
+- What throws behind the attempt fails the compile whether assertions are on or not: the rules of
+  `WasmFrameEnds` under `WasmCallSites` and `WasmFrameParams`, which shorten one body and catch nothing,
+  the rewriting of a pass that only reads in it (`WasmFieldsOnce`, `WasmValuesOnce`, `WasmMissLandings`).
 
 ### What the passes cost on a large module
 The ci-spec corpus (17,573 functions) at the default level by the native binary, 4 processors,

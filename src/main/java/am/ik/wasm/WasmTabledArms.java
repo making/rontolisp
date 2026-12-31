@@ -228,14 +228,11 @@ public final class WasmTabledArms {
 			if (!mayDispatch(entry)) {
 				continue;
 			}
-			try {
-				byte @Nullable [] out = plan.rewrite(entry, defTypeIdx[d], d);
-				if (out != null) {
-					rewritten.put(d, out);
-				}
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
+			int defined = d;
+			byte @Nullable [] out = WasmBodyRefusal.attempt(null,
+					() -> plan.rewrite(entry, defTypeIdx[defined], defined));
+			if (out != null) {
+				rewritten.put(d, out);
 			}
 		}
 		if (rewritten.isEmpty()) {

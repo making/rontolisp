@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.Catch;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
@@ -180,11 +181,12 @@ public final class WasmDeadGlobalStores {
 				decoded[d] = List.of();
 				return;
 			}
-			try {
-				decoded[d] = WasmCodeModel.decode(entries.get(d), types).code();
-			}
-			catch (RuntimeException ex) {
+			@Nullable Body body = WasmCodeModel.tryDecode(entries.get(d), types);
+			if (body == null) {
 				undecodable[d] = true;
+			}
+			else {
+				decoded[d] = body.code();
 			}
 		});
 		List<List<Instr>> codes = new ArrayList<>(bodies);

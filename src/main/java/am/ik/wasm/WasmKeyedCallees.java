@@ -322,18 +322,11 @@ public final class WasmKeyedCallees {
 			if (def < 0 || def >= entries.size()) {
 				return false;
 			}
-			try {
-				for (Instr in : WasmCodeModel.decode(entries.get(def), types).code()) {
-					if ((in.op == Instruction.GET_LOCAL || in.op == Instruction.SET_LOCAL
-							|| in.op == Instruction.TEE_LOCAL) && in.a == 0) {
-						return false;
-					}
-				}
-				return true;
-			}
-			catch (RuntimeException ex) {
-				return false;
-			}
+			@Nullable Body body = WasmCodeModel.tryDecode(entries.get(def), types);
+			return body != null && body.code()
+				.stream()
+				.noneMatch(in -> (in.op == Instruction.GET_LOCAL || in.op == Instruction.SET_LOCAL
+						|| in.op == Instruction.TEE_LOCAL) && in.a == 0);
 		});
 		// The ladders that can be followed.
 		long[] steps = { STEPS };
@@ -346,15 +339,11 @@ public final class WasmKeyedCallees {
 					continue;
 				}
 				seen.set(function);
-				try {
-					@Nullable Ladder ladder = Ladder.find(function, entries.get(def), funcType[function], types, typeKeys,
-							funcType, pass == 0, keys, steps, ignoresFirst);
-					if (ladder != null) {
-						ladders.add(ladder);
-					}
-				}
-				catch (RuntimeException ex) {
-					// A body outside the code model's subset stays as it is.
+				boolean called = pass == 0;
+				@Nullable Ladder ladder = WasmBodyRefusal.attempt(null, () -> Ladder.find(function, entries.get(def),
+						funcType[function], types, typeKeys, funcType, called, keys, steps, ignoresFirst));
+				if (ladder != null) {
+					ladders.add(ladder);
 				}
 			}
 		}

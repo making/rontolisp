@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
@@ -77,14 +78,12 @@ public final class WasmCheckedReads {
 		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> {
 			List<Scan> own = new ArrayList<>();
 			byte[] entry = entries.get(d);
-			List<Instr> code;
-			try {
-				code = WasmCodeModel.decode(entry, types).code();
-			}
-			catch (RuntimeException ex) {
+			@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+			if (body == null) {
 				scanned[d] = own;
 				return;
 			}
+			List<Instr> code = body.code();
 			for (int i = 0; i + 11 < code.size(); i++) {
 				Instr call = code.get(i);
 				if (call.op != Instruction.CALL || !trap(code, i + 1, true)

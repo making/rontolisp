@@ -233,7 +233,7 @@ Catch labels are relative to the try_table's ENCLOSING context, not its own labe
   the stub. It exists because the fold leaves exactly such stubs of the dispatching
   helpers (`_rat_cmp` -> `_big_cmp`; since 2026-11-05 not `_rat_add` -> `_big_add` at any level, as the
   i31 head keeps `_rat_add` a real function, .kb/wasm-int-fusion.md). It runs again behind
-  `WasmUnusedParams` and `WasmCastMisses`, at every level: a defun that only hands its
+  `WasmUnusedParams`, at every level: a defun that only hands its
   parameters on pushed a null for the environment in front of them, and is such a hop once
   neither it nor its target takes one. Boot's Worker 3,626,821 / 1,977,652 -> 3,610,390 /
   1,964,078 (2026-12-23), its component's core at the default level 24,707,482 -> 24,696,724;

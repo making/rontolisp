@@ -124,8 +124,8 @@ final class ServeComponentE2eSupport {
 			return null;
 		}
 		Path jar = newestExecJar();
-		return (jar != null && Files.isRegularFile(jar)) ? List.of("java", "-jar", jar.toAbsolutePath().toString())
-				: null;
+		return (jar != null && Files.isRegularFile(jar))
+				? List.of("java", "-ea", "-jar", jar.toAbsolutePath().toString()) : null;
 	}
 
 	private static @Nullable Path newestExecJar() {

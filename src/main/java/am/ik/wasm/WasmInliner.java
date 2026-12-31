@@ -449,16 +449,11 @@ public final class WasmInliner {
 			int caller = this.callerOf[callee];
 			byte[] callerEntry = entry(caller);
 			byte[] calleeEntry = entry(callee);
-			byte @Nullable [] merged;
-			try {
-				merged = merge(callerEntry, rewritten, calleeEntry, this.functionTypes[caller],
-						this.functionTypes[callee], this.types, this.functionTypes, callee, last);
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset, in either body: leave the pair
-				// alone rather than taking the whole module out of the pass.
-				return null;
-			}
+			// Either body may be one the code model does not read: the pair is left
+			// alone.
+			byte @Nullable [] merged = WasmBodyRefusal.attempt(null,
+					() -> merge(callerEntry, rewritten, calleeEntry, this.functionTypes[caller],
+							this.functionTypes[callee], this.types, this.functionTypes, callee, last));
 			if (merged == null) {
 				return null;
 			}
@@ -806,14 +801,8 @@ public final class WasmInliner {
 		static Caller scanned(byte[] entry, TypeSection types) {
 			List<ValType> locals = new ArrayList<>();
 			int from = WasmCodeModel.readLocals(entry, locals);
-			int[] starts;
-			try {
-				starts = WasmSections.instructionStarts(entry, from);
-			}
-			catch (RuntimeException ex) {
-				return decoded(entry, types);
-			}
-			return new Caller(entry, locals, starts);
+			int @Nullable [] starts = WasmBodyRefusal.attempt(null, () -> WasmSections.instructionStarts(entry, from));
+			return starts == null ? decoded(entry, types) : new Caller(entry, locals, starts);
 		}
 
 		int size() {

@@ -79,13 +79,7 @@ public final class WasmFieldsOnce {
 				return;
 			}
 			WasmCodeModel.FuncType type = types.func(functionTypes[imported + d]);
-			@Nullable WasmBodyTree tree = null;
-			try {
-				tree = WasmBodyTree.of(entry, type, types, functionTypes);
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-			}
+			@Nullable WasmBodyTree tree = WasmBodyRefusal.attempt(null, () -> WasmBodyTree.of(entry, type, types, functionTypes));
 			if (tree == null) {
 				return;
 			}

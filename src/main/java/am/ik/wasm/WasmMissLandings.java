@@ -74,16 +74,7 @@ public final class WasmMissLandings {
 				WasmCodeModel.globalTypes(sections));
 		int threads = WasmParallel.threads();
 		@Nullable WasmBodyTree[] trees = new WasmBodyTree[bodies];
-		WasmParallel.forEach(bodies, threads, d -> {
-			try {
-				WasmBodyTree tree = WasmBodyTree.of(entries.get(d), context.function(imported + d), types,
-						functionTypes);
-				trees[d] = tree != null && tree.measure() ? tree : null;
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-			}
-		});
+		WasmParallel.forEach(bodies, threads, d -> trees[d] = WasmDeadEnds.read(entries.get(d), imported + d, context));
 		BitSet never = WasmDeadEnds.never(trees, context, threads);
 		byte[][] done = new byte[bodies][];
 		WasmParallel.forEach(bodies, threads, d -> {

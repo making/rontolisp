@@ -105,13 +105,7 @@ public final class WasmFrameEnds {
 		byte[][] done = new byte[bodies][];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			try {
-				done[d] = shorten(entry, context.function(imported + d), context);
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-				done[d] = entry;
-			}
+			done[d] = WasmBodyRefusal.attempt(entry, () -> shorten(entry, context.function(imported + d), context));
 		});
 		boolean changed = false;
 		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();
@@ -137,7 +131,7 @@ public final class WasmFrameEnds {
 	 * @param type the function's type
 	 * @param context the module's
 	 * @return the shorter entry; the input itself where the rules find nothing
-	 * @throws RuntimeException where the code model does not read the body
+	 * @throws WasmBodyRefusal where the code model does not read the body
 	 */
 	static byte[] shorten(byte[] entry, FuncType type, Context context) {
 		byte[] out = entry;

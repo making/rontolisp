@@ -80,11 +80,8 @@ public final class WasmNullTests {
 		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> {
 			List<Scan> own = new ArrayList<>();
 			byte[] entry = entries.get(d);
-			WasmCodeModel.Body body;
-			try {
-				body = WasmCodeModel.decode(entry, types);
-			}
-			catch (RuntimeException ex) {
+			WasmCodeModel.@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+			if (body == null) {
 				scanned[d] = own;
 				return;
 			}

@@ -106,12 +106,8 @@ public final class WasmLocalOrder {
 	}
 
 	private static byte[] reorderEntry(byte[] entry, TypeSection types, int params) {
-		Body body;
-		try {
-			body = WasmCodeModel.decode(entry, types);
-		}
-		catch (RuntimeException ex) {
-			// An opcode outside the model's subset: the body stays as it is.
+		@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+		if (body == null) {
 			return entry;
 		}
 		List<ValType> locals = body.locals();
