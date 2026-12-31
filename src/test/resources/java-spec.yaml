@@ -24690,7 +24690,7 @@ standalone:
                       Around.Rec.class, local.getClass(), anonymous.getClass(), Classes.class, int.class,
                       Around[].class, Thread.State.class)) {
                   System.out.println(type.getName() + " " + type.getEnclosingClass() + " " + type.getDeclaringClass()
-                          + " " + type.isMemberClass());
+                          + " " + type.isMemberClass() + type.isLocalClass());
               }
               for (Class<?> type : List.of(Around.class, Around.Inner.class, local.getClass(), int.class,
                       Around[].class)) {
@@ -25277,17 +25277,17 @@ standalone:
       true true true true false false true null @Classes.Uses({@Classes.Use(1), @Classes.Use(2)}) [@Classes.Use(1), @Classes.Use(2)] 0
       Defaulted=true Retention=true Shape=false Level=false Point=false Classes=false Object=false int=false int[]=false Defaulted[]=false
       value=v String; count=null; names=[] String[]; type=class java.lang.Object Class; letter=x Character; big=1099511627776 Long; policy=CLASS RetentionPolicy; true null null
-      Classes$Around class Classes class Classes true
-      Classes$Around$Inner class Classes$Around class Classes$Around true
-      Classes$Around$Face class Classes$Around class Classes$Around true
-      Classes$Around$Mode class Classes$Around class Classes$Around true
-      Classes$Around$Rec class Classes$Around class Classes$Around true
-      Classes$Around$1Local class Classes$Around null false
-      Classes$Around$1 class Classes$Around null false
-      Classes null null false
-      int null null false
-      [LClasses$Around; null null false
-      java.lang.Thread$State class java.lang.Thread class java.lang.Thread true
+      Classes$Around class Classes class Classes truefalse
+      Classes$Around$Inner class Classes$Around class Classes$Around truefalse
+      Classes$Around$Face class Classes$Around class Classes$Around truefalse
+      Classes$Around$Mode class Classes$Around class Classes$Around truefalse
+      Classes$Around$Rec class Classes$Around class Classes$Around truefalse
+      Classes$Around$1Local class Classes$Around null falsetrue
+      Classes$Around$1 class Classes$Around null falsefalse
+      Classes null null falsefalse
+      int null null falsefalse
+      [LClasses$Around; null null falsefalse
+      java.lang.Thread$State class java.lang.Thread class java.lang.Thread truefalse
       Around [class Classes$Around$Rec, class Classes$Around$Mode, interface Classes$Around$Face, class Classes$Around$Nested, class Classes$Around$Inner]null
       Inner []null
       Local []
@@ -31619,12 +31619,19 @@ standalone:
               System.out.println(module.isNamed() + " " + module.getName() + " "
                       + (module.getClassLoader() == Main.class.getClassLoader()) + " " + String.class.getModule() + " "
                       + (Notes.class.getModule() == ClassLoader.getSystemClassLoader().getUnnamedModule()) + " "
-                      + inModule.getLocale() + " " + inModule.getString("a"));
+                      + inModule.getLocale() + " " + inModule.getString("a") + " "
+                      + (module.addReads(String.class.getModule()) == module));
               try {
                   ResourceBundle.getBundle("tables.msgs", String.class.getModule());
               }
               catch (MissingResourceException ex) {
                   System.out.println(ex.getMessage());
+              }
+              try {
+                  String.class.getModule().addReads(module);
+              }
+              catch (IllegalCallerException ex) {
+                  System.out.println(ex.getMessage().equals(module + " != module java.base"));
               }
           }
 
@@ -32906,8 +32913,9 @@ standalone:
       [java.class, java.properties] [en_GB, en, ] en_US a.b_en_GB a/b_en.properties -2 true null
       IllegalArgumentException null
       en en a en_US traced en_US candidates en_GB, class [], properties [], class [en], properties [en], class [en_GB], properties [en_GB], fallback en_GB, candidates en_US, class [en], properties [en], class [en_US], properties [en_US], 
-      false null true module java.base true en_GB en_GB a
+      false null true module java.base true en_GB en_GB a true
       Can't find bundle for base name tables.msgs, locale en_US
+      true
       geo.Closed: closed [] 3 1099511627776 0.5 120 false LOW [LOW, HIGH] java.lang.Object [] none/- []
         null false false true true java.lang.IllegalAccessException
       geo.Marked: library [one] 3 1099511627776 0.5 120 false HIGH [LOW, HIGH] geo.Marked [] k/t []
@@ -52133,6 +52141,608 @@ standalone:
       00ff0a0d80c3281ae2820a0a41fe -1
       �x�
 
+  # Mockito's own sources, read from its sources jars, make mocks in a compiled run through
+  # the subset's maker of them: of an interface, a class with no constructor run, a final
+  # class, a record; what stubs answer, what checks of the calls say, a call the code under
+  # test makes named where it stands; copies of objects, mocks a constructor makes; and
+  # Mockito's extension of JUnit, whose strict stubs fail a test. The lines `image` holds are
+  # what no mock is made of here, each refused by name.
+  - name: mockito-s-mocks-do-in-a-compiled-run-what-they-do-under-a-jdk
+    file: p/MockTest.java
+    tests: [p.MockTest, p.StrictTest]
+    status: 1
+    dependencies:
+      - org.mockito:mockito-junit-jupiter:5.24.0
+    image:
+      static: "UnsupportedOperationException: a mock of the static methods of class p.MockTest$Clock is not supported by the experimental Java subset"
+      construction: "UnsupportedOperationException: a mock of the construction of class p.MockTest$Clock is not supported by the experimental Java subset"
+      enum: "UnsupportedOperationException: a mock of the enum p.MockTest$Color is not supported by the experimental Java subset yet"
+      sealed: "UnsupportedOperationException: a mock of the sealed interface p.MockTest$Mark is not supported by the experimental Java subset yet"
+      extra: "UnsupportedOperationException: a mock of interface p.Repo with the extra interfaces [interface p.MockTest$Inner] is not supported by the experimental Java subset"
+      local: "UnsupportedOperationException: a mock of the local class p.MockTest$1Local is not supported by the experimental Java subset yet"
+      computed: "UnsupportedOperationException: a mock of interface p.MockTest$Unseen, which no call of the program names where it is compiled, is not supported by the experimental Java subset"
+    library:
+      p/Prices.java: |
+        package p;
+
+        import java.io.IOException;
+        import java.util.ArrayList;
+        import java.util.List;
+
+        public class Prices {
+
+            static int made;
+
+            public static final String UNIT = "yen";
+
+            protected final List<String> log = new ArrayList<>();
+
+            private int factor = 2;
+
+            public Prices() {
+                made++;
+                note("made");
+            }
+
+            public Prices(int factor) {
+                this();
+                this.factor = factor;
+            }
+
+            void note(String line) {
+                this.log.add(line);
+            }
+
+            public int of(int price) {
+                return price * this.factor;
+            }
+
+            public final String told(int price) {
+                return of(price) + " " + UNIT;
+            }
+
+            public long read(String text) throws IOException {
+                if (text.isEmpty()) {
+                    throw new IOException("empty");
+                }
+                return Long.parseLong(text);
+            }
+
+            public char mark() {
+                return '*';
+            }
+
+            public boolean open() {
+                return true;
+            }
+
+            public int[] all() {
+                return new int[] { this.factor };
+            }
+
+        }
+      p/Repo.java: |
+        package p;
+
+        import java.util.List;
+        import java.util.Optional;
+
+        public interface Repo {
+
+            record Item(String id, int price) {
+            }
+
+            Optional<Item> find(String id);
+
+            Item save(Item item);
+
+            List<Item> all();
+
+            default int count() {
+                return all().size();
+            }
+
+        }
+      p/Shop.java: |
+        package p;
+
+        public class Shop {
+
+            private final Repo repo;
+
+            private final Prices prices;
+
+            public Shop(Repo repo, Prices prices) {
+                this.repo = repo;
+                this.prices = prices;
+            }
+
+            public int raise(String id) {
+                Repo.Item item = this.repo.find(id)
+                    .orElseThrow(() -> new IllegalArgumentException("no " + id));
+                return this.repo.save(new Repo.Item(id, this.prices.of(item.price()))).price();
+            }
+
+            public boolean has(String id) {
+                return this.repo.find(id) != null && this.repo.find(id).isPresent();
+            }
+
+        }
+    source: |
+      package p;
+
+      import static org.junit.jupiter.api.Assertions.assertEquals;
+      import static org.junit.jupiter.api.Assertions.assertNotEquals;
+      import static org.junit.jupiter.api.Assertions.assertSame;
+      import static org.junit.jupiter.api.Assertions.assertThrows;
+      import static org.junit.jupiter.api.Assertions.assertTrue;
+      import static org.mockito.AdditionalMatchers.aryEq;
+      import static org.mockito.ArgumentMatchers.any;
+      import static org.mockito.ArgumentMatchers.anyInt;
+      import static org.mockito.ArgumentMatchers.anyString;
+      import static org.mockito.ArgumentMatchers.argThat;
+      import static org.mockito.ArgumentMatchers.eq;
+      import static org.mockito.ArgumentMatchers.intThat;
+      import static org.mockito.ArgumentMatchers.isA;
+      import static org.mockito.ArgumentMatchers.isNull;
+      import static org.mockito.ArgumentMatchers.startsWith;
+      import static org.mockito.BDDMockito.given;
+      import static org.mockito.BDDMockito.then;
+      import static org.mockito.Mockito.CALLS_REAL_METHODS;
+      import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+      import static org.mockito.Mockito.doAnswer;
+      import static org.mockito.Mockito.doReturn;
+      import static org.mockito.Mockito.doThrow;
+      import static org.mockito.Mockito.inOrder;
+      import static org.mockito.Mockito.lenient;
+      import static org.mockito.Mockito.mock;
+      import static org.mockito.Mockito.mockConstruction;
+      import static org.mockito.Mockito.mockStatic;
+      import static org.mockito.Mockito.mockingDetails;
+      import static org.mockito.Mockito.never;
+      import static org.mockito.Mockito.reset;
+      import static org.mockito.Mockito.spy;
+      import static org.mockito.Mockito.times;
+      import static org.mockito.Mockito.verify;
+      import static org.mockito.Mockito.verifyNoInteractions;
+      import static org.mockito.Mockito.verifyNoMoreInteractions;
+      import static org.mockito.Mockito.when;
+      import static org.mockito.Mockito.withSettings;
+
+      import java.io.IOException;
+      import java.util.ArrayList;
+      import java.util.List;
+      import java.util.Map;
+      import java.util.Optional;
+      import java.util.function.Supplier;
+
+      import org.junit.jupiter.api.MethodOrderer;
+      import org.junit.jupiter.api.Test;
+      import org.junit.jupiter.api.TestMethodOrder;
+      import org.junit.jupiter.api.extension.ExtendWith;
+      import org.junit.jupiter.api.function.Executable;
+      import org.mockito.ArgumentCaptor;
+      import org.mockito.Captor;
+      import org.mockito.InOrder;
+      import org.mockito.InjectMocks;
+      import org.mockito.Mock;
+      import org.mockito.Spy;
+      import org.mockito.junit.jupiter.MockitoExtension;
+
+      // What Mockito's mocks do in a run of tests, and what its checks say of the calls the
+      // code under test made of them.
+      @TestMethodOrder(MethodOrderer.MethodName.class)
+      class MockTest {
+
+          static final class Clock {
+
+              long now() {
+                  return 1;
+              }
+
+              static long zone() {
+                  return 9;
+              }
+
+          }
+
+          record Point(int x, int y) {
+
+              int sum() {
+                  return this.x + this.y;
+              }
+
+          }
+
+          abstract static class Shape {
+
+              abstract double area();
+
+              String show() {
+                  return "area " + area();
+              }
+
+          }
+
+          enum Color {
+              RED
+          }
+
+          sealed interface Mark permits Dot {
+          }
+
+          record Dot() implements Mark {
+          }
+
+          interface Unseen {
+          }
+
+          interface Calls {
+
+              String object(Object value);
+
+              String many(String first, Object... rest);
+
+              String array(int[] values);
+
+              Inner inner();
+
+          }
+
+          interface Inner {
+
+              Supplier<Point> points();
+
+          }
+
+          static class Inherited extends Prices {
+
+              private final String name = "inherited".toUpperCase();
+
+              @Override
+              public int of(int price) {
+                  return super.of(price) + this.name.length();
+              }
+
+          }
+
+          // What a mock is made of, or why none is.
+          static void made(String what, Executable mock) {
+              String said = "made";
+              try {
+                  mock.execute();
+              }
+              catch (Throwable thrown) {
+                  said = thrown.getClass().getSimpleName() + ": "
+                          + String.valueOf(thrown.getMessage()).lines().findFirst().orElse("");
+              }
+              System.out.println(what + ": " + said);
+          }
+
+          static <T> T mocked(Class<T> type) {
+              return mock(type);
+          }
+
+          static String thrown(Executable code) {
+              Throwable thrown = assertThrows(Throwable.class, code);
+              return thrown.getClass().getSimpleName() + ": " + thrown.getMessage();
+          }
+
+          @Test
+          void aClass() throws IOException {
+              int before = Prices.made;
+              Prices prices = mock(Prices.class);
+              assertEquals(before, Prices.made);
+              System.out.println(prices.of(3) + " " + prices.told(3) + " " + prices.read("") + " " + (int) prices.mark() + " "
+                      + prices.open() + " " + prices.all() + " " + prices.log + " " + Prices.UNIT);
+              when(prices.of(3)).thenReturn(4, 5).thenThrow(new IllegalStateException("closed"));
+              System.out.println(prices.of(3) + " " + prices.of(3) + " " + thrown(() -> prices.of(3)) + " " + prices.of(4));
+              when(prices.told(1)).thenReturn("one");
+              when(prices.mark()).thenReturn('#');
+              when(prices.all()).thenReturn(new int[] { 7 });
+              when(prices.read(anyString())).thenThrow(new IOException("read"));
+              System.out.println(prices.told(1) + prices.mark() + prices.all()[0] + " " + thrown(() -> prices.read("1")));
+              when(prices.told(2)).thenCallRealMethod();
+              when(prices.of(2)).thenReturn(20);
+              System.out.println(prices.told(2));
+              doThrow(new IllegalArgumentException("no")).when(prices).note("x");
+              System.out.println(thrown(() -> prices.note("x")));
+              Prices real = mock(Prices.class, CALLS_REAL_METHODS);
+              System.out.println(real.of(3) + " " + real.told(3) + " " + real.open());
+              assertNotEquals(prices, real);
+              assertEquals(System.identityHashCode(prices), prices.hashCode());
+              assertTrue(prices.toString().startsWith("Mock for Prices, hashCode: "));
+              reset(prices);
+              verifyNoInteractions(prices);
+              assertTrue(mockingDetails(prices).isMock());
+          }
+
+          @Test
+          void aClassNothingIsUnder() {
+              Clock clock = mock(Clock.class);
+              when(clock.now()).thenReturn(5L);
+              Point point = mock(Point.class);
+              when(point.x()).thenReturn(4);
+              when(point.sum()).thenCallRealMethod();
+              Shape shape = mock(Shape.class);
+              when(shape.area()).thenReturn(2.0);
+              when(shape.show()).thenCallRealMethod();
+              System.out.println(clock.now() + " " + point.x() + " " + point.sum() + " " + shape.show());
+              when(shape.area()).thenCallRealMethod();
+          }
+
+          @Test
+          void anInterface() {
+              Repo repo = mock();
+              System.out.println(repo.find("a") + " " + repo.all() + " " + repo.save(null) + " " + repo.count());
+              given(repo.find("a")).willReturn(Optional.of(new Repo.Item("a", 10)));
+              given(repo.save(any())).willAnswer(call -> call.getArgument(0));
+              given(repo.count()).willCallRealMethod();
+              given(repo.all()).willReturn(List.of(new Repo.Item("b", 1)));
+              System.out.println(new Shop(repo, new Prices()).raise("a") + " " + repo.count());
+              then(repo).should().save(new Repo.Item("a", 20));
+              then(repo).should(times(2)).all();
+              InOrder order = inOrder(repo);
+              order.verify(repo).find("a");
+              order.verify(repo).save(isA(Repo.Item.class));
+              verify(repo, never()).find("b");
+              Supplier<Point> supplier = mock("points");
+              when(supplier.get()).thenReturn(new Point(1, 2));
+              System.out.println(supplier + " " + supplier.get().sum());
+          }
+
+          @Test
+          void byItsArguments() {
+              Calls calls = mock(Calls.class);
+              when(calls.object(any())).thenReturn("any");
+              when(calls.object(isNull())).thenReturn("null");
+              when(calls.object(argThat((Object value) -> value instanceof Integer i && i > 3))).thenReturn("large");
+              when(calls.object(startsWith("a"))).thenReturn("a..");
+              when(calls.many("a", 1, 2)).thenReturn("two");
+              when(calls.many(eq("b"), any(Object[].class))).thenReturn("all");
+              when(calls.array(aryEq(new int[] { 1, 2 }))).thenReturn("array");
+              System.out.println(calls.object(1) + " " + calls.object(null) + " " + calls.object(4) + " " + calls.object("ab")
+                      + " " + calls.many("a", 1, 2) + " " + calls.many("a") + " " + calls.many("b", 1, 2, 3) + " "
+                      + calls.array(new int[] { 1, 2 }) + " " + calls.array(new int[0]));
+              ArgumentCaptor<Object> values = ArgumentCaptor.captor();
+              verify(calls, times(4)).object(values.capture());
+              System.out.println(values.getAllValues());
+              Calls deep = mock(Calls.class, RETURNS_DEEP_STUBS);
+              when(deep.inner().points().get().sum()).thenReturn(12);
+              System.out.println(deep.inner().points().get().sum() + " " + deep.object(1));
+              System.out.println(thrown(() -> verify(calls).many(eq("a"), 1)).lines().limit(3).toList());
+          }
+
+          @Test
+          void copies() {
+              Prices prices = spy(new Prices(3));
+              assertTrue(mockingDetails(prices).isSpy());
+              System.out.println(prices.of(3) + " " + prices.told(4) + " " + prices.log);
+              doReturn(100).when(prices).of(anyInt());
+              System.out.println(prices.told(4));
+              verify(prices, times(2)).told(4);
+              Prices under = spy((Prices) new Inherited());
+              System.out.println(under.of(1) + " " + (under instanceof Inherited) + " " + under.log);
+              Prices made = mock(Prices.class, withSettings().useConstructor(5).defaultAnswer(CALLS_REAL_METHODS));
+              System.out.println(made.of(1) + " " + spy(Prices.class).of(1) + " " + made.log);
+              List<String> list = spy(new ArrayList<>(List.of("a")));
+              list.add("b");
+              when(list.size()).thenReturn(9);
+              System.out.println(list.get(1) + list.size());
+              verify(list).add("b");
+              List<Integer> seen = new ArrayList<>();
+              Map<String, Integer> map = mock();
+              doAnswer(call -> seen.add(call.getArgument(1))).when(map).put(any(), intThat(i -> i > 1));
+              map.put("k", 1);
+              map.put("k", 2);
+              System.out.println(seen);
+          }
+
+          @Test
+          void made() {
+              made("static", () -> mockStatic(Clock.class).close());
+              made("construction", () -> mockConstruction(Clock.class).close());
+              made("enum", () -> mock(Color.class));
+              made("sealed", () -> mock(Mark.class));
+              made("extra", () -> mock(Repo.class, withSettings().extraInterfaces(Inner.class)));
+              made("local", () -> {
+                  interface Local {
+                  }
+                  mock(Local.class);
+              });
+              made("passed", () -> mocked(Dot.class));
+              Class<?> type = List.of(Unseen.class).get(0);
+              made("computed", () -> mock(type));
+          }
+
+          @Test
+          void verifyFails() {
+              Repo repo = mock(Repo.class);
+              new Shop(repo, new Prices()).has("a");
+              verify(repo).find("b");
+          }
+
+          @Test
+          void verifyFailsForMore() {
+              Repo repo = mock(Repo.class);
+              new Shop(repo, new Prices()).has("a");
+              verifyNoMoreInteractions(repo);
+          }
+
+          @Test
+          void verifyFailsForNone() {
+              Repo repo = mock(Repo.class);
+              verify(repo).all();
+          }
+
+      }
+
+      // Mockito's extension of JUnit: what it makes of the fields, and its checks of the stubs
+      // no code uses and of the calls no stub is of.
+      @ExtendWith(MockitoExtension.class)
+      @TestMethodOrder(MethodOrderer.MethodName.class)
+      class StrictTest {
+
+          @Mock
+          Repo repo;
+
+          @Spy
+          Prices prices = new Prices(3);
+
+          @InjectMocks
+          Shop shop;
+
+          @Captor
+          ArgumentCaptor<Repo.Item> saved;
+
+          @Test
+          void aLenientStub() {
+              lenient().when(this.repo.count()).thenReturn(1);
+          }
+
+          @Test
+          void injected() {
+              when(this.repo.find("a")).thenReturn(Optional.of(new Repo.Item("a", 10)));
+              when(this.repo.save(any())).thenAnswer(call -> call.getArgument(0));
+              System.out.println(this.shop.raise("a"));
+              verify(this.repo).save(this.saved.capture());
+              System.out.println(this.saved.getValue() + " " + this.repo);
+              verify(this.prices).of(10);
+          }
+
+          @Test
+          void parameters(@Mock Supplier<String> given) {
+              when(given.get()).thenReturn("given");
+              System.out.println(given.get());
+          }
+
+          @Test
+          void xAnotherArgument() {
+              when(this.repo.find("a")).thenReturn(Optional.of(new Repo.Item("a", 10)));
+              this.shop.raise("b");
+          }
+
+          @Test
+          void yUnusedStub() {
+              when(this.repo.find("a")).thenReturn(Optional.of(new Repo.Item("a", 10)));
+          }
+
+          @Test
+          void zWhatNoMockIsOf() {
+              assertSame(Prices.class, mockingDetails(this.prices).getMockCreationSettings().getTypeToMock());
+              System.out.println(thrown(() -> mock(String.class)).lines().toList());
+          }
+
+          static String thrown(Executable code) {
+              return MockTest.thrown(code);
+          }
+
+      }
+    stdout: |
+      Running p.MockTest
+      0 null 0 0 false null null yen
+      4 5 IllegalStateException: closed 0
+      one#7 IOException: read
+      20 yen
+      IllegalArgumentException: no
+      0 0 yen true
+      5 4 0 area 2.0
+      Optional.empty [] null 0
+      20 1
+      points 3
+      any null large a.. two null all array null
+      [1, null, 4, ab]
+      12 null
+      [InvalidUseOfMatchersException: , Invalid use of argument matchers!, 2 matchers expected, 1 recorded:]
+      9 12 yen [made]
+      100 yen
+      11 true [made]
+      5 2 [made]
+      b9
+      [2]
+      static: made
+      construction: made
+      enum: made
+      sealed: MockitoException: 
+      extra: made
+      local: made
+      passed: made
+      computed: made
+      Tests run: 9, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
+      p.MockTest.aClassNothingIsUnder <<< ERROR!
+      org.mockito.exceptions.base.MockitoException: 
+      Cannot call abstract real method on java object!
+      Calling real methods is only possible when mocking non abstract method.
+        //correct example:
+        when(mockOfConcreteClass.nonAbstractMethod()).thenCallRealMethod();
+      	at p.MockTest.aClassNothingIsUnder(MockTest.java:200)
+      p.MockTest.verifyFails <<< FAILURE!
+
+      Argument(s) are different! Wanted:
+      repo.find("b");
+      -> at p.MockTest.verifyFails(MockTest.java:291)
+      Actual invocations have different arguments:
+      repo.find("a");
+      -> at p.Shop.has(Shop.java:21)
+      repo.find("a");
+      -> at p.Shop.has(Shop.java:21)
+
+      	at p.MockTest.verifyFails(MockTest.java:291)
+      p.MockTest.verifyFailsForMore <<< FAILURE!
+
+      No interactions wanted here:
+      -> at p.MockTest.verifyFailsForMore(MockTest.java:298)
+      But found this interaction on mock 'repo':
+      -> at p.Shop.has(Shop.java:21)
+      ***
+      For your reference, here is the list of all invocations ([?] - means unverified).
+      1. [?]-> at p.Shop.has(Shop.java:21)
+      2. [?]-> at p.Shop.has(Shop.java:21)
+
+      	at p.MockTest.verifyFailsForMore(MockTest.java:298)
+      p.MockTest.verifyFailsForNone <<< FAILURE!
+
+      Wanted but not invoked:
+      repo.all();
+      -> at p.MockTest.verifyFailsForNone(MockTest.java:304)
+      Actually, there were zero interactions with this mock.
+
+      	at p.MockTest.verifyFailsForNone(MockTest.java:304)
+      Running p.StrictTest
+      30
+      Item[id=a, price=30] repo
+      given
+      [MockitoException: , Cannot mock/spy class java.lang.String, Mockito cannot mock/spy because :,  - Cannot mock primitive wrapper types, String, Class, or WeakReference]
+      Tests run: 6, Failures: 0, Errors: 2, Skipped: 0 <<< FAILURE! -- in p.StrictTest
+      p.StrictTest.xAnotherArgument <<< ERROR!
+      org.mockito.exceptions.misusing.PotentialStubbingProblem: 
+      Strict stubbing argument mismatch. Please check:
+       - this invocation of 'find' method:
+          repo.find("b");
+          -> at p.Shop.raise(Shop.java:15)
+       - has following stubbing(s) with different arguments:
+          1. repo.find("a"); stubbed with: [Returns: Optional[Item[id=a, price=10]]]
+            -> at p.StrictTest.xAnotherArgument(MockTest.java:350)
+      Typically, stubbing argument mismatch indicates user mistake when writing tests.
+      Mockito fails early so that you can debug potential problem easily.
+      However, there are legit scenarios when this exception generates false negative signal:
+        - stubbing the same method multiple times using 'given().will()' or 'when().then()' API
+          Please use 'will().given()' or 'doReturn().when()' API for stubbing.
+        - stubbed method is intentionally invoked with different arguments by code under test
+          Please use default or 'silent' JUnit Rule (equivalent of Strictness.LENIENT).
+      For more information see javadoc for PotentialStubbingProblem class.
+      	at p.StrictTest.xAnotherArgument(MockTest.java:351)
+      p.StrictTest.yUnusedStub <<< ERROR!
+      org.mockito.exceptions.misusing.UnnecessaryStubbingException: 
+      Unnecessary stubbings detected.
+      Clean & maintainable test code requires zero unnecessary code.
+      Following stubbings are unnecessary (click to navigate to relevant line of code):
+        1. -> at p.StrictTest.yUnusedStub(MockTest.java:356)
+      Please remove unnecessary stubbings or use 'lenient' strictness. More info: javadoc for UnnecessaryStubbingException class.
+
+      Results:
+
+      Tests run: 15, Failures: 3, Errors: 3, Skipped: 0
 refused:
   scaffold: |
     class Refused {

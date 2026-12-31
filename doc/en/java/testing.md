@@ -260,6 +260,88 @@ checked right after the test, before every `AfterTestExecutionCallback`; an
 store closes take one line each; where a resource kept for the whole run (in the root
 context's store) cannot be closed, the run ends with that exception.
 
+## Mockito
+
+Mockito is a dependency of the program as JUnit Jupiter is, compiled from its sources: with
+`--java-source-dep org.mockito:mockito-junit-jupiter:VERSION` (`mockito-core` is enough for a
+file without `MockitoExtension`) stubbing, verification, argument matchers, captors, strict
+stubs and every message are those of that version.
+
+```console
+$ cat src/test/java/shop/CheckoutTest.java
+package shop;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class CheckoutTest {
+
+    @Mock
+    Prices prices;
+
+    @InjectMocks
+    Checkout checkout;
+
+    @Test
+    void theTotalIsMadeOfThePrices() {
+        given(this.prices.of("tea")).willReturn(450);
+        assertThat(this.checkout.total("tea", 2)).isEqualTo(900);
+        verify(this.prices).of("cup");
+    }
+
+}
+$ rontolisp test --java-source-path src/main/java \
+    --java-source-dep org.junit.jupiter:junit-jupiter-params:6.0.3 \
+    --java-source-dep org.mockito:mockito-junit-jupiter:5.24.0 src/test/java/shop/CheckoutTest.java
+Running shop.CheckoutTest
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CheckoutTest
+shop.CheckoutTest.theTotalIsMadeOfThePrices <<< FAILURE!
+
+Wanted but not invoked:
+prices.of("cup");
+-> at shop.CheckoutTest.theTotalIsMadeOfThePrices(CheckoutTest.java:26)
+
+However, there was exactly 1 interaction with this mock:
+prices.of("tea");
+-> at shop.Checkout.total(Checkout.java:12)
+
+
+	at shop.CheckoutTest.theTotalIsMadeOfThePrices(CheckoutTest.java:26)
+
+Results:
+
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+```
+
+On a JDK Mockito makes the class of a mock while the tests run, which a compiled program
+cannot. The class of each mock is written when the tests are compiled instead, for every type
+a mock is asked of there: that of a field or a parameter under `@Mock`, `@Spy`,
+`@MockitoBean` or `@MockitoSpyBean`, one such an annotation names (`types = Repo.class`), the
+one `mock(Repo.class)` or `spy(Repo.class)` names, in a method that hands its own
+`Class<T>` parameter on too, the one `mock()` is assigned to, and the class of each object
+given to `spy`. Nothing has to be written for it.
+
+| | |
+| --- | --- |
+| Mocked | An interface, an abstract or a concrete class, one of the JDK's too, a `final` class or method, a record |
+| Refused where the test runs, by an `UnsupportedOperationException` naming it | The static methods of a class (`mockStatic`), the construction of its objects (`mockConstruction`), a mock with `extraInterfaces`, of an enum, of a local or an anonymous class, or of a type only the running test knows; a sealed interface or abstract class, which Mockito refuses on a JDK too |
+
+Where it differs from a JDK:
+
+- `mock.getClass()` is the class written for the mock (`Repo$MockitoMock$0`), also of a mock of
+  a concrete class, whose class is the mocked one under Mockito's default there.
+- Where `verify` fails on a mock of a class, the line `-> at` below `Wanted but not invoked:`
+  or `Never wanted here:` is that of the `verify`, as of a mock of an interface. A JDK writes
+  the first line of the mocked class's own method there.
+
 ## Spring Boot tests
 
 A Spring Boot application's tests run as they are written, Spring's TestContext framework
@@ -274,7 +356,7 @@ compiled from its sources jars with the application's:
 | `@JsonTest`, `@RestClientTest` | `JacksonTester`; a `MockRestServiceServer` in the place of the server a client asks |
 | `@SpringJUnitConfig` | A context of Spring's alone |
 | `@TestBean` | A bean of the context replaced by one the test makes |
-| `@MockitoBean`, `@Mock`, Mockito | Refused by name: Mockito makes the class of a mock while the tests run, which a compiled program cannot. A class the test declares, put in the context by `@TestBean`, takes its place |
+| `@MockitoBean`, `@MockitoSpyBean` | A bean of the context replaced by a mock, or by a spy of it ([Mockito](#mockito)) |
 
 `@Nested` classes, `@Autowired` constructors, `@LocalServerPort`, `@TestConfiguration`, `@Import`,
 `@ActiveProfiles`, `@TestPropertySource`, `@DynamicPropertySource`, `@DirtiesContext`,
@@ -445,9 +527,9 @@ Where it differs from AssertJ:
 
 ## What is not there
 
-An annotation of JUnit's that a run does not run, an element of one that it does not read,
-a class or a check of AssertJ that the subset lacks where the source path has no AssertJ, and
-Mockito are refused by name when the file is compiled, never skipped:
+An annotation of JUnit's that a run does not run, an element of one that it does not read
+and a class or a check of AssertJ that the subset lacks where the source path has no AssertJ
+are refused by name when the file is compiled, never skipped:
 
 ```console
 $ rontolisp test --java-source-dep org.junit.jupiter:junit-jupiter-api:6.0.3 \

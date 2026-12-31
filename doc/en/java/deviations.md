@@ -227,8 +227,9 @@ the test's own where the exception was made. A `StackWalker` walks one frame, th
 the program was launched by, on the thread running it and once it is called: the name of
 the class declaring it, the method's name and, to a walker made with
 `RETAIN_CLASS_REFERENCE`, that class; it names no file, line or bytecode index. Any other
-thread, a run of tests and a program no `main` launches walk no frame. A library finds
-the class a program started at so (Spring Boot's `SpringApplication`).
+thread, a run of tests and a program no `main` launches walk no frame; a run with
+[mocks](testing.md#mockito) walks the code that called the walker and the test's own frame.
+A library finds the class a program started at so (Spring Boot's `SpringApplication`).
 
 ```java
 public class Uncaught {

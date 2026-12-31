@@ -342,7 +342,7 @@ final class JavaTests {
 	 * does not run, each where it is written: an annotation of a package of JUnit's that
 	 * it has not, an element of one it has that it does not read, an extension written on
 	 * what is no class, method or annotation type, and a library's annotation that asks
-	 * for a mock of Mockito's.
+	 * for a mock where Mockito is not on the source path.
 	 */
 	private void check(Unit unit) {
 		if (!this.checked.add(unit)) {
@@ -354,8 +354,9 @@ final class JavaTests {
 		onMethods(unit.tree().classes(), unit.tree().declarationAnnotations(), onMethods);
 		for (Annotation written : unit.tree().annotations()) {
 			JavaClass type = type(written, null, unit);
-			if (type != null && this.classes.mocks(type)) {
-				throw this.classes.mocking(unit, written.pos(), type);
+			String mockito = this.classes.dependencyMissing(JavaMocks.FACTORY, unit);
+			if (type != null && mockito != null && this.classes.mocks.asks(type)) {
+				throw JavaClasses.error(unit.source(), written.pos(), mockito);
 			}
 			if (type == null || !type.name.startsWith(JUNIT)) {
 				continue;

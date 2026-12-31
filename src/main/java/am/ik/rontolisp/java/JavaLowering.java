@@ -1071,6 +1071,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			first = false;
 			classes.annotationsBase = base;
 			classes.trees = trees;
+			classes.mocks.entry = source;
 			classes.wit.boundary = boundary;
 			classes.session = session != null;
 			// a later buffer may ask the class of an array an earlier one widened, and
@@ -1395,6 +1396,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** Whether the program binds or reads {@link #TEST_CHECKS}: it is defined then. */
 	private boolean testChecked;
 
+	/**
+	 * The mark of a call of a mocked type's method ({@link JavaMocks#mocked}) that is
+	 * made outside the run's own files, while it runs, 0 for none: a walk of the stack
+	 * finds there the code calling the mock, as a JDK's does, where the run's own mark
+	 * names the test. Every other throwable keeps naming the test.
+	 */
+	static final LispSymbol MOCK_MARK = JavaForms.runtime("mock-at");
+
+	/** Whether the program sets {@link #MOCK_MARK}: it is defined then. */
+	private boolean mockMarked;
+
 	/** The lines a mark has room for, below its frame. */
 	private static final int MARK_LINES = 1 << 16;
 
@@ -1428,8 +1440,16 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * method ({@link #methodName}) --, or 0 where it marks none.
 	 */
 	private int frameMark() {
+		return marking() ? frameIndex() : 0;
+	}
+
+	/**
+	 * The index of the frame of the code now being lowered among those marks name, or 0
+	 * where it has none.
+	 */
+	private int frameIndex() {
 		String file = this.unit.source().file();
-		if (!marking() || file == null || this.methodName == null) {
+		if (file == null || this.methodName == null) {
 			return 0;
 		}
 		String frame = this.currentClass.binaryName + "." + this.methodName + "("
@@ -1622,6 +1642,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.variables.add(0, list(cl("defvar"), TEST_MARK, integer(0)));
 			if (this.testChecked) {
 				this.variables.add(1, list(cl("defvar"), TEST_CHECKS, NIL));
+			}
+			if (this.mockMarked) {
+				this.variables.add(1, list(cl("defvar"), MOCK_MARK, integer(0)));
 			}
 			LispSymbol index = new LispSymbol("index");
 			this.functions
@@ -4214,7 +4237,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				break;
 			}
 		}
-		if (constructor.passesTo == null && givesSuperOuter(owner)
+		if (constructor.passesTo == null && givesSuperOuter(owner) && !this.classes.mocks.allocates(constructor)
 				&& (explicit == null || (explicit.onSuper() && explicit.outer() == null))) {
 			// the instance around an inner superclass the instance around this one does
 			// not hold is given by outer.super(..)
@@ -4247,7 +4270,7 @@ final class JavaLowering implements JavaEmitter.Context {
 									prepend(THIS, List.copyOf(parameters))));
 						}
 					}
-					else if (owner.superclass != null) {
+					else if (owner.superclass != null && !this.classes.mocks.allocates(constructor)) {
 						List<Expression> arguments = new ArrayList<>();
 						if (owner.isEnum) {
 							for (String name : ENUM_PARAMETERS) {
@@ -8080,6 +8103,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		return TEST_CHECKS;
 	}
 
+	@Override
+	public LispVal mockMark() {
+		if (this.suite == null || this.classes.mocks.asked.isEmpty()) {
+			return integer(0);
+		}
+		this.mockMarked = true;
+		return MOCK_MARK;
+	}
+
 	/**
 	 * What a walk of the stack reads: the record of the thread the program's {@code main}
 	 * runs on and the class object of the class declaring it, set where {@code main} is
@@ -9245,7 +9277,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * for a field that holds {@code null}.
 	 */
 	private @Nullable Object instanceConstant(Field field) {
-		if (this.classes.session || this.classes.reflectsFieldWrites || this.classes.reflectiveConstructions) {
+		if (this.classes.session || this.classes.reflectsFieldWrites || this.classes.reflectiveConstructions
+				|| this.classes.mocks.unset(field.owner)) {
 			return null;
 		}
 		if (field.isStatic || !field.isFinal || field.declaration == null || field.accessor != null
@@ -15366,6 +15399,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		reached.addAll(this.classes.nativeReflection);
+		if (reached.contains("mock0")) {
+			this.classes.mocks.gather(this::isMade);
+		}
 		if (reached.stream().anyMatch(REFLECTED::contains)) {
 			declare(reached.contains("forName"));
 		}
@@ -15548,6 +15584,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			if (reached.contains("sealed0")) {
 				generated.add(classSealedFunction(making));
+			}
+			if (reached.contains("mock0")) {
+				generated.add(classMockFunction(making));
+			}
+			if (reached.contains("mockFields0")) {
+				generated.add(mockFieldsFunction(making));
 			}
 			if (this.classes.reflectionReport()) {
 				generated.add(classUnregisteredFunction(made));
@@ -17681,7 +17723,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private void declare(boolean found) {
 		Set<String> types = reachedTypes();
 		Map<String, JavaReachabilityMetadata.Declared> entries = new LinkedHashMap<>();
-		for (JavaReachabilityMetadata.Entry entry : this.classes.metadata()) {
+		List<JavaReachabilityMetadata.Entry> metadata = new ArrayList<>(this.classes.metadata());
+		metadata.addAll(this.classes.mocks.metadata());
+		for (JavaReachabilityMetadata.Entry entry : metadata) {
 			String condition = entry.condition();
 			if (condition == null || types.contains(condition)) {
 				entries.computeIfAbsent(entry.type(), name -> new JavaReachabilityMetadata.Declared()).add(entry);
@@ -17703,6 +17747,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				declared.computeIfAbsent(named.declaration().binaryName,
 						key -> new JavaReachabilityMetadata.Declared()).flags |= JavaReachabilityMetadata.DECLARED_METHODS;
 			}
+		}
+		// a matcher of Mockito's tells the type it takes by its method of that name
+		for (JavaClass matcher : this.classes.mocks.matchers()) {
+			declared.computeIfAbsent(matcher.binaryName, key -> new JavaReachabilityMetadata.Declared());
 		}
 		// the classes and interfaces of a library above one declared answer their members
 		// too, none of which runs past the constructor of no parameter, as a JDK's do:
@@ -17733,6 +17781,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.reflectedMoves++;
 			this.classes.grown();
 		}
+		// a library tells by finding the class of Mockito's whether there are mocks
+		JavaClass factory = found && !this.classes.mocks.asked.isEmpty() ? this.classes.metadataClass(JavaMocks.FACTORY)
+				: null;
+		if (factory != null && factory.absent == null && this.classes.findable.add(factory)) {
+			this.classes.grown();
+		}
 		for (Map.Entry<String, JavaReachabilityMetadata.Declared> entry : entries.entrySet()) {
 			JavaClass type = found || this.classes.isPlatform(entry.getKey())
 					? this.classes.metadataClass(entry.getKey()) : null;
@@ -17744,6 +17798,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			JavaJdkMembers.Type row = jdkRow(type);
 			if (row != null) {
+				if (type.binaryName.equals(JavaMocks.MODULE) && this.classes.mocks.any()
+						&& types.contains(JavaMocks.FACTORY)) {
+					// Mockito names it by the type of a member reflection found alone
+					classValue(raw(type));
+				}
 				jdkMetadataMembers(row, entry.getValue());
 			}
 		}
@@ -18692,6 +18751,15 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 56:
 				// no object is a proxy in a program that has no proxy class
 				return proxied() ? library(PROXY, "handlerOf", List.of(call.argument(0))) : NIL;
+			case 59:
+				asks("mock0");
+				return list(CLASS_MOCK, call.argument(0), NIL);
+			case 60:
+				asks("mock0");
+				return list(CLASS_MOCK, call.argument(0), T);
+			case 61:
+				asks("mockFields0");
+				return list(MOCK_FIELDS, call.argument(0), call.argument(1), call.argument(2));
 			case 3:
 				break;
 			default:
@@ -20761,6 +20829,218 @@ final class JavaLowering implements JavaEmitter.Context {
 		return classSetFunction(CLASS_SEALED, making, declaration -> declaration.isSealed);
 	}
 
+	private static final LispSymbol CLASS_MOCK = new LispSymbol("%class-mock");
+
+	private static final LispSymbol MOCK_FIELDS = new LispSymbol("%mock-fields");
+
+	/**
+	 * The function Mockito's maker of mocks asks, of the class object of a type: an
+	 * instance of the class of its mocks ({@link JavaMocks}), written here the first
+	 * time, for each type the program asks a mock of that has a class object, made with
+	 * no constructor run; {@code NIL} for any other. Asked with another argument, the
+	 * class object of the class of its mocks, whose constructors reflection runs.
+	 */
+	private LispVal classMockFunction(Making making) {
+		LispSymbol constructed = new LispSymbol("%c");
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (JavaClass type : List.copyOf(this.classes.mocks.asked)) {
+			LispVal object = making.made().get(raw(type));
+			if (object == null) {
+				continue;
+			}
+			JavaMocks.Made made = this.classes.mocks.of(type, this.types, this::reflectedBy);
+			if (made == null) {
+				continue;
+			}
+			LispVal answer;
+			if (made.declaration() == null) {
+				String refusal = "java.lang.UnsupportedOperationException";
+				answer = raise(form(creator(refusal), creatorArguments(refusal,
+						string(made.unsupported() + " is not supported by the experimental Java subset yet"))));
+			}
+			else {
+				Method allocating = constructors(made.declaration()).get(0);
+				reach(allocating);
+				makes(allocating.owner);
+				answer = list(JavaNames.creator(allocating), NIL);
+				if (this.classes.mocks.constructed.contains(type)) {
+					answer = call("if", constructed, classObject(raw(made.declaration()), making), answer);
+				}
+			}
+			arms.add(list(call("eq", RECEIVER, object), answer));
+		}
+		arms.add(list(T, NIL));
+		return list(cl("defun"), CLASS_MOCK, list(RECEIVER, constructed), list(arms));
+	}
+
+	/**
+	 * The function giving a mock the fields of the object it is a copy of, by the class
+	 * object of the object's class: every field of the class and of those above it, the
+	 * instance around an object of an inner class and the locals one of a local class
+	 * reads among them.
+	 */
+	private LispVal mockFieldsFunction(Making making) {
+		LispSymbol from = new LispSymbol("%f");
+		LispSymbol to = new LispSymbol("%m");
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (JavaClass type : List.copyOf(this.classes.mocks.spied)) {
+			LispVal object = making.made().get(raw(type));
+			if (object == null) {
+				continue;
+			}
+			List<LispVal> arm = new ArrayList<>(List.of(call("eq", RECEIVER, object)));
+			for (JavaClass each = type; each != null; each = each.superclass) {
+				List<String> slots = new ArrayList<>();
+				if (each.hasOuterInstance()) {
+					slots.add(outerSlot(each));
+				}
+				for (JavaClass.Capture capture : each.captures.values()) {
+					slots.add(capture.slot());
+				}
+				for (Field field : each.fields) {
+					if (!field.isStatic) {
+						slots.add(field.slot());
+					}
+				}
+				for (String slot : slots) {
+					arm.add(call("setf", list(slotAccessor(each, slot), to), list(slotAccessor(each, slot), from)));
+				}
+			}
+			arm.add(NIL);
+			arms.add(list(arm));
+		}
+		arms.add(list(T, NIL));
+		return list(cl("defun"), MOCK_FIELDS, list(RECEIVER, from, to), list(arms));
+	}
+
+	/**
+	 * A call of one of Mockito's methods that make a mock, whose type is what the program
+	 * asks a mock of: the class a {@code Class} is of by its type, or the element type of
+	 * the array a compiler makes for the call; of {@code spy}, the class of the object
+	 * given where it is written, else any under its static type.
+	 */
+	private void mocks(Method method, List<Typed> arguments, List<Expression> written) {
+		JavaMocks mocks = this.classes.mocks;
+		boolean spies = method.name.equals("spy");
+		JavaType first = arguments.isEmpty() ? null : arguments.get(0).type();
+		if (first instanceof ClassType named && named.declaration().name.equals(CLASS)) {
+			mockOf(first, written.get(0),
+					spies || arguments.size() > 1 && arguments.get(1).type() instanceof ClassType settings
+							&& settings.declaration().name.equals(JavaMocks.MOCKITO + "MockSettings"));
+			return;
+		}
+		if (method.varargs && !arguments.isEmpty()
+				&& arguments.get(arguments.size() - 1).type() instanceof ArrayType array) {
+			JavaClass type = erasedClass(array.element());
+			if (type != null && spies) {
+				mocks.askConstructed(type);
+			}
+			else if (type != null) {
+				mocks.ask(type);
+			}
+			return;
+		}
+		JavaClass type = spies && first != null ? erasedClass(first) : null;
+		if (type != null) {
+			Expression given = written.get(0);
+			if (given instanceof Name name && variable(name.identifier(), name.pos(), true) instanceof LocalRef local
+					&& local.local().key instanceof Declarator declarator && declarator.initializer() != null
+					&& !this.classes.assignedVariables.contains(declarator)) {
+				given = declarator.initializer();
+			}
+			if (given instanceof New made && made.body() == null && this.classes.find(made.type().name(),
+					this.currentClass, this.unit, made.pos()) instanceof JavaClass exact) {
+				mocks.askSpied(exact);
+			}
+			else {
+				mocks.askSpiedUnder(type);
+			}
+		}
+	}
+
+	/**
+	 * Notes the type a {@code Class} given for a mock is of: by its type argument, or,
+	 * where that tells none and it is a parameter of the method around the call, by what
+	 * each call of that method gives there ({@code <T> T mocked(Class<T> type)}).
+	 * @param constructed whether the mock is made by a constructor of the type's
+	 */
+	private void mockOf(JavaType given, Expression written, boolean constructed) {
+		JavaMocks mocks = this.classes.mocks;
+		JavaType of = given instanceof ClassType named && named.arguments().size() == 1 ? named.arguments().get(0)
+				: null;
+		Local passed = of instanceof ClassType || of instanceof ArrayType ? null : unassignedParameter(written);
+		if (passed != null) {
+			if (mocks.passes(Objects.requireNonNull(passed.parameterOf), passed.parameterIndex, constructed)) {
+				lowerAgain(this.callersLowered.get(passed.parameterOf));
+			}
+			return;
+		}
+		JavaClass type = of == null ? null : erasedClass(of);
+		if (type == this.objectType.declaration() && !(of instanceof ClassType)) {
+			// a type the program computes
+			return;
+		}
+		if (type != null && constructed) {
+			mocks.askConstructed(type);
+		}
+		else if (type != null) {
+			mocks.ask(type);
+		}
+	}
+
+	/**
+	 * Notes a call of a method on what can be a mock: where the program has mocks whose
+	 * answers are mocks, the type the call answers is mocked too.
+	 * @return whether the call tells where it stands ({@link #MOCK_MARK}): one of the
+	 * code the tests are of or of a library, which marks no line of its own
+	 */
+	private boolean callsMock(JavaClass in, Resolved resolved) {
+		JavaMocks mocks = this.classes.mocks;
+		JavaClass.Source source = this.unit.source();
+		if (this.suite == null || source.library() || !mocks.mocked(in) || mocks.ofMockito(this.currentClass)
+				|| mocks.wrote(source.file())) {
+			return false;
+		}
+		if (mocks.deep() && !fromJar(source)) {
+			for (JavaType answered : List.of(resolved.returnType(), resolved.method().returnType)) {
+				if (erasedClass(this.types.upward(answered)) instanceof JavaClass type) {
+					mocks.askAnswered(in, type);
+				}
+			}
+		}
+		return !source.program();
+	}
+
+	/** Whether a file is one of a library's jar, not of a directory of sources. */
+	private static boolean fromJar(JavaClass.Source source) {
+		return source.file() != null && source.file().contains(".jar");
+	}
+
+	/**
+	 * A call of a method of Mockito's that finds a type by the class of the array a
+	 * compiler makes for its last parameter, {@code T... reified}: the array has the
+	 * element type the call gives {@code T}.
+	 */
+	private Resolved reified(Resolved resolved) {
+		List<Typed> arguments = resolved.arguments();
+		if (!resolved.method().varargs || arguments.isEmpty()) {
+			return resolved;
+		}
+		Typed last = arguments.get(arguments.size() - 1);
+		LispVal told = widened(last.form(), last.type(), resolved.method().parameters.get(arguments.size() - 1));
+		if (told == last.form()) {
+			return resolved;
+		}
+		List<Typed> given = new ArrayList<>(arguments);
+		given.set(given.size() - 1, new Typed(told, last.type(), last.constant()));
+		return new Resolved(resolved.method(), given, resolved.returnType(), resolved.thrown());
+	}
+
+	/** The class a type is erased to, or {@code null}. */
+	private @Nullable JavaClass erasedClass(JavaType type) {
+		return this.types.erased(type) instanceof ClassType named ? named.declaration() : null;
+	}
+
 	/**
 	 * A function answering whether a class object is one of some classes', among those
 	 * made.
@@ -22155,6 +22435,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					// a class of the JDK no list names yet is the last arm's
 					continue;
 				}
+				if (row == null && type instanceof ClassType named && !reflected(named.declaration())
+						&& isReflection(named.declaration())) {
+					// one of reflection's own answers only where a list names it
+					// (AnnotatedElement, by Module's), which one read later may do
+					continue;
+				}
 				answered.add(type);
 				more = true;
 				LispVal test = call("eq", RECEIVER, object.getValue());
@@ -22228,11 +22514,30 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
-		arms.add(list(T, NIL));
+		arms.add(list(T, matcherMembers(made, kind)));
 		forms.add(list(cl("defun"), CLASS_MEMBERS, list(RECEIVER, kind), list(arms)));
 		if (!this.ownUses.isEmpty()) {
 			classUsesFunction(forms);
 		}
+	}
+
+	/**
+	 * What {@code %class-members} answers of a class it has no arm for: of the class of
+	 * the lambdas of Mockito's {@code ArgumentMatcher} the members of the interface,
+	 * whose {@code matches} Mockito looks for in the class of a matcher, as a JDK's class
+	 * of a lambda has it; {@code NIL} of any other.
+	 */
+	private LispVal matcherMembers(Map<JavaType, LispVal> made, LispSymbol kind) {
+		JavaClass matcher = this.classes.mocks.matcher();
+		LispVal object = matcher == null || !this.classes.classedLambdas.contains(matcher) ? null
+				: made.get(raw(matcher));
+		if (object == null) {
+			return NIL;
+		}
+		return ofLambdas(call("if",
+				call("eq", object, call("svref",
+						list(slotAccessor(this.classes.library(CLASS), "interfaces"), RECEIVER), integer(0))),
+				list(CLASS_MEMBERS, object, kind), NIL), NIL);
 	}
 
 	/**
@@ -23613,13 +23918,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The row of the JDK's table for a class of the library, or {@code null} for a class
 	 * of the program or of a library the program uses, and for one of the library's own
-	 * that is no public class of the JDK.
+	 * that is no public class of the JDK. One of reflection's own classes has it where
+	 * metadata declares the class; where another's list names it ({@link #jdkTabled}) in
+	 * a program with mocks alone, for which Mockito asks {@code Module} for a method: 157
+	 * B of a Spring application no reflection of it asks for.
 	 */
 	private JavaJdkMembers.@Nullable Type jdkRow(JavaClass declaration) {
 		if (programClass(declaration) || (declaration.source != null && declaration.source.dependency())
 				|| (isReflection(declaration) && !this.classes.proxies.declaring.contains(declaration)
 						&& !(declaration.name.equals(PROXY) && !this.classes.proxies.membered.isEmpty())
-						&& !this.classes.declared.containsKey(declaration.binaryName))) {
+						&& !this.classes.declared.containsKey(declaration.binaryName)
+						&& !(this.jdkTabled.contains(declaration) && this.classes.mocks.any()))) {
 			return null;
 		}
 		JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(declaration.binaryName);
@@ -23812,6 +24121,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * the class can run is lowered -- some call of the program's reaches each. Reflection
 	 * adds nothing to what the program holds: a member a program calls nowhere would
 	 * bring its implementation into every program that can look it up by a computed name.
+	 * An intrinsic of the library's source the program calls is no such body but where
+	 * the program has mocks, for which Mockito calls {@code Class.getModule()} so: three
+	 * members and 285 B of a Spring application no reflection of it calls.
 	 */
 	private boolean inProgram(JavaClass declaration, Method method) {
 		if (ALWAYS_HELD.contains(method.owner.name + "." + method.signature())) {
@@ -23823,7 +24135,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<Body> bodies = bodies(declaration, method);
 		for (Body body : bodies) {
-			if (isPartial(body.method().owner) && !this.loweredMethods.contains(body.method())) {
+			if (isPartial(body.method().owner) && !this.loweredMethods.contains(body.method())
+					&& (body.method().emitter == null || !this.classes.mocks.any())) {
 				return false;
 			}
 		}
@@ -25949,6 +26262,22 @@ final class JavaLowering implements JavaEmitter.Context {
 			// as it holds one a lookup written with those constants names
 			literalLookup(literal, "getDeclaredMethod", named.value(), List.of());
 		}
+		Map<Integer, Boolean> mocked = this.classes.mocks.passed.get(method);
+		if (mocked != null) {
+			for (Map.Entry<Integer, Boolean> passed : Map.copyOf(mocked).entrySet()) {
+				if (passed.getKey() < Math.min(resolved.arguments().size(), call.arguments().size())) {
+					mockOf(resolved.arguments().get(passed.getKey()).type(), call.arguments().get(passed.getKey()),
+							passed.getValue());
+				}
+			}
+		}
+		if (method.isStatic && method.owner.name.startsWith(JavaMocks.MOCKITO)) {
+			resolved = reified(resolved);
+			if (method.owner.name.equals(JavaMocks.FACTORY)
+					&& (method.name.equals("mock") || method.name.equals("spy"))) {
+				mocks(method, resolved.arguments(), call.arguments());
+			}
+		}
 		enumUniverse(method, resolved.returnType());
 		int caret = callCaret(pos, call.name());
 		raises(call, caret >= 0 ? caret : pos, resolved.thrown(), null);
@@ -26025,7 +26354,26 @@ final class JavaLowering implements JavaEmitter.Context {
 				object = call("prog1", object, mark);
 				mark = null;
 			}
-			form = virtual(in, method, call.target() != null ? object : null, object, arguments);
+			int calling = callsMock(in, resolved) ? frameIndex() : 0;
+			if (calling != 0) {
+				this.mockMarked = true;
+				LispVal here = call("setq", MOCK_MARK,
+						integer((long) calling * MARK_LINES + lineOf(this.unit.source(), caret >= 0 ? caret : pos)));
+				if (arguments.isEmpty()) {
+					object = call("prog1", object, here);
+				}
+				else {
+					arguments = markedLast(arguments, here);
+				}
+			}
+			form = this.suite != null && this.classes.mocks.any() && method.owner.name.equals(STACK_WALKER)
+					&& WALKS.containsKey(method.name)
+							? library(STACK_WALKER, Objects.requireNonNull(WALKS.get(method.name)),
+									callingFrame(object, arguments.get(0), caret >= 0 ? caret : pos))
+							: virtual(in, method, call.target() != null ? object : null, object, arguments);
+			if (calling != 0) {
+				form = form(cl("unwind-protect"), List.of(form, call("setq", MOCK_MARK, integer(0))));
+			}
 		}
 		this.passing = null;
 		LispVal placed = located(form, pos);
@@ -26036,6 +26384,32 @@ final class JavaLowering implements JavaEmitter.Context {
 			placed = call("progn", mark, placed);
 		}
 		return answered(resolved, through == null ? placed : call("progn", through, placed));
+	}
+
+	private static final String STACK_WALKER = "java.lang.StackWalker";
+
+	/**
+	 * What a call of {@code StackWalker} makes in a run of tests with mocks, whose places
+	 * Mockito walks the stack for, by the method called: the frames known there are told
+	 * by the call.
+	 */
+	private static final Map<String, String> WALKS = Map.of("walk", "walked", "forEach", "eached");
+
+	/**
+	 * What {@link #WALKS} takes: the walker, what it hands the frames, and the frame of
+	 * the code being lowered as a JDK's walk names the code calling it -- its class, its
+	 * method, its file and its line --, no class in a run's own files, whose mark names
+	 * it.
+	 * @param pos where it calls
+	 */
+	private List<LispVal> callingFrame(LispVal walker, LispVal function, int pos) {
+		String file = this.unit.source().file();
+		boolean told = !marking() && this.methodName != null && file != null;
+		return List.of(walker, function, told ? string(this.currentClass.binaryName) : NIL,
+				told ? string(Objects.requireNonNull(this.methodName)) : NIL,
+				told ? string(Objects.requireNonNull(file).substring(file.replace('\\', '/').lastIndexOf('/') + 1))
+						: NIL,
+				integer(told ? lineOf(this.unit.source(), pos) : 0));
 	}
 
 	/**

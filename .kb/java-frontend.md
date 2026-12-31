@@ -5386,12 +5386,7 @@ its packages). On the command line the user puts them there.
 - **A proxy the test asks for**: `ApplicationEvents` is a JDK proxy made where the test runs, which
   the engine's hints do not name, so `SpringTestAot` registers a proxy of every interface a test
   class asks a bean of (an `@Autowired` field, a parameter of a constructor or a method).
-- **Mockito is refused by name** wherever it is (`JavaClasses.isPlatform`, `instead`): its sources
-  compile, and every mock would fail where it makes its class. A name looked for by reflection is
-  not found, so Spring's listener resetting mocks does nothing, as on a class path without it. An
-  annotation of a library's that asks for a mock (`@MockitoBean`; `JavaClasses.mocks`: its file, or
-  the file of an element's type, imports Mockito) is refused where it is written: what makes the
-  mock is the library's code, which failed only where the context was made, after the whole compile.
+- **`@MockitoBean` and `@MockitoSpyBean`** are "Mocks" below.
 - **What the test's libraries needed of the JDK's library**: `Properties.load` storing through
   `put` (Spring's subclass overrides it), `ProxySelector`, `SourceVersion`, the types of
   `javax.xml.transform` a field or a signature names, a class literal of an absent class kept as
@@ -5403,6 +5398,73 @@ its packages). On the command line the user puts them there.
 - **json-smart's writers override `<E extends T> void write(E, ..)` of `Writer<T>`**: such a
   parameter's erasure is the one of the type the class gives `T` (`JavaLowering.erased`), in the
   method implemented as in the call.
+
+## Mocks (2026-12-31)
+
+**Invariant: a test written against Mockito passes, or fails with Mockito's words, as under a JDK,
+its Mockito compiled from the program's own source path; what no class written before the program
+runs can do is refused where it runs, by name.** Nothing of the program's says how. Pinned on five
+legs by the `tests:` case `mockito-s-mocks-do-in-a-compiled-run-what-they-do-under-a-jdk`, whose
+text is Mockito 5.24.0's run of the files on JDK 25, and by
+`JavaSpecE2eTest#whatARunOfTestsDoesNotRunIsRefusedByName` (no Mockito on the source path).
+
+- **Where it plugs in**: Mockito's public `org.mockito.plugins.MockMaker` and `MemberAccessor`,
+  implemented by the library's `rontolisp.internal.Mocks`, which Mockito finds as it finds any: the
+  resource `mockito-extensions/<interface>`, answered ahead of every other place's
+  (`JavaMocks.plugin`). So stubbing, verification, matchers, strictness and messages are Mockito's
+  own code. Byte Buddy is never read (`JavaClasses.isPlatform` where `mocks.any()`). The versions of
+  Mockito differ in the type arguments of those interfaces, so `Mocks` has their erased signatures
+  (run with 5.17.0, 5.23.0 and 5.24.0).
+- **One class a mocked type** (`JavaMocks`), Java source written where the program is compiled,
+  `<binary name>$MockitoMock$0` in the type's package: every method a call can find on the mock
+  hands the handler the most specific `Method` of its signature, `$real` runs the type's own. The
+  dispatch is closed-world and what is `final` is a check of the source alone, which a mock's file
+  passes (`JavaMocks.wrote`), so a final class or method is mocked. `equals` and `hashCode` are the object's
+  (measured: told to no handler), the instance is made with no constructor run
+  (`JavaMocks.allocates`, `%class-mock`), a constant field is then read from the object
+  (`JavaMocks.unset`).
+- **What is mocked is found where the program is compiled**: the annotations of the program's
+  classes that ask for a mock (`JavaMocks.asks`: `@Mock`, `@Spy`, and one of a library whose file,
+  or the file of an element's type, imports Mockito -- Spring's, by no name), what their elements
+  name, the calls of `Mockito.mock` and `spy` by their argument's `Class<T>`, by the element type of
+  the array `mock()` finds its type by (`JavaLowering.reified`), through a method's own `Class`
+  parameter (`JavaMocks.passed`), and the classes an object given to `spy` can be of. Under
+  `RETURNS_DEEP_STUBS`, `RETURNS_MOCKS` or `RETURNS_SMART_NULLS` (their name in a file of the
+  program) also what a call on a mocked type answers. Any other is an
+  `UnsupportedOperationException` naming the type.
+- **What reflection must answer** is declared as metadata would (`JavaMocks.metadata`): the plugins
+  Mockito makes by name (`MockitoPlugins.getDefaultPlugin`, measured), `Class.getModule` and
+  `Module.addReads`, which it calls by reflection on each plugin, the members of what is injected
+  into, `matches` of each argument matcher.
+- **`-> at` lines** are Mockito's reading of `StackWalker`. A run knows the test's own line
+  (`TEST_MARK`); a mock called by the code under test is told by `MOCK_MARK` (`%java-mock-at`): the
+  caller's frame, set around a call of a mocked type's method in code that is not the tests' and
+  0 after it. Mockito's strict stubs compare those files
+  (`PotentialStubbingProblem` only where the other call stands in another file than the stubbing,
+  measured).
+- **Kept different**: `getClass()` of a mock of a concrete class is the mock's own class; the
+  `Wanted` line of a class's mock is the `verify`'s, where a JDK names the first line of the mocked
+  method, whose code Mockito's inline maker changed.
+- **Refused where it runs**: static methods and constructions (`MockMaker.createStaticMock`,
+  `createConstructionMock`: such a call is bound where the program is compiled), extra interfaces,
+  enums, local and anonymous classes, sealed interfaces and abstract classes (Mockito's inline maker
+  refuses these too), a type no call names. `String`, `Class` and the boxes are refused in
+  Mockito's words, by its own `isTypeMockable`.
+- **Mockito is compiled only where the tests name it** (`JavaMocks.any`: a file of their tree, one
+  of a library such a file imports, one of the source path in its package). `spring-boot-starter-test`
+  puts its sources on every test's path and Spring's listener resetting mocks names it, which brought
+  its core into a run with no mock (a component of 19,532,000 B +93,863 raw, +27,978 gzip); there
+  (`idle`) it is refused as a class nobody has, and the listener finds none by name, as on a class
+  path without it. Pinned: `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`.
+- **A program without mocks is byte-identical**; the rules of reflection Mockito needs are the mocks'
+  alone, as each costs a Spring application that never asks: a called intrinsic of `Class` answers by
+  reflection (`inProgram`, spring-di +285 B raw), a class of reflection's own named by another's
+  list has its members (`jdkRow`, +157 B; without it `Module.class.getMethods()` throws a
+  `NullPointerException`), `Module`'s class object, the two frames of `StackWalker`.
+- **Measured** (this machine, load 15-30): 47 tests of Mockito alone, a component of 1,407,354 /
+  602,000 B, compiled in 44 s; four `@WebMvcTest` / `@SpringBootTest` classes with `@MockitoBean`
+  and `@MockitoSpyBean` a component of 21,469,161 / 5,547,997 B, compiled in 5:59 wall, 1,645 s
+  CPU, 12.8 GB, run in 26.5 s.
 
 ## Declarations and statements past the first slice (2026-11-17)
 
@@ -6330,7 +6392,9 @@ measured programs.
   entry form sets `%launched` (the thread and the class) only in a program naming the class
   (`walksStack`, `launchedMain`), so no other program changes; a suite, another thread and a
   static initializer of the main class walk none. Spring Boot's
-  `deduceMainApplicationClass` asks exactly that frame. A walker without
+  `deduceMainApplicationClass` asks exactly that frame. A run of tests with mocks walks two: the
+  code calling `walk`, told where it is compiled (`JavaLowering.WALKS`), and the test's own line, or
+  that of the code calling a mock ("Mocks" above). A walker without
   `RETAIN_CLASS_REFERENCE` refuses `getDeclaringClass` with a JDK's words; a stream kept past
   its walk throws a JDK's `IllegalStateException` (probe `Walk4`). Pinned: java-spec
   `the-class-named-as-the-file-starts-when-the-first-has-no-main`.

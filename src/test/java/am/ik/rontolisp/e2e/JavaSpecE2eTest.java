@@ -211,10 +211,8 @@ class JavaSpecE2eTest {
 		 * sources of its dependencies, and for a run of tests JUnit Jupiter's sources.
 		 */
 		List<String> sourcePath(String leg) throws IOException {
-			List<String> roots = new ArrayList<>(this.tests == null ? List.of() : junitSources());
-			if (this.dependencies != null) {
-				roots.addAll(resolved(this.dependencies, true));
-			}
+			List<String> coordinates = coordinates();
+			List<String> roots = new ArrayList<>(coordinates.isEmpty() ? List.of() : resolved(coordinates, true));
 			if (this.library == null) {
 				return roots;
 			}
@@ -241,6 +239,16 @@ class JavaSpecE2eTest {
 			}
 			roots.add(0, jar.toString());
 			return roots;
+		}
+
+		/**
+		 * The coordinates of the case's dependencies, those of a run of tests after JUnit
+		 * Jupiter's, whose version is then the run's whatever a dependency asks for.
+		 */
+		private List<String> coordinates() {
+			List<String> all = new ArrayList<>(this.tests == null ? List.of() : List.of(junitCoordinate()));
+			all.addAll(this.dependencies == null ? List.of() : this.dependencies);
+			return all;
 		}
 
 		/**
@@ -300,7 +308,7 @@ class JavaSpecE2eTest {
 				entries.add(classes.toString());
 			}
 			if (this.dependencies != null) {
-				entries.addAll(resolved(this.dependencies, false));
+				entries.addAll(resolved(coordinates(), false));
 			}
 			return entries.isEmpty() ? null : String.join(java.io.File.pathSeparator, entries);
 		}
@@ -829,8 +837,8 @@ class JavaSpecE2eTest {
 						"the annotation org.junit.jupiter.api.extension.ExtendWith on what is no class or method" },
 				{ "import org.junit.jupiter.api.Test; import static org.mockito.Mockito.mock; class T { "
 						+ "@Test void t() { mock(Runnable.class); } }", "org.mockito", "the class org.mockito.Mockito",
-						" is not supported by the experimental Java subset yet: Mockito makes the class of a mock while "
-								+ "the tests run, which a compiled program cannot" },
+						" is not on the source path: Mockito is a dependency of the program, compiled from its sources "
+								+ "(--java-source-dep org.mockito:mockito-core:VERSION)" },
 				{ "import net.bytebuddy.ByteBuddy; import org.junit.jupiter.api.Test; class T { @Test void t() { "
 						+ "new ByteBuddy(); } }", "ByteBuddy()", "the class net.bytebuddy.ByteBuddy",
 						" is not supported by the experimental Java subset yet: Byte Buddy makes a class while the "
@@ -841,9 +849,9 @@ class JavaSpecE2eTest {
 								+ "where its sources jar is on the source path (--java-source-dep "
 								+ "org.assertj:assertj-core:VERSION)" },
 				{ "import lib.Faked; import org.junit.jupiter.api.Test; class T { @Faked Runnable task; @Test void t() "
-						+ "{ } }", "@Faked", "the annotation lib.Faked",
-						" is not supported by the experimental Java subset yet: Mockito makes the class of a mock while "
-								+ "the tests run, which a compiled program cannot" },
+						+ "{ } }", "@Faked", "the class org.mockito.Mockito",
+						" is not on the source path: Mockito is a dependency of the program, compiled from its sources "
+								+ "(--java-source-dep org.mockito:mockito-core:VERSION)" },
 				{ "import org.assertj.core.api.*; import org.junit.jupiter.api.Test; class T { @Test void t() { "
 						+ "Assertions.assertThat(\"a\").isASCII(); } }", "isASCII", "AbstractStringAssert.isASCII()",
 						" is not supported by the experimental Java subset yet: a run reads the program's own AssertJ "

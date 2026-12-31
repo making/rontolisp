@@ -2201,12 +2201,13 @@ class JavaLoweringTest {
 		// does (an access across packages, a checked exception nothing declares): the
 		// compiler of the JDK running the test compiles every file of it, as a patch of
 		// its own java.base, with no error. A native member is Java too. The runner of
-		// tests names JUnit Jupiter's classes, which a run of tests reads from the
-		// program's source path: here they are JUnit's jars of this test's class path,
-		// which the patch reads and nothing else.
+		// tests names JUnit Jupiter's classes, and what makes mocks Mockito's, which a
+		// run of tests reads from the program's source path: here they are the jars of
+		// this test's class path, which the patch reads and nothing else.
 		List<String> jars = List.of("junit-jupiter-api-", "junit-jupiter-params-", "junit-platform-commons-",
-				"apiguardian-api-");
-		String junit = java.util.Arrays.stream(System.getProperty("java.class.path").split(java.io.File.pathSeparator))
+				"apiguardian-api-", "mockito-core-");
+		String libraries = java.util.Arrays
+			.stream(System.getProperty("java.class.path").split(java.io.File.pathSeparator))
 			.filter(entry -> jars.stream().anyMatch(Path.of(entry).getFileName().toString()::startsWith))
 			.collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
 		Path library = Path.of("src/main/resources/am/ik/rontolisp/java/library");
@@ -2228,7 +2229,7 @@ class JavaLoweringTest {
 					// the modules limited to java.base each is one of the patch, as every
 					// other
 					List.of("--limit-modules", "java.base", "--patch-module", "java.base=" + library, "--add-reads",
-							"java.base=ALL-UNNAMED", "-classpath", junit, "-d", classes.toString(), "-proc:none",
+							"java.base=ALL-UNNAMED", "-classpath", libraries, "-d", classes.toString(), "-proc:none",
 							"-Xlint:none", "-Xmaxerrs", "1000"),
 					null, files.getJavaFileObjectsFromPaths(sources))
 				.call();
@@ -3622,6 +3623,10 @@ class JavaLoweringTest {
 						    }
 						}
 						""");
+		Map<String, String> mockito = Map.of("lib/Listener.java",
+				"package lib; public class Listener { public static void after() { org.mockito.Mockito.reset(); } }",
+				"org/mockito/Mockito.java",
+				"package org.mockito; public class Mockito { public static void reset() { IO.println(\"reset\"); } }");
 		JavaFiles files = new JavaFiles() {
 			@Override
 			public JavaFiles.@Nullable Source find(String from, String path) {
@@ -3630,7 +3635,7 @@ class JavaLoweringTest {
 
 			@Override
 			public JavaFiles.@Nullable Source library(String path) {
-				String text = library.get(path);
+				String text = library.getOrDefault(path, mockito.get(path));
 				return text == null ? null : new JavaFiles.Source("lib.jar!/" + path, text);
 			}
 
@@ -3721,6 +3726,21 @@ class JavaLoweringTest {
 					+ " not supported by the experimental Java subset yet; where it runs, it throws"
 					+ " java.lang.NoClassDefFoundError\n  reached through lib.Lists.today()\n  reached through"
 					+ " lib.Lists.deep()\n");
+		// Mockito on the source path, where a starter puts it for every program, is
+		// compiled where the program names it, or imports what does
+		for (String[] names : new String[][] { { "", "lib.Listener.after();", null },
+				{ "import lib.Listener;", "Listener.after();", "held" },
+				{ "", "lib.Listener.after(); // Mockito", "held" } }) {
+			assertThat(Java
+				.read("package app; " + names[0] + " public class Main { public static void main(String[] a) {\n"
+						+ names[1] + "\n} }", "app/Main.java", files)
+				.stream()
+				.map(LispVal::print)
+				.filter(form -> form.contains("org.mockito.Mockito"))
+				.toList()).as(names[0] + names[1])
+				.allMatch(form -> form.contains("NoClassDefFoundError") == (names[2] == null))
+				.anyMatch(form -> form.startsWith("(DEFUN |org.mockito.Mockito.reset()|") == (names[2] != null));
+		}
 		// a class a JVM refuses to link is taken out where it is first linked: a call of
 		// it, the program's own too, throws where it runs, and says where its code loads
 		// the class nobody has

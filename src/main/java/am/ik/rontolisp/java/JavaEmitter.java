@@ -174,6 +174,12 @@ interface JavaEmitter {
 		LispVal testChecks();
 
 		/**
+		 * Where the code calling a mock stands, as a mark of a run of tests: 0 for the
+		 * run's own files, and in a program without mocks.
+		 */
+		LispVal mockMark();
+
+		/**
 		 * Records that the program sets or clears a system property, by a constant key or
 		 * ({@code null}) a computed one: what read a property before is lowered again.
 		 */
