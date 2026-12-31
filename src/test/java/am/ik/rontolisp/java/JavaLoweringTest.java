@@ -1102,7 +1102,7 @@ class JavaLoweringTest {
 				.matcher(form)
 				.find() && !form.contains("|f|"))
 			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
-		assertThat(lower(printed.formatted("String f = \"%x\"; System.out.printf(f, 1); f = null;"), "L5.java"))
+		assertThat(lower(printed.formatted("String f = \"%x\"; System.out.printf(f, 1); f = args[0];"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED |f| "));
 		assertThat(lower(printed.formatted("""
 				int n = count();
@@ -1253,8 +1253,7 @@ class JavaLoweringTest {
 				""", Features.WASM_REACTOR, "L5.java", SourceStandards.DEFAULT, SourceLoader.fileSystem()))
 			.anyMatch(form -> form.print().contains("(RONTOLISP::%JAVA-FORMAT-HASH "));
 		// A method that hands a format its control and its arguments is called in a copy
-		// told
-		// both, one for each text and types of the elements, where every call of the
+		// told both, one for each text and types of the elements, where every call of the
 		// program's can be told so
 		String handing = """
 				class L5 {
@@ -1279,23 +1278,129 @@ class JavaLoweringTest {
 		assertThat(lower(handing.formatted("", "log(args[0]);"), "L5.java"))
 			.noneMatch(form -> form.contains("L5.log(String,Object[])%1|"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
+		// so is a constructor, by new, by a subclass's super(..), an anonymous one's too,
+		// and by this(..)
+		String making = """
+				class L5 {
+				    static void put(Object[] into) { into[0] = 2.5; }
+
+				    static class Text {
+				        final String text;
+
+				        Text(String control, Object... args) {
+				            %s
+				            text = args.length + String.format(control, args);
+				        }
+
+				        Text(int code) { this("%%d", code); }
+				    }
+
+				    static class Under extends Text {
+				        Under(String control, Object... args) { super("<" + control + ">", args); }
+				    }
+
+				    static Text text(String control, Object... args) { return new Text(control, args) { }; }
+
+				    public static void main(String[] args) throws Exception {
+				        new Text(1);
+				        new Text("%%d", args.length);
+				        new Under("%%d", args.length);
+				        text("%%.1f", 2L);
+				        %s
+				    }
+				}
+				""";
+		assertThat(lower(making.formatted("", "new Text(\"none\");"), "L5.java"))
+			.anyMatch(form -> form.contains("(|L5.Text.<init>(String,Object[])%4| |this| |%a0|)"))
+			.noneMatch(form -> form.contains("L5.Text.<init>(String,Object[])%5|")
+					|| form.contains("%JAVA-FORMAT-CHECKED"));
+		assertThat(lower(making.formatted("", "new Under(args[0]);"), "L5.java"))
+			.noneMatch(form -> form.contains("(String,Object[])%1|"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
 		// not where its body can change the array -- no call of these programs gives a
 		// double, so the walk of one that forgot the change refuses the one written --
-		// nor
-		// where a call the lowering does not see gives what it is given
+		// nor where a call the lowering does not see gives what it is given
+		String given = "(\"%s\", new Object[] { 2.5 });";
 		for (String[] any : new String[][] { { "args[0] = 2.5;", "" }, { "Object[] same = args; same[0] = 2.5;", "" },
 				{ "put(args);", "" }, { "java.util.Arrays.fill(args, 2.5);", "" },
 				{ "java.util.Arrays.asList(args).set(0, 2.5);", "" },
 				{ "System.arraycopy(new Object[] { 2.5 }, 0, args, 0, 1);", "" },
 				{ "Runnable write = () -> args[0] = 2.5; write.run();", "" },
-				{ "", "L5.class.getDeclaredMethod(\"log\", String.class, Object[].class)"
-						+ ".invoke(null, \"%s\", new Object[] { 2.5 });" },
-				{ "", "java.util.function.BiConsumer<String, Object[]> any = L5::log;"
-						+ " any.accept(\"%s\", new Object[] { 2.5 });" } }) {
-			assertThat(lower(handing.formatted((Object[]) any), "L5.java")).as("%s%s", (Object[]) any)
-				.noneMatch(form -> form.contains("L5.log(String,Object[])%1|"))
-				.anyMatch(form -> form.contains("FORMAT-FLOAT"));
+				{ "", "L5.class.getDeclaredMethod(\"log\", String.class, Object[].class).invoke"
+						+ given.replace("(", "(null, "),
+						"Text.class.getDeclaredConstructor(String.class, Object[].class).newInstance" + given },
+				{ "", "java.util.function.BiConsumer<String, Object[]> any = L5::log; any.accept" + given,
+						"java.util.function.BiFunction<String, Object[], Text> any = Text::new; any.apply"
+								+ given } }) {
+			for (String program : List.of(handing.formatted(any[0], any[1]),
+					making.formatted(any[0], any[any.length - 1]))) {
+				assertThat(lower(program, "L5.java")).as(program)
+					.noneMatch(form -> form.contains("(String,Object[])%1|"))
+					.anyMatch(form -> form.contains("FORMAT-FLOAT"));
+			}
 		}
+		// A control the whole program gives a few texts is written by the pieces of each:
+		// a parameter by its calls, a field and a local by their assignments, a call by
+		// what the bodies it runs return, a conditional by its arms; a copy told several
+		// takes the one it is
+		String few = """
+				import java.util.function.*;
+				class L5 {
+				    interface Unit { String control(); }
+				    record Of(String control) implements Unit { }
+				    static class Fixed implements Unit { public String control() { return "%%d m"; } }
+				    static String field;
+
+				    static String control(int n) { return n > 1 ? "%%5d" : "%%d"; }
+
+				    static String show(String control, int n) { return String.format(control, n); }
+
+				    static void log(String control, Object... args) { System.out.println(String.format(control, args)); }
+
+				    static String units(Unit unit) { return String.format(unit.control(), 1); }
+
+				    public static void main(String[] args) throws Exception {
+				        int n = args.length;
+				        field = "%%x";
+				        System.out.println(show("%%d", 1) + show("<" + control(n) + ">", 1) + String.format(field, 1));
+				        System.out.println(units(n > 1 ? new Of("%%d km") : new Fixed()));
+				        String local = control(n);
+				        if (n > 2) { local = field; }
+				        System.out.println(String.format(n > 3 ? local : "%%o", 1));
+				        log(n > 4 ? "%%d" : "%%x", 1);
+				        %s
+				    }
+				}
+				""";
+		assertThat(lower(few.formatted(""), "L5.java"))
+			.anyMatch(form -> form.startsWith("(DEFUN |L5.log(String,Object[])%1| (|control| |%e0|)"))
+			.noneMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT ")
+					|| form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
+		// none of them where one gives a text computed where the program runs, or where
+		// the lowering does not see it
+		for (String any : List.of("show(args[0], 1);", "local = args[0];", "field = args[0];",
+				"units(new Of(args[0]));", "log(n > 1 ? args[0] : \"%d\", 1);", "units(() -> \"%e\");",
+				"BiFunction<String, Integer, String> shows = L5::show; shows.apply(\"%e\", 1);",
+				"java.util.stream.Stream.of(args).map(each -> show(each, 1)).toList();",
+				"L5.class.getDeclaredMethod(\"show\", String.class, int.class).invoke(null, \"%e\", 1);",
+				"L5.class.getDeclaredField(\"field\").set(null, \"%e\");",
+				"Of.class.getDeclaredConstructor(String.class).newInstance(\"%e\");",
+				"units((Unit) java.lang.reflect.Proxy.newProxyInstance(L5.class.getClassLoader(),"
+						+ " new Class<?>[] { Unit.class }, (proxy, method, given) -> \"%e\"));")) {
+			assertThat(lower(few.formatted(any), "L5.java")).as(any)
+				.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
+		}
+		// a local of each file by its own assignments, declared alike at the same place
+		String beside = """
+				class %s { static String of(int n) { String c = null; if (n > 1) { c = "%s%%d"; } return String.format(c, n); }
+				    public static void main(String[] args) { System.out.println(of(2) + L6.of(3)); } }
+				""";
+		assertThat(Java
+			.read(beside.formatted("L5", "a"), "L5.java",
+					(from, path) -> path.equals("L6.java")
+							? new JavaFiles.Source(path, beside.formatted("L6", "b")) : null)
+			.stream()
+			.map(LispVal::print)).anyMatch(form -> form.startsWith("(DEFUN |L6.of(int)|") && form.contains("\"b\""));
 		// a Formatter's walk is the one walk of a program that has it
 		assertThat(lower(doubles.formatted("args[0], new java.util.Formatter().format(args[1], 1)"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-BUILT-CHECKED ")

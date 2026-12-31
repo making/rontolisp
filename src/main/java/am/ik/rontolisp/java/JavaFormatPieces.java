@@ -18,6 +18,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.java.JavaEmitter.Context;
 import am.ik.rontolisp.java.JavaEmitter.Invocation;
+import am.ik.rontolisp.java.JavaEmitter.Texts;
 import am.ik.rontolisp.java.JavaEmitter.Typed;
 import am.ik.rontolisp.java.JavaFormatControls.Refusal;
 import am.ik.rontolisp.java.JavaFormatControls.Specifier;
@@ -197,6 +198,15 @@ final class JavaFormatPieces {
 			numbers = parts == null ? null : JavaFormatNumbers.of(parts);
 			texts = numbers == null ? null : List.of(numbers.control());
 		}
+		boolean absent = lowering.holdsNull(control);
+		if (arguments != null && texts == null) {
+			Texts given = lowering.givenTexts(control);
+			if (given != null) {
+				// one given no text is null, or read where nothing runs
+				absent = given.absent() || given.each().isEmpty();
+				texts = given.each().isEmpty() ? List.of("") : given.each();
+			}
+		}
 		if (arguments == null || texts == null) {
 			return null;
 		}
@@ -228,7 +238,7 @@ final class JavaFormatPieces {
 			pieces.count(numbers, arguments);
 		}
 		else {
-			pieces.choose(control, texts, arguments);
+			pieces.choose(control, texts, absent, arguments);
 		}
 		List<List<Taken>> taken = controls.stream()
 			.map(steps -> steps.stream().filter(Taken.class::isInstance).map(Taken.class::cast).toList())
@@ -515,10 +525,10 @@ final class JavaFormatPieces {
 	/**
 	 * How the control tells which of its texts it is ({@link #tests}), evaluated ahead of
 	 * the arguments: a conditional or a switch by what it chooses by, any other by a
-	 * length no other of the texts has, or by the text. A field that no text was given
-	 * yet is refused once the arguments have their values.
+	 * length no other of the texts has, or by the text. One that can be {@code null} is
+	 * refused once the arguments have their values.
 	 */
-	private void choose(Typed control, List<String> texts, List<Typed> arguments) {
+	private void choose(Typed control, List<String> texts, boolean absent, List<Typed> arguments) {
 		if (control.constant() != null || control.form() instanceof LispString) {
 			return;
 		}
@@ -531,11 +541,13 @@ final class JavaFormatPieces {
 			}
 			return;
 		}
-		boolean absent = this.lowering.holdsNull(control);
 		if (count == 1 && !absent && JavaForms.isSimple(control.form())) {
 			return;
 		}
-		LispVal held = stays(control.form(), arguments) ? control.form() : bound(control.form(), control.type());
+		// a static field's variable is what the program last gave it wherever it is read
+		boolean moves = absent && count > 1 && (!this.quiet || this.lowering.threaded());
+		LispVal held = stays(control.form(), arguments) && !moves ? control.form()
+				: bound(control.form(), control.type());
 		if (absent) {
 			this.asked.add(this.lowering.present(held));
 		}

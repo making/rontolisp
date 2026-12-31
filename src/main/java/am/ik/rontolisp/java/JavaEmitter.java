@@ -74,6 +74,16 @@ interface JavaEmitter {
 
 	}
 
+	/**
+	 * The texts a value of {@code String} can be.
+	 *
+	 * @param each them, in the order they were found: none where the program gives the
+	 * value none, so that what reads it reads {@code null} or never runs
+	 * @param absent whether it can be {@code null} instead
+	 */
+	record Texts(List<String> each, boolean absent) {
+	}
+
 	/** A kind of argument a format the run time walks can be given. */
 	enum Formatted {
 
@@ -496,6 +506,15 @@ interface JavaEmitter {
 		 * field's read.
 		 */
 		boolean holdsNull(Typed text);
+
+		/**
+		 * The few texts an expression can be by what the whole program gives it, in a
+		 * program that holds no walk of a format: a parameter by its calls, a field by
+		 * its assignments, a call by what the methods it runs return, what is made of
+		 * these by them. {@code null} where one is computed where the program runs, as
+		 * far as the pass knows: a text found later lowers the program again.
+		 */
+		@Nullable Texts givenTexts(Typed text);
 
 		/**
 		 * Notes what a text given where this is called names: a known one's by itself;
