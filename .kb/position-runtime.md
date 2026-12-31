@@ -75,8 +75,8 @@ The size levels and a defun declared `(speed 0)` never ask, and their modules ar
   no malformed ones ([tcp-sockets.md](tcp-sockets.md)). A symbol's name is told by byte 0, which is always there
   ([symbol-runtime-api.md](symbol-runtime-api.md)).
 
-CPU ms less the start-up (2026-12-31, wasmtime 51, 3,000,000 elements at 1,000 and 64, 150,000 calls at 8, the least of
-five), before -> now; `find` as `position`:
+CPU ms less the start-up (2026-12-31, wasmtime 51, the least of five; as many calls as pass some 3,000,000 characters,
+150,000 at most), before -> now; `find` as `position`:
 
 | string of | 8 | 64 | 1,000 |
 |---|---|---|---|
