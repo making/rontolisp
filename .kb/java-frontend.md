@@ -5783,6 +5783,15 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   makes by its own walk from the program's classes: the bodies of one call are taken in the
   table's order of the classes made under it, so such a walk inherits the order it starts
   from; a canonical order (by name) reorders every program, one pass or not.
+- **What holds no `null` is told from what a pass took to answer it** (`presence`), and the first
+  pass takes too little for it: a class made later whose `toString()` may answer `null`, a local
+  assigned below the loop that reads it, an instance of a class no JVM links. The next pass finds
+  them and is made again. **Not kept: a first pass that notes every call and every value**
+  (2026-12-31). The Spring Boot tests of `examples/java/spring-boot-test` were lowered in 3 passes
+  instead of 4 (12 s of 80), to the same bytes, but spring-di (3 -> 2) came out 49 B larger: the
+  pass saved was the one that used what the second had learned (`Method.toString()` answers its
+  text once the program makes a method in full, `full0`), and 34 functions asked `%text` where they
+  ask `%string`.
 - **The reordering, measured as a size lever** (2026-12-15: the Java examples' `mvn package`
   and the size report's Java Workers, before and after the in-pass reach): the Spring outputs
   smaller -- `spring-boot-webmvc`'s component -18,683 B raw / -25,143 gzip -9, its Worker
