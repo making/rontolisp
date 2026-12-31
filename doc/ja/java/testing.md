@@ -388,8 +388,8 @@ Spring Boot アプリケーションのテストは、書かれたまま実行�
 
 [`examples/java/spring-boot-test`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-test)
 は、このようなテストを持つプロジェクトです。テストの実行では、Spring もアプリケーションと一緒に
-コンパイルします。インタプリタでは 1、2 分かかります。コンポーネントのコンパイルには約 3 分と
-5 GB のメモリが必要で、できたコンポーネントの実行は 30 秒ほどです。
+コンパイルします。インタプリタでは 1、2 分かかります。コンポーネントのコンパイルには 2、3 分と
+4 GB のメモリが必要で、できたコンポーネントの実行は 30 秒ほどです。
 
 ## AssertJ のうちあるもの
 

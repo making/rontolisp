@@ -514,14 +514,68 @@ failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) o
   ([hot-path-method-size.md](hot-path-method-size.md), "The branch cut"); a component's memory was
   the readers `JavaResumable` keeps ([java-frontend.md](java-frontend.md)) and its time the scans of
   `expandTopLevelDefinitions`, 29 s of the main thread and now 9
-  ([startup-image.md](startup-image.md), "A question of names is a look-up"). What is left of the
-  component: the reading 88 s, of which the lowering's four passes 60 and the analysis of what can
-  suspend a fifth, the generating 71, flat. More than half of the CPU is the JIT's, by what the
-  samples of the other threads leave of it.
+  ([startup-image.md](startup-image.md), "A question of names is a look-up").
+
+  Two passes of the lowering where that tree took six ([java-frontend.md](java-frontend.md), "The
+  lowering's passes"; 2026-12-31): the component 276 / 947, 4.4 GB (load 47-52) -> 153 / 664, 3.8 GB
+  (load 14-25), 238 / 867 at load 46-61. Of the 153 s the reading is 69, the generating 66, macros,
+  libraries and pruning 17. Its JVM classes take 279 / 882, 3.5 GB (load 43-69), and run in 15-19 s
+  where they took 36-44 ([hot-path-method-size.md](hot-path-method-size.md), "A piece has a whole
+  method's budget"). More than half of the CPU is the JIT's.
+
+  **The memory of the mocks' compile is garbage the collector lets stand**, not what the compiler
+  holds (2026-12-31; live objects by a class histogram in each stage, and what was resident then, a
+  heap of 30 GB at most): 0.9 GB of 3.8 with the source read, 1.3 of 4.0 generating, 1.9 and 2.1 of
+  6.1 optimizing, 1.7 of 8.4 simplifying, 1.9 of 7.9 packing. With `-Xmx4g`, what a JVM takes of
+  a machine of 16 GB, the same bytes in the same time: 341 s / 2,171 CPU s and 5.3 GB resident against
+  358 / 1,732 and 10.9. A quarter more CPU is the collector's in the smaller heap, so what is live is
+  what a lever would lower: while the module is optimized 0.8 of the 2.1 GB are the program's
+  lowered forms and their positions, which nothing reads any more.
 
   In 4 GB of heap the last compiles at `off` too (`-Xmx4g`, 4.9 GB resident). A property of its
   own, not the program's `rontolisp.optimize`: `closed` assumes one thread, where a test's server
   and client are two. `wasmtime -O opt-level=0` saves nothing of the run (34.6 against 36.3 s).
+- **A program of few sources is compiled by the JIT's first tier alone**
+  (`TestRuns.compileOptions`: `-XX:TieredStopAtLevel=1` where the `.java` files and the jars of the
+  source path are 4 MB at most, those of AssertJ and Byte Buddy not counted while the subset's part
+  answers for AssertJ; 2026-12-31). Wall / CPU s at `off`, a component where not said, the same bytes,
+  each pair in turn; 4 processors are `taskset` and `-XX:MaxRAM=16g`, beside whatever else ran there:
+
+  | | load | the whole JIT | the first tier | on 4 processors |
+  |---|---|---|---|---|
+  | `CounterTest` | 28-45 | 6.9 / 38, 1.0 GB | 4.7 / 10, 0.5 GB | 9.9 / 22 -> 6.2 / 9 |
+  | the same, JVM classes | 47-49 | 7.1 / 40 | 5.7 / 9 | |
+  | a test with a mock | 28-33 | 15.3 / 108, 1.4 GB | 14.6 / 26, 1.1 GB | |
+  | `examples/java/http` | 29-30 | 8.0 / 50 | 6.5 / 12 | 11.9 / 27 -> 10.4 / 14 |
+  | `examples/java/hello-servlet` | 75-87 | 13.7 / 73 | 9.3 / 16 | 21.3 / 40 -> 13.7 / 17 |
+  | `examples/java/mustache` | 65-75 | 11.5 / 65 | 9.0 / 15 | 20.1 / 35 -> 15.8 / 16 |
+  | `examples/java/yavi` (1.2 MB) | 29-35 | 11.4 / 66 | 8.4 / 15 | 22.7 / 40 -> 17.7 / 18 |
+  | `examples/java/spring-di` (4.3 MB) | 70-93 | 73.6 / 265 | 64.4 / 81 | 84.7 / 161 -> 68.9 / 79 |
+  | the same | 35-58 | **50.1** / 238 | 60.5 / 79 | |
+  | `examples/java/rest-controller` (7.3 MB) | 49-81 | 109 / 416 | 112 / 153 | |
+  | `examples/java/spring-boot-test` (18.6 MB) | 17-61 | **238** / 867 | 305 / 481 | |
+  | a rove file of one test | 17-20 | 10.4 / 78 | 10.5 / 17 | |
+
+  So Spring stays with the whole JIT (with JUnit 5.2 MB), and JUnit (0.9), Mockito (0.9) and a library
+  of 2 MB do not. Where the environment names a tier it stands (`JAVA_TOOL_OPTIONS`,
+  `JDK_JAVA_OPTIONS`: a command line's option would win over them). The interpreter's JVM, which runs
+  the tests too, and a Lisp run, whose systems no path measures, keep the whole JIT. Pin
+  `TestRunsTest`.
+  - **No other option is worth its place** (the same day, the same bytes; wall / CPU s, resident MB):
+
+    | | `CounterTest` | on 4 processors | `spring-boot-test` |
+    |---|---|---|---|
+    | as it is | 6.9 / 38, 1015 | 9.9 / 22, 606 | 276 / 947, 4414 |
+    | `UseCompactObjectHeaders` | 6.4 / 38, 889 | 10.8 / 24, 481 | 231 / 847, 4138 |
+    | `UseParallelGC` | 6.1 / 37, 1185 | 9.1 / 21, 539 | 215 / 796, 6214 |
+    | `UseSerialGC` | 7.2 / 38, 1196 | 10.6 / 22, 442 | |
+    | `CICompilerCount=4` (2 on four) | 6.1 / 23, 822 | 8.3 / 20, 598 | 379 / 989, 4304 |
+    | `CompileThresholdScaling=4` | 6.8 / 22, 918 | 10.7 / 20, 577 | |
+    | C2 (`-UseJVMCICompiler`) | 6.4 / 32, 832 | 8.1 / 24, 554 | |
+
+    One run each of the last column, at loads that do not compare. The compact headers have no
+    class-data archive in this JDK (0.2 s of each start), the parallel collector takes 40 % more
+    memory.
 - Skipped by `rontolisp.skip`, `skipTests` and `maven.test.skip`; no staleness (surefire
   runs every time).
 - `MavenBuildE2eTest#anExampleWithNoMainClassBuildsToTheComponentOfItsWorld` (the example's
