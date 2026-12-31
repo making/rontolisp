@@ -1365,6 +1365,25 @@ class WasmLispCompilerTest {
 		assertThat(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 5)))
 			.isEqualTo(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 2)))
 			.isGreaterThan(functionCount(compileConsSites(OptimizeLevel.SIZE, "x", 0)));
+		// A sum at the default level tries the i31 inline, and what the failed cast
+		// leaves on the stack is the parameter: the arms behind it read that where it
+		// lives too, and the one local is the sum's (.kb/defstruct.md, "A call of a
+		// predicate or a reader is the primitive").
+		assertThat(declaredLocals(compileSums(3)) - declaredLocals(compileSums(2))).isEqualTo(1);
+	}
+
+	// `count` functions of an argument of any kind, called through a list of them.
+	private static byte[] compileSums(int count) {
+		StringBuilder source = new StringBuilder();
+		StringBuilder functions = new StringBuilder();
+		for (int k = 1; k <= count; k++) {
+			source.append("(defun f").append(k).append(" (n) (if (integerp n) (+ n ").append(k).append(") (car n)))\n");
+			functions.append(" #'f").append(k);
+		}
+		source.append("(dolist (f (list")
+			.append(functions)
+			.append(")) (print (mapcar f (list 1 (expt 7 40) (list 2)))))");
+		return compile(source.toString());
 	}
 
 	private static int marginalConsSiteBytes(OptimizeLevel level, String operand) {

@@ -1680,7 +1680,7 @@ Two more shapes the emitter leaves, each recovered by a module pass: at the size
 trusted 32-bit read and its two traps are one function a reader and width
 (`am.ik.wasm.WasmCheckedReads`, in front of the sink: [wasm-int-fusion.md](wasm-int-fusion.md),
 "The size level: the smaller emission of each site"); at the speed levels an inline slot read's
-miss takes the value its cast failed on (`am.ik.wasm.WasmCastMisses`, behind `WasmUnusedParams`:
+miss takes the value its cast failed on (`am.ik.wasm.WasmCastMisses`, behind `WasmLocalCopies`:
 [defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive").
 
 ### The size level's calls, measured at the default level (2026-12-24, none taken)

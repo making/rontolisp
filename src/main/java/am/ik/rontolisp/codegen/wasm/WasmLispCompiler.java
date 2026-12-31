@@ -12530,10 +12530,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		// a defun's closure environment, which every direct call passes as ref.null. In
 		// front of the shake, which drops the types the trimmed functions stopped naming.
 		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule);
-		// Then an inline slot read's miss takes the value its cast failed on, with the
-		// reader's environment push gone from between the two (.kb/defstruct.md, "A call
-		// of a predicate or a reader is the primitive").
-		coreModule = am.ik.wasm.WasmCastMisses.rewrite(coreModule);
 		// Then the calls through the forwarders again: a defun that only hands its
 		// parameters on is one now that neither it nor its target takes an environment
 		// (.kb/wasm-ref-type-fold.md, "What follows it").
@@ -12621,6 +12617,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (.kb/optimize-dead-code-elimination.md, "A copy the forward propagation
 		// takes").
 		byte[] copied = am.ik.wasm.WasmLocalCopies.eliminate(hoisted);
+		// Then an inline slot read's miss takes the value its cast failed on, with the
+		// reader's environment push gone from between the two (.kb/defstruct.md, "A call
+		// of a predicate or a reader is the primitive"): behind the copies, one of which
+		// a re-read that a local keeps is.
+		copied = am.ik.wasm.WasmCastMisses.rewrite(copied);
 		// Then the order of the operands again, at the size level behind the runs.
 		if (!prefersSize) {
 			copied = am.ik.wasm.WasmOperandOrder.order(copied, false);
