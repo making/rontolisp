@@ -14845,6 +14845,8 @@ class JvmLispCompilerTest {
 						  (setf (gethash q h) :found)
 						  (print (list q (%obj-tag q) (type-of q) (%obj-slots q) (%obj-print-frame q)
 						               (make-point :x q) (typep (make-loud :s 5) 'quiet) (make-loud :s 5)))
+						  (print (list (%obj-bare-name q) (%obj-bare-name (make-point)) (%obj-bare-name 5)
+						               (%obj-tag (make-point) t) (%obj-tag 5 t)))
 						  (print (list (equal q (copy-structure q)) (equalp q (make-quiet :s 2 :|t u| "a")) (equalp q (make-point :x 2))
 						               (gethash (make-quiet :s 2 :|t u| "a") h)
 						               (handler-case (read-from-string "#S(QUIET :S 1)") (error () :no-literal))))
@@ -14853,6 +14855,7 @@ class JvmLispCompilerTest {
 			.isEqualTo(
 					"""
 							(#<QUIET> |%struct-QUIET| QUIET (2 "A") NIL #S(POINT :X #<QUIET> :Y NIL) T #S(LOUD :S 5 :|t u| NIL :V NIL))
+							("QUIET" NIL NIL |%struct-POINT| NIL)
 							(NIL T NIL :FOUND :NO-LITERAL)
 							2""");
 	}

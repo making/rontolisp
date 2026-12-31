@@ -34,12 +34,25 @@ render it with one fixed loop.
   to be read back (`RenderCycleGuard.readingBack`, `--dump-ir`) it has its slots. The JVM's kind is `"SO"`: what asks
   for a structure or an opaque value tests the first or the last letter. Not for a structure Common Lisp
   meets: `json-stringify` reads the frame.
-  - **On wasm-GC its layout is a WORD** (`WasmInstanceLayouts.emitWords`): `5 + name length | tag offset << 8`, all
-    in one block at the lowest addresses, the name the tag's text behind `%struct-`. No slot count: `%obj-slots`
-    and `equalp` take the slots array's length, no bare structure reserving a cell past its slots.
-  - **A record of the kind 4 instead where the program names `%obj-slot-index` or `slot-exists-p`**
-    (`slotsByName`): what they ask is by name.
-  - spring-di at the size level had 1,305 records of 5,235 slot names: 974,981 / 605,066 -> 948,606 / 578,389 raw / gzip -9.
+  - **On wasm-GC its layout is a NUMBER** (`WasmInstanceLayouts`): -2 for the last registered, one less for each before
+    it, so its sign tells it from an address and successive numbers are one run of a search. Only the structures some
+    `%obj-new` form of the settled program makes have one (`SettledProgram.tagsMade`; one the prediction misses ends the
+    attempt, `InstanceGateRefusal`). No slot count: `%obj-slots` and `equalp` take the slots array's length, no bare
+    structure reserving a cell past its slots.
+  - **Its only text is its name**, quote-framed, in a data segment of its own behind every table (`Names`: a word a
+    number, `offset | length << 24`, then the texts), read by one function (`_bare_name`): the printer's and
+    `%obj-bare-name`'s. What reads neither has no name of it. Last because a hole of `DataPackSegments.CLUSTER_GAP`
+    (64 KB) between two segments has only the longer run of them packed.
+  - **Two instances' layouts are compared where `equal` is asked of two variables' `(%obj-tag v)`** (`tryEmitSameTag`,
+    the prelude's `equalp`), in a program of numbers alone: written where it stands it was 12-25 B more on the Lisp
+    Workers, whose tag read is one function.
+  - **A record of the kind 4 instead where what is asked is a symbol**: a dynamic program, `%obj-slot-index`,
+    `slot-exists-p`, and any `%obj-type` or `%obj-tag` of one argument -- met while compiling with numbers, the program is
+    compiled again with records (`-Drontolisp.debug.gate=true`: `unresolved=%struct-`), so a form of the run time a Java
+    program reaches must not ask them. `(%obj-tag c t)` asks no such record (`LispMacroExpander.conditionTypeName`).
+  - spring-di at the size level: 1,305 records of 5,235 slot names 974,981 / 605,066 -> a word and the tag's text each
+    948,606 / 578,389; 933,551 / 564,616 -> numbers 918,223 / 550,806 (2026-12-31, with how a class is found by it,
+    [java-frontend.md](java-frontend.md), "That object is found"; raw / gzip -9).
 - The `#S`/`#<` frame and each slot key's `:` are LITERAL syntax, emitted under `princ` too (CLHS
   22.1.3.12, matching SBCL); only slot VALUES follow the ambient escape mode, and `prin1`/`princ`/
   `format ~s`/`~a`/`print`/`*-to-string` all agree. ONE exception: a CONDITION under `princ`/`~A`
@@ -161,7 +174,8 @@ knows nothing about `ClosRegistry`, so reading is split in two:
 | `(%obj-set obj <k> v)` | write slot `k`, returning `v`; `k` as for `%obj-ref` (object, index, value in that order). The checked forms (a trailing failure) take a literal `k` |
 | `(%obj-is obj '<tag>...)` | t when `obj` is an instance of any of the tags |
 | `(%obj-which obj '(<tag>...)...)` | the 0-based index of the first clause, a quoted list of tags, listing the instance's tag; nil for a non-instance or none: one search over the layouts on the compile paths, where `%obj-is` tests each tag (`.kb/java-frontend.md`, "A class's test and a dispatch over many classes are one search") |
-| `(%obj-tag obj)` | the instance tag symbol, nil for a non-instance |
+| `(%obj-tag obj [t])` | the instance tag symbol, nil for a non-instance; the second argument says that `obj` is of no bare structure (a condition), of which it answers anything |
+| `(%obj-bare-name obj)` | the name of the bare structure `obj` is an instance of, a string; nil for anything else |
 | `(%obj-type obj)` | the symbol naming the type, `type-of`'s answer for an instance (the layout's `printName`: `PATHNAME`, where the tag is `%PATHNAME`), nil for a non-instance |
 | `(%obj-p obj)` | t for any instance |
 | `(%obj-slots obj)` | a FRESH list of slot values in layout order, nil for a non-instance |

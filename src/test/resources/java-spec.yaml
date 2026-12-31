@@ -33130,7 +33130,8 @@ standalone:
       // more classes than a call answering by its class tests where it stands: a lookup of a
       // constant name is answered by a function the calls asking the same share, a URL's apart
       // from a stream's, and the loader and a name computed where the program runs by the class
-      // object, a JDK class's none
+      // object, a JDK class's none. An object's class and its name are found by which
+      // structure it is of
       public class Main {
           static class C0 { } static class C1 { } static class C2 { } static class C3 { } static class C4 { } static class C5 { } static class C6 { } static class C7 { } static class C8 { } static class C9 { }
           static class C10 { } static class C11 { } static class C12 { } static class C13 { } static class C14 { } static class C15 { } static class C16 { } static class C17 { } static class C18 { } static class C19 { }
@@ -33188,6 +33189,12 @@ standalone:
                           + read(c.getResource(names[i])) + " " + read(c.getResourceAsStream(names[i])) + " "
                           + (c.getClassLoader() == Main.class.getClassLoader()));
               }
+              Object[] made = { new C7(), new C299(), new Main() };
+              for (Object o : made) {
+                  String name = o.getClass().getName();
+                  System.out.println((o.getClass() == C299.class) + " " + o.toString().startsWith(name + "@") + " " + name
+                          + " " + o.getClass().isInstance(o));
+              }
           }
       }
     files:
@@ -33200,6 +33207,9 @@ standalone:
       top top note note true
       top top none none true
       none none none none false
+      false true many.Main$C7 true
+      true true many.Main$C299 true
+      false true many.Main true
   - name: a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs
     file: app/Main.java
     source: |

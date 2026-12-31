@@ -40,6 +40,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.SignalMessages;
@@ -5960,11 +5961,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// addresses must exist before any body is compiled. (Like them, the append must
 		// also land before the data segment is snapshotted.)
 		// slot-exists-p of a name computed at run time expands to %obj-slot-index inside
-		// Pass 2.
-		boolean slotsByName = bakedLayoutTags == null || programUsesSymbol(program, LispNames.OBJ_SLOT_INDEX)
+		// Pass 2. A tag or a type asked of what may be a bare structure's object ends the
+		// attempt that numbers those (WasmInstanceCompiler.compileLayoutSymbol).
+		boolean describesInstances = bakedLayoutTags == null
+				|| unforeseenInstances.contains(LispLayout.STRUCT_TAG_PREFIX)
+				|| programUsesSymbol(program, LispNames.OBJ_SLOT_INDEX)
 				|| programUsesSymbol(program, LispNames.SLOT_EXISTS_P);
 		WasmInstanceLayouts.Baked baked = this.usesInstances ? WasmInstanceLayouts.emit(closRegistry, stringTable,
-				bakedLayoutTags, packsWrittenShapes(), slotsByName) : WasmInstanceLayouts.Baked.NONE;
+				bakedLayoutTags, packsWrittenShapes(), describesInstances) : WasmInstanceLayouts.Baked.NONE;
 		Map<String, Integer> layoutAddresses = baked.addresses();
 		this.layoutFormat = baked.format();
 		this.layoutBarredKeys = baked.barredKeys();
@@ -8594,7 +8598,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// allocation above the static data no matter how large the program is.
 		// At the size levels it holds the constants of the dispatches over keys as well,
 		// which a pass over the finished module writes there (WasmKeyedConstants): behind
-		// the tables, up to staticEnd, nothing else stands.
+		// the tables, up to keyedConstantsEnd, nothing else stands.
 		int keyedConstantsBase = digitOffset + digitBytes.length;
 		// The table printer's 523-byte powers sit after the character tables, inside the
 		// legacy layout floor, as their own segment owned by _schub_g: the shaker drops
@@ -8602,12 +8606,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (and the module) as the window printer's.
 		final byte[] schubBlobBytes = windowPrinter ? new byte[0] : SchubfachTables.blob();
 		final int schubBlobBase = (keyedConstantsBase + 3) & ~3;
-		int staticEnd = Math.max(
-				Math.max(
-						keyedConstantsBase
-								+ (this.optimize.prefersSizeOverSpeed() ? stringTable.keyedConstantsBytes() : 0),
-						upperFoldOffset + WasmCaseFoldRuntimeBuilder.legacyLayoutBytes()),
+		int tablesEnd = Math.max(
+				keyedConstantsBase + (this.optimize.prefersSizeOverSpeed() ? stringTable.keyedConstantsBytes() : 0),
 				windowPrinter ? 0 : schubBlobBase + schubBlobBytes.length);
+		// The names of the bare structures that are numbers, behind every table: a
+		// segment owned by _bare_name, which a module that names no object has not.
+		final WasmInstanceLayouts.Names bareNames = WasmInstanceLayouts.Names.of(baked.numbered(),
+				(tablesEnd + 3) & ~3);
+		boolean named = bareNames.bytes().length > 0;
+		int staticEnd = Math.max(named ? bareNames.address() + bareNames.bytes().length : tablesEnd,
+				upperFoldOffset + WasmCaseFoldRuntimeBuilder.legacyLayoutBytes());
+		int keyedConstantsEnd = named ? bareNames.address() : staticEnd;
 		// The literal :string staging block, between that and the intern table: the
 		// widest single lowered call site's regions, reserved once because they all
 		// belong to ONE host call and nothing else ever writes there
@@ -11274,7 +11283,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
 						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1,
-						this.layoutFormat, operandOpGlobalIndex,
+						this.layoutFormat, bareNames, operandOpGlobalIndex,
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH, 0),
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH_EXTEND, 0), rawSentinelGlobalIndex,
 						typedArrayCodes, extensionCompiled[0],
@@ -11505,6 +11514,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (schubBlobBytes.length > 0) {
 					data.addActiveData(0, schubBlobBase, schubBlobBytes);
 				}
+				if (named) {
+					data.addActiveData(0, bareNames.address(), bareNames.bytes());
+				}
 			});
 		byte[] coreModule = out.toByteArray();
 		if (this.checks) {
@@ -11575,6 +11587,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			caseFoldSegments.add(new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 5,
 					new int[] { FUNC_DEC_G + hostImports.size() }));
 		}
+		int bareNamesSegIndex = upperFoldSegIndex + caseFoldSegments.size();
+		if (named) {
+			caseFoldSegments.add(new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(bareNamesSegIndex,
+					new int[] { FUNC_BULK_BASE + WasmBulkRuntimeBuilder.BARE_NAME + hostImports.size() }));
+		}
 		// A string interned by a body Pass 2a-2c emitted, and by nothing else, goes when
 		// that body does. The compile-time intern table, which _intern hashes on its
 		// first call, names EVERY entry, by its length: the byte it holds for a
@@ -11584,10 +11601,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// snapshot is not in the table -- such an entry is runtime-invisible by
 		// construction (T is interned BEFORE the snapshot for exactly that reason).
 		int stringDataSegIndex = upperFoldSegIndex - 1;
-		List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges = stringData.length == 0 ? List.of()
+		List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges = stringData.length == 0 ? new ArrayList<>()
 				: stringTable.shakeableRanges(stringDataSegIndex, dataBase, internBase,
 						functionNames.droppable(packsData() ? LONGEST_HOLE : Integer.MAX_VALUE), printedNames,
 						hostImports.size());
+		if (named) {
+			stringRanges.addAll(bareNames.ranges(bareNamesSegIndex, stringTable::holdsLayout));
+		}
 		// The two --no-wasi host setters, offered to the shaker as cell hooks: each is an
 		// export (hence a root, hence immortal) whose only effect is a store to one cell,
 		// so a module in which no OTHER surviving body names that cell can drop the hook
@@ -11622,7 +11642,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
+						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, keyedConstantsEnd,
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers,
 								callsByNumber, symfuncrefFuncIndex()),
@@ -11720,7 +11740,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			return shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
+					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, keyedConstantsEnd,
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers,
 							callsByNumber, symfuncrefFuncIndex()),
@@ -13843,6 +13863,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		/** {@link GlobalVarCollector#collectProbedUnboundBeforeInjection}. */
 		final Asked<LinkedHashSet<String>> probedBeforeInjection;
 
+		/** {@link #tagsMade}. */
+		final Asked<Set<String>> tagsMade;
+
 		SettledProgram(List<LispVal> program, ClosRegistry closRegistry) {
 			java.util.Collection<LispVal> reports = closRegistry.conditionReports().values();
 			this.size = program.size();
@@ -13897,6 +13920,23 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.probedBeforeInjection = asked(
 					() -> uses(LispNames.BOUNDP) ? GlobalVarCollector.collectProbedUnboundBeforeInjection(program,
 							reports, this.specials.get(), false, this.guardedDefvars.get()) : new LinkedHashSet<>());
+			this.tagsMade = asked(() -> tagsMade(this.census.get()));
+		}
+
+		/** The tags of the {@code %obj-new} forms of a program. */
+		private static Set<String> tagsMade(SymbolCensus census) {
+			Set<String> made = new HashSet<>();
+			for (LispVal form : census.formsHolding(0, LispNames.OBJ_NEW)) {
+				LispTrees.anyCons(form, cons -> {
+					if (cons.car() instanceof LispSymbol operator && LispNames.OBJ_NEW.equals(operator.name())
+							&& cons.cdr() instanceof LispCons arguments && arguments.car() instanceof LispCons quoted
+							&& quoted.cdr() instanceof LispCons datum && datum.car() instanceof LispSymbol tag) {
+						made.add(tag.name());
+					}
+					return false;
+				});
+			}
+			return made;
 		}
 
 		private <T> Asked<T> asked(java.util.concurrent.Callable<T> question) {
@@ -18366,7 +18406,16 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 			}
 		}
-		for (String tag : closRegistry.layouts().keySet()) {
+		for (LispLayout layout : closRegistry.layouts().values()) {
+			String tag = layout.tag();
+			if (layout.bare()) {
+				// no name but its tag's makes an instance of a bare structure, and a test
+				// of a tag nothing is made with holds of nothing
+				if (program.tagsMade.get().contains(tag)) {
+					used.add(tag);
+				}
+				continue;
+			}
 			String bare = tag.startsWith(LispLayout.CLASS_TAG_PREFIX)
 					? tag.substring(LispLayout.CLASS_TAG_PREFIX.length()) : tag.startsWith(LispLayout.STRUCT_TAG_PREFIX)
 							? tag.substring(LispLayout.STRUCT_TAG_PREFIX.length()) : null;
@@ -18825,12 +18874,24 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 
+		/** The bare structures' numbers another blob holds ({@link #pinLayoutRecord}). */
+		private final Set<Integer> heldNumbers = new HashSet<>();
+
+		/** Whether another blob holds the number of a bare structure. */
+		boolean holdsLayout(int number) {
+			return this.heldNumbers.contains(number);
+		}
+
 		/**
 		 * Keeps a layout's record and its texts whatever the bodies name: another blob
-		 * holds the record's address, where the shaker does not see it.
-		 * @param address the record's address
+		 * holds the record's address, where the shaker does not see it; or a bare
+		 * structure's number ({@link WasmInstanceLayouts}).
+		 * @param address the record's address, or the number
 		 */
 		void pinLayoutRecord(int address) {
+			if (address < 0) {
+				this.heldNumbers.add(address);
+			}
 			LayoutRecord record = this.layoutRecords.remove(address);
 			if (record != null) {
 				for (StringEntry text : record.texts()) {

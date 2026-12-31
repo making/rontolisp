@@ -19319,6 +19319,15 @@ class LispEvaluatorTest {
 				      (%obj-is i '|%struct-OTHER|) (%obj-is 5 '|%struct-POINT|)
 				      (%obj-tag i) (%obj-p i) (%obj-p '(1 2)))
 				""").print()).isEqualTo("(1 99 T NIL NIL |%struct-POINT| T NIL)");
+		// the name of a bare structure's instance; the tag of what is said to be of no
+		// such
+		assertThat(evalMulti("""
+				(defstruct point x y)
+				(defstruct (bare (:%bare)) s)
+				(let ((b (make-bare)) (p (make-point)))
+				  (list (%obj-bare-name b) (%obj-bare-name p) (%obj-bare-name 5) (%obj-bare-name nil)
+				        (%obj-tag b) (%obj-tag p t) (%obj-tag 5 t)))
+				""").print()).isEqualTo("(\"BARE\" NIL NIL NIL |%struct-BARE| |%struct-POINT| NIL)");
 	}
 
 	@Test

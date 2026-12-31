@@ -728,14 +728,14 @@ final class WasmStartupDecoder {
 	/** The first count of cells a word of the instance maker's table does not hold. */
 	private static final int CELLS_LIMIT = 1 << 8;
 
-	/** The first layout address a word of the instance maker's table does not hold. */
-	private static final int ADDRESS_LIMIT = 1 << 24;
+	/** What a layout a word of the instance maker's table holds is below. */
+	private static final int LAYOUT_LIMIT = 1 << 23;
 
 	/**
 	 * {@code %startup-new}: a new instance of the K-th tag, every cell nil. The Lisp
 	 * tells the tags apart by halves of the numbers, each half a test and past thirty-two
 	 * tags a function of its own; here the K-th word of a table in the data is the tag's
-	 * layout address and, above it, its cells' count -- what {@code (%obj-new 'tag)}
+	 * layout and, above its three bytes, its cells' count -- what {@code (%obj-new 'tag)}
 	 * bakes into its place. Declined where a body is another shape, a tag has no layout
 	 * or a word does not hold one.
 	 */
@@ -750,11 +750,12 @@ final class WasmStartupDecoder {
 		for (String tag : tags) {
 			LispLayout layout = ctx.closRegistry.findLayoutByTag(tag);
 			Integer address = ctx.layoutAddresses.get(tag);
-			if (layout == null || address == null || address >= ADDRESS_LIMIT || layout.capacity() >= CELLS_LIMIT) {
+			if (layout == null || address == null || address < -LAYOUT_LIMIT || address >= LAYOUT_LIMIT
+					|| layout.capacity() >= CELLS_LIMIT) {
 				return null;
 			}
 			ctx.stringTable.pinLayoutRecord(address);
-			words.writeLittleEndian4(address | layout.capacity() << 24);
+			words.writeLittleEndian4(address & 0xFFFFFF | layout.capacity() << 24);
 		}
 		// 0 env, 1 k; 2 the word
 		Body b = new Body(ctx);
@@ -774,8 +775,10 @@ final class WasmStartupDecoder {
 		b.op(Instruction.I32_ADD);
 		b.op(Instruction.I32_LOAD, 0x02, 0x00);
 		b.tee(word);
-		b.i32(ADDRESS_LIMIT - 1);
-		b.op(Instruction.I32_AND);
+		b.i32(8);
+		b.op(Instruction.I32_SHL);
+		b.i32(8);
+		b.op(Instruction.I32_SHR_S);
 		b.nil();
 		b.get(word);
 		b.i32(24);

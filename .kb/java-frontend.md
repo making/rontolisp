@@ -38,8 +38,9 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
 - **A class is a `defstruct` named by its BINARY name** (`Outer$Inner`; `JavaNames.structure`),
   the one class name the run time reads (`Object.toString()`); cost: the made `java.lang` classes'
   longer names (109,069 -> 109,253 B of wasm for a counter under four threads), nothing where none
-  is made. **It is read off the instance's tag** (`%java-structure-name`: `%obj-tag`, the text
-  past `%struct-`), never through `type-of`, which brought `intern`, the class designator's
+  is made. **It is read off the instance** (`%java-structure-name`: `%obj-bare-name` in a wasm module that is Java
+  alone, elsewhere `%obj-tag`'s text past `%struct-`; where the class objects are made lazily, the class object's name by
+  `%structure-place`, "That object is found"), never through `type-of`, which brought `intern`, the class designator's
   dispatch and the array types' arms into every module printing an object: 10-47 KB of wasm and
   5-24 KB of a jar for each of the 12 such programs of `examples/java` (2026-12-10; `shop` at
   Preview 1 +4.9 KB raw, -3.6 KB gzip: its data fell under `WasmDataPack.MIN_SAVING`). Pinned by
@@ -10842,7 +10843,7 @@ object.**
   every read of an object's variable becomes (`objectsAsked`); `(eq x X%class)` is
   `(%class-is x place)`, which makes none (`%class-annotation%placed` -15.8 KB of wasm for
   its 300 comparisons). With no lock: nothing making one waits, so no other body runs
-  meanwhile. The tag table answers places (`%java-places-by-tag`), the
+  meanwhile. An object's structure tells its class's place (`%structure-place`), the
   JDK's members' types are made where the first is read (`%jdk-types`). A `setf` of a
   vector's element compiles its value once for each kind of vector it may be: a slice is a
   `let`'s value (one element `setf` of 256 lambdas made 4 funcIds each, the ladders
@@ -10902,7 +10903,16 @@ object.**
   each structure's tag -- `%struct-` and the binary name, the tag written out where
   `JavaNames.mangle` prefixes a name of no lower-case letter -- to the class object, made
   after the objects; it was an arm a class, each a test of the tags of the structures below
-  it. Exact by construction: a structure is named by its class, a lambda's (`$$Lambda`) and
+  it. **On wasm no tag is asked** (2026-12-31): the class objects have the first places in the structures' order
+  (`placedStructures`), `%structure-place` is one `%obj-which` over the structures (their layouts successive numbers,
+  the answers successive: one run, the compare and a subtraction), `%structure-class` the class object of the answer, a
+  place behind the classes' a lambda's (`%lambda-classes`, made where first asked), and the module has no tag's text and
+  no `equal` table; `%java-structure-name` reads the class objects' names by it. The start-up fold tells its answer where
+  it is called (`StartupFold.Defun.search`): walked as a function it was kept apart for 64 objects only, and taken for a
+  type's test it answered any class, either of which reached 12,682 functions for 3,794 on hello-mvcfn with Spring
+  (430,813 -> 978,726 B; pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`). Of an object nothing is
+  known of it answers every place, not those of the instances alone: up to 128 class objects are kept apart, each walked
+  for by every method of a class. Exact by construction: a structure is named by its class, a lambda's (`$$Lambda`) and
   the run time's are no key. Measured (Preview 1 / component / JVM classes, B): spring-di
   -58,469 / -58,410 / -29,864, the shiori -22,640 / -22,616 / -22,814, mvcfn -5,850,
   hello-mvcfn -5,115, mustache -3,828; the other 91 legs byte-identical. **The function of
@@ -10953,8 +10963,7 @@ object.**
   the program has. Any other lambda keeps the run-time error: a lambda of an interface left
   a plain function has nothing to tell it by. `isInstance` and `cast` (`structureClass0`),
   the name functions, the class loader (`byClass`) and `%array-of`'s last arm answer for
-  the classed. An arm an interface below 8 of them (`LAMBDAS_TAGGED`), from 8 an `equal`
-  table from the structure's tag made at the first read (`%java-places-by-tag`).
+  the classed. An arm an interface, but where the class objects are made lazily `%structure-class` answers it.
   **`Class.isSynthetic()` is in** (2026-12-16, "A class no source declares: its class file"):
   `ClassUtils.isLambdaClass` lowers calling it and Spring's `DefaultAopProxyFactory.createAopProxy`
   goes past it to the CGLIB proxy; sizes there. **Left out, measured**: the member lists

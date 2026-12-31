@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 
 import am.ik.rontolisp.LispArray;
@@ -1288,6 +1289,14 @@ final class StartupFold {
 
 		/** Whether its name is the stream target. */
 		final boolean streamTarget;
+
+		/**
+		 * The search over the structures' tags of its one parameter that is all its body,
+		 * of several lists, or null: which list has the tag of what it is called with is
+		 * told where it is called, for as many as that may be ({@link #searched}). The
+		 * walks of a body this long are few ({@link #cap}).
+		 */
+		@Nullable LispCons search;
 
 		/** Whether {@link #builtStruct} was worked out. */
 		boolean buildsKnown;
@@ -2651,6 +2660,14 @@ final class StartupFold {
 			defun.passing = passingTags(defun);
 			return;
 		}
+		if (defun.params.count() == 1 && defun.params.required.size() == 1 && defun.body instanceof LispCons body
+				&& body.cdr() instanceof LispNil && "%OBJ-WHICH".equals(head(body.car()))
+				&& ((LispCons) body.car()).cdr() instanceof LispCons object && object.car() instanceof LispSymbol asked
+				&& asked.name().equals(defun.params.required.get(0))) {
+			defun.search = (LispCons) body.car();
+			defun.opaque = true;
+			return;
+		}
 		String name = defun.name;
 		int paren = name.indexOf('(');
 		int dot = paren < 0 ? -1 : name.lastIndexOf('.', paren);
@@ -3031,7 +3048,8 @@ final class StartupFold {
 	 * Whether a form tests no more than the type of what {@code subjects} hold: the forms
 	 * {@link #isTypeTest} takes. Where its value is the answer ({@code answer}) a subject
 	 * is not one, a local bound to an answer ({@code answers}) is: {@code or}'s value is
-	 * an argument's, {@code and}'s its last's, {@code if}'s an arm's.
+	 * an argument's, {@code and}'s its last's, {@code if}'s an arm's. Nor is what
+	 * {@code %obj-which} answers of several lists, which one it is.
 	 */
 	private boolean typeTestForm(LispVal form, Set<String> subjects, Set<String> answers, boolean answer, int depth) {
 		if (depth > 64) {
@@ -3087,7 +3105,7 @@ final class StartupFold {
 			}
 			case "%OBJ-WHICH",
 					"%OBJ-IS" ->
-				args.size() >= 2 && args.get(0) instanceof LispSymbol s
+				args.size() >= 2 && !(answer && args.size() > 2) && args.get(0) instanceof LispSymbol s
 						&& (subjects.contains(s.name()) || answers.contains(s.name()))
 						&& args.subList(1, args.size()).stream().allMatch(LispCons.class::isInstance);
 			default -> (this.predicates.containsKey(op) || TYPE_PREDICATES.contains(op)) && args.size() == 1
@@ -6777,6 +6795,9 @@ final class StartupFold {
 			case "%OBJ-TAG" -> {
 				return tagOf(arg(args, 0));
 			}
+			case "%OBJ-BARE-NAME" -> {
+				return structureNameOf(arg(args, 0));
+			}
 			case "SYMBOL-NAME" -> {
 				Value symbol = arg(args, 0);
 				if (symbol.top) {
@@ -7017,16 +7038,30 @@ final class StartupFold {
 
 	/** {@code (%obj-tag object)}: the symbol naming an instance's structure, or nil. */
 	private Value tagOf(Value object) {
+		return ofStructures(object, struct -> {
+			String tag = STRUCT_PREFIX + struct.name;
+			return imm("s" + tag, new LispSymbol(tag));
+		});
+	}
+
+	/**
+	 * {@code (%obj-bare-name object)}: the name of an instance's structure, or nil. Only
+	 * a program whose structures are all bare asks.
+	 */
+	private Value structureNameOf(Value object) {
+		return ofStructures(object, struct -> imm("n" + struct.name, new LispString(struct.name)));
+	}
+
+	private Value ofStructures(Value object, java.util.function.Function<Struct, Imm> told) {
 		if (object.top) {
-			// a tag is a symbol or nil, whatever it is of: data
+			// a symbol, a string or nil, whatever it is of: data
 			return Value.ESCAPED;
 		}
 		Value result = Value.BOTTOM;
 		for (El el : object.els) {
 			Struct struct = classOf(el);
 			if (struct != null) {
-				String tag = STRUCT_PREFIX + struct.name;
-				result = join(result, Value.of(imm("s" + tag, new LispSymbol(tag))));
+				result = join(result, Value.of(told.apply(struct)));
 			}
 			else if (el instanceof Caught || el == OTHER_EL) {
 				return Value.ESCAPED;
@@ -9181,6 +9216,10 @@ final class StartupFold {
 			return Value.BOTTOM;
 		}
 		if (defun != null) {
+			if (defun.search != null) {
+				reach(defun);
+				return searched(defun.search, values.get(0));
+			}
 			if ("%java-annotation-line".equals(name) && values.size() == 1) {
 				// the annotations line a class object keeps (JavaLowering): the members
 				// text's line, which the cache around it answers alike, kept apart so
@@ -10906,6 +10945,9 @@ final class StartupFold {
 		 */
 		boolean foreign;
 
+		/** The indices of all the lists that name a structure ({@link #searched}). */
+		@Nullable Value all;
+
 	}
 
 	private final IdentityHashMap<LispCons, Which> whiches = new IdentityHashMap<>();
@@ -10969,11 +11011,10 @@ final class StartupFold {
 	 */
 	private Value which(LispCons form, @Nullable Scope scope) {
 		List<Value> args = values(form.cdr(), scope);
-		if (blocked(args) || args.isEmpty()) {
-			return Value.BOTTOM;
-		}
-		Which which = whichOf(form);
-		Value object = args.get(0);
+		return blocked(args) || args.isEmpty() ? Value.BOTTOM : which(whichOf(form), args.get(0));
+	}
+
+	private Value which(Which which, Value object) {
 		if (which.unknown) {
 			return Value.TOP;
 		}
@@ -10990,6 +11031,31 @@ final class StartupFold {
 					: which.foreign && (el == OTHER_EL || el instanceof Caught) ? OTHER_OR_NIL : NIL);
 		}
 		return result;
+	}
+
+	/**
+	 * What a function that is one search ({@link Defun#search}) answers of an object: of
+	 * one nothing is known of any of the lists' indices, those naming no structure with
+	 * an instance too. What it answers finds a class object, and those of the instances
+	 * alone may be as many as a value keeps apart ({@link #CLASS_OBJECTS}): every method
+	 * of a class would then be walked for each.
+	 */
+	private Value searched(LispCons search, Value object) {
+		Which which = whichOf(search);
+		if (!object.top || which.unknown || which.foreign) {
+			return which(which, object);
+		}
+		Value all = which.all;
+		if (all == null) {
+			all = NIL;
+			this.listing++;
+			for (int at : new TreeSet<>(which.index.values())) {
+				all = join(all, integer(at));
+			}
+			this.listing--;
+			which.all = all;
+		}
+		return all;
 	}
 
 	private static final Made CONS_PROBE = new Made(-1, new LispCons(LispNil.INSTANCE, LispNil.INSTANCE), Ctx.EMPTY,

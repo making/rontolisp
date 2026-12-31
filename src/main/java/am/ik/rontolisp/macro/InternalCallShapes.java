@@ -82,6 +82,7 @@ public final class InternalCallShapes {
 			add(rows, internal(name), 0, 0);
 		}
 		add(rows, LispNames.READ_LINE_PAIR_INTERNAL, 0, 1);
+		add(rows, LispNames.OBJ_TAG, 1, 2);
 		add(rows, LispNames.PEEK_CHAR_INTERNAL, 0, 3);
 		add(rows, LispNames.QUIET_VALUES_INTERNAL, 0, NativeCallShapes.UNBOUNDED);
 		for (String name : new String[] { LispNames.ARRAYP_INTERNAL, LispNames.ARRAY_DEFAULT_ELEMENT,
@@ -97,8 +98,8 @@ public final class InternalCallShapes {
 				LispNames.IEEE754_DOUBLE_BITS, LispNames.IEEE754_DOUBLE_FROM_BITS, LispNames.IEEE754_SINGLE_BITS,
 				LispNames.IEEE754_SINGLE_FROM_BITS, LispNames.LIST_DIRECTORY, LispNames.LOCAL_TIME_OFFSET,
 				LispNames.MAKE_DIRECTORIES, LispNames.MAKE_STRING_INPUT_STREAM_INTERNAL, LispNames.NORMALIZE_STRING,
-				LispNames.OBJ_P, LispNames.OBJ_PRINT_FRAME, LispNames.OBJ_SLOTS, LispNames.OBJ_TAG, LispNames.OBJ_TYPE,
-				LispNames.OPEN_STREAM_P_RAW_INTERNAL, LispNames.PACKAGE_LOCAL_NICKNAMES_INTERNAL,
+				LispNames.OBJ_BARE_NAME, LispNames.OBJ_P, LispNames.OBJ_PRINT_FRAME, LispNames.OBJ_SLOTS,
+				LispNames.OBJ_TYPE, LispNames.OPEN_STREAM_P_RAW_INTERNAL, LispNames.PACKAGE_LOCAL_NICKNAMES_INTERNAL,
 				LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL, LispNames.PRIN1_PIECE_INTERNAL,
 				LispNames.PRIN1_TO_STRING_RAW, LispNames.PRINC_PIECE_INTERNAL, LispNames.PRINC_TO_STRING_RAW,
 				LispNames.PRINT_CASED_CLOSE_INTERNAL, LispNames.PRINT_CASED_FOLD_LEAF_INTERNAL,

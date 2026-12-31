@@ -241,8 +241,8 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ);
 		setLocal(w, 4);
-		if (layoutFormat.words()) {
-			layoutFormat.isWord(w, record -> WasmRuntimeBuilder.instanceField(record, 0, instanceTypeIndex, 0));
+		if (layoutFormat.numbers()) {
+			layoutFormat.isNumber(w, record -> WasmRuntimeBuilder.instanceField(record, 0, instanceTypeIndex, 0));
 			w.write(Instruction.IF);
 			w.write(Type.I32);
 			WasmRuntimeBuilder.instanceSlots(w, 0, instanceTypeIndex);
@@ -250,7 +250,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 			w.write(Instruction.ELSE);
 		}
 		WasmRuntimeBuilder.pushLayoutSlotCount(w, 0, instanceTypeIndex, layoutFormat);
-		if (layoutFormat.words()) {
+		if (layoutFormat.numbers()) {
 			w.write(Instruction.END);
 		}
 		setLocal(w, 3);
