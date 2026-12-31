@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import org.jspecify.annotations.Nullable;
 
@@ -99,9 +100,9 @@ public record KeyDispatch(LispSymbol subject, boolean characters, List<long[]> k
 	}
 
 	/**
-	 * The variable a test compares with literal symbols and characters alone -- what a
-	 * {@code case} arm of such keys asks -- adding each literal, as it is spelled, to
-	 * {@code into}.
+	 * The variable a test compares with literal symbols, characters, integers and
+	 * {@code nil} alone -- what a {@code case} arm of such keys asks -- adding each
+	 * literal, as it is spelled, to {@code into}.
 	 * @param test the test form
 	 * @param into takes the operands
 	 * @return the variable, or null, {@code into} in any state, for any other test
@@ -109,7 +110,7 @@ public record KeyDispatch(LispSymbol subject, boolean characters, List<long[]> k
 	public static @Nullable LispSymbol testedLiterals(LispVal test, List<LispVal> into) {
 		return testedKeys(test, null, operand -> {
 			LispVal value = unquoted(operand);
-			return value instanceof LispChar
+			return key(value) != null || value instanceof LispNil || value instanceof LispTrue
 					|| value instanceof LispSymbol symbol && (value != operand || symbol.isKeyword()) ? operand : null;
 		}, into);
 	}
@@ -187,7 +188,7 @@ public record KeyDispatch(LispSymbol subject, boolean characters, List<long[]> k
 
 	private static LispVal unquoted(LispVal operand) {
 		return operand instanceof LispCons quote && quote.car() instanceof LispSymbol head
-				&& LispNames.QUOTE.equals(head.name()) && quote.isProperList() && quote.toList().size() == 2
+				&& LispNames.isQuote(head.name()) && quote.isProperList() && quote.toList().size() == 2
 						? quote.toList().get(1) : operand;
 	}
 

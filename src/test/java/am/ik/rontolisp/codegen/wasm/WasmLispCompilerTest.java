@@ -2291,14 +2291,15 @@ class WasmLispCompilerTest {
 		// quoted list, which neither holds the list nor walks it (measured 66 for one
 		// name and 83 for three, the pop included; 98 of t, 171 and 181 of the lists).
 		// And over literal characters, by code: in a list, in a string and as the keys of
-		// a case's arm, codes near each other one test of a mask. At the size level each
-		// is a call, one the type-test fold still decides: of a vector every one of them
-		// is nothing.
+		// a case's arm, codes near each other one test of a mask. An integer is a
+		// constant and a ref.eq. At the size level each is a call, one the type-test fold
+		// still decides: of a vector every one of them is nothing.
 		String unknown = "(defvar *u* (list 1 'foo t nil))\n";
 		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
 			int name = marginalBytesPerSite(unknown, "(when (eq (pop *u*) 'foo) (print i))", level);
 			for (String test : List.of("(eq %s t)", "(member %s '(foo))", "(member %s '(foo bar baz))", "(eql %s #\\a)",
 					"(member %s '(#\\Space #\\Tab #\\Newline #\\Return))", "(find %s \"0123456789\")",
+					"(member %s '(8 16 32))",
 					"(let ((c %s)) (or (eql c #\\a) (eql c #\\e) (eql c #\\i) (eql c #\\o) (eql c #\\u)))")) {
 				assertThat(marginalBytesPerSite(unknown, "(when " + test.formatted("(pop *u*)") + " (print i))", level))
 					.as("%s at %s", test, level)
@@ -2307,6 +2308,21 @@ class WasmLispCompilerTest {
 						"(when " + test.formatted("*v*") + " (setq i 2))", level))
 					.as("%s of a vector at %s", test, level)
 					.isLessThanOrEqualTo(0);
+			}
+			// eql with nil is null, and literals of every kind are a test a kind, as a
+			// list or as a case's keys (177 for nil and a newline as a list, 180 and 117
+			// for the six; 63 and 60 of the lists at the size level).
+			int isNull = marginalBytesPerSite(unknown, "(when (null (pop *u*)) (print i))", level);
+			for (String test : List.of("(eql %s 'nil)", "(eq nil %s)", "(member %s '(nil))")) {
+				assertThat(marginalBytesPerSite(unknown, "(when " + test.formatted("(pop *u*)") + " (print i))", level))
+					.as("%s at %s", test, level)
+					.isEqualTo(isNull);
+			}
+			for (String test : List.of("(member %s '(nil #\\Newline))", "(member %s '(nil 3 #\\a #\\b foo :bar))",
+					"(let ((c %s)) (or (eql c 'nil) (eql c 3) (eql c #\\a) (eql c #\\b) (eql c 'foo) (eql c :bar)))")) {
+				assertThat(marginalBytesPerSite(unknown, "(when " + test.formatted("(pop *u*)") + " (print i))", level))
+					.as("%s at %s", test, level)
+					.isLessThan(name + 40);
 			}
 			// An instance's layout record is such an id too, and records in a row are one
 			// range: forty of them are a constant and a subtraction more than one.

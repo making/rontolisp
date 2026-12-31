@@ -1,0 +1,43 @@
+package am.ik.rontolisp.maven;
+
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TestRunsTest {
+
+	@TempDir
+	Path project;
+
+	@Test
+	void fewSourcesAreCompiledByTheFirstTierAloneUnlessTheEnvironmentNamesATier() throws Exception {
+		Path sources = Files.createDirectories(this.project.resolve("src/main/java"));
+		Files.writeString(Files.createDirectory(sources.resolve("app")).resolve("App.java"),
+				"package app; class App { }");
+		Path classes = Files.createDirectories(this.project.resolve("target/classes"));
+		Path jar = this.project.resolve("library-1.0-sources.jar");
+		Path assertj = this.project.resolve("assertj-core-3.27.7-sources.jar");
+		for (Path large : List.of(jar, assertj, classes.resolve("App.class"))) {
+			try (RandomAccessFile file = new RandomAccessFile(large.toFile(), "rw")) {
+				file.setLength(3_000_000);
+			}
+		}
+		List<Path> few = List.of(this.project.resolve("no/such/root"), classes, sources, jar, assertj);
+
+		assertThat(TestRuns.compileOptions(few, false, Map.of("JAVA_TOOL_OPTIONS", "-Xmx4g")))
+			.containsExactly("-XX:TieredStopAtLevel=1");
+		assertThat(TestRuns.compileOptions(few, true, Map.of())).isEmpty();
+		assertThat(TestRuns.compileOptions(List.of(sources, jar, jar), false, Map.of())).isEmpty();
+		assertThat(TestRuns.compileOptions(few, false, Map.of("JAVA_TOOL_OPTIONS", "-XX:TieredStopAtLevel=4")))
+			.isEmpty();
+		assertThat(TestRuns.compileOptions(few, false, Map.of("JDK_JAVA_OPTIONS", "-XX:-TieredCompilation"))).isEmpty();
+	}
+
+}
